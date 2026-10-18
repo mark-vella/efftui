@@ -1,0 +1,249 @@
+import { describe, expect } from "bun:test"
+import { Array, Effect, HashMap, Match, Option, Schema, Stream } from "effect"
+
+import { ClientId, Telemetry } from "@efftui/devtools/domain.ts"
+import { SpanTreeSync, SpanTreeVersion } from "@efftui/server/Api.ts"
+import { testEffect } from "@efftui/testing/effect-test.ts"
+import { InSession, remoteOverSession } from "@efftui/testing/remote-session.ts"
+import { apiClient } from "@efftui/testing/session-api.ts"
+import {
+  externalSpanJson,
+  reported,
+  someParent,
+  span,
+  spanEvent,
+  spanJson,
+  startedAt,
+  succeededBetween
+} from "@efftui/tracer/fixtures.ts"
+import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
+import { encodedSpanTreeSync } from "@efftui/server/span-sync.ts"
+
+const it = testEffect(remoteOverSession())
+
+const encodeTree = Schema.encodeSync(Schema.toCodecJson(SpanTree.SpanTreeSchema))
+
+const encodeSync = Schema.encodeSync(Schema.toCodecJson(SpanTreeSync))
+
+const root = (spanId: string) => span({ spanId, traceId: spanId, name: spanId, status: startedAt("1") })
+
+const child = (spanId: string, parentId: string) =>
+  span({
+    spanId,
+    traceId: parentId,
+    name: spanId,
+    status: succeededBetween("2", "3"),
+    parent: someParent(spanJson({ spanId: parentId, traceId: parentId, name: parentId, status: startedAt("1") }))
+  })
+
+const ingestAll = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
+  InSession.use(({ spans }) =>
+    Effect.forEach(messages, (message) => spans.ingest(reported(message)), { discard: true })
+  )
+
+const settled = Effect.gen(function* () {
+  const { spans } = yield* InSession
+  const expected = encodeTree(yield* spans.tree)
+
+  return yield* SpanStore.use((store) =>
+    store.changes.pipe(
+      Stream.filter((tree) => JSON.stringify(encodeTree(tree)) === JSON.stringify(expected)),
+      Stream.runHead
+    )
+  )
+})
+
+const treeRoute = Effect.fnUntraced(
+  function* (since: Option.Option<SpanTreeVersion>) {
+    const client = yield* apiClient
+
+    return yield* client.spans.tree({
+      query: Option.match(since, { onNone: () => ({}), onSome: (version) => ({ since: version }) })
+    })
+  },
+  Effect.provideServiceEffect(
+    SessionEndpoint,
+    InSession.useSync(({ endpoint }) => endpoint)
+  )
+)
+
+describe("the remote span store", () => {
+  it.live("reads the session's tree after each change", () =>
+    Effect.gen(function* () {
+      yield* ingestAll([root("a"), child("a1", "a")])
+      expect(yield* settled).toBeTruthy()
+
+      yield* ingestAll([root("b"), child("b1", "b"), spanEvent("a1", "retry", "4")])
+      const tree = yield* settled
+
+      expect(tree).toBeTruthy()
+      expect(Array.fromIterable(HashMap.keys((yield* SpanStore.use((store) => store.tree)).nodes)).sort()).toEqual([
+        "a",
+        "a1",
+        "b",
+        "b1"
+      ])
+    })
+  )
+
+  it.live("follows a reset made through it", () =>
+    Effect.gen(function* () {
+      yield* ingestAll([root("a")])
+      yield* settled
+
+      yield* SpanStore.use((store) => store.reset)
+
+      const tree = yield* SpanStore.use((store) => store.tree)
+
+      expect(tree.roots).toEqual([])
+      expect(tree.clears).toBe(1)
+      expect((yield* InSession.use(({ spans }) => spans.tree)).clears).toBe(1)
+    })
+  )
+})
+
+describe("GET /api/span-tree", () => {
+  it.live("sends the JSON its schema encodes, from nodes it encoded once", () =>
+    Effect.gen(function* () {
+      yield* ingestAll([root("a"), child("a1", "a"), spanEvent("a1", "retry", "4"), root("b")])
+
+      const tree = yield* InSession.use(({ spans }) => spans.tree)
+      const full = SpanTreeSync.cases.Full.make({ version: SpanTreeVersion.make(1), tree })
+
+      const changed = SpanTreeSync.cases.Changed.make({
+        since: SpanTreeVersion.make(1),
+        version: SpanTreeVersion.make(2),
+        tree,
+        removed: ["gone"]
+      })
+
+      for (const sync of [full, changed]) {
+        expect(encodedSpanTreeSync(sync)).toBe(JSON.stringify(encodeSync(sync)))
+      }
+    })
+  )
+
+  it.live("sends only the spans that changed since a tree the reader holds", () =>
+    Effect.gen(function* () {
+      yield* ingestAll([root("a"), root("b"), child("b1", "b")])
+      const first = yield* treeRoute(Option.none())
+
+      yield* ingestAll([child("a1", "a")])
+      const next = yield* treeRoute(Option.some(first.version))
+
+      expect(SpanTreeSync.guards.Full(first)).toBe(true)
+      expect(SpanTreeSync.guards.Changed(next)).toBe(true)
+      expect(Array.fromIterable(HashMap.keys(next.tree.nodes)).sort()).toEqual(["a", "a1"])
+      expect(next.tree.roots).toEqual(["b", "a"])
+    })
+  )
+
+  it.live("names the spans the root cap evicted", () =>
+    Effect.gen(function* () {
+      yield* ingestAll(Array.map(Array.range(1, SpanTree.maxRetainedRoots), (n) => root(`r${n}`)))
+      const full = yield* treeRoute(Option.none())
+
+      yield* ingestAll([root("newest")])
+      const next = yield* treeRoute(Option.some(full.version))
+
+      expect(SpanTreeSync.guards.Changed(next) ? next.removed : []).toEqual(["r1"])
+      expect(Array.fromIterable(HashMap.keys(next.tree.nodes))).toEqual(["newest"])
+    })
+  )
+
+  it.live("sends the whole tree after a reset, and to a reader naming a tree it never served", () =>
+    Effect.gen(function* () {
+      yield* ingestAll([root("a")])
+      const before = yield* treeRoute(Option.none())
+
+      yield* InSession.use(({ spans }) => spans.reset)
+      yield* ingestAll([root("b")])
+
+      const afterReset = yield* treeRoute(Option.some(before.version))
+      const unknown = yield* treeRoute(Option.some(SpanTreeVersion.make(9999)))
+
+      expect(SpanTreeSync.guards.Full(afterReset)).toBe(true)
+      expect(afterReset.tree.roots).toEqual(["b"])
+      expect(SpanTreeSync.guards.Full(unknown)).toBe(true)
+    })
+  )
+})
+
+it.live("lean entries encode escaped and Unicode values exactly and restore parents after deltas", () =>
+  Effect.gen(function* () {
+    const text = '雪😀\n"\\\tend'
+    const parent = { ...root("parent"), name: text, attributes: new Map([["escaped", text]]) }
+    const descendant = { ...child("child", "parent"), name: text, parent: Option.some(parent) }
+
+    const orphan = span({
+      spanId: "orphan",
+      name: "orphan",
+      parent: someParent(spanJson({ spanId: "missing", name: "missing" }))
+    })
+
+    const external = span({
+      spanId: "external-child",
+      name: "external-child",
+      parent: someParent(externalSpanJson("external"))
+    })
+
+    yield* ingestAll([parent, descendant, orphan, external, { ...spanEvent("child", "event", "4"), name: text }])
+    yield* InSession.use(({ spans }) => spans.ingest(reported({ ...root("departed"), spanId: text }, ClientId.make(2))))
+    yield* InSession.use(({ spans }) => spans.ingest(Telemetry.Departed({ clientId: ClientId.make(2), at: 99n })))
+
+    const tree = yield* InSession.use(({ spans }) => spans.tree)
+    expect(Option.exists(SpanTree.find(tree, text), (node) => SpanTree.Reporter.$is("Departed")(node.reporter))).toBe(
+      true
+    )
+    const full = SpanTreeSync.cases.Full.make({ version: SpanTreeVersion.make(1), tree })
+
+    const changed = SpanTreeSync.cases.Changed.make({
+      since: SpanTreeVersion.make(1),
+      version: SpanTreeVersion.make(2),
+      tree,
+      removed: [text]
+    })
+
+    for (const sync of [full, changed]) expect(encodedSpanTreeSync(sync)).toBe(JSON.stringify(encodeSync(sync)))
+
+    const route = yield* treeRoute(Option.none())
+    const leanChild = yield* Effect.fromOption(SpanTree.find(route.tree, "child"))
+    expect(
+      SpanTree.SpanSource.$match(leanChild.source, {
+        Reported: ({ span }) =>
+          Option.map(span.parent, (parent) =>
+            Match.valueTags(parent, { Span: () => "full", ExternalSpan: () => "reference" })
+          ),
+        Placeholder: () => Option.none()
+      })
+    ).toEqual(Option.some("reference"))
+    yield* settled
+    const held = yield* SpanStore.use((store) => store.tree)
+    const rebuilt = yield* Effect.fromOption(SpanTree.find(held, "child"))
+    expect(
+      SpanTree.SpanSource.$match(rebuilt.source, {
+        Reported: ({ span }) =>
+          Option.map(span.parent, (parent) =>
+            Match.valueTags(parent, { Span: ({ name }) => name, ExternalSpan: () => "external" })
+          ),
+        Placeholder: () => Option.none()
+      })
+    ).toEqual(Option.some(text))
+
+    yield* ingestAll([{ ...parent, name: "updated parent" }])
+    yield* settled
+    const updatedTree = yield* SpanStore.use((store) => store.tree)
+    const updated = yield* Effect.fromOption(SpanTree.find(updatedTree, "child"))
+    expect(
+      SpanTree.SpanSource.$match(updated.source, {
+        Reported: ({ span }) =>
+          Option.map(span.parent, (parent) =>
+            Match.valueTags(parent, { Span: ({ name }) => name, ExternalSpan: () => "external" })
+          ),
+        Placeholder: () => Option.none()
+      })
+    ).toEqual(Option.some("updated parent"))
+  })
+)

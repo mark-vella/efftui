@@ -1,0 +1,98 @@
+{
+  "name": "@markvella/efftui",
+  "version": "0.0.0",
+  "description": "A terminal UI for Effect Dev Tools",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mark-vella/efftui.git"
+  },
+  "homepage": "https://github.com/mark-vella/efftui#readme",
+  "bugs": {
+    "url": "https://github.com/mark-vella/efftui/issues"
+  },
+  "type": "module",
+  "imports": {
+    "#package.json": "./package.json"
+  },
+  "scripts": {
+    "prepare": "effect-tsgo patch --typescript --oxlint",
+    "start": "bun src/index.tsx",
+    "start:self": "bun src/start-self.ts",
+    "start:demo": "bun src/start-demo.ts",
+    "dev": "bun --watch src/index.tsx",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint src",
+    "lint:fix": "oxlint --fix src",
+    "lint:timers": "oxlint -c tools/oxlint/raw-timers.json -A all src",
+    "fmt": "oxfmt --write src",
+    "fmt:check": "oxfmt --check src",
+    "perf:cpu": "bun test ./src/testing/cpu-guard.measure.ts",
+    "test": "bun test",
+    "perf:gate": "bun test ./src/remote/responsiveness.test.ts",
+    "release": "bun src/release/main.ts",
+    "licenses:bun": "bun src/release/bun-third-party/main.ts",
+    "readme": "bun src/readme/main.ts"
+  },
+  "keywords": [],
+  "author": "Mark Vella",
+  "license": "MIT",
+  "packageManager": "bun@1.4.2",
+  "engines": {
+    "bun": ">=1.4.0"
+  },
+  "workspaces": {
+    "packages": [],
+    "catalogs": {
+      "runtime": {
+        "@effect/atom-react": "4.0.0-rc.118",
+        "@effect/platform-bun": "4.0.0-rc.118",
+        "@opentui/core": "0.5.14",
+        "@opentui/keymap": "0.5.14",
+        "@opentui/react": "0.5.14",
+        "@types/node": "26.6.3",
+        "@xstate/effect": "0.1.0-alpha.4",
+        "effect": "4.0.0-rc.118",
+        "react": "19.3.0",
+        "xstate": "6.0.0-alpha.63"
+      },
+      "development": {
+        "@effect/tsgo": "0.47.1",
+        "@oxlint/plugins": "1.86.0",
+        "@types/bun": "1.4.2",
+        "@types/react": "19.3.0",
+        "oxfmt": "0.71.0",
+        "oxlint": "1.86.0",
+        "oxlint-tsgolint": "7.0.2003",
+        "simple-git": "4.0.2",
+        "typescript": "7.0.2"
+      }
+    }
+  },
+  "dependencies": {
+    "@effect/atom-react": "catalog:runtime",
+    "@effect/platform-bun": "catalog:runtime",
+    "@opentui/core": "catalog:runtime",
+    "@opentui/keymap": "catalog:runtime",
+    "@opentui/react": "catalog:runtime",
+    "@xstate/effect": "catalog:runtime",
+    "effect": "catalog:runtime",
+    "react": "catalog:runtime",
+    "xstate": "catalog:runtime"
+  },
+  "devDependencies": {
+    "@effect/tsgo": "catalog:development",
+    "@oxlint/plugins": "catalog:development",
+    "@types/bun": "catalog:development",
+    "@types/node": "catalog:runtime",
+    "@types/react": "catalog:development",
+    "oxfmt": "catalog:development",
+    "oxlint": "catalog:development",
+    "oxlint-tsgolint": "catalog:development",
+    "simple-git": "catalog:development",
+    "typescript": "catalog:development"
+  },
+  "patchedDependencies": {
+    "@xstate/effect@0.1.0-alpha.4": "patches/@xstate%2Feffect@0.1.0-alpha.4.patch"
+  }
+}

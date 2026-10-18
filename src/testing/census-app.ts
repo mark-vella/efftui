@@ -1,0 +1,120 @@
+import { setSystemTime } from "bun:test"
+import { Array, BigInt, Clock, DateTime, Duration, Effect, Layer } from "effect"
+
+import { appLayerOn, appLayerWith, type AppLayer } from "@efftui/app/runtime.ts"
+import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { ClientId } from "@efftui/devtools/domain.ts"
+import { checkoutTraces, reported, span, startedAt } from "@efftui/tracer/fixtures.ts"
+import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { checkoutSession, attachableTo } from "./debug-session.ts"
+import { counter, frequency, gauge, observedHistogram, polledMetrics, summary } from "./metrics-app.ts"
+import { serving } from "./populated-app.ts"
+
+const frozenAt = DateTime.makeUnsafe("2026-09-21T14:00:00Z")
+
+const frozenMillis = DateTime.toEpochMillis(frozenAt)
+
+const frozenNanos = BigInt.BigInt(frozenMillis) * 1_000_000n
+
+/** Holds `Date` at `frozenAt` while timers keep running. */
+export const freezeSystemTime = () => setSystemTime(new Date(frozenMillis))
+
+export const thawSystemTime = () => setSystemTime()
+
+/** A clock whose wall time stays at `frozenAt` while its timers and monotonic time run on the live clock. */
+export const frozenClock = Layer.effect(
+  Clock.Clock,
+  Clock.clockWith((live) =>
+    Effect.succeed<Clock.Clock>({
+      currentTimeMillisUnsafe: () => frozenMillis,
+      currentTimeMillis: Effect.succeed(frozenMillis),
+      currentTimeNanosUnsafe: () => frozenNanos,
+      currentTimeNanos: Effect.succeed(frozenNanos),
+      monotonicTimeNanosUnsafe: () => live.monotonicTimeNanosUnsafe(),
+      monotonicTimeNanos: live.monotonicTimeNanos,
+      sleep: (duration) => live.sleep(duration)
+    })
+  )
+)
+
+const runningSpan = span({
+  spanId: "export",
+  traceId: "trace-export",
+  name: "Report.export",
+  status: startedAt(`${frozenNanos - 2_500_000_000n}`)
+})
+
+const tracing = Layer.effectDiscard(
+  SpanStore.use((store) =>
+    Effect.forEach([...checkoutTraces(6), runningSpan], (message) => store.ingest(reported(message)), {
+      discard: true
+    })
+  )
+)
+
+const poll = (
+  requests: number,
+  inFlight: number,
+  latency: readonly [number, number, number, number],
+  errors: number
+) => [
+  summary(
+    "db.query",
+    [
+      [0.5, 10 + requests],
+      [0.99, 30 + inFlight]
+    ],
+    { count: latency[2] * 2, sum: latency[3] * 2, min: 1, max: 60 },
+    { description: "Query time", attributes: { unit: "ms" } }
+  ),
+  gauge("http.in_flight", inFlight),
+  observedHistogram(
+    "http.latency",
+    [
+      [10, latency[0]],
+      [20, latency[1]],
+      [50, latency[2]]
+    ],
+    { count: latency[2], sum: latency[3], min: 4, max: 31 },
+    { unit: "ms", route: "/checkout" },
+    { description: "Request time" }
+  ),
+  counter("http.requests", requests),
+  frequency("http.status", { "200": requests - errors, "500": errors }),
+  ...Array.map(Array.range(1, 30), (index) => counter(`queue.${`${index}`.padStart(2, "0")}.depth`, index * requests))
+]
+
+const polling = polledMetrics(
+  [
+    poll(0, 1, [0, 0, 0, 0], 0),
+    poll(2, 3, [1, 2, 3, 45], 0),
+    poll(6, 2, [2, 4, 5, 75], 1),
+    poll(12, 4, [2, 5, 7, 125], 2)
+  ],
+  { client: ClientId.make(1), every: Duration.millis(500) }
+)
+
+const onFrozenClock = (layer: AppLayer): AppLayer => layer.pipe(Layer.provideMerge(frozenClock))
+
+/**
+ * The app with two clients, six checkout traces and one running export, metrics polled four times and a paused debug
+ * session to attach to, on a frozen clock and a server listening on port 34437. Its Span Stack folds `Payment.*` spans;
+ * `settings` add to those of the config file.
+ */
+export const censusApp = (settings: Parameters<typeof AppConfig.layerTest>[0] = {}): AppLayer =>
+  onFrozenClock(
+    attachableTo(checkoutSession, {
+      base: tracing.pipe(
+        Layer.provideMerge(serving(["checkout", "worker"])),
+        Layer.provideMerge(polling),
+        Layer.provideMerge(
+          appLayerWith(
+            AppConfig.layerTest({ server: { port: 0 }, debug: { spanStackIgnoreList: ["Payment.*"] }, ...settings })
+          )
+        )
+      )
+    })
+  )
+
+/** The app with no client, span, metric or debug session, on a frozen clock and a server listening on port 34437. */
+export const emptyCensusApp: AppLayer = onFrozenClock(serving([]).pipe(Layer.provideMerge(appLayerOn(0))))

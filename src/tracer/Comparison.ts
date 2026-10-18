@@ -1,0 +1,81 @@
+import { Array, Data, Duration, Function, Option } from "effect"
+
+import * as SpanTree from "./SpanTree.ts"
+import { operations, type Latency } from "./OperationStats.ts"
+
+type EndedSpan = {
+  readonly spanId: string
+  readonly nanos: bigint
+}
+
+const endedNanos = (node: SpanTree.SpanNode): Option.Option<bigint> =>
+  SpanTree.SpanStatus.$match(SpanTree.status(node), {
+    External: () => Option.none(),
+    Running: () => Option.none(),
+    LastSeen: () => Option.none(),
+    Ended: ({ duration }) => Option.some(Duration.toNanosUnsafe(duration))
+  })
+
+const endedByName: (tree: SpanTree.SpanTree) => ReadonlyMap<string, ReadonlyArray<EndedSpan>> = Function.memoize(
+  (tree) => {
+    const byName = new Map<string, Array<EndedSpan>>()
+
+    for (const node of SpanTree.allSpans(tree)) {
+      for (const nanos of Option.toArray(endedNanos(node))) {
+        const name = SpanTree.label(node)
+        const ended = { spanId: node.spanId, nanos }
+        const group = byName.get(name)
+
+        if (group === undefined) byName.set(name, [ended])
+        else group.push(ended)
+      }
+    }
+
+    return byName
+  }
+)
+
+export type Comparison = Data.TaggedEnum<{
+  NotEnded: {}
+  Compared: {
+    readonly name: string
+    readonly nanos: bigint
+    readonly others: number
+    readonly faster: number
+    readonly tied: number
+    readonly slower: number
+    readonly latency: Latency
+  }
+}>
+
+export const Comparison = Data.taggedEnum<Comparison>()
+
+const compared = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode, nanos: bigint): Option.Option<Comparison> => {
+  const name = SpanTree.label(node)
+  const others = Array.filter(endedByName(tree).get(name) ?? [], (other) => other.spanId !== node.spanId)
+
+  return Option.map(
+    Option.flatMap(
+      Array.findFirst(operations(tree), (operation) => operation.name === name),
+      (operation) => operation.latency
+    ),
+    (latency) =>
+      Comparison.Compared({
+        name,
+        nanos,
+        others: others.length,
+        faster: Array.filter(others, (other) => other.nanos < nanos).length,
+        tied: Array.filter(others, (other) => other.nanos === nanos).length,
+        slower: Array.filter(others, (other) => other.nanos > nanos).length,
+        latency
+      })
+  )
+}
+
+export const sameNameComparison = (tree: SpanTree.SpanTree, spanId: string): Option.Option<Comparison> =>
+  Option.flatMap(SpanTree.find(tree, spanId), (node) =>
+    Option.match(endedNanos(node), {
+      onNone: () => Option.some(Comparison.NotEnded()),
+      onSome: (nanos) => compared(tree, node, nanos)
+    })
+  )

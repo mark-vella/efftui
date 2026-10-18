@@ -1,0 +1,179 @@
+import { Array, Crypto, DateTime, Effect, FileSystem, Option, Order, Path, Schema, String } from "effect"
+import { Hex } from "effect/encoding"
+
+import { stateDirectory } from "@efftui/app/state-directory.ts"
+import { Port } from "@efftui/config/Port.ts"
+import { Consumer, consumerLabel, LeaseToken } from "@efftui/debugger/domain.ts"
+import { InstanceId } from "@efftui/server/Api.ts"
+import { readSessionRecord, type SessionRecord } from "@efftui/server/record.ts"
+import { LeaseFileFailed } from "./errors.ts"
+
+const LeaseFile = Schema.fromJsonString(
+  Schema.Struct({
+    instanceId: InstanceId,
+    port: Port,
+    consumer: Consumer,
+    leaseToken: LeaseToken,
+    savedAt: Schema.DateTimeUtcFromString
+  })
+)
+
+const decodeLeaseFile = Schema.decodeUnknownOption(LeaseFile)
+
+const encodeLeaseFile = Schema.encodeEffect(LeaseFile)
+
+const leasesDirectory = Effect.gen(function* () {
+  const path = yield* Path.Path
+
+  return yield* stateDirectory(path, "leases")
+})
+
+const failsAs =
+  (operation: LeaseFileFailed["operation"]) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.mapError(effect, () => new LeaseFileFailed({ operation }))
+
+const consumerDirectory = Effect.fnUntraced(function* (record: SessionRecord, consumer: Consumer) {
+  const path = yield* Path.Path
+  const directory = yield* leasesDirectory
+
+  return path.join(directory, record.id, Hex.encode(consumerLabel(consumer)))
+})
+
+const tokenFile = Effect.fnUntraced(function* (record: SessionRecord, consumer: Consumer, token: LeaseToken) {
+  const path = yield* Path.Path
+  const crypto = yield* Crypto.Crypto
+  const directory = yield* consumerDirectory(record, consumer)
+  const digest = yield* crypto.digest("SHA-256", new TextEncoder().encode(token))
+
+  return path.join(directory, `${Hex.encode(digest)}.json`)
+})
+
+const readLeaseFile = Effect.fnUntraced(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+
+  return yield* fs.readFileString(file).pipe(
+    Effect.map(decodeLeaseFile),
+    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone)
+  )
+})
+
+const namesIn = Effect.fnUntraced(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem
+
+  return yield* fs
+    .readDirectory(directory)
+    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed<ReadonlyArray<string>>([])))
+})
+
+const recordsIn = Effect.fnUntraced(function* (directory: string) {
+  const path = yield* Path.Path
+  const names = yield* namesIn(directory)
+
+  const records = yield* Effect.forEach(Array.filter(names, String.endsWith(".json")), (name) =>
+    readLeaseFile(path.join(directory, name))
+  )
+
+  return Array.getSomes(records)
+})
+
+/** The newest token `consumer` keeps for `record`'s instance, if it keeps one. */
+export const storedLease = Effect.fn("LeaseFile.read")(function* (record: SessionRecord, consumer: Consumer) {
+  const directory = yield* consumerDirectory(record, consumer)
+  const records = yield* recordsIn(directory)
+
+  const matching = Array.filter(
+    records,
+    (lease) =>
+      lease.instanceId === record.id &&
+      lease.port === record.port &&
+      consumerLabel(lease.consumer) === consumerLabel(consumer)
+  )
+
+  const newest = Array.sort(
+    matching,
+    Order.mapInput(DateTime.Order, (lease: typeof LeaseFile.Type) => lease.savedAt)
+  )
+
+  return Option.map(Array.last(newest), (lease) => lease.leaseToken)
+}, failsAs("read"))
+
+/** Publishes one immutable 0600 record for `consumer` and `leaseToken`, leaving other tokens untouched. */
+export const storeLease = Effect.fn("LeaseFile.write")(function* (
+  record: SessionRecord,
+  consumer: Consumer,
+  leaseToken: LeaseToken
+) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = yield* consumerDirectory(record, consumer)
+  const file = yield* tokenFile(record, consumer, leaseToken)
+  const savedAt = yield* DateTime.now
+  const encoded = yield* encodeLeaseFile({ instanceId: record.id, port: record.port, consumer, leaseToken, savedAt })
+
+  yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 })
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const temporaryDirectory = yield* fs.makeTempDirectoryScoped({ directory, prefix: ".save-" })
+      const temporary = path.join(temporaryDirectory, "lease")
+
+      yield* fs.writeFileString(temporary, encoded, { flag: "wx", mode: 0o600 })
+      yield* fs.link(temporary, file).pipe(Effect.catchReason("PlatformError", "AlreadyExists", () => Effect.void))
+    })
+  )
+}, failsAs("write"))
+
+/** Retires exactly the token the caller held, without removing any replacement or another consumer's token. */
+export const forgetLease = Effect.fn("LeaseFile.remove")(function* (
+  record: SessionRecord,
+  consumer: Consumer,
+  leaseToken: LeaseToken
+) {
+  const fs = yield* FileSystem.FileSystem
+  const file = yield* tokenFile(record, consumer, leaseToken)
+
+  yield* fs.remove(file, { force: true })
+}, failsAs("remove"))
+
+/** Removes instance directories whose session record is gone or has been replaced, keeping the resolved instance. */
+export const sweepLeases = Effect.fn("LeaseFile.sweep")(function* (live: SessionRecord) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = yield* leasesDirectory
+  const names = yield* namesIn(directory)
+
+  yield* Effect.forEach(
+    names,
+    Effect.fnUntraced(function* (instanceId) {
+      if (instanceId === live.id) return
+
+      const instance = path.join(directory, instanceId)
+
+      const stat = yield* fs.stat(instance).pipe(
+        Effect.asSome,
+        Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone)
+      )
+
+      if (Option.isNone(stat)) return
+
+      if (stat.value.type !== "Directory") {
+        yield* fs.remove(instance, { force: true })
+
+        return
+      }
+
+      const consumers = yield* namesIn(instance)
+      const records = yield* Effect.forEach(consumers, (consumer) => recordsIn(path.join(instance, consumer)))
+      const stored = Array.head(Array.flatten(records))
+
+      if (Option.isNone(stored)) return
+
+      const record = yield* readSessionRecord(stored.value.port)
+
+      if (!Option.exists(record, ({ id }) => id === instanceId)) {
+        yield* fs.remove(instance, { force: true, recursive: true })
+      }
+    }),
+    { discard: true }
+  )
+}, failsAs("sweep"))

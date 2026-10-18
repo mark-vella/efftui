@@ -1,0 +1,126 @@
+import packageJson from "#package.json" with { type: "json" }
+import * as BunHttpPlatform from "@effect/platform-bun/BunHttpPlatform"
+import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
+import { type Config, Context, Crypto, Effect, FileSystem, Layer, Path } from "effect"
+import { Etag, HttpRouter, HttpServer, HttpServerError } from "effect/http"
+import { HttpApiBuilder } from "effect/http-api"
+
+import { SessionConfig } from "@efftui/config/SessionConfig.ts"
+import { Loopback } from "@efftui/devtools/bun-websocket-server.ts"
+import { Api, InstanceId } from "./Api.ts"
+import { authorizationLayer, sessionPassword } from "./auth.ts"
+import { DebuggerHandlers } from "./handlers/debugger.ts"
+import { EventStreamConsumers, EventStreamsClosing } from "./events.ts"
+import { DocsHandlers } from "./handlers/docs.ts"
+import { EventsHandlers } from "./handlers/events.ts"
+import { MetricsHandlers } from "./handlers/metrics.ts"
+import { SessionHandlers } from "./handlers/session.ts"
+import { SpansHandlers } from "./handlers/spans.ts"
+import { WritesHandlers } from "./handlers/writes.ts"
+import { leaseActivityLayer } from "./lease.ts"
+import { corsLayer, originGuardLayer } from "./origin.ts"
+import { Pid, published } from "./record.ts"
+import { SessionEndpoint } from "./SessionEndpoint.ts"
+import { SpanTreeVersions } from "./span-sync.ts"
+
+export const ApiListenPort = Context.Reference<number>("efftui/server/ApiListenPort", { defaultValue: () => 0 })
+
+const listener = Layer.effect(
+  HttpServer.HttpServer,
+  Effect.gen(function* () {
+    const { settings } = yield* SessionConfig
+    const port = yield* ApiListenPort
+
+    return yield* BunHttpServer.make({ port, hostname: Loopback, idleTimeout: settings.server.apiIdleTimeout }).pipe(
+      Effect.catchDefect((cause) => Effect.fail(new HttpServerError.ServeError({ cause })))
+    )
+  })
+)
+
+const endpoint = Layer.effect(
+  SessionEndpoint,
+  Effect.gen(function* () {
+    const server = yield* HttpServer.HttpServer
+    const { settings } = yield* SessionConfig
+    const crypto = yield* Crypto.Crypto
+    const fs = yield* FileSystem.FileSystem
+    const password = yield* sessionPassword
+    const id = InstanceId.make(yield* crypto.randomUUIDv4)
+    const cwd = yield* fs.realPath(process.cwd())
+
+    return SessionEndpoint.of({
+      id,
+      version: packageJson.version,
+      pid: Pid.make(process.pid),
+      cwd,
+      port: settings.server.port,
+      apiUrl: HttpServer.formatAddress(server.address),
+      devtoolsUrl: `ws://localhost:${settings.server.port}`,
+      password,
+      published: false
+    })
+  })
+)
+
+const record = (logFile: (path: Path.Path) => Config.Config<string>) =>
+  Layer.effect(
+    SessionEndpoint,
+    Effect.gen(function* () {
+      const session = yield* SessionEndpoint
+
+      const written = yield* Effect.gen(function* () {
+        const path = yield* Path.Path
+        const log = yield* logFile(path)
+
+        return yield* published({
+          id: session.id,
+          version: session.version,
+          pid: session.pid,
+          cwd: session.cwd,
+          port: session.port,
+          apiUrl: session.apiUrl,
+          devtoolsUrl: session.devtoolsUrl,
+          password: session.password,
+          log
+        })
+      }).pipe(
+        Effect.catchTag("ConfigError", (error) =>
+          Effect.logWarning("Session record not published", error).pipe(Effect.as(false))
+        )
+      )
+
+      return SessionEndpoint.of({ ...session, published: written })
+    })
+  )
+
+const routes = Layer.mergeAll(HttpApiBuilder.layer(Api), corsLayer).pipe(
+  Layer.provide([
+    SessionHandlers,
+    SpansHandlers,
+    MetricsHandlers,
+    DebuggerHandlers,
+    WritesHandlers,
+    EventsHandlers,
+    DocsHandlers
+  ]),
+  Layer.provide([
+    authorizationLayer,
+    originGuardLayer,
+    leaseActivityLayer,
+    SpanTreeVersions.layer,
+    EventStreamConsumers.layer
+  ])
+)
+
+/**
+ * The session API, inside whatever process collects the telemetry. It listens on an ephemeral `127.0.0.1` port, never
+ * the DevTools port, and is published in the session record, whose `log` is the file `logFile` locates, from when its
+ * routes serve until just before they stop. A listener that cannot open fails with `ServeError`.
+ */
+export const layer = (logFile: (path: Path.Path) => Config.Config<string>) =>
+  Layer.merge(record(logFile), EventStreamsClosing.onClose).pipe(
+    Layer.provide(HttpRouter.serve(routes, { disableLogger: true })),
+    Layer.provideMerge(endpoint),
+    Layer.provide(listener),
+    Layer.provide([BunHttpPlatform.layer, Etag.layerWeak, EventStreamsClosing.layer])
+  )

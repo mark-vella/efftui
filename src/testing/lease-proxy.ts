@@ -1,0 +1,50 @@
+import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
+import { Context, Deferred, Effect, Layer } from "effect"
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpRouter, HttpServer, HttpServerResponse } from "effect/http"
+
+export const holdDetachReply = Effect.fn("Testing.holdDetachReply")(function* (apiUrl: string) {
+  const http = yield* HttpClient.HttpClient
+  const detached = yield* Deferred.make<void>()
+  const release = yield* Deferred.make<void>()
+
+  const route = HttpRouter.add(
+    "*",
+    "/*",
+    Effect.fnUntraced(function* (request) {
+      const incoming = HttpClientRequest.make(request.method)(`${apiUrl}${request.url}`, { headers: request.headers })
+
+      const forwarded =
+        request.method === "POST" || request.method === "PUT"
+          ? HttpClientRequest.bodyText(incoming, yield* request.text, "application/json")
+          : incoming
+
+      const response = yield* http.execute(forwarded)
+      const body = yield* response.text
+
+      if (request.url === "/api/debugger/detach" && request.method === "POST") {
+        yield* Deferred.succeed(detached, undefined)
+        yield* Deferred.await(release)
+      }
+
+      return response.status === 204
+        ? HttpServerResponse.empty({ status: 204, headers: response.headers })
+        : HttpServerResponse.text(body, { status: response.status, headers: response.headers })
+    })
+  )
+
+  const context = yield* Layer.build(
+    HttpRouter.serve(route, { disableLogger: true, disableListenLog: true }).pipe(
+      Layer.provideMerge(BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 }))
+    )
+  )
+
+  const server = Context.get(context, HttpServer.HttpServer)
+
+  yield* Effect.addFinalizer(() => Deferred.succeed(release, undefined))
+
+  return {
+    apiUrl: HttpServer.formatAddress(server.address),
+    detached: Deferred.await(detached),
+    release: Deferred.succeed(release, undefined)
+  }
+}, Effect.provide(FetchHttpClient.layer))

@@ -1,0 +1,41 @@
+import { Array, Effect, Stream, String } from "effect"
+import { type ChildProcess, ChildProcessSpawner } from "effect/process"
+
+import { CommandFailed } from "./error.ts"
+
+export type Output = { readonly exitCode: number; readonly stdout: string; readonly stderr: string }
+
+const text = <E>(stream: Stream.Stream<Uint8Array, E>) => stream.pipe(Stream.decodeText(), Stream.mkString)
+
+export const tail = (output: string) => Array.join(Array.takeRight(String.split(output.trimEnd(), "\n"), 20), "\n")
+
+/** Runs `command` to completion and collects its exit code and output, whatever the exit code. */
+export const output = Effect.fnUntraced(function* (command: ChildProcess.Command) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const handle = yield* spawner.spawn(command)
+
+  const [stdout, stderr, exitCode] = yield* Effect.all([text(handle.stdout), text(handle.stderr), handle.exitCode], {
+    concurrency: "unbounded"
+  })
+
+  const result: Output = { exitCode, stdout, stderr }
+
+  return result
+}, Effect.scoped)
+
+/** Runs `command` to completion and returns its stdout, failing as `label` unless it exits 0. */
+export const run = (command: ChildProcess.Command, label: string) =>
+  output(command).pipe(
+    Effect.mapError((cause) => new CommandFailed({ command: label, detail: cause.message, cause })),
+    Effect.flatMap((result) =>
+      result.exitCode === 0
+        ? Effect.succeed(result.stdout)
+        : Effect.fail(
+            new CommandFailed({
+              command: label,
+              detail: `exited with ${result.exitCode}\n${tail(`${result.stdout}\n${result.stderr}`)}`
+            })
+          )
+    ),
+    Effect.withSpan(`Release.run ${label}`)
+  )

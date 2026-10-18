@@ -1,0 +1,172 @@
+import { expect } from "bun:test"
+import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing"
+import { waitFor, type EffectActor } from "@xstate/effect"
+import { Clock, Duration, Effect, Exit, Scope } from "effect"
+import { act } from "react"
+
+import type { appMachine } from "@efftui/app/machine.ts"
+import type { AppLayer } from "@efftui/app/runtime.ts"
+import { mountApp } from "@efftui/app/mount.tsx"
+
+export type Key = Parameters<TestRendererSetup["mockInput"]["pressKey"]>[0]
+
+const closeNothing = () => Promise.resolve()
+
+let closeOpenSession = closeNothing
+
+/** Closes the session the last test started. `session-cleanup.ts` runs it after every test of every file. */
+export const closeSession = async () => {
+  const close = closeOpenSession
+
+  closeOpenSession = closeNothing
+
+  await close()
+}
+
+export const letTimePass = (duration: Duration.Input) => act(() => Effect.runPromise(Effect.sleep(duration)))
+
+export const closeScope = (scope: Scope.Closeable) => act(() => Effect.runPromise(Scope.close(scope, Exit.void)))
+
+export const inScope = <A, E>(scope: Scope.Scope, effect: Effect.Effect<A, E, Scope.Scope>) =>
+  act(() => Effect.runPromise(effect.pipe(Scope.provide(scope))))
+
+export const exited = (actor: EffectActor<typeof appMachine>) =>
+  Effect.runPromise(waitFor(actor, (snapshot) => snapshot.status === "done"))
+
+/** Lets 5 ms pass, renders once and returns the frame. */
+export const nextFrame = async (setup: TestRendererSetup) => {
+  await letTimePass(Duration.millis(5))
+  await act(() => setup.renderOnce())
+
+  return setup.captureCharFrame()
+}
+
+const elapsedSince = (start: bigint) => Duration.nanos(Effect.runSync(Clock.monotonicTimeNanos) - start)
+
+const frameShowingWithin = async (
+  setup: TestRendererSetup,
+  text: string,
+  budget: Duration.Duration,
+  start: bigint
+): Promise<string> => {
+  const frame = setup.captureCharFrame()
+
+  if (frame.includes(text) || Duration.isGreaterThanOrEqualTo(elapsedSince(start), budget)) {
+    expect(frame).toContain(text)
+
+    return frame
+  }
+
+  await nextFrame(setup)
+
+  return frameShowingWithin(setup, text, budget, start)
+}
+
+const frameWithoutWithin = async (
+  setup: TestRendererSetup,
+  text: string,
+  budget: Duration.Duration,
+  start: bigint
+): Promise<string> => {
+  const frame = setup.captureCharFrame()
+
+  if (!frame.includes(text) || Duration.isGreaterThanOrEqualTo(elapsedSince(start), budget)) {
+    expect(frame).not.toContain(text)
+
+    return frame
+  }
+
+  await nextFrame(setup)
+
+  return frameWithoutWithin(setup, text, budget, start)
+}
+
+/** Renders frames until one no longer shows `text`, failing with the last frame once `budget` has passed. */
+export const frameWithout = (setup: TestRendererSetup, text: string, budget: Duration.Input = Duration.seconds(3)) =>
+  frameWithoutWithin(setup, text, Duration.fromInputUnsafe(budget), Effect.runSync(Clock.monotonicTimeNanos))
+
+/** Renders frames until one shows `text`, failing with the last frame once `budget` of monotonic time has passed. */
+export const frameShowing = (setup: TestRendererSetup, text: string, budget: Duration.Input = Duration.seconds(3)) =>
+  frameShowingWithin(setup, text, Duration.fromInputUnsafe(budget), Effect.runSync(Clock.monotonicTimeNanos))
+
+type SessionOptions = {
+  readonly width?: number
+  readonly height?: number
+  readonly scope?: Scope.Closeable
+}
+
+/**
+ * Mounts the app on `layer` in a test renderer and closes it after the test, then closes `scope`. `scope` outlives the
+ * app, so what a test holds in it, before or after mounting, stays until the app is gone. Nothing is drawn yet.
+ */
+export const mountSession = async (
+  layer: AppLayer,
+  { width = 140, height = 24, scope = Scope.makeUnsafe() }: SessionOptions = {}
+) => {
+  if (closeOpenSession !== closeNothing) {
+    throw new Error(
+      "Cannot mount a test session while another session is open. Await closeSession() before mounting again."
+    )
+  }
+
+  closeOpenSession = () => closeScope(scope)
+
+  const setup = await createTestRenderer({ width, height, kittyKeyboard: true, exitOnCtrlC: false })
+  const appScope = Scope.forkUnsafe(scope)
+
+  closeOpenSession = () =>
+    act(() =>
+      Effect.runPromise(
+        Scope.close(appScope, Exit.void).pipe(
+          Effect.ensuring(Effect.sync(() => setup.renderer.destroy())),
+          Effect.ensuring(Scope.close(scope, Exit.void))
+        )
+      )
+    )
+
+  const actor = await inScope(appScope, mountApp(setup.renderer, layer))
+
+  return { setup, actor, scope }
+}
+
+/** `mountSession`, then draws frames until the status line shows. */
+export const startSession = async (layer: AppLayer, options: SessionOptions = {}) => {
+  const { setup } = await mountSession(layer, options)
+
+  await frameShowing(setup, "? help")
+
+  return setup
+}
+
+export const press = async (
+  setup: TestRendererSetup,
+  key: Key,
+  modifiers: { readonly ctrl?: boolean; readonly shift?: boolean } = {}
+) => {
+  await act(async () => setup.mockInput.pressKey(key, modifiers))
+  await nextFrame(setup)
+}
+
+/** Sends `keys` to the app as one read from the terminal, as a paste or a burst of typing arrives. */
+export const pressInOneRead = async (setup: TestRendererSetup, keys: string) => {
+  await act(async () => setup.renderer.stdin.emit("data", Buffer.from(keys)))
+  await nextFrame(setup)
+}
+
+export const pressLeader = (setup: TestRendererSetup) => press(setup, "x", { ctrl: true })
+
+const lastRows = (setup: TestRendererSetup) => setup.captureCharFrame().trimEnd().split("\n")
+
+export const statusRow = (setup: TestRendererSetup) => lastRows(setup).at(-1)
+
+/** The row above the status line, where notices show. */
+export const noticeRow = (setup: TestRendererSetup) => lastRows(setup).at(-2)?.trimEnd()
+
+/** The colours of the first span of the frame whose text contains `text`. */
+export const colorsOf = (setup: TestRendererSetup, text: string) =>
+  setup
+    .captureSpans()
+    .lines.flatMap((line) => line.spans)
+    .filter((span) => span.text.includes(text))
+    .map((span) => ({ fg: span.fg.toInts(), bg: span.bg.toInts() }))
+    .at(0)

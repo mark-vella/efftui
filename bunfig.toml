@@ -1,0 +1,3 @@
+[test]
+root = "./src"
+preload = ["./src/testing/session-cleanup.ts"]

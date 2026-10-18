@@ -1,0 +1,20 @@
+import { createActorAtoms } from "@xstate/effect/atom"
+import { Array, DateTime, Option, Schedule, Stream } from "effect"
+import { Atom } from "effect/reactivity"
+
+import { appRuntime } from "@efftui/app/runtime.ts"
+import { clientsMachine } from "./machine.ts"
+
+export const clients = createActorAtoms(appRuntime, clientsMachine)
+
+export const serverAtom = clients.select((snapshot) => snapshot.context.server)
+
+export const clientCountAtom = clients.select((snapshot) => snapshot.context.clients.length)
+
+export const activeClientAtom = clients.select(({ context }) =>
+  Option.flatMap(context.active, (id) => Array.findFirst(context.clients, (client) => client.id === id))
+)
+
+export const clientsPaneAtom = clients.select((snapshot) => snapshot.context)
+
+export const nowAtom = Atom.make(Stream.fromEffectSchedule(DateTime.now, Schedule.spaced("1 second")))

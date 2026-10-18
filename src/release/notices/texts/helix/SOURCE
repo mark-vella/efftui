@@ -1,0 +1,14 @@
+This entry covers the expressions of OpenTUI's markdown highlights query that trace to Helix's
+runtime/queries/markdown/highlights.scm: the per-level setext_heading patterns and
+"(info_string) @label". Helix added the per-level heading patterns in commit
+d5ba0b516263f08116c43eb0796b1027b094dabd, gave the setext patterns their (paragraph) child in
+commit ea04220874a262c2a2d64f8eb9e9cb3124eb0886, and added "(info_string) @label" in commit
+c5600c9c0154df1ed20eb0eb16dfaa8c09447a2f. nvim-treesitter took them in commit
+680807fa6a482c639119098bc48ca3831c66db13 ("also add a few queries from Helix").
+
+The binary embeds the whole query as @opentui/core/assets/markdown/highlights.scm, byte for byte as
+@opentui/core ships it. Its Source Code Form is reproduced in full below. The same file is
+package/assets/markdown/highlights.scm in the @opentui/core 0.5.14 npm package
+(https://registry.npmjs.org/@opentui/core/-/core-0.5.14.tgz) and
+packages/core/src/lib/tree-sitter/assets/markdown/highlights.scm in OpenTUI at tag v0.5.14
+(https://github.com/anomalyco/opentui/tree/v0.5.14).

@@ -1,0 +1,33 @@
+import { Array, Number, Option } from "effect"
+
+import { plural } from "./display-text.ts"
+
+export type RowWindow = {
+  readonly first: number
+  readonly shown: number
+  readonly total: number
+  readonly selected: Option.Option<number>
+}
+
+const selectedText = (window: RowWindow) =>
+  Option.toArray(Option.map(window.selected, (index) => `selected ${index + 1}`))
+
+export const overflowHint = (window: RowWindow): string => {
+  if (window.total === 0) return ""
+
+  if (window.shown === 0) return Array.join([plural(window.total, "row"), "none fit", ...selectedText(window)], " · ")
+
+  const last = Number.min(window.first + window.shown, window.total)
+  const above = window.first
+  const below = window.total - last
+
+  return Array.join(
+    [
+      `rows ${window.first + 1}–${last} of ${window.total}`,
+      ...(above > 0 ? [`↑ ${above} above`] : []),
+      ...(below > 0 ? [`↓ ${below} below`] : []),
+      ...selectedText(window)
+    ],
+    " · "
+  )
+}

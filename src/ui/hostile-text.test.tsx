@@ -1,0 +1,73 @@
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import type { TestRendererSetup } from "@opentui/core/testing"
+import { Array, Duration } from "effect"
+
+import type { SurfaceId } from "@efftui/app/surfaces.ts"
+import type { ViewId } from "@efftui/app/views.ts"
+import { frameShowing, press, startSession, type Key } from "@efftui/testing/app-session.ts"
+import { attachToPausedSession, populatedApp, showFocused } from "@efftui/testing/populated-app.ts"
+
+setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
+
+const hostile = "evil\x1b]52;c;aGk=\x07\x0b\x0c  name"
+
+const shown = "evil ]52;c;aGk=     name"
+
+const unprintable = /[\p{Cc}\p{Zl}\p{Zp}]/u
+
+const unprintableIn = (setup: TestRendererSetup) =>
+  Array.flatMap(setup.captureCharFrame().split("\n"), (row, index) =>
+    unprintable.test(row) ? [`row ${index}: ${JSON.stringify(row)}`] : []
+  )
+
+type PaneCase = {
+  readonly surface: SurfaceId
+  readonly view: ViewId
+  readonly debug: boolean
+  readonly keys: ReadonlyArray<Key>
+  readonly row: string
+}
+
+const panes: ReadonlyArray<PaneCase> = [
+  { surface: "clients", view: "list", debug: false, keys: [], row: "evil]52;c;aGk=  name" },
+  { surface: "tracer", view: "tree", debug: false, keys: ["TAB", "j", "j"], row: "…  evil ]52;c;aGk=  name" },
+  { surface: "tracer", view: "operations", debug: false, keys: ["v"], row: `${shown} ` },
+  { surface: "tracer", view: "heatmap", debug: false, keys: ["v", "v", "n"], row: `${shown} 1` },
+  { surface: "metrics", view: "tree", debug: false, keys: [], row: `· C ${shown}` },
+  { surface: "metrics", view: "charts", debug: false, keys: ["v"], row: `${shown} · Counter · 7` },
+  { surface: "context", view: "tree", debug: true, keys: [], row: `Key    ${shown}` },
+  { surface: "span-stack", view: "list", debug: true, keys: [], row: shown },
+  { surface: "fibers", view: "tree", debug: true, keys: ["RETURN"], row: `    ${shown}` },
+  { surface: "breakpoints", view: "list", debug: true, keys: ["j"], row: "Location  unknown" },
+  { surface: "tracer", view: "waterfall", debug: false, keys: ["v", "v", "v", "j"], row: shown },
+  { surface: "tracer", view: "flame", debug: false, keys: ["v", "v", "v", "v", "j"], row: shown }
+]
+
+describe("text from apps and debuggees reaches the terminal only as printable text", () => {
+  test.each([...panes])(
+    "the $surface pane's $view view shows control characters and line separators as spaces",
+    async (pane) => {
+      const setup = await startSession(populatedApp(hostile), { width: 160, height: 30 })
+
+      if (pane.debug) await attachToPausedSession(setup)
+
+      await showFocused(setup, pane.surface)
+
+      for (const key of pane.keys) await press(setup, key)
+
+      await frameShowing(setup, pane.row)
+
+      expect(unprintableIn(setup)).toEqual([])
+    }
+  )
+
+  test("a debug pane shows the reason the debuggee paused for as printable text", async () => {
+    const setup = await startSession(populatedApp(hostile, { defect: false }), { width: 160, height: 30 })
+
+    await attachToPausedSession(setup)
+    await showFocused(setup, "context")
+    await frameShowing(setup, `Paused (${shown}).`)
+
+    expect(unprintableIn(setup)).toEqual([])
+  })
+})

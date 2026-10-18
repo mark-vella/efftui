@@ -1,0 +1,100 @@
+import { Array, Effect, Option, Order, Record, Result } from "effect"
+
+import { familyOfLicence } from "./copyleft.ts"
+import { UnknownLicence } from "./error.ts"
+import { type LicenceToken, licenceIds } from "./expression.ts"
+import type { LicenceIdentifier } from "./schema.ts"
+
+/**
+ * The permissive SPDX licences the scan meets at the pinned Bun release, each with its rating on Blue Oak Council's
+ * license list (version 16). An identifier outside this list, the exceptions below and every copyleft family stops the
+ * generator.
+ */
+export const permissiveLicences: Record.ReadonlyRecord<string, string> = {
+  "Apache-2.0": "Silver",
+  "BSD-2-Clause": "Silver",
+  ISC: "Silver",
+  MIT: "Silver",
+  "BSD-3-Clause": "Bronze",
+  "CC0-1.0": "Bronze",
+  "MIT-0": "Bronze",
+  OpenSSL: "Bronze",
+  "Unicode-3.0": "Bronze",
+  "Unicode-DFS-2016": "Bronze",
+  Unlicense: "Bronze",
+  Zlib: "Bronze",
+  "libpng-2.0": "Bronze",
+  FSFAP: "Lead",
+  IJG: "Lead",
+  blessing: "Lead"
+}
+
+/**
+ * The SPDX licence exceptions the scan meets after `WITH`, each a permission added to the licence it follows, with its
+ * name in the SPDX License List (license-list-data v3.29.0).
+ */
+export const licenceExceptions: Record.ReadonlyRecord<string, string> = {
+  "Autoconf-exception-3.0": "Autoconf exception 3.0",
+  "GCC-exception-2.0": "GCC Runtime Library exception 2.0",
+  "GCC-exception-3.1": "GCC Runtime Library exception 3.1",
+  "LLVM-exception": "LLVM Exception"
+}
+
+const listed = (allowlist: Record.ReadonlyRecord<string, string>, id: string) =>
+  Array.findFirst(Record.keys(allowlist), (key) => key.toLowerCase() === id.toLowerCase())
+
+/** What an identifier is: a copyleft family's, an allowed permissive licence or exception, or none of them. */
+export const classifyLicence = (token: LicenceToken) =>
+  token.exception
+    ? Option.map(listed(licenceExceptions, token.id), (id): LicenceIdentifier => ({ id, kind: "exception" }))
+    : Option.orElse(
+        Option.map(familyOfLicence(token.id), (family): LicenceIdentifier => ({
+          id: token.id,
+          kind: "copyleft",
+          family
+        })),
+        () => Option.map(listed(permissiveLicences, token.id), (id): LicenceIdentifier => ({ id, kind: "permissive" }))
+      )
+
+const identifierOrder = Order.combine(
+  Order.mapInput(Order.String, (identifier: LicenceIdentifier) => identifier.id),
+  Order.mapInput(Order.String, (identifier: LicenceIdentifier) => identifier.kind)
+)
+
+/**
+ * Every identifier in the SPDX expressions the scan met, classified. Fails with each place that names an identifier
+ * no list or family knows, and with each place whose statement is not wholly an SPDX expression.
+ */
+export const licenceCensus = (met: ReadonlyArray<{ readonly where: string; readonly expression: string }>) => {
+  const read = Array.map(met, ({ where, expression }) => ({ where, expression, tokens: licenceIds(expression) }))
+
+  const classified = Array.flatMap(read, ({ where, tokens }) =>
+    Array.map(
+      Option.getOrElse(tokens, () => []),
+      (token) => ({ where, token, identifier: classifyLicence(token) })
+    )
+  )
+
+  const unread = Array.filterMap(read, ({ where, expression, tokens }) =>
+    Option.isNone(tokens) ? Result.succeed(`${where} ${JSON.stringify(expression)}`) : Result.failVoid
+  )
+
+  const unknown = [
+    ...unread,
+    ...Array.filterMap(classified, ({ where, token, identifier }) =>
+      Option.isNone(identifier) ? Result.succeed(`${where} ${token.id}`) : Result.failVoid
+    )
+  ]
+
+  const identifiers = Array.dedupeWith(
+    Array.sort(
+      Array.flatMap(classified, ({ identifier }) => Option.toArray(identifier)),
+      identifierOrder
+    ),
+    (a: LicenceIdentifier, b: LicenceIdentifier) => a.id === b.id && a.kind === b.kind
+  )
+
+  return Array.isReadonlyArrayNonEmpty(unknown)
+    ? Effect.fail(new UnknownLicence({ identifiers: Array.sort(Array.dedupe(unknown), Order.String) }))
+    : Effect.succeed(identifiers)
+}

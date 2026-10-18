@@ -1,0 +1,30 @@
+import { BunRuntime } from "@effect/platform-bun"
+import { Array, Config, Duration, Effect } from "effect"
+import { DevTools } from "effect/devtools"
+
+import { maxRetainedChildren } from "@efftui/tracer/SpanTree.ts"
+
+const childCount = 10
+
+const leaf = Effect.fn("large.leaf")(function* (index: number) {
+  yield* Effect.annotateCurrentSpan({ "leaf.index": index })
+})
+
+const child = Effect.fn("large.child")(function* (index: number) {
+  yield* Effect.annotateCurrentSpan({ "child.index": index })
+  yield* Effect.forEach(Array.range(1, maxRetainedChildren), leaf, { discard: true })
+  yield* Effect.sleep(Duration.millis(20))
+})
+
+const largeTrace = Effect.gen(function* () {
+  yield* Effect.forEach(Array.range(1, childCount), child, { discard: true })
+  yield* Effect.logInfo(`sent ${1 + childCount * (1 + maxRetainedChildren)} spans; the root stays open`)
+
+  return yield* Effect.never
+}).pipe(Effect.withSpan("large.root"))
+
+Config.String("DEVTOOLS_URL").pipe(
+  Config.withDefault("ws://localhost:34437/?name=large-trace"),
+  Effect.flatMap((url) => largeTrace.pipe(Effect.provide(DevTools.layer(url)))),
+  BunRuntime.runMain
+)

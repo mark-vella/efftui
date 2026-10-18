@@ -1,0 +1,102 @@
+import { Array, Context, Data, Effect, Function, HashMap, Layer, Option, Ref, Schema, Stream } from "effect"
+
+import { SpanStore, throttledTrees } from "@efftui/tracer/SpanStore.ts"
+import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { SpanTreeSync, SpanTreeVersion } from "./Api.ts"
+
+/** How many served trees the session keeps for readers asking what changed since one of them. */
+export const RetainedSpanTrees = Context.Reference<number>("efftui/server/RetainedSpanTrees", {
+  defaultValue: () => 64
+})
+
+const Sync = Data.taggedEnum<SpanTreeSync>()
+
+type Served = { readonly version: SpanTreeVersion; readonly tree: SpanTree.SpanTree }
+
+const changedSince = (base: SpanTree.SpanTree, tree: SpanTree.SpanTree) => ({
+  nodes: HashMap.filter(tree.nodes, (node, spanId) => Option.getOrUndefined(HashMap.get(base.nodes, spanId)) !== node),
+  removed: Array.filter(Array.fromIterable(HashMap.keys(base.nodes)), (spanId) => !HashMap.has(tree.nodes, spanId))
+})
+
+const encodeEntry = Schema.encodeSync(Schema.toCodecJson(SpanTree.SpanNodeEntry))
+
+const encodeSync = Schema.encodeSync(Schema.toCodecJson(SpanTreeSync))
+
+const encodedEntry = Function.memoize((node: SpanTree.SpanNode) => JSON.stringify(encodeEntry([node.spanId, node])))
+
+/** `sync` as the JSON its schema encodes it to. */
+export const encodedSpanTreeSync = (sync: SpanTreeSync) => {
+  const envelope = JSON.stringify(encodeSync({ ...sync, tree: { ...sync.tree, nodes: HashMap.empty() } }))
+  const entries = Array.map(HashMap.toEntries(sync.tree.nodes), ([, node]) => encodedEntry(node))
+
+  return envelope.replace(`"nodes":[]`, () => `"nodes":[${Array.join(entries, ",")}]`)
+}
+
+/**
+ * The span tree as `GET /api/span-tree` serves it. Each distinct tree it serves gets the next version, and the last
+ * `RetainedSpanTrees` of them stay retained. A reader that names a retained version of the same tree revision gets only
+ * what changed since; any other reader gets the whole tree.
+ */
+export class SpanTreeVersions extends Context.Service<
+  SpanTreeVersions,
+  { readonly since: (version: Option.Option<SpanTreeVersion>) => Effect.Effect<SpanTreeSync> }
+>()("efftui/server/SpanTreeVersions") {
+  static readonly layer = Layer.effect(
+    SpanTreeVersions,
+    Effect.gen(function* () {
+      const store = yield* SpanStore
+      const retained = yield* RetainedSpanTrees
+      const served = yield* Ref.make<ReadonlyArray<Served>>([])
+
+      yield* throttledTrees(store.changes).pipe(
+        Stream.runForEach((tree) => Effect.sync(() => HashMap.forEach(tree.nodes, encodedEntry))),
+        Effect.forkScoped
+      )
+
+      const serve = (tree: SpanTree.SpanTree) =>
+        Ref.modify(served, (trees) => {
+          const latest = Array.last(trees)
+
+          if (Option.isSome(latest) && latest.value.tree === tree) return [{ current: latest.value, trees }, trees]
+
+          const current = {
+            version: SpanTreeVersion.make(
+              Option.match(latest, { onNone: () => 1, onSome: (last) => last.version + 1 })
+            ),
+            tree
+          }
+
+          const next = Array.takeRight(Array.append(trees, current), retained)
+
+          return [{ current, trees: next }, next]
+        })
+
+      const since = Effect.fn("SpanTreeVersions.since")(function* (version: Option.Option<SpanTreeVersion>) {
+        const tree = yield* store.tree
+        const { current, trees } = yield* serve(tree)
+
+        const base = Option.flatMap(version, (wanted) =>
+          Array.findFirst(trees, (tree) => tree.version === wanted && tree.tree.clears === current.tree.clears)
+        )
+
+        yield* Effect.annotateCurrentSpan({ version: current.version, since: Option.getOrNull(version) })
+
+        return Option.match(base, {
+          onNone: (): SpanTreeSync => Sync.Full({ version: current.version, tree: current.tree }),
+          onSome: (from): SpanTreeSync => {
+            const { nodes, removed } = changedSince(from.tree, current.tree)
+
+            return Sync.Changed({
+              since: from.version,
+              version: current.version,
+              tree: { ...current.tree, nodes },
+              removed
+            })
+          }
+        })
+      })
+
+      return SpanTreeVersions.of({ since })
+    })
+  )
+}

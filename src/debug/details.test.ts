@@ -1,0 +1,36 @@
+import { describe, expect, test } from "bun:test"
+import { Array, Option } from "effect"
+
+import * as Details from "@efftui/ui/details.ts"
+import { paneDetails, type PaneText } from "./details.ts"
+import { initialPanel } from "./panel.ts"
+import { CurrentFiber, PauseNotice } from "./pause.ts"
+import type { Remedy } from "./problem.ts"
+
+const text: PaneText = {
+  title: "Selected service",
+  things: "services",
+  running: "Pause to inspect the services of the paused fiber.",
+  empty: () => ({ title: "No services", reason: "the program paused outside any fiber" })
+}
+
+const failedHints = (remedy: Remedy, heldElsewhere: boolean) => {
+  const notice = PauseNotice.cases.Failed.make({ problem: Option.some("the attach failed"), remedy })
+  const facts = { notice, current: CurrentFiber.cases.Unread.make({}), heldElsewhere }
+  const { full } = paneDetails(text, { ...initialPanel, facts }, "waiting", () => ({ full: [], summary: [] }))
+
+  return Array.flatMap(full, (line) => (Details.DetailLine.$is("Hint")(line) ? [line.text] : []))
+}
+
+describe("the details of a failed debug session", () => {
+  test("offer Attach only when the remedy is not to follow the message and no other consumer holds the debugger", () => {
+    expect([
+      failedHints("StartDebuggee", false),
+      failedHints("TakeControl", false),
+      failedHints("StartDebuggee", true),
+      failedHints("TakeControl", true),
+      failedHints("FollowMessage", false),
+      failedHints("FollowMessage", true)
+    ]).toEqual([["Attach"], ["Attach"], [], [], [], []])
+  })
+})

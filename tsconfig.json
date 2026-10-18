@@ -1,0 +1,93 @@
+{
+  "$schema": "./node_modules/@effect/tsgo/schema.json",
+  "compilerOptions": {
+    // ---------------------------------------------------------------------------
+    // Language & environment
+    // ---------------------------------------------------------------------------
+    // Bun runs modern ECMAScript directly, so target the newest stable language
+    // version. TypeScript 7 already defaults `target` to the current stable ES
+    // version; set it explicitly so the runtime contract is obvious.
+    "target": "ES2025",
+    // Pin the library to the runtime - no DOM globals leak into a terminal app.
+    // React's own `.d.ts` files are exempt via `skipLibCheck` below.
+    "lib": ["ES2025"],
+    // TS7 defaults `types` to `[]` and no longer auto-includes every `@types/*`
+    // package. Opt back in to the Node and Bun (bun:test) globals we actually use.
+    "types": ["node", "bun"],
+
+    // ---------------------------------------------------------------------------
+    // Modules
+    // ---------------------------------------------------------------------------
+    // ESM under Node-compatible resolution (the package is `"type": "module"`);
+    // Bun loads the same module graph.
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    // Treat every non-declaration file as a module (Effect & OpenTUI both do).
+    "moduleDetection": "force",
+    // Only transform/eliminate type-only import/export statements.
+    "verbatimModuleSyntax": true,
+    // Each file must be independently transpilable - required for Bun's direct
+    // execution and for any future bundler.
+    "isolatedModules": true,
+    // Ban runtime constructs that are not valid ECMAScript, so Bun keeps running
+    // the sources directly without a build step.
+    "erasableSyntaxOnly": true,
+    "resolveJsonModule": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@efftui/*": ["./src/*"]
+    },
+
+    // ---------------------------------------------------------------------------
+    // JSX (React 19 rendered by OpenTUI)
+    // ---------------------------------------------------------------------------
+    // Use the automatic React runtime, but resolve `jsx`/`jsxs` and the JSX
+    // namespace through OpenTUI so intrinsic elements (`<box>`, `<text>`) are
+    // the terminal components rather than DOM elements.
+    "jsx": "react-jsx",
+    "jsxImportSource": "@opentui/react",
+
+    // ---------------------------------------------------------------------------
+    // Type checking
+    // ---------------------------------------------------------------------------
+    // `strict` is `true` by default in TS7; kept explicit to document intent.
+    "strict": true,
+    // The stricter checks `strict` still does not enable.
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    // Make unreachable code and unused labels hard errors instead of editor hints.
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+
+    // ---------------------------------------------------------------------------
+    // Diagnostics
+    // ---------------------------------------------------------------------------
+    // Do not truncate error messages, and skip type checking of third-party
+    // `.d.ts` files for speed.
+    "noErrorTruncation": true,
+    "skipLibCheck": true,
+
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        // Effect diagnostics are reported by Oxlint (see .oxlintrc.json) to
+        // avoid duplicate errors between the LSP and the linter.
+        "diagnostics": false,
+        // effectFnOpportunity only reports when an enabled quickfix variant
+        // applies. "untraced" applies to functions whose body is Effect.gen,
+        // "span" to those piped through Effect.withSpan; either Effect.fn or
+        // Effect.fnUntraced clears the report. The rule names object-literal
+        // callbacks (catchTags, Match handlers, fromEffect configs) after their
+        // key and reports them too; it has no option to skip them.
+        "effectFn": ["untraced", "span"]
+      }
+    ]
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}

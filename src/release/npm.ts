@@ -1,0 +1,95 @@
+import { Config, Effect, Schema, String } from "effect"
+import { HttpClient, HttpClientResponse } from "effect/http"
+import { ChildProcess } from "effect/process"
+
+import { CommandFailed, RegistryUnavailable } from "./error.ts"
+import type { Version } from "./model.ts"
+import { run } from "./process.ts"
+
+/** The registry npm publishes to and installs from, with a trailing slash. */
+export const registry = Config.String("EFFTUI_NPM_REGISTRY").pipe(
+  Config.withDefault("https://registry.npmjs.org/"),
+  Config.map(String.replace(/\/*$/, "/"))
+)
+
+const provenance = Config.Boolean("EFFTUI_NPM_PROVENANCE").pipe(Config.withDefault(true))
+
+const PackFile = Schema.Struct({ path: Schema.String, mode: Schema.Int })
+
+const PackOutput = Schema.fromJsonString(
+  Schema.Tuple([Schema.Struct({ filename: Schema.String, files: Schema.Array(PackFile) })])
+)
+
+const decodePackOutput = Schema.decodeEffect(PackOutput)
+
+export const pack = Effect.fn("npm.pack")(function* (directory: string, destination: string) {
+  const stdout = yield* run(
+    ChildProcess.make("npm", ["pack", "--json", "--pack-destination", destination], { cwd: directory }),
+    "npm pack"
+  )
+
+  const [packed] = yield* decodePackOutput(stdout).pipe(
+    Effect.mapError(
+      (cause) => new CommandFailed({ command: "npm pack", detail: `unreadable --json output: ${cause.message}`, cause })
+    )
+  )
+
+  return packed
+})
+
+/** The text of the package.json packed in `tarball`. */
+export const packedManifest = (tarball: string) =>
+  run(ChildProcess.make("tar", ["-xzOf", tarball, "package/package.json"]), "tar")
+
+export const isPublished = Effect.fn("npm.isPublished")(function* (name: string, version: Version) {
+  const client = yield* HttpClient.HttpClient
+  const base = yield* registry
+
+  const response = yield* client
+    .get(`${base}${name.replace("/", "%2f")}/${version}`)
+    .pipe(Effect.mapError((cause) => new RegistryUnavailable({ name, cause })))
+
+  return yield* HttpClientResponse.matchStatus(response, {
+    200: () => Effect.succeed(true),
+    404: () => Effect.succeed(false),
+    orElse: (unexpected) =>
+      Effect.fail(new RegistryUnavailable({ name, status: unexpected.status, cause: `HTTP ${unexpected.status}` }))
+  })
+})
+
+const alreadyPublished = /previously published|cannot publish over|version already exists/i
+
+/**
+ * Publishes `tarball` under `distTag`. Returns false instead of failing when the registry already holds this version,
+ * so a publish whose response was lost converges on a rerun.
+ */
+export const publishTarball = Effect.fn("npm.publish")(function* (input: {
+  readonly tarball: string
+  readonly cwd: string
+  readonly distTag: string
+  readonly dryRun: boolean
+}) {
+  const base = yield* registry
+  const withProvenance = yield* provenance
+
+  const args = [
+    "publish",
+    input.tarball,
+    "--access",
+    "public",
+    "--tag",
+    input.distTag,
+    "--registry",
+    base,
+    ...(withProvenance ? ["--provenance"] : []),
+    ...(input.dryRun ? ["--dry-run"] : [])
+  ]
+
+  return yield* run(ChildProcess.make("npm", args, { cwd: input.cwd }), "npm publish").pipe(
+    Effect.as(true),
+    Effect.catchIf(
+      (error) => alreadyPublished.test(error.detail),
+      () => Effect.succeed(false)
+    )
+  )
+})

@@ -1,0 +1,76 @@
+import type { SessionRequestFailed } from "@efftui/session/error.ts"
+import { fromEffectEventStream } from "@xstate/effect"
+import { Clock, Context, Duration, Effect, Function, Layer, Option, Schedule, Stream, SubscriptionRef } from "effect"
+
+import { Telemetry } from "@efftui/devtools/domain.ts"
+import * as SpanTree from "./SpanTree.ts"
+
+export class SpanStore extends Context.Service<
+  SpanStore,
+  {
+    readonly tree: Effect.Effect<SpanTree.SpanTree>
+    readonly changes: Stream.Stream<SpanTree.SpanTree>
+    readonly ingest: (telemetry: Telemetry) => Effect.Effect<void>
+    readonly reset: Effect.Effect<void, SessionRequestFailed>
+  }
+>()("efftui/tracer/SpanStore") {
+  static readonly layer = Layer.effect(
+    SpanStore,
+    Effect.gen(function* () {
+      const ref = yield* SubscriptionRef.make(SpanTree.empty)
+
+      const change = (next: (current: SpanTree.SpanTree) => SpanTree.SpanTree) =>
+        SubscriptionRef.updateSome(ref, (current) => Option.liftPredicate(next(current), (tree) => tree !== current))
+
+      const ingest = Telemetry.$match({
+        Reported: ({ clientId, message }) => change((tree) => SpanTree.ingest(tree, message, clientId)),
+        Departed: ({ clientId, at }) => change((tree) => SpanTree.departed(tree, clientId, at))
+      })
+
+      const reset = SubscriptionRef.update(ref, SpanTree.cleared).pipe(Effect.withSpan("SpanStore.reset"))
+
+      return SpanStore.of({ tree: SubscriptionRef.get(ref), changes: SubscriptionRef.changes(ref), ingest, reset })
+    })
+  )
+}
+
+const treeUpdateInterval = Duration.millis(100)
+
+/**
+ * The trees `changes` publishes, at most one per 100 ms. Each tree is the newest one when it is emitted, so a change
+ * shows within one interval and the last change is never dropped.
+ */
+export const throttledTrees = (changes: Stream.Stream<SpanTree.SpanTree>) =>
+  changes.pipe(
+    Stream.buffer({ capacity: 1, strategy: "sliding" }),
+    Stream.flatMap((tree) =>
+      Stream.make(tree).pipe(Stream.concat(Stream.fromEffectDrain(Effect.sleep(treeUpdateInterval))))
+    )
+  )
+
+const warmedTrees = (warm: (tree: SpanTree.SpanTree) => void) =>
+  Stream.unwrap(
+    SpanStore.useSync((store) =>
+      throttledTrees(store.changes).pipe(Stream.tap((tree) => Effect.sync(() => warm(tree))))
+    )
+  )
+
+export const treeChanges = (warm: (tree: SpanTree.SpanTree) => void = Function.constVoid) =>
+  fromEffectEventStream(warmedTrees(warm).pipe(Stream.map((tree) => ({ type: "TREE.CHANGED" as const, tree }))))
+
+export const stampedTreeChanges = (warm: (tree: SpanTree.SpanTree) => void = Function.constVoid) =>
+  fromEffectEventStream(
+    warmedTrees(warm).pipe(
+      Stream.mapEffect((tree) =>
+        Effect.map(Clock.currentTimeNanos, (now) => ({ type: "TREE.CHANGED" as const, tree, now }))
+      )
+    )
+  )
+
+const tickInterval = Duration.millis(100)
+
+export const clockTicks = fromEffectEventStream(
+  Stream.fromEffectSchedule(Clock.currentTimeNanos, Schedule.spaced(tickInterval)).pipe(
+    Stream.map((now) => ({ type: "CLOCK.TICKED" as const, now }))
+  )
+)

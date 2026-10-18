@@ -1,0 +1,657 @@
+{
+  "bun": {
+    "version": "1.4.2",
+    "tag": "bun-v1.4.2",
+    "commit": "744846f844374847c902b5e7fd59b4342a51ef99",
+    "revision": "1.4.2+744846f84",
+    "repository": "https://github.com/oven-sh/bun"
+  },
+  "executables": [
+    {
+      "target": "darwin-arm64",
+      "bunTarget": "bun-darwin-arm64",
+      "npm": "@oven/bun-darwin-aarch64@1.4.2",
+      "release": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/bun-darwin-aarch64.zip",
+      "releaseSha256": "90987a3a16d7db556d886ac3d551e7b6d3edf0a1cf43acaed622e8676be1d12f",
+      "sha256": "35d20dd0263e5c950194434b925454fdfa9ba6e4467da960410fa05b08a7a5b5"
+    },
+    {
+      "target": "linux-arm64",
+      "bunTarget": "bun-linux-arm64",
+      "npm": "@oven/bun-linux-aarch64@1.4.2",
+      "release": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/bun-linux-aarch64.zip",
+      "releaseSha256": "54328bbc2d9c8e0c9f892c544d66c57a83b84139e34909e5ee81758f1ac8fda7",
+      "sha256": "616f267a34278ff5ac282df37ffdfba1d7141f4f6926bca99af2cd6ef3ad32b1"
+    },
+    {
+      "target": "linux-x64",
+      "bunTarget": "bun-linux-x64-baseline",
+      "npm": "@oven/bun-linux-x64-baseline@1.4.2",
+      "release": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/bun-linux-x64-baseline.zip",
+      "releaseSha256": "c678040f14fe0440eb839d37cbd0ce4c051a32da72806ac97de6a6aab6bf728f",
+      "sha256": "a83d263767d839e4d2649ca8e35d07159c7afc99afdc96d731ced29e056dda0c"
+    }
+  ],
+  "components": [
+    {
+      "name": "bun",
+      "description": "Bun's own source, including WebCore-derived files",
+      "notice": "WebCore-derived files in Bun's own source",
+      "licenses": [
+        "MIT",
+        "LGPL-2.0",
+        "LGPL-2.1"
+      ],
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/oven-sh/bun",
+        "commit": "744846f844374847c902b5e7fd59b4342a51ef99"
+      },
+      "pinnedBy": "package.json packageManager",
+      "patches": [],
+      "texts": [
+        "texts/bun/LICENSE.md",
+        "texts/webkit/WebCore/LICENSE-LGPL-2",
+        "texts/webkit/WebCore/LICENSE-LGPL-2.1"
+      ]
+    },
+    {
+      "name": "bun-css",
+      "description": "Bun's CSS parser (src/css and the bun_css, bun_css_jsc and bun_css_derive crates), derived from Lightning CSS and Servo",
+      "notice": "Bun's CSS parser (`src/css` and the `bun_css`, `bun_css_jsc`, `bun_css_derive` crates in Bun's source), derived from Lightning CSS and Servo",
+      "licenses": [
+        "MPL-2.0"
+      ],
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/oven-sh/bun",
+        "commit": "744846f844374847c902b5e7fd59b4342a51ef99"
+      },
+      "pinnedBy": "package.json packageManager",
+      "patches": [],
+      "texts": [
+        "texts/mpl-2.0/LICENSE"
+      ]
+    },
+    {
+      "name": "webkit",
+      "description": "JavaScriptCore, WTF and bmalloc from Bun's WebKit fork",
+      "notice": "JavaScriptCore, WTF, bmalloc (Bun's WebKit)",
+      "licenses": [
+        "LGPL-2.0",
+        "LGPL-2.1",
+        "MPL-2.0",
+        "BSD-2-Clause"
+      ],
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/oven-sh/WebKit",
+        "commit": "2e2aa2290fac856d6f451ceacb58f7f5b44dd057"
+      },
+      "pinnedBy": "scripts/build/deps/webkit.ts",
+      "patches": [],
+      "texts": [
+        "texts/webkit/JavaScriptCore/COPYING.LIB",
+        "texts/webkit/WebCore/LICENSE-APPLE",
+        "texts/webkit/WebCore/LICENSE-LGPL-2.1",
+        "texts/webkit/WTF/LICENSE-LLVM.txt",
+        "texts/webkit/WTF/LICENSE-dragonbox.txt",
+        "texts/webkit/WTF/LICENSE-libc++.txt",
+        "texts/webkit/WTF/LICENSE-simde.txt",
+        "texts/mpl-2.0/LICENSE"
+      ]
+    },
+    {
+      "name": "icu",
+      "description": "ICU 78.3, built into the Linux WebKit libraries",
+      "licenses": [
+        "Unicode-3.0"
+      ],
+      "source": {
+        "kind": "archive",
+        "url": "https://github.com/unicode-org/icu/releases/download/release-78.3/icu4c-78.3-sources.tgz",
+        "sha256": "3a2e7a47604ba702f345878308e6fefeca612ee895cf4a5f222e7955fabfe0c0"
+      },
+      "pinnedBy": "WebKit Dockerfile",
+      "patches": [
+        "WebKit icu/udata-decompress-hook.patch"
+      ],
+      "texts": []
+    },
+    {
+      "name": "tinycc",
+      "description": "TinyCC, the C compiler behind bun:ffi cc",
+      "notice": "TinyCC",
+      "licenses": [
+        "LGPL-2.1"
+      ],
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/oven-sh/tinycc",
+        "commit": "05f0fafaa3be31e31d7b4b5c17dc60f62c991171"
+      },
+      "pinnedBy": "scripts/build/deps/tinycc.ts",
+      "patches": [
+        "patches/tinycc/tcc.h.patch"
+      ],
+      "texts": [
+        "texts/tinycc/COPYING"
+      ]
+    },
+    {
+      "name": "elfutils-dwarf-h",
+      "description": "elfutils' dwarf.h in TinyCC's tree, which tcc.h includes: DWARF constants, structures and macros compiled into TinyCC",
+      "notice": "elfutils' `dwarf.h`, which TinyCC includes",
+      "licenses": [
+        "LGPL-3.0-or-later OR GPL-2.0-or-later"
+      ],
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/oven-sh/tinycc",
+        "commit": "05f0fafaa3be31e31d7b4b5c17dc60f62c991171"
+      },
+      "pinnedBy": "scripts/build/deps/tinycc.ts",
+      "patches": [],
+      "texts": [
+        "texts/lgpl-3.0/COPYING3.LIB",
+        "texts/gpl-3.0/COPYING3",
+        "texts/gpl-2.0/COPYING"
+      ]
+    },
+    {
+      "name": "libtcc1",
+      "description": "TinyCC's runtime library source (src/runtime/ffi/libtcc1.c), embedded as text in the linux-x64 executable and compiled by bun:ffi at run time",
+      "notice": "`libtcc1.c`, TinyCC's runtime library, embedded as source in the linux-x64 executable",
+      "licenses": [
+        "GPL-2.0-or-later WITH GCC-exception-2.0"
+      ],
+      "targets": [
+        "linux-x64"
+      ],
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/oven-sh/bun",
+        "commit": "744846f844374847c902b5e7fd59b4342a51ef99"
+      },
+      "pinnedBy": "package.json packageManager",
+      "patches": [],
+      "texts": [
+        "texts/gpl-2.0/COPYING"
+      ]
+    },
+    {
+      "name": "cssparser",
+      "description": "Rust crate linked through lol_html",
+      "notice": "cssparser, cssparser-macros, selectors, dtoa-short (Rust crates)",
+      "licenses": [
+        "MPL-2.0"
+      ],
+      "source": {
+        "kind": "crate",
+        "name": "cssparser",
+        "version": "0.36.0",
+        "sha256": "dae61cf9c0abb83bd659dab65b7e4e38d8236824c85f0f804f173567bda257d2"
+      },
+      "pinnedBy": "Cargo.lock",
+      "patches": [],
+      "texts": [
+        "texts/mpl-2.0/LICENSE"
+      ]
+    },
+    {
+      "name": "cssparser-macros",
+      "description": "Rust crate linked through lol_html",
+      "notice": "cssparser, cssparser-macros, selectors, dtoa-short (Rust crates)",
+      "licenses": [
+        "MPL-2.0"
+      ],
+      "source": {
+        "kind": "crate",
+        "name": "cssparser-macros",
+        "version": "0.6.1",
+        "sha256": "13b588ba4ac1a99f7f2964d24b3d896ddc6bf847ee3855dbd4366f058cfcd331"
+      },
+      "pinnedBy": "Cargo.lock",
+      "patches": [],
+      "texts": [
+        "texts/mpl-2.0/LICENSE"
+      ]
+    },
+    {
+      "name": "selectors",
+      "description": "Rust crate linked through lol_html",
+      "notice": "cssparser, cssparser-macros, selectors, dtoa-short (Rust crates)",
+      "licenses": [
+        "MPL-2.0"
+      ],
+      "source": {
+        "kind": "crate",
+        "name": "selectors",
+        "version": "0.33.0",
+        "sha256": "feef350c36147532e1b79ea5c1f3791373e61cbd9a6a2615413b3807bb164fb7"
+      },
+      "pinnedBy": "Cargo.lock",
+      "patches": [],
+      "texts": [
+        "texts/mpl-2.0/LICENSE"
+      ]
+    },
+    {
+      "name": "dtoa-short",
+      "description": "Rust crate linked through lol_html",
+      "notice": "cssparser, cssparser-macros, selectors, dtoa-short (Rust crates)",
+      "licenses": [
+        "MPL-2.0"
+      ],
+      "source": {
+        "kind": "crate",
+        "name": "dtoa-short",
+        "version": "0.3.5",
+        "sha256": "cd1511a7b6a56299bd043a9c167a6d2bfb37bf84a6dfceaba651168adfb43c87"
+      },
+      "pinnedBy": "Cargo.lock",
+      "patches": [],
+      "texts": [
+        "texts/mpl-2.0/LICENSE"
+      ]
+    },
+    {
+      "name": "mozilla-root-certificates",
+      "description": "Mozilla's root certificate list (packages/bun-usockets/certdata.txt), compiled into Bun's bundled root store",
+      "notice": "Mozilla's root certificate list (`packages/bun-usockets/certdata.txt`), compiled into Bun's root store",
+      "licenses": [
+        "MPL-2.0"
+      ],
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/oven-sh/bun",
+        "commit": "744846f844374847c902b5e7fd59b4342a51ef99"
+      },
+      "pinnedBy": "package.json packageManager",
+      "patches": [],
+      "texts": [
+        "texts/mpl-2.0/LICENSE"
+      ]
+    },
+    {
+      "name": "domain-browser",
+      "description": "domain-browser 4.23.0, the npm package behind Bun's `domain` polyfill for `bun build --target=browser`, embedded zstd-compressed",
+      "notice": "domain-browser 4.23.0, the `domain` polyfill Bun's bundler embeds",
+      "licenses": [
+        "Artistic-2.0"
+      ],
+      "source": {
+        "kind": "archive",
+        "url": "https://registry.npmjs.org/domain-browser/-/domain-browser-4.23.0.tgz",
+        "sha256": "7120ea4ac2e85039a17cb45f5987ee5b6741efc59853644de9c729a6138e0cf0"
+      },
+      "pinnedBy": "src/node-fallbacks/bun.lock (sha512-ArzcM/II1wCCujdCNyQjXrAFwS4mrLh4C7DZWlaI8mdh7h3BfKdNd3bKXITfl2PT9FtfQqaGvhi1vPRQPimjGA==)",
+      "patches": [],
+      "texts": [
+        "texts/artistic-2.0/LICENSE.md"
+      ]
+    },
+    {
+      "name": "gcc-runtime",
+      "description": "GCC 13's libstdc++ and libgcc (libstdc++.a, libgcc.a, libgcc_eh.a, and the startup files crtbeginS.o and crtendS.o), linked statically into the Linux executables by -static-libstdc++ -static-libgcc and clang's default start files, from Ubuntu 20.04's gcc-13 13.1.0-8ubuntu1~20.04.2 packages; the executables carry the ident 'GCC: (Ubuntu 13.1.0-8ubuntu1~20.04.2) 13.1.0'",
+      "notice": "GCC 13's C++ standard library (libstdc++) and runtime library (libgcc), linked statically into the Linux executables",
+      "licenses": [
+        "GPL-3.0-or-later WITH GCC-exception-3.1"
+      ],
+      "targets": [
+        "linux-arm64",
+        "linux-x64"
+      ],
+      "source": {
+        "kind": "archive",
+        "url": "https://ftp.gnu.org/gnu/gcc/gcc-13.1.0/gcc-13.1.0.tar.xz",
+        "sha256": "61d684f0aa5e76ac6585ad8898a2427aade8979ed5e7f85492286c4dfc13ee86"
+      },
+      "pinnedBy": "scripts/build/flags.ts (-static-libstdc++ -static-libgcc) and scripts/bootstrap.sh (oven-sh/WebKit release gcc-13-focal-debs)",
+      "patches": [
+        "Ubuntu's gcc-13 13.1.0-8ubuntu1~20.04.2 packaging and patches (buildSources gcc-13-ubuntu)"
+      ],
+      "texts": [
+        "texts/gpl-3.0/COPYING3",
+        "texts/gcc-exception-3.1/COPYING.RUNTIME"
+      ]
+    },
+    {
+      "name": "glibc-startup",
+      "description": "glibc 2.31's C startup code from Ubuntu 20.04's libc6-dev 2.31-0ubuntu9.18, linked statically into the Linux executables by clang's default start files and libc.so's linker script: Scrt1.o (csu/start.S, the entry point _start, with csu/init.c and csu/abi-note.S), crti.o and crtn.o (_init and _fini), and members of libc_nonshared.a (at least elf-init.oS, __libc_csu_init and __libc_csu_fini). At tag glibc-2.31 these sources carry glibc's linking exception, except sysdeps/aarch64/start.S (the linux-arm64 _start) and csu/init.c (the 4-byte constant _IO_stdin_used), which are LGPL-2.1-or-later without it; libc_nonshared.a's aarch64 __read_tp.S has no exception either, and its code is not in the linux-arm64 executable",
+      "notice": "glibc 2.31's C startup code (`Scrt1.o`, `crti.o`, `crtn.o`, `libc_nonshared.a`), linked statically into the Linux executables",
+      "licenses": [
+        "LGPL-2.1-or-later"
+      ],
+      "targets": [
+        "linux-arm64",
+        "linux-x64"
+      ],
+      "source": {
+        "kind": "archive",
+        "url": "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/glibc/2.31-0ubuntu9.18/glibc_2.31.orig.tar.xz",
+        "sha256": "2b22c7b04a36747d6c74796a73193a6f8856bfd1efc551b5db96baefa053fe5e"
+      },
+      "pinnedBy": "scripts/bootstrap.sh install_linux_glibc_sysroot (libc6-dev from Ubuntu focal-updates, 2.31-0ubuntu9.18 from 2025-05-28 until after the Bun commit)",
+      "patches": [
+        "Ubuntu's glibc 2.31-0ubuntu9.18 packaging and patches (buildSources glibc-ubuntu)"
+      ],
+      "texts": [
+        "texts/glibc/COPYING.LIB"
+      ]
+    },
+    {
+      "name": "cares-dnsinfo",
+      "description": "Apple's dnsinfo.h from configd-453.19, with the four edits listed in c-ares' src/lib/thirdparty/apple/README.md, at src/lib/thirdparty/apple/dnsinfo.h in c-ares. src/lib/ares_sysconfig_mac.c includes it under __APPLE__, so it is compiled into the darwin-arm64 executable only. It declares the types, macros and prototypes of configd's dns_configuration_copy, dns_configuration_free and dns_configuration_notify_key, which c-ares looks up with dlsym at run time; it defines no function or data",
+      "notice": "Apple's `dnsinfo.h` in c-ares, compiled into the darwin-arm64 executable",
+      "licenses": [
+        "APSL-2.0"
+      ],
+      "targets": [
+        "darwin-arm64"
+      ],
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/c-ares/c-ares",
+        "commit": "c7a3138dcfe3bb0eaaf10c0c24c36dc66dc790ab"
+      },
+      "pinnedBy": "scripts/build/deps/cares.ts",
+      "patches": [],
+      "texts": [
+        "texts/apsl-2.0/APSL-2.0.txt"
+      ]
+    }
+  ],
+  "buildSources": [
+    {
+      "name": "boringssl",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/oven-sh/boringssl",
+        "commit": "41bf9b59c2ebf277a7aa427e1ecad5cc80dd4d4f"
+      },
+      "pinnedBy": "scripts/build/deps/boringssl.ts"
+    },
+    {
+      "name": "brotli",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/google/brotli",
+        "commit": "ed738e842d2fbdf2d6459e39267a633c4a9b2f5d"
+      },
+      "pinnedBy": "scripts/build/deps/brotli.ts (tag v1.1.0)"
+    },
+    {
+      "name": "cares",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/c-ares/c-ares",
+        "commit": "c7a3138dcfe3bb0eaaf10c0c24c36dc66dc790ab"
+      },
+      "pinnedBy": "scripts/build/deps/cares.ts"
+    },
+    {
+      "name": "hdrhistogram",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/HdrHistogram/HdrHistogram_c",
+        "commit": "be60a9987ee48d0abf0d7b6a175bad8d6c1585d1"
+      },
+      "pinnedBy": "scripts/build/deps/hdrhistogram.ts"
+    },
+    {
+      "name": "highway",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/google/highway",
+        "commit": "2607d3b5b0113992fe84d3848859eae13b3b52c1"
+      },
+      "pinnedBy": "scripts/build/deps/highway.ts"
+    },
+    {
+      "name": "libarchive",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/libarchive/libarchive",
+        "commit": "ded82291ab41d5e355831b96b0e1ff49e24d8939"
+      },
+      "pinnedBy": "scripts/build/deps/libarchive.ts"
+    },
+    {
+      "name": "libdeflate",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/ebiggers/libdeflate",
+        "commit": "c8c56a20f8f621e6a966b716b31f1dedab6a41e3"
+      },
+      "pinnedBy": "scripts/build/deps/libdeflate.ts"
+    },
+    {
+      "name": "libjpeg-turbo",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/libjpeg-turbo/libjpeg-turbo",
+        "commit": "e352b02f794f701407b39af08576035ba3360d60"
+      },
+      "pinnedBy": "scripts/build/deps/libjpeg-turbo.ts"
+    },
+    {
+      "name": "libspng",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/randy408/libspng",
+        "commit": "fb768002d4288590083a476af628e51c3f1d47cd"
+      },
+      "pinnedBy": "scripts/build/deps/libspng.ts"
+    },
+    {
+      "name": "libwebp",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/webmproject/libwebp",
+        "commit": "b7e29b9d75bd31422b00c2a446d49d7af06c328d"
+      },
+      "pinnedBy": "scripts/build/deps/libwebp.ts (annotated tag v1.6.0, commit 4fa21912338357f89e4fd51cf2368325b59e9bd9)"
+    },
+    {
+      "name": "lolhtml",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/oven-sh/lol-html",
+        "commit": "725ce499aa9b71e38b7a2d0a9fbb6d7294a4079e"
+      },
+      "pinnedBy": "scripts/build/deps/lolhtml.ts"
+    },
+    {
+      "name": "lshpack",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/litespeedtech/ls-hpack",
+        "commit": "8905c024b6d052f083a3d11d0a169b3c2735c8a1"
+      },
+      "pinnedBy": "scripts/build/deps/lshpack.ts"
+    },
+    {
+      "name": "lsqpack",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/litespeedtech/ls-qpack",
+        "commit": "1e9c5b8e59f8161c54f168a570c8bfdc59ded0c3"
+      },
+      "pinnedBy": "scripts/build/deps/lsqpack.ts"
+    },
+    {
+      "name": "lsquic",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/litespeedtech/lsquic",
+        "commit": "3181911301b1aa4f54c1ed690901abc674ee08fb"
+      },
+      "pinnedBy": "scripts/build/deps/lsquic.ts"
+    },
+    {
+      "name": "mimalloc",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/oven-sh/mimalloc",
+        "commit": "6a64e1ba7f5b2130d4efccb67ec87fd0003f0f6a"
+      },
+      "pinnedBy": "scripts/build/deps/mimalloc.ts"
+    },
+    {
+      "name": "picohttpparser",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/h2o/picohttpparser",
+        "commit": "066d2b1e9ab820703db0837a7255d92d30f0c9f5"
+      },
+      "pinnedBy": "scripts/build/deps/picohttpparser.ts"
+    },
+    {
+      "name": "rust-argon2",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/sru-systems/rust-argon2",
+        "commit": "ed81866f163f0c7026aa6fd8388adf37242eb32a"
+      },
+      "pinnedBy": "scripts/build/deps/rust-argon2.ts"
+    },
+    {
+      "name": "zlib",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/zlib-ng/zlib-ng",
+        "commit": "12731092979c6d07f42da27da673a9f6c7b13586"
+      },
+      "pinnedBy": "scripts/build/deps/zlib.ts"
+    },
+    {
+      "name": "zstd",
+      "source": {
+        "kind": "git",
+        "repository": "https://github.com/facebook/zstd",
+        "commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99"
+      },
+      "pinnedBy": "scripts/build/deps/zstd.ts"
+    },
+    {
+      "name": "nodejs-headers",
+      "source": {
+        "kind": "archive",
+        "url": "https://nodejs.org/dist/v26.3.0/node-v26.3.0-headers.tar.gz",
+        "sha256": "fca113c5d5add8bfb1aa31129a24acb8d49aa69ab3c22a2cc569aec88960526d"
+      },
+      "pinnedBy": "scripts/build/deps/nodejs-headers.ts"
+    },
+    {
+      "name": "gcc-13-ubuntu",
+      "source": {
+        "kind": "archive",
+        "url": "https://launchpad.net/~ubuntu-toolchain-r/+archive/ubuntu/test/+sourcefiles/gcc-13/13.1.0-8ubuntu1~20.04.2/gcc-13_13.1.0-8ubuntu1~20.04.2.debian.tar.xz",
+        "sha256": "d165b3587300b0ff1d70ec325f5d5fa5f5e25d470c0926e723556183dd9317a9"
+      },
+      "pinnedBy": "scripts/bootstrap.sh install_linux_glibc_sysroot (the gcc-13 13.1.0-8ubuntu1~20.04.2 packages in oven-sh/WebKit's gcc-13-focal-debs release)"
+    },
+    {
+      "name": "glibc-ubuntu",
+      "source": {
+        "kind": "archive",
+        "url": "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/glibc/2.31-0ubuntu9.18/glibc_2.31-0ubuntu9.18.debian.tar.xz",
+        "sha256": "958d60a6e4f212f6438862b2ac2a4c45eca75891b5dc1894f62053cc775d2ea3"
+      },
+      "pinnedBy": "scripts/bootstrap.sh install_linux_glibc_sysroot (the libc6-dev 2.31-0ubuntu9.18 package from Ubuntu focal-updates)"
+    }
+  ],
+  "texts": [
+    {
+      "path": "texts/bun/LICENSE.md",
+      "url": "https://raw.githubusercontent.com/oven-sh/bun/744846f844374847c902b5e7fd59b4342a51ef99/LICENSE.md",
+      "sha256": "b9caf52728691b4057e371232c221a132883198be2f3d2ddf92c90404c984b1a"
+    },
+    {
+      "path": "texts/webkit/JavaScriptCore/COPYING.LIB",
+      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/JavaScriptCore/COPYING.LIB",
+      "sha256": "5094ecb9c9dcd0eadc34f3c11511d9b5535063032bc150164ecd1a5d5a445547"
+    },
+    {
+      "path": "texts/webkit/WebCore/LICENSE-LGPL-2",
+      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/WebCore/LICENSE-LGPL-2",
+      "sha256": "7555fa34bc131a75ca56d65c40cc1ea8f9515d23e353d4c15d58573a042f7805"
+    },
+    {
+      "path": "texts/webkit/WebCore/LICENSE-LGPL-2.1",
+      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/WebCore/LICENSE-LGPL-2.1",
+      "sha256": "f2b3bd09663381deb99721109d22b47af1213bb43007a8b56a06c6375c8050ce"
+    },
+    {
+      "path": "texts/webkit/WebCore/LICENSE-APPLE",
+      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/WebCore/LICENSE-APPLE",
+      "sha256": "0b5d3a7cc325942567373b0ecd757d07c132e0ebd7c97bfc63f7e1a76094edb4"
+    },
+    {
+      "path": "texts/webkit/WTF/LICENSE-LLVM.txt",
+      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/WTF/LICENSE-LLVM.txt",
+      "sha256": "f72b120d1385408e9e380acc020756eb6ba1b461d66c328ea67327ba08d7dcfd"
+    },
+    {
+      "path": "texts/webkit/WTF/LICENSE-dragonbox.txt",
+      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/WTF/LICENSE-dragonbox.txt",
+      "sha256": "9bb1036ef8dcb42c59e2a23c9e465f43e75003e06898faf0edd18de662f3ecb8"
+    },
+    {
+      "path": "texts/webkit/WTF/LICENSE-libc++.txt",
+      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/WTF/LICENSE-libc++.txt",
+      "sha256": "c1938c0e9e90639d1e8f5a7f6bebaab83a3642e0ee44295a4c69934686d0bda8"
+    },
+    {
+      "path": "texts/webkit/WTF/LICENSE-simde.txt",
+      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/WTF/LICENSE-simde.txt",
+      "sha256": "75ce0a8c5a7bff42fbd6f8f3b469b518132132c4f4948fb8d02b1ccb5d0df9d8"
+    },
+    {
+      "path": "texts/tinycc/COPYING",
+      "url": "https://raw.githubusercontent.com/oven-sh/tinycc/05f0fafaa3be31e31d7b4b5c17dc60f62c991171/COPYING",
+      "sha256": "512d2d21b6b3384ba64781abb0208a1b87740bc31e2df48e2b206ddb7e4d5779"
+    },
+    {
+      "path": "texts/mpl-2.0/LICENSE",
+      "url": "https://static.crates.io/crates/cssparser/cssparser-0.36.0.crate#cssparser-0.36.0/LICENSE",
+      "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85"
+    },
+    {
+      "path": "texts/gpl-2.0/COPYING",
+      "url": "https://raw.githubusercontent.com/facebook/zstd/f8745da6ff1ad1e7bab384bd1f9d742439278e99/COPYING",
+      "sha256": "f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505"
+    },
+    {
+      "path": "texts/artistic-2.0/LICENSE.md",
+      "url": "https://registry.npmjs.org/domain-browser/-/domain-browser-4.23.0.tgz#package/LICENSE.md",
+      "sha256": "4380ef327b7e7b1f291d74bdccc2995758d76d7f9d179ad1ac41c5fadea9feb5"
+    },
+    {
+      "path": "texts/gpl-3.0/COPYING3",
+      "url": "https://raw.githubusercontent.com/gcc-mirror/gcc/cc035c5d8672f87dc8c2756d9f8367903aa72d93/COPYING3",
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+    },
+    {
+      "path": "texts/lgpl-3.0/COPYING3.LIB",
+      "url": "https://raw.githubusercontent.com/gcc-mirror/gcc/cc035c5d8672f87dc8c2756d9f8367903aa72d93/COPYING3.LIB",
+      "sha256": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c"
+    },
+    {
+      "path": "texts/gcc-exception-3.1/COPYING.RUNTIME",
+      "url": "https://raw.githubusercontent.com/gcc-mirror/gcc/cc035c5d8672f87dc8c2756d9f8367903aa72d93/COPYING.RUNTIME",
+      "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"
+    },
+    {
+      "path": "texts/glibc/COPYING.LIB",
+      "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=COPYING.LIB;hb=9ea3686266dca3f004ba874745a4087a89682617",
+      "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551"
+    },
+    {
+      "path": "texts/apsl-2.0/APSL-2.0.txt",
+      "url": "https://raw.githubusercontent.com/c-ares/c-ares/c7a3138dcfe3bb0eaaf10c0c24c36dc66dc790ab/LICENSES/APSL-2.0.txt",
+      "sha256": "2d0c12edaaf8d31fec6796fef99291b12e833b6bef28100975120a53d209e06d"
+    }
+  ]
+}

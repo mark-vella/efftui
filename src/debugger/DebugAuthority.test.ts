@@ -1,0 +1,1367 @@
+import { BunCrypto } from "@effect/platform-bun"
+import { describe, expect } from "bun:test"
+import {
+  Array,
+  type Cause,
+  DateTime,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Queue,
+  Ref,
+  Scheduler,
+  Schema,
+  type Scope,
+  Stream
+} from "effect"
+import { TestClock } from "effect/testing"
+
+import { it, testEffect } from "@efftui/testing/effect-test.ts"
+import { CurrentSession } from "./CurrentSession.ts"
+import {
+  AgentControlDisabled,
+  AgentIdleTimeout,
+  AttachmentGeneration,
+  CommandBusy,
+  DebugAuthority,
+  DebuggerChange,
+  DebuggerState,
+  type Consumer,
+  type DebuggerStatus,
+  type DebuggerUpdate,
+  DetachReason,
+  LeaseHeld,
+  type LeaseToken,
+  NotAttached,
+  NotPaused,
+  OutcomeUnknown,
+  PauseGeneration,
+  StaleState,
+  RemoteLeaseAdmission
+} from "./DebugAuthority.ts"
+import {
+  DebuggeeState,
+  FiberId,
+  RemoteObjectId,
+  RemoteValue,
+  type DebugSession,
+  type Variable
+} from "./EffectDebugger.ts"
+import {
+  InspectorClient,
+  InspectorConnectFailed,
+  InspectorDisconnected,
+  InspectorError,
+  InspectorTimedOut,
+  InspectorUrl
+} from "./InspectorClient.ts"
+import { instrumentationApi, instrumentationSource } from "./instrumentation.ts"
+import { debuggeeTestTimeout, spawnInspectable, type InspectorRuntime } from "./fixtures/inspectable-process.ts"
+
+const live = testEffect(Layer.mergeAll(DebugAuthority.layer, InspectorClient.layer))
+
+const tui: Consumer = { kind: "tui", name: "efftui" }
+
+const agent: Consumer = { kind: "agent", name: "claude" }
+
+const updateWhere = (predicate: (update: DebuggerUpdate) => boolean) =>
+  DebugAuthority.use((authority) =>
+    authority.changes.pipe(Stream.filter(predicate), Stream.runHead, Effect.flatMap(Effect.fromOption), Effect.orDie)
+  )
+
+const isPaused = (update: DebuggerUpdate) => DebuggerState.guards.Paused(update.status.state)
+
+const isRunning = (update: DebuggerUpdate) => DebuggerState.guards.Running(update.status.state)
+
+const isDetached = (update: DebuggerUpdate) => DebuggerChange.guards.Detached(update.change)
+
+const detachedBecause = (update: DebuggerUpdate) =>
+  DebuggerChange.guards.Detached(update.change) ? Option.some(update.change.reason) : Option.none()
+
+const controllerOf = (update: {
+  readonly status: { readonly controller: Option.Option<{ readonly consumer: Consumer }> }
+}) => Option.map(update.status.controller, ({ consumer }) => consumer)
+
+const variable = (name: string, display: string): Variable => ({ name, value: RemoteValue.Primitive({ display }) })
+
+const fakeUrl = Schema.decodeSync(InspectorUrl)("ws://127.0.0.1:9229/fake")
+
+const unreachable = Schema.decodeSync(InspectorUrl)("ws://127.0.0.1:1/nobody")
+
+const pausedAtStatement = DebuggeeState.Paused({ reason: "other", location: Option.none() })
+
+const fakeSession = Effect.fnUntraced(function* (overrides: Partial<DebugSession> = {}) {
+  const states = yield* Queue.unbounded<DebuggeeState, Cause.Done>()
+  const calls = yield* Ref.make<ReadonlyArray<string>>([])
+  const record = (call: string) => Ref.update(calls, (made) => [...made, call])
+
+  const session: DebugSession = {
+    dialect: "Cdp",
+    state: Stream.fromQueue(states),
+    pause: record("pause"),
+    resume: record("resume"),
+    context: Effect.succeed([variable("app/Greeter", '"hello"')]),
+    spanStack: Effect.succeed([]),
+    fibers: Effect.succeed([]),
+    children: () => Effect.succeed([variable("baseUrl", '"https://pay.example.test"')]),
+    interruptFiber: (fiberId) => record(`interrupt ${fiberId}`),
+    pauseOnDefects: Effect.succeed(false),
+    setPauseOnDefects: (enabled) => record(`setPauseOnDefects ${enabled}`).pipe(Effect.as(enabled)),
+    takePauseReveal: record("takePauseReveal").pipe(
+      Effect.as({ location: Option.none(), values: [variable("Fiber Defect", "Error: declined")] })
+    ),
+    ...overrides
+  }
+
+  return { session, states, calls }
+})
+
+const over = (session: DebugSession, detach: Effect.Effect<void> = Effect.void) =>
+  DebugAuthority.layerWithoutDependencies.pipe(
+    Layer.provide(Layer.succeed(CurrentSession, CurrentSession.of({ attach: () => Effect.succeed(session), detach }))),
+    Layer.provide(BunCrypto.layer)
+  )
+
+const attachAs = (consumer: Consumer, lease: Option.Option<LeaseToken> = Option.none()) =>
+  DebugAuthority.use((authority) => authority.attach({ consumer, lease, url: fakeUrl }))
+
+const ended = (holder: Consumer, reason: DetachReason) => Option.some({ holder, reason })
+
+const counted = Effect.fnUntraced(function* () {
+  const count = yield* Ref.make(0)
+
+  return { count, increment: Ref.update(count, (made) => made + 1) }
+})
+
+const claimed = DebugAuthority.use((authority) =>
+  Effect.yieldNow.pipe(
+    Effect.andThen(authority.status),
+    Effect.repeat({ until: (status) => Option.isNone(status.controller) })
+  )
+)
+
+const yieldingOften = <A, E, R>(call: Effect.Effect<A, E, R>) =>
+  call.pipe(Effect.provideService(Scheduler.MaxOpsBeforeYield, 4))
+
+describe.each<InspectorRuntime>(["node", "bun"])("DebugAuthority over a %s debuggee", (runtime) => {
+  live.live(
+    "an agent's interrupt while the TUI holds the lease fails with LeaseHeld, and the debuggee stays paused",
+    () =>
+      Effect.gen(function* () {
+        const debuggee = yield* spawnInspectable(runtime, "pausing-program.ts")
+        const authority = yield* DebugAuthority
+
+        yield* authority.setAgentControl({ enabled: true, by: tui })
+        yield* authority.attach({ consumer: tui, lease: Option.none(), url: debuggee.url })
+        const paused = yield* updateWhere(isPaused)
+        const fibers = yield* authority.fibers(Option.none())
+        const target = yield* Effect.fromOption(Array.head(fibers.value)).pipe(Effect.orDie)
+
+        const refusedLease = yield* authority.acquire(agent).pipe(Effect.flip)
+
+        const refusedInterrupt = yield* authority
+          .interrupt({
+            lease: Option.none(),
+            attachmentGeneration: paused.status.attachmentGeneration,
+            pauseGeneration: paused.status.pauseGeneration,
+            fiberId: target.id
+          })
+          .pipe(Effect.flip)
+
+        yield* Effect.sleep("300 millis")
+        const later = yield* authority.status
+
+        expect(refusedLease).toBeInstanceOf(LeaseHeld)
+        expect(refusedInterrupt).toBeInstanceOf(LeaseHeld)
+        expect(refusedInterrupt).toMatchObject({ holder: tui })
+        expect(DebuggerState.guards.Paused(later.state)).toBe(true)
+        expect(later.pauseGeneration).toBe(paused.status.pauseGeneration)
+      }),
+    debuggeeTestTimeout
+  )
+
+  live.live(
+    "a rejected attach from a second consumer leaves the first one attached and paused",
+    () =>
+      Effect.gen(function* () {
+        const debuggee = yield* spawnInspectable(runtime, "pausing-program.ts")
+        const authority = yield* DebugAuthority
+
+        yield* authority.setAgentControl({ enabled: true, by: tui })
+        yield* authority.attach({ consumer: tui, lease: Option.none(), url: debuggee.url })
+        const paused = yield* updateWhere(isPaused)
+
+        const refused = yield* authority
+          .attach({ consumer: agent, lease: Option.none(), url: debuggee.url })
+          .pipe(Effect.flip)
+
+        const after = yield* authority.status
+        const services = yield* authority.context(Option.none())
+
+        expect(refused).toBeInstanceOf(LeaseHeld)
+        expect(refused).toMatchObject({ holder: tui })
+        expect(DebuggerState.guards.Paused(after.state)).toBe(true)
+        expect([after.attachmentGeneration, after.pauseGeneration]).toEqual([
+          paused.status.attachmentGeneration,
+          paused.status.pauseGeneration
+        ])
+        expect(controllerOf({ status: after })).toEqual(Option.some(tui))
+        expect(services.value.map(({ name }) => name)).toContain("fixture/Greeter")
+      }),
+    debuggeeTestTimeout
+  )
+
+  live.live(
+    "killing the debuggee detaches and releases the lease, and the holder's next verb fails with NotAttached",
+    () =>
+      Effect.gen(function* () {
+        const debuggee = yield* spawnInspectable(runtime, "pausing-program.ts")
+        const authority = yield* DebugAuthority
+
+        const { lease, attachmentGeneration } = yield* authority.attach({
+          consumer: tui,
+          lease: Option.none(),
+          url: debuggee.url
+        })
+
+        yield* updateWhere(isPaused)
+        yield* debuggee.terminate
+        const detached = yield* updateWhere(isDetached)
+        const next = yield* authority.pause({ lease: Option.some(lease), attachmentGeneration }).pipe(Effect.flip)
+
+        expect(detachedBecause(detached)).toEqual(Option.some(DetachReason.cases.DebuggeeExited.make({})))
+        expect(controllerOf(detached)).toEqual(Option.none())
+        expect(next).toBeInstanceOf(NotAttached)
+        expect(next).toMatchObject({
+          lease: Option.some({ holder: tui, reason: DetachReason.cases.DebuggeeExited.make({}) })
+        })
+      }),
+    debuggeeTestTimeout
+  )
+})
+
+live.live(
+  "attaching disarms pause-on-defects that a holder which never detached left armed, and reports it",
+  () =>
+    Effect.gen(function* () {
+      const debuggee = yield* spawnInspectable("node", "defect-program.ts")
+      const inspector = yield* InspectorClient
+      const authority = yield* DebugAuthority
+
+      const evaluate = (expression: string) =>
+        Effect.scoped(
+          inspector
+            .connect(debuggee.url)
+            .pipe(
+              Effect.flatMap((connection) =>
+                connection.send(
+                  "Runtime.evaluate",
+                  { expression, returnByValue: true },
+                  Schema.Struct({ result: Schema.Struct({ value: Schema.Json }) })
+                )
+              )
+            )
+        ).pipe(Effect.map(({ result }) => result.value))
+
+      yield* evaluate(instrumentationSource)
+      yield* evaluate(`${instrumentationApi}.setPauseOnDefects(true)`)
+
+      const attached = yield* authority.attach({ consumer: tui, lease: Option.none(), url: debuggee.url })
+      const status = yield* authority.status
+      const inDebuggee = yield* evaluate(`${instrumentationApi}.pauseOnDefects()`)
+
+      expect(attached.foundPauseOnDefects).toBe(true)
+      expect(status.state).toEqual(
+        DebuggerState.cases.Running.make({ url: debuggee.url.href, dialect: "Cdp", pauseOnDefects: false })
+      )
+      expect(inDebuggee).toBe(false)
+    }),
+  debuggeeTestTimeout
+)
+
+live.live(
+  "every reader of a defect pause sees the defect, however many ask",
+  () =>
+    Effect.gen(function* () {
+      const debuggee = yield* spawnInspectable("node", "defect-program.ts")
+      const authority = yield* DebugAuthority
+
+      const { lease, attachmentGeneration } = yield* authority.attach({
+        consumer: tui,
+        lease: Option.none(),
+        url: debuggee.url
+      })
+
+      yield* authority.setPauseOnDefects({ lease: Option.some(lease), attachmentGeneration, enabled: true })
+      yield* updateWhere(isPaused)
+
+      const reveals = yield* Effect.all(
+        Array.makeBy(3, () => authority.reveal(Option.none())),
+        {
+          concurrency: "unbounded"
+        }
+      )
+
+      expect(reveals.map(({ value }) => value.values.map(({ name }) => name))).toEqual([
+        ["Fiber Defect"],
+        ["Fiber Defect"],
+        ["Fiber Defect"]
+      ])
+    }),
+  debuggeeTestTimeout
+)
+
+describe("the controller lease", () => {
+  it.effect("an agent's lease request or attach fails with AgentControlDisabled until agent control is on", () =>
+    Effect.gen(function* () {
+      const { session } = yield* fakeSession()
+
+      const outcome = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        const acquire = yield* authority.acquire(agent).pipe(Effect.flip)
+        const attach = yield* attachAs(agent).pipe(Effect.flip)
+        const status = yield* authority.status
+        yield* authority.setAgentControl({ enabled: true, by: tui })
+        const granted = yield* authority.acquire(agent)
+
+        return { acquire, attach, controller: status.controller, granted }
+      }).pipe(Effect.provide(over(session)))
+
+      expect(outcome.acquire).toEqual(new AgentControlDisabled())
+      expect(outcome.attach).toEqual(new AgentControlDisabled())
+      expect(outcome.controller).toEqual(Option.none())
+      expect(outcome.granted.lease.length).toBeGreaterThan(0)
+    })
+  )
+
+  it.effect("turning agent control off while an agent holds the lease detaches it", () =>
+    Effect.gen(function* () {
+      const { session, calls } = yield* fakeSession()
+
+      const outcome = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        yield* authority.setAgentControl({ enabled: true, by: tui })
+        const { lease, attachmentGeneration } = yield* attachAs(agent)
+        yield* authority.setAgentControl({ enabled: false, by: tui })
+        const detached = yield* updateWhere(isDetached)
+        const next = yield* authority.pause({ lease: Option.some(lease), attachmentGeneration }).pipe(Effect.flip)
+
+        return { reason: detachedBecause(detached), next }
+      }).pipe(Effect.provide(over(session)))
+
+      expect(outcome.reason).toEqual(Option.some(DetachReason.cases.AgentControlRevoked.make({})))
+      expect(outcome.next).toMatchObject({
+        lease: Option.some({ holder: agent, reason: DetachReason.cases.AgentControlRevoked.make({}) })
+      })
+      expect(yield* Ref.get(calls)).toEqual([])
+    })
+  )
+})
+
+const idleCases = [
+  { name: "the default 180 s", bound: Option.none<Duration.Duration>(), seconds: 180 },
+  { name: "a configured 60 s", bound: Option.some(Duration.seconds(60)), seconds: 60 }
+] as const
+
+describe("an idle agent holder", () => {
+  for (const { name, bound, seconds } of idleCases) {
+    it.effect(`is detached after ${name} without a request, and its next call learns why`, () =>
+      Effect.gen(function* () {
+        const { session } = yield* fakeSession()
+
+        const outcome = yield* Effect.gen(function* () {
+          const authority = yield* DebugAuthority
+          yield* authority.setAgentControl({ enabled: true, by: tui })
+          const { lease, attachmentGeneration } = yield* attachAs(agent)
+
+          yield* TestClock.adjust(Duration.seconds(seconds - 1))
+          const beforeBound = yield* authority.status
+          yield* TestClock.adjust(Duration.seconds(1))
+          const detached = yield* updateWhere(isDetached)
+          const next = yield* authority.pause({ lease: Option.some(lease), attachmentGeneration }).pipe(Effect.flip)
+
+          return { beforeBound: controllerOf({ status: beforeBound }), reason: detachedBecause(detached), next }
+        }).pipe(
+          Effect.provide(
+            over(session).pipe(
+              Layer.provide(
+                Option.match(bound, {
+                  onNone: () => Layer.empty,
+                  onSome: (idle) => Layer.succeed(AgentIdleTimeout, idle)
+                })
+              )
+            )
+          )
+        )
+
+        const reason = DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(seconds) })
+
+        expect(outcome.beforeBound).toEqual(Option.some(agent))
+        expect(outcome.reason).toEqual(Option.some(reason))
+        expect(outcome.next).toMatchObject({ lease: Option.some({ holder: agent, reason }) })
+        expect(outcome.next.message).toBe(
+          `no debug session is attached: the lease ended because its holder sent nothing for ${seconds === 180 ? "3m" : "1m"}`
+        )
+      })
+    )
+  }
+
+  it.effect("is not detached while a call it made is in flight, and the bound restarts when the call ends", () =>
+    Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>()
+      const held = yield* Deferred.make<void>()
+
+      const { session } = yield* fakeSession({
+        pause: Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(held)))
+      })
+
+      const outcome = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        yield* authority.setAgentControl({ enabled: true, by: tui })
+        const { lease, attachmentGeneration } = yield* attachAs(agent)
+
+        const pausing = yield* authority
+          .pause({ lease: Option.some(lease), attachmentGeneration })
+          .pipe(Effect.forkChild)
+
+        yield* Deferred.await(entered)
+        yield* TestClock.adjust(Duration.seconds(200))
+        const duringCall = yield* authority.status
+        yield* Deferred.succeed(held, undefined)
+        yield* Fiber.join(pausing)
+
+        yield* TestClock.adjust(Duration.seconds(179))
+        const beforeBound = yield* authority.status
+        yield* TestClock.adjust(Duration.seconds(1))
+        const detached = yield* updateWhere(isDetached)
+
+        return {
+          duringCall: controllerOf({ status: duringCall }),
+          beforeBound: controllerOf({ status: beforeBound }),
+          reason: detachedBecause(detached)
+        }
+      }).pipe(Effect.provide(over(session)))
+
+      expect(outcome.duringCall).toEqual(Option.some(agent))
+      expect(outcome.beforeBound).toEqual(Option.some(agent))
+      expect(outcome.reason).toEqual(
+        Option.some(DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(180) }))
+      )
+    })
+  )
+
+  it.effect("a read carrying the lease renews it", () =>
+    Effect.gen(function* () {
+      const { session, states } = yield* fakeSession()
+
+      const outcome = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        yield* authority.setAgentControl({ enabled: true, by: tui })
+        const { lease } = yield* attachAs(agent)
+        yield* Queue.offer(states, pausedAtStatement)
+        yield* updateWhere(isPaused)
+
+        yield* TestClock.adjust(Duration.seconds(120))
+        yield* authority.context(Option.some(lease))
+        yield* TestClock.adjust(Duration.seconds(120))
+        const status = yield* authority.status
+
+        return controllerOf({ status })
+      }).pipe(Effect.provide(over(session)))
+
+      expect(outcome).toEqual(Option.some(agent))
+    })
+  )
+
+  it.effect("a lease-bearing call exactly at the bound keeps the lease, and a later idle bound still detaches it", () =>
+    Effect.gen(function* () {
+      const { session } = yield* fakeSession()
+      const token = yield* Deferred.make<LeaseToken>()
+
+      const outcome = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        yield* authority.setAgentControl({ enabled: true, by: tui })
+
+        const renewing = yield* Effect.sleep(Duration.seconds(180)).pipe(
+          Effect.andThen(Deferred.await(token)),
+          Effect.flatMap((lease) => authority.renew(Option.some(lease))),
+          Effect.forkChild
+        )
+
+        yield* Effect.yieldNow
+        const { lease } = yield* attachAs(agent)
+        yield* Deferred.succeed(token, lease)
+
+        yield* TestClock.adjust(Duration.seconds(180))
+        yield* Fiber.join(renewing)
+        const atBound = yield* authority.status
+        yield* TestClock.adjust(Duration.seconds(179))
+        const beforeLaterBound = yield* authority.status
+        yield* TestClock.adjust(Duration.seconds(1))
+        const detached = yield* updateWhere(isDetached)
+
+        return {
+          atBound: controllerOf({ status: atBound }),
+          beforeLaterBound: controllerOf({ status: beforeLaterBound }),
+          reason: detachedBecause(detached)
+        }
+      }).pipe(Effect.provide(over(session)))
+
+      expect(outcome.atBound).toEqual(Option.some(agent))
+      expect(outcome.beforeLaterBound).toEqual(Option.some(agent))
+      expect(outcome.reason).toEqual(
+        Option.some(DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(180) }))
+      )
+    })
+  )
+
+  it.effect("whose slot another agent took learns its own lease's end along with who holds the debugger now", () =>
+    Effect.gen(function* () {
+      const { session } = yield* fakeSession()
+      const codex: Consumer = { kind: "agent", name: "codex" }
+
+      const refused = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        yield* authority.setAgentControl({ enabled: true, by: tui })
+        const { lease, attachmentGeneration } = yield* attachAs(agent)
+
+        yield* TestClock.adjust(Duration.seconds(180))
+        yield* updateWhere(isDetached)
+        yield* attachAs(codex)
+
+        return yield* authority.pause({ lease: Option.some(lease), attachmentGeneration }).pipe(Effect.flip)
+      }).pipe(Effect.provide(over(session)))
+
+      expect(refused).toBeInstanceOf(LeaseHeld)
+      expect(refused).toMatchObject({
+        holder: codex,
+        lease: ended(agent, DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(180) }))
+      })
+    })
+  )
+
+  it.effect("whose acquire was interrupted just after the lease was granted is still detached after the bound", () =>
+    Effect.gen(function* () {
+      const { session } = yield* fakeSession()
+
+      const ended = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        yield* authority.setAgentControl({ enabled: true, by: tui })
+
+        const acquiring = yield* yieldingOften(authority.acquire(agent)).pipe(Effect.forkChild)
+        yield* updateWhere((update) => Option.isSome(update.status.controller))
+        yield* Fiber.interrupt(acquiring)
+        yield* TestClock.adjust(Duration.seconds(180))
+
+        return yield* updateWhere((update) => DebuggerChange.guards.LeaseEnded(update.change))
+      }).pipe(Effect.provide(over(session)))
+
+      expect(ended.change).toEqual(
+        DebuggerChange.cases.LeaseEnded.make({
+          holder: agent,
+          reason: DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(180) })
+        })
+      )
+    })
+  )
+
+  it.effect("the TUI holder is never idled out", () =>
+    Effect.gen(function* () {
+      const { session } = yield* fakeSession()
+
+      const outcome = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        yield* attachAs(tui)
+        yield* TestClock.adjust(Duration.hours(1))
+
+        return controllerOf({ status: yield* authority.status })
+      }).pipe(Effect.provide(over(session)))
+
+      expect(outcome).toEqual(Option.some(tui))
+    })
+  )
+})
+
+describe("debugger commands", () => {
+  it.effect("a command naming an earlier attachment runs nothing and fails with StaleState", () =>
+    Effect.gen(function* () {
+      const { session, calls } = yield* fakeSession()
+
+      const outcome = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        const first = yield* attachAs(tui)
+        const second = yield* attachAs(tui, Option.some(first.lease))
+
+        const stale = yield* authority
+          .pause({ lease: Option.some(first.lease), attachmentGeneration: first.attachmentGeneration })
+          .pipe(Effect.flip)
+
+        const callsAfterStale = yield* Ref.get(calls)
+        yield* authority.pause({ lease: Option.some(second.lease), attachmentGeneration: second.attachmentGeneration })
+
+        return { first, second, stale, callsAfterStale }
+      }).pipe(Effect.provide(over(session)))
+
+      expect([outcome.first.attachmentGeneration, outcome.second.attachmentGeneration]).toEqual(
+        [1, 2].map((generation) => AttachmentGeneration.make(generation))
+      )
+      expect(outcome.second.lease).toBe(outcome.first.lease)
+      expect(outcome.stale).toEqual(new StaleState({ generation: "attachment", requested: 1, current: 2 }))
+      expect(outcome.callsAfterStale).toEqual([])
+      expect(yield* Ref.get(calls)).toEqual(["pause"])
+    })
+  )
+
+  it.effect("an interrupt naming an earlier pause runs nothing and fails with StaleState", () =>
+    Effect.gen(function* () {
+      const { session, states, calls } = yield* fakeSession()
+
+      const stale = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        const { lease, attachmentGeneration } = yield* attachAs(tui)
+        yield* Queue.offer(states, pausedAtStatement)
+        const first = yield* updateWhere(isPaused)
+        yield* Queue.offer(states, DebuggeeState.Running())
+        yield* updateWhere(isRunning)
+        yield* Queue.offer(states, pausedAtStatement)
+        yield* updateWhere((update) => isPaused(update) && update.status.pauseGeneration > first.status.pauseGeneration)
+
+        return yield* authority
+          .interrupt({
+            lease: Option.some(lease),
+            attachmentGeneration,
+            pauseGeneration: first.status.pauseGeneration,
+            fiberId: FiberId.make(7)
+          })
+          .pipe(Effect.flip)
+      }).pipe(Effect.provide(over(session)))
+
+      expect(stale).toEqual(new StaleState({ generation: "pause", requested: 1, current: 2 }))
+      expect(Array.filter(yield* Ref.get(calls), (call) => call.startsWith("interrupt"))).toEqual([])
+    })
+  )
+
+  it.effect("a second command while one is in flight fails with CommandBusy and is not queued", () =>
+    Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>()
+      const held = yield* Deferred.make<void>()
+
+      const { session, calls } = yield* fakeSession({
+        pause: Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(held)))
+      })
+
+      const busy = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        const { lease, attachmentGeneration } = yield* attachAs(tui)
+        const request = { lease: Option.some(lease), attachmentGeneration }
+
+        const pausing = yield* authority.pause(request).pipe(Effect.forkChild)
+        yield* Deferred.await(entered)
+        const refused = yield* authority.resume(request).pipe(Effect.flip)
+        yield* Deferred.succeed(held, undefined)
+        yield* Fiber.join(pausing)
+
+        return refused
+      }).pipe(Effect.provide(over(session)))
+
+      expect(busy).toEqual(new CommandBusy())
+      expect(yield* Ref.get(calls)).toEqual([])
+    })
+  )
+
+  it.effect("a request written without a reply fails with OutcomeUnknown and is not retried", () =>
+    Effect.gen(function* () {
+      const attempts = yield* Ref.make(0)
+
+      const { session } = yield* fakeSession({
+        pause: Ref.update(attempts, (count) => count + 1).pipe(
+          Effect.andThen(
+            Effect.fail(
+              new InspectorError({
+                reason: new InspectorTimedOut({ method: "Debugger.pause", timeout: Duration.seconds(10) })
+              })
+            )
+          )
+        )
+      })
+
+      const unknown = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        const { lease, attachmentGeneration } = yield* attachAs(tui)
+
+        return yield* authority.pause({ lease: Option.some(lease), attachmentGeneration }).pipe(Effect.flip)
+      }).pipe(Effect.provide(over(session)))
+
+      expect(unknown).toEqual(new OutcomeUnknown({ command: "pause", timeout: Duration.seconds(10) }))
+      expect(yield* Ref.get(attempts)).toBe(1)
+    })
+  )
+
+  it.effect("the debuggee's exit publishes Detached only once the session's finalizer has completed", () =>
+    Effect.gen(function* () {
+      const finalizing = yield* Deferred.make<void>()
+      const finalized = yield* Deferred.make<void>()
+      const { session, states } = yield* fakeSession()
+      const detach = Deferred.succeed(finalizing, undefined).pipe(Effect.andThen(Deferred.await(finalized)))
+
+      const outcome = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        const { lease, attachmentGeneration } = yield* attachAs(tui)
+
+        yield* Queue.end(states)
+        yield* Deferred.await(finalizing)
+        const whileFinalizing = yield* authority.changes.pipe(Stream.runHead, Effect.flatMap(Effect.fromOption))
+
+        const verbWhileFinalizing = yield* authority
+          .pause({ lease: Option.some(lease), attachmentGeneration })
+          .pipe(Effect.flip)
+
+        yield* Deferred.succeed(finalized, undefined)
+        const detached = yield* updateWhere(isDetached)
+
+        return { whileFinalizing, verbWhileFinalizing, detached }
+      }).pipe(Effect.provide(over(session, detach)))
+
+      expect(isDetached(outcome.whileFinalizing)).toBe(false)
+      expect(DebuggerState.guards.Running(outcome.whileFinalizing.status.state)).toBe(true)
+      expect(outcome.verbWhileFinalizing).toBeInstanceOf(NotAttached)
+      expect(detachedBecause(outcome.detached)).toEqual(Option.some(DetachReason.cases.DebuggeeExited.make({})))
+      expect(outcome.detached.status.state).toEqual(DebuggerState.cases.Detached.make({}))
+    })
+  )
+})
+
+describe("ending an attachment", () => {
+  it.effect("a detach whose caller is interrupted still finishes, and Detached follows the finalizer", () =>
+    Effect.gen(function* () {
+      const finalizing = yield* Deferred.make<void>()
+      const finalized = yield* Deferred.make<void>()
+      const { session } = yield* fakeSession()
+      const detach = Deferred.succeed(finalizing, undefined).pipe(Effect.andThen(Deferred.await(finalized)))
+
+      const detached = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        const { lease } = yield* attachAs(tui)
+
+        const detaching = yield* authority.detach(Option.some(lease)).pipe(Effect.forkChild)
+        yield* Deferred.await(finalizing)
+        yield* Fiber.interrupt(detaching)
+        yield* Deferred.succeed(finalized, undefined)
+
+        return yield* updateWhere(isDetached)
+      }).pipe(Effect.provide(over(session, detach)))
+
+      expect(detachedBecause(detached)).toEqual(Option.some(DetachReason.cases.HolderReleased.make({})))
+      expect(controllerOf(detached)).toEqual(Option.none())
+    })
+  )
+
+  const endings = [
+    {
+      how: "a release",
+      end: (lease: LeaseToken) => DebugAuthority.use((authority) => authority.release(Option.some(lease))),
+      reason: DetachReason.cases.HolderReleased.make({})
+    },
+    {
+      how: "turning agent control off",
+      end: () => DebugAuthority.use((authority) => authority.setAgentControl({ enabled: false, by: tui })),
+      reason: DetachReason.cases.AgentControlRevoked.make({})
+    }
+  ] as const
+
+  for (const { how, end, reason } of endings) {
+    it.effect(
+      `${how} whose caller is interrupted behind a command in flight still detaches once the command ends`,
+      () =>
+        Effect.gen(function* () {
+          const entered = yield* Deferred.make<void>()
+          const held = yield* Deferred.make<void>()
+          const detaches = yield* counted()
+
+          const { session } = yield* fakeSession({
+            pause: Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(held)))
+          })
+
+          const detached = yield* Effect.gen(function* () {
+            const authority = yield* DebugAuthority
+            yield* authority.setAgentControl({ enabled: true, by: tui })
+            const { lease, attachmentGeneration } = yield* attachAs(agent)
+
+            const pausing = yield* authority
+              .pause({ lease: Option.some(lease), attachmentGeneration })
+              .pipe(Effect.forkChild)
+
+            yield* Deferred.await(entered)
+            const ending = yield* end(lease).pipe(Effect.forkChild)
+            yield* claimed
+            yield* Fiber.interrupt(ending)
+            yield* Deferred.succeed(held, undefined)
+            yield* Fiber.join(pausing)
+
+            return yield* updateWhere(isDetached)
+          }).pipe(Effect.provide(over(session, detaches.increment)))
+
+          expect(detachedBecause(detached)).toEqual(Option.some(reason))
+          expect(detached.status.state).toEqual(DebuggerState.cases.Detached.make({}))
+          expect(yield* Ref.get(detaches.count)).toBe(1)
+        })
+    )
+  }
+
+  it.effect(
+    "turning agent control off whose caller is interrupted just after the setting changed still detaches the agent",
+    () =>
+      Effect.gen(function* () {
+        const { session } = yield* fakeSession()
+
+        const outcome = yield* Effect.gen(function* () {
+          const authority = yield* DebugAuthority
+          yield* authority.setAgentControl({ enabled: true, by: tui })
+          const { lease, attachmentGeneration } = yield* attachAs(agent)
+
+          const revoking = yield* yieldingOften(authority.setAgentControl({ enabled: false, by: tui })).pipe(
+            Effect.forkChild
+          )
+
+          yield* updateWhere((update) => !update.status.agentControl)
+          yield* Fiber.interrupt(revoking)
+          const detached = yield* updateWhere(isDetached)
+          const next = yield* authority.pause({ lease: Option.some(lease), attachmentGeneration }).pipe(Effect.flip)
+
+          return { reason: detachedBecause(detached), next }
+        }).pipe(Effect.provide(over(session)))
+
+        expect(outcome.reason).toEqual(Option.some(DetachReason.cases.AgentControlRevoked.make({})))
+        expect(outcome.next).toBeInstanceOf(NotAttached)
+      })
+  )
+
+  it.effect("an interrupted re-attach rolls back to the holder's lease and closes the session it dropped", () =>
+    Effect.gen(function* () {
+      const closing = yield* Deferred.make<void>()
+      const gate = yield* Deferred.make<void>()
+      const detaches = yield* counted()
+      const { session } = yield* fakeSession()
+
+      const gated: DebugSession = {
+        ...session,
+        state: session.state.pipe(
+          Stream.ensuring(Deferred.succeed(closing, undefined).pipe(Effect.andThen(Deferred.await(gate))))
+        )
+      }
+
+      const outcome = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        const { lease } = yield* attachAs(tui)
+
+        const reattaching = yield* attachAs(tui, Option.some(lease)).pipe(Effect.forkChild)
+        yield* Deferred.await(closing)
+        const interrupting = yield* Fiber.interrupt(reattaching).pipe(Effect.forkChild)
+        yield* Effect.yieldNow
+        yield* Deferred.succeed(gate, undefined)
+        yield* Fiber.join(interrupting)
+
+        return yield* authority.status
+      }).pipe(Effect.provide(over(gated, detaches.increment)))
+
+      expect(outcome.state).toEqual(DebuggerState.cases.Detached.make({}))
+      expect(controllerOf({ status: outcome })).toEqual(Option.some(tui))
+      expect(yield* Ref.get(detaches.count)).toBe(1)
+    })
+  )
+
+  it.effect(
+    "a lease a failed re-attach left behind is released by its holder's detach, and an agent can then take it",
+    () =>
+      Effect.gen(function* () {
+        const { session } = yield* fakeSession()
+
+        const current = CurrentSession.of({
+          attach: (url) =>
+            url.href === unreachable.href
+              ? Effect.fail(
+                  new InspectorError({ reason: new InspectorConnectFailed({ url: url.href, cause: Option.none() }) })
+                )
+              : Effect.succeed(session),
+          detach: Effect.void
+        })
+
+        const outcome = yield* Effect.gen(function* () {
+          const authority = yield* DebugAuthority
+          yield* authority.setAgentControl({ enabled: true, by: tui })
+          const { lease } = yield* attachAs(tui)
+          yield* authority.attach({ consumer: tui, lease: Option.some(lease), url: unreachable }).pipe(Effect.flip)
+          const afterFailure = yield* authority.status
+
+          yield* authority.detach(Option.some(lease))
+          const granted = yield* authority.acquire(agent)
+
+          return { afterFailure: controllerOf({ status: afterFailure }), granted }
+        }).pipe(
+          Effect.provide(
+            DebugAuthority.layerWithoutDependencies.pipe(
+              Layer.provide(Layer.succeed(CurrentSession, current)),
+              Layer.provide(BunCrypto.layer)
+            )
+          )
+        )
+
+        expect(outcome.afterFailure).toEqual(Option.some(tui))
+        expect(outcome.granted.lease.length).toBeGreaterThan(0)
+      })
+  )
+
+  it.effect("turning agent control off while an agent's attach is in flight leaves nothing attached", () =>
+    Effect.gen(function* () {
+      const connecting = yield* Deferred.make<void>()
+      const connected = yield* Deferred.make<void>()
+      const detaches = yield* Ref.make(0)
+      const { session } = yield* fakeSession()
+
+      const current = CurrentSession.of({
+        attach: () =>
+          Deferred.succeed(connecting, undefined).pipe(Effect.andThen(Deferred.await(connected)), Effect.as(session)),
+        detach: Ref.update(detaches, (count) => count + 1)
+      })
+
+      const outcome = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        yield* authority.setAgentControl({ enabled: true, by: tui })
+
+        const attaching = yield* attachAs(agent).pipe(Effect.flip, Effect.forkChild)
+        yield* Deferred.await(connecting)
+        yield* authority.setAgentControl({ enabled: false, by: tui })
+        yield* Deferred.succeed(connected, undefined)
+        const refused = yield* Fiber.join(attaching)
+
+        return { refused, status: yield* authority.status }
+      }).pipe(
+        Effect.provide(
+          DebugAuthority.layerWithoutDependencies.pipe(
+            Layer.provide(Layer.succeed(CurrentSession, current)),
+            Layer.provide(BunCrypto.layer)
+          )
+        )
+      )
+
+      expect(outcome.refused).toEqual(new AgentControlDisabled())
+      expect(outcome.status.state).toEqual(DebuggerState.cases.Detached.make({}))
+      expect(controllerOf({ status: outcome.status })).toEqual(Option.none())
+      expect(yield* Ref.get(detaches)).toBe(1)
+    })
+  )
+})
+
+const interruptPoints = Array.range(0, 99)
+
+const interruptedAfter = <A, E, R>(yields: number, call: Effect.Effect<A, E, R>) =>
+  yieldingOften(call).pipe(
+    Effect.forkChild,
+    Effect.tap(() => Effect.yieldNow.pipe(Effect.repeat({ times: yields }))),
+    Effect.flatMap(Fiber.interrupt)
+  )
+
+const agentHolds = (status: DebuggerStatus) => Option.exists(controllerOf({ status }), ({ kind }) => kind === "agent")
+
+const sweep = <E>(outcomeAfter: (yields: number) => Effect.Effect<string, E, Scope.Scope>) =>
+  Effect.forEach(interruptPoints, (yields) => Effect.scoped(outcomeAfter(yields))).pipe(
+    Effect.map(Array.dedupeAdjacent)
+  )
+
+const agentAttached = Effect.fnUntraced(function* () {
+  const authority = yield* DebugAuthority
+  yield* authority.setAgentControl({ enabled: true, by: tui })
+
+  return yield* attachAs(agent)
+})
+
+const settled = updateWhere(
+  ({ status }) => Option.isSome(status.controller) || DebuggerState.guards.Detached(status.state)
+).pipe(Effect.map(({ status }) => status))
+
+const endingOutcome = (status: DebuggerStatus, detaches: number) => {
+  if (agentHolds(status)) return status.agentControl ? "untouched" : "agent control is off while an agent holds it"
+
+  return detaches === 1 ? "ended" : `detached the session ${detaches} times`
+}
+
+const idledOut = ({ change }: DebuggerUpdate) =>
+  DebuggerChange.guards.LeaseEnded(change) && DetachReason.guards.HolderIdle(change.reason)
+
+describe("a call interrupted at each step", () => {
+  it.effect("an agent's acquire never leaves a lease that outlives the idle bound", () =>
+    Effect.gen(function* () {
+      const outcomes = yield* sweep((yields) =>
+        Effect.gen(function* () {
+          const { session } = yield* fakeSession()
+
+          return yield* Effect.gen(function* () {
+            const authority = yield* DebugAuthority
+            yield* authority.setAgentControl({ enabled: true, by: tui })
+            yield* interruptedAfter(yields, authority.acquire(agent))
+
+            if (!agentHolds(yield* authority.status)) return "untouched"
+
+            yield* TestClock.adjust(Duration.seconds(180))
+            yield* updateWhere(idledOut)
+
+            return "ended"
+          }).pipe(Effect.provide(over(session)))
+        })
+      )
+
+      expect(outcomes).toEqual(["untouched", "ended"])
+    })
+  )
+
+  const endings = [
+    {
+      how: "release",
+      end: (lease: LeaseToken) => DebugAuthority.use((authority) => authority.release(Option.some(lease)))
+    },
+    {
+      how: "detach",
+      end: (lease: LeaseToken) => DebugAuthority.use((authority) => authority.detach(Option.some(lease)))
+    },
+    {
+      how: "turning agent control off",
+      end: () => DebugAuthority.use((authority) => authority.setAgentControl({ enabled: false, by: tui }))
+    }
+  ] as const
+
+  const inFlight = [
+    { during: "with no command in flight", busy: false },
+    { during: "behind a command in flight", busy: true }
+  ] as const
+
+  for (const { how, end } of endings) {
+    for (const { during, busy } of inFlight) {
+      it.effect(`${how} ${during} either does nothing or detaches the session once`, () =>
+        Effect.gen(function* () {
+          const outcomes = yield* sweep((yields) =>
+            Effect.gen(function* () {
+              const entered = yield* Deferred.make<void>()
+              const held = yield* Deferred.make<void>()
+              const detaches = yield* counted()
+
+              const { session } = yield* fakeSession({
+                pause: Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(held)))
+              })
+
+              return yield* Effect.gen(function* () {
+                const authority = yield* DebugAuthority
+                const { lease, attachmentGeneration } = yield* agentAttached()
+
+                const pause = authority.pause({ lease: Option.some(lease), attachmentGeneration })
+                const pausing = yield* (busy ? pause : Effect.void).pipe(Effect.ignore, Effect.forkChild)
+
+                if (busy) yield* Deferred.await(entered)
+
+                yield* interruptedAfter(yields, Effect.ignore(end(lease)))
+                yield* Deferred.succeed(held, undefined)
+                yield* Fiber.join(pausing)
+
+                return endingOutcome(yield* settled, yield* Ref.get(detaches.count))
+              }).pipe(Effect.provide(over(session, detaches.increment)))
+            })
+          )
+
+          expect(outcomes).toEqual(how === "detach" && busy ? ["untouched"] : ["untouched", "ended"])
+        })
+      )
+    }
+  }
+})
+
+const disconnected = new InspectorError({
+  reason: new InspectorDisconnected({ method: "Runtime.evaluate", cause: Option.none() })
+})
+
+describe("the pause capture", () => {
+  it.effect("reads the reveal once per pause however many readers ask", () =>
+    Effect.gen(function* () {
+      const { session, states, calls } = yield* fakeSession()
+
+      const reveals = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        yield* attachAs(tui)
+
+        const readAll = Effect.all(
+          Array.makeBy(4, () => authority.reveal(Option.none())),
+          {
+            concurrency: "unbounded"
+          }
+        )
+
+        yield* Queue.offer(states, pausedAtStatement)
+        yield* updateWhere(isPaused)
+        const first = yield* readAll
+        yield* Queue.offer(states, DebuggeeState.Running())
+        yield* updateWhere(isRunning)
+        yield* Queue.offer(states, pausedAtStatement)
+        yield* updateWhere((update) => isPaused(update) && update.status.pauseGeneration === PauseGeneration.make(2))
+        const second = yield* readAll
+
+        return [...first, ...second]
+      }).pipe(Effect.provide(over(session)))
+
+      expect(reveals.map(({ pauseGeneration }) => pauseGeneration)).toEqual(
+        [1, 1, 1, 1, 2, 2, 2, 2].map((generation) => PauseGeneration.make(generation))
+      )
+      expect(reveals.map(({ value }) => value.values.map(({ name }) => name))).toEqual(
+        Array.makeBy(8, () => ["Fiber Defect"])
+      )
+      expect(yield* Ref.get(calls)).toEqual(["takePauseReveal", "takePauseReveal"])
+    })
+  )
+
+  it.effect("an interrupt reads the pause's fibers again, so readers see what it changed", () =>
+    Effect.gen(function* () {
+      const reads = yield* Ref.make(0)
+
+      const { session, states } = yield* fakeSession({
+        fibers: Ref.updateAndGet(reads, (count) => count + 1).pipe(
+          Effect.map((count) => [
+            {
+              id: FiberId.make(7),
+              current: true,
+              interruptible: true,
+              interrupted: count > 1,
+              children: [],
+              firstSeenAt: DateTime.makeUnsafe(0),
+              seenFor: Duration.seconds(1),
+              span: Option.none(),
+              location: Option.none(),
+              attributes: []
+            }
+          ])
+        )
+      })
+
+      const interrupted = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        const { lease, attachmentGeneration } = yield* attachAs(tui)
+        yield* Queue.offer(states, pausedAtStatement)
+        const paused = yield* updateWhere(isPaused)
+        const before = yield* authority.fibers(Option.none())
+
+        yield* authority.interrupt({
+          lease: Option.some(lease),
+          attachmentGeneration,
+          pauseGeneration: paused.status.pauseGeneration,
+          fiberId: FiberId.make(7)
+        })
+        const after = yield* authority.fibers(Option.none())
+
+        return [before, after].map(({ value }) => value.map((fiber) => fiber.interrupted))
+      }).pipe(Effect.provide(over(session)))
+
+      expect(interrupted).toEqual([[false], [true]])
+    })
+  )
+
+  it.effect("a read fails with NotAttached before an attach and NotPaused while the debuggee runs", () =>
+    Effect.gen(function* () {
+      const { session } = yield* fakeSession()
+
+      const outcome = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        const detached = yield* authority.context(Option.none()).pipe(Effect.flip)
+        yield* attachAs(tui)
+        const running = yield* authority.fibers(Option.none()).pipe(Effect.flip)
+
+        return { detached, running }
+      }).pipe(Effect.provide(over(session)))
+
+      expect(outcome.detached).toEqual(new NotAttached({ lease: Option.none() }))
+      expect(outcome.running).toEqual(new NotPaused())
+    })
+  )
+
+  it.effect("expanding an object read under an earlier pause fails with StaleState", () =>
+    Effect.gen(function* () {
+      const { session, states } = yield* fakeSession()
+
+      const outcome = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        yield* attachAs(tui)
+        yield* Queue.offer(states, pausedAtStatement)
+        yield* updateWhere(isPaused)
+        yield* Queue.offer(states, DebuggeeState.Running())
+        yield* updateWhere(isRunning)
+        yield* Queue.offer(states, pausedAtStatement)
+        yield* updateWhere((update) => isPaused(update) && update.status.pauseGeneration === PauseGeneration.make(2))
+
+        const objectId = RemoteObjectId.make("gateway")
+
+        const stale = yield* authority
+          .children({ lease: Option.none(), pauseGeneration: PauseGeneration.make(1), objectId })
+          .pipe(Effect.flip)
+
+        const current = yield* authority.children({
+          lease: Option.none(),
+          pauseGeneration: PauseGeneration.make(2),
+          objectId
+        })
+
+        return { stale, current }
+      }).pipe(Effect.provide(over(session)))
+
+      expect(outcome.stale).toEqual(new StaleState({ generation: "pause", requested: 1, current: 2 }))
+      expect(outcome.current.map(({ name }) => name)).toEqual(["baseUrl"])
+    })
+  )
+
+  it.effect("a read the debuggee's exit cuts short fails with NotAttached and the reader's lease end", () =>
+    Effect.gen(function* () {
+      const { session, states } = yield* fakeSession({ context: Effect.fail(disconnected) })
+
+      const cut = yield* Effect.gen(function* () {
+        const authority = yield* DebugAuthority
+        const { lease } = yield* attachAs(tui)
+        yield* Queue.offer(states, pausedAtStatement)
+        yield* updateWhere(isPaused)
+
+        const reading = yield* authority.context(Option.some(lease)).pipe(Effect.forkChild({ startImmediately: true }))
+        yield* Queue.end(states)
+
+        return yield* Fiber.join(reading).pipe(Effect.flip)
+      }).pipe(Effect.provide(over(session)))
+
+      expect(cut).toEqual(
+        new NotAttached({
+          lease: Option.some({
+            holder: tui,
+            reason: DetachReason.cases.DebuggeeExited.make({}),
+            at: DateTime.makeUnsafe(0)
+          })
+        })
+      )
+    })
+  )
+
+  it.effect(
+    "a read whose connection drops while the session stays attached fails with that disconnect after a second",
+    () =>
+      Effect.gen(function* () {
+        const { session, states } = yield* fakeSession({ context: Effect.fail(disconnected) })
+
+        const failed = yield* Effect.gen(function* () {
+          const authority = yield* DebugAuthority
+          const { lease } = yield* attachAs(tui)
+          yield* Queue.offer(states, pausedAtStatement)
+          yield* updateWhere(isPaused)
+
+          const reading = yield* authority
+            .context(Option.some(lease))
+            .pipe(Effect.forkChild({ startImmediately: true }))
+
+          yield* TestClock.adjust("999 millis")
+          const waiting = reading.pollUnsafe()
+          yield* TestClock.adjust("1 millis")
+
+          return { waiting, error: yield* Fiber.join(reading).pipe(Effect.flip) }
+        }).pipe(Effect.provide(over(session)))
+
+        expect(failed.waiting).toBeUndefined()
+        expect(failed.error).toEqual(disconnected)
+      })
+  )
+})
+
+it.effect("generations start at zero and count every attach and pause", () =>
+  Effect.gen(function* () {
+    const { session } = yield* fakeSession()
+
+    const status = yield* DebugAuthority.use((authority) => authority.status).pipe(Effect.provide(over(session)))
+
+    expect([status.attachmentGeneration, status.pauseGeneration]).toEqual([
+      AttachmentGeneration.make(0),
+      PauseGeneration.make(0)
+    ])
+  })
+)
+
+for (const acquiredFirst of [false, true]) {
+  it.effect(
+    `an unbound HTTP TUI ${acquiredFirst ? "acquire then attach" : "attach admission"} expires during connect`,
+    () =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>()
+        const interrupted = yield* Deferred.make<void>()
+
+        const authorityLayer = DebugAuthority.layerWithoutDependencies.pipe(
+          Layer.provide([
+            BunCrypto.layer,
+            Layer.succeed(CurrentSession, {
+              attach: () =>
+                Deferred.succeed(started, undefined).pipe(
+                  Effect.andThen(Effect.never),
+                  Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined))
+                ),
+              detach: Effect.void
+            })
+          ])
+        )
+
+        yield* Effect.gen(function* () {
+          const authority = yield* DebugAuthority
+          const lease = acquiredFirst ? Option.some((yield* authority.acquire(tui)).lease) : Option.none<LeaseToken>()
+          const attaching = yield* authority.attach({ consumer: tui, lease, url: fakeUrl }).pipe(Effect.forkScoped)
+
+          yield* Deferred.await(started)
+          yield* TestClock.adjust("10 seconds")
+          yield* Deferred.await(interrupted)
+          yield* Fiber.await(attaching)
+          expect((yield* authority.status).controller).toEqual(Option.none())
+          const update = yield* updateWhere(({ change }) => DebuggerChange.guards.LeaseEnded(change))
+
+          expect(update.change).toEqual(
+            DebuggerChange.cases.LeaseEnded.make({
+              holder: tui,
+              reason: DetachReason.cases.HolderDisconnected.make({ grace: Duration.seconds(10) })
+            })
+          )
+        }).pipe(Effect.provide(authorityLayer), Effect.provideService(RemoteLeaseAdmission, true))
+      })
+  )
+}
+
+it.effect("binding during connect preserves the HTTP TUI lease beyond its initial deadline", () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>()
+    const finish = yield* Deferred.make<void>()
+    const { session } = yield* fakeSession()
+
+    const authorityLayer = DebugAuthority.layerWithoutDependencies.pipe(
+      Layer.provide([
+        BunCrypto.layer,
+        Layer.succeed(CurrentSession, {
+          attach: () =>
+            Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(finish)), Effect.as(session)),
+          detach: Effect.void
+        })
+      ])
+    )
+
+    yield* Effect.gen(function* () {
+      const authority = yield* DebugAuthority
+      const lease = Option.some((yield* authority.acquire(tui)).lease)
+      const attaching = yield* authority.attach({ consumer: tui, lease, url: fakeUrl }).pipe(Effect.forkScoped)
+
+      yield* Deferred.await(started)
+      yield* TestClock.adjust("9 seconds")
+      yield* authority.bindStream(lease)
+      yield* TestClock.adjust("1 hour")
+      expect(Option.map((yield* authority.status).controller, ({ consumer }) => consumer)).toEqual(Option.some(tui))
+      yield* Deferred.succeed(finish, undefined)
+      const attached = yield* Fiber.join(attaching)
+
+      expect(lease).toEqual(Option.some(attached.lease))
+      expect(DebuggerState.guards.Running((yield* authority.status).state)).toBe(true)
+    }).pipe(Effect.provide(authorityLayer), Effect.provideService(RemoteLeaseAdmission, true))
+  })
+)

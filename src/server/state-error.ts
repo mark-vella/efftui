@@ -1,0 +1,13 @@
+import { Schema } from "effect"
+
+import { Port } from "@efftui/config/Port.ts"
+
+export class StateUnavailable extends Schema.TaggedError<StateUnavailable>()("StateUnavailable", {
+  port: Port,
+  detail: Schema.String,
+  cause: Schema.optionalKey(Schema.Defect())
+}) {
+  override get message() {
+    return `efftui could not use its state directory for the session on port ${this.port}: ${this.detail}`
+  }
+}

@@ -1,0 +1,34 @@
+import { Effect, Option, Schema } from "effect"
+import { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
+
+const InspectorRequest = Schema.fromJsonString(Schema.Struct({ id: Schema.Int, method: Schema.String }))
+
+export type InspectorRequest = typeof InspectorRequest.Type
+
+const decodeRequest = Schema.decodeUnknownOption(InspectorRequest)
+
+export const serveFakeInspector = (reply: (request: InspectorRequest) => ReadonlyArray<Schema.JsonObject>) =>
+  Effect.acquireRelease(
+    Effect.sync(() =>
+      Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: (request, server) =>
+          server.upgrade(request) ? undefined : new Response("expected a WebSocket upgrade", { status: 426 }),
+        websocket: {
+          message: (socket, message) =>
+            Option.match(decodeRequest(String(message)), {
+              onNone: () => {},
+              onSome: (request) =>
+                reply(request).forEach((frame) => {
+                  socket.send(JSON.stringify(frame))
+                })
+            })
+        }
+      })
+    ),
+    (server) => Effect.promise(() => server.stop(true))
+  ).pipe(
+    Effect.flatMap((server) => Schema.decodeEffect(InspectorUrl)(`ws://127.0.0.1:${server.port}/fake`)),
+    Effect.orDie
+  )

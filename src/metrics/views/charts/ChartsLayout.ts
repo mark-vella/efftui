@@ -1,0 +1,56 @@
+import { Array, Number, Option } from "effect"
+
+import { padEndToCells, padStartToCells } from "@efftui/ui/display-text.ts"
+import { type MetricView, typeGlyphs } from "@efftui/metrics/metric-view.ts"
+import { tagText } from "@efftui/metrics/text.ts"
+import { type Row, run } from "@efftui/metrics/Run.ts"
+import { fitted } from "./BarChart.ts"
+import { sparkline } from "./Sparkline.ts"
+
+export type ListLayout = {
+  readonly nameWidth: number
+  readonly sparklineWidth: number
+  readonly valueWidth: number
+}
+
+const gap = "  "
+
+const glyphCells = 2
+
+const valueWidth = 16
+
+export const listLayout = (columns: number): ListLayout => {
+  const sparklineWidth = Number.clamp(Math.floor(columns / 4), { minimum: 4, maximum: 24 })
+
+  return {
+    sparklineWidth,
+    valueWidth,
+    nameWidth: Number.max(columns - glyphCells - sparklineWidth - valueWidth - 2 * gap.length, 1)
+  }
+}
+
+const tagsText = (view: MetricView) =>
+  Array.join(
+    Array.map(view.tags, (tag) => ` ${tagText(tag)}`),
+    ""
+  )
+
+export const listRow = (
+  view: MetricView,
+  trend: ReadonlyArray<number>,
+  layout: ListLayout,
+  name: Option.Option<string>
+): Row => [
+  run(`${typeGlyphs[view.type]} `, "kind"),
+  run(
+    padEndToCells(
+      Option.getOrElse(name, () => fitted(`${view.id}${tagsText(view)}`, layout.nameWidth)),
+      layout.nameWidth
+    ),
+    "text"
+  ),
+  run(gap, "muted"),
+  run(sparkline(trend, layout.sparklineWidth), "line"),
+  run(gap, "muted"),
+  run(padStartToCells(fitted(view.compactHeadline, layout.valueWidth), layout.valueWidth), "text")
+]

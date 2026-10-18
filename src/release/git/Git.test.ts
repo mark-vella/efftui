@@ -1,0 +1,492 @@
+import { BunServices } from "@effect/platform-bun"
+import { describe, expect } from "bun:test"
+import { Cause, Config, Effect, FileSystem, Option, Path, Stream } from "effect"
+import { ChildProcess, ChildProcessSpawner } from "effect/process"
+
+import { testEffect } from "@efftui/testing/effect-test.ts"
+import { gitRepository } from "@efftui/release/testing/git-repository.ts"
+import { CommandFailed } from "./error.ts"
+import { BranchName, Git, TagName } from "./Git.ts"
+
+const it = testEffect(BunServices.layer)
+
+describe("Git", () => {
+  it.live("status reports the branch and whether the worktree is clean", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const repository = yield* gitRepository
+
+      const status = Effect.gen(function* () {
+        const git = yield* Git
+
+        return yield* git.status
+      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+
+      expect(yield* status).toEqual({ branch: Option.some(BranchName.make("main")), clean: true })
+
+      yield* fs.writeFileString(path.join(repository.directory, "notes.txt"), "draft\n")
+
+      expect(yield* status).toEqual({ branch: Option.some(BranchName.make("main")), clean: false })
+    })
+  )
+
+  it.live("status reports no branch on a detached HEAD", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const repository = yield* gitRepository
+
+      yield* fs.writeFileString(path.join(repository.directory, "package.json"), '{ "version": "9.9.9" }\n')
+
+      yield* Effect.gen(function* () {
+        const git = yield* Git
+
+        yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.9" })
+        yield* repository.git(["checkout", "--quiet", "--detach"])
+
+        expect(yield* git.status).toEqual({ branch: Option.none(), clean: true })
+      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+    })
+  )
+
+  it.live("commitFile on a detached HEAD commits the file and returns the new HEAD", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const repository = yield* gitRepository
+      const file = path.join(repository.directory, "package.json")
+
+      yield* fs.writeFileString(file, '{ "version": "9.9.9" }\n')
+
+      yield* Effect.gen(function* () {
+        const git = yield* Git
+        const start = yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.9" })
+
+        yield* repository.git(["checkout", "--quiet", "--detach"])
+        yield* fs.writeFileString(file, '{ "version": "9.9.10" }\n')
+
+        const committed = yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.10" })
+
+        expect(committed).not.toBe(start)
+        expect(yield* git.headCommit).toBe(committed)
+      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+    })
+  )
+
+  it.live("headSubject is the subject line of the last commit", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const repository = yield* gitRepository
+      const file = path.join(repository.directory, "package.json")
+
+      yield* fs.writeFileString(file, '{ "version": "9.9.9" }\n')
+
+      yield* Effect.gen(function* () {
+        const git = yield* Git
+
+        yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.9" })
+
+        expect(yield* git.headSubject).toBe("chore(release): v9.9.9")
+
+        yield* fs.writeFileString(file, '{ "version": "9.9.10" }\n')
+        yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.10\n\nBump the version." })
+
+        expect(yield* git.headSubject).toBe("chore(release): v9.9.10")
+      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+    })
+  )
+
+  for (const { redirects, push } of [
+    {
+      redirects: "remote.origin.push sends main elsewhere",
+      push: [["remote.origin.push", "refs/heads/main:refs/heads/elsewhere"]]
+    },
+    {
+      redirects: "push.default=upstream sends main to another merge branch",
+      push: [
+        ["push.default", "upstream"],
+        ["branch.main.remote", "origin"],
+        ["branch.main.merge", "refs/heads/elsewhere"]
+      ]
+    },
+    { redirects: "remote.origin.push moves tags", push: [["remote.origin.push", "refs/tags/*:refs/tags/moved/*"]] }
+  ] as const) {
+    it.live(
+      `every operation gives the same results when the repository config changes git's output and ${redirects}`,
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+          const repository = yield* gitRepository
+          const root = path.dirname(repository.directory)
+          const key = path.join(root, "signing-key")
+          const allowedSigners = path.join(root, "allowed-signers")
+          const file = path.join(repository.directory, "package.json")
+
+          const keygen = yield* spawner.exitCode(
+            ChildProcess.make("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "efftui-test", "-f", key], {
+              stdin: "ignore",
+              stdout: "ignore",
+              stderr: "inherit"
+            })
+          )
+
+          expect(keygen).toBe(ChildProcessSpawner.ExitCode(0))
+
+          const publicKey = yield* fs.readFileString(`${key}.pub`)
+
+          yield* fs.writeFileString(allowedSigners, `test@efftui.invalid ${publicKey}`)
+
+          for (const config of [
+            path.join(repository.directory, ".git", "config"),
+            path.join(repository.origin, "config")
+          ]) {
+            for (const [name, value] of [
+              ["user.name", "efftui-test"],
+              ["user.email", "test@efftui.invalid"],
+              ["gpg.format", "ssh"],
+              ["user.signingkey", key],
+              ["gpg.ssh.allowedSignersFile", allowedSigners],
+              ["column.ui", "always"],
+              ["log.showSignature", "true"],
+              ["color.ui", "always"],
+              ["i18n.logOutputEncoding", "UTF-16"],
+              ["push.followTags", "true"],
+              ...push
+            ]) {
+              yield* repository.git(["config", "--file", config, name, value])
+            }
+          }
+
+          yield* fs.writeFileString(file, '{ "version": "9.9.9" }\n')
+          yield* repository.git(["add", "package.json"])
+          yield* repository.git(["commit", "--quiet", "-S", "-m", "chore(release): v9.9.9"])
+
+          const origin = Effect.gen(function* () {
+            const git = yield* Git
+
+            return {
+              main: yield* git.headCommit,
+              v998: yield* git.tagCommit(TagName.make("v9.9.8")),
+              v999: yield* git.tagCommit(TagName.make("v9.9.9")),
+              v9910: yield* git.tagCommit(TagName.make("v9.9.10"))
+            }
+          }).pipe(Effect.provide(Git.layerIsolated(repository.origin)))
+
+          yield* Effect.gen(function* () {
+            const git = yield* Git
+            const signed = yield* git.headCommit
+
+            expect(yield* git.status).toEqual({ branch: Option.some(BranchName.make("main")), clean: true })
+            expect(yield* git.headSubject).toBe("chore(release): v9.9.9")
+
+            yield* git.createTag({ tag: TagName.make("v9.9.8"), message: "v9.9.8" })
+            yield* git.createTag({ tag: TagName.make("v9.9.9"), message: "v9.9.9" })
+
+            expect(yield* git.tagCommit(TagName.make("v9.9.9"))).toEqual(Option.some(signed))
+            expect(yield* git.tagCommit(TagName.make("v1.0.0"))).toEqual(Option.none())
+
+            yield* git.push({ branch: BranchName.make("main"), tag: TagName.make("v9.9.9") })
+
+            yield* fs.writeFileString(file, '{ "version": "9.9.10" }\n')
+            yield* repository.git(["add", "package.json"])
+            yield* git.unstageFile("package.json")
+
+            expect(yield* fs.readFileString(file)).toBe('{ "version": "9.9.10" }\n')
+            expect(yield* git.status).toEqual({ branch: Option.some(BranchName.make("main")), clean: false })
+
+            const next = yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.10" })
+
+            expect(next).not.toBe(signed)
+            expect(yield* git.headCommit).toBe(next)
+            expect(yield* git.headSubject).toBe("chore(release): v9.9.10")
+
+            yield* git.createTag({ tag: TagName.make("v9.9.10"), message: "v9.9.10" })
+
+            expect(yield* git.tagCommit(TagName.make("v9.9.10"))).toEqual(Option.some(next))
+            expect(yield* git.tagCommit(TagName.make("v9.9.9"))).toEqual(Option.some(signed))
+            expect(yield* origin).toEqual({
+              main: signed,
+              v998: Option.none(),
+              v999: Option.some(signed),
+              v9910: Option.none()
+            })
+
+            yield* git.push({ branch: BranchName.make("main"), tag: TagName.make("v9.9.10") })
+
+            expect(yield* origin).toEqual({
+              main: next,
+              v998: Option.none(),
+              v999: Option.some(signed),
+              v9910: Option.some(next)
+            })
+          }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+        })
+    )
+  }
+
+  it.live("unstageFile takes a staged change out of the index and leaves it in the work tree", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const repository = yield* gitRepository
+      const file = path.join(repository.directory, "package.json")
+
+      yield* fs.writeFileString(file, '{ "version": "9.9.9" }\n')
+
+      yield* Effect.gen(function* () {
+        const git = yield* Git
+
+        yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.9" })
+        yield* fs.writeFileString(file, '{ "version": "9.9.10" }\n')
+        yield* repository.git(["add", "package.json"])
+
+        yield* git.unstageFile("package.json")
+
+        expect(yield* fs.readFileString(file)).toBe('{ "version": "9.9.10" }\n')
+        expect(yield* git.status).toEqual({ branch: Option.some(BranchName.make("main")), clean: false })
+
+        yield* fs.writeFileString(file, '{ "version": "9.9.9" }\n')
+
+        expect(yield* git.status).toEqual({ branch: Option.some(BranchName.make("main")), clean: true })
+      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+    })
+  )
+
+  it.live("an annotated tag points at the commit it was created on, and an absent tag at nothing", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const repository = yield* gitRepository
+      const file = path.join(repository.directory, "package.json")
+
+      yield* fs.writeFileString(file, '{ "version": "9.9.9" }\n')
+
+      yield* Effect.gen(function* () {
+        const git = yield* Git
+        const tagged = yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.9" })
+
+        yield* git.createTag({ tag: TagName.make("v9.9.9"), message: "v9.9.9" })
+
+        expect(yield* git.headCommit).toBe(tagged)
+        expect(yield* git.tagCommit(TagName.make("v9.9.9"))).toEqual(Option.some(tagged))
+        expect(yield* git.tagCommit(TagName.make("v1.0.0"))).toEqual(Option.none())
+        expect(yield* git.status).toEqual({ branch: Option.some(BranchName.make("main")), clean: true })
+
+        yield* fs.writeFileString(file, '{ "version": "9.9.10" }\n')
+
+        const next = yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.10" })
+
+        expect(next).not.toBe(tagged)
+        expect(yield* git.headCommit).toBe(next)
+        expect(yield* git.tagCommit(TagName.make("v9.9.9"))).toEqual(Option.some(tagged))
+      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+    })
+  )
+
+  it.live("commitFile on an unchanged file fails as a commitFile command failure and leaves HEAD alone", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const repository = yield* gitRepository
+
+      yield* fs.writeFileString(path.join(repository.directory, "package.json"), '{ "version": "9.9.9" }\n')
+
+      yield* Effect.gen(function* () {
+        const git = yield* Git
+        const committed = yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.9" })
+
+        const error = yield* git
+          .commitFile({ file: "package.json", message: "chore(release): v9.9.9 again" })
+          .pipe(Effect.flip)
+
+        expect(error).toBeInstanceOf(CommandFailed)
+        expect(error.operation).toBe("commitFile")
+        expect(Cause.pretty(Cause.fail(error))).toContain("nothing to commit, working tree clean")
+        expect(yield* git.headCommit).toBe(committed)
+      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+    })
+  )
+
+  for (const { hook, says } of [
+    { hook: "echo blocked by hook\nexit 1", says: "blocked by hook" },
+    { hook: "exit 1", says: "git exited with code 1" }
+  ]) {
+    it.live(`commitFile rejected by a pre-commit hook fails with a cause that says ${says}`, () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* gitRepository
+        const file = path.join(repository.directory, "package.json")
+        const preCommit = path.join(repository.directory, ".git", "hooks", "pre-commit")
+
+        yield* fs.writeFileString(file, '{ "version": "9.9.9" }\n')
+
+        yield* Effect.gen(function* () {
+          const git = yield* Git
+          const committed = yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.9" })
+
+          yield* fs.writeFileString(preCommit, `#!/bin/sh\n${hook}\n`)
+          yield* fs.chmod(preCommit, 0o755)
+          yield* fs.writeFileString(file, '{ "version": "9.9.10" }\n')
+
+          const error = yield* git
+            .commitFile({ file: "package.json", message: "chore(release): v9.9.10" })
+            .pipe(Effect.flip)
+
+          expect(error).toBeInstanceOf(CommandFailed)
+          expect(error.operation).toBe("commitFile")
+          expect(Cause.pretty(Cause.fail(error))).toContain(says)
+          expect(yield* git.headCommit).toBe(committed)
+        }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+      })
+    )
+  }
+
+  it.live(
+    "Git.layer commits, tags and pushes over ssh with the identity and ssh command that the environment names",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const repository = yield* gitRepository
+        const root = path.dirname(repository.directory)
+        const ssh = path.join(root, "ssh")
+
+        const env = {
+          PATH: yield* Config.String("PATH"),
+          HOME: root,
+          XDG_CONFIG_HOME: root,
+          GIT_CONFIG_NOSYSTEM: "1",
+          GIT_AUTHOR_NAME: "Ada Author",
+          GIT_AUTHOR_EMAIL: "ada@efftui.invalid",
+          GIT_COMMITTER_NAME: "Cy Committer",
+          GIT_COMMITTER_EMAIL: "cy@efftui.invalid",
+          GIT_SSH_COMMAND: ssh
+        }
+
+        const git = (cwd: string, args: ReadonlyArray<string>) =>
+          spawner.string(ChildProcess.make("git", args, { cwd, env, extendEnv: false }))
+
+        yield* fs.writeFileString(ssh, '#!/bin/sh\nfor command; do :; done\nexec sh -c "$command"\n')
+        yield* fs.chmod(ssh, 0o755)
+        yield* repository.git(["config", "user.useConfigOnly", "true"])
+        yield* repository.git(["remote", "set-url", "origin", `ssh://efftui.invalid${repository.origin}`])
+        yield* fs.writeFileString(path.join(repository.directory, "package.json"), '{ "version": "9.9.9" }\n')
+
+        const handle = yield* spawner.spawn(
+          ChildProcess.make(
+            process.execPath,
+            [path.join(import.meta.dirname, "..", "testing", "release-version-program.ts")],
+            { cwd: repository.directory, env, extendEnv: false, stdin: "ignore" }
+          )
+        )
+
+        const printed = yield* Effect.all(
+          {
+            stdout: Stream.mkString(Stream.decodeText(handle.stdout)),
+            stderr: Stream.mkString(Stream.decodeText(handle.stderr))
+          },
+          { concurrency: "unbounded" }
+        )
+
+        expect({ ...printed, exitCode: yield* handle.exitCode }).toMatchObject({
+          stderr: "",
+          exitCode: ChildProcessSpawner.ExitCode(0)
+        })
+
+        const committed = printed.stdout.trim()
+
+        expect(yield* git(repository.directory, ["log", "-1", "--format=%an <%ae>%n%cn <%ce>"])).toBe(
+          "Ada Author <ada@efftui.invalid>\nCy Committer <cy@efftui.invalid>\n"
+        )
+        expect(yield* git(repository.origin, ["rev-parse", "main", "v9.9.9^{commit}"])).toBe(
+          `${committed}\n${committed}\n`
+        )
+      })
+  )
+
+  it.live("push puts the branch and the tag on origin at the pushed commit, and pushing again changes nothing", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const repository = yield* gitRepository
+      const tag = TagName.make("v9.9.9")
+
+      yield* fs.writeFileString(path.join(repository.directory, "package.json"), '{ "version": "9.9.9" }\n')
+
+      const { committed, push } = yield* Effect.gen(function* () {
+        const git = yield* Git
+        const committed = yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.9" })
+
+        yield* git.createTag({ tag, message: "v9.9.9" })
+
+        return { committed, push: git.push({ branch: BranchName.make("main"), tag }) }
+      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+
+      const origin = Effect.gen(function* () {
+        const git = yield* Git
+
+        return { main: yield* git.headCommit, tag: yield* git.tagCommit(tag) }
+      }).pipe(Effect.provide(Git.layerIsolated(repository.origin)))
+
+      expect(
+        yield* Effect.gen(function* () {
+          const git = yield* Git
+
+          return yield* git.tagCommit(tag)
+        }).pipe(Effect.provide(Git.layerIsolated(repository.origin)))
+      ).toEqual(Option.none())
+
+      yield* push
+
+      expect(yield* origin).toEqual({ main: committed, tag: Option.some(committed) })
+
+      yield* push
+
+      expect(yield* origin).toEqual({ main: committed, tag: Option.some(committed) })
+    })
+  )
+
+  it.live("commitFile outside a repository fails as a commitFile command failure, even inside an enclosing one", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const repository = yield* gitRepository
+      const nested = path.join(repository.directory, "nested")
+
+      yield* fs.writeFileString(path.join(repository.directory, "package.json"), '{ "version": "9.9.9" }\n')
+      yield* fs.makeDirectory(nested)
+      yield* fs.writeFileString(path.join(nested, "package.json"), "{}\n")
+
+      const enclosing = Effect.gen(function* () {
+        const git = yield* Git
+
+        return yield* git.headCommit
+      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+
+      const before = yield* Effect.gen(function* () {
+        const git = yield* Git
+
+        return yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.9" })
+      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+
+      const error = yield* Effect.gen(function* () {
+        const git = yield* Git
+
+        return yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.10" })
+      }).pipe(Effect.provide(Git.layerIsolated(nested)), Effect.flip)
+
+      expect(error).toBeInstanceOf(CommandFailed)
+      expect(error.operation).toBe("commitFile")
+      expect(error.message).toBe(
+        "Git could not complete the release commit; check git status before running release version again"
+      )
+      expect(yield* enclosing).toBe(before)
+    })
+  )
+})

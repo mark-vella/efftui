@@ -1,0 +1,14 @@
+import { createActorAtoms } from "@xstate/effect/atom"
+import { Atom } from "effect/reactivity"
+
+import { appRuntime } from "@efftui/app/runtime.ts"
+import { factsOf, metricsMachine, type ViewCommand } from "./machine.ts"
+
+export const metricsSection = createActorAtoms(appRuntime, metricsMachine)
+
+export const metricsFactsAtom = metricsSection.select(({ context }) => factsOf(context))
+
+export const metricsCommands = Atom.writable(
+  (get) => get(metricsSection.send),
+  (ctx, command: ViewCommand) => ctx.set(metricsSection.send, { type: "VIEW.COMMAND", command })
+)

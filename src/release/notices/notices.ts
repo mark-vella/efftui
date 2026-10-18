@@ -1,0 +1,411 @@
+import { Array, Data, Effect, FileSystem, Option, Order, Path, pipe, Record, Result, Schema } from "effect"
+
+import { CommandFailed, InvalidPackageJson, NoticeInventoryMismatch, NoticeProblem } from "@efftui/release/error.ts"
+import type { Target } from "@efftui/release/targets.ts"
+
+/** Where a license text lives: in the owning package as installed, or committed under the notices texts directory. */
+export type Text = Data.TaggedEnum<{
+  Installed: { readonly file: string }
+  Committed: { readonly file: string }
+}>
+
+export const Text = Data.taggedEnum<Text>()
+
+type Notice = {
+  readonly name: string
+  readonly license: string
+  readonly copyright: ReadonlyArray<string>
+  readonly source: string
+  readonly texts: Array.NonEmptyReadonlyArray<Text>
+}
+
+/** Third-party code inlined into a shipped package's bundles, or embedded beside them as a file asset. */
+export type Component = Notice & {
+  readonly version: Option.Option<string>
+  /** Files of the owning package that embed this component. */
+  readonly assets: ReadonlyArray<string>
+  /** Package names that module-path comments in the owning package's bundles use for this component. */
+  readonly inlines: ReadonlyArray<string>
+}
+
+/** An npm package whose files the release binary embeds. */
+export type Package = Notice & {
+  readonly version: string
+  /** The targets whose binary embeds it; none means every target. */
+  readonly targets: Option.Option<Array.NonEmptyReadonlyArray<Target["id"]>>
+  /** Files of the package embedded as file assets that none of its components claim. */
+  readonly assets: ReadonlyArray<string>
+  /** Shipped files whose in-file copyright or license notices this entry and its components cover. */
+  readonly accounts: ReadonlyArray<string>
+  readonly components: ReadonlyArray<Component>
+}
+
+/** Third-party material adapted into efftui's own shipped source files. */
+export type Adaptation = Omit<Notice, "texts"> & {
+  readonly version: string
+  /** Committed license texts, relative to the notices texts directory. */
+  readonly texts: Array.NonEmptyReadonlyArray<string>
+  /** efftui source files, relative to the compile root, that carry the adapted material. */
+  readonly files: Array.NonEmptyReadonlyArray<string>
+}
+
+const MetafileInput = Schema.Struct({ format: Schema.optional(Schema.String) })
+
+const Metafile = Schema.fromJsonString(Schema.Struct({ inputs: Schema.Record(Schema.String, MetafileInput) }))
+
+const decodeMetafile = Schema.decodeEffect(Metafile)
+
+const InstalledManifest = Schema.fromJsonString(Schema.Struct({ version: Schema.String }))
+
+const decodeInstalledManifest = Schema.decodeEffect(InstalledManifest)
+
+const nodeModules = "node_modules/"
+
+const noticeMarker =
+  /\bcopyright\b|@license\b|SPDX-License-Identifier|\blicen[cs]ed under\b|\bunder (?:the )?[\w.-]+ licen[cs]e\b|\blicen[cs]e applies\b/i
+
+const modulePathMarker = /^[;\s]*\/\/ (?:CONCATENATED MODULE: |EXTERNAL MODULE: )?(\S*node_modules\/\S+)/gm
+
+const bunStoreEntry = /\.bun\/([^/]+)\/node_modules\//
+
+const bundledModule = /\.[cm]?js$/
+
+export const readMetafile = Effect.fnUntraced(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  const text = yield* fs.readFileString(file)
+
+  const metafile = yield* decodeMetafile(text).pipe(
+    Effect.mapError(
+      (cause) =>
+        new CommandFailed({ command: "bun build", detail: `unreadable metafile ${file}: ${cause.message}`, cause })
+    )
+  )
+
+  return metafile.inputs
+})
+
+export const thirdPartyInputs = (inputs: Record.ReadonlyRecord<string, unknown>) =>
+  Array.sort(
+    Array.filter(Record.keys(inputs), (input) => input.includes(nodeModules)),
+    Order.String
+  )
+
+const packageOf = (input: string) => {
+  const start = input.lastIndexOf(nodeModules) + nodeModules.length
+  const segments = input.slice(start).split("/")
+  const depth = segments[0]?.startsWith("@") === true ? 2 : 1
+  const name = Array.join(Array.take(segments, depth), "/")
+
+  return { root: `${input.slice(0, start)}${name}`, name, file: Array.join(Array.drop(segments, depth), "/") }
+}
+
+const markerOf = (modulePath: string) => {
+  const { name } = packageOf(modulePath)
+
+  const version = Option.map(
+    Option.fromNullishOr(bunStoreEntry.exec(modulePath)?.[1]),
+    (entry) => entry.slice(entry.lastIndexOf("@") + 1).split("+")[0] ?? entry
+  )
+
+  return {
+    name,
+    version,
+    label: Option.match(version, { onNone: () => name, onSome: (at) => `${name}@${at}` })
+  }
+}
+
+const appliesTo = (target: Target) => (entry: Package) =>
+  Option.match(entry.targets, { onNone: () => true, onSome: (ids) => Array.contains(ids, target.id) })
+
+type Shipped = {
+  readonly root: string
+  readonly name: string
+  readonly files: ReadonlyArray<string>
+  readonly assets: ReadonlyArray<string>
+}
+
+type Listing = {
+  readonly owner: Shipped
+  readonly notice: Notice & { readonly version: Option.Option<string>; readonly assets: ReadonlyArray<string> }
+  readonly embeddedIn: Option.Option<string>
+}
+
+type Rendered = Omit<Notice, "texts"> & {
+  readonly version: Option.Option<string>
+  readonly texts: ReadonlyArray<string>
+  readonly placement: ReadonlyArray<string>
+}
+
+const rule = "=".repeat(80)
+
+const byNameThenVersion = Order.combine(
+  Order.mapInput(Order.String, (entry: Rendered) => entry.name),
+  Order.mapInput(Order.String, (entry: Rendered) => Option.getOrElse(entry.version, () => ""))
+)
+
+const renderEntry = (entry: Rendered) =>
+  Array.join(
+    [
+      rule,
+      `${entry.name} ${Option.getOrElse(entry.version, () => "(version unknown)")}`,
+      `License: ${entry.license}`,
+      `Source: ${entry.source}`,
+      ...entry.copyright,
+      ...entry.placement,
+      "",
+      Array.join(
+        Array.map(entry.texts, (text) => (text.endsWith("\n") ? text : `${text}\n`)),
+        "\n"
+      )
+    ],
+    "\n"
+  )
+
+const render = (target: Target, entries: ReadonlyArray<Rendered>) =>
+  Array.join(
+    [
+      `THIRD-PARTY NOTICES for efftui (${target.id})
+
+The efftui binary for ${target.id} embeds the third-party software listed below. Each entry gives
+its version, license, source and copyright notices, followed by the full license text it is
+distributed under.
+`,
+      ...Array.map(Array.sort(entries, byNameThenVersion), renderEntry)
+    ],
+    "\n"
+  )
+
+/**
+ * Checks the third-party inputs of a release compile against `inventory`, and efftui's own inputs against
+ * `adaptations`, and renders the target's `THIRD-PARTY-NOTICES.txt`. `root` is the directory the compile ran in,
+ * which the metafile's paths are relative to. Fails with every disagreement between the shipped graph and the
+ * inventory at once.
+ */
+export const notices = Effect.fn("Release.notices")(function* (input: {
+  readonly root: string
+  readonly metafile: string
+  readonly target: Target
+  readonly inventory: ReadonlyArray<Package>
+  readonly adaptations: ReadonlyArray<Adaptation>
+  readonly texts: string
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const inputs = yield* readMetafile(input.metafile)
+  const applicable = Array.filter(input.inventory, appliesTo(input.target))
+
+  const shipped: ReadonlyArray<Shipped> = Array.map(
+    Record.toEntries(Array.groupBy(thirdPartyInputs(inputs), (file) => packageOf(file).root)),
+    ([root, members]) => ({
+      root: path.resolve(input.root, root),
+      name: packageOf(members[0]).name,
+      files: Array.map(members, (member) => packageOf(member).file),
+      assets: Array.filterMap(members, (member) =>
+        inputs[member]?.format === undefined ? Result.succeed(packageOf(member).file) : Result.failVoid
+      )
+    })
+  )
+
+  const scan = Effect.fnUntraced(function* (pkg: Shipped, entry: Package, file: string) {
+    const source = yield* fs.readFileString(path.join(pkg.root, file))
+
+    const markers = pipe(
+      Array.map(Array.fromIterable(source.matchAll(modulePathMarker)), (match) => markerOf(match[1] ?? "")),
+      Array.dedupeWith((left, right) => left.label === right.label)
+    )
+
+    const unrecorded = Array.filter(
+      markers,
+      (marker) =>
+        !Array.some(
+          entry.components,
+          (component) =>
+            Array.contains(component.inlines, marker.name) &&
+            Option.match(marker.version, {
+              onNone: () => true,
+              onSome: (version) => Option.contains(component.version, version)
+            })
+        )
+    )
+
+    return [
+      ...Array.map(unrecorded, (marker) =>
+        NoticeProblem.cases.UnrecordedInline.make({ name: pkg.name, file, inlined: marker.label })
+      ),
+      ...(noticeMarker.test(source) && !Array.contains(entry.accounts, file)
+        ? [NoticeProblem.cases.UnaccountedNotice.make({ name: pkg.name, file })]
+        : [])
+    ]
+  })
+
+  const check = Effect.fnUntraced(function* (pkg: Shipped) {
+    const manifest = path.join(pkg.root, "package.json")
+
+    const installed = yield* fs
+      .readFileString(manifest)
+      .pipe(
+        Effect.flatMap((text) =>
+          decodeInstalledManifest(text).pipe(
+            Effect.mapError((error) => new InvalidPackageJson({ file: manifest, issue: error.message }))
+          )
+        )
+      )
+
+    const found = Array.findFirst(applicable, (candidate) => candidate.name === pkg.name)
+
+    if (Option.isNone(found)) {
+      return {
+        problems: [NoticeProblem.cases.Unlisted.make({ name: pkg.name, version: installed.version })],
+        listings: []
+      }
+    }
+
+    const entry = found.value
+
+    if (entry.version !== installed.version) {
+      const mismatch = NoticeProblem.cases.VersionMismatch.make({
+        name: pkg.name,
+        installed: installed.version,
+        recorded: entry.version
+      })
+
+      return { problems: [mismatch], listings: [] }
+    }
+
+    const claimed = [...entry.assets, ...Array.flatMap(entry.components, (component) => component.assets)]
+
+    const scanned = yield* Effect.forEach(
+      Array.filter(pkg.files, (file) => bundledModule.test(file)),
+      (file) => scan(pkg, entry, file)
+    )
+
+    const problems: ReadonlyArray<NoticeProblem> = [
+      ...Array.map(
+        Array.filter(pkg.assets, (file) => !Array.contains(claimed, file)),
+        (file) => NoticeProblem.cases.UnclaimedAsset.make({ name: pkg.name, file })
+      ),
+      ...Array.map(
+        Array.filter([...claimed, ...entry.accounts], (file) => !Array.contains(pkg.files, file)),
+        (file) => NoticeProblem.cases.ClaimNotShipped.make({ name: pkg.name, file })
+      ),
+      ...Array.flatten(scanned)
+    ]
+
+    const listings: ReadonlyArray<Listing> = [
+      { owner: pkg, notice: { ...entry, version: Option.some(entry.version) }, embeddedIn: Option.none() },
+      ...Array.map(entry.components, (component) => ({
+        owner: pkg,
+        notice: component,
+        embeddedIn: Option.some(pkg.name)
+      }))
+    ]
+
+    return { problems, listings }
+  })
+
+  const textAt = (text: { readonly name: string; readonly file: string; readonly location: string }) =>
+    fs.readFileString(text.location).pipe(
+      Effect.map(Result.succeed),
+      Effect.catchReason("PlatformError", "NotFound", () =>
+        Effect.succeed(Result.fail(NoticeProblem.cases.MissingText.make({ name: text.name, file: text.file })))
+      )
+    )
+
+  const textOf = (owner: Shipped, text: Text) =>
+    textAt({
+      name: owner.name,
+      file: text.file,
+      location: Text.$match(text, {
+        Installed: (installed) => path.join(owner.root, installed.file),
+        Committed: (committed) => path.join(input.texts, committed.file)
+      })
+    })
+
+  const checked = yield* Effect.forEach(shipped, check)
+  const listings = Array.flatMap(checked, (result) => result.listings)
+
+  const groups = Record.values(
+    Array.groupBy(listings, (listing) => `${listing.notice.name}@${Option.getOrElse(listing.notice.version, () => "")}`)
+  )
+
+  const rendered = yield* Effect.forEach(groups, (group) => {
+    const shippedItself = Array.findFirst(group, (listing) => Option.isNone(listing.embeddedIn))
+    const first = Option.getOrElse(shippedItself, () => group[0])
+
+    return Effect.map(
+      Effect.forEach(first.notice.texts, (text) => textOf(first.owner, text)),
+      (texts) => {
+        const embeddedIn = Array.sort(
+          Array.dedupe(Array.getSomes(Array.map(group, (listing) => listing.embeddedIn))),
+          Order.String
+        )
+
+        const files = Array.flatMap(group, (listing) =>
+          Array.map(listing.notice.assets, (asset) => `${listing.owner.name}/${asset}`)
+        )
+
+        const entry: Rendered = {
+          ...first.notice,
+          texts: Array.getSuccesses(texts),
+          placement: [
+            ...(Array.isReadonlyArrayNonEmpty(embeddedIn) ? [`Embedded in: ${Array.join(embeddedIn, ", ")}`] : []),
+            ...(Array.isReadonlyArrayNonEmpty(files) ? [`Files: ${Array.join(files, ", ")}`] : [])
+          ]
+        }
+
+        return { entry, missing: Array.getFailures(texts) }
+      }
+    )
+  })
+
+  const own = Array.filter(Record.keys(inputs), (file) => !file.includes(nodeModules))
+  const claimedOwn = Array.flatMap(input.adaptations, (adaptation) => adaptation.files)
+
+  const unclaimedOwnNotices = yield* Effect.filter(
+    Array.filter(own, (file) => !Array.contains(claimedOwn, file)),
+    (file) => Effect.map(fs.readFileString(path.join(input.root, file)), (source) => noticeMarker.test(source))
+  )
+
+  const adapted = yield* Effect.forEach(input.adaptations, (adaptation) =>
+    Effect.map(
+      Effect.forEach(adaptation.texts, (file) =>
+        textAt({ name: adaptation.name, file, location: path.join(input.texts, file) })
+      ),
+      (texts) => {
+        const entry: Rendered = {
+          ...adaptation,
+          version: Option.some(adaptation.version),
+          texts: Array.getSuccesses(texts),
+          placement: [`Adapted in efftui: ${Array.join(adaptation.files, ", ")}`]
+        }
+
+        return { entry, missing: Array.getFailures(texts) }
+      }
+    )
+  )
+
+  const problems: ReadonlyArray<NoticeProblem> = [
+    ...Array.flatMap(checked, (result) => result.problems),
+    ...Array.map(
+      Array.filter(applicable, (entry) => !Array.some(shipped, (pkg) => pkg.name === entry.name)),
+      (entry) => NoticeProblem.cases.NotShipped.make({ name: entry.name })
+    ),
+    ...Array.flatMap(input.adaptations, (adaptation) =>
+      Array.map(
+        Array.filter(adaptation.files, (file) => !Array.contains(own, file)),
+        (file) => NoticeProblem.cases.ClaimNotShipped.make({ name: adaptation.name, file })
+      )
+    ),
+    ...Array.map(unclaimedOwnNotices, (file) => NoticeProblem.cases.UnclaimedOwnNotice.make({ file })),
+    ...Array.flatMap([...rendered, ...adapted], (result) => result.missing)
+  ]
+
+  if (Array.isReadonlyArrayNonEmpty(problems)) {
+    return yield* new NoticeInventoryMismatch({ target: input.target.id, problems })
+  }
+
+  return render(
+    input.target,
+    Array.map([...rendered, ...adapted], (result) => result.entry)
+  )
+})

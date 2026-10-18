@@ -1,0 +1,114 @@
+import { fromEffect, fromEffectEventStream } from "@xstate/effect"
+import { Effect, Equivalence, Option, Schema, Stream } from "effect"
+
+import {
+  AttachmentGeneration,
+  type Captured,
+  DebugAuthority,
+  DebuggerState,
+  type DebuggerStatus,
+  PauseGeneration
+} from "@efftui/debugger/DebugAuthority.ts"
+import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
+import { asDebugProblem } from "./problem.ts"
+import type { DebugFailure } from "./problem.ts"
+import { RemoteNodeRequest, variableNodes } from "./tree.ts"
+
+const NoPayload = Schema.Struct({})
+
+export const DebuggeePause = Schema.Struct({
+  attachmentGeneration: AttachmentGeneration,
+  pauseGeneration: PauseGeneration
+})
+
+export type DebuggeePause = typeof DebuggeePause.Type
+
+export const DebuggeeEvents = {
+  "DEBUGGEE.RUNNING": Schema.Struct({ attachmentGeneration: AttachmentGeneration }),
+  "DEBUGGEE.PAUSED": Schema.Struct({
+    reason: Schema.String,
+    location: Schema.Option(SourceLocation),
+    pause: DebuggeePause
+  }),
+  "DEBUGGEE.DETACHED": NoPayload
+}
+
+type DebuggeeEvent =
+  | { readonly type: "DEBUGGEE.DETACHED" }
+  | { readonly type: "DEBUGGEE.RUNNING"; readonly attachmentGeneration: AttachmentGeneration }
+  | {
+      readonly type: "DEBUGGEE.PAUSED"
+      readonly reason: string
+      readonly location: Option.Option<SourceLocation>
+      readonly pause: DebuggeePause
+    }
+
+const debuggeeEvent = ({ state, attachmentGeneration, pauseGeneration }: DebuggerStatus) =>
+  DebuggerState.match(state, {
+    Detached: (): DebuggeeEvent => ({ type: "DEBUGGEE.DETACHED" }),
+    Attaching: () => ({ type: "DEBUGGEE.DETACHED" as const }),
+    Running: () => ({ type: "DEBUGGEE.RUNNING" as const, attachmentGeneration }),
+    Paused: ({ reason, location }) => ({
+      type: "DEBUGGEE.PAUSED" as const,
+      reason,
+      location,
+      pause: { attachmentGeneration, pauseGeneration }
+    })
+  })
+
+const debuggeeKey = ({ state, attachmentGeneration, pauseGeneration }: DebuggerStatus) =>
+  DebuggerState.match(state, {
+    Detached: () => "detached",
+    Attaching: () => "detached",
+    Running: () => `running ${attachmentGeneration}`,
+    Paused: () => `paused ${pauseGeneration}`
+  })
+
+const statusChanges = Stream.unwrap(
+  DebugAuthority.useSync((authority) => authority.changes.pipe(Stream.map(({ status }) => status)))
+)
+
+export const debuggeeChanges = fromEffectEventStream(
+  statusChanges.pipe(
+    Stream.changesWith((left, right) => debuggeeKey(left) === debuggeeKey(right)),
+    Stream.map(debuggeeEvent)
+  )
+)
+
+const pauseOnDefectsOf = ({ state }: DebuggerStatus) =>
+  DebuggerState.match(state, {
+    Detached: () => Option.none<boolean>(),
+    Attaching: () => Option.none<boolean>(),
+    Running: ({ pauseOnDefects }) => Option.some(pauseOnDefects),
+    Paused: ({ pauseOnDefects }) => Option.some(pauseOnDefects)
+  })
+
+export const pauseOnDefectsChanges = fromEffectEventStream(
+  statusChanges.pipe(
+    Stream.map(pauseOnDefectsOf),
+    Stream.changesWith(Option.makeEquivalence(Equivalence.Boolean)),
+    Stream.map((enabled) => ({ type: "PAUSE_ON_DEFECTS.CHANGED" as const, enabled }))
+  )
+)
+
+export const capturedRead = <A, E extends DebugFailure>(
+  read: (authority: DebugAuthority["Service"]) => Effect.Effect<Captured<A>, E>
+) =>
+  DebugAuthority.use(read).pipe(
+    Effect.map(({ attachmentGeneration, pauseGeneration, value }) => ({
+      pause: { attachmentGeneration, pauseGeneration },
+      value
+    })),
+    asDebugProblem
+  )
+
+export const expandRemoteNode = fromEffect({
+  schemas: { input: RemoteNodeRequest },
+  effect: ({ input }) =>
+    DebugAuthority.use((authority) =>
+      authority.children({ lease: Option.none(), pauseGeneration: input.pauseGeneration, objectId: input.objectId })
+    ).pipe(
+      asDebugProblem,
+      Effect.map((variables) => ({ key: input.key, nodes: variableNodes(input.key, variables) }))
+    )
+})

@@ -1,0 +1,86 @@
+import {
+  Cause,
+  Config,
+  Effect,
+  FileSystem,
+  Option,
+  Path,
+  pipe,
+  type PlatformError,
+  Predicate,
+  Result,
+  Schema,
+  String
+} from "effect"
+
+import { ConfigFileIgnored } from "./error.ts"
+
+export type Configured<Settings> = {
+  readonly settings: Settings
+  readonly problem: Option.Option<ConfigFileIgnored>
+}
+
+const isNotFound = (error: PlatformError.PlatformError) => Predicate.isTagged(error.reason, "NotFound")
+
+const ignored = (file: string) => (error: PlatformError.PlatformError | Schema.SchemaError) =>
+  new ConfigFileIgnored({ file, issue: pipe(error.message, String.replaceAll(/\s*\n\s*/g, " ")), cause: error })
+
+const configFile = Effect.gen(function* () {
+  const path = yield* Path.Path
+
+  const configHome = yield* Config.String("XDG_CONFIG_HOME").pipe(
+    Config.orElse(() => Config.String("HOME").pipe(Config.map((home) => path.join(home, ".config")))),
+    Config.option
+  )
+
+  return Option.map(configHome, (home) => path.join(home, "efftui", "config.json"))
+}).pipe(Effect.orDie)
+
+const settingsIn = Effect.fn("ConfigFile.settingsIn")(function* <Settings>(
+  file: string,
+  schema: Schema.ConstraintDecoder<Settings>,
+  defaults: Settings
+): Effect.fn.Return<Settings, ConfigFileIgnored, FileSystem.FileSystem> {
+  const fs = yield* FileSystem.FileSystem
+
+  const contents = yield* fs.readFileString(file).pipe(
+    Effect.asSome,
+    Effect.catchIf(isNotFound, () => Effect.succeedNone),
+    Effect.mapError(ignored(file))
+  )
+
+  return yield* Option.match(contents, {
+    onNone: () => Effect.succeed(defaults),
+    onSome: (json) =>
+      Schema.decodeEffect(Schema.fromJsonString(schema), { onExcessProperty: "error" })(json).pipe(
+        Effect.mapError(ignored(file))
+      )
+  })
+})
+
+/**
+ * The settings `schema` decodes from `$XDG_CONFIG_HOME/efftui/config.json` (`~/.config` when unset).
+ *
+ * - No config file: `defaults`, and no `problem`.
+ * - A file that cannot be read or decoded, including an unknown key: `defaults`, with the reason as `problem`. The
+ *   failure is logged as a warning.
+ */
+export const readConfigFile = Effect.fnUntraced(function* <Settings>(
+  schema: Schema.ConstraintDecoder<Settings>,
+  defaults: Settings
+): Effect.fn.Return<Configured<Settings>, never, FileSystem.FileSystem | Path.Path> {
+  const location = yield* configFile
+
+  const read = yield* Effect.result(
+    Option.match(location, {
+      onNone: () => Effect.succeed(defaults),
+      onSome: (file) => settingsIn(file, schema, defaults)
+    })
+  )
+
+  if (Result.isSuccess(read)) return { settings: read.success, problem: Option.none() }
+
+  yield* Effect.logWarning("Config file ignored, using the defaults", Cause.fail(read.failure))
+
+  return { settings: defaults, problem: Option.some(read.failure) }
+})

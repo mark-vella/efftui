@@ -1,0 +1,10 @@
+import { Schema } from "effect"
+
+export class ClipboardUnavailable extends Schema.TaggedError<ClipboardUnavailable>()(
+  "Terminal.ClipboardUnavailable",
+  {}
+) {
+  override get message() {
+    return "Clipboard unavailable: could not send an OSC 52 clipboard write. Try copying again or use a terminal with OSC 52 support."
+  }
+}

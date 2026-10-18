@@ -1,0 +1,57 @@
+import { Duration, Effect, Option, Path, Stream } from "effect"
+import { HttpApiBuilder } from "effect/http-api"
+
+import { isWithin } from "@efftui/session/path.ts"
+import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
+import { DevToolsClients } from "@efftui/devtools/clients.ts"
+import { ServerStatus } from "@efftui/devtools/domain.ts"
+import { MetricsPoller } from "@efftui/metrics/poller.ts"
+import { Api, IngestStatus, SessionNotReady } from "@efftui/server/Api.ts"
+import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
+import { clientsPage, pollingView, sessionInfo } from "@efftui/server/views.ts"
+import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+
+const currentOf = <A>(changes: Stream.Stream<A>, initial: A) =>
+  changes.pipe(Stream.runHead, Effect.map(Option.getOrElse(() => initial)))
+
+export const SessionHandlers = HttpApiBuilder.group(
+  Api,
+  "session",
+  Effect.fn(function* (handlers) {
+    const endpoint = yield* SessionEndpoint
+    const clients = yield* DevToolsClients
+    const poller = yield* MetricsPoller
+    const authority = yield* DebugAuthority
+    const writes = yield* SessionWrites
+    const path = yield* Path.Path
+
+    const info = currentOf(clients.status, ServerStatus.Stopped()).pipe(
+      Effect.map((status) => sessionInfo(endpoint, status))
+    )
+
+    const page = currentOf(clients.clients, { clients: [], active: Option.none() }).pipe(Effect.map(clientsPage))
+
+    const polling = Effect.all({
+      polled: poller.current,
+      interval: currentOf(poller.pollInterval, Duration.zero)
+    }).pipe(Effect.map(({ polled, interval }) => pollingView(polled.status, interval)))
+
+    return handlers
+      .handle("info", () =>
+        info.pipe(
+          Effect.filterOrFail(
+            (current) => IngestStatus.guards.Listening(current.ingestStatus),
+            (current) => new SessionNotReady({ info: current })
+          )
+        )
+      )
+      .handle("session", ({ query }) =>
+        Effect.all({ info, clients: page, polling, debugger: authority.status, writes: writes.current }).pipe(
+          Effect.map((view) =>
+            query.cwd === undefined ? view : { ...view, cwdMatch: isWithin(path, endpoint.cwd, query.cwd) }
+          )
+        )
+      )
+      .handle("clients", () => page)
+  })
+)

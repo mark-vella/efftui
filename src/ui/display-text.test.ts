@@ -1,0 +1,257 @@
+import { describe, expect, test } from "bun:test"
+import { Array } from "effect"
+
+import {
+  cellWidth,
+  endEllipsis,
+  firstLine,
+  labelText,
+  midEllipsis,
+  padEndToCells,
+  padStartToCells,
+  startEllipsis,
+  tokenEllipsis,
+  wrapCells,
+  wrapPhrases,
+  wrapWords
+} from "./display-text.ts"
+
+const emojiAtTheCut = `${"a".repeat(11)}😀${"b".repeat(40)}`
+
+describe("display-text ellipses", () => {
+  test("an emoji and a CJK ideograph take two cells", () => {
+    expect([cellWidth("😀"), cellWidth("数据"), cellWidth("👩‍👩‍👧"), cellWidth("db.query")]).toEqual([2, 4, 2, 8])
+  })
+
+  test("a cut keeps an emoji that fits whole and drops one that would overflow, never halving it", () => {
+    expect([
+      endEllipsis(emojiAtTheCut, 14),
+      endEllipsis(emojiAtTheCut, 13),
+      startEllipsis(`${"b".repeat(40)}😀${"a".repeat(11)}`, 14),
+      midEllipsis(`aaaaa😀bbbb${"c".repeat(20)}`, 14),
+      endEllipsis("ab👩‍👩‍👧cdefgh", 5),
+      endEllipsis("数据库查询", 5)
+    ]).toEqual(["aaaaaaaaaaa😀…", "aaaaaaaaaaa…", "…😀aaaaaaaaaaa", "aaaaa😀…cccccc", "ab👩‍👩‍👧…", "数据…"])
+  })
+
+  test("text that fits is unchanged, and no room leaves nothing", () => {
+    expect([
+      endEllipsis("db.query", 8),
+      startEllipsis("db.query", 8),
+      midEllipsis("db.query", 8),
+      endEllipsis("db.query", 0),
+      startEllipsis("db.query", 0),
+      midEllipsis("db.query", 1)
+    ]).toEqual(["db.query", "db.query", "db.query", "", "", "…"])
+  })
+
+  test("padding counts cells, so a column holding an emoji stays as wide as the others", () => {
+    expect([padEndToCells("a😀", 5), padStartToCells("数", 4), padEndToCells("too wide", 3)]).toEqual([
+      "a😀  ",
+      "  数",
+      "too wide"
+    ])
+  })
+})
+
+const lengths = [1, 2, 3, 7, 12, 40]
+
+const texts = [
+  "",
+  "a",
+  "Error: demo defect: stock went negative\n    at restock (debuggee.ts:15:10)",
+  "数据库查询😀👩‍👩‍👧 mixed widths and a verylongwordthatcannotfitanywhere",
+  "tab\tand\u0007bell and line\u2028separator",
+  "x".repeat(300)
+]
+
+const plain = (rows: ReadonlyArray<string>): ReadonlyArray<string> => rows
+
+describe("display-text wrapping", () => {
+  test("wrapCells keeps every printable character in order, one source line per run of rows", () => {
+    expect(plain(wrapCells("ab\ncdef", 2))).toEqual(["ab", "cd", "ef"])
+    expect(plain(wrapCells("😀😀😀", 3))).toEqual(["😀", "😀", "😀"])
+    expect(plain(wrapCells("a\tb", 5))).toEqual(["a b"])
+  })
+
+  test("no wrapped row is wider than its cells, unless one character alone is wider", () => {
+    const tooWide = texts.flatMap((text) =>
+      lengths.flatMap((cells) =>
+        [...wrapCells(text, cells), ...wrapWords(text, cells)].flatMap((row) =>
+          cellWidth(row) > Math.max(cells, 2) ? [`${cells}: ${row}`] : []
+        )
+      )
+    )
+
+    expect(tooWide).toEqual([])
+  })
+
+  test("wrapWords breaks at spaces and inside a word only when the word alone is wider", () => {
+    expect(plain(wrapWords("pause to inspect the services", 12))).toEqual(["pause to", "inspect the", "services"])
+    expect(plain(wrapWords("abcdefgh ij", 4))).toEqual(["abcd", "efgh", "ij"])
+  })
+
+  test("wrapPhrases keeps a phrase whole where it fits, so bun --inspect never splits", () => {
+    expect(
+      plain(wrapPhrases(["Start your program with", "node --inspect", "or", "bun --inspect,", "then attach."], 30))
+    ).toEqual(["Start your program with", "node --inspect or", "bun --inspect, then attach."])
+  })
+
+  test("firstLine stops at any line break", () => {
+    expect(["a\nb", "a\r\nb", "a\u2028b", "ab"].map(firstLine)).toEqual(["a", "a", "a", "ab"])
+  })
+})
+
+const hexId = (length: number, seed: number) =>
+  Array.join(
+    Array.makeBy(length, (index) => "0123456789abcdef"[(seed * 7 + index * 13) % 16] ?? "0"),
+    ""
+  )
+
+const family = "👨\u200d👩\u200d👧\u200d👦"
+
+const accented = (base: string, marks: number, mark = "\u0301") => `${base}${mark.repeat(marks)}`
+
+const beyondMaxLength = {
+  oneToken: `${accented("a", 511)}TAIL`,
+  crossing: `trace ${accented("x", 300)} span ${accented("y", 300, "\u0300")} end`,
+  joined: `${accented("a", 100)} ${family.repeat(38)}`
+}
+
+const values = [
+  ...Object.values(beyondMaxLength),
+  hexId(32, 1),
+  `trace ${hexId(32, 2)} · span ${hexId(16, 3)}`,
+  "0 ended · 12 failed (8.33% of ended) · 1,234 running",
+  "p50 ≤119ms · p95 ≤1.23s · p99 = max 9.87s",
+  "/home/someone/projects/shop/src/payment/authorize.ts:84:12",
+  "a defect at authorize.ts:84:12 · paused (other)",
+  "-1.50ms+  LAST SEEN",
+  "注文 を 処理 しました 😀 order 12345 handled",
+  "  leading and   repeated   spaces  ",
+  "word"
+]
+
+const keptPart = (shown: string) => shown.replace(/ ?…$/u, "")
+
+describe("tokenEllipsis", () => {
+  test("cuts after the last whole token that fits and marks the cut, or shows only the mark", () => {
+    const shown: ReadonlyArray<string> = [
+      tokenEllipsis("0 ended · 12 failed · 1,234 running", 22),
+      tokenEllipsis("0 ended · 12 failed · 1,234 running", 20),
+      tokenEllipsis("0 ended · 12 failed · 1,234 running", 8),
+      tokenEllipsis(`trace ${hexId(32, 2)}`, 30),
+      tokenEllipsis(hexId(32, 1), 31),
+      tokenEllipsis("word", 4),
+      tokenEllipsis("word", 0)
+    ]
+
+    expect(shown).toEqual(["0 ended · 12 failed …", "0 ended …", "0 …", "trace …", "…", "word", ""])
+  })
+
+  test("a value longer than 512 characters is cut between whole tokens and marked, even where every cell would fit", () => {
+    const shown: ReadonlyArray<string> = [
+      tokenEllipsis(beyondMaxLength.oneToken, 76),
+      tokenEllipsis(beyondMaxLength.crossing, 76),
+      tokenEllipsis(beyondMaxLength.joined, 80)
+    ]
+
+    expect(Array.map(Object.values(beyondMaxLength), (value) => [value.length, cellWidth(value)])).toEqual([
+      [516, 5],
+      [618, 18],
+      [520, 78]
+    ])
+    expect(shown).toEqual(["…", `trace ${accented("x", 300)} span …`, `${accented("a", 100)} …`])
+  })
+
+  test("a cut never keeps part of a character that joins the text on both sides of a space", () => {
+    const shown: ReadonlyArray<string> = [
+      tokenEllipsis("abc\u0600 \u0301xyz", 6),
+      tokenEllipsis("safe abc\u0600 \u0301xyz", 10),
+      tokenEllipsis("abc\u0600\u00a0\u0301xyz", 6),
+      tokenEllipsis("abc\u0600 \u200dxyz", 6)
+    ]
+
+    expect(shown).toEqual(["…", "safe …", "…", "…"])
+  })
+
+  test("a whitespace run reaching past 512 characters still ends a segment when a middle dot follows it", () => {
+    const tokens = "ab ".repeat(170)
+
+    const shown: string = tokenEllipsis(`${tokens}${" ".repeat(1000)}· tail`, 600)
+
+    expect(shown).toBe(`${tokens.trimEnd()} …`)
+  })
+
+  test("a run of 100,000 whitespace characters is fitted in milliseconds, not seconds", () => {
+    const units = 100_000
+
+    const runs = {
+      spaces: `head${" ".repeat(units)}tail`,
+      controls: `head${"\u0001".repeat(units)}tail`,
+      beforeADot: `head${" ".repeat(units)}· tail`,
+      mixed: `head${" \t\u00a0\u2003\n".repeat(units / 5)}tail`
+    }
+
+    const timed = Array.map(Object.entries(runs), ([name, value]) => {
+      const start = performance.now()
+      const shown: string = tokenEllipsis(value, 76)
+
+      return { name, shown, slow: performance.now() - start > 100 }
+    })
+
+    expect(timed).toEqual([
+      { name: "spaces", shown: "head …", slow: false },
+      { name: "controls", shown: "head …", slow: false },
+      { name: "beforeADot", shown: "head …", slow: false },
+      { name: "mixed", shown: "head …", slow: false }
+    ])
+  })
+
+  test("at every width it fits, and what it keeps is the text up to a token boundary", () => {
+    const broken = Array.flatMap(values, (value) =>
+      Array.flatMap(Array.range(0, 80), (cells) => {
+        const shown = tokenEllipsis(value, cells)
+        const kept = keptPart(shown)
+        const fits = cellWidth(shown) <= cells && shown.length <= 512
+        const whole = shown === value
+        const atBoundary = value.startsWith(kept) && (kept === "" || /^[\s·]/u.test(value.slice(kept.length)))
+
+        const marked = shown.endsWith("…") && atBoundary
+
+        return fits && (whole || marked || (cells === 0 && shown === "")) ? [] : [`${cells}: ${JSON.stringify(shown)}`]
+      })
+    )
+
+    expect(broken).toEqual([])
+  })
+
+  test("every token it keeps is a whole token of the text, so no number or id is ever cut", () => {
+    const tokensOf = (text: string) => text.split(/\s+/u).filter((token) => token !== "")
+
+    const cut = Array.flatMap(values, (value) =>
+      Array.flatMap(Array.range(0, 80), (cells) =>
+        Array.filter(tokensOf(keptPart(tokenEllipsis(value, cells))), (token) => !tokensOf(value).includes(token))
+      )
+    )
+
+    expect(cut).toEqual([])
+  })
+})
+
+describe("labelText", () => {
+  test("keeps a label of up to 128 characters, made printable", () => {
+    const shown: ReadonlyArray<string> = [labelText("tui:efftui@4242"), labelText("tui:a\nb")]
+
+    expect([...shown, labelText(`tui:${"x".repeat(124)}`).length]).toEqual(["tui:efftui@4242", "tui:a b", 128])
+  })
+
+  test("cuts a longer label to the whole characters that fit in 127 and marks the cut", () => {
+    const shown: ReadonlyArray<string> = [
+      labelText(`tui:${"x".repeat(200)}`),
+      labelText(`tui:e${"\u0301".repeat(800)}`)
+    ]
+
+    expect(shown).toEqual([`tui:${"x".repeat(123)}…`, "tui:…"])
+  })
+})

@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "skills": {
+    "effect-client-wrapper": {
+      "source": "RhysSullivan/skills",
+      "ref": "main",
+      "sourceType": "github",
+      "skillPath": "skills/effect-client-wrapper/SKILL.md",
+      "computedHash": "0b9dfa4fdd02e88d979f4d592fc7fd71305d224b36ca4753e5c4b50022c93daf"
+    },
+    "effect-service-design": {
+      "source": "dmmulroy/skills",
+      "ref": "main",
+      "sourceType": "github",
+      "skillPath": "effect-service-design/SKILL.md",
+      "computedHash": "307d3af97e0343c761d56c260310c75b7e754aec2e64c3dee8c0946570d310ee"
+    },
+    "effect-ts": {
+      "source": "effect-ts/skills",
+      "sourceType": "github",
+      "skillPath": "skills/effect-ts/SKILL.md",
+      "computedHash": "cb225ba5dda169883dfee680fba6c570c89245ba19242a9bc5c3f2ac8218a55f"
+    },
+    "effect-v3-to-v4": {
+      "source": "effect-ts/skills",
+      "sourceType": "github",
+      "skillPath": "skills/effect-v3-to-v4/SKILL.md",
+      "computedHash": "0f4d927beabf2d53d07de7c7fd42e68d4100ead4129ed06e13b92986ff55713f"
+    },
+    "herdr": {
+      "source": "herdrdev/herdr",
+      "sourceType": "github",
+      "skillPath": "skills/herdr/SKILL.md",
+      "computedHash": "66715d76e5947497431ec0db32f2693b9c916ad799c3f32b99e6174b4b9c607f"
+    },
+    "install-anti-slop": {
+      "source": "dmmulroy/anti-slop",
+      "sourceType": "github",
+      "skillPath": "skills/install-anti-slop/SKILL.md",
+      "computedHash": "4031728fbe75bdcad6ee3208fd52b5d66e167b056fefee1fa9758e9a6cb9c0c8"
+    },
+    "opentui": {
+      "source": "anomalyco/opentui",
+      "sourceType": "github",
+      "skillPath": "packages/web/src/content/SKILL.md",
+      "computedHash": "8b75df1b9a90eb12f6d0dd942b8bc27ec3d64d0505cbbb0286bc6376901a9bec"
+    }
+  }
+}

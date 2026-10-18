@@ -1,0 +1,117 @@
+import { describe, expect } from "bun:test"
+import { fromEffect, setupEffect, waitFor } from "@xstate/effect"
+import { createActorAtoms } from "@xstate/effect/atom"
+import { Clock, DateTime, Duration, Effect, Layer, Schema } from "effect"
+import { AtomRegistry } from "effect/reactivity"
+
+import { appLayerOn, appRuntime, runAppOn, type AppLayer } from "@efftui/app/runtime.ts"
+import { nowAtom } from "@efftui/clients/views/list/atoms.ts"
+import { emptyCensusApp, freezeSystemTime, frozenClock, thawSystemTime } from "./census-app.ts"
+import { it } from "./effect-test.ts"
+
+const sleptFor = Duration.millis(20)
+
+const readClock = fromEffect(
+  Clock.clockWith((clock) =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now
+      const millis = yield* clock.currentTimeMillis
+      const nanos = yield* clock.currentTimeNanos
+      const before = clock.monotonicTimeNanosUnsafe()
+
+      yield* Effect.sleep(sleptFor)
+
+      const after = yield* clock.monotonicTimeNanos
+
+      return [
+        `${DateTime.toEpochMillis(now)}`,
+        `${millis}`,
+        `${clock.currentTimeMillisUnsafe()}`,
+        `${nanos}`,
+        `${clock.currentTimeNanosUnsafe()}`,
+        after - before >= Duration.toNanosUnsafe(sleptFor) ? "timers run" : "timers stopped"
+      ]
+    })
+  )
+)
+
+const clockSentinel = setupEffect({
+  schemas: { context: Schema.Struct({ reading: Schema.Array(Schema.String) }) },
+  actors: { readClock }
+}).createMachine({
+  id: "clock-sentinel",
+  context: { reading: [] },
+  initial: "reading",
+  states: {
+    reading: {
+      invoke: { src: "readClock", onDone: ({ event }) => ({ target: "read", context: { reading: event.output } }) }
+    },
+    read: {}
+  }
+})
+
+const sentinel = createActorAtoms(appRuntime, clockSentinel)
+
+const nowOn = Effect.fnUntraced(function* (layer: AppLayer) {
+  const registry = yield* Effect.acquireRelease(
+    Effect.sync(() => AtomRegistry.make({ initialValues: [runAppOn(layer)] })),
+    (registry) => Effect.sync(() => registry.dispose())
+  )
+
+  yield* AtomRegistry.mount(registry, nowAtom)
+
+  return DateTime.toEpochMillis(yield* AtomRegistry.getResult(registry, nowAtom))
+})
+
+const readingOn = Effect.fnUntraced(function* (layer: AppLayer) {
+  const registry = yield* Effect.acquireRelease(
+    Effect.sync(() => AtomRegistry.make({ initialValues: [runAppOn(layer)] })),
+    (registry) => Effect.sync(() => registry.dispose())
+  )
+
+  yield* AtomRegistry.mount(registry, sentinel.actor)
+
+  const actor = yield* AtomRegistry.getResult(registry, sentinel.actor)
+  const read = yield* waitFor(actor, (snapshot) => snapshot.matches("read"))
+
+  return read.context.reading
+})
+
+describe("the census clock", () => {
+  it.live(
+    "an actor on the app runtime reads the frozen instant from every wall-clock accessor, and its timers run",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* readingOn(emptyCensusApp)).toEqual([
+          "1789999200000",
+          "1789999200000",
+          "1789999200000",
+          "1789999200000000000",
+          "1789999200000000000",
+          "timers run"
+        ])
+      })
+  )
+
+  it.live("provided privately to the app layer, the clock does not reach the app runtime's actors", () =>
+    Effect.gen(function* () {
+      const [now] = yield* readingOn(appLayerOn(0).pipe(Layer.provide(frozenClock)))
+
+      expect(globalThis.Number(now)).toBeGreaterThan(1789999200000)
+    })
+  )
+
+  it.live("the Clients' time reads the frozen instant while the system time is frozen", () =>
+    Effect.gen(function* () {
+      yield* Effect.acquireRelease(Effect.sync(freezeSystemTime), () => Effect.sync(thawSystemTime))
+
+      expect(yield* nowOn(emptyCensusApp)).toBe(1789999200000)
+    })
+  )
+
+  it.live("the Clients' time runs outside the app runtime, so the census clock alone leaves it on the live time", () =>
+    Effect.gen(function* () {
+      expect(yield* nowOn(emptyCensusApp)).toBeGreaterThan(1789999200000)
+    })
+  )
+})

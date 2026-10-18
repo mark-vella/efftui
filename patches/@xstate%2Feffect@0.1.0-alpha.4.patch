@@ -1,0 +1,39 @@
+diff --git a/dist/declarations/src/atom.d.ts b/dist/declarations/src/atom.d.ts
+index f3283b42fe48c6437e76dd0a06904bff2e64317f..921c1eecb5a96285f0523ff53162e0d7595b98ee 100644
+--- a/dist/declarations/src/atom.d.ts
++++ b/dist/declarations/src/atom.d.ts
+@@ -1,4 +1,4 @@
+-import { AsyncResult, Atom } from 'effect/unstable/reactivity';
++import { AsyncResult, Atom } from 'effect/reactivity';
+ import type { AnyActorLogic, ErrorFrom, EventFromLogic, SnapshotFrom } from 'xstate';
+ import { type EffectActorOptions } from "./createEffectActor.js";
+ import type { EffectActor } from "./effectActor.js";
+@@ -8,7 +8,7 @@ import type { RequirementsFrom } from "./types.js";
+ export { NotReadyError } from "./errors.js";
+ /**
+  * Atoms that expose one actor to a reactive UI through
+- * `effect/unstable/reactivity`. Read them with the atom bindings for your
++ * `effect/reactivity`. Read them with the atom bindings for your
+  * framework, such as `@effect/atom-react`.
+  */
+ export interface ActorAtoms<TLogic extends AnyActorLogic, ER = never> {
+diff --git a/dist/xstate-effect-atom.js b/dist/xstate-effect-atom.js
+index 1c4242c81bfaf2f88134f8ab20ee2204f0a554f8..f90bcf6f1f045543881cd48452c9ce3ff4c99bff 100644
+--- a/dist/xstate-effect-atom.js
++++ b/dist/xstate-effect-atom.js
+@@ -1,5 +1,5 @@
+ import { Cause } from 'effect';
+-import { Atom, AsyncResult } from 'effect/unstable/reactivity';
++import { Atom, AsyncResult } from 'effect/reactivity';
+ import { c as createEffectActor, N as NotReadyError, t as taggedState } from './state-798ea663.js';
+ export { N as NotReadyError } from './state-798ea663.js';
+ import 'xstate';
+@@ -7,7 +7,7 @@ import 'xstate/durable';
+ 
+ /**
+  * Atoms that expose one actor to a reactive UI through
+- * `effect/unstable/reactivity`. Read them with the atom bindings for your
++ * `effect/reactivity`. Read them with the atom bindings for your
+  * framework, such as `@effect/atom-react`.
+  */
+ 

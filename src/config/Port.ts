@@ -1,0 +1,3 @@
+import { Schema } from "effect"
+
+export const Port = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 65535 }))

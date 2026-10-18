@@ -1,0 +1,98 @@
+import { Array, Option } from "effect"
+
+import { CommandMap } from "@efftui/keymap/keybind.ts"
+import * as Details from "@efftui/ui/details.ts"
+import { firstLine } from "@efftui/ui/display-text.ts"
+import {
+  copied,
+  countedNames,
+  currentFiberText,
+  factsFor,
+  fittedSegments,
+  fiberFact,
+  hint,
+  paneDetails,
+  prose,
+  valueLines,
+  type PaneText,
+  type SelectedPath
+} from "@efftui/debug/details.ts"
+import { panelPane, type DetailsOf, type PanelContext } from "@efftui/debug/panel.ts"
+import { knownChildren, NodeChildren } from "@efftui/debug/tree.ts"
+
+export const noSourceLocation = "Services have no source location"
+
+export const contextText: PaneText = {
+  title: "Selected service",
+  things: "services",
+  running: "Pause to inspect the services of the paused fiber.",
+  empty: () => ({ title: "No services", reason: "the program paused outside any fiber" })
+}
+
+const propertiesOf = (context: PanelContext, path: SelectedPath) =>
+  Option.map(
+    knownChildren(context.tree, path.selected.node),
+    Array.map(({ label }) => label)
+  )
+
+const propertiesSummary = (properties: Option.Option<ReadonlyArray<string>>) =>
+  Option.match(properties, {
+    onNone: () => "properties not loaded",
+    onSome: (names) => `${names.length} ${names.length === 1 ? "property" : "properties"}`
+  })
+
+const serviceDetails = (context: PanelContext) => (path: SelectedPath, columns: number) => {
+  const { selected } = path
+  const properties = propertiesOf(context, path)
+
+  const key = Array.join(
+    Array.map(path.rows, ({ node }) => node.label),
+    " › "
+  )
+
+  const parent = Array.get(path.rows, path.rows.length - 2)
+  const facts = factsFor(["Key", "Props", "Fiber"], columns)
+
+  const intro = Option.match(parent, {
+    onNone: () => "A service in the paused fiber's context.",
+    onSome: (holder) => `A property of ${holder.node.label}.`
+  })
+
+  return {
+    full: [
+      Details.title(selected.node.label, "text", copied("the name", selected.node.label)),
+      ...prose(intro, columns),
+      Details.blank,
+      ...facts.whole("Key", key, copied("the key", key)),
+      ...Option.match(properties, {
+        onNone: () => [Details.fact("Props", "not loaded", Option.none(), "muted")],
+        onSome: (names) => facts.whole("Props", countedNames(names), copied("the properties", Array.join(names, ", ")))
+      }),
+      fiberFact(context.facts.current),
+      ...prose(`${noSourceLocation}.`, columns),
+      ...Details.group("Value", valueLines(selected.node.label, selected.node.detail, columns)),
+      ...Details.group("Actions", [
+        ...(NodeChildren.guards.Leaf(selected.node.children) ? [] : [hint("Expand", CommandMap.tree_toggle)]),
+        hint("Copy value", CommandMap.value_copy)
+      ])
+    ],
+    summary: [
+      {
+        line: Details.title(fittedSegments([selected.node.label, firstLine(selected.node.detail)], columns)),
+        rank: 0
+      },
+      {
+        line: Details.text(
+          fittedSegments([propertiesSummary(properties), currentFiberText(context.facts.current)], columns)
+        ),
+        rank: 1
+      },
+      { line: Details.text(`${noSourceLocation}.`, "muted"), rank: 2 }
+    ]
+  }
+}
+
+export const contextDetails: DetailsOf<PanelContext> = (context, phase) =>
+  paneDetails(contextText, context, phase, serviceDetails(context))
+
+export const contextPane = panelPane(contextDetails)

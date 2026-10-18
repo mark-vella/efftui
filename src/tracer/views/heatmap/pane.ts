@@ -1,0 +1,42 @@
+import { Option } from "effect"
+
+import * as Details from "@efftui/ui/details.ts"
+import { split, type Split } from "@efftui/ui/layout-budget.ts"
+import { chartAreaOf, cursorCell, detailsOf, detailsRows, filterOf, gridOf, type HeatmapContext } from "./machine.ts"
+import * as HeatmapChart from "./HeatmapChart.ts"
+import type { Segment } from "./HeatmapChart.ts"
+import * as LatencyGrid from "./LatencyGrid.ts"
+
+export type HeatmapPane = {
+  readonly layout: Split
+  readonly scope: string
+  readonly chart: ReadonlyArray<ReadonlyArray<Segment>>
+  readonly footer: ReadonlyArray<string>
+  readonly details: Details.DetailsView
+  readonly detailsTop: number
+}
+
+export const heatmapPane = (context: HeatmapContext): HeatmapPane => {
+  const grid = gridOf(context)
+  const scope = HeatmapChart.scopeText(filterOf(context), grid)
+  const details = detailsOf(context)
+  const detailsTop = Details.shownOffset(context.detailsScroll, details.full.length, detailsRows(context))
+  const area = chartAreaOf(context.body)
+  const layout = split(context.body, "cell")
+
+  return Option.match(grid, {
+    onNone: () => ({ layout, scope, chart: [], footer: [], details, detailsTop }),
+    onSome: (grid) => {
+      const cursor = cursorCell(grid, context.cursor)
+
+      return {
+        layout,
+        scope,
+        chart: HeatmapChart.chartRows(grid, cursor, HeatmapChart.gridSize(area).rows),
+        footer: HeatmapChart.footerLines(LatencyGrid.summary(grid, cursor), area.columns),
+        details,
+        detailsTop
+      }
+    }
+  })
+}

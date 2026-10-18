@@ -1,0 +1,43 @@
+import { Context, Duration, Effect, Layer, Stream } from "effect"
+
+import { SessionConfig } from "@efftui/config/SessionConfig.ts"
+import { AgentIdleTimeout, DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
+import { DevToolsClients, ServerHost, ServerPort } from "@efftui/devtools/clients.ts"
+import { InitialPollInterval, MetricsPoller } from "@efftui/metrics/poller.ts"
+import { SessionExport } from "@efftui/session/SessionExport.ts"
+import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+
+export const spansFromEveryClient = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const clients = yield* DevToolsClients
+    const store = yield* SpanStore
+
+    yield* clients.reports.pipe(Stream.runForEach(store.ingest), Effect.forkScoped)
+    yield* clients.departures.pipe(Stream.runForEach(store.ingest), Effect.forkScoped)
+  })
+)
+
+const collection = Layer.mergeAll(SpanStore.layer, MetricsPoller.layer, DebugAuthority.layer).pipe(
+  Layer.provideMerge(DevToolsClients.layer)
+)
+
+/**
+ * What a session collects and who may change it, without a terminal or a renderer: the DevTools clients and their
+ * spans and metrics, the debugger authority, the shared writes and the export. The TUI and `efftui serve` both build it.
+ */
+export const sessionServices = SessionWrites.layer.pipe(
+  Layer.provideMerge(SessionExport.layer),
+  Layer.provideMerge(spansFromEveryClient.pipe(Layer.provideMerge(collection)))
+)
+
+/** The DevTools address, the first poll interval and the agent idle bound, as `SessionConfig` sets them. */
+export const configuredReferences = Layer.effectContext(
+  SessionConfig.useSync(({ settings }) =>
+    Context.make(ServerHost, settings.server.host).pipe(
+      Context.add(ServerPort, settings.server.port),
+      Context.add(InitialPollInterval, Duration.millis(settings.metrics.pollInterval)),
+      Context.add(AgentIdleTimeout, Duration.seconds(settings.debugger.agentIdleTimeout))
+    )
+  )
+)

@@ -1,0 +1,104 @@
+import { RegistryContext, scheduleTask } from "@effect/atom-react"
+import type { CliRenderer, ScrollBoxRenderable } from "@opentui/core"
+import { createDefaultOpenTuiKeymap } from "@opentui/keymap/opentui"
+import { KeymapProvider } from "@opentui/keymap/react"
+import { createRoot } from "@opentui/react"
+import { waitFor } from "@xstate/effect"
+import { type Context, Effect, Layer } from "effect"
+import { AtomRegistry } from "effect/reactivity"
+import { createRef } from "react"
+
+import { appActor, appConfigAtom } from "./atoms.ts"
+import { runAppOn, type AppLayer } from "./runtime.ts"
+import { commands } from "@efftui/commands/atoms.ts"
+import { appLifetimeDebugActors, syncDebugFacts } from "@efftui/debug/wiring.ts"
+import { resolveKeybinds } from "@efftui/keymap/keybind.ts"
+import { heatmap } from "@efftui/tracer/views/heatmap/atoms.ts"
+import { metricsSection } from "@efftui/metrics/atoms.ts"
+import { metricsCharts } from "@efftui/metrics/views/charts/atoms.ts"
+import { metricsTree } from "@efftui/metrics/views/tree/atoms.ts"
+import { metricsViewActors, syncMetricsChannels } from "@efftui/metrics/wiring.ts"
+import { registerAppKeymap } from "@efftui/keymap/register.ts"
+import { flame } from "@efftui/tracer/views/flame/atoms.ts"
+import { operations } from "@efftui/tracer/views/operations/atoms.ts"
+import { omarchyAtom, themes } from "@efftui/theme/atoms.ts"
+import { timeline } from "@efftui/tracer/views/waterfall/atoms.ts"
+import { tracer } from "@efftui/tracer/views/tree/atoms.ts"
+import { syncTracerChannels, tracerViewActors } from "@efftui/tracer/wiring.ts"
+import { Shell } from "./Shell.tsx"
+
+const mountOn = Effect.fn("mountApp")(function* (
+  renderer: CliRenderer,
+  services: Context.Context<Layer.Success<AppLayer>>
+) {
+  const registry = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      AtomRegistry.make({
+        scheduleTask,
+        defaultIdleTTL: 400,
+        initialValues: [runAppOn(Layer.succeedContext(services))]
+      })
+    ),
+    (registry) => Effect.sync(() => registry.dispose())
+  )
+
+  yield* AtomRegistry.mount(registry, appActor)
+  yield* AtomRegistry.mount(registry, themes.actor)
+  yield* AtomRegistry.mount(registry, omarchyAtom)
+  yield* AtomRegistry.mount(registry, tracer.actor)
+  yield* AtomRegistry.mount(registry, metricsSection.actor)
+  yield* Effect.forEach(metricsViewActors, (actor) => AtomRegistry.mount(registry, actor), { discard: true })
+  yield* AtomRegistry.mount(registry, commands.actor)
+  yield* Effect.forEach(appLifetimeDebugActors, (actor) => AtomRegistry.mount(registry, actor), { discard: true })
+  yield* Effect.forEach(tracerViewActors, (actor) => AtomRegistry.mount(registry, actor), { discard: true })
+
+  const actor = yield* AtomRegistry.getResult(registry, appActor)
+  const themeActor = yield* AtomRegistry.getResult(registry, themes.actor)
+
+  yield* waitFor(themeActor, (snapshot) => snapshot.matches("ready"))
+  yield* AtomRegistry.getResult(registry, omarchyAtom).pipe(Effect.orDie)
+
+  yield* AtomRegistry.getResult(registry, tracer.actor)
+  yield* AtomRegistry.getResult(registry, timeline.actor)
+  yield* AtomRegistry.getResult(registry, operations.actor)
+  yield* AtomRegistry.getResult(registry, heatmap.actor)
+  yield* AtomRegistry.getResult(registry, flame.actor)
+  yield* AtomRegistry.getResult(registry, metricsSection.actor)
+  yield* AtomRegistry.getResult(registry, metricsTree.actor)
+  yield* AtomRegistry.getResult(registry, metricsCharts.actor)
+  yield* syncTracerChannels(registry)
+  yield* syncMetricsChannels(registry)
+  yield* syncDebugFacts(registry)
+
+  const config = yield* AtomRegistry.getResult(registry, appConfigAtom)
+  const keybinds = resolveKeybinds(config.settings.keybinds)
+  const keymap = createDefaultOpenTuiKeymap(renderer)
+  const helpScroll = createRef<ScrollBoxRenderable>()
+
+  yield* Effect.acquireRelease(
+    Effect.sync(() => registerAppKeymap(keymap, keybinds, registry, actor, helpScroll)),
+    (unregister) => Effect.sync(unregister)
+  )
+
+  yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      const root = createRoot(renderer)
+
+      root.render(
+        <RegistryContext.Provider value={registry}>
+          <KeymapProvider keymap={keymap}>
+            <Shell helpScroll={helpScroll} />
+          </KeymapProvider>
+        </RegistryContext.Provider>
+      )
+
+      return root
+    }),
+    (root) => Effect.sync(() => root.unmount())
+  )
+
+  return actor
+})
+
+export const mountApp = <E,>(renderer: CliRenderer, layer: Layer.Layer<Layer.Success<AppLayer>, E>) =>
+  Layer.build(layer).pipe(Effect.flatMap((services) => mountOn(renderer, services)))

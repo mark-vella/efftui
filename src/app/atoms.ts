@@ -1,0 +1,71 @@
+import { createActorAtoms } from "@xstate/effect/atom"
+import { Effect, Equal, Option, Stream, SubscriptionRef } from "effect"
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity"
+
+import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { type RemoteConnection, RemoteSession } from "@efftui/remote/RemoteSession.ts"
+
+import { appMachine, topMode } from "./machine.ts"
+import { appRuntime } from "./runtime.ts"
+import type { ShownView } from "./views.ts"
+
+const app = createActorAtoms(appRuntime, appMachine)
+
+export const appActor = app.actor
+
+export const focusAtom = app.select((snapshot) => snapshot.context.focus)
+
+export const surfaceAtom = app.select((snapshot) => snapshot.context.surface)
+
+export const viewsAtom = app.select((snapshot) => snapshot.context.views)
+
+export const modeAtom = app.select((snapshot) => topMode(snapshot.context.modes))
+
+export const appConfigAtom = Atom.keepAlive(appRuntime.atom(Effect.service(AppConfig)))
+
+/** The connection to the session the app reads through its API, or `None` while the session runs in the app. */
+export const sessionLinkAtom = appRuntime.atom(
+  Stream.unwrap(
+    Effect.serviceOption(RemoteSession).pipe(
+      Effect.map(
+        Option.match({
+          onNone: () => Stream.make(Option.none<RemoteConnection>()),
+          onSome: ({ connection }) => SubscriptionRef.changes(connection).pipe(Stream.map(Option.some))
+        })
+      )
+    )
+  )
+)
+
+export type PaneVisibility = { readonly type: "PANE.SHOWN" } | { readonly type: "PANE.HIDDEN" }
+
+export const forwardValues = <A, E>(
+  registry: AtomRegistry.AtomRegistry,
+  source: Atom.Atom<AsyncResult.AsyncResult<A, unknown>>,
+  target: Atom.Writable<unknown, E>,
+  toEvent: (value: A) => E
+) =>
+  Effect.acquireRelease(
+    Effect.sync(() =>
+      registry.subscribe(
+        Atom.withEquality(source, Equal.equals),
+        (result) => {
+          if (AsyncResult.isSuccess(result)) registry.set(target, toEvent(result.value))
+        },
+        { immediate: true }
+      )
+    ),
+    (unsubscribe) => Effect.sync(unsubscribe)
+  ).pipe(Effect.asVoid)
+
+export const syncPaneVisibility = (
+  registry: AtomRegistry.AtomRegistry,
+  shown: ShownView,
+  pane: Atom.Writable<unknown, PaneVisibility>
+) =>
+  forwardValues(
+    registry,
+    app.select(({ context }) => context.surface === shown.surface && context.views[shown.surface] === shown.view),
+    pane,
+    (isShown): PaneVisibility => ({ type: isShown ? "PANE.SHOWN" : "PANE.HIDDEN" })
+  )

@@ -1,0 +1,43 @@
+import { createActorAtoms } from "@xstate/effect/atom"
+import { Option, Stream } from "effect"
+import { Atom, AsyncResult } from "effect/reactivity"
+
+import { appRuntime } from "@efftui/app/runtime.ts"
+import { builtInThemes, defaultThemeId, type ThemeId } from "./catalog.ts"
+import { themeMachine } from "./machine.ts"
+import { OmarchyTheme, type OmarchyCurrent } from "./OmarchyTheme.ts"
+import { pickerView, shownTheme, themeEntries } from "./picker.ts"
+
+export const themes = createActorAtoms(appRuntime, themeMachine)
+
+/** The theme Omarchy shows now, following each switch; none without Omarchy. */
+export const omarchyAtom = appRuntime.atom(Stream.unwrap(OmarchyTheme.useSync(({ current }) => current)))
+
+const omarchyNow = Atom.map(omarchyAtom, (result) => Option.flatten(AsyncResult.value(result)))
+
+/** Every theme the picker lists, the Omarchy entry included while Omarchy has a theme. */
+export const themeEntriesAtom = Atom.map(omarchyNow, themeEntries)
+
+const paletteOf = (id: ThemeId, omarchy: Option.Option<OmarchyCurrent>) =>
+  id === "omarchy"
+    ? Option.getOrElse(
+        Option.map(omarchy, ({ palette }) => palette),
+        () => builtInThemes[defaultThemeId].palette
+      )
+    : builtInThemes[id].palette
+
+/**
+ * The palette every component draws with: the highlighted theme while the picker is open, else the chosen one. `omarchy`
+ * paints Omarchy's current theme, or the default theme without Omarchy.
+ */
+export const themeAtom = Atom.make((get) =>
+  AsyncResult.map(get(themes.snapshot), ({ context }) =>
+    paletteOf(shownTheme(context.selected, context.picking), get(omarchyNow))
+  )
+)
+
+export const themePickerAtom = Atom.make((get) =>
+  AsyncResult.map(get(themes.snapshot), ({ context }) =>
+    Option.map(context.picking, (picking) => pickerView(get(themeEntriesAtom), context.selected, picking))
+  )
+)

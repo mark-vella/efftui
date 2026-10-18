@@ -1,0 +1,199 @@
+import { BunServices } from "@effect/platform-bun"
+import { describe, expect } from "bun:test"
+import { ConfigProvider, Duration, Effect, FileSystem, Layer, Option, PlatformError, Queue, Stream } from "effect"
+
+import { testEffect } from "@efftui/testing/effect-test.ts"
+import { withLogLines } from "@efftui/testing/log-lines.ts"
+import { builtInThemes } from "./catalog.ts"
+import { OmarchyTheme, type OmarchyCurrent } from "./OmarchyTheme.ts"
+
+const midnightColors = `
+# A theme of the user's own, as \`omarchy theme install\` leaves it.
+background = "#1A1B26"
+foreground = "#c0caf5"
+color8 = "#414868"
+red = "#f7768e"
+green = "#9ece6a"
+yellow = "#e0af68"
+blue = "#7aa2f7"
+cyan = "#7dcfff"
+`
+
+const omarchyIn = (home: string) =>
+  OmarchyTheme.layer.pipe(Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ HOME: home }))))
+
+const currentDirectory = (home: string) => `${home}/.local/state/omarchy/current`
+
+const it = testEffect(BunServices.layer)
+
+const tempHome = FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped())
+
+const switchTo = Effect.fnUntraced(function* (home: string, name: string, colors: string) {
+  const fs = yield* FileSystem.FileSystem
+  const current = currentDirectory(home)
+
+  yield* fs.makeDirectory(`${current}/next-theme`, { recursive: true })
+  yield* fs.writeFileString(`${current}/next-theme/colors.toml`, colors)
+  yield* fs.remove(`${current}/theme`, { recursive: true, force: true })
+  yield* fs.rename(`${current}/next-theme`, `${current}/theme`)
+  yield* fs.writeFileString(`${current}/theme.name`, `${name}\n`)
+})
+
+const currentIn = (home: string) =>
+  OmarchyTheme.use(({ current }) => Stream.runHead(current)).pipe(
+    Effect.map(Option.flatten),
+    Effect.provide(omarchyIn(home))
+  )
+
+const titleOf = Option.match({ onNone: () => "none", onSome: ({ title }: OmarchyCurrent) => title })
+
+const titles = OmarchyTheme.use(({ current }) => Stream.runCollect(Stream.map(current, titleOf)))
+
+const watcherFailed = (path: string) =>
+  PlatformError.systemError({
+    // oxlint-disable-next-line anti-slop-effect/no-manual-tagged-construction
+    _tag: "Unknown",
+    module: "FileSystem",
+    method: "watch",
+    pathOrDescriptor: path
+  })
+
+const watchFailing = Layer.succeed(FileSystem.WatchBackend, {
+  register: (path) => Option.some(Stream.fail(watcherFailed(path)))
+})
+
+describe("OmarchyTheme", () => {
+  it.live("a theme Omarchy ships takes the built-in title and palette of the same id", () =>
+    Effect.gen(function* () {
+      const home = yield* tempHome
+
+      yield* switchTo(home, "kanagawa", `background = "#000000"`)
+
+      const current = yield* currentIn(home)
+
+      expect(Option.map(current, ({ title }) => title)).toEqual(Option.some("Kanagawa"))
+      expect(Option.map(current, ({ palette }): string => palette.background)).toEqual(Option.some("#1f1f28"))
+      expect(Option.map(current, ({ palette }) => palette)).toEqual(Option.some(builtInThemes.kanagawa.palette))
+    })
+  )
+
+  it.live("a theme of the user's own takes its palette from its colors.toml and its name title-cased", () =>
+    Effect.gen(function* () {
+      const home = yield* tempHome
+
+      yield* switchTo(home, "midnight-city", midnightColors)
+
+      const current = yield* currentIn(home)
+
+      expect<Option.Option<{ readonly title: string; readonly palette: Record<string, string> }>>(current).toEqual(
+        Option.some({
+          title: "Midnight City",
+          palette: {
+            background: "#1a1b26",
+            backgroundPanel: "#14141d",
+            selection: "#3b3e4f",
+            text: "#c0caf5",
+            textMuted: "#a2a9c5",
+            border: "#414868",
+            borderActive: "#95b5f9",
+            primary: "#95b5f9",
+            accent: "#e0af68",
+            info: "#95b5f9",
+            success: "#9ece6a",
+            warning: "#e0af68",
+            error: "#f991a5"
+          }
+        })
+      )
+    })
+  )
+
+  it.live("with no Omarchy state directory there is no current theme, and nothing is logged", () =>
+    Effect.gen(function* () {
+      const home = yield* tempHome
+      const { result, lines } = yield* withLogLines(titles.pipe(Effect.provide(omarchyIn(home))))
+
+      expect(result).toEqual(["none"])
+      expect(lines).toEqual([])
+    })
+  )
+
+  it.live("when watching for switches fails, the theme stays as it was and a warning names the directory", () =>
+    Effect.gen(function* () {
+      const home = yield* tempHome
+
+      yield* switchTo(home, "kanagawa", midnightColors)
+
+      const { result, lines } = yield* withLogLines(
+        titles.pipe(Effect.provide(omarchyIn(home).pipe(Layer.provide(watchFailing)), { local: true }))
+      )
+
+      expect(result).toEqual(["Kanagawa"])
+      expect(lines).toEqual([
+        expect.stringMatching(
+          /^level=WARN message="Could not watch Omarchy theme changes in \/.+\/current; automatic theme updates have stopped\. Check access to the directory and restart efftui\." cause=/
+        )
+      ])
+    })
+  )
+
+  it.live("a colors.toml that is not TOML gives no current theme and a warning naming the file", () =>
+    Effect.gen(function* () {
+      const home = yield* tempHome
+
+      yield* switchTo(home, "midnight-city", `background = "#1a1b26`)
+
+      const { result, lines } = yield* withLogLines(currentIn(home))
+
+      expect(result).toEqual(Option.none())
+      expect(lines).toEqual([
+        expect.stringMatching(
+          /^level=WARN message="Could not load the Omarchy theme from \/.+\/current\/theme\/colors\.toml\. Check that the file is readable and valid\." cause=/
+        )
+      ])
+    })
+  )
+
+  it.live("a colors.toml with no blue gives no current theme and a warning naming the file", () =>
+    Effect.gen(function* () {
+      const home = yield* tempHome
+
+      yield* switchTo(home, "midnight-city", midnightColors.replace(`blue = "#7aa2f7"`, ""))
+
+      const { result, lines } = yield* withLogLines(currentIn(home))
+
+      expect(result).toEqual(Option.none())
+      expect(lines).toEqual([
+        expect.stringMatching(
+          /^level=WARN message="Could not load the Omarchy theme from \/.+\/current\/theme\/colors\.toml\. Check that the file is readable and valid\." cause=/
+        )
+      ])
+    })
+  )
+
+  it.live("when Omarchy switches theme while it is followed, the new theme follows", () =>
+    Effect.gen(function* () {
+      const home = yield* tempHome
+
+      yield* switchTo(home, "kanagawa", midnightColors)
+
+      const seen = yield* Queue.unbounded<string>()
+
+      yield* OmarchyTheme.use(({ current }) =>
+        Stream.runForEach(current, (theme) => Queue.offer(seen, titleOf(theme)))
+      ).pipe(Effect.provide(omarchyIn(home)), Effect.forkScoped)
+
+      const first = yield* Queue.take(seen)
+
+      yield* switchTo(home, "midnight-city", midnightColors)
+
+      const second = yield* Queue.take(seen).pipe(Effect.timeout(Duration.seconds(2)))
+
+      yield* switchTo(home, "nord", midnightColors)
+
+      const third = yield* Queue.take(seen).pipe(Effect.timeout(Duration.seconds(2)))
+
+      expect([first, second, third]).toEqual(["Kanagawa", "Midnight City", "Nord"])
+    })
+  )
+})

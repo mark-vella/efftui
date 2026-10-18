@@ -1,0 +1,310 @@
+import { Array, Function, Match, Number, Option, Order, Schema, String } from "effect"
+
+import * as Bars from "@efftui/tracer/bars.ts"
+import * as DurationBuckets from "@efftui/tracer/DurationBuckets.ts"
+import { errorRate, type Latency, type Operation } from "@efftui/tracer/OperationStats.ts"
+import { estimateText, shortDuration } from "@efftui/tracer/span-text.ts"
+import { cellWidth, displayText, endEllipsis, padEndToCells, type DisplayText } from "@efftui/ui/display-text.ts"
+
+export const Column = Schema.Literals(["name", "count", "errors", "p50", "p95", "total", "self", "max", "running"])
+
+export type Column = typeof Column.Type
+
+type NumberColumn = Exclude<Column, "name">
+
+export const Direction = Schema.Literals(["ascending", "descending"])
+
+export type Direction = typeof Direction.Type
+
+export const Sort = Schema.Struct({ column: Column, direction: Direction })
+
+export type Sort = typeof Sort.Type
+
+export const defaultSort: Sort = { column: "total", direction: "descending" }
+
+export type Ink = "text" | "muted" | "accent" | "error" | "running" | "bar" | "row"
+
+export type Segment = {
+  readonly text: DisplayText
+  readonly fg: Ink
+  readonly bg: Ink
+}
+
+export type TableLayout = {
+  readonly nameWidth: number
+  readonly columns: ReadonlyArray<NumberColumn>
+  readonly barWidth: number
+}
+
+const titles: Record<Column, string> = {
+  name: "name",
+  count: "count",
+  errors: "err%",
+  p50: "p50",
+  p95: "p95",
+  total: "total",
+  self: "self",
+  max: "max",
+  running: "running"
+}
+
+const widths: Record<NumberColumn, number> = {
+  count: 5,
+  errors: 4,
+  p50: 7,
+  p95: 7,
+  total: 6,
+  self: 6,
+  max: 6,
+  running: 7
+}
+
+type Slot = NumberColumn | "bar"
+
+const slotsInFitOrder: ReadonlyArray<Slot> = ["count", "errors", "p50", "p95", "total", "bar", "self", "max", "running"]
+
+const gap = 1
+
+const fewestNameCells = 13
+
+const mostNameCells = 32
+
+const fewestBarCells = 2
+
+const mostBarCells = 40
+
+const slotWidth = (slot: Slot) => gap + (slot === "bar" ? fewestBarCells : widths[slot])
+
+const fittingSlots = (room: number) => {
+  const used = Array.scan(slotsInFitOrder, 0, (sum, slot) => sum + slotWidth(slot)).slice(1)
+
+  return Array.take(slotsInFitOrder, Array.filter(used, (width) => width <= room).length)
+}
+
+export const longestName = (operations: ReadonlyArray<Operation>) =>
+  Array.reduce(operations, 0, (longest, operation) => Number.max(longest, cellWidth(operation.name)))
+
+export const tableLayout = (width: number, widestName: number): TableLayout => {
+  const slots = fittingSlots(width - fewestNameCells)
+  const fixedCells = Number.sumAll(Array.map(slots, slotWidth))
+  const fittedName = Number.clamp(widestName + 1, { minimum: fewestNameCells, maximum: mostNameCells })
+  const nameWidth = Number.min(fittedName, Number.max(width - fixedCells, 0))
+
+  return {
+    nameWidth,
+    columns: Array.filter(slots, (slot): slot is NumberColumn => slot !== "bar"),
+    barWidth: Array.contains(slots, "bar")
+      ? Number.min(fewestBarCells + width - nameWidth - fixedCells, mostBarCells)
+      : 0
+  }
+}
+
+const shortCount = (count: number) => {
+  if (count < 100_000) return `${count}`
+
+  return count < 1_000_000 ? `${Math.round(count / 1000)}k` : `${(count / 1_000_000).toFixed(1)}M`
+}
+
+export const shortRate = (rate: number) => {
+  if (rate === 0) return "0%"
+
+  return rate < 0.01 ? "<1%" : `${Math.round(rate * 100)}%`
+}
+
+const absent = "–"
+
+const boundedTerm = "≤ bound"
+
+const openTerm = "> open"
+
+const exactTerm = "= max"
+
+const estimateTerm = DurationBuckets.QuantileEstimate.$match({
+  AtMost: () => boundedTerm,
+  Above: () => openTerm,
+  Longest: () => exactTerm
+})
+
+export const columnNotes = (operations: ReadonlyArray<Operation>) => {
+  const shown = Array.flatMap(operations, (operation) =>
+    Option.match(operation.latency, {
+      onNone: () => [],
+      onSome: ({ p50, p95 }) => [estimateTerm(p50), estimateTerm(p95)]
+    })
+  )
+
+  const terms = Array.filter([boundedTerm, openTerm, exactTerm], (term) => Array.contains(shown, term))
+
+  return Array.join(
+    [...(Array.isReadonlyArrayNonEmpty(terms) ? [`p50/p95 ${Array.join(terms, ", ")}`] : []), "err% of ended"],
+    ", "
+  )
+}
+
+const latencyText = (operation: Operation, format: (latency: Latency) => string) =>
+  Option.match(operation.latency, { onNone: () => absent, onSome: format })
+
+const valueText = (operation: Operation, column: NumberColumn) =>
+  Match.value(column).pipe(
+    Match.when("count", () => shortCount(operation.count)),
+    Match.when("errors", () => Option.match(errorRate(operation), { onNone: () => absent, onSome: shortRate })),
+    Match.when("p50", () => latencyText(operation, ({ p50 }) => estimateText(p50))),
+    Match.when("p95", () => latencyText(operation, ({ p95 }) => estimateText(p95))),
+    Match.when("total", () => latencyText(operation, ({ total }) => shortDuration(total))),
+    Match.when("self", () => latencyText(operation, ({ self }) => shortDuration(self))),
+    Match.when("max", () => latencyText(operation, ({ max }) => shortDuration(max))),
+    Match.when("running", () => `${operation.running}`),
+    Match.exhaustive
+  )
+
+const valueInk = (operation: Operation, column: NumberColumn): Ink =>
+  Match.value(column).pipe(
+    Match.when("errors", (): Ink => (operation.failed > 0 ? "error" : "text")),
+    Match.when("running", (): Ink => (operation.running > 0 ? "running" : "muted")),
+    Match.orElse((): Ink => "text")
+  )
+
+const latencyValue = (operation: Operation, value: (latency: Latency) => number) => Option.map(operation.latency, value)
+
+const sortValue = (operation: Operation, column: NumberColumn) =>
+  Match.value(column).pipe(
+    Match.when("count", () => Option.some(operation.count)),
+    Match.when("errors", () => errorRate(operation)),
+    Match.when("p50", () => latencyValue(operation, ({ p50 }) => DurationBuckets.estimateNanos(p50))),
+    Match.when("p95", () => latencyValue(operation, ({ p95 }) => DurationBuckets.estimateNanos(p95))),
+    Match.when("total", () => latencyValue(operation, ({ total }) => total)),
+    Match.when("self", () => latencyValue(operation, ({ self }) => self)),
+    Match.when("max", () => latencyValue(operation, ({ max }) => max)),
+    Match.when("running", () => Option.some(operation.running)),
+    Match.exhaustive
+  )
+
+const bySortValue = Option.makeOrder(Number.Order)
+
+const byName = Order.mapInput(String.Order, (operation: Operation) => operation.name)
+
+const orderBy = (column: Column): Order.Order<Operation> =>
+  column === "name" ? byName : Order.mapInput(bySortValue, (operation: Operation) => sortValue(operation, column))
+
+const orderOf = ({ column, direction }: Sort) => {
+  const primary = orderBy(column)
+
+  return Order.combine(direction === "ascending" ? primary : Order.flip(primary), byName)
+}
+
+/** `operations` in `sort`'s order, ties by name; the same operations and sort return the same array. */
+export const sorted: (operations: ReadonlyArray<Operation>) => (sort: Sort) => ReadonlyArray<Operation> =
+  Function.memoize((operations) => Function.memoize((sort) => Array.sort(operations, orderOf(sort))))
+
+const defaultDirection = (column: Column): Direction => (column === "name" ? "ascending" : "descending")
+
+export const nextSort = (sort: Sort, layout: TableLayout): Sort => {
+  const shownColumns: Array.NonEmptyReadonlyArray<Column> = ["name", ...layout.columns]
+
+  const next = Array.findFirstIndex(shownColumns, (column) => column === sort.column).pipe(
+    Option.flatMap((index) => Array.get(shownColumns, index + 1)),
+    Option.getOrElse(() => Array.headNonEmpty(shownColumns))
+  )
+
+  return { column: next, direction: defaultDirection(next) }
+}
+
+export const reversed = (sort: Sort): Sort => ({
+  column: sort.column,
+  direction: sort.direction === "ascending" ? "descending" : "ascending"
+})
+
+const segment = (text: string, fg: Ink): Segment => ({ text: displayText(text), fg, bg: "row" })
+
+const fitted = (text: string, width: number) => padEndToCells(endEllipsis(text, width), width)
+
+const rightAligned = (text: string, column: NumberColumn) => ` ${String.padStart(widths[column])(text)}`
+
+const sortArrow = (direction: Direction) => (direction === "ascending" ? "▲" : "▼")
+
+export const headerRow = (layout: TableLayout, sort: Sort): ReadonlyArray<Segment> => {
+  const inkOf = (column: Column): Ink => (column === sort.column ? "accent" : "muted")
+
+  return [
+    segment(fitted(titles.name, layout.nameWidth), inkOf("name")),
+    ...Array.map(layout.columns, (column) => segment(rightAligned(titles[column], column), inkOf(column))),
+    ...(layout.barWidth > 0 ? [segment(" ".repeat(gap + layout.barWidth), "muted")] : [])
+  ]
+}
+
+export const sortLabel = (sort: Sort) => `by ${titles[sort.column]} ${sortArrow(sort.direction)}`
+
+const eighthsPerCell = 8
+
+const barRuns = (total: Option.Option<number>, longest: number, width: number): ReadonlyArray<Segment> => {
+  const eighths = Option.match(total, {
+    onNone: () => 0,
+    onSome: (nanos) =>
+      nanos > 0 && longest > 0 ? Number.max(Math.round((nanos / longest) * width * eighthsPerCell), 1) : 0
+  })
+
+  if (eighths === 0) return [segment(" ".repeat(gap + width), "row")]
+
+  const runs = Bars.paint(
+    {
+      start: { cell: 0, eighths: 0 },
+      end: { cell: Math.floor(eighths / eighthsPerCell), eighths: eighths % eighthsPerCell }
+    },
+    Bars.cells(width)
+  )
+
+  return [segment(" ".repeat(gap), "row"), ...Array.map(runs, (run) => ({ ...run, text: displayText(run.text) }))]
+}
+
+const drawnTotal = (operation: Operation) =>
+  Option.filter(
+    latencyValue(operation, ({ total }) => total),
+    globalThis.Number.isFinite
+  )
+
+export const longestTotal = (operations: ReadonlyArray<Operation>) =>
+  Array.reduce(operations, 0, (longest, operation) =>
+    Number.max(
+      longest,
+      Option.getOrElse(drawnTotal(operation), () => 0)
+    )
+  )
+
+export const tableRow = (operation: Operation, layout: TableLayout, longest: number): ReadonlyArray<Segment> => [
+  segment(fitted(operation.name, layout.nameWidth), "text"),
+  ...Array.map(layout.columns, (column) =>
+    segment(rightAligned(valueText(operation, column), column), valueInk(operation, column))
+  ),
+  ...(layout.barWidth > 0 ? barRuns(drawnTotal(operation), longest, layout.barWidth) : [])
+]
+
+const field = (title: string, text: string) => `${title} ${text}`
+
+export const rowText = (operation: Operation) =>
+  Array.join(
+    [
+      operation.name,
+      field("count", valueText(operation, "count")),
+      field(
+        "ended",
+        latencyText(operation, ({ ended }) => `${ended}`)
+      ),
+      field("failed", `${operation.failed}`),
+      field("err%", valueText(operation, "errors")),
+      field("p50", valueText(operation, "p50")),
+      field("p95", valueText(operation, "p95")),
+      field(
+        "p99",
+        latencyText(operation, ({ p99 }) => estimateText(p99))
+      ),
+      field(
+        "min",
+        latencyText(operation, ({ min }) => shortDuration(min))
+      ),
+      field("max", valueText(operation, "max")),
+      field("total", valueText(operation, "total")),
+      field("self", valueText(operation, "self")),
+      field("running", valueText(operation, "running"))
+    ],
+    "  "
+  )

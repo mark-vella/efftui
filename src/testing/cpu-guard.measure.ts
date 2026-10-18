@@ -1,0 +1,202 @@
+import { describe, expect } from "bun:test"
+import { cpus } from "node:os"
+import { Array, Console, Data, Effect, HashMap, Match, Number, Option, Order, Schema } from "effect"
+import { DevToolsSchema } from "effect/devtools"
+
+import { ClientId } from "@efftui/devtools/domain.ts"
+import { SpanTreeSync, SpanTreeVersion } from "@efftui/server/Api.ts"
+import { encodedSpanTreeSync } from "@efftui/server/span-sync.ts"
+import { someParent, spanJson, startedAt, succeededBetween } from "@efftui/tracer/fixtures.ts"
+import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { calibrate, calibrationBody, calibrationLines, decodeBulk, encodeBulk } from "./cpu-calibration.ts"
+import { it } from "./effect-test.ts"
+
+const ingestCeiling = 3.56
+
+const decodeCeiling = 2.3
+
+const rounds = 4
+
+const leaves = 1000
+
+const warmups = 2
+
+const warmLeaves = 200
+
+const nodes = 10_011
+
+const client = ClientId.make(1)
+
+const base = 1_790_000_000_000_000_000
+
+const at = (offset: number) => `${base + offset * 1000}`
+
+const rootJson = spanJson({ spanId: "large.root", traceId: "large", name: "large.root", status: startedAt(at(0)) })
+
+const childJson = (index: number, status: string) =>
+  spanJson({
+    spanId: `child-${index}`,
+    traceId: "large",
+    name: "large.child",
+    status,
+    parent: someParent(rootJson),
+    attributes: `[["child.index",${index}]]`
+  })
+
+const leafJson = (index: number, leaf: number, status: string) =>
+  spanJson({
+    spanId: `leaf-${index}-${leaf}`,
+    traceId: "large",
+    name: "large.leaf",
+    status,
+    parent: someParent(childJson(index, startedAt(at(index)))),
+    attributes: `[["leaf.index",${leaf}]]`
+  })
+
+const largeTraceLines = (count: number): ReadonlyArray<string> => [
+  rootJson,
+  ...Array.flatMap(Array.range(1, 10), (index) => {
+    const offset = index * 10_000
+
+    return [
+      childJson(index, startedAt(at(offset))),
+      ...Array.flatMap(Array.range(1, count), (leaf) => [
+        leafJson(index, leaf, startedAt(at(offset + leaf))),
+        leafJson(index, leaf, succeededBetween(at(offset + leaf), at(offset + leaf + 1)))
+      ]),
+      childJson(index, succeededBetween(at(offset), at(offset + count + 2)))
+    ]
+  })
+]
+
+const decodeRequest = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.Request)))
+
+const ingestLine = (tree: SpanTree.SpanTree, line: string) =>
+  Match.valueTags(decodeRequest(line), {
+    Ping: () => tree,
+    MetricsSnapshot: () => tree,
+    Span: (span) => SpanTree.ingest(tree, span, client),
+    SpanEvent: (event) => SpanTree.ingest(tree, event, client)
+  })
+
+const Sync = Data.taggedEnum<SpanTreeSync>()
+
+const served = (tree: SpanTree.SpanTree) => encodedSpanTreeSync(Sync.Full({ version: SpanTreeVersion.make(1), tree }))
+
+const decodeSync = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.toCodecJson(SpanTreeSync)))
+
+const received = (body: string) => SpanTree.restoreParents(decodeSync(body).tree)
+
+type Workload = {
+  readonly lines: ReadonlyArray<string>
+  readonly stream: ReadonlyArray<string>
+  readonly body: string
+}
+
+const workload = (count: number): Workload => ({
+  lines: largeTraceLines(count),
+  stream: calibrationLines(count),
+  body: calibrationBody(count)
+})
+
+const threadMillis = () => {
+  const { system, user } = process.threadCpuUsage()
+
+  return (user + system) / 1000
+}
+
+const measured = <A>(work: () => A) =>
+  Effect.sync(() => {
+    Bun.gc(true)
+
+    const before = threadMillis()
+    const value = work()
+
+    return [value, threadMillis() - before] as const
+  })
+
+const round = Effect.fnUntraced(function* ({ lines, stream, body: reference }: Workload) {
+  const [, calibration] = yield* measured(() => calibrate(stream))
+  const [records, bulkDecode] = yield* measured(() => decodeBulk(reference))
+  const [, bulkEncode] = yield* measured(() => JSON.stringify(encodeBulk(records)))
+  const [tree, ingest] = yield* measured(() => Array.reduce(lines, SpanTree.empty, ingestLine))
+  const [body, encode] = yield* measured(() => served(tree))
+  const [decodedTree, decode] = yield* measured(() => received(body))
+
+  return {
+    nodes: HashMap.size(tree.nodes),
+    decodedNodes: HashMap.size(decodedTree.nodes),
+    ingest: ingest / calibration,
+    decode: decode / bulkDecode,
+    encode: encode / bulkEncode,
+    total: (ingest + encode + decode) / (calibration + bulkDecode + bulkEncode)
+  }
+})
+
+const median = (values: Array.NonEmptyReadonlyArray<number>) => {
+  const sorted = Array.sort(values, Order.Number)
+  const middle = Array.take(Array.drop(sorted, Math.ceil(sorted.length / 2) - 1), sorted.length % 2 === 0 ? 2 : 1)
+
+  return Number.sumAll(middle) / middle.length
+}
+
+const rounded = (value: number) => Number.round(value, 3)
+
+const shown = (ratios: ReadonlyArray<number>) =>
+  Array.join(
+    Array.map(ratios, (ratio) => `${rounded(ratio)}`),
+    ", "
+  )
+
+describe("cpu guard", () => {
+  it.live(
+    "the session's span ingest and the client's span-tree decode stay within their calibrated CPU ratios",
+    () =>
+      Effect.gen(function* () {
+        const warm = workload(warmLeaves)
+        const full = workload(leaves)
+
+        yield* Effect.forEach(Array.range(1, warmups), () => round(warm), { discard: true })
+
+        const samples = yield* Effect.forEach(
+          Array.makeBy(rounds, () => full),
+          round
+        )
+
+        const ingestRounds = Array.map(samples, (sample) => sample.ingest)
+        const decodeRounds = Array.map(samples, (sample) => sample.decode)
+        const ingest = median(ingestRounds)
+        const decode = median(decodeRounds)
+
+        yield* Console.log(
+          JSON.stringify({
+            signal: "cpu-guard",
+            cpu: Option.match(Array.head(cpus()), { onNone: () => "unknown", onSome: ({ model }) => model }),
+            ingest: rounded(ingest),
+            ingestCeiling,
+            ingestRounds: Array.map(ingestRounds, rounded),
+            decode: rounded(decode),
+            decodeCeiling,
+            decodeRounds: Array.map(decodeRounds, rounded),
+            encode: rounded(median(Array.map(samples, (sample) => sample.encode))),
+            total: rounded(median(Array.map(samples, (sample) => sample.total)))
+          })
+        ).pipe(Effect.provideService(Console.Console, globalThis.console))
+
+        for (const sample of samples) {
+          expect(sample.nodes, "the session's tree holds the whole trace").toBe(nodes)
+          expect(sample.decodedNodes, "the client's decoded tree holds the whole trace").toBe(nodes)
+        }
+
+        expect(
+          ingest,
+          `ingest CPU ratio ${rounded(ingest)} is over its ceiling ${ingestCeiling} (rounds ${shown(ingestRounds)})`
+        ).toBeLessThanOrEqual(ingestCeiling)
+        expect(
+          decode,
+          `client decode CPU ratio ${rounded(decode)} is over its ceiling ${decodeCeiling} (rounds ${shown(decodeRounds)})`
+        ).toBeLessThanOrEqual(decodeCeiling)
+      }),
+    60_000
+  )
+})

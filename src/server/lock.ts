@@ -1,0 +1,219 @@
+import { dlopen, FFIType, read } from "bun:ffi"
+import { closeSync, constants, fstatSync, ftruncateSync, openSync, writeSync } from "node:fs"
+
+import { Context, Duration, Effect, FileSystem, Option, Path, Predicate, Schedule, Schema } from "effect"
+
+import { stateDirectory } from "@efftui/app/state-directory.ts"
+import type { Port } from "@efftui/config/Port.ts"
+
+/** A positive process id. */
+export const Pid = Schema.Int.check(Schema.isGreaterThan(0)).pipe(Schema.brand("Pid"))
+
+export type Pid = typeof Pid.Type
+
+const decodePid = Schema.decodeUnknownOption(Schema.FiniteFromString.pipe(Schema.decodeTo(Pid)))
+
+/** How long a starter waits for the start lock before it gives up (default 10 s). */
+export const StartLockTimeout = Context.Reference<Duration.Duration>("efftui/server/StartLockTimeout", {
+  defaultValue: () => Duration.seconds(10)
+})
+
+const StartLockPoll = Duration.millis(150)
+
+export class StartLockHeld extends Schema.TaggedError<StartLockHeld>()("StartLock.Held", {
+  lock: Schema.String,
+  holderPid: Schema.Option(Pid)
+}) {
+  override get message() {
+    return `The start lock ${this.lock} is held by ${Option.match(this.holderPid, {
+      onNone: () => "a starter that has not written its pid",
+      onSome: (pid) => `process ${pid}`
+    })}`
+  }
+}
+
+export class StartLockUnavailable extends Schema.TaggedError<StartLockUnavailable>()("StartLock.Unavailable", {
+  lock: Schema.String,
+  operation: Schema.Literals(["load", "open", "lock", "stat", "write"]),
+  detail: Schema.String,
+  errno: Schema.optional(Schema.Int),
+  cause: Schema.optional(Schema.Defect())
+}) {
+  override get message() {
+    return `The start lock ${this.lock} could not ${this.operation}: ${this.detail}`
+  }
+}
+
+class StartLockChanged extends Schema.TaggedError<StartLockChanged>()("StartLock.Changed", {
+  lock: Schema.String
+}) {
+  override get message() {
+    return `The start lock ${this.lock} changed while taking it`
+  }
+}
+
+const EINTR = 4
+
+const LOCK_EX = 2
+
+const LOCK_NB = 4
+
+const detailOf = (cause: unknown) => (Predicate.isError(cause) ? cause.message : "an unknown failure")
+
+const flockSignature = { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 } as const
+
+const errnoSignature = { args: [], returns: FFIType.ptr } as const
+
+const bindLibc = () => {
+  if (process.platform === "darwin") {
+    const library = dlopen("/usr/lib/libSystem.B.dylib", { flock: flockSignature, __error: errnoSignature })
+
+    return {
+      flock: library.symbols.flock,
+      errnoLocation: library.symbols.__error,
+      wouldBlock: 35,
+      close: () => library.close()
+    }
+  }
+
+  const library = dlopen("libc.so.6", { flock: flockSignature, __errno_location: errnoSignature })
+
+  return {
+    flock: library.symbols.flock,
+    errnoLocation: library.symbols.__errno_location,
+    wouldBlock: 11,
+    close: () => library.close()
+  }
+}
+
+const loadLibc = (lock: string) =>
+  Effect.acquireRelease(
+    Effect.try({
+      try: bindLibc,
+      catch: (cause) => new StartLockUnavailable({ lock, operation: "load", detail: detailOf(cause), cause })
+    }),
+    (libc) => Effect.sync(libc.close)
+  )
+
+/**
+ * Holds `sessions/<port>.lock` exclusively until the caller's scope closes. The file holds this process's pid.
+ * The unlocked file is retained and reused. A crashed starter's lock can be taken over.
+ * A starter that finds the lock held waits until `StartLockTimeout`,
+ * then fails with `StartLockHeld` naming the holder's pid when the holder has written it.
+ */
+export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: typeof Port.Type) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const timeout = yield* StartLockTimeout
+  const directory = yield* stateDirectory(path, "sessions")
+  const lock = path.join(directory, `${port}.lock`)
+
+  yield* Effect.annotateCurrentSpan({ lock })
+  yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 })
+
+  const libc = yield* loadLibc(lock)
+
+  const unavailable = (operation: StartLockUnavailable["operation"]) => (cause: unknown) =>
+    new StartLockUnavailable({ lock, operation, detail: detailOf(cause), cause })
+
+  const close = (fd: number) => Effect.sync(() => closeSync(fd))
+
+  const tryLock = (fd: number) =>
+    Effect.suspend(() => {
+      if (libc.flock(fd, LOCK_EX | LOCK_NB) === 0) {
+        return Effect.succeed(true)
+      }
+
+      const errno = read.i32(libc.errnoLocation()!)
+
+      return errno === libc.wouldBlock || errno === EINTR
+        ? Effect.succeed(false)
+        : Effect.fail(
+            new StartLockUnavailable({ lock, operation: "lock", detail: `flock failed with errno ${errno}`, errno })
+          )
+    })
+
+  const holder = fs.readFileString(lock).pipe(
+    Effect.map(decodePid),
+    Effect.orElseSucceed(() => Option.none())
+  )
+
+  const isAtPath = Effect.fnUntraced(function* (fd: number) {
+    const own = yield* Effect.try({ try: () => fstatSync(fd), catch: unavailable("stat") })
+
+    const linked = yield* fs.stat(lock).pipe(
+      Effect.map(Option.some),
+      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
+      Effect.mapError(unavailable("stat"))
+    )
+
+    if (Option.isNone(linked)) {
+      return false
+    }
+
+    const info = linked.value
+
+    if (Option.isNone(info.ino)) {
+      return yield* new StartLockUnavailable({
+        lock,
+        operation: "stat",
+        detail: "pathname has no inode metadata",
+        cause: info
+      })
+    }
+
+    return info.dev === own.dev && info.ino.value === own.ino
+  })
+
+  const lockAtPath = Effect.fnUntraced(
+    function* (fd: number) {
+      const acquired = yield* tryLock(fd)
+
+      if (!acquired) {
+        const holderPid = yield* holder
+
+        return yield* new StartLockHeld({ lock, holderPid })
+      }
+
+      const atPath = yield* isAtPath(fd)
+
+      if (!atPath) {
+        return yield* new StartLockChanged({ lock })
+      }
+
+      yield* Effect.try({
+        try: () => {
+          ftruncateSync(fd, 0)
+          writeSync(fd, `${process.pid}`, 0)
+        },
+        catch: unavailable("write")
+      })
+    },
+    (effect, fd) => effect.pipe(Effect.onError(() => close(fd)))
+  )
+
+  const take = Effect.gen(function* () {
+    const fd = yield* Effect.try({
+      try: () => openSync(lock, constants.O_RDWR | constants.O_CREAT, 0o600),
+      catch: unavailable("open")
+    })
+
+    yield* lockAtPath(fd)
+
+    return fd
+  })
+
+  const release = (fd: number) => close(fd).pipe(Effect.withSpan("StartLock.release", { attributes: { lock } }))
+
+  yield* Effect.acquireRelease(take, release).pipe(
+    Effect.retry({
+      while: Predicate.or(Predicate.isTagged("StartLock.Held"), Predicate.isTagged("StartLock.Changed")),
+      schedule: Schedule.max([Schedule.jittered(Schedule.spaced(StartLockPoll)), Schedule.during(timeout)])
+    }),
+    Effect.catchTag("StartLock.Changed", (cause) =>
+      Effect.fail(
+        new StartLockUnavailable({ lock, operation: "stat", detail: "pathname changed while taking the lock", cause })
+      )
+    )
+  )
+})

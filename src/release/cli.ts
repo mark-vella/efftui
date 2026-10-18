@@ -1,0 +1,133 @@
+import { BunServices } from "@effect/platform-bun"
+import { Array, Console, Effect, Layer, Path } from "effect"
+import { Argument, Command, Flag } from "effect/cli"
+import { FetchHttpClient } from "effect/http"
+
+import { Git } from "./git/Git.ts"
+import { GitHub } from "./github/GitHub.ts"
+import { Version } from "./model.ts"
+import { PublishOutcome, Release } from "./Release.ts"
+
+/** Release over the checkout in the working directory, with the production Git, GitHub, HTTP and Bun services. */
+export const layer = Layer.unwrap(
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const root = path.resolve(".")
+
+    return Release.layer(root).pipe(Layer.provide([Git.layer(root), GitHub.layer, FetchHttpClient.layer]))
+  })
+).pipe(Layer.provideMerge(BunServices.layer))
+
+const tag = Flag.String("tag").pipe(
+  Flag.withDescription("The pushed release tag, v<version>; checked against package.json"),
+  Flag.optional
+)
+
+const versionCommand = Command.make(
+  "version",
+  {
+    version: Argument.String("version").pipe(
+      Argument.withDescription("The new version, x.y.z or x.y.z-pre"),
+      Argument.withSchema(Version)
+    ),
+    push: Flag.Boolean("push").pipe(
+      Flag.withDescription("Push main and the tag to origin, which starts the release workflow"),
+      Flag.withDefault(false)
+    )
+  },
+  Effect.fn(function* (input) {
+    const release = yield* Release
+
+    yield* release.version(input)
+  })
+).pipe(Command.withDescription("Set the package.json version on main, commit it and tag it"))
+
+const buildCommand = Command.make(
+  "build",
+  { tag },
+  Effect.fn(function* (input) {
+    const release = yield* Release
+    const staged = yield* release.build(input)
+
+    yield* Console.log(`Staged ${staged.platformTarball}, ${staged.launcherTarball} and ${staged.archive}`)
+  })
+).pipe(Command.withDescription("Compile efftui for this machine and stage its npm packages and archive"))
+
+const checkCommand = Command.make(
+  "check",
+  { tag },
+  Effect.fn(function* (input) {
+    const release = yield* Release
+
+    yield* release.check(input)
+    yield* Console.log("Checks passed: typecheck, lint, fmt:check, test and perf:cpu")
+  })
+).pipe(
+  Command.withDescription(
+    "Run typecheck, lint, fmt:check, test and perf:cpu in order, with a temporary HOME, stopping at the first failure"
+  )
+)
+
+const smokeCommand = Command.make(
+  "smoke",
+  { tag },
+  Effect.fn(function* (input) {
+    const release = yield* Release
+
+    yield* release.smoke(input)
+    yield* Console.log(
+      "Smoke passed: global npm and Bun installs from the staged registry picked this machine's package, ran efftui --version and efftui doctor without Bun, started the TUI in a terminal, quit it and stopped its session"
+    )
+  })
+).pipe(
+  Command.withDescription(
+    "Install the staged packages globally with npm and Bun as users do, then run efftui and its TUI from each install"
+  )
+)
+
+const publishCommand = Command.make(
+  "publish",
+  {
+    tag,
+    dryRun: Flag.Boolean("dry-run").pipe(
+      Flag.withDescription("Check every package with npm publish --dry-run"),
+      Flag.withDefault(false)
+    )
+  },
+  Effect.fn(function* (input) {
+    const release = yield* Release
+    const outcomes = yield* release.publish(input)
+
+    yield* Effect.forEach(outcomes, (outcome) =>
+      Console.log(
+        PublishOutcome.$match(outcome, {
+          Published: ({ name }) => `Published ${name}`,
+          AlreadyPublished: ({ name }) => `Already published ${name}`,
+          DryRun: ({ name, alreadyPublished }) =>
+            alreadyPublished ? `Checked ${name} (dry run; npm already has this version)` : `Checked ${name} (dry run)`
+        })
+      )
+    )
+  })
+).pipe(Command.withDescription("Publish every staged platform package, then the launcher package, to npm"))
+
+const githubCommand = Command.make(
+  "github",
+  { tag: Flag.String("tag").pipe(Flag.withDescription("The pushed release tag, v<version>")) },
+  Effect.fn(function* (input) {
+    const release = yield* Release
+    const published = yield* release.github(input)
+
+    yield* Console.log(
+      `Released ${published.release.url} with ${Array.join(
+        Array.map(published.assets, (asset) => asset.name),
+        ", "
+      )}`
+    )
+  })
+).pipe(Command.withDescription("Create the GitHub release and upload the archives and SHA256SUMS"))
+
+export const release = Command.make("release").pipe(
+  Command.withDescription("Version, build, check, smoke-test and publish efftui"),
+  Command.withSubcommands([versionCommand, buildCommand, checkCommand, smokeCommand, publishCommand, githubCommand])
+)

@@ -1,0 +1,61 @@
+import { Array, Number, Option } from "effect"
+
+import * as OperationStats from "@efftui/tracer/OperationStats.ts"
+import * as Details from "@efftui/ui/details.ts"
+import type { Split } from "@efftui/ui/layout-budget.ts"
+import type { RowWindow } from "@efftui/ui/overflow.ts"
+import {
+  cursorIndex,
+  detailsOf,
+  detailsRows,
+  layoutOf,
+  rowsOf,
+  selectedOperation,
+  splitOf,
+  visibleRows,
+  type OperationsContext
+} from "./machine.ts"
+import * as OperationsTable from "./OperationsTable.ts"
+import type { Segment } from "./OperationsTable.ts"
+
+export type OperationsPane = {
+  readonly layout: Split
+  readonly sortLabel: string
+  readonly columnNotes: string
+  readonly header: ReadonlyArray<Segment>
+  readonly rows: ReadonlyArray<ReadonlyArray<Segment>>
+  readonly cursor: number
+  readonly window: RowWindow
+  readonly operationCount: number
+  readonly spanCount: number
+  readonly details: Details.DetailsView
+  readonly detailsTop: number
+}
+
+export const operationsPane = (context: OperationsContext): OperationsPane => {
+  const operations = OperationStats.operations(context.tree)
+  const rows = rowsOf(context)
+  const layout = layoutOf(context)
+  const longest = OperationsTable.longestTotal(operations)
+  const shown = Array.take(Array.drop(rows, context.scrollTop), visibleRows(context))
+  const details = detailsOf(context)
+
+  return {
+    layout: splitOf(context),
+    sortLabel: OperationsTable.sortLabel(context.sort),
+    columnNotes: OperationsTable.columnNotes(operations),
+    header: OperationsTable.headerRow(layout, context.sort),
+    rows: Array.map(shown, (operation) => OperationsTable.tableRow(operation, layout, longest)),
+    cursor: cursorIndex(context.cursor) - context.scrollTop,
+    window: {
+      first: context.scrollTop,
+      shown: shown.length,
+      total: rows.length,
+      selected: Option.map(selectedOperation(context), () => cursorIndex(context.cursor))
+    },
+    operationCount: operations.length,
+    spanCount: Number.sumAll(Array.map(operations, (operation) => operation.count)),
+    details,
+    detailsTop: Details.shownOffset(context.detailsScroll, details.full.length, detailsRows(context))
+  }
+}

@@ -1,0 +1,180 @@
+import { BunChildProcessSpawner, BunFileSystem, BunPath } from "@effect/platform-bun"
+import { Array, Config, Context, Data, Effect, Layer, Option, pipe, type PlatformError, Record, String } from "effect"
+import { ChildProcess, ChildProcessSpawner } from "effect/process"
+
+import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { EditorFailed, NoEditor } from "./error.ts"
+import { locationLabel, type SourceLocation } from "./SourceLocation.ts"
+
+type Command = Array.NonEmptyReadonlyArray<string>
+
+type Launch = Data.TaggedEnum<{
+  Detached: { readonly command: Command }
+  InTerminal: { readonly command: Command }
+}>
+
+const Launch = Data.taggedEnum<Launch>()
+
+const wordsOf = (command: string) => Array.filter(String.split(String.trim(command), /\s+/), String.isNonEmpty)
+
+const filledIn = (location: SourceLocation) => (word: string) =>
+  pipe(
+    word,
+    String.replaceAll("{file}", location.path),
+    String.replaceAll("{line}", `${location.line}`),
+    String.replaceAll("{column}", `${location.column}`)
+  )
+
+const nonEmpty = (words: ReadonlyArray<string>): Option.Option<Command> =>
+  Array.match(words, { onEmpty: () => Option.none(), onNonEmpty: Option.some })
+
+const configuredLaunch = (template: string, location: SourceLocation) =>
+  Option.map(nonEmpty(Array.map(wordsOf(template), filledIn(location))), (command) => Launch.Detached({ command }))
+
+type EditorLaunch = (editor: Command, location: SourceLocation) => Launch
+
+type EditorArguments = (location: SourceLocation) => ReadonlyArray<string>
+
+const inTerminal =
+  (editorArguments: EditorArguments): EditorLaunch =>
+  (editor, location) =>
+    Launch.InTerminal({ command: Array.appendAll(editor, editorArguments(location)) })
+
+const detached =
+  (editorArguments: EditorArguments): EditorLaunch =>
+  (editor, location) =>
+    Launch.Detached({ command: Array.appendAll(editor, editorArguments(location)) })
+
+const atLine: EditorArguments = ({ path, line }) => [`+${line}`, path]
+
+const goingTo: EditorArguments = (location) => ["-g", locationLabel(location)]
+
+const atPosition: EditorArguments = (location) => [locationLabel(location)]
+
+const fileOnly: EditorArguments = ({ path }) => [path]
+
+const knownEditors: Record.ReadonlyRecord<string, EditorLaunch> = {
+  vi: inTerminal(atLine),
+  vim: inTerminal(atLine),
+  nvim: inTerminal(atLine),
+  nano: inTerminal(atLine),
+  emacs: inTerminal(atLine),
+  hx: inTerminal(atLine),
+  helix: inTerminal(atLine),
+  micro: inTerminal(atLine),
+  kak: inTerminal(atLine),
+  less: inTerminal(atLine),
+  gvim: detached(atLine),
+  code: detached(goingTo),
+  "code-insiders": detached(goingTo),
+  codium: detached(goingTo),
+  cursor: detached(goingTo),
+  zed: detached(atPosition),
+  subl: detached(atPosition)
+}
+
+const unknownEditor = inTerminal(fileOnly)
+
+const programName = (editor: Command) => Array.lastNonEmpty(String.split(Array.headNonEmpty(editor), "/"))
+
+const environmentLaunch = (location: SourceLocation) => (editor: Command) =>
+  Option.getOrElse(Record.get(knownEditors, programName(editor)), () => unknownEditor)(editor, location)
+
+const editorVariable = (name: string) =>
+  Config.String(name).pipe(Config.option, Config.map(Option.flatMap((value) => nonEmpty(wordsOf(value)))), Effect.orDie)
+
+const commandText = (command: Command) => Array.join(command, " ")
+
+const launchFailed = (command: Command) => (cause: PlatformError.PlatformError) =>
+  new EditorFailed({ command: commandText(command), reason: cause.message, cause })
+
+/**
+ * Opens a source location in the user's editor and returns the editor's program name.
+ *
+ * The config file's `editor` command wins, with `{file}`, `{line}` and `{column}` filled in. It is started detached
+ * and outlives the app, which suits a GUI editor. Otherwise the first non-empty `$VISUAL` or `$EDITOR` runs with the
+ * location in the form its program takes: a known GUI editor starts detached, and any other editor gets the terminal
+ * until it exits. An unknown editor gets the file alone. Fails with `NoEditor` when no editor is set, and with
+ * `EditorFailed` when the editor cannot start or exits unsuccessfully.
+ */
+export class Editor extends Context.Service<
+  Editor,
+  {
+    readonly open: (location: SourceLocation) => Effect.Effect<string, NoEditor | EditorFailed>
+  }
+>()("efftui/editor/Editor") {
+  static readonly layer = Layer.effect(
+    Editor,
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const terminal = yield* Terminal
+      const { settings } = yield* AppConfig
+
+      const launchFor = Effect.fnUntraced(function* (location: SourceLocation) {
+        const visual = yield* editorVariable("VISUAL")
+        const editor = yield* editorVariable("EDITOR")
+
+        const environmentEditor = Option.orElse(visual, () => editor)
+        const configured = Option.flatMap(settings.editor, (template) => configuredLaunch(template, location))
+        const fromEnvironment = Option.map(environmentEditor, environmentLaunch(location))
+
+        return yield* Effect.fromOption(Option.orElse(configured, () => fromEnvironment)).pipe(
+          Effect.mapError(() => new NoEditor())
+        )
+      })
+
+      const startDetached = Effect.fnUntraced(
+        function* (command: Command) {
+          const [program, ...args] = command
+
+          const handle = yield* spawner.spawn(
+            ChildProcess.make(program, args, { detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore" })
+          )
+
+          yield* Effect.asVoid(handle.unref)
+        },
+        Effect.scoped,
+        (effect, command) => Effect.mapError(effect, launchFailed(command))
+      )
+
+      const runInTerminal = Effect.fnUntraced(function* (command: Command) {
+        const [program, ...args] = command
+
+        const exitCode = yield* terminal
+          .handOver(
+            spawner.exitCode(
+              ChildProcess.make(program, args, {
+                detached: false,
+                stdin: "inherit",
+                stdout: "inherit",
+                stderr: "inherit"
+              })
+            )
+          )
+          .pipe(Effect.mapError(launchFailed(command)))
+
+        if (exitCode !== ChildProcessSpawner.ExitCode(0)) {
+          return yield* new EditorFailed({
+            command: commandText(command),
+            reason: `exited with code ${exitCode}`,
+            cause: exitCode
+          })
+        }
+      })
+
+      const open = Effect.fn("Editor.open")(function* (location: SourceLocation) {
+        const launch = yield* launchFor(location)
+
+        yield* Launch.$match(launch, {
+          Detached: ({ command }) => startDetached(command),
+          InTerminal: ({ command }) => runInTerminal(command)
+        })
+
+        return Array.headNonEmpty(launch.command)
+      })
+
+      return Editor.of({ open })
+    })
+  ).pipe(Layer.provide(BunChildProcessSpawner.layer.pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))))
+}

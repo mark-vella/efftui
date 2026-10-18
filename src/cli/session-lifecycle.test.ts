@@ -1,0 +1,206 @@
+import { BunServices } from "@effect/platform-bun"
+import { expect } from "bun:test"
+import { Array, Effect, FileSystem, Option, Schema, String } from "effect"
+import { ChildProcessSpawner } from "effect/process"
+
+import { SessionInfo, SessionView } from "@efftui/server/Api.ts"
+import { ensureSession } from "@efftui/server/ensure.ts"
+import { isAlive, readSessionRecord } from "@efftui/server/record.ts"
+import { runAgentCli } from "@efftui/testing/agent-cli.ts"
+import { ensureHome } from "@efftui/testing/ensure-session.ts"
+import { testEffect } from "@efftui/testing/effect-test.ts"
+import { freePort } from "@efftui/testing/free-port.ts"
+import {
+  clientOf,
+  eventually,
+  filesIn,
+  recordFile,
+  startStockClient,
+  stateFile
+} from "@efftui/testing/serve-process.ts"
+import { SessionNotAdopted } from "./errors.ts"
+
+const it = testEffect(BunServices.layer)
+
+const decode = <A, I>(schema: Schema.Codec<A, I>) =>
+  Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.toCodecJson(schema)))
+
+it.live(
+  "bare session ensures and prints its view while status starts nothing",
+  () =>
+    Effect.gen(function* () {
+      const port = yield* freePort
+      const { home, within } = yield* ensureHome(port)
+      const cwd = home
+      const status = yield* runAgentCli(["session", "status", "--port", `${port}`], { home, cwd })
+
+      expect(status.exitCode).toBe(ChildProcessSpawner.ExitCode(1))
+      expect(status.stdout).toBe(`{"_tag":"NoSession","port":${port},"record":"Missing"}\n`)
+      expect(yield* within(readSessionRecord(port))).toEqual(Option.none())
+
+      const bare = yield* runAgentCli(["session", "--port", `${port}`], { home, cwd })
+      const view = yield* decode(SessionView)(bare.stdout)
+      const record = yield* within(readSessionRecord(port)).pipe(Effect.flatMap(Effect.fromOption))
+
+      expect(bare.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
+      expect(view.info.id).toBe(record.id)
+      expect(view.info.pid).toBe(record.pid)
+      expect(bare.stderr).toContain(`started session ${record.pid}`)
+    }),
+  60000
+)
+
+for (const command of ["stop", "restart"] as const) {
+  it.live(
+    `a suspended foreign session refuses ${command} without adoption and remains alive`,
+    () =>
+      Effect.gen(function* () {
+        const port = yield* freePort
+        const { home, within } = yield* ensureHome(port)
+        const session = yield* within(ensureSession(port))
+
+        yield* Effect.addFinalizer(() =>
+          Effect.try({ try: () => process.kill(session.record.pid, "SIGKILL"), catch: () => "gone" }).pipe(
+            Effect.ignore
+          )
+        )
+        yield* Effect.sync(() => process.kill(session.record.pid, "SIGSTOP"))
+
+        const result = yield* runAgentCli(["session", command, "--port", `${port}`], { home, cwd: home })
+        const failure = yield* decode(SessionNotAdopted)(result.stdout)
+
+        expect(result.exitCode).toBe(ChildProcessSpawner.ExitCode(1))
+        expect(failure.sessionCwd).toBe(session.record.cwd)
+        expect(yield* isAlive(session.record.pid)).toBe(true)
+        expect(yield* within(readSessionRecord(port))).toEqual(Option.some(session.record))
+      }),
+    60000
+  )
+
+  for (const flag of ["--adopt", "--session"] as const) {
+    it.live(
+      `a suspended foreign session permits ${command} with ${flag}`,
+      () =>
+        Effect.gen(function* () {
+          const port = yield* freePort
+          const { home, within } = yield* ensureHome(port)
+          const session = yield* within(ensureSession(port))
+
+          yield* Effect.addFinalizer(() =>
+            Effect.try({ try: () => process.kill(session.record.pid, "SIGKILL"), catch: () => "gone" }).pipe(
+              Effect.ignore
+            )
+          )
+          yield* Effect.sync(() => process.kill(session.record.pid, "SIGSTOP"))
+
+          const flags = flag === "--adopt" ? ["--port", `${port}`, flag] : [flag, `${port}`]
+          const result = yield* runAgentCli(["session", command, ...flags], { home, cwd: home })
+
+          expect(result.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
+          expect(yield* isAlive(session.record.pid)).toBe(false)
+
+          if (command === "restart") {
+            const replacement = yield* decode(SessionInfo)(result.stdout)
+
+            expect(replacement.id).not.toBe(session.record.id)
+            expect(replacement.port).toBe(port)
+          } else {
+            expect(result.stdout).toContain('"forced":true')
+            expect(yield* within(readSessionRecord(port))).toEqual(Option.none())
+          }
+        }),
+      60000
+    )
+  }
+
+  it.live(
+    `${command} reports the mandatory export failure and leaves no replacement`,
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const port = yield* freePort
+        const { home, within } = yield* ensureHome(port)
+        const session = yield* within(ensureSession(port))
+        const client = yield* clientOf(session.record)
+
+        yield* startStockClient(port)
+        yield* eventually(
+          client.spans
+            .list({ query: {} })
+            .pipe(Effect.map(({ roots }) => Array.findFirst(roots, (root) => root.name === "fixture.request")))
+        )
+        yield* fs.writeFileString(stateFile(home, "exports"), "blocks the export directory")
+
+        const result = yield* runAgentCli(["session", command, "--port", `${port}`], {
+          home,
+          cwd: session.record.cwd
+        })
+
+        expect(result.exitCode).toBe(ChildProcessSpawner.ExitCode(1))
+        expect(result.stdout).toStartWith('{"_tag":"SessionStopFailed"')
+        expect(result.stdout).toContain('"kind":"WriteFailed"')
+        expect(result.stderr).toContain("could not export its spans on stop")
+        expect(Array.filter(String.split(result.stdout, "\n"), String.isNonEmpty)).toHaveLength(1)
+        expect(yield* isAlive(session.record.pid)).toBe(false)
+        expect(yield* fs.exists(recordFile(home, port))).toBe(false)
+        expect(yield* within(readSessionRecord(port))).toEqual(Option.none())
+      }),
+    60000
+  )
+}
+
+it.live(
+  "CLI stop confirms one mandatory export and consumes its outcome",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const port = yield* freePort
+      const { home, within } = yield* ensureHome(port)
+      const session = yield* within(ensureSession(port))
+      const client = yield* clientOf(session.record)
+
+      yield* startStockClient(port)
+      yield* eventually(
+        client.spans
+          .list({ query: {} })
+          .pipe(Effect.map(({ roots }) => Array.findFirst(roots, (root) => root.name === "fixture.request")))
+      )
+
+      const result = yield* runAgentCli(["session", "stop", "--port", `${port}`], {
+        home,
+        cwd: session.record.cwd
+      })
+
+      const exports = yield* filesIn(stateFile(home, "exports"))
+
+      expect(result.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
+      expect(result.stdout).toContain('"forced":false')
+      expect(exports).toHaveLength(1)
+      expect(yield* fs.readFileString(exports[0]!)).toContain("fixture.request")
+      expect(Array.filter(yield* fs.readDirectory(stateFile(home, "sessions")), String.endsWith(".stop.json"))).toEqual(
+        []
+      )
+    }),
+  60000
+)
+
+it.live(
+  "an unusable serve log prints one typed CLI failure",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const port = yield* freePort
+      const { home } = yield* ensureHome(port)
+
+      yield* fs.makeDirectory(stateFile(home, "log", "serve.log"), { recursive: true })
+
+      const result = yield* runAgentCli(["info", "--port", `${port}`], { home, cwd: home })
+
+      expect(result.exitCode).toBe(ChildProcessSpawner.ExitCode(1))
+      expect(result.stdout).toStartWith('{"_tag":"StateUnavailable"')
+      expect(Array.filter(String.split(result.stdout, "\n"), String.isNonEmpty)).toHaveLength(1)
+      expect(result.stderr).toContain("open")
+      expect(result.stderr).toContain("serve.log")
+    }),
+  60000
+)

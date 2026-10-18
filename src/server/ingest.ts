@@ -1,0 +1,30 @@
+import { Cause, Match, Option, Schema } from "effect"
+import type { SocketServer } from "effect/socket"
+
+import { ServerStatus } from "@efftui/devtools/domain.ts"
+import { IngestStatus } from "./Api.ts"
+
+const decodeSystemError = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.String }))
+
+const reasonOf = (code: string) =>
+  Match.value(code).pipe(
+    Match.when("EADDRINUSE", () => "AddressInUse" as const),
+    Match.whenOr("EACCES", "EPERM", () => "PermissionDenied" as const),
+    Match.orElse(() => "OpenFailed" as const)
+  )
+
+const failureReason = (cause: Cause.Cause<SocketServer.SocketServerError>) =>
+  Option.match(
+    Option.flatMap(Cause.findErrorOption(cause), (error) => decodeSystemError(error.reason.cause)),
+    {
+      onNone: () => "OpenFailed" as const,
+      onSome: ({ code }) => reasonOf(code)
+    }
+  )
+
+export const ingestStatusOf = ServerStatus.$match({
+  Stopped: (): IngestStatus => IngestStatus.cases.Stopped.make({}),
+  Starting: ({ port }): IngestStatus => IngestStatus.cases.Starting.make({ port }),
+  Listening: ({ port }): IngestStatus => IngestStatus.cases.Listening.make({ port }),
+  Failed: ({ port, cause }): IngestStatus => IngestStatus.cases.Failed.make({ port, reason: failureReason(cause) })
+})

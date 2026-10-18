@@ -1,0 +1,303 @@
+import { BunServices } from "@effect/platform-bun"
+import { describe, expect } from "bun:test"
+import { Array, Effect, Option } from "effect"
+
+import { ClientId } from "@efftui/devtools/domain.ts"
+import { CursorExpired, SpanNotRetained, SpanState } from "@efftui/server/Api.ts"
+import { ResponseByteBudget } from "@efftui/server/budget.ts"
+import { testEffect } from "@efftui/testing/effect-test.ts"
+import { apiClient, inSession, request, sessionCredentials } from "@efftui/testing/session-api.ts"
+import {
+  failedBetween,
+  reported,
+  someParent,
+  span,
+  spanEvent,
+  spanJson,
+  succeededBetween
+} from "@efftui/tracer/fixtures.ts"
+import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import type { Telemetry } from "@efftui/tracer/SpanTree.ts"
+
+const it = testEffect(BunServices.layer)
+
+const ingest = (messages: ReadonlyArray<Telemetry>, clientId?: ClientId) =>
+  SpanStore.use((store) =>
+    Effect.forEach(messages, (message) => store.ingest(reported(message, clientId)), { discard: true })
+  )
+
+const roots = (count: number, name = "root") =>
+  Array.makeBy(count, (index) => span({ spanId: `root-${index}`, name: `${name}-${index}` }))
+
+const ids = (summaries: ReadonlyArray<{ readonly spanId: string }>) => Array.map(summaries, ({ spanId }) => spanId)
+
+const rootIds = (from: number, to: number) => Array.map(Array.range(to, from), (index) => `root-${index}`).reverse()
+
+const noEvictions = { roots: 0, children: 0, events: 0 }
+
+describe("GET /api/spans", () => {
+  it.live("a tree above the limit is cut at 50 roots with meta, and the cursor pages through every root once", () =>
+    inSession(
+      Effect.gen(function* () {
+        const client = yield* apiClient
+
+        yield* ingest(roots(60))
+
+        const first = yield* client.spans.list({ query: {} })
+        const cursor = Option.getOrThrow(first.meta.nextCursor)
+        const second = yield* client.spans.list({ query: { cursor } })
+
+        expect(ids(first.roots)).toEqual(rootIds(59, 10))
+        expect(first.meta).toMatchObject({
+          limit: 50,
+          total: 60,
+          returned: 50,
+          truncated: true,
+          byteBudgetReached: false,
+          treeRevision: 0,
+          evicted: noEvictions
+        })
+        expect(ids(second.roots)).toEqual(rootIds(9, 0))
+        expect(second.meta).toMatchObject({ total: 60, returned: 10, truncated: false, nextCursor: Option.none() })
+      })
+    )
+  )
+
+  it.live("roots that arrive between pages are neither repeated nor inserted into the next page", () =>
+    inSession(
+      Effect.gen(function* () {
+        const client = yield* apiClient
+
+        yield* ingest(roots(5))
+
+        const first = yield* client.spans.list({ query: { limit: 2 } })
+
+        yield* ingest([span({ spanId: "late-1", name: "late" }), span({ spanId: "late-2", name: "late" })])
+
+        const second = yield* client.spans.list({ query: { cursor: Option.getOrThrow(first.meta.nextCursor) } })
+
+        expect(ids(first.roots)).toEqual(["root-4", "root-3"])
+        expect(ids(second.roots)).toEqual(["root-2", "root-1", "root-0"])
+        expect([first.meta.total, second.meta.total]).toEqual([5, 7])
+      })
+    )
+  )
+
+  it.live("past the root cap the oldest roots are evicted and counted, and a cursor still continues behind them", () =>
+    inSession(
+      Effect.gen(function* () {
+        const client = yield* apiClient
+
+        yield* ingest(roots(503))
+
+        const first = yield* client.spans.list({ query: { limit: 2 } })
+
+        yield* ingest([span({ spanId: "late-1", name: "late" }), span({ spanId: "late-2", name: "late" })])
+
+        const second = yield* client.spans.list({
+          query: { limit: 2, cursor: Option.getOrThrow(first.meta.nextCursor) }
+        })
+
+        expect([first.meta.total, first.meta.evicted]).toEqual([500, { roots: 3, children: 0, events: 0 }])
+        expect(ids(second.roots)).toEqual(["root-500", "root-499"])
+        expect(second.meta.evicted).toEqual({ roots: 5, children: 0, events: 0 })
+      })
+    )
+  )
+
+  it.live("a cursor from before a reset is CursorExpired with the new revision", () =>
+    inSession(
+      Effect.gen(function* () {
+        const client = yield* apiClient
+
+        yield* ingest(roots(3))
+
+        const first = yield* client.spans.list({ query: { limit: 1 } })
+
+        yield* SpanStore.use((store) => store.reset)
+
+        const error = yield* client.spans
+          .list({ query: { cursor: Option.getOrThrow(first.meta.nextCursor) } })
+          .pipe(Effect.flip)
+
+        expect(error).toEqual(new CursorExpired({ treeRevision: 1, reason: "TreeCleared" }))
+      })
+    )
+  )
+
+  it.live("a cursor whose root became a child is CursorExpired, since continuing could skip a root", () =>
+    inSession(
+      Effect.gen(function* () {
+        const client = yield* apiClient
+
+        yield* ingest(roots(3))
+
+        const first = yield* client.spans.list({ query: { limit: 1 } })
+
+        yield* ingest([
+          span({ spanId: "root-2", name: "root-2", parent: someParent(spanJson({ spanId: "root-0", name: "root-0" })) })
+        ])
+
+        const error = yield* client.spans
+          .list({ query: { cursor: Option.getOrThrow(first.meta.nextCursor) } })
+          .pipe(Effect.flip)
+
+        expect(error).toEqual(new CursorExpired({ treeRevision: 0, reason: "RootsChanged" }))
+      })
+    )
+  )
+
+  it.live("a cursor is CursorExpired when a root behind it became a child, since continuing would skip it", () =>
+    inSession(
+      Effect.gen(function* () {
+        const client = yield* apiClient
+
+        yield* ingest(roots(5))
+
+        const first = yield* client.spans.list({ query: { limit: 2 } })
+
+        yield* ingest([
+          span({ spanId: "root-1", name: "root-1", parent: someParent(spanJson({ spanId: "root-4", name: "root-4" })) })
+        ])
+
+        const error = yield* client.spans
+          .list({ query: { cursor: Option.getOrThrow(first.meta.nextCursor) } })
+          .pipe(Effect.flip)
+
+        expect(ids(first.roots)).toEqual(["root-4", "root-3"])
+        expect(error).toEqual(new CursorExpired({ treeRevision: 0, reason: "RootsChanged" }))
+      })
+    )
+  )
+
+  it.live("clientId keeps the roots one client reported", () =>
+    inSession(
+      Effect.gen(function* () {
+        const client = yield* apiClient
+
+        yield* ingest(roots(2), ClientId.make(1))
+        yield* ingest([span({ spanId: "other", name: "other" })], ClientId.make(2))
+
+        const page = yield* client.spans.list({ query: { clientId: ClientId.make(2) } })
+
+        expect(ids(page.roots)).toEqual(["other"])
+        expect(page.roots[0]?.clientId).toBe(ClientId.make(2))
+        expect(page.meta).toMatchObject({ total: 1, returned: 1, truncated: false })
+      })
+    )
+  )
+
+  it.live("a long name is clipped and counted, and the encoded list stops at the byte budget with a cursor", () =>
+    inSession(
+      Effect.gen(function* () {
+        const client = yield* apiClient
+        const credentials = yield* sessionCredentials
+
+        yield* ingest(roots(500, "n".repeat(2000)))
+
+        const page = yield* client.spans.list({ query: { limit: 500 } })
+        const raw = yield* request("GET", "/api/spans?limit=500", credentials)
+
+        expect(page.roots[0]?.name).toBe(`${"n".repeat(1024)}…`)
+        expect(page.meta.byteBudgetReached).toBe(true)
+        expect(page.meta.truncated).toBe(true)
+        expect(page.meta.returned).toBeLessThan(500)
+        expect(page.meta.clippedValues).toBe(page.meta.returned)
+        expect(Option.isSome(page.meta.nextCursor)).toBe(true)
+        expect(raw.body.length).toBeLessThan(ResponseByteBudget + 1024)
+      })
+    )
+  )
+
+  it.live("a name clipped next to an emoji keeps the whole emoji out rather than half of it", () =>
+    inSession(
+      Effect.gen(function* () {
+        const client = yield* apiClient
+
+        yield* ingest([span({ spanId: "emoji", name: `${"a".repeat(1023)}😀tail` })])
+
+        const page = yield* client.spans.list({ query: {} })
+        const name = page.roots[0]?.name ?? ""
+
+        expect(name).toBe(`${"a".repeat(1023)}…`)
+        expect(name.isWellFormed()).toBe(true)
+        expect(page.meta.clippedValues).toBe(1)
+      })
+    )
+  )
+})
+
+describe("GET /api/spans/{spanId}", () => {
+  it.live("an unknown span is SpanNotRetained", () =>
+    inSession(
+      Effect.gen(function* () {
+        const client = yield* apiClient
+        const error = yield* client.spans.get({ params: { spanId: "missing" }, query: {} }).pipe(Effect.flip)
+
+        expect(error).toEqual(new SpanNotRetained({ spanId: "missing", treeRevision: 0 }))
+      })
+    )
+  )
+
+  it.live("returns the span, its newest children and events within their limits, each list with its meta", () =>
+    inSession(
+      Effect.gen(function* () {
+        const client = yield* apiClient
+        const rootJson = spanJson({ spanId: "root", name: "checkout", attributes: `[["user","ada"]]` })
+
+        yield* ingest([
+          span({ spanId: "root", name: "checkout", attributes: `[["user","ada"]]` }),
+          ...Array.makeBy(3, (index) =>
+            span({
+              spanId: `child-${index}`,
+              name: `step-${index}`,
+              parent: someParent(rootJson),
+              status: succeededBetween("1000", `${2000 + index}`)
+            })
+          ),
+          ...Array.makeBy(5, (index) => spanEvent("root", `event-${index}`, `${1100 + index}`))
+        ])
+
+        const detail = yield* client.spans.get({ params: { spanId: "root" }, query: { childLimit: 2, eventLimit: 3 } })
+
+        expect(detail.span).toMatchObject({ spanId: "root", name: "checkout", childCount: 3, eventCount: 5 })
+        expect(detail.span.parentId).toEqual(Option.none())
+        expect(detail.attributes.items).toEqual([{ key: "user", value: "ada" }])
+        expect(ids(detail.children.items)).toEqual(["child-2", "child-1"])
+        expect(detail.children.items[0]?.state).toEqual(
+          SpanState.cases.Ended.make({ startTime: 1000n, endTime: 2002n, failed: false })
+        )
+        expect(detail.children.meta).toEqual({
+          limit: 2,
+          total: 3,
+          returned: 2,
+          truncated: true,
+          byteBudgetReached: false,
+          clippedValues: 0
+        })
+        expect(Array.map(detail.events.items, ({ name }) => name)).toEqual(["event-2", "event-3", "event-4"])
+        expect(detail.events.items[0]?.attributes).toEqual([{ key: "effect.logLevel", value: "INFO" }])
+        expect(detail.events.meta).toMatchObject({ limit: 3, total: 5, returned: 3, truncated: true })
+        expect(detail.meta).toEqual({ treeRevision: 0, evicted: noEvictions, clippedValues: 0 })
+      })
+    )
+  )
+
+  it.live("a failed span lists its errors by name and message", () =>
+    inSession(
+      Effect.gen(function* () {
+        const client = yield* apiClient
+
+        yield* ingest([span({ spanId: "pay", name: "pay", status: failedBetween("1000", "3000", "card declined") })])
+
+        const detail = yield* client.spans.get({ params: { spanId: "pay" }, query: {} })
+
+        expect(detail.span.state).toEqual(
+          SpanState.cases.Ended.make({ startTime: 1000n, endTime: 3000n, failed: true })
+        )
+        expect(detail.errors.items).toEqual([{ name: "Error", message: "card declined" }])
+        expect(detail.errors.meta).toMatchObject({ total: 1, returned: 1, truncated: false })
+      })
+    )
+  )
+})

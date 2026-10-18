@@ -1,0 +1,12 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "jsPlugins": [
+    {
+      "name": "efftui",
+      "specifier": "./efftui/index.ts"
+    }
+  ],
+  "rules": {
+    "efftui/no-raw-timers": "error"
+  }
+}

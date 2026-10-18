@@ -1,0 +1,259 @@
+import {
+  Array,
+  Crypto,
+  Effect,
+  FileSystem,
+  Option,
+  Path,
+  type PlatformError,
+  Result,
+  Schema,
+  Stream,
+  String
+} from "effect"
+import { Hex } from "effect/encoding"
+import { HttpClient, HttpClientResponse } from "effect/http"
+import { ChildProcess, ChildProcessSpawner } from "effect/process"
+
+import { CommandFailed } from "@efftui/release/error.ts"
+import { run } from "@efftui/release/process.ts"
+
+import { ChecksumMismatch, DownloadFailed } from "./error.ts"
+import { Commit } from "./schema.ts"
+
+export type Digest = { readonly algorithm: "SHA-256" | "SHA-512"; readonly hex: string }
+
+export type FileBytes = { readonly path: string; readonly bytes: Uint8Array }
+
+export type TreeEntry = { readonly type: string; readonly name: string; readonly object: string }
+
+const git = (directory: string, args: Array.NonEmptyReadonlyArray<string>) =>
+  run(ChildProcess.make("git", ["--git-dir", `${directory}/.git`, "--work-tree", directory, ...args]), `git ${args[0]}`)
+
+const bare = (repository: string, args: Array.NonEmptyReadonlyArray<string>) =>
+  run(ChildProcess.make("git", ["--git-dir", repository, ...args]), `git ${args[0]}`)
+
+const slug = (url: string) => url.replace(/^https?:\/\//, "").replace(/[^A-Za-z0-9.-]+/g, "_")
+
+const isCacheOf = Effect.fnUntraced(
+  function* (repository: string, url: string) {
+    const [isBare, origin] = yield* Effect.all([
+      bare(repository, ["rev-parse", "--is-bare-repository"]),
+      bare(repository, ["config", "--get", "remote.origin.url"])
+    ])
+
+    return String.trim(isBare) === "true" && String.trim(origin) === url
+  },
+  Effect.catchTag("Release.CommandFailed", () => Effect.succeed(false))
+)
+
+const createCache = Effect.fnUntraced(function* (repository: string, url: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const parent = path.dirname(repository)
+
+  yield* fs.remove(repository, { recursive: true, force: true })
+  yield* fs.makeDirectory(parent, { recursive: true })
+
+  const workspace = yield* fs.makeTempDirectoryScoped({ directory: parent, prefix: ".creating-" })
+  const staging = path.join(workspace, "git")
+
+  yield* bare(staging, ["init", "-q", "--bare"])
+  yield* bare(staging, ["remote", "add", "origin", url])
+  yield* fs
+    .rename(staging, repository)
+    .pipe(
+      Effect.catchTag("PlatformError", (error) =>
+        Effect.flatMap(isCacheOf(repository, url), (ready) => (ready ? Effect.void : Effect.fail(error)))
+      )
+    )
+}, Effect.scoped)
+
+/**
+ * Fetches `ref` (a commit, an annotated tag object or a ref name) of `url` into a cached bare repository without its
+ * trees and blobs, and returns the commit it names. Git fetches each object it later reads and verifies it against its
+ * hash, so reads stay pinned to the commit.
+ */
+export const fetchCommit = Effect.fn("BunThirdParty.fetchCommit")(function* (cache: string, url: string, ref: string) {
+  const path = yield* Path.Path
+  const repository = path.join(cache, "git", slug(url))
+  const pinned = Schema.is(Commit)(ref)
+
+  yield* Effect.annotateCurrentSpan({ url, ref })
+
+  if (!(yield* isCacheOf(repository, url))) yield* createCache(repository, url)
+
+  const peel = (object: string) =>
+    bare(repository, ["rev-parse", "--verify", "-q", `${object}^{commit}`]).pipe(Effect.map(String.trim))
+
+  const present = pinned ? yield* Effect.option(peel(ref)) : Option.none()
+
+  if (Option.isSome(present)) return present.value
+
+  yield* bare(repository, ["fetch", "-q", "--depth", "1", "--filter=tree:0", "origin", ref])
+
+  const fetched = String.trim(yield* bare(repository, ["rev-parse", "FETCH_HEAD"]))
+
+  if (pinned && fetched !== ref) {
+    return yield* new ChecksumMismatch({ source: `${url}@${ref}`, expected: ref, actual: fetched })
+  }
+
+  return yield* peel("FETCH_HEAD")
+})
+
+const repositoryOf = Effect.fnUntraced(function* (cache: string, url: string) {
+  const path = yield* Path.Path
+
+  return path.join(cache, "git", slug(url))
+})
+
+/** The entries of `directory` (the repository root when empty) at `commit` of a repository fetched with `fetchCommit`. */
+export const listTree = Effect.fn("BunThirdParty.listTree")(function* (
+  cache: string,
+  url: string,
+  commit: string,
+  directory: string
+) {
+  const repository = yield* repositoryOf(cache, url)
+  const listing = yield* bare(repository, ["ls-tree", directory === "" ? commit : `${commit}:${directory}`])
+
+  return Array.filterMap(String.split(String.trimEnd(listing), "\n"), (line) => {
+    const [meta, name = ""] = String.split(line, "\t")
+    const [, type = "", object = ""] = String.split(meta, " ")
+
+    return name === "" ? Result.failVoid : Result.succeed<TreeEntry>({ type, name, object })
+  })
+})
+
+const catFileFailed = (cause: PlatformError.PlatformError) =>
+  new CommandFailed({ command: "git cat-file", detail: cause.message, cause })
+
+const blob = Effect.fnUntraced(function* (repository: string, object: string) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
+  const handle = yield* spawner
+    .spawn(ChildProcess.make("git", ["--git-dir", repository, "cat-file", "blob", object]))
+    .pipe(Effect.mapError(catFileFailed))
+
+  const [bytes, stderr, exitCode] = yield* Effect.all(
+    [Stream.mkUint8Array(handle.stdout), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
+    { concurrency: "unbounded" }
+  ).pipe(Effect.mapError(catFileFailed))
+
+  return exitCode === 0
+    ? bytes
+    : yield* new CommandFailed({ command: "git cat-file", detail: `${object}: ${String.trim(stderr)}` })
+}, Effect.scoped)
+
+/** The bytes of `paths` at `commit` of a repository fetched with `fetchCommit`. */
+export const readTree = Effect.fn("BunThirdParty.readTree")(function* (
+  cache: string,
+  url: string,
+  commit: string,
+  paths: ReadonlyArray<string>
+) {
+  const repository = yield* repositoryOf(cache, url)
+
+  return yield* Effect.forEach(paths, (file) =>
+    Effect.map(blob(repository, `${commit}:${file}`), (bytes): FileBytes => ({ path: file, bytes }))
+  )
+})
+
+/**
+ * A checkout of `commit` of `url` under `cache`, reused when it is already at that commit and no tracked file differs
+ * from it. With `sparse` directories it holds only those directories (and the files at the root of each parent),
+ * fetching just their blobs.
+ */
+export const checkout = Effect.fn("BunThirdParty.checkout")(function* (
+  cache: string,
+  url: string,
+  commit: string,
+  sparse: ReadonlyArray<string> = []
+) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const partial = Array.isReadonlyArrayNonEmpty(sparse)
+  const directory = path.join(cache, partial ? "sparse" : "checkouts", slug(url))
+
+  yield* Effect.annotateCurrentSpan({ url, commit })
+
+  const head = yield* git(directory, ["rev-parse", "HEAD"]).pipe(
+    Effect.map(String.trim),
+    Effect.catchTag("Release.CommandFailed", () => Effect.succeed(""))
+  )
+
+  const clean =
+    head === commit && String.isEmpty(yield* git(directory, ["status", "--porcelain", "--untracked-files=no"]))
+
+  if (clean) {
+    if (partial) yield* git(directory, ["sparse-checkout", "set", "--cone", ...sparse])
+
+    return directory
+  }
+
+  yield* fs.remove(directory, { recursive: true, force: true })
+  yield* fs.makeDirectory(directory, { recursive: true })
+  yield* git(directory, ["init", "-q"])
+  yield* git(directory, ["remote", "add", "origin", url])
+
+  if (partial) yield* git(directory, ["sparse-checkout", "set", "--cone", ...sparse])
+
+  yield* git(directory, ["fetch", "-q", "--depth", "1", ...(partial ? ["--filter=blob:none"] : []), "origin", commit])
+  yield* git(directory, ["checkout", "-q", "--detach", commit])
+
+  const checkedOut = String.trim(yield* git(directory, ["rev-parse", "HEAD"]))
+
+  if (checkedOut !== commit) {
+    return yield* new ChecksumMismatch({ source: url, expected: commit, actual: checkedOut })
+  }
+
+  return directory
+})
+
+/** Downloads `url` into `file` once, failing unless its bytes match `digest`. */
+export const download = Effect.fn("BunThirdParty.download")(function* (url: string, file: string, digest: Digest) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const crypto = yield* Crypto.Crypto
+  const client = yield* HttpClient.HttpClient
+
+  yield* Effect.annotateCurrentSpan({ url })
+
+  const check = Effect.fnUntraced(function* (bytes: Uint8Array) {
+    const actual = Hex.encode(yield* crypto.digest(digest.algorithm, bytes))
+
+    return actual === digest.hex ? bytes : yield* new ChecksumMismatch({ source: url, expected: digest.hex, actual })
+  })
+
+  if (yield* fs.exists(file)) {
+    const cached = yield* fs.readFile(file)
+
+    yield* check(cached)
+
+    return file
+  }
+
+  const bytes = yield* client.get(url).pipe(
+    Effect.flatMap(HttpClientResponse.filterStatusOk),
+    Effect.flatMap((response) => response.arrayBuffer),
+    Effect.map((buffer) => new Uint8Array(buffer)),
+    Effect.mapError((cause) => new DownloadFailed({ source: url, cause }))
+  )
+
+  yield* check(bytes)
+  yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+  yield* fs.writeFile(`${file}.part`, bytes)
+  yield* fs.rename(`${file}.part`, file)
+
+  return file
+})
+
+/** Extracts `members` of the gzipped tarball `archive` (all of it when empty) into a fresh directory. */
+export const extract = Effect.fnUntraced(function* (archive: string, members: ReadonlyArray<string>) {
+  const fs = yield* FileSystem.FileSystem
+  const directory = yield* fs.makeTempDirectoryScoped()
+
+  yield* run(ChildProcess.make("tar", ["-xzf", archive, "-C", directory, ...members]), "tar")
+
+  return directory
+})

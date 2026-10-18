@@ -1,0 +1,52 @@
+import { Array, Option, Record, Schema } from "effect"
+
+import { clientsRoutes } from "@efftui/clients/routes.ts"
+import { debugRoutes } from "@efftui/debug/routes.ts"
+import { metricsRoutes } from "@efftui/metrics/routes.ts"
+import { tracerRoutes } from "@efftui/tracer/routes.ts"
+import { SurfaceId } from "./surfaces.ts"
+
+export const ViewId = Schema.Literals(["list", "tree", "operations", "heatmap", "waterfall", "flame", "charts"])
+
+export type ViewId = typeof ViewId.Type
+
+export type View = {
+  readonly title: string
+}
+
+export const views = {
+  list: { title: "List" },
+  tree: { title: "Tree" },
+  operations: { title: "Operations" },
+  heatmap: { title: "Heatmap" },
+  waterfall: { title: "Waterfall" },
+  flame: { title: "Flame" },
+  charts: { title: "Charts" }
+} as const satisfies Record.ReadonlyRecord<ViewId, View>
+
+export const surfaceViews = {
+  ...clientsRoutes,
+  ...tracerRoutes,
+  ...metricsRoutes,
+  ...debugRoutes
+} as const satisfies Record.ReadonlyRecord<SurfaceId, Array.NonEmptyReadonlyArray<ViewId>>
+
+export type ViewOf<S extends SurfaceId> = (typeof surfaceViews)[S][number]
+
+export type ShownView = { readonly [S in SurfaceId]: { readonly surface: S; readonly view: ViewOf<S> } }[SurfaceId]
+
+export type CurrentViews = { readonly [S in SurfaceId]: ViewOf<S> }
+
+export const viewsOf = (surface: SurfaceId): Array.NonEmptyReadonlyArray<ViewId> => surfaceViews[surface]
+
+const isCurrentViews = (views: Record.ReadonlyRecord<SurfaceId, ViewId>): views is CurrentViews =>
+  Record.every(views, (view, surface) => Array.contains(viewsOf(surface), view))
+
+export const CurrentViews = Schema.Record(SurfaceId, ViewId).pipe(Schema.refine(isCurrentViews))
+
+export const defaultViews = Schema.decodeSync(CurrentViews)(Record.map(surfaceViews, Array.headNonEmpty))
+
+export const withView = (views: CurrentViews, surface: SurfaceId, view: ViewId): Option.Option<CurrentViews> =>
+  Option.liftPredicate(Record.set(views, surface, view), isCurrentViews)
+
+export const switchesViews = (surface: SurfaceId) => viewsOf(surface).length > 1

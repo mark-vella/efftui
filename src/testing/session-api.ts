@@ -1,0 +1,172 @@
+import {
+  Array,
+  ConfigProvider,
+  Context,
+  Deferred,
+  Effect,
+  FileSystem,
+  Layer,
+  Logger,
+  Option,
+  Predicate,
+  Redacted,
+  Schema,
+  Stream
+} from "effect"
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
+import { HttpApiClient, HttpApiMiddleware } from "effect/http-api"
+import { TestConsole } from "effect/testing"
+
+import { tuiLogFile } from "@efftui/app/logger.ts"
+import { SessionConfig, SessionSettings } from "@efftui/config/SessionConfig.ts"
+import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
+import { DevToolsClients, ServerPort } from "@efftui/devtools/clients.ts"
+import { MetricsPoller } from "@efftui/metrics/poller.ts"
+import { Api, Authorization } from "@efftui/server/Api.ts"
+import { Username } from "@efftui/server/auth.ts"
+import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
+import * as SessionServer from "@efftui/server/SessionServer.ts"
+import { SessionExport } from "@efftui/session/SessionExport.ts"
+import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+
+const collection = Layer.mergeAll(SpanStore.layer, MetricsPoller.layer).pipe(Layer.provideMerge(DevToolsClients.layer))
+
+const writesOver = (services: Layer.Layer<DevToolsClients | SpanStore | MetricsPoller>) =>
+  SessionWrites.layer.pipe(
+    Layer.provideMerge(SessionExport.layer),
+    Layer.provideMerge(services),
+    Layer.provideMerge(
+      Layer.effectContext(SessionConfig.useSync(({ settings }) => Context.make(ServerPort, settings.server.port)))
+    )
+  )
+
+/**
+ * The session API and its shared writes over `services` (by default real DevTools clients, span store and metrics
+ * poller) and `authority` (by default the real debugger authority), configured by `settings` (missing keys take their
+ * defaults, and the DevTools server binds `server.port`) and reading only the environment variables in `environment`.
+ */
+export const sessionApi = (
+  settings: typeof SessionSettings.Encoded,
+  environment: Record<string, string>,
+  services: Layer.Layer<DevToolsClients | SpanStore | MetricsPoller> = collection,
+  authority: Layer.Layer<DebugAuthority> = DebugAuthority.layer
+) =>
+  SessionServer.layer(tuiLogFile).pipe(
+    Layer.provideMerge(Layer.merge(writesOver(services), authority)),
+    Layer.provideMerge(
+      Layer.succeed(
+        SessionConfig,
+        SessionConfig.of({ settings: Schema.decodeSync(SessionSettings)(settings), problem: Option.none() })
+      )
+    ),
+    Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown(environment)))
+  )
+
+type Session = {
+  readonly settings?: typeof SessionSettings.Encoded
+  readonly environment?: Record<string, string>
+  readonly services?: Layer.Layer<DevToolsClients | SpanStore | MetricsPoller>
+  readonly authority?: Layer.Layer<DebugAuthority>
+}
+
+/** Runs `body` inside `sessionApi`, with `XDG_STATE_HOME` a fresh temporary directory unless `environment` sets it. */
+export const inSession = <A, E, R>(body: Effect.Effect<A, E, R>, session: Session = {}) =>
+  FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped({ prefix: "efftui-session-" })).pipe(
+    Effect.flatMap((stateHome) =>
+      body.pipe(
+        Effect.provide(
+          sessionApi(
+            session.settings ?? {},
+            { XDG_STATE_HOME: stateHome, ...session.environment },
+            session.services,
+            session.authority
+          )
+        )
+      )
+    )
+  )
+
+export const apiClientWith = Effect.fnUntraced(function* (password: string) {
+  const session = yield* SessionEndpoint
+
+  return yield* HttpApiClient.make(Api, { baseUrl: session.apiUrl }).pipe(
+    Effect.provide(
+      HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
+        next(HttpClientRequest.basicAuth(request, Username, password))
+      )
+    )
+  )
+}, Effect.provide(FetchHttpClient.layer))
+
+export const apiClient = SessionEndpoint.use(({ password }) => apiClientWith(Redacted.value(password)))
+
+export const basic = (username: string, password: string) => `Basic ${btoa(`${username}:${password}`)}`
+
+export const sessionCredentials = SessionEndpoint.useSync(({ password }) => ({
+  authorization: basic(Username, Redacted.value(password))
+}))
+
+/** Sends `json`, when given, as the raw JSON body. */
+export const request = Effect.fnUntraced(function* (
+  method: "GET" | "OPTIONS" | "POST" | "PUT" | "DELETE",
+  path: string,
+  headers: Record<string, string>,
+  json?: string
+) {
+  const session = yield* SessionEndpoint
+  const base = HttpClientRequest.make(method)(`${session.apiUrl}${path}`, { headers })
+
+  const response = yield* HttpClient.execute(
+    json === undefined ? base : HttpClientRequest.bodyText(base, json, "application/json")
+  )
+
+  const body = yield* response.text
+
+  return { status: response.status, headers: response.headers, body }
+}, Effect.provide(FetchHttpClient.layer))
+
+/** Opens `GET /api/events` with `headers` and drains it in a scoped fiber, returned once the first event arrives. */
+export const openEvents = Effect.fnUntraced(function* (headers: Record<string, string>) {
+  const session = yield* SessionEndpoint
+  const opened = yield* Deferred.make<void>()
+
+  const response = yield* HttpClient.get(`${session.apiUrl}/api/events`, { headers })
+
+  const reading = yield* response.stream.pipe(
+    Stream.runForEach(() => Deferred.succeed(opened, undefined)),
+    Effect.forkScoped
+  )
+
+  yield* Deferred.await(opened)
+
+  return reading
+}, Effect.provide(FetchHttpClient.layer))
+
+/** Waits until the debugger's controller was last seen at `millis`, which a closed lease-bearing response sets. */
+export const lastSeenSettles = (millis: number) =>
+  Effect.yieldNow.pipe(
+    Effect.andThen(DebugAuthority.use((authority) => authority.status)),
+    Effect.repeat({
+      until: ({ controller }) => Option.exists(controller, ({ lastSeen }) => lastSeen.epochMilliseconds === millis)
+    })
+  )
+
+export const sessionLog = Logger.layer([Logger.consoleLogFmt])
+
+const claimWarning = /level=WARN .*message="A TUI claim from a consumer with no open event stream: [^"]+".*/
+
+export const claimWarnings = TestConsole.logLines.pipe(
+  Effect.map(
+    Array.flatMap((line) =>
+      Array.map(
+        Option.toArray(
+          Option.flatMap(Option.liftPredicate(line, Predicate.isString), (text) =>
+            Option.fromNullOr(claimWarning.exec(text))
+          )
+        ),
+        ([matched]) => matched.replace(/fiber=#\d+ /, "")
+      )
+    )
+  )
+)

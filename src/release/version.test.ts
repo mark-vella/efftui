@@ -1,0 +1,255 @@
+import { describe, expect } from "bun:test"
+import { Config, Effect, FileSystem, Layer, Option, Path } from "effect"
+import { ChildProcess } from "effect/process"
+import { TestConsole } from "effect/testing"
+
+import { CommitSha, Git, TagName } from "@efftui/release/git/Git.ts"
+import { GitHub } from "@efftui/release/github/GitHub.ts"
+import { gitRepository } from "@efftui/release/testing/git-repository.ts"
+import { releaseServices } from "@efftui/release/testing/release-services.ts"
+import { testEffect } from "@efftui/testing/effect-test.ts"
+import { CommandFailed } from "@efftui/release/git/error.ts"
+import { DirtyWorktree, NotOnMain, TagExists, TagNotCreated, VersionUnchanged } from "./error.ts"
+import { Version } from "./model.ts"
+import { run } from "./process.ts"
+import { Release } from "./Release.ts"
+
+const it = testEffect(releaseServices)
+
+const manifest = (at: string) => `{
+  "name": "@markvella/efftui",
+  "version": "${at}",
+  "description": "A terminal UI for Effect Dev Tools",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mark-vella/efftui.git"
+  },
+  "homepage": "https://github.com/mark-vella/efftui#readme",
+  "bugs": {
+    "url": "https://github.com/mark-vella/efftui/issues"
+  },
+  "dependencies": {
+    "effect": "catalog:runtime"
+  }
+}
+`
+
+const tag = TagName.make("v9.9.9")
+
+const gitIn = Effect.fnUntraced(function* (directory: string, args: ReadonlyArray<string>) {
+  const env = {
+    PATH: yield* Config.String("PATH"),
+    HOME: directory,
+    XDG_CONFIG_HOME: directory,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_AUTHOR_NAME: "efftui-test",
+    GIT_AUTHOR_EMAIL: "test@efftui.invalid",
+    GIT_COMMITTER_NAME: "efftui-test",
+    GIT_COMMITTER_EMAIL: "test@efftui.invalid"
+  }
+
+  const stdout = yield* run(ChildProcess.make("git", args, { cwd: directory, env, extendEnv: false }), "git")
+
+  return stdout.trim()
+})
+
+const releaseRepository = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const repository = yield* gitRepository
+
+  yield* fs.writeFileString(path.join(repository.directory, "package.json"), manifest("1.0.0"))
+
+  yield* Effect.gen(function* () {
+    const git = yield* Git
+
+    yield* git.commitFile({ file: "package.json", message: "initial" })
+  }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+
+  return repository
+})
+
+const refs = (directory: string) =>
+  Effect.gen(function* () {
+    const git = yield* Git
+
+    return { head: yield* git.headCommit, tag: yield* git.tagCommit(tag) }
+  }).pipe(Effect.provide(Git.layerIsolated(directory)))
+
+const versionIn = (directory: string, input: { readonly version: string; readonly push: boolean }) =>
+  Release.use((release) => release.version({ version: Version.make(input.version), push: input.push })).pipe(
+    Effect.provide(Release.layer(directory).pipe(Layer.provide([Git.layerIsolated(directory), Layer.mock(GitHub)({})])))
+  )
+
+describe("release version", () => {
+  it.live(
+    "bumps, commits and tags locally, and pushes the branch and the tag only when asked",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* releaseRepository
+
+        yield* versionIn(repository.directory, { version: "9.9.9", push: false })
+
+        const local = yield* refs(repository.directory)
+
+        expect(yield* fs.readFileString(path.join(repository.directory, "package.json"))).toBe(manifest("9.9.9"))
+        expect(yield* gitIn(repository.directory, ["log", "-1", "--format=%s"])).toBe("chore(release): v9.9.9")
+        expect(local.tag).toEqual(Option.some(local.head))
+        expect(
+          yield* Effect.gen(function* () {
+            const git = yield* Git
+
+            return yield* git.tagCommit(tag)
+          }).pipe(Effect.provide(Git.layerIsolated(repository.origin)))
+        ).toEqual(Option.none())
+        expect(yield* TestConsole.logLines).toEqual([
+          "Committed chore(release): v9.9.9 and tagged v9.9.9.",
+          "Push to publish: git push --atomic --no-follow-tags origin refs/heads/main:refs/heads/main refs/tags/v9.9.9:refs/tags/v9.9.9"
+        ])
+
+        yield* versionIn(repository.directory, { version: "9.9.9", push: true })
+
+        expect(yield* refs(repository.directory)).toEqual(local)
+        expect(yield* refs(repository.origin)).toEqual(local)
+        expect(yield* gitIn(repository.directory, ["rev-list", "--count", "HEAD"])).toBe("2")
+      }),
+    30_000
+  )
+
+  it.live(
+    "refuses a dirty worktree, a branch other than main, a tag elsewhere and an untagged unchanged version",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* releaseRepository
+        const notes = path.join(repository.directory, "notes.txt")
+
+        yield* fs.writeFileString(notes, "draft\n")
+
+        expect(yield* versionIn(repository.directory, { version: "9.9.9", push: false }).pipe(Effect.flip)).toEqual(
+          new DirtyWorktree()
+        )
+
+        yield* fs.remove(notes)
+        yield* gitIn(repository.directory, ["switch", "--quiet", "-c", "x"])
+
+        expect(yield* versionIn(repository.directory, { version: "9.9.9", push: false }).pipe(Effect.flip)).toEqual(
+          new NotOnMain({ branch: "x" })
+        )
+
+        yield* gitIn(repository.directory, ["switch", "--quiet", "main"])
+        yield* gitIn(repository.directory, ["tag", "v9.9.9"])
+        yield* fs.writeFileString(notes, "more\n")
+        yield* gitIn(repository.directory, ["add", "notes.txt"])
+        yield* gitIn(repository.directory, ["commit", "--quiet", "-m", "notes"])
+
+        expect(yield* versionIn(repository.directory, { version: "9.9.9", push: false }).pipe(Effect.flip)).toEqual(
+          new TagExists({ tag: "v9.9.9" })
+        )
+        expect(yield* versionIn(repository.directory, { version: "1.0.0", push: false }).pipe(Effect.flip)).toEqual(
+          new VersionUnchanged({ version: "1.0.0" })
+        )
+        expect(yield* fs.readFileString(path.join(repository.directory, "package.json"))).toBe(manifest("1.0.0"))
+      }),
+    30_000
+  )
+
+  it.live(
+    "a rejected commit leaves package.json, the index and the history as they were",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* releaseRepository
+        const hook = path.join(repository.directory, ".git", "hooks", "pre-commit")
+
+        yield* fs.makeDirectory(path.dirname(hook), { recursive: true })
+        yield* fs.writeFileString(hook, "#!/bin/sh\nexit 1\n")
+        yield* fs.chmod(hook, 0o755)
+
+        const error = yield* versionIn(repository.directory, { version: "9.9.9", push: false }).pipe(Effect.flip)
+
+        expect(error).toBeInstanceOf(CommandFailed)
+        expect(error).toMatchObject({ operation: "commitFile" })
+        expect(yield* fs.readFileString(path.join(repository.directory, "package.json"))).toBe(manifest("1.0.0"))
+        expect(yield* gitIn(repository.directory, ["status", "--porcelain"])).toBe("")
+        expect(yield* gitIn(repository.directory, ["rev-list", "--count", "HEAD"])).toBe("1")
+        expect(yield* gitIn(repository.directory, ["tag", "--list"])).toBe("")
+
+        yield* fs.remove(hook)
+        yield* versionIn(repository.directory, { version: "9.9.9", push: false })
+
+        expect(yield* fs.readFileString(path.join(repository.directory, "package.json"))).toBe(manifest("9.9.9"))
+        expect(yield* gitIn(repository.directory, ["log", "-1", "--format=%s"])).toBe("chore(release): v9.9.9")
+      }),
+    30_000
+  )
+
+  it.live(
+    "when undoing a rejected commit also fails, the commit failure still surfaces and the undo failure is reported",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* releaseRepository
+        const hook = path.join(repository.directory, ".git", "hooks", "pre-commit")
+
+        yield* fs.makeDirectory(path.dirname(hook), { recursive: true })
+        yield* fs.writeFileString(hook, "#!/bin/sh\nrm package.json\nmkdir package.json\nexit 1\n")
+        yield* fs.chmod(hook, 0o755)
+
+        const error = yield* versionIn(repository.directory, { version: "9.9.9", push: false }).pipe(Effect.flip)
+
+        expect(error).toBeInstanceOf(CommandFailed)
+        expect(error).toMatchObject({ operation: "commitFile" })
+        expect(yield* TestConsole.errorLines).toEqual([
+          `The commit failed and the package.json bump could not be undone (BadResource: FileSystem.writeFile (${path.join(repository.directory, "package.json")})); check git status before running release version again.`
+        ])
+        expect(yield* gitIn(repository.directory, ["rev-list", "--count", "HEAD"])).toBe("1")
+      }),
+    30_000
+  )
+
+  it.live(
+    "when tagging fails after the commit, says so, and a rerun tags that commit instead of committing again",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* releaseRepository
+        const lock = path.join(repository.directory, ".git", "refs", "tags", "v9.9.9.lock")
+
+        yield* fs.makeDirectory(path.dirname(lock), { recursive: true })
+        yield* fs.writeFileString(lock, "")
+
+        const error = yield* versionIn(repository.directory, { version: "9.9.9", push: false }).pipe(Effect.flip)
+        const releaseCommit = CommitSha.make(yield* gitIn(repository.directory, ["rev-parse", "HEAD"]))
+
+        expect(error).toBeInstanceOf(TagNotCreated)
+        expect(error).toMatchObject({ tag: "v9.9.9", commit: releaseCommit })
+        expect(yield* gitIn(repository.directory, ["status", "--porcelain"])).toBe("")
+        expect(yield* gitIn(repository.directory, ["log", "-1", "--format=%s"])).toBe("chore(release): v9.9.9")
+        expect(yield* gitIn(repository.directory, ["tag", "--list"])).toBe("")
+
+        yield* fs.remove(lock)
+        yield* versionIn(repository.directory, { version: "9.9.9", push: false })
+
+        const local = yield* refs(repository.directory)
+
+        expect(yield* TestConsole.logLines).toEqual([
+          `Tagged the existing release commit ${releaseCommit} as v9.9.9.`,
+          "Push to publish: git push --atomic --no-follow-tags origin refs/heads/main:refs/heads/main refs/tags/v9.9.9:refs/tags/v9.9.9"
+        ])
+        expect(local.tag).toEqual(Option.some(local.head))
+        expect(local.head).toBe(releaseCommit)
+        expect(yield* gitIn(repository.directory, ["rev-list", "--count", "HEAD"])).toBe("2")
+        expect(yield* fs.readFileString(path.join(repository.directory, "package.json"))).toBe(manifest("9.9.9"))
+      }),
+    30_000
+  )
+})

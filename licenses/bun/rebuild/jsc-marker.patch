@@ -1,0 +1,13 @@
+diff --git i/Source/JavaScriptCore/runtime/FunctionPrototype.cpp w/Source/JavaScriptCore/runtime/FunctionPrototype.cpp
+index 95fe6fc4f..14e3e88fa 100644
+--- i/Source/JavaScriptCore/runtime/FunctionPrototype.cpp
++++ w/Source/JavaScriptCore/runtime/FunctionPrototype.cpp
+@@ -92,7 +92,7 @@ JSC_DEFINE_HOST_FUNCTION(functionProtoFuncToString, (JSGlobalObject* globalObjec
+     if (thisValue.inherits<InternalFunction>()) {
+         InternalFunction* function = uncheckedDowncast<InternalFunction>(thisValue);
+         Integrity::auditStructureID(function->structureID());
+-        RELEASE_AND_RETURN(scope, JSValue::encode(jsMakeNontrivialString(globalObject, "function "_s, function->name(), "() { [native code] }"_s)));
++        RELEASE_AND_RETURN(scope, JSValue::encode(jsMakeNontrivialString(globalObject, "function "_s, function->name(), "() { [native code; relinked JSC] }"_s)));
+     }
+ 
+     if (thisValue.isObject()) {

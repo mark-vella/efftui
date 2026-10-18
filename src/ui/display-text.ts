@@ -1,0 +1,230 @@
+import { Array, Number, Option, Result, Schema, String } from "effect"
+
+const maxLength = 512
+
+const unprintable = /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu
+
+/**
+ * Text that is safe to write to the terminal: one line, no control characters or bidirectional formatting characters,
+ * at most 512 characters.
+ */
+export const DisplayText = Schema.String.check(
+  Schema.isMaxLength(maxLength),
+  Schema.isPattern(/^[^\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]*$/u)
+).pipe(Schema.brand("DisplayText"))
+
+export type DisplayText = typeof DisplayText.Type
+
+const printable = String.replaceAll(unprintable, " ")
+
+/**
+ * `text` cut to 512 characters, with every control character, line or paragraph separator and bidirectional formatting
+ * character turned into a space.
+ */
+export const displayText = (text: string): DisplayText => DisplayText.make(printable(String.takeLeft(text, maxLength)))
+
+/** `count` and `noun`, with an `s` on the noun unless `count` is 1. */
+export const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`
+
+const ellipsis = "…"
+
+const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" })
+
+export const cellWidth = (text: string) => Bun.stringWidth(text)
+
+const charactersOf = (text: string) => Array.map(Array.fromIterable(graphemes.segment(text)), ({ segment }) => segment)
+
+const joined = (characters: ReadonlyArray<string>) => Array.join(characters, "")
+
+const fittingCount = (characters: ReadonlyArray<string>, cells: number) =>
+  Array.filter(
+    Array.drop(
+      Array.scan(characters, 0, (sum, character) => sum + cellWidth(character)),
+      1
+    ),
+    (used) => used <= cells
+  ).length
+
+const fittingStart = (characters: ReadonlyArray<string>, cells: number) =>
+  joined(Array.take(characters, fittingCount(characters, cells)))
+
+const fittingEnd = (characters: ReadonlyArray<string>, cells: number) =>
+  joined(Array.takeRight(characters, fittingCount(Array.reverse(characters), cells)))
+
+export const takeCells = (text: string, cells: number) => fittingStart(charactersOf(text), cells)
+
+const labelLength = 128
+
+const fittingLength = (characters: ReadonlyArray<string>, length: number) =>
+  Array.filter(
+    Array.drop(
+      Array.scan(characters, 0, (sum, character) => sum + character.length),
+      1
+    ),
+    (used) => used <= length
+  ).length
+
+/**
+ * `label` as `displayText` shows it, but at most 128 characters: a longer label keeps the whole characters that fit
+ * before an ellipsis.
+ */
+export const labelText = (label: string): DisplayText => {
+  const shown = printable(String.takeLeft(label, labelLength + 1))
+
+  if (label.length <= labelLength) return DisplayText.make(shown)
+
+  const characters = Array.dropRight(charactersOf(shown), 1)
+
+  return DisplayText.make(`${joined(Array.take(characters, fittingLength(characters, labelLength - 1)))}${ellipsis}`)
+}
+
+const cut = (text: string, cells: number, kept: (characters: ReadonlyArray<string>, room: number) => string) => {
+  if (cellWidth(text) <= cells) return text
+
+  return cells < 1 ? "" : kept(charactersOf(text), cells - 1)
+}
+
+export const endEllipsis = (text: string, cells: number) =>
+  cut(text, cells, (characters, room) => `${fittingStart(characters, room)}${ellipsis}`)
+
+export const startEllipsis = (text: string, cells: number) =>
+  cut(text, cells, (characters, room) => `${ellipsis}${fittingEnd(characters, room)}`)
+
+export const midEllipsis = (text: string, cells: number) =>
+  cut(text, cells, (characters, room) => {
+    const front = fittingStart(characters, Number.round(room / 2, 0))
+
+    return `${front}${ellipsis}${fittingEnd(characters, room - cellWidth(front))}`
+  })
+
+const blank = /^\s+$/u
+
+const dots = /^·+$/u
+
+const fits = (text: string, cells: number) => text.length <= maxLength && cellWidth(text) <= cells
+
+const segmentFollows = (text: string) => String.startsWith("·")(String.trimStart(text))
+
+type Cut = { readonly kept: string; readonly beforeSegment: boolean }
+
+const wholeCharactersWithinReach = (text: string) => {
+  const reach = String.takeLeft(text, maxLength + 1)
+  const characters = charactersOf(reach)
+
+  return reach.length === text.length ? characters : Array.dropRight(characters, 1)
+}
+
+const cutsOf = (text: string): ReadonlyArray<Cut> => {
+  const characters = wholeCharactersWithinReach(text)
+
+  if (!Array.isReadonlyArrayNonEmpty(characters)) return []
+
+  const runs = Array.map(
+    Array.groupWith(characters, (one, other) => blank.test(one) === blank.test(other)),
+    joined
+  )
+
+  const prefixes = Array.drop(
+    Array.scan(runs, "", (prefix, run) => `${prefix}${run}`),
+    1
+  )
+
+  const segmentBeyond = segmentFollows(String.slice(joined(characters).length)(text))
+
+  return Array.filterMap(Array.zip(runs, prefixes), ([run, kept], index) =>
+    blank.test(run) || dots.test(run) || index + 1 >= runs.length
+      ? Result.failVoid
+      : Result.succeed({
+          kept,
+          beforeSegment: Option.match(Array.get(runs, index + 2), {
+            onNone: () => segmentBeyond,
+            onSome: String.startsWith("·")
+          })
+        })
+  )
+}
+
+const longestFitting = (cuts: ReadonlyArray<Cut>, cells: number) =>
+  Array.findLast(cuts, ({ kept }) => fits(`${kept} ${ellipsis}`, cells))
+
+export const tokenEllipsis = (text: string, cells: number): DisplayText => {
+  const shown = printable(text)
+
+  if (fits(shown, cells)) return DisplayText.make(shown)
+
+  if (cells < 1) return displayText("")
+
+  const cuts = cutsOf(shown)
+
+  const kept = Option.orElse(
+    longestFitting(
+      Array.filter(cuts, ({ beforeSegment }) => beforeSegment),
+      cells
+    ),
+    () => longestFitting(cuts, cells)
+  )
+
+  return displayText(Option.match(kept, { onNone: () => ellipsis, onSome: (cut) => `${cut.kept} ${ellipsis}` }))
+}
+
+export const padEndToCells = (text: string, cells: number) =>
+  `${text}${" ".repeat(Number.max(cells - cellWidth(text), 0))}`
+
+export const padStartToCells = (text: string, cells: number) =>
+  `${" ".repeat(Number.max(cells - cellWidth(text), 0))}${text}`
+
+const lineBreak = /\r\n|[\n\r\u2028\u2029]/
+
+export const firstLine = (text: string) => text.split(lineBreak)[0] ?? ""
+
+const packed = (pieces: ReadonlyArray<string>, cells: number, joiner: string): ReadonlyArray<string> =>
+  Array.reduce(pieces, Array.empty<string>(), (rows, piece) =>
+    Array.match(rows, {
+      onEmpty: () => [piece],
+      onNonEmpty: (some) => {
+        const joined = `${Array.lastNonEmpty(some)}${joiner}${piece}`
+
+        return cellWidth(joined) <= cells ? [...Array.initNonEmpty(some), joined] : [...some, piece]
+      }
+    })
+  )
+
+type Row = { readonly characters: ReadonlyArray<string>; readonly cells: number }
+
+const cellRows = (line: string, cells: number): ReadonlyArray<string> =>
+  Array.map(
+    Array.reduce(charactersOf(printable(line)), Array.of<Row>({ characters: [], cells: 0 }), (rows, character) => {
+      const last = Array.lastNonEmpty(rows)
+      const width = cellWidth(character)
+
+      return last.cells + width <= cells || last.characters.length === 0
+        ? Array.append(Array.initNonEmpty(rows), {
+            characters: [...last.characters, character],
+            cells: last.cells + width
+          })
+        : Array.append(rows, { characters: [character], cells: width })
+    }),
+    (row) => joined(row.characters)
+  )
+
+export const wrapCells = (text: string, cells: number): ReadonlyArray<DisplayText> =>
+  Array.map(
+    Array.flatMap(text.split(lineBreak), (line) => cellRows(line, Number.max(cells, 1))),
+    displayText
+  )
+
+export const wrapPhrases = (phrases: ReadonlyArray<string>, cells: number): ReadonlyArray<DisplayText> => {
+  const width = Number.max(cells, 1)
+
+  const pieces = Array.flatMap(phrases, (phrase): ReadonlyArray<string> => {
+    const shown = printable(phrase)
+
+    return cellWidth(shown) <= width
+      ? [shown]
+      : Array.flatMap(shown.split(" "), (word) => (cellWidth(word) <= width ? [word] : cellRows(word, width)))
+  })
+
+  return Array.map(packed(pieces, width, " "), displayText)
+}
+
+export const wrapWords = (text: string, cells: number): ReadonlyArray<DisplayText> => wrapPhrases([text], cells)

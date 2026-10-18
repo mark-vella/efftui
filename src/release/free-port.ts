@@ -1,0 +1,19 @@
+import { BunHttpServer } from "@effect/platform-bun"
+import { Effect, Predicate } from "effect"
+
+import { PortUnavailable } from "./error.ts"
+
+/** The first port from up to 21 draws of `candidate` that 127.0.0.1 could bind when checked. */
+export const freePort = Effect.fn("Release.freePort")(
+  function* (candidate: Effect.Effect<number>) {
+    const port = yield* candidate
+
+    yield* BunHttpServer.make({ hostname: "127.0.0.1", port }).pipe(
+      Effect.scoped,
+      Effect.catchDefect((cause) => Effect.fail(new PortUnavailable({ port, cause })))
+    )
+
+    return port
+  },
+  Effect.retry({ times: 20, while: Predicate.isTagged("Release.PortUnavailable") })
+)

@@ -1,0 +1,117 @@
+import { BunHttpServer, BunServices } from "@effect/platform-bun"
+import { expect } from "bun:test"
+import { ChildProcessSpawner } from "effect/process"
+import { Context, Effect, FileSystem, Layer, Path, Ref, Schema, Struct } from "effect"
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpRouter, HttpServer, HttpServerResponse } from "effect/http"
+
+import { PollingWritten } from "@efftui/server/Api.ts"
+import { SessionRecord } from "@efftui/server/record.ts"
+import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
+import { runAgentCli } from "@efftui/testing/agent-cli.ts"
+import { testEffect } from "@efftui/testing/effect-test.ts"
+import { freePort } from "@efftui/testing/free-port.ts"
+import { apiClient, inSession } from "@efftui/testing/session-api.ts"
+
+const it = testEffect(BunServices.layer)
+
+for (const bodyKind of ["missingFields", "invalidJson"] as const) {
+  it.live(
+    `an undecodable ${bodyKind} write reply reports uncertainty once while the real session retains the write`,
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const serverHome = yield* fs.makeTempDirectoryScoped()
+        const clientHome = yield* fs.makeTempDirectoryScoped()
+        const port = yield* freePort
+        const writes = yield* Ref.make(0)
+
+        yield* inSession(
+          Effect.gen(function* () {
+            const endpoint = yield* SessionEndpoint
+            const http = yield* HttpClient.HttpClient
+
+            const route = HttpRouter.add(
+              "*",
+              "/*",
+              Effect.fnUntraced(function* (request) {
+                const incoming = HttpClientRequest.make(request.method)(`${endpoint.apiUrl}${request.url}`, {
+                  headers: request.headers
+                })
+
+                const forwarded =
+                  request.method === "PUT"
+                    ? HttpClientRequest.bodyText(incoming, yield* request.text, "application/json")
+                    : incoming
+
+                const response = yield* http.execute(forwarded)
+                const original = yield* response.text
+
+                if (request.method !== "PUT" || request.url !== "/api/metrics/polling") {
+                  return HttpServerResponse.text(original, { status: response.status, headers: response.headers })
+                }
+
+                yield* Ref.update(writes, (count) => count + 1)
+
+                const written = yield* Schema.decodeUnknownEffect(
+                  Schema.fromJsonString(Schema.toCodecJson(PollingWritten))
+                )(original)
+
+                const encoded = yield* Schema.encodeEffect(PollingWritten)(written)
+
+                const body = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
+                  Struct.omit(encoded, ["projection", "instanceId"])
+                )
+
+                return HttpServerResponse.text(bodyKind === "missingFields" ? body : "{", {
+                  status: response.status,
+                  headers: response.headers
+                })
+              })
+            )
+
+            const proxy = yield* Layer.build(
+              HttpRouter.serve(route, { disableLogger: true, disableListenLog: true }).pipe(
+                Layer.provideMerge(BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 }))
+              )
+            )
+
+            const apiUrl = HttpServer.formatAddress(Context.get(proxy, HttpServer.HttpServer).address)
+            const directory = path.join(clientHome, "state", "efftui", "sessions")
+
+            const original = yield* fs
+              .readFileString(path.join(serverHome, "efftui", "sessions", `${port}.json`))
+              .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(SessionRecord))))
+
+            const record = yield* Schema.encodeEffect(Schema.fromJsonString(SessionRecord))({ ...original, apiUrl })
+
+            yield* fs.makeDirectory(directory, { recursive: true })
+            yield* fs.writeFileString(path.join(directory, `${port}.json`), record)
+
+            const cwd = yield* fs.realPath(".")
+
+            const result = yield* runAgentCli(["polling", "--interval", "750", "--port", String(port), "--adopt"], {
+              home: clientHome,
+              cwd
+            })
+
+            const outcome = yield* Schema.decodeUnknownEffect(
+              Schema.fromJsonString(Schema.Struct({ _tag: Schema.String }))
+            )(result.stdout)
+
+            const client = yield* apiClient
+            const current = yield* client.session.session({ query: {} })
+
+            expect(result.exitCode).toBe(ChildProcessSpawner.ExitCode(1))
+            expect(outcome).toHaveProperty("_tag", "Cli.WriteOutcomeUnknown")
+            expect(result.stderr).toContain("response this efftui cannot read")
+            expect(result.stderr).toContain("write may have been applied")
+            expect(current.polling.intervalMillis).toBe(750)
+            expect(yield* Ref.get(writes)).toBe(1)
+          }).pipe(Effect.provide(FetchHttpClient.layer)),
+          { settings: { server: { port } }, environment: { XDG_STATE_HOME: serverHome } }
+        )
+      }),
+    15000
+  )
+}

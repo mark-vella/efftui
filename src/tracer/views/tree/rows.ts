@@ -1,0 +1,59 @@
+import { Array, HashSet, Option } from "effect"
+
+import { cellWidth, displayText, plural, tokenEllipsis, type DisplayText } from "@efftui/ui/display-text.ts"
+import type { Expansion } from "@efftui/tracer/span-text.ts"
+import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+
+export type TracerRow = {
+  readonly spanId: string
+  readonly depth: number
+  readonly label: DisplayText
+  readonly expansion: Expansion
+  readonly status: SpanTree.SpanStatus
+}
+
+const expansionOf = ({ hasChildren, isExpanded }: SpanTree.VisibleSpan): Expansion => {
+  if (!hasChildren) return "leaf"
+
+  return isExpanded ? "expanded" : "collapsed"
+}
+
+const rowOf = (visible: SpanTree.VisibleSpan): TracerRow => ({
+  spanId: visible.node.spanId,
+  depth: visible.depth,
+  label: displayText(SpanTree.label(visible.node)),
+  expansion: expansionOf(visible),
+  status: SpanTree.status(visible.node)
+})
+
+export const tracerRows = (tree: SpanTree.SpanTree, expanded: HashSet.HashSet<string>): ReadonlyArray<TracerRow> =>
+  Array.map(SpanTree.visibleRows(tree, expanded), rowOf)
+
+const summaryForms = (counts: SpanTree.SpanCounts): Array.NonEmptyReadonlyArray<ReadonlyArray<string>> => {
+  const totals = [
+    plural(counts.traces, "trace"),
+    plural(counts.reported, "span"),
+    `${counts.failed} failed`,
+    `${counts.running} running`
+  ]
+
+  const lastSeen = (words: string) => (counts.lastSeen > 0 ? [`${counts.lastSeen} ${words}`] : [])
+
+  return [
+    ["all clients", ...totals, ...lastSeen("last seen running")],
+    ["all clients", ...totals, ...lastSeen("last seen")],
+    [...totals, ...lastSeen("last seen")]
+  ]
+}
+
+export const summaryLine = (counts: SpanTree.SpanCounts, columns: number): DisplayText => {
+  const forms = Array.map(summaryForms(counts), (segments) => Array.join(segments, " · "))
+
+  return Option.match(
+    Array.findFirst(forms, (form) => cellWidth(form) <= columns),
+    {
+      onNone: () => tokenEllipsis(Array.lastNonEmpty(forms), columns),
+      onSome: displayText
+    }
+  )
+}

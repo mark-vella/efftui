@@ -1,0 +1,44 @@
+import { Deferred, Effect, Layer, Stream } from "effect"
+import { DevTools } from "effect/devtools"
+import { Socket } from "effect/socket"
+
+import { DevToolsClients, ServerHost } from "./clients.ts"
+import { ServerStatus } from "./domain.ts"
+
+const SelfName = "efftui"
+
+const tracerConnectingTo = (url: Deferred.Deferred<string>) =>
+  DevTools.layerSocket.pipe(
+    Layer.provide(Socket.layerWebSocket(Deferred.await(url))),
+    Layer.provide(Socket.layerWebSocketConstructorGlobal)
+  )
+
+const announceFirstListen = (url: Deferred.Deferred<string>) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const clients = yield* DevToolsClients
+      const host = yield* ServerHost
+
+      yield* Effect.addFinalizer(() => Deferred.interrupt(url))
+
+      yield* clients.status.pipe(
+        Stream.filter(ServerStatus.$is("Listening")),
+        Stream.take(1),
+        Stream.runForEach(({ port }) => Deferred.succeed(url, `ws://${host}:${port}/?name=${SelfName}`)),
+        Effect.forkScoped
+      )
+    })
+  )
+
+/**
+ * Builds `services` traced by an Effect DevTools client of their own server, named `efftui`, that connects when
+ * the server first listens.
+ */
+export const watchedBySelf = <A, E, R>(services: Layer.Layer<A | DevToolsClients, E, R>) =>
+  Layer.unwrap(
+    Deferred.make<string>().pipe(
+      Effect.map((url) =>
+        announceFirstListen(url).pipe(Layer.provideMerge(services), Layer.provideMerge(tracerConnectingTo(url)))
+      )
+    )
+  )

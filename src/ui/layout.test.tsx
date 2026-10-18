@@ -1,0 +1,268 @@
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import type { TestRendererSetup } from "@opentui/core/testing"
+import { Array, Duration, Effect, Layer, Option, Record } from "effect"
+import { act } from "react"
+
+import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
+import { surfaceOrder, type SurfaceId } from "@efftui/app/surfaces.ts"
+import { AppConfig, DefaultSettings } from "@efftui/config/AppConfig.ts"
+import { ConfigFileIgnored } from "@efftui/config/error.ts"
+import { frameShowing, press, pressLeader, startSession } from "@efftui/testing/app-session.ts"
+import { framedRows } from "@efftui/testing/frames.ts"
+import { attachToPausedSession, populatedApp, showFocused } from "@efftui/testing/populated-app.ts"
+import { span, succeededBetween, reported } from "@efftui/tracer/fixtures.ts"
+import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+
+setDefaultTimeout(Duration.toMillis(Duration.seconds(30)))
+
+const headerRows = 4
+
+const sizes = [
+  { width: 80, height: 12 },
+  { width: 80, height: 24 },
+  { width: 60, height: 20 }
+] as const
+
+const debugSurfaces: ReadonlyArray<SurfaceId> = ["context", "span-stack", "fibers", "breakpoints"]
+
+const paneRows = (setup: TestRendererSetup) =>
+  Array.takeWhile(setup.captureCharFrame().split("\n").slice(headerRows), (row) => /^[┌│└]/.test(row))
+
+const frameEdges = { "┌": "┐", "│": "│", "└": "┘" } as const
+
+const brokenBorders = (setup: TestRendererSetup, width: number) => {
+  const rows = paneRows(setup)
+  const header = setup.captureCharFrame().split("\n").slice(0, headerRows)
+
+  const whole = (row: string) =>
+    row.length === width &&
+    Array.some(Record.toEntries(frameEdges), ([left, right]) => row.startsWith(left) && row.endsWith(right))
+
+  return [
+    ...Array.flatMap(header, (row, index) => (/[┌┐└┘╭╮╰╯│]/.test(row) ? [`header ${index}: ${row}`] : [])),
+    ...(rows[0]?.startsWith("┌") === true ? [] : [`top: ${rows[0]}`]),
+    ...(rows.at(-1)?.startsWith("└") === true ? [] : [`bottom: ${rows.at(-1)}`]),
+    ...Array.flatMap(rows, (row, index) => (whole(row) ? [] : [`row ${index}: ${row}`]))
+  ]
+}
+
+describe.each([...sizes])("at $width x $height", ({ width, height }) => {
+  test.each([...surfaceOrder])("the %s pane keeps its borders whole under the header", async (surface) => {
+    const setup = await startSession(populatedApp("checkout"), { width, height })
+
+    if (Array.contains(debugSurfaces, surface)) await attachToPausedSession(setup)
+
+    await showFocused(setup, surface)
+    await press(setup, "RETURN")
+
+    expect(brokenBorders(setup, width)).toEqual([])
+  })
+})
+
+describe.each([...sizes])("the Tracer's Operations view at $width x $height", ({ width, height }) => {
+  test("keeps its borders whole", async () => {
+    const setup = await startSession(populatedApp("checkout"), { width, height })
+
+    await showFocused(setup, "tracer")
+    await press(setup, "v")
+    await frameShowing(setup, "Operations · by span name")
+
+    expect(brokenBorders(setup, width)).toEqual([])
+  })
+})
+
+describe.each([...sizes])("the Tracer's Heatmap view at $width x $height", ({ width, height }) => {
+  test("keeps its borders whole", async () => {
+    const setup = await startSession(populatedApp("checkout"), { width, height })
+
+    await showFocused(setup, "tracer")
+    await press(setup, "v")
+    await press(setup, "v")
+    await frameShowing(setup, "Heatmap · duration over time")
+
+    expect(brokenBorders(setup, width)).toEqual([])
+  })
+})
+
+describe.each([...sizes])("the Tracer's Flame view at $width x $height", ({ width, height }) => {
+  test("keeps its borders whole", async () => {
+    const setup = await startSession(populatedApp("checkout"), { width, height })
+
+    await showFocused(setup, "tracer")
+    await press(setup, "v", { shift: true })
+    await frameShowing(setup, "┌─ Flame · ")
+
+    expect(brokenBorders(setup, width)).toEqual([])
+  })
+})
+
+describe.each([...sizes])("the Metrics' Charts view at $width x $height", ({ width, height }) => {
+  test("keeps its borders whole", async () => {
+    const setup = await startSession(populatedApp("checkout"), { width, height })
+
+    await showFocused(setup, "metrics")
+    await press(setup, "v")
+    await frameShowing(setup, "┌─ History ─")
+
+    expect(brokenBorders(setup, width)).toEqual([])
+  })
+})
+
+describe("the header above a config problem", () => {
+  const ignoredConfig = new ConfigFileIgnored({
+    file: "/home/me/.config/efftui/config.json",
+    issue: 'Expected lower-case key names; write "R" as "shift+r" at ["keybinds"]["tracer_reset"]',
+    cause: null
+  })
+
+  const withConfigProblem = appLayerWith(
+    Layer.succeed(AppConfig, AppConfig.of({ settings: DefaultSettings, problem: Option.some(ignoredConfig) }))
+  )
+
+  test.each([10, 12, 15])(
+    "at 80 x %d keeps its section row, and puts the Clients details beside the list with every border whole",
+    async (height) => {
+      const setup = await startSession(withConfigProblem, { width: 80, height })
+
+      await frameShowing(setup, "┐┌─ Selected client")
+
+      expect(brokenBorders(setup, 80)).toEqual([])
+      expect(setup.captureCharFrame().split("\n")[1]).toStartWith(
+        "  Clients  Tracer  Metrics  Context  Stack  Fibers  Breakpoints"
+      )
+      expect(paneRows(setup)[0]).toMatch(/^┌─ Clients ─+┐┌─ Selected client ─+┐$/)
+    }
+  )
+
+  test("at 80 x 24 stacks the Clients details five rows high under the list", async () => {
+    const setup = await startSession(withConfigProblem, { width: 80, height: 24 })
+
+    await frameShowing(setup, "Selected client")
+
+    const tops = paneRows(setup).flatMap((row, index) => (row.startsWith("┌") ? [`${index} ${row}`] : []))
+
+    expect(brokenBorders(setup, 80)).toEqual([])
+    expect(tops).toEqual([
+      expect.stringMatching(/^0 ┌─ Clients ─+┐$/),
+      expect.stringMatching(/^11 ┌─ Selected client ─+┐$/)
+    ])
+    expect(paneRows(setup)).toHaveLength(16)
+    expect(setup.captureCharFrame().replace(/\s+/g, " ")).toContain(
+      "Check the file and restart efftui after correcting it."
+    )
+  })
+})
+
+describe("the Waterfall on a short terminal", () => {
+  const twentyTraces = Layer.effectDiscard(
+    SpanStore.use((store) =>
+      Effect.forEach(Array.range(1, 20), (n) =>
+        store.ingest(
+          reported(
+            span({ spanId: `s${n}`, traceId: `t${n}`, name: `span-${n}`, status: succeededBetween("1000", "3501000") })
+          )
+        )
+      )
+    )
+  ).pipe(Layer.provideMerge(appLayerOn(0)))
+
+  const resize = async (setup: TestRendererSetup, height: number) => {
+    await act(async () => setup.resize(80, height))
+
+    for (const _ of Array.range(1, 2)) await act(() => setup.renderOnce())
+  }
+
+  const rowsShown = (setup: TestRendererSetup) => {
+    const title = Option.getOrElse(
+      Option.map(
+        Array.findFirst(setup.captureCharFrame().split("\n"), (row) => row.startsWith("┌─ Waterfall · ")),
+        (row) => row.slice(3).split(" ─")[0] ?? ""
+      ),
+      () => ""
+    )
+
+    return {
+      spans: Array.filter(framedRows(setup, title), (line) => /^· span-\d+ /.test(line)).length,
+      details: framedRows(setup, "Selected span").length
+    }
+  }
+
+  test("from 12 to 28 rows the selected span keeps a line under the rows, growing to six lines before the rows grow", async () => {
+    const setup = await startSession(twentyTraces, { width: 80, height: 16 })
+
+    await pressLeader(setup)
+    await press(setup, "p")
+    await press(setup, "e")
+    await press(setup, "t")
+    await press(setup, "j")
+
+    const shown = []
+
+    for (const height of Array.range(12, 28)) {
+      await resize(setup, height)
+      shown.push({ height, ...rowsShown(setup) })
+    }
+
+    expect(brokenBorders(setup, 80)).toEqual([])
+    expect(shown).toEqual([
+      { height: 12, spans: 0, details: 1 },
+      { height: 13, spans: 0, details: 1 },
+      { height: 14, spans: 1, details: 1 },
+      { height: 15, spans: 2, details: 1 },
+      { height: 16, spans: 3, details: 1 },
+      { height: 17, spans: 3, details: 2 },
+      { height: 18, spans: 3, details: 3 },
+      { height: 19, spans: 3, details: 4 },
+      { height: 20, spans: 3, details: 5 },
+      { height: 21, spans: 3, details: 6 },
+      { height: 22, spans: 4, details: 6 },
+      { height: 23, spans: 5, details: 6 },
+      { height: 24, spans: 6, details: 6 },
+      { height: 25, spans: 7, details: 6 },
+      { height: 26, spans: 8, details: 6 },
+      { height: 27, spans: 9, details: 6 },
+      { height: 28, spans: 10, details: 6 }
+    ])
+  })
+})
+
+describe("the Clients pane", () => {
+  test("at 80 x 24 it shows the DevTools URL to connect an app on one row", async () => {
+    const setup = await startSession(appLayerOn(0), { width: 80, height: 24 })
+
+    await press(setup, "s")
+    await frameShowing(setup, "No clients connected.")
+
+    expect(
+      paneRows(setup)
+        .slice(6, 10)
+        .map((row) =>
+          row
+            .slice(2, -1)
+            .trimEnd()
+            .replace(/(?<=localhost:)\d+/, (port) => "#".repeat(port.length))
+        )
+    ).toEqual([
+      "Name your app with a name parameter on its DevTools URL:",
+      "  DevTools.layer(",
+      '    "ws://localhost:#####/?name=my-app"',
+      "  )"
+    ])
+  })
+})
+
+describe("the debug start hint", () => {
+  test("at 80 x 24 the pane names the attach key and the details below give the whole start hint", async () => {
+    const setup = await startSession(appLayerOn(0), { width: 80, height: 24 })
+
+    await showFocused(setup, "context")
+    await frameShowing(setup, "No debug session.")
+
+    expect([framedRows(setup, "Effect Context")[0], ...framedRows(setup, "Selected service")]).toEqual([
+      "No debug session. Attach with ctrl+x d a.",
+      "No debug session",
+      "Start your program with node --inspect or bun --inspect, then attach.",
+      "Attach · ctrl+x d a"
+    ])
+  })
+})

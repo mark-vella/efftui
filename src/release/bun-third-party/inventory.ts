@@ -1,0 +1,1761 @@
+import {
+  Array,
+  Data,
+  Effect,
+  FileSystem,
+  Match,
+  Option,
+  Order,
+  Path,
+  Predicate,
+  Record,
+  Result,
+  Schema,
+  String
+} from "effect"
+import { Base64, Hex, Toml } from "effect/encoding"
+import { ChildProcess } from "effect/process"
+
+import { sha256 } from "@efftui/release/digest.ts"
+import { run } from "@efftui/release/process.ts"
+import { targets } from "@efftui/release/targets.ts"
+
+import { rulesFor } from "./copyleft.ts"
+import {
+  AmbiguousSource,
+  LicenseTextMissing,
+  UnclassifiedCopyleft,
+  UnclassifiedDependency,
+  UnreadableInput
+} from "./error.ts"
+import { licenceIds } from "./expression.ts"
+import { checkout, type Digest, download, extract, fetchCommit, type FileBytes, listTree, readTree } from "./fetch.ts"
+import { licenceCensus } from "./licences.ts"
+import { type ScannedTree, scanTree } from "./scan.ts"
+import {
+  type BunSources,
+  BunSourcesJson,
+  type Component,
+  type ComponentKind,
+  type CopyleftScan,
+  type TargetId,
+  TargetId as TargetIdSchema
+} from "./schema.ts"
+
+type Text = Data.TaggedEnum<{
+  Shipped: { readonly path: string; readonly bytes: Uint8Array }
+  Referenced: { readonly path: string }
+}>
+
+const Text = Data.taggedEnum<Text>()
+
+type Draft = {
+  readonly name: string
+  readonly kind: ComponentKind
+  readonly version: string
+  readonly source: string
+  readonly license: string
+  readonly targets: ReadonlyArray<TargetId>
+  readonly texts: ReadonlyArray<Text>
+  readonly note: Option.Option<string>
+}
+
+type Part = { readonly drafts: ReadonlyArray<Draft>; readonly trees: ReadonlyArray<ScannedTree> }
+
+export type Inventory = {
+  readonly components: ReadonlyArray<Component>
+  readonly files: ReadonlyArray<{ readonly path: string; readonly bytes: Uint8Array }>
+  readonly identifiers: CopyleftScan["identifiers"]
+  readonly scan: CopyleftScan["trees"]
+}
+
+type Classification = {
+  readonly license: string
+  readonly extra: ReadonlyArray<string>
+  readonly holder: Option.Option<string>
+}
+
+const classify = (license: string, extra: ReadonlyArray<string> = []): Classification => ({
+  license,
+  extra,
+  holder: Option.none()
+})
+
+const dependencyLicenses: Record.ReadonlyRecord<string, Classification> = {
+  boringssl: classify("Apache-2.0", ["third_party/fiat/AUTHORS", "third_party/fiat/LICENSE"]),
+  brotli: classify("MIT"),
+  cares: classify("MIT"),
+  hdrhistogram: classify("BSD-2-Clause OR CC0-1.0"),
+  highway: classify("Apache-2.0 OR BSD-3-Clause"),
+  libarchive: classify("BSD-2-Clause AND BSD-3-Clause AND (CC0-1.0 OR OpenSSL OR Apache-2.0)"),
+  libdeflate: classify("MIT"),
+  "libjpeg-turbo": classify("IJG AND BSD-3-Clause AND Zlib", ["README.ijg"]),
+  libspng: classify("BSD-2-Clause"),
+  libwebp: classify("BSD-3-Clause"),
+  lolhtml: classify("BSD-3-Clause"),
+  lshpack: classify("MIT"),
+  lsqpack: classify("MIT"),
+  lsquic: classify("MIT AND BSD-3-Clause"),
+  mimalloc: classify("MIT"),
+  nodejs: classify("MIT AND BSD-3-Clause"),
+  picohttpparser: {
+    license: "MIT",
+    extra: [],
+    holder: Option.some("2009-2014 Kazuho Oku, Tokuhiro Matsuno, Daisuke Murase, Shigeo Mitsunari")
+  },
+  "rust-argon2": classify("MIT OR Apache-2.0"),
+  sqlite: classify("blessing"),
+  zlib: classify("Zlib"),
+  zstd: classify("BSD-3-Clause OR GPL-2.0-only")
+}
+
+type TreeLicense = {
+  readonly name: string
+  readonly root: string
+  readonly files: ReadonlyArray<string>
+  readonly license: string
+}
+
+const bunTree: ReadonlyArray<TreeLicense> = [
+  { name: "bun-usockets", root: "packages/bun-usockets", files: ["LICENSE"], license: "Apache-2.0" },
+  { name: "bun-uws", root: "packages/bun-uws", files: ["LICENSE"], license: "Apache-2.0" },
+  { name: "clap", root: "src/clap", files: ["LICENSE"], license: "Unlicense" }
+]
+
+const webkitTree: ReadonlyArray<TreeLicense> = [
+  {
+    name: "double-conversion",
+    root: "Source/WTF/wtf/dtoa",
+    files: ["AUTHORS", "COPYING", "LICENSE"],
+    license: "BSD-3-Clause"
+  },
+  { name: "fast_float", root: "Source/WTF/wtf/fast_float", files: ["LICENSE"], license: "Apache-2.0" },
+  { name: "simdutf", root: "Source/WTF/wtf/simdutf", files: ["LICENSE-simdutf.txt"], license: "MIT" },
+  {
+    name: "temporal_rs",
+    root: "Source/JavaScriptCore/runtime/temporal/core",
+    files: ["LICENSE-temporal_rs.txt"],
+    license: "MIT"
+  },
+  {
+    name: "icu4x",
+    root: "Source/JavaScriptCore/runtime/temporal/core",
+    files: ["LICENSE-icu4x.txt"],
+    license: "Unicode-3.0"
+  }
+]
+
+const webkitScanned = ["Source/JavaScriptCore", "Source/WTF", "Source/bmalloc"]
+
+const spdx = {
+  repository: "https://github.com/spdx/license-list-data",
+  tag: "v3.29.0",
+  commit: "31ba1a50e5397e00a304dbadc76531740e89ee48"
+}
+
+const rustLibrary = {
+  repository: "https://github.com/rust-lang/rust",
+  roots: ["std", "panic_abort"],
+  crateLicense: "MIT OR Apache-2.0",
+  std: {
+    name: "rust-std",
+    license: "(MIT OR Apache-2.0) AND Unicode-3.0",
+    texts: [
+      "COPYRIGHT",
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSES/Unicode-3.0.txt",
+      "REUSE.toml",
+      "library/portable-simd/LICENSE-APACHE",
+      "library/portable-simd/LICENSE-MIT",
+      "library/stdarch/LICENSE-APACHE",
+      "library/stdarch/LICENSE-MIT"
+    ],
+    included: [
+      "library/portable-simd/crates/core_simd",
+      "library/portable-simd/crates/std_float",
+      "library/stdarch/crates/core_arch"
+    ]
+  },
+  builtins: {
+    name: "compiler_builtins",
+    root: "library/compiler-builtins",
+    texts: ["LICENSE.txt", "libm/LICENSE.txt"],
+    included: ["library/compiler-builtins/libm"]
+  },
+  backtrace: {
+    name: "backtrace",
+    gitlink: "library/backtrace",
+    repository: "https://github.com/rust-lang/backtrace-rs",
+    license: "MIT OR Apache-2.0",
+    texts: ["LICENSE-APACHE", "LICENSE-MIT"],
+    included: "src"
+  }
+}
+
+const rustCommit = /^commit-hash: ([0-9a-f]{40})$/m
+
+const rustLibraryMetadata = `library="$(rustc --print sysroot)/lib/rustlib/src/rust/library" && exec cargo metadata --manifest-path "$library/Cargo.toml" --locked --offline --config 'source.crates-io.replace-with="vendored"' --config "source.vendored.directory=\\"$library/vendor\\"" --format-version 1 --filter-platform "$1"`
+
+const dockerUser = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`
+
+const rustTriple = {
+  "darwin-arm64": "aarch64-apple-darwin",
+  "linux-arm64": "aarch64-unknown-linux-gnu",
+  "linux-x64": "x86_64-unknown-linux-gnu"
+} as const satisfies Record.ReadonlyRecord<TargetId, string>
+
+const allTargets = Array.map(targets, (target) => target.id)
+
+const linuxTargets = Array.map(
+  Array.filter(targets, (target) => target.os === "linux"),
+  (target) => target.id
+)
+
+const licenseFile = /^(licen[cs]e|copying|copyright|notice|authors|patents|unlicense)([.-].*)?$/i
+
+const evaluateDependencies = `
+import { mkdirSync, writeFileSync } from "node:fs"
+const sdk = "/tmp/MacOSX.sdk"
+mkdirSync(sdk + "/usr/include/sys", { recursive: true })
+writeFileSync(sdk + "/usr/include/sys/syscall.h", "")
+const { resolveConfig } = await import("/work/bun/scripts/build/config.ts")
+const { allDeps } = await import("/work/bun/scripts/build/deps/index.ts")
+const toolchain = {
+  cc: "clang", cxx: "clang++", hostCc: undefined, hostCxx: undefined, clangVersion: "21.0.0", clangResourceDir: "/x",
+  ar: "ar", ranlib: "ranlib", ld: "ld.lld", ld64Lld: "ld64.lld", rustLld: undefined, rustLlvmVersion: undefined,
+  strip: "strip", llvmStrip: "llvm-strip", nm: "nm", dsymutil: "dsymutil", bun: "bun", jsRuntime: "bun",
+  esbuild: "esbuild", ccache: undefined, cmake: "cmake", cargo: "cargo", cargoHome: undefined, rustupHome: undefined,
+  msvcLinker: undefined, rc: undefined, mt: undefined, nasm: undefined
+}
+const result = JSON.parse(process.argv[2]).map(({ target, os, arch }) => {
+  const cfg = resolveConfig(
+    { os, arch, abi: os === "linux" ? "gnu" : undefined, buildType: "Release", webkit: "prebuilt", linuxSysroot: "/", macosSdk: sdk },
+    toolchain
+  )
+  return { target, dependencies: allDeps.filter((dep) => dep.enabled?.(cfg) ?? true).map((dep) => ({ name: dep.name, source: dep.source(cfg) })) }
+})
+console.log(JSON.stringify(result))
+`
+
+const DependencySource = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("github-archive"), repo: Schema.String, commit: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal("prebuilt"), url: Schema.String, identity: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal("in-tree"), path: Schema.String })
+])
+
+type DependencySource = typeof DependencySource.Type
+
+const Evaluated = Schema.fromJsonString(
+  Schema.Array(
+    Schema.Struct({
+      target: TargetIdSchema,
+      dependencies: Schema.Array(Schema.Struct({ name: Schema.String, source: DependencySource }))
+    })
+  )
+)
+
+export type Evaluated = typeof Evaluated.Type
+
+type Dependency = Evaluated[number]["dependencies"][number]
+
+const CargoMetadata = Schema.fromJsonString(
+  Schema.Struct({
+    packages: Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        name: Schema.String,
+        version: Schema.String,
+        license: Schema.NullOr(Schema.String),
+        source: Schema.NullOr(Schema.String),
+        manifest_path: Schema.String,
+        authors: Schema.Array(Schema.String)
+      })
+    ),
+    resolve: Schema.Struct({
+      nodes: Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          deps: Schema.Array(
+            Schema.Struct({
+              pkg: Schema.String,
+              dep_kinds: Schema.Array(Schema.Struct({ kind: Schema.NullOr(Schema.String) }))
+            })
+          )
+        })
+      )
+    })
+  })
+)
+
+const CargoLock = Schema.Struct({
+  package: Schema.Array(
+    Schema.Struct({ name: Schema.String, version: Schema.String, checksum: Schema.optionalKey(Schema.String) })
+  )
+})
+
+const RustToolchain = Schema.Struct({ toolchain: Schema.Struct({ channel: Schema.String }) })
+
+const NpmManifest = Schema.Struct({ dependencies: Schema.Record(Schema.String, Schema.String) })
+
+const LockedPackage = Schema.Tuple([
+  Schema.String,
+  Schema.Literal(""),
+  Schema.Struct({
+    dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    optionalDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String))
+  }),
+  Schema.String
+])
+
+type LockedPackage = typeof LockedPackage.Type
+
+const BunLock = Schema.Struct({ packages: Schema.Record(Schema.String, LockedPackage) })
+
+const Person = Schema.Union([Schema.String, Schema.Struct({ name: Schema.String })])
+
+const PackageJson = Schema.Struct({
+  license: Schema.optionalKey(Schema.Union([Schema.String, Schema.Struct({ type: Schema.String })])),
+  author: Schema.optionalKey(Person)
+})
+
+const parsers = { json: JSON.parse, jsonc: Bun.JSONC.parse, toml: Toml.parse }
+
+const decodeText = Effect.fnUntraced(function* <S extends Schema.Top>(
+  schema: S & Schema.Decoder<S["Type"]>,
+  text: string,
+  input: string,
+  format: keyof typeof parsers
+) {
+  const parsed = yield* Effect.try({
+    try: () => parsers[format](text),
+    catch: (cause) => new UnreadableInput({ input, cause })
+  })
+
+  return yield* Schema.decodeUnknownEffect(schema)(parsed).pipe(
+    Effect.mapError((cause) => new UnreadableInput({ input, cause }))
+  )
+})
+
+const decodeFile = Effect.fnUntraced(function* <S extends Schema.Top>(
+  schema: S & Schema.Decoder<S["Type"]>,
+  file: string,
+  format: keyof typeof parsers
+) {
+  const fs = yield* FileSystem.FileSystem
+  const text = yield* fs.readFileString(file)
+
+  return yield* decodeText(schema, text, file, format)
+})
+
+const targetsOf = <A>(entries: ReadonlyArray<readonly [TargetId, A]>, key: (a: A) => string) =>
+  Array.map(
+    Record.values(Array.groupBy(entries, ([, value]) => key(value))),
+    (group) =>
+      [group[0][1], Array.filter(allTargets, (target) => Array.some(group, ([entry]) => entry === target))] as const
+  )
+
+const githubTree = (repository: string, commit: string, root: string) =>
+  `${repository}/tree/${commit}${root === "" ? "" : `/${root}`}`
+
+const spdxTexts = Effect.fnUntraced(function* (cache: string, component: string, expression: string, holder: string) {
+  const commit = yield* fetchCommit(cache, spdx.repository, spdx.commit)
+
+  const ids = yield* Option.match(licenceIds(expression), {
+    onNone: () =>
+      Effect.fail(
+        new LicenseTextMissing({ component, detail: `unreadable SPDX expression ${JSON.stringify(expression)}` })
+      ),
+    onSome: (tokens) => Effect.succeed(Array.map(tokens, (token) => token.id))
+  })
+
+  const files = yield* readTree(
+    cache,
+    spdx.repository,
+    commit,
+    Array.map(ids, (id) => `text/${id}.txt`)
+  )
+
+  return yield* Effect.forEach(Array.zip(ids, files), ([id, file]) => {
+    const template = new TextDecoder().decode(file.bytes)
+    const text = template.replace("<year> <copyright holders>", holder).replace("<copyright holders>", holder)
+
+    return /<(year|copyright)/.test(text)
+      ? Effect.fail(new LicenseTextMissing({ component, detail: `unfilled placeholder in SPDX ${id}` }))
+      : Effect.succeed(Text.Shipped({ path: `${id}.txt`, bytes: new TextEncoder().encode(text) }))
+  })
+})
+
+const spdxNote = (holderSource: string) =>
+  `No license file upstream; the SPDX License List text (license-list-data ${spdx.tag}) with the copyright holders from ${holderSource}`
+
+const licenseFilesIn = Effect.fnUntraced(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const isFile = (file: string) => Effect.map(fs.stat(path.join(directory, file)), (info) => info.type === "File")
+  const entries = yield* fs.readDirectory(directory)
+
+  const reuse = Array.contains(entries, "LICENSES")
+    ? Array.map(yield* fs.readDirectory(path.join(directory, "LICENSES")), (entry) => `LICENSES/${entry}`)
+    : []
+
+  const candidates: ReadonlyArray<string> = Array.appendAll(
+    Array.filter(entries, (entry) => licenseFile.test(entry)),
+    reuse
+  )
+
+  const files = yield* Effect.filter(candidates, isFile)
+
+  return yield* Effect.forEach(Array.sort(files, Order.String), (file) =>
+    Effect.map(fs.readFile(path.join(directory, file)), (bytes) => Text.Shipped({ path: file, bytes }))
+  )
+})
+
+const bunDependencies = Effect.fn("BunThirdParty.bunDependencies")(function* (
+  cache: string,
+  bun: string,
+  image: string
+) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const evalDirectory = path.join(cache, "eval")
+
+  yield* fs.makeDirectory(evalDirectory, { recursive: true })
+  yield* fs.writeFileString(path.join(evalDirectory, "dependencies.ts"), evaluateDependencies)
+
+  const input = JSON.stringify(
+    Array.map(targets, (target) => ({
+      target: target.id,
+      os: target.os,
+      arch: target.cpu === "arm64" ? "aarch64" : "x64"
+    }))
+  )
+
+  const output = yield* run(
+    ChildProcess.make("docker", [
+      "run",
+      "--rm",
+      "-e",
+      "HOME=/tmp",
+      "-v",
+      `${bun}:/work/bun:ro`,
+      "-v",
+      `${evalDirectory}:/eval:ro`,
+      "-w",
+      "/work/bun",
+      image,
+      "bun",
+      "/eval/dependencies.ts",
+      input
+    ]),
+    "docker run (Bun build dependencies)"
+  )
+
+  const last = Array.lastNonEmpty(String.split(String.trim(output), "\n"))
+
+  return yield* Schema.decodeEffect(Evaluated)(last).pipe(
+    Effect.mapError((cause) => new UnreadableInput({ input: "Bun's build dependency list", cause }))
+  )
+})
+
+const pinOf = (source: DependencySource) =>
+  Match.value(source).pipe(
+    Match.discriminatorsExhaustive("kind")({
+      "github-archive": (archive) => `${archive.repo}@${archive.commit}`,
+      prebuilt: (prebuilt) => `prebuilt ${prebuilt.identity}`,
+      "in-tree": (inTree) => `in-tree ${inTree.path}`
+    })
+  )
+
+/**
+ * Each dependency Bun's build enables, with the targets that enable it. A prebuilt's download differs per target and
+ * is kept once per pin. Fails when one name has more than one pin, or one GitHub repository more than one name or pin.
+ */
+export const dependencyTargets = (evaluated: Evaluated) => {
+  const entries = Array.flatMap(evaluated, (entry) =>
+    Array.map(entry.dependencies, (dependency) => [entry.target, dependency] as const)
+  )
+
+  const sourceOf = (dependency: Dependency) => `${dependency.name} ${pinOf(dependency.source)}`
+  const grouped = targetsOf(entries, sourceOf)
+  const dependencies = Array.map(grouped, ([dependency]) => dependency)
+
+  const repositories = Array.flatMap(dependencies, (dependency) =>
+    dependency.source.kind === "github-archive" ? [[dependency.source.repo, dependency] as const] : []
+  )
+
+  const ambiguous = Array.appendAll(
+    Record.toEntries(Array.groupBy(dependencies, (dependency) => dependency.name)),
+    Record.toEntries(
+      Record.map(
+        Array.groupBy(repositories, ([repository]) => repository),
+        (group) => Array.map(group, ([, dependency]) => dependency)
+      )
+    )
+  )
+
+  return Option.match(
+    Array.findFirst(ambiguous, ([, group]) => Array.dedupe(Array.map(group, sourceOf)).length > 1),
+    {
+      onNone: () => Effect.succeed(grouped),
+      onSome: ([name, group]) =>
+        Effect.fail(
+          new AmbiguousSource({
+            name,
+            sources: Array.map(group, sourceOf)
+          })
+        )
+    }
+  )
+}
+
+const dependencyComponents = Effect.fn("BunThirdParty.dependencyComponents")(function* (
+  cache: string,
+  sources: BunSources,
+  bun: string,
+  evaluated: Evaluated
+) {
+  const grouped = yield* dependencyTargets(evaluated)
+
+  const parts = yield* Effect.forEach(
+    grouped,
+    ([dependency, enabledOn]) =>
+      dependencyComponent(cache, sources, bun, dependency.name, dependency.source, enabledOn),
+    { concurrency: 4 }
+  )
+
+  return combine(parts)
+})
+
+const combine = (parts: ReadonlyArray<Part>): Part => ({
+  drafts: Array.flatMap(parts, (part) => part.drafts),
+  trees: Array.flatMap(parts, (part) => part.trees)
+})
+
+const classificationOf = (name: string, kind: string) =>
+  Effect.fromOption(Record.get(dependencyLicenses, name)).pipe(
+    Effect.mapError(() => new UnclassifiedDependency({ name, kind }))
+  )
+
+type DependencyDraft = (
+  version: string,
+  url: string,
+  license: string,
+  texts: ReadonlyArray<Text>,
+  note?: Option.Option<string>
+) => Draft
+
+type Prebuilt = Extract<DependencySource, { readonly kind: "prebuilt" }>
+
+type InTree = Extract<DependencySource, { readonly kind: "in-tree" }>
+
+type GithubArchive = Extract<DependencySource, { readonly kind: "github-archive" }>
+
+const dependencyComponent = (
+  cache: string,
+  sources: BunSources,
+  bun: string,
+  name: string,
+  source: DependencySource,
+  enabledOn: ReadonlyArray<TargetId>
+) => {
+  const draft: DependencyDraft = (version, url, license, texts, note = Option.none()) => ({
+    name,
+    kind: "dependency",
+    version,
+    source: url,
+    license,
+    targets: enabledOn,
+    texts,
+    note
+  })
+
+  return Match.value(source).pipe(
+    Match.discriminatorsExhaustive("kind")({
+      prebuilt: (prebuilt) => prebuiltDependency(cache, sources, name, prebuilt, draft),
+      "in-tree": (inTree) => inTreeDependency(cache, sources, bun, name, inTree, draft),
+      "github-archive": (archive) => archiveDependency(cache, sources, name, archive, draft)
+    })
+  )
+}
+
+const prebuiltDependency = Effect.fnUntraced(function* (
+  cache: string,
+  sources: BunSources,
+  name: string,
+  source: Prebuilt,
+  draft: DependencyDraft
+) {
+  if (name === "WebKit") {
+    const pinned = Array.some(
+      sources.components,
+      (component) =>
+        component.name === "webkit" &&
+        component.source.kind === "git" &&
+        source.identity.startsWith(component.source.commit)
+    )
+
+    if (!pinned) {
+      return yield* new LicenseTextMissing({
+        component: name,
+        detail: `prebuilt ${source.identity} is not the WebKit commit in sources.json`
+      })
+    }
+
+    const part: Part = { drafts: [], trees: [] }
+
+    return part
+  }
+
+  const classification = yield* classificationOf(name, "prebuilt")
+
+  if (name !== "nodejs") return yield* new UnclassifiedDependency({ name, kind: "prebuilt" })
+
+  const path = yield* Path.Path
+  const repository = "https://github.com/nodejs/node"
+  const commit = yield* fetchCommit(cache, repository, `refs/tags/v${source.identity}`)
+  const files = yield* readTree(cache, repository, commit, ["LICENSE"])
+
+  const headers = yield* Effect.fromOption(
+    Array.findFirst(sources.buildSources, (build) =>
+      build.source.kind === "archive" && build.source.url === source.url
+        ? Option.some(build.source.sha256)
+        : Option.none()
+    )
+  ).pipe(Effect.mapError(() => new UnreadableInput({ input: "sources.json", detail: `no sha256 for ${source.url}` })))
+
+  const archive = yield* download(source.url, path.join(cache, "downloads", path.basename(source.url)), {
+    algorithm: "SHA-256",
+    hex: headers
+  })
+
+  const headerFiles = yield* extract(archive, [])
+  const scanned = yield* scanTree(`dependency/${name}`, source.url, headerFiles, "files")
+
+  const part: Part = {
+    drafts: [
+      draft(
+        source.identity,
+        githubTree(repository, commit, ""),
+        classification.license,
+        Array.map(files, (file) => Text.Shipped(file)),
+        Option.some(
+          `Node.js ${source.identity} headers, including V8's, used for N-API and the V8 API; LICENSE is Node.js's at that tag`
+        )
+      )
+    ],
+    trees: [scanned]
+  }
+
+  return part
+}, Effect.scoped)
+
+const inTreeDependency = Effect.fnUntraced(function* (
+  cache: string,
+  sources: BunSources,
+  bun: string,
+  name: string,
+  source: InTree,
+  draft: DependencyDraft
+) {
+  const classification = yield* classificationOf(name, "in-tree")
+  const url = githubTree(sources.bun.repository, sources.bun.commit, source.path)
+  const scanned = yield* scanTree(`dependency/${name}`, url, bun, "tracked", [source.path])
+
+  const part: Part = {
+    drafts: [
+      draft(
+        sources.bun.commit,
+        url,
+        classification.license,
+        yield* spdxTexts(
+          cache,
+          name,
+          classification.license,
+          Option.getOrElse(classification.holder, () => "")
+        ),
+        Option.some(`No license file in Bun's tree; the SPDX License List text (license-list-data ${spdx.tag})`)
+      )
+    ],
+    trees: [scanned]
+  }
+
+  return part
+})
+
+const archiveDependency = Effect.fnUntraced(function* (
+  cache: string,
+  sources: BunSources,
+  name: string,
+  source: GithubArchive,
+  draft: DependencyDraft
+) {
+  const repository = `https://github.com/${source.repo}`
+  const commit = yield* fetchCommit(cache, repository, source.commit)
+  const directory = yield* checkout(cache, repository, commit)
+  const scanned = yield* scanTree(`dependency/${name}`, githubTree(repository, commit, ""), directory, "tracked")
+
+  const part = (component: Draft): Part => ({ drafts: [component], trees: [scanned] })
+
+  const shipped = Array.findFirst(
+    sources.components,
+    (component) =>
+      component.name === name && component.source.kind === "git" && component.source.commit === source.commit
+  )
+
+  if (Option.isSome(shipped)) {
+    return part(
+      draft(
+        source.commit,
+        githubTree(repository, source.commit, ""),
+        Array.join(shipped.value.licenses, " AND "),
+        Array.map(shipped.value.texts, (path) => Text.Referenced({ path })),
+        Option.some("LGPL; its texts and sources are listed in sources.json")
+      )
+    )
+  }
+
+  const classification = yield* classificationOf(name, "github-archive")
+  const root = yield* listTree(cache, repository, commit, "")
+
+  const paths = Array.sort(
+    Array.appendAll(
+      Array.map(
+        Array.filter(root, (entry) => entry.type === "blob" && licenseFile.test(entry.name)),
+        (entry) => entry.name
+      ),
+      classification.extra
+    ),
+    Order.String
+  )
+
+  if (Array.isReadonlyArrayEmpty(paths)) {
+    const holder = yield* Effect.fromOption(classification.holder).pipe(
+      Effect.mapError(() => new LicenseTextMissing({ component: name, detail: "no license file at the pinned commit" }))
+    )
+
+    return part(
+      draft(
+        source.commit,
+        githubTree(repository, commit, ""),
+        classification.license,
+        yield* spdxTexts(cache, name, classification.license, holder),
+        Option.some(spdxNote("its source file headers"))
+      )
+    )
+  }
+
+  const files = yield* readTree(cache, repository, commit, paths)
+
+  return part(
+    draft(
+      source.commit,
+      githubTree(repository, commit, ""),
+      classification.license,
+      Array.map(files, (file) => Text.Shipped(file))
+    )
+  )
+})
+
+const crateComponents = Effect.fn("BunThirdParty.crateComponents")(function* (
+  cache: string,
+  sources: BunSources,
+  bun: string,
+  image: string,
+  evaluated: Evaluated,
+  library: RustLibrary
+) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const workspace = yield* fs.readFileString(path.join(bun, "Cargo.toml"))
+  const toolchain = yield* decodeFile(RustToolchain, path.join(bun, "rust-toolchain.toml"), "toml")
+  const lock = yield* decodeFile(CargoLock, path.join(bun, "Cargo.lock"), "toml")
+  const cargoHome = path.join(cache, "cargo")
+
+  const candidates: ReadonlyArray<PathDependency> = Array.flatMap(evaluated, (entry) =>
+    Array.flatMap(entry.dependencies, (dependency): ReadonlyArray<PathDependency> =>
+      dependency.source.kind === "github-archive" && workspace.includes(`path = "vendor/${dependency.name}"`)
+        ? [
+            {
+              name: dependency.name,
+              repository: `https://github.com/${dependency.source.repo}`,
+              commit: dependency.source.commit
+            }
+          ]
+        : []
+    )
+  )
+
+  const pathDependencies = Array.dedupeWith(candidates, (a, b) => a.name === b.name)
+
+  const mounts = yield* Effect.forEach(pathDependencies, (dependency) =>
+    Effect.gen(function* () {
+      const directory = yield* checkout(cache, dependency.repository, dependency.commit)
+
+      yield* fs.makeDirectory(path.join(bun, "vendor", dependency.name), { recursive: true })
+
+      return ["-v", `${directory}:/work/bun/vendor/${dependency.name}:ro`]
+    })
+  )
+
+  yield* fs.makeDirectory(cargoHome, { recursive: true })
+
+  const perTarget = yield* Effect.forEach(targets, (target) =>
+    Effect.gen(function* () {
+      const output = yield* run(
+        ChildProcess.make("docker", [
+          "run",
+          "--rm",
+          "--user",
+          dockerUser,
+          "-e",
+          "HOME=/tmp",
+          "-e",
+          "CARGO_HOME=/cargo",
+          "-e",
+          `RUSTUP_TOOLCHAIN=${toolchain.toolchain.channel}`,
+          "-v",
+          `${bun}:/work/bun:ro`,
+          ...Array.flatten(mounts),
+          "-v",
+          `${cargoHome}:/cargo`,
+          "-w",
+          "/work/bun",
+          image,
+          "cargo",
+          "metadata",
+          "--locked",
+          "--format-version",
+          "1",
+          "--filter-platform",
+          rustTriple[target.id]
+        ]),
+        `cargo metadata (${rustTriple[target.id]})`
+      )
+
+      const metadata = yield* Schema.decodeEffect(CargoMetadata)(output).pipe(
+        Effect.mapError((cause) => new UnreadableInput({ input: `cargo metadata for ${target.id}`, cause }))
+      )
+
+      return Array.map(yield* linkedCrates(metadata, pathDependencies), (crate) => [target.id, crate] as const)
+    })
+  )
+
+  const locked = { package: [...lock.package, ...library.lock.package] }
+
+  const parts = yield* Effect.forEach(
+    targetsOf([...Array.flatten(perTarget), ...library.crates], (crate) => `${crate.name} ${crate.version}`),
+    ([crate, crateTargets]) => crateComponent(cache, sources, locked, crate, crateTargets),
+    { concurrency: 8 }
+  )
+
+  return combine(parts)
+})
+
+type Crate = (typeof CargoMetadata.Type)["packages"][number]
+
+type RustLibrary = {
+  readonly part: Part
+  readonly crates: ReadonlyArray<readonly [TargetId, Crate]>
+  readonly lock: typeof CargoLock.Type
+}
+
+type PathDependency = { readonly name: string; readonly repository: string; readonly commit: string }
+
+const closureOf = (metadata: typeof CargoMetadata.Type, roots: ReadonlyArray<string>) => {
+  const packages = Record.fromIterableBy(metadata.packages, (crate) => crate.id)
+  const nodes = Record.fromIterableBy(metadata.resolve.nodes, (node) => node.id)
+
+  const visit = (pending: ReadonlyArray<string>, seen: ReadonlySet<string>): ReadonlySet<string> => {
+    const [next, ...rest] = pending
+
+    if (next === undefined) return seen
+
+    if (seen.has(next)) return visit(rest, seen)
+
+    const normal = Array.flatMap(
+      Option.fromNullishOr(nodes[next]).pipe(
+        Option.map((node) => node.deps),
+        Option.getOrElse(() => [])
+      ),
+      (dep) => (Array.some(dep.dep_kinds, (kind) => kind.kind === null) ? [dep.pkg] : [])
+    )
+
+    return visit([...rest, ...normal], new Set([...seen, next]))
+  }
+
+  return Array.flatMap([...visit(roots, new Set())], (id) => Option.toArray(Option.fromNullishOr(packages[id])))
+}
+
+const linkedCrates = Effect.fnUntraced(function* (
+  metadata: typeof CargoMetadata.Type,
+  pathDependencies: ReadonlyArray<{ readonly name: string }>
+) {
+  const root = yield* Effect.fromOption(
+    Array.findFirst(metadata.packages, (crate) => crate.name === "bun_runtime" && crate.source === null)
+  ).pipe(Effect.mapError(() => new UnreadableInput({ input: "cargo metadata", detail: "no bun_runtime package" })))
+
+  const closure = closureOf(metadata, [root.id])
+
+  const vendored = (crate: Crate) =>
+    Array.some(pathDependencies, (dependency) => crate.manifest_path.startsWith(`/work/bun/vendor/${dependency.name}/`))
+
+  const unexpected = Array.filter(closure, (crate) =>
+    crate.source === null
+      ? crate.manifest_path.startsWith("/work/bun/vendor/") && !vendored(crate)
+      : crate.source !== "registry+https://github.com/rust-lang/crates.io-index"
+  )
+
+  if (Array.isReadonlyArrayNonEmpty(unexpected)) {
+    return yield* new UnreadableInput({
+      input: "cargo metadata",
+      detail: `crates from an unexpected source: ${Array.join(
+        Array.map(unexpected, (crate) => crate.id),
+        ", "
+      )}`
+    })
+  }
+
+  return Array.filter(closure, (crate) => crate.source !== null)
+})
+
+const crateComponent = Effect.fnUntraced(function* (
+  cache: string,
+  sources: BunSources,
+  lock: typeof CargoLock.Type,
+  crate: Crate,
+  crateTargets: ReadonlyArray<TargetId>
+) {
+  const path = yield* Path.Path
+  const name = `${crate.name}-${crate.version}`
+  const url = `https://static.crates.io/crates/${crate.name}/${name}.crate`
+  const license = crate.license ?? ""
+
+  const draft = (texts: ReadonlyArray<Text>, note: Option.Option<string>): Draft => ({
+    name: crate.name,
+    kind: "crate",
+    version: crate.version,
+    source: url,
+    license,
+    targets: crateTargets,
+    texts,
+    note
+  })
+
+  const checksum = yield* Array.findFirst(
+    lock.package,
+    (locked) => locked.name === crate.name && locked.version === crate.version
+  ).pipe(
+    Option.flatMap((locked) => Option.fromUndefinedOr(locked.checksum)),
+    Effect.fromOption,
+    Effect.mapError(() => new UnreadableInput({ input: "Cargo.lock", detail: `no checksum for ${name}` }))
+  )
+
+  const archive = yield* download(url, path.join(cache, "downloads", "crates", `${name}.crate`), {
+    algorithm: "SHA-256",
+    hex: checksum
+  })
+
+  const extracted = yield* extract(archive, [])
+  const directory = path.join(extracted, name)
+  const scanned = yield* scanTree(`crate/${crate.name}@${crate.version}`, url, directory, "files")
+  const part = (component: Draft): Part => ({ drafts: [component], trees: [scanned] })
+
+  const shipped = Array.findFirst(
+    sources.components,
+    (component) =>
+      component.source.kind === "crate" &&
+      component.source.name === crate.name &&
+      component.source.version === crate.version
+  )
+
+  if (Option.isSome(shipped)) {
+    return part(
+      draft(
+        Array.map(shipped.value.texts, (text) => Text.Referenced({ path: text })),
+        Option.some("MPL-2.0; its texts and sources are listed in sources.json")
+      )
+    )
+  }
+
+  const texts = yield* licenseFilesIn(directory)
+
+  if (Array.isReadonlyArrayNonEmpty(texts)) return part(draft(texts, Option.none()))
+
+  if (license === "" || Array.isReadonlyArrayEmpty(crate.authors)) {
+    return yield* new LicenseTextMissing({ component: name, detail: "no license file, license or authors" })
+  }
+
+  return part(
+    draft(
+      yield* spdxTexts(
+        cache,
+        name,
+        license,
+        Array.join(
+          Array.map(crate.authors, (author) => author.replace(/\s*<[^>]*>/, "")),
+          ", "
+        )
+      ),
+      Option.some(spdxNote("its Cargo.toml authors"))
+    )
+  )
+}, Effect.scoped)
+
+const crateRegistry = "registry+https://github.com/rust-lang/crates.io-index"
+
+const rustLibraryCrates = Effect.fnUntraced(function* (metadata: typeof CargoMetadata.Type) {
+  const roots = Array.filter(
+    metadata.packages,
+    (crate) => crate.source === null && Array.contains(rustLibrary.roots, crate.name)
+  )
+
+  if (roots.length !== rustLibrary.roots.length) {
+    return yield* new UnreadableInput({
+      input: "cargo metadata of the Rust standard library",
+      detail: `no ${Array.join(rustLibrary.roots, " and ")} packages`
+    })
+  }
+
+  const closure = closureOf(
+    metadata,
+    Array.map(roots, (crate) => crate.id)
+  )
+
+  const unexpected = Array.filter(closure, (crate) =>
+    crate.source === null ? !crate.manifest_path.includes("/rust/library/") : crate.source !== crateRegistry
+  )
+
+  if (Array.isReadonlyArrayNonEmpty(unexpected)) {
+    return yield* new UnreadableInput({
+      input: "cargo metadata of the Rust standard library",
+      detail: `crates from an unexpected source: ${Array.join(
+        Array.map(unexpected, (crate) => crate.id),
+        ", "
+      )}`
+    })
+  }
+
+  return closure
+})
+
+const libraryDirectory = (crate: Crate) =>
+  crate.manifest_path.slice(crate.manifest_path.indexOf("/rust/library/") + "/rust/".length, -"/Cargo.toml".length)
+
+const modulePath = /^([^:]+):#\[path *= *"([^"]+)"\]$/
+
+const sourcesOutside = Effect.fnUntraced(function* (
+  directory: string,
+  crates: ReadonlyArray<string>,
+  scanned: ReadonlyArray<string>
+) {
+  const path = yield* Path.Path
+
+  const found = yield* run(
+    ChildProcess.make("git", [
+      "-C",
+      directory,
+      "--git-dir",
+      ".git",
+      "--work-tree",
+      ".",
+      "grep",
+      "-o",
+      "-E",
+      '#\\[path *= *"[^"]+"\\]',
+      "--",
+      ...crates
+    ]),
+    "git grep #[path]"
+  )
+
+  return Array.filterMap(String.split(String.trimEnd(found), "\n"), (line) => {
+    const [, file = "", module = ""] = modulePath.exec(line) ?? []
+    const target = path.normalize(path.join(path.dirname(file), module))
+
+    return Array.some(scanned, (root) => target.startsWith(`${root}/`))
+      ? Result.failVoid
+      : Result.succeed(`${file}: ${module}`)
+  })
+})
+
+const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(function* (
+  cache: string,
+  bun: string,
+  image: string
+) {
+  const path = yield* Path.Path
+  const toolchain = yield* decodeFile(RustToolchain, path.join(bun, "rust-toolchain.toml"), "toml")
+  const { repository, std, builtins, backtrace } = rustLibrary
+
+  const rustup = [
+    "run",
+    "--rm",
+    "--network",
+    "none",
+    "--user",
+    dockerUser,
+    "-e",
+    "HOME=/tmp",
+    "-e",
+    "CARGO_HOME=/tmp/cargo",
+    "-e",
+    `RUSTUP_TOOLCHAIN=${toolchain.toolchain.channel}`,
+    image
+  ]
+
+  const version = yield* run(ChildProcess.make("docker", [...rustup, "rustc", "-vV"]), "rustc -vV")
+
+  const commit = yield* Effect.fromOption(Option.fromNullishOr(rustCommit.exec(version)?.[1])).pipe(
+    Effect.mapError(() => new UnreadableInput({ input: "rustc -vV", detail: version }))
+  )
+
+  const release = String.split(version, "\n")[0] ?? ""
+  const fetched = yield* fetchCommit(cache, repository, commit)
+  const lockInput = `library/Cargo.lock at ${repository}@${fetched}`
+
+  const lockFiles = yield* readTree(cache, repository, fetched, ["library/Cargo.lock"])
+
+  const lock = yield* decodeText(
+    CargoLock,
+    Array.join(
+      Array.map(lockFiles, (file) => new TextDecoder().decode(file.bytes)),
+      ""
+    ),
+    lockInput,
+    "toml"
+  )
+
+  const perTarget = yield* Effect.forEach(targets, (target) =>
+    Effect.gen(function* () {
+      const triple = rustTriple[target.id]
+
+      const output = yield* run(
+        ChildProcess.make("docker", [...rustup, "sh", "-c", rustLibraryMetadata, "sh", triple]),
+        `cargo metadata (Rust standard library, ${triple})`
+      )
+
+      const metadata = yield* Schema.decodeEffect(CargoMetadata)(output).pipe(
+        Effect.mapError(
+          (cause) => new UnreadableInput({ input: `cargo metadata of the Rust standard library for ${triple}`, cause })
+        )
+      )
+
+      return Array.map(yield* rustLibraryCrates(metadata), (crate) => [target.id, crate] as const)
+    })
+  )
+
+  const linked = Array.flatten(perTarget)
+
+  const inTree = targetsOf(
+    Array.filter(linked, ([, crate]) => crate.source === null),
+    (crate) => `${crate.name} ${crate.version}`
+  )
+
+  const unlocked = Array.filter(
+    inTree,
+    ([crate]) => !Array.some(lock.package, (locked) => locked.name === crate.name && locked.version === crate.version)
+  )
+
+  if (Array.isReadonlyArrayNonEmpty(unlocked)) {
+    return yield* new UnreadableInput({
+      input: lockInput,
+      detail: `rust-src crates it does not lock: ${Array.join(
+        Array.map(unlocked, ([crate]) => `${crate.name} ${crate.version}`),
+        ", "
+      )}`
+    })
+  }
+
+  const stdCrates = Array.filter(inTree, ([crate]) => crate.name !== builtins.name)
+  const unclassified = Array.findFirst(stdCrates, ([crate]) => crate.license !== rustLibrary.crateLicense)
+
+  if (Option.isSome(unclassified)) {
+    return yield* new UnclassifiedDependency({ name: unclassified.value[0].name, kind: "Rust standard library crate" })
+  }
+
+  const [compilerBuiltins, builtinsTargets] = yield* Effect.fromOption(
+    Array.findFirst(inTree, ([crate]) => crate.name === builtins.name)
+  ).pipe(
+    Effect.mapError(
+      () => new UnreadableInput({ input: "cargo metadata of the Rust standard library", detail: `no ${builtins.name}` })
+    )
+  )
+
+  const submodules = yield* listTree(cache, repository, fetched, path.dirname(backtrace.gitlink))
+
+  const backtraceCommit = yield* Effect.fromOption(
+    Array.findFirst(submodules, (entry) => entry.type === "commit" && entry.name === path.basename(backtrace.gitlink))
+  ).pipe(
+    Effect.map((entry) => entry.object),
+    Effect.mapError(
+      () => new UnreadableInput({ input: `${repository}@${fetched}`, detail: `no ${backtrace.gitlink} submodule` })
+    )
+  )
+
+  const stdTrees = Array.sort(
+    [...Array.map(stdCrates, ([crate]) => libraryDirectory(crate)), ...std.included],
+    Order.String
+  )
+
+  const builtinsTrees = [libraryDirectory(compilerBuiltins), ...builtins.included]
+  const scanned = [...stdTrees, ...builtinsTrees]
+  const directory = yield* checkout(cache, repository, fetched, scanned)
+
+  const outside = yield* sourcesOutside(
+    directory,
+    Array.map(inTree, ([crate]) => libraryDirectory(crate)),
+    [...scanned, `${backtrace.gitlink}/${backtrace.included}`]
+  )
+
+  if (Array.isReadonlyArrayNonEmpty(outside)) {
+    return yield* new UnreadableInput({
+      input: `${repository}@${fetched}`,
+      detail: `Rust standard library modules from directories the generator does not scan or license: ${Array.join(outside, ", ")}`
+    })
+  }
+
+  const source = githubTree(repository, fetched, "")
+  const stdTree = yield* scanTree(`rust/${std.name}`, source, directory, "tracked", stdTrees)
+  const builtinsTree = yield* scanTree(`rust/${builtins.name}`, source, directory, "tracked", builtinsTrees)
+  const backtraceFetched = yield* fetchCommit(cache, backtrace.repository, backtraceCommit)
+  const backtraceDirectory = yield* checkout(cache, backtrace.repository, backtraceFetched, [backtrace.included])
+
+  const backtraceTree = yield* scanTree(
+    `rust/${backtrace.name}`,
+    githubTree(backtrace.repository, backtraceFetched, ""),
+    backtraceDirectory,
+    "tracked",
+    [backtrace.included]
+  )
+
+  const shipped = (texts: ReadonlyArray<FileBytes>, root: string) =>
+    Array.map(texts, (file) =>
+      Text.Shipped({ path: file.path.slice(root === "" ? 0 : root.length + 1), bytes: file.bytes })
+    )
+
+  const rustStd: Draft = {
+    name: std.name,
+    kind: "rust",
+    version: fetched,
+    source: githubTree(repository, fetched, "library"),
+    license: std.license,
+    targets: Array.filter(allTargets, (target) =>
+      Array.some(stdCrates, ([, crateTargets]) => Array.contains(crateTargets, target))
+    ),
+    texts: shipped(yield* readTree(cache, repository, fetched, std.texts), ""),
+    note: Option.some(
+      `The Rust standard library crates ${Array.join(
+        Array.sort(
+          Array.map(stdCrates, ([crate]) => crate.name),
+          Order.String
+        ),
+        ", "
+      )}, with the modules they include from ${Array.join(std.included, ", ")}, from ${release}'s rust-src, which Bun's release build compiles with -Zbuild-std into bun_runtime`
+    )
+  }
+
+  const compilerBuiltinsDraft: Draft = {
+    name: builtins.name,
+    kind: "rust",
+    version: compilerBuiltins.version,
+    source: githubTree(repository, fetched, builtins.root),
+    license: compilerBuiltins.license ?? "",
+    targets: builtinsTargets,
+    texts: shipped(
+      yield* readTree(
+        cache,
+        repository,
+        fetched,
+        Array.map(builtins.texts, (file) => `${builtins.root}/${file}`)
+      ),
+      builtins.root
+    ),
+    note: Option.some(
+      `The Rust standard library's compiler intrinsics from ${release}'s rust-src, with the libm sources it includes from ${Array.join(builtins.included, ", ")}`
+    )
+  }
+
+  const backtraceDraft: Draft = {
+    name: backtrace.name,
+    kind: "rust",
+    version: backtraceFetched,
+    source: githubTree(backtrace.repository, backtraceFetched, backtrace.included),
+    license: backtrace.license,
+    targets: rustStd.targets,
+    texts: shipped(yield* readTree(cache, backtrace.repository, backtraceFetched, backtrace.texts), ""),
+    note: Option.some(
+      `The Rust standard library's backtrace_rs module, which std includes from ${backtrace.gitlink}/${backtrace.included}, the rust-lang/backtrace-rs submodule of ${release}'s source`
+    )
+  }
+
+  const library: RustLibrary = {
+    part: { drafts: [rustStd, compilerBuiltinsDraft, backtraceDraft], trees: [stdTree, builtinsTree, backtraceTree] },
+    crates: Array.filter(linked, ([, crate]) => crate.source !== null),
+    lock
+  }
+
+  return library
+})
+
+const parentKey = (key: string) => {
+  const segments = String.split(key, "/")
+  const scoped = segments.length >= 2 && (segments[segments.length - 2] ?? "").startsWith("@")
+
+  return Array.join(Array.dropRight(segments, scoped ? 2 : 1), "/")
+}
+
+const packageInstall = /emitPackageInstall\(n, cfg, ([^)]*)\)/g
+
+const installedDirectory =
+  /const sourceDir = resolve\(cfg\.cwd, ((?:"[^"]+"(?:, )?)+)\);\s*const installStamp = emitPackageInstall\(n, cfg, sourceDir\);/g
+
+/**
+ * The package directories whose npm dependencies Bun's build installs and bundles into the runtime: every
+ * `emitPackageInstall` caller in `scripts/build/codegen.ts` except the root install, which holds the build tools.
+ */
+export const npmRoots = (codegen: string) => {
+  const calls = Array.map(Array.fromIterable(codegen.matchAll(packageInstall)), (match) => match[1] ?? "")
+
+  const roots = Array.map(Array.fromIterable(codegen.matchAll(installedDirectory)), (match) =>
+    Array.join(
+      Array.map(Array.fromIterable((match[1] ?? "").matchAll(/"([^"]+)"/g)), (segment) => segment[1] ?? ""),
+      "/"
+    )
+  )
+
+  const expected = ["cfg.cwd", ...Array.map(roots, () => "sourceDir")]
+
+  return Array.isReadonlyArrayNonEmpty(roots) &&
+    Array.join(Array.sort(calls, Order.String), ",") === Array.join(Array.sort(expected, Order.String), ",")
+    ? Effect.succeed(roots)
+    : Effect.fail(
+        new UnreadableInput({
+          input: "scripts/build/codegen.ts",
+          detail: `emitPackageInstall is called with ${Array.join(calls, ", ")}; the generator reads the root install as build tools and a "const sourceDir = resolve(cfg.cwd, ...)" directory for each other call`
+        })
+      )
+}
+
+const npmComponents = Effect.fn("BunThirdParty.npmComponents")(function* (
+  cache: string,
+  sources: BunSources,
+  bun: string
+) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const codegen = yield* fs.readFileString(path.join(bun, "scripts", "build", "codegen.ts"))
+  const roots = yield* npmRoots(codegen)
+
+  const lockedIn = Effect.fnUntraced(function* (root: string) {
+    const directory = path.join(bun, root)
+    const lockfile = `${root}/bun.lock`
+    const manifest = yield* decodeFile(NpmManifest, path.join(directory, "package.json"), "json")
+    const lock = yield* decodeFile(BunLock, path.join(directory, "bun.lock"), "jsonc")
+
+    const resolve = (from: string, name: string): Option.Option<readonly [string, LockedPackage]> => {
+      const key = from === "" ? name : `${from}/${name}`
+
+      return Option.match(Record.get(lock.packages, key), {
+        onSome: (locked) => Option.some([key, locked] as const),
+        onNone: () => (from === "" ? Option.none() : resolve(parentKey(from), name))
+      })
+    }
+
+    const visit = (
+      pending: ReadonlyArray<readonly [string, string]>,
+      seen: Record.ReadonlyRecord<string, LockedPackage>
+    ): Effect.Effect<Record.ReadonlyRecord<string, LockedPackage>, UnreadableInput> => {
+      const [next, ...rest] = pending
+
+      if (next === undefined) return Effect.succeed(seen)
+
+      const [from, name] = next
+
+      return Option.match(resolve(from, name), {
+        onNone: () =>
+          Effect.fail(
+            new UnreadableInput({ input: lockfile, detail: `${name} (from ${from || "the root"}) is not locked` })
+          ),
+        onSome: ([key, locked]) => {
+          if (Record.has(seen, key)) return visit(rest, seen)
+
+          const children = Record.keys({ ...locked[2].dependencies, ...locked[2].optionalDependencies })
+
+          return visit([...rest, ...Array.map(children, (child) => [key, child] as const)], { ...seen, [key]: locked })
+        }
+      })
+    }
+
+    return Record.values(
+      yield* visit(
+        Array.map(Record.keys(manifest.dependencies), (name) => ["", name] as const),
+        {}
+      )
+    )
+  })
+
+  const packages = Array.dedupeWith(Array.flatten(yield* Effect.forEach(roots, lockedIn)), (a, b) => a[0] === b[0])
+
+  return combine(yield* Effect.forEach(packages, (entry) => npmComponent(cache, sources, entry), { concurrency: 8 }))
+})
+
+const npmComponent = Effect.fnUntraced(function* (cache: string, sources: BunSources, locked: LockedPackage) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const [identifier, , , integrity] = locked
+  const at = identifier.lastIndexOf("@")
+  const name = identifier.slice(0, at)
+  const version = identifier.slice(at + 1)
+  const basename = Array.lastNonEmpty(String.split(name, "/"))
+  const url = `https://registry.npmjs.org/${name}/-/${basename}-${version}.tgz`
+
+  const digest = yield* Effect.fromResult(Base64.decode(integrity.replace(/^sha512-/, ""))).pipe(
+    Effect.map((bytes): Digest => ({ algorithm: "SHA-512", hex: Hex.encode(bytes) })),
+    Effect.mapError((cause) => new UnreadableInput({ input: `bun.lock integrity of ${identifier}`, cause }))
+  )
+
+  const archive = yield* download(
+    url,
+    path.join(cache, "downloads", "npm", `${name.replace("/", "__")}-${version}.tgz`),
+    digest
+  )
+
+  const directory = yield* extract(archive, [])
+  const [top = ""] = yield* fs.readDirectory(directory)
+  const packageRoot = path.join(directory, top)
+  const manifest = yield* decodeFile(PackageJson, path.join(packageRoot, "package.json"), "json")
+
+  const license = Option.match(Option.fromUndefinedOr(manifest.license), {
+    onNone: () => "",
+    onSome: (value) => (Predicate.isString(value) ? value : value.type)
+  })
+
+  const scanned = yield* scanTree(`npm/${name}@${version}`, url, packageRoot, "files")
+
+  const draft = (shipped: ReadonlyArray<Text>, note: Option.Option<string>): Part => ({
+    drafts: [{ name, kind: "npm", version, source: url, license, targets: allTargets, texts: shipped, note }],
+    trees: [scanned]
+  })
+
+  const listed = Array.findFirst(
+    sources.components,
+    (component) => component.source.kind === "archive" && component.source.url === url
+  )
+
+  if (Option.isSome(listed)) {
+    return draft(
+      Array.map(listed.value.texts, (text) => Text.Referenced({ path: text })),
+      Option.some(`${Array.join(listed.value.licenses, " AND ")}; its texts and sources are listed in sources.json`)
+    )
+  }
+
+  const texts = yield* licenseFilesIn(packageRoot)
+
+  if (Array.isReadonlyArrayNonEmpty(texts)) return draft(texts, Option.none())
+
+  const author = Option.map(Option.fromUndefinedOr(manifest.author), (person) =>
+    (Predicate.isString(person) ? person : person.name).replace(/\s*[<(][^>)]*[>)]/g, "")
+  )
+
+  if (license === "" || Option.isNone(author)) {
+    return yield* new LicenseTextMissing({ component: identifier, detail: "no license file, license or author" })
+  }
+
+  return draft(
+    yield* spdxTexts(cache, identifier, license, author.value),
+    Option.some(spdxNote("its package.json author"))
+  )
+}, Effect.scoped)
+
+const icuComponent = Effect.fn("BunThirdParty.icuComponent")(function* (cache: string, sources: BunSources) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+
+  const icu = yield* Option.match(
+    Array.findFirst(sources.components, (component) => component.name === "icu"),
+    {
+      onNone: () => Effect.fail(new UnreadableInput({ input: "sources.json", detail: "no icu component" })),
+      onSome: (component) =>
+        component.source.kind === "archive"
+          ? Effect.succeed(component.source)
+          : Effect.fail(new UnreadableInput({ input: "sources.json", detail: "icu is not an archive" }))
+    }
+  )
+
+  const file = Array.lastNonEmpty(String.split(icu.url, "/"))
+
+  const archive = yield* download(icu.url, path.join(cache, "downloads", file), {
+    algorithm: "SHA-256",
+    hex: icu.sha256
+  })
+
+  const directory = yield* extract(archive, [])
+  const bytes = yield* fs.readFile(path.join(directory, "icu", "LICENSE"))
+  const scanned = yield* scanTree("icu", icu.url, directory, "files")
+
+  const draft: Draft = {
+    name: "icu4c",
+    kind: "icu",
+    version: file.replace(/^icu4c-/, "").replace(/-sources\.tgz$/, ""),
+    source: icu.url,
+    license: "Unicode-3.0",
+    targets: linuxTargets,
+    texts: [Text.Shipped({ path: "LICENSE", bytes })],
+    note: Option.some("Built statically into the Linux WebKit libraries; macOS uses the system ICU")
+  }
+
+  const part: Part = { drafts: [draft], trees: [scanned] }
+
+  return part
+}, Effect.scoped)
+
+const treeComponents = Effect.fnUntraced(function* (
+  cache: string,
+  kind: "bun" | "webkit",
+  repository: string,
+  commit: string,
+  entries: ReadonlyArray<TreeLicense>
+) {
+  const fetched = yield* fetchCommit(cache, repository, commit)
+
+  return yield* Effect.forEach(entries, (entry) =>
+    Effect.map(
+      readTree(
+        cache,
+        repository,
+        fetched,
+        Array.map(entry.files, (file) => `${entry.root}/${file}`)
+      ),
+      (files): Draft => ({
+        name: entry.name,
+        kind,
+        version: fetched,
+        source: githubTree(repository, fetched, entry.root),
+        license: entry.license,
+        targets: allTargets,
+        texts: Array.map(files, (file) =>
+          Text.Shipped({ path: file.path.slice(entry.root.length + 1), bytes: file.bytes })
+        ),
+        note: Option.none()
+      })
+    )
+  )
+})
+
+const certificatesComponent = (sources: BunSources) =>
+  Option.match(
+    Array.findFirst(sources.components, (component) => component.name === "mozilla-root-certificates"),
+    {
+      onNone: () =>
+        Effect.fail(new UnreadableInput({ input: "sources.json", detail: "no mozilla-root-certificates component" })),
+      onSome: (certificates): Effect.Effect<Draft> =>
+        Effect.succeed({
+          name: certificates.name,
+          kind: "bun",
+          version: sources.bun.commit,
+          source: githubTree(sources.bun.repository, sources.bun.commit, "packages/bun-usockets/certdata.txt"),
+          license: Array.join(certificates.licenses, " AND "),
+          targets: allTargets,
+          texts: Array.map(certificates.texts, (path) => Text.Referenced({ path })),
+          note: Option.some(
+            "Mozilla's root certificate list, compiled into Bun's bundled root store; its texts and sources are listed in sources.json"
+          )
+        })
+    }
+  )
+
+const kinds: ReadonlyArray<ComponentKind> = ["dependency", "crate", "npm", "icu", "bun", "webkit", "rust"]
+
+const draftOrder = Order.combine(
+  Order.mapInput(Order.Number, (draft: Draft) => kinds.indexOf(draft.kind)),
+  Order.combine(
+    Order.mapInput(Order.String, (draft: Draft) => draft.name),
+    Order.mapInput(Order.String, (draft: Draft) => draft.version)
+  )
+)
+
+const directoryOf = (draft: Draft) => {
+  const name = draft.name.replace("/", "__")
+
+  return draft.kind === "crate" || draft.kind === "npm"
+    ? `third-party/${draft.kind}/${name}-${draft.version}`
+    : `third-party/${draft.kind}/${name}`
+}
+
+const classifyScan = Effect.fnUntraced(function* (trees: ReadonlyArray<ScannedTree>) {
+  const classified = Array.map(Array.sort(trees, treeOrder), (scanned) => ({
+    tree: scanned.tree,
+    source: scanned.source,
+    paths: scanned.paths,
+    hits: Array.map(scanned.hits, (hit) => ({ ...hit, rules: rulesFor(scanned.tree, hit) }))
+  }))
+
+  const unclassified = Array.flatMap(classified, (scanned) =>
+    Array.filterMap(scanned.hits, (hit) =>
+      hit.rules.length === 1 ? Result.failVoid : Result.succeed(`${scanned.tree}:${hit.path} ${hit.family}`)
+    )
+  )
+
+  if (Array.isReadonlyArrayNonEmpty(unclassified)) return yield* new UnclassifiedCopyleft({ hits: unclassified })
+
+  const scan: CopyleftScan["trees"] = Array.map(classified, (scanned) => ({
+    ...scanned,
+    hits: Array.flatMap(scanned.hits, ({ rules, ...hit }) =>
+      Array.map(rules, (rule) => ({ ...hit, classification: rule.classification }))
+    )
+  }))
+
+  return scan
+})
+
+const treeOrder = Order.mapInput(Order.String, (scanned: ScannedTree) => scanned.tree)
+
+const finish = Effect.fnUntraced(function* (
+  sources: BunSources,
+  drafts: ReadonlyArray<Draft>,
+  trees: ReadonlyArray<ScannedTree>
+) {
+  const sorted = Array.sort(drafts, draftOrder)
+
+  const components = yield* Effect.forEach(sorted, (draft) =>
+    Effect.gen(function* () {
+      const files = yield* Effect.forEach(draft.texts, (text) =>
+        Text.$match(text, {
+          Shipped: ({ path, bytes }) =>
+            Effect.map(sha256(bytes), (digest) => ({
+              path: `${directoryOf(draft)}/${path}`,
+              sha256: digest,
+              bytes: Option.some(bytes)
+            })),
+          Referenced: ({ path }) =>
+            Option.match(
+              Array.findFirst(sources.texts, (shipped) => shipped.path === path),
+              {
+                onNone: () =>
+                  Effect.fail(
+                    new LicenseTextMissing({ component: draft.name, detail: `${path} is not in sources.json` })
+                  ),
+                onSome: (shipped) => Effect.succeed({ path, sha256: shipped.sha256, bytes: Option.none<Uint8Array>() })
+              }
+            )
+        })
+      )
+
+      if (Array.isReadonlyArrayEmpty(files)) {
+        return yield* new LicenseTextMissing({ component: draft.name, detail: "no license text" })
+      }
+
+      return { draft, files }
+    })
+  )
+
+  const index: ReadonlyArray<Component> = Array.map(components, ({ draft, files }) => ({
+    name: draft.name,
+    kind: draft.kind,
+    version: draft.version,
+    source: draft.source,
+    license: draft.license,
+    targets: draft.targets,
+    files: Array.map(files, (file) => ({ path: file.path, sha256: file.sha256 })),
+    ...Option.match(draft.note, { onNone: () => ({}), onSome: (note) => ({ note }) })
+  }))
+
+  const written = Array.flatMap(components, ({ files }) =>
+    Array.flatMap(files, (file) => Option.toArray(Option.map(file.bytes, (bytes) => ({ path: file.path, bytes }))))
+  )
+
+  const identifiers = yield* licenceCensus([
+    ...Array.flatMap(trees, (scanned) =>
+      Array.map(scanned.licences, (licence) => ({
+        where: `${scanned.tree}:${licence.path}`,
+        expression: licence.expression
+      }))
+    ),
+    ...Array.map(drafts, (draft) => ({
+      where: `third-party.json ${draft.kind} ${draft.name} ${draft.version}`,
+      expression: draft.license
+    })),
+    ...Array.map(sources.components, (component) => ({
+      where: `sources.json ${component.name}`,
+      expression: Array.join(component.licenses, " AND ")
+    }))
+  ])
+
+  const inventory: Inventory = {
+    components: index,
+    files: written,
+    identifiers,
+    scan: yield* classifyScan(trees)
+  }
+
+  return inventory
+})
+
+/** Every third-party component of the Bun runtime that `licenses/bun/sources.json` pins, with its license texts. */
+export const inventory = Effect.fn("BunThirdParty.inventory")(function* (cache: string, licenses: string) {
+  const path = yield* Path.Path
+  const fs = yield* FileSystem.FileSystem
+
+  const sources = yield* fs.readFileString(path.join(licenses, "sources.json")).pipe(
+    Effect.flatMap(Schema.decodeEffect(BunSourcesJson)),
+    Effect.mapError((cause) => new UnreadableInput({ input: "sources.json", cause }))
+  )
+
+  const image = `efftui-bun-rebuild:${sources.bun.version}`
+
+  yield* run(ChildProcess.make("docker", ["image", "inspect", image]), `docker image inspect ${image}`)
+
+  const bun = yield* checkout(cache, sources.bun.repository, sources.bun.commit)
+
+  yield* fetchCommit(cache, spdx.repository, spdx.commit)
+
+  const evaluated = yield* bunDependencies(cache, bun, image)
+  const webkit = Array.findFirst(sources.components, (component) => component.name === "webkit")
+
+  const webkitCommit = yield* Option.match(webkit, {
+    onNone: () => Effect.fail(new UnreadableInput({ input: "sources.json", detail: "no webkit component" })),
+    onSome: (component) =>
+      component.source.kind === "git"
+        ? Effect.succeed(component.source)
+        : Effect.fail(new UnreadableInput({ input: "sources.json", detail: "webkit is not a git source" }))
+  })
+
+  const dependencies = yield* dependencyComponents(cache, sources, bun, evaluated)
+  const library = yield* rustLibraryComponents(cache, bun, image)
+
+  const [crates, npm, icu, bunDrafts, certificates, webkitDrafts, bunScan, webkitScan] = yield* Effect.all(
+    [
+      crateComponents(cache, sources, bun, image, evaluated, library),
+      npmComponents(cache, sources, bun),
+      icuComponent(cache, sources),
+      treeComponents(cache, "bun", sources.bun.repository, sources.bun.commit, bunTree),
+      certificatesComponent(sources),
+      treeComponents(cache, "webkit", webkitCommit.repository, webkitCommit.commit, webkitTree),
+      scanTree("bun", githubTree(sources.bun.repository, sources.bun.commit, ""), bun, "tracked"),
+      checkout(cache, webkitCommit.repository, webkitCommit.commit, webkitScanned).pipe(
+        Effect.flatMap((directory) =>
+          scanTree(
+            "webkit",
+            githubTree(webkitCommit.repository, webkitCommit.commit, ""),
+            directory,
+            "tracked",
+            webkitScanned
+          )
+        )
+      )
+    ],
+    { concurrency: 2 }
+  )
+
+  const parts = combine([dependencies, crates, npm, icu, library.part])
+
+  return {
+    bun: { version: sources.bun.version, commit: sources.bun.commit },
+    ...(yield* finish(
+      sources,
+      [...parts.drafts, ...bunDrafts, certificates, ...webkitDrafts],
+      [...parts.trees, bunScan, webkitScan]
+    ))
+  }
+})

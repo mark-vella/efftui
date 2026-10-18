@@ -1,0 +1,96 @@
+import { Array, BigInt, Option, String } from "effect"
+
+import type { Cells } from "./bars.ts"
+import * as ViewWindow from "./ViewWindow.ts"
+import type { TimeWindow } from "./ViewWindow.ts"
+
+type Tick = {
+  readonly cell: number
+  readonly label: string
+}
+
+const units: Array.NonEmptyReadonlyArray<readonly [bigint, string]> = [
+  [1_000_000_000n, "s"],
+  [1_000_000n, "ms"],
+  [1_000n, "µs"],
+  [1n, "ns"]
+]
+
+const steps = Array.flatMap(Array.range(0, 15), (power) =>
+  Array.map([1n, 2n, 5n], (multiple) => multiple * 10n ** BigInt.BigInt(power))
+)
+
+const tickMark = "▏"
+
+const unitOf = (step: bigint) =>
+  Option.getOrElse(
+    Array.findFirst(units, ([size]) => step * 10n >= size),
+    () => Array.lastNonEmpty(units)
+  )
+
+const inUnit = (nanos: bigint, size: bigint): string => {
+  const whole = BigInt.abs(nanos) / size
+  const tenths = size < 10n ? 0n : (BigInt.abs(nanos) % size) / (size / 10n)
+  const sign = nanos < 0n ? "-" : ""
+
+  return tenths === 0n ? `${sign}${whole}` : `${sign}${whole}.${tenths}`
+}
+
+const ceilDivide = (dividend: bigint, divisor: bigint): bigint =>
+  dividend > 0n ? (dividend + divisor - 1n) / divisor : dividend / divisor
+
+const ticksEvery = (window: TimeWindow, width: Cells, origin: bigint, step: bigint): ReadonlyArray<Tick> => {
+  const [size, unit] = unitOf(step)
+  const first = ceilDivide(window.start - origin, step)
+  const count = ceilDivide(window.end - origin, step) - first
+
+  return count <= 0n
+    ? []
+    : Array.makeBy(Number(count), (index) => {
+        const offset = (first + BigInt.BigInt(index)) * step
+
+        return {
+          cell: Number(((origin + offset - window.start) * BigInt.BigInt(width)) / ViewWindow.length(window)),
+          label: `${inUnit(offset, size)}${unit}`
+        }
+      })
+}
+
+const minimumGap = 4
+
+const fits = (ticks: ReadonlyArray<Tick>, stepCells: number) =>
+  Array.every(ticks, (tick) => tick.label.length + 2 <= stepCells)
+
+/**
+ * A time ruler `width` cells wide over `window`: a tick mark and its offset
+ * from `origin` at each round step (1, 2 or 5 of some power of ten
+ * nanoseconds), choosing the finest step whose labels do not touch.
+ */
+export const ruler = (window: TimeWindow, width: Cells, origin: bigint): string => {
+  const length = Number(ViewWindow.length(window))
+
+  const ticks = Array.findFirst(steps, (step) => {
+    const stepCells = (Number(step) * width) / length
+
+    if (stepCells < minimumGap) {
+      return Option.none()
+    }
+
+    return Option.liftPredicate(
+      ticksEvery(window, width, origin, step),
+      (shown) => Array.isReadonlyArrayNonEmpty(shown) && fits(shown, stepCells)
+    )
+  })
+
+  const line = Array.reduce(
+    Option.getOrElse(ticks, () => []),
+    "",
+    (drawn, tick) => {
+      const label = tick.cell + tickMark.length + tick.label.length > width ? "" : tick.label
+
+      return `${String.padEnd(tick.cell)(drawn)}${tickMark}${label}`
+    }
+  )
+
+  return String.padEnd(width)(line)
+}

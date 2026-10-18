@@ -1,0 +1,196 @@
+import { fromEffect, setupEffect } from "@xstate/effect"
+import { Array, Effect, Option, Result, Schema } from "effect"
+
+import { selectionEvents } from "@efftui/commands/CommandRequests.ts"
+import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { capturedRead, debuggeeChanges, expandRemoteNode } from "@efftui/debug/debuggee.ts"
+import {
+  clearedPanel,
+  cursorMoved,
+  detailsCopy,
+  detailsMoved,
+  initialPanel,
+  panelActions,
+  PanelEvents,
+  PanelFields,
+  toggledNode,
+  withTree
+} from "@efftui/debug/panel.ts"
+import {
+  cursorRow,
+  leaf,
+  nested,
+  node,
+  NodeSubject,
+  RemoteNodeRequest,
+  TreeNode,
+  treeOf,
+  variableNodes,
+  withCursorOn,
+  withLoaded
+} from "@efftui/debug/tree.ts"
+import { SpanFrame } from "@efftui/debugger/EffectDebugger.ts"
+import { shortLocationLabel } from "@efftui/editor/SourceLocation.ts"
+import { spanStackDetails } from "./pane.ts"
+
+const spanStackIgnoreList = AppConfig.useSync(({ settings }) => settings.debug.spanStackIgnoreList)
+
+const spanNode = SpanFrame.$match({
+  Span: ({ spanId, traceId, name, location, attributes }) =>
+    node(
+      `span/${spanId}`,
+      name,
+      Option.match(location, { onNone: () => "", onSome: shortLocationLabel }),
+      nested(variableNodes(`span/${spanId}`, attributes)),
+      NodeSubject.cases.Span.make({ spanId, traceId, location })
+    ),
+  ExternalSpan: ({ spanId, traceId }) =>
+    node(`span/${spanId}`, "external span", spanId, leaf, NodeSubject.cases.ExternalSpan.make({ spanId, traceId }))
+})
+
+const captureSpanStack = fromEffect(
+  Effect.all({
+    frames: capturedRead((authority) => authority.spanStack(Option.none())),
+    ignoreList: spanStackIgnoreList
+  }).pipe(
+    Effect.map(({ frames, ignoreList }) => ({ pause: frames.pause, frames: frames.value.map(spanNode), ignoreList }))
+  )
+)
+
+const ignores = (patterns: ReadonlyArray<string>) => (frame: TreeNode) =>
+  patterns.some((pattern) => new Bun.Glob(pattern).match(frame.label))
+
+type Frame = { readonly frame: TreeNode; readonly index: number }
+
+const ignoredRun = ([{ frame, index }, ...rest]: Array.NonEmptyReadonlyArray<Frame>) =>
+  node(
+    `ignored/${frame.key}`,
+    "…ignored…",
+    "",
+    leaf,
+    NodeSubject.cases.Ignored.make({ first: index, count: rest.length + 1 })
+  )
+
+export const visibleSpans = (
+  frames: ReadonlyArray<TreeNode>,
+  patterns: ReadonlyArray<string>,
+  enabled: boolean
+): ReadonlyArray<TreeNode> => {
+  const ignored = ignores(patterns)
+
+  return enabled
+    ? Array.match(
+        Array.map(frames, (frame, index): Frame => ({ frame, index })),
+        {
+          onEmpty: () => [],
+          onNonEmpty: (spans) =>
+            Array.groupWith(spans, (left, right) => ignored(left.frame) && ignored(right.frame)).map((run) =>
+              ignored(run[0].frame) ? ignoredRun(run) : run[0].frame
+            )
+        }
+      )
+    : frames
+}
+
+const SpanStackContext = Schema.Struct({
+  ...PanelFields,
+  frames: Schema.Array(TreeNode),
+  ignoreList: Schema.Array(Schema.String),
+  ignoreListEnabled: Schema.Boolean
+})
+
+export type SpanStackContext = typeof SpanStackContext.Type
+
+const locateSpan = (_context: SpanStackContext, selected: TreeNode) =>
+  NodeSubject.guards.Span(selected.subject) && Option.isSome(selected.subject.location)
+    ? Result.succeed(selected.subject.location.value)
+    : Result.fail(`${selected.label} has no source location`)
+
+const withRoots = (context: SpanStackContext, ignoreListEnabled: boolean) => {
+  const roots = visibleSpans(context.frames, context.ignoreList, ignoreListEnabled)
+  const key = Option.map(cursorRow(context.tree), ({ node: selected }) => selected.key)
+
+  return {
+    ignoreListEnabled,
+    ...withTree(context, withCursorOn({ ...context.tree, roots }, key, context.tree.cursor))
+  }
+}
+
+const cleared = { ...clearedPanel, frames: [] }
+
+export const spanStackPanelMachine = setupEffect({
+  schemas: {
+    context: SpanStackContext,
+    events: { ...PanelEvents, ...selectionEvents, "IGNORE_LIST.TOGGLE": Schema.Struct({}) }
+  },
+  actions: panelActions(locateSpan),
+  actors: { debuggeeChanges, capture: captureSpanStack, expand: expandRemoteNode },
+  states: {
+    idle: {},
+    capturing: {},
+    captured: {},
+    expanding: { schemas: { input: RemoteNodeRequest } },
+    unavailable: {}
+  }
+}).createMachine({
+  id: "spanStackPanel",
+  context: { ...initialPanel, frames: [], ignoreList: [], ignoreListEnabled: true },
+  invoke: { src: "debuggeeChanges" },
+  on: {
+    "DEBUGGEE.PAUSED": ({ event }) => ({
+      target: ".capturing" as const,
+      context: { ...cleared, pause: Option.some(event.pause) }
+    }),
+    "DEBUGGEE.RUNNING": { target: ".idle", context: cleared },
+    "DEBUGGEE.DETACHED": { target: ".idle", context: cleared },
+    "CURSOR.NEXT": ({ context }) => ({ context: cursorMoved(context, 1) }),
+    "CURSOR.PREV": ({ context }) => ({ context: cursorMoved(context, -1) }),
+    "TREE.RESIZED": ({ event }) => ({ context: { viewport: event.rows } }),
+    "VIEWPORT.RESIZED": ({ event }) => ({ context: { body: event } }),
+    "FACTS.CHANGED": ({ event }) => ({ context: { facts: event.facts } }),
+    "IGNORE_LIST.TOGGLE": ({ context }) => ({ context: withRoots(context, !context.ignoreListEnabled) }),
+    "DETAILS.SCROLL_DOWN": (args) => ({ context: detailsMoved(args, spanStackDetails, 1) }),
+    "DETAILS.SCROLL_UP": (args) => ({ context: detailsMoved(args, spanStackDetails, -1) }),
+    "DETAILS.COPY": (args, enq) =>
+      enq(args.actions.requestDetailsCopy, { ...args, params: detailsCopy(args, spanStackDetails) }),
+    "VALUE.COPY": (args, enq) => enq(args.actions.requestCopy, args),
+    "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args)
+  },
+  initial: "idle",
+  states: {
+    idle: {},
+    capturing: {
+      invoke: {
+        src: "capture",
+        onDone: ({ context, event }) => ({
+          target: "captured",
+          context: {
+            pause: Option.some(event.output.pause),
+            frames: event.output.frames,
+            ignoreList: event.output.ignoreList,
+            ...withTree(
+              context,
+              treeOf(visibleSpans(event.output.frames, event.output.ignoreList, context.ignoreListEnabled))
+            )
+          }
+        }),
+        onError: ({ event }) => ({ target: "unavailable", context: { problem: Option.some(event.error.problem) } })
+      }
+    },
+    captured: {
+      on: { "NODE.TOGGLE": ({ context }) => toggledNode(context) }
+    },
+    expanding: {
+      invoke: {
+        src: "expand",
+        input: ({ input }) => input,
+        onDone: ({ context, event }) => ({
+          target: "captured",
+          context: { tree: withLoaded(context.tree, event.output.key, event.output.nodes) }
+        }),
+        onError: ({ event }) => ({ target: "captured", context: { problem: Option.some(event.error.problem) } })
+      }
+    },
+    unavailable: {}
+  }
+})

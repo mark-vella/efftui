@@ -1,0 +1,168 @@
+import {
+  Array,
+  Context,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Ref,
+  Schedule,
+  Schema,
+  type Scope,
+  String
+} from "effect"
+import { HttpClient, HttpClientResponse } from "effect/http"
+import { ChildProcess, ChildProcessSpawner } from "effect/process"
+
+import { InspectorClient, InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
+import { BrowserFailed } from "./error.ts"
+
+export type ChromiumPage = {
+  /** Loads `html` as a page and returns a PNG of its `.frame` element at twice the CSS pixel size. */
+  readonly screenshot: (html: string) => Effect.Effect<Uint8Array, BrowserFailed>
+}
+
+const Targets = Schema.Array(Schema.Struct({ type: Schema.String, webSocketDebuggerUrl: Schema.String }))
+
+const Box = Schema.Struct({ x: Schema.Finite, y: Schema.Finite, width: Schema.Finite, height: Schema.Finite })
+
+const Evaluated = Schema.Struct({ result: Schema.Struct({ value: Box }) })
+
+const Screenshot = Schema.Struct({ data: Schema.Uint8ArrayFromBase64 })
+
+const Ready = Schema.Struct({ result: Schema.Struct({ value: Schema.Boolean }) })
+
+const Ignored = Schema.Unknown
+
+const isLoaded = (url: string) => `location.href === ${JSON.stringify(url)} && document.readyState === "complete"`
+
+const frameBox = `document.fonts.ready.then(() => {
+  const { x, y, width, height } = document.querySelector(".frame").getBoundingClientRect()
+  return { x, y, width, height }
+})`
+
+const flags = (profile: string) => [
+  "--headless=new",
+  `--user-data-dir=${profile}`,
+  "--no-first-run",
+  "--disable-gpu",
+  "--hide-scrollbars",
+  "--remote-debugging-port=0",
+  "about:blank"
+]
+
+const failedTo = (step: string) => (cause: unknown) => new BrowserFailed({ step, cause })
+
+/** One headless Chromium, driven over the DevTools protocol, so every frame is shot by the same warm browser. */
+export class Chromium extends Context.Service<
+  Chromium,
+  { readonly open: Effect.Effect<ChromiumPage, BrowserFailed, Scope.Scope> }
+>()("efftui/readme/Chromium") {
+  static readonly layer = Layer.effect(
+    Chromium,
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const http = yield* HttpClient.HttpClient
+      const inspector = yield* InspectorClient
+
+      const debuggingPort = Effect.fn("Chromium.debuggingPort")(function* (profile: string) {
+        const activePort = yield* fs
+          .readFileString(path.join(profile, "DevToolsActivePort"))
+          .pipe(
+            Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 150 }),
+            Effect.mapError(failedTo("start"))
+          )
+
+        return Option.getOrElse(Array.head(String.split(activePort, "\n")), () => "")
+      })
+
+      const pageUrl = Effect.fn("Chromium.pageUrl")(function* (port: string) {
+        const targets = yield* http
+          .get(`http://127.0.0.1:${port}/json`)
+          .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Targets)), Effect.mapError(failedTo("list its pages")))
+
+        const page = yield* Effect.fromOption(Array.findFirst(targets, (target) => target.type === "page")).pipe(
+          Effect.mapError(failedTo("find its page"))
+        )
+
+        return yield* Schema.decodeEffect(InspectorUrl)(page.webSocketDebuggerUrl).pipe(
+          Effect.mapError(failedTo("open a page"))
+        )
+      })
+
+      const open = Effect.gen(function* () {
+        const profile = yield* fs
+          .makeTempDirectoryScoped({ prefix: "efftui-chromium-" })
+          .pipe(Effect.mapError(failedTo("create its profile")))
+
+        yield* spawner
+          .spawn(ChildProcess.make("chromium", flags(profile), { stdin: "ignore", stdout: "ignore", stderr: "ignore" }))
+          .pipe(Effect.mapError(failedTo("start")))
+
+        const port = yield* debuggingPort(profile)
+        const url = yield* pageUrl(port)
+        const page = yield* inspector.connect(url).pipe(Effect.mapError(failedTo("connect")))
+
+        const send = <A>(method: string, params: Schema.JsonObject, result: Schema.Decoder<A>) =>
+          page.send(method, params, result).pipe(Effect.mapError(failedTo(method)))
+
+        yield* send("Page.enable", {}, Ignored)
+        yield* send(
+          "Emulation.setDeviceMetricsOverride",
+          { width: 1400, height: 900, deviceScaleFactor: 2, mobile: false },
+          Ignored
+        )
+
+        const pages = yield* fs
+          .makeTempDirectoryScoped({ prefix: "efftui-pages-" })
+          .pipe(Effect.mapError(failedTo("create a page directory")))
+
+        const pageFile = path.join(pages, "frame.html")
+        const pageFileUrl = yield* path.toFileUrl(pageFile).pipe(Effect.mapError(failedTo("address its page")))
+        const shots = yield* Ref.make(0)
+
+        const loaded = (url: string) =>
+          send("Runtime.evaluate", { expression: isLoaded(url), returnByValue: true }, Ready).pipe(
+            Effect.map(({ result }) => result.value),
+            Effect.orElseSucceed(() => false),
+            Effect.repeat({ until: (ready) => ready, schedule: Schedule.spaced(Duration.millis(5)) }),
+            Effect.timeoutOrElse({
+              duration: Duration.seconds(10),
+              orElse: () => Effect.fail(new BrowserFailed({ step: "load a page", cause: url }))
+            })
+          )
+
+        const screenshot = Effect.fn("Chromium.screenshot")(function* (html: string) {
+          const shot = yield* Ref.getAndUpdate(shots, (n) => n + 1)
+          const url = `${pageFileUrl.href}?shot=${shot}`
+
+          yield* fs.writeFileString(pageFile, html).pipe(Effect.mapError(failedTo("write a page")))
+          yield* send("Page.navigate", { url }, Ignored)
+          yield* loaded(url)
+
+          const { result } = yield* send(
+            "Runtime.evaluate",
+            { expression: frameBox, awaitPromise: true, returnByValue: true },
+            Evaluated
+          )
+
+          const { data } = yield* send(
+            "Page.captureScreenshot",
+            { format: "png", clip: { ...result.value, scale: 1 } },
+            Screenshot
+          )
+
+          return data
+        })
+
+        return { screenshot } satisfies ChromiumPage
+      }).pipe(Effect.withSpan("Chromium.open"))
+
+      return Chromium.of({ open })
+    })
+  ).pipe(Layer.provide(InspectorClient.layer))
+}

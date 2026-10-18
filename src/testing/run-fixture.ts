@@ -1,0 +1,9 @@
+import { Effect } from "effect"
+
+const stdinClosed = Effect.callback<void>((resume) => {
+  process.stdin.once("end", () => resume(Effect.void))
+  process.stdin.resume()
+})
+
+export const runFixture = <A, E>(program: Effect.Effect<A, E>) =>
+  Effect.runFork(program.pipe(Effect.raceFirst(stdinClosed), Effect.ensuring(Effect.sync(() => process.exit(0)))))

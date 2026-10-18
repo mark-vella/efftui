@@ -1,0 +1,32 @@
+import { BunServices } from "@effect/platform-bun"
+import { expect } from "bun:test"
+import { Effect, Path, Stream } from "effect"
+import { ChildProcess, ChildProcessSpawner } from "effect/process"
+
+import { testEffect } from "@efftui/testing/effect-test.ts"
+
+const it = testEffect(BunServices.layer)
+
+it.live(
+  "ctrl+c inside a handed-over program leaves the app running, and once it is back the app has its own signal listeners again and ctrl+c stops it",
+  () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
+      const handle = yield* spawner.spawn(
+        ChildProcess.make(process.execPath, [path.resolve(import.meta.dirname, "../testing/hand-over-program.ts")], {
+          detached: true,
+          stdin: "ignore"
+        })
+      )
+
+      const output = yield* handle.stdout.pipe(Stream.decodeText(), Stream.mkString)
+      const exitCode = yield* handle.exitCode
+
+      expect({ output, exitCode }).toEqual({
+        output: "resumed\nsignal listeners as before\n",
+        exitCode: ChildProcessSpawner.ExitCode(130)
+      })
+    })
+)

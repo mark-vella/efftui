@@ -1,0 +1,22 @@
+import { Array, Number, Option } from "effect"
+
+import { clientListRows } from "./layout.ts"
+import type { ClientsContext } from "./machine.ts"
+
+export const clientWindow = (context: ClientsContext) => {
+  const rows = Option.match(context.viewport, {
+    onNone: () => context.clients.length,
+    onSome: (viewport) => clientListRows(viewport, context.clients.length, context.log.length)
+  })
+
+  return {
+    clients: Array.take(Array.drop(context.clients, context.listScroll), rows),
+    cursor: context.cursor - context.listScroll
+  }
+}
+
+export const shownLog = (context: ClientsContext) =>
+  Option.match(context.logRows, {
+    onNone: () => context.log,
+    onSome: (rows) => Array.take(context.log, Number.max(rows - 1, 0))
+  })

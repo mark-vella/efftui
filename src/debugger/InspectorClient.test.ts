@@ -1,0 +1,282 @@
+import { describe, expect, test } from "bun:test"
+import { Array, Duration, Effect, Exit, Logger, Option, Result, Schema, Scope, Stream } from "effect"
+import { Socket } from "effect/socket"
+
+import { testEffect } from "@efftui/testing/effect-test.ts"
+import {
+  InspectorClient,
+  InspectorCommandFailed,
+  InspectorConnectFailed,
+  InspectorDisconnected,
+  InspectorError,
+  InspectorResponseInvalid,
+  InspectorTimedOut,
+  InspectorUnresponsive,
+  InspectorUrl
+} from "./InspectorClient.ts"
+import { serveFakeInspector } from "./fixtures/fake-inspector.ts"
+import type { InspectorRequest } from "./fixtures/fake-inspector.ts"
+import { debuggeeTestTimeout, spawnInspectable } from "./fixtures/inspectable-process.ts"
+import type { InspectorRuntime } from "./fixtures/inspectable-process.ts"
+
+const it = testEffect(InspectorClient.layer)
+
+const decodeUrl = Schema.decodeUnknownResult(InspectorUrl)
+
+const Anything = Schema.Json
+
+test("accepts ws and wss inspector URLs and rejects other schemes", () => {
+  expect(Result.isSuccess(decodeUrl("ws://127.0.0.1:9229/4b7e"))).toBe(true)
+  expect(Result.isSuccess(decodeUrl("wss://debug.example.com/session"))).toBe(true)
+  expect(Result.isFailure(decodeUrl("http://127.0.0.1:9229"))).toBe(true)
+  expect(Result.isFailure(decodeUrl("127.0.0.1:9229"))).toBe(true)
+})
+
+it.live(
+  "fails with InspectorConnectFailed when nothing listens at the URL",
+  () =>
+    Effect.gen(function* () {
+      const url = yield* Schema.decodeEffect(InspectorUrl)("ws://127.0.0.1:1/nobody")
+      const inspector = yield* InspectorClient
+
+      const error = yield* inspector.connect(url).pipe(Effect.flip)
+
+      expect(error.reason).toBeInstanceOf(InspectorConnectFailed)
+      expect(error.reason).toMatchObject({ url: "ws://127.0.0.1:1/nobody" })
+    }),
+  debuggeeTestTimeout
+)
+
+const answerAsNode = ({ id, method }: InspectorRequest): ReadonlyArray<Schema.JsonObject> => [
+  method === "Runtime.evaluate" ? { id, result: { result: { type: "boolean", value: false } } } : { id }
+]
+
+it.live(
+  "fails the connection with InspectorUnresponsive when the inspector never answers its first request",
+  () =>
+    Effect.gen(function* () {
+      const url = yield* serveFakeInspector(() => [])
+      const inspector = yield* InspectorClient
+
+      const error = yield* inspector.connect(url, { handshakeTimeout: Duration.millis(200) }).pipe(Effect.flip)
+
+      expect(error.reason).toEqual(new InspectorUnresponsive({ url: url.href, timeout: Duration.millis(200) }))
+    }),
+  debuggeeTestTimeout
+)
+
+it.live(
+  "fails a later request the inspector never answers with InspectorTimedOut",
+  () =>
+    Effect.gen(function* () {
+      const url = yield* serveFakeInspector((request) =>
+        request.method === "Runtime.evaluate" ? answerAsNode(request) : []
+      )
+
+      const inspector = yield* InspectorClient
+      const connection = yield* inspector.connect(url, { requestTimeout: Duration.millis(200) })
+
+      const error = yield* connection.send("Debugger.enable", {}, Schema.Struct({})).pipe(Effect.flip)
+
+      expect(error.reason).toEqual(new InspectorTimedOut({ method: "Debugger.enable", timeout: Duration.millis(200) }))
+    }),
+  debuggeeTestTimeout
+)
+
+it.live(
+  "settles a command whose reply carries no result",
+  () =>
+    Effect.gen(function* () {
+      const url = yield* serveFakeInspector(answerAsNode)
+      const inspector = yield* InspectorClient
+      const connection = yield* inspector.connect(url, { requestTimeout: Duration.millis(200) })
+
+      const acknowledged = yield* connection.send("Debugger.enable", {}, Schema.Struct({}))
+
+      expect(connection.dialect).toBe("Cdp")
+      expect(acknowledged).toEqual({})
+    }),
+  debuggeeTestTimeout
+)
+
+it.live(
+  "two connections to one inspector start numbering their requests at different ids",
+  () =>
+    Effect.gen(function* () {
+      const firstIds: Array<number> = []
+
+      const url = yield* serveFakeInspector((request) => {
+        if (request.method === "Runtime.evaluate") firstIds.push(request.id)
+
+        return answerAsNode(request)
+      })
+
+      const inspector = yield* InspectorClient
+      yield* inspector.connect(url)
+      yield* inspector.connect(url)
+
+      expect(firstIds).toHaveLength(2)
+      expect(firstIds[0]).not.toBe(firstIds[1])
+    }),
+  debuggeeTestTimeout
+)
+
+it.live(
+  "fails a command whose rejection omits the error code with InspectorCommandFailed",
+  () =>
+    Effect.gen(function* () {
+      const url = yield* serveFakeInspector((request) =>
+        request.method === "Debugger.resume"
+          ? [{ id: request.id, error: { message: "Debugger agent is not enabled" } }]
+          : answerAsNode(request)
+      )
+
+      const inspector = yield* InspectorClient
+      const connection = yield* inspector.connect(url)
+
+      const error = yield* connection.send("Debugger.resume", {}, Schema.Struct({})).pipe(Effect.flip)
+
+      expect(error.reason).toEqual(
+        new InspectorCommandFailed({
+          method: "Debugger.resume",
+          code: Option.none(),
+          detail: Option.some("Debugger agent is not enabled")
+        })
+      )
+    }),
+  debuggeeTestTimeout
+)
+
+it.live(
+  "logs and drops a malformed paused event instead of publishing it",
+  () =>
+    Effect.gen(function* () {
+      const warnings: Array<string> = []
+
+      const collectWarnings = Logger.layer([
+        Logger.make(({ logLevel, message }) => {
+          if (logLevel === "Warn") warnings.push(String(Array.ensure(message)[0]))
+        })
+      ])
+
+      const url = yield* serveFakeInspector((request) =>
+        request.method === "Debugger.enable"
+          ? [
+              {
+                method: "Debugger.paused",
+                params: { reason: "other", callFrames: [{ location: { scriptId: "1", lineNumber: 0 } }] }
+              },
+              { method: "Debugger.resumed" },
+              { id: request.id }
+            ]
+          : answerAsNode(request)
+      )
+
+      const inspector = yield* InspectorClient
+      const connection = yield* inspector.connect(url).pipe(Effect.provide(collectWarnings))
+      const events = yield* connection.subscribe
+
+      yield* connection.send("Debugger.enable", {}, Schema.Struct({}))
+      const first = yield* Stream.runHead(events)
+
+      expect(first).toEqual(Option.some(expect.objectContaining({ method: "Debugger.resumed" })))
+      expect(warnings).toEqual(["InspectorClient dropped an unreadable frame"])
+    }),
+  debuggeeTestTimeout
+)
+
+it.live(
+  "fails with InspectorResponseInvalid when a result does not match the expected shape",
+  () =>
+    Effect.gen(function* () {
+      const url = yield* serveFakeInspector(({ id }) => [{ id, result: { result: { type: "undefined" } } }])
+
+      const inspector = yield* InspectorClient
+      const error = yield* inspector.connect(url).pipe(Effect.flip)
+
+      expect(error.reason).toBeInstanceOf(InspectorResponseInvalid)
+      expect(error.reason).toMatchObject({ method: "Runtime.evaluate" })
+    }),
+  debuggeeTestTimeout
+)
+
+describe.each<[InspectorRuntime, string]>([
+  ["node", "'Nope.missing' wasn't found"],
+  ["bun", "'Nope' domain was not found"]
+])("InspectorClient connected to a %s inspector", (runtime, missingMethodMessage) => {
+  it.live(
+    "surfaces a rejected command with the inspector's error code and message",
+    () =>
+      Effect.gen(function* () {
+        const { url } = yield* spawnInspectable(runtime, "pausing-program.ts")
+        const inspector = yield* InspectorClient
+        const connection = yield* inspector.connect(url)
+
+        const error = yield* connection.send("Nope.missing", {}, Anything).pipe(Effect.flip)
+
+        expect(error.reason).toEqual(
+          new InspectorCommandFailed({
+            method: "Nope.missing",
+            code: Option.some(-32601),
+            detail: Option.some(missingMethodMessage)
+          })
+        )
+      }),
+    debuggeeTestTimeout
+  )
+
+  it.live(
+    "fails a request made after its connection closed with InspectorDisconnected, well within the request timeout",
+    () =>
+      Effect.gen(function* () {
+        const { url } = yield* spawnInspectable(runtime, "pausing-program.ts")
+        const inspector = yield* InspectorClient
+        const scope = yield* Scope.make()
+
+        const connection = yield* inspector
+          .connect(url, { requestTimeout: Duration.seconds(2) })
+          .pipe(Scope.provide(scope))
+
+        yield* Scope.close(scope, Exit.void)
+
+        const error = yield* connection
+          .send("Runtime.evaluate", { expression: "1", returnByValue: true }, Anything)
+          .pipe(Effect.timeout(Duration.seconds(1)), Effect.flip)
+
+        expect(error).toEqual(
+          new InspectorError({
+            reason: new InspectorDisconnected({ method: "Runtime.evaluate", cause: Option.none() })
+          })
+        )
+      }),
+    debuggeeTestTimeout
+  )
+
+  it.live(
+    "fails commands with InspectorDisconnected once the debuggee exits",
+    () =>
+      Effect.gen(function* () {
+        const debuggee = yield* spawnInspectable(runtime, "pausing-program.ts")
+        const inspector = yield* InspectorClient
+        const connection = yield* inspector.connect(debuggee.url)
+
+        yield* debuggee.terminate
+
+        const error = yield* connection
+          .send("Runtime.evaluate", { expression: "1", returnByValue: true }, Anything)
+          .pipe(Effect.flip)
+
+        expect(error.reason).toEqual(
+          new InspectorDisconnected({
+            method: "Runtime.evaluate",
+            cause: Option.some(
+              new Socket.SocketError({
+                reason: new Socket.SocketCloseError({ code: 1006, closeReason: "Connection ended" })
+              })
+            )
+          })
+        )
+      }),
+    debuggeeTestTimeout
+  )
+})

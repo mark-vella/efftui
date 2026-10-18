@@ -1,0 +1,47 @@
+import { BunRuntime } from "@effect/platform-bun"
+import { createCliRenderer } from "@opentui/core"
+import { join } from "@xstate/effect"
+import { Context, Effect, Layer, Option, Schema } from "effect"
+
+import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
+import { mountApp } from "./mount.tsx"
+import { Terminal } from "@efftui/terminal/Terminal.ts"
+import type { AppLayer } from "./runtime.ts"
+
+class RendererStartError extends Schema.TaggedError<RendererStartError>()("RendererStartError", {
+  message: Schema.String,
+  cause: Schema.Defect()
+}) {}
+
+const startRenderer = Effect.acquireRelease(
+  Effect.tryPromise({
+    try: () => createCliRenderer({ exitOnCtrlC: false, autoFocus: false, targetFps: 30 }),
+    catch: (cause) => new RendererStartError({ message: "failed to start the terminal renderer", cause })
+  }),
+  (renderer) => Effect.sync(() => renderer.destroy())
+)
+
+/** Builds the app's services around the terminal it renders into. */
+export type LayerFor<E = never> = (terminal: Layer.Layer<Terminal>) => Layer.Layer<Layer.Success<AppLayer>, E>
+
+/** Runs the TUI in this terminal until it quits, on the services `layerFor` builds around it. */
+export const tuiProgram = <E>(layerFor: LayerFor<E>) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const renderer = yield* startRenderer
+      const services = yield* Layer.build(layerFor(Terminal.layer(renderer)))
+      const actor = yield* mountApp(renderer, Layer.succeedContext(services))
+      const remote = Context.getOption(services, RemoteSession)
+
+      // @effect-diagnostics-next-line anyUnknownInErrorContext:off
+      yield* join(actor).pipe(
+        Effect.orDie,
+        Effect.raceFirst(
+          Option.match(remote, { onNone: () => Effect.never, onSome: (session) => session.incompatible })
+        )
+      )
+    })
+  )
+
+/** Runs the TUI in this terminal as the process's main program, on the services `layerFor` builds around it. */
+export const runTui = (layerFor: LayerFor) => BunRuntime.runMain(tuiProgram(layerFor))

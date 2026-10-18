@@ -1,0 +1,120 @@
+import { describe, expect, test } from "bun:test"
+import { Array, Option } from "effect"
+
+import { cellWidth } from "@efftui/ui/display-text.ts"
+import { PauseNotice } from "./pause.ts"
+import { fittedForm, noticeForms } from "./SessionNotice.tsx"
+import { leaf, nested, node } from "./tree.ts"
+import { labelCells, labelColumn } from "./TreeRows.tsx"
+
+const rowAt = (depth: number, label: string, expandable: boolean) => ({
+  node: node(`row/${depth}`, label, "detail", expandable ? nested([node("child", "child", "")]) : leaf),
+  depth,
+  expandable,
+  expanded: false
+})
+
+const labels = ["a", "effect/References/CurrentStackFrame", "数据库查询😀", "x".repeat(200)]
+
+describe("a debug tree row's label column", () => {
+  test("is exactly the label cells wide at every depth, width and label, and keeps at least 8 cells of label", () => {
+    const misfits = Array.flatMap([40, 78, 99, 160], (columns) =>
+      Array.flatMap(Array.range(0, 30), (depth) =>
+        Array.flatMap(labels, (label) => {
+          const cells = labelCells(columns)
+          const shown = labelColumn(rowAt(depth, label, depth % 2 === 0), cells)
+          const lead = shown.length - shown.trimStart().length
+
+          return cellWidth(shown) === cells && cells - lead >= 10 ? [] : [`${columns} ${depth} ${label}: ${shown}`]
+        })
+      )
+    )
+
+    expect(misfits).toEqual([])
+  })
+
+  test("indents two cells a level, marks expandable rows, and names the depth once indenting would crowd the label", () => {
+    expect([
+      labelColumn(rowAt(0, "demo/Inventory", true), 20),
+      labelColumn(rowAt(2, "warehouse", false), 20),
+      labelColumn(rowAt(9, "deep", true), 20)
+    ]).toEqual(["▸ demo/Inventory    ", "      warehouse     ", "    ›9 ▸ deep       "])
+  })
+})
+
+const keys = { pause: Option.some("ctrl+x d p"), attach: Option.some("ctrl+x d a") }
+
+const longPath = `/app/${"long-source-file-name-".repeat(6)}.ts`
+
+const longReason = "Break on a condition the inspector names at length ".repeat(3)
+
+const notices = [
+  PauseNotice.cases.Defect.make({ location: Option.some({ path: "/a/payment.ts", line: 84, column: 12 }) }),
+  PauseNotice.cases.Defect.make({ location: Option.some({ path: longPath, line: 123, column: 45 }) }),
+  PauseNotice.cases.Stopped.make({
+    reason: "DebuggerStatement",
+    location: Option.some({ path: "/a/debuggee.ts", line: 7, column: 3 }),
+    transpiled: true
+  }),
+  PauseNotice.cases.Stopped.make({
+    reason: longReason,
+    location: Option.some({ path: longPath, line: 7, column: 3 }),
+    transpiled: true
+  }),
+  PauseNotice.cases.Unchecked.make({
+    reason: longReason,
+    location: Option.some({ path: longPath, line: 7, column: 3 }),
+    problem: Option.some("the Effect instrumentation failed in takePauseReveal: injected evaluate rejection")
+  }),
+  PauseNotice.cases.Reading.make({ reason: longReason }),
+  PauseNotice.cases.Attaching.make({ url: `ws://127.0.0.1:9229/${"a".repeat(200)}` }),
+  PauseNotice.cases.Running.make({ dialect: Option.none() }),
+  PauseNotice.cases.Detached.make({ agentEnded: Option.none() }),
+  PauseNotice.cases.Failed.make({ problem: Option.some(longReason), remedy: "FreeDebuggee" })
+]
+
+const cellsOf = ({ text, hint }: ReturnType<typeof fittedForm>) =>
+  cellWidth(text) +
+  Option.match(hint, { onNone: () => 0, onSome: (key) => cellWidth(`${key.before}${key.keys}${key.after}`) })
+
+describe("the debug notice row", () => {
+  test("always fits from 30 columns, so a cut never splits a location, a reason or a key", () => {
+    const overflowing = Array.flatMap(Array.range(30, 160), (columns) =>
+      Array.flatMap(notices, (notice) => {
+        const chosen = fittedForm(noticeForms(notice, keys), columns)
+
+        return cellsOf(chosen) <= columns ? [] : [`${columns} ${chosen.text}`]
+      })
+    )
+
+    expect(overflowing).toEqual([])
+  })
+
+  test("drops the transpiled note before the resume key, and the key before the reason", () => {
+    const stopped = noticeForms(
+      PauseNotice.cases.Stopped.make({
+        reason: "DebuggerStatement",
+        location: Option.some({ path: "/a/debuggee.ts", line: 7, column: 3 }),
+        transpiled: true
+      }),
+      keys
+    )
+
+    expect(Array.map([90, 70, 66, 60], (columns) => cellsOf(fittedForm(stopped, columns)))).toEqual([88, 70, 65, 46])
+  })
+
+  test("shortens the wording, then leaves out a location too long to show whole", () => {
+    const defect = noticeForms(
+      PauseNotice.cases.Defect.make({
+        location: Option.some({ path: "/a/long-payment-gateway.ts", line: 84, column: 12 })
+      }),
+      keys
+    )
+
+    expect(Array.map([60, 55, 40], (columns) => fittedForm(defect, columns).text)).toEqual([
+      "Paused on a defect raised at long-payment-gateway.ts:84:12.",
+      "Paused on a defect at long-payment-gateway.ts:84:12.",
+      "Paused on a defect."
+    ])
+  })
+})

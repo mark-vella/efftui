@@ -1,0 +1,23 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 120,
+  "semi": false,
+  "singleQuote": false,
+  "trailingComma": "none",
+  "sortPackageJson": false,
+  "ignorePatterns": [
+    ".agents/**",
+    ".claude/**",
+    ".grok/**",
+    ".hermes/**",
+    ".pi/**",
+    ".vscode/**",
+    "repos/**",
+    "node_modules/**",
+    "tools/oxlint/anti-slop/**",
+    "skills-lock.json",
+    "**/dist",
+    "**/build",
+    "**/*.tsbuildinfo"
+  ]
+}
