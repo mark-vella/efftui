@@ -1,10 +1,11 @@
+import cloudflare from "@cloudflare/oxlint-config"
 import effectRecommended from "@effect/tsgo/oxlint-presets/recommended.json" with { type: "json" }
-import { Array, Schema } from "effect"
+import { Array, pipe, Schema } from "effect"
 import { defineConfig } from "oxlint"
 
 import rawTimers from "./tools/oxlint/raw-timers.json" with { type: "json" }
 
-const presetRules = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Literals(["off", "warn", "error"])))
+const PresetRules = Schema.Record(Schema.String, Schema.Literals(["off", "warn", "error"]))
 
 const QUEUE_SPINS =
   "at full CPU in effect 4.0.0-rc.118 while fewer items are queued. Take items one at a time with Queue.take (Effect.replicateEffect)."
@@ -86,31 +87,32 @@ export default defineConfig({
   ],
   plugins: ["typescript", "unicorn", "oxc", "effecttsgo", "react"],
   jsPlugins: [
+    ...(cloudflare.jsPlugins ?? []),
     { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
     { name: "anti-slop-effect", specifier: "./tools/oxlint/anti-slop/effect/index.ts" },
     { name: "efftui", specifier: "./tools/oxlint/efftui/index.ts" }
   ],
   options: effectRecommended.options,
   rules: {
-    ...presetRules(effectRecommended.rules),
-    ...presetRules(rawTimers.rules),
+    ...pipe(effectRecommended.rules, Schema.decodeUnknownSync(PresetRules)),
+    ...pipe(rawTimers.rules, Schema.decodeUnknownSync(PresetRules)),
     "oxc/no-accumulating-spread": "error",
-    "anti-slop/no-array-filter-map": "error",
-    "anti-slop/no-reduce-accumulator-copy": "error",
-    "anti-slop/no-chained-type-assertions": "error",
-    "anti-slop/no-conditional-empty-object-spread": "error",
-    "anti-slop/no-known-value-widening": "error",
+    "quality/no-array-filter-map": "error",
+    "quality/no-reduce-accumulator-copy": "error",
+    "quality/no-chained-type-assertions": "error",
+    "quality/no-conditional-empty-object-spread": "error",
+    "quality/no-known-value-widening": "error",
     "anti-slop/no-module-mocking": "error",
-    "anti-slop/no-object-parameters": "error",
-    "anti-slop/no-reflect-apply": "error",
-    "anti-slop/no-reflect-get": "error",
+    "quality/no-object-parameters": "error",
+    "quality/no-reflect-apply": "error",
+    "quality/no-reflect-get": "error",
     "anti-slop/no-runtime-typeof": "error",
     "anti-slop/no-shape-in-symbol-names": "error",
     "anti-slop/no-unknown-parameters": "error",
-    "anti-slop/no-unknown-returns": "error",
-    "anti-slop/no-unknown-type-aliases": "error",
-    "anti-slop/no-unsafe-dictionary-type": "error",
-    "anti-slop/no-widen-then-assert": "error",
+    "quality/no-unknown-returns": "error",
+    "quality/no-unknown-type-aliases": "error",
+    "quality/no-unsafe-dictionary-type": "error",
+    "quality/no-widen-then-assert": "error",
     "anti-slop/require-readable-spacing": "error",
     "anti-slop/require-safety-comment-for-type-assertion": "error",
     "anti-slop-effect/no-manual-effect-error-tag": "error",
