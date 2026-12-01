@@ -152,7 +152,8 @@ Rules:
 - Application code lives in `src/`. Lint and formatting are scoped to `src/`
   only (see the `lint`, `lint:fix`, `fmt`, and `fmt:check` scripts).
 - Git tracks `.agents/traits/`, `.grok/config.toml` and `.pi/mcp.json`. Everything
-  else under `.agents/`, `.claude/`, `.grok/` and `.pi/` is local to each machine.
+  else under `.agents/skills/`, `.claude/`, `.grok/` and `.pi/` is ignored and local
+  to each machine.
 - Tooling directories (`.agents/`, `.claude/`, `.grok/`, `.pi/`, `.vscode/`) and
   the vendored repos under `repos/` are never linted or formatted.
 - The package published from this repository is `@markvella/efftui`.
@@ -182,8 +183,8 @@ Rules:
 - `oxlint.config.ts` layers `@cloudflare/oxlint-config`, the Effect preset,
   the vendored anti-slop rules (`tools/oxlint/anti-slop/UPSTREAM.md`) and the
   `efftui` rules. A preset rule stays on unless it cannot apply to a terminal
-  UI, contradicts this file, or reports a false positive; turn it off beside a
-  one-line reason, scoped to the files that need it.
+  UI, contradicts this file or a trait, or reports a false positive; turn it
+  off beside a one-line reason, scoped to the files that need it.
 
 ## Dependency Management
 
@@ -289,6 +290,8 @@ starting the matching task:
 - `opentui` - building terminal UIs with OpenTUI (Core, React, components,
   testing).
 - `herdr` - controlling the Herdr terminal multiplexer.
+- `install-anti-slop` (Dillon Mulroy) - updating the vendored anti-slop plugin
+  under `tools/oxlint/anti-slop/`.
 - `traits` - capturing Mark's coding preferences and checking work against them
   (see [Traits](#traits)). Its source is the installed `traits` package, so run
   `bun install` before `npx skills experimental_install`.

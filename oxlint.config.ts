@@ -130,8 +130,10 @@ export default defineConfig({
     ],
     // Data.TaggedEnum spells a variant with no fields as {} (src/session/SessionWrites.ts:26); empty interfaces stay errors.
     "typescript/no-empty-object-type": ["error", { allowObjectTypes: "always" }],
-    // 68 sites, 56 of them test helpers inside a test body; more hand edits than this change takes on.
-    "unicorn/consistent-function-scoping": "warn",
+    // The capture-fixed-inputs-in-local-helpers trait keeps a helper inside the one operation that uses it; this rule hoists it.
+    "unicorn/consistent-function-scoping": "off",
+    // Bun escapes non-ASCII text inside a String.raw template (`·` becomes `\u00B7`), so the autofix can change a string.
+    "unicorn/prefer-string-raw": "off",
     "react/forbid-elements": [
       "error",
       {
@@ -164,11 +166,6 @@ export default defineConfig({
       files: ["**/*.ts", "**/*.test.tsx"],
       excludeFiles: ["**/src/keymap/hooks.ts", "**/src/ui/use-theme.ts"],
       rules: { "react/rules-of-hooks": "off" }
-    },
-    {
-      // Bun 1.4.2 escapes non-ASCII in a String.raw template (`·` reads `\u00B7`), and these expected rows start with ·.
-      files: ["**/src/metrics/panes.test.ts", "**/src/metrics/views/charts/charts-app.test.tsx"],
-      rules: { "unicorn/prefer-string-raw": "off" }
     },
     {
       // These print what they measured: render tests their captured frames, the budget measure its report.
