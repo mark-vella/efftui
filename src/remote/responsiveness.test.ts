@@ -63,7 +63,7 @@ const eventsPath = "/api/events"
 const pathOf = (url: string) => new URL(url, "http://remote").pathname
 
 const announcements = (announced: Ref.Ref<number>) =>
-  Sink.fromTransform((upstream: Pull.Pull<Array.NonEmptyReadonlyArray<Uint8Array>, never, void>) =>
+  Sink.fromTransform((upstream: Pull.Pull<Array.NonEmptyReadonlyArray<Uint8Array>>) =>
     Stream.fromPull(Effect.succeed(upstream)).pipe(
       Stream.decodeText,
       Stream.pipeThroughChannel(Sse.decodeDataSchema(Schema.toCodecJson(SessionEvent))),

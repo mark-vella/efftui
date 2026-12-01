@@ -66,7 +66,7 @@ import { RemoteSessionIncompatible, socketServerError } from "./errors.ts"
 import packageJson from "#package.json" with { type: "json" }
 
 /** Where a session's API listens and the password from its record. */
-export type RemoteEndpoint = { readonly apiUrl: string; readonly password: Redacted.Redacted<string> }
+export type RemoteEndpoint = { readonly apiUrl: string; readonly password: Redacted.Redacted }
 
 /** The local write refusal for a session snapshot, or `None` when the caller may write. */
 export type RemoteAccess = (info: SessionInfo) => Option.Option<SessionNotAdopted>

@@ -445,7 +445,7 @@ const startAttaching = (
     lease: Lease,
     isNew: boolean,
     previous: Option.Option<Attachment>
-  ): Transition<Result.Result<Started, never>> =>
+  ): Transition<Result.Result<Started>> =>
     [
       Result.succeed({ lease, acquired: isNew, previous }),
       changed(
