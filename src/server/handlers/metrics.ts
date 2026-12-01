@@ -5,7 +5,8 @@ import type { ObservedSnapshot } from "@efftui/devtools/domain.ts"
 import { MetricsFrame } from "@efftui/metrics/frame.ts"
 import { MetricView, toMetricViews } from "@efftui/metrics/metric-view.ts"
 import { MetricsPoller, MetricsRequestTimeout, Refreshed } from "@efftui/metrics/poller.ts"
-import { type PolledMetrics, statusClient } from "@efftui/metrics/polling.ts"
+import { statusClient } from "@efftui/metrics/polling.ts"
+import type { PolledMetrics } from "@efftui/metrics/polling.ts"
 import { Api, ClientNotConnected, RefreshedMetrics, RefreshStalled, UnknownSeries } from "@efftui/server/Api.ts"
 import { encodedSize, fit, ResponseByteBudget } from "@efftui/server/budget.ts"
 import { DefaultSeriesLimit, metricsView } from "@efftui/server/views.ts"
@@ -81,7 +82,9 @@ export const MetricsHandlers = HttpApiBuilder.group(
 
           const complete = query.detail === "complete"
 
-          if (Option.isNone(target)) return recorded(current, complete)
+          if (Option.isNone(target)) {
+            return recorded(current, complete)
+          }
 
           const refreshed = yield* poller.refresh(target.value).pipe(
             complete ? Effect.asSome : Effect.timeoutOption(requestTimeout),

@@ -34,6 +34,23 @@ const drawn = (row: ReadonlyArray<Segment>) =>
     ""
   )
 
+const chartOf = (fastest: number) => {
+  const spread = LatencyGrid.endedSpans(
+    Array.reduce(
+      [
+        span({ spanId: "fast", name: "fast", status: succeededBetween("0", `${fastest}`) }),
+        span({ spanId: "slow", name: "slow", status: succeededBetween("0", "1000000000") })
+      ],
+      SpanTree.empty,
+      ingestReported
+    )
+  )
+
+  const grid = Option.getOrThrow(LatencyGrid.grid(spread, { columns: 5, rows: 17 }, LatencyGrid.allNames))
+
+  return Array.map(HeatmapChart.chartRows(grid, grid.busiest, 17), drawn)
+}
+
 describe("the heatmap chart", () => {
   test("a cell's glyph darkens with the log of its count against the busiest cell's, so one or two spans still show", () => {
     expect(Array.map([0, 1, 2, 6, 7, 21, 22, 61], (count) => HeatmapChart.densityGlyph(count, 61))).toEqual([
@@ -104,23 +121,6 @@ describe("the heatmap chart", () => {
   })
 
   test("in an 80x24 chart the bands keep two rows each, an empty band goes below only where it fits, then blank rows", () => {
-    const chartOf = (fastest: number) => {
-      const spread = LatencyGrid.endedSpans(
-        Array.reduce(
-          [
-            span({ spanId: "fast", name: "fast", status: succeededBetween("0", `${fastest}`) }),
-            span({ spanId: "slow", name: "slow", status: succeededBetween("0", "1000000000") })
-          ],
-          SpanTree.empty,
-          ingestReported
-        )
-      )
-
-      const grid = Option.getOrThrow(LatencyGrid.grid(spread, { columns: 5, rows: 17 }, LatencyGrid.allNames))
-
-      return Array.map(HeatmapChart.chartRows(grid, grid.busiest, 17), drawn)
-    }
-
     expect([chartOf(300_000), chartOf(320_000)]).toEqual([
       [
         "      │",

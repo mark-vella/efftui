@@ -4,12 +4,13 @@ import { Array, Duration } from "effect"
 
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import type { ViewId } from "@efftui/app/views.ts"
-import { frameShowing, press, startSession, type Key } from "@efftui/testing/app-session.ts"
+import { frameShowing, press, startSession } from "@efftui/testing/app-session.ts"
+import type { Key } from "@efftui/testing/app-session.ts"
 import { attachToPausedSession, populatedApp, showFocused } from "@efftui/testing/populated-app.ts"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
 
-const hostile = "evil\x1b]52;c;aGk=\x07\x0b\x0c  name"
+const hostile = "evil\u001b]52;c;aGk=\u0007\u000b\u000c  name"
 
 const shown = "evil ]52;c;aGk=     name"
 
@@ -49,11 +50,15 @@ describe("text from apps and debuggees reaches the terminal only as printable te
     async (pane) => {
       const setup = await startSession(populatedApp(hostile), { width: 160, height: 30 })
 
-      if (pane.debug) await attachToPausedSession(setup)
+      if (pane.debug) {
+        await attachToPausedSession(setup)
+      }
 
       await showFocused(setup, pane.surface)
 
-      for (const key of pane.keys) await press(setup, key)
+      for (const key of pane.keys) {
+        await press(setup, key)
+      }
 
       await frameShowing(setup, pane.row)
 

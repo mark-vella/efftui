@@ -134,6 +134,8 @@ const values = [
 
 const keptPart = (shown: string) => shown.replace(/ ?…$/u, "")
 
+const tokensOf = (text: string) => text.split(/\s+/u).filter((token) => token !== "")
+
 describe("tokenEllipsis", () => {
   test("cuts after the last whole token that fits and marks the cut, or shows only the mark", () => {
     const shown: ReadonlyArray<string> = [
@@ -227,8 +229,6 @@ describe("tokenEllipsis", () => {
   })
 
   test("every token it keeps is a whole token of the text, so no number or id is ever cut", () => {
-    const tokensOf = (text: string) => text.split(/\s+/u).filter((token) => token !== "")
-
     const cut = Array.flatMap(values, (value) =>
       Array.flatMap(Array.range(0, 80), (cells) =>
         Array.filter(tokensOf(keptPart(tokenEllipsis(value, cells))), (token) => !tokensOf(value).includes(token))

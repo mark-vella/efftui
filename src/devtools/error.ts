@@ -6,6 +6,7 @@ import { ClientId } from "./domain.ts"
 const decodeSystemError = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.String }))
 
 export const serverFailureReason = (cause: unknown): string => {
+  // oxlint-disable-next-line @nkzw/no-instanceof -- the rule exempts instanceof on an *Error identifier but not on a namespaced one
   const detail = cause instanceof SocketServer.SocketServerError ? cause.reason.cause : cause
 
   return decodeSystemError(detail).pipe(

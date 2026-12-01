@@ -8,7 +8,8 @@ import {
   DefaultPollIntervalMillis,
   PollIntervalMillis
 } from "./defaults.ts"
-import { type Configured, readConfigFile } from "./config-file.ts"
+import { readConfigFile } from "./config-file.ts"
+import type { Configured } from "./config-file.ts"
 import { Port } from "./Port.ts"
 
 const DefaultApiIdleTimeoutSeconds = 120

@@ -3,9 +3,11 @@ import { Option, Stream } from "effect"
 import { Atom, AsyncResult } from "effect/reactivity"
 
 import { appRuntime } from "@efftui/app/runtime.ts"
-import { builtInThemes, defaultThemeId, type ThemeId } from "./catalog.ts"
+import { builtInThemes, defaultThemeId } from "./catalog.ts"
+import type { ThemeId } from "./catalog.ts"
 import { themeMachine } from "./machine.ts"
-import { OmarchyTheme, type OmarchyCurrent } from "./OmarchyTheme.ts"
+import { OmarchyTheme } from "./OmarchyTheme.ts"
+import type { OmarchyCurrent } from "./OmarchyTheme.ts"
 import { pickerView, shownTheme, themeEntries } from "./picker.ts"
 
 export const themes = createActorAtoms(appRuntime, themeMachine)

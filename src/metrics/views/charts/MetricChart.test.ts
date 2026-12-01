@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test"
 import { Array, DateTime, Duration, Option, Record } from "effect"
 import { DevToolsSchema } from "effect/devtools"
 
-import { noHistory, recordSnapshot, type MetricHistory } from "@efftui/metrics/history.ts"
-import { type MetricView, toMetricViews } from "@efftui/metrics/metric-view.ts"
+import { noHistory, recordSnapshot } from "@efftui/metrics/history.ts"
+import type { MetricHistory } from "@efftui/metrics/history.ts"
+import { toMetricViews } from "@efftui/metrics/metric-view.ts"
+import type { MetricView } from "@efftui/metrics/metric-view.ts"
 import { counter, frequency, gauge, observedHistogram, summary } from "@efftui/testing/metrics-app.ts"
 import {
   clampedOffset,
@@ -273,8 +275,8 @@ describe("History", () => {
 
     expect([
       historyOf(
-        recordedAfter([gauge("ratio", NaN), gauge("ratio", NaN)]).view,
-        recordedAfter([gauge("ratio", NaN), gauge("ratio", NaN)]).series
+        recordedAfter([gauge("ratio", Number.NaN), gauge("ratio", Number.NaN)]).view,
+        recordedAfter([gauge("ratio", Number.NaN), gauge("ratio", Number.NaN)]).series
       ).empty,
       historyOf(once.view, once.series).empty
     ]).toEqual(["No finite values yet.", "The rate shows from the second poll."])

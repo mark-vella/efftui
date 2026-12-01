@@ -47,7 +47,9 @@ export class Terminal extends Context.Service<
       Terminal,
       Terminal.of({
         copy: Effect.fn("Terminal.copy")(function* (text: string) {
-          if (!renderer.copyToClipboardOSC52(text)) return yield* new ClipboardUnavailable()
+          if (!renderer.copyToClipboardOSC52(text)) {
+            return yield* new ClipboardUnavailable()
+          }
         }),
         handOver: (effect) =>
           Effect.acquireUseRelease(

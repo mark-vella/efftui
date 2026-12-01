@@ -1,9 +1,11 @@
 import { createActorAtoms } from "@xstate/effect/atom"
 import { Effect, Equal, Option, Stream, SubscriptionRef } from "effect"
-import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity"
+import { AsyncResult, Atom } from "effect/reactivity"
+import type { AtomRegistry } from "effect/reactivity"
 
 import { AppConfig } from "@efftui/config/AppConfig.ts"
-import { type RemoteConnection, RemoteSession } from "@efftui/remote/RemoteSession.ts"
+import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
+import type { RemoteConnection } from "@efftui/remote/RemoteSession.ts"
 
 import { appMachine, topMode } from "./machine.ts"
 import { appRuntime } from "./runtime.ts"
@@ -50,7 +52,9 @@ export const forwardValues = <A, E>(
       registry.subscribe(
         Atom.withEquality(source, Equal.equals),
         (result) => {
-          if (AsyncResult.isSuccess(result)) registry.set(target, toEvent(result.value))
+          if (AsyncResult.isSuccess(result)) {
+            registry.set(target, toEvent(result.value))
+          }
         },
         { immediate: true }
       )

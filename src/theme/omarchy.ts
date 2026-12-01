@@ -15,7 +15,8 @@ import {
 
 import { contrast } from "./contrast.ts"
 import { illegiblePairCount, legible, readsOn } from "./legible.ts"
-import { HexColor, type Theme } from "./palette.ts"
+import { HexColor } from "./palette.ts"
+import type { Theme } from "./palette.ts"
 
 const shortHex = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/
 

@@ -92,7 +92,9 @@ const alterAtPublication = Effect.fnUntraced(function* (
     Effect.acquireRelease(
       Effect.sync(() =>
         watch(directory, (event, name) => {
-          if (event === "rename" && name !== null) Queue.offerUnsafe(queue, name.toString())
+          if (event === "rename" && name !== null) {
+            Queue.offerUnsafe(queue, name.toString())
+          }
         })
       ),
       (watcher) => Effect.sync(() => watcher.close())

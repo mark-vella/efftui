@@ -30,124 +30,124 @@ export const copyleftFamilies = {
     names: /(?:lesser|library) general public licen[cs]e|\blgplv(?=\d)|\blgpl-(?=\d)/g
   },
   AGPL: {
-    phrases: ["Affero General", "\\bAGPL"],
+    phrases: ["Affero General", String.raw`\bAGPL`],
     ids: /^AGPL-(\d.*)$/i,
     names: /affero general public licen[cs]e|\bagplv(?=\d)|\bagpl-(?=\d)/g
   },
   MPL: {
-    phrases: ["Mozilla Public", "mozilla\\.org/MPL", "\\bMPL\\b"],
+    phrases: ["Mozilla Public", String.raw`mozilla\.org/MPL`, String.raw`\bMPL\b`],
     ids: /^MPL-(\d.*)$/i,
     names: /mozilla public licen[cs]e|mozilla\.org\/mpl\/|\bmpl[- ]?(?=\d)/g
   },
   Artistic: {
-    phrases: ["Artistic License", "\\bArtistic-[0-9]"],
+    phrases: ["Artistic License", String.raw`\bArtistic-[0-9]`],
     ids: /^Artistic-(\d.*)$/i,
     names: /artistic licen[cs]e|\bartistic-(?=\d)/g
   },
   EPL: {
-    phrases: ["Eclipse Public", "\\bEPL-[0-9]", "\\bEPLv[0-9]"],
+    phrases: ["Eclipse Public", String.raw`\bEPL-[0-9]`, String.raw`\bEPLv[0-9]`],
     ids: /^EPL-(\d.*)$/i,
     names: /eclipse public licen[cs]e|\beplv?-?(?=\d)/g
   },
   CDDL: {
-    phrases: ["Common Development and Distribution", "\\bCDDL\\b"],
+    phrases: ["Common Development and Distribution", String.raw`\bCDDL\b`],
     ids: /^CDDL-(\d.*)$/i,
     names: /common development and distribution licen[cs]e|\bcddl-(?=\d)/g
   },
   CPL: {
-    phrases: ["Common Public License", "\\bCPL-[0-9]"],
+    phrases: ["Common Public License", String.raw`\bCPL-[0-9]`],
     ids: /^CPL-(\d.*)$/i,
     names: /common public licen[cs]e|\bcpl-(?=\d)/g
   },
   CPAL: {
-    phrases: ["Common Public Attribution", "\\bCPAL\\b"],
+    phrases: ["Common Public Attribution", String.raw`\bCPAL\b`],
     ids: /^CPAL-(\d.*)$/i,
     names: /common public attribution licen[cs]e|\bcpal-(?=\d)/g
   },
   APSL: {
-    phrases: ["Apple Public Source", "\\bAPSL\\b"],
+    phrases: ["Apple Public Source", String.raw`\bAPSL\b`],
     ids: /^APSL-(\d.*)$/i,
     names: /apple public source licen[cs]e|\bapsl[- ]?(?=\d)/g
   },
   OSL: {
-    phrases: ["Open Software License", "\\bN?P?OSL-[0-9]"],
+    phrases: ["Open Software License", String.raw`\bN?P?OSL-[0-9]`],
     ids: /^N?P?OSL-(\d.*)$/i,
     names: /open software licen[cs]e|\bn?p?osl-(?=\d)/g
   },
   RPL: {
-    phrases: ["Reciprocal Public License", "\\bRPL-[0-9]"],
+    phrases: ["Reciprocal Public License", String.raw`\bRPL-[0-9]`],
     ids: /^RPL-(\d.*)$/i,
     names: /reciprocal public licen[cs]e|\brpl-(?=\d)/g
   },
   RPSL: {
-    phrases: ["RealNetworks Public Source", "\\bRPSL\\b"],
+    phrases: ["RealNetworks Public Source", String.raw`\bRPSL\b`],
     ids: /^RPSL-(\d.*)$/i,
     names: /realnetworks public source licen[cs]e|\brpsl-(?=\d)/g
   },
   SSPL: {
-    phrases: ["Server Side Public", "\\bSSPL\\b"],
+    phrases: ["Server Side Public", String.raw`\bSSPL\b`],
     ids: /^SSPL-(\d.*)$/i,
     names: /server side public licen[cs]e|\bsspl-(?=\d)/g
   },
   EUPL: {
-    phrases: ["European Union Public", "\\bEUPL\\b"],
+    phrases: ["European Union Public", String.raw`\bEUPL\b`],
     ids: /^EUPL-(\d.*)$/i,
     names: /european union public licen[cs]e|\beupl[- ]?v?(?=\d)/g
   },
   "MS-RL": {
-    phrases: ["Microsoft Reciprocal", "\\bMS-RL\\b"],
+    phrases: ["Microsoft Reciprocal", String.raw`\bMS-RL\b`],
     ids: /^MS-RL()$/i,
     names: /microsoft reciprocal licen[cs]e|\bms-rl\b/g
   },
   NPL: {
-    phrases: ["Netscape Public", "\\bNPL-[0-9]"],
+    phrases: ["Netscape Public", String.raw`\bNPL-[0-9]`],
     ids: /^NPL-(\d.*)$/i,
     names: /netscape public licen[cs]e|\bnpl-(?=\d)/g
   },
   QPL: {
-    phrases: ["Q Public License", "\\bQPL-[0-9]"],
+    phrases: ["Q Public License", String.raw`\bQPL-[0-9]`],
     ids: /^QPL-(\d.*)$/i,
     names: /q public licen[cs]e|\bqpl-(?=\d)/g
   },
   Sleepycat: { phrases: ["Sleepycat"], ids: /^Sleepycat()$/i, names: /sleepycat licen[cs]e/g },
   Watcom: {
-    phrases: ["Open Watcom Public", "\\bWatcom-[0-9]"],
+    phrases: ["Open Watcom Public", String.raw`\bWatcom-[0-9]`],
     ids: /^Watcom-(\d.*)$/i,
     names: /open watcom public licen[cs]e|\bwatcom-(?=\d)/g
   },
-  CeCILL: { phrases: ["\\bCeCILL"], ids: /^CECILL-(\d.*|C)$/i, names: /\bcecill[- ]?v?(?=\d)/g },
+  CeCILL: { phrases: [String.raw`\bCeCILL`], ids: /^CECILL-(\d.*|C)$/i, names: /\bcecill[- ]?v?(?=\d)/g },
   BUSL: {
-    phrases: ["Business Source License", "\\bBUSL\\b"],
+    phrases: ["Business Source License", String.raw`\bBUSL\b`],
     ids: /^BUSL-(\d.*)$/i,
     names: /business source licen[cs]e|\bbusl-(?=\d)/g
   },
   ErlPL: {
-    phrases: ["Erlang Public", "\\bErlPL"],
+    phrases: ["Erlang Public", String.raw`\bErlPL`],
     ids: /^ErlPL-(\d.*)$/i,
     names: /erlang public licen[cs]e|\berlpl-(?=\d)/g
   },
   IPL: {
-    phrases: ["IBM Public License", "\\bIPL-[0-9]"],
+    phrases: ["IBM Public License", String.raw`\bIPL-[0-9]`],
     ids: /^IPL-(\d.*)$/i,
     names: /ibm public licen[cs]e|\bipl-(?=\d)/g
   },
   SPL: {
-    phrases: ["Sun Public License", "\\bSPL-[0-9]"],
+    phrases: ["Sun Public License", String.raw`\bSPL-[0-9]`],
     ids: /^SPL-(\d.*)$/i,
     names: /sun public licen[cs]e|\bspl-(?=\d)/g
   },
   CAL: {
-    phrases: ["Cryptographic Autonomy", "\\bCAL-[0-9]"],
+    phrases: ["Cryptographic Autonomy", String.raw`\bCAL-[0-9]`],
     ids: /^CAL-(\d.*)$/i,
     names: /cryptographic autonomy licen[cs]e|\bcal-(?=\d)/g
   },
   Parity: {
-    phrases: ["Parity Public", "\\bParity-[0-9]"],
+    phrases: ["Parity Public", String.raw`\bParity-[0-9]`],
     ids: /^Parity-(\d.*)$/i,
     names: /parity public licen[cs]e|\bparity-(?=\d)/g
   },
   "BSD-Protection": {
-    phrases: ["BSD Protection License", "\\bBSD-Protection"],
+    phrases: ["BSD Protection License", String.raw`\bBSD-Protection`],
     ids: /^BSD-Protection()$/i,
     names: /bsd protection licen[cs]e/g
   },
@@ -160,7 +160,7 @@ export const copyleftFamilies = {
 
 const families = Record.toEntries(copyleftFamilies)
 
-const spdxTagName = "SPDX-License-Identifier\\s*[:=]"
+const spdxTagName = String.raw`SPDX-License-Identifier\s*[:=]`
 
 const spdxTag = `${spdxTagName}.*`
 
@@ -205,8 +205,8 @@ export const familiesOfLicence = (expression: string) =>
 
 const prose = (text: string) =>
   text
-    .replace(/^[ \t]*(?:\/\/+|\/\*+|\*+\/?|#+|;+|--|dnl\b|%+|!+)?/gm, "")
-    .replace(/\s+/g, " ")
+    .replaceAll(/^[ \t]*(?:\/\/+|\/\*+|\*+\/?|#+|;+|--|dnl\b|%+|!+)?/gm, "")
+    .replaceAll(/\s+/g, " ")
     .toLowerCase()
 
 /**
@@ -222,7 +222,9 @@ export const versionsIn = (text: string, family: CopyleftFamily): ReadonlyArray<
     const sentence = window.slice(0, window.search(/\.\s+(?!\d)|$/))
     const stated = /^(\d+(?:\.\d+)?)|\b(?:version|v\.?)\s?(\d+(?:\.\d+)?)/.exec(sentence)
 
-    if (stated === null) return []
+    if (stated === null) {
+      return []
+    }
 
     const number = stated[1] ?? stated[2] ?? ""
     const rest = sentence.slice(stated.index + stated[0].length)

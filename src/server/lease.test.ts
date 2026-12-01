@@ -502,7 +502,10 @@ for (const binds of [false, true]) {
           yield* TestClock.adjust("9 seconds")
           expect((yield* authority.status).controller).toMatchObject({ value: { consumer: tuiConsumer } })
 
-          if (binds) yield* openEvents({ ...credentials, [LeaseHeader]: leaseToken })
+          if (binds) {
+            yield* openEvents({ ...credentials, [LeaseHeader]: leaseToken })
+          }
+
           yield* TestClock.adjust("1 second")
           expect(Option.map((yield* authority.status).controller, ({ consumer }) => consumer)).toEqual(
             binds ? Option.some(tuiConsumer) : Option.none()

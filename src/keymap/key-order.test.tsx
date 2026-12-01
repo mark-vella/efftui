@@ -1,7 +1,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { Array, Duration, Effect, Layer, Ref } from "effect"
 
-import { appLayerOn, type AppLayer } from "@efftui/app/runtime.ts"
+import { appLayerOn } from "@efftui/app/runtime.ts"
+import type { AppLayer } from "@efftui/app/runtime.ts"
 import { Editor } from "@efftui/editor/Editor.ts"
 import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
@@ -12,7 +13,7 @@ import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
 
-const ctrlX = "\x18"
+const ctrlX = "\u0018"
 
 const located = span({
   spanId: "request",

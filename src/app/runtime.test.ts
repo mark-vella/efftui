@@ -1,5 +1,6 @@
 import { BunServices } from "@effect/platform-bun"
 import { describe, expect, spyOn } from "bun:test"
+import type { Predicate } from "effect"
 import {
   Array,
   Clock,
@@ -15,7 +16,6 @@ import {
   Logger,
   Option,
   Path,
-  Predicate,
   Ref,
   Schedule,
   Scope,
@@ -152,7 +152,7 @@ describe("appLayer", () => {
     Effect.gen(function* () {
       const port = yield* onAppLayer(() => Effect.service(ServerPort))
 
-      expect(port).toBe(34437)
+      expect(port).toBe(34_437)
     })
   )
 

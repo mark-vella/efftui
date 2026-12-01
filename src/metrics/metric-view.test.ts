@@ -3,15 +3,14 @@ import { Array, Option, Schema, Struct } from "effect"
 import { DevToolsSchema } from "effect/devtools"
 
 import {
-  type Bucket,
   bucketLabel,
   compactFormatFor,
   formatCompactNumber,
-  type MetricView,
   RankBucket,
   rankBucket,
   toMetricViews
 } from "./metric-view.ts"
+import type { Bucket, MetricView } from "./metric-view.ts"
 
 const decodeWireLine = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.MetricsSnapshot))
@@ -32,6 +31,13 @@ const shownDetails = (view: ReturnType<typeof onlyViewOf>) =>
 
 const snapshotLine = (...metrics: ReadonlyArray<string>) =>
   `{"_tag":"MetricsSnapshot","metrics":[${metrics.join(",")}]}`
+
+const meanOf = (unit: string, sum: number, count: number) =>
+  onlyViewOf(
+    snapshotLine(
+      `{"id":"latency","type":"Histogram","description":null,"attributes":{"unit":"${unit}"},"state":{"buckets":[[1000,${count}]],"count":${count},"min":0,"max":900,"sum":${sum}}}`
+    )
+  )
 
 describe("toMetricViews", () => {
   test("a counter reads its count with the unit attribute, and keeps its other attributes as tags", () => {
@@ -118,13 +124,6 @@ describe("toMetricViews", () => {
   })
 
   test("a histogram's mean keeps two decimals and three significant digits, so its width holds steady between polls", () => {
-    const meanOf = (unit: string, sum: number, count: number) =>
-      onlyViewOf(
-        snapshotLine(
-          `{"id":"latency","type":"Histogram","description":null,"attributes":{"unit":"${unit}"},"state":{"buckets":[[1000,${count}]],"count":${count},"min":0,"max":900,"sum":${sum}}}`
-        )
-      )
-
     expect(
       Array.map(
         [
@@ -308,13 +307,16 @@ describe("toMetricViews", () => {
       )
     )
 
-    const summarize = (view: MetricView) =>
-      `${view.id}${Array.join(
-        Array.map(view.tags, (tag) => ` ${tag.label}=${tag.value}`),
-        ""
-      )} ${view.headline}`
-
-    expect(Array.map(views, summarize)).toEqual(["a route=/x 3", "a route=/y 2", "b 1", "jobs 5", "jobs 2"])
+    expect(
+      Array.map(
+        views,
+        (view: MetricView) =>
+          `${view.id}${Array.join(
+            Array.map(view.tags, (tag) => ` ${tag.label}=${tag.value}`),
+            ""
+          )} ${view.headline}`
+      )
+    ).toEqual(["a route=/x 3", "a route=/y 2", "b 1", "jobs 5", "jobs 2"])
     expect(Array.map(views, (view) => Option.getOrNull(view.description))).toEqual([
       null,
       null,
@@ -326,19 +328,19 @@ describe("toMetricViews", () => {
   })
 })
 
+const together = (values: ReadonlyArray<number>) => Array.map(values, compactFormatFor(values))
+
 describe("compact numbers", () => {
   test("a value reads plainly below a million, in K to T up to a quadrillion, and in scientific notation beyond", () => {
     expect(
       Array.map(
-        [0, 999.5, 1_500_000, 999_999_999_999_999, 1.7e308, 5e-5, 9.9999e-5, NaN, Infinity],
+        [0, 999.5, 1_500_000, 999_999_999_999_999, 1.7e308, 5e-5, 9.9999e-5, Number.NaN, Infinity],
         formatCompactNumber
       )
     ).toEqual(["0", "999.5", "1.5M", "1E15", "1.7E308", "5E-5", "0.0001", "NaN", "∞"])
   })
 
   test("values formatted together all take the notation of the largest", () => {
-    const together = (values: ReadonlyArray<number>) => Array.map(values, compactFormatFor(values))
-
     expect([
       together([0, 500_000, 1_000_000, 1_500_000]),
       together([0, 5e14, 1e15]),
@@ -424,15 +426,15 @@ describe("bucket labels", () => {
       [10.111, 10.112],
       [1 / 3, 2 / 3],
       [0.2, 0.30000000000000004],
-      [1234567.891, 1234567.892],
+      [1_234_567.891, 1_234_567.892],
       [-0.0001234567, 0.0001234567],
       [0.0000001234567, 0.0000001234568],
-      [123456789012345, 123456789012346],
+      [123_456_789_012_345, 123_456_789_012_346],
       [-5.55555555, -5.55555554]
     ]
 
     const escaping = Array.filter(pairs, ([lower, upper]) => {
-      const [shownLower = NaN, shownUpper = NaN] = boundsOf(
+      const [shownLower = Number.NaN, shownUpper = Number.NaN] = boundsOf(
         bucketLabel({ lower: Option.some(lower), upper: Option.some(upper) })
       )
 

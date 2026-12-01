@@ -1,11 +1,13 @@
 import { BunChildProcessSpawner, BunFileSystem, BunPath } from "@effect/platform-bun"
-import { Array, Config, Context, Data, Effect, Layer, Option, pipe, type PlatformError, Record, String } from "effect"
+import { Array, Config, Context, Data, Effect, Layer, Option, pipe, Record, String } from "effect"
+import type { PlatformError } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { EditorFailed, NoEditor } from "./error.ts"
-import { locationLabel, type SourceLocation } from "./SourceLocation.ts"
+import { locationLabel } from "./SourceLocation.ts"
+import type { SourceLocation } from "./SourceLocation.ts"
 
 type Command = Array.NonEmptyReadonlyArray<string>
 

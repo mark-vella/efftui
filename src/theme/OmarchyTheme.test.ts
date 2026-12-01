@@ -5,7 +5,8 @@ import { ConfigProvider, Duration, Effect, FileSystem, Layer, Option, PlatformEr
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
 import { builtInThemes } from "./catalog.ts"
-import { OmarchyTheme, type OmarchyCurrent } from "./OmarchyTheme.ts"
+import { OmarchyTheme } from "./OmarchyTheme.ts"
+import type { OmarchyCurrent } from "./OmarchyTheme.ts"
 
 const midnightColors = `
 # A theme of the user's own, as \`omarchy theme install\` leaves it.

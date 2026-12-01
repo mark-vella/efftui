@@ -1,12 +1,8 @@
 import type { SessionRequestFailed } from "@efftui/session/error.ts"
 import { Context, Effect, Layer, Option, Ref } from "effect"
 
-import {
-  type AttachmentGeneration,
-  DebugAuthority,
-  type LeaseToken,
-  type PauseGeneration
-} from "@efftui/debugger/DebugAuthority.ts"
+import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
+import type { AttachmentGeneration, LeaseToken, PauseGeneration } from "@efftui/debugger/DebugAuthority.ts"
 import type { FiberId } from "@efftui/debugger/EffectDebugger.ts"
 import type { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"

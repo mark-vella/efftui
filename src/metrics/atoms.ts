@@ -2,7 +2,8 @@ import { createActorAtoms } from "@xstate/effect/atom"
 import { Atom } from "effect/reactivity"
 
 import { appRuntime } from "@efftui/app/runtime.ts"
-import { factsOf, metricsMachine, type ViewCommand } from "./machine.ts"
+import { factsOf, metricsMachine } from "./machine.ts"
+import type { ViewCommand } from "./machine.ts"
 
 export const metricsSection = createActorAtoms(appRuntime, metricsMachine)
 

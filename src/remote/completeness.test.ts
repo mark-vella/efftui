@@ -24,7 +24,9 @@ it.live("refresh returns every series and the paused client's original snapshot"
 
     expect(ServerStatus.$is("Listening")(started.result)).toBe(true)
 
-    if (!ServerStatus.$is("Listening")(started.result)) return
+    if (!ServerStatus.$is("Listening")(started.result)) {
+      return
+    }
 
     yield* connectMetricsApp(
       started.result.port,
@@ -42,7 +44,9 @@ it.live("refresh returns every series and the paused client's original snapshot"
 
     expect(Refreshed.$is("Recorded")(recorded)).toBe(true)
 
-    if (Refreshed.$is("Recorded")(recorded)) expect(frameViews(recorded.polled.frame)).toHaveLength(150)
+    if (Refreshed.$is("Recorded")(recorded)) {
+      expect(frameViews(recorded.polled.frame)).toHaveLength(150)
+    }
 
     yield* poller.pause
     const paused = yield* poller.refresh(id)
@@ -127,7 +131,10 @@ it.live("refresh of a non-active client returns its original unrecorded snapshot
     const poller = yield* MetricsPoller
     const started = yield* local.writes.startServer(tuiConsumer)
 
-    if (!ServerStatus.$is("Listening")(started.result)) return yield* Effect.die("listener failed")
+    if (!ServerStatus.$is("Listening")(started.result)) {
+      return yield* Effect.die("listener failed")
+    }
+
     yield* connectMetricsApp(started.result.port, [counter("active", 1)], { name: "first" })
     yield* local.clients.clients.pipe(
       Stream.filter(({ clients }) => clients.length === 1),
@@ -147,8 +154,9 @@ it.live("refresh of a non-active client returns its original unrecorded snapshot
 
     expect(Refreshed.$is("Unrecorded")(remote)).toBe(true)
 
-    if (Refreshed.$is("Unrecorded")(remote) && Refreshed.$is("Unrecorded")(original))
+    if (Refreshed.$is("Unrecorded")(remote) && Refreshed.$is("Unrecorded")(original)) {
       expect(remote.snapshot.snapshot).toEqual(original.snapshot.snapshot)
+    }
   })
 )
 
@@ -164,7 +172,10 @@ delayed.live("a late metrics reply completes both refresh callers without anothe
     const poller = yield* MetricsPoller
     const started = yield* local.writes.startServer(tuiConsumer)
 
-    if (!ServerStatus.$is("Listening")(started.result)) return yield* Effect.die("listener failed")
+    if (!ServerStatus.$is("Listening")(started.result)) {
+      return yield* Effect.die("listener failed")
+    }
+
     const app = yield* connectMetricsApp(started.result.port, [counter("late", 42)], { unanswered: [1] })
 
     const clients = yield* local.clients.clients.pipe(

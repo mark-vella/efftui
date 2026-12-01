@@ -1,4 +1,5 @@
-import { createEffectLogic, type EffectFailure, setupEffect } from "@xstate/effect"
+import { createEffectLogic, setupEffect } from "@xstate/effect"
+import type { EffectFailure } from "@xstate/effect"
 import { Array, Effect, Option, Result, Schema } from "effect"
 
 import { selectionEvents } from "@efftui/commands/CommandRequests.ts"
@@ -16,18 +17,19 @@ import {
   PanelFields,
   phaseOf,
   toggledNode,
-  withTree,
-  type PanelState
+  withTree
 } from "@efftui/debug/panel.ts"
+import type { PanelState } from "@efftui/debug/panel.ts"
 import { DefectCheck } from "@efftui/debug/pause.ts"
-import { asDebugProblem, type DebugProblem, failedProblem, problemText } from "@efftui/debug/problem.ts"
+import { asDebugProblem, failedProblem, problemText } from "@efftui/debug/problem.ts"
+import type { DebugProblem } from "@efftui/debug/problem.ts"
+import type { Tree } from "@efftui/debug/tree.ts"
 import {
   cursorRow,
   leaf,
   node,
   NodeSubject,
   RemoteNodeRequest,
-  Tree,
   TreeNode,
   variableNodes,
   withCursorOn,

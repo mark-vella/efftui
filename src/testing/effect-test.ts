@@ -24,8 +24,10 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-import { test, type TestOptions } from "bun:test"
-import { Cause, Effect, Exit, Layer, Predicate, type Scope } from "effect"
+import { test } from "bun:test"
+import type { TestOptions } from "bun:test"
+import { Cause, Effect, Exit, Layer, Predicate } from "effect"
+import type { Scope } from "effect"
 import { TestClock, TestConsole } from "effect/testing"
 
 type Body<A, E, R> = () => Effect.Effect<A, E, R>
@@ -55,9 +57,9 @@ const run = <A, E, R, E2>(body: Body<A, E, R | Scope.Scope>, layer: Layer.Layer<
 const make =
   <R, E>(layer: Layer.Layer<R, E>): Test<R> =>
   (name, body, options) => {
-    const { timeout = 5_000, ...rest } = Predicate.isNumber(options) ? { timeout: options } : (options ?? {})
+    const { timeout = 5000, ...rest } = Predicate.isNumber(options) ? { timeout: options } : (options ?? {})
 
-    test(name, () => run(body, layer, timeout), { ...rest, timeout: timeout + 1_000 })
+    test(name, () => run(body, layer, timeout), { ...rest, timeout: timeout + 1000 })
   }
 
 export const testEffect = <R, E>(layer: Layer.Layer<R, E>) => ({

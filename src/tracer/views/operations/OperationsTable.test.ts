@@ -4,7 +4,8 @@ import { Array, Option } from "effect"
 import { ingestReported, span, spansBeyondAnyNumber, succeededBetween } from "@efftui/tracer/fixtures.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { QuantileEstimate } from "@efftui/tracer/DurationBuckets.ts"
-import { operations, type Latency, type Operation } from "@efftui/tracer/OperationStats.ts"
+import { operations } from "@efftui/tracer/OperationStats.ts"
+import type { Latency, Operation } from "@efftui/tracer/OperationStats.ts"
 import {
   defaultSort,
   headerRow,
@@ -14,9 +15,9 @@ import {
   rowText,
   sorted,
   tableLayout,
-  tableRow,
-  type Segment
+  tableRow
 } from "./OperationsTable.ts"
+import type { Segment } from "./OperationsTable.ts"
 
 const bound = (nanos: number) => QuantileEstimate.AtMost({ nanos })
 

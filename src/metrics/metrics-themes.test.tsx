@@ -6,9 +6,11 @@ import { Array, Duration, Layer, Option } from "effect"
 import { appLayerWith } from "@efftui/app/runtime.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
-import { frameShowing, press, startSession, type Key } from "@efftui/testing/app-session.ts"
+import { frameShowing, press, startSession } from "@efftui/testing/app-session.ts"
+import type { Key } from "@efftui/testing/app-session.ts"
 import { counter, frequency, gauge, observedHistogram, polledMetrics, summary } from "@efftui/testing/metrics-app.ts"
-import { builtInThemes, type BuiltInThemeId } from "@efftui/theme/catalog.ts"
+import { builtInThemes } from "@efftui/theme/catalog.ts"
+import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 import { contrast } from "@efftui/theme/contrast.ts"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(30)))
@@ -71,7 +73,9 @@ describe("Metrics focus in each theme at 80x24", () => {
       const problems: Array<string> = []
 
       const check = async (label: string, key: Key | undefined) => {
-        if (key !== undefined) await press(setup, key)
+        if (key !== undefined) {
+          await press(setup, key)
+        }
 
         problems.push(...Array.map(illegible(setup), (problem) => `${label}: ${problem}`))
       }
@@ -84,15 +88,18 @@ describe("Metrics focus in each theme at 80x24", () => {
         await check(`tree ${id} main`, undefined)
         await check(`tree ${id} details`, "TAB")
 
-        if (inkOfTitle(setup, "Selected metric") !== hex(palette.borderActive))
+        if (inkOfTitle(setup, "Selected metric") !== hex(palette.borderActive)) {
           problems.push(`tree ${id}: details title`)
+        }
 
         await press(setup, "TAB")
         await press(setup, "v")
         await frameShowing(setup, `${id} `)
         await check(`charts ${id} main`, undefined)
 
-        if (inkOfTitle(setup, id) === hex(palette.borderActive)) problems.push(`charts ${id}: details accented in main`)
+        if (inkOfTitle(setup, id) === hex(palette.borderActive)) {
+          problems.push(`charts ${id}: details accented in main`)
+        }
 
         await check(`charts ${id} details`, "TAB")
 

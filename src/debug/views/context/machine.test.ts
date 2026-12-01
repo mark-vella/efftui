@@ -6,13 +6,8 @@ import type { AnyActorRef, SnapshotFrom } from "xstate"
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
 import { AttachmentGeneration, DebugAuthority, PauseGeneration } from "@efftui/debugger/DebugAuthority.ts"
-import {
-  DebuggeeState,
-  RemoteObjectId,
-  RemoteValue,
-  type DebugSession,
-  type Variable
-} from "@efftui/debugger/EffectDebugger.ts"
+import { DebuggeeState, RemoteObjectId, RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
+import type { DebugSession, Variable } from "@efftui/debugger/EffectDebugger.ts"
 import {
   attachedTo as attachedThrough,
   checkoutSession,
@@ -73,16 +68,16 @@ const copiedAfter = Effect.fnUntraced(function* (actor: AnyActorRef, moves: numb
 })
 
 for (const { where, through } of debugLayers) {
+  const attachedTo = (
+    session: Parameters<typeof attachedThrough>[0],
+    debugging?: Parameters<typeof attachedThrough>[1]
+  ) => attachedThrough(session, debugging, through)
+
+  const debugOver = (session: Parameters<typeof debugOverThrough>[0]) => debugOverThrough(session, through)
+
+  const pausedOn = (session: DebugSession) => attachedTo(session)
+
   describe(where, () => {
-    const attachedTo = (
-      session: Parameters<typeof attachedThrough>[0],
-      debugging?: Parameters<typeof attachedThrough>[1]
-    ) => attachedThrough(session, debugging, through)
-
-    const debugOver = (session: Parameters<typeof debugOverThrough>[0]) => debugOverThrough(session, through)
-
-    const pausedOn = (session: DebugSession) => attachedTo(session)
-
     describe("Effect Context with names the inspector allows", () => {
       it.effect("captures every service under its whole name and copies the one under the cursor", () =>
         Effect.gen(function* () {

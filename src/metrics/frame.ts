@@ -1,6 +1,8 @@
-import { Data, type DateTime, Option, Schema } from "effect"
+import { Data, Option, Schema } from "effect"
+import type { DateTime } from "effect"
 
-import { ClientId, type ObservedSnapshot, SampleId } from "@efftui/devtools/domain.ts"
+import { ClientId, SampleId } from "@efftui/devtools/domain.ts"
+import type { ObservedSnapshot } from "@efftui/devtools/domain.ts"
 import { MetricHistory, noHistory, recordSnapshot } from "./history.ts"
 import { MetricView, toMetricViews } from "./metric-view.ts"
 

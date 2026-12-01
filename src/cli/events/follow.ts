@@ -16,11 +16,14 @@ import {
 import { HttpClient, HttpClientError, HttpClientRequest } from "effect/http"
 import { HttpApiClient, HttpApiMiddleware } from "effect/http-api"
 
-import { Api, Authorization, type EventTopic, EventTopics, SessionEvent } from "@efftui/server/Api.ts"
+import { Api, Authorization, EventTopics, SessionEvent } from "@efftui/server/Api.ts"
+import type { EventTopic } from "@efftui/server/Api.ts"
 import { Username } from "@efftui/server/auth.ts"
 import { printingNothing } from "@efftui/cli/agent.ts"
-import { InvalidEventTopics, type NoSession } from "@efftui/cli/errors.ts"
-import { ensureTarget, findSession, type SessionTarget } from "@efftui/cli/resolve.ts"
+import { InvalidEventTopics } from "@efftui/cli/errors.ts"
+import type { NoSession } from "@efftui/cli/errors.ts"
+import { ensureTarget, findSession } from "@efftui/cli/resolve.ts"
+import type { SessionTarget } from "@efftui/cli/resolve.ts"
 import type { SessionRecord } from "@efftui/server/record.ts"
 
 export type FollowTimings = {
@@ -72,19 +75,19 @@ const firstMessage = (cause: Cause.Cause<unknown>) =>
     onSome: ({ message }) => message
   })
 
+const failed = <E>(error: E) =>
+  HttpClientError.isHttpClientError(error) &&
+  Predicate.isTagged("DecodeError")(error.reason) &&
+  Predicate.isTagged("Stalled")(error.reason.cause)
+    ? Disconnect.Stalled()
+    : Disconnect.Failed({ message: firstMessage(Cause.fail(error)) })
+
 const connection = Effect.fnUntraced(function* (
   session: SessionRecord,
   topics: Option.Option<ReadonlyArray<EventTopic>>
 ) {
   const timings = yield* FollowTimings
   const password = Redacted.value(session.password)
-
-  const failed = <E>(error: E) =>
-    HttpClientError.isHttpClientError(error) &&
-    Predicate.isTagged("DecodeError")(error.reason) &&
-    Predicate.isTagged("Stalled")(error.reason.cause)
-      ? Disconnect.Stalled()
-      : Disconnect.Failed({ message: firstMessage(Cause.fail(error)) })
 
   const client = yield* HttpApiClient.make(Api, {
     baseUrl: session.apiUrl,
@@ -163,7 +166,7 @@ export const followEvents = <R>(
                 ),
                 Stream.map((event) => Followed.Received({ event })),
                 Stream.concat(Stream.fromEffect(Ref.get(ending).pipe(Effect.map(reconnecting)))),
-                Stream.catch((reason) => Stream.succeed(reconnecting(reason))),
+                Stream.catch((error) => Stream.succeed(reconnecting(error))),
                 Stream.catchDefect((defect) =>
                   Stream.succeed(reconnecting(Disconnect.Failed({ message: firstMessage(Cause.die(defect)) })))
                 )

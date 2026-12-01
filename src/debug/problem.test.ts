@@ -6,7 +6,6 @@ import { TestClock } from "effect/testing"
 import {
   AgentControlDisabled,
   CommandBusy,
-  type Consumer,
   DetachReason,
   LeaseHeld,
   NotAttached,
@@ -14,6 +13,7 @@ import {
   OutcomeUnknown,
   StaleState
 } from "@efftui/debugger/DebugAuthority.ts"
+import type { Consumer } from "@efftui/debugger/DebugAuthority.ts"
 import {
   CurrentFiberHookTaken,
   DebuggerAlreadyAttached,
@@ -163,7 +163,7 @@ const cases: Array<{ failure: DebugFailure; problem: string; remedy: Remedy; hel
     failure: new InspectorError({
       reason: new InspectorCommandFailed({
         method: "Runtime.evaluate",
-        code: Option.some(-32000),
+        code: Option.some(-32_000),
         detail: Option.some("Object not found")
       })
     }),

@@ -3,7 +3,8 @@ import { RGBA } from "@opentui/core"
 import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, Deferred, Duration, Effect, Layer, Option, Ref } from "effect"
 
-import { appLayerOn, appLayerWith, type AppLayer } from "@efftui/app/runtime.ts"
+import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
+import type { AppLayer } from "@efftui/app/runtime.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { builtInThemes } from "@efftui/theme/catalog.ts"
@@ -96,7 +97,7 @@ const title = (setup: TestRendererSetup) =>
 
 const details = (setup: TestRendererSetup) => framedRows(setup, "Selected path · aggregate")
 
-const compact = (rows: ReadonlyArray<string>) => Array.map(rows, (row) => row.replace(/(\S) {2,}/g, "$1  "))
+const compact = (rows: ReadonlyArray<string>) => Array.map(rows, (row) => row.replaceAll(/(\S) {2,}/g, "$1  "))
 
 const borderColors = (setup: TestRendererSetup) =>
   Array.flatMap(setup.captureSpans().lines, (line) =>
@@ -268,11 +269,15 @@ describe("the Tracer's Flame view", () => {
 
     const focused = [borderColors(setup), compact(details(setup))]
 
-    for (const _ of Array.range(1, 6)) await press(setup, "j")
+    for (const _ of Array.range(1, 6)) {
+      await press(setup, "j")
+    }
 
     const scrolled = compact(details(setup))
 
-    for (const _ of Array.range(1, 6)) await press(setup, "k")
+    for (const _ of Array.range(1, 6)) {
+      await press(setup, "k")
+    }
 
     const back = compact(details(setup))
 
@@ -495,7 +500,9 @@ describe("the Tracer's Flame view", () => {
 
     const top = Array.takeRight(graph(setup), 1)
 
-    for (const _ of Array.range(1, 12)) await press(setup, "j")
+    for (const _ of Array.range(1, 12)) {
+      await press(setup, "j")
+    }
 
     expect([top, Array.takeRight(graph(setup), 1), details(setup)[0]]).toEqual([
       ["depth 1–8 of 13 · red tint or ▌ = some failed · + not ended"],

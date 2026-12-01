@@ -1,7 +1,8 @@
 import { TextAttributes } from "@opentui/core"
 import { Array } from "effect"
 
-import { useHelpSections, type HelpSection } from "@efftui/keymap/hooks.ts"
+import { useHelpSections } from "@efftui/keymap/hooks.ts"
+import type { HelpSection } from "@efftui/keymap/hooks.ts"
 import type { HelpScroll } from "@efftui/keymap/register.ts"
 import { frameTitle } from "./frame.ts"
 import { KeyRow, keyColumnWidth } from "./KeyRow.tsx"

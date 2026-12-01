@@ -173,17 +173,21 @@ describe("the wire encoding", () => {
 
         yield* SpanStore.use((store) => store.ingest(reported(span({ spanId: "root", name: "root" }))))
 
-        const [clients, spans, detail, metrics] = yield* Effect.forEach(
-          ["/api/clients", "/api/spans", "/api/spans/root", "/api/metrics"],
-          (path) => request("GET", path, credentials).pipe(Effect.map(({ body }) => JSON.parse(body)))
-        )
+        const body = (path: string) => request("GET", path, credentials).pipe(Effect.map((response) => response.body))
 
-        expect([clients.active, spans.meta.nextCursor, detail.span.parentId, metrics.frame.clientId]).toEqual([
-          null,
-          null,
-          null,
-          null
+        const [clients, spans, detail, metrics] = yield* Effect.all([
+          body("/api/clients"),
+          body("/api/spans"),
+          body("/api/spans/root"),
+          body("/api/metrics")
         ])
+
+        expect([
+          JSON.parse(clients).active,
+          JSON.parse(spans).meta.nextCursor,
+          JSON.parse(detail).span.parentId,
+          JSON.parse(metrics).frame.clientId
+        ]).toEqual([null, null, null, null])
       })
     )
   )

@@ -2,9 +2,11 @@ import { Array, Function, Match, Number, Option, Order, Schema, String } from "e
 
 import * as Bars from "@efftui/tracer/bars.ts"
 import * as DurationBuckets from "@efftui/tracer/DurationBuckets.ts"
-import { errorRate, type Latency, type Operation } from "@efftui/tracer/OperationStats.ts"
+import { errorRate } from "@efftui/tracer/OperationStats.ts"
+import type { Latency, Operation } from "@efftui/tracer/OperationStats.ts"
 import { estimateText, shortDuration } from "@efftui/tracer/span-text.ts"
-import { cellWidth, displayText, endEllipsis, padEndToCells, type DisplayText } from "@efftui/ui/display-text.ts"
+import { cellWidth, displayText, endEllipsis, padEndToCells } from "@efftui/ui/display-text.ts"
+import type { DisplayText } from "@efftui/ui/display-text.ts"
 
 export const Column = Schema.Literals(["name", "count", "errors", "p50", "p95", "total", "self", "max", "running"])
 
@@ -100,13 +102,17 @@ export const tableLayout = (width: number, widestName: number): TableLayout => {
 }
 
 const shortCount = (count: number) => {
-  if (count < 100_000) return `${count}`
+  if (count < 100_000) {
+    return `${count}`
+  }
 
   return count < 1_000_000 ? `${Math.round(count / 1000)}k` : `${(count / 1_000_000).toFixed(1)}M`
 }
 
 export const shortRate = (rate: number) => {
-  if (rate === 0) return "0%"
+  if (rate === 0) {
+    return "0%"
+  }
 
   return rate < 0.01 ? "<1%" : `${Math.round(rate * 100)}%`
 }
@@ -243,7 +249,9 @@ const barRuns = (total: Option.Option<number>, longest: number, width: number): 
       nanos > 0 && longest > 0 ? Number.max(Math.round((nanos / longest) * width * eighthsPerCell), 1) : 0
   })
 
-  if (eighths === 0) return [segment(" ".repeat(gap + width), "row")]
+  if (eighths === 0) {
+    return [segment(" ".repeat(gap + width), "row")]
+  }
 
   const runs = Bars.paint(
     {

@@ -39,7 +39,7 @@ const tree = build([
   span({
     spanId: "insert",
     name: "insert",
-    status: failedBetween("1500", "1600", "boom\\n  at insert"),
+    status: failedBetween("1500", "1600", String.raw`boom\n  at insert`),
     parent: underRoot,
     attributes: statement
   }),
@@ -71,6 +71,21 @@ const timingOf = (info: SpanInfo.SpanInfo) =>
       })
     ]
   })
+
+const valueOf = (json: string) =>
+  Option.map(
+    SpanInfo.spanInfo(build([span({ spanId: "s", name: "s", attributes: `[["v",${json}]]` })]), "s", 0n, 0n),
+    ({ attributes }) => Array.map(attributes, ({ value }) => value)
+  )
+
+const timingAt = (spanId: string, origin: bigint, now: bigint) =>
+  timingOf(Option.getOrThrow(SpanInfo.spanInfo(tree, spanId, origin, now)))
+
+const locationOf = (location: string) =>
+  Option.flatMap(
+    SpanInfo.spanInfo(build([span({ spanId: "s", name: "s", attributes: withLocation(location) })]), "s", 0n, 0n),
+    (info) => info.location
+  )
 
 describe("SpanInfo.spanInfo", () => {
   test("an ended span shows its ids, offsets from the origin, attributes, events and location", () => {
@@ -106,7 +121,7 @@ describe("SpanInfo.spanInfo", () => {
   it.live("a 10 MB value of line breaks or spaces reads whole on one line within half a second", () =>
     Effect.gen(function* () {
       const bodies = [
-        { body: "ab\\n".repeat(2_500_000), value: "ab ".repeat(2_500_000) },
+        { body: String.raw`ab\n`.repeat(2_500_000), value: "ab ".repeat(2_500_000) },
         { body: `a${" ".repeat(5_000_000)}\\n${" ".repeat(5_000_000)}b`, value: "a b" },
         { body: `a${" ".repeat(10_000_000)}b`, value: `a${" ".repeat(10_000_000)}b` }
       ]
@@ -134,24 +149,12 @@ describe("SpanInfo.spanInfo", () => {
   )
 
   test("whitespace around line breaks collapses to one space, keeping the value's own outer spacing", () => {
-    const valueOf = (json: string) =>
-      Option.map(
-        SpanInfo.spanInfo(build([span({ spanId: "s", name: "s", attributes: `[["v",${json}]]` })]), "s", 0n, 0n),
-        ({ attributes }) => Array.map(attributes, ({ value }) => value)
-      )
-
     expect(valueOf(`"a \\n \\r\\n  b"`)).toEqual(Option.some(["a b"]))
     expect(valueOf(`"\\nab "`)).toEqual(Option.some([" ab "]))
     expect(valueOf(`" ab\\n"`)).toEqual(Option.some([" ab "]))
   })
 
   test("a bare carriage return, vertical tab, form feed, next line, or line or paragraph separator breaks a line too", () => {
-    const valueOf = (json: string) =>
-      Option.map(
-        SpanInfo.spanInfo(build([span({ spanId: "s", name: "s", attributes: `[["v",${json}]]` })]), "s", 0n, 0n),
-        ({ attributes }) => Array.map(attributes, ({ value }) => value)
-      )
-
     expect(valueOf(`"a\\rb"`)).toEqual(Option.some(["a b"]))
     expect(valueOf(`"a\\u000bb\\u000cc\\u0085d\\u2028e\\u2029f"`)).toEqual(Option.some(["a b c d e f"]))
     expect(valueOf(`"a \\u0085\\u0085 \\u2028 b"`)).toEqual(Option.some(["a b"]))
@@ -162,9 +165,6 @@ describe("SpanInfo.spanInfo", () => {
   })
 
   test("a clock behind a span's start reads as no time elapsed, and a span before the origin starts at a negative offset", () => {
-    const timingAt = (spanId: string, origin: bigint, now: bigint) =>
-      timingOf(Option.getOrThrow(SpanInfo.spanInfo(tree, spanId, origin, now)))
-
     expect(timingAt("poll", 1000n, 1600n)).toEqual(["running", 700n, 0n])
     expect(timingAt("query", 1300n, 1900n)).toEqual(["ended", -100n, 250n, ["succeeded"]])
   })
@@ -176,12 +176,6 @@ describe("SpanInfo.spanInfo", () => {
   })
 
   test("a location attribute that is not `name (path:line:column)` yields no location", () => {
-    const locationOf = (location: string) =>
-      Option.flatMap(
-        SpanInfo.spanInfo(build([span({ spanId: "s", name: "s", attributes: withLocation(location) })]), "s", 0n, 0n),
-        (info) => info.location
-      )
-
     expect(locationOf(`"somewhere"`)).toEqual(Option.none())
     expect(locationOf(`"query (/app/src/db.ts:0:5)"`)).toEqual(Option.none())
     expect(locationOf("42")).toEqual(Option.none())

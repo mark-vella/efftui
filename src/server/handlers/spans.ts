@@ -5,21 +5,19 @@ import { HttpApiBuilder } from "effect/http-api"
 
 import {
   Api,
-  type Attribute,
   Attribute as AttributeSchema,
   ConsumerHeader,
   CursorExpired,
   RootSummary,
-  type SpanError,
   SpanError as SpanErrorSchema,
-  type SpanEventView,
   SpanEventView as SpanEventSchema,
   SpanNotRetained,
-  type SpansCursor,
   SpanState,
   SpanSummary
 } from "@efftui/server/Api.ts"
-import { type Clipped, clippedCount, clipText, encodedSize, fit, ResponseByteBudget } from "@efftui/server/budget.ts"
+import type { Attribute, SpanError, SpanEventView, SpansCursor } from "@efftui/server/Api.ts"
+import { clippedCount, clipText, encodedSize, fit, ResponseByteBudget } from "@efftui/server/budget.ts"
+import type { Clipped } from "@efftui/server/budget.ts"
 import { encodedSpanTreeSync, SpanTreeVersions } from "@efftui/server/span-sync.ts"
 import { consumerLabel, unnamedAgent } from "@efftui/session/consumer.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"

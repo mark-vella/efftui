@@ -71,7 +71,9 @@ const fittingLength = (characters: ReadonlyArray<string>, length: number) =>
 export const labelText = (label: string): DisplayText => {
   const shown = printable(String.takeLeft(label, labelLength + 1))
 
-  if (label.length <= labelLength) return DisplayText.make(shown)
+  if (label.length <= labelLength) {
+    return DisplayText.make(shown)
+  }
 
   const characters = Array.dropRight(charactersOf(shown), 1)
 
@@ -79,7 +81,9 @@ export const labelText = (label: string): DisplayText => {
 }
 
 const cut = (text: string, cells: number, kept: (characters: ReadonlyArray<string>, room: number) => string) => {
-  if (cellWidth(text) <= cells) return text
+  if (cellWidth(text) <= cells) {
+    return text
+  }
 
   return cells < 1 ? "" : kept(charactersOf(text), cells - 1)
 }
@@ -117,7 +121,9 @@ const wholeCharactersWithinReach = (text: string) => {
 const cutsOf = (text: string): ReadonlyArray<Cut> => {
   const characters = wholeCharactersWithinReach(text)
 
-  if (!Array.isReadonlyArrayNonEmpty(characters)) return []
+  if (!Array.isReadonlyArrayNonEmpty(characters)) {
+    return []
+  }
 
   const runs = Array.map(
     Array.groupWith(characters, (one, other) => blank.test(one) === blank.test(other)),
@@ -150,9 +156,13 @@ const longestFitting = (cuts: ReadonlyArray<Cut>, cells: number) =>
 export const tokenEllipsis = (text: string, cells: number): DisplayText => {
   const shown = printable(text)
 
-  if (fits(shown, cells)) return DisplayText.make(shown)
+  if (fits(shown, cells)) {
+    return DisplayText.make(shown)
+  }
 
-  if (cells < 1) return displayText("")
+  if (cells < 1) {
+    return displayText("")
+  }
 
   const cuts = cutsOf(shown)
 

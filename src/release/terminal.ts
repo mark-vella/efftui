@@ -1,4 +1,5 @@
-import { type Cause, Duration, Effect, Fiber, Queue, Stream, SubscriptionRef } from "effect"
+import { Duration, Effect, Fiber, Queue, Stream, SubscriptionRef } from "effect"
+import type { Cause } from "effect"
 
 import { CommandFailed } from "./error.ts"
 

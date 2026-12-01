@@ -56,7 +56,10 @@ for (const size of [
       Effect.gen(function* () {
         const started = yield* local.writes.startServer(tuiConsumer)
 
-        if (!ServerStatus.$is("Listening")(started.result)) return yield* Effect.die("listener failed")
+        if (!ServerStatus.$is("Listening")(started.result)) {
+          return yield* Effect.die("listener failed")
+        }
+
         yield* connectMetricsApp(started.result.port, [counter("remote.requests", 42)], { name: "remote-fixture" })
         yield* local.poller.changes.pipe(
           Stream.filter(({ frame }) => frameViews(frame).length === 1),
@@ -103,7 +106,10 @@ for (const size of [
       await press(setup, "TAB")
 
       for (let step = 0; step < 70; step++) {
-        if (setup.captureCharFrame().includes("FULL VALUE AFTER THE AGENT LIMIT")) break
+        if (setup.captureCharFrame().includes("FULL VALUE AFTER THE AGENT LIMIT")) {
+          break
+        }
+
         await press(setup, "j")
       }
 
@@ -112,5 +118,5 @@ for (const size of [
     } finally {
       await closeSession()
     }
-  }, 15000)
+  }, 15_000)
 }

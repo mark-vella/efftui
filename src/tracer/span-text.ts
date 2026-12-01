@@ -10,7 +10,7 @@ export type Outcome = "running" | "lastSeen" | "succeeded" | "failed" | "externa
 const durationUnits = [
   [1_000_000_000, "s"],
   [1_000_000, "ms"],
-  [1_000, "µs"]
+  [1000, "µs"]
 ] as const
 
 const unknownDuration = "—"
@@ -45,7 +45,9 @@ const shortMagnitude = (nanos: number): string =>
   )
 
 export const shortDuration = (nanos: number): string => {
-  if (!Number.isFinite(nanos)) return unknownDuration
+  if (!Number.isFinite(nanos)) {
+    return unknownDuration
+  }
 
   return nanos < 0 ? `-${shortMagnitude(-nanos)}` : shortMagnitude(nanos)
 }

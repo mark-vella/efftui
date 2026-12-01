@@ -12,9 +12,9 @@ import {
   rowsOf,
   selectedOperation,
   splitOf,
-  visibleRows,
-  type OperationsContext
+  visibleRows
 } from "./machine.ts"
+import type { OperationsContext } from "./machine.ts"
 import * as OperationsTable from "./OperationsTable.ts"
 import type { Segment } from "./OperationsTable.ts"
 

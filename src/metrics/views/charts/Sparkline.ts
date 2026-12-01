@@ -1,6 +1,7 @@
 import { Array, Number, String } from "effect"
 
-import { extentOf, type Range, stepOf } from "./Scale.ts"
+import { extentOf, stepOf } from "./Scale.ts"
+import type { Range } from "./Scale.ts"
 
 const levels = "▁▂▃▄▅▆▇█"
 

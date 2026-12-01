@@ -11,7 +11,8 @@ import { ConsumerHeader } from "@efftui/server/Api.ts"
 import { SessionRequestFailed } from "@efftui/session/error.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { SessionExport } from "@efftui/session/SessionExport.ts"
-import { type PollingChange, SessionWrites } from "@efftui/session/SessionWrites.ts"
+import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+import type { PollingChange } from "@efftui/session/SessionWrites.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { remoteDebugAuthority } from "./debugger.ts"
 import {
@@ -21,14 +22,8 @@ import {
   serverStartFailed,
   sessionExportFailed
 } from "./errors.ts"
-import {
-  type RemoteAccess,
-  type Relocate,
-  type RemoteEndpoint,
-  RemoteSession,
-  requested,
-  serverStatusOf
-} from "./RemoteSession.ts"
+import { RemoteSession, requested, serverStatusOf } from "./RemoteSession.ts"
+import type { RemoteAccess, Relocate, RemoteEndpoint } from "./RemoteSession.ts"
 
 const attributed = (consumer: Consumer) => ({ [ConsumerHeader]: consumer })
 

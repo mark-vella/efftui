@@ -83,7 +83,7 @@ describe("the session record of the running app", () => {
       expect(running.record).toMatchObject({
         version: packageJson.version,
         pid: process.pid,
-        port: 34437,
+        port: 34_437,
         devtoolsUrl: "ws://localhost:34437",
         log: logFile
       })
@@ -140,7 +140,7 @@ describe("the session record of the running app", () => {
         version: "0.0.0",
         pid: 1,
         cwd: "/",
-        port: 34437,
+        port: 34_437,
         apiUrl: "http://127.0.0.1:1",
         devtoolsUrl: "ws://localhost:34437",
         password: "holder-password",
@@ -154,7 +154,7 @@ describe("the session record of the running app", () => {
       const log = yield* logOnceItHas(logFile, "Session record written")
 
       expect(whileRunning.id).not.toBe("holder")
-      expect(whileRunning).toMatchObject({ pid: process.pid, port: 34437, log: logFile })
+      expect(whileRunning).toMatchObject({ pid: process.pid, port: 34_437, log: logFile })
       expect(yield* fs.exists(recordFile)).toBe(false)
       expect(log).toContain('message="Session record written"')
     })

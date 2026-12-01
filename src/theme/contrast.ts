@@ -1,5 +1,5 @@
 import { RGBA } from "@opentui/core"
-import { Number } from "effect"
+import { Number, Predicate } from "effect"
 
 const linear = (channel: number) => {
   const value = channel / 255
@@ -9,7 +9,7 @@ const linear = (channel: number) => {
 
 /** A colour's relative luminance as WCAG defines it, from 0 (black) to 1 (white). */
 export const luminance = (color: RGBA | string) => {
-  const [red, green, blue] = (color instanceof RGBA ? color : RGBA.fromHex(color)).toInts()
+  const [red, green, blue] = (Predicate.isString(color) ? RGBA.fromHex(color) : color).toInts()
 
   return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
 }

@@ -43,7 +43,9 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
               "*",
               "/*",
               Effect.fnUntraced(function* (request) {
-                if (!HttpMethod.isHttpMethod(request.method)) return HttpServerResponse.empty({ status: 405 })
+                if (!HttpMethod.isHttpMethod(request.method)) {
+                  return HttpServerResponse.empty({ status: 405 })
+                }
 
                 const incoming = HttpClientRequest.make(request.method)(`${endpoint.apiUrl}${request.url}`, {
                   headers: request.headers
@@ -122,6 +124,6 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
           { settings: { server: { port } }, environment: { XDG_STATE_HOME: serverHome } }
         )
       }),
-    15000
+    15_000
   )
 }

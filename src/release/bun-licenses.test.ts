@@ -344,7 +344,9 @@ describe("Bun runtime license materials", () => {
         const families = familiesOfLicence(Array.join(component.licenses, " AND "))
         const row = Array.findFirst(table, ([library]) => library === component.notice)
 
-        if (Array.isReadonlyArrayEmpty(families)) return []
+        if (Array.isReadonlyArrayEmpty(families)) {
+          return []
+        }
 
         return Option.match(row, {
           onNone: () => [`${component.name}: no row named ${component.notice ?? "(no notice)"}`],

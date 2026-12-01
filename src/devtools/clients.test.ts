@@ -11,23 +11,30 @@ import {
   Option,
   Order,
   Predicate,
+  Schema,
   Scope,
   Stream
 } from "effect"
 import { constTrue } from "effect/Function"
-import { DevTools, type DevToolsSchema } from "effect/devtools"
+import { DevTools } from "effect/devtools"
+import type { DevToolsSchema } from "effect/devtools"
 import { Socket } from "effect/socket"
 
 import { demo } from "@efftui/demo/program.ts"
 import * as BunWebSocketServer from "./bun-websocket-server.ts"
 import { DevToolsClients } from "./clients.ts"
-import { ClientId, type ClientsView, SampleId, ServerStatus, Telemetry } from "./domain.ts"
+import { ClientId, SampleId, ServerStatus, Telemetry } from "./domain.ts"
+import type { ClientsView } from "./domain.ts"
 import { ClientNotConnected, ServerStartFailed } from "./error.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { spanJson, startedAt } from "@efftui/tracer/fixtures.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import { sendRawSpans } from "@efftui/testing/raw-client.ts"
+
+const isClientNotConnected = Schema.is(ClientNotConnected)
+
+const isServerStartFailed = Schema.is(ServerStartFailed)
 
 const it = testEffect(DevToolsClients.layer.pipe(Layer.provideMerge(Logger.layer([Logger.tracerLogger]))))
 
@@ -355,7 +362,9 @@ describe("DevToolsClients", () => {
       expect(after.active).toEqual(Option.some(ClientId.make(2)))
       expect(unknown).toBeInstanceOf(ClientNotConnected)
 
-      if (unknown instanceof ClientNotConnected) expect(unknown.clientId).toBe(ClientId.make(99))
+      if (isClientNotConnected(unknown)) {
+        expect(unknown.clientId).toBe(ClientId.make(99))
+      }
     })
   )
 
@@ -427,7 +436,10 @@ describe("DevToolsClients", () => {
 
       expect(error).toBeInstanceOf(ServerStartFailed)
 
-      if (error instanceof ServerStartFailed) expect(error.port).toBe(port)
+      if (isServerStartFailed(error)) {
+        expect(error.port).toBe(port)
+      }
+
       expect(failedPort(status)).toEqual(Option.some(port))
     })
   )

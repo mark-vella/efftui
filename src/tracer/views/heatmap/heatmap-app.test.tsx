@@ -3,7 +3,8 @@ import { RGBA } from "@opentui/core"
 import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, Deferred, Duration, Effect, Equal, Layer, Option, Ref } from "effect"
 
-import { appLayerWith, type AppLayer } from "@efftui/app/runtime.ts"
+import { appLayerWith } from "@efftui/app/runtime.ts"
+import type { AppLayer } from "@efftui/app/runtime.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { frameShowing, noticeRow, press, startSession, statusRow } from "@efftui/testing/app-session.ts"
@@ -11,7 +12,8 @@ import { framedRows } from "@efftui/testing/frames.ts"
 import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import type * as SpanTree from "@efftui/tracer/SpanTree.ts"
-import { builtInThemes, type BuiltInThemeId } from "@efftui/theme/catalog.ts"
+import { builtInThemes } from "@efftui/theme/catalog.ts"
+import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
 
@@ -50,18 +52,18 @@ const chartRows = (setup: TestRendererSetup) => framedRows(setup, "Heatmap · du
 
 const detailsRows = (setup: TestRendererSetup) => framedRows(setup, "Selected cell")
 
+const textOf = (cells: ReadonlyArray<{ readonly char: string }>) =>
+  Array.join(
+    Array.map(cells, ({ char }) => char),
+    ""
+  )
+
 const cellRightOf = (setup: TestRendererSetup, label: string, column: number) => {
   const rows = Array.map(setup.captureSpans().lines, (line) =>
     Array.flatMap(line.spans, (drawn) =>
       Array.map(drawn.text.split(""), (char) => ({ char, fg: drawn.fg.toInts(), bg: drawn.bg.toInts() }))
     )
   )
-
-  const textOf = (cells: ReadonlyArray<{ readonly char: string }>) =>
-    Array.join(
-      Array.map(cells, ({ char }) => char),
-      ""
-    )
 
   return Option.flatMap(
     Array.findFirst(rows, (cells) => textOf(cells).includes(`${label}┤`)),
@@ -198,11 +200,15 @@ describe("the Tracer's Heatmap view", () => {
   test("l and k move the cursor to later and slower cells, and the details follow", async () => {
     const { setup } = await showNarrowHeatmap()
 
-    for (const _ of Array.range(1, 20)) await press(setup, "l")
+    for (const _ of Array.range(1, 20)) {
+      await press(setup, "l")
+    }
 
     const later = detailsRows(setup)
 
-    for (const _ of Array.range(1, 4)) await press(setup, "k")
+    for (const _ of Array.range(1, 4)) {
+      await press(setup, "k")
+    }
 
     await press(setup, "l")
 

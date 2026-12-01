@@ -7,7 +7,8 @@ import { testEffect } from "@efftui/testing/effect-test.ts"
 import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as Details from "@efftui/ui/details.ts"
-import { operationsMachine, type OperationsContext } from "./machine.ts"
+import { operationsMachine } from "./machine.ts"
+import type { OperationsContext } from "./machine.ts"
 import { operationsPane } from "./pane.ts"
 import { spanStores } from "@efftui/testing/remote-session.ts"
 
@@ -122,7 +123,9 @@ for (const { where, layer } of spanStores) {
             Effect.gen(function* () {
               const actor = yield* showOperations
 
-              if (selectFast) yield* nextOperation(actor)
+              if (selectFast) {
+                yield* nextOperation(actor)
+              }
 
               yield* send(actor, { type: "DETAILS.SCROLL_DOWN" })
               yield* send(actor, { type: "DETAILS.SCROLL_DOWN" })

@@ -5,10 +5,11 @@ import { cells } from "./bars.ts"
 
 const at = (cell: number, eighths: number): Bars.CellOffset => ({ cell, eighths })
 
-describe("bars.paint", () => {
-  const gap = (count: number): Bars.BarRun => ({ text: " ".repeat(count), fg: "row", bg: "row" })
-  const fill = (count: number): Bars.BarRun => ({ text: "█".repeat(count), fg: "bar", bg: "bar" })
+const gap = (count: number): Bars.BarRun => ({ text: " ".repeat(count), fg: "row", bg: "row" })
 
+const fill = (count: number): Bars.BarRun => ({ text: "█".repeat(count), fg: "bar", bg: "bar" })
+
+describe("bars.paint", () => {
   test("a partial leading cell is drawn in row ink on bar ink, a partial trailing cell in bar ink on row ink", () => {
     expect(Bars.paint({ start: at(1, 4), end: at(5, 2) }, cells(10))).toEqual([
       gap(1),

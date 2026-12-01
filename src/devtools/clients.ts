@@ -17,11 +17,11 @@ import {
   PubSub,
   Ref,
   Schema,
-  type Scope,
   Semaphore,
   Stream,
   SynchronizedRef
 } from "effect"
+import type { Scope } from "effect"
 import { DevToolsSchema, DevToolsServer } from "effect/devtools"
 import { HttpServerRequest } from "effect/http"
 import { SocketServer } from "effect/socket"
@@ -29,19 +29,8 @@ import { SocketServer } from "effect/socket"
 import { DefaultServerHost, DefaultServerPort } from "@efftui/config/defaults.ts"
 import { consumerLabel, tuiConsumer } from "@efftui/session/consumer.ts"
 import * as BunWebSocketServer from "./bun-websocket-server.ts"
-import {
-  ClientId,
-  type ClientInfo,
-  ClientName,
-  ClientNameFromUrl,
-  type ClientsView,
-  type Departed,
-  type ObservedSnapshot,
-  type Reported,
-  SampleId,
-  ServerStatus,
-  Telemetry
-} from "./domain.ts"
+import { ClientId, ClientName, ClientNameFromUrl, SampleId, ServerStatus, Telemetry } from "./domain.ts"
+import type { ClientInfo, ClientsView, Departed, ObservedSnapshot, Reported } from "./domain.ts"
 import { ClientNotConnected, ServerStartFailed } from "./error.ts"
 
 const TelemetryCapacity = 4096

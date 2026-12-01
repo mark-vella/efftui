@@ -1,6 +1,7 @@
 import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
-import { Array, ConfigProvider, DateTime, Effect, FileSystem, Layer, Path, Schema, type Scope } from "effect"
+import { Array, ConfigProvider, DateTime, Effect, FileSystem, Layer, Path, Schema } from "effect"
+import type { Scope } from "effect"
 import { DevToolsSchema } from "effect/devtools"
 import { TestClock } from "effect/testing"
 
@@ -113,7 +114,9 @@ describe("SessionExport", () => {
           "exports/2026-10-01T09:30:00.000Z-2.json",
           "exports/2026-10-01T09:30:00.000Z-3.json"
         ])
-        expect(Array.map(contents, (raw) => JSON.parse(raw).spans.length)).toEqual([0, 1, 1])
+        const decoded = yield* Effect.forEach(contents, (raw) => decodeSessionFile(raw))
+
+        expect(Array.map(decoded, (file) => file.spans.length)).toEqual([0, 1, 1])
       })
     )
   )

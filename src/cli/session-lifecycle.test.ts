@@ -47,7 +47,7 @@ it.live(
       expect(view.info.pid).toBe(record.pid)
       expect(bare.stderr).toContain(`started session ${record.pid}`)
     }),
-  60000
+  60_000
 )
 
 for (const command of ["stop", "restart"] as const) {
@@ -74,7 +74,7 @@ for (const command of ["stop", "restart"] as const) {
         expect(yield* isAlive(session.record.pid)).toBe(true)
         expect(yield* within(readSessionRecord(port))).toEqual(Option.some(session.record))
       }),
-    60000
+    60_000
   )
 
   for (const flag of ["--adopt", "--session"] as const) {
@@ -109,7 +109,7 @@ for (const command of ["stop", "restart"] as const) {
             expect(yield* within(readSessionRecord(port))).toEqual(Option.none())
           }
         }),
-      60000
+      60_000
     )
   }
 
@@ -145,7 +145,7 @@ for (const command of ["stop", "restart"] as const) {
         expect(yield* fs.exists(recordFile(home, port))).toBe(false)
         expect(yield* within(readSessionRecord(port))).toEqual(Option.none())
       }),
-    60000
+    60_000
   )
 }
 
@@ -181,7 +181,7 @@ it.live(
         []
       )
     }),
-  60000
+  60_000
 )
 
 it.live(
@@ -202,5 +202,5 @@ it.live(
       expect(result.stderr).toContain("open")
       expect(result.stderr).toContain("serve.log")
     }),
-  60000
+  60_000
 )

@@ -7,8 +7,10 @@ import { stateDirectory } from "@efftui/app/state-directory.ts"
 import { SessionConfig } from "@efftui/config/SessionConfig.ts"
 import { Api, Authorization } from "@efftui/server/Api.ts"
 import { Username } from "@efftui/server/auth.ts"
-import { ensureSession, type LiveSession, liveSession, warnOnOtherVersion } from "@efftui/server/ensure.ts"
-import { probeSession, readSessionRecord, SessionProbe, type SessionRecord } from "@efftui/server/record.ts"
+import { ensureSession, liveSession, warnOnOtherVersion } from "@efftui/server/ensure.ts"
+import type { LiveSession } from "@efftui/server/ensure.ts"
+import { probeSession, readSessionRecord, SessionProbe } from "@efftui/server/record.ts"
+import type { SessionRecord } from "@efftui/server/record.ts"
 import { NoSession, SessionNotAdopted } from "./errors.ts"
 
 /**
@@ -55,11 +57,15 @@ export const targetPort = Effect.fnUntraced(function* (target: SessionTarget) {
 const live = Effect.fnUntraced(function* (port: number) {
   const record = yield* readSessionRecord(port).pipe(Effect.orElseSucceed(() => Option.none<SessionRecord>()))
 
-  if (Option.isNone(record)) return yield* new NoSession({ port, record: "Missing" })
+  if (Option.isNone(record)) {
+    return yield* new NoSession({ port, record: "Missing" })
+  }
 
   const probe = yield* probeSession(record.value)
 
-  if (!SessionProbe.$is("Answers")(probe)) return yield* new NoSession({ port, record: "Stale" })
+  if (!SessionProbe.$is("Answers")(probe)) {
+    return yield* new NoSession({ port, record: "Stale" })
+  }
 
   yield* warnOnOtherVersion(probe.info)
 
@@ -124,7 +130,9 @@ export const ensureTarget = Effect.fn("Cli.ensureSession")(function* (target: Se
   const port = yield* targetPort(target)
   const found = yield* liveSession(port)
 
-  if (Option.isNone(found)) yield* ensureSession(port)
+  if (Option.isNone(found)) {
+    yield* ensureSession(port)
+  }
 })
 
 export type ResolvedSession = Effect.Success<ReturnType<typeof resolveSession>>

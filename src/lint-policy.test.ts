@@ -20,9 +20,24 @@ const OxlintReport = Schema.fromJsonString(
   })
 )
 
+const presetRulesTheFixturesBreak = Array.flatMap(
+  [
+    "import/consistent-type-specifier-style",
+    "typescript/consistent-type-imports",
+    "typescript/no-import-type-side-effects",
+    "typescript/no-require-imports",
+    "typescript/no-unsafe-assignment",
+    "typescript/no-unsafe-call",
+    "typescript/no-unsafe-return",
+    "unicorn/prefer-native-coercion-functions",
+    "unicorn/prefer-node-protocol"
+  ],
+  (rule) => ["-A", rule]
+)
+
 const lint = Effect.fnUntraced(function* (
   files: Record.ReadonlyRecord<string, string>,
-  config = ".oxlintrc.json",
+  config = "oxlint.config.ts",
   flags: ReadonlyArray<string> = []
 ) {
   const fs = yield* FileSystem.FileSystem
@@ -48,7 +63,15 @@ const lint = Effect.fnUntraced(function* (
   const oxlint = yield* spawner.spawn(
     ChildProcess.make(
       path.join(repoRoot, "node_modules", ".bin", "oxlint"),
-      ["-c", path.join(repoRoot, config), ...flags, "-f", "json", ...Record.keys(files)],
+      [
+        "-c",
+        path.join(repoRoot, config),
+        ...presetRulesTheFixturesBreak,
+        ...flags,
+        "-f",
+        "json",
+        ...Record.keys(files)
+      ],
       { cwd: dir }
     )
   )
@@ -142,12 +165,16 @@ const OxlintConfig = Schema.fromJsonString(
 type RestrictedEntry = typeof RestrictedEntry.Type
 
 const entriesOf = (setting: typeof RuleSetting.Type): ReadonlyArray<RestrictedEntry> => {
-  if (Predicate.isString(setting)) return []
+  if (Predicate.isString(setting)) {
+    return []
+  }
 
   const [, ...options] = setting
 
   return options.flatMap((option) => {
-    if (Predicate.isString(option)) return []
+    if (Predicate.isString(option)) {
+      return []
+    }
 
     const { paths, patterns, ...entry } = option
 
@@ -165,12 +192,19 @@ const labelOf = (entry: RestrictedEntry) =>
   entry.importNames === undefined ? targetOf(entry) : `${targetOf(entry)} { ${entry.importNames.join(", ")} }`
 
 const restrictedRuleOverrides = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const repoRoot = path.resolve(import.meta.dirname, "..")
 
-  const config = yield* fs
-    .readFileString(path.resolve(import.meta.dirname, "..", ".oxlintrc.json"))
-    .pipe(Effect.flatMap(Schema.decodeEffect(OxlintConfig)))
+  const oxlint = yield* spawner.spawn(
+    ChildProcess.make(path.join(repoRoot, "node_modules", ".bin", "oxlint"), ["--print-config"], { cwd: repoRoot })
+  )
+
+  const config = yield* oxlint.stdout.pipe(
+    Stream.decodeText(),
+    Stream.mkString,
+    Effect.flatMap(Schema.decodeEffect(OxlintConfig))
+  )
 
   const redefinitions = config.overrides.flatMap(({ files, rules }) =>
     Record.toEntries(rules)
@@ -189,7 +223,7 @@ const restrictedRuleOverrides = Effect.gen(function* () {
       adds: Array.difference(redefined, base).map(labelOf)
     }
   })
-})
+}).pipe(Effect.scoped)
 
 const effectGenWrappers = `import { Context, Effect, Layer } from "effect"
 
@@ -928,6 +962,9 @@ const ambientShadow = `declare const setTimeout: typeof globalThis.setTimeout
 export const timer = setTimeout(() => undefined, 10_000)
 `
 
+const reportedOnEveryRunnerLine = (file: string, rule: string) =>
+  effectRunners.map((_, index) => `${file} ${rule}:${firstRunnerLine + index}`)
+
 describe("lint policy", () => {
   it.live(
     "effect-fn-opportunity reports named Effect.gen wrappers and skips inline callbacks and Layer one-liners",
@@ -1022,7 +1059,7 @@ describe("lint policy", () => {
   )
 
   it.live(
-    "the oxc, typescript and unicorn rules oxlint runs by default still run next to the effecttsgo and react plugins",
+    "the oxc, typescript and unicorn rules the preset enables run next to the effecttsgo and react plugins",
     () =>
       Effect.gen(function* () {
         const result = yield* lintPolicy(defaultPluginRules)
@@ -1228,9 +1265,6 @@ describe("lint policy", () => {
           "src/testing/policy.ts": effectRuns,
           "src/index.tsx": effectRuns
         })
-
-        const reportedOnEveryRunnerLine = (file: string, rule: string) =>
-          effectRunners.map((_, index) => `${file} ${rule}:${firstRunnerLine + index}`)
 
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual(
@@ -1703,7 +1737,7 @@ describe("lint policy", () => {
               "**/src/testing/run-fixture.ts"
             ],
             rule: "no-restricted-imports",
-            allows: ["^\\.\\./"],
+            allows: [String.raw`^\.\./`],
             adds: ["^@efftui/"]
           },
           {

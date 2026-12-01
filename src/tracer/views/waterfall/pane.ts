@@ -1,17 +1,22 @@
 import { Array, Number, Option } from "effect"
 
 import * as Bars from "@efftui/tracer/bars.ts"
-import { cells, type BarRun, type Cells } from "@efftui/tracer/bars.ts"
+import { cells } from "@efftui/tracer/bars.ts"
+import type { BarRun, Cells } from "@efftui/tracer/bars.ts"
 import { ruler } from "@efftui/tracer/Ruler.ts"
-import { outcomeOf, durationText, shortDuration, type Expansion, type Outcome } from "@efftui/tracer/span-text.ts"
+import { outcomeOf, durationText, shortDuration } from "@efftui/tracer/span-text.ts"
+import type { Expansion, Outcome } from "@efftui/tracer/span-text.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
-import * as ViewWindow from "@efftui/tracer/ViewWindow.ts"
+import type * as ViewWindow from "@efftui/tracer/ViewWindow.ts"
 import * as Details from "@efftui/ui/details.ts"
-import { cellWidth, displayText, endEllipsis, plural, type DisplayText } from "@efftui/ui/display-text.ts"
-import { inside, tableRows, type Split } from "@efftui/ui/layout-budget.ts"
+import { cellWidth, displayText, endEllipsis, plural } from "@efftui/ui/display-text.ts"
+import type { DisplayText } from "@efftui/ui/display-text.ts"
+import { inside, tableRows } from "@efftui/ui/layout-budget.ts"
+import type { Split } from "@efftui/ui/layout-budget.ts"
 import type { RowWindow } from "@efftui/ui/overflow.ts"
-import { detailsOf, detailsRows, layoutOf, originOf, type TimelineContext } from "./machine.ts"
+import { detailsOf, detailsRows, layoutOf, originOf } from "./machine.ts"
+import type { TimelineContext } from "./machine.ts"
 import * as TimelineLayout from "./TimelineLayout.ts"
 import type { BarTone, TimelineRow } from "./TimelineLayout.ts"
 
@@ -72,7 +77,9 @@ export const columnsFor = (inner: number): Columns => {
 }
 
 const expansionOf = (row: TimelineRow): Expansion => {
-  if (!row.hasChildren) return "leaf"
+  if (!row.hasChildren) {
+    return "leaf"
+  }
 
   return row.isExpanded ? "expanded" : "collapsed"
 }
@@ -121,7 +128,9 @@ const windowText = (context: TimelineContext, form: Form) =>
     const range = (shown: ViewWindow.TimeWindow) =>
       `${offsetText(shown.start - origin.at)}–${offsetText(shown.end - origin.at)}`
 
-    if (!zoomed) return range(bounds)
+    if (!zoomed) {
+      return range(bounds)
+    }
 
     return form === "full"
       ? `${range(window)} of ${range(bounds)} · zoomed`
@@ -149,7 +158,9 @@ const scopeText = (context: TimelineContext, form: Form) =>
   })
 
 const followText = (context: TimelineContext, form: Form) => {
-  if (context.following) return "following"
+  if (context.following) {
+    return "following"
+  }
 
   return form === "full" ? "not following" : "follow off"
 }

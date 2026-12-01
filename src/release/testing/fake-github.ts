@@ -145,7 +145,9 @@ export class FakeGitHub extends Context.Service<
           const body = yield* HttpServerRequest.schemaBodyJson(CreateReleaseBody)
           const existing = yield* releaseByTag(body.tag_name)
 
-          if (Option.isSome(existing)) return alreadyExists("Release", "tag_name")
+          if (Option.isSome(existing)) {
+            return alreadyExists("Release", "tag_name")
+          }
 
           const release = yield* insertRelease(body.tag_name, body.prerelease, [])
 
@@ -195,7 +197,9 @@ export class FakeGitHub extends Context.Service<
           const current = yield* Ref.get(state)
           const release = Array.findFirst(current.releases, (candidate) => `${candidate.id}` === id)
 
-          if (Option.isNone(release)) return notFound
+          if (Option.isNone(release)) {
+            return notFound
+          }
 
           if (Array.some(release.value.assets, (asset) => asset.name === name)) {
             return alreadyExists("ReleaseAsset", "name")

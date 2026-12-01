@@ -2,7 +2,6 @@ import { BunCrypto } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import {
   Array,
-  type Cause,
   DateTime,
   Deferred,
   Duration,
@@ -14,9 +13,9 @@ import {
   Ref,
   Scheduler,
   Schema,
-  type Scope,
   Stream
 } from "effect"
+import type { Cause, Scope } from "effect"
 import { TestClock } from "effect/testing"
 
 import { it, testEffect } from "@efftui/testing/effect-test.ts"
@@ -29,12 +28,8 @@ import {
   DebugAuthority,
   DebuggerChange,
   DebuggerState,
-  type Consumer,
-  type DebuggerStatus,
-  type DebuggerUpdate,
   DetachReason,
   LeaseHeld,
-  type LeaseToken,
   NotAttached,
   NotPaused,
   OutcomeUnknown,
@@ -42,14 +37,9 @@ import {
   StaleState,
   RemoteLeaseAdmission
 } from "./DebugAuthority.ts"
-import {
-  DebuggeeState,
-  FiberId,
-  RemoteObjectId,
-  RemoteValue,
-  type DebugSession,
-  type Variable
-} from "./EffectDebugger.ts"
+import type { Consumer, DebuggerStatus, DebuggerUpdate, LeaseToken } from "./DebugAuthority.ts"
+import { DebuggeeState, FiberId, RemoteObjectId, RemoteValue } from "./EffectDebugger.ts"
+import type { DebugSession, Variable } from "./EffectDebugger.ts"
 import {
   InspectorClient,
   InspectorConnectFailed,
@@ -59,7 +49,8 @@ import {
   InspectorUrl
 } from "./InspectorClient.ts"
 import { instrumentationApi, instrumentationSource } from "./instrumentation.ts"
-import { debuggeeTestTimeout, spawnInspectable, type InspectorRuntime } from "./fixtures/inspectable-process.ts"
+import { debuggeeTestTimeout, spawnInspectable } from "./fixtures/inspectable-process.ts"
+import type { InspectorRuntime } from "./fixtures/inspectable-process.ts"
 
 const live = testEffect(Layer.mergeAll(DebugAuthority.layer, InspectorClient.layer))
 
@@ -983,7 +974,9 @@ const settled = updateWhere(
 ).pipe(Effect.map(({ status }) => status))
 
 const endingOutcome = (status: DebuggerStatus, detaches: number) => {
-  if (agentHolds(status)) return status.agentControl ? "untouched" : "agent control is off while an agent holds it"
+  if (agentHolds(status)) {
+    return status.agentControl ? "untouched" : "agent control is off while an agent holds it"
+  }
 
   return detaches === 1 ? "ended" : `detached the session ${detaches} times`
 }
@@ -1003,7 +996,9 @@ describe("a call interrupted at each step", () => {
             yield* authority.setAgentControl({ enabled: true, by: tui })
             yield* interruptedAfter(yields, authority.acquire(agent))
 
-            if (!agentHolds(yield* authority.status)) return "untouched"
+            if (!agentHolds(yield* authority.status)) {
+              return "untouched"
+            }
 
             yield* TestClock.adjust(Duration.seconds(180))
             yield* updateWhere(idledOut)
@@ -1058,7 +1053,9 @@ describe("a call interrupted at each step", () => {
                 const pause = authority.pause({ lease: Option.some(lease), attachmentGeneration })
                 const pausing = yield* (busy ? pause : Effect.void).pipe(Effect.ignore, Effect.forkChild)
 
-                if (busy) yield* Deferred.await(entered)
+                if (busy) {
+                  yield* Deferred.await(entered)
+                }
 
                 yield* interruptedAfter(yields, Effect.ignore(end(lease)))
                 yield* Deferred.succeed(held, undefined)

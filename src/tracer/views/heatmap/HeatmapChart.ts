@@ -5,7 +5,8 @@ import { cells } from "@efftui/tracer/bars.ts"
 import * as ViewWindow from "@efftui/tracer/ViewWindow.ts"
 import * as DurationBuckets from "@efftui/tracer/DurationBuckets.ts"
 import { shortDuration, shortLowerBound, shortUpperBound } from "@efftui/tracer/span-text.ts"
-import { cellWidth, displayText, plural, type DisplayText } from "@efftui/ui/display-text.ts"
+import { cellWidth, displayText, plural } from "@efftui/ui/display-text.ts"
+import type { DisplayText } from "@efftui/ui/display-text.ts"
 import * as LatencyGrid from "./LatencyGrid.ts"
 import type { Band, CellSummary, Grid, GridSize, NameFilter, TimeAxis } from "./LatencyGrid.ts"
 
@@ -47,7 +48,9 @@ export const bandLabel = (band: Band) => boundText(band.last)
 export const bandRange = (band: Band) => {
   const lower = `> ${shortLowerBound(DurationBuckets.upperBound(band.first - 1))}`
 
-  if (band.last === DurationBuckets.lastBucket) return band.first === 0 ? "any duration" : lower
+  if (band.last === DurationBuckets.lastBucket) {
+    return band.first === 0 ? "any duration" : lower
+  }
 
   return band.first === 0 ? `≤ ${bandLabel(band)}` : `${lower} and ≤ ${bandLabel(band)}`
 }
@@ -68,7 +71,9 @@ const bandRow = (grid: Grid, band: number, cursor: LatencyGrid.Cell, labelled: b
 
   const axis = segment(labelled ? "┤" : "│", "axis")
 
-  if (band !== cursor.band) return [label, axis, segment(Array.join(glyphs, ""), "density")]
+  if (band !== cursor.band) {
+    return [label, axis, segment(Array.join(glyphs, ""), "density")]
+  }
 
   return withText([
     label,

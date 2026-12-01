@@ -9,9 +9,11 @@ import type { EffectActor } from "@xstate/effect"
 import { Array, MutableRef, Option, Record, Schema } from "effect"
 import type { AtomRegistry } from "effect/reactivity"
 import type { RefObject } from "react"
-import { transition, type SnapshotFrom } from "xstate"
+import { transition } from "xstate"
+import type { SnapshotFrom } from "xstate"
 
-import { appMachine, topMode, type AppEvent, type Mode, type Pane } from "@efftui/app/machine.ts"
+import { appMachine, topMode } from "@efftui/app/machine.ts"
+import type { AppEvent, Mode, Pane } from "@efftui/app/machine.ts"
 import { SurfaceId } from "@efftui/app/surfaces.ts"
 import { switchesViews, ViewId } from "@efftui/app/views.ts"
 import { clients } from "@efftui/clients/views/list/atoms.ts"
@@ -20,14 +22,8 @@ import { timeline } from "@efftui/tracer/views/waterfall/atoms.ts"
 import { flame } from "@efftui/tracer/views/flame/atoms.ts"
 import type { FlameEvent } from "@efftui/tracer/views/flame/machine.ts"
 import type { TimelineEvent } from "@efftui/tracer/views/waterfall/machine.ts"
-import {
-  commands,
-  detailsCopyOwners,
-  detailsOwners,
-  selectionOwners,
-  type DetailsScroll,
-  type SelectionCommand
-} from "@efftui/commands/atoms.ts"
+import { commands, detailsCopyOwners, detailsOwners, selectionOwners } from "@efftui/commands/atoms.ts"
+import type { DetailsScroll, SelectionCommand } from "@efftui/commands/atoms.ts"
 import type { CommandsEvent } from "@efftui/commands/machine.ts"
 import { tracer } from "@efftui/tracer/views/tree/atoms.ts"
 import type { TracerEvent } from "@efftui/tracer/views/tree/machine.ts"
@@ -52,12 +48,9 @@ import {
   Definitions,
   sectionLayers,
   LEADER,
-  surfaceLayers,
-  type CommandId,
-  type DebugPaneLayer,
-  type Keybinds,
-  type LayerName
+  surfaceLayers
 } from "./keybind.ts"
+import type { CommandId, DebugPaneLayer, Keybinds, LayerName } from "./keybind.ts"
 
 type AppKeymap = Keymap<Renderable, KeyEvent>
 
@@ -136,6 +129,11 @@ const appEventSender = (keymap: AppKeymap, actor: AppActor) => {
   }
 }
 
+const ownerOf = <A>(owners: Record<SurfaceId, Partial<Record<ViewId, A>>>, context: KeyContext) =>
+  Option.flatMap(Option.all({ surface: surfaceOf(context), view: viewOf(context) }), ({ surface, view }) =>
+    Option.fromNullishOr(owners[surface][view])
+  )
+
 const commandRuns = (
   registry: AtomRegistry.AtomRegistry,
   sendApp: (event: AppEvent) => void,
@@ -164,11 +162,6 @@ const commandRuns = (
       onNone: () => undefined,
       onSome: (pane) => panels[pane](event)
     })
-
-  const ownerOf = <A>(owners: Record<SurfaceId, Partial<Record<ViewId, A>>>, context: KeyContext) =>
-    Option.flatMap(Option.all({ surface: surfaceOf(context), view: viewOf(context) }), ({ surface, view }) =>
-      Option.fromNullishOr(owners[surface][view])
-    )
 
   const sendSelection = (command: SelectionCommand) => (context: KeyContext) =>
     Option.match(ownerOf(selectionOwners, context), {
@@ -325,7 +318,9 @@ const registerQuitClearsPendingSequence = (keymap: AppKeymap, keybinds: Keybinds
   )
 
   return keymap.intercept("key", ({ event }) => {
-    if (keymap.hasPendingSequence() && quitMatchers.some((matches) => matches(event))) keymap.clearPendingSequence()
+    if (keymap.hasPendingSequence() && quitMatchers.some((matches) => matches(event))) {
+      keymap.clearPendingSequence()
+    }
   })
 }
 

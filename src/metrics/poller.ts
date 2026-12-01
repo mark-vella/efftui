@@ -4,12 +4,14 @@ import { Context, Data, Duration, Effect, Equal, FiberHandle, Layer, Option, Sch
 
 import { DefaultPollIntervalMillis } from "@efftui/config/defaults.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
-import { ClientId, type ObservedSnapshot } from "@efftui/devtools/domain.ts"
+import type { ClientId } from "@efftui/devtools/domain.ts"
+import type { ObservedSnapshot } from "@efftui/devtools/domain.ts"
 import type { ClientNotConnected } from "@efftui/devtools/error.ts"
 import { InvalidPollInterval } from "./error.ts"
 import { emptyFrame, frameClient, frameViews, MetricsFrame, observedFrame, SelectionGeneration } from "./frame.ts"
 import type { MetricView } from "./metric-view.ts"
-import { PolledMetrics, PollingStatus } from "./polling.ts"
+import type { PolledMetrics } from "./polling.ts"
+import { PollingStatus } from "./polling.ts"
 
 export { DefaultPollIntervalMillis, PollIntervalMillis } from "@efftui/config/defaults.ts"
 
@@ -165,11 +167,15 @@ export class MetricsPoller extends Context.Service<
         const { frame } = yield* getPolled
         const reply = yield* clients.requestMetrics(id).pipe(Effect.timeoutOption(requestTimeout))
 
-        if (Option.isSome(reply)) return
+        if (Option.isSome(reply)) {
+          return
+        }
 
         const stalled = yield* modifyPolledSome(stallIfUnchanged(frame))
 
-        if (stalled) yield* Effect.logWarning("Metrics request unanswered").pipe(Effect.annotateLogs({ clientId: id }))
+        if (stalled) {
+          yield* Effect.logWarning("Metrics request unanswered").pipe(Effect.annotateLogs({ clientId: id }))
+        }
       })
 
       const poll = Effect.fnUntraced(
@@ -192,7 +198,9 @@ export class MetricsPoller extends Context.Service<
       const follow = Effect.fnUntraced(function* (active: Option.Option<ClientId>) {
         const { frame } = yield* getPolled
 
-        if (Equal.equals(active, frameClient(frame))) return
+        if (Equal.equals(active, frameClient(frame))) {
+          return
+        }
 
         yield* FiberHandle.clear(polling)
         yield* setPolled({
@@ -217,7 +225,9 @@ export class MetricsPoller extends Context.Service<
         const generation = start.frame.selectionGeneration
         const observed = yield* clients.requestMetrics(id)
 
-        if (!Option.contains(recordingClient(start.status), id)) return Refreshed.Unrecorded({ snapshot: observed })
+        if (!Option.contains(recordingClient(start.status), id)) {
+          return Refreshed.Unrecorded({ snapshot: observed })
+        }
 
         const settled = yield* polledChanges.pipe(
           Stream.filter(settlesRefresh(generation, observed)),

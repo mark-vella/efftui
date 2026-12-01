@@ -1,9 +1,11 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, join, send, waitFor, type EffectActor } from "@xstate/effect"
+import { createEffectActor, join, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
 import { Array, Effect } from "effect"
 
 import { it } from "@efftui/testing/effect-test.ts"
-import { appMachine, type AppEvent } from "./machine.ts"
+import { appMachine } from "./machine.ts"
+import type { AppEvent } from "./machine.ts"
 import { surfaceOrder } from "./surfaces.ts"
 import { viewsOf } from "./views.ts"
 

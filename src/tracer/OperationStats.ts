@@ -1,7 +1,8 @@
 import { Array, Duration, Exit, Function, Number, Option, Reducer, Struct } from "effect"
 
 import * as DurationBuckets from "./DurationBuckets.ts"
-import { uncovered, type Interval } from "./Intervals.ts"
+import { uncovered } from "./Intervals.ts"
+import type { Interval } from "./Intervals.ts"
 import * as SpanTree from "./SpanTree.ts"
 
 export type NameStats = {
@@ -86,8 +87,11 @@ const groupedByName = (collection: Iterable<SubtreeStats>) => {
     for (const [name, named] of stats) {
       const group = groups.get(name)
 
-      if (group === undefined) groups.set(name, [named])
-      else group.push(named)
+      if (group === undefined) {
+        groups.set(name, [named])
+      } else {
+        group.push(named)
+      }
     }
   }
 
@@ -161,7 +165,9 @@ const subtrees = new WeakMap<SpanTree.SpanNode, SubtreeStats>()
 export const subtreeStats = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode): SubtreeStats => {
   const known = subtrees.get(node)
 
-  if (known !== undefined) return known
+  if (known !== undefined) {
+    return known
+  }
 
   const children = SpanTree.nodes(tree, node.children)
   const merged = SubtreeStatsReducer.combineAll(Array.map(children, (child) => subtreeStats(tree, child)))
@@ -173,7 +179,9 @@ export const subtreeStats = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode): 
 }
 
 export const warmSubtreeStats = (tree: SpanTree.SpanTree): void => {
-  for (const root of SpanTree.nodes(tree, tree.roots)) subtreeStats(tree, root)
+  for (const root of SpanTree.nodes(tree, tree.roots)) {
+    subtreeStats(tree, root)
+  }
 }
 
 const latencyOf = (stats: NameStats): Option.Option<Latency> =>

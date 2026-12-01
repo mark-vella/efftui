@@ -22,16 +22,15 @@ import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import {
   AttachmentGeneration,
   AuthorityId,
-  type Consumer,
   DebugAuthority,
   DebuggerChange,
   DebuggerState,
-  type DebuggerUpdate,
   DetachReason,
   LeaseGeneration,
   LeaseToken,
   PauseGeneration
 } from "@efftui/debugger/DebugAuthority.ts"
+import type { Consumer, DebuggerUpdate } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
 import { RemoteConnection, RemoteSession } from "@efftui/remote/RemoteSession.ts"
 import { SessionNotAdopted } from "@efftui/session/error.ts"
@@ -173,6 +172,17 @@ const seen = async (setup: TestRendererSetup, name: string, size: Size, shown: s
 
   return { clientsStatus, debug, debugStatus, details }
 }
+
+const running = (generation: number) => ({
+  state: DebuggerState.cases.Running.make({ url: checkoutUrl.href, dialect: "Cdp", pauseOnDefects: false }),
+  attachmentGeneration: AttachmentGeneration.make(generation),
+  pauseGeneration: PauseGeneration.make(0),
+  leaseGeneration: Option.some(LeaseGeneration.make(generation)),
+  authorityId: Option.some(AuthorityId.make("authority")),
+  controller: Option.some({ consumer: tuiConsumer, lastSeen: DateTime.makeUnsafe(0) }),
+  agentControl: false,
+  agentControlSetBy: Option.none()
+})
 
 describe("foreign TUI claims in the rendered TUI", () => {
   for (const { mode, start } of modes) {
@@ -373,7 +383,9 @@ describe("foreign TUI claims in the rendered TUI", () => {
       try {
         const connected = await inScope(scope, SubscriptionRef.get(link.connection))
 
-        if (!RemoteConnection.$is("Connected")(connected)) throw new Error("the TUI is not connected")
+        if (!RemoteConnection.$is("Connected")(connected)) {
+          throw new Error("the TUI is not connected")
+        }
 
         const readOnly = new SessionNotAdopted({ port: 1, cwd: "/elsewhere", sessionCwd: "/long-directory" })
 
@@ -529,17 +541,6 @@ describe("foreign TUI claims in the rendered TUI", () => {
       )
 
       const { setup } = await mountSession(debugServices.pipe(Layer.provideMerge(appLayerOn(0))), { ...size, scope })
-
-      const running = (generation: number) => ({
-        state: DebuggerState.cases.Running.make({ url: checkoutUrl.href, dialect: "Cdp", pauseOnDefects: false }),
-        attachmentGeneration: AttachmentGeneration.make(generation),
-        pauseGeneration: PauseGeneration.make(0),
-        leaseGeneration: Option.some(LeaseGeneration.make(generation)),
-        authorityId: Option.some(AuthorityId.make("authority")),
-        controller: Option.some({ consumer: tuiConsumer, lastSeen: DateTime.makeUnsafe(0) }),
-        agentControl: false,
-        agentControlSetBy: Option.none()
-      })
 
       try {
         await frameShowing(setup, "? help")

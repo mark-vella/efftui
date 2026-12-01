@@ -1,5 +1,6 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor, type EffectActor } from "@xstate/effect"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
 import { Array, Effect, Layer, Option } from "effect"
 import { TestClock } from "effect/testing"
 
@@ -10,7 +11,8 @@ import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import * as Details from "@efftui/ui/details.ts"
-import { flameMachine, type FlameContext, type FlameEvent } from "./machine.ts"
+import { flameMachine } from "./machine.ts"
+import type { FlameContext, FlameEvent } from "./machine.ts"
 import { flamePane } from "./pane.ts"
 import { spanStores } from "@efftui/testing/remote-session.ts"
 
@@ -95,6 +97,8 @@ const rowTexts = (context: FlameContext) =>
 
 const totalFigure = (context: FlameContext): ReadonlyArray<string> =>
   Array.filter(lineText(context, 1).split(" · "), (part) => part.startsWith("total"))
+
+const scrolled = (top: number) => (context: FlameContext) => context.detailsTop === top
 
 for (const { where, layer } of spanStores) {
   describe(where, () => {
@@ -202,8 +206,6 @@ for (const { where, layer } of spanStores) {
         () =>
           Effect.gen(function* () {
             const actor = yield* startFlame([...request("first", 0), ...request("second", 20)])
-            const scrolled = (top: number) => (context: FlameContext) => context.detailsTop === top
-
             yield* after(
               actor,
               [{ type: "BOX.CHILD" }, ...Array.makeBy(3, () => ({ type: "DETAILS.SCROLL_DOWN" as const }))],

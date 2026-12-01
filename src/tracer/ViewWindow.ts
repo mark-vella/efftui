@@ -1,4 +1,5 @@
-import { BigInt, Brand, Option, Schema } from "effect"
+import type { Option } from "effect"
+import { BigInt, Brand, Schema } from "effect"
 
 /** A span of time in nanoseconds with an exclusive `end`; it may be empty or inverted until `clamp` makes it a `TimeWindow`. */
 export type TimeRange = {
@@ -31,7 +32,7 @@ export type PanFraction = Brand.Branded<number, "PanFraction">
 
 export const PanFraction = Brand.check<PanFraction>(Schema.isBetween({ minimum: -maxFactor, maximum: maxFactor }))
 
-export const minWindowNanos = 1_000n
+export const minWindowNanos = 1000n
 
 const factorPrecision = 1_000_000
 

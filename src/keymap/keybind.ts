@@ -28,7 +28,8 @@
 import type { KeyEvent, Renderable } from "@opentui/core"
 import type { BindingParserContext, KeyStrokeInput, NormalizedKeyStroke } from "@opentui/keymap"
 import { defaultBindingParser } from "@opentui/keymap/addons"
-import { createBindingLookup, type BindingCommandMap, type BindingLookup } from "@opentui/keymap/extras"
+import { createBindingLookup } from "@opentui/keymap/extras"
+import type { BindingCommandMap, BindingLookup } from "@opentui/keymap/extras"
 import { Array, Equal, Option, Record, Result, Schema, String } from "effect"
 
 import { surfaces } from "@efftui/app/surfaces.ts"

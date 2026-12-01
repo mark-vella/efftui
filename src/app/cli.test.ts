@@ -57,6 +57,8 @@ const runBun = Effect.fnUntraced(function* (program: string, args: ReadonlyArray
   return { ...printed, exitCode: yield* handle.exitCode }
 })
 
+const typed = (keys: string) => Stream.make(new TextEncoder().encode(keys))
+
 describe("efftui CLI", () => {
   it.live("--version prints the name and the package.json version", () =>
     Effect.gen(function* () {
@@ -317,8 +319,6 @@ describe("efftui CLI", () => {
     return { handle, stdout: Ref.get(stdout), printed }
   })
 
-  const typed = (keys: string) => Stream.make(new TextEncoder().encode(keys))
-
   it.live(
     "a TUI reopens stopped ingestion without restarting it, and starts it only on request",
     () =>
@@ -341,7 +341,7 @@ describe("efftui CLI", () => {
 
         yield* reopened.printed("Server stopped")
         expect((yield* client.session.session({ query: {} })).info.id).toBe(record.id)
-        yield* typed("\x18ss").pipe(Stream.run(reopened.handle.stdin))
+        yield* typed("\u0018ss").pipe(Stream.run(reopened.handle.stdin))
         yield* reopened.printed("Server listening on port")
         expect((yield* client.session.session({ query: {} })).info.ingestStatus).toEqual(
           IngestStatus.cases.Listening.make({ port: record.port })
@@ -415,7 +415,7 @@ describe("efftui CLI", () => {
           const client = yield* clientOf(record)
 
           yield* tui.printed(mode === "read-only" ? "read-only" : "quit")
-          yield* typed("\x18sx").pipe(Stream.run(tui.handle.stdin))
+          yield* typed("\u0018sx").pipe(Stream.run(tui.handle.stdin))
 
           if (mode === "read-only") {
             yield* tui.printed(`The session on port ${record.port}`)

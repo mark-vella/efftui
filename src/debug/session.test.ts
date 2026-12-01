@@ -1,6 +1,7 @@
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor, type EffectActor } from "@xstate/effect"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
 import { fileURLToPath } from "node:url"
 import { BunFileSystem, BunPath } from "@effect/platform-bun"
 import {
@@ -23,12 +24,8 @@ import { TestClock } from "effect/testing"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import { DebugAuthority, DebuggerChange, DebuggerState, DetachReason } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState, EffectDebugger } from "@efftui/debugger/EffectDebugger.ts"
-import {
-  InspectorConnectFailed,
-  InspectorError,
-  InspectorTimedOut,
-  type Dialect
-} from "@efftui/debugger/InspectorClient.ts"
+import { InspectorConnectFailed, InspectorError, InspectorTimedOut } from "@efftui/debugger/InspectorClient.ts"
+import type { Dialect } from "@efftui/debugger/InspectorClient.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import { withStateFileLogs } from "@efftui/app/logger.ts"

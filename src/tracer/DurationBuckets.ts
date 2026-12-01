@@ -36,7 +36,9 @@ const sumAll = (histograms: Iterable<Histogram>) => {
   const counts = new Map<Bucket, number>()
 
   for (const histogram of histograms) {
-    for (const { bucket, count } of histogram) counts.set(bucket, (counts.get(bucket) ?? 0) + count)
+    for (const { bucket, count } of histogram) {
+      counts.set(bucket, (counts.get(bucket) ?? 0) + count)
+    }
   }
 
   return histogramOf(counts)
@@ -67,7 +69,9 @@ export const quantile = (histogram: Histogram, quantile: number, max: number): O
     ([, seen]) => seen >= rank
   ).pipe(
     Option.map(([{ bucket }]) => {
-      if (rank === total) return QuantileEstimate.Longest({ nanos: max })
+      if (rank === total) {
+        return QuantileEstimate.Longest({ nanos: max })
+      }
 
       return bucket === lastBucket
         ? QuantileEstimate.Above({ nanos: upperBound(lastBucket - 1) })
