@@ -123,12 +123,12 @@ export default defineConfig({
     // A DOM attribute list: OpenTUI's intrinsic elements take renderable props such as flexDirection and fg.
     "react/no-unknown-property": "off",
     "typescript/consistent-type-definitions": ["error", "type"],
-    // DevToolsSchema.Span and SpanEvent are plain-object types that share a name with their Schema (src/tracer/SpanTree.ts:136).
+    // DevToolsSchema.Span and SpanEvent are plain-object types that share a name with their Schema (src/tracer/SpanTree.ts).
     "typescript/no-misused-spread": [
       "error",
       { allow: [{ from: "package", name: ["Span", "SpanEvent"], package: "effect" }] }
     ],
-    // Data.TaggedEnum spells a variant with no fields as {} (src/session/SessionWrites.ts:31); empty interfaces stay errors.
+    // Data.TaggedEnum spells a variant with no fields as {} (src/session/SessionWrites.ts); empty interfaces stay errors.
     "typescript/no-empty-object-type": ["error", { allowObjectTypes: "always" }],
     // The capture-fixed-inputs-in-local-helpers trait keeps a helper inside the one operation that uses it; this rule hoists it.
     "unicorn/consistent-function-scoping": "off",
@@ -162,7 +162,7 @@ export default defineConfig({
   overrides: [
     ...(cloudflare.overrides ?? []),
     {
-      // Effect's Context.Service statics use and useSync read as React hooks (src/tracer/SpanStore.ts:53).
+      // Effect's Context.Service statics use and useSync read as React hooks (src/tracer/SpanStore.ts).
       files: ["**/*.ts", "**/*.test.tsx"],
       excludeFiles: ["**/src/keymap/hooks.ts", "**/src/ui/use-theme.ts"],
       rules: { "react/rules-of-hooks": "off" }
