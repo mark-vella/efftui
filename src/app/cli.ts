@@ -1,4 +1,4 @@
-import { BunRuntime, BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunRuntime, BunServices } from "@effect/platform-bun"
 import {
   Cause,
   ConfigProvider,
@@ -111,7 +111,7 @@ const serve = Command.make(
 
       const module = yield* loadServe
 
-      return yield* module.serve(options)
+      return yield* module.serve(options).pipe(Effect.onExit((served) => Ref.set(teardown, servedTeardown(served))))
     })
 ).pipe(Command.withDescription("Run a session with no terminal until it is stopped"))
 
@@ -208,6 +208,13 @@ const efftui = Command.make(
 const stopSignalIsClean: Runtime.Teardown = (exit, onExit) =>
   Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause) ? onExit(0) : Runtime.defaultTeardown(exit, onExit)
 
+// An interrupted fiber skips error handlers, and the command runner's handlers then leave only the interrupt in the
+// exit, so a stop failure reaches the teardown only through the exit serve observed itself.
+const servedTeardown =
+  (served: Exit.Exit<unknown, unknown>): Runtime.Teardown =>
+  (exit, onExit) =>
+    stopSignalIsClean(Exit.isFailure(served) ? served : exit, onExit)
+
 /**
  * Runs the efftui command line on `args`: no arguments starts the TUI as a client of the session on its port, starting
  * that session when none runs, and prints where the session still collects when the TUI ends; `--embedded` runs the
@@ -226,7 +233,7 @@ export const runCli = () => {
   return efftui.pipe(
     Command.run(config),
     Effect.provideService(signalTeardown, teardown),
-    Effect.provide(BunServices.layer),
+    Effect.provide([BunServices.layer, BunCrypto.layer]),
     Effect.tapCause((cause) =>
       Cause.hasInterruptsOnly(cause) || !Runtime.getErrorReported(Cause.squash(cause))
         ? Effect.void

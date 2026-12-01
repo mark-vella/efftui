@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import {
   Clock,
   Context,
@@ -92,7 +92,7 @@ export const remoteOverSession = (
         Layer.provide(FetchHttpClient.layer)
       )
     })
-  ).pipe(Layer.provide(BunServices.layer))
+  ).pipe(Layer.provide([BunServices.layer, BunCrypto.layer]))
 
 /**
  * A real session read through the remote layer, as `remoteOverSession`, with `authority` as its debugger authority.
@@ -105,7 +105,7 @@ export const replaceableSession = Effect.fnUntraced(function* (authority: Layer.
     const stateHome = yield* fs.makeTempDirectoryScoped({ prefix: "efftui-replaceable-" })
 
     return yield* Layer.build(sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: stateHome }, undefined, authority))
-  }).pipe(Effect.provide(BunServices.layer))
+  }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]))
 
   const outer = yield* Effect.scope
   const firstScope = yield* Scope.fork(outer)

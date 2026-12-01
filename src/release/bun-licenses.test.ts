@@ -1,6 +1,7 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
-import { Array, Crypto, Effect, FileSystem, Match, Option, Order, Path, Result, Schema, String } from "effect"
+import { Array, Effect, FileSystem, Layer, Match, Option, Order, Path, Result, Schema, String } from "effect"
+import { Digest } from "effect/crypto"
 import { Hex } from "effect/encoding"
 
 import packageJson from "#package.json" with { type: "json" }
@@ -11,7 +12,7 @@ import type { CopyleftFamily } from "./bun-third-party/schema.ts"
 import { Sha256 } from "./github/schema.ts"
 import { targets } from "./targets.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const Commit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/))
 
@@ -168,7 +169,7 @@ describe("Bun runtime license materials", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const crypto = yield* Crypto.Crypto
+      const crypto = yield* Digest.Digest
       const { root, sources } = yield* bunLicenses
       const texts = path.join(root, "texts")
 
@@ -185,7 +186,7 @@ describe("Bun runtime license materials", () => {
 
       const digests = yield* Effect.forEach(sources.texts, (text) =>
         fs.readFile(path.join(root, text.path)).pipe(
-          Effect.flatMap((bytes) => crypto.digest("SHA-256", bytes)),
+          Effect.flatMap((bytes) => crypto.digest(Digest.sha256, bytes)),
           Effect.map((digest) => ({ path: text.path, sha256: Hex.encode(digest) }))
         )
       )

@@ -1,4 +1,4 @@
-import { fromEffect, setupEffect } from "@xstate/effect"
+import { createEffectLogic, setupEffect } from "@xstate/effect"
 import { Option, Schema } from "effect"
 import type { EventFrom } from "xstate"
 
@@ -7,7 +7,7 @@ import { defaultThemeId, ThemeId } from "./catalog.ts"
 import { filtering, moving, opening, Picking, shownTheme, ThemeEntry } from "./picker.ts"
 import { ThemeState } from "./ThemeState.ts"
 
-const initialTheme = fromEffect(ThemeState.useSync(({ initial }) => initial))
+const initialTheme = createEffectLogic(ThemeState.useSync(({ initial }) => initial))
 
 const NoPayload = Schema.Struct({})
 

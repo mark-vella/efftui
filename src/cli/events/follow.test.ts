@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import {
   Array,
@@ -37,7 +37,7 @@ import {
   FollowTimings as Timings
 } from "./follow.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const port = 34437
 

@@ -75,16 +75,16 @@ export const noticeForms = (notice: PauseNotice, keys: Keys): Forms =>
 
       return Option.match(agentEnded, {
         onNone: () => detached,
-        onSome: (why) => [form(`${why}.`, attach), form(`${why}.`), ...detached]
+        onSome: (why): Forms => [form(`${why}.`, attach), form(`${why}.`), ...detached]
       })
     },
-    Attaching: ({ url }) => [form(`Attaching to ${url}`), form("Attaching…")],
-    Running: () => [
+    Attaching: ({ url }): Forms => [form(`Attaching to ${url}`), form("Attaching…")],
+    Running: (): Forms => [
       form("Running.", withKeys(keys.pause, " Pause with ", ", or wait for a debugger statement.")),
       form("Running.", withKeys(keys.pause, " Pause with ", ".")),
       form("Running.")
     ],
-    Reading: ({ reason }) => [
+    Reading: ({ reason }): Forms => [
       form(`Paused (${reason}). Reading the pause…`),
       form(`Paused (${reason}).`),
       form("Paused. Reading the pause…")
@@ -97,7 +97,7 @@ export const noticeForms = (notice: PauseNotice, keys: Keys): Forms =>
     Failed: ({ problem }) =>
       Option.match(problem, {
         onNone: (): Forms => [form("The debug session failed.")],
-        onSome: (reason) => [form(`The debug session failed: ${reason}.`), form("The debug session failed.")]
+        onSome: (reason): Forms => [form(`The debug session failed: ${reason}.`), form("The debug session failed.")]
       })
   })
 

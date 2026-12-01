@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test"
-import { fromEffect, setupEffect, waitFor } from "@xstate/effect"
+import { createEffectLogic, setupEffect, waitFor } from "@xstate/effect"
 import { createActorAtoms } from "@xstate/effect/atom"
 import { Clock, DateTime, Duration, Effect, Layer, Schema } from "effect"
 import { AtomRegistry } from "effect/reactivity"
@@ -11,7 +11,7 @@ import { it } from "./effect-test.ts"
 
 const sleptFor = Duration.millis(20)
 
-const readClock = fromEffect(
+const readClock = createEffectLogic(
   Clock.clockWith((clock) =>
     Effect.gen(function* () {
       const now = yield* DateTime.now

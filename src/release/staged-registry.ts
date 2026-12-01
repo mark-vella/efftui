@@ -1,5 +1,6 @@
 import { BunHttpServer } from "@effect/platform-bun"
-import { Array, Crypto, Effect, FileSystem, Option, Path, Record, Schema } from "effect"
+import { Array, Effect, FileSystem, Option, Path, Record, Schema } from "effect"
+import { Digest } from "effect/crypto"
 import { Base64 } from "effect/encoding"
 import { HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http"
 
@@ -28,7 +29,7 @@ export const serveStaged = Effect.fn("Release.serveStaged")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const crypto = yield* Crypto.Crypto
+  const crypto = yield* Digest.Digest
   const server = yield* BunHttpServer.make({ hostname: "127.0.0.1", port: 0 })
   const url = HttpServer.formatAddress(server.address)
 
@@ -37,7 +38,7 @@ export const serveStaged = Effect.fn("Release.serveStaged")(function* (
     Effect.fnUntraced(function* (tarball) {
       const manifest = yield* packedManifest(tarball).pipe(Effect.flatMap(decodeManifest))
       const bytes = yield* fs.readFile(tarball)
-      const digest = yield* crypto.digest("SHA-512", bytes)
+      const digest = yield* crypto.digest(Digest.sha512, bytes)
       const file = path.basename(tarball)
 
       const packument = {

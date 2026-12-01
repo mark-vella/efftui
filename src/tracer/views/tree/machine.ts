@@ -1,4 +1,4 @@
-import { fromEffect, setupEffect } from "@xstate/effect"
+import { createEffectLogic, setupEffect } from "@xstate/effect"
 import { Array, Equal, HashSet, Number, Option, Schema } from "effect"
 import type { EventFromLogic } from "xstate"
 
@@ -12,7 +12,7 @@ import { clockTicks, SpanStore, stampedTreeChanges } from "@efftui/tracer/SpanSt
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { tracerRows, type TracerRow } from "./rows.ts"
 
-const resetStore = fromEffect(SpanStore.use((store) => store.reset).pipe(reportSessionFailure))
+const resetStore = createEffectLogic(SpanStore.use((store) => store.reset).pipe(reportSessionFailure))
 
 const Cursor = Schema.TaggedUnion({
   FollowingNewest: {},

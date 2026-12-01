@@ -8,7 +8,7 @@ import {
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { expect, test } from "bun:test"
 import { Context, Deferred, Duration, Effect, Exit, Layer, Option, Ref, Scope, Stream, SubscriptionRef } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -51,7 +51,7 @@ const startedSession = Effect.fnUntraced(function* (scope: Scope.Scope) {
 
   const context = yield* Layer.build(
     sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! }).pipe(
-      Layer.provide(BunServices.layer)
+      Layer.provide([BunServices.layer, BunCrypto.layer])
     )
   ).pipe(Scope.provide(sessionScope))
 

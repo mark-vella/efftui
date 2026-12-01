@@ -1,4 +1,4 @@
-import { fromEffect, fromEffectEventStream, setupEffect } from "@xstate/effect"
+import { createEffectEventStreamLogic, createEffectLogic, type EffectFailure, setupEffect } from "@xstate/effect"
 import { Array, Data, Effect, Equivalence, Match, Option, Schema, Stream } from "effect"
 import type { EventFromLogic, SnapshotFrom } from "xstate"
 
@@ -21,7 +21,15 @@ import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { Dialect, InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { DebugControl } from "./control.ts"
-import { asDebugProblem, plainProblem, Problem, problemText, Remedy } from "./problem.ts"
+import {
+  asDebugProblem,
+  type DebugProblem,
+  failedProblem,
+  plainProblem,
+  Problem,
+  problemText,
+  Remedy
+} from "./problem.ts"
 
 export const Pause = Schema.Struct({ reason: Schema.String, location: Schema.Option(SourceLocation) })
 
@@ -29,7 +37,7 @@ export type Pause = typeof Pause.Type
 
 const AttachRequest = Schema.Struct({ url: Schema.String })
 
-const attach = fromEffect({
+const attach = createEffectLogic({
   schemas: { input: AttachRequest },
   effect: Effect.fnUntraced(function* ({ input }) {
     const url = yield* Schema.decodeEffect(InspectorUrl)(input.url.trim())
@@ -41,29 +49,29 @@ const attach = fromEffect({
   }, asDebugProblem)
 })
 
-const detach = fromEffect(DebugControl.use((control) => control.detach).pipe(asDebugProblem))
+const detach = createEffectLogic(DebugControl.use((control) => control.detach).pipe(asDebugProblem))
 
 const Generation = Schema.Struct({ attachmentGeneration: AttachmentGeneration })
 
-const pause = fromEffect({
+const pause = createEffectLogic({
   schemas: { input: Generation },
   effect: ({ input }) => DebugControl.use((control) => control.pause(input.attachmentGeneration)).pipe(asDebugProblem)
 })
 
-const resume = fromEffect({
+const resume = createEffectLogic({
   schemas: { input: Generation },
   effect: ({ input }) => DebugControl.use((control) => control.resume(input.attachmentGeneration)).pipe(asDebugProblem)
 })
 
 const AgentControl = Schema.Struct({ enabled: Schema.Boolean })
 
-const setAgentControl = fromEffect({
+const setAgentControl = createEffectLogic({
   schemas: { input: AgentControl, output: AgentControl },
   effect: ({ input }) =>
     DebugControl.use((control) => control.setAgentControl(input.enabled)).pipe(Effect.as(input), asDebugProblem)
 })
 
-const authorityChanges = fromEffectEventStream(
+const authorityChanges = createEffectEventStreamLogic(
   Stream.unwrap(
     DebugAuthority.useSync((authority) =>
       authority.changes.pipe(Stream.map((update) => ({ type: "AUTHORITY.CHANGED" as const, update })))
@@ -123,14 +131,11 @@ const AgentControlReceipt = Schema.Struct({ authorityId: Schema.Option(Authority
 
 const sameAuthority = Option.makeEquivalence(Equivalence.strictEqual<AuthorityId>())
 
-const failedWith = ({
-  event
-}: {
-  readonly event: { readonly error: { readonly problem: Problem; readonly remedy: Remedy } }
-}) => ({
-  target: "ready" as const,
-  context: { problem: Option.some(event.error.problem), remedy: event.error.remedy }
-})
+const failedWith = ({ event }: { readonly event: { readonly error: EffectFailure<DebugProblem> } }) => {
+  const { problem, remedy } = failedProblem(event.error)
+
+  return { target: "ready" as const, context: { problem: Option.some(problem), remedy } }
+}
 
 export const sessionMachine = setupEffect({
   schemas: {

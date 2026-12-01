@@ -28,7 +28,7 @@ import { IngestStatus, IngestUnavailable, InstanceId, type SessionInfo } from ".
 import { acquireStartLock, Pid } from "./lock.ts"
 import { isAlive, namesSession, probeSession, readSessionRecord, SessionProbe, type SessionRecord } from "./record.ts"
 import { StateUnavailable } from "./state-error.ts"
-import { SessionStopFailed, SessionStopUnconfirmed, StopOutcome, takeStopOutcome } from "./stop-outcome.ts"
+import { SessionStopUnconfirmed, StopOutcome, takeStopOutcome } from "./stop-outcome.ts"
 
 export { StateUnavailable } from "./state-error.ts"
 
@@ -219,7 +219,7 @@ const terminate = Effect.fn("Session.terminate")(function* (record: SessionRecor
   const outcome = yield* takeStopOutcome(record)
 
   if (Option.isSome(outcome)) {
-    yield* StopOutcome.match<Effect.Effect<void, SessionStopFailed>>(outcome.value, {
+    yield* StopOutcome.match(outcome.value, {
       Completed: () => Effect.void,
       Failed: ({ failure }) => Effect.fail(failure)
     })
@@ -456,7 +456,7 @@ export const ensureSession = Effect.fn("Session.ensure")(
     })
 
     const ready = (live: LiveSession) =>
-      IngestStatus.match<Effect.Effect<Option.Option<LiveSession>, IngestUnavailable>>(live.info.ingestStatus, {
+      IngestStatus.match(live.info.ingestStatus, {
         Listening: () => Effect.succeedSome(live),
         Failed: ({ reason }) => Effect.fail(new IngestUnavailable({ port, reason })),
         Starting: () => Effect.succeedNone,

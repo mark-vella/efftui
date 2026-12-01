@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import {
   Array,
@@ -41,7 +41,7 @@ import { LeaseHeader } from "./DebuggerApi.ts"
 import { EventStreamConsumers, HeartbeatInterval, subscribe } from "./events.ts"
 import { SessionEndpoint } from "./SessionEndpoint.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const agent = { kind: "agent", name: "events-reader" } as const
 

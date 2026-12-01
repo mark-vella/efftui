@@ -1,4 +1,5 @@
-import { Config, Crypto, Effect, Layer, Option, Redacted, String } from "effect"
+import { Config, Effect, Layer, Option, Redacted, String } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { Base64Url } from "effect/encoding"
 import { Headers, HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { timingSafeEqual } from "node:crypto"
@@ -26,7 +27,7 @@ export const sessionPassword = Effect.gen(function* () {
   return yield* Option.match(configured, {
     onSome: (password) => Effect.succeed(Redacted.make(password)),
     onNone: () =>
-      Crypto.Crypto.use((crypto) => crypto.randomBytes(32)).pipe(
+      SecureRandom.SecureRandom.use((random) => random.randomBytes(32)).pipe(
         Effect.map((bytes) => Redacted.make(Base64Url.encode(bytes)))
       )
   })

@@ -1,6 +1,6 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
-import { Effect, Option } from "effect"
+import { Effect, Layer, Option } from "effect"
 import { Headers } from "effect/http"
 
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -8,7 +8,7 @@ import { apiClientWith, basic, inSession, request, sessionCredentials } from "@e
 import { UnauthorizedError } from "./Api.ts"
 import { isAcceptedOrigin } from "./origin.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const header = (headers: Headers.Headers, name: string) => Option.getOrUndefined(Headers.get(headers, name))
 

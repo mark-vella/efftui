@@ -1,5 +1,6 @@
-import { BunHttpServer } from "@effect/platform-bun"
-import { Array, ConfigProvider, Context, Crypto, Effect, Layer, Option, Ref, Schema } from "effect"
+import { BunCrypto, BunHttpServer } from "@effect/platform-bun"
+import { Array, ConfigProvider, Context, Effect, Layer, Option, Ref, Schema } from "effect"
+import { Digest } from "effect/crypto"
 import { Hex } from "effect/encoding"
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http"
 
@@ -83,7 +84,7 @@ export class FakeGitHub extends Context.Service<
   static readonly layerWithToken = (token: Option.Option<string>) =>
     Layer.unwrap(
       Effect.gen(function* () {
-        const crypto = yield* Crypto.Crypto
+        const crypto = yield* Digest.Digest
         const baseUrl = yield* HttpServer.addressFormattedWith(Effect.succeed)
 
         const state = yield* Ref.make<State>({
@@ -96,7 +97,7 @@ export class FakeGitHub extends Context.Service<
         })
 
         const digestOf = (bytes: Uint8Array) =>
-          crypto.digest("SHA-256", bytes).pipe(
+          crypto.digest(Digest.sha256, bytes).pipe(
             Effect.map((digest) => `sha256:${Hex.encode(digest)}`),
             Effect.orDie
           )
@@ -305,7 +306,7 @@ export class FakeGitHub extends Context.Service<
           HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true, middleware: record })
         )
       })
-    ).pipe(Layer.provideMerge(BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 })))
+    ).pipe(Layer.provideMerge([BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 }), BunCrypto.layer]))
 
   static readonly layer = FakeGitHub.layerWithToken(Option.some(fakeToken))
 }

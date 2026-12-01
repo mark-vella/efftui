@@ -1,6 +1,6 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
-import { Array, Effect, FileSystem, Option, Order, Predicate, Redacted, Schema, Stream } from "effect"
+import { Array, Effect, FileSystem, Layer, Option, Order, Predicate, Redacted, Schema, Stream } from "effect"
 import { Headers } from "effect/http"
 import { BunHttpServer } from "@effect/platform-bun"
 
@@ -18,7 +18,7 @@ import { SessionEndpoint } from "./SessionEndpoint.ts"
 
 const decodeInfo = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.toCodecJson(SessionInfo)))
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const listening = DevToolsClients.use((clients) =>
   clients.status.pipe(Stream.filter(ServerStatus.$is("Listening")), Stream.runHead, Effect.flatMap(Effect.fromOption))

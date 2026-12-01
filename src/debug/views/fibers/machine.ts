@@ -1,10 +1,10 @@
-import { fromEffect, setupEffect } from "@xstate/effect"
+import { createEffectLogic, setupEffect } from "@xstate/effect"
 import { Array, Duration, Effect, Option, Result, Schema, Struct } from "effect"
 
 import { selectionEvents } from "@efftui/commands/CommandRequests.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
 import { capturedRead, debuggeeChanges, DebuggeePause, expandRemoteNode } from "@efftui/debug/debuggee.ts"
-import { asDebugProblem } from "@efftui/debug/problem.ts"
+import { asDebugProblem, failedProblem } from "@efftui/debug/problem.ts"
 import {
   clearedPanel,
   cursorMoved,
@@ -70,7 +70,7 @@ const fiberNode =
 
 export const fiberNodes = (fibers: ReadonlyArray<FiberInfo>) => fibers.map(fiberNode(fibers, "fibers"))
 
-const captureFibers = fromEffect(
+const captureFibers = createEffectLogic(
   capturedRead((authority) => authority.fibers(Option.none())).pipe(
     Effect.map(({ pause, value }) => ({ pause, nodes: fiberNodes(value) }))
   )
@@ -78,7 +78,7 @@ const captureFibers = fromEffect(
 
 const FiberToInterrupt = Schema.Struct({ id: FiberId, pause: DebuggeePause })
 
-const interruptFiber = fromEffect({
+const interruptFiber = createEffectLogic({
   schemas: { input: FiberToInterrupt },
   effect: ({ input }) =>
     DebugControl.use((control) => control.interrupt({ ...input.pause, fiberId: input.id })).pipe(asDebugProblem)
@@ -162,7 +162,10 @@ export const fibersPanelMachine = setupEffect({
           target: "captured",
           context: { ...recaptured(context, event.output.nodes), pause: Option.some(event.output.pause) }
         }),
-        onError: ({ event }) => ({ target: "unavailable", context: { problem: Option.some(event.error.problem) } })
+        onError: ({ event }) => ({
+          target: "unavailable",
+          context: { problem: Option.some(failedProblem(event.error).problem) }
+        })
       }
     },
     captured: {
@@ -183,7 +186,10 @@ export const fibersPanelMachine = setupEffect({
           target: "captured",
           context: { tree: withLoaded(context.tree, event.output.key, event.output.nodes) }
         }),
-        onError: ({ event }) => ({ target: "captured", context: { problem: Option.some(event.error.problem) } })
+        onError: ({ event }) => ({
+          target: "captured",
+          context: { problem: Option.some(failedProblem(event.error).problem) }
+        })
       }
     },
     interrupting: {
@@ -191,7 +197,10 @@ export const fibersPanelMachine = setupEffect({
         src: "interrupt",
         input: ({ input }) => input,
         onDone: { target: "capturing" },
-        onError: ({ event }) => ({ target: "capturing", context: { problem: Option.some(event.error.problem) } })
+        onError: ({ event }) => ({
+          target: "capturing",
+          context: { problem: Option.some(failedProblem(event.error).problem) }
+        })
       }
     },
     unavailable: {}

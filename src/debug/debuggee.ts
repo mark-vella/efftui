@@ -1,4 +1,4 @@
-import { fromEffect, fromEffectEventStream } from "@xstate/effect"
+import { createEffectLogic, createEffectEventStreamLogic } from "@xstate/effect"
 import { Effect, Equivalence, Option, Schema, Stream } from "effect"
 
 import {
@@ -68,7 +68,7 @@ const statusChanges = Stream.unwrap(
   DebugAuthority.useSync((authority) => authority.changes.pipe(Stream.map(({ status }) => status)))
 )
 
-export const debuggeeChanges = fromEffectEventStream(
+export const debuggeeChanges = createEffectEventStreamLogic(
   statusChanges.pipe(
     Stream.changesWith((left, right) => debuggeeKey(left) === debuggeeKey(right)),
     Stream.map(debuggeeEvent)
@@ -83,7 +83,7 @@ const pauseOnDefectsOf = ({ state }: DebuggerStatus) =>
     Paused: ({ pauseOnDefects }) => Option.some(pauseOnDefects)
   })
 
-export const pauseOnDefectsChanges = fromEffectEventStream(
+export const pauseOnDefectsChanges = createEffectEventStreamLogic(
   statusChanges.pipe(
     Stream.map(pauseOnDefectsOf),
     Stream.changesWith(Option.makeEquivalence(Equivalence.Boolean)),
@@ -102,7 +102,7 @@ export const capturedRead = <A, E extends DebugFailure>(
     asDebugProblem
   )
 
-export const expandRemoteNode = fromEffect({
+export const expandRemoteNode = createEffectLogic({
   schemas: { input: RemoteNodeRequest },
   effect: ({ input }) =>
     DebugAuthority.use((authority) =>

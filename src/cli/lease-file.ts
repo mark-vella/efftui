@@ -1,4 +1,5 @@
-import { Array, Crypto, DateTime, Effect, FileSystem, Option, Order, Path, Schema, String } from "effect"
+import { Array, DateTime, Effect, FileSystem, Option, Order, Path, Schema, String } from "effect"
+import { Digest } from "effect/crypto"
 import { Hex } from "effect/encoding"
 
 import { stateDirectory } from "@efftui/app/state-directory.ts"
@@ -42,9 +43,9 @@ const consumerDirectory = Effect.fnUntraced(function* (record: SessionRecord, co
 
 const tokenFile = Effect.fnUntraced(function* (record: SessionRecord, consumer: Consumer, token: LeaseToken) {
   const path = yield* Path.Path
-  const crypto = yield* Crypto.Crypto
+  const crypto = yield* Digest.Digest
   const directory = yield* consumerDirectory(record, consumer)
-  const digest = yield* crypto.digest("SHA-256", new TextEncoder().encode(token))
+  const digest = yield* crypto.digest(Digest.sha256, new TextEncoder().encode(token))
 
   return path.join(directory, `${Hex.encode(digest)}.json`)
 })

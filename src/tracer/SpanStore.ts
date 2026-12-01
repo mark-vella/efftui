@@ -1,5 +1,5 @@
 import type { SessionRequestFailed } from "@efftui/session/error.ts"
-import { fromEffectEventStream } from "@xstate/effect"
+import { createEffectEventStreamLogic } from "@xstate/effect"
 import { Clock, Context, Duration, Effect, Function, Layer, Option, Schedule, Stream, SubscriptionRef } from "effect"
 
 import { Telemetry } from "@efftui/devtools/domain.ts"
@@ -56,10 +56,10 @@ const warmedTrees = (warm: (tree: SpanTree.SpanTree) => void) =>
   )
 
 export const treeChanges = (warm: (tree: SpanTree.SpanTree) => void = Function.constVoid) =>
-  fromEffectEventStream(warmedTrees(warm).pipe(Stream.map((tree) => ({ type: "TREE.CHANGED" as const, tree }))))
+  createEffectEventStreamLogic(warmedTrees(warm).pipe(Stream.map((tree) => ({ type: "TREE.CHANGED" as const, tree }))))
 
 export const stampedTreeChanges = (warm: (tree: SpanTree.SpanTree) => void = Function.constVoid) =>
-  fromEffectEventStream(
+  createEffectEventStreamLogic(
     warmedTrees(warm).pipe(
       Stream.mapEffect((tree) =>
         Effect.map(Clock.currentTimeNanos, (now) => ({ type: "TREE.CHANGED" as const, tree, now }))
@@ -69,7 +69,7 @@ export const stampedTreeChanges = (warm: (tree: SpanTree.SpanTree) => void = Fun
 
 const tickInterval = Duration.millis(100)
 
-export const clockTicks = fromEffectEventStream(
+export const clockTicks = createEffectEventStreamLogic(
   Stream.fromEffectSchedule(Clock.currentTimeNanos, Schedule.spaced(tickInterval)).pipe(
     Stream.map((now) => ({ type: "CLOCK.TICKED" as const, now }))
   )

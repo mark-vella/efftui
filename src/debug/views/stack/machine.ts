@@ -1,9 +1,10 @@
-import { fromEffect, setupEffect } from "@xstate/effect"
+import { createEffectLogic, setupEffect } from "@xstate/effect"
 import { Array, Effect, Option, Result, Schema } from "effect"
 
 import { selectionEvents } from "@efftui/commands/CommandRequests.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { capturedRead, debuggeeChanges, expandRemoteNode } from "@efftui/debug/debuggee.ts"
+import { failedProblem } from "@efftui/debug/problem.ts"
 import {
   clearedPanel,
   cursorMoved,
@@ -48,7 +49,7 @@ const spanNode = SpanFrame.$match({
     node(`span/${spanId}`, "external span", spanId, leaf, NodeSubject.cases.ExternalSpan.make({ spanId, traceId }))
 })
 
-const captureSpanStack = fromEffect(
+const captureSpanStack = createEffectLogic(
   Effect.all({
     frames: capturedRead((authority) => authority.spanStack(Option.none())),
     ignoreList: spanStackIgnoreList
@@ -174,7 +175,10 @@ export const spanStackPanelMachine = setupEffect({
             )
           }
         }),
-        onError: ({ event }) => ({ target: "unavailable", context: { problem: Option.some(event.error.problem) } })
+        onError: ({ event }) => ({
+          target: "unavailable",
+          context: { problem: Option.some(failedProblem(event.error).problem) }
+        })
       }
     },
     captured: {
@@ -188,7 +192,10 @@ export const spanStackPanelMachine = setupEffect({
           target: "captured",
           context: { tree: withLoaded(context.tree, event.output.key, event.output.nodes) }
         }),
-        onError: ({ event }) => ({ target: "captured", context: { problem: Option.some(event.error.problem) } })
+        onError: ({ event }) => ({
+          target: "captured",
+          context: { problem: Option.some(failedProblem(event.error).problem) }
+        })
       }
     },
     unavailable: {}

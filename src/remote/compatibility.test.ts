@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { expect } from "bun:test"
 import { Context, Duration, Effect, Layer, Option, Ref, Schema, Stream, Struct } from "effect"
 import { Sse } from "effect/encoding"
@@ -13,7 +13,7 @@ import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { RemoteSession, RemoteTimings } from "./RemoteSession.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const version = "0.0.0-undecodable"
 

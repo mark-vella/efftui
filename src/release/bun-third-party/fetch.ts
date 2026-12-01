@@ -1,16 +1,5 @@
-import {
-  Array,
-  Crypto,
-  Effect,
-  FileSystem,
-  Option,
-  Path,
-  type PlatformError,
-  Result,
-  Schema,
-  Stream,
-  String
-} from "effect"
+import { Array, Effect, FileSystem, Option, Path, type PlatformError, Result, Schema, Stream, String } from "effect"
+import { Digest as Hash } from "effect/crypto"
 import { Hex } from "effect/encoding"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
@@ -22,6 +11,8 @@ import { ChecksumMismatch, DownloadFailed } from "./error.ts"
 import { Commit } from "./schema.ts"
 
 export type Digest = { readonly algorithm: "SHA-256" | "SHA-512"; readonly hex: string }
+
+const algorithms = { "SHA-256": Hash.sha256, "SHA-512": Hash.sha512 } as const
 
 export type FileBytes = { readonly path: string; readonly bytes: Uint8Array }
 
@@ -214,13 +205,13 @@ export const checkout = Effect.fn("BunThirdParty.checkout")(function* (
 export const download = Effect.fn("BunThirdParty.download")(function* (url: string, file: string, digest: Digest) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const crypto = yield* Crypto.Crypto
+  const crypto = yield* Hash.Digest
   const client = yield* HttpClient.HttpClient
 
   yield* Effect.annotateCurrentSpan({ url })
 
   const check = Effect.fnUntraced(function* (bytes: Uint8Array) {
-    const actual = Hex.encode(yield* crypto.digest(digest.algorithm, bytes))
+    const actual = Hex.encode(yield* crypto.digest(algorithms[digest.algorithm], bytes))
 
     return actual === digest.hex ? bytes : yield* new ChecksumMismatch({ source: url, expected: digest.hex, actual })
   })

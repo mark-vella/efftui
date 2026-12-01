@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, Duration, Effect, Fiber, Layer, Option, Record, Stream } from "effect"
 
@@ -14,7 +14,7 @@ import { connectMetricsApp, counter, gauge, type MetricsApp, polledMetrics } fro
 import { apiClient, inSession, request, sessionCredentials } from "@efftui/testing/session-api.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const pollingOnce = Layer.mergeAll(
   SpanStore.layer,

@@ -1,6 +1,6 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
-import { Array, Duration, Effect, FileSystem, Option, Path, Queue, Stream } from "effect"
+import { Array, Duration, Effect, FileSystem, Layer, Option, Path, Queue, Stream } from "effect"
 
 import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
@@ -16,7 +16,7 @@ import { withLogLines } from "@efftui/testing/log-lines.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import { apiClient, inSession, request, sessionCredentials } from "@efftui/testing/session-api.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const claude: Consumer = { kind: "agent", name: "claude" }
 

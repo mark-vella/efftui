@@ -1,4 +1,4 @@
-import { fromEffect, fromEffectEventStream, setupEffect } from "@xstate/effect"
+import { createEffectLogic, createEffectEventStreamLogic, setupEffect } from "@xstate/effect"
 import {
   Array,
   DateTime,
@@ -95,7 +95,7 @@ const pollAt = (preset: Option.Option<Duration.Duration>) =>
     onSome: (interval) => ({ target: "settingInterval" as const, input: { interval } })
   })
 
-const polledChanges = fromEffectEventStream(
+const polledChanges = createEffectEventStreamLogic(
   Stream.unwrap(
     MetricsPoller.useSync((poller) =>
       poller.changes.pipe(Stream.map((polled) => ({ type: "POLLED.CHANGED" as const, ...polled })))
@@ -103,7 +103,7 @@ const polledChanges = fromEffectEventStream(
   )
 )
 
-const intervalChanges = fromEffectEventStream(
+const intervalChanges = createEffectEventStreamLogic(
   Stream.unwrap(
     MetricsPoller.useSync((poller) =>
       poller.pollInterval.pipe(Stream.map((interval) => ({ type: "INTERVAL.CHANGED" as const, interval })))
@@ -111,7 +111,7 @@ const intervalChanges = fromEffectEventStream(
   )
 )
 
-const clientsChanges = fromEffectEventStream(
+const clientsChanges = createEffectEventStreamLogic(
   Stream.unwrap(
     DevToolsClients.useSync((clients) =>
       clients.clients.pipe(Stream.map((view) => ({ type: "CLIENTS.CHANGED" as const, clients: view.clients })))
@@ -119,17 +119,17 @@ const clientsChanges = fromEffectEventStream(
   )
 )
 
-const clockTicks = fromEffectEventStream(
+const clockTicks = createEffectEventStreamLogic(
   Stream.fromEffectSchedule(DateTime.now, Schedule.spaced(Duration.seconds(1))).pipe(
     Stream.map((now) => ({ type: "CLOCK.TICKED" as const, now }))
   )
 )
 
-const resetMetrics = fromEffect(
+const resetMetrics = createEffectLogic(
   SessionWrites.use((writes) => writes.resetMetrics(tuiConsumer)).pipe(reportSessionFailure)
 )
 
-const resumePolling = fromEffect(
+const resumePolling = createEffectLogic(
   SessionWrites.use((writes) =>
     writes.setPolling(tuiConsumer, { interval: Option.none(), paused: Option.some(false) })
   ).pipe(Effect.catchTag("MetricsPoller.InvalidPollInterval", Effect.die), reportSessionFailure)
@@ -137,7 +137,7 @@ const resumePolling = fromEffect(
 
 const ChosenInterval = Schema.Struct({ interval: Schema.Duration })
 
-const setPollInterval = fromEffect({
+const setPollInterval = createEffectLogic({
   schemas: { input: ChosenInterval },
   effect: ({ input }) =>
     SessionWrites.use((writes) =>

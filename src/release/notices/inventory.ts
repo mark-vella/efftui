@@ -210,21 +210,21 @@ const treeSitterIcu = nested({
 export const inventory: ReadonlyArray<Package> = [
   npm({
     name: "@effect/atom-react",
-    version: "4.0.0-rc.118",
+    version: "4.1.7",
     license: "MIT",
     copyright: ["Copyright (c) 2023-present The Contributors"],
     source: "https://github.com/Effect-TS/effect"
   }),
   npm({
     name: "@effect/platform-bun",
-    version: "4.0.0-rc.118",
+    version: "4.1.7",
     license: "MIT",
     copyright: effectful,
     source: "https://github.com/Effect-TS/effect"
   }),
   npm({
     name: "@effect/platform-node-shared",
-    version: "4.0.0-rc.118",
+    version: "4.1.7",
     license: "MIT",
     copyright: effectful,
     source: "https://github.com/Effect-TS/effect"
@@ -383,14 +383,14 @@ export const inventory: ReadonlyArray<Package> = [
   }),
   npm({
     name: "@xstate/effect",
-    version: "0.1.0-alpha.4",
+    version: "1.0.0-beta.3",
     license: "MIT",
     copyright: xstate,
     source: "https://github.com/statelyai/xstate"
   }),
   npm({
     name: "effect",
-    version: "4.0.0-rc.118",
+    version: "4.1.7",
     license: "MIT",
     copyright: effectful,
     source: "https://github.com/Effect-TS/effect",
@@ -398,11 +398,14 @@ export const inventory: ReadonlyArray<Package> = [
       "dist/ConfigProvider.js",
       "dist/Path.js",
       "dist/Random.js",
+      "dist/crypto/internal/chacha.js",
       "dist/encoding/Ini.js",
+      "dist/encoding/Toml.js",
       "dist/http/Cookies.js",
       "dist/http/FindMyWay/internal/queryString.js",
       "dist/http/FindMyWay/internal/router.js",
-      "dist/http/MultipartParser/internal/contentType.js"
+      "dist/http/MultipartParser/internal/contentType.js",
+      "dist/http/internal/mimeTypes.js"
     ],
     components: [
       nested({
@@ -487,6 +490,33 @@ export const inventory: ReadonlyArray<Package> = [
         copyright: ['Copyright (c) 2018, William P. "Mac" McMeans'],
         source: "https://github.com/macmcmeans/isaacCSPRNG",
         texts: committed("isaac-csprng/LICENSE")
+      }),
+      nested({
+        name: "mime",
+        version: Option.some("4.1.0"),
+        license: "MIT",
+        copyright: ["Copyright (c) 2023 Robert Kieffer"],
+        source: "https://github.com/broofa/mime",
+        texts: committed("mime/LICENSE")
+      }),
+      nested({
+        name: "noble-ciphers",
+        version: Option.some("2.4.0"),
+        license: "MIT",
+        copyright: [
+          "Copyright (c) 2022 Paul Miller (https://paulmillr.com)",
+          "Copyright (c) 2016 Thomas Pornin <pornin@bolet.org>"
+        ],
+        source: "https://github.com/paulmillr/noble-ciphers",
+        texts: committed("noble-ciphers/LICENSE")
+      }),
+      nested({
+        name: "toml",
+        version: Option.some("4.1.2"),
+        license: "MIT",
+        copyright: ["Copyright (c) 2012 Michelle Tilley"],
+        source: "https://github.com/BinaryMuse/toml-node",
+        texts: committed("toml/LICENSE")
       })
     ]
   }),
@@ -598,7 +628,7 @@ export const inventory: ReadonlyArray<Package> = [
   }),
   npm({
     name: "xstate",
-    version: "6.0.0-alpha.63",
+    version: "6.0.0-beta.7",
     license: "MIT",
     copyright: xstate,
     source: "https://github.com/statelyai/xstate"

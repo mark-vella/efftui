@@ -45,16 +45,16 @@
     "packages": [],
     "catalogs": {
       "runtime": {
-        "@effect/atom-react": "4.0.0-rc.118",
-        "@effect/platform-bun": "4.0.0-rc.118",
+        "@effect/atom-react": "4.1.7",
+        "@effect/platform-bun": "4.1.7",
         "@opentui/core": "0.5.14",
         "@opentui/keymap": "0.5.14",
         "@opentui/react": "0.5.14",
         "@types/node": "26.6.11",
-        "@xstate/effect": "0.1.0-alpha.4",
-        "effect": "4.0.0-rc.118",
+        "@xstate/effect": "1.0.0-beta.3",
+        "effect": "4.1.7",
         "react": "19.3.1",
-        "xstate": "6.0.0-alpha.63"
+        "xstate": "6.0.0-beta.7"
       },
       "development": {
         "@effect/tsgo": "0.74.1",
@@ -91,8 +91,5 @@
     "oxlint-tsgolint": "catalog:development",
     "simple-git": "catalog:development",
     "typescript": "catalog:development"
-  },
-  "patchedDependencies": {
-    "@xstate/effect@0.1.0-alpha.4": "patches/@xstate%2Feffect@0.1.0-alpha.4.patch"
   }
 }

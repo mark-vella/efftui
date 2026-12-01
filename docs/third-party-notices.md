@@ -96,15 +96,15 @@ darwin-arm64 and linux-arm64 entries are inferred (see Unresolved).
 
 | Package                                                         | Version          | License | Targets      | Notes                                                       |
 | --------------------------------------------------------------- | ---------------- | ------- | ------------ | ----------------------------------------------------------- |
-| effect, @effect/platform-bun, @effect/platform-node-shared      | 4.0.0-rc.118     | MIT     | all          | effect carries the ported code listed below                 |
-| @effect/atom-react                                              | 4.0.0-rc.118     | MIT     | all          |                                                             |
+| effect, @effect/platform-bun, @effect/platform-node-shared      | 4.1.7            | MIT     | all          | effect carries the ported code listed below                 |
+| @effect/atom-react                                              | 4.1.7            | MIT     | all          |                                                             |
 | @opentui/core                                                   | 0.5.14           | MIT     | all          | inlined packages, grammars, queries and fonts below         |
 | @opentui/keymap, @opentui/react                                 | 0.5.14           | MIT     | all          | bundles hold only OpenTUI's own sources                     |
 | @opentui/core-linux-x64, @opentui/core-linux-x64-musl           | 0.5.14           | MIT     | linux-x64    | both embed on linux-x64; `libopentui.so`                    |
 | @opentui/core-linux-arm64, @opentui/core-linux-arm64-musl       | 0.5.14           | MIT     | linux-arm64  | inferred; `libopentui.so`                                   |
 | @opentui/core-darwin-arm64                                      | 0.5.14           | MIT     | darwin-arm64 | inferred; `libopentui.dylib`                                |
-| xstate                                                          | 6.0.0-alpha.63   | MIT     | all          |                                                             |
-| @xstate/effect                                                  | 0.1.0-alpha.4    | MIT     | all          | patched by `patches/@xstate%2Feffect@0.1.0-alpha.4.patch`   |
+| xstate                                                          | 6.0.0-beta.7     | MIT     | all          |                                                             |
+| @xstate/effect                                                  | 1.0.0-beta.3     | MIT     | all          |                                                             |
 | react                                                           | 19.3.1           | MIT     | all          | development builds ship; their `@license React` headers     |
 | react-reconciler                                                | 0.33.0           | MIT     | all          | as above                                                    |
 | scheduler                                                       | 0.27.0           | MIT     | all          | as above                                                    |
@@ -173,6 +173,9 @@ so it has no entry.
 | fast-querystring                             | unknown                  | MIT                           | effect (`FindMyWay/internal/queryString.js`) | npm `fast-querystring@1.1.2` `LICENSE`                                                                                                                   |
 | fast-content-type-parse                      | unknown                  | MIT                           | effect (`MultipartParser/internal/contentType.js`) | npm `fast-content-type-parse@4.0.1` `LICENSE`                                                                                                      |
 | dotenv, dotenv-expand                        | unknown                  | BSD-2-Clause                  | effect (`ConfigProvider.js`) | npm `dotenv@16.4.5` and `dotenv-expand@11.0.6` `LICENSE`                                                                                                                 |
+| toml                                         | 4.1.2                    | MIT                           | effect (`encoding/Toml.js`) | npm `toml@4.1.2` `LICENSE`                                                                                                                                                 |
+| mime                                         | 4.1.0                    | MIT                           | effect (`http/internal/mimeTypes.js`) | npm `mime@4.1.0` `LICENSE`                                                                                                                                                 |
+| noble-ciphers                                | 2.4.0                    | MIT                           | effect (`crypto/internal/chacha.js`) | npm `@noble/ciphers@2.4.0` `LICENSE`                                                                                                                                       |
 | compare-versions                             | 5.0.3                    | MIT                           | react-devtools-core        | npm `compare-versions@5.0.3` `LICENSE`; version from react `3cde211` (the 7.0.1 `gitHead`) `yarn.lock`                                                                   |
 | lru-cache                                    | 5.1.1                    | ISC                           | react-devtools-core        | npm `lru-cache@5.1.1` `LICENSE`                                                                                                                                            |
 | yallist                                      | 3.1.1                    | ISC                           | react-devtools-core        | npm `yallist@3.1.1` `LICENSE`                                                                                                                                              |
@@ -231,8 +234,10 @@ How the components were found:
   and the `process` shim; it carries regenerator-runtime and Babel helpers inline.
 - effect's ported code was found from in-file notices and "adapted from" / "taken from" comments: `Random.js`,
   `Path.js`, `http/Cookies.js`, `encoding/Ini.js`, `http/FindMyWay/internal/{router,queryString}.js`,
-  `http/MultipartParser/internal/contentType.js`, and `ConfigProvider.js`, whose dotenv parser uses dotenv's line
-  pattern and dotenv-expand's expansion without an in-file notice.
+  `http/MultipartParser/internal/contentType.js`, `encoding/Toml.js`, `http/internal/mimeTypes.js`,
+  `crypto/internal/chacha.js`, and `ConfigProvider.js`, whose dotenv parser uses dotenv's line pattern and
+  dotenv-expand's expansion without an in-file notice. Each of the three files added in effect 4.1 names its upstream
+  version in its header.
 
 ## Unresolved
 
@@ -258,7 +263,7 @@ How the components were found:
 - **Texts added because upstream packages omit them.** The native packages ship no Yoga, miniaudio, Zig or LLVM
   texts although the libraries embed that code; those texts are committed here. effect's ported code (isaac.js,
   isaacCSPRNG, Node.js, fastify-cookie, ini, find-my-way, fast-querystring, fast-content-type-parse, dotenv,
-  dotenv-expand) has no license file in the effect package. web-tree-sitter ships no musl or ICU text although
+  dotenv-expand, toml, mime, noble-ciphers) has no license file in the effect package. web-tree-sitter ships no musl or ICU text although
   `tree-sitter.wasm` embeds both. The isaac.js text is the MIT license with the in-file
   copyright line, because upstream has no license file.
 - **Other targets.** The darwin-arm64 and linux-arm64 inventories were not built on this machine. Their native packages'

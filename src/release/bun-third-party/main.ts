@@ -1,4 +1,4 @@
-import { BunRuntime, BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunRuntime, BunServices } from "@effect/platform-bun"
 import { Array, Console, Effect, FileSystem, Layer, Path, Schema } from "effect"
 import { Argument, Command } from "effect/cli"
 import { FetchHttpClient } from "effect/http"
@@ -54,6 +54,6 @@ const command = Command.make(
 
 command.pipe(
   Command.run({ version: packageJson.version }),
-  Effect.provide(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer)),
+  Effect.provide(Layer.mergeAll(BunServices.layer, BunCrypto.layer, FetchHttpClient.layer)),
   BunRuntime.runMain
 )
