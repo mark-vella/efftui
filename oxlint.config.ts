@@ -194,6 +194,21 @@ export default defineConfig({
       rules: { "effecttsgo/strict-effect-provide": "off" }
     },
     {
+      // These lists are the runs of one line or the rows of a viewport window (src/metrics/RunsLine.tsx, src/ui/DetailsRegion.tsx): position is their identity, they never reorder, and runs can repeat text and colour.
+      files: [
+        "**/src/clients/views/list/ClientsPane.tsx",
+        "**/src/metrics/MetricsSummary.tsx",
+        "**/src/metrics/RunsLine.tsx",
+        "**/src/metrics/views/charts/ChartsPane.tsx",
+        "**/src/tracer/views/flame/FlamePane.tsx",
+        "**/src/tracer/views/heatmap/HeatmapPane.tsx",
+        "**/src/tracer/views/operations/OperationsPane.tsx",
+        "**/src/tracer/views/waterfall/TimelinePane.tsx",
+        "**/src/ui/DetailsRegion.tsx"
+      ],
+      rules: { "react/no-array-index-key": "off" }
+    },
+    {
       files: ["src/ui/SafeText.tsx"],
       rules: { "react/forbid-elements": "off" }
     },
