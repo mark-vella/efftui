@@ -55,7 +55,8 @@ import {
   inScope,
   letTimePass,
   mountSession,
-  pressInOneRead
+  pressInOneRead,
+  settledFrame
 } from "@efftui/testing/app-session.ts"
 import { framedRows as framedPaneRows } from "@efftui/testing/frames.ts"
 import { attachedTo, debugThrough } from "@efftui/testing/debug-session.ts"
@@ -99,7 +100,7 @@ const nextFrame = async (setup: TestRendererSetup) => {
   await letTimePass(Duration.millis(5))
   await setup.renderOnce()
 
-  return setup.captureCharFrame()
+  return settledFrame(setup)
 }
 
 const frameWhere = async (
@@ -107,7 +108,7 @@ const frameWhere = async (
   predicate: (frame: string) => boolean,
   deadline = pollDeadline()
 ): Promise<string> => {
-  const frame = setup.captureCharFrame()
+  const frame = await settledFrame(setup)
 
   if (predicate(frame) || DateTime.isPastUnsafe(deadline)) {
     expect(frame).toSatisfy(predicate)
@@ -121,7 +122,7 @@ const frameWhere = async (
 }
 
 const settle = async (setup: TestRendererSetup, unchangedPolls = 0, deadline = pollDeadline()): Promise<void> => {
-  const before = setup.captureCharFrame()
+  const before = await settledFrame(setup)
   const after = await nextFrame(setup)
   const unchanged = after === before ? unchangedPolls + 1 : 0
 

@@ -50,7 +50,7 @@ and when a license text an entry names does not exist. Otherwise it renders the 
 package, every component it carries and every adaptation, sorted by name, each with its version, license, source,
 copyright lines, the packages it is embedded in, the embedded files it owns (`Files:`) or the efftui files that adapt
 it (`Adapted in efftui:`), and its verbatim license texts. A component that several packages carry (the native
-libraries in the glibc and musl builds) is listed once. The same inputs always produce the same bytes.
+libraries, when more than one native package ships) is listed once. The same inputs always produce the same bytes.
 
 Staging writes the text into the platform package, copies `licenses/` when it exists, packs, builds the archive, then
 extracts the platform tarball and the archive and checks that each holds `THIRD-PARTY-NOTICES.txt` and every
@@ -98,11 +98,11 @@ darwin-arm64 and linux-arm64 entries are inferred (see Unresolved).
 | --------------------------------------------------------------- | ---------------- | ------- | ------------ | ----------------------------------------------------------- |
 | effect, @effect/platform-bun, @effect/platform-node-shared      | 4.1.7            | MIT     | all          | effect carries the ported code listed below                 |
 | @effect/atom-react                                              | 4.1.7            | MIT     | all          |                                                             |
-| @opentui/core                                                   | 0.5.14           | MIT     | all          | inlined packages, grammars, queries and fonts below         |
-| @opentui/keymap, @opentui/react                                 | 0.5.14           | MIT     | all          | bundles hold only OpenTUI's own sources                     |
-| @opentui/core-linux-x64, @opentui/core-linux-x64-musl           | 0.5.14           | MIT     | linux-x64    | both embed on linux-x64; `libopentui.so`                    |
-| @opentui/core-linux-arm64, @opentui/core-linux-arm64-musl       | 0.5.14           | MIT     | linux-arm64  | inferred; `libopentui.so`                                   |
-| @opentui/core-darwin-arm64                                      | 0.5.14           | MIT     | darwin-arm64 | inferred; `libopentui.dylib`                                |
+| @opentui/core                                                   | 0.9.12           | MIT     | all          | inlined packages, grammars, queries and fonts below         |
+| @opentui/keymap, @opentui/react                                 | 0.9.12           | MIT     | all          | bundles hold only OpenTUI's own sources                     |
+| @opentui/core-linux-x64                                         | 0.9.12           | MIT     | linux-x64    | `libopentui.so`                                             |
+| @opentui/core-linux-arm64                                       | 0.9.12           | MIT     | linux-arm64  | inferred; `libopentui.so`                                   |
+| @opentui/core-darwin-arm64                                      | 0.9.12           | MIT     | darwin-arm64 | inferred; `libopentui.dylib`                                |
 | xstate                                                          | 6.0.0-beta.7     | MIT     | all          |                                                             |
 | @xstate/effect                                                  | 1.0.0-beta.3     | MIT     | all          |                                                             |
 | react                                                           | 19.3.1           | MIT     | all          | development builds ship; their `@license React` headers     |
@@ -112,13 +112,16 @@ darwin-arm64 and linux-arm64 entries are inferred (see Unresolved).
 | web-tree-sitter                                                 | 0.25.10          | MIT     | all          | only `tree-sitter.wasm`, plus its JS inlined in OpenTUI      |
 
 The installed-but-unshipped packages (TypeScript, oxlint, oxfmt, @effect/tsgo, simple-git, @types/\*, bun-types, debug,
-ms, ws, shell-quote, tinypool, csstype, undici-types, and the root copies of marked, diff, string-width, strip-ansi,
+ms, ws, shell-quote, tinypool, csstype, undici-types, and the root copies of diff, string-width, strip-ansi,
 ansi-regex, emoji-regex, get-east-asian-width and bun-ffi-structs) are not metafile inputs and are not listed.
 
 Each native package is chosen by `@opentui/core`'s `resolveNativeLibraryPath`, which imports the package for the
-running platform (`@opentui/core-<os>-<arch>[-musl]`). Bun embeds the ones installed on the build machine. On
-linux-x64 Bun installs both the glibc and musl packages and both embed. On the native release runners the same rule
-gives `@opentui/core-darwin-arm64` on macos-15 and `@opentui/core-linux-arm64{,-musl}` on ubuntu-24.04-arm.
+running platform: `@opentui/core-<os>-<arch>`, or `@opentui/core-linux-<arch>-musl` when `OPENTUI_LIBC` is `musl`.
+`compileCommand` defines `process.env.OPENTUI_LIBC` as the target's libc (`glibc` for both Linux targets), as
+OpenCode's build does, so Bun drops the musl branch and embeds only the glibc package. Without the define Bun tries to
+resolve the musl package, which it does not install on a glibc host, and the build fails. On the native release
+runners the same rule gives `@opentui/core-darwin-arm64` on macos-15 and `@opentui/core-linux-arm64` on
+ubuntu-24.04-arm.
 
 ### Adapted into efftui's own source
 
@@ -140,13 +143,12 @@ so it has no entry.
 | diff                                         | 9.0.0                    | BSD-3-Clause                  | @opentui/core (inlined)    | npm `diff@9.0.0` `LICENSE`                                                                                                                                                 |
 | emoji-regex                                  | 10.6.0                   | MIT                           | @opentui/core (inlined)    | npm `emoji-regex@10.6.0` `LICENSE-MIT.txt`                                                                                                                                 |
 | get-east-asian-width                         | 1.4.0                    | MIT                           | @opentui/core (inlined)    | npm `get-east-asian-width@1.4.0` `license`                                                                                                                                 |
-| marked                                       | 17.0.1                   | MIT AND BSD-3-Clause          | @opentui/core (inlined)    | npm `marked@17.0.1` `LICENSE.md`                                                                                                                                           |
 | string-width                                 | 7.2.0                    | MIT                           | @opentui/core (inlined)    | npm `string-width@7.2.0` `license`                                                                                                                                         |
 | strip-ansi                                   | 7.1.2                    | MIT                           | @opentui/core (inlined)    | npm `strip-ansi@7.1.2` `license`                                                                                                                                           |
 | web-tree-sitter                              | 0.25.10                  | MIT                           | @opentui/core (`parser.worker.js`) | npm `web-tree-sitter@0.25.10` `LICENSE` (the shipped package's own LICENSE is used when it ships too)                                                             |
 | cfonts font definitions                      | unknown                  | GPL-3.0-or-later              | @opentui/core              | `https://raw.githubusercontent.com/dominikwilkowski/cfonts/v3.3.1nodejs/LICENSE`; copyright from that tag's `nodejs/README.md`                                            |
 | tree-sitter-javascript                       | 0.25.0                   | MIT                           | @opentui/core (assets)     | `https://raw.githubusercontent.com/tree-sitter/tree-sitter-javascript/v0.25.0/LICENSE`                                                                                     |
-| tree-sitter-typescript                       | 0.23.2                   | MIT                           | @opentui/core (assets)     | `https://raw.githubusercontent.com/tree-sitter/tree-sitter-typescript/v0.23.2/LICENSE`                                                                                     |
+| tree-sitter-typescript                       | 0.23.2                   | MIT                           | @opentui/core (assets)     | `https://raw.githubusercontent.com/tree-sitter/tree-sitter-typescript/v0.23.2/LICENSE`; covers `tree-sitter-typescript.wasm` and `tree-sitter-tsx.wasm`                   |
 | tree-sitter-markdown                         | 0.5.1                    | MIT                           | @opentui/core (assets)     | `https://raw.githubusercontent.com/tree-sitter-grammars/tree-sitter-markdown/v0.5.1/LICENSE`; also names `assets/markdown/highlights.scm` (see below)                      |
 | tree-sitter-zig                              | 1.1.2                    | MIT                           | @opentui/core (assets)     | `https://raw.githubusercontent.com/tree-sitter-grammars/tree-sitter-zig/v1.1.2/LICENSE`                                                                                    |
 | nvim-treesitter queries                      | unknown                  | Apache-2.0                    | @opentui/core (assets)     | `https://raw.githubusercontent.com/nvim-treesitter/nvim-treesitter/cf12346a3414fa1b06af75c79faebe7f76df080a/LICENSE` (`master` head on 2026-10-17)                       |
@@ -154,16 +156,18 @@ so it has no entry.
 | Emscripten                                   | 4.0.4                    | MIT OR NCSA                   | web-tree-sitter            | `https://raw.githubusercontent.com/emscripten-core/emscripten/4.0.4/LICENSE`; version from tree-sitter `v0.25.10` `cli/loader/emscripten-version`                         |
 | musl libc (as bundled in Emscripten)        | 1.2.5                    | MIT                           | web-tree-sitter            | `https://raw.githubusercontent.com/emscripten-core/emscripten/4.0.4/system/lib/libc/musl/COPYRIGHT`; version from that tag's `system/lib/libc/musl/VERSION`                 |
 | ICU UTF-8 and UTF-16 macros                  | 552b01f                  | Unicode-DFS-2016              | web-tree-sitter            | `https://raw.githubusercontent.com/tree-sitter/tree-sitter/v0.25.10/lib/src/unicode/LICENSE`; version from that tag's `lib/src/unicode/ICU_SHA`                          |
-| Ghostty (ghostty-vt) and uucode              | 727b8a0                  | MIT AND Unicode-3.0           | native packages            | installed `LICENSE-GHOSTTY` (also covers uucode, the Hoehrmann UTF-8 decoder and Unicode data)                                                                           |
+| Ghostty (ghostty-vt) and uucode              | aeda37b                  | MIT AND Unicode-3.0           | native packages            | installed `LICENSE-GHOSTTY` (also covers uucode, the Hoehrmann UTF-8 decoder and Unicode data)                                                                           |
 | Wuffs                                        | 0.3.4                    | Apache-2.0                    | native packages            | installed `LICENSE-WUFFS`                                                                                                                                                  |
 | stb_image, stb_image_resize2                 | 2.30, 2.18               | MIT OR Unlicense              | native packages            | installed `LICENSE-STB`                                                                                                                                                    |
 | libwebp                                      | 1.6.0                    | BSD-3-Clause                  | native packages            | installed `LICENSE-LIBWEBP`, `PATENTS-LIBWEBP`, `AUTHORS-LIBWEBP`                                                                                                          |
 | Little CMS                                   | 2.19.1                   | MIT                           | native packages            | installed `LICENSE-LCMS2`                                                                                                                                                  |
-| Yoga                                         | 3.2.1                    | MIT                           | native packages            | `yoga/LICENSE` from `repos/opentui/packages/native/src/vendor/zig-deps.tar.gz` (OpenTUI v0.5.14); version from `update-zig-deps.sh` `YOGA_VERSION`                      |
-| miniaudio                                    | 0.11.22                  | Unlicense OR MIT-0            | native packages            | license block at the end of `repos/opentui/packages/native/src/vendor/miniaudio/miniaudio.h` (lines 93421-93467)                                                         |
-| Zig standard library and compiler-rt         | 0.16.0                   | MIT                           | native packages            | `https://codeberg.org/ziglang/zig/raw/tag/0.16.0/LICENSE`; version from OpenTUI's `build-native.yml` `ZIG_VERSION`                                                       |
-| LLVM libc++, libc++abi                       | 21 (Zig 0.16.0)          | Apache-2.0 WITH LLVM-exception | native packages           | `https://codeberg.org/ziglang/zig/raw/tag/0.16.0/lib/libcxx/LICENSE.TXT` and `lib/libcxxabi/LICENSE.TXT`                                                                  |
-| LLVM libunwind                               | 21 (Zig 0.16.0)          | Apache-2.0 WITH LLVM-exception | Linux native packages     | `https://codeberg.org/ziglang/zig/raw/tag/0.16.0/lib/libunwind/LICENSE.TXT`                                                                                                |
+| Yoga                                         | 41118bd (patched)        | MIT                           | native packages            | installed `LICENSE-YOGA`; version from OpenTUI v0.9.12 `update-zig-deps.sh` `YOGA_COMMIT`, with OpenTUI's patches (`zig-deps.md`)                                        |
+| miniaudio                                    | 0.11.22                  | Unlicense OR MIT-0            | native packages            | license block at the end of `repos/opentui/packages/native/src/vendor/miniaudio/miniaudio.h` (lines 93421-93467); the header is unchanged at OpenTUI v0.9.12             |
+| FFmpeg                                       | 9.0.2                    | LGPL-2.1-or-later             | native packages            | installed `LICENSE-FFMPEG` and `FFMPEG-SOURCE.md` (source tarball, SHA-256 and relinking notes)                                                                           |
+| zlib                                         | 1.3.2                    | Zlib                          | native packages            | installed `LICENSE-ZLIB`                                                                                                                                                   |
+| Zig standard library and compiler-rt         | 0.17.1                   | MIT                           | native packages            | installed `LICENSE-ZIG`; version from OpenTUI v0.9.12 `.zig-version`                                                                                                     |
+| LLVM libc++, libc++abi                       | 22 (Zig 0.17.1)          | Apache-2.0 WITH LLVM-exception | native packages           | `https://codeberg.org/ziglang/zig/raw/tag/0.17.1/lib/libcxx/LICENSE.TXT` and `lib/libcxxabi/LICENSE.TXT` (byte-identical to the 0.16.0 texts); `_LIBCPP_VERSION 220108` |
+| LLVM libunwind                               | 22 (Zig 0.17.1)          | Apache-2.0 WITH LLVM-exception | Linux native packages     | `https://codeberg.org/ziglang/zig/raw/tag/0.17.1/lib/libunwind/LICENSE.TXT`                                                                                                |
 | isaac.js                                     | unknown                  | MIT                           | effect (`dist/Random.js`)  | MIT text with the in-file copyright line; upstream `rubycon/isaac.js` has no LICENSE file (npm `isaac@0.0.5` declares MIT)                                                |
 | isaacCSPRNG                                  | unknown                  | BSD-3-Clause                  | effect (`dist/Random.js`)  | the in-file notice, lines 255-260 of `node_modules/effect/dist/Random.js`                                                                                                  |
 | Node.js                                      | unknown                  | MIT                           | effect (`Path.js`, `queryString.js`) | the two leading MIT sections of `https://raw.githubusercontent.com/nodejs/node/v24.11.0/LICENSE`                                                                 |
@@ -190,13 +194,16 @@ npm tarballs come from `https://registry.npmjs.org/<name>/-/<name>-<version>.tgz
 
 How the components were found:
 
-- `@opentui/core` bundles carry Bun module-path comments for ansi-regex, bun-ffi-structs, emoji-regex,
-  get-east-asian-width, string-width and strip-ansi (`chunk-bun-sjw2d9bq.js`), diff and marked (`index.bun.js`) and
-  web-tree-sitter (`parser.worker.js`). The font objects come from cfonts (`repos/opentui/packages/core/src/lib/ascii.font.ts`).
+- `@opentui/core` 0.9.12 bundles carry Bun module-path comments for ansi-regex, bun-ffi-structs, diff, emoji-regex,
+  get-east-asian-width, string-width and strip-ansi (the `chunk-bun-*.js` files and `index.bun.js`) and
+  web-tree-sitter (`parser.worker.js`). marked, inlined up to 0.5.14, is gone. The font objects come from cfonts (`repos/opentui/packages/core/src/lib/ascii.font.ts`).
   The grammar and query sources are in `repos/opentui/packages/core/src/lib/tree-sitter/parsers-config.ts`; each
-  `.scm` file's first line names the query it came from.
+  `.scm` file's first line names the query it came from. 0.9.12 adds `assets/typescriptreact/`:
+  `tree-sitter-tsx.wasm` from the tree-sitter-typescript v0.23.2 release, and a highlights query built from
+  nvim-treesitter's `ecma` and `typescript` queries on `master` and its `jsx` query at `a8c082b4` (OpenTUI v0.9.12
+  `parsers-config.ts`). Every other asset is byte-identical to v0.5.14.
 - The markdown highlights query (`assets/markdown/highlights.scm`, 150 lines, SHA-256 `f3b02df1a921...`) is
-  OpenTUI's local copy, added in OpenTUI `53017b68` (2025-10-31) and unchanged at `v0.5.14`. Its body after OpenTUI's
+  OpenTUI's local copy, added in OpenTUI `53017b68` (2025-10-31) and unchanged at `v0.9.12`. Its body after OpenTUI's
   first line is nvim-treesitter `master` `93ce9feb4fabbb37b3e7f47d80f27be778f4d956` (2025-02-25, still the `master`
   version on 2026-10-17, and identical to `main`'s first `runtime/queries/markdown/highlights.scm`, `692b051b`), with
   one OpenTUI change: the six ATX heading patterns become a whole-heading capture at priority 90 plus a concealed
@@ -219,10 +226,14 @@ How the components were found:
   nvim-treesitter itself (`002084b1`, 2022-06-26). The shipped list-marker, code-fence, link, block-continuation and
   escape groups still have that shape. MDeiml's repository is tree-sitter-markdown, whose MIT text and
   `Copyright (c) 2021 Matthias Deiml` the grammar entry already carries, so that entry also names the query file.
-- `libopentui.so` holds Yoga (about 190 `yoga` strings), miniaudio (about 1,170 `ma_` symbols), libc++abi strings and
-  `libunwind` strings; `build.zig` sets `link_libcpp` and builds `miniaudio_shim.c` for every OS, and ghostty-vt with
+- `libopentui.so` holds Yoga (about 230 `yoga` strings), miniaudio (about 1,170 `ma_` symbols), libc++abi strings,
+  `libunwind` strings, FFmpeg (`libavcodec`, `libswscale` source paths) and zlib (`inflate 1.3.2 Copyright 1995-2026
+  Mark Adler`). From 0.9.12 OpenTUI statically links a decode-only FFmpeg 9.0.2 build and zlib 1.3.2 for native video
+  on every target; `FFMPEG-SOURCE.md` in each native package records the build. The dylib holds the same FFmpeg
+  strings. `LICENSE-GDTOA` and `LICENSE-MINGW-W64` cover OpenTUI's Windows libraries only, so no efftui target lists
+  them; `build.zig` sets `link_libcpp` and builds `miniaudio_shim.c` for every OS, and ghostty-vt with
   `simd = false`, so Highway and simdutf are not linked. The darwin dylib links CoreAudio and AudioToolbox and holds
-  libc++abi strings but no `libunwind` strings. glibc and musl are dynamically linked (`NEEDED libc.so.6`, `libc.so`).
+  libc++abi strings but no `libunwind` strings. glibc is dynamically linked (`NEEDED libc.so.6`).
 - `web-tree-sitter/tree-sitter.wasm` is statically linked by Emscripten 4.0.4. Its `name` section lists, besides
   tree-sitter, musl's stdio, `printf`, string and wide-character functions (`towlower` with musl's case tables),
   dlmalloc, and Emscripten's own `sbrk`, stack and WASI wrappers; it imports only `env` and
@@ -260,14 +271,20 @@ How the components were found:
   process are pinned by the react `3cde211` lockfile and manifest; lru-cache 5.1.1 and yallist 3.1.1 are inferred
   from the transpiled class shape and that lockfile; error-stack-parser, stackframe, regenerator-runtime and Babel
   helpers are unknown, and their texts come from the newest lockfile candidate.
-- **Texts added because upstream packages omit them.** The native packages ship no Yoga, miniaudio, Zig or LLVM
-  texts although the libraries embed that code; those texts are committed here. effect's ported code (isaac.js,
+- **FFmpeg (LGPL-2.1-or-later, owner decision).** From `@opentui/core` 0.9.12 every native library statically links
+  FFmpeg 9.0.2, which efftui never calls. The notices carry the LGPL text and OpenTUI's `FFMPEG-SOURCE.md`, which
+  names the exact source tarball and its SHA-256. LGPL-2.1 section 6 also asks that users can relink the library with a
+  modified FFmpeg; `libopentui` is a separate shared library inside the binary, and OpenTUI loads a replacement from
+  `OPENTUI_LIB_PATH`. Whether that meets the obligation for a single-file binary is not settled here; listing FFmpeg
+  does not clear the release.
+- **Texts added because upstream packages omit them.** The native packages ship no miniaudio text and no separate
+  libc++abi or libunwind text although the libraries embed that code; those texts are committed here. effect's ported code (isaac.js,
   isaacCSPRNG, Node.js, fastify-cookie, ini, find-my-way, fast-querystring, fast-content-type-parse, dotenv,
   dotenv-expand, toml, mime, noble-ciphers) has no license file in the effect package. web-tree-sitter ships no musl or ICU text although
   `tree-sitter.wasm` embeds both. The isaac.js text is the MIT license with the in-file
   copyright line, because upstream has no license file.
 - **Other targets.** The darwin-arm64 and linux-arm64 inventories were not built on this machine. Their native packages'
-  files were checked from the npm 0.5.14 tarballs (same license files, byte-identical, as linux-x64), and the dylib
+  files were checked from the npm 0.9.12 tarballs (same license files, byte-identical, as linux-x64), and the dylib
   and the arm64 `.so` show the same embedded libraries. Verify both on the release `workflow_dispatch` proof run, which
   runs `release build` on every target.
 - **Startup objects.** Zig links the C runtime's startup objects (`crti.o` and friends) into shared libraries; they

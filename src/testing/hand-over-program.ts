@@ -15,10 +15,15 @@ const program = Effect.gen(function* () {
     (setup) => Effect.sync(() => setup.renderer.destroy())
   )
 
+  yield* Effect.promise(() => renderer.setupTerminal())
+
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const shellPressingCtrlC = ChildProcess.make("sh", ["-c", "trap '' INT; kill -INT 0; sleep 0.3"], { detached: false })
 
   const listenersBefore = yield* signalListeners
+
+  yield* Terminal.use((terminal) => terminal.handOver(Effect.void)).pipe(Effect.provide(Terminal.layer(renderer)))
+  yield* Console.log("resumed at once")
 
   yield* Terminal.use((terminal) => terminal.handOver(spawner.exitCode(shellPressingCtrlC))).pipe(
     Effect.provide(Terminal.layer(renderer))

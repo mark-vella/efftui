@@ -105,8 +105,8 @@ const upstream: Adaptation = {
 
 const nativeEmbedding: Record.ReadonlyRecord<Target["id"], string> = {
   "darwin-arm64": "Embedded in: @opentui/core-darwin-arm64",
-  "linux-arm64": "Embedded in: @opentui/core-linux-arm64, @opentui/core-linux-arm64-musl",
-  "linux-x64": "Embedded in: @opentui/core-linux-x64, @opentui/core-linux-x64-musl"
+  "linux-arm64": "Embedded in: @opentui/core-linux-arm64",
+  "linux-x64": "Embedded in: @opentui/core-linux-x64"
 }
 
 const noticesIn = Effect.fnUntraced(function* (
@@ -345,6 +345,8 @@ Update src/release/notices/inventory.ts and its texts; docs/third-party-notices.
           "ALTERNATIVE 2 - MIT No Attribution",
           "---- LLVM Exceptions to the Apache 2.0 License ----",
           "GNU GENERAL PUBLIC LICENSE",
+          "GNU LESSER GENERAL PUBLIC LICENSE",
+          "(C) 1995-2026 Jean-loup Gailly and Mark Adler",
           "UNICODE LICENSE V3",
           "COPYRIGHT AND PERMISSION NOTICE (ICU 58 and later)",
           "musl as a whole is licensed under the following standard MIT license:",
