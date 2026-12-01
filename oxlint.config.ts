@@ -123,11 +123,11 @@ export default defineConfig({
     "no-nested-ternary": "error",
     // libc's errno getters are named __error (darwin) and __errno_location (glibc); Bun's dlopen binds them by that name (src/server/lock.ts).
     "no-underscore-dangle": ["error", { allow: ["__error", "__errno_location"] }],
-    // Its fix is Object.assign onto the mapped value, which here is shared and readonly: the view every subscriber of a SubscriptionRef reads (src/clients/views/list/machine.ts).
+    // Its fix mutates the mapped value in place (Object.assign or push), and the values mapped here are readonly and can be shared, such as the view every subscriber of a SubscriptionRef reads (src/clients/views/list/machine.ts).
     "oxc/no-map-spread": "off",
     // A DOM attribute list: OpenTUI's intrinsic elements take renderable props such as flexDirection and fg.
     "react/no-unknown-property": "off",
-    // Option.match and Array.match take JSX-returning callbacks under onSome, onEmpty and the like, run them during render and return an element of a module-level component, so they define no component (src/ui/StatusLine.tsx).
+    // Option.match and Array.match take JSX-returning callbacks under onSome, onEmpty and the like, run them during render and return elements, not component types, so they define no component (src/ui/StatusLine.tsx).
     "react/no-unstable-nested-components": ["error", { propNamePattern: "on*" }],
     // tsconfig.json compiles JSX with the automatic runtime (jsx: react-jsx, jsxImportSource: @opentui/react), so React need not be in scope.
     "react/react-in-jsx-scope": "off",
@@ -191,7 +191,7 @@ export default defineConfig({
       rules: { "no-await-in-loop": "off" }
     },
     {
-      // Each test, and the fixture runFixture starts as its own process, composes its program from values it makes (ports, temp dirs, fakes) and is that program's entry point; the rule only recognizes a provide piped straight into a runner.
+      // Each test, with the src/testing helpers it calls, and each fixture program a test starts as its own process composes its program from values it makes (ports, temp dirs, fakes) and is that program's entry point; the rule only recognizes a provide piped straight into a runner.
       files: ["**/*.test.ts", "**/*.test.tsx", "**/src/testing/**", "**/src/server/fixtures/stock-client-program.ts"],
       rules: { "effecttsgo/strict-effect-provide": "off" }
     },
