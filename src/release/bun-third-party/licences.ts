@@ -2,7 +2,8 @@ import { Array, Effect, Option, Order, Record, Result } from "effect"
 
 import { familyOfLicence } from "./copyleft.ts"
 import { UnknownLicence } from "./error.ts"
-import { type LicenceToken, licenceIds } from "./expression.ts"
+import { licenceIds } from "./expression.ts"
+import type { LicenceToken } from "./expression.ts"
 import type { LicenceIdentifier } from "./schema.ts"
 
 /**

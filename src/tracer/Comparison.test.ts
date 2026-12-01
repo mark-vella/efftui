@@ -29,11 +29,11 @@ const counts = (comparison: Option.Option<Comparison>) =>
 describe("Comparison.sameNameComparison", () => {
   test("ties count apart from faster and slower, and only the selected span itself is left out", () => {
     const tree = treeOf([
-      lasting("a", 1_000, "trace-1"),
-      lasting("b", 3_000, "trace-2"),
-      lasting("selected", 3_000, "trace-3"),
-      lasting("c", 3_000, "trace-4"),
-      lasting("d", 9_000, "trace-5"),
+      lasting("a", 1000, "trace-1"),
+      lasting("b", 3000, "trace-2"),
+      lasting("selected", 3000, "trace-3"),
+      lasting("c", 3000, "trace-4"),
+      lasting("d", 9000, "trace-5"),
       span({ spanId: "running", traceId: "trace-6", name: "db.query", status: startedAt("0") }),
       span({ spanId: "other", traceId: "trace-7", name: "render", status: succeededBetween("0", "3000") })
     ])
@@ -52,7 +52,7 @@ describe("Comparison.sameNameComparison", () => {
         status: succeededBetween("0", "5000"),
         parent: someParent(spanJson({ spanId: "root", name: "request" }))
       }),
-      lasting("selected", 2_000, "trace-2")
+      lasting("selected", 2000, "trace-2")
     ])
 
     expect(counts(sameNameComparison(tree, "selected"))).toEqual(
@@ -61,7 +61,7 @@ describe("Comparison.sameNameComparison", () => {
   })
 
   test("a running span has no comparison yet, and a span the tree no longer holds has none at all", () => {
-    const tree = treeOf([lasting("a", 1_000), span({ spanId: "running", name: "db.query", status: startedAt("0") })])
+    const tree = treeOf([lasting("a", 1000), span({ spanId: "running", name: "db.query", status: startedAt("0") })])
 
     expect(counts(sameNameComparison(tree, "running"))).toEqual(Option.some<Counts | "not ended">("not ended"))
     expect(sameNameComparison(tree, "gone")).toEqual(Option.none())

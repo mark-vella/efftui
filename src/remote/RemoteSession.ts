@@ -1,4 +1,5 @@
-import { type Projection, ProjectionRevision } from "@efftui/session/projection.ts"
+import { ProjectionRevision } from "@efftui/session/projection.ts"
+import type { Projection } from "@efftui/session/projection.ts"
 import {
   Array,
   Cause,
@@ -27,36 +28,40 @@ import {
   AttachmentGeneration,
   DebuggerChange,
   DebuggerState,
-  type DebuggerUpdate,
   LeaseGeneration,
-  type LeaseToken,
   PauseGeneration
 } from "@efftui/debugger/domain.ts"
-import { type ClientsView, ServerStatus } from "@efftui/devtools/domain.ts"
+import type { DebuggerUpdate, LeaseToken } from "@efftui/debugger/domain.ts"
+import { ServerStatus } from "@efftui/devtools/domain.ts"
+import type { ClientsView } from "@efftui/devtools/domain.ts"
 import { emptyFrame, SelectionGeneration } from "@efftui/metrics/frame.ts"
-import { type PolledMetrics, PollingStatus } from "@efftui/metrics/polling.ts"
+import { PollingStatus } from "@efftui/metrics/polling.ts"
+import type { PolledMetrics } from "@efftui/metrics/polling.ts"
 import {
   Api,
   Authorization,
-  type ClientsPage,
-  type SessionInfo,
-  type InstanceId,
   IngestStatus,
-  type PollerProjection,
-  type ClientsProjection,
   ConsumerHeader,
-  type IngestProjection,
   SessionEvent,
   SpanTreeSync,
   OriginForbidden,
-  type SpanTreeVersion,
   UnauthorizedError
+} from "@efftui/server/Api.ts"
+import type {
+  ClientsPage,
+  SessionInfo,
+  InstanceId,
+  PollerProjection,
+  ClientsProjection,
+  IngestProjection,
+  SpanTreeVersion
 } from "@efftui/server/Api.ts"
 import { Username } from "@efftui/server/auth.ts"
 import { LeaseHeader } from "@efftui/server/DebuggerApi.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
-import { SessionNotAdopted, SessionRequestFailed } from "@efftui/session/error.ts"
+import type { SessionNotAdopted } from "@efftui/session/error.ts"
+import { SessionRequestFailed } from "@efftui/session/error.ts"
 import { RemoteSessionIncompatible, socketServerError } from "./errors.ts"
 import packageJson from "#package.json" with { type: "json" }
 
@@ -148,11 +153,17 @@ const isTransport = <E>(error: E): error is Extract<E, Transport> =>
   error instanceof OriginForbidden
 
 const transportReason = (cause: Transport): SessionRequestFailed["reason"] => {
-  if (Cause.isTimeoutError(cause)) return "TimedOut"
+  if (Cause.isTimeoutError(cause)) {
+    return "TimedOut"
+  }
 
-  if (cause instanceof UnauthorizedError || cause instanceof OriginForbidden) return "Refused"
+  if (cause instanceof UnauthorizedError || cause instanceof OriginForbidden) {
+    return "Refused"
+  }
 
-  if (Schema.isSchemaError(cause)) return "InvalidResponse"
+  if (Schema.isSchemaError(cause)) {
+    return "InvalidResponse"
+  }
 
   return "Unavailable"
 }
@@ -423,7 +434,9 @@ export class RemoteSession extends Context.Service<
         })
 
         const syncSpans = Effect.fnUntraced(function* (from: InstanceId) {
-          if (!Option.contains(yield* Ref.get(instance), from)) return
+          if (!Option.contains(yield* Ref.get(instance), from)) {
+            return
+          }
 
           const kept = yield* Ref.get(held)
 
@@ -438,7 +451,9 @@ export class RemoteSession extends Context.Service<
               requested("SpanStore.sync", timings.request)
             )
 
-          if (!Option.contains(yield* Ref.get(instance), from)) return
+          if (!Option.contains(yield* Ref.get(instance), from)) {
+            return
+          }
 
           yield* SubscriptionRef.update(tree, (current) => applied(current, sync))
           yield* Ref.set(held, Option.some({ instance: from, version: sync.version }))
@@ -463,7 +478,9 @@ export class RemoteSession extends Context.Service<
         const applyPoller = Effect.fnUntraced(function* ({ revision, polling, metrics }: PollerProjection) {
           const newer = yield* accept("poller", revision)
 
-          if (!newer) return
+          if (!newer) {
+            return
+          }
 
           const next = { status: metrics.status, frame: metrics.frame }
           const every = Duration.millis(polling.intervalMillis)
@@ -476,7 +493,9 @@ export class RemoteSession extends Context.Service<
         const applyClients = Effect.fnUntraced(function* (projection: ClientsProjection) {
           const newer = yield* accept("clients", projection.revision)
 
-          if (!newer) return
+          if (!newer) {
+            return
+          }
 
           const value = clientsViewOf(projection.clients)
 
@@ -487,7 +506,9 @@ export class RemoteSession extends Context.Service<
         const applyIngest = Effect.fnUntraced(function* (projection: IngestProjection) {
           const newer = yield* accept("ingest", projection.revision)
 
-          if (!newer) return
+          if (!newer) {
+            return
+          }
 
           const value = serverStatusOf(projection.ingestStatus)
 
@@ -498,7 +519,9 @@ export class RemoteSession extends Context.Service<
         const applyDebugger = Effect.fnUntraced(function* (revision: ProjectionRevision, value: DebuggerUpdate) {
           const newer = yield* accept("debugger", revision)
 
-          if (!newer) return
+          if (!newer) {
+            return
+          }
 
           yield* setIfChanged(debugger_, value)
           yield* SubscriptionRef.set(observedDebugger, { revision, value })
@@ -620,7 +643,7 @@ export class RemoteSession extends Context.Service<
           return yield* Effect.raceFirst(followedEvents, leaseChanged)
         }).pipe(
           Effect.catchIf(Schema.isSchemaError, () => rejectIncompatible),
-          Effect.catch((reason) => Effect.succeedSome(reason)),
+          Effect.catch((error) => Effect.succeedSome(error)),
           Effect.catchDefect((defect) =>
             Effect.succeedSome(Disconnect.Failed({ message: firstMessage(Cause.die(defect)) }))
           )

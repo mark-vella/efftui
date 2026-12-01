@@ -1,17 +1,5 @@
-import {
-  Cause,
-  Config,
-  Effect,
-  FileSystem,
-  Option,
-  Path,
-  pipe,
-  type PlatformError,
-  Predicate,
-  Result,
-  Schema,
-  String
-} from "effect"
+import { Cause, Config, Effect, FileSystem, Option, Path, pipe, Predicate, Result, Schema, String } from "effect"
+import type { PlatformError } from "effect"
 
 import { ConfigFileIgnored } from "./error.ts"
 
@@ -78,7 +66,9 @@ export const readConfigFile = Effect.fnUntraced(function* <Settings>(
     })
   )
 
-  if (Result.isSuccess(read)) return { settings: read.success, problem: Option.none() }
+  if (Result.isSuccess(read)) {
+    return { settings: read.success, problem: Option.none() }
+  }
 
   yield* Effect.logWarning("Config file ignored, using the defaults", Cause.fail(read.failure))
 

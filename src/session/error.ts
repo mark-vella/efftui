@@ -39,7 +39,9 @@ export class SessionRequestFailed extends Schema.TaggedError<SessionRequestFaile
   { httpApiStatus: 503 }
 ) {
   override get message() {
-    if (this.reason instanceof SessionNotAdopted) return this.reason.message
+    if (this.reason instanceof SessionNotAdopted) {
+      return this.reason.message
+    }
 
     return Match.value(this.reason).pipe(
       Match.when(

@@ -65,7 +65,7 @@ describe("SpanTree.ingest", () => {
 
     expect(tree.roots).toEqual(["root"])
     expect(isPlaceholder(tree, "root")).toBe(false)
-    expect(statusOf(tree, "root")).toBe(3499000n)
+    expect(statusOf(tree, "root")).toBe(3_499_000n)
     expect(outline(tree, ["root"])).toEqual(["root", "  child"])
   })
 
@@ -156,7 +156,7 @@ describe("SpanTree.ingest", () => {
     ])
 
     expect(SpanTree.attributes(nodeOf(tree, "root"))).toEqual(new Map([["k", 1]]))
-    expect(statusOf(tree, "root")).toBe(999999000n)
+    expect(statusOf(tree, "root")).toBe(999_999_000n)
     expect(failureOf(tree, "root")).toEqual(Option.some("boom"))
   })
 
@@ -178,7 +178,7 @@ describe("SpanTree.ingest", () => {
     expect(Array.map(node.events, (event) => event.name)).toEqual(["first", "second"])
     expect(
       Array.map(node.events, (event) => Option.map(SpanTree.eventOffset(node, event), Duration.toNanosUnsafe))
-    ).toEqual([Option.some(500n), Option.some(2000000n)])
+    ).toEqual([Option.some(500n), Option.some(2_000_000n)])
   })
 
   test("an event for an unknown span is dropped", () => {

@@ -1,7 +1,8 @@
 import { setSystemTime } from "bun:test"
 import { Array, BigInt, Clock, DateTime, Duration, Effect, Layer } from "effect"
 
-import { appLayerOn, appLayerWith, type AppLayer } from "@efftui/app/runtime.ts"
+import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
+import type { AppLayer } from "@efftui/app/runtime.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { checkoutTraces, reported, span, startedAt } from "@efftui/tracer/fixtures.ts"

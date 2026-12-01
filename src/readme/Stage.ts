@@ -1,5 +1,6 @@
 import type { CapturedFrame } from "@opentui/core"
-import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing"
+import { createTestRenderer } from "@opentui/core/testing"
+import type { TestRendererSetup } from "@opentui/core/testing"
 import { ConfigProvider, Duration, Effect, FileSystem, Layer, Path, Ref, Schedule, Scope } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 

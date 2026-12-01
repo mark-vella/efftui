@@ -1,5 +1,6 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor, type EffectActor } from "@xstate/effect"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
 import { Array, Effect, Layer, Option, Result } from "effect"
 import { TestClock } from "effect/testing"
 
@@ -17,8 +18,10 @@ import {
 import { durationText } from "@efftui/tracer/span-text.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
-import { tracerMachine, tracerSelected, type TracerEvent } from "./machine.ts"
-import { tracerPane, type TracerPane } from "./pane.ts"
+import { tracerMachine, tracerSelected } from "./machine.ts"
+import type { TracerEvent } from "./machine.ts"
+import { tracerPane } from "./pane.ts"
+import type { TracerPane } from "./pane.ts"
 import { spanStores } from "@efftui/testing/remote-session.ts"
 
 type TracerActor = EffectActor<typeof tracerMachine>
@@ -645,7 +648,9 @@ for (const { where, layer } of spanStores) {
 
             yield* after(actor, [{ type: "PANE.SHOWN" }], () => actor.getSnapshot().matches({ pane: "shown" }))
 
-            if (pin) yield* pinned(actor)
+            if (pin) {
+              yield* pinned(actor)
+            }
 
             yield* Effect.forEach(detailsPresses, (event) => send(actor, event), { discard: true })
 

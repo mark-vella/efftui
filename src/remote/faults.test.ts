@@ -187,9 +187,13 @@ for (const fault of ["Refused", "TimedOut"] as const) {
         HttpClient.HttpClient.useSync((client) =>
           client.pipe(
             HttpClient.transform((effect, request) => {
-              if (!request.url.endsWith("/api/session")) return effect
+              if (!request.url.endsWith("/api/session")) {
+                return effect
+              }
 
-              if (fault === "TimedOut") return Effect.never
+              if (fault === "TimedOut") {
+                return Effect.never
+              }
 
               return client.execute(HttpClientRequest.basicAuth(request, "efftui", "wrong"))
             })

@@ -6,13 +6,8 @@ import type { AnyActorRef, SnapshotFrom } from "xstate"
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
 import { AttachmentGeneration, DebugAuthority, PauseGeneration } from "@efftui/debugger/DebugAuthority.ts"
-import {
-  DebuggeeState,
-  RemoteObjectId,
-  RemoteValue,
-  type DebugSession,
-  type Variable
-} from "@efftui/debugger/EffectDebugger.ts"
+import { DebuggeeState, RemoteObjectId, RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
+import type { DebugSession, Variable } from "@efftui/debugger/EffectDebugger.ts"
 import {
   attachedTo as attachedThrough,
   checkoutSession,

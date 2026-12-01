@@ -1,4 +1,5 @@
-import { type Projection, ProjectionRevision } from "@efftui/session/projection.ts"
+import { ProjectionRevision } from "@efftui/session/projection.ts"
+import type { Projection } from "@efftui/session/projection.ts"
 import type { SessionRequestFailed } from "@efftui/session/error.ts"
 import { BunCrypto } from "@effect/platform-bun"
 import {
@@ -30,16 +31,11 @@ import {
   AttachmentGeneration,
   AuthorityId,
   CommandBusy,
-  type Consumer,
   consumerLabel,
   DebuggerChange,
-  type DebuggerCommand,
   DebuggerState,
-  type DebuggerStatus,
-  type DebuggerUpdate,
   describeDetachReason,
   DetachReason,
-  type LeaseEnd,
   LeaseGeneration,
   LeaseHeld,
   LeaseNotHeld,
@@ -50,6 +46,7 @@ import {
   PauseGeneration,
   StaleState
 } from "./domain.ts"
+import type { Consumer, DebuggerCommand, DebuggerStatus, DebuggerUpdate, LeaseEnd } from "./domain.ts"
 import { DebuggeeState } from "./EffectDebugger.ts"
 import type {
   DebuggerAlreadyAttached,
@@ -686,7 +683,9 @@ export class DebugAuthority extends Context.Service<
                 : Duration.subtract(after, DateTime.distance(lease.lastSeen, now))
           )
 
-          if (Option.isNone(wait)) return
+          if (Option.isNone(wait)) {
+            return
+          }
 
           if (Duration.isLessThanOrEqualTo(wait.value, Duration.zero)) {
             yield* endLease(
@@ -815,7 +814,9 @@ export class DebugAuthority extends Context.Service<
           )
         )
 
-        if (recorded) yield* Deferred.into(attachment.session.fibers, fibers).pipe(Effect.forkIn(lifetime))
+        if (recorded) {
+          yield* Deferred.into(attachment.session.fibers, fibers).pipe(Effect.forkIn(lifetime))
+        }
       })
 
       const resumed = (attachment: Attachment) =>
@@ -1003,8 +1004,9 @@ export class DebugAuthority extends Context.Service<
         DateTime.now.pipe(
           Effect.flatMap((at) =>
             commit((state) => {
-              if (!Control.$is("Attaching")(state.control) || state.control.lease.token !== token)
+              if (!Control.$is("Attaching")(state.control) || state.control.lease.token !== token) {
                 return [undefined, state] as const
+              }
 
               const { lease, acquired } = state.control
 
@@ -1058,8 +1060,9 @@ export class DebugAuthority extends Context.Service<
         DateTime.now.pipe(
           Effect.flatMap((at) =>
             commit((state): Transition<Option.Option<Result.Result<Attachment, AgentControlDisabled>>> => {
-              if (!Control.$is("Attaching")(state.control) || initiallyExpired(state.control.lease, at))
+              if (!Control.$is("Attaching")(state.control) || initiallyExpired(state.control.lease, at)) {
                 return [Option.none(), state]
+              }
 
               const { lease, url } = state.control
 
@@ -1093,7 +1096,9 @@ export class DebugAuthority extends Context.Service<
       const attachHolding = Effect.fnUntraced(function* (request: AttachRequest, admitted: Omit<Lease, "generation">) {
         const started = yield* commitResult((state) => startAttaching(state, request, admitted))
 
-        if (started.acquired) yield* watchAdmitted(started.lease)
+        if (started.acquired) {
+          yield* watchAdmitted(started.lease)
+        }
 
         const scope = yield* Scope.fork(lifetime)
 

@@ -1,17 +1,7 @@
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
-import {
-  type Cause,
-  Duration,
-  Effect,
-  FileSystem,
-  Layer,
-  Path,
-  type PlatformError,
-  Queue,
-  Schema,
-  Stream
-} from "effect"
+import { Duration, Effect, FileSystem, Layer, Path, Queue, Schema, Stream } from "effect"
+import type { Cause, PlatformError } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
 import { isWithin } from "@efftui/session/path.ts"

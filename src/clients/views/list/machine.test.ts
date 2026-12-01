@@ -1,6 +1,7 @@
 import { RemoteSession, serverStatusOf } from "@efftui/remote/RemoteSession.ts"
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor, type EffectActor } from "@xstate/effect"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
 import {
   Array,
   Cause,
@@ -25,7 +26,8 @@ import { demo } from "@efftui/demo/program.ts"
 import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
-import { ClientId, ClientName, type ClientInfo, type ClientsView, ServerStatus } from "@efftui/devtools/domain.ts"
+import { ClientId, ClientName, ServerStatus } from "@efftui/devtools/domain.ts"
+import type { ClientInfo, ClientsView } from "@efftui/devtools/domain.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { SessionRevision } from "@efftui/session/writes.ts"
 import { it, testEffect } from "@efftui/testing/effect-test.ts"
@@ -38,10 +40,9 @@ import {
   DetailLine,
   DetailValue,
   detailsOffset,
-  ServerView,
-  type ClientsEvent,
-  type LogEntry
+  ServerView
 } from "./machine.ts"
+import type { ClientsEvent, LogEntry } from "./machine.ts"
 
 type ClientsActor = EffectActor<typeof clientsMachine>
 
@@ -425,10 +426,11 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
           if (ServerView.guards.Failed(servers.failed)) {
             expect(servers.failed.port).toBe(port)
 
-            if (collectsHere)
+            if (collectsHere) {
               expect(servers.failed.reason).toBe(
                 "The port is already in use. Free it before starting the listener again."
               )
+            }
           }
 
           expect(servers.listening).toEqual(ServerView.cases.Listening.make({ port }))
@@ -492,7 +494,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
             const checkout = client(1, "checkout-api", 0)
             const catalog = client(2, "catalog-worker", 5)
 
-            yield* feed.server(ServerStatus.Listening({ port: 34437 }), 1)
+            yield* feed.server(ServerStatus.Listening({ port: 34_437 }), 1)
             yield* feed.clients({ clients: [checkout], active: Option.some(checkout.id) }, 3, actor)
             yield* TestClock.adjust("5 seconds")
             yield* feed.clients({ clients: [checkout, catalog], active: Option.some(checkout.id) }, 4, actor)
@@ -603,7 +605,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
             const feed = yield* scriptedClients
             const actor = yield* createEffectActor(clientsMachine).pipe(Effect.provide(feed.layer))
 
-            yield* feed.server(ServerStatus.Failed({ port: 34437, cause: portInUse(34437) }), 1, actor)
+            yield* feed.server(ServerStatus.Failed({ port: 34_437, cause: portInUse(34_437) }), 1, actor)
             yield* sendAll(actor, Array.replicate({ type: "DETAILS.SCROLL_DOWN" } as const, 3))
 
             const scrolled = yield* reach(actor, (snapshot) => detailsOffset(snapshot.context) === 3)

@@ -12,7 +12,7 @@ type Tick = {
 const units: Array.NonEmptyReadonlyArray<readonly [bigint, string]> = [
   [1_000_000_000n, "s"],
   [1_000_000n, "ms"],
-  [1_000n, "µs"],
+  [1000n, "µs"],
   [1n, "ns"]
 ]
 

@@ -1,6 +1,7 @@
 import { Array, Number, Option, Record } from "effect"
 
-import { type Row, rowText, run } from "./Run.ts"
+import { rowText, run } from "./Run.ts"
+import type { Row } from "./Run.ts"
 import { cellWidth, displayText, endEllipsis } from "@efftui/ui/display-text.ts"
 import type { MetricRow, MetricView } from "./metric-view.ts"
 import { tagText } from "./text.ts"
@@ -43,8 +44,9 @@ const memberName = (
   const id = displayText(view.id)
   const all = tagsRun(Array.map(view.tags, tagText))
 
-  if (Option.isNone(ordinal) && cellWidth(id) + cellWidth(all) <= room)
+  if (Option.isNone(ordinal) && cellWidth(id) + cellWidth(all) <= room) {
     return Array.isReadonlyArrayNonEmpty(view.tags) ? [run(id, "text"), run(all, "muted")] : [run(id, "text")]
+  }
 
   const distinguishes = (tag: MetricRow) => Array.contains(distinguishing, tag.label)
 
@@ -57,7 +59,9 @@ const memberName = (
     )
   ]
 
-  if (Array.isReadonlyArrayEmpty(texts)) return [run(endEllipsis(id, room), "text")]
+  if (Array.isReadonlyArrayEmpty(texts)) {
+    return [run(endEllipsis(id, room), "text")]
+  }
 
   const tags = tagsRun(texts)
   const shown = endEllipsis(tags, Number.min(cellWidth(tags), Number.max(room - fewestNameCells, 0)))

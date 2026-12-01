@@ -17,7 +17,7 @@ export const layer = Layer.unwrap(
 
 const port = Flag.Int("port").pipe(
   Flag.withDescription("The app's DevTools server port; the debuggee's inspector takes the next one"),
-  Flag.withDefault(34581)
+  Flag.withDefault(34_581)
 )
 
 const report = Effect.fn("Readme.report")(function* (files: ReadonlyArray<string>) {

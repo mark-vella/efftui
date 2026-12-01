@@ -3,8 +3,10 @@ import { Context, Effect, Layer, Option, Schema, String } from "effect"
 
 import { KeybindOverrides } from "@efftui/keymap/keybind.ts"
 import { defaultThemeId, ThemeId } from "@efftui/theme/catalog.ts"
-import { type Configured, readConfigFile } from "./config-file.ts"
-import { SessionConfig, SessionConfigFile, type TuiKey } from "./SessionConfig.ts"
+import { readConfigFile } from "./config-file.ts"
+import type { Configured } from "./config-file.ts"
+import { SessionConfig, SessionConfigFile } from "./SessionConfig.ts"
+import type { TuiKey } from "./SessionConfig.ts"
 
 const EditorCommand = Schema.NonEmptyString.check(
   Schema.makeFilter(String.includes("{file}"), {

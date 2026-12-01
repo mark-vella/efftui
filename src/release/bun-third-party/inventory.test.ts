@@ -5,7 +5,8 @@ import { Array, Effect } from "effect"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
 import { AmbiguousSource, UnreadableInput } from "./error.ts"
-import { dependencyTargets, type Evaluated, npmRoots } from "./inventory.ts"
+import { dependencyTargets, npmRoots } from "./inventory.ts"
+import type { Evaluated } from "./inventory.ts"
 
 const it = testEffect(BunServices.layer)
 

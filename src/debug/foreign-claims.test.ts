@@ -1,23 +1,22 @@
 import { describe, expect } from "bun:test"
 
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
-import { createEffectActor, send, waitFor, type EffectActor } from "@xstate/effect"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
 import { Array, DateTime, Deferred, Effect, Layer, Option, Queue, Stream } from "effect"
 
 import {
   AttachmentGeneration,
   AuthorityId,
-  type Consumer,
   DebugAuthority,
   DebuggerChange,
   DebuggerState,
-  type DebuggerStatus,
-  type DebuggerUpdate,
   DetachReason,
   LeaseGeneration,
   LeaseToken,
   PauseGeneration
 } from "@efftui/debugger/DebugAuthority.ts"
+import type { Consumer, DebuggerStatus, DebuggerUpdate } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { checkoutSession, checkoutUrl, debugLayers, debugOver } from "@efftui/testing/debug-session.ts"

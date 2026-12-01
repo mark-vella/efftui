@@ -17,13 +17,8 @@ import packageJson from "#package.json" with { type: "json" }
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { SessionNotAdopted } from "@efftui/session/error.ts"
 import { remoteServices } from "@efftui/remote/layer.ts"
-import {
-  RemoteConnection,
-  type RemoteAccess,
-  type RemoteEndpoint,
-  RemoteSession,
-  RemoteTimings
-} from "@efftui/remote/RemoteSession.ts"
+import { RemoteConnection, RemoteSession, RemoteTimings } from "@efftui/remote/RemoteSession.ts"
+import type { RemoteAccess, RemoteEndpoint } from "@efftui/remote/RemoteSession.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import {
   closeSession,
@@ -116,7 +111,7 @@ for (const size of sizes) {
     } finally {
       await closeSession()
     }
-  }, 15000)
+  }, 15_000)
 
   test(`a lost session shows the reconnect banner until the session is found again, at ${size.width}x${size.height}`, async () => {
     const scope = Scope.makeUnsafe()
@@ -149,7 +144,7 @@ for (const size of sizes) {
     } finally {
       await closeSession()
     }
-  }, 15000)
+  }, 15_000)
 
   test(`a session another efftui version runs is named in the status line, at ${size.width}x${size.height}`, async () => {
     const scope = Scope.makeUnsafe()
@@ -178,7 +173,7 @@ for (const size of sizes) {
     } finally {
       await closeSession()
     }
-  }, 15000)
+  }, 15_000)
 }
 
 for (const size of sizes) {
@@ -187,7 +182,9 @@ for (const size of sizes) {
       const scope = Scope.makeUnsafe()
       const session = await inScope(scope, startedSession(scope))
 
-      if (state === "Listening") await inScope(scope, session.writes.startServer(tuiConsumer))
+      if (state === "Listening") {
+        await inScope(scope, session.writes.startServer(tuiConsumer))
+      }
 
       if (state === "Failed") {
         const owner = await inScope(scope, Layer.build(DevToolsClients.layer))
@@ -197,7 +194,10 @@ for (const size of sizes) {
 
         const listening = await inScope(scope, Stream.runHead(clients.status))
 
-        if (Option.isNone(listening) || !("port" in listening.value)) throw new Error("fixture did not listen")
+        if (Option.isNone(listening) || !("port" in listening.value)) {
+          throw new Error("fixture did not listen")
+        }
+
         await inScope(scope, session.clients.start(listening.value.port).pipe(Effect.ignore))
       }
 
@@ -238,7 +238,7 @@ for (const size of sizes) {
       } finally {
         await closeSession()
       }
-    }, 15000)
+    }, 15_000)
   }
 
   for (const directory of [
@@ -260,7 +260,7 @@ for (const size of sizes) {
             RemoteConnection.Connected({
               instanceId: session.id,
               version: "0.0.1",
-              readOnly: new SessionNotAdopted({ port: 41000, cwd: "/foreign", sessionCwd: directory })
+              readOnly: new SessionNotAdopted({ port: 41_000, cwd: "/foreign", sessionCwd: directory })
             })
           )
         )
@@ -294,11 +294,12 @@ for (const size of sizes) {
         expect(statusRow(setup)).not.toContain("●  │")
         expect(statusRow(setup)).toContain("debug running")
 
-        if (size.width === 160)
+        if (size.width === 160) {
           expect(statusRow(setup)).toContain(`session runs efftui 0.0.1, this is ${packageJson.version}`)
+        }
       } finally {
         await closeSession()
       }
-    }, 15000)
+    }, 15_000)
   }
 }

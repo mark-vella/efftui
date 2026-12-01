@@ -272,11 +272,11 @@ const viewOver = (
 
 describe("TimelineLayout long windows", () => {
   test("a span reaching the end of a thirteen-hour window ends on the last of 201 cells", () => {
-    const end = 1_000n + 46_800_000_000_003n
+    const end = 1000n + 46_800_000_000_003n
 
     const longView = viewOver(
       build([span({ spanId: "root", name: "root", status: succeededBetween("1000", `${end}`) })]),
-      windowOf(1_000n, end),
+      windowOf(1000n, end),
       201
     )
 
@@ -297,7 +297,7 @@ describe("TimelineLayout long windows", () => {
       const staysWithin = ([length, width, childPermille]: [bigint, number, number]) => {
         const start = 1_790_000_000_000_000_000n
         const end = start + length
-        const childStart = start + (length * BigInt.BigInt(childPermille)) / 1_000n
+        const childStart = start + (length * BigInt.BigInt(childPermille)) / 1000n
 
         const longView = viewOver(
           build([

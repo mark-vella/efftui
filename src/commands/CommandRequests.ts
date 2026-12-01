@@ -1,4 +1,5 @@
-import { Context, Effect, Layer, Option, Queue, Schema } from "effect"
+import type { Option } from "effect"
+import { Context, Effect, Layer, Queue, Schema } from "effect"
 
 import { SessionRequestFailed } from "@efftui/session/error.ts"
 import { ThemeId } from "@efftui/theme/catalog.ts"

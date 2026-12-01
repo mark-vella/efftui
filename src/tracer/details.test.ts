@@ -189,7 +189,7 @@ const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" })
 const blank = /^\s+$/u
 
 const lawHolds = (value: string, columns: number, shown: { readonly label: string; readonly value: string }) => {
-  const printable = value.replace(/\p{Cc}/gu, " ")
+  const printable = value.replaceAll(/\p{Cc}/gu, " ")
   const room = Math.max(columns - cellWidth(shown.label), 0)
   const fits = cellWidth(shown.value) <= room && shown.value.length <= 512
 

@@ -61,7 +61,9 @@ const following = (fs: FileSystem.FileSystem, path: Path.Path, directory: string
   const custom = Effect.fn("OmarchyTheme.custom")(function* (name: string) {
     const text = yield* contents(colorsFile)
 
-    if (Option.isNone(text)) return Option.none<OmarchyCurrent>()
+    if (Option.isNone(text)) {
+      return Option.none<OmarchyCurrent>()
+    }
 
     const colors = yield* parseToml(colorsFile)(text.value).pipe(Effect.flatMap(decodeColors))
 

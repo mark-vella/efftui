@@ -39,7 +39,7 @@ const tree = build([
   span({
     spanId: "insert",
     name: "insert",
-    status: failedBetween("1500", "1600", "boom\\n  at insert"),
+    status: failedBetween("1500", "1600", String.raw`boom\n  at insert`),
     parent: underRoot,
     attributes: statement
   }),
@@ -106,7 +106,7 @@ describe("SpanInfo.spanInfo", () => {
   it.live("a 10 MB value of line breaks or spaces reads whole on one line within half a second", () =>
     Effect.gen(function* () {
       const bodies = [
-        { body: "ab\\n".repeat(2_500_000), value: "ab ".repeat(2_500_000) },
+        { body: String.raw`ab\n`.repeat(2_500_000), value: "ab ".repeat(2_500_000) },
         { body: `a${" ".repeat(5_000_000)}\\n${" ".repeat(5_000_000)}b`, value: "a b" },
         { body: `a${" ".repeat(10_000_000)}b`, value: `a${" ".repeat(10_000_000)}b` }
       ]

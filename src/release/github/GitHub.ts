@@ -225,7 +225,9 @@ export class GitHub extends Context.Service<
           422: Effect.fnUntraced(function* (taken) {
             const existing = yield* findRelease(input.tag)
 
-            if (Option.isSome(existing)) return existing.value
+            if (Option.isSome(existing)) {
+              return existing.value
+            }
 
             return yield* unexpected("createRelease")(taken)
           }),
@@ -239,7 +241,9 @@ export class GitHub extends Context.Service<
       }) {
         const existing = yield* findRelease(input.tag)
 
-        if (Option.isSome(existing)) return existing.value
+        if (Option.isSome(existing)) {
+          return existing.value
+        }
 
         return yield* createRelease(input)
       })
@@ -288,9 +292,13 @@ export class GitHub extends Context.Service<
         remote: Option.Option<RemoteAsset>,
         onNameTaken: OnNameTaken
       ): Effect.fn.Return<AssetOutcome, RequestFailed | AssetConflict | Config.ConfigError> {
-        if (Option.isNone(remote)) return yield* uploadAsset(release, asset, onNameTaken)
+        if (Option.isNone(remote)) {
+          return yield* uploadAsset(release, asset, onNameTaken)
+        }
 
-        if (remote.value.uploaded) return yield* compare(remote.value, asset)
+        if (remote.value.uploaded) {
+          return yield* compare(remote.value, asset)
+        }
 
         yield* deleteAsset(release, remote.value)
 

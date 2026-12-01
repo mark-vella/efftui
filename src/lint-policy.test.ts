@@ -165,12 +165,16 @@ const OxlintConfig = Schema.fromJsonString(
 type RestrictedEntry = typeof RestrictedEntry.Type
 
 const entriesOf = (setting: typeof RuleSetting.Type): ReadonlyArray<RestrictedEntry> => {
-  if (Predicate.isString(setting)) return []
+  if (Predicate.isString(setting)) {
+    return []
+  }
 
   const [, ...options] = setting
 
   return options.flatMap((option) => {
-    if (Predicate.isString(option)) return []
+    if (Predicate.isString(option)) {
+      return []
+    }
 
     const { paths, patterns, ...entry } = option
 
@@ -1733,7 +1737,7 @@ describe("lint policy", () => {
               "**/src/testing/run-fixture.ts"
             ],
             rule: "no-restricted-imports",
-            allows: ["^\\.\\./"],
+            allows: [String.raw`^\.\./`],
             adds: ["^@efftui/"]
           },
           {

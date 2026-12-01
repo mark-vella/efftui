@@ -1,5 +1,6 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor, type EffectActor } from "@xstate/effect"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
 import { Array, Effect, Layer, Option } from "effect"
 
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
@@ -8,7 +9,8 @@ import { reported, someParent, span, spanJson, startedAt, succeededBetween } fro
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import * as Details from "@efftui/ui/details.ts"
-import { heatmapMachine, type HeatmapEvent } from "./machine.ts"
+import { heatmapMachine } from "./machine.ts"
+import type { HeatmapEvent } from "./machine.ts"
 import { heatmapPane } from "./pane.ts"
 import { spanStores } from "@efftui/testing/remote-session.ts"
 

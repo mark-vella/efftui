@@ -10,7 +10,8 @@ import { detailsArea, split, tableRows } from "@efftui/ui/layout-budget.ts"
 import { noSpanDetails, spanDetails } from "@efftui/tracer/details.ts"
 import { clockTicks, SpanStore, stampedTreeChanges } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
-import { tracerRows, type TracerRow } from "./rows.ts"
+import { tracerRows } from "./rows.ts"
+import type { TracerRow } from "./rows.ts"
 
 const resetStore = createEffectLogic(SpanStore.use((store) => store.reset).pipe(reportSessionFailure))
 

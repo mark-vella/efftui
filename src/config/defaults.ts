@@ -2,7 +2,7 @@ import { Schema } from "effect"
 
 export const DefaultServerHost = "127.0.0.1"
 
-export const DefaultServerPort = 34437
+export const DefaultServerPort = 34_437
 
 /** The poll intervals the Metrics pane steps through, in milliseconds. */
 export const PollIntervalMillis = Schema.Literals([250, 500, 1000, 2000, 5000])

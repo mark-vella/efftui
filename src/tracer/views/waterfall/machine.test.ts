@@ -1,5 +1,6 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor, type EffectActor } from "@xstate/effect"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
 import { Array, Effect, HashSet, Layer, Option, Result } from "effect"
 import { TestClock } from "effect/testing"
 
@@ -20,13 +21,8 @@ import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { overflowHint } from "@efftui/ui/overflow.ts"
-import {
-  timelineDetailsSelected,
-  timelineMachine,
-  timelineSelected,
-  type TimelineContext,
-  type TimelineEvent
-} from "./machine.ts"
+import { timelineDetailsSelected, timelineMachine, timelineSelected } from "./machine.ts"
+import type { TimelineContext, TimelineEvent } from "./machine.ts"
 import { timelinePane } from "./pane.ts"
 import * as TimelineLayout from "./TimelineLayout.ts"
 import { spanStores } from "@efftui/testing/remote-session.ts"
@@ -690,7 +686,7 @@ for (const { where, layer } of spanStores) {
       it.effect("a span name holding a terminal escape and a line break shows them as spaces in its row", () =>
         Effect.gen(function* () {
           const { context } = yield* startTimeline([
-            span({ spanId: "evil", name: "evil\\u001b[41mRED\\nname", status: succeededBetween(at(1), at(2)) })
+            span({ spanId: "evil", name: String.raw`evil\u001b[41mRED\nname`, status: succeededBetween(at(1), at(2)) })
           ])
 
           expect(rowTexts(context)).toEqual([">· evil [41mRED name"])

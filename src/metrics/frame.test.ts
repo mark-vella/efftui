@@ -4,15 +4,8 @@ import { DevToolsSchema } from "effect/devtools"
 
 import { ClientId, SampleId } from "@efftui/devtools/domain.ts"
 import { counter, observedHistogram } from "@efftui/testing/metrics-app.ts"
-import {
-  emptyFrame,
-  frameHistory,
-  framePolledAt,
-  frameViews,
-  type MetricsFrame,
-  observedFrame,
-  SelectionGeneration
-} from "./frame.ts"
+import { emptyFrame, frameHistory, framePolledAt, frameViews, observedFrame, SelectionGeneration } from "./frame.ts"
+import type { MetricsFrame } from "./frame.ts"
 import { SeriesHistory } from "./history.ts"
 import { PolledMetrics, PollingStatus } from "./polling.ts"
 
@@ -47,7 +40,7 @@ const snapshotAt = (sampleId: number, millis: number, requests: number) => ({
 describe("MetricsFrame", () => {
   test("an observed frame read back from JSON keeps its views, history and when it was polled", () => {
     const frame = Array.reduce(
-      [snapshotAt(1, 1_000, 2), snapshotAt(2, 1_500, 5)],
+      [snapshotAt(1, 1000, 2), snapshotAt(2, 1500, 5)],
       emptyFrame(Option.some(client), SelectionGeneration.make(4)),
       observedFrame
     )
@@ -59,10 +52,10 @@ describe("MetricsFrame", () => {
       "latency 4.00 (mean)",
       "requests 5"
     ])
-    expect(Option.map(framePolledAt(decoded.frame), DateTime.toEpochMillis)).toEqual(Option.some(1_500))
+    expect(Option.map(framePolledAt(decoded.frame), DateTime.toEpochMillis)).toEqual(Option.some(1500))
     expect(requestSamples(decoded.frame)).toEqual([
-      [1_000, 2],
-      [1_500, 5]
+      [1000, 2],
+      [1500, 5]
     ])
   })
 

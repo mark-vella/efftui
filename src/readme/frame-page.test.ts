@@ -1,4 +1,5 @@
-import { type CapturedFrame, RGBA, TextAttributes } from "@opentui/core"
+import { RGBA, TextAttributes } from "@opentui/core"
+import type { CapturedFrame } from "@opentui/core"
 import { describe, expect, test } from "bun:test"
 
 import { concatList, frameBackground, framePage, frameText } from "./frame-page.ts"

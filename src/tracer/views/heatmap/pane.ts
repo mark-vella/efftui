@@ -1,8 +1,10 @@
 import { Option } from "effect"
 
 import * as Details from "@efftui/ui/details.ts"
-import { split, type Split } from "@efftui/ui/layout-budget.ts"
-import { chartAreaOf, cursorCell, detailsOf, detailsRows, filterOf, gridOf, type HeatmapContext } from "./machine.ts"
+import { split } from "@efftui/ui/layout-budget.ts"
+import type { Split } from "@efftui/ui/layout-budget.ts"
+import { chartAreaOf, cursorCell, detailsOf, detailsRows, filterOf, gridOf } from "./machine.ts"
+import type { HeatmapContext } from "./machine.ts"
 import * as HeatmapChart from "./HeatmapChart.ts"
 import type { Segment } from "./HeatmapChart.ts"
 import * as LatencyGrid from "./LatencyGrid.ts"

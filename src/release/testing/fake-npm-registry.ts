@@ -103,7 +103,9 @@ export class FakeNpmRegistry extends Context.Service<
           { ...current, puts: [...current.puts, put] }
         ])
 
-        if (rejected) return HttpServerResponse.jsonUnsafe({ error: "rejected by the fake" }, { status: 400 })
+        if (rejected) {
+          return HttpServerResponse.jsonUnsafe({ error: "rejected by the fake" }, { status: 400 })
+        }
 
         const existing = yield* versionsOf(body.name)
 

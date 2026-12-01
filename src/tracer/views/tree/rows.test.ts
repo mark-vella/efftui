@@ -17,7 +17,8 @@ import {
 } from "@efftui/tracer/fixtures.ts"
 import { durationText, outcomeOf } from "@efftui/tracer/span-text.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
-import { summaryLine, tracerRows, type TracerRow } from "./rows.ts"
+import { summaryLine, tracerRows } from "./rows.ts"
+import type { TracerRow } from "./rows.ts"
 
 const markers = { collapsed: "▸", expanded: "▾", leaf: "·" } as const
 
@@ -86,7 +87,7 @@ describe("tracerRows", () => {
   })
 
   test("line breaks and control characters in a name become spaces", () => {
-    const tree = build([span({ spanId: "odd", name: "two\\nlines\\u001b[2J" })])
+    const tree = build([span({ spanId: "odd", name: String.raw`two\nlines\u001b[2J` })])
 
     expect(outline(tracerRows(tree, HashSet.empty()), 1000n)).toEqual(["· two lines [2J  0ns+ (running)"])
   })
@@ -124,7 +125,7 @@ describe("rows.summaryLine", () => {
     const full = (shown: typeof counts) => tokens(summaryLine(shown, Infinity))
 
     const broken = Array.flatMap(
-      [counts, { ...counts, lastSeen: 0 }, { ...counts, traces: 1, reported: 123456 }],
+      [counts, { ...counts, lastSeen: 0 }, { ...counts, traces: 1, reported: 123_456 }],
       (shown) =>
         Array.flatMap(Array.range(1, 100), (columns) => {
           const line = summaryLine(shown, columns)

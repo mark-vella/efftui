@@ -1,7 +1,9 @@
 import { Array, Number, Option, String } from "effect"
 
-import { type Ink, type Row, run, runsOf } from "@efftui/metrics/Run.ts"
-import { type Axis, rangeFromZero, roundAxis, stepOf } from "./Scale.ts"
+import { run, runsOf } from "@efftui/metrics/Run.ts"
+import type { Ink, Row } from "@efftui/metrics/Run.ts"
+import { rangeFromZero, roundAxis, stepOf } from "./Scale.ts"
+import type { Axis } from "./Scale.ts"
 
 export type Line = {
   readonly values: ReadonlyArray<number>
@@ -23,7 +25,9 @@ const between = (from: number, to: number) =>
   Array.filter(Array.range(Number.min(from, to), Number.max(from, to)), (level) => level !== from && level !== to)
 
 const strokesBetween = (column: number, from: number, to: number): ReadonlyArray<Stroke> => {
-  if (from === to) return [{ column, level: from, glyph: "─" }]
+  if (from === to) {
+    return [{ column, level: from, glyph: "─" }]
+  }
 
   const [leaving, arriving] = to > from ? ["╯", "╭"] : ["╮", "╰"]
 
@@ -35,7 +39,9 @@ const strokesBetween = (column: number, from: number, to: number): ReadonlyArray
 }
 
 const strokesOf = (levels: ReadonlyArray<number>, plotColumns: number): ReadonlyArray<Stroke> => {
-  if (levels.length === 1) return Array.map(levels, (level) => ({ column: plotColumns - 1, level, glyph: "─" }))
+  if (levels.length === 1) {
+    return Array.map(levels, (level) => ({ column: plotColumns - 1, level, glyph: "─" }))
+  }
 
   const firstColumn = plotColumns - (levels.length - 1)
 
@@ -76,7 +82,9 @@ export const lineChart = (
   const topLevel = size.rows - 1
   const allValues = Array.flatMap(lines, (line) => line.values)
 
-  if (topLevel < 1 || Array.isReadonlyArrayEmpty(allValues)) return noPlot(lines)
+  if (topLevel < 1 || Array.isReadonlyArrayEmpty(allValues)) {
+    return noPlot(lines)
+  }
 
   const labelsOf = (axis: Axis) => {
     const format = formatFor(axis.ticks)

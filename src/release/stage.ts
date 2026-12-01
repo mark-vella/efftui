@@ -8,7 +8,8 @@ import type { RootPackage } from "./model.ts"
 import { readMetafile, thirdPartyInputs } from "./notices/notices.ts"
 import { pack } from "./npm.ts"
 import { run } from "./process.ts"
-import { hostTarget, type Target } from "./targets.ts"
+import { hostTarget } from "./targets.ts"
+import type { Target } from "./targets.ts"
 
 export type StagedTarget = {
   readonly target: Target
@@ -171,7 +172,9 @@ export const stage = Effect.fn("Release.stage")(function* (input: {
 
   const bundled = thirdPartyInputs(yield* readMetafile(layout.launcherMetafile))
 
-  if (Array.isReadonlyArrayNonEmpty(bundled)) return yield* new LauncherNotSelfContained({ inputs: bundled })
+  if (Array.isReadonlyArrayNonEmpty(bundled)) {
+    return yield* new LauncherNotSelfContained({ inputs: bundled })
+  }
 
   yield* fs.chmod(launcherScript, executable)
 

@@ -4,7 +4,8 @@ import { Array, Duration, Effect, Layer, Option, Record } from "effect"
 import { act } from "react"
 
 import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
-import { surfaceOrder, type SurfaceId } from "@efftui/app/surfaces.ts"
+import { surfaceOrder } from "@efftui/app/surfaces.ts"
+import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import { AppConfig, DefaultSettings } from "@efftui/config/AppConfig.ts"
 import { ConfigFileIgnored } from "@efftui/config/error.ts"
 import { frameShowing, press, pressLeader, startSession } from "@efftui/testing/app-session.ts"
@@ -50,7 +51,9 @@ describe.each([...sizes])("at $width x $height", ({ width, height }) => {
   test.each([...surfaceOrder])("the %s pane keeps its borders whole under the header", async (surface) => {
     const setup = await startSession(populatedApp("checkout"), { width, height })
 
-    if (Array.contains(debugSurfaces, surface)) await attachToPausedSession(setup)
+    if (Array.contains(debugSurfaces, surface)) {
+      await attachToPausedSession(setup)
+    }
 
     await showFocused(setup, surface)
     await press(setup, "RETURN")
@@ -147,7 +150,7 @@ describe("the header above a config problem", () => {
       expect.stringMatching(/^11 ┌─ Selected client ─+┐$/)
     ])
     expect(paneRows(setup)).toHaveLength(16)
-    expect(setup.captureCharFrame().replace(/\s+/g, " ")).toContain(
+    expect(setup.captureCharFrame().replaceAll(/\s+/g, " ")).toContain(
       "Check the file and restart efftui after correcting it."
     )
   })
@@ -169,7 +172,9 @@ describe("the Waterfall on a short terminal", () => {
   const resize = async (setup: TestRendererSetup, height: number) => {
     await act(async () => setup.resize(80, height))
 
-    for (const _ of Array.range(1, 2)) await act(() => setup.renderOnce())
+    for (const _ of Array.range(1, 2)) {
+      await act(() => setup.renderOnce())
+    }
   }
 
   const rowsShown = (setup: TestRendererSetup) => {

@@ -14,7 +14,8 @@ import {
   versionsIn
 } from "./copyleft.ts"
 import { classifyLicence, licenceExceptions, permissiveLicences } from "./licences.ts"
-import { BunSourcesJson, type Component, type ComponentKind, CopyleftScanJson, ThirdPartyJson } from "./schema.ts"
+import { BunSourcesJson, CopyleftScanJson, ThirdPartyJson } from "./schema.ts"
+import type { Component, ComponentKind } from "./schema.ts"
 
 const it = testEffect(BunServices.layer)
 
@@ -118,7 +119,9 @@ describe("Bun runtime copyleft scan", () => {
       const { hits, sources } = yield* licenses
 
       const problems = Array.flatMap(hits, (hit) => {
-        if (hit.classification.kind === "excluded") return []
+        if (hit.classification.kind === "excluded") {
+          return []
+        }
 
         const name = hit.classification.component
 

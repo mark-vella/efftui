@@ -29,18 +29,13 @@ import {
   UnreadableInput
 } from "./error.ts"
 import { licenceIds } from "./expression.ts"
-import { checkout, type Digest, download, extract, fetchCommit, type FileBytes, listTree, readTree } from "./fetch.ts"
+import { checkout, download, extract, fetchCommit, listTree, readTree } from "./fetch.ts"
+import type { Digest, FileBytes } from "./fetch.ts"
 import { licenceCensus } from "./licences.ts"
-import { type ScannedTree, scanTree } from "./scan.ts"
-import {
-  type BunSources,
-  BunSourcesJson,
-  type Component,
-  type ComponentKind,
-  type CopyleftScan,
-  type TargetId,
-  TargetId as TargetIdSchema
-} from "./schema.ts"
+import { scanTree } from "./scan.ts"
+import type { ScannedTree } from "./scan.ts"
+import { BunSourcesJson, TargetId as TargetIdSchema } from "./schema.ts"
+import type { BunSources, Component, ComponentKind, CopyleftScan, TargetId } from "./schema.ts"
 
 type Text = Data.TaggedEnum<{
   Shipped: { readonly path: string; readonly bytes: Uint8Array }
@@ -609,7 +604,9 @@ const prebuiltDependency = Effect.fnUntraced(function* (
 
   const classification = yield* classificationOf(name, "prebuilt")
 
-  if (name !== "nodejs") return yield* new UnclassifiedDependency({ name, kind: "prebuilt" })
+  if (name !== "nodejs") {
+    return yield* new UnclassifiedDependency({ name, kind: "prebuilt" })
+  }
 
   const path = yield* Path.Path
   const repository = "https://github.com/nodejs/node"
@@ -869,9 +866,13 @@ const closureOf = (metadata: typeof CargoMetadata.Type, roots: ReadonlyArray<str
   const visit = (pending: ReadonlyArray<string>, seen: ReadonlySet<string>): ReadonlySet<string> => {
     const [next, ...rest] = pending
 
-    if (next === undefined) return seen
+    if (next === undefined) {
+      return seen
+    }
 
-    if (seen.has(next)) return visit(rest, seen)
+    if (seen.has(next)) {
+      return visit(rest, seen)
+    }
 
     const normal = Array.flatMap(
       Option.fromNullishOr(nodes[next]).pipe(
@@ -980,7 +981,9 @@ const crateComponent = Effect.fnUntraced(function* (
 
   const texts = yield* licenseFilesIn(directory)
 
-  if (Array.isReadonlyArrayNonEmpty(texts)) return part(draft(texts, Option.none()))
+  if (Array.isReadonlyArrayNonEmpty(texts)) {
+    return part(draft(texts, Option.none()))
+  }
 
   if (license === "" || Array.isReadonlyArrayEmpty(crate.authors)) {
     return yield* new LicenseTextMissing({ component: name, detail: "no license file, license or authors" })
@@ -1300,7 +1303,7 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
 
 const parentKey = (key: string) => {
   const segments = String.split(key, "/")
-  const scoped = segments.length >= 2 && (segments[segments.length - 2] ?? "").startsWith("@")
+  const scoped = segments.length >= 2 && (segments.at(-2) ?? "").startsWith("@")
 
   return Array.join(Array.dropRight(segments, scoped ? 2 : 1), "/")
 }
@@ -1368,7 +1371,9 @@ const npmComponents = Effect.fn("BunThirdParty.npmComponents")(function* (
     ): Effect.Effect<Record.ReadonlyRecord<string, LockedPackage>, UnreadableInput> => {
       const [next, ...rest] = pending
 
-      if (next === undefined) return Effect.succeed(seen)
+      if (next === undefined) {
+        return Effect.succeed(seen)
+      }
 
       const [from, name] = next
 
@@ -1378,7 +1383,9 @@ const npmComponents = Effect.fn("BunThirdParty.npmComponents")(function* (
             new UnreadableInput({ input: lockfile, detail: `${name} (from ${from || "the root"}) is not locked` })
           ),
         onSome: ([key, locked]) => {
-          if (Record.has(seen, key)) return visit(rest, seen)
+          if (Record.has(seen, key)) {
+            return visit(rest, seen)
+          }
 
           const children = Record.keys({ ...locked[2].dependencies, ...locked[2].optionalDependencies })
 
@@ -1452,10 +1459,12 @@ const npmComponent = Effect.fnUntraced(function* (cache: string, sources: BunSou
 
   const texts = yield* licenseFilesIn(packageRoot)
 
-  if (Array.isReadonlyArrayNonEmpty(texts)) return draft(texts, Option.none())
+  if (Array.isReadonlyArrayNonEmpty(texts)) {
+    return draft(texts, Option.none())
+  }
 
   const author = Option.map(Option.fromUndefinedOr(manifest.author), (person) =>
-    (Predicate.isString(person) ? person : person.name).replace(/\s*[<(][^>)]*[>)]/g, "")
+    (Predicate.isString(person) ? person : person.name).replaceAll(/\s*[<(][^>)]*[>)]/g, "")
   )
 
   if (license === "" || Option.isNone(author)) {
@@ -1597,7 +1606,9 @@ const classifyScan = Effect.fnUntraced(function* (trees: ReadonlyArray<ScannedTr
     )
   )
 
-  if (Array.isReadonlyArrayNonEmpty(unclassified)) return yield* new UnclassifiedCopyleft({ hits: unclassified })
+  if (Array.isReadonlyArrayNonEmpty(unclassified)) {
+    return yield* new UnclassifiedCopyleft({ hits: unclassified })
+  }
 
   const scan: CopyleftScan["trees"] = Array.map(classified, (scanned) => ({
     ...scanned,

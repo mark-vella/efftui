@@ -15,9 +15,9 @@ const zoomOut = ViewWindow.ZoomFactor(2)
 
 describe("ViewWindow.make", () => {
   test("a window must end after it starts", () => {
-    expect(ViewWindow.make(1_500n, 1_501n)).toEqual(Option.some(windowOf(1_500n, 1_501n)))
-    expect(ViewWindow.make(1_500n, 1_500n)).toEqual(Option.none())
-    expect(ViewWindow.make(1_500n, 1_400n)).toEqual(Option.none())
+    expect(ViewWindow.make(1500n, 1501n)).toEqual(Option.some(windowOf(1500n, 1501n)))
+    expect(ViewWindow.make(1500n, 1500n)).toEqual(Option.none())
+    expect(ViewWindow.make(1500n, 1400n)).toEqual(Option.none())
   })
 
   test("a plain range becomes a window only through a window constructor", () => {
@@ -34,8 +34,8 @@ describe("ViewWindow.TimeWindowSchema", () => {
   test("decodes a window only when it ends after it starts", () => {
     const decode = Schema.decodeUnknownOption(ViewWindow.TimeWindowSchema)
 
-    expect(decode({ start: 1_500n, end: 1_501n })).toEqual(Option.some(windowOf(1_500n, 1_501n)))
-    expect([decode({ start: 1_500n, end: 1_500n }), decode({ start: 1_501n, end: 1_500n })]).toEqual([
+    expect(decode({ start: 1500n, end: 1501n })).toEqual(Option.some(windowOf(1500n, 1501n)))
+    expect([decode({ start: 1500n, end: 1500n }), decode({ start: 1501n, end: 1500n })]).toEqual([
       Option.none(),
       Option.none()
     ])

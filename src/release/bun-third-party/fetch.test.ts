@@ -1,19 +1,7 @@
 import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
-import {
-  Array,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  FileSystem,
-  Layer,
-  Option,
-  Path,
-  type PlatformError,
-  type Scope,
-  String
-} from "effect"
+import { Array, Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, String } from "effect"
+import type { PlatformError, Scope } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
 import type { CommandFailed } from "@efftui/release/error.ts"

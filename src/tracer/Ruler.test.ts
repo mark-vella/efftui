@@ -12,7 +12,7 @@ const origin = 1_790_000_000_000_000_000n
 
 describe("Ruler.ruler", () => {
   test("a 1 µs window 40 cells wide ticks every 200 ns, the finest step whose labels keep a gap", () => {
-    expect(ruler(windowOf(1_000n, 2_000n), cells(40), 1_000n)).toBe("▏0µs    ▏0.2µs  ▏0.4µs  ▏0.6µs  ▏0.8µs  ")
+    expect(ruler(windowOf(1000n, 2000n), cells(40), 1000n)).toBe("▏0µs    ▏0.2µs  ▏0.4µs  ▏0.6µs  ▏0.8µs  ")
   })
 
   test("labels count from the origin rather than the window's start", () => {
@@ -88,13 +88,13 @@ describe("Ruler.ruler", () => {
         return ruler(windowOf(start, start + length), cells(input.width), origin).length === input.width
       }
 
-      const result = yield* Arbitrary.checkEffect(windows, fillsItsWidth, { runs: 2_000 })
+      const result = yield* Arbitrary.checkEffect(windows, fillsItsWidth, { runs: 2000 })
 
       expect(Arbitrary.formatCheckFailure(result)).toBeUndefined()
     })
   )
 
   test("no width draws no ruler", () => {
-    expect(ruler(windowOf(1_000n, 2_000n), cells(0), 1_000n)).toBe("")
+    expect(ruler(windowOf(1000n, 2000n), cells(0), 1000n)).toBe("")
   })
 })

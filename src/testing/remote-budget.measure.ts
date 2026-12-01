@@ -22,7 +22,8 @@ import {
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
-import { type AppLayer, appLayerWith, remoteAppLayerWith } from "@efftui/app/runtime.ts"
+import { appLayerWith, remoteAppLayerWith } from "@efftui/app/runtime.ts"
+import type { AppLayer } from "@efftui/app/runtime.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { remoteServices } from "@efftui/remote/layer.ts"
@@ -51,7 +52,7 @@ const markerProgram = "src/testing/fixtures/marker-program.ts"
 
 const settings = Effect.runSync(
   Effect.all({
-    port: Config.Int("EFFTUI_PORT").pipe(Config.withDefault(34437)),
+    port: Config.Int("EFFTUI_PORT").pipe(Config.withDefault(34_437)),
     budget: Config.String("EFFTUI_BUDGET").pipe(Config.withDefault("")),
     apiUrl: Config.String("EFFTUI_API_URL").pipe(Config.withDefault("")),
     password: Config.String("EFFTUI_API_PASSWORD").pipe(Config.withDefault("")),
@@ -111,7 +112,9 @@ const frameWhere = async (setup: TestRendererSetup, found: (frame: string) => bo
   const start = now()
 
   while (now() - start < budgetMillis) {
-    if (found(setup.captureCharFrame())) return now()
+    if (found(setup.captureCharFrame())) {
+      return now()
+    }
 
     await nextFrame(setup)
   }
@@ -307,7 +310,9 @@ describe("remote TUI performance budget", () => {
             ? Layer.succeedContext(await runScoped(embeddedListening, scope))
             : await runScoped(resetSpans, scope).then(() => remoteApp(fetched))
 
-        if (settings.budget === "live-steady") await runScoped(largeTraceHeld, scope)
+        if (settings.budget === "live-steady") {
+          await runScoped(largeTraceHeld, scope)
+        }
 
         const { setup } = await mountSession(layer, { ...size, scope })
 
@@ -332,7 +337,9 @@ describe("remote TUI performance budget", () => {
               Effect.forkScoped
             )
 
-            if (settings.budget !== "live-steady") yield* spawned(largeTrace)
+            if (settings.budget !== "live-steady") {
+              yield* spawned(largeTrace)
+            }
           }),
           scope
         )
@@ -357,7 +364,7 @@ describe("remote TUI performance budget", () => {
         const start = now()
         let seen: ReadonlyMap<number, number> = new Map()
 
-        while (now() - start < 8_000) {
+        while (now() - start < 8000) {
           seen = markersSeen(setup.captureCharFrame(), Effect.runSync(Clock.currentTimeMillis), seen)
 
           await nextFrame(setup)

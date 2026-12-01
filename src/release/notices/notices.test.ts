@@ -6,11 +6,13 @@ import { NoticeInventoryMismatch, NoticeProblem } from "@efftui/release/error.ts
 import { layoutOf } from "@efftui/release/layout.ts"
 import { run } from "@efftui/release/process.ts"
 import { currentHost } from "@efftui/release/stage.ts"
-import { type Target, targets } from "@efftui/release/targets.ts"
+import { targets } from "@efftui/release/targets.ts"
+import type { Target } from "@efftui/release/targets.ts"
 import { releaseServices } from "@efftui/release/testing/release-services.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { adaptations, inventory } from "./inventory.ts"
-import { type Adaptation, type Component, notices, type Package, Text } from "./notices.ts"
+import { notices, Text } from "./notices.ts"
+import type { Adaptation, Component, Package } from "./notices.ts"
 
 const it = testEffect(releaseServices)
 

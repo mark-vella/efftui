@@ -19,7 +19,9 @@ export const holdDetachReply = Effect.fn("Testing.holdDetachReply")(function* (a
     "*",
     "/*",
     Effect.fnUntraced(function* (request) {
-      if (!HttpMethod.isHttpMethod(request.method)) return HttpServerResponse.empty({ status: 405 })
+      if (!HttpMethod.isHttpMethod(request.method)) {
+        return HttpServerResponse.empty({ status: 405 })
+      }
 
       const incoming = HttpClientRequest.make(request.method)(`${apiUrl}${request.url}`, { headers: request.headers })
 

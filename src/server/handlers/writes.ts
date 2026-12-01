@@ -16,8 +16,10 @@ import {
   SessionExportFailed
 } from "@efftui/server/Api.ts"
 import { ingestStatusOf } from "@efftui/server/ingest.ts"
-import { type Consumer, unnamedAgent } from "@efftui/session/consumer.ts"
-import { type Polling, SessionWrites } from "@efftui/session/SessionWrites.ts"
+import { unnamedAgent } from "@efftui/session/consumer.ts"
+import type { Consumer } from "@efftui/session/consumer.ts"
+import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+import type { Polling } from "@efftui/session/SessionWrites.ts"
 
 const consumerOf = (headers: { readonly [ConsumerHeader]?: Consumer }) => headers[ConsumerHeader] ?? unnamedAgent
 

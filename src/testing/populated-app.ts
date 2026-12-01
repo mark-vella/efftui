@@ -2,9 +2,11 @@ import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, DateTime, Duration, Effect, Layer, Option, Schema, Stream } from "effect"
 import { act } from "react"
 
-import { appLayerOn, type AppLayer } from "@efftui/app/runtime.ts"
+import { appLayerOn } from "@efftui/app/runtime.ts"
+import type { AppLayer } from "@efftui/app/runtime.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
-import { DebuggeeState, FiberId, RemoteValue, SpanFrame, type DebugSession } from "@efftui/debugger/EffectDebugger.ts"
+import { DebuggeeState, FiberId, RemoteValue, SpanFrame } from "@efftui/debugger/EffectDebugger.ts"
+import type { DebugSession } from "@efftui/debugger/EffectDebugger.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ClientNameFromUrl, ServerStatus } from "@efftui/devtools/domain.ts"
 import { span, succeededBetween, reported } from "@efftui/tracer/fixtures.ts"
@@ -91,7 +93,7 @@ export const serving = (names: ReadonlyArray<string>) =>
 
       return DevToolsClients.of({
         ...clients,
-        status: Stream.make(ServerStatus.Listening({ port: 34437 })).pipe(Stream.concat(Stream.never)),
+        status: Stream.make(ServerStatus.Listening({ port: 34_437 })).pipe(Stream.concat(Stream.never)),
         clients: Stream.make({ clients: apps, active: Option.map(Array.head(apps), (app) => app.id) }).pipe(
           Stream.concat(Stream.never)
         )

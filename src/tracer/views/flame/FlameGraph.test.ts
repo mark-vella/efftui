@@ -14,7 +14,8 @@ import {
   succeededBetween
 } from "@efftui/tracer/fixtures.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
-import { flameGraph, isConcurrent, type FlameNode } from "./FlameGraph.ts"
+import { flameGraph, isConcurrent } from "./FlameGraph.ts"
+import type { FlameNode } from "./FlameGraph.ts"
 
 const treeOf = (messages: ReadonlyArray<SpanTree.Telemetry>) => Array.reduce(messages, SpanTree.empty, ingestReported)
 

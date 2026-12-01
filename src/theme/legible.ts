@@ -2,7 +2,8 @@ import { RGBA, rgbToHex } from "@opentui/core"
 import { Array, Number, Option, Order, Predicate, Record, Struct } from "effect"
 
 import { contrast, luminance, luminanceContrast } from "./contrast.ts"
-import { HexColor, type Theme } from "./palette.ts"
+import { HexColor } from "./palette.ts"
+import type { Theme } from "./palette.ts"
 
 const textSlots = [
   "text",

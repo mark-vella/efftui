@@ -55,7 +55,7 @@ describe("barChart", () => {
   })
 
   test("a label from the app shows its control characters as spaces", () => {
-    expect(Array.map(barChart([{ label: "a\x1b[2Jb", value: 1, valueText: "1" }], 30), rowText)).toEqual([
+    expect(Array.map(barChart([{ label: "a\u001b[2Jb", value: 1, valueText: "1" }], 30), rowText)).toEqual([
       "a [2Jb █████████████████████ 1"
     ])
   })

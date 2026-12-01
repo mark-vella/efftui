@@ -2,7 +2,8 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, Duration, Effect, Layer, Ref } from "effect"
 
-import { appLayerOn, type AppLayer } from "@efftui/app/runtime.ts"
+import { appLayerOn } from "@efftui/app/runtime.ts"
+import type { AppLayer } from "@efftui/app/runtime.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { frameShowing, noticeRow, press, startSession, statusRow } from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
@@ -314,7 +315,9 @@ describe("the Tracer's Operations view", () => {
 
     const bySelf = sortLabel()
 
-    for (const _ of Array.range(1, 3)) await press(setup, "s")
+    for (const _ of Array.range(1, 3)) {
+      await press(setup, "s")
+    }
 
     const byName = Array.take(dataRows(setup), 6)
 

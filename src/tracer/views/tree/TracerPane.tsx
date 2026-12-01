@@ -2,7 +2,8 @@ import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
 
 import type { Pane } from "@efftui/app/machine.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
-import { durationText, outcomeOf, type Expansion, type Outcome } from "@efftui/tracer/span-text.ts"
+import { durationText, outcomeOf } from "@efftui/tracer/span-text.ts"
+import type { Expansion, Outcome } from "@efftui/tracer/span-text.ts"
 import { padEndToCells } from "@efftui/ui/display-text.ts"
 import { inside } from "@efftui/ui/layout-budget.ts"
 import { overflowHint } from "@efftui/ui/overflow.ts"
@@ -10,7 +11,8 @@ import { SafeText } from "@efftui/ui/SafeText.tsx"
 import { SplitPane } from "@efftui/ui/SplitPane.tsx"
 import { useTheme } from "@efftui/ui/use-theme.ts"
 import { spanCountsAtom, tracer, tracerPaneAtom } from "./atoms.ts"
-import { summaryLine, type TracerRow } from "./rows.ts"
+import { summaryLine } from "./rows.ts"
+import type { TracerRow } from "./rows.ts"
 
 const markers: Record<Expansion, string> = { collapsed: "▸", expanded: "▾", leaf: "·" }
 

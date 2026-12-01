@@ -1,7 +1,8 @@
 import { Effect, FileSystem, Path } from "effect"
 
 import { stage } from "@efftui/release/stage.ts"
-import { type Layout, layoutOf } from "@efftui/release/layout.ts"
+import { layoutOf } from "@efftui/release/layout.ts"
+import type { Layout } from "@efftui/release/layout.ts"
 import { readRootPackage } from "@efftui/release/model.ts"
 import type { Target } from "@efftui/release/targets.ts"
 

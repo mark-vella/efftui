@@ -30,6 +30,6 @@ describe("frameShowing", () => {
       } finally {
         thawSystemTime()
       }
-    }, 2_500)
+    }, 2500)
   }
 })

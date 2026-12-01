@@ -1,7 +1,8 @@
 import { Array, Option, Record } from "effect"
 
 import type { RootPackage } from "./model.ts"
-import { platformPackageName, type Target, targets } from "./targets.ts"
+import { platformPackageName, targets } from "./targets.ts"
+import type { Target } from "./targets.ts"
 
 /** The package.json of `target`'s binary package: no `bin`, installable only where `target` runs. */
 export const platformManifest = (pkg: RootPackage, target: Target) => {

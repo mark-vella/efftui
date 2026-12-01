@@ -3,15 +3,14 @@ import { Array, Option, Schema, Struct } from "effect"
 import { DevToolsSchema } from "effect/devtools"
 
 import {
-  type Bucket,
   bucketLabel,
   compactFormatFor,
   formatCompactNumber,
-  type MetricView,
   RankBucket,
   rankBucket,
   toMetricViews
 } from "./metric-view.ts"
+import type { Bucket, MetricView } from "./metric-view.ts"
 
 const decodeWireLine = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.MetricsSnapshot))
@@ -330,7 +329,7 @@ describe("compact numbers", () => {
   test("a value reads plainly below a million, in K to T up to a quadrillion, and in scientific notation beyond", () => {
     expect(
       Array.map(
-        [0, 999.5, 1_500_000, 999_999_999_999_999, 1.7e308, 5e-5, 9.9999e-5, NaN, Infinity],
+        [0, 999.5, 1_500_000, 999_999_999_999_999, 1.7e308, 5e-5, 9.9999e-5, Number.NaN, Infinity],
         formatCompactNumber
       )
     ).toEqual(["0", "999.5", "1.5M", "1E15", "1.7E308", "5E-5", "0.0001", "NaN", "∞"])
@@ -424,15 +423,15 @@ describe("bucket labels", () => {
       [10.111, 10.112],
       [1 / 3, 2 / 3],
       [0.2, 0.30000000000000004],
-      [1234567.891, 1234567.892],
+      [1_234_567.891, 1_234_567.892],
       [-0.0001234567, 0.0001234567],
       [0.0000001234567, 0.0000001234568],
-      [123456789012345, 123456789012346],
+      [123_456_789_012_345, 123_456_789_012_346],
       [-5.55555555, -5.55555554]
     ]
 
     const escaping = Array.filter(pairs, ([lower, upper]) => {
-      const [shownLower = NaN, shownUpper = NaN] = boundsOf(
+      const [shownLower = Number.NaN, shownUpper = Number.NaN] = boundsOf(
         bucketLabel({ lower: Option.some(lower), upper: Option.some(upper) })
       )
 

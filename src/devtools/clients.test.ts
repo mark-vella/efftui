@@ -15,13 +15,15 @@ import {
   Stream
 } from "effect"
 import { constTrue } from "effect/Function"
-import { DevTools, type DevToolsSchema } from "effect/devtools"
+import { DevTools } from "effect/devtools"
+import type { DevToolsSchema } from "effect/devtools"
 import { Socket } from "effect/socket"
 
 import { demo } from "@efftui/demo/program.ts"
 import * as BunWebSocketServer from "./bun-websocket-server.ts"
 import { DevToolsClients } from "./clients.ts"
-import { ClientId, type ClientsView, SampleId, ServerStatus, Telemetry } from "./domain.ts"
+import { ClientId, SampleId, ServerStatus, Telemetry } from "./domain.ts"
+import type { ClientsView } from "./domain.ts"
 import { ClientNotConnected, ServerStartFailed } from "./error.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { spanJson, startedAt } from "@efftui/tracer/fixtures.ts"
@@ -355,7 +357,9 @@ describe("DevToolsClients", () => {
       expect(after.active).toEqual(Option.some(ClientId.make(2)))
       expect(unknown).toBeInstanceOf(ClientNotConnected)
 
-      if (unknown instanceof ClientNotConnected) expect(unknown.clientId).toBe(ClientId.make(99))
+      if (unknown instanceof ClientNotConnected) {
+        expect(unknown.clientId).toBe(ClientId.make(99))
+      }
     })
   )
 
@@ -427,7 +431,10 @@ describe("DevToolsClients", () => {
 
       expect(error).toBeInstanceOf(ServerStartFailed)
 
-      if (error instanceof ServerStartFailed) expect(error.port).toBe(port)
+      if (error instanceof ServerStartFailed) {
+        expect(error.port).toBe(port)
+      }
+
       expect(failedPort(status)).toEqual(Option.some(port))
     })
   )

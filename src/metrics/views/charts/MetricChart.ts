@@ -1,31 +1,27 @@
 import { Array, Data, DateTime, Duration, Number, Option, Order, String } from "effect"
 
+import { SeriesHistory } from "@efftui/metrics/history.ts"
+import type { ObservationsSample, Quantile, QuantilesSample, Sample } from "@efftui/metrics/history.ts"
 import {
-  type ObservationsSample,
-  type Quantile,
-  type QuantilesSample,
-  type Sample,
-  SeriesHistory
-} from "@efftui/metrics/history.ts"
-import {
-  type Bucket,
   bucketLabelIn,
   compactFormatFor,
   formatCompactNumber,
   formatNumber,
-  type MetricView,
   middleQuantileIndex,
-  type Notation,
   quantileLabel,
   RankBucket,
   rankBucket,
   RankQuantiles,
   roundedBoundsNote
 } from "@efftui/metrics/metric-view.ts"
+import type { Bucket, MetricView, Notation } from "@efftui/metrics/metric-view.ts"
 import { spanText, segmentsFit } from "@efftui/metrics/text.ts"
-import { type Ink, type Row, run } from "@efftui/metrics/Run.ts"
-import { barChart, type Bar, type BarLabels, wholeLabelsFit } from "./BarChart.ts"
-import { type ChartSize, lineChart } from "./LineChart.ts"
+import { run } from "@efftui/metrics/Run.ts"
+import type { Ink, Row } from "@efftui/metrics/Run.ts"
+import { barChart, wholeLabelsFit } from "./BarChart.ts"
+import type { Bar, BarLabels } from "./BarChart.ts"
+import { lineChart } from "./LineChart.ts"
+import type { ChartSize } from "./LineChart.ts"
 
 export type Point = {
   readonly at: DateTime.Utc
@@ -190,7 +186,9 @@ const byTime = Order.mapInput(DateTime.Order, (point: Point) => point.at)
 const agoText = (reference: Option.Option<DateTime.Utc>, newest: DateTime.Utc, at: DateTime.Utc) => {
   const from = Option.getOrElse(reference, () => newest)
 
-  if (DateTime.Equivalence(from, at)) return Option.isSome(reference) ? "last poll" : "newest"
+  if (DateTime.Equivalence(from, at)) {
+    return Option.isSome(reference) ? "last poll" : "newest"
+  }
 
   return `−${spanText(DateTime.distance(at, from))}`
 }
@@ -200,9 +198,13 @@ const axisLabels = (labelColumns: number, plotColumns: number, oldestColumn: num
   const start = Number.clamp(oldestColumn, { minimum: 0, maximum: Number.max(room - left.length - 1, 0) })
 
   const labels = () => {
-    if (room - start - left.length >= 1) return `${String.padEnd(room)(`${" ".repeat(start)}${left}`)}${right}`
+    if (room - start - left.length >= 1) {
+      return `${String.padEnd(room)(`${" ".repeat(start)}${left}`)}${right}`
+    }
 
-    if (room >= 0) return String.padStart(plotColumns)(right)
+    if (room >= 0) {
+      return String.padStart(plotColumns)(right)
+    }
 
     return left.length <= plotColumns ? left : ""
   }

@@ -13,7 +13,8 @@ import { SafeSpan, SafeText } from "@efftui/ui/SafeText.tsx"
 import { SplitPane } from "@efftui/ui/SplitPane.tsx"
 import { useTheme } from "@efftui/ui/use-theme.ts"
 import { timeline, timelinePaneAtom } from "./atoms.ts"
-import { durationCells, fitSummary, outcomeCells, type PaneRow, type TimelinePane as TimelinePaneView } from "./pane.ts"
+import { durationCells, fitSummary, outcomeCells } from "./pane.ts"
+import type { PaneRow, TimelinePane as TimelinePaneView } from "./pane.ts"
 import type { BarTone } from "./TimelineLayout.ts"
 
 const toneColors = (theme: Theme): Record<BarTone, string> => ({

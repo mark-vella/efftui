@@ -1,14 +1,8 @@
 import { SessionNotAdopted, SessionRequestFailed } from "@efftui/session/error.ts"
 import { Effect, Layer, Option, SubscriptionRef } from "effect"
 
-import {
-  DebugAuthority,
-  type DebuggerCommand,
-  LeaseHeld,
-  LeaseNotHeld,
-  type LeaseToken,
-  OutcomeUnknown
-} from "@efftui/debugger/DebugAuthority.ts"
+import { DebugAuthority, LeaseHeld, LeaseNotHeld, OutcomeUnknown } from "@efftui/debugger/DebugAuthority.ts"
+import type { DebuggerCommand, LeaseToken } from "@efftui/debugger/DebugAuthority.ts"
 import { LeaseHeader } from "@efftui/server/DebuggerApi.ts"
 import { ConsumerHeader } from "@efftui/server/Api.ts"
 import {

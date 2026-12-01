@@ -22,16 +22,15 @@ import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import {
   AttachmentGeneration,
   AuthorityId,
-  type Consumer,
   DebugAuthority,
   DebuggerChange,
   DebuggerState,
-  type DebuggerUpdate,
   DetachReason,
   LeaseGeneration,
   LeaseToken,
   PauseGeneration
 } from "@efftui/debugger/DebugAuthority.ts"
+import type { Consumer, DebuggerUpdate } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
 import { RemoteConnection, RemoteSession } from "@efftui/remote/RemoteSession.ts"
 import { SessionNotAdopted } from "@efftui/session/error.ts"
@@ -373,7 +372,9 @@ describe("foreign TUI claims in the rendered TUI", () => {
       try {
         const connected = await inScope(scope, SubscriptionRef.get(link.connection))
 
-        if (!RemoteConnection.$is("Connected")(connected)) throw new Error("the TUI is not connected")
+        if (!RemoteConnection.$is("Connected")(connected)) {
+          throw new Error("the TUI is not connected")
+        }
 
         const readOnly = new SessionNotAdopted({ port: 1, cwd: "/elsewhere", sessionCwd: "/long-directory" })
 

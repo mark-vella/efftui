@@ -1,6 +1,8 @@
-import { Array, HashSet, Option } from "effect"
+import type { HashSet } from "effect"
+import { Array, Option } from "effect"
 
-import { cellWidth, displayText, plural, tokenEllipsis, type DisplayText } from "@efftui/ui/display-text.ts"
+import { cellWidth, displayText, plural, tokenEllipsis } from "@efftui/ui/display-text.ts"
+import type { DisplayText } from "@efftui/ui/display-text.ts"
 import type { Expansion } from "@efftui/tracer/span-text.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 
@@ -13,7 +15,9 @@ export type TracerRow = {
 }
 
 const expansionOf = ({ hasChildren, isExpanded }: SpanTree.VisibleSpan): Expansion => {
-  if (!hasChildren) return "leaf"
+  if (!hasChildren) {
+    return "leaf"
+  }
 
   return isExpanded ? "expanded" : "collapsed"
 }

@@ -1,6 +1,7 @@
 import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
-import { Array, ConfigProvider, DateTime, Effect, FileSystem, Layer, Path, Schema, type Scope } from "effect"
+import { Array, ConfigProvider, DateTime, Effect, FileSystem, Layer, Path, Schema } from "effect"
+import type { Scope } from "effect"
 import { DevToolsSchema } from "effect/devtools"
 import { TestClock } from "effect/testing"
 

@@ -139,7 +139,9 @@ export const restoreParents = (tree: SpanTree): SpanTree => {
   const snapshot = Function.memoize((node: SpanNode): DevToolsSchema.ParentSpan => {
     const original = snapshotOf(node.source)
 
-    if (HashSet.has(visiting, node.spanId)) return original
+    if (HashSet.has(visiting, node.spanId)) {
+      return original
+    }
 
     visiting = HashSet.add(visiting, node.spanId)
 

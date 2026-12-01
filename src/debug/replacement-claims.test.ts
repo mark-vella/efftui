@@ -1,6 +1,7 @@
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor, type EffectActor } from "@xstate/effect"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
 import { Context, Deferred, Effect, Equal, Layer, Option, Stream, SubscriptionRef } from "effect"
 
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"

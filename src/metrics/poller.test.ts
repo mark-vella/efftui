@@ -1,4 +1,5 @@
 import { describe, expect } from "bun:test"
+import type { Predicate, Scope } from "effect"
 import {
   Array,
   DateTime,
@@ -9,12 +10,10 @@ import {
   Layer,
   Logger,
   Option,
-  Predicate,
   PubSub,
   Queue,
   Record,
   Ref,
-  Scope,
   Stream,
   SubscriptionRef
 } from "effect"
@@ -24,15 +23,18 @@ import { TestClock } from "effect/testing"
 
 import { demo } from "@efftui/demo/program.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
-import { ClientId, type ClientsView, type ObservedSnapshot, SampleId, ServerStatus } from "@efftui/devtools/domain.ts"
+import { ClientId, SampleId, ServerStatus } from "@efftui/devtools/domain.ts"
+import type { ClientsView, ObservedSnapshot } from "@efftui/devtools/domain.ts"
 import { it, testEffect } from "@efftui/testing/effect-test.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import { InvalidPollInterval } from "./error.ts"
 import { frameHistory, framePolledAt, frameViews, MetricsFrame, SelectionGeneration } from "./frame.ts"
-import { type MetricHistory, SeriesHistory } from "./history.ts"
+import { SeriesHistory } from "./history.ts"
+import type { MetricHistory } from "./history.ts"
 import type { MetricView } from "./metric-view.ts"
 import { InitialPollInterval, MetricsPoller, MetricsRequestTimeout, Refreshed } from "./poller.ts"
-import { type PolledMetrics, PollingStatus } from "./polling.ts"
+import { PollingStatus } from "./polling.ts"
+import type { PolledMetrics } from "./polling.ts"
 
 const tracerLogs = Logger.layer([Logger.tracerLogger])
 
@@ -439,10 +441,16 @@ describe("MetricsPoller", () => {
 
       expect(zero).toBeInstanceOf(InvalidPollInterval)
 
-      if (zero instanceof InvalidPollInterval) expect(Duration.toMillis(zero.interval)).toBe(0)
+      if (zero instanceof InvalidPollInterval) {
+        expect(Duration.toMillis(zero.interval)).toBe(0)
+      }
+
       expect(infinite).toBeInstanceOf(InvalidPollInterval)
 
-      if (infinite instanceof InvalidPollInterval) expect(Duration.toMillis(infinite.interval)).toBe(Infinity)
+      if (infinite instanceof InvalidPollInterval) {
+        expect(Duration.toMillis(infinite.interval)).toBe(Infinity)
+      }
+
       expect(Duration.toMillis(interval)).toBe(500)
     })
   )

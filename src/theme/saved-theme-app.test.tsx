@@ -1,7 +1,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { rgbToHex, RGBA } from "@opentui/core"
 import type { TestRendererSetup } from "@opentui/core/testing"
-import { ConfigProvider, Duration, FileSystem, Layer, Ref, type Scope } from "effect"
+import { ConfigProvider, Duration, FileSystem, Layer, Ref } from "effect"
+import type { Scope } from "effect"
 
 import { appLayer } from "@efftui/app/runtime.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"

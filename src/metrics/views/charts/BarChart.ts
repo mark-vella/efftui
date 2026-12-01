@@ -1,7 +1,8 @@
 import { Array, Number } from "effect"
 
 import { cellWidth, displayText, endEllipsis, padEndToCells, padStartToCells } from "@efftui/ui/display-text.ts"
-import { type Row, run } from "@efftui/metrics/Run.ts"
+import { run } from "@efftui/metrics/Run.ts"
+import type { Row } from "@efftui/metrics/Run.ts"
 
 export type Bar = {
   readonly label: string

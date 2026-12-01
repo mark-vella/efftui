@@ -27,11 +27,15 @@ const dep5 = [".reuse/dep5", "debian/copyright"]
 const machineReadableLicences = Effect.fnUntraced(function* (file: string, relative: string) {
   const fs = yield* FileSystem.FileSystem
 
-  if (!(yield* fs.exists(file))) return []
+  if (!(yield* fs.exists(file))) {
+    return []
+  }
 
   const text = yield* fs.readFileString(file)
 
-  if (!/^Format:.*copyright-format\/1\.0/.test(text)) return []
+  if (!/^Format:.*copyright-format\/1\.0/.test(text)) {
+    return []
+  }
 
   return Array.map(Array.fromIterable(text.matchAll(/^License:[ \t]*(\S.*)$/gm)), (field) => ({
     path: relative,

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { Array } from "effect"
 
-import { RemoteValue, type Variable } from "@efftui/debugger/EffectDebugger.ts"
+import { RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
+import type { Variable } from "@efftui/debugger/EffectDebugger.ts"
 import { variableNodes } from "./tree.ts"
 
 const variable = (name: string): Variable => ({ name, value: RemoteValue.Primitive({ display: `VALUE-${name}` }) })

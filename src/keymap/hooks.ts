@@ -1,24 +1,13 @@
 import type { KeyEvent, Renderable } from "@opentui/core"
-import {
-  stringifyKeyStroke,
-  type ActiveKey,
-  type CommandEntry,
-  type Keymap,
-  type KeyStringifyInput
-} from "@opentui/keymap"
-import { formatCommandBindings, formatKeySequence, type FormatKeySequenceOptions } from "@opentui/keymap/extras"
+import { stringifyKeyStroke } from "@opentui/keymap"
+import type { ActiveKey, CommandEntry, Keymap, KeyStringifyInput } from "@opentui/keymap"
+import { formatCommandBindings, formatKeySequence } from "@opentui/keymap/extras"
+import type { FormatKeySequenceOptions } from "@opentui/keymap/extras"
 import { useActiveKeys, useKeymap, usePendingSequence } from "@opentui/keymap/react"
 import { Array, Number, Option, Order, Record, Schema, String, Struct } from "effect"
 
-import {
-  Category,
-  COMMAND_NAMESPACE,
-  CommandMap,
-  Definitions,
-  LEADER,
-  type CommandId,
-  type LayerName
-} from "./keybind.ts"
+import { Category, COMMAND_NAMESPACE, CommandMap, Definitions, LEADER } from "./keybind.ts"
+import type { CommandId, LayerName } from "./keybind.ts"
 
 type AppKeymap = Keymap<Renderable, KeyEvent>
 

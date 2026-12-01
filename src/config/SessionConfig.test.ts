@@ -4,12 +4,13 @@ import { ConfigProvider, Effect, FileSystem, Layer, Option, Path } from "effect"
 
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
-import { SessionConfig, type SessionSettings } from "./SessionConfig.ts"
+import { SessionConfig } from "./SessionConfig.ts"
+import type { SessionSettings } from "./SessionConfig.ts"
 
 const it = testEffect(BunServices.layer)
 
 const defaults: SessionSettings = {
-  server: { host: "127.0.0.1", port: 34437, apiIdleTimeout: 120, cors: [] },
+  server: { host: "127.0.0.1", port: 34_437, apiIdleTimeout: 120, cors: [] },
   metrics: { pollInterval: 500 },
   debugger: { agentIdleTimeout: 180 }
 }

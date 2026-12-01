@@ -1,6 +1,5 @@
 import {
   Array,
-  type Config,
   Console,
   Context,
   Data,
@@ -11,12 +10,12 @@ import {
   Option,
   Order,
   Path,
-  type PlatformError,
   Random,
   Result,
   Schema,
   String
 } from "effect"
+import type { Config, PlatformError } from "effect"
 import { Digest } from "effect/crypto"
 import { Hex } from "effect/encoding"
 import { HttpClient } from "effect/http"
@@ -27,35 +26,41 @@ import {
   CommandFailed,
   DirtyWorktree,
   InvalidPackageJson,
-  type InvalidTag,
-  type LauncherNotSelfContained,
-  type NoticeInventoryMismatch,
   NotOnMain,
-  type RegistryUnavailable,
   SmokeFailed,
-  type StagedContentMismatch,
   StagedFileMissing,
   TagExists,
-  type TagMismatch,
   TagNotCreated,
   TarballMismatch,
-  type UnsupportedHost,
   VersionUnchanged
+} from "./error.ts"
+import type {
+  InvalidTag,
+  LauncherNotSelfContained,
+  NoticeInventoryMismatch,
+  RegistryUnavailable,
+  StagedContentMismatch,
+  TagMismatch,
+  UnsupportedHost
 } from "./error.ts"
 import { freePort } from "./free-port.ts"
 import type { CommandFailed as GitCommandFailed } from "./git/error.ts"
 import { BranchName, Git, TagName } from "./git/Git.ts"
 import type { AssetConflict, RequestFailed } from "./github/error.ts"
-import { type AssetOutcome, GitHub, type GitHubRelease } from "./github/GitHub.ts"
+import { GitHub } from "./github/GitHub.ts"
+import type { AssetOutcome, GitHubRelease } from "./github/GitHub.ts"
 import { Sha256 } from "./github/schema.ts"
 import { compileCommand } from "./compile.ts"
 import { archiveName, layoutOf } from "./layout.ts"
-import { distTag, parseRootPackage, readRootPackage, releaseOf, releaseTag, type Version } from "./model.ts"
+import { distTag, parseRootPackage, readRootPackage, releaseOf, releaseTag } from "./model.ts"
+import type { Version } from "./model.ts"
 import { adaptations, inventory } from "./notices/inventory.ts"
 import { notices } from "./notices/notices.ts"
 import { isPublished, packedManifest, publishTarball } from "./npm.ts"
-import { type Output, output, run, tail } from "./process.ts"
-import { currentHost, stage, type StagedTarget } from "./stage.ts"
+import { output, run, tail } from "./process.ts"
+import type { Output } from "./process.ts"
+import { currentHost, stage } from "./stage.ts"
+import type { StagedTarget } from "./stage.ts"
 import { serveStaged } from "./staged-registry.ts"
 import { platformPackageName, targets } from "./targets.ts"
 import { spawnInTerminal } from "./terminal.ts"
@@ -149,7 +154,9 @@ const make = Effect.fnUntraced(function* (root: string) {
     const pkg = yield* readRootPackage(layout.packageJson)
     const status = yield* git.status
 
-    if (!status.clean) return yield* new DirtyWorktree()
+    if (!status.clean) {
+      return yield* new DirtyWorktree()
+    }
 
     if (!Option.contains(status.branch, main)) {
       return yield* new NotOnMain({ branch: Option.getOrElse(status.branch, () => "a detached HEAD") })
@@ -165,7 +172,9 @@ const make = Effect.fnUntraced(function* (root: string) {
     const releaseCommitAtHead = Effect.gen(function* () {
       const subject = yield* git.headSubject
 
-      if (subject !== message) return yield* new VersionUnchanged({ version: input.version })
+      if (subject !== message) {
+        return yield* new VersionUnchanged({ version: input.version })
+      }
 
       return head
     })
@@ -185,9 +194,9 @@ const make = Effect.fnUntraced(function* (root: string) {
 
       const undoBump = fs.writeFileString(layout.packageJson, text).pipe(
         Effect.andThen(git.unstageFile("package.json")),
-        Effect.catch((undoFailure) =>
+        Effect.catch((error) =>
           Console.error(
-            `The commit failed and the package.json bump could not be undone (${undoFailure.message}); check git status before running release version again.`
+            `The commit failed and the package.json bump could not be undone (${error.message}); check git status before running release version again.`
           )
         )
       )
@@ -198,7 +207,9 @@ const make = Effect.fnUntraced(function* (root: string) {
     }).pipe(Effect.withSpan("Release.commitBump"))
 
     if (!done) {
-      if (Option.isSome(tagged)) return yield* new TagExists({ tag })
+      if (Option.isSome(tagged)) {
+        return yield* new TagExists({ tag })
+      }
 
       const commit = bumped ? yield* releaseCommitAtHead : yield* commitBump
 
@@ -210,10 +221,11 @@ const make = Effect.fnUntraced(function* (root: string) {
       )
     }
 
-    if (!input.push)
+    if (!input.push) {
       return yield* Console.log(
         `Push to publish: git push --atomic --no-follow-tags origin refs/heads/${main}:refs/heads/${main} refs/tags/${tag}:refs/tags/${tag}`
       )
+    }
 
     yield* git.push({ branch: main, tag })
     yield* Console.log(`Pushed ${main} and ${tag} to origin.`)
@@ -573,7 +585,9 @@ const make = Effect.fnUntraced(function* (root: string) {
           Effect.orElseSucceed(() => "an unreadable package.json")
         )
 
-        if (actual !== expected) return yield* new TarballMismatch({ file, expected, actual })
+        if (actual !== expected) {
+          return yield* new TarballMismatch({ file, expected, actual })
+        }
       }),
       { discard: true }
     )
@@ -583,7 +597,9 @@ const make = Effect.fnUntraced(function* (root: string) {
       Effect.fnUntraced(function* (candidate) {
         const alreadyPublished = yield* isPublished(candidate.name, release.version)
 
-        if (alreadyPublished && !input.dryRun) return PublishOutcome.AlreadyPublished({ name: candidate.name })
+        if (alreadyPublished && !input.dryRun) {
+          return PublishOutcome.AlreadyPublished({ name: candidate.name })
+        }
 
         const published = yield* publishTarball({
           tarball: candidate.tarball,
@@ -592,7 +608,9 @@ const make = Effect.fnUntraced(function* (root: string) {
           dryRun: input.dryRun
         })
 
-        if (input.dryRun) return PublishOutcome.DryRun({ name: candidate.name, alreadyPublished })
+        if (input.dryRun) {
+          return PublishOutcome.DryRun({ name: candidate.name, alreadyPublished })
+        }
 
         return published
           ? PublishOutcome.Published({ name: candidate.name })

@@ -341,7 +341,7 @@ describe("efftui CLI", () => {
 
         yield* reopened.printed("Server stopped")
         expect((yield* client.session.session({ query: {} })).info.id).toBe(record.id)
-        yield* typed("\x18ss").pipe(Stream.run(reopened.handle.stdin))
+        yield* typed("\u0018ss").pipe(Stream.run(reopened.handle.stdin))
         yield* reopened.printed("Server listening on port")
         expect((yield* client.session.session({ query: {} })).info.ingestStatus).toEqual(
           IngestStatus.cases.Listening.make({ port: record.port })
@@ -415,7 +415,7 @@ describe("efftui CLI", () => {
           const client = yield* clientOf(record)
 
           yield* tui.printed(mode === "read-only" ? "read-only" : "quit")
-          yield* typed("\x18sx").pipe(Stream.run(tui.handle.stdin))
+          yield* typed("\u0018sx").pipe(Stream.run(tui.handle.stdin))
 
           if (mode === "read-only") {
             yield* tui.printed(`The session on port ${record.port}`)

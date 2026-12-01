@@ -314,10 +314,10 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         const child = yield* Effect.fromNullishOr(currentFiber(fibers)?.children[0]).pipe(Effect.orDie)
         yield* session.interruptFiber(child)
         const remaining = (yield* session.fibers).map((fiber) => fiber.id)
-        const unknownFiber = yield* session.interruptFiber(FiberId.make(9_999)).pipe(Effect.flip)
+        const unknownFiber = yield* session.interruptFiber(FiberId.make(9999)).pipe(Effect.flip)
 
         expect(remaining).not.toContain(child)
-        expect(unknownFiber).toEqual(new FiberNotFound({ fiberId: FiberId.make(9_999) }))
+        expect(unknownFiber).toEqual(new FiberNotFound({ fiberId: FiberId.make(9999) }))
       }),
     debuggeeTestTimeout
   )

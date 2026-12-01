@@ -4,7 +4,8 @@ import { Array, Option, Order, String } from "effect"
 import { failedBetween, someParent, span, spanJson, startedAt, succeededBetween, ingestReported } from "./fixtures.ts"
 import * as SpanTree from "./SpanTree.ts"
 import * as DurationBuckets from "./DurationBuckets.ts"
-import { errorRate, operations, subtreeStats, type Operation } from "./OperationStats.ts"
+import { errorRate, operations, subtreeStats } from "./OperationStats.ts"
+import type { Operation } from "./OperationStats.ts"
 
 const treeOf = (messages: ReadonlyArray<SpanTree.Telemetry>) => Array.reduce(messages, SpanTree.empty, ingestReported)
 

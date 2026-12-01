@@ -8,6 +8,6 @@ test("a logged InvalidPollInterval names the interval", async () => {
   const line = await renderedError(new InvalidPollInterval({ interval: Duration.millis(-5) }))
 
   expect(line).toStartWith(
-    'level=ERROR message=failed cause="MetricsPoller.InvalidPollInterval: Metrics polling interval must be positive and finite; received -5ms\\n'
+    String.raw`level=ERROR message=failed cause="MetricsPoller.InvalidPollInterval: Metrics polling interval must be positive and finite; received -5ms\n`
   )
 })

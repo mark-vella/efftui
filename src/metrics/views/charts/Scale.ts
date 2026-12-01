@@ -67,9 +67,13 @@ export const roundAxis = (range: Range, steps: number): Axis => {
   const span = range.high - range.low
   const unwidened = { range, ticks: [range.low, range.high] }
 
-  if (!globalThis.Number.isFinite(span)) return unwidened
+  if (!globalThis.Number.isFinite(span)) {
+    return unwidened
+  }
 
-  if (span <= 0) return { range, ticks: [range.low] }
+  if (span <= 0) {
+    return { range, ticks: [range.low] }
+  }
 
   const mostIntervals = Number.max(Number.clamp(steps, { minimum: 1, maximum: 4 }), Math.floor(steps / 3))
 
