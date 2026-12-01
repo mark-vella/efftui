@@ -127,6 +127,8 @@ export default defineConfig({
     "react/no-unknown-property": "off",
     // tsconfig.json compiles JSX with the automatic runtime (jsx: react-jsx, jsxImportSource: @opentui/react), so React need not be in scope.
     "react/react-in-jsx-scope": "off",
+    // tsconfig.json's noImplicitReturns checks return paths with types; this rule counts the `return yield*` of an Effect that never succeeds, which effecttsgo/missing-return-yield-star requires and narrowing needs (src/remote/completeness.test.ts), as a returned value.
+    "typescript/consistent-return": "off",
     "typescript/consistent-type-definitions": ["error", "type"],
     // DevToolsSchema.Span and SpanEvent are plain-object types that share a name with their Schema (src/tracer/SpanTree.ts).
     "typescript/no-misused-spread": [
