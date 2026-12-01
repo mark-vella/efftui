@@ -114,7 +114,9 @@ describe("SessionExport", () => {
           "exports/2026-10-01T09:30:00.000Z-2.json",
           "exports/2026-10-01T09:30:00.000Z-3.json"
         ])
-        expect(Array.map(contents, (raw) => JSON.parse(raw).spans.length)).toEqual([0, 1, 1])
+        const decoded = yield* Effect.forEach(contents, (raw) => decodeSessionFile(raw))
+
+        expect(Array.map(decoded, (file) => file.spans.length)).toEqual([0, 1, 1])
       })
     )
   )

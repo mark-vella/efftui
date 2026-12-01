@@ -1,4 +1,5 @@
-import { SessionNotAdopted, SessionRequestFailed } from "@efftui/session/error.ts"
+import { isSessionNotAdopted, isSessionRequestFailed } from "@efftui/session/error.ts"
+import type { SessionRequestFailed } from "@efftui/session/error.ts"
 import { Effect, Layer, Option, SubscriptionRef } from "effect"
 
 import { DebugAuthority, LeaseHeld, LeaseNotHeld, OutcomeUnknown } from "@efftui/debugger/DebugAuthority.ts"
@@ -48,9 +49,9 @@ export const remoteDebugAuthority = Layer.effect(
           }),
           requested(`DebugAuthority.${name}`, timings.command),
           Effect.catchIf(
-            (failure: unknown): failure is SessionRequestFailed => failure instanceof SessionRequestFailed,
+            isSessionRequestFailed,
             (failure): Effect.Effect<never, SessionRequestFailed | OutcomeUnknown> =>
-              failure.reason === "Refused" || failure.reason instanceof SessionNotAdopted
+              failure.reason === "Refused" || isSessionNotAdopted(failure.reason)
                 ? Effect.fail(failure)
                 : Effect.fail(new OutcomeUnknown({ command: name, timeout: timings.command }))
           )

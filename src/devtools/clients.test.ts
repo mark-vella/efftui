@@ -11,6 +11,7 @@ import {
   Option,
   Order,
   Predicate,
+  Schema,
   Scope,
   Stream
 } from "effect"
@@ -30,6 +31,10 @@ import { spanJson, startedAt } from "@efftui/tracer/fixtures.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import { sendRawSpans } from "@efftui/testing/raw-client.ts"
+
+const isClientNotConnected = Schema.is(ClientNotConnected)
+
+const isServerStartFailed = Schema.is(ServerStartFailed)
 
 const it = testEffect(DevToolsClients.layer.pipe(Layer.provideMerge(Logger.layer([Logger.tracerLogger]))))
 
@@ -357,7 +362,7 @@ describe("DevToolsClients", () => {
       expect(after.active).toEqual(Option.some(ClientId.make(2)))
       expect(unknown).toBeInstanceOf(ClientNotConnected)
 
-      if (unknown instanceof ClientNotConnected) {
+      if (isClientNotConnected(unknown)) {
         expect(unknown.clientId).toBe(ClientId.make(99))
       }
     })
@@ -431,7 +436,7 @@ describe("DevToolsClients", () => {
 
       expect(error).toBeInstanceOf(ServerStartFailed)
 
-      if (error instanceof ServerStartFailed) {
+      if (isServerStartFailed(error)) {
         expect(error.port).toBe(port)
       }
 

@@ -124,7 +124,13 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
         return Effect.succeed(true)
       }
 
-      const errno = read.i32(libc.errnoLocation()!)
+      const errnoLocation = libc.errnoLocation()
+
+      if (errnoLocation === null) {
+        return Effect.die("libc returned no errno location")
+      }
+
+      const errno = read.i32(errnoLocation)
 
       return errno === libc.wouldBlock || errno === EINTR
         ? Effect.succeed(false)

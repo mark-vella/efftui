@@ -1,6 +1,6 @@
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
-import { Array, Duration, Effect, FileSystem, Layer, Option, Path, Queue, Stream } from "effect"
+import { Array, Duration, Effect, FileSystem, Layer, Option, Order, Path, Queue, Stream } from "effect"
 
 import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
@@ -221,7 +221,12 @@ describe("shared writes over HTTP", () => {
           const last = Array.findFirst(writes, (write) => write.revision === revision(3))
           const lastActive = Option.map(last, (write) => write.active)
 
-          expect(Array.map(writes, (write) => write.revision).toSorted()).toEqual([revision(2), revision(3)])
+          expect(
+            Array.sort(
+              Array.map(writes, (write) => write.revision),
+              Order.Number
+            )
+          ).toEqual([revision(2), revision(3)])
           expect([clients.active, Option.some(metrics.frame.selectionGeneration)]).toEqual([
             lastActive,
             Option.some(SelectionGeneration.make(3))

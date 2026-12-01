@@ -314,7 +314,11 @@ const PackageJson = Schema.Struct({
   author: Schema.optionalKey(Person)
 })
 
-const parsers = { json: JSON.parse, jsonc: Bun.JSONC.parse, toml: Toml.parse }
+const parsers = {
+  json: Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown)),
+  jsonc: Bun.JSONC.parse,
+  toml: Toml.parse
+}
 
 const decodeText = Effect.fnUntraced(function* <S extends Schema.Top>(
   schema: S & Schema.Decoder<S["Type"]>,
@@ -1065,7 +1069,7 @@ const sourcesOutside = Effect.fnUntraced(function* (
       "grep",
       "-o",
       "-E",
-      '#\\[path *= *"[^"]+"\\]',
+      globalThis.String.raw`#\[path *= *"[^"]+"\]`,
       "--",
       ...crates
     ]),

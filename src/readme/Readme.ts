@@ -87,8 +87,23 @@ const make = Effect.fnUntraced(function* (root: string) {
 
       yield* run(
         ChildProcess.make("ffmpeg", [
-          ...["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list],
-          ...["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv444p", "-r", "30", "-c:v", "libx264", "-crf", "12"],
+          "-y",
+          "-loglevel",
+          "error",
+          "-f",
+          "concat",
+          "-safe",
+          "0",
+          "-i",
+          list,
+          "-vf",
+          "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv444p",
+          "-r",
+          "30",
+          "-c:v",
+          "libx264",
+          "-crf",
+          "12",
           video
         ]),
         "ffmpeg video"
@@ -96,7 +111,11 @@ const make = Effect.fnUntraced(function* (root: string) {
 
       yield* run(
         ChildProcess.make("ffmpeg", [
-          ...["-y", "-loglevel", "error", "-i", video],
+          "-y",
+          "-loglevel",
+          "error",
+          "-i",
+          video,
           "-vf",
           `fps=10,scale=${gifWidth}:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none`,
           gif

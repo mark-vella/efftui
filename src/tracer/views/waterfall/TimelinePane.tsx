@@ -75,7 +75,7 @@ const NoSpans = () => {
   return (
     <box flexDirection="column" flexShrink={0}>
       <SafeText fg={theme.text}>No spans yet.</SafeText>
-      <SafeText fg={theme.textMuted}>Each trace's spans appear here as bars on its own time axis.</SafeText>
+      <SafeText fg={theme.textMuted}>{"Each trace's spans appear here as bars on its own time axis."}</SafeText>
     </box>
   )
 }

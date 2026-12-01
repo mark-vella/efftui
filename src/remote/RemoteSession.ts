@@ -145,19 +145,20 @@ type Transport =
   | OriginForbidden
   | Cause.TimeoutError
 
+const isRefused = Schema.is(Schema.Union([UnauthorizedError, OriginForbidden]))
+
 const isTransport = <E>(error: E): error is Extract<E, Transport> =>
   HttpClientError.isHttpClientError(error) ||
   Schema.isSchemaError(error) ||
   Cause.isTimeoutError(error) ||
-  error instanceof UnauthorizedError ||
-  error instanceof OriginForbidden
+  isRefused(error)
 
 const transportReason = (cause: Transport): SessionRequestFailed["reason"] => {
   if (Cause.isTimeoutError(cause)) {
     return "TimedOut"
   }
 
-  if (cause instanceof UnauthorizedError || cause instanceof OriginForbidden) {
+  if (isRefused(cause)) {
     return "Refused"
   }
 

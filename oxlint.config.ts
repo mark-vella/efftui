@@ -123,6 +123,11 @@ export default defineConfig({
     // A DOM attribute list: OpenTUI's intrinsic elements take renderable props such as flexDirection and fg.
     "react/no-unknown-property": "off",
     "typescript/consistent-type-definitions": ["error", "type"],
+    // DevToolsSchema.Span and SpanEvent are plain-object interfaces that share a name with their Schema (src/tracer/SpanTree.ts:136).
+    "typescript/no-misused-spread": [
+      "error",
+      { allow: [{ from: "package", name: ["Span", "SpanEvent"], package: "effect" }] }
+    ],
     // Data.TaggedEnum spells a variant with no fields as {} (src/session/SessionWrites.ts:26); empty interfaces stay errors.
     "typescript/no-empty-object-type": ["error", { allowObjectTypes: "always" }],
     // 68 sites, 56 of them test helpers inside a test body; more hand edits than this change takes on.
@@ -159,6 +164,11 @@ export default defineConfig({
       files: ["**/*.ts", "**/*.test.tsx"],
       excludeFiles: ["**/src/keymap/hooks.ts", "**/src/ui/use-theme.ts"],
       rules: { "react/rules-of-hooks": "off" }
+    },
+    {
+      // Bun 1.4.2 escapes non-ASCII in a String.raw template (`·` reads `\u00B7`), and these expected rows start with ·.
+      files: ["**/src/metrics/panes.test.ts", "**/src/metrics/views/charts/charts-app.test.tsx"],
+      rules: { "unicorn/prefer-string-raw": "off" }
     },
     {
       // These print what they measured: render tests their captured frames, the budget measure its report.

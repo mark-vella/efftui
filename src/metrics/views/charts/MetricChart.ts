@@ -1,4 +1,4 @@
-import { Array, Data, DateTime, Duration, Number, Option, Order, String } from "effect"
+import { Array, Data, DateTime, Duration, Number, Option, Order, pipe, String } from "effect"
 
 import { SeriesHistory } from "@efftui/metrics/history.ts"
 import type { ObservationsSample, Quantile, QuantilesSample, Sample } from "@efftui/metrics/history.ts"
@@ -39,8 +39,11 @@ const quotientAt = (at: DateTime.Utc, dividend: number, divisor: number): Readon
 
 /** The change per second between each two polls, leaving out polls at the same time and rates that are not finite. */
 export const ratesPerSecond = (samples: ReadonlyArray<Sample>): ReadonlyArray<Point> =>
-  Array.flatMap(Array.window(samples, 2), ([earlier, later]) =>
-    quotientAt(later.at, later.value - earlier.value, secondsBetween(earlier.at, later.at))
+  pipe(
+    Array.window(samples, 2),
+    Array.flatMap(([earlier, later]) =>
+      quotientAt(later.at, later.value - earlier.value, secondsBetween(earlier.at, later.at))
+    )
   )
 
 export const meanWithinRange = (values: Array.NonEmptyReadonlyArray<number>) =>
@@ -51,8 +54,9 @@ export const meanWithinRange = (values: Array.NonEmptyReadonlyArray<number>) =>
 
 /** The mean of the observations made between each two polls, leaving out polls with none and means that are not finite. */
 export const meansPerPoll = (samples: ReadonlyArray<ObservationsSample>): ReadonlyArray<Point> =>
-  Array.flatMap(Array.window(samples, 2), ([earlier, later]) =>
-    quotientAt(later.at, later.sum - earlier.sum, later.count - earlier.count)
+  pipe(
+    Array.window(samples, 2),
+    Array.flatMap(([earlier, later]) => quotientAt(later.at, later.sum - earlier.sum, later.count - earlier.count))
   )
 
 const quantilePoints = (samples: ReadonlyArray<QuantilesSample>, index: number): ReadonlyArray<Point> =>

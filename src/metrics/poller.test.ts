@@ -14,6 +14,7 @@ import {
   Queue,
   Record,
   Ref,
+  Schema,
   Stream,
   SubscriptionRef
 } from "effect"
@@ -35,6 +36,8 @@ import type { MetricView } from "./metric-view.ts"
 import { InitialPollInterval, MetricsPoller, MetricsRequestTimeout, Refreshed } from "./poller.ts"
 import { PollingStatus } from "./polling.ts"
 import type { PolledMetrics } from "./polling.ts"
+
+const isInvalidPollInterval = Schema.is(InvalidPollInterval)
 
 const tracerLogs = Logger.layer([Logger.tracerLogger])
 
@@ -441,13 +444,13 @@ describe("MetricsPoller", () => {
 
       expect(zero).toBeInstanceOf(InvalidPollInterval)
 
-      if (zero instanceof InvalidPollInterval) {
+      if (isInvalidPollInterval(zero)) {
         expect(Duration.toMillis(zero.interval)).toBe(0)
       }
 
       expect(infinite).toBeInstanceOf(InvalidPollInterval)
 
-      if (infinite instanceof InvalidPollInterval) {
+      if (isInvalidPollInterval(infinite)) {
         expect(Duration.toMillis(infinite.interval)).toBe(Infinity)
       }
 

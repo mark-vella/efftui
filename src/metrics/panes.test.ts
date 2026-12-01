@@ -251,8 +251,8 @@ describe("series that share an id in the Metrics Tree", () => {
     )
 
     expect(Array.map(treeRows(views, {}), (row) => rowText(treeLine(row, 60, treeNames(views, views, 60))))).toEqual([
-      String.raw`· C bell  route="/a\u{9}"                                  1`,
-      String.raw`· C bell  route="/a\u{7}"                                  1`,
+      '· C bell  route="/a\\u{9}"                                  1',
+      '· C bell  route="/a\\u{7}"                                  1',
       "· C same  route=/a common=foo                              1",
       '· C same  route="/a common=foo"                            1'
     ])

@@ -1851,7 +1851,11 @@ describe("tracer pane", () => {
   })
 
   test("a span name holding terminal escapes shows them as spaces in its row and in the reveal notice", async () => {
-    const { setup } = await startApp(140, 24, withSpans([span({ spanId: "bad", name: "app\\u001b[31mRED\\u0007" })]))
+    const { setup } = await startApp(
+      140,
+      24,
+      withSpans([span({ spanId: "bad", name: globalThis.String.raw`app\u001b[31mRED\u0007` })])
+    )
 
     await openTracer(setup)
     await frameWhere(setup, showing("[31mRED"))
@@ -2004,7 +2008,7 @@ describe("metrics pane", () => {
     await openMetricsPane(setup)
     await frameWhere(setup, showing("http.requests"))
 
-    expect(metricRow(setup, "http.requests")).toMatch(/^· C http\.requests  method=GET +5 req$/)
+    expect(metricRow(setup, "http.requests")).toMatch(/^· C http\.requests {2}method=GET +5 req$/)
   })
 
   test("enter expands the histogram into its count, sum, min, max and buckets, and h folds it again", async () => {
@@ -2384,7 +2388,7 @@ describe("debug surfaces", () => {
       "demo/Inventory",
       "A service in the paused fiber's context."
     ])
-    expect(detailsOf(setup, "Selected service")[5]).toMatch(/^Fiber  Fiber#\d+ \(current\)$/)
+    expect(detailsOf(setup, "Selected service")[5]).toMatch(/^Fiber {2}Fiber#\d+ \(current\)$/)
 
     await showSurface(setup, "s")
     await debuggeeFrameWhere(setup, showingRow("demo.restock  debuggee.ts:"))
@@ -2475,7 +2479,7 @@ describe("debug surfaces", () => {
     await press(setup, "RETURN")
     await debuggeeFrameWhere(setup, showingRow("Interrupted  false"))
 
-    const heartbeat = Array.findFirst(debugRows(setup), (row) => /^ {2}▸ Fiber#\d+  demo\.heartbeat$/.test(row)).pipe(
+    const heartbeat = Array.findFirst(debugRows(setup), (row) => /^ {2}▸ Fiber#\d+ {2}demo\.heartbeat$/.test(row)).pipe(
       Option.map((row) => row.trim().replace("▸ ", "").replace("  demo.heartbeat", "")),
       Option.getOrElse(() => "no child fiber")
     )

@@ -809,8 +809,8 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
           (line) => line.trim().replace(/ {2,}1$/, "")
         )
       ).toEqual([
-        String.raw`· C bell  route="/a\u{9}"`,
-        String.raw`· C bell  route="/a\u{7}"`,
+        '· C bell  route="/a\\u{9}"',
+        '· C bell  route="/a\\u{7}"',
         "· C same  route=/a common=foo",
         '· C same  route="/a common=foo"'
       ])

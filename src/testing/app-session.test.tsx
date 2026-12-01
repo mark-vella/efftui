@@ -17,10 +17,7 @@ describe("frameShowing", () => {
       try {
         const setup = await startSession(emptyCensusApp)
 
-        const failure = await frameShowing(setup, "never drawn", Duration.millis(300)).then(
-          () => "shown",
-          (error: Error) => error.message
-        )
+        const failure = await frameShowing(setup, "never drawn", Duration.millis(300)).then(() => "shown", String)
 
         expect(failure).toContain('Expected to contain: "never drawn"')
 

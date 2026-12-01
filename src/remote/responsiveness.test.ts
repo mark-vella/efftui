@@ -396,7 +396,7 @@ const busyDelays = Effect.fnUntraced(function* (shown: (spanId: string) => Effec
     yield* withinReal(
       Effect.map(
         Effect.forEach(pending, ({ spanId }) => shown(spanId)),
-        Array.every((shown: boolean) => shown)
+        Array.every(Boolean)
       ),
       realWaitPerBusyStep
     )
