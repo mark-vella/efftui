@@ -79,13 +79,7 @@ export type BreakpointsContext = typeof BreakpointsContext.Type
 const locateDefect = (context: BreakpointsContext) =>
   Result.fromOption(defectLocation(context), () => "The pause has no defect location")
 
-export const defectCheck = ({
-  context,
-  value
-}: {
-  readonly context: BreakpointsContext
-  readonly value: PanelState
-}) =>
+export const defectCheck = ({ context, value }: { readonly context: BreakpointsContext; readonly value: PanelState }) =>
   phaseOf(value) === "unavailable" || (Option.isNone(context.reveal) && Option.isSome(context.problem))
     ? DefectCheck.cases.Failed.make({ problem: problemText(context.problem) })
     : Option.match(context.reveal, {

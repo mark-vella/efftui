@@ -50,21 +50,21 @@
         "@opentui/core": "0.5.14",
         "@opentui/keymap": "0.5.14",
         "@opentui/react": "0.5.14",
-        "@types/node": "26.6.3",
+        "@types/node": "26.6.11",
         "@xstate/effect": "0.1.0-alpha.4",
         "effect": "4.0.0-rc.118",
-        "react": "19.3.0",
+        "react": "19.3.1",
         "xstate": "6.0.0-alpha.63"
       },
       "development": {
-        "@effect/tsgo": "0.47.1",
-        "@oxlint/plugins": "1.86.0",
-        "@types/bun": "1.4.2",
-        "@types/react": "19.3.0",
-        "oxfmt": "0.71.0",
-        "oxlint": "1.86.0",
-        "oxlint-tsgolint": "7.0.2003",
-        "simple-git": "4.0.2",
+        "@effect/tsgo": "0.74.1",
+        "@oxlint/plugins": "1.95.0",
+        "@types/bun": "1.4.5",
+        "@types/react": "19.3.3",
+        "oxfmt": "0.81.0",
+        "oxlint": "1.95.0",
+        "oxlint-tsgolint": "7.0.2009",
+        "simple-git": "4.1.0",
         "typescript": "7.0.2"
       }
     }

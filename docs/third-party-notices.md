@@ -105,7 +105,7 @@ darwin-arm64 and linux-arm64 entries are inferred (see Unresolved).
 | @opentui/core-darwin-arm64                                      | 0.5.14           | MIT     | darwin-arm64 | inferred; `libopentui.dylib`                                |
 | xstate                                                          | 6.0.0-alpha.63   | MIT     | all          |                                                             |
 | @xstate/effect                                                  | 0.1.0-alpha.4    | MIT     | all          | patched by `patches/@xstate%2Feffect@0.1.0-alpha.4.patch`   |
-| react                                                           | 19.3.0           | MIT     | all          | development builds ship; their `@license React` headers     |
+| react                                                           | 19.3.1           | MIT     | all          | development builds ship; their `@license React` headers     |
 | react-reconciler                                                | 0.33.0           | MIT     | all          | as above                                                    |
 | scheduler                                                       | 0.27.0           | MIT     | all          | as above                                                    |
 | react-devtools-core                                             | 7.0.1            | MIT     | all          | ships no LICENSE file; components below                     |

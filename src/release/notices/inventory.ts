@@ -492,7 +492,7 @@ export const inventory: ReadonlyArray<Package> = [
   }),
   npm({
     name: "react",
-    version: "19.3.0",
+    version: "19.3.1",
     license: "MIT",
     copyright: meta,
     source: "https://github.com/facebook/react",
