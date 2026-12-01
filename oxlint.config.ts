@@ -117,18 +117,18 @@ export default defineConfig({
     "efftui/no-private-config-provider-in-tests": "error",
     "efftui/tagged-error-message": "error",
     "efftui/view-boundaries": "error",
-    // Modules are imported as namespaces (SpanTree.make), the shape anti-slop-effect/no-service-constructor-imports asks for.
+    // Local modules are imported as namespaces (import * as SpanTree), the way effect exposes its own modules.
     "import-x/no-namespace": "off",
     "no-nested-ternary": "error",
     // A DOM attribute list: OpenTUI's intrinsic elements take renderable props such as flexDirection and fg.
     "react/no-unknown-property": "off",
     "typescript/consistent-type-definitions": ["error", "type"],
-    // DevToolsSchema.Span and SpanEvent are plain-object interfaces that share a name with their Schema (src/tracer/SpanTree.ts:136).
+    // DevToolsSchema.Span and SpanEvent are plain-object types that share a name with their Schema (src/tracer/SpanTree.ts:136).
     "typescript/no-misused-spread": [
       "error",
       { allow: [{ from: "package", name: ["Span", "SpanEvent"], package: "effect" }] }
     ],
-    // Data.TaggedEnum spells a variant with no fields as {} (src/session/SessionWrites.ts:26); empty interfaces stay errors.
+    // Data.TaggedEnum spells a variant with no fields as {} (src/session/SessionWrites.ts:31); empty interfaces stay errors.
     "typescript/no-empty-object-type": ["error", { allowObjectTypes: "always" }],
     // The capture-fixed-inputs-in-local-helpers trait keeps a helper inside the one operation that uses it; this rule hoists it.
     "unicorn/consistent-function-scoping": "off",

@@ -76,8 +76,6 @@
     "plugins": [
       {
         "name": "@effect/language-service",
-        // Effect diagnostics are reported by Oxlint (see oxlint.config.ts) to
-        // avoid duplicate errors between the LSP and the linter.
         "diagnostics": false,
         // effectFnOpportunity only reports when an enabled quickfix variant
         // applies. "untraced" applies to functions whose body is Effect.gen,

@@ -23,7 +23,7 @@ describe("ViewWindow.make", () => {
   test("a plain range becomes a window only through a window constructor", () => {
     const plain = { start: 1_500_000n, end: 1_500_000n }
 
-    // @ts-expect-error -- a plain range is not a ViewWindow
+    // @ts-expect-error -- a plain range is not a TimeWindow
     void (() => ViewWindow.zoom(plain, bounds, zoomIn, 1_500_000n))
 
     expect(ViewWindow.clamp(plain, bounds)).toEqual(windowOf(1_500_000n, 1_501_000n))
