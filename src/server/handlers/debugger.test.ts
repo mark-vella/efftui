@@ -32,6 +32,7 @@ import {
 } from "@efftui/debugger/domain.ts"
 import type { AuthorityId, Consumer, DebuggerUpdate, LeaseToken } from "@efftui/debugger/domain.ts"
 import {
+  CurrentFiberHookTaken,
   DebuggeeState,
   DebuggerAlreadyAttached,
   FiberNotFound,
@@ -41,7 +42,7 @@ import {
 } from "@efftui/debugger/EffectDebugger.ts"
 import type { DebugSession, FiberId } from "@efftui/debugger/EffectDebugger.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
-import { InspectorDisconnected, InspectorError, InspectorTimedOut } from "@efftui/debugger/InspectorClient.ts"
+import * as InspectorClient from "@efftui/debugger/InspectorClient.ts"
 import type { SessionEvent } from "@efftui/server/Api.ts"
 import { AttachView, ConsumerHeader, LeaseHeader, LeaseView } from "@efftui/server/DebuggerApi.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -105,8 +106,8 @@ const releasedByTui = new RegExp(
   `^\\{"_tag":"LeaseNotHeld","lease":\\{"holder":\\{"kind":"tui","name":"efftui"\\},"reason":\\{"_tag":"HolderReleased"\\},${at}\\}\\}$`
 )
 
-const disconnected = new InspectorError({
-  reason: new InspectorDisconnected({ method: "Runtime.getProperties", cause: Option.none() })
+const disconnected = new InspectorClient.InspectorError({
+  reason: new InspectorClient.InspectorDisconnected({ method: "Runtime.getProperties", cause: Option.none() })
 })
 
 const fakeSession = Effect.fnUntraced(function* (overrides: Partial<DebugSession> = {}) {
@@ -491,6 +492,9 @@ describe("debugger failures over HTTP", () => {
   )
 })
 
+const inspectorFailure = (reason: InspectorClient.InspectorError["reason"]) =>
+  new InspectorClient.InspectorError({ reason })
+
 const refusedAttaches = [
   {
     name: "an attach another Effect instrumentation refuses",
@@ -499,6 +503,20 @@ const refusedAttaches = [
     }),
     status: 409,
     body: '{"_tag":"InstrumentationConflict","reason":{"_tag":"ForeignInstrumentation","owner":"vscode","version":null}}'
+  },
+  {
+    name: "an attach an Effect instrumentation of unknown owner and known version refuses",
+    failure: new InstrumentationConflict({
+      reason: new ForeignInstrumentation({ owner: Option.none(), version: Option.some(3) })
+    }),
+    status: 409,
+    body: '{"_tag":"InstrumentationConflict","reason":{"_tag":"ForeignInstrumentation","owner":null,"version":3}}'
+  },
+  {
+    name: "an attach another tool's current-fiber hook refuses",
+    failure: new InstrumentationConflict({ reason: new CurrentFiberHookTaken() }),
+    status: 409,
+    body: '{"_tag":"InstrumentationConflict","reason":{"_tag":"CurrentFiberHookTaken"}}'
   },
   {
     name: "an attach Bun refuses for a second debugger",
@@ -511,6 +529,133 @@ const refusedAttaches = [
     failure: new InstrumentationFailed({ operation: "install", detail: "ReferenceError: x" }),
     status: 502,
     body: '{"_tag":"InstrumentationFailed","operation":"install","detail":"ReferenceError: x"}'
+  },
+  {
+    name: "an attach whose connect fails with a cause",
+    failure: inspectorFailure(
+      new InspectorClient.InspectorConnectFailed({ url: "ws://127.0.0.1:9229/fake", cause: new Error("ECONNREFUSED") })
+    ),
+    status: 502,
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorConnectFailed","url":"ws://127.0.0.1:9229/fake"}}'
+  },
+  {
+    name: "an attach the debuggee disconnects during",
+    failure: inspectorFailure(
+      new InspectorClient.InspectorDisconnected({ method: "Runtime.enable", cause: Option.none() })
+    ),
+    status: 502,
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorDisconnected","method":"Runtime.enable"}}'
+  },
+  {
+    name: "an attach whose command the inspector refuses",
+    failure: inspectorFailure(
+      new InspectorClient.InspectorCommandFailed({
+        method: "Runtime.evaluate",
+        code: Option.some(-32_000),
+        detail: Option.some("Execution context was destroyed")
+      })
+    ),
+    status: 502,
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorCommandFailed","method":"Runtime.evaluate","code":-32000,"detail":"Execution context was destroyed"}}'
+  },
+  {
+    name: "an attach whose command the inspector refuses without a code or a reason",
+    failure: inspectorFailure(
+      new InspectorClient.InspectorCommandFailed({
+        method: "Runtime.evaluate",
+        code: Option.none(),
+        detail: Option.none()
+      })
+    ),
+    status: 502,
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorCommandFailed","method":"Runtime.evaluate","code":null,"detail":null}}'
+  },
+  {
+    name: "an attach whose command the inspector never answers",
+    failure: inspectorFailure(
+      new InspectorClient.InspectorTimedOut({ method: "Runtime.enable", timeout: Duration.seconds(10) })
+    ),
+    status: 502,
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorTimedOut","method":"Runtime.enable","timeout":{"_tag":"Millis","value":10000}}}'
+  },
+  {
+    name: "an attach to a debuggee that never answers",
+    failure: inspectorFailure(
+      new InspectorClient.InspectorUnresponsive({ url: "ws://127.0.0.1:9229/fake", timeout: Duration.seconds(5) })
+    ),
+    status: 502,
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorUnresponsive","url":"ws://127.0.0.1:9229/fake","timeout":{"_tag":"Millis","value":5000}}}'
+  },
+  {
+    name: "an attach whose reply cannot be read",
+    failure: inspectorFailure(
+      new InspectorClient.InspectorResponseInvalid({ method: "Runtime.evaluate", cause: new Error("unexpected token") })
+    ),
+    status: 502,
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorResponseInvalid","method":"Runtime.evaluate"}}'
+  }
+] as const
+
+const refusedReads = [
+  {
+    name: "a context read whose instrumentation fails",
+    session: { context: Effect.fail(new InstrumentationFailed({ operation: "context", detail: "TypeError: y" })) },
+    path: () => "/api/debugger/context",
+    status: 502,
+    body: '{"_tag":"InstrumentationFailed","operation":"context","detail":"TypeError: y"}'
+  },
+  {
+    name: "a span stack read the inspector never answers",
+    session: {
+      spanStack: Effect.fail(
+        inspectorFailure(
+          new InspectorClient.InspectorTimedOut({ method: "Runtime.callFunctionOn", timeout: Duration.seconds(10) })
+        )
+      )
+    },
+    path: () => "/api/debugger/span-stack",
+    status: 502,
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorTimedOut","method":"Runtime.callFunctionOn","timeout":{"_tag":"Millis","value":10000}}}'
+  },
+  {
+    name: "a fibers read the inspector refuses",
+    session: {
+      fibers: Effect.fail(
+        inspectorFailure(
+          new InspectorClient.InspectorCommandFailed({
+            method: "Runtime.callFunctionOn",
+            code: Option.some(-32_000),
+            detail: Option.none()
+          })
+        )
+      )
+    },
+    path: () => "/api/debugger/fibers",
+    status: 502,
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorCommandFailed","method":"Runtime.callFunctionOn","code":-32000,"detail":null}}'
+  },
+  {
+    name: "a reveal read whose instrumentation fails",
+    session: {
+      takePauseReveal: Effect.fail(new InstrumentationFailed({ operation: "reveal", detail: "TypeError: z" }))
+    },
+    path: () => "/api/debugger/reveal",
+    status: 502,
+    body: '{"_tag":"InstrumentationFailed","operation":"reveal","detail":"TypeError: z"}'
+  },
+  {
+    name: "an object read whose reply cannot be read",
+    session: {
+      children: () =>
+        Effect.fail(
+          inspectorFailure(
+            new InspectorClient.InspectorResponseInvalid({ method: "Runtime.getProperties", cause: "bad" })
+          )
+        )
+    },
+    path: (pauseGeneration: PauseGeneration) => `/api/debugger/objects/object-1?pauseGeneration=${pauseGeneration}`,
+    status: 502,
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorResponseInvalid","method":"Runtime.getProperties"}}'
   }
 ] as const
 
@@ -518,7 +663,9 @@ const refusedCommands = [
   {
     name: "an interrupt of a fiber that has ended",
     session: { interruptFiber: (fiberId: FiberId) => Effect.fail(new FiberNotFound({ fiberId })) },
+    method: "POST",
     path: "/api/debugger/fibers/77/interrupt",
+    payload: {},
     status: 404,
     body: '{"_tag":"FiberNotFound","fiberId":77}'
   },
@@ -526,14 +673,83 @@ const refusedCommands = [
     name: "a pause the inspector never answers",
     session: {
       pause: Effect.fail(
-        new InspectorError({
-          reason: new InspectorTimedOut({ method: "Debugger.pause", timeout: Duration.seconds(10) })
+        new InspectorClient.InspectorError({
+          reason: new InspectorClient.InspectorTimedOut({ method: "Debugger.pause", timeout: Duration.seconds(10) })
         })
       )
     },
+    method: "POST",
     path: "/api/debugger/pause",
+    payload: {},
     status: 504,
     body: '{"_tag":"OutcomeUnknown","command":"pause","timeout":{"_tag":"Millis","value":10000}}'
+  },
+  {
+    name: "a pause the debuggee disconnects during",
+    session: { pause: Effect.fail(disconnected) },
+    method: "POST",
+    path: "/api/debugger/pause",
+    payload: {},
+    status: 502,
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorDisconnected","method":"Runtime.getProperties"}}'
+  },
+  {
+    name: "a resume to a debuggee that never answers",
+    session: {
+      resume: Effect.fail(
+        inspectorFailure(
+          new InspectorClient.InspectorUnresponsive({ url: "ws://127.0.0.1:9229/fake", timeout: Duration.seconds(5) })
+        )
+      )
+    },
+    method: "POST",
+    path: "/api/debugger/resume",
+    payload: {},
+    status: 502,
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorUnresponsive","url":"ws://127.0.0.1:9229/fake","timeout":{"_tag":"Millis","value":5000}}}'
+  },
+  {
+    name: "an interrupt whose instrumentation fails",
+    session: {
+      interruptFiber: () => Effect.fail(new InstrumentationFailed({ operation: "interrupt", detail: "TypeError: w" }))
+    },
+    method: "POST",
+    path: "/api/debugger/fibers/77/interrupt",
+    payload: {},
+    status: 502,
+    body: '{"_tag":"InstrumentationFailed","operation":"interrupt","detail":"TypeError: w"}'
+  },
+  {
+    name: "a pause-on-defects change whose instrumentation fails",
+    session: {
+      setPauseOnDefects: () =>
+        Effect.fail(new InstrumentationFailed({ operation: "setPauseOnDefects", detail: "TypeError: v" }))
+    },
+    method: "PUT",
+    path: "/api/debugger/pause-on-defects",
+    payload: { enabled: true },
+    status: 502,
+    body: '{"_tag":"InstrumentationFailed","operation":"setPauseOnDefects","detail":"TypeError: v"}'
+  },
+  {
+    name: "a pause-on-defects change the inspector refuses",
+    session: {
+      setPauseOnDefects: () =>
+        Effect.fail(
+          inspectorFailure(
+            new InspectorClient.InspectorCommandFailed({
+              method: "Runtime.evaluate",
+              code: Option.none(),
+              detail: Option.some("no")
+            })
+          )
+        )
+    },
+    method: "PUT",
+    path: "/api/debugger/pause-on-defects",
+    payload: { enabled: true },
+    status: 502,
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorCommandFailed","method":"Runtime.evaluate","code":null,"detail":"no"}}'
   }
 ] as const
 
@@ -550,6 +766,33 @@ describe("debugger failures over HTTP, as typed bodies", () => {
         }),
         { authority: authorityOver(Effect.fail(refusal.failure)) }
       )
+    )
+  }
+
+  for (const refusal of refusedReads) {
+    it.live(`${refusal.name} answers ${refusal.status}`, () =>
+      Effect.gen(function* () {
+        const { session, states } = yield* fakeSession(refusal.session)
+
+        yield* inSession(
+          Effect.gen(function* () {
+            const client = yield* apiClient
+
+            const { leaseToken } = yield* client.debugger.attach({
+              headers: {},
+              payload: { url: "ws://127.0.0.1:9229/fake", consumer: tui }
+            })
+
+            yield* Queue.offer(states, pausedAtStatement)
+            const paused = yield* updateWhere(isPaused)
+
+            const refused = yield* send("GET", refusal.path(paused.status.pauseGeneration), { lease: leaseToken })
+
+            expect(refused).toEqual({ status: refusal.status, body: refusal.body })
+          }),
+          { authority: authorityOver(Effect.succeed(session)) }
+        )
+      })
     )
   }
 
@@ -570,11 +813,12 @@ describe("debugger failures over HTTP, as typed bodies", () => {
             yield* Queue.offer(states, pausedAtStatement)
             const paused = yield* updateWhere(isPaused)
 
-            const refused = yield* send("POST", refusal.path, {
+            const refused = yield* send(refusal.method, refusal.path, {
               lease: leaseToken,
               json: {
                 attachmentGeneration: paused.status.attachmentGeneration,
-                pauseGeneration: paused.status.pauseGeneration
+                pauseGeneration: paused.status.pauseGeneration,
+                ...refusal.payload
               }
             })
 
