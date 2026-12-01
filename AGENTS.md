@@ -165,7 +165,7 @@ Rules:
   `src/demo/debuggee.ts`, `src/testing/run-fixture.ts`) keep relative imports
   and import nothing local except `run-fixture.ts`, because node ignores
   tsconfig `paths`. Add a new node-run program to the node override in
-  `.oxlintrc.json`, which rejects `@efftui/` there.
+  `oxlint.config.ts`, which rejects `@efftui/` there.
 - A section (`clients`, `tracer`, `metrics`, `debug`) owns its domain facts at
   `src/<section>/`, lists its surfaces' views in `<section>/routes.ts`, and
   keeps each view at `<section>/views/<view>/` with that view's own machine.
@@ -403,7 +403,7 @@ why.
 A raw timer escapes `TestClock`, so the virtual checks cannot see its delay or poll. `efftui/no-raw-timers` rejects one
 in `src/` outside tests and `src/testing`: `setTimeout` or `setInterval` bare or through `globalThis` or `global`, any
 value import of `timers`, `node:timers` or their `/promises` modules, and `Bun.sleep` or `sleep` imported from `bun`.
-`tools/oxlint/raw-timers.json` enables the rule, `.oxlintrc.json` extends that file, and the perf job runs it alone
+`tools/oxlint/raw-timers.json` enables the rule, `oxlint.config.ts` spreads its rules, and the perf job runs it alone
 with `bun run lint:timers`, so unrelated lint findings never fail that job. The rule rejects the forms a contributor
 would plausibly write and never rejects erased TypeScript (types, type-only imports and exports, `declare` and
 declaration files), though a `declare` never hides a runtime call. Aliases such as `const g = globalThis`, computed

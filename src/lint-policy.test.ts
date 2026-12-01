@@ -22,7 +22,7 @@ const OxlintReport = Schema.fromJsonString(
 
 const lint = Effect.fnUntraced(function* (
   files: Record.ReadonlyRecord<string, string>,
-  config = ".oxlintrc.json",
+  config = "oxlint.config.ts",
   flags: ReadonlyArray<string> = []
 ) {
   const fs = yield* FileSystem.FileSystem
@@ -165,12 +165,19 @@ const labelOf = (entry: RestrictedEntry) =>
   entry.importNames === undefined ? targetOf(entry) : `${targetOf(entry)} { ${entry.importNames.join(", ")} }`
 
 const restrictedRuleOverrides = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const repoRoot = path.resolve(import.meta.dirname, "..")
 
-  const config = yield* fs
-    .readFileString(path.resolve(import.meta.dirname, "..", ".oxlintrc.json"))
-    .pipe(Effect.flatMap(Schema.decodeEffect(OxlintConfig)))
+  const oxlint = yield* spawner.spawn(
+    ChildProcess.make(path.join(repoRoot, "node_modules", ".bin", "oxlint"), ["--print-config"], { cwd: repoRoot })
+  )
+
+  const config = yield* oxlint.stdout.pipe(
+    Stream.decodeText(),
+    Stream.mkString,
+    Effect.flatMap(Schema.decodeEffect(OxlintConfig))
+  )
 
   const redefinitions = config.overrides.flatMap(({ files, rules }) =>
     Record.toEntries(rules)
@@ -189,7 +196,7 @@ const restrictedRuleOverrides = Effect.gen(function* () {
       adds: Array.difference(redefined, base).map(labelOf)
     }
   })
-})
+}).pipe(Effect.scoped)
 
 const effectGenWrappers = `import { Context, Effect, Layer } from "effect"
 

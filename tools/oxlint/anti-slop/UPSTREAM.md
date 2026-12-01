@@ -11,7 +11,7 @@ Installed paths:
 - Opt-in Effect plugin entry point: `tools/oxlint/anti-slop/effect/index.ts` (plugin name `anti-slop-effect`).
 - Vendored readability rule: `tools/oxlint/anti-slop/vendor/eslint-stylistic/` (see its own `UPSTREAM.md`).
 
-Registered in `.oxlintrc.json` under `jsPlugins` and `rules`. The Effect group is enabled because this repository depends directly on `effect` (`package.json`).
+Registered in `oxlint.config.ts` under `jsPlugins` and `rules`. The Effect group is enabled because this repository depends directly on `effect` (`package.json`).
 
 ## Intentional deviations
 
