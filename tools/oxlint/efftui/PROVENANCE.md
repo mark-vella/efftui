@@ -1,8 +1,8 @@
 # Lint rules for recurring review findings
 
 Each rule below replaces a correction that recurred in review. Fixture pairs live in `src/lint-policy.test.ts` and run
-the real `oxlint` binary with the checked-in `oxlint.config.ts`, allowing the preset rules that the deliberately unsafe
-fixtures break (`presetRulesTheFixturesBreak`). Scope is `src/` (the `lint` script).
+the real `oxlint` binary with the checked-in `oxlint.config.ts`, allowing the preset and category rules that the
+deliberately unsafe fixtures break (`presetRulesTheFixturesBreak`). Scope is `src/` (the `lint` script).
 
 | Rule | Source | Recurring finding | Evidence kind and known gaps |
 | --- | --- | --- | --- |
