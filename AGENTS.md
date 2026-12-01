@@ -200,8 +200,12 @@ typecheck`, `bun run lint`, and `bun run fmt:check`.
 
 ## Learning Effect, XState, React, and OpenTUI
 
-This repository uses Effect v4 (`effect@4.0.0-rc.118`). Read the vendored
-sources, never `node_modules`:
+This repository uses Effect v4 (`effect@4.1.7`). Read the vendored sources,
+never `node_modules` (note: until the owner refreshes `repos/effect`,
+`repos/opentui`, and `repos/xstate`, those snapshots predate `effect@4.1.7`,
+`@opentui/*@0.9.12`, `xstate@6.0.0-beta.7`, and `@xstate/effect@1.0.0-beta.3`,
+so verify changed APIs against `opensrc` or the installed `.d.ts` files when
+they differ):
 
 - Before writing any Effect code, read `repos/effect/LLMS.md` **completely** and
   follow the links in the file when required.
