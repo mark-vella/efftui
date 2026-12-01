@@ -137,7 +137,7 @@ const PendingKeys = ({ keys }: { readonly keys: string }) => {
 const segmentWidth = (text: string) => cellWidth(BULLET) + cellWidth(text) + cellWidth(SEPARATOR)
 
 const compactWidth = (summaries: ReadonlyArray<Summary>) =>
-  Number.sumAll(summaries.map((summary) => segmentWidth(summary.compact)))
+  Number.sumAll(summaries.map((entry) => segmentWidth(entry.compact)))
 
 type Shown = { readonly color: string; readonly text: string }
 
@@ -145,24 +145,24 @@ const grown = (summaries: ReadonlyArray<Summary>, room: number): ReadonlyArray<S
   Array.reduce(
     Array.reverse(summaries),
     { kept: Array.empty<Shown>(), left: Number.max(0, room - compactWidth(summaries)) },
-    ({ kept, left }, summary) => {
-      const growth = Number.min(left, cellWidth(summary.text) - cellWidth(summary.compact))
-      const text = summary.within(cellWidth(summary.compact) + growth)
+    ({ kept, left }, entry) => {
+      const growth = Number.min(left, cellWidth(entry.text) - cellWidth(entry.compact))
+      const text = entry.within(cellWidth(entry.compact) + growth)
 
       return {
-        kept: [{ color: summary.color, text }, ...kept],
-        left: left - cellWidth(text) + cellWidth(summary.compact)
+        kept: [{ color: entry.color, text }, ...kept],
+        left: left - cellWidth(text) + cellWidth(entry.compact)
       }
     }
   ).kept
 
 const cut = (summaries: ReadonlyArray<Summary>, room: number): ReadonlyArray<Shown> =>
-  Array.reduce(summaries, { kept: Array.empty<Shown>(), left: room }, ({ kept, left }, summary) => {
-    const text = endEllipsis(summary.compact, left - segmentWidth(""))
+  Array.reduce(summaries, { kept: Array.empty<Shown>(), left: room }, ({ kept, left }, entry) => {
+    const text = endEllipsis(entry.compact, left - segmentWidth(""))
 
     return text === ""
       ? { kept, left: 0 }
-      : { kept: [...kept, { color: summary.color, text }], left: left - segmentWidth(text) }
+      : { kept: [...kept, { color: entry.color, text }], left: left - segmentWidth(text) }
   }).kept
 
 const fittedSummaries = (
@@ -186,12 +186,12 @@ const fittedSummaries = (
   return compactWidth(shown) <= limit ? grown(shown, room) : cut(shown, limit)
 }
 
-const Segment = ({ summary }: { readonly summary: Shown }) => {
+const Segment = (props: { readonly summary: Shown }) => {
   const theme = useTheme()
 
   return (
     <SafeText wrapMode="none" flexShrink={0} fg={theme.text}>
-      <SafeSpan fg={summary.color}>{`${BULLET}${summary.text}`}</SafeSpan>
+      <SafeSpan fg={props.summary.color}>{`${BULLET}${props.summary.text}`}</SafeSpan>
       <SafeSpan fg={theme.border}>{SEPARATOR}</SafeSpan>
     </SafeText>
   )
@@ -234,8 +234,8 @@ export const StatusLine = ({
       {fittedSummaries(others, Array.map(claims, claimSummary(theme)), {
         room: width - LEFT_PADDING - reserved,
         row: width - LEFT_PADDING
-      }).map((summary) => (
-        <Segment key={summary.text} summary={summary} />
+      }).map((shown) => (
+        <Segment key={shown.text} summary={shown} />
       ))}
       {Option.match(pendingKeys, {
         onNone: () => <Hints hints={[...pinned, ...unpinned]} />,

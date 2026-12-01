@@ -99,11 +99,7 @@ const ClientRow = ({ client, active, underCursor, now }: ClientRowProps) => {
   )
 }
 
-const ClientList = ({
-  clients,
-  active,
-  cursor
-}: {
+const ClientList = (props: {
   readonly clients: ReadonlyArray<ClientInfo>
   readonly active: Option.Option<ClientId>
   readonly cursor: number
@@ -112,12 +108,12 @@ const ClientList = ({
 
   return (
     <box flexDirection="column" flexShrink={0}>
-      {clients.map((client, index) => (
+      {props.clients.map((client, index) => (
         <ClientRow
           key={client.id}
           client={client}
-          active={Option.contains(active, client.id)}
-          underCursor={index === cursor}
+          active={Option.contains(props.active, client.id)}
+          underCursor={index === props.cursor}
           now={now}
         />
       ))}

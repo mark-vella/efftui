@@ -275,8 +275,8 @@ describe("the Metrics' Charts view at 80x24", () => {
           setup
             .captureSpans()
             .lines.flatMap((line) => line.spans)
-            .find((span) => span.text.includes(` ${title}`))
-        ).pipe(Option.map((span) => span.fg.toInts().join(","))),
+            .find((textSpan) => textSpan.text.includes(` ${title}`))
+        ).pipe(Option.map((textSpan) => textSpan.fg.toInts().join(","))),
         () => ""
       )
     )

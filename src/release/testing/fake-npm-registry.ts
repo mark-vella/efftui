@@ -79,11 +79,12 @@ export class FakeNpmRegistry extends Context.Service<
 
       const version = Effect.gen(function* () {
         const name = yield* packageName
-        const { version = "" } = yield* HttpRouter.params
+        const params = yield* HttpRouter.params
+        const requestedVersion = params.version ?? ""
         const versions = yield* versionsOf(name)
 
         return Option.match(
-          Array.findFirst(versions, (published) => published.version === version),
+          Array.findFirst(versions, (published) => published.version === requestedVersion),
           { onNone: () => notFound, onSome: (published) => HttpServerResponse.jsonUnsafe(published) }
         )
       })
@@ -153,11 +154,11 @@ export class FakeNpmRegistry extends Context.Service<
         puts: Ref.get(state).pipe(Effect.map((current) => current.puts)),
         requests: Ref.get(state).pipe(Effect.map((current) => current.requests)),
         rejectPut: (count) => Ref.update(state, (current) => ({ ...current, failingPut: Option.some(count) })),
-        deprecate: (name, version) =>
+        deprecate: (name, deprecatedVersion) =>
           Ref.update(state, (current) => ({
             ...current,
             published: Array.map(current.published, (published) =>
-              published.name === name && published.version === version
+              published.name === name && published.version === deprecatedVersion
                 ? { ...published, deprecated: "deprecated by the fake" }
                 : published
             )

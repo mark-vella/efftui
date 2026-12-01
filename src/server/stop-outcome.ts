@@ -85,7 +85,7 @@ export const takeStopOutcome = Effect.fn("Session.takeStopOutcome")(function* (s
 
   const namesCapturedSession = StopOutcome.match(outcome, {
     Completed: matches,
-    Failed: (outcome) => matches(outcome) && matches(outcome.failure)
+    Failed: (failed) => matches(failed) && matches(failed.failure)
   })
 
   if (!namesCapturedSession) {

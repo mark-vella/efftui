@@ -78,7 +78,7 @@ const StatusRow = ({
   const clientRoom = shown.left - cellWidth(SEPARATOR)
 
   const client = Option.filter(
-    Option.map(active, (client) => endEllipsis(client.name, clientRoom)),
+    Option.map(active, (activeClient) => endEllipsis(activeClient.name, clientRoom)),
     () => clientRoom >= fewestClientCells
   )
 

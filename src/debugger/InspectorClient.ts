@@ -41,7 +41,7 @@ export class InspectorCommandFailed extends Schema.TaggedError<InspectorCommandF
   detail: Schema.Option(Schema.String)
 }) {
   override get message() {
-    const code = Option.match(this.code, { onNone: () => "", onSome: (code) => ` (code ${code})` })
+    const code = Option.match(this.code, { onNone: () => "", onSome: (value) => ` (code ${value})` })
 
     return `${this.method} was refused${code}: ${Option.getOrElse(this.detail, () => "no reason given")}`
   }

@@ -372,14 +372,14 @@ const make = Effect.fnUntraced(function* (root: string) {
         {
           manager: "npm",
           root: path.join(directory, "npm"),
-          install: (root: string) =>
+          install: (installRoot: string) =>
             ChildProcess.make(
               "npm",
               [
                 "install",
                 "--global",
                 "--prefix",
-                root,
+                installRoot,
                 "--registry",
                 registryUrl,
                 "--no-audit",
@@ -393,12 +393,12 @@ const make = Effect.fnUntraced(function* (root: string) {
         {
           manager: "bun",
           root: path.join(directory, "bun"),
-          install: (root: string) =>
+          install: (installRoot: string) =>
             ChildProcess.make(process.execPath, ["add", "--global", "--registry", registryUrl, spec], {
               cwd: project,
               env: {
                 ...isolated,
-                BUN_INSTALL: root,
+                BUN_INSTALL: installRoot,
                 BUN_INSTALL_CACHE_DIR: path.join(isolated.XDG_CACHE_HOME, "bun")
               },
               extendEnv: true
@@ -406,9 +406,9 @@ const make = Effect.fnUntraced(function* (root: string) {
         }
       ]
 
-      const installedPlatforms = (root: string) =>
+      const installedPlatforms = (installRoot: string) =>
         fs
-          .readDirectory(root, { recursive: true })
+          .readDirectory(installRoot, { recursive: true })
           .pipe(
             Effect.map((entries) =>
               Array.sort(
@@ -502,10 +502,12 @@ const make = Effect.fnUntraced(function* (root: string) {
 
       yield* Effect.forEach(
         installs,
-        Effect.fnUntraced(function* ({ manager, root, install }) {
-          yield* step(`install (${manager})`, install(root), exitsZero)
+        Effect.fnUntraced(function* (installation) {
+          const { manager, install } = installation
 
-          const platforms = yield* installedPlatforms(root).pipe(
+          yield* step(`install (${manager})`, install(installation.root), exitsZero)
+
+          const platforms = yield* installedPlatforms(installation.root).pipe(
             Effect.mapError((cause) => new SmokeFailed({ step: `platform (${manager})`, detail: cause.message }))
           )
 
@@ -523,7 +525,7 @@ const make = Effect.fnUntraced(function* (root: string) {
             })
           }
 
-          const efftui = path.join(root, "bin", "efftui")
+          const efftui = path.join(installation.root, "bin", "efftui")
 
           const installed = (args: ReadonlyArray<string>) =>
             ChildProcess.make(efftui, args, { cwd: project, env: { ...isolated, PATH: bin }, extendEnv: false })

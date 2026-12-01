@@ -28,14 +28,14 @@ export const heatmapPane = (context: HeatmapContext): HeatmapPane => {
 
   return Option.match(grid, {
     onNone: () => ({ layout, scope, chart: [], footer: [], details, detailsTop }),
-    onSome: (grid) => {
-      const cursor = cursorCell(grid, context.cursor)
+    onSome: (latencyGrid) => {
+      const cursor = cursorCell(latencyGrid, context.cursor)
 
       return {
         layout,
         scope,
-        chart: HeatmapChart.chartRows(grid, cursor, HeatmapChart.gridSize(area).rows),
-        footer: HeatmapChart.footerLines(LatencyGrid.summary(grid, cursor), area.columns),
+        chart: HeatmapChart.chartRows(latencyGrid, cursor, HeatmapChart.gridSize(area).rows),
+        footer: HeatmapChart.footerLines(LatencyGrid.summary(latencyGrid, cursor), area.columns),
         details,
         detailsTop
       }

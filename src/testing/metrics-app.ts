@@ -205,7 +205,7 @@ export const polledMetrics = (
 
       const state = yield* Projection.make({ polled: polling, interval: every })
       const current = Projection.get(state).pipe(Effect.map(({ polled }) => polled))
-      const setPolled = (polled: PolledMetrics) => Projection.update(state, (current) => ({ ...current, polled }))
+      const setPolled = (polled: PolledMetrics) => Projection.update(state, (projected) => ({ ...projected, polled }))
 
       return MetricsPoller.of({
         observations: Projection.observations(state),
@@ -220,10 +220,10 @@ export const polledMetrics = (
           Stream.changes
         ),
         refresh: () => current.pipe(Effect.map((polled) => Refreshed.Recorded({ polled }))),
-        setPollInterval: (interval) => Projection.update(state, (current) => ({ ...current, interval })),
-        pause: Projection.update(state, (current) => ({
-          ...current,
-          polled: { ...current.polled, status: paused.status }
+        setPollInterval: (interval) => Projection.update(state, (projected) => ({ ...projected, interval })),
+        pause: Projection.update(state, (projected) => ({
+          ...projected,
+          polled: { ...projected.polled, status: paused.status }
         })),
         reset: setPolled(paused),
         resume: setPolled(polling)

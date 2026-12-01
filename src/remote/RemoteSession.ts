@@ -373,16 +373,16 @@ export class RemoteSession extends Context.Service<
         const incompatible = Deferred.await(failed)
 
         const rejectIncompatible = Effect.gen(function* () {
-          const { endpoint, snapshot } = yield* Ref.get(current)
+          const location = yield* Ref.get(current)
 
           const info = yield* client.session.info().pipe(
-            Effect.catchTag("SessionNotReady", ({ info }) => Effect.succeed(info)),
+            Effect.catchTag("SessionNotReady", (notReady) => Effect.succeed(notReady.info)),
             requested("session.info", timings.connect),
             Effect.option
           )
 
           const sessionVersion = Option.match(
-            Option.orElse(info, () => snapshot),
+            Option.orElse(info, () => location.snapshot),
             {
               onNone: () => "unknown",
               onSome: ({ version }) => version
@@ -392,7 +392,7 @@ export class RemoteSession extends Context.Service<
           yield* Deferred.fail(
             failed,
             new RemoteSessionIncompatible({
-              apiUrl: endpoint.apiUrl,
+              apiUrl: location.endpoint.apiUrl,
               sessionVersion,
               clientVersion: packageJson.version
             })
@@ -427,10 +427,10 @@ export class RemoteSession extends Context.Service<
           projection: "ingest" | "clients" | "poller" | "debugger",
           revision: ProjectionRevision
         ) {
-          return yield* Ref.modify(watermarks, (current) =>
-            revision > current[projection]
-              ? ([true, { ...current, [projection]: revision }] as const)
-              : ([false, current] as const)
+          return yield* Ref.modify(watermarks, (latest) =>
+            revision > latest[projection]
+              ? ([true, { ...latest, [projection]: revision }] as const)
+              : ([false, latest] as const)
           )
         })
 
@@ -441,8 +441,8 @@ export class RemoteSession extends Context.Service<
 
           const kept = yield* Ref.get(held)
 
-          const since = Option.flatMap(kept, (current) =>
-            current.instance === from ? Option.some(current.version) : Option.none()
+          const since = Option.flatMap(kept, (heldTree) =>
+            heldTree.instance === from ? Option.some(heldTree.version) : Option.none()
           )
 
           const sync = yield* client.spans
@@ -456,7 +456,7 @@ export class RemoteSession extends Context.Service<
             return
           }
 
-          yield* SubscriptionRef.update(tree, (current) => applied(current, sync))
+          yield* SubscriptionRef.update(tree, (currentTree) => applied(currentTree, sync))
           yield* Ref.set(held, Option.some({ instance: from, version: sync.version }))
           yield* Deferred.succeed(ready, undefined)
         }, Semaphore.withPermit(syncing))
@@ -532,8 +532,8 @@ export class RemoteSession extends Context.Service<
           <A>(apply: (value: A) => Effect.Effect<void>) =>
           (written: { readonly instanceId: InstanceId; readonly projection: A }) =>
             Ref.get(instance).pipe(
-              Effect.flatMap((current) =>
-                Option.contains(current, written.instanceId) ? apply(written.projection) : Effect.void
+              Effect.flatMap((currentInstance) =>
+                Option.contains(currentInstance, written.instanceId) ? apply(written.projection) : Effect.void
               ),
               Effect.uninterruptible,
               Semaphore.withPermit(projecting)
@@ -555,7 +555,7 @@ export class RemoteSession extends Context.Service<
             yield* Ref.set(instance, Option.some(event.instanceId))
           }
 
-          yield* Ref.update(current, (located) => ({ ...located, snapshot: Option.some(event.info) }))
+          yield* Ref.update(current, (location) => ({ ...location, snapshot: Option.some(event.info) }))
           yield* applyIngest({ revision: event.revisions.ingest, ingestStatus: event.info.ingestStatus })
           yield* applyClients({ revision: event.revisions.clients, clients: event.clients })
           yield* applyPoller({ revision: event.revisions.poller, polling: event.polling, metrics: event.metrics })
@@ -578,8 +578,8 @@ export class RemoteSession extends Context.Service<
           (event.type === "session.snapshot"
             ? snapshotted(event)
             : Ref.get(instance).pipe(
-                Effect.flatMap((current) =>
-                  !Option.contains(current, event.instanceId)
+                Effect.flatMap((currentInstance) =>
+                  !Option.contains(currentInstance, event.instanceId)
                     ? Effect.void
                     : SessionEvent.match(event, {
                         "session.snapshot": () => Effect.void,
@@ -604,7 +604,8 @@ export class RemoteSession extends Context.Service<
 
           const streamClient = yield* Option.match(token, {
             onNone: () => Effect.succeed(client),
-            onSome: (held) => clientWith(HttpClient.mapRequest(HttpClientRequest.setHeader(LeaseHeader, held)))
+            onSome: (leaseToken) =>
+              clientWith(HttpClient.mapRequest(HttpClientRequest.setHeader(LeaseHeader, leaseToken)))
           })
 
           const events = yield* streamClient.events
@@ -651,8 +652,8 @@ export class RemoteSession extends Context.Service<
         )
 
         const reconnecting = (reason: Disconnect) =>
-          SubscriptionRef.modify(connection, (current) => {
-            const attempt = RemoteConnection.$is("Reconnecting")(current) ? current.attempt + 1 : 1
+          SubscriptionRef.modify(connection, (previous) => {
+            const attempt = RemoteConnection.$is("Reconnecting")(previous) ? previous.attempt + 1 : 1
             const next = RemoteConnection.Reconnecting({ reason, attempt })
 
             return [next, next]
@@ -668,8 +669,8 @@ export class RemoteSession extends Context.Service<
               Option.match({
                 onNone: () => Effect.void,
                 onSome: (moved) =>
-                  Ref.update(current, (located) =>
-                    Equal.equals(located.endpoint, moved) ? located : { endpoint: moved, snapshot: Option.none() }
+                  Ref.update(current, (location) =>
+                    Equal.equals(location.endpoint, moved) ? location : { endpoint: moved, snapshot: Option.none() }
                   )
               })
             )

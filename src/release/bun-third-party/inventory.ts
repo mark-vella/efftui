@@ -1445,8 +1445,8 @@ const npmComponent = Effect.fnUntraced(function* (cache: string, sources: BunSou
 
   const scanned = yield* scanTree(`npm/${name}@${version}`, url, packageRoot, "files")
 
-  const draft = (shipped: ReadonlyArray<Text>, note: Option.Option<string>): Part => ({
-    drafts: [{ name, kind: "npm", version, source: url, license, targets: allTargets, texts: shipped, note }],
+  const draft = (shippedTexts: ReadonlyArray<Text>, note: Option.Option<string>): Part => ({
+    drafts: [{ name, kind: "npm", version, source: url, license, targets: allTargets, texts: shippedTexts, note }],
     trees: [scanned]
   })
 
@@ -1646,13 +1646,14 @@ const finish = Effect.fnUntraced(function* (
             })),
           Referenced: ({ path }) =>
             Option.match(
-              Array.findFirst(sources.texts, (shipped) => shipped.path === path),
+              Array.findFirst(sources.texts, (shippedText) => shippedText.path === path),
               {
                 onNone: () =>
                   Effect.fail(
                     new LicenseTextMissing({ component: draft.name, detail: `${path} is not in sources.json` })
                   ),
-                onSome: (shipped) => Effect.succeed({ path, sha256: shipped.sha256, bytes: Option.none<Uint8Array>() })
+                onSome: (shippedText) =>
+                  Effect.succeed({ path, sha256: shippedText.sha256, bytes: Option.none<Uint8Array>() })
               }
             )
         })

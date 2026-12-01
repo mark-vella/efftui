@@ -243,7 +243,7 @@ export const subscribe = Effect.fn("SessionEvents.subscribe")(function* (
   const sources: ReadonlyArray<Stream.Stream<Observed>> = [
     clients.observations.status.pipe(Stream.map((status) => Observed.Ingest({ status }))),
     clients.observations.clients.pipe(Stream.map((view) => Observed.Clients({ view }))),
-    poller.observations.pipe(Stream.map((poller) => Observed.Poller({ poller }))),
+    poller.observations.pipe(Stream.map((observation) => Observed.Poller({ poller: observation }))),
     authority.observations.pipe(Stream.map((update) => Observed.Debugger({ update }))),
     throttledTrees(spans.changes).pipe(Stream.map((tree) => Observed.Spans({ tree })))
   ]

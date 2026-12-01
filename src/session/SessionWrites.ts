@@ -150,8 +150,10 @@ export class SessionWrites extends Context.Service<
 
         const transition = Effect.uninterruptibleMask((restore) =>
           Effect.gen(function* () {
-            const admitted = yield* Ref.modify(admission, (state) =>
-              SelectionAdmission.$is("Pending")(state) ? [true, SelectionAdmission.Admitted()] : [false, state]
+            const admitted = yield* Ref.modify(admission, (admissionState) =>
+              SelectionAdmission.$is("Pending")(admissionState)
+                ? [true, SelectionAdmission.Admitted()]
+                : [false, admissionState]
             )
 
             if (!admitted) {
@@ -199,8 +201,10 @@ export class SessionWrites extends Context.Service<
 
             return yield* restore(Fiber.join(running).pipe(Effect.flatten)).pipe(
               Effect.onInterrupt(() =>
-                Ref.modify(admission, (state) =>
-                  SelectionAdmission.$is("Pending")(state) ? [true, SelectionAdmission.Cancelled()] : [false, state]
+                Ref.modify(admission, (admissionState) =>
+                  SelectionAdmission.$is("Pending")(admissionState)
+                    ? [true, SelectionAdmission.Cancelled()]
+                    : [false, admissionState]
                 ).pipe(Effect.flatMap((cancelled) => (cancelled ? Fiber.interrupt(running) : Effect.void)))
               )
             )

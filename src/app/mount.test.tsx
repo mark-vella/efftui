@@ -442,24 +442,24 @@ const isHighlighted = (setup: TestRendererSetup, text: string) =>
   setup
     .captureSpans()
     .lines.flatMap((line) => line.spans)
-    .some((span) => span.text.includes(text) && Equal.equals(span.bg.toInts(), selectedBackground))
+    .some((textSpan) => textSpan.text.includes(text) && Equal.equals(textSpan.bg.toInts(), selectedBackground))
 
 const paneBorderColors = (setup: TestRendererSetup) =>
   (setup.captureSpans().lines[headerRows]?.spans ?? [])
-    .filter((span) => span.text.startsWith("┌"))
-    .map((span) => span.fg.toInts())
+    .filter((textSpan) => textSpan.text.startsWith("┌"))
+    .map((textSpan) => textSpan.fg.toInts())
 
 const highlightedOn = (setup: TestRendererSetup, row: number) =>
   (setup.captureSpans().lines[row]?.spans ?? [])
-    .filter((span) => Equal.equals(span.bg.toInts(), selectedBackground) && span.text.trim() !== "")
-    .map((span) => span.text.trim())
+    .filter((textSpan) => Equal.equals(textSpan.bg.toInts(), selectedBackground) && textSpan.text.trim() !== "")
+    .map((textSpan) => textSpan.text.trim())
 
 const sectionShown = (setup: TestRendererSetup) => highlightedOn(setup, 1).join(" ")
 
 const viewShown = (setup: TestRendererSetup) =>
   (setup.captureSpans().lines[2]?.spans ?? [])
-    .filter((span) => (span.attributes & TextAttributes.UNDERLINE) !== 0)
-    .map((span) => span.text.trim())
+    .filter((textSpan) => (textSpan.attributes & TextAttributes.UNDERLINE) !== 0)
+    .map((textSpan) => textSpan.text.trim())
     .join(" ")
 
 describe("app shell", () => {
@@ -1946,12 +1946,12 @@ const metricRowBackground = (setup: TestRendererSetup, kind: string, id: string)
     .captureSpans()
     .lines.filter((line) =>
       line.spans
-        .map((span) => span.text)
+        .map((textSpan) => textSpan.text)
         .join("")
         .includes(`${kind} ${id}`)
     )
-    .flatMap((line) => line.spans.filter((span) => span.text.includes(id)))
-    .map((span) => span.bg.toInts().join(","))
+    .flatMap((line) => line.spans.filter((textSpan) => textSpan.text.includes(id)))
+    .map((textSpan) => textSpan.bg.toInts().join(","))
     .at(0)
 
 const openMetricsPane = async (setup: TestRendererSetup) => {
@@ -2239,7 +2239,9 @@ const selectedPaneRow = (setup: TestRendererSetup) => {
       setup
         .captureSpans()
         .lines.map((line, index) =>
-          line.spans.some((span) => Equal.equals(span.bg.toInts(), selectedBackground) && span.text.trim() !== "")
+          line.spans.some(
+            (textSpan) => Equal.equals(textSpan.bg.toInts(), selectedBackground) && textSpan.text.trim() !== ""
+          )
             ? paneContent(rows[index] ?? "")
             : Option.none()
         )
@@ -2931,7 +2933,7 @@ const spaced = (rows: ReadonlyArray<string>) => Array.map(rows, (row) => row.rep
 
 const spansOnLineWith = (setup: TestRendererSetup, text: string) =>
   Option.fromNullishOr(
-    setup.captureSpans().lines.find((line) => line.spans.some((span) => span.text.includes(text)))?.spans
+    setup.captureSpans().lines.find((line) => line.spans.some((textSpan) => textSpan.text.includes(text)))?.spans
   )
 
 const succeededBar: Rgba = [158, 206, 106, 255]
@@ -3046,16 +3048,16 @@ describe("tracer waterfall view", () => {
     ])
   })
 
-  for (const { width, height, summary } of [
+  for (const { width, height, expectedSummary } of [
     {
       width: 120,
       height: 35,
-      summary: "trace 143/500 · 1 span · zoomed 0–121ms of 0–242ms · follow off"
+      expectedSummary: "trace 143/500 · 1 span · zoomed 0–121ms of 0–242ms · follow off"
     },
     {
       width: 80,
       height: 24,
-      summary: "trace 143/500 · 1 span · zoomed 0–121ms of 0–242ms · follow off · t all traces"
+      expectedSummary: "trace 143/500 · 1 span · zoomed 0–121ms of 0–242ms · follow off · t all traces"
     }
   ]) {
     test(`at ${width} x ${height} a zoomed trace far down 500 keeps its whole window, bounds and follow state in the summary`, async () => {
@@ -3078,7 +3080,7 @@ describe("tracer waterfall view", () => {
       await press(setup, "+")
       await frameWhere(setup, showing("zoomed"))
 
-      expect(waterfall(setup)[0]).toBe(summary)
+      expect(waterfall(setup)[0]).toBe(expectedSummary)
     })
   }
 
@@ -3237,10 +3239,10 @@ describe("tracer waterfall view", () => {
     await press(setup, "k")
 
     const edge = Option.flatMap(spansOnLineWith(setup, "poll"), (spans) =>
-      Array.findFirst(spans, (span) => span.text === "▎")
+      Array.findFirst(spans, (textSpan) => textSpan.text === "▎")
     )
 
-    expect(Option.map(edge, (span) => [span.fg.toInts(), span.bg.toInts()])).toEqual(
+    expect(Option.map(edge, (textSpan) => [textSpan.fg.toInts(), textSpan.bg.toInts()])).toEqual(
       Option.some([selectedBackground, succeededBar])
     )
     expect(isHighlighted(setup, "poll")).toBe(true)
@@ -3254,7 +3256,7 @@ describe("tracer waterfall view", () => {
     await press(setup, "j")
     await press(setup, "j")
 
-    const summary = spaced(selectedSpan(setup))
+    const selectedSummary = spaced(selectedSpan(setup))
 
     await press(setup, "TAB")
 
@@ -3268,7 +3270,7 @@ describe("tracer waterfall view", () => {
       await press(setup, "k")
     }
 
-    expect([waterfallTitle(setup), summary, identity, spaced(selectedSpan(setup))[0]]).toEqual([
+    expect([waterfallTitle(setup), selectedSummary, identity, spaced(selectedSpan(setup))[0]]).toEqual([
       "Waterfall · checkout · trace-1",
       [
         "charge",

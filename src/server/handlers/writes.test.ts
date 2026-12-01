@@ -116,7 +116,11 @@ describe("shared writes over HTTP", () => {
         })
         expect([
           result.session.writes.revision,
-          Option.map(result.session.writes.last, ({ revision, consumer, write }) => ({ revision, consumer, write }))
+          Option.map(result.session.writes.last, (last) => ({
+            revision: last.revision,
+            consumer: last.consumer,
+            write: last.write
+          }))
         ]).toEqual([
           revision(4),
           Option.some({ revision: revision(4), consumer: { kind: "agent", name: "unnamed" }, write: "ResetMetrics" })

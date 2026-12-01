@@ -214,9 +214,9 @@ it.live("lean entries encode escaped and Unicode values exactly and restore pare
     const leanChild = yield* Effect.fromOption(SpanTree.find(route.tree, "child"))
     expect(
       SpanTree.SpanSource.$match(leanChild.source, {
-        Reported: ({ span }) =>
-          Option.map(span.parent, (parent) =>
-            Match.valueTags(parent, { Span: () => "full", ExternalSpan: () => "reference" })
+        Reported: ({ span: reportedSpan }) =>
+          Option.map(reportedSpan.parent, (parentSpan) =>
+            Match.valueTags(parentSpan, { Span: () => "full", ExternalSpan: () => "reference" })
           ),
         Placeholder: () => Option.none()
       })
@@ -226,9 +226,9 @@ it.live("lean entries encode escaped and Unicode values exactly and restore pare
     const rebuilt = yield* Effect.fromOption(SpanTree.find(held, "child"))
     expect(
       SpanTree.SpanSource.$match(rebuilt.source, {
-        Reported: ({ span }) =>
-          Option.map(span.parent, (parent) =>
-            Match.valueTags(parent, { Span: ({ name }) => name, ExternalSpan: () => "external" })
+        Reported: ({ span: reportedSpan }) =>
+          Option.map(reportedSpan.parent, (parentSpan) =>
+            Match.valueTags(parentSpan, { Span: ({ name }) => name, ExternalSpan: () => "external" })
           ),
         Placeholder: () => Option.none()
       })
@@ -240,9 +240,9 @@ it.live("lean entries encode escaped and Unicode values exactly and restore pare
     const updated = yield* Effect.fromOption(SpanTree.find(updatedTree, "child"))
     expect(
       SpanTree.SpanSource.$match(updated.source, {
-        Reported: ({ span }) =>
-          Option.map(span.parent, (parent) =>
-            Match.valueTags(parent, { Span: ({ name }) => name, ExternalSpan: () => "external" })
+        Reported: ({ span: reportedSpan }) =>
+          Option.map(reportedSpan.parent, (parentSpan) =>
+            Match.valueTags(parentSpan, { Span: ({ name }) => name, ExternalSpan: () => "external" })
           ),
         Placeholder: () => Option.none()
       })

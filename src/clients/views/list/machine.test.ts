@@ -207,9 +207,9 @@ const logLine = ({ at, event }: LogEntry) =>
     ServerListening: ({ port }) => `server listening on ${port}`,
     ServerStopped: () => "server stopped",
     ServerFailed: ({ port }) => `server failed on ${port}`,
-    ClientConnected: ({ client }) => `${client.name} connected`,
-    ClientDisconnected: ({ client }) => `${client.name} disconnected`,
-    ClientActivated: ({ client }) => `${client.name} made active`
+    ClientConnected: (connected) => `${connected.client.name} connected`,
+    ClientDisconnected: (disconnected) => `${disconnected.client.name} disconnected`,
+    ClientActivated: (activated) => `${activated.client.name} made active`
   })}`
 
 const logLength = (actor: Option.Option<ClientsActor>, entries: number) =>

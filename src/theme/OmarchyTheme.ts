@@ -78,7 +78,7 @@ const following = (fs: FileSystem.FileSystem, path: Path.Path, directory: string
 
     return yield* Option.match(name, {
       onNone: () => Effect.succeedNone,
-      onSome: (name) => themeNamed(String.trim(name))
+      onSome: (themeName) => themeNamed(String.trim(themeName))
     })
   }).pipe(Effect.withSpan("OmarchyTheme.read"))
 
@@ -131,7 +131,7 @@ export class OmarchyTheme extends Context.Service<
       return OmarchyTheme.of({
         current: Option.match(directory, {
           onNone: () => Stream.succeed(Option.none()),
-          onSome: (directory) => following(fs, path, directory)
+          onSome: (home) => following(fs, path, home)
         })
       })
     })

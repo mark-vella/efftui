@@ -23,8 +23,8 @@ export const title = (text: string, tone: Tone = "text", copy: Option.Option<Cop
 
 export const heading = (text: string) => DetailLine.Heading({ text })
 
-export const text = (text: string, tone: Tone = "text", copy: Option.Option<Copyable> = Option.none()) =>
-  DetailLine.Text({ text, tone, copy })
+export const text = (content: string, tone: Tone = "text", copy: Option.Option<Copyable> = Option.none()) =>
+  DetailLine.Text({ text: content, tone, copy })
 
 export const fact = (
   label: string,

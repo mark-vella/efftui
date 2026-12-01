@@ -269,18 +269,18 @@ const spawnServe = Effect.fn("Session.spawnServe")(function* (port: number, log:
   )
 
   yield* Effect.sync(() => {
-    child.once("exit", (code, signal) => Deferred.doneUnsafe(exit, Effect.succeed({ code, signal })))
+    child.once("exit", (code, exitSignal) => Deferred.doneUnsafe(exit, Effect.succeed({ code, signal: exitSignal })))
     child.once("error", (cause) => Deferred.doneUnsafe(exit, Effect.fail(spawnFailure(cause))))
     child.unref()
   })
 
   if (Predicate.isUndefined(child.pid)) {
-    const { code, signal } = yield* Deferred.await(exit)
+    const ended = yield* Deferred.await(exit)
 
     return yield* new ServeFailed({
       port,
-      exitCode: Option.fromNullOr(code),
-      signal: Option.fromNullOr(signal),
+      exitCode: Option.fromNullOr(ended.code),
+      signal: Option.fromNullOr(ended.signal),
       log
     })
   }
@@ -350,8 +350,8 @@ export const ensureSession = Effect.fn("Session.ensure")(
             return Option.none()
           }
 
-          const previous = Option.filter(state.timeouts, (previous) => namesSession(previous.record)(record))
-          const count = Option.match(previous, { onNone: () => 1, onSome: ({ count }) => count + 1 })
+          const previous = Option.filter(state.timeouts, (timeout) => namesSession(timeout.record)(record))
+          const count = Option.match(previous, { onNone: () => 1, onSome: (timeout) => timeout.count + 1 })
 
           return Option.some({ record, count })
         })
@@ -460,16 +460,16 @@ export const ensureSession = Effect.fn("Session.ensure")(
         return
       }
 
-      const { code, signal } = yield* Deferred.await(spawned.value.exit)
+      const ended = yield* Deferred.await(spawned.value.exit)
 
-      if (code === 0) {
+      if (ended.code === 0) {
         return yield* Ref.update(progress, (state) => ({ ...state, spawned: Option.none() }))
       }
 
       return yield* new ServeFailed({
         port,
-        exitCode: Option.fromNullOr(code),
-        signal: Option.fromNullOr(signal),
+        exitCode: Option.fromNullOr(ended.code),
+        signal: Option.fromNullOr(ended.signal),
         log
       })
     })

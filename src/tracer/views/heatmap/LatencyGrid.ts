@@ -215,7 +215,7 @@ const columnSteps = Array.flatMap(Array.range(0, 15), (power) =>
 
 const timeAxis = ({ firstEnd, lastEnd }: Extent, columns: number): TimeAxis => {
   const step = Option.getOrElse(
-    Array.findFirst(columnSteps, (step) => stepsBetween(firstEnd, lastEnd, step) <= BigInt.BigInt(columns)),
+    Array.findFirst(columnSteps, (candidate) => stepsBetween(firstEnd, lastEnd, candidate) <= BigInt.BigInt(columns)),
     () => lastEnd - firstEnd + 1n
   )
 
@@ -246,7 +246,7 @@ const bandHeight = (rows: number, bands: number) =>
 
 const durationAxis = ({ fastest, slowest }: Extent, rows: number) => {
   const size = Option.getOrElse(
-    Array.findFirst(bandSizes, (size) => groupsBetween(fastest, slowest, size) <= rows),
+    Array.findFirst(bandSizes, (candidate) => groupsBetween(fastest, slowest, candidate) <= rows),
     () => Array.lastNonEmpty(bandSizes)
   )
 
@@ -342,13 +342,14 @@ export const grid = (spans: ReadonlyArray<EndedSpan>, size: GridSize, filter: Na
     })
   )
 
-const spansAt = (grid: Grid, cell: Cell) => grid[spansByCell].get(indexOf(grid.time.columns, cell)) ?? []
+const spansAt = (latencyGrid: Grid, cell: Cell) =>
+  latencyGrid[spansByCell].get(indexOf(latencyGrid.time.columns, cell)) ?? []
 
-export const countAt = (grid: Grid, cell: Cell) => spansAt(grid, cell).length
+export const countAt = (latencyGrid: Grid, cell: Cell) => spansAt(latencyGrid, cell).length
 
-export const clampedCell = (grid: Grid, cell: Cell): Cell => ({
-  column: Number.clamp(cell.column, { minimum: 0, maximum: grid.time.columns - 1 }),
-  band: Number.clamp(cell.band, { minimum: 0, maximum: grid.bands.length - 1 })
+export const clampedCell = (latencyGrid: Grid, cell: Cell): Cell => ({
+  column: Number.clamp(cell.column, { minimum: 0, maximum: latencyGrid.time.columns - 1 }),
+  band: Number.clamp(cell.band, { minimum: 0, maximum: latencyGrid.bands.length - 1 })
 })
 
 export type Point = {
@@ -358,23 +359,23 @@ export type Point = {
 
 const columnStart = (time: TimeAxis, column: number) => time.end - BigInt.BigInt(time.columns - column) * time.step
 
-export const pointOfCell = (grid: Grid, cell: Cell): Point => {
-  const inGrid = clampedCell(grid, cell)
+export const pointOfCell = (latencyGrid: Grid, cell: Cell): Point => {
+  const inGrid = clampedCell(latencyGrid, cell)
 
   return {
-    end: columnStart(grid.time, inGrid.column) + grid.time.step / 2n,
-    bucket: Array.getUnsafe(grid.bands, inGrid.band).last
+    end: columnStart(latencyGrid.time, inGrid.column) + latencyGrid.time.step / 2n,
+    bucket: Array.getUnsafe(latencyGrid.bands, inGrid.band).last
   }
 }
 
-export const holdsPoint = (grid: Grid, point: Point) =>
-  point.end >= columnStart(grid.time, 0) &&
-  point.end < grid.time.end &&
-  point.bucket >= Array.headNonEmpty(grid.bands).first &&
-  point.bucket <= Array.lastNonEmpty(grid.bands).last
+export const holdsPoint = (latencyGrid: Grid, point: Point) =>
+  point.end >= columnStart(latencyGrid.time, 0) &&
+  point.end < latencyGrid.time.end &&
+  point.bucket >= Array.headNonEmpty(latencyGrid.bands).first &&
+  point.bucket <= Array.lastNonEmpty(latencyGrid.bands).last
 
-export const cellOfPoint = (grid: Grid, point: Point): Cell =>
-  clampedCell(grid, { column: columnOf(grid.time, point.end), band: bandOf(grid, point.bucket) })
+export const cellOfPoint = (latencyGrid: Grid, point: Point): Cell =>
+  clampedCell(latencyGrid, { column: columnOf(latencyGrid.time, point.end), band: bandOf(latencyGrid, point.bucket) })
 
 type TimeRange = {
   readonly from: bigint
@@ -396,15 +397,15 @@ export type CellSummary = {
   readonly names: ReadonlyArray<NameCount>
 }
 
-export const summary = (grid: Grid, cell: Cell): CellSummary => {
-  const inGrid = clampedCell(grid, cell)
-  const inCell = spansAt(grid, inGrid)
-  const from = columnStart(grid.time, inGrid.column)
+export const summary = (latencyGrid: Grid, cell: Cell): CellSummary => {
+  const inGrid = clampedCell(latencyGrid, cell)
+  const inCell = spansAt(latencyGrid, inGrid)
+  const from = columnStart(latencyGrid.time, inGrid.column)
 
   return {
-    band: Array.getUnsafe(grid.bands, inGrid.band),
-    nanosBeforeNewest: nanosBeforeNewest(grid.time, inGrid.column),
-    endedBetween: { from, to: from + grid.time.step },
+    band: Array.getUnsafe(latencyGrid.bands, inGrid.band),
+    nanosBeforeNewest: nanosBeforeNewest(latencyGrid.time, inGrid.column),
+    endedBetween: { from, to: from + latencyGrid.time.step },
     count: inCell.length,
     names: countNames(inCell)
   }

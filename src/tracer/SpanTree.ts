@@ -129,8 +129,8 @@ export const restoreParents = (tree: SpanTree): SpanTree => {
   let visiting = HashSet.empty<string>()
 
   const reparent = (span: DevToolsSchema.Span): DevToolsSchema.Span => {
-    const parent = Option.map(span.parent, (parent) =>
-      Option.match(HashMap.get(tree.nodes, parent.spanId), { onNone: () => parent, onSome: snapshot })
+    const parent = Option.map(span.parent, (parentSpan) =>
+      Option.match(HashMap.get(tree.nodes, parentSpan.spanId), { onNone: () => parentSpan, onSome: snapshot })
     )
 
     return Option.getOrUndefined(parent) === Option.getOrUndefined(span.parent) ? span : { ...span, parent }
@@ -297,16 +297,16 @@ const renewAncestors = (tree: SpanTree, spanId: string, visited = HashSet.make(s
 const detach = (tree: SpanTree, spanId: string, parentId: Option.Option<string>): SpanTree =>
   Option.match(parentId, {
     onNone: () => ({ ...tree, roots: Array.filter(tree.roots, (id) => id !== spanId) }),
-    onSome: (parentId) =>
+    onSome: (attachedTo) =>
       renewAncestors(
         {
           ...tree,
-          nodes: HashMap.modify(tree.nodes, parentId, (parent) => ({
+          nodes: HashMap.modify(tree.nodes, attachedTo, (parent) => ({
             ...parent,
             children: Array.filter(parent.children, (id) => id !== spanId)
           }))
         },
-        parentId
+        attachedTo
       )
   })
 
@@ -318,7 +318,8 @@ const attach = (
 ): SpanTree =>
   Option.match(parent, {
     onNone: () => prependRoot(tree, spanId),
-    onSome: (parent) => addChild(record(tree, SpanSource.Placeholder({ parent }), reporter), parent.spanId, spanId)
+    onSome: (parentSpan) =>
+      addChild(record(tree, SpanSource.Placeholder({ parent: parentSpan }), reporter), parentSpan.spanId, spanId)
   })
 
 const record = (tree: SpanTree, source: SpanSource, reporter: Reporter): SpanTree => {

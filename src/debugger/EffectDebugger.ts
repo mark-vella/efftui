@@ -37,7 +37,7 @@ export class ForeignInstrumentation extends Schema.TaggedError<ForeignInstrument
 }) {
   override get message() {
     const owner = Option.getOrElse(this.owner, () => "unknown")
-    const version = Option.match(this.version, { onNone: () => "unknown", onSome: (version) => `${version}` })
+    const version = Option.match(this.version, { onNone: () => "unknown", onSome: (value) => `${value}` })
 
     return `another Effect instrumentation is installed in the debuggee (owner ${owner}, version ${version})`
   }
@@ -418,7 +418,7 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
 
     const decoded = yield* Effect.forEach(values, (value, index) =>
       Schema.decodeEffect(record)(value).pipe(
-        Effect.map((decoded) => Option.some({ decoded, index })),
+        Effect.map((entry) => Option.some({ decoded: entry, index })),
         Effect.catchTag("SchemaError", (error) =>
           Effect.logWarning(`EffectDebugger skipped an unreadable ${operation} entry`, error).pipe(
             Effect.annotateLogs({ "debugger.entryIndex": index }),

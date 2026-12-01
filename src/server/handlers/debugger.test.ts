@@ -140,7 +140,7 @@ const authorityOver = (attach: ReturnType<CurrentSession["Service"]["attach"]>) 
 const pausedAtStatement = DebuggeeState.Paused({ reason: "other", location: Option.none() })
 
 const authorityId = DebugAuthority.use((authority) => authority.status).pipe(
-  Effect.flatMap(({ authorityId }) => Effect.fromOption(authorityId)),
+  Effect.flatMap((status) => Effect.fromOption(status.authorityId)),
   Effect.orDie
 )
 
@@ -731,7 +731,7 @@ describe("the lease generation and its authority over HTTP", () => {
     Effect.gen(function* () {
       const readAuthority = send("GET", "/api/debugger").pipe(
         Effect.flatMap(({ body }) => Schema.decodeEffect(Schema.fromJsonString(DebuggerStatus))(body)),
-        Effect.map(({ authorityId }) => authorityId)
+        Effect.map((status) => status.authorityId)
       )
 
       const first = yield* inSession(readAuthority)

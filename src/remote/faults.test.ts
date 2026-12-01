@@ -102,7 +102,7 @@ it.live("a failed span fetch retains its obligation while heartbeats continue", 
 
     const tree = yield* SpanStore.use((store) =>
       store.changes.pipe(
-        Stream.filter((tree) => tree.roots.includes("only")),
+        Stream.filter((current) => current.roots.includes("only")),
         Stream.runHead
       )
     ).pipe(Effect.provideContext(context))

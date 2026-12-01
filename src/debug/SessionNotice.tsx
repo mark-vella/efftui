@@ -193,23 +193,23 @@ const whole =
 type Shortened = { readonly form: NoticeForm; readonly shown: number }
 
 const shortened =
-  (columns: number, shortest: number, labelled: Labelled) =>
+  (columns: number, shortest: number, entry: Labelled) =>
   (hint: Option.Option<KeyHint>): Option.Option<Shortened> => {
-    const cells = columns - formCells(form(labelled.text(""), hint))
-    const shown = endEllipsis(labelled.label, cells)
+    const cells = columns - formCells(form(entry.text(""), hint))
+    const shown = endEllipsis(entry.label, cells)
 
-    return cells >= Number.min(cellWidth(labelled.label), shortest)
-      ? Option.some({ form: form(labelled.text(shown), hint), shown: cellWidth(shown) })
+    return cells >= Number.min(cellWidth(entry.label), shortest)
+      ? Option.some({ form: form(entry.text(shown), hint), shown: cellWidth(shown) })
       : Option.none()
   }
 
 const mostShown = Order.flip(Order.mapInput(Number.Order, ({ shown }: Shortened) => shown))
 
 const shortenedForms =
-  (columns: number, shortest: number, hints: ReadonlyArray<Option.Option<KeyHint>>) => (labelled: Labelled) =>
+  (columns: number, shortest: number, hints: ReadonlyArray<Option.Option<KeyHint>>) => (entry: Labelled) =>
     Array.map(
-      Array.sort(Array.getSomes(Array.map(hints, shortened(columns, shortest, labelled))), mostShown),
-      ({ form }) => form
+      Array.sort(Array.getSomes(Array.map(hints, shortened(columns, shortest, entry))), mostShown),
+      (shortenedForm) => shortenedForm.form
     )
 
 const controlTexts = (

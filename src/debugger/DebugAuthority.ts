@@ -1297,14 +1297,14 @@ export class DebugAuthority extends Context.Service<
             token,
             SubscriptionRef.get(states).pipe(
               Effect.flatMap((state) => pausedNow(state, token)),
-              Effect.flatMap(({ attachment, pause }) =>
-                Deferred.await(piece(pause.capture)).pipe(
+              Effect.flatMap((pausedState) =>
+                Deferred.await(piece(pausedState.pause.capture)).pipe(
                   Effect.catchReason("InspectorError", "InspectorDisconnected", (_, disconnected) =>
-                    detachedDuringRead(attachment.generation, token, disconnected)
+                    detachedDuringRead(pausedState.attachment.generation, token, disconnected)
                   ),
                   Effect.map((value) => ({
-                    attachmentGeneration: attachment.generation,
-                    pauseGeneration: pause.generation,
+                    attachmentGeneration: pausedState.attachment.generation,
+                    pauseGeneration: pausedState.pause.generation,
                     value
                   }))
                 )

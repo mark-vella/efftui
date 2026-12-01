@@ -336,7 +336,9 @@ describe("efftui serve", () => {
         )
 
         expect({ exitCode, printed: yield* printed }).toEqual({ exitCode: exited, printed: { stdout: "", stderr: "" } })
-        expect(Array.map(exported, ({ spans }) => Array.map(spans, ({ span }) => span.spanId))).toEqual([[span.spanId]])
+        expect(Array.map(exported, ({ spans }) => Array.map(spans, (entry) => entry.span.spanId))).toEqual([
+          [span.spanId]
+        ])
         expect(yield* fs.exists(recordFile(home, port))).toBe(false)
         const log = yield* fs.readFileString(stateFile(home, "log", "serve.log"))
 
@@ -345,8 +347,8 @@ describe("efftui serve", () => {
         )
 
         for (const status of ["starting", "listening"]) {
-          const line = Array.findFirst(String.split(log, "\n"), (line) =>
-            line.includes(`message="DevTools server ${status}"`)
+          const line = Array.findFirst(String.split(log, "\n"), (candidate) =>
+            candidate.includes(`message="DevTools server ${status}"`)
           )
 
           expect(Option.getOrNull(line)).toContain("session.consumer=tui:serve")
@@ -523,7 +525,7 @@ describe("efftui serve", () => {
 
           const record = yield* eventually(
             awaitRecord(home, port).pipe(
-              Effect.map((record) => (record.pid === Number(handle.pid) ? Option.some(record) : Option.none()))
+              Effect.map((candidate) => (candidate.pid === Number(handle.pid) ? Option.some(candidate) : Option.none()))
             )
           )
 

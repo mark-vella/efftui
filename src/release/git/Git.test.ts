@@ -421,11 +421,11 @@ describe("Git", () => {
 
       const { committed, push } = yield* Effect.gen(function* () {
         const git = yield* Git
-        const committed = yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.9" })
+        const newCommit = yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.9" })
 
         yield* git.createTag({ tag, message: "v9.9.9" })
 
-        return { committed, push: git.push({ branch: BranchName.make("main"), tag }) }
+        return { committed: newCommit, push: git.push({ branch: BranchName.make("main"), tag }) }
       }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
 
       const origin = Effect.gen(function* () {

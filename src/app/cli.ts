@@ -78,8 +78,8 @@ const loadTui = Effect.gen(function* () {
 const checkStartLock = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const directory = yield* fs.makeTempDirectoryScoped()
-  const config = ConfigProvider.fromUnknown({ HOME: directory, XDG_CONFIG_HOME: directory, XDG_STATE_HOME: directory })
-  const take = acquireStartLock(4100).pipe(Effect.provideService(ConfigProvider.ConfigProvider, config))
+  const inTemp = ConfigProvider.fromUnknown({ HOME: directory, XDG_CONFIG_HOME: directory, XDG_STATE_HOME: directory })
+  const take = acquireStartLock(4100).pipe(Effect.provideService(ConfigProvider.ConfigProvider, inTemp))
 
   yield* Effect.scoped(take)
   yield* Effect.scoped(take)
@@ -174,10 +174,10 @@ const tui = Effect.fnUntraced(function* (target: SessionTarget & { readonly embe
   const cwd = yield* fs.realPath(".").pipe(Effect.orElseSucceed(() => path.resolve(".")))
   const adopted = target.adopt || Option.isSome(target.session)
 
-  const access = ({ port, cwd: sessionCwd }: { readonly port: number; readonly cwd: string }) =>
-    adopted || isWithin(path, sessionCwd, cwd)
+  const access = (info: { readonly port: number; readonly cwd: string }) =>
+    adopted || isWithin(path, info.cwd, cwd)
       ? Option.none<SessionNotAdopted>()
-      : Option.some(new SessionNotAdopted({ port, cwd, sessionCwd }))
+      : Option.some(new SessionNotAdopted({ port: info.port, cwd, sessionCwd: info.cwd }))
 
   const relocate = readSessionRecord(port).pipe(
     Effect.map(Option.map(endpointOf)),

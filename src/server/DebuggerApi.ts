@@ -237,7 +237,7 @@ export class InspectorError extends Schema.TaggedError<InspectorError>()(
         `could not connect to the inspector at ${url}; check that the program is running and that this is its current inspector URL`,
       InspectorDisconnected: ({ method }) => `the debuggee disconnected during ${method}`,
       InspectorCommandFailed: ({ method, code, detail }) => {
-        const reportedCode = Option.match(code, { onNone: () => "", onSome: (code) => ` (code ${code})` })
+        const reportedCode = Option.match(code, { onNone: () => "", onSome: (value) => ` (code ${value})` })
 
         return `${method} was refused${reportedCode}: ${Option.getOrElse(detail, () => "no reason given")}`
       },

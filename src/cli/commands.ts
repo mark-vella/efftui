@@ -90,7 +90,8 @@ const selectClient = Command.make("select", { id: Argument.Int("id") }, ({ id })
 const spans = Command.make(
   "spans",
   { ...sessionFlags, spanId: Argument.String("spanId").pipe(Argument.optional), limit, client },
-  ({ spanId, limit, client, ...target }) => withAgent((cli) => cli.spans(target, { spanId, limit, client }))
+  ({ spanId, limit: spanLimit, client: clientId, ...target }) =>
+    withAgent((cli) => cli.spans(target, { spanId, limit: spanLimit, client: clientId }))
 ).pipe(Command.withDescription("Print the newest root spans, or one span (GET /api/spans[/<spanId>])"))
 
 const metrics = Command.make(
@@ -107,7 +108,8 @@ const metrics = Command.make(
       Flag.optional
     )
   },
-  ({ refresh, client, history, ...target }) => withAgent((cli) => cli.metrics(target, { refresh, client, history }))
+  ({ refresh, client: clientId, history, ...target }) =>
+    withAgent((cli) => cli.metrics(target, { refresh, client: clientId, history }))
 ).pipe(Command.withDescription("Print the active client's metrics (GET /api/metrics); --client refreshes that client"))
 
 const polling = Command.make(
@@ -172,8 +174,8 @@ const object = Command.make(
     Effect.flatMap(debuggerGroup, (target) => withAgent((cli) => cli.object(target, objectId, generations)))
 ).pipe(Command.withDescription("Print the properties of a value from the pause (GET /api/debugger/objects/<id>)"))
 
-const attach = Command.make("attach", { url: Argument.String("url") }, ({ url }) =>
-  Effect.flatMap(debuggerGroup, (target) => withAgent((cli) => cli.attach(target, url)))
+const attach = Command.make("attach", { url: Argument.String("url") }, (args) =>
+  Effect.flatMap(debuggerGroup, (target) => withAgent((cli) => cli.attach(target, args.url)))
 ).pipe(Command.withDescription("Attach to a debuggee's inspector URL and keep the lease (POST /api/debugger/attach)"))
 
 const detach = Command.make("detach", {}, () =>

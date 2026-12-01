@@ -55,8 +55,11 @@ const sessionConfigOn = (port: Option.Option<number>) =>
     SessionConfig.useSync((config) =>
       Option.match(port, {
         onNone: () => config,
-        onSome: (port) =>
-          SessionConfig.of({ ...config, settings: { ...config.settings, server: { ...config.settings.server, port } } })
+        onSome: (chosen) =>
+          SessionConfig.of({
+            ...config,
+            settings: { ...config.settings, server: { ...config.settings.server, port: chosen } }
+          })
       })
     )
   ).pipe(Layer.provide(SessionConfig.layer))
