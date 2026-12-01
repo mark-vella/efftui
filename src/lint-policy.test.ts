@@ -22,13 +22,17 @@ const OxlintReport = Schema.fromJsonString(
 
 const presetRulesTheFixturesBreak = Array.flatMap(
   [
+    "eslint/no-underscore-dangle",
     "import/consistent-type-specifier-style",
+    "import/namespace",
+    "import/no-unassigned-import",
     "typescript/consistent-type-imports",
     "typescript/no-import-type-side-effects",
     "typescript/no-require-imports",
     "typescript/no-unsafe-assignment",
     "typescript/no-unsafe-call",
     "typescript/no-unsafe-return",
+    "unicorn/no-array-sort",
     "unicorn/prefer-native-coercion-functions",
     "unicorn/prefer-node-protocol"
   ],
