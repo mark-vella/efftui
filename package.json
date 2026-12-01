@@ -57,6 +57,8 @@
         "xstate": "6.0.0-beta.7"
       },
       "development": {
+        "@effect/ai-openrouter": "4.1.7",
+        "@effect/platform-node": "4.1.7",
         "@effect/tsgo": "0.74.1",
         "@oxlint/plugins": "1.95.0",
         "@types/bun": "1.4.5",
@@ -65,6 +67,7 @@
         "oxlint": "1.95.0",
         "oxlint-tsgolint": "7.0.2009",
         "simple-git": "4.1.0",
+        "traits": "0.5.17",
         "typescript": "7.0.2"
       }
     }
@@ -81,6 +84,8 @@
     "xstate": "catalog:runtime"
   },
   "devDependencies": {
+    "@effect/ai-openrouter": "catalog:development",
+    "@effect/platform-node": "catalog:development",
     "@effect/tsgo": "catalog:development",
     "@oxlint/plugins": "catalog:development",
     "@types/bun": "catalog:development",
@@ -90,6 +95,7 @@
     "oxlint": "catalog:development",
     "oxlint-tsgolint": "catalog:development",
     "simple-git": "catalog:development",
+    "traits": "catalog:development",
     "typescript": "catalog:development"
   }
 }

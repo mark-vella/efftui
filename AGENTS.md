@@ -151,6 +151,8 @@ Rules:
 
 - Application code lives in `src/`. Lint and formatting are scoped to `src/`
   only (see the `lint`, `lint:fix`, `fmt`, and `fmt:check` scripts).
+- Git tracks `.agents/traits/`, `.grok/config.toml` and `.pi/mcp.json`. Everything
+  else under `.agents/`, `.claude/`, `.grok/` and `.pi/` is local to each machine.
 - Tooling directories (`.agents/`, `.claude/`, `.grok/`, `.pi/`, `.vscode/`) and
   the vendored repos under `repos/` are never linted or formatted.
 - The package published from this repository is `@markvella/efftui`.
@@ -282,10 +284,52 @@ starting the matching task:
 - `opentui` - building terminal UIs with OpenTUI (Core, React, components,
   testing).
 - `herdr` - controlling the Herdr terminal multiplexer.
+- `traits` - capturing Mark's coding preferences and checking work against them
+  (see [Traits](#traits)). Its source is the installed `traits` package, so run
+  `bun install` before `npx skills experimental_install`.
 
 `skills/efftui/SKILL.md` is different: it is committed product source, shipped
 in the npm package to teach a coding agent the efftui session commands. Change
 it together with the commands it describes.
+
+## Traits
+
+Mark's coding preferences live in `.agents/traits/*.md`, one trait per file,
+managed by [Traits](https://traits.sh). `traits.ts` configures it: the decision
+and language models run on OpenRouter, and `excludes` keeps vendored code out of
+a check. `.agents/traits/traits.sqlite` is a local index and is gitignored.
+
+Use the `traits` skill with the `traits` MCP server's tools:
+
+- `check_traits` on the files you changed, after edits and before a commit.
+- `derive_trait` when Mark corrects you or states a lasting preference. Saving a
+  trait needs his approval; permission to edit code is not that approval.
+
+The server is the installed `traits` package, started with `bun x traits` from
+the checkout root. Each agent reads its own committed config:
+
+| Agent       | Config                                                |
+| ----------- | ----------------------------------------------------- |
+| Claude Code | `.mcp.json`; approve the server once in `claude`      |
+| Grok        | `.grok/config.toml`                                   |
+| OpenCode    | `opencode.jsonc`                                      |
+| Pi          | `.pi/mcp.json`; pi reads it only in a trusted project |
+| Antigravity | user-level only: `~/.gemini/config/mcp_config.json`   |
+
+Antigravity has no project-level MCP config, so add the server once per machine:
+
+```sh
+npx add-mcp "sh -c" --args "exec ./node_modules/.bin/traits" --name traits -g -a antigravity -y
+```
+
+Change a server entry with [`add-mcp`](https://github.com/neon-solutions/add-mcp)
+(`npx add-mcp "bun x traits" --name traits -a pi -a opencode -a claude-code -a grok-build -y`),
+not by hand, so every agent's file stays in step.
+
+The models need `OPENROUTER_API_KEY` in the server's environment. Where a session
+does not already export it, `.env.tpl` names its 1Password reference: start the
+agent with `2password env run .env.tpl -- <agent>`. Never write the key to a
+tracked file.
 
 ## Testing the TUI
 

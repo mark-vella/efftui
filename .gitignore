@@ -2,5 +2,8 @@ node_modules/
 dist/
 .agents/skills/
 .claude/
-.grok/
-.pi/
+.grok/*
+!.grok/config.toml
+.pi/*
+!.pi/mcp.json
+.env
