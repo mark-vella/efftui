@@ -113,6 +113,7 @@ const connection = Effect.fnUntraced(function* (
       })
     )
   }).pipe(
+    // oxlint-disable-next-line effecttsgo/strict-effect-provide -- the layer only hands this record's password to the client middleware and holds no resource
     Effect.provide(
       HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
         next(HttpClientRequest.basicAuth(request, Username, password))

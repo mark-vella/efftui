@@ -231,4 +231,5 @@ export type ServeOptions = {
  * On stop it writes one export when it holds spans; the debugger detaches and the record is removed as the session
  * closes.
  */
+// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the serve command's program, built from its --port flag
 export const serve = ({ port, agentControl }: ServeOptions) => run(agentControl).pipe(Effect.provide(serveLayer(port)))

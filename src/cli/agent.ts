@@ -206,11 +206,13 @@ const printing =
     command.pipe(
       Effect.flatMap(printJson(schema)),
       Effect.catch(printFailure),
+      // oxlint-disable-next-line effecttsgo/strict-effect-provide -- each agent command is its own program; the CLI root must not read the config file for --version, --help or doctor
       Effect.provide(cliServices),
       Effect.provideService(Logger.LogToStderr, true)
     )
 
 export const printingNothing = <R>(command: Effect.Effect<void, CliFailure, R>) =>
+  // oxlint-disable-next-line effecttsgo/strict-effect-provide -- each agent command is its own program; the CLI root must not read the config file for --version, --help or doctor
   command.pipe(Effect.catch(printFailure), Effect.provide(cliServices), Effect.provideService(Logger.LogToStderr, true))
 
 const unreadable = (session: ResolvedSession, access: Access) => (error: HttpClientError.HttpClientError) =>
