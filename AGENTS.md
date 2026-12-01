@@ -179,6 +179,11 @@ Rules:
   implementation.
 - When a review finding comes up more than once, add a lint rule for it (the
   local plugins live under `tools/oxlint/`) instead of fixing it by hand again.
+- `oxlint.config.ts` layers `@cloudflare/oxlint-config`, the Effect preset,
+  the vendored anti-slop rules (`tools/oxlint/anti-slop/UPSTREAM.md`) and the
+  `efftui` rules. A preset rule stays on unless it cannot apply to a terminal
+  UI, contradicts this file, or reports a false positive; turn it off beside a
+  one-line reason, scoped to the files that need it.
 
 ## Dependency Management
 

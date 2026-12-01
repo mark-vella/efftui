@@ -20,6 +20,21 @@ const OxlintReport = Schema.fromJsonString(
   })
 )
 
+const presetRulesTheFixturesBreak = Array.flatMap(
+  [
+    "import/consistent-type-specifier-style",
+    "typescript/consistent-type-imports",
+    "typescript/no-import-type-side-effects",
+    "typescript/no-require-imports",
+    "typescript/no-unsafe-assignment",
+    "typescript/no-unsafe-call",
+    "typescript/no-unsafe-return",
+    "unicorn/prefer-native-coercion-functions",
+    "unicorn/prefer-node-protocol"
+  ],
+  (rule) => ["-A", rule]
+)
+
 const lint = Effect.fnUntraced(function* (
   files: Record.ReadonlyRecord<string, string>,
   config = "oxlint.config.ts",
@@ -48,7 +63,15 @@ const lint = Effect.fnUntraced(function* (
   const oxlint = yield* spawner.spawn(
     ChildProcess.make(
       path.join(repoRoot, "node_modules", ".bin", "oxlint"),
-      ["-c", path.join(repoRoot, config), ...flags, "-f", "json", ...Record.keys(files)],
+      [
+        "-c",
+        path.join(repoRoot, config),
+        ...presetRulesTheFixturesBreak,
+        ...flags,
+        "-f",
+        "json",
+        ...Record.keys(files)
+      ],
       { cwd: dir }
     )
   )
@@ -1029,7 +1052,7 @@ describe("lint policy", () => {
   )
 
   it.live(
-    "the oxc, typescript and unicorn rules oxlint runs by default still run next to the effecttsgo and react plugins",
+    "the oxc, typescript and unicorn rules the preset enables run next to the effecttsgo and react plugins",
     () =>
       Effect.gen(function* () {
         const result = yield* lintPolicy(defaultPluginRules)
