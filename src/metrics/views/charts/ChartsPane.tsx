@@ -190,6 +190,12 @@ const Stacked = ({
   )
 }
 
+const splitPanels = (pane: ChartsPaneView, layout: ChartsSplit, focus: Pane) =>
+  ChartsSplit.$match(layout, {
+    Beside: (beside) => <Beside pane={pane} layout={beside} focus={focus} />,
+    Stacked: (stacked) => <Stacked pane={pane} layout={stacked} focus={focus} />
+  })
+
 export const ChartsPane = ({ focus }: { readonly focus: Pane }) => {
   const pane = useAtomSuspense(chartsPaneAtom).value
   const send = useAtomSet(metricsSection.send)
@@ -211,10 +217,7 @@ export const ChartsPane = ({ focus }: { readonly focus: Pane }) => {
         send({ type: "VIEWPORT.RESIZED", columns: this.width, rows: this.height })
       }}
     >
-      {ChartsSplit.$match(layout, {
-        Beside: (beside) => <Beside pane={pane} layout={beside} focus={focus} />,
-        Stacked: (stacked) => <Stacked pane={pane} layout={stacked} focus={focus} />
-      })}
+      {splitPanels(pane, layout, focus)}
     </box>
   )
 }
