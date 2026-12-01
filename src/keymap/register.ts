@@ -129,6 +129,11 @@ const appEventSender = (keymap: AppKeymap, actor: AppActor) => {
   }
 }
 
+const ownerOf = <A>(owners: Record<SurfaceId, Partial<Record<ViewId, A>>>, context: KeyContext) =>
+  Option.flatMap(Option.all({ surface: surfaceOf(context), view: viewOf(context) }), ({ surface, view }) =>
+    Option.fromNullishOr(owners[surface][view])
+  )
+
 const commandRuns = (
   registry: AtomRegistry.AtomRegistry,
   sendApp: (event: AppEvent) => void,
@@ -157,11 +162,6 @@ const commandRuns = (
       onNone: () => undefined,
       onSome: (pane) => panels[pane](event)
     })
-
-  const ownerOf = <A>(owners: Record<SurfaceId, Partial<Record<ViewId, A>>>, context: KeyContext) =>
-    Option.flatMap(Option.all({ surface: surfaceOf(context), view: viewOf(context) }), ({ surface, view }) =>
-      Option.fromNullishOr(owners[surface][view])
-    )
 
   const sendSelection = (command: SelectionCommand) => (context: KeyContext) =>
     Option.match(ownerOf(selectionOwners, context), {

@@ -49,6 +49,9 @@ const efftui = Effect.fnUntraced(function* (
   )
 })
 
+const firstLine = <E>(output: Stream.Stream<Uint8Array, E>) =>
+  output.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead, Effect.flatMap(Effect.fromOption))
+
 describe("efftui events", () => {
   it.live(
     "prints the snapshot and each followed event as one JSON line, limited to --topics",
@@ -108,9 +111,6 @@ describe("efftui events", () => {
         const cwd = yield* fs.realPath(sibling)
 
         expect(isWithin(path, sessionCwd, cwd)).toBe(false)
-
-        const firstLine = <E>(output: Stream.Stream<Uint8Array, E>) =>
-          output.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead, Effect.flatMap(Effect.fromOption))
 
         yield* inSession(
           Effect.gen(function* () {

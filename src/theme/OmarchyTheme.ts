@@ -36,21 +36,21 @@ const titleOf = (name: string) => Array.join(Array.map(String.split(name, "-"), 
 const parseToml = (file: string) => (text: string) =>
   Effect.try({ try: () => Bun.TOML.parse(text), catch: (cause) => new OmarchyColorsNotParsed({ file, cause }) })
 
+const orNoneLogged =
+  (file: string) =>
+  <A, E>(read: Effect.Effect<Option.Option<A>, E>) =>
+    read.pipe(
+      Effect.catch((error) =>
+        Effect.logWarning(
+          `Could not load the Omarchy theme from ${file}. Check that the file is readable and valid.`,
+          Cause.fail(error)
+        ).pipe(Effect.as(Option.none<A>()))
+      )
+    )
+
 const following = (fs: FileSystem.FileSystem, path: Path.Path, directory: string) => {
   const nameFile = path.join(directory, "theme.name")
   const colorsFile = path.join(directory, "theme", "colors.toml")
-
-  const orNoneLogged =
-    (file: string) =>
-    <A, E>(read: Effect.Effect<Option.Option<A>, E>) =>
-      read.pipe(
-        Effect.catch((error) =>
-          Effect.logWarning(
-            `Could not load the Omarchy theme from ${file}. Check that the file is readable and valid.`,
-            Cause.fail(error)
-          ).pipe(Effect.as(Option.none<A>()))
-        )
-      )
 
   const contents = (file: string) =>
     fs.readFileString(file).pipe(

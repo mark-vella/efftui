@@ -426,6 +426,56 @@ const outcomeUnknown =
   ({ timeout }: InspectorTimedOut) =>
     Effect.fail(new OutcomeUnknown({ command, timeout }))
 
+const initiallyExpired = (lease: Lease, at: DateTime.Utc) =>
+  !lease.streamBound &&
+  Option.exists(
+    lease.initialBindingDeadline,
+    (deadline) => DateTime.toEpochMillis(at) >= DateTime.toEpochMillis(deadline)
+  )
+
+const reconcile = (session: DebugSession) =>
+  session.pauseOnDefects.pipe(Effect.tap((found) => (found ? session.setPauseOnDefects(false) : Effect.void)))
+
+const startAttaching = (
+  state: State,
+  request: AttachRequest,
+  admitted: Omit<Lease, "generation">
+): Transition<Result.Result<Started, LeaseHeld | AgentControlDisabled | CommandBusy>> => {
+  const attaching = (
+    lease: Lease,
+    isNew: boolean,
+    previous: Option.Option<Attachment>
+  ): Transition<Result.Result<Started, never>> =>
+    [
+      Result.succeed({ lease, acquired: isNew, previous }),
+      changed(
+        {
+          ...state,
+          control: Control.Attaching({ lease, url: request.url, acquired: isNew }),
+          leases: lease.generation
+        },
+        DebuggerChange.cases.Attaching.make({ holder: lease.consumer })
+      )
+    ] as const
+
+  return Control.$match(state.control, {
+    Free: () =>
+      request.consumer.kind === "agent" && !state.agentControl
+        ? ([Result.fail(new AgentControlDisabled()), state] as const)
+        : attaching({ ...admitted, generation: LeaseGeneration.make(state.leases + 1) }, true, Option.none()),
+    Leased: ({ lease }) =>
+      holds(lease, request.lease)
+        ? attaching(lease, false, Option.none())
+        : ([Result.fail(leaseHeld(state, request.lease, lease)), state] as const),
+    Attached: ({ lease, attachment }) =>
+      holds(lease, request.lease)
+        ? attaching(lease, false, Option.some(attachment))
+        : ([Result.fail(leaseHeld(state, request.lease, lease)), state] as const),
+    Attaching: ({ lease }) => [Result.fail(leaseHeld(state, request.lease, lease)), state] as const,
+    Detaching: () => [Result.fail(new CommandBusy()), state] as const
+  })
+}
+
 /**
  * The one owner of the debugger attachment for every consumer.
  *
@@ -547,13 +597,6 @@ export class DebugAuthority extends Context.Service<
       const mintToken = random
         .randomBytes(tokenBytes)
         .pipe(Effect.map((bytes) => LeaseToken.make(Base64Url.encode(bytes))))
-
-      const initiallyExpired = (lease: Lease, at: DateTime.Utc) =>
-        !lease.streamBound &&
-        Option.exists(
-          lease.initialBindingDeadline,
-          (deadline) => DateTime.toEpochMillis(at) >= DateTime.toEpochMillis(deadline)
-        )
 
       const begin = (token: Option.Option<LeaseToken>, bindsStream: boolean) =>
         DateTime.now.pipe(
@@ -948,9 +991,6 @@ export class DebugAuthority extends Context.Service<
         yield* endLease((lease) => holds(lease, token), DetachReason.cases.HolderReleased.make({}))
       })
 
-      const reconcile = (session: DebugSession) =>
-        session.pauseOnDefects.pipe(Effect.tap((found) => (found ? session.setPauseOnDefects(false) : Effect.void)))
-
       const connect = (url: InspectorUrl) =>
         current
           .attach(url)
@@ -959,46 +999,6 @@ export class DebugAuthority extends Context.Service<
               reconcile(session).pipe(Effect.map((foundPauseOnDefects) => ({ session, foundPauseOnDefects })))
             )
           )
-
-      const startAttaching = (
-        state: State,
-        request: AttachRequest,
-        admitted: Omit<Lease, "generation">
-      ): Transition<Result.Result<Started, LeaseHeld | AgentControlDisabled | CommandBusy>> => {
-        const attaching = (
-          lease: Lease,
-          isNew: boolean,
-          previous: Option.Option<Attachment>
-        ): Transition<Result.Result<Started, never>> =>
-          [
-            Result.succeed({ lease, acquired: isNew, previous }),
-            changed(
-              {
-                ...state,
-                control: Control.Attaching({ lease, url: request.url, acquired: isNew }),
-                leases: lease.generation
-              },
-              DebuggerChange.cases.Attaching.make({ holder: lease.consumer })
-            )
-          ] as const
-
-        return Control.$match(state.control, {
-          Free: () =>
-            request.consumer.kind === "agent" && !state.agentControl
-              ? ([Result.fail(new AgentControlDisabled()), state] as const)
-              : attaching({ ...admitted, generation: LeaseGeneration.make(state.leases + 1) }, true, Option.none()),
-          Leased: ({ lease }) =>
-            holds(lease, request.lease)
-              ? attaching(lease, false, Option.none())
-              : ([Result.fail(leaseHeld(state, request.lease, lease)), state] as const),
-          Attached: ({ lease, attachment }) =>
-            holds(lease, request.lease)
-              ? attaching(lease, false, Option.some(attachment))
-              : ([Result.fail(leaseHeld(state, request.lease, lease)), state] as const),
-          Attaching: ({ lease }) => [Result.fail(leaseHeld(state, request.lease, lease)), state] as const,
-          Detaching: () => [Result.fail(new CommandBusy()), state] as const
-        })
-      }
 
       const attachFailed = (token: LeaseToken) =>
         DateTime.now.pipe(

@@ -448,6 +448,17 @@ describe("histogram bounds in the Metrics details", () => {
   })
 })
 
+const payloadsAt = (metric: DevToolsSchema.Metric, columns: number) => {
+  const { view, series } = viewAndSeries([metric])
+
+  return Array.dedupe(
+    Array.map(
+      Array.getSomes(Array.map(metricDetails(view, series, noSource, columns).full, Details.copyOf)),
+      (copy) => `${copy.name}: ${copy.text}`
+    )
+  )
+}
+
 describe("copying a Metrics details fact", () => {
   test("copies the same payloads at every width, built from the original values", () => {
     const kinds = [
@@ -473,17 +484,6 @@ describe("copying a Metrics details fact", () => {
         { attributes: { unit: "ms" } }
       )
     ]
-
-    const payloadsAt = (metric: DevToolsSchema.Metric, columns: number) => {
-      const { view, series } = viewAndSeries([metric])
-
-      return Array.dedupe(
-        Array.map(
-          Array.getSomes(Array.map(metricDetails(view, series, noSource, columns).full, Details.copyOf)),
-          (copy) => `${copy.name}: ${copy.text}`
-        )
-      )
-    }
 
     const varying = Array.filter(kinds, (metric) =>
       Array.some(

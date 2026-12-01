@@ -962,6 +962,9 @@ const ambientShadow = `declare const setTimeout: typeof globalThis.setTimeout
 export const timer = setTimeout(() => undefined, 10_000)
 `
 
+const reportedOnEveryRunnerLine = (file: string, rule: string) =>
+  effectRunners.map((_, index) => `${file} ${rule}:${firstRunnerLine + index}`)
+
 describe("lint policy", () => {
   it.live(
     "effect-fn-opportunity reports named Effect.gen wrappers and skips inline callbacks and Layer one-liners",
@@ -1262,9 +1265,6 @@ describe("lint policy", () => {
           "src/testing/policy.ts": effectRuns,
           "src/index.tsx": effectRuns
         })
-
-        const reportedOnEveryRunnerLine = (file: string, rule: string) =>
-          effectRunners.map((_, index) => `${file} ${rule}:${firstRunnerLine + index}`)
 
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual(

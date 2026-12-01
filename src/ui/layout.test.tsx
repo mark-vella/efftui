@@ -156,6 +156,29 @@ describe("the header above a config problem", () => {
   })
 })
 
+const resize = async (setup: TestRendererSetup, height: number) => {
+  await act(async () => setup.resize(80, height))
+
+  for (const _ of Array.range(1, 2)) {
+    await act(() => setup.renderOnce())
+  }
+}
+
+const rowsShown = (setup: TestRendererSetup) => {
+  const title = Option.getOrElse(
+    Option.map(
+      Array.findFirst(setup.captureCharFrame().split("\n"), (row) => row.startsWith("┌─ Waterfall · ")),
+      (row) => row.slice(3).split(" ─")[0] ?? ""
+    ),
+    () => ""
+  )
+
+  return {
+    spans: Array.filter(framedRows(setup, title), (line) => /^· span-\d+ /.test(line)).length,
+    details: framedRows(setup, "Selected span").length
+  }
+}
+
 describe("the Waterfall on a short terminal", () => {
   const twentyTraces = Layer.effectDiscard(
     SpanStore.use((store) =>
@@ -168,29 +191,6 @@ describe("the Waterfall on a short terminal", () => {
       )
     )
   ).pipe(Layer.provideMerge(appLayerOn(0)))
-
-  const resize = async (setup: TestRendererSetup, height: number) => {
-    await act(async () => setup.resize(80, height))
-
-    for (const _ of Array.range(1, 2)) {
-      await act(() => setup.renderOnce())
-    }
-  }
-
-  const rowsShown = (setup: TestRendererSetup) => {
-    const title = Option.getOrElse(
-      Option.map(
-        Array.findFirst(setup.captureCharFrame().split("\n"), (row) => row.startsWith("┌─ Waterfall · ")),
-        (row) => row.slice(3).split(" ─")[0] ?? ""
-      ),
-      () => ""
-    )
-
-    return {
-      spans: Array.filter(framedRows(setup, title), (line) => /^· span-\d+ /.test(line)).length,
-      details: framedRows(setup, "Selected span").length
-    }
-  }
 
   test("from 12 to 28 rows the selected span keeps a line under the rows, growing to six lines before the rows grow", async () => {
     const setup = await startSession(twentyTraces, { width: 80, height: 16 })

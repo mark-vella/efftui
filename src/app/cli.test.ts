@@ -57,6 +57,8 @@ const runBun = Effect.fnUntraced(function* (program: string, args: ReadonlyArray
   return { ...printed, exitCode: yield* handle.exitCode }
 })
 
+const typed = (keys: string) => Stream.make(new TextEncoder().encode(keys))
+
 describe("efftui CLI", () => {
   it.live("--version prints the name and the package.json version", () =>
     Effect.gen(function* () {
@@ -316,8 +318,6 @@ describe("efftui CLI", () => {
 
     return { handle, stdout: Ref.get(stdout), printed }
   })
-
-  const typed = (keys: string) => Stream.make(new TextEncoder().encode(keys))
 
   it.live(
     "a TUI reopens stopped ingestion without restarting it, and starts it only on request",

@@ -173,6 +173,17 @@ const seen = async (setup: TestRendererSetup, name: string, size: Size, shown: s
   return { clientsStatus, debug, debugStatus, details }
 }
 
+const running = (generation: number) => ({
+  state: DebuggerState.cases.Running.make({ url: checkoutUrl.href, dialect: "Cdp", pauseOnDefects: false }),
+  attachmentGeneration: AttachmentGeneration.make(generation),
+  pauseGeneration: PauseGeneration.make(0),
+  leaseGeneration: Option.some(LeaseGeneration.make(generation)),
+  authorityId: Option.some(AuthorityId.make("authority")),
+  controller: Option.some({ consumer: tuiConsumer, lastSeen: DateTime.makeUnsafe(0) }),
+  agentControl: false,
+  agentControlSetBy: Option.none()
+})
+
 describe("foreign TUI claims in the rendered TUI", () => {
   for (const { mode, start } of modes) {
     for (const size of sizes) {
@@ -530,17 +541,6 @@ describe("foreign TUI claims in the rendered TUI", () => {
       )
 
       const { setup } = await mountSession(debugServices.pipe(Layer.provideMerge(appLayerOn(0))), { ...size, scope })
-
-      const running = (generation: number) => ({
-        state: DebuggerState.cases.Running.make({ url: checkoutUrl.href, dialect: "Cdp", pauseOnDefects: false }),
-        attachmentGeneration: AttachmentGeneration.make(generation),
-        pauseGeneration: PauseGeneration.make(0),
-        leaseGeneration: Option.some(LeaseGeneration.make(generation)),
-        authorityId: Option.some(AuthorityId.make("authority")),
-        controller: Option.some({ consumer: tuiConsumer, lastSeen: DateTime.makeUnsafe(0) }),
-        agentControl: false,
-        agentControlSetBy: Option.none()
-      })
 
       try {
         await frameShowing(setup, "? help")

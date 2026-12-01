@@ -38,12 +38,12 @@ const seen = (snapshot: SnapshotFrom<typeof fibersPanelMachine>) => ({
 })
 
 for (const { where, through } of debugLayers) {
-  describe(where, () => {
-    const attachedTo = (
-      session: Parameters<typeof attachedThrough>[0],
-      debugging?: Parameters<typeof attachedThrough>[1]
-    ) => attachedThrough(session, debugging, through)
+  const attachedTo = (
+    session: Parameters<typeof attachedThrough>[0],
+    debugging?: Parameters<typeof attachedThrough>[1]
+  ) => attachedThrough(session, debugging, through)
 
+  describe(where, () => {
     const recaptureWhileOn = Effect.fnUntraced(function* (
       first: ReadonlyArray<Variable>,
       later: ReadonlyArray<Variable>

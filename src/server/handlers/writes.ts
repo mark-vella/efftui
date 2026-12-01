@@ -25,6 +25,9 @@ const consumerOf = (headers: { readonly [ConsumerHeader]?: Consumer }) => header
 
 const pollingView = ({ status, interval }: Polling) => ({ status, intervalMillis: Duration.toMillis(interval) })
 
+const currentOf = <A>(source: Stream.Stream<A>) =>
+  source.pipe(Stream.runHead, Effect.flatMap(Effect.fromOption), Effect.orDie)
+
 export const WritesHandlers = HttpApiBuilder.group(
   Api,
   "writes",
@@ -33,9 +36,6 @@ export const WritesHandlers = HttpApiBuilder.group(
     const writes = yield* SessionWrites
     const clients = yield* DevToolsClients
     const poller = yield* MetricsPoller
-
-    const currentOf = <A>(source: Stream.Stream<A>) =>
-      source.pipe(Stream.runHead, Effect.flatMap(Effect.fromOption), Effect.orDie)
 
     const clientsProjection = currentOf(clients.observations.clients).pipe(
       Effect.map(({ revision, value }) => ({ revision, clients: clientsPage(value) }))

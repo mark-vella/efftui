@@ -466,6 +466,8 @@ const pinOf = (source: DependencySource) =>
     })
   )
 
+const sourceOf = (dependency: Dependency) => `${dependency.name} ${pinOf(dependency.source)}`
+
 /**
  * Each dependency Bun's build enables, with the targets that enable it. A prebuilt's download differs per target and
  * is kept once per pin. Fails when one name has more than one pin, or one GitHub repository more than one name or pin.
@@ -475,7 +477,6 @@ export const dependencyTargets = (evaluated: Evaluated) => {
     Array.map(entry.dependencies, (dependency) => [entry.target, dependency] as const)
   )
 
-  const sourceOf = (dependency: Dependency) => `${dependency.name} ${pinOf(dependency.source)}`
   const grouped = targetsOf(entries, sourceOf)
   const dependencies = Array.map(grouped, ([dependency]) => dependency)
 
@@ -1086,6 +1087,11 @@ const sourcesOutside = Effect.fnUntraced(function* (
   })
 })
 
+const shipped = (texts: ReadonlyArray<FileBytes>, root: string) =>
+  Array.map(texts, (file) =>
+    Text.Shipped({ path: file.path.slice(root === "" ? 0 : root.length + 1), bytes: file.bytes })
+  )
+
 const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(function* (
   cache: string,
   bun: string,
@@ -1235,11 +1241,6 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
     "tracked",
     [backtrace.included]
   )
-
-  const shipped = (texts: ReadonlyArray<FileBytes>, root: string) =>
-    Array.map(texts, (file) =>
-      Text.Shipped({ path: file.path.slice(root === "" ? 0 : root.length + 1), bytes: file.bytes })
-    )
 
   const rustStd: Draft = {
     name: std.name,

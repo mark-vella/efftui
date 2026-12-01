@@ -98,6 +98,8 @@ const rowTexts = (context: FlameContext) =>
 const totalFigure = (context: FlameContext): ReadonlyArray<string> =>
   Array.filter(lineText(context, 1).split(" · "), (part) => part.startsWith("total"))
 
+const scrolled = (top: number) => (context: FlameContext) => context.detailsTop === top
+
 for (const { where, layer } of spanStores) {
   describe(where, () => {
     const it = testEffect(Layer.mergeAll(layer, CommandRequests.layer))
@@ -204,8 +206,6 @@ for (const { where, layer } of spanStores) {
         () =>
           Effect.gen(function* () {
             const actor = yield* startFlame([...request("first", 0), ...request("second", 20)])
-            const scrolled = (top: number) => (context: FlameContext) => context.detailsTop === top
-
             yield* after(
               actor,
               [{ type: "BOX.CHILD" }, ...Array.makeBy(3, () => ({ type: "DETAILS.SCROLL_DOWN" as const }))],

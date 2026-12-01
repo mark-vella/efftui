@@ -75,19 +75,19 @@ const firstMessage = (cause: Cause.Cause<unknown>) =>
     onSome: ({ message }) => message
   })
 
+const failed = <E>(error: E) =>
+  HttpClientError.isHttpClientError(error) &&
+  Predicate.isTagged("DecodeError")(error.reason) &&
+  Predicate.isTagged("Stalled")(error.reason.cause)
+    ? Disconnect.Stalled()
+    : Disconnect.Failed({ message: firstMessage(Cause.fail(error)) })
+
 const connection = Effect.fnUntraced(function* (
   session: SessionRecord,
   topics: Option.Option<ReadonlyArray<EventTopic>>
 ) {
   const timings = yield* FollowTimings
   const password = Redacted.value(session.password)
-
-  const failed = <E>(error: E) =>
-    HttpClientError.isHttpClientError(error) &&
-    Predicate.isTagged("DecodeError")(error.reason) &&
-    Predicate.isTagged("Stalled")(error.reason.cause)
-      ? Disconnect.Stalled()
-      : Disconnect.Failed({ message: firstMessage(Cause.fail(error)) })
 
   const client = yield* HttpApiClient.make(Api, {
     baseUrl: session.apiUrl,

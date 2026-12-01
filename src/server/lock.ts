@@ -95,6 +95,8 @@ const loadLibc = (lock: string) =>
     (libc) => Effect.sync(libc.close)
   )
 
+const close = (fd: number) => Effect.sync(() => closeSync(fd))
+
 /**
  * Holds `sessions/<port>.lock` exclusively until the caller's scope closes. The file holds this process's pid.
  * The unlocked file is retained and reused. A crashed starter's lock can be taken over.
@@ -115,8 +117,6 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
 
   const unavailable = (operation: StartLockUnavailable["operation"]) => (cause: unknown) =>
     new StartLockUnavailable({ lock, operation, detail: detailOf(cause), cause })
-
-  const close = (fd: number) => Effect.sync(() => closeSync(fd))
 
   const tryLock = (fd: number) =>
     Effect.suspend(() => {

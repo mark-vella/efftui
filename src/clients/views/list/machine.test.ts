@@ -154,6 +154,70 @@ const expectedBurstOutcomes = (port: number) =>
 const pauseAfterToggle = (round: number, toggle: number) =>
   round % 2 === 0 ? Effect.void : Effect.sleep((round + toggle) % 4)
 
+const playBurst =
+  (actor: ClientsActor, port: number, statusChanges: Effect.Success<typeof recordStatusChanges>) =>
+  (expected: BurstOutcome, round: number) =>
+    Effect.gen(function* () {
+      yield* Effect.forEach(
+        Array.range(1, expected.toggles),
+        (toggle) => send(actor, { type: "SERVER.TOGGLE" }).pipe(Effect.andThen(pauseAfterToggle(round, toggle))),
+        { discard: true }
+      )
+
+      const changes = yield* statusChanges(expected.statusChanges.length).pipe(
+        Effect.orElseSucceed((): ReadonlyArray<string> => [])
+      )
+
+      const settled = yield* waitFor(
+        actor,
+        (snapshot) => isIdle(snapshot) && Equal.equals(snapshot.context.server, expected.server),
+        { timeout: "1 second" }
+      ).pipe(Effect.orElseSucceed(() => actor.getSnapshot()))
+
+      const outcome: BurstOutcome = {
+        toggles: expected.toggles,
+        statusChanges: changes,
+        server: settled.context.server,
+        portBound: yield* portIsBound(port)
+      }
+
+      return { expected, outcome }
+    })
+
+const arrived = (second: number) => (snapshot: ClientsSnapshot) =>
+  Option.exists(Array.head(snapshot.context.log), (entry) => DateTime.toEpochMillis(entry.at) === second * 1000)
+
+const client = (id: number, name: string, connectedAtSecond: number): ClientInfo => ({
+  id: ClientId.make(id),
+  name: ClientName.make(name),
+  connectedAt: DateTime.makeUnsafe(connectedAtSecond * 1000)
+})
+
+const portInUse = (port: number) =>
+  Cause.fail(
+    new SocketServer.SocketServerError({
+      reason: new SocketServer.SocketServerOpenError({
+        cause: new Error(`Failed to start server. Is port ${port} in use?`)
+      })
+    })
+  )
+
+const logLine = ({ at, event }: LogEntry) =>
+  `${DateTime.toEpochMillis(at) / 1000}s ${ConnectionEvent.match(event, {
+    ServerListening: ({ port }) => `server listening on ${port}`,
+    ServerStopped: () => "server stopped",
+    ServerFailed: ({ port }) => `server failed on ${port}`,
+    ClientConnected: ({ client }) => `${client.name} connected`,
+    ClientDisconnected: ({ client }) => `${client.name} disconnected`,
+    ClientActivated: ({ client }) => `${client.name} made active`
+  })}`
+
+const logLength = (actor: Option.Option<ClientsActor>, entries: number) =>
+  Option.match(actor, {
+    onNone: () => Effect.void,
+    onSome: (running) => reach(running, (snapshot) => snapshot.context.log.length === entries).pipe(Effect.asVoid)
+  })
+
 for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
   describe(where, () => {
     const itWithApp = testEffect(appLayerOn(0))
@@ -190,36 +254,6 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
         return { changes, portBound }
       }).pipe(Effect.scoped, Effect.provide(togglesHeldUntil(gate, port)))
     })
-
-    const playBurst =
-      (actor: ClientsActor, port: number, statusChanges: Effect.Success<typeof recordStatusChanges>) =>
-      (expected: BurstOutcome, round: number) =>
-        Effect.gen(function* () {
-          yield* Effect.forEach(
-            Array.range(1, expected.toggles),
-            (toggle) => send(actor, { type: "SERVER.TOGGLE" }).pipe(Effect.andThen(pauseAfterToggle(round, toggle))),
-            { discard: true }
-          )
-
-          const changes = yield* statusChanges(expected.statusChanges.length).pipe(
-            Effect.orElseSucceed((): ReadonlyArray<string> => [])
-          )
-
-          const settled = yield* waitFor(
-            actor,
-            (snapshot) => isIdle(snapshot) && Equal.equals(snapshot.context.server, expected.server),
-            { timeout: "1 second" }
-          ).pipe(Effect.orElseSucceed(() => actor.getSnapshot()))
-
-          const outcome: BurstOutcome = {
-            toggles: expected.toggles,
-            statusChanges: changes,
-            server: settled.context.server,
-            portBound: yield* portIsBound(port)
-          }
-
-          return { expected, outcome }
-        })
 
     describe("clients machine", () => {
       itWithApp.live("toggle starts the server on the injected port and toggle again stops it", () =>
@@ -565,12 +599,6 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
             const checkout = client(1, "checkout-api", 0)
             const catalog = client(2, "catalog-worker", 0)
 
-            const headingShown = (snapshot: ClientsSnapshot) =>
-              detailText(
-                Array.drop(clientDetails(snapshot.context), detailsOffset(snapshot.context))[0] ??
-                  DetailLine.cases.Blank.make({})
-              )
-
             yield* feed.clients({ clients: [checkout, catalog], active: Option.some(checkout.id) }, 3, actor)
             yield* sendAll(actor, [{ type: "DETAILS.SCROLL_DOWN" }, { type: "DETAILS.SCROLL_DOWN" }])
             yield* reach(actor, (snapshot) => detailsOffset(snapshot.context) === 2)
@@ -626,12 +654,6 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
             const actor = yield* createEffectActor(clientsMachine).pipe(Effect.provide(feed.layer))
             const checkout = client(1, "checkout-api", 0)
 
-            const arrived = (second: number) => (snapshot: ClientsSnapshot) =>
-              Option.exists(
-                Array.head(snapshot.context.log),
-                (entry) => DateTime.toEpochMillis(entry.at) === second * 1000
-              )
-
             yield* Effect.forEach(
               Array.range(0, 59),
               (second) =>
@@ -672,31 +694,6 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
       )
     })
 
-    const client = (id: number, name: string, connectedAtSecond: number): ClientInfo => ({
-      id: ClientId.make(id),
-      name: ClientName.make(name),
-      connectedAt: DateTime.makeUnsafe(connectedAtSecond * 1000)
-    })
-
-    const portInUse = (port: number) =>
-      Cause.fail(
-        new SocketServer.SocketServerError({
-          reason: new SocketServer.SocketServerOpenError({
-            cause: new Error(`Failed to start server. Is port ${port} in use?`)
-          })
-        })
-      )
-
-    const logLine = ({ at, event }: LogEntry) =>
-      `${DateTime.toEpochMillis(at) / 1000}s ${ConnectionEvent.match(event, {
-        ServerListening: ({ port }) => `server listening on ${port}`,
-        ServerStopped: () => "server stopped",
-        ServerFailed: ({ port }) => `server failed on ${port}`,
-        ClientConnected: ({ client }) => `${client.name} connected`,
-        ClientDisconnected: ({ client }) => `${client.name} disconnected`,
-        ClientActivated: ({ client }) => `${client.name} made active`
-      })}`
-
     const detailText = DetailLine.match({
       Heading: ({ text }) => text,
       Note: ({ text }) => text,
@@ -707,6 +704,12 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
         }),
       Blank: () => ""
     })
+
+    const headingShown = (snapshot: ClientsSnapshot) =>
+      detailText(
+        Array.drop(clientDetails(snapshot.context), detailsOffset(snapshot.context))[0] ??
+          DetailLine.cases.Blank.make({})
+      )
 
     const scriptedClients = Effect.gen(function* () {
       const statuses = yield* Queue.unbounded<ServerStatus>()
@@ -721,12 +724,6 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
         Layer.mock(SessionWrites)({}),
         CommandRequests.layer
       )
-
-      const logLength = (actor: Option.Option<ClientsActor>, entries: number) =>
-        Option.match(actor, {
-          onNone: () => Effect.void,
-          onSome: (running) => reach(running, (snapshot) => snapshot.context.log.length === entries).pipe(Effect.asVoid)
-        })
 
       return {
         layer,

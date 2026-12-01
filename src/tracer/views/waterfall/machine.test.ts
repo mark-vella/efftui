@@ -144,6 +144,21 @@ const startTimeline = Effect.fnUntraced(function* (
   return { actor, context }
 })
 
+const finalFrame = (context: TimelineContext) =>
+  isFramed(context) &&
+  selected("request")(context) &&
+  Option.exists(SpanTree.find(context.tree, "request"), (node) => node.children.length === 3)
+
+const timingOf = (context: TimelineContext) => Array.filter(infoLines(context), (line) => /^(start|end):/.test(line))
+
+const underCursor = (context: TimelineContext) =>
+  Option.flatMap(timelinePane(context).detailsCursor, (line) =>
+    Array.get(Array.map(timelinePane(context).details.full, lineText), line)
+  )
+
+const facts = (context: TimelineContext) =>
+  Array.map(timelinePane(context).rows, (row) => `${row.duration} ${row.outcome}`)
+
 for (const { where, layer } of spanStores) {
   describe(where, () => {
     const it = testEffect(Layer.mergeAll(layer, CommandRequests.layer))
@@ -587,11 +602,6 @@ for (const { where, layer } of spanStores) {
           )
           yield* ingestAll(request)
 
-          const finalFrame = (context: TimelineContext) =>
-            isFramed(context) &&
-            selected("request")(context) &&
-            Option.exists(SpanTree.find(context.tree, "request"), (node) => node.children.length === 3)
-
           yield* TestClock.adjust("100 millis").pipe(
             Effect.repeat({ until: () => finalFrame(actor.getSnapshot().context) })
           )
@@ -799,9 +809,6 @@ for (const { where, layer } of spanStores) {
 
             const onChild = yield* after(actor, [press("ROW.EXPAND"), press("CURSOR.NEXT")], selected(child))
 
-            const timingOf = (context: TimelineContext) =>
-              Array.filter(infoLines(context), (line) => /^(start|end):/.test(line))
-
             expect({
               summary: headerOf(onRoot),
               ruler: timelinePane(onRoot).ruler.trimEnd(),
@@ -933,11 +940,6 @@ for (const { where, layer } of spanStores) {
             const backUp = yield* after(actor, [press("DETAILS.SCROLL_UP")], (context) => context.details.line === 17)
             const other = yield* after(actor, [press("CURSOR.NEXT")], selected("render"))
 
-            const underCursor = (context: TimelineContext) =>
-              Option.flatMap(timelinePane(context).detailsCursor, (line) =>
-                Array.get(Array.map(timelinePane(context).details.full, lineText), line)
-              )
-
             expect([underCursor(onStart), underCursor(atEnd), underCursor(backUp)]).toEqual([
               Option.some("start: +2.00ms from first span"),
               Option.some("parent: request"),
@@ -968,9 +970,6 @@ for (const { where, layer } of spanStores) {
             yield* TestClock.adjust("100 millis")
 
             const later = yield* after(actor, [], (context) => millisOf(context.now) === 112)
-
-            const facts = (context: TimelineContext) =>
-              Array.map(timelinePane(context).rows, (row) => `${row.duration} ${row.outcome}`)
 
             expect([facts(expanded), facts(later)]).toEqual([
               ["8.00ms succeeded", "1.00ms succeeded", "4.00ms failed", "2.00ms succeeded", "2.00ms+ running"],

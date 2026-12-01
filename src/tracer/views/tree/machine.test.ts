@@ -87,6 +87,25 @@ const request = [
 
 const showsRows = (count: number) => (pane: TracerPane) => pane.rows.length === count
 
+const pinned = (actor: TracerActor) => after(actor, presses(1, "CURSOR.NEXT"), (pane) => selected(pane) === "span-1")
+
+const newerRoot = (actor: TracerActor) => ingestAll(roots(1, 3)).pipe(Effect.andThen(after(actor, [], rowCount(3))))
+
+const whileHidden = <E>(actor: TracerActor, change: Effect.Effect<unknown, E, SpanStore>) =>
+  after(actor, [{ type: "PANE.HIDDEN" }], () => actor.getSnapshot().matches({ pane: "hidden" })).pipe(
+    Effect.andThen(change),
+    Effect.andThen(after(actor, [{ type: "PANE.SHOWN" }], () => actor.getSnapshot().matches({ pane: "shown" })))
+  )
+
+const newestEnds = (actor: TracerActor) =>
+  ingestAll([span({ spanId: "span-2", name: "span-2", status: succeededBetween("1000", "9000") })]).pipe(
+    Effect.andThen(
+      after(actor, [], (pane) =>
+        Array.some(pane.rows, (row) => row.spanId === "span-2" && SpanTree.SpanStatus.$is("Ended")(row.status))
+      )
+    )
+  )
+
 for (const { where, layer } of spanStores) {
   describe(where, () => {
     const it = testEffect(Layer.mergeAll(layer, CommandRequests.layer))
@@ -564,26 +583,6 @@ for (const { where, layer } of spanStores) {
         })
       )
     })
-
-    const pinned = (actor: TracerActor) =>
-      after(actor, presses(1, "CURSOR.NEXT"), (pane) => selected(pane) === "span-1")
-
-    const newerRoot = (actor: TracerActor) => ingestAll(roots(1, 3)).pipe(Effect.andThen(after(actor, [], rowCount(3))))
-
-    const whileHidden = <E>(actor: TracerActor, change: Effect.Effect<unknown, E, SpanStore>) =>
-      after(actor, [{ type: "PANE.HIDDEN" }], () => actor.getSnapshot().matches({ pane: "hidden" })).pipe(
-        Effect.andThen(change),
-        Effect.andThen(after(actor, [{ type: "PANE.SHOWN" }], () => actor.getSnapshot().matches({ pane: "shown" })))
-      )
-
-    const newestEnds = (actor: TracerActor) =>
-      ingestAll([span({ spanId: "span-2", name: "span-2", status: succeededBetween("1000", "9000") })]).pipe(
-        Effect.andThen(
-          after(actor, [], (pane) =>
-            Array.some(pane.rows, (row) => row.spanId === "span-2" && SpanTree.SpanStatus.$is("Ended")(row.status))
-          )
-        )
-      )
 
     const detailsPresses = Array.makeBy(8, (): TracerEvent => ({ type: "DETAILS.SCROLL_DOWN" }))
 

@@ -58,6 +58,8 @@ const at = (cell: number, eighths: number): Bars.CellOffset => ({ cell, eighths 
 const barsOf = (rows: ReadonlyArray<TimelineLayout.TimelineRow>) =>
   Array.map(rows, ({ spanId, bar }) => [spanId, Option.getOrNull(bar)])
 
+const pollBar = (now: bigint) => Array.findFirst(barsOf(rowsOf({ ...view, now })), ([spanId]) => spanId === "poll")
+
 describe("TimelineLayout.rows", () => {
   test("bars land on literal cells and eighths for a known window and width", () => {
     expect(rowsOf(view)).toEqual([
@@ -149,8 +151,6 @@ describe("TimelineLayout.rows", () => {
   })
 
   test("a running span extends to now", () => {
-    const pollBar = (now: bigint) => Array.findFirst(barsOf(rowsOf({ ...view, now })), ([spanId]) => spanId === "poll")
-
     expect(pollBar(1800n)).toEqual(Option.some(["poll", { start: at(7, 0), end: at(8, 0) }]))
     expect(pollBar(1900n)).toEqual(Option.some(["poll", { start: at(7, 0), end: at(9, 0) }]))
   })
@@ -193,10 +193,10 @@ describe("TimelineLayout traces and scope", () => {
     span({ spanId: "b", name: "second", status: startedAt("3000") })
   ])
 
-  test("a selected trace shows only its own spans; all traces share one axis", () => {
-    const labels = (scope: TraceScope) =>
-      Array.map(rowsOf({ ...view, tree: twoTraces, scope, expanded: HashSet.make("a", "b") }), (row) => row.label)
+  const labels = (scope: TraceScope) =>
+    Array.map(rowsOf({ ...view, tree: twoTraces, scope, expanded: HashSet.make("a", "b") }), (row) => row.label)
 
+  test("a selected trace shows only its own spans; all traces share one axis", () => {
     expect(labels(traceOf("a"))).toEqual(["first", "first child"])
     expect(labels(allTraces)).toEqual(["first", "first child", "second"])
     expect(labels(traceOf("a1"))).toEqual([])
@@ -270,6 +270,30 @@ const viewOver = (
   width: cells(width)
 })
 
+const staysWithin = ([length, width, childPermille]: [bigint, number, number]) => {
+  const start = 1_790_000_000_000_000_000n
+  const end = start + length
+  const childStart = start + (length * BigInt.BigInt(childPermille)) / 1000n
+
+  const longView = viewOver(
+    build([
+      span({
+        spanId: "child",
+        name: "child",
+        status: succeededBetween(`${childStart}`, `${end}`),
+        parent: someParent(spanJson({ spanId: "root", name: "root", status: startedAt(`${start}`) }))
+      }),
+      span({ spanId: "root", name: "root", status: succeededBetween(`${start}`, `${end}`) })
+    ]),
+    windowOf(start, end),
+    width
+  )
+
+  const bars = Array.getSomes(Array.map(rowsOf(longView), (row) => row.bar))
+
+  return bars.length === 2 && Array.every(bars, (bar) => paintedWidth(bar, cells(width)) === width)
+}
+
 describe("TimelineLayout long windows", () => {
   test("a span reaching the end of a thirteen-hour window ends on the last of 201 cells", () => {
     const end = 1000n + 46_800_000_000_003n
@@ -293,30 +317,6 @@ describe("TimelineLayout long windows", () => {
         Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 400 }))),
         Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 999 })))
       ])
-
-      const staysWithin = ([length, width, childPermille]: [bigint, number, number]) => {
-        const start = 1_790_000_000_000_000_000n
-        const end = start + length
-        const childStart = start + (length * BigInt.BigInt(childPermille)) / 1000n
-
-        const longView = viewOver(
-          build([
-            span({
-              spanId: "child",
-              name: "child",
-              status: succeededBetween(`${childStart}`, `${end}`),
-              parent: someParent(spanJson({ spanId: "root", name: "root", status: startedAt(`${start}`) }))
-            }),
-            span({ spanId: "root", name: "root", status: succeededBetween(`${start}`, `${end}`) })
-          ]),
-          windowOf(start, end),
-          width
-        )
-
-        const bars = Array.getSomes(Array.map(rowsOf(longView), (row) => row.bar))
-
-        return bars.length === 2 && Array.every(bars, (bar) => paintedWidth(bar, cells(width)) === width)
-      }
 
       const result = yield* Arbitrary.checkEffect(longWindows, staysWithin, { runs: 500 })
 

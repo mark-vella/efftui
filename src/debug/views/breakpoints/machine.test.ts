@@ -33,15 +33,25 @@ const attached = SessionView.cases.Attached.make({
 
 const keys = { pause: Option.some("ctrl+x d p"), attach: Option.some("ctrl+x d a") }
 
+const settingRow = (snapshot: {
+  readonly context: { readonly tree: { readonly roots: ReadonlyArray<{ readonly label: string }> } }
+}) => Option.map(Array.head(snapshot.context.tree.roots), (row) => row.label)
+
+const phaseName = (snapshot: { readonly matches: (state: "captured" | "unavailable") => boolean }) =>
+  Option.getOrElse(
+    Array.findFirst(["captured", "unavailable"] as const, (state) => snapshot.matches(state)),
+    (): string => "busy"
+  )
+
 for (const { where, through } of debugLayers) {
+  const attachedTo = (
+    session: Parameters<typeof attachedThrough>[0],
+    debugging?: Parameters<typeof attachedThrough>[1]
+  ) => attachedThrough(session, debugging, through)
+
+  const debugOver = (session: Parameters<typeof debugOverThrough>[0]) => debugOverThrough(session, through)
+
   describe(where, () => {
-    const attachedTo = (
-      session: Parameters<typeof attachedThrough>[0],
-      debugging?: Parameters<typeof attachedThrough>[1]
-    ) => attachedThrough(session, debugging, through)
-
-    const debugOver = (session: Parameters<typeof debugOverThrough>[0]) => debugOverThrough(session, through)
-
     const revealFails = attachedTo(
       {
         ...checkoutSession,
@@ -75,10 +85,6 @@ for (const { where, through } of debugLayers) {
         }).pipe(Effect.provide(revealFails))
       )
     })
-
-    const settingRow = (snapshot: {
-      readonly context: { readonly tree: { readonly roots: ReadonlyArray<{ readonly label: string }> } }
-    }) => Option.map(Array.head(snapshot.context.tree.roots), (row) => row.label)
 
     type Step = "capture" | "expand"
 
@@ -236,12 +242,6 @@ for (const { where, through } of debugLayers) {
           )
         ),
         Match.exhaustive
-      )
-
-    const phaseName = (snapshot: { readonly matches: (state: "captured" | "unavailable") => boolean }) =>
-      Option.getOrElse(
-        Array.findFirst(["captured", "unavailable"] as const, (state) => snapshot.matches(state)),
-        (): string => "busy"
       )
 
     const toggleCases = [

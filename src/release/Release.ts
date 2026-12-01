@@ -137,6 +137,15 @@ const capabilities = [
 
 type Capabilities = Context.Service.Identifier<(typeof capabilities)[number]>
 
+const step = (name: string, command: ChildProcess.Command, check: (result: Output) => boolean) =>
+  output(command).pipe(
+    Effect.mapError((cause) => new SmokeFailed({ step: name, detail: cause.message })),
+    Effect.filterOrFail(check, (result) => new SmokeFailed({ step: name, detail: report(result) })),
+    Effect.withSpan(`Release.smoke ${name}`)
+  )
+
+const exitsZero = (result: Output) => result.exitCode === 0
+
 const make = Effect.fnUntraced(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -358,15 +367,6 @@ const make = Effect.fnUntraced(function* (root: string) {
       ).pipe(Effect.mapError((cause) => new SmokeFailed({ step: "registry", detail: cause.message })))
 
       const spec = `${pkg.name}@${channelTag}`
-
-      const step = (name: string, command: ChildProcess.Command, check: (result: Output) => boolean) =>
-        output(command).pipe(
-          Effect.mapError((cause) => new SmokeFailed({ step: name, detail: cause.message })),
-          Effect.filterOrFail(check, (result) => new SmokeFailed({ step: name, detail: report(result) })),
-          Effect.withSpan(`Release.smoke ${name}`)
-        )
-
-      const exitsZero = (result: Output) => result.exitCode === 0
 
       const installs = [
         {

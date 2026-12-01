@@ -32,6 +32,13 @@ const shownDetails = (view: ReturnType<typeof onlyViewOf>) =>
 const snapshotLine = (...metrics: ReadonlyArray<string>) =>
   `{"_tag":"MetricsSnapshot","metrics":[${metrics.join(",")}]}`
 
+const meanOf = (unit: string, sum: number, count: number) =>
+  onlyViewOf(
+    snapshotLine(
+      `{"id":"latency","type":"Histogram","description":null,"attributes":{"unit":"${unit}"},"state":{"buckets":[[1000,${count}]],"count":${count},"min":0,"max":900,"sum":${sum}}}`
+    )
+  )
+
 describe("toMetricViews", () => {
   test("a counter reads its count with the unit attribute, and keeps its other attributes as tags", () => {
     const view = onlyViewOf(
@@ -117,13 +124,6 @@ describe("toMetricViews", () => {
   })
 
   test("a histogram's mean keeps two decimals and three significant digits, so its width holds steady between polls", () => {
-    const meanOf = (unit: string, sum: number, count: number) =>
-      onlyViewOf(
-        snapshotLine(
-          `{"id":"latency","type":"Histogram","description":null,"attributes":{"unit":"${unit}"},"state":{"buckets":[[1000,${count}]],"count":${count},"min":0,"max":900,"sum":${sum}}}`
-        )
-      )
-
     expect(
       Array.map(
         [
@@ -307,13 +307,16 @@ describe("toMetricViews", () => {
       )
     )
 
-    const summarize = (view: MetricView) =>
-      `${view.id}${Array.join(
-        Array.map(view.tags, (tag) => ` ${tag.label}=${tag.value}`),
-        ""
-      )} ${view.headline}`
-
-    expect(Array.map(views, summarize)).toEqual(["a route=/x 3", "a route=/y 2", "b 1", "jobs 5", "jobs 2"])
+    expect(
+      Array.map(
+        views,
+        (view: MetricView) =>
+          `${view.id}${Array.join(
+            Array.map(view.tags, (tag) => ` ${tag.label}=${tag.value}`),
+            ""
+          )} ${view.headline}`
+      )
+    ).toEqual(["a route=/x 3", "a route=/y 2", "b 1", "jobs 5", "jobs 2"])
     expect(Array.map(views, (view) => Option.getOrNull(view.description))).toEqual([
       null,
       null,
@@ -324,6 +327,8 @@ describe("toMetricViews", () => {
     expect(Array.dedupe(Array.map(views, (view) => view.key)).length).toBe(5)
   })
 })
+
+const together = (values: ReadonlyArray<number>) => Array.map(values, compactFormatFor(values))
 
 describe("compact numbers", () => {
   test("a value reads plainly below a million, in K to T up to a quadrillion, and in scientific notation beyond", () => {
@@ -336,8 +341,6 @@ describe("compact numbers", () => {
   })
 
   test("values formatted together all take the notation of the largest", () => {
-    const together = (values: ReadonlyArray<number>) => Array.map(values, compactFormatFor(values))
-
     expect([
       together([0, 500_000, 1_000_000, 1_500_000]),
       together([0, 5e14, 1e15]),

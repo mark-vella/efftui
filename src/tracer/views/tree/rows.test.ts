@@ -106,6 +106,8 @@ describe("tracerRows", () => {
   })
 })
 
+const tokens = (text: string) => text.split(" ").filter((token) => token !== "" && token !== "…")
+
 describe("rows.summaryLine", () => {
   const counts = { traces: 190, reported: 3887, running: 10, lastSeen: 7, ended: 3870, failed: 71 }
 
@@ -121,7 +123,6 @@ describe("rows.summaryLine", () => {
   })
 
   test("fits every width and keeps each count whole, with or without last seen spans", () => {
-    const tokens = (text: string) => text.split(" ").filter((token) => token !== "" && token !== "…")
     const full = (shown: typeof counts) => tokens(summaryLine(shown, Infinity))
 
     const broken = Array.flatMap(

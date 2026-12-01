@@ -256,6 +256,9 @@ describe("SpanTree.ingest", () => {
   })
 })
 
+const keptNodes = (before: SpanTree.SpanTree, after: SpanTree.SpanTree) =>
+  Array.filter(["root", "branch", "sibling", "other"], (spanId) => nodeOf(before, spanId) === nodeOf(after, spanId))
+
 describe("SpanTree node identity", () => {
   const branchJson = spanJson({ spanId: "branch", name: "branch", parent: someParent(rootJson) })
 
@@ -265,9 +268,6 @@ describe("SpanTree node identity", () => {
     span({ spanId: "sibling", name: "sibling", parent: someParent(rootJson) }),
     span({ spanId: "other", name: "other" })
   ])
-
-  const keptNodes = (before: SpanTree.SpanTree, after: SpanTree.SpanTree) =>
-    Array.filter(["root", "branch", "sibling", "other"], (spanId) => nodeOf(before, spanId) === nodeOf(after, spanId))
 
   test("a span arriving deep in a trace replaces the node of each ancestor and keeps every node outside its path", () => {
     const after = ingestReported(twoTraces, span({ spanId: "leaf", name: "leaf", parent: someParent(branchJson) }))
@@ -346,12 +346,12 @@ describe("SpanTree.visibleRows", () => {
   })
 })
 
+const fromClients = (messages: ReadonlyArray<readonly [ClientId, SpanTree.Telemetry]>) =>
+  Array.reduce(messages, SpanTree.empty, (tree, [client, message]) => SpanTree.ingest(tree, message, client))
+
 describe("SpanTree.departed", () => {
   const gone = ClientId.make(7)
   const staying = ClientId.make(8)
-
-  const fromClients = (messages: ReadonlyArray<readonly [ClientId, SpanTree.Telemetry]>) =>
-    Array.reduce(messages, SpanTree.empty, (tree, [client, message]) => SpanTree.ingest(tree, message, client))
 
   const parentJson = spanJson({ spanId: "parent", name: "parent", status: startedAt("100") })
 

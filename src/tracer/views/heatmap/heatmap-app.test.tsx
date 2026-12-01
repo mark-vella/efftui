@@ -52,18 +52,18 @@ const chartRows = (setup: TestRendererSetup) => framedRows(setup, "Heatmap · du
 
 const detailsRows = (setup: TestRendererSetup) => framedRows(setup, "Selected cell")
 
+const textOf = (cells: ReadonlyArray<{ readonly char: string }>) =>
+  Array.join(
+    Array.map(cells, ({ char }) => char),
+    ""
+  )
+
 const cellRightOf = (setup: TestRendererSetup, label: string, column: number) => {
   const rows = Array.map(setup.captureSpans().lines, (line) =>
     Array.flatMap(line.spans, (drawn) =>
       Array.map(drawn.text.split(""), (char) => ({ char, fg: drawn.fg.toInts(), bg: drawn.bg.toInts() }))
     )
   )
-
-  const textOf = (cells: ReadonlyArray<{ readonly char: string }>) =>
-    Array.join(
-      Array.map(cells, ({ char }) => char),
-      ""
-    )
 
   return Option.flatMap(
     Array.findFirst(rows, (cells) => textOf(cells).includes(`${label}┤`)),
