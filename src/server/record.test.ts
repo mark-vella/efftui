@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import {
   Array,
@@ -8,6 +8,7 @@ import {
   Effect,
   Exit,
   FileSystem,
+  Layer,
   Order,
   Path,
   Redacted,
@@ -23,7 +24,7 @@ import { InstanceId } from "./Api.ts"
 import { acquireStartLock, StartLockTimeout } from "./lock.ts"
 import { isAlive, Pid, published, SessionRecord } from "./record.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const record: SessionRecord = {
   id: InstanceId.make("this-session"),

@@ -38,7 +38,7 @@ import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import { remoteServices } from "./layer.ts"
 import { RemoteConnection, RemoteSession } from "./RemoteSession.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const first = <A>(stream: Stream.Stream<A>, accepts: (value: A) => boolean = () => true) =>
   stream.pipe(Stream.filter(accepts), Stream.runHead, Effect.flatMap(Effect.fromOption), Effect.orDie)

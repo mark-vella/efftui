@@ -8,7 +8,7 @@ import { testEffect } from "@efftui/testing/effect-test.ts"
 const it = testEffect(BunServices.layer)
 
 it.live(
-  "ctrl+c inside a handed-over program leaves the app running, and once it is back the app has its own signal listeners again and ctrl+c stops it",
+  "a program that ends at once hands the terminal back; ctrl+c inside a handed-over program leaves the app running, and once it is back the app has its own signal listeners again and ctrl+c stops it",
   () =>
     Effect.gen(function* () {
       const path = yield* Path.Path
@@ -25,7 +25,7 @@ it.live(
       const exitCode = yield* handle.exitCode
 
       expect({ output, exitCode }).toEqual({
-        output: "resumed\nsignal listeners as before\n",
+        output: "resumed at once\nresumed\nsignal listeners as before\n",
         exitCode: ChildProcessSpawner.ExitCode(130)
       })
     })

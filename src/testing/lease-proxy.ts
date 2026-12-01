@@ -1,6 +1,14 @@
 import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
 import { Context, Deferred, Effect, Layer } from "effect"
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpRouter, HttpServer, HttpServerResponse } from "effect/http"
+import {
+  FetchHttpClient,
+  HttpClient,
+  HttpClientRequest,
+  HttpMethod,
+  HttpRouter,
+  HttpServer,
+  HttpServerResponse
+} from "effect/http"
 
 export const holdDetachReply = Effect.fn("Testing.holdDetachReply")(function* (apiUrl: string) {
   const http = yield* HttpClient.HttpClient
@@ -11,6 +19,8 @@ export const holdDetachReply = Effect.fn("Testing.holdDetachReply")(function* (a
     "*",
     "/*",
     Effect.fnUntraced(function* (request) {
+      if (!HttpMethod.isHttpMethod(request.method)) return HttpServerResponse.empty({ status: 405 })
+
       const incoming = HttpClientRequest.make(request.method)(`${apiUrl}${request.url}`, { headers: request.headers })
 
       const forwarded =

@@ -1,8 +1,16 @@
-import { BunHttpServer, BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunHttpServer, BunServices } from "@effect/platform-bun"
 import { expect } from "bun:test"
 import { ChildProcessSpawner } from "effect/process"
 import { Context, Effect, FileSystem, Layer, Path, Ref, Schema, Struct } from "effect"
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpRouter, HttpServer, HttpServerResponse } from "effect/http"
+import {
+  FetchHttpClient,
+  HttpClient,
+  HttpClientRequest,
+  HttpMethod,
+  HttpRouter,
+  HttpServer,
+  HttpServerResponse
+} from "effect/http"
 
 import { PollingWritten } from "@efftui/server/Api.ts"
 import { SessionRecord } from "@efftui/server/record.ts"
@@ -12,7 +20,7 @@ import { testEffect } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
 import { apiClient, inSession } from "@efftui/testing/session-api.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 for (const bodyKind of ["missingFields", "invalidJson"] as const) {
   it.live(
@@ -35,6 +43,8 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
               "*",
               "/*",
               Effect.fnUntraced(function* (request) {
+                if (!HttpMethod.isHttpMethod(request.method)) return HttpServerResponse.empty({ status: 405 })
+
                 const incoming = HttpClientRequest.make(request.method)(`${endpoint.apiUrl}${request.url}`, {
                   headers: request.headers
                 })

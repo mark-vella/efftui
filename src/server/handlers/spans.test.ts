@@ -1,6 +1,6 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
-import { Array, Effect, Option } from "effect"
+import { Array, Effect, Layer, Option } from "effect"
 
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { CursorExpired, SpanNotRetained, SpanState } from "@efftui/server/Api.ts"
@@ -19,7 +19,7 @@ import {
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import type { Telemetry } from "@efftui/tracer/SpanTree.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const ingest = (messages: ReadonlyArray<Telemetry>, clientId?: ClientId) =>
   SpanStore.use((store) =>

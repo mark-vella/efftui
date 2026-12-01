@@ -1,6 +1,6 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { expect } from "bun:test"
-import { Array, ConfigProvider, Effect, FileSystem, Option, Path, Redacted, Schema, Stream } from "effect"
+import { Array, ConfigProvider, Effect, FileSystem, Layer, Option, Path, Redacted, Schema, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
 import { LeaseToken } from "@efftui/debugger/domain.ts"
@@ -9,7 +9,7 @@ import { Pid, SessionRecord } from "@efftui/server/record.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { forgetLease, storedLease, storeLease, sweepLeases } from "./lease-file.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const consumer = { kind: "agent", name: "writer" } as const
 

@@ -1,3 +1,4 @@
+import { Option } from "effect"
 import { ChildProcess } from "effect/process"
 
 import type { Target } from "./targets.ts"
@@ -17,6 +18,10 @@ export const compileCommand = (input: {
       "--no-compile-autoload-bunfig",
       "--no-compile-autoload-dotenv",
       `--target=${input.target.bunTarget}`,
+      ...Option.match(input.target.libc, {
+        onNone: () => [],
+        onSome: (libc) => [`--define=process.env.OPENTUI_LIBC=${JSON.stringify(libc)}`]
+      }),
       `--metafile=${input.metafile}`,
       "--outfile",
       input.outfile,

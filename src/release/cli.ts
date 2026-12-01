@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { Array, Console, Effect, Layer, Path } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { FetchHttpClient } from "effect/http"
@@ -16,7 +16,7 @@ export const layer = Layer.unwrap(
 
     return Release.layer(root).pipe(Layer.provide([Git.layer(root), GitHub.layer, FetchHttpClient.layer]))
   })
-).pipe(Layer.provideMerge(BunServices.layer))
+).pipe(Layer.provideMerge([BunServices.layer, BunCrypto.layer]))
 
 const tag = Flag.String("tag").pipe(
   Flag.withDescription("The pushed release tag, v<version>; checked against package.json"),

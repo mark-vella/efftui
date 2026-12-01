@@ -59,6 +59,7 @@
     "anti-slop-effect/no-service-constructor-imports": "error",
     "anti-slop-effect/prefer-effect-match": "error",
     "effecttsgo/effect-fn-opportunity": "error",
+    "effecttsgo/schema-class-missing-brand": "off",
     "typescript/consistent-type-definitions": ["error", "type"],
     "efftui/no-app-actor-import": "error",
     "efftui/no-manual-effect-run-in-tests": "error",

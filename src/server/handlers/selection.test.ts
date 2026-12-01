@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { expect } from "bun:test"
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Scope } from "effect"
 
@@ -14,7 +14,7 @@ import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import { clientsWhere, connectFirst, gatedSelectionWith, SelectionGate } from "@efftui/testing/selection-gate.ts"
 import { apiClient, inSession, request, sessionCredentials } from "@efftui/testing/session-api.ts"
 
-const it = testEffect(Layer.merge(BunServices.layer, SelectionGate.layer))
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer, SelectionGate.layer))
 
 it.live("aborting an admitted HTTP selection keeps the later reset on client 2 paused", () =>
   Effect.gen(function* () {

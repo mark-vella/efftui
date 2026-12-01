@@ -1,8 +1,9 @@
-import { fromEffect, setupEffect } from "@xstate/effect"
+import { createEffectLogic, setupEffect } from "@xstate/effect"
 import { Effect, Option, Result, Schema } from "effect"
 
 import { selectionEvents } from "@efftui/commands/CommandRequests.ts"
 import { capturedRead, debuggeeChanges, expandRemoteNode } from "@efftui/debug/debuggee.ts"
+import { failedProblem } from "@efftui/debug/problem.ts"
 import {
   clearedPanel,
   cursorMoved,
@@ -19,7 +20,7 @@ import {
 import { RemoteNodeRequest, treeOf, variableNodes, withLoaded } from "@efftui/debug/tree.ts"
 import { contextDetails, noSourceLocation } from "./pane.ts"
 
-const captureContext = fromEffect(
+const captureContext = createEffectLogic(
   capturedRead((authority) => authority.context(Option.none())).pipe(
     Effect.map(({ pause, value }) => ({ pause, nodes: variableNodes("context", value) }))
   )
@@ -74,7 +75,10 @@ export const contextPanelMachine = setupEffect({
           target: "captured",
           context: { ...withTree(context, treeOf(event.output.nodes)), pause: Option.some(event.output.pause) }
         }),
-        onError: ({ event }) => ({ target: "unavailable", context: { problem: Option.some(event.error.problem) } })
+        onError: ({ event }) => ({
+          target: "unavailable",
+          context: { problem: Option.some(failedProblem(event.error).problem) }
+        })
       }
     },
     captured: {
@@ -88,7 +92,10 @@ export const contextPanelMachine = setupEffect({
           target: "captured",
           context: { tree: withLoaded(context.tree, event.output.key, event.output.nodes) }
         }),
-        onError: ({ event }) => ({ target: "captured", context: { problem: Option.some(event.error.problem) } })
+        onError: ({ event }) => ({
+          target: "captured",
+          context: { problem: Option.some(failedProblem(event.error).problem) }
+        })
       }
     },
     unavailable: {}

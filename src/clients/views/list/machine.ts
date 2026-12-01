@@ -1,4 +1,4 @@
-import { fromEffect, fromEffectEventStream, setupEffect } from "@xstate/effect"
+import { createEffectLogic, createEffectEventStreamLogic, setupEffect } from "@xstate/effect"
 import { Array, Cause, DateTime, Effect, Equal, Number, Option, Result, Schema, Stream } from "effect"
 import type { SocketServer } from "effect/socket"
 import type { EventFromLogic } from "xstate"
@@ -40,7 +40,7 @@ const toServerView = ServerStatus.$match({
 const stamped = <A>(stream: Stream.Stream<A>) =>
   stream.pipe(Stream.mapEffect((value) => Effect.map(DateTime.now, (at) => ({ ...value, at }))))
 
-const serverChanges = fromEffectEventStream(
+const serverChanges = createEffectEventStreamLogic(
   Stream.unwrap(
     DevToolsClients.useSync((clients) =>
       stamped(
@@ -50,7 +50,7 @@ const serverChanges = fromEffectEventStream(
   )
 )
 
-const clientChanges = fromEffectEventStream(
+const clientChanges = createEffectEventStreamLogic(
   Stream.unwrap(
     DevToolsClients.useSync((clients) =>
       stamped(clients.clients.pipe(Stream.map((view) => ({ type: "CLIENTS.CHANGED" as const, ...view }))))
@@ -116,19 +116,21 @@ const clientEvents = (
 const logged = (log: ReadonlyArray<LogEntry>, at: DateTime.Utc, events: ReadonlyArray<ConnectionEvent>) =>
   Array.take([...Array.map(events, (event) => ({ at, event })), ...log], logCapacity)
 
-const startServer = fromEffect(
+const startServer = createEffectLogic(
   SessionWrites.use((writes) => writes.startServer(tuiConsumer)).pipe(reportSessionFailure)
 )
 
-const stopServer = fromEffect(SessionWrites.use((writes) => writes.stopServer(tuiConsumer)).pipe(reportSessionFailure))
+const stopServer = createEffectLogic(
+  SessionWrites.use((writes) => writes.stopServer(tuiConsumer)).pipe(reportSessionFailure)
+)
 
-const toggleServer = fromEffect(
+const toggleServer = createEffectLogic(
   SessionWrites.use((writes) => writes.toggleServer(tuiConsumer)).pipe(reportSessionFailure)
 )
 
 const SelectedClient = Schema.Struct({ id: ClientId })
 
-const selectClient = fromEffect({
+const selectClient = createEffectLogic({
   schemas: { input: SelectedClient },
   effect: ({ input }) =>
     SessionWrites.use((writes) => writes.selectClient(tuiConsumer, input.id)).pipe(reportSessionFailure)

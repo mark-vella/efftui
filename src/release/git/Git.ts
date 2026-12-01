@@ -51,9 +51,12 @@ const make = Effect.fnUntraced(function* (
 ) {
   const client = yield* Effect.try({
     try: () => {
+      const config = [...pinnedConfig, ...(options.config ?? [])]
+
       const git = simpleGit({
         ...options,
-        config: [...pinnedConfig, ...(options.config ?? [])],
+        config,
+        allowConfig: Array.map(config, (entry) => entry.slice(0, entry.indexOf("="))),
         errors: everyNonZeroExitFails
       })
 

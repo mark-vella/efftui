@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from "effect"
 
@@ -15,7 +15,7 @@ const itWithoutToken = testEffect(FakeGitHub.layerWithToken(Option.none()))
 const itUnconfigured = testEffect(
   GitHub.layer.pipe(
     Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
-    Layer.provide(BunServices.layer)
+    Layer.provide([BunServices.layer, BunCrypto.layer])
   )
 )
 

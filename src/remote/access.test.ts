@@ -1,7 +1,7 @@
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ServerStatus } from "@efftui/devtools/domain.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { expect } from "bun:test"
 import { Context, Duration, Effect, Layer, Option, Path, Ref, Stream } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
@@ -21,7 +21,7 @@ import { sessionApi } from "@efftui/testing/session-api.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { remoteServices } from "./layer.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 it.live(
   "every remote write is refused locally outside the session directory, while reads and adopted writes work",

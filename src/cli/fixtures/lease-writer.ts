@@ -1,4 +1,4 @@
-import { BunRuntime, BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunRuntime, BunServices } from "@effect/platform-bun"
 import { Array, Config, Console, Effect, Schema } from "effect"
 
 import { LeaseToken } from "@efftui/debugger/domain.ts"
@@ -25,6 +25,6 @@ const program = Effect.gen(function* () {
     }),
     { discard: true }
   )
-}).pipe(Effect.provide(BunServices.layer))
+}).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]))
 
 BunRuntime.runMain(program)

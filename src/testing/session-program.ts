@@ -1,4 +1,4 @@
-import { BunRuntime, BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunRuntime, BunServices } from "@effect/platform-bun"
 import { Config, Console, Effect, Layer, Stream } from "effect"
 
 import { DevToolsClients, serverStartedAtLaunch } from "@efftui/devtools/clients.ts"
@@ -37,4 +37,4 @@ const program = Effect.gen(function* () {
   )
 })
 
-BunRuntime.runMain(program.pipe(Effect.provide(BunServices.layer)))
+BunRuntime.runMain(program.pipe(Effect.provide([BunServices.layer, BunCrypto.layer])))

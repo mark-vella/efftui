@@ -1,6 +1,7 @@
 import type { SessionRequestFailed } from "@efftui/session/error.ts"
 import { reportSessionFailure } from "@efftui/commands/CommandRequests.ts"
-import { DateTime, Duration, Effect, Match, Option, Schema } from "effect"
+import type { EffectFailure } from "@xstate/effect"
+import { Cause, DateTime, Duration, Effect, Match, Option, Schema } from "effect"
 
 import {
   type AgentControlDisabled,
@@ -70,6 +71,9 @@ const freeDebuggee = (text: string) => new DebugProblem({ problem: plainProblem(
 const restartDebuggee = (text: string) => new DebugProblem({ problem: plainProblem(text), remedy: "RestartDebuggee" })
 
 const followMessage = (text: string) => new DebugProblem({ problem: plainProblem(text), remedy: "FollowMessage" })
+
+export const failedProblem = (failure: EffectFailure<DebugProblem>) =>
+  Option.getOrElse(Cause.findErrorOption(failure.cause), () => followMessage(failure.message))
 
 const inspectorProblem = ({ reason }: InspectorError) =>
   Match.valueTags(reason, {

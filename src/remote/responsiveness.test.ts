@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { createEffectActor, setupEffect } from "@xstate/effect"
 import {
@@ -124,7 +124,7 @@ const probed = Layer.effect(
       held: yield* Latch.make(true)
     })
   })
-).pipe(Layer.provide(BunServices.layer))
+).pipe(Layer.provide([BunServices.layer, BunCrypto.layer]))
 
 const it = testEffect(probed)
 

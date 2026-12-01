@@ -36,7 +36,7 @@ import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { remoteServices } from "./layer.ts"
 import { RemoteConnection, RemoteSession, RemoteTimings } from "./RemoteSession.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const quick = { ...RemoteTimings.defaultValue(), request: Duration.millis(200), reconnect: Duration.millis(100) }
 

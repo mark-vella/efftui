@@ -32,8 +32,16 @@ const xstate = ["Copyright (c) 2015 David Khourshid"]
 
 const nativeComponents = (llvm: ReadonlyArray<Component>) => [
   nested({
+    name: "FFmpeg",
+    version: Option.some("9.0.2"),
+    license: "LGPL-2.1-or-later",
+    copyright: ["The FFmpeg developers"],
+    source: "https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz",
+    texts: [Text.Installed({ file: "LICENSE-FFMPEG" }), Text.Installed({ file: "FFMPEG-SOURCE.md" })]
+  }),
+  nested({
     name: "Ghostty (ghostty-vt) and uucode",
-    version: Option.some("727b8a02f8734840de664c060678dd66f01931f6"),
+    version: Option.some("aeda37b305ee3d897ff1bfeddfe39d7fa9366a74"),
     license: "MIT AND Unicode-3.0",
     copyright: [
       "Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors",
@@ -62,19 +70,27 @@ const nativeComponents = (llvm: ReadonlyArray<Component>) => [
   }),
   nested({
     name: "Yoga",
-    version: Option.some("3.2.1"),
+    version: Option.some("41118bd3a86c637fdb43a90fd596e78375137d0f (with OpenTUI patches)"),
     license: "MIT",
     copyright: ["Copyright (c) Facebook, Inc. and its affiliates."],
     source: "https://github.com/facebook/yoga",
-    texts: committed("yoga/LICENSE")
+    texts: [Text.Installed({ file: "LICENSE-YOGA" })]
   }),
   nested({
     name: "Zig standard library and compiler-rt",
-    version: Option.some("0.16.0"),
+    version: Option.some("0.17.1"),
     license: "MIT",
     copyright: ["Copyright (c) Zig contributors"],
     source: "https://codeberg.org/ziglang/zig",
-    texts: committed("zig/LICENSE")
+    texts: [Text.Installed({ file: "LICENSE-ZIG" })]
+  }),
+  nested({
+    name: "zlib",
+    version: Option.some("1.3.2"),
+    license: "Zlib",
+    copyright: ["Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler"],
+    source: "https://zlib.net",
+    texts: [Text.Installed({ file: "LICENSE-ZLIB" })]
   }),
   nested({
     name: "libwebp",
@@ -118,7 +134,7 @@ const nativeComponents = (llvm: ReadonlyArray<Component>) => [
 const llvmLibrary = (name: string, text: string) =>
   nested({
     name: `LLVM ${name}`,
-    version: Option.some("21 (bundled with Zig 0.16.0)"),
+    version: Option.some("22 (bundled with Zig 0.17.1)"),
     license: "Apache-2.0 WITH LLVM-exception",
     copyright: ["Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT"],
     source: "https://github.com/llvm/llvm-project",
@@ -137,7 +153,7 @@ const nativePackage = (
 ) =>
   npm({
     name,
-    version: "0.5.14",
+    version: "0.9.12",
     license: "MIT",
     copyright: opentui,
     source: "https://github.com/anomalyco/opentui",
@@ -210,28 +226,28 @@ const treeSitterIcu = nested({
 export const inventory: ReadonlyArray<Package> = [
   npm({
     name: "@effect/atom-react",
-    version: "4.0.0-rc.118",
+    version: "4.1.7",
     license: "MIT",
     copyright: ["Copyright (c) 2023-present The Contributors"],
     source: "https://github.com/Effect-TS/effect"
   }),
   npm({
     name: "@effect/platform-bun",
-    version: "4.0.0-rc.118",
+    version: "4.1.7",
     license: "MIT",
     copyright: effectful,
     source: "https://github.com/Effect-TS/effect"
   }),
   npm({
     name: "@effect/platform-node-shared",
-    version: "4.0.0-rc.118",
+    version: "4.1.7",
     license: "MIT",
     copyright: effectful,
     source: "https://github.com/Effect-TS/effect"
   }),
   npm({
     name: "@opentui/core",
-    version: "0.5.14",
+    version: "0.9.12",
     license: "MIT",
     copyright: opentui,
     source: "https://github.com/anomalyco/opentui",
@@ -288,17 +304,6 @@ export const inventory: ReadonlyArray<Package> = [
         sindreSorhus,
         "https://github.com/sindresorhus/get-east-asian-width"
       ),
-      inlinedPackage(
-        "marked",
-        "17.0.1",
-        "MIT AND BSD-3-Clause",
-        [
-          "Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/)",
-          "Copyright (c) 2011-2018, Christopher Jeffrey (https://github.com/chjj/)",
-          "Copyright (c) 2004, John Gruber"
-        ],
-        "https://github.com/markedjs/marked"
-      ),
       nested({
         name: "nvim-treesitter queries",
         version: Option.none(),
@@ -311,6 +316,7 @@ export const inventory: ReadonlyArray<Package> = [
           "assets/markdown/injections.scm",
           "assets/markdown_inline/highlights.scm",
           "assets/typescript/highlights.scm",
+          "assets/typescriptreact/highlights.scm",
           "assets/zig/highlights.scm"
         ]
       }),
@@ -339,7 +345,7 @@ export const inventory: ReadonlyArray<Package> = [
         "0.23.2",
         "Copyright (c) 2017 Max Brunsfeld",
         "https://github.com/tree-sitter/tree-sitter-typescript",
-        ["assets/typescript/tree-sitter-typescript.wasm"]
+        ["assets/typescript/tree-sitter-typescript.wasm", "assets/typescriptreact/tree-sitter-tsx.wasm"]
       ),
       treeSitterGrammar(
         "tree-sitter-zig",
@@ -364,33 +370,31 @@ export const inventory: ReadonlyArray<Package> = [
     nativeComponents(libcxx)
   ),
   nativePackage("@opentui/core-linux-arm64", Option.some(["linux-arm64"]), "libopentui.so", linuxNative),
-  nativePackage("@opentui/core-linux-arm64-musl", Option.some(["linux-arm64"]), "libopentui.so", linuxNative),
   nativePackage("@opentui/core-linux-x64", Option.some(["linux-x64"]), "libopentui.so", linuxNative),
-  nativePackage("@opentui/core-linux-x64-musl", Option.some(["linux-x64"]), "libopentui.so", linuxNative),
   npm({
     name: "@opentui/keymap",
-    version: "0.5.14",
+    version: "0.9.12",
     license: "MIT",
     copyright: opentui,
     source: "https://github.com/anomalyco/opentui"
   }),
   npm({
     name: "@opentui/react",
-    version: "0.5.14",
+    version: "0.9.12",
     license: "MIT",
     copyright: opentui,
     source: "https://github.com/anomalyco/opentui"
   }),
   npm({
     name: "@xstate/effect",
-    version: "0.1.0-alpha.4",
+    version: "1.0.0-beta.3",
     license: "MIT",
     copyright: xstate,
     source: "https://github.com/statelyai/xstate"
   }),
   npm({
     name: "effect",
-    version: "4.0.0-rc.118",
+    version: "4.1.7",
     license: "MIT",
     copyright: effectful,
     source: "https://github.com/Effect-TS/effect",
@@ -398,11 +402,14 @@ export const inventory: ReadonlyArray<Package> = [
       "dist/ConfigProvider.js",
       "dist/Path.js",
       "dist/Random.js",
+      "dist/crypto/internal/chacha.js",
       "dist/encoding/Ini.js",
+      "dist/encoding/Toml.js",
       "dist/http/Cookies.js",
       "dist/http/FindMyWay/internal/queryString.js",
       "dist/http/FindMyWay/internal/router.js",
-      "dist/http/MultipartParser/internal/contentType.js"
+      "dist/http/MultipartParser/internal/contentType.js",
+      "dist/http/internal/mimeTypes.js"
     ],
     components: [
       nested({
@@ -487,16 +494,47 @@ export const inventory: ReadonlyArray<Package> = [
         copyright: ['Copyright (c) 2018, William P. "Mac" McMeans'],
         source: "https://github.com/macmcmeans/isaacCSPRNG",
         texts: committed("isaac-csprng/LICENSE")
+      }),
+      nested({
+        name: "mime",
+        version: Option.some("4.1.0"),
+        license: "MIT",
+        copyright: ["Copyright (c) 2023 Robert Kieffer"],
+        source: "https://github.com/broofa/mime",
+        texts: committed("mime/LICENSE")
+      }),
+      nested({
+        name: "noble-ciphers",
+        version: Option.some("2.4.0"),
+        license: "MIT",
+        copyright: [
+          "Copyright (c) 2022 Paul Miller (https://paulmillr.com)",
+          "Copyright (c) 2016 Thomas Pornin <pornin@bolet.org>"
+        ],
+        source: "https://github.com/paulmillr/noble-ciphers",
+        texts: committed("noble-ciphers/LICENSE")
+      }),
+      nested({
+        name: "toml",
+        version: Option.some("4.1.2"),
+        license: "MIT",
+        copyright: ["Copyright (c) 2012 Michelle Tilley"],
+        source: "https://github.com/BinaryMuse/toml-node",
+        texts: committed("toml/LICENSE")
       })
     ]
   }),
   npm({
     name: "react",
-    version: "19.3.0",
+    version: "19.3.1",
     license: "MIT",
     copyright: meta,
     source: "https://github.com/facebook/react",
-    accounts: ["cjs/react-jsx-dev-runtime.development.js", "cjs/react.development.js"]
+    accounts: [
+      "cjs/react-jsx-dev-runtime.development.js",
+      "cjs/react-jsx-runtime.development.js",
+      "cjs/react.development.js"
+    ]
   }),
   npm({
     name: "react-devtools-core",
@@ -598,7 +636,7 @@ export const inventory: ReadonlyArray<Package> = [
   }),
   npm({
     name: "xstate",
-    version: "6.0.0-alpha.63",
+    version: "6.0.0-beta.7",
     license: "MIT",
     copyright: xstate,
     source: "https://github.com/statelyai/xstate"

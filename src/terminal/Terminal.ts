@@ -54,13 +54,12 @@ export class Terminal extends Context.Service<
             setAsideSignalListeners,
             () =>
               Effect.acquireUseRelease(
-                Effect.sync(() => renderer.suspend()),
+                Effect.promise(() => renderer.suspend()),
                 () => effect,
                 () =>
-                  Effect.sync(() => {
-                    renderer.resume()
-                    renderer.requestRender()
-                  })
+                  Effect.promise(() => renderer.resume()).pipe(
+                    Effect.andThen(Effect.sync(() => renderer.requestRender()))
+                  )
               ),
             restoreSignalListeners
           ).pipe(Effect.withSpan("Terminal.handOver"))

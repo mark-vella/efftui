@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Deferred, Duration, Effect, Fiber, Layer, Option, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
@@ -33,7 +33,7 @@ import {
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { LeaseHeader } from "./DebuggerApi.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const agent = { kind: "agent", name: "lease-reader" } as const
 

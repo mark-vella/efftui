@@ -1,4 +1,5 @@
 import { expect } from "bun:test"
+import { NativeError, NativeStatus } from "@opentui/core"
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing"
 import { waitFor, type EffectActor } from "@xstate/effect"
 import { Clock, Duration, Effect, Exit, Scope } from "effect"
@@ -33,12 +34,25 @@ export const inScope = <A, E>(scope: Scope.Scope, effect: Effect.Effect<A, E, Sc
 export const exited = (actor: EffectActor<typeof appMachine>) =>
   Effect.runPromise(waitFor(actor, (snapshot) => snapshot.status === "done"))
 
+/** The current frame, read once no frame is rendering. A frame that starts before the read is waited out too. */
+export const settledFrame = async (setup: TestRendererSetup): Promise<string> => {
+  await act(() => setup.renderer.idle())
+
+  try {
+    return setup.captureCharFrame()
+  } catch (error) {
+    if (error instanceof NativeError && error.status === NativeStatus.OutputBusy) return settledFrame(setup)
+
+    throw error
+  }
+}
+
 /** Lets 5 ms pass, renders once and returns the frame. */
 export const nextFrame = async (setup: TestRendererSetup) => {
   await letTimePass(Duration.millis(5))
   await act(() => setup.renderOnce())
 
-  return setup.captureCharFrame()
+  return settledFrame(setup)
 }
 
 const elapsedSince = (start: bigint) => Duration.nanos(Effect.runSync(Clock.monotonicTimeNanos) - start)
@@ -49,7 +63,7 @@ const frameShowingWithin = async (
   budget: Duration.Duration,
   start: bigint
 ): Promise<string> => {
-  const frame = setup.captureCharFrame()
+  const frame = await settledFrame(setup)
 
   if (frame.includes(text) || Duration.isGreaterThanOrEqualTo(elapsedSince(start), budget)) {
     expect(frame).toContain(text)
@@ -68,7 +82,7 @@ const frameWithoutWithin = async (
   budget: Duration.Duration,
   start: bigint
 ): Promise<string> => {
-  const frame = setup.captureCharFrame()
+  const frame = await settledFrame(setup)
 
   if (!frame.includes(text) || Duration.isGreaterThanOrEqualTo(elapsedSince(start), budget)) {
     expect(frame).not.toContain(text)

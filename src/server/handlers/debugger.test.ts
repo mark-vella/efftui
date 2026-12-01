@@ -59,7 +59,7 @@ import {
   sessionLog
 } from "@efftui/testing/session-api.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const tui: Consumer = { kind: "tui", name: "efftui" }
 

@@ -25,8 +25,8 @@ const summary = (color: string, text: string, compact: string = text): Summary =
   within: (cells) => (cells <= cellWidth(compact) ? compact : endEllipsis(text, cells))
 })
 
-const debugSummary = (theme: Theme, session: SessionView) =>
-  SessionView.match<Option.Option<Summary>>(session, {
+const debugSummary = (theme: Theme, session: SessionView): Option.Option<Summary> =>
+  SessionView.match(session, {
     Detached: () => Option.none(),
     Attaching: () => Option.some(summary(theme.info, "debug attaching")),
     Attached: ({ pause }) =>

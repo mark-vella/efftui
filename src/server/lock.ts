@@ -139,7 +139,7 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
   )
 
   const isAtPath = Effect.fnUntraced(function* (fd: number) {
-    const own = yield* Effect.try({ try: () => fstatSync(fd), catch: unavailable("stat") })
+    const own = yield* Effect.try({ try: () => fstatSync(fd, { bigint: true }), catch: unavailable("stat") })
 
     const linked = yield* fs.stat(lock).pipe(
       Effect.map(Option.some),

@@ -1,4 +1,4 @@
-import { fromEffect, setupEffect } from "@xstate/effect"
+import { createEffectLogic, setupEffect } from "@xstate/effect"
 import { Cause, Duration, Effect, Match, Option, Result, Schema } from "effect"
 import type { EventFromLogic } from "xstate"
 
@@ -26,9 +26,9 @@ const failed = (text: string): Notice => ({ text: displayText(text), tone: "fail
 const failedLogged = (text: string, error: Error) =>
   Effect.logWarning(text, Cause.fail(error)).pipe(Effect.as(failed(text)))
 
-const nextRequest = fromEffect(CommandRequests.use((requests) => requests.next))
+const nextRequest = createEffectLogic(CommandRequests.use((requests) => requests.next))
 
-const copyValue = fromEffect({
+const copyValue = createEffectLogic({
   schemas: { input: Copyable },
   effect: ({ input }) =>
     Terminal.use((terminal) => terminal.copy(input.text)).pipe(
@@ -39,7 +39,7 @@ const copyValue = fromEffect({
     )
 })
 
-const openLocation = fromEffect({
+const openLocation = createEffectLogic({
   schemas: { input: SourceLocation },
   effect: ({ input }) =>
     Editor.use((editor) => editor.open(input)).pipe(
@@ -52,7 +52,7 @@ const openLocation = fromEffect({
     )
 })
 
-const exportSession = fromEffect(
+const exportSession = createEffectLogic(
   SessionWrites.use((writes) => writes.exportSession(tuiConsumer)).pipe(
     Effect.map(({ result: { file, spans, metrics } }) =>
       done(`Exported ${plural(spans, "span")} and ${plural(metrics, "metric")} to ${file}`)
@@ -64,7 +64,7 @@ const exportSession = fromEffect(
   )
 )
 
-const saveTheme = fromEffect({
+const saveTheme = createEffectLogic({
   schemas: { input: ThemeId },
   effect: ({ input }) =>
     ThemeState.use((state) => state.save(input)).pipe(
@@ -75,7 +75,7 @@ const saveTheme = fromEffect({
     )
 })
 
-const noticeExpiry = fromEffect(Effect.sleep(noticeLifetime))
+const noticeExpiry = createEffectLogic(Effect.sleep(noticeLifetime))
 
 const showing = (notice: Notice) => ({
   target: ".showing" as const,

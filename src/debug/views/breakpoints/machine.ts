@@ -1,4 +1,4 @@
-import { fromEffect, setupEffect } from "@xstate/effect"
+import { createEffectLogic, type EffectFailure, setupEffect } from "@xstate/effect"
 import { Array, Effect, Option, Result, Schema } from "effect"
 
 import { selectionEvents } from "@efftui/commands/CommandRequests.ts"
@@ -20,7 +20,7 @@ import {
   type PanelState
 } from "@efftui/debug/panel.ts"
 import { DefectCheck } from "@efftui/debug/pause.ts"
-import { asDebugProblem, type Problem, problemText } from "@efftui/debug/problem.ts"
+import { asDebugProblem, type DebugProblem, failedProblem, problemText } from "@efftui/debug/problem.ts"
 import {
   cursorRow,
   leaf,
@@ -48,12 +48,12 @@ const pauseOnDefectsNode = (enabled: boolean) =>
 
 const PauseOnDefectsRequest = Schema.Struct({ attachmentGeneration: AttachmentGeneration, enabled: Schema.Boolean })
 
-const setPauseOnDefects = fromEffect({
+const setPauseOnDefects = createEffectLogic({
   schemas: { input: PauseOnDefectsRequest },
   effect: ({ input }) => DebugControl.use((control) => control.setPauseOnDefects(input)).pipe(asDebugProblem)
 })
 
-const captureReveal = fromEffect(
+const captureReveal = createEffectLogic(
   capturedRead((authority) => authority.reveal(Option.none())).pipe(
     Effect.map(({ pause, value }) => ({
       pause,
@@ -79,13 +79,7 @@ export type BreakpointsContext = typeof BreakpointsContext.Type
 const locateDefect = (context: BreakpointsContext) =>
   Result.fromOption(defectLocation(context), () => "The pause has no defect location")
 
-export const defectCheck = ({
-  context,
-  value
-}: {
-  readonly context: BreakpointsContext
-  readonly value: PanelState
-}) =>
+export const defectCheck = ({ context, value }: { readonly context: BreakpointsContext; readonly value: PanelState }) =>
   phaseOf(value) === "unavailable" || (Option.isNone(context.reveal) && Option.isSome(context.problem))
     ? DefectCheck.cases.Failed.make({ problem: problemText(context.problem) })
     : Option.match(context.reveal, {
@@ -147,9 +141,9 @@ const failed =
     event
   }: {
     readonly context: BreakpointsContext
-    readonly event: { readonly error: { readonly problem: Problem } }
+    readonly event: { readonly error: EffectFailure<DebugProblem> }
   }) => {
-    const problem = Option.some(event.error.problem)
+    const problem = Option.some(failedProblem(event.error).problem)
 
     return context.toggleRequested
       ? togglingOr("toggling", context, { problem }, { target, context: { problem, toggleRequested: false } })
@@ -272,7 +266,7 @@ export const breakpointsPanelMachine = setupEffect({
         onDone: ({ context }) => settled(context, {}),
         onError: ({ context, event }) => ({
           target: Option.isSome(context.reveal) || Option.isNone(context.pause) ? "captured" : "unavailable",
-          context: { problem: Option.some(event.error.problem), toggleRequested: false }
+          context: { problem: Option.some(failedProblem(event.error).problem), toggleRequested: false }
         })
       }
     },

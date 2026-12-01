@@ -20,6 +20,8 @@ import {
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
 import { ClientId } from "@efftui/devtools/domain.ts"
+import { compileCommand } from "@efftui/release/compile.ts"
+import { hostTarget } from "@efftui/release/targets.ts"
 import { ConsumerHeader, IngestStatus, InstanceId, SessionNotReady } from "@efftui/server/Api.ts"
 import { Pid, SessionRecord } from "@efftui/server/record.ts"
 import { SessionFile } from "@efftui/session/SessionExport.ts"
@@ -63,16 +65,10 @@ const compiledEfftui = Effect.gen(function* () {
   const binary = `${directory}/efftui`
   const [, entry = ""] = efftuiFromSource
 
+  const target = yield* Effect.fromOption(hostTarget(process.platform, process.arch))
+
   const exitCode = yield* spawner.exitCode(
-    ChildProcess.make(process.execPath, [
-      "build",
-      "--compile",
-      "--no-compile-autoload-bunfig",
-      "--no-compile-autoload-dotenv",
-      "--outfile",
-      binary,
-      entry
-    ])
+    compileCommand({ cwd: process.cwd(), entry, target, outfile: binary, metafile: `${directory}/metafile.json` })
   )
 
   expect(exitCode).toBe(exited)

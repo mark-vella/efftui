@@ -149,17 +149,17 @@ type LogLine = {
   readonly tone: "muted" | "warning" | "error"
 }
 
-const logLine = ConnectionEvent.match<LogLine>({
-  ServerListening: ({ port }) => ({ subject: "server", text: `listening on port ${port}`, tone: "muted" }),
-  ServerStopped: () => ({ subject: "server", text: "stopped", tone: "warning" }),
-  ServerFailed: ({ port, reason }) => ({
+const logLine = ConnectionEvent.match({
+  ServerListening: ({ port }): LogLine => ({ subject: "server", text: `listening on port ${port}`, tone: "muted" }),
+  ServerStopped: (): LogLine => ({ subject: "server", text: "stopped", tone: "warning" }),
+  ServerFailed: ({ port, reason }): LogLine => ({
     subject: "server",
     text: `failed to start on port ${port}: ${reason}`,
     tone: "error"
   }),
-  ClientConnected: ({ client }) => ({ subject: clientName(client), text: "connected", tone: "muted" }),
-  ClientDisconnected: ({ client }) => ({ subject: clientName(client), text: "disconnected", tone: "warning" }),
-  ClientActivated: ({ client }) => ({ subject: clientName(client), text: "made active", tone: "muted" })
+  ClientConnected: ({ client }): LogLine => ({ subject: clientName(client), text: "connected", tone: "muted" }),
+  ClientDisconnected: ({ client }): LogLine => ({ subject: clientName(client), text: "disconnected", tone: "warning" }),
+  ClientActivated: ({ client }): LogLine => ({ subject: clientName(client), text: "made active", tone: "muted" })
 })
 
 const LogRow = ({ entry }: { readonly entry: LogEntry }) => {

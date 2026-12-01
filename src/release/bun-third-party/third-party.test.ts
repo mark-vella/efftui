@@ -1,13 +1,14 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
-import { Array, Crypto, Effect, FileSystem, Order, Path, Schema } from "effect"
+import { Array, Effect, FileSystem, Layer, Order, Path, Schema } from "effect"
+import { Digest } from "effect/crypto"
 import { Hex } from "effect/encoding"
 
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
 import { BunSourcesJson, ThirdPartyJson } from "./schema.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const licenses = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -186,7 +187,7 @@ describe("Bun runtime third-party notices", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const crypto = yield* Crypto.Crypto
+      const crypto = yield* Digest.Digest
       const { root, index } = yield* licenses
       const listed = Array.flatMap(index.components, (component) => component.files)
       const entries = yield* fs.readDirectory(path.join(root, "third-party"), { recursive: true })
@@ -211,7 +212,7 @@ describe("Bun runtime third-party notices", () => {
 
       const digests = yield* Effect.forEach(listed, (file) =>
         fs.readFile(path.join(root, file.path)).pipe(
-          Effect.flatMap((bytes) => crypto.digest("SHA-256", bytes)),
+          Effect.flatMap((bytes) => crypto.digest(Digest.sha256, bytes)),
           Effect.map((digest) => ({ path: file.path, sha256: Hex.encode(digest) }))
         )
       )

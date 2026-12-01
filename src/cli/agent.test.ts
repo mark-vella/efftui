@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import {
   Array,
@@ -53,7 +53,7 @@ import { apiClient, inSession, request, sessionCredentials } from "@efftui/testi
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { isWithin } from "@efftui/session/path.ts"
 
-const it = testEffect(BunServices.layer)
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const processBudget = Duration.toMillis(Duration.seconds(30))
 

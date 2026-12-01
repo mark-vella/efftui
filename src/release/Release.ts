@@ -3,7 +3,6 @@ import {
   type Config,
   Console,
   Context,
-  Crypto,
   Data,
   Duration,
   Effect,
@@ -18,6 +17,7 @@ import {
   Schema,
   String
 } from "effect"
+import { Digest } from "effect/crypto"
 import { Hex } from "effect/encoding"
 import { HttpClient } from "effect/http"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
@@ -116,8 +116,8 @@ const portCandidate = Random.nextIntBetween(20_000, 32_000)
 const report = (result: Output) => `exited with ${result.exitCode}\n${tail(`${result.stdout}\n${result.stderr}`)}`
 
 const sha256 = Effect.fnUntraced(function* (bytes: Uint8Array) {
-  const crypto = yield* Crypto.Crypto
-  const digest = yield* crypto.digest("SHA-256", bytes)
+  const crypto = yield* Digest.Digest
+  const digest = yield* crypto.digest(Digest.sha256, bytes)
 
   return Sha256.make(Hex.encode(digest))
 })
@@ -127,7 +127,7 @@ const capabilities = [
   FileSystem.FileSystem,
   Path.Path,
   HttpClient.HttpClient,
-  Crypto.Crypto
+  Digest.Digest
 ] as const
 
 type Capabilities = Context.Service.Identifier<(typeof capabilities)[number]>

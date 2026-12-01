@@ -1,5 +1,5 @@
 import { IngestStatus } from "@efftui/server/Api.ts"
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, Duration, Effect, FileSystem, Layer, Match, Option, Path, Ref, Schema, Stream } from "effect"
 import { CliError, CliOutput } from "effect/cli"
@@ -23,7 +23,9 @@ import { freePort } from "@efftui/testing/free-port.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { cli } from "./cli.ts"
 
-const it = testEffect(Layer.mergeAll(BunServices.layer, CliOutput.layer(CliOutput.defaultFormatter({ colors: false }))))
+const it = testEffect(
+  Layer.mergeAll(BunServices.layer, BunCrypto.layer, CliOutput.layer(CliOutput.defaultFormatter({ colors: false })))
+)
 
 const PackageVersion = Schema.fromJsonString(Schema.Struct({ version: Schema.String }))
 

@@ -128,14 +128,14 @@ Rules:
   and dispatch events. No `useState` / `useReducer` / `useEffect` for
   application state, and no ad-hoc stores or context holding domain state.
 - **One machine per UI chunk.** Each screen, pane, or flow is a `setupEffect`
-  machine whose declared `fromEffect` actors own side effects. Expose it to
+  machine whose declared `createEffectLogic` actors own side effects. Expose it to
   React with `createActorAtoms` (`@xstate/effect/atom`) and `@effect/atom-react`
   (`useAtomValue` / `useAtomSuspense` / `useAtomSet`), sharing one
   `Atom.runtime` and `RegistryProvider`. `useSelector` from `@xstate/react` on
   an existing `EffectActor` is the alternative. See
   `repos/xstate/packages/xstate-effect/docs/atoms-and-react.md`.
 - Start Effect-backed machines with `createEffectActor`, never `createActor`.
-  Register side effects as declared `fromEffect` actors; do not inline them.
+  Register side effects as declared `createEffectLogic` actors; do not inline them.
 - **Build in vertical chunks.** Ship each surface as a working, testable chunk
   before starting the next. Do not scaffold several unfinished surfaces at once.
 - Use `@opentui/keymap` for all key handling, modeled on opencode: a declarative
@@ -200,8 +200,12 @@ typecheck`, `bun run lint`, and `bun run fmt:check`.
 
 ## Learning Effect, XState, React, and OpenTUI
 
-This repository uses Effect v4 (`effect@4.0.0-rc.118`). Read the vendored
-sources, never `node_modules`:
+This repository uses Effect v4 (`effect@4.1.7`). Read the vendored sources,
+never `node_modules` (note: until the owner refreshes `repos/effect`,
+`repos/opentui`, and `repos/xstate`, those snapshots predate `effect@4.1.7`,
+`@opentui/*@0.9.12`, `xstate@6.0.0-beta.7`, and `@xstate/effect@1.0.0-beta.3`,
+so verify changed APIs against `opensrc` or the installed `.d.ts` files when
+they differ):
 
 - Before writing any Effect code, read `repos/effect/LLMS.md` **completely** and
   follow the links in the file when required.

@@ -8,7 +8,7 @@ c5600c9c0154df1ed20eb0eb16dfaa8c09447a2f. nvim-treesitter took them in commit
 
 The binary embeds the whole query as @opentui/core/assets/markdown/highlights.scm, byte for byte as
 @opentui/core ships it. Its Source Code Form is reproduced in full below. The same file is
-package/assets/markdown/highlights.scm in the @opentui/core 0.5.14 npm package
-(https://registry.npmjs.org/@opentui/core/-/core-0.5.14.tgz) and
-packages/core/src/lib/tree-sitter/assets/markdown/highlights.scm in OpenTUI at tag v0.5.14
-(https://github.com/anomalyco/opentui/tree/v0.5.14).
+package/assets/markdown/highlights.scm in the @opentui/core 0.9.12 npm package
+(https://registry.npmjs.org/@opentui/core/-/core-0.9.12.tgz) and
+packages/core/src/lib/tree-sitter/assets/markdown/highlights.scm in OpenTUI at tag v0.9.12
+(https://github.com/anomalyco/opentui/tree/v0.9.12).

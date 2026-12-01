@@ -4,7 +4,6 @@ import { BunCrypto } from "@effect/platform-bun"
 import {
   Array,
   Context,
-  Crypto,
   Data,
   DateTime,
   Deferred,
@@ -20,6 +19,7 @@ import {
   Stream,
   SubscriptionRef
 } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { Base64Url } from "effect/encoding"
 
 import { DefaultAgentIdleTimeoutSeconds } from "@efftui/config/defaults.ts"
@@ -524,8 +524,8 @@ export class DebugAuthority extends Context.Service<
     DebugAuthority,
     Effect.gen(function* () {
       const current = yield* CurrentSession
-      const crypto = yield* Crypto.Crypto
-      const authorityId = AuthorityId.make(yield* crypto.randomUUIDv4.pipe(Effect.orDie))
+      const random = yield* SecureRandom.SecureRandom
+      const authorityId = AuthorityId.make(yield* random.uuidV4())
       const idleTimeout = yield* AgentIdleTimeout
       const reconnectGrace = yield* TuiReconnectGrace
       const initialBindingTimeout = yield* TuiInitialBindingTimeout
@@ -547,10 +547,9 @@ export class DebugAuthority extends Context.Service<
       const commitResult = <A, E>(f: (state: State) => readonly [Result.Result<A, E>, State]) =>
         commit(f).pipe(Effect.flatMap(Effect.fromResult))
 
-      const mintToken = crypto.randomBytes(tokenBytes).pipe(
-        Effect.map((bytes) => LeaseToken.make(Base64Url.encode(bytes))),
-        Effect.orDie
-      )
+      const mintToken = random
+        .randomBytes(tokenBytes)
+        .pipe(Effect.map((bytes) => LeaseToken.make(Base64Url.encode(bytes))))
 
       const initiallyExpired = (lease: Lease, at: DateTime.Utc) =>
         !lease.streamBound &&

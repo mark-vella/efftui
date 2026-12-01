@@ -18,7 +18,8 @@ const startRenderer = Effect.acquireRelease(
     try: () => createCliRenderer({ exitOnCtrlC: false, autoFocus: false, targetFps: 30 }),
     catch: (cause) => new RendererStartError({ message: "failed to start the terminal renderer", cause })
   }),
-  (renderer) => Effect.sync(() => renderer.destroy())
+  (renderer) =>
+    Effect.sync(() => renderer.destroy()).pipe(Effect.andThen(Effect.tryPromise(() => renderer.closed)), Effect.ignore)
 )
 
 /** Builds the app's services around the terminal it renders into. */

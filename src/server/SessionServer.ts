@@ -1,7 +1,8 @@
 import packageJson from "#package.json" with { type: "json" }
 import * as BunHttpPlatform from "@effect/platform-bun/BunHttpPlatform"
 import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
-import { type Config, Context, Crypto, Effect, FileSystem, Layer, Path } from "effect"
+import { type Config, Context, Effect, FileSystem, Layer, Path } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { Etag, HttpRouter, HttpServer, HttpServerError } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 
@@ -42,10 +43,10 @@ const endpoint = Layer.effect(
   Effect.gen(function* () {
     const server = yield* HttpServer.HttpServer
     const { settings } = yield* SessionConfig
-    const crypto = yield* Crypto.Crypto
+    const random = yield* SecureRandom.SecureRandom
     const fs = yield* FileSystem.FileSystem
     const password = yield* sessionPassword
-    const id = InstanceId.make(yield* crypto.randomUUIDv4)
+    const id = InstanceId.make(yield* random.uuidV4())
     const cwd = yield* fs.realPath(process.cwd())
 
     return SessionEndpoint.of({
