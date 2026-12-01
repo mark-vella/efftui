@@ -72,6 +72,7 @@ const safeText = (element: string, styled = true) => ({
 
 export default defineConfig({
   ...cloudflare,
+  categories: { correctness: "error", perf: "error", suspicious: "error" },
   ignorePatterns: [
     ...(cloudflare.ignorePatterns ?? []),
     "**/*.tsbuildinfo",
@@ -120,8 +121,12 @@ export default defineConfig({
     // Local modules are imported as namespaces (import * as SpanTree), the way effect exposes its own modules.
     "import-x/no-namespace": "off",
     "no-nested-ternary": "error",
+    // libc's errno getters are named __error (darwin) and __errno_location (glibc); Bun's dlopen binds them by that name (src/server/lock.ts).
+    "no-underscore-dangle": ["error", { allow: ["__error", "__errno_location"] }],
     // A DOM attribute list: OpenTUI's intrinsic elements take renderable props such as flexDirection and fg.
     "react/no-unknown-property": "off",
+    // tsconfig.json compiles JSX with the automatic runtime (jsx: react-jsx, jsxImportSource: @opentui/react), so React need not be in scope.
+    "react/react-in-jsx-scope": "off",
     "typescript/consistent-type-definitions": ["error", "type"],
     // DevToolsSchema.Span and SpanEvent are plain-object types that share a name with their Schema (src/tracer/SpanTree.ts).
     "typescript/no-misused-spread": [
@@ -173,6 +178,11 @@ export default defineConfig({
         "**/src/testing/remote-budget.measure.ts"
       ],
       rules: { "no-console": "off" }
+    },
+    {
+      // Render tests drive one TestRenderer key by key, and the budget measure times samples one after another: each await needs the state the previous one left.
+      files: ["**/*.test.tsx", "**/src/testing/remote-budget.measure.ts"],
+      rules: { "no-await-in-loop": "off" }
     },
     {
       files: ["src/ui/SafeText.tsx"],
