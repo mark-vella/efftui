@@ -13,11 +13,12 @@ import {
   Schema,
   Stream
 } from "effect"
+import type { Sse } from "effect/encoding"
 import { HttpClient, HttpClientError, HttpClientRequest } from "effect/http"
 import { HttpApiClient, HttpApiMiddleware } from "effect/http-api"
 
 import { Api, Authorization, EventTopics, SessionEvent } from "@efftui/server/Api.ts"
-import type { EventTopic } from "@efftui/server/Api.ts"
+import type { EventTopic, OriginForbidden, UnauthorizedError } from "@efftui/server/Api.ts"
 import { Username } from "@efftui/server/auth.ts"
 import { printingNothing } from "@efftui/cli/agent.ts"
 import { InvalidEventTopics } from "@efftui/cli/errors.ts"
@@ -25,6 +26,7 @@ import type { NoSession } from "@efftui/cli/errors.ts"
 import { ensureTarget, findSession } from "@efftui/cli/resolve.ts"
 import type { SessionTarget } from "@efftui/cli/resolve.ts"
 import type { SessionRecord } from "@efftui/server/record.ts"
+import type { SessionRequestFailed } from "@efftui/session/error.ts"
 
 export type FollowTimings = {
   /** How long a connection may take to answer with its response headers. */
@@ -75,8 +77,16 @@ const firstMessage = (cause: Cause.Cause<unknown>) =>
     onSome: ({ message }) => message
   })
 
-// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- anti-slop/no-unknown-parameters rejects `error: unknown`; E takes each caller's own error type
-const failed = <E>(error: E) =>
+type ConnectionFailure =
+  | HttpClientError.HttpClientError
+  | OriginForbidden
+  | Schema.SchemaError
+  | SessionRequestFailed
+  | Sse.Retry
+  | Sse.SseError
+  | UnauthorizedError
+
+const failed = (error: ConnectionFailure) =>
   HttpClientError.isHttpClientError(error) &&
   Predicate.isTagged("DecodeError")(error.reason) &&
   Predicate.isTagged("Stalled")(error.reason.cause)
