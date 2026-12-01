@@ -1,7 +1,7 @@
 import { useAtomSuspense } from "@effect/atom-react"
 import { TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/react"
-import { Array, Option } from "effect"
+import { Array, Option, pipe } from "effect"
 import { Fragment } from "react"
 
 import { surfaceOrder, surfaces } from "./surfaces.ts"
@@ -70,7 +70,7 @@ const StatusRow = ({
   const state = serverState(theme, server)
 
   const segments = [
-    ...(ServerView.guards.Listening(server) ? [plural(clientCount, "client")] : []),
+    ...(pipe(server, ServerView.isAnyOf(["Listening"])) ? [plural(clientCount, "client")] : []),
     ...countSegments(counts)
   ]
 

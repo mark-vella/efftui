@@ -362,7 +362,7 @@ export class RemoteSession extends Context.Service<
         const clients = yield* SubscriptionRef.make<ClientsView>({ clients: [], active: Option.none() })
         const polled = yield* SubscriptionRef.make(initialPolled)
         const interval = yield* SubscriptionRef.make(Duration.zero)
-        const debugger_ = yield* SubscriptionRef.make(initialDebugger)
+        const debuggerUpdates = yield* SubscriptionRef.make(initialDebugger)
         const tree = yield* SubscriptionRef.make(SpanTree.empty)
         const lease = yield* SubscriptionRef.make(Option.none<LeaseToken>())
 
@@ -525,7 +525,7 @@ export class RemoteSession extends Context.Service<
             return
           }
 
-          yield* setIfChanged(debugger_, value)
+          yield* setIfChanged(debuggerUpdates, value)
           yield* SubscriptionRef.set(observedDebugger, { revision, value })
         })
 
@@ -701,7 +701,7 @@ export class RemoteSession extends Context.Service<
           clients,
           polled,
           interval,
-          debugger: debugger_,
+          debugger: debuggerUpdates,
           tree,
           lease,
           incompatible,

@@ -75,6 +75,7 @@ const firstMessage = (cause: Cause.Cause<unknown>) =>
     onSome: ({ message }) => message
   })
 
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- anti-slop/no-unknown-parameters rejects `error: unknown`; E takes each caller's own error type
 const failed = <E>(error: E) =>
   HttpClientError.isHttpClientError(error) &&
   Predicate.isTagged("DecodeError")(error.reason) &&

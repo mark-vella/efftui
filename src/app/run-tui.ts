@@ -13,13 +13,29 @@ class RendererStartError extends Schema.TaggedError<RendererStartError>()("Rende
   cause: Schema.Defect()
 }) {}
 
+class RendererCloseError extends Schema.TaggedError<RendererCloseError>()("RendererCloseError", {
+  cause: Schema.Defect()
+}) {
+  override get message() {
+    return "the terminal renderer did not close"
+  }
+}
+
 const startRenderer = Effect.acquireRelease(
   Effect.tryPromise({
     try: () => createCliRenderer({ exitOnCtrlC: false, autoFocus: false, targetFps: 30 }),
     catch: (cause) => new RendererStartError({ message: "failed to start the terminal renderer", cause })
   }),
   (renderer) =>
-    Effect.sync(() => renderer.destroy()).pipe(Effect.andThen(Effect.tryPromise(() => renderer.closed)), Effect.ignore)
+    Effect.sync(() => renderer.destroy()).pipe(
+      Effect.andThen(
+        Effect.tryPromise({
+          try: () => renderer.closed,
+          catch: (cause) => new RendererCloseError({ cause })
+        })
+      ),
+      Effect.ignore
+    )
 )
 
 /** Builds the app's services around the terminal it renders into. */

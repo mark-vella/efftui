@@ -123,6 +123,8 @@ export default defineConfig({
     "no-nested-ternary": "error",
     // libc's errno getters are named __error (darwin) and __errno_location (glibc); Bun's dlopen binds them by that name (src/server/lock.ts).
     "no-underscore-dangle": ["error", { allow: ["__error", "__errno_location"] }],
+    // Its fix is Object.assign onto the mapped value, which here is shared and readonly: the view every subscriber of a SubscriptionRef reads (src/clients/views/list/machine.ts).
+    "oxc/no-map-spread": "off",
     // A DOM attribute list: OpenTUI's intrinsic elements take renderable props such as flexDirection and fg.
     "react/no-unknown-property": "off",
     // Option.match and Array.match take JSX-returning callbacks under onSome, onEmpty and the like, run them during render and return an element of a module-level component, so they define no component (src/ui/StatusLine.tsx).

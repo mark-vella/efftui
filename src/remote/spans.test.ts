@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test"
-import { Array, Effect, HashMap, Match, Option, Schema, Stream } from "effect"
+import { Array, Effect, HashMap, Match, Option, Order, Schema, Stream } from "effect"
 
 import { ClientId, Telemetry } from "@efftui/devtools/domain.ts"
 import { SpanTreeSync, SpanTreeVersion } from "@efftui/server/Api.ts"
@@ -79,7 +79,7 @@ describe("the remote span store", () => {
       const tree = yield* settled
 
       expect(tree).toBeTruthy()
-      expect(Array.fromIterable(HashMap.keys((yield* SpanStore.use((store) => store.tree)).nodes)).sort()).toEqual([
+      expect(Array.sort(HashMap.keys((yield* SpanStore.use((store) => store.tree)).nodes), Order.String)).toEqual([
         "a",
         "a1",
         "b",
@@ -135,7 +135,7 @@ describe("GET /api/span-tree", () => {
 
       expect(SpanTreeSync.guards.Full(first)).toBe(true)
       expect(SpanTreeSync.guards.Changed(next)).toBe(true)
-      expect(Array.fromIterable(HashMap.keys(next.tree.nodes)).sort()).toEqual(["a", "a1"])
+      expect(Array.sort(HashMap.keys(next.tree.nodes), Order.String)).toEqual(["a", "a1"])
       expect(next.tree.roots).toEqual(["b", "a"])
     })
   )

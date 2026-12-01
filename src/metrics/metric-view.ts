@@ -400,6 +400,7 @@ const byIdThenKey = Order.combine(
 export const toMetricViews = (snapshot: DevToolsSchema.MetricsSnapshot): ReadonlyArray<MetricView> =>
   pipe(
     Array.map(snapshot.metrics, toMetricView),
+    // oxlint-disable-next-line unicorn/no-array-sort -- this is Effect's Array.sort, which returns a new array
     Array.sort(byIdThenKey),
     Array.dedupeWith((self, that) => self.key === that.key)
   )

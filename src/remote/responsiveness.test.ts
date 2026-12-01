@@ -17,6 +17,7 @@ import {
   Match,
   Number,
   Option,
+  pipe,
   Ref,
   Schedule,
   Schema,
@@ -68,7 +69,7 @@ const announcements = (announced: Ref.Ref<number>) =>
       Stream.decodeText,
       Stream.pipeThroughChannel(Sse.decodeDataSchema(Schema.toCodecJson(SessionEvent))),
       Stream.runForEach(({ data }) =>
-        SessionEvent.guards["spans.changed"](data) ? Ref.update(announced, Number.increment) : Effect.void
+        pipe(data, SessionEvent.isAnyOf(["spans.changed"])) ? Ref.update(announced, Number.increment) : Effect.void
       ),
       Effect.as([undefined] as const)
     )
