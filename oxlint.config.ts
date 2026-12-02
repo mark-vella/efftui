@@ -189,8 +189,8 @@ export default defineConfig({
       rules: { "no-await-in-loop": "off" }
     },
     {
-      // Each test, with the src/testing helpers it calls, and each fixture program a test starts as its own process composes its program from values it makes (ports, temp dirs, fakes) and is that program's entry point; the rule only recognizes a provide piped straight into a runner.
-      files: ["**/*.test.ts", "**/*.test.tsx", "**/src/testing/**", "**/src/server/fixtures/stock-client-program.ts"],
+      // Each test, with the src/testing helpers it calls, composes its program from values it makes (ports, temp dirs, fakes) and is that program's entry point; the rule only recognizes a provide piped straight into a runner.
+      files: ["**/*.test.ts", "**/*.test.tsx", "**/src/testing/**"],
       rules: { "effecttsgo/strict-effect-provide": "off" }
     },
     {

@@ -10,6 +10,7 @@ const program = Effect.gen(function* () {
   yield* Effect.sleep("10 millis").pipe(Effect.withSpan("fixture.request"))
 
   return yield* Effect.never
+  // oxlint-disable-next-line effecttsgo/strict-effect-provide -- this fixture's whole program, which runFixture runs as its own process
 }).pipe(Effect.provide(DevTools.layer(process.argv[2])))
 
 runFixture(program)
