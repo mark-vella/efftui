@@ -1,21 +1,6 @@
-import {
-  Console,
-  Context,
-  Data,
-  Duration,
-  Effect,
-  Exit,
-  Layer,
-  Logger,
-  Option,
-  Predicate,
-  Ref,
-  Runtime,
-  Schema
-} from "effect"
-import { FetchHttpClient, HttpClientError } from "effect/http"
+import { Console, Context, Data, Duration, Effect, Exit, Logger, Option, Predicate, Ref, Runtime, Schema } from "effect"
+import { HttpClientError } from "effect/http"
 
-import { SessionConfig } from "@efftui/config/SessionConfig.ts"
 import { Port } from "@efftui/config/Port.ts"
 import {
   AgentControlDisabled,
@@ -198,22 +183,17 @@ const printFailure = Effect.fnUntraced(function* (failure: CliFailure) {
   return yield* new Reported()
 })
 
-const cliServices = Layer.merge(SessionConfig.layer, FetchHttpClient.layer)
-
 const printing =
   <A, I>(schema: Schema.Codec<A, I>) =>
   <R>(command: Effect.Effect<A, CliFailure, R>) =>
     command.pipe(
       Effect.flatMap(printJson(schema)),
       Effect.catch(printFailure),
-      // oxlint-disable-next-line effecttsgo/strict-effect-provide -- each agent command is its own program; the CLI root must not read the config file for --version, --help or doctor
-      Effect.provide(cliServices),
       Effect.provideService(Logger.LogToStderr, true)
     )
 
 export const printingNothing = <R>(command: Effect.Effect<void, CliFailure, R>) =>
-  // oxlint-disable-next-line effecttsgo/strict-effect-provide -- each agent command is its own program; the CLI root must not read the config file for --version, --help or doctor
-  command.pipe(Effect.catch(printFailure), Effect.provide(cliServices), Effect.provideService(Logger.LogToStderr, true))
+  command.pipe(Effect.catch(printFailure), Effect.provideService(Logger.LogToStderr, true))
 
 const unreadable = (session: ResolvedSession, access: Access) => (error: HttpClientError.HttpClientError) =>
   Option.match(Option.fromUndefinedOr(error.response), {

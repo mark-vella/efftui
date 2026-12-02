@@ -1,11 +1,16 @@
-import { Config, Effect, Schema } from "effect"
+import { Config, Effect, Layer, Schema } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
+import { FetchHttpClient } from "effect/http"
 
 import { Port } from "@efftui/config/Port.ts"
+import { SessionConfig } from "@efftui/config/SessionConfig.ts"
 
 const agent = Effect.promise(() => import("./agent.ts"))
 
 type Agent = Effect.Success<typeof agent>
+
+/** The services every agent command reads, built when one runs, so `--version`, `--help` and `doctor` never read the config file. */
+export const cliServices = Layer.merge(SessionConfig.layer, FetchHttpClient.layer)
 
 const withAgent = <A, E, R>(run: (implementation: Agent) => Effect.Effect<A, E, R>) => Effect.flatMap(agent, run)
 
@@ -210,14 +215,17 @@ const pauseOnDefects = Command.make(
  * The agent commands exit 1 on a typed failure, which they print as JSON on stdout with its message on stderr.
  */
 export const agentCommands = [
-  url,
-  info,
-  sessionGroup.pipe(Command.withSubcommands([sessionStatus, sessionStop, sessionRestart])),
-  clientsGroup.pipe(Command.withSubcommands([selectClient])),
-  spans,
-  metrics,
-  polling,
-  exportSession,
+  url.pipe(Command.provide(cliServices)),
+  info.pipe(Command.provide(cliServices)),
+  sessionGroup.pipe(
+    Command.withSubcommands([sessionStatus, sessionStop, sessionRestart]),
+    Command.provide(cliServices)
+  ),
+  clientsGroup.pipe(Command.withSubcommands([selectClient]), Command.provide(cliServices)),
+  spans.pipe(Command.provide(cliServices)),
+  metrics.pipe(Command.provide(cliServices)),
+  polling.pipe(Command.provide(cliServices)),
+  exportSession.pipe(Command.provide(cliServices)),
   debuggerGroup.pipe(
     Command.withSubcommands([
       debuggerState,
@@ -232,6 +240,7 @@ export const agentCommands = [
       resume,
       interrupt,
       pauseOnDefects
-    ])
+    ]),
+    Command.provide(cliServices)
   )
 ] as const
