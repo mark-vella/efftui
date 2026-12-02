@@ -166,7 +166,7 @@ const tui = Effect.fnUntraced(function* (target: SessionTarget & { readonly embe
     return yield* tuiProgram(appLayer)
   }
 
-  // oxlint-disable-next-line effecttsgo/strict-effect-provide -- the TUI command's own program; the CLI root must not read the config file for --version, --help or doctor
+  // oxlint-disable-next-line effecttsgo/strict-effect-provide -- the layer only reads the config file for this port lookup and holds no resource; the CLI root must not read it for --version, --help or doctor
   const port = yield* targetPort(target).pipe(Effect.provide(SessionConfig.layer))
   const { record } = yield* sessionToAttach(port)
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
