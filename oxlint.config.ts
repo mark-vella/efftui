@@ -111,6 +111,7 @@ export default defineConfig({
     "anti-slop/require-readable-spacing": "error",
     "anti-slop/require-safety-comment-for-type-assertion": "error",
     "effecttsgo/effect-fn-opportunity": "error",
+    "effecttsgo/multiple-effect-provide": "error",
     "effecttsgo/schema-class-missing-brand": "off",
     "efftui/no-app-actor-import": "error",
     "efftui/no-manual-effect-run-in-tests": "error",
