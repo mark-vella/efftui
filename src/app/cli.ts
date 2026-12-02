@@ -166,7 +166,7 @@ const tui = Effect.fnUntraced(function* (target: SessionTarget & { readonly embe
     return yield* tuiProgram(appLayer)
   }
 
-  // oxlint-disable-next-line effecttsgo/strict-effect-provide -- the layer only reads the config file for this port lookup and holds no resource; the CLI root must not read it for --version, --help or doctor
+  // oxlint-disable-next-line effecttsgo/strict-effect-provide -- SessionConfig.layer holds no resource and only this attach branch reads it; --embedded gets its settings from appLayer, so a provide on the root handler would read the file twice there
   const port = yield* targetPort(target).pipe(Effect.provide(SessionConfig.layer))
   const { record } = yield* sessionToAttach(port)
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
