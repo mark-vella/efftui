@@ -1,5 +1,5 @@
 import { createEffectLogic, createEffectEventStreamLogic, setupEffect } from "@xstate/effect"
-import { Array, Cause, DateTime, Effect, Equal, Number, Option, Result, Schema, Stream } from "effect"
+import { Array, Cause, DateTime, Effect, Equal, Number, Option, Result, Schema, Stream, Struct } from "effect"
 import type { SocketServer } from "effect/socket"
 import type { EventFromLogic } from "xstate"
 
@@ -53,7 +53,7 @@ const serverChanges = createEffectEventStreamLogic(
 const clientChanges = createEffectEventStreamLogic(
   Stream.unwrap(
     DevToolsClients.useSync((clients) =>
-      stamped(clients.clients.pipe(Stream.map((view) => ({ type: "CLIENTS.CHANGED" as const, ...view }))))
+      stamped(clients.clients.pipe(Stream.map((view) => Struct.assign({ type: "CLIENTS.CHANGED" as const }, view))))
     )
   )
 )

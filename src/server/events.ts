@@ -11,7 +11,8 @@ import {
   Option,
   Queue,
   Ref,
-  Stream
+  Stream,
+  Struct
 } from "effect"
 import type { Scope } from "effect"
 
@@ -332,7 +333,7 @@ export const subscribe = Effect.fn("SessionEvents.subscribe")(function* (
           body.type === "session.snapshot" ? Deferred.succeed(snapshotEmitted, undefined) : Effect.void
         ),
         Stream.merge(heartbeats, { haltStrategy: "left" }),
-        Stream.map((body, seq): SessionEvent => ({ ...body, instanceId: endpoint.id, seq }))
+        Stream.map((body, seq): SessionEvent => Struct.assign(body, { instanceId: endpoint.id, seq }))
       )
     })
   )

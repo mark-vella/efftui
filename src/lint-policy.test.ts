@@ -182,7 +182,7 @@ const entriesOf = (setting: typeof RuleSetting.Type): ReadonlyArray<RestrictedEn
 
     const { paths, patterns, ...entry } = option
 
-    return paths === undefined && patterns === undefined ? [entry] : [...(paths ?? []), ...(patterns ?? [])]
+    return paths === undefined && patterns === undefined ? [entry] : Array.appendAll(paths ?? [], patterns ?? [])
   })
 }
 
