@@ -194,7 +194,7 @@ export default defineConfig({
       rules: { "effecttsgo/strict-effect-provide": "off" }
     },
     {
-      // These lists are the runs of one line or the rows of a viewport window (src/metrics/RunsLine.tsx, src/ui/DetailsRegion.tsx): position is their identity, they never reorder, and runs can repeat text and colour.
+      // These lists are the runs of one line or the rows of a viewport window (src/metrics/RunsLine.tsx, src/ui/DetailsRegion.tsx): the rows hold no per-item state, so position is their identity even when rows reorder on sort or shift as entries arrive, and runs can repeat text and colour.
       files: [
         "**/src/clients/views/list/ClientsPane.tsx",
         "**/src/metrics/MetricsSummary.tsx",
