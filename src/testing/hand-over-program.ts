@@ -40,4 +40,4 @@ const program = Effect.gen(function* () {
   yield* Console.log("still running")
 })
 
-BunRuntime.runMain(program.pipe(Effect.scoped, Effect.provide(BunServices.layer)))
+program.pipe(Effect.scoped, Effect.provide(BunServices.layer), BunRuntime.runMain)
