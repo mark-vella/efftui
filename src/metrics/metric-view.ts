@@ -29,14 +29,14 @@ export const Bucket = Schema.Struct({
 
 export type Bucket = typeof Bucket.Type
 
-/* oxlint-disable effecttsgo/schema-number -- the Dev Tools protocol sends these as Schema.Number and a user's metric can hold a non-finite value, which this schema carries over the session HTTP API */
 export const Observations = Schema.Struct({
-  count: Schema.Number,
+  count: Schema.Finite,
+  /* oxlint-disable effecttsgo/schema-number -- the Dev Tools protocol sends sum, min and max as Schema.Number, and a user's histogram or summary can observe a non-finite value, which these fields carry over the session HTTP API as "Infinity", "-Infinity" or "NaN" */
   sum: Schema.Number,
   min: Schema.Number,
   max: Schema.Number
+  /* oxlint-enable effecttsgo/schema-number */
 })
-/* oxlint-enable effecttsgo/schema-number */
 
 export type Observations = typeof Observations.Type
 
