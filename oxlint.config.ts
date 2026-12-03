@@ -29,6 +29,12 @@ const parentImports = {
     "Import across directories through @efftui/<path from src>, for example @efftui/testing/effect-test.ts. Use ./ for the same directory or below."
 }
 
+const reposImports = {
+  regex: "(^|/)repos(/|$)",
+  message:
+    "repos/ holds read-only reference source (AGENTS.md). Import the library from its package, such as effect or @opentui/core."
+}
+
 const BIGINT_MESSAGE =
   "The global BigInt throws on NaN, Infinity, fractions and malformed strings, which DevTools wire values can be. Convert with BigInt.fromNumber or BigInt.fromString from effect, which return an Option."
 
@@ -175,7 +181,7 @@ export default defineConfig({
       }
     ],
     "no-restricted-globals": ["error", { name: "BigInt", message: BIGINT_MESSAGE }],
-    "no-restricted-imports": ["error", { paths: [queueImports, testHooks], patterns: [parentImports] }],
+    "no-restricted-imports": ["error", { paths: [queueImports, testHooks], patterns: [parentImports, reposImports] }],
     "no-restricted-properties": [
       "error",
       ...queueProperties,
@@ -222,7 +228,7 @@ export default defineConfig({
     {
       files: ["**/*.test.ts", "**/*.test.tsx", "**/src/testing/session-cleanup.ts"],
       rules: {
-        "no-restricted-imports": ["error", { paths: [queueImports], patterns: [parentImports] }]
+        "no-restricted-imports": ["error", { paths: [queueImports], patterns: [parentImports, reposImports] }]
       }
     },
     {
@@ -233,6 +239,7 @@ export default defineConfig({
           {
             paths: [queueImports, testHooks],
             patterns: [
+              reposImports,
               {
                 regex: "^@efftui/",
                 message:
@@ -252,6 +259,7 @@ export default defineConfig({
             paths: [queueImports, testHooks],
             patterns: [
               parentImports,
+              reposImports,
               {
                 regex: "^([^e]|e[^f]|ef[^f]|eff[^e]|effe[^c]|effec[^t]|effect[^/])",
                 message:
@@ -274,6 +282,7 @@ export default defineConfig({
             paths: [queueImports, testHooks],
             patterns: [
               parentImports,
+              reposImports,
               {
                 regex: "^([^n]|n[^o]|no[^d]|nod[^e]|node[^:])",
                 message:
