@@ -4,7 +4,7 @@ import { createTestRenderer } from "@opentui/core/testing"
 import type { TestRendererSetup } from "@opentui/core/testing"
 import { waitFor } from "@xstate/effect"
 import type { EffectActor } from "@xstate/effect"
-import { Clock, Data, Duration, Effect, Exit, Schedule, Scope } from "effect"
+import { Clock, Data, Duration, Effect, Exit, Scope } from "effect"
 import { act } from "react"
 
 import type { appMachine } from "@efftui/app/machine.ts"
@@ -36,26 +36,35 @@ export const inScope = <A, E>(scope: Scope.Scope, effect: Effect.Effect<A, E, Sc
 export const exited = (actor: EffectActor<typeof appMachine>) =>
   Effect.runPromise(waitFor(actor, (snapshot) => snapshot.status === "done"))
 
-class OutputBusy extends Data.TaggedError("AppSession.OutputBusy") {
+class CaptureRefused extends Data.TaggedError("AppSession.CaptureRefused")<{
+  readonly outputBusy: boolean
+  readonly cause: unknown
+}> {
   override get message() {
-    return "the frame's output is still being delivered"
+    return "the frame could not be read"
   }
 }
 
 const settled = <A>(setup: TestRendererSetup, capture: () => A) =>
   Effect.promise(() => act(() => setup.renderer.idle())).pipe(
-    Effect.andThen(Effect.sync(capture)),
-    Effect.catchDefect((defect) =>
-      defect instanceof NativeError && defect.status === NativeStatus.OutputBusy ? new OutputBusy() : Effect.die(defect)
+    Effect.andThen(
+      Effect.try({
+        try: capture,
+        catch: (cause) =>
+          new CaptureRefused({
+            outputBusy: cause instanceof NativeError && cause.status === NativeStatus.OutputBusy,
+            cause
+          })
+      })
     ),
-    Effect.retry(Schedule.forever),
+    Effect.retry({ while: (refused) => refused.outputBusy }),
+    Effect.catch((error) => Effect.die(error.cause)),
     Effect.runPromise
   )
 
 /** The current frame, read once no frame is rendering. A frame that starts before the read is waited out too. */
 export const settledFrame = (setup: TestRendererSetup) => settled(setup, () => setup.captureCharFrame())
 
-/** The current frame's styled spans, read as `settledFrame` reads its text. */
 export const settledSpans = (setup: TestRendererSetup) => settled(setup, () => setup.captureSpans())
 
 /** Lets 5 ms pass, renders once and returns the frame. */
