@@ -151,14 +151,9 @@ export class SpanFeed extends Context.Service<
   { readonly ingestAll: (telemetry: ReadonlyArray<Telemetry>) => Effect.Effect<void> }
 >()("efftui/testing/SpanFeed") {}
 
-const inProcessSpanFeed = Layer.effect(
-  SpanFeed,
-  SpanStore.use((store) =>
-    Effect.succeed(
-      SpanFeed.of({ ingestAll: (telemetry) => Effect.forEach(telemetry, store.ingest, { discard: true }) })
-    )
-  )
-).pipe(Layer.provideMerge(SpanStore.layer))
+const inProcessSpanFeed = SpanStore.use((store) =>
+  Effect.succeed(SpanFeed.of({ ingestAll: (telemetry) => Effect.forEach(telemetry, store.ingest, { discard: true }) }))
+).pipe(Layer.effect(SpanFeed), Layer.provideMerge(SpanStore.layer))
 
 /**
  * The span store a remote layer reads from a real session. `ingest` hands the telemetry to the session and returns
