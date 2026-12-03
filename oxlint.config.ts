@@ -113,6 +113,8 @@ export default defineConfig({
     "effecttsgo/effect-fn-opportunity": "error",
     "effecttsgo/multiple-effect-provide": "error",
     "effecttsgo/schema-class-missing-brand": "off",
+    // The owner's decision: efftui is built on Effect modules still marked unstable (cli, http-api, socket, devtools), so this reports every use of them.
+    "effecttsgo/unstable-api-usage": "off",
     "efftui/no-app-actor-import": "error",
     "efftui/no-manual-effect-run-in-tests": "error",
     "efftui/no-nested-yield": "error",
