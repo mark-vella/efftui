@@ -321,18 +321,21 @@ it.live("a crash while the leased event stream is still opening ends the lease",
 
     yield* attached(remote)
 
-    const response = yield* Deferred.await(opened).pipe(Effect.timeout(Duration.seconds(5)))
+    const heldUnread = yield* Deferred.await(opened).pipe(Effect.timeout(Duration.seconds(5)))
 
     yield* Ref.set(severed, true)
     yield* Scope.close(remoteScope, Exit.void)
 
-    expect(yield* ended(session.changes)).toEqual(
+    const detached = yield* ended(session.changes)
+
+    expect(detached).toEqual(
       DebuggerChange.cases.Detached.make({
         holder: tuiConsumer,
         reason: DetachReason.cases.HolderDisconnected.make({ grace })
       })
     )
-    expect(response.status).toBe(200)
+    // Effect's HTTP client aborts an unread response once it is garbage collected, which would hide the leak.
+    expect(heldUnread.status).toBe(200)
   })
 )
 
