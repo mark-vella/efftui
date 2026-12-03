@@ -4,7 +4,7 @@ import { Array, Duration } from "effect"
 
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import type { ViewId } from "@efftui/app/views.ts"
-import { frameShowing, press, startSession } from "@efftui/testing/app-session.ts"
+import { frameShowing, pressEach, startSession } from "@efftui/testing/app-session.ts"
 import type { Key } from "@efftui/testing/app-session.ts"
 import { attachToPausedSession, populatedApp, showFocused } from "@efftui/testing/populated-app.ts"
 
@@ -56,9 +56,7 @@ describe("text from apps and debuggees reaches the terminal only as printable te
 
       await showFocused(setup, pane.surface)
 
-      for (const key of pane.keys) {
-        await press(setup, key)
-      }
+      await pressEach(setup, pane.keys)
 
       await frameShowing(setup, pane.row)
 

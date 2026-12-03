@@ -598,8 +598,8 @@ describe("a lease under this TUI's label in a session that replaced the one it a
 
     test(`says not this TUI and offers no attach, ${size.width}x${size.height}`, async () => {
       const scope = Scope.makeUnsafe()
-      const { remote, replace } = await inScope(scope, replaceableSession(remoteAuthority))
-      const app = remoteAppLayerWith(Layer.succeedContext(remote), AppConfig.layerTest({}))
+      const replaceable = await inScope(scope, replaceableSession(remoteAuthority))
+      const app = remoteAppLayerWith(Layer.succeedContext(replaceable.remote), AppConfig.layerTest({}))
       const { setup } = await mountSession(app, { ...size, scope })
 
       try {
@@ -612,7 +612,7 @@ describe("a lease under this TUI's label in a session that replaced the one it a
         await frameShowing(setup, "debug paused")
         await claimed(
           scope,
-          replace((next) => next.acquire(tuiConsumer))
+          replaceable.replace((next) => next.acquire(tuiConsumer))
         )
 
         const { clientsStatus, debug, details } = await seen(

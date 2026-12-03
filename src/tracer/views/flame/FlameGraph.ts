@@ -172,7 +172,7 @@ const spanFlame = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode, now: bigint
     failed: own.failed,
     running: own.running,
     lastSeen: own.lastSeen,
-    children: mergedByName(Array.map(children, ({ flame }) => flame))
+    children: mergedByName(Array.map(children, (child) => child.flame))
   }
 
   const merged = {

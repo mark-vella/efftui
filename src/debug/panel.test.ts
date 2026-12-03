@@ -49,9 +49,9 @@ describe("the details cursor of a debug pane", () => {
       Array.map([-3, -1, 0, 1, 4], (offset) => {
         const before = cursorOn(tenRows, from)
         const after = cursorMoved(before, offset)
-        const moved = after.tree.cursor !== from
+        const selectionMoved = after.tree.cursor !== from
 
-        return after.details.line === (moved ? 0 : 5)
+        return after.details.line === (selectionMoved ? 0 : 5)
       })
     )
 

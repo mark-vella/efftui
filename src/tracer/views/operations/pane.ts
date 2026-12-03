@@ -23,7 +23,7 @@ export type OperationsPane = {
   readonly sortLabel: string
   readonly columnNotes: string
   readonly header: ReadonlyArray<Segment>
-  readonly rows: ReadonlyArray<ReadonlyArray<Segment>>
+  readonly rows: ReadonlyArray<{ readonly name: string; readonly segments: ReadonlyArray<Segment> }>
   readonly cursor: number
   readonly window: RowWindow
   readonly operationCount: number
@@ -45,7 +45,10 @@ export const operationsPane = (context: OperationsContext): OperationsPane => {
     sortLabel: OperationsTable.sortLabel(context.sort),
     columnNotes: OperationsTable.columnNotes(operations),
     header: OperationsTable.headerRow(layout, context.sort),
-    rows: Array.map(shown, (operation) => OperationsTable.tableRow(operation, layout, longest)),
+    rows: Array.map(shown, (operation) => ({
+      name: operation.name,
+      segments: OperationsTable.tableRow(operation, layout, longest)
+    })),
     cursor: cursorIndex(context.cursor) - context.scrollTop,
     window: {
       first: context.scrollTop,

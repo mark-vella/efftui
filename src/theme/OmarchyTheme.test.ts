@@ -52,7 +52,7 @@ const titles = OmarchyTheme.use(({ current }) => Stream.runCollect(Stream.map(cu
 
 const watcherFailed = (path: string) =>
   PlatformError.systemError({
-    // oxlint-disable-next-line anti-slop-effect/no-manual-tagged-construction
+    // oxlint-disable-next-line anti-slop-effect/no-manual-tagged-construction -- _tag is the SystemErrorTag argument PlatformError.systemError takes, not a hand-built tagged value
     _tag: "Unknown",
     module: "FileSystem",
     method: "watch",

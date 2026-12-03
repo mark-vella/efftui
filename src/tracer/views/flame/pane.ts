@@ -1,4 +1,4 @@
-import { Array, Number } from "effect"
+import { Array, Number, Result } from "effect"
 
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
@@ -17,7 +17,7 @@ export type FlamePane = {
   readonly summary: string
   readonly depth: string
   readonly storeIsEmpty: boolean
-  readonly rows: ReadonlyArray<ReadonlyArray<FlameRun>>
+  readonly rows: ReadonlyArray<{ readonly depth: number; readonly runs: ReadonlyArray<FlameRun> }>
   readonly details: Details.DetailsView
   readonly detailsTop: number
 }
@@ -74,9 +74,13 @@ export const flamePane = (context: FlameContext): FlamePane => {
     summary: summaryOf(context, layout.roomy),
     depth: depthText(context.rowOffset, graph.depths, rowCount(frame.root, context.zoom)),
     storeIsEmpty: Array.isReadonlyArrayEmpty(context.tree.roots),
-    rows: Array.map(
-      Array.filter(rows, (boxes) => Array.isReadonlyArrayNonEmpty(boxes)),
-      (boxes) => FlameLayout.paintRow(boxes, frame.width, context.selected)
+    rows: Array.filterMap(rows, (boxes) =>
+      Array.isReadonlyArrayNonEmpty(boxes)
+        ? Result.succeed({
+            depth: Array.headNonEmpty(boxes).depth,
+            runs: FlameLayout.paintRow(boxes, frame.width, context.selected)
+          })
+        : Result.failVoid
     ),
     details,
     detailsTop: Details.shownOffset(context.detailsTop, details.full.length, detailsRows(context))

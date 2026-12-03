@@ -1,7 +1,7 @@
 import { BunCrypto, BunHttpServer, BunServices } from "@effect/platform-bun"
 import { expect } from "bun:test"
 import { ChildProcessSpawner } from "effect/process"
-import { Context, Effect, FileSystem, Layer, Path, Ref, Schema, Struct } from "effect"
+import { Context, Effect, FileSystem, Layer, Path, pipe, Ref, Schema, Struct } from "effect"
 import {
   FetchHttpClient,
   HttpClient,
@@ -65,9 +65,10 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
 
                 yield* Ref.update(writes, (count) => count + 1)
 
-                const written = yield* Schema.decodeUnknownEffect(
-                  Schema.fromJsonString(Schema.toCodecJson(PollingWritten))
-                )(original)
+                const written = yield* pipe(
+                  original,
+                  Schema.decodeEffect(Schema.fromJsonString(Schema.toCodecJson(PollingWritten)))
+                )
 
                 const encoded = yield* Schema.encodeEffect(PollingWritten)(written)
 
@@ -107,9 +108,10 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
               cwd
             })
 
-            const outcome = yield* Schema.decodeUnknownEffect(
-              Schema.fromJsonString(Schema.Struct({ _tag: Schema.String }))
-            )(result.stdout)
+            const outcome = yield* pipe(
+              result.stdout,
+              Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({ _tag: Schema.String })))
+            )
 
             const client = yield* apiClient
             const current = yield* client.session.session({ query: {} })

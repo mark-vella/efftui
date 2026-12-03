@@ -7,7 +7,7 @@ import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
-import { frameShowing, noticeRow, press, startSession } from "@efftui/testing/app-session.ts"
+import { frameShowing, inOrder, noticeRow, press, pressEach, startSession } from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
 import {
   checkoutTraces,
@@ -183,9 +183,7 @@ describe("the Tracer's Tree view", () => {
 
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, stops.indexOf(noteRow))) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", stops.indexOf(noteRow)))
 
     await press(setup, "y")
     await frameShowing(setup, "Copied")
@@ -226,9 +224,7 @@ describe("the Tracer's Tree view", () => {
 
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, stops.indexOf(noteRow))) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", stops.indexOf(noteRow)))
 
     await press(setup, "y")
     await frameShowing(setup, "Copied")
@@ -277,14 +273,14 @@ describe("the Tracer's Tree view", () => {
 
     await press(setup, "TAB")
 
-    for (const [[from, to], label] of Array.zip(Array.zip([0, ...targets], targets), ["note", "blob", "detail"])) {
-      for (const _ of Array.range(1, to - from)) {
-        await press(setup, "j")
+    await inOrder(
+      Array.zip(Array.zip([0, ...targets], targets), ["note", "blob", "detail"]),
+      async ([[from, to], label]) => {
+        await pressEach(setup, Array.replicate("j", to - from))
+        await press(setup, "y")
+        await frameShowing(setup, `Copied ${label}`)
       }
-
-      await press(setup, "y")
-      await frameShowing(setup, `Copied ${label}`)
-    }
+    )
 
     expect([rows[0]?.startsWith("note  HEAD"), rows[0]?.endsWith("TAILEND"), rows[1], rows[2]]).toEqual([
       true,
@@ -341,9 +337,7 @@ describe("the Tracer's Tree view", () => {
     const focused = borderColors(setup)
     const firstLine = details(setup)[0]
 
-    for (const _ of Array.range(1, 22)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 22))
 
     await press(setup, "y")
     await frameShowing(setup, "Copied")
@@ -373,15 +367,11 @@ describe("the Tracer's Tree view", () => {
 
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 8)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 8))
 
     const atP99 = compact(details(setup))
 
-    for (const _ of Array.range(1, 8)) {
-      await press(setup, "k")
-    }
+    await pressEach(setup, Array.replicate("k", 8))
 
     expect([atP99, compact(details(setup)), tree(setup)]).toEqual([
       [
@@ -415,9 +405,7 @@ describe("the Tracer's Tree view", () => {
     await frameShowing(setup, "upload")
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 30)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 30))
 
     await press(setup, "y")
     await frameShowing(setup, "Copied note")
@@ -440,9 +428,7 @@ describe("the Tracer's Tree view", () => {
     await press(setup, "]")
     await frameShowing(setup, "Checkout.submit")
 
-    for (const key of keys) {
-      await press(setup, key)
-    }
+    await pressEach(setup, keys)
 
     await frameShowing(setup, `┌─ ${title} ─`)
 
@@ -554,9 +540,7 @@ describe("the Tracer's Tree view", () => {
 
     const opened = overflowLine(setup)
 
-    for (const _ of Array.range(1, 30)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 30))
 
     expect([roots, opened, overflowLine(setup), tree(setup)[0]]).toEqual([
       "rows 1–29 of 500 · ↓ 471 below · selected 1",

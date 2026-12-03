@@ -75,18 +75,18 @@ const transport = Effect.gen(function* () {
     HttpClient.HttpClient,
     HttpClient.HttpClient.useSync((client) =>
       client.pipe(
-        HttpClient.transform((effect, request) =>
+        HttpClient.transform((effect, outgoing) =>
           Ref.get(severed).pipe(
             Effect.flatMap((cut) =>
               cut
                 ? Effect.fail(
                     new HttpClientError.HttpClientError({
-                      reason: new HttpClientError.TransportError({ request, description: "connection lost" })
+                      reason: new HttpClientError.TransportError({ request: outgoing, description: "connection lost" })
                     })
                   )
                 : effect.pipe(
                     Effect.tap(() =>
-                      request.url.endsWith("/api/events") && request.headers[LeaseHeader] !== undefined
+                      outgoing.url.endsWith("/api/events") && outgoing.headers[LeaseHeader] !== undefined
                         ? Deferred.succeed(carried, undefined)
                         : Effect.void
                     )
@@ -304,16 +304,18 @@ it.live("crash before the new lease stream reaches the session must end the hold
       HttpClient.HttpClient,
       HttpClient.HttpClient.useSync((client) =>
         client.pipe(
-          HttpClient.transform((effect, request) =>
+          HttpClient.transform((effect, outgoing) =>
             Ref.get(severed).pipe(
               Effect.flatMap((cut) => {
                 if (cut) {
                   return Effect.fail(
-                    new HttpClientError.HttpClientError({ reason: new HttpClientError.TransportError({ request }) })
+                    new HttpClientError.HttpClientError({
+                      reason: new HttpClientError.TransportError({ request: outgoing })
+                    })
                   )
                 }
 
-                if (request.url.includes("/api/events") && request.headers[LeaseHeader] !== undefined) {
+                if (outgoing.url.includes("/api/events") && outgoing.headers[LeaseHeader] !== undefined) {
                   return Deferred.succeed(rebinding, undefined).pipe(Effect.andThen(Effect.never))
                 }
 
@@ -353,8 +355,8 @@ it.live("a lost successful attach reply must not leave an unbounded holder", () 
       HttpClient.HttpClient,
       HttpClient.HttpClient.useSync((client) =>
         client.pipe(
-          HttpClient.transform((effect, request) =>
-            request.url.includes("/api/debugger/attach")
+          HttpClient.transform((effect, outgoing) =>
+            outgoing.url.includes("/api/debugger/attach")
               ? effect.pipe(
                   Effect.tap(() => Deferred.succeed(delivered, undefined)),
                   Effect.andThen(Effect.never)
@@ -395,16 +397,17 @@ for (const operation of ["acquire", "attach"] as const) {
       const http = Layer.effect(
         HttpClient.HttpClient,
         HttpClient.HttpClient.useSync((client) =>
-          HttpClient.transform(client, (effect, request) =>
+          HttpClient.transform(client, (effect, outgoing) =>
             effect.pipe(
-              Effect.flatMap((response) =>
-                request.url.endsWith(operation === "acquire" ? "/api/debugger/lease" : "/api/debugger/attach")
-                  ? Effect.fail(
-                      new HttpClientError.HttpClientError({
-                        reason: new HttpClientError.TransportError({ request, description: "reply lost after commit" })
-                      })
-                    )
-                  : Effect.succeed(response)
+              Effect.filterOrFail(
+                () => !outgoing.url.endsWith(operation === "acquire" ? "/api/debugger/lease" : "/api/debugger/attach"),
+                () =>
+                  new HttpClientError.HttpClientError({
+                    reason: new HttpClientError.TransportError({
+                      request: outgoing,
+                      description: "reply lost after commit"
+                    })
+                  })
               )
             )
           )
@@ -418,12 +421,14 @@ for (const operation of ["acquire", "attach"] as const) {
         Scope.provide(scope)
       )
 
-      const authority = Context.get(remote, DebugAuthority)
+      const remoteAuthority = Context.get(remote, DebugAuthority)
 
       const failure = yield* Effect.flip(
         operation === "acquire"
-          ? authority.acquire(tuiConsumer).pipe(Effect.asVoid)
-          : authority.attach({ consumer: tuiConsumer, lease: Option.none(), url: checkoutUrl }).pipe(Effect.asVoid)
+          ? remoteAuthority.acquire(tuiConsumer).pipe(Effect.asVoid)
+          : remoteAuthority
+              .attach({ consumer: tuiConsumer, lease: Option.none(), url: checkoutUrl })
+              .pipe(Effect.asVoid)
       )
 
       expect(failure).toMatchObject({ reason: "Unavailable" })

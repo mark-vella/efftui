@@ -1,4 +1,4 @@
-import { Duration, Effect, Option, Path, Stream } from "effect"
+import { Duration, Effect, Option, Path, Stream, Struct } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 
 import { isWithin } from "@efftui/session/path.ts"
@@ -48,7 +48,7 @@ export const SessionHandlers = HttpApiBuilder.group(
       .handle("session", ({ query }) =>
         Effect.all({ info, clients: page, polling, debugger: authority.status, writes: writes.current }).pipe(
           Effect.map((view) =>
-            query.cwd === undefined ? view : { ...view, cwdMatch: isWithin(path, endpoint.cwd, query.cwd) }
+            query.cwd === undefined ? view : Struct.assign(view, { cwdMatch: isWithin(path, endpoint.cwd, query.cwd) })
           )
         )
       )

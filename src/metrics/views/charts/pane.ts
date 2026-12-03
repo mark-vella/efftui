@@ -442,7 +442,7 @@ const chartDetails = (
 export type ChartsPane = {
   readonly layout: ChartsSplit
   readonly summary: PollingSummary
-  readonly list: ReadonlyArray<Row>
+  readonly list: ReadonlyArray<{ readonly key: string; readonly row: Row }>
   readonly cursor: number
   readonly window: RowWindow
   readonly details: Option.Option<ChartDetails>
@@ -471,9 +471,10 @@ export const chartsPane = (context: MetricsFacts, { chartsScroll, details }: Cha
   return {
     layout,
     summary: pollingSummary(context),
-    list: Array.map(shown, (view) =>
-      listRow(view, trendOfView(view), columns, Option.map(Record.get(names, view.key), rowText))
-    ),
+    list: Array.map(shown, (view) => ({
+      key: view.key,
+      row: listRow(view, trendOfView(view), columns, Option.map(Record.get(names, view.key), rowText))
+    })),
     cursor: selected - chartsScroll,
     window: {
       first: chartsScroll,

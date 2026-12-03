@@ -9,7 +9,7 @@ import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { builtInThemes } from "@efftui/theme/catalog.ts"
 import { contrast } from "@efftui/theme/contrast.ts"
-import { frameShowing, noticeRow, press, startSession, statusRow } from "@efftui/testing/app-session.ts"
+import { frameShowing, noticeRow, press, pressEach, startSession, statusRow } from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
 import { showWaterfall } from "@efftui/testing/populated-app.ts"
 import {
@@ -269,15 +269,11 @@ describe("the Tracer's Flame view", () => {
 
     const focused = [borderColors(setup), compact(details(setup))]
 
-    for (const _ of Array.range(1, 6)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 6))
 
     const scrolled = compact(details(setup))
 
-    for (const _ of Array.range(1, 6)) {
-      await press(setup, "k")
-    }
+    await pressEach(setup, Array.replicate("k", 6))
 
     const back = compact(details(setup))
 
@@ -500,9 +496,7 @@ describe("the Tracer's Flame view", () => {
 
     const top = Array.takeRight(graph(setup), 1)
 
-    for (const _ of Array.range(1, 12)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 12))
 
     expect([top, Array.takeRight(graph(setup), 1), details(setup)[0]]).toEqual([
       ["depth 1–8 of 13 · red tint or ▌ = some failed · + not ended"],

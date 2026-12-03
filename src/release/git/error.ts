@@ -1,19 +1,22 @@
 import { Schema } from "effect"
 
-export class CommandFailed extends Schema.TaggedError<CommandFailed>()("Git.CommandFailed", {
-  operation: Schema.Literals([
-    "open",
-    "status",
-    "headCommit",
-    "headSubject",
-    "tagCommit",
-    "commitFile",
-    "unstageFile",
-    "createTag",
-    "push"
-  ]),
-  cause: Schema.Defect()
-}) {
+export class CommandFailed extends Schema.TaggedError<CommandFailed, { readonly brand: unique symbol }>()(
+  "Git.CommandFailed",
+  {
+    operation: Schema.Literals([
+      "open",
+      "status",
+      "headCommit",
+      "headSubject",
+      "tagCommit",
+      "commitFile",
+      "unstageFile",
+      "createTag",
+      "push"
+    ]),
+    cause: Schema.Defect()
+  }
+) {
   override get message() {
     const outcome = {
       open: "Git could not open the release repository; run the release command from the repository checkout",

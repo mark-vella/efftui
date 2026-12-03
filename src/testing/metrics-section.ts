@@ -38,7 +38,7 @@ export const startMetricsSection = Effect.gen(function* () {
 
   const registry = yield* Effect.acquireRelease(
     Effect.sync(() => AtomRegistry.make({ initialValues: [runAppOn(Layer.succeedContext(services))] })),
-    (registry) => Effect.sync(() => registry.dispose())
+    (created) => Effect.sync(() => created.dispose())
   )
 
   yield* AtomRegistry.mount(registry, metricsSection.actor)

@@ -39,10 +39,13 @@ export const plainProblem = (text: string): Problem => ({ text, heldBy: Option.n
 
 export const problemText = Option.map((problem: Problem) => problem.text)
 
-export class DebugProblem extends Schema.TaggedError<DebugProblem>()("DebugProblem", {
-  problem: Problem,
-  remedy: Remedy
-}) {
+export class DebugProblem extends Schema.TaggedError<DebugProblem, { readonly brand: unique symbol }>()(
+  "DebugProblem",
+  {
+    problem: Problem,
+    remedy: Remedy
+  }
+) {
   override get message() {
     return this.problem.text
   }

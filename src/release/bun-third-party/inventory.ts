@@ -501,7 +501,7 @@ export const dependencyTargets = (evaluated: Evaluated) => {
       onSome: ([name, group]) =>
         Effect.fail(
           new AmbiguousSource({
-            name,
+            dependencyOrRepository: name,
             sources: Array.map(group, sourceOf)
           })
         )
@@ -534,7 +534,7 @@ const combine = (parts: ReadonlyArray<Part>): Part => ({
 
 const classificationOf = (name: string, kind: string) =>
   Effect.fromOption(Record.get(dependencyLicenses, name)).pipe(
-    Effect.mapError(() => new UnclassifiedDependency({ name, kind }))
+    Effect.mapError(() => new UnclassifiedDependency({ dependency: name, kind }))
   )
 
 type DependencyDraft = (
@@ -610,7 +610,7 @@ const prebuiltDependency = Effect.fnUntraced(function* (
   const classification = yield* classificationOf(name, "prebuilt")
 
   if (name !== "nodejs") {
-    return yield* new UnclassifiedDependency({ name, kind: "prebuilt" })
+    return yield* new UnclassifiedDependency({ dependency: name, kind: "prebuilt" })
   }
 
   const path = yield* Path.Path
@@ -1070,7 +1070,7 @@ const sourcesOutside = Effect.fnUntraced(function* (
       "grep",
       "-o",
       "-E",
-      '#\\[path *= *"[^"]+"\\]',
+      globalThis.String.raw`#\[path *= *"[^"]+"\]`,
       "--",
       ...crates
     ]),
@@ -1184,7 +1184,10 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
   const unclassified = Array.findFirst(stdCrates, ([crate]) => crate.license !== rustLibrary.crateLicense)
 
   if (Option.isSome(unclassified)) {
-    return yield* new UnclassifiedDependency({ name: unclassified.value[0].name, kind: "Rust standard library crate" })
+    return yield* new UnclassifiedDependency({
+      dependency: unclassified.value[0].name,
+      kind: "Rust standard library crate"
+    })
   }
 
   const [compilerBuiltins, builtinsTargets] = yield* Effect.fromOption(
@@ -1445,8 +1448,8 @@ const npmComponent = Effect.fnUntraced(function* (cache: string, sources: BunSou
 
   const scanned = yield* scanTree(`npm/${name}@${version}`, url, packageRoot, "files")
 
-  const draft = (shipped: ReadonlyArray<Text>, note: Option.Option<string>): Part => ({
-    drafts: [{ name, kind: "npm", version, source: url, license, targets: allTargets, texts: shipped, note }],
+  const draft = (shippedTexts: ReadonlyArray<Text>, note: Option.Option<string>): Part => ({
+    drafts: [{ name, kind: "npm", version, source: url, license, targets: allTargets, texts: shippedTexts, note }],
     trees: [scanned]
   })
 
@@ -1646,13 +1649,14 @@ const finish = Effect.fnUntraced(function* (
             })),
           Referenced: ({ path }) =>
             Option.match(
-              Array.findFirst(sources.texts, (shipped) => shipped.path === path),
+              Array.findFirst(sources.texts, (shippedText) => shippedText.path === path),
               {
                 onNone: () =>
                   Effect.fail(
                     new LicenseTextMissing({ component: draft.name, detail: `${path} is not in sources.json` })
                   ),
-                onSome: (shipped) => Effect.succeed({ path, sha256: shipped.sha256, bytes: Option.none<Uint8Array>() })
+                onSome: (shippedText) =>
+                  Effect.succeed({ path, sha256: shippedText.sha256, bytes: Option.none<Uint8Array>() })
               }
             )
         })

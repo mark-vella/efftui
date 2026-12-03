@@ -71,7 +71,7 @@ export const moving =
 /** The theme to paint: the highlighted one while picking, else `selected`. */
 export const shownTheme = (selected: ThemeId, picking: Option.Option<Picking>): ThemeId =>
   Option.getOrElse(
-    Option.flatMap(picking, (picking) => picking.highlighted),
+    Option.flatMap(picking, (active) => active.highlighted),
     () => selected
   )
 

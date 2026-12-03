@@ -351,7 +351,7 @@ describe("spansFromEveryClient", () => {
 
         yield* Deferred.succeed(hold.release, undefined)
 
-        const tree = yield* treeWhere((tree) => Equal.equals(statusOf(tree, "gone"), Option.some("last seen")))
+        const tree = yield* treeWhere((current) => Equal.equals(statusOf(current, "gone"), Option.some("last seen")))
 
         expect(lastSeenAt(tree, "gone")).toEqual(Option.some(departure.at))
         expect(releasedAt - departure.at).toBeGreaterThanOrEqual(100_000_000n)

@@ -373,7 +373,7 @@ describe("GET /api/events metrics", () => {
         yield* connectMetricsApp(port, [counter("requests", 7)])
 
         const { metrics } = yield* nextOf("metrics.frame").pipe(
-          Effect.repeat({ until: ({ metrics }) => MetricsFrame.guards.Observed(metrics.frame) })
+          Effect.repeat({ until: (event) => MetricsFrame.guards.Observed(event.metrics.frame) })
         )
 
         expect(metrics.status).toEqual(PollingStatus.cases.Polling.make({ clientId: ClientId.make(1) }))

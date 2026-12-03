@@ -104,9 +104,12 @@ const plotted = (
   rows: number,
   lastPoll = Option.none<DateTime.Utc>()
 ) => {
-  const history = historyOf(view, series)
+  const seriesHistory = historyOf(view, series)
 
-  return [rowText(history.caption), ...Array.map(plotHistory(history, { columns, rows }, lastPoll).rows, rowText)]
+  return [
+    rowText(seriesHistory.caption),
+    ...Array.map(plotHistory(seriesHistory, { columns, rows }, lastPoll).rows, rowText)
+  ]
 }
 
 const distributed = (view: MetricView, series: SeriesHistory, columns: number) =>

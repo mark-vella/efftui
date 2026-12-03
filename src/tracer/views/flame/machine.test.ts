@@ -88,9 +88,9 @@ const lineText = (context: FlameContext, index: number) =>
 const pathOf = (context: FlameContext): string => lineText(context, 0)
 
 const rowTexts = (context: FlameContext) =>
-  Array.map(flamePane(context).rows, (runs) =>
+  Array.map(flamePane(context).rows, (row) =>
     Array.join(
-      Array.map(runs, ({ text, fill }) => (fill === "selected" ? `[${text.trimEnd()}]` : text)),
+      Array.map(row.runs, ({ text, fill }) => (fill === "selected" ? `[${text.trimEnd()}]` : text)),
       ""
     ).trimEnd()
   )

@@ -59,7 +59,7 @@ const incompatibleWire = Effect.fnUntraced(function* (fault: "snapshot" | "event
 
                     return encode(event)
                   }),
-                  Effect.map((data) => Sse.Event.make({ event: "message", id: undefined, data }))
+                  Effect.map((encoded) => Sse.Event.make({ event: "message", id: undefined, data: encoded }))
                 )
               ),
               Stream.pipeThroughChannel(Sse.encode()),

@@ -8,10 +8,24 @@ import { mountApp } from "./mount.tsx"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import type { AppLayer } from "./runtime.ts"
 
-class RendererStartError extends Schema.TaggedError<RendererStartError>()("RendererStartError", {
-  message: Schema.String,
-  cause: Schema.Defect()
-}) {}
+class RendererStartError extends Schema.TaggedError<RendererStartError, { readonly brand: unique symbol }>()(
+  "RendererStartError",
+  {
+    message: Schema.String,
+    cause: Schema.Defect()
+  }
+) {}
+
+class RendererCloseError extends Schema.TaggedError<RendererCloseError, { readonly brand: unique symbol }>()(
+  "RendererCloseError",
+  {
+    cause: Schema.Defect()
+  }
+) {
+  override get message() {
+    return "the terminal renderer did not close"
+  }
+}
 
 const startRenderer = Effect.acquireRelease(
   Effect.tryPromise({
@@ -19,7 +33,15 @@ const startRenderer = Effect.acquireRelease(
     catch: (cause) => new RendererStartError({ message: "failed to start the terminal renderer", cause })
   }),
   (renderer) =>
-    Effect.sync(() => renderer.destroy()).pipe(Effect.andThen(Effect.tryPromise(() => renderer.closed)), Effect.ignore)
+    Effect.sync(() => renderer.destroy()).pipe(
+      Effect.andThen(
+        Effect.tryPromise({
+          try: () => renderer.closed,
+          catch: (cause) => new RendererCloseError({ cause })
+        })
+      ),
+      Effect.ignore
+    )
 )
 
 /** Builds the app's services around the terminal it renders into. */
@@ -34,7 +56,7 @@ export const tuiProgram = <E>(layerFor: LayerFor<E>) =>
       const actor = yield* mountApp(renderer, Layer.succeedContext(services))
       const remote = Context.getOption(services, RemoteSession)
 
-      // @effect-diagnostics-next-line anyUnknownInErrorContext:off
+      // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- @xstate/effect types join's failure as unknown, and the next step turns it into a defect
       yield* join(actor).pipe(
         Effect.orDie,
         Effect.raceFirst(

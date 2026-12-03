@@ -22,6 +22,7 @@ import { ChildProcessSpawner } from "effect/process"
 import { holdDetachReply } from "@efftui/testing/lease-proxy.ts"
 import { LeaseFileFailed, LeasePersistenceFailed, LeaseReleaseOutcome } from "./errors.ts"
 import { attach } from "./agent.ts"
+import { cliServices } from "./commands.ts"
 import { storedLease, storeLease } from "./lease-file.ts"
 
 import { AgentIdleTimeout, DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
@@ -584,6 +585,7 @@ describe("the debugger lease between agent commands", () => {
               const previous = yield* storedLease(record, consumer)
 
               const running = yield* attach(target, debuggee.url.href).pipe(
+                Effect.provide(cliServices),
                 Effect.provideService(FileSystem.FileSystem, heldWrite),
                 Effect.forkScoped
               )

@@ -58,10 +58,10 @@ const exportSession = createEffectLogic(
     Effect.map(({ result: { file, spans, metrics } }) =>
       done(`Exported ${plural(spans, "span")} and ${plural(metrics, "metric")} to ${file}`)
     ),
-    Effect.catchTag("Session.RequestFailed", (error) => failedLogged(error.message, error)),
-    Effect.catchTag("SessionExport.ExportFailed", (error) =>
-      failedLogged(`Could not export the session: ${error.reason}`, error)
-    )
+    Effect.catchTags({
+      "Session.RequestFailed": (error) => failedLogged(error.message, error),
+      "SessionExport.ExportFailed": (error) => failedLogged(`Could not export the session: ${error.reason}`, error)
+    })
   )
 )
 

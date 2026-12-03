@@ -125,24 +125,24 @@ export class Chromium extends Context.Service<
         const pageFileUrl = yield* path.toFileUrl(pageFile).pipe(Effect.mapError(failedTo("address its page")))
         const shots = yield* Ref.make(0)
 
-        const loaded = (url: string) =>
-          send("Runtime.evaluate", { expression: isLoaded(url), returnByValue: true }, Ready).pipe(
+        const loaded = (target: string) =>
+          send("Runtime.evaluate", { expression: isLoaded(target), returnByValue: true }, Ready).pipe(
             Effect.map(({ result }) => result.value),
             Effect.orElseSucceed(() => false),
             Effect.repeat({ until: (ready) => ready, schedule: Schedule.spaced(Duration.millis(5)) }),
             Effect.timeoutOrElse({
               duration: Duration.seconds(10),
-              orElse: () => Effect.fail(new BrowserFailed({ step: "load a page", cause: url }))
+              orElse: () => Effect.fail(new BrowserFailed({ step: "load a page", cause: target }))
             })
           )
 
         const screenshot = Effect.fn("Chromium.screenshot")(function* (html: string) {
           const shot = yield* Ref.getAndUpdate(shots, (n) => n + 1)
-          const url = `${pageFileUrl.href}?shot=${shot}`
+          const shotUrl = `${pageFileUrl.href}?shot=${shot}`
 
           yield* fs.writeFileString(pageFile, html).pipe(Effect.mapError(failedTo("write a page")))
-          yield* send("Page.navigate", { url }, Ignored)
-          yield* loaded(url)
+          yield* send("Page.navigate", { url: shotUrl }, Ignored)
+          yield* loaded(shotUrl)
 
           const { result } = yield* send(
             "Runtime.evaluate",

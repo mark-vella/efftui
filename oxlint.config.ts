@@ -1,6 +1,6 @@
 import cloudflare from "@cloudflare/oxlint-config"
 import effectRecommended from "@effect/tsgo/oxlint-presets/recommended.json" with { type: "json" }
-import { Array, pipe, Schema } from "effect"
+import { Array, pipe, Record, Schema } from "effect"
 import { defineConfig } from "oxlint"
 
 import rawTimers from "./tools/oxlint/raw-timers.json" with { type: "json" }
@@ -27,6 +27,12 @@ const parentImports = {
   regex: "^\\.\\./",
   message:
     "Import across directories through @efftui/<path from src>, for example @efftui/testing/effect-test.ts. Use ./ for the same directory or below."
+}
+
+const reposImports = {
+  regex: "(^|/)repos(/|$)",
+  message:
+    "repos/ holds read-only reference source (AGENTS.md). Import the library from its package, such as effect or @opentui/core."
 }
 
 const BIGINT_MESSAGE =
@@ -72,6 +78,7 @@ const safeText = (element: string, styled = true) => ({
 
 export default defineConfig({
   ...cloudflare,
+  categories: { correctness: "error", perf: "error", suspicious: "error" },
   ignorePatterns: [
     ...(cloudflare.ignorePatterns ?? []),
     "**/*.tsbuildinfo",
@@ -96,7 +103,11 @@ export default defineConfig({
   plugins: [...(cloudflare.plugins ?? []), "effecttsgo"],
   rules: {
     ...cloudflare.rules,
-    ...pipe(effectRecommended.rules, Schema.decodeUnknownSync(PresetRules)),
+    ...pipe(
+      effectRecommended.rules,
+      Schema.decodeUnknownSync(PresetRules),
+      Record.map((level) => (level === "warn" ? "error" : level))
+    ),
     ...pipe(rawTimers.rules, Schema.decodeUnknownSync(PresetRules)),
     "anti-slop-effect/no-manual-effect-error-tag": "error",
     "anti-slop-effect/no-manual-tag-comparison": "error",
@@ -110,18 +121,47 @@ export default defineConfig({
     "anti-slop/require-readable-spacing": "error",
     "anti-slop/require-safety-comment-for-type-assertion": "error",
     "effecttsgo/effect-fn-opportunity": "error",
-    "effecttsgo/schema-class-missing-brand": "off",
+    "effecttsgo/error-payload-shadows-name": "error",
+    "effecttsgo/flat-map-conditional-to-filter-or-fail": "error",
+    "effecttsgo/flat-map-map-to-zip-with": "error",
+    "effecttsgo/map-some-to-as-some": "error",
+    "effecttsgo/multiple-catch-tag": "error",
+    "effecttsgo/multiple-effect-provide": "error",
+    "effecttsgo/prefer-typed-schema-decoder": "error",
+    "effecttsgo/schema-class-missing-brand": "error",
+    "effecttsgo/schema-number": "error",
+    // The owner's decision: efftui is built on Effect modules and packages still marked unstable (http, cli, process, devtools, the Bun platform layers and more), so this reports every use of them.
+    "effecttsgo/unstable-api-usage": "off",
     "efftui/no-app-actor-import": "error",
     "efftui/no-manual-effect-run-in-tests": "error",
     "efftui/no-nested-yield": "error",
+    "efftui/no-non-ascii-string-raw": "error",
     "efftui/no-private-config-provider-in-tests": "error",
     "efftui/tagged-error-message": "error",
     "efftui/view-boundaries": "error",
     // Local modules are imported as namespaces (import * as SpanTree), the way effect exposes its own modules.
     "import-x/no-namespace": "off",
     "no-nested-ternary": "error",
+    // libc's errno getters are named __error (darwin) and __errno_location (glibc); Bun's dlopen binds them by that name (src/server/lock.ts).
+    "no-underscore-dangle": ["error", { allow: ["__error", "__errno_location"] }],
+    "no-unused-vars": [
+      "error",
+      {
+        argsIgnorePattern: "^_",
+        caughtErrorsIgnorePattern: "^_",
+        destructuredArrayIgnorePattern: "^_",
+        varsIgnorePattern: "^_"
+      }
+    ],
     // A DOM attribute list: OpenTUI's intrinsic elements take renderable props such as flexDirection and fg.
     "react/no-unknown-property": "off",
+    // Option.match and Array.match take JSX-returning callbacks under onSome, onEmpty and the like, run them during render and return elements, not component types, so they define no component (src/ui/StatusLine.tsx).
+    "react/no-unstable-nested-components": ["error", { propNamePattern: "on*" }],
+    // tsconfig.json compiles JSX with the automatic runtime (jsx: react-jsx, jsxImportSource: @opentui/react), so React need not be in scope.
+    "react/react-in-jsx-scope": "off",
+    // tsconfig.json's noImplicitReturns checks return paths with types; this rule counts the `return yield*` of an Effect that never succeeds, which effecttsgo/missing-return-yield-star requires and narrowing needs (src/remote/completeness.test.ts), as a returned value.
+    "typescript/consistent-return": "off",
+    "typescript/consistent-type-assertions": ["error", { assertionStyle: "never" }],
     "typescript/consistent-type-definitions": ["error", "type"],
     // DevToolsSchema.Span and SpanEvent are plain-object types that share a name with their Schema (src/tracer/SpanTree.ts).
     "typescript/no-misused-spread": [
@@ -130,8 +170,6 @@ export default defineConfig({
     ],
     // Data.TaggedEnum spells a variant with no fields as {} (src/session/SessionWrites.ts); empty interfaces stay errors.
     "typescript/no-empty-object-type": ["error", { allowObjectTypes: "always" }],
-    // Bun escapes non-ASCII text inside a String.raw template (`·` becomes `\u00B7`), so the autofix can change a string.
-    "unicorn/prefer-string-raw": "off",
     "react/forbid-elements": [
       "error",
       {
@@ -143,7 +181,7 @@ export default defineConfig({
       }
     ],
     "no-restricted-globals": ["error", { name: "BigInt", message: BIGINT_MESSAGE }],
-    "no-restricted-imports": ["error", { paths: [queueImports, testHooks], patterns: [parentImports] }],
+    "no-restricted-imports": ["error", { paths: [queueImports, testHooks], patterns: [parentImports, reposImports] }],
     "no-restricted-properties": [
       "error",
       ...queueProperties,
@@ -175,10 +213,12 @@ export default defineConfig({
       rules: { "no-console": "off" }
     },
     {
-      files: ["src/ui/SafeText.tsx"],
-      rules: { "react/forbid-elements": "off" }
+      // Each test and src/testing measure, with the src/testing helpers it calls, composes its program from values it makes (ports, temp dirs, fakes) and is that program's entry point, where the rule says to disable it. The Effect maintainers provide a Layer onto a test body the same way and ship the rule off (@effect/vitest README, Effect-TS/tsgo docs/rules/strict-effect-provide.md).
+      files: ["**/*.test.ts", "**/*.test.tsx", "**/src/testing/**"],
+      rules: { "effecttsgo/strict-effect-provide": "off" }
     },
     {
+      // Tests and src/testing build BigInt and DateTime.makeUnsafe values from numbers and times they make, never from wire values, and AGENTS.md has tests run Effects through src/testing helpers (efftui/no-manual-effect-run-in-tests guards the test files).
       files: ["**/*.test.ts", "**/*.test.tsx", "**/src/testing/**"],
       rules: {
         "no-restricted-globals": "off",
@@ -188,7 +228,7 @@ export default defineConfig({
     {
       files: ["**/*.test.ts", "**/*.test.tsx", "**/src/testing/session-cleanup.ts"],
       rules: {
-        "no-restricted-imports": ["error", { paths: [queueImports], patterns: [parentImports] }]
+        "no-restricted-imports": ["error", { paths: [queueImports], patterns: [parentImports, reposImports] }]
       }
     },
     {
@@ -199,6 +239,7 @@ export default defineConfig({
           {
             paths: [queueImports, testHooks],
             patterns: [
+              reposImports,
               {
                 regex: "^@efftui/",
                 message:
@@ -218,6 +259,7 @@ export default defineConfig({
             paths: [queueImports, testHooks],
             patterns: [
               parentImports,
+              reposImports,
               {
                 regex: "^([^e]|e[^f]|ef[^f]|eff[^e]|effe[^c]|effec[^t]|effect[^/])",
                 message:
@@ -229,6 +271,7 @@ export default defineConfig({
       }
     },
     {
+      // The launcher runs on the user's Node with nothing installed beside it, so it cannot import effect's Predicate or Schema and checks its inputs with typeof.
       files: ["**/src/release/launcher/**"],
       rules: {
         "anti-slop/no-runtime-typeof": "off",
@@ -239,6 +282,7 @@ export default defineConfig({
             paths: [queueImports, testHooks],
             patterns: [
               parentImports,
+              reposImports,
               {
                 regex: "^([^n]|n[^o]|no[^d]|nod[^e]|node[^:])",
                 message:

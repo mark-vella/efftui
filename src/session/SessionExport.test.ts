@@ -78,9 +78,9 @@ describe("SessionExport", () => {
             `{"exportedAt":"2026-10-01T09:30:00.000Z","spans":[{"span":{"_tag":"Span","spanId":"later"`
           )
           expect(
-            Array.map(decoded.spans, ({ span, events }) => ({
-              spanId: span.spanId,
-              events: Array.map(events, (event) => event.name)
+            Array.map(decoded.spans, (exported) => ({
+              spanId: exported.span.spanId,
+              events: Array.map(exported.events, (event) => event.name)
             }))
           ).toEqual([
             { spanId: "later", events: [] },

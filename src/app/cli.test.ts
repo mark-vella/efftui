@@ -7,6 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { TestConsole } from "effect/testing"
 
 import { DebuggerState } from "@efftui/debugger/domain.ts"
+import { runAgentCli } from "@efftui/testing/agent-cli.ts"
 import { ensureHome } from "@efftui/testing/ensure-session.ts"
 import {
   awaitRecord,
@@ -58,6 +59,19 @@ const runBun = Effect.fnUntraced(function* (program: string, args: ReadonlyArray
 })
 
 const typed = (keys: string) => Stream.make(new TextEncoder().encode(keys))
+
+const withBadConfig = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const home = yield* throwawayHome
+
+  yield* fs.makeDirectory(`${home}/config/efftui`, { recursive: true })
+  yield* fs.writeFileString(`${home}/config/efftui/config.json`, JSON.stringify({ server: { port: "nope" } }))
+
+  return { home, cwd: home }
+})
+
+const ignoredWarnings = (stderr: string) =>
+  Array.filter(stderr.split("\n"), (line) => line.includes("Config file ignored, using the defaults")).length
 
 describe("efftui CLI", () => {
   it.live("--version prints the name and the package.json version", () =>
@@ -496,4 +510,41 @@ describe("efftui CLI", () => {
       )
     })
   )
+})
+
+describe("a config file that does not decode", () => {
+  for (const args of [["--version"], ["--help"], ["doctor"]]) {
+    it.live(
+      `efftui ${args.join(" ")} does not read it`,
+      () =>
+        Effect.gen(function* () {
+          const where = yield* withBadConfig
+          const { exitCode, stderr } = yield* runAgentCli(args, where)
+
+          expect({ exitCode, stderr }).toEqual({ exitCode: ChildProcessSpawner.ExitCode(0), stderr: "" })
+        }),
+      processBudget
+    )
+  }
+
+  for (const [args, printed] of [
+    [["session", "status"], `{"_tag":"NoSession","port":34437,"record":"Missing"}\n`],
+    [["events", "--topics", "bogus"], `{"_tag":"InvalidEventTopics","topics":"bogus"}\n`]
+  ] as const) {
+    it.live(
+      `efftui ${args.join(" ")} warns once that it ignores the file and runs on the defaults`,
+      () =>
+        Effect.gen(function* () {
+          const where = yield* withBadConfig
+          const { exitCode, stdout, stderr } = yield* runAgentCli(args, where)
+
+          expect({ exitCode, stdout, warnings: ignoredWarnings(stderr) }).toEqual({
+            exitCode: ChildProcessSpawner.ExitCode(1),
+            stdout: printed,
+            warnings: 1
+          })
+        }),
+      processBudget
+    )
+  }
 })

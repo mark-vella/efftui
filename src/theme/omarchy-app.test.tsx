@@ -7,7 +7,15 @@ import { act } from "react"
 
 import { appLayer } from "@efftui/app/runtime.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
-import { colorsOf, frameShowing, letTimePass, press, pressLeader, startSession } from "@efftui/testing/app-session.ts"
+import {
+  colorsOf,
+  frameShowing,
+  letTimePass,
+  press,
+  pressEach,
+  pressLeader,
+  startSession
+} from "@efftui/testing/app-session.ts"
 import { onDisk, temporaryDirectory } from "@efftui/testing/disk.ts"
 import { builtInThemes } from "./catalog.ts"
 
@@ -101,9 +109,7 @@ describe("Follow Omarchy", () => {
 
     expect(listedRows(frame).slice(0, 3)).toEqual(["Omarchy (Kanagawa)", "Catppuccin", "Catppuccin Latte"])
 
-    for (const character of "omarchy") {
-      await press(setup, character)
-    }
+    await pressEach(setup, "omarchy")
 
     await press(setup, "RETURN")
 

@@ -143,7 +143,7 @@ it.live("refresh of a non-active client returns its original unrecorded snapshot
     yield* connectMetricsApp(started.result.port, [counter("other", 7)], { name: "other" })
 
     const clients = yield* local.clients.clients.pipe(
-      Stream.filter(({ clients }) => clients.length === 2),
+      Stream.filter((view) => view.clients.length === 2),
       Stream.runHead,
       Effect.flatMap(Effect.fromOption)
     )

@@ -227,7 +227,7 @@ describe("series that share an id in the Metrics Tree", () => {
       })
 
       const charts = Array.flatMap(bodies, (body) => {
-        const rows = Array.map(chartsPane(contextOf([metrics], body), atTop).list, rowText)
+        const rows = Array.map(chartsPane(contextOf([metrics], body), atTop).list, (listed) => rowText(listed.row))
 
         return Array.dedupe(rows).length === rows.length ? [] : [{ body, rows }]
       })
@@ -251,7 +251,9 @@ describe("series that share an id in the Metrics Tree", () => {
     )
 
     expect(Array.map(treeRows(views, {}), (row) => rowText(treeLine(row, 60, treeNames(views, views, 60))))).toEqual([
+      // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun 1.4 escapes non-ASCII text inside a String.raw template (· reads \u00B7), so String.raw would change this row
       '· C bell  route="/a\\u{9}"                                  1',
+      // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun 1.4 escapes non-ASCII text inside a String.raw template (· reads \u00B7), so String.raw would change this row
       '· C bell  route="/a\\u{7}"                                  1',
       "· C same  route=/a common=foo                              1",
       '· C same  route="/a common=foo"                            1'

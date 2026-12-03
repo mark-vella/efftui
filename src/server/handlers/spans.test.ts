@@ -31,7 +31,8 @@ const roots = (count: number, name = "root") =>
 
 const ids = (summaries: ReadonlyArray<{ readonly spanId: string }>) => Array.map(summaries, ({ spanId }) => spanId)
 
-const rootIds = (from: number, to: number) => Array.map(Array.range(to, from), (index) => `root-${index}`).reverse()
+const rootIds = (from: number, to: number) =>
+  Array.reverse(Array.map(Array.range(to, from), (index) => `root-${index}`))
 
 const noEvictions = { roots: 0, children: 0, events: 0 }
 

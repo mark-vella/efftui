@@ -72,7 +72,7 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
     Effect.promise(() =>
       createTestRenderer({ width: options.width, height: options.height, kittyKeyboard: true, exitOnCtrlC: false })
     ),
-    (setup) => Effect.sync(() => setup.renderer.destroy())
+    (created) => Effect.sync(() => created.renderer.destroy())
   )
 
   const copies = yield* Ref.make<ReadonlyArray<string>>([])
@@ -90,8 +90,8 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
 
   const capture = render.pipe(Effect.map(() => setup.captureSpans()))
 
-  const key = (key: Key, modifiers: Modifiers = {}) =>
-    Effect.sync(() => setup.mockInput.pressKey(key, modifiers)).pipe(Effect.andThen(render), Effect.asVoid)
+  const key = (pressed: Key, modifiers: Modifiers = {}) =>
+    Effect.sync(() => setup.mockInput.pressKey(pressed, modifiers)).pipe(Effect.andThen(render), Effect.asVoid)
 
   const keys = (...names: ReadonlyArray<Key>) => Effect.forEach(names, (name) => key(name), { discard: true })
 
