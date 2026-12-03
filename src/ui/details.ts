@@ -1,9 +1,11 @@
-import { Array, Data, Number, Option, Order, Result, Schema } from "effect"
+import { Array, Data, Number, Option, Order, pipe, Result, Schema } from "effect"
 
 import { scrollTopFor } from "@efftui/app/scroll.ts"
 import type { Copyable } from "@efftui/commands/selection.ts"
 import type { CommandId } from "@efftui/keymap/keybind.ts"
 import { cellWidth, displayText, endEllipsis, padEndToCells, tokenEllipsis } from "./display-text.ts"
+import { numberLines } from "./numbered-lines.ts"
+import type { NumberedLine } from "./numbered-lines.ts"
 
 export type Tone = "text" | "muted" | "success" | "warning" | "error" | "info"
 
@@ -113,7 +115,7 @@ export type Ranked = {
   readonly rank: number
 }
 
-export const fittedLines = (ranked: ReadonlyArray<Ranked>, rows: number): ReadonlyArray<DetailLine> => {
+const fittedLines = (ranked: ReadonlyArray<Ranked>, rows: number): ReadonlyArray<NumberedLine<DetailLine>> => {
   const kept = Array.take(
     Array.sort(
       Array.map(ranked, ({ rank }) => rank),
@@ -122,9 +124,10 @@ export const fittedLines = (ranked: ReadonlyArray<Ranked>, rows: number): Readon
     rows
   )
 
-  return Array.map(
-    Array.filter(ranked, ({ rank }) => Array.contains(kept, rank)),
-    ({ line }) => line
+  return Array.filterMap(numberLines(ranked), (numbered) =>
+    Array.contains(kept, numbered.value.rank)
+      ? Result.succeed({ line: numbered.line, value: numbered.value.line })
+      : Result.failVoid
   )
 }
 
@@ -133,3 +136,11 @@ export type DetailsView = {
   readonly full: ReadonlyArray<DetailLine>
   readonly summary: ReadonlyArray<Ranked>
 }
+
+export const shownLines = (
+  view: DetailsView,
+  shown: { readonly full: boolean; readonly top: number; readonly rows: number }
+): ReadonlyArray<NumberedLine<DetailLine>> =>
+  shown.full
+    ? pipe(numberLines(view.full), Array.drop(shown.top), Array.take(shown.rows))
+    : fittedLines(view.summary, shown.rows)

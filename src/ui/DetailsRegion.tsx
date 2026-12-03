@@ -3,7 +3,7 @@ import { Array, Option } from "effect"
 
 import { useCommandKeys } from "@efftui/keymap/hooks.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
-import { DetailLine, factLabelCells, fittedFact, fittedLines } from "./details.ts"
+import { DetailLine, factLabelCells, fittedFact, shownLines } from "./details.ts"
 import type { DetailsView, Tone } from "./details.ts"
 import { tokenEllipsis } from "./display-text.ts"
 import { paneFrame } from "./frame.ts"
@@ -112,13 +112,10 @@ export const DetailsRegion = ({
   const area = inside(layout.details, layout.roomy)
   const full = layout.beside || layout.roomy || focused
 
-  const lines = full ? Array.take(Array.drop(view.full, top), area.rows) : fittedLines(view.summary, area.rows)
+  const lines = shownLines(view, { full, top, rows: area.rows })
   const labelWidth = factLabelCells(view.full, area.columns)
 
-  const cursorRow = Option.filter(
-    Option.map(cursor, (line) => line - top),
-    () => focused && full
-  )
+  const cursorLine = Option.filter(cursor, () => focused && full)
 
   return (
     <box
@@ -130,13 +127,13 @@ export const DetailsRegion = ({
       overflow="hidden"
       {...paneFrame(theme, view.title, focused)}
     >
-      {lines.map((line, index) => (
+      {Array.map(lines, (numbered) => (
         <Line
-          key={index}
-          line={line}
+          key={numbered.line}
+          line={numbered.value}
           labelWidth={labelWidth}
           columns={area.columns}
-          underCursor={Option.contains(cursorRow, index)}
+          underCursor={Option.contains(cursorLine, numbered.line)}
         />
       ))}
     </box>

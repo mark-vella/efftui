@@ -3,6 +3,8 @@ import { Option } from "effect"
 import * as Details from "@efftui/ui/details.ts"
 import { split } from "@efftui/ui/layout-budget.ts"
 import type { Split } from "@efftui/ui/layout-budget.ts"
+import { numberLines } from "@efftui/ui/numbered-lines.ts"
+import type { NumberedLine } from "@efftui/ui/numbered-lines.ts"
 import { chartAreaOf, cursorCell, detailsOf, detailsRows, filterOf, gridOf } from "./machine.ts"
 import type { HeatmapContext } from "./machine.ts"
 import * as HeatmapChart from "./HeatmapChart.ts"
@@ -12,8 +14,8 @@ import * as LatencyGrid from "./LatencyGrid.ts"
 export type HeatmapPane = {
   readonly layout: Split
   readonly scope: string
-  readonly chart: ReadonlyArray<ReadonlyArray<Segment>>
-  readonly footer: ReadonlyArray<string>
+  readonly chart: ReadonlyArray<NumberedLine<ReadonlyArray<Segment>>>
+  readonly footer: readonly [] | readonly [string, string]
   readonly details: Details.DetailsView
   readonly detailsTop: number
 }
@@ -34,7 +36,7 @@ export const heatmapPane = (context: HeatmapContext): HeatmapPane => {
       return {
         layout,
         scope,
-        chart: HeatmapChart.chartRows(latencyGrid, cursor, HeatmapChart.gridSize(area).rows),
+        chart: numberLines(HeatmapChart.chartRows(latencyGrid, cursor, HeatmapChart.gridSize(area).rows)),
         footer: HeatmapChart.footerLines(LatencyGrid.summary(latencyGrid, cursor), area.columns),
         details,
         detailsTop

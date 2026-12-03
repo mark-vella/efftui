@@ -13,6 +13,7 @@ import type { Row } from "@efftui/metrics/Run.ts"
 import { RunsLine } from "@efftui/metrics/RunsLine.tsx"
 import { cellWidth } from "@efftui/ui/display-text.ts"
 import { paneFrame } from "@efftui/ui/frame.ts"
+import { numberLines } from "@efftui/ui/numbered-lines.ts"
 import { chartsSplit, ChartsSplit, headerRows, inside } from "@efftui/ui/layout-budget.ts"
 import { overflowHint } from "@efftui/ui/overflow.ts"
 import { SafeText } from "@efftui/ui/SafeText.tsx"
@@ -38,8 +39,8 @@ const noMetricNote = "Each metric gets a sparkline here, and the selected one it
 
 const Lines = ({ rows }: { readonly rows: ReadonlyArray<Row> }) => (
   <>
-    {rows.map((row, index) => (
-      <RunsLine key={index} row={row} />
+    {Array.map(numberLines(rows), (numbered) => (
+      <RunsLine key={numbered.line} row={numbered.value} />
     ))}
   </>
 )
@@ -51,8 +52,12 @@ const ListRows = ({ pane }: { readonly pane: ChartsPaneView }) => {
     <NoMetrics status={pane.summary.status} note={noMetricNote} />
   ) : (
     <>
-      {pane.list.map((row, index) => (
-        <RunsLine key={index} row={row} background={index === pane.cursor ? theme.selection : theme.background} />
+      {Array.map(pane.list, (listed, index) => (
+        <RunsLine
+          key={listed.key}
+          row={listed.row}
+          background={index === pane.cursor ? theme.selection : theme.background}
+        />
       ))}
     </>
   )

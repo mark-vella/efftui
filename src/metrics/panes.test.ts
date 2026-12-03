@@ -227,7 +227,7 @@ describe("series that share an id in the Metrics Tree", () => {
       })
 
       const charts = Array.flatMap(bodies, (body) => {
-        const rows = Array.map(chartsPane(contextOf([metrics], body), atTop).list, rowText)
+        const rows = Array.map(chartsPane(contextOf([metrics], body), atTop).list, (listed) => rowText(listed.row))
 
         return Array.dedupe(rows).length === rows.length ? [] : [{ body, rows }]
       })

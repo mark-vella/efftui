@@ -1,5 +1,5 @@
 import { createEffectLogic, createEffectEventStreamLogic, setupEffect } from "@xstate/effect"
-import { Array, Cause, DateTime, Effect, Equal, Number, Option, Result, Schema, Stream, Struct } from "effect"
+import { Array, Cause, DateTime, Effect, Equal, Number, Option, pipe, Result, Schema, Stream, Struct } from "effect"
 import type { SocketServer } from "effect/socket"
 import type { EventFromLogic } from "xstate"
 
@@ -11,6 +11,7 @@ import { ClientId, ClientInfo, ClientsView, ServerStatus } from "@efftui/devtool
 import { serverFailureReason } from "@efftui/devtools/error.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+import { numberLines } from "@efftui/ui/numbered-lines.ts"
 import { clientListRows } from "./layout.ts"
 
 export const ServerView = Schema.TaggedUnion({
@@ -69,7 +70,7 @@ export const ConnectionEvent = Schema.TaggedUnion({
 
 export type ConnectionEvent = typeof ConnectionEvent.Type
 
-const LogEntry = Schema.Struct({ at: Schema.DateTimeUtc, event: ConnectionEvent })
+const LogEntry = Schema.Struct({ id: Schema.Int, at: Schema.DateTimeUtc, event: ConnectionEvent })
 
 export type LogEntry = typeof LogEntry.Type
 
@@ -113,8 +114,14 @@ const clientEvents = (
   ]
 }
 
-const logged = (log: ReadonlyArray<LogEntry>, at: DateTime.Utc, events: ReadonlyArray<ConnectionEvent>) =>
-  Array.take([...Array.map(events, (event) => ({ at, event })), ...log], logCapacity)
+const logged = (log: ReadonlyArray<LogEntry>, at: DateTime.Utc, events: ReadonlyArray<ConnectionEvent>) => {
+  const newest = Option.match(Array.head(log), {
+    onNone: () => events.length,
+    onSome: (latest) => latest.id + events.length
+  })
+
+  return Array.take([...Array.map(events, (event, index) => ({ id: newest - index, at, event })), ...log], logCapacity)
+}
 
 const startServer = createEffectLogic(
   SessionWrites.use((writes) => writes.startServer(tuiConsumer)).pipe(reportSessionFailure)
@@ -239,6 +246,9 @@ export const clientDetails = (context: ClientsContext): ReadonlyArray<DetailLine
 
 export const detailsOffset = (context: ClientsContext) =>
   Number.clamp(context.detailsScroll, { minimum: 0, maximum: Number.max(clientDetails(context).length - 1, 0) })
+
+export const shownDetails = (context: ClientsContext) =>
+  pipe(clientDetails(context), numberLines, Array.drop(detailsOffset(context)))
 
 const scrollDetails = (context: ClientsContext, by: number) =>
   detailsOffset({ ...context, detailsScroll: detailsOffset(context) + by })

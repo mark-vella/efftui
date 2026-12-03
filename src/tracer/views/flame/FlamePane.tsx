@@ -8,6 +8,7 @@ import { CommandMap } from "@efftui/keymap/keybind.ts"
 import { contrast, luminance } from "@efftui/theme/contrast.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
 import { cellWidth } from "@efftui/ui/display-text.ts"
+import { Runs } from "@efftui/ui/Runs.tsx"
 import { SafeSpan, SafeText } from "@efftui/ui/SafeText.tsx"
 import { SplitPane } from "@efftui/ui/SplitPane.tsx"
 import { useTheme } from "@efftui/ui/use-theme.ts"
@@ -85,15 +86,14 @@ const RunLine = ({ runs }: { readonly runs: ReadonlyArray<FlameRun> }) => {
   return (
     <box height={1} flexShrink={0}>
       <SafeText wrapMode="none" truncate>
-        {runs.map((run, index) => {
-          const { fg, bg, mark, attributes } = inks[run.fill]
+        <Runs
+          runs={runs}
+          style={(run) => {
+            const { fg, bg, mark, attributes } = inks[run.fill]
 
-          return (
-            <SafeSpan key={index} fg={run.ink === "error" ? mark : fg} bg={bg} attributes={attributes}>
-              {run.text}
-            </SafeSpan>
-          )
-        })}
+            return { fg: run.ink === "error" ? mark : fg, bg, attributes }
+          }}
+        />
       </SafeText>
     </box>
   )
@@ -168,8 +168,8 @@ export const FlamePane = ({ focus }: { readonly focus: Pane }) => {
             </SafeText>
           ) : null}
           {graph.blanks ? <box height={1} flexShrink={0} /> : null}
-          {pane.rows.map((runs, index) => (
-            <Block key={index} runs={runs} rows={graph.blockRows} />
+          {Array.map(pane.rows, (row) => (
+            <Block key={row.depth} runs={row.runs} rows={graph.blockRows} />
           ))}
           <box flexGrow={1} />
           {graph.blanks ? <box height={1} flexShrink={0} /> : null}
