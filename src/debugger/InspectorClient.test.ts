@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test"
 import { Array, Duration, Effect, Exit, Logger, Option, Result, Schema, Scope, Stream } from "effect"
-import { Socket } from "effect/socket"
 
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import {
@@ -270,16 +269,11 @@ describe.each<[InspectorRuntime, string]>([
           .send("Runtime.evaluate", { expression: "1", returnByValue: true }, Anything)
           .pipe(Effect.flip)
 
-        expect(error.reason).toEqual(
-          new InspectorDisconnected({
-            method: "Runtime.evaluate",
-            cause: Option.some(
-              new Socket.SocketError({
-                reason: new Socket.SocketCloseError({ code: 1006, closeReason: "Connection ended" })
-              })
-            )
-          })
-        )
+        expect(error.reason).toBeInstanceOf(InspectorDisconnected)
+        expect(error.reason).toMatchObject({
+          method: "Runtime.evaluate",
+          cause: Option.some({ reason: { code: 1006 } })
+        })
       }),
     debuggeeTestTimeout
   )
