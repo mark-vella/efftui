@@ -13,9 +13,12 @@ const requestLatency = Metric.histogram("demo.latency", {
   attributes: { unit: "ms" }
 })
 
-class InvalidRequest extends Schema.TaggedError<InvalidRequest>()("Demo.InvalidRequest", {
-  requestId: Schema.Int
-}) {
+class InvalidRequest extends Schema.TaggedError<InvalidRequest, { readonly brand: unique symbol }>()(
+  "Demo.InvalidRequest",
+  {
+    requestId: Schema.Int
+  }
+) {
   override get message() {
     return `Invalid request #${this.requestId}`
   }

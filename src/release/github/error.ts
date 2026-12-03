@@ -2,11 +2,14 @@ import { Schema } from "effect"
 
 import { Sha256 } from "./schema.ts"
 
-export class RequestFailed extends Schema.TaggedError<RequestFailed>()("GitHub.RequestFailed", {
-  operation: Schema.Literals(["findRelease", "createRelease", "uploadAsset", "deleteAsset"]),
-  status: Schema.optional(Schema.Int),
-  cause: Schema.Defect()
-}) {
+export class RequestFailed extends Schema.TaggedError<RequestFailed, { readonly brand: unique symbol }>()(
+  "GitHub.RequestFailed",
+  {
+    operation: Schema.Literals(["findRelease", "createRelease", "uploadAsset", "deleteAsset"]),
+    status: Schema.optional(Schema.Int),
+    cause: Schema.Defect()
+  }
+) {
   override get message() {
     const status = this.status === undefined ? "" : ` with HTTP ${this.status}`
 
@@ -26,11 +29,14 @@ export class RequestFailed extends Schema.TaggedError<RequestFailed>()("GitHub.R
   }
 }
 
-export class AssetConflict extends Schema.TaggedError<AssetConflict>()("GitHub.AssetConflict", {
-  name: Schema.String,
-  local: Sha256,
-  remote: Schema.optional(Sha256)
-}) {
+export class AssetConflict extends Schema.TaggedError<AssetConflict, { readonly brand: unique symbol }>()(
+  "GitHub.AssetConflict",
+  {
+    name: Schema.String,
+    local: Sha256,
+    remote: Schema.optional(Sha256)
+  }
+) {
   override get message() {
     const issue = this.remote === undefined ? "its content could not be verified" : "its content differs"
 

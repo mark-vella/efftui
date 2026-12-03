@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-export class ClipboardUnavailable extends Schema.TaggedError<ClipboardUnavailable>()(
+export class ClipboardUnavailable extends Schema.TaggedError<ClipboardUnavailable, { readonly brand: unique symbol }>()(
   "Terminal.ClipboardUnavailable",
   {}
 ) {

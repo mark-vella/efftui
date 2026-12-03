@@ -17,7 +17,10 @@ import {
 import type { Scope } from "effect"
 import { Socket } from "effect/socket"
 
-export class InspectorConnectFailed extends Schema.TaggedError<InspectorConnectFailed>()("InspectorConnectFailed", {
+export class InspectorConnectFailed extends Schema.TaggedError<
+  InspectorConnectFailed,
+  { readonly brand: unique symbol }
+>()("InspectorConnectFailed", {
   url: Schema.String,
   cause: Schema.Defect()
 }) {
@@ -26,7 +29,10 @@ export class InspectorConnectFailed extends Schema.TaggedError<InspectorConnectF
   }
 }
 
-export class InspectorDisconnected extends Schema.TaggedError<InspectorDisconnected>()("InspectorDisconnected", {
+export class InspectorDisconnected extends Schema.TaggedError<
+  InspectorDisconnected,
+  { readonly brand: unique symbol }
+>()("InspectorDisconnected", {
   method: Schema.String,
   cause: Schema.Option(Socket.SocketError)
 }) {
@@ -35,7 +41,10 @@ export class InspectorDisconnected extends Schema.TaggedError<InspectorDisconnec
   }
 }
 
-export class InspectorCommandFailed extends Schema.TaggedError<InspectorCommandFailed>()("InspectorCommandFailed", {
+export class InspectorCommandFailed extends Schema.TaggedError<
+  InspectorCommandFailed,
+  { readonly brand: unique symbol }
+>()("InspectorCommandFailed", {
   method: Schema.String,
   code: Schema.Option(Schema.Int),
   detail: Schema.Option(Schema.String)
@@ -48,16 +57,22 @@ export class InspectorCommandFailed extends Schema.TaggedError<InspectorCommandF
 }
 
 /** The request was written and no reply came within `timeout`, so whether the debuggee acted on it is unknown. */
-export class InspectorTimedOut extends Schema.TaggedError<InspectorTimedOut>()("InspectorTimedOut", {
-  method: Schema.String,
-  timeout: Schema.Duration
-}) {
+export class InspectorTimedOut extends Schema.TaggedError<InspectorTimedOut, { readonly brand: unique symbol }>()(
+  "InspectorTimedOut",
+  {
+    method: Schema.String,
+    timeout: Schema.Duration
+  }
+) {
   override get message() {
     return `${this.method} got no answer within ${Duration.format(this.timeout)}; whether the debuggee acted on the request is unknown`
   }
 }
 
-export class InspectorUnresponsive extends Schema.TaggedError<InspectorUnresponsive>()("InspectorUnresponsive", {
+export class InspectorUnresponsive extends Schema.TaggedError<
+  InspectorUnresponsive,
+  { readonly brand: unique symbol }
+>()("InspectorUnresponsive", {
   url: Schema.String,
   timeout: Schema.Duration
 }) {
@@ -66,25 +81,28 @@ export class InspectorUnresponsive extends Schema.TaggedError<InspectorUnrespons
   }
 }
 
-export class InspectorResponseInvalid extends Schema.TaggedError<InspectorResponseInvalid>()(
-  "InspectorResponseInvalid",
-  { method: Schema.String, cause: Schema.Defect() }
-) {
+export class InspectorResponseInvalid extends Schema.TaggedError<
+  InspectorResponseInvalid,
+  { readonly brand: unique symbol }
+>()("InspectorResponseInvalid", { method: Schema.String, cause: Schema.Defect() }) {
   override get message() {
     return `the reply to ${this.method} could not be read; whether the debuggee acted on the request is unknown`
   }
 }
 
-export class InspectorError extends Schema.TaggedError<InspectorError>()("InspectorError", {
-  reason: Schema.Union([
-    InspectorConnectFailed,
-    InspectorDisconnected,
-    InspectorCommandFailed,
-    InspectorTimedOut,
-    InspectorUnresponsive,
-    InspectorResponseInvalid
-  ])
-}) {
+export class InspectorError extends Schema.TaggedError<InspectorError, { readonly brand: unique symbol }>()(
+  "InspectorError",
+  {
+    reason: Schema.Union([
+      InspectorConnectFailed,
+      InspectorDisconnected,
+      InspectorCommandFailed,
+      InspectorTimedOut,
+      InspectorUnresponsive,
+      InspectorResponseInvalid
+    ])
+  }
+) {
   override get message() {
     return this.reason.message
   }

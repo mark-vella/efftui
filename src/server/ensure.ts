@@ -63,17 +63,20 @@ export const EfftuiCommand = Context.Reference<readonly [string, ...Array<string
   defaultValue: () => (Bun.main.startsWith("/$bunfs/") ? [process.execPath] : [process.execPath, Bun.main])
 })
 
-export class EnsureTimedOut extends Schema.TaggedError<EnsureTimedOut>()("EnsureTimedOut", {
-  port: Port,
-  timeout: Schema.Duration,
-  log: Schema.String
-}) {
+export class EnsureTimedOut extends Schema.TaggedError<EnsureTimedOut, { readonly brand: unique symbol }>()(
+  "EnsureTimedOut",
+  {
+    port: Port,
+    timeout: Schema.Duration,
+    log: Schema.String
+  }
+) {
   override get message() {
     return `No efftui session on port ${this.port} was ready within ${Duration.format(this.timeout)}. Check ${this.log} for startup details`
   }
 }
 
-export class ServeFailed extends Schema.TaggedError<ServeFailed>()("ServeFailed", {
+export class ServeFailed extends Schema.TaggedError<ServeFailed, { readonly brand: unique symbol }>()("ServeFailed", {
   port: Port,
   exitCode: Schema.OptionFromNullOr(Schema.Int),
   signal: Schema.OptionFromNullOr(Schema.String),
@@ -92,20 +95,26 @@ export class ServeFailed extends Schema.TaggedError<ServeFailed>()("ServeFailed"
   }
 }
 
-export class SessionStillRunning extends Schema.TaggedError<SessionStillRunning>()("SessionStillRunning", {
-  port: Port,
-  pid: Pid
-}) {
+export class SessionStillRunning extends Schema.TaggedError<SessionStillRunning, { readonly brand: unique symbol }>()(
+  "SessionStillRunning",
+  {
+    port: Port,
+    pid: Pid
+  }
+) {
   override get message() {
     return `The session on port ${this.port} (process ${this.pid}) is still running after SIGKILL`
   }
 }
 
-export class SessionChanged extends Schema.TaggedError<SessionChanged>()("SessionChanged", {
-  port: Port,
-  id: InstanceId,
-  pid: Pid
-}) {
+export class SessionChanged extends Schema.TaggedError<SessionChanged, { readonly brand: unique symbol }>()(
+  "SessionChanged",
+  {
+    port: Port,
+    id: InstanceId,
+    pid: Pid
+  }
+) {
   override get message() {
     return `The session record on port ${this.port} changed before process ${this.pid} could be signalled; retry the command`
   }

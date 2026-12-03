@@ -7,19 +7,25 @@ import { Pid } from "./lock.ts"
 import type { SessionRecord } from "./record.ts"
 import { StateUnavailable } from "./state-error.ts"
 
-export class SessionStopFailed extends Schema.TaggedError<SessionStopFailed>()("SessionStopFailed", {
-  port: Port,
-  id: InstanceId,
-  pid: Pid,
-  kind: Schema.Literals(["NoStateDirectory", "EncodeFailed", "WriteFailed"]),
-  reason: Schema.String
-}) {
+export class SessionStopFailed extends Schema.TaggedError<SessionStopFailed, { readonly brand: unique symbol }>()(
+  "SessionStopFailed",
+  {
+    port: Port,
+    id: InstanceId,
+    pid: Pid,
+    kind: Schema.Literals(["NoStateDirectory", "EncodeFailed", "WriteFailed"]),
+    reason: Schema.String
+  }
+) {
   override get message() {
     return `The session on port ${this.port} could not export its spans on stop: ${this.reason}. Check existing files in $XDG_STATE_HOME/efftui/exports (or ~/.local/state/efftui/exports when XDG_STATE_HOME is unset) before relying on an export`
   }
 }
 
-export class SessionStopUnconfirmed extends Schema.TaggedError<SessionStopUnconfirmed>()("SessionStopUnconfirmed", {
+export class SessionStopUnconfirmed extends Schema.TaggedError<
+  SessionStopUnconfirmed,
+  { readonly brand: unique symbol }
+>()("SessionStopUnconfirmed", {
   port: Port,
   id: InstanceId,
   pid: Pid

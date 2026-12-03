@@ -36,25 +36,34 @@ const signalTeardown = Context.Reference<Ref.Ref<Runtime.Teardown>>("efftui/cli/
   defaultValue: () => Ref.makeUnsafe(Runtime.defaultTeardown)
 })
 
-export class RendererUnavailable extends Schema.TaggedError<RendererUnavailable>()("Doctor.RendererUnavailable", {
-  cause: Schema.Defect()
-}) {
+export class RendererUnavailable extends Schema.TaggedError<RendererUnavailable, { readonly brand: unique symbol }>()(
+  "Doctor.RendererUnavailable",
+  {
+    cause: Schema.Defect()
+  }
+) {
   override get message() {
     return "The OpenTUI native library failed to load"
   }
 }
 
-export class TuiUnavailable extends Schema.TaggedError<TuiUnavailable>()("Cli.TuiUnavailable", {
-  cause: Schema.Defect()
-}) {
+export class TuiUnavailable extends Schema.TaggedError<TuiUnavailable, { readonly brand: unique symbol }>()(
+  "Cli.TuiUnavailable",
+  {
+    cause: Schema.Defect()
+  }
+) {
   override get message() {
     return "The efftui TUI program failed to load"
   }
 }
 
-export class ServeUnavailable extends Schema.TaggedError<ServeUnavailable>()("Cli.ServeUnavailable", {
-  cause: Schema.Defect()
-}) {
+export class ServeUnavailable extends Schema.TaggedError<ServeUnavailable, { readonly brand: unique symbol }>()(
+  "Cli.ServeUnavailable",
+  {
+    cause: Schema.Defect()
+  }
+) {
   override get message() {
     return "The efftui serve program failed to load"
   }

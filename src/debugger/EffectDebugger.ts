@@ -20,7 +20,10 @@ import { InspectorClient } from "./InspectorClient.ts"
 import type { Dialect, InspectorConnection, InspectorError, InspectorUrl, ScriptPosition } from "./InspectorClient.ts"
 import { instrumentationApi, instrumentationSource } from "./instrumentation.ts"
 
-export class InstrumentationFailed extends Schema.TaggedError<InstrumentationFailed>()("InstrumentationFailed", {
+export class InstrumentationFailed extends Schema.TaggedError<
+  InstrumentationFailed,
+  { readonly brand: unique symbol }
+>()("InstrumentationFailed", {
   operation: Schema.String,
   detail: Schema.String
 }) {
@@ -31,7 +34,10 @@ export class InstrumentationFailed extends Schema.TaggedError<InstrumentationFai
 
 export type DebuggerError = InspectorError | InstrumentationFailed
 
-export class ForeignInstrumentation extends Schema.TaggedError<ForeignInstrumentation>()("ForeignInstrumentation", {
+export class ForeignInstrumentation extends Schema.TaggedError<
+  ForeignInstrumentation,
+  { readonly brand: unique symbol }
+>()("ForeignInstrumentation", {
   owner: Schema.Option(Schema.String),
   version: Schema.Option(Schema.Finite)
 }) {
@@ -43,13 +49,19 @@ export class ForeignInstrumentation extends Schema.TaggedError<ForeignInstrument
   }
 }
 
-export class CurrentFiberHookTaken extends Schema.TaggedError<CurrentFiberHookTaken>()("CurrentFiberHookTaken", {}) {
+export class CurrentFiberHookTaken extends Schema.TaggedError<
+  CurrentFiberHookTaken,
+  { readonly brand: unique symbol }
+>()("CurrentFiberHookTaken", {}) {
   override get message() {
     return "another tool holds Effect's current-fiber hook"
   }
 }
 
-export class InstrumentationConflict extends Schema.TaggedError<InstrumentationConflict>()("InstrumentationConflict", {
+export class InstrumentationConflict extends Schema.TaggedError<
+  InstrumentationConflict,
+  { readonly brand: unique symbol }
+>()("InstrumentationConflict", {
   reason: Schema.Union([ForeignInstrumentation, CurrentFiberHookTaken])
 }) {
   override get message() {
@@ -58,10 +70,10 @@ export class InstrumentationConflict extends Schema.TaggedError<InstrumentationC
 }
 
 /** Bun's inspector rejects a second debugger while another one is attached to the process. */
-export class DebuggerAlreadyAttached extends Schema.TaggedError<DebuggerAlreadyAttached>()(
-  "DebuggerAlreadyAttached",
-  {}
-) {
+export class DebuggerAlreadyAttached extends Schema.TaggedError<
+  DebuggerAlreadyAttached,
+  { readonly brand: unique symbol }
+>()("DebuggerAlreadyAttached", {}) {
   override get message() {
     return "another debugger is attached to the debuggee"
   }
@@ -71,7 +83,10 @@ export const FiberId = Schema.Int.pipe(Schema.brand("FiberId"))
 
 export type FiberId = typeof FiberId.Type
 
-export class FiberNotFound extends Schema.TaggedError<FiberNotFound>()("FiberNotFound", { fiberId: FiberId }) {
+export class FiberNotFound extends Schema.TaggedError<FiberNotFound, { readonly brand: unique symbol }>()(
+  "FiberNotFound",
+  { fiberId: FiberId }
+) {
   override get message() {
     return `fiber #${this.fiberId} is not in the debugger's tracked fibers; refresh the fiber list before choosing a fiber to interrupt`
   }

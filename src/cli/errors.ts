@@ -7,7 +7,7 @@ import { SessionRequestFailed } from "@efftui/session/error.ts"
 import { Port } from "@efftui/config/Port.ts"
 
 /** `Missing`: no readable record on the port. `Stale`: a record whose session does not answer as itself. */
-export class NoSession extends Schema.TaggedError<NoSession>()("NoSession", {
+export class NoSession extends Schema.TaggedError<NoSession, { readonly brand: unique symbol }>()("NoSession", {
   port: Port,
   record: Schema.Literals(["Missing", "Stale"])
 }) {
@@ -20,30 +20,39 @@ export class NoSession extends Schema.TaggedError<NoSession>()("NoSession", {
 
 export { SessionNotAdopted } from "@efftui/session/error.ts"
 
-export class SessionUnreachable extends Schema.TaggedError<SessionUnreachable>()("SessionUnreachable", {
-  port: Port,
-  apiUrl: Schema.String
-}) {
+export class SessionUnreachable extends Schema.TaggedError<SessionUnreachable, { readonly brand: unique symbol }>()(
+  "SessionUnreachable",
+  {
+    port: Port,
+    apiUrl: Schema.String
+  }
+) {
   override get message() {
     return `The session on port ${this.port} does not answer at ${this.apiUrl}`
   }
 }
 
 /** Whether the session acted on a request that timed out is unknown. */
-export class RequestTimedOut extends Schema.TaggedError<RequestTimedOut>()("RequestTimedOut", {
-  port: Port,
-  timeout: Schema.Duration
-}) {
+export class RequestTimedOut extends Schema.TaggedError<RequestTimedOut, { readonly brand: unique symbol }>()(
+  "RequestTimedOut",
+  {
+    port: Port,
+    timeout: Schema.Duration
+  }
+) {
   override get message() {
     return `The session on port ${this.port} did not answer within ${Duration.format(this.timeout)}, so whether it acted is unknown. Check the current session state before retrying a change`
   }
 }
 
 /** A response the contract does not describe, as from a session started by another efftui version. */
-export class UnexpectedResponse extends Schema.TaggedError<UnexpectedResponse>()("UnexpectedResponse", {
-  port: Port,
-  status: Schema.OptionFromNullOr(Schema.Int)
-}) {
+export class UnexpectedResponse extends Schema.TaggedError<UnexpectedResponse, { readonly brand: unique symbol }>()(
+  "UnexpectedResponse",
+  {
+    port: Port,
+    status: Schema.OptionFromNullOr(Schema.Int)
+  }
+) {
   override get message() {
     return `The session on port ${this.port} answered with a response this efftui cannot read${Option.match(
       this.status,
@@ -55,18 +64,24 @@ export class UnexpectedResponse extends Schema.TaggedError<UnexpectedResponse>()
   }
 }
 
-export class WriteOutcomeUnknown extends Schema.TaggedError<WriteOutcomeUnknown>()("Cli.WriteOutcomeUnknown", {
-  port: Port,
-  apiUrl: Schema.String
-}) {
+export class WriteOutcomeUnknown extends Schema.TaggedError<WriteOutcomeUnknown, { readonly brand: unique symbol }>()(
+  "Cli.WriteOutcomeUnknown",
+  {
+    port: Port,
+    apiUrl: Schema.String
+  }
+) {
   override get message() {
     return `The session on port ${this.port} at ${this.apiUrl} answered with a response this efftui cannot read; the write may have been applied. Read the session before retrying; efftui session restart replaces an incompatible session`
   }
 }
 
-export class ConflictingFlags extends Schema.TaggedError<ConflictingFlags>()("ConflictingFlags", {
-  flags: Schema.Array(Schema.String)
-}) {
+export class ConflictingFlags extends Schema.TaggedError<ConflictingFlags, { readonly brand: unique symbol }>()(
+  "ConflictingFlags",
+  {
+    flags: Schema.Array(Schema.String)
+  }
+) {
   override get message() {
     return `${this.flags.join(" and ")} cannot be used together`
   }
@@ -75,17 +90,23 @@ export class ConflictingFlags extends Schema.TaggedError<ConflictingFlags>()("Co
 const leaseFileOperations = { read: "read", write: "written", remove: "removed", sweep: "cleaned up" } as const
 
 /** A lease file under `$XDG_STATE_HOME/efftui/leases` could not be read, written or removed. */
-export class LeaseFileFailed extends Schema.TaggedError<LeaseFileFailed>()("LeaseFileFailed", {
-  operation: Schema.Literals(["read", "write", "remove", "sweep"])
-}) {
+export class LeaseFileFailed extends Schema.TaggedError<LeaseFileFailed, { readonly brand: unique symbol }>()(
+  "LeaseFileFailed",
+  {
+    operation: Schema.Literals(["read", "write", "remove", "sweep"])
+  }
+) {
   override get message() {
     return `The debugger lease files could not be ${leaseFileOperations[this.operation]}. Check access to efftui's leases directory under XDG_STATE_HOME (or ~/.local/state when unset)`
   }
 }
 
-export class InvalidEventTopics extends Schema.TaggedError<InvalidEventTopics>()("InvalidEventTopics", {
-  topics: Schema.String
-}) {
+export class InvalidEventTopics extends Schema.TaggedError<InvalidEventTopics, { readonly brand: unique symbol }>()(
+  "InvalidEventTopics",
+  {
+    topics: Schema.String
+  }
+) {
   override get message() {
     return "Event topics must be a nonempty comma-separated list of clients, metrics, polling, debugger, spans or ingest"
   }
@@ -111,7 +132,10 @@ export const LeaseReleaseOutcome = Schema.TaggedUnion({
   }
 })
 
-export class LeasePersistenceFailed extends Schema.TaggedError<LeasePersistenceFailed>()("LeasePersistenceFailed", {
+export class LeasePersistenceFailed extends Schema.TaggedError<
+  LeasePersistenceFailed,
+  { readonly brand: unique symbol }
+>()("LeasePersistenceFailed", {
   save: LeaseFileFailed,
   release: LeaseReleaseOutcome
 }) {

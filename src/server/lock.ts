@@ -20,10 +20,13 @@ export const StartLockTimeout = Context.Reference<Duration.Duration>("efftui/ser
 
 const StartLockPoll = Duration.millis(150)
 
-export class StartLockHeld extends Schema.TaggedError<StartLockHeld>()("StartLock.Held", {
-  lock: Schema.String,
-  holderPid: Schema.Option(Pid)
-}) {
+export class StartLockHeld extends Schema.TaggedError<StartLockHeld, { readonly brand: unique symbol }>()(
+  "StartLock.Held",
+  {
+    lock: Schema.String,
+    holderPid: Schema.Option(Pid)
+  }
+) {
   override get message() {
     return `The start lock ${this.lock} is held by ${Option.match(this.holderPid, {
       onNone: () => "a starter that has not written its pid",
@@ -32,21 +35,27 @@ export class StartLockHeld extends Schema.TaggedError<StartLockHeld>()("StartLoc
   }
 }
 
-export class StartLockUnavailable extends Schema.TaggedError<StartLockUnavailable>()("StartLock.Unavailable", {
-  lock: Schema.String,
-  operation: Schema.Literals(["load", "open", "lock", "stat", "write"]),
-  detail: Schema.String,
-  errno: Schema.optional(Schema.Int),
-  cause: Schema.optional(Schema.Defect())
-}) {
+export class StartLockUnavailable extends Schema.TaggedError<StartLockUnavailable, { readonly brand: unique symbol }>()(
+  "StartLock.Unavailable",
+  {
+    lock: Schema.String,
+    operation: Schema.Literals(["load", "open", "lock", "stat", "write"]),
+    detail: Schema.String,
+    errno: Schema.optional(Schema.Int),
+    cause: Schema.optional(Schema.Defect())
+  }
+) {
   override get message() {
     return `The start lock ${this.lock} could not ${this.operation}: ${this.detail}`
   }
 }
 
-class StartLockChanged extends Schema.TaggedError<StartLockChanged>()("StartLock.Changed", {
-  lock: Schema.String
-}) {
+class StartLockChanged extends Schema.TaggedError<StartLockChanged, { readonly brand: unique symbol }>()(
+  "StartLock.Changed",
+  {
+    lock: Schema.String
+  }
+) {
   override get message() {
     return `The start lock ${this.lock} changed while taking it`
   }

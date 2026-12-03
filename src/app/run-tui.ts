@@ -8,14 +8,20 @@ import { mountApp } from "./mount.tsx"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import type { AppLayer } from "./runtime.ts"
 
-class RendererStartError extends Schema.TaggedError<RendererStartError>()("RendererStartError", {
-  message: Schema.String,
-  cause: Schema.Defect()
-}) {}
+class RendererStartError extends Schema.TaggedError<RendererStartError, { readonly brand: unique symbol }>()(
+  "RendererStartError",
+  {
+    message: Schema.String,
+    cause: Schema.Defect()
+  }
+) {}
 
-class RendererCloseError extends Schema.TaggedError<RendererCloseError>()("RendererCloseError", {
-  cause: Schema.Defect()
-}) {
+class RendererCloseError extends Schema.TaggedError<RendererCloseError, { readonly brand: unique symbol }>()(
+  "RendererCloseError",
+  {
+    cause: Schema.Defect()
+  }
+) {
   override get message() {
     return "the terminal renderer did not close"
   }

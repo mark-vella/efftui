@@ -127,10 +127,10 @@ export type RemoteConnection = Data.TaggedEnum<{
 
 export const RemoteConnection = Data.taggedEnum<RemoteConnection>()
 
-export class RemoteSessionUnavailable extends Schema.TaggedError<RemoteSessionUnavailable>()(
-  "Remote.SessionUnavailable",
-  { apiUrl: Schema.String, timeout: Schema.Duration }
-) {
+export class RemoteSessionUnavailable extends Schema.TaggedError<
+  RemoteSessionUnavailable,
+  { readonly brand: unique symbol }
+>()("Remote.SessionUnavailable", { apiUrl: Schema.String, timeout: Schema.Duration }) {
   override get message() {
     return `Could not load the initial state from the session at ${this.apiUrl} within ${Duration.format(this.timeout)}. Try opening the TUI again`
   }
