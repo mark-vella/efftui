@@ -207,7 +207,7 @@ export default defineConfig({
       rules: { "react/forbid-elements": "off" }
     },
     {
-      // Tests and src/testing build BigInt and DateTime.makeUnsafe values from numbers and times they make, never from wire values, and src/testing is where AGENTS.md runs Effects (efftui/no-manual-effect-run-in-tests guards the test files).
+      // Tests and src/testing build BigInt and DateTime.makeUnsafe values from numbers and times they make, never from wire values, and AGENTS.md has tests run Effects through src/testing helpers (efftui/no-manual-effect-run-in-tests guards the test files).
       files: ["**/*.test.ts", "**/*.test.tsx", "**/src/testing/**"],
       rules: {
         "no-restricted-globals": "off",
