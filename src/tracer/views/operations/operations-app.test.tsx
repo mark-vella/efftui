@@ -5,7 +5,7 @@ import { Array, Duration, Effect, Layer, Ref } from "effect"
 import { appLayerOn } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
-import { frameShowing, noticeRow, press, startSession, statusRow } from "@efftui/testing/app-session.ts"
+import { frameShowing, noticeRow, press, pressEach, startSession, statusRow } from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
 import {
   failedBetween,
@@ -315,9 +315,7 @@ describe("the Tracer's Operations view", () => {
 
     const bySelf = sortLabel()
 
-    for (const _ of Array.range(1, 3)) {
-      await press(setup, "s")
-    }
+    await pressEach(setup, Array.replicate("s", 3))
 
     const byName = Array.take(dataRows(setup), 6)
 

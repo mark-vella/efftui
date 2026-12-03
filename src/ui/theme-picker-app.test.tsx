@@ -5,7 +5,15 @@ import { Array, Duration, Option } from "effect"
 
 import { appLayerWith } from "@efftui/app/runtime.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
-import { frameShowing, press, pressLeader, startSession, statusRow } from "@efftui/testing/app-session.ts"
+import {
+  frameShowing,
+  inOrder,
+  press,
+  pressEach,
+  pressLeader,
+  startSession,
+  statusRow
+} from "@efftui/testing/app-session.ts"
 import { builtInThemes } from "@efftui/theme/catalog.ts"
 import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 import { themeEntries } from "@efftui/theme/picker.ts"
@@ -20,12 +28,6 @@ const openPicker = async (setup: TestRendererSetup) => {
   await pressLeader(setup)
   await press(setup, "t")
   await frameShowing(setup, "╭─ Themes ")
-}
-
-const typeInto = async (setup: TestRendererSetup, text: string) => {
-  for (const character of text) {
-    await press(setup, character)
-  }
 }
 
 const hexColorsOf = (setup: TestRendererSetup, text: string) =>
@@ -74,18 +76,20 @@ describe("the theme picker", () => {
 
     await openPicker(setup)
 
-    const trail = []
+    const trail = await inOrder(
+      [
+        ["ARROW_DOWN", {}],
+        ["ARROW_DOWN", {}],
+        ["p", { ctrl: true }],
+        ["ARROW_UP", {}],
+        ["n", { ctrl: true }]
+      ] as const,
+      async ([key, modifiers]) => {
+        await press(setup, key, modifiers)
 
-    for (const [key, modifiers] of [
-      ["ARROW_DOWN", {}],
-      ["ARROW_DOWN", {}],
-      ["p", { ctrl: true }],
-      ["ARROW_UP", {}],
-      ["n", { ctrl: true }]
-    ] as const) {
-      await press(setup, key, modifiers)
-      trail.push(appBackground(setup))
-    }
+        return appBackground(setup)
+      }
+    )
 
     expect(trail).toEqual([
       backgroundOf("vantablack"),
@@ -101,15 +105,13 @@ describe("the theme picker", () => {
     const setup = await startTokyoNight()
 
     await openPicker(setup)
-    await typeInto(setup, "dark")
+    await pressEach(setup, "dark")
 
     expect(listedTitles(setup)).toEqual(["GitHub Dark", "VS Code Dark+"])
     expect(setup.captureCharFrame()).toContain("│ ▸ GitHub Dark ")
     expect(appBackground(setup)).toEqual(backgroundOf("github-dark"))
 
-    for (const _ of "dark") {
-      await press(setup, "BACKSPACE")
-    }
+    await pressEach(setup, Array.replicate("BACKSPACE", "dark".length))
 
     expect(appBackground(setup)).toEqual(backgroundOf("tokyo-night"))
     expect(setup.captureCharFrame()).toContain("│ ▸ Tokyo Night  current ")
@@ -120,7 +122,7 @@ describe("the theme picker", () => {
 
     await openPicker(setup)
     await press(setup, "ARROW_DOWN")
-    await typeInto(setup, "zzz")
+    await pressEach(setup, "zzz")
 
     expect(setup.captureCharFrame()).toContain("│   No themes match ")
     expect(listedTitles(setup)).toEqual([])
@@ -185,9 +187,7 @@ describe("the theme picker", () => {
     ])
     expect(statusRow(setup)).toContain("esc cancel  enter choose")
 
-    for (const _ of Array.range(1, 4)) {
-      await press(setup, "ARROW_DOWN")
-    }
+    await pressEach(setup, Array.replicate("ARROW_DOWN", 4))
 
     expect(setup.captureCharFrame()).toContain("│ ▸ Catppuccin ")
     expect(listedTitles(setup)).toHaveLength(17)

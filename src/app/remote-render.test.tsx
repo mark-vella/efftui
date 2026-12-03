@@ -11,7 +11,7 @@ import { ServerStatus } from "@efftui/devtools/domain.ts"
 import { frameViews } from "@efftui/metrics/frame.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { checkoutSession } from "@efftui/testing/debug-session.ts"
-import { closeSession, frameShowing, inScope, mountSession, press } from "@efftui/testing/app-session.ts"
+import { closeSession, frameShowing, inScope, mountSession, press, stepWhile } from "@efftui/testing/app-session.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import { attachToPausedSession, showFocused } from "@efftui/testing/populated-app.ts"
 import { InSession, remoteOverSession } from "@efftui/testing/remote-session.ts"
@@ -105,13 +105,11 @@ for (const size of [
       expect(Ref.getUnsafe(copies)).toContain(display)
       await press(setup, "TAB")
 
-      for (let step = 0; step < 70; step++) {
-        if (setup.captureCharFrame().includes("FULL VALUE AFTER THE AGENT LIMIT")) {
-          break
-        }
-
-        await press(setup, "j")
-      }
+      await stepWhile(
+        () => !setup.captureCharFrame().includes("FULL VALUE AFTER THE AGENT LIMIT"),
+        () => press(setup, "j"),
+        70
+      )
 
       expect(setup.captureCharFrame()).toContain("FULL VALUE AFTER THE AGENT LIMIT")
       console.log(`REMOTE CONTEXT FULL VALUE ${size.width}x${size.height}\n${setup.captureCharFrame()}`)

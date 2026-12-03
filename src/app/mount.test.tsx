@@ -54,11 +54,13 @@ import {
   closeScope,
   closeSession,
   exited,
+  inOrder,
   inScope,
   letTimePass,
   mountSession,
   pressInOneRead,
-  settledFrame
+  settledFrame,
+  stepWhile
 } from "@efftui/testing/app-session.ts"
 import { framedRows as framedPaneRows } from "@efftui/testing/frames.ts"
 import { attachedTo, debugThrough } from "@efftui/testing/debug-session.ts"
@@ -157,6 +159,12 @@ const press = async (
   await settle(setup)
 }
 
+const pressEach = (
+  setup: TestRendererSetup,
+  keys: Iterable<Key>,
+  modifiers: { readonly ctrl?: boolean; readonly shift?: boolean } = {}
+) => inOrder(keys, (key) => press(setup, key, modifiers))
+
 const pressLeader = (setup: TestRendererSetup) => press(setup, "x", { ctrl: true })
 
 const pressEscape = (setup: TestRendererSetup) => press(setup, "ESCAPE")
@@ -239,10 +247,10 @@ const connectAppsInTurn = async (
   port: number,
   names: ReadonlyArray<string>
 ) => {
-  for (const [index, name] of names.entries()) {
+  await inOrder(names, async (name, index) => {
     await connectApp(scope, port, name)
     await frameWhere(setup, () => new RegExp(` · ${index + 1} clients?( ·|$)`).test(appStatusRow(setup) ?? ""))
-  }
+  })
 }
 
 const failToStartOnHeldPort = async (width: number) => {
@@ -498,12 +506,14 @@ describe("app shell", () => {
 
     await press(setup, "[")
 
-    const trail = [sectionShown(setup)]
+    const trail = [
+      sectionShown(setup),
+      ...(await inOrder(Array.range(1, 7), async () => {
+        await press(setup, "]")
 
-    for (const _ of Array.range(1, 7)) {
-      await press(setup, "]")
-      trail.push(`${sectionShown(setup)}: ${titleRow(setup)?.split("─")[1]?.trim()}`)
-    }
+        return `${sectionShown(setup)}: ${titleRow(setup)?.split("─")[1]?.trim()}`
+      }))
+    ]
 
     expect(trail).toEqual([
       "Breakpoints",
@@ -522,12 +532,14 @@ describe("app shell", () => {
 
     await press(setup, "]")
 
-    const trail = [viewShown(setup)]
+    const trail = [
+      viewShown(setup),
+      ...(await inOrder(Array.range(1, 5), async () => {
+        await press(setup, "v")
 
-    for (const _ of Array.range(1, 5)) {
-      await press(setup, "v")
-      trail.push(viewShown(setup))
-    }
+        return viewShown(setup)
+      }))
+    ]
 
     await press(setup, "v", { shift: true })
 
@@ -999,9 +1011,7 @@ describe("clients pane", () => {
 
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 3)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 3))
 
     expect(stackedDetailsRows(setup)).toEqual([
       `Status    failed to start on port ${port}`,
@@ -1064,9 +1074,7 @@ describe("clients pane", () => {
 
     await connectAppsInTurn(scope, setup, port, twelveApps)
 
-    for (const _ of Array.range(1, 11)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 11))
 
     const twelve = [appStatusRow(setup), statusRow(setup), stackedClientsRows(setup), stackedDetailsRows(setup)[0]]
 
@@ -1123,9 +1131,7 @@ describe("clients pane", () => {
 
       const background = colorsOfBackground(setup)
 
-      for (const [index, key] of open.entries()) {
-        await press(setup, key, { ctrl: index === 0 && overlay !== "help" })
-      }
+      await inOrder(open, (key, index) => press(setup, key, { ctrl: index === 0 && overlay !== "help" }))
 
       await press(setup, close)
       await press(setup, "j")
@@ -1516,9 +1522,7 @@ describe("clients pane", () => {
 
       await openSurface[surface](setup)
 
-      for (const key of keys) {
-        await press(setup, key)
-      }
+      await pressEach(setup, keys)
 
       expect([titleRow(setup), statusRow(setup)]).toEqual([expect.stringContaining(`┌─ ${paneTitleOf(view)} `), row])
     }
@@ -1777,9 +1781,7 @@ describe("tracer pane", () => {
 
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 30)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 30))
 
     expect([facts, Array.map(detailsRows(setup), (row) => row.replaceAll(/(\S) {2,}/g, "$1  "))]).toEqual([
       ["request", "OK · 3.50ms"],
@@ -1819,9 +1821,7 @@ describe("tracer pane", () => {
     await openTracer(setup)
     await frameWhere(setup, showing("root-40"))
 
-    for (const _ of Array.range(1, 25)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 25))
 
     await press(setup, "g")
     await press(setup, "o")
@@ -1899,9 +1899,7 @@ describe("tracer pane", () => {
 
     const before = [spanRows(setup).length, overflowRow(setup)]
 
-    for (const _ of Array.range(1, 25)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 25))
 
     expect([
       ...before,
@@ -1927,13 +1925,11 @@ describe("tracer pane", () => {
     await press(setup, "j")
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 30)) {
-      if (/http\.route +\/orders/.test(setup.captureCharFrame())) {
-        break
-      }
-
-      await press(setup, "j")
-    }
+    await stepWhile(
+      () => !/http\.route +\/orders/.test(setup.captureCharFrame()),
+      () => press(setup, "j"),
+      30
+    )
 
     await frameWhere(setup, (frame) => /http\.route +\/orders/.test(frame))
 
@@ -2198,9 +2194,7 @@ const spawnDebuggee = async (scope: Scope.Scope) => {
 const pressSequence = async (setup: TestRendererSetup, keys: ReadonlyArray<Key>) => {
   await pressLeader(setup)
 
-  for (const key of keys) {
-    await press(setup, key)
-  }
+  await pressEach(setup, keys)
 }
 
 const attachTo = async (setup: TestRendererSetup, url: string) => {
@@ -2522,9 +2516,7 @@ describe("debug surfaces", () => {
     await press(setup, "RETURN")
     await debuggeeFrameWhere(setup, showingRow('name  "demo.restock"'))
 
-    for (const _ of Array.range(1, 40)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 40))
 
     expect(frameRows(setup)[17]).toMatch(/^└─+┘$/)
     expect(frameRows(setup)[16]).toMatch(/^│rows \d+–\d+ of \d+ · ↑ \d+ above · selected \d+ +│$/)
@@ -3174,15 +3166,11 @@ describe("tracer waterfall view", () => {
     await press(setup, "+")
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 3)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 3))
 
     const chosen = [waterfall(setup)[0], isHighlighted(setup, "· auth"), isHighlighted(setup, "succeeded")]
 
-    for (const _ of Array.range(1, 3)) {
-      await press(setup, "v", { shift: true })
-    }
+    await pressEach(setup, Array.replicate("v", 3), { shift: true })
 
     await press(setup, "TAB", { shift: true })
     await press(setup, "j")
@@ -3191,9 +3179,7 @@ describe("tracer waterfall view", () => {
 
     const inTree = selectedSpan(setup)[0]
 
-    for (const _ of Array.range(1, 3)) {
-      await press(setup, "v")
-    }
+    await pressEach(setup, Array.replicate("v", 3))
 
     await frameWhere(setup, showing("┌─ Waterfall"))
     await press(setup, "TAB")
@@ -3260,15 +3246,11 @@ describe("tracer waterfall view", () => {
 
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 18)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 18))
 
     const identity = spaced(selectedSpan(setup))
 
-    for (const _ of Array.range(1, 30)) {
-      await press(setup, "k")
-    }
+    await pressEach(setup, Array.replicate("k", 30))
 
     expect([waterfallTitle(setup), selectedSummary, identity, spaced(selectedSpan(setup))[0]]).toEqual([
       "Waterfall · checkout · trace-1",
@@ -3343,9 +3325,7 @@ describe("tracer waterfall view", () => {
     await press(setup, "j")
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 30)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 30))
 
     expect(Array.filter(spaced(selectedSpan(setup)), (row) => row.includes("plain"))).toEqual(["evil [41mRED…  plain"])
   })

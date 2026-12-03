@@ -5,7 +5,17 @@ import { Array, Effect, FileSystem, Option } from "effect"
 import { act } from "react"
 
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { colorsOf, frameShowing, nextFrame, press, pressInOneRead, pressLeader, startSession } from "./app-session.ts"
+import {
+  colorsOf,
+  frameShowing,
+  inOrder,
+  nextFrame,
+  press,
+  pressEach,
+  pressInOneRead,
+  pressLeader,
+  startSession
+} from "./app-session.ts"
 import type { Key } from "./app-session.ts"
 import { censusApp, emptyCensusApp, freezeSystemTime, thawSystemTime } from "./census-app.ts"
 import { onDisk } from "./disk.ts"
@@ -146,9 +156,7 @@ const notice = (name: string, run: Act, text: string): Step => ({
 const keys =
   (...pressed: ReadonlyArray<Key>): Act =>
   async (setup) => {
-    for (const key of pressed) {
-      await press(setup, key)
-    }
+    await pressEach(setup, pressed)
   }
 
 const shifted =
@@ -344,7 +352,7 @@ describe.skipIf(Option.isNone(censusDirectory))("frame census", () => {
         const directory = `${Option.getOrElse(censusDirectory, () => "")}/${width}x${height}`
         const setup = await startSession(session.layer, { width, height })
 
-        for (const [index, { name, run, outcome, expires }] of session.walk.entries()) {
+        await inOrder(session.walk, async ({ name, run, outcome, expires }, index) => {
           const reached = outcome(setup)
 
           await run(setup)
@@ -357,7 +365,7 @@ describe.skipIf(Option.isNone(censusDirectory))("frame census", () => {
           if (Option.isSome(expires)) {
             await frameWithout(setup, expires.value)
           }
-        }
+        })
       }, 120_000)
     }
   }

@@ -13,6 +13,7 @@ import {
   frameShowing,
   noticeRow,
   press,
+  pressEach,
   pressInOneRead,
   pressLeader,
   startSession,
@@ -112,9 +113,7 @@ describe("copy, reveal and export from the app", () => {
     await openTracer(setup)
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 17)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 17))
 
     await press(setup, "y")
 
@@ -295,9 +294,7 @@ describe("copy, reveal and export from the app", () => {
     await frameShowing(setup, "long")
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 12)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 12))
 
     await press(setup, "y")
 
