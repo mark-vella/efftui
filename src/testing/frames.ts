@@ -7,8 +7,8 @@ const isPadded = (rows: ReadonlyArray<string>) => Array.every(rows, (row) => row
 
 const withoutPadding = (rows: ReadonlyArray<string>) => (isPadded(rows) ? Array.map(rows, (row) => row.slice(1)) : rows)
 
-export const framedRows = (setup: TestRendererSetup, title: string): ReadonlyArray<string> => {
-  const rows = setup.captureCharFrame().split("\n")
+export const framedRowsIn = (frame: string, title: string): ReadonlyArray<string> => {
+  const rows = frame.split("\n")
 
   return Option.match(
     Array.findFirstIndex(rows, (row) => row.includes(`─ ${title} ─`)),
@@ -30,3 +30,5 @@ export const framedRows = (setup: TestRendererSetup, title: string): ReadonlyArr
     }
   )
 }
+
+export const framedRows = (setup: TestRendererSetup, title: string) => framedRowsIn(setup.captureCharFrame(), title)

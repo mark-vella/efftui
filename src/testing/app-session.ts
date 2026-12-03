@@ -4,7 +4,7 @@ import { createTestRenderer } from "@opentui/core/testing"
 import type { TestRendererSetup } from "@opentui/core/testing"
 import { waitFor } from "@xstate/effect"
 import type { EffectActor } from "@xstate/effect"
-import { Clock, Duration, Effect, Exit, Scope } from "effect"
+import { Clock, Data, Duration, Effect, Exit, Schedule, Scope } from "effect"
 import { act } from "react"
 
 import type { appMachine } from "@efftui/app/machine.ts"
@@ -36,20 +36,27 @@ export const inScope = <A, E>(scope: Scope.Scope, effect: Effect.Effect<A, E, Sc
 export const exited = (actor: EffectActor<typeof appMachine>) =>
   Effect.runPromise(waitFor(actor, (snapshot) => snapshot.status === "done"))
 
-/** The current frame, read once no frame is rendering. A frame that starts before the read is waited out too. */
-export const settledFrame = async (setup: TestRendererSetup): Promise<string> => {
-  await act(() => setup.renderer.idle())
-
-  try {
-    return setup.captureCharFrame()
-  } catch (error) {
-    if (error instanceof NativeError && error.status === NativeStatus.OutputBusy) {
-      return settledFrame(setup)
-    }
-
-    throw error
+class OutputBusy extends Data.TaggedError("AppSession.OutputBusy") {
+  override get message() {
+    return "the frame's output is still being delivered"
   }
 }
+
+const settled = <A>(setup: TestRendererSetup, capture: () => A) =>
+  Effect.promise(() => act(() => setup.renderer.idle())).pipe(
+    Effect.andThen(Effect.sync(capture)),
+    Effect.catchDefect((defect) =>
+      defect instanceof NativeError && defect.status === NativeStatus.OutputBusy ? new OutputBusy() : Effect.die(defect)
+    ),
+    Effect.retry(Schedule.forever),
+    Effect.runPromise
+  )
+
+/** The current frame, read once no frame is rendering. A frame that starts before the read is waited out too. */
+export const settledFrame = (setup: TestRendererSetup) => settled(setup, () => setup.captureCharFrame())
+
+/** The current frame's styled spans, read as `settledFrame` reads its text. */
+export const settledSpans = (setup: TestRendererSetup) => settled(setup, () => setup.captureSpans())
 
 /** Lets 5 ms pass, renders once and returns the frame. */
 export const nextFrame = async (setup: TestRendererSetup) => {
@@ -174,16 +181,15 @@ export const pressInOneRead = async (setup: TestRendererSetup, keys: string) => 
 export const inOrder = <A, B>(items: Iterable<A>, step: (item: A, index: number) => Promise<B>) =>
   Effect.forEach(items, (item, index) => Effect.promise(() => step(item, index))).pipe(Effect.runPromise)
 
-export const stepWhile = <A>(more: () => boolean, step: () => Promise<A>, maxSteps = Infinity) => {
-  let taken = 0
-
-  return Effect.whileLoop({
-    while: () => taken < maxSteps && more(),
-    body: () => Effect.promise(step),
-    step: () => {
-      taken += 1
-    }
-  }).pipe(Effect.runPromise)
+export const stepWhile = async <A>(
+  more: () => boolean | Promise<boolean>,
+  step: () => Promise<A>,
+  maxSteps = Infinity
+): Promise<void> => {
+  if (maxSteps > 0 && (await more())) {
+    await step()
+    await stepWhile(more, step, maxSteps - 1)
+  }
 }
 
 export const pressEach = async (

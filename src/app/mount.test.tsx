@@ -60,9 +60,10 @@ import {
   mountSession,
   pressInOneRead,
   settledFrame,
+  settledSpans,
   stepWhile
 } from "@efftui/testing/app-session.ts"
-import { framedRows as framedPaneRows } from "@efftui/testing/frames.ts"
+import { framedRowsIn } from "@efftui/testing/frames.ts"
 import { attachedTo, debugThrough } from "@efftui/testing/debug-session.ts"
 import { pickFreePort } from "@efftui/testing/free-port.ts"
 import { sendRawSpans } from "@efftui/testing/raw-client.ts"
@@ -169,33 +170,38 @@ const pressLeader = (setup: TestRendererSetup) => press(setup, "x", { ctrl: true
 
 const pressEscape = (setup: TestRendererSetup) => press(setup, "ESCAPE")
 
-const frameRows = (setup: TestRendererSetup) => setup.captureCharFrame().split("\n")
+const framedPaneRows = async (setup: TestRendererSetup, title: string) => framedRowsIn(await settledFrame(setup), title)
+
+const frameRows = async (setup: TestRendererSetup) => (await settledFrame(setup)).split("\n")
 
 const headerRows = 4
 
-const titleRow = (setup: TestRendererSetup) => frameRows(setup)[headerRows]
+const titleRow = async (setup: TestRendererSetup) => (await frameRows(setup))[headerRows]
 
 const paneContent = (row: string) =>
   Option.liftPredicate(row, (candidate) => candidate.startsWith("│")).pipe(
     Option.map((inside) => (inside.split("││")[0] ?? "").slice(2).replace(/\s*│?$/, ""))
   )
 
-const statusRow = (setup: TestRendererSetup) => setup.captureCharFrame().trimEnd().split("\n").at(-1)
+const statusRow = async (setup: TestRendererSetup) => (await settledFrame(setup)).trimEnd().split("\n").at(-1)
 
-const appStatusRow = (setup: TestRendererSetup) => setup.captureCharFrame().split("\n")[0]?.trimEnd()
+const appStatusRowIn = (frame: string) => frame.split("\n")[0]?.trimEnd()
 
-const noticeRow = (setup: TestRendererSetup) => setup.captureCharFrame().trimEnd().split("\n").at(-2)?.trimEnd()
+const appStatusRow = async (setup: TestRendererSetup) => appStatusRowIn(await settledFrame(setup))
+
+const noticeRow = async (setup: TestRendererSetup) =>
+  (await settledFrame(setup)).trimEnd().split("\n").at(-2)?.trimEnd()
 
 const showing = (text: string) => (frame: string) => frame.includes(text)
 
 const listeningPort = async (setup: TestRendererSetup) => {
   await frameWhere(setup, showing("server listening on :"))
 
-  return Number(/server listening on :(\d+)/.exec(appStatusRow(setup) ?? "")?.[1])
+  return Number(/server listening on :(\d+)/.exec((await appStatusRow(setup)) ?? "")?.[1])
 }
 
-const paneRow = (setup: TestRendererSetup, text: string) =>
-  Array.findFirst(Array.getSomes(frameRows(setup).map(paneContent)), (content) => content.includes(text))
+const paneRow = async (setup: TestRendererSetup, text: string) =>
+  Array.findFirst(Array.getSomes((await frameRows(setup)).map(paneContent)), (content) => content.includes(text))
 
 const connectApp = (scope: Scope.Scope, port: number, name: string, program: Effect.Effect<void> = demo) =>
   inScope(
@@ -225,11 +231,11 @@ const closeCodeOf = (error: Socket.SocketError) =>
 const startServerFromPane = async (setup: TestRendererSetup) => {
   await press(setup, "s")
 
-  return listeningPort(setup)
+  return await listeningPort(setup)
 }
 
-const framedRows = (setup: TestRendererSetup, title: string) => {
-  const rows = frameRows(setup)
+const framedRows = async (setup: TestRendererSetup, title: string) => {
+  const rows = await frameRows(setup)
   const top = rows.findIndex((row) => row.startsWith(`┌─ ${title} `))
 
   return Array.takeWhile(rows.slice(top + 1), (row) => row.startsWith("│")).map((row) =>
@@ -249,7 +255,7 @@ const connectAppsInTurn = async (
 ) => {
   await inOrder(names, async (name, index) => {
     await connectApp(scope, port, name)
-    await frameWhere(setup, () => new RegExp(` · ${index + 1} clients?( ·|$)`).test(appStatusRow(setup) ?? ""))
+    await frameWhere(setup, (frame) => new RegExp(` · ${index + 1} clients?( ·|$)`).test(appStatusRowIn(frame) ?? ""))
   })
 }
 
@@ -383,16 +389,17 @@ const withLongTraceId: AppLayer = withSpans(checkoutIn(longTraceId)).pipe(
   Layer.provideMerge(wallClockAt(checkoutStart + 4_000_000n))
 )
 
-const paneRows = (setup: TestRendererSetup) => Array.getSomes(frameRows(setup).map(paneContent))
+const paneRows = async (setup: TestRendererSetup) => Array.getSomes((await frameRows(setup)).map(paneContent))
 
-const detailsRows = (setup: TestRendererSetup) =>
+const detailsRows = async (setup: TestRendererSetup) =>
   Array.getSomes(
-    frameRows(setup).map((row) =>
+    (await frameRows(setup)).map((row) =>
       Option.fromNullishOr(/││ (.*?) *│$/.exec(row)?.[1]).pipe(Option.map((inside) => inside.trimEnd()))
     )
   )
 
-const colorsOfBackground = (setup: TestRendererSetup) => setup.captureSpans().lines[3]?.spans[0]?.bg.toInts()
+const colorsOfBackground = async (setup: TestRendererSetup) =>
+  (await settledSpans(setup)).lines[3]?.spans[0]?.bg.toInts()
 
 const treeRows = paneRows
 
@@ -407,15 +414,15 @@ const paneTitleOf = (view: string) =>
     Match.orElse(() => view)
   )
 
-const spanRows = (setup: TestRendererSetup) =>
+const spanRows = async (setup: TestRendererSetup) =>
   Array.map(
-    Array.filter(treeRows(setup), (row) => /^ *[▸▾·] /.test(row)),
+    Array.filter(await treeRows(setup), (row) => /^ *[▸▾·] /.test(row)),
     (row) => row.replaceAll(/(\S) {2,}/g, "$1  ").trimEnd()
   )
 
-const overflowRow = (setup: TestRendererSetup) =>
+const overflowRow = async (setup: TestRendererSetup) =>
   Option.getOrElse(
-    Array.findFirst(treeRows(setup), (row) => row.startsWith("rows ")),
+    Array.findFirst(await treeRows(setup), (row) => row.startsWith("rows ")),
     () => ""
   )
 
@@ -446,26 +453,25 @@ const numberedRoots = (count: number) =>
 
 const selectedBackground: Rgba = [40, 52, 87, 255]
 
-const isHighlighted = (setup: TestRendererSetup, text: string) =>
-  setup
-    .captureSpans()
-    .lines.flatMap((line) => line.spans)
+const isHighlighted = async (setup: TestRendererSetup, text: string) =>
+  (await settledSpans(setup)).lines
+    .flatMap((line) => line.spans)
     .some((textSpan) => textSpan.text.includes(text) && Equal.equals(textSpan.bg.toInts(), selectedBackground))
 
-const paneBorderColors = (setup: TestRendererSetup) =>
-  (setup.captureSpans().lines[headerRows]?.spans ?? [])
+const paneBorderColors = async (setup: TestRendererSetup) =>
+  ((await settledSpans(setup)).lines[headerRows]?.spans ?? [])
     .filter((textSpan) => textSpan.text.startsWith("┌"))
     .map((textSpan) => textSpan.fg.toInts())
 
-const highlightedOn = (setup: TestRendererSetup, row: number) =>
-  (setup.captureSpans().lines[row]?.spans ?? [])
+const highlightedOn = async (setup: TestRendererSetup, row: number) =>
+  ((await settledSpans(setup)).lines[row]?.spans ?? [])
     .filter((textSpan) => Equal.equals(textSpan.bg.toInts(), selectedBackground) && textSpan.text.trim() !== "")
     .map((textSpan) => textSpan.text.trim())
 
-const sectionShown = (setup: TestRendererSetup) => highlightedOn(setup, 1).join(" ")
+const sectionShown = async (setup: TestRendererSetup) => (await highlightedOn(setup, 1)).join(" ")
 
-const viewShown = (setup: TestRendererSetup) =>
-  (setup.captureSpans().lines[2]?.spans ?? [])
+const viewShown = async (setup: TestRendererSetup) =>
+  ((await settledSpans(setup)).lines[2]?.spans ?? [])
     .filter((textSpan) => (textSpan.attributes & TextAttributes.UNDERLINE) !== 0)
     .map((textSpan) => textSpan.text.trim())
     .join(" ")
@@ -473,8 +479,8 @@ const viewShown = (setup: TestRendererSetup) =>
 describe("app shell", () => {
   test("first frame shows the seven sections with Clients highlighted, no sidebar, the stopped server, and key hints", async () => {
     const { setup } = await startApp()
-    const frame = setup.captureCharFrame()
-    const rows = frameRows(setup)
+    const frame = await settledFrame(setup)
+    const rows = await frameRows(setup)
 
     expect(rows.slice(0, 4).map((row) => row.trimEnd())).toEqual([
       " efftui  server stopped",
@@ -484,13 +490,13 @@ describe("app shell", () => {
       expect.stringMatching(/^ {3}List +only view$/),
       ""
     ])
-    expect(sectionShown(setup)).toBe("Clients")
+    expect(await sectionShown(setup)).toBe("Clients")
     expect(frame).not.toContain("Surfaces")
     expect(frame).not.toContain("Effect Tracer")
-    expect(titleRow(setup)).toMatch(/^┌─ Clients ─+┐┌─ Selected client ─+┐$/)
+    expect(await titleRow(setup)).toMatch(/^┌─ Clients ─+┐┌─ Selected client ─+┐$/)
     expect(frame).toContain("│ Server stopped ")
     expect(frame).toContain("│ Start it with ctrl+x s s ")
-    expect(statusRow(setup)).toBe(
+    expect(await statusRow(setup)).toBe(
       " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy  o location  tab/shift+tab pane  [/] section"
     )
   })
@@ -498,7 +504,9 @@ describe("app shell", () => {
   test("an 80 column status line keeps quit, help and the leader and drops whole hints that do not fit", async () => {
     const { setup } = await startApp(80)
 
-    expect(statusRow(setup)).toBe(" q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy")
+    expect(await statusRow(setup)).toBe(
+      " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy"
+    )
   })
 
   test("[ from Clients wraps to Breakpoints, and ] walks all seven sections back to Clients", async () => {
@@ -507,11 +515,11 @@ describe("app shell", () => {
     await press(setup, "[")
 
     const trail = [
-      sectionShown(setup),
+      await sectionShown(setup),
       ...(await inOrder(Array.range(1, 7), async () => {
         await press(setup, "]")
 
-        return `${sectionShown(setup)}: ${titleRow(setup)?.split("─")[1]?.trim()}`
+        return `${await sectionShown(setup)}: ${(await titleRow(setup))?.split("─")[1]?.trim()}`
       }))
     ]
 
@@ -533,17 +541,17 @@ describe("app shell", () => {
     await press(setup, "]")
 
     const trail = [
-      viewShown(setup),
+      await viewShown(setup),
       ...(await inOrder(Array.range(1, 5), async () => {
         await press(setup, "v")
 
-        return viewShown(setup)
+        return await viewShown(setup)
       }))
     ]
 
     await press(setup, "v", { shift: true })
 
-    expect([...trail, viewShown(setup), frameRows(setup)[2]?.trimEnd().split(" ").at(-1)]).toEqual([
+    expect([...trail, await viewShown(setup), (await frameRows(setup))[2]?.trimEnd().split(" ").at(-1)]).toEqual([
       "Tree",
       "Operations",
       "Heatmap",
@@ -564,11 +572,11 @@ describe("app shell", () => {
     await press(setup, "v")
     await press(setup, "[")
 
-    const tracer = titleRow(setup)
+    const tracer = await titleRow(setup)
 
     await press(setup, "]")
 
-    expect([tracer, titleRow(setup)]).toEqual([
+    expect([tracer, await titleRow(setup)]).toEqual([
       expect.stringMatching(/^┌─ Flame · all traces ─/),
       expect.stringMatching(/^┌─ Metrics · sparkline per series ─/)
     ])
@@ -581,7 +589,7 @@ describe("app shell", () => {
     await press(setup, "p")
     await press(setup, "e")
 
-    expect([titleRow(setup), sectionShown(setup), viewShown(setup)]).toEqual([
+    expect([await titleRow(setup), await sectionShown(setup), await viewShown(setup)]).toEqual([
       expect.stringMatching(/^┌─ Waterfall · all traces ─/),
       "Tracer",
       "Waterfall"
@@ -591,12 +599,12 @@ describe("app shell", () => {
   test("tab moves the accent border from the client list to the selected client's details, and shift+tab moves it back", async () => {
     const { setup } = await startApp()
 
-    const borders = [paneBorderColors(setup)]
+    const borders = [await paneBorderColors(setup)]
 
     await press(setup, "TAB")
-    borders.push(paneBorderColors(setup))
+    borders.push(await paneBorderColors(setup))
     await press(setup, "TAB", { shift: true })
-    borders.push(paneBorderColors(setup))
+    borders.push(await paneBorderColors(setup))
 
     expect(borders).toEqual([
       [activeBorder, idleBorder],
@@ -612,20 +620,20 @@ describe("app shell", () => {
     await press(setup, "]")
     await press(setup, "]")
 
-    const onMain = paneBorderColors(setup)
+    const onMain = await paneBorderColors(setup)
 
     await press(setup, "TAB")
 
-    const onDetails = paneBorderColors(setup)
+    const onDetails = await paneBorderColors(setup)
 
     await press(setup, "TAB", { shift: true })
 
-    expect([onMain, onDetails, paneBorderColors(setup)]).toEqual([
+    expect([onMain, onDetails, await paneBorderColors(setup)]).toEqual([
       [activeBorder, idleBorder],
       [idleBorder, activeBorder],
       [activeBorder, idleBorder]
     ])
-    expect(titleRow(setup)).toContain("┌─ Selected service ─")
+    expect(await titleRow(setup)).toContain("┌─ Selected service ─")
   })
 
   test("q ends the app actor", async () => {
@@ -651,12 +659,12 @@ describe("leader menu", () => {
 
     await pressLeader(setup)
 
-    const frame = setup.captureCharFrame()
+    const frame = await settledFrame(setup)
 
     expect(frame).toContain("╭─ ctrl+x ─")
     expect(frame).toContain("│ p  +Sections ")
     expect(frame).toContain("│ s  +Server ")
-    expect(statusRow(setup)).toBe(" ctrl+x …")
+    expect(await statusRow(setup)).toBe(" ctrl+x …")
   })
 
   test("ctrl+x p lists every section under its key, and e for the Tracer's Waterfall", async () => {
@@ -665,7 +673,7 @@ describe("leader menu", () => {
     await pressLeader(setup)
     await press(setup, "p")
 
-    const frame = setup.captureCharFrame()
+    const frame = await settledFrame(setup)
 
     expect(frame).toContain("╭─ ctrl+x p ─")
     expect(frame).toContain("│ c  Clients ")
@@ -684,7 +692,7 @@ describe("leader menu", () => {
     await pressLeader(setup)
     await press(setup, "s")
 
-    const frame = setup.captureCharFrame()
+    const frame = await settledFrame(setup)
 
     expect(frame).toContain("│ s  Start the DevTools server ")
     expect(frame).toContain("│ x  Stop the DevTools server ")
@@ -697,25 +705,25 @@ describe("leader menu", () => {
     await press(setup, "p")
     await press(setup, "m")
 
-    const frame = setup.captureCharFrame()
+    const frame = await settledFrame(setup)
 
-    expect(titleRow(setup)).toContain("┌─ Metrics · Tree ─")
-    expect(sectionShown(setup)).toBe("Metrics")
+    expect(await titleRow(setup)).toContain("┌─ Metrics · Tree ─")
+    expect(await sectionShown(setup)).toBe("Metrics")
     expect(frame).not.toContain("╭─ ctrl+x")
-    expect(statusRow(setup)).toBe(
+    expect(await statusRow(setup)).toBe(
       " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r clear and pause  p resume  +/- interval  y copy  o location"
     )
   })
 
   test("esc after ctrl+x closes the menu and leaves the screen as it was", async () => {
     const { setup } = await startApp()
-    const before = setup.captureCharFrame()
+    const before = await settledFrame(setup)
 
     await pressLeader(setup)
     await pressEscape(setup)
 
-    expect(setup.captureCharFrame()).toBe(before)
-    expect(setup.captureCharFrame()).not.toContain("+Sections")
+    expect(await settledFrame(setup)).toBe(before)
+    expect(await settledFrame(setup)).not.toContain("+Sections")
   })
 
   test("ctrl+c quits while the leader menu is open", async () => {
@@ -734,8 +742,8 @@ describe("leader menu", () => {
     await press(setup, "p")
     await press(setup, "BACKSPACE")
 
-    expect(setup.captureCharFrame()).toContain("│ p  +Sections ")
-    expect(statusRow(setup)).toBe(" ctrl+x …")
+    expect(await settledFrame(setup)).toContain("│ p  +Sections ")
+    expect(await statusRow(setup)).toBe(" ctrl+x …")
   })
 })
 
@@ -745,7 +753,7 @@ describe("help panel", () => {
 
     await press(setup, "?")
 
-    const frame = setup.captureCharFrame()
+    const frame = await settledFrame(setup)
 
     expect(frame).toContain("╭─ Help ─")
     expect(frame).toContain("│ General ")
@@ -757,7 +765,7 @@ describe("help panel", () => {
     expect(frame).toContain("│ Navigation ")
     expect(frame).toContain("│ tab           Next pane ")
     expect(frame).toContain("│ j, down       Scroll the details down ")
-    expect(statusRow(setup)).toBe(" esc close  ? help  j/k scroll")
+    expect(await statusRow(setup)).toBe(" esc close  ? help  j/k scroll")
   })
 
   test("j scrolls the help panel down instead of moving the client cursor", async () => {
@@ -765,11 +773,11 @@ describe("help panel", () => {
 
     await press(setup, "?")
 
-    expect(setup.captureCharFrame()).not.toContain("│ ctrl+x p f    Fibers ")
+    expect(await settledFrame(setup)).not.toContain("│ ctrl+x p f    Fibers ")
 
     await press(setup, "j")
 
-    const frame = setup.captureCharFrame()
+    const frame = await settledFrame(setup)
 
     expect(frame).toContain("╭─ Help ─")
     expect(frame).not.toContain("│ General ")
@@ -777,8 +785,8 @@ describe("help panel", () => {
 
     await pressEscape(setup)
 
-    expect(sectionShown(setup)).toBe("Clients")
-    expect(titleRow(setup)).toContain("┌─ Clients ─")
+    expect(await sectionShown(setup)).toBe("Clients")
+    expect(await titleRow(setup)).toContain("┌─ Clients ─")
   })
 
   test("end scrolls help to its last row and home back to its first", async () => {
@@ -787,7 +795,7 @@ describe("help panel", () => {
     await press(setup, "?")
     await press(setup, "END")
 
-    const frame = setup.captureCharFrame()
+    const frame = await settledFrame(setup)
 
     expect(frame).toContain("│ Themes ")
     expect(frame).toContain("│ ctrl+x t      Choose a theme ")
@@ -800,7 +808,7 @@ describe("help panel", () => {
 
     await press(setup, "HOME")
 
-    expect(setup.captureCharFrame()).toContain("│ General ")
+    expect(await settledFrame(setup)).toContain("│ General ")
   })
 
   test("on a tall terminal the help panel is as tall as its rows and centred", async () => {
@@ -810,7 +818,7 @@ describe("help panel", () => {
     // The scrollbox measures its content one frame after it mounts.
     await setup.renderOnce()
 
-    const rows = frameRows(setup)
+    const rows = await frameRows(setup)
     const top = rows.findIndex((row) => row.includes("╭─ Help ─"))
     const lastRow = rows.findIndex((row) => row.includes("│ esc           Close help "))
 
@@ -829,7 +837,7 @@ describe("help panel", () => {
     await press(setup, "?")
     await setup.renderOnce()
 
-    const rows = frameRows(setup).filter((row) => /│ (0|t|enter) +(Waterfall|Flame):/.test(row))
+    const rows = (await frameRows(setup)).filter((row) => /│ (0|t|enter) +(Waterfall|Flame):/.test(row))
 
     expect(rows).toEqual([
       expect.stringContaining("│ 0             Waterfall: fit the whole trace "),
@@ -848,7 +856,7 @@ describe("help panel", () => {
     await press(setup, "q")
 
     expect(actor.getSnapshot().status).toBe("active")
-    expect(setup.captureCharFrame()).toContain("╭─ Help ─")
+    expect(await settledFrame(setup)).toContain("╭─ Help ─")
   })
 
   test("esc closes help and base keys work again", async () => {
@@ -857,11 +865,11 @@ describe("help panel", () => {
     await press(setup, "?")
     await pressEscape(setup)
 
-    expect(setup.captureCharFrame()).not.toContain("╭─ Help ─")
+    expect(await settledFrame(setup)).not.toContain("╭─ Help ─")
 
     await press(setup, "]")
 
-    expect(titleRow(setup)).toContain("┌─ Tree · newest first ─")
+    expect(await titleRow(setup)).toContain("┌─ Tree · newest first ─")
   })
 
   test("? closes help again", async () => {
@@ -870,7 +878,7 @@ describe("help panel", () => {
     await press(setup, "?")
     await press(setup, "?")
 
-    expect(setup.captureCharFrame()).not.toContain("╭─ Help ─")
+    expect(await settledFrame(setup)).not.toContain("╭─ Help ─")
   })
 
   test("ctrl+c quits from help", async () => {
@@ -887,10 +895,10 @@ describe("clients pane", () => {
   test("s with the Clients pane focused starts the server, and the pane explains how to connect an app", async () => {
     const { setup } = await startApp()
     const port = await startServerFromPane(setup)
-    const frame = setup.captureCharFrame()
+    const frame = await settledFrame(setup)
 
     expect(port).toBeGreaterThan(0)
-    expect(appStatusRow(setup)).toBe(` efftui  server listening on :${port} · 0 clients`)
+    expect(await appStatusRow(setup)).toBe(` efftui  server listening on :${port} · 0 clients`)
     expect(frame).toContain(`│ Server listening on port ${port} `)
     expect(frame).toContain("│ No clients connected. ")
     expect(frame).toContain("│ Start this TUI before your app: the DevTools client connects once, when its layer ")
@@ -905,16 +913,16 @@ describe("clients pane", () => {
     await connectApp(scope, port, "demo-app")
     await frameWhere(setup, showing("demo-app"))
 
-    expect(Option.getOrThrow(paneRow(setup, "demo-app"))).toMatch(/^▸ ● demo-app {2}#1 {2}connected \d+s ago$/)
-    expect(appStatusRow(setup)).toMatch(
+    expect(Option.getOrThrow(await paneRow(setup, "demo-app"))).toMatch(/^▸ ● demo-app {2}#1 {2}connected \d+s ago$/)
+    expect(await appStatusRow(setup)).toMatch(
       new RegExp(`^ efftui  demo-app · server listening on :${port} · 1 client( · \\d+ traces? · \\d+ spans?)?$`)
     )
-    expect(setup.captureCharFrame()).not.toContain("No clients connected.")
+    expect(await settledFrame(setup)).not.toContain("No clients connected.")
 
     await press(setup, "TAB")
 
-    expect(Option.getOrThrow(paneRow(setup, "demo-app"))).toMatch(/^▸ ● demo-app {2}#1 {2}connected \d+s ago$/)
-    expect(isHighlighted(setup, "#1  connected")).toBe(true)
+    expect(Option.getOrThrow(await paneRow(setup, "demo-app"))).toMatch(/^▸ ● demo-app {2}#1 {2}connected \d+s ago$/)
+    expect(await isHighlighted(setup, "#1  connected")).toBe(true)
   })
 
   test("the selected client's details show its identity, connection time and URL, and the log records the connection", async () => {
@@ -925,8 +933,10 @@ describe("clients pane", () => {
     await frameWhere(setup, showing("demo-app · #1 · active"))
 
     expect([
-      detailsRows(setup).slice(0, 6),
-      Array.filter(paneRows(setup), (row) => / {2}\d\d:\d\d:\d\d /.test(row)).map((row) => row.slice(11).trimEnd())
+      (await detailsRows(setup)).slice(0, 6),
+      Array.filter(await paneRows(setup), (row) => / {2}\d\d:\d\d:\d\d /.test(row)).map((row) =>
+        row.slice(11).trimEnd()
+      )
     ]).toEqual([
       [
         "demo-app · #1 · active",
@@ -955,19 +965,19 @@ describe("clients pane", () => {
     await press(setup, "j")
     await press(setup, "TAB")
 
-    const beforeScroll = detailsRows(setup)[0]
+    const beforeScroll = (await detailsRows(setup))[0]
 
     await press(setup, "j")
     await press(setup, "j")
 
-    const scrolled = detailsRows(setup)[0]
-    const cursorWhileDetails = paneRow(setup, "second")
+    const scrolled = (await detailsRows(setup))[0]
+    const cursorWhileDetails = await paneRow(setup, "second")
 
     await press(setup, "TAB", { shift: true })
     await press(setup, "RETURN")
     await frameWhere(setup, showing("▸ ● second "))
 
-    expect([beforeScroll, scrolled, cursorWhileDetails, isHighlighted(setup, "#2  connected")]).toEqual([
+    expect([beforeScroll, scrolled, cursorWhileDetails, await isHighlighted(setup, "#2  connected")]).toEqual([
       "second · #2",
       `URL       ws://localhost:${port}/?name=second`,
       Option.some(expect.stringMatching(/^▸ ○ second /)),
@@ -982,7 +992,7 @@ describe("clients pane", () => {
     await press(setup, "j")
     await press(setup, "j")
 
-    const beforeAnyClient = stackedDetailsRows(setup)
+    const beforeAnyClient = await stackedDetailsRows(setup)
 
     await press(setup, "TAB", { shift: true })
 
@@ -996,7 +1006,7 @@ describe("clients pane", () => {
     await press(setup, "j")
     await press(setup, "j")
 
-    expect([beforeAnyClient, stackedDetailsRows(setup)]).toEqual([
+    expect([beforeAnyClient, await stackedDetailsRows(setup)]).toEqual([
       ["Server", "Status    stopped", "Clients   0 connected"],
       ["Server", "Status    stopped", "Clients   0 connected"]
     ])
@@ -1005,7 +1015,7 @@ describe("clients pane", () => {
   test("at 80 x 24 after a failed start, tab and j scroll the details to the failure's reason", async () => {
     const { setup, port } = await failToStartOnHeldPort(80)
 
-    expect(setup.captureCharFrame()).toContain(
+    expect(await settledFrame(setup)).toContain(
       "The port is already in use. Free it before starting the listener again."
     )
 
@@ -1013,7 +1023,7 @@ describe("clients pane", () => {
 
     await pressEach(setup, Array.replicate("j", 3))
 
-    expect(stackedDetailsRows(setup)).toEqual([
+    expect(await stackedDetailsRows(setup)).toEqual([
       `Status    failed to start on port ${port}`,
       "Reason    The port is already in use...t before starting the listener again.",
       "Clients   0 connected"
@@ -1027,7 +1037,7 @@ describe("clients pane", () => {
     await connectApp(scope, port, "demo-app")
     await frameWhere(setup, showing("demo-app · #1 · active"))
 
-    expect(stackedDetailsRows(setup)).toEqual([
+    expect(await stackedDetailsRows(setup)).toEqual([
       "demo-app · #1 · active",
       expect.stringMatching(/^Connected \d\d:\d\d:\d\d · \d+s ago$/),
       `URL       ws://localhost:${port}/?name=demo-app`
@@ -1045,23 +1055,23 @@ describe("clients pane", () => {
     await press(setup, "j")
     await press(setup, "j")
 
-    const scrolled = stackedDetailsRows(setup)[0]
+    const scrolled = (await stackedDetailsRows(setup))[0]
 
     await press(setup, "TAB", { shift: true })
     await press(setup, "j")
     await press(setup, "k")
     await press(setup, "TAB")
 
-    const returned = stackedDetailsRows(setup)[0]
+    const returned = (await stackedDetailsRows(setup))[0]
 
     await press(setup, "j")
     await press(setup, "j")
     await press(setup, "TAB", { shift: true })
     await press(setup, "j")
     await closeScope(secondScope)
-    await frameWhere(setup, () => / · 1 client( ·|$)/.test(appStatusRow(setup) ?? ""))
+    await frameWhere(setup, (frame) => / · 1 client( ·|$)/.test(appStatusRowIn(frame) ?? ""))
 
-    expect([scrolled, returned, stackedDetailsRows(setup)[0]]).toEqual([
+    expect([scrolled, returned, (await stackedDetailsRows(setup))[0]]).toEqual([
       `URL       ws://localhost:${port}/?name=first`,
       "first · #1 · active",
       "first · #1 · active"
@@ -1076,7 +1086,12 @@ describe("clients pane", () => {
 
     await pressEach(setup, Array.replicate("j", 11))
 
-    const twelve = [appStatusRow(setup), statusRow(setup), stackedClientsRows(setup), stackedDetailsRows(setup)[0]]
+    const twelve = [
+      await appStatusRow(setup),
+      await statusRow(setup),
+      await stackedClientsRows(setup),
+      (await stackedDetailsRows(setup))[0]
+    ]
 
     await press(setup, "s")
     await frameWhere(setup, showing("server stopped"))
@@ -1087,7 +1102,7 @@ describe("clients pane", () => {
     await press(setup, "s")
     await frameWhere(setup, showing("server stopped"))
 
-    expect([...twelve, stackedClientsRows(setup).slice(2, 7)]).toEqual([
+    expect([...twelve, (await stackedClientsRows(setup)).slice(2, 7)]).toEqual([
       expect.stringMatching(
         new RegExp(`^ efftui  (app-1 · )?server listening on :${port} · 12 clients( · \\d+ traces? · \\d+ spans?)?$`)
       ),
@@ -1129,14 +1144,14 @@ describe("clients pane", () => {
       await frameWhere(setup, showing("checkout · #1 · active"))
       await press(setup, "TAB")
 
-      const background = colorsOfBackground(setup)
+      const background = await colorsOfBackground(setup)
 
       await inOrder(open, (key, index) => press(setup, key, { ctrl: index === 0 && overlay !== "help" }))
 
       await press(setup, close)
       await press(setup, "j")
 
-      expect([paneBorderColors(setup), detailsRows(setup)[0], colorsOfBackground(setup)]).toEqual([
+      expect([await paneBorderColors(setup), (await detailsRows(setup))[0], await colorsOfBackground(setup)]).toEqual([
         [idleBorder, activeBorder],
         expect.stringMatching(/^Connected \d\d:\d\d:\d\d · \d+s ago$/),
         background
@@ -1150,21 +1165,21 @@ describe("clients pane", () => {
     await frameWhere(setup, showing("checkout · #1 · active"))
     await press(setup, "TAB")
 
-    const configured = colorsOfBackground(setup)
+    const configured = await colorsOfBackground(setup)
 
     await pressLeader(setup)
     await press(setup, "t")
     await press(setup, "ARROW_DOWN")
 
-    const previewed = colorsOfBackground(setup)
+    const previewed = await colorsOfBackground(setup)
 
     await pressEscape(setup)
 
-    expect([Equal.equals(previewed, configured), colorsOfBackground(setup), paneBorderColors(setup)]).toEqual([
-      false,
-      configured,
-      [idleBorder, activeBorder]
-    ])
+    expect([
+      Equal.equals(previewed, configured),
+      await colorsOfBackground(setup),
+      await paneBorderColors(setup)
+    ]).toEqual([false, configured, [idleBorder, activeBorder]])
   })
 
   test("j moves the cursor to the next client and enter makes that client the active one", async () => {
@@ -1176,18 +1191,18 @@ describe("clients pane", () => {
     await connectApp(scope, port, "second")
     await frameWhere(setup, showing("second"))
 
-    expect(paneRow(setup, "first")).toEqual(Option.some(expect.stringMatching(/^▸ ● first /)))
-    expect(paneRow(setup, "second")).toEqual(Option.some(expect.stringMatching(/^ {2}○ second /)))
+    expect(await paneRow(setup, "first")).toEqual(Option.some(expect.stringMatching(/^▸ ● first /)))
+    expect(await paneRow(setup, "second")).toEqual(Option.some(expect.stringMatching(/^ {2}○ second /)))
 
     await press(setup, "j")
 
-    expect(paneRow(setup, "first")).toEqual(Option.some(expect.stringMatching(/^ {2}● first /)))
-    expect(paneRow(setup, "second")).toEqual(Option.some(expect.stringMatching(/^▸ ○ second /)))
+    expect(await paneRow(setup, "first")).toEqual(Option.some(expect.stringMatching(/^ {2}● first /)))
+    expect(await paneRow(setup, "second")).toEqual(Option.some(expect.stringMatching(/^▸ ○ second /)))
 
     await press(setup, "RETURN")
     await frameWhere(setup, showing("▸ ● second "))
 
-    expect(paneRow(setup, "first")).toEqual(Option.some(expect.stringMatching(/^ {2}○ first /)))
+    expect(await paneRow(setup, "first")).toEqual(Option.some(expect.stringMatching(/^ {2}○ first /)))
   })
 
   test("s while listening stops the server, which disconnects the apps", async () => {
@@ -1200,13 +1215,13 @@ describe("clients pane", () => {
     await press(setup, "s")
     await frameWhere(setup, showing("server stopped"))
 
-    const frame = setup.captureCharFrame()
+    const frame = await settledFrame(setup)
 
-    expect(appStatusRow(setup)).toBe(" efftui  server stopped · 1 trace · 1 span")
+    expect(await appStatusRow(setup)).toBe(" efftui  server stopped · 1 trace · 1 span")
     expect(frame).toContain("│ Server stopped ")
     expect(frame).not.toContain("● demo-app")
     expect(
-      Array.filter(paneRows(setup), (row) => row.includes("demo-app") || row.includes("server ")).map((row) =>
+      Array.filter(await paneRows(setup), (row) => row.includes("demo-app") || row.includes("server ")).map((row) =>
         row.slice(11)
       )
     ).toEqual([
@@ -1227,21 +1242,21 @@ describe("clients pane", () => {
 
     const port = await listeningPort(setup)
 
-    expect(appStatusRow(setup)).toBe(` efftui  server listening on :${port} · 0 clients`)
+    expect(await appStatusRow(setup)).toBe(` efftui  server listening on :${port} · 0 clients`)
 
     await pressLeader(setup)
     await press(setup, "s")
     await press(setup, "x")
     await frameWhere(setup, showing("server stopped"))
 
-    expect(appStatusRow(setup)).toBe(" efftui  server stopped")
+    expect(await appStatusRow(setup)).toBe(" efftui  server stopped")
   })
 
   test("a port already in use shows the failure and recovery in the pane, and the port in the header", async () => {
     const { setup, port } = await failToStartOnHeldPort(140)
-    const frame = setup.captureCharFrame()
+    const frame = await settledFrame(setup)
 
-    expect(appStatusRow(setup)).toBe(` efftui  server failed on :${port}`)
+    expect(await appStatusRow(setup)).toBe(` efftui  server failed on :${port}`)
     expect(frame).toContain(`│ Error starting server on port ${port} `)
     expect(frame).toContain("│ The port is already in use. Free it before starting the listener again. ")
     expect(frame).toContain("│ Start it with ctrl+x s s ")
@@ -1250,7 +1265,7 @@ describe("clients pane", () => {
   test("at 80 columns after a failed start the header names the port and the status line keeps quit, help and the leader", async () => {
     const { setup, port } = await failToStartOnHeldPort(80)
 
-    expect([appStatusRow(setup), statusRow(setup)]).toEqual([
+    expect([await appStatusRow(setup), await statusRow(setup)]).toEqual([
       ` efftui  server failed on :${port}`,
       " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy"
     ])
@@ -1398,7 +1413,7 @@ describe("clients pane", () => {
         await press(setup, "TAB")
       }
 
-      expect(statusRow(setup)).toBe(row)
+      expect(await statusRow(setup)).toBe(row)
     }
   )
 
@@ -1524,18 +1539,21 @@ describe("clients pane", () => {
 
       await pressEach(setup, keys)
 
-      expect([titleRow(setup), statusRow(setup)]).toEqual([expect.stringContaining(`┌─ ${paneTitleOf(view)} `), row])
+      expect([await titleRow(setup), await statusRow(setup)]).toEqual([
+        expect.stringContaining(`┌─ ${paneTitleOf(view)} `),
+        row
+      ])
     }
   )
 
   test("while the server is starting, the header and the pane say so with the port", async () => {
     const { setup } = await startApp(140, 24, serving(ServerStatus.Starting({ port: 34_437 })))
 
-    expect(appStatusRow(setup)).toBe(" efftui  server starting on :34437")
-    expect(statusRow(setup)).toBe(
+    expect(await appStatusRow(setup)).toBe(" efftui  server starting on :34437")
+    expect(await statusRow(setup)).toBe(
       " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy  o location  tab/shift+tab pane  [/] section"
     )
-    expect(setup.captureCharFrame()).toContain("│ Starting server on port 34437 ")
+    expect(await settledFrame(setup)).toContain("│ Starting server on port 34437 ")
   })
 
   test("a connected app's age counts up while it stays connected", async () => {
@@ -1553,9 +1571,9 @@ describe("clients pane", () => {
     await press(setup, "]")
     await press(setup, "s")
 
-    expect(titleRow(setup)).toContain("┌─ Tree · newest first ─")
-    expect(appStatusRow(setup)).toBe(" efftui  server stopped")
-    expect(statusRow(setup)).toBe(
+    expect(await titleRow(setup)).toContain("┌─ Tree · newest first ─")
+    expect(await appStatusRow(setup)).toBe(" efftui  server stopped")
+    expect(await statusRow(setup)).toBe(
       " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r reset  y copy  o location  tab/shift+tab pane  [/] section"
     )
   })
@@ -1634,26 +1652,26 @@ describe("tracer pane", () => {
     await openTracer(setup)
     await frameWhere(setup, (frame) => frame.includes("gone.job") && frame.includes("live.job"))
 
-    const whileConnected = spanRows(setup)
+    const whileConnected = await spanRows(setup)
 
     await closeScope(goneScope)
     await frameWhere(setup, showing("LAST SEEN"))
 
-    const durationOf = (name: string) =>
-      Option.getOrThrow(Array.findFirst(spanRows(setup), (row) => row.includes(name))).split("  ")[1]
+    const durationOf = async (name: string) =>
+      Option.getOrThrow(Array.findFirst(await spanRows(setup), (row) => row.includes(name))).split("  ")[1]
 
-    const frozen = [durationOf("gone.job"), durationOf("live.job")]
+    const frozen = [await durationOf("gone.job"), await durationOf("live.job")]
 
     await letTimePass("300 millis")
     await settle(setup)
 
-    const later = [durationOf("gone.job"), durationOf("live.job")]
-    const tree = spanRows(setup)
+    const later = [await durationOf("gone.job"), await durationOf("live.job")]
+    const tree = await spanRows(setup)
 
     await press(setup, "v")
 
-    const operations = Array.filter(treeRows(setup), (row) => row.includes(".job"))
-    const selectedOperation = detailsRows(setup)
+    const operations = Array.filter(await treeRows(setup), (row) => row.includes(".job"))
+    const selectedOperation = await detailsRows(setup)
 
     await press(setup, "v")
     await press(setup, "v")
@@ -1661,7 +1679,7 @@ describe("tracer pane", () => {
     await frameWhere(setup, showing("Waterfall · all traces"))
 
     const bars = Array.sort(
-      spaced(withoutBars(Array.filter(waterfall(setup), (row) => row.includes(".job")))),
+      spaced(withoutBars(Array.filter(await waterfall(setup), (row) => row.includes(".job")))),
       String.Order
     )
 
@@ -1688,7 +1706,9 @@ describe("tracer pane", () => {
       `· gone.job  ${frozen[0]}  LAST SEEN`,
       expect.stringMatching(/^· live\.job {2}\S+\+ {2}RUNNING$/)
     ])
-    expect(framedPaneRows(setup, "Selected path · aggregate").join("\n")).toContain("1 running · 1 last seen running")
+    expect((await framedPaneRows(setup, "Selected path · aggregate")).join("\n")).toContain(
+      "1 running · 1 last seen running"
+    )
   })
 
   test("an app dropped while another floods the server leaves the client count and its span's LAST SEEN together, frozen at the disconnect", async () => {
@@ -1730,7 +1750,10 @@ describe("tracer pane", () => {
 
     await inScope(scope, sendRawSpans(port, "flood-app", flood))
     await closeScope(goneScope)
-    await frameWhere(setup, (frame) => / · 2 clients · /.test(appStatusRow(setup) ?? "") && frame.includes("LAST SEEN"))
+    await frameWhere(
+      setup,
+      (frame) => / · 2 clients · /.test(appStatusRowIn(frame) ?? "") && frame.includes("LAST SEEN")
+    )
 
     const shown = nanosNow()
     const tree = await inScope(scope, Deferred.await(store).pipe(Effect.flatMap((shared) => shared.tree)))
@@ -1741,8 +1764,8 @@ describe("tracer pane", () => {
       Option.map((status) => status.lastSeenAt)
     )
 
-    expect(spanRows(setup)).toContainEqual(expect.stringMatching(/^· gone\.job {2}\S+ {2}LAST SEEN$/))
-    expect(spanRows(setup)).toContainEqual(expect.stringMatching(/^▸ busy\.job {2}\S+\+ {2}RUNNING$/))
+    expect(await spanRows(setup)).toContainEqual(expect.stringMatching(/^· gone\.job {2}\S+ {2}LAST SEEN$/))
+    expect(await spanRows(setup)).toContainEqual(expect.stringMatching(/^▸ busy\.job {2}\S+\+ {2}RUNNING$/))
     expect(Option.map(lastSeenAt, (at) => at >= beforeDrop && at <= shown)).toEqual(Option.some(true))
   })
 
@@ -1752,14 +1775,14 @@ describe("tracer pane", () => {
     await openTracer(setup)
     await frameWhere(setup, showing("3.50ms"))
 
-    expect(titleRow(setup)).toContain("┌─ Tree · newest first ─")
-    expect(Array.take(spanRows(setup), 4)).toEqual([
+    expect(await titleRow(setup)).toContain("┌─ Tree · newest first ─")
+    expect(Array.take(await spanRows(setup), 4)).toEqual([
       "▸ request  3.50ms  OK",
       "· broken  2.00s  FAILED",
       expect.stringMatching(/^· busy {2}\S+ +RUNNING$/),
       "▸ External Span  EXTERNAL"
     ])
-    expect(statusRow(setup)).toBe(
+    expect(await statusRow(setup)).toBe(
       " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r reset  y copy  o location  tab/shift+tab pane  [/] section"
     )
   })
@@ -1771,19 +1794,19 @@ describe("tracer pane", () => {
     await frameWhere(setup, showing("3.50ms"))
     await press(setup, "l")
 
-    expect(Array.take(spanRows(setup), 4)).toEqual([
+    expect(Array.take(await spanRows(setup), 4)).toEqual([
       "▾ request  3.50ms  OK",
       expect.stringMatching(/^ {2}· render {2}\S+ +RUNNING$/),
       "  · db.query  10.00µs  FAILED",
       "· broken  2.00s  FAILED"
     ])
-    const facts = Array.take(detailsRows(setup), 2)
+    const facts = Array.take(await detailsRows(setup), 2)
 
     await press(setup, "TAB")
 
     await pressEach(setup, Array.replicate("j", 30))
 
-    expect([facts, Array.map(detailsRows(setup), (row) => row.replaceAll(/(\S) {2,}/g, "$1  "))]).toEqual([
+    expect([facts, Array.map(await detailsRows(setup), (row) => row.replaceAll(/(\S) {2,}/g, "$1  "))]).toEqual([
       ["request", "OK · 3.50ms"],
       expect.arrayContaining([
         "span  request",
@@ -1799,7 +1822,7 @@ describe("tracer pane", () => {
     await press(setup, "TAB", { shift: true })
     await press(setup, "h")
 
-    expect(Array.take(spanRows(setup), 2)).toEqual(["▸ request  3.50ms  OK", "· broken  2.00s  FAILED"])
+    expect(Array.take(await spanRows(setup), 2)).toEqual(["▸ request  3.50ms  OK", "· broken  2.00s  FAILED"])
   })
 
   test("k moves the cursor back up to the previous span", async () => {
@@ -1812,7 +1835,7 @@ describe("tracer pane", () => {
     await press(setup, "k")
     await press(setup, "o")
 
-    expect(noticeRow(setup)).toBe(" broken has no usable source location in its reported attributes")
+    expect(await noticeRow(setup)).toBe(" broken has no usable source location in its reported attributes")
   })
 
   test("g from deep in the list goes back to the newest span", async () => {
@@ -1826,11 +1849,11 @@ describe("tracer pane", () => {
     await press(setup, "g")
     await press(setup, "o")
 
-    expect(Array.take(spanRows(setup), 2)).toEqual([
+    expect(Array.take(await spanRows(setup), 2)).toEqual([
       expect.stringMatching(/^· root-40 /),
       expect.stringMatching(/^· root-39 /)
     ])
-    expect(noticeRow(setup)).toBe(" root-40 has no usable source location in its reported attributes")
+    expect(await noticeRow(setup)).toBe(" root-40 has no usable source location in its reported attributes")
   })
 
   test("the selected span is highlighted as soon as the Tracer shows, and stays highlighted while the details have focus", async () => {
@@ -1839,11 +1862,11 @@ describe("tracer pane", () => {
     await press(setup, "]")
     await frameWhere(setup, showing("3.50ms"))
 
-    const onMain = isHighlighted(setup, "request")
+    const onMain = await isHighlighted(setup, "request")
 
     await press(setup, "TAB")
 
-    expect([onMain, isHighlighted(setup, "request"), paneBorderColors(setup)]).toEqual([
+    expect([onMain, await isHighlighted(setup, "request"), await paneBorderColors(setup)]).toEqual([
       true,
       true,
       [idleBorder, activeBorder]
@@ -1861,8 +1884,8 @@ describe("tracer pane", () => {
     await frameWhere(setup, showing("[31mRED"))
     await press(setup, "o")
 
-    expect(Array.take(spanRows(setup), 1)).toEqual([expect.stringMatching(/^· app \[31mRED {2}\S+ +RUNNING$/)])
-    expect(noticeRow(setup)).toBe(" app [31mRED  has no usable source location in its reported attributes")
+    expect(Array.take(await spanRows(setup), 1)).toEqual([expect.stringMatching(/^· app \[31mRED {2}\S+ +RUNNING$/)])
+    expect(await noticeRow(setup)).toBe(" app [31mRED  has no usable source location in its reported attributes")
   })
 
   test("o names the selected span and says its reported attributes have no usable location", async () => {
@@ -1873,7 +1896,7 @@ describe("tracer pane", () => {
     await press(setup, "j")
     await press(setup, "o")
 
-    expect(noticeRow(setup)).toBe(" broken has no usable source location in its reported attributes")
+    expect(await noticeRow(setup)).toBe(" broken has no usable source location in its reported attributes")
   })
 
   test("r empties the tracer and its details", async () => {
@@ -1884,7 +1907,7 @@ describe("tracer pane", () => {
     await press(setup, "r")
     await frameWhere(setup, showing("No spans yet."))
 
-    expect([treeRows(setup).slice(0, 4), detailsRows(setup)[0]]).toEqual([
+    expect([(await treeRows(setup)).slice(0, 4), (await detailsRows(setup))[0]]).toEqual([
       [
         "all clients · 0 traces · 0 spans · 0 failed · 0 running",
         "",
@@ -1901,15 +1924,15 @@ describe("tracer pane", () => {
     await openTracer(setup)
     await frameWhere(setup, showing("root-40"))
 
-    const before = [spanRows(setup).length, overflowRow(setup)]
+    const before = [(await spanRows(setup)).length, await overflowRow(setup)]
 
     await pressEach(setup, Array.replicate("j", 25))
 
     expect([
       ...before,
-      spanRows(setup).at(0)?.split(" ")[1],
-      spanRows(setup).at(-1)?.split(" ")[1],
-      overflowRow(setup)
+      (await spanRows(setup)).at(0)?.split(" ")[1],
+      (await spanRows(setup)).at(-1)?.split(" ")[1],
+      await overflowRow(setup)
     ]).toEqual([
       13,
       "rows 1–13 of 40 · ↓ 27 below · selected 1",
@@ -1930,21 +1953,20 @@ describe("tracer pane", () => {
     await press(setup, "TAB")
 
     await stepWhile(
-      () => !/http\.route +\/orders/.test(setup.captureCharFrame()),
+      async () => !/http\.route +\/orders/.test(await settledFrame(setup)),
       () => press(setup, "j"),
       30
     )
 
     await frameWhere(setup, (frame) => /http\.route +\/orders/.test(frame))
 
-    expect(titleRow(setup)).toContain("┌─ Tree · newest first ─")
+    expect(await titleRow(setup)).toContain("┌─ Tree · newest first ─")
   })
 })
 
-const metricRowBackground = (setup: TestRendererSetup, kind: string, id: string) =>
-  setup
-    .captureSpans()
-    .lines.filter((line) =>
+const metricRowBackground = async (setup: TestRendererSetup, kind: string, id: string) =>
+  (await settledSpans(setup)).lines
+    .filter((line) =>
       line.spans
         .map((textSpan) => textSpan.text)
         .join("")
@@ -1980,20 +2002,21 @@ const pressRepeatedly = async (setup: TestRendererSetup, key: Key, count: number
   await pressRepeatedly(setup, key, count - 1)
 }
 
-const metricRow = (setup: TestRendererSetup, text: string) => Option.getOrElse(paneRow(setup, text), () => "")
+const metricRow = async (setup: TestRendererSetup, text: string) =>
+  Option.getOrElse(await paneRow(setup, text), () => "")
 
-const paneLines = (setup: TestRendererSetup) => Array.filter(paneRows(setup), (line) => line !== "")
+const paneLines = async (setup: TestRendererSetup) => Array.filter(await paneRows(setup), (line) => line !== "")
 
 describe("metrics pane", () => {
   test("lists the active app's metrics with kind, id and value under the polling state, client, interval and last poll", async () => {
     const { setup } = await startWithDemoMetrics()
 
-    expect(paneRow(setup, "Polling")).toEqual(
+    expect(await paneRow(setup, "Polling")).toEqual(
       Option.some(expect.stringMatching(/^Polling · demo-app · 3 series · every 500ms · last poll \d\d:\d\d:\d\d$/))
     )
-    expect(metricRow(setup, "demo.latency")).toMatch(/^▸ H demo\.latency +[\d.]+ ms \(mean\)$/)
-    expect(metricRow(setup, "demo.queue_depth")).toMatch(/^· G demo\.queue_depth +\d+$/)
-    expect(metricRow(setup, "demo.requests")).toMatch(/^· C demo\.requests +\d+ req$/)
+    expect(await metricRow(setup, "demo.latency")).toMatch(/^▸ H demo\.latency +[\d.]+ ms \(mean\)$/)
+    expect(await metricRow(setup, "demo.queue_depth")).toMatch(/^· G demo\.queue_depth +\d+$/)
+    expect(await metricRow(setup, "demo.requests")).toMatch(/^· C demo\.requests +\d+ req$/)
   })
 
   test("a metric's row shows its other tags beside its id, and its value with its unit at the right", async () => {
@@ -2004,7 +2027,7 @@ describe("metrics pane", () => {
     await openMetricsPane(setup)
     await frameWhere(setup, showing("http.requests"))
 
-    expect(metricRow(setup, "http.requests")).toMatch(/^· C http\.requests {2}method=GET +5 req$/)
+    expect(await metricRow(setup, "http.requests")).toMatch(/^· C http\.requests {2}method=GET +5 req$/)
   })
 
   test("enter expands the histogram into its count, sum, min, max and buckets, and h folds it again", async () => {
@@ -2012,17 +2035,17 @@ describe("metrics pane", () => {
 
     await press(setup, "RETURN")
 
-    expect(metricRow(setup, "demo.latency")).toMatch(/^▾ H demo\.latency /)
-    expect(metricRow(setup, "Count")).toMatch(/^ {6}Count +\d+$/)
-    expect(metricRow(setup, "Max")).toMatch(/^ {6}Max +[\d.]+ ms$/)
-    expect(metricRow(setup, "≤ 25 ms")).toMatch(/^ {6}≤ 25 ms +\d+$/)
-    expect(metricRow(setup, "(100, 125] ms")).toMatch(/^ {6}\(100, 125\] ms +\d+$/)
-    expect(metricRow(setup, "> 150 ms")).toMatch(/^ {6}> 150 ms +\d+$/)
+    expect(await metricRow(setup, "demo.latency")).toMatch(/^▾ H demo\.latency /)
+    expect(await metricRow(setup, "Count")).toMatch(/^ {6}Count +\d+$/)
+    expect(await metricRow(setup, "Max")).toMatch(/^ {6}Max +[\d.]+ ms$/)
+    expect(await metricRow(setup, "≤ 25 ms")).toMatch(/^ {6}≤ 25 ms +\d+$/)
+    expect(await metricRow(setup, "(100, 125] ms")).toMatch(/^ {6}\(100, 125\] ms +\d+$/)
+    expect(await metricRow(setup, "> 150 ms")).toMatch(/^ {6}> 150 ms +\d+$/)
 
     await press(setup, "h")
 
-    expect(metricRow(setup, "demo.latency")).toMatch(/^▸ H demo\.latency /)
-    expect(setup.captureCharFrame()).not.toContain("Count")
+    expect(await metricRow(setup, "demo.latency")).toMatch(/^▸ H demo\.latency /)
+    expect(await settledFrame(setup)).not.toContain("Count")
   })
 
   test("the expanded metrics and the selection are kept while another surface is shown", async () => {
@@ -2035,7 +2058,7 @@ describe("metrics pane", () => {
     await press(setup, "[")
     await frameWhere(setup, showing("demo.latency"))
 
-    expect([metricRow(setup, "demo.latency"), metricRow(setup, "rows 1")]).toEqual([
+    expect([await metricRow(setup, "demo.latency"), await metricRow(setup, "rows 1")]).toEqual([
       expect.stringMatching(/^▾ H demo\.latency /),
       expect.stringMatching(/ · selected 2$/)
     ])
@@ -2043,15 +2066,15 @@ describe("metrics pane", () => {
 
   test("the selected row keeps its highlight when the details take focus, and the details describe it", async () => {
     const { setup } = await startWithDemoMetrics()
-    const selected = metricRowBackground(setup, "H", "demo.latency")
-    const other = metricRowBackground(setup, "G", "demo.queue_depth")
+    const selected = await metricRowBackground(setup, "H", "demo.latency")
+    const other = await metricRowBackground(setup, "G", "demo.queue_depth")
 
     await press(setup, "TAB")
 
     expect([
-      metricRowBackground(setup, "H", "demo.latency"),
+      await metricRowBackground(setup, "H", "demo.latency"),
       selected === other,
-      detailsRows(setup).slice(0, 2)
+      (await detailsRows(setup)).slice(0, 2)
     ]).toEqual([selected, false, ["demo.latency", expect.stringMatching(/^Histogram · unit ms · [\d.]+ ms \(mean\)$/)]])
   })
 
@@ -2062,13 +2085,15 @@ describe("metrics pane", () => {
     await press(setup, "r")
     await frameWhere(setup, showing("│ Paused - press p to resume · demo-app · 0 series · every 500ms "))
 
-    expect(setup.captureCharFrame()).toContain("│ Metrics cleared. ")
-    expect(setup.captureCharFrame()).not.toContain("demo.latency")
+    expect(await settledFrame(setup)).toContain("│ Metrics cleared. ")
+    expect(await settledFrame(setup)).not.toContain("demo.latency")
 
     await press(setup, "p")
     await frameWhere(setup, showing("demo.latency"))
 
-    expect(paneRow(setup, "Polling")).toEqual(Option.some(expect.stringMatching(/^Polling · demo-app · 3 series/)))
+    expect(await paneRow(setup, "Polling")).toEqual(
+      Option.some(expect.stringMatching(/^Polling · demo-app · 3 series/))
+    )
   })
 
   test("+ and - step the poll interval shown in the pane", async () => {
@@ -2086,17 +2111,17 @@ describe("metrics pane", () => {
 
     await press(setup, "RETURN")
 
-    expect(setup.captureCharFrame()).toContain("│▾ H demo.latency ")
-    expect(paneRow(setup, "Count")).toEqual(Option.some(expect.stringMatching(/^ {5}Count /)))
-    expect(paneRow(setup, "(50, 75] ms")).toEqual(Option.none())
+    expect(await settledFrame(setup)).toContain("│▾ H demo.latency ")
+    expect(await paneRow(setup, "Count")).toEqual(Option.some(expect.stringMatching(/^ {5}Count /)))
+    expect(await paneRow(setup, "(50, 75] ms")).toEqual(Option.none())
 
     await pressRepeatedly(setup, "j", 8)
 
-    expect([paneRow(setup, "(75, 100] ms"), paneRow(setup, "demo.latency")]).toEqual([
+    expect([await paneRow(setup, "(75, 100] ms"), await paneRow(setup, "demo.latency")]).toEqual([
       Option.some(expect.stringMatching(/^ {5}\(75, 100\] ms /)),
       Option.none()
     ])
-    expect(setup.captureCharFrame()).toContain("│rows 7–9 of 14 · ↑ 6 above · ↓ 5 below · selected 9 ")
+    expect(await settledFrame(setup)).toContain("│rows 7–9 of 14 · ↑ 6 above · ↓ 5 below · selected 9 ")
   })
 
   test("summary quantiles that read the same each keep one row when new values arrive under a new metric", async () => {
@@ -2133,7 +2158,7 @@ describe("metrics pane", () => {
     )
     await frameWhere(setup, showing("a.first"))
 
-    expect(Array.map(Array.drop(paneLines(setup), 1), (line) => line.replaceAll(/ +/g, " "))).toEqual([
+    expect(Array.map(Array.drop(await paneLines(setup), 1), (line) => line.replaceAll(/ +/g, " "))).toEqual([
       "· C a.first 1",
       "▾ S s.latency 88 (p100)",
       " p50 77",
@@ -2153,9 +2178,9 @@ describe("metrics pane", () => {
 
       await openMetricsPane(setup)
 
-      expect(setup.captureCharFrame()).toContain("│Idle - no active client · 0 series · every 500ms ")
-      expect(setup.captureCharFrame()).toContain("│Select a connected client in the Clients pane. ")
-      expect(statusRow(setup)).toBe(" q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse")
+      expect(await settledFrame(setup)).toContain("│Idle - no active client · 0 series · every 500ms ")
+      expect(await settledFrame(setup)).toContain("│Select a connected client in the Clients pane. ")
+      expect(await statusRow(setup)).toBe(" q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse")
     })
 
     test("polling an app that has not answered yet", async () => {
@@ -2166,14 +2191,14 @@ describe("metrics pane", () => {
       await openMetricsPane(setup)
       await frameWhere(setup, showing("│Polling - waiting for the first reply · silent-app · 0 series · every 500ms"))
 
-      expect(setup.captureCharFrame()).toContain("│No metrics reported yet. ")
+      expect(await settledFrame(setup)).toContain("│No metrics reported yet. ")
     })
 
     test("polling an app with metrics", async () => {
       const { setup } = await startWithDemoMetrics(80)
 
-      expect(setup.captureCharFrame()).toMatch(/│▸ H demo\.latency +[\d.]+ ms \(mean\)│/)
-      expect(statusRow(setup)).toBe(" q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse")
+      expect(await settledFrame(setup)).toMatch(/│▸ H demo\.latency +[\d.]+ ms \(mean\)│/)
+      expect(await statusRow(setup)).toBe(" q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse")
     })
 
     test("paused after a reset", async () => {
@@ -2182,7 +2207,7 @@ describe("metrics pane", () => {
       await press(setup, "r")
       await frameWhere(setup, showing("│Paused - press p to resume · demo-app · 0 series · every 500ms"))
 
-      expect(setup.captureCharFrame()).toContain("│Metrics cleared. ")
+      expect(await settledFrame(setup)).toContain("│Metrics cleared. ")
     })
   })
 })
@@ -2219,30 +2244,29 @@ const squeezed = (row: string) => row.replaceAll(/(\S) {2,}/g, "$1  ").trimEnd()
 
 const showingRow = (text: string) => (frame: string) => frame.split("\n").some((row) => squeezed(row).includes(text))
 
-const debugRows = (setup: TestRendererSetup) => Array.map(paneRows(setup), squeezed)
+const debugRows = async (setup: TestRendererSetup) => Array.map(await paneRows(setup), squeezed)
 
-const debugRow = (setup: TestRendererSetup, text: string) =>
-  Array.findFirst(debugRows(setup), (row) => row.includes(text))
+const debugRow = async (setup: TestRendererSetup, text: string) =>
+  Array.findFirst(await debugRows(setup), (row) => row.includes(text))
 
-const detailsOf = (setup: TestRendererSetup, title: string) => Array.map(framedPaneRows(setup, title), squeezed)
+const detailsOf = async (setup: TestRendererSetup, title: string) =>
+  Array.map(await framedPaneRows(setup, title), squeezed)
 
 const debuggeeTest = (name: string, run: () => Promise<void>) =>
   test(name, run, Duration.toMillis(Duration.seconds(30)))
 
-const selectedPaneRow = (setup: TestRendererSetup) => {
-  const rows = frameRows(setup)
+const selectedPaneRow = async (setup: TestRendererSetup) => {
+  const rows = await frameRows(setup)
 
   return Array.findFirst(
     Array.getSomes(
-      setup
-        .captureSpans()
-        .lines.map((line, index) =>
-          line.spans.some(
-            (textSpan) => Equal.equals(textSpan.bg.toInts(), selectedBackground) && textSpan.text.trim() !== ""
-          )
-            ? paneContent(rows[index] ?? "")
-            : Option.none()
+      (await settledSpans(setup)).lines.map((line, index) =>
+        line.spans.some(
+          (textSpan) => Equal.equals(textSpan.bg.toInts(), selectedBackground) && textSpan.text.trim() !== ""
         )
+          ? paneContent(rows[index] ?? "")
+          : Option.none()
+      )
     ),
     () => true
   )
@@ -2258,8 +2282,8 @@ const pressTimes = async (setup: TestRendererSetup, key: Key, times: number): Pr
 }
 
 const moveCursorTo = async (setup: TestRendererSetup, matches: (row: string) => boolean) => {
-  const rows = paneRows(setup)
-  const current = Option.match(selectedPaneRow(setup), { onNone: () => 0, onSome: (row) => rows.indexOf(row) })
+  const rows = await paneRows(setup)
+  const current = Option.match(await selectedPaneRow(setup), { onNone: () => 0, onSome: (row) => rows.indexOf(row) })
   const steps = rows.findIndex(matches) - current
 
   await pressTimes(setup, steps > 0 ? "j" : "k", Math.abs(steps))
@@ -2344,7 +2368,7 @@ describe("debug surfaces", () => {
 
     await pressSequence(setup, ["d"])
 
-    const frame = setup.captureCharFrame()
+    const frame = await settledFrame(setup)
 
     expect(frame).toContain("│ a  Attach Debug Session Client ")
     expect(frame).toContain("│ d  Detach Debug Session ")
@@ -2357,9 +2381,9 @@ describe("debug surfaces", () => {
 
     await showSurface(setup, "x")
 
-    expect(titleRow(setup)).toContain("┌─ Effect Context ─")
-    expect(debugRows(setup)[0]).toBe("No debug session. Attach with ctrl+x d a.")
-    expect(detailsOf(setup, "Selected service").slice(0, 4)).toEqual([
+    expect(await titleRow(setup)).toContain("┌─ Effect Context ─")
+    expect((await debugRows(setup))[0]).toBe("No debug session. Attach with ctrl+x d a.")
+    expect((await detailsOf(setup, "Selected service")).slice(0, 4)).toEqual([
       "No debug session",
       "Start your program with node --inspect or",
       "bun --inspect, then attach.",
@@ -2377,32 +2401,32 @@ describe("debug surfaces", () => {
     await debuggeeFrameWhere(setup, showingRow("(current)"))
     await debuggeeFrameWhere(setup, showing("Paused (other) at debuggee.ts:11:3."))
 
-    expect(statusRow(setup)).toStartWith(" ● debug paused │ ")
-    expect(titleRow(setup)).toContain("┌─ Effect Context · paused fiber ─")
-    expect(debugRows(setup)[0]).toBe("Paused (other) at debuggee.ts:11:3. Resume with ctrl+x d p.")
-    expect(detailsOf(setup, "Selected service").slice(0, 2)).toEqual([
+    expect(await statusRow(setup)).toStartWith(" ● debug paused │ ")
+    expect(await titleRow(setup)).toContain("┌─ Effect Context · paused fiber ─")
+    expect((await debugRows(setup))[0]).toBe("Paused (other) at debuggee.ts:11:3. Resume with ctrl+x d p.")
+    expect((await detailsOf(setup, "Selected service")).slice(0, 2)).toEqual([
       "demo/Inventory",
       "A service in the paused fiber's context."
     ])
-    expect(detailsOf(setup, "Selected service")[5]).toMatch(/^Fiber {2}Fiber#\d+ \(current\)$/)
+    expect((await detailsOf(setup, "Selected service"))[5]).toMatch(/^Fiber {2}Fiber#\d+ \(current\)$/)
 
     await showSurface(setup, "s")
     await debuggeeFrameWhere(setup, showingRow("demo.restock  debuggee.ts:"))
 
-    expect(debugRow(setup, "demo.restock")).toEqual(Option.some("▸ demo.restock  debuggee.ts:15:10"))
-    expect(debugRow(setup, "demo.order")).toEqual(Option.some("▸ demo.order  debuggee.ts:16:10"))
+    expect(await debugRow(setup, "demo.restock")).toEqual(Option.some("▸ demo.restock  debuggee.ts:15:10"))
+    expect(await debugRow(setup, "demo.order")).toEqual(Option.some("▸ demo.order  debuggee.ts:16:10"))
 
     await showSurface(setup, "f")
     await debuggeeFrameWhere(setup, showingRow("(current)  demo.restock"))
 
-    expect(titleRow(setup)).toMatch(/┌─ Fibers · \d+ tracked ─/)
+    expect(await titleRow(setup)).toMatch(/┌─ Fibers · \d+ tracked ─/)
 
     await pressSequence(setup, ["d", "p"])
     await debuggeeFrameWhere(setup, showing("Running. Pause with ctrl+x d p, or wait for a debugger statement."))
 
-    expect(setup.captureCharFrame()).not.toContain("Fiber#")
-    expect(debugRows(setup)[3]).toBe("Pause to inspect the fibers the debugger tracks.")
-    expect(statusRow(setup)).toStartWith(" ● debug running │ ")
+    expect(await settledFrame(setup)).not.toContain("Fiber#")
+    expect((await debugRows(setup))[3]).toBe("Pause to inspect the fibers the debugger tracks.")
+    expect(await statusRow(setup)).toStartWith(" ● debug running │ ")
   })
 
   debuggeeTest(
@@ -2429,13 +2453,13 @@ describe("debug surfaces", () => {
           await showSurface(setup, key)
           await debuggeeFrameWhere(setup, showing("Paused on a defect"))
 
-          return [...before, debugRows(setup)[0] ?? ""]
+          return [...before, (await debugRows(setup))[0] ?? ""]
         }
       )
 
       await showSurface(setup, "s")
 
-      const stack = debugRows(setup)
+      const stack = await debugRows(setup)
 
       await showSurface(setup, "f")
 
@@ -2443,7 +2467,7 @@ describe("debug surfaces", () => {
         expect.stringMatching(/^Paused on a defect raised at debuggee\.ts:19:\d+\. Resume with ctrl\+x d p\.$/)
       ])
       expect(stack.slice(3, 5)).toEqual(["", "No open spans: the spans the dying fiber opened have ended."])
-      expect(detailsOf(setup, "Selected fiber")[1]).toBe("The fiber that raised the defect.")
+      expect((await detailsOf(setup, "Selected fiber"))[1]).toBe("The fiber that raised the defect.")
     }
   )
 
@@ -2457,9 +2481,11 @@ describe("debug surfaces", () => {
     await debuggeeFrameWhere(setup, showing("selected "))
     await pressTimes(setup, "j", 12)
 
-    expect(frameRows(setup)[16]).toMatch(/^│rows \d+–\d+ of \d{3} · ↑ \d+ above · ↓ \d+ below · selected \d+ +│$/)
-    expect(titleRow(setup)).toMatch(/^┌─ Fibers · \d{3} tracked ─/)
-    expect(selectedPaneRow(setup)).not.toEqual(Option.none())
+    expect((await frameRows(setup))[16]).toMatch(
+      /^│rows \d+–\d+ of \d{3} · ↑ \d+ above · ↓ \d+ below · selected \d+ +│$/
+    )
+    expect(await titleRow(setup)).toMatch(/^┌─ Fibers · \d{3} tracked ─/)
+    expect(await selectedPaneRow(setup)).not.toEqual(Option.none())
   })
 
   debuggeeTest("x on the Fibers pane interrupts the fiber under the cursor", async () => {
@@ -2470,12 +2496,16 @@ describe("debug surfaces", () => {
     await showSurface(setup, "f")
     await debuggeeFrameWhere(setup, showingRow("(current)  demo.restock"))
 
-    expect(selectedPaneRow(setup).pipe(Option.map(squeezed))).toEqual(debugRow(setup, "(current)  demo.restock"))
+    expect((await selectedPaneRow(setup)).pipe(Option.map(squeezed))).toEqual(
+      await debugRow(setup, "(current)  demo.restock")
+    )
 
     await press(setup, "RETURN")
     await debuggeeFrameWhere(setup, showingRow("Interrupted  false"))
 
-    const heartbeat = Array.findFirst(debugRows(setup), (row) => /^ {2}▸ Fiber#\d+ {2}demo\.heartbeat$/.test(row)).pipe(
+    const heartbeat = Array.findFirst(await debugRows(setup), (row) =>
+      /^ {2}▸ Fiber#\d+ {2}demo\.heartbeat$/.test(row)
+    ).pipe(
       Option.map((row) => row.trim().replace("▸ ", "").replace("  demo.heartbeat", "")),
       Option.getOrElse(() => "no child fiber")
     )
@@ -2487,10 +2517,10 @@ describe("debug surfaces", () => {
       (frame) => showingRow("(current)  demo.restock")(frame) && lacking(`${heartbeat} `)(frame)
     )
 
-    expect(debugRows(setup).filter((row) => row.includes(`${heartbeat} `))).toEqual([])
-    expect(selectedPaneRow(setup)).not.toEqual(Option.none())
-    expect(debugRows(setup).filter((row) => row.endsWith("Interrupted  false"))).toHaveLength(1)
-    expect(statusRow(setup)).toStartWith(" ● debug paused │ ")
+    expect((await debugRows(setup)).filter((row) => row.includes(`${heartbeat} `))).toEqual([])
+    expect(await selectedPaneRow(setup)).not.toEqual(Option.none())
+    expect((await debugRows(setup)).filter((row) => row.endsWith("Interrupted  false"))).toHaveLength(1)
+    expect(await statusRow(setup)).toStartWith(" ● debug paused │ ")
   })
 
   debuggeeTest("enter on a span expands its attributes in the Span Stack pane", async () => {
@@ -2502,9 +2532,9 @@ describe("debug surfaces", () => {
     await debuggeeFrameWhere(setup, showingRow("demo.restock  debuggee.ts:"))
     await press(setup, "RETURN")
 
-    expect(debugRow(setup, "demo.restock")).toEqual(Option.some("▾ demo.restock  debuggee.ts:15:10"))
-    expect(debugRow(setup, "restock.sku")).toEqual(Option.some('    restock.sku  "kettle-01"'))
-    expect(debugRow(setup, "restock.quantity")).toEqual(Option.some("    restock.quantity  12"))
+    expect(await debugRow(setup, "demo.restock")).toEqual(Option.some("▾ demo.restock  debuggee.ts:15:10"))
+    expect(await debugRow(setup, "restock.sku")).toEqual(Option.some('    restock.sku  "kettle-01"'))
+    expect(await debugRow(setup, "restock.quantity")).toEqual(Option.some("    restock.quantity  12"))
   })
 
   debuggeeTest("at 80x24 a tree taller than the pane scrolls with the cursor inside the pane's border", async () => {
@@ -2522,10 +2552,10 @@ describe("debug surfaces", () => {
 
     await pressEach(setup, Array.replicate("j", 40))
 
-    expect(frameRows(setup)[17]).toMatch(/^└─+┘$/)
-    expect(frameRows(setup)[16]).toMatch(/^│rows \d+–\d+ of \d+ · ↑ \d+ above · selected \d+ +│$/)
-    expect(selectedPaneRow(setup)).not.toEqual(Option.none())
-    expect(setup.captureCharFrame()).not.toContain("demo/Inventory")
+    expect((await frameRows(setup))[17]).toMatch(/^└─+┘$/)
+    expect((await frameRows(setup))[16]).toMatch(/^│rows \d+–\d+ of \d+ · ↑ \d+ above · selected \d+ +│$/)
+    expect(await selectedPaneRow(setup)).not.toEqual(Option.none())
+    expect(await settledFrame(setup)).not.toContain("demo/Inventory")
   })
 
   test("an address that is not a ws:// URL fails in the pane and the status line", async () => {
@@ -2535,7 +2565,7 @@ describe("debug surfaces", () => {
     await showSurface(setup, "b")
     await frameWhere(setup, showing("debug failed"))
 
-    expect([debugRows(setup)[0], ...detailsOf(setup, "Selected value").slice(0, 6)]).toEqual([
+    expect([(await debugRows(setup))[0], ...(await detailsOf(setup, "Selected value")).slice(0, 6)]).toEqual([
       "The debug session failed.",
       "Debug session failed",
       "Use the ws:// or wss:// inspector URL printed",
@@ -2544,7 +2574,7 @@ describe("debug surfaces", () => {
       "bun --inspect, then attach.",
       "Attach · ctrl+x d a"
     ])
-    expect(statusRow(setup)).toStartWith(" ● debug failed │ ")
+    expect(await statusRow(setup)).toStartWith(" ● debug failed │ ")
   })
 
   test("a debugger conflict asks to free the program instead of starting one", async () => {
@@ -2554,7 +2584,7 @@ describe("debug surfaces", () => {
     await showSurface(setup, "b")
     await frameWhere(setup, showing("debug failed"))
 
-    expect([debugRows(setup)[0], ...detailsOf(setup, "Selected value").slice(0, 5)]).toEqual([
+    expect([(await debugRows(setup))[0], ...(await detailsOf(setup, "Selected value")).slice(0, 5)]).toEqual([
       "The debug session failed: another debugger is attached to the debuggee.",
       "Debug session failed",
       "another debugger is attached to the debuggee",
@@ -2575,7 +2605,7 @@ describe("debug surfaces", () => {
     await showSurface(setup, "b")
     await frameWhere(setup, showing("debug failed"))
 
-    expect([debugRows(setup)[0], ...detailsOf(setup, "Selected value").slice(0, 6)]).toEqual([
+    expect([(await debugRows(setup))[0], ...(await detailsOf(setup, "Selected value")).slice(0, 6)]).toEqual([
       "The debug session failed.",
       "Debug session failed",
       "another Effect instrumentation is installed in the",
@@ -2593,7 +2623,10 @@ describe("debug surfaces", () => {
     await showSurface(setup, "f")
     await frameWhere(setup, showing("the debuggee disconnected during Runtime.evaluate"))
 
-    expect([...debugRows(setup).slice(0, 4), ...detailsOf(setup, "Selected fiber").slice(0, 3)]).toEqual([
+    expect([
+      ...(await debugRows(setup)).slice(0, 4),
+      ...(await detailsOf(setup, "Selected fiber")).slice(0, 3)
+    ]).toEqual([
       "Paused (other); defect check failed. Resume with ctrl+x d p.",
       "Agent control off. Allow with ctrl+x d g.",
       "",
@@ -2629,7 +2662,7 @@ describe("debug surfaces", () => {
     await pressSequence(setup, ["d", "p"])
     await frameWhere(setup, showing(problem[0]))
 
-    expect(paneRows(setup).slice(0, 2 + problem.length)).toEqual([
+    expect((await paneRows(setup)).slice(0, 2 + problem.length)).toEqual([
       notice,
       "Agent control off. Allow with ctrl+x d g.",
       ...problem
@@ -2645,7 +2678,7 @@ describe("debug surfaces", () => {
     await press(setup, "x")
     await frameWhere(setup, showing("fiber #7 is not tracked; check the current fiber list before choosing a fiber to"))
 
-    expect(debugRows(setup).slice(0, 6)).toEqual([
+    expect((await debugRows(setup)).slice(0, 6)).toEqual([
       "Paused (other). Resume with ctrl+x d p.",
       "Agent control off. Allow with ctrl+x d g.",
       "",
@@ -2663,11 +2696,11 @@ describe("debug surfaces", () => {
     await frameWhere(setup, showingRow("Fiber#7 (current)  demo.order"))
     await press(setup, "y")
 
-    const copied = noticeRow(setup)
+    const copied = await noticeRow(setup)
 
     await press(setup, "o")
 
-    expect([copied, noticeRow(setup)]).toEqual([
+    expect([copied, await noticeRow(setup)]).toEqual([
       " Copied Fiber#7 (current): demo.order",
       " No editor: set $VISUAL or $EDITOR before starting efftui"
     ])
@@ -2700,7 +2733,7 @@ describe("debug surfaces", () => {
     await press(setup, "RETURN")
     await frameWhere(setup, showingRow("id  42"))
 
-    expect(debugRows(setup).slice(8, 10)).toEqual(["  ▾ order  Object", "      id  42"])
+    expect((await debugRows(setup)).slice(8, 10)).toEqual(["  ▾ order  Object", "      id  42"])
   })
 
   test.each([
@@ -2735,11 +2768,11 @@ describe("debug surfaces", () => {
     await frameWhere(setup, showingRow(row))
     await press(setup, "y")
 
-    const copied = noticeRow(setup)
+    const copied = await noticeRow(setup)
 
     await press(setup, "o")
 
-    expect([copied, noticeRow(setup)]).toEqual([...notices])
+    expect([copied, await noticeRow(setup)]).toEqual([...notices])
   })
 
   test("y on a span in the Span Stack copies its whole location, and o hands that location to the editor", async () => {
@@ -2765,11 +2798,11 @@ describe("debug surfaces", () => {
     await frameWhere(setup, showingRow("demo.order  order.ts:16:10"))
     await press(setup, "y")
 
-    const copied = noticeRow(setup)
+    const copied = await noticeRow(setup)
 
     await press(setup, "o")
 
-    expect([copied, noticeRow(setup)]).toEqual([
+    expect([copied, await noticeRow(setup)]).toEqual([
       " Copied the location of demo.order: /app/src/order.ts:16:10",
       " No editor: set $VISUAL or $EDITOR before starting efftui"
     ])
@@ -2783,12 +2816,12 @@ describe("debug surfaces", () => {
     await settle(setup)
 
     expect(actor.getSnapshot().status).toBe("active")
-    expect(setup.captureCharFrame()).toContain("ws://q")
-    expect(statusRow(setup)).toBe(" enter attach  esc cancel")
+    expect(await settledFrame(setup)).toContain("ws://q")
+    expect(await statusRow(setup)).toBe(" enter attach  esc cancel")
 
     await pressEscape(setup)
 
-    expect(setup.captureCharFrame()).not.toContain("Attach Debug Session")
+    expect(await settledFrame(setup)).not.toContain("Attach Debug Session")
   })
 
   test.each([
@@ -2889,7 +2922,7 @@ describe("debug surfaces", () => {
 
       await frameWhere(setup, showing(segment))
 
-      expect(statusRow(setup)).toBe(row)
+      expect(await statusRow(setup)).toBe(row)
     }
   )
 
@@ -2903,23 +2936,23 @@ describe("debug surfaces", () => {
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
     await frameWhere(setup, showing("debug paused"))
 
-    expect([appStatusRow(setup), statusRow(setup)]).toEqual([
+    expect([await appStatusRow(setup), await statusRow(setup)]).toEqual([
       " efftui  app-1 · server listening on :34437 · 12 clients",
       " ● debug paused │ q quit  ? help  ctrl+x menu  j/k select  s start/stop"
     ])
   })
 })
 
-const waterfallTitle = (setup: TestRendererSetup) =>
+const waterfallTitle = async (setup: TestRendererSetup) =>
   Option.getOrElse(
     Option.map(
-      Array.findFirst(frameRows(setup), (row) => row.startsWith("┌─ Waterfall · ")),
+      Array.findFirst(await frameRows(setup), (row) => row.startsWith("┌─ Waterfall · ")),
       (row) => row.slice(3).split(" ─")[0] ?? ""
     ),
     () => ""
   )
 
-const waterfall = (setup: TestRendererSetup) => framedPaneRows(setup, waterfallTitle(setup))
+const waterfall = async (setup: TestRendererSetup) => framedPaneRows(setup, await waterfallTitle(setup))
 
 const selectedSpan = (setup: TestRendererSetup) => framedPaneRows(setup, "Selected span")
 
@@ -2927,9 +2960,9 @@ const withoutBars = (rows: ReadonlyArray<string>) => Array.map(rows, (row) => ro
 
 const spaced = (rows: ReadonlyArray<string>) => Array.map(rows, (row) => row.replaceAll(/(\S) {2,}/g, "$1  ").trimEnd())
 
-const spansOnLineWith = (setup: TestRendererSetup, text: string) =>
+const spansOnLineWith = async (setup: TestRendererSetup, text: string) =>
   Option.fromNullishOr(
-    setup.captureSpans().lines.find((line) => line.spans.some((textSpan) => textSpan.text.includes(text)))?.spans
+    (await settledSpans(setup)).lines.find((line) => line.spans.some((textSpan) => textSpan.text.includes(text)))?.spans
   )
 
 const succeededBar: Rgba = [158, 206, 106, 255]
@@ -2949,7 +2982,7 @@ describe("tracer waterfall view", () => {
 
     await openEffectTracer(setup)
 
-    expect([waterfallTitle(setup), Array.take(waterfall(setup), 3)]).toEqual([
+    expect([await waterfallTitle(setup), Array.take(await waterfall(setup), 3)]).toEqual([
       "Waterfall · all traces",
       [
         "0 traces · 0 spans · following · t one trace",
@@ -2962,7 +2995,11 @@ describe("tracer waterfall view", () => {
   test("at 160 x 40 it opens on the newest trace with each span's duration, outcome and bar under a ruler, and its root's facts beside", async () => {
     const { setup } = await showWaterfallOf(checkoutAtFourMillis)
 
-    expect([waterfallTitle(setup), spaced(Array.take(waterfall(setup), 4)), waterfall(setup).at(-1)]).toEqual([
+    expect([
+      await waterfallTitle(setup),
+      spaced(Array.take(await waterfall(setup), 4)),
+      (await waterfall(setup)).at(-1)
+    ]).toEqual([
       "Waterfall · checkout · trace-1",
       [
         "trace 1 of 2 · 3 spans · 0–4.00ms · following · t all traces",
@@ -2972,8 +3009,8 @@ describe("tracer waterfall view", () => {
       ],
       "rows 1–1 of 1 · selected 1"
     ])
-    expect(spaced(Array.take(selectedSpan(setup), 2))).toEqual(["checkout", "RUNNING · 4.00ms+"])
-    expect(statusRow(setup)).toBe(
+    expect(spaced(Array.take(await selectedSpan(setup), 2))).toEqual(["checkout", "RUNNING · 4.00ms+"])
+    expect(await statusRow(setup)).toBe(
       " q quit  ? help  ctrl+x menu  v view  j/k select  +/- zoom  </> pan  0 fit  f follow  t trace  y copy  o location  tab/shift+tab pane  [/] section"
     )
   })
@@ -2984,12 +3021,12 @@ describe("tracer waterfall view", () => {
     await press(setup, "j")
     await press(setup, "l")
 
-    const opened = spaced(withoutBars(Array.take(Array.drop(waterfall(setup), 3), 4)))
+    const opened = spaced(withoutBars(Array.take(Array.drop(await waterfall(setup), 3), 4)))
 
     await press(setup, "j")
     await press(setup, "j")
 
-    const charge = spaced(selectedSpan(setup))
+    const charge = spaced(await selectedSpan(setup))
 
     await press(setup, "h")
     await press(setup, "h")
@@ -3015,7 +3052,7 @@ describe("tracer waterfall view", () => {
       ],
       ["parent  checkout", "Attributes · 1", "payment.provid…  stripe"]
     ])
-    expect(spaced(Array.take(Array.drop(waterfall(setup), 3), 2))).toEqual([
+    expect(spaced(Array.take(Array.drop(await waterfall(setup), 3), 2))).toEqual([
       `▸ checkout  4.00ms+  RUNNING  ${"█".repeat(37)}`,
       ""
     ])
@@ -3027,12 +3064,12 @@ describe("tracer waterfall view", () => {
     await press(setup, "j")
     await press(setup, "+")
 
-    const zoomed = [waterfall(setup)[0], spaced(waterfall(setup)).at(2)]
+    const zoomed = [(await waterfall(setup))[0], spaced(await waterfall(setup)).at(2)]
 
     await press(setup, "+")
     await press(setup, "0")
 
-    expect([zoomed, [waterfall(setup)[0], spaced(waterfall(setup)).at(2)]]).toEqual([
+    expect([zoomed, [(await waterfall(setup))[0], spaced(await waterfall(setup)).at(2)]]).toEqual([
       [
         "trace 1 of 2 · 3 spans · 0–2.00ms of 0–4.00ms · zoomed · not following · t all traces",
         "Operation  Duration  Outcome  ▏0ms  ▏0.5ms  ▏1ms  ▏1.5ms"
@@ -3076,7 +3113,7 @@ describe("tracer waterfall view", () => {
       await press(setup, "+")
       await frameWhere(setup, showing("zoomed"))
 
-      expect(waterfall(setup)[0]).toBe(expectedSummary)
+      expect((await waterfall(setup))[0]).toBe(expectedSummary)
     })
   }
 
@@ -3085,13 +3122,13 @@ describe("tracer waterfall view", () => {
 
     await press(setup, "t")
 
-    const everyTrace = [waterfallTitle(setup), spaced(Array.take(waterfall(setup), 5))]
+    const everyTrace = [await waterfallTitle(setup), spaced(Array.take(await waterfall(setup), 5))]
 
     await press(setup, "k")
     await press(setup, "t")
     await press(setup, "RETURN")
 
-    expect([everyTrace, waterfallTitle(setup), waterfall(setup)[0], noticeRow(setup)]).toEqual([
+    expect([everyTrace, await waterfallTitle(setup), (await waterfall(setup))[0], await noticeRow(setup)]).toEqual([
       [
         "Waterfall · all traces",
         [
@@ -3117,13 +3154,13 @@ describe("tracer waterfall view", () => {
     await openEffectTracer(setup)
     await frameWhere(setup, showing("· poll"))
 
-    const fromTree = waterfallTitle(setup)
+    const fromTree = await waterfallTitle(setup)
 
     await press(setup, "t")
     await press(setup, "v")
     await press(setup, "v", { shift: true })
 
-    expect([fromTree, waterfallTitle(setup)]).toEqual(["Waterfall · poll · trace-1", "Waterfall · all traces"])
+    expect([fromTree, await waterfallTitle(setup)]).toEqual(["Waterfall · poll · trace-1", "Waterfall · all traces"])
   })
 
   test("the Waterfall opens on the span the Tree selected, with its trace opened to it, and keeps a span chosen in it across a view switch", async () => {
@@ -3136,19 +3173,23 @@ describe("tracer waterfall view", () => {
     await press(setup, "j")
     await press(setup, "j")
 
-    const inTree = framedPaneRows(setup, "Selected span")[0]
+    const inTree = (await framedPaneRows(setup, "Selected span"))[0]
 
     await openEffectTracer(setup)
     await frameWhere(setup, showing("▾ checkout"))
 
-    const fromTree = [waterfallTitle(setup), selectedSpan(setup)[0], isHighlighted(setup, "· charge")]
+    const fromTree = [
+      await waterfallTitle(setup),
+      (await selectedSpan(setup))[0],
+      await isHighlighted(setup, "· charge")
+    ]
 
     await press(setup, "k")
     await press(setup, "v")
     await press(setup, "v", { shift: true })
     await frameWhere(setup, showing("▾ checkout"))
 
-    expect([inTree, fromTree, [selectedSpan(setup)[0], isHighlighted(setup, "· auth")]]).toEqual([
+    expect([inTree, fromTree, [(await selectedSpan(setup))[0], await isHighlighted(setup, "· auth")]]).toEqual([
       "charge",
       ["Waterfall · checkout · trace-1", "charge", true],
       ["auth", true]
@@ -3172,7 +3213,11 @@ describe("tracer waterfall view", () => {
 
     await pressEach(setup, Array.replicate("j", 3))
 
-    const chosen = [waterfall(setup)[0], isHighlighted(setup, "· auth"), isHighlighted(setup, "succeeded")]
+    const chosen = [
+      (await waterfall(setup))[0],
+      await isHighlighted(setup, "· auth"),
+      await isHighlighted(setup, "succeeded")
+    ]
 
     await pressEach(setup, Array.replicate("v", 3), { shift: true })
 
@@ -3181,7 +3226,7 @@ describe("tracer waterfall view", () => {
     await press(setup, "j")
     await frameWhere(setup, (frame) => frame.includes("Tree · newest first") && frame.includes("selected 5"))
 
-    const inTree = selectedSpan(setup)[0]
+    const inTree = (await selectedSpan(setup))[0]
 
     await pressEach(setup, Array.replicate("v", 3))
 
@@ -3193,11 +3238,11 @@ describe("tracer waterfall view", () => {
       ["trace 1 of 2 · 3 spans · 100µs–2.10ms of 0–4.00ms · zoomed · not following · t all traces", true, true]
     ])
     expect([
-      waterfallTitle(setup),
-      waterfall(setup)[0],
-      selectedSpan(setup)[0],
-      isHighlighted(setup, "· auth"),
-      isHighlighted(setup, "succeeded")
+      await waterfallTitle(setup),
+      (await waterfall(setup))[0],
+      (await selectedSpan(setup))[0],
+      await isHighlighted(setup, "· auth"),
+      await isHighlighted(setup, "succeeded")
     ]).toEqual([
       "Waterfall · checkout · trace-1",
       "trace 1 of 2 · 3 spans · 100µs–2.10ms of 0–4.00ms · zoomed · not following · t all traces",
@@ -3216,7 +3261,7 @@ describe("tracer waterfall view", () => {
     await letTimePass(Duration.seconds(1))
     await press(setup, "]")
 
-    expect([waterfall(setup)[0], selectedSpan(setup)[0]]).toEqual([
+    expect([(await waterfall(setup))[0], (await selectedSpan(setup))[0]]).toEqual([
       "trace 1 of 2 · 3 spans · 0–2.00ms of 0–4.00ms · zoomed · not following · t all traces",
       "checkout"
     ])
@@ -3228,14 +3273,14 @@ describe("tracer waterfall view", () => {
     await press(setup, "t")
     await press(setup, "k")
 
-    const edge = Option.flatMap(spansOnLineWith(setup, "poll"), (spans) =>
+    const edge = Option.flatMap(await spansOnLineWith(setup, "poll"), (spans) =>
       Array.findFirst(spans, (textSpan) => textSpan.text === "▎")
     )
 
     expect(Option.map(edge, (textSpan) => [textSpan.fg.toInts(), textSpan.bg.toInts()])).toEqual(
       Option.some([selectedBackground, succeededBar])
     )
-    expect(isHighlighted(setup, "poll")).toBe(true)
+    expect(await isHighlighted(setup, "poll")).toBe(true)
   })
 
   test("at 80 x 24 the selected span sits under the rows as a summary, and tab with j and k walks every line of it", async () => {
@@ -3246,17 +3291,17 @@ describe("tracer waterfall view", () => {
     await press(setup, "j")
     await press(setup, "j")
 
-    const selectedSummary = spaced(selectedSpan(setup))
+    const selectedSummary = spaced(await selectedSpan(setup))
 
     await press(setup, "TAB")
 
     await pressEach(setup, Array.replicate("j", 18))
 
-    const identity = spaced(selectedSpan(setup))
+    const identity = spaced(await selectedSpan(setup))
 
     await pressEach(setup, Array.replicate("k", 30))
 
-    expect([waterfallTitle(setup), selectedSummary, identity, spaced(selectedSpan(setup))[0]]).toEqual([
+    expect([await waterfallTitle(setup), selectedSummary, identity, spaced(await selectedSpan(setup))[0]]).toEqual([
       "Waterfall · checkout · trace-1",
       [
         "charge",
@@ -3300,11 +3345,11 @@ describe("tracer waterfall view", () => {
     await press(setup, "k")
     await press(setup, "y")
 
-    const copied = noticeRow(setup)
+    const copied = await noticeRow(setup)
 
     await press(setup, "o")
 
-    expect([copied, noticeRow(setup)]).toEqual([
+    expect([copied, await noticeRow(setup)]).toEqual([
       " Copied the span ID of located: located",
       " No editor: set $VISUAL or $EDITOR before starting efftui"
     ])
@@ -3331,7 +3376,9 @@ describe("tracer waterfall view", () => {
 
     await pressEach(setup, Array.replicate("j", 30))
 
-    expect(Array.filter(spaced(selectedSpan(setup)), (row) => row.includes("plain"))).toEqual(["evil [41mRED…  plain"])
+    expect(Array.filter(spaced(await selectedSpan(setup)), (row) => row.includes("plain"))).toEqual([
+      "evil [41mRED…  plain"
+    ])
   })
 
   test("spans from a connected app show up in the Waterfall against the live clock", async () => {
@@ -3342,6 +3389,6 @@ describe("tracer waterfall view", () => {
     await showEffectTracer(setup)
     await frameWhere(setup, showing("demo.request"))
 
-    expect(titleRow(setup)).toContain("┌─ Waterfall · ")
+    expect(await titleRow(setup)).toContain("┌─ Waterfall · ")
   })
 })
