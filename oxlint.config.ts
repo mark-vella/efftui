@@ -129,6 +129,7 @@ export default defineConfig({
     "efftui/no-app-actor-import": "error",
     "efftui/no-manual-effect-run-in-tests": "error",
     "efftui/no-nested-yield": "error",
+    "efftui/no-non-ascii-string-raw": "error",
     "efftui/no-private-config-provider-in-tests": "error",
     "efftui/tagged-error-message": "error",
     "efftui/view-boundaries": "error",

@@ -259,6 +259,15 @@ export const inlineCallback = Effect.forEach([1, 2], (n) =>
 export const ClientsStub = Layer.succeed(Clients, Clients.of({ add: () => Effect.void }))
 `
 
+const nonAsciiRaw = `export const middleDot = String.raw\`· C bell\`
+
+export const throughGlobalThis = globalThis.String.raw\`route=/a ·\`
+
+export const asciiOnly = String.raw\`#\\[path\\]\`
+
+export const plainTemplate = \`· C bell\`
+`
+
 const nestedYields = `import { Context, Effect } from "effect"
 
 class Greeter extends Context.Service<Greeter, { readonly greet: (name: string) => Effect.Effect<string> }>()("policy/Greeter") {}
@@ -991,6 +1000,18 @@ describe("lint policy", () => {
 
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual(["efftui(no-nested-yield):10", "efftui(no-nested-yield):6"])
+      }),
+    30_000
+  )
+
+  it.live(
+    "no-non-ascii-string-raw reports a String.raw template holding non-ASCII text and skips ASCII ones and untagged templates",
+    () =>
+      Effect.gen(function* () {
+        const result = yield* lintPolicy(nonAsciiRaw)
+
+        expect(result.exitCode).toBe(rejected)
+        expect(result.reported).toEqual(["efftui(no-non-ascii-string-raw):1", "efftui(no-non-ascii-string-raw):3"])
       }),
     30_000
   )
