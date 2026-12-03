@@ -16,6 +16,7 @@ import {
   SubscriptionRef
 } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http"
+import type { HttpClientResponse } from "effect/http"
 import { createEffectActor, send, waitFor } from "@xstate/effect"
 
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
@@ -273,6 +274,65 @@ it.live("the event stream carries the lease the TUI attaches with, so a crash af
         reason: DetachReason.cases.HolderDisconnected.make({ grace })
       })
     )
+  })
+)
+
+it.live("a crash while the leased event stream is still opening ends the lease", () =>
+  Effect.gen(function* () {
+    const grace = Duration.millis(300)
+    const session = yield* sessionWithGrace(grace)
+    const severed = yield* Ref.make(false)
+    const opened = yield* Deferred.make<HttpClientResponse.HttpClientResponse>()
+
+    const http = Layer.effect(
+      HttpClient.HttpClient,
+      HttpClient.HttpClient.useSync((client) =>
+        HttpClient.transform(client, (effect, outgoing) =>
+          Ref.get(severed).pipe(
+            Effect.flatMap((cut) => {
+              if (cut) {
+                return Effect.fail(
+                  new HttpClientError.HttpClientError({
+                    reason: new HttpClientError.TransportError({ request: outgoing })
+                  })
+                )
+              }
+
+              if (outgoing.url.endsWith("/api/events") && outgoing.headers[LeaseHeader] !== undefined) {
+                return effect.pipe(
+                  Effect.flatMap((response) => Deferred.succeed(opened, response)),
+                  Effect.andThen(Effect.never)
+                )
+              }
+
+              return effect
+            })
+          )
+        )
+      )
+    ).pipe(Layer.provide(FetchHttpClient.layer))
+
+    const parent = yield* Effect.scope
+    const remoteScope = yield* Scope.fork(parent)
+
+    const remote = yield* Layer.build(remoteServices(session.endpoint).pipe(Layer.provide(http))).pipe(
+      Scope.provide(remoteScope)
+    )
+
+    yield* attached(remote)
+
+    const response = yield* Deferred.await(opened).pipe(Effect.timeout(Duration.seconds(5)))
+
+    yield* Ref.set(severed, true)
+    yield* Scope.close(remoteScope, Exit.void)
+
+    expect(yield* ended(session.changes)).toEqual(
+      DebuggerChange.cases.Detached.make({
+        holder: tuiConsumer,
+        reason: DetachReason.cases.HolderDisconnected.make({ grace })
+      })
+    )
+    expect(response.status).toBe(200)
   })
 )
 
