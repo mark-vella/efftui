@@ -202,10 +202,12 @@ export default defineConfig({
       rules: { "effecttsgo/strict-effect-provide": "off" }
     },
     {
+      // SafeText and SafeSpan are the sanitising wrappers the rule points to, so they render the <text> and <span> it forbids elsewhere.
       files: ["src/ui/SafeText.tsx"],
       rules: { "react/forbid-elements": "off" }
     },
     {
+      // Tests and src/testing build BigInt and DateTime.makeUnsafe values from numbers and times they make, never from wire values, and src/testing is where AGENTS.md runs Effects (efftui/no-manual-effect-run-in-tests guards the test files).
       files: ["**/*.test.ts", "**/*.test.tsx", "**/src/testing/**"],
       rules: {
         "no-restricted-globals": "off",
