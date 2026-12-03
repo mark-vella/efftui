@@ -194,11 +194,6 @@ export default defineConfig({
       rules: { "no-console": "off" }
     },
     {
-      // Render tests drive one TestRenderer key by key, and the budget measure times samples one after another: each await needs the state the previous one left.
-      files: ["**/*.test.tsx", "**/src/testing/remote-budget.measure.ts"],
-      rules: { "no-await-in-loop": "off" }
-    },
-    {
       // Each test and src/testing measure, with the src/testing helpers it calls, composes its program from values it makes (ports, temp dirs, fakes) and is that program's entry point; the rule only recognizes a provide piped straight into a runner.
       files: ["**/*.test.ts", "**/*.test.tsx", "**/src/testing/**"],
       rules: { "effecttsgo/strict-effect-provide": "off" }
