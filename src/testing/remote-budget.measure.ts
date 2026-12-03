@@ -30,7 +30,7 @@ import { remoteServices } from "@efftui/remote/layer.ts"
 import { Username } from "@efftui/server/auth.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
-import { closeSession, mountSession, nextFrame, press } from "./app-session.ts"
+import { closeSession, inOrder, mountSession, nextFrame, press, stepWhile } from "./app-session.ts"
 
 /**
  * The remote TUI performance budget (decision trail `phase-5`, B1-B5), measured against a session in another process
@@ -108,18 +108,24 @@ const treeFetchesOf = (fetched: ReadonlyArray<Fetched>) =>
     ({ bytes }) => bytes
   )
 
-const frameWhere = async (setup: TestRendererSetup, found: (frame: string) => boolean, budgetMillis = 20_000) => {
+const frameWhere = (setup: TestRendererSetup, found: (frame: string) => boolean, budgetMillis = 20_000) => {
   const start = now()
 
-  while (now() - start < budgetMillis) {
-    if (found(setup.captureCharFrame())) {
-      return now()
+  const shownAt = Effect.gen(function* () {
+    if (now() - start >= budgetMillis) {
+      return yield* Effect.die(new Error(`no frame matched within ${budgetMillis} ms:\n${setup.captureCharFrame()}`))
     }
 
-    await nextFrame(setup)
-  }
+    if (found(setup.captureCharFrame())) {
+      return Option.some(now())
+    }
 
-  throw new Error(`no frame matched within ${budgetMillis} ms:\n${setup.captureCharFrame()}`)
+    yield* Effect.promise(() => nextFrame(setup))
+
+    return Option.none<number>()
+  })
+
+  return Effect.runPromise(shownAt.pipe(Effect.repeat({ until: Option.isSome }), Effect.map(Option.getOrThrow)))
 }
 
 const occurrences = (frame: string, text: string) => String.split(frame, text).length - 1
@@ -238,12 +244,12 @@ describe("remote TUI performance budget", () => {
   test.skipIf(settings.budget !== "attach")(
     "B1: from TUI start to the Tracer frame with large.root and its 10 children",
     async () => {
-      for (const sample of Array.range(1, runs)) {
+      await inOrder(Array.range(1, runs), async (sample) => {
         const fetched = Ref.makeUnsafe<ReadonlyArray<Fetched>>([])
         const { rootMillis, frameMillis } = await attachedFrame(remoteApp(fetched))
 
         report({ budget: "B1", sample, rootMillis, frameMillis, treeBytes: treeFetchesOf(Ref.getUnsafe(fetched)) })
-      }
+      })
     },
     300_000
   )
@@ -251,7 +257,7 @@ describe("remote TUI performance budget", () => {
   test.skipIf(settings.budget !== "frames")(
     "the remote Tracer frame at 160x40 and 80x24",
     async () => {
-      for (const { width, height } of [size, { width: 80, height: 24 }]) {
+      await inOrder([size, { width: 80, height: 24 }], async ({ width, height }) => {
         const fetched = Ref.makeUnsafe<ReadonlyArray<Fetched>>([])
         const { setup } = await mountSession(remoteApp(fetched), { width, height })
 
@@ -263,7 +269,7 @@ describe("remote TUI performance budget", () => {
         console.log(`--- ${width}x${height}\n${setup.captureCharFrame()}`)
 
         await closeSession()
-      }
+      })
     },
     60_000
   )
@@ -271,7 +277,7 @@ describe("remote TUI performance budget", () => {
   test.skipIf(settings.budget !== "embedded")(
     "B4: the same frame in embedded mode, the app's own store already holding the trace",
     async () => {
-      for (const sample of Array.range(1, runs)) {
+      await inOrder(Array.range(1, runs), async (sample) => {
         const scope = Scope.makeUnsafe()
 
         const context = await runScoped(
@@ -290,7 +296,7 @@ describe("remote TUI performance budget", () => {
         const { rootMillis, frameMillis } = await attachedFrame(Layer.succeedContext(context), scope)
 
         report({ budget: "B4", sample, rootMillis, frameMillis })
-      }
+      })
     },
     300_000
   )
@@ -300,7 +306,7 @@ describe("remote TUI performance budget", () => {
     async () => {
       const latencies = Ref.makeUnsafe<ReadonlyArray<number>>([])
 
-      for (const sample of Array.range(1, runs)) {
+      await inOrder(Array.range(1, runs), async (sample) => {
         const scope = Scope.makeUnsafe()
         const fetched = Ref.makeUnsafe<ReadonlyArray<Fetched>>([])
         const ended = Ref.makeUnsafe<ReadonlyMap<number, number>>(new Map())
@@ -362,13 +368,20 @@ describe("remote TUI performance budget", () => {
         }
 
         const start = now()
-        let seen: ReadonlyMap<number, number> = new Map()
+        const seenAt = Ref.makeUnsafe<ReadonlyMap<number, number>>(new Map())
 
-        while (now() - start < 8000) {
-          seen = markersSeen(setup.captureCharFrame(), Effect.runSync(Clock.currentTimeMillis), seen)
+        await stepWhile(
+          () => now() - start < 8000,
+          async () => {
+            Ref.update(seenAt, (seen) =>
+              markersSeen(setup.captureCharFrame(), Effect.runSync(Clock.currentTimeMillis), seen)
+            ).pipe(Effect.runSync)
 
-          await nextFrame(setup)
-        }
+            await nextFrame(setup)
+          }
+        )
+
+        const seen = Ref.getUnsafe(seenAt)
 
         await closeSession()
 
@@ -401,7 +414,7 @@ describe("remote TUI performance budget", () => {
           maxTreeBytes: percentile(treeFetchesOf(Ref.getUnsafe(fetched)), 1),
           treeFetches: treeFetchesOf(Ref.getUnsafe(fetched)).length
         })
-      }
+      })
 
       const all = Ref.getUnsafe(latencies)
 
@@ -419,7 +432,7 @@ describe("remote TUI performance budget", () => {
   test.skipIf(settings.budget !== "idle")(
     "B3: with nothing changing for 30 s the remote TUI fetches no span tree and the session stays under 5% CPU",
     async () => {
-      for (const sample of Array.range(1, runs)) {
+      await inOrder(Array.range(1, runs), async (sample) => {
         const scope = Scope.makeUnsafe()
         const fetched = Ref.makeUnsafe<ReadonlyArray<Fetched>>([])
         const { setup } = await mountSession(remoteApp(fetched), { ...size, scope })
@@ -445,7 +458,7 @@ describe("remote TUI performance budget", () => {
           requests: during.length,
           sessionCpuPercent: (ticksAfter - ticksBefore) / 30
         })
-      }
+      })
     },
     600_000
   )
@@ -453,7 +466,7 @@ describe("remote TUI performance budget", () => {
   test.skipIf(settings.budget !== "cap")(
     "B5: HTTP body bytes of one spans.changed invalidation at the 500-root cap",
     async () => {
-      for (const sample of Array.range(1, runs)) {
+      await inOrder(Array.range(1, runs), async (sample) => {
         const scope = Scope.makeUnsafe()
         const fetched = Ref.makeUnsafe<ReadonlyArray<Fetched>>([])
 
@@ -492,7 +505,7 @@ describe("remote TUI performance budget", () => {
           medianBytes: percentile(invalidations, 0.5),
           bytes: invalidations
         })
-      }
+      })
     },
     600_000
   )
