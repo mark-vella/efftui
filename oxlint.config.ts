@@ -194,7 +194,7 @@ export default defineConfig({
       rules: { "no-console": "off" }
     },
     {
-      // Each test and src/testing measure, with the src/testing helpers it calls, composes its program from values it makes (ports, temp dirs, fakes) and is that program's entry point; the rule only recognizes a provide piped straight into a runner.
+      // Each test and src/testing measure, with the src/testing helpers it calls, composes its program from values it makes (ports, temp dirs, fakes) and is that program's entry point, where the rule says to disable it. The Effect maintainers provide a Layer onto a test body the same way and ship the rule off (@effect/vitest README, Effect-TS/tsgo docs/rules/strict-effect-provide.md).
       files: ["**/*.test.ts", "**/*.test.tsx", "**/src/testing/**"],
       rules: { "effecttsgo/strict-effect-provide": "off" }
     },
