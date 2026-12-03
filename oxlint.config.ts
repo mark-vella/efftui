@@ -138,6 +138,15 @@ export default defineConfig({
     "no-nested-ternary": "error",
     // libc's errno getters are named __error (darwin) and __errno_location (glibc); Bun's dlopen binds them by that name (src/server/lock.ts).
     "no-underscore-dangle": ["error", { allow: ["__error", "__errno_location"] }],
+    "no-unused-vars": [
+      "error",
+      {
+        argsIgnorePattern: "^_",
+        caughtErrorsIgnorePattern: "^_",
+        destructuredArrayIgnorePattern: "^_",
+        varsIgnorePattern: "^_"
+      }
+    ],
     // A DOM attribute list: OpenTUI's intrinsic elements take renderable props such as flexDirection and fg.
     "react/no-unknown-property": "off",
     // Option.match and Array.match take JSX-returning callbacks under onSome, onEmpty and the like, run them during render and return elements, not component types, so they define no component (src/ui/StatusLine.tsx).
@@ -146,6 +155,7 @@ export default defineConfig({
     "react/react-in-jsx-scope": "off",
     // tsconfig.json's noImplicitReturns checks return paths with types; this rule counts the `return yield*` of an Effect that never succeeds, which effecttsgo/missing-return-yield-star requires and narrowing needs (src/remote/completeness.test.ts), as a returned value.
     "typescript/consistent-return": "off",
+    "typescript/consistent-type-assertions": ["error", { assertionStyle: "never" }],
     "typescript/consistent-type-definitions": ["error", "type"],
     // DevToolsSchema.Span and SpanEvent are plain-object types that share a name with their Schema (src/tracer/SpanTree.ts).
     "typescript/no-misused-spread": [
@@ -253,6 +263,7 @@ export default defineConfig({
       }
     },
     {
+      // The launcher runs on the user's Node with nothing installed beside it, so it cannot import effect's Predicate or Schema and checks its inputs with typeof.
       files: ["**/src/release/launcher/**"],
       rules: {
         "anti-slop/no-runtime-typeof": "off",
