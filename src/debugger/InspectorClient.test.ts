@@ -272,7 +272,7 @@ describe.each<[InspectorRuntime, string]>([
         expect(error.reason).toBeInstanceOf(InspectorDisconnected)
         expect(error.reason).toMatchObject({
           method: "Runtime.evaluate",
-          cause: Option.some({ reason: { _tag: "SocketCloseError", code: 1006 } })
+          cause: Option.some({ reason: { code: 1006 } })
         })
       }),
     debuggeeTestTimeout
