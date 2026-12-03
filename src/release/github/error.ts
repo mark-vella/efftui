@@ -32,7 +32,7 @@ export class RequestFailed extends Schema.TaggedError<RequestFailed, { readonly 
 export class AssetConflict extends Schema.TaggedError<AssetConflict, { readonly brand: unique symbol }>()(
   "GitHub.AssetConflict",
   {
-    name: Schema.String,
+    asset: Schema.String,
     local: Sha256,
     remote: Schema.optional(Sha256)
   }
@@ -40,7 +40,7 @@ export class AssetConflict extends Schema.TaggedError<AssetConflict, { readonly 
   override get message() {
     const issue = this.remote === undefined ? "its content could not be verified" : "its content differs"
 
-    return `Release asset ${this.name} was not replaced because ${issue} (local sha256:${this.local}, remote ${
+    return `Release asset ${this.asset} was not replaced because ${issue} (local sha256:${this.local}, remote ${
       this.remote === undefined ? "no digest" : `sha256:${this.remote}`
     }). Ask the release owner to compare the local and published assets and decide which content to keep before continuing.`
   }

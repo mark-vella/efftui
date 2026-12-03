@@ -177,7 +177,10 @@ describe("GitHub.ensureAsset", () => {
         .ensureAsset(release, { name: archive, path: file, sha256: sha256OfB })
         .pipe(Effect.flip)
 
-      expect(error).toEqual(new AssetConflict({ name: archive, local: sha256OfB, remote: sha256OfA }))
+      expect(error).toEqual(new AssetConflict({ asset: archive, local: sha256OfB, remote: sha256OfA }))
+      expect(Cause.pretty(Cause.fail(error))).toStartWith(
+        "GitHub.AssetConflict: Release asset efftui-linux-x64.tar.gz was not replaced because its content differs"
+      )
       expect(error.message).toBe(
         "Release asset efftui-linux-x64.tar.gz was not replaced because its content differs (local sha256:3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d, remote sha256:ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb). Ask the release owner to compare the local and published assets and decide which content to keep before continuing."
       )

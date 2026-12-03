@@ -94,13 +94,13 @@ export class TarballMismatch extends Schema.TaggedError<TarballMismatch, { reado
 export class RegistryUnavailable extends Schema.TaggedError<RegistryUnavailable, { readonly brand: unique symbol }>()(
   "Release.RegistryUnavailable",
   {
-    name: Schema.String,
+    packageName: Schema.String,
     status: Schema.optional(Schema.Int),
     cause: Schema.Defect()
   }
 ) {
   override get message() {
-    return `The npm registry did not say whether ${this.name} is published${
+    return `The npm registry did not say whether ${this.packageName} is published${
       this.status === undefined ? "" : ` (HTTP ${this.status})`
     }. Check registry access, then rerun the same release publish command with the same staged tarballs; publishing skips versions already present.`
   }

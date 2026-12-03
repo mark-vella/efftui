@@ -28,9 +28,9 @@ export class DownloadFailed extends Schema.TaggedError<DownloadFailed, { readonl
 export class UnclassifiedDependency extends Schema.TaggedError<
   UnclassifiedDependency,
   { readonly brand: unique symbol }
->()("BunThirdParty.UnclassifiedDependency", { name: Schema.String, kind: Schema.String }) {
+>()("BunThirdParty.UnclassifiedDependency", { dependency: Schema.String, kind: Schema.String }) {
   override get message() {
-    return `Bun's build enables ${this.kind} ${this.name}, which has no license classification; add it to the generator after reading its license`
+    return `Bun's build enables ${this.kind} ${this.dependency}, which has no license classification; add it to the generator after reading its license`
   }
 }
 
@@ -82,11 +82,11 @@ export class UnreadableInput extends Schema.TaggedError<UnreadableInput, { reado
 export class AmbiguousSource extends Schema.TaggedError<AmbiguousSource, { readonly brand: unique symbol }>()(
   "BunThirdParty.AmbiguousSource",
   {
-    name: Schema.String,
+    dependencyOrRepository: Schema.String,
     sources: Schema.Array(Schema.String)
   }
 ) {
   override get message() {
-    return `Bun's build gives ${this.name} more than one source, which the generator's one checkout per repository and one notice directory per dependency cannot hold:\n${this.sources.join("\n")}`
+    return `Bun's build gives ${this.dependencyOrRepository} more than one source, which the generator's one checkout per repository and one notice directory per dependency cannot hold:\n${this.sources.join("\n")}`
   }
 }
