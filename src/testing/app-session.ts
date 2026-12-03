@@ -174,11 +174,11 @@ export const pressInOneRead = async (setup: TestRendererSetup, keys: string) => 
 export const inOrder = <A, B>(items: Iterable<A>, step: (item: A, index: number) => Promise<B>) =>
   Effect.forEach(items, (item, index) => Effect.promise(() => step(item, index))).pipe(Effect.runPromise)
 
-export const stepWhile = <A>(more: () => boolean, step: () => Promise<A>, times = Infinity) => {
+export const stepWhile = <A>(more: () => boolean, step: () => Promise<A>, maxSteps = Infinity) => {
   let taken = 0
 
   return Effect.whileLoop({
-    while: () => taken < times && more(),
+    while: () => taken < maxSteps && more(),
     body: () => Effect.promise(step),
     step: () => {
       taken += 1

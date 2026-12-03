@@ -22,6 +22,7 @@ const OxlintReport = Schema.fromJsonString(
 
 const presetRulesTheFixturesBreak = Array.flatMap(
   [
+    "effecttsgo/schema-class-missing-brand",
     "eslint/no-underscore-dangle",
     "import/consistent-type-specifier-style",
     "import/namespace",
