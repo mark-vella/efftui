@@ -20,6 +20,7 @@ import { AppConfig } from "@efftui/config/AppConfig.ts"
 import type { SessionSettings } from "@efftui/config/SessionConfig.ts"
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
+import type { Telemetry } from "@efftui/devtools/domain.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import { remoteServices } from "@efftui/remote/layer.ts"
 import { RemoteConnection, RemoteSession, RemoteTimings } from "@efftui/remote/RemoteSession.ts"
@@ -144,26 +145,59 @@ export const replaceableSession = Effect.fnUntraced(function* (authority: Layer.
   return { remote, replace }
 })
 
+/** Hands a batch of telemetry to the span store in order and returns once the store's readers can see all of it. */
+export class SpanFeed extends Context.Service<
+  SpanFeed,
+  { readonly ingestAll: (telemetry: ReadonlyArray<Telemetry>) => Effect.Effect<void> }
+>()("efftui/testing/SpanFeed") {}
+
+const inProcessSpanFeed = Layer.effect(
+  SpanFeed,
+  SpanStore.use((store) =>
+    Effect.succeed(
+      SpanFeed.of({ ingestAll: (telemetry) => Effect.forEach(telemetry, store.ingest, { discard: true }) })
+    )
+  )
+).pipe(Layer.provideMerge(SpanStore.layer))
+
 /**
  * The span store a remote layer reads from a real session. `ingest` hands the telemetry to the session and returns
- * once this client has read the change, as the in-process `ingest` returns with the change applied.
+ * once this client has read the change, as the in-process `ingest` returns with the change applied. `SpanFeed` hands
+ * the whole batch to the session before this client reads it once, as a client reads a burst.
  */
-export const remoteSpanStore = Layer.effect(
-  SpanStore,
-  Effect.gen(function* () {
-    const remote = yield* SpanStore
-    const session = yield* InSession
-    const { syncSpans } = yield* RemoteSession
+export const remoteSpanStore = Layer.mergeAll(
+  Layer.effect(
+    SpanStore,
+    Effect.gen(function* () {
+      const remote = yield* SpanStore
+      const session = yield* InSession
+      const { syncSpans } = yield* RemoteSession
 
-    return SpanStore.of({
-      ...remote,
-      ingest: (telemetry) => session.spans.ingest(telemetry).pipe(Effect.andThen(syncSpans), Effect.orDie)
+      return SpanStore.of({
+        ...remote,
+        ingest: (telemetry) => session.spans.ingest(telemetry).pipe(Effect.andThen(syncSpans), Effect.orDie)
+      })
     })
-  })
+  ),
+  Layer.effect(
+    SpanFeed,
+    Effect.gen(function* () {
+      const session = yield* InSession
+      const { syncSpans } = yield* RemoteSession
+
+      return SpanFeed.of({
+        ingestAll: (telemetry) =>
+          Effect.forEach(telemetry, session.spans.ingest, { discard: true }).pipe(
+            Effect.andThen(syncSpans),
+            Effect.orDie
+          )
+      })
+    })
+  )
 ).pipe(Layer.provide(remoteOverSession()))
 
 export const spanStores = [
-  { where: "in-process", layer: SpanStore.layer },
+  { where: "in-process", layer: inProcessSpanFeed },
   { where: "remote", layer: remoteSpanStore }
 ] as const
 
