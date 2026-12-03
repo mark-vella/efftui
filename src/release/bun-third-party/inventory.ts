@@ -1070,7 +1070,7 @@ const sourcesOutside = Effect.fnUntraced(function* (
       "grep",
       "-o",
       "-E",
-      '#\\[path *= *"[^"]+"\\]',
+      globalThis.String.raw`#\[path *= *"[^"]+"\]`,
       "--",
       ...crates
     ]),

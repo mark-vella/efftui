@@ -1851,7 +1851,11 @@ describe("tracer pane", () => {
   })
 
   test("a span name holding terminal escapes shows them as spaces in its row and in the reveal notice", async () => {
-    const { setup } = await startApp(140, 24, withSpans([span({ spanId: "bad", name: "app\\u001b[31mRED\\u0007" })]))
+    const { setup } = await startApp(
+      140,
+      24,
+      withSpans([span({ spanId: "bad", name: globalThis.String.raw`app\u001b[31mRED\u0007` })])
+    )
 
     await openTracer(setup)
     await frameWhere(setup, showing("[31mRED"))

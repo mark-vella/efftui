@@ -153,8 +153,6 @@ export default defineConfig({
     ],
     // Data.TaggedEnum spells a variant with no fields as {} (src/session/SessionWrites.ts); empty interfaces stay errors.
     "typescript/no-empty-object-type": ["error", { allowObjectTypes: "always" }],
-    // Bun escapes non-ASCII text inside a String.raw template (`·` becomes `\u00B7`), so the autofix can change a string.
-    "unicorn/prefer-string-raw": "off",
     "react/forbid-elements": [
       "error",
       {

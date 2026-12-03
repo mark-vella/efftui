@@ -809,7 +809,9 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
           (line) => line.trim().replace(/ {2,}1$/, "")
         )
       ).toEqual([
+        // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun 1.4 escapes non-ASCII text inside a String.raw template (· reads \u00B7), so String.raw would change this row
         '· C bell  route="/a\\u{9}"',
+        // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun 1.4 escapes non-ASCII text inside a String.raw template (· reads \u00B7), so String.raw would change this row
         '· C bell  route="/a\\u{7}"',
         "· C same  route=/a common=foo",
         '· C same  route="/a common=foo"'
