@@ -1,6 +1,6 @@
 import cloudflare from "@cloudflare/oxlint-config"
 import effectRecommended from "@effect/tsgo/oxlint-presets/recommended.json" with { type: "json" }
-import { Array, pipe, Schema } from "effect"
+import { Array, pipe, Record, Schema } from "effect"
 import { defineConfig } from "oxlint"
 
 import rawTimers from "./tools/oxlint/raw-timers.json" with { type: "json" }
@@ -97,7 +97,11 @@ export default defineConfig({
   plugins: [...(cloudflare.plugins ?? []), "effecttsgo"],
   rules: {
     ...cloudflare.rules,
-    ...pipe(effectRecommended.rules, Schema.decodeUnknownSync(PresetRules)),
+    ...pipe(
+      effectRecommended.rules,
+      Schema.decodeUnknownSync(PresetRules),
+      Record.map((level) => (level === "warn" ? "error" : level))
+    ),
     ...pipe(rawTimers.rules, Schema.decodeUnknownSync(PresetRules)),
     "anti-slop-effect/no-manual-effect-error-tag": "error",
     "anti-slop-effect/no-manual-tag-comparison": "error",
