@@ -171,6 +171,41 @@ export const pressInOneRead = async (setup: TestRendererSetup, keys: string) => 
   await nextFrame(setup)
 }
 
+/** Runs `step` on each item in turn, starting one only after the last has finished, and returns their results. */
+export const inOrder = <A, B>(items: Iterable<A>, step: (item: A, index: number) => Promise<B>) =>
+  Effect.runPromise(Effect.forEach(items, (item, index) => Effect.promise(() => step(item, index))))
+
+/** Runs `step` again and again while `more` holds, checking it before each step. */
+export const stepWhile = <A>(more: () => boolean, step: () => Promise<A>) =>
+  Effect.runPromise(Effect.whileLoop({ while: more, body: () => Effect.promise(step), step: () => undefined }))
+
+/** Presses each of `keys` in turn, each with `modifiers`. */
+export const pressEach = async (
+  setup: TestRendererSetup,
+  keys: Iterable<Key>,
+  modifiers: { readonly ctrl?: boolean; readonly shift?: boolean } = {}
+) => {
+  await inOrder(keys, (key) => press(setup, key, modifiers))
+}
+
+/** Presses `key` until the frame satisfies `done`, checking before each press, `times` presses at most. */
+export const pressUntil = async (
+  setup: TestRendererSetup,
+  key: Key,
+  done: (frame: string) => boolean,
+  times: number
+) => {
+  let pressed = 0
+
+  await stepWhile(
+    () => pressed < times && !done(setup.captureCharFrame()),
+    async () => {
+      pressed += 1
+      await press(setup, key)
+    }
+  )
+}
+
 export const pressLeader = (setup: TestRendererSetup) => press(setup, "x", { ctrl: true })
 
 const lastRows = (setup: TestRendererSetup) => setup.captureCharFrame().trimEnd().split("\n")
