@@ -125,7 +125,7 @@ const frameWhere = (setup: TestRendererSetup, found: (frame: string) => boolean,
     return Option.none<number>()
   })
 
-  return Effect.runPromise(shownAt.pipe(Effect.repeat({ until: Option.isSome }), Effect.map(Option.getOrThrow)))
+  return shownAt.pipe(Effect.repeat({ until: Option.isSome }), Effect.map(Option.getOrThrow), Effect.runPromise)
 }
 
 const occurrences = (frame: string, text: string) => String.split(frame, text).length - 1
@@ -257,16 +257,16 @@ describe("remote TUI performance budget", () => {
   test.skipIf(settings.budget !== "frames")(
     "the remote Tracer frame at 160x40 and 80x24",
     async () => {
-      await inOrder([size, { width: 80, height: 24 }], async ({ width, height }) => {
+      await inOrder([size, { width: 80, height: 24 }], async (dimensions) => {
         const fetched = Ref.makeUnsafe<ReadonlyArray<Fetched>>([])
-        const { setup } = await mountSession(remoteApp(fetched), { width, height })
+        const { setup } = await mountSession(remoteApp(fetched), dimensions)
 
         await press(setup, "]")
         await frameWhere(setup, (frame) => frame.includes("large.root"))
         await press(setup, "l")
         await frameWhere(setup, (frame) => frame.includes("large.child"))
 
-        console.log(`--- ${width}x${height}\n${setup.captureCharFrame()}`)
+        console.log(`--- ${dimensions.width}x${dimensions.height}\n${setup.captureCharFrame()}`)
 
         await closeSession()
       })

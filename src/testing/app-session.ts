@@ -173,21 +173,19 @@ export const pressInOneRead = async (setup: TestRendererSetup, keys: string) => 
 
 /** Runs `step` on each item in turn, starting one only after the last has finished, and returns their results. */
 export const inOrder = <A, B>(items: Iterable<A>, step: (item: A, index: number) => Promise<B>) =>
-  Effect.runPromise(Effect.forEach(items, (item, index) => Effect.promise(() => step(item, index))))
+  Effect.forEach(items, (item, index) => Effect.promise(() => step(item, index))).pipe(Effect.runPromise)
 
 /** Runs `step` while `more` holds, checking it before each step, `times` steps at most. */
 export const stepWhile = <A>(more: () => boolean, step: () => Promise<A>, times = Infinity) => {
   let taken = 0
 
-  return Effect.runPromise(
-    Effect.whileLoop({
-      while: () => taken < times && more(),
-      body: () => Effect.promise(step),
-      step: () => {
-        taken += 1
-      }
-    })
-  )
+  return Effect.whileLoop({
+    while: () => taken < times && more(),
+    body: () => Effect.promise(step),
+    step: () => {
+      taken += 1
+    }
+  }).pipe(Effect.runPromise)
 }
 
 /** Presses each of `keys` in turn, each with `modifiers`. */

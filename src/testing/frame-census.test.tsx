@@ -352,18 +352,18 @@ describe.skipIf(Option.isNone(censusDirectory))("frame census", () => {
         const directory = `${Option.getOrElse(censusDirectory, () => "")}/${width}x${height}`
         const setup = await startSession(session.layer, { width, height })
 
-        await inOrder(session.walk, async ({ name, run, outcome, expires }, index) => {
-          const reached = outcome(setup)
+        await inOrder(session.walk, async (walked, index) => {
+          const reached = walked.outcome(setup)
 
-          await run(setup)
+          await walked.run(setup)
           await reached()
 
           const number = `${firstNumberOf(session) + index}`.padStart(3, "0")
 
-          await writeFrame(directory, `${number}-${name}`, await settled(setup))
+          await writeFrame(directory, `${number}-${walked.name}`, await settled(setup))
 
-          if (Option.isSome(expires)) {
-            await frameWithout(setup, expires.value)
+          if (Option.isSome(walked.expires)) {
+            await frameWithout(setup, walked.expires.value)
           }
         })
       }, 120_000)
