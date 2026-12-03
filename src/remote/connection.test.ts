@@ -39,7 +39,12 @@ const gapBetween = (from: RemoteConnection | undefined, to: RemoteConnection | u
   (to === undefined ? 0 : (seenAt.get(to) ?? 0)) - (from === undefined ? 0 : (seenAt.get(from) ?? 0))
 
 const statesUntil = (seen: Queue.Queue<RemoteConnection>, found: (state: RemoteConnection) => boolean) =>
-  Stream.fromQueue(seen).pipe(Stream.takeUntil(found), Stream.runCollect, Effect.timeout("5 seconds"), Effect.orDie)
+  Stream.fromEffectRepeat(Queue.take(seen)).pipe(
+    Stream.takeUntil(found),
+    Stream.runCollect,
+    Effect.timeout("5 seconds"),
+    Effect.orDie
+  )
 
 const reconnecting = (state: RemoteConnection) => RemoteConnection.$is("Reconnecting")(state)
 
