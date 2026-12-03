@@ -44,7 +44,7 @@ const recordStatuses = Effect.gen(function* () {
   return (count: number) =>
     Effect.replicateEffect(Queue.take(recorded), count).pipe(
       Effect.timeout(Duration.seconds(3)),
-      Effect.flatMap((seen) => Queue.poll(recorded).pipe(Effect.map((extra) => [...seen, ...Option.toArray(extra)])))
+      Effect.zipWith(Queue.poll(recorded), (seen, extra) => [...seen, ...Option.toArray(extra)])
     )
 })
 

@@ -399,17 +399,15 @@ for (const operation of ["acquire", "attach"] as const) {
         HttpClient.HttpClient.useSync((client) =>
           HttpClient.transform(client, (effect, outgoing) =>
             effect.pipe(
-              Effect.flatMap((response) =>
-                outgoing.url.endsWith(operation === "acquire" ? "/api/debugger/lease" : "/api/debugger/attach")
-                  ? Effect.fail(
-                      new HttpClientError.HttpClientError({
-                        reason: new HttpClientError.TransportError({
-                          request: outgoing,
-                          description: "reply lost after commit"
-                        })
-                      })
-                    )
-                  : Effect.succeed(response)
+              Effect.filterOrFail(
+                () => !outgoing.url.endsWith(operation === "acquire" ? "/api/debugger/lease" : "/api/debugger/attach"),
+                () =>
+                  new HttpClientError.HttpClientError({
+                    reason: new HttpClientError.TransportError({
+                      request: outgoing,
+                      description: "reply lost after commit"
+                    })
+                  })
               )
             )
           )

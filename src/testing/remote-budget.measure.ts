@@ -155,7 +155,7 @@ const spawned = (script: string, env: Record<string, string> = {}) =>
     )
   )
 
-const Marker = Schema.fromJsonString(Schema.Struct({ marker: Schema.Int, endedAt: Schema.Number }))
+const Marker = Schema.fromJsonString(Schema.Struct({ marker: Schema.Int, endedAt: Schema.Finite }))
 
 const sessionRequest = (method: "GET" | "POST", path: string) =>
   HttpClient.HttpClient.use((client) =>

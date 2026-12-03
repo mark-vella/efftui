@@ -157,7 +157,7 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
     const own = yield* Effect.try({ try: () => fstatSync(fd, { bigint: true }), catch: unavailable("stat") })
 
     const linked = yield* fs.stat(lock).pipe(
-      Effect.map(Option.some),
+      Effect.asSome,
       Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
       Effect.mapError(unavailable("stat"))
     )

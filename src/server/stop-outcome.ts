@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Option, Path, Schema } from "effect"
+import { Effect, FileSystem, Option, Path, pipe, Schema } from "effect"
 
 import { stateDirectory } from "@efftui/app/state-directory.ts"
 import { Port } from "@efftui/config/Port.ts"
@@ -74,7 +74,7 @@ export const takeStopOutcome = Effect.fn("Session.takeStopOutcome")(function* (s
   const file = yield* outcomeFile(session)
 
   const encoded = yield* fs.readFileString(file).pipe(
-    Effect.map(Option.some),
+    Effect.asSome,
     Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone)
   )
 
@@ -82,7 +82,9 @@ export const takeStopOutcome = Effect.fn("Session.takeStopOutcome")(function* (s
     return Option.none<typeof StopOutcome.Type>()
   }
 
-  const outcome = yield* Schema.decodeUnknownEffect(OutcomeJson)(encoded.value).pipe(
+  const outcome = yield* pipe(
+    encoded.value,
+    Schema.decodeEffect(OutcomeJson),
     Effect.mapError((cause) => new StateUnavailable({ port: session.port, detail: cause.message, cause }))
   )
 

@@ -10,6 +10,7 @@ import {
   Fiber,
   Layer,
   Option,
+  pipe,
   Queue,
   Schema,
   Scope,
@@ -964,7 +965,7 @@ describe("the lease generation and its authority over HTTP", () => {
       `${what} without leaseGeneration or authorityId, as an older session sends it, decodes with neither`,
       () =>
         Effect.gen(function* () {
-          const decoded = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(json)
+          const decoded = yield* pipe(json, Schema.decodeEffect(Schema.fromJsonString(schema)))
 
           expect(Option.isNone(decoded.leaseGeneration) && Option.isNone(decoded.authorityId)).toBe(true)
         })

@@ -445,7 +445,7 @@ const make = Effect.fnUntraced(function* (root: string) {
 
             const exitedEarly = yield* Effect.raceFirst(
               terminal.printed(listening).pipe(Effect.as(Option.none<number>())),
-              terminal.exitCode.pipe(Effect.map(Option.some))
+              terminal.exitCode.pipe(Effect.asSome)
             ).pipe(
               Effect.timeoutOrElse({
                 duration: processBound,
