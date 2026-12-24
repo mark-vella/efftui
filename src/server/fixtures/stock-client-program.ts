@@ -6,6 +6,7 @@ import { runFixture } from "@efftui/testing/run-fixture.ts"
 
 const requestsServed = Metric.counter("fixture.requests")
 
+// The layer is provided here because this file is the whole program of the process src/testing/serve-process.ts starts.
 const program = Effect.gen(function* () {
   yield* Metric.update(requestsServed, 3)
   yield* Effect.sleep("10 millis").pipe(Effect.withSpan("fixture.request"))

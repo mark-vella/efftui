@@ -278,6 +278,21 @@ export default defineConfig(
           ],
         },
       },
+      {
+        // The debugger tests attach the inspector to these programs, which pause at their debugger statement. The demo's Debug section shows the same pause.
+        files: ["src/debugger/fixtures/*-program.ts", "src/demo/debuggee.ts"],
+        rules: { "no-debugger": "off" },
+      },
+      {
+        // These rows hold `·` beside a backslash. Bun before 1.5 escapes non-ASCII text in a String.raw template, so String.raw would change them there (efftui/no-non-ascii-string-raw).
+        files: ["src/metrics/panes.test.ts", "src/metrics/views/charts/charts-app.test.tsx"],
+        rules: { "unicorn/prefer-string-raw": "off" },
+      },
+      {
+        // One test proves that publish reads the caller's config and not the config its layer was built with, so that provider has to stay private.
+        files: ["src/release/publish.test.ts"],
+        rules: { "efftui/no-private-config-provider-in-tests": "off" },
+      },
     ],
   }),
 )

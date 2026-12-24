@@ -125,6 +125,7 @@ const connection = Effect.fnUntraced(function* (
       }),
     ),
   }).pipe(
+    // The layer hands this record's password to the client middleware and holds no resource.
     Effect.provide(
       HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
         next(HttpClientRequest.basicAuth(request, Username, password)),

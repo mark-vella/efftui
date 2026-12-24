@@ -159,6 +159,37 @@
                 "nodeBuiltinImport": "off"
               }
             }
+          },
+          {
+            "include": [
+              "src/app/cli.ts",
+              "src/cli/events/follow.ts",
+              "src/cli/resolve.ts",
+              "src/remote/RemoteSession.ts",
+              "src/serve/serve.ts",
+              "src/server/fixtures/stock-client-program.ts"
+            ],
+            "options": {
+              "diagnosticSeverity": {
+                "strictEffectProvide": "off"
+              }
+            }
+          },
+          {
+            "include": ["src/app/run-tui.ts", "src/app/machine.test.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "anyUnknownInErrorContext": "off"
+              }
+            }
+          },
+          {
+            "include": ["src/metrics/metric-view.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "schemaNumber": "off"
+              }
+            }
           }
         ],
         "diagnosticSeverity": {

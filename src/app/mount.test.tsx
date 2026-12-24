@@ -2400,11 +2400,11 @@ describe("debug surfaces", () => {
     await showSurface(setup, "x")
     await debuggeeFrameWhere(setup, showingRow("demo/Inventory  Object"))
     await debuggeeFrameWhere(setup, showingRow("(current)"))
-    await debuggeeFrameWhere(setup, showing("Paused (other) at debuggee.ts:13:3."))
+    await debuggeeFrameWhere(setup, showing("Paused (other) at debuggee.ts:12:3."))
 
     expect(await statusRow(setup)).toStartWith(" ● debug paused │ ")
     expect(await titleRow(setup)).toContain("┌─ Effect Context · paused fiber ─")
-    expect((await debugRows(setup))[0]).toBe("Paused (other) at debuggee.ts:13:3. Resume with ctrl+x d p.")
+    expect((await debugRows(setup))[0]).toBe("Paused (other) at debuggee.ts:12:3. Resume with ctrl+x d p.")
     expect((await detailsOf(setup, "Selected service")).slice(0, 2)).toEqual([
       "demo/Inventory",
       "A service in the paused fiber's context.",
@@ -2414,8 +2414,8 @@ describe("debug surfaces", () => {
     await showSurface(setup, "s")
     await debuggeeFrameWhere(setup, showingRow("demo.restock  debuggee.ts:"))
 
-    expect(await debugRow(setup, "demo.restock")).toEqual(Option.some("▸ demo.restock  debuggee.ts:17:10"))
-    expect(await debugRow(setup, "demo.order")).toEqual(Option.some("▸ demo.order  debuggee.ts:18:10"))
+    expect(await debugRow(setup, "demo.restock")).toEqual(Option.some("▸ demo.restock  debuggee.ts:16:10"))
+    expect(await debugRow(setup, "demo.order")).toEqual(Option.some("▸ demo.order  debuggee.ts:17:10"))
 
     await showSurface(setup, "f")
     await debuggeeFrameWhere(setup, showingRow("(current)  demo.restock"))
@@ -2438,7 +2438,7 @@ describe("debug surfaces", () => {
 
       await attachTo(setup, url)
       await showSurface(setup, "b")
-      await debuggeeFrameWhere(setup, showing("Paused (other) at debuggee.ts:13:3."))
+      await debuggeeFrameWhere(setup, showing("Paused (other) at debuggee.ts:12:3."))
       await debuggeeFrameWhere(setup, showing("☐ Pause debug on defects"))
       await press(setup, "RETURN")
       await debuggeeFrameWhere(setup, showing("☑ Pause debug on defects"))
@@ -2465,7 +2465,7 @@ describe("debug surfaces", () => {
       await showSurface(setup, "f")
 
       expect(Array.dedupe(notices)).toEqual([
-        expect.stringMatching(/^Paused on a defect raised at debuggee\.ts:21:\d+\. Resume with ctrl\+x d p\.$/),
+        expect.stringMatching(/^Paused on a defect raised at debuggee\.ts:20:\d+\. Resume with ctrl\+x d p\.$/),
       ])
       expect(stack.slice(3, 5)).toEqual(["", "No open spans: the spans the dying fiber opened have ended."])
       expect((await detailsOf(setup, "Selected fiber"))[1]).toBe("The fiber that raised the defect.")
@@ -2533,7 +2533,7 @@ describe("debug surfaces", () => {
     await debuggeeFrameWhere(setup, showingRow("demo.restock  debuggee.ts:"))
     await press(setup, "RETURN")
 
-    expect(await debugRow(setup, "demo.restock")).toEqual(Option.some("▾ demo.restock  debuggee.ts:17:10"))
+    expect(await debugRow(setup, "demo.restock")).toEqual(Option.some("▾ demo.restock  debuggee.ts:16:10"))
     expect(await debugRow(setup, "restock.sku")).toEqual(Option.some('    restock.sku  "kettle-01"'))
     expect(await debugRow(setup, "restock.quantity")).toEqual(Option.some("    restock.quantity  12"))
   })

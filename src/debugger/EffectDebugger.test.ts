@@ -179,7 +179,7 @@ const pauseReasons: Array<{
   debuggerStatementLine: number
   pauseRequest: string
 }> = [
-  { runtime: "node", debuggerStatement: "other", debuggerStatementLine: 11, pauseRequest: "other" },
+  { runtime: "node", debuggerStatement: "other", debuggerStatementLine: 10, pauseRequest: "other" },
   {
     runtime: "bun",
     debuggerStatement: "DebuggerStatement",
@@ -218,12 +218,12 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         expect(spans.map(spanSummary)).toEqual([
           {
             name: "fixture.inner",
-            location: { path: fixturePath("pausing-program.ts"), line: 15, column: 10 },
+            location: { path: fixturePath("pausing-program.ts"), line: 14, column: 10 },
             attributes: [["fixture.attempt", "1"]],
           },
           {
             name: "fixture.outer",
-            location: { path: fixturePath("pausing-program.ts"), line: 16, column: 10 },
+            location: { path: fixturePath("pausing-program.ts"), line: 15, column: 10 },
             attributes: [],
           },
         ])
@@ -243,7 +243,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         const now = yield* DateTime.now
 
         expect(paused.span).toEqual(Option.some("fixture.inner"))
-        expect(paused.location).toEqual(Option.some({ path: fixturePath("pausing-program.ts"), line: 15, column: 10 }))
+        expect(paused.location).toEqual(Option.some({ path: fixturePath("pausing-program.ts"), line: 14, column: 10 }))
         expect(rows(paused.attributes)).toEqual([["fixture.attempt", "1"]])
         expect(paused.interruptible).toBe(true)
         expect(paused.interrupted).toBe(false)

@@ -234,6 +234,7 @@ describe("app machine", () => {
       const actor = yield* startApp
 
       yield* send(actor, { type: "QUIT" })
+      // @xstate/effect types the failure of `join` as unknown; the next step makes it a defect.
       yield* join(actor).pipe(Effect.orDie)
 
       expect(actor.getSnapshot().value).toBe("exited")

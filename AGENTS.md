@@ -629,7 +629,7 @@ Our gates are stricter than those examples. Write these forms:
 
 ## Exceptions
 
-An exception is a new entry in `overrides`, scoped to the files that need it: in `oxlint.config.ts` with a one-line reason and a fixture in `tools/fence/`, or at the end of the Effect plugin block in `tsconfig.json`. The fence fails when a lint entry has no fixture. Know these traps:
+An exception is a new entry in `overrides`, scoped to the files that need it: in `oxlint.config.ts` with a one-line reason and a fixture in `tools/fence/`, or at the end of the Effect plugin block in `tsconfig.json`. The fence fails when a lint entry has no fixture. `tsconfig.json` has to stay plain JSON, so put the reason for an entry there in a comment beside the code it covers. Know these traps:
 
 - In `tsconfig.json` a glob needs a file part. `**/test/**` matches nothing and gives no warning. Write `**/test/**/*.ts`, then plant an error to see it work.
 - A later entry replaces an earlier entry's options for the same rule. It does not merge them. Repeat what you still need.

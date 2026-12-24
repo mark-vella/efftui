@@ -76,7 +76,7 @@ const pauses: Array<{
   line: number
   pauseRequest: string
 }> = [
-  { runtime: "node", dialect: "Cdp", reason: "other", line: 11, pauseRequest: "other" },
+  { runtime: "node", dialect: "Cdp", reason: "other", line: 10, pauseRequest: "other" },
   { runtime: "bun", dialect: "WebKit", reason: "DebuggerStatement", line: 9, pauseRequest: "PauseOnNextStatement" },
 ]
 

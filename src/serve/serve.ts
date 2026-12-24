@@ -231,5 +231,7 @@ export type ServeOptions = {
  * When the port's record names another efftui session that answers as itself, it publishes nothing and returns at once.
  * On stop it writes one export when it holds spans; the debugger detaches and the record is removed as the session
  * closes.
+ *
+ * The layer is provided here because this is the serve command's whole program, built from its `--port` flag.
  */
 export const serve = ({ port, agentControl }: ServeOptions) => run(agentControl).pipe(Effect.provide(serveLayer(port)))

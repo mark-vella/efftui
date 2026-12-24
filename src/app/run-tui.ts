@@ -62,6 +62,7 @@ export const tuiProgram = <E>(layerFor: LayerFor<E>) =>
       const actor = yield* mountApp(renderer, Layer.succeedContext(services))
       const remote = Context.getOption(services, RemoteSession)
 
+      // @xstate/effect types the failure of `join` as unknown; the next step makes it a defect.
       yield* join(actor).pipe(
         Effect.orDie,
         Effect.raceFirst(

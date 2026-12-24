@@ -175,6 +175,7 @@ const tui = Effect.fnUntraced(function* (target: SessionTarget & { readonly embe
     return yield* tuiProgram(appLayer)
   }
 
+  // Provided here and not at the root: --embedded gets its settings from appLayer, so the root would read the file twice.
   const port = yield* targetPort(target).pipe(Effect.provide(sessionConfigLayer))
   const { record } = yield* sessionToAttach(port)
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>()

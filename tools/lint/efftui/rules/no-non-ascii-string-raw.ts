@@ -17,7 +17,7 @@ export const noNonAsciiStringRawRule = defineRule({
     },
     messages: {
       nonAscii:
-        "Bun escapes non-ASCII text inside a String.raw template (`·` reads `\\u00B7`), so this string differs from its source. Write a plain string literal with its backslashes escaped, and disable unicorn/prefer-string-raw on that line with this reason."
+        "Bun escapes non-ASCII text inside a String.raw template (`·` reads `\\u00B7`), so this string differs from its source. Write a plain string literal with its backslashes escaped, and add the file to the unicorn/prefer-string-raw entry in oxlint.config.ts."
     }
   },
   createOnce(context) {

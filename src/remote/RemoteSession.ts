@@ -355,6 +355,7 @@ export const remoteSessionLayer = (
         }),
       )
 
+      // `authorized` reads the current endpoint's password into each request and holds no resource.
       const clientWith = <R>(
         transform: (
           client: typeof located,

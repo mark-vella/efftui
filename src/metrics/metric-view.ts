@@ -39,6 +39,7 @@ export type Bucket = typeof Bucket.Type
 
 export const Observations = Schema.Struct({
   count: Schema.Finite,
+  // The Dev Tools protocol sends these as Schema.Number, and a histogram or summary can observe a non-finite value.
   sum: Schema.Number,
   min: Schema.Number,
   max: Schema.Number,
@@ -408,8 +409,7 @@ const byIdThenKey = Order.combine(
 export const toMetricViews = (snapshot: DevToolsSchema.MetricsSnapshot): ReadonlyArray<MetricView> =>
   Function.pipe(
     Array.map(snapshot.metrics, toMetricView),
-    // oxlint-disable-next-line unicorn/no-array-sort -- this is Effect's Array.sort, which returns a new array
-    Array.sort(byIdThenKey),
+    (views) => Array.sort(views, byIdThenKey),
     Array.dedupeWith((self, that) => self.key === that.key),
   )
 

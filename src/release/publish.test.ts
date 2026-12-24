@@ -240,7 +240,7 @@ describe("release publish", () => {
           Layer.provide([
             Layer.mock(Git)({}),
             Layer.mock(GitHub)({}),
-            // oxlint-disable-next-line efftui/no-private-config-provider-in-tests -- the provider stays private: the test proves publish reads the caller's config, not this one
+            // Private to the layer on purpose: publish must read the caller's config, not this one.
             ConfigProvider.layer(ConfigProvider.fromUnknown({ EFFTUI_NPM_REGISTRY: "http://127.0.0.1:9/" })),
           ]),
         )

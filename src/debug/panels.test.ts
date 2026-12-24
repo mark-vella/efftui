@@ -138,13 +138,13 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
         const expanded = yield* reach(actor, (view) => view.rows.length === 3)
 
         expect(rowsOf(captured)).toEqual([
-          "fixture.inner: pausing-program.ts:15:10",
-          "fixture.outer: pausing-program.ts:16:10",
+          "fixture.inner: pausing-program.ts:14:10",
+          "fixture.outer: pausing-program.ts:15:10",
         ])
         expect(rowsOf(expanded)).toEqual([
-          "fixture.inner: pausing-program.ts:15:10",
+          "fixture.inner: pausing-program.ts:14:10",
           "  fixture.attempt: 1",
-          "fixture.outer: pausing-program.ts:16:10",
+          "fixture.outer: pausing-program.ts:15:10",
         ])
       }),
     debuggeeTestTimeout,
@@ -281,10 +281,10 @@ itIgnoringInnerSpans.live(
       yield* send(actor, { type: "IGNORE_LIST.TOGGLE" })
       const everything = yield* reach(actor, (view) => view.rows.length === 2 && !showing("…ignored…")(view))
 
-      expect(rowsOf(ignoring)).toEqual(["…ignored…", "fixture.outer: pausing-program.ts:16:10"])
+      expect(rowsOf(ignoring)).toEqual(["…ignored…", "fixture.outer: pausing-program.ts:15:10"])
       expect(rowsOf(everything)).toEqual([
-        "fixture.inner: pausing-program.ts:15:10",
-        "fixture.outer: pausing-program.ts:16:10",
+        "fixture.inner: pausing-program.ts:14:10",
+        "fixture.outer: pausing-program.ts:15:10",
       ])
     }),
   debuggeeTestTimeout,

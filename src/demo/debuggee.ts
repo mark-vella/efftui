@@ -9,7 +9,6 @@ class Inventory extends Context.Service<Inventory, { readonly warehouse: string;
 ) {}
 
 const pauseHere = Effect.sync(() => {
-  // oxlint-disable-next-line no-debugger -- with the debugger attached, the demo pauses here so the Debug section has a paused program to show
   debugger
 })
 
