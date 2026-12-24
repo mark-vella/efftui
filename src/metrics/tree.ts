@@ -1,4 +1,10 @@
-import { Array, Data, Equal, Number, Option, Record, Schema } from "effect"
+import * as Array from "effect/Array"
+import * as Data from "effect/Data"
+import * as Equal from "effect/Equal"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as Schema from "effect/Schema"
 
 import type { DetailRow, MetricView } from "./metric-view.ts"
 

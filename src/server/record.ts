@@ -1,21 +1,21 @@
-import {
-  Array,
-  Context,
-  Data,
-  DateTime,
-  Duration,
-  Effect,
-  FileSystem,
-  Option,
-  Path,
-  Predicate,
-  Redacted,
-  Schema,
-  Scope,
-  String,
-} from "effect"
-import { FetchHttpClient, HttpClientRequest } from "effect/http"
-import { HttpApiClient, HttpApiMiddleware } from "effect/http-api"
+import * as Array from "effect/Array"
+import * as Context from "effect/Context"
+import * as Data from "effect/Data"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Predicate from "effect/Predicate"
+import * as Redacted from "effect/Redacted"
+import * as Schema from "effect/Schema"
+import * as Scope from "effect/Scope"
+import * as String from "effect/String"
+import * as HttpApiClient from "effect/http-api/HttpApiClient"
+import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
 
 import { stateDirectory } from "@efftui/app/state-directory.ts"
 import { Port } from "@efftui/config/Port.ts"

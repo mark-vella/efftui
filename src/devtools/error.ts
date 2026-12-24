@@ -1,5 +1,8 @@
-import { Match, Option, Predicate, Schema } from "effect"
-import { SocketServer } from "effect/socket"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
+import * as SocketServer from "effect/socket/SocketServer"
 
 import { ClientId } from "./domain.ts"
 

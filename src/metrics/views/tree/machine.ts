@@ -1,4 +1,7 @@
-import { Equal, Option, Result, Schema } from "effect"
+import * as Equal from "effect/Equal"
+import * as Option from "effect/Option"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 
 import { scrollTopFor } from "@efftui/app/scroll.ts"
 import { CommandRequest } from "@efftui/commands/CommandRequests.ts"

@@ -1,5 +1,7 @@
-import type { Option } from "effect"
-import { BigInt, Brand, Schema } from "effect"
+import * as BigInt from "effect/BigInt"
+import * as Brand from "effect/Brand"
+import type * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 
 /** A span of time in nanoseconds with an exclusive `end`; it may be empty or inverted until `clamp` makes it a `TimeWindow`. */
 export type TimeRange = {

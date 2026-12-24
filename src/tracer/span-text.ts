@@ -1,4 +1,8 @@
-import { Array, BigInt, Duration, Exit, Option } from "effect"
+import * as Array from "effect/Array"
+import * as BigInt from "effect/BigInt"
+import * as Duration from "effect/Duration"
+import * as Exit from "effect/Exit"
+import * as Option from "effect/Option"
 
 import * as DurationBuckets from "./DurationBuckets.ts"
 import * as SpanTree from "./SpanTree.ts"

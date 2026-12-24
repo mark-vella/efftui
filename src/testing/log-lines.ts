@@ -1,10 +1,15 @@
-import { Cause, Effect, Logger, pipe, Schema, String } from "effect"
-import { TestConsole } from "effect/testing"
+import * as Cause from "effect/Cause"
+import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
+import * as Logger from "effect/Logger"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
+import * as TestConsole from "effect/testing/TestConsole"
 
 import { appLogFormat } from "@efftui/app/logger.ts"
 
 const withoutTimestampAndFiber = Logger.map(appLogFormat, (line) =>
-  pipe(line, String.replace(/^timestamp=\S+ /, ""), String.replace(/ fiber=#\d+/, "")),
+  Function.pipe(line, String.replace(/^timestamp=\S+ /, ""), String.replace(/ fiber=#\d+/, "")),
 )
 
 const decodeLines = Schema.decodeUnknownEffect(Schema.Array(Schema.String))

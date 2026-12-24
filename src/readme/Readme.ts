@@ -1,6 +1,13 @@
-import { Array, Context, Effect, FileSystem, Layer, Path, String } from "effect"
-import type { PlatformError } from "effect"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import * as Array from "effect/Array"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Path from "effect/Path"
+import type * as PlatformError from "effect/PlatformError"
+import * as String from "effect/String"
+import * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 

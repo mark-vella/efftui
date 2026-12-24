@@ -1,5 +1,10 @@
-import { Duration, Effect, Fiber, Queue, Stream, SubscriptionRef } from "effect"
-import type { Cause } from "effect"
+import type * as Cause from "effect/Cause"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as Queue from "effect/Queue"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
 
 import { CommandFailed } from "./error.ts"
 

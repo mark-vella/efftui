@@ -1,4 +1,4 @@
-import { Array } from "effect"
+import * as Array from "effect/Array"
 
 import { useHelpSections } from "@efftui/keymap/hooks.ts"
 import type { HelpSection } from "@efftui/keymap/hooks.ts"

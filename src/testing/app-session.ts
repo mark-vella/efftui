@@ -1,5 +1,10 @@
 import { expect } from "bun:test"
-import { Clock, Data, Duration, Effect, Exit, Scope } from "effect"
+import * as Clock from "effect/Clock"
+import * as Data from "effect/Data"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Scope from "effect/Scope"
 import { act } from "react"
 
 import type { appMachine } from "@efftui/app/machine.ts"

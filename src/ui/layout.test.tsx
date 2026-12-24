@@ -1,5 +1,10 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { Array, Duration, Effect, Layer, Option, Record } from "effect"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
 import { act } from "react"
 
 import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"

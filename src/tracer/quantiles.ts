@@ -1,4 +1,4 @@
-import { Array } from "effect"
+import * as Array from "effect/Array"
 
 import * as Details from "@efftui/ui/details.ts"
 

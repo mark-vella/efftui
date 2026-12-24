@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { Array, HashSet } from "effect"
+import * as Array from "effect/Array"
+import * as HashSet from "effect/HashSet"
 
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import {

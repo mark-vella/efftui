@@ -1,4 +1,10 @@
-import { Array, Duration, Effect, Option, Result, Schema, Struct } from "effect"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as Struct from "effect/Struct"
 
 import { selectionEvents } from "@efftui/commands/CommandRequests.ts"
 import { DebugControl } from "@efftui/debug/control.ts"

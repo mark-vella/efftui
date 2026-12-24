@@ -1,21 +1,21 @@
-import {
-  Array,
-  Config,
-  ConfigProvider,
-  Context,
-  Data,
-  Effect,
-  FileSystem,
-  flow,
-  identity,
-  Layer,
-  Option,
-  Schedule,
-  Schema,
-  SchemaTransformation,
-  String,
-} from "effect"
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+import * as Array from "effect/Array"
+import * as Config from "effect/Config"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Context from "effect/Context"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import * as SchemaTransformation from "effect/SchemaTransformation"
+import * as String from "effect/String"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
+import * as HttpClientResponse from "effect/http/HttpClientResponse"
 
 import { AssetConflict, RequestFailed } from "./error.ts"
 import { AssetId, ReleaseId, Sha256 } from "./schema.ts"
@@ -28,7 +28,7 @@ const Repository = Schema.String.pipe(
 const UploadUrl = Schema.String.pipe(
   Schema.decodeTo(
     Schema.URLFromString,
-    SchemaTransformation.transform({ decode: String.replace(/\{[^}]*\}$/, ""), encode: identity }),
+    SchemaTransformation.transform({ decode: String.replace(/\{[^}]*\}$/, ""), encode: Function.identity }),
   ),
 )
 
@@ -169,7 +169,7 @@ export class GitHub extends Context.Service<
           releasesUrl: `${String.replace(/\/+$/, "")(apiUrl.href)}/repos/${repository}/releases`,
           client: http.pipe(
             HttpClient.mapRequest(
-              flow(
+              Function.flow(
                 HttpClientRequest.bearerToken(token),
                 HttpClientRequest.setHeader("X-GitHub-Api-Version", apiVersion),
                 HttpClientRequest.accept("application/vnd.github+json"),
@@ -194,7 +194,7 @@ export class GitHub extends Context.Service<
         const response = yield* execute("findRelease", request)
 
         return yield* HttpClientResponse.matchStatus(response, {
-          200: flow(decodeRelease("findRelease"), Effect.map(Option.some)),
+          200: Function.flow(decodeRelease("findRelease"), Effect.map(Option.some)),
           404: () => Effect.succeedNone,
           orElse: unexpected("findRelease"),
         })

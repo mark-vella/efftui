@@ -1,5 +1,12 @@
 import { describe, expect } from "bun:test"
-import { Context, Deferred, Effect, Equal, Layer, Option, Stream, SubscriptionRef } from "effect"
+import * as Context from "effect/Context"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Equal from "effect/Equal"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"

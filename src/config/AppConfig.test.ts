@@ -1,6 +1,11 @@
 import { describe, expect } from "bun:test"
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Path } from "effect"
-import type { PlatformError } from "effect"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import type * as PlatformError from "effect/PlatformError"
 
 import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"

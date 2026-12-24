@@ -1,5 +1,16 @@
-import { Array, Cause, DateTime, Effect, Equal, Number, Option, pipe, Result, Schema, Stream, Struct } from "effect"
-import type { SocketServer } from "effect/socket"
+import * as Array from "effect/Array"
+import * as Cause from "effect/Cause"
+import * as DateTime from "effect/DateTime"
+import * as Effect from "effect/Effect"
+import * as Equal from "effect/Equal"
+import * as Function from "effect/Function"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as Struct from "effect/Struct"
+import type * as SocketServer from "effect/socket/SocketServer"
 import type { EventFromLogic } from "xstate"
 
 import { scrollTopFor, Viewport } from "@efftui/app/scroll.ts"
@@ -251,7 +262,7 @@ export const detailsOffset = (context: ClientsContext) =>
   Number.clamp(context.detailsScroll, { minimum: 0, maximum: Number.max(clientDetails(context).length - 1, 0) })
 
 export const shownDetails = (context: ClientsContext) =>
-  pipe(clientDetails(context), numberLines, Array.drop(detailsOffset(context)))
+  Function.pipe(clientDetails(context), numberLines, Array.drop(detailsOffset(context)))
 
 const scrollDetails = (context: ClientsContext, by: number) =>
   detailsOffset({ ...context, detailsScroll: detailsOffset(context) + by })

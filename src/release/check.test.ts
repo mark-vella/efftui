@@ -1,5 +1,9 @@
 import { describe, expect } from "bun:test"
-import { Effect, FileSystem, Layer, Option, Path } from "effect"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
 
 import { Git } from "@efftui/release/git/Git.ts"
 import { GitHub } from "@efftui/release/github/GitHub.ts"

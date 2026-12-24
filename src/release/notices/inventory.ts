@@ -1,4 +1,4 @@
-import { Option } from "effect"
+import * as Option from "effect/Option"
 
 import type { Adaptation, Component, Package } from "./notices.ts"
 import { Text } from "./notices.ts"
@@ -403,9 +403,6 @@ export const inventory: ReadonlyArray<Package> = [
       "dist/Path.js",
       "dist/Random.js",
       "dist/crypto/internal/chacha.js",
-      "dist/encoding/Ini.js",
-      "dist/encoding/Toml.js",
-      "dist/encoding/Yaml.js",
       "dist/http/Cookies.js",
       "dist/http/FindMyWay/internal/queryString.js",
       "dist/http/FindMyWay/internal/router.js",
@@ -473,14 +470,6 @@ export const inventory: ReadonlyArray<Package> = [
         texts: committed("find-my-way/LICENSE"),
       }),
       nested({
-        name: "ini",
-        version: Option.some("7.0.0"),
-        license: "ISC",
-        copyright: ["Copyright (c) Isaac Z. Schlueter and Contributors"],
-        source: "https://github.com/npm/ini",
-        texts: committed("ini/LICENSE"),
-      }),
-      nested({
         name: "isaac.js",
         version: Option.none(),
         license: "MIT",
@@ -514,22 +503,6 @@ export const inventory: ReadonlyArray<Package> = [
         ],
         source: "https://github.com/paulmillr/noble-ciphers",
         texts: committed("noble-ciphers/LICENSE"),
-      }),
-      nested({
-        name: "toml",
-        version: Option.some("4.1.2"),
-        license: "MIT",
-        copyright: ["Copyright (c) 2012 Michelle Tilley"],
-        source: "https://github.com/BinaryMuse/toml-node",
-        texts: committed("toml/LICENSE"),
-      }),
-      nested({
-        name: "yaml",
-        version: Option.some("2.9.0"),
-        license: "ISC",
-        copyright: ["Copyright Eemeli Aro <eemeli@gmail.com>"],
-        source: "https://github.com/eemeli/yaml",
-        texts: committed("yaml/LICENSE"),
       }),
     ],
   }),

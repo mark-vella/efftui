@@ -1,5 +1,8 @@
-import { Duration, Effect, Option, Stream } from "effect"
-import { HttpApiBuilder } from "effect/http-api"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Stream from "effect/Stream"
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { frameViews } from "@efftui/metrics/frame.ts"

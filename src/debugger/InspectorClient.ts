@@ -1,21 +1,19 @@
-import {
-  Array,
-  Context,
-  Deferred,
-  Duration,
-  Effect,
-  Layer,
-  Match,
-  MutableHashMap,
-  Option,
-  PubSub,
-  Random,
-  Ref,
-  Schema,
-  Stream,
-} from "effect"
-import type { Scope } from "effect"
-import { Socket } from "effect/socket"
+import * as Array from "effect/Array"
+import * as Context from "effect/Context"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
+import * as MutableHashMap from "effect/MutableHashMap"
+import * as Option from "effect/Option"
+import * as PubSub from "effect/PubSub"
+import * as Random from "effect/Random"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import type * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as Socket from "effect/socket/Socket"
 
 import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
 

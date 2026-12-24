@@ -1,4 +1,6 @@
-import { Array, DateTime, Option } from "effect"
+import * as Array from "effect/Array"
+import * as DateTime from "effect/DateTime"
+import * as Option from "effect/Option"
 
 import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
 import type { Pane } from "@efftui/app/machine.ts"

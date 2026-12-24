@@ -1,20 +1,20 @@
-import {
-  Array,
-  Context,
-  Duration,
-  Effect,
-  FileSystem,
-  Layer,
-  Option,
-  Path,
-  Ref,
-  Schedule,
-  Schema,
-  String,
-} from "effect"
-import type { Scope } from "effect"
-import { HttpClient, HttpClientResponse } from "effect/http"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import * as Array from "effect/Array"
+import * as Context from "effect/Context"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Ref from "effect/Ref"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import type * as Scope from "effect/Scope"
+import * as String from "effect/String"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientResponse from "effect/http/HttpClientResponse"
+import * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { InspectorClient, InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
 

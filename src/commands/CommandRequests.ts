@@ -1,5 +1,9 @@
-import type { Option } from "effect"
-import { Context, Effect, Layer, Queue, Schema } from "effect"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import type * as Option from "effect/Option"
+import * as Queue from "effect/Queue"
+import * as Schema from "effect/Schema"
 
 import { isSessionRequestFailed } from "@efftui/session/error.ts"
 import { ThemeId } from "@efftui/theme/catalog.ts"

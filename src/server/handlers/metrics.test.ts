@@ -1,5 +1,12 @@
 import { describe, expect } from "bun:test"
-import { Array, Duration, Effect, Fiber, Layer, Option, Record, Stream } from "effect"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as Stream from "effect/Stream"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"

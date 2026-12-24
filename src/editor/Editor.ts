@@ -1,6 +1,16 @@
-import { Array, Config, Context, Data, Effect, Layer, Option, pipe, Record, String } from "effect"
-import type { PlatformError } from "effect"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import * as Array from "effect/Array"
+import * as Config from "effect/Config"
+import * as Context from "effect/Context"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import type * as PlatformError from "effect/PlatformError"
+import * as Record from "effect/Record"
+import * as String from "effect/String"
+import * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BunChildProcessSpawner, BunFileSystem, BunPath } from "@effect/platform-bun"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
@@ -22,7 +32,7 @@ const Launch = Data.taggedEnum<Launch>()
 const wordsOf = (command: string) => Array.filter(String.split(String.trim(command), /\s+/), String.isNonEmpty)
 
 const filledIn = (location: SourceLocation) => (word: string) =>
-  pipe(
+  Function.pipe(
     word,
     String.replaceAll("{file}", location.path),
     String.replaceAll("{line}", `${location.line}`),

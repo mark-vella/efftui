@@ -1,4 +1,7 @@
-import { Array, HashMap, Option, Schema } from "effect"
+import * as Array from "effect/Array"
+import * as HashMap from "effect/HashMap"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 
 const base = 1_790_000_000_000_000_000
 

@@ -1,4 +1,6 @@
-import { Array, Number, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
 
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"

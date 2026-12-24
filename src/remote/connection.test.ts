@@ -1,5 +1,12 @@
 import { describe, expect } from "bun:test"
-import { Array, Clock, Duration, Effect, Option, Queue, Stream, SubscriptionRef } from "effect"
+import * as Array from "effect/Array"
+import * as Clock from "effect/Clock"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Queue from "effect/Queue"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
 
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"

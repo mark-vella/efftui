@@ -1,4 +1,9 @@
-import { Array, BigInt, DateTime, Number, Option, String } from "effect"
+import * as Array from "effect/Array"
+import * as BigInt from "effect/BigInt"
+import * as DateTime from "effect/DateTime"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as String from "effect/String"
 
 import * as DurationBuckets from "@efftui/tracer/DurationBuckets.ts"
 import { ruler } from "@efftui/tracer/Ruler.ts"

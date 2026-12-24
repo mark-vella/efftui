@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test"
-import { Arbitrary, Array, BigInt, Effect, HashSet, Option, Schema } from "effect"
+import * as Arbitrary from "effect/Arbitrary"
+import * as Array from "effect/Array"
+import * as BigInt from "effect/BigInt"
+import * as Effect from "effect/Effect"
+import * as HashSet from "effect/HashSet"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 
 import { it } from "@efftui/testing/effect-test.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"

@@ -1,4 +1,11 @@
-import { Array, Function, Match, Number, Option, Order, Schema, String } from "effect"
+import * as Array from "effect/Array"
+import * as Function from "effect/Function"
+import * as Match from "effect/Match"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
 
 import * as DurationBuckets from "@efftui/tracer/DurationBuckets.ts"
 import { errorRate } from "@efftui/tracer/OperationStats.ts"

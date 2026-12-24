@@ -1,4 +1,10 @@
-import { Cause, Duration, Effect, Match, Option, Result, Schema } from "effect"
+import * as Cause from "effect/Cause"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 import type { EventFromLogic } from "xstate"
 
 import { Editor } from "@efftui/editor/Editor.ts"

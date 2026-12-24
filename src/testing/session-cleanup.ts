@@ -1,5 +1,8 @@
 import { afterAll, afterEach, beforeEach } from "bun:test"
-import { Effect, Exit, FileSystem, Scope } from "effect"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as FileSystem from "effect/FileSystem"
+import * as Scope from "effect/Scope"
 
 import { BunServices } from "@effect/platform-bun"
 

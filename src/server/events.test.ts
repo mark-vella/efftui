@@ -1,20 +1,18 @@
 import { describe, expect } from "bun:test"
-import {
-  Array,
-  Cause,
-  Deferred,
-  Duration,
-  Effect,
-  Fiber,
-  Layer,
-  Option,
-  Queue,
-  Ref,
-  Scope,
-  Stream,
-  Tracer,
-} from "effect"
-import { TestClock } from "effect/testing"
+import * as Array from "effect/Array"
+import * as Cause from "effect/Cause"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Queue from "effect/Queue"
+import * as Ref from "effect/Ref"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as Tracer from "effect/Tracer"
+import * as TestClock from "effect/testing/TestClock"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { DebugAuthority, DebuggerChange, DebuggerState, DetachReason } from "@efftui/debugger/DebugAuthority.ts"

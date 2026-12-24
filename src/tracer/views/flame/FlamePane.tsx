@@ -1,4 +1,7 @@
-import { Array, Function, Option, Record } from "effect"
+import * as Array from "effect/Array"
+import * as Function from "effect/Function"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
 
 import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
 import type { Pane } from "@efftui/app/machine.ts"

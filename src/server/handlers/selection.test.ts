@@ -1,5 +1,11 @@
 import { expect } from "bun:test"
-import { Deferred, Effect, Exit, Fiber, Layer, Option, Scope } from "effect"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Scope from "effect/Scope"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { ClientId } from "@efftui/devtools/domain.ts"

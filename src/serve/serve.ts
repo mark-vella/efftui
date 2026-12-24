@@ -1,17 +1,15 @@
-import {
-  Config,
-  Console,
-  Data,
-  Duration,
-  Effect,
-  FileSystem,
-  HashMap,
-  Layer,
-  Logger,
-  Option,
-  Path,
-  Schedule,
-} from "effect"
+import * as Config from "effect/Config"
+import * as Console from "effect/Console"
+import * as Data from "effect/Data"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as HashMap from "effect/HashMap"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Schedule from "effect/Schedule"
 
 import { BunCrypto, BunFileSystem, BunPath } from "@effect/platform-bun"
 import { stateDirectory } from "@efftui/app/state-directory.ts"

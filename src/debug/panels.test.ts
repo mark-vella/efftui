@@ -1,5 +1,9 @@
 import { describe, expect } from "bun:test"
-import { Array, Effect, Layer, Logger, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
 import { fileURLToPath } from "node:url"
 import type { AnyActorRef } from "xstate"
 
@@ -133,13 +137,13 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
         const expanded = yield* reach(actor, (view) => view.rows.length === 3)
 
         expect(rowsOf(captured)).toEqual([
-          "fixture.inner: pausing-program.ts:13:10",
-          "fixture.outer: pausing-program.ts:14:10",
+          "fixture.inner: pausing-program.ts:15:10",
+          "fixture.outer: pausing-program.ts:16:10",
         ])
         expect(rowsOf(expanded)).toEqual([
-          "fixture.inner: pausing-program.ts:13:10",
+          "fixture.inner: pausing-program.ts:15:10",
           "  fixture.attempt: 1",
-          "fixture.outer: pausing-program.ts:14:10",
+          "fixture.outer: pausing-program.ts:16:10",
         ])
       }),
     debuggeeTestTimeout,
@@ -197,7 +201,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
           "☑ Pause debug on defects",
           "Fiber Defect: Error: fixture defect",
         ])
-        expect(location).toEqual(Option.some({ path: fixturePath("defect-program.ts"), line: 7, column: 73 }))
+        expect(location).toEqual(Option.some({ path: fixturePath("defect-program.ts"), line: 8, column: 73 }))
       }),
     debuggeeTestTimeout,
   )
@@ -239,7 +243,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
 
         expect(defectFields).toContain('  message: "fixture defect"')
         expect(stack).toStartWith('  stack: "Error')
-        expect(stack).toContain("defect-program.ts:7:")
+        expect(stack).toContain("defect-program.ts:8:")
       }),
     debuggeeTestTimeout,
   )
@@ -276,10 +280,10 @@ itIgnoringInnerSpans.live(
       yield* send(actor, { type: "IGNORE_LIST.TOGGLE" })
       const everything = yield* reach(actor, (view) => view.rows.length === 2 && !showing("…ignored…")(view))
 
-      expect(rowsOf(ignoring)).toEqual(["…ignored…", "fixture.outer: pausing-program.ts:14:10"])
+      expect(rowsOf(ignoring)).toEqual(["…ignored…", "fixture.outer: pausing-program.ts:16:10"])
       expect(rowsOf(everything)).toEqual([
-        "fixture.inner: pausing-program.ts:13:10",
-        "fixture.outer: pausing-program.ts:14:10",
+        "fixture.inner: pausing-program.ts:15:10",
+        "fixture.outer: pausing-program.ts:16:10",
       ])
     }),
   debuggeeTestTimeout,

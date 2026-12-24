@@ -1,5 +1,10 @@
 import { mock } from "bun:test"
-import { ConfigProvider, Console, Effect, FileSystem, Match, Predicate } from "effect"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Match from "effect/Match"
+import * as Predicate from "effect/Predicate"
 
 import { BunRuntime, BunServices } from "@effect/platform-bun"
 

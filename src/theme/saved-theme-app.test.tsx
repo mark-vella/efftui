@@ -1,6 +1,10 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { ConfigProvider, Duration, FileSystem, Layer, Ref } from "effect"
-import type { Scope } from "effect"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Duration from "effect/Duration"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Ref from "effect/Ref"
+import type * as Scope from "effect/Scope"
 
 import { appLayer } from "@efftui/app/runtime.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"

@@ -1,7 +1,14 @@
-import { Array, Cause, Duration, Effect, Exit, Inspectable, Option, Record } from "effect"
-import type { DevToolsSchema } from "effect/devtools"
-import { HttpServerResponse } from "effect/http"
-import { HttpApiBuilder } from "effect/http-api"
+import * as Array from "effect/Array"
+import * as Cause from "effect/Cause"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Inspectable from "effect/Inspectable"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
 
 import {
   Api,

@@ -1,6 +1,7 @@
-import { Effect, Layer } from "effect"
-import type { Context } from "effect"
-import { AtomRegistry } from "effect/reactivity"
+import type * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import { createRef } from "react"
 
 import { RegistryContext, scheduleTask } from "@effect/atom-react"

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { Option } from "effect"
+import * as Option from "effect/Option"
 
 import { overflowHint } from "./overflow.ts"
 

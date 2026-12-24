@@ -1,4 +1,9 @@
-import { Duration, Effect, Metric, Random, Schema, Stream } from "effect"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Metric from "effect/Metric"
+import * as Random from "effect/Random"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 
 const requestsHandled = Metric.counter("demo.requests", {
   description: "Requests handled",

@@ -1,4 +1,8 @@
-import { Context, Effect, Layer, Option, Ref } from "effect"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
 
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import type { AttachmentGeneration, LeaseToken, PauseGeneration } from "@efftui/debugger/DebugAuthority.ts"

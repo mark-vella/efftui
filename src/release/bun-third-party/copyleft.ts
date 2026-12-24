@@ -1,4 +1,8 @@
-import { Array, Option, Order, Record, Result } from "effect"
+import * as Array from "effect/Array"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Record from "effect/Record"
+import * as Result from "effect/Result"
 
 import { licencesOf } from "./expression.ts"
 import type { Classification, CopyleftFamily, CopyleftHit } from "./schema.ts"

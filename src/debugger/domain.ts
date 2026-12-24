@@ -1,4 +1,7 @@
-import { DateTime, Duration, Option, Schema } from "effect"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 
 import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { Consumer, consumerLabel } from "@efftui/session/consumer.ts"

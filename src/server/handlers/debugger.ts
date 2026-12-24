@@ -1,5 +1,8 @@
-import { Array, Effect, Option, Schema } from "effect"
-import { HttpApiBuilder } from "effect/http-api"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 
 import { DebugAuthority, RemoteLeaseAdmission } from "@efftui/debugger/DebugAuthority.ts"
 import { SpanFrame } from "@efftui/debugger/EffectDebugger.ts"

@@ -1,4 +1,4 @@
-import { Option } from "effect"
+import * as Option from "effect/Option"
 
 import { useWhichKeyMenu } from "@efftui/keymap/hooks.ts"
 import type { WhichKeyMenu } from "@efftui/keymap/hooks.ts"

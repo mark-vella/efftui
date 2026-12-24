@@ -1,4 +1,6 @@
-import { Context, Effect, Schedule } from "effect"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Schedule from "effect/Schedule"
 
 import { runFixture } from "../../testing/run-fixture.ts"
 

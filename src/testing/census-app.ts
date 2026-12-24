@@ -1,5 +1,11 @@
 import { setSystemTime } from "bun:test"
-import { Array, BigInt, Clock, DateTime, Duration, Effect, Layer } from "effect"
+import * as Array from "effect/Array"
+import * as BigInt from "effect/BigInt"
+import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 
 import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"

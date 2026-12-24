@@ -1,5 +1,6 @@
-import { Effect, Metric } from "effect"
-import { DevTools } from "effect/devtools"
+import * as Effect from "effect/Effect"
+import * as Metric from "effect/Metric"
+import * as DevTools from "effect/devtools/DevTools"
 
 import { runFixture } from "@efftui/testing/run-fixture.ts"
 

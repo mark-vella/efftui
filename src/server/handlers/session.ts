@@ -1,5 +1,10 @@
-import { Duration, Effect, Option, Path, Stream, Struct } from "effect"
-import { HttpApiBuilder } from "effect/http-api"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Stream from "effect/Stream"
+import * as Struct from "effect/Struct"
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"

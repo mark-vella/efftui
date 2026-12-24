@@ -1,5 +1,8 @@
 import { describe, expect } from "bun:test"
-import { Array, Effect, Layer, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"

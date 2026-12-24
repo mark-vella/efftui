@@ -1,4 +1,8 @@
-import { Array, Match, Number, Option, String } from "effect"
+import * as Array from "effect/Array"
+import * as Match from "effect/Match"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as String from "effect/String"
 
 import type { Copyable } from "@efftui/commands/selection.ts"
 import { locationLabel, shortLocationLabel } from "@efftui/editor/SourceLocation.ts"

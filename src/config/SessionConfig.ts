@@ -1,4 +1,8 @@
-import { Context, Effect, Layer, Schema, Struct } from "effect"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
+import * as Struct from "effect/Struct"
 
 import { BunFileSystem, BunPath } from "@effect/platform-bun"
 

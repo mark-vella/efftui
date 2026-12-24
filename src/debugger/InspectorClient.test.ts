@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test"
-import { Array, Duration, Effect, Exit, Logger, Option, Result, Schema, Scope, Stream } from "effect"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
 
 import { testEffect } from "@efftui/testing/effect-test.ts"
 

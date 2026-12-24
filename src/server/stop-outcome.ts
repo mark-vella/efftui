@@ -1,4 +1,9 @@
-import { Effect, FileSystem, Option, Path, pipe, Schema } from "effect"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Schema from "effect/Schema"
 
 import { stateDirectory } from "@efftui/app/state-directory.ts"
 import { Port } from "@efftui/config/Port.ts"
@@ -83,7 +88,7 @@ export const takeStopOutcome = Effect.fn("Session.takeStopOutcome")(function* (s
     return Option.none<typeof StopOutcome.Type>()
   }
 
-  const outcome = yield* pipe(
+  const outcome = yield* Function.pipe(
     encoded.value,
     Schema.decodeEffect(OutcomeJson),
     Effect.mapError((cause) => new StateUnavailable({ port: session.port, detail: cause.message, cause })),

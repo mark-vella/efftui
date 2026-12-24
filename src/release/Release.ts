@@ -1,25 +1,25 @@
-import {
-  Array,
-  Console,
-  Context,
-  Data,
-  Duration,
-  Effect,
-  FileSystem,
-  Layer,
-  Option,
-  Order,
-  Path,
-  Random,
-  Result,
-  Schema,
-  String,
-} from "effect"
-import type { Config, PlatformError } from "effect"
-import { Digest } from "effect/crypto"
-import { Hex } from "effect/encoding"
-import { HttpClient } from "effect/http"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import * as Array from "effect/Array"
+import type * as Config from "effect/Config"
+import * as Console from "effect/Console"
+import * as Context from "effect/Context"
+import * as Data from "effect/Data"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Path from "effect/Path"
+import type * as PlatformError from "effect/PlatformError"
+import * as Random from "effect/Random"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
+import * as Digest from "effect/crypto/Digest"
+import * as Hex from "effect/encoding/Hex"
+import * as HttpClient from "effect/http/HttpClient"
+import * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { compileCommand } from "./compile.ts"
 import {

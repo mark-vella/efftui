@@ -1,5 +1,8 @@
 import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test"
-import { ConfigProvider, Duration, FileSystem, Layer } from "effect"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Duration from "effect/Duration"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
 
 import { appLayerWith } from "@efftui/app/runtime.ts"
 import {

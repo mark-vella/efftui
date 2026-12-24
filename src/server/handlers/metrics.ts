@@ -1,5 +1,8 @@
-import { Array, Effect, Option, Record } from "effect"
-import { HttpApiBuilder } from "effect/http-api"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 
 import type { ObservedSnapshot } from "@efftui/devtools/domain.ts"
 import { MetricsFrame } from "@efftui/metrics/frame.ts"

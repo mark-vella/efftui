@@ -1,4 +1,7 @@
-import { Effect, Fiber, Ref, Schedule } from "effect"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as Ref from "effect/Ref"
+import * as Schedule from "effect/Schedule"
 
 import { runFixture } from "../../testing/run-fixture.ts"
 

@@ -1,4 +1,13 @@
-import { Array, BigInt, Cause, Data, Duration, Exit, Inspectable, Option, Record, String } from "effect"
+import * as Array from "effect/Array"
+import * as BigInt from "effect/BigInt"
+import * as Cause from "effect/Cause"
+import * as Data from "effect/Data"
+import * as Duration from "effect/Duration"
+import * as Exit from "effect/Exit"
+import * as Inspectable from "effect/Inspectable"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as String from "effect/String"
 
 import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 

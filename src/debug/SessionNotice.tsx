@@ -1,4 +1,7 @@
-import { Array, Number, Option, Order } from "effect"
+import * as Array from "effect/Array"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
 
 import { consumerLabel } from "@efftui/debugger/DebugAuthority.ts"
 import type { DebuggerStatus } from "@efftui/debugger/DebugAuthority.ts"

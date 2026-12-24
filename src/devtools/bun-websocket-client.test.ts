@@ -1,6 +1,10 @@
 import { expect } from "bun:test"
-import { Array, Deferred, Effect, Ref, String } from "effect"
-import { Socket } from "effect/socket"
+import * as Array from "effect/Array"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Ref from "effect/Ref"
+import * as String from "effect/String"
+import * as Socket from "effect/socket/Socket"
 
 import { it } from "@efftui/testing/effect-test.ts"
 

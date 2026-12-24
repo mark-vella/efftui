@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import { Array, DateTime, Option, Record } from "effect"
-import { DevToolsSchema } from "effect/devtools"
+import * as Array from "effect/Array"
+import * as DateTime from "effect/DateTime"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
 import { counter, frequency, gauge, summary } from "@efftui/testing/metrics-app.ts"
 

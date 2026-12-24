@@ -1,4 +1,10 @@
-import { Duration, Effect, Layer, Option, Match, Stream, SubscriptionRef } from "effect"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
 
 import { DebugControl } from "@efftui/debug/control.ts"
 import type { Consumer } from "@efftui/debugger/domain.ts"

@@ -1,4 +1,5 @@
-import { Array, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Option from "effect/Option"
 
 import type { TestRendererSetup } from "@opentui/core/testing"
 

@@ -1,18 +1,16 @@
-import {
-  Array,
-  Context,
-  Data,
-  Effect,
-  HashMap,
-  Layer,
-  Match,
-  Option,
-  Ref,
-  Schema,
-  Stream,
-  SubscriptionRef,
-} from "effect"
-import type { Scope } from "effect"
+import * as Array from "effect/Array"
+import * as Context from "effect/Context"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as HashMap from "effect/HashMap"
+import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import type * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
 import { fileURLToPath } from "node:url"
 
 import { SourceLocation } from "@efftui/editor/SourceLocation.ts"

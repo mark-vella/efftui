@@ -1,21 +1,21 @@
 import { expect } from "bun:test"
-import {
-  Array,
-  Context,
-  Duration,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Queue,
-  Ref,
-  Schema,
-  Scope,
-  Stream,
-  SubscriptionRef,
-} from "effect"
-import { Sse } from "effect/encoding"
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
+import * as Array from "effect/Array"
+import * as Context from "effect/Context"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Queue from "effect/Queue"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
+import * as Sse from "effect/encoding/Sse"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientResponse from "effect/http/HttpClientResponse"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"

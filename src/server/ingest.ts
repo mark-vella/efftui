@@ -1,5 +1,8 @@
-import { Cause, Match, Option, Schema } from "effect"
-import type { SocketServer } from "effect/socket"
+import * as Cause from "effect/Cause"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import type * as SocketServer from "effect/socket/SocketServer"
 
 import { ServerStatus } from "@efftui/devtools/domain.ts"
 

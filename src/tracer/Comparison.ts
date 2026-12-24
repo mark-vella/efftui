@@ -1,4 +1,8 @@
-import { Array, Data, Duration, Function, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Data from "effect/Data"
+import * as Duration from "effect/Duration"
+import * as Function from "effect/Function"
+import * as Option from "effect/Option"
 
 import { operations } from "./OperationStats.ts"
 import type { Latency } from "./OperationStats.ts"

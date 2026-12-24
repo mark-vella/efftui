@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { Array, Effect, Option, Random } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Random from "effect/Random"
 
 import { it } from "@efftui/testing/effect-test.ts"
 import * as Details from "@efftui/ui/details.ts"

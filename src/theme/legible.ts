@@ -1,4 +1,10 @@
-import { Array, Number, Option, Order, Predicate, Record, Struct } from "effect"
+import * as Array from "effect/Array"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Predicate from "effect/Predicate"
+import * as Record from "effect/Record"
+import * as Struct from "effect/Struct"
 
 import { RGBA, rgbToHex } from "@opentui/core"
 

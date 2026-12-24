@@ -1,4 +1,11 @@
-import { Context, Effect, Exit, Layer, Option, Ref, Scope, Semaphore } from "effect"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
+import * as Scope from "effect/Scope"
+import * as Semaphore from "effect/Semaphore"
 
 import { EffectDebugger } from "./EffectDebugger.ts"
 import type { DebuggerAlreadyAttached, DebuggerError, DebugSession, InstrumentationConflict } from "./EffectDebugger.ts"

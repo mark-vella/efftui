@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import * as Schema from "effect/Schema"
 
 export class ThemeNotSaved extends Schema.TaggedError<ThemeNotSaved, { readonly brand: unique symbol }>()(
   "ThemeState.ThemeNotSaved",

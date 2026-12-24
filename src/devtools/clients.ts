@@ -1,28 +1,27 @@
-import {
-  Array,
-  Cause,
-  Clock,
-  Context,
-  Data,
-  DateTime,
-  Deferred,
-  Effect,
-  FiberHandle,
-  Layer,
-  Match,
-  Option,
-  Predicate,
-  PubSub,
-  Ref,
-  Schema,
-  Semaphore,
-  Stream,
-  SynchronizedRef,
-} from "effect"
-import type { Scope } from "effect"
-import { DevToolsSchema, DevToolsServer } from "effect/devtools"
-import { HttpServerRequest } from "effect/http"
-import { SocketServer } from "effect/socket"
+import * as Array from "effect/Array"
+import * as Cause from "effect/Cause"
+import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
+import * as Data from "effect/Data"
+import * as DateTime from "effect/DateTime"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as FiberHandle from "effect/FiberHandle"
+import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
+import * as PubSub from "effect/PubSub"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import type * as Scope from "effect/Scope"
+import * as Semaphore from "effect/Semaphore"
+import * as Stream from "effect/Stream"
+import * as SynchronizedRef from "effect/SynchronizedRef"
+import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
+import * as DevToolsServer from "effect/devtools/DevToolsServer"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as SocketServer from "effect/socket/SocketServer"
 
 import { DefaultServerHost, DefaultServerPort } from "@efftui/config/defaults.ts"
 import { consumerLabel, tuiConsumer } from "@efftui/session/consumer.ts"

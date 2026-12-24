@@ -1,5 +1,7 @@
 import { expect } from "bun:test"
-import { Array, Effect, Ref } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Ref from "effect/Ref"
 
 import { it } from "@efftui/testing/effect-test.ts"
 

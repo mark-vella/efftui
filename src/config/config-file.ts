@@ -1,5 +1,15 @@
-import { Cause, Config, Effect, FileSystem, Option, Path, pipe, Predicate, Result, Schema, String } from "effect"
-import type { PlatformError } from "effect"
+import * as Cause from "effect/Cause"
+import * as Config from "effect/Config"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import type * as PlatformError from "effect/PlatformError"
+import * as Predicate from "effect/Predicate"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
 
 import { ConfigFileIgnored } from "./error.ts"
 
@@ -11,7 +21,11 @@ export type Configured<Settings> = {
 const isNotFound = (error: PlatformError.PlatformError) => Predicate.isTagged(error.reason, "NotFound")
 
 const ignored = (file: string) => (error: PlatformError.PlatformError | Schema.SchemaError) =>
-  new ConfigFileIgnored({ file, issue: pipe(error.message, String.replaceAll(/\s*\n\s*/g, " ")), cause: error })
+  new ConfigFileIgnored({
+    file,
+    issue: Function.pipe(error.message, String.replaceAll(/\s*\n\s*/g, " ")),
+    cause: error,
+  })
 
 const configFile = Effect.gen(function* () {
   const path = yield* Path.Path

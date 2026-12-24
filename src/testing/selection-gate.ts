@@ -1,4 +1,9 @@
-import { Context, Deferred, Effect, Layer, Option, Stream } from "effect"
+import * as Context from "effect/Context"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Stream from "effect/Stream"
 
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"

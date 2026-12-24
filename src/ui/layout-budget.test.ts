@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { Array } from "effect"
+import * as Array from "effect/Array"
 
 import { chartArea, chartsSplit, ChartsSplit, detailsArea, split, tableRows } from "./layout-budget.ts"
 

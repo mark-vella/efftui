@@ -1,4 +1,8 @@
-import { Equal, Function, Option, Result, Schema } from "effect"
+import * as Equal from "effect/Equal"
+import * as Function from "effect/Function"
+import * as Option from "effect/Option"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 import type { EventFromLogic } from "xstate"
 
 import { Viewport } from "@efftui/app/scroll.ts"

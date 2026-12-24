@@ -1,4 +1,8 @@
-import { Context, Duration, Effect, Layer, Stream } from "effect"
+import * as Context from "effect/Context"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Stream from "effect/Stream"
 
 import { SessionConfig } from "@efftui/config/SessionConfig.ts"
 import { AgentIdleTimeout, DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"

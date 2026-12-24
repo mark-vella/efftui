@@ -1,5 +1,6 @@
 import { describe, expect } from "bun:test"
-import { Effect, Option } from "effect"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 
 import { it } from "@efftui/testing/effect-test.ts"
 

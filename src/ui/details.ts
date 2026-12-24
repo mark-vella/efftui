@@ -1,4 +1,11 @@
-import { Array, Data, Number, Option, Order, pipe, Result, Schema } from "effect"
+import * as Array from "effect/Array"
+import * as Data from "effect/Data"
+import * as Function from "effect/Function"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 
 import { scrollTopFor } from "@efftui/app/scroll.ts"
 import type { Copyable } from "@efftui/commands/selection.ts"
@@ -143,5 +150,5 @@ export const shownLines = (
   shown: { readonly full: boolean; readonly top: number; readonly rows: number },
 ): ReadonlyArray<NumberedLine<DetailLine>> =>
   shown.full
-    ? pipe(numberLines(view.full), Array.drop(shown.top), Array.take(shown.rows))
+    ? Function.pipe(numberLines(view.full), Array.drop(shown.top), Array.take(shown.rows))
     : fittedLines(view.summary, shown.rows)

@@ -1,5 +1,11 @@
-import { Array, Effect, Equal, FileSystem, Option, Order, Path } from "effect"
-import { ChildProcess } from "effect/process"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Equal from "effect/Equal"
+import * as FileSystem from "effect/FileSystem"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Path from "effect/Path"
+import * as ChildProcess from "effect/process/ChildProcess"
 
 import { CommandFailed, LauncherNotSelfContained, StagedContentMismatch, UnsupportedHost } from "./error.ts"
 import type { Layout } from "./layout.ts"

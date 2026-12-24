@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import * as Effect from "effect/Effect"
 
 import { runFixture } from "../../testing/run-fixture.ts"
 

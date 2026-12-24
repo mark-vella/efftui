@@ -1,4 +1,6 @@
-import { Array, Number, String } from "effect"
+import * as Array from "effect/Array"
+import * as Number from "effect/Number"
+import * as String from "effect/String"
 
 import { extentOf, stepOf } from "./Scale.ts"
 import type { Range } from "./Scale.ts"

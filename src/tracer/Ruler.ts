@@ -1,4 +1,7 @@
-import { Array, BigInt, Option, String } from "effect"
+import * as Array from "effect/Array"
+import * as BigInt from "effect/BigInt"
+import * as Option from "effect/Option"
+import * as String from "effect/String"
 
 import * as ViewWindow from "./ViewWindow.ts"
 import type { TimeWindow } from "./ViewWindow.ts"

@@ -1,6 +1,13 @@
 import { describe, expect } from "bun:test"
-import { Deferred, Duration, Effect, Fiber, Layer, Option, Schema, Stream } from "effect"
-import { TestClock } from "effect/testing"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as TestClock from "effect/testing/TestClock"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import {

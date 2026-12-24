@@ -1,4 +1,5 @@
-import { Data, Number } from "effect"
+import * as Data from "effect/Data"
+import * as Number from "effect/Number"
 
 import type { Viewport } from "@efftui/app/scroll.ts"
 

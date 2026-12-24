@@ -1,5 +1,11 @@
 import { describe, expect } from "bun:test"
-import { Array, Effect, FileSystem, Option, Path, Record, String } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Record from "effect/Record"
+import * as String from "effect/String"
 
 import { compileCommand } from "@efftui/release/compile.ts"
 import { NoticeInventoryMismatch, NoticeProblem } from "@efftui/release/error.ts"

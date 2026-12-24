@@ -1,24 +1,22 @@
 import { describe, expect } from "bun:test"
-import {
-  Array,
-  Clock,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Logger,
-  Match,
-  Option,
-  Order,
-  Predicate,
-  Schema,
-  Scope,
-  Stream,
-} from "effect"
-import { constTrue } from "effect/Function"
-import { DevTools } from "effect/devtools"
-import type { DevToolsSchema } from "effect/devtools"
-import { Socket } from "effect/socket"
+import * as Array from "effect/Array"
+import * as Clock from "effect/Clock"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as Function from "effect/Function"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as DevTools from "effect/devtools/DevTools"
+import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
+import * as Socket from "effect/socket/Socket"
 
 import { demo } from "@efftui/demo/program.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -52,7 +50,7 @@ function firstWhere<A>(stream: Stream.Stream<A>, predicate: Predicate.Predicate<
   )
 }
 
-const current = <A>(stream: Stream.Stream<A>) => firstWhere(stream, constTrue)
+const current = <A>(stream: Stream.Stream<A>) => firstWhere(stream, Function.constTrue)
 
 const startListening = Effect.gen(function* () {
   const clients = yield* DevToolsClients

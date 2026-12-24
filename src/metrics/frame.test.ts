@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import { Array, DateTime, Option, Record, Schema } from "effect"
-import { DevToolsSchema } from "effect/devtools"
+import * as Array from "effect/Array"
+import * as DateTime from "effect/DateTime"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as Schema from "effect/Schema"
+import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
 import { ClientId, SampleId } from "@efftui/devtools/domain.ts"
 import { counter, observedHistogram } from "@efftui/testing/metrics-app.ts"

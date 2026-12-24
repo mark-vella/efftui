@@ -1,4 +1,8 @@
-import { Array, Context, Effect, Layer, Ref } from "effect"
+import * as Array from "effect/Array"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Ref from "effect/Ref"
 
 import type { CliRenderer } from "@opentui/core"
 

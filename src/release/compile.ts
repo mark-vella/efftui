@@ -1,5 +1,5 @@
-import { Option } from "effect"
-import { ChildProcess } from "effect/process"
+import * as Option from "effect/Option"
+import * as ChildProcess from "effect/process/ChildProcess"
 
 import type { Target } from "./targets.ts"
 

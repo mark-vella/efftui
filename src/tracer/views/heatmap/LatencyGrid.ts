@@ -1,17 +1,15 @@
-import {
-  Array,
-  BigInt,
-  Combiner,
-  Duration,
-  Function,
-  Number,
-  Option,
-  Order,
-  Record,
-  Schema,
-  String,
-  Struct,
-} from "effect"
+import * as Array from "effect/Array"
+import * as BigInt from "effect/BigInt"
+import * as Combiner from "effect/Combiner"
+import * as Duration from "effect/Duration"
+import * as Function from "effect/Function"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Record from "effect/Record"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
+import * as Struct from "effect/Struct"
 
 import * as DurationBuckets from "@efftui/tracer/DurationBuckets.ts"
 import type { Bucket } from "@efftui/tracer/DurationBuckets.ts"

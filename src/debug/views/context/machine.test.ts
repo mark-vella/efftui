@@ -1,5 +1,10 @@
 import { describe, expect } from "bun:test"
-import { Array, Effect, Layer, Logger, Option, Stream } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Stream from "effect/Stream"
 import type { AnyActorRef, SnapshotFrom } from "xstate"
 
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"

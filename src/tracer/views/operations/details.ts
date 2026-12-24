@@ -1,4 +1,5 @@
-import { Array, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Option from "effect/Option"
 
 import * as DurationBuckets from "@efftui/tracer/DurationBuckets.ts"
 import { errorRate } from "@efftui/tracer/OperationStats.ts"

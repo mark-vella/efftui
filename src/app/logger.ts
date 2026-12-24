@@ -1,4 +1,9 @@
-import { Config, Effect, FileSystem, Layer, Logger, Path } from "effect"
+import * as Config from "effect/Config"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Path from "effect/Path"
 
 import { BunFileSystem, BunPath } from "@effect/platform-bun"
 

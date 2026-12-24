@@ -1,5 +1,8 @@
 import { describe, expect } from "bun:test"
-import { ConfigProvider, Effect, FileSystem, Layer } from "effect"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
 
 import { BunServices } from "@effect/platform-bun"
 import { AppConfig } from "@efftui/config/AppConfig.ts"

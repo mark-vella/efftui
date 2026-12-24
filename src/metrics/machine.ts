@@ -1,18 +1,16 @@
-import {
-  Array,
-  DateTime,
-  Duration,
-  Effect,
-  HashMap,
-  Match,
-  Number,
-  Option,
-  Record,
-  Schedule,
-  Schema,
-  Stream,
-  Struct,
-} from "effect"
+import * as Array from "effect/Array"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as HashMap from "effect/HashMap"
+import * as Match from "effect/Match"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as Struct from "effect/Struct"
 import type { EventFromLogic } from "xstate"
 
 import { Viewport } from "@efftui/app/scroll.ts"

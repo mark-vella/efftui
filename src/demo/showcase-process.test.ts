@@ -1,6 +1,10 @@
 import { describe, expect } from "bun:test"
-import { Duration, Effect, Schedule, String } from "effect"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Schedule from "effect/Schedule"
+import * as String from "effect/String"
+import * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BunServices } from "@effect/platform-bun"
 import { appLayerOn } from "@efftui/app/runtime.ts"

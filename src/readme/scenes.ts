@@ -1,4 +1,10 @@
-import { Array, Clock, Duration, Effect, Option, Ref, String } from "effect"
+import * as Array from "effect/Array"
+import * as Clock from "effect/Clock"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
+import * as String from "effect/String"
 
 import { builtInThemes } from "@efftui/theme/catalog.ts"
 import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"

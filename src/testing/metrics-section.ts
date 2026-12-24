@@ -1,6 +1,10 @@
-import { Deferred, Duration, Effect, Layer, Stream } from "effect"
-import type { DevToolsSchema } from "effect/devtools"
-import { AtomRegistry } from "effect/reactivity"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Stream from "effect/Stream"
+import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
+import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import type { Subscription } from "xstate"
 
 import { runAppOn } from "@efftui/app/runtime.ts"

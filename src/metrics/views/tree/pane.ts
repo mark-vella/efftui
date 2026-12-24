@@ -1,4 +1,7 @@
-import { Array, Number, Option, Record } from "effect"
+import * as Array from "effect/Array"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
 
 import type { ClientInfo } from "@efftui/devtools/domain.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"

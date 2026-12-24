@@ -1,5 +1,6 @@
-import { Array, String } from "effect"
-import type { Path } from "effect"
+import * as Array from "effect/Array"
+import type * as Path from "effect/Path"
+import * as String from "effect/String"
 
 const segmentsOf = (path: Path.Path, directory: string) =>
   Array.filter(String.split(path.resolve(directory), path.sep), String.isNonEmpty)

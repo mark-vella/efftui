@@ -1,6 +1,6 @@
 import { expect } from "bun:test"
-import { Effect } from "effect"
-import { NetAddress } from "effect/net"
+import * as Effect from "effect/Effect"
+import * as NetAddress from "effect/net/NetAddress"
 
 import { it } from "@efftui/testing/effect-test.ts"
 

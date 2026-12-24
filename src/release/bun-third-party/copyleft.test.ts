@@ -1,5 +1,12 @@
 import { describe, expect } from "bun:test"
-import { Array, Effect, FileSystem, Option, Order, Path, Record, Schema } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Path from "effect/Path"
+import * as Record from "effect/Record"
+import * as Schema from "effect/Schema"
 
 import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"

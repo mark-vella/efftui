@@ -1,5 +1,7 @@
-import { Option, Stream } from "effect"
-import { Atom, AsyncResult } from "effect/reactivity"
+import * as Option from "effect/Option"
+import * as Stream from "effect/Stream"
+import * as AsyncResult from "effect/reactivity/AsyncResult"
+import * as Atom from "effect/reactivity/Atom"
 
 import { appRuntime } from "@efftui/app/runtime.ts"
 import { createActorAtoms } from "@xstate/effect/atom"

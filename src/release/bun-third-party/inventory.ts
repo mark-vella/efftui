@@ -1,20 +1,20 @@
-import {
-  Array,
-  Data,
-  Effect,
-  FileSystem,
-  Match,
-  Option,
-  Order,
-  Path,
-  Predicate,
-  Record,
-  Result,
-  Schema,
-  String,
-} from "effect"
-import { Base64, Hex, Toml } from "effect/encoding"
-import { ChildProcess } from "effect/process"
+import * as Array from "effect/Array"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Path from "effect/Path"
+import * as Predicate from "effect/Predicate"
+import * as Record from "effect/Record"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
+import * as Base64 from "effect/encoding/Base64"
+import * as Hex from "effect/encoding/Hex"
+import * as Toml from "effect/encoding/Toml"
+import * as ChildProcess from "effect/process/ChildProcess"
 
 import { sha256 } from "@efftui/release/digest.ts"
 import { run } from "@efftui/release/process.ts"

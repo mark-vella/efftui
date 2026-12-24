@@ -1,4 +1,11 @@
-import { Array, DateTime, Duration, Effect, Layer, Option, Schema, Stream } from "effect"
+import * as Array from "effect/Array"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 import { act } from "react"
 
 import { appLayerOn } from "@efftui/app/runtime.ts"

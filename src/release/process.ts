@@ -1,6 +1,9 @@
-import { Array, Effect, Stream, String } from "effect"
-import { ChildProcessSpawner } from "effect/process"
-import type { ChildProcess } from "effect/process"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Stream from "effect/Stream"
+import * as String from "effect/String"
+import type * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { CommandFailed } from "./error.ts"
 

@@ -1,5 +1,14 @@
 import { describe, expect } from "bun:test"
-import { Array, DateTime, Duration, Effect, Layer, Logger, Option, References, Schema, Stream } from "effect"
+import * as Array from "effect/Array"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as References from "effect/References"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 import { fileURLToPath } from "node:url"
 
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -169,11 +178,11 @@ const pauseReasons: Array<{
   debuggerStatementLine: number
   pauseRequest: string
 }> = [
-  { runtime: "node", debuggerStatement: "other", debuggerStatementLine: 9, pauseRequest: "other" },
+  { runtime: "node", debuggerStatement: "other", debuggerStatementLine: 11, pauseRequest: "other" },
   {
     runtime: "bun",
     debuggerStatement: "DebuggerStatement",
-    debuggerStatementLine: 7,
+    debuggerStatementLine: 9,
     pauseRequest: "PauseOnNextStatement",
   },
 ]
@@ -208,12 +217,12 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         expect(spans.map(spanSummary)).toEqual([
           {
             name: "fixture.inner",
-            location: { path: fixturePath("pausing-program.ts"), line: 13, column: 10 },
+            location: { path: fixturePath("pausing-program.ts"), line: 15, column: 10 },
             attributes: [["fixture.attempt", "1"]],
           },
           {
             name: "fixture.outer",
-            location: { path: fixturePath("pausing-program.ts"), line: 14, column: 10 },
+            location: { path: fixturePath("pausing-program.ts"), line: 16, column: 10 },
             attributes: [],
           },
         ])
@@ -233,7 +242,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         const now = yield* DateTime.now
 
         expect(paused.span).toEqual(Option.some("fixture.inner"))
-        expect(paused.location).toEqual(Option.some({ path: fixturePath("pausing-program.ts"), line: 13, column: 10 }))
+        expect(paused.location).toEqual(Option.some({ path: fixturePath("pausing-program.ts"), line: 15, column: 10 }))
         expect(rows(paused.attributes)).toEqual([["fixture.attempt", "1"]])
         expect(paused.interruptible).toBe(true)
         expect(paused.interrupted).toBe(false)
@@ -340,7 +349,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         expect(paused.reason).toBe(reasons.debuggerStatement)
         expect(Option.getOrNull(reveal.location)).toEqual({
           path: fixturePath("defect-program.ts"),
-          line: 7,
+          line: 8,
           column: 73,
         })
         expect(reveal.values.map((variable) => variable.name)).toEqual(["Fiber Defect"])

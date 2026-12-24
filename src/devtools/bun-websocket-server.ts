@@ -1,7 +1,9 @@
-import { Effect } from "effect"
-import { HttpServerRequest, HttpServerResponse } from "effect/http"
-import { NetAddress } from "effect/net"
-import { Socket, SocketServer } from "effect/socket"
+import * as Effect from "effect/Effect"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import * as NetAddress from "effect/net/NetAddress"
+import * as Socket from "effect/socket/Socket"
+import * as SocketServer from "effect/socket/SocketServer"
 
 import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
 

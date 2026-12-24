@@ -1,6 +1,10 @@
-import { ConfigProvider, Effect, Layer, Logger, Ref } from "effect"
-import { FetchHttpClient } from "effect/http"
-import { Atom } from "effect/reactivity"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Ref from "effect/Ref"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as Atom from "effect/reactivity/Atom"
 
 import { BunCrypto, BunFileSystem, BunPath } from "@effect/platform-bun"
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"

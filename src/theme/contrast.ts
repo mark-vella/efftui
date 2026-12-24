@@ -1,4 +1,5 @@
-import { Number, Predicate } from "effect"
+import * as Number from "effect/Number"
+import * as Predicate from "effect/Predicate"
 
 import { RGBA } from "@opentui/core"
 

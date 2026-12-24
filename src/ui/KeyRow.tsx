@@ -1,4 +1,5 @@
-import { Array, Number } from "effect"
+import * as Array from "effect/Array"
+import * as Number from "effect/Number"
 
 import { SafeText } from "./SafeText.tsx"
 import { useTheme } from "./use-theme.ts"

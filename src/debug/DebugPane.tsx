@@ -1,4 +1,5 @@
-import { Equal, Option } from "effect"
+import * as Equal from "effect/Equal"
+import * as Option from "effect/Option"
 import type { ReactNode } from "react"
 
 import { useAtomSuspense } from "@effect/atom-react"

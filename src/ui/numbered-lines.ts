@@ -1,4 +1,4 @@
-import { Array } from "effect"
+import * as Array from "effect/Array"
 
 export type NumberedLine<A> = { readonly line: number; readonly value: A }
 

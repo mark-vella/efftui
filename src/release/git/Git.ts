@@ -1,4 +1,11 @@
-import { Array, Config, Context, Effect, Layer, Option, Path, Schema } from "effect"
+import * as Array from "effect/Array"
+import * as Config from "effect/Config"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Schema from "effect/Schema"
 import { simpleGit } from "simple-git"
 import type { SimpleGit, SimpleGitOptions } from "simple-git"
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { Duration } from "effect"
+import * as Duration from "effect/Duration"
 
 import { renderedError } from "@efftui/testing/log-lines.ts"
 

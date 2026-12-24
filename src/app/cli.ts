@@ -1,19 +1,18 @@
-import {
-  Cause,
-  ConfigProvider,
-  Console,
-  Context,
-  Effect,
-  Exit,
-  FileSystem,
-  Logger,
-  Option,
-  Path,
-  Ref,
-  Runtime,
-  Schema,
-} from "effect"
-import { Command, Flag } from "effect/cli"
+import * as Cause from "effect/Cause"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Console from "effect/Console"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as FileSystem from "effect/FileSystem"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Ref from "effect/Ref"
+import * as Runtime from "effect/Runtime"
+import * as Schema from "effect/Schema"
+import * as Command from "effect/cli/Command"
+import * as Flag from "effect/cli/Flag"
 
 import { BunCrypto, BunRuntime, BunServices } from "@effect/platform-bun"
 import { sessionFlags, agentCommands } from "@efftui/cli/commands.ts"

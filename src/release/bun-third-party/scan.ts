@@ -1,5 +1,11 @@
-import { Array, Effect, FileSystem, Option, Order, Path, String } from "effect"
-import { ChildProcess } from "effect/process"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Path from "effect/Path"
+import * as String from "effect/String"
+import * as ChildProcess from "effect/process/ChildProcess"
 
 import { CommandFailed } from "@efftui/release/error.ts"
 import { output, tail } from "@efftui/release/process.ts"

@@ -1,22 +1,20 @@
 import { describe, expect } from "bun:test"
-import {
-  Array,
-  DateTime,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Option,
-  pipe,
-  Queue,
-  Schema,
-  Scope,
-  Stream,
-} from "effect"
-import type { Cause } from "effect"
-import { TestClock } from "effect/testing"
+import * as Array from "effect/Array"
+import type * as Cause from "effect/Cause"
+import * as DateTime from "effect/DateTime"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as Function from "effect/Function"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Queue from "effect/Queue"
+import * as Schema from "effect/Schema"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as TestClock from "effect/testing/TestClock"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
@@ -968,7 +966,7 @@ describe("the lease generation and its authority over HTTP", () => {
       `${what} without leaseGeneration or authorityId, as an older session sends it, decodes with neither`,
       () =>
         Effect.gen(function* () {
-          const decoded = yield* pipe(json, Schema.decodeEffect(Schema.fromJsonString(schema)))
+          const decoded = yield* Function.pipe(json, Schema.decodeEffect(Schema.fromJsonString(schema)))
 
           expect(Option.isNone(decoded.leaseGeneration) && Option.isNone(decoded.authorityId)).toBe(true)
         }),

@@ -1,4 +1,8 @@
-import { Array, Duration, Number, Option, Record } from "effect"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
 
 import type { Viewport } from "@efftui/app/scroll.ts"
 import { rowText, run } from "@efftui/metrics/Run.ts"

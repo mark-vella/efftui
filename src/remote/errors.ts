@@ -1,5 +1,8 @@
-import { Duration, Match, Option, Schema } from "effect"
-import { SocketServer } from "effect/socket"
+import * as Duration from "effect/Duration"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as SocketServer from "effect/socket/SocketServer"
 
 import {
   CurrentFiberHookTaken,

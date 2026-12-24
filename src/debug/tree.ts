@@ -1,4 +1,9 @@
-import { Array, Data, Number, Option, Record, Schema } from "effect"
+import * as Array from "effect/Array"
+import * as Data from "effect/Data"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as Schema from "effect/Schema"
 
 import { PauseGeneration } from "@efftui/debugger/DebugAuthority.ts"
 import { FiberRecord, RemoteObjectId, RemoteValue } from "@efftui/debugger/EffectDebugger.ts"

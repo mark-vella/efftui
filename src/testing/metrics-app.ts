@@ -1,19 +1,17 @@
-import {
-  Array,
-  DateTime,
-  Duration,
-  Effect,
-  Layer,
-  Option,
-  Predicate,
-  Record,
-  Ref,
-  Schema,
-  Stream,
-  SubscriptionRef,
-} from "effect"
-import { DevToolsSchema } from "effect/devtools"
-import { Socket } from "effect/socket"
+import * as Array from "effect/Array"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
+import * as Record from "effect/Record"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
+import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
+import * as Socket from "effect/socket/Socket"
 
 import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
 import type { ClientId, ObservedSnapshot } from "@efftui/devtools/domain.ts"

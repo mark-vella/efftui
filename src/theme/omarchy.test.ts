@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { Option, Schema } from "effect"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 
 import { legible } from "./legible.ts"
 import { fromOmarchyColors, OmarchyColors } from "./omarchy.ts"

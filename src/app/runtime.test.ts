@@ -1,28 +1,27 @@
 import { describe, expect, spyOn } from "bun:test"
-import type { Predicate } from "effect"
-import {
-  Array,
-  Clock,
-  ConfigProvider,
-  Deferred,
-  Duration,
-  Effect,
-  Equal,
-  Exit,
-  Fiber,
-  FileSystem,
-  Layer,
-  Logger,
-  Option,
-  Path,
-  Ref,
-  Schedule,
-  Scope,
-  Stream,
-} from "effect"
-import { constTrue } from "effect/Function"
-import { Socket } from "effect/socket"
-import { TestClock, TestConsole } from "effect/testing"
+import * as Array from "effect/Array"
+import * as Clock from "effect/Clock"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Equal from "effect/Equal"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import type * as Predicate from "effect/Predicate"
+import * as Ref from "effect/Ref"
+import * as Schedule from "effect/Schedule"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as Socket from "effect/socket/Socket"
+import * as TestClock from "effect/testing/TestClock"
+import * as TestConsole from "effect/testing/TestConsole"
 
 import { BunServices } from "@effect/platform-bun"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
@@ -338,7 +337,7 @@ describe("spansFromEveryClient", () => {
         const testScope = yield* Effect.scope
         const goneScope = yield* Scope.fork(testScope)
 
-        const published = yield* Effect.forkScoped(firstWhere(clients.departures, constTrue))
+        const published = yield* Effect.forkScoped(firstWhere(clients.departures, Function.constTrue))
 
         yield* sendRawSpans(port, "gone-app", [running("gone")]).pipe(Scope.provide(goneScope))
         yield* treeWhere((tree) => Option.isSome(SpanTree.find(tree, "gone")))
@@ -363,7 +362,7 @@ describe("spansFromEveryClient", () => {
 
   it.live("stopping the server completes while the store takes neither reports nor departures", () =>
     Effect.gen(function* () {
-      const hold = yield* holdAt(constTrue)
+      const hold = yield* holdAt(Function.constTrue)
 
       yield* Effect.gen(function* () {
         const clients = yield* DevToolsClients
@@ -371,7 +370,7 @@ describe("spansFromEveryClient", () => {
         const testScope = yield* Effect.scope
         const goneScope = yield* Scope.fork(testScope)
 
-        const departed = yield* Effect.forkScoped(firstWhere(clients.departures, constTrue))
+        const departed = yield* Effect.forkScoped(firstWhere(clients.departures, Function.constTrue))
 
         yield* sendRawSpans(port, "gone-app", [running("gone")]).pipe(Scope.provide(goneScope))
         yield* Deferred.await(hold.reached)
@@ -380,7 +379,7 @@ describe("spansFromEveryClient", () => {
         yield* sendRawSpans(port, "staying-app", [running("staying")])
 
         const stopped = yield* clients.stop.pipe(Effect.timeoutOption("2 seconds"))
-        const view = yield* firstWhere(clients.clients, constTrue)
+        const view = yield* firstWhere(clients.clients, Function.constTrue)
 
         expect(stopped).toEqual(Option.some(undefined))
         expect(view.clients).toEqual([])

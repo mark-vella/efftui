@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test"
-import { Context, Effect, Layer, Option, Ref, Scope, Stream } from "effect"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
 
 import { BunCrypto } from "@effect/platform-bun"
 import { AppConfig } from "@efftui/config/AppConfig.ts"

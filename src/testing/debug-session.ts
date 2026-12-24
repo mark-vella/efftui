@@ -1,4 +1,11 @@
-import { DateTime, Duration, Effect, Layer, Option, Schedule, Schema, Stream } from "effect"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 
 import { BunCrypto } from "@effect/platform-bun"
 import { appLayerOn } from "@efftui/app/runtime.ts"

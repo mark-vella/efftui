@@ -1,20 +1,18 @@
-import {
-  Array,
-  BigInt,
-  Data,
-  Duration,
-  Equal,
-  Exit,
-  Function,
-  HashMap,
-  HashSet,
-  Match,
-  Option,
-  Result,
-  Schema,
-  SchemaGetter,
-} from "effect"
-import { DevToolsSchema } from "effect/devtools"
+import * as Array from "effect/Array"
+import * as BigInt from "effect/BigInt"
+import * as Data from "effect/Data"
+import * as Duration from "effect/Duration"
+import * as Equal from "effect/Equal"
+import * as Exit from "effect/Exit"
+import * as Function from "effect/Function"
+import * as HashMap from "effect/HashMap"
+import * as HashSet from "effect/HashSet"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as SchemaGetter from "effect/SchemaGetter"
+import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { SourceLocation } from "@efftui/editor/SourceLocation.ts"

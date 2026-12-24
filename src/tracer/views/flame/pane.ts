@@ -1,4 +1,6 @@
-import { Array, Number, Result } from "effect"
+import * as Array from "effect/Array"
+import * as Number from "effect/Number"
+import * as Result from "effect/Result"
 
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"

@@ -1,24 +1,23 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import {
-  Array,
-  Cause,
-  Clock,
-  DateTime,
-  Deferred,
-  Duration,
-  Effect,
-  Equal,
-  Fiber,
-  Layer,
-  Logger,
-  Match,
-  Option,
-  Scope,
-  Stream,
-  String,
-} from "effect"
-import { DevTools } from "effect/devtools"
-import { Socket, SocketServer } from "effect/socket"
+import * as Array from "effect/Array"
+import * as Cause from "effect/Cause"
+import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Equal from "effect/Equal"
+import * as Fiber from "effect/Fiber"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as String from "effect/String"
+import * as DevTools from "effect/devtools/DevTools"
+import * as Socket from "effect/socket/Socket"
+import * as SocketServer from "effect/socket/SocketServer"
 import { act } from "react"
 
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
@@ -2401,11 +2400,11 @@ describe("debug surfaces", () => {
     await showSurface(setup, "x")
     await debuggeeFrameWhere(setup, showingRow("demo/Inventory  Object"))
     await debuggeeFrameWhere(setup, showingRow("(current)"))
-    await debuggeeFrameWhere(setup, showing("Paused (other) at debuggee.ts:11:3."))
+    await debuggeeFrameWhere(setup, showing("Paused (other) at debuggee.ts:13:3."))
 
     expect(await statusRow(setup)).toStartWith(" ● debug paused │ ")
     expect(await titleRow(setup)).toContain("┌─ Effect Context · paused fiber ─")
-    expect((await debugRows(setup))[0]).toBe("Paused (other) at debuggee.ts:11:3. Resume with ctrl+x d p.")
+    expect((await debugRows(setup))[0]).toBe("Paused (other) at debuggee.ts:13:3. Resume with ctrl+x d p.")
     expect((await detailsOf(setup, "Selected service")).slice(0, 2)).toEqual([
       "demo/Inventory",
       "A service in the paused fiber's context.",
@@ -2415,8 +2414,8 @@ describe("debug surfaces", () => {
     await showSurface(setup, "s")
     await debuggeeFrameWhere(setup, showingRow("demo.restock  debuggee.ts:"))
 
-    expect(await debugRow(setup, "demo.restock")).toEqual(Option.some("▸ demo.restock  debuggee.ts:15:10"))
-    expect(await debugRow(setup, "demo.order")).toEqual(Option.some("▸ demo.order  debuggee.ts:16:10"))
+    expect(await debugRow(setup, "demo.restock")).toEqual(Option.some("▸ demo.restock  debuggee.ts:17:10"))
+    expect(await debugRow(setup, "demo.order")).toEqual(Option.some("▸ demo.order  debuggee.ts:18:10"))
 
     await showSurface(setup, "f")
     await debuggeeFrameWhere(setup, showingRow("(current)  demo.restock"))
@@ -2439,7 +2438,7 @@ describe("debug surfaces", () => {
 
       await attachTo(setup, url)
       await showSurface(setup, "b")
-      await debuggeeFrameWhere(setup, showing("Paused (other) at debuggee.ts:11:3."))
+      await debuggeeFrameWhere(setup, showing("Paused (other) at debuggee.ts:13:3."))
       await debuggeeFrameWhere(setup, showing("☐ Pause debug on defects"))
       await press(setup, "RETURN")
       await debuggeeFrameWhere(setup, showing("☑ Pause debug on defects"))
@@ -2466,7 +2465,7 @@ describe("debug surfaces", () => {
       await showSurface(setup, "f")
 
       expect(Array.dedupe(notices)).toEqual([
-        expect.stringMatching(/^Paused on a defect raised at debuggee\.ts:19:\d+\. Resume with ctrl\+x d p\.$/),
+        expect.stringMatching(/^Paused on a defect raised at debuggee\.ts:21:\d+\. Resume with ctrl\+x d p\.$/),
       ])
       expect(stack.slice(3, 5)).toEqual(["", "No open spans: the spans the dying fiber opened have ended."])
       expect((await detailsOf(setup, "Selected fiber"))[1]).toBe("The fiber that raised the defect.")
@@ -2534,7 +2533,7 @@ describe("debug surfaces", () => {
     await debuggeeFrameWhere(setup, showingRow("demo.restock  debuggee.ts:"))
     await press(setup, "RETURN")
 
-    expect(await debugRow(setup, "demo.restock")).toEqual(Option.some("▾ demo.restock  debuggee.ts:15:10"))
+    expect(await debugRow(setup, "demo.restock")).toEqual(Option.some("▾ demo.restock  debuggee.ts:17:10"))
     expect(await debugRow(setup, "restock.sku")).toEqual(Option.some('    restock.sku  "kettle-01"'))
     expect(await debugRow(setup, "restock.quantity")).toEqual(Option.some("    restock.quantity  12"))
   })

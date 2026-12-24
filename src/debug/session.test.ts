@@ -1,20 +1,18 @@
 import { describe, expect } from "bun:test"
-import {
-  Array,
-  ConfigProvider,
-  Deferred,
-  Duration,
-  Effect,
-  Fiber,
-  FileSystem,
-  Layer,
-  Logger,
-  Option,
-  Path,
-  Ref,
-  Stream,
-} from "effect"
-import { TestClock } from "effect/testing"
+import * as Array from "effect/Array"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Ref from "effect/Ref"
+import * as Stream from "effect/Stream"
+import * as TestClock from "effect/testing/TestClock"
 import { fileURLToPath } from "node:url"
 
 import { BunFileSystem, BunPath } from "@effect/platform-bun"
@@ -72,8 +70,8 @@ const pauses: Array<{
   line: number
   pauseRequest: string
 }> = [
-  { runtime: "node", dialect: "Cdp", reason: "other", line: 9, pauseRequest: "other" },
-  { runtime: "bun", dialect: "WebKit", reason: "DebuggerStatement", line: 7, pauseRequest: "PauseOnNextStatement" },
+  { runtime: "node", dialect: "Cdp", reason: "other", line: 11, pauseRequest: "other" },
+  { runtime: "bun", dialect: "WebKit", reason: "DebuggerStatement", line: 9, pauseRequest: "PauseOnNextStatement" },
 ]
 
 describe.each(pauses)(

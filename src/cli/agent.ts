@@ -1,5 +1,16 @@
-import { Console, Context, Data, Duration, Effect, Exit, Logger, Option, Predicate, Ref, Runtime, Schema } from "effect"
-import { HttpClientError } from "effect/http"
+import * as Console from "effect/Console"
+import * as Context from "effect/Context"
+import * as Data from "effect/Data"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
+import * as Ref from "effect/Ref"
+import * as Runtime from "effect/Runtime"
+import * as Schema from "effect/Schema"
+import * as HttpClientError from "effect/http/HttpClientError"
 
 import { Port } from "@efftui/config/Port.ts"
 import {

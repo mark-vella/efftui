@@ -1,22 +1,20 @@
 import { describe, expect } from "bun:test"
-import {
-  Array,
-  Cause,
-  DateTime,
-  Deferred,
-  Effect,
-  Equal,
-  Exit,
-  Fiber,
-  Layer,
-  Option,
-  Queue,
-  Scope,
-  Stream,
-} from "effect"
-import { DevTools } from "effect/devtools"
-import { SocketServer } from "effect/socket"
-import { TestClock } from "effect/testing"
+import * as Array from "effect/Array"
+import * as Cause from "effect/Cause"
+import * as DateTime from "effect/DateTime"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Equal from "effect/Equal"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Queue from "effect/Queue"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as DevTools from "effect/devtools/DevTools"
+import * as SocketServer from "effect/socket/SocketServer"
+import * as TestClock from "effect/testing/TestClock"
 
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { demo } from "@efftui/demo/program.ts"

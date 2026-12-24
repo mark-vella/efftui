@@ -1,6 +1,10 @@
-import { Config, Effect, Schema, String } from "effect"
-import { HttpClient, HttpClientResponse } from "effect/http"
-import { ChildProcess } from "effect/process"
+import * as Config from "effect/Config"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientResponse from "effect/http/HttpClientResponse"
+import * as ChildProcess from "effect/process/ChildProcess"
 
 import { CommandFailed, RegistryUnavailable } from "./error.ts"
 import type { Version } from "./model.ts"

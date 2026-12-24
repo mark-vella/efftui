@@ -1,4 +1,9 @@
-import { Array, DateTime, Duration, Number, Option, Order } from "effect"
+import * as Array from "effect/Array"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
 
 import { cellWidth } from "@efftui/ui/display-text.ts"
 

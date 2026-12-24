@@ -1,4 +1,7 @@
-import { Data, DateTime, Duration, Option } from "effect"
+import * as Data from "effect/Data"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Option from "effect/Option"
 
 import { PollingStatus } from "./polling.ts"
 import { clockTime, spanText } from "./text.ts"

@@ -1,4 +1,4 @@
-import { Match } from "effect"
+import * as Match from "effect/Match"
 
 import { appRuntime } from "@efftui/app/runtime.ts"
 import { phaseOf } from "@efftui/debug/panel.ts"

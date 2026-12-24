@@ -1,4 +1,7 @@
-import { Array, Option, Record, Schema } from "effect"
+import * as Array from "effect/Array"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as Schema from "effect/Schema"
 
 import { clientsRoutes } from "@efftui/clients/routes.ts"
 import { debugRoutes } from "@efftui/debug/routes.ts"

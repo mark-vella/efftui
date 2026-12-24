@@ -1,4 +1,10 @@
-import { Array, Brand, Data, Number, Option, Order, Reducer } from "effect"
+import * as Array from "effect/Array"
+import * as Brand from "effect/Brand"
+import * as Data from "effect/Data"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Reducer from "effect/Reducer"
 
 export type Bucket = number
 

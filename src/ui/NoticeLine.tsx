@@ -1,4 +1,4 @@
-import { Option } from "effect"
+import * as Option from "effect/Option"
 
 import { useAtomSuspense } from "@effect/atom-react"
 import { noticeAtom } from "@efftui/commands/atoms.ts"

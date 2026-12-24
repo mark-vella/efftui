@@ -1,4 +1,6 @@
-import { Array, Number, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
 
 import * as OperationStats from "@efftui/tracer/OperationStats.ts"
 import * as Details from "@efftui/ui/details.ts"

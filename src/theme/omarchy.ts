@@ -1,16 +1,14 @@
-import {
-  Array,
-  Effect,
-  identity,
-  Option,
-  Order,
-  Record,
-  Schema,
-  SchemaGetter,
-  SchemaIssue,
-  SchemaTransformation,
-  String,
-} from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Record from "effect/Record"
+import * as Schema from "effect/Schema"
+import * as SchemaGetter from "effect/SchemaGetter"
+import * as SchemaIssue from "effect/SchemaIssue"
+import * as SchemaTransformation from "effect/SchemaTransformation"
+import * as String from "effect/String"
 
 import { RGBA, rgbToHex } from "@opentui/core"
 
@@ -27,7 +25,7 @@ const FileColor = Schema.optionalKey(
       HexColor,
       SchemaTransformation.transform({
         decode: (color: string) => String.toLowerCase(color).replace(shortHex, "#$1$1$2$2$3$3"),
-        encode: identity,
+        encode: Function.identity,
       }),
     ),
     Schema.catchDecoding(() => Effect.succeedNone),

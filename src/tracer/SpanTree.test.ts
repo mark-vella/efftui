@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import { Array, Duration, Exit, HashSet, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Exit from "effect/Exit"
+import * as HashSet from "effect/HashSet"
+import * as Option from "effect/Option"
 
 import { ClientId } from "@efftui/devtools/domain.ts"
 

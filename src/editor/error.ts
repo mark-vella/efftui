@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import * as Schema from "effect/Schema"
 
 export class NoEditor extends Schema.TaggedError<NoEditor, { readonly brand: unique symbol }>()("Editor.NoEditor", {}) {
   override get message() {

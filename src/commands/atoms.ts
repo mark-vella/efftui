@@ -1,4 +1,4 @@
-import type { Atom } from "effect/reactivity"
+import type * as Atom from "effect/reactivity/Atom"
 
 import { appRuntime } from "@efftui/app/runtime.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"

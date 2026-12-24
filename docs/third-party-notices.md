@@ -174,13 +174,10 @@ so it has no entry.
 | isaacCSPRNG                          | unknown           | BSD-3-Clause                   | effect (`dist/Random.js`)                          | the in-file notice, lines 255-260 of `node_modules/effect/dist/Random.js`                                                                                               |
 | Node.js                              | unknown           | MIT                            | effect (`Path.js`, `queryString.js`)               | the two leading MIT sections of `https://raw.githubusercontent.com/nodejs/node/v24.11.0/LICENSE`                                                                        |
 | @fastify/cookie                      | unknown           | MIT                            | effect (`http/Cookies.js`)                         | npm `@fastify/cookie@11.1.3` `LICENSE`                                                                                                                                  |
-| ini                                  | 7.0.0             | ISC                            | effect (`encoding/Ini.js`)                         | npm `ini@7.0.0` `LICENSE`                                                                                                                                               |
 | find-my-way                          | unknown           | MIT                            | effect (`FindMyWay/internal/router.js`)            | npm `find-my-way@9.10.0` `LICENSE`                                                                                                                                      |
 | fast-querystring                     | unknown           | MIT                            | effect (`FindMyWay/internal/queryString.js`)       | npm `fast-querystring@1.1.2` `LICENSE`                                                                                                                                  |
 | fast-content-type-parse              | unknown           | MIT                            | effect (`MultipartParser/internal/contentType.js`) | npm `fast-content-type-parse@4.0.1` `LICENSE`                                                                                                                           |
 | dotenv, dotenv-expand                | unknown           | BSD-2-Clause                   | effect (`ConfigProvider.js`)                       | npm `dotenv@16.4.5` and `dotenv-expand@11.0.6` `LICENSE`                                                                                                                |
-| toml                                 | 4.1.2             | MIT                            | effect (`encoding/Toml.js`)                        | npm `toml@4.1.2` `LICENSE`                                                                                                                                              |
-| yaml                                 | 2.9.0             | ISC                            | effect (`encoding/Yaml.js`)                        | npm `yaml@2.9.0` `LICENSE`                                                                                                                                              |
 | mime                                 | 4.1.0             | MIT                            | effect (`http/internal/mimeTypes.js`)              | npm `mime@4.1.0` `LICENSE`                                                                                                                                              |
 | noble-ciphers                        | 2.4.0             | MIT                            | effect (`crypto/internal/chacha.js`)               | npm `@noble/ciphers@2.4.0` `LICENSE`                                                                                                                                    |
 | compare-versions                     | 5.0.3             | MIT                            | react-devtools-core                                | npm `compare-versions@5.0.3` `LICENSE`; version from react `3cde211` (the 7.0.1 `gitHead`) `yarn.lock`                                                                  |
@@ -247,11 +244,12 @@ How the components were found:
   lru-cache; its modules are react-debug-tools and react (Meta), error-stack-parser, stackframe, lru-cache, yallist
   and the `process` shim; it carries regenerator-runtime and Babel helpers inline.
 - effect's ported code was found from in-file notices and "adapted from" / "taken from" comments: `Random.js`,
-  `Path.js`, `http/Cookies.js`, `encoding/Ini.js`, `http/FindMyWay/internal/{router,queryString}.js`,
-  `http/MultipartParser/internal/contentType.js`, `encoding/{Toml,Yaml}.js`, `http/internal/mimeTypes.js`,
+  `Path.js`, `http/Cookies.js`, `http/FindMyWay/internal/{router,queryString}.js`,
+  `http/MultipartParser/internal/contentType.js`, `http/internal/mimeTypes.js`,
   `crypto/internal/chacha.js`, and `ConfigProvider.js`, whose dotenv parser uses dotenv's line pattern and
-  dotenv-expand's expansion without an in-file notice. Each of the three files added in effect 4.1, and
-  `encoding/Yaml.js`, whose notice was added in 4.2, names its upstream version in its header.
+  dotenv-expand's expansion without an in-file notice. Each of the two files added in effect 4.1 names its upstream
+  version in its header. The ports in `encoding/{Ini,Toml,Yaml}.js` do not ship, because efftui imports effect per
+  module.
 
 ## Unresolved
 
@@ -282,8 +280,8 @@ How the components were found:
   does not clear the release.
 - **Texts added because upstream packages omit them.** The native packages ship no miniaudio text and no separate
   libc++abi or libunwind text although the libraries embed that code; those texts are committed here. effect's ported code (isaac.js,
-  isaacCSPRNG, Node.js, fastify-cookie, ini, find-my-way, fast-querystring, fast-content-type-parse, dotenv,
-  dotenv-expand, toml, yaml, mime, noble-ciphers) has no license file in the effect package. web-tree-sitter ships no musl or ICU text although
+  isaacCSPRNG, Node.js, fastify-cookie, find-my-way, fast-querystring, fast-content-type-parse, dotenv,
+  dotenv-expand, mime, noble-ciphers) has no license file in the effect package. web-tree-sitter ships no musl or ICU text although
   `tree-sitter.wasm` embeds both. The isaac.js text is the MIT license with the in-file
   copyright line, because upstream has no license file.
 - **Other targets.** The darwin-arm64 and linux-arm64 inventories were not built on this machine. Their native packages'

@@ -1,4 +1,4 @@
-import { Match } from "effect"
+import * as Match from "effect/Match"
 
 import type * as EffectDebugger from "@efftui/debugger/EffectDebugger.ts"
 import type * as InspectorClient from "@efftui/debugger/InspectorClient.ts"

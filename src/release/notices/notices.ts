@@ -1,4 +1,14 @@
-import { Array, Data, Effect, FileSystem, Option, Order, Path, pipe, Record, Result, Schema } from "effect"
+import * as Array from "effect/Array"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Path from "effect/Path"
+import * as Record from "effect/Record"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 
 import { CommandFailed, InvalidPackageJson, NoticeInventoryMismatch, NoticeProblem } from "@efftui/release/error.ts"
 import type { Target } from "@efftui/release/targets.ts"
@@ -209,7 +219,7 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
   const scan = Effect.fnUntraced(function* (pkg: Shipped, entry: Package, file: string) {
     const source = yield* fs.readFileString(path.join(pkg.root, file))
 
-    const markers = pipe(
+    const markers = Function.pipe(
       Array.map(Array.fromIterable(source.matchAll(modulePathMarker)), (match) => markerOf(match[1] ?? "")),
       Array.dedupeWith((left, right) => left.label === right.label),
     )

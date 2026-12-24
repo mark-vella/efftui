@@ -1,4 +1,10 @@
-import { Cause, DateTime, Duration, Effect, Match, Option, Schema } from "effect"
+import * as Cause from "effect/Cause"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 
 import { reportSessionFailure } from "@efftui/commands/CommandRequests.ts"
 import { Consumer, consumerLabel } from "@efftui/debugger/DebugAuthority.ts"

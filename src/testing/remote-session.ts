@@ -1,18 +1,16 @@
-import {
-  Clock,
-  Context,
-  Duration,
-  Effect,
-  Exit,
-  FileSystem,
-  Function,
-  Layer,
-  Ref,
-  Scope,
-  Stream,
-  SubscriptionRef,
-} from "effect"
-import { FetchHttpClient } from "effect/http"
+import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
+import * as Layer from "effect/Layer"
+import * as Ref from "effect/Ref"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { appLayerOn, remoteAppLayerWith } from "@efftui/app/runtime.ts"

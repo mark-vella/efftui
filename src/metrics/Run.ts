@@ -1,4 +1,4 @@
-import { Array } from "effect"
+import * as Array from "effect/Array"
 
 export type Ink = "text" | "muted" | "heading" | "kind" | "line" | "secondLine" | "bar"
 

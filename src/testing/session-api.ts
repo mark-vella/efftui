@@ -1,21 +1,22 @@
-import {
-  Array,
-  ConfigProvider,
-  Context,
-  Deferred,
-  Effect,
-  FileSystem,
-  Layer,
-  Logger,
-  Option,
-  Predicate,
-  Redacted,
-  Schema,
-  Stream,
-} from "effect"
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
-import { HttpApiClient, HttpApiMiddleware } from "effect/http-api"
-import { TestConsole } from "effect/testing"
+import * as Array from "effect/Array"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Context from "effect/Context"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
+import * as Redacted from "effect/Redacted"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as HttpApiClient from "effect/http-api/HttpApiClient"
+import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
+import * as TestConsole from "effect/testing/TestConsole"
 
 import { tuiLogFile } from "@efftui/app/logger.ts"
 import { SessionConfig, SessionSettings } from "@efftui/config/SessionConfig.ts"

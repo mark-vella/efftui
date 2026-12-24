@@ -1,5 +1,11 @@
 import { describe, expect } from "bun:test"
-import { Array, Deferred, Effect, Layer, Logger, Option, Ref } from "effect"
+import * as Array from "effect/Array"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
 import type { SnapshotFrom } from "xstate"
 
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"

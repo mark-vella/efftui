@@ -1,4 +1,11 @@
-import { Array, Data, Effect, Equivalence, Match, Option, Schema, Stream } from "effect"
+import * as Array from "effect/Array"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Equivalence from "effect/Equivalence"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 import type { EventFromLogic, SnapshotFrom } from "xstate"
 
 import {

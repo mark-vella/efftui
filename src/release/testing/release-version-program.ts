@@ -1,4 +1,5 @@
-import { Console, Effect } from "effect"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
 
 import { BunRuntime } from "@effect/platform-bun"
 import { BranchName, Git, TagName } from "@efftui/release/git/Git.ts"

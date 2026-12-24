@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { Array } from "effect"
+import * as Array from "effect/Array"
 
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"

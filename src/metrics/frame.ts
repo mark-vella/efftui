@@ -1,5 +1,7 @@
-import { Data, Option, Schema } from "effect"
-import type { DateTime } from "effect"
+import * as Data from "effect/Data"
+import type * as DateTime from "effect/DateTime"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 
 import { ClientId, SampleId } from "@efftui/devtools/domain.ts"
 import type { ObservedSnapshot } from "@efftui/devtools/domain.ts"

@@ -1,4 +1,8 @@
-import { Effect, FileSystem, Match, Option, Schema } from "effect"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 
 import { InvalidPackageJson, InvalidTag, TagMismatch } from "./error.ts"
 

@@ -1,4 +1,7 @@
-import { Array, Option, pipe, String } from "effect"
+import * as Array from "effect/Array"
+import * as Function from "effect/Function"
+import * as Option from "effect/Option"
+import * as String from "effect/String"
 
 import { TextAttributes } from "@opentui/core"
 import type { CapturedFrame, CapturedSpan, RGBA } from "@opentui/core"
@@ -8,7 +11,7 @@ export const hexOf = (color: RGBA) =>
   `#${Array.map(Array.take(color.toInts(), 3), (channel) => channel.toString(16).padStart(2, "0")).join("")}`
 
 const escapeHtml = (text: string) =>
-  pipe(text, String.replaceAll("&", "&amp;"), String.replaceAll("<", "&lt;"), String.replaceAll(">", "&gt;"))
+  Function.pipe(text, String.replaceAll("&", "&amp;"), String.replaceAll("<", "&lt;"), String.replaceAll(">", "&gt;"))
 
 const has = (attributes: number, attribute: number) => (attributes & attribute) !== 0
 

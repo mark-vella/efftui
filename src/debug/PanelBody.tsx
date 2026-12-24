@@ -1,4 +1,4 @@
-import { Match } from "effect"
+import * as Match from "effect/Match"
 
 import { ProblemLine } from "@efftui/ui/ProblemLine.tsx"
 import { SafeText } from "@efftui/ui/SafeText.tsx"

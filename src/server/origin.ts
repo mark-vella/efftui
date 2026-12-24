@@ -1,5 +1,14 @@
-import { Array, Effect, Layer, Option, Result, String } from "effect"
-import { Headers, HttpMiddleware, HttpRouter, HttpServerRequest, Url } from "effect/http"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Result from "effect/Result"
+import * as String from "effect/String"
+import * as Headers from "effect/http/Headers"
+import * as HttpMiddleware from "effect/http/HttpMiddleware"
+import * as HttpRouter from "effect/http/HttpRouter"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as Url from "effect/http/Url"
 
 import { SessionConfig } from "@efftui/config/SessionConfig.ts"
 

@@ -1,17 +1,15 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import {
-  Context,
-  DateTime,
-  Duration,
-  Effect,
-  FileSystem,
-  Layer,
-  Option,
-  PubSub,
-  Scope,
-  Stream,
-  SubscriptionRef,
-} from "effect"
+import * as Context from "effect/Context"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as PubSub from "effect/PubSub"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
 import { act } from "react"
 
 import { BunCrypto } from "@effect/platform-bun"

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { Effect, Record, Schema } from "effect"
+import * as Effect from "effect/Effect"
+import * as Record from "effect/Record"
+import * as Schema from "effect/Schema"
 
 import { it } from "@efftui/testing/effect-test.ts"
 

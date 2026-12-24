@@ -1,15 +1,21 @@
 import { expect } from "bun:test"
-import { Context, Effect, FileSystem, Layer, Path, pipe, Ref, Schema, Struct } from "effect"
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientRequest,
-  HttpMethod,
-  HttpRouter,
-  HttpServer,
-  HttpServerResponse,
-} from "effect/http"
-import { ChildProcessSpawner } from "effect/process"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
+import * as Layer from "effect/Layer"
+import * as Path from "effect/Path"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as Struct from "effect/Struct"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
+import * as HttpMethod from "effect/http/HttpMethod"
+import * as HttpRouter from "effect/http/HttpRouter"
+import * as HttpServer from "effect/http/HttpServer"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BunCrypto, BunHttpServer, BunServices } from "@effect/platform-bun"
 import { PollingWritten } from "@efftui/server/Api.ts"
@@ -65,7 +71,7 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
 
                 yield* Ref.update(writes, (count) => count + 1)
 
-                const written = yield* pipe(
+                const written = yield* Function.pipe(
                   original,
                   Schema.decodeEffect(Schema.fromJsonString(Schema.toCodecJson(PollingWritten))),
                 )
@@ -108,7 +114,7 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
               cwd,
             })
 
-            const outcome = yield* pipe(
+            const outcome = yield* Function.pipe(
               result.stdout,
               Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({ _tag: Schema.String }))),
             )

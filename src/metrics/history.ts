@@ -1,6 +1,13 @@
-import type { DateTime } from "effect"
-import { Array, Data, Match, Number, Option, Order, Record, Schema } from "effect"
-import type { DevToolsSchema } from "effect/devtools"
+import * as Array from "effect/Array"
+import * as Data from "effect/Data"
+import type * as DateTime from "effect/DateTime"
+import * as Match from "effect/Match"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Record from "effect/Record"
+import * as Schema from "effect/Schema"
+import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
 import { Bucket, bucketsOf, seriesKey } from "./metric-view.ts"
 

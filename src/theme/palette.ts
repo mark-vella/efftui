@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import * as Schema from "effect/Schema"
 
 export const HexColor = Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/)).pipe(Schema.brand("HexColor"))
 

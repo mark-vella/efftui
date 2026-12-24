@@ -1,4 +1,7 @@
-import { Effect, Layer, Option, SubscriptionRef } from "effect"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as SubscriptionRef from "effect/SubscriptionRef"
 
 import { DebugAuthority, LeaseHeld, LeaseNotHeld, OutcomeUnknown } from "@efftui/debugger/DebugAuthority.ts"
 import type { DebuggerCommand, LeaseToken } from "@efftui/debugger/DebugAuthority.ts"
