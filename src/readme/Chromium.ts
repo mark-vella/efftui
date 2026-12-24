@@ -54,7 +54,7 @@ const flags = (profile: string) => [
   "about:blank",
 ]
 
-const failedTo = (step: string) => (cause: unknown) => new BrowserFailed({ step, cause })
+const failedTo = (step: string) => (cause: unknown) => BrowserFailed.make({ step, cause })
 
 /** One headless Chromium, driven over the DevTools protocol, so every frame is shot by the same warm browser. */
 export class Chromium extends Context.Service<
@@ -133,7 +133,7 @@ export class Chromium extends Context.Service<
             Effect.repeat({ until: (ready) => ready, schedule: Schedule.spaced(Duration.millis(5)) }),
             Effect.timeoutOrElse({
               duration: Duration.seconds(10),
-              orElse: () => Effect.fail(new BrowserFailed({ step: "load a page", cause: target })),
+              orElse: () => Effect.fail(BrowserFailed.make({ step: "load a page", cause: target })),
             }),
           )
 

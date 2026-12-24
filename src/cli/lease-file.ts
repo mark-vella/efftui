@@ -42,7 +42,7 @@ const leasesDirectory = Effect.gen(function* () {
 const failsAs =
   (operation: LeaseFileFailed["operation"]) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.mapError(effect, () => new LeaseFileFailed({ operation }))
+    Effect.mapError(effect, () => LeaseFileFailed.make({ operation }))
 
 const consumerDirectory = Effect.fnUntraced(function* (record: SessionRecord, consumer: Consumer) {
   const path = yield* Path.Path

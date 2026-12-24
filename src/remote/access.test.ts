@@ -58,7 +58,7 @@ it.live(
       const cwd = path.resolve("/outside-the-session")
 
       const access = ({ port, cwd: sessionCwd }: { readonly port: number; readonly cwd: string }) =>
-        isWithin(path, sessionCwd, cwd) ? Option.none() : Option.some(new SessionNotAdopted({ port, cwd, sessionCwd }))
+        isWithin(path, sessionCwd, cwd) ? Option.none() : Option.some(SessionNotAdopted.make({ port, cwd, sessionCwd }))
 
       const remote = yield* Layer.build(remoteServices(endpoint, undefined, access).pipe(Layer.provide(http)))
       const writes = Context.get(remote, SessionWrites)
@@ -103,7 +103,7 @@ it.live(
 
         expect(failure).toBeInstanceOf(SessionRequestFailed)
         expect(failure).toMatchObject({
-          reason: new SessionNotAdopted({ port: endpoint.port, cwd, sessionCwd: endpoint.cwd }),
+          reason: SessionNotAdopted.make({ port: endpoint.port, cwd, sessionCwd: endpoint.cwd }),
         })
       }
 
@@ -134,7 +134,7 @@ it.live("foreign-directory metrics refresh is an allowed read through the same t
 
     const remote = yield* Layer.build(
       remoteServices(endpoint, undefined, ({ port, cwd }) =>
-        Option.some(new SessionNotAdopted({ port, cwd: "/elsewhere", sessionCwd: cwd })),
+        Option.some(SessionNotAdopted.make({ port, cwd: "/elsewhere", sessionCwd: cwd })),
       ).pipe(Layer.provide(FetchHttpClient.layer)),
     )
 

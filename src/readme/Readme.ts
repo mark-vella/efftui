@@ -83,7 +83,7 @@ const make = Effect.fnUntraced(function* (root: string) {
       const frames = yield* shoot(shots, work)
 
       if (!Array.isReadonlyArrayNonEmpty(frames)) {
-        return yield* new CommandFailed({ command: "readme hero", detail: "the tour captured no frames" })
+        return yield* CommandFailed.make({ command: "readme hero", detail: "the tour captured no frames" })
       }
 
       const list = path.join(work, "frames.txt")

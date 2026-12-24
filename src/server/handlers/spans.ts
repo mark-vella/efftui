@@ -140,7 +140,7 @@ const startAfter = (tree: SpanTree.SpanTree, cursor: Option.Option<SpansCursor>)
     onNone: () => Effect.succeed(0),
     onSome: ({ treeRevision, after, remaining, evictedRoots }) => {
       if (treeRevision !== tree.clears) {
-        return Effect.fail(new CursorExpired({ treeRevision: tree.clears, reason: "TreeCleared" }))
+        return Effect.fail(CursorExpired.make({ treeRevision: tree.clears, reason: "TreeCleared" }))
       }
 
       const behind = remaining - (tree.evicted.roots - evictedRoots)
@@ -151,7 +151,7 @@ const startAfter = (tree: SpanTree.SpanTree, cursor: Option.Option<SpansCursor>)
       )
 
       return Option.match(index, {
-        onNone: () => Effect.fail(new CursorExpired({ treeRevision: tree.clears, reason: "RootsChanged" })),
+        onNone: () => Effect.fail(CursorExpired.make({ treeRevision: tree.clears, reason: "RootsChanged" })),
         onSome: (at) => Effect.succeed(at + 1),
       })
     },
@@ -205,7 +205,7 @@ export const SpansHandlers = HttpApiBuilder.group(
           const tree = yield* store.tree
 
           const node = yield* Effect.fromOption(SpanTree.find(tree, params.spanId)).pipe(
-            Effect.mapError(() => new SpanNotRetained({ spanId: params.spanId, treeRevision: tree.clears })),
+            Effect.mapError(() => SpanNotRetained.make({ spanId: params.spanId, treeRevision: tree.clears })),
           )
 
           const summary = summaryOf(node)

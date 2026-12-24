@@ -91,7 +91,7 @@ export const takeStopOutcome = Effect.fn("Session.takeStopOutcome")(function* (s
   const outcome = yield* Function.pipe(
     encoded.value,
     Schema.decodeEffect(OutcomeJson),
-    Effect.mapError((cause) => new StateUnavailable({ port: session.port, detail: cause.message, cause })),
+    Effect.mapError((cause) => StateUnavailable.make({ port: session.port, detail: cause.message, cause })),
   )
 
   const matches = (identity: SessionIdentity) =>
@@ -103,7 +103,7 @@ export const takeStopOutcome = Effect.fn("Session.takeStopOutcome")(function* (s
   })
 
   if (!namesCapturedSession) {
-    return yield* new StateUnavailable({ port: session.port, detail: `Stop outcome ${file} names another session` })
+    return yield* StateUnavailable.make({ port: session.port, detail: `Stop outcome ${file} names another session` })
   }
 
   yield* fs.remove(file).pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.void))

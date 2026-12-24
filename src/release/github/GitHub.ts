@@ -107,14 +107,14 @@ const releaseOf = (response: typeof ReleaseResponse.Type): GitHubRelease => ({
 const decodeRelease = (operation: Operation) => (response: HttpClientResponse.HttpClientResponse) =>
   HttpClientResponse.schemaBodyJson(ReleaseResponse)(response).pipe(
     Effect.map(releaseOf),
-    Effect.mapError((cause) => new RequestFailed({ operation, cause })),
+    Effect.mapError((cause) => RequestFailed.make({ operation, cause })),
   )
 
 const compare = (remote: RemoteAsset, local: LocalAsset): Effect.Effect<AssetOutcome, AssetConflict> =>
   Option.contains(remote.digest, local.sha256)
     ? Effect.succeed(AssetOutcome.AlreadyPresent({ name: local.name }))
     : Effect.fail(
-        new AssetConflict({ asset: local.name, local: local.sha256, remote: Option.getOrUndefined(remote.digest) }),
+        AssetConflict.make({ asset: local.name, local: local.sha256, remote: Option.getOrUndefined(remote.digest) }),
       )
 
 const assetNamed = (release: GitHubRelease, name: string) =>
@@ -124,7 +124,7 @@ const unexpected = (operation: Operation) =>
   Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
     const body = yield* response.text.pipe(Effect.orElseSucceed(() => ""))
 
-    return yield* new RequestFailed({ operation, status: response.status, cause: body })
+    return yield* RequestFailed.make({ operation, status: response.status, cause: body })
   })
 
 const Settings = Config.all({
@@ -183,7 +183,7 @@ export class GitHub extends Context.Service<
       const execute = Effect.fnUntraced(function* (operation: Operation, request: HttpClientRequest.HttpClientRequest) {
         const { client } = yield* connection
 
-        return yield* client.execute(request).pipe(Effect.mapError((cause) => new RequestFailed({ operation, cause })))
+        return yield* client.execute(request).pipe(Effect.mapError((cause) => RequestFailed.make({ operation, cause })))
       })
 
       const findRelease = Effect.fn("GitHub.findRelease")(function* (tag: string) {
@@ -257,7 +257,7 @@ export class GitHub extends Context.Service<
 
         const bytes = yield* fs
           .readFile(asset.path)
-          .pipe(Effect.mapError((cause) => new RequestFailed({ operation: "uploadAsset", cause })))
+          .pipe(Effect.mapError((cause) => RequestFailed.make({ operation: "uploadAsset", cause })))
 
         const request = HttpClientRequest.post(release.uploadUrl).pipe(
           HttpClientRequest.setUrlParam("name", asset.name),

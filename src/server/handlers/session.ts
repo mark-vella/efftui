@@ -46,7 +46,7 @@ export const SessionHandlers = HttpApiBuilder.group(
         info.pipe(
           Effect.filterOrFail(
             (current) => IngestStatus.guards.Listening(current.ingestStatus),
-            (current) => new SessionNotReady({ info: current }),
+            (current) => SessionNotReady.make({ info: current }),
           ),
         ),
       )

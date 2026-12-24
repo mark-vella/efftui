@@ -48,7 +48,7 @@ export const spawnInTerminal = Effect.fn("Release.spawnInTerminal")(function* (
             exit: () => Queue.endUnsafe(chunks),
           },
         }),
-      catch: (cause) => new CommandFailed({ command: command.join(" "), detail: "could not start it", cause }),
+      catch: (cause) => CommandFailed.make({ command: command.join(" "), detail: "could not start it", cause }),
     }),
     (spawned) =>
       Effect.gen(function* () {

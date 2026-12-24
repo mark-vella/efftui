@@ -529,7 +529,7 @@ describe("the debugger lease between agent commands", () => {
             expect(printed.exitCode).toBe(failed)
             const persistenceFailure = yield* decodeLine(LeasePersistenceFailed)(printed.stdout)
 
-            expect(persistenceFailure.save).toEqual(new LeaseFileFailed({ operation: "write" }))
+            expect(persistenceFailure.save).toEqual(LeaseFileFailed.make({ operation: "write" }))
             expect(persistenceFailure.release).toEqual(LeaseReleaseOutcome.cases.Released.make({}))
             expect(DebuggerState.guards.Detached((yield* authority.status).state)).toBe(true)
             expect(Option.isNone((yield* authority.status).controller)).toBe(true)

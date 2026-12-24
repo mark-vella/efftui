@@ -209,11 +209,11 @@ export const printingNothing = <R>(command: Effect.Effect<void, CliFailure, R>) 
 
 const unreadable = (session: ResolvedSession, access: Access) => (error: HttpClientError.HttpClientError) =>
   Option.match(Option.fromUndefinedOr(error.response), {
-    onNone: () => new SessionUnreachable({ port: session.record.port, apiUrl: session.record.apiUrl }),
+    onNone: () => SessionUnreachable.make({ port: session.record.port, apiUrl: session.record.apiUrl }),
     onSome: (response) =>
       access === "write" && response.status >= 200 && response.status < 300
-        ? new WriteOutcomeUnknown({ port: session.record.port, apiUrl: session.record.apiUrl })
-        : new UnexpectedResponse({ port: session.record.port, status: Option.some(response.status) }),
+        ? WriteOutcomeUnknown.make({ port: session.record.port, apiUrl: session.record.apiUrl })
+        : UnexpectedResponse.make({ port: session.record.port, status: Option.some(response.status) }),
   })
 
 type Request<A, E extends CliFailure, R> = Effect.Effect<A, E | HttpClientError.HttpClientError | Schema.SchemaError, R>
@@ -231,13 +231,13 @@ const call = Effect.fnUntraced(function* <A, E extends CliFailure, R>(
     Effect.catchIf(Schema.isSchemaError, () =>
       Effect.fail(
         access === "write"
-          ? new WriteOutcomeUnknown({ port: session.record.port, apiUrl: session.record.apiUrl })
-          : new UnexpectedResponse({ port: session.record.port, status: Option.none() }),
+          ? WriteOutcomeUnknown.make({ port: session.record.port, apiUrl: session.record.apiUrl })
+          : UnexpectedResponse.make({ port: session.record.port, status: Option.none() }),
       ),
     ),
     Effect.timeoutOrElse({
       duration,
-      orElse: () => Effect.fail(new RequestTimedOut({ port: session.record.port, timeout: duration })),
+      orElse: () => Effect.fail(RequestTimedOut.make({ port: session.record.port, timeout: duration })),
     }),
   )
 })
@@ -364,7 +364,7 @@ const spanList = Effect.fnUntraced(function* (target: AgentTarget, options: Span
 
 const spanDetail = Effect.fnUntraced(function* (target: AgentTarget, spanId: string, options: SpansOptions) {
   if (Option.isSome(options.client)) {
-    return yield* new ConflictingFlags({ flags: ["<spanId>", "--client"] })
+    return yield* ConflictingFlags.make({ flags: ["<spanId>", "--client"] })
   }
 
   const resolvedSession = yield* resolved(target, "read")
@@ -394,7 +394,7 @@ export type MetricsOptions = {
 
 const seriesHistory = Effect.fnUntraced(function* (target: AgentTarget, key: string, options: MetricsOptions) {
   if (options.refresh || Option.isSome(options.client)) {
-    return yield* new ConflictingFlags({ flags: ["--history", options.refresh ? "--refresh" : "--client"] })
+    return yield* ConflictingFlags.make({ flags: ["--history", options.refresh ? "--refresh" : "--client"] })
   }
 
   const resolvedSession = yield* resolved(target, "read")
@@ -440,7 +440,7 @@ export type PollingOptions = {
 
 const setPolling = Effect.fnUntraced(function* (target: AgentTarget, options: PollingOptions) {
   if (options.pause && options.resume) {
-    return yield* new ConflictingFlags({ flags: ["--pause", "--resume"] })
+    return yield* ConflictingFlags.make({ flags: ["--pause", "--resume"] })
   }
 
   const resolvedSession = yield* resolved(target, "write")
@@ -626,7 +626,7 @@ export const attach = Effect.fnUntraced(function* (target: AgentTarget, inspecto
   ).pipe(
     Effect.catchTag("LeaseFileFailed", (save) =>
       Ref.get(release).pipe(
-        Effect.flatMap((outcome) => Effect.fail(new LeasePersistenceFailed({ save, release: outcome }))),
+        Effect.flatMap((outcome) => Effect.fail(LeasePersistenceFailed.make({ save, release: outcome }))),
       ),
     ),
   )

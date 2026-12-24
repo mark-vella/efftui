@@ -111,20 +111,19 @@ export class SessionExport extends Context.Service<
 
         return { file, spans: spans.length, metrics: metrics.length }
       }).pipe(
-        Effect.mapError(
-          (cause) =>
-            new SessionExportFailed({
-              kind: failedStep(cause),
-              reason: Match.value(cause).pipe(
-                Match.tagsExhaustive({
-                  ConfigError: (error) =>
-                    `the export location is not configured; set XDG_STATE_HOME or HOME for the session process. ${error.message}`,
-                  SchemaError: (error) => `the spans and metrics could not be prepared for export. ${error.message}`,
-                  PlatformError: (error) => error.message,
-                }),
-              ),
-              cause,
-            }),
+        Effect.mapError((cause) =>
+          SessionExportFailed.make({
+            kind: failedStep(cause),
+            reason: Match.value(cause).pipe(
+              Match.tagsExhaustive({
+                ConfigError: (error) =>
+                  `the export location is not configured; set XDG_STATE_HOME or HOME for the session process. ${error.message}`,
+                SchemaError: (error) => `the spans and metrics could not be prepared for export. ${error.message}`,
+                PlatformError: (error) => error.message,
+              }),
+            ),
+            cause,
+          }),
         ),
         Effect.withSpan("SessionExport.write"),
       )

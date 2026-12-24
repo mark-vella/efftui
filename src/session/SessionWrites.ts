@@ -200,7 +200,7 @@ export class SessionWrites extends Context.Service<
                     clientId: id,
                     outcome: "Departed",
                   }),
-                  Effect.andThen(Effect.fail(new ClientNotConnected({ clientId: id }))),
+                  Effect.andThen(Effect.fail(ClientNotConnected.make({ clientId: id }))),
                 ),
             })
           }),

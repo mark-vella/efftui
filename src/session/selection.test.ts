@@ -79,7 +79,7 @@ it.live("a committed selection whose client departs fails with its revision and 
         const current = yield* poller.current
         const state = yield* writes.current
 
-        expect(outcome).toEqual(new ClientNotConnected({ clientId: ClientId.make(2) }))
+        expect(outcome).toEqual(ClientNotConnected.make({ clientId: ClientId.make(2) }))
         expect(departed.active).toEqual(Option.none())
         expect(frameClient(current.frame)).toEqual(Option.some(ClientId.make(1)))
         expect([

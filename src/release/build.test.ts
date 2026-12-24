@@ -35,7 +35,7 @@ describe("release build", () => {
 
       const error = yield* buildIn(layout.root, Option.some("v0.0.1")).pipe(Effect.flip)
 
-      expect(error).toEqual(new TagMismatch({ tag: "v0.0.1", version: "9.9.9" }))
+      expect(error).toEqual(TagMismatch.make({ tag: "v0.0.1", version: "9.9.9" }))
       expect((yield* fs.readDirectory(layout.root, { recursive: true })).toSorted()).toEqual([
         "LICENSE",
         "README.md",

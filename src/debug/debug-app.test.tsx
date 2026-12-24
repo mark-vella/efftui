@@ -246,7 +246,9 @@ describe("remapped debug keys", () => {
     const session = {
       ...checkoutSession,
       interruptFiber: (id: FiberId) =>
-        Ref.update(interrupted, Array.append(id)).pipe(Effect.andThen(Effect.fail(new FiberNotFound({ fiberId: id })))),
+        Ref.update(interrupted, Array.append(id)).pipe(
+          Effect.andThen(Effect.fail(FiberNotFound.make({ fiberId: id }))),
+        ),
     }
 
     const setup = await startSession(attachableTo(session, { base: remapped }), { width: 160, height: 40 })
@@ -363,7 +365,7 @@ describe("the Fibers cursor", () => {
             : Array.getSomes(Array.map([fourth, third, second, first], Option.fromNullishOr)),
         ),
       ),
-      interruptFiber: (fiberId: FiberId) => Effect.fail(new FiberNotFound({ fiberId })),
+      interruptFiber: (fiberId: FiberId) => Effect.fail(FiberNotFound.make({ fiberId })),
     }
 
     const setup = await startSession(attachableTo(session), { width: 160, height: 40 })
@@ -443,7 +445,7 @@ describe("the debug notice over a long file name and pause reason", () => {
 const revealFails = {
   ...checkoutSession,
   takePauseReveal: Effect.fail(
-    new InstrumentationFailed({ operation: "takePauseReveal", detail: "injected evaluate rejection" }),
+    InstrumentationFailed.make({ operation: "takePauseReveal", detail: "injected evaluate rejection" }),
   ),
 }
 

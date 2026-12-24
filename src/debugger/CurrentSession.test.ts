@@ -84,7 +84,7 @@ it.live(
 
       const error = yield* current.attach(url).pipe(Effect.flip)
 
-      expect(error).toMatchObject({ reason: new InspectorConnectFailed({ url: url.href, cause: expect.anything() }) })
+      expect(error).toMatchObject({ reason: InspectorConnectFailed.make({ url: url.href, cause: expect.anything() }) })
     }),
   debuggeeTestTimeout,
 )

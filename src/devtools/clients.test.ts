@@ -268,8 +268,8 @@ describe("DevToolsClients", () => {
 
         expect(received).toEqual(['{"_tag":"MetricsRequest"}\n'])
         expect(errors).toEqual([
-          new ClientNotConnected({ clientId: ClientId.make(1) }),
-          new ClientNotConnected({ clientId: ClientId.make(1) }),
+          ClientNotConnected.make({ clientId: ClientId.make(1) }),
+          ClientNotConnected.make({ clientId: ClientId.make(1) }),
         ])
         expect(laterError).toBeInstanceOf(ClientNotConnected)
         expect(laterError.clientId).toBe(ClientId.make(1))

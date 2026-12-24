@@ -70,20 +70,20 @@ const make = Effect.fnUntraced(function* (
 
       return Option.match(env, { onNone: () => git, onSome: (variables) => git.env(variables) })
     },
-    catch: (cause) => new CommandFailed({ operation: "open", cause }),
+    catch: (cause) => CommandFailed.make({ operation: "open", cause }),
   })
 
   const use = <A>(operation: Operation, f: (git: SimpleGit) => Promise<A>) =>
     Effect.tryPromise({
       try: () => f(client),
-      catch: (cause) => new CommandFailed({ operation, cause }),
+      catch: (cause) => CommandFailed.make({ operation, cause }),
     })
 
   const commitOf = (operation: Operation, revision: string) =>
     use(operation, (git) => git.revparse([revision])).pipe(
       Effect.flatMap((output) =>
         Schema.decodeEffect(CommitSha)(output.trim()).pipe(
-          Effect.mapError((cause) => new CommandFailed({ operation, cause })),
+          Effect.mapError((cause) => CommandFailed.make({ operation, cause })),
         ),
       ),
     )
@@ -93,7 +93,7 @@ const make = Effect.fnUntraced(function* (
 
     const branch = yield* Schema.decodeEffect(Schema.OptionFromNullOr(BranchName))(
       result.detached ? null : result.current,
-    ).pipe(Effect.mapError((cause) => new CommandFailed({ operation: "status", cause })))
+    ).pipe(Effect.mapError((cause) => CommandFailed.make({ operation: "status", cause })))
 
     return { branch, clean: result.isClean() }
   }).pipe(Effect.withSpan("Git.status"))
@@ -211,7 +211,7 @@ export class Git extends Context.Service<
         const path = yield* Path.Path
 
         const executables = yield* Config.String("PATH").pipe(
-          Effect.mapError((cause) => new CommandFailed({ operation: "open", cause })),
+          Effect.mapError((cause) => CommandFailed.make({ operation: "open", cause })),
         )
 
         return yield* make(

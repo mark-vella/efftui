@@ -33,9 +33,8 @@ export const pack = Effect.fn("npm.pack")(function* (directory: string, destinat
   )
 
   const [packed] = yield* decodePackOutput(stdout).pipe(
-    Effect.mapError(
-      (cause) =>
-        new CommandFailed({ command: "npm pack", detail: `unreadable --json output: ${cause.message}`, cause }),
+    Effect.mapError((cause) =>
+      CommandFailed.make({ command: "npm pack", detail: `unreadable --json output: ${cause.message}`, cause }),
     ),
   )
 
@@ -52,14 +51,14 @@ export const isPublished = Effect.fn("npm.isPublished")(function* (name: string,
 
   const response = yield* client
     .get(`${base}${name.replace("/", "%2f")}/${version}`)
-    .pipe(Effect.mapError((cause) => new RegistryUnavailable({ packageName: name, cause })))
+    .pipe(Effect.mapError((cause) => RegistryUnavailable.make({ packageName: name, cause })))
 
   return yield* HttpClientResponse.matchStatus(response, {
     200: () => Effect.succeed(true),
     404: () => Effect.succeed(false),
     orElse: (unexpected) =>
       Effect.fail(
-        new RegistryUnavailable({ packageName: name, status: unexpected.status, cause: `HTTP ${unexpected.status}` }),
+        RegistryUnavailable.make({ packageName: name, status: unexpected.status, cause: `HTTP ${unexpected.status}` }),
       ),
   })
 })

@@ -117,7 +117,7 @@ describe.each([...sizes])("the Metrics' Charts view at $width x $height", ({ wid
 })
 
 describe("the header above a config problem", () => {
-  const ignoredConfig = new ConfigFileIgnored({
+  const ignoredConfig = ConfigFileIgnored.make({
     file: "/home/me/.config/efftui/config.json",
     issue: 'Expected lower-case key names; write "R" as "shift+r" at ["keybinds"]["tracer_reset"]',
     cause: null,

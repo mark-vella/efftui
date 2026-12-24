@@ -191,7 +191,7 @@ describe("Bun runtime licence identifiers", () => {
       expect(hits).toEqual([{ path: "gpl.c", family: "GPL", versions: ["2.0"] }])
 
       expect(yield* Effect.flip(census)).toEqual(
-        new UnknownLicence({
+        UnknownLicence.make({
           identifiers: [
             "planted:.reuse/dep5 LicenseRef-Proprietary",
             'planted:gpl.c "<GPL-2.0-only>"',
@@ -221,7 +221,7 @@ describe("Bun runtime licence identifiers", () => {
       ])
 
       expect(yield* Effect.flip(census)).toEqual(
-        new UnknownLicence({
+        UnknownLicence.make({
           identifiers: [
             'planted:ampersand.c "MIT & GPL-2.0"',
             'planted:bracket.c "BSD-3-Clause OR [GPL-2.0]"',
@@ -243,7 +243,7 @@ describe("Bun runtime licence identifiers", () => {
             { where: "sources.json example", expression: "MIT" },
           ]),
         ),
-      ).toEqual(new UnknownLicence({ identifiers: ['third-party.json crate example 1.0.0 ""'] }))
+      ).toEqual(UnknownLicence.make({ identifiers: ['third-party.json crate example 1.0.0 ""'] }))
     }),
   )
 

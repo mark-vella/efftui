@@ -95,7 +95,7 @@ for (const outcome of ["missing", "failed"] as const) {
       Effect.gen(function* () {
         const fixture = yield* hungIncumbent
         const { record, port, within } = fixture
-        const failure = new SessionStopFailed({ ...record, kind: "WriteFailed", reason: "denied export" })
+        const failure = SessionStopFailed.make({ ...record, kind: "WriteFailed", reason: "denied export" })
 
         if (outcome === "failed") {
           yield* within(writeStopOutcome(record, StopOutcome.cases.Failed.make({ ...record, failure })))
@@ -124,7 +124,7 @@ it.live(
       const { record, port, within, spawned } = yield* hungIncumbent
       const failure = yield* within(stopSession(port)).pipe(Effect.flip)
 
-      expect(failure).toEqual(new SessionStopUnconfirmed({ port, id: record.id, pid: record.pid }))
+      expect(failure).toEqual(SessionStopUnconfirmed.make({ port, id: record.id, pid: record.pid }))
       expect(yield* isAlive(record.pid)).toBe(false)
       expect(yield* spawned).toEqual([])
     }),

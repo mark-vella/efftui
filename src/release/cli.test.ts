@@ -36,7 +36,7 @@ describe("release CLI", () => {
 
       const error = yield* runRelease(["build", "--tag", "v0.0.1"]).pipe(Effect.provide(layer), Effect.flip)
 
-      expect(error).toEqual(new TagMismatch({ tag: "v0.0.1", version }))
+      expect(error).toEqual(TagMismatch.make({ tag: "v0.0.1", version }))
     }),
   )
 })

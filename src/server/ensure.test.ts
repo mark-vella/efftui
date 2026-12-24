@@ -380,7 +380,7 @@ describe("ensureSession", () => {
 
         const apiPort = Number(new URL(record.apiUrl).port)
 
-        expect(failure).toEqual(new IngestUnavailable({ port, reason: "AddressInUse" }))
+        expect(failure).toEqual(IngestUnavailable.make({ port, reason: "AddressInUse" }))
         expect(yield* isAlive(record.pid)).toBe(true)
         expect(yield* listeningPorts(record.pid)).toEqual([apiPort])
       }),
@@ -489,7 +489,7 @@ describe("ensureSession", () => {
         )
 
         expect(failure).toEqual(
-          new ServeFailed({
+          ServeFailed.make({
             port,
             exitCode: Option.some(3),
             signal: Option.none(),
@@ -527,7 +527,7 @@ describe("stopSession", () => {
           )
           .pipe(Effect.flip)
 
-        expect(failure).toEqual(new SessionChanged({ port, id: first.record.id, pid: first.record.pid }))
+        expect(failure).toEqual(SessionChanged.make({ port, id: first.record.id, pid: first.record.pid }))
         expect(yield* isAlive(first.record.pid)).toBe(true)
         expect(yield* isAlive(second.record.pid)).toBe(true)
         expect(yield* firstHome.within(readSessionRecord(port))).toEqual(Option.some(replacement))

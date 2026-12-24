@@ -106,7 +106,7 @@ const loadLibc = (lock: string) =>
   Effect.acquireRelease(
     Effect.try({
       try: bindLibc,
-      catch: (cause) => new StartLockUnavailable({ lock, operation: "load", detail: detailOf(cause), cause }),
+      catch: (cause) => StartLockUnavailable.make({ lock, operation: "load", detail: detailOf(cause), cause }),
     }),
     (libc) => Effect.sync(libc.close),
   )
@@ -132,7 +132,7 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
   const libc = yield* loadLibc(lock)
 
   const unavailable = (operation: StartLockUnavailable["operation"]) => (cause: unknown) =>
-    new StartLockUnavailable({ lock, operation, detail: detailOf(cause), cause })
+    StartLockUnavailable.make({ lock, operation, detail: detailOf(cause), cause })
 
   const tryLock = (fd: number) =>
     Effect.suspend(() => {
@@ -151,7 +151,7 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
       return errno === libc.wouldBlock || errno === EINTR
         ? Effect.succeed(false)
         : Effect.fail(
-            new StartLockUnavailable({ lock, operation: "lock", detail: `flock failed with errno ${errno}`, errno }),
+            StartLockUnavailable.make({ lock, operation: "lock", detail: `flock failed with errno ${errno}`, errno }),
           )
     })
 
@@ -176,7 +176,7 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
     const info = linked.value
 
     if (Option.isNone(info.ino)) {
-      return yield* new StartLockUnavailable({
+      return yield* StartLockUnavailable.make({
         lock,
         operation: "stat",
         detail: "pathname has no inode metadata",
@@ -194,13 +194,13 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
       if (!acquired) {
         const holderPid = yield* holder
 
-        return yield* new StartLockHeld({ lock, holderPid })
+        return yield* StartLockHeld.make({ lock, holderPid })
       }
 
       const atPath = yield* isAtPath(fd)
 
       if (!atPath) {
-        return yield* new StartLockChanged({ lock })
+        return yield* StartLockChanged.make({ lock })
       }
 
       yield* Effect.try({
@@ -234,7 +234,7 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
     }),
     Effect.catchTag("StartLock.Changed", (cause) =>
       Effect.fail(
-        new StartLockUnavailable({ lock, operation: "stat", detail: "pathname changed while taking the lock", cause }),
+        StartLockUnavailable.make({ lock, operation: "stat", detail: "pathname changed while taking the lock", cause }),
       ),
     ),
   )

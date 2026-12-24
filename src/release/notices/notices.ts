@@ -85,9 +85,8 @@ export const readMetafile = Effect.fnUntraced(function* (file: string) {
   const text = yield* fs.readFileString(file)
 
   const metafile = yield* decodeMetafile(text).pipe(
-    Effect.mapError(
-      (cause) =>
-        new CommandFailed({ command: "bun build", detail: `unreadable metafile ${file}: ${cause.message}`, cause }),
+    Effect.mapError((cause) =>
+      CommandFailed.make({ command: "bun build", detail: `unreadable metafile ${file}: ${cause.message}`, cause }),
     ),
   )
 
@@ -256,7 +255,7 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
       .pipe(
         Effect.flatMap((text) =>
           decodeInstalledManifest(text).pipe(
-            Effect.mapError((error) => new InvalidPackageJson({ file: manifest, issue: error.message })),
+            Effect.mapError((error) => InvalidPackageJson.make({ file: manifest, issue: error.message })),
           ),
         ),
       )
@@ -414,7 +413,7 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
   ]
 
   if (Array.isReadonlyArrayNonEmpty(problems)) {
-    return yield* new NoticeInventoryMismatch({ target: input.target.id, problems })
+    return yield* NoticeInventoryMismatch.make({ target: input.target.id, problems })
   }
 
   return render(

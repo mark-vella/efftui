@@ -117,7 +117,7 @@ export const DebuggerHandlers = HttpApiBuilder.group(
         Effect.andThen(authority.status),
         Effect.flatMap(({ controller }) =>
           Effect.fromOption(Option.map(controller, ({ consumer }) => consumer)).pipe(
-            Effect.mapError(() => new LeaseNotHeld({ lease: Option.none() })),
+            Effect.mapError(() => LeaseNotHeld.make({ lease: Option.none() })),
           ),
         ),
       )
@@ -127,7 +127,7 @@ export const DebuggerHandlers = HttpApiBuilder.group(
         return Effect.succeed(named)
       }
 
-      return Option.isSome(lease) ? holderOf(lease) : Effect.fail(new DebuggerApi.ConsumerRequired())
+      return Option.isSome(lease) ? holderOf(lease) : Effect.fail(DebuggerApi.ConsumerRequired.make({}))
     }
 
     return handlers
@@ -204,7 +204,7 @@ export const DebuggerHandlers = HttpApiBuilder.group(
 
           const url = yield* Schema.decodeEffect(InspectorUrl)(payload.url).pipe(
             Effect.catchTag("SchemaError", () =>
-              Effect.fail(new DebuggerApi.InvalidInspectorUrl({ url: payload.url })),
+              Effect.fail(DebuggerApi.InvalidInspectorUrl.make({ url: payload.url })),
             ),
           )
 
@@ -263,7 +263,7 @@ export const DebuggerHandlers = HttpApiBuilder.group(
           ? claimedBy(consumer, `agent control ${payload.enabled ? "on" : "off"}`).pipe(
               Effect.andThen(authority.setAgentControl({ enabled: payload.enabled, by: consumer })),
             )
-          : Effect.fail(new DebuggerApi.AgentControlReserved({ consumer }))
+          : Effect.fail(DebuggerApi.AgentControlReserved.make({ consumer }))
       })
   }),
 )

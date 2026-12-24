@@ -247,7 +247,7 @@ describe("copy, reveal and export from the app", () => {
     })
 
     test(`y with a clipboard send failure gives recovery at ${width} columns`, async () => {
-      const terminal = Layer.mock(Terminal)({ copy: () => Effect.fail(new ClipboardUnavailable()) })
+      const terminal = Layer.mock(Terminal)({ copy: () => Effect.fail(ClipboardUnavailable.make({})) })
       const setup = await startSession(withOneClient(appLayerOn(0, terminal)), { width })
 
       await press(setup, "TAB")

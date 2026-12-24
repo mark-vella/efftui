@@ -246,7 +246,7 @@ export const printEvents = Effect.fn("Cli.events")(function* (target: SessionTar
     onNone: () => Effect.succeedNone,
     onSome: (list) =>
       Schema.decodeEffect(EventTopics)(list).pipe(
-        Effect.mapError(() => new InvalidEventTopics({ topics: list })),
+        Effect.mapError(() => InvalidEventTopics.make({ topics: list })),
         Effect.asSome,
       ),
   })

@@ -12,7 +12,7 @@ export const freePort = Effect.fn("Release.freePort")(
 
     yield* BunHttpServer.make({ hostname: "127.0.0.1", port }).pipe(
       Effect.scoped,
-      Effect.catchDefect((cause) => Effect.fail(new PortUnavailable({ port, cause }))),
+      Effect.catchDefect((cause) => Effect.fail(PortUnavailable.make({ port, cause }))),
     )
 
     return port

@@ -160,7 +160,7 @@ describe("commandsMachine", () => {
       withServices({
         terminal: Layer.succeed(
           Terminal,
-          Terminal.of({ copy: () => Effect.fail(new ClipboardUnavailable()), handOver: (effect) => effect }),
+          Terminal.of({ copy: () => Effect.fail(ClipboardUnavailable.make({})), handOver: (effect) => effect }),
         ),
       }),
     ),
@@ -216,10 +216,10 @@ describe("commandsMachine", () => {
   })
 
   for (const [reason, error, text] of [
-    ["no editor is set", new NoEditor(), "No editor: set $VISUAL or $EDITOR before starting efftui"],
+    ["no editor is set", NoEditor.make({}), "No editor: set $VISUAL or $EDITOR before starting efftui"],
     [
       "the editor exits unsuccessfully",
-      new EditorFailed({ command: "vim +12 /srv/app/src/main.ts", reason: "exited with code 1", cause: 1 }),
+      EditorFailed.make({ command: "vim +12 /srv/app/src/main.ts", reason: "exited with code 1", cause: 1 }),
       "Editor failed: exited with code 1; check outside efftui: vim +12 /srv/app/src/main.ts",
     ],
   ] as const) {
@@ -319,7 +319,7 @@ describe("commandsMachine", () => {
         session: Layer.mock(SessionWrites)({
           exportSession: () =>
             Effect.fail(
-              new SessionExportFailed({ kind: "WriteFailed", reason: "EACCES: permission denied", cause: "EACCES" }),
+              SessionExportFailed.make({ kind: "WriteFailed", reason: "EACCES: permission denied", cause: "EACCES" }),
             ),
         }),
       }),
@@ -386,7 +386,7 @@ describe("commandsMachine", () => {
     }).pipe(
       withServices({
         theme: themeSaving(() =>
-          Effect.fail(new ThemeNotSaved({ reason: "EACCES: permission denied", cause: "EACCES" })),
+          Effect.fail(ThemeNotSaved.make({ reason: "EACCES: permission denied", cause: "EACCES" })),
         ),
       }),
     ),

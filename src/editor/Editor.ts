@@ -100,7 +100,7 @@ const editorVariable = (name: string) =>
 const commandText = (command: Command) => Array.join(command, " ")
 
 const launchFailed = (command: Command) => (cause: PlatformError.PlatformError) =>
-  new EditorFailed({ command: commandText(command), reason: cause.message, cause })
+  EditorFailed.make({ command: commandText(command), reason: cause.message, cause })
 
 /**
  * Opens a source location in the user's editor and returns the editor's program name.
@@ -133,7 +133,7 @@ export class Editor extends Context.Service<
         const fromEnvironment = Option.map(environmentEditor, environmentLaunch(location))
 
         return yield* Effect.fromOption(Option.orElse(configured, () => fromEnvironment)).pipe(
-          Effect.mapError(() => new NoEditor()),
+          Effect.mapError(() => NoEditor.make({})),
         )
       })
 
@@ -168,7 +168,7 @@ export class Editor extends Context.Service<
           .pipe(Effect.mapError(launchFailed(command)))
 
         if (exitCode !== ChildProcessSpawner.ExitCode(0)) {
-          return yield* new EditorFailed({
+          return yield* EditorFailed.make({
             command: commandText(command),
             reason: `exited with code ${exitCode}`,
             cause: exitCode,

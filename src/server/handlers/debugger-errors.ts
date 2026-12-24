@@ -9,7 +9,7 @@ const inspectorFailure = DebuggerApi.InspectorError.fields.reason.cases
 const instrumentationOwner = DebuggerApi.InstrumentationConflict.fields.reason.cases
 
 const inspectorError = (error: InspectorClient.InspectorError) =>
-  new DebuggerApi.InspectorError({
+  DebuggerApi.InspectorError.make({
     reason: Match.valueTags(error.reason, {
       InspectorConnectFailed: (reason) => inspectorFailure.InspectorConnectFailed.make({ url: reason.url }),
       InspectorDisconnected: (reason) => inspectorFailure.InspectorDisconnected.make({ method: reason.method }),
@@ -28,10 +28,10 @@ const inspectorError = (error: InspectorClient.InspectorError) =>
   })
 
 const instrumentationFailed = (error: EffectDebugger.InstrumentationFailed) =>
-  new DebuggerApi.InstrumentationFailed({ operation: error.operation, detail: error.detail })
+  DebuggerApi.InstrumentationFailed.make({ operation: error.operation, detail: error.detail })
 
 const instrumentationConflict = (error: EffectDebugger.InstrumentationConflict) =>
-  new DebuggerApi.InstrumentationConflict({
+  DebuggerApi.InstrumentationConflict.make({
     reason: Match.valueTags(error.reason, {
       ForeignInstrumentation: (reason) =>
         instrumentationOwner.ForeignInstrumentation.make({ owner: reason.owner, version: reason.version }),
@@ -39,7 +39,8 @@ const instrumentationConflict = (error: EffectDebugger.InstrumentationConflict) 
     }),
   })
 
-const fiberNotFound = (error: EffectDebugger.FiberNotFound) => new DebuggerApi.FiberNotFound({ fiberId: error.fiberId })
+const fiberNotFound = (error: EffectDebugger.FiberNotFound) =>
+  DebuggerApi.FiberNotFound.make({ fiberId: error.fiberId })
 
 export const inspectorFailures = { InspectorError: inspectorError }
 
@@ -50,5 +51,5 @@ export const interruptFailures = { ...debuggerFailures, FiberNotFound: fiberNotF
 export const attachFailures = {
   ...debuggerFailures,
   InstrumentationConflict: instrumentationConflict,
-  DebuggerAlreadyAttached: () => new DebuggerApi.DebuggerAlreadyAttached(),
+  DebuggerAlreadyAttached: () => DebuggerApi.DebuggerAlreadyAttached.make({}),
 }

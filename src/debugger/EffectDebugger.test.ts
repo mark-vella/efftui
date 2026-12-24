@@ -328,7 +328,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         const unknownFiber = yield* session.interruptFiber(FiberId.make(9999)).pipe(Effect.flip)
 
         expect(remaining).not.toContain(child)
-        expect(unknownFiber).toEqual(new FiberNotFound({ fiberId: FiberId.make(9999) }))
+        expect(unknownFiber).toEqual(FiberNotFound.make({ fiberId: FiberId.make(9999) }))
       }),
     debuggeeTestTimeout,
   )
@@ -447,8 +447,8 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
         const error = yield* effectDebugger.attach(debuggee.url).pipe(Effect.flip)
 
         expect(error).toEqual(
-          new InstrumentationConflict({
-            reason: new ForeignInstrumentation({ owner: Option.none(), version: Option.none() }),
+          InstrumentationConflict.make({
+            reason: ForeignInstrumentation.make({ owner: Option.none(), version: Option.none() }),
           }),
         )
       }),
@@ -466,8 +466,8 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
         const error = yield* effectDebugger.attach(debuggee.url).pipe(Effect.flip)
 
         expect(error).toEqual(
-          new InstrumentationConflict({
-            reason: new ForeignInstrumentation({
+          InstrumentationConflict.make({
+            reason: ForeignInstrumentation.make({
               owner: Option.some("@markvella/efftui"),
               version: Option.some(0),
             }),
@@ -491,8 +491,8 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
         const error = yield* effectDebugger.attach(debuggee.url).pipe(Effect.flip)
 
         expect(error).toEqual(
-          new InstrumentationConflict({
-            reason: new ForeignInstrumentation({
+          InstrumentationConflict.make({
+            reason: ForeignInstrumentation.make({
               owner: Option.some("@markvella/efftui"),
               version: Option.some(3),
             }),
@@ -546,7 +546,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
         const effectDebugger = yield* EffectDebugger
         const error = yield* effectDebugger.attach(debuggee.url).pipe(Effect.flip)
 
-        expect(error).toEqual(new InstrumentationConflict({ reason: new CurrentFiberHookTaken() }))
+        expect(error).toEqual(InstrumentationConflict.make({ reason: CurrentFiberHookTaken.make({}) }))
       }),
     debuggeeTestTimeout,
   )
@@ -712,7 +712,7 @@ it.live(
       yield* awaitPause(session)
       const services = (yield* session.context).map((variable) => variable.name)
 
-      expect(second).toEqual(new DebuggerAlreadyAttached())
+      expect(second).toEqual(DebuggerAlreadyAttached.make({}))
       expect(services).toContain("fixture/Greeter")
     }),
   debuggeeTestTimeout,
@@ -732,8 +732,8 @@ it.live(
       const second = yield* effectDebugger.attach(debuggee.url).pipe(Effect.flip)
 
       expect(second).toEqual(
-        new InspectorError({
-          reason: new InspectorUnresponsive({ url: debuggee.url.href, timeout: Duration.seconds(3) }),
+        InspectorError.make({
+          reason: InspectorUnresponsive.make({ url: debuggee.url.href, timeout: Duration.seconds(3) }),
         }),
       )
     }),

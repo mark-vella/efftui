@@ -266,7 +266,7 @@ upstream license
 
       for (const { packages, adapted, problems } of cases) {
         expect(yield* Effect.flip(noticesIn(packages, adapted))).toEqual(
-          new NoticeInventoryMismatch({ target: "linux-x64", problems }),
+          NoticeInventoryMismatch.make({ target: "linux-x64", problems }),
         )
       }
     }),

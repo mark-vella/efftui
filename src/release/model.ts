@@ -41,7 +41,7 @@ const decodeTag = Schema.decodeUnknownOption(ReleaseTag)
 const decodeRootPackage = Schema.decodeEffect(Schema.fromJsonString(RootPackage))
 
 export const parseRootPackage = (text: string, file: string) =>
-  decodeRootPackage(text).pipe(Effect.mapError((error) => new InvalidPackageJson({ file, issue: error.message })))
+  decodeRootPackage(text).pipe(Effect.mapError((error) => InvalidPackageJson.make({ file, issue: error.message })))
 
 export const readRootPackage = Effect.fnUntraced(function* (file: string) {
   const fs = yield* FileSystem.FileSystem
@@ -64,11 +64,11 @@ export const releaseOf = (
     onNone: () => Effect.succeed(release),
     onSome: (given) =>
       Option.match(decodeTag(given), {
-        onNone: () => Effect.fail(new InvalidTag({ tag: given })),
+        onNone: () => Effect.fail(InvalidTag.make({ tag: given })),
         onSome: (parsed) =>
           parsed === releaseTag(pkg.version)
             ? Effect.succeed(release)
-            : Effect.fail(new TagMismatch({ tag: given, version: pkg.version })),
+            : Effect.fail(TagMismatch.make({ tag: given, version: pkg.version })),
       }),
   })
 }

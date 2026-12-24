@@ -52,7 +52,7 @@ export const originGuardLayer = Layer.effect(
           return yield* handler
         }
 
-        return yield* new OriginForbidden({ origin: Option.getOrElse(origin, () => "") })
+        return yield* OriginForbidden.make({ origin: Option.getOrElse(origin, () => "") })
       }),
     ),
   ),

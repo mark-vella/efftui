@@ -257,7 +257,7 @@ const SessionNotReadyResponse = SessionNotReady.pipe(
   HttpApiSchema.encodeToWithHeaders(
     { body: SessionInfo.pipe(HttpApiSchema.status(503)), headers: { "retry-after": Schema.String } },
     {
-      decode: ({ body }) => new SessionNotReady({ info: body }),
+      decode: ({ body }) => SessionNotReady.make({ info: body }),
       encode: ({ info }) => ({ body: info, headers: { "retry-after": `${RetryAfterSeconds}` } }),
     },
   ),

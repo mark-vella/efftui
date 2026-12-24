@@ -22,14 +22,14 @@ export const run = (command: ChildProcess.Command, label: string) =>
     })
 
     if (exitCode !== 0) {
-      return yield* new CommandFailed({ command: label, detail: `exited with ${exitCode}\n${tail(stderr)}` })
+      return yield* CommandFailed.make({ command: label, detail: `exited with ${exitCode}\n${tail(stderr)}` })
     }
 
     return stdout
   }).pipe(
     Effect.scoped,
     Effect.catchTag("PlatformError", (cause) =>
-      Effect.fail(new CommandFailed({ command: label, detail: cause.message, cause })),
+      Effect.fail(CommandFailed.make({ command: label, detail: cause.message, cause })),
     ),
     Effect.withSpan(`Readme.run ${label}`),
   )

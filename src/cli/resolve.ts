@@ -65,13 +65,13 @@ const live = Effect.fnUntraced(function* (port: number) {
   const record = yield* readSessionRecord(port).pipe(Effect.orElseSucceed(() => Option.none<SessionRecord>()))
 
   if (Option.isNone(record)) {
-    return yield* new NoSession({ port, record: "Missing" })
+    return yield* NoSession.make({ port, record: "Missing" })
   }
 
   const probe = yield* probeSession(record.value)
 
   if (!SessionProbe.$is("Answers")(probe)) {
-    return yield* new NoSession({ port, record: "Stale" })
+    return yield* NoSession.make({ port, record: "Stale" })
   }
 
   yield* warnOnOtherVersion(probe.info)
@@ -97,7 +97,7 @@ export const checkSessionAccess = Effect.fnUntraced(function* (
   const cwdMatch = isWithin(path, record.cwd, cwd)
 
   if (!cwdMatch && access === "write" && !adopted) {
-    return yield* new SessionNotAdopted({ port, cwd, sessionCwd: record.cwd })
+    return yield* SessionNotAdopted.make({ port, cwd, sessionCwd: record.cwd })
   }
 
   if (!cwdMatch) {

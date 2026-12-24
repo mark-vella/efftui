@@ -98,6 +98,6 @@ export const licenceCensus = (met: ReadonlyArray<{ readonly where: string; reado
   )
 
   return Array.isReadonlyArrayNonEmpty(unknown)
-    ? Effect.fail(new UnknownLicence({ identifiers: Array.sort(Array.dedupe(unknown), Order.String) }))
+    ? Effect.fail(UnknownLicence.make({ identifiers: Array.sort(Array.dedupe(unknown), Order.String) }))
     : Effect.succeed(identifiers)
 }

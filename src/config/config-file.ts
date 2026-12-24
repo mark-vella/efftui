@@ -21,7 +21,7 @@ export type Configured<Settings> = {
 const isNotFound = (error: PlatformError.PlatformError) => Predicate.isTagged(error.reason, "NotFound")
 
 const ignored = (file: string) => (error: PlatformError.PlatformError | Schema.SchemaError) =>
-  new ConfigFileIgnored({
+  ConfigFileIgnored.make({
     file,
     issue: Function.pipe(error.message, String.replaceAll(/\s*\n\s*/g, " ")),
     cause: error,

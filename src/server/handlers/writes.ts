@@ -75,7 +75,7 @@ export const WritesHandlers = HttpApiBuilder.group(
             projection,
           })),
           Effect.catchTag("DevToolsClients.ClientNotConnected", ({ clientId }) =>
-            Effect.fail(new ClientNotConnected({ clientId })),
+            Effect.fail(ClientNotConnected.make({ clientId })),
           ),
         )
       })
@@ -98,7 +98,7 @@ export const WritesHandlers = HttpApiBuilder.group(
             Effect.catchTag("MetricsPoller.InvalidPollInterval", () =>
               Option.match(Option.fromUndefinedOr(payload.intervalMillis), {
                 onNone: () => Effect.die("Invalid polling interval without a requested interval"),
-                onSome: (intervalMillis) => Effect.fail(new InvalidPollInterval({ intervalMillis })),
+                onSome: (intervalMillis) => Effect.fail(InvalidPollInterval.make({ intervalMillis })),
               }),
             ),
           )
@@ -131,7 +131,7 @@ export const WritesHandlers = HttpApiBuilder.group(
             ingestStatus.pipe(
               Effect.flatMap((status) =>
                 Effect.fail(
-                  new IngestUnavailable({
+                  IngestUnavailable.make({
                     port,
                     reason: IngestStatus.guards.Failed(status) ? status.reason : "OpenFailed",
                   }),
@@ -156,7 +156,7 @@ export const WritesHandlers = HttpApiBuilder.group(
             ingestStatus.pipe(
               Effect.flatMap((status) =>
                 Effect.fail(
-                  new IngestUnavailable({
+                  IngestUnavailable.make({
                     port,
                     reason: IngestStatus.guards.Failed(status) ? status.reason : "OpenFailed",
                   }),
@@ -184,7 +184,7 @@ export const WritesHandlers = HttpApiBuilder.group(
 
         return writes.exportSession(consumer).pipe(
           Effect.map(({ result, revision }) => ({ ...result, revision, consumer })),
-          Effect.catchTag("SessionExport.ExportFailed", ({ kind }) => Effect.fail(new SessionExportFailed({ kind }))),
+          Effect.catchTag("SessionExport.ExportFailed", ({ kind }) => Effect.fail(SessionExportFailed.make({ kind }))),
         )
       })
   }),

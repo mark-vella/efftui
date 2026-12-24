@@ -340,7 +340,7 @@ const rows: ReadonlyArray<Row> = [
         Effect.match({ onFailure: (failure) => ({ failure }), onSuccess: (commit) => ({ fetched: commit }) }),
       ),
     expected: (setup) => ({
-      failure: new ChecksumMismatch({
+      failure: ChecksumMismatch.make({
         source: `${setup.upstream}@${setup.commit}`,
         expected: setup.commit,
         actual: setup.first,

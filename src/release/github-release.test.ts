@@ -78,7 +78,7 @@ describe("release github", () => {
 
       const error = yield* githubIn(layout.root, "v9.9.8").pipe(Effect.flip)
 
-      expect(error).toEqual(new TagMismatch({ tag: "v9.9.8", version: "9.9.9" }))
+      expect(error).toEqual(TagMismatch.make({ tag: "v9.9.8", version: "9.9.9" }))
       expect(yield* fake.requests).toEqual([])
     }),
   )
@@ -94,7 +94,7 @@ describe("release github", () => {
 
       const error = yield* githubIn(layout.root, "v9.9.9").pipe(Effect.flip)
 
-      expect(error).toEqual(new StagedFileMissing({ names: ["efftui-darwin-arm64.tar.gz"] }))
+      expect(error).toEqual(StagedFileMissing.make({ names: ["efftui-darwin-arm64.tar.gz"] }))
       expect(Option.isNone(Array.head(yield* fake.requests))).toBe(true)
     }),
   )

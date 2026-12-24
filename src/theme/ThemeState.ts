@@ -23,7 +23,7 @@ const encodeStateFile = Schema.encodeEffect(StateFile)
 
 const cannotSave = (cause: Config.ConfigError) => (_theme: ThemeId) =>
   Effect.fail(
-    new ThemeNotSaved({
+    ThemeNotSaved.make({
       reason: "neither XDG_STATE_HOME nor HOME is set. Set one before starting efftui to save theme choices",
       cause,
     }),
@@ -79,12 +79,11 @@ export class ThemeState extends Context.Service<
             yield* fs.makeDirectory(path.dirname(file), { recursive: true })
             yield* fs.writeFileString(file, json)
           },
-          Effect.mapError(
-            (cause) =>
-              new ThemeNotSaved({
-                reason: `could not write ${file}. Check file and directory access.`,
-                cause,
-              }),
+          Effect.mapError((cause) =>
+            ThemeNotSaved.make({
+              reason: `could not write ${file}. Check file and directory access.`,
+              cause,
+            }),
           ),
         )
 

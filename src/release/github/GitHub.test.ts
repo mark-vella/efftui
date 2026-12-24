@@ -187,7 +187,7 @@ describe("GitHub.ensureAsset", () => {
         .ensureAsset(release, { name: archive, path: file, sha256: sha256OfB })
         .pipe(Effect.flip)
 
-      expect(error).toEqual(new AssetConflict({ asset: archive, local: sha256OfB, remote: sha256OfA }))
+      expect(error).toEqual(AssetConflict.make({ asset: archive, local: sha256OfB, remote: sha256OfA }))
       expect(Cause.pretty(Cause.fail(error))).toStartWith(
         "GitHub.AssetConflict: Release asset efftui-linux-x64.tar.gz was not replaced because its content differs",
       )

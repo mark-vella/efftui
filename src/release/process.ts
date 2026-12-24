@@ -30,12 +30,12 @@ export const output = Effect.fnUntraced(function* (command: ChildProcess.Command
 /** Runs `command` to completion and returns its stdout, failing as `label` unless it exits 0. */
 export const run = (command: ChildProcess.Command, label: string) =>
   output(command).pipe(
-    Effect.mapError((cause) => new CommandFailed({ command: label, detail: cause.message, cause })),
+    Effect.mapError((cause) => CommandFailed.make({ command: label, detail: cause.message, cause })),
     Effect.flatMap((result) =>
       result.exitCode === 0
         ? Effect.succeed(result.stdout)
         : Effect.fail(
-            new CommandFailed({
+            CommandFailed.make({
               command: label,
               detail: `exited with ${result.exitCode}\n${tail(`${result.stdout}\n${result.stderr}`)}`,
             }),

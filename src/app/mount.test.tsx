@@ -2293,7 +2293,7 @@ const moveCursorTo = async (setup: TestRendererSetup, matches: (row: string) => 
 const pausedSession = DebuggeeState.Paused({ reason: "other", location: Option.none() })
 
 const disconnected = (method: string) =>
-  Effect.fail(new InspectorError({ reason: new InspectorDisconnected({ method, cause: Option.none() }) }))
+  Effect.fail(InspectorError.make({ reason: InspectorDisconnected.make({ method, cause: Option.none() }) }))
 
 const disconnectedSession: DebugSession = {
   dialect: "Cdp",
@@ -2327,11 +2327,11 @@ const refusingSession: DebugSession = {
   dialect: "Cdp",
   state: Stream.never,
   pause: Effect.fail(
-    new InspectorError({ reason: new InspectorTimedOut({ method: "Debugger.pause", timeout: Duration.seconds(5) }) }),
+    InspectorError.make({ reason: InspectorTimedOut.make({ method: "Debugger.pause", timeout: Duration.seconds(5) }) }),
   ),
   resume: Effect.fail(
-    new InspectorError({
-      reason: new InspectorCommandFailed({
+    InspectorError.make({
+      reason: InspectorCommandFailed.make({
         method: "Debugger.resume",
         code: Option.some(-32_000),
         detail: Option.some("Can only perform operation while paused"),
@@ -2355,7 +2355,7 @@ const refusingSession: DebugSession = {
     },
   ]),
   children: () => Effect.succeed([]),
-  interruptFiber: (fiberId) => Effect.fail(new FiberNotFound({ fiberId })),
+  interruptFiber: (fiberId) => Effect.fail(FiberNotFound.make({ fiberId })),
   pauseOnDefects: Effect.succeed(false),
   setPauseOnDefects: (enabled) => Effect.succeed(enabled),
   takePauseReveal: Effect.succeed({ location: Option.none(), values: [] }),
@@ -2579,7 +2579,7 @@ describe("debug surfaces", () => {
   })
 
   test("a debugger conflict asks to free the program instead of starting one", async () => {
-    const { setup } = await startApp(140, 24, debugging(Effect.fail(new DebuggerAlreadyAttached())))
+    const { setup } = await startApp(140, 24, debugging(Effect.fail(DebuggerAlreadyAttached.make({}))))
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
     await showSurface(setup, "b")
@@ -2596,8 +2596,8 @@ describe("debug surfaces", () => {
   })
 
   test("an instrumentation conflict asks to restart the program instead of closing another debugger", async () => {
-    const conflict = new InstrumentationConflict({
-      reason: new ForeignInstrumentation({ owner: Option.some("legacy-tool"), version: Option.some(0) }),
+    const conflict = InstrumentationConflict.make({
+      reason: ForeignInstrumentation.make({ owner: Option.some("legacy-tool"), version: Option.some(0) }),
     })
 
     const { setup } = await startApp(160, 24, debugging(Effect.fail(conflict)))
@@ -2892,7 +2892,7 @@ describe("debug surfaces", () => {
     },
     {
       debug: "failed",
-      layer: () => debugging(Effect.fail(new DebuggerAlreadyAttached())),
+      layer: () => debugging(Effect.fail(DebuggerAlreadyAttached.make({}))),
       detach: false,
       focus: "main",
       segment: "debug failed",
@@ -2900,7 +2900,7 @@ describe("debug surfaces", () => {
     },
     {
       debug: "failed",
-      layer: () => debugging(Effect.fail(new DebuggerAlreadyAttached())),
+      layer: () => debugging(Effect.fail(DebuggerAlreadyAttached.make({}))),
       detach: false,
       focus: "details",
       segment: "debug failed",

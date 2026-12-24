@@ -183,7 +183,7 @@ export const requested =
       Effect.timeout(timeout),
       Effect.catchIf(isTransport, (cause) =>
         Effect.fail(
-          new SessionRequestFailed({
+          SessionRequestFailed.make({
             operation,
             reason: transportReason(cause),
           }),
@@ -343,7 +343,7 @@ export class RemoteSession extends Context.Service<
               })
 
               if (Option.isSome(refusal)) {
-                return yield* new SessionRequestFailed({
+                return yield* SessionRequestFailed.make({
                   operation: `${request.method} ${request.url}`,
                   reason: refusal.value,
                 })
@@ -397,7 +397,7 @@ export class RemoteSession extends Context.Service<
 
           yield* Deferred.fail(
             failed,
-            new RemoteSessionIncompatible({
+            RemoteSessionIncompatible.make({
               apiUrl: location.endpoint.apiUrl,
               sessionVersion,
               clientVersion: packageJson.version,
@@ -699,7 +699,7 @@ export class RemoteSession extends Context.Service<
           Effect.raceFirst(incompatible),
           Effect.timeoutOrElse({
             duration: readyWithin,
-            orElse: () => Effect.fail(new RemoteSessionUnavailable({ apiUrl: endpoint.apiUrl, timeout: readyWithin })),
+            orElse: () => Effect.fail(RemoteSessionUnavailable.make({ apiUrl: endpoint.apiUrl, timeout: readyWithin })),
           }),
         )
 

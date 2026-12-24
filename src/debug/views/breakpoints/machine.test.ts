@@ -66,7 +66,7 @@ for (const { where, through } of debugLayers) {
       {
         ...checkoutSession,
         takePauseReveal: Effect.fail(
-          new InstrumentationFailed({ operation: "takePauseReveal", detail: "injected evaluate rejection" }),
+          InstrumentationFailed.make({ operation: "takePauseReveal", detail: "injected evaluate rejection" }),
         ),
       },
       { state: paused },
@@ -105,7 +105,7 @@ for (const { where, through } of debugLayers) {
 
       const rejected = (operation: string) =>
         Deferred.await(held).pipe(
-          Effect.andThen(Effect.fail(new InstrumentationFailed({ operation, detail: "held rejection" }))),
+          Effect.andThen(Effect.fail(InstrumentationFailed.make({ operation, detail: "held rejection" }))),
         )
 
       const fails = (step: Step) => Option.contains(failing, step)
@@ -123,8 +123,8 @@ for (const { where, through } of debugLayers) {
             ? Deferred.await(held).pipe(
                 Effect.andThen(
                   Effect.fail(
-                    new InspectorError({
-                      reason: new InspectorCommandFailed({
+                    InspectorError.make({
+                      reason: InspectorCommandFailed.make({
                         method: "Runtime.getProperties",
                         code: Option.none(),
                         detail: Option.some("held rejection"),

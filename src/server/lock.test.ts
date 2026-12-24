@@ -72,7 +72,7 @@ describe("acquireStartLock", () => {
 
       const error = yield* Effect.scoped(lockIn(stateHome)).pipe(Effect.flip)
 
-      expect(error).toEqual(new StartLockHeld({ lock: lockFile, holderPid: Option.some(Pid.make(holder.pid)) }))
+      expect(error).toEqual(StartLockHeld.make({ lock: lockFile, holderPid: Option.some(Pid.make(holder.pid)) }))
       expect(error.message).toBe(`The start lock ${lockFile} is held by process ${holder.pid}`)
       expect(Array.sort(yield* fs.readDirectory(directory), Order.String)).toEqual([`${port}.lock`])
       expect(yield* fs.readFileString(lockFile)).toBe(`${holder.pid}`)
@@ -186,7 +186,7 @@ describe("acquireStartLock", () => {
       )
 
       expect(yield* Deferred.isDone(nextHolderTookTheLock)).toBe(true)
-      expect(error).toEqual(new StartLockHeld({ lock: lockFile, holderPid: Option.some(Pid.make(process.pid)) }))
+      expect(error).toEqual(StartLockHeld.make({ lock: lockFile, holderPid: Option.some(Pid.make(process.pid)) }))
       expect(yield* fs.readFileString(lockFile)).toBe(`${process.pid}`)
 
       yield* Scope.close(nextHolder, Exit.void)

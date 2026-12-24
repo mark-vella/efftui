@@ -33,7 +33,7 @@ const settleTime = Duration.millis(200)
 const titleOf = (name: string) => Array.join(Array.map(String.split(name, "-"), String.capitalize), " ")
 
 const parseToml = (file: string) => (text: string) =>
-  Effect.try({ try: () => Bun.TOML.parse(text), catch: (cause) => new OmarchyColorsNotParsed({ file, cause }) })
+  Effect.try({ try: () => Bun.TOML.parse(text), catch: (cause) => OmarchyColorsNotParsed.make({ file, cause }) })
 
 const orNoneLogged =
   (file: string) =>

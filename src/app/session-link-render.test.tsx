@@ -98,7 +98,7 @@ for (const size of sizes) {
     const remote = await inScope(
       scope,
       remoteOver(session.endpoint, Ref.makeUnsafe(Option.none()), ({ port, cwd: sessionCwd }) =>
-        Option.some(new SessionNotAdopted({ port, cwd: "/elsewhere", sessionCwd })),
+        Option.some(SessionNotAdopted.make({ port, cwd: "/elsewhere", sessionCwd })),
       ),
     )
 
@@ -272,7 +272,7 @@ for (const size of sizes) {
             RemoteConnection.Connected({
               instanceId: session.id,
               version: "0.0.1",
-              readOnly: new SessionNotAdopted({ port: 41_000, cwd: "/foreign", sessionCwd: directory }),
+              readOnly: SessionNotAdopted.make({ port: 41_000, cwd: "/foreign", sessionCwd: directory }),
             }),
           ),
         )

@@ -90,10 +90,10 @@ export const scanTree = Effect.fn("BunThirdParty.scanTree")(function* (
       "--",
       ...paths,
     ]),
-  ).pipe(Effect.mapError((cause) => new CommandFailed({ command: "git grep", detail: cause.message, cause })))
+  ).pipe(Effect.mapError((cause) => CommandFailed.make({ command: "git grep", detail: cause.message, cause })))
 
   if (result.exitCode > 1) {
-    return yield* new CommandFailed({ command: "git grep", detail: `${directory}: ${tail(result.stderr)}` })
+    return yield* CommandFailed.make({ command: "git grep", detail: `${directory}: ${tail(result.stderr)}` })
   }
 
   const matches = Array.map(String.split(result.stdout, "\n"), (line) => {

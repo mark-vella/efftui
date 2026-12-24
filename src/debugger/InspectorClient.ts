@@ -224,7 +224,7 @@ const defaultHandshakeTimeout = Duration.seconds(3)
 const requestIdSpan = 2 ** 30
 
 const disconnected = (method: string, cause: Option.Option<Socket.SocketError>) =>
-  new InspectorError({ reason: new InspectorDisconnected({ method, cause }) })
+  InspectorError.make({ reason: InspectorDisconnected.make({ method, cause }) })
 
 export class InspectorClient extends Context.Service<
   InspectorClient,
@@ -249,8 +249,8 @@ export class InspectorClient extends Context.Service<
         )
 
         const pull = yield* Socket.readerString(socket).pipe(
-          Effect.mapError(
-            (cause) => new InspectorError({ reason: new InspectorConnectFailed({ url: url.href, cause }) }),
+          Effect.mapError((cause) =>
+            InspectorError.make({ reason: InspectorConnectFailed.make({ url: url.href, cause }) }),
           ),
         )
 
@@ -312,7 +312,7 @@ export class InspectorClient extends Context.Service<
             Deferred.await(deferred).pipe(
               Effect.timeoutOrElse({
                 duration: timeout,
-                orElse: () => Effect.fail(new InspectorError({ reason: new InspectorTimedOut({ method, timeout }) })),
+                orElse: () => Effect.fail(InspectorError.make({ reason: InspectorTimedOut.make({ method, timeout }) })),
               }),
             )
 
@@ -334,14 +334,14 @@ export class InspectorClient extends Context.Service<
           return yield* Match.valueTags(reply, {
             CommandSucceeded: (succeeded) =>
               Schema.decodeEffect(result)(succeeded.result ?? {}).pipe(
-                Effect.mapError(
-                  (cause) => new InspectorError({ reason: new InspectorResponseInvalid({ method, cause }) }),
+                Effect.mapError((cause) =>
+                  InspectorError.make({ reason: InspectorResponseInvalid.make({ method, cause }) }),
                 ),
               ),
             CommandRejected: ({ error }) =>
               Effect.fail(
-                new InspectorError({
-                  reason: new InspectorCommandFailed({
+                InspectorError.make({
+                  reason: InspectorCommandFailed.make({
                     method,
                     code: Option.fromUndefinedOr(error.code),
                     detail: Option.fromUndefinedOr(error.message),
@@ -364,8 +364,8 @@ export class InspectorClient extends Context.Service<
         ).pipe(
           Effect.catchReason("InspectorError", "InspectorTimedOut", () =>
             Effect.fail(
-              new InspectorError({
-                reason: new InspectorUnresponsive({ url: url.href, timeout: handshakeTimeout }),
+              InspectorError.make({
+                reason: InspectorUnresponsive.make({ url: url.href, timeout: handshakeTimeout }),
               }),
             ),
           ),

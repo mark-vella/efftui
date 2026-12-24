@@ -72,13 +72,13 @@ export type DebugFailure =
   | OutcomeUnknown
   | SessionRequestFailed
 
-const startDebuggee = (text: string) => new DebugProblem({ problem: plainProblem(text), remedy: "StartDebuggee" })
+const startDebuggee = (text: string) => DebugProblem.make({ problem: plainProblem(text), remedy: "StartDebuggee" })
 
-const freeDebuggee = (text: string) => new DebugProblem({ problem: plainProblem(text), remedy: "FreeDebuggee" })
+const freeDebuggee = (text: string) => DebugProblem.make({ problem: plainProblem(text), remedy: "FreeDebuggee" })
 
-const restartDebuggee = (text: string) => new DebugProblem({ problem: plainProblem(text), remedy: "RestartDebuggee" })
+const restartDebuggee = (text: string) => DebugProblem.make({ problem: plainProblem(text), remedy: "RestartDebuggee" })
 
-const followMessage = (text: string) => new DebugProblem({ problem: plainProblem(text), remedy: "FollowMessage" })
+const followMessage = (text: string) => DebugProblem.make({ problem: plainProblem(text), remedy: "FollowMessage" })
 
 export const failedProblem = (failure: EffectFailure<DebugProblem>) =>
   Option.getOrElse(Cause.findErrorOption(failure.cause), () => followMessage(failure.message))
@@ -126,7 +126,7 @@ const problemOf = (failure: DebugFailure, now: DateTime.Utc) =>
         `fiber #${fiberId} is not tracked; check the current fiber list before choosing a fiber to interrupt`,
       ),
     LeaseHeld: ({ holder, lastSeen }) =>
-      new DebugProblem({
+      DebugProblem.make({
         problem: {
           text: `${consumerLabel(holder)} holds the debugger (last seen ${seenAgo(lastSeen, now)} ago)`,
           heldBy: Option.some(holder),

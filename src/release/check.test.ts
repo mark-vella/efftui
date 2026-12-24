@@ -93,7 +93,7 @@ describe("release check", () => {
 
         const error = yield* checkIn(checkout.root, Option.none()).pipe(Effect.flip)
 
-        expect(error).toEqual(new CheckFailed({ check: "gate", exitCode: 1 }))
+        expect(error).toEqual(CheckFailed.make({ check: "gate", exitCode: 1 }))
         expect((yield* checkout.recorded).map(({ script }) => script)).toEqual(["gate"])
       }),
     30_000,
@@ -106,7 +106,7 @@ describe("release check", () => {
 
       const error = yield* checkIn(checkout.root, Option.some("v0.0.1")).pipe(Effect.flip)
 
-      expect(error).toEqual(new TagMismatch({ tag: "v0.0.1", version: "9.9.9" }))
+      expect(error).toEqual(TagMismatch.make({ tag: "v0.0.1", version: "9.9.9" }))
       expect(yield* fs.exists(checkout.log)).toBe(false)
     }),
   )

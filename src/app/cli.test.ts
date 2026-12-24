@@ -516,9 +516,9 @@ describe("efftui CLI", () => {
       const error = yield* cli(["--bogus"]).pipe(Effect.flip)
 
       expect(error).toEqual(
-        new CliError.ShowHelp({
+        CliError.ShowHelp.make({
           commandPath: ["efftui"],
-          errors: [new CliError.UnrecognizedOption({ option: "--bogus", command: ["efftui"], suggestions: [] })],
+          errors: [CliError.UnrecognizedOption.make({ option: "--bogus", command: ["efftui"], suggestions: [] })],
         }),
       )
     }),

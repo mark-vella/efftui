@@ -42,7 +42,7 @@ describe("releaseOf", () => {
     Effect.gen(function* () {
       const error = yield* releaseOf(rootPackage("1.2.3"), Option.some("1.2.3")).pipe(Effect.flip)
 
-      expect(error).toEqual(new InvalidTag({ tag: "1.2.3" }))
+      expect(error).toEqual(InvalidTag.make({ tag: "1.2.3" }))
       expect(error.message).toBe("Tag 1.2.3 is not a release tag; expected v<version>")
     }),
   )
@@ -51,7 +51,7 @@ describe("releaseOf", () => {
     Effect.gen(function* () {
       const error = yield* releaseOf(rootPackage("1.2.3"), Option.some("v1.2.4")).pipe(Effect.flip)
 
-      expect(error).toEqual(new TagMismatch({ tag: "v1.2.4", version: "1.2.3" }))
+      expect(error).toEqual(TagMismatch.make({ tag: "v1.2.4", version: "1.2.3" }))
       expect(error.message).toBe("Tag v1.2.4 does not match package.json version 1.2.3; expected v1.2.3")
     }),
   )

@@ -124,7 +124,7 @@ describe("GET /api/spans", () => {
           .list({ query: { cursor: Option.getOrThrow(first.meta.nextCursor) } })
           .pipe(Effect.flip)
 
-        expect(error).toEqual(new CursorExpired({ treeRevision: 1, reason: "TreeCleared" }))
+        expect(error).toEqual(CursorExpired.make({ treeRevision: 1, reason: "TreeCleared" }))
       }),
     ),
   )
@@ -150,7 +150,7 @@ describe("GET /api/spans", () => {
           .list({ query: { cursor: Option.getOrThrow(first.meta.nextCursor) } })
           .pipe(Effect.flip)
 
-        expect(error).toEqual(new CursorExpired({ treeRevision: 0, reason: "RootsChanged" }))
+        expect(error).toEqual(CursorExpired.make({ treeRevision: 0, reason: "RootsChanged" }))
       }),
     ),
   )
@@ -177,7 +177,7 @@ describe("GET /api/spans", () => {
           .pipe(Effect.flip)
 
         expect(ids(first.roots)).toEqual(["root-4", "root-3"])
-        expect(error).toEqual(new CursorExpired({ treeRevision: 0, reason: "RootsChanged" }))
+        expect(error).toEqual(CursorExpired.make({ treeRevision: 0, reason: "RootsChanged" }))
       }),
     ),
   )
@@ -246,7 +246,7 @@ describe("GET /api/spans/{spanId}", () => {
         const client = yield* apiClient
         const error = yield* client.spans.get({ params: { spanId: "missing" }, query: {} }).pipe(Effect.flip)
 
-        expect(error).toEqual(new SpanNotRetained({ spanId: "missing", treeRevision: 0 }))
+        expect(error).toEqual(SpanNotRetained.make({ spanId: "missing", treeRevision: 0 }))
       }),
     ),
   )

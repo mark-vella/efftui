@@ -293,7 +293,7 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
 
     return yield* Option.match(thrownMessage(reply), {
       onNone: () => Effect.succeed(reply.result),
-      onSome: (detail) => Effect.fail(new InstrumentationFailed({ operation, detail })),
+      onSome: (detail) => Effect.fail(InstrumentationFailed.make({ operation, detail })),
     })
   })
 
@@ -301,7 +301,7 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
     evaluate(operation, expression, true).pipe(
       Effect.flatMap((remote) =>
         Schema.decodeEffect(schema)(remote.value).pipe(
-          Effect.mapError((error) => new InstrumentationFailed({ operation, detail: error.message })),
+          Effect.mapError((error) => InstrumentationFailed.make({ operation, detail: error.message })),
         ),
       ),
     )
@@ -331,7 +331,7 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
     const remote = yield* evaluate(operation, expression, false)
 
     if (remote.objectId === undefined) {
-      return yield* new InstrumentationFailed({ operation, detail: `expected an object, got ${display(remote)}` })
+      return yield* InstrumentationFailed.make({ operation, detail: `expected an object, got ${display(remote)}` })
     }
 
     return remote.objectId
@@ -349,7 +349,7 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
       "InspectorCommandFailed",
       (failure, error): Effect.Effect<never, DebuggerAlreadyAttached | InspectorError> =>
         Option.contains(failure.detail, webKitDebuggerTaken)
-          ? Effect.fail(new DebuggerAlreadyAttached())
+          ? Effect.fail(DebuggerAlreadyAttached.make({}))
           : Effect.fail(error),
     ),
   )
@@ -397,8 +397,8 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
     Installed: () => Effect.void,
     AlreadyInstalled: () => Effect.void,
     Incompatible: ({ owner, version }) =>
-      Effect.fail(new InstrumentationConflict({ reason: new ForeignInstrumentation({ owner, version }) })),
-    FiberHookTaken: () => Effect.fail(new InstrumentationConflict({ reason: new CurrentFiberHookTaken() })),
+      Effect.fail(InstrumentationConflict.make({ reason: ForeignInstrumentation.make({ owner, version }) })),
+    FiberHookTaken: () => Effect.fail(InstrumentationConflict.make({ reason: CurrentFiberHookTaken.make({}) })),
   })
 
   yield* Match.value(connection.dialect).pipe(
@@ -507,7 +507,7 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
     )
 
     if (!interrupted) {
-      return yield* new FiberNotFound({ fiberId })
+      return yield* FiberNotFound.make({ fiberId })
     }
   })
 
@@ -530,14 +530,14 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
     const location = yield* Schema.decodeUnknownEffect(RevealLocation)(
       Option.getOrUndefined(Option.flatMapNullishOr(field("location"), (remote) => remote.value)),
     ).pipe(
-      Effect.mapError((error) => new InstrumentationFailed({ operation: "takePauseReveal", detail: error.message })),
+      Effect.mapError((error) => InstrumentationFailed.make({ operation: "takePauseReveal", detail: error.message })),
     )
 
     const values = yield* Option.match(
       Option.flatMapNullishOr(field("values"), (remote) => remote.objectId),
       {
         onNone: () =>
-          Effect.fail(new InstrumentationFailed({ operation: "takePauseReveal", detail: "the reveal has no values" })),
+          Effect.fail(InstrumentationFailed.make({ operation: "takePauseReveal", detail: "the reveal has no values" })),
         onSome: children,
       },
     )

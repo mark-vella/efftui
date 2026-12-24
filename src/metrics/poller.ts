@@ -253,7 +253,7 @@ export class MetricsPoller extends Context.Service<
 
       const setPollInterval = Effect.fn("MetricsPoller.setPollInterval")(function* (every: Duration.Duration) {
         if (!Duration.isFinite(every) || !Duration.isPositive(every)) {
-          return yield* new InvalidPollInterval({ interval: every })
+          return yield* InvalidPollInterval.make({ interval: every })
         }
 
         yield* Projection.update(state, (current) => ({ ...current, interval: every }))

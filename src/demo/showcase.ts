@@ -139,7 +139,7 @@ const loadProduct = Effect.fn("catalog.product")(function* (sku: string) {
   if (yield* chance(0.02)) {
     yield* Effect.logWarning(`product ${sku} is missing`)
 
-    return yield* new ProductNotFound({ sku })
+    return yield* ProductNotFound.make({ sku })
   }
 
   yield* cacheGet("products", sku)
@@ -165,7 +165,7 @@ const attemptCharge = Effect.fn("payment.attempt")(function* (orderId: string) {
   if (yield* chance(0.35)) {
     yield* Effect.logWarning("payment gateway timed out")
 
-    return yield* new GatewayTimeout({ orderId })
+    return yield* GatewayTimeout.make({ orderId })
   }
 })
 

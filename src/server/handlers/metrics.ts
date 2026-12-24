@@ -68,11 +68,11 @@ export const MetricsHandlers = HttpApiBuilder.group(
         poller.current.pipe(
           Effect.flatMap(({ frame }) =>
             MetricsFrame.match(frame, {
-              Empty: () => Effect.fail(new UnknownSeries({ key: query.key })),
+              Empty: () => Effect.fail(UnknownSeries.make({ key: query.key })),
               Observed: ({ clientId, selectionGeneration, history }) =>
                 Effect.fromOption(Record.get(history, query.key)).pipe(
                   Effect.map((series) => ({ clientId, selectionGeneration, key: query.key, series })),
-                  Effect.mapError(() => new UnknownSeries({ key: query.key })),
+                  Effect.mapError(() => UnknownSeries.make({ key: query.key })),
                 ),
             }),
           ),
@@ -92,7 +92,7 @@ export const MetricsHandlers = HttpApiBuilder.group(
           const refreshed = yield* poller.refresh(target.value).pipe(
             complete ? Effect.asSome : Effect.timeoutOption(requestTimeout),
             Effect.catchTag("DevToolsClients.ClientNotConnected", ({ clientId }) =>
-              Effect.fail(new ClientNotConnected({ clientId })),
+              Effect.fail(ClientNotConnected.make({ clientId })),
             ),
           )
 

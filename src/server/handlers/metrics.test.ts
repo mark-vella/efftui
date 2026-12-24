@@ -202,7 +202,7 @@ describe("GET /api/metrics/history", () => {
         expect(
           SeriesHistory.guards.Counter(view.series) ? Array.map(view.series.samples, ({ value }) => value) : [],
         ).toEqual([1, 3])
-        expect(error).toEqual(new UnknownSeries({ key: "missing" }))
+        expect(error).toEqual(UnknownSeries.make({ key: "missing" }))
       }),
       { services: polledTwice },
     ),
@@ -422,7 +422,7 @@ describe("POST /api/metrics/refresh", () => {
 
         const raw = yield* request("POST", "/api/metrics/refresh", credentials, `{"clientId":9}`)
 
-        expect(error).toEqual(new ClientNotConnected({ clientId: ClientId.make(9) }))
+        expect(error).toEqual(ClientNotConnected.make({ clientId: ClientId.make(9) }))
         expect([raw.status, raw.body]).toEqual([404, '{"_tag":"ClientNotConnected","clientId":9}'])
       }),
     ),

@@ -140,14 +140,14 @@ describe("release version", () => {
         yield* fs.writeFileString(notes, "draft\n")
 
         expect(yield* versionIn(repository.directory, { version: "9.9.9", push: false }).pipe(Effect.flip)).toEqual(
-          new DirtyWorktree(),
+          DirtyWorktree.make({}),
         )
 
         yield* fs.remove(notes)
         yield* gitIn(repository.directory, ["switch", "--quiet", "-c", "x"])
 
         expect(yield* versionIn(repository.directory, { version: "9.9.9", push: false }).pipe(Effect.flip)).toEqual(
-          new NotOnMain({ branch: "x" }),
+          NotOnMain.make({ branch: "x" }),
         )
 
         yield* gitIn(repository.directory, ["switch", "--quiet", "main"])
@@ -157,10 +157,10 @@ describe("release version", () => {
         yield* gitIn(repository.directory, ["commit", "--quiet", "-m", "notes"])
 
         expect(yield* versionIn(repository.directory, { version: "9.9.9", push: false }).pipe(Effect.flip)).toEqual(
-          new TagExists({ tag: "v9.9.9" }),
+          TagExists.make({ tag: "v9.9.9" }),
         )
         expect(yield* versionIn(repository.directory, { version: "1.0.0", push: false }).pipe(Effect.flip)).toEqual(
-          new VersionUnchanged({ version: "1.0.0" }),
+          VersionUnchanged.make({ version: "1.0.0" }),
         )
         expect(yield* fs.readFileString(path.join(repository.directory, "package.json"))).toBe(manifest("1.0.0"))
       }),

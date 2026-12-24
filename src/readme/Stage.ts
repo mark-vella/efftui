@@ -121,7 +121,7 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
       Effect.repeat({ until: shows, schedule: Schedule.spaced(Duration.millis(50)) }),
       Effect.timeoutOrElse({
         duration: budget,
-        orElse: () => render.pipe(Effect.flatMap((frame) => Effect.fail(new SceneTimedOut({ expected, frame })))),
+        orElse: () => render.pipe(Effect.flatMap((frame) => Effect.fail(SceneTimedOut.make({ expected, frame })))),
       }),
       Effect.withSpan("Readme.frameWhere", { attributes: { expected } }),
     )
@@ -148,7 +148,7 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
       )
       .pipe(
         Scope.provide(scope),
-        Effect.mapError((cause) => new CommandFailed({ command: label, detail: cause.message, cause })),
+        Effect.mapError((cause) => CommandFailed.make({ command: label, detail: cause.message, cause })),
         Effect.withSpan(`Readme.spawn ${label}`),
       )
 

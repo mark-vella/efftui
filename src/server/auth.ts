@@ -77,7 +77,7 @@ export const authorizationLayer = Layer.effect(
           )
         }
 
-        return yield* new UnauthorizedError()
+        return yield* UnauthorizedError.make({})
       }),
     }),
   ),

@@ -61,7 +61,7 @@ describe("session API authorization", () => {
         const client = yield* apiClientWith("not-the-password")
         const error = yield* client.session.clients().pipe(Effect.flip)
 
-        expect(error).toEqual(new UnauthorizedError())
+        expect(error).toEqual(UnauthorizedError.make({}))
       }),
     ),
   )

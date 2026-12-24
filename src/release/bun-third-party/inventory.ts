@@ -448,11 +448,11 @@ const decodeText = Effect.fnUntraced(function* <S extends Schema.Top>(
 ) {
   const parsed = yield* Effect.try({
     try: () => parsers[format](text),
-    catch: (cause) => new UnreadableInput({ input, cause }),
+    catch: (cause) => UnreadableInput.make({ input, cause }),
   })
 
   return yield* Schema.decodeUnknownEffect(schema)(parsed).pipe(
-    Effect.mapError((cause) => new UnreadableInput({ input, cause })),
+    Effect.mapError((cause) => UnreadableInput.make({ input, cause })),
   )
 })
 
@@ -483,7 +483,7 @@ const spdxTexts = Effect.fnUntraced(function* (cache: string, component: string,
   const ids = yield* Option.match(licenceIds(expression), {
     onNone: () =>
       Effect.fail(
-        new LicenseTextMissing({ component, detail: `unreadable SPDX expression ${JSON.stringify(expression)}` }),
+        LicenseTextMissing.make({ component, detail: `unreadable SPDX expression ${JSON.stringify(expression)}` }),
       ),
     onSome: (tokens) => Effect.succeed(Array.map(tokens, (token) => token.id)),
   })
@@ -500,7 +500,7 @@ const spdxTexts = Effect.fnUntraced(function* (cache: string, component: string,
     const text = template.replace("<year> <copyright holders>", holder).replace("<copyright holders>", holder)
 
     return /<(year|copyright)/.test(text)
-      ? Effect.fail(new LicenseTextMissing({ component, detail: `unfilled placeholder in SPDX ${id}` }))
+      ? Effect.fail(LicenseTextMissing.make({ component, detail: `unfilled placeholder in SPDX ${id}` }))
       : Effect.succeed(Text.Shipped({ path: `${id}.txt`, bytes: new TextEncoder().encode(text) }))
   })
 })
@@ -573,7 +573,7 @@ const bunDependencies = Effect.fn("BunThirdParty.bunDependencies")(function* (
   const last = Array.lastNonEmpty(String.split(String.trim(output), "\n"))
 
   return yield* Schema.decodeEffect(Evaluated)(last).pipe(
-    Effect.mapError((cause) => new UnreadableInput({ input: "Bun's build dependency list", cause })),
+    Effect.mapError((cause) => UnreadableInput.make({ input: "Bun's build dependency list", cause })),
   )
 })
 
@@ -620,7 +620,7 @@ export const dependencyTargets = (evaluated: Evaluated) => {
       onNone: () => Effect.succeed(grouped),
       onSome: ([name, group]) =>
         Effect.fail(
-          new AmbiguousSource({
+          AmbiguousSource.make({
             dependencyOrRepository: name,
             sources: Array.map(group, sourceOf),
           }),
@@ -654,7 +654,7 @@ const combine = (parts: ReadonlyArray<Part>): Part => ({
 
 const classificationOf = (name: string, kind: string) =>
   Effect.fromOption(Record.get(dependencyLicenses, name)).pipe(
-    Effect.mapError(() => new UnclassifiedDependency({ dependency: name, kind })),
+    Effect.mapError(() => UnclassifiedDependency.make({ dependency: name, kind })),
   )
 
 type DependencyDraft = (
@@ -716,7 +716,7 @@ const prebuiltDependency = Effect.fnUntraced(function* (
     )
 
     if (!pinned) {
-      return yield* new LicenseTextMissing({
+      return yield* LicenseTextMissing.make({
         component: name,
         detail: `prebuilt ${source.identity} is not the WebKit commit in sources.json`,
       })
@@ -730,7 +730,7 @@ const prebuiltDependency = Effect.fnUntraced(function* (
   const classification = yield* classificationOf(name, "prebuilt")
 
   if (name !== "nodejs") {
-    return yield* new UnclassifiedDependency({ dependency: name, kind: "prebuilt" })
+    return yield* UnclassifiedDependency.make({ dependency: name, kind: "prebuilt" })
   }
 
   const path = yield* Path.Path
@@ -744,7 +744,7 @@ const prebuiltDependency = Effect.fnUntraced(function* (
         ? Option.some(build.source.sha256)
         : Option.none(),
     ),
-  ).pipe(Effect.mapError(() => new UnreadableInput({ input: "sources.json", detail: `no sha256 for ${source.url}` })))
+  ).pipe(Effect.mapError(() => UnreadableInput.make({ input: "sources.json", detail: `no sha256 for ${source.url}` })))
 
   const archive = yield* download(source.url, path.join(cache, "downloads", path.basename(source.url)), {
     algorithm: "SHA-256",
@@ -865,8 +865,8 @@ const repositoryTexts = Effect.fnUntraced(function* (
 
   if (Array.isReadonlyArrayEmpty(paths)) {
     const holder = yield* Effect.fromOption(classification.holder).pipe(
-      Effect.mapError(
-        () => new LicenseTextMissing({ component: name, detail: "no license file at the pinned commit" }),
+      Effect.mapError(() =>
+        LicenseTextMissing.make({ component: name, detail: "no license file at the pinned commit" }),
       ),
     )
 
@@ -984,7 +984,7 @@ const crateComponents = Effect.fn("BunThirdParty.crateComponents")(function* (
       )
 
       const metadata = yield* Schema.decodeEffect(CargoMetadata)(output).pipe(
-        Effect.mapError((cause) => new UnreadableInput({ input: `cargo metadata for ${target.id}`, cause })),
+        Effect.mapError((cause) => UnreadableInput.make({ input: `cargo metadata for ${target.id}`, cause })),
       )
 
       return Array.map(yield* linkedCrates(metadata, pathDependencies), (crate) => [target.id, crate] as const)
@@ -1047,7 +1047,7 @@ const linkedCrates = Effect.fnUntraced(function* (
 ) {
   const root = yield* Effect.fromOption(
     Array.findFirst(metadata.packages, (crate) => crate.name === "bun_runtime" && crate.source === null),
-  ).pipe(Effect.mapError(() => new UnreadableInput({ input: "cargo metadata", detail: "no bun_runtime package" })))
+  ).pipe(Effect.mapError(() => UnreadableInput.make({ input: "cargo metadata", detail: "no bun_runtime package" })))
 
   const closure = closureOf(metadata, [root.id])
 
@@ -1061,7 +1061,7 @@ const linkedCrates = Effect.fnUntraced(function* (
   )
 
   if (Array.isReadonlyArrayNonEmpty(unexpected)) {
-    return yield* new UnreadableInput({
+    return yield* UnreadableInput.make({
       input: "cargo metadata",
       detail: `crates from an unexpected source: ${Array.join(
         Array.map(unexpected, (crate) => crate.id),
@@ -1102,7 +1102,7 @@ const crateComponent = Effect.fnUntraced(function* (
   ).pipe(
     Option.flatMap((locked) => Option.fromUndefinedOr(locked.checksum)),
     Effect.fromOption,
-    Effect.mapError(() => new UnreadableInput({ input: "Cargo.lock", detail: `no checksum for ${name}` })),
+    Effect.mapError(() => UnreadableInput.make({ input: "Cargo.lock", detail: `no checksum for ${name}` })),
   )
 
   const archive = yield* download(url, path.join(cache, "downloads", "crates", `${name}.crate`), {
@@ -1139,7 +1139,7 @@ const crateComponent = Effect.fnUntraced(function* (
   }
 
   if (license === "" || Array.isReadonlyArrayEmpty(crate.authors)) {
-    return yield* new LicenseTextMissing({ component: name, detail: "no license file, license or authors" })
+    return yield* LicenseTextMissing.make({ component: name, detail: "no license file, license or authors" })
   }
 
   return part(
@@ -1167,7 +1167,7 @@ const rustLibraryCrates = Effect.fnUntraced(function* (metadata: typeof CargoMet
   )
 
   if (roots.length !== rustLibrary.roots.length) {
-    return yield* new UnreadableInput({
+    return yield* UnreadableInput.make({
       input: "cargo metadata of the Rust standard library",
       detail: `no ${Array.join(rustLibrary.roots, " and ")} packages`,
     })
@@ -1183,7 +1183,7 @@ const rustLibraryCrates = Effect.fnUntraced(function* (metadata: typeof CargoMet
   )
 
   if (Array.isReadonlyArrayNonEmpty(unexpected)) {
-    return yield* new UnreadableInput({
+    return yield* UnreadableInput.make({
       input: "cargo metadata of the Rust standard library",
       detail: `crates from an unexpected source: ${Array.join(
         Array.map(unexpected, (crate) => crate.id),
@@ -1268,7 +1268,7 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
   const version = yield* run(ChildProcess.make("docker", [...rustup, "rustc", "-vV"]), "rustc -vV")
 
   const commit = yield* Effect.fromOption(Option.fromNullishOr(rustCommit.exec(version)?.[1])).pipe(
-    Effect.mapError(() => new UnreadableInput({ input: "rustc -vV", detail: version })),
+    Effect.mapError(() => UnreadableInput.make({ input: "rustc -vV", detail: version })),
   )
 
   const release = String.split(version, "\n")[0] ?? ""
@@ -1297,8 +1297,8 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
       )
 
       const metadata = yield* Schema.decodeEffect(CargoMetadata)(output).pipe(
-        Effect.mapError(
-          (cause) => new UnreadableInput({ input: `cargo metadata of the Rust standard library for ${triple}`, cause }),
+        Effect.mapError((cause) =>
+          UnreadableInput.make({ input: `cargo metadata of the Rust standard library for ${triple}`, cause }),
         ),
       )
 
@@ -1319,7 +1319,7 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
   )
 
   if (Array.isReadonlyArrayNonEmpty(unlocked)) {
-    return yield* new UnreadableInput({
+    return yield* UnreadableInput.make({
       input: lockInput,
       detail: `rust-src crates it does not lock: ${Array.join(
         Array.map(unlocked, ([crate]) => `${crate.name} ${crate.version}`),
@@ -1332,7 +1332,7 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
   const unclassified = Array.findFirst(stdCrates, ([crate]) => crate.license !== rustLibrary.crateLicense)
 
   if (Option.isSome(unclassified)) {
-    return yield* new UnclassifiedDependency({
+    return yield* UnclassifiedDependency.make({
       dependency: unclassified.value[0].name,
       kind: "Rust standard library crate",
     })
@@ -1341,9 +1341,8 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
   const [compilerBuiltins, builtinsTargets] = yield* Effect.fromOption(
     Array.findFirst(inTree, ([crate]) => crate.name === builtins.name),
   ).pipe(
-    Effect.mapError(
-      () =>
-        new UnreadableInput({ input: "cargo metadata of the Rust standard library", detail: `no ${builtins.name}` }),
+    Effect.mapError(() =>
+      UnreadableInput.make({ input: "cargo metadata of the Rust standard library", detail: `no ${builtins.name}` }),
     ),
   )
 
@@ -1353,8 +1352,8 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
     Array.findFirst(submodules, (entry) => entry.type === "commit" && entry.name === path.basename(backtrace.gitlink)),
   ).pipe(
     Effect.map((entry) => entry.object),
-    Effect.mapError(
-      () => new UnreadableInput({ input: `${repository}@${fetched}`, detail: `no ${backtrace.gitlink} submodule` }),
+    Effect.mapError(() =>
+      UnreadableInput.make({ input: `${repository}@${fetched}`, detail: `no ${backtrace.gitlink} submodule` }),
     ),
   )
 
@@ -1374,7 +1373,7 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
   )
 
   if (Array.isReadonlyArrayNonEmpty(outside)) {
-    return yield* new UnreadableInput({
+    return yield* UnreadableInput.make({
       input: `${repository}@${fetched}`,
       detail: `Rust standard library modules from directories the generator does not scan or license: ${Array.join(outside, ", ")}`,
     })
@@ -1490,7 +1489,7 @@ export const npmRoots = (codegen: string) => {
     Array.join(Array.sort(calls, Order.String), ",") === Array.join(Array.sort(expected, Order.String), ",")
     ? Effect.succeed(roots)
     : Effect.fail(
-        new UnreadableInput({
+        UnreadableInput.make({
           input: "scripts/build/codegen.ts",
           detail: `emitPackageInstall is called with ${Array.join(calls, ", ")}; the generator reads the root install as build tools and a "const sourceDir = resolve(cfg.cwd, ...)" directory for each other call`,
         }),
@@ -1537,7 +1536,7 @@ const npmComponents = Effect.fn("BunThirdParty.npmComponents")(function* (
       return Option.match(resolve(from, name), {
         onNone: () =>
           Effect.fail(
-            new UnreadableInput({ input: lockfile, detail: `${name} (from ${from || "the root"}) is not locked` }),
+            UnreadableInput.make({ input: lockfile, detail: `${name} (from ${from || "the root"}) is not locked` }),
           ),
         onSome: ([key, locked]) => {
           if (Record.has(seen, key)) {
@@ -1581,7 +1580,7 @@ const npmComponent = Effect.fnUntraced(function* (cache: string, sources: BunSou
 
   const digest = yield* Effect.fromResult(Base64.decode(integrity.replace(/^sha512-/, ""))).pipe(
     Effect.map((bytes): Digest => ({ algorithm: "SHA-512", hex: Hex.encode(bytes) })),
-    Effect.mapError((cause) => new UnreadableInput({ input: `bun.lock integrity of ${identifier}`, cause })),
+    Effect.mapError((cause) => UnreadableInput.make({ input: `bun.lock integrity of ${identifier}`, cause })),
   )
 
   const archive = yield* download(
@@ -1630,7 +1629,7 @@ const npmComponent = Effect.fnUntraced(function* (cache: string, sources: BunSou
   )
 
   if (license === "" || Option.isNone(author)) {
-    return yield* new LicenseTextMissing({ component: identifier, detail: "no license file, license or author" })
+    return yield* LicenseTextMissing.make({ component: identifier, detail: "no license file, license or author" })
   }
 
   return draft(
@@ -1646,11 +1645,11 @@ const icuComponent = Effect.fn("BunThirdParty.icuComponent")(function* (cache: s
   const icu = yield* Option.match(
     Array.findFirst(sources.components, (component) => component.name === "icu"),
     {
-      onNone: () => Effect.fail(new UnreadableInput({ input: "sources.json", detail: "no icu component" })),
+      onNone: () => Effect.fail(UnreadableInput.make({ input: "sources.json", detail: "no icu component" })),
       onSome: (component) =>
         component.source.kind === "archive"
           ? Effect.succeed(component.source)
-          : Effect.fail(new UnreadableInput({ input: "sources.json", detail: "icu is not an archive" })),
+          : Effect.fail(UnreadableInput.make({ input: "sources.json", detail: "icu is not an archive" })),
     },
   )
 
@@ -1721,7 +1720,7 @@ const certificatesComponent = (sources: BunSources) =>
     Array.findFirst(sources.components, (component) => component.name === "mozilla-root-certificates"),
     {
       onNone: () =>
-        Effect.fail(new UnreadableInput({ input: "sources.json", detail: "no mozilla-root-certificates component" })),
+        Effect.fail(UnreadableInput.make({ input: "sources.json", detail: "no mozilla-root-certificates component" })),
       onSome: (certificates): Effect.Effect<Draft> =>
         Effect.succeed({
           name: certificates.name,
@@ -1771,7 +1770,7 @@ const classifyScan = Effect.fnUntraced(function* (trees: ReadonlyArray<ScannedTr
   )
 
   if (Array.isReadonlyArrayNonEmpty(unclassified)) {
-    return yield* new UnclassifiedCopyleft({ hits: unclassified })
+    return yield* UnclassifiedCopyleft.make({ hits: unclassified })
   }
 
   const scan: CopyleftScan["trees"] = Array.map(classified, (scanned) => ({
@@ -1809,7 +1808,7 @@ const finish = Effect.fnUntraced(function* (
               {
                 onNone: () =>
                   Effect.fail(
-                    new LicenseTextMissing({ component: draft.name, detail: `${path} is not in sources.json` }),
+                    LicenseTextMissing.make({ component: draft.name, detail: `${path} is not in sources.json` }),
                   ),
                 onSome: (shippedText) =>
                   Effect.succeed({ path, sha256: shippedText.sha256, bytes: Option.none<Uint8Array>() }),
@@ -1819,7 +1818,7 @@ const finish = Effect.fnUntraced(function* (
       )
 
       if (Array.isReadonlyArrayEmpty(files)) {
-        return yield* new LicenseTextMissing({ component: draft.name, detail: "no license text" })
+        return yield* LicenseTextMissing.make({ component: draft.name, detail: "no license text" })
       }
 
       return { draft, files }
@@ -1875,7 +1874,7 @@ export const inventory = Effect.fn("BunThirdParty.inventory")(function* (cache: 
 
   const sources = yield* fs.readFileString(path.join(licenses, "sources.json")).pipe(
     Effect.flatMap(Schema.decodeEffect(BunSourcesJson)),
-    Effect.mapError((cause) => new UnreadableInput({ input: "sources.json", cause })),
+    Effect.mapError((cause) => UnreadableInput.make({ input: "sources.json", cause })),
   )
 
   const image = `efftui-bun-rebuild:${sources.bun.version}`
@@ -1890,11 +1889,11 @@ export const inventory = Effect.fn("BunThirdParty.inventory")(function* (cache: 
   const webkit = Array.findFirst(sources.components, (component) => component.name === "webkit")
 
   const webkitCommit = yield* Option.match(webkit, {
-    onNone: () => Effect.fail(new UnreadableInput({ input: "sources.json", detail: "no webkit component" })),
+    onNone: () => Effect.fail(UnreadableInput.make({ input: "sources.json", detail: "no webkit component" })),
     onSome: (component) =>
       component.source.kind === "git"
         ? Effect.succeed(component.source)
-        : Effect.fail(new UnreadableInput({ input: "sources.json", detail: "webkit is not a git source" })),
+        : Effect.fail(UnreadableInput.make({ input: "sources.json", detail: "webkit is not a git source" })),
   })
 
   const dependencies = yield* dependencyComponents(cache, sources, bun, evaluated)

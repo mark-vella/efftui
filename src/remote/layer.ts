@@ -34,12 +34,12 @@ import {
 
 const attributed = (consumer: Consumer) => ({ [ConsumerHeader]: consumer })
 
-const unsupported = (operation: string) => Effect.die(new RemoteUnsupported({ operation }))
+const unsupported = (operation: string) => Effect.die(RemoteUnsupported.make({ operation }))
 
 const validInterval = (interval: Duration.Duration) =>
   Duration.isFinite(interval) && Duration.isGreaterThan(interval, Duration.zero)
     ? Effect.succeed(Duration.toMillis(interval))
-    : Effect.fail(new InvalidPollInterval({ interval }))
+    : Effect.fail(InvalidPollInterval.make({ interval }))
 
 const remoteWrites = Layer.effect(
   SessionWrites,
@@ -222,10 +222,12 @@ const remotePoller = Layer.effect(
           Recorded: ({ status, frame }) => Effect.succeed(Refreshed.Recorded({ polled: { status, frame } })),
           Unrecorded: ({ snapshot }) =>
             snapshot === undefined
-              ? Effect.fail(new SessionRequestFailed({ operation: "MetricsPoller.refresh", reason: "InvalidResponse" }))
+              ? Effect.fail(
+                  SessionRequestFailed.make({ operation: "MetricsPoller.refresh", reason: "InvalidResponse" }),
+                )
               : Effect.succeed(Refreshed.Unrecorded({ snapshot })),
           Stalled: () =>
-            Effect.fail(new SessionRequestFailed({ operation: "MetricsPoller.refresh", reason: "InvalidResponse" })),
+            Effect.fail(SessionRequestFailed.make({ operation: "MetricsPoller.refresh", reason: "InvalidResponse" })),
         })
       }),
       setPollInterval: (interval) =>

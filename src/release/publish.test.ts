@@ -66,7 +66,7 @@ describe("release publish", () => {
 
         const error = yield* publishIn(layout.root, { tag: Option.some("v9.9.8"), dryRun: false }).pipe(Effect.flip)
 
-        expect(error).toEqual(new TagMismatch({ tag: "v9.9.8", version: "9.9.9" }))
+        expect(error).toEqual(TagMismatch.make({ tag: "v9.9.8", version: "9.9.9" }))
         expect(yield* registry.requests).toEqual([])
       }),
     60_000,
@@ -83,7 +83,7 @@ describe("release publish", () => {
 
         const error = yield* publishIn(layout.root, { tag: Option.none(), dryRun: false }).pipe(Effect.flip)
 
-        expect(error).toEqual(new StagedFileMissing({ names: ["@markvella/efftui-linux-arm64"] }))
+        expect(error).toEqual(StagedFileMissing.make({ names: ["@markvella/efftui-linux-arm64"] }))
         expect(yield* putNames).toEqual([])
       }),
     60_000,
@@ -103,7 +103,7 @@ describe("release publish", () => {
         const error = yield* publishIn(layout.root, { tag: Option.some("v9.9.9"), dryRun: false }).pipe(Effect.flip)
 
         expect(error).toEqual(
-          new TarballMismatch({
+          TarballMismatch.make({
             file: "markvella-efftui-linux-x64-9.9.9.tgz",
             expected: "@markvella/efftui-linux-x64@9.9.9",
             actual: "@markvella/efftui-linux-x64@9.9.8",

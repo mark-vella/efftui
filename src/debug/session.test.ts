@@ -360,8 +360,8 @@ const timingOut = attachedTo(
   {
     ...checkoutSession,
     pause: Effect.fail(
-      new InspectorError({
-        reason: new InspectorTimedOut({ method: "Debugger.pause", timeout: Duration.seconds(10) }),
+      InspectorError.make({
+        reason: InspectorTimedOut.make({ method: "Debugger.pause", timeout: Duration.seconds(10) }),
       }),
     ),
   },
@@ -461,7 +461,7 @@ it.effect("DETACH after a failed re-attach releases the TUI's lease, so an agent
       attach: (url) =>
         url.href === unreachable
           ? Effect.fail(
-              new InspectorError({ reason: new InspectorConnectFailed({ url: url.href, cause: Option.none() }) }),
+              InspectorError.make({ reason: InspectorConnectFailed.make({ url: url.href, cause: Option.none() }) }),
             )
           : Effect.succeed(runningCheckout),
       detach: Effect.void,

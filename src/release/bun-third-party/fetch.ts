@@ -101,7 +101,7 @@ export const fetchCommit = Effect.fn("BunThirdParty.fetchCommit")(function* (cac
   const fetched = String.trim(yield* bare(repository, ["rev-parse", "FETCH_HEAD"]))
 
   if (pinned && fetched !== ref) {
-    return yield* new ChecksumMismatch({ source: `${url}@${ref}`, expected: ref, actual: fetched })
+    return yield* ChecksumMismatch.make({ source: `${url}@${ref}`, expected: ref, actual: fetched })
   }
 
   return yield* peel("FETCH_HEAD")
@@ -132,7 +132,7 @@ export const listTree = Effect.fn("BunThirdParty.listTree")(function* (
 })
 
 const catFileFailed = (cause: PlatformError.PlatformError) =>
-  new CommandFailed({ command: "git cat-file", detail: cause.message, cause })
+  CommandFailed.make({ command: "git cat-file", detail: cause.message, cause })
 
 const blob = Effect.fnUntraced(function* (repository: string, object: string) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -148,7 +148,7 @@ const blob = Effect.fnUntraced(function* (repository: string, object: string) {
 
   return exitCode === 0
     ? bytes
-    : yield* new CommandFailed({ command: "git cat-file", detail: `${object}: ${String.trim(stderr)}` })
+    : yield* CommandFailed.make({ command: "git cat-file", detail: `${object}: ${String.trim(stderr)}` })
 }, Effect.scoped)
 
 /** The bytes of `paths` at `commit` of a repository fetched with `fetchCommit`. */
@@ -214,7 +214,7 @@ export const checkout = Effect.fn("BunThirdParty.checkout")(function* (
   const checkedOut = String.trim(yield* git(directory, ["rev-parse", "HEAD"]))
 
   if (checkedOut !== commit) {
-    return yield* new ChecksumMismatch({ source: url, expected: commit, actual: checkedOut })
+    return yield* ChecksumMismatch.make({ source: url, expected: commit, actual: checkedOut })
   }
 
   return directory
@@ -232,7 +232,7 @@ export const download = Effect.fn("BunThirdParty.download")(function* (url: stri
   const check = Effect.fnUntraced(function* (bytes: Uint8Array) {
     const actual = Hex.encode(yield* crypto.digest(algorithms[digest.algorithm], bytes))
 
-    return actual === digest.hex ? bytes : yield* new ChecksumMismatch({ source: url, expected: digest.hex, actual })
+    return actual === digest.hex ? bytes : yield* ChecksumMismatch.make({ source: url, expected: digest.hex, actual })
   })
 
   if (yield* fs.exists(file)) {
@@ -247,7 +247,7 @@ export const download = Effect.fn("BunThirdParty.download")(function* (url: stri
     Effect.flatMap(HttpClientResponse.filterStatusOk),
     Effect.flatMap((response) => response.arrayBuffer),
     Effect.map((buffer) => new Uint8Array(buffer)),
-    Effect.mapError((cause) => new DownloadFailed({ source: url, cause })),
+    Effect.mapError((cause) => DownloadFailed.make({ source: url, cause })),
   )
 
   yield* check(bytes)

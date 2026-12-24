@@ -238,7 +238,7 @@ describe("release stage", () => {
 
         const error = yield* stageStub(layout, linuxX64).pipe(Effect.flip)
 
-        expect(error).toEqual(new LauncherNotSelfContained({ inputs: ["node_modules/left-pad/index.js"] }))
+        expect(error).toEqual(LauncherNotSelfContained.make({ inputs: ["node_modules/left-pad/index.js"] }))
       }),
     60_000,
   )
@@ -256,7 +256,7 @@ describe("release stage", () => {
         const error = yield* stageStub(layout, linuxX64).pipe(Effect.flip)
 
         expect(error).toEqual(
-          new StagedContentMismatch({
+          StagedContentMismatch.make({
             artifact: "markvella-efftui-linux-x64-9.9.9.tgz",
             entry: "licenses/bun/LICENSE.orig",
           }),
@@ -312,7 +312,7 @@ describe("release smoke", () => {
         const error = yield* smokeIn(layout.root, Option.none()).pipe(Effect.flip)
 
         expect(error).toEqual(
-          new SmokeFailed({ step: "tui (npm)", detail: "exited with 1 before it rendered\nrenderer: failed to load" }),
+          SmokeFailed.make({ step: "tui (npm)", detail: "exited with 1 before it rendered\nrenderer: failed to load" }),
         )
         expect((yield* fs.readFileString(invocationLog(layout))).trimEnd().split("\n")).toEqual([
           "[--version]",
@@ -337,7 +337,7 @@ describe("release smoke", () => {
         const error = yield* smokeIn(layout.root, Option.none()).pipe(Effect.flip)
 
         expect(error).toEqual(
-          new SmokeFailed({ step: "session stop (npm)", detail: "exited with 1\n\nno session answered" }),
+          SmokeFailed.make({ step: "session stop (npm)", detail: "exited with 1\n\nno session answered" }),
         )
         expect((yield* fs.readFileString(invocationLog(layout))).trimEnd().split("\n")).toEqual([
           "[--version]",
@@ -378,7 +378,7 @@ describe("release smoke", () => {
         const installed = Array.sort([platformPackageName(other), platformPackageName(host)], Order.String)
 
         expect(error).toEqual(
-          new SmokeFailed({
+          SmokeFailed.make({
             step: "platform (npm)",
             detail: `installed ${installed.join(", ")}, expected only ${platformPackageName(host)}`,
           }),
@@ -399,7 +399,7 @@ describe("release smoke", () => {
         const error = yield* smokeIn(layout.root, Option.none()).pipe(Effect.flip)
 
         expect(error).toEqual(
-          new SmokeFailed({
+          SmokeFailed.make({
             step: "doctor (npm)",
             detail: "exited with 1\nefftui v9.9.9\nplatform: stub\n\nrenderer: failed",
           }),
@@ -445,7 +445,7 @@ describe("release smoke", () => {
 
       const error = yield* smokeIn(layout.root, Option.none()).pipe(Effect.flip)
 
-      expect(error).toEqual(new StagedFileMissing({ names: [`@markvella/efftui-${host.id}`, "@markvella/efftui"] }))
+      expect(error).toEqual(StagedFileMissing.make({ names: [`@markvella/efftui-${host.id}`, "@markvella/efftui"] }))
     }),
   )
 })

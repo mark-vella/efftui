@@ -107,7 +107,7 @@ const roleOf = Effect.fn("Serve.role")(function* (session: SessionEndpoint["Serv
   if (Option.isNone(found)) {
     const log = yield* serveLogFile(path)
 
-    return yield* new SessionNotPublished({ port: session.port, log })
+    return yield* SessionNotPublished.make({ port: session.port, log })
   }
 
   const holder = found.value
@@ -117,7 +117,7 @@ const roleOf = Effect.fn("Serve.role")(function* (session: SessionEndpoint["Serv
     onSome: (answering) => Effect.succeed(Role.Guest({ holder: answering })),
     onNone: () =>
       Effect.fail(
-        new IncumbentUnresponsive({ port: session.port, holderPid: holder.pid, holderApiUrl: holder.apiUrl }),
+        IncumbentUnresponsive.make({ port: session.port, holderPid: holder.pid, holderApiUrl: holder.apiUrl }),
       ),
   })
 })
@@ -154,7 +154,7 @@ const exportOnStop = Effect.gen(function* () {
     Effect.catchTags({
       "Session.RequestFailed": Effect.die,
       "SessionExport.ExportFailed": ({ kind, reason }) =>
-        Effect.fail(new StopFailed({ kind, reason })).pipe(
+        Effect.fail(StopFailed.make({ kind, reason })).pipe(
           Effect.tapError((error) => Console.error(`Serve.StopFailed: ${error.message}`)),
         ),
     }),
@@ -191,7 +191,7 @@ const collect = Effect.fnUntraced(
                   port: session.port,
                   id: session.id,
                   pid: session.pid,
-                  failure: new SessionStopFailed({
+                  failure: SessionStopFailed.make({
                     port: session.port,
                     id: session.id,
                     pid: session.pid,

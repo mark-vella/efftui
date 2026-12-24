@@ -96,11 +96,11 @@ const nodeOnPath = Effect.gen(function* () {
   )
 
   const runtime = yield* decodeNodeRuntime(printed).pipe(
-    Effect.mapError((error) => new SmokeFailed({ step: "node", detail: error.message })),
+    Effect.mapError((error) => SmokeFailed.make({ step: "node", detail: error.message })),
   )
 
   if (runtime.bun !== undefined) {
-    return yield* new SmokeFailed({ step: "node", detail: "the node on PATH is Bun; put Node on PATH" })
+    return yield* SmokeFailed.make({ step: "node", detail: "the node on PATH is Bun; put Node on PATH" })
   }
 
   return runtime.execPath
@@ -139,8 +139,8 @@ type Capabilities = Context.Service.Identifier<(typeof capabilities)[number]>
 
 const step = (name: string, command: ChildProcess.Command, check: (result: Output) => boolean) =>
   output(command).pipe(
-    Effect.mapError((cause) => new SmokeFailed({ step: name, detail: cause.message })),
-    Effect.filterOrFail(check, (result) => new SmokeFailed({ step: name, detail: report(result) })),
+    Effect.mapError((cause) => SmokeFailed.make({ step: name, detail: cause.message })),
+    Effect.filterOrFail(check, (result) => SmokeFailed.make({ step: name, detail: report(result) })),
     Effect.withSpan(`Release.smoke ${name}`),
   )
 
@@ -164,11 +164,11 @@ const make = Effect.fnUntraced(function* (root: string) {
     const status = yield* git.status
 
     if (!status.clean) {
-      return yield* new DirtyWorktree()
+      return yield* DirtyWorktree.make({})
     }
 
     if (!Option.contains(status.branch, main)) {
-      return yield* new NotOnMain({ branch: Option.getOrElse(status.branch, () => "a detached HEAD") })
+      return yield* NotOnMain.make({ branch: Option.getOrElse(status.branch, () => "a detached HEAD") })
     }
 
     const tag = TagName.make(releaseTag(input.version))
@@ -182,7 +182,7 @@ const make = Effect.fnUntraced(function* (root: string) {
       const subject = yield* git.headSubject
 
       if (subject !== message) {
-        return yield* new VersionUnchanged({ version: input.version })
+        return yield* VersionUnchanged.make({ version: input.version })
       }
 
       return head
@@ -195,7 +195,7 @@ const make = Effect.fnUntraced(function* (root: string) {
       const written = yield* parseRootPackage(next, layout.packageJson)
 
       if (written.version !== input.version) {
-        return yield* new InvalidPackageJson({
+        return yield* InvalidPackageJson.make({
           file: layout.packageJson,
           issue: 'no top-level "version" line to update',
         })
@@ -217,14 +217,14 @@ const make = Effect.fnUntraced(function* (root: string) {
 
     if (!done) {
       if (Option.isSome(tagged)) {
-        return yield* new TagExists({ tag })
+        return yield* TagExists.make({ tag })
       }
 
       const commit = bumped ? yield* releaseCommitAtHead : yield* commitBump
 
       yield* git
         .createTag({ tag, message: tag })
-        .pipe(Effect.mapError((cause) => new TagNotCreated({ tag, commit, cause })))
+        .pipe(Effect.mapError((cause) => TagNotCreated.make({ tag, commit, cause })))
       yield* Console.log(
         bumped ? `Tagged the existing release commit ${commit} as ${tag}.` : `Committed ${message} and tagged ${tag}.`,
       )
@@ -305,12 +305,12 @@ const make = Effect.fnUntraced(function* (root: string) {
             )
             .pipe(
               Effect.flatMap((handle) => handle.exitCode),
-              Effect.mapError(
-                (cause) => new CommandFailed({ command: `bun run ${script}`, detail: cause.message, cause }),
+              Effect.mapError((cause) =>
+                CommandFailed.make({ command: `bun run ${script}`, detail: cause.message, cause }),
               ),
               Effect.filterOrFail(
                 (exitCode) => exitCode === 0,
-                (exitCode) => new CheckFailed({ check: script, exitCode }),
+                (exitCode) => CheckFailed.make({ check: script, exitCode }),
               ),
               Effect.scoped,
               Effect.withSpan(`Release.check ${script}`),
@@ -339,7 +339,7 @@ const make = Effect.fnUntraced(function* (root: string) {
       )
 
       if (Array.isReadonlyArrayNonEmpty(missing)) {
-        return yield* new StagedFileMissing({ names: Array.map(missing, (tarball) => tarball.name) })
+        return yield* StagedFileMissing.make({ names: Array.map(missing, (tarball) => tarball.name) })
       }
 
       const otherTargets = yield* Effect.filter(
@@ -364,7 +364,7 @@ const make = Effect.fnUntraced(function* (root: string) {
       const registryUrl = yield* serveStaged(
         [...Array.map(required, (tarball) => tarball.file), ...otherTargets],
         channelTag,
-      ).pipe(Effect.mapError((cause) => new SmokeFailed({ step: "registry", detail: cause.message })))
+      ).pipe(Effect.mapError((cause) => SmokeFailed.make({ step: "registry", detail: cause.message })))
 
       const spec = `${pkg.name}@${channelTag}`
 
@@ -430,7 +430,7 @@ const make = Effect.fnUntraced(function* (root: string) {
       const tui = Effect.fnUntraced(
         function* (manager: string, efftui: string) {
           const name = `tui (${manager})`
-          const failed = (detail: string) => new SmokeFailed({ step: name, detail })
+          const failed = (detail: string) => SmokeFailed.make({ step: name, detail })
           const port = yield* freePort(portCandidate).pipe(Effect.mapError((cause) => failed(cause.message)))
           const listening = `Server listening on port ${port}`
 
@@ -508,11 +508,11 @@ const make = Effect.fnUntraced(function* (root: string) {
           yield* step(`install (${manager})`, install(installation.root), exitsZero)
 
           const platforms = yield* installedPlatforms(installation.root).pipe(
-            Effect.mapError((cause) => new SmokeFailed({ step: `platform (${manager})`, detail: cause.message })),
+            Effect.mapError((cause) => SmokeFailed.make({ step: `platform (${manager})`, detail: cause.message })),
           )
 
           if (platforms.length !== 1 || platforms[0] !== host.id) {
-            return yield* new SmokeFailed({
+            return yield* SmokeFailed.make({
               step: `platform (${manager})`,
               detail: `installed ${Array.match(platforms, {
                 onEmpty: () => "no platform package",
@@ -571,7 +571,7 @@ const make = Effect.fnUntraced(function* (root: string) {
     )
 
     if (Array.isReadonlyArrayNonEmpty(missing)) {
-      return yield* new StagedFileMissing({ names: Array.map(missing, (candidate) => candidate.name) })
+      return yield* StagedFileMissing.make({ names: Array.map(missing, (candidate) => candidate.name) })
     }
 
     yield* Effect.forEach(
@@ -588,7 +588,7 @@ const make = Effect.fnUntraced(function* (root: string) {
         )
 
         if (actual !== expected) {
-          return yield* new TarballMismatch({ file, expected, actual })
+          return yield* TarballMismatch.make({ file, expected, actual })
         }
       }),
       { discard: true },
@@ -633,7 +633,7 @@ const make = Effect.fnUntraced(function* (root: string) {
     const missing = yield* Effect.filter(archives, (archive) => Effect.map(fs.exists(archive.path), (found) => !found))
 
     if (Array.isReadonlyArrayNonEmpty(missing)) {
-      return yield* new StagedFileMissing({ names: Array.map(missing, (archive) => archive.name) })
+      return yield* StagedFileMissing.make({ names: Array.map(missing, (archive) => archive.name) })
     }
 
     const hashed = yield* Effect.forEach(archives, (archive) =>

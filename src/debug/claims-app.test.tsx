@@ -386,7 +386,7 @@ describe("foreign TUI claims in the rendered TUI", () => {
           throw new Error("the TUI is not connected")
         }
 
-        const readOnly = new SessionNotAdopted({ port: 1, cwd: "/elsewhere", sessionCwd: "/long-directory" })
+        const readOnly = SessionNotAdopted.make({ port: 1, cwd: "/elsewhere", sessionCwd: "/long-directory" })
 
         await inScope(
           scope,

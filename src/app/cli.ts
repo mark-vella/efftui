@@ -71,11 +71,11 @@ export class ServeUnavailable extends Schema.TaggedError<ServeUnavailable, { rea
 
 const loadRenderer = Effect.tryPromise({
   try: () => import("@opentui/core").then(({ resolveRenderLib }) => resolveRenderLib()),
-  catch: (cause) => new RendererUnavailable({ cause }),
+  catch: (cause) => RendererUnavailable.make({ cause }),
 })
 
 const tuiModule = <A>(load: () => Promise<A>) =>
-  Effect.tryPromise({ try: load, catch: (cause) => new TuiUnavailable({ cause }) })
+  Effect.tryPromise({ try: load, catch: (cause) => TuiUnavailable.make({ cause }) })
 
 const loadTui = Effect.gen(function* () {
   const { tuiProgram } = yield* tuiModule(() => import("./run-tui.ts"))
@@ -96,7 +96,7 @@ const checkStartLock = Effect.gen(function* () {
 
 const loadServe = Effect.tryPromise({
   try: () => import("@efftui/serve/serve.ts"),
-  catch: (cause) => new ServeUnavailable({ cause }),
+  catch: (cause) => ServeUnavailable.make({ cause }),
 })
 
 const DevToolsPort = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))
@@ -186,7 +186,7 @@ const tui = Effect.fnUntraced(function* (target: SessionTarget & { readonly embe
   const access = (info: { readonly port: number; readonly cwd: string }) =>
     adopted || isWithin(path, info.cwd, cwd)
       ? Option.none<SessionNotAdopted>()
-      : Option.some(new SessionNotAdopted({ port: info.port, cwd, sessionCwd: info.cwd }))
+      : Option.some(SessionNotAdopted.make({ port: info.port, cwd, sessionCwd: info.cwd }))
 
   const relocate = readSessionRecord(port).pipe(
     Effect.map(Option.map(endpointOf)),

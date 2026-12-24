@@ -271,7 +271,7 @@ const endOf = (state: State, token: Option.Option<LeaseToken>) =>
   )
 
 const leaseHeld = (state: State, token: Option.Option<LeaseToken>, { consumer, lastSeen }: Lease) =>
-  new LeaseHeld({ holder: consumer, lastSeen, lease: endOf(state, token) })
+  LeaseHeld.make({ holder: consumer, lastSeen, lease: endOf(state, token) })
 
 const attachedState = ({ url, session, pauseOnDefects, pause }: Attachment): DebuggerState =>
   Option.match(pause, {
@@ -346,23 +346,23 @@ const pausedNow = (state: State, token: Option.Option<LeaseToken>) =>
   Control.$match(state.control, {
     Attached: ({ attachment }) =>
       Option.match(attachment.pause, {
-        onNone: () => Effect.fail(new NotPaused()),
+        onNone: () => Effect.fail(NotPaused.make({})),
         onSome: (pause) => Effect.succeed({ attachment, pause }),
       }),
-    Free: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
-    Leased: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
-    Attaching: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
-    Detaching: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
+    Free: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
+    Leased: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
+    Attaching: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
+    Detaching: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
   })
 
 const heldAttachment = (state: State, token: Option.Option<LeaseToken>) =>
   Control.$match(state.control, {
     Attached: ({ lease, attachment }) =>
       holds(lease, token) ? Effect.succeed({ lease, attachment }) : Effect.fail(leaseHeld(state, token, lease)),
-    Attaching: (): Effect.Effect<never, CommandBusy> => Effect.fail(new CommandBusy()),
-    Free: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
-    Leased: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
-    Detaching: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
+    Attaching: (): Effect.Effect<never, CommandBusy> => Effect.fail(CommandBusy.make({})),
+    Free: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
+    Leased: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
+    Detaching: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
   })
 
 const heldLease = (state: State, token: Option.Option<LeaseToken>) => {
@@ -371,24 +371,24 @@ const heldLease = (state: State, token: Option.Option<LeaseToken>) => {
   return Control.$match(state.control, {
     Leased: ({ lease }) => holding(lease),
     Attached: ({ lease }) => holding(lease),
-    Attaching: (): Effect.Effect<never, CommandBusy> => Effect.fail(new CommandBusy()),
-    Free: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
-    Detaching: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
+    Attaching: (): Effect.Effect<never, CommandBusy> => Effect.fail(CommandBusy.make({})),
+    Free: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
+    Detaching: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
   })
 }
 
 const currentGeneration = (attachment: Attachment, requested: AttachmentGeneration) =>
   attachment.generation === requested
     ? Effect.void
-    : Effect.fail(new StaleState({ generation: "attachment", requested, current: attachment.generation }))
+    : Effect.fail(StaleState.make({ generation: "attachment", requested, current: attachment.generation }))
 
 const pausedAt = (attachment: Attachment, requested: PauseGeneration): Effect.Effect<void, NotPaused | StaleState> =>
   Option.match(attachment.pause, {
-    onNone: () => Effect.fail(new NotPaused()),
+    onNone: () => Effect.fail(NotPaused.make({})),
     onSome: ({ generation }) =>
       generation === requested
         ? Effect.void
-        : Effect.fail(new StaleState({ generation: "pause", requested, current: generation })),
+        : Effect.fail(StaleState.make({ generation: "pause", requested, current: generation })),
   })
 
 const holderLog = (holder: Consumer) => ({ "debugger.consumer": consumerLabel(holder) })
@@ -424,7 +424,7 @@ const logChange = DebuggerChange.match({
 const outcomeUnknown =
   (command: DebuggerCommand) =>
   ({ timeout }: InspectorTimedOut) =>
-    Effect.fail(new OutcomeUnknown({ command, timeout }))
+    Effect.fail(OutcomeUnknown.make({ command, timeout }))
 
 const initiallyExpired = (lease: Lease, at: DateTime.Utc) =>
   !lease.streamBound &&
@@ -468,7 +468,7 @@ const startAttaching = (
   return Control.$match(state.control, {
     Free: () =>
       request.consumer.kind === "agent" && !state.agentControl
-        ? ([Result.fail(new AgentControlDisabled()), state] as const)
+        ? ([Result.fail(AgentControlDisabled.make({})), state] as const)
         : attaching({ ...admitted, generation: LeaseGeneration.make(state.leases + 1) }, true, Option.none()),
     Leased: ({ lease }) =>
       holds(lease, request.lease)
@@ -479,7 +479,7 @@ const startAttaching = (
         ? attaching(lease, false, Option.some(attachment))
         : ([Result.fail(leaseHeld(state, request.lease, lease)), state] as const),
     Attaching: ({ lease }) => [Result.fail(leaseHeld(state, request.lease, lease)), state] as const,
-    Detaching: () => [Result.fail(new CommandBusy()), state] as const,
+    Detaching: () => [Result.fail(CommandBusy.make({})), state] as const,
   })
 }
 
@@ -915,7 +915,7 @@ export class DebugAuthority extends Context.Service<
                 check.pipe(Effect.flatMap(({ attachment, lease }) => run(attachment, lease))),
               ),
             ),
-            Effect.flatMap((outcome) => Effect.fromOption(outcome, () => new CommandBusy())),
+            Effect.flatMap((outcome) => Effect.fromOption(outcome, () => CommandBusy.make({}))),
           ),
         )
       }
@@ -938,7 +938,7 @@ export class DebugAuthority extends Context.Service<
           }
 
           if (consumer.kind === "agent" && !state.agentControl) {
-            return [Result.fail(new AgentControlDisabled()), state] as const
+            return [Result.fail(AgentControlDisabled.make({})), state] as const
           }
 
           return Control.$match(state.control, {
@@ -953,7 +953,7 @@ export class DebugAuthority extends Context.Service<
             Leased: ({ lease: held }) => [Result.fail(leaseHeld(state, Option.none(), held)), state] as const,
             Attaching: ({ lease: held }) => [Result.fail(leaseHeld(state, Option.none(), held)), state] as const,
             Attached: ({ lease: held }) => [Result.fail(leaseHeld(state, Option.none(), held)), state] as const,
-            Detaching: () => [Result.fail(new CommandBusy()), state] as const,
+            Detaching: () => [Result.fail(CommandBusy.make({})), state] as const,
           })
         }).pipe(Effect.tap(watchAdmitted), Effect.uninterruptible)
 
@@ -969,7 +969,7 @@ export class DebugAuthority extends Context.Service<
 
         return yield* commitResult<void, LeaseHeld | LeaseNotHeld>((state) =>
           Option.match(leaseOf(state.control), {
-            onNone: () => [Result.fail(new LeaseNotHeld({ lease: endOf(state, token) })), state] as const,
+            onNone: () => [Result.fail(LeaseNotHeld.make({ lease: endOf(state, token) })), state] as const,
             onSome: (lease) =>
               holds(lease, token)
                 ? ([
@@ -986,11 +986,11 @@ export class DebugAuthority extends Context.Service<
 
         yield* Control.$match(state.control, {
           Attaching: ({ lease }) =>
-            holds(lease, token) ? Effect.fail(new CommandBusy()) : Effect.fail(leaseHeld(state, token, lease)),
+            holds(lease, token) ? Effect.fail(CommandBusy.make({})) : Effect.fail(leaseHeld(state, token, lease)),
           Leased: ({ lease }) => (holds(lease, token) ? Effect.void : Effect.fail(leaseHeld(state, token, lease))),
           Attached: ({ lease }) => (holds(lease, token) ? Effect.void : Effect.fail(leaseHeld(state, token, lease))),
-          Free: () => Effect.fail(new LeaseNotHeld({ lease: endOf(state, token) })),
-          Detaching: () => Effect.fail(new LeaseNotHeld({ lease: endOf(state, token) })),
+          Free: () => Effect.fail(LeaseNotHeld.make({ lease: endOf(state, token) })),
+          Detaching: () => Effect.fail(LeaseNotHeld.make({ lease: endOf(state, token) })),
         })
 
         yield* endLease((lease) => holds(lease, token), DetachReason.cases.HolderReleased.make({}))
@@ -1069,7 +1069,7 @@ export class DebugAuthority extends Context.Service<
               const { lease, url } = state.control
 
               if (lease.consumer.kind === "agent" && !state.agentControl) {
-                return [Option.some(Result.fail(new AgentControlDisabled())), state]
+                return [Option.some(Result.fail(AgentControlDisabled.make({}))), state]
               }
 
               const attachment: Attachment = {
@@ -1163,7 +1163,7 @@ export class DebugAuthority extends Context.Service<
 
         const outcome = yield* commands.withPermitsIfAvailable(1)(attachHolding(request, admitted))
 
-        return yield* Effect.fromOption(outcome, () => new CommandBusy())
+        return yield* Effect.fromOption(outcome, () => CommandBusy.make({}))
       })
 
       const detach = Effect.fn("DebugAuthority.detach")(function* (token: Option.Option<LeaseToken>) {
@@ -1182,7 +1182,7 @@ export class DebugAuthority extends Context.Service<
           ),
         )
 
-        return yield* Effect.fromOption(outcome, () => new CommandBusy())
+        return yield* Effect.fromOption(outcome, () => CommandBusy.make({}))
       })
 
       const pause = Effect.fn("DebugAuthority.pause")(function* (request: CommandRequest) {
@@ -1285,7 +1285,7 @@ export class DebugAuthority extends Context.Service<
           Effect.flatMap((left): Effect.Effect<never, InspectorError | NotAttached> =>
             Option.match(Option.flatten(left), {
               onNone: () => Effect.fail(disconnected),
-              onSome: (state) => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
+              onSome: (state) => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
             }),
           ),
         )

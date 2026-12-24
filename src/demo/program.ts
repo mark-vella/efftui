@@ -40,7 +40,7 @@ const query = Effect.fn("demo.db.query")(function* (table: string) {
 
 const validate = Effect.fn("demo.validate")(function* (requestId: number) {
   if (requestId % 5 === 0) {
-    return yield* new InvalidRequest({ requestId })
+    return yield* InvalidRequest.make({ requestId })
   }
 })
 

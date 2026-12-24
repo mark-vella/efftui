@@ -35,14 +35,14 @@ class RendererCloseError extends Schema.TaggedError<RendererCloseError, { readon
 const startRenderer = Effect.acquireRelease(
   Effect.tryPromise({
     try: () => createCliRenderer({ exitOnCtrlC: false, autoFocus: false, targetFps: 30 }),
-    catch: (cause) => new RendererStartError({ message: "failed to start the terminal renderer", cause }),
+    catch: (cause) => RendererStartError.make({ message: "failed to start the terminal renderer", cause }),
   }),
   (renderer) =>
     Effect.sync(() => renderer.destroy()).pipe(
       Effect.andThen(
         Effect.tryPromise({
           try: () => renderer.closed,
-          catch: (cause) => new RendererCloseError({ cause }),
+          catch: (cause) => RendererCloseError.make({ cause }),
         }),
       ),
       Effect.ignore,

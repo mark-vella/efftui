@@ -63,7 +63,7 @@ type MetricsLine = {
 }
 
 const makeMetricsLine = Effect.fnUntraced(function* (clientId: ClientId, send: DevToolsServer.Client["send"]) {
-  const disconnected = new ClientNotConnected({ clientId })
+  const disconnected = ClientNotConnected.make({ clientId })
   const observed = yield* Effect.acquireRelease(PubSub.unbounded<ObservedSnapshot>(), PubSub.shutdown)
   const snapshotCount = yield* Ref.make(0)
 
@@ -149,7 +149,7 @@ const activate =
 const requireConnection = (registry: Registry, id: ClientId) =>
   Array.findFirst(registry.connections, (connection) => connection.info.id === id).pipe(
     Effect.fromOption,
-    Effect.mapError(() => new ClientNotConnected({ clientId: id })),
+    Effect.mapError(() => ClientNotConnected.make({ clientId: id })),
   )
 
 const toView = (registry: Registry): ClientsView => ({
@@ -278,7 +278,9 @@ export class DevToolsClients extends Context.Service<
         yield* setStatus(ServerStatus.Starting({ port }))
         yield* FiberHandle.run(server, serve(port, listening))
 
-        return yield* Deferred.await(listening).pipe(Effect.mapError((cause) => new ServerStartFailed({ port, cause })))
+        return yield* Deferred.await(listening).pipe(
+          Effect.mapError((cause) => ServerStartFailed.make({ port, cause })),
+        )
       })
 
       const stopServer = FiberHandle.clear(server).pipe(Effect.andThen(setStatus(ServerStatus.Stopped())))
