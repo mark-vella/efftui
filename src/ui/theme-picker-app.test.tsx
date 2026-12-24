@@ -3,8 +3,7 @@ import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
 import * as Option from "effect/Option"
 
-import { appLayerWith } from "@efftui/app/runtime.ts"
-import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
+import { appConfigTestLayer, appLayerWith } from "@efftui/testing/app-layer.ts"
 import {
   frameShowing,
   inOrder,

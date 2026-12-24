@@ -24,7 +24,6 @@ import * as TestClock from "effect/testing/TestClock"
 import * as TestConsole from "effect/testing/TestConsole"
 
 import { BunServices } from "@effect/platform-bun"
-import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import { DebugAuthority, DebuggerChange, DetachReason } from "@efftui/debugger/DebugAuthority.ts"
 import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
 import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
@@ -33,6 +32,7 @@ import { ServerStatus, Telemetry } from "@efftui/devtools/domain.ts"
 import { spansFromEveryClient } from "@efftui/serve/session.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
+import { appConfigTestLayer, appLayerWith } from "@efftui/testing/app-layer.ts"
 import { it, testEffect } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
 import { sendRawSpans } from "@efftui/testing/raw-client.ts"
@@ -40,7 +40,7 @@ import { SpanStore, spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { someParent, spanJson, startedAt } from "@efftui/tracer/fixtures.ts"
 
-import { appLayer, appLayerWith } from "./runtime.ts"
+import { appLayer } from "./runtime.ts"
 
 const itWithFiles = testEffect(BunServices.layer)
 

@@ -9,10 +9,10 @@ import * as Record from "effect/Record"
 import * as Ref from "effect/Ref"
 import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
-import { appLayerOn } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
+import { appLayerOn } from "@efftui/testing/app-layer.ts"
 import {
   frameShowing,
   inScope,

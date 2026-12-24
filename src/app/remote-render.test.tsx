@@ -8,7 +8,6 @@ import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 
 import { BunCrypto } from "@effect/platform-bun"
-import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import { debugAuthorityWithoutDependenciesLayer } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState, RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
@@ -17,14 +16,13 @@ import { frameViews } from "@efftui/metrics/frame.ts"
 import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
+import { appConfigTestLayer, remoteAppLayerWith } from "@efftui/testing/app-layer.ts"
 import { closeSession, frameShowing, inScope, mountSession, press, stepWhile } from "@efftui/testing/app-session.ts"
 import { checkoutSession } from "@efftui/testing/debug-session.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import { attachToPausedSession, showFocused } from "@efftui/testing/populated-app.ts"
 import { InSession, remoteOverSession } from "@efftui/testing/remote-session.ts"
 import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
-
-import { remoteAppLayerWith } from "./runtime.ts"
 
 const display = `${"x".repeat(1100)}\nFULL VALUE AFTER THE AGENT LIMIT`
 

@@ -6,7 +6,8 @@ import * as Option from "effect/Option"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 
 import { appActor, surfaceAtom } from "@efftui/app/atoms.ts"
-import { appLayerOn, runAppOn } from "@efftui/app/runtime.ts"
+import { runAppOn } from "@efftui/app/runtime.ts"
+import { appLayerOn } from "@efftui/testing/app-layer.ts"
 import { it } from "@efftui/testing/effect-test.ts"
 import { waitFor } from "@xstate/effect"
 

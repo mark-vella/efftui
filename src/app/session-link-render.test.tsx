@@ -13,7 +13,6 @@ import * as SubscriptionRef from "effect/SubscriptionRef"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
-import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import {
   AttachmentGeneration,
   DebuggerChange,
@@ -29,6 +28,7 @@ import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { SessionNotAdopted } from "@efftui/session/error.ts"
+import { appConfigTestLayer, remoteAppLayerWith } from "@efftui/testing/app-layer.ts"
 import {
   closeSession,
   frameShowing,
@@ -43,8 +43,6 @@ import { sessionApi } from "@efftui/testing/session-api.ts"
 import { headerRows } from "@efftui/ui/layout-budget.ts"
 
 import packageJson from "#package.json" with { type: "json" }
-
-import { remoteAppLayerWith } from "./runtime.ts"
 
 const sizes = [
   { width: 160, height: 40 },

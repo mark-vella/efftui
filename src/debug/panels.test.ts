@@ -9,10 +9,10 @@ import type { AnyActorRef } from "xstate"
 
 import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import type { AppConfig } from "@efftui/config/AppConfig.ts"
-import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import { DebugAuthority, debugAuthorityLayer } from "@efftui/debugger/DebugAuthority.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "@efftui/debugger/fixtures/inspectable-process.ts"
+import { appConfigTestLayer } from "@efftui/testing/app-layer.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { createEffectActor, send, waitFor } from "@xstate/effect"
 

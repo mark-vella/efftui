@@ -68,3 +68,15 @@ import { queue } from "./policy.ts"
 import { store } from "./policy.ts"
 
 export const used = [queue, store]
+
+// at: src/{probe}/restrictions/test-layer-elsewhere.ts
+// expect: effectrc/no-test-code-in-src x1
+import * as Layer from "effect/Layer"
+
+export const storeTestLayer = Layer.empty
+
+// at: src/{probe}/restrictions/layer-parameter.ts
+// expect: effectrc/no-service-parameters x1
+import type * as Layer from "effect/Layer"
+
+export const nameOf = (services: Layer.Layer<never>) => String(services)

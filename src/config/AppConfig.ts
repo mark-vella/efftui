@@ -1,7 +1,6 @@
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as String from "effect/String"
 
@@ -48,16 +47,6 @@ export const appConfigLayer = Layer.effect(
   AppConfig,
   readConfigFile(Settings, DefaultSettings).pipe(Effect.map(AppConfig.of)),
 ).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))
-
-/** `file` decoded as if it were the config file, with no problem. */
-export const appConfigTestLayer = (file: typeof Settings.Encoded = {}) =>
-  Layer.effect(
-    AppConfig,
-    Schema.decodeEffect(Settings)(file).pipe(
-      Effect.map((settings) => AppConfig.of({ settings, problem: Option.none() })),
-      Effect.orDie,
-    ),
-  )
 
 /** The session's settings as the TUI read them, so a file the TUI ignores leaves the session on the defaults too. */
 export const sessionConfigFromAppConfigLayer = Layer.effect(SessionConfig, AppConfig.useSync(SessionConfig.from))

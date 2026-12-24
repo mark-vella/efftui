@@ -7,7 +7,7 @@ import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BunServices } from "@effect/platform-bun"
-import { appLayerOn } from "@efftui/app/runtime.ts"
+import { appLayerOn } from "@efftui/testing/app-layer.ts"
 import { closeSession, frameShowing, press, startSession } from "@efftui/testing/app-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"

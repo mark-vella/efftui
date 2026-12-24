@@ -10,8 +10,8 @@ import * as Schedule from "effect/Schedule"
 import * as String from "effect/String"
 
 import { BunServices } from "@effect/platform-bun"
-import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import { Terminal, terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
+import { appConfigTestLayer } from "@efftui/testing/app-layer.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
 import { Editor, editorLayer } from "./Editor.ts"

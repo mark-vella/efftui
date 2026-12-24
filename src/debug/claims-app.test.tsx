@@ -13,8 +13,6 @@ import * as SubscriptionRef from "effect/SubscriptionRef"
 import { act } from "react"
 
 import { BunCrypto } from "@effect/platform-bun"
-import { appLayerOn, remoteAppLayerWith } from "@efftui/app/runtime.ts"
-import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import {
   AttachmentGeneration,
@@ -33,6 +31,7 @@ import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
 import { RemoteConnection, RemoteSession } from "@efftui/remote/RemoteSession.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { SessionNotAdopted } from "@efftui/session/error.ts"
+import { appConfigTestLayer, appLayerOn, remoteAppLayerWith } from "@efftui/testing/app-layer.ts"
 import {
   closeSession,
   frameShowing,

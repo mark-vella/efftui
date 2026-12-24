@@ -45,6 +45,7 @@ import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client
 import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ClientName, ServerStatus } from "@efftui/devtools/domain.ts"
+import { appLayerOn } from "@efftui/testing/app-layer.ts"
 import {
   closeScope,
   closeSession,
@@ -81,7 +82,6 @@ import { TextAttributes } from "@opentui/core"
 import type { RGBA } from "@opentui/core"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-import { appLayerOn } from "./runtime.ts"
 import type { AppLayer } from "./runtime.ts"
 
 type Rgba = ReturnType<RGBA["toInts"]>

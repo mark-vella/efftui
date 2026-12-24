@@ -8,7 +8,6 @@ import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 
 import { BunCrypto } from "@effect/platform-bun"
-import { appLayerOn } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { DebugControl, debugControlLayer } from "@efftui/debug/control.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
@@ -19,6 +18,7 @@ import type { DebugSession, FiberInfo, Variable } from "@efftui/debugger/EffectD
 import { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
 import { serveConsumer } from "@efftui/session/consumer.ts"
 
+import { appLayerOn } from "./app-layer.ts"
 import { remoteOverSession } from "./remote-session.ts"
 
 export const raisedAt = { path: "/home/someone/projects/shop/src/payment.ts", line: 84, column: 12 }

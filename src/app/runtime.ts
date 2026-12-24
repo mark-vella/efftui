@@ -1,8 +1,5 @@
-import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import * as Logger from "effect/Logger"
-import * as Ref from "effect/Ref"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as Atom from "effect/reactivity/Atom"
 
@@ -10,7 +7,7 @@ import { BunCrypto, BunFileSystem, BunPath } from "@effect/platform-bun"
 import type { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import type { AppConfig } from "@efftui/config/AppConfig.ts"
-import { sessionConfigFromAppConfigLayer, appConfigLayer, appConfigTestLayer } from "@efftui/config/AppConfig.ts"
+import { sessionConfigFromAppConfigLayer, appConfigLayer } from "@efftui/config/AppConfig.ts"
 import type { SessionConfig } from "@efftui/config/SessionConfig.ts"
 import type { DebugControl } from "@efftui/debug/control.ts"
 import { debugControlLayer } from "@efftui/debug/control.ts"
@@ -29,7 +26,6 @@ import * as SessionServer from "@efftui/server/SessionServer.ts"
 import type { SessionExport } from "@efftui/session/SessionExport.ts"
 import type { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import type { Terminal } from "@efftui/terminal/Terminal.ts"
-import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import type { OmarchyTheme } from "@efftui/theme/OmarchyTheme.ts"
 import { omarchyThemeLayer } from "@efftui/theme/OmarchyTheme.ts"
 import type { ThemeState } from "@efftui/theme/ThemeState.ts"
@@ -38,7 +34,7 @@ import type { SpanStore } from "@efftui/tracer/SpanStore.ts"
 
 import { tuiLogFile, withStateFileLogs } from "./logger.ts"
 
-type AppServices =
+export type AppServices =
   | AppConfig
   | SessionConfig
   | DevToolsClients
@@ -56,7 +52,7 @@ type AppServices =
 
 export type AppLayer = Layer.Layer<AppServices>
 
-const appServices = Layer.mergeAll(
+export const appServices = Layer.mergeAll(
   editorLayer,
   debugControlLayer,
   commandRequestsLayer,
@@ -64,7 +60,7 @@ const appServices = Layer.mergeAll(
   omarchyThemeLayer,
 ).pipe(Layer.provideMerge(sessionServices))
 
-const selfWatchedServices = serverStartedAtLaunch.pipe(Layer.provideMerge(watchedBySelf(appServices)))
+export const selfWatchedServices = serverStartedAtLaunch.pipe(Layer.provideMerge(watchedBySelf(appServices)))
 
 const withSessionApi = (services: typeof appServices) =>
   SessionServer.layer(tuiLogFile).pipe(
@@ -75,7 +71,7 @@ const withSessionApi = (services: typeof appServices) =>
     Layer.provideMerge(services),
   )
 
-const servicesConfiguredBy = <A, E>(
+export const servicesConfiguredBy = <A, E>(
   services: Layer.Layer<A, E, Layer.Services<typeof appServices> | SessionConfig>,
   config: Layer.Layer<AppConfig>,
   terminal: Layer.Layer<Terminal>,
@@ -92,19 +88,19 @@ const servicesConfiguredBy = <A, E>(
  * session API and publishing its record while the app runs. When the API cannot start, the app runs without it and logs
  * why.
  */
-export const appLayer = (terminal: Layer.Layer<Terminal>): AppLayer =>
+export const appLayer = (terminal: Layer.Layer<Terminal>): Layer.Layer<AppServices> =>
   withStateFileLogs(servicesConfiguredBy(withSessionApi(appServices), appConfigLayer, terminal))
 
 /**
  * `appLayer`, with the app traced by a DevTools client of its own server, as `watchedBySelf` describes, and that server
  * started at launch.
  */
-export const selfWatchedAppLayer = (terminal: Layer.Layer<Terminal>): AppLayer =>
+export const selfWatchedAppLayer = (terminal: Layer.Layer<Terminal>): Layer.Layer<AppServices> =>
   withStateFileLogs(servicesConfiguredBy(withSessionApi(selfWatchedServices), appConfigLayer, terminal))
 
-type RemoteServices = Layer.Success<ReturnType<typeof remoteServices>>
+export type RemoteServices = Layer.Success<ReturnType<typeof remoteServices>>
 
-const remoteAppServices = <A extends RemoteServices, E>(remote: Layer.Layer<A, E>) =>
+export const remoteAppServices = <A extends RemoteServices, E>(remote: Layer.Layer<A, E>) =>
   Layer.mergeAll(editorLayer, commandRequestsLayer, themeStateLayer, omarchyThemeLayer).pipe(Layer.provideMerge(remote))
 
 /**
@@ -125,41 +121,6 @@ export const remoteAppLayer = (
       terminal,
     ),
   )
-
-const recordingTerminal = () => terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([]))
-
-const testServicesConfiguredBy = <A, E>(
-  services: Layer.Layer<A, E, Layer.Services<typeof appServices> | SessionConfig>,
-  config: Layer.Layer<AppConfig>,
-  terminal: Layer.Layer<Terminal>,
-) =>
-  servicesConfiguredBy(services, config, terminal).pipe(
-    Layer.provideMerge(Logger.layer([Logger.tracerLogger])),
-    Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
-  )
-
-/**
- * The app's services configured by `config` and drawing on `terminal`, for tests: logs stay off the terminal and out
- * of the state file, and no environment variable is read, so no editor, state directory or Omarchy theme of the machine
- * running the tests is used. The default terminal records copied text rather than writing it.
- */
-export const appLayerWith = (config: Layer.Layer<AppConfig>, terminal = recordingTerminal()): AppLayer =>
-  testServicesConfiguredBy(appServices, config, terminal)
-
-/** `appLayerWith`, with the collection services `remote` reads from a session in another process. */
-export const remoteAppLayerWith = <A extends RemoteServices, E>(
-  remote: Layer.Layer<A, E>,
-  config: Layer.Layer<AppConfig>,
-  terminal = recordingTerminal(),
-) => testServicesConfiguredBy(remoteAppServices(remote), config, terminal)
-
-/** `appLayerWith` the default settings and the server on `port`. */
-export const appLayerOn = (port: number, terminal = recordingTerminal()): AppLayer =>
-  appLayerWith(appConfigTestLayer({ server: { port } }), terminal)
-
-/** `appLayerWith`, with the app traced by a DevTools client of its own server, as `selfWatchedAppLayer` is. */
-export const selfWatchedAppLayerWith = (config: Layer.Layer<AppConfig>, terminal = recordingTerminal()): AppLayer =>
-  testServicesConfiguredBy(selfWatchedServices, config, terminal)
 
 const unsetAppLayer: AppLayer = Layer.effectContext<AppServices, never, never>(
   Effect.die("the app layer is unset: mount the app with runAppOn"),

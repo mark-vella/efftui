@@ -4,7 +4,7 @@ import * as Duration from "effect/Duration"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 
-import { appLayerWith } from "@efftui/app/runtime.ts"
+import { appConfigTestLayer, appLayerWith } from "@efftui/testing/app-layer.ts"
 import {
   colorsOf,
   frameShowing,
@@ -18,7 +18,7 @@ import { onDisk, temporaryDirectory } from "@efftui/testing/disk.ts"
 import { pickFreePort } from "@efftui/testing/free-port.ts"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-import { appConfigLayer, appConfigTestLayer } from "./AppConfig.ts"
+import { appConfigLayer } from "./AppConfig.ts"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
 

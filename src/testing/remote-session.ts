@@ -13,8 +13,6 @@ import * as SubscriptionRef from "effect/SubscriptionRef"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
-import { appLayerOn, remoteAppLayerWith } from "@efftui/app/runtime.ts"
-import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import type { SessionSettings } from "@efftui/config/SessionConfig.ts"
 import { DebugAuthority, debugAuthorityLayer } from "@efftui/debugger/DebugAuthority.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
@@ -27,6 +25,7 @@ import { EventSubscriberCapacity, HeartbeatInterval } from "@efftui/server/event
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { SpanStore, spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 
+import { appConfigTestLayer, appLayerOn, remoteAppLayerWith } from "./app-layer.ts"
 import { sessionApi } from "./session-api.ts"
 
 /** The services of the session a remote layer reads, as they are inside the session process. */

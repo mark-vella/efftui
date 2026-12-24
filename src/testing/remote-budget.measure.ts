@@ -22,9 +22,7 @@ import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BunServices } from "@effect/platform-bun"
-import { appLayerWith, remoteAppLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { remoteServices } from "@efftui/remote/layer.ts"
 import { Username } from "@efftui/server/auth.ts"
@@ -32,6 +30,7 @@ import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
+import { appConfigTestLayer, appLayerWith, remoteAppLayerWith } from "./app-layer.ts"
 import { closeSession, inOrder, mountSession, nextFrame, press, stepWhile } from "./app-session.ts"
 
 /**

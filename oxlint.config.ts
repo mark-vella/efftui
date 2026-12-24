@@ -189,6 +189,16 @@ export default defineConfig(
         rules: { "effectrc/no-layer-mock": "off", "effectrc/no-test-code-in-src": "off" },
       },
       {
+        // AGENTS.md: helpers that tests of several directories share live under src/testing and src/release/testing.
+        files: ["src/testing/**", "src/release/testing/**"],
+        rules: { "effectrc/no-test-code-in-src": "off" },
+      },
+      {
+        // testEffect(layer) is the form AGENTS.md gives every test.
+        files: ["src/testing/effect-test.ts"],
+        rules: { "effectrc/no-service-parameters": "off" },
+      },
+      {
         // AGENTS.md: a test passes its time budget as an argument, because the runner owns the timeout. Retries stay banned.
         files: ["src/**/*.test.{ts,tsx}", "src/testing/**"],
         rules: { "effectrc/no-flake-masking": ["error", { check: "retry" }] },
