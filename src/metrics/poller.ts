@@ -4,8 +4,7 @@ import { Context, Data, Duration, Effect, Equal, FiberHandle, Layer, Option, Sch
 
 import { DefaultPollIntervalMillis } from "@efftui/config/defaults.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
-import type { ClientId } from "@efftui/devtools/domain.ts"
-import type { ObservedSnapshot } from "@efftui/devtools/domain.ts"
+import type { ClientId, ObservedSnapshot } from "@efftui/devtools/domain.ts"
 import type { ClientNotConnected } from "@efftui/devtools/error.ts"
 import { InvalidPollInterval } from "./error.ts"
 import { emptyFrame, frameClient, frameViews, MetricsFrame, observedFrame, SelectionGeneration } from "./frame.ts"

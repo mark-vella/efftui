@@ -26,6 +26,7 @@ const presetRulesTheFixturesBreak = Array.flatMap(
     "eslint/no-underscore-dangle",
     "import/consistent-type-specifier-style",
     "import/namespace",
+    "import/no-duplicates",
     "import/no-unassigned-import",
     "typescript/consistent-type-imports",
     "typescript/no-import-type-side-effects",
@@ -40,6 +41,12 @@ const presetRulesTheFixturesBreak = Array.flatMap(
   (rule) => ["-A", rule]
 )
 
+/** `oxlint.config.ts` without its type check, because the fixtures import modules that do not exist. */
+const fixtureConfig = (repoRoot: string) => `import config from "${repoRoot}/oxlint.config.ts"
+
+export default { ...config, options: { ...config.options, typeCheck: false } }
+`
+
 const lint = Effect.fnUntraced(function* (
   files: Record.ReadonlyRecord<string, string>,
   config = "oxlint.config.ts",
@@ -52,6 +59,8 @@ const lint = Effect.fnUntraced(function* (
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: "lint-policy-" })
 
   yield* fs.symlink(path.join(repoRoot, "node_modules"), path.join(dir, "node_modules"))
+  yield* fs.symlink(path.join(repoRoot, "tools"), path.join(dir, "tools"))
+  yield* fs.writeFileString(path.join(dir, "oxlint.config.ts"), fixtureConfig(repoRoot))
   yield* fs.writeFileString(
     path.join(dir, "tsconfig.json"),
     `{ "extends": "${path.join(repoRoot, "tsconfig.json")}", "include": ["./**/*.ts", "./**/*.tsx"] }`
@@ -68,15 +77,7 @@ const lint = Effect.fnUntraced(function* (
   const oxlint = yield* spawner.spawn(
     ChildProcess.make(
       path.join(repoRoot, "node_modules", ".bin", "oxlint"),
-      [
-        "-c",
-        path.join(repoRoot, config),
-        ...presetRulesTheFixturesBreak,
-        ...flags,
-        "-f",
-        "json",
-        ...Record.keys(files)
-      ],
+      ["-c", config, ...presetRulesTheFixturesBreak, ...flags, "-f", "json", ...Record.keys(files)],
       { cwd: dir }
     )
   )

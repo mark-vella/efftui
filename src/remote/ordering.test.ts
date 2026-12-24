@@ -4,23 +4,23 @@ import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
 import { DebuggerState, LeaseToken } from "@efftui/debugger/domain.ts"
 import type { DebuggerUpdate } from "@efftui/debugger/domain.ts"
 import { checkoutSession, checkoutUrl } from "@efftui/testing/debug-session.ts"
-import { Array } from "effect"
-import { BunCrypto, BunServices } from "@effect/platform-bun"
-import { expect } from "bun:test"
 import {
-  Scope,
-  Exit,
+  Array,
   Context,
+  Duration,
   Effect,
+  Exit,
   Layer,
   Option,
   Queue,
   Ref,
   Schema,
+  Scope,
   Stream,
-  SubscriptionRef,
-  Duration
+  SubscriptionRef
 } from "effect"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
+import { expect } from "bun:test"
 import { Sse } from "effect/encoding"
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
 

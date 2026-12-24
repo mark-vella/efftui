@@ -99,10 +99,10 @@ describe("Bun runtime copyleft scan", () => {
       const unclassified = Array.filter(hits, (hit) => rulesFor(hit.tree, hit).length !== 1)
 
       const stale = Array.filter(hits, (hit) =>
-        Option.match(Array.head(rulesFor(hit.tree, hit)), {
-          onNone: () => false,
-          onSome: (rule) => JSON.stringify(rule.classification) !== JSON.stringify(hit.classification)
-        })
+        Option.exists(
+          Array.head(rulesFor(hit.tree, hit)),
+          (rule) => JSON.stringify(rule.classification) !== JSON.stringify(hit.classification)
+        )
       )
 
       const label = (hit: (typeof hits)[number]) => `${hit.tree}:${hit.path} ${hit.family}`

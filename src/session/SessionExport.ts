@@ -1,7 +1,6 @@
 import { BunFileSystem, BunPath } from "@effect/platform-bun"
-import type { PlatformError } from "effect"
+import type { Config, PlatformError } from "effect"
 import { Array, Context, DateTime, Effect, FileSystem, Layer, Match, Path, Schema } from "effect"
-import type { Config } from "effect"
 import { DevToolsSchema } from "effect/devtools"
 
 import { stateDirectory } from "@efftui/app/state-directory.ts"
