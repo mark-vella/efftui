@@ -17,6 +17,8 @@ import {
 import type { Scope } from "effect"
 import { Socket } from "effect/socket"
 
+import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
+
 export class InspectorConnectFailed extends Schema.TaggedError<
   InspectorConnectFailed,
   { readonly brand: unique symbol }
@@ -378,5 +380,5 @@ export class InspectorClient extends Context.Service<
 
       return InspectorClient.of({ connect })
     })
-  ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal))
+  ).pipe(Layer.provide(layerWebSocketConstructor))
 }

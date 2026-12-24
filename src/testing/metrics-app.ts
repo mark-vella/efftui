@@ -1,3 +1,4 @@
+import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
 import * as Projection from "@efftui/session/projection.ts"
 import {
   Array,
@@ -83,7 +84,7 @@ export const connectMetricsApp = Effect.fnUntraced(function* (
       ),
     send: send.pipe(Effect.orDie)
   }
-}, Effect.provide(Socket.layerWebSocketConstructorGlobal))
+}, Effect.provide(layerWebSocketConstructor))
 
 export type MetricsApp = Effect.Success<ReturnType<typeof connectMetricsApp>>
 

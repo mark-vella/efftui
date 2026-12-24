@@ -20,6 +20,7 @@ import { DevTools } from "effect/devtools"
 import type { DevToolsSchema } from "effect/devtools"
 import { Socket } from "effect/socket"
 
+import { layerWebSocketConstructor } from "./bun-websocket-client.ts"
 import { demo } from "@efftui/demo/program.ts"
 import * as BunWebSocketServer from "./bun-websocket-server.ts"
 import { DevToolsClients } from "./clients.ts"
@@ -75,7 +76,7 @@ const connectDemo = (port: number, name: string) =>
 const connectRaw = (port: number, query: string = "") =>
   Socket.makeWebSocket(`ws://localhost:${port}/${query}`).pipe(
     Effect.flatMap((socket) => socket.reader),
-    Effect.provide(Socket.layerWebSocketConstructorGlobal)
+    Effect.provide(layerWebSocketConstructor)
   )
 
 const clientsWhere = (predicate: Predicate.Predicate<ClientsView>) =>
