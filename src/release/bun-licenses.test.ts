@@ -224,7 +224,7 @@ describe("Bun runtime license materials", () => {
       ])
 
       expect(names(artistic)).toEqual(["domain-browser"])
-      expect(names(apsl)).toEqual(["cares-dnsinfo"])
+      expect(names(apsl)).toEqual(["bun-dnsinfo"])
       expect(names(Array.filter(copyleft, (component) => component.texts.length === 0))).toEqual([])
       expect(
         Array.filter(

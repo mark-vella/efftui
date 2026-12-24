@@ -35,7 +35,7 @@ script, and `--wizard` to build a command interactively. The agent commands (`ur
 
 ## From source
 
-Requires [Bun](https://bun.sh) 1.4.2.
+Requires [Bun](https://bun.sh) 1.5.0.
 
 ```sh
 bun install

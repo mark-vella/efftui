@@ -40,6 +40,7 @@ const licenses = Effect.gen(function* () {
 
 const treeOf = {
   dependency: (component) => `dependency/${component.name}`,
+  port: () => "bun",
   crate: (component) => `crate/${component.name}@${component.version}`,
   npm: (component) => `npm/${component.name}@${component.version}`,
   icu: () => "icu",

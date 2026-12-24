@@ -41,6 +41,7 @@ describe("Bun runtime third-party notices", () => {
 
       expect(Array.dedupe(Array.map(index.components, (component) => component.kind))).toEqual([
         "dependency",
+        "port",
         "crate",
         "npm",
         "icu",
@@ -62,7 +63,7 @@ describe("Bun runtime third-party notices", () => {
           (component) =>
             component.kind === "rust" ||
             Array.contains(
-              ["hashbrown 0.17.1", "libc 0.2.185", "rustc-demangle 0.1.28", "cfg-if 1.0.4"],
+              ["hashbrown 0.17.1", "libc 0.2.191", "rustc-demangle 0.1.28", "cfg-if 1.0.4"],
               `${component.name} ${component.version}`
             )
         )
@@ -91,10 +92,10 @@ describe("Bun runtime third-party notices", () => {
             ]
           },
           {
-            component: "crate libc 0.2.185",
+            component: "crate libc 0.2.191",
             license: "MIT OR Apache-2.0",
             targets: ["darwin-arm64", "linux-arm64", "linux-x64"],
-            files: ["third-party/crate/libc-0.2.185/LICENSE-APACHE", "third-party/crate/libc-0.2.185/LICENSE-MIT"]
+            files: ["third-party/crate/libc-0.2.191/LICENSE-APACHE", "third-party/crate/libc-0.2.191/LICENSE-MIT"]
           },
           {
             component: "crate rustc-demangle 0.1.28",
@@ -121,7 +122,7 @@ describe("Bun runtime third-party notices", () => {
             ]
           },
           {
-            component: "rust rust-std 9f36de775bc636c8e88c31a173c2bcb6995956a0",
+            component: "rust rust-std 5f4effd579500175af844241eb179e756190f1e7",
             license: "(MIT OR Apache-2.0) AND Unicode-3.0",
             targets: ["darwin-arm64", "linux-arm64", "linux-x64"],
             files: [

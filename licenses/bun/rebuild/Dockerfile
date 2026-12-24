@@ -1,10 +1,10 @@
-FROM ubuntu:24.04@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
-ARG LLVM_VERSION=21
+ARG LLVM_VERSION=23
 ARG CMAKE_VERSION=3.30.5
-ARG NODE_VERSION=24.3.0
+ARG NODE_VERSION=26.12.1
 ARG RUSTUP_VERSION=1.29.1
-ARG RUST_TOOLCHAIN=nightly-2026-07-20
+ARG RUST_TOOLCHAIN=nightly-2026-11-14
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -25,18 +25,18 @@ RUN case "$(uname -m)" in \
     && sh /tmp/cmake.sh --skip-license --prefix=/usr/local && rm /tmp/cmake.sh
 
 RUN case "$(uname -m)" in \
-      x86_64) arch=x64 sum=bbeb5fb8113b44fc30f5a5887dbc0ab66af8e56139f5f9fbe7c7a1aa056246dc ;; \
-      aarch64) arch=arm64 sum=371fc060d5dd4de565586c3cc70034956db67a8f3dae0f0e5724fa56147c472a ;; \
+      x86_64) arch=x64 sum=0fd1eb7770598f52a21995edf6ed35fc690400fa437c2386af329519e9143132 ;; \
+      aarch64) arch=arm64 sum=a6c01af459dd8972ab3fb08ee5da81244d26ba8c4944a62d5bbba8c597ae154f ;; \
     esac \
     && curl -fsSL -o /tmp/node.tar.gz "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${arch}.tar.gz" \
     && echo "${sum}  /tmp/node.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/node.tar.gz -C /usr/local --strip-components=1 && rm /tmp/node.tar.gz
 
 RUN case "$(uname -m)" in \
-      x86_64) asset=bun-linux-x64-baseline sum=c678040f14fe0440eb839d37cbd0ce4c051a32da72806ac97de6a6aab6bf728f ;; \
-      aarch64) asset=bun-linux-aarch64 sum=54328bbc2d9c8e0c9f892c544d66c57a83b84139e34909e5ee81758f1ac8fda7 ;; \
+      x86_64) asset=bun-linux-x64-baseline sum=95e57eecbe15d4570b0353bad0e9eee33656c8a4e533aee867781adbe2da701d ;; \
+      aarch64) asset=bun-linux-aarch64 sum=24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159 ;; \
     esac \
-    && curl -fsSL -o /tmp/bun.zip "https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/${asset}.zip" \
+    && curl -fsSL -o /tmp/bun.zip "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/${asset}.zip" \
     && echo "${sum}  /tmp/bun.zip" | sha256sum -c - \
     && unzip -q /tmp/bun.zip -d /tmp/bun && mv /tmp/bun/*/bun /usr/local/bin/bun && rm -rf /tmp/bun /tmp/bun.zip
 

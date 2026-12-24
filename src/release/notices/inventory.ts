@@ -539,11 +539,7 @@ export const inventory: ReadonlyArray<Package> = [
     license: "MIT",
     copyright: meta,
     source: "https://github.com/facebook/react",
-    accounts: [
-      "cjs/react-jsx-dev-runtime.development.js",
-      "cjs/react-jsx-runtime.development.js",
-      "cjs/react.development.js"
-    ]
+    accounts: ["cjs/react-jsx-runtime.production.js", "cjs/react.production.js"]
   }),
   npm({
     name: "react-devtools-core",
@@ -624,7 +620,7 @@ export const inventory: ReadonlyArray<Package> = [
     license: "MIT",
     copyright: meta,
     source: "https://github.com/facebook/react",
-    accounts: ["cjs/react-reconciler-constants.development.js", "cjs/react-reconciler.development.js"]
+    accounts: ["cjs/react-reconciler-constants.production.js", "cjs/react-reconciler.production.js"]
   }),
   npm({
     name: "scheduler",
@@ -632,7 +628,7 @@ export const inventory: ReadonlyArray<Package> = [
     license: "MIT",
     copyright: meta,
     source: "https://github.com/facebook/react",
-    accounts: ["cjs/scheduler.development.js"]
+    accounts: ["cjs/scheduler.production.js"]
   }),
   npm({
     name: "web-tree-sitter",

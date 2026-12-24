@@ -24,8 +24,6 @@ export const permissiveLicences: Record.ReadonlyRecord<string, string> = {
   "Unicode-DFS-2016": "Bronze",
   Unlicense: "Bronze",
   Zlib: "Bronze",
-  "libpng-2.0": "Bronze",
-  FSFAP: "Lead",
   IJG: "Lead",
   blessing: "Lead"
 }
@@ -35,7 +33,6 @@ export const permissiveLicences: Record.ReadonlyRecord<string, string> = {
  * name in the SPDX License List (license-list-data v3.29.0).
  */
 export const licenceExceptions: Record.ReadonlyRecord<string, string> = {
-  "Autoconf-exception-3.0": "Autoconf exception 3.0",
   "GCC-exception-2.0": "GCC Runtime Library exception 2.0",
   "GCC-exception-3.1": "GCC Runtime Library exception 3.1",
   "LLVM-exception": "LLVM Exception"

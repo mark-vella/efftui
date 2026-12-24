@@ -1,35 +1,35 @@
 {
   "bun": {
-    "version": "1.4.2",
-    "tag": "bun-v1.4.2",
-    "commit": "744846f844374847c902b5e7fd59b4342a51ef99",
-    "revision": "1.4.2+744846f84",
+    "version": "1.5.0",
+    "tag": "bun-v1.5.0",
+    "commit": "9749a871ac9f4fec0bc51eea60116890314e5e37",
+    "revision": "1.5.0+9749a871a",
     "repository": "https://github.com/oven-sh/bun"
   },
   "executables": [
     {
       "target": "darwin-arm64",
       "bunTarget": "bun-darwin-arm64",
-      "npm": "@oven/bun-darwin-aarch64@1.4.2",
-      "release": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/bun-darwin-aarch64.zip",
-      "releaseSha256": "90987a3a16d7db556d886ac3d551e7b6d3edf0a1cf43acaed622e8676be1d12f",
-      "sha256": "35d20dd0263e5c950194434b925454fdfa9ba6e4467da960410fa05b08a7a5b5"
+      "npm": "@oven/bun-darwin-aarch64@1.5.0",
+      "release": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-aarch64.zip",
+      "releaseSha256": "f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67",
+      "sha256": "1a41a4c12c8d5ea97ae760da50fdd914a8c912214ac12581026530f75f3a3a00"
     },
     {
       "target": "linux-arm64",
       "bunTarget": "bun-linux-arm64",
-      "npm": "@oven/bun-linux-aarch64@1.4.2",
-      "release": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/bun-linux-aarch64.zip",
-      "releaseSha256": "54328bbc2d9c8e0c9f892c544d66c57a83b84139e34909e5ee81758f1ac8fda7",
-      "sha256": "616f267a34278ff5ac282df37ffdfba1d7141f4f6926bca99af2cd6ef3ad32b1"
+      "npm": "@oven/bun-linux-aarch64@1.5.0",
+      "release": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64.zip",
+      "releaseSha256": "24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159",
+      "sha256": "7f88e16aa5cf5a683d25b6896d10f1c9bd3d3c060055f668c309904da4d04a29"
     },
     {
       "target": "linux-x64",
       "bunTarget": "bun-linux-x64-baseline",
-      "npm": "@oven/bun-linux-x64-baseline@1.4.2",
-      "release": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/bun-linux-x64-baseline.zip",
-      "releaseSha256": "c678040f14fe0440eb839d37cbd0ce4c051a32da72806ac97de6a6aab6bf728f",
-      "sha256": "a83d263767d839e4d2649ca8e35d07159c7afc99afdc96d731ced29e056dda0c"
+      "npm": "@oven/bun-linux-x64-baseline@1.5.0",
+      "release": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64-baseline.zip",
+      "releaseSha256": "95e57eecbe15d4570b0353bad0e9eee33656c8a4e533aee867781adbe2da701d",
+      "sha256": "323303f7f3d43ff465f76d452a6a3a4a95c1493f76a4441b3f819f9a4e197f63"
     }
   ],
   "components": [
@@ -45,7 +45,7 @@
       "source": {
         "kind": "git",
         "repository": "https://github.com/oven-sh/bun",
-        "commit": "744846f844374847c902b5e7fd59b4342a51ef99"
+        "commit": "9749a871ac9f4fec0bc51eea60116890314e5e37"
       },
       "pinnedBy": "package.json packageManager",
       "patches": [],
@@ -65,7 +65,7 @@
       "source": {
         "kind": "git",
         "repository": "https://github.com/oven-sh/bun",
-        "commit": "744846f844374847c902b5e7fd59b4342a51ef99"
+        "commit": "9749a871ac9f4fec0bc51eea60116890314e5e37"
       },
       "pinnedBy": "package.json packageManager",
       "patches": [],
@@ -86,7 +86,7 @@
       "source": {
         "kind": "git",
         "repository": "https://github.com/oven-sh/WebKit",
-        "commit": "2e2aa2290fac856d6f451ceacb58f7f5b44dd057"
+        "commit": "98ba5155977261a0fdb17431816ab17b7fff031b"
       },
       "pinnedBy": "scripts/build/deps/webkit.ts",
       "patches": [],
@@ -95,7 +95,7 @@
         "texts/webkit/WebCore/LICENSE-APPLE",
         "texts/webkit/WebCore/LICENSE-LGPL-2.1",
         "texts/webkit/WTF/LICENSE-LLVM.txt",
-        "texts/webkit/WTF/LICENSE-dragonbox.txt",
+        "texts/webkit/WTF/LICENSE-zmij.txt",
         "texts/webkit/WTF/LICENSE-libc++.txt",
         "texts/webkit/WTF/LICENSE-simde.txt",
         "texts/mpl-2.0/LICENSE"
@@ -103,17 +103,18 @@
     },
     {
       "name": "icu",
-      "description": "ICU 78.3, built into the Linux WebKit libraries",
+      "description": "ICU 79.1: its data, linked into the Linux executables with WebKit's libraries, and the ICU4C code that Bun's src/icu derives from",
       "licenses": [
         "Unicode-3.0"
       ],
       "source": {
         "kind": "archive",
-        "url": "https://github.com/unicode-org/icu/releases/download/release-78.3/icu4c-78.3-sources.tgz",
-        "sha256": "3a2e7a47604ba702f345878308e6fefeca612ee895cf4a5f222e7955fabfe0c0"
+        "url": "https://github.com/unicode-org/icu/releases/download/release-79.1/icu4c-79.1-sources.tgz",
+        "sha256": "06fa63ecb521048f8082f12ad988f6b678d90cbd88aafce24cbc94902b191d99"
       },
-      "pinnedBy": "WebKit Dockerfile",
+      "pinnedBy": "WebKit icu/source.json",
       "patches": [
+        "WebKit icu/decnum-allocation-failure.patch",
         "WebKit icu/udata-decompress-hook.patch"
       ],
       "texts": []
@@ -132,7 +133,9 @@
       },
       "pinnedBy": "scripts/build/deps/tinycc.ts",
       "patches": [
-        "patches/tinycc/tcc.h.patch"
+        "patches/tinycc/tcc.h.patch",
+        "patches/tinycc/check-getcwd.patch",
+        "patches/tinycc/xcselect-path.patch"
       ],
       "texts": [
         "texts/tinycc/COPYING"
@@ -171,7 +174,7 @@
       "source": {
         "kind": "git",
         "repository": "https://github.com/oven-sh/bun",
-        "commit": "744846f844374847c902b5e7fd59b4342a51ef99"
+        "commit": "9749a871ac9f4fec0bc51eea60116890314e5e37"
       },
       "pinnedBy": "package.json packageManager",
       "patches": [],
@@ -265,7 +268,7 @@
       "source": {
         "kind": "git",
         "repository": "https://github.com/oven-sh/bun",
-        "commit": "744846f844374847c902b5e7fd59b4342a51ef99"
+        "commit": "9749a871ac9f4fec0bc51eea60116890314e5e37"
       },
       "pinnedBy": "package.json packageManager",
       "patches": [],
@@ -307,7 +310,7 @@
         "url": "https://ftp.gnu.org/gnu/gcc/gcc-13.1.0/gcc-13.1.0.tar.xz",
         "sha256": "61d684f0aa5e76ac6585ad8898a2427aade8979ed5e7f85492286c4dfc13ee86"
       },
-      "pinnedBy": "scripts/build/flags.ts (-static-libstdc++ -static-libgcc) and scripts/bootstrap.sh (oven-sh/WebKit release gcc-13-focal-debs)",
+      "pinnedBy": "scripts/build/flags.ts (-static-libstdc++ -static-libgcc) and scripts/build/ci-images/spec.ts (oven-sh/WebKit release gcc-13-focal-debs)",
       "patches": [
         "Ubuntu's gcc-13 13.1.0-8ubuntu1~20.04.2 packaging and patches (buildSources gcc-13-ubuntu)"
       ],
@@ -332,7 +335,7 @@
         "url": "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/glibc/2.31-0ubuntu9.18/glibc_2.31.orig.tar.xz",
         "sha256": "2b22c7b04a36747d6c74796a73193a6f8856bfd1efc551b5db96baefa053fe5e"
       },
-      "pinnedBy": "scripts/bootstrap.sh install_linux_glibc_sysroot (libc6-dev from Ubuntu focal-updates, 2.31-0ubuntu9.18 from 2025-05-28 until after the Bun commit)",
+      "pinnedBy": "scripts/build/ci-images/spec.ts (libc6-dev 2.31-0ubuntu9.18 from Ubuntu focal-updates, by sha256)",
       "patches": [
         "Ubuntu's glibc 2.31-0ubuntu9.18 packaging and patches (buildSources glibc-ubuntu)"
       ],
@@ -341,9 +344,9 @@
       ]
     },
     {
-      "name": "cares-dnsinfo",
-      "description": "Apple's dnsinfo.h from configd-453.19, with the four edits listed in c-ares' src/lib/thirdparty/apple/README.md, at src/lib/thirdparty/apple/dnsinfo.h in c-ares. src/lib/ares_sysconfig_mac.c includes it under __APPLE__, so it is compiled into the darwin-arm64 executable only. It declares the types, macros and prototypes of configd's dns_configuration_copy, dns_configuration_free and dns_configuration_notify_key, which c-ares looks up with dlsym at run time; it defines no function or data",
-      "notice": "Apple's `dnsinfo.h` in c-ares, compiled into the darwin-arm64 executable",
+      "name": "bun-dnsinfo",
+      "description": "Rust declarations in Bun's src/dns/os/macos.rs of dns_resolver_t and the start of dns_config_t, which the file says it takes from dnsinfo.h of Apple's configd. Compiled into the darwin-arm64 executable only. The file declares the two structures, two reachability flags and the signatures of dns_configuration_copy and dns_configuration_free, which it looks up at run time; it copies no function or data of Apple's",
+      "notice": "Declarations from Apple's `dnsinfo.h` in Bun's `src/dns/os/macos.rs`, compiled into the darwin-arm64 executable",
       "licenses": [
         "APSL-2.0"
       ],
@@ -352,10 +355,10 @@
       ],
       "source": {
         "kind": "git",
-        "repository": "https://github.com/c-ares/c-ares",
-        "commit": "c7a3138dcfe3bb0eaaf10c0c24c36dc66dc790ab"
+        "repository": "https://github.com/oven-sh/bun",
+        "commit": "9749a871ac9f4fec0bc51eea60116890314e5e37"
       },
-      "pinnedBy": "scripts/build/deps/cares.ts",
+      "pinnedBy": "package.json packageManager",
       "patches": [],
       "texts": [
         "texts/apsl-2.0/APSL-2.0.txt"
@@ -368,36 +371,9 @@
       "source": {
         "kind": "git",
         "repository": "https://github.com/oven-sh/boringssl",
-        "commit": "41bf9b59c2ebf277a7aa427e1ecad5cc80dd4d4f"
+        "commit": "3b0ec9f1c48faf732ff266a876053a503da3cb2d"
       },
       "pinnedBy": "scripts/build/deps/boringssl.ts"
-    },
-    {
-      "name": "brotli",
-      "source": {
-        "kind": "git",
-        "repository": "https://github.com/google/brotli",
-        "commit": "ed738e842d2fbdf2d6459e39267a633c4a9b2f5d"
-      },
-      "pinnedBy": "scripts/build/deps/brotli.ts (tag v1.1.0)"
-    },
-    {
-      "name": "cares",
-      "source": {
-        "kind": "git",
-        "repository": "https://github.com/c-ares/c-ares",
-        "commit": "c7a3138dcfe3bb0eaaf10c0c24c36dc66dc790ab"
-      },
-      "pinnedBy": "scripts/build/deps/cares.ts"
-    },
-    {
-      "name": "hdrhistogram",
-      "source": {
-        "kind": "git",
-        "repository": "https://github.com/HdrHistogram/HdrHistogram_c",
-        "commit": "be60a9987ee48d0abf0d7b6a175bad8d6c1585d1"
-      },
-      "pinnedBy": "scripts/build/deps/hdrhistogram.ts"
     },
     {
       "name": "highway",
@@ -409,51 +385,6 @@
       "pinnedBy": "scripts/build/deps/highway.ts"
     },
     {
-      "name": "libarchive",
-      "source": {
-        "kind": "git",
-        "repository": "https://github.com/libarchive/libarchive",
-        "commit": "ded82291ab41d5e355831b96b0e1ff49e24d8939"
-      },
-      "pinnedBy": "scripts/build/deps/libarchive.ts"
-    },
-    {
-      "name": "libdeflate",
-      "source": {
-        "kind": "git",
-        "repository": "https://github.com/ebiggers/libdeflate",
-        "commit": "c8c56a20f8f621e6a966b716b31f1dedab6a41e3"
-      },
-      "pinnedBy": "scripts/build/deps/libdeflate.ts"
-    },
-    {
-      "name": "libjpeg-turbo",
-      "source": {
-        "kind": "git",
-        "repository": "https://github.com/libjpeg-turbo/libjpeg-turbo",
-        "commit": "e352b02f794f701407b39af08576035ba3360d60"
-      },
-      "pinnedBy": "scripts/build/deps/libjpeg-turbo.ts"
-    },
-    {
-      "name": "libspng",
-      "source": {
-        "kind": "git",
-        "repository": "https://github.com/randy408/libspng",
-        "commit": "fb768002d4288590083a476af628e51c3f1d47cd"
-      },
-      "pinnedBy": "scripts/build/deps/libspng.ts"
-    },
-    {
-      "name": "libwebp",
-      "source": {
-        "kind": "git",
-        "repository": "https://github.com/webmproject/libwebp",
-        "commit": "b7e29b9d75bd31422b00c2a446d49d7af06c328d"
-      },
-      "pinnedBy": "scripts/build/deps/libwebp.ts (annotated tag v1.6.0, commit 4fa21912338357f89e4fd51cf2368325b59e9bd9)"
-    },
-    {
       "name": "lolhtml",
       "source": {
         "kind": "git",
@@ -463,20 +394,11 @@
       "pinnedBy": "scripts/build/deps/lolhtml.ts"
     },
     {
-      "name": "lshpack",
-      "source": {
-        "kind": "git",
-        "repository": "https://github.com/litespeedtech/ls-hpack",
-        "commit": "8905c024b6d052f083a3d11d0a169b3c2735c8a1"
-      },
-      "pinnedBy": "scripts/build/deps/lshpack.ts"
-    },
-    {
       "name": "lsqpack",
       "source": {
         "kind": "git",
         "repository": "https://github.com/litespeedtech/ls-qpack",
-        "commit": "1e9c5b8e59f8161c54f168a570c8bfdc59ded0c3"
+        "commit": "91567706c41c0d97ab8dc576873ecd472d7869fa"
       },
       "pinnedBy": "scripts/build/deps/lsqpack.ts"
     },
@@ -485,27 +407,9 @@
       "source": {
         "kind": "git",
         "repository": "https://github.com/litespeedtech/lsquic",
-        "commit": "3181911301b1aa4f54c1ed690901abc674ee08fb"
+        "commit": "f52c00172e04f9b889ab9e28d21e5d1805133cfb"
       },
       "pinnedBy": "scripts/build/deps/lsquic.ts"
-    },
-    {
-      "name": "mimalloc",
-      "source": {
-        "kind": "git",
-        "repository": "https://github.com/oven-sh/mimalloc",
-        "commit": "6a64e1ba7f5b2130d4efccb67ec87fd0003f0f6a"
-      },
-      "pinnedBy": "scripts/build/deps/mimalloc.ts"
-    },
-    {
-      "name": "picohttpparser",
-      "source": {
-        "kind": "git",
-        "repository": "https://github.com/h2o/picohttpparser",
-        "commit": "066d2b1e9ab820703db0837a7255d92d30f0c9f5"
-      },
-      "pinnedBy": "scripts/build/deps/picohttpparser.ts"
     },
     {
       "name": "rust-argon2",
@@ -517,29 +421,11 @@
       "pinnedBy": "scripts/build/deps/rust-argon2.ts"
     },
     {
-      "name": "zlib",
-      "source": {
-        "kind": "git",
-        "repository": "https://github.com/zlib-ng/zlib-ng",
-        "commit": "12731092979c6d07f42da27da673a9f6c7b13586"
-      },
-      "pinnedBy": "scripts/build/deps/zlib.ts"
-    },
-    {
-      "name": "zstd",
-      "source": {
-        "kind": "git",
-        "repository": "https://github.com/facebook/zstd",
-        "commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99"
-      },
-      "pinnedBy": "scripts/build/deps/zstd.ts"
-    },
-    {
       "name": "nodejs-headers",
       "source": {
         "kind": "archive",
-        "url": "https://nodejs.org/dist/v26.3.0/node-v26.3.0-headers.tar.gz",
-        "sha256": "fca113c5d5add8bfb1aa31129a24acb8d49aa69ab3c22a2cc569aec88960526d"
+        "url": "https://nodejs.org/dist/v26.12.1/node-v26.12.1-headers.tar.gz",
+        "sha256": "a983cdcea96e85d137b9b807cc776bb5564fc9e3e1c9185d59bbfaa781efd08f"
       },
       "pinnedBy": "scripts/build/deps/nodejs-headers.ts"
     },
@@ -550,7 +436,7 @@
         "url": "https://launchpad.net/~ubuntu-toolchain-r/+archive/ubuntu/test/+sourcefiles/gcc-13/13.1.0-8ubuntu1~20.04.2/gcc-13_13.1.0-8ubuntu1~20.04.2.debian.tar.xz",
         "sha256": "d165b3587300b0ff1d70ec325f5d5fa5f5e25d470c0926e723556183dd9317a9"
       },
-      "pinnedBy": "scripts/bootstrap.sh install_linux_glibc_sysroot (the gcc-13 13.1.0-8ubuntu1~20.04.2 packages in oven-sh/WebKit's gcc-13-focal-debs release)"
+      "pinnedBy": "scripts/build/ci-images/spec.ts (the gcc-13 13.1.0-8ubuntu1~20.04.2 packages in oven-sh/WebKit's gcc-13-focal-debs release)"
     },
     {
       "name": "glibc-ubuntu",
@@ -559,53 +445,53 @@
         "url": "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/glibc/2.31-0ubuntu9.18/glibc_2.31-0ubuntu9.18.debian.tar.xz",
         "sha256": "958d60a6e4f212f6438862b2ac2a4c45eca75891b5dc1894f62053cc775d2ea3"
       },
-      "pinnedBy": "scripts/bootstrap.sh install_linux_glibc_sysroot (the libc6-dev 2.31-0ubuntu9.18 package from Ubuntu focal-updates)"
+      "pinnedBy": "scripts/build/ci-images/spec.ts (the libc6-dev 2.31-0ubuntu9.18 package from Ubuntu focal-updates)"
     }
   ],
   "texts": [
     {
       "path": "texts/bun/LICENSE.md",
-      "url": "https://raw.githubusercontent.com/oven-sh/bun/744846f844374847c902b5e7fd59b4342a51ef99/LICENSE.md",
-      "sha256": "b9caf52728691b4057e371232c221a132883198be2f3d2ddf92c90404c984b1a"
+      "url": "https://raw.githubusercontent.com/oven-sh/bun/9749a871ac9f4fec0bc51eea60116890314e5e37/LICENSE.md",
+      "sha256": "16f24303cf09bbea532339982d76693e126fc8baa86238279419fa86926eb1ff"
     },
     {
       "path": "texts/webkit/JavaScriptCore/COPYING.LIB",
-      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/JavaScriptCore/COPYING.LIB",
+      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/98ba5155977261a0fdb17431816ab17b7fff031b/Source/JavaScriptCore/COPYING.LIB",
       "sha256": "5094ecb9c9dcd0eadc34f3c11511d9b5535063032bc150164ecd1a5d5a445547"
     },
     {
       "path": "texts/webkit/WebCore/LICENSE-LGPL-2",
-      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/WebCore/LICENSE-LGPL-2",
+      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/98ba5155977261a0fdb17431816ab17b7fff031b/Source/WebCore/LICENSE-LGPL-2",
       "sha256": "7555fa34bc131a75ca56d65c40cc1ea8f9515d23e353d4c15d58573a042f7805"
     },
     {
       "path": "texts/webkit/WebCore/LICENSE-LGPL-2.1",
-      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/WebCore/LICENSE-LGPL-2.1",
+      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/98ba5155977261a0fdb17431816ab17b7fff031b/Source/WebCore/LICENSE-LGPL-2.1",
       "sha256": "f2b3bd09663381deb99721109d22b47af1213bb43007a8b56a06c6375c8050ce"
     },
     {
       "path": "texts/webkit/WebCore/LICENSE-APPLE",
-      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/WebCore/LICENSE-APPLE",
+      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/98ba5155977261a0fdb17431816ab17b7fff031b/Source/WebCore/LICENSE-APPLE",
       "sha256": "0b5d3a7cc325942567373b0ecd757d07c132e0ebd7c97bfc63f7e1a76094edb4"
     },
     {
       "path": "texts/webkit/WTF/LICENSE-LLVM.txt",
-      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/WTF/LICENSE-LLVM.txt",
+      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/98ba5155977261a0fdb17431816ab17b7fff031b/Source/WTF/LICENSE-LLVM.txt",
       "sha256": "f72b120d1385408e9e380acc020756eb6ba1b461d66c328ea67327ba08d7dcfd"
     },
     {
-      "path": "texts/webkit/WTF/LICENSE-dragonbox.txt",
-      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/WTF/LICENSE-dragonbox.txt",
-      "sha256": "9bb1036ef8dcb42c59e2a23c9e465f43e75003e06898faf0edd18de662f3ecb8"
+      "path": "texts/webkit/WTF/LICENSE-zmij.txt",
+      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/98ba5155977261a0fdb17431816ab17b7fff031b/Source/WTF/LICENSE-zmij.txt",
+      "sha256": "a69b36adb8d116376bcd580772fa45f08fffecc17833cb9822532f4e4f5ec372"
     },
     {
       "path": "texts/webkit/WTF/LICENSE-libc++.txt",
-      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/WTF/LICENSE-libc++.txt",
+      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/98ba5155977261a0fdb17431816ab17b7fff031b/Source/WTF/LICENSE-libc++.txt",
       "sha256": "c1938c0e9e90639d1e8f5a7f6bebaab83a3642e0ee44295a4c69934686d0bda8"
     },
     {
       "path": "texts/webkit/WTF/LICENSE-simde.txt",
-      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/WTF/LICENSE-simde.txt",
+      "url": "https://raw.githubusercontent.com/oven-sh/WebKit/98ba5155977261a0fdb17431816ab17b7fff031b/Source/WTF/LICENSE-simde.txt",
       "sha256": "75ce0a8c5a7bff42fbd6f8f3b469b518132132c4f4948fb8d02b1ccb5d0df9d8"
     },
     {

@@ -2,12 +2,12 @@
 
 The `efftui` executable is a Bun executable with efftui's JavaScript bundle appended. Relinking means building that
 bundle again and appending it to a Bun executable you choose: an official one, a different version, or one you built
-from a modified JavaScriptCore. Procedure A does the relink. Procedure B rebuilds Bun 1.4.2 with a modified WebKit and
-then uses A.
+from a modified JavaScriptCore. Procedure A does the relink. Procedure B rebuilds Bun 1.5.0 with a modified WebKit and
+then uses A. Procedure A was tested with Bun 1.5.0. Procedure B was last run in full with Bun 1.4.2.
 
 ## A. Put efftui on any Bun executable
 
-You need `git`, Bun 1.4.2 to run the compiler, and the Bun executable to build onto. It must suit the machine that will
+You need `git`, Bun 1.5.0 to run the compiler, and the Bun executable to build onto. It must suit the machine that will
 run the result (operating system, CPU and C library).
 
 ```sh
@@ -29,17 +29,21 @@ the same version as the compiler).
 
 ### Tested
 
-On 2026-10-17, on an x86_64 Arch Linux host, from a clone of the efftui source at `f8ae004` (no release tag existed
-yet), with `HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` pointed at a throwaway directory and Bun 1.4.2 as the
-compiler:
+On 2026-12-24, on an x86_64 Arch Linux host, from a checkout of the efftui source that moved to Bun 1.5.0 (no release
+tag existed yet), with `HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` pointed at a throwaway directory and Bun 1.5.0 as
+the compiler:
 
 | Base executable | `BUN_BE_BUN=1 efftui --revision` | `--version`, `doctor` | Note |
 | --- | --- | --- | --- |
-| Official `bun-linux-x64-baseline` 1.4.2 | `1.4.2+744846f84` | pass | `.text` section byte-identical to the official executable's (sha256 `b675f2df...`) |
-| Bun 1.4.3 (the host's installed `bun`) | `1.4.3+c6da4a4d3` | pass | the substituted runtime is the one that runs |
-| Bun 1.4.2 rebuilt by procedure B | `1.4.2-canary.1+744846f84` | pass, inside the toolchain image | see procedure B |
+| Official `bun-linux-x64-baseline` 1.5.0 | `1.5.0+9749a871a` | pass | `.text` section byte-identical to the official executable's (sha256 `92f05cdb...`) |
+| Bun 1.4.4 | `1.4.4+38afee6c8` | pass | the substituted runtime is the one that runs |
+| Bun 1.4.3 | `1.4.3+c6da4a4d3` | pass | the same |
+| Bun 1.4.2 | `1.4.2+744846f84` | pass | the same |
 
-## B. Rebuild Bun 1.4.2 with a modified WebKit, then relink
+On 2026-10-17, with Bun 1.4.2 as the compiler, a Bun 1.4.2 rebuilt by procedure B (`1.4.2-canary.1+744846f84`) also
+passed, inside the toolchain image.
+
+## B. Rebuild Bun 1.5.0 with a modified WebKit, then relink
 
 You need an x86_64 Linux host with Docker, `git`, about 13 GB of free disk, and enough memory for a C++ build (the
 tested run allowed 24 GB). `rebuild/build.sh` takes two directories, for the Bun and WebKit checkouts, and any number
@@ -51,14 +55,14 @@ rebuild/build.sh ~/src/bun ~/src/WebKit my-change.patch
 
 It:
 
-1. Clones or reuses each checkout and checks out the pinned commits (Bun `744846f8`, WebKit `2e2aa229`), refusing to
+1. Clones or reuses each checkout and checks out the pinned commits (Bun `9749a871`, WebKit `98ba5155`), refusing to
    continue if `HEAD` is anything else.
 2. Applies each patch to the WebKit checkout, skipping a patch that is already applied. Edits you made in the WebKit
    checkout yourself are kept.
-3. Builds the toolchain image `efftui-bun-rebuild:1.4.2` from `rebuild/Dockerfile` if it does not exist: Ubuntu 24.04
-   pinned by digest; LLVM 21 from apt.llvm.org; CMake 3.30.5, Node 24.3.0, Bun 1.4.2 and rustup 1.29.1, each checked
-   against its published sha256; Rust `nightly-2026-07-20`. LLVM is the one input not pinned to an exact build; the
-   tested images resolved 21.1.8 (`1:21.1.8~++20251221032922+2078da43e25a-1~exp1~20251221153059.70`).
+3. Builds the toolchain image `efftui-bun-rebuild:1.5.0` from `rebuild/Dockerfile` if it does not exist: Ubuntu 24.04
+   pinned by digest; LLVM 23 from apt.llvm.org; CMake 3.30.5, Node 26.12.1, Bun 1.5.0 and rustup 1.29.1, each checked
+   against its published sha256; Rust `nightly-2026-11-14`. LLVM is the one input not pinned to an exact build; the
+   image built on 2026-12-24 resolved 23.1.8 (`1:23.1.8~++20261215074230+8bd1f7f0e771-1~exp1~20261215074251.108`).
 4. Runs Bun's own local-WebKit build in the image: `bun sync-webkit-source`, `bun install --frozen-lockfile` and
    `bun run build:release:local`, then prints the new runtime's revision. Files the container wrote are handed back to
    your user.
@@ -79,16 +83,19 @@ BUN_BE_BUN=1 ./efftui-relinked -e 'console.log(String(Object))'
 
 Bun's local-WebKit build on Linux links the build system's ICU shared libraries instead of bundling ICU. The rebuilt
 runtime therefore needs Ubuntu 24.04's ICU 74 (`libicuuc.so.74`, `libicui18n.so.74`, `libicudata.so.74`) at run time.
-The official executables link ICU 78.3 statically and need no ICU on the host. Run the relinked efftui inside the
+The official executables carry ICU 79.1's data and Bun's own port of its code, and need no ICU on the host. Run the relinked efftui inside the
 toolchain image:
 
 ```sh
-docker run --rm -v "$PWD/efftui-relinked:/usr/local/bin/efftui:ro" efftui-bun-rebuild:1.4.2 efftui doctor
+docker run --rm -v "$PWD/efftui-relinked:/usr/local/bin/efftui:ro" efftui-bun-rebuild:1.5.0 efftui doctor
 ```
 
 or on a host that provides the same ICU 74 libraries, such as Ubuntu 24.04 with `libicu74` installed.
 
 ### Tested
+
+With Bun 1.5.0, only the toolchain image has been built (on 2026-12-24, x86_64). The rebuild itself has not been run at
+the 1.5.0 pins. These results are for Bun 1.4.2.
 
 On 2026-10-17, on an x86_64 Arch Linux host (16 cores, 30 GB RAM), with the committed files, starting from empty
 checkout directories and a toolchain image built with `docker build --no-cache` (2 min 29 s):
@@ -112,6 +119,8 @@ versions, the same `cmake`, `node` and `bun` binaries by sha256, and the same ru
 
 ### Not tested
 
+- `rebuild/build.sh` at the Bun 1.5.0 pins. `rebuild/jsc-marker.patch` applies to WebKit's source there (`patch --dry-run`),
+  but nothing was compiled.
 - linux-arm64. The Dockerfile has an arm64 branch, but no build has run on arm64.
 - darwin-arm64. There is no recipe; Bun's macOS build needs Xcode and links the system ICU.
 - An LTO build. Official Linux releases use the LTO WebKit build; `build:release:local` builds without LTO, so the

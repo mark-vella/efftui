@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Writes the sources Bun 1.4.2's build fetches for efftui's targets, verified, into one directory. Never uploads.
+# Writes the sources Bun 1.5.0's build fetches for efftui's targets, verified, into one directory. Never uploads.
 set -euo pipefail
 export LC_ALL=C
 
@@ -48,42 +48,28 @@ tag_is() {
   [ "$(git ls-remote "$1" "refs/tags/$2" | cut -f1)" = "$3" ] || fail "$1 tag $2 is not $3"
 }
 
-bun_commit=744846f844374847c902b5e7fd59b4342a51ef99
-tag_is https://github.com/oven-sh/bun.git bun-v1.4.2 "$bun_commit"
-tag_is https://github.com/google/brotli.git v1.1.0 ed738e842d2fbdf2d6459e39267a633c4a9b2f5d
+bun_commit=9749a871ac9f4fec0bc51eea60116890314e5e37
+tag_is https://github.com/oven-sh/bun.git bun-v1.5.0 "$bun_commit"
 
 while read -r name repository commit <&3; do
   git_source "$name" "$repository" "$commit"
 done 3<<'GIT'
-bun https://github.com/oven-sh/bun.git 744846f844374847c902b5e7fd59b4342a51ef99
-WebKit https://github.com/oven-sh/WebKit.git 2e2aa2290fac856d6f451ceacb58f7f5b44dd057
+bun https://github.com/oven-sh/bun.git 9749a871ac9f4fec0bc51eea60116890314e5e37
+WebKit https://github.com/oven-sh/WebKit.git 98ba5155977261a0fdb17431816ab17b7fff031b
 tinycc https://github.com/oven-sh/tinycc.git 05f0fafaa3be31e31d7b4b5c17dc60f62c991171
-boringssl https://github.com/oven-sh/boringssl.git 41bf9b59c2ebf277a7aa427e1ecad5cc80dd4d4f
-brotli https://github.com/google/brotli.git ed738e842d2fbdf2d6459e39267a633c4a9b2f5d
-cares https://github.com/c-ares/c-ares.git c7a3138dcfe3bb0eaaf10c0c24c36dc66dc790ab
-hdrhistogram https://github.com/HdrHistogram/HdrHistogram_c.git be60a9987ee48d0abf0d7b6a175bad8d6c1585d1
+boringssl https://github.com/oven-sh/boringssl.git 3b0ec9f1c48faf732ff266a876053a503da3cb2d
 highway https://github.com/google/highway.git 2607d3b5b0113992fe84d3848859eae13b3b52c1
-libarchive https://github.com/libarchive/libarchive.git ded82291ab41d5e355831b96b0e1ff49e24d8939
-libdeflate https://github.com/ebiggers/libdeflate.git c8c56a20f8f621e6a966b716b31f1dedab6a41e3
-libjpeg-turbo https://github.com/libjpeg-turbo/libjpeg-turbo.git e352b02f794f701407b39af08576035ba3360d60
-libspng https://github.com/randy408/libspng.git fb768002d4288590083a476af628e51c3f1d47cd
-libwebp https://github.com/webmproject/libwebp.git b7e29b9d75bd31422b00c2a446d49d7af06c328d
 lolhtml https://github.com/oven-sh/lol-html.git 725ce499aa9b71e38b7a2d0a9fbb6d7294a4079e
-lshpack https://github.com/litespeedtech/ls-hpack.git 8905c024b6d052f083a3d11d0a169b3c2735c8a1
-lsqpack https://github.com/litespeedtech/ls-qpack.git 1e9c5b8e59f8161c54f168a570c8bfdc59ded0c3
-lsquic https://github.com/litespeedtech/lsquic.git 3181911301b1aa4f54c1ed690901abc674ee08fb
-mimalloc https://github.com/oven-sh/mimalloc.git 6a64e1ba7f5b2130d4efccb67ec87fd0003f0f6a
-picohttpparser https://github.com/h2o/picohttpparser.git 066d2b1e9ab820703db0837a7255d92d30f0c9f5
+lsqpack https://github.com/litespeedtech/ls-qpack.git 91567706c41c0d97ab8dc576873ecd472d7869fa
+lsquic https://github.com/litespeedtech/lsquic.git f52c00172e04f9b889ab9e28d21e5d1805133cfb
 rust-argon2 https://github.com/sru-systems/rust-argon2.git ed81866f163f0c7026aa6fd8388adf37242eb32a
-zlib https://github.com/zlib-ng/zlib-ng.git 12731092979c6d07f42da27da673a9f6c7b13586
-zstd https://github.com/facebook/zstd.git f8745da6ff1ad1e7bab384bd1f9d742439278e99
 GIT
 
 while read -r file url sum <&3; do
   url_source "$file" "$url" "$sum"
 done 3<<'ARCHIVES'
-icu4c-78.3-sources.tgz https://github.com/unicode-org/icu/releases/download/release-78.3/icu4c-78.3-sources.tgz 3a2e7a47604ba702f345878308e6fefeca612ee895cf4a5f222e7955fabfe0c0
-node-v26.3.0-headers.tar.gz https://nodejs.org/dist/v26.3.0/node-v26.3.0-headers.tar.gz fca113c5d5add8bfb1aa31129a24acb8d49aa69ab3c22a2cc569aec88960526d
+icu4c-79.1-sources.tgz https://github.com/unicode-org/icu/releases/download/release-79.1/icu4c-79.1-sources.tgz 06fa63ecb521048f8082f12ad988f6b678d90cbd88aafce24cbc94902b191d99
+node-v26.12.1-headers.tar.gz https://nodejs.org/dist/v26.12.1/node-v26.12.1-headers.tar.gz a983cdcea96e85d137b9b807cc776bb5564fc9e3e1c9185d59bbfaa781efd08f
 domain-browser-4.23.0.tgz https://registry.npmjs.org/domain-browser/-/domain-browser-4.23.0.tgz 7120ea4ac2e85039a17cb45f5987ee5b6741efc59853644de9c729a6138e0cf0
 gcc-13.1.0.tar.xz https://ftp.gnu.org/gnu/gcc/gcc-13.1.0/gcc-13.1.0.tar.xz 61d684f0aa5e76ac6585ad8898a2427aade8979ed5e7f85492286c4dfc13ee86
 gcc-13_13.1.0-8ubuntu1~20.04.2.debian.tar.xz https://launchpad.net/~ubuntu-toolchain-r/+archive/ubuntu/test/+sourcefiles/gcc-13/13.1.0-8ubuntu1~20.04.2/gcc-13_13.1.0-8ubuntu1~20.04.2.debian.tar.xz d165b3587300b0ff1d70ec325f5d5fa5f5e25d470c0926e723556183dd9317a9

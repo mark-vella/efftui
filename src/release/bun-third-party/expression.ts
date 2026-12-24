@@ -4,7 +4,7 @@ export type LicenceToken = { readonly id: string; readonly exception: boolean }
 
 type Parsed = { readonly tokens: Array.NonEmptyReadonlyArray<LicenceToken>; readonly next: number }
 
-const closers = /^(?:\s|\*\/|-->|["']|\\n)*$/
+const closers = /^(?:\s|\*\/|-->|["'],?|\\n)*$/
 
 const lex = (text: string) => {
   const matches = Array.fromIterable(text.matchAll(/\s*([()/]|[A-Za-z0-9]+(?:[.:-][A-Za-z0-9]+)*\+?)/gy))
@@ -62,7 +62,8 @@ const expression = (lexemes: ReadonlyArray<string>, at: number): Option.Option<P
 /**
  * The identifiers of a whole SPDX expression, with whether each follows `WITH`, or none when any part of the statement
  * is not one. Reads operators in either case, the `/` of older crate metadata as `OR` and an opening quote, and accepts
- * after the expression only whitespace, the end of a C or HTML comment, a quote and a string literal's escaped `\n`.
+ * after the expression only whitespace, the end of a C or HTML comment, a quote, with the comma that follows it in a list
+ * of strings, and a string literal's escaped `\n`.
  */
 export const licenceIds = (statement: string): Option.Option<Array.NonEmptyReadonlyArray<LicenceToken>> => {
   const { lexemes, rest } = lex(statement.replace(/^\s*["']/, ""))

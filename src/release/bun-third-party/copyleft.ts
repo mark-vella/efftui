@@ -305,17 +305,24 @@ export const copyleftRules: ReadonlyArray<Rule> = [
   covered("bun", ["GPL"], ["src/runtime/ffi/libtcc1.c"], "libtcc1"),
   excluded(
     ["bun"],
-    ["LGPL"],
-    ["src/codegen/create_hash_table"],
-    "build-or-test",
-    "Perl script that scripts/build/codegen.ts runs at build time to generate lookup tables"
-  ),
-  excluded(
-    ["bun"],
     ["GPL", "MPL", "SSPL"],
     ["test/**"],
     "build-or-test",
     "Bun's test suite; the CSS tests quote the MPL-2.0 header and the package manager's tests use GPL-3.0 and SSPL-1.0 as sample package licences"
+  ),
+  excluded(
+    ["bun"],
+    ["LGPL"],
+    ["test/cli/check/typescript-go/NOTICE.txt"],
+    "build-or-test",
+    "Microsoft's notice beside the TypeScript test cases that Bun's test suite copies"
+  ),
+  excluded(
+    ["bun"],
+    ["Parity"],
+    ["test/expected-durations.json", "test/parallel-allowlist.json"],
+    "build-or-test",
+    "Names of test files such as 'aot/transpiler-parity-5.test.ts', not a licence"
   ),
   excluded(
     ["bun"],
@@ -362,7 +369,7 @@ export const copyleftRules: ReadonlyArray<Rule> = [
   excluded(
     ["webkit"],
     ["GPL"],
-    ["Source/WTF/LICENSE-LLVM.txt", "Source/WTF/LICENSE-dragonbox.txt"],
+    ["Source/WTF/LICENSE-LLVM.txt"],
     "licence-text",
     "Apache-2.0 with the LLVM exception, which mentions the GPLv2; shipped as texts/webkit/WTF/"
   ),
@@ -394,6 +401,13 @@ export const copyleftRules: ReadonlyArray<Rule> = [
     "not-compiled",
     "Two functions marked 'Mozilla MPL' from iometa's a64.c in the ARM64 disassembler, which Binja.c includes only under ENABLE(ARM64_DISASSEMBLER); Source/WTF/wtf/PlatformEnable.h sets that to 0 unless BUN_ENABLE_JIT_DISASSEMBLER, which defaults to ASSERT_ENABLED, off in release builds"
   ),
+  excluded(
+    ["webkit"],
+    ["MPL"],
+    ["Source/WTF/wtf/cf/RunLoopCF.cpp"],
+    "mention",
+    "The field 'mpl', the port limits of Mach's mach_port_options_t, not a licence; the file has Apple's BSD licence"
+  ),
   covered("dependency/tinycc", ["LGPL"], ["**"], "tinycc", ["dwarf.h"]),
   covered("dependency/tinycc", ["LGPL", "GPL"], ["dwarf.h"], "elfutils-dwarf-h"),
   excluded(
@@ -418,124 +432,11 @@ export const copyleftRules: ReadonlyArray<Rule> = [
     "Generates TinyCC's manual page; not compiled"
   ),
   excluded(
-    ["dependency/zstd"],
-    ["GPL", "LGPL"],
-    ["COPYING"],
-    "licence-text",
-    "zstd's GPL-2.0 text; zstd is BSD-3-Clause OR GPL-2.0-only and efftui relies on BSD-3-Clause"
-  ),
-  excluded(
-    ["dependency/zstd"],
-    ["GPL"],
-    ["tests/**"],
-    "build-or-test",
-    "zstd's tests; scripts/build/deps/zstd.ts compiles only lib/"
-  ),
-  excluded(
-    ["dependency/zstd"],
-    ["GPL"],
-    ["contrib/**"],
-    "not-compiled",
-    "zstd's contributed code, including its Linux kernel port; scripts/build/deps/zstd.ts compiles only lib/"
-  ),
-  excluded(
-    ["dependency/zstd"],
-    ["GPL"],
-    ["lib/**"],
-    "elected-alternative",
-    "zstd's library sources, 'licensed under both the BSD-style license ... and the GPLv2'; efftui relies on BSD-3-Clause"
-  ),
-  excluded(
-    ["dependency/zstd"],
-    ["GPL"],
-    ["CHANGELOG", "Makefile", "README.md", "build/**", "doc/**", "examples/**", "programs/**", "zlibWrapper/**"],
-    "not-compiled",
-    "zstd's command-line program, examples, zlib wrapper, build files and documentation; scripts/build/deps/zstd.ts compiles only lib/"
-  ),
-  excluded(
-    ["dependency/zstd"],
-    ["MPL"],
-    ["programs/fileio.c"],
-    "not-compiled",
-    "The file suffix '.mpl' in zstd's command-line program's list of compressed formats, not a licence; scripts/build/deps/zstd.ts compiles only lib/"
-  ),
-  excluded(
-    ["dependency/zlib"],
-    ["GPL"],
-    ["FAQ.zlib"],
-    "mention",
-    "The FAQ says contrib/match.asm is GPL; scripts/build/deps/zlib.ts does not compile contrib/"
-  ),
-  covered("dependency/cares", ["APSL"], ["src/lib/thirdparty/apple/dnsinfo.h"], "cares-dnsinfo"),
-  excluded(
-    ["dependency/cares"],
-    ["AGPL", "APSL", "GPL", "LGPL"],
-    ["LICENSES/**"],
-    "licence-text",
-    "REUSE texts that .reuse/dep5 assigns: GPL-3.0-or-later (which names the GNU Affero GPL) and LGPL-2.1-or-later to autoconf macros in m4/, APSL-2.0 to src/lib/thirdparty/apple/dnsinfo.h, the cares-dnsinfo component, whose text ships as texts/apsl-2.0/APSL-2.0.txt"
-  ),
-  excluded(
-    ["dependency/cares"],
-    ["APSL", "GPL", "LGPL"],
-    [".reuse/dep5"],
-    "mention",
-    "REUSE metadata naming each file's licence: GPL-3.0-or-later and LGPL-2.1-or-later for autoconf macros in m4/, APSL-2.0 for dnsinfo.h; each of those files has its own match"
-  ),
-  excluded(
-    ["dependency/cares"],
-    ["GPL", "LGPL"],
-    ["m4/**"],
-    "build-or-test",
-    "Autoconf macros; scripts/build/deps/cares.ts compiles only src/lib/*.c"
-  ),
-  excluded(
-    ["dependency/libarchive"],
-    ["GPL"],
-    ["build/**"],
-    "build-or-test",
-    "Autoconf macros and a CI script; scripts/build/deps/libarchive.ts compiles only libarchive/*.c"
-  ),
-  excluded(
-    ["dependency/libarchive"],
-    ["MPL"],
-    ["libarchive/test/**"],
-    "build-or-test",
-    "uuencoded test archives in which the letters 'MPL' occur in the encoded data; scripts/build/deps/libarchive.ts compiles only libarchive/*.c"
-  ),
-  excluded(
-    ["dependency/libarchive"],
-    ["CDDL"],
-    ["libarchive/tar.5"],
-    "not-compiled",
-    "The tar(5) manual page, which calls Sun's star 'another open-source (CDDL) archiver'; scripts/build/deps/libarchive.ts compiles only libarchive/*.c"
-  ),
-  excluded(
-    ["dependency/mimalloc"],
-    ["GPL"],
-    ["docs/**"],
-    "not-compiled",
-    "mimalloc's Doxygen HTML, whose scripts carry a '@license magnet:...gpl-2.0.txt GPL-v2' tag; scripts/build/deps/mimalloc.ts compiles only src/static.c"
-  ),
-  excluded(
     ["dependency/boringssl"],
     ["GPL", "MPL"],
     ["third_party/wycheproof_testvectors/**"],
     "build-or-test",
     "Wycheproof test vectors, where 'MPl' and 'GpLV1' are parts of encoded test data; scripts/build/deps/boringssl.ts compiles the gen/sources.json library sources"
-  ),
-  excluded(
-    ["dependency/libwebp"],
-    ["GPL"],
-    ["m4/**"],
-    "build-or-test",
-    "An autoconf macro; scripts/build/deps/libwebp.ts compiles a fixed list of C files"
-  ),
-  excluded(
-    ["dependency/libjpeg-turbo"],
-    ["AGPL", "GPL", "LGPL"],
-    ["java/**"],
-    "not-compiled",
-    "Documentation of the Java binding; scripts/build/deps/libjpeg-turbo.ts compiles src/, simd/ and jbun_stubs.c"
   ),
   excluded(
     ["icu"],
@@ -558,13 +459,6 @@ export const copyleftRules: ReadonlyArray<Rule> = [
     ["README.md"],
     "mention",
     "Stylo's repository README, which says 'Stylo is licensed under MPL 2.0'; the servo_arc crate is MIT OR Apache-2.0 (its Cargo.toml) and lib.rs carries that header"
-  ),
-  excluded(
-    ["crate/linux-raw-sys@0.4.15", "crate/rustix@0.38.44"],
-    ["GPL"],
-    ["LICENSE-Apache-2.0_WITH_LLVM-exception"],
-    "licence-text",
-    "Apache-2.0 with the LLVM exception, which mentions the GPLv2; shipped in third-party/crate/"
   ),
   excluded(
     ["crate/cssparser@0.36.0", "crate/cssparser-macros@0.6.1", "crate/dtoa-short@0.3.5"],

@@ -89,8 +89,9 @@ real graph for the host against the inventory.
 
 ## Inventory
 
-Measured on linux-x64 with Bun 1.4.2 and `bun install --frozen-lockfile` at the commit that introduced this file. The
-darwin-arm64 and linux-arm64 entries are inferred (see Unresolved).
+Measured on linux-x64 with Bun 1.4.2 and `bun install --frozen-lockfile` at the commit that introduced this file, and
+checked again with Bun 1.5.0 by `bun test src/release/notices`. The darwin-arm64 and linux-arm64 entries are inferred
+(see Unresolved).
 
 ### npm packages
 
@@ -105,7 +106,7 @@ darwin-arm64 and linux-arm64 entries are inferred (see Unresolved).
 | @opentui/core-darwin-arm64                                      | 0.9.19           | MIT     | darwin-arm64 | inferred; `libopentui.dylib`                                |
 | xstate                                                          | 6.0.0-beta.15    | MIT     | all          |                                                             |
 | @xstate/effect                                                  | 1.0.0-beta.7     | MIT     | all          |                                                             |
-| react                                                           | 19.3.1           | MIT     | all          | development builds ship; their `@license React` headers     |
+| react                                                           | 19.3.1           | MIT     | all          | production builds ship; their `@license React` headers      |
 | react-reconciler                                                | 0.33.0           | MIT     | all          | as above                                                    |
 | scheduler                                                       | 0.27.0           | MIT     | all          | as above                                                    |
 | react-devtools-core                                             | 7.0.1            | MIT     | all          | ships no LICENSE file; components below                     |
