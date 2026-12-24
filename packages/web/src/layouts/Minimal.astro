@@ -1,0 +1,381 @@
+---
+import SocialMeta from "../components/SocialMeta.astro"
+import themeScript from "../scripts/theme.js?raw"
+import "../styles/cobalt.css"
+
+interface Props {
+  title: string
+  description: string
+  wide?: boolean
+  robots?: string
+  canonical?: boolean
+}
+
+const { title, description, wide = false, robots, canonical } = Astro.props
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content={description} />
+    {robots && <meta name="robots" content={robots} />}
+    <meta name="google-site-verification" content="W0svAZmnPHtyNgZWhzY7v8j2IJBnMD6TX7XB7QV0itE" />
+    <title>{title}</title>
+    <SocialMeta {title} {description} {canonical} />
+    <!-- Paint the first frame with the right canvas color, before CSS loads. -->
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preload" href="/fonts/openmono-regular-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <script is:inline set:html={themeScript} />
+  </head>
+  <body>
+    <slot name="nav" />
+    <div class:list={["page", { wide }]}>
+      <slot />
+    </div>
+  </body>
+</html>
+
+<style is:global>
+  /* The files and their ranges come from the OpenCode website (src/font/README.md). In each style the "cyrillic"
+   * rule is after the "rest" rule: both have U+0300-0301, and the browser uses the last rule that has a character. */
+  @font-face {
+    font-family: "OpenMono";
+    src: url("/fonts/openmono-regular-latin.woff2") format("woff2");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+    unicode-range:
+      U+0020-007E, U+00A0-017F, U+03A3, U+03C3, U+2000-200D, U+2010-2029, U+202F-2064, U+2070, U+2074-2079,
+      U+2080-2081, U+20AC, U+2122, U+2190-21FF, U+2211-2212, U+2219-221A, U+221E, U+2248, U+2260, U+2264-2265,
+      U+22C5, U+22EF, U+2303, U+2318, U+2325, U+232B, U+238B, U+23CE, U+2500-25FF, U+26A0, U+2713, U+2715-2717,
+      U+FFFD, U+10C0DE;
+  }
+
+  @font-face {
+    font-family: "OpenMono";
+    src: url("/fonts/openmono-regular-rest.woff2") format("woff2");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+    unicode-range:
+      U+0180-03A1, U+03A4-03C2, U+03C4-03FF, U+0531-058F, U+0E3F, U+1D00-1DBF, U+1E00-1FFE, U+2071, U+207A-207F,
+      U+2082-209C, U+20A1-20AB, U+20AD-20C0, U+20D2, U+20D8, U+20EB, U+2100-2121, U+2124-218B, U+2200-2210,
+      U+2213-2218, U+221B-221D, U+221F-2247, U+2249-225F, U+2261-2263, U+2266-22C4, U+22C6-22EE, U+22F0-2302,
+      U+2304-2317, U+2319-2324, U+2326-232A, U+232D-238A, U+238D-23CC, U+23CF-2429, U+266D, U+266F, U+2687,
+      U+2699, U+2731, U+2736, U+274C, U+2794, U+279C-279E, U+27DC, U+27E6-27EB, U+27F3, U+2916, U+2948, U+294A,
+      U+2987-2988, U+29BF, U+2A00, U+2A05-2A06, U+2ADC, U+2AEE, U+2B0E-2B13, U+2B16, U+2B1D, U+2B25, U+2B29-2B2A,
+      U+2B30, U+2C60-2C7F, U+A720-A7FF, U+AB30-AB6B, U+E0B8, U+E0BA, U+E0BC, U+E0BE, U+F882-F892, U+FB01-FB02,
+      U+10788-107B9, U+1CD06-1CEAB, U+1D538-1D56B, U+1DF05-1DF1D, U+1FB82-1FBE7;
+  }
+
+  @font-face {
+    font-family: "OpenMono";
+    src: url("/fonts/openmono-regular-cyrillic.woff2") format("woff2");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+0300-0301, U+0400-052F, U+A64C-A64D;
+  }
+
+  @font-face {
+    font-family: "OpenMono";
+    src: url("/fonts/openmono-bold-latin.woff2") format("woff2");
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+    unicode-range:
+      U+0020-007E, U+00A0-017F, U+03A3, U+03C3, U+2000-200D, U+2010-2029, U+202F-2064, U+2070, U+2074-2079,
+      U+2080-2081, U+20AC, U+2122, U+2190-21FF, U+2211-2212, U+2219-221A, U+221E, U+2248, U+2260, U+2264-2265,
+      U+22C5, U+22EF, U+2303, U+2318, U+2325, U+232B, U+238B, U+23CE, U+2500-25FF, U+26A0, U+2713, U+2715-2717,
+      U+FFFD, U+10C0DE;
+  }
+
+  @font-face {
+    font-family: "OpenMono";
+    src: url("/fonts/openmono-bold-rest.woff2") format("woff2");
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+    unicode-range:
+      U+0180-03A1, U+03A4-03C2, U+03C4-03FF, U+0531-058F, U+0E3F, U+1D00-1DBF, U+1E00-1FFE, U+2071, U+207A-207F,
+      U+2082-209C, U+20A1-20AB, U+20AD-20C0, U+20D2, U+20D8, U+20EB, U+2100-2121, U+2124-218B, U+2200-2210,
+      U+2213-2218, U+221B-221D, U+221F-2247, U+2249-225F, U+2261-2263, U+2266-22C4, U+22C6-22EE, U+22F0-2302,
+      U+2304-2317, U+2319-2324, U+2326-232A, U+232D-238A, U+238D-23CC, U+23CF-2429, U+266D, U+266F, U+2687,
+      U+2699, U+2731, U+2736, U+274C, U+2794, U+279C-279E, U+27DC, U+27E6-27EB, U+27F3, U+2916, U+2948, U+294A,
+      U+2987-2988, U+29BF, U+2A00, U+2A05-2A06, U+2ADC, U+2AEE, U+2B0E-2B13, U+2B16, U+2B1D, U+2B25, U+2B29-2B2A,
+      U+2B30, U+2C60-2C7F, U+A720-A7FF, U+AB30-AB6B, U+E0B8, U+E0BA, U+E0BC, U+E0BE, U+F882-F892, U+FB01-FB02,
+      U+10788-107B9, U+1CD06-1CEAB, U+1D538-1D56B, U+1DF05-1DF1D, U+1FB82-1FBE7;
+  }
+
+  @font-face {
+    font-family: "OpenMono";
+    src: url("/fonts/openmono-bold-cyrillic.woff2") format("woff2");
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+0300-0301, U+0400-052F, U+A64C-A64D;
+  }
+
+  @font-face {
+    font-family: "OpenMono";
+    src: url("/fonts/openmono-italic-latin.woff2") format("woff2");
+    font-weight: 400;
+    font-style: italic;
+    font-display: swap;
+    unicode-range:
+      U+0020-007E, U+00A0-017F, U+03A3, U+03C3, U+2000-200D, U+2010-2029, U+202F-2064, U+2070, U+2074-2079,
+      U+2080-2081, U+20AC, U+2122, U+2190-21FF, U+2211-2212, U+2219-221A, U+221E, U+2248, U+2260, U+2264-2265,
+      U+22C5, U+22EF, U+2303, U+2318, U+2325, U+232B, U+238B, U+23CE, U+2500-25FF, U+26A0, U+2713, U+2715-2717,
+      U+FFFD, U+10C0DE;
+  }
+
+  @font-face {
+    font-family: "OpenMono";
+    src: url("/fonts/openmono-italic-rest.woff2") format("woff2");
+    font-weight: 400;
+    font-style: italic;
+    font-display: swap;
+    unicode-range:
+      U+0180-03A1, U+03A4-03C2, U+03C4-03FF, U+0531-058F, U+0E3F, U+1D00-1DBF, U+1E00-1FFE, U+2071, U+207A-207F,
+      U+2082-209C, U+20A1-20AB, U+20AD-20C0, U+20D2, U+20D8, U+20EB, U+2100-2121, U+2124-218B, U+2200-2210,
+      U+2213-2218, U+221B-221D, U+221F-2247, U+2249-225F, U+2261-2263, U+2266-22C4, U+22C6-22EE, U+22F0-2302,
+      U+2304-2317, U+2319-2324, U+2326-232A, U+232D-238A, U+238D-23CC, U+23CF-2429, U+266D, U+266F, U+2687,
+      U+2699, U+2731, U+2736, U+274C, U+2794, U+279C-279E, U+27DC, U+27E6-27EB, U+27F3, U+2916, U+2948, U+294A,
+      U+2987-2988, U+29BF, U+2A00, U+2A05-2A06, U+2ADC, U+2AEE, U+2B0E-2B13, U+2B16, U+2B1D, U+2B25, U+2B29-2B2A,
+      U+2B30, U+2C60-2C7F, U+A720-A7FF, U+AB30-AB6B, U+E0B8, U+E0BA, U+E0BC, U+E0BE, U+F882-F892, U+FB01-FB02,
+      U+10788-107B9, U+1CD06-1CEAB, U+1D538-1D56B, U+1DF05-1DF1D, U+1FB82-1FBE7;
+  }
+
+  @font-face {
+    font-family: "OpenMono";
+    src: url("/fonts/openmono-italic-cyrillic.woff2") format("woff2");
+    font-weight: 400;
+    font-style: italic;
+    font-display: swap;
+    unicode-range: U+0300-0301, U+0400-052F, U+A64C-A64D;
+  }
+
+  @font-face {
+    font-family: "OpenMono";
+    src: url("/fonts/openmono-bold-italic-latin.woff2") format("woff2");
+    font-weight: 700;
+    font-style: italic;
+    font-display: swap;
+    unicode-range:
+      U+0020-007E, U+00A0-017F, U+03A3, U+03C3, U+2000-200D, U+2010-2029, U+202F-2064, U+2070, U+2074-2079,
+      U+2080-2081, U+20AC, U+2122, U+2190-21FF, U+2211-2212, U+2219-221A, U+221E, U+2248, U+2260, U+2264-2265,
+      U+22C5, U+22EF, U+2303, U+2318, U+2325, U+232B, U+238B, U+23CE, U+2500-25FF, U+26A0, U+2713, U+2715-2717,
+      U+FFFD, U+10C0DE;
+  }
+
+  @font-face {
+    font-family: "OpenMono";
+    src: url("/fonts/openmono-bold-italic-rest.woff2") format("woff2");
+    font-weight: 700;
+    font-style: italic;
+    font-display: swap;
+    unicode-range:
+      U+0180-03A1, U+03A4-03C2, U+03C4-03FF, U+0531-058F, U+0E3F, U+1D00-1DBF, U+1E00-1FFE, U+2071, U+207A-207F,
+      U+2082-209C, U+20A1-20AB, U+20AD-20C0, U+20D2, U+20D8, U+20EB, U+2100-2121, U+2124-218B, U+2200-2210,
+      U+2213-2218, U+221B-221D, U+221F-2247, U+2249-225F, U+2261-2263, U+2266-22C4, U+22C6-22EE, U+22F0-2302,
+      U+2304-2317, U+2319-2324, U+2326-232A, U+232D-238A, U+238D-23CC, U+23CF-2429, U+266D, U+266F, U+2687,
+      U+2699, U+2731, U+2736, U+274C, U+2794, U+279C-279E, U+27DC, U+27E6-27EB, U+27F3, U+2916, U+2948, U+294A,
+      U+2987-2988, U+29BF, U+2A00, U+2A05-2A06, U+2ADC, U+2AEE, U+2B0E-2B13, U+2B16, U+2B1D, U+2B25, U+2B29-2B2A,
+      U+2B30, U+2C60-2C7F, U+A720-A7FF, U+AB30-AB6B, U+E0B8, U+E0BA, U+E0BC, U+E0BE, U+F882-F892, U+FB01-FB02,
+      U+10788-107B9, U+1CD06-1CEAB, U+1D538-1D56B, U+1DF05-1DF1D, U+1FB82-1FBE7;
+  }
+
+  @font-face {
+    font-family: "OpenMono";
+    src: url("/fonts/openmono-bold-italic-cyrillic.woff2") format("woff2");
+    font-weight: 700;
+    font-style: italic;
+    font-display: swap;
+    unicode-range: U+0300-0301, U+0400-052F, U+A64C-A64D;
+  }
+
+  :root {
+    color-scheme: light;
+    --page-background: #fff;
+    --page-color: #000;
+    --link-color: LinkText;
+    /* Muted text: dates, meta lines, captions. Themes with a tinted ink
+     * override it so secondary text stays in the same hue. */
+    --muted-color: GrayText;
+    --content-width: 36rem;
+    /* Widest bounded composition: site chrome and wide pages align to it. */
+    --frame-width: 64rem;
+    /* Type scale, anchored to the 16px root so layout rem values hold:
+     * 14px body prose and chrome, 13px dense text (code, tables), 12px
+     * captions and labels. Headings keep their own rem sizes. Reading
+     * surfaces step the scale up (see .reading below). */
+    --text-body: 0.875rem;
+    --text-small: 0.8125rem;
+    --text-caption: 0.75rem;
+    --page-gutter: 1.5rem;
+    /* Sticky header: 1.875rem wordmark + 2rem block padding. Sticky sidebars
+     * and anchored headings offset by this height. */
+    --site-nav-height: 3.875rem;
+    /* Sticky chrome veil: the share of page background layered over the
+     * backdrop blur. */
+    --chrome-veil: 72%;
+    --motion-step: 75ms;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    background: var(--page-background);
+    /* Keep the centered layout stable between pages with and without a
+     * scrollbar. */
+    scrollbar-gutter: stable;
+    /* Show only the thumb; the track blends into the page. */
+    scrollbar-color: var(--muted-color) transparent;
+  }
+
+  body {
+    margin: 0;
+    padding: 4rem var(--page-gutter);
+    background: var(--page-background);
+    color: var(--page-color);
+    font-family: "OpenMono", monospace;
+    font-size: var(--text-body);
+    line-height: 1.5;
+  }
+
+  /* Reading surfaces (the landing page, scrollback, packages) step their
+   * content up to the 16px default: display and long-form text in an open
+   * viewport, with 24px lines on the 1.5rem grid. The dense documentation
+   * and the chrome around the column keep the 14px body. */
+  .reading {
+    --text-body: 1rem;
+    --text-small: 0.875rem;
+    font-size: var(--text-body);
+  }
+
+  .page {
+    width: min(100%, var(--content-width));
+    margin-inline: auto;
+  }
+
+  /* Wide pages (documentation): 13rem nav + 3rem gap + 48rem content. */
+  .page.wide {
+    width: min(100%, var(--frame-width));
+  }
+
+  /* The document title matches the wordmark's 1.875rem height, anchoring
+   * the page without out-weighing the brand. Its 2.25rem line box stays
+   * on the half-line grid, with display leading tighter than body text. */
+  h1 {
+    font-size: 1.875rem;
+    line-height: 2.25rem;
+  }
+
+  h2 {
+    font-size: 1.125rem;
+  }
+
+  h3 {
+    font-size: 1rem;
+  }
+
+  /* Visually hidden, available to assistive tech: page titles on list
+   * pages that the navigation already names. */
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  a,
+  a:visited {
+    color: var(--link-color);
+    text-decoration: none;
+  }
+
+  a:hover {
+    text-decoration: underline;
+  }
+
+  /* Site navigation links (header and footer) are bold and never underline
+   * at rest, in any theme: the current item carries a border marker. */
+  :is(nav[aria-label="Site"], nav[aria-label="Primary"]) > a,
+  :is(nav[aria-label="Site"], nav[aria-label="Primary"]) > a:hover,
+  :root[data-theme="blue"] :is(nav[aria-label="Site"], nav[aria-label="Primary"]) > a {
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  /* Hover: footer links underline; header links preview the current-item
+   * border marker. */
+  nav[aria-label="Primary"] > a:hover {
+    text-decoration: underline;
+  }
+
+  nav[aria-label="Site"] > a:hover {
+    border-bottom: 1px solid currentColor;
+  }
+
+  /* Dark ink is off-white: pure white on pure black halates around glyphs
+   * and tires the eye in long reading. Links lighten for the same reason. */
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page-background: #000;
+    --page-color: #ededed;
+    /* The blue theme's ink family at the original link's vibrancy:
+     * hsl(218, 100%, 65%), 6.6:1 on black. */
+    --link-color: #4d8eff;
+  }
+
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --page-background: #fff;
+    --page-color: #000;
+  }
+
+  /* Blue tint: white paper, blue ink (~8:1 on white). Links share the ink
+   * and are marked by a permanent underline, keeping the page one hue.
+   * Muted text is a lighter cut of the same ink. */
+  :root[data-theme="blue"] {
+    color-scheme: light;
+    --page-background: #fff;
+    --page-color: #1131e9;
+    --link-color: #1131e9;
+    --muted-color: #6e8bff;
+  }
+
+  :root[data-theme="blue"] a {
+    text-decoration: underline;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) {
+      color-scheme: dark;
+      --page-background: #000;
+      --page-color: #ededed;
+      --link-color: #4d8eff;
+    }
+  }
+
+  @media (max-width: 40rem) {
+    :root {
+      --page-gutter: 1rem;
+    }
+
+    body {
+      padding-block: 1.25rem 2rem;
+    }
+  }
+</style>
