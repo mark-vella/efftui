@@ -1,15 +1,16 @@
-import { createEffectLogic, setupEffect } from "@xstate/effect"
 import { Array, Equal, HashSet, Number, Option, Schema } from "effect"
 import type { EventFromLogic } from "xstate"
 
 import { scrollTopFor, Viewport } from "@efftui/app/scroll.ts"
 import { reportSessionFailure, selectionActions, selectionEvents } from "@efftui/commands/CommandRequests.ts"
 import type { Selected } from "@efftui/commands/selection.ts"
-import * as Details from "@efftui/ui/details.ts"
-import { detailsArea, split, tableRows } from "@efftui/ui/layout-budget.ts"
-import { noSpanDetails, spanDetails } from "@efftui/tracer/details.ts"
 import { clockTicks, SpanStore, stampedTreeChanges } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { noSpanDetails, spanDetails } from "@efftui/tracer/details.ts"
+import * as Details from "@efftui/ui/details.ts"
+import { detailsArea, split, tableRows } from "@efftui/ui/layout-budget.ts"
+import { createEffectLogic, setupEffect } from "@xstate/effect"
+
 import { tracerRows } from "./rows.ts"
 import type { TracerRow } from "./rows.ts"
 
@@ -17,7 +18,7 @@ const resetStore = createEffectLogic(SpanStore.use((store) => store.reset).pipe(
 
 const Cursor = Schema.TaggedUnion({
   FollowingNewest: {},
-  OnSpan: { spanId: Schema.String, index: Schema.Int }
+  OnSpan: { spanId: Schema.String, index: Schema.Int },
 })
 
 type Cursor = typeof Cursor.Type
@@ -29,7 +30,7 @@ const TracerContext = Schema.Struct({
   scrollTop: Schema.Int,
   body: Viewport,
   now: Schema.BigInt,
-  details: Details.LineCursor
+  details: Details.LineCursor,
 })
 
 export type TracerContext = typeof TracerContext.Type
@@ -56,7 +57,7 @@ const cursorAt = (rows: ReadonlyArray<TracerRow>, index: number): Cursor => {
 
   return Option.match(Array.get(rows, clamped), {
     onNone: () => followingNewest,
-    onSome: (row) => onSpan(row.spanId, clamped)
+    onSome: (row) => onSpan(row.spanId, clamped),
   })
 }
 
@@ -67,9 +68,9 @@ const followCursor = (rows: ReadonlyArray<TracerRow>, cursor: Cursor): Cursor =>
       Array.findFirstIndex(rows, (row) => row.spanId === spanId).pipe(
         Option.match({
           onNone: () => cursorAt(rows, index),
-          onSome: (found) => onSpan(spanId, found)
-        })
-      )
+          onSome: (found) => onSpan(spanId, found),
+        }),
+      ),
   })
 
 const settled = (before: TracerContext, after: TracerContext) => {
@@ -79,7 +80,7 @@ const settled = (before: TracerContext, after: TracerContext) => {
   return {
     ...after,
     scrollTop: scrollTopFor(after.scrollTop, cursorIndex(after.cursor), rows.length, visibleRows(after)),
-    details: sameSpan ? after.details : Details.cursorAtTop
+    details: sameSpan ? after.details : Details.cursorAtTop,
   }
 }
 
@@ -106,8 +107,8 @@ const toParent = (context: TracerContext, rows: ReadonlyArray<TracerRow>, row: T
   Array.findLastIndex(Array.take(rows, cursorIndex(context.cursor)), (candidate) => candidate.depth < row.depth).pipe(
     Option.match({
       onNone: () => undefined,
-      onSome: (index) => ({ context: settled(context, { ...context, cursor: cursorAt(rows, index) }) })
-    })
+      onSome: (index) => ({ context: settled(context, { ...context, cursor: cursorAt(rows, index) }) }),
+    }),
   )
 
 const expand = (context: TracerContext, row: TracerRow) =>
@@ -118,41 +119,41 @@ const collapse = (context: TracerContext, row: TracerRow) =>
 
 const onCursorRow = <A>(
   context: TracerContext,
-  f: (anchored: TracerContext, row: TracerRow, rows: ReadonlyArray<TracerRow>) => A
+  f: (anchored: TracerContext, row: TracerRow, rows: ReadonlyArray<TracerRow>) => A,
 ) => {
   const rows = rowsOf(context)
   const index = cursorIndex(context.cursor)
 
   return Option.match(Array.get(rows, index), {
     onNone: () => undefined,
-    onSome: (row) => f({ ...context, cursor: onSpan(row.spanId, index) }, row, rows)
+    onSome: (row) => f({ ...context, cursor: onSpan(row.spanId, index) }, row, rows),
   })
 }
 
 export const detailsOf = (context: TracerContext) =>
   Option.getOrElse(
     Option.flatMap(selectedSpanId(context), (spanId) => spanDetails(context.tree, spanId, context.now)),
-    () => noSpanDetails
+    () => noSpanDetails,
   )
 
 export const detailsRows = (context: TracerContext) => detailsArea(layoutOf(context)).rows
 
 const moveDetailsCursor = (context: TracerContext, offset: number) => ({
-  context: { details: Details.movedCursor(context.details, detailsOf(context).full, detailsRows(context), offset) }
+  context: { details: Details.movedCursor(context.details, detailsOf(context).full, detailsRows(context), offset) },
 })
 
 export const tracerSelected = (context: TracerContext): Option.Option<Selected> =>
   Option.flatMap(selectedRow(context), (row) =>
     Option.map(SpanTree.find(context.tree, row.spanId), (node) => ({
       copy: Option.some({ name: `the span ID of ${SpanTree.label(node)}`, text: row.spanId }),
-      location: SpanTree.revealedLocation(node)
-    }))
+      location: SpanTree.revealedLocation(node),
+    })),
   )
 
 export const tracerDetailsSelected = (context: TracerContext): Option.Option<Selected> =>
   Option.map(tracerSelected(context), (selected) => ({
     ...selected,
-    copy: Details.copyAtCursor(context.details, detailsOf(context).full)
+    copy: Details.copyAtCursor(context.details, detailsOf(context).full),
   }))
 
 const isTicking = (context: TracerContext) => {
@@ -185,11 +186,11 @@ export const tracerMachine = setupEffect({
       "TRACER.RESET": NoPayload,
       "PANE.SHOWN": NoPayload,
       "PANE.HIDDEN": NoPayload,
-      ...selectionEvents
-    }
+      ...selectionEvents,
+    },
   },
   actions: { ...selectionActions(tracerSelected), requestDetailsCopy: detailsCopy.requestCopy },
-  actors: { treeChanges: stampedTreeChanges(), resetStore, clockTicks }
+  actors: { treeChanges: stampedTreeChanges(), resetStore, clockTicks },
 }).createMachine({
   id: "tracer",
   context: {
@@ -199,7 +200,7 @@ export const tracerMachine = setupEffect({
     scrollTop: 0,
     body: { columns: 0, rows: 0 },
     now: 0n,
-    details: Details.cursorAtTop
+    details: Details.cursorAtTop,
   },
   invoke: { src: "treeChanges" },
   on: {
@@ -221,7 +222,7 @@ export const tracerMachine = setupEffect({
     "DETAILS.SCROLL_UP": ({ context }) => moveDetailsCursor(context, -1),
     "DETAILS.COPY": (args, enq) => enq(args.actions.requestDetailsCopy, args),
     "VALUE.COPY": (args, enq) => enq(args.actions.requestCopy, args),
-    "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args)
+    "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args),
   },
   type: "parallel",
   states: {
@@ -236,41 +237,41 @@ export const tracerMachine = setupEffect({
                 expanded: HashSet.empty(),
                 cursor: followingNewest,
                 scrollTop: 0,
-                details: Details.cursorAtTop
-              }
-            }
-          }
+                details: Details.cursorAtTop,
+              },
+            },
+          },
         },
         resetting: {
-          invoke: { src: "resetStore", onDone: { target: "idle" }, onError: { target: "idle" } }
-        }
-      }
+          invoke: { src: "resetStore", onDone: { target: "idle" }, onError: { target: "idle" } },
+        },
+      },
     },
     pane: {
       initial: "hidden",
       states: {
         hidden: {
-          on: { "PANE.SHOWN": { target: "shown" } }
+          on: { "PANE.SHOWN": { target: "shown" } },
         },
         shown: {
           on: { "PANE.HIDDEN": { target: "hidden" } },
           initial: "still",
           states: {
             still: {
-              always: ({ context }) => (isTicking(context) ? { target: "ticking" } : undefined)
+              always: ({ context }) => (isTicking(context) ? { target: "ticking" } : undefined),
             },
             ticking: {
               invoke: { src: "clockTicks" },
               on: {
-                "CLOCK.TICKED": ({ event }) => ({ context: { now: event.now } })
+                "CLOCK.TICKED": ({ event }) => ({ context: { now: event.now } }),
               },
-              always: ({ context }) => (isTicking(context) ? undefined : { target: "still" })
-            }
-          }
-        }
-      }
-    }
-  }
+              always: ({ context }) => (isTicking(context) ? undefined : { target: "still" }),
+            },
+          },
+        },
+      },
+    },
+  },
 })
 
 export type TracerEvent = EventFromLogic<typeof tracerMachine>

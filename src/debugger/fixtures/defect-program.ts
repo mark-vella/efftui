@@ -1,4 +1,5 @@
 import { Context, Effect } from "effect"
+
 import { runFixture } from "../../testing/run-fixture.ts"
 
 class Greeter extends Context.Service<Greeter, { readonly greeting: string }>()("fixture/Greeter") {}
@@ -9,7 +10,7 @@ const program = Effect.forkChild(failingTask).pipe(
   Effect.withSpan("fixture.worker"),
   Effect.andThen(Effect.sleep("50 millis")),
   Effect.forever,
-  Effect.provideService(Greeter, { greeting: "hello" })
+  Effect.provideService(Greeter, { greeting: "hello" }),
 )
 
 runFixture(program)

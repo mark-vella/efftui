@@ -1,8 +1,8 @@
 import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
-
 import { debugSession, lastAttachUrlAtom } from "@efftui/debug/atoms.ts"
-import { frameTitle } from "./frame.ts"
+
 import { SafeText } from "./SafeText.tsx"
+import { frameTitle } from "./frame.ts"
 import { useTheme } from "./use-theme.ts"
 
 export const AttachDialog = () => {

@@ -3,7 +3,7 @@ import { Context, Effect, Schedule } from "effect"
 import { runFixture } from "../testing/run-fixture.ts"
 
 class Inventory extends Context.Service<Inventory, { readonly warehouse: string; readonly stock: number }>()(
-  "demo/Inventory"
+  "demo/Inventory",
 ) {}
 
 const pauseHere = Effect.sync(() => {
@@ -13,7 +13,7 @@ const pauseHere = Effect.sync(() => {
 
 const restock = pauseHere.pipe(
   Effect.withSpan("demo.restock", { attributes: { "restock.sku": "kettle-01", "restock.quantity": 12 } }),
-  Effect.withSpan("demo.order", { attributes: { "order.id": 4711 } })
+  Effect.withSpan("demo.order", { attributes: { "order.id": 4711 } }),
 )
 
 const crash = Effect.die(new Error("demo defect: stock went negative")).pipe(Effect.withSpan("demo.crash"))

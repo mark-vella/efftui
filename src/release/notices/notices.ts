@@ -77,8 +77,8 @@ export const readMetafile = Effect.fnUntraced(function* (file: string) {
   const metafile = yield* decodeMetafile(text).pipe(
     Effect.mapError(
       (cause) =>
-        new CommandFailed({ command: "bun build", detail: `unreadable metafile ${file}: ${cause.message}`, cause })
-    )
+        new CommandFailed({ command: "bun build", detail: `unreadable metafile ${file}: ${cause.message}`, cause }),
+    ),
   )
 
   return metafile.inputs
@@ -87,7 +87,7 @@ export const readMetafile = Effect.fnUntraced(function* (file: string) {
 export const thirdPartyInputs = (inputs: Record.ReadonlyRecord<string, unknown>) =>
   Array.sort(
     Array.filter(Record.keys(inputs), (input) => input.includes(nodeModules)),
-    Order.String
+    Order.String,
   )
 
 const packageOf = (input: string) => {
@@ -104,13 +104,13 @@ const markerOf = (modulePath: string) => {
 
   const version = Option.map(
     Option.fromNullishOr(bunStoreEntry.exec(modulePath)?.[1]),
-    (entry) => entry.slice(entry.lastIndexOf("@") + 1).split("+")[0] ?? entry
+    (entry) => entry.slice(entry.lastIndexOf("@") + 1).split("+")[0] ?? entry,
   )
 
   return {
     name,
     version,
-    label: Option.match(version, { onNone: () => name, onSome: (at) => `${name}@${at}` })
+    label: Option.match(version, { onNone: () => name, onSome: (at) => `${name}@${at}` }),
   }
 }
 
@@ -140,7 +140,7 @@ const rule = "=".repeat(80)
 
 const byNameThenVersion = Order.combine(
   Order.mapInput(Order.String, (entry: Rendered) => entry.name),
-  Order.mapInput(Order.String, (entry: Rendered) => Option.getOrElse(entry.version, () => ""))
+  Order.mapInput(Order.String, (entry: Rendered) => Option.getOrElse(entry.version, () => "")),
 )
 
 const renderEntry = (entry: Rendered) =>
@@ -155,10 +155,10 @@ const renderEntry = (entry: Rendered) =>
       "",
       Array.join(
         Array.map(entry.texts, (text) => (text.endsWith("\n") ? text : `${text}\n`)),
-        "\n"
-      )
+        "\n",
+      ),
     ],
-    "\n"
+    "\n",
   )
 
 const render = (target: Target, entries: ReadonlyArray<Rendered>) =>
@@ -170,9 +170,9 @@ The efftui binary for ${target.id} embeds the third-party software listed below.
 its version, license, source and copyright notices, followed by the full license text it is
 distributed under.
 `,
-      ...Array.map(Array.sort(entries, byNameThenVersion), renderEntry)
+      ...Array.map(Array.sort(entries, byNameThenVersion), renderEntry),
     ],
-    "\n"
+    "\n",
   )
 
 /**
@@ -201,9 +201,9 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
       name: packageOf(members[0]).name,
       files: Array.map(members, (member) => packageOf(member).file),
       assets: Array.filterMap(members, (member) =>
-        inputs[member]?.format === undefined ? Result.succeed(packageOf(member).file) : Result.failVoid
-      )
-    })
+        inputs[member]?.format === undefined ? Result.succeed(packageOf(member).file) : Result.failVoid,
+      ),
+    }),
   )
 
   const scan = Effect.fnUntraced(function* (pkg: Shipped, entry: Package, file: string) {
@@ -211,7 +211,7 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
 
     const markers = pipe(
       Array.map(Array.fromIterable(source.matchAll(modulePathMarker)), (match) => markerOf(match[1] ?? "")),
-      Array.dedupeWith((left, right) => left.label === right.label)
+      Array.dedupeWith((left, right) => left.label === right.label),
     )
 
     const unrecorded = Array.filter(
@@ -223,18 +223,18 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
             Array.contains(component.inlines, marker.name) &&
             Option.match(marker.version, {
               onNone: () => true,
-              onSome: (version) => Option.contains(component.version, version)
-            })
-        )
+              onSome: (version) => Option.contains(component.version, version),
+            }),
+        ),
     )
 
     return [
       ...Array.map(unrecorded, (marker) =>
-        NoticeProblem.cases.UnrecordedInline.make({ name: pkg.name, file, inlined: marker.label })
+        NoticeProblem.cases.UnrecordedInline.make({ name: pkg.name, file, inlined: marker.label }),
       ),
       ...(noticeMarker.test(source) && !Array.contains(entry.accounts, file)
         ? [NoticeProblem.cases.UnaccountedNotice.make({ name: pkg.name, file })]
-        : [])
+        : []),
     ]
   })
 
@@ -246,9 +246,9 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
       .pipe(
         Effect.flatMap((text) =>
           decodeInstalledManifest(text).pipe(
-            Effect.mapError((error) => new InvalidPackageJson({ file: manifest, issue: error.message }))
-          )
-        )
+            Effect.mapError((error) => new InvalidPackageJson({ file: manifest, issue: error.message })),
+          ),
+        ),
       )
 
     const found = Array.findFirst(applicable, (candidate) => candidate.name === pkg.name)
@@ -256,7 +256,7 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
     if (Option.isNone(found)) {
       return {
         problems: [NoticeProblem.cases.Unlisted.make({ name: pkg.name, version: installed.version })],
-        listings: []
+        listings: [],
       }
     }
 
@@ -266,7 +266,7 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
       const mismatch = NoticeProblem.cases.VersionMismatch.make({
         name: pkg.name,
         installed: installed.version,
-        recorded: entry.version
+        recorded: entry.version,
       })
 
       return { problems: [mismatch], listings: [] }
@@ -276,19 +276,19 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
 
     const scanned = yield* Effect.forEach(
       Array.filter(pkg.files, (file) => bundledModule.test(file)),
-      (file) => scan(pkg, entry, file)
+      (file) => scan(pkg, entry, file),
     )
 
     const problems: ReadonlyArray<NoticeProblem> = [
       ...Array.map(
         Array.filter(pkg.assets, (file) => !Array.contains(claimed, file)),
-        (file) => NoticeProblem.cases.UnclaimedAsset.make({ name: pkg.name, file })
+        (file) => NoticeProblem.cases.UnclaimedAsset.make({ name: pkg.name, file }),
       ),
       ...Array.map(
         Array.filter([...claimed, ...entry.accounts], (file) => !Array.contains(pkg.files, file)),
-        (file) => NoticeProblem.cases.ClaimNotShipped.make({ name: pkg.name, file })
+        (file) => NoticeProblem.cases.ClaimNotShipped.make({ name: pkg.name, file }),
       ),
-      ...Array.flatten(scanned)
+      ...Array.flatten(scanned),
     ]
 
     const listings: ReadonlyArray<Listing> = [
@@ -296,8 +296,8 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
       ...Array.map(entry.components, (component) => ({
         owner: pkg,
         notice: component,
-        embeddedIn: Option.some(pkg.name)
-      }))
+        embeddedIn: Option.some(pkg.name),
+      })),
     ]
 
     return { problems, listings }
@@ -307,8 +307,8 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
     fs.readFileString(text.location).pipe(
       Effect.map(Result.succeed),
       Effect.catchReason("PlatformError", "NotFound", () =>
-        Effect.succeed(Result.fail(NoticeProblem.cases.MissingText.make({ name: text.name, file: text.file })))
-      )
+        Effect.succeed(Result.fail(NoticeProblem.cases.MissingText.make({ name: text.name, file: text.file }))),
+      ),
     )
 
   const textOf = (owner: Shipped, text: Text) =>
@@ -317,15 +317,18 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
       file: text.file,
       location: Text.$match(text, {
         Installed: (installed) => path.join(owner.root, installed.file),
-        Committed: (committed) => path.join(input.texts, committed.file)
-      })
+        Committed: (committed) => path.join(input.texts, committed.file),
+      }),
     })
 
   const checked = yield* Effect.forEach(shipped, check)
   const listings = Array.flatMap(checked, (result) => result.listings)
 
   const groups = Record.values(
-    Array.groupBy(listings, (listing) => `${listing.notice.name}@${Option.getOrElse(listing.notice.version, () => "")}`)
+    Array.groupBy(
+      listings,
+      (listing) => `${listing.notice.name}@${Option.getOrElse(listing.notice.version, () => "")}`,
+    ),
   )
 
   const rendered = yield* Effect.forEach(groups, (group) => {
@@ -337,11 +340,11 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
       (texts) => {
         const embeddedIn = Array.sort(
           Array.dedupe(Array.getSomes(Array.map(group, (listing) => listing.embeddedIn))),
-          Order.String
+          Order.String,
         )
 
         const files = Array.flatMap(group, (listing) =>
-          Array.map(listing.notice.assets, (asset) => `${listing.owner.name}/${asset}`)
+          Array.map(listing.notice.assets, (asset) => `${listing.owner.name}/${asset}`),
         )
 
         const entry: Rendered = {
@@ -349,12 +352,12 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
           texts: Array.getSuccesses(texts),
           placement: [
             ...(Array.isReadonlyArrayNonEmpty(embeddedIn) ? [`Embedded in: ${Array.join(embeddedIn, ", ")}`] : []),
-            ...(Array.isReadonlyArrayNonEmpty(files) ? [`Files: ${Array.join(files, ", ")}`] : [])
-          ]
+            ...(Array.isReadonlyArrayNonEmpty(files) ? [`Files: ${Array.join(files, ", ")}`] : []),
+          ],
         }
 
         return { entry, missing: Array.getFailures(texts) }
-      }
+      },
     )
   })
 
@@ -363,41 +366,41 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
 
   const unclaimedOwnNotices = yield* Effect.filter(
     Array.filter(own, (file) => !Array.contains(claimedOwn, file)),
-    (file) => Effect.map(fs.readFileString(path.join(input.root, file)), (source) => noticeMarker.test(source))
+    (file) => Effect.map(fs.readFileString(path.join(input.root, file)), (source) => noticeMarker.test(source)),
   )
 
   const adapted = yield* Effect.forEach(input.adaptations, (adaptation) =>
     Effect.map(
       Effect.forEach(adaptation.texts, (file) =>
-        textAt({ name: adaptation.name, file, location: path.join(input.texts, file) })
+        textAt({ name: adaptation.name, file, location: path.join(input.texts, file) }),
       ),
       (texts) => {
         const entry: Rendered = {
           ...adaptation,
           version: Option.some(adaptation.version),
           texts: Array.getSuccesses(texts),
-          placement: [`Adapted in efftui: ${Array.join(adaptation.files, ", ")}`]
+          placement: [`Adapted in efftui: ${Array.join(adaptation.files, ", ")}`],
         }
 
         return { entry, missing: Array.getFailures(texts) }
-      }
-    )
+      },
+    ),
   )
 
   const problems: ReadonlyArray<NoticeProblem> = [
     ...Array.flatMap(checked, (result) => result.problems),
     ...Array.map(
       Array.filter(applicable, (entry) => !Array.some(shipped, (pkg) => pkg.name === entry.name)),
-      (entry) => NoticeProblem.cases.NotShipped.make({ name: entry.name })
+      (entry) => NoticeProblem.cases.NotShipped.make({ name: entry.name }),
     ),
     ...Array.flatMap(input.adaptations, (adaptation) =>
       Array.map(
         Array.filter(adaptation.files, (file) => !Array.contains(own, file)),
-        (file) => NoticeProblem.cases.ClaimNotShipped.make({ name: adaptation.name, file })
-      )
+        (file) => NoticeProblem.cases.ClaimNotShipped.make({ name: adaptation.name, file }),
+      ),
     ),
     ...Array.map(unclaimedOwnNotices, (file) => NoticeProblem.cases.UnclaimedOwnNotice.make({ file })),
-    ...Array.flatMap([...rendered, ...adapted], (result) => result.missing)
+    ...Array.flatMap([...rendered, ...adapted], (result) => result.missing),
   ]
 
   if (Array.isReadonlyArrayNonEmpty(problems)) {
@@ -406,6 +409,6 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
 
   return render(
     input.target,
-    Array.map([...rendered, ...adapted], (result) => result.entry)
+    Array.map([...rendered, ...adapted], (result) => result.entry),
   )
 })

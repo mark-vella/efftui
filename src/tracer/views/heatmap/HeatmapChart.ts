@@ -1,12 +1,13 @@
 import { Array, BigInt, DateTime, Number, Option, String } from "effect"
 
-import { ruler } from "@efftui/tracer/Ruler.ts"
-import { cells } from "@efftui/tracer/bars.ts"
-import * as ViewWindow from "@efftui/tracer/ViewWindow.ts"
 import * as DurationBuckets from "@efftui/tracer/DurationBuckets.ts"
+import { ruler } from "@efftui/tracer/Ruler.ts"
+import * as ViewWindow from "@efftui/tracer/ViewWindow.ts"
+import { cells } from "@efftui/tracer/bars.ts"
 import { shortDuration, shortLowerBound, shortUpperBound } from "@efftui/tracer/span-text.ts"
 import { cellWidth, displayText, plural } from "@efftui/ui/display-text.ts"
 import type { DisplayText } from "@efftui/ui/display-text.ts"
+
 import * as LatencyGrid from "./LatencyGrid.ts"
 import type { Band, CellSummary, Grid, GridSize, NameFilter, TimeAxis } from "./LatencyGrid.ts"
 
@@ -24,7 +25,7 @@ const axisWidth = 1
 
 export const gridSize = (area: GridSize): GridSize => ({
   columns: area.columns - labelWidth - axisWidth,
-  rows: area.rows - 1
+  rows: area.rows - 1,
 })
 
 const ramp: Array.NonEmptyReadonlyArray<string> = ["░", "▒", "▓", "█"]
@@ -36,8 +37,8 @@ export const densityGlyph = (count: number, mostSpans: number) =>
         ramp,
         Number.clamp(Math.ceil((ramp.length * Math.log1p(count)) / Math.log1p(mostSpans)) - 1, {
           minimum: 0,
-          maximum: ramp.length - 1
-        })
+          maximum: ramp.length - 1,
+        }),
       )
 
 const boundText = (bucket: DurationBuckets.Bucket) =>
@@ -61,12 +62,12 @@ const withText = (segments: ReadonlyArray<Segment>) => Array.filter(segments, (d
 
 const bandRow = (grid: Grid, band: number, cursor: LatencyGrid.Cell, labelled: boolean): ReadonlyArray<Segment> => {
   const glyphs = Array.makeBy(grid.time.columns, (column) =>
-    densityGlyph(LatencyGrid.countAt(grid, { column, band }), grid.mostSpans)
+    densityGlyph(LatencyGrid.countAt(grid, { column, band }), grid.mostSpans),
   )
 
   const label = segment(
     String.padStart(labelWidth)(labelled ? bandLabel(Array.getUnsafe(grid.bands, band)) : ""),
-    band === cursor.band ? "accent" : "label"
+    band === cursor.band ? "accent" : "label",
   )
 
   const axis = segment(labelled ? "┤" : "│", "axis")
@@ -80,14 +81,14 @@ const bandRow = (grid: Grid, band: number, cursor: LatencyGrid.Cell, labelled: b
     axis,
     segment(Array.join(Array.take(glyphs, cursor.column), ""), "density"),
     segment(" ", "row", "accent"),
-    segment(Array.join(Array.drop(glyphs, cursor.column + 1), ""), "density")
+    segment(Array.join(Array.drop(glyphs, cursor.column + 1), ""), "density"),
   ])
 }
 
 const timeRuler = (time: TimeAxis) =>
   Option.match(ViewWindow.make(time.end - BigInt.BigInt(time.columns) * time.step, time.end), {
     onNone: () => "",
-    onSome: (window) => ruler(window, cells(time.columns), time.newest)
+    onSome: (window) => ruler(window, cells(time.columns), time.newest),
   })
 
 const blankRow = () => [segment(" ".repeat(labelWidth), "row"), segment("│", "axis")]
@@ -99,8 +100,8 @@ const bandRows = (grid: Grid, cursor: LatencyGrid.Cell, rows: number) => {
   return [
     ...(blank > 0 ? Array.makeBy(blank, blankRow) : []),
     ...Array.flatMap(Array.reverse(Array.range(0, grid.bands.length - 1)), (band) =>
-      Array.makeBy(height, (row) => bandRow(grid, band, cursor, row === 0))
-    )
+      Array.makeBy(height, (row) => bandRow(grid, band, cursor, row === 0)),
+    ),
   ]
 }
 
@@ -108,10 +109,10 @@ const bandRows = (grid: Grid, cursor: LatencyGrid.Cell, rows: number) => {
 export const chartRows = (
   grid: Grid,
   cursor: LatencyGrid.Cell,
-  rows: number
+  rows: number,
 ): ReadonlyArray<ReadonlyArray<Segment>> => [
   ...bandRows(grid, LatencyGrid.clampedCell(grid, cursor), rows),
-  [segment(" ".repeat(labelWidth), "row"), segment("└", "axis"), segment(timeRuler(grid.time), "label")]
+  [segment(" ".repeat(labelWidth), "row"), segment("└", "axis"), segment(timeRuler(grid.time), "label")],
 ]
 
 const agoText = (nanos: bigint) => shortDuration(Number.Number(nanos))
@@ -130,9 +131,9 @@ const namesLine = (summary: CellSummary, shown: number, separator: string) =>
 const namesFitting = (summary: CellSummary, width: number) =>
   Option.getOrElse(
     Array.findFirst(Array.reverse(Array.range(0, nameCounts(summary).length)), (shown) =>
-      Option.liftPredicate(namesLine(summary, shown, "  "), (line) => cellWidth(line) <= width)
+      Option.liftPredicate(namesLine(summary, shown, "  "), (line) => cellWidth(line) <= width),
     ),
-    () => ""
+    () => "",
   )
 
 export const relativeEnded = ({ nanosBeforeNewest: { from, to } }: CellSummary) =>
@@ -143,7 +144,7 @@ const isoTime = (nanos: bigint) => Option.map(DateTime.make(Number.Number(nanos 
 const absoluteEnded = (summary: CellSummary) =>
   Option.match(Option.all([isoTime(summary.endedBetween.from), isoTime(summary.endedBetween.to)]), {
     onNone: () => relativeEnded(summary),
-    onSome: ([from, to]) => `ended ${from} to ${to}`
+    onSome: ([from, to]) => `ended ${from} to ${to}`,
   })
 
 const cellText = (summary: CellSummary, ended: string, separator: string) =>
@@ -152,7 +153,7 @@ const cellText = (summary: CellSummary, ended: string, separator: string) =>
 /** The cell's durations, time range and count, then as many of its three most frequent names as fit `width`. */
 export const footerLines = (summary: CellSummary, width: number): readonly [string, string] => [
   cellText(summary, relativeEnded(summary), "  "),
-  namesFitting(summary, width)
+  namesFitting(summary, width),
 ]
 
 export const copiedText = (summary: CellSummary) => {
@@ -165,25 +166,25 @@ export const scopeText = (filter: NameFilter, grid: Option.Option<Grid>) => {
   const counts = Option.match(grid, {
     onNone: () => [],
     onSome: ({ counted, total }) => [
-      counted === total ? plural(total, "ended span") : `${counted} of ${plural(total, "ended span")}`
-    ]
+      counted === total ? plural(total, "ended span") : `${counted} of ${plural(total, "ended span")}`,
+    ],
   })
 
   return Array.join(
     [
       LatencyGrid.NameFilter.match(filter, {
         AllNames: () => "all spans",
-        OneName: ({ name }) => `only ${name}`
+        OneName: ({ name }) => `only ${name}`,
       }),
-      ...counts
+      ...counts,
     ],
-    " · "
+    " · ",
   )
 }
 
 export const cellNames = (summary: CellSummary, shown: number) => ({
   names: Array.take(summary.names, shown),
-  more: Number.max(summary.names.length - shown, 0)
+  more: Number.max(summary.names.length - shown, 0),
 })
 
 export const compactNames = (summary: CellSummary) => namesLine(summary, topNames, "  ")

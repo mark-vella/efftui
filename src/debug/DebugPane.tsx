@@ -1,21 +1,22 @@
-import { useAtomSuspense } from "@effect/atom-react"
 import { Equal, Option } from "effect"
 import type { ReactNode } from "react"
 
+import { useAtomSuspense } from "@effect/atom-react"
 import type { Pane } from "@efftui/app/machine.ts"
 import type { Viewport } from "@efftui/app/scroll.ts"
-import { inside } from "@efftui/ui/layout-budget.ts"
 import { ProblemLine } from "@efftui/ui/ProblemLine.tsx"
 import { SplitPane, useShownLayout } from "@efftui/ui/SplitPane.tsx"
+import { inside } from "@efftui/ui/layout-budget.ts"
+
+import { PanelBody } from "./PanelBody.tsx"
+import { ControlNotice, SessionNotice } from "./SessionNotice.tsx"
 import { debuggerStatusAtom, foreignClaimsAtom, heldElsewhereAtom, pauseNoticeAtom, sessionViewAtom } from "./atoms.ts"
 import { emptyText } from "./details.ts"
 import type { PaneText } from "./details.ts"
 import type { PanelPane } from "./panel.ts"
-import { PanelBody } from "./PanelBody.tsx"
 import { isPaused, isSessionless, PauseNotice } from "./pause.ts"
 import { problemText } from "./problem.ts"
 import type { Problem } from "./problem.ts"
-import { ControlNotice, SessionNotice } from "./SessionNotice.tsx"
 import { SessionView } from "./session.ts"
 
 type PanelEvent =
@@ -27,7 +28,7 @@ const sessionProblem = SessionView.match({
   Attaching: () => Option.none<Problem>(),
   Attached: ({ problem }) => problem,
   Detaching: () => Option.none<Problem>(),
-  Failed: () => Option.none<Problem>()
+  Failed: () => Option.none<Problem>(),
 })
 
 const sameProblem = (left: Problem, right: Problem) =>
@@ -44,7 +45,7 @@ const checkProblem = PauseNotice.match({
   Stopped: () => Option.none<string>(),
   Unchecked: ({ problem }) => problem,
   Detaching: () => Option.none<string>(),
-  Failed: () => Option.none<string>()
+  Failed: () => Option.none<string>(),
 })
 
 const runningText = (text: PaneText, notice: PauseNotice) => (PauseNotice.guards.Running(notice) ? text.running : "")
@@ -55,7 +56,7 @@ export const DebugPane = ({
   focus,
   pane,
   send,
-  notices
+  notices,
 }: {
   readonly title: string
   readonly text: PaneText
@@ -98,8 +99,8 @@ export const DebugPane = ({
             ...pane,
             problem: Option.filter(
               pane.problem,
-              (shown) => !Option.exists(refusal, (refused) => sameProblem(refused, shown))
-            )
+              (shown) => !Option.exists(refusal, (refused) => sameProblem(refused, shown)),
+            ),
           }}
           columns={columns}
           waiting={runningText(text, notice)}

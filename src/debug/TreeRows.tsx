@@ -1,9 +1,10 @@
-import type { BoxRenderable } from "@opentui/core"
 import { Number, Option } from "effect"
 
-import { displayText, endEllipsis, firstLine, padEndToCells } from "@efftui/ui/display-text.ts"
 import { SafeSpan, SafeText } from "@efftui/ui/SafeText.tsx"
+import { displayText, endEllipsis, firstLine, padEndToCells } from "@efftui/ui/display-text.ts"
 import { useTheme } from "@efftui/ui/use-theme.ts"
+import type { BoxRenderable } from "@opentui/core"
+
 import { NodeSubject } from "./tree.ts"
 import type { TreeRow } from "./tree.ts"
 
@@ -38,7 +39,7 @@ export const labelColumn = (row: TreeRow, cells: number) => {
 
   return padEndToCells(
     `${lead}${endEllipsis(displayText(row.node.label), Number.max(cells - lead.length - 1, 0))}`,
-    cells
+    cells,
   )
 }
 
@@ -48,7 +49,7 @@ const isInterrupting = (row: TreeRow) =>
 const Row = ({
   row,
   selected,
-  cells
+  cells,
 }: {
   readonly row: TreeRow
   readonly selected: boolean
@@ -71,7 +72,7 @@ export const TreeRows = ({
   rows,
   cursor,
   columns,
-  onResize
+  onResize,
 }: {
   readonly rows: ReadonlyArray<TreeRow>
   readonly cursor: number

@@ -3,6 +3,7 @@ import { Array, Option, Schema } from "effect"
 import { Viewport } from "@efftui/app/scroll.ts"
 import { ClientInfo } from "@efftui/devtools/domain.ts"
 import { chartsSplit, split } from "@efftui/ui/layout-budget.ts"
+
 import { MetricHistory, noHistory } from "./history.ts"
 import { MetricView } from "./metric-view.ts"
 import { DefaultPollInterval } from "./poller.ts"
@@ -25,7 +26,7 @@ export const MetricsFacts = Schema.Struct({
   expansion: Expansion,
   cursor: Schema.Option(RowId),
   shown: MetricsView,
-  body: Viewport
+  body: Viewport,
 })
 
 export type MetricsFacts = typeof MetricsFacts.Type
@@ -41,7 +42,7 @@ export const noFacts: MetricsFacts = {
   expansion: {},
   cursor: Option.none(),
   shown: "tree",
-  body: { columns: 0, rows: 0 }
+  body: { columns: 0, rows: 0 },
 }
 
 export const noSourceLocation = "Metrics have no source location"
@@ -56,7 +57,7 @@ export const rowAtCursor = (facts: MetricsFacts) => {
 
 const keyOf = TreeRow.$match({
   Metric: ({ view }) => view.key,
-  Detail: ({ key }) => key
+  Detail: ({ key }) => key,
 })
 
 export const selectedKey = (facts: MetricsFacts): Option.Option<string> => Option.map(rowAtCursor(facts), keyOf)
@@ -64,7 +65,7 @@ export const selectedKey = (facts: MetricsFacts): Option.Option<string> => Optio
 export const selectedIndex = (facts: MetricsFacts) =>
   selectedKey(facts).pipe(
     Option.flatMap((key) => Array.findFirstIndex(facts.views, (view) => view.key === key)),
-    Option.getOrElse(() => 0)
+    Option.getOrElse(() => 0),
   )
 
 export const selectedView = (facts: MetricsFacts) =>
@@ -79,7 +80,7 @@ export const polledClient = (facts: MetricsFacts): Option.Option<ClientInfo> =>
     Idle: () => Option.none(),
     Polling: ({ clientId }) => Array.findFirst(facts.clients, (client) => client.id === clientId),
     Stalled: ({ clientId }) => Array.findFirst(facts.clients, (client) => client.id === clientId),
-    Paused: ({ clientId }) => Array.findFirst(facts.clients, (client) => client.id === clientId)
+    Paused: ({ clientId }) => Array.findFirst(facts.clients, (client) => client.id === clientId),
   })
 
 export const freshnessOf = (facts: MetricsFacts) => freshness(facts.status, facts.lastPoll, facts.now)
@@ -99,5 +100,5 @@ export const pollingSummary = (facts: MetricsFacts): PollingSummary => ({
   client: Option.map(polledClient(facts), (client) => client.name),
   series: facts.views.length,
   interval: facts.interval,
-  lastPoll: facts.lastPoll
+  lastPoll: facts.lastPoll,
 })

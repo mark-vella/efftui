@@ -1,18 +1,21 @@
-import packageJson from "#package.json" with { type: "json" }
-import * as BunHttpPlatform from "@effect/platform-bun/BunHttpPlatform"
-import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
 import { Context, Effect, FileSystem, Layer, Path } from "effect"
 import type { Config } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { Etag, HttpRouter, HttpServer, HttpServerError } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 
+import * as BunHttpPlatform from "@effect/platform-bun/BunHttpPlatform"
+import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
 import { SessionConfig } from "@efftui/config/SessionConfig.ts"
 import { Loopback } from "@efftui/devtools/bun-websocket-server.ts"
+
+import packageJson from "#package.json" with { type: "json" }
+
 import { Api, InstanceId } from "./Api.ts"
+import { SessionEndpoint } from "./SessionEndpoint.ts"
 import { authorizationLayer, sessionPassword } from "./auth.ts"
-import { DebuggerHandlers } from "./handlers/debugger.ts"
 import { EventStreamConsumers, EventStreamsClosing } from "./events.ts"
+import { DebuggerHandlers } from "./handlers/debugger.ts"
 import { DocsHandlers } from "./handlers/docs.ts"
 import { EventsHandlers } from "./handlers/events.ts"
 import { MetricsHandlers } from "./handlers/metrics.ts"
@@ -22,7 +25,6 @@ import { WritesHandlers } from "./handlers/writes.ts"
 import { leaseActivityLayer } from "./lease.ts"
 import { corsLayer, originGuardLayer } from "./origin.ts"
 import { Pid, published } from "./record.ts"
-import { SessionEndpoint } from "./SessionEndpoint.ts"
 import { SpanTreeVersions } from "./span-sync.ts"
 
 export const ApiListenPort = Context.Reference<number>("efftui/server/ApiListenPort", { defaultValue: () => 0 })
@@ -34,9 +36,9 @@ const listener = Layer.effect(
     const port = yield* ApiListenPort
 
     return yield* BunHttpServer.make({ port, hostname: Loopback, idleTimeout: settings.server.apiIdleTimeout }).pipe(
-      Effect.catchDefect((cause) => Effect.fail(new HttpServerError.ServeError({ cause })))
+      Effect.catchDefect((cause) => Effect.fail(new HttpServerError.ServeError({ cause }))),
     )
-  })
+  }),
 )
 
 const endpoint = Layer.effect(
@@ -59,9 +61,9 @@ const endpoint = Layer.effect(
       apiUrl: HttpServer.formatAddress(server.address),
       devtoolsUrl: `ws://localhost:${settings.server.port}`,
       password,
-      published: false
+      published: false,
     })
-  })
+  }),
 )
 
 const record = (logFile: (path: Path.Path) => Config.Config<string>) =>
@@ -83,16 +85,16 @@ const record = (logFile: (path: Path.Path) => Config.Config<string>) =>
           apiUrl: session.apiUrl,
           devtoolsUrl: session.devtoolsUrl,
           password: session.password,
-          log
+          log,
         })
       }).pipe(
         Effect.catchTag("ConfigError", (error) =>
-          Effect.logWarning("Session record not published", error).pipe(Effect.as(false))
-        )
+          Effect.logWarning("Session record not published", error).pipe(Effect.as(false)),
+        ),
       )
 
       return SessionEndpoint.of({ ...session, published: written })
-    })
+    }),
   )
 
 const routes = Layer.mergeAll(HttpApiBuilder.layer(Api), corsLayer).pipe(
@@ -103,15 +105,15 @@ const routes = Layer.mergeAll(HttpApiBuilder.layer(Api), corsLayer).pipe(
     DebuggerHandlers,
     WritesHandlers,
     EventsHandlers,
-    DocsHandlers
+    DocsHandlers,
   ]),
   Layer.provide([
     authorizationLayer,
     originGuardLayer,
     leaseActivityLayer,
     SpanTreeVersions.layer,
-    EventStreamConsumers.layer
-  ])
+    EventStreamConsumers.layer,
+  ]),
 )
 
 /**
@@ -124,5 +126,5 @@ export const layer = (logFile: (path: Path.Path) => Config.Config<string>) =>
     Layer.provide(HttpRouter.serve(routes, { disableLogger: true })),
     Layer.provideMerge(endpoint),
     Layer.provide(listener),
-    Layer.provide([BunHttpPlatform.layer, Etag.layerWeak, EventStreamsClosing.layer])
+    Layer.provide([BunHttpPlatform.layer, Etag.layerWeak, EventStreamsClosing.layer]),
   )

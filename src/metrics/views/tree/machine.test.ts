@@ -6,14 +6,14 @@ import type { MetricsEvent } from "@efftui/metrics/machine.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { counter, frequency, observedHistogram } from "@efftui/testing/metrics-app.ts"
 import { listOf, reach, sendAll, startMetricsApp, treeAfter } from "@efftui/testing/metrics-section.ts"
-import * as Details from "@efftui/ui/details.ts"
 import { appLayers } from "@efftui/testing/remote-session.ts"
+import * as Details from "@efftui/ui/details.ts"
 
 const times = (count: number, event: MetricsEvent) => Array.replicate(event, count)
 
 const command = (type: "VALUE.COPY" | "DETAILS.SCROLL_DOWN"): MetricsEvent => ({
   type: "VIEW.COMMAND",
-  command: { type }
+  command: { type },
 })
 
 const copied = CommandRequest.match({
@@ -21,7 +21,7 @@ const copied = CommandRequest.match({
   Reveal: () => Option.none(),
   Export: () => Option.none(),
   SaveTheme: () => Option.none(),
-  Failed: () => Option.none()
+  Failed: () => Option.none(),
 })
 
 const described = (id: string) =>
@@ -29,13 +29,13 @@ const described = (id: string) =>
     "b.latency",
     [
       [10, 2],
-      [20, 3]
+      [20, 3],
     ],
     { count: 6, sum: 70 },
     { route: "/a", method: "GET" },
     {
-      description: id
-    }
+      description: id,
+    },
   )
 
 for (const { where, layer } of appLayers) {
@@ -53,16 +53,16 @@ for (const { where, layer } of appLayers) {
             yield* sendAll(metrics.section, [
               command("VALUE.COPY"),
               ...times(2, { type: "CURSOR.NEXT" }),
-              command("VALUE.COPY")
+              command("VALUE.COPY"),
             ])
 
             const copies = yield* Effect.replicateEffect(Effect.map(requests.next, copied), 2)
 
             expect(copies).toEqual([
               Option.some({ name: "http.status", text: "9" }),
-              Option.some({ name: "500 of http.status", text: "2" })
+              Option.some({ name: "500 of http.status", text: "2" }),
             ])
-          })
+          }),
       )
 
       it.live(
@@ -76,10 +76,10 @@ for (const { where, layer } of appLayers) {
                 Option.map(
                   Option.flatMap(
                     Option.flatMap(pane.detailsCursor, (line) => Array.get(pane.details.full, line)),
-                    Details.copyOf
+                    Details.copyOf,
                   ),
-                  ({ name }) => name
-                )
+                  ({ name }) => name,
+                ),
               )
 
             const scrolled = yield* copiedAtCursor([listOf(10), ...times(2, command("DETAILS.SCROLL_DOWN"))])
@@ -95,9 +95,9 @@ for (const { where, layer } of appLayers) {
               Option.some("the description of b.latency"),
               Option.some("the description of b.latency"),
               Option.some("the description of b.latency"),
-              Option.some("the ID of c.count")
+              Option.some("the ID of c.count"),
             ])
-          })
+          }),
       )
     })
   })

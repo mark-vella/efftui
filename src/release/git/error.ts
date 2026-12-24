@@ -12,10 +12,10 @@ export class CommandFailed extends Schema.TaggedError<CommandFailed, { readonly 
       "commitFile",
       "unstageFile",
       "createTag",
-      "push"
+      "push",
     ]),
-    cause: Schema.Defect()
-  }
+    cause: Schema.Defect(),
+  },
 ) {
   override get message() {
     const outcome = {
@@ -27,7 +27,7 @@ export class CommandFailed extends Schema.TaggedError<CommandFailed, { readonly 
       commitFile: "Git could not complete the release commit; check git status before running release version again",
       unstageFile: "Git could not unstage the release file; check git status before running release version again",
       createTag: "Git could not create the release tag",
-      push: "Git could not confirm the push of main and the release tag to origin; fix the reported cause, then rerun release version with the same version and --push"
+      push: "Git could not confirm the push of main and the release tag to origin; fix the reported cause, then rerun release version with the same version and --push",
     }[this.operation]
 
     return outcome

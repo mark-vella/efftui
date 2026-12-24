@@ -1,19 +1,20 @@
-import { isSessionNotAdopted, isSessionRequestFailed } from "@efftui/session/error.ts"
-import type { SessionRequestFailed } from "@efftui/session/error.ts"
 import { Effect, Layer, Option, SubscriptionRef } from "effect"
 
 import { DebugAuthority, LeaseHeld, LeaseNotHeld, OutcomeUnknown } from "@efftui/debugger/DebugAuthority.ts"
 import type { DebuggerCommand, LeaseToken } from "@efftui/debugger/DebugAuthority.ts"
-import { LeaseHeader } from "@efftui/server/DebuggerApi.ts"
 import { ConsumerHeader } from "@efftui/server/Api.ts"
+import { LeaseHeader } from "@efftui/server/DebuggerApi.ts"
+import { isSessionNotAdopted, isSessionRequestFailed } from "@efftui/session/error.ts"
+import type { SessionRequestFailed } from "@efftui/session/error.ts"
+
+import { RemoteSession, requested } from "./RemoteSession.ts"
 import {
   debuggerAlreadyAttached,
   fiberNotFound,
   inspectorError,
   instrumentationConflict,
-  instrumentationFailed
+  instrumentationFailed,
 } from "./errors.ts"
-import { RemoteSession, requested } from "./RemoteSession.ts"
 
 const leaseHeaders = (lease: Option.Option<LeaseToken>) =>
   Option.match(lease, { onNone: () => ({}), onSome: (token) => ({ [LeaseHeader]: token }) })
@@ -36,7 +37,7 @@ export const remoteDebugAuthority = Layer.effect(
 
     const held = (token: LeaseToken) =>
       SubscriptionRef.updateSome(session.lease, (current) =>
-        Option.contains(current, token) ? Option.none() : Option.some(Option.some(token))
+        Option.contains(current, token) ? Option.none() : Option.some(Option.some(token)),
       )
 
     const command =
@@ -45,7 +46,7 @@ export const remoteDebugAuthority = Layer.effect(
         effect.pipe(
           Effect.timeoutOrElse({
             duration: timings.command,
-            orElse: () => Effect.fail(new OutcomeUnknown({ command: name, timeout: timings.command }))
+            orElse: () => Effect.fail(new OutcomeUnknown({ command: name, timeout: timings.command })),
           }),
           requested(`DebugAuthority.${name}`, timings.command),
           Effect.catchIf(
@@ -53,8 +54,8 @@ export const remoteDebugAuthority = Layer.effect(
             (failure): Effect.Effect<never, SessionRequestFailed | OutcomeUnknown> =>
               failure.reason === "Refused" || isSessionNotAdopted(failure.reason)
                 ? Effect.fail(failure)
-                : Effect.fail(new OutcomeUnknown({ command: name, timeout: timings.command }))
-          )
+                : Effect.fail(new OutcomeUnknown({ command: name, timeout: timings.command })),
+          ),
         )
 
     const withoutLease: Effect.Effect<never, LeaseHeld | LeaseNotHeld> = SubscriptionRef.get(session.debugger).pipe(
@@ -63,15 +64,15 @@ export const remoteDebugAuthority = Layer.effect(
           onNone: (): Effect.Effect<never, LeaseHeld | LeaseNotHeld> =>
             Effect.fail(new LeaseNotHeld({ lease: Option.none() })),
           onSome: ({ consumer, lastSeen }): Effect.Effect<never, LeaseHeld | LeaseNotHeld> =>
-            Effect.fail(new LeaseHeld({ holder: consumer, lastSeen, lease: Option.none() }))
-        })
-      )
+            Effect.fail(new LeaseHeld({ holder: consumer, lastSeen, lease: Option.none() })),
+        }),
+      ),
     )
 
     const capturedErrors = {
       InspectorError: (error: Parameters<typeof inspectorError>[0]) => Effect.fail(inspectorError(error)),
       InstrumentationFailed: (error: Parameters<typeof instrumentationFailed>[0]) =>
-        Effect.fail(instrumentationFailed(error))
+        Effect.fail(instrumentationFailed(error)),
     }
 
     return DebugAuthority.of({
@@ -92,14 +93,14 @@ export const remoteDebugAuthority = Layer.effect(
       renew: Effect.fn("DebugAuthority.renew")((lease) =>
         Option.match(lease, {
           onNone: () => withoutLease,
-          onSome: (token) => debuggerClient.renew({ headers: { [LeaseHeader]: token } }).pipe(read("renew"))
-        })
+          onSome: (token) => debuggerClient.renew({ headers: { [LeaseHeader]: token } }).pipe(read("renew")),
+        }),
       ),
       release: Effect.fn("DebugAuthority.release")((lease) =>
         Option.match(lease, {
           onNone: () => withoutLease,
-          onSome: (token) => debuggerClient.release({ headers: { [LeaseHeader]: token } }).pipe(read("release"))
-        })
+          onSome: (token) => debuggerClient.release({ headers: { [LeaseHeader]: token } }).pipe(read("release")),
+        }),
       ),
       attach: Effect.fn("DebugAuthority.attach")(function* ({ consumer, lease, url }) {
         const attached = yield* debuggerClient
@@ -112,8 +113,8 @@ export const remoteDebugAuthority = Layer.effect(
               DebuggerAlreadyAttached: () => Effect.fail(debuggerAlreadyAttached()),
               ConsumerRequired: Effect.die,
               InvalidInspectorUrl: Effect.die,
-              LeaseNotHeld: Effect.die
-            })
+              LeaseNotHeld: Effect.die,
+            }),
           )
 
         yield* held(attached.leaseToken)
@@ -124,7 +125,7 @@ export const remoteDebugAuthority = Layer.effect(
           authorityId: attached.authorityId,
           attachmentGeneration: attached.attachmentGeneration,
           dialect: attached.dialect,
-          foundPauseOnDefects: attached.foundPauseOnDefects
+          foundPauseOnDefects: attached.foundPauseOnDefects,
         }
       }),
       detach: Effect.fn("DebugAuthority.detach")(function* (lease) {
@@ -144,23 +145,23 @@ export const remoteDebugAuthority = Layer.effect(
         lease,
         attachmentGeneration,
         pauseGeneration,
-        fiberId
+        fiberId,
       }) {
         yield* debuggerClient
           .interrupt({
             headers: leaseHeaders(lease),
             params: { fiberId },
-            payload: { attachmentGeneration, pauseGeneration }
+            payload: { attachmentGeneration, pauseGeneration },
           })
           .pipe(
             command("interrupt"),
-            Effect.catchTags({ ...capturedErrors, FiberNotFound: (error) => Effect.fail(fiberNotFound(error)) })
+            Effect.catchTags({ ...capturedErrors, FiberNotFound: (error) => Effect.fail(fiberNotFound(error)) }),
           )
       }),
       setPauseOnDefects: Effect.fn("DebugAuthority.setPauseOnDefects")(function* ({
         lease,
         attachmentGeneration,
-        enabled
+        enabled,
       }) {
         yield* debuggerClient
           .pauseOnDefects({ headers: leaseHeaders(lease), payload: { enabled, attachmentGeneration } })
@@ -179,7 +180,7 @@ export const remoteDebugAuthority = Layer.effect(
         return {
           attachmentGeneration: view.attachmentGeneration,
           pauseGeneration: view.pauseGeneration,
-          value: view.variables
+          value: view.variables,
         }
       }),
       spanStack: Effect.fn("DebugAuthority.spanStack")(function* (lease) {
@@ -190,7 +191,7 @@ export const remoteDebugAuthority = Layer.effect(
         return {
           attachmentGeneration: view.attachmentGeneration,
           pauseGeneration: view.pauseGeneration,
-          value: view.frames
+          value: view.frames,
         }
       }),
       fibers: Effect.fn("DebugAuthority.fibers")(function* (lease) {
@@ -201,7 +202,7 @@ export const remoteDebugAuthority = Layer.effect(
         return {
           attachmentGeneration: view.attachmentGeneration,
           pauseGeneration: view.pauseGeneration,
-          value: view.fibers
+          value: view.fibers,
         }
       }),
       reveal: Effect.fn("DebugAuthority.reveal")(function* (lease) {
@@ -212,7 +213,7 @@ export const remoteDebugAuthority = Layer.effect(
         return {
           attachmentGeneration: view.attachmentGeneration,
           pauseGeneration: view.pauseGeneration,
-          value: { location: view.location, values: view.values }
+          value: { location: view.location, values: view.values },
         }
       }),
       children: Effect.fn("DebugAuthority.children")(function* ({ lease, pauseGeneration, objectId }) {
@@ -220,12 +221,12 @@ export const remoteDebugAuthority = Layer.effect(
           .object({
             headers: leaseHeaders(lease),
             params: { objectId },
-            query: { pauseGeneration, detail: "complete" }
+            query: { pauseGeneration, detail: "complete" },
           })
           .pipe(read("children"), Effect.catchTag("InspectorError", capturedErrors.InspectorError))
 
         return view.variables
-      })
+      }),
     })
-  })
+  }),
 )

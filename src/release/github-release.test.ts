@@ -7,15 +7,16 @@ import { FakeGitHub } from "@efftui/release/testing/fake-github.ts"
 import { releaseServices } from "@efftui/release/testing/release-services.ts"
 import { stubCheckout } from "@efftui/release/testing/stub-binary.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
-import { StagedFileMissing, TagMismatch } from "./error.ts"
+
 import { Release } from "./Release.ts"
+import { StagedFileMissing, TagMismatch } from "./error.ts"
 import { targets } from "./targets.ts"
 
 const it = testEffect(Layer.mergeAll(releaseServices, FakeGitHub.layer))
 
 const githubIn = (root: string, tag: string) =>
   Release.use((release) => release.github({ tag })).pipe(
-    Effect.provide(Release.layer(root).pipe(Layer.provide(Layer.mock(Git)({}))))
+    Effect.provide(Release.layer(root).pipe(Layer.provide(Layer.mock(Git)({})))),
   )
 
 const assetNames = ["efftui-darwin-arm64.tar.gz", "efftui-linux-arm64.tar.gz", "efftui-linux-x64.tar.gz", "SHA256SUMS"]
@@ -32,7 +33,7 @@ const archivedCheckout = Effect.gen(function* () {
   yield* fs.makeDirectory(layout.artifacts, { recursive: true })
 
   yield* Effect.forEach(Array.zip(targets, ["a", "b", "c"]), ([target, contents]) =>
-    fs.writeFileString(layout.archive(target), contents)
+    fs.writeFileString(layout.archive(target), contents),
   )
 
   return layout
@@ -61,9 +62,9 @@ describe("release github", () => {
       expect([uploadsBefore, uploadsAfter]).toEqual([4, 4])
       expect(rerun.release.id).toBe(first.release.id)
       expect(Array.map(release.assets, (asset) => [asset.name, asset.uploaded])).toEqual(
-        Array.map(assetNames, (name) => [name, true])
+        Array.map(assetNames, (name) => [name, true]),
       )
-    })
+    }),
   )
 
   it.live("checks the tag against package.json before touching GitHub", () =>
@@ -75,7 +76,7 @@ describe("release github", () => {
 
       expect(error).toEqual(new TagMismatch({ tag: "v9.9.8", version: "9.9.9" }))
       expect(yield* fake.requests).toEqual([])
-    })
+    }),
   )
 
   it.live("names the archives that were not downloaded", () =>
@@ -91,6 +92,6 @@ describe("release github", () => {
 
       expect(error).toEqual(new StagedFileMissing({ names: ["efftui-darwin-arm64.tar.gz"] }))
       expect(Option.isNone(Array.head(yield* fake.requests))).toBe(true)
-    })
+    }),
   )
 })

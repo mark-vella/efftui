@@ -1,6 +1,7 @@
-import { BunRuntime } from "@effect/platform-bun"
 import { Effect } from "effect"
 import { DevTools } from "effect/devtools"
+
+import { BunRuntime } from "@effect/platform-bun"
 
 import { demo } from "./program.ts"
 

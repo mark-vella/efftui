@@ -3,9 +3,13 @@ import { Array, Effect, HashMap, Match, Option, Order, Schema, Stream } from "ef
 
 import { ClientId, Telemetry } from "@efftui/devtools/domain.ts"
 import { SpanTreeSync, SpanTreeVersion } from "@efftui/server/Api.ts"
+import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
+import { encodedSpanTreeSync } from "@efftui/server/span-sync.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { InSession, remoteOverSession } from "@efftui/testing/remote-session.ts"
 import { apiClient } from "@efftui/testing/session-api.ts"
+import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import {
   externalSpanJson,
   reported,
@@ -14,12 +18,8 @@ import {
   spanEvent,
   spanJson,
   startedAt,
-  succeededBetween
+  succeededBetween,
 } from "@efftui/tracer/fixtures.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
-import * as SpanTree from "@efftui/tracer/SpanTree.ts"
-import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
-import { encodedSpanTreeSync } from "@efftui/server/span-sync.ts"
 
 const it = testEffect(remoteOverSession())
 
@@ -35,12 +35,12 @@ const child = (spanId: string, parentId: string) =>
     traceId: parentId,
     name: spanId,
     status: succeededBetween("2", "3"),
-    parent: someParent(spanJson({ spanId: parentId, traceId: parentId, name: parentId, status: startedAt("1") }))
+    parent: someParent(spanJson({ spanId: parentId, traceId: parentId, name: parentId, status: startedAt("1") })),
   })
 
 const ingestAll = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
   InSession.use(({ spans }) =>
-    Effect.forEach(messages, (message) => spans.ingest(reported(message)), { discard: true })
+    Effect.forEach(messages, (message) => spans.ingest(reported(message)), { discard: true }),
   )
 
 const settled = Effect.gen(function* () {
@@ -50,8 +50,8 @@ const settled = Effect.gen(function* () {
   return yield* SpanStore.use((store) =>
     store.changes.pipe(
       Stream.filter((tree) => JSON.stringify(encodeTree(tree)) === JSON.stringify(expected)),
-      Stream.runHead
-    )
+      Stream.runHead,
+    ),
   )
 })
 
@@ -60,13 +60,13 @@ const treeRoute = Effect.fnUntraced(
     const client = yield* apiClient
 
     return yield* client.spans.tree({
-      query: Option.match(since, { onNone: () => ({}), onSome: (version) => ({ since: version }) })
+      query: Option.match(since, { onNone: () => ({}), onSome: (version) => ({ since: version }) }),
     })
   },
   Effect.provideServiceEffect(
     SessionEndpoint,
-    InSession.useSync(({ endpoint }) => endpoint)
-  )
+    InSession.useSync(({ endpoint }) => endpoint),
+  ),
 )
 
 describe("the remote span store", () => {
@@ -83,9 +83,9 @@ describe("the remote span store", () => {
         "a",
         "a1",
         "b",
-        "b1"
+        "b1",
       ])
-    })
+    }),
   )
 
   it.live("follows a reset made through it", () =>
@@ -100,7 +100,7 @@ describe("the remote span store", () => {
       expect(tree.roots).toEqual([])
       expect(tree.clears).toBe(1)
       expect((yield* InSession.use(({ spans }) => spans.tree)).clears).toBe(1)
-    })
+    }),
   )
 })
 
@@ -116,13 +116,13 @@ describe("GET /api/span-tree", () => {
         since: SpanTreeVersion.make(1),
         version: SpanTreeVersion.make(2),
         tree,
-        removed: ["gone"]
+        removed: ["gone"],
       })
 
       for (const sync of [full, changed]) {
         expect(encodedSpanTreeSync(sync)).toBe(JSON.stringify(encodeSync(sync)))
       }
-    })
+    }),
   )
 
   it.live("sends only the spans that changed since a tree the reader holds", () =>
@@ -137,7 +137,7 @@ describe("GET /api/span-tree", () => {
       expect(SpanTreeSync.guards.Changed(next)).toBe(true)
       expect(Array.sort(HashMap.keys(next.tree.nodes), Order.String)).toEqual(["a", "a1"])
       expect(next.tree.roots).toEqual(["b", "a"])
-    })
+    }),
   )
 
   it.live("names the spans the root cap evicted", () =>
@@ -150,7 +150,7 @@ describe("GET /api/span-tree", () => {
 
       expect(SpanTreeSync.guards.Changed(next) ? next.removed : []).toEqual(["r1"])
       expect(Array.fromIterable(HashMap.keys(next.tree.nodes))).toEqual(["newest"])
-    })
+    }),
   )
 
   it.live("sends the whole tree after a reset, and to a reader naming a tree it never served", () =>
@@ -167,7 +167,7 @@ describe("GET /api/span-tree", () => {
       expect(SpanTreeSync.guards.Full(afterReset)).toBe(true)
       expect(afterReset.tree.roots).toEqual(["b"])
       expect(SpanTreeSync.guards.Full(unknown)).toBe(true)
-    })
+    }),
   )
 })
 
@@ -180,13 +180,13 @@ it.live("lean entries encode escaped and Unicode values exactly and restore pare
     const orphan = span({
       spanId: "orphan",
       name: "orphan",
-      parent: someParent(spanJson({ spanId: "missing", name: "missing" }))
+      parent: someParent(spanJson({ spanId: "missing", name: "missing" })),
     })
 
     const external = span({
       spanId: "external-child",
       name: "external-child",
-      parent: someParent(externalSpanJson("external"))
+      parent: someParent(externalSpanJson("external")),
     })
 
     yield* ingestAll([parent, descendant, orphan, external, { ...spanEvent("child", "event", "4"), name: text }])
@@ -195,7 +195,7 @@ it.live("lean entries encode escaped and Unicode values exactly and restore pare
 
     const tree = yield* InSession.use(({ spans }) => spans.tree)
     expect(Option.exists(SpanTree.find(tree, text), (node) => SpanTree.Reporter.$is("Departed")(node.reporter))).toBe(
-      true
+      true,
     )
     const full = SpanTreeSync.cases.Full.make({ version: SpanTreeVersion.make(1), tree })
 
@@ -203,7 +203,7 @@ it.live("lean entries encode escaped and Unicode values exactly and restore pare
       since: SpanTreeVersion.make(1),
       version: SpanTreeVersion.make(2),
       tree,
-      removed: [text]
+      removed: [text],
     })
 
     for (const sync of [full, changed]) {
@@ -216,10 +216,10 @@ it.live("lean entries encode escaped and Unicode values exactly and restore pare
       SpanTree.SpanSource.$match(leanChild.source, {
         Reported: ({ span: reportedSpan }) =>
           Option.map(reportedSpan.parent, (parentSpan) =>
-            Match.valueTags(parentSpan, { Span: () => "full", ExternalSpan: () => "reference" })
+            Match.valueTags(parentSpan, { Span: () => "full", ExternalSpan: () => "reference" }),
           ),
-        Placeholder: () => Option.none()
-      })
+        Placeholder: () => Option.none(),
+      }),
     ).toEqual(Option.some("reference"))
     yield* settled
     const held = yield* SpanStore.use((store) => store.tree)
@@ -228,10 +228,10 @@ it.live("lean entries encode escaped and Unicode values exactly and restore pare
       SpanTree.SpanSource.$match(rebuilt.source, {
         Reported: ({ span: reportedSpan }) =>
           Option.map(reportedSpan.parent, (parentSpan) =>
-            Match.valueTags(parentSpan, { Span: ({ name }) => name, ExternalSpan: () => "external" })
+            Match.valueTags(parentSpan, { Span: ({ name }) => name, ExternalSpan: () => "external" }),
           ),
-        Placeholder: () => Option.none()
-      })
+        Placeholder: () => Option.none(),
+      }),
     ).toEqual(Option.some(text))
 
     yield* ingestAll([{ ...parent, name: "updated parent" }])
@@ -242,10 +242,10 @@ it.live("lean entries encode escaped and Unicode values exactly and restore pare
       SpanTree.SpanSource.$match(updated.source, {
         Reported: ({ span: reportedSpan }) =>
           Option.map(reportedSpan.parent, (parentSpan) =>
-            Match.valueTags(parentSpan, { Span: ({ name }) => name, ExternalSpan: () => "external" })
+            Match.valueTags(parentSpan, { Span: ({ name }) => name, ExternalSpan: () => "external" }),
           ),
-        Placeholder: () => Option.none()
-      })
+        Placeholder: () => Option.none(),
+      }),
     ).toEqual(Option.some("updated parent"))
-  })
+  }),
 )

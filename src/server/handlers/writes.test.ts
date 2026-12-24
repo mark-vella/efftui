@@ -1,7 +1,7 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, Duration, Effect, FileSystem, Layer, Option, Order, Path, Queue, Stream } from "effect"
 
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ServerStatus } from "@efftui/devtools/domain.ts"
@@ -28,8 +28,8 @@ const clientsWhere = (count: number) =>
   DevToolsClients.use((clients) =>
     clients.clients.pipe(
       Stream.filter((view) => view.clients.length === count),
-      Stream.runHead
-    )
+      Stream.runHead,
+    ),
   )
 
 const recordStatuses = Effect.gen(function* () {
@@ -38,13 +38,13 @@ const recordStatuses = Effect.gen(function* () {
 
   yield* clients.status.pipe(
     Stream.runForEach((status) => Queue.offer(recorded, status)),
-    Effect.forkScoped
+    Effect.forkScoped,
   )
 
   return (count: number) =>
     Effect.replicateEffect(Queue.take(recorded), count).pipe(
       Effect.timeout(Duration.seconds(3)),
-      Effect.zipWith(Queue.poll(recorded), (seen, extra) => [...seen, ...Option.toArray(extra)])
+      Effect.zipWith(Queue.poll(recorded), (seen, extra) => [...seen, ...Option.toArray(extra)]),
     )
 })
 
@@ -52,7 +52,7 @@ const statusLabel = ServerStatus.$match({
   Stopped: () => "stopped",
   Starting: ({ port }) => `starting on ${port}`,
   Listening: ({ port }) => `listening on ${port}`,
-  Failed: ({ port }) => `failed on ${port}`
+  Failed: ({ port }) => `failed on ${port}`,
 })
 
 describe("shared writes over HTTP", () => {
@@ -74,12 +74,12 @@ describe("shared writes over HTTP", () => {
 
               const selected = yield* client.writes.selectClient({
                 headers: asClaude,
-                payload: { clientId: ClientId.make(2) }
+                payload: { clientId: ClientId.make(2) },
               })
 
               const polling = yield* client.writes.setPolling({
                 headers: { "x-efftui-consumer": { kind: "tui", name: "remote" } },
-                payload: { intervalMillis: 250 }
+                payload: { intervalMillis: 250 },
               })
 
               const reset = yield* client.writes.resetMetrics({ headers: {} })
@@ -87,52 +87,52 @@ describe("shared writes over HTTP", () => {
 
               return { started, selected, polling, reset, session }
             }),
-            { settings: { server: { port } } }
-          )
+            { settings: { server: { port } } },
+          ),
         )
 
         expect(result.started).toMatchObject({
           ingestStatus: IngestStatus.cases.Listening.make({ port }),
           revision: revision(1),
-          consumer: claude
+          consumer: claude,
         })
         expect(result.selected).toMatchObject({
           previous: Option.some(ClientId.make(1)),
           active: ClientId.make(2),
           revision: revision(2),
-          consumer: claude
+          consumer: claude,
         })
         expect(result.polling).toMatchObject({
           status: PollingStatus.cases.Polling.make({ clientId: ClientId.make(2) }),
           intervalMillis: 250,
           revision: revision(3),
-          consumer: { kind: "tui", name: "remote" }
+          consumer: { kind: "tui", name: "remote" },
         })
         expect(result.reset).toMatchObject({
           status: PollingStatus.cases.Paused.make({ clientId: ClientId.make(2) }),
           intervalMillis: 250,
           revision: revision(4),
-          consumer: { kind: "agent", name: "unnamed" }
+          consumer: { kind: "agent", name: "unnamed" },
         })
         expect([
           result.session.writes.revision,
           Option.map(result.session.writes.last, (last) => ({
             revision: last.revision,
             consumer: last.consumer,
-            write: last.write
-          }))
+            write: last.write,
+          })),
         ]).toEqual([
           revision(4),
-          Option.some({ revision: revision(4), consumer: { kind: "agent", name: "unnamed" }, write: "ResetMetrics" })
+          Option.some({ revision: revision(4), consumer: { kind: "agent", name: "unnamed" }, write: "ResetMetrics" }),
         ])
         expect(Array.filter(lines, (line) => line.includes('message="Shared write"'))).toEqual([
           `level=INFO message="Shared write" session.write=StartServer session.consumer=agent:claude session.revision=1 port=${port}`,
           `level=INFO message="Shared write" session.write=SelectClient session.consumer=agent:claude session.revision=2 clientId=2 previousClientId=1`,
           `level=INFO message="Shared write" session.write=SetPolling session.consumer=tui:remote session.revision=3 intervalMillis=250 paused=null`,
-          `level=INFO message="Shared write" session.write=ResetMetrics session.consumer=agent:unnamed session.revision=4`
+          `level=INFO message="Shared write" session.write=ResetMetrics session.consumer=agent:unnamed session.revision=4`,
         ])
       }),
-    10_000
+    10_000,
   )
 
   it.live("a write without the consumer header is attributed to agent:unnamed, and a malformed one is refused", () =>
@@ -144,7 +144,7 @@ describe("shared writes over HTTP", () => {
 
         const named = yield* request("POST", "/api/metrics/reset", {
           ...credentials,
-          "x-efftui-consumer": "agent:codex:review"
+          "x-efftui-consumer": "agent:codex:review",
         })
 
         expect(unnamed.status).toBe(200)
@@ -152,12 +152,12 @@ describe("shared writes over HTTP", () => {
           status: PollingStatus.cases.Idle.make({}),
           intervalMillis: 500,
           revision: 1,
-          consumer: { kind: "agent", name: "unnamed" }
+          consumer: { kind: "agent", name: "unnamed" },
         })
         expect(malformed.status).toBe(400)
         expect(JSON.parse(named.body).consumer).toEqual({ kind: "agent", name: "codex:review" })
-      })
-    )
+      }),
+    ),
   )
 
   it.live("selecting a client answers once the metrics follow it, with an empty frame for everyone", () =>
@@ -187,14 +187,14 @@ describe("shared writes over HTTP", () => {
             PollingStatus.cases.Polling.make({ clientId: ClientId.make(2) }),
             MetricsFrame.cases.Empty.make({
               clientId: Option.some(ClientId.make(2)),
-              selectionGeneration: SelectionGeneration.make(2)
+              selectionGeneration: SelectionGeneration.make(2),
             }),
-            Option.some(ClientId.make(2))
+            Option.some(ClientId.make(2)),
           ])
         }),
-        { settings: { server: { port } } }
+        { settings: { server: { port } } },
       )
-    })
+    }),
   )
 
   it.live("of two writes to the active client at once, the one with the later revision holds", () =>
@@ -214,9 +214,9 @@ describe("shared writes over HTTP", () => {
           const writes = yield* Effect.all(
             [
               client.writes.selectClient({ headers: {}, payload: { clientId: ClientId.make(2) } }),
-              client.writes.selectClient({ headers: {}, payload: { clientId: ClientId.make(3) } })
+              client.writes.selectClient({ headers: {}, payload: { clientId: ClientId.make(3) } }),
             ],
-            { concurrency: 2 }
+            { concurrency: 2 },
           )
 
           const clients = yield* client.session.clients()
@@ -228,17 +228,17 @@ describe("shared writes over HTTP", () => {
           expect(
             Array.sort(
               Array.map(writes, (write) => write.revision),
-              Order.Number
-            )
+              Order.Number,
+            ),
           ).toEqual([revision(2), revision(3)])
           expect([clients.active, Option.some(metrics.frame.selectionGeneration)]).toEqual([
             lastActive,
-            Option.some(SelectionGeneration.make(3))
+            Option.some(SelectionGeneration.make(3)),
           ])
         }),
-        { settings: { server: { port } } }
+        { settings: { server: { port } } },
       )
-    })
+    }),
   )
 
   it.live("selecting a client that is not connected is 404 ClientNotConnected and leaves the revision alone", () =>
@@ -257,8 +257,8 @@ describe("shared writes over HTTP", () => {
         expect(error).toEqual(new ClientNotConnected({ clientId: ClientId.make(9) }))
         expect([raw.status, raw.body]).toEqual([404, '{"_tag":"ClientNotConnected","clientId":9}'])
         expect(session.writes).toEqual({ revision: revision(0), last: Option.none() })
-      })
-    )
+      }),
+    ),
   )
 
   it.live("PUT /api/metrics/polling accepts any positive finite interval and refuses the rest with 400", () =>
@@ -268,13 +268,13 @@ describe("shared writes over HTTP", () => {
 
         const statuses = yield* Effect.forEach(["0.5", "0", "-250", '"fast"', "1e400"], (intervalMillis) =>
           request("PUT", "/api/metrics/polling", credentials, `{"intervalMillis":${intervalMillis}}`).pipe(
-            Effect.map(({ status }) => status)
-          )
+            Effect.map(({ status }) => status),
+          ),
         )
 
         expect(statuses).toEqual([200, 400, 400, 400, 400])
-      })
-    )
+      }),
+    ),
   )
 
   it.live("paused: true stops polling and keeps the frame, and paused: false polls again", () =>
@@ -303,9 +303,9 @@ describe("shared writes over HTTP", () => {
           expect(kept.frame).toEqual(observed.frame)
           expect(resumed.status).toEqual(PollingStatus.cases.Polling.make({ clientId: ClientId.make(1) }))
         }),
-        { settings: { server: { port } } }
+        { settings: { server: { port } } },
       )
-    })
+    }),
   )
 })
 
@@ -326,23 +326,23 @@ describe("POST /api/server/start", () => {
 
           expect([first, second]).toEqual([
             new IngestUnavailable({ port, reason: "AddressInUse" }),
-            new IngestUnavailable({ port, reason: "AddressInUse" })
+            new IngestUnavailable({ port, reason: "AddressInUse" }),
           ])
           expect(Array.map(seen, statusLabel)).toEqual([
             "stopped",
             `starting on ${port}`,
             `failed on ${port}`,
             `starting on ${port}`,
-            `failed on ${port}`
+            `failed on ${port}`,
           ])
           expect([session.info.ingestStatus, session.writes.revision]).toEqual([
             IngestStatus.cases.Failed.make({ port, reason: "AddressInUse" }),
-            revision(0)
+            revision(0),
           ])
         }),
-        { settings: { server: { port } } }
+        { settings: { server: { port } } },
       )
-    }).pipe(Effect.scoped)
+    }).pipe(Effect.scoped),
   )
 
   it.live("once the port is free it binds it, and a second start keeps the listener it has", () =>
@@ -359,14 +359,14 @@ describe("POST /api/server/start", () => {
 
           expect([first.ingestStatus, second.ingestStatus]).toEqual([
             IngestStatus.cases.Listening.make({ port }),
-            IngestStatus.cases.Listening.make({ port })
+            IngestStatus.cases.Listening.make({ port }),
           ])
           expect([first.revision, second.revision]).toEqual([revision(1), revision(2)])
           expect(Array.map(seen, statusLabel)).toEqual(["stopped", `starting on ${port}`, `listening on ${port}`])
         }),
-        { settings: { server: { port } } }
+        { settings: { server: { port } } },
       )
-    })
+    }),
   )
 })
 
@@ -388,13 +388,13 @@ describe("POST /api/export", () => {
             spans: 0,
             metrics: 0,
             revision: revision(1),
-            consumer: claude
+            consumer: claude,
           })
           expect(exists).toBe(true)
         }),
-        { environment: { XDG_STATE_HOME: stateHome } }
+        { environment: { XDG_STATE_HOME: stateHome } },
       )
-    })
+    }),
   )
 
   it.live("answers 500 SessionExportFailed with what failed when the exports directory cannot be made", () =>
@@ -418,9 +418,9 @@ describe("POST /api/export", () => {
           expect([raw.status, raw.body]).toEqual([500, '{"_tag":"SessionExportFailed","kind":"WriteFailed"}'])
           expect(session.writes.revision).toBe(revision(0))
         }),
-        { environment: { XDG_STATE_HOME: stateHome } }
+        { environment: { XDG_STATE_HOME: stateHome } },
       )
-    })
+    }),
   )
 })
 
@@ -439,13 +439,13 @@ it.live("a polling interval that rounds to zero answers typed 400 and leaves the
 
       expect([response.status, response.body]).toEqual([400, '{"_tag":"InvalidPollInterval","intervalMillis":1e-7}'])
       expect(failure.message).toBe(
-        "Polling interval 1e-7ms rounds to zero at nanosecond precision. Increase the interval, for example to 1ms"
+        "Polling interval 1e-7ms rounds to zero at nanosecond precision. Increase the interval, for example to 1ms",
       )
       expect([session.writes.revision, session.writes.last, session.polling.intervalMillis]).toEqual([
         0,
         Option.none(),
-        500
+        500,
       ])
-    })
-  )
+    }),
+  ),
 )

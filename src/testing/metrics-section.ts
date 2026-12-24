@@ -1,5 +1,3 @@
-import { send, waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
 import { Deferred, Duration, Effect, Layer, Stream } from "effect"
 import type { DevToolsSchema } from "effect/devtools"
 import { AtomRegistry } from "effect/reactivity"
@@ -11,6 +9,7 @@ import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ServerStatus } from "@efftui/devtools/domain.ts"
 import { metricsSection } from "@efftui/metrics/atoms.ts"
 import type { metricsMachine, MetricsEvent } from "@efftui/metrics/machine.ts"
+import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import { metricsCharts } from "@efftui/metrics/views/charts/atoms.ts"
 import type { metricsChartsMachine } from "@efftui/metrics/views/charts/machine.ts"
 import { chartsPane } from "@efftui/metrics/views/charts/pane.ts"
@@ -18,7 +17,9 @@ import { metricsTree } from "@efftui/metrics/views/tree/atoms.ts"
 import type { metricsTreeMachine } from "@efftui/metrics/views/tree/machine.ts"
 import { metricsTreePane } from "@efftui/metrics/views/tree/pane.ts"
 import { metricsViewActors, syncMetricsChannels } from "@efftui/metrics/wiring.ts"
-import { MetricsPoller } from "@efftui/metrics/poller.ts"
+import { send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
+
 import { connectMetricsApp } from "./metrics-app.ts"
 
 type SectionActor = EffectActor<typeof metricsMachine>
@@ -38,7 +39,7 @@ export const startMetricsSection = Effect.gen(function* () {
 
   const registry = yield* Effect.acquireRelease(
     Effect.sync(() => AtomRegistry.make({ initialValues: [runAppOn(Layer.succeedContext(services))] })),
-    (created) => Effect.sync(() => created.dispose())
+    (created) => Effect.sync(() => created.dispose()),
   )
 
   yield* AtomRegistry.mount(registry, metricsSection.actor)
@@ -48,7 +49,7 @@ export const startMetricsSection = Effect.gen(function* () {
   return {
     section: yield* AtomRegistry.getResult(registry, metricsSection.actor),
     tree: yield* AtomRegistry.getResult(registry, metricsTree.actor),
-    charts: yield* AtomRegistry.getResult(registry, metricsCharts.actor)
+    charts: yield* AtomRegistry.getResult(registry, metricsCharts.actor),
   } satisfies MetricsSection
 })
 
@@ -65,18 +66,18 @@ export const startListening = DevToolsClients.use((clients) =>
         Stream.filter(ServerStatus.$is("Listening")),
         Stream.runHead,
         Effect.flatMap(Effect.fromOption),
-        Effect.orDie
-      )
+        Effect.orDie,
+      ),
     ),
-    Effect.map((listening) => listening.port)
-  )
+    Effect.map((listening) => listening.port),
+  ),
 )
 
 /** A body that leaves the Tree's metric list `rows` rows. */
 export const listOf = (rows: number): MetricsEvent => ({
   type: "VIEWPORT.RESIZED",
   columns: 120,
-  rows: rows < 12 ? rows + 4 : rows + 5
+  rows: rows < 12 ? rows + 4 : rows + 5,
 })
 
 /**
@@ -104,13 +105,13 @@ const handledBy = Effect.fnUntraced(function* <Snapshot>(
   section: SectionActor,
   onReady: (ready: () => void) => Subscription,
   current: () => Snapshot,
-  events: ReadonlyArray<MetricsEvent>
+  events: ReadonlyArray<MetricsEvent>,
 ) {
   const handled = yield* Deferred.make<Snapshot>()
 
   yield* Effect.acquireRelease(
     Effect.sync(() => onReady(() => Deferred.doneUnsafe(handled, Effect.succeed(current())))),
-    (subscription) => Effect.sync(() => subscription.unsubscribe())
+    (subscription) => Effect.sync(() => subscription.unsubscribe()),
   )
   yield* sendAll(section, [...events, probe])
 
@@ -128,9 +129,9 @@ export const treeAfter = ({ section, tree }: MetricsSection, events: ReadonlyArr
       section,
       (ready) => tree.on("REQUEST.READY", ready),
       () => tree.getSnapshot(),
-      events
+      events,
     ),
-    ({ context }) => metricsTreePane(context.facts, context)
+    ({ context }) => metricsTreePane(context.facts, context),
   )
 
 /** `treeAfter` for the Charts view, which must be the view the section shows. */
@@ -140,7 +141,7 @@ export const chartsAfter = ({ section, charts }: MetricsSection, events: Readonl
       section,
       (ready) => charts.on("REQUEST.READY", ready),
       () => charts.getSnapshot(),
-      events
+      events,
     ),
-    ({ context }) => chartsPane(context.facts, context)
+    ({ context }) => chartsPane(context.facts, context),
   )

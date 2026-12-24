@@ -1,8 +1,9 @@
-import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, Clock, Console, Context, Effect, Fiber, Layer, Path, Ref, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { TestClock, TestConsole } from "effect/testing"
+
+import { BunServices } from "@effect/platform-bun"
 
 import { it, testEffect } from "./effect-test.ts"
 
@@ -22,8 +23,8 @@ const runTimeoutFixture = Effect.gen(function* () {
     ChildProcess.make(process.execPath, ["test", "./src/testing/fixtures/effect-test-timeout.ts"], {
       cwd: path.resolve(import.meta.dirname, "..", ".."),
       env: { FORCE_COLOR: "0" },
-      extendEnv: true
-    })
+      extendEnv: true,
+    }),
   )
 
   const output = yield* bun.all.pipe(Stream.decodeText(), Stream.mkString)
@@ -40,23 +41,23 @@ describe("effect-test runner", () => {
       yield* TestClock.adjust("1 hour")
 
       expect(yield* Fiber.join(sleeper)).toBe("woke")
-    })
+    }),
   )
 
   it.effect("a finalizer added in one test runs when that test ends", () =>
-    Effect.addFinalizer(() => Ref.update(closed, Array.append("closed")))
+    Effect.addFinalizer(() => Ref.update(closed, Array.append("closed"))),
   )
 
   it.effect("the next test sees the previous test's finalizer has run", () =>
     Effect.gen(function* () {
       expect(yield* Ref.get(closed)).toEqual(["closed"])
-    })
+    }),
   )
 
   it.live("it.live reads the real clock", () =>
     Effect.gen(function* () {
       expect(yield* Clock.currentTimeMillis).toBeGreaterThan(1_000_000)
-    })
+    }),
   )
 
   it.live("it.live captures Console output in TestConsole", () =>
@@ -64,7 +65,7 @@ describe("effect-test runner", () => {
       yield* Console.log("hello")
 
       expect(yield* TestConsole.logLines).toEqual(["hello"])
-    })
+    }),
   )
 
   for (const round of [1, 2]) {
@@ -73,7 +74,7 @@ describe("effect-test runner", () => {
         const counter = yield* Counter
 
         expect(yield* Ref.updateAndGet(counter, (count) => count + 1)).toBe(1)
-      })
+      }),
     )
   }
 
@@ -89,6 +90,6 @@ describe("effect-test runner", () => {
         expect(output.match(/TimeoutError: Operation timed out after '50ms'/gu)).toHaveLength(2)
         expect(output).toContain(" 1 pass\n 2 fail\n")
       }),
-    15_000
+    15_000,
   )
 })

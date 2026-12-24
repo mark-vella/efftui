@@ -3,14 +3,15 @@ import type { PlatformError } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
 import { BuiltInThemeId } from "@efftui/theme/catalog.ts"
+
 import { Chromium } from "./Chromium.ts"
+import { openStage } from "./Stage.ts"
 import { CommandFailed } from "./error.ts"
 import type { BrowserFailed, SceneTimedOut, ThemeNotShown } from "./error.ts"
 import { concatList, framePage } from "./frame-page.ts"
 import { run } from "./process.ts"
 import { heroTour, themeScene, themeStill } from "./scenes.ts"
 import type { Shot } from "./scenes.ts"
-import { openStage } from "./Stage.ts"
 import { wordmarkPalettes, wordmarkSvg } from "./wordmark.ts"
 
 const width = 112
@@ -40,13 +41,13 @@ const make = Effect.fnUntraced(function* (root: string) {
     return yield* Effect.forEach(
       [
         ["wordmark-dark.svg", wordmarkPalettes.dark],
-        ["wordmark-light.svg", wordmarkPalettes.light]
+        ["wordmark-light.svg", wordmarkPalettes.light],
       ] as const,
       ([name, palette]) => {
         const file = path.join(assets, name)
 
         return fs.writeFileString(file, wordmarkSvg(palette)).pipe(Effect.as(file))
-      }
+      },
     )
   }).pipe(Effect.withSpan("Readme.wordmark"))
 
@@ -64,7 +65,7 @@ const make = Effect.fnUntraced(function* (root: string) {
         yield* fs.writeFile(png, bytes)
 
         return { png, millis: shot.millis }
-      })
+      }),
     )
   }, Effect.scoped)
 
@@ -104,9 +105,9 @@ const make = Effect.fnUntraced(function* (root: string) {
           "libx264",
           "-crf",
           "12",
-          video
+          video,
         ]),
-        "ffmpeg video"
+        "ffmpeg video",
       )
 
       yield* run(
@@ -118,15 +119,15 @@ const make = Effect.fnUntraced(function* (root: string) {
           video,
           "-vf",
           `fps=10,scale=${gifWidth}:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none`,
-          gif
+          gif,
         ]),
-        "ffmpeg gif"
+        "ffmpeg gif",
       )
 
       return gif
     },
     Effect.scoped,
-    Effect.provideContext(services)
+    Effect.provideContext(services),
   )
 
   const themes = Effect.fn("Readme.themes")(
@@ -149,15 +150,15 @@ const make = Effect.fnUntraced(function* (root: string) {
           yield* fs.writeFile(shot, bytes)
           yield* run(
             ChildProcess.make("magick", [shot, "-dither", "None", "-colors", "256", `PNG8:${still}`]),
-            "magick"
+            "magick",
           )
 
           return still
-        })
+        }),
       )
     },
     Effect.scoped,
-    Effect.provideContext(services)
+    Effect.provideContext(services),
   )
 
   return Readme.of({ wordmark, hero, themes })

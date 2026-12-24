@@ -15,7 +15,7 @@ export const run = (command: ChildProcess.Command, label: string) =>
     const handle = yield* spawner.spawn(command)
 
     const [stdout, stderr, exitCode] = yield* Effect.all([text(handle.stdout), text(handle.stderr), handle.exitCode], {
-      concurrency: "unbounded"
+      concurrency: "unbounded",
     })
 
     if (exitCode !== 0) {
@@ -26,7 +26,7 @@ export const run = (command: ChildProcess.Command, label: string) =>
   }).pipe(
     Effect.scoped,
     Effect.catchTag("PlatformError", (cause) =>
-      Effect.fail(new CommandFailed({ command: label, detail: cause.message, cause }))
+      Effect.fail(new CommandFailed({ command: label, detail: cause.message, cause })),
     ),
-    Effect.withSpan(`Readme.run ${label}`)
+    Effect.withSpan(`Readme.run ${label}`),
   )

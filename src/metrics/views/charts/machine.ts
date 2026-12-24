@@ -1,4 +1,3 @@
-import { setupEffect } from "@xstate/effect"
 import { Equal, Option, Result, Schema } from "effect"
 
 import { scrollTopFor } from "@efftui/app/scroll.ts"
@@ -11,9 +10,11 @@ import {
   noSourceLocation,
   selectedIndex,
   selectedKey,
-  selectedView
+  selectedView,
 } from "@efftui/metrics/facts.ts"
 import { chartListRows } from "@efftui/ui/layout-budget.ts"
+import { setupEffect } from "@xstate/effect"
+
 import { clampedOffset } from "./MetricChart.ts"
 import { chartDetailsWindow } from "./pane.ts"
 
@@ -27,21 +28,21 @@ const factsChanged = (context: ChartsContext, facts: MetricsFacts): ChartsContex
     context.chartsScroll,
     selectedIndex(facts),
     facts.views.length,
-    chartListRows(chartsSplitOf(facts))
+    chartListRows(chartsSplitOf(facts)),
   ),
-  details: Equal.equals(selectedKey(context.facts), selectedKey(facts)) ? context.details : 0
+  details: Equal.equals(selectedKey(context.facts), selectedKey(facts)) ? context.details : 0,
 })
 
 const scrolledDetails = ({ facts, details }: ChartsContext, by: number) =>
   Option.match(chartDetailsWindow(facts), {
     onNone: () => 0,
-    onSome: ({ anchor, size, total }) => clampedOffset(anchor, details + by, size, total)
+    onSome: ({ anchor, size, total }) => clampedOffset(anchor, details + by, size, total),
   })
 
 const chartsSelected = ({ facts }: ChartsContext): Option.Option<Selected> =>
   Option.map(selectedView(facts), (view) => ({
     copy: Option.some({ name: view.id, text: view.headline }),
-    location: Result.fail(noSourceLocation)
+    location: Result.fail(noSourceLocation),
   }))
 
 const ready = (seq: number, request: CommandRequest) => ({ type: "REQUEST.READY" as const, seq, request })
@@ -59,10 +60,10 @@ export const metricsChartsMachine = setupEffect({
       "DETAILS.SCROLL_UP": NoPayload,
       "VALUE.COPY": Seq,
       "DETAILS.COPY": Seq,
-      "LOCATION.REVEAL": Seq
+      "LOCATION.REVEAL": Seq,
     },
-    emitted: { "REQUEST.READY": Schema.Struct({ seq: Schema.Int, request: CommandRequest }) }
-  }
+    emitted: { "REQUEST.READY": Schema.Struct({ seq: Schema.Int, request: CommandRequest }) },
+  },
 }).createMachine({
   id: "metricsCharts",
   context: { facts: noFacts, chartsScroll: 0, details: 0 },
@@ -75,6 +76,6 @@ export const metricsChartsMachine = setupEffect({
     "DETAILS.COPY": ({ context, event }, enq) =>
       enq.emit(ready(event.seq, CommandRequest.cases.Copy.make({ selected: chartsSelected(context) }))),
     "LOCATION.REVEAL": ({ context, event }, enq) =>
-      enq.emit(ready(event.seq, CommandRequest.cases.Reveal.make({ selected: chartsSelected(context) })))
-  }
+      enq.emit(ready(event.seq, CommandRequest.cases.Reveal.make({ selected: chartsSelected(context) }))),
+  },
 })

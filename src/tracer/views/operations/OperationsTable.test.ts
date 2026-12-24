@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test"
 import { Array, Option } from "effect"
 
-import { ingestReported, span, spansBeyondAnyNumber, succeededBetween } from "@efftui/tracer/fixtures.ts"
-import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { QuantileEstimate } from "@efftui/tracer/DurationBuckets.ts"
 import { operations } from "@efftui/tracer/OperationStats.ts"
 import type { Latency, Operation } from "@efftui/tracer/OperationStats.ts"
+import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { ingestReported, span, spansBeyondAnyNumber, succeededBetween } from "@efftui/tracer/fixtures.ts"
+
 import {
   defaultSort,
   headerRow,
@@ -15,7 +16,7 @@ import {
   rowText,
   sorted,
   tableLayout,
-  tableRow
+  tableRow,
 } from "./OperationsTable.ts"
 import type { Segment } from "./OperationsTable.ts"
 
@@ -31,7 +32,7 @@ const latency = (figures: Partial<Latency> = {}): Option.Option<Latency> =>
     p50: QuantileEstimate.Longest({ nanos: 1_000_000 }),
     p95: QuantileEstimate.Longest({ nanos: 1_000_000 }),
     p99: QuantileEstimate.Longest({ nanos: 1_000_000 }),
-    ...figures
+    ...figures,
   })
 
 const operation = (name: string, figures: Partial<Operation> = {}): Operation => ({
@@ -41,7 +42,7 @@ const operation = (name: string, figures: Partial<Operation> = {}): Operation =>
   lastSeen: 0,
   failed: 0,
   latency: latency(),
-  ...figures
+  ...figures,
 })
 
 const query = operation("db.query", {
@@ -56,8 +57,8 @@ const query = operation("db.query", {
     p99: QuantileEstimate.Longest({ nanos: 58_200_000 }),
     max: 58_200_000,
     total: 731_000_000,
-    self: 700_000_000
-  })
+    self: 700_000_000,
+  }),
 })
 
 const render = operation("render", { latency: latency({ total: 91_375_000 }) })
@@ -67,14 +68,14 @@ const busy = operation("busy", { running: 1, latency: Option.none() })
 const textOf = (segments: ReadonlyArray<Segment>) =>
   Array.join(
     Array.map(segments, ({ text }) => text),
-    ""
+    "",
   )
 
 describe("OperationsTable.tableLayout", () => {
   test("at 50 cells the name, count, err%, p50, p95 and total fit with a 2 cell bar", () => {
     expect([tableLayout(50, 8), tableLayout(50, 21)]).toEqual([
       { nameWidth: 13, columns: ["count", "errors", "p50", "p95", "total"], barWidth: 2 },
-      { nameWidth: 13, columns: ["count", "errors", "p50", "p95", "total"], barWidth: 2 }
+      { nameWidth: 13, columns: ["count", "errors", "p50", "p95", "total"], barWidth: 2 },
     ])
   })
 
@@ -82,7 +83,7 @@ describe("OperationsTable.tableLayout", () => {
     expect([tableLayout(46, 8).columns, tableLayout(29, 8).columns, tableLayout(10, 8)]).toEqual([
       ["count", "errors", "p50", "p95"],
       ["count", "errors"],
-      { nameWidth: 10, columns: [], barWidth: 0 }
+      { nameWidth: 10, columns: [], barWidth: 0 },
     ])
   })
 
@@ -90,7 +91,7 @@ describe("OperationsTable.tableLayout", () => {
     expect(tableLayout(108, 21)).toEqual({
       nameWidth: 22,
       columns: ["count", "errors", "p50", "p95", "total", "self", "max", "running"],
-      barWidth: 29
+      barWidth: 29,
     })
   })
 
@@ -98,7 +99,7 @@ describe("OperationsTable.tableLayout", () => {
     expect([tableLayout(108, 4), tableLayout(108, 60), tableLayout(160, 60)]).toEqual([
       { nameWidth: 13, columns: ["count", "errors", "p50", "p95", "total", "self", "max", "running"], barWidth: 38 },
       { nameWidth: 32, columns: ["count", "errors", "p50", "p95", "total", "self", "max", "running"], barWidth: 19 },
-      { nameWidth: 32, columns: ["count", "errors", "p50", "p95", "total", "self", "max", "running"], barWidth: 40 }
+      { nameWidth: 32, columns: ["count", "errors", "p50", "p95", "total", "self", "max", "running"], barWidth: 40 },
     ])
   })
 })
@@ -111,12 +112,12 @@ describe("OperationsTable rows", () => {
       textOf(headerRow(layout, defaultSort)),
       textOf(tableRow(query, layout, 731_000_000)),
       textOf(tableRow(render, layout, 731_000_000)),
-      textOf(tableRow(busy, layout, 731_000_000))
+      textOf(tableRow(busy, layout, 731_000_000)),
     ]).toEqual([
       "name          count err%     p50     p95  total   ",
       "db.query         24  14% ≤12.3ms  58.2ms  731ms ██",
       "render            1   0%  1.00ms  1.00ms 91.4ms ▎ ",
-      "busy              1    –       –       –      –   "
+      "busy              1    –       –       –      –   ",
     ])
   })
 
@@ -124,10 +125,10 @@ describe("OperationsTable rows", () => {
     const tree = Array.reduce(
       [
         ...spansBeyondAnyNumber,
-        span({ spanId: "neg", traceId: "trace-4", name: "neg", status: succeededBetween("5000000000", "0") })
+        span({ spanId: "neg", traceId: "trace-4", name: "neg", status: succeededBetween("5000000000", "0") }),
       ],
       SpanTree.empty,
-      ingestReported
+      ingestReported,
     )
 
     const rows = sorted(operations(tree))(defaultSort)
@@ -136,13 +137,13 @@ describe("OperationsTable rows", () => {
       "endless           1   0%       —       —      —      —      —       0         ",
       "neg               1   0%  -5.00s  -5.00s -5.00s -5.00s -5.00s       0         ",
       "skewed            2   0%    ≤1ns       —      —      —      —       0         ",
-      "ancient           1    –       –       –      –      –      –       1         "
+      "ancient           1    –       –       –      –      –      –       1         ",
     ])
   })
 
   test("a name longer than its column ends in an ellipsis", () => {
     expect(textOf(tableRow(operation("demo.db.query.slow"), tableLayout(24, 18), 1_000_000))).toBe(
-      "demo.db.quer…     1   0%"
+      "demo.db.quer…     1   0%",
     )
   })
 
@@ -150,7 +151,7 @@ describe("OperationsTable rows", () => {
     expect([
       textOf(tableRow(operation(`${"a".repeat(10)}😀${"b".repeat(40)}`), tableLayout(24, 52), 1_000_000)),
       textOf(tableRow(operation(`${"a".repeat(11)}😀${"b".repeat(40)}`), tableLayout(24, 53), 1_000_000)),
-      textOf(tableRow(operation("a😀"), tableLayout(24, 3), 1_000_000))
+      textOf(tableRow(operation("a😀"), tableLayout(24, 3), 1_000_000)),
     ]).toEqual(["aaaaaaaaaa😀…     1   0%", "aaaaaaaaaaa…      1   0%", "a😀               1   0%"])
   })
 
@@ -164,7 +165,7 @@ describe("OperationsTable rows", () => {
       ["p50", "muted"],
       ["p95", "accent"],
       ["total", "muted"],
-      ["", "muted"]
+      ["", "muted"],
     ])
   })
 
@@ -173,13 +174,13 @@ describe("OperationsTable rows", () => {
 
     expect([inks[2], inks[8]]).toEqual([
       ["14%", "error"],
-      ["2", "running"]
+      ["2", "running"],
     ])
   })
 
   test("the copied text names every figure of the row, with ended, failed, p99 and min beside the columns", () => {
     expect(rowText(query)).toBe(
-      "db.query  count 24  ended 22  failed 3  err% 14%  p50 ≤12.3ms  p95 58.2ms  p99 58.2ms  min 2.10ms  max 58.2ms  total 731ms  self 700ms  running 2"
+      "db.query  count 24  ended 22  failed 3  err% 14%  p50 ≤12.3ms  p95 58.2ms  p99 58.2ms  min 2.10ms  max 58.2ms  total 731ms  self 700ms  running 2",
     )
   })
 })
@@ -189,7 +190,7 @@ describe("OperationsTable sorting", () => {
     expect(Array.map(sorted([busy, render, query])(defaultSort), ({ name }) => name)).toEqual([
       "db.query",
       "render",
-      "busy"
+      "busy",
     ])
   })
 
@@ -199,11 +200,11 @@ describe("OperationsTable sorting", () => {
     expect([
       nextSort(defaultSort, layout),
       nextSort({ column: "name", direction: "ascending" }, layout),
-      nextSort({ column: "max", direction: "descending" }, layout)
+      nextSort({ column: "max", direction: "descending" }, layout),
     ]).toEqual([
       { column: "name", direction: "ascending" },
       { column: "count", direction: "descending" },
-      { column: "name", direction: "ascending" }
+      { column: "name", direction: "ascending" },
     ])
   })
 
@@ -211,7 +212,7 @@ describe("OperationsTable sorting", () => {
     expect(Array.map(sorted([busy, render, query])(reversed(defaultSort)), ({ name }) => name)).toEqual([
       "busy",
       "render",
-      "db.query"
+      "db.query",
     ])
   })
 })

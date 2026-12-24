@@ -25,14 +25,14 @@ export const Component = Schema.Struct({
   license: Schema.String,
   targets: Schema.Array(TargetId),
   files: Schema.Array(LicenseFile),
-  note: Schema.optionalKey(Schema.String)
+  note: Schema.optionalKey(Schema.String),
 })
 
 export type Component = typeof Component.Type
 
 export const ThirdParty = Schema.Struct({
   bun: Schema.Struct({ version: Schema.String, commit: Commit }),
-  components: Schema.Array(Component)
+  components: Schema.Array(Component),
 })
 
 export type ThirdParty = typeof ThirdParty.Type
@@ -68,7 +68,7 @@ export const CopyleftFamily = Schema.Literals([
   "CAL",
   "Parity",
   "BSD-Protection",
-  "copyleft-next"
+  "copyleft-next",
 ])
 
 export type CopyleftFamily = typeof CopyleftFamily.Type
@@ -83,12 +83,12 @@ export const ExclusionReason = Schema.Literals([
   "build-or-test",
   "elected-alternative",
   "licence-text",
-  "mention"
+  "mention",
 ])
 
 export const Classification = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("component"), component: Schema.NonEmptyString }),
-  Schema.Struct({ kind: Schema.Literal("excluded"), reason: ExclusionReason, detail: Schema.NonEmptyString })
+  Schema.Struct({ kind: Schema.Literal("excluded"), reason: ExclusionReason, detail: Schema.NonEmptyString }),
 ])
 
 export type Classification = typeof Classification.Type
@@ -97,7 +97,7 @@ export type Classification = typeof Classification.Type
 export const CopyleftHit = Schema.Struct({
   path: Schema.String,
   family: CopyleftFamily,
-  versions: Schema.optionalKey(Schema.NonEmptyArray(Schema.String))
+  versions: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
 })
 
 export type CopyleftHit = typeof CopyleftHit.Type
@@ -105,7 +105,7 @@ export type CopyleftHit = typeof CopyleftHit.Type
 /** An SPDX identifier the scan met, as the permissive allowlist, the exception allowlist or a copyleft family has it. */
 export const LicenceIdentifier = Schema.Union([
   Schema.Struct({ id: Schema.String, kind: Schema.Literals(["permissive", "exception"]) }),
-  Schema.Struct({ id: Schema.String, kind: Schema.Literal("copyleft"), family: CopyleftFamily })
+  Schema.Struct({ id: Schema.String, kind: Schema.Literal("copyleft"), family: CopyleftFamily }),
 ])
 
 export type LicenceIdentifier = typeof LicenceIdentifier.Type
@@ -119,9 +119,9 @@ export const CopyleftScan = Schema.Struct({
       tree: Schema.String,
       source: Schema.String,
       paths: Schema.Array(Schema.String),
-      hits: Schema.Array(Schema.Struct({ ...CopyleftHit.fields, classification: Classification }))
-    })
-  )
+      hits: Schema.Array(Schema.Struct({ ...CopyleftHit.fields, classification: Classification })),
+    }),
+  ),
 })
 
 export type CopyleftScan = typeof CopyleftScan.Type
@@ -131,7 +131,7 @@ export const CopyleftScanJson = Schema.fromJsonString(CopyleftScan)
 const Source = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("git"), repository: Schema.String, commit: Commit }),
   Schema.Struct({ kind: Schema.Literal("archive"), url: Schema.String, sha256: Sha256 }),
-  Schema.Struct({ kind: Schema.Literal("crate"), name: Schema.String, version: Schema.String, sha256: Sha256 })
+  Schema.Struct({ kind: Schema.Literal("crate"), name: Schema.String, version: Schema.String, sha256: Sha256 }),
 ])
 
 /** The part of `licenses/bun/sources.json` the third-party inventory reads: the pins and the shipped copyleft texts. */
@@ -143,12 +143,12 @@ export const BunSourcesJson = Schema.fromJsonString(
         name: Schema.String,
         licenses: Schema.Array(Schema.String),
         source: Source,
-        texts: Schema.Array(Schema.String)
-      })
+        texts: Schema.Array(Schema.String),
+      }),
     ),
     buildSources: Schema.Array(Schema.Struct({ name: Schema.String, source: Source })),
-    texts: Schema.Array(Schema.Struct({ path: Schema.String, sha256: Sha256 }))
-  })
+    texts: Schema.Array(Schema.Struct({ path: Schema.String, sha256: Sha256 })),
+  }),
 )
 
 export type BunSources = typeof BunSourcesJson.Type

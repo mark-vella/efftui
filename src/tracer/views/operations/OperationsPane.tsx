@@ -1,17 +1,18 @@
-import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
 import { Array, Option } from "effect"
 
+import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
 import type { Pane } from "@efftui/app/machine.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
-import { plural } from "@efftui/ui/display-text.ts"
-import { overflowHint } from "@efftui/ui/overflow.ts"
 import { Runs } from "@efftui/ui/Runs.tsx"
 import { SafeText } from "@efftui/ui/SafeText.tsx"
 import { SplitPane } from "@efftui/ui/SplitPane.tsx"
+import { plural } from "@efftui/ui/display-text.ts"
+import { overflowHint } from "@efftui/ui/overflow.ts"
 import { useTheme } from "@efftui/ui/use-theme.ts"
+
+import type { Ink, Segment } from "./OperationsTable.ts"
 import { operations, operationsPaneAtom } from "./atoms.ts"
 import type { OperationsPane as OperationsPaneView } from "./pane.ts"
-import type { Ink, Segment } from "./OperationsTable.ts"
 
 const inks = (theme: Theme, row: string): Record<Ink, string> => ({
   text: theme.text,
@@ -20,12 +21,12 @@ const inks = (theme: Theme, row: string): Record<Ink, string> => ({
   error: theme.error,
   running: theme.info,
   bar: theme.primary,
-  row
+  row,
 })
 
 const Segments = ({
   segments,
-  background
+  background,
 }: {
   readonly segments: ReadonlyArray<Segment>
   readonly background: string
@@ -55,7 +56,7 @@ const NoSpans = () => {
 const summaryText = (pane: OperationsPaneView) =>
   Array.join(
     [plural(pane.operationCount, "name"), plural(pane.spanCount, "span"), pane.sortLabel, pane.columnNotes],
-    " · "
+    " · ",
   )
 
 export const OperationsPane = ({ focus }: { readonly focus: Pane }) => {

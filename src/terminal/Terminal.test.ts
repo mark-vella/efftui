@@ -1,8 +1,8 @@
-import { BunServices } from "@effect/platform-bun"
 import { expect } from "bun:test"
 import { Effect, Path, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
+import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
 const it = testEffect(BunServices.layer)
@@ -17,8 +17,8 @@ it.live(
       const handle = yield* spawner.spawn(
         ChildProcess.make(process.execPath, [path.resolve(import.meta.dirname, "../testing/hand-over-program.ts")], {
           detached: true,
-          stdin: "ignore"
-        })
+          stdin: "ignore",
+        }),
       )
 
       const output = yield* handle.stdout.pipe(Stream.decodeText(), Stream.mkString)
@@ -26,7 +26,7 @@ it.live(
 
       expect({ output, exitCode }).toEqual({
         output: "resumed at once\nresumed\nsignal listeners as before\n",
-        exitCode: ChildProcessSpawner.ExitCode(130)
+        exitCode: ChildProcessSpawner.ExitCode(130),
       })
-    })
+    }),
 )

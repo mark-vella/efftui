@@ -1,4 +1,3 @@
-import type { SessionRequestFailed } from "@efftui/session/error.ts"
 import { Context, Effect, Layer, Option, Ref } from "effect"
 
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
@@ -6,6 +5,7 @@ import type { AttachmentGeneration, LeaseToken, PauseGeneration } from "@efftui/
 import type { FiberId } from "@efftui/debugger/EffectDebugger.ts"
 import type { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
+import type { SessionRequestFailed } from "@efftui/session/error.ts"
 
 type Authority = DebugAuthority["Service"]
 
@@ -41,8 +41,8 @@ export class DebugControl extends Context.Service<
       yield* Effect.addFinalizer(() =>
         Ref.get(held).pipe(
           Effect.flatMap(authority.release),
-          Effect.ignore({ log: "Debug", message: "Releasing the TUI's debugger lease failed" })
-        )
+          Effect.ignore({ log: "Debug", message: "Releasing the TUI's debugger lease failed" }),
+        ),
       )
 
       const withLease = <A, E>(f: (lease: Option.Option<LeaseToken>) => Effect.Effect<A, E>) =>
@@ -52,15 +52,15 @@ export class DebugControl extends Context.Service<
         attach: (url) =>
           withLease((lease) => authority.attach({ consumer: tuiConsumer, lease, url })).pipe(
             Effect.tap(({ lease }) => Ref.set(held, Option.some(lease))),
-            Effect.uninterruptible
+            Effect.uninterruptible,
           ),
         detach: withLease(authority.detach),
         pause: (attachmentGeneration) => withLease((lease) => authority.pause({ lease, attachmentGeneration })),
         resume: (attachmentGeneration) => withLease((lease) => authority.resume({ lease, attachmentGeneration })),
         interrupt: (request) => withLease((lease) => authority.interrupt({ ...request, lease })),
         setPauseOnDefects: (request) => withLease((lease) => authority.setPauseOnDefects({ ...request, lease })),
-        setAgentControl: (enabled) => authority.setAgentControl({ enabled, by: tuiConsumer })
+        setAgentControl: (enabled) => authority.setAgentControl({ enabled, by: tuiConsumer }),
       })
-    })
+    }),
   )
 }

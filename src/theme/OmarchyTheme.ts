@@ -1,4 +1,3 @@
-import { BunFileSystem, BunPath } from "@effect/platform-bun"
 import {
   Array,
   Cause,
@@ -12,8 +11,10 @@ import {
   Path,
   Schema,
   Stream,
-  String
+  String,
 } from "effect"
+
+import { BunFileSystem, BunPath } from "@effect/platform-bun"
 
 import { builtInThemes, OmarchyThemeId } from "./catalog.ts"
 import { OmarchyColorsNotParsed } from "./error.ts"
@@ -43,9 +44,9 @@ const orNoneLogged =
       Effect.catch((error) =>
         Effect.logWarning(
           `Could not load the Omarchy theme from ${file}. Check that the file is readable and valid.`,
-          Cause.fail(error)
-        ).pipe(Effect.as(Option.none<A>()))
-      )
+          Cause.fail(error),
+        ).pipe(Effect.as(Option.none<A>())),
+      ),
     )
 
 const following = (fs: FileSystem.FileSystem, path: Path.Path, directory: string) => {
@@ -55,7 +56,7 @@ const following = (fs: FileSystem.FileSystem, path: Path.Path, directory: string
   const contents = (file: string) =>
     fs.readFileString(file).pipe(
       Effect.asSome,
-      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone)
+      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
     )
 
   const custom = Effect.fn("OmarchyTheme.custom")(function* (name: string) {
@@ -78,7 +79,7 @@ const following = (fs: FileSystem.FileSystem, path: Path.Path, directory: string
 
     return yield* Option.match(name, {
       onNone: () => Effect.succeedNone,
-      onSome: (themeName) => themeNamed(String.trim(themeName))
+      onSome: (themeName) => themeNamed(String.trim(themeName)),
     })
   }).pipe(Effect.withSpan("OmarchyTheme.read"))
 
@@ -88,16 +89,16 @@ const following = (fs: FileSystem.FileSystem, path: Path.Path, directory: string
       Stream.fromEffectDrain(
         Effect.logWarning(
           `Could not watch Omarchy theme changes in ${directory}; automatic theme updates have stopped. Check access to the directory and restart efftui.`,
-          Cause.fail(error)
-        )
-      )
+          Cause.fail(error),
+        ),
+      ),
     ),
-    Stream.debounce(settleTime)
+    Stream.debounce(settleTime),
   )
 
   return Stream.merge(settledChanges, Stream.succeed("started")).pipe(
     Stream.mapEffect(() => read),
-    Stream.changes
+    Stream.changes,
   )
 }
 
@@ -125,15 +126,15 @@ export class OmarchyTheme extends Context.Service<
       const directory = yield* Config.String("HOME").pipe(
         Config.map((home) => path.join(home, ".local", "state", "omarchy", "current")),
         Config.option,
-        Effect.orDie
+        Effect.orDie,
       )
 
       return OmarchyTheme.of({
         current: Option.match(directory, {
           onNone: () => Stream.succeed(Option.none()),
-          onSome: (home) => following(fs, path, home)
-        })
+          onSome: (home) => following(fs, path, home),
+        }),
       })
-    })
+    }),
   ).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))
 }

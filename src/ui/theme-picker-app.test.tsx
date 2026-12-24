@@ -1,6 +1,4 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { rgbToHex } from "@opentui/core"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, Duration, Option } from "effect"
 
 import { appLayerWith } from "@efftui/app/runtime.ts"
@@ -12,11 +10,13 @@ import {
   pressEach,
   pressLeader,
   startSession,
-  statusRow
+  statusRow,
 } from "@efftui/testing/app-session.ts"
 import { builtInThemes } from "@efftui/theme/catalog.ts"
 import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 import { themeEntries } from "@efftui/theme/picker.ts"
+import { rgbToHex } from "@opentui/core"
+import type { TestRendererSetup } from "@opentui/core/testing"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
 
@@ -33,7 +33,7 @@ const openPicker = async (setup: TestRendererSetup) => {
 const hexColorsOf = (setup: TestRendererSetup, text: string) =>
   Array.findFirst(
     setup.captureSpans().lines.flatMap((line) => line.spans),
-    (span) => span.text.includes(text)
+    (span) => span.text.includes(text),
   ).pipe(Option.map((span) => ({ fg: rgbToHex(span.fg), bg: rgbToHex(span.bg) })))
 
 const appBackground = (setup: TestRendererSetup) =>
@@ -46,7 +46,7 @@ const listedTitles = (setup: TestRendererSetup) => {
 
   return Array.filter(
     Array.map(themeEntries(Option.none()), (entry) => entry.title),
-    (title) => frame.includes(`│ ▸ ${title} `) || frame.includes(`│   ${title} `)
+    (title) => frame.includes(`│ ▸ ${title} `) || frame.includes(`│   ${title} `),
   )
 }
 
@@ -65,8 +65,8 @@ describe("the theme picker", () => {
     expect(hexColorsOf(setup, "▸ Tokyo Night")).toEqual(
       Option.some({
         fg: builtInThemes["tokyo-night"].palette.primary,
-        bg: builtInThemes["tokyo-night"].palette.selection
-      })
+        bg: builtInThemes["tokyo-night"].palette.selection,
+      }),
     )
     expect(statusRow(setup)).toBe(" esc cancel  enter choose  down/up select")
   })
@@ -82,13 +82,13 @@ describe("the theme picker", () => {
         ["ARROW_DOWN", {}],
         ["p", { ctrl: true }],
         ["ARROW_UP", {}],
-        ["n", { ctrl: true }]
+        ["n", { ctrl: true }],
       ] as const,
       async ([key, modifiers]) => {
         await press(setup, key, modifiers)
 
         return appBackground(setup)
-      }
+      },
     )
 
     expect(trail).toEqual([
@@ -96,7 +96,7 @@ describe("the theme picker", () => {
       backgroundOf("vscode-dark-plus"),
       backgroundOf("vantablack"),
       backgroundOf("tokyo-night"),
-      backgroundOf("vantablack")
+      backgroundOf("vantablack"),
     ])
     expect(setup.captureCharFrame()).toContain("│ ▸ Vantablack ")
   })
@@ -183,7 +183,7 @@ describe("the theme picker", () => {
       "Tokyo Night",
       "Vantablack",
       "VS Code Dark+",
-      "White"
+      "White",
     ])
     expect(statusRow(setup)).toContain("esc cancel  enter choose")
 

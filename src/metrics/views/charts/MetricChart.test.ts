@@ -2,11 +2,15 @@ import { describe, expect, test } from "bun:test"
 import { Array, DateTime, Duration, Option, Record } from "effect"
 import { DevToolsSchema } from "effect/devtools"
 
+import { rowText } from "@efftui/metrics/Run.ts"
 import { noHistory, recordSnapshot } from "@efftui/metrics/history.ts"
 import type { MetricHistory, SeriesHistory } from "@efftui/metrics/history.ts"
 import { toMetricViews } from "@efftui/metrics/metric-view.ts"
 import type { MetricView } from "@efftui/metrics/metric-view.ts"
+import { wrapSegments } from "@efftui/metrics/text.ts"
 import { counter, frequency, gauge, observedHistogram, summary } from "@efftui/testing/metrics-app.ts"
+import { chartsSplit, ChartsSplit } from "@efftui/ui/layout-budget.ts"
+
 import {
   clampedOffset,
   counterRates,
@@ -20,24 +24,21 @@ import {
   ratesPerSecond,
   scrolledStart,
   summaryNote,
-  trendOf
+  trendOf,
 } from "./MetricChart.ts"
-import { chartsSplit, ChartsSplit } from "@efftui/ui/layout-budget.ts"
-import { wrapSegments } from "@efftui/metrics/text.ts"
-import { rowText } from "@efftui/metrics/Run.ts"
 
 const latency = (
   [atMost10, atMost20]: readonly [number, number],
-  observed: { readonly count: number; readonly sum: number }
+  observed: { readonly count: number; readonly sum: number },
 ) =>
   observedHistogram(
     "latency",
     [
       [10, atMost10],
-      [20, atMost20]
+      [20, atMost20],
     ],
     observed,
-    { unit: "ms" }
+    { unit: "ms" },
   )
 
 const polls: ReadonlyArray<ReadonlyArray<DevToolsSchema.Metric>> = [
@@ -48,8 +49,8 @@ const polls: ReadonlyArray<ReadonlyArray<DevToolsSchema.Metric>> = [
     frequency("status", { "200": 1 }),
     summary("query", [
       [0.5, undefined],
-      [0.99, undefined]
-    ])
+      [0.99, undefined],
+    ]),
   ],
   [
     counter("requests", 2),
@@ -58,8 +59,8 @@ const polls: ReadonlyArray<ReadonlyArray<DevToolsSchema.Metric>> = [
     frequency("status", { "200": 3, "500": 1 }),
     summary("query", [
       [0.5, 10],
-      [0.99, 30]
-    ])
+      [0.99, 30],
+    ]),
   ],
   [
     counter("requests", 6),
@@ -68,9 +69,9 @@ const polls: ReadonlyArray<ReadonlyArray<DevToolsSchema.Metric>> = [
     frequency("status", { "200": 6, "500": 2 }),
     summary("query", [
       [0.5, 12],
-      [0.99, 20]
-    ])
-  ]
+      [0.99, 20],
+    ]),
+  ],
 ]
 
 const latestPoll = Option.getOrThrow(Array.last(polls))
@@ -78,7 +79,7 @@ const latestPoll = Option.getOrThrow(Array.last(polls))
 const snapshotOf = (metrics: ReadonlyArray<DevToolsSchema.Metric>) => DevToolsSchema.MetricsSnapshot.make({ metrics })
 
 const history: MetricHistory = Array.reduce(polls, noHistory, (recorded, metrics, poll) =>
-  recordSnapshot(recorded, snapshotOf(metrics), DateTime.makeUnsafe(poll * 500))
+  recordSnapshot(recorded, snapshotOf(metrics), DateTime.makeUnsafe(poll * 500)),
 )
 
 const viewOf = (id: string): MetricView =>
@@ -90,8 +91,8 @@ const lastPollAt = (recorded: MetricHistory) =>
   Array.reduce(Record.values(recorded), Option.none<DateTime.Utc>(), (latest, series) =>
     Option.orElse(
       Option.map(Array.last(samplesOf(series)), (sample) => sample.at),
-      () => latest
-    )
+      () => latest,
+    ),
   )
 
 const samplesOf = (series: SeriesHistory): ReadonlyArray<{ readonly at: DateTime.Utc }> => series.samples
@@ -101,13 +102,13 @@ const plotted = (
   series: SeriesHistory,
   columns: number,
   rows: number,
-  lastPoll = Option.none<DateTime.Utc>()
+  lastPoll = Option.none<DateTime.Utc>(),
 ) => {
   const seriesHistory = historyOf(view, series)
 
   return [
     rowText(seriesHistory.caption),
-    ...Array.map(plotHistory(seriesHistory, { columns, rows }, lastPoll).rows, rowText)
+    ...Array.map(plotHistory(seriesHistory, { columns, rows }, lastPoll).rows, rowText),
   ]
 }
 
@@ -115,7 +116,7 @@ const distributed = (view: MetricView, series: SeriesHistory, columns: number) =
   Distribution.$match(distributionOf(view, series), {
     None: ({ text }) => [text],
     Waiting: ({ text }) => [text],
-    Bars: (bars) => [bars.caption, ...Array.map(distributionLines(bars, columns, wrapSegments), rowText)]
+    Bars: (bars) => [bars.caption, ...Array.map(distributionLines(bars, columns, wrapSegments), rowText)],
   })
 
 const drawn = (id: string, columns: number, rows: number) =>
@@ -129,7 +130,7 @@ const recordedAfter = (metrics: ReadonlyArray<DevToolsSchema.Metric>, pollMillis
   const view = Option.getOrThrow(Array.head(toMetricViews(latest)))
 
   const recorded = Array.reduce(snapshots, noHistory, (earlier, snapshot, poll) =>
-    recordSnapshot(earlier, snapshot, at(poll * pollMillis))
+    recordSnapshot(earlier, snapshot, at(poll * pollMillis)),
   )
 
   return { view, series: Option.getOrThrow(Record.get(recorded, view.key)), lastPoll: lastPollAt(recorded) }
@@ -152,12 +153,12 @@ describe("trends", () => {
           { at: at(0), value: 0 },
           { at: at(500), value: 2 },
           { at: at(500), value: 3 },
-          { at: at(2500), value: 7 }
-        ])
-      )
+          { at: at(2500), value: 7 },
+        ]),
+      ),
     ).toEqual([
       [500, 4],
-      [2500, 2]
+      [2500, 2],
     ])
   })
 
@@ -168,12 +169,12 @@ describe("trends", () => {
           { at: at(0), count: 0, sum: 0 },
           { at: at(500), count: 4, sum: 50 },
           { at: at(1000), count: 4, sum: 50 },
-          { at: at(1500), count: 6, sum: 90 }
-        ])
-      )
+          { at: at(1500), count: 6, sum: 90 },
+        ]),
+      ),
     ).toEqual([
       [500, 12.5],
-      [1500, 20]
+      [1500, 20],
     ])
   })
 
@@ -181,27 +182,27 @@ describe("trends", () => {
     expect([
       Array.map(
         ratesPerSecond(Array.map([0, 1, 2, 3, 1e308], (value, poll) => ({ at: at(poll * 250), value }))),
-        (point) => point.value
+        (point) => point.value,
       ),
       Array.map(
         meansPerPoll(Array.map([1, 2, 3, -1.7e308, 1.7e308], (sum, poll) => ({ at: at(poll), count: poll + 1, sum }))),
-        (point) => point.value
-      )
+        (point) => point.value,
+      ),
     ]).toEqual([
       [4, 4, 4],
-      [1, 1, -1.7e308]
+      [1, 1, -1.7e308],
     ])
   })
 
   test("each kind plots its own trend: rates, values, means per poll and the middle quantile", () => {
     expect(
-      Array.map(["requests", "in_flight", "latency", "status", "query"], (id) => Option.map(seriesOf(id), trendOf))
+      Array.map(["requests", "in_flight", "latency", "status", "query"], (id) => Option.map(seriesOf(id), trendOf)),
     ).toEqual([
       Option.some([4, 8]),
       Option.some([1, 3, 2]),
       Option.some([12.5, 20]),
       Option.some([6, 8]),
-      Option.some([10, 12])
+      Option.some([10, 12]),
     ])
   })
 
@@ -209,12 +210,12 @@ describe("trends", () => {
     const rates = counterRates([
       { at: at(0), value: 0 },
       { at: at(500), value: 10 },
-      { at: at(4500), value: 30 }
+      { at: at(4500), value: 30 },
     ])
 
     expect([
       Option.map(rates.last, (point) => point.value),
-      Option.map(rates.overall, ({ perSecond, over }) => [perSecond, Duration.toMillis(over)])
+      Option.map(rates.overall, ({ perSecond, over }) => [perSecond, Duration.toMillis(over)]),
     ]).toEqual([Option.some(5), Option.some([30 / 4.5, 4500])])
   })
 })
@@ -227,7 +228,7 @@ describe("History", () => {
       " 5┤        ╯",
       " 0┤         ",
       "  └─────────",
-      "   last poll"
+      "   last poll",
     ])
   })
 
@@ -239,7 +240,7 @@ describe("History", () => {
       "1┤                ╯ ",
       "0┤                  ",
       " └──────────────────",
-      "       −1s last poll"
+      "       −1s last poll",
     ])
   })
 
@@ -247,7 +248,7 @@ describe("History", () => {
     const stamps = [0, 500, 1000, 2000, 4000, 6000]
 
     const recorded = Array.reduce(stamps, noHistory, (earlier, millis, poll) =>
-      recordSnapshot(earlier, snapshotOf([gauge("depth", poll + 1)]), at(millis))
+      recordSnapshot(earlier, snapshotOf([gauge("depth", poll + 1)]), at(millis)),
     )
 
     const view = viewOf("in_flight")
@@ -257,7 +258,7 @@ describe("History", () => {
     expect([
       plotted(depth, series, 30, 6, Option.some(at(6000))).at(-1),
       plotted(depth, series, 5, 6, Option.some(at(6000))).at(-1),
-      plotted(depth, series, 30, 6, Option.some(at(8000))).at(-1)
+      plotted(depth, series, 30, 6, Option.some(at(8000))).at(-1),
     ]).toEqual(["                 −6s last poll", "  −5s", "                       −8s −2s"])
   })
 
@@ -268,7 +269,7 @@ describe("History", () => {
       "20┤                  ╰",
       " 0┤                   ",
       "  └───────────────────",
-      "       −0.5s last poll"
+      "       −0.5s last poll",
     ])
   })
 
@@ -278,9 +279,9 @@ describe("History", () => {
     expect([
       historyOf(
         recordedAfter([gauge("ratio", Number.NaN), gauge("ratio", Number.NaN)]).view,
-        recordedAfter([gauge("ratio", Number.NaN), gauge("ratio", Number.NaN)]).series
+        recordedAfter([gauge("ratio", Number.NaN), gauge("ratio", Number.NaN)]).series,
       ).empty,
-      historyOf(once.view, once.series).empty
+      historyOf(once.view, once.series).empty,
     ]).toEqual(["No finite values yet.", "The rate shows from the second poll."])
   })
 })
@@ -295,7 +296,7 @@ describe("Distribution", () => {
       "p50 (10, 20] ms · p95 > 20 ms",
       "p99 > 20 ms",
       "nearest-rank buckets, not values",
-      "of 6 observations · since client start"
+      "of 6 observations · since client start",
     ])
   })
 
@@ -303,7 +304,7 @@ describe("Distribution", () => {
     expect([
       barsAfter(latency([0, 0], { count: 0, sum: 0 }), 40),
       barsAfter(counter("requests", 3), 40),
-      barsAfter(gauge("depth", 3), 40)
+      barsAfter(gauge("depth", 3), 40),
     ]).toEqual([["No observations yet."], ["A counter has no distribution."], ["A gauge has no distribution."]])
   })
 
@@ -312,17 +313,17 @@ describe("Distribution", () => {
       barsAfter(
         summary("query", [
           [0.5, 12],
-          [0.99, undefined]
+          [0.99, undefined],
         ]),
-        30
-      )
+        30,
+      ),
     ).toEqual([
       "quantiles at the last poll",
       "p50 ██████████████████████  12",
       "p99                        n/a",
       "client-reported quantiles",
       "over the client's own window",
-      "its size is not reported"
+      "its size is not reported",
     ])
   })
 
@@ -331,7 +332,7 @@ describe("Distribution", () => {
       "occurrences per value since client start",
       "200 ██████████████ 6",
       "404 ███████        3",
-      "500 ████▋          2"
+      "500 ████▋          2",
     ])
   })
 
@@ -342,14 +343,14 @@ describe("Distribution", () => {
       scrolledStart(8, -20, 4, 11),
       clampedOffset(8, 5, 4, 11),
       clampedOffset(8, -20, 4, 11),
-      scrolledStart(0, 0, 4, 3)
+      scrolledStart(0, 0, 4, 3),
     ]).toEqual([7, 7, 0, 0, -7, 0])
   })
 })
 
 const narrowestPanelColumns = ChartsSplit.$match(chartsSplit({ columns: 80, rows: 19 }), {
   Beside: ({ details }) => details.columns - 2,
-  Stacked: ({ distribution }) => distribution.columns - 2
+  Stacked: ({ distribution }) => distribution.columns - 2,
 })
 
 describe("the static prose of the Charts details", () => {
@@ -359,7 +360,7 @@ describe("the static prose of the Charts details", () => {
     const noted = Distribution.$match(distributionOf(histogram.view, histogram.series), {
       None: () => [],
       Waiting: () => [],
-      Bars: ({ forms }) => Array.flatten(Array.headNonEmpty(forms).notes)
+      Bars: ({ forms }) => Array.flatten(Array.headNonEmpty(forms).notes),
     })
 
     const texts = [
@@ -369,12 +370,12 @@ describe("the static prose of the Charts details", () => {
       "A gauge has no distribution.",
       "No observations between polls yet.",
       "The rate shows from the second poll.",
-      "History needs more rows."
+      "History needs more rows.",
     ]
 
     expect([narrowestPanelColumns, Array.filter(texts, (text) => text.length > narrowestPanelColumns)]).toEqual([
       38,
-      []
+      [],
     ])
   })
 })
@@ -388,9 +389,9 @@ describe("meanWithinRange", () => {
       ...Array.flatMap(extremes, (value) => [
         [value, -value],
         [-value, value, value],
-        [value, 1, -3.5]
+        [value, 1, -3.5],
       ]),
-      [1e308, 1e308, -1e308, 1e-300]
+      [1e308, 1e308, -1e308, 1e-300],
     ]
 
     const outside = Array.filter(samples, (values) =>
@@ -400,8 +401,8 @@ describe("meanWithinRange", () => {
           const mean = meanWithinRange(some)
 
           return !(Number.isFinite(mean) && mean >= Math.min(...some) && mean <= Math.max(...some))
-        }
-      })
+        },
+      }),
     )
 
     expect([meanWithinRange([1e308, 1e308]), meanWithinRange([2, 4, 9]), outside]).toEqual([1e308, 5, []])

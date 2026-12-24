@@ -1,7 +1,8 @@
-import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, Effect, FileSystem, Option, Path, Predicate, Record, Schema, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
+
+import { BunServices } from "@effect/platform-bun"
 
 import { testEffect } from "./testing/effect-test.ts"
 
@@ -14,10 +15,10 @@ const OxlintReport = Schema.fromJsonString(
         message: Schema.String,
         filename: Schema.String,
         code: Schema.String,
-        labels: Schema.Array(Schema.Struct({ span: Schema.Struct({ line: Schema.Int }) }))
-      })
-    )
-  })
+        labels: Schema.Array(Schema.Struct({ span: Schema.Struct({ line: Schema.Int }) })),
+      }),
+    ),
+  }),
 )
 
 const referenceRulesTheFixturesBreak = [
@@ -42,7 +43,7 @@ const referenceRulesTheFixturesBreak = [
   "typescript/no-unsafe-return",
   "unicorn/no-array-sort",
   "unicorn/prefer-native-coercion-functions",
-  "unicorn/prefer-node-protocol"
+  "unicorn/prefer-node-protocol",
 ]
 
 /** `oxlint.config.ts` with the reference rules that the deliberately unsafe fixtures break turned off. */
@@ -50,7 +51,7 @@ const fixtureConfig = (repoRoot: string) => `import config from "${repoRoot}/oxl
 
 const rules = { ${Array.join(
   Array.map(referenceRulesTheFixturesBreak, (rule) => `"${rule}": "off"`),
-  ", "
+  ", ",
 )} }
 
 export default { ...config, overrides: [...config.overrides, { files: ["**/*"], rules }] }
@@ -59,7 +60,7 @@ export default { ...config, overrides: [...config.overrides, { files: ["**/*"], 
 const lint = Effect.fnUntraced(function* (
   files: Record.ReadonlyRecord<string, string>,
   config = "oxlint.config.ts",
-  flags: ReadonlyArray<string> = []
+  flags: ReadonlyArray<string> = [],
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -72,7 +73,7 @@ const lint = Effect.fnUntraced(function* (
   yield* fs.writeFileString(path.join(dir, "oxlint.config.ts"), fixtureConfig(repoRoot))
   yield* fs.writeFileString(
     path.join(dir, "tsconfig.json"),
-    `{ "extends": "${path.join(repoRoot, "tsconfig.json")}", "include": ["./**/*.ts", "./**/*.tsx"] }`
+    `{ "extends": "${path.join(repoRoot, "tsconfig.json")}", "include": ["./**/*.ts", "./**/*.tsx"] }`,
   )
   yield* Effect.forEach(
     Record.toEntries(files),
@@ -80,15 +81,15 @@ const lint = Effect.fnUntraced(function* (
       fs
         .makeDirectory(path.dirname(path.join(dir, file)), { recursive: true })
         .pipe(Effect.andThen(fs.writeFileString(path.join(dir, file), source))),
-    { discard: true }
+    { discard: true },
   )
 
   const oxlint = yield* spawner.spawn(
     ChildProcess.make(
       path.join(repoRoot, "node_modules", ".bin", "oxlint"),
       ["-c", config, ...flags, "-f", "json", ...Record.keys(files)],
-      { cwd: dir }
-    )
+      { cwd: dir },
+    ),
   )
 
   const output = yield* oxlint.stdout.pipe(Stream.decodeText(), Stream.mkString)
@@ -102,46 +103,46 @@ const lint = Effect.fnUntraced(function* (
         file: diagnostic.filename,
         rule: `${diagnostic.code}:${label.span.line}`,
         line: label.span.line,
-        message: diagnostic.message
-      }))
-    )
+        message: diagnostic.message,
+      })),
+    ),
   }
 }, Effect.scoped)
 
 const lintFiles = (files: Record.ReadonlyRecord<string, string>) =>
   Effect.map(lint(files), ({ exitCode, reported }) => ({
     exitCode,
-    reported: reported.map(({ file, rule }) => `${file} ${rule}`).toSorted()
+    reported: reported.map(({ file, rule }) => `${file} ${rule}`).toSorted(),
   }))
 
 const lintTimers = (files: Record.ReadonlyRecord<string, string>) =>
   Effect.map(lint(files, "tools/lint/raw-timers.json", ["-A", "all"]), ({ exitCode, reported }) => ({
     exitCode,
-    reported: reported.map(({ file, rule }) => `${file} ${rule}`).toSorted()
+    reported: reported.map(({ file, rule }) => `${file} ${rule}`).toSorted(),
   }))
 
 const lintPolicy = (source: string, file = "src/policy.ts") =>
   Effect.map(lint({ [file]: source }), ({ exitCode, reported }) => ({
     exitCode,
-    reported: reported.map(({ rule }) => rule).toSorted()
+    reported: reported.map(({ rule }) => rule).toSorted(),
   }))
 
 const boundaryMessages = {
   otherView: "A view reads another view's fact through its section",
   wiringFromView: "Every `<section>/wiring.ts` imports its section's views",
   viewFromDomain: "Only `<section>/wiring.ts`, `src/app`",
-  foreignViews: "A section's wiring connects its own views only"
+  foreignViews: "A section's wiring connects its own views only",
 }
 
 const boundaryOf = (message: string) =>
   Array.findFirst(Record.toEntries(boundaryMessages), ([, opening]) => message.startsWith(opening)).pipe(
-    Option.match({ onNone: () => message, onSome: ([id]) => id })
+    Option.match({ onNone: () => message, onSome: ([id]) => id }),
   )
 
 const lintBoundaries = (files: Record.ReadonlyRecord<string, string>) =>
   Effect.map(lint(files), ({ exitCode, reported }) => ({
     exitCode,
-    reported: reported.map(({ file, line, message }) => `${file}:${line} ${boundaryOf(message)}`).toSorted()
+    reported: reported.map(({ file, line, message }) => `${file}:${line} ${boundaryOf(message)}`).toSorted(),
   }))
 
 const rejected = ChildProcessSpawner.ExitCode(1)
@@ -153,19 +154,19 @@ const RestrictedEntry = Schema.Struct({
   group: Schema.optionalKey(Schema.Array(Schema.String)),
   regex: Schema.optionalKey(Schema.String),
   importNames: Schema.optionalKey(Schema.Array(Schema.String)),
-  message: Schema.optionalKey(Schema.String)
+  message: Schema.optionalKey(Schema.String),
 })
 
 const RestrictedOption = Schema.Struct({
   ...RestrictedEntry.fields,
   paths: Schema.optionalKey(Schema.Array(RestrictedEntry)),
-  patterns: Schema.optionalKey(Schema.Array(RestrictedEntry))
+  patterns: Schema.optionalKey(Schema.Array(RestrictedEntry)),
 })
 
 const RuleSetting = Schema.Union([
   Schema.String,
   Schema.Tuple([Schema.String, Schema.String]),
-  Schema.TupleWithRest(Schema.Tuple([Schema.String]), [RestrictedOption])
+  Schema.TupleWithRest(Schema.Tuple([Schema.String]), [RestrictedOption]),
 ])
 
 const Rules = Schema.Record(Schema.String, RuleSetting)
@@ -173,8 +174,8 @@ const Rules = Schema.Record(Schema.String, RuleSetting)
 const OxlintConfig = Schema.fromJsonString(
   Schema.Struct({
     rules: Rules,
-    overrides: Schema.Array(Schema.Struct({ files: Schema.Array(Schema.String), rules: Rules }))
-  })
+    overrides: Schema.Array(Schema.Struct({ files: Schema.Array(Schema.String), rules: Rules })),
+  }),
 )
 
 type RestrictedEntry = typeof RestrictedEntry.Type
@@ -212,19 +213,19 @@ const restrictedRuleOverrides = Effect.gen(function* () {
   const repoRoot = path.resolve(import.meta.dirname, "..")
 
   const oxlint = yield* spawner.spawn(
-    ChildProcess.make(path.join(repoRoot, "node_modules", ".bin", "oxlint"), ["--print-config"], { cwd: repoRoot })
+    ChildProcess.make(path.join(repoRoot, "node_modules", ".bin", "oxlint"), ["--print-config"], { cwd: repoRoot }),
   )
 
   const config = yield* oxlint.stdout.pipe(
     Stream.decodeText(),
     Stream.mkString,
-    Effect.flatMap(Schema.decodeEffect(OxlintConfig))
+    Effect.flatMap(Schema.decodeEffect(OxlintConfig)),
   )
 
   const settings = config.overrides.flatMap(({ files, rules }) =>
     Record.toEntries(rules)
       .filter(([rule]) => rule.startsWith("no-restricted-"))
-      .map(([rule, setting]) => ({ files, rule, setting }))
+      .map(([rule, setting]) => ({ files, rule, setting })),
   )
 
   const baseOf = (rule: string) => settings.find((entry) => entry.rule === rule)
@@ -238,7 +239,7 @@ const restrictedRuleOverrides = Effect.gen(function* () {
       files,
       rule,
       allows: Array.difference(base, redefined).map(labelOf),
-      adds: Array.difference(redefined, base).map(labelOf)
+      adds: Array.difference(redefined, base).map(labelOf),
     }
   })
 }).pipe(Effect.scoped)
@@ -551,7 +552,7 @@ const effectRunners = [
   "runSync",
   "runSyncExit",
   "runSyncExitWith",
-  "runSyncWith"
+  "runSyncWith",
 ]
 
 const firstRunnerLine = 4
@@ -899,7 +900,7 @@ export type Scheduled = typeof globalThis.setTimeout
 export type Sleep = typeof Bun.sleep
 
 export const queued: Array<typeof setTimeout> = []
-`
+`,
 }
 
 const runtimeTypeof = `export const isScheduler = typeof setTimeout === "function"
@@ -928,7 +929,7 @@ const timerDeclarations = {
   "src/remote/timers-binding.d.ts": `import { setTimeout } from "node:timers"
 
 export { setTimeout }
-`
+`,
 }
 
 const runtimeNamespace = `export namespace Poll {
@@ -954,7 +955,7 @@ describe("lint policy", () => {
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual(["efftui(no-nested-yield):10", "efftui(no-nested-yield):6"])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -966,7 +967,7 @@ describe("lint policy", () => {
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual(["efftui(no-non-ascii-string-raw):1", "efftui(no-non-ascii-string-raw):3"])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -989,10 +990,10 @@ describe("lint policy", () => {
           "efftui(tagged-error-message):66",
           "efftui(tagged-error-message):70",
           "efftui(tagged-error-message):76",
-          "efftui(tagged-error-message):78"
+          "efftui(tagged-error-message):78",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1004,7 +1005,7 @@ describe("lint policy", () => {
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual(["eslint(no-nested-ternary):1"])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1016,7 +1017,7 @@ describe("lint policy", () => {
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual(["eslint(no-restricted-properties):4", "eslint(no-restricted-properties):6"])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1032,10 +1033,10 @@ describe("lint policy", () => {
           "oxc(no-accumulating-spread):2",
           "oxc(no-accumulating-spread):2",
           "typescript(require-array-sort-compare):4",
-          "unicorn(no-useless-spread):8"
+          "unicorn(no-useless-spread):8",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1054,10 +1055,10 @@ describe("lint policy", () => {
           "efftui(no-app-actor-import):3",
           "efftui(no-app-actor-import):4",
           "efftui(no-app-actor-import):5",
-          "efftui(no-app-actor-import):9"
+          "efftui(no-app-actor-import):9",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1074,7 +1075,7 @@ describe("lint policy", () => {
         expect(atTheRoot.reported).toEqual(["efftui(no-app-actor-import):1"])
         expect(elsewhere.reported).toEqual(["efftui(no-app-actor-import):1"])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1084,7 +1085,7 @@ describe("lint policy", () => {
         const result = yield* lintBoundaries({
           "src/tracer/views/flame/machine.ts": viewImportsAnotherView,
           "src/tracer/views/flame/pane.ts": viewReExportsAnotherView,
-          "src/metrics/views/tree/atoms.ts": viewOfAnotherSection
+          "src/metrics/views/tree/atoms.ts": viewOfAnotherSection,
         })
 
         expect(result.exitCode).toBe(rejected)
@@ -1096,10 +1097,10 @@ describe("lint policy", () => {
           "src/tracer/views/flame/machine.ts:2 otherView",
           "src/tracer/views/flame/machine.ts:6 otherView",
           "src/tracer/views/flame/machine.ts:8 otherView",
-          "src/tracer/views/flame/pane.ts:1 otherView"
+          "src/tracer/views/flame/pane.ts:1 otherView",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1109,16 +1110,16 @@ describe("lint policy", () => {
         const result = yield* lintBoundaries({
           "src/metrics/views/tree/machine.ts": viewImportsItsSection,
           "src/metrics/atoms.ts": importsWirings,
-          "src/app/mount.tsx": importsWirings
+          "src/app/mount.tsx": importsWirings,
         })
 
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual([
           "src/metrics/views/tree/machine.ts:1 wiringFromView",
-          "src/metrics/views/tree/machine.ts:2 wiringFromView"
+          "src/metrics/views/tree/machine.ts:2 wiringFromView",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1130,7 +1131,7 @@ describe("lint policy", () => {
           "src/tracer/views/flame/machine.ts": viewImportsViewSpellings,
           "src/metrics/atoms.ts": importsWiringSpellings,
           "src/tracer/atoms.ts": sectionImportsItsWiringSpellings,
-          "src/app/mount.tsx": importsWiringSpellings
+          "src/app/mount.tsx": importsWiringSpellings,
         })
 
         expect(result.exitCode).toBe(rejected)
@@ -1140,10 +1141,10 @@ describe("lint policy", () => {
           "src/metrics/views/tree/machine.ts:3 wiringFromView",
           "src/metrics/views/tree/machine.ts:4 wiringFromView",
           "src/tracer/views/flame/machine.ts:1 otherView",
-          "src/tracer/views/flame/machine.ts:2 otherView"
+          "src/tracer/views/flame/machine.ts:2 otherView",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1161,7 +1162,7 @@ describe("lint policy", () => {
           "src/keymap/register.ts": importsTreeViewAtoms,
           "src/testing/tracer-app.ts": importsTreeViewAtoms,
           "src/ui/layout.test.tsx": importsTreeViewAtoms,
-          "src/tracer/wiring.ts": sectionWiring
+          "src/tracer/wiring.ts": sectionWiring,
         })
 
         expect(result.exitCode).toBe(rejected)
@@ -1170,10 +1171,10 @@ describe("lint policy", () => {
           "src/keymap/keybind.ts:1 viewFromDomain",
           "src/metrics/machine.ts:1 viewFromDomain",
           "src/tracer/wiring.ts:2 foreignViews",
-          "src/ui/Header.tsx:1 viewFromDomain"
+          "src/ui/Header.tsx:1 viewFromDomain",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1182,16 +1183,16 @@ describe("lint policy", () => {
       Effect.gen(function* () {
         const result = yield* lintBoundaries({
           "src/tracer/views/tree/tracer-app.test.tsx": viewTest,
-          "src/tracer/wiring.test.ts": sectionTest
+          "src/tracer/wiring.test.ts": sectionTest,
         })
 
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual([
           "src/tracer/views/tree/tracer-app.test.tsx:2 otherView",
-          "src/tracer/views/tree/tracer-app.test.tsx:3 wiringFromView"
+          "src/tracer/views/tree/tracer-app.test.tsx:3 wiringFromView",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1209,10 +1210,10 @@ describe("lint policy", () => {
           "react(forbid-elements):15",
           "react(forbid-elements):16",
           "react(forbid-elements):3",
-          "react(forbid-elements):5"
+          "react(forbid-elements):5",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1224,7 +1225,7 @@ describe("lint policy", () => {
           "src/app/policy.test.ts": effectRuns,
           "src/app/policy.test.tsx": effectRuns,
           "src/testing/policy.ts": effectRuns,
-          "src/index.tsx": effectRuns
+          "src/index.tsx": effectRuns,
         })
 
         expect(result.exitCode).toBe(rejected)
@@ -1233,11 +1234,11 @@ describe("lint policy", () => {
             ...reportedOnEveryRunnerLine("src/app/policy.ts", "eslint(no-restricted-properties)"),
             ...reportedOnEveryRunnerLine("src/index.tsx", "eslint(no-restricted-properties)"),
             ...reportedOnEveryRunnerLine("src/app/policy.test.ts", "efftui(no-manual-effect-run-in-tests)"),
-            ...reportedOnEveryRunnerLine("src/app/policy.test.tsx", "efftui(no-manual-effect-run-in-tests)")
-          ].toSorted()
+            ...reportedOnEveryRunnerLine("src/app/policy.test.tsx", "efftui(no-manual-effect-run-in-tests)"),
+          ].toSorted(),
         )
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1254,10 +1255,10 @@ describe("lint policy", () => {
           "efftui(no-manual-effect-run-in-tests):16",
           "efftui(no-manual-effect-run-in-tests):18",
           "efftui(no-manual-effect-run-in-tests):6",
-          "efftui(no-manual-effect-run-in-tests):8"
+          "efftui(no-manual-effect-run-in-tests):8",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1269,7 +1270,7 @@ describe("lint policy", () => {
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual(["efftui(no-manual-effect-run-in-tests):4"])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1281,7 +1282,7 @@ describe("lint policy", () => {
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual(["efftui(no-manual-effect-run-in-tests):4"])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1294,10 +1295,10 @@ describe("lint policy", () => {
         expect(result.reported).toEqual([
           "efftui(no-manual-effect-run-in-tests):4",
           "efftui(no-manual-effect-run-in-tests):5",
-          "efftui(no-manual-effect-run-in-tests):7"
+          "efftui(no-manual-effect-run-in-tests):7",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1308,7 +1309,7 @@ describe("lint policy", () => {
 
         expect(result).toEqual({ exitCode: ChildProcessSpawner.ExitCode(0), reported: [] })
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1317,13 +1318,13 @@ describe("lint policy", () => {
       Effect.gen(function* () {
         const result = yield* lintFiles({
           "src/testing/policy.ts": runnerHelper,
-          "src/app/policy.test.ts": runnerHelper
+          "src/app/policy.test.ts": runnerHelper,
         })
 
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual(["src/app/policy.test.ts efftui(no-manual-effect-run-in-tests):3"])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1338,10 +1339,10 @@ describe("lint policy", () => {
           "efftui(no-private-config-provider-in-tests):13",
           "efftui(no-private-config-provider-in-tests):5",
           "efftui(no-private-config-provider-in-tests):7",
-          "efftui(no-private-config-provider-in-tests):9"
+          "efftui(no-private-config-provider-in-tests):9",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1354,10 +1355,10 @@ describe("lint policy", () => {
         expect(result.reported).toEqual([
           "efftui(no-private-config-provider-in-tests):11",
           "efftui(no-private-config-provider-in-tests):7",
-          "efftui(no-private-config-provider-in-tests):9"
+          "efftui(no-private-config-provider-in-tests):9",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1368,7 +1369,7 @@ describe("lint policy", () => {
 
         expect(result).toEqual({ exitCode: ChildProcessSpawner.ExitCode(0), reported: [] })
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1378,7 +1379,7 @@ describe("lint policy", () => {
         const result = yield* lintFiles({
           "src/app/policy.ts": privateConfigProviders,
           "src/testing/policy.ts": privateConfigProviders,
-          "src/app/policy.test.tsx": privateConfigProviders
+          "src/app/policy.test.tsx": privateConfigProviders,
         })
 
         expect(result.exitCode).toBe(rejected)
@@ -1387,10 +1388,10 @@ describe("lint policy", () => {
           "src/app/policy.test.tsx efftui(no-private-config-provider-in-tests):13",
           "src/app/policy.test.tsx efftui(no-private-config-provider-in-tests):5",
           "src/app/policy.test.tsx efftui(no-private-config-provider-in-tests):7",
-          "src/app/policy.test.tsx efftui(no-private-config-provider-in-tests):9"
+          "src/app/policy.test.tsx efftui(no-private-config-provider-in-tests):9",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1402,7 +1403,7 @@ describe("lint policy", () => {
           "src/app/policy.ts": testHooks,
           "src/app/policy.test.ts": testHooks,
           "src/app/policy.test.tsx": testHooks,
-          "src/testing/session-cleanup.ts": testHooks
+          "src/testing/session-cleanup.ts": testHooks,
         })
 
         expect(result.exitCode).toBe(rejected)
@@ -1414,10 +1415,10 @@ describe("lint policy", () => {
           "src/testing/policy.ts eslint(no-restricted-imports):1",
           "src/testing/policy.ts eslint(no-restricted-imports):1",
           "src/testing/policy.ts eslint(no-restricted-imports):1",
-          "src/testing/policy.ts eslint(no-restricted-imports):1"
+          "src/testing/policy.ts eslint(no-restricted-imports):1",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1426,17 +1427,17 @@ describe("lint policy", () => {
       Effect.gen(function* () {
         const result = yield* lintFiles({
           "src/app/policy.ts": parentImports,
-          "src/app/policy.test.ts": parentImports
+          "src/app/policy.test.ts": parentImports,
         })
 
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual(
           ["src/app/policy.ts", "src/app/policy.test.ts"]
             .flatMap((file) => [1, 11, 2, 3, 7].map((line) => `${file} eslint(no-restricted-imports):${line}`))
-            .toSorted()
+            .toSorted(),
         )
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1446,7 +1447,7 @@ describe("lint policy", () => {
         const result = yield* lintFiles({
           "src/app/policy.ts": reposImports,
           "src/app/policy.test.ts": reposImports,
-          "src/demo/debuggee.ts": reposImports
+          "src/demo/debuggee.ts": reposImports,
         })
 
         expect(result.exitCode).toBe(rejected)
@@ -1458,10 +1459,10 @@ describe("lint policy", () => {
           "src/app/policy.ts eslint(no-restricted-imports):2",
           "src/app/policy.ts eslint(no-restricted-imports):2",
           "src/demo/debuggee.ts eslint(no-restricted-imports):1",
-          "src/demo/debuggee.ts eslint(no-restricted-imports):2"
+          "src/demo/debuggee.ts eslint(no-restricted-imports):2",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1472,7 +1473,7 @@ describe("lint policy", () => {
           "src/debugger/fixtures/pausing-program.ts": nodeProgram,
           "src/demo/debuggee.ts": nodeProgram,
           "src/testing/run-fixture.ts": nodeProgram,
-          "src/debugger/fixtures/fake-inspector.ts": nodeProgram
+          "src/debugger/fixtures/fake-inspector.ts": nodeProgram,
         })
 
         expect(result.exitCode).toBe(rejected)
@@ -1480,10 +1481,10 @@ describe("lint policy", () => {
           "src/debugger/fixtures/fake-inspector.ts eslint(no-restricted-imports):3",
           "src/debugger/fixtures/pausing-program.ts eslint(no-restricted-imports):4",
           "src/demo/debuggee.ts eslint(no-restricted-imports):4",
-          "src/testing/run-fixture.ts eslint(no-restricted-imports):4"
+          "src/testing/run-fixture.ts eslint(no-restricted-imports):4",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1497,10 +1498,10 @@ describe("lint policy", () => {
           "src/release/launcher/efftui.ts eslint(no-restricted-imports):2",
           "src/release/launcher/efftui.ts eslint(no-restricted-imports):3",
           "src/release/launcher/efftui.ts eslint(no-restricted-imports):4",
-          "src/release/launcher/efftui.ts eslint(no-restricted-imports):5"
+          "src/release/launcher/efftui.ts eslint(no-restricted-imports):5",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1509,7 +1510,7 @@ describe("lint policy", () => {
       Effect.gen(function* () {
         const result = yield* lintFiles({
           "src/testing/cpu-calibration.ts": calibrationImports,
-          "src/testing/cpu-workload.ts": calibrationImports
+          "src/testing/cpu-workload.ts": calibrationImports,
         })
 
         expect(result.exitCode).toBe(rejected)
@@ -1518,10 +1519,10 @@ describe("lint policy", () => {
           "src/testing/cpu-calibration.ts eslint(no-restricted-imports):4",
           "src/testing/cpu-calibration.ts eslint(no-restricted-imports):5",
           "src/testing/cpu-calibration.ts eslint(no-restricted-imports):6",
-          "src/testing/cpu-calibration.ts eslint(no-restricted-imports):7"
+          "src/testing/cpu-calibration.ts eslint(no-restricted-imports):7",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1530,16 +1531,16 @@ describe("lint policy", () => {
       Effect.gen(function* () {
         const result = yield* lintFiles({
           "src/app/policy.ts": serviceConstructorImports,
-          "src/app/policy.test.ts": serviceConstructorImports
+          "src/app/policy.test.ts": serviceConstructorImports,
         })
 
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual([
           "src/app/policy.ts effectrc(no-service-constructor-imports):5",
-          "src/app/policy.ts efftui(no-aliased-service-constructor-imports):2"
+          "src/app/policy.ts efftui(no-aliased-service-constructor-imports):2",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1548,7 +1549,7 @@ describe("lint policy", () => {
       Effect.gen(function* () {
         const result = yield* lintFiles({
           "src/heatmap/effect.ts": effectConversions,
-          "src/heatmap/global.ts": globalConversions
+          "src/heatmap/global.ts": globalConversions,
         })
 
         expect(result.exitCode).toBe(rejected)
@@ -1556,10 +1557,10 @@ describe("lint policy", () => {
           "src/heatmap/effect.ts eslint(no-restricted-properties):9",
           "src/heatmap/global.ts eslint(no-restricted-globals):1",
           "src/heatmap/global.ts eslint(no-restricted-globals):3",
-          "src/heatmap/global.ts eslint(no-restricted-properties):5"
+          "src/heatmap/global.ts eslint(no-restricted-properties):5",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1570,12 +1571,12 @@ describe("lint policy", () => {
           "src/heatmap/effect.test.ts": effectConversions,
           "src/heatmap/global.test.tsx": globalConversions,
           "src/testing/effect.ts": effectConversions,
-          "src/testing/global.ts": globalConversions
+          "src/testing/global.ts": globalConversions,
         })
 
         expect(result.reported).toEqual([])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1591,7 +1592,7 @@ describe("lint policy", () => {
           "src/remote/namespace.ts": runtimeNamespace,
           "src/remote/ambient-shadow.ts": ambientShadow,
           ...timerTypes,
-          ...timerDeclarations
+          ...timerDeclarations,
         })
 
         expect(result.exitCode).toBe(rejected)
@@ -1620,10 +1621,10 @@ describe("lint policy", () => {
           "src/remote/reexport.ts efftui(no-raw-timers):1",
           "src/remote/reexport.ts efftui(no-raw-timers):3",
           "src/remote/runtime-typeof.ts effectrc(no-runtime-typeof):1",
-          "src/remote/runtime-typeof.ts efftui(no-raw-timers):1"
+          "src/remote/runtime-typeof.ts efftui(no-raw-timers):1",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1633,12 +1634,12 @@ describe("lint policy", () => {
         const result = yield* lintFiles({
           "src/remote/policy.test.ts": rawTimers,
           "src/remote/reexport.test.tsx": timerReExport,
-          "src/testing/policy.ts": rawTimers
+          "src/testing/policy.ts": rawTimers,
         })
 
         expect(result.reported).toEqual([])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1657,7 +1658,7 @@ describe("lint policy", () => {
           ...timerTypes,
           ...timerDeclarations,
           "src/heatmap/global.ts": globalConversions,
-          "src/app/ternary.ts": ternaries
+          "src/app/ternary.ts": ternaries,
         })
 
         expect(result.exitCode).toBe(rejected)
@@ -1685,10 +1686,10 @@ describe("lint policy", () => {
           "src/remote/policy.ts efftui(no-raw-timers):8",
           "src/remote/reexport.ts efftui(no-raw-timers):1",
           "src/remote/reexport.ts efftui(no-raw-timers):3",
-          "src/remote/runtime-typeof.ts efftui(no-raw-timers):1"
+          "src/remote/runtime-typeof.ts efftui(no-raw-timers):1",
         ])
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -1702,44 +1703,40 @@ describe("lint policy", () => {
             files: ["src/**/*.test.{ts,tsx}", "src/testing/**"],
             rule: "no-restricted-globals",
             allows: ["BigInt"],
-            adds: []
+            adds: [],
           },
           {
             files: ["src/**/*.test.{ts,tsx}", "src/testing/**"],
             rule: "no-restricted-properties",
             allows: [...effectRunners.map((runner) => `Effect.${runner}`), "globalThis.BigInt", "DateTime.makeUnsafe"],
-            adds: []
+            adds: [],
           },
           {
             files: ["src/**/*.test.{ts,tsx}", "src/testing/session-cleanup.ts"],
             rule: "no-restricted-imports",
             allows: ["bun:test { afterAll, afterEach, beforeAll, beforeEach }"],
-            adds: []
+            adds: [],
           },
           {
-            files: [
-              "src/debugger/fixtures/*-program.ts",
-              "src/demo/debuggee.ts",
-              "src/testing/run-fixture.ts"
-            ],
+            files: ["src/debugger/fixtures/*-program.ts", "src/demo/debuggee.ts", "src/testing/run-fixture.ts"],
             rule: "no-restricted-imports",
             allows: [String.raw`^\.\./`],
-            adds: ["^@efftui/"]
+            adds: ["^@efftui/"],
           },
           {
             files: ["src/testing/cpu-calibration.ts"],
             rule: "no-restricted-imports",
             allows: [],
-            adds: ["^([^e]|e[^f]|ef[^f]|eff[^e]|effe[^c]|effec[^t]|effect[^/])"]
+            adds: ["^([^e]|e[^f]|ef[^f]|eff[^e]|effe[^c]|effec[^t]|effect[^/])"],
           },
           {
             files: ["src/release/launcher/**"],
             rule: "no-restricted-imports",
             allows: [],
-            adds: ["^([^n]|n[^o]|no[^d]|nod[^e]|node[^:])"]
-          }
+            adds: ["^([^n]|n[^o]|no[^d]|nod[^e]|node[^:])"],
+          },
         ])
-      })
+      }),
   )
 
   it.live(
@@ -1748,15 +1745,15 @@ describe("lint policy", () => {
       Effect.gen(function* () {
         const result = yield* lintFiles({
           "src/app/policy.test.ts": bannedInTestsToo,
-          "src/testing/policy.ts": bannedInTestsToo
+          "src/testing/policy.ts": bannedInTestsToo,
         })
 
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual([
           "src/app/policy.test.ts eslint(no-restricted-properties):3",
-          "src/testing/policy.ts eslint(no-restricted-properties):3"
+          "src/testing/policy.ts eslint(no-restricted-properties):3",
         ])
       }),
-    30_000
+    30_000,
   )
 })

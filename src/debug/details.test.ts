@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { Array, Option } from "effect"
 
 import * as Details from "@efftui/ui/details.ts"
+
 import { paneDetails } from "./details.ts"
 import type { PaneText } from "./details.ts"
 import { initialPanel } from "./panel.ts"
@@ -12,7 +13,7 @@ const text: PaneText = {
   title: "Selected service",
   things: "services",
   running: "Pause to inspect the services of the paused fiber.",
-  empty: () => ({ title: "No services", reason: "the program paused outside any fiber" })
+  empty: () => ({ title: "No services", reason: "the program paused outside any fiber" }),
 }
 
 const failedHints = (remedy: Remedy, heldElsewhere: boolean) => {
@@ -31,7 +32,7 @@ describe("the details of a failed debug session", () => {
       failedHints("StartDebuggee", true),
       failedHints("TakeControl", true),
       failedHints("FollowMessage", false),
-      failedHints("FollowMessage", true)
+      failedHints("FollowMessage", true),
     ]).toEqual([["Attach"], ["Attach"], [], [], [], []])
   })
 })

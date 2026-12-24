@@ -1,7 +1,7 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, Duration, Effect, Fiber, Layer, Option, Record, Stream } from "effect"
 
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, SampleId, ServerStatus } from "@efftui/devtools/domain.ts"
 import { frameHistory, frameViews, MetricsFrame, SelectionGeneration } from "@efftui/metrics/frame.ts"
@@ -22,8 +22,8 @@ const pollingOnce = Layer.mergeAll(
   SpanStore.layer,
   MetricsPoller.layer.pipe(
     Layer.provide(Layer.succeed(MetricsRequestTimeout, Duration.millis(100))),
-    Layer.provide(Layer.succeed(InitialPollInterval, Duration.hours(1)))
-  )
+    Layer.provide(Layer.succeed(InitialPollInterval, Duration.hours(1))),
+  ),
 ).pipe(Layer.provideMerge(DevToolsClients.layer))
 
 const polledTwice = Layer.mergeAll(
@@ -32,10 +32,10 @@ const polledTwice = Layer.mergeAll(
   polledMetrics(
     [
       [counter("requests", 1), gauge("queue", 4), counter("errors", 0)],
-      [counter("requests", 3), gauge("queue", 2), counter("errors", 1)]
+      [counter("requests", 3), gauge("queue", 2), counter("errors", 1)],
     ],
-    { client: ClientId.make(1), every: Duration.millis(500) }
-  )
+    { client: ClientId.make(1), every: Duration.millis(500) },
+  ),
 )
 
 const polledNonFinite = Layer.mergeAll(
@@ -45,9 +45,9 @@ const polledNonFinite = Layer.mergeAll(
     [[observedHistogram("latency", [[10, 2]], { count: 2, sum: Infinity, min: -Infinity, max: Number.NaN })]],
     {
       client: ClientId.make(1),
-      every: Duration.millis(500)
-    }
-  )
+      every: Duration.millis(500),
+    },
+  ),
 )
 
 const requestsKey = JSON.stringify(["Counter", "requests", null, []])
@@ -57,7 +57,7 @@ const errorsKey = JSON.stringify(["Counter", "errors", null, []])
 const counterValues = (frame: MetricsFrame, key: string) =>
   Record.get(frameHistory(frame), key).pipe(
     Option.filter(SeriesHistory.guards.Counter),
-    Option.match({ onNone: () => [], onSome: ({ samples }) => Array.map(samples, ({ value }) => value) })
+    Option.match({ onNone: () => [], onSome: ({ samples }) => Array.map(samples, ({ value }) => value) }),
   )
 
 const startListening = DevToolsClients.use((clients) =>
@@ -66,11 +66,11 @@ const startListening = DevToolsClients.use((clients) =>
       clients.status.pipe(
         Stream.filter(ServerStatus.$is("Listening")),
         Stream.runHead,
-        Effect.flatMap(Effect.fromOption)
-      )
+        Effect.flatMap(Effect.fromOption),
+      ),
     ),
-    Effect.map(({ port }) => port)
-  )
+    Effect.map(({ port }) => port),
+  ),
 )
 
 const polledWhere = (predicate: (polled: PolledMetrics) => boolean) =>
@@ -115,12 +115,12 @@ describe("GET /api/metrics", () => {
             returned: 1,
             truncated: false,
             byteBudgetReached: false,
-            clippedValues: 0
+            clippedValues: 0,
           })
         }),
-        { services: pollingOnce }
+        { services: pollingOnce },
       ),
-    10_000
+    10_000,
   )
 
   it.live("with no active client it answers 200 with an empty frame and status Idle", () =>
@@ -131,11 +131,11 @@ describe("GET /api/metrics", () => {
 
         expect(served.status).toEqual(PollingStatus.cases.Idle.make({}))
         expect(served.frame).toEqual(
-          MetricsFrame.cases.Empty.make({ clientId: Option.none(), selectionGeneration: SelectionGeneration.make(0) })
+          MetricsFrame.cases.Empty.make({ clientId: Option.none(), selectionGeneration: SelectionGeneration.make(0) }),
         )
         expect(served.meta).toMatchObject({ total: 0, returned: 0, truncated: false })
-      })
-    )
+      }),
+    ),
   )
 
   it.live("seriesLimit keeps the first series and only their history, and says the frame was cut", () =>
@@ -154,11 +154,11 @@ describe("GET /api/metrics", () => {
           returned: 2,
           truncated: true,
           byteBudgetReached: false,
-          clippedValues: 0
+          clippedValues: 0,
         })
       }),
-      { services: polledTwice }
-    )
+      { services: polledTwice },
+    ),
   )
 
   it.live("a histogram's non-finite sum, min and max reach the client unchanged, sent as strings", () =>
@@ -170,12 +170,12 @@ describe("GET /api/metrics", () => {
         const raw = yield* request("GET", "/api/metrics", credentials)
 
         expect(Array.map(frameViews(served.frame), (view) => view.observations)).toEqual([
-          Option.some({ count: 2, sum: Infinity, min: -Infinity, max: Number.NaN })
+          Option.some({ count: 2, sum: Infinity, min: -Infinity, max: Number.NaN }),
         ])
         expect(raw.body).toContain('"observations":{"count":2,"sum":"Infinity","min":"-Infinity","max":"NaN"}')
       }),
-      { services: polledNonFinite }
-    )
+      { services: polledNonFinite },
+    ),
   )
 })
 
@@ -190,15 +190,15 @@ describe("GET /api/metrics/history", () => {
         expect([view.clientId, view.selectionGeneration, view.key]).toEqual([
           ClientId.make(1),
           SelectionGeneration.make(1),
-          requestsKey
+          requestsKey,
         ])
         expect(
-          SeriesHistory.guards.Counter(view.series) ? Array.map(view.series.samples, ({ value }) => value) : []
+          SeriesHistory.guards.Counter(view.series) ? Array.map(view.series.samples, ({ value }) => value) : [],
         ).toEqual([1, 3])
         expect(error).toEqual(new UnknownSeries({ key: "missing" }))
       }),
-      { services: polledTwice }
-    )
+      { services: polledTwice },
+    ),
   )
 })
 
@@ -208,8 +208,8 @@ const clientsWhere = (count: number) =>
   DevToolsClients.use((clients) =>
     clients.clients.pipe(
       Stream.filter((view) => view.clients.length === count),
-      Stream.runHead
-    )
+      Stream.runHead,
+    ),
   )
 
 const unrecorded = (refreshed: RefreshedMetrics | RefreshStalled) =>
@@ -217,7 +217,7 @@ const unrecorded = (refreshed: RefreshedMetrics | RefreshStalled) =>
     ? Option.some({
         clientId: refreshed.clientId,
         sampleId: refreshed.sampleId,
-        series: Array.map(refreshed.views, ({ id }) => id)
+        series: Array.map(refreshed.views, ({ id }) => id),
       })
     : Option.none()
 
@@ -255,22 +255,22 @@ describe("POST /api/metrics/refresh", () => {
           const firstAsked = yield* answeredOnce(first, ClientId.make(1))
 
           expect(unrecorded(refreshed)).toEqual(
-            Option.some({ clientId: ClientId.make(2), sampleId: SampleId.make(1), series: ["queue"] })
+            Option.some({ clientId: ClientId.make(2), sampleId: SampleId.make(1), series: ["queue"] }),
           )
           expect(Option.map(before, ({ frame }) => frame)).toEqual(Option.some(after.frame))
           expect([after.frame.selectionGeneration, counterValues(after.frame, requestsKey)]).toEqual([
             SelectionGeneration.make(1),
-            [7]
+            [7],
           ])
           expect([clients.active, secondRequests, firstAsked]).toEqual([
             Option.some(ClientId.make(1)),
             1,
-            { barrier: [counter("requests", 99)], requestsBefore: 1 }
+            { barrier: [counter("requests", 99)], requestsBefore: 1 },
           ])
         }),
-        { services: pollingOnce }
+        { services: pollingOnce },
       ),
-    10_000
+    10_000,
   )
 
   it.live("refreshing the active client answers the frame its new snapshot was recorded in", () =>
@@ -289,11 +289,11 @@ describe("POST /api/metrics/refresh", () => {
         expect(refreshed).toEqual(RefreshedMetrics.cases.Recorded.make(served))
         expect([served.frame.selectionGeneration, counterValues(served.frame, requestsKey)]).toEqual([
           SelectionGeneration.make(1),
-          [7, 8]
+          [7, 8],
         ])
       }),
-      { services: pollingOnce }
-    )
+      { services: pollingOnce },
+    ),
   )
 
   it.live(
@@ -320,9 +320,9 @@ describe("POST /api/metrics/refresh", () => {
           expect(Option.map(recorded, ({ frame }) => counterValues(frame, requestsKey))).toEqual(Option.some([7]))
           expect(asked).toEqual({ barrier: [counter("requests", 99)], requestsBefore: 1 })
         }),
-        { services: pollingOnce }
+        { services: pollingOnce },
       ).pipe(shortRequestTimeout),
-    10_000
+    10_000,
   )
 
   it.live(
@@ -339,7 +339,7 @@ describe("POST /api/metrics/refresh", () => {
           yield* clientsWhere(2)
 
           const refreshing = yield* Effect.forkScoped(
-            client.metrics.refresh({ query: {}, payload: { clientId: ClientId.make(1) } })
+            client.metrics.refresh({ query: {}, payload: { clientId: ClientId.make(1) } }),
           )
 
           const selected = yield* client.writes.selectClient({ headers: {}, payload: { clientId: ClientId.make(2) } })
@@ -347,11 +347,11 @@ describe("POST /api/metrics/refresh", () => {
 
           expect([selected.active, refreshed]).toEqual([
             ClientId.make(2),
-            RefreshStalled.make({ clientId: ClientId.make(1) })
+            RefreshStalled.make({ clientId: ClientId.make(1) }),
           ])
         }),
-        { services: pollingOnce }
-      ).pipe(shortRequestTimeout)
+        { services: pollingOnce },
+      ).pipe(shortRequestTimeout),
   )
 
   it.live("with no active client it answers the empty Idle frame", () =>
@@ -365,13 +365,13 @@ describe("POST /api/metrics/refresh", () => {
             status: PollingStatus.cases.Idle.make({}),
             frame: MetricsFrame.cases.Empty.make({
               clientId: Option.none(),
-              selectionGeneration: SelectionGeneration.make(0)
+              selectionGeneration: SelectionGeneration.make(0),
             }),
-            meta: { limit: 100, total: 0, returned: 0, truncated: false, byteBudgetReached: false, clippedValues: 0 }
-          })
+            meta: { limit: 100, total: 0, returned: 0, truncated: false, byteBudgetReached: false, clippedValues: 0 },
+          }),
         )
-      })
-    )
+      }),
+    ),
   )
 
   it.live("while polling is paused it answers the active client's snapshot and records nothing", () =>
@@ -389,18 +389,18 @@ describe("POST /api/metrics/refresh", () => {
         const served = yield* client.metrics.current({ query: {} })
 
         expect(unrecorded(refreshed)).toEqual(
-          Option.some({ clientId: ClientId.make(1), sampleId: SampleId.make(2), series: ["requests"] })
+          Option.some({ clientId: ClientId.make(1), sampleId: SampleId.make(2), series: ["requests"] }),
         )
         expect([served.status, served.frame]).toEqual([
           PollingStatus.cases.Paused.make({ clientId: ClientId.make(1) }),
           MetricsFrame.cases.Empty.make({
             clientId: Option.some(ClientId.make(1)),
-            selectionGeneration: SelectionGeneration.make(1)
-          })
+            selectionGeneration: SelectionGeneration.make(1),
+          }),
         ])
       }),
-      { services: pollingOnce }
-    )
+      { services: pollingOnce },
+    ),
   )
 
   it.live("a client that is not connected is 404 ClientNotConnected", () =>
@@ -417,7 +417,7 @@ describe("POST /api/metrics/refresh", () => {
 
         expect(error).toEqual(new ClientNotConnected({ clientId: ClientId.make(9) }))
         expect([raw.status, raw.body]).toEqual([404, '{"_tag":"ClientNotConnected","clientId":9}'])
-      })
-    )
+      }),
+    ),
   )
 })

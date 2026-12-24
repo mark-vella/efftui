@@ -1,6 +1,4 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import type { RGBA } from "@opentui/core"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, DateTime, Deferred, Duration, Effect, Layer, Option, Ref } from "effect"
 
 import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
@@ -9,6 +7,8 @@ import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { frameShowing, inOrder, noticeRow, press, pressEach, startSession } from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
+import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import type * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import {
   checkoutTraces,
   eventWith,
@@ -17,16 +17,16 @@ import {
   spanJson,
   startedAt,
   succeededBetween,
-  reported
+  reported,
 } from "@efftui/tracer/fixtures.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
-import type * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import type { RGBA } from "@opentui/core"
+import type { TestRendererSetup } from "@opentui/core/testing"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
 
 const ingesting = (spans: ReadonlyArray<SpanTree.Telemetry>) =>
   Layer.effectDiscard(
-    SpanStore.use((store) => Effect.forEach(spans, (message) => store.ingest(reported(message)), { discard: true }))
+    SpanStore.use((store) => Effect.forEach(spans, (message) => store.ingest(reported(message)), { discard: true })),
   )
 
 const tracing = (spans: ReadonlyArray<SpanTree.Telemetry>, layer: AppLayer = appLayerOn(0)): AppLayer =>
@@ -41,12 +41,12 @@ const compact = (rows: ReadonlyArray<string>) => Array.map(rows, (row) => row.re
 const overflowLine = (setup: TestRendererSetup) =>
   Option.getOrElse(
     Array.findFirst(tree(setup), (row) => row.startsWith("rows ")),
-    () => ""
+    () => "",
   )
 
 const borderColors = (setup: TestRendererSetup) =>
   Array.flatMap(setup.captureSpans().lines, (line) =>
-    Array.flatMap(line.spans, (drawn) => (drawn.text.startsWith("┌") ? [drawn.fg.toInts()] : []))
+    Array.flatMap(line.spans, (drawn) => (drawn.text.startsWith("┌") ? [drawn.fg.toInts()] : [])),
   )
 
 type Rgba = ReturnType<RGBA["toInts"]>
@@ -80,7 +80,7 @@ describe("the Tracer's Tree view", () => {
       "▾ Checkout.submit  239.00ms  FAILED",
       "  ▸ Payment.authorize  139.00ms  FAILED",
       "  · Inventory.reserve  40.00ms  OK",
-      "  · Cart.load  19.00ms  OK"
+      "  · Cart.load  19.00ms  OK",
     ])
     expect(overflowLine(setup)).toBe("rows 1–29 of 43 · ↓ 14 below · selected 3")
     expect(compact(details(setup))).toEqual([
@@ -116,7 +116,7 @@ describe("the Tracer's Tree view", () => {
       "+1.00ms  payment.requested",
       "amount  149.00",
       "+90.00ms  payment.declined",
-      "reason  insufficient_funds"
+      "reason  insufficient_funds",
     ])
   })
 
@@ -133,7 +133,7 @@ describe("the Tracer's Tree view", () => {
         "  · Inventory.reserve  40.00ms  OK",
         "  · Cart.load  19.00ms  OK",
         "▸ Checkout.submit  238.00ms  OK",
-        "rows 1–6 of 43 · ↓ 37 below · selected 3"
+        "rows 1–6 of 43 · ↓ 37 below · selected 3",
       ],
       [
         "Payment.authorize",
@@ -141,8 +141,8 @@ describe("the Tracer's Tree view", () => {
         "38 faster, 0 tied, 1 slower of 39 others · p50 ≤126ms",
         "location not sent · trace trace-39 · span payment-39",
         expect.stringMatching(/^event payment\.declined {2}reason=insufficient_funds$/),
-        "2 attributes · 2 events · tab details"
-      ]
+        "2 attributes · 2 events · tab details",
+      ],
     ])
   })
 
@@ -165,12 +165,12 @@ describe("the Tracer's Tree view", () => {
             traceId,
             name: "pay",
             status: succeededBetween("1000", "2000"),
-            attributes: JSON.stringify([["note", note]])
-          })
+            attributes: JSON.stringify([["note", note]]),
+          }),
         ],
-        appLayerOn(0, Terminal.layerRecording(copies))
+        appLayerOn(0, Terminal.layerRecording(copies)),
       ),
-      { width: 120, height: 35 }
+      { width: 120, height: 35 },
     )
 
     await press(setup, "]")
@@ -207,12 +207,12 @@ describe("the Tracer's Tree view", () => {
             traceId,
             name: "pay",
             status: succeededBetween("1000", "2000"),
-            attributes: JSON.stringify([["note", note]])
-          })
+            attributes: JSON.stringify([["note", note]]),
+          }),
         ],
-        appLayerOn(0, Terminal.layerRecording(copies))
+        appLayerOn(0, Terminal.layerRecording(copies)),
       ),
-      { width: 120, height: 35 }
+      { width: 120, height: 35 },
     )
 
     await press(setup, "]")
@@ -233,7 +233,7 @@ describe("the Tracer's Tree view", () => {
     expect([noteRow.startsWith("note  trace"), noteRow.endsWith(" span …"), noteRow.includes("end")]).toEqual([
       true,
       true,
-      false
+      false,
     ])
     expect(Ref.getUnsafe(copies)).toEqual([note])
   })
@@ -253,14 +253,14 @@ describe("the Tracer's Tree view", () => {
             status: succeededBetween("1000", "2000"),
             attributes: JSON.stringify([
               ["note", note],
-              ["blob", blob]
-            ])
+              ["blob", blob],
+            ]),
           }),
-          eventWith("pay", "chunk", "1500", JSON.stringify({ detail }))
+          eventWith("pay", "chunk", "1500", JSON.stringify({ detail })),
         ],
-        appLayerOn(0, Terminal.layerRecording(copies))
+        appLayerOn(0, Terminal.layerRecording(copies)),
       ),
-      { width: 160, height: 40 }
+      { width: 160, height: 40 },
     )
 
     await press(setup, "]")
@@ -279,14 +279,14 @@ describe("the Tracer's Tree view", () => {
         await pressEach(setup, Array.replicate("j", to - from))
         await press(setup, "y")
         await frameShowing(setup, `Copied ${label}`)
-      }
+      },
     )
 
     expect([rows[0]?.startsWith("note  HEAD"), rows[0]?.endsWith("TAILEND"), rows[1], rows[2]]).toEqual([
       true,
       true,
       "blob  …",
-      "detail  …"
+      "detail  …",
     ])
     expect(Ref.getUnsafe(copies)).toEqual([note, blob, detail])
   })
@@ -296,7 +296,7 @@ describe("the Tracer's Tree view", () => {
 
     const setup = await startSession(
       tracing([span({ spanId: "pay", traceId, name: "pay", status: succeededBetween("1000", "2000") })]),
-      { width: 160, height: 40 }
+      { width: 160, height: 40 },
     )
 
     const start = performance.now()
@@ -327,7 +327,7 @@ describe("the Tracer's Tree view", () => {
     const setup = await showDeclinedPayment(
       80,
       24,
-      tracing(checkoutTraces(40), appLayerOn(0, Terminal.layerRecording(copies)))
+      tracing(checkoutTraces(40), appLayerOn(0, Terminal.layerRecording(copies))),
     )
 
     const onMain = borderColors(setup)
@@ -351,7 +351,7 @@ describe("the Tracer's Tree view", () => {
     expect([onMain, focused, borderColors(setup)]).toEqual([
       [accent, idle],
       [idle, accent],
-      [accent, idle]
+      [accent, idle],
     ])
     expect([firstLine, copiedNotice]).toEqual(["Payment.authorize", " Copied payment.method: card"])
     expect(Ref.getUnsafe(copies)).toEqual(["card", "payment-39"])
@@ -380,10 +380,10 @@ describe("the Tracer's Tree view", () => {
         "40 ended, all retained traces",
         "p50  ≤224ms",
         "p95  ≤240ms",
-        "p99  = max 240ms (n < 100)"
+        "p99  = max 240ms (n < 100)",
       ],
       ["Checkout.submit", "OK · 240.00ms", "", "Outcome", "succeeded", ""],
-      table
+      table,
     ])
   })
 
@@ -393,12 +393,12 @@ describe("the Tracer's Tree view", () => {
 
     const traced = [
       span({ spanId: "upload", name: "upload", status: succeededBetween("1000", "9000") }),
-      eventWith("upload", "chunk", "1500", JSON.stringify({ payload, note: "first\nsecond" }))
+      eventWith("upload", "chunk", "1500", JSON.stringify({ payload, note: "first\nsecond" })),
     ]
 
     const setup = await startSession(tracing(traced, appLayerOn(0, Terminal.layerRecording(copies))), {
       width: 80,
-      height: 24
+      height: 24,
     })
 
     await press(setup, "]")
@@ -421,7 +421,7 @@ describe("the Tracer's Tree view", () => {
 
   test.each([
     { view: "Operations", keys: ["v"], details: "Selected operation" },
-    { view: "Heatmap", keys: ["v", "v"], details: "Selected cell" }
+    { view: "Heatmap", keys: ["v", "v"], details: "Selected cell" },
   ] as const)("tab moves the accent to $details and shift+tab moves it back", async ({ keys, details: title }) => {
     const setup = await startSession(tracing(checkoutTraces(5)), { width: 160, height: 40 })
 
@@ -443,7 +443,7 @@ describe("the Tracer's Tree view", () => {
     expect([before, focused, borderColors(setup)]).toEqual([
       [accent, idle],
       [idle, accent],
-      [accent, idle]
+      [accent, idle],
     ])
   })
 
@@ -455,11 +455,11 @@ describe("the Tracer's Tree view", () => {
         Effect.forkScoped(
           Deferred.await(arrives).pipe(
             Effect.andThen(
-              Effect.forEach(checkoutTraces(3), (message) => store.ingest(reported(message)), { discard: true })
-            )
-          )
-        )
-      )
+              Effect.forEach(checkoutTraces(3), (message) => store.ingest(reported(message)), { discard: true }),
+            ),
+          ),
+        ),
+      ),
     )
 
     const setup = await startSession(later.pipe(Layer.provideMerge(tracing([]))), { width: 160, height: 40 })
@@ -477,7 +477,7 @@ describe("the Tracer's Tree view", () => {
       "all clients · 3 traces · 15 spans · 2 failed · 0 running",
       "▸ Checkout.submit  203.00ms  FAILED",
       "Checkout.submit",
-      "FAILED · 203.00ms · PaymentDeclined"
+      "FAILED · 203.00ms · PaymentDeclined",
     ])
   })
 
@@ -488,8 +488,8 @@ describe("the Tracer's Tree view", () => {
       tracing([span({ spanId: "busy", name: "Catalog.refresh", status: startedAt(started) })]),
       {
         width: 160,
-        height: 40
-      }
+        height: 40,
+      },
     )
 
     await press(setup, "]")
@@ -506,7 +506,7 @@ describe("the Tracer's Tree view", () => {
 
     expect([first, await waitForChange()]).toEqual([
       expect.stringMatching(/^· Catalog\.refresh {2}[\d.]+(ns|µs|ms|s)\+ {2}RUNNING$/),
-      expect.stringMatching(/^· Catalog\.refresh {2}[\d.]+(ns|µs|ms|s)\+ {2}RUNNING$/)
+      expect.stringMatching(/^· Catalog\.refresh {2}[\d.]+(ns|µs|ms|s)\+ {2}RUNNING$/),
     ])
   })
 
@@ -515,7 +515,7 @@ describe("the Tracer's Tree view", () => {
 
     const crowded = [
       ...Array.makeBy(600, (index) =>
-        span({ spanId: `old-${index}`, traceId: `old-${index}`, name: "Poll", status: succeededBetween("0", "1000") })
+        span({ spanId: `old-${index}`, traceId: `old-${index}`, name: "Poll", status: succeededBetween("0", "1000") }),
       ),
       span({ spanId: "batch", traceId: "batch", name: "Batch.run", status: succeededBetween("0", "5000000") }),
       ...Array.makeBy(1100, (index) =>
@@ -524,9 +524,9 @@ describe("the Tracer's Tree view", () => {
           traceId: "batch",
           name: `Item.process`,
           status: succeededBetween(`${index}`, `${index + 1000}`),
-          parent
-        })
-      )
+          parent,
+        }),
+      ),
     ]
 
     const setup = await startSession(tracing(crowded), { width: 160, height: 40 })
@@ -546,7 +546,7 @@ describe("the Tracer's Tree view", () => {
       "rows 1–29 of 500 · ↓ 471 below · selected 1",
       "rows 1–29 of 1500 · ↓ 1471 below · selected 1",
       "rows 3–31 of 1500 · ↑ 2 above · ↓ 1469 below · selected 31",
-      "all clients · 500 traces · 1500 spans · 0 failed · 0 running"
+      "all clients · 500 traces · 1500 spans · 0 failed · 0 running",
     ])
   })
 })

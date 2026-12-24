@@ -1,7 +1,8 @@
-import { useAtomSuspense } from "@effect/atom-react"
 import { Option } from "effect"
 
+import { useAtomSuspense } from "@effect/atom-react"
 import { noticeAtom } from "@efftui/commands/atoms.ts"
+
 import { SafeText } from "./SafeText.tsx"
 import { useTheme } from "./use-theme.ts"
 
@@ -18,6 +19,6 @@ export const NoticeLine = () => {
           {text}
         </SafeText>
       </box>
-    )
+    ),
   })
 }

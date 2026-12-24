@@ -39,7 +39,7 @@ export const SeriesHistory = Schema.TaggedUnion({
   Gauge: { samples: Schema.Array(Sample) },
   Histogram: { buckets: Schema.Array(Bucket), samples: Schema.Array(ObservationsSample) },
   Frequency: { occurrences: Schema.Array(Occurrence), samples: Schema.Array(Sample) },
-  Summary: { samples: Schema.Array(QuantilesSample) }
+  Summary: { samples: Schema.Array(QuantilesSample) },
 })
 
 export type SeriesHistory = typeof SeriesHistory.Type
@@ -56,12 +56,12 @@ const Series = Data.taggedEnum<SeriesHistory>()
 const appended = <A>(samples: ReadonlyArray<A>, sample: Option.Option<A>) =>
   Option.match(sample, {
     onNone: () => samples,
-    onSome: (taken) => Array.append(Array.takeRight(samples, SamplesPerSeries - 1), taken)
+    onSome: (taken) => Array.append(Array.takeRight(samples, SamplesPerSeries - 1), taken),
   })
 
 const earlierSamples = <S extends { readonly samples: ReadonlyArray<unknown> }>(
   previous: Option.Option<SeriesHistory>,
-  isKind: (series: SeriesHistory) => series is SeriesHistory & S
+  isKind: (series: SeriesHistory) => series is SeriesHistory & S,
 ): S["samples"] =>
   previous.pipe(Option.filter(isKind), Option.match({ onNone: () => [], onSome: (series) => series.samples }))
 
@@ -76,24 +76,24 @@ const observationsSample = (at: DateTime.Utc, { count, sum }: DevToolsSchema.His
   Option.map(Option.liftPredicate(sum, isFiniteNumber), (finiteSum): ObservationsSample => ({
     at,
     count,
-    sum: finiteSum
+    sum: finiteSum,
   }))
 
 const byCountDescending = Order.mapInput(
   Order.flip(Order.Number),
-  (occurrence: typeof Occurrence.Type) => occurrence.count
+  (occurrence: typeof Occurrence.Type) => occurrence.count,
 )
 
 const occurrencesOf = (occurrences: ReadonlyMap<string, number>) =>
   Array.sort(
     Array.map(Array.fromIterable(occurrences), ([label, count]) => ({ label, count })),
-    byCountDescending
+    byCountDescending,
   )
 
 const quantilesOf = (quantiles: DevToolsSchema.Summary["state"]["quantiles"]) =>
   Array.map(quantiles, ([quantile, value]) => ({
     quantile,
-    value: Option.filter(Option.fromUndefinedOr(value), isFiniteNumber)
+    value: Option.filter(Option.fromUndefinedOr(value), isFiniteNumber),
   }))
 
 const nextSeries = (previous: Option.Option<SeriesHistory>, at: DateTime.Utc, metric: DevToolsSchema.Metric) =>
@@ -101,19 +101,19 @@ const nextSeries = (previous: Option.Option<SeriesHistory>, at: DateTime.Utc, me
     Match.discriminatorsExhaustive("type")({
       Counter: ({ state }) =>
         Series.Counter({
-          samples: appended(earlierSamples(previous, SeriesHistory.isAnyOf(["Counter"])), valueSample(at, state.count))
+          samples: appended(earlierSamples(previous, SeriesHistory.isAnyOf(["Counter"])), valueSample(at, state.count)),
         }),
       Gauge: ({ state }) =>
         Series.Gauge({
-          samples: appended(earlierSamples(previous, SeriesHistory.isAnyOf(["Gauge"])), valueSample(at, state.value))
+          samples: appended(earlierSamples(previous, SeriesHistory.isAnyOf(["Gauge"])), valueSample(at, state.value)),
         }),
       Histogram: ({ state }) =>
         Series.Histogram({
           buckets: bucketsOf(state),
           samples: appended(
             earlierSamples(previous, SeriesHistory.isAnyOf(["Histogram"])),
-            observationsSample(at, state)
-          )
+            observationsSample(at, state),
+          ),
         }),
       Frequency: ({ state }) => {
         const occurrences = occurrencesOf(state.occurrences)
@@ -122,18 +122,18 @@ const nextSeries = (previous: Option.Option<SeriesHistory>, at: DateTime.Utc, me
           occurrences,
           samples: appended(
             earlierSamples(previous, SeriesHistory.isAnyOf(["Frequency"])),
-            Option.some({ at, value: Number.sumAll(Array.map(occurrences, (occurrence) => occurrence.count)) })
-          )
+            Option.some({ at, value: Number.sumAll(Array.map(occurrences, (occurrence) => occurrence.count)) }),
+          ),
         })
       },
       Summary: ({ state }) =>
         Series.Summary({
           samples: appended(
             earlierSamples(previous, SeriesHistory.isAnyOf(["Summary"])),
-            Option.some({ at, quantiles: quantilesOf(state.quantiles) })
-          )
-        })
-    })
+            Option.some({ at, quantiles: quantilesOf(state.quantiles) }),
+          ),
+        }),
+    }),
   )
 
 /**
@@ -143,7 +143,7 @@ const nextSeries = (previous: Option.Option<SeriesHistory>, at: DateTime.Utc, me
 export const recordSnapshot = (
   history: MetricHistory,
   snapshot: DevToolsSchema.MetricsSnapshot,
-  at: DateTime.Utc
+  at: DateTime.Utc,
 ): MetricHistory =>
   Record.fromEntries(
     Array.reverse(
@@ -151,6 +151,6 @@ export const recordSnapshot = (
         const key = seriesKey(metric)
 
         return [key, nextSeries(Record.get(history, key), at, metric)] as const
-      })
-    )
+      }),
+    ),
   )

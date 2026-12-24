@@ -7,6 +7,7 @@ import { CommandMap } from "@efftui/keymap/keybind.ts"
 import type { CommandId } from "@efftui/keymap/keybind.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { cellWidth, firstLine, startEllipsis, wrapCells, wrapPhrases, wrapWords } from "@efftui/ui/display-text.ts"
+
 import { detailsColumns } from "./panel.ts"
 import type { PanelContext, PanelPhase } from "./panel.ts"
 import { CurrentFiber, fiberName, isSessionless, PauseNotice } from "./pause.ts"
@@ -60,7 +61,7 @@ export const valueLines = (name: string, text: string, columns: number): Readonl
 
   return [
     ...Array.map(shown, (row) => Details.text(row, "text", copy)),
-    ...(cut ? [Details.text("… more; y copies the whole value", "muted", copy)] : [])
+    ...(cut ? [Details.text("… more; y copies the whole value", "muted", copy)] : []),
   ]
 }
 
@@ -69,7 +70,7 @@ export const hint = (text: string, command: CommandId) => Details.DetailLine.Hin
 const factLabelCells = (labels: ReadonlyArray<string>, columns: number) =>
   Number.min(
     Array.reduce(labels, 0, (widest, label) => Number.max(widest, cellWidth(label))) + 2,
-    Details.mostFactLabelCells(columns)
+    Details.mostFactLabelCells(columns),
   )
 
 export const factsFor = (labels: ReadonlyArray<string>, columns: number) => {
@@ -86,24 +87,24 @@ export const factsFor = (labels: ReadonlyArray<string>, columns: number) => {
       label: string,
       value: string,
       copy: Option.Option<Copyable> = Option.none(),
-      tone: Details.Tone = "text"
+      tone: Details.Tone = "text",
     ): ReadonlyArray<DetailLine> => {
       const [first = "", ...rest] = wrapWords(value, valueCells)
 
       return [
         Details.fact(label, first, copy, tone),
-        ...Array.map(rest, (row) => Details.text(`${" ".repeat(labelCells)}${row}`, tone, copy))
+        ...Array.map(rest, (row) => Details.text(`${" ".repeat(labelCells)}${row}`, tone, copy)),
       ]
-    }
+    },
   }
 }
 
 export const fittedSegments = (segments: ReadonlyArray<string>, columns: number) =>
   Array.join(
     Array.reduce(segments, Array.empty<string>(), (kept, segment) =>
-      cellWidth(Array.join([...kept, segment], " · ")) <= columns || kept.length === 0 ? [...kept, segment] : kept
+      cellWidth(Array.join([...kept, segment], " · ")) <= columns || kept.length === 0 ? [...kept, segment] : kept,
     ),
-    " · "
+    " · ",
   )
 
 export const copied = (name: string, text: string) => Option.some<Copyable>({ name, text })
@@ -112,7 +113,7 @@ export const currentFiberText = CurrentFiber.match({
   Unread: () => "not read",
   Reading: () => "reading…",
   Outside: () => "none: paused outside any fiber",
-  Current: ({ fiber }) => `${fiberName(fiber)} (current)`
+  Current: ({ fiber }) => `${fiberName(fiber)} (current)`,
 })
 
 export const fiberFact = (current: CurrentFiber) =>
@@ -120,7 +121,7 @@ export const fiberFact = (current: CurrentFiber) =>
     Unread: () => Details.fact("Fiber", currentFiberText(current), Option.none(), "muted"),
     Reading: () => Details.fact("Fiber", currentFiberText(current), Option.none(), "muted"),
     Outside: () => Details.fact("Fiber", currentFiberText(current), Option.none(), "muted"),
-    Current: ({ fiber }) => Details.fact("Fiber", currentFiberText(current), copied("the fiber", fiberName(fiber)))
+    Current: ({ fiber }) => Details.fact("Fiber", currentFiberText(current), copied("the fiber", fiberName(fiber))),
   })
 
 export const isDefect = PauseNotice.guards.Defect
@@ -134,13 +135,13 @@ const remedyPhrases = Match.type<Remedy>().pipe(
     "node --inspect",
     "or",
     "bun --inspect,",
-    "then attach."
+    "then attach.",
   ]),
   Match.when("FreeDebuggee", () => ["Close the other debugger", "attached to your program,", "then attach again."]),
   Match.when("RestartDebuggee", () => ["Restart your program", "without the other Effect tool,", "then attach again."]),
   Match.when("TakeControl", () => ["Turn agent control off", "to take the debugger back,", "then attach again."]),
   Match.when("FollowMessage", () => []),
-  Match.exhaustive
+  Match.exhaustive,
 )
 
 const remedyLines = (remedy: Remedy, columns: number) =>
@@ -162,7 +163,7 @@ const sessionLines = (text: PaneText, facts: DebugFacts, columns: number): Reado
       Details.title("Running", "success"),
       ...prose(text.running, columns),
       ...pauseHint(facts),
-      ...(Option.contains(dialect, "WebKit") ? prose(bunNote, columns) : [])
+      ...(Option.contains(dialect, "WebKit") ? prose(bunNote, columns) : []),
     ],
     Reading: () => [Details.title("Paused"), ...prose(`Reading the ${text.things}…`, columns)],
     Defect: () => [Details.title("Paused"), ...prose(`Reading the ${text.things}…`, columns)],
@@ -173,13 +174,13 @@ const sessionLines = (text: PaneText, facts: DebugFacts, columns: number): Reado
       Details.title("Debug session failed", "error"),
       ...Option.match(problem, { onNone: () => [], onSome: (reason) => prose(reason, columns, "error") }),
       ...remedyLines(remedy, columns),
-      ...(remedy === "FollowMessage" ? [] : attachHint(facts))
-    ]
+      ...(remedy === "FollowMessage" ? [] : attachHint(facts)),
+    ],
   })
 
 const ranked = (lines: ReadonlyArray<DetailLine>): RowDetails => ({
   full: lines,
-  summary: Array.map(lines, (line, rank) => ({ line, rank }))
+  summary: Array.map(lines, (line, rank) => ({ line, rank })),
 })
 
 const stateDetails = (text: PaneText, context: PanelContext, phase: PanelPhase, columns: number) =>
@@ -191,30 +192,30 @@ const stateDetails = (text: PaneText, context: PanelContext, phase: PanelPhase, 
         Details.title(`Could not read the ${text.things}`, "error"),
         ...Option.match(context.problem, {
           onNone: () => [],
-          onSome: (problem) => prose(problem.text, columns, "error")
-        })
-      ])
+          onSome: (problem) => prose(problem.text, columns, "error"),
+        }),
+      ]),
     ),
     Match.when("captured", () => {
       const { title, reason } = text.empty(context.facts.notice)
 
       return ranked([Details.title(title), ...prose(sentence(reason), columns)])
     }),
-    Match.exhaustive
+    Match.exhaustive,
   )
 
 const selectedPath = (context: PanelContext): Option.Option<SelectedPath> =>
   Option.map(Array.match(cursorPath(context.tree), { onEmpty: Option.none, onNonEmpty: Option.some }), (rows) => ({
     rows,
     selected: Array.lastNonEmpty(rows),
-    root: Array.headNonEmpty(rows)
+    root: Array.headNonEmpty(rows),
   }))
 
 export const paneDetails = (
   text: PaneText,
   context: PanelContext,
   phase: PanelPhase,
-  rowDetails: (path: SelectedPath, columns: number) => RowDetails
+  rowDetails: (path: SelectedPath, columns: number) => RowDetails,
 ): Details.DetailsView => {
   const columns = detailsColumns(context)
 
@@ -224,8 +225,8 @@ export const paneDetails = (
         Option.filter(selectedPath(context), () => phase === "captured"),
         {
           onNone: () => stateDetails(text, context, phase, columns),
-          onSome: (path) => rowDetails(path, columns)
-        }
+          onSome: (path) => rowDetails(path, columns),
+        },
       )
 
   return { title: text.title, ...details }
@@ -234,11 +235,11 @@ export const paneDetails = (
 export const valueDetails = ({ selected }: SelectedPath, columns: number): RowDetails => ({
   full: [
     Details.title(selected.node.label, "text", copied("the name", selected.node.label)),
-    ...Details.group("Value", valueLines(selected.node.label, selected.node.detail, columns))
+    ...Details.group("Value", valueLines(selected.node.label, selected.node.detail, columns)),
   ],
   summary: [
-    { line: Details.title(fittedSegments([selected.node.label, firstLine(selected.node.detail)], columns)), rank: 0 }
-  ]
+    { line: Details.title(fittedSegments([selected.node.label, firstLine(selected.node.detail)], columns)), rank: 0 },
+  ],
 })
 
 export const nestedDetails = (path: SelectedPath, holder: string, columns: number): RowDetails => {
@@ -249,20 +250,20 @@ export const nestedDetails = (path: SelectedPath, holder: string, columns: numbe
     full: [
       Details.title(selected.node.label, "text", copied("the name", selected.node.label)),
       ...prose(`${holder} of ${parent.node.label}.`, columns),
-      ...Details.group("Value", valueLines(selected.node.label, selected.node.detail, columns))
+      ...Details.group("Value", valueLines(selected.node.label, selected.node.detail, columns)),
     ],
     summary: [
       {
         line: Details.title(fittedSegments([selected.node.label, firstLine(selected.node.detail)], columns)),
-        rank: 0
+        rank: 0,
       },
-      { line: Details.text(`${holder} of ${parent.node.label}`, "muted"), rank: 1 }
-    ]
+      { line: Details.text(`${holder} of ${parent.node.label}`, "muted"), rank: 1 },
+    ],
   }
 }
 
 export const countedNames = (names: ReadonlyArray<string>) =>
   Array.match(names, {
     onEmpty: () => "none",
-    onNonEmpty: (some) => `${some.length} · ${Array.join(some, ", ")}`
+    onNonEmpty: (some) => `${some.length} · ${Array.join(some, ", ")}`,
   })

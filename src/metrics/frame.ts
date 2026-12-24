@@ -3,6 +3,7 @@ import type { DateTime } from "effect"
 
 import { ClientId, SampleId } from "@efftui/devtools/domain.ts"
 import type { ObservedSnapshot } from "@efftui/devtools/domain.ts"
+
 import { MetricHistory, noHistory, recordSnapshot } from "./history.ts"
 import { MetricView, toMetricViews } from "./metric-view.ts"
 
@@ -29,8 +30,8 @@ export const MetricsFrame = Schema.TaggedUnion({
     sampleId: SampleId,
     polledAt: Schema.DateTimeUtc,
     views: Schema.Array(MetricView),
-    history: MetricHistory
-  }
+    history: MetricHistory,
+  },
 })
 
 export type MetricsFrame = typeof MetricsFrame.Type
@@ -42,22 +43,22 @@ export const emptyFrame = (clientId: Option.Option<ClientId>, selectionGeneratio
 
 export const frameClient = MetricsFrame.match({
   Empty: ({ clientId }) => clientId,
-  Observed: ({ clientId }) => Option.some(clientId)
+  Observed: ({ clientId }) => Option.some(clientId),
 })
 
 export const frameViews = MetricsFrame.match({
   Empty: (): ReadonlyArray<MetricView> => [],
-  Observed: ({ views }) => views
+  Observed: ({ views }) => views,
 })
 
 export const frameHistory = MetricsFrame.match({
   Empty: (): MetricHistory => noHistory,
-  Observed: ({ history }) => history
+  Observed: ({ history }) => history,
 })
 
 export const framePolledAt = MetricsFrame.match({
   Empty: () => Option.none<DateTime.Utc>(),
-  Observed: ({ polledAt }) => Option.some(polledAt)
+  Observed: ({ polledAt }) => Option.some(polledAt),
 })
 
 export const observedFrame = (frame: MetricsFrame, { clientId, sampleId, polledAt, snapshot }: ObservedSnapshot) =>
@@ -67,5 +68,5 @@ export const observedFrame = (frame: MetricsFrame, { clientId, sampleId, polledA
     sampleId,
     polledAt,
     views: toMetricViews(snapshot),
-    history: recordSnapshot(frameHistory(frame), snapshot, polledAt)
+    history: recordSnapshot(frameHistory(frame), snapshot, polledAt),
   })

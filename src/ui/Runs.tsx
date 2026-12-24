@@ -1,5 +1,6 @@
-import type { SpanProps } from "@opentui/react"
 import { Array, flow, Tuple } from "effect"
+
+import type { SpanProps } from "@opentui/react"
 
 import { SafeSpan } from "./SafeText.tsx"
 
@@ -9,7 +10,7 @@ const placed = flow(
   <R extends { readonly text: string }>(runs: ReadonlyArray<R>) =>
     Array.mapAccum(runs, 0, (start, run) => [start + run.text.length, { start, run }] as const),
   Tuple.get(1),
-  Array.filter((placement) => placement.run.text.length > 0)
+  Array.filter((placement) => placement.run.text.length > 0),
 )
 
 export const Runs = <R extends { readonly text: string }>(props: {

@@ -1,7 +1,3 @@
-import { ProjectionRevision } from "@efftui/session/projection.ts"
-import type { Projection } from "@efftui/session/projection.ts"
-import type { SessionRequestFailed } from "@efftui/session/error.ts"
-import { BunCrypto } from "@effect/platform-bun"
 import {
   Array,
   Context,
@@ -19,14 +15,34 @@ import {
   Scope,
   Semaphore,
   Stream,
-  SubscriptionRef
+  SubscriptionRef,
 } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { Base64Url } from "effect/encoding"
 
+import { BunCrypto } from "@effect/platform-bun"
 import { DefaultAgentIdleTimeoutSeconds } from "@efftui/config/defaults.ts"
 import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
+import type { SessionRequestFailed } from "@efftui/session/error.ts"
+import { ProjectionRevision } from "@efftui/session/projection.ts"
+import type { Projection } from "@efftui/session/projection.ts"
+
 import { CurrentSession } from "./CurrentSession.ts"
+import { DebuggeeState } from "./EffectDebugger.ts"
+import type {
+  DebuggerAlreadyAttached,
+  DebuggerError,
+  DebugSession,
+  FiberId,
+  FiberInfo,
+  FiberNotFound,
+  InstrumentationConflict,
+  PauseReveal,
+  RemoteObjectId,
+  SpanFrame,
+  Variable,
+} from "./EffectDebugger.ts"
+import type { Dialect, InspectorError, InspectorTimedOut, InspectorUrl } from "./InspectorClient.ts"
 import {
   AgentControlDisabled,
   AttachmentGeneration,
@@ -45,48 +61,33 @@ import {
   NotPaused,
   OutcomeUnknown,
   PauseGeneration,
-  StaleState
+  StaleState,
 } from "./domain.ts"
 import type { Consumer, DebuggerCommand, DebuggerStatus, DebuggerUpdate, LeaseEnd } from "./domain.ts"
-import { DebuggeeState } from "./EffectDebugger.ts"
-import type {
-  DebuggerAlreadyAttached,
-  DebuggerError,
-  DebugSession,
-  FiberId,
-  FiberInfo,
-  FiberNotFound,
-  InstrumentationConflict,
-  PauseReveal,
-  RemoteObjectId,
-  SpanFrame,
-  Variable
-} from "./EffectDebugger.ts"
-import type { Dialect, InspectorError, InspectorTimedOut, InspectorUrl } from "./InspectorClient.ts"
 
 export * from "./domain.ts"
 
 export { DefaultAgentIdleTimeoutSeconds } from "@efftui/config/defaults.ts"
 
 export const AgentIdleTimeout = Context.Reference<Duration.Duration>("efftui/debugger/AgentIdleTimeout", {
-  defaultValue: () => Duration.seconds(DefaultAgentIdleTimeoutSeconds)
+  defaultValue: () => Duration.seconds(DefaultAgentIdleTimeoutSeconds),
 })
 
 export const TuiReconnectGrace = Context.Reference<Duration.Duration>("efftui/debugger/TuiReconnectGrace", {
-  defaultValue: () => Duration.seconds(10)
+  defaultValue: () => Duration.seconds(10),
 })
 
 /** How long an HTTP-admitted TUI lease may wait for its first authenticated event stream. */
 export const TuiInitialBindingTimeout = Context.Reference<Duration.Duration>(
   "efftui/debugger/TuiInitialBindingTimeout",
   {
-    defaultValue: () => Duration.seconds(10)
-  }
+    defaultValue: () => Duration.seconds(10),
+  },
 )
 
 /** The HTTP boundary sets this for lease admissions; direct embedded admissions remain unbounded. */
 export const RemoteLeaseAdmission = Context.Reference<boolean>("efftui/debugger/RemoteLeaseAdmission", {
-  defaultValue: () => false
+  defaultValue: () => false,
 })
 
 export type AttachRequest = {
@@ -223,13 +224,13 @@ const initialState: State = {
   leases: 0,
   ended: [],
   revision: 0,
-  change: DebuggerChange.cases.Started.make({})
+  change: DebuggerChange.cases.Started.make({}),
 }
 
 const changed = (state: State, change: DebuggerChange): State => ({
   ...state,
   revision: state.revision + 1,
-  change
+  change,
 })
 
 const leaseOf = Control.$match({
@@ -237,7 +238,7 @@ const leaseOf = Control.$match({
   Leased: ({ lease }) => Option.some(lease),
   Attaching: ({ lease }) => Option.some(lease),
   Attached: ({ lease }) => Option.some(lease),
-  Detaching: () => Option.none<Lease>()
+  Detaching: () => Option.none<Lease>(),
 })
 
 const withLease = (control: Control, f: (lease: Lease) => Lease): Control =>
@@ -246,7 +247,7 @@ const withLease = (control: Control, f: (lease: Lease) => Lease): Control =>
     Leased: ({ lease }) => Control.Leased({ lease: f(lease) }),
     Attaching: (attaching) => Control.Attaching({ ...attaching, lease: f(attaching.lease) }),
     Attached: ({ lease, attachment }) => Control.Attached({ lease: f(lease), attachment }),
-    Detaching: () => control
+    Detaching: () => control,
   })
 
 const withAttachment = (state: State, generation: AttachmentGeneration, f: (attachment: Attachment) => Attachment) =>
@@ -258,7 +259,7 @@ const withAttachment = (state: State, generation: AttachmentGeneration, f: (atta
     Free: () => Option.none<Control>(),
     Leased: () => Option.none<Control>(),
     Attaching: () => Option.none<Control>(),
-    Detaching: () => Option.none<Control>()
+    Detaching: () => Option.none<Control>(),
   })
 
 const holds = (lease: Lease, token: Option.Option<LeaseToken>) => Option.contains(token, lease.token)
@@ -267,8 +268,8 @@ const endOf = (state: State, token: Option.Option<LeaseToken>) =>
   Option.flatMap(token, (held) =>
     Option.map(
       Array.findFirst(state.ended, (ended) => ended.token === held),
-      ({ end }) => end
-    )
+      ({ end }) => end,
+    ),
   )
 
 const leaseHeld = (state: State, token: Option.Option<LeaseToken>, { consumer, lastSeen }: Lease) =>
@@ -278,7 +279,7 @@ const attachedState = ({ url, session, pauseOnDefects, pause }: Attachment): Deb
   Option.match(pause, {
     onNone: () => DebuggerState.cases.Running.make({ url: url.href, dialect: session.dialect, pauseOnDefects }),
     onSome: ({ reason, location }) =>
-      DebuggerState.cases.Paused.make({ url: url.href, dialect: session.dialect, pauseOnDefects, reason, location })
+      DebuggerState.cases.Paused.make({ url: url.href, dialect: session.dialect, pauseOnDefects, reason, location }),
   })
 
 const debuggerState = Control.$match({
@@ -286,7 +287,7 @@ const debuggerState = Control.$match({
   Leased: () => DebuggerState.cases.Detached.make({}),
   Attaching: ({ url }) => DebuggerState.cases.Attaching.make({ url: url.href }),
   Attached: ({ attachment }) => attachedState(attachment),
-  Detaching: ({ attachment }) => attachedState(attachment)
+  Detaching: ({ attachment }) => attachedState(attachment),
 })
 
 const statusOf = (authorityId: AuthorityId, state: State): DebuggerStatus => ({
@@ -297,7 +298,7 @@ const statusOf = (authorityId: AuthorityId, state: State): DebuggerStatus => ({
   authorityId: Option.some(authorityId),
   controller: Option.map(leaseOf(state.control), ({ consumer, lastSeen }) => ({ consumer, lastSeen })),
   agentControl: state.agentControl,
-  agentControlSetBy: state.agentControlSetBy
+  agentControlSetBy: state.agentControlSetBy,
 })
 
 const remembered = (state: State, token: LeaseToken, end: LeaseEnd) =>
@@ -309,14 +310,14 @@ const ending = (
   state: State,
   which: (lease: Lease, attachment: Option.Option<Attachment>) => boolean,
   reason: DetachReason,
-  at: DateTime.Utc
+  at: DateTime.Utc,
 ): Transition<Option.Option<Ending>> => {
   const unchanged: Transition<Option.Option<Ending>> = [Option.none(), state]
 
   const end = (lease: Lease, control: Control): State => ({
     ...state,
     control,
-    ended: remembered(state, lease.token, { holder: lease.consumer, reason, at })
+    ended: remembered(state, lease.token, { holder: lease.consumer, reason, at }),
   })
 
   const ended = (lease: Lease, attachment: Option.Option<Attachment>) =>
@@ -329,8 +330,8 @@ const ending = (
             ended(lease, Option.none()),
             changed(
               end(lease, Control.Free()),
-              DebuggerChange.cases.LeaseEnded.make({ holder: lease.consumer, reason })
-            )
+              DebuggerChange.cases.LeaseEnded.make({ holder: lease.consumer, reason }),
+            ),
           ]
         : unchanged,
     Attached: ({ lease, attachment }): Transition<Option.Option<Ending>> =>
@@ -339,7 +340,7 @@ const ending = (
         : unchanged,
     Free: () => unchanged,
     Attaching: () => unchanged,
-    Detaching: () => unchanged
+    Detaching: () => unchanged,
   })
 }
 
@@ -348,12 +349,12 @@ const pausedNow = (state: State, token: Option.Option<LeaseToken>) =>
     Attached: ({ attachment }) =>
       Option.match(attachment.pause, {
         onNone: () => Effect.fail(new NotPaused()),
-        onSome: (pause) => Effect.succeed({ attachment, pause })
+        onSome: (pause) => Effect.succeed({ attachment, pause }),
       }),
     Free: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
     Leased: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
     Attaching: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
-    Detaching: () => Effect.fail(new NotAttached({ lease: endOf(state, token) }))
+    Detaching: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
   })
 
 const heldAttachment = (state: State, token: Option.Option<LeaseToken>) =>
@@ -363,7 +364,7 @@ const heldAttachment = (state: State, token: Option.Option<LeaseToken>) =>
     Attaching: (): Effect.Effect<never, CommandBusy> => Effect.fail(new CommandBusy()),
     Free: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
     Leased: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
-    Detaching: () => Effect.fail(new NotAttached({ lease: endOf(state, token) }))
+    Detaching: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
   })
 
 const heldLease = (state: State, token: Option.Option<LeaseToken>) => {
@@ -374,7 +375,7 @@ const heldLease = (state: State, token: Option.Option<LeaseToken>) => {
     Attached: ({ lease }) => holding(lease),
     Attaching: (): Effect.Effect<never, CommandBusy> => Effect.fail(new CommandBusy()),
     Free: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
-    Detaching: () => Effect.fail(new NotAttached({ lease: endOf(state, token) }))
+    Detaching: () => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
   })
 }
 
@@ -389,7 +390,7 @@ const pausedAt = (attachment: Attachment, requested: PauseGeneration): Effect.Ef
     onSome: ({ generation }) =>
       generation === requested
         ? Effect.void
-        : Effect.fail(new StaleState({ generation: "pause", requested, current: generation }))
+        : Effect.fail(new StaleState({ generation: "pause", requested, current: generation })),
   })
 
 const holderLog = (holder: Consumer) => ({ "debugger.consumer": consumerLabel(holder) })
@@ -399,7 +400,7 @@ const logChange = DebuggerChange.match({
   LeaseAcquired: ({ holder }) => Effect.logInfo("Debugger lease acquired").pipe(Effect.annotateLogs(holderLog(holder))),
   LeaseEnded: ({ holder, reason }) =>
     Effect.logInfo(`Debugger lease ended because ${describeDetachReason(reason)}`).pipe(
-      Effect.annotateLogs(holderLog(holder))
+      Effect.annotateLogs(holderLog(holder)),
     ),
   Attaching: ({ holder }) => Effect.logInfo("Debugger attaching").pipe(Effect.annotateLogs(holderLog(holder))),
   Attached: ({ holder, foundPauseOnDefects }) =>
@@ -412,14 +413,14 @@ const logChange = DebuggerChange.match({
   Resumed: () => Effect.void,
   Detached: ({ holder, reason }) =>
     Effect.logInfo(`Debugger detached because ${describeDetachReason(reason)}`).pipe(
-      Effect.annotateLogs(holderLog(holder))
+      Effect.annotateLogs(holderLog(holder)),
     ),
   PauseOnDefectsSet: ({ holder, enabled }) =>
     Effect.logInfo(`Debugger pause-on-defects turned ${enabled ? "on" : "off"}`).pipe(
-      Effect.annotateLogs(holderLog(holder))
+      Effect.annotateLogs(holderLog(holder)),
     ),
   AgentControlSet: ({ by, enabled }) =>
-    Effect.logInfo(`Agent debugger control turned ${enabled ? "on" : "off"}`).pipe(Effect.annotateLogs(holderLog(by)))
+    Effect.logInfo(`Agent debugger control turned ${enabled ? "on" : "off"}`).pipe(Effect.annotateLogs(holderLog(by))),
 })
 
 const outcomeUnknown =
@@ -431,14 +432,14 @@ const initiallyExpired = (lease: Lease, at: DateTime.Utc) =>
   !lease.streamBound &&
   Option.exists(
     lease.initialBindingDeadline,
-    (deadline) => DateTime.toEpochMillis(at) >= DateTime.toEpochMillis(deadline)
+    (deadline) => DateTime.toEpochMillis(at) >= DateTime.toEpochMillis(deadline),
   )
 
 /** Reads the clock and starts the sleep in one turn: a yield between them would wake the sleeper that much too late. */
 const sleepUntil = (deadline: DateTime.Utc) =>
   DateTime.now.pipe(
     Effect.flatMap((now) => Effect.sleep(DateTime.distance(now, deadline))),
-    Effect.provideService(Scheduler.PreventSchedulerYield, true)
+    Effect.provideService(Scheduler.PreventSchedulerYield, true),
   )
 
 const reconcile = (session: DebugSession) =>
@@ -447,12 +448,12 @@ const reconcile = (session: DebugSession) =>
 const startAttaching = (
   state: State,
   request: AttachRequest,
-  admitted: Omit<Lease, "generation">
+  admitted: Omit<Lease, "generation">,
 ): Transition<Result.Result<Started, LeaseHeld | AgentControlDisabled | CommandBusy>> => {
   const attaching = (
     lease: Lease,
     isNew: boolean,
-    previous: Option.Option<Attachment>
+    previous: Option.Option<Attachment>,
   ): Transition<Result.Result<Started>> =>
     [
       Result.succeed({ lease, acquired: isNew, previous }),
@@ -460,10 +461,10 @@ const startAttaching = (
         {
           ...state,
           control: Control.Attaching({ lease, url: request.url, acquired: isNew }),
-          leases: lease.generation
+          leases: lease.generation,
         },
-        DebuggerChange.cases.Attaching.make({ holder: lease.consumer })
-      )
+        DebuggerChange.cases.Attaching.make({ holder: lease.consumer }),
+      ),
     ] as const
 
   return Control.$match(state.control, {
@@ -480,7 +481,7 @@ const startAttaching = (
         ? attaching(lease, false, Option.some(attachment))
         : ([Result.fail(leaseHeld(state, request.lease, lease)), state] as const),
     Attaching: ({ lease }) => [Result.fail(leaseHeld(state, request.lease, lease)), state] as const,
-    Detaching: () => [Result.fail(new CommandBusy()), state] as const
+    Detaching: () => [Result.fail(new CommandBusy()), state] as const,
   })
 }
 
@@ -509,7 +510,7 @@ export class DebugAuthority extends Context.Service<
     /** The current status with the change that produced it, then each later change. */
     readonly changes: Stream.Stream<DebuggerUpdate>
     readonly acquire: (
-      consumer: Consumer
+      consumer: Consumer,
     ) => Effect.Effect<Leased, LeaseHeld | AgentControlDisabled | CommandBusy | SessionRequestFailed>
     /**
      * Holder activity until the caller's scope closes: the holder cannot go idle meanwhile, and its idle period starts
@@ -522,17 +523,17 @@ export class DebugAuthority extends Context.Service<
      */
     readonly bindStream: (lease: Option.Option<LeaseToken>) => Effect.Effect<void, never, Scope.Scope>
     readonly renew: (
-      lease: Option.Option<LeaseToken>
+      lease: Option.Option<LeaseToken>,
     ) => Effect.Effect<void, LeaseHeld | LeaseNotHeld | SessionRequestFailed>
     readonly release: (
-      lease: Option.Option<LeaseToken>
+      lease: Option.Option<LeaseToken>,
     ) => Effect.Effect<void, LeaseHeld | LeaseNotHeld | CommandBusy | SessionRequestFailed>
     /**
      * Attaching while the lease already holds an attachment replaces it. Only the connect can be interrupted, even
      * under an uninterruptible caller, so the caller can record the outcome without a gap.
      */
     readonly attach: (
-      request: AttachRequest
+      request: AttachRequest,
     ) => Effect.Effect<
       Attached,
       | LeaseHeld
@@ -545,19 +546,19 @@ export class DebugAuthority extends Context.Service<
     >
     /** Ends the lease and whatever it holds attached. */
     readonly detach: (
-      lease: Option.Option<LeaseToken>
+      lease: Option.Option<LeaseToken>,
     ) => Effect.Effect<void, NotAttached | LeaseHeld | CommandBusy | SessionRequestFailed>
     readonly pause: (
-      request: CommandRequest
+      request: CommandRequest,
     ) => Effect.Effect<void, CommandFailure | InspectorError | SessionRequestFailed>
     readonly resume: (
-      request: CommandRequest
+      request: CommandRequest,
     ) => Effect.Effect<void, CommandFailure | InspectorError | SessionRequestFailed>
     readonly interrupt: (
-      request: InterruptRequest
+      request: InterruptRequest,
     ) => Effect.Effect<void, CommandFailure | NotPaused | DebuggerError | FiberNotFound | SessionRequestFailed>
     readonly setPauseOnDefects: (
-      request: PauseOnDefectsRequest
+      request: PauseOnDefectsRequest,
     ) => Effect.Effect<void, CommandFailure | DebuggerError | SessionRequestFailed>
     readonly setAgentControl: (request: {
       readonly enabled: boolean
@@ -568,7 +569,7 @@ export class DebugAuthority extends Context.Service<
     readonly fibers: CapturedRead<ReadonlyArray<FiberInfo>>
     readonly reveal: CapturedRead<PauseReveal>
     readonly children: (
-      request: ChildrenRequest
+      request: ChildrenRequest,
     ) => Effect.Effect<
       ReadonlyArray<Variable>,
       NotAttached | NotPaused | StaleState | InspectorError | SessionRequestFailed
@@ -596,7 +597,7 @@ export class DebugAuthority extends Context.Service<
           return [[result, change] as const, next]
         }).pipe(
           Effect.tap(([, change]) => Option.match(change, { onNone: () => Effect.void, onSome: logChange })),
-          Effect.map(([result]) => result)
+          Effect.map(([result]) => result),
         )
 
       const commitResult = <A, E>(f: (state: State) => readonly [Result.Result<A, E>, State]) =>
@@ -619,18 +620,18 @@ export class DebugAuthority extends Context.Service<
                     const lease: Lease = {
                       ...held,
                       inFlight: held.inFlight + 1,
-                      streamBound: held.streamBound || (bindsStream && held.consumer.kind === "tui")
+                      streamBound: held.streamBound || (bindsStream && held.consumer.kind === "tui"),
                     }
 
                     return [
                       Option.some({ lease, newlyBound: lease.streamBound && !held.streamBound }),
-                      { ...state, control: withLease(state.control, () => lease) }
+                      { ...state, control: withLease(state.control, () => lease) },
                     ] as const
-                  }
-                }
-              )
-            )
-          )
+                  },
+                },
+              ),
+            ),
+          ),
         )
 
       const end = (token: Option.Option<LeaseToken>) =>
@@ -641,11 +642,11 @@ export class DebugAuthority extends Context.Service<
               {
                 ...state,
                 control: withLease(state.control, (lease) =>
-                  holds(lease, token) ? { ...lease, inFlight: lease.inFlight - 1, lastSeen } : lease
-                )
-              }
-            ])
-          )
+                  holds(lease, token) ? { ...lease, inFlight: lease.inFlight - 1, lastSeen } : lease,
+                ),
+              },
+            ]),
+          ),
         )
 
       const endIfHeld = (token: Option.Option<LeaseToken>) => (held: Option.Option<unknown>) =>
@@ -672,40 +673,40 @@ export class DebugAuthority extends Context.Service<
                         undefined,
                         changed(
                           { ...state, control: Control.Free() },
-                          DebuggerChange.cases.Detached.make({ holder, reason })
-                        )
+                          DebuggerChange.cases.Detached.make({ holder, reason }),
+                        ),
                       ]
-                    : [undefined, state]
-                )
-              )
-            )
+                    : [undefined, state],
+                ),
+              ),
+            ),
         })
 
       const detachClaimed = (
         claim: Effect.Effect<Option.Option<Ending>>,
-        run: (ended: Ending) => Effect.Effect<void>
+        run: (ended: Ending) => Effect.Effect<void>,
       ) =>
         claim.pipe(
           Effect.flatMap(
             Option.match({
               onNone: () => Effect.succeedNone,
-              onSome: (ended) => run(ended).pipe(Effect.forkIn(lifetime), Effect.asSome)
-            })
+              onSome: (ended) => run(ended).pipe(Effect.forkIn(lifetime), Effect.asSome),
+            }),
           ),
           Effect.uninterruptible,
-          Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: Fiber.join }))
+          Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: Fiber.join })),
         )
 
       const claimEnd = (
         which: (lease: Lease, attachment: Option.Option<Attachment>) => boolean,
-        reason: DetachReason
+        reason: DetachReason,
       ) => DateTime.now.pipe(Effect.flatMap((at) => commit((state) => ending(state, which, reason, at))))
 
       const detachedAfterCommand = (ended: Ending) => commands.withPermits(1)(detached(ended))
 
       const endLease = (
         which: (lease: Lease, attachment: Option.Option<Attachment>) => boolean,
-        reason: DetachReason
+        reason: DetachReason,
       ) => detachClaimed(claimEnd(which, reason), detachedAfterCommand)
 
       const idleBoundOf = (lease: Lease): Option.Option<IdleBound> => {
@@ -716,7 +717,7 @@ export class DebugAuthority extends Context.Service<
         return lease.streamBound
           ? Option.some({
               after: reconnectGrace,
-              reason: DetachReason.cases.HolderDisconnected.make({ grace: reconnectGrace })
+              reason: DetachReason.cases.HolderDisconnected.make({ grace: reconnectGrace }),
             })
           : Option.none()
       }
@@ -731,8 +732,8 @@ export class DebugAuthority extends Context.Service<
             (lease) =>
               DateTime.addDuration(
                 lease.inFlight > 0 || Control.$is("Attaching")(control) ? now : lease.lastSeen,
-                after
-              )
+                after,
+              ),
           )
 
           if (Option.isNone(deadline)) {
@@ -745,7 +746,7 @@ export class DebugAuthority extends Context.Service<
                 lease.token === token &&
                 lease.inFlight === 0 &&
                 Duration.isGreaterThanOrEqualTo(DateTime.distance(lease.lastSeen, now), after),
-              reason
+              reason,
             )
           } else {
             yield* sleepUntil(deadline.value)
@@ -756,7 +757,7 @@ export class DebugAuthority extends Context.Service<
       const watchIdleIfBounded = (lease: Lease) =>
         Option.match(idleBoundOf(lease), {
           onNone: () => Effect.void,
-          onSome: (bound) => watchIdle(lease.token, bound).pipe(Effect.forkIn(lifetime), Effect.asVoid)
+          onSome: (bound) => watchIdle(lease.token, bound).pipe(Effect.forkIn(lifetime), Effect.asVoid),
         })
 
       const watchInitialBinding = (lease: Lease) =>
@@ -767,12 +768,12 @@ export class DebugAuthority extends Context.Service<
               Effect.andThen(
                 endLease(
                   (held) => held.token === lease.token && !held.streamBound,
-                  DetachReason.cases.HolderDisconnected.make({ grace: initialBindingTimeout })
-                )
+                  DetachReason.cases.HolderDisconnected.make({ grace: initialBindingTimeout }),
+                ),
               ),
               Effect.forkIn(lifetime),
-              Effect.asVoid
-            )
+              Effect.asVoid,
+            ),
         })
 
       const initialDeadline = Effect.fnUntraced(function* (consumer: Consumer, admittedAt: DateTime.Utc) {
@@ -791,11 +792,11 @@ export class DebugAuthority extends Context.Service<
             Effect.tap(
               Option.match({
                 onNone: () => Effect.void,
-                onSome: ({ lease, newlyBound }) => (newlyBound ? watchIdleIfBounded(lease) : Effect.void)
-              })
-            )
+                onSome: ({ lease, newlyBound }) => (newlyBound ? watchIdleIfBounded(lease) : Effect.void),
+              }),
+            ),
           ),
-          endIfHeld(token)
+          endIfHeld(token),
         )
       })
 
@@ -805,21 +806,21 @@ export class DebugAuthority extends Context.Service<
             Deferred.into(session.context, capture.context),
             Deferred.into(session.spanStack, capture.spanStack),
             Deferred.into(session.fibers, capture.fibers),
-            Deferred.into(session.takePauseReveal, capture.reveal)
+            Deferred.into(session.takePauseReveal, capture.reveal),
           ],
-          { concurrency: "unbounded", discard: true }
+          { concurrency: "unbounded", discard: true },
         ).pipe(Effect.forkIn(lifetime), Effect.asVoid)
 
       const paused = Effect.fnUntraced(function* (
         attachment: Attachment,
         reason: string,
-        location: Option.Option<SourceLocation>
+        location: Option.Option<SourceLocation>,
       ) {
         const capture: Capture = {
           context: yield* Deferred.make<ReadonlyArray<Variable>, DebuggerError>(),
           spanStack: yield* Deferred.make<ReadonlyArray<SpanFrame>, DebuggerError>(),
           fibers: yield* Deferred.make<ReadonlyArray<FiberInfo>, DebuggerError>(),
-          reveal: yield* Deferred.make<PauseReveal, DebuggerError>()
+          reveal: yield* Deferred.make<PauseReveal, DebuggerError>(),
         }
 
         yield* commit((state) => {
@@ -828,20 +829,20 @@ export class DebugAuthority extends Context.Service<
           return Option.match(
             withAttachment(state, attachment.generation, (attached) => ({
               ...attached,
-              pause: Option.some({ generation, reason, location, capture })
+              pause: Option.some({ generation, reason, location, capture }),
             })),
             {
               onNone: () => [false, state] as const,
               onSome: (control) =>
                 [
                   true,
-                  changed({ ...state, control, pauses: state.pauses + 1 }, DebuggerChange.cases.Paused.make({}))
-                ] as const
-            }
+                  changed({ ...state, control, pauses: state.pauses + 1 }, DebuggerChange.cases.Paused.make({})),
+                ] as const,
+            },
           )
         }).pipe(
           Effect.flatMap((recorded) => (recorded ? startCapture(attachment.session, capture) : Effect.void)),
-          Effect.uninterruptible
+          Effect.uninterruptible,
         )
       })
 
@@ -853,14 +854,14 @@ export class DebugAuthority extends Context.Service<
             withAttachment(state, attachment.generation, (attached) => ({
               ...attached,
               pause: Option.map(attached.pause, (pause) =>
-                pause.generation === generation ? { ...pause, capture: { ...pause.capture, fibers } } : pause
-              )
+                pause.generation === generation ? { ...pause, capture: { ...pause.capture, fibers } } : pause,
+              ),
             })),
             {
               onNone: () => [false, state] as const,
-              onSome: (control) => [true, { ...state, control }] as const
-            }
-          )
+              onSome: (control) => [true, { ...state, control }] as const,
+            },
+          ),
         )
 
         if (recorded) {
@@ -877,9 +878,9 @@ export class DebugAuthority extends Context.Service<
               onSome: (control) =>
                 Control.$is("Attached")(state.control) && Option.isSome(state.control.attachment.pause)
                   ? ([undefined, changed({ ...state, control }, DebuggerChange.cases.Resumed.make({}))] as const)
-                  : ([undefined, state] as const)
-            }
-          )
+                  : ([undefined, state] as const),
+            },
+          ),
         )
 
       const watch = (attachment: Attachment) =>
@@ -888,24 +889,24 @@ export class DebugAuthority extends Context.Service<
             DebuggeeState.$match({
               Running: () => resumed(attachment),
               Paused: ({ reason, location }) => paused(attachment, reason, location),
-              Detached: () => Effect.void
-            })
+              Detached: () => Effect.void,
+            }),
           ),
           Effect.andThen(
             endLease(
               (_lease, attached) => Option.exists(attached, ({ generation }) => generation === attachment.generation),
-              DetachReason.cases.DebuggeeExited.make({})
-            ).pipe(Effect.forkIn(lifetime))
-          )
+              DetachReason.cases.DebuggeeExited.make({}),
+            ).pipe(Effect.forkIn(lifetime)),
+          ),
         )
 
       const command = <A, E>(
         request: CommandRequest,
-        run: (attachment: Attachment, lease: Lease) => Effect.Effect<A, E>
+        run: (attachment: Attachment, lease: Lease) => Effect.Effect<A, E>,
       ) => {
         const check = SubscriptionRef.get(states).pipe(
           Effect.flatMap((state) => heldAttachment(state, request.lease)),
-          Effect.tap(({ attachment }) => currentGeneration(attachment, request.attachmentGeneration))
+          Effect.tap(({ attachment }) => currentGeneration(attachment, request.attachmentGeneration)),
         )
 
         return withLeaseActivity(
@@ -913,11 +914,11 @@ export class DebugAuthority extends Context.Service<
           check.pipe(
             Effect.andThen(
               commands.withPermitsIfAvailable(1)(
-                check.pipe(Effect.flatMap(({ attachment, lease }) => run(attachment, lease)))
-              )
+                check.pipe(Effect.flatMap(({ attachment, lease }) => run(attachment, lease))),
+              ),
             ),
-            Effect.flatMap((outcome) => Effect.fromOption(outcome, () => new CommandBusy()))
-          )
+            Effect.flatMap((outcome) => Effect.fromOption(outcome, () => new CommandBusy())),
+          ),
         )
       }
 
@@ -935,7 +936,7 @@ export class DebugAuthority extends Context.Service<
             lastSeen,
             inFlight: 0,
             streamBound: false,
-            initialBindingDeadline
+            initialBindingDeadline,
           }
 
           if (consumer.kind === "agent" && !state.agentControl) {
@@ -948,20 +949,20 @@ export class DebugAuthority extends Context.Service<
                 Result.succeed(acquired),
                 changed(
                   { ...state, control: Control.Leased({ lease: acquired }), leases: acquired.generation },
-                  DebuggerChange.cases.LeaseAcquired.make({ holder: consumer })
-                )
+                  DebuggerChange.cases.LeaseAcquired.make({ holder: consumer }),
+                ),
               ] as const,
             Leased: ({ lease: held }) => [Result.fail(leaseHeld(state, Option.none(), held)), state] as const,
             Attaching: ({ lease: held }) => [Result.fail(leaseHeld(state, Option.none(), held)), state] as const,
             Attached: ({ lease: held }) => [Result.fail(leaseHeld(state, Option.none(), held)), state] as const,
-            Detaching: () => [Result.fail(new CommandBusy()), state] as const
+            Detaching: () => [Result.fail(new CommandBusy()), state] as const,
           })
         }).pipe(Effect.tap(watchAdmitted), Effect.uninterruptible)
 
         return {
           lease: lease.token,
           leaseGeneration: Option.some(lease.generation),
-          authorityId: Option.some(authorityId)
+          authorityId: Option.some(authorityId),
         } satisfies Leased
       })
 
@@ -975,10 +976,10 @@ export class DebugAuthority extends Context.Service<
               holds(lease, token)
                 ? ([
                     Result.succeed(undefined),
-                    { ...state, control: withLease(state.control, (held) => ({ ...held, lastSeen })) }
+                    { ...state, control: withLease(state.control, (held) => ({ ...held, lastSeen })) },
                   ] as const)
-                : ([Result.fail(leaseHeld(state, token, lease)), state] as const)
-          })
+                : ([Result.fail(leaseHeld(state, token, lease)), state] as const),
+          }),
         )
       })
 
@@ -991,7 +992,7 @@ export class DebugAuthority extends Context.Service<
           Leased: ({ lease }) => (holds(lease, token) ? Effect.void : Effect.fail(leaseHeld(state, token, lease))),
           Attached: ({ lease }) => (holds(lease, token) ? Effect.void : Effect.fail(leaseHeld(state, token, lease))),
           Free: () => Effect.fail(new LeaseNotHeld({ lease: endOf(state, token) })),
-          Detaching: () => Effect.fail(new LeaseNotHeld({ lease: endOf(state, token) }))
+          Detaching: () => Effect.fail(new LeaseNotHeld({ lease: endOf(state, token) })),
         })
 
         yield* endLease((lease) => holds(lease, token), DetachReason.cases.HolderReleased.make({}))
@@ -1002,8 +1003,8 @@ export class DebugAuthority extends Context.Service<
           .attach(url)
           .pipe(
             Effect.flatMap((session) =>
-              reconcile(session).pipe(Effect.map((foundPauseOnDefects) => ({ session, foundPauseOnDefects })))
-            )
+              reconcile(session).pipe(Effect.map((foundPauseOnDefects) => ({ session, foundPauseOnDefects }))),
+            ),
           )
 
       const attachFailed = (token: LeaseToken) =>
@@ -1025,10 +1026,10 @@ export class DebugAuthority extends Context.Service<
                     {
                       ...state,
                       control: Control.Free(),
-                      ended: remembered(state, token, { holder: lease.consumer, reason, at })
+                      ended: remembered(state, token, { holder: lease.consumer, reason, at }),
                     },
-                    DebuggerChange.cases.LeaseEnded.make({ holder: lease.consumer, reason })
-                  )
+                    DebuggerChange.cases.LeaseEnded.make({ holder: lease.consumer, reason }),
+                  ),
                 ] as const
               }
 
@@ -1038,11 +1039,11 @@ export class DebugAuthority extends Context.Service<
                 undefined,
                 changed(
                   { ...state, control: keeps ? Control.Leased({ lease }) : Control.Free() },
-                  DebuggerChange.cases.AttachFailed.make({ holder: lease.consumer })
-                )
+                  DebuggerChange.cases.AttachFailed.make({ holder: lease.consumer }),
+                ),
               ] as const
-            })
-          )
+            }),
+          ),
         )
 
       const beforeInitialExpiry = (lease: Lease) =>
@@ -1054,9 +1055,9 @@ export class DebugAuthority extends Context.Service<
               Effect.flatMap(({ control }) =>
                 Option.exists(leaseOf(control), (held) => held.token === lease.token && !held.streamBound)
                   ? Effect.interrupt
-                  : Effect.never
-              )
-            )
+                  : Effect.never,
+              ),
+            ),
         })
 
       const attached = (session: DebugSession, scope: Scope.Closeable, foundPauseOnDefects: boolean) =>
@@ -1079,21 +1080,21 @@ export class DebugAuthority extends Context.Service<
                 session,
                 scope,
                 pauseOnDefects: false,
-                pause: Option.none()
+                pause: Option.none(),
               }
 
               return [
                 Option.some(Result.succeed(attachment)),
                 changed(
                   { ...state, control: Control.Attached({ lease, attachment }), attachments: state.attachments + 1 },
-                  DebuggerChange.cases.Attached.make({ holder: lease.consumer, foundPauseOnDefects })
-                )
+                  DebuggerChange.cases.Attached.make({ holder: lease.consumer, foundPauseOnDefects }),
+                ),
               ]
-            })
+            }),
           ),
           Effect.flatMap((result) =>
-            Option.match(result, { onNone: () => Effect.interrupt, onSome: Effect.fromResult })
-          )
+            Option.match(result, { onNone: () => Effect.interrupt, onSome: Effect.fromResult }),
+          ),
         )
 
       const attachHolding = Effect.fnUntraced(function* (request: AttachRequest, admitted: Omit<Lease, "generation">) {
@@ -1110,11 +1111,11 @@ export class DebugAuthority extends Context.Service<
           Effect.gen(function* () {
             yield* Option.match(started.previous, {
               onNone: () => Effect.void,
-              onSome: (previous) => Scope.close(previous.scope, Exit.void)
+              onSome: (previous) => Scope.close(previous.scope, Exit.void),
             })
 
             const { session, foundPauseOnDefects } = yield* Effect.interruptible(
-              Effect.raceFirst(connect(request.url), beforeInitialExpiry(started.lease))
+              Effect.raceFirst(connect(request.url), beforeInitialExpiry(started.lease)),
             )
 
             const attachment = yield* attached(session, scope, foundPauseOnDefects)
@@ -1126,10 +1127,10 @@ export class DebugAuthority extends Context.Service<
             Effect.onError(() =>
               Scope.close(scope, Exit.void).pipe(
                 Effect.andThen(current.detach),
-                Effect.andThen(attachFailed(started.lease.token))
-              )
-            )
-          )
+                Effect.andThen(attachFailed(started.lease.token)),
+              ),
+            ),
+          ),
         )
 
         return {
@@ -1138,7 +1139,7 @@ export class DebugAuthority extends Context.Service<
           authorityId: Option.some(authorityId),
           attachmentGeneration: opened.attachment.generation,
           dialect: opened.session.dialect,
-          foundPauseOnDefects: opened.foundPauseOnDefects
+          foundPauseOnDefects: opened.foundPauseOnDefects,
         } satisfies Attached
       }, Effect.uninterruptible)
 
@@ -1155,11 +1156,11 @@ export class DebugAuthority extends Context.Service<
           lastSeen,
           inFlight: 0,
           streamBound: false,
-          initialBindingDeadline
+          initialBindingDeadline,
         }
 
         yield* SubscriptionRef.get(states).pipe(
-          Effect.flatMap((state) => Effect.fromResult(startAttaching(state, request, admitted)[0]))
+          Effect.flatMap((state) => Effect.fromResult(startAttaching(state, request, admitted)[0])),
         )
 
         const outcome = yield* commands.withPermitsIfAvailable(1)(attachHolding(request, admitted))
@@ -1177,10 +1178,10 @@ export class DebugAuthority extends Context.Service<
             Effect.andThen(
               detachClaimed(
                 claimEnd((lease) => holds(lease, token), DetachReason.cases.HolderReleased.make({})),
-                detached
-              )
-            )
-          )
+                detached,
+              ),
+            ),
+          ),
         )
 
         return yield* Effect.fromOption(outcome, () => new CommandBusy())
@@ -1188,13 +1189,13 @@ export class DebugAuthority extends Context.Service<
 
       const pause = Effect.fn("DebugAuthority.pause")(function* (request: CommandRequest) {
         return yield* command(request, ({ session }) =>
-          session.pause.pipe(Effect.catchReason("InspectorError", "InspectorTimedOut", outcomeUnknown("pause")))
+          session.pause.pipe(Effect.catchReason("InspectorError", "InspectorTimedOut", outcomeUnknown("pause"))),
         )
       })
 
       const resume = Effect.fn("DebugAuthority.resume")(function* (request: CommandRequest) {
         return yield* command(request, ({ session }) =>
-          session.resume.pipe(Effect.catchReason("InspectorError", "InspectorTimedOut", outcomeUnknown("resume")))
+          session.resume.pipe(Effect.catchReason("InspectorError", "InspectorTimedOut", outcomeUnknown("resume"))),
         )
       })
 
@@ -1206,15 +1207,15 @@ export class DebugAuthority extends Context.Service<
             Effect.andThen(
               attachment.session
                 .interruptFiber(request.fiberId)
-                .pipe(Effect.ensuring(recaptureFibers(attachment, request.pauseGeneration)))
+                .pipe(Effect.ensuring(recaptureFibers(attachment, request.pauseGeneration))),
             ),
-            Effect.catchReason("InspectorError", "InspectorTimedOut", outcomeUnknown("interrupt"))
-          )
+            Effect.catchReason("InspectorError", "InspectorTimedOut", outcomeUnknown("interrupt")),
+          ),
         )
       })
 
       const setPauseOnDefects = Effect.fn("DebugAuthority.setPauseOnDefects")(function* (
-        request: PauseOnDefectsRequest
+        request: PauseOnDefectsRequest,
       ) {
         yield* Effect.annotateCurrentSpan({ "debugger.enabled": request.enabled })
 
@@ -1232,21 +1233,21 @@ export class DebugAuthority extends Context.Service<
                         undefined,
                         changed(
                           { ...state, control },
-                          DebuggerChange.cases.PauseOnDefectsSet.make({ holder: lease.consumer, enabled })
-                        )
-                      ] as const
-                  }
-                )
-              )
+                          DebuggerChange.cases.PauseOnDefectsSet.make({ holder: lease.consumer, enabled }),
+                        ),
+                      ] as const,
+                  },
+                ),
+              ),
             ),
-            Effect.uninterruptible
-          )
+            Effect.uninterruptible,
+          ),
         )
       })
 
       const setAgentControl = Effect.fn("DebugAuthority.setAgentControl")(function* ({
         enabled,
-        by
+        by,
       }: {
         readonly enabled: boolean
         readonly by: Consumer
@@ -1260,9 +1261,9 @@ export class DebugAuthority extends Context.Service<
                 undefined,
                 changed(
                   { ...state, agentControl: enabled, agentControlSetBy: Option.some(by) },
-                  DebuggerChange.cases.AgentControlSet.make({ by, enabled })
-                )
-              ]
+                  DebuggerChange.cases.AgentControlSet.make({ by, enabled }),
+                ),
+              ],
         )
 
         const revoked = enabled
@@ -1275,25 +1276,25 @@ export class DebugAuthority extends Context.Service<
       const detachedDuringRead = (
         generation: AttachmentGeneration,
         token: Option.Option<LeaseToken>,
-        disconnected: InspectorError
+        disconnected: InspectorError,
       ) =>
         SubscriptionRef.changes(states).pipe(
           Stream.filter(
-            ({ control }) => !(Control.$is("Attached")(control) && control.attachment.generation === generation)
+            ({ control }) => !(Control.$is("Attached")(control) && control.attachment.generation === generation),
           ),
           Stream.runHead,
           Effect.timeoutOption(detachGrace),
           Effect.flatMap((left): Effect.Effect<never, InspectorError | NotAttached> =>
             Option.match(Option.flatten(left), {
               onNone: () => Effect.fail(disconnected),
-              onSome: (state) => Effect.fail(new NotAttached({ lease: endOf(state, token) }))
-            })
-          )
+              onSome: (state) => Effect.fail(new NotAttached({ lease: endOf(state, token) })),
+            }),
+          ),
         )
 
       const captured = <A>(
         name: string,
-        piece: (capture: Capture) => Deferred.Deferred<A, DebuggerError>
+        piece: (capture: Capture) => Deferred.Deferred<A, DebuggerError>,
       ): CapturedRead<A> =>
         Effect.fn(`DebugAuthority.${name}`)(function* (token: Option.Option<LeaseToken>) {
           return yield* withLeaseActivity(
@@ -1303,16 +1304,16 @@ export class DebugAuthority extends Context.Service<
               Effect.flatMap((pausedState) =>
                 Deferred.await(piece(pausedState.pause.capture)).pipe(
                   Effect.catchReason("InspectorError", "InspectorDisconnected", (_, disconnected) =>
-                    detachedDuringRead(pausedState.attachment.generation, token, disconnected)
+                    detachedDuringRead(pausedState.attachment.generation, token, disconnected),
                   ),
                   Effect.map((value) => ({
                     attachmentGeneration: pausedState.attachment.generation,
                     pauseGeneration: pausedState.pause.generation,
-                    value
-                  }))
-                )
-              )
-            )
+                    value,
+                  })),
+                ),
+              ),
+            ),
           )
         })
 
@@ -1327,18 +1328,18 @@ export class DebugAuthority extends Context.Service<
               pausedAt(attachment, request.pauseGeneration).pipe(
                 Effect.andThen(attachment.session.children(request.objectId)),
                 Effect.catchReason("InspectorError", "InspectorDisconnected", (_, disconnected) =>
-                  detachedDuringRead(attachment.generation, request.lease, disconnected)
-                )
-              )
-            )
-          )
+                  detachedDuringRead(attachment.generation, request.lease, disconnected),
+                ),
+              ),
+            ),
+          ),
         )
       })
 
       yield* Effect.addFinalizer(() =>
         claimEnd(() => true, DetachReason.cases.SessionClosed.make({})).pipe(
-          Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: detached }))
-        )
+          Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: detached })),
+        ),
       )
 
       return DebugAuthority.of({
@@ -1346,13 +1347,13 @@ export class DebugAuthority extends Context.Service<
           Stream.changesWith((left, right) => left.revision === right.revision),
           Stream.map((state) => ({
             revision: ProjectionRevision.make(state.revision),
-            value: { status: statusOf(authorityId, state), change: state.change }
-          }))
+            value: { status: statusOf(authorityId, state), change: state.change },
+          })),
         ),
         status: SubscriptionRef.get(states).pipe(Effect.map((state) => statusOf(authorityId, state))),
         changes: SubscriptionRef.changes(states).pipe(
           Stream.changesWith((left, right) => left.revision === right.revision),
-          Stream.map((state) => ({ status: statusOf(authorityId, state), change: state.change }))
+          Stream.map((state) => ({ status: statusOf(authorityId, state), change: state.change })),
         ),
         acquire,
         renew,
@@ -1370,12 +1371,12 @@ export class DebugAuthority extends Context.Service<
         spanStack: captured("spanStack", (capture) => capture.spanStack),
         fibers: captured("fibers", (capture) => capture.fibers),
         reveal: captured("reveal", (capture) => capture.reveal),
-        children
+        children,
       })
-    })
+    }),
   )
 
   static readonly layer = DebugAuthority.layerWithoutDependencies.pipe(
-    Layer.provide([CurrentSession.layer, BunCrypto.layer])
+    Layer.provide([CurrentSession.layer, BunCrypto.layer]),
   )
 }

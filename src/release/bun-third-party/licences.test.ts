@@ -1,7 +1,7 @@
-import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, Effect, FileSystem, Option, Path, Record } from "effect"
 
+import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
 import { UnknownLicence } from "./error.ts"
@@ -19,7 +19,7 @@ const planted = Effect.fnUntraced(function* (files: Record.ReadonlyRecord<string
   yield* Effect.forEach(Record.toEntries(files), ([file, text]) =>
     fs
       .makeDirectory(path.dirname(path.join(directory, file)), { recursive: true })
-      .pipe(Effect.andThen(fs.writeFileString(path.join(directory, file), text)))
+      .pipe(Effect.andThen(fs.writeFileString(path.join(directory, file), text))),
   )
 
   const scanned = yield* scanTree("planted", "planted", directory, "files")
@@ -27,8 +27,8 @@ const planted = Effect.fnUntraced(function* (files: Record.ReadonlyRecord<string
   const census = licenceCensus(
     Array.map(scanned.licences, (licence) => ({
       where: `planted:${licence.path}`,
-      expression: licence.expression
-    }))
+      expression: licence.expression,
+    })),
   )
 
   return { hits: scanned.hits, licences: scanned.licences, census }
@@ -52,45 +52,45 @@ describe("Bun runtime licence identifiers", () => {
             "MIT/Apache-2.0",
             "Apache-2.0 / MIT",
             "mit or apache-2.0 with llvm-exception",
-            "<!-- MIT -->".slice(5)
+            "<!-- MIT -->".slice(5),
           ],
-          (expression) => Option.getOrNull(licenceIds(expression))
-        )
+          (expression) => Option.getOrNull(licenceIds(expression)),
+        ),
       ).toEqual([
         [{ id: "MIT", exception: false }],
         [{ id: "MIT", exception: false }],
         [
           { id: "GPL-2.0+", exception: false },
-          { id: "BSD-3-Clause", exception: false }
+          { id: "BSD-3-Clause", exception: false },
         ],
         [
           { id: "BSD-2-Clause", exception: false },
-          { id: "libpng-2.0", exception: false }
+          { id: "libpng-2.0", exception: false },
         ],
         [
           { id: "GPL-3.0-or-later", exception: false },
-          { id: "Autoconf-exception-3.0", exception: true }
+          { id: "Autoconf-exception-3.0", exception: true },
         ],
         [
           { id: "Apache-2.0", exception: false },
-          { id: "MIT", exception: false }
+          { id: "MIT", exception: false },
         ],
         [
           { id: "MIT", exception: false },
-          { id: "Apache-2.0", exception: false }
+          { id: "Apache-2.0", exception: false },
         ],
         [
           { id: "Apache-2.0", exception: false },
-          { id: "MIT", exception: false }
+          { id: "MIT", exception: false },
         ],
         [
           { id: "mit", exception: false },
           { id: "apache-2.0", exception: false },
-          { id: "llvm-exception", exception: true }
+          { id: "llvm-exception", exception: true },
         ],
-        [{ id: "MIT", exception: false }]
+        [{ id: "MIT", exception: false }],
       ])
-    })
+    }),
   )
 
   it.effect("read nothing from a statement that is not wholly an SPDX expression", () =>
@@ -108,12 +108,12 @@ describe("Bun runtime licence identifiers", () => {
             "MIT AND",
             "MIT WITH",
             "MIT */ GPL-2.0",
-            ""
+            "",
           ],
-          (expression) => Option.getOrNull(licenceIds(expression))
-        )
+          (expression) => Option.getOrNull(licenceIds(expression)),
+        ),
       ).toEqual([null, null, null, null, null, null, null, null, null, null, null])
-    })
+    }),
   )
 
   it.effect("classify an identifier by its copyleft family, the permissive allowlist or the exception allowlist", () =>
@@ -129,10 +129,10 @@ describe("Bun runtime licence identifiers", () => {
             { id: "GCC-exception-3.1", exception: false },
             { id: "MIT", exception: true },
             { id: "Elastic-2.0", exception: false },
-            { id: "LicenseRef-Proprietary", exception: false }
+            { id: "LicenseRef-Proprietary", exception: false },
           ],
-          (token) => Option.getOrNull(classifyLicence(token))
-        )
+          (token) => Option.getOrNull(classifyLicence(token)),
+        ),
       ).toEqual([
         { id: "APSL-2.0", kind: "copyleft", family: "APSL" },
         { id: "AGPL-3.0-only", kind: "copyleft", family: "AGPL" },
@@ -142,9 +142,9 @@ describe("Bun runtime licence identifiers", () => {
         null,
         null,
         null,
-        null
+        null,
       ])
-    })
+    }),
   )
 
   it.live("accept the permissive licences a tree states and turn a copyleft one into a match", () =>
@@ -156,7 +156,7 @@ describe("Bun runtime licence identifiers", () => {
         "isc.js": "// SPDX-License-Identifier: ISC\n",
         "zlib.h": "/* SPDX-License-Identifier: Zlib */\n",
         "dnsinfo.h": "/* SPDX-License-Identifier: APSL-2.0 */\n",
-        ".reuse/dep5": dep5("MIT")
+        ".reuse/dep5": dep5("MIT"),
       })
 
       expect(hits).toEqual([{ path: "dnsinfo.h", family: "APSL", versions: ["2.0"] }])
@@ -169,9 +169,9 @@ describe("Bun runtime licence identifiers", () => {
         { id: "ISC", kind: "permissive" },
         { id: "LLVM-exception", kind: "exception" },
         { id: "MIT", kind: "permissive" },
-        { id: "Zlib", kind: "permissive" }
+        { id: "Zlib", kind: "permissive" },
       ])
-    })
+    }),
   )
 
   it.live("stop on an identifier that neither allowlist nor any copyleft family knows", () =>
@@ -180,7 +180,7 @@ describe("Bun runtime licence identifiers", () => {
         "mit.c": "/* SPDX-License-Identifier: MIT */\n",
         "server.java": "// SPDX-License-Identifier: Elastic-2.0\n",
         "gpl.c": "// SPDX-License-Identifier: <GPL-2.0-only>\n",
-        ".reuse/dep5": dep5("LicenseRef-Proprietary")
+        ".reuse/dep5": dep5("LicenseRef-Proprietary"),
       })
 
       expect(hits).toEqual([{ path: "gpl.c", family: "GPL", versions: ["2.0"] }])
@@ -190,11 +190,11 @@ describe("Bun runtime licence identifiers", () => {
           identifiers: [
             "planted:.reuse/dep5 LicenseRef-Proprietary",
             'planted:gpl.c "<GPL-2.0-only>"',
-            "planted:server.java Elastic-2.0"
-          ]
-        })
+            "planted:server.java Elastic-2.0",
+          ],
+        }),
       )
-    })
+    }),
   )
 
   it.live("match and stop on a tag that names a copyleft licence after a separator no SPDX expression holds", () =>
@@ -204,7 +204,7 @@ describe("Bun runtime licence identifiers", () => {
         "semicolon.c": "// SPDX-License-Identifier: MIT; GPL-3.0\n",
         "ampersand.c": "// SPDX-License-Identifier: MIT & GPL-2.0\n",
         "pipe.c": "// SPDX-License-Identifier: MIT|GPL-2.0\n",
-        "bracket.c": "// SPDX-License-Identifier: BSD-3-Clause OR [GPL-2.0]\n"
+        "bracket.c": "// SPDX-License-Identifier: BSD-3-Clause OR [GPL-2.0]\n",
       })
 
       expect(hits).toEqual([
@@ -212,7 +212,7 @@ describe("Bun runtime licence identifiers", () => {
         { path: "bracket.c", family: "GPL", versions: ["2.0"] },
         { path: "comma.c", family: "GPL", versions: ["2.0"] },
         { path: "pipe.c", family: "GPL", versions: ["2.0"] },
-        { path: "semicolon.c", family: "GPL", versions: ["3.0"] }
+        { path: "semicolon.c", family: "GPL", versions: ["3.0"] },
       ])
 
       expect(yield* Effect.flip(census)).toEqual(
@@ -222,11 +222,11 @@ describe("Bun runtime licence identifiers", () => {
             'planted:bracket.c "BSD-3-Clause OR [GPL-2.0]"',
             'planted:comma.c "MIT, GPL-2.0-only"',
             'planted:pipe.c "MIT|GPL-2.0"',
-            'planted:semicolon.c "MIT; GPL-3.0"'
-          ]
-        })
+            'planted:semicolon.c "MIT; GPL-3.0"',
+          ],
+        }),
       )
-    })
+    }),
   )
 
   it.effect("stop on package metadata whose licence names no identifier", () =>
@@ -235,11 +235,11 @@ describe("Bun runtime licence identifiers", () => {
         yield* Effect.flip(
           licenceCensus([
             { where: "third-party.json crate example 1.0.0", expression: "" },
-            { where: "sources.json example", expression: "MIT" }
-          ])
-        )
+            { where: "sources.json example", expression: "MIT" },
+          ]),
+        ),
       ).toEqual(new UnknownLicence({ identifiers: ['third-party.json crate example 1.0.0 ""'] }))
-    })
+    }),
   )
 
   it.live("read back every spelling of an SPDX tag the scan matches", () =>
@@ -251,8 +251,8 @@ describe("Bun runtime licence identifiers", () => {
           "SPDX-License-Identifier:Zlib",
           "SPDX-License-Identifier :BSD-2-Clause",
           "spdx-license-identifier: Unlicense",
-          ""
-        ].join("\n")
+          "",
+        ].join("\n"),
       })
 
       expect(licences).toEqual([
@@ -260,8 +260,8 @@ describe("Bun runtime licence identifiers", () => {
         { path: "tags.txt", expression: "ISC" },
         { path: "tags.txt", expression: "Zlib" },
         { path: "tags.txt", expression: "BSD-2-Clause" },
-        { path: "tags.txt", expression: "Unlicense" }
+        { path: "tags.txt", expression: "Unlicense" },
       ])
-    })
+    }),
   )
 })

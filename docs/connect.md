@@ -6,9 +6,10 @@
 3. Start your app with the DevTools layer:
 
 ```ts
-import { BunRuntime } from "@effect/platform-bun"
 import { Effect } from "effect"
 import { DevTools } from "effect/devtools"
+
+import { BunRuntime } from "@effect/platform-bun"
 
 program.pipe(Effect.provide(DevTools.layer("ws://localhost:34437?name=my-app")), BunRuntime.runMain)
 ```

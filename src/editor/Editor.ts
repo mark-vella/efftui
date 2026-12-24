@@ -1,13 +1,14 @@
-import { BunChildProcessSpawner, BunFileSystem, BunPath } from "@effect/platform-bun"
 import { Array, Config, Context, Data, Effect, Layer, Option, pipe, Record, String } from "effect"
 import type { PlatformError } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
+import { BunChildProcessSpawner, BunFileSystem, BunPath } from "@effect/platform-bun"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
-import { EditorFailed, NoEditor } from "./error.ts"
+
 import { locationLabel } from "./SourceLocation.ts"
 import type { SourceLocation } from "./SourceLocation.ts"
+import { EditorFailed, NoEditor } from "./error.ts"
 
 type Command = Array.NonEmptyReadonlyArray<string>
 
@@ -25,7 +26,7 @@ const filledIn = (location: SourceLocation) => (word: string) =>
     word,
     String.replaceAll("{file}", location.path),
     String.replaceAll("{line}", `${location.line}`),
-    String.replaceAll("{column}", `${location.column}`)
+    String.replaceAll("{column}", `${location.column}`),
   )
 
 const nonEmpty = (words: ReadonlyArray<string>): Option.Option<Command> =>
@@ -73,7 +74,7 @@ const knownEditors: Record.ReadonlyRecord<string, EditorLaunch> = {
   codium: detached(goingTo),
   cursor: detached(goingTo),
   zed: detached(atPosition),
-  subl: detached(atPosition)
+  subl: detached(atPosition),
 }
 
 const unknownEditor = inTerminal(fileOnly)
@@ -122,7 +123,7 @@ export class Editor extends Context.Service<
         const fromEnvironment = Option.map(environmentEditor, environmentLaunch(location))
 
         return yield* Effect.fromOption(Option.orElse(configured, () => fromEnvironment)).pipe(
-          Effect.mapError(() => new NoEditor())
+          Effect.mapError(() => new NoEditor()),
         )
       })
 
@@ -131,13 +132,13 @@ export class Editor extends Context.Service<
           const [program, ...args] = command
 
           const handle = yield* spawner.spawn(
-            ChildProcess.make(program, args, { detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore" })
+            ChildProcess.make(program, args, { detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore" }),
           )
 
           yield* Effect.asVoid(handle.unref)
         },
         Effect.scoped,
-        (effect, command) => Effect.mapError(effect, launchFailed(command))
+        (effect, command) => Effect.mapError(effect, launchFailed(command)),
       )
 
       const runInTerminal = Effect.fnUntraced(function* (command: Command) {
@@ -150,9 +151,9 @@ export class Editor extends Context.Service<
                 detached: false,
                 stdin: "inherit",
                 stdout: "inherit",
-                stderr: "inherit"
-              })
-            )
+                stderr: "inherit",
+              }),
+            ),
           )
           .pipe(Effect.mapError(launchFailed(command)))
 
@@ -160,7 +161,7 @@ export class Editor extends Context.Service<
           return yield* new EditorFailed({
             command: commandText(command),
             reason: `exited with code ${exitCode}`,
-            cause: exitCode
+            cause: exitCode,
           })
         }
       })
@@ -170,13 +171,13 @@ export class Editor extends Context.Service<
 
         yield* Launch.$match(launch, {
           Detached: ({ command }) => startDetached(command),
-          InTerminal: ({ command }) => runInTerminal(command)
+          InTerminal: ({ command }) => runInTerminal(command),
         })
 
         return Array.headNonEmpty(launch.command)
       })
 
       return Editor.of({ open })
-    })
+    }),
   ).pipe(Layer.provide(BunChildProcessSpawner.layer.pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))))
 }

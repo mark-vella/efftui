@@ -18,7 +18,7 @@ const configFile = Effect.gen(function* () {
 
   const configHome = yield* Config.String("XDG_CONFIG_HOME").pipe(
     Config.orElse(() => Config.String("HOME").pipe(Config.map((home) => path.join(home, ".config")))),
-    Config.option
+    Config.option,
   )
 
   return Option.map(configHome, (home) => path.join(home, "efftui", "config.json"))
@@ -27,22 +27,22 @@ const configFile = Effect.gen(function* () {
 const settingsIn = Effect.fn("ConfigFile.settingsIn")(function* <Settings>(
   file: string,
   schema: Schema.ConstraintDecoder<Settings>,
-  defaults: Settings
+  defaults: Settings,
 ): Effect.fn.Return<Settings, ConfigFileIgnored, FileSystem.FileSystem> {
   const fs = yield* FileSystem.FileSystem
 
   const contents = yield* fs.readFileString(file).pipe(
     Effect.asSome,
     Effect.catchIf(isNotFound, () => Effect.succeedNone),
-    Effect.mapError(ignored(file))
+    Effect.mapError(ignored(file)),
   )
 
   return yield* Option.match(contents, {
     onNone: () => Effect.succeed(defaults),
     onSome: (json) =>
       Schema.decodeEffect(Schema.fromJsonString(schema), { onExcessProperty: "error" })(json).pipe(
-        Effect.mapError(ignored(file))
-      )
+        Effect.mapError(ignored(file)),
+      ),
   })
 })
 
@@ -55,15 +55,15 @@ const settingsIn = Effect.fn("ConfigFile.settingsIn")(function* <Settings>(
  */
 export const readConfigFile = Effect.fnUntraced(function* <Settings>(
   schema: Schema.ConstraintDecoder<Settings>,
-  defaults: Settings
+  defaults: Settings,
 ): Effect.fn.Return<Configured<Settings>, never, FileSystem.FileSystem | Path.Path> {
   const location = yield* configFile
 
   const read = yield* Effect.result(
     Option.match(location, {
       onNone: () => Effect.succeed(defaults),
-      onSome: (file) => settingsIn(file, schema, defaults)
-    })
+      onSome: (file) => settingsIn(file, schema, defaults),
+    }),
   )
 
   if (Result.isSuccess(read)) {

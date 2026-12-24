@@ -27,8 +27,8 @@ const manifestJson = (manifest: ReturnType<typeof platformManifest> | ReturnType
 
 export const currentHost = Effect.suspend(() =>
   Effect.fromOption(hostTarget(process.platform, process.arch)).pipe(
-    Effect.mapError(() => new UnsupportedHost({ platform: process.platform, arch: process.arch }))
-  )
+    Effect.mapError(() => new UnsupportedHost({ platform: process.platform, arch: process.arch })),
+  ),
 )
 
 const expectPacked = (
@@ -36,18 +36,18 @@ const expectPacked = (
     readonly filename: string
     readonly files: ReadonlyArray<{ readonly path: string; readonly mode: number }>
   },
-  expected: { readonly filename: string; readonly executable: Option.Option<string> }
+  expected: { readonly filename: string; readonly executable: Option.Option<string> },
 ) => {
   const mode = Option.flatMap(expected.executable, (file) =>
     Option.map(
       Array.findFirst(packed.files, (entry) => entry.path === file),
-      (entry) => entry.mode
-    )
+      (entry) => entry.mode,
+    ),
   )
 
   if (packed.filename !== expected.filename) {
     return Effect.fail(
-      new CommandFailed({ command: "npm pack", detail: `wrote ${packed.filename}, expected ${expected.filename}` })
+      new CommandFailed({ command: "npm pack", detail: `wrote ${packed.filename}, expected ${expected.filename}` }),
     )
   }
 
@@ -55,8 +55,8 @@ const expectPacked = (
     return Effect.fail(
       new CommandFailed({
         command: "npm pack",
-        detail: `${expected.executable.value} in ${packed.filename} is not mode 755`
-      })
+        detail: `${expected.executable.value} in ${packed.filename} is not mode 755`,
+      }),
     )
   }
 
@@ -72,7 +72,7 @@ const filesUnder = Effect.fnUntraced(function* (directory: string) {
     .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed<ReadonlyArray<string>>([])))
 
   const files = yield* Effect.filter(entries, (entry) =>
-    Effect.map(fs.stat(path.join(directory, entry)), (info) => info.type === "File")
+    Effect.map(fs.stat(path.join(directory, entry)), (info) => info.type === "File"),
   )
 
   return Array.sort(files, Order.String)
@@ -81,7 +81,7 @@ const filesUnder = Effect.fnUntraced(function* (directory: string) {
 const expectContents = Effect.fnUntraced(function* (
   archive: string,
   prefix: string,
-  expected: ReadonlyArray<{ entry: string; bytes: Uint8Array }>
+  expected: ReadonlyArray<{ entry: string; bytes: Uint8Array }>,
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -96,14 +96,14 @@ const expectContents = Effect.fnUntraced(function* (
 
       const actual = yield* fs.readFile(file).pipe(
         Effect.asSome,
-        Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone)
+        Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
       )
 
       if (!Option.exists(actual, (content) => Equal.equals(content, bytes))) {
         return yield* new StagedContentMismatch({ artifact: path.basename(archive), entry })
       }
     }),
-    { discard: true }
+    { discard: true },
   )
 }, Effect.scoped)
 
@@ -131,11 +131,11 @@ export const stage = Effect.fn("Release.stage")(function* (input: {
   const licenses = yield* filesUnder(layout.bunLicenses)
 
   yield* Effect.forEach([platformDirectory, launcherDirectory], (directory) =>
-    fs.remove(directory, { recursive: true, force: true })
+    fs.remove(directory, { recursive: true, force: true }),
   )
 
   yield* Effect.forEach([path.dirname(platformBinary), path.dirname(launcherScript), layout.artifacts], (directory) =>
-    fs.makeDirectory(directory, { recursive: true })
+    fs.makeDirectory(directory, { recursive: true }),
   )
 
   yield* fs.copyFile(input.binary, platformBinary)
@@ -163,11 +163,11 @@ export const stage = Effect.fn("Release.stage")(function* (input: {
         `--metafile=${layout.launcherMetafile}`,
         "--outfile",
         launcherScript,
-        layout.launcherSource
+        layout.launcherSource,
       ],
-      { cwd: layout.root }
+      { cwd: layout.root },
     ),
-    "bun build (launcher)"
+    "bun build (launcher)",
   )
 
   const bundled = thirdPartyInputs(yield* readMetafile(layout.launcherMetafile))
@@ -184,7 +184,7 @@ export const stage = Effect.fn("Release.stage")(function* (input: {
 
   yield* expectPacked(platformPacked, {
     filename: path.basename(platformTarball),
-    executable: Option.some("bin/efftui")
+    executable: Option.some("bin/efftui"),
   })
 
   const launcherPacked = yield* pack(launcherDirectory, layout.artifacts)
@@ -204,9 +204,9 @@ export const stage = Effect.fn("Release.stage")(function* (input: {
       platformDirectory,
       "LICENSE",
       noticesFile,
-      ...(Array.isReadonlyArrayNonEmpty(licenses) ? ["licenses"] : [])
+      ...(Array.isReadonlyArrayNonEmpty(licenses) ? ["licenses"] : []),
     ]),
-    "tar"
+    "tar",
   )
 
   const expected = [
@@ -214,9 +214,9 @@ export const stage = Effect.fn("Release.stage")(function* (input: {
     ...(yield* Effect.forEach(licenses, (file) =>
       Effect.map(fs.readFile(path.join(layout.bunLicenses, file)), (bytes) => ({
         entry: path.join("licenses", "bun", file),
-        bytes
-      }))
-    ))
+        bytes,
+      })),
+    )),
   ]
 
   yield* expectContents(platformTarball, "package", expected)

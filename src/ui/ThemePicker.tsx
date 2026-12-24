@@ -1,12 +1,13 @@
-import { useAtomSet, useAtomSuspense, useAtomValue } from "@effect/atom-react"
-import { useTerminalDimensions } from "@opentui/react"
 import { Array, Number, Option } from "effect"
 
+import { useAtomSet, useAtomSuspense, useAtomValue } from "@effect/atom-react"
 import { scrollTopFor } from "@efftui/app/scroll.ts"
 import { themeEntriesAtom, themePickerAtom, themes } from "@efftui/theme/atoms.ts"
 import type { PickerView, ThemeEntry } from "@efftui/theme/picker.ts"
-import { frameTitle } from "./frame.ts"
+import { useTerminalDimensions } from "@opentui/react"
+
 import { SafeSpan, SafeText } from "./SafeText.tsx"
+import { frameTitle } from "./frame.ts"
 import { useTheme } from "./use-theme.ts"
 
 const frameRows = 4
@@ -16,7 +17,7 @@ const rowsAroundFrame = 3
 const ThemeRow = ({
   entry,
   highlighted,
-  chosen
+  chosen,
 }: {
   readonly entry: ThemeEntry
   readonly highlighted: boolean
@@ -49,7 +50,7 @@ const ThemeRows = ({ view, rows }: { readonly view: PickerView; readonly rows: n
           highlighted={Option.contains(view.cursor, top + index)}
           chosen={entry.id === view.selected}
         />
-      ))
+      )),
   })
 }
 
@@ -100,7 +101,7 @@ export const ThemePicker = () => {
         <box height={rows} flexDirection="column" overflow="hidden">
           {Option.match(picker, {
             onNone: () => null,
-            onSome: (view) => <ThemeRows view={view} rows={rows} />
+            onSome: (view) => <ThemeRows view={view} rows={rows} />,
           })}
         </box>
       </box>

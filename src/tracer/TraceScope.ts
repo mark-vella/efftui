@@ -3,7 +3,7 @@ import { Option, Schema } from "effect"
 /** `AllTraces` lays every root on one time axis, as the extension's Extended Tracer does. */
 export const TraceScope = Schema.TaggedUnion({
   AllTraces: {},
-  Trace: { rootId: Schema.String }
+  Trace: { rootId: Schema.String },
 })
 
 export type TraceScope = typeof TraceScope.Type

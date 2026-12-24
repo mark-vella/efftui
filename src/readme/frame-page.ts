@@ -1,6 +1,7 @@
+import { Array, Option, pipe, String } from "effect"
+
 import { TextAttributes } from "@opentui/core"
 import type { CapturedFrame, CapturedSpan, RGBA } from "@opentui/core"
-import { Array, Option, pipe, String } from "effect"
 
 /** `color` as `#rrggbb`, ignoring its alpha. */
 export const hexOf = (color: RGBA) =>
@@ -23,7 +24,7 @@ const spanHtml = (span: CapturedSpan) => {
     ...(has(span.attributes, TextAttributes.BOLD) ? ["font-weight:700"] : []),
     ...(has(span.attributes, TextAttributes.DIM) ? ["opacity:.6"] : []),
     ...(has(span.attributes, TextAttributes.ITALIC) ? ["font-style:italic"] : []),
-    ...(has(span.attributes, TextAttributes.UNDERLINE) ? ["text-decoration:underline"] : [])
+    ...(has(span.attributes, TextAttributes.UNDERLINE) ? ["text-decoration:underline"] : []),
   ]
 
   return `<span style="${style.join(";")}">${escapeHtml(span.text)}</span>`
@@ -35,8 +36,8 @@ export const frameBackground = (frame: CapturedFrame) =>
     Option.flatMap(Array.head(frame.lines), (line) => Array.head(line.spans)),
     {
       onNone: () => "#000000",
-      onSome: (span) => hexOf(span.bg)
-    }
+      onSome: (span) => hexOf(span.bg),
+    },
   )
 
 /** The frame's text, row by row. */
@@ -68,5 +69,5 @@ export type TimedFrame = { readonly png: string; readonly millis: number }
 export const concatList = (frames: Array.NonEmptyReadonlyArray<TimedFrame>) =>
   [
     ...Array.map(frames, ({ png, millis }) => `file '${png}'\nduration ${millis / 1000}`),
-    `file '${Array.lastNonEmpty(frames).png}'`
+    `file '${Array.lastNonEmpty(frames).png}'`,
   ].join("\n")

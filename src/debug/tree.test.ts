@@ -3,6 +3,7 @@ import { Array } from "effect"
 
 import { RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
 import type { Variable } from "@efftui/debugger/EffectDebugger.ts"
+
 import { variableNodes } from "./tree.ts"
 
 const variable = (name: string): Variable => ({ name, value: RemoteValue.Primitive({ display: `VALUE-${name}` }) })
@@ -30,7 +31,7 @@ describe("variable identity", () => {
       ["1:a/1:b", "VALUE-1:a/1:b"],
       ["a", "VALUE-a"],
       ["a", "VALUE-a"],
-      ["b", "VALUE-b"]
+      ["b", "VALUE-b"],
     ])
     expect(Array.dedupe(keys).length).toBe(36)
   })

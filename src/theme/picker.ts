@@ -1,7 +1,7 @@
 import { Array, Option, Order, Schema, String } from "effect"
 
-import { BuiltInThemeId, builtInThemes, ThemeId } from "./catalog.ts"
 import type { OmarchyCurrent } from "./OmarchyTheme.ts"
+import { BuiltInThemeId, builtInThemes, ThemeId } from "./catalog.ts"
 
 export const ThemeEntry = Schema.Struct({ id: ThemeId, title: Schema.String })
 
@@ -11,14 +11,14 @@ const byTitle = Order.mapInput(String.Order, (entry: ThemeEntry) => String.toLow
 
 const builtInEntries: ReadonlyArray<ThemeEntry> = Array.sort(
   Array.map(BuiltInThemeId.literals, (id) => ({ id, title: builtInThemes[id].title })),
-  byTitle
+  byTitle,
 )
 
 /** Every theme the picker lists: Omarchy's current theme first when there is one, then the built-ins by title. */
 export const themeEntries = (omarchy: Option.Option<OmarchyCurrent>): ReadonlyArray<ThemeEntry> =>
   Option.match(omarchy, {
     onNone: () => builtInEntries,
-    onSome: ({ title }) => Array.prepend(builtInEntries, { id: "omarchy", title: `Omarchy (${title})` })
+    onSome: ({ title }) => Array.prepend(builtInEntries, { id: "omarchy", title: `Omarchy (${title})` }),
   })
 
 /** An open picker: the filter typed so far and the highlighted theme, none when nothing matched the filter. */
@@ -64,7 +64,7 @@ export const moving =
 
     return Option.match(Array.get(rows, (from + offset + rows.length) % rows.length), {
       onNone: () => picking,
-      onSome: (entry) => ({ ...picking, highlighted: Option.some(entry.id) })
+      onSome: (entry) => ({ ...picking, highlighted: Option.some(entry.id) }),
     })
   }
 
@@ -72,7 +72,7 @@ export const moving =
 export const shownTheme = (selected: ThemeId, picking: Option.Option<Picking>): ThemeId =>
   Option.getOrElse(
     Option.flatMap(picking, (active) => active.highlighted),
-    () => selected
+    () => selected,
   )
 
 export type PickerView = {

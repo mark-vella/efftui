@@ -1,7 +1,7 @@
-import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, Duration, Effect, Path, Record } from "effect"
 
+import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
 const it = testEffect(BunServices.layer)
@@ -16,7 +16,7 @@ const staticImportGraph = Effect.fnUntraced(function* (entry: string) {
   const fromRoot = (module: string) => path.relative(root, path.resolve(module))
 
   const build = yield* Effect.promise(() =>
-    Bun.build({ entrypoints: [path.join(root, entry)], target: "bun", metafile: true, external: ["@opentui/*"] })
+    Bun.build({ entrypoints: [path.join(root, entry)], target: "bun", metafile: true, external: ["@opentui/*"] }),
   )
 
   const metafile = yield* Effect.fromNullishOr(build.metafile)
@@ -29,7 +29,7 @@ const staticImportGraph = Effect.fnUntraced(function* (entry: string) {
       }
 
       return [imported.external === true ? imported.path : fromRoot(imported.path)]
-    })
+    }),
   ])
 })
 
@@ -43,7 +43,7 @@ const serverModules = [
   "src/debugger/DebugAuthority.ts",
   "src/debugger/CurrentSession.ts",
   "src/debugger/EffectDebugger.ts",
-  "src/debugger/InspectorClient.ts"
+  "src/debugger/InspectorClient.ts",
 ]
 
 const reachesServer = (module: string) =>
@@ -83,7 +83,7 @@ describe("the headless import graph", () => {
     "src/cli/events/follow.ts",
     "src/cli/commands.ts",
     "src/cli/agent.ts",
-    "src/serve/serve.ts"
+    "src/serve/serve.ts",
   ]) {
     it.live(
       `${entry} reaches neither @opentui nor the TUI program except through a dynamic import`,
@@ -94,7 +94,7 @@ describe("the headless import graph", () => {
           expect(Record.has(graph, entry)).toBe(true)
           expect(leakChains(graph, entry, reachesTui)).toEqual([])
         }),
-      buildBudget
+      buildBudget,
     )
   }
 })
@@ -109,7 +109,7 @@ describe("the session API contract", () => {
         expect(Record.has(graph, "src/server/Api.ts")).toBe(true)
         expect(leakChains(graph, "src/server/Api.ts", reachesServer)).toEqual([])
       }),
-    buildBudget
+    buildBudget,
   )
 })
 
@@ -118,7 +118,7 @@ describe("the agent CLI implementation boundary", () => {
     "src/cli/events/command.ts",
     "src/cli/events/follow.ts",
     "src/cli/commands.ts",
-    "src/cli/agent.ts"
+    "src/cli/agent.ts",
   ]) {
     it.live(
       `${entry} reaches no devtools, metrics or debugger implementation`,
@@ -130,12 +130,12 @@ describe("the agent CLI implementation boundary", () => {
             leakChains(graph, entry, (module) =>
               Array.contains(
                 ["src/devtools/clients.ts", "src/metrics/poller.ts", "src/debugger/DebugAuthority.ts"],
-                module
-              )
-            )
+                module,
+              ),
+            ),
           ).toEqual([])
         }),
-      buildBudget
+      buildBudget,
     )
   }
 })

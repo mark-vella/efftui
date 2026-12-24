@@ -9,14 +9,14 @@ export const eventsCommand = Command.make(
     ...sessionFlags,
     topics: Flag.String("topics").pipe(
       Flag.withDescription(
-        "Follow only these comma-separated topics: clients, metrics, polling, debugger, spans, ingest"
+        "Follow only these comma-separated topics: clients, metrics, polling, debugger, spans, ingest",
       ),
-      Flag.optional
-    )
+      Flag.optional,
+    ),
   },
   ({ topics, ...target }) =>
-    Effect.promise(() => import("./follow.ts")).pipe(Effect.flatMap(({ printEvents }) => printEvents(target, topics)))
+    Effect.promise(() => import("./follow.ts")).pipe(Effect.flatMap(({ printEvents }) => printEvents(target, topics))),
 ).pipe(
   Command.withDescription("Print the session's events as JSON lines, reconnecting until interrupted"),
-  Command.provide(cliServices)
+  Command.provide(cliServices),
 )

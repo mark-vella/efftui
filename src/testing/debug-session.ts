@@ -1,17 +1,18 @@
-import { BunCrypto } from "@effect/platform-bun"
 import { DateTime, Duration, Effect, Layer, Option, Schedule, Schema, Stream } from "effect"
 
+import { BunCrypto } from "@effect/platform-bun"
 import { appLayerOn } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import type { Consumer } from "@efftui/debugger/DebugAuthority.ts"
-import { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
-import { serveConsumer } from "@efftui/session/consumer.ts"
-import { remoteOverSession } from "./remote-session.ts"
 import { DebuggeeState, FiberId, RemoteObjectId, RemoteValue, SpanFrame } from "@efftui/debugger/EffectDebugger.ts"
 import type { DebugSession, FiberInfo, Variable } from "@efftui/debugger/EffectDebugger.ts"
+import { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
+import { serveConsumer } from "@efftui/session/consumer.ts"
+
+import { remoteOverSession } from "./remote-session.ts"
 
 export const raisedAt = { path: "/home/someone/projects/shop/src/payment.ts", line: 84, column: 12 }
 
@@ -19,7 +20,7 @@ const primitive = (name: string, display: string): Variable => ({ name, value: R
 
 const reference = (name: string, display: string, objectId: string): Variable => ({
   name,
-  value: RemoteValue.Reference({ display, objectId: RemoteObjectId.make(objectId) })
+  value: RemoteValue.Reference({ display, objectId: RemoteObjectId.make(objectId) }),
 })
 
 export const gatewayValue = [
@@ -27,7 +28,7 @@ export const gatewayValue = [
   '  baseUrl: "https://pay.example.test",',
   "  timeout: 5000,",
   "  retryPolicy: { attempts: 3, backoff: 'exponential', jitter: true, limit: 'a long limit that runs on' }",
-  "}"
+  "}",
 ].join("\n")
 
 const fiber = (id: number, fields: Partial<FiberInfo> = {}): FiberInfo => ({
@@ -41,7 +42,7 @@ const fiber = (id: number, fields: Partial<FiberInfo> = {}): FiberInfo => ({
   span: Option.some(`span.${id}`),
   location: Option.some({ ...raisedAt, line: id }),
   attributes: [],
-  ...fields
+  ...fields,
 })
 
 export const checkoutFibers: ReadonlyArray<FiberInfo> = [
@@ -51,10 +52,10 @@ export const checkoutFibers: ReadonlyArray<FiberInfo> = [
     children: [FiberId.make(15), FiberId.make(40)],
     span: Option.some("Payment.authorize"),
     location: Option.some(raisedAt),
-    attributes: [primitive("payment.amount", "42")]
+    attributes: [primitive("payment.amount", "42")],
   }),
   fiber(15, { span: Option.some("HttpClient.execute") }),
-  fiber(2, { interrupted: true, span: Option.some("Products.fetch") })
+  fiber(2, { interrupted: true, span: Option.some("Products.fetch") }),
 ]
 
 export const checkoutSession: DebugSession = {
@@ -64,7 +65,7 @@ export const checkoutSession: DebugSession = {
   resume: Effect.void,
   context: Effect.succeed([
     reference("app/PaymentGateway", gatewayValue, "gateway"),
-    primitive("effect/MinimumLogLevel", '"Info"')
+    primitive("effect/MinimumLogLevel", '"Info"'),
   ]),
   spanStack: Effect.succeed([
     SpanFrame.Span({
@@ -72,29 +73,29 @@ export const checkoutSession: DebugSession = {
       traceId: "a3ce929d0e0e47364bf92f3577b34da6",
       name: "Http.awaitResponse",
       location: Option.some({ ...raisedAt, path: "/home/someone/projects/shop/src/http.ts", line: 212, column: 9 }),
-      attributes: [primitive("http.status_code", "402")]
+      attributes: [primitive("http.status_code", "402")],
     }),
     SpanFrame.Span({
       spanId: "00f067aa0ba902b7",
       traceId: "a3ce929d0e0e47364bf92f3577b34da6",
       name: "Payment.authorize",
       location: Option.none(),
-      attributes: []
+      attributes: [],
     }),
-    SpanFrame.ExternalSpan({ spanId: "b7ad6b7169203331", traceId: "a3ce929d0e0e47364bf92f3577b34da6" })
+    SpanFrame.ExternalSpan({ spanId: "b7ad6b7169203331", traceId: "a3ce929d0e0e47364bf92f3577b34da6" }),
   ]),
   fibers: Effect.succeed(checkoutFibers),
   children: (objectId) =>
     Effect.succeed(
-      objectId === "gateway" ? [primitive("baseUrl", '"https://pay.example.test"'), primitive("timeout", "5000")] : []
+      objectId === "gateway" ? [primitive("baseUrl", '"https://pay.example.test"'), primitive("timeout", "5000")] : [],
     ),
   interruptFiber: () => Effect.void,
   pauseOnDefects: Effect.succeed(false),
   setPauseOnDefects: (enabled) => Effect.succeed(enabled),
   takePauseReveal: Effect.succeed({
     location: Option.some(raisedAt),
-    values: [reference("Fiber Defect", "PaymentDeclined: insufficient funds", "defect")]
-  })
+    values: [reference("Fiber Defect", "PaymentDeclined: insufficient funds", "defect")],
+  }),
 }
 
 const pausedState = DebuggeeState.Paused({ reason: "other", location: Option.none() })
@@ -106,7 +107,7 @@ type Debugging = { readonly state?: DebuggeeState; readonly pauseOnDefects?: boo
 export const debugThrough = (current: CurrentSession["Service"]) =>
   Layer.fresh(DebugControl.layer).pipe(
     Layer.provideMerge(Layer.fresh(DebugAuthority.layerWithoutDependencies)),
-    Layer.provide([Layer.succeed(CurrentSession, current), BunCrypto.layer])
+    Layer.provide([Layer.succeed(CurrentSession, current), BunCrypto.layer]),
   )
 
 /** `debugThrough`, with the authority in a session through HTTP in the same test process and the TUI's hold on it read remotely. */
@@ -114,15 +115,15 @@ export const remoteDebugThrough = (current: CurrentSession["Service"]) =>
   remoteOverSession(
     {},
     Layer.fresh(DebugAuthority.layerWithoutDependencies).pipe(
-      Layer.provide([Layer.succeed(CurrentSession, current), BunCrypto.layer])
-    )
+      Layer.provide([Layer.succeed(CurrentSession, current), BunCrypto.layer]),
+    ),
   ).pipe(Layer.orDie)
 
 type Through = (current: CurrentSession["Service"]) => Layer.Layer<DebugControl | DebugAuthority>
 
 export const debugLayers: ReadonlyArray<{ readonly where: string; readonly through: Through }> = [
   { where: "in-process", through: debugThrough },
-  { where: "remote", through: remoteDebugThrough }
+  { where: "remote", through: remoteDebugThrough },
 ]
 
 export const debugOver = (session: DebugSession, through: Through = debugThrough) =>
@@ -131,7 +132,7 @@ export const debugOver = (session: DebugSession, through: Through = debugThrough
 export const attachedTo = (
   session: DebugSession,
   { state = pausedState, pauseOnDefects = true }: Debugging = {},
-  through: Through = debugThrough
+  through: Through = debugThrough,
 ) => {
   const attachedOnBuild = Layer.effectDiscard(
     Effect.gen(function* () {
@@ -141,11 +142,11 @@ export const attachedTo = (
       if (pauseOnDefects) {
         yield* control.setPauseOnDefects({ attachmentGeneration, enabled: true })
       }
-    }).pipe(Effect.orDie)
+    }).pipe(Effect.orDie),
   )
 
   return attachedOnBuild.pipe(
-    Layer.provideMerge(debugOver({ ...session, state: Stream.make(state).pipe(Stream.concat(Stream.never)) }, through))
+    Layer.provideMerge(debugOver({ ...session, state: Stream.make(state).pipe(Stream.concat(Stream.never)) }, through)),
   )
 }
 
@@ -153,7 +154,7 @@ export const claudeAgent: Consumer = { kind: "agent", name: "claude" }
 
 export const heldByAgent = (
   session: DebugSession,
-  { state = pausedState, renewing = false }: Pick<Debugging, "state"> & { readonly renewing?: boolean } = {}
+  { state = pausedState, renewing = false }: Pick<Debugging, "state"> & { readonly renewing?: boolean } = {},
 ) => {
   const attachedOnBuild = Layer.effectDiscard(
     DebugAuthority.use((authority) =>
@@ -165,19 +166,19 @@ export const heldByAgent = (
             ? authority
                 .renew(Option.some(lease))
                 .pipe(Effect.repeat(Schedule.spaced("100 millis")), Effect.ignore, Effect.forkScoped, Effect.asVoid)
-            : Effect.void
-        )
-      )
-    )
+            : Effect.void,
+        ),
+      ),
+    ),
   )
 
   return attachedOnBuild.pipe(
-    Layer.provideMerge(debugOver({ ...session, state: Stream.make(state).pipe(Stream.concat(Stream.never)) }))
+    Layer.provideMerge(debugOver({ ...session, state: Stream.make(state).pipe(Stream.concat(Stream.never)) })),
   )
 }
 
 export const attachableTo = (
   session: DebugSession,
-  { base = appLayerOn(0), state = pausedState }: { readonly base?: AppLayer } & Pick<Debugging, "state"> = {}
+  { base = appLayerOn(0), state = pausedState }: { readonly base?: AppLayer } & Pick<Debugging, "state"> = {},
 ): AppLayer =>
   debugOver({ ...session, state: Stream.make(state).pipe(Stream.concat(Stream.never)) }).pipe(Layer.provideMerge(base))

@@ -25,7 +25,7 @@ const pinnedConfig = [
   "color.ui=never",
   "log.showSignature=false",
   "i18n.logOutputEncoding=UTF-8",
-  "push.followTags=false"
+  "push.followTags=false",
 ]
 
 const everyNonZeroExitFails: SimpleGitOptions["errors"] = (error, { exitCode, stdOut, stdErr }) => {
@@ -43,12 +43,12 @@ const plainGitEnvironment = [
   "GIT_AUTHOR_EMAIL",
   "GIT_COMMITTER_NAME",
   "GIT_COMMITTER_EMAIL",
-  "GIT_SSH_COMMAND"
+  "GIT_SSH_COMMAND",
 ]
 
 const make = Effect.fnUntraced(function* (
   options: Partial<SimpleGitOptions>,
-  env: Option.Option<Record<string, string>>
+  env: Option.Option<Record<string, string>>,
 ) {
   const client = yield* Effect.try({
     try: () => {
@@ -58,34 +58,34 @@ const make = Effect.fnUntraced(function* (
         ...options,
         config,
         allowConfig: Array.map(config, (entry) => entry.slice(0, entry.indexOf("="))),
-        errors: everyNonZeroExitFails
+        errors: everyNonZeroExitFails,
       })
 
       return Option.match(env, { onNone: () => git, onSome: (variables) => git.env(variables) })
     },
-    catch: (cause) => new CommandFailed({ operation: "open", cause })
+    catch: (cause) => new CommandFailed({ operation: "open", cause }),
   })
 
   const use = <A>(operation: Operation, f: (git: SimpleGit) => Promise<A>) =>
     Effect.tryPromise({
       try: () => f(client),
-      catch: (cause) => new CommandFailed({ operation, cause })
+      catch: (cause) => new CommandFailed({ operation, cause }),
     })
 
   const commitOf = (operation: Operation, revision: string) =>
     use(operation, (git) => git.revparse([revision])).pipe(
       Effect.flatMap((output) =>
         Schema.decodeEffect(CommitSha)(output.trim()).pipe(
-          Effect.mapError((cause) => new CommandFailed({ operation, cause }))
-        )
-      )
+          Effect.mapError((cause) => new CommandFailed({ operation, cause })),
+        ),
+      ),
     )
 
   const status = Effect.gen(function* () {
     const result = yield* use("status", (git) => git.status())
 
     const branch = yield* Schema.decodeEffect(Schema.OptionFromNullOr(BranchName))(
-      result.detached ? null : result.current
+      result.detached ? null : result.current,
     ).pipe(Effect.mapError((cause) => new CommandFailed({ operation: "status", cause })))
 
     return { branch, clean: result.isClean() }
@@ -139,8 +139,8 @@ const make = Effect.fnUntraced(function* (
         "--no-follow-tags",
         "origin",
         `refs/heads/${input.branch}:refs/heads/${input.branch}`,
-        `refs/tags/${input.tag}:refs/tags/${input.tag}`
-      ])
+        `refs/tags/${input.tag}:refs/tags/${input.tag}`,
+      ]),
     )
   })
 
@@ -152,7 +152,7 @@ const make = Effect.fnUntraced(function* (
     commitFile,
     unstageFile,
     createTag,
-    push
+    push,
   })
 })
 
@@ -161,7 +161,7 @@ const isolatedConfig = [
   "user.email=test@efftui.invalid",
   "commit.gpgsign=false",
   "tag.gpgSign=false",
-  "init.defaultBranch=main"
+  "init.defaultBranch=main",
 ]
 
 export class Git extends Context.Service<
@@ -204,23 +204,23 @@ export class Git extends Context.Service<
         const path = yield* Path.Path
 
         const executables = yield* Config.String("PATH").pipe(
-          Effect.mapError((cause) => new CommandFailed({ operation: "open", cause }))
+          Effect.mapError((cause) => new CommandFailed({ operation: "open", cause })),
         )
 
         return yield* make(
           {
             baseDir: directory,
             config: isolatedConfig,
-            allowEnvironment: ["GIT_CONFIG_NOSYSTEM", "GIT_CEILING_DIRECTORIES"]
+            allowEnvironment: ["GIT_CONFIG_NOSYSTEM", "GIT_CEILING_DIRECTORIES"],
           },
           Option.some({
             PATH: executables,
             HOME: directory,
             XDG_CONFIG_HOME: directory,
             GIT_CONFIG_NOSYSTEM: "1",
-            GIT_CEILING_DIRECTORIES: path.dirname(path.resolve(directory))
-          })
+            GIT_CEILING_DIRECTORIES: path.dirname(path.resolve(directory)),
+          }),
         )
-      })
+      }),
     )
 }

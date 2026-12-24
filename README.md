@@ -52,9 +52,10 @@ archives, building from source and the command-line flags are in [Install](https
 Run `efftui`. It starts a session on port 34437 and opens the TUI. Then give your app the DevTools layer:
 
 ```ts
-import { BunRuntime } from "@effect/platform-bun"
 import { Effect } from "effect"
 import { DevTools } from "effect/devtools"
+
+import { BunRuntime } from "@effect/platform-bun"
 
 program.pipe(Effect.provide(DevTools.layer("ws://localhost:34437?name=my-app")), BunRuntime.runMain)
 ```

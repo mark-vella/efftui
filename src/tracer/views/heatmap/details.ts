@@ -3,6 +3,7 @@ import { Array } from "effect"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { plural } from "@efftui/ui/display-text.ts"
+
 import * as HeatmapChart from "./HeatmapChart.ts"
 import type { CellSummary, Grid } from "./LatencyGrid.ts"
 
@@ -13,7 +14,7 @@ const nameLines = (summary: CellSummary) => {
 
   return [
     ...Array.map(names, ({ name, count }) => Details.fact(name, `${count}`)),
-    ...(more > 0 ? [Details.text(`+${more} more`, "muted")] : [])
+    ...(more > 0 ? [Details.text(`+${more} more`, "muted")] : []),
   ]
 }
 
@@ -24,8 +25,8 @@ const readingLines = (grid: Grid) => [
   Details.DetailLine.Hint({
     text: `busiest cell holds ${plural(grid.mostSpans, "span")}`,
     command: CommandMap.heatmap_busiest,
-    action: "jumps to it"
-  })
+    action: "jumps to it",
+  }),
 ]
 
 const countLine = (summary: CellSummary) =>
@@ -41,17 +42,17 @@ export const cellDetails = (grid: Grid, summary: CellSummary): Details.DetailsVi
     ...(summary.count === 0
       ? [Details.blank, Details.text("No spans ended in this cell.", "muted")]
       : Details.group("Span names in this cell", nameLines(summary))),
-    ...Details.group("Reading the grid", readingLines(grid))
+    ...Details.group("Reading the grid", readingLines(grid)),
   ],
   summary: [
     { line: countLine(summary), rank: 0 },
     { line: endedLine(summary), rank: 1 },
-    { line: Details.text(summary.count === 0 ? "no spans" : HeatmapChart.compactNames(summary), "muted"), rank: 2 }
-  ]
+    { line: Details.text(summary.count === 0 ? "no spans" : HeatmapChart.compactNames(summary), "muted"), rank: 2 },
+  ],
 })
 
 export const noCellDetails: Details.DetailsView = {
   title: "Selected cell",
   full: [Details.text("No ended spans yet.", "muted")],
-  summary: [{ line: Details.text("No ended spans yet.", "muted"), rank: 0 }]
+  summary: [{ line: Details.text("No ended spans yet.", "muted"), rank: 0 }],
 }

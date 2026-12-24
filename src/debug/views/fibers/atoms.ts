@@ -1,9 +1,10 @@
-import { createActorAtoms } from "@xstate/effect/atom"
 import { Match } from "effect"
 
 import { appRuntime } from "@efftui/app/runtime.ts"
 import { phaseOf } from "@efftui/debug/panel.ts"
 import { CurrentFiber, currentFiberIn } from "@efftui/debug/pause.ts"
+import { createActorAtoms } from "@xstate/effect/atom"
+
 import { fibersPanelMachine } from "./machine.ts"
 import { fibersPane } from "./pane.ts"
 
@@ -17,6 +18,6 @@ export const currentFiberAtom = fibersPanel.select(({ context, value }) =>
   Match.value(phaseOf(value)).pipe(
     Match.when("captured", () => currentFiberIn(context.tree.roots)),
     Match.when("capturing", () => CurrentFiber.cases.Reading.make({})),
-    Match.orElse(() => CurrentFiber.cases.Unread.make({}))
-  )
+    Match.orElse(() => CurrentFiber.cases.Unread.make({})),
+  ),
 )

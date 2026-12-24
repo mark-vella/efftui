@@ -1,4 +1,3 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import {
   Array,
@@ -15,16 +14,11 @@ import {
   Path,
   Redacted,
   Schema,
-  Stream
+  Stream,
 } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 
-import { holdDetachReply } from "@efftui/testing/lease-proxy.ts"
-import { LeaseFileFailed, LeasePersistenceFailed, LeaseReleaseOutcome } from "./errors.ts"
-import { attach } from "./agent.ts"
-import { cliServices } from "./commands.ts"
-import { storedLease, storeLease } from "./lease-file.ts"
-
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { AgentIdleTimeout, DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggerState, DetachReason, LeaseHeld, LeaseToken, NotAttached } from "@efftui/debugger/domain.ts"
 import type { DebuggerUpdate } from "@efftui/debugger/domain.ts"
@@ -35,18 +29,24 @@ import { InitialPollInterval, MetricsPoller } from "@efftui/metrics/poller.ts"
 import { PollingStatus } from "@efftui/metrics/polling.ts"
 import { ClientsPage, IngestStatus, InstanceId, MetricsView, PollingWritten, SessionInfo } from "@efftui/server/Api.ts"
 import { AttachView } from "@efftui/server/DebuggerApi.ts"
-import { Pid, SessionRecord } from "@efftui/server/record.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
+import { Pid, SessionRecord } from "@efftui/server/record.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
+import { isWithin } from "@efftui/session/path.ts"
 import { SessionRevision } from "@efftui/session/writes.ts"
 import { runAgentCli } from "@efftui/testing/agent-cli.ts"
-import { awaitRecord, environmentIn, startServe } from "@efftui/testing/serve-process.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
+import { holdDetachReply } from "@efftui/testing/lease-proxy.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
+import { awaitRecord, environmentIn, startServe } from "@efftui/testing/serve-process.ts"
 import { apiClient, inSession, request, sessionCredentials } from "@efftui/testing/session-api.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
-import { isWithin } from "@efftui/session/path.ts"
+
+import { attach } from "./agent.ts"
+import { cliServices } from "./commands.ts"
+import { LeaseFileFailed, LeasePersistenceFailed, LeaseReleaseOutcome } from "./errors.ts"
+import { storedLease, storeLease } from "./lease-file.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
@@ -58,7 +58,7 @@ const succeeded = ChildProcessSpawner.ExitCode(0)
 
 const polledOnRequest = Layer.mergeAll(
   SpanStore.layer,
-  MetricsPoller.layer.pipe(Layer.provide(Layer.succeed(InitialPollInterval, Duration.hours(1))))
+  MetricsPoller.layer.pipe(Layer.provide(Layer.succeed(InitialPollInterval, Duration.hours(1)))),
 ).pipe(Layer.provideMerge(DevToolsClients.layer))
 
 const sessionHome = Effect.gen(function* () {
@@ -72,12 +72,12 @@ const sessionHome = Effect.gen(function* () {
 
 const inSessionAt = <A, E, R>(
   where: { readonly port: number; readonly stateHome: string },
-  body: Effect.Effect<A, E, R>
+  body: Effect.Effect<A, E, R>,
 ) =>
   inSession(body, {
     settings: { server: { port: where.port } },
     environment: { XDG_STATE_HOME: where.stateHome },
-    services: polledOnRequest
+    services: polledOnRequest,
   })
 
 const elsewhere = Effect.gen(function* () {
@@ -103,11 +103,11 @@ const startListening = DevToolsClients.use((clients) =>
       clients.status.pipe(
         Stream.filter(ServerStatus.$is("Listening")),
         Stream.runHead,
-        Effect.flatMap(Effect.fromOption)
-      )
+        Effect.flatMap(Effect.fromOption),
+      ),
     ),
-    Effect.map(({ port }) => port)
-  )
+    Effect.map(({ port }) => port),
+  ),
 )
 
 describe("efftui agent commands against a live session", () => {
@@ -139,10 +139,10 @@ describe("efftui agent commands against a live session", () => {
             expect(fromCli).toEqual(fromCurl)
             expect(fromCli.status).toEqual(PollingStatus.cases.Polling.make({ clientId: ClientId.make(1) }))
             expect(fromCli.meta.returned).toBe(1)
-          })
+          }),
         )
       }),
-    processBudget
+    processBudget,
   )
 
   it.live(
@@ -168,7 +168,7 @@ describe("efftui agent commands against a live session", () => {
 
             const resumed = yield* runAgentCli(["polling", "--resume", "--session", `${where.port}`], {
               home: where.home,
-              cwd
+              cwd,
             })
 
             const after = yield* client.session.session({ query: {} })
@@ -176,29 +176,29 @@ describe("efftui agent commands against a live session", () => {
             expect(refused).toEqual({
               exitCode: failed,
               stdout: `{"_tag":"SessionNotAdopted","port":${where.port},"cwd":"${cwd}","sessionCwd":"${sessionCwd}"}\n`,
-              stderr: `efftui: The session on port ${where.port} was started in ${sessionCwd}; pass --adopt or --session ${where.port} to change it from ${cwd}\n`
+              stderr: `efftui: The session on port ${where.port} was started in ${sessionCwd}; pass --adopt or --session ${where.port} to change it from ${cwd}\n`,
             })
             expect(unchanged.writes.revision).toBe(SessionRevision.make(0))
             expect({ exitCode: adopted.exitCode, stderr: adopted.stderr }).toEqual({
               exitCode: succeeded,
-              stderr: notice
+              stderr: notice,
             })
             expect({ revision: written.revision, consumer: written.consumer }).toEqual({
               revision: SessionRevision.make(1),
-              consumer: { kind: "agent", name: "claude" }
+              consumer: { kind: "agent", name: "claude" },
             })
             expect({ exitCode: resumed.exitCode, stderr: resumed.stderr }).toEqual({
               exitCode: succeeded,
-              stderr: notice
+              stderr: notice,
             })
             expect(after.writes.revision).toBe(SessionRevision.make(2))
             expect(Option.map(after.writes.last, ({ consumer }) => consumer)).toEqual(
-              Option.some({ kind: "agent", name: "cli" })
+              Option.some({ kind: "agent", name: "cli" }),
             )
-          })
+          }),
         )
       }),
-    processBudget
+    processBudget,
   )
 
   it.live(
@@ -216,17 +216,17 @@ describe("efftui agent commands against a live session", () => {
 
             expect({ exitCode: printed.exitCode, stderr: printed.stderr }).toEqual({
               exitCode: succeeded,
-              stderr: `efftui: the session on port ${where.port} was started in ${sessionCwd}, which does not contain ${cwd} (cwdMatch: false)\n`
+              stderr: `efftui: the session on port ${where.port} was started in ${sessionCwd}, which does not contain ${cwd} (cwdMatch: false)\n`,
             })
             expect(yield* decodeLine(ClientsPage)(printed.stdout)).toEqual({
               clients: [],
               active: Option.none(),
-              meta: { limit: 0, total: 0, returned: 0, truncated: false, byteBudgetReached: false, clippedValues: 0 }
+              meta: { limit: 0, total: 0, returned: 0, truncated: false, byteBudgetReached: false, clippedValues: 0 },
             })
-          })
+          }),
         )
       }),
-    processBudget
+    processBudget,
   )
 
   it.live(
@@ -251,7 +251,7 @@ describe("efftui agent commands against a live session", () => {
           apiUrl: "http://127.0.0.1:9",
           devtoolsUrl: `ws://localhost:${where.port}`,
           password: Redacted.make("password"),
-          log: path.join(where.stateHome, "efftui", "log", "tui.log")
+          log: path.join(where.stateHome, "efftui", "log", "tui.log"),
         })
 
         yield* fs.makeDirectory(sessions, { recursive: true })
@@ -262,15 +262,15 @@ describe("efftui agent commands against a live session", () => {
         expect(missing).toEqual({
           exitCode: failed,
           stdout: `{"_tag":"NoSession","port":${where.port},"record":"Missing"}\n`,
-          stderr: `efftui: No efftui session is registered on port ${where.port}. Run efftui session --port ${where.port} to find or start a session\n`
+          stderr: `efftui: No efftui session is registered on port ${where.port}. Run efftui session --port ${where.port} to find or start a session\n`,
         })
         expect(stale).toEqual({
           exitCode: failed,
           stdout: `{"_tag":"NoSession","port":${where.port},"record":"Stale"}\n`,
-          stderr: `efftui: The efftui session registered on port ${where.port} no longer answers. Run efftui session --port ${where.port} to find or start a session\n`
+          stderr: `efftui: The efftui session registered on port ${where.port} no longer answers. Run efftui session --port ${where.port} to find or start a session\n`,
         })
       }),
-    processBudget
+    processBudget,
   )
 
   it.live(
@@ -286,7 +286,7 @@ describe("efftui agent commands against a live session", () => {
         const log = path.join(where.stateHome, "efftui", "log", "serve.log")
 
         yield* Effect.addFinalizer(() =>
-          runAgentCli(["session", "stop", ...port], { home: where.home, cwd }).pipe(Effect.ignore)
+          runAgentCli(["session", "stop", ...port], { home: where.home, cwd }).pipe(Effect.ignore),
         )
 
         const started = yield* runAgentCli(["info", ...port], { home: where.home, cwd })
@@ -300,32 +300,32 @@ describe("efftui agent commands against a live session", () => {
 
         expect({ exitCode: started.exitCode, stderr: started.stderr }).toEqual({
           exitCode: succeeded,
-          stderr: `efftui: started session ${first.pid} on port ${where.port}; its log is ${log}\n`
+          stderr: `efftui: started session ${first.pid} on port ${where.port}; its log is ${log}\n`,
         })
         expect(first).toMatchObject({
           port: where.port,
           cwd,
-          ingestStatus: IngestStatus.cases.Listening.make({ port: where.port })
+          ingestStatus: IngestStatus.cases.Listening.make({ port: where.port }),
         })
         expect({ exitCode: restarted.exitCode, stderr: restarted.stderr }).toEqual({
           exitCode: succeeded,
-          stderr: `efftui: started session ${second.pid} on port ${where.port}; its log is ${log}\n`
+          stderr: `efftui: started session ${second.pid} on port ${where.port}; its log is ${log}\n`,
         })
         expect(second.id).not.toBe(first.id)
         expect(second.ingestStatus).toEqual(IngestStatus.cases.Listening.make({ port: where.port }))
         expect(stopped).toEqual({
           exitCode: succeeded,
           stdout: `{"_tag":"Stopped","port":${where.port},"id":"${second.id}","pid":${second.pid},"forced":false}\n`,
-          stderr: ""
+          stderr: "",
         })
         expect(again).toEqual({
           exitCode: succeeded,
           stdout: `{"_tag":"NotRunning","port":${where.port}}\n`,
-          stderr: ""
+          stderr: "",
         })
         expect(yield* fs.exists(record)).toBe(false)
       }),
-    processBudget
+    processBudget,
   )
 
   it.live(
@@ -345,7 +345,7 @@ describe("efftui agent commands against a live session", () => {
         expect(refused.stdout).toStartWith(`{"_tag":"SessionNotAdopted","port":${where.port},`)
         expect(yield* serving.handle.isRunning).toBe(true)
       }),
-    processBudget
+    processBudget,
   )
 
   it.live(
@@ -357,22 +357,22 @@ describe("efftui agent commands against a live session", () => {
 
         const printed = yield* runAgentCli(["polling", "--pause", "--resume", "--port", `${where.port}`], {
           home: where.home,
-          cwd
+          cwd,
         })
 
         expect(printed).toEqual({
           exitCode: failed,
           stdout: `{"_tag":"ConflictingFlags","flags":["--pause","--resume"]}\n`,
-          stderr: "efftui: --pause and --resume cannot be used together\n"
+          stderr: "efftui: --pause and --resume cannot be used together\n",
         })
       }),
-    processBudget
+    processBudget,
   )
 })
 
 const updateWhere = (predicate: (update: DebuggerUpdate) => boolean) =>
   DebugAuthority.use((authority) =>
-    authority.changes.pipe(Stream.filter(predicate), Stream.runHead, Effect.flatMap(Effect.fromOption), Effect.orDie)
+    authority.changes.pipe(Stream.filter(predicate), Stream.runHead, Effect.flatMap(Effect.fromOption), Effect.orDie),
   )
 
 const isPaused = (update: DebuggerUpdate) => DebuggerState.guards.Paused(update.status.state)
@@ -381,7 +381,7 @@ const LeaseFile = Schema.Struct({
   instanceId: Schema.String,
   port: Schema.Int,
   consumer: Schema.Struct({ kind: Schema.String, name: Schema.String }),
-  leaseToken: Schema.String
+  leaseToken: Schema.String,
 })
 
 describe("the debugger lease between agent commands", () => {
@@ -410,7 +410,7 @@ describe("the debugger lease between agent commands", () => {
 
             const forwarded = yield* Schema.encodeEffect(Schema.fromJsonString(SessionRecord))({
               ...record,
-              apiUrl: proxy.apiUrl
+              apiUrl: proxy.apiUrl,
             })
 
             yield* fs.writeFileString(file, forwarded)
@@ -434,10 +434,10 @@ describe("the debugger lease between agent commands", () => {
             expect(yield* as("beta", "resume")).toEqual({ exitCode: succeeded, stdout: "", stderr: "" })
             expect(yield* as("beta", "detach")).toEqual({ exitCode: succeeded, stdout: "", stderr: "" })
             expect(Option.isNone((yield* authority.status).controller)).toBe(true)
-          })
+          }),
         )
       }),
-    processBudget
+    processBudget,
   )
 
   for (const ending of ["revoked", "idle"] as const) {
@@ -462,7 +462,7 @@ describe("the debugger lease between agent commands", () => {
                 const as = (...args: ReadonlyArray<string>) =>
                   runAgentCli(["debugger", ...args, "--port", `${where.port}`, "--agent", consumer.name], {
                     home: where.home,
-                    cwd
+                    cwd,
                   })
 
                 yield* authority.setAgentControl({ enabled: true, by: tuiConsumer })
@@ -483,17 +483,17 @@ describe("the debugger lease between agent commands", () => {
                   Option.some(
                     ending === "revoked"
                       ? DetachReason.cases.AgentControlRevoked.make({})
-                      : DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(1) })
-                  )
+                      : DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(1) }),
+                  ),
                 )
                 expect(yield* storedLease({ ...session, log: "unused" }, consumer)).toEqual(Option.none())
                 expect(yield* fs.glob("**/*.json", { root: path.join(where.stateHome, "efftui", "leases") })).toEqual(
-                  []
+                  [],
                 )
-              })
+              }),
             ).pipe(Effect.provideService(AgentIdleTimeout, Duration.seconds(1)))
           }),
-        processBudget
+        processBudget,
       )
     }
   }
@@ -518,13 +518,13 @@ describe("the debugger lease between agent commands", () => {
             const as = (...args: ReadonlyArray<string>) =>
               runAgentCli(["debugger", ...args, "--port", `${where.port}`, "--agent", "writer"], {
                 home: where.home,
-                cwd
+                cwd,
               })
 
             yield* authority.setAgentControl({ enabled: true, by: tuiConsumer })
             yield* fs.makeDirectory(directory, { recursive: true })
             yield* Effect.acquireRelease(fs.chmod(directory, 0o500), () =>
-              fs.chmod(directory, 0o700).pipe(Effect.orDie)
+              fs.chmod(directory, 0o700).pipe(Effect.orDie),
             )
 
             const printed = yield* as("attach", debuggee.url.href)
@@ -539,10 +539,10 @@ describe("the debugger lease between agent commands", () => {
             yield* fs.chmod(directory, 0o700)
             expect((yield* as("attach", debuggee.url.href)).exitCode).toBe(succeeded)
             expect((yield* as("detach")).exitCode).toBe(succeeded)
-          })
+          }),
         )
       }),
-    processBudget
+    processBudget,
   )
 
   for (const retained of [false, true]) {
@@ -562,7 +562,7 @@ describe("the debugger lease between agent commands", () => {
           const heldWrite = FileSystem.FileSystem.of({
             ...fs,
             link: (from, to) =>
-              Deferred.succeed(entered, from).pipe(Effect.andThen(Effect.never), Effect.andThen(fs.link(from, to)))
+              Deferred.succeed(entered, from).pipe(Effect.andThen(Effect.never), Effect.andThen(fs.link(from, to))),
           })
 
           yield* inSessionAt(
@@ -576,7 +576,7 @@ describe("the debugger lease between agent commands", () => {
               if (retained) {
                 const printed = yield* runAgentCli(
                   ["debugger", "attach", debuggee.url.href, "--port", `${where.port}`, "--agent", consumer.name],
-                  { home: where.home, cwd }
+                  { home: where.home, cwd },
                 )
 
                 expect(printed.exitCode).toBe(succeeded)
@@ -587,7 +587,7 @@ describe("the debugger lease between agent commands", () => {
               const running = yield* attach(target, debuggee.url.href).pipe(
                 Effect.provide(cliServices),
                 Effect.provideService(FileSystem.FileSystem, heldWrite),
-                Effect.forkScoped
+                Effect.forkScoped,
               )
 
               const temporary = yield* Deferred.await(entered)
@@ -602,20 +602,20 @@ describe("the debugger lease between agent commands", () => {
               expect(DebuggerState.guards.Detached(status.state)).toBe(!retained)
               expect(yield* storedLease(record, consumer)).toEqual(previous)
               expect(yield* fs.exists(temporary)).toBe(false)
-            })
+            }),
           ).pipe(
             Effect.provide(
               ConfigProvider.layer(
                 ConfigProvider.fromUnknown({
                   HOME: where.home,
                   XDG_CONFIG_HOME: path.join(where.home, "config"),
-                  XDG_STATE_HOME: where.stateHome
-                })
-              )
-            )
+                  XDG_STATE_HOME: where.stateHome,
+                }),
+              ),
+            ),
           )
         }),
-      processBudget
+      processBudget,
     )
   }
 
@@ -662,21 +662,21 @@ describe("the debugger lease between agent commands", () => {
               instanceId: session.id,
               port: where.port,
               consumer: { kind: "agent", name: "claude" },
-              leaseToken: attachView.leaseToken
+              leaseToken: attachView.leaseToken,
             })
             expect(mode).toBe(0o600)
             expect(stranger.exitCode).toBe(failed)
             expect(yield* decodeLine(LeaseHeld)(stranger.stdout)).toMatchObject({
-              holder: { kind: "agent", name: "claude" }
+              holder: { kind: "agent", name: "claude" },
             })
             expect(resumed).toEqual({ exitCode: succeeded, stdout: "", stderr: "" })
             expect(detached).toEqual({ exitCode: succeeded, stdout: "", stderr: "" })
             expect(leftBehind).toBe(false)
             expect(DebuggerState.guards.Detached(after.state)).toBe(true)
-          })
+          }),
         )
       }),
-    debuggeeTestTimeout * 3
+    debuggeeTestTimeout * 3,
   )
 
   it.live(
@@ -709,7 +709,7 @@ describe("the debugger lease between agent commands", () => {
               record,
               { ...record, id: InstanceId.make("replaced") },
               other,
-              { ...record, id: InstanceId.make("unregistered"), port: otherPort + 1 }
+              { ...record, id: InstanceId.make("unregistered"), port: otherPort + 1 },
             ]) {
               yield* storeLease(kept, consumer, LeaseToken.make("token"))
             }
@@ -718,10 +718,10 @@ describe("the debugger lease between agent commands", () => {
 
             expect(printed.exitCode).toBe(succeeded)
             expect((yield* fs.readDirectory(leases)).toSorted()).toEqual([session.id, "other-live"].toSorted())
-          })
+          }),
         )
       }),
-    processBudget
+    processBudget,
   )
 })
 
@@ -735,6 +735,6 @@ describe("the working directory a session contains", () => {
       expect(isWithin(path, "/home/someone/shop/", "/home/someone/shop")).toBe(true)
       expect(isWithin(path, "/home/someone/shop", "/home/someone/shopfront")).toBe(false)
       expect(isWithin(path, "/home/someone/shop", "/home/someone")).toBe(false)
-    })
+    }),
   )
 })

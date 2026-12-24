@@ -1,6 +1,7 @@
 import { Array } from "effect"
 
 import * as Details from "@efftui/ui/details.ts"
+
 import * as DurationBuckets from "./DurationBuckets.ts"
 import type { Latency } from "./OperationStats.ts"
 import { estimateText } from "./span-text.ts"
@@ -19,7 +20,7 @@ type Quantile = {
 export const quantiles: ReadonlyArray<Quantile> = [
   { label: "p50", quantile: 0.5, of: (latency) => latency.p50 },
   { label: "p95", quantile: 0.95, of: (latency) => latency.p95 },
-  { label: "p99", quantile: 0.99, of: (latency) => latency.p99 }
+  { label: "p99", quantile: 0.99, of: (latency) => latency.p99 },
 ]
 
 const valueOf = (latency: Latency, { quantile, of }: Quantile) => quantileValue(quantile, of(latency))
@@ -38,22 +39,22 @@ type BoundNote = { readonly full: string; readonly short: string }
 
 const withinSevenPercent: BoundNote = {
   full: "≤ log-bucket bound, 0–7% high",
-  short: "≤: at most 7% high"
+  short: "≤: at most 7% high",
 }
 
 const upperBoundOnly: BoundNote = {
   full: "≤ upper bound only: min ≤ 0",
-  short: "≤: upper bound only"
+  short: "≤: upper bound only",
 }
 
 const lowerBoundOnly: BoundNote = {
   full: "> lower bound, no % guarantee",
-  short: ">: lower bound only"
+  short: ">: lower bound only",
 }
 
 export const boundNotes = (latency: Latency): ReadonlyArray<BoundNote> => [
   ...(someQuantile(latency, isAtMost) ? [latency.min > 0 ? withinSevenPercent : upperBoundOnly] : []),
-  ...(someQuantile(latency, isAbove) ? [lowerBoundOnly] : [])
+  ...(someQuantile(latency, isAbove) ? [lowerBoundOnly] : []),
 ]
 
 export const estimateNote = (latency: Latency): ReadonlyArray<string> =>

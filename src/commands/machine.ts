@@ -1,18 +1,19 @@
-import { createEffectLogic, setupEffect } from "@xstate/effect"
 import { Cause, Duration, Effect, Match, Option, Result, Schema } from "effect"
 import type { EventFromLogic } from "xstate"
 
 import { Editor } from "@efftui/editor/Editor.ts"
 import { locationLabel, SourceLocation } from "@efftui/editor/SourceLocation.ts"
-import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
-import { ThemeId } from "@efftui/theme/catalog.ts"
 import { ThemeState } from "@efftui/theme/ThemeState.ts"
+import { ThemeId } from "@efftui/theme/catalog.ts"
 import { DisplayText, displayText, plural } from "@efftui/ui/display-text.ts"
+import { createEffectLogic, setupEffect } from "@xstate/effect"
+
+import { CommandRequest, CommandRequests } from "./CommandRequests.ts"
 import type { Selected } from "./selection.ts"
 import { Copyable } from "./selection.ts"
-import { CommandRequest, CommandRequests } from "./CommandRequests.ts"
 
 const noticeLifetime = Duration.seconds(5)
 
@@ -35,9 +36,9 @@ const copyValue = createEffectLogic({
     Terminal.use((terminal) => terminal.copy(input.text)).pipe(
       Effect.as(done(`Copied ${input.name}: ${input.text}`)),
       Effect.catchTag("Terminal.ClipboardUnavailable", (error) =>
-        failedLogged(`Could not copy ${input.name}; try again or use an OSC 52 terminal`, error)
-      )
-    )
+        failedLogged(`Could not copy ${input.name}; try again or use an OSC 52 terminal`, error),
+      ),
+    ),
 })
 
 const openLocation = createEffectLogic({
@@ -48,21 +49,21 @@ const openLocation = createEffectLogic({
       Effect.catchTags({
         "Editor.NoEditor": () => Effect.succeed(failed(`No editor: set $VISUAL or $EDITOR before starting efftui`)),
         "Editor.EditorFailed": (error) =>
-          failedLogged(`Editor failed: ${error.reason}; check outside efftui: ${error.command}`, error)
-      })
-    )
+          failedLogged(`Editor failed: ${error.reason}; check outside efftui: ${error.command}`, error),
+      }),
+    ),
 })
 
 const exportSession = createEffectLogic(
   SessionWrites.use((writes) => writes.exportSession(tuiConsumer)).pipe(
     Effect.map(({ result: { file, spans, metrics } }) =>
-      done(`Exported ${plural(spans, "span")} and ${plural(metrics, "metric")} to ${file}`)
+      done(`Exported ${plural(spans, "span")} and ${plural(metrics, "metric")} to ${file}`),
     ),
     Effect.catchTags({
       "Session.RequestFailed": (error) => failedLogged(error.message, error),
-      "SessionExport.ExportFailed": (error) => failedLogged(`Could not export the session: ${error.reason}`, error)
-    })
-  )
+      "SessionExport.ExportFailed": (error) => failedLogged(`Could not export the session: ${error.reason}`, error),
+    }),
+  ),
 )
 
 const saveTheme = createEffectLogic({
@@ -71,9 +72,9 @@ const saveTheme = createEffectLogic({
     ThemeState.use((state) => state.save(input)).pipe(
       Effect.as(Option.none<Notice>()),
       Effect.catchTag("ThemeState.ThemeNotSaved", (error) =>
-        failedLogged(`Theme active; not saved: ${error.reason}`, error).pipe(Effect.asSome)
-      )
-    )
+        failedLogged(`Theme active; not saved: ${error.reason}`, error).pipe(Effect.asSome),
+      ),
+    ),
 })
 
 const noticeExpiry = createEffectLogic(Effect.sleep(noticeLifetime))
@@ -81,19 +82,19 @@ const noticeExpiry = createEffectLogic(Effect.sleep(noticeLifetime))
 const showing = (notice: Notice) => ({
   target: ".showing" as const,
   reenter: true,
-  context: { notice: Option.some(notice) }
+  context: { notice: Option.some(notice) },
 })
 
 const showingNotice = (notice: Notice) => ({
   target: "ready.showing" as const,
-  context: { notice: Option.some(notice) }
+  context: { notice: Option.some(notice) },
 })
 
 const shown = ({ event }: { readonly event: { readonly output: Notice } }) => showingNotice(event.output)
 
 const saved = ({
   context,
-  event
+  event,
 }: {
   readonly context: { readonly notice: Option.Option<Notice> }
   readonly event: { readonly output: Option.Option<Notice> }
@@ -102,8 +103,8 @@ const saved = ({
     Option.orElse(() => context.notice),
     Option.match({
       onNone: () => ({ target: "ready.quiet" as const }),
-      onSome: showingNotice
-    })
+      onSome: showingNotice,
+    }),
   )
 
 const copyOf = (selected: Option.Option<Selected>) =>
@@ -111,8 +112,8 @@ const copyOf = (selected: Option.Option<Selected>) =>
     Option.flatMap(selected, ({ copy }) => copy),
     {
       onNone: () => showing(failed("Nothing to copy here")),
-      onSome: (input) => ({ target: "copying" as const, input })
-    }
+      onSome: (input) => ({ target: "copying" as const, input }),
+    },
   )
 
 const revealOf = (selected: Option.Option<Selected>) =>
@@ -121,8 +122,8 @@ const revealOf = (selected: Option.Option<Selected>) =>
     onSome: ({ location }) =>
       Result.match(location, {
         onFailure: (reason) => showing(failed(reason)),
-        onSuccess: (input) => ({ target: "revealing" as const, input })
-      })
+        onSuccess: (input) => ({ target: "revealing" as const, input }),
+      }),
   })
 
 const answer = (request: CommandRequest) =>
@@ -131,7 +132,7 @@ const answer = (request: CommandRequest) =>
     Reveal: ({ selected }) => revealOf(selected),
     Export: () => ({ target: "exporting" as const }),
     SaveTheme: ({ theme }) => ({ target: "saving" as const, input: theme }),
-    Failed: ({ text }) => showing(failed(text))
+    Failed: ({ text }) => showing(failed(text)),
   })
 
 const NoPayload = Schema.Struct({})
@@ -146,10 +147,10 @@ const NoPayload = Schema.Struct({})
 export const commandsMachine = setupEffect({
   schemas: {
     context: Schema.Struct({ notice: Schema.Option(Notice) }),
-    events: { "SESSION.EXPORT": NoPayload }
+    events: { "SESSION.EXPORT": NoPayload },
   },
   actions: {
-    requestExport: (_args) => CommandRequests.use((requests) => requests.request(CommandRequest.cases.Export.make({})))
+    requestExport: (_args) => CommandRequests.use((requests) => requests.request(CommandRequest.cases.Export.make({}))),
   },
   actors: { nextRequest, copyValue, openLocation, exportSession, saveTheme, noticeExpiry },
   states: {
@@ -157,8 +158,8 @@ export const commandsMachine = setupEffect({
     copying: { schemas: { input: Copyable } },
     revealing: { schemas: { input: SourceLocation } },
     exporting: {},
-    saving: { schemas: { input: ThemeId } }
-  }
+    saving: { schemas: { input: ThemeId } },
+  },
 }).createMachine({
   id: "commands",
   context: { notice: Option.none() },
@@ -171,23 +172,23 @@ export const commandsMachine = setupEffect({
       states: {
         quiet: {},
         showing: {
-          invoke: { src: "noticeExpiry", onDone: { target: "quiet", context: { notice: Option.none() } } }
-        }
-      }
+          invoke: { src: "noticeExpiry", onDone: { target: "quiet", context: { notice: Option.none() } } },
+        },
+      },
     },
     copying: {
-      invoke: { src: "copyValue", input: ({ input }) => input, onDone: shown }
+      invoke: { src: "copyValue", input: ({ input }) => input, onDone: shown },
     },
     revealing: {
-      invoke: { src: "openLocation", input: ({ input }) => input, onDone: shown }
+      invoke: { src: "openLocation", input: ({ input }) => input, onDone: shown },
     },
     exporting: {
-      invoke: { src: "exportSession", onDone: shown }
+      invoke: { src: "exportSession", onDone: shown },
     },
     saving: {
-      invoke: { src: "saveTheme", input: ({ input }) => input, onDone: saved }
-    }
-  }
+      invoke: { src: "saveTheme", input: ({ input }) => input, onDone: saved },
+    },
+  },
 })
 
 export type CommandsEvent = EventFromLogic<typeof commandsMachine>

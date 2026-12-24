@@ -2,10 +2,7 @@
   "mcpServers": {
     "traits": {
       "command": "bun",
-      "args": [
-        "x",
-        "traits"
-      ]
+      "args": ["x", "traits"]
     }
   }
 }

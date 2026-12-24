@@ -1,4 +1,3 @@
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, DateTime, Duration, Effect, Layer, Option, Schema, Stream } from "effect"
 import { act } from "react"
 
@@ -9,8 +8,10 @@ import { DebuggeeState, FiberId, RemoteValue, SpanFrame } from "@efftui/debugger
 import type { DebugSession } from "@efftui/debugger/EffectDebugger.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ClientNameFromUrl, ServerStatus } from "@efftui/devtools/domain.ts"
-import { span, succeededBetween, reported } from "@efftui/tracer/fixtures.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { span, succeededBetween, reported } from "@efftui/tracer/fixtures.ts"
+import type { TestRendererSetup } from "@opentui/core/testing"
+
 import { frameShowing, press, pressLeader } from "./app-session.ts"
 import { debugOver } from "./debug-session.ts"
 import { counter, polledMetrics } from "./metrics-app.ts"
@@ -24,7 +25,7 @@ const pausedIn = (text: string, defect: boolean): DebugSession => ({
   resume: Effect.void,
   context: Effect.succeed([variable(text)]),
   spanStack: Effect.succeed([
-    SpanFrame.Span({ spanId: "order", traceId: "trace", name: text, location: Option.none(), attributes: [] })
+    SpanFrame.Span({ spanId: "order", traceId: "trace", name: text, location: Option.none(), attributes: [] }),
   ]),
   fibers: Effect.succeed([
     {
@@ -37,22 +38,22 @@ const pausedIn = (text: string, defect: boolean): DebugSession => ({
       seenFor: Duration.seconds(1),
       span: Option.some(text),
       location: Option.none(),
-      attributes: [variable(text)]
-    }
+      attributes: [variable(text)],
+    },
   ]),
   children: () => Effect.succeed([]),
   interruptFiber: () => Effect.void,
   pauseOnDefects: Effect.succeed(false),
   setPauseOnDefects: (enabled) => Effect.succeed(enabled),
-  takePauseReveal: Effect.succeed({ location: Option.none(), values: defect ? [variable(text)] : [] })
+  takePauseReveal: Effect.succeed({ location: Option.none(), values: defect ? [variable(text)] : [] }),
 })
 
 const debugging = (text: string, defect: boolean) =>
   debugOver({
     ...pausedIn(text, defect),
     state: Stream.make(DebuggeeState.Paused({ reason: text, location: Option.none() })).pipe(
-      Stream.concat(Stream.never)
-    )
+      Stream.concat(Stream.never),
+    ),
   })
 
 const jsonText = (text: string) => JSON.stringify(text).slice(1, -1)
@@ -66,11 +67,11 @@ const tracing = (text: string) =>
             spanId: "request",
             name: jsonText(text),
             status: succeededBetween("1000", "3501000"),
-            attributes: JSON.stringify([[text, text]])
-          })
-        )
-      )
-    )
+            attributes: JSON.stringify([[text, text]]),
+          }),
+        ),
+      ),
+    ),
   )
 
 const polling = (text: string) =>
@@ -87,26 +88,26 @@ export const serving = (names: ReadonlyArray<string>) =>
       const apps = yield* Effect.forEach(names, (text, index) =>
         Schema.decodeEffect(ClientNameFromUrl)(text).pipe(
           Effect.orDie,
-          Effect.map((name) => ({ id: ClientId.make(index + 1), name, connectedAt }))
-        )
+          Effect.map((name) => ({ id: ClientId.make(index + 1), name, connectedAt })),
+        ),
       )
 
       return DevToolsClients.of({
         ...clients,
         status: Stream.make(ServerStatus.Listening({ port: 34_437 })).pipe(Stream.concat(Stream.never)),
         clients: Stream.make({ clients: apps, active: Option.map(Array.head(apps), (app) => app.id) }).pipe(
-          Stream.concat(Stream.never)
-        )
+          Stream.concat(Stream.never),
+        ),
       })
-    })
+    }),
   )
 
 export const populatedApp = (
   text: string,
-  { defect = true, base = appLayerOn(0) }: { readonly defect?: boolean; readonly base?: AppLayer } = {}
+  { defect = true, base = appLayerOn(0) }: { readonly defect?: boolean; readonly base?: AppLayer } = {},
 ): AppLayer =>
   Layer.mergeAll(debugging(text, defect), tracing(text)).pipe(
-    Layer.provideMerge(serving([text]).pipe(Layer.provideMerge(polling(text).pipe(Layer.provideMerge(base)))))
+    Layer.provideMerge(serving([text]).pipe(Layer.provideMerge(polling(text).pipe(Layer.provideMerge(base))))),
   )
 
 const surfaceKeys: Record<SurfaceId, string> = {
@@ -116,7 +117,7 @@ const surfaceKeys: Record<SurfaceId, string> = {
   context: "x",
   "span-stack": "s",
   fibers: "f",
-  breakpoints: "b"
+  breakpoints: "b",
 }
 
 export const attachToPausedSession = async (setup: TestRendererSetup) => {

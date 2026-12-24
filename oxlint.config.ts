@@ -1,5 +1,4 @@
 import { fileURLToPath } from "node:url"
-
 import { defineConfig } from "oxlint"
 
 import { withReference } from "./tools/oxlint/config.ts"
@@ -11,19 +10,19 @@ const testHooks = {
   name: "bun:test",
   importNames: ["afterAll", "afterEach", "beforeAll", "beforeEach"],
   message:
-    "Register bun:test lifecycle hooks in the test file that needs them, or in the bunfig preload (src/testing/session-cleanup.ts). A hook in a shared module runs for every test file that imports it."
+    "Register bun:test lifecycle hooks in the test file that needs them, or in the bunfig preload (src/testing/session-cleanup.ts). A hook in a shared module runs for every test file that imports it.",
 }
 
 const parentImports = {
   regex: String.raw`^\.\./`,
   message:
-    "Import across directories through @efftui/<path from src>, for example @efftui/testing/effect-test.ts. Use ./ for the same directory or below."
+    "Import across directories through @efftui/<path from src>, for example @efftui/testing/effect-test.ts. Use ./ for the same directory or below.",
 }
 
 const reposImports = {
   regex: "(^|/)repos(/|$)",
   message:
-    "repos/ holds read-only reference source (AGENTS.md). Import the library from its package, such as effect or @opentui/core."
+    "repos/ holds read-only reference source (AGENTS.md). Import the library from its package, such as effect or @opentui/core.",
 }
 
 const BIGINT_MESSAGE =
@@ -32,7 +31,7 @@ const BIGINT_MESSAGE =
 const tagProperty = {
   property: "_tag",
   message:
-    "Do not read `_tag`. Match on tagged values with Match.tag / Match.tags / $match, assert them in tests with toBeInstanceOf or a tagged constructor, or use Predicate.isTagged."
+    "Do not read `_tag`. Match on tagged values with Match.tag / Match.tags / $match, assert them in tests with toBeInstanceOf or a tagged constructor, or use Predicate.isTagged.",
 }
 
 const effectRunners = [
@@ -47,17 +46,17 @@ const effectRunners = [
   "runSync",
   "runSyncExit",
   "runSyncExitWith",
-  "runSyncWith"
+  "runSyncWith",
 ].map((property) => ({
   object: "Effect",
   property,
   message:
-    "Run an Effect only at an edge: BunRuntime.runMain in an entrypoint, a test, or a helper under src/testing. Elsewhere return the Effect to the caller."
+    "Run an Effect only at an edge: BunRuntime.runMain in an entrypoint, a test, or a helper under src/testing. Elsewhere return the Effect to the caller.",
 }))
 
 const safeText = (element: string, styled = true) => ({
   element,
-  message: `Use ${element === "text" ? "SafeText" : "SafeSpan"} from src/ui/SafeText.tsx${styled ? ", styled with attributes" : ""}: it writes every string through displayText, so app text cannot put control characters on the terminal.`
+  message: `Use ${element === "text" ? "SafeText" : "SafeSpan"} from src/ui/SafeText.tsx${styled ? ", styled with attributes" : ""}: it writes every string through displayText, so app text cannot put control characters on the terminal.`,
 })
 
 /**
@@ -92,8 +91,8 @@ export default defineConfig(
               object: "DateTime",
               property: "makeUnsafe",
               message:
-                "DateTime.makeUnsafe throws on a time outside the Date range, which DevTools wire times can be. Use DateTime.make, which returns an Option."
-            }
+                "DateTime.makeUnsafe throws on a time outside the Date range, which DevTools wire times can be. Use DateTime.make, which returns an Option.",
+            },
           ],
           // The reference leaves these four off. This code passes them, so they stay on here.
           "import/no-duplicates": ["error", { considerQueryString: true }],
@@ -109,9 +108,9 @@ export default defineConfig(
           // DevToolsSchema.Span and SpanEvent are plain-object types that share a name with their Schema (src/tracer/SpanTree.ts).
           "typescript/no-misused-spread": [
             "error",
-            { allow: [{ from: "package", name: ["Span", "SpanEvent"], package: "effect" }] }
-          ]
-        }
+            { allow: [{ from: "package", name: ["Span", "SpanEvent"], package: "effect" }] },
+          ],
+        },
       },
       {
         files: ["src/**/*.tsx"],
@@ -122,17 +121,17 @@ export default defineConfig(
               forbid: [
                 safeText("text", false),
                 safeText("span", false),
-                ...["b", "strong", "i", "em", "u", "a"].map((element) => safeText(element))
-              ]
-            }
+                ...["b", "strong", "i", "em", "u", "a"].map((element) => safeText(element)),
+              ],
+            },
           ],
           // A DOM attribute list: OpenTUI's intrinsic elements take renderable props such as flexDirection and fg.
           "react/no-unknown-property": "off",
           // Option.match and Array.match take JSX-returning callbacks under onSome, onEmpty and the like, run them during render and return elements, not component types, so they define no component (src/ui/StatusLine.tsx).
           "react/no-unstable-nested-components": ["error", { propNamePattern: "on*" }],
           // tsconfig.json compiles JSX with the automatic runtime (jsx: react-jsx, jsxImportSource: @opentui/react), so React need not be in scope.
-          "react/react-in-jsx-scope": "off"
-        }
+          "react/react-in-jsx-scope": "off",
+        },
       },
       {
         // Effect's Context.Service statics use and useSync read as React hooks. These files hold no component.
@@ -159,9 +158,9 @@ export default defineConfig(
           "src/theme/atoms.ts",
           "src/theme/machine.ts",
           "src/tracer/SpanStore.ts",
-          "src/tracer/views/tree/machine.ts"
+          "src/tracer/views/tree/machine.ts",
         ],
-        rules: { "react/rules-of-hooks": "off" }
+        rules: { "react/rules-of-hooks": "off" },
       },
       {
         // tsconfig.json's noImplicitReturns checks return paths with types. This rule counts the `return yield*` of an Effect that never succeeds, which the missingReturnYieldStar diagnostic requires, as a returned value.
@@ -180,42 +179,42 @@ export default defineConfig(
           "src/server/ensure.ts",
           "src/server/lock.ts",
           "src/server/record.ts",
-          "src/terminal/Terminal.ts"
+          "src/terminal/Terminal.ts",
         ],
-        rules: { "typescript/consistent-return": "off" }
+        rules: { "typescript/consistent-return": "off" },
       },
       {
         // AGENTS.md: tests sit beside the code they cover, and Layer.mock stubs part of a service because a call to a method the test did not stub dies.
         files: ["src/**/*.test.{ts,tsx}"],
-        rules: { "effectrc/no-layer-mock": "off", "effectrc/no-test-code-in-src": "off" }
+        rules: { "effectrc/no-layer-mock": "off", "effectrc/no-test-code-in-src": "off" },
       },
       {
         // AGENTS.md: a test passes its time budget as an argument, because the runner owns the timeout. Retries stay banned.
         files: ["src/**/*.test.{ts,tsx}", "src/testing/**"],
-        rules: { "effectrc/no-flake-masking": ["error", { check: "retry" }] }
+        rules: { "effectrc/no-flake-masking": ["error", { check: "retry" }] },
       },
       {
         // These print what they measured: render tests their captured frames, the budget measure its report.
         files: [
           "src/app/remote-render.test.tsx",
           "src/app/session-link-render.test.tsx",
-          "src/testing/remote-budget.measure.ts"
+          "src/testing/remote-budget.measure.ts",
         ],
-        rules: { "no-console": "off" }
+        rules: { "no-console": "off" },
       },
       {
         // Tests and src/testing build BigInt and DateTime.makeUnsafe values from numbers and times they make, never from wire values, and AGENTS.md has tests run Effects through src/testing helpers (efftui/no-manual-effect-run-in-tests guards the test files).
         files: ["src/**/*.test.{ts,tsx}", "src/testing/**"],
         rules: {
           "no-restricted-globals": "off",
-          "no-restricted-properties": ["error", tagProperty]
-        }
+          "no-restricted-properties": ["error", tagProperty],
+        },
       },
       {
         files: ["src/**/*.test.{ts,tsx}", "src/testing/session-cleanup.ts"],
         rules: {
-          "no-restricted-imports": ["error", { patterns: [parentImports, reposImports] }]
-        }
+          "no-restricted-imports": ["error", { patterns: [parentImports, reposImports] }],
+        },
       },
       {
         files: ["src/debugger/fixtures/*-program.ts", "src/demo/debuggee.ts", "src/testing/run-fixture.ts"],
@@ -229,12 +228,12 @@ export default defineConfig(
                 {
                   regex: "^@efftui/",
                   message:
-                    "Node runs this program directly and does not read tsconfig paths, so an @efftui/ import fails to resolve. Import with a relative path."
-                }
-              ]
-            }
-          ]
-        }
+                    "Node runs this program directly and does not read tsconfig paths, so an @efftui/ import fails to resolve. Import with a relative path.",
+                },
+              ],
+            },
+          ],
+        },
       },
       {
         files: ["src/testing/cpu-calibration.ts"],
@@ -249,12 +248,12 @@ export default defineConfig(
                 {
                   regex: "^([^e]|e[^f]|ef[^f]|eff[^e]|effe[^c]|effec[^t]|effect[^/])",
                   message:
-                    "The CPU guard divides by this calibration workload, so app code here would slow the baseline with the app and hide the regression. Import only effect."
-                }
-              ]
-            }
-          ]
-        }
+                    "The CPU guard divides by this calibration workload, so app code here would slow the baseline with the app and hide the regression. Import only effect.",
+                },
+              ],
+            },
+          ],
+        },
       },
       {
         // The launcher runs on the user's Node with nothing installed beside it, so it cannot import effect's Predicate or Schema and checks its inputs with typeof.
@@ -272,13 +271,13 @@ export default defineConfig(
                 {
                   regex: "^([^n]|n[^o]|no[^d]|nod[^e]|node[^:])",
                   message:
-                    "The launcher runs on the user's Node with nothing installed beside it. Import only node: built-ins."
-                }
-              ]
-            }
-          ]
-        }
-      }
-    ]
-  })
+                    "The launcher runs on the user's Node with nothing installed beside it. Import only node: built-ins.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+  }),
 )

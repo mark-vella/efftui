@@ -1,10 +1,10 @@
 import type { HashSet } from "effect"
 import { Array, Option } from "effect"
 
+import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import type { Expansion } from "@efftui/tracer/span-text.ts"
 import { cellWidth, displayText, plural, tokenEllipsis } from "@efftui/ui/display-text.ts"
 import type { DisplayText } from "@efftui/ui/display-text.ts"
-import type { Expansion } from "@efftui/tracer/span-text.ts"
-import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 
 export type TracerRow = {
   readonly spanId: string
@@ -27,7 +27,7 @@ const rowOf = (visible: SpanTree.VisibleSpan): TracerRow => ({
   depth: visible.depth,
   label: displayText(SpanTree.label(visible.node)),
   expansion: expansionOf(visible),
-  status: SpanTree.status(visible.node)
+  status: SpanTree.status(visible.node),
 })
 
 export const tracerRows = (tree: SpanTree.SpanTree, expanded: HashSet.HashSet<string>): ReadonlyArray<TracerRow> =>
@@ -38,7 +38,7 @@ const summaryForms = (counts: SpanTree.SpanCounts): Array.NonEmptyReadonlyArray<
     plural(counts.traces, "trace"),
     plural(counts.reported, "span"),
     `${counts.failed} failed`,
-    `${counts.running} running`
+    `${counts.running} running`,
   ]
 
   const lastSeen = (words: string) => (counts.lastSeen > 0 ? [`${counts.lastSeen} ${words}`] : [])
@@ -46,7 +46,7 @@ const summaryForms = (counts: SpanTree.SpanCounts): Array.NonEmptyReadonlyArray<
   return [
     ["all clients", ...totals, ...lastSeen("last seen running")],
     ["all clients", ...totals, ...lastSeen("last seen")],
-    [...totals, ...lastSeen("last seen")]
+    [...totals, ...lastSeen("last seen")],
   ]
 }
 
@@ -57,7 +57,7 @@ export const summaryLine = (counts: SpanTree.SpanCounts, columns: number): Displ
     Array.findFirst(forms, (form) => cellWidth(form) <= columns),
     {
       onNone: () => tokenEllipsis(Array.lastNonEmpty(forms), columns),
-      onSome: displayText
-    }
+      onSome: displayText,
+    },
   )
 }

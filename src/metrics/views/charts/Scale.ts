@@ -7,13 +7,13 @@ export type Range = {
 
 export const rangeFromZero = (values: ReadonlyArray<number>): Range => ({
   low: Array.reduce(values, 0, (lowest, value) => Number.min(lowest, value)),
-  high: Array.reduce(values, 0, (highest, value) => Number.max(highest, value))
+  high: Array.reduce(values, 0, (highest, value) => Number.max(highest, value)),
 })
 
 export const extentOf = (values: ReadonlyArray<number>): Range =>
   Array.match(values, {
     onEmpty: () => ({ low: 0, high: 0 }),
-    onNonEmpty: (some) => ({ low: Array.min(some, Order.Number), high: Array.max(some, Order.Number) })
+    onNonEmpty: (some) => ({ low: Array.min(some, Order.Number), high: Array.max(some, Order.Number) }),
   })
 
 /**
@@ -34,7 +34,7 @@ const roundStepsNear = (span: number) => {
   const power = Math.floor(Math.log10(span))
 
   return Array.flatMap(Array.range(power - 1, power + 1), (exponent) =>
-    Array.map(roundMantissas, (mantissa) => mantissa * 10 ** exponent)
+    Array.map(roundMantissas, (mantissa) => mantissa * 10 ** exponent),
   )
 }
 
@@ -44,7 +44,7 @@ const axisEvery = (range: Range, step: number): Axis => {
 
   return {
     range: { low: first * step, high: last * step },
-    ticks: Array.map(Array.range(first, last), (multiple) => multiple * step)
+    ticks: Array.map(Array.range(first, last), (multiple) => multiple * step),
   }
 }
 
@@ -54,7 +54,7 @@ const extentOfAxis = (axis: Axis) => axis.range.high - axis.range.low
 
 const tightest = Order.combineAll([
   Order.mapInput(Order.Number, extentOfAxis),
-  Order.mapInput(Order.flip(Order.Number), intervalsOf)
+  Order.mapInput(Order.flip(Order.Number), intervalsOf),
 ])
 
 /**
@@ -82,11 +82,11 @@ export const roundAxis = (range: Range, steps: number): Axis => {
   return Array.match(
     Array.filter(
       Array.map(roundStepsNear(span), (step) => axisEvery(range, step)),
-      fits
+      fits,
     ),
     {
       onEmpty: () => unwidened,
-      onNonEmpty: (axes) => Array.min(axes, tightest)
-    }
+      onNonEmpty: (axes) => Array.min(axes, tightest),
+    },
   )
 }

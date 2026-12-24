@@ -1,29 +1,30 @@
 import { Duration, Effect, Layer, Option, Match, Stream, SubscriptionRef } from "effect"
 
-import type { Consumer } from "@efftui/debugger/domain.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
+import type { Consumer } from "@efftui/debugger/domain.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import type { ClientId } from "@efftui/devtools/domain.ts"
 import { InvalidPollInterval } from "@efftui/metrics/error.ts"
 import { frameViews } from "@efftui/metrics/frame.ts"
 import { MetricsPoller, Refreshed } from "@efftui/metrics/poller.ts"
 import { ConsumerHeader } from "@efftui/server/Api.ts"
-import { SessionRequestFailed } from "@efftui/session/error.ts"
-import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { SessionExport } from "@efftui/session/SessionExport.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import type { PollingChange } from "@efftui/session/SessionWrites.ts"
+import { tuiConsumer } from "@efftui/session/consumer.ts"
+import { SessionRequestFailed } from "@efftui/session/error.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+
+import { RemoteSession, requested, serverStatusOf } from "./RemoteSession.ts"
+import type { RemoteAccess, Relocate, RemoteEndpoint } from "./RemoteSession.ts"
 import { remoteDebugAuthority } from "./debugger.ts"
 import {
   clientNotConnected,
   invalidPollInterval,
   RemoteUnsupported,
   serverStartFailed,
-  sessionExportFailed
+  sessionExportFailed,
 } from "./errors.ts"
-import { RemoteSession, requested, serverStatusOf } from "./RemoteSession.ts"
-import type { RemoteAccess, Relocate, RemoteEndpoint } from "./RemoteSession.ts"
 
 const attributed = (consumer: Consumer) => ({ [ConsumerHeader]: consumer })
 
@@ -43,7 +44,7 @@ const remoteWrites = Layer.effect(
     const startServer = Effect.fn("SessionWrites.startServer")(function* (consumer: Consumer) {
       const written = yield* client.writes.startServer({ headers: attributed(consumer) }).pipe(
         write("startServer"),
-        Effect.catchTag("IngestUnavailable", (error) => Effect.fail(serverStartFailed(error)))
+        Effect.catchTag("IngestUnavailable", (error) => Effect.fail(serverStartFailed(error))),
       )
 
       yield* applied.ingest(written)
@@ -62,7 +63,7 @@ const remoteWrites = Layer.effect(
     const setPolling = Effect.fn("SessionWrites.setPolling")(function* (consumer: Consumer, change: PollingChange) {
       const intervalMillis = yield* Option.match(change.interval, {
         onNone: () => Effect.succeed(Option.none<number>()),
-        onSome: (interval) => Effect.asSome(validInterval(interval))
+        onSome: (interval) => Effect.asSome(validInterval(interval)),
       })
 
       const written = yield* client.writes
@@ -70,19 +71,19 @@ const remoteWrites = Layer.effect(
           headers: attributed(consumer),
           payload: {
             ...Option.match(intervalMillis, { onNone: () => ({}), onSome: (millis) => ({ intervalMillis: millis }) }),
-            ...Option.match(change.paused, { onNone: () => ({}), onSome: (paused) => ({ paused }) })
-          }
+            ...Option.match(change.paused, { onNone: () => ({}), onSome: (paused) => ({ paused }) }),
+          },
         })
         .pipe(
           write("setPolling"),
-          Effect.catchTag("InvalidPollInterval", (error) => Effect.fail(invalidPollInterval(error)))
+          Effect.catchTag("InvalidPollInterval", (error) => Effect.fail(invalidPollInterval(error))),
         )
 
       yield* applied.polling(written)
 
       return {
         result: { status: written.status, interval: Duration.millis(written.intervalMillis) },
-        revision: written.revision
+        revision: written.revision,
       }
     })
 
@@ -93,21 +94,21 @@ const remoteWrites = Layer.effect(
 
       return {
         result: { status: written.status, interval: Duration.millis(written.intervalMillis) },
-        revision: written.revision
+        revision: written.revision,
       }
     })
 
     return SessionWrites.of({
       current: client.session.session({ query: {} }).pipe(
         write("current"),
-        Effect.map(({ writes }) => writes)
+        Effect.map(({ writes }) => writes),
       ),
       selectClient: Effect.fn("SessionWrites.selectClient")(function* (consumer: Consumer, id: ClientId) {
         const written = yield* client.writes
           .selectClient({ headers: attributed(consumer), payload: { clientId: id } })
           .pipe(
             write("selectClient"),
-            Effect.catchTag("ClientNotConnected", (error) => Effect.fail(clientNotConnected(error)))
+            Effect.catchTag("ClientNotConnected", (error) => Effect.fail(clientNotConnected(error))),
           )
 
         yield* applied.active(written)
@@ -121,7 +122,7 @@ const remoteWrites = Layer.effect(
       toggleServer: Effect.fn("SessionWrites.toggleServer")(function* (consumer: Consumer) {
         const written = yield* client.writes.toggleServer({ headers: attributed(consumer) }).pipe(
           write("toggleServer"),
-          Effect.catchTag("IngestUnavailable", (error) => Effect.fail(serverStartFailed(error)))
+          Effect.catchTag("IngestUnavailable", (error) => Effect.fail(serverStartFailed(error))),
         )
 
         yield* applied.ingest(written)
@@ -131,16 +132,16 @@ const remoteWrites = Layer.effect(
       exportSession: Effect.fn("SessionWrites.exportSession")(function* (consumer: Consumer) {
         const written = yield* client.writes.exportSession({ headers: attributed(consumer) }).pipe(
           write("exportSession"),
-          Effect.catchTag("SessionExportFailed", (error) => Effect.fail(sessionExportFailed(error)))
+          Effect.catchTag("SessionExportFailed", (error) => Effect.fail(sessionExportFailed(error))),
         )
 
         return {
           result: { file: written.file, spans: written.spans, metrics: written.metrics },
-          revision: written.revision
+          revision: written.revision,
         }
-      })
+      }),
     })
-  })
+  }),
 )
 
 const remoteClients = Layer.effect(
@@ -160,9 +161,9 @@ const remoteClients = Layer.effect(
       toggle: () => writes.toggleServer(tuiConsumer).pipe(Effect.asVoid),
       select: (id) => writes.selectClient(tuiConsumer, id).pipe(Effect.map(({ result }) => result.previous)),
       requestMetrics: () => unsupported("DevToolsClients.requestMetrics"),
-      observeMetrics: () => unsupported("DevToolsClients.observeMetrics")
+      observeMetrics: () => unsupported("DevToolsClients.observeMetrics"),
     })
-  })
+  }),
 )
 
 const remoteSpans = Layer.effect(
@@ -176,9 +177,9 @@ const remoteSpans = Layer.effect(
       ingest: () => unsupported("SpanStore.ingest"),
       reset: session.client.spans
         .reset({ headers: attributed(tuiConsumer) })
-        .pipe(requested("SpanStore.reset", session.timings.request), Effect.andThen(session.syncSpans))
+        .pipe(requested("SpanStore.reset", session.timings.request), Effect.andThen(session.syncSpans)),
     })
-  })
+  }),
 )
 
 const remotePoller = Layer.effect(
@@ -194,7 +195,7 @@ const remotePoller = Layer.effect(
         .pipe(
           requested(value ? "MetricsPoller.pause" : "MetricsPoller.resume", timings.request),
           Effect.catchTag("InvalidPollInterval", Effect.die),
-          Effect.flatMap(session.written.polling)
+          Effect.flatMap(session.written.polling),
         )
 
     return MetricsPoller.of({
@@ -208,7 +209,7 @@ const remotePoller = Layer.effect(
           .refresh({ payload: { clientId: id }, query: { detail: "complete" } })
           .pipe(
             requested("MetricsPoller.refresh", timings.request),
-            Effect.catchTag("ClientNotConnected", (error) => Effect.fail(clientNotConnected(error)))
+            Effect.catchTag("ClientNotConnected", (error) => Effect.fail(clientNotConnected(error))),
           )
 
         return yield* Match.valueTags(refreshed, {
@@ -218,23 +219,23 @@ const remotePoller = Layer.effect(
               ? Effect.fail(new SessionRequestFailed({ operation: "MetricsPoller.refresh", reason: "InvalidResponse" }))
               : Effect.succeed(Refreshed.Unrecorded({ snapshot })),
           Stalled: () =>
-            Effect.fail(new SessionRequestFailed({ operation: "MetricsPoller.refresh", reason: "InvalidResponse" }))
+            Effect.fail(new SessionRequestFailed({ operation: "MetricsPoller.refresh", reason: "InvalidResponse" })),
         })
       }),
       setPollInterval: (interval) =>
         writes.setPolling(tuiConsumer, { interval: Option.some(interval), paused: Option.none() }).pipe(Effect.asVoid),
       pause: paused(true),
       resume: paused(false),
-      reset: writes.resetMetrics(tuiConsumer).pipe(Effect.asVoid)
+      reset: writes.resetMetrics(tuiConsumer).pipe(Effect.asVoid),
     })
-  })
+  }),
 )
 
 const remoteExport = Layer.effect(
   SessionExport,
   SessionWrites.useSync((writes) =>
-    SessionExport.of({ write: writes.exportSession(tuiConsumer).pipe(Effect.map(({ result }) => result)) })
-  )
+    SessionExport.of({ write: writes.exportSession(tuiConsumer).pipe(Effect.map(({ result }) => result)) }),
+  ),
 )
 
 /**
@@ -247,5 +248,5 @@ const remoteExport = Layer.effect(
 export const remoteServices = (endpoint: RemoteEndpoint, relocate?: Relocate, access?: RemoteAccess) =>
   Layer.mergeAll(remoteClients, remoteSpans, remotePoller, remoteExport, DebugControl.layer).pipe(
     Layer.provideMerge(Layer.merge(remoteWrites, remoteDebugAuthority)),
-    Layer.provideMerge(RemoteSession.layer(endpoint, relocate, access))
+    Layer.provideMerge(RemoteSession.layer(endpoint, relocate, access)),
   )

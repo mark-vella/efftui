@@ -1,4 +1,3 @@
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test"
 import { ConfigProvider, Duration, FileSystem, Layer } from "effect"
 
@@ -10,10 +9,12 @@ import {
   press,
   pressLeader,
   startSession,
-  statusRow
+  statusRow,
 } from "@efftui/testing/app-session.ts"
 import { onDisk, temporaryDirectory } from "@efftui/testing/disk.ts"
 import { pickFreePort } from "@efftui/testing/free-port.ts"
+import type { TestRendererSetup } from "@opentui/core/testing"
+
 import { AppConfig } from "./AppConfig.ts"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
@@ -50,37 +51,37 @@ describe("the app configured by its config file", () => {
       80,
       "an upper-case key without shift",
       '"tracer_reset": "R"',
-      'Expected lower-case key names; write "R" as "shift+r" at ["keybinds"]["tracer_reset"]'
-    ]
+      'Expected lower-case key names; write "R" as "shift+r" at ["keybinds"]["tracer_reset"]',
+    ],
   ])(
     "at %i columns, a file with %s starts the app on the defaults and shows all of why the file was ignored",
     async (width, _, keybind, issue) => {
       const { setup, configFile } = await appWithConfigFile(
         `{ "keybinds": { ${keybind}, "leader": "ctrl+a" } }`,
-        (layer, options) => startSession(layer, { ...options, width })
+        (layer, options) => startSession(layer, { ...options, width }),
       )
 
       expect(problemText(setup).replaceAll(" ", "")).toBe(
         `Could not load ${configFile}; using the default settings. ${issue}. Check the file and restart efftui after correcting it.`.replaceAll(
           " ",
-          ""
-        )
+          "",
+        ),
       )
       expect(statusRow(setup)).toContain("ctrl+x menu")
-    }
+    },
   )
 
   test.each([
     [
       "an unfinished leader key",
       "leader",
-      'Expected exactly one key for the leader, such as "ctrl+x" or "space" at ["keybinds"]["leader"]'
+      'Expected exactly one key for the leader, such as "ctrl+x" or "space" at ["keybinds"]["leader"]',
     ],
     [
       "a command key the keymap cannot parse",
       "pane_next",
-      'Use a key or key sequence, such as "ctrl+x", "tab" or "<leader>pm" at ["keybinds"]["pane_next"]'
-    ]
+      'Use a key or key sequence, such as "ctrl+x", "tab" or "<leader>pm" at ["keybinds"]["pane_next"]',
+    ],
   ])(
     "%s starts the app on the default keys, says which key was ignored, and the keymap reports nothing",
     async (_, binding, issue) => {
@@ -91,11 +92,11 @@ describe("the app configured by its config file", () => {
       consoleErrors.mockRestore()
 
       expect(problemText(setup)).toBe(
-        `Could not load ${configFile}; using the default settings. ${issue}. Check the file and restart efftui after correcting it.`
+        `Could not load ${configFile}; using the default settings. ${issue}. Check the file and restart efftui after correcting it.`,
       )
       expect(statusRow(setup)).toContain("ctrl+x menu  j/k select  s start/stop")
       expect(keymapErrors).toEqual([])
-    }
+    },
   )
 
   test("the leader key from the file opens the leader menu and is shown in the status line", async () => {
@@ -151,7 +152,7 @@ describe("the app configured by its config file", () => {
   test("a theme in the file draws even the first frame in its palette", async () => {
     const { setup } = await appWithConfigFile(
       `{ "theme": "github-light" }`,
-      async (layer, options) => (await mountSession(layer, options)).setup
+      async (layer, options) => (await mountSession(layer, options)).setup,
     )
 
     await setup.renderOnce()
@@ -175,7 +176,7 @@ describe("the app configured by its config file", () => {
   test("remapped section, view and pane keys drive both the behaviour and every legend and hint, and the defaults stop acting", async () => {
     const setup = await startSession(
       appLayerWith(AppConfig.layerTest({ keybinds: { surface_next: "n", view_next: "w", pane_next: "ctrl+o" } })),
-      { width: 140, height: 24 }
+      { width: 140, height: 24 },
     )
 
     const rows = () => setup.captureCharFrame().split("\n")
@@ -209,7 +210,7 @@ describe("the app configured by its config file", () => {
       afterOldViewKey,
       rows()[4],
       rows()[2]?.trimEnd().split("  ").at(-1)?.trim(),
-      statusRow(setup)
+      statusRow(setup),
     ]).toEqual([
       "[ n section",
       " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy  o location  ctrl+o/shift+tab pane  [/n section",
@@ -219,7 +220,7 @@ describe("the app configured by its config file", () => {
       expect.stringMatching(/^┌─ Tree · newest first ─/),
       expect.stringMatching(/^┌─ Operations · by span name ─/),
       "w shift+v view 2/5",
-      " q quit  ? help  ctrl+x menu  w view  j/k scroll  y copy  o location  ctrl+o/shift+tab pane  [/n section"
+      " q quit  ? help  ctrl+x menu  w view  j/k scroll  y copy  o location  ctrl+o/shift+tab pane  [/n section",
     ])
   })
 
@@ -228,7 +229,7 @@ describe("the app configured by its config file", () => {
       const { setup, configFile } = await startAppWithConfigFile(`{ "keybinds": { "${retired}": "j" } }`)
 
       expect(problemText(setup)).toBe(
-        `Could not load ${configFile}; using the default settings. Expected no excess property at ["keybinds"]["${retired}"]. Check the file and restart efftui after correcting it.`
+        `Could not load ${configFile}; using the default settings. Expected no excess property at ["keybinds"]["${retired}"]. Check the file and restart efftui after correcting it.`,
       )
       expect(statusRow(setup)).toContain("ctrl+x menu  j/k select  s start/stop")
     })

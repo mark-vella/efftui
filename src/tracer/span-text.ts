@@ -10,7 +10,7 @@ export type Outcome = "running" | "lastSeen" | "succeeded" | "failed" | "externa
 const durationUnits = [
   [1_000_000_000, "s"],
   [1_000_000, "ms"],
-  [1000, "µs"]
+  [1000, "µs"],
 ] as const
 
 const unknownDuration = "—"
@@ -20,8 +20,8 @@ export const formatNanos = (nanos: number) =>
     ? Array.findFirst(durationUnits, ([size]) => Math.abs(nanos) >= size).pipe(
         Option.match({
           onNone: () => `${nanos}ns`,
-          onSome: ([size, unit]) => `${(nanos / size).toFixed(2)}${unit}`
-        })
+          onSome: ([size, unit]) => `${(nanos / size).toFixed(2)}${unit}`,
+        }),
       )
     : unknownDuration
 
@@ -40,8 +40,8 @@ const shortMagnitude = (nanos: number): string =>
         const amount = nanos / size
 
         return `${showsFourDigits(amount) ? Math.round(amount) : amount.toPrecision(3)}${unit}`
-      }
-    }
+      },
+    },
   )
 
 export const shortDuration = (nanos: number): string => {
@@ -66,7 +66,7 @@ export const outcomeOf = SpanTree.SpanStatus.$match({
   External: (): Outcome => "external",
   Running: (): Outcome => "running",
   LastSeen: (): Outcome => "lastSeen",
-  Ended: ({ exit }): Outcome => (Exit.isSuccess(exit) ? "succeeded" : "failed")
+  Ended: ({ exit }): Outcome => (Exit.isSuccess(exit) ? "succeeded" : "failed"),
 })
 
 const unendedFor = (startTime: bigint, until: bigint) => `${formatNanos(Number(BigInt.max(until - startTime, 0n)))}+`
@@ -76,11 +76,11 @@ export const durationText = (status: SpanTree.SpanStatus, now: bigint) =>
     External: () => "",
     Running: ({ startTime }) => unendedFor(startTime, now),
     LastSeen: ({ startTime, lastSeenAt }) => unendedFor(startTime, lastSeenAt),
-    Ended: ({ duration }) => formatDuration(duration)
+    Ended: ({ duration }) => formatDuration(duration),
   })
 
 export const estimateText = DurationBuckets.QuantileEstimate.$match({
   AtMost: ({ nanos }) => `≤${shortUpperBound(nanos)}`,
   Longest: ({ nanos }) => shortDuration(nanos),
-  Above: ({ nanos }) => `>${shortLowerBound(nanos)}`
+  Above: ({ nanos }) => `>${shortLowerBound(nanos)}`,
 })

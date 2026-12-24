@@ -1,6 +1,4 @@
-import { BunCrypto, BunHttpServer, BunServices } from "@effect/platform-bun"
 import { expect } from "bun:test"
-import { ChildProcessSpawner } from "effect/process"
 import { Context, Effect, FileSystem, Layer, Path, pipe, Ref, Schema, Struct } from "effect"
 import {
   FetchHttpClient,
@@ -9,12 +7,14 @@ import {
   HttpMethod,
   HttpRouter,
   HttpServer,
-  HttpServerResponse
+  HttpServerResponse,
 } from "effect/http"
+import { ChildProcessSpawner } from "effect/process"
 
+import { BunCrypto, BunHttpServer, BunServices } from "@effect/platform-bun"
 import { PollingWritten } from "@efftui/server/Api.ts"
-import { SessionRecord } from "@efftui/server/record.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
+import { SessionRecord } from "@efftui/server/record.ts"
 import { runAgentCli } from "@efftui/testing/agent-cli.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
@@ -48,7 +48,7 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
                 }
 
                 const incoming = HttpClientRequest.make(request.method)(`${endpoint.apiUrl}${request.url}`, {
-                  headers: request.headers
+                  headers: request.headers,
                 })
 
                 const forwarded =
@@ -67,26 +67,26 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
 
                 const written = yield* pipe(
                   original,
-                  Schema.decodeEffect(Schema.fromJsonString(Schema.toCodecJson(PollingWritten)))
+                  Schema.decodeEffect(Schema.fromJsonString(Schema.toCodecJson(PollingWritten))),
                 )
 
                 const encoded = yield* Schema.encodeEffect(PollingWritten)(written)
 
                 const body = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
-                  Struct.omit(encoded, ["projection", "instanceId"])
+                  Struct.omit(encoded, ["projection", "instanceId"]),
                 )
 
                 return HttpServerResponse.text(bodyKind === "missingFields" ? body : "{", {
                   status: response.status,
-                  headers: response.headers
+                  headers: response.headers,
                 })
-              })
+              }),
             )
 
             const proxy = yield* Layer.build(
               HttpRouter.serve(route, { disableLogger: true, disableListenLog: true }).pipe(
-                Layer.provideMerge(BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 }))
-              )
+                Layer.provideMerge(BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 })),
+              ),
             )
 
             const apiUrl = HttpServer.formatAddress(Context.get(proxy, HttpServer.HttpServer).address)
@@ -105,12 +105,12 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
 
             const result = yield* runAgentCli(["polling", "--interval", "750", "--port", String(port), "--adopt"], {
               home: clientHome,
-              cwd
+              cwd,
             })
 
             const outcome = yield* pipe(
               result.stdout,
-              Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({ _tag: Schema.String })))
+              Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({ _tag: Schema.String }))),
             )
 
             const client = yield* apiClient
@@ -123,9 +123,9 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
             expect(current.polling.intervalMillis).toBe(750)
             expect(yield* Ref.get(writes)).toBe(1)
           }).pipe(Effect.provide(FetchHttpClient.layer)),
-          { settings: { server: { port } }, environment: { XDG_STATE_HOME: serverHome } }
+          { settings: { server: { port } }, environment: { XDG_STATE_HOME: serverHome } },
         )
       }),
-    15_000
+    15_000,
   )
 }

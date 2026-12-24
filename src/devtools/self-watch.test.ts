@@ -1,4 +1,3 @@
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { describe, expect } from "bun:test"
 import { Deferred, Duration, Effect, Layer, Option, Scope, Stream } from "effect"
 
@@ -8,6 +7,8 @@ import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import { closeSession, frameShowing, press, startSession } from "@efftui/testing/app-session.ts"
 import { it } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
+import type { TestRendererSetup } from "@opentui/core/testing"
+
 import * as BunWebSocketServer from "./bun-websocket-server.ts"
 import { DevToolsClients } from "./clients.ts"
 
@@ -29,13 +30,13 @@ const startSelfWatchedApp = Effect.gen(function* () {
       const poller = yield* MetricsPoller
 
       yield* Deferred.succeed(services, { clients, poller })
-    })
+    }),
   )
 
   const port = yield* freePort
 
   const setup = yield* Effect.promise(() =>
-    startSession(sharingServices.pipe(Layer.provideMerge(selfWatchedAppOn(port))))
+    startSession(sharingServices.pipe(Layer.provideMerge(selfWatchedAppOn(port)))),
   )
 
   yield* Effect.promise(() => frameShowing(setup, "● efftui  #1"))
@@ -53,7 +54,7 @@ const telemetryCountWithin = (services: Services, window: Duration.Duration) =>
 
 const untilTelemetryPauses = (services: Services) =>
   telemetryCountWithin(services, Duration.millis(500)).pipe(
-    Effect.repeat({ until: (received) => received === 0, times: 20 })
+    Effect.repeat({ until: (received) => received === 0, times: 20 }),
   )
 
 const showTracer = (setup: TestRendererSetup) => press(setup, "]")
@@ -68,7 +69,7 @@ describe("the self-watched app", () => {
         yield* Effect.promise(() => showTracer(setup))
         yield* Effect.promise(() => frameShowing(setup, "DevToolsClients.requestMetrics"))
       }),
-    sessionBudget
+    sessionBudget,
   )
 
   it.live(
@@ -88,7 +89,7 @@ describe("the self-watched app", () => {
 
         expect(afterPausing).toBe(0)
       }),
-    sessionBudget
+    sessionBudget,
   )
 
   it.live(
@@ -103,7 +104,7 @@ describe("the self-watched app", () => {
         const closedAfterApp = Layer.effectDiscard(Effect.addFinalizer(() => Deferred.succeed(appClosed, undefined)))
 
         const setup = yield* Effect.promise(() =>
-          startSession(selfWatchedAppOn(port).pipe(Layer.provideMerge(closedAfterApp)), { scope })
+          startSession(selfWatchedAppOn(port).pipe(Layer.provideMerge(closedAfterApp)), { scope }),
         )
 
         yield* Effect.promise(() => frameShowing(setup, `server failed on :${port}`))
@@ -113,6 +114,6 @@ describe("the self-watched app", () => {
 
         expect(Option.isSome(closing)).toBe(true)
       }),
-    sessionBudget
+    sessionBudget,
   )
 })

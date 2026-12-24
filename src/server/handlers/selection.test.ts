@@ -1,13 +1,13 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { expect } from "bun:test"
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Scope } from "effect"
 
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { frameClient, MetricsFrame, SelectionGeneration } from "@efftui/metrics/frame.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import { PollingStatus } from "@efftui/metrics/polling.ts"
-import { SessionRevision } from "@efftui/session/writes.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+import { SessionRevision } from "@efftui/session/writes.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
@@ -34,7 +34,7 @@ it.live("aborting an admitted HTTP selection keeps the later reset on client 2 p
         const selecting = yield* client.writes
           .selectClient({
             headers: { "x-efftui-consumer": { kind: "agent", name: "selection" } },
-            payload: { clientId: ClientId.make(2) }
+            payload: { clientId: ClientId.make(2) },
           })
           .pipe(Effect.forkScoped)
 
@@ -61,15 +61,15 @@ it.live("aborting an admitted HTTP selection keeps the later reset on client 2 p
           PollingStatus.cases.Paused.make({ clientId: ClientId.make(2) }),
           MetricsFrame.cases.Empty.make({
             clientId: Option.some(ClientId.make(2)),
-            selectionGeneration: SelectionGeneration.make(2)
-          })
+            selectionGeneration: SelectionGeneration.make(2),
+          }),
         ])
         expect(state.revision).toBe(SessionRevision.make(3))
         expect(Option.map(state.last, ({ write }) => write)).toEqual(Option.some("ResetMetrics"))
       }),
-      { services: gatedSelectionWith(gate), settings: { server: { port } } }
+      { services: gatedSelectionWith(gate), settings: { server: { port } } },
     )
-  })
+  }),
 )
 
 it.live("a selected socket departing before follow answers typed 404 and keeps the applied revision", () =>
@@ -97,9 +97,9 @@ it.live("a selected socket departing before follow answers typed 404 and keeps t
           "/api/clients/active",
           {
             ...credentials,
-            "x-efftui-consumer": "agent:selection"
+            "x-efftui-consumer": "agent:selection",
           },
-          '{"clientId":2}'
+          '{"clientId":2}',
         ).pipe(Effect.forkScoped)
 
         yield* Deferred.await(gate.entered)
@@ -114,12 +114,12 @@ it.live("a selected socket departing before follow answers typed 404 and keeps t
         expect(frameClient((yield* poller.current).frame)).toEqual(Option.some(ClientId.make(1)))
         expect([state.revision, Option.map(state.last, ({ consumer, write }) => ({ consumer, write }))]).toEqual([
           SessionRevision.make(2),
-          Option.some({ consumer: { kind: "agent", name: "selection" }, write: "SelectClient" })
+          Option.some({ consumer: { kind: "agent", name: "selection" }, write: "SelectClient" }),
         ])
 
         yield* Deferred.succeed(gate.release, undefined)
       }),
-      { services: gatedSelectionWith(gate), settings: { server: { port } } }
+      { services: gatedSelectionWith(gate), settings: { server: { port } } },
     )
-  })
+  }),
 )

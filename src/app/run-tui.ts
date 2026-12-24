@@ -1,26 +1,27 @@
-import { BunRuntime } from "@effect/platform-bun"
-import { createCliRenderer } from "@opentui/core"
-import { join } from "@xstate/effect"
 import { Context, Effect, Layer, Option, Schema } from "effect"
 
+import { BunRuntime } from "@effect/platform-bun"
 import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
-import { mountApp } from "./mount.tsx"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { createCliRenderer } from "@opentui/core"
+import { join } from "@xstate/effect"
+
+import { mountApp } from "./mount.tsx"
 import type { AppLayer } from "./runtime.ts"
 
 class RendererStartError extends Schema.TaggedError<RendererStartError, { readonly brand: unique symbol }>()(
   "RendererStartError",
   {
     message: Schema.String,
-    cause: Schema.Defect()
-  }
+    cause: Schema.Defect(),
+  },
 ) {}
 
 class RendererCloseError extends Schema.TaggedError<RendererCloseError, { readonly brand: unique symbol }>()(
   "RendererCloseError",
   {
-    cause: Schema.Defect()
-  }
+    cause: Schema.Defect(),
+  },
 ) {
   override get message() {
     return "the terminal renderer did not close"
@@ -30,18 +31,18 @@ class RendererCloseError extends Schema.TaggedError<RendererCloseError, { readon
 const startRenderer = Effect.acquireRelease(
   Effect.tryPromise({
     try: () => createCliRenderer({ exitOnCtrlC: false, autoFocus: false, targetFps: 30 }),
-    catch: (cause) => new RendererStartError({ message: "failed to start the terminal renderer", cause })
+    catch: (cause) => new RendererStartError({ message: "failed to start the terminal renderer", cause }),
   }),
   (renderer) =>
     Effect.sync(() => renderer.destroy()).pipe(
       Effect.andThen(
         Effect.tryPromise({
           try: () => renderer.closed,
-          catch: (cause) => new RendererCloseError({ cause })
-        })
+          catch: (cause) => new RendererCloseError({ cause }),
+        }),
       ),
-      Effect.ignore
-    )
+      Effect.ignore,
+    ),
 )
 
 /** Builds the app's services around the terminal it renders into. */
@@ -60,10 +61,10 @@ export const tuiProgram = <E>(layerFor: LayerFor<E>) =>
       yield* join(actor).pipe(
         Effect.orDie,
         Effect.raceFirst(
-          Option.match(remote, { onNone: () => Effect.never, onSome: (session) => session.incompatible })
-        )
+          Option.match(remote, { onNone: () => Effect.never, onSome: (session) => session.incompatible }),
+        ),
       )
-    })
+    }),
   )
 
 /** Runs the TUI in this terminal as the process's main program, on the services `layerFor` builds around it. */

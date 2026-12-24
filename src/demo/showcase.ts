@@ -1,6 +1,7 @@
-import { BunRuntime } from "@effect/platform-bun"
 import { Array, Clock, Config, Duration, Effect, Layer, Metric, Random, Schedule, Schema, Stream } from "effect"
 import { DevTools } from "effect/devtools"
+
+import { BunRuntime } from "@effect/platform-bun"
 
 const requestsServed = Metric.counter("http.requests", { description: "Requests served" })
 
@@ -9,12 +10,12 @@ const requestsInFlight = Metric.gauge("http.in_flight", { description: "Requests
 const requestLatency = Metric.histogram("http.latency", {
   description: "Request latency",
   boundaries: Metric.exponentialBoundaries({ start: 4, factor: 2, count: 10 }),
-  attributes: { unit: "ms" }
+  attributes: { unit: "ms" },
 })
 
 const responseStatuses = Metric.frequency("http.status", {
   description: "Responses by status code",
-  preregisteredWords: ["200", "404", "500", "502"]
+  preregisteredWords: ["200", "404", "500", "502"],
 })
 
 const queryLatency = Metric.summary("db.query_latency", {
@@ -22,14 +23,14 @@ const queryLatency = Metric.summary("db.query_latency", {
   maxAge: "15 seconds",
   maxSize: 1000,
   quantiles: [0.5, 0.9, 0.99],
-  attributes: { unit: "ms" }
+  attributes: { unit: "ms" },
 })
 
 class ProductNotFound extends Schema.TaggedError<ProductNotFound, { readonly brand: unique symbol }>()(
   "Showcase.ProductNotFound",
   {
-    sku: Schema.String
-  }
+    sku: Schema.String,
+  },
 ) {
   override get message() {
     return `Product ${this.sku} is not in the catalog`
@@ -39,8 +40,8 @@ class ProductNotFound extends Schema.TaggedError<ProductNotFound, { readonly bra
 class GatewayTimeout extends Schema.TaggedError<GatewayTimeout, { readonly brand: unique symbol }>()(
   "Showcase.GatewayTimeout",
   {
-    orderId: Schema.String
-  }
+    orderId: Schema.String,
+  },
 ) {
   override get message() {
     return `Payment gateway timed out charging order ${this.orderId}`
@@ -60,13 +61,13 @@ const simulateWork = Effect.fnUntraced(function* (minMillis: number, maxMillis: 
 const trafficWavePeriod = Duration.seconds(75)
 
 const trafficLoad = Clock.currentTimeMillis.pipe(
-  Effect.map((now) => (1 - Math.cos((2 * Math.PI * now) / Duration.toMillis(trafficWavePeriod))) / 2)
+  Effect.map((now) => (1 - Math.cos((2 * Math.PI * now) / Duration.toMillis(trafficWavePeriod))) / 2),
 )
 
 const simulateWorkUnderLoad = Effect.fnUntraced(function* (
   minMillis: number,
   maxMillis: number,
-  peakDelayMillis: number
+  peakDelayMillis: number,
 ) {
   const delayMillis = (yield* trafficLoad) * peakDelayMillis
 
@@ -211,7 +212,7 @@ const renderPage = Effect.fn("render.page")(function* (template: string) {
 const routes = [
   { method: "GET", path: "/catalog", template: "catalog.html", handle: listCatalog },
   { method: "POST", path: "/checkout", template: "receipt.html", handle: placeOrder },
-  { method: "GET", path: "/profile", template: "profile.html", handle: loadProfile }
+  { method: "GET", path: "/profile", template: "profile.html", handle: loadProfile },
 ] as const
 
 const handleRequest = Effect.fn("http.request")(function* (requestId: number) {
@@ -231,16 +232,16 @@ const respond = (requestId: number) =>
     Effect.as("200"),
     Effect.catchTags({
       "Showcase.ProductNotFound": () => Effect.succeed("404"),
-      "Showcase.GatewayTimeout": () => Effect.succeed("502")
+      "Showcase.GatewayTimeout": () => Effect.succeed("502"),
     }),
-    Effect.catchDefect((defect) => Effect.logError("request crashed", defect).pipe(Effect.as("500")))
+    Effect.catchDefect((defect) => Effect.logError("request crashed", defect).pipe(Effect.as("500"))),
   )
 
 const serve = Effect.fnUntraced(function* (requestId: number) {
   yield* Metric.modify(requestsInFlight, 1)
 
   const [elapsed, status] = yield* Effect.timed(respond(requestId)).pipe(
-    Effect.ensuring(Metric.modify(requestsInFlight, -1))
+    Effect.ensuring(Metric.modify(requestsInFlight, -1)),
   )
 
   yield* Metric.update(requestsServed, 1)
@@ -249,7 +250,7 @@ const serve = Effect.fnUntraced(function* (requestId: number) {
 })
 
 const showcase = Stream.iterate(1, (requestId) => requestId + 1).pipe(
-  Stream.runForEach((requestId) => Effect.forkChild(serve(requestId)).pipe(Effect.andThen(waitForNextRequest)))
+  Stream.runForEach((requestId) => Effect.forkChild(serve(requestId)).pipe(Effect.andThen(waitForNextRequest))),
 )
 
 const devTools = Layer.unwrap(
@@ -257,7 +258,7 @@ const devTools = Layer.unwrap(
     const url = yield* Config.String("DEVTOOLS_URL").pipe(Config.withDefault("ws://localhost:34437/?name=showcase"))
 
     return DevTools.layer(url)
-  })
+  }),
 )
 
 showcase.pipe(Effect.provide(devTools), BunRuntime.runMain)

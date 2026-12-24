@@ -12,8 +12,8 @@ const lex = (text: string) => {
   return {
     lexemes: Array.map(matches, (match) => match[1] ?? ""),
     rest: text.slice(
-      Option.match(Array.last(matches), { onNone: () => 0, onSome: (last) => last.index + last[0].length })
-    )
+      Option.match(Array.last(matches), { onNone: () => 0, onSome: (last) => last.index + last[0].length }),
+    ),
   }
 }
 
@@ -28,7 +28,7 @@ const term = (lexemes: ReadonlyArray<string>, at: number): Option.Option<Parsed>
 
   if (first === "(") {
     return Option.filter(expression(lexemes, at + 1), (inner) => lexemes[inner.next] === ")").pipe(
-      Option.map((inner) => ({ tokens: inner.tokens, next: inner.next + 1 }))
+      Option.map((inner) => ({ tokens: inner.tokens, next: inner.next + 1 })),
     )
   }
 
@@ -42,9 +42,9 @@ const term = (lexemes: ReadonlyArray<string>, at: number): Option.Option<Parsed>
     ? Option.some({
         tokens: [
           { id: first, exception: false },
-          { id: exception, exception: true }
+          { id: exception, exception: true },
         ],
-        next: at + 3
+        next: at + 3,
       })
     : Option.some({ tokens: [{ id: first, exception: false }], next: at + 1 })
 }
@@ -54,9 +54,9 @@ const expression = (lexemes: ReadonlyArray<string>, at: number): Option.Option<P
     lexemes[left.next] === "/" || isWord(lexemes[left.next], "AND", "OR")
       ? Option.map(expression(lexemes, left.next + 1), (right) => ({
           tokens: Array.appendAll(left.tokens, right.tokens),
-          next: right.next
+          next: right.next,
         }))
-      : Option.some(left)
+      : Option.some(left),
   )
 
 /**
@@ -70,7 +70,7 @@ export const licenceIds = (statement: string): Option.Option<Array.NonEmptyReado
 
   return Option.map(
     Option.filter(expression(lexemes, 0), (parsed) => parsed.next === lexemes.length && closers.test(rest)),
-    (parsed) => parsed.tokens
+    (parsed) => parsed.tokens,
   )
 }
 
@@ -81,6 +81,6 @@ export const licencesOf = (statement: string): ReadonlyArray<string> =>
     onSome: (tokens) =>
       Array.map(
         Array.filter(tokens, (token) => !token.exception),
-        (token) => token.id
-      )
+        (token) => token.id,
+      ),
   })

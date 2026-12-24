@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { Array, Duration, Exit, HashSet, Option } from "effect"
 
+import { ClientId } from "@efftui/devtools/domain.ts"
+
+import * as SpanTree from "./SpanTree.ts"
 import {
   externalSpanJson,
   failedBetween,
@@ -10,17 +13,15 @@ import {
   spanEvent,
   spanJson,
   startedAt,
-  succeededBetween
+  succeededBetween,
 } from "./fixtures.ts"
-import * as SpanTree from "./SpanTree.ts"
-import { ClientId } from "@efftui/devtools/domain.ts"
 
 const build = (messages: ReadonlyArray<SpanTree.Telemetry>) => Array.reduce(messages, SpanTree.empty, ingestReported)
 
 const outline = (tree: SpanTree.SpanTree, expanded: ReadonlyArray<string>) =>
   Array.map(
     SpanTree.visibleRows(tree, HashSet.fromIterable(expanded)),
-    (row) => `${"  ".repeat(row.depth)}${SpanTree.label(row.node)}`
+    (row) => `${"  ".repeat(row.depth)}${SpanTree.label(row.node)}`,
   )
 
 const nodeOf = (tree: SpanTree.SpanTree, spanId: string) => Option.getOrThrow(SpanTree.find(tree, spanId))
@@ -33,7 +34,7 @@ const statusOf = (tree: SpanTree.SpanTree, spanId: string) =>
     External: () => "external",
     Running: () => "running",
     LastSeen: ({ lastSeenAt }) => `last seen at ${lastSeenAt}`,
-    Ended: ({ duration }) => Duration.toNanosUnsafe(duration)
+    Ended: ({ duration }) => Duration.toNanosUnsafe(duration),
   })
 
 const failureOf = (tree: SpanTree.SpanTree, spanId: string) =>
@@ -41,7 +42,7 @@ const failureOf = (tree: SpanTree.SpanTree, spanId: string) =>
     External: () => Option.none(),
     Running: () => Option.none(),
     LastSeen: () => Option.none(),
-    Ended: ({ exit }) => Exit.findErrorOption(exit)
+    Ended: ({ exit }) => Exit.findErrorOption(exit),
   })
 
 const rootJson = spanJson({ spanId: "root", name: "root" })
@@ -60,7 +61,7 @@ describe("SpanTree.ingest", () => {
   test("the real parent replaces its placeholder and keeps the children linked", () => {
     const tree = build([
       childOfRoot,
-      span({ spanId: "root", name: "root", status: succeededBetween("1000", "3500000") })
+      span({ spanId: "root", name: "root", status: succeededBetween("1000", "3500000") }),
     ])
 
     expect(tree.roots).toEqual(["root"])
@@ -82,8 +83,8 @@ describe("SpanTree.ingest", () => {
       span({
         spanId: "b",
         name: "b",
-        parent: someParent(spanJson({ spanId: "parent", name: "parent", status: succeededBetween("1000", "5000") }))
-      })
+        parent: someParent(spanJson({ spanId: "parent", name: "parent", status: succeededBetween("1000", "5000") })),
+      }),
     ])
 
     expect(isPlaceholder(tree, "parent")).toBe(true)
@@ -98,8 +99,8 @@ describe("SpanTree.ingest", () => {
         spanId: "a",
         name: "a",
         status: succeededBetween("1000", "2000"),
-        parent: someParent(spanJson({ spanId: "parent", name: "parent", status: succeededBetween("1000", "1500") }))
-      })
+        parent: someParent(spanJson({ spanId: "parent", name: "parent", status: succeededBetween("1000", "1500") })),
+      }),
     ])
 
     expect(isPlaceholder(tree, "parent")).toBe(true)
@@ -117,10 +118,10 @@ describe("SpanTree.ingest", () => {
         spanId: "a1",
         name: "a1",
         parent: someParent(
-          spanJson({ spanId: "x", name: "x", parent: someParent(spanJson({ spanId: "r", name: "r" })) })
-        )
+          spanJson({ spanId: "x", name: "x", parent: someParent(spanJson({ spanId: "r", name: "r" })) }),
+        ),
       }),
-      span({ spanId: "b1", name: "b1", status: succeededBetween("1000", "2000"), parent: external })
+      span({ spanId: "b1", name: "b1", status: succeededBetween("1000", "2000"), parent: external }),
     ])
 
     expect(tree.roots).toEqual(["r"])
@@ -137,7 +138,7 @@ describe("SpanTree.ingest", () => {
   test("an external root reported later with a parent moves under that parent", () => {
     const tree = build([
       span({ spanId: "child", name: "child", parent: someParent(externalSpanJson("remote")) }),
-      span({ spanId: "remote", name: "remote", parent: someParent(rootJson) })
+      span({ spanId: "remote", name: "remote", parent: someParent(rootJson) }),
     ])
 
     expect(tree.roots).toEqual(["root"])
@@ -151,8 +152,8 @@ describe("SpanTree.ingest", () => {
         spanId: "root",
         name: "root",
         attributes: `[["k",1]]`,
-        status: failedBetween("1000", "1000000000", "boom")
-      })
+        status: failedBetween("1000", "1000000000", "boom"),
+      }),
     ])
 
     expect(SpanTree.attributes(nodeOf(tree, "root"))).toEqual(new Map([["k", 1]]))
@@ -170,14 +171,14 @@ describe("SpanTree.ingest", () => {
     const tree = build([
       span({ spanId: "root", name: "root" }),
       spanEvent("root", "first", "1500"),
-      spanEvent("root", "second", "2001000")
+      spanEvent("root", "second", "2001000"),
     ])
 
     const node = nodeOf(tree, "root")
 
     expect(Array.map(node.events, (event) => event.name)).toEqual(["first", "second"])
     expect(
-      Array.map(node.events, (event) => Option.map(SpanTree.eventOffset(node, event), Duration.toNanosUnsafe))
+      Array.map(node.events, (event) => Option.map(SpanTree.eventOffset(node, event), Duration.toNanosUnsafe)),
     ).toEqual([Option.some(500n), Option.some(2_000_000n)])
   })
 
@@ -191,7 +192,7 @@ describe("SpanTree.ingest", () => {
   test("an event beyond the per-span limit drops the oldest event", () => {
     const tree = build([
       span({ spanId: "root", name: "root" }),
-      ...Array.makeBy(1001, (index) => spanEvent("root", `event-${index}`, `${2000 + index}`))
+      ...Array.makeBy(1001, (index) => spanEvent("root", `event-${index}`, `${2000 + index}`)),
     ])
 
     const events = nodeOf(tree, "root").events
@@ -210,9 +211,9 @@ describe("SpanTree.ingest", () => {
       span({
         spanId: "grandchild",
         name: "grandchild",
-        parent: someParent(spanJson({ spanId: "child-1", name: "child-1", parent: rootParent }))
+        parent: someParent(spanJson({ spanId: "child-1", name: "child-1", parent: rootParent })),
       }),
-      span({ spanId: "child-1001", name: "child-1001", parent: rootParent })
+      span({ spanId: "child-1001", name: "child-1001", parent: rootParent }),
     ])
 
     const children = nodeOf(tree, "root").children
@@ -231,8 +232,8 @@ describe("SpanTree.ingest", () => {
     const tree = build(
       Array.flatMap(rootIds, (spanId) => [
         span({ spanId, name: spanId }),
-        span({ spanId: `${spanId}-child`, name: "child", parent: someParent(spanJson({ spanId, name: spanId })) })
-      ])
+        span({ spanId: `${spanId}-child`, name: "child", parent: someParent(spanJson({ spanId, name: spanId })) }),
+      ]),
     )
 
     expect(tree.roots.length).toBe(500)
@@ -246,7 +247,7 @@ describe("SpanTree.ingest", () => {
 
   test("clearing the tree starts a new revision with no evictions", () => {
     const full = build(
-      Array.makeBy(SpanTree.maxRetainedRoots + 3, (index) => span({ spanId: `root-${index}`, name: "root" }))
+      Array.makeBy(SpanTree.maxRetainedRoots + 3, (index) => span({ spanId: `root-${index}`, name: "root" })),
     )
 
     const cleared = SpanTree.cleared(full)
@@ -266,7 +267,7 @@ describe("SpanTree node identity", () => {
     span({ spanId: "root", name: "root" }),
     span({ spanId: "branch", name: "branch", parent: someParent(rootJson) }),
     span({ spanId: "sibling", name: "sibling", parent: someParent(rootJson) }),
-    span({ spanId: "other", name: "other" })
+    span({ spanId: "other", name: "other" }),
   ])
 
   test("a span arriving deep in a trace replaces the node of each ancestor and keeps every node outside its path", () => {
@@ -286,7 +287,7 @@ describe("SpanTree node identity", () => {
 
     const after = ingestReported(
       before,
-      span({ spanId: "leaf", name: "leaf", parent: someParent(spanJson({ spanId: "other", name: "other" })) })
+      span({ spanId: "leaf", name: "leaf", parent: someParent(spanJson({ spanId: "other", name: "other" })) }),
     )
 
     expect(keptNodes(before, after)).toEqual(["sibling"])
@@ -299,7 +300,7 @@ describe("SpanTree node identity", () => {
     const looped = build([
       span({ spanId: "a", name: "a", parent: someParent(spanJson({ spanId: "b", name: "b" })) }),
       span({ spanId: "b", name: "b", parent: someParent(aJson) }),
-      spanEvent("a", "tick", "2000")
+      spanEvent("a", "tick", "2000"),
     ])
 
     expect(Array.map(nodeOf(looped, "a").events, (event) => event.name)).toEqual(["tick"])
@@ -313,10 +314,12 @@ describe("SpanTree.visibleRows", () => {
     span({
       spanId: "c",
       name: "c",
-      parent: someParent(spanJson({ spanId: "b", name: "b", parent: someParent(spanJson({ spanId: "a", name: "a" })) }))
+      parent: someParent(
+        spanJson({ spanId: "b", name: "b", parent: someParent(spanJson({ spanId: "a", name: "a" })) }),
+      ),
     }),
     span({ spanId: "d", name: "d", parent: someParent(spanJson({ spanId: "a", name: "a" })) }),
-    span({ spanId: "e", name: "e" })
+    span({ spanId: "e", name: "e" }),
   ])
 
   test("collapsed roots show only the roots, newest first", () => {
@@ -336,12 +339,12 @@ describe("SpanTree.visibleRows", () => {
     const rows = SpanTree.visibleRows(nested, HashSet.make("a"))
 
     expect(
-      Array.map(rows, ({ node, depth, hasChildren, isExpanded }) => [node.spanId, depth, hasChildren, isExpanded])
+      Array.map(rows, ({ node, depth, hasChildren, isExpanded }) => [node.spanId, depth, hasChildren, isExpanded]),
     ).toEqual([
       ["e", 0, false, false],
       ["a", 0, true, true],
       ["d", 1, false, false],
-      ["b", 1, true, false]
+      ["b", 1, true, false],
     ])
   })
 })
@@ -360,7 +363,7 @@ describe("SpanTree.departed", () => {
     [gone, span({ spanId: "child", name: "child", status: startedAt("200"), parent: someParent(parentJson) })],
     [gone, span({ spanId: "done", traceId: "trace-2", name: "done", status: succeededBetween("100", "400") })],
     [staying, span({ spanId: "other", traceId: "trace-3", name: "other", status: startedAt("100") })],
-    [gone, span({ spanId: "late", traceId: "trace-4", name: "late", status: startedAt("9000") })]
+    [gone, span({ spanId: "late", traceId: "trace-4", name: "late", status: startedAt("9000") })],
   ])
 
   test("turns the departed client's running spans into last seen at the departure, and leaves every other span as it was", () => {
@@ -371,7 +374,7 @@ describe("SpanTree.departed", () => {
       "last seen at 5000",
       300n,
       "running",
-      "last seen at 9000"
+      "last seen at 9000",
     ])
     expect(SpanTree.spanCounts(after)).toEqual({
       traces: 4,
@@ -379,7 +382,7 @@ describe("SpanTree.departed", () => {
       running: 1,
       lastSeen: 3,
       ended: 1,
-      failed: 0
+      failed: 0,
     })
   })
 
@@ -398,13 +401,13 @@ describe("SpanTree.departed", () => {
       [gone, span({ spanId: "parent", name: "parent", status: startedAt("100") })],
       [gone, span({ spanId: "child", name: "child", status: startedAt("200"), parent: someParent(parentJson) })],
       [gone, span({ spanId: "done", traceId: "trace-2", name: "done", status: succeededBetween("100", "400") })],
-      [staying, span({ spanId: "other", traceId: "trace-3", name: "other", status: startedAt("100") })]
+      [staying, span({ spanId: "other", traceId: "trace-3", name: "other", status: startedAt("100") })],
     ]
 
     const departedFirst = Array.reduce(
       reports,
       SpanTree.departed(SpanTree.empty, gone, 5000n),
-      (tree, [client, message]) => SpanTree.ingest(tree, message, client)
+      (tree, [client, message]) => SpanTree.ingest(tree, message, client),
     )
 
     const departedLast = SpanTree.departed(fromClients(reports), gone, 5000n)
@@ -414,10 +417,10 @@ describe("SpanTree.departed", () => {
       "last seen at 5000",
       "last seen at 5000",
       300n,
-      "running"
+      "running",
     ])
     expect(Array.map(spanIds, (spanId) => statusOf(departedLast, spanId))).toEqual(
-      Array.map(spanIds, (spanId) => statusOf(departedFirst, spanId))
+      Array.map(spanIds, (spanId) => statusOf(departedFirst, spanId)),
     )
   })
 
@@ -432,7 +435,7 @@ describe("SpanTree.departed", () => {
     const after = SpanTree.ingest(
       SpanTree.departed(mixed, gone, 5000n),
       span({ spanId: "parent", name: "parent", status: startedAt("100") }),
-      staying
+      staying,
     )
 
     expect([statusOf(after, "parent"), statusOf(after, "child")]).toEqual(["running", "last seen at 5000"])
@@ -446,7 +449,7 @@ describe("SpanTree.spanCounts", () => {
       span({ spanId: "broken", traceId: "trace-2", name: "broken", status: failedBetween("0", "10", "boom") }),
       span({ spanId: "busy", traceId: "trace-3", name: "busy", status: startedAt("0") }),
       span({ spanId: "orphan", traceId: "trace-4", name: "orphan", parent: someParent(externalSpanJson("remote")) }),
-      childOfRoot
+      childOfRoot,
     ])
 
     expect(SpanTree.spanCounts(tree)).toEqual({ traces: 5, reported: 5, running: 3, lastSeen: 0, ended: 2, failed: 1 })
@@ -458,7 +461,7 @@ describe("SpanTree.spanCounts", () => {
 
     expect([SpanTree.parentId(nodeOf(tree, "child")), SpanTree.parentId(nodeOf(tree, "root"))]).toEqual([
       Option.some("root"),
-      Option.none()
+      Option.none(),
     ])
   })
 })

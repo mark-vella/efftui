@@ -10,7 +10,7 @@ import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
 export const freePort = Random.nextIntBetween(20_000, 32_000).pipe(
   Effect.flatMap((port) => BunWebSocketServer.make(port).pipe(Effect.as(port), Effect.scoped)),
   Effect.retry({ times: 20 }),
-  Effect.orDie
+  Effect.orDie,
 )
 
 export const pickFreePort = () => Effect.runPromise(freePort)

@@ -1,5 +1,3 @@
-import { createEffectEventStreamLogic, createEffectLogic, setupEffect } from "@xstate/effect"
-import type { EffectFailure } from "@xstate/effect"
 import { Array, Data, Effect, Equivalence, Match, Option, Schema, Stream } from "effect"
 import type { EventFromLogic, SnapshotFrom } from "xstate"
 
@@ -15,12 +13,15 @@ import {
   describeDetachReason,
   DetachReason,
   LeaseGeneration,
-  PauseGeneration
+  PauseGeneration,
 } from "@efftui/debugger/DebugAuthority.ts"
 import type { Consumer } from "@efftui/debugger/DebugAuthority.ts"
-import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { Dialect, InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
+import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
+import { createEffectEventStreamLogic, createEffectLogic, setupEffect } from "@xstate/effect"
+import type { EffectFailure } from "@xstate/effect"
+
 import { DebugControl } from "./control.ts"
 import { asDebugProblem, failedProblem, plainProblem, Problem, problemText, Remedy } from "./problem.ts"
 import type { DebugProblem } from "./problem.ts"
@@ -40,7 +41,7 @@ const attach = createEffectLogic({
     const { authorityId, leaseGeneration } = yield* control.attach(url)
 
     return { authorityId, leaseGeneration }
-  }, asDebugProblem)
+  }, asDebugProblem),
 })
 
 const detach = createEffectLogic(DebugControl.use((control) => control.detach).pipe(asDebugProblem))
@@ -49,12 +50,12 @@ const Generation = Schema.Struct({ attachmentGeneration: AttachmentGeneration })
 
 const pause = createEffectLogic({
   schemas: { input: Generation },
-  effect: ({ input }) => DebugControl.use((control) => control.pause(input.attachmentGeneration)).pipe(asDebugProblem)
+  effect: ({ input }) => DebugControl.use((control) => control.pause(input.attachmentGeneration)).pipe(asDebugProblem),
 })
 
 const resume = createEffectLogic({
   schemas: { input: Generation },
-  effect: ({ input }) => DebugControl.use((control) => control.resume(input.attachmentGeneration)).pipe(asDebugProblem)
+  effect: ({ input }) => DebugControl.use((control) => control.resume(input.attachmentGeneration)).pipe(asDebugProblem),
 })
 
 const AgentControl = Schema.Struct({ enabled: Schema.Boolean })
@@ -62,15 +63,15 @@ const AgentControl = Schema.Struct({ enabled: Schema.Boolean })
 const setAgentControl = createEffectLogic({
   schemas: { input: AgentControl, output: AgentControl },
   effect: ({ input }) =>
-    DebugControl.use((control) => control.setAgentControl(input.enabled)).pipe(Effect.as(input), asDebugProblem)
+    DebugControl.use((control) => control.setAgentControl(input.enabled)).pipe(Effect.as(input), asDebugProblem),
 })
 
 const authorityChanges = createEffectEventStreamLogic(
   Stream.unwrap(
     DebugAuthority.useSync((authority) =>
-      authority.changes.pipe(Stream.map((update) => ({ type: "AUTHORITY.CHANGED" as const, update })))
-    )
-  )
+      authority.changes.pipe(Stream.map((update) => ({ type: "AUTHORITY.CHANGED" as const, update }))),
+    ),
+  ),
 )
 
 const NoPayload = Schema.Struct({})
@@ -83,12 +84,12 @@ export const detachedStatus: DebuggerStatus = {
   authorityId: Option.none(),
   controller: Option.none(),
   agentControl: false,
-  agentControlSetBy: Option.none()
+  agentControlSetBy: Option.none(),
 }
 
 const debuggeeExited = {
   problem: Option.some(plainProblem("the debuggee disconnected")),
-  remedy: "StartDebuggee" as const
+  remedy: "StartDebuggee" as const,
 }
 
 const solved = { problem: Option.none<Problem>() }
@@ -114,7 +115,7 @@ const contextAfter = DebuggerChange.match({
       ? { ...debuggeeExited, ...unended }
       : { ...solved, agentEnded: endedFor(detached) },
   PauseOnDefectsSet: () => ({}),
-  AgentControlSet: () => ({})
+  AgentControlSet: () => ({}),
 })
 
 const isThisTui = (consumer: Consumer) => consumerLabel(consumer) === consumerLabel(tuiConsumer)
@@ -141,7 +142,7 @@ export const sessionMachine = setupEffect({
       remedy: Remedy,
       agentEnded: Schema.Option(Schema.String),
       ownLease: Schema.Option(LeaseReceipt),
-      ownAgentControl: Schema.Option(AgentControlReceipt)
+      ownAgentControl: Schema.Option(AgentControlReceipt),
     }),
     events: {
       "ATTACH.PROMPT": NoPayload,
@@ -150,10 +151,10 @@ export const sessionMachine = setupEffect({
       DETACH: NoPayload,
       "PAUSE.TOGGLE": NoPayload,
       "AGENT_CONTROL.TOGGLE": NoPayload,
-      "AUTHORITY.CHANGED": Schema.Struct({ update: DebuggerUpdate })
-    }
+      "AUTHORITY.CHANGED": Schema.Struct({ update: DebuggerUpdate }),
+    },
   },
-  actors: { attach, detach, pause, resume, setAgentControl, authorityChanges }
+  actors: { attach, detach, pause, resume, setAgentControl, authorityChanges },
 }).createMachine({
   id: "debugSession",
   context: {
@@ -164,7 +165,7 @@ export const sessionMachine = setupEffect({
     remedy: "StartDebuggee",
     agentEnded: Option.none(),
     ownLease: Option.none(),
-    ownAgentControl: Option.none()
+    ownAgentControl: Option.none(),
   },
   invoke: { src: "authorityChanges" },
   on: {
@@ -172,11 +173,11 @@ export const sessionMachine = setupEffect({
     "ATTACH.EDIT": ({ event }) => ({ context: { draft: event.draft } }),
     "ATTACH.SUBMIT": ({ context }) => ({
       target: ".attaching",
-      context: { url: context.draft, problem: Option.none() }
+      context: { url: context.draft, problem: Option.none() },
     }),
     "AUTHORITY.CHANGED": ({ event }) => ({
-      context: { status: event.update.status, ...contextAfter(event.update.change) }
-    })
+      context: { status: event.update.status, ...contextAfter(event.update.change) },
+    }),
   },
   initial: "ready",
   states: {
@@ -188,10 +189,10 @@ export const sessionMachine = setupEffect({
             Detached: (): { readonly target: "pausing" | "resuming" } | undefined => undefined,
             Attaching: () => undefined,
             Running: () => ({ target: "pausing" }),
-            Paused: () => ({ target: "resuming" })
+            Paused: () => ({ target: "resuming" }),
           }),
-        "AGENT_CONTROL.TOGGLE": { target: "settingAgentControl" }
-      }
+        "AGENT_CONTROL.TOGGLE": { target: "settingAgentControl" },
+      },
     },
     attaching: {
       invoke: {
@@ -202,39 +203,39 @@ export const sessionMachine = setupEffect({
           context: {
             ownLease: Option.map(output.leaseGeneration, (leaseGeneration) => ({
               authorityId: output.authorityId,
-              leaseGeneration
-            }))
-          }
+              leaseGeneration,
+            })),
+          },
         }),
-        onError: failedWith
+        onError: failedWith,
       },
       on: {
         DETACH: { target: "ready" },
         "ATTACH.SUBMIT": ({ context }) => ({
           target: "attaching",
           reenter: true,
-          context: { url: context.draft, problem: Option.none() }
-        })
-      }
+          context: { url: context.draft, problem: Option.none() },
+        }),
+      },
     },
     detaching: {
-      invoke: { src: "detach", onDone: { target: "ready" }, onError: failedWith }
+      invoke: { src: "detach", onDone: { target: "ready" }, onError: failedWith },
     },
     pausing: {
       invoke: {
         src: "pause",
         input: ({ context }) => ({ attachmentGeneration: context.status.attachmentGeneration }),
         onDone: { target: "ready" },
-        onError: failedWith
-      }
+        onError: failedWith,
+      },
     },
     resuming: {
       invoke: {
         src: "resume",
         input: ({ context }) => ({ attachmentGeneration: context.status.attachmentGeneration }),
         onDone: { target: "ready" },
-        onError: failedWith
-      }
+        onError: failedWith,
+      },
     },
     settingAgentControl: {
       invoke: {
@@ -243,13 +244,13 @@ export const sessionMachine = setupEffect({
         onDone: ({ context, event }) => ({
           target: "ready",
           context: {
-            ownAgentControl: Option.some({ authorityId: context.status.authorityId, enabled: event.output.enabled })
-          }
+            ownAgentControl: Option.some({ authorityId: context.status.authorityId, enabled: event.output.enabled }),
+          },
         }),
-        onError: failedWith
-      }
-    }
-  }
+        onError: failedWith,
+      },
+    },
+  },
 })
 
 export type SessionEvent = EventFromLogic<typeof sessionMachine>
@@ -260,10 +261,10 @@ export const SessionView = Schema.TaggedUnion({
   Attached: {
     dialect: Schema.Option(Dialect),
     pause: Schema.Option(Pause),
-    problem: Schema.Option(Problem)
+    problem: Schema.Option(Problem),
   },
   Detaching: {},
-  Failed: { problem: Schema.Option(Schema.String), remedy: Remedy }
+  Failed: { problem: Schema.Option(Schema.String), remedy: Remedy },
 })
 
 export type SessionView = typeof SessionView.Type
@@ -280,7 +281,7 @@ const authorityView = ({ status, problem, remedy, agentEnded }: SessionSnapshot[
     Detached: () =>
       Option.match(problem, {
         onNone: (): SessionView => SessionView.cases.Detached.make({ agentEnded }),
-        onSome: () => SessionView.cases.Failed.make({ problem: problemText(problem), remedy })
+        onSome: () => SessionView.cases.Failed.make({ problem: problemText(problem), remedy }),
       }),
     Attaching: ({ url }) => SessionView.cases.Attaching.make({ url }),
     Running: ({ dialect }) =>
@@ -289,8 +290,8 @@ const authorityView = ({ status, problem, remedy, agentEnded }: SessionSnapshot[
       SessionView.cases.Attached.make({
         dialect: Option.some(dialect),
         pause: Option.some({ reason, location }),
-        problem
-      })
+        problem,
+      }),
   })
 
 export const sessionView = (snapshot: SessionSnapshot): SessionView =>
@@ -298,7 +299,7 @@ export const sessionView = (snapshot: SessionSnapshot): SessionView =>
     Match.when("attaching", () => SessionView.cases.Attaching.make({ url: snapshot.context.url })),
     Match.when("detaching", () => SessionView.cases.Detaching.make({})),
     Match.when("none", () => authorityView(snapshot.context)),
-    Match.exhaustive
+    Match.exhaustive,
   )
 
 export const debuggerStatus = (snapshot: SessionSnapshot) => snapshot.context.status
@@ -313,20 +314,20 @@ export const ForeignClaim = Data.taggedEnum<ForeignClaim>()
 
 const holdsCurrentLease = (
   ownLease: Option.Option<typeof LeaseReceipt.Type>,
-  { authorityId, leaseGeneration }: DebuggerStatus
+  { authorityId, leaseGeneration }: DebuggerStatus,
 ) =>
   Option.match(leaseGeneration, {
     onNone: () => true,
     onSome: (generation) =>
       Option.exists(
         ownLease,
-        (own) => own.leaseGeneration === generation && sameAuthority(own.authorityId, authorityId)
-      )
+        (own) => own.leaseGeneration === generation && sameAuthority(own.authorityId, authorityId),
+      ),
   })
 
 const setCurrentAgentControl = (
   ownAgentControl: Option.Option<typeof AgentControlReceipt.Type>,
-  { authorityId, agentControl }: DebuggerStatus
+  { authorityId, agentControl }: DebuggerStatus,
 ) =>
   Option.exists(ownAgentControl, (own) => own.enabled === agentControl && sameAuthority(own.authorityId, authorityId))
 

@@ -1,9 +1,9 @@
 import { Effect, FileSystem, Path } from "effect"
 
-import { stage } from "@efftui/release/stage.ts"
 import { layoutOf } from "@efftui/release/layout.ts"
 import type { Layout } from "@efftui/release/layout.ts"
 import { readRootPackage } from "@efftui/release/model.ts"
+import { stage } from "@efftui/release/stage.ts"
 import type { Target } from "@efftui/release/targets.ts"
 
 export type Behaviour = "works" | "doctor fails" | "exits before rendering" | "session stop fails"
@@ -54,7 +54,7 @@ const stubNotices = "THIRD-PARTY NOTICES for the stub\n"
 const stubLicenses = [
   { file: "bun/LICENSE", text: "the stub Bun license\n" },
   { file: "bun/vendor/zlib/LICENSE", text: "the stub zlib license\n" },
-  { file: "effectrc/LICENSE", text: "the stub license of a development tool\n" }
+  { file: "effectrc/LICENSE", text: "the stub license of a development tool\n" },
 ]
 
 /**
@@ -76,7 +76,7 @@ export const stubCheckout = Effect.fnUntraced(function* (version: string) {
     license: "MIT",
     repository: { type: "git", url: "git+https://github.com/mark-vella/efftui.git" },
     homepage: "https://github.com/mark-vella/efftui#readme",
-    bugs: { url: "https://github.com/mark-vella/efftui/issues" }
+    bugs: { url: "https://github.com/mark-vella/efftui/issues" },
   }
 
   yield* fs.makeDirectory(path.dirname(layout.launcherSource), { recursive: true })
@@ -92,7 +92,7 @@ export const stubCheckout = Effect.fnUntraced(function* (version: string) {
       fs
         .makeDirectory(path.dirname(path.join(root, "licenses", file)), { recursive: true })
         .pipe(Effect.andThen(fs.writeFileString(path.join(root, "licenses", file), text))),
-    { discard: true }
+    { discard: true },
   )
 
   return layout

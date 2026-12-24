@@ -1,11 +1,12 @@
-import { createEffectLogic, setupEffect } from "@xstate/effect"
 import { Option, Schema } from "effect"
 import type { EventFrom } from "xstate"
 
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { createEffectLogic, setupEffect } from "@xstate/effect"
+
+import { ThemeState } from "./ThemeState.ts"
 import { defaultThemeId, ThemeId } from "./catalog.ts"
 import { filtering, moving, opening, Picking, shownTheme, ThemeEntry } from "./picker.ts"
-import { ThemeState } from "./ThemeState.ts"
 
 const initialTheme = createEffectLogic(ThemeState.useSync(({ initial }) => initial))
 
@@ -20,7 +21,7 @@ type ThemeContext = typeof ThemeContext.Type
 const whilePicking = (context: ThemeContext, next: (picking: Picking) => Picking) =>
   Option.match(context.picking, {
     onNone: () => undefined,
-    onSome: (picking) => ({ context: { picking: Option.some(next(picking)) } })
+    onSome: (picking) => ({ context: { picking: Option.some(next(picking)) } }),
   })
 
 const closing = (context: ThemeContext, selected: ThemeId) =>
@@ -42,14 +43,16 @@ export const themeMachine = setupEffect({
       "PICKER.NEXT": Listed,
       "PICKER.PREV": Listed,
       "PICKER.SUBMIT": NoPayload,
-      "PICKER.CANCEL": NoPayload
-    }
+      "PICKER.CANCEL": NoPayload,
+    },
   },
   actions: {
     requestSave: ({ context }) =>
-      CommandRequests.use((requests) => requests.request(CommandRequest.cases.SaveTheme.make({ theme: kept(context) })))
+      CommandRequests.use((requests) =>
+        requests.request(CommandRequest.cases.SaveTheme.make({ theme: kept(context) })),
+      ),
   },
-  actors: { initialTheme }
+  actors: { initialTheme },
 }).createMachine({
   id: "theme",
   context: { selected: defaultThemeId, picking: Option.none() },
@@ -58,8 +61,8 @@ export const themeMachine = setupEffect({
     loading: {
       invoke: {
         src: "initialTheme",
-        onDone: ({ event }) => ({ target: "ready", context: { selected: event.output } })
-      }
+        onDone: ({ event }) => ({ target: "ready", context: { selected: event.output } }),
+      },
     },
     ready: {
       on: {
@@ -78,10 +81,10 @@ export const themeMachine = setupEffect({
 
           return submitted
         },
-        "PICKER.CANCEL": ({ context }) => closing(context, context.selected)
-      }
-    }
-  }
+        "PICKER.CANCEL": ({ context }) => closing(context, context.selected),
+      },
+    },
+  },
 })
 
 export type ThemeEvent = EventFrom<typeof themeMachine>

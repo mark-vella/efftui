@@ -1,12 +1,13 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, Duration, Effect, Layer, Ref } from "effect"
+import type { DevToolsSchema } from "effect/devtools"
 
 import { appLayerOn } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { frameShowing, noticeRow, press, pressEach, startSession, statusRow } from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
+import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import {
   failedBetween,
   someParent,
@@ -14,10 +15,9 @@ import {
   spanJson,
   startedAt,
   succeededBetween,
-  reported
+  reported,
 } from "@efftui/tracer/fixtures.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
-import type { DevToolsSchema } from "effect/devtools"
+import type { TestRendererSetup } from "@opentui/core/testing"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
 
@@ -31,20 +31,20 @@ const spans = [
     spanId: "query-b",
     name: "db.query",
     status: failedBetween("2000000", "6000000", "timeout"),
-    parent: requestParent
+    parent: requestParent,
   }),
   span({ spanId: "query-c", name: "db.query", status: startedAt("8000000"), parent: requestParent }),
-  span({ spanId: "render", name: "render", status: startedAt("7000000"), parent: requestParent })
+  span({ spanId: "render", name: "render", status: startedAt("7000000"), parent: requestParent }),
 ]
 
 const tracing = (
   copies: Ref.Ref<ReadonlyArray<string>>,
-  population: ReadonlyArray<DevToolsSchema.Span> = spans
+  population: ReadonlyArray<DevToolsSchema.Span> = spans,
 ): AppLayer =>
   Layer.effectDiscard(
     SpanStore.use((store) =>
-      Effect.forEach(population, (message) => store.ingest(reported(message)), { discard: true })
-    )
+      Effect.forEach(population, (message) => store.ingest(reported(message)), { discard: true }),
+    ),
   ).pipe(Layer.provideMerge(appLayerOn(0, Terminal.layerRecording(copies))))
 
 const frameRows = (setup: TestRendererSetup) => setup.captureCharFrame().split("\n")
@@ -71,15 +71,15 @@ const endedSpans = (name: string, durations: ReadonlyArray<number>) =>
       spanId: `${name}-${index}`,
       traceId: `${name}-${index}`,
       name,
-      status: succeededBetween(`${index * 1_000_000}`, `${index * 1_000_000 + nanos}`)
-    })
+      status: succeededBetween(`${index * 1_000_000}`, `${index * 1_000_000 + nanos}`),
+    }),
   )
 
 const showPopulation = async (
   population: ReadonlyArray<DevToolsSchema.Span>,
   name: string,
   width = 160,
-  height = 40
+  height = 40,
 ) => {
   const setup = await startSession(tracing(Ref.makeUnsafe<ReadonlyArray<string>>([]), population), { width, height })
 
@@ -104,7 +104,7 @@ const populations = [
     name: "db.query",
     population: endedSpans(
       "db.query",
-      Array.makeBy(20, (index) => (index + 1) * 1_000_000)
+      Array.makeBy(20, (index) => (index + 1) * 1_000_000),
     ),
     summary: "1 name · 20 spans · by total ▼ · p50/p95 ≤ bound, err% of ended",
     latency: [
@@ -113,22 +113,22 @@ const populations = [
       "p99    = max 20.0ms (n < 100)",
       "min    1.00ms",
       "max    20.0ms",
-      "≤ log-bucket bound, 0–7% high"
+      "≤ log-bucket bound, 0–7% high",
     ],
     estimator: [
       "Nearest rank over log buckets",
       "with 40 buckets per decade.",
       "A ≤ bound is a bucket's top,",
       "cut to max and rounded up.",
-      "Spans count once they end."
-    ]
+      "Spans count once they end.",
+    ],
   },
   {
     estimate: "the open last bucket's lower edge, marked >",
     name: "export",
     population: endedSpans(
       "export",
-      Array.makeBy(120, () => 1_000_000_000_000)
+      Array.makeBy(120, () => 1_000_000_000_000),
     ),
     summary: "1 name · 120 spans · by total ▼ · p50/p95 > open, err% of ended",
     latency: [
@@ -137,7 +137,7 @@ const populations = [
       "p99    >944s",
       "min    1000s",
       "max    1000s",
-      "> lower bound, no % guarantee"
+      "> lower bound, no % guarantee",
     ],
     estimator: [
       "Nearest rank over log buckets",
@@ -146,8 +146,8 @@ const populations = [
       "cut to max and rounded up.",
       "A > bound is the lower edge",
       "of the open last bucket.",
-      "Spans count once they end."
-    ]
+      "Spans count once they end.",
+    ],
   },
   {
     estimate: "the exact maximum, since n is small",
@@ -159,16 +159,16 @@ const populations = [
       "p95    = max 5.00ms (n < 20)",
       "p99    = max 5.00ms (n < 100)",
       "min    5.00ms",
-      "max    5.00ms"
+      "max    5.00ms",
     ],
     estimator: [
       "Nearest rank over log buckets",
       "with 40 buckets per decade.",
       "A ≤ bound is a bucket's top,",
       "cut to max and rounded up.",
-      "Spans count once they end."
-    ]
-  }
+      "Spans count once they end.",
+    ],
+  },
 ]
 
 describe("the Operations summary and details name only the estimates the quantiles show", () => {
@@ -179,7 +179,7 @@ describe("the Operations summary and details name only the estimates the quantil
       expect([
         dataRows(setup)[0],
         groupRows(setup, "Latency · retained ended spans"),
-        groupRows(setup, "How these are estimated")
+        groupRows(setup, "How these are estimated"),
       ]).toEqual([summary, latency, estimator])
     })
   }
@@ -189,7 +189,7 @@ describe("the Operations summary and details name only the estimates the quantil
       [...spans, ...endedSpans("export", [1_000_000_000_000, 1_000_000_000_000, 1_000_000_000_000])],
       "export",
       80,
-      24
+      24,
     )
 
     expect(dataRows(setup)[0]).toBe("5 names · 9 spans · by total ▼ · p50/p95 ≤ bound, > open, = max, err% of ended")
@@ -208,14 +208,14 @@ describe("the Tracer's Operations view", () => {
       "db.query          3  50% ≤3.17ms  4.00ms 7.00ms 7.00ms 4.00ms       1 ████████████████████▎",
       "broken            1 100%  2.00ms  2.00ms 2.00ms 2.00ms 2.00ms       0 █████▊",
       "render            1    –       –       –      –      –      –       1",
-      ""
+      "",
     ])
     expect(dataRows(setup).at(-1)).toBe("rows 1–4 of 4 · selected 1")
     expect(Array.take(detailsRows(setup), 4)).toEqual([
       "request",
       "1 ended · 0 failed (0% of ended) · 0 running",
       "",
-      "Latency · retained ended spans"
+      "Latency · retained ended spans",
     ])
   })
 
@@ -234,7 +234,7 @@ describe("the Tracer's Operations view", () => {
         "render            1    –       –       –      –      –      –       1",
         "",
         "",
-        "rows 1–4 of 4 · selected 2"
+        "rows 1–4 of 4 · selected 2",
       ],
       [
         "db.query",
@@ -242,8 +242,8 @@ describe("the Tracer's Operations view", () => {
         "p50 ≤3.17ms · p95 = max 4.00ms · p99 = max 4.00ms",
         "min 3.00ms · max 4.00ms · total 7.00ms",
         "ended spans, all retained traces · ≤: at most 7% high",
-        ""
-      ]
+        "",
+      ],
     ])
   })
 
@@ -259,7 +259,7 @@ describe("the Tracer's Operations view", () => {
       "p99    = max 4.00ms (n < 100)",
       "min    3.00ms",
       "max    4.00ms",
-      "≤ log-bucket bound, 0–7% high"
+      "≤ log-bucket bound, 0–7% high",
     ])
   })
 
@@ -273,7 +273,7 @@ describe("the Tracer's Operations view", () => {
 
     expect([
       Array.filter(rows, (row) => row.startsWith("≤ log-bucket")),
-      rows.slice(estimated + 1, estimated + 6)
+      rows.slice(estimated + 1, estimated + 6),
     ]).toEqual([
       ["≤ log-bucket bound, 0–7% high"],
       [
@@ -281,8 +281,8 @@ describe("the Tracer's Operations view", () => {
         "with 40 buckets per decade.",
         "A ≤ bound is a bucket's top,",
         "cut to max and rounded up.",
-        "Spans count once they end."
-      ]
+        "Spans count once they end.",
+      ],
     ])
   })
 
@@ -329,10 +329,10 @@ describe("the Tracer's Operations view", () => {
         "broken            1 100%  2.00ms  2.00ms 2.00ms 2.00ms 2.00ms       0 █▋",
         "db.query          3  50% ≤3.17ms  4.00ms 7.00ms 7.00ms 4.00ms       1 █████▋",
         "render            1    –       –       –      –      –      –       1",
-        "request           1   0%  10.0ms  10.0ms 10.0ms 2.00ms 10.0ms       0 ████████"
+        "request           1   0%  10.0ms  10.0ms 10.0ms 2.00ms 10.0ms       0 ████████",
       ],
       "by name ▼",
-      "request           1   0%  10.0ms  10.0ms 10.0ms 2.00ms 10.0ms       0 ████████"
+      "request           1   0%  10.0ms  10.0ms 10.0ms 2.00ms 10.0ms       0 ████████",
     ])
   })
 
@@ -344,7 +344,7 @@ describe("the Tracer's Operations view", () => {
     await frameShowing(setup, "Copied")
 
     expect(Ref.getUnsafe(copies)).toEqual([
-      "db.query  count 3  ended 2  failed 1  err% 50%  p50 ≤3.17ms  p95 4.00ms  p99 4.00ms  min 3.00ms  max 4.00ms  total 7.00ms  self 7.00ms  running 1"
+      "db.query  count 3  ended 2  failed 1  err% 50%  p50 ≤3.17ms  p95 4.00ms  p99 4.00ms  min 3.00ms  max 4.00ms  total 7.00ms  self 7.00ms  running 1",
     ])
   })
 
@@ -364,7 +364,7 @@ describe("the Tracer's Operations view", () => {
 
     expect([Array.take(dataRows(setup), 3), detailsRows(setup)[0]]).toEqual([
       ["0 names · 0 spans · by total ▼ · err% of ended", "", "No spans yet."],
-      "No span names yet."
+      "No span names yet.",
     ])
   })
 
@@ -376,7 +376,7 @@ describe("the Tracer's Operations view", () => {
 
     expect([operationsHints, frameRows(setup)[4]]).toEqual([
       " q quit  ? help  ctrl+x menu  v view  j/k select  s/shift+s sort  r reset  y copy  o location  tab/shift+tab pane  [/] section",
-      expect.stringContaining("┌─ Tree · newest first ─")
+      expect.stringContaining("┌─ Tree · newest first ─"),
     ])
   })
 
@@ -394,7 +394,7 @@ describe("the Tracer's Operations view", () => {
 
     expect([treeAfterOperations, framedRows(setup, "Tree · newest first")[3]]).toEqual([
       expect.stringMatching(/^▸ request +10\.00ms +OK$/),
-      expect.stringMatching(/^▾ request +10\.00ms +OK$/)
+      expect.stringMatching(/^▾ request +10\.00ms +OK$/),
     ])
   })
 
@@ -406,7 +406,7 @@ describe("the Tracer's Operations view", () => {
 
     expect([frameRows(setup)[2]?.trimEnd(), statusRow(setup)]).toEqual([
       expect.stringMatching(/^ {3}List +only view$/),
-      " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy  o location  tab/shift+tab pane  [/] section"
+      " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy  o location  tab/shift+tab pane  [/] section",
     ])
   })
 })

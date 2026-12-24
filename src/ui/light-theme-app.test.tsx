@@ -1,6 +1,4 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { RGBA } from "@opentui/core"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, DateTime, Duration, Effect, Layer, Option, Record, Stream } from "effect"
 import { act } from "react"
 
@@ -14,10 +12,12 @@ import { frameShowing, press, pressEach, pressLeader, startSession } from "@efft
 import type { Key } from "@efftui/testing/app-session.ts"
 import { attachedTo } from "@efftui/testing/debug-session.ts"
 import { counter, frequency, polledMetrics, summary } from "@efftui/testing/metrics-app.ts"
-import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
 import { builtInThemes } from "@efftui/theme/catalog.ts"
 import { contrast, luminance } from "@efftui/theme/contrast.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
+import { RGBA } from "@opentui/core"
+import type { TestRendererSetup } from "@opentui/core/testing"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
 
@@ -30,7 +30,7 @@ const pausedSession: DebugSession = {
   resume: Effect.void,
   context: Effect.succeed([primitive("demo/Inventory", "Object")]),
   spanStack: Effect.succeed([
-    SpanFrame.Span({ spanId: "order", traceId: "trace", name: "demo.order", location: Option.none(), attributes: [] })
+    SpanFrame.Span({ spanId: "order", traceId: "trace", name: "demo.order", location: Option.none(), attributes: [] }),
   ]),
   fibers: Effect.succeed([
     {
@@ -43,22 +43,22 @@ const pausedSession: DebugSession = {
       seenFor: Duration.seconds(1),
       span: Option.some("demo.order"),
       location: Option.none(),
-      attributes: []
-    }
+      attributes: [],
+    },
   ]),
   children: () => Effect.succeed([]),
   interruptFiber: () => Effect.void,
   pauseOnDefects: Effect.succeed(false),
   setPauseOnDefects: (enabled) => Effect.succeed(enabled),
-  takePauseReveal: Effect.succeed({ location: Option.none(), values: [primitive("error", "boom")] })
+  takePauseReveal: Effect.succeed({ location: Option.none(), values: [primitive("error", "boom")] }),
 }
 
 const lightApp: AppLayer = Layer.mergeAll(
   attachedTo(pausedSession, { pauseOnDefects: false }),
   Layer.effectDiscard(
     SpanStore.use((store) =>
-      store.ingest(reported(span({ spanId: "request", name: "request", status: succeededBetween("1000", "3501000") })))
-    )
+      store.ingest(reported(span({ spanId: "request", name: "request", status: succeededBetween("1000", "3501000") }))),
+    ),
   ),
   polledMetrics(
     [
@@ -67,20 +67,20 @@ const lightApp: AppLayer = Layer.mergeAll(
         frequency("status", { "200": 1 }),
         summary("query", [
           [0.5, 3],
-          [0.99, 9]
-        ])
+          [0.99, 9],
+        ]),
       ],
       [
         counter("requests", 4),
         frequency("status", { "200": 3 }),
         summary("query", [
           [0.5, 5],
-          [0.99, 7]
-        ])
-      ]
+          [0.99, 7],
+        ]),
+      ],
     ],
-    { client: ClientId.make(1), every: Duration.millis(500) }
-  )
+    { client: ClientId.make(1), every: Duration.millis(500) },
+  ),
 ).pipe(Layer.provideMerge(appLayerWith(AppConfig.layerTest({ theme: "github-light", server: { port: 0 } }))))
 
 const openAttachDialog = async (setup: TestRendererSetup) => {
@@ -107,7 +107,7 @@ const showFocused = async (setup: TestRendererSetup, key: Key, viewKeys: Readonl
 const colorKey = (color: RGBA) => color.toInts().join(",")
 
 const lightColors = new Set(
-  Record.values(builtInThemes["github-light"].palette).map((hex) => colorKey(RGBA.fromHex(hex)))
+  Record.values(builtInThemes["github-light"].palette).map((hex) => colorKey(RGBA.fromHex(hex))),
 )
 
 const drawnSpans = (setup: TestRendererSetup) => setup.captureSpans().lines.flatMap((line) => line.spans)
@@ -123,14 +123,14 @@ const outsideLightColors = (setup: TestRendererSetup, isLightBackground = inLigh
     Array.flatMap(drawnSpans(setup), (drawn) =>
       [
         ...(drawn.text.trim() === "" || inLightPalette(drawn.fg) ? [] : [drawn.fg]),
-        ...(isLightBackground(drawn.bg) ? [] : [drawn.bg])
-      ].map((color) => `${colorKey(color)} in ${JSON.stringify(drawn.text)}`)
-    )
+        ...(isLightBackground(drawn.bg) ? [] : [drawn.bg]),
+      ].map((color) => `${colorKey(color)} in ${JSON.stringify(drawn.text)}`),
+    ),
   )
 
 const illegibleText = (setup: TestRendererSetup) =>
   Array.filter(drawnSpans(setup), (drawn) => hasReadableText(drawn.text) && contrast(drawn.fg, drawn.bg) < 4.5).map(
-    (drawn) => `${JSON.stringify(drawn.text)}: ${contrast(drawn.fg, drawn.bg).toFixed(2)}`
+    (drawn) => `${JSON.stringify(drawn.text)}: ${contrast(drawn.fg, drawn.bg).toFixed(2)}`,
   )
 
 describe("the GitHub Light theme", () => {
@@ -144,7 +144,7 @@ describe("the GitHub Light theme", () => {
     ["Span Stack", "s", [], "demo.order"],
     ["Fibers", "f", [], "Fiber#7 (current)"],
     ["Breakpoints", "b", [], "boom"],
-    ["Tracer · Waterfall", "e", [], "request"]
+    ["Tracer · Waterfall", "e", [], "request"],
   ])("draws the focused %s pane only in light colours, with every text legible", async (_title, key, viewKeys, row) => {
     const setup = await startSession(lightApp, { width: 140, height: 30 })
 

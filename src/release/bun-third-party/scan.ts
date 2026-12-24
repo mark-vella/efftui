@@ -10,7 +10,7 @@ import {
   familiesOfLicence,
   familiesOfPhrase,
   spdxTagExpression,
-  versionsIn
+  versionsIn,
 } from "./copyleft.ts"
 import type { CopyleftHit } from "./schema.ts"
 
@@ -39,13 +39,13 @@ const machineReadableLicences = Effect.fnUntraced(function* (file: string, relat
 
   return Array.map(Array.fromIterable(text.matchAll(/^License:[ \t]*(\S.*)$/gm)), (field) => ({
     path: relative,
-    expression: field[1] ?? ""
+    expression: field[1] ?? "",
   }))
 })
 
 const hitOrder = Order.combine(
   Order.mapInput(Order.String, (hit: CopyleftHit) => hit.path),
-  Order.mapInput(Order.String, (hit: CopyleftHit) => hit.family)
+  Order.mapInput(Order.String, (hit: CopyleftHit) => hit.family),
 )
 
 /**
@@ -59,7 +59,7 @@ export const scanTree = Effect.fn("BunThirdParty.scanTree")(function* (
   source: string,
   directory: string,
   mode: "tracked" | "files",
-  paths: ReadonlyArray<string> = []
+  paths: ReadonlyArray<string> = [],
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -82,8 +82,8 @@ export const scanTree = Effect.fn("BunThirdParty.scanTree")(function* (
       "-e",
       copyleftPattern,
       "--",
-      ...paths
-    ])
+      ...paths,
+    ]),
   ).pipe(Effect.mapError((cause) => new CommandFailed({ command: "git grep", detail: cause.message, cause })))
 
   if (result.exitCode > 1) {
@@ -97,17 +97,17 @@ export const scanTree = Effect.fn("BunThirdParty.scanTree")(function* (
   })
 
   const tagged = Array.flatMap(matches, ({ file, tag }) =>
-    Option.toArray(Option.map(tag, (expression) => ({ path: file, expression })))
+    Option.toArray(Option.map(tag, (expression) => ({ path: file, expression }))),
   )
 
   const matched = Array.flatMap(matches, ({ file, phrase, tag }) =>
     Array.map(
       Option.match(tag, {
         onNone: () => familiesOfPhrase(phrase),
-        onSome: (expression) => Array.union(familiesOfLicence(expression), familiesInText(expression))
+        onSome: (expression) => Array.union(familiesOfLicence(expression), familiesInText(expression)),
       }),
-      (family) => ({ path: file, family })
-    )
+      (family) => ({ path: file, family }),
+    ),
   )
 
   const declared = Array.isReadonlyArrayEmpty(paths)
@@ -121,7 +121,7 @@ export const scanTree = Effect.fn("BunThirdParty.scanTree")(function* (
         const versions = versionsIn(new TextDecoder().decode(bytes), hit.family)
 
         return Array.isReadonlyArrayNonEmpty(versions) ? { ...hit, versions } : hit
-      })
+      }),
   )
 
   const scanned: ScannedTree = {
@@ -129,7 +129,7 @@ export const scanTree = Effect.fn("BunThirdParty.scanTree")(function* (
     source,
     paths,
     hits: Array.sort(hits, hitOrder),
-    licences: [...tagged, ...Array.flatten(declared)]
+    licences: [...tagged, ...Array.flatten(declared)],
   }
 
   return scanned

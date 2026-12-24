@@ -1,9 +1,10 @@
-import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path } from "effect"
 
+import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
+
 import { SessionConfig } from "./SessionConfig.ts"
 import type { SessionSettings } from "./SessionConfig.ts"
 
@@ -12,7 +13,7 @@ const it = testEffect(BunServices.layer)
 const defaults: SessionSettings = {
   server: { host: "127.0.0.1", port: 34_437, apiIdleTimeout: 120, cors: [] },
   metrics: { pollInterval: 500 },
-  debugger: { agentIdleTimeout: 180 }
+  debugger: { agentIdleTimeout: 180 },
 }
 
 const sessionConfigWith = Effect.fnUntraced(function* (contents: Option.Option<string>) {
@@ -27,14 +28,14 @@ const sessionConfigWith = Effect.fnUntraced(function* (contents: Option.Option<s
   const environment = ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_CONFIG_HOME: configHome }))
 
   const { result: config, lines } = yield* withLogLines(
-    Effect.service(SessionConfig).pipe(Effect.provide(SessionConfig.layer.pipe(Layer.provideMerge(environment))))
+    Effect.service(SessionConfig).pipe(Effect.provide(SessionConfig.layer.pipe(Layer.provideMerge(environment)))),
   )
 
   return {
     settings: config.settings,
     issue: Option.map(config.problem, ({ issue }) => issue),
     lines,
-    file
+    file,
   }
 })
 
@@ -46,7 +47,7 @@ describe("SessionConfig", () => {
       const { settings, issue, lines } = yield* sessionConfigWith(Option.none())
 
       expect({ settings, issue, lines }).toEqual({ settings: defaults, issue: Option.none(), lines: [] })
-    })
+    }),
   )
 
   it.live("reads the server and metrics settings of $XDG_CONFIG_HOME/efftui/config.json", () =>
@@ -56,19 +57,19 @@ describe("SessionConfig", () => {
           keybinds: { leader: "ctrl+a" },
           server: { host: "0.0.0.0", port: 4000, apiIdleTimeout: 30, cors: ["http://192.168.1.10:3001"] },
           metrics: { pollInterval: 2000 },
-          theme: "github-light"
-        })
+          theme: "github-light",
+        }),
       )
 
       expect({ settings, issue }).toEqual({
         settings: {
           server: { host: "0.0.0.0", port: 4000, apiIdleTimeout: 30, cors: ["http://192.168.1.10:3001"] },
           metrics: { pollInterval: 2000 },
-          debugger: { agentIdleTimeout: 180 }
+          debugger: { agentIdleTimeout: 180 },
         },
-        issue: Option.none()
+        issue: Option.none(),
       })
-    })
+    }),
   )
 
   it.live("an invalid server value ignores the file, names the value, and logs a warning with the file", () =>
@@ -77,13 +78,13 @@ describe("SessionConfig", () => {
 
       expect({ settings, issue }).toEqual({
         settings: defaults,
-        issue: Option.some('Expected a value between 0 and 65535 at ["server"]["port"]')
+        issue: Option.some('Expected a value between 0 and 65535 at ["server"]["port"]'),
       })
       expect(lines).toHaveLength(1)
       expect(lines[0]).toStartWith(
-        `level=WARN message="Config file ignored, using the defaults" cause="AppConfig.ConfigFileIgnored: Could not load ${file}; using the default settings. `
+        `level=WARN message="Config file ignored, using the defaults" cause="AppConfig.ConfigFileIgnored: Could not load ${file}; using the default settings. `,
       )
-    })
+    }),
   )
 
   it.live("reads how long an agent may hold the debugger idle, in seconds", () =>
@@ -92,9 +93,9 @@ describe("SessionConfig", () => {
 
       expect({ settings, issue }).toEqual({
         settings: { ...defaults, debugger: { agentIdleTimeout: 60 } },
-        issue: Option.none()
+        issue: Option.none(),
       })
-    })
+    }),
   )
 
   it.live("an agent idle timeout that is not a positive whole number ignores the file", () =>
@@ -103,21 +104,21 @@ describe("SessionConfig", () => {
 
       expect({ settings, issue }).toEqual({
         settings: defaults,
-        issue: Option.some('Expected a value greater than 0 at ["debugger"]["agentIdleTimeout"]')
+        issue: Option.some('Expected a value greater than 0 at ["debugger"]["agentIdleTimeout"]'),
       })
-    })
+    }),
   )
 
   for (const [mistake, contents, issue] of [
     ["a misspelled server key", `{ "server": { "prot": 4000 } }`, 'Expected no excess property at ["server"]["prot"]'],
-    ["a misspelled section", `{ "sever": { "port": 4000 } }`, 'Expected no excess property at ["sever"]']
+    ["a misspelled section", `{ "sever": { "port": 4000 } }`, 'Expected no excess property at ["sever"]'],
   ] as const) {
     it.live(`${mistake} ignores the file and names the key`, () =>
       Effect.gen(function* () {
         const { settings, issue: reported } = yield* withFile(contents)
 
         expect({ settings, issue: reported }).toEqual({ settings: defaults, issue: Option.some(issue) })
-      })
+      }),
     )
   }
 
@@ -128,12 +129,12 @@ describe("SessionConfig", () => {
           keybinds: { pane_nexx: "n" },
           theme: "dark",
           debug: { spanStackIgnoreList: [""] },
-          editor: "code -g"
-        })
+          editor: "code -g",
+        }),
       )
 
       expect({ settings, issue }).toEqual({ settings: defaults, issue: Option.none() })
-    })
+    }),
   )
 
   it.live("a TUI value the TUI would reject leaves the session's settings read", () =>
@@ -142,8 +143,8 @@ describe("SessionConfig", () => {
 
       expect({ settings, issue }).toEqual({
         settings: { ...defaults, server: { host: "127.0.0.1", port: 4000, apiIdleTimeout: 120, cors: [] } },
-        issue: Option.none()
+        issue: Option.none(),
       })
-    })
+    }),
   )
 })

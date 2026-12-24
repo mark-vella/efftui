@@ -1,13 +1,8 @@
 {
   "compilerOptions": {
     "target": "esnext",
-    "lib": [
-      "ESNext"
-    ],
-    "types": [
-      "node",
-      "bun"
-    ],
+    "lib": ["ESNext"],
+    "types": ["node", "bun"],
     "module": "preserve",
     "moduleResolution": "bundler",
     "moduleDetection": "force",
@@ -32,9 +27,7 @@
     "jsx": "react-jsx",
     "jsxImportSource": "@opentui/react",
     "paths": {
-      "@efftui/*": [
-        "./src/*"
-      ]
+      "@efftui/*": ["./src/*"]
     },
     "plugins": [
       {
@@ -49,14 +42,8 @@
         "ignoreEffectSuggestionsInTscExitCode": true,
         "ignoreEffectWarningsInTscExitCode": false,
         "ignoreEffectErrorsInTscExitCode": false,
-        "namespaceImportPackages": [
-          "effect",
-          "@effect/*"
-        ],
-        "effectFn": [
-          "inferred-span",
-          "untraced"
-        ],
+        "namespaceImportPackages": ["effect", "@effect/*"],
+        "effectFn": ["inferred-span", "untraced"],
         "allowedUnstableApis": [
           "@effect/platform-node",
           "effect/FileSystem",
@@ -82,10 +69,7 @@
         "allowedExperimentalApis": [],
         "overrides": [
           {
-            "include": [
-              "**/vite.config.ts",
-              "**/vitest.config.ts"
-            ],
+            "include": ["**/vite.config.ts", "**/vitest.config.ts"],
             "options": {
               "diagnosticSeverity": {
                 "asyncFunction": "off"
@@ -93,22 +77,13 @@
             }
           },
           {
-            "include": [
-              "traits.ts"
-            ],
+            "include": ["traits.ts"],
             "options": {
-              "allowedUnstableApis": [
-                "@effect/ai-openrouter"
-              ]
+              "allowedUnstableApis": ["@effect/ai-openrouter"]
             }
           },
           {
-            "include": [
-              "**/*.test.ts",
-              "**/*.test.tsx",
-              "**/test/**/*.ts",
-              "**/test/**/*.tsx"
-            ],
+            "include": ["**/*.test.ts", "**/*.test.tsx", "**/test/**/*.ts", "**/test/**/*.tsx"],
             "options": {
               "allowedUnstableApis": [
                 "@effect/platform-node",
@@ -124,12 +99,7 @@
             }
           },
           {
-            "include": [
-              "**/*.test.ts",
-              "**/*.test.tsx",
-              "src/testing/**/*.ts",
-              "src/testing/**/*.tsx"
-            ],
+            "include": ["**/*.test.ts", "**/*.test.tsx", "src/testing/**/*.ts", "src/testing/**/*.tsx"],
             "options": {
               "allowedUnstableApis": [
                 "@effect/platform-node",
@@ -163,11 +133,7 @@
             }
           },
           {
-            "include": [
-              "**/*.test.tsx",
-              "src/testing/app-session.ts",
-              "src/testing/populated-app.ts"
-            ],
+            "include": ["**/*.test.tsx", "src/testing/app-session.ts", "src/testing/populated-app.ts"],
             "options": {
               "diagnosticSeverity": {
                 "asyncFunction": "off"
@@ -187,9 +153,7 @@
             }
           },
           {
-            "include": [
-              "src/release/launcher/efftui.ts"
-            ],
+            "include": ["src/release/launcher/efftui.ts"],
             "options": {
               "diagnosticSeverity": {
                 "nodeBuiltinImport": "off"
@@ -361,17 +325,6 @@
       }
     ]
   },
-  "include": [
-    "**/*.ts",
-    "**/*.tsx",
-    "**/*.mts",
-    "**/*.cts"
-  ],
-  "exclude": [
-    ".alchemy",
-    "repos",
-    "tools",
-    "node_modules",
-    "dist"
-  ]
+  "include": ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
+  "exclude": [".alchemy", "repos", "tools", "node_modules", "dist"]
 }

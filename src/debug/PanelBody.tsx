@@ -1,12 +1,13 @@
 import { Match } from "effect"
 
-import { overflowHint } from "@efftui/ui/overflow.ts"
 import { ProblemLine } from "@efftui/ui/ProblemLine.tsx"
 import { SafeText } from "@efftui/ui/SafeText.tsx"
+import { overflowHint } from "@efftui/ui/overflow.ts"
 import { useTheme } from "@efftui/ui/use-theme.ts"
+
+import { TreeRows } from "./TreeRows.tsx"
 import type { PanelPane } from "./panel.ts"
 import { problemText } from "./problem.ts"
-import { TreeRows } from "./TreeRows.tsx"
 
 type PanelBodyProps = {
   readonly pane: PanelPane
@@ -48,5 +49,5 @@ export const PanelBody = (props: PanelBodyProps) =>
     Match.when("capturing", () => <Note text="Capturing…" />),
     Match.when("unavailable", () => <ProblemLine problem={problemText(props.pane.problem)} />),
     Match.when("captured", () => <Captured {...props} />),
-    Match.exhaustive
+    Match.exhaustive,
   )

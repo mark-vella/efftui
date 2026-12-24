@@ -2,36 +2,36 @@
 
 `?` lists every binding. The conventions follow lazygit:
 
-| Keys | Action |
-| --- | --- |
-| `[` / `]` | Previous or next section, wrapping at both ends |
-| `v` / `shift+v` | Next or previous view of the section, wrapping at both ends |
-| `tab` / `shift+tab` | Move focus between a view's data and its details |
-| `j` / `k` with the details focused | Scroll the details; in the Tracer's Tree and Waterfall, the Metrics Tree and the debug sections, move the details cursor that `y` copies |
-| `j` / `k`, `h` / `l` | Move, collapse, expand |
-| `enter` / `space` | Tracer Tree: `enter` expands the selected row, `space` expands or collapses it; `enter` also expands a Metrics Tree row, and expands or collapses a row in the debug sections |
-| `g` / `r` | Tree: go to the newest span, clear the span tree (`r` also in Operations and the Heatmap) |
-| `s` / `enter` | Clients: start or stop the DevTools server, make the selected client active |
-| `y` / `o` | Copy the selected value, open its source location |
-| `s` / `shift+s` / `g` | Operations: sort by the next column, reverse the order, go to the first row |
-| `h` `j` `k` `l` / `g` / `n` / `shift+n` | Heatmap: move the cursor, go to the busiest cell, count the next or previous span name |
-| `+` / `-`, `<` / `>`, `0`, `f`, `t` | Waterfall: zoom, pan, fit the trace, follow running spans, one trace or every trace; `=` also zooms in, `shift+h` / `shift+l` also pan |
-| `j` / `k`, `h` / `l`, `g`, `enter` | Waterfall: select, collapse or expand, go to the newest trace, open the selected span in an editor |
-| `j` / `k`, `h` / `l` | Flame: widest box below, box above, previous or next box on the row |
-| `enter` / `0` / `t` | Flame: zoom to the selected box, reset the zoom, all traces or the waterfall's trace |
-| `j` / `k`, `y` | Charts: select the next or previous metric (the Tree and Charts share one selection), copy its latest value |
-| `r` / `p` / `+` / `-` | Metrics, with either focus: clear and pause, resume, poll less or more often |
-| `x` / `i` | Fibers: interrupt the selected fiber; Span Stack: turn the ignore list on or off |
-| `ctrl+x` | Leader menu, with a which-key panel |
-| `ctrl+x p` then `c t m x s f b` | Go to a section; `ctrl+x p e` goes to the Tracer's Waterfall |
-| `ctrl+x t` | Choose a theme: type to filter, `up` / `down` (or `ctrl+p` / `ctrl+n`) to preview, `enter` to keep, `esc` to restore |
-| `ctrl+x e` | Export the spans and metrics to a JSON file |
-| `ctrl+x s s` / `ctrl+x s x` | Start or stop the DevTools server |
-| `ctrl+x d a` / `d d` / `d p` / `d e` / `d g` | Debug: attach, detach, pause or resume, pause on defects, agent debugger control; see [Debug a running program](./debugging.md) |
-| `enter` | Attach dialog: attach |
-| `esc` | Close a dialog or the help |
-| `j` / `k`, `pageup` / `pagedown`, `home` / `end` | Help: scroll, page, go to the top or the bottom |
-| `q` / `ctrl+c` | Quit; `ctrl+c` quits from the help and dialogs too |
+| Keys                                             | Action                                                                                                                                                                        |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[` / `]`                                        | Previous or next section, wrapping at both ends                                                                                                                               |
+| `v` / `shift+v`                                  | Next or previous view of the section, wrapping at both ends                                                                                                                   |
+| `tab` / `shift+tab`                              | Move focus between a view's data and its details                                                                                                                              |
+| `j` / `k` with the details focused               | Scroll the details; in the Tracer's Tree and Waterfall, the Metrics Tree and the debug sections, move the details cursor that `y` copies                                      |
+| `j` / `k`, `h` / `l`                             | Move, collapse, expand                                                                                                                                                        |
+| `enter` / `space`                                | Tracer Tree: `enter` expands the selected row, `space` expands or collapses it; `enter` also expands a Metrics Tree row, and expands or collapses a row in the debug sections |
+| `g` / `r`                                        | Tree: go to the newest span, clear the span tree (`r` also in Operations and the Heatmap)                                                                                     |
+| `s` / `enter`                                    | Clients: start or stop the DevTools server, make the selected client active                                                                                                   |
+| `y` / `o`                                        | Copy the selected value, open its source location                                                                                                                             |
+| `s` / `shift+s` / `g`                            | Operations: sort by the next column, reverse the order, go to the first row                                                                                                   |
+| `h` `j` `k` `l` / `g` / `n` / `shift+n`          | Heatmap: move the cursor, go to the busiest cell, count the next or previous span name                                                                                        |
+| `+` / `-`, `<` / `>`, `0`, `f`, `t`              | Waterfall: zoom, pan, fit the trace, follow running spans, one trace or every trace; `=` also zooms in, `shift+h` / `shift+l` also pan                                        |
+| `j` / `k`, `h` / `l`, `g`, `enter`               | Waterfall: select, collapse or expand, go to the newest trace, open the selected span in an editor                                                                            |
+| `j` / `k`, `h` / `l`                             | Flame: widest box below, box above, previous or next box on the row                                                                                                           |
+| `enter` / `0` / `t`                              | Flame: zoom to the selected box, reset the zoom, all traces or the waterfall's trace                                                                                          |
+| `j` / `k`, `y`                                   | Charts: select the next or previous metric (the Tree and Charts share one selection), copy its latest value                                                                   |
+| `r` / `p` / `+` / `-`                            | Metrics, with either focus: clear and pause, resume, poll less or more often                                                                                                  |
+| `x` / `i`                                        | Fibers: interrupt the selected fiber; Span Stack: turn the ignore list on or off                                                                                              |
+| `ctrl+x`                                         | Leader menu, with a which-key panel                                                                                                                                           |
+| `ctrl+x p` then `c t m x s f b`                  | Go to a section; `ctrl+x p e` goes to the Tracer's Waterfall                                                                                                                  |
+| `ctrl+x t`                                       | Choose a theme: type to filter, `up` / `down` (or `ctrl+p` / `ctrl+n`) to preview, `enter` to keep, `esc` to restore                                                          |
+| `ctrl+x e`                                       | Export the spans and metrics to a JSON file                                                                                                                                   |
+| `ctrl+x s s` / `ctrl+x s x`                      | Start or stop the DevTools server                                                                                                                                             |
+| `ctrl+x d a` / `d d` / `d p` / `d e` / `d g`     | Debug: attach, detach, pause or resume, pause on defects, agent debugger control; see [Debug a running program](./debugging.md)                                               |
+| `enter`                                          | Attach dialog: attach                                                                                                                                                         |
+| `esc`                                            | Close a dialog or the help                                                                                                                                                    |
+| `j` / `k`, `pageup` / `pagedown`, `home` / `end` | Help: scroll, page, go to the top or the bottom                                                                                                                               |
+| `q` / `ctrl+c`                                   | Quit; `ctrl+c` quits from the help and dialogs too                                                                                                                            |
 
 `down` / `up` work as `j` / `k` wherever those move, and `left` / `right` as `h` / `l` in the Heatmap and the Flame.
 `home` works as `g` in the Tree, Operations and the Heatmap. Each command can be rebound; see

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { Array } from "effect"
 
+import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import {
   externalSpanJson,
@@ -11,9 +12,9 @@ import {
   spanJson,
   spansBeyondAnyNumber,
   startedAt,
-  succeededBetween
+  succeededBetween,
 } from "@efftui/tracer/fixtures.ts"
-import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+
 import { flameGraph, isConcurrent } from "./FlameGraph.ts"
 import type { FlameNode } from "./FlameGraph.ts"
 
@@ -44,7 +45,7 @@ const figures = (node: FlameNode): Figures => ({
   count: node.count,
   failed: node.failed,
   running: node.running,
-  children: Array.map(node.children, figures)
+  children: Array.map(node.children, figures),
 })
 
 const twoRequests = [
@@ -53,21 +54,21 @@ const twoRequests = [
     spanId: "first-query",
     name: "db.query",
     status: succeededBetween("1000000", "4000000"),
-    parent: childOf("first", "request")
+    parent: childOf("first", "request"),
   }),
   span({
     spanId: "first-render",
     name: "render",
     status: succeededBetween("5000000", "7000000"),
-    parent: childOf("first", "request")
+    parent: childOf("first", "request"),
   }),
   span({ spanId: "second", name: "request", status: succeededBetween("20000000", "26000000") }),
   span({
     spanId: "second-query",
     name: "db.query",
     status: failedBetween("21000000", "23000000", "timeout"),
-    parent: childOf("second", "request")
-  })
+    parent: childOf("second", "request"),
+  }),
 ]
 
 const fanOut = [
@@ -76,21 +77,21 @@ const fanOut = [
     [
       ["0", "8000000"],
       ["1000000", "9000000"],
-      ["2000000", "10000000"]
+      ["2000000", "10000000"],
     ] as const,
     ([start, end], index) =>
       span({
         spanId: `fetch-${index}`,
         name: "fetch",
         status: succeededBetween(start, end),
-        parent: childOf("fan", "fan-out")
-      })
-  )
+        parent: childOf("fan", "fan-out"),
+      }),
+  ),
 ]
 
 const stillRunning = [
   span({ spanId: "job", name: "job", status: startedAt("0") }),
-  span({ spanId: "step", name: "step", status: succeededBetween("0", "3000000"), parent: childOf("job", "job") })
+  span({ spanId: "step", name: "step", status: succeededBetween("0", "3000000"), parent: childOf("job", "job") }),
 ]
 
 describe("FlameGraph.flameGraph", () => {
@@ -112,10 +113,10 @@ describe("FlameGraph.flameGraph", () => {
           running: 0,
           children: [
             { name: "db.query", total: 5, self: 5, count: 2, failed: 1, running: 0, children: [] },
-            { name: "render", total: 2, self: 2, count: 1, failed: 0, running: 0, children: [] }
-          ]
-        }
-      ]
+            { name: "render", total: 2, self: 2, count: 1, failed: 0, running: 0, children: [] },
+          ],
+        },
+      ],
     })
   })
 
@@ -125,14 +126,14 @@ describe("FlameGraph.flameGraph", () => {
     expect([fan.total, fan.self, fan.children]).toEqual([
       10,
       0,
-      [{ name: "fetch", total: 24, self: 24, count: 3, failed: 0, running: 0, children: [] }]
+      [{ name: "fetch", total: 24, self: 24, count: 3, failed: 0, running: 0, children: [] }],
     ])
   })
 
   test("a box whose children ran at once for longer than it is concurrent, and one whose children ran in turn is not", () => {
     expect([
       isConcurrent(flameGraph(treeOf(fanOut), traceOf("fan"), 0n).root),
-      isConcurrent(flameGraph(treeOf(twoRequests), traceOf("first"), 0n).root)
+      isConcurrent(flameGraph(treeOf(twoRequests), traceOf("first"), 0n).root),
     ]).toEqual([true, false])
   })
 
@@ -143,7 +144,7 @@ describe("FlameGraph.flameGraph", () => {
 
     expect([
       [figures(at(10_000_000n).root), at(10_000_000n).settled],
-      [later.total, later.self]
+      [later.total, later.self],
     ]).toEqual([
       [
         {
@@ -153,11 +154,11 @@ describe("FlameGraph.flameGraph", () => {
           count: 1,
           failed: 0,
           running: 1,
-          children: [{ name: "step", total: 3, self: 3, count: 1, failed: 0, running: 0, children: [] }]
+          children: [{ name: "step", total: 3, self: 3, count: 1, failed: 0, running: 0, children: [] }],
         },
-        false
+        false,
       ],
-      [20, 17]
+      [20, 17],
     ])
   })
 
@@ -167,14 +168,14 @@ describe("FlameGraph.flameGraph", () => {
         spanId: "fetch-a",
         name: "fetch",
         status: succeededBetween("0", "4000000"),
-        parent: someParent(externalSpanJson("remote"))
+        parent: someParent(externalSpanJson("remote")),
       }),
       span({
         spanId: "fetch-b",
         name: "fetch",
         status: succeededBetween("2000000", "6000000"),
-        parent: someParent(externalSpanJson("remote"))
-      })
+        parent: someParent(externalSpanJson("remote")),
+      }),
     ]
 
     expect(figures(flameGraph(treeOf(remoteFetches), traceOf("remote"), 0n).root)).toEqual({
@@ -184,7 +185,7 @@ describe("FlameGraph.flameGraph", () => {
       count: 1,
       failed: 0,
       running: 0,
-      children: [{ name: "fetch", total: 8, self: 8, count: 2, failed: 0, running: 0, children: [] }]
+      children: [{ name: "fetch", total: 8, self: 8, count: 2, failed: 0, running: 0, children: [] }],
     })
   })
 
@@ -198,13 +199,13 @@ describe("FlameGraph.flameGraph", () => {
           name,
           total,
           self,
-          count
-        })
-      )
+          count,
+        }),
+      ),
     ).toEqual([
       { name: "ancient", total: longest, self: longest, count: 1 },
       { name: "endless", total: longest, self: longest, count: 1 },
-      { name: "skewed", total: longest, self: longest, count: 2 }
+      { name: "skewed", total: longest, self: longest, count: 2 },
     ])
   })
 
@@ -217,7 +218,7 @@ describe("FlameGraph.flameGraph", () => {
 
     expect([
       figures(flameGraph(tree, traceOf("second"), 0n).root),
-      flameGraph(tree, traceOf("gone"), 0n).root.name
+      flameGraph(tree, traceOf("gone"), 0n).root.name,
     ]).toEqual([
       {
         name: "request",
@@ -226,9 +227,9 @@ describe("FlameGraph.flameGraph", () => {
         count: 1,
         failed: 0,
         running: 0,
-        children: [{ name: "db.query", total: 2, self: 2, count: 1, failed: 1, running: 0, children: [] }]
+        children: [{ name: "db.query", total: 2, self: 2, count: 1, failed: 1, running: 0, children: [] }],
       },
-      "all traces"
+      "all traces",
     ])
   })
 
@@ -241,13 +242,13 @@ describe("FlameGraph.flameGraph", () => {
         spanId: "second-render",
         name: "render",
         status: succeededBetween("24000000", "25000000"),
-        parent: childOf("second", "request")
-      })
+        parent: childOf("second", "request"),
+      }),
     )
 
     expect([
       flameGraph(after, traceOf("first"), 0n).root === flameGraph(before, traceOf("first"), 0n).root,
-      figures(flameGraph(after, traceOf("second"), 0n).root).children.map(({ name }) => name)
+      figures(flameGraph(after, traceOf("second"), 0n).root).children.map(({ name }) => name),
     ]).toEqual([true, ["db.query", "render"]])
   })
 })

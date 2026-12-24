@@ -4,6 +4,9 @@ import * as OperationStats from "@efftui/tracer/OperationStats.ts"
 import * as Details from "@efftui/ui/details.ts"
 import type { Split } from "@efftui/ui/layout-budget.ts"
 import type { RowWindow } from "@efftui/ui/overflow.ts"
+
+import * as OperationsTable from "./OperationsTable.ts"
+import type { Segment } from "./OperationsTable.ts"
 import {
   cursorIndex,
   detailsOf,
@@ -12,11 +15,9 @@ import {
   rowsOf,
   selectedOperation,
   splitOf,
-  visibleRows
+  visibleRows,
 } from "./machine.ts"
 import type { OperationsContext } from "./machine.ts"
-import * as OperationsTable from "./OperationsTable.ts"
-import type { Segment } from "./OperationsTable.ts"
 
 export type OperationsPane = {
   readonly layout: Split
@@ -47,18 +48,18 @@ export const operationsPane = (context: OperationsContext): OperationsPane => {
     header: OperationsTable.headerRow(layout, context.sort),
     rows: Array.map(shown, (operation) => ({
       name: operation.name,
-      segments: OperationsTable.tableRow(operation, layout, longest)
+      segments: OperationsTable.tableRow(operation, layout, longest),
     })),
     cursor: cursorIndex(context.cursor) - context.scrollTop,
     window: {
       first: context.scrollTop,
       shown: shown.length,
       total: rows.length,
-      selected: Option.map(selectedOperation(context), () => cursorIndex(context.cursor))
+      selected: Option.map(selectedOperation(context), () => cursorIndex(context.cursor)),
     },
     operationCount: operations.length,
     spanCount: Number.sumAll(Array.map(operations, (operation) => operation.count)),
     details,
-    detailsTop: Details.shownOffset(context.detailsScroll, details.full.length, detailsRows(context))
+    detailsTop: Details.shownOffset(context.detailsScroll, details.full.length, detailsRows(context)),
   }
 }

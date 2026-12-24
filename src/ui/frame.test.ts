@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
 
-import { paneFrame } from "./frame.ts"
 import { builtInThemes } from "@efftui/theme/catalog.ts"
+
+import { paneFrame } from "./frame.ts"
 
 describe("paneFrame", () => {
   test("puts a title's control characters and line separators on the border as spaces", () => {

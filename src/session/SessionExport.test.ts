@@ -1,18 +1,19 @@
-import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, ConfigProvider, DateTime, Effect, FileSystem, Layer, Path, Schema } from "effect"
 import type { Scope } from "effect"
 import { DevToolsSchema } from "effect/devtools"
 import { TestClock } from "effect/testing"
 
+import { BunServices } from "@effect/platform-bun"
 import { toMetricViews } from "@efftui/metrics/metric-view.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { counter } from "@efftui/testing/metrics-app.ts"
-import { reported, someParent, span, spanEvent, spanJson, succeededBetween } from "@efftui/tracer/fixtures.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
-import { SessionExportFailed } from "./error.ts"
+import { reported, someParent, span, spanEvent, spanJson, succeededBetween } from "@efftui/tracer/fixtures.ts"
+
 import { SessionExport, SessionFile } from "./SessionExport.ts"
+import { SessionExportFailed } from "./error.ts"
 
 const it = testEffect(BunServices.layer)
 
@@ -22,7 +23,7 @@ const telemetry = [
   span({ spanId: "request", name: "request", status: succeededBetween("1000", "9000") }),
   span({ spanId: "query", name: "db.query", parent: someParent(requestJson) }),
   spanEvent("request", "request received", "1500"),
-  span({ spanId: "later", name: "later" })
+  span({ spanId: "later", name: "later" }),
 ]
 
 const latestMetrics = toMetricViews(DevToolsSchema.MetricsSnapshot.make({ metrics: [counter("requests", 3)] }))
@@ -33,7 +34,7 @@ const sessionExportWith = (stateHome: string) =>
   SessionExport.layer.pipe(
     Layer.provide(Layer.mock(MetricsPoller, { latest: Effect.succeed(latestMetrics) })),
     Layer.provideMerge(SpanStore.layer),
-    Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_STATE_HOME: stateHome })))
+    Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_STATE_HOME: stateHome }))),
   )
 
 const decodeSessionFile = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.toCodecJson(SessionFile)))
@@ -41,8 +42,8 @@ const decodeSessionFile = Schema.decodeUnknownEffect(Schema.fromJsonString(Schem
 const inStateHome = Effect.fnUntraced(function* <A, E>(
   program: (stateHome: string) => Effect.Effect<A, E, SessionExport | SpanStore | FileSystem.FileSystem | Path.Path>,
   stateHomeOf: (
-    temporary: string
-  ) => Effect.Effect<string, never, FileSystem.FileSystem | Path.Path | Scope.Scope> = Effect.succeed
+    temporary: string,
+  ) => Effect.Effect<string, never, FileSystem.FileSystem | Path.Path | Scope.Scope> = Effect.succeed,
 ) {
   const fs = yield* FileSystem.FileSystem
   const temporary = yield* fs.makeTempDirectoryScoped()
@@ -72,24 +73,24 @@ describe("SessionExport", () => {
           expect(written).toEqual({
             file: `${stateHome}/efftui/exports/2026-10-01T09:30:00.000Z.json`,
             spans: 3,
-            metrics: 1
+            metrics: 1,
           })
           expect(raw).toStartWith(
-            `{"exportedAt":"2026-10-01T09:30:00.000Z","spans":[{"span":{"_tag":"Span","spanId":"later"`
+            `{"exportedAt":"2026-10-01T09:30:00.000Z","spans":[{"span":{"_tag":"Span","spanId":"later"`,
           )
           expect(
             Array.map(decoded.spans, (exported) => ({
               spanId: exported.span.spanId,
-              events: Array.map(exported.events, (event) => event.name)
-            }))
+              events: Array.map(exported.events, (event) => event.name),
+            })),
           ).toEqual([
             { spanId: "later", events: [] },
             { spanId: "request", events: ["request received"] },
-            { spanId: "query", events: [] }
+            { spanId: "query", events: [] },
           ])
           expect(Array.map(decoded.metrics, (metric) => `${metric.id} ${metric.headline}`)).toEqual(["requests 3"])
-        })
-      )
+        }),
+      ),
   )
 
   it.effect("exports in the same millisecond each get their own file, numbered from the second", () =>
@@ -112,13 +113,13 @@ describe("SessionExport", () => {
         expect(files).toEqual([
           "exports/2026-10-01T09:30:00.000Z.json",
           "exports/2026-10-01T09:30:00.000Z-2.json",
-          "exports/2026-10-01T09:30:00.000Z-3.json"
+          "exports/2026-10-01T09:30:00.000Z-3.json",
         ])
         const decoded = yield* Effect.forEach(contents, (raw) => decodeSessionFile(raw))
 
         expect(Array.map(decoded, (file) => file.spans.length)).toEqual([0, 1, 1])
-      })
-    )
+      }),
+    ),
   )
 
   it.effect(
@@ -138,8 +139,8 @@ describe("SessionExport", () => {
           expect(error).toBeInstanceOf(SessionExportFailed)
           expect(error.message).toEndWith("exports/2026-10-01T09:30:00.000Z-100.json)")
           expect(files.length).toBe(100)
-        })
-      )
+        }),
+      ),
   )
 
   it.effect("a state home it cannot write under fails with SessionExportFailed", () =>
@@ -160,7 +161,7 @@ describe("SessionExport", () => {
           yield* fs.writeFileString(notADirectory, "").pipe(Effect.orDie)
 
           return notADirectory
-        })
-    )
+        }),
+    ),
   )
 })

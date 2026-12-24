@@ -1,24 +1,25 @@
 import { Array, Number, Option } from "effect"
 
-import * as Bars from "@efftui/tracer/bars.ts"
-import { cells } from "@efftui/tracer/bars.ts"
-import type { BarRun, Cells } from "@efftui/tracer/bars.ts"
 import { ruler } from "@efftui/tracer/Ruler.ts"
-import { outcomeOf, durationText, shortDuration } from "@efftui/tracer/span-text.ts"
-import type { Expansion, Outcome } from "@efftui/tracer/span-text.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import type * as ViewWindow from "@efftui/tracer/ViewWindow.ts"
+import * as Bars from "@efftui/tracer/bars.ts"
+import { cells } from "@efftui/tracer/bars.ts"
+import type { BarRun, Cells } from "@efftui/tracer/bars.ts"
+import { outcomeOf, durationText, shortDuration } from "@efftui/tracer/span-text.ts"
+import type { Expansion, Outcome } from "@efftui/tracer/span-text.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { cellWidth, displayText, endEllipsis, plural } from "@efftui/ui/display-text.ts"
 import type { DisplayText } from "@efftui/ui/display-text.ts"
 import { inside, tableRows } from "@efftui/ui/layout-budget.ts"
 import type { Split } from "@efftui/ui/layout-budget.ts"
 import type { RowWindow } from "@efftui/ui/overflow.ts"
-import { detailsOf, detailsRows, layoutOf, originOf } from "./machine.ts"
-import type { TimelineContext } from "./machine.ts"
+
 import * as TimelineLayout from "./TimelineLayout.ts"
 import type { BarTone, TimelineRow } from "./TimelineLayout.ts"
+import { detailsOf, detailsRows, layoutOf, originOf } from "./machine.ts"
+import type { TimelineContext } from "./machine.ts"
 
 export const durationCells = 10
 
@@ -70,7 +71,7 @@ const fixedCells = durationCells + outcomeCells
 export const columnsFor = (inner: number): Columns => {
   const chart = Number.max(
     Math.floor(inner * chartShare),
-    Number.min(fewestChartCells, Number.max(inner - fixedCells, 0))
+    Number.min(fewestChartCells, Number.max(inner - fixedCells, 0)),
   )
 
   return { name: Number.max(inner - fixedCells - chart, 0), chart: cells(chart) }
@@ -94,15 +95,15 @@ const paneRow = (row: TimelineRow, chart: Cells, now: bigint): PaneRow => ({
   tone: row.tone,
   runs: Option.match(row.bar, {
     onNone: (): ReadonlyArray<BarRun> => [{ text: " ".repeat(chart), fg: "row", bg: "row" }],
-    onSome: (bar) => Bars.paint(bar, chart)
+    onSome: (bar) => Bars.paint(bar, chart),
   }),
-  isSelected: row.isSelected
+  isSelected: row.isSelected,
 })
 
 const rootOf = (context: TimelineContext) =>
   TraceScope.match(context.scope, {
     AllTraces: () => Option.none<SpanTree.SpanNode>(),
-    Trace: ({ rootId }) => SpanTree.find(context.tree, rootId)
+    Trace: ({ rootId }) => SpanTree.find(context.tree, rootId),
   })
 
 const traceIdOf = (node: SpanTree.SpanNode) => SpanTree.snapshotOf(node.source).traceId
@@ -111,9 +112,9 @@ const titleOf = (context: TimelineContext, columns: number) =>
   endEllipsis(
     Option.match(rootOf(context), {
       onNone: () => "Waterfall · all traces",
-      onSome: (root) => `Waterfall · ${SpanTree.label(root)} · ${traceIdOf(root)}`
+      onSome: (root) => `Waterfall · ${SpanTree.label(root)} · ${traceIdOf(root)}`,
     }),
-    Number.max(columns - 6, 0)
+    Number.max(columns - 6, 0),
   )
 
 const offsetText = (nanos: bigint) => (nanos === 0n ? "0" : shortDuration(globalThis.Number(nanos)))
@@ -140,21 +141,21 @@ const windowText = (context: TimelineContext, form: Form) =>
 const traceNumber = (tree: SpanTree.SpanTree, rootId: string) =>
   Option.getOrElse(
     Array.findFirstIndex(tree.roots, (id) => id === rootId),
-    () => 0
+    () => 0,
   ) + 1
 
 const scopeText = (context: TimelineContext, form: Form) =>
   TraceScope.match(context.scope, {
     AllTraces: () => [
       plural(context.tree.roots.length, "trace"),
-      plural(SpanTree.spanCounts(context.tree).reported, "span")
+      plural(SpanTree.spanCounts(context.tree).reported, "span"),
     ],
     Trace: ({ rootId }) => [
       form === "full"
         ? `trace ${traceNumber(context.tree, rootId)} of ${context.tree.roots.length}`
         : `trace ${traceNumber(context.tree, rootId)}/${context.tree.roots.length}`,
-      plural(SpanTree.traceSpanCounts(context.tree, rootId).reported, "span")
-    ]
+      plural(SpanTree.traceSpanCounts(context.tree, rootId).reported, "span"),
+    ],
   })
 
 const followText = (context: TimelineContext, form: Form) => {
@@ -170,9 +171,9 @@ const summaryText = (context: TimelineContext, form: Form, withScope: boolean) =
     [
       ...(withScope ? scopeText(context, form) : []),
       ...Option.toArray(windowText(context, form)),
-      followText(context, form)
+      followText(context, form),
     ],
-    " · "
+    " · ",
   )
 
 const isZoomed = (context: TimelineContext) =>
@@ -181,7 +182,7 @@ const isZoomed = (context: TimelineContext) =>
 const summaryOf = (context: TimelineContext): Summary => ({
   full: summaryText(context, "full", true),
   compact: summaryText(context, "compact", true),
-  essential: summaryText(context, "compact", !isZoomed(context))
+  essential: summaryText(context, "compact", !isZoomed(context)),
 })
 
 export type FittedSummary = {
@@ -194,7 +195,7 @@ export const fitSummary = (summary: Summary, hint: Option.Option<string>, column
     { text: summary.full, withHint: Option.isSome(hint) },
     { text: summary.compact, withHint: Option.isSome(hint) },
     { text: summary.compact, withHint: false },
-    { text: summary.essential, withHint: false }
+    { text: summary.essential, withHint: false },
   ]
 
   const width = ({ text, withHint }: FittedSummary) =>
@@ -202,7 +203,7 @@ export const fitSummary = (summary: Summary, hint: Option.Option<string>, column
 
   return Option.getOrElse(
     Array.findFirst(candidates, (candidate) => width(candidate) <= columns),
-    () => Array.lastNonEmpty(candidates)
+    () => Array.lastNonEmpty(candidates),
   )
 }
 
@@ -228,12 +229,12 @@ export const timelinePane = (context: TimelineContext): TimelinePane => {
             bounds,
             window,
             width: columns.chart,
-            now: context.now
+            now: context.now,
           },
-          { start: context.scrollTop, count: tableRows(layout) }
+          { start: context.scrollTop, count: tableRows(layout) },
         ),
-        (row) => paneRow(row, columns.chart, context.now)
-      )
+        (row) => paneRow(row, columns.chart, context.now),
+      ),
   })
 
   return {
@@ -245,18 +246,18 @@ export const timelinePane = (context: TimelineContext): TimelinePane => {
     columns,
     ruler: Option.match(context.framing, {
       onNone: () => " ".repeat(columns.chart),
-      onSome: ({ bounds, window }) => ruler(window, columns.chart, originOf(context, bounds).at)
+      onSome: ({ bounds, window }) => ruler(window, columns.chart, originOf(context, bounds).at),
     }),
     rows,
     window: {
       first: context.scrollTop,
       shown: rows.length,
       total: order.length,
-      selected: Option.map(context.selection, ({ index }) => index)
+      selected: Option.map(context.selection, ({ index }) => index),
     },
     storeIsEmpty: Array.isReadonlyArrayEmpty(context.tree.roots),
     details,
     detailsTop: Details.shownOffset(context.details.top, details.full.length, detailsRows(context)),
-    detailsCursor: Details.cursorLine(context.details, details.full)
+    detailsCursor: Details.cursorLine(context.details, details.full),
   }
 }

@@ -1,9 +1,10 @@
-import { BunCrypto, BunRuntime, BunServices } from "@effect/platform-bun"
 import { Config, Console, Effect, Layer, Stream } from "effect"
 
+import { BunCrypto, BunRuntime, BunServices } from "@effect/platform-bun"
 import { DevToolsClients, serverStartedAtLaunch } from "@efftui/devtools/clients.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+
 import { sessionApi } from "./session-api.ts"
 
 const spansFromEveryClient = Layer.effectDiscard(
@@ -13,7 +14,7 @@ const spansFromEveryClient = Layer.effectDiscard(
 
     yield* clients.reports.pipe(Stream.runForEach(store.ingest), Effect.forkScoped)
     yield* clients.departures.pipe(Stream.runForEach(store.ingest), Effect.forkScoped)
-  })
+  }),
 )
 
 /**
@@ -29,11 +30,11 @@ const program = Effect.gen(function* () {
     Layer.mergeAll(serverStartedAtLaunch, spansFromEveryClient).pipe(
       Layer.provideMerge(
         Layer.effectDiscard(
-          SessionEndpoint.use(({ apiUrl, pid }) => Console.log(JSON.stringify({ apiUrl, pid, port })))
-        )
+          SessionEndpoint.use(({ apiUrl, pid }) => Console.log(JSON.stringify({ apiUrl, pid, port }))),
+        ),
       ),
-      Layer.provideMerge(sessionApi({ server: { port } }, { XDG_STATE_HOME: stateHome }))
-    )
+      Layer.provideMerge(sessionApi({ server: { port } }, { XDG_STATE_HOME: stateHome })),
+    ),
   )
 })
 

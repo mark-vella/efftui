@@ -1,6 +1,7 @@
+import { describe, expect, test } from "bun:test"
+
 import { RGBA, TextAttributes } from "@opentui/core"
 import type { CapturedFrame } from "@opentui/core"
-import { describe, expect, test } from "bun:test"
 
 import { concatList, frameBackground, framePage, frameText } from "./frame-page.ts"
 
@@ -18,11 +19,11 @@ const frame: CapturedFrame = {
     {
       spans: [
         { text: "a<b", fg: ink, bg: paper, attributes: TextAttributes.BOLD, width: 3 },
-        { text: "&c", fg: accent, bg: paper, attributes: TextAttributes.INVERSE | TextAttributes.UNDERLINE, width: 3 }
-      ]
+        { text: "&c", fg: accent, bg: paper, attributes: TextAttributes.INVERSE | TextAttributes.UNDERLINE, width: 3 },
+      ],
     },
-    { spans: [{ text: "dim   ", fg: ink, bg: paper, attributes: TextAttributes.DIM, width: 6 }] }
-  ]
+    { spans: [{ text: "dim   ", fg: ink, bg: paper, attributes: TextAttributes.DIM, width: 6 }] },
+  ],
 }
 
 describe("framePage", () => {
@@ -31,10 +32,10 @@ describe("framePage", () => {
 
     expect(page).toContain(
       '<div class="row"><span style="color:#cdd6f4;background:#1e1e2e;width:3ch;font-weight:700">a&lt;b</span>' +
-        '<span style="color:#1e1e2e;background:#fab387;width:3ch;text-decoration:underline">&amp;c</span></div>'
+        '<span style="color:#1e1e2e;background:#fab387;width:3ch;text-decoration:underline">&amp;c</span></div>',
     )
     expect(page).toContain(
-      '<div class="row"><span style="color:#cdd6f4;background:#1e1e2e;width:6ch;opacity:.6">dim   </span></div>'
+      '<div class="row"><span style="color:#cdd6f4;background:#1e1e2e;width:6ch;opacity:.6">dim   </span></div>',
     )
   })
 
@@ -54,7 +55,7 @@ describe("concatList", () => {
   test("lists each frame for its duration, then the last frame again so its duration is kept", () => {
     const list = concatList([
       { png: "/work/frame-0000.png", millis: 200 },
-      { png: "/work/frame-0001.png", millis: 90 }
+      { png: "/work/frame-0001.png", millis: 90 },
     ])
 
     expect(list).toBe(
@@ -63,8 +64,8 @@ describe("concatList", () => {
         "duration 0.2",
         "file '/work/frame-0001.png'",
         "duration 0.09",
-        "file '/work/frame-0001.png'"
-      ].join("\n")
+        "file '/work/frame-0001.png'",
+      ].join("\n"),
     )
   })
 })

@@ -9,7 +9,7 @@ import {
   QuantileEstimate,
   ReducerSum,
   single,
-  upperBound
+  upperBound,
 } from "./DurationBuckets.ts"
 
 const kindOf = QuantileEstimate.$match({ AtMost: () => "AtMost", Longest: () => "Longest", Above: () => "Above" })
@@ -20,7 +20,7 @@ const histogramFrom = (durations: ReadonlyArray<number>) =>
 describe("DurationBuckets", () => {
   test("a power of ten closes its bucket, and the next nanosecond opens the one above", () => {
     expect([bucketOf(0), bucketOf(1), bucketOf(10), bucketOf(1_000_000), bucketOf(1_000_001)]).toEqual([
-      0, 0, 40, 240, 241
+      0, 0, 40, 240, 241,
     ])
   })
 
@@ -38,7 +38,7 @@ describe("DurationBuckets", () => {
     expect([...sum]).toEqual([
       { bucket: 40, count: 2 },
       { bucket: 240, count: 1 },
-      { bucket: 253, count: 1 }
+      { bucket: 253, count: 1 },
     ])
   })
 
@@ -47,13 +47,13 @@ describe("DurationBuckets", () => {
 
     expect([
       [...ReducerSum.combine(histogramFrom([2_000_000]), histogramFrom([10, 2_000_000]))],
-      [...ReducerSum.combine(histogram, ReducerSum.initialValue)]
+      [...ReducerSum.combine(histogram, ReducerSum.initialValue)],
     ]).toEqual([
       [
         { bucket: 40, count: 1 },
-        { bucket: 253, count: 2 }
+        { bucket: 253, count: 2 },
       ],
-      [...histogram]
+      [...histogram],
     ])
   })
 
@@ -64,13 +64,13 @@ describe("DurationBuckets", () => {
       quantile(histogram, 0.25, 9_000_000),
       Option.map(quantile(histogram, 0.5, 9_000_000), (estimate) => ({
         ...estimate,
-        nanos: Math.round(estimate.nanos)
+        nanos: Math.round(estimate.nanos),
       })),
-      quantile(histogram, 0.95, 9_000_000)
+      quantile(histogram, 0.95, 9_000_000),
     ]).toEqual([
       Option.some(QuantileEstimate.AtMost({ nanos: 1_000_000 })),
       Option.some(QuantileEstimate.AtMost({ nanos: 2_113_489 })),
-      Option.some(QuantileEstimate.Longest({ nanos: 9_000_000 }))
+      Option.some(QuantileEstimate.Longest({ nanos: 9_000_000 })),
     ])
   })
 
@@ -79,7 +79,7 @@ describe("DurationBuckets", () => {
 
     expect([
       quantile(histogramFrom(durations), 0.99, 99_000_000),
-      Option.map(quantile(histogramFrom([...durations, 100_000_000]), 0.99, 100_000_000), kindOf)
+      Option.map(quantile(histogramFrom([...durations, 100_000_000]), 0.99, 100_000_000), kindOf),
     ]).toEqual([Option.some(QuantileEstimate.Longest({ nanos: 99_000_000 })), Option.some("AtMost")])
   })
 
@@ -99,7 +99,7 @@ describe("DurationBuckets", () => {
       { q: 0.5, tag: "AtMost", holds: true },
       { q: 0.9, tag: "AtMost", holds: true },
       { q: 0.95, tag: "AtMost", holds: true },
-      { q: 0.99, tag: "AtMost", holds: true }
+      { q: 0.99, tag: "AtMost", holds: true },
     ])
     expect(boundRatio).toBeCloseTo(1.0593, 4)
   })
@@ -108,8 +108,8 @@ describe("DurationBuckets", () => {
     expect(
       Option.map(quantile(histogramFrom([2e12, 3e12, 4e12]), 0.5, 4e12), (estimate) => ({
         tag: kindOf(estimate),
-        seconds: Math.round(estimate.nanos / 1e9)
-      }))
+        seconds: Math.round(estimate.nanos / 1e9),
+      })),
     ).toEqual(Option.some({ tag: "Above", seconds: 944 }))
   })
 

@@ -1,11 +1,3 @@
-import type { KeyEvent, Renderable, ScrollBoxRenderable, ScrollUnit } from "@opentui/core"
-import type { CommandContext, Keymap } from "@opentui/keymap"
-import {
-  registerBackspacePopsPendingSequence,
-  registerEscapeClearsPendingSequence,
-  registerLeader
-} from "@opentui/keymap/addons"
-import type { EffectActor } from "@xstate/effect"
 import { Array, MutableRef, Option, Record, Schema } from "effect"
 import type { AtomRegistry } from "effect/reactivity"
 import type { RefObject } from "react"
@@ -18,29 +10,38 @@ import { SurfaceId } from "@efftui/app/surfaces.ts"
 import { switchesViews, ViewId } from "@efftui/app/views.ts"
 import { clients } from "@efftui/clients/views/list/atoms.ts"
 import type { ClientsEvent } from "@efftui/clients/views/list/machine.ts"
-import { timeline } from "@efftui/tracer/views/waterfall/atoms.ts"
-import { flame } from "@efftui/tracer/views/flame/atoms.ts"
-import type { FlameEvent } from "@efftui/tracer/views/flame/machine.ts"
-import type { TimelineEvent } from "@efftui/tracer/views/waterfall/machine.ts"
 import { commands, detailsCopyOwners, detailsOwners, selectionOwners } from "@efftui/commands/atoms.ts"
 import type { DetailsScroll, SelectionCommand } from "@efftui/commands/atoms.ts"
 import type { CommandsEvent } from "@efftui/commands/machine.ts"
-import { tracer } from "@efftui/tracer/views/tree/atoms.ts"
-import type { TracerEvent } from "@efftui/tracer/views/tree/machine.ts"
-import { metricsSection } from "@efftui/metrics/atoms.ts"
-import type { MetricsEvent } from "@efftui/metrics/machine.ts"
-import { heatmap } from "@efftui/tracer/views/heatmap/atoms.ts"
-import type { HeatmapEvent } from "@efftui/tracer/views/heatmap/machine.ts"
-import { operations } from "@efftui/tracer/views/operations/atoms.ts"
-import type { OperationsEvent } from "@efftui/tracer/views/operations/machine.ts"
 import { debugSession } from "@efftui/debug/atoms.ts"
 import type { SessionEvent } from "@efftui/debug/session.ts"
 import { breakpointsPanel } from "@efftui/debug/views/breakpoints/atoms.ts"
 import { contextPanel } from "@efftui/debug/views/context/atoms.ts"
 import { fibersPanel } from "@efftui/debug/views/fibers/atoms.ts"
 import { spanStackPanel } from "@efftui/debug/views/stack/atoms.ts"
+import { metricsSection } from "@efftui/metrics/atoms.ts"
+import type { MetricsEvent } from "@efftui/metrics/machine.ts"
 import { themeEntriesAtom, themes } from "@efftui/theme/atoms.ts"
 import type { ThemeEvent } from "@efftui/theme/machine.ts"
+import { flame } from "@efftui/tracer/views/flame/atoms.ts"
+import type { FlameEvent } from "@efftui/tracer/views/flame/machine.ts"
+import { heatmap } from "@efftui/tracer/views/heatmap/atoms.ts"
+import type { HeatmapEvent } from "@efftui/tracer/views/heatmap/machine.ts"
+import { operations } from "@efftui/tracer/views/operations/atoms.ts"
+import type { OperationsEvent } from "@efftui/tracer/views/operations/machine.ts"
+import { tracer } from "@efftui/tracer/views/tree/atoms.ts"
+import type { TracerEvent } from "@efftui/tracer/views/tree/machine.ts"
+import { timeline } from "@efftui/tracer/views/waterfall/atoms.ts"
+import type { TimelineEvent } from "@efftui/tracer/views/waterfall/machine.ts"
+import type { KeyEvent, Renderable, ScrollBoxRenderable, ScrollUnit } from "@opentui/core"
+import type { CommandContext, Keymap } from "@opentui/keymap"
+import {
+  registerBackspacePopsPendingSequence,
+  registerEscapeClearsPendingSequence,
+  registerLeader,
+} from "@opentui/keymap/addons"
+import type { EffectActor } from "@xstate/effect"
+
 import {
   COMMAND_NAMESPACE,
   CommandMap,
@@ -48,7 +49,7 @@ import {
   Definitions,
   sectionLayers,
   LEADER,
-  surfaceLayers
+  surfaceLayers,
 } from "./keybind.ts"
 import type { CommandId, DebugPaneLayer, Keybinds, LayerName } from "./keybind.ts"
 
@@ -63,7 +64,7 @@ const dataKeys = {
   mode: "efftui.mode",
   surface: "efftui.surface",
   view: "efftui.view",
-  switchesViews: "efftui.switches-views"
+  switchesViews: "efftui.switches-views",
 } as const
 
 export type HelpScroll = RefObject<ScrollBoxRenderable | null>
@@ -77,7 +78,7 @@ const layerConditions = {
   ...Record.map(sectionLayers, (section) => ({ mode: "base" as const, ...section })),
   help: { mode: "help" },
   attach: { mode: "attach" },
-  themes: { mode: "themes" }
+  themes: { mode: "themes" },
 } satisfies Record<
   LayerName,
   {
@@ -103,7 +104,7 @@ const detailsFocused = (context: KeyContext) => context.data[dataKeys.focus] ===
 
 const commandsIn = (layer: LayerName) =>
   Array.flatMap(Record.toEntries(CommandMap), ([name, id]) =>
-    Array.contains(Definitions[name].layers, layer) ? [id] : []
+    Array.contains(Definitions[name].layers, layer) ? [id] : [],
   )
 
 const showAppState = (keymap: AppKeymap, { context }: SnapshotFrom<typeof appMachine>) => {
@@ -131,13 +132,13 @@ const appEventSender = (keymap: AppKeymap, actor: AppActor) => {
 
 const ownerOf = <A>(owners: Record<SurfaceId, Partial<Record<ViewId, A>>>, context: KeyContext) =>
   Option.flatMap(Option.all({ surface: surfaceOf(context), view: viewOf(context) }), ({ surface, view }) =>
-    Option.fromNullishOr(owners[surface][view])
+    Option.fromNullishOr(owners[surface][view]),
   )
 
 const commandRuns = (
   registry: AtomRegistry.AtomRegistry,
   sendApp: (event: AppEvent) => void,
-  helpScroll: HelpScroll
+  helpScroll: HelpScroll,
 ) => {
   const send = (event: AppEvent) => () => sendApp(event)
   const sendClients = (event: ClientsEvent) => () => registry.set(clients.send, event)
@@ -154,19 +155,19 @@ const commandRuns = (
     context: (event) => registry.set(contextPanel.send, event),
     "span-stack": (event) => registry.set(spanStackPanel.send, event),
     fibers: (event) => registry.set(fibersPanel.send, event),
-    breakpoints: (event) => registry.set(breakpointsPanel.send, event)
+    breakpoints: (event) => registry.set(breakpointsPanel.send, event),
   }
 
   const sendTree = (event: TreeEvent) => (context: KeyContext) =>
     Option.match(debugPaneOf(context), {
       onNone: () => undefined,
-      onSome: (pane) => panels[pane](event)
+      onSome: (pane) => panels[pane](event),
     })
 
   const sendSelection = (command: SelectionCommand) => (context: KeyContext) =>
     Option.match(ownerOf(selectionOwners, context), {
       onNone: () => undefined,
-      onSome: (owner) => registry.set(owner, command)
+      onSome: (owner) => registry.set(owner, command),
     })
 
   const copyValue = (context: KeyContext) =>
@@ -174,14 +175,14 @@ const commandRuns = (
       Option.filter(ownerOf(detailsCopyOwners, context), () => detailsFocused(context)),
       {
         onNone: () => sendSelection({ type: "VALUE.COPY" })(context),
-        onSome: (owner) => registry.set(owner, { type: "DETAILS.COPY" })
-      }
+        onSome: (owner) => registry.set(owner, { type: "DETAILS.COPY" }),
+      },
     )
 
   const scrollDetails = (event: DetailsScroll) => (context: KeyContext) =>
     Option.match(ownerOf(detailsOwners, context), {
       onNone: () => undefined,
-      onSome: (owner) => registry.set(owner, event)
+      onSome: (owner) => registry.set(owner, event),
     })
 
   const sendCommands = (event: CommandsEvent) => () => registry.set(commands.send, event)
@@ -304,7 +305,7 @@ const commandRuns = (
     "flame.next": sendFlame({ type: "BOX.NEXT" }),
     "flame.zoom": sendFlame({ type: "ZOOM.IN" }),
     "flame.reset": sendFlame({ type: "ZOOM.RESET" }),
-    "flame.scope": sendFlame({ type: "SCOPE.TOGGLE" })
+    "flame.scope": sendFlame({ type: "SCOPE.TOGGLE" }),
   } satisfies Record<CommandId, (context: KeyContext) => void>
 }
 
@@ -313,8 +314,8 @@ const registerQuitClearsPendingSequence = (keymap: AppKeymap, keybinds: Keybinds
     Array.match(keymap.parseKeySequence(binding.key), {
       onEmpty: () => [],
       onNonEmpty: ([first, ...rest]) =>
-        Array.isReadonlyArrayEmpty(rest) ? [keymap.createKeyMatcher(first.stroke)] : []
-    })
+        Array.isReadonlyArrayEmpty(rest) ? [keymap.createKeyMatcher(first.stroke)] : [],
+    }),
   )
 
   return keymap.intercept("key", ({ event }) => {
@@ -329,7 +330,7 @@ export const registerAppKeymap = (
   keybinds: Keybinds,
   registry: AtomRegistry.AtomRegistry,
   appActor: AppActor,
-  helpScroll: HelpScroll
+  helpScroll: HelpScroll,
 ) => {
   const runs = commandRuns(registry, appEventSender(keymap, appActor), helpScroll)
 
@@ -339,7 +340,7 @@ export const registerAppKeymap = (
       mode: (mode, context) => context.require(dataKeys.mode, mode),
       surface: (surface, context) => context.require(dataKeys.surface, surface),
       view: (view, context) => context.require(dataKeys.view, view),
-      switchesViews: (switches, context) => context.require(dataKeys.switchesViews, switches)
+      switchesViews: (switches, context) => context.require(dataKeys.switchesViews, switches),
     }),
     registerLeader(keymap, { trigger: keybinds.get(LEADER), name: LEADER }),
     registerEscapeClearsPendingSequence(keymap),
@@ -351,12 +352,12 @@ export const registerAppKeymap = (
         title: Definitions[name].title,
         category: Definitions[name].category,
         namespace: COMMAND_NAMESPACE,
-        run: runs[id]
-      }))
+        run: runs[id],
+      })),
     }),
     ...Record.toEntries(layerConditions).map(([layer, conditions]) =>
-      keymap.registerLayer({ ...conditions, bindings: keybinds.gather(layer, commandsIn(layer)) })
-    )
+      keymap.registerLayer({ ...conditions, bindings: keybinds.gather(layer, commandsIn(layer)) }),
+    ),
   ]
 
   return () => Array.forEach(Array.reverse(disposers), (dispose) => dispose())

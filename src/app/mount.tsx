@@ -1,47 +1,48 @@
-import { RegistryContext, scheduleTask } from "@effect/atom-react"
-import type { CliRenderer, ScrollBoxRenderable } from "@opentui/core"
-import { createDefaultOpenTuiKeymap } from "@opentui/keymap/opentui"
-import { KeymapProvider } from "@opentui/keymap/react"
-import { createRoot } from "@opentui/react"
-import { waitFor } from "@xstate/effect"
 import { Effect, Layer } from "effect"
 import type { Context } from "effect"
 import { AtomRegistry } from "effect/reactivity"
 import { createRef } from "react"
 
-import { appActor, appConfigAtom } from "./atoms.ts"
-import { runAppOn } from "./runtime.ts"
-import type { AppLayer } from "./runtime.ts"
+import { RegistryContext, scheduleTask } from "@effect/atom-react"
 import { commands } from "@efftui/commands/atoms.ts"
 import { appLifetimeDebugActors, syncDebugFacts } from "@efftui/debug/wiring.ts"
 import { resolveKeybinds } from "@efftui/keymap/keybind.ts"
-import { heatmap } from "@efftui/tracer/views/heatmap/atoms.ts"
+import { registerAppKeymap } from "@efftui/keymap/register.ts"
 import { metricsSection } from "@efftui/metrics/atoms.ts"
 import { metricsCharts } from "@efftui/metrics/views/charts/atoms.ts"
 import { metricsTree } from "@efftui/metrics/views/tree/atoms.ts"
 import { metricsViewActors, syncMetricsChannels } from "@efftui/metrics/wiring.ts"
-import { registerAppKeymap } from "@efftui/keymap/register.ts"
-import { flame } from "@efftui/tracer/views/flame/atoms.ts"
-import { operations } from "@efftui/tracer/views/operations/atoms.ts"
 import { omarchyAtom, themes } from "@efftui/theme/atoms.ts"
-import { timeline } from "@efftui/tracer/views/waterfall/atoms.ts"
+import { flame } from "@efftui/tracer/views/flame/atoms.ts"
+import { heatmap } from "@efftui/tracer/views/heatmap/atoms.ts"
+import { operations } from "@efftui/tracer/views/operations/atoms.ts"
 import { tracer } from "@efftui/tracer/views/tree/atoms.ts"
+import { timeline } from "@efftui/tracer/views/waterfall/atoms.ts"
 import { syncTracerChannels, tracerViewActors } from "@efftui/tracer/wiring.ts"
+import type { CliRenderer, ScrollBoxRenderable } from "@opentui/core"
+import { createDefaultOpenTuiKeymap } from "@opentui/keymap/opentui"
+import { KeymapProvider } from "@opentui/keymap/react"
+import { createRoot } from "@opentui/react"
+import { waitFor } from "@xstate/effect"
+
 import { Shell } from "./Shell.tsx"
+import { appActor, appConfigAtom } from "./atoms.ts"
+import { runAppOn } from "./runtime.ts"
+import type { AppLayer } from "./runtime.ts"
 
 const mountOn = Effect.fn("mountApp")(function* (
   renderer: CliRenderer,
-  services: Context.Context<Layer.Success<AppLayer>>
+  services: Context.Context<Layer.Success<AppLayer>>,
 ) {
   const registry = yield* Effect.acquireRelease(
     Effect.sync(() =>
       AtomRegistry.make({
         scheduleTask,
         defaultIdleTTL: 400,
-        initialValues: [runAppOn(Layer.succeedContext(services))]
-      })
+        initialValues: [runAppOn(Layer.succeedContext(services))],
+      }),
     ),
-    (created) => Effect.sync(() => created.dispose())
+    (created) => Effect.sync(() => created.dispose()),
   )
 
   yield* AtomRegistry.mount(registry, appActor)
@@ -79,7 +80,7 @@ const mountOn = Effect.fn("mountApp")(function* (
 
   yield* Effect.acquireRelease(
     Effect.sync(() => registerAppKeymap(keymap, keybinds, registry, actor, helpScroll)),
-    (unregister) => Effect.sync(unregister)
+    (unregister) => Effect.sync(unregister),
   )
 
   yield* Effect.acquireRelease(
@@ -91,12 +92,12 @@ const mountOn = Effect.fn("mountApp")(function* (
           <KeymapProvider keymap={keymap}>
             <Shell helpScroll={helpScroll} />
           </KeymapProvider>
-        </RegistryContext.Provider>
+        </RegistryContext.Provider>,
       )
 
       return root
     }),
-    (root) => Effect.sync(() => root.unmount())
+    (root) => Effect.sync(() => root.unmount()),
   )
 
   return actor

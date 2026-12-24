@@ -1,6 +1,4 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { rgbToHex, RGBA } from "@opentui/core"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { ConfigProvider, DateTime, Duration, Effect, FileSystem, Layer, Ref } from "effect"
 import type { Scope } from "effect"
 import { act } from "react"
@@ -14,9 +12,12 @@ import {
   press,
   pressEach,
   pressLeader,
-  startSession
+  startSession,
 } from "@efftui/testing/app-session.ts"
 import { onDisk, temporaryDirectory } from "@efftui/testing/disk.ts"
+import { rgbToHex, RGBA } from "@opentui/core"
+import type { TestRendererSetup } from "@opentui/core/testing"
+
 import { builtInThemes } from "./catalog.ts"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
@@ -37,7 +38,7 @@ const showOmarchyTheme = (home: Home, name: string) =>
       yield* fs.remove(`${current}/theme`, { recursive: true, force: true })
       yield* fs.rename(`${current}/next-theme`, `${current}/theme`)
       yield* fs.writeFileString(`${current}/theme.name`, `${name}\n`)
-    })
+    }),
   )
 
 const homeConfiguredFor = (theme: string): Promise<Home> =>
@@ -50,10 +51,10 @@ const appIn = (home: Home) =>
         ConfigProvider.fromUnknown({
           HOME: home.path,
           XDG_CONFIG_HOME: `${home.path}/.config`,
-          XDG_STATE_HOME: `${home.path}/.local/state`
-        })
-      )
-    )
+          XDG_STATE_HOME: `${home.path}/.local/state`,
+        }),
+      ),
+    ),
   )
 
 const startIn = (home: Home) => startSession(appIn(home), { scope: home.scope, height: 40 })
@@ -67,7 +68,7 @@ const appBackground = (setup: TestRendererSetup) => {
 const backgroundOnceRepainted = async (
   setup: TestRendererSetup,
   expected: string,
-  deadline = DateTime.addDuration(DateTime.nowUnsafe(), Duration.seconds(3))
+  deadline = DateTime.addDuration(DateTime.nowUnsafe(), Duration.seconds(3)),
 ): Promise<string | undefined> => {
   const background = appBackground(setup)
 
@@ -140,7 +141,7 @@ describe("Follow Omarchy", () => {
     await showOmarchyTheme(home, "nord")
 
     expect(await backgroundOnceRepainted(setup, builtInThemes.nord.palette.background)).toBe(
-      builtInThemes.nord.palette.background
+      builtInThemes.nord.palette.background,
     )
 
     const frame = await openPicker(setup)

@@ -1,25 +1,26 @@
 import { Array, Duration, Number, Option, Record } from "effect"
 
 import type { Viewport } from "@efftui/app/scroll.ts"
+import { rowText, run } from "@efftui/metrics/Run.ts"
+import type { Row } from "@efftui/metrics/Run.ts"
 import {
   chartsSplitOf,
   freshnessOf,
   polledClient,
   pollingSummary,
   selectedIndex,
-  selectedView
+  selectedView,
 } from "@efftui/metrics/facts.ts"
 import type { MetricsFacts, PollingSummary } from "@efftui/metrics/facts.ts"
 import { SeriesHistory } from "@efftui/metrics/history.ts"
 import type { Format, MetricView } from "@efftui/metrics/metric-view.ts"
 import { Freshness, freshnessText, intervalText, lastPollText } from "@efftui/metrics/provenance.ts"
-import { rowText, run } from "@efftui/metrics/Run.ts"
-import type { Row } from "@efftui/metrics/Run.ts"
 import { sharedIdNames } from "@efftui/metrics/series-names.ts"
 import { inBothForms, spanText, tagText, wrappedWholeOr, wrapSegments } from "@efftui/metrics/text.ts"
 import { cellWidth, displayText } from "@efftui/ui/display-text.ts"
 import { chartListRows, ChartsSplit, inside } from "@efftui/ui/layout-budget.ts"
 import type { RowWindow } from "@efftui/ui/overflow.ts"
+
 import { listLayout, listRow } from "./ChartsLayout.ts"
 import {
   counterRates,
@@ -32,7 +33,7 @@ import {
   meanWithinRange,
   plotHistory,
   scrolledStart,
-  trendOf
+  trendOf,
 } from "./MetricChart.ts"
 import type { History } from "./MetricChart.ts"
 
@@ -55,9 +56,9 @@ const lifetime = (view: MetricView, prefix: string, columns: number) =>
         ? []
         : [
             fitted(columns, (format) => `min ${withUnit(view, format(min))}`),
-            fitted(columns, (format) => `max ${withUnit(view, format(max))}`)
-          ])
-    ]
+            fitted(columns, (format) => `max ${withUnit(view, format(max))}`),
+          ]),
+    ],
   })
 
 const perSecond = (view: MetricView, rate: number, format: Format) => `${withUnit(view, format(rate))}/s`
@@ -66,29 +67,29 @@ const counterFigures = (view: MetricView, series: Option.Option<SeriesHistory>, 
   const rates = counterRates(
     Option.match(Option.filter(series, SeriesHistory.isAnyOf(["Counter"])), {
       onNone: () => [],
-      onSome: (counter) => counter.samples
-    })
+      onSome: (counter) => counter.samples,
+    }),
   )
 
   return [
     `count ${headlineIn(view, columns)}`,
     ...Option.toArray(
       Option.map(rates.last, (rate) =>
-        fitted(columns, (format) => `${perSecond(view, rate.value, format)} last interval`)
-      )
+        fitted(columns, (format) => `${perSecond(view, rate.value, format)} last interval`),
+      ),
     ),
     ...Option.toArray(
       Option.map(rates.overall, ({ perSecond: rate, over }) =>
-        fitted(columns, (format) => `${perSecond(view, rate, format)} over ${spanText(over)}`)
-      )
-    )
+        fitted(columns, (format) => `${perSecond(view, rate, format)} over ${spanText(over)}`),
+      ),
+    ),
   ]
 }
 
 const gaugeFigures = (view: MetricView, series: Option.Option<SeriesHistory>, columns: number) => {
   const values = Option.match(Option.filter(series, SeriesHistory.isAnyOf(["Gauge"])), {
     onNone: () => [],
-    onSome: (gauge) => Array.map(gauge.samples, (sample) => sample.value)
+    onSome: (gauge) => Array.map(gauge.samples, (sample) => sample.value),
   })
 
   return [
@@ -98,9 +99,9 @@ const gaugeFigures = (view: MetricView, series: Option.Option<SeriesHistory>, co
       onNonEmpty: (some) => [
         fitted(columns, (format) => `polled min ${format(Array.min(some, Number.Order))}`),
         fitted(columns, (format) => `polled max ${format(Array.max(some, Number.Order))}`),
-        fitted(columns, (format) => `mean ${format(meanWithinRange(some))} of ${some.length} polls`)
-      ]
-    })
+        fitted(columns, (format) => `mean ${format(meanWithinRange(some))} of ${some.length} polls`),
+      ],
+    }),
   ]
 }
 
@@ -109,10 +110,10 @@ const frequencyFigures = (view: MetricView, series: Option.Option<SeriesHistory>
   ...Option.toArray(
     Option.map(
       Option.filter(series, SeriesHistory.isAnyOf(["Frequency"])),
-      (frequency) => `${frequency.occurrences.length} values`
-    )
+      (frequency) => `${frequency.occurrences.length} values`,
+    ),
   ),
-  "since client start"
+  "since client start",
 ]
 
 const figuresOf = (view: MetricView, series: Option.Option<SeriesHistory>, columns: number): ReadonlyArray<string> =>
@@ -121,19 +122,19 @@ const figuresOf = (view: MetricView, series: Option.Option<SeriesHistory>, colum
     Gauge: () => gaugeFigures(view, series, columns),
     Frequency: () => frequencyFigures(view, series, columns),
     Histogram: () => [...lifetime(view, "", columns), "since client start"],
-    Summary: () => lifetime(view, "lifetime ", columns)
+    Summary: () => lifetime(view, "lifetime ", columns),
   })[view.type]()
 
 const identitySegments = (view: MetricView, columns: number) => [
   displayText(view.id),
   view.type,
   ...Option.toArray(view.unit),
-  headlineIn(view, columns)
+  headlineIn(view, columns),
 ]
 
 const labelSegments = (view: MetricView) => [
   ...Array.map(view.tags, (tag) => displayText(tagText(tag))),
-  ...Option.toArray(Option.map(view.description, displayText))
+  ...Option.toArray(Option.map(view.description, displayText)),
 ]
 
 const wrapped = (segments: ReadonlyArray<string>, columns: number, ink: "text" | "muted"): ReadonlyArray<Row> =>
@@ -142,24 +143,24 @@ const wrapped = (segments: ReadonlyArray<string>, columns: number, ink: "text" |
 const wideHeader = (view: MetricView, series: Option.Option<SeriesHistory>, columns: number) => [
   ...wrapped(identitySegments(view, columns), columns, "text"),
   ...wrapped(labelSegments(view), columns, "muted"),
-  ...wrapped(figuresOf(view, series, columns), columns, "text")
+  ...wrapped(figuresOf(view, series, columns), columns, "text"),
 ]
 
 const stackedHeader = (selected: Selected, columns: number): ReadonlyArray<Row> => [
   ...wrapped(
     [selected.view.type, ...Option.toArray(selected.view.unit), headlineIn(selected.view, columns)],
     columns,
-    "text"
+    "text",
   ),
   ...(Distribution.$is("None")(selected.distribution)
     ? wrapped(figuresOf(selected.view, selected.series, columns), columns, "text")
-    : [])
+    : []),
 ]
 
 const captionFitting = (candidates: Array.NonEmptyReadonlyArray<string>, columns: number) =>
   Option.getOrElse(
     Array.findFirst(candidates, (candidate) => cellWidth(candidate) <= columns),
-    () => Array.lastNonEmpty(candidates)
+    () => Array.lastNonEmpty(candidates),
   )
 
 const unitCaption = (view: MetricView, name: string) =>
@@ -180,8 +181,8 @@ const planOf = (view: MetricView, distribution: Distribution, columns: number): 
     Bars: (bars) => ({
       caption: heading(captionFitting([`Distribution · ${bars.caption}`, unitCaption(view, "Distribution")], columns)),
       body: distributionLines(bars, columns, wrapSegments),
-      anchor: bars.anchor
-    })
+      anchor: bars.anchor,
+    }),
   })
 
 type Scrolled = {
@@ -200,7 +201,7 @@ export type ScrolledWindow = {
 const windowOf = ({ pinned, body, anchor, rows }: Scrolled): ScrolledWindow => ({
   anchor,
   size: pinned.length + body.length <= rows ? body.length : Number.max(rows - pinned.length - 1, 1),
-  total: body.length
+  total: body.length,
 })
 
 const hintText = (above: number, below: number) =>
@@ -219,7 +220,7 @@ const scrolledRows = (scrolled: Scrolled, offset: number): ReadonlyArray<Row> =>
   return [
     ...scrolled.pinned,
     ...Array.take(Array.drop(scrolled.body, start), window.size),
-    muted(hintText(start, below))
+    muted(hintText(start, below)),
   ]
 }
 
@@ -237,7 +238,7 @@ const footerSegments = (facts: FooterFacts, state: Freshness, context: MetricsFa
   ...Option.toArray(freshnessText(state)),
   ...Option.toArray(Option.map(source, (name) => `client ${displayText(name)}`)),
   intervalText(context.interval),
-  ...lastPollText(context.lastPoll)
+  ...lastPollText(context.lastPoll),
 ]
 
 const rowCells = (row: Row) => Array.reduce(row, 0, (cells, part) => cells + cellWidth(part.text))
@@ -258,7 +259,7 @@ const historyRows = (
   kept: number,
   context: MetricsFacts,
   source: Source,
-  { columns, rows }: Viewport
+  { columns, rows }: Viewport,
 ): ReadonlyArray<Row> => {
   const state = freshnessOf(context)
   const points = Array.reduce(history.lines, 0, (most, line) => Number.max(most, line.points.length))
@@ -313,9 +314,9 @@ const selectedOf = (context: MetricsFacts): Option.Option<Selected> =>
       series,
       distribution: Option.match(series, {
         onNone: () => Distribution.Waiting({ text: "Waiting for the first poll." }),
-        onSome: (recorded) => distributionOf(view, recorded)
+        onSome: (recorded) => distributionOf(view, recorded),
       }),
-      history: Option.map(series, (recorded) => historyOf(view, recorded))
+      history: Option.map(series, (recorded) => historyOf(view, recorded)),
     }
   })
 
@@ -339,9 +340,9 @@ const pinnedHeader = (header: ReadonlyArray<Row>, plan: DistributionPlan, area: 
       pinned: [plan.caption],
       body: plan.body,
       anchor: plan.anchor,
-      rows: Number.max(Number.min(distributionRowsShown, rest), 0)
+      rows: Number.max(Number.min(distributionRowsShown, rest), 0),
     },
-    history: { columns: area.columns, rows: Number.max(rest - distributionRowsShown, 0) }
+    history: { columns: area.columns, rows: Number.max(rest - distributionRowsShown, 0) },
   }
 }
 
@@ -349,7 +350,7 @@ const headerScrolled = (header: ReadonlyArray<Row>, plan: DistributionPlan, rows
   pinned: [],
   body: [...header, plan.caption, ...plan.body],
   anchor: 0,
-  rows
+  rows,
 })
 
 const scrolledHeader = (header: ReadonlyArray<Row>, plan: DistributionPlan, area: Viewport): Budget => {
@@ -359,7 +360,7 @@ const scrolledHeader = (header: ReadonlyArray<Row>, plan: DistributionPlan, area
     header: [],
     blanks: false,
     scrolled: headerScrolled(header, plan, upperRows),
-    history: { columns: area.columns, rows: area.rows - upperRows }
+    history: { columns: area.columns, rows: area.rows - upperRows },
   }
 }
 
@@ -385,14 +386,15 @@ const stackedBudget = (selected: Selected, left: Viewport, history: Viewport): B
     scrolled: pinned
       ? { pinned: [plan.caption], body: plan.body, anchor: plan.anchor, rows: left.rows - header.length }
       : headerScrolled(header, plan, left.rows),
-    history
+    history,
   }
 }
 
 const budgetOf = (selected: Selected, layout: ChartsSplit): Budget =>
   ChartsSplit.$match(layout, {
     Beside: ({ roomy, details }) => besideBudget(selected, inside(details, roomy)),
-    Stacked: ({ distribution, history }) => stackedBudget(selected, inside(distribution, false), inside(history, false))
+    Stacked: ({ distribution, history }) =>
+      stackedBudget(selected, inside(distribution, false), inside(history, false)),
   })
 
 export const chartDetailsWindow = (context: MetricsFacts): Option.Option<ScrolledWindow> =>
@@ -401,14 +403,14 @@ export const chartDetailsWindow = (context: MetricsFacts): Option.Option<Scrolle
 const sourceOf = (context: MetricsFacts, layout: ChartsSplit): Source =>
   ChartsSplit.$match(layout, {
     Beside: () => Option.none(),
-    Stacked: () => Option.map(polledClient(context), (client) => client.name)
+    Stacked: () => Option.map(polledClient(context), (client) => client.name),
   })
 
 const chartDetails = (
   context: MetricsFacts,
   layout: ChartsSplit,
   selected: Selected,
-  detailsOffset: number
+  detailsOffset: number,
 ): ChartDetails => {
   const budget = budgetOf(selected, layout)
   const kept = Option.match(selected.series, { onNone: () => 0, onSome: keptPolls })
@@ -418,7 +420,7 @@ const chartDetails = (
   return {
     title: ChartsSplit.$match(layout, {
       Beside: () => `${displayText(selected.view.id)} · ${selected.view.type}`,
-      Stacked: () => displayText(selected.view.id)
+      Stacked: () => displayText(selected.view.id),
     }),
     header: [...budget.header, ...blank],
     distribution: [...scrolledRows(budget.scrolled, detailsOffset), ...blank],
@@ -430,12 +432,12 @@ const chartDetails = (
           wrapped(
             footerSegments({ shown: 0, points: 0, kept: 0 }, freshnessOf(context), context, source),
             budget.history.columns,
-            "muted"
+            "muted",
           ),
-          budget.history.rows
+          budget.history.rows,
         ),
-      onSome: (history) => historyRows(history, kept, context, source, budget.history)
-    })
+      onSome: (history) => historyRows(history, kept, context, source, budget.history),
+    }),
   }
 }
 
@@ -450,7 +452,7 @@ export type ChartsPane = {
 
 const listColumns = ChartsSplit.$match({
   Beside: ({ roomy, list }) => inside(list, roomy).columns,
-  Stacked: ({ list }) => inside(list, false).columns
+  Stacked: ({ list }) => inside(list, false).columns,
 })
 
 export type ChartsView = {
@@ -473,15 +475,15 @@ export const chartsPane = (context: MetricsFacts, { chartsScroll, details }: Cha
     summary: pollingSummary(context),
     list: Array.map(shown, (view) => ({
       key: view.key,
-      row: listRow(view, trendOfView(view), columns, Option.map(Record.get(names, view.key), rowText))
+      row: listRow(view, trendOfView(view), columns, Option.map(Record.get(names, view.key), rowText)),
     })),
     cursor: selected - chartsScroll,
     window: {
       first: chartsScroll,
       shown: shown.length,
       total: context.views.length,
-      selected: Array.isReadonlyArrayEmpty(context.views) ? Option.none() : Option.some(selected)
+      selected: Array.isReadonlyArrayEmpty(context.views) ? Option.none() : Option.some(selected),
     },
-    details: Option.map(selectedOf(context), (chosen) => chartDetails(context, layout, chosen, details))
+    details: Option.map(selectedOf(context), (chosen) => chartDetails(context, layout, chosen, details)),
   }
 }

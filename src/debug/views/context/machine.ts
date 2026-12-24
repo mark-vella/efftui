@@ -1,9 +1,7 @@
-import { createEffectLogic, setupEffect } from "@xstate/effect"
 import { Effect, Option, Result, Schema } from "effect"
 
 import { selectionEvents } from "@efftui/commands/CommandRequests.ts"
 import { capturedRead, debuggeeChanges, expandRemoteNode } from "@efftui/debug/debuggee.ts"
-import { failedProblem } from "@efftui/debug/problem.ts"
 import {
   clearedPanel,
   cursorMoved,
@@ -14,16 +12,19 @@ import {
   PanelEvents,
   PanelFields,
   toggledNode,
-  withTree
+  withTree,
 } from "@efftui/debug/panel.ts"
 import type { PanelContext } from "@efftui/debug/panel.ts"
+import { failedProblem } from "@efftui/debug/problem.ts"
 import { RemoteNodeRequest, treeOf, variableNodes, withLoaded } from "@efftui/debug/tree.ts"
+import { createEffectLogic, setupEffect } from "@xstate/effect"
+
 import { contextDetails, noSourceLocation } from "./pane.ts"
 
 const captureContext = createEffectLogic(
   capturedRead((authority) => authority.context(Option.none())).pipe(
-    Effect.map(({ pause, value }) => ({ pause, nodes: variableNodes("context", value) }))
-  )
+    Effect.map(({ pause, value }) => ({ pause, nodes: variableNodes("context", value) })),
+  ),
 )
 
 const contextActions = panelActions<PanelContext>(() => Result.fail(noSourceLocation))
@@ -31,7 +32,7 @@ const contextActions = panelActions<PanelContext>(() => Result.fail(noSourceLoca
 export const contextPanelMachine = setupEffect({
   schemas: {
     context: Schema.Struct(PanelFields),
-    events: { ...PanelEvents, ...selectionEvents }
+    events: { ...PanelEvents, ...selectionEvents },
   },
   actions: contextActions,
   actors: { debuggeeChanges, capture: captureContext, expand: expandRemoteNode },
@@ -40,8 +41,8 @@ export const contextPanelMachine = setupEffect({
     capturing: {},
     captured: {},
     expanding: { schemas: { input: RemoteNodeRequest } },
-    unavailable: {}
-  }
+    unavailable: {},
+  },
 }).createMachine({
   id: "contextPanel",
   context: initialPanel,
@@ -49,7 +50,7 @@ export const contextPanelMachine = setupEffect({
   on: {
     "DEBUGGEE.PAUSED": ({ event }) => ({
       target: ".capturing" as const,
-      context: { ...clearedPanel, pause: Option.some(event.pause) }
+      context: { ...clearedPanel, pause: Option.some(event.pause) },
     }),
     "DEBUGGEE.RUNNING": { target: ".idle", context: clearedPanel },
     "DEBUGGEE.DETACHED": { target: ".idle", context: clearedPanel },
@@ -63,7 +64,7 @@ export const contextPanelMachine = setupEffect({
     "DETAILS.COPY": (args, enq) =>
       enq(args.actions.requestDetailsCopy, { ...args, params: detailsCopy(args, contextDetails) }),
     "VALUE.COPY": (args, enq) => enq(args.actions.requestCopy, args),
-    "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args)
+    "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args),
   },
   initial: "idle",
   states: {
@@ -73,16 +74,16 @@ export const contextPanelMachine = setupEffect({
         src: "capture",
         onDone: ({ context, event }) => ({
           target: "captured",
-          context: { ...withTree(context, treeOf(event.output.nodes)), pause: Option.some(event.output.pause) }
+          context: { ...withTree(context, treeOf(event.output.nodes)), pause: Option.some(event.output.pause) },
         }),
         onError: ({ event }) => ({
           target: "unavailable",
-          context: { problem: Option.some(failedProblem(event.error).problem) }
-        })
-      }
+          context: { problem: Option.some(failedProblem(event.error).problem) },
+        }),
+      },
     },
     captured: {
-      on: { "NODE.TOGGLE": ({ context }) => toggledNode(context) }
+      on: { "NODE.TOGGLE": ({ context }) => toggledNode(context) },
     },
     expanding: {
       invoke: {
@@ -90,14 +91,14 @@ export const contextPanelMachine = setupEffect({
         input: ({ input }) => input,
         onDone: ({ context, event }) => ({
           target: "captured",
-          context: { tree: withLoaded(context.tree, event.output.key, event.output.nodes) }
+          context: { tree: withLoaded(context.tree, event.output.key, event.output.nodes) },
         }),
         onError: ({ event }) => ({
           target: "captured",
-          context: { problem: Option.some(failedProblem(event.error).problem) }
-        })
-      }
+          context: { problem: Option.some(failedProblem(event.error).problem) },
+        }),
+      },
     },
-    unavailable: {}
-  }
+    unavailable: {},
+  },
 })

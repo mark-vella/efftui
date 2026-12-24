@@ -1,8 +1,8 @@
-import { BunCrypto, BunFileSystem, BunPath } from "@effect/platform-bun"
 import { ConfigProvider, Effect, Layer, Logger, Ref } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Atom } from "effect/reactivity"
 
+import { BunCrypto, BunFileSystem, BunPath } from "@effect/platform-bun"
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import type { SessionConfig } from "@efftui/config/SessionConfig.ts"
@@ -13,9 +13,9 @@ import type { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { watchedBySelf } from "@efftui/devtools/self-watch.ts"
 import { Editor } from "@efftui/editor/Editor.ts"
 import type { MetricsPoller } from "@efftui/metrics/poller.ts"
-import { remoteServices } from "@efftui/remote/layer.ts"
-import type { RemoteSessionIncompatible } from "@efftui/remote/errors.ts"
 import type { RemoteAccess, Relocate, RemoteEndpoint, RemoteSessionUnavailable } from "@efftui/remote/RemoteSession.ts"
+import type { RemoteSessionIncompatible } from "@efftui/remote/errors.ts"
+import { remoteServices } from "@efftui/remote/layer.ts"
 import { configuredReferences, sessionServices } from "@efftui/serve/session.ts"
 import * as SessionServer from "@efftui/server/SessionServer.ts"
 import type { SessionExport } from "@efftui/session/SessionExport.ts"
@@ -24,6 +24,7 @@ import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { OmarchyTheme } from "@efftui/theme/OmarchyTheme.ts"
 import { ThemeState } from "@efftui/theme/ThemeState.ts"
 import type { SpanStore } from "@efftui/tracer/SpanStore.ts"
+
 import { tuiLogFile, withStateFileLogs } from "./logger.ts"
 
 type AppServices =
@@ -49,7 +50,7 @@ const appServices = Layer.mergeAll(
   DebugControl.layer,
   CommandRequests.layer,
   ThemeState.layer,
-  OmarchyTheme.layer
+  OmarchyTheme.layer,
 ).pipe(Layer.provideMerge(sessionServices))
 
 const selfWatchedServices = serverStartedAtLaunch.pipe(Layer.provideMerge(watchedBySelf(appServices)))
@@ -58,21 +59,21 @@ const withSessionApi = (services: typeof appServices) =>
   SessionServer.layer(tuiLogFile).pipe(
     Layer.provide([BunFileSystem.layer, BunPath.layer, BunCrypto.layer]),
     Layer.catch((error) =>
-      Layer.effectDiscard(Effect.logError("The session API did not start; API access is unavailable", error))
+      Layer.effectDiscard(Effect.logError("The session API did not start; API access is unavailable", error)),
     ),
-    Layer.provideMerge(services)
+    Layer.provideMerge(services),
   )
 
 const servicesConfiguredBy = <A, E>(
   services: Layer.Layer<A, E, Layer.Services<typeof appServices> | SessionConfig>,
   config: Layer.Layer<AppConfig>,
-  terminal: Layer.Layer<Terminal>
+  terminal: Layer.Layer<Terminal>,
 ) =>
   services.pipe(
     Layer.provideMerge(terminal),
     Layer.provideMerge(configuredReferences),
     Layer.provideMerge(AppConfig.session),
-    Layer.provideMerge(config)
+    Layer.provideMerge(config),
   )
 
 /**
@@ -94,7 +95,7 @@ type RemoteServices = Layer.Success<ReturnType<typeof remoteServices>>
 
 const remoteAppServices = <A extends RemoteServices, E>(remote: Layer.Layer<A, E>) =>
   Layer.mergeAll(Editor.layer, CommandRequests.layer, ThemeState.layer, OmarchyTheme.layer).pipe(
-    Layer.provideMerge(remote)
+    Layer.provideMerge(remote),
   )
 
 /**
@@ -106,14 +107,14 @@ export const remoteAppLayer = (
   endpoint: RemoteEndpoint,
   relocate: Relocate,
   terminal: Layer.Layer<Terminal>,
-  access?: RemoteAccess
+  access?: RemoteAccess,
 ): Layer.Layer<AppServices, RemoteSessionUnavailable | RemoteSessionIncompatible> =>
   withStateFileLogs(
     servicesConfiguredBy(
       remoteAppServices(remoteServices(endpoint, relocate, access).pipe(Layer.provide(FetchHttpClient.layer))),
       AppConfig.layer,
-      terminal
-    )
+      terminal,
+    ),
   )
 
 const recordingTerminal = () => Terminal.layerRecording(Ref.makeUnsafe<ReadonlyArray<string>>([]))
@@ -121,11 +122,11 @@ const recordingTerminal = () => Terminal.layerRecording(Ref.makeUnsafe<ReadonlyA
 const testServicesConfiguredBy = <A, E>(
   services: Layer.Layer<A, E, Layer.Services<typeof appServices> | SessionConfig>,
   config: Layer.Layer<AppConfig>,
-  terminal: Layer.Layer<Terminal>
+  terminal: Layer.Layer<Terminal>,
 ) =>
   servicesConfiguredBy(services, config, terminal).pipe(
     Layer.provideMerge(Logger.layer([Logger.tracerLogger])),
-    Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({})))
+    Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
   )
 
 /**
@@ -140,7 +141,7 @@ export const appLayerWith = (config: Layer.Layer<AppConfig>, terminal = recordin
 export const remoteAppLayerWith = <A extends RemoteServices, E>(
   remote: Layer.Layer<A, E>,
   config: Layer.Layer<AppConfig>,
-  terminal = recordingTerminal()
+  terminal = recordingTerminal(),
 ) => testServicesConfiguredBy(remoteAppServices(remote), config, terminal)
 
 /** `appLayerWith` the default settings and the server on `port`. */
@@ -152,7 +153,7 @@ export const selfWatchedAppLayerWith = (config: Layer.Layer<AppConfig>, terminal
   testServicesConfiguredBy(selfWatchedServices, config, terminal)
 
 const unsetAppLayer: AppLayer = Layer.effectContext<AppServices, never, never>(
-  Effect.die("the app layer is unset: mount the app with runAppOn")
+  Effect.die("the app layer is unset: mount the app with runAppOn"),
 )
 
 const appLayerAtom = Atom.keepAlive(Atom.make(unsetAppLayer))

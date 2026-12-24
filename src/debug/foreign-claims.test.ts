@@ -1,10 +1,7 @@
 import { describe, expect } from "bun:test"
-
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
 import { Array, DateTime, Deferred, Effect, Layer, Option, Queue, Stream } from "effect"
 
+import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import {
   AttachmentGeneration,
   AuthorityId,
@@ -14,13 +11,16 @@ import {
   DetachReason,
   LeaseGeneration,
   LeaseToken,
-  PauseGeneration
+  PauseGeneration,
 } from "@efftui/debugger/DebugAuthority.ts"
 import type { Consumer, DebuggerStatus, DebuggerUpdate } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { checkoutSession, checkoutUrl, debugLayers, debugOver } from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
+
 import { DebugControl } from "./control.ts"
 import { ForeignClaim, foreignClaims, sessionMachine } from "./session.ts"
 
@@ -32,17 +32,17 @@ const otherTui: Consumer = { kind: "tui", name: "efftui@1" }
 
 const running = {
   ...checkoutSession,
-  state: Stream.make(DebuggeeState.Running()).pipe(Stream.concat(Stream.never))
+  state: Stream.make(DebuggeeState.Running()).pipe(Stream.concat(Stream.never)),
 }
 
 const claimsWhen = (actor: SessionActor, done: (claims: ReadonlyArray<ForeignClaim>) => boolean) =>
   waitFor(actor, (snapshot) => snapshot.matches("ready") && done(foreignClaims(snapshot)), {
-    timeout: "5 seconds"
+    timeout: "5 seconds",
   }).pipe(Effect.map(foreignClaims))
 
 const settledClaims = (actor: SessionActor, settled: (status: DebuggerStatus) => boolean) =>
   waitFor(actor, (snapshot) => snapshot.matches("ready") && settled(snapshot.context.status), {
-    timeout: "5 seconds"
+    timeout: "5 seconds",
   }).pipe(Effect.map(foreignClaims))
 
 const attachThroughTui = Effect.fnUntraced(function* (actor: SessionActor) {
@@ -60,9 +60,9 @@ for (const { where, through } of debugLayers) {
         yield* authority.setAgentControl({ enabled: true, by: otherTui })
 
         expect(yield* claimsWhen(actor, Array.isReadonlyArrayNonEmpty)).toEqual([
-          ForeignClaim.AgentControl({ claimant: otherTui, ownLabel: false, enabled: true })
+          ForeignClaim.AgentControl({ claimant: otherTui, ownLabel: false, enabled: true }),
         ])
-      }).pipe(Effect.provide(debugOver(running, through)))
+      }).pipe(Effect.provide(debugOver(running, through))),
     )
 
     it.live("another TUI holding the lease is a claim naming it", () =>
@@ -73,9 +73,9 @@ for (const { where, through } of debugLayers) {
         yield* authority.acquire(otherTui)
 
         expect(yield* claimsWhen(actor, Array.isReadonlyArrayNonEmpty)).toEqual([
-          ForeignClaim.Lease({ claimant: otherTui, ownLabel: false })
+          ForeignClaim.Lease({ claimant: otherTui, ownLabel: false }),
         ])
-      }).pipe(Effect.provide(debugOver(running, through)))
+      }).pipe(Effect.provide(debugOver(running, through))),
     )
 
     it.live("agent control and a lease under this TUI's label that this TUI did not take are claims", () =>
@@ -88,9 +88,9 @@ for (const { where, through } of debugLayers) {
 
         expect(yield* claimsWhen(actor, (claims) => claims.length === 2)).toEqual([
           ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true }),
-          ForeignClaim.AgentControl({ claimant: tuiConsumer, ownLabel: true, enabled: true })
+          ForeignClaim.AgentControl({ claimant: tuiConsumer, ownLabel: true, enabled: true }),
         ])
-      }).pipe(Effect.provide(debugOver(running, through)))
+      }).pipe(Effect.provide(debugOver(running, through))),
     )
 
     it.live("this TUI's own toggles and attach are no claim", () =>
@@ -107,11 +107,11 @@ for (const { where, through } of debugLayers) {
 
         const turnedOff = yield* settledClaims(
           actor,
-          (status) => !status.agentControl && Option.isSome(status.agentControlSetBy)
+          (status) => !status.agentControl && Option.isSome(status.agentControlSetBy),
         )
 
         expect([turnedOn, attached, turnedOff]).toEqual([[], [], []])
-      }).pipe(Effect.provide(debugOver(running, through)))
+      }).pipe(Effect.provide(debugOver(running, through))),
     )
   })
 }
@@ -127,7 +127,7 @@ const statusOf = (overrides: Partial<DebuggerStatus>): DebuggerStatus => ({
   controller: Option.none(),
   agentControl: false,
   agentControlSetBy: Option.none(),
-  ...overrides
+  ...overrides,
 })
 
 const leaseAt = (generation: number) => ({ leaseGeneration: Option.some(LeaseGeneration.make(generation)) })
@@ -137,7 +137,7 @@ const runningAt = (generation: number, holder: Consumer) =>
     state: DebuggerState.cases.Running.make({ url: checkoutUrl.href, dialect: "Cdp", pauseOnDefects: false }),
     attachmentGeneration: AttachmentGeneration.make(generation),
     ...leaseAt(generation),
-    controller: Option.some({ consumer: holder, lastSeen: DateTime.makeUnsafe(0) })
+    controller: Option.some({ consumer: holder, lastSeen: DateTime.makeUnsafe(0) }),
   })
 
 const attachedUnder = (generation: number) => ({
@@ -146,7 +146,7 @@ const attachedUnder = (generation: number) => ({
   authorityId,
   attachmentGeneration: AttachmentGeneration.make(generation),
   dialect: "Cdp" as const,
-  foundPauseOnDefects: false
+  foundPauseOnDefects: false,
 })
 
 const changesAfterReturn = Effect.gen(function* () {
@@ -157,8 +157,8 @@ const changesAfterReturn = Effect.gen(function* () {
     Layer.mock(DebugAuthority)({ changes: Stream.fromQueue(changes) }),
     Layer.mock(DebugControl)({
       attach: () => Deferred.succeed(called, undefined).pipe(Effect.as(attachedUnder(2))),
-      setAgentControl: () => Deferred.succeed(called, undefined).pipe(Effect.asVoid)
-    })
+      setAgentControl: () => Deferred.succeed(called, undefined).pipe(Effect.asVoid),
+    }),
   )
 
   const answered = (actor: SessionActor) => Deferred.await(called).pipe(Effect.andThen(claimsWhen(actor, () => true)))
@@ -168,7 +168,7 @@ const changesAfterReturn = Effect.gen(function* () {
 
 const withStatus = (actor: SessionActor, settled: (status: DebuggerStatus) => boolean) =>
   waitFor(actor, (snapshot) => settled(snapshot.context.status), { timeout: "5 seconds" }).pipe(
-    Effect.map(foreignClaims)
+    Effect.map(foreignClaims),
   )
 
 describe("foreign debugger claims, with changes arriving after this TUI's own call returns", () => {
@@ -186,13 +186,13 @@ describe("foreign debugger claims, with changes arriving after this TUI's own ca
 
         yield* Queue.offer(changes, {
           status: statusOf({ agentControl: true, agentControlSetBy: Option.some(tuiConsumer) }),
-          change: DebuggerChange.cases.AgentControlSet.make({ by: tuiConsumer, enabled: true })
+          change: DebuggerChange.cases.AgentControlSet.make({ by: tuiConsumer, enabled: true }),
         })
         const arrived = yield* withStatus(actor, (status) => status.agentControl)
 
         expect([answeredClaims, arrived]).toEqual([[], []])
       }).pipe(Effect.provide(layer))
-    })
+    }),
   )
 
   it.effect("this TUI's attach is no claim before or after its change arrives", () =>
@@ -207,13 +207,13 @@ describe("foreign debugger claims, with changes arriving after this TUI's own ca
 
         yield* Queue.offer(changes, {
           status: runningAt(2, tuiConsumer),
-          change: DebuggerChange.cases.Attached.make({ holder: tuiConsumer, foundPauseOnDefects: false })
+          change: DebuggerChange.cases.Attached.make({ holder: tuiConsumer, foundPauseOnDefects: false }),
         })
         const arrived = yield* withStatus(actor, (status) => Option.isSome(status.controller))
 
         expect([answeredClaims, arrived]).toEqual([[], []])
       }).pipe(Effect.provide(layer))
-    })
+    }),
   )
 
   it.effect("a late end of this TUI's earlier lease leaves its current lease its own", () =>
@@ -231,15 +231,15 @@ describe("foreign debugger claims, with changes arriving after this TUI's own ca
             status: statusOf({ attachmentGeneration: AttachmentGeneration.make(1), ...leaseAt(1) }),
             change: DebuggerChange.cases.LeaseEnded.make({
               holder: tuiConsumer,
-              reason: DetachReason.cases.HolderReleased.make({})
-            })
+              reason: DetachReason.cases.HolderReleased.make({}),
+            }),
           },
-          { status: runningAt(2, tuiConsumer), change: DebuggerChange.cases.Resumed.make({}) }
+          { status: runningAt(2, tuiConsumer), change: DebuggerChange.cases.Resumed.make({}) },
         ])
 
         expect(yield* withStatus(actor, (status) => Option.isSome(status.controller))).toEqual([])
       }).pipe(Effect.provide(layer))
-    })
+    }),
   )
 
   it.effect("the end of this TUI's current lease makes a later lease under its label a claim", () =>
@@ -257,20 +257,20 @@ describe("foreign debugger claims, with changes arriving after this TUI's own ca
             status: statusOf({ attachmentGeneration: AttachmentGeneration.make(2), ...leaseAt(2) }),
             change: DebuggerChange.cases.LeaseEnded.make({
               holder: tuiConsumer,
-              reason: DetachReason.cases.HolderReleased.make({})
-            })
+              reason: DetachReason.cases.HolderReleased.make({}),
+            }),
           },
           {
             status: runningAt(3, tuiConsumer),
-            change: DebuggerChange.cases.Attached.make({ holder: tuiConsumer, foundPauseOnDefects: false })
-          }
+            change: DebuggerChange.cases.Attached.make({ holder: tuiConsumer, foundPauseOnDefects: false }),
+          },
         ])
 
         expect(yield* withStatus(actor, (status) => Option.isSome(status.controller))).toEqual([
-          ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })
+          ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true }),
         ])
       }).pipe(Effect.provide(layer))
-    })
+    }),
   )
 })
 
@@ -282,7 +282,7 @@ const changesBeforeReturn = Effect.gen(function* () {
   const held = (update: DebuggerUpdate) =>
     Queue.offer(changes, update).pipe(
       Effect.andThen(Deferred.succeed(called, undefined)),
-      Effect.andThen(Deferred.await(returns))
+      Effect.andThen(Deferred.await(returns)),
     )
 
   const layer = Layer.mergeAll(
@@ -291,14 +291,14 @@ const changesBeforeReturn = Effect.gen(function* () {
       attach: () =>
         held({
           status: runningAt(2, tuiConsumer),
-          change: DebuggerChange.cases.Attached.make({ holder: tuiConsumer, foundPauseOnDefects: false })
+          change: DebuggerChange.cases.Attached.make({ holder: tuiConsumer, foundPauseOnDefects: false }),
         }).pipe(Effect.as(attachedUnder(2))),
       setAgentControl: () =>
         held({
           status: statusOf({ agentControl: true, agentControlSetBy: Option.some(tuiConsumer) }),
-          change: DebuggerChange.cases.AgentControlSet.make({ by: tuiConsumer, enabled: true })
-        })
-    })
+          change: DebuggerChange.cases.AgentControlSet.make({ by: tuiConsumer, enabled: true }),
+        }),
+    }),
   )
 
   return { layer, called, returns }
@@ -309,13 +309,13 @@ describe("foreign debugger claims, with this TUI's own change arriving before it
     {
       action: "toggle",
       start: (actor: SessionActor) => send(actor, { type: "AGENT_CONTROL.TOGGLE" }),
-      applied: (status: DebuggerStatus) => status.agentControl
+      applied: (status: DebuggerStatus) => status.agentControl,
     },
     {
       action: "attach",
       start: attachThroughTui,
-      applied: (status: DebuggerStatus) => Option.isSome(status.controller)
-    }
+      applied: (status: DebuggerStatus) => Option.isSome(status.controller),
+    },
   ]) {
     it.effect(`this TUI's ${action} is no claim while its call is still out`, () =>
       Effect.gen(function* () {
@@ -332,36 +332,36 @@ describe("foreign debugger claims, with this TUI's own change arriving before it
 
           expect([meanwhile, afterwards]).toEqual([[], []])
         }).pipe(Effect.provide(layer))
-      })
+      }),
     )
   }
 })
 
 const attachedAt = (generation: number): DebuggerUpdate => ({
   status: runningAt(generation, tuiConsumer),
-  change: DebuggerChange.cases.Attached.make({ holder: tuiConsumer, foundPauseOnDefects: false })
+  change: DebuggerChange.cases.Attached.make({ holder: tuiConsumer, foundPauseOnDefects: false }),
 })
 
 const endedAt = (generation: number): DebuggerUpdate => ({
   status: statusOf({ attachmentGeneration: AttachmentGeneration.make(generation), ...leaseAt(generation) }),
   change: DebuggerChange.cases.Detached.make({
     holder: tuiConsumer,
-    reason: DetachReason.cases.DebuggeeExited.make({})
-  })
+    reason: DetachReason.cases.DebuggeeExited.make({}),
+  }),
 })
 
 const reconnectedTo = (status: DebuggerStatus): DebuggerUpdate => ({
   status,
-  change: DebuggerChange.cases.Started.make({})
+  change: DebuggerChange.cases.Started.make({}),
 })
 
 const leaseTakenAt = (attachment: number, lease: number): DebuggerUpdate => ({
   status: statusOf({
     attachmentGeneration: AttachmentGeneration.make(attachment),
     ...leaseAt(lease),
-    controller: Option.some({ consumer: tuiConsumer, lastSeen: DateTime.makeUnsafe(0) })
+    controller: Option.some({ consumer: tuiConsumer, lastSeen: DateTime.makeUnsafe(0) }),
   }),
-  change: DebuggerChange.cases.LeaseAcquired.make({ holder: tuiConsumer })
+  change: DebuggerChange.cases.LeaseAcquired.make({ holder: tuiConsumer }),
 })
 
 const endedAtOrAfter = (generation: number) => (status: DebuggerStatus) =>
@@ -379,8 +379,8 @@ describe("foreign debugger claims, after this TUI's lease ended where it could n
       const layer = Layer.mergeAll(
         Layer.mock(DebugAuthority)({ changes: Stream.fromQueue(changes) }),
         Layer.mock(DebugControl)({
-          attach: () => Deferred.await(release).pipe(Effect.as(attachedUnder(2)))
-        })
+          attach: () => Deferred.await(release).pipe(Effect.as(attachedUnder(2))),
+        }),
       )
 
       yield* Effect.gen(function* () {
@@ -394,10 +394,10 @@ describe("foreign debugger claims, after this TUI's lease ended where it could n
         yield* Queue.offer(changes, leaseTakenAt(2, 3))
 
         expect(yield* leasedWithoutAttaching(actor)).toEqual([
-          ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })
+          ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true }),
         ])
       }).pipe(Effect.provide(layer))
-    })
+    }),
   )
 
   it.effect("a reconnect snapshot without this TUI's lease makes a later lease under its label a claim", () =>
@@ -412,14 +412,14 @@ describe("foreign debugger claims, after this TUI's lease ended where it could n
         yield* Queue.offerAll(changes, [
           attachedAt(2),
           reconnectedTo(statusOf({ attachmentGeneration: AttachmentGeneration.make(2), ...leaseAt(2) })),
-          leaseTakenAt(2, 3)
+          leaseTakenAt(2, 3),
         ])
 
         expect(yield* leasedWithoutAttaching(actor)).toEqual([
-          ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })
+          ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true }),
         ])
       }).pipe(Effect.provide(layer))
-    })
+    }),
   )
 
   it.effect("a reconnect snapshot that still shows this TUI's lease leaves it its own", () =>
@@ -433,18 +433,18 @@ describe("foreign debugger claims, after this TUI's lease ended where it could n
         yield* answered(actor)
         yield* Queue.offerAll(changes, [
           attachedAt(2),
-          reconnectedTo({ ...runningAt(2, tuiConsumer), agentControl: true })
+          reconnectedTo({ ...runningAt(2, tuiConsumer), agentControl: true }),
         ])
 
         expect(yield* withStatus(actor, (status) => status.agentControl)).toEqual([])
       }).pipe(Effect.provide(layer))
-    })
+    }),
   )
 })
 
 const unnumbered = (holder: Consumer): DebuggerUpdate => ({
   status: { ...runningAt(1, holder), leaseGeneration: Option.none(), authorityId: Option.none() },
-  change: DebuggerChange.cases.Attached.make({ holder, foundPauseOnDefects: false })
+  change: DebuggerChange.cases.Attached.make({ holder, foundPauseOnDefects: false }),
 })
 
 describe("foreign debugger claims, in a session that reports no lease generations or authority", () => {
@@ -456,8 +456,8 @@ describe("foreign debugger claims, in a session that reports no lease generation
         Layer.mock(DebugAuthority)({ changes: Stream.fromQueue(changes) }),
         Layer.mock(DebugControl)({
           attach: () =>
-            Effect.succeed({ ...attachedUnder(1), leaseGeneration: Option.none(), authorityId: Option.none() })
-        })
+            Effect.succeed({ ...attachedUnder(1), leaseGeneration: Option.none(), authorityId: Option.none() }),
+        }),
       )
 
       yield* Effect.gen(function* () {
@@ -470,12 +470,12 @@ describe("foreign debugger claims, in a session that reports no lease generation
         yield* Queue.offer(changes, unnumbered(otherTui))
 
         const other = yield* withStatus(actor, (status) =>
-          Option.exists(status.controller, ({ consumer }) => consumer.name === otherTui.name)
+          Option.exists(status.controller, ({ consumer }) => consumer.name === otherTui.name),
         )
 
         expect([own, other]).toEqual([[], [ForeignClaim.Lease({ claimant: otherTui, ownLabel: false })]])
       }).pipe(Effect.provide(layer))
-    })
+    }),
   )
 })
 
@@ -490,11 +490,11 @@ for (const { where, through } of debugLayers) {
 
         const answersAfterTheEnd = DebugControl.of({
           ...control,
-          attach: (url) => control.attach(url).pipe(Effect.tap(() => Deferred.await(seen)))
+          attach: (url) => control.attach(url).pipe(Effect.tap(() => Deferred.await(seen))),
         })
 
         const actor = yield* createEffectActor(sessionMachine).pipe(
-          Effect.provideService(DebugControl, answersAfterTheEnd)
+          Effect.provideService(DebugControl, answersAfterTheEnd),
         )
 
         yield* attachThroughTui(actor)
@@ -504,9 +504,9 @@ for (const { where, through } of debugLayers) {
         yield* authority.acquire(tuiConsumer)
 
         expect(yield* leasedWithoutAttaching(actor)).toEqual([
-          ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })
+          ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true }),
         ])
-      }).pipe(Effect.provide(debugOver({ ...checkoutSession, state: Stream.empty }, through)))
+      }).pipe(Effect.provide(debugOver({ ...checkoutSession, state: Stream.empty }, through))),
   )
 }
 
@@ -521,11 +521,11 @@ for (const { where, through } of debugLayers) {
 
         const answersAfterTheNewLease = DebugControl.of({
           ...control,
-          attach: (url) => control.attach(url).pipe(Effect.tap(() => Deferred.await(answer)))
+          attach: (url) => control.attach(url).pipe(Effect.tap(() => Deferred.await(answer))),
         })
 
         const actor = yield* createEffectActor(sessionMachine).pipe(
-          Effect.provideService(DebugControl, answersAfterTheNewLease)
+          Effect.provideService(DebugControl, answersAfterTheNewLease),
         )
 
         yield* attachThroughTui(actor)
@@ -534,13 +534,13 @@ for (const { where, through } of debugLayers) {
         yield* waitFor(
           actor,
           ({ context: { status } }) => DebuggerState.guards.Detached(status.state) && Option.isSome(status.controller),
-          { timeout: "5 seconds" }
+          { timeout: "5 seconds" },
         )
         yield* Deferred.succeed(answer, undefined)
 
         expect(yield* claimsWhen(actor, () => true)).toEqual([
-          ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })
+          ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true }),
         ])
-      }).pipe(Effect.provide(debugOver({ ...checkoutSession, state: Stream.empty }, through)))
+      }).pipe(Effect.provide(debugOver({ ...checkoutSession, state: Stream.empty }, through))),
   )
 }

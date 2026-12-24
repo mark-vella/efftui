@@ -1,10 +1,11 @@
 import { Array, Number, Result } from "effect"
 
-import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { endEllipsis, plural } from "@efftui/ui/display-text.ts"
 import type { FlameRows, Split } from "@efftui/ui/layout-budget.ts"
+
 import * as FlameLayout from "./FlameLayout.ts"
 import type { FlameRun } from "./FlameLayout.ts"
 import { detailsOf, detailsRows, frameOf, graphOf, graphRows, layoutOf, rootLabel, rowCount } from "./machine.ts"
@@ -34,22 +35,22 @@ const titleOf = (context: FlameContext, columns: number) =>
   endEllipsis(
     `${TraceScope.match(context.scope, {
       AllTraces: () => allTracesTitle(context.tree.roots.length),
-      Trace: ({ rootId }) => `Flame · trace ${rootLabel(context.tree, rootId)}`
+      Trace: ({ rootId }) => `Flame · trace ${rootLabel(context.tree, rootId)}`,
     })}${Array.isReadonlyArrayEmpty(context.zoom) ? "" : " · zoomed"}`,
-    Number.max(columns - 6, 0)
+    Number.max(columns - 6, 0),
   )
 
 const spansIn = (context: FlameContext) =>
   TraceScope.match(context.scope, {
     AllTraces: () => SpanTree.spanCounts(context.tree),
-    Trace: ({ rootId }) => SpanTree.traceSpanCounts(context.tree, rootId)
+    Trace: ({ rootId }) => SpanTree.traceSpanCounts(context.tree, rootId),
   }).reported
 
 const summaryOf = (context: FlameContext, roomy: boolean) => {
   const facts = [
     plural(spansIn(context), "span"),
     graphOf(context).settled ? "settled" : "live",
-    "width = total time, not a timeline"
+    "width = total time, not a timeline",
   ]
 
   return Array.join(roomy ? ["aggregate by span-name path", ...facts] : facts, " · ")
@@ -78,11 +79,11 @@ export const flamePane = (context: FlameContext): FlamePane => {
       Array.isReadonlyArrayNonEmpty(boxes)
         ? Result.succeed({
             depth: Array.headNonEmpty(boxes).depth,
-            runs: FlameLayout.paintRow(boxes, frame.width, context.selected)
+            runs: FlameLayout.paintRow(boxes, frame.width, context.selected),
           })
-        : Result.failVoid
+        : Result.failVoid,
     ),
     details,
-    detailsTop: Details.shownOffset(context.detailsTop, details.full.length, detailsRows(context))
+    detailsTop: Details.shownOffset(context.detailsTop, details.full.length, detailsRows(context)),
   }
 }

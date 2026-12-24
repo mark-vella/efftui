@@ -44,7 +44,7 @@ const run = <A, E, R, E2>(body: Body<A, E, R | Scope.Scope>, layer: Layer.Layer<
       Effect.scoped,
       Effect.provide(layer),
       Effect.timeout(timeout),
-      Effect.exit
+      Effect.exit,
     )
 
     if (Exit.isFailure(exit)) {
@@ -64,7 +64,7 @@ const make =
 
 export const testEffect = <R, E>(layer: Layer.Layer<R, E>) => ({
   effect: make(Layer.provideMerge(layer, testEnv)),
-  live: make(Layer.provideMerge(layer, liveEnv))
+  live: make(Layer.provideMerge(layer, liveEnv)),
 })
 
 export const it = testEffect(Layer.empty)

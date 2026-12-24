@@ -13,7 +13,7 @@ import {
   paneDetails,
   prose,
   shortLocation,
-  valueDetails
+  valueDetails,
 } from "@efftui/debug/details.ts"
 import type { PaneText, RowDetails, SelectedPath } from "@efftui/debug/details.ts"
 import { panelPane } from "@efftui/debug/panel.ts"
@@ -23,6 +23,7 @@ import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { plural } from "@efftui/ui/display-text.ts"
+
 import type { SpanStackContext } from "./machine.ts"
 
 export const spanStackText: PaneText = {
@@ -32,13 +33,13 @@ export const spanStackText: PaneText = {
   empty: (notice) =>
     isDefect(notice)
       ? { title: "No open spans", reason: "the spans the dying fiber opened have ended" }
-      : { title: "No spans", reason: "the paused fiber is outside any span" }
+      : { title: "No spans", reason: "the paused fiber is outside any span" },
 }
 
 const positionOf = (context: SpanStackContext, key: string) =>
   Option.match(
     Array.findFirstIndex(context.frames, (frame) => frame.key === key),
-    { onNone: () => "not in the stack", onSome: (index) => `${index + 1} of ${context.frames.length}` }
+    { onNone: () => "not in the stack", onSome: (index) => `${index + 1} of ${context.frames.length}` },
   )
 
 const spanIntro = (context: SpanStackContext, key: string) =>
@@ -49,8 +50,8 @@ const spanIntro = (context: SpanStackContext, key: string) =>
       onSome: () =>
         isDefect(context.facts.notice)
           ? "The innermost span still open at the defect: the spans the dying fiber opened have ended."
-          : "The innermost span of the paused fiber."
-    })
+          : "The innermost span of the paused fiber.",
+    }),
   )
 
 const spanLabels = ["Location", "Span", "Trace", "Attrs", "Frame", "Fiber"]
@@ -59,7 +60,7 @@ const externalLabels = ["Span", "Trace", "Frame", "Fiber"]
 
 const idFacts = (facts: ReturnType<typeof factsFor>, spanId: string, traceId: string) => [
   ...facts.whole("Span", spanId, copied("the span ID", spanId)),
-  ...facts.whole("Trace", traceId, copied("the trace ID", traceId))
+  ...facts.whole("Trace", traceId, copied("the trace ID", traceId)),
 ]
 
 const idsLine = (spanId: string, traceId: string, columns: number) =>
@@ -69,7 +70,7 @@ const spanDetails = (
   context: SpanStackContext,
   path: SelectedPath,
   span: { readonly spanId: string; readonly traceId: string; readonly location: Option.Option<SourceLocation> },
-  columns: number
+  columns: number,
 ): RowDetails => {
   const { node: frame } = path.root
   const facts = factsFor(spanLabels, columns)
@@ -77,9 +78,9 @@ const spanDetails = (
   const attributes = Option.getOrElse(
     Option.map(
       knownChildren(context.tree, frame),
-      Array.map(({ label }) => label)
+      Array.map(({ label }) => label),
     ),
-    () => []
+    () => [],
   )
 
   return {
@@ -89,7 +90,7 @@ const spanDetails = (
       Details.blank,
       Option.match(span.location, {
         onNone: () => Details.fact("Location", "not recorded", Option.none(), "muted"),
-        onSome: (location) => facts.location("Location", location)
+        onSome: (location) => facts.location("Location", location),
       }),
       ...idFacts(facts, span.spanId, span.traceId),
       ...facts.whole("Attrs", countedNames(attributes), copied("the attribute names", Array.join(attributes, ", "))),
@@ -98,13 +99,13 @@ const spanDetails = (
       ...Details.group("Actions", [
         ...(Array.isReadonlyArrayNonEmpty(attributes) ? [hint("Expand", CommandMap.tree_toggle)] : []),
         ...(Option.isSome(span.location) ? [hint("Open source", CommandMap.location_reveal)] : []),
-        hint("Ignore list", CommandMap.span_stack_ignore_list)
-      ])
+        hint("Ignore list", CommandMap.span_stack_ignore_list),
+      ]),
     ],
     summary: [
       {
         line: Details.title(fittedSegments([frame.label, shortLocation(span.location)], columns)),
-        rank: 0
+        rank: 0,
       },
       {
         line: Details.text(
@@ -112,15 +113,15 @@ const spanDetails = (
             [
               `frame ${positionOf(context, frame.key)}`,
               plural(attributes.length, "attribute"),
-              currentFiberText(context.facts.current)
+              currentFiberText(context.facts.current),
             ],
-            columns
-          )
+            columns,
+          ),
         ),
-        rank: 1
+        rank: 1,
       },
-      { line: idsLine(span.spanId, span.traceId, columns), rank: 2 }
-    ]
+      { line: idsLine(span.spanId, span.traceId, columns), rank: 2 },
+    ],
   }
 }
 
@@ -128,7 +129,7 @@ const externalDetails = (
   context: SpanStackContext,
   path: SelectedPath,
   span: { readonly spanId: string; readonly traceId: string },
-  columns: number
+  columns: number,
 ): RowDetails => {
   const facts = factsFor(externalLabels, columns)
   const position = `frame ${positionOf(context, path.root.node.key)}`
@@ -140,23 +141,23 @@ const externalDetails = (
       Details.blank,
       ...idFacts(facts, span.spanId, span.traceId),
       Details.fact("Frame", positionOf(context, path.root.node.key)),
-      fiberFact(context.facts.current)
+      fiberFact(context.facts.current),
     ],
     summary: [
       { line: Details.title("external span · no location"), rank: 0 },
       {
         line: Details.text(fittedSegments([position, currentFiberText(context.facts.current)], columns)),
-        rank: 1
+        rank: 1,
       },
-      { line: idsLine(span.spanId, span.traceId, columns), rank: 2 }
-    ]
+      { line: idsLine(span.spanId, span.traceId, columns), rank: 2 },
+    ],
   }
 }
 
 const ignoredDetails = (
   context: SpanStackContext,
   run: { readonly first: number; readonly count: number },
-  columns: number
+  columns: number,
 ): RowDetails => {
   const frames =
     run.count === 1
@@ -173,12 +174,12 @@ const ignoredDetails = (
       Details.blank,
       Details.fact("Frames", frames),
       ...facts.whole("Patterns", patterns, copied("the ignore list", patterns)),
-      ...Details.group("Actions", [hint("Show them", CommandMap.span_stack_ignore_list)])
+      ...Details.group("Actions", [hint("Show them", CommandMap.span_stack_ignore_list)]),
     ],
     summary: [
       { line: Details.title(fittedSegments(["…ignored…", `frames ${frames}`], columns), "muted"), rank: 0 },
-      { line: Details.text(fittedSegments(["ignore list", ...context.ignoreList], columns), "muted"), rank: 1 }
-    ]
+      { line: Details.text(fittedSegments(["ignore list", ...context.ignoreList], columns), "muted"), rank: 1 },
+    ],
   }
 }
 
@@ -193,7 +194,7 @@ const frameDetails =
           Ignored: (run) => ignoredDetails(context, run, columns),
           Value: () => valueDetails(path, columns),
           Fiber: () => valueDetails(path, columns),
-          PauseOnDefects: () => valueDetails(path, columns)
+          PauseOnDefects: () => valueDetails(path, columns),
         })
 
 export const spanStackDetails: DetailsOf<SpanStackContext> = (context, phase) =>

@@ -1,25 +1,26 @@
-import { useAtomSuspense } from "@effect/atom-react"
-import { TextAttributes } from "@opentui/core"
-import { useTerminalDimensions } from "@opentui/react"
 import { Array, Option, pipe } from "effect"
 import { Fragment } from "react"
 
-import { surfaceOrder, surfaces } from "./surfaces.ts"
-import type { SurfaceId } from "./surfaces.ts"
-import { switchesViews, views, viewsOf } from "./views.ts"
-import type { CurrentViews } from "./views.ts"
+import { useAtomSuspense } from "@effect/atom-react"
 import { ServerView } from "@efftui/clients/views/list/machine.ts"
 import type { ClientInfo } from "@efftui/devtools/domain.ts"
 import { useCommandKeys } from "@efftui/keymap/hooks.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 import type { CommandId } from "@efftui/keymap/keybind.ts"
-import { spanCountsAtom } from "@efftui/tracer/views/tree/atoms.ts"
-import type * as SpanTree from "@efftui/tracer/SpanTree.ts"
-import { cellWidth, endEllipsis, plural } from "@efftui/ui/display-text.ts"
-import { SafeSpan, SafeText } from "@efftui/ui/SafeText.tsx"
 import type { Theme } from "@efftui/theme/palette.ts"
+import type * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { spanCountsAtom } from "@efftui/tracer/views/tree/atoms.ts"
+import { SafeSpan, SafeText } from "@efftui/ui/SafeText.tsx"
+import { cellWidth, endEllipsis, plural } from "@efftui/ui/display-text.ts"
 import { headerRows } from "@efftui/ui/layout-budget.ts"
 import { useTheme } from "@efftui/ui/use-theme.ts"
+import { TextAttributes } from "@opentui/core"
+import { useTerminalDimensions } from "@opentui/react"
+
+import { surfaceOrder, surfaces } from "./surfaces.ts"
+import type { SurfaceId } from "./surfaces.ts"
+import { switchesViews, views, viewsOf } from "./views.ts"
+import type { CurrentViews } from "./views.ts"
 
 const VIEW_SEPARATOR = " · "
 
@@ -36,7 +37,7 @@ const serverState = (theme: Theme, server: ServerView) =>
     Stopped: () => ({ color: theme.warning, text: "server stopped" }),
     Starting: ({ port }) => ({ color: theme.info, text: `server starting on :${port}` }),
     Listening: ({ port }) => ({ color: theme.success, text: `server listening on :${port}` }),
-    Failed: ({ port }) => ({ color: theme.error, text: `server failed on :${port}` })
+    Failed: ({ port }) => ({ color: theme.error, text: `server failed on :${port}` }),
   })
 
 const BRAND = " efftui "
@@ -58,7 +59,7 @@ const fewestClientCells = 6
 const StatusRow = ({
   server,
   active,
-  clientCount
+  clientCount,
 }: {
   readonly server: ServerView
   readonly active: Option.Option<ClientInfo>
@@ -71,7 +72,7 @@ const StatusRow = ({
 
   const segments = [
     ...(pipe(server, ServerView.isAnyOf(["Listening"])) ? [plural(clientCount, "client")] : []),
-    ...countSegments(counts)
+    ...countSegments(counts),
   ]
 
   const shown = fittingSegments(segments, width - cellWidth(BRAND) - 1 - cellWidth(state.text))
@@ -79,7 +80,7 @@ const StatusRow = ({
 
   const client = Option.filter(
     Option.map(active, (activeClient) => endEllipsis(activeClient.name, clientRoom)),
-    () => clientRoom >= fewestClientCells
+    () => clientRoom >= fewestClientCells,
   )
 
   return (
@@ -89,12 +90,12 @@ const StatusRow = ({
       </SafeSpan>{" "}
       {Option.match(client, {
         onNone: () => "",
-        onSome: (name) => <SafeSpan fg={theme.text}>{`${name}${SEPARATOR}`}</SafeSpan>
+        onSome: (name) => <SafeSpan fg={theme.text}>{`${name}${SEPARATOR}`}</SafeSpan>,
       })}
       <SafeSpan fg={state.color}>{state.text}</SafeSpan>
       {Array.join(
         Array.map(shown.kept, (segment) => `${SEPARATOR}${segment}`),
-        ""
+        "",
       )}
     </SafeText>
   )
@@ -115,7 +116,7 @@ const SectionRow = ({ surface }: { readonly surface: SurfaceId }) => {
             </SafeSpan>
           ) : (
             <SafeSpan key={id}>{` ${surfaces[id].sectionLabel} `}</SafeSpan>
-          )
+          ),
         )}
       </SafeText>
       <box flexGrow={1} />
@@ -162,7 +163,7 @@ export const Header = ({
   views: current,
   server,
   active,
-  clientCount
+  clientCount,
 }: {
   readonly surface: SurfaceId
   readonly views: CurrentViews

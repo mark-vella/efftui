@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { DateTime, Option } from "effect"
 
 import { ClientId } from "@efftui/devtools/domain.ts"
+
 import { PollingStatus } from "./polling.ts"
 import { freshness, freshnessText } from "./provenance.ts"
 
@@ -16,20 +17,20 @@ describe("freshness", () => {
       "polling before the first reply",
       PollingStatus.cases.Polling.make({ clientId: client }),
       Option.none(),
-      "waiting for the first reply"
+      "waiting for the first reply",
     ],
     [
       "stalled after a reply",
       PollingStatus.cases.Stalled.make({ clientId: client }),
       at(1000),
-      "stalled - no reply for 2.5s"
+      "stalled - no reply for 2.5s",
     ],
     [
       "stalled before any reply",
       PollingStatus.cases.Stalled.make({ clientId: client }),
       Option.none(),
-      "stalled - no reply yet"
-    ]
+      "stalled - no reply yet",
+    ],
   ] as const
 
   for (const [name, status, lastPoll, text] of cases) {

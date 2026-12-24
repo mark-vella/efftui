@@ -1,8 +1,8 @@
 import { Array, Data, Duration, Function, Option } from "effect"
 
-import * as SpanTree from "./SpanTree.ts"
 import { operations } from "./OperationStats.ts"
 import type { Latency } from "./OperationStats.ts"
+import * as SpanTree from "./SpanTree.ts"
 
 type EndedSpan = {
   readonly spanId: string
@@ -14,7 +14,7 @@ const endedNanos = (node: SpanTree.SpanNode): Option.Option<bigint> =>
     External: () => Option.none(),
     Running: () => Option.none(),
     LastSeen: () => Option.none(),
-    Ended: ({ duration }) => Option.some(Duration.toNanosUnsafe(duration))
+    Ended: ({ duration }) => Option.some(Duration.toNanosUnsafe(duration)),
   })
 
 const endedByName: (tree: SpanTree.SpanTree) => ReadonlyMap<string, ReadonlyArray<EndedSpan>> = Function.memoize(
@@ -36,7 +36,7 @@ const endedByName: (tree: SpanTree.SpanTree) => ReadonlyMap<string, ReadonlyArra
     }
 
     return byName
-  }
+  },
 )
 
 export type Comparison = Data.TaggedEnum<{
@@ -61,7 +61,7 @@ const compared = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode, nanos: bigin
   return Option.map(
     Option.flatMap(
       Array.findFirst(operations(tree), (operation) => operation.name === name),
-      (operation) => operation.latency
+      (operation) => operation.latency,
     ),
     (latency) =>
       Comparison.Compared({
@@ -71,8 +71,8 @@ const compared = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode, nanos: bigin
         faster: Array.filter(others, (other) => other.nanos < nanos).length,
         tied: Array.filter(others, (other) => other.nanos === nanos).length,
         slower: Array.filter(others, (other) => other.nanos > nanos).length,
-        latency
-      })
+        latency,
+      }),
   )
 }
 
@@ -80,6 +80,6 @@ export const sameNameComparison = (tree: SpanTree.SpanTree, spanId: string): Opt
   Option.flatMap(SpanTree.find(tree, spanId), (node) =>
     Option.match(endedNanos(node), {
       onNone: () => Option.some(Comparison.NotEnded()),
-      onSome: (nanos) => compared(tree, node, nanos)
-    })
+      onSome: (nanos) => compared(tree, node, nanos),
+    }),
   )

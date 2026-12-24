@@ -36,7 +36,7 @@ export const DetachReason = Schema.TaggedUnion({
   HolderIdle: { idleTimeout: Schema.Duration },
   HolderDisconnected: { grace: Schema.Duration },
   AgentControlRevoked: {},
-  SessionClosed: {}
+  SessionClosed: {},
 })
 
 export type DetachReason = typeof DetachReason.Type
@@ -47,7 +47,7 @@ export const describeDetachReason = DetachReason.match({
   HolderIdle: ({ idleTimeout }) => `its holder sent nothing for ${Duration.format(idleTimeout)}`,
   HolderDisconnected: ({ grace }) => `its holder's event stream stayed closed for ${Duration.format(grace)}`,
   AgentControlRevoked: () => "agent control was turned off",
-  SessionClosed: () => "the session closed"
+  SessionClosed: () => "the session closed",
 })
 
 export const LeaseEnd = Schema.Struct({ holder: Consumer, reason: DetachReason, at: Schema.DateTimeUtc })
@@ -56,7 +56,7 @@ export type LeaseEnd = typeof LeaseEnd.Type
 
 const endedBecause = Option.match({
   onNone: () => "",
-  onSome: ({ reason }: LeaseEnd) => `: the lease ended because ${describeDetachReason(reason)}`
+  onSome: ({ reason }: LeaseEnd) => `: the lease ended because ${describeDetachReason(reason)}`,
 })
 
 export const DebuggerState = Schema.TaggedUnion({
@@ -68,8 +68,8 @@ export const DebuggerState = Schema.TaggedUnion({
     dialect: Dialect,
     pauseOnDefects: Schema.Boolean,
     reason: Schema.String,
-    location: Schema.OptionFromNullOr(SourceLocation)
-  }
+    location: Schema.OptionFromNullOr(SourceLocation),
+  },
 })
 
 export type DebuggerState = typeof DebuggerState.Type
@@ -90,7 +90,7 @@ export const DebuggerStatus = Schema.Struct({
   authorityId: Schema.OptionFromOptionalKey(AuthorityId),
   controller: Schema.OptionFromNullOr(Controller),
   agentControl: Schema.Boolean,
-  agentControlSetBy: Schema.OptionFromOptionalKey(Consumer)
+  agentControlSetBy: Schema.OptionFromOptionalKey(Consumer),
 })
 
 export type DebuggerStatus = typeof DebuggerStatus.Type
@@ -106,7 +106,7 @@ export const DebuggerChange = Schema.TaggedUnion({
   Resumed: {},
   Detached: { holder: Consumer, reason: DetachReason },
   PauseOnDefectsSet: { holder: Consumer, enabled: Schema.Boolean },
-  AgentControlSet: { by: Consumer, enabled: Schema.Boolean }
+  AgentControlSet: { by: Consumer, enabled: Schema.Boolean },
 })
 
 export type DebuggerChange = typeof DebuggerChange.Type
@@ -116,7 +116,7 @@ export const DebuggerUpdate = Schema.Struct({ status: DebuggerStatus, change: De
 export type DebuggerUpdate = typeof DebuggerUpdate.Type
 
 export class NotAttached extends Schema.TaggedError<NotAttached, { readonly brand: unique symbol }>()("NotAttached", {
-  lease: Schema.OptionFromNullOr(LeaseEnd)
+  lease: Schema.OptionFromNullOr(LeaseEnd),
 }) {
   override get message() {
     return `no debug session is attached${endedBecause(this.lease)}`
@@ -132,7 +132,7 @@ export class NotPaused extends Schema.TaggedError<NotPaused, { readonly brand: u
 export class LeaseHeld extends Schema.TaggedError<LeaseHeld, { readonly brand: unique symbol }>()("LeaseHeld", {
   holder: Consumer,
   lastSeen: Schema.DateTimeUtc,
-  lease: Schema.OptionFromNullOr(LeaseEnd)
+  lease: Schema.OptionFromNullOr(LeaseEnd),
 }) {
   override get message() {
     return `${consumerLabel(this.holder)} holds the debugger (last seen ${DateTime.formatIso(this.lastSeen)})${endedBecause(this.lease)}`
@@ -142,8 +142,8 @@ export class LeaseHeld extends Schema.TaggedError<LeaseHeld, { readonly brand: u
 export class LeaseNotHeld extends Schema.TaggedError<LeaseNotHeld, { readonly brand: unique symbol }>()(
   "LeaseNotHeld",
   {
-    lease: Schema.OptionFromNullOr(LeaseEnd)
-  }
+    lease: Schema.OptionFromNullOr(LeaseEnd),
+  },
 ) {
   override get message() {
     return `no debugger lease is currently held${endedBecause(this.lease)}; acquire a lease before sending control commands`
@@ -152,7 +152,7 @@ export class LeaseNotHeld extends Schema.TaggedError<LeaseNotHeld, { readonly br
 
 export class AgentControlDisabled extends Schema.TaggedError<AgentControlDisabled, { readonly brand: unique symbol }>()(
   "AgentControlDisabled",
-  {}
+  {},
 ) {
   override get message() {
     return "agent control of the debugger is off; enable it in the TUI before requesting control"
@@ -162,7 +162,7 @@ export class AgentControlDisabled extends Schema.TaggedError<AgentControlDisable
 export class StaleState extends Schema.TaggedError<StaleState, { readonly brand: unique symbol }>()("StaleState", {
   generation: Schema.Literals(["attachment", "pause"]),
   requested: Schema.Int,
-  current: Schema.Int
+  current: Schema.Int,
 }) {
   override get message() {
     return `the request names ${this.generation} generation ${this.requested}, but the current one is ${this.current}; read the current debugger state before sending a new request`
@@ -171,7 +171,7 @@ export class StaleState extends Schema.TaggedError<StaleState, { readonly brand:
 
 export class CommandBusy extends Schema.TaggedError<CommandBusy, { readonly brand: unique symbol }>()(
   "CommandBusy",
-  {}
+  {},
 ) {
   override get message() {
     return "another debugger command is still running; wait for it to finish before sending a new request"
@@ -186,8 +186,8 @@ export class OutcomeUnknown extends Schema.TaggedError<OutcomeUnknown, { readonl
   "OutcomeUnknown",
   {
     command: DebuggerCommand,
-    timeout: Schema.Duration
-  }
+    timeout: Schema.Duration,
+  },
 ) {
   override get message() {
     return `${this.command} got no answer within ${Duration.format(this.timeout)}, so whether the debuggee acted on it is unknown; inspect the current debugger state before issuing another command`

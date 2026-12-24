@@ -1,13 +1,14 @@
-import { createActorAtoms } from "@xstate/effect/atom"
 import { Option, Stream } from "effect"
 import { Atom, AsyncResult } from "effect/reactivity"
 
 import { appRuntime } from "@efftui/app/runtime.ts"
+import { createActorAtoms } from "@xstate/effect/atom"
+
+import { OmarchyTheme } from "./OmarchyTheme.ts"
+import type { OmarchyCurrent } from "./OmarchyTheme.ts"
 import { builtInThemes, defaultThemeId } from "./catalog.ts"
 import type { ThemeId } from "./catalog.ts"
 import { themeMachine } from "./machine.ts"
-import { OmarchyTheme } from "./OmarchyTheme.ts"
-import type { OmarchyCurrent } from "./OmarchyTheme.ts"
 import { pickerView, shownTheme, themeEntries } from "./picker.ts"
 
 export const themes = createActorAtoms(appRuntime, themeMachine)
@@ -24,7 +25,7 @@ const paletteOf = (id: ThemeId, omarchy: Option.Option<OmarchyCurrent>) =>
   id === "omarchy"
     ? Option.getOrElse(
         Option.map(omarchy, ({ palette }) => palette),
-        () => builtInThemes[defaultThemeId].palette
+        () => builtInThemes[defaultThemeId].palette,
       )
     : builtInThemes[id].palette
 
@@ -34,12 +35,12 @@ const paletteOf = (id: ThemeId, omarchy: Option.Option<OmarchyCurrent>) =>
  */
 export const themeAtom = Atom.make((get) =>
   AsyncResult.map(get(themes.snapshot), ({ context }) =>
-    paletteOf(shownTheme(context.selected, context.picking), get(omarchyNow))
-  )
+    paletteOf(shownTheme(context.selected, context.picking), get(omarchyNow)),
+  ),
 )
 
 export const themePickerAtom = Atom.make((get) =>
   AsyncResult.map(get(themes.snapshot), ({ context }) =>
-    Option.map(context.picking, (picking) => pickerView(get(themeEntriesAtom), context.selected, picking))
-  )
+    Option.map(context.picking, (picking) => pickerView(get(themeEntriesAtom), context.selected, picking)),
+  ),
 )

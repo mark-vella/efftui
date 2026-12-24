@@ -6,7 +6,7 @@ import { emptyCensusApp, freezeSystemTime, thawSystemTime } from "./census-app.t
 
 const clocks = [
   { name: "with Date pinned", pin: freezeSystemTime },
-  { name: "with Date running", pin: () => undefined }
+  { name: "with Date running", pin: () => undefined },
 ]
 
 describe("frameShowing", () => {

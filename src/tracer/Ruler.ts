@@ -1,8 +1,8 @@
 import { Array, BigInt, Option, String } from "effect"
 
-import type { Cells } from "./bars.ts"
 import * as ViewWindow from "./ViewWindow.ts"
 import type { TimeWindow } from "./ViewWindow.ts"
+import type { Cells } from "./bars.ts"
 
 type Tick = {
   readonly cell: number
@@ -13,11 +13,11 @@ const units: Array.NonEmptyReadonlyArray<readonly [bigint, string]> = [
   [1_000_000_000n, "s"],
   [1_000_000n, "ms"],
   [1000n, "µs"],
-  [1n, "ns"]
+  [1n, "ns"],
 ]
 
 const steps = Array.flatMap(Array.range(0, 15), (power) =>
-  Array.map([1n, 2n, 5n], (multiple) => multiple * 10n ** BigInt.BigInt(power))
+  Array.map([1n, 2n, 5n], (multiple) => multiple * 10n ** BigInt.BigInt(power)),
 )
 
 const tickMark = "▏"
@@ -25,7 +25,7 @@ const tickMark = "▏"
 const unitOf = (step: bigint) =>
   Option.getOrElse(
     Array.findFirst(units, ([size]) => step * 10n >= size),
-    () => Array.lastNonEmpty(units)
+    () => Array.lastNonEmpty(units),
   )
 
 const inUnit = (nanos: bigint, size: bigint): string => {
@@ -51,7 +51,7 @@ const ticksEvery = (window: TimeWindow, width: Cells, origin: bigint, step: bigi
 
         return {
           cell: Number(((origin + offset - window.start) * BigInt.BigInt(width)) / ViewWindow.length(window)),
-          label: `${inUnit(offset, size)}${unit}`
+          label: `${inUnit(offset, size)}${unit}`,
         }
       })
 }
@@ -78,7 +78,7 @@ export const ruler = (window: TimeWindow, width: Cells, origin: bigint): string 
 
     return Option.liftPredicate(
       ticksEvery(window, width, origin, step),
-      (shown) => Array.isReadonlyArrayNonEmpty(shown) && fits(shown, stepCells)
+      (shown) => Array.isReadonlyArrayNonEmpty(shown) && fits(shown, stepCells),
     )
   })
 
@@ -89,7 +89,7 @@ export const ruler = (window: TimeWindow, width: Cells, origin: bigint): string 
       const label = tick.cell + tickMark.length + tick.label.length > width ? "" : tick.label
 
       return `${String.padEnd(tick.cell)(drawn)}${tickMark}${label}`
-    }
+    },
   )
 
   return String.padEnd(width)(line)

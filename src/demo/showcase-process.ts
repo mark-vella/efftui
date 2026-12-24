@@ -1,7 +1,7 @@
-import { BunChildProcessSpawner, BunFileSystem, BunPath } from "@effect/platform-bun"
 import { Effect, Layer, Path, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
+import { BunChildProcessSpawner, BunFileSystem, BunPath } from "@effect/platform-bun"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { DevToolsClients, ServerHost, serverStartedAtLaunch } from "@efftui/devtools/clients.ts"
 import { ServerStatus } from "@efftui/devtools/domain.ts"
@@ -22,20 +22,20 @@ const showcaseWhileListening = Layer.effectDiscard(
             extendEnv: true,
             stdin: "ignore",
             stdout: "ignore",
-            stderr: "ignore"
-          })
+            stderr: "ignore",
+          }),
         )
 
         const exitCode = yield* handle.exitCode
 
         yield* Effect.logWarning(
-          "Showcase process exited. Demo traffic has stopped; stop and start the server to run it again."
+          "Showcase process exited. Demo traffic has stopped; stop and start the server to run it again.",
         ).pipe(Effect.annotateLogs({ exitCode }))
       },
       Effect.scoped,
       Effect.catch((error) =>
-        Effect.logError("Could not start or monitor the showcase process. Check the reported process error.", error)
-      )
+        Effect.logError("Could not start or monitor the showcase process. Check the reported process error.", error),
+      ),
     )
 
     yield* clients.status.pipe(
@@ -44,13 +44,13 @@ const showcaseWhileListening = Layer.effectDiscard(
           Listening: ({ port }) => Stream.fromEffect(runShowcase(port)),
           Stopped: () => Stream.empty,
           Starting: () => Stream.empty,
-          Failed: () => Stream.empty
-        })
+          Failed: () => Stream.empty,
+        }),
       ),
       Stream.runDrain,
-      Effect.forkScoped
+      Effect.forkScoped,
     )
-  })
+  }),
 ).pipe(Layer.provide(BunChildProcessSpawner.layer.pipe(Layer.provideMerge([BunFileSystem.layer, BunPath.layer]))))
 
 /**

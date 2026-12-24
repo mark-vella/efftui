@@ -1,6 +1,4 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
 import { Array, Deferred, Duration, Effect, Option, Result, Stream } from "effect"
 import { DevTools } from "effect/devtools"
 
@@ -17,16 +15,19 @@ import {
   startListening,
   startMetricsApp,
   startMetricsSection,
-  treeAfter
+  treeAfter,
 } from "@efftui/testing/metrics-section.ts"
 import type { MetricsSection } from "@efftui/testing/metrics-section.ts"
+import { appLayers } from "@efftui/testing/remote-session.ts"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
+
 import { metricsMachine } from "./machine.ts"
 import type { MetricsEvent } from "./machine.ts"
 import { MetricsPoller } from "./poller.ts"
 import { PollingStatus } from "./polling.ts"
 import { TreeRow } from "./tree.ts"
 import type { MetricsTreePane } from "./views/tree/pane.ts"
-import { appLayers } from "@efftui/testing/remote-session.ts"
 
 type SectionActor = EffectActor<typeof metricsMachine>
 
@@ -44,9 +45,9 @@ const transitioned = Effect.fnUntraced(function* (actor: SectionActor, event: Me
         if (inspection.type === "@xstate.transition" && inspection.event === sent) {
           Deferred.doneUnsafe(handled, Effect.succeed(inspection.snapshot))
         }
-      })
+      }),
     ),
-    (subscription) => Effect.sync(() => subscription.unsubscribe())
+    (subscription) => Effect.sync(() => subscription.unsubscribe()),
   )
   yield* send(actor, sent)
 
@@ -60,7 +61,7 @@ const connectDemo = (port: number) =>
 
 const rowText = TreeRow.$match({
   Metric: ({ view }) => view.id,
-  Detail: ({ detail }) => `  ${detail.label}`
+  Detail: ({ detail }) => `  ${detail.label}`,
 })
 
 const paneLines = (pane: MetricsTreePane) =>
@@ -88,7 +89,7 @@ const LatencyExpanded = [
   "    (125, 150] ms",
   "    > 150 ms",
   "  demo.queue_depth",
-  "  demo.requests"
+  "  demo.requests",
 ]
 
 const startDemoApp = Effect.gen(function* () {
@@ -104,7 +105,7 @@ const startDemoApp = Effect.gen(function* () {
 
 const copyNamed = (name: string) =>
   CommandRequest.cases.Copy.make({
-    selected: Option.some({ copy: Option.some({ name, text: name }), location: Result.fail("none") })
+    selected: Option.some({ copy: Option.some({ name, text: name }), location: Result.fail("none") }),
   })
 
 const copiedName = CommandRequest.match({
@@ -112,7 +113,7 @@ const copiedName = CommandRequest.match({
   Reveal: () => Option.none(),
   Export: () => Option.none(),
   SaveTheme: () => Option.none(),
-  Failed: () => Option.none()
+  Failed: () => Option.none(),
 })
 
 const Collapsed = ["> demo.latency", "  demo.queue_depth", "  demo.requests"]
@@ -133,9 +134,9 @@ for (const { where, layer } of appLayers) {
             expect(pane.summary.status).toEqual(PollingStatus.cases.Polling.make({ clientId: ClientId.make(1) }))
             expect([Duration.format(pane.summary.interval), pane.summary.client]).toEqual([
               "500ms",
-              Option.some("demo-app")
+              Option.some("demo-app"),
             ])
-          })
+          }),
       )
 
       it.live("expanding the histogram lists its count, sum, min, max and buckets under it", () =>
@@ -144,7 +145,7 @@ for (const { where, layer } of appLayers) {
           const lines = yield* linesAfter(metrics, [{ type: "METRIC.EXPAND" }])
 
           expect(lines).toEqual(LatencyExpanded)
-        })
+        }),
       )
 
       it.live("collapsing from a detail row folds its metric and puts the cursor back on it", () =>
@@ -155,7 +156,7 @@ for (const { where, layer } of appLayers) {
 
           expect(onDetail[4]).toBe(">   Max")
           expect(collapsed).toEqual(Collapsed)
-        })
+        }),
       )
 
       it.live("the cursor stops at the first and the last row", () =>
@@ -166,7 +167,7 @@ for (const { where, layer } of appLayers) {
 
           expect(atBottom).toEqual(["  demo.latency", "  demo.queue_depth", "> demo.requests"])
           expect(atTop).toEqual(Collapsed)
-        })
+        }),
       )
 
       it.live("the window scrolls only when the cursor would leave it", () =>
@@ -176,7 +177,7 @@ for (const { where, layer } of appLayers) {
           const scrolledDown = yield* linesAfter(metrics, [
             listOf(4),
             { type: "METRIC.EXPAND" },
-            ...times(6, { type: "CURSOR.NEXT" })
+            ...times(6, { type: "CURSOR.NEXT" }),
           ])
 
           const withinWindow = yield* linesAfter(metrics, times(2, { type: "CURSOR.PREV" }))
@@ -185,7 +186,7 @@ for (const { where, layer } of appLayers) {
           expect(scrolledDown).toEqual(["    Min", "    Max", "    ≤ 25 ms", ">   (25, 50] ms"])
           expect(withinWindow).toEqual(["    Min", ">   Max", "    ≤ 25 ms", "    (25, 50] ms"])
           expect(scrolledUp).toEqual([">   Sum", "    Min", "    Max", "    ≤ 25 ms"])
-        })
+        }),
       )
 
       it.live("reset clears the rows and pauses polling, and resume polls the client again", () =>
@@ -211,7 +212,7 @@ for (const { where, layer } of appLayers) {
           expect(paneLines(stillPaused)).toEqual([])
           expect(resumed.summary.status).toEqual(PollingStatus.cases.Polling.make({ clientId: ClientId.make(1) }))
           expect(paneLines(resumed)).toEqual(Collapsed)
-        })
+        }),
       )
 
       it.effect(
@@ -228,7 +229,7 @@ for (const { where, layer } of appLayers) {
               const polled = yield* poller.pollInterval.pipe(
                 Stream.runHead,
                 Effect.flatMap(Effect.fromOption),
-                Effect.orDie
+                Effect.orDie,
               )
 
               yield* reach(actor, (snapshot) => Duration.equals(snapshot.context.interval, polled))
@@ -238,11 +239,11 @@ for (const { where, layer } of appLayers) {
 
             const intervals = yield* Effect.forEach(
               [...times(4, { type: "INTERVAL.SLOWER" }), ...times(5, { type: "INTERVAL.FASTER" })],
-              intervalAfter
+              intervalAfter,
             )
 
             expect(intervals).toEqual(["1s", "2s", "5s", "5s", "2s", "1s", "500ms", "250ms", "250ms"])
-          })
+          }),
       )
 
       it.live("the cursor and the window stay on its metric when a new metric arrives above it", () =>
@@ -257,14 +258,14 @@ for (const { where, layer } of appLayers) {
 
           expect(before).toEqual(["  b.second", "> c.third"])
           expect(after).toEqual(["  b.second", "> c.third"])
-        })
+        }),
       )
 
       it.live("a frequency starts expanded, and collapsing from one of its occurrences puts the cursor on it", () =>
         Effect.gen(function* () {
           const { metrics } = yield* startMetricsApp([
             counter("a.requests", 4),
-            frequency("b.status", { "200": 3, "500": 1 })
+            frequency("b.status", { "200": 3, "500": 1 }),
           ])
 
           const expanded = yield* linesAfter(metrics, [])
@@ -274,7 +275,7 @@ for (const { where, layer } of appLayers) {
           expect(expanded).toEqual(["> a.requests", "  b.status", "    200", "    500"])
           expect(onOccurrence).toEqual(["  a.requests", "  b.status", ">   200", "    500"])
           expect(collapsed).toEqual(["  a.requests", "> b.status"])
-        })
+        }),
       )
 
       it.live("the cursor stays on its occurrence when a new occurrence arrives above it", () =>
@@ -289,7 +290,7 @@ for (const { where, layer } of appLayers) {
 
           expect(before).toEqual(["  b.status", ">   300"])
           expect(after).toEqual(["  b.status", "    200", ">   300"])
-        })
+        }),
       )
 
       it.live("expanding the first metric keeps the cursor on it when a new metric arrives above it", () =>
@@ -304,14 +305,14 @@ for (const { where, layer } of appLayers) {
 
           expect(Array.take(before, 2)).toEqual(["> s.latency", "    Count"])
           expect(Array.take(after, 3)).toEqual(["  a.first", "> s.latency", "    Count"])
-        })
+        }),
       )
 
       it.live("the cursor moves to its metric when its occurrence is no longer reported", () =>
         Effect.gen(function* () {
           const { metrics, app } = yield* startMetricsApp([
             counter("a.requests", 4),
-            frequency("b.status", { "200": 3, "300": 1, "500": 1 })
+            frequency("b.status", { "200": 3, "300": 1, "500": 1 }),
           ])
 
           const before = yield* linesAfter(metrics, times(4, { type: "CURSOR.NEXT" }))
@@ -323,7 +324,7 @@ for (const { where, layer } of appLayers) {
 
           expect(before).toEqual(["  a.requests", "  b.status", "    200", "    300", ">   500"])
           expect(after).toEqual(["  a.requests", "> b.status", "    200", "    300"])
-        })
+        }),
       )
 
       it.live("the cursor moves past summary quantiles that read the same", () =>
@@ -331,14 +332,14 @@ for (const { where, layer } of appLayers) {
           const { metrics } = yield* startMetricsApp([
             summary("s", [
               [0.99999, undefined],
-              [1, undefined]
-            ])
+              [1, undefined],
+            ]),
           ])
 
           const lines = yield* linesAfter(metrics, [{ type: "METRIC.EXPAND" }, ...times(3, { type: "CURSOR.NEXT" })])
 
           expect(lines).toEqual(["  s", "    p100", "    p100", ">   Count", "    Sum", "    Min", "    Max"])
-        })
+        }),
       )
 
       it.live("the cursor reaches the last bucket past histogram buckets that read the same", () =>
@@ -355,9 +356,9 @@ for (const { where, layer } of appLayers) {
             "    ≤ 1,000.01",
             "    (1,000, 1,000.01]",
             "    (1,000, 1,000.01]",
-            ">   > 1,000"
+            ">   > 1,000",
           ])
-        })
+        }),
       )
 
       it.live("with no active client the pane is idle and empty", () =>
@@ -368,7 +369,7 @@ for (const { where, layer } of appLayers) {
           expect(pane.summary.status).toEqual(PollingStatus.cases.Idle.make({}))
           expect(pane.window.total).toBe(0)
           expect(paneLines(pane)).toEqual([])
-        })
+        }),
       )
 
       it.live(
@@ -378,30 +379,30 @@ for (const { where, layer } of appLayers) {
             const { metrics } = yield* startMetricsApp([
               counter("a.count", 1),
               observedHistogram("b.latency", [[10, 2]], { count: 3, sum: 40 }),
-              gauge("c.depth", 4)
+              gauge("c.depth", 4),
             ])
 
             const onDetail = yield* linesAfter(metrics, [
               { type: "CURSOR.NEXT" },
               { type: "METRIC.EXPAND" },
-              { type: "CURSOR.NEXT" }
+              { type: "CURSOR.NEXT" },
             ])
 
             const chartedFromDetail = yield* chartsAfter(metrics, [{ type: "VIEW.SHOWN", view: "charts" }])
 
             const afterChartNext = yield* linesAfter(metrics, [
               { type: "CHART.NEXT" },
-              { type: "VIEW.SHOWN", view: "tree" }
+              { type: "VIEW.SHOWN", view: "tree" },
             ])
 
             const afterChartPrev = yield* linesAfter(metrics, [{ type: "CHART.PREV" }])
 
             expect([Array.filter(onDetail, (line) => line.startsWith(">")), chartedFromDetail.window.selected]).toEqual(
-              [[">   Count"], Option.some(1)]
+              [[">   Count"], Option.some(1)],
             )
             expect(Array.filter(afterChartNext, (line) => line.startsWith(">"))).toEqual(["> c.depth"])
             expect(Array.filter(afterChartPrev, (line) => line.startsWith(">"))).toEqual(["> b.latency"])
-          })
+          }),
       )
 
       it.effect(
@@ -417,16 +418,16 @@ for (const { where, layer } of appLayers) {
               Array.map([...Array.range(1, 999), 0, 1000], (seq) => ({
                 type: "REQUEST.READY" as const,
                 seq,
-                request: copyNamed(`${seq}`)
-              }))
+                request: copyNamed(`${seq}`),
+              })),
             )
 
             const submitted = yield* Effect.replicateEffect(requests.next, 1001)
 
             expect(Array.getSomes(Array.map(submitted, copiedName))).toEqual(
-              Array.map(Array.range(0, 1000), (seq) => `${seq}`)
+              Array.map(Array.range(0, 1000), (seq) => `${seq}`),
             )
-          })
+          }),
       )
     })
   })

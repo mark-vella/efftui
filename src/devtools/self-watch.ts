@@ -11,7 +11,7 @@ const SelfName = "efftui"
 const tracerConnectingTo = (url: Deferred.Deferred<string>) =>
   DevTools.layerSocket.pipe(
     Layer.provide(Socket.layerWebSocket(Deferred.await(url))),
-    Layer.provide(layerWebSocketConstructor)
+    Layer.provide(layerWebSocketConstructor),
   )
 
 const announceFirstListen = (url: Deferred.Deferred<string>) =>
@@ -26,9 +26,9 @@ const announceFirstListen = (url: Deferred.Deferred<string>) =>
         Stream.filter(ServerStatus.$is("Listening")),
         Stream.take(1),
         Stream.runForEach(({ port }) => Deferred.succeed(url, `ws://${host}:${port}/?name=${SelfName}`)),
-        Effect.forkScoped
+        Effect.forkScoped,
       )
-    })
+    }),
   )
 
 /**
@@ -39,7 +39,7 @@ export const watchedBySelf = <A, E, R>(services: Layer.Layer<A | DevToolsClients
   Layer.unwrap(
     Deferred.make<string>().pipe(
       Effect.map((url) =>
-        announceFirstListen(url).pipe(Layer.provideMerge(services), Layer.provideMerge(tracerConnectingTo(url)))
-      )
-    )
+        announceFirstListen(url).pipe(Layer.provideMerge(services), Layer.provideMerge(tracerConnectingTo(url))),
+      ),
+    ),
   )

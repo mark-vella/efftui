@@ -6,15 +6,16 @@ import { GitHub } from "@efftui/release/github/GitHub.ts"
 import { releaseServices } from "@efftui/release/testing/release-services.ts"
 import { stubCheckout } from "@efftui/release/testing/stub-binary.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
-import { TagMismatch } from "./error.ts"
+
 import { Release } from "./Release.ts"
+import { TagMismatch } from "./error.ts"
 import { currentHost } from "./stage.ts"
 
 const it = testEffect(releaseServices)
 
 const buildIn = (root: string, tag: Option.Option<string>) =>
   Release.use((release) => release.build({ tag })).pipe(
-    Effect.provide(Release.layer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})])))
+    Effect.provide(Release.layer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
   )
 
 describe("release build", () => {
@@ -53,9 +54,9 @@ describe("release build", () => {
         "src",
         path.join("src", "release"),
         path.join("src", "release", "launcher"),
-        path.join("src", "release", "launcher", "efftui.ts")
+        path.join("src", "release", "launcher", "efftui.ts"),
       ])
       expect(yield* fs.readFileString(layout.binary(host))).toBe("the previous build")
-    })
+    }),
   )
 })

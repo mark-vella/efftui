@@ -585,7 +585,7 @@ Do this once, before the first real tag:
 5. Create the GitHub environment `release`, with a deployment rule that allows tags matching `v*` only. A required
    reviewer is optional and gives a manual gate before publishing.
 6. Create a fine-grained PAT: resource owner `mark-vella`, repository `efftui` only, `Contents: Read and
-write`, expiry at most one year (set a rotation reminder). Store it as the `release` environment secret
+   write`, expiry at most one year (set a rotation reminder). Store it as the `release` environment secret
    `EFFTUI_GITHUB_TOKEN`.
 7. Leave "immutable releases" off: `github-release` uploads assets after the release exists. The workflow's own
    `GITHUB_TOKEN` stays read-only; the PAT does the writing.

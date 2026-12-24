@@ -1,9 +1,7 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
 import { Context, Deferred, Effect, Equal, Layer, Option, Stream, SubscriptionRef } from "effect"
 
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import { DebugAuthority, DebuggerState, LeaseGeneration } from "@efftui/debugger/DebugAuthority.ts"
@@ -13,6 +11,9 @@ import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { checkoutSession, checkoutUrl } from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { replaceableSession } from "@efftui/testing/remote-session.ts"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
+
 import { DebugControl } from "./control.ts"
 import { ForeignClaim, foreignClaims, heldElsewhere, sessionMachine } from "./session.ts"
 
@@ -25,8 +26,8 @@ const running = { ...checkoutSession, state: Stream.make(DebuggeeState.Running()
 const authority = DebugAuthority.layerWithoutDependencies.pipe(
   Layer.provide([
     BunCrypto.layer,
-    Layer.succeed(CurrentSession, CurrentSession.of({ attach: () => Effect.succeed(running), detach: Effect.void }))
-  ])
+    Layer.succeed(CurrentSession, CurrentSession.of({ attach: () => Effect.succeed(running), detach: Effect.void })),
+  ]),
 )
 
 const attachThroughTui = Effect.fnUntraced(function* (actor: SessionActor) {
@@ -41,8 +42,8 @@ const settledOnRemote = Effect.fnUntraced(function* (actor: SessionActor, remote
     actor,
     (snapshot) => snapshot.matches("ready") && Equal.equals(snapshot.context.status, status),
     {
-      timeout: "5 seconds"
-    }
+      timeout: "5 seconds",
+    },
   )
 })
 
@@ -61,7 +62,7 @@ describe("foreign debugger claims, after the session is replaced by another unde
         const own = yield* waitFor(
           actor,
           (snapshot) => snapshot.matches("ready") && DebuggerState.guards.Running(snapshot.context.status.state),
-          { timeout: "5 seconds" }
+          { timeout: "5 seconds" },
         )
 
         const copied = yield* replace((next) => next.acquire(tuiConsumer))
@@ -71,10 +72,10 @@ describe("foreign debugger claims, after the session is replaced by another unde
         expect(foreignClaims(own)).toEqual([])
         expect([foreignClaims(replaced), heldElsewhere(replaced)]).toEqual([
           [ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })],
-          true
+          true,
         ])
       }),
-    15_000
+    15_000,
   )
 
   it.live(
@@ -87,17 +88,17 @@ describe("foreign debugger claims, after the session is replaced by another unde
 
         const answersLate = DebugControl.of({
           ...control,
-          attach: (url) => control.attach(url).pipe(Effect.tap(() => Deferred.await(answer)))
+          attach: (url) => control.attach(url).pipe(Effect.tap(() => Deferred.await(answer))),
         })
 
         const actor = yield* createEffectActor(sessionMachine).pipe(
           Effect.provide(remote),
-          Effect.provideService(DebugControl, answersLate)
+          Effect.provideService(DebugControl, answersLate),
         )
 
         yield* attachThroughTui(actor)
         yield* waitFor(actor, (snapshot) => DebuggerState.guards.Running(snapshot.context.status.state), {
-          timeout: "5 seconds"
+          timeout: "5 seconds",
         })
 
         const copied = yield* replace((next) => next.acquire(tuiConsumer))
@@ -106,8 +107,8 @@ describe("foreign debugger claims, after the session is replaced by another unde
           actor,
           ({ context: { status } }) => DebuggerState.guards.Detached(status.state) && Option.isSome(status.controller),
           {
-            timeout: "5 seconds"
-          }
+            timeout: "5 seconds",
+          },
         )
         yield* Deferred.succeed(answer, undefined)
 
@@ -116,7 +117,7 @@ describe("foreign debugger claims, after the session is replaced by another unde
         expect(copied.leaseGeneration).toEqual(ownLease)
         expect(foreignClaims(answered)).toEqual([ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })])
       }),
-    15_000
+    15_000,
   )
 
   it.live(
@@ -131,7 +132,7 @@ describe("foreign debugger claims, after the session is replaced by another unde
         const own = yield* waitFor(
           actor,
           (snapshot) => snapshot.matches("ready") && snapshot.context.status.agentControl,
-          { timeout: "5 seconds" }
+          { timeout: "5 seconds" },
         )
 
         yield* replace((next) => next.setAgentControl({ enabled: true, by: tuiConsumer }))
@@ -140,9 +141,9 @@ describe("foreign debugger claims, after the session is replaced by another unde
 
         expect(foreignClaims(own)).toEqual([])
         expect(foreignClaims(replaced)).toEqual([
-          ForeignClaim.AgentControl({ claimant: tuiConsumer, ownLabel: true, enabled: true })
+          ForeignClaim.AgentControl({ claimant: tuiConsumer, ownLabel: true, enabled: true }),
         ])
       }),
-    15_000
+    15_000,
   )
 })

@@ -1,4 +1,3 @@
-import { createActorAtoms } from "@xstate/effect/atom"
 import { Effect, Equal, Option, Stream, SubscriptionRef } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
 import type { AtomRegistry } from "effect/reactivity"
@@ -6,6 +5,7 @@ import type { AtomRegistry } from "effect/reactivity"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
 import type { RemoteConnection } from "@efftui/remote/RemoteSession.ts"
+import { createActorAtoms } from "@xstate/effect/atom"
 
 import { appMachine, topMode } from "./machine.ts"
 import { appRuntime } from "./runtime.ts"
@@ -32,11 +32,11 @@ export const sessionLinkAtom = appRuntime.atom(
       Effect.map(
         Option.match({
           onNone: () => Stream.make(Option.none<RemoteConnection>()),
-          onSome: ({ connection }) => SubscriptionRef.changes(connection).pipe(Stream.map(Option.some))
-        })
-      )
-    )
-  )
+          onSome: ({ connection }) => SubscriptionRef.changes(connection).pipe(Stream.map(Option.some)),
+        }),
+      ),
+    ),
+  ),
 )
 
 export type PaneVisibility = { readonly type: "PANE.SHOWN" } | { readonly type: "PANE.HIDDEN" }
@@ -45,7 +45,7 @@ export const forwardValues = <A, E>(
   registry: AtomRegistry.AtomRegistry,
   source: Atom.Atom<AsyncResult.AsyncResult<A, unknown>>,
   target: Atom.Writable<unknown, E>,
-  toEvent: (value: A) => E
+  toEvent: (value: A) => E,
 ) =>
   Effect.acquireRelease(
     Effect.sync(() =>
@@ -56,20 +56,20 @@ export const forwardValues = <A, E>(
             registry.set(target, toEvent(result.value))
           }
         },
-        { immediate: true }
-      )
+        { immediate: true },
+      ),
     ),
-    (unsubscribe) => Effect.sync(unsubscribe)
+    (unsubscribe) => Effect.sync(unsubscribe),
   ).pipe(Effect.asVoid)
 
 export const syncPaneVisibility = (
   registry: AtomRegistry.AtomRegistry,
   shown: ShownView,
-  pane: Atom.Writable<unknown, PaneVisibility>
+  pane: Atom.Writable<unknown, PaneVisibility>,
 ) =>
   forwardValues(
     registry,
     app.select(({ context }) => context.surface === shown.surface && context.views[shown.surface] === shown.view),
     pane,
-    (isShown): PaneVisibility => ({ type: isShown ? "PANE.SHOWN" : "PANE.HIDDEN" })
+    (isShown): PaneVisibility => ({ type: isShown ? "PANE.SHOWN" : "PANE.HIDDEN" }),
   )

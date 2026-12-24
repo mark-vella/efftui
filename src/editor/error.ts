@@ -11,8 +11,8 @@ export class EditorFailed extends Schema.TaggedError<EditorFailed, { readonly br
   {
     command: Schema.String,
     reason: Schema.String,
-    cause: Schema.Defect()
-  }
+    cause: Schema.Defect(),
+  },
 ) {
   override get message() {
     return `Editor failed: ${this.command}: ${this.reason}. Check that the editor command works outside efftui.`

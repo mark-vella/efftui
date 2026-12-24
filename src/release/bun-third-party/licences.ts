@@ -25,7 +25,7 @@ export const permissiveLicences: Record.ReadonlyRecord<string, string> = {
   Unlicense: "Bronze",
   Zlib: "Bronze",
   IJG: "Lead",
-  blessing: "Lead"
+  blessing: "Lead",
 }
 
 /**
@@ -35,7 +35,7 @@ export const permissiveLicences: Record.ReadonlyRecord<string, string> = {
 export const licenceExceptions: Record.ReadonlyRecord<string, string> = {
   "GCC-exception-2.0": "GCC Runtime Library exception 2.0",
   "GCC-exception-3.1": "GCC Runtime Library exception 3.1",
-  "LLVM-exception": "LLVM Exception"
+  "LLVM-exception": "LLVM Exception",
 }
 
 const listed = (allowlist: Record.ReadonlyRecord<string, string>, id: string) =>
@@ -49,14 +49,14 @@ export const classifyLicence = (token: LicenceToken) =>
         Option.map(familyOfLicence(token.id), (family): LicenceIdentifier => ({
           id: token.id,
           kind: "copyleft",
-          family
+          family,
         })),
-        () => Option.map(listed(permissiveLicences, token.id), (id): LicenceIdentifier => ({ id, kind: "permissive" }))
+        () => Option.map(listed(permissiveLicences, token.id), (id): LicenceIdentifier => ({ id, kind: "permissive" })),
       )
 
 const identifierOrder = Order.combine(
   Order.mapInput(Order.String, (identifier: LicenceIdentifier) => identifier.id),
-  Order.mapInput(Order.String, (identifier: LicenceIdentifier) => identifier.kind)
+  Order.mapInput(Order.String, (identifier: LicenceIdentifier) => identifier.kind),
 )
 
 /**
@@ -69,27 +69,27 @@ export const licenceCensus = (met: ReadonlyArray<{ readonly where: string; reado
   const classified = Array.flatMap(read, ({ where, tokens }) =>
     Array.map(
       Option.getOrElse(tokens, () => []),
-      (token) => ({ where, token, identifier: classifyLicence(token) })
-    )
+      (token) => ({ where, token, identifier: classifyLicence(token) }),
+    ),
   )
 
   const unread = Array.filterMap(read, ({ where, expression, tokens }) =>
-    Option.isNone(tokens) ? Result.succeed(`${where} ${JSON.stringify(expression)}`) : Result.failVoid
+    Option.isNone(tokens) ? Result.succeed(`${where} ${JSON.stringify(expression)}`) : Result.failVoid,
   )
 
   const unknown = [
     ...unread,
     ...Array.filterMap(classified, ({ where, token, identifier }) =>
-      Option.isNone(identifier) ? Result.succeed(`${where} ${token.id}`) : Result.failVoid
-    )
+      Option.isNone(identifier) ? Result.succeed(`${where} ${token.id}`) : Result.failVoid,
+    ),
   ]
 
   const identifiers = Array.dedupeWith(
     Array.sort(
       Array.flatMap(classified, ({ identifier }) => Option.toArray(identifier)),
-      identifierOrder
+      identifierOrder,
     ),
-    (a: LicenceIdentifier, b: LicenceIdentifier) => a.id === b.id && a.kind === b.kind
+    (a: LicenceIdentifier, b: LicenceIdentifier) => a.id === b.id && a.kind === b.kind,
   )
 
   return Array.isReadonlyArrayNonEmpty(unknown)

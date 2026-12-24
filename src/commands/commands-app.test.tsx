@@ -6,8 +6,8 @@ import type { AppLayer } from "@efftui/app/runtime.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ClientName, ServerStatus } from "@efftui/devtools/domain.ts"
-import { ClipboardUnavailable } from "@efftui/terminal/error.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { ClipboardUnavailable } from "@efftui/terminal/error.ts"
 import {
   colorsOf,
   frameShowing,
@@ -17,13 +17,13 @@ import {
   pressInOneRead,
   pressLeader,
   startSession,
-  statusRow
+  statusRow,
 } from "@efftui/testing/app-session.ts"
 import { onDisk, readOnceWritten, temporaryDirectory } from "@efftui/testing/disk.ts"
 import { counter, polledMetrics } from "@efftui/testing/metrics-app.ts"
-import { reported, someParent, span, spanJson, succeededBetween } from "@efftui/tracer/fixtures.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import type { Telemetry } from "@efftui/tracer/SpanTree.ts"
+import { reported, someParent, span, spanJson, succeededBetween } from "@efftui/tracer/fixtures.ts"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
 
@@ -37,13 +37,13 @@ const traces = [
     spanId: "request",
     name: "request",
     status: succeededBetween("1000", "3501000"),
-    attributes: `[["http.route","/orders"],["@effect/devtools/trace","handler (/srv/app/src/orders.ts:42:7)"]]`
-  })
+    attributes: `[["http.route","/orders"],["@effect/devtools/trace","handler (/srv/app/src/orders.ts:42:7)"]]`,
+  }),
 ]
 
 const withSpans = (messages: ReadonlyArray<Telemetry>, layer: AppLayer = appLayerOn(0)): AppLayer =>
   Layer.effectDiscard(
-    SpanStore.use((store) => Effect.forEach(messages, (message) => store.ingest(reported(message)), { discard: true }))
+    SpanStore.use((store) => Effect.forEach(messages, (message) => store.ingest(reported(message)), { discard: true })),
   ).pipe(Layer.provideMerge(layer))
 
 const copyingInto = (copies: Ref.Ref<ReadonlyArray<string>>): AppLayer => appLayerOn(0, Terminal.layerRecording(copies))
@@ -59,14 +59,14 @@ const withOneClient = (layer: AppLayer): AppLayer =>
       return DevToolsClients.of({
         ...clients,
         status: Stream.make(ServerStatus.Listening({ port: 34_437 })).pipe(Stream.concat(Stream.never)),
-        clients: Stream.make({ clients: [app], active: Option.some(app.id) }).pipe(Stream.concat(Stream.never))
+        clients: Stream.make({ clients: [app], active: Option.some(app.id) }).pipe(Stream.concat(Stream.never)),
       })
-    })
+    }),
   ).pipe(Layer.provideMerge(layer))
 
 const withRequestCount = (layer: AppLayer): AppLayer =>
   polledMetrics([[counter("http.requests", 1234)]], { client: ClientId.make(1), every: Duration.millis(500) }).pipe(
-    Layer.provideMerge(layer)
+    Layer.provideMerge(layer),
   )
 
 const recordingEditor = `#!/bin/sh
@@ -84,7 +84,7 @@ const editorIn = (directory: string) =>
       yield* fs.chmod(script, 0o755)
 
       return script
-    })
+    }),
   )
 
 const openTracer = async (setup: Awaited<ReturnType<typeof startSession>>) => {
@@ -133,7 +133,7 @@ describe("copy, reveal and export from the app", () => {
 
     expect({ copies: Ref.getUnsafe(copies), notice: noticeRow(setup) }).toEqual({
       copies: ["query"],
-      notice: " Copied the span ID of db.query: query"
+      notice: " Copied the span ID of db.query: query",
     })
   })
 
@@ -147,7 +147,7 @@ describe("copy, reveal and export from the app", () => {
 
     expect({ copies: Ref.getUnsafe(copies), notice: noticeRow(setup) }).toEqual({
       copies: ["request"],
-      notice: " Copied the span ID of request: request"
+      notice: " Copied the span ID of request: request",
     })
   })
 
@@ -258,7 +258,7 @@ describe("copy, reveal and export from the app", () => {
     await frameShowing(setup, "Editor failed:")
 
     expect(noticeRow(setup)).toBe(
-      " Editor failed: exited with code 1; check outside efftui: false /srv/app/src/orders.ts"
+      " Editor failed: exited with code 1; check outside efftui: false /srv/app/src/orders.ts",
     )
   })
 
@@ -285,9 +285,9 @@ describe("copy, reveal and export from the app", () => {
     const setup = await startSession(
       withSpans(
         [span({ spanId: "long", name: "long", attributes: `[["query","${longValue}"]]` })],
-        copyingInto(copies)
+        copyingInto(copies),
       ),
-      { width: 80 }
+      { width: 80 },
     )
 
     await press(setup, "]")

@@ -1,6 +1,5 @@
-import { setRenderLibPath } from "@opentui/core"
-
 import { runCli } from "@efftui/app/cli.ts"
+import { setRenderLibPath } from "@opentui/core"
 
 setRenderLibPath("/nonexistent/libopentui.so")
 

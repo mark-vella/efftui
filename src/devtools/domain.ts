@@ -16,7 +16,7 @@ export const ClientName = Schema.String.check(
   Schema.isTrimmed(),
   Schema.isNonEmpty(),
   Schema.isMaxLength(ClientNameMaxLength),
-  Schema.isPattern(/^\P{Cc}+$/u)
+  Schema.isPattern(/^\P{Cc}+$/u),
 ).pipe(Schema.brand("ClientName"))
 
 export type ClientName = typeof ClientName.Type
@@ -35,11 +35,11 @@ export const ClientNameFromUrl = Schema.String.pipe(
           String.replaceAll(ControlCharacters, ""),
           String.trim,
           String.slice(0, ClientNameMaxLength),
-          String.trimEnd
+          String.trimEnd,
         ),
-      encode: identity
-    })
-  )
+      encode: identity,
+    }),
+  ),
 )
 
 export const ClientInfo = Schema.Struct({ id: ClientId, name: ClientName, connectedAt: Schema.DateTimeUtc })
@@ -63,7 +63,7 @@ export const ObservedSnapshot = Schema.Struct({
   clientId: ClientId,
   sampleId: SampleId,
   polledAt: Schema.DateTimeUtc,
-  snapshot: DevToolsSchema.MetricsSnapshot
+  snapshot: DevToolsSchema.MetricsSnapshot,
 })
 
 export type ObservedSnapshot = typeof ObservedSnapshot.Type

@@ -1,7 +1,6 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
-import { fileURLToPath } from "node:url"
 import { Array, Effect, Layer, Logger, Option } from "effect"
+import { fileURLToPath } from "node:url"
 import type { AnyActorRef } from "xstate"
 
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
@@ -10,6 +9,8 @@ import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+
 import { DebugControl } from "./control.ts"
 import { phaseOf } from "./panel.ts"
 import type { PanelContext, PanelState } from "./panel.ts"
@@ -25,13 +26,13 @@ const panelServices = (config: Layer.Layer<AppConfig>) =>
     DebugControl.layer.pipe(Layer.provideMerge(DebugAuthority.layer)),
     config,
     CommandRequests.layer,
-    Logger.layer([])
+    Logger.layer([]),
   )
 
 const it = testEffect(panelServices(AppConfig.layerTest()))
 
 const itIgnoringInnerSpans = testEffect(
-  panelServices(AppConfig.layerTest({ debug: { spanStackIgnoreList: ["fixture.unused", "fixture.in*"] } }))
+  panelServices(AppConfig.layerTest({ debug: { spanStackIgnoreList: ["fixture.unused", "fixture.in*"] } })),
 )
 
 const fixturePath = (fixture: string) => fileURLToPath(new URL(`../debugger/fixtures/${fixture}`, import.meta.url))
@@ -54,12 +55,12 @@ type PanelView = { readonly phase: string; readonly rows: ReadonlyArray<TreeRow>
 const panelView = ({ context, value }: { readonly context: PanelContext; readonly value: PanelState }): PanelView => ({
   phase: phaseOf(value),
   rows: visibleRows(context.tree),
-  cursor: context.tree.cursor
+  cursor: context.tree.cursor,
 })
 
 const rowsOf = (view: PanelView) =>
   view.rows.map(
-    (row) => `${"  ".repeat(row.depth)}${row.node.label}${row.node.detail === "" ? "" : `: ${row.node.detail}`}`
+    (row) => `${"  ".repeat(row.depth)}${row.node.label}${row.node.detail === "" ? "" : `: ${row.node.detail}`}`,
   )
 
 const reach = (actor: AnyActorRef, predicate: (view: PanelView) => boolean) =>
@@ -77,9 +78,9 @@ const moveTo = Effect.fnUntraced(function* (actor: AnyActorRef, label: (row: str
   yield* Effect.forEach(
     Array.filter(
       Array.makeBy(Math.abs(offset), () => offset),
-      (step) => step !== 0
+      (step) => step !== 0,
     ),
-    (step) => send(actor, { type: step > 0 ? "CURSOR.NEXT" : "CURSOR.PREV" })
+    (step) => send(actor, { type: step > 0 ? "CURSOR.NEXT" : "CURSOR.PREV" }),
   )
 })
 
@@ -98,10 +99,10 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
 
         expect(rowsOf(expanded).filter((row) => row.includes("reet"))).toEqual([
           "fixture/Greeter: Object",
-          '  greeting: "hello"'
+          '  greeting: "hello"',
         ])
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -117,7 +118,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
 
         expect(resumed.rows).toEqual([])
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -132,16 +133,16 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
         const expanded = yield* reach(actor, (view) => view.rows.length === 3)
 
         expect(rowsOf(captured)).toEqual([
-          "fixture.inner: pausing-program.ts:12:10",
-          "fixture.outer: pausing-program.ts:13:10"
+          "fixture.inner: pausing-program.ts:13:10",
+          "fixture.outer: pausing-program.ts:14:10",
         ])
         expect(rowsOf(expanded)).toEqual([
-          "fixture.inner: pausing-program.ts:12:10",
+          "fixture.inner: pausing-program.ts:13:10",
           "  fixture.attempt: 1",
-          "fixture.outer: pausing-program.ts:13:10"
+          "fixture.outer: pausing-program.ts:14:10",
         ])
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -153,7 +154,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
 
         yield* reach(
           actor,
-          (view) => isCaptured(view) && rowsOf(view).some((row) => row.endsWith("(current): fixture.inner"))
+          (view) => isCaptured(view) && rowsOf(view).some((row) => row.endsWith("(current): fixture.inner")),
         )
         yield* moveTo(actor, (row) => row.endsWith("(current): fixture.inner"))
         yield* send(actor, { type: "NODE.TOGGLE" })
@@ -170,13 +171,13 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
           "  First Seen",
           "  Seen For",
           "  Interruptible",
-          "  Interrupted"
+          "  Interrupted",
         ])
         expect(details.slice(2, 5)).toEqual(["  Interruptible: true", "  Interrupted: false", "  fixture.attempt: 1"])
         expect(child).toMatch(/^ {2}Fiber#\d+$/)
         expect(rowsOf(afterInterrupt).filter((row) => row.trim() === child.trim())).toEqual([])
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -194,11 +195,11 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
         expect(rowsOf(unarmed)).toEqual(["☐ Pause debug on defects"])
         expect(rowsOf(revealed).map((row) => row.split("\n")[0])).toEqual([
           "☑ Pause debug on defects",
-          "Fiber Defect: Error: fixture defect"
+          "Fiber Defect: Error: fixture defect",
         ])
-        expect(location).toEqual(Option.some({ path: fixturePath("defect-program.ts"), line: 6, column: 73 }))
+        expect(location).toEqual(Option.some({ path: fixturePath("defect-program.ts"), line: 7, column: 73 }))
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -217,7 +218,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
         expect(rowsOf(panelView(resumed))).toEqual(["☑ Pause debug on defects"])
         expect(resumed.context.reveal).toEqual(Option.none())
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -238,9 +239,9 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
 
         expect(defectFields).toContain('  message: "fixture defect"')
         expect(stack).toStartWith('  stack: "Error')
-        expect(stack).toContain("defect-program.ts:6:")
+        expect(stack).toContain("defect-program.ts:7:")
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 })
 
@@ -257,10 +258,10 @@ describe("a large program on node", () => {
 
         expect(labels).toEqual(Array.dedupe(labels))
         expect(labels.filter((label) => label.endsWith("(current)"))).toEqual([
-          expect.stringMatching(/^Fiber#\d+ \(current\)$/)
+          expect.stringMatching(/^Fiber#\d+ \(current\)$/),
         ])
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 })
 
@@ -275,11 +276,11 @@ itIgnoringInnerSpans.live(
       yield* send(actor, { type: "IGNORE_LIST.TOGGLE" })
       const everything = yield* reach(actor, (view) => view.rows.length === 2 && !showing("…ignored…")(view))
 
-      expect(rowsOf(ignoring)).toEqual(["…ignored…", "fixture.outer: pausing-program.ts:13:10"])
+      expect(rowsOf(ignoring)).toEqual(["…ignored…", "fixture.outer: pausing-program.ts:14:10"])
       expect(rowsOf(everything)).toEqual([
-        "fixture.inner: pausing-program.ts:12:10",
-        "fixture.outer: pausing-program.ts:13:10"
+        "fixture.inner: pausing-program.ts:13:10",
+        "fixture.outer: pausing-program.ts:14:10",
       ])
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )

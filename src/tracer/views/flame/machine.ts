@@ -1,19 +1,20 @@
-import { setupEffect } from "@xstate/effect"
 import { Array, Equal, Option, Result, Schema } from "effect"
 import type { EventFromLogic } from "xstate"
 
 import { scrollTopFor, Viewport } from "@efftui/app/scroll.ts"
 import { selectionActions, selectionEvents } from "@efftui/commands/CommandRequests.ts"
 import type { Selected } from "@efftui/commands/selection.ts"
-import { scopeRoot, TraceScope } from "@efftui/tracer/TraceScope.ts"
 import { clockTicks, stampedTreeChanges } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { scopeRoot, TraceScope } from "@efftui/tracer/TraceScope.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { detailsArea, flameRows, inside, split } from "@efftui/ui/layout-budget.ts"
-import { flameDetails } from "./details.ts"
+import { setupEffect } from "@xstate/effect"
+
 import * as FlameGraph from "./FlameGraph.ts"
 import type { NamePath } from "./FlameGraph.ts"
 import * as FlameLayout from "./FlameLayout.ts"
+import { flameDetails } from "./details.ts"
 
 const FlameContext = Schema.Struct({
   tree: SpanTree.SpanTreeSchema,
@@ -25,7 +26,7 @@ const FlameContext = Schema.Struct({
   rowOffset: Schema.Int,
   body: Viewport,
   detailsFor: Schema.Struct({ scope: TraceScope, path: Schema.Array(Schema.String) }),
-  detailsTop: Schema.Int
+  detailsTop: Schema.Int,
 })
 
 export type FlameContext = typeof FlameContext.Type
@@ -49,7 +50,7 @@ export const rowCount = (root: FlameGraph.FlameNode, zoom: NamePath) =>
   zoom.length +
   Option.match(FlameGraph.nodeAt(root, zoom), {
     onNone: () => 1,
-    onSome: FlameGraph.height
+    onSome: FlameGraph.height,
   })
 
 export const graphRows = (context: FlameContext) =>
@@ -72,7 +73,7 @@ const fittedToGraph = (context: FlameContext): FlameContext => {
     ...fitted,
     rowOffset: scrollTopFor(context.rowOffset, selected.length, rowCount(root, zoom), graphRows(fitted).depths),
     detailsFor: subject,
-    detailsTop: sameSubject(context.detailsFor, subject) ? context.detailsTop : 0
+    detailsTop: sameSubject(context.detailsFor, subject) ? context.detailsTop : 0,
   }
 }
 
@@ -81,7 +82,7 @@ const startedAfresh = (context: FlameContext): FlameContext => ({
   scope: allTraces,
   selected: [],
   zoom: [],
-  rowOffset: 0
+  rowOffset: 0,
 })
 
 const sinceLastClear = (context: FlameContext, tree: SpanTree.SpanTree) =>
@@ -90,7 +91,7 @@ const sinceLastClear = (context: FlameContext, tree: SpanTree.SpanTree) =>
 const moved = (context: FlameContext, target: (frame: FlameLayout.FlameFrame) => Option.Option<NamePath>) =>
   Option.match(target(frameOf(context)), {
     onNone: () => undefined,
-    onSome: (selected) => ({ context: fittedToGraph({ ...context, selected }) })
+    onSome: (selected) => ({ context: fittedToGraph({ ...context, selected }) }),
   })
 
 export const rootLabel = (tree: SpanTree.SpanTree, rootId: string) =>
@@ -99,13 +100,13 @@ export const rootLabel = (tree: SpanTree.SpanTree, rootId: string) =>
 const traceToShow = (context: FlameContext) =>
   Option.orElse(
     Option.filter(context.waterfallTrace, (rootId) => Array.contains(context.tree.roots, rootId)),
-    () => Array.head(context.tree.roots)
+    () => Array.head(context.tree.roots),
   )
 
 const intoTrace = (path: NamePath, rootName: string) =>
   Option.match(Array.head(path), {
     onNone: () => [],
-    onSome: (first) => (first === rootName ? Array.drop(path, 1) : [])
+    onSome: (first) => (first === rootName ? Array.drop(path, 1) : []),
   })
 
 const outOfTrace = (context: FlameContext, rootId: string): FlameContext => {
@@ -115,20 +116,20 @@ const outOfTrace = (context: FlameContext, rootId: string): FlameContext => {
     ...context,
     scope: allTraces,
     selected: [rootName, ...context.selected],
-    zoom: Array.isReadonlyArrayEmpty(context.zoom) ? [] : [rootName, ...context.zoom]
+    zoom: Array.isReadonlyArrayEmpty(context.zoom) ? [] : [rootName, ...context.zoom],
   }
 }
 
 const outOfEvictedTrace = (context: FlameContext, tree: SpanTree.SpanTree): FlameContext =>
   TraceScope.match(context.scope, {
     AllTraces: () => context,
-    Trace: ({ rootId }) => (Array.contains(tree.roots, rootId) ? context : outOfTrace(context, rootId))
+    Trace: ({ rootId }) => (Array.contains(tree.roots, rootId) ? context : outOfTrace(context, rootId)),
   })
 
 const withTree = (context: FlameContext, tree: SpanTree.SpanTree, now: bigint): FlameContext => ({
   ...outOfEvictedTrace(sinceLastClear(context, tree), tree),
   tree,
-  now
+  now,
 })
 
 const toggleScope = (context: FlameContext) =>
@@ -144,12 +145,12 @@ const toggleScope = (context: FlameContext) =>
               ...context,
               scope: TraceScope.cases.Trace.make({ rootId }),
               selected: intoTrace(context.selected, rootName),
-              zoom: intoTrace(context.zoom, rootName)
-            })
+              zoom: intoTrace(context.zoom, rootName),
+            }),
           }
-        }
+        },
       }),
-    Trace: ({ rootId }) => ({ context: fittedToGraph(outOfTrace(context, rootId)) })
+    Trace: ({ rootId }) => ({ context: fittedToGraph(outOfTrace(context, rootId)) }),
   })
 
 const selectedPathText = (context: FlameContext) => Array.join([graphOf(context).root.name, ...context.selected], " › ")
@@ -161,8 +162,8 @@ export const flameSelected = (context: FlameContext): Option.Option<Selected> =>
   Option.some({
     copy: Option.some({ name: `the name path of ${selectedName(context)}`, text: selectedPathText(context) }),
     location: Result.fail(
-      `${selectedName(context)} stands for every span on its name path, so it has no one source location`
-    )
+      `${selectedName(context)} stands for every span on its name path, so it has no one source location`,
+    ),
   })
 
 export const detailsOf = (context: FlameContext) =>
@@ -171,13 +172,13 @@ export const detailsOf = (context: FlameContext) =>
     context.scope,
     graphOf(context).root,
     context.selected,
-    detailsArea(layoutOf(context)).columns
+    detailsArea(layoutOf(context)).columns,
   )
 
 export const detailsRows = (context: FlameContext) => detailsArea(layoutOf(context)).rows
 
 const scrollDetails = (context: FlameContext, by: number) => ({
-  detailsTop: Details.shownOffset(context.detailsTop + by, detailsOf(context).full.length, detailsRows(context))
+  detailsTop: Details.shownOffset(context.detailsTop + by, detailsOf(context).full.length, detailsRows(context)),
 })
 
 const isLive = (context: FlameContext) => !graphOf(context).settled
@@ -203,11 +204,11 @@ export const flameMachine = setupEffect({
       "DETAILS.SCROLL_UP": NoPayload,
       "PANE.SHOWN": NoPayload,
       "PANE.HIDDEN": NoPayload,
-      ...selectionEvents
-    }
+      ...selectionEvents,
+    },
   },
   actions: selectionActions(flameSelected),
-  actors: { treeChanges: stampedTreeChanges(), clockTicks }
+  actors: { treeChanges: stampedTreeChanges(), clockTicks },
 }).createMachine({
   id: "flame",
   context: {
@@ -220,7 +221,7 @@ export const flameMachine = setupEffect({
     rowOffset: 0,
     body: { columns: 0, rows: 0 },
     detailsFor: { scope: allTraces, path: [] },
-    detailsTop: 0
+    detailsTop: 0,
   },
   invoke: { src: "treeChanges" },
   on: {
@@ -236,36 +237,36 @@ export const flameMachine = setupEffect({
     "DETAILS.SCROLL_DOWN": ({ context }) => ({ context: scrollDetails(context, 1) }),
     "DETAILS.SCROLL_UP": ({ context }) => ({ context: scrollDetails(context, -1) }),
     "VALUE.COPY": (args, enq) => enq(args.actions.requestCopy, args),
-    "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args)
+    "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args),
   },
   initial: "hidden",
   states: {
     hidden: {
       on: {
         "TREE.CHANGED": ({ context, event }) => ({ context: withTree(context, event.tree, event.now) }),
-        "PANE.SHOWN": ({ context }) => ({ target: "shown", context: fittedToGraph(context) })
-      }
+        "PANE.SHOWN": ({ context }) => ({ target: "shown", context: fittedToGraph(context) }),
+      },
     },
     shown: {
       on: {
         "TREE.CHANGED": ({ context, event }) => ({ context: fittedToGraph(withTree(context, event.tree, event.now)) }),
-        "PANE.HIDDEN": { target: "hidden" }
+        "PANE.HIDDEN": { target: "hidden" },
       },
       initial: "still",
       states: {
         still: {
-          always: ({ context }) => (isLive(context) ? { target: "ticking" } : undefined)
+          always: ({ context }) => (isLive(context) ? { target: "ticking" } : undefined),
         },
         ticking: {
           invoke: { src: "clockTicks" },
           on: {
-            "CLOCK.TICKED": ({ context, event }) => ({ context: fittedToGraph({ ...context, now: event.now }) })
+            "CLOCK.TICKED": ({ context, event }) => ({ context: fittedToGraph({ ...context, now: event.now }) }),
           },
-          always: ({ context }) => (isLive(context) ? undefined : { target: "still" })
-        }
-      }
-    }
-  }
+          always: ({ context }) => (isLive(context) ? undefined : { target: "still" }),
+        },
+      },
+    },
+  },
 })
 
 export type FlameEvent = EventFromLogic<typeof flameMachine>

@@ -6,6 +6,7 @@ import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { InSession, remoteOverSession } from "@efftui/testing/remote-session.ts"
+
 import { Disconnect, RemoteConnection, RemoteSession, RemoteTimings } from "./RemoteSession.ts"
 
 const quick = {
@@ -13,7 +14,7 @@ const quick = {
   stall: Duration.millis(300),
   reconnect: Duration.millis(50),
   request: Duration.seconds(10),
-  command: Duration.seconds(30)
+  command: Duration.seconds(30),
 }
 
 const seenAt = new WeakMap<RemoteConnection, number>()
@@ -26,10 +27,10 @@ const recordedStates = Effect.gen(function* () {
     Stream.runForEach((state) =>
       Clock.currentTimeMillis.pipe(
         Effect.tap((at) => Effect.sync(() => seenAt.set(state, at))),
-        Effect.andThen(Queue.offer(seen, state))
-      )
+        Effect.andThen(Queue.offer(seen, state)),
+      ),
     ),
-    Effect.forkScoped
+    Effect.forkScoped,
   )
 
   return seen
@@ -43,7 +44,7 @@ const statesUntil = (seen: Queue.Queue<RemoteConnection>, found: (state: RemoteC
     Stream.takeUntil(found),
     Stream.runCollect,
     Effect.timeout("5 seconds"),
-    Effect.orDie
+    Effect.orDie,
   )
 
 const reconnecting = (state: RemoteConnection) => RemoteConnection.$is("Reconnecting")(state)
@@ -57,9 +58,9 @@ describe("the remote connection", () => {
       const { endpoint } = yield* InSession
 
       expect(yield* SubscriptionRef.get(connection)).toEqual(
-        RemoteConnection.Connected({ instanceId: endpoint.id, version: endpoint.version })
+        RemoteConnection.Connected({ instanceId: endpoint.id, version: endpoint.version }),
       )
-    })
+    }),
   )
 
   testEffect(remoteOverSession({}, DebugAuthority.layer, { capacity: 2 })).live(
@@ -73,7 +74,7 @@ describe("the remote connection", () => {
           Array.range(1, 200),
           (millis) =>
             writes.setPolling(tuiConsumer, { interval: Option.some(Duration.millis(millis)), paused: Option.none() }),
-          { discard: true }
+          { discard: true },
         )
 
         const before = yield* statesUntil(seen, reconnecting)
@@ -83,20 +84,20 @@ describe("the remote connection", () => {
           poller.pollInterval.pipe(
             Stream.filter(Duration.equals(Duration.millis(200))),
             Stream.runHead,
-            Effect.timeout("5 seconds")
-          )
+            Effect.timeout("5 seconds"),
+          ),
         )
 
         expect([...before, ...after]).toEqual([
           RemoteConnection.Connected({ instanceId: endpoint.id, version: endpoint.version }),
           RemoteConnection.Reconnecting({ reason: Disconnect.ResyncRequired(), attempt: 1 }),
-          RemoteConnection.Connected({ instanceId: endpoint.id, version: endpoint.version })
+          RemoteConnection.Connected({ instanceId: endpoint.id, version: endpoint.version }),
         ])
         expect(gapBetween(before.at(-1), after.at(-1))).toBeLessThan(
-          Duration.toMillis(RemoteTimings.defaultValue().reconnect)
+          Duration.toMillis(RemoteTimings.defaultValue().reconnect),
         )
         expect(interval).toEqual(Option.some(Duration.millis(200)))
-      })
+      }),
   )
 
   testEffect(remoteOverSession({}, DebugAuthority.layer, { heartbeat: Duration.hours(1), timings: quick })).live(
@@ -112,8 +113,8 @@ describe("the remote connection", () => {
         expect([...before, ...after]).toEqual([
           RemoteConnection.Connected({ instanceId: endpoint.id, version: endpoint.version }),
           RemoteConnection.Reconnecting({ reason: Disconnect.Stalled(), attempt: 1 }),
-          RemoteConnection.Connected({ instanceId: endpoint.id, version: endpoint.version })
+          RemoteConnection.Connected({ instanceId: endpoint.id, version: endpoint.version }),
         ])
-      })
+      }),
   )
 })

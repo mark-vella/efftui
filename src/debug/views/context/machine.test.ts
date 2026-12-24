@@ -1,10 +1,11 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
 import { Array, Effect, Layer, Logger, Option, Stream } from "effect"
 import type { AnyActorRef, SnapshotFrom } from "xstate"
 
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
+import { phaseOf } from "@efftui/debug/panel.ts"
+import { visibleRows } from "@efftui/debug/tree.ts"
 import { AttachmentGeneration, DebugAuthority, PauseGeneration } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState, RemoteObjectId, RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
 import type { DebugSession, Variable } from "@efftui/debugger/EffectDebugger.ts"
@@ -14,11 +15,11 @@ import {
   checkoutUrl,
   debugOver as debugOverThrough,
   gatewayValue,
-  debugLayers
+  debugLayers,
 } from "@efftui/testing/debug-session.ts"
-import { phaseOf } from "@efftui/debug/panel.ts"
-import { visibleRows } from "@efftui/debug/tree.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+
 import { contextPanelMachine } from "./machine.ts"
 
 const it = testEffect(Layer.mergeAll(CommandRequests.layer, Logger.layer([])))
@@ -34,7 +35,7 @@ const hostile = [
   primitive("a#2", "hash"),
   primitive("a", "first a"),
   primitive("a", "second a"),
-  primitive("b", "plain")
+  primitive("b", "plain"),
 ]
 
 const shown = [
@@ -46,13 +47,13 @@ const shown = [
   "a#2: hash",
   "a: first a",
   "a: second a",
-  "b: plain"
+  "b: plain",
 ]
 
 const rowsOf = (snapshot: SnapshotFrom<typeof contextPanelMachine>) =>
   Array.map(
     visibleRows(snapshot.context.tree),
-    ({ node, depth }) => `${"  ".repeat(depth)}${node.label}${node.detail === "" ? "" : `: ${node.detail}`}`
+    ({ node, depth }) => `${"  ".repeat(depth)}${node.label}${node.detail === "" ? "" : `: ${node.detail}`}`,
   )
 
 const keysOf = (snapshot: SnapshotFrom<typeof contextPanelMachine>) =>
@@ -70,7 +71,7 @@ const copiedAfter = Effect.fnUntraced(function* (actor: AnyActorRef, moves: numb
 for (const { where, through } of debugLayers) {
   const attachedTo = (
     session: Parameters<typeof attachedThrough>[0],
-    debugging?: Parameters<typeof attachedThrough>[1]
+    debugging?: Parameters<typeof attachedThrough>[1],
   ) => attachedThrough(session, debugging, through)
 
   const debugOver = (session: Parameters<typeof debugOverThrough>[0]) => debugOverThrough(session, through)
@@ -85,17 +86,17 @@ for (const { where, through } of debugLayers) {
 
           const captured = yield* waitFor(
             actor,
-            (snapshot) => snapshot.matches("captured") || snapshot.matches("unavailable")
+            (snapshot) => snapshot.matches("captured") || snapshot.matches("unavailable"),
           )
 
           expect({ phase: phaseOf(captured.value), rows: rowsOf(captured), keys: keysOf(captured).length }).toEqual({
             phase: "captured",
             rows: shown,
-            keys: 9
+            keys: 9,
           })
           expect(yield* copiedAfter(actor, 0)).toEqual(Option.some({ name: "\ud800", text: "high" }))
           expect(yield* copiedAfter(actor, 7)).toEqual(Option.some({ name: "a", text: "second a" }))
-        }).pipe(Effect.provide(pausedOn({ ...checkoutSession, context: Effect.succeed(hostile) })))
+        }).pipe(Effect.provide(pausedOn({ ...checkoutSession, context: Effect.succeed(hostile) }))),
       )
 
       it.effect("expands a service whose properties have those names", () =>
@@ -109,13 +110,13 @@ for (const { where, through } of debugLayers) {
             actor,
             (snapshot) =>
               snapshot.matches("captured") &&
-              (visibleRows(snapshot.context.tree).length > 2 || Option.isSome(snapshot.context.problem))
+              (visibleRows(snapshot.context.tree).length > 2 || Option.isSome(snapshot.context.problem)),
           )
 
           expect({ rows: rowsOf(expanded), keys: keysOf(expanded).length, problem: expanded.context.problem }).toEqual({
             rows: ["Gateway: Gateway {}", ...Array.map(shown, (row) => `  ${row}`), 'effect/MinimumLogLevel: "Info"'],
             keys: 11,
-            problem: Option.none()
+            problem: Option.none(),
           })
           expect(yield* copiedAfter(actor, 1)).toEqual(Option.some({ name: "\ud800", text: "high" }))
           expect(yield* copiedAfter(actor, 6)).toEqual(Option.some({ name: "a", text: "first a" }))
@@ -126,14 +127,14 @@ for (const { where, through } of debugLayers) {
               context: Effect.succeed([
                 {
                   name: "Gateway",
-                  value: RemoteValue.Reference({ display: "Gateway {}", objectId: RemoteObjectId.make("gateway") })
+                  value: RemoteValue.Reference({ display: "Gateway {}", objectId: RemoteObjectId.make("gateway") }),
                 },
-                primitive("effect/MinimumLogLevel", '"Info"')
+                primitive("effect/MinimumLogLevel", '"Info"'),
               ]),
-              children: () => Effect.succeed(hostile)
-            })
-          )
-        )
+              children: () => Effect.succeed(hostile),
+            }),
+          ),
+        ),
       )
     })
 
@@ -144,8 +145,8 @@ for (const { where, through } of debugLayers) {
           yield* DebugAuthority.use((authority) =>
             authority.changes.pipe(
               Stream.filter(({ status }) => status.pauseGeneration === PauseGeneration.make(2)),
-              Stream.runHead
-            )
+              Stream.runHead,
+            ),
           )
 
           const actor = yield* createEffectActor(contextPanelMachine)
@@ -155,7 +156,7 @@ for (const { where, through } of debugLayers) {
             type: "DEBUGGEE.PAUSED",
             reason: "other",
             location: Option.none(),
-            pause: { attachmentGeneration: AttachmentGeneration.make(1), pauseGeneration: PauseGeneration.make(1) }
+            pause: { attachmentGeneration: AttachmentGeneration.make(1), pauseGeneration: PauseGeneration.make(1) },
           })
           yield* waitFor(actor, (snapshot) => snapshot.matches("capturing"))
           yield* waitFor(actor, (snapshot) => snapshot.matches("captured"))
@@ -165,7 +166,7 @@ for (const { where, through } of debugLayers) {
             actor,
             (snapshot) =>
               snapshot.matches("captured") &&
-              (visibleRows(snapshot.context.tree).length > 2 || Option.isSome(snapshot.context.problem))
+              (visibleRows(snapshot.context.tree).length > 2 || Option.isSome(snapshot.context.problem)),
           )
 
           expect({ rows: rowsOf(expanded), problem: expanded.context.problem }).toEqual({
@@ -173,9 +174,9 @@ for (const { where, through } of debugLayers) {
               `app/PaymentGateway: ${gatewayValue}`,
               '  baseUrl: "https://pay.example.test"',
               "  timeout: 5000",
-              'effect/MinimumLogLevel: "Info"'
+              'effect/MinimumLogLevel: "Info"',
             ],
-            problem: Option.none()
+            problem: Option.none(),
           })
         }).pipe(
           Effect.provide(
@@ -184,11 +185,11 @@ for (const { where, through } of debugLayers) {
               state: Stream.make(
                 DebuggeeState.Paused({ reason: "other", location: Option.none() }),
                 DebuggeeState.Running(),
-                DebuggeeState.Paused({ reason: "other", location: Option.none() })
-              ).pipe(Stream.concat(Stream.never))
-            })
-          )
-        )
+                DebuggeeState.Paused({ reason: "other", location: Option.none() }),
+              ).pipe(Stream.concat(Stream.never)),
+            }),
+          ),
+        ),
       )
     })
   })

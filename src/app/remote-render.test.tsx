@@ -1,22 +1,23 @@
-import { BunCrypto } from "@effect/platform-bun"
 import { expect, test } from "bun:test"
 import { Context, Effect, Layer, Option, Ref, Scope, Stream } from "effect"
 
+import { BunCrypto } from "@effect/platform-bun"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState, RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
-import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
 import { ServerStatus } from "@efftui/devtools/domain.ts"
 import { frameViews } from "@efftui/metrics/frame.ts"
+import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
+import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
-import { checkoutSession } from "@efftui/testing/debug-session.ts"
 import { closeSession, frameShowing, inScope, mountSession, press, stepWhile } from "@efftui/testing/app-session.ts"
+import { checkoutSession } from "@efftui/testing/debug-session.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import { attachToPausedSession, showFocused } from "@efftui/testing/populated-app.ts"
 import { InSession, remoteOverSession } from "@efftui/testing/remote-session.ts"
 import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
-import { tuiConsumer } from "@efftui/session/consumer.ts"
+
 import { remoteAppLayerWith } from "./runtime.ts"
 
 const display = `${"x".repeat(1100)}\nFULL VALUE AFTER THE AGENT LIMIT`
@@ -31,19 +32,19 @@ const authority = DebugAuthority.layerWithoutDependencies.pipe(
           Effect.succeed({
             ...checkoutSession,
             state: Stream.make(DebuggeeState.Paused({ reason: "other", location: Option.none() })).pipe(
-              Stream.concat(Stream.never)
+              Stream.concat(Stream.never),
             ),
-            context: Effect.succeed([{ name: "remote/Complete", value: RemoteValue.Primitive({ display }) }])
+            context: Effect.succeed([{ name: "remote/Complete", value: RemoteValue.Primitive({ display }) }]),
           }),
-        detach: Effect.void
-      })
-    )
-  ])
+        detach: Effect.void,
+      }),
+    ),
+  ]),
 )
 
 for (const size of [
   { width: 160, height: 40 },
-  { width: 80, height: 24 }
+  { width: 80, height: 24 },
 ]) {
   test(`populated HTTP-backed Clients, Tracer, Metrics and debugger at ${size.width}x${size.height}`, async () => {
     const scope = Scope.makeUnsafe()
@@ -63,18 +64,18 @@ for (const size of [
         yield* connectMetricsApp(started.result.port, [counter("remote.requests", 42)], { name: "remote-fixture" })
         yield* local.poller.changes.pipe(
           Stream.filter(({ frame }) => frameViews(frame).length === 1),
-          Stream.runHead
+          Stream.runHead,
         )
         yield* local.spans.ingest(
-          reported(span({ spanId: "remote-root", name: "Remote.request", status: succeededBetween("1", "1000001") }))
+          reported(span({ spanId: "remote-root", name: "Remote.request", status: succeededBetween("1", "1000001") })),
         )
-      })
+      }),
     )
 
     const layer = remoteAppLayerWith(
       Layer.succeedContext(context),
       AppConfig.layerTest({}),
-      Terminal.layerRecording(copies)
+      Terminal.layerRecording(copies),
     )
 
     const { setup } = await mountSession(layer, { ...size, scope })
@@ -94,7 +95,7 @@ for (const size of [
 
       const budgeted = await inScope(
         scope,
-        Context.get(context, RemoteSession).client.debugger.context({ headers: {}, query: {} })
+        Context.get(context, RemoteSession).client.debugger.context({ headers: {}, query: {} }),
       )
 
       expect(budgeted.meta.clippedValues).toBe(1)
@@ -108,7 +109,7 @@ for (const size of [
       await stepWhile(
         () => !setup.captureCharFrame().includes("FULL VALUE AFTER THE AGENT LIMIT"),
         () => press(setup, "j"),
-        70
+        70,
       )
 
       expect(setup.captureCharFrame()).toContain("FULL VALUE AFTER THE AGENT LIMIT")

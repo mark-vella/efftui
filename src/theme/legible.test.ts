@@ -1,6 +1,7 @@
-import { RGBA } from "@opentui/core"
 import { describe, expect, test } from "bun:test"
 import { Array, Number, Schema } from "effect"
+
+import { RGBA } from "@opentui/core"
 
 import { contrast } from "./contrast.ts"
 import { legible } from "./legible.ts"
@@ -21,7 +22,7 @@ const tokyoNight = {
   info: "#0db9d7",
   success: "#9ece6a",
   warning: "#e0af68",
-  error: "#f7768e"
+  error: "#f7768e",
 }
 
 const rosePine = {
@@ -37,7 +38,7 @@ const rosePine = {
   info: "#286983",
   success: "#6d8f89",
   warning: "#ea9d34",
-  error: "#b4637a"
+  error: "#b4637a",
 }
 
 const githubLight = {
@@ -53,7 +54,7 @@ const githubLight = {
   info: "#0969da",
   success: "#1a7f37",
   warning: "#9a6700",
-  error: "#cf222e"
+  error: "#cf222e",
 }
 
 const vantablack = {
@@ -69,7 +70,7 @@ const vantablack = {
   info: "#8d8d8d",
   success: "#b6b6b6",
   warning: "#cecece",
-  error: "#a4a4a4"
+  error: "#a4a4a4",
 }
 
 const warmHueAndSaturation = (color: string) => {
@@ -94,8 +95,8 @@ describe("legible", () => {
     expect(shipped).toEqual(decodeTheme({ ...tokyoNight, border: "#36394d" }))
     expect(
       Array.map([tokyoNight.background, tokyoNight.backgroundPanel], (background) =>
-        contrast(shipped.border, background).toFixed(2)
-      )
+        contrast(shipped.border, background).toFixed(2),
+      ),
     ).toEqual(["1.51", "1.58"])
   })
 
@@ -112,8 +113,8 @@ describe("legible", () => {
     expect<ReadonlyArray<string>>([selection, accent]).toEqual(["#e4dadc", "#8a550e"])
     expect(
       Array.map([rosePine.background, rosePine.backgroundPanel, selection], (background) =>
-        contrast(accent, background).toFixed(2)
-      )
+        contrast(accent, background).toFixed(2),
+      ),
     ).toEqual(["5.68", "5.97", "4.54"])
 
     for (const color of [rosePine.accent, accent]) {
@@ -138,8 +139,8 @@ describe("legible", () => {
     expect(shipped).toEqual(decodeTheme({ ...vantablack, border: "#5c5c5c" }))
     expect(
       Array.map([shipped.borderActive, shipped.background, shipped.backgroundPanel], (color) =>
-        contrast(shipped.border, color).toFixed(2)
-      )
+        contrast(shipped.border, color).toFixed(2),
+      ),
     ).toEqual(["2.01", "3.14", "2.98"])
   })
 
@@ -149,8 +150,8 @@ describe("legible", () => {
     expect<ReadonlyArray<string>>([shipped.border, shipped.borderActive]).toEqual(["#8c96a0", "#085fc6"])
     expect(
       Array.map([shipped.borderActive, shipped.background, shipped.backgroundPanel], (color) =>
-        contrast(shipped.border, color).toFixed(2)
-      )
+        contrast(shipped.border, color).toFixed(2),
+      ),
     ).toEqual(["2.02", "3.01", "2.82"])
   })
 
@@ -161,8 +162,8 @@ describe("legible", () => {
         background: "#282828",
         backgroundPanel: "#282828",
         selection: "#3c3836",
-        error: "#fb4934"
-      })
+        error: "#fb4934",
+      }),
     ).error
 
     expect<string>(gruvboxError).toBe("#fc7b6b")
@@ -176,8 +177,8 @@ describe("legible", () => {
         backgroundPanel: "#000000",
         selection: "#ffffff",
         text: "#767676",
-        error: "#ff0000"
-      })
+        error: "#ff0000",
+      }),
     )
 
     expect<ReadonlyArray<string>>([split.text, split.error]).toEqual(["#767676", "#767676"])
@@ -190,13 +191,13 @@ describe("legible", () => {
         background: "#777777",
         backgroundPanel: "#777777",
         selection: "#000000",
-        error: "#ff0000"
-      })
+        error: "#ff0000",
+      }),
     )
 
     expect<ReadonlyArray<string>>([greyOnBlack.text, greyOnBlack.error]).toEqual(["#ffffff", "#ffffff"])
     expect(
-      Array.map(["#777777", "#000000"], (background) => contrast(greyOnBlack.error, background).toFixed(2))
+      Array.map(["#777777", "#000000"], (background) => contrast(greyOnBlack.error, background).toFixed(2)),
     ).toEqual(["4.48", "21.00"])
   })
 })

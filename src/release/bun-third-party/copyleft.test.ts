@@ -1,7 +1,7 @@
-import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, Effect, FileSystem, Option, Order, Path, Record, Schema } from "effect"
 
+import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
 import {
@@ -11,7 +11,7 @@ import {
   familiesOfLicence,
   familiesOfPhrase,
   rulesFor,
-  versionsIn
+  versionsIn,
 } from "./copyleft.ts"
 import { classifyLicence, licenceExceptions, permissiveLicences } from "./licences.ts"
 import { BunSourcesJson, CopyleftScanJson, ThirdPartyJson } from "./schema.ts"
@@ -32,7 +32,7 @@ const licenses = Effect.gen(function* () {
   const thirdParty = yield* read("third-party.json", ThirdPartyJson)
 
   const hits = Array.flatMap(scan.trees, (scanned) =>
-    Array.map(scanned.hits, (hit) => ({ tree: scanned.tree, ...hit }))
+    Array.map(scanned.hits, (hit) => ({ tree: scanned.tree, ...hit })),
   )
 
   return { scan, sources, thirdParty, hits }
@@ -46,7 +46,7 @@ const treeOf = {
   icu: () => "icu",
   bun: () => "bun",
   webkit: () => "webkit",
-  rust: (component) => `rust/${component.name}`
+  rust: (component) => `rust/${component.name}`,
 } satisfies { readonly [K in ComponentKind]: (component: Component) => string }
 
 describe("Bun runtime copyleft scan", () => {
@@ -56,7 +56,7 @@ describe("Bun runtime copyleft scan", () => {
 
       expect(scan.bun).toEqual({ version: sources.bun.version, commit: sources.bun.commit })
       expect(scan.pattern).toBe(copyleftPattern)
-    })
+    }),
   )
 
   it.live("scan every source tree the runtime's components come from, whole except WebKit", () =>
@@ -70,13 +70,13 @@ describe("Bun runtime copyleft scan", () => {
       expect(
         Array.map(
           Array.filter(scan.trees, (tree) => tree.tree === "bun" || tree.tree === "webkit"),
-          (tree) => [tree.tree, tree.paths]
-        )
+          (tree) => [tree.tree, tree.paths],
+        ),
       ).toEqual([
         ["bun", []],
-        ["webkit", ["Source/JavaScriptCore", "Source/WTF", "Source/bmalloc"]]
+        ["webkit", ["Source/JavaScriptCore", "Source/WTF", "Source/bmalloc"]],
       ])
-    })
+    }),
   )
 
   it.live("index a third-party component for every scanned dependency, crate and npm package", () =>
@@ -86,11 +86,11 @@ describe("Bun runtime copyleft scan", () => {
 
       const unindexed = Array.filter(
         Array.map(scan.trees, (tree) => tree.tree),
-        (tree) => /^(dependency|crate|npm)\//.test(tree) && !Array.contains(indexed, tree)
+        (tree) => /^(dependency|crate|npm)\//.test(tree) && !Array.contains(indexed, tree),
       )
 
       expect(unindexed).toEqual([])
-    })
+    }),
   )
 
   it.live("classify every match by exactly one rule, as recorded", () =>
@@ -102,17 +102,17 @@ describe("Bun runtime copyleft scan", () => {
       const stale = Array.filter(hits, (hit) =>
         Option.exists(
           Array.head(rulesFor(hit.tree, hit)),
-          (rule) => JSON.stringify(rule.classification) !== JSON.stringify(hit.classification)
-        )
+          (rule) => JSON.stringify(rule.classification) !== JSON.stringify(hit.classification),
+        ),
       )
 
       const label = (hit: (typeof hits)[number]) => `${hit.tree}:${hit.path} ${hit.family}`
 
       expect({ unclassified: Array.map(unclassified, label), stale: Array.map(stale, label) }).toEqual({
         unclassified: [],
-        stale: []
+        stale: [],
       })
-    })
+    }),
   )
 
   it.live("cover every match with a sources.json component that names its licence family and stated versions", () =>
@@ -135,21 +135,21 @@ describe("Bun runtime copyleft scan", () => {
 
               if (!Array.contains(familiesOfLicence(licences), hit.family)) {
                 return [
-                  `${hit.tree}:${hit.path} is ${hit.family} but ${name} is ${Array.join(component.licenses, ", ")}`
+                  `${hit.tree}:${hit.path} is ${hit.family} but ${name} is ${Array.join(component.licenses, ", ")}`,
                 ]
               }
 
               return Array.map(
                 Array.filter(hit.versions ?? [], (version) => !coversVersion(licences, hit.family, version)),
-                (version) => `${hit.tree}:${hit.path} is ${hit.family} ${version} but ${name} is ${licences}`
+                (version) => `${hit.tree}:${hit.path} is ${hit.family} ${version} but ${name} is ${licences}`,
               )
-            }
-          }
+            },
+          },
         )
       })
 
       expect(problems).toEqual([])
-    })
+    }),
   )
 
   it.live("use every classification rule", () =>
@@ -158,11 +158,11 @@ describe("Bun runtime copyleft scan", () => {
 
       const unused = Array.filter(
         copyleftRules,
-        (rule) => !Array.some(hits, (hit) => Array.contains(rulesFor(hit.tree, hit), rule))
+        (rule) => !Array.some(hits, (hit) => Array.contains(rulesFor(hit.tree, hit), rule)),
       )
 
       expect(Array.map(unused, (rule) => `${Array.join(rule.trees, ",")}:${Array.join(rule.paths, ",")}`)).toEqual([])
-    })
+    }),
   )
 
   it.live("allow exactly the permissive licences and exceptions the recorded scan meets, classified as recorded", () =>
@@ -172,27 +172,27 @@ describe("Bun runtime copyleft scan", () => {
       const recorded = (kind: "permissive" | "exception") =>
         Array.map(
           Array.filter(scan.identifiers, (identifier) => identifier.kind === kind),
-          (identifier) => identifier.id
+          (identifier) => identifier.id,
         )
 
       const stale = Array.filter(
         scan.identifiers,
         (identifier) =>
           JSON.stringify(
-            Option.getOrNull(classifyLicence({ id: identifier.id, exception: identifier.kind === "exception" }))
-          ) !== JSON.stringify(identifier)
+            Option.getOrNull(classifyLicence({ id: identifier.id, exception: identifier.kind === "exception" })),
+          ) !== JSON.stringify(identifier),
       )
 
       expect({
         permissive: recorded("permissive"),
         exceptions: recorded("exception"),
-        stale
+        stale,
       }).toEqual({
         permissive: Array.sort(Record.keys(permissiveLicences), Order.String),
         exceptions: Array.sort(Record.keys(licenceExceptions), Order.String),
-        stale: []
+        stale: [],
       })
-    })
+    }),
   )
 
   it.effect("name the licence family of every matched phrase and SPDX expression", () =>
@@ -227,10 +227,10 @@ describe("Bun runtime copyleft scan", () => {
             "MPL",
             "EPL-2",
             "NPL-1",
-            "SPDX-License-Identifier: GPL-2.0"
+            "SPDX-License-Identifier: GPL-2.0",
           ],
-          familiesOfPhrase
-        )
+          familiesOfPhrase,
+        ),
       ).toEqual([
         ["GPL"],
         ["LGPL"],
@@ -259,7 +259,7 @@ describe("Bun runtime copyleft scan", () => {
         ["MPL"],
         ["EPL"],
         ["NPL"],
-        []
+        [],
       ])
 
       expect(
@@ -279,10 +279,10 @@ describe("Bun runtime copyleft scan", () => {
             "mit or lgpl-2.1-only",
             "Apache-2.0 WITH LLVM-exception",
             "MIT WITH GPL-3.0-linking-exception",
-            "MIT, GPL-2.0-only"
+            "MIT, GPL-2.0-only",
           ],
-          familiesOfLicence
-        )
+          familiesOfLicence,
+        ),
       ).toEqual([
         ["GPL"],
         ["LGPL"],
@@ -298,9 +298,9 @@ describe("Bun runtime copyleft scan", () => {
         ["LGPL"],
         [],
         [],
-        []
+        [],
       ])
-    })
+    }),
   )
 
   it.effect("read the licence versions a file states next to the licence's name", () =>
@@ -340,7 +340,7 @@ describe("Bun runtime copyleft scan", () => {
         versionsIn("Stylo is licensed under MPL 2.0", "MPL"),
         versionsIn("/* Mozilla MPL\n  TODO: evaluate license, possibly rewrite */", "MPL"),
         versionsIn(apsl, "APSL"),
-        versionsIn("License: APSL-2.0", "APSL")
+        versionsIn("License: APSL-2.0", "APSL"),
       ]).toEqual([
         ["3.0-or-later"],
         ["2.0-or-later"],
@@ -352,9 +352,9 @@ describe("Bun runtime copyleft scan", () => {
         ["2.0"],
         [],
         ["2.0"],
-        ["2.0"]
+        ["2.0"],
       ])
-    })
+    }),
   )
 
   it.effect("cover a stated licence version by the same version, or an or-later one by any later version", () =>
@@ -372,8 +372,8 @@ describe("Bun runtime copyleft scan", () => {
         coversVersion("LGPL-2.1/MIT", "LGPL", "2.1"),
         coversVersion("mit or lgpl-2.1", "LGPL", "2.1"),
         coversVersion("(LGPL-2.1 OR MIT) AND BSD-3-Clause", "LGPL", "2.1"),
-        coversVersion("MIT, LGPL-2.1", "LGPL", "2.1")
+        coversVersion("MIT, LGPL-2.1", "LGPL", "2.1"),
       ]).toEqual([true, false, false, true, true, true, true, false, true, true, true, true, false])
-    })
+    }),
   )
 })

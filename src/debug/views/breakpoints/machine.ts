@@ -1,5 +1,3 @@
-import { createEffectLogic, setupEffect } from "@xstate/effect"
-import type { EffectFailure } from "@xstate/effect"
 import { Array, Effect, Option, Result, Schema } from "effect"
 
 import { selectionEvents } from "@efftui/commands/CommandRequests.ts"
@@ -17,7 +15,7 @@ import {
   PanelFields,
   phaseOf,
   toggledNode,
-  withTree
+  withTree,
 } from "@efftui/debug/panel.ts"
 import type { PanelState } from "@efftui/debug/panel.ts"
 import { DefectCheck } from "@efftui/debug/pause.ts"
@@ -33,10 +31,13 @@ import {
   TreeNode,
   variableNodes,
   withCursorOn,
-  withLoaded
+  withLoaded,
 } from "@efftui/debug/tree.ts"
 import { AttachmentGeneration } from "@efftui/debugger/DebugAuthority.ts"
 import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
+import { createEffectLogic, setupEffect } from "@xstate/effect"
+import type { EffectFailure } from "@xstate/effect"
+
 import { breakpointsDetails, defectLocation } from "./pane.ts"
 
 const pauseOnDefectsNode = (enabled: boolean) =>
@@ -45,23 +46,23 @@ const pauseOnDefectsNode = (enabled: boolean) =>
     `${enabled ? "☑" : "☐"} Pause debug on defects`,
     "",
     leaf,
-    NodeSubject.cases.PauseOnDefects.make({})
+    NodeSubject.cases.PauseOnDefects.make({}),
   )
 
 const PauseOnDefectsRequest = Schema.Struct({ attachmentGeneration: AttachmentGeneration, enabled: Schema.Boolean })
 
 const setPauseOnDefects = createEffectLogic({
   schemas: { input: PauseOnDefectsRequest },
-  effect: ({ input }) => DebugControl.use((control) => control.setPauseOnDefects(input)).pipe(asDebugProblem)
+  effect: ({ input }) => DebugControl.use((control) => control.setPauseOnDefects(input)).pipe(asDebugProblem),
 })
 
 const captureReveal = createEffectLogic(
   capturedRead((authority) => authority.reveal(Option.none())).pipe(
     Effect.map(({ pause, value }) => ({
       pause,
-      reveal: { location: value.location, values: variableNodes("reveal", value.values) }
-    }))
-  )
+      reveal: { location: value.location, values: variableNodes("reveal", value.values) },
+    })),
+  ),
 )
 
 const Reveal = Schema.Struct({ location: Schema.Option(SourceLocation), values: Schema.Array(TreeNode) })
@@ -73,7 +74,7 @@ const BreakpointsContext = Schema.Struct({
   attachment: Schema.Option(AttachmentGeneration),
   pauseOnDefects: Schema.Option(Schema.Boolean),
   toggleRequested: Schema.Boolean,
-  reveal: Schema.Option(Reveal)
+  reveal: Schema.Option(Reveal),
 })
 
 export type BreakpointsContext = typeof BreakpointsContext.Type
@@ -89,13 +90,13 @@ export const defectCheck = ({ context, value }: { readonly context: BreakpointsC
         onSome: ({ location, values }): DefectCheck =>
           Array.isReadonlyArrayNonEmpty(values)
             ? DefectCheck.cases.Defect.make({ location })
-            : DefectCheck.cases.NoDefect.make({})
+            : DefectCheck.cases.NoDefect.make({}),
       })
 
 const rebuilt = (
   context: BreakpointsContext,
   pauseOnDefects: Option.Option<boolean>,
-  reveal: Option.Option<Reveal>
+  reveal: Option.Option<Reveal>,
 ) => {
   const values = Option.match(reveal, { onNone: () => [], onSome: ({ values: revealed }) => revealed })
   const roots = [...Option.toArray(Option.map(pauseOnDefects, pauseOnDefectsNode)), ...values]
@@ -103,20 +104,20 @@ const rebuilt = (
   return {
     pauseOnDefects,
     reveal,
-    ...withTree(context, withCursorOn({ ...context.tree, roots }, detailsIdentity(context.tree), context.tree.cursor))
+    ...withTree(context, withCursorOn({ ...context.tree, roots }, detailsIdentity(context.tree), context.tree.cursor)),
   }
 }
 
 const toggleOf = (context: BreakpointsContext) =>
   Option.all({ attachmentGeneration: context.attachment, enabled: context.pauseOnDefects }).pipe(
-    Option.map(({ attachmentGeneration, enabled }) => ({ attachmentGeneration, enabled: !enabled }))
+    Option.map(({ attachmentGeneration, enabled }) => ({ attachmentGeneration, enabled: !enabled })),
   )
 
 const togglingOr = <T, Target extends "toggling" | ".toggling">(
   target: Target,
   context: BreakpointsContext,
   patch: Partial<BreakpointsContext>,
-  otherwise: T
+  otherwise: T,
 ) =>
   Option.match(toggleOf({ ...context, ...patch }), {
     onNone: () => otherwise,
@@ -124,15 +125,15 @@ const togglingOr = <T, Target extends "toggling" | ".toggling">(
       target,
       reenter: true,
       input,
-      context: { ...patch, toggleRequested: false }
-    })
+      context: { ...patch, toggleRequested: false },
+    }),
   })
 
 const settled = (context: BreakpointsContext, patch: Partial<BreakpointsContext>) =>
   context.toggleRequested
     ? togglingOr("toggling", context, patch, {
         target: "captured" as const,
-        context: { ...patch, toggleRequested: false }
+        context: { ...patch, toggleRequested: false },
       })
     : { target: "captured" as const, context: patch }
 
@@ -140,7 +141,7 @@ const failed =
   (target: "captured" | "unavailable") =>
   ({
     context,
-    event
+    event,
   }: {
     readonly context: BreakpointsContext
     readonly event: { readonly error: EffectFailure<DebugProblem> }
@@ -153,7 +154,7 @@ const failed =
   }
 
 const requestToggle = ({ context }: { readonly context: BreakpointsContext }) => ({
-  context: { toggleRequested: !context.toggleRequested }
+  context: { toggleRequested: !context.toggleRequested },
 })
 
 const toggleNow = ({ context }: { readonly context: BreakpointsContext }) =>
@@ -167,7 +168,7 @@ const detached = {
   attachment: Option.none<AttachmentGeneration>(),
   pauseOnDefects: Option.none<boolean>(),
   toggleRequested: false,
-  reveal: Option.none<Reveal>()
+  reveal: Option.none<Reveal>(),
 }
 
 export const breakpointsPanelMachine = setupEffect({
@@ -177,8 +178,8 @@ export const breakpointsPanelMachine = setupEffect({
       ...PanelEvents,
       ...selectionEvents,
       "PAUSE_ON_DEFECTS.TOGGLE": Schema.Struct({}),
-      "PAUSE_ON_DEFECTS.CHANGED": Schema.Struct({ enabled: Schema.Option(Schema.Boolean) })
-    }
+      "PAUSE_ON_DEFECTS.CHANGED": Schema.Struct({ enabled: Schema.Option(Schema.Boolean) }),
+    },
   },
   actions: panelActions(locateDefect),
   actors: {
@@ -186,7 +187,7 @@ export const breakpointsPanelMachine = setupEffect({
     pauseOnDefectsChanges,
     toggle: setPauseOnDefects,
     capture: captureReveal,
-    expand: expandRemoteNode
+    expand: expandRemoteNode,
   },
   states: {
     idle: {},
@@ -194,8 +195,8 @@ export const breakpointsPanelMachine = setupEffect({
     captured: {},
     toggling: { schemas: { input: PauseOnDefectsRequest } },
     expanding: { schemas: { input: RemoteNodeRequest } },
-    unavailable: {}
-  }
+    unavailable: {},
+  },
 }).createMachine({
   id: "breakpointsPanel",
   context: { ...initialPanel, ...detached },
@@ -207,20 +208,20 @@ export const breakpointsPanelMachine = setupEffect({
         reveal: Option.none(),
         problem: Option.none(),
         pause: Option.some(event.pause),
-        attachment: Option.some(event.pause.attachmentGeneration)
-      }
+        attachment: Option.some(event.pause.attachmentGeneration),
+      },
     }),
     "DEBUGGEE.RUNNING": ({ context, event }) => {
       const resumed = {
         ...rebuilt(context, context.pauseOnDefects, Option.none()),
         pause: Option.none(),
-        attachment: Option.some(event.attachmentGeneration)
+        attachment: Option.some(event.attachmentGeneration),
       }
 
       return context.toggleRequested
         ? togglingOr(".toggling", context, resumed, {
             target: ".captured" as const,
-            context: { ...resumed, toggleRequested: false }
+            context: { ...resumed, toggleRequested: false },
           })
         : { target: ".captured" as const, context: resumed }
     },
@@ -236,7 +237,7 @@ export const breakpointsPanelMachine = setupEffect({
     "DETAILS.COPY": (args, enq) =>
       enq(args.actions.requestDetailsCopy, { ...args, params: detailsCopy(args, breakpointsDetails) }),
     "VALUE.COPY": (args, enq) => enq(args.actions.requestCopy, args),
-    "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args)
+    "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args),
   },
   initial: "idle",
   states: {
@@ -249,16 +250,16 @@ export const breakpointsPanelMachine = setupEffect({
           settled(context, {
             ...rebuilt(context, context.pauseOnDefects, Option.some(event.output.reveal)),
             pause: Option.some(event.output.pause),
-            attachment: Option.some(event.output.pause.attachmentGeneration)
+            attachment: Option.some(event.output.pause.attachmentGeneration),
           }),
-        onError: failed("unavailable")
-      }
+        onError: failed("unavailable"),
+      },
     },
     captured: {
       on: {
         "PAUSE_ON_DEFECTS.TOGGLE": toggleNow,
-        "NODE.TOGGLE": (args) => (onPauseOnDefectsRow(args.context.tree) ? toggleNow(args) : toggledNode(args.context))
-      }
+        "NODE.TOGGLE": (args) => (onPauseOnDefectsRow(args.context.tree) ? toggleNow(args) : toggledNode(args.context)),
+      },
     },
     toggling: {
       on: { "PAUSE_ON_DEFECTS.TOGGLE": requestToggle },
@@ -268,9 +269,9 @@ export const breakpointsPanelMachine = setupEffect({
         onDone: ({ context }) => settled(context, {}),
         onError: ({ context, event }) => ({
           target: Option.isSome(context.reveal) || Option.isNone(context.pause) ? "captured" : "unavailable",
-          context: { problem: Option.some(failedProblem(event.error).problem), toggleRequested: false }
-        })
-      }
+          context: { problem: Option.some(failedProblem(event.error).problem), toggleRequested: false },
+        }),
+      },
     },
     expanding: {
       on: { "PAUSE_ON_DEFECTS.TOGGLE": requestToggle },
@@ -279,11 +280,11 @@ export const breakpointsPanelMachine = setupEffect({
         input: ({ input }) => input,
         onDone: ({ context, event }) =>
           settled(context, { tree: withLoaded(context.tree, event.output.key, event.output.nodes) }),
-        onError: failed("captured")
-      }
+        onError: failed("captured"),
+      },
     },
     unavailable: {
-      on: { "PAUSE_ON_DEFECTS.TOGGLE": toggleNow }
-    }
-  }
+      on: { "PAUSE_ON_DEFECTS.TOGGLE": toggleNow },
+    },
+  },
 })

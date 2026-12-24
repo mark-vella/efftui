@@ -1,5 +1,6 @@
-import { RGBA, rgbToHex } from "@opentui/core"
 import { Array, Number, Option, Order, Predicate, Record, Struct } from "effect"
+
+import { RGBA, rgbToHex } from "@opentui/core"
 
 import { contrast, luminance, luminanceContrast } from "./contrast.ts"
 import { HexColor } from "./palette.ts"
@@ -14,7 +15,7 @@ const textSlots = [
   "info",
   "success",
   "warning",
-  "error"
+  "error",
 ] as const satisfies ReadonlyArray<keyof Theme>
 
 const minimumContrast = 4.5
@@ -88,7 +89,10 @@ const shiftLightness = (color: HexColor, target: number, passes: (color: RGBA | 
   const [hue, saturation, lightness] = toHsl(color)
 
   return Array.findFirst(Array.range(1, lightnessSteps), (step) =>
-    Option.liftPredicate(fromHsl([hue, saturation, lightness + ((target - lightness) * step) / lightnessSteps]), passes)
+    Option.liftPredicate(
+      fromHsl([hue, saturation, lightness + ((target - lightness) * step) / lightnessSteps]),
+      passes,
+    ),
   ).pipe(Option.map((moved) => HexColor.make(rgbToHex(moved))))
 }
 
@@ -99,7 +103,7 @@ const black = HexColor.make("#000000")
 const worstContrastOn = (backgrounds: Array.NonEmptyReadonlyArray<HexColor>) => (color: HexColor) =>
   Array.min(
     Array.map(backgrounds, (background) => contrast(color, background)),
-    Order.Number
+    Order.Number,
   )
 
 /**
@@ -121,7 +125,7 @@ export const legible = (theme: Theme): Theme => {
 
     return shiftLightness(color, awayFromBackground, passes).pipe(
       Option.orElse(() => Option.liftPredicate(theme.text, passes)),
-      Option.getOrElse(() => Array.max([white, black], Order.mapInput(Order.Number, worstContrastOn(backgrounds))))
+      Option.getOrElse(() => Array.max([white, black], Order.mapInput(Order.Number, worstContrastOn(backgrounds)))),
     )
   }
 
@@ -131,7 +135,7 @@ export const legible = (theme: Theme): Theme => {
   const selection = nudge(theme.selection, minimumSelectionContrast, panels)
 
   const text = Record.map(Struct.pick(theme, textSlots), (color) =>
-    nudge(color, minimumContrast, [theme.background, theme.backgroundPanel, selection])
+    nudge(color, minimumContrast, [theme.background, theme.backgroundPanel, selection]),
   )
 
   const framedBorder = nudge(theme.border, minimumBorderContrast, panels)
@@ -139,7 +143,7 @@ export const legible = (theme: Theme): Theme => {
 
   const border = Option.getOrElse(
     shiftLightness(framedBorder, towardsBackground, Predicate.and(framed, apartFromFocused)),
-    () => framedBorder
+    () => framedBorder,
   )
 
   return { ...theme, selection, border, ...text }
@@ -149,6 +153,6 @@ export const legible = (theme: Theme): Theme => {
 export const illegiblePairCount = (theme: Theme) =>
   Number.sumAll(
     Array.map(textSlots, (slot) =>
-      Array.countBy(backgroundsOf(theme), (background) => contrast(theme[slot], background) < minimumContrast)
-    )
+      Array.countBy(backgroundsOf(theme), (background) => contrast(theme[slot], background) < minimumContrast),
+    ),
   )

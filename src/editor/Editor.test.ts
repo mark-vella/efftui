@@ -1,10 +1,11 @@
-import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, ConfigProvider, Effect, FileSystem, Layer, Path, Ref, Schedule, String } from "effect"
 
+import { BunServices } from "@effect/platform-bun"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+
 import { Editor } from "./Editor.ts"
 import { EditorFailed, NoEditor } from "./error.ts"
 
@@ -23,7 +24,7 @@ echo $(ps -o sid= -p $$) $(ps -o sid= -p $PPID) > "$(dirname "$0")/args"
 
 const editorScript = Effect.fnUntraced(function* ({
   name = "editor.sh",
-  contents = recordingEditor(0)
+  contents = recordingEditor(0),
 }: { readonly name?: string; readonly contents?: string } = {}) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -39,7 +40,7 @@ const editorScript = Effect.fnUntraced(function* ({
 const argsOnceWritten = (argsFile: string) =>
   FileSystem.FileSystem.use((fs) => fs.readFileString(argsFile)).pipe(
     Effect.filterOrFail(String.isNonEmpty),
-    Effect.retry({ schedule: Schedule.spaced("20 millis"), times: 100 })
+    Effect.retry({ schedule: Schedule.spaced("20 millis"), times: 100 }),
   )
 
 const argsWritten = (argsFile: string) =>
@@ -59,8 +60,8 @@ const handOverRecording = (argsFile: string, handOvers: Ref.Ref<ReadonlyArray<st
         yield* Ref.update(handOvers, Array.append(`args written before: ${before}, after: ${after}`))
 
         return result
-      })
-    })
+      }),
+    }),
   )
 
 type Setup = {
@@ -72,9 +73,9 @@ type Setup = {
 const withEditor = ({ editorCommand, environment = {}, terminal }: Setup) =>
   Effect.provide([
     Editor.layer.pipe(
-      Layer.provide([terminal, AppConfig.layerTest(editorCommand === undefined ? {} : { editor: editorCommand })])
+      Layer.provide([terminal, AppConfig.layerTest(editorCommand === undefined ? {} : { editor: editorCommand })]),
     ),
-    ConfigProvider.layer(ConfigProvider.fromUnknown(environment))
+    ConfigProvider.layer(ConfigProvider.fromUnknown(environment)),
   ])
 
 const open = Editor.use((editor) => editor.open(location))
@@ -93,8 +94,8 @@ describe("Editor", () => {
           withEditor({
             editorCommand: `${script} --goto {file}:{line}:{column}`,
             environment: { VISUAL: "/bin/false", EDITOR: "/bin/false" },
-            terminal: handOverRecording(argsFile, handOvers)
-          })
+            terminal: handOverRecording(argsFile, handOvers),
+          }),
         )
 
         const args = yield* argsOnceWritten(argsFile)
@@ -102,15 +103,15 @@ describe("Editor", () => {
         expect({ opened: program === script, args, handOvers: Ref.getUnsafe(handOvers) }).toEqual({
           opened: true,
           args: "--goto\n/srv/app/src/main.ts:12:3\n",
-          handOvers: []
+          handOvers: [],
         })
-      })
+      }),
   )
 
   for (const [variable, environment] of [
     ["$VISUAL", (script: string) => ({ VISUAL: script, EDITOR: "/bin/false" })],
     ["$EDITOR when $VISUAL is unset", (script: string) => ({ EDITOR: script })],
-    ["$EDITOR when $VISUAL is blank", (script: string) => ({ VISUAL: " ", EDITOR: script })]
+    ["$EDITOR when $VISUAL is blank", (script: string) => ({ VISUAL: " ", EDITOR: script })],
   ] as const) {
     it.live(`${variable} runs as <editor> +line file with the terminal handed over until it exits`, () =>
       Effect.gen(function* () {
@@ -118,22 +119,22 @@ describe("Editor", () => {
         const handOvers = Ref.makeUnsafe<ReadonlyArray<string>>([])
 
         yield* open.pipe(
-          withEditor({ environment: environment(script), terminal: handOverRecording(argsFile, handOvers) })
+          withEditor({ environment: environment(script), terminal: handOverRecording(argsFile, handOvers) }),
         )
 
         const args = yield* argsOnceWritten(argsFile)
 
         expect({ args, handOvers: Ref.getUnsafe(handOvers) }).toEqual({
           args: "+12\n/srv/app/src/main.ts\n",
-          handOvers: ["args written before: false, after: true"]
+          handOvers: ["args written before: false, after: true"],
         })
-      })
+      }),
     )
   }
 
   const handOversWhen = {
     "in the terminal": ["args written before: false, after: true"],
-    detached: []
+    detached: [],
   }
 
   for (const [name, flags, args, launch] of [
@@ -153,7 +154,7 @@ describe("Editor", () => {
     ["cursor", "", "-g\n/srv/app/src/main.ts:12:3\n", "detached"],
     ["zed", "", "/srv/app/src/main.ts:12:3\n", "detached"],
     ["subl", "", "/srv/app/src/main.ts:12:3\n", "detached"],
-    ["my-editor", "", "/srv/app/src/main.ts\n", "in the terminal"]
+    ["my-editor", "", "/srv/app/src/main.ts\n", "in the terminal"],
   ] as const) {
     it.live(`$EDITOR ${name}${flags} opens with the arguments ${JSON.stringify(args)}, ${launch}`, () =>
       Effect.gen(function* () {
@@ -163,16 +164,16 @@ describe("Editor", () => {
         const program = yield* open.pipe(
           withEditor({
             environment: { EDITOR: `${script}${flags}` },
-            terminal: handOverRecording(argsFile, recorded)
-          })
+            terminal: handOverRecording(argsFile, recorded),
+          }),
         )
 
         expect({ program, args: yield* argsOnceWritten(argsFile), handOvers: Ref.getUnsafe(recorded) }).toEqual({
           program: expect.stringMatching(new RegExp(`/${name}$`)),
           args,
-          handOvers: handOversWhen[launch]
+          handOvers: handOversWhen[launch],
         })
-      })
+      }),
     )
   }
 
@@ -187,7 +188,7 @@ describe("Editor", () => {
 
       expect(editorSession).toMatch(/^\d+$/)
       expect(editorSession).toBe(appSession)
-    })
+    }),
   )
 
   it.effect("with no editor command, $VISUAL or $EDITOR, opening fails with NoEditor", () =>
@@ -195,19 +196,19 @@ describe("Editor", () => {
       const error = yield* open.pipe(withEditor({ terminal: noTerminal }), Effect.flip)
 
       expect(error).toBeInstanceOf(NoEditor)
-    })
+    }),
   )
 
   it.live("an editor command that cannot start fails with EditorFailed naming the command", () =>
     Effect.gen(function* () {
       const error = yield* open.pipe(
         withEditor({ editorCommand: "/nonexistent/editor {file}", terminal: noTerminal }),
-        Effect.flip
+        Effect.flip,
       )
 
       expect(error).toBeInstanceOf(EditorFailed)
       expect(error.message).toStartWith("Editor failed: /nonexistent/editor /srv/app/src/main.ts: ")
-    })
+    }),
   )
 
   it.live("a terminal editor that exits unsuccessfully fails with EditorFailed and its exit code", () =>
@@ -217,8 +218,8 @@ describe("Editor", () => {
 
       expect(error).toBeInstanceOf(EditorFailed)
       expect(error.message).toEndWith(
-        " +12 /srv/app/src/main.ts: exited with code 3. Check that the editor command works outside efftui."
+        " +12 /srv/app/src/main.ts: exited with code 3. Check that the editor command works outside efftui.",
       )
-    })
+    }),
   )
 })

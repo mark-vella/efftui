@@ -13,16 +13,16 @@ const CalibrationRecord = Schema.Struct({
   attributes: Schema.ReadonlyMap(Schema.String, Schema.Any),
   status: Schema.Union([
     Schema.Struct({ _tag: Schema.tag("Open"), at: Schema.BigInt }),
-    Schema.Struct({ _tag: Schema.tag("Closed"), at: Schema.BigInt, until: Schema.BigInt })
+    Schema.Struct({ _tag: Schema.tag("Closed"), at: Schema.BigInt, until: Schema.BigInt }),
   ]),
   owner: Schema.Option(
     Schema.Struct({
       id: Schema.String,
       group: Schema.String,
       name: Schema.String,
-      owner: Schema.Option(Schema.Struct({ id: Schema.String, name: Schema.String }))
-    })
-  )
+      owner: Schema.Option(Schema.Struct({ id: Schema.String, name: Schema.String })),
+    }),
+  ),
 })
 
 const decodeCalibration = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.toCodecJson(CalibrationRecord)))
@@ -34,8 +34,8 @@ export const calibrationLines = (members: number): ReadonlyArray<string> =>
   Array.flatMap(Array.range(1, 10), (group) =>
     Array.flatMap(Array.range(1, members), (member) => [
       calibrationJson(group, member, `{"_tag":"Open","at":"${at(member)}"}`),
-      calibrationJson(group, member, `{"_tag":"Closed","at":"${at(member)}","until":"${at(member + 1)}"}`)
-    ])
+      calibrationJson(group, member, `{"_tag":"Closed","at":"${at(member)}","until":"${at(member + 1)}"}`),
+    ]),
   )
 
 type Entry = { readonly id: string; readonly members: ReadonlyArray<string>; readonly touched: number }
@@ -72,8 +72,8 @@ export const calibrationBody = (members: number) =>
       Array.map(
         Array.range(1, members),
         (member) =>
-          `["m-${group}-${member}",${calibrationJson(group, member, `{"_tag":"Closed","at":"${at(member)}","until":"${at(member + 1)}"}`)}]`
-      )
+          `["m-${group}-${member}",${calibrationJson(group, member, `{"_tag":"Closed","at":"${at(member)}","until":"${at(member + 1)}"}`)}]`,
+      ),
     ),
-    ","
+    ",",
   )}]`

@@ -12,7 +12,7 @@ import {
   Option,
   Result,
   Schema,
-  SchemaGetter
+  SchemaGetter,
 } from "effect"
 import { DevToolsSchema } from "effect/devtools"
 
@@ -83,9 +83,9 @@ const parentReference = Schema.toType(DevToolsSchema.ParentSpan).pipe(
     decode: SchemaGetter.transform((parent): DevToolsSchema.ParentSpan => parent),
     encode: SchemaGetter.transform(
       ({ spanId, traceId, sampled }: DevToolsSchema.ParentSpan): DevToolsSchema.ExternalSpan =>
-        SpanReference.ExternalSpan({ spanId, traceId, sampled })
-    )
-  })
+        SpanReference.ExternalSpan({ spanId, traceId, sampled }),
+    ),
+  }),
 )
 
 const linkedSpan = Schema.Struct({
@@ -96,22 +96,22 @@ const linkedSpan = Schema.Struct({
   sampled: Schema.Boolean,
   attributes: Schema.ReadonlyMap(Schema.String, Schema.Any),
   status: DevToolsSchema.SpanStatus,
-  parent: Schema.Option(parentReference)
+  parent: Schema.Option(parentReference),
 })
 
 export const SpanNodeSchema = Schema.Struct({
   spanId: Schema.String,
   source: Schema.Union([
     Schema.Struct({ _tag: Schema.tag("Reported"), span: linkedSpan }),
-    Schema.Struct({ _tag: Schema.tag("Placeholder"), parent: Schema.Union([linkedSpan, DevToolsSchema.ExternalSpan]) })
+    Schema.Struct({ _tag: Schema.tag("Placeholder"), parent: Schema.Union([linkedSpan, DevToolsSchema.ExternalSpan]) }),
   ]),
   reporter: Schema.Union([
     Schema.Struct({ _tag: Schema.tag("Connected"), client: ClientId }),
-    Schema.Struct({ _tag: Schema.tag("Departed"), client: ClientId, at: Schema.BigInt })
+    Schema.Struct({ _tag: Schema.tag("Departed"), client: ClientId, at: Schema.BigInt }),
   ]),
   children: Schema.Array(Schema.String),
   events: Schema.Array(DevToolsSchema.SpanEvent),
-  changesBelow: Schema.Int
+  changesBelow: Schema.Int,
 })
 
 export const SpanNodeEntry = Schema.Tuple([Schema.String, SpanNodeSchema])
@@ -121,7 +121,7 @@ export const SpanTreeSchema: Schema.Codec<SpanTree, unknown> = Schema.Struct({
   roots: Schema.Array(Schema.String),
   clears: Schema.Int,
   departures: Schema.HashMap(ClientId, Schema.BigInt),
-  evicted: Evictions
+  evicted: Evictions,
 })
 
 /** Restores snapshot parent links from the merged tree, including parents absent from a Changed response. */
@@ -130,7 +130,7 @@ export const restoreParents = (tree: SpanTree): SpanTree => {
 
   const reparent = (span: DevToolsSchema.Span): DevToolsSchema.Span => {
     const parent = Option.map(span.parent, (parentSpan) =>
-      Option.match(HashMap.get(tree.nodes, parentSpan.spanId), { onNone: () => parentSpan, onSome: snapshot })
+      Option.match(HashMap.get(tree.nodes, parentSpan.spanId), { onNone: () => parentSpan, onSome: snapshot }),
     )
 
     return Option.getOrUndefined(parent) === Option.getOrUndefined(span.parent) ? span : { ...span, parent }
@@ -147,7 +147,7 @@ export const restoreParents = (tree: SpanTree): SpanTree => {
 
     const restored = Match.valueTags(original, {
       ExternalSpan: (external) => external,
-      Span: reparent
+      Span: reparent,
     })
 
     visiting = HashSet.remove(visiting, node.spanId)
@@ -168,11 +168,11 @@ export const restoreParents = (tree: SpanTree): SpanTree => {
           const restored = Match.valueTags(parent, { Span: reparent, ExternalSpan: Function.identity })
 
           return restored === parent ? node.source : SpanSource.Placeholder({ parent: restored })
-        }
+        },
       })
 
       return source === node.source ? node : { ...node, source }
-    })
+    }),
   }
 }
 
@@ -183,13 +183,13 @@ export const empty: SpanTree = {
   roots: [],
   clears: 0,
   departures: HashMap.empty(),
-  evicted: noEvictions
+  evicted: noEvictions,
 }
 
 export const cleared = (tree: SpanTree): SpanTree => ({
   ...empty,
   clears: tree.clears + 1,
-  departures: tree.departures
+  departures: tree.departures,
 })
 
 export type SpanStatus = Data.TaggedEnum<{
@@ -215,12 +215,12 @@ export type VisibleSpan = {
 export const snapshotOf = (source: SpanSource): DevToolsSchema.ParentSpan =>
   SpanSource.$match(source, {
     Reported: ({ span }) => span,
-    Placeholder: ({ parent }) => parent
+    Placeholder: ({ parent }) => parent,
   })
 
 const parentOfSnapshot = Match.typeTags<DevToolsSchema.ParentSpan, Option.Option<DevToolsSchema.ParentSpan>>()({
   Span: (span) => span.parent,
-  ExternalSpan: () => Option.none()
+  ExternalSpan: () => Option.none(),
 })
 
 const parentOf = (source: SpanSource): Option.Option<DevToolsSchema.ParentSpan> => parentOfSnapshot(snapshotOf(source))
@@ -230,24 +230,24 @@ const parentIdOf = (source: SpanSource): Option.Option<string> =>
 
 const isSpanCopy = Match.typeTags<DevToolsSchema.ParentSpan, boolean>()({
   Span: () => true,
-  ExternalSpan: () => false
+  ExternalSpan: () => false,
 })
 
 const supersedes = (incoming: SpanSource, existing: SpanSource): boolean =>
   SpanSource.$match(incoming, {
     Reported: () => true,
-    Placeholder: ({ parent }) => isSpanCopy(parent) && SpanSource.$is("Placeholder")(existing)
+    Placeholder: ({ parent }) => isSpanCopy(parent) && SpanSource.$is("Placeholder")(existing),
   })
 
 const putNode = (tree: SpanTree, node: SpanNode): SpanTree => ({
   ...tree,
-  nodes: HashMap.set(tree.nodes, node.spanId, node)
+  nodes: HashMap.set(tree.nodes, node.spanId, node),
 })
 
 const withoutSubtree = (nodes: HashMap.HashMap<string, SpanNode>, spanId: string): HashMap.HashMap<string, SpanNode> =>
   Option.match(HashMap.get(nodes, spanId), {
     onNone: () => nodes,
-    onSome: (node) => Array.reduce(node.children, HashMap.remove(nodes, spanId), withoutSubtree)
+    onSome: (node) => Array.reduce(node.children, HashMap.remove(nodes, spanId), withoutSubtree),
   })
 
 const prependRoot = (tree: SpanTree, spanId: string): SpanTree => {
@@ -257,7 +257,7 @@ const prependRoot = (tree: SpanTree, spanId: string): SpanTree => {
     ...tree,
     nodes: Array.reduce(evicted, tree.nodes, withoutSubtree),
     roots: retained,
-    evicted: { ...tree.evicted, roots: tree.evicted.roots + evicted.length }
+    evicted: { ...tree.evicted, roots: tree.evicted.roots + evicted.length },
   }
 }
 
@@ -271,9 +271,9 @@ const addChild = (tree: SpanTree, parentId: string, childId: string): SpanTree =
       return {
         ...tree,
         nodes: Array.reduce(evicted, nodes, withoutSubtree),
-        evicted: { ...tree.evicted, children: tree.evicted.children + evicted.length }
+        evicted: { ...tree.evicted, children: tree.evicted.children + evicted.length },
       }
-    }
+    },
   })
 
 const renewAncestors = (tree: SpanTree, spanId: string, visited = HashSet.make(spanId)): SpanTree =>
@@ -288,10 +288,10 @@ const renewAncestors = (tree: SpanTree, spanId: string, visited = HashSet.make(s
             renewAncestors(
               putNode(tree, { ...parent, changesBelow: parent.changesBelow + 1 }),
               parentId,
-              HashSet.add(visited, parentId)
-            )
-        })
-    }
+              HashSet.add(visited, parentId),
+            ),
+        }),
+    },
   )
 
 const detach = (tree: SpanTree, spanId: string, parentId: Option.Option<string>): SpanTree =>
@@ -303,23 +303,23 @@ const detach = (tree: SpanTree, spanId: string, parentId: Option.Option<string>)
           ...tree,
           nodes: HashMap.modify(tree.nodes, attachedTo, (parent) => ({
             ...parent,
-            children: Array.filter(parent.children, (id) => id !== spanId)
-          }))
+            children: Array.filter(parent.children, (id) => id !== spanId),
+          })),
         },
-        attachedTo
-      )
+        attachedTo,
+      ),
   })
 
 const attach = (
   tree: SpanTree,
   spanId: string,
   parent: Option.Option<DevToolsSchema.ParentSpan>,
-  reporter: Reporter
+  reporter: Reporter,
 ): SpanTree =>
   Option.match(parent, {
     onNone: () => prependRoot(tree, spanId),
     onSome: (parentSpan) =>
-      addChild(record(tree, SpanSource.Placeholder({ parent: parentSpan }), reporter), parentSpan.spanId, spanId)
+      addChild(record(tree, SpanSource.Placeholder({ parent: parentSpan }), reporter), parentSpan.spanId, spanId),
   })
 
 const record = (tree: SpanTree, source: SpanSource, reporter: Reporter): SpanTree => {
@@ -331,7 +331,7 @@ const record = (tree: SpanTree, source: SpanSource, reporter: Reporter): SpanTre
         putNode(tree, { spanId, source, reporter, children: [], events: [], changesBelow: 0 }),
         spanId,
         parentOf(source),
-        reporter
+        reporter,
       ),
     onSome: (node) => {
       if (!supersedes(source, node.source)) {
@@ -344,12 +344,12 @@ const record = (tree: SpanTree, source: SpanSource, reporter: Reporter): SpanTre
       if (Equal.equals(previousParentId, parentIdOf(source))) {
         return Option.match(parentOf(source), {
           onNone: () => updated,
-          onSome: (parent) => record(updated, SpanSource.Placeholder({ parent }), reporter)
+          onSome: (parent) => record(updated, SpanSource.Placeholder({ parent }), reporter),
         })
       }
 
       return attach(detach(updated, spanId, previousParentId), spanId, parentOf(source), reporter)
-    }
+    },
   })
 }
 
@@ -362,21 +362,21 @@ const recordEvent = (tree: SpanTree, event: DevToolsSchema.SpanEvent): SpanTree 
 
       return {
         ...putNode(tree, { ...node, events: retained }),
-        evicted: { ...tree.evicted, events: tree.evicted.events + evicted.length }
+        evicted: { ...tree.evicted, events: tree.evicted.events + evicted.length },
       }
-    }
+    },
   })
 
 const reporterOf = (tree: SpanTree, client: ClientId): Reporter =>
   Option.match(HashMap.get(tree.departures, client), {
     onNone: () => Reporter.Connected({ client }),
-    onSome: (at) => Reporter.Departed({ client, at })
+    onSome: (at) => Reporter.Departed({ client, at }),
   })
 
 const ingestInto = (message: Telemetry, client: ClientId) =>
   Match.valueTags(message, {
     Span: (span) => (tree: SpanTree) => record(tree, SpanSource.Reported({ span }), reporterOf(tree, client)),
-    SpanEvent: (event) => (tree: SpanTree) => recordEvent(tree, event)
+    SpanEvent: (event) => (tree: SpanTree) => recordEvent(tree, event),
   })
 
 export const ingest = (tree: SpanTree, message: Telemetry, client: ClientId): SpanTree => {
@@ -388,7 +388,7 @@ export const ingest = (tree: SpanTree, message: Telemetry, client: ClientId): Sp
 const reportedRunningBy = (client: ClientId) => (node: SpanNode) =>
   Reporter.$match(node.reporter, {
     Connected: (connected) => connected.client === client && SpanStatus.$is("Running")(status(node)),
-    Departed: () => false
+    Departed: () => false,
   })
 
 export const departed = (tree: SpanTree, client: ClientId, at: bigint): SpanTree =>
@@ -398,7 +398,7 @@ export const departed = (tree: SpanTree, client: ClientId, at: bigint): SpanTree
         Array.filter(Array.fromIterable(HashMap.values(tree.nodes)), reportedRunningBy(client)),
         { ...tree, departures: HashMap.set(tree.departures, client, at) },
         (current, node) =>
-          renewAncestors(putNode(current, { ...node, reporter: Reporter.Departed({ client, at }) }), node.spanId)
+          renewAncestors(putNode(current, { ...node, reporter: Reporter.Departed({ client, at }) }), node.spanId),
       )
 
 export const find = (tree: SpanTree, spanId: string): Option.Option<SpanNode> => HashMap.get(tree.nodes, spanId)
@@ -408,7 +408,7 @@ export const nodes = (tree: SpanTree, spanIds: ReadonlyArray<string>): ReadonlyA
 
 const labelOfSnapshot = Match.typeTags<DevToolsSchema.ParentSpan, string>()({
   Span: (span) => span.name,
-  ExternalSpan: () => "External Span"
+  ExternalSpan: () => "External Span",
 })
 
 export const label = (node: SpanNode): string => labelOfSnapshot(snapshotOf(node.source))
@@ -418,12 +418,12 @@ export const parentId = (node: SpanNode): Option.Option<string> => parentIdOf(no
 const statusOfSpan = Match.typeTags<DevToolsSchema.SpanStatus, SpanStatus>()({
   Started: ({ startTime }) => SpanStatus.Running({ startTime }),
   Ended: ({ startTime, endTime, exit }) =>
-    SpanStatus.Ended({ startTime, duration: Duration.nanos(endTime - startTime), exit })
+    SpanStatus.Ended({ startTime, duration: Duration.nanos(endTime - startTime), exit }),
 })
 
 const statusOfSnapshot = Match.typeTags<DevToolsSchema.ParentSpan, SpanStatus>()({
   ExternalSpan: () => SpanStatus.External(),
-  Span: (span) => statusOfSpan(span.status)
+  Span: (span) => statusOfSpan(span.status),
 })
 
 const lastSeen = (reported: SpanStatus, reporter: Reporter): SpanStatus =>
@@ -435,7 +435,7 @@ export const status = (node: SpanNode): SpanStatus => lastSeen(statusOfSnapshot(
 
 const attributesOfSnapshot = Match.typeTags<DevToolsSchema.ParentSpan, ReadonlyMap<string, unknown>>()({
   Span: (span) => span.attributes,
-  ExternalSpan: () => new Map()
+  ExternalSpan: () => new Map(),
 })
 
 export const attributes = (node: SpanNode): ReadonlyMap<string, unknown> =>
@@ -452,12 +452,12 @@ const TraceLocation = Schema.TemplateLiteralParser([
   Schema.FiniteFromString,
   ":",
   Schema.FiniteFromString,
-  ")"
+  ")",
 ]).pipe(
   Schema.decodeTo(SourceLocation, {
     decode: SchemaGetter.transform(([, , path, , line, , column]) => ({ path, line, column })),
-    encode: SchemaGetter.forbiddenEncoding
-  })
+    encode: SchemaGetter.forbiddenEncoding,
+  }),
 )
 
 const decodeTraceLocation = Schema.decodeUnknownOption(TraceLocation)
@@ -469,7 +469,7 @@ export const sourceLocation = (node: SpanNode): Option.Option<SourceLocation> =>
 export const revealedLocation = (node: SpanNode): Result.Result<SourceLocation, string> =>
   Result.fromOption(
     sourceLocation(node),
-    () => `${label(node)} has no usable source location in its reported attributes`
+    () => `${label(node)} has no usable source location in its reported attributes`,
   )
 
 export const eventOffset = (node: SpanNode, event: DevToolsSchema.SpanEvent): Option.Option<Duration.Duration> =>
@@ -477,14 +477,14 @@ export const eventOffset = (node: SpanNode, event: DevToolsSchema.SpanEvent): Op
     External: () => Option.none(),
     Running: ({ startTime }) => Option.some(Duration.nanos(event.startTime - startTime)),
     LastSeen: ({ startTime }) => Option.some(Duration.nanos(event.startTime - startTime)),
-    Ended: ({ startTime }) => Option.some(Duration.nanos(event.startTime - startTime))
+    Ended: ({ startTime }) => Option.some(Duration.nanos(event.startTime - startTime)),
   })
 
 const visibleFrom = (
   tree: SpanTree,
   expanded: HashSet.HashSet<string>,
   spanIds: ReadonlyArray<string>,
-  depth: number
+  depth: number,
 ): ReadonlyArray<VisibleSpan> =>
   Array.flatMap(spanIds, (spanId) =>
     Option.match(find(tree, spanId), {
@@ -494,8 +494,8 @@ const visibleFrom = (
         const row: VisibleSpan = { node, depth, hasChildren: Array.isReadonlyArrayNonEmpty(node.children), isExpanded }
 
         return isExpanded ? [row, ...visibleFrom(tree, expanded, node.children, depth + 1)] : [row]
-      }
-    })
+      },
+    }),
   )
 
 /**
@@ -532,22 +532,22 @@ const countsOf = (counts: SpanCounts, node: SpanNode): SpanCounts =>
           ...counts,
           reported: counts.reported + 1,
           ended: counts.ended + 1,
-          failed: counts.failed + (Exit.isFailure(exit) ? 1 : 0)
-        })
-      })
+          failed: counts.failed + (Exit.isFailure(exit) ? 1 : 0),
+        }),
+      }),
   })
 
 export const spanCounts: (tree: SpanTree) => SpanCounts = Function.memoize((tree) =>
-  Array.reduce(Array.fromIterable(HashMap.values(tree.nodes)), noSpans(tree.roots.length), countsOf)
+  Array.reduce(Array.fromIterable(HashMap.values(tree.nodes)), noSpans(tree.roots.length), countsOf),
 )
 
 const subtreeNodes = (tree: SpanTree, node: SpanNode): ReadonlyArray<SpanNode> => [
   node,
-  ...Array.flatMap(nodes(tree, node.children), (child) => subtreeNodes(tree, child))
+  ...Array.flatMap(nodes(tree, node.children), (child) => subtreeNodes(tree, child)),
 ]
 
 const traceCountsIn = Function.memoize((tree: SpanTree) =>
-  Function.memoize((root: SpanNode) => Array.reduce(subtreeNodes(tree, root), noSpans(1), countsOf))
+  Function.memoize((root: SpanNode) => Array.reduce(subtreeNodes(tree, root), noSpans(1), countsOf)),
 )
 
 export const traceSpanCounts = (tree: SpanTree, rootId: string): SpanCounts =>

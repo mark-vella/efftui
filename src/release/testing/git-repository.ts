@@ -26,9 +26,9 @@ export const gitRepository = Effect.gen(function* () {
       .pipe(
         Effect.filterOrFail(
           (exitCode) => exitCode === ChildProcessSpawner.ExitCode(0),
-          (exitCode) => new Error(`git ${args.join(" ")} exited with ${exitCode}`)
+          (exitCode) => new Error(`git ${args.join(" ")} exited with ${exitCode}`),
         ),
-        Effect.orDie
+        Effect.orDie,
       )
 
   yield* git(root, ["init", "--quiet", "--initial-branch=main", directory])

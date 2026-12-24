@@ -1,5 +1,6 @@
-import { fileURLToPath } from "node:url"
 import { Effect, Predicate, Schema, Stream } from "effect"
+import { fileURLToPath } from "node:url"
+
 import { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
 
 export type InspectorRuntime = "node" | "bun"
@@ -8,7 +9,7 @@ export const debuggeeTestTimeout = 10_000
 
 const inspectFlags: Record<InspectorRuntime, ReadonlyArray<string>> = {
   node: ["node", "--inspect=127.0.0.1:0"],
-  bun: ["bun", "--inspect=127.0.0.1:0/efftui"]
+  bun: ["bun", "--inspect=127.0.0.1:0/efftui"],
 }
 
 const fixturePath = (fixture: string) => fileURLToPath(new URL(`./${fixture}`, import.meta.url))
@@ -25,15 +26,15 @@ const terminate = (debuggee: Bun.Subprocess) =>
 export const spawnInspectable = Effect.fnUntraced(function* (runtime: InspectorRuntime, fixture: string) {
   const child = yield* Effect.acquireRelease(
     Effect.sync(() =>
-      Bun.spawn([...inspectFlags[runtime], fixturePath(fixture)], { stdin: "pipe", stdout: "ignore", stderr: "pipe" })
+      Bun.spawn([...inspectFlags[runtime], fixturePath(fixture)], { stdin: "pipe", stdout: "ignore", stderr: "pipe" }),
     ),
-    terminate
+    terminate,
   )
 
   const announced = yield* Stream.fromReadableStream({
     evaluate: () => child.stderr,
     onError: (cause) => new Error("could not read the inspectable process output", { cause }),
-    releaseLockOnEnd: true
+    releaseLockOnEnd: true,
   }).pipe(
     Stream.decodeText,
     Stream.splitLines,
@@ -42,7 +43,7 @@ export const spawnInspectable = Effect.fnUntraced(function* (runtime: InspectorR
     Stream.runHead,
     Effect.flatMap(Effect.fromOption),
     Effect.timeout("5 seconds"),
-    Effect.orDie
+    Effect.orDie,
   )
 
   const url = yield* Schema.decodeEffect(InspectorUrl)(announced).pipe(Effect.orDie)

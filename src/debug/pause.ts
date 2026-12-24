@@ -3,6 +3,7 @@ import { Array, Option, Schema } from "effect"
 import { FiberRecord } from "@efftui/debugger/EffectDebugger.ts"
 import { Dialect } from "@efftui/debugger/InspectorClient.ts"
 import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
+
 import { Remedy } from "./problem.ts"
 import { SessionView } from "./session.ts"
 import type { Pause } from "./session.ts"
@@ -13,7 +14,7 @@ export const DefectCheck = Schema.TaggedUnion({
   Checking: {},
   Defect: { location: Schema.Option(SourceLocation) },
   NoDefect: {},
-  Failed: { problem: Schema.Option(Schema.String) }
+  Failed: { problem: Schema.Option(Schema.String) },
 })
 
 export type DefectCheck = typeof DefectCheck.Type
@@ -27,7 +28,7 @@ export const PauseNotice = Schema.TaggedUnion({
   Stopped: { reason: Schema.String, location: Schema.Option(SourceLocation), transpiled: Schema.Boolean },
   Unchecked: { reason: Schema.String, location: Schema.Option(SourceLocation), problem: Schema.Option(Schema.String) },
   Detaching: {},
-  Failed: { problem: Schema.Option(Schema.String), remedy: Remedy }
+  Failed: { problem: Schema.Option(Schema.String), remedy: Remedy },
 })
 
 export type PauseNotice = typeof PauseNotice.Type
@@ -44,10 +45,10 @@ const pausedNotice = (pause: Pause, dialect: Option.Option<Dialect>, check: Defe
       PauseNotice.cases.Stopped.make({
         reason: pause.reason,
         location: pause.location,
-        transpiled: transpiled(pause, dialect)
+        transpiled: transpiled(pause, dialect),
       }),
     Failed: ({ problem }) =>
-      PauseNotice.cases.Unchecked.make({ reason: pause.reason, location: pause.location, problem })
+      PauseNotice.cases.Unchecked.make({ reason: pause.reason, location: pause.location, problem }),
   })
 
 export const pauseNotice = (session: SessionView, check: DefectCheck): PauseNotice =>
@@ -57,10 +58,10 @@ export const pauseNotice = (session: SessionView, check: DefectCheck): PauseNoti
     Attached: ({ dialect, pause }) =>
       Option.match(pause, {
         onNone: (): PauseNotice => PauseNotice.cases.Running.make({ dialect }),
-        onSome: (paused) => pausedNotice(paused, dialect, check)
+        onSome: (paused) => pausedNotice(paused, dialect, check),
       }),
     Detaching: () => PauseNotice.cases.Detaching.make({}),
-    Failed: ({ problem, remedy }) => PauseNotice.cases.Failed.make({ problem, remedy })
+    Failed: ({ problem, remedy }) => PauseNotice.cases.Failed.make({ problem, remedy }),
   })
 
 export const isPaused = PauseNotice.isAnyOf(["Reading", "Defect", "Stopped", "Unchecked"])
@@ -71,7 +72,7 @@ export const CurrentFiber = Schema.TaggedUnion({
   Unread: {},
   Reading: {},
   Outside: {},
-  Current: { fiber: FiberRecord }
+  Current: { fiber: FiberRecord },
 })
 
 export type CurrentFiber = typeof CurrentFiber.Type
@@ -83,7 +84,7 @@ const fiberOf = (node: TreeNode) =>
     Span: () => Option.none(),
     ExternalSpan: () => Option.none(),
     Ignored: () => Option.none(),
-    PauseOnDefects: () => Option.none()
+    PauseOnDefects: () => Option.none(),
   })
 
 export const currentFiberIn = (roots: ReadonlyArray<TreeNode>): CurrentFiber =>
@@ -91,8 +92,8 @@ export const currentFiberIn = (roots: ReadonlyArray<TreeNode>): CurrentFiber =>
     Array.findFirst(Array.getSomes(Array.map(roots, fiberOf)), (fiber) => fiber.current),
     {
       onNone: () => CurrentFiber.cases.Outside.make({}),
-      onSome: (fiber) => CurrentFiber.cases.Current.make({ fiber })
-    }
+      onSome: (fiber) => CurrentFiber.cases.Current.make({ fiber }),
+    },
   )
 
 export const fiberName = (fiber: FiberRecord) => `Fiber#${fiber.id}`
@@ -104,5 +105,5 @@ export type DebugFacts = typeof DebugFacts.Type
 export const unknownFacts: DebugFacts = {
   notice: PauseNotice.cases.Detached.make({ agentEnded: Option.none() }),
   current: CurrentFiber.cases.Unread.make({}),
-  heldElsewhere: false
+  heldElsewhere: false,
 }

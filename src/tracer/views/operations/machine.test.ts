@@ -1,25 +1,26 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
 import { Effect, Layer } from "effect"
 
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
-import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
+import { spanStores } from "@efftui/testing/remote-session.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
 import * as Details from "@efftui/ui/details.ts"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+
 import { operationsMachine } from "./machine.ts"
 import type { OperationsContext } from "./machine.ts"
 import { operationsPane } from "./pane.ts"
-import { spanStores } from "@efftui/testing/remote-session.ts"
 
 const spans = [
   span({ spanId: "slow", name: "slow", status: succeededBetween("0", "9000000") }),
-  span({ spanId: "fast", traceId: "trace-2", name: "fast", status: succeededBetween("0", "1000000") })
+  span({ spanId: "fast", traceId: "trace-2", name: "fast", status: succeededBetween("0", "1000000") }),
 ]
 
 const showOperations = Effect.gen(function* () {
   yield* SpanStore.use((store) =>
-    Effect.forEach(spans, (message) => store.ingest(reported(message)), { discard: true })
+    Effect.forEach(spans, (message) => store.ingest(reported(message)), { discard: true }),
   )
 
   const actor = yield* createEffectActor(operationsMachine)
@@ -42,8 +43,8 @@ type OperationsActor = Effect.Success<typeof showOperations>
 const longestArrives = Effect.fnUntraced(function* (actor: OperationsActor) {
   yield* SpanStore.use((store) =>
     store.ingest(
-      reported(span({ spanId: "aaa", traceId: "trace-3", name: "aaa", status: succeededBetween("0", "20000000") }))
-    )
+      reported(span({ spanId: "aaa", traceId: "trace-3", name: "aaa", status: succeededBetween("0", "20000000") })),
+    ),
   )
   yield* waitFor(actor, (snapshot) => operationsPane(snapshot.context).window.total === 3, { timeout: "3 seconds" })
 })
@@ -72,43 +73,43 @@ const scrollCases = [
     subject: "changes",
     selectFast: false,
     apply: nextOperation,
-    shows: { selected: Details.title("fast"), cursor: 1 }
+    shows: { selected: Details.title("fast"), cursor: 1 },
   },
   {
     change: "an operation arrives at the top while the top row is selected",
     subject: "changes",
     selectFast: false,
     apply: longestArrives,
-    shows: { selected: Details.title("aaa"), cursor: 0 }
+    shows: { selected: Details.title("aaa"), cursor: 0 },
   },
   {
     change: "an operation arrives above the selected one",
     subject: "stays",
     selectFast: true,
     apply: longestArrives,
-    shows: { selected: Details.title("fast"), cursor: 2 }
+    shows: { selected: Details.title("fast"), cursor: 2 },
   },
   {
     change: "an operation takes the top row while the pane is hidden",
     subject: "changes",
     selectFast: false,
     apply: longestArrivesWhileHidden,
-    shows: { selected: Details.title("aaa"), cursor: 0 }
+    shows: { selected: Details.title("aaa"), cursor: 0 },
   },
   {
     change: "an operation arrives above the selected one while the pane is hidden",
     subject: "stays",
     selectFast: true,
     apply: longestArrivesWhileHidden,
-    shows: { selected: Details.title("fast"), cursor: 2 }
+    shows: { selected: Details.title("fast"), cursor: 2 },
   },
   {
     change: "reversing the order moves the selected operation's row",
     subject: "stays",
     selectFast: true,
     apply: reversed,
-    shows: { selected: Details.title("fast"), cursor: 0 }
-  }
+    shows: { selected: Details.title("fast"), cursor: 0 },
+  },
 ]
 
 for (const { where, layer } of spanStores) {
@@ -134,9 +135,9 @@ for (const { where, layer } of spanStores) {
 
               expect(selectedFacts(actor.getSnapshot().context)).toEqual({
                 ...shows,
-                detailsTop: subject === "changes" ? 0 : 2
+                detailsTop: subject === "changes" ? 0 : 2,
               })
-            })
+            }),
         )
       }
     })

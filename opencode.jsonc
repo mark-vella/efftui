@@ -2,13 +2,9 @@
   "mcp": {
     "traits": {
       "type": "local",
-      "command": [
-        "bun",
-        "x",
-        "traits"
-      ],
+      "command": ["bun", "x", "traits"],
       "environment": {},
-      "enabled": true
-    }
-  }
+      "enabled": true,
+    },
+  },
 }

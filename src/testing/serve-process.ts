@@ -13,7 +13,7 @@ import {
   Schedule,
   Schema,
   Stream,
-  String
+  String,
 } from "effect"
 import { FetchHttpClient, HttpClientRequest } from "effect/http"
 import { HttpApiClient, HttpApiMiddleware } from "effect/http-api"
@@ -52,7 +52,7 @@ const collected = (output: Stream.Stream<Uint8Array, unknown>) =>
     Stream.decodeText(),
     Stream.mkString,
     Effect.orElseSucceed(() => ""),
-    Effect.forkScoped
+    Effect.forkScoped,
   )
 
 /**
@@ -62,13 +62,13 @@ const collected = (output: Stream.Stream<Uint8Array, unknown>) =>
 export const startServe = Effect.fnUntraced(function* (
   environment: Record<string, string>,
   args: ReadonlyArray<string>,
-  efftui: ReadonlyArray<string> = efftuiFromSource
+  efftui: ReadonlyArray<string> = efftuiFromSource,
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const [command = process.execPath, ...prefix] = efftui
 
   const handle = yield* spawner.spawn(
-    ChildProcess.make(command, [...prefix, "serve", ...args], { env: environment, extendEnv: false, stdin: "ignore" })
+    ChildProcess.make(command, [...prefix, "serve", ...args], { env: environment, extendEnv: false, stdin: "ignore" }),
   )
 
   const stdout = yield* collected(handle.stdout)
@@ -89,7 +89,7 @@ export const awaitRecord = Effect.fnUntraced(function* (home: string, port: numb
       Effect.flatMap(decodeRecord),
       Effect.retry(Schedule.spaced(Duration.millis(25))),
       Effect.timeout(Duration.seconds(10)),
-      Effect.orDie
+      Effect.orDie,
     )
 })
 
@@ -98,10 +98,10 @@ export const clientOf = (record: SessionRecord) =>
   HttpApiClient.make(Api, { baseUrl: record.apiUrl }).pipe(
     Effect.provide([
       HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
-        next(HttpClientRequest.basicAuth(request, Username, Redacted.value(record.password)))
+        next(HttpClientRequest.basicAuth(request, Username, Redacted.value(record.password))),
       ),
-      FetchHttpClient.layer
-    ])
+      FetchHttpClient.layer,
+    ]),
   )
 
 /**
@@ -115,8 +115,8 @@ export const startStockClient = Effect.fnUntraced(function* (port: number) {
     ChildProcess.make(process.execPath, [stockClientProgram, `ws://localhost:${port}`], {
       stdin: "pipe",
       stdout: "ignore",
-      stderr: "ignore"
-    })
+      stderr: "ignore",
+    }),
   )
 })
 
@@ -126,7 +126,7 @@ export const eventually = <A, E, R>(effect: Effect.Effect<Option.Option<A>, E, R
     Effect.repeat({ schedule: Schedule.spaced(Duration.millis(50)), until: Option.isSome }),
     Effect.flatMap(Effect.fromOption),
     Effect.timeout(within),
-    Effect.orDie
+    Effect.orDie,
   )
 
 /** The info of the session `record` describes, once its DevTools listener is listening, waiting up to 10 s. */
@@ -168,11 +168,11 @@ export const listeningPorts = (pid: number) =>
   Match.value(process.platform).pipe(
     Match.when("linux", () => ssListening(pid)),
     Match.when("darwin", () =>
-      lsofNames(["-a", "-p", `${pid}`, "-iTCP", "-sTCP:LISTEN"]).pipe(Effect.map((names) => names.map(portOf)))
+      lsofNames(["-a", "-p", `${pid}`, "-iTCP", "-sTCP:LISTEN"]).pipe(Effect.map((names) => names.map(portOf))),
     ),
     Match.orElse(unsupported("listeningPorts")),
     // oxlint-disable-next-line unicorn/no-array-sort -- this is Effect's Array.sort, which returns a new array
-    Effect.map(Array.sort(Order.Number))
+    Effect.map(Array.sort(Order.Number)),
   )
 
 /**
@@ -183,7 +183,7 @@ export const openFiles = (pid: number) =>
   Match.value(process.platform).pipe(
     Match.when("linux", () => procFiles(pid)),
     Match.when("darwin", () => lsofNames(["-p", `${pid}`])),
-    Match.orElse(unsupported("openFiles"))
+    Match.orElse(unsupported("openFiles")),
   )
 
 /** The files directly inside `directory`, by name, or none when it does not exist. */

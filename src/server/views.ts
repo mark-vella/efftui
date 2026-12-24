@@ -6,10 +6,11 @@ import { MetricsFrame } from "@efftui/metrics/frame.ts"
 import { SeriesHistory } from "@efftui/metrics/history.ts"
 import { MetricView } from "@efftui/metrics/metric-view.ts"
 import type { PolledMetrics, PollingStatus } from "@efftui/metrics/polling.ts"
+
 import type { ClientsPage, MetricsView, PollingView, SessionInfo } from "./Api.ts"
+import type { SessionEndpoint } from "./SessionEndpoint.ts"
 import { encodedSize, fit, ResponseByteBudget } from "./budget.ts"
 import { ingestStatusOf } from "./ingest.ts"
-import type { SessionEndpoint } from "./SessionEndpoint.ts"
 
 export const DefaultSeriesLimit = 100
 
@@ -27,7 +28,7 @@ export const sessionInfo = (endpoint: SessionEndpoint["Service"], status: Server
   apiUrl: endpoint.apiUrl,
   devtoolsUrl: endpoint.devtoolsUrl,
   cwd: endpoint.cwd,
-  ingestStatus: ingestStatusOf(status)
+  ingestStatus: ingestStatusOf(status),
 })
 
 export const clientsPage = ({ clients, active }: ClientsView): ClientsPage => {
@@ -35,7 +36,7 @@ export const clientsPage = ({ clients, active }: ClientsView): ClientsPage => {
     Array.map(clients, (client) => ({ value: client, clipped: 0 })),
     clients.length,
     ResponseByteBudget,
-    clientSize
+    clientSize,
   )
 
   return { clients: fitted.items, active, meta: fitted.meta }
@@ -43,7 +44,7 @@ export const clientsPage = ({ clients, active }: ClientsView): ClientsPage => {
 
 export const pollingView = (status: PollingStatus, interval: Duration.Duration): PollingView => ({
   status,
-  intervalMillis: Duration.toMillis(interval)
+  intervalMillis: Duration.toMillis(interval),
 })
 
 /** The frame with at most `limit` series, and their history, within `budget` bytes. */
@@ -52,7 +53,7 @@ export const metricsView = ({ status, frame }: PolledMetrics, limit: number, bud
     Empty: (empty): MetricsView => ({
       status,
       frame: empty,
-      meta: fit([], limit, budget, viewSize).meta
+      meta: fit([], limit, budget, viewSize).meta,
     }),
     Observed: (observed): MetricsView => {
       const sizeOf = (view: MetricView) =>
@@ -62,7 +63,7 @@ export const metricsView = ({ status, frame }: PolledMetrics, limit: number, bud
         Array.map(observed.views, (view) => ({ value: view, clipped: 0 })),
         limit,
         budget,
-        sizeOf
+        sizeOf,
       )
 
       const keys = Array.map(fitted.items, (view) => view.key)
@@ -75,9 +76,9 @@ export const metricsView = ({ status, frame }: PolledMetrics, limit: number, bud
           sampleId: observed.sampleId,
           polledAt: observed.polledAt,
           views: fitted.items,
-          history: Record.filter(observed.history, (_, key) => Array.contains(keys, key))
+          history: Record.filter(observed.history, (_, key) => Array.contains(keys, key)),
         }),
-        meta: fitted.meta
+        meta: fitted.meta,
       }
-    }
+    },
   })

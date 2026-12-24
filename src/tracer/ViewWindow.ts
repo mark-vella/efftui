@@ -17,7 +17,7 @@ const TimeWindow = Brand.make<TimeWindow>((range) => range.end > range.start)
 
 /** Accepts a window only when its `end` is after its `start`. */
 export const TimeWindowSchema = Schema.Struct({ start: Schema.BigInt, end: Schema.BigInt }).pipe(
-  Schema.fromBrand("TimeWindow", TimeWindow)
+  Schema.fromBrand("TimeWindow", TimeWindow),
 )
 
 export const maxFactor = 1_000_000

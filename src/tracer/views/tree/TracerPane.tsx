@@ -1,15 +1,15 @@
 import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
-
 import type { Pane } from "@efftui/app/machine.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
 import { durationText, outcomeOf } from "@efftui/tracer/span-text.ts"
 import type { Expansion, Outcome } from "@efftui/tracer/span-text.ts"
+import { SafeText } from "@efftui/ui/SafeText.tsx"
+import { SplitPane } from "@efftui/ui/SplitPane.tsx"
 import { padEndToCells } from "@efftui/ui/display-text.ts"
 import { inside } from "@efftui/ui/layout-budget.ts"
 import { overflowHint } from "@efftui/ui/overflow.ts"
-import { SafeText } from "@efftui/ui/SafeText.tsx"
-import { SplitPane } from "@efftui/ui/SplitPane.tsx"
 import { useTheme } from "@efftui/ui/use-theme.ts"
+
 import { spanCountsAtom, tracer, tracerPaneAtom } from "./atoms.ts"
 import { summaryLine } from "./rows.ts"
 import type { TracerRow } from "./rows.ts"
@@ -21,7 +21,7 @@ const outcomeText: Record<Outcome, string> = {
   lastSeen: "LAST SEEN",
   succeeded: "OK",
   failed: "FAILED",
-  external: "EXTERNAL"
+  external: "EXTERNAL",
 }
 
 const outcomeColor = (theme: Theme, outcome: Outcome) =>
@@ -30,7 +30,7 @@ const outcomeColor = (theme: Theme, outcome: Outcome) =>
     lastSeen: theme.warning,
     succeeded: theme.success,
     failed: theme.error,
-    external: theme.textMuted
+    external: theme.textMuted,
   })[outcome]
 
 const DURATION_CELLS = 12
@@ -40,7 +40,7 @@ const OUTCOME_CELLS = 9
 const Row = ({
   row,
   now,
-  underCursor
+  underCursor,
 }: {
   readonly row: TracerRow
   readonly now: bigint

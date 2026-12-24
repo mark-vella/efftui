@@ -1,5 +1,4 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, Deferred, Duration, Effect, Layer, Option, Ref } from "effect"
 
 import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
@@ -9,8 +8,6 @@ import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { DebuggeeState, FiberNotFound, InstrumentationFailed, RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
 import type { FiberId, Variable } from "@efftui/debugger/EffectDebugger.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
-import { contrast } from "@efftui/theme/contrast.ts"
-import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 import {
   frameShowing,
   letTimePass,
@@ -19,7 +16,7 @@ import {
   press,
   pressEach,
   pressLeader,
-  startSession
+  startSession,
 } from "@efftui/testing/app-session.ts"
 import type { Key } from "@efftui/testing/app-session.ts"
 import {
@@ -27,10 +24,13 @@ import {
   checkoutSession,
   attachableTo,
   gatewayValue,
-  heldByAgent
+  heldByAgent,
 } from "@efftui/testing/debug-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
 import { attachArmed, awaitPausedSession, showFocused } from "@efftui/testing/populated-app.ts"
+import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
+import { contrast } from "@efftui/theme/contrast.ts"
+import type { TestRendererSetup } from "@opentui/core/testing"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(20)))
 
@@ -43,17 +43,17 @@ const titleOf = (setup: TestRendererSetup, prefix: string) =>
     Option.map(
       Array.findFirst(
         Array.flatMap(setup.captureCharFrame().split("\n"), (row) => row.split("┐┌")),
-        (part) => part.replace(/^┌/, "").startsWith(`─ ${prefix}`)
+        (part) => part.replace(/^┌/, "").startsWith(`─ ${prefix}`),
       ),
-      (part) => part.replace(/^┌/, "").slice(2).split(" ─")[0] ?? ""
+      (part) => part.replace(/^┌/, "").slice(2).split(" ─")[0] ?? "",
     ),
-    () => "no such pane"
+    () => "no such pane",
   )
 
 const openPaused = async (
   surface: SurfaceId,
   size: { readonly width: number; readonly height: number },
-  base: AppLayer = appLayerOn(0)
+  base: AppLayer = appLayerOn(0),
 ) => {
   const setup = await startSession(attachableTo(checkoutSession, { base }), size)
 
@@ -68,14 +68,14 @@ const openPaused = async (
 const inOrder = async <A, B>(items: ReadonlyArray<A>, f: (item: A) => Promise<B>): Promise<ReadonlyArray<B>> =>
   Array.match(items, {
     onEmpty: async () => [],
-    onNonEmpty: async ([first, ...rest]) => [await f(first), ...(await inOrder(rest, f))]
+    onNonEmpty: async ([first, ...rest]) => [await f(first), ...(await inOrder(rest, f))],
   })
 
 const panes = [
   { surface: "context", main: "Effect Context · paused fiber", details: "Selected service" },
   { surface: "span-stack", main: "Span Stack · paused fiber", details: "Selected frame" },
   { surface: "fibers", main: "Fibers · 4 tracked", details: "Selected fiber" },
-  { surface: "breakpoints", main: "Breakpoints", details: "Selected value" }
+  { surface: "breakpoints", main: "Breakpoints", details: "Selected value" },
 ] as const
 
 describe("the debug sections over a program paused on a defect", () => {
@@ -87,9 +87,9 @@ describe("the debug sections over a program paused on a defect", () => {
       expect([titleOf(setup, main.split(" ")[0] ?? ""), rowsOf(setup, main)[0], titleOf(setup, "Selected")]).toEqual([
         main,
         "Paused on a defect raised at payment.ts:84:12. Resume with ctrl+x d p.",
-        details
+        details,
       ])
-    }
+    },
   )
 
   test("Context shows the selected service's key, current fiber and its whole multi-line value, wrapped", async () => {
@@ -104,7 +104,7 @@ describe("the debug sections over a program paused on a defect", () => {
       "Props  not loaded",
       "Fiber  Fiber#14 (current)",
       "Services have no source location.",
-      ""
+      "",
     ])
     expect(details.slice(8, 15)).toEqual([
       "Value",
@@ -113,7 +113,7 @@ describe("the debug sections over a program paused on a defect", () => {
       "  timeout: 5000,",
       "  retryPolicy: { attempts: 3, backoff: 'exponential',",
       " jitter: true, limit: 'a long limit that runs on' }",
-      "}"
+      "}",
     ])
   })
 
@@ -131,13 +131,13 @@ describe("the debug sections over a program paused on a defect", () => {
       "Attrs  1 · http.status_code",
       "Frame  1 of 3",
       "Fiber  Fiber#14 (current)",
-      ""
+      "",
     ])
     expect(rowsOf(setup, "Span Stack · paused fiber").slice(3, 7)).toEqual([
       "",
       "▸ Http.awaitResponse  http.ts:212:9",
       "  Payment.authorize",
-      "  external span  b7ad6b7169203331"
+      "  external span  b7ad6b7169203331",
     ])
   })
 
@@ -155,7 +155,7 @@ describe("the debug sections over a program paused on a defect", () => {
       expect.stringMatching(/^Seen at {2}\S/),
       "Interruptible, and no interruption requested.",
       "Seen for is wall-clock time since the debugger first",
-      "saw the fiber run, pauses included."
+      "saw the fiber run, pauses included.",
     ])
   })
 
@@ -174,7 +174,7 @@ describe("the debug sections over a program paused on a defect", () => {
       "Pause on  defects on",
       "",
       "Value",
-      "PaymentDeclined: insufficient funds"
+      "PaymentDeclined: insufficient funds",
     ])
   })
 })
@@ -191,13 +191,13 @@ describe("the debug details region", () => {
     await pressEach(setup, ["j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "k", "k", "k", "k"])
     await pressEach(
       setup,
-      Array.makeBy(20, (): Key => "k")
+      Array.makeBy(20, (): Key => "k"),
     )
     await press(setup, "y")
 
     expect([copiedId, noticeRow(setup)]).toEqual([
       " Copied the span ID: 4bf92f3577b34da6",
-      " Copied the span name: Http.awaitResponse"
+      " Copied the span name: Http.awaitResponse",
     ])
     expect(rowsOf(setup, "Span Stack · paused fiber")[4]).toBe("▸ Http.awaitResponse  http.ts:212:9")
   })
@@ -208,7 +208,7 @@ describe("the debug details region", () => {
     const setup = await openPaused(
       "context",
       { width: 160, height: 40 },
-      appLayerOn(0, Terminal.layerRecording(copies))
+      appLayerOn(0, Terminal.layerRecording(copies)),
     )
 
     await pressEach(setup, ["TAB", ...Array.makeBy(10, (): Key => "j")])
@@ -229,8 +229,8 @@ describe("the debug details region", () => {
 const remapped = appLayerWith(
   AppConfig.layerTest({
     server: { port: 0 },
-    keybinds: { fiber_interrupt: "d", tree_toggle: "space", debug_pause_resume: "<leader>r" }
-  })
+    keybinds: { fiber_interrupt: "d", tree_toggle: "space", debug_pause_resume: "<leader>r" },
+  }),
 )
 
 describe("remapped debug keys", () => {
@@ -240,7 +240,7 @@ describe("remapped debug keys", () => {
     const session = {
       ...checkoutSession,
       interruptFiber: (id: FiberId) =>
-        Ref.update(interrupted, Array.append(id)).pipe(Effect.andThen(Effect.fail(new FiberNotFound({ fiberId: id }))))
+        Ref.update(interrupted, Array.append(id)).pipe(Effect.andThen(Effect.fail(new FiberNotFound({ fiberId: id })))),
     }
 
     const setup = await startSession(attachableTo(session, { base: remapped }), { width: 160, height: 40 })
@@ -257,7 +257,7 @@ describe("remapped debug keys", () => {
     await press(setup, "d")
     await frameShowing(
       setup,
-      "fiber #14 is not tracked; check the current fiber list before choosing a fiber to interrupt"
+      "fiber #14 is not tracked; check the current fiber list before choosing a fiber to interrupt",
     )
 
     expect([notice, ...actions, Ref.getUnsafe(interrupted).map(Number)]).toEqual([
@@ -266,7 +266,7 @@ describe("remapped debug keys", () => {
       "Interrupt · d",
       "Open source · o",
       "Expand · space",
-      [14]
+      [14],
     ])
   })
 })
@@ -274,7 +274,7 @@ describe("remapped debug keys", () => {
 describe("the debug sections at narrow sizes", () => {
   test.each([
     { width: 80, height: 24 },
-    { width: 120, height: 35 }
+    { width: 120, height: 35 },
   ])("at $width x $height every section keeps its notice whole, its rows and its overflow hint", async (size) => {
     const setup = await openPaused("context", size)
 
@@ -289,8 +289,8 @@ describe("the debug sections at narrow sizes", () => {
         rows[0],
         Option.getOrElse(
           Array.findFirst(rows, (row) => row.startsWith("rows ")),
-          () => "no hint"
-        )
+          () => "no hint",
+        ),
       ]
     })
 
@@ -298,7 +298,7 @@ describe("the debug sections at narrow sizes", () => {
       ["Paused on a defect raised at payment.ts:84:12. Resume with ctrl+x d p.", "rows 1–2 of 2 · selected 1"],
       ["Paused on a defect raised at payment.ts:84:12. Resume with ctrl+x d p.", "rows 1–3 of 3 · selected 1"],
       ["Paused on a defect raised at payment.ts:84:12. Resume with ctrl+x d p.", "rows 1–4 of 4 · selected 2"],
-      ["Paused on a defect raised at payment.ts:84:12. Resume with ctrl+x d p.", "rows 1–2 of 2 · selected 1"]
+      ["Paused on a defect raised at payment.ts:84:12. Resume with ctrl+x d p.", "rows 1–2 of 2 · selected 1"],
     ])
   })
 })
@@ -308,7 +308,7 @@ const themed = (theme: BuiltInThemeId) => appLayerWith(AppConfig.layerTest({ the
 const illegibleText = (setup: TestRendererSetup) =>
   Array.filter(
     setup.captureSpans().lines.flatMap((line) => line.spans),
-    (drawn) => /[\p{L}\p{N}]/u.test(drawn.text) && contrast(drawn.fg, drawn.bg) < 4.5
+    (drawn) => /[\p{L}\p{N}]/u.test(drawn.text) && contrast(drawn.fg, drawn.bg) < 4.5,
   ).map((drawn) => `${JSON.stringify(drawn.text)}: ${contrast(drawn.fg, drawn.bg).toFixed(2)}`)
 
 describe("the debug sections in contrasting themes", () => {
@@ -317,7 +317,7 @@ describe("the debug sections in contrasting themes", () => {
     async (theme) => {
       const setup = await startSession(attachableTo(checkoutSession, { base: themed(theme) }), {
         width: 160,
-        height: 40
+        height: 40,
       })
 
       await attachArmed(setup)
@@ -339,7 +339,7 @@ describe("the debug sections in contrasting themes", () => {
       })
 
       expect(Array.flatten(illegible)).toEqual([])
-    }
+    },
   )
 })
 
@@ -352,10 +352,12 @@ describe("the Fibers cursor", () => {
       ...checkoutSession,
       fibers: Ref.getAndUpdate(captures, (count) => count + 1).pipe(
         Effect.map((count) =>
-          count === 0 ? checkoutFibers : Array.getSomes(Array.map([fourth, third, second, first], Option.fromNullishOr))
-        )
+          count === 0
+            ? checkoutFibers
+            : Array.getSomes(Array.map([fourth, third, second, first], Option.fromNullishOr)),
+        ),
       ),
-      interruptFiber: (fiberId: FiberId) => Effect.fail(new FiberNotFound({ fiberId }))
+      interruptFiber: (fiberId: FiberId) => Effect.fail(new FiberNotFound({ fiberId })),
     }
 
     const setup = await startSession(attachableTo(session), { width: 160, height: 40 })
@@ -366,7 +368,7 @@ describe("the Fibers cursor", () => {
     await press(setup, "x")
     await frameShowing(
       setup,
-      "fiber #14 is not tracked; check the current fiber list before choosing a fiber to interrupt"
+      "fiber #14 is not tracked; check the current fiber list before choosing a fiber to interrupt",
     )
     await frameShowing(setup, "selected 3")
 
@@ -386,26 +388,26 @@ const longPauses = [
       ...checkoutSession,
       takePauseReveal: Effect.map(checkoutSession.takePauseReveal, (reveal) => ({
         ...reveal,
-        location: Option.some({ path: longPath, line: 123, column: 45 })
-      }))
+        location: Option.some({ path: longPath, line: 123, column: 45 }),
+      })),
     },
     state: DebuggeeState.Paused({ reason: "other", location: Option.none() }),
     notice: "Paused on a defect. Resume with ctrl+x d p.",
-    location: `${longPath}:123:45`
+    location: `${longPath}:123:45`,
   },
   {
     pause: "a long reason",
     session: { ...checkoutSession, takePauseReveal: Effect.succeed({ location: Option.none(), values: [] }) },
     state: DebuggeeState.Paused({ reason: longReason, location: Option.some({ path: longPath, line: 7, column: 3 }) }),
     notice: "Paused. Resume with ctrl+x d p.",
-    location: `${longPath}:7:3`
-  }
+    location: `${longPath}:7:3`,
+  },
 ] as const
 
 const sizes = [
   { width: 160, height: 40 },
   { width: 120, height: 35 },
-  { width: 80, height: 24 }
+  { width: 80, height: 24 },
 ] as const
 
 describe("the debug notice over a long file name and pause reason", () => {
@@ -428,15 +430,15 @@ describe("the debug notice over a long file name and pause reason", () => {
       await press(setup, "y")
 
       expect([shown, ...Ref.getUnsafe(copies)]).toEqual([notice, location])
-    }
+    },
   )
 })
 
 const revealFails = {
   ...checkoutSession,
   takePauseReveal: Effect.fail(
-    new InstrumentationFailed({ operation: "takePauseReveal", detail: "injected evaluate rejection" })
-  )
+    new InstrumentationFailed({ operation: "takePauseReveal", detail: "injected evaluate rejection" }),
+  ),
 }
 
 const readFailure = "the Effect instrumentation failed in takePauseReveal: injected evaluate rejection"
@@ -459,9 +461,9 @@ describe("a pause whose defect read fails", () => {
       })
 
       expect(shown).toEqual(
-        Array.makeBy(3, () => ["Paused (other); defect check failed. Resume with ctrl+x d p.", true])
+        Array.makeBy(3, () => ["Paused (other); defect check failed. Resume with ctrl+x d p.", true]),
       )
-    }
+    },
   )
 })
 
@@ -471,13 +473,13 @@ const withAttributes = (attributes: ReadonlyArray<Variable>, current: number) =>
   Array.map(checkoutFibers, (fiber) => ({
     ...fiber,
     current: fiber.id === current,
-    attributes: fiber.id === 14 ? attributes : fiber.attributes
+    attributes: fiber.id === 14 ? attributes : fiber.attributes,
   }))
 
 describe("the Fibers details over a recapture while Fibers is hidden", () => {
   test.each([
     { change: "reorders", later: ["beta", "alpha"], copied: ["VALUE-alpha", "VALUE-alpha"] },
-    { change: "replaces", later: ["gamma", "beta"], copied: ["VALUE-alpha", "gamma"] }
+    { change: "replaces", later: ["gamma", "beta"], copied: ["VALUE-alpha", "gamma"] },
   ])("keep their line only on the same variable when a recapture $change it", async ({ later, copied }) => {
     const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
     const captures = Ref.makeUnsafe(0)
@@ -489,10 +491,10 @@ describe("the Fibers details over a recapture while Fibers is hidden", () => {
         Effect.map((count) =>
           count === 0
             ? withAttributes([attribute("alpha"), attribute("beta")], 14)
-            : withAttributes(Array.map(later, attribute), 15)
-        )
+            : withAttributes(Array.map(later, attribute), 15),
+        ),
       ),
-      interruptFiber: () => Deferred.await(interrupted)
+      interruptFiber: () => Deferred.await(interrupted),
     }
 
     const base = appLayerOn(0, Terminal.layerRecording(copies))
@@ -524,7 +526,7 @@ const holderLine = /^agent:claude holds the debugger \(last seen \d+s ago\)$/
 describe("a debugger an agent holds", () => {
   test.each([
     { width: 160, height: 40 },
-    { width: 80, height: 24 }
+    { width: 80, height: 24 },
   ])(
     "at $width x $height shows who holds it, offers no key the TUI cannot use, and refuses its resume",
     async (size) => {
@@ -544,12 +546,12 @@ describe("a debugger an agent holds", () => {
       expect(notice).not.toContain("ctrl+x d p")
       expect(control).toStartWith("agent:claude holds the debugger.")
       expect(problem).toMatch(holderLine)
-    }
+    },
   )
 
   for (const { agent, renewing } of [
     { agent: "a quiet agent", renewing: false },
-    { agent: "an agent that keeps renewing", renewing: true }
+    { agent: "an agent that keeps renewing", renewing: true },
   ]) {
     test(`a refused pause and a refused interrupt seconds apart name ${agent} once`, async () => {
       const setup = await startSession(heldBy({ renewing }), { width: 160, height: 40 })
@@ -576,7 +578,7 @@ describe("a debugger an agent holds", () => {
     await showFocused(setup, "context")
     await frameShowing(
       setup,
-      "agent:claude holds the debugger. Agent control on, set by tui:serve. Block with ctrl+x d g."
+      "agent:claude holds the debugger. Agent control on, set by tui:serve. Block with ctrl+x d g.",
     )
     await pressLeader(setup)
     await press(setup, "d")
@@ -585,7 +587,7 @@ describe("a debugger an agent holds", () => {
 
     expect(rowsOf(setup, "Effect Context").slice(0, 2)).toEqual([
       "agent:claude's debug session ended because agent control was turned off. Attach with ctrl+x d a.",
-      "Agent control off. Allow with ctrl+x d g."
+      "Agent control off. Allow with ctrl+x d g.",
     ])
   })
 })

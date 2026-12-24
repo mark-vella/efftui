@@ -12,13 +12,13 @@ import {
   Redacted,
   Schema,
   Scope,
-  String
+  String,
 } from "effect"
+import { FetchHttpClient, HttpClientRequest } from "effect/http"
+import { HttpApiClient, HttpApiMiddleware } from "effect/http-api"
 
 import { stateDirectory } from "@efftui/app/state-directory.ts"
 import { Port } from "@efftui/config/Port.ts"
-import { FetchHttpClient, HttpClientRequest } from "effect/http"
-import { HttpApiClient, HttpApiMiddleware } from "effect/http-api"
 
 import { Api, Authorization, InstanceId } from "./Api.ts"
 import type { SessionInfo } from "./Api.ts"
@@ -40,7 +40,7 @@ export const SessionRecord = Schema.Struct({
   apiUrl: Schema.String,
   devtoolsUrl: Schema.String,
   password: Schema.RedactedFromValue(Schema.String),
-  log: Schema.String
+  log: Schema.String,
 })
 
 export type SessionRecord = typeof SessionRecord.Type
@@ -58,13 +58,13 @@ const sessionsDirectory = (path: Path.Path) => stateDirectory(path, "sessions")
 export const isAlive = (pid: Pid) =>
   Effect.try({
     try: () => process.kill(pid, 0),
-    catch: (error) => Predicate.hasProperty(error, "code") && error.code === "EPERM"
+    catch: (error) => Predicate.hasProperty(error, "code") && error.code === "EPERM",
   }).pipe(Effect.match({ onSuccess: () => true, onFailure: (existsForAnotherUser) => existsForAnotherUser }))
 
 const readRecord = (fs: FileSystem.FileSystem, file: string) =>
   fs.readFileString(file).pipe(
     Effect.map(decodeRecord),
-    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone)
+    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
   )
 
 /** Whether `found` is the record of the session `session` names: the same id, pid and API URL. */
@@ -86,7 +86,7 @@ export const readSessionRecord = Effect.fn("SessionRecord.read")(function* (port
 
 /** How long one identity probe of a session record waits for `GET /api/info` (default 2 s). */
 export const ProbeTimeout = Context.Reference<Duration.Duration>("efftui/server/ProbeTimeout", {
-  defaultValue: () => Duration.seconds(2)
+  defaultValue: () => Duration.seconds(2),
 })
 
 /**
@@ -110,21 +110,21 @@ export const probeSession = Effect.fn("SessionRecord.probe")(
     return yield* client.session.info().pipe(
       Effect.catchTag("SessionNotReady", ({ info }) => Effect.succeed(info)),
       Effect.map((info) =>
-        info.id === record.id && info.pid === record.pid ? SessionProbe.Answers({ info }) : SessionProbe.Silent()
+        info.id === record.id && info.pid === record.pid ? SessionProbe.Answers({ info }) : SessionProbe.Silent(),
       ),
-      Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.succeed(SessionProbe.TimedOut()) })
+      Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.succeed(SessionProbe.TimedOut()) }),
     )
   },
   (effect, record) =>
     effect.pipe(
       Effect.provide([
         HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
-          next(HttpClientRequest.basicAuth(request, Username, Redacted.value(record.password)))
+          next(HttpClientRequest.basicAuth(request, Username, Redacted.value(record.password))),
         ),
-        FetchHttpClient.layer
+        FetchHttpClient.layer,
       ]),
-      Effect.orElseSucceed(() => SessionProbe.Silent())
-    )
+      Effect.orElseSucceed(() => SessionProbe.Silent()),
+    ),
 )
 
 /** Whether the session `holder` names answers as itself, including a stopped or failed ingest. */
@@ -134,8 +134,8 @@ const isAbandoned = (info: FileSystem.File.Info) =>
   Effect.map(DateTime.now, (now) =>
     Option.match(info.mtime, {
       onNone: () => true,
-      onSome: (mtime) => Duration.isGreaterThan(DateTime.distance(DateTime.fromDateUnsafe(mtime), now), AbandonedAfter)
-    })
+      onSome: (mtime) => Duration.isGreaterThan(DateTime.distance(DateTime.fromDateUnsafe(mtime), now), AbandonedAfter),
+    }),
   )
 
 /**
@@ -163,10 +163,10 @@ export const published = Effect.fn("SessionRecord.publish")(
 
           return fs.remove(leftover).pipe(
             Effect.when(Effect.flatMap(fs.stat(leftover), isAbandoned)),
-            Effect.catchReason("PlatformError", "NotFound", () => Effect.void)
+            Effect.catchReason("PlatformError", "NotFound", () => Effect.void),
           )
         },
-        { discard: true }
+        { discard: true },
       )
     })
 
@@ -177,10 +177,10 @@ export const published = Effect.fn("SessionRecord.publish")(
       yield* fs.writeFileString(temporary, encoded, { mode: 0o600 }).pipe(
         Effect.andThen(fs.chmod(temporary, 0o600)),
         Effect.andThen(fs.rename(temporary, file)),
-        Effect.onError(() => fs.remove(temporary, { force: true }).pipe(Effect.ignore))
+        Effect.onError(() => fs.remove(temporary, { force: true }).pipe(Effect.ignore)),
       )
       yield* Effect.logInfo("Session record written").pipe(
-        Effect.annotateLogs({ file, port: record.port, pid: record.pid, id: record.id, apiUrl: record.apiUrl })
+        Effect.annotateLogs({ file, port: record.port, pid: record.pid, id: record.id, apiUrl: record.apiUrl }),
       )
 
       return true
@@ -192,7 +192,7 @@ export const published = Effect.fn("SessionRecord.publish")(
 
       const held = yield* Option.match(holder, {
         onNone: () => Effect.succeed(false),
-        onSome: answersAs
+        onSome: answersAs,
       })
 
       if (held) {
@@ -201,8 +201,8 @@ export const published = Effect.fn("SessionRecord.publish")(
             file,
             port: record.port,
             holderPid: Option.getOrUndefined(Option.map(holder, (found) => found.pid)),
-            holderApiUrl: Option.getOrUndefined(Option.map(holder, (found) => found.apiUrl))
-          })
+            holderApiUrl: Option.getOrUndefined(Option.map(holder, (found) => found.apiUrl)),
+          }),
         )
 
         return false
@@ -216,18 +216,18 @@ export const published = Effect.fn("SessionRecord.publish")(
 
       if (!Option.exists(current, namesSession(record))) {
         return yield* Effect.logWarning("Session record replaced by another process; left in place").pipe(
-          Effect.annotateLogs({ file, port: record.port, id: record.id })
+          Effect.annotateLogs({ file, port: record.port, id: record.id }),
         )
       }
 
       yield* fs.remove(file)
       yield* Effect.logInfo("Session record removed").pipe(
-        Effect.annotateLogs({ file, port: record.port, pid: record.pid, id: record.id })
+        Effect.annotateLogs({ file, port: record.port, pid: record.pid, id: record.id }),
       )
     }).pipe(
       Effect.catch((error) =>
-        Effect.logWarning("Session record not removed", error).pipe(Effect.annotateLogs({ file, port: record.port }))
-      )
+        Effect.logWarning("Session record not removed", error).pipe(Effect.annotateLogs({ file, port: record.port })),
+      ),
     )
 
     yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 })
@@ -238,10 +238,10 @@ export const published = Effect.fn("SessionRecord.publish")(
       Effect.andThen(sweepLeftovers),
       Effect.andThen(
         Effect.acquireRelease(publishUnlessHeld, (written) => (written ? remove : Effect.void)).pipe(
-          Scope.provide(scope)
-        )
+          Scope.provide(scope),
+        ),
       ),
-      Effect.scoped
+      Effect.scoped,
     )
   },
   (effect, record) =>
@@ -249,8 +249,8 @@ export const published = Effect.fn("SessionRecord.publish")(
       Effect.catch((error) =>
         Effect.logWarning("Session record not published", error).pipe(
           Effect.annotateLogs({ port: record.port }),
-          Effect.as(false)
-        )
-      )
-    )
+          Effect.as(false),
+        ),
+      ),
+    ),
 )

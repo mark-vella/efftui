@@ -1,3 +1,7 @@
+import { Array, Equal, Option, Record, Result, Schema, String } from "effect"
+
+import { surfaces } from "@efftui/app/surfaces.ts"
+import type { ShownView } from "@efftui/app/views.ts"
 /*
  * The binding schema from KeyStroke to BindingValue is modeled on OpenCode's
  * packages/tui/src/config/keybind.ts at v2.0.24:
@@ -30,10 +34,6 @@ import type { BindingParserContext, KeyStrokeInput, NormalizedKeyStroke } from "
 import { defaultBindingParser } from "@opentui/keymap/addons"
 import { createBindingLookup } from "@opentui/keymap/extras"
 import type { BindingCommandMap, BindingLookup } from "@opentui/keymap/extras"
-import { Array, Equal, Option, Record, Result, Schema, String } from "effect"
-
-import { surfaces } from "@efftui/app/surfaces.ts"
-import type { ShownView } from "@efftui/app/views.ts"
 
 export const LEADER = "leader"
 
@@ -42,7 +42,7 @@ type KeyTokens = BindingParserContext["tokens"]
 const noTokens: KeyTokens = new Map()
 
 const leaderPlaceholder: KeyTokens = new Map([
-  [LEADER, { stroke: { name: "x", ctrl: true, shift: false, meta: false, super: false }, match: LEADER }]
+  [LEADER, { stroke: { name: "x", ctrl: true, shift: false, meta: false, super: false }, match: LEADER }],
 ])
 
 const parseKeyAt = (input: string, index: number, tokens: KeyTokens) =>
@@ -62,12 +62,12 @@ const parseKeyAt = (input: string, index: number, tokens: KeyTokens) =>
           shift: stroke.shift ?? false,
           meta: stroke.meta ?? false,
           super: stroke.super ?? false,
-          hyper: stroke.hyper ?? false
+          hyper: stroke.hyper ?? false,
         },
         display: options?.display ?? stroke.name,
-        match: options?.match ?? stroke.name
-      })
-    })
+        match: options?.match ?? stroke.name,
+      }),
+    }),
   ).pipe(Result.getSuccess, Option.flatMap(Option.fromNullishOr))
 
 const strokesOf = (input: string, tokens: KeyTokens, index = 0): Option.Option<ReadonlyArray<NormalizedKeyStroke>> =>
@@ -78,15 +78,15 @@ const strokesOf = (input: string, tokens: KeyTokens, index = 0): Option.Option<R
         Option.flatMap((parsed) =>
           Option.map(strokesOf(input, tokens, parsed.nextIndex), (rest) => [
             ...Array.map(parsed.parts, (part) => part.stroke),
-            ...rest
-          ])
-        )
+            ...rest,
+          ]),
+        ),
       )
 
 const keyNamesOf = (input: string, tokens: KeyTokens) =>
   Option.map(
     strokesOf(input, tokens),
-    Array.map((stroke) => String.toLowerCase(stroke.name))
+    Array.map((stroke) => String.toLowerCase(stroke.name)),
   )
 
 const isKeyName = (name: string) =>
@@ -96,7 +96,7 @@ const isKeyName = (name: string) =>
 const usableKeyNames = (input: string, tokens: KeyTokens) =>
   Option.filter(
     keyNamesOf(input, tokens),
-    (names) => Array.isReadonlyArrayNonEmpty(names) && Array.every(names, isKeyName)
+    (names) => Array.isReadonlyArrayNonEmpty(names) && Array.every(names, isKeyName),
   )
 
 const isOneKey = (input: string) => Option.exists(usableKeyNames(input, noTokens), (names) => names.length === 1)
@@ -107,11 +107,11 @@ const isUnshiftedCapital = (stroke: KeyStrokeInput) =>
 const capitalsWrittenWithShift = (strokes: ReadonlyArray<KeyStrokeInput>) =>
   Option.match(Array.findFirst(strokes, isUnshiftedCapital), {
     onNone: () => true,
-    onSome: ({ name }) => `Expected lower-case key names; write "${name}" as "shift+${String.toLowerCase(name)}"`
+    onSome: ({ name }) => `Expected lower-case key names; write "${name}" as "shift+${String.toLowerCase(name)}"`,
   })
 
 const lowerCaseKeys = Schema.makeFilter((input: string) =>
-  capitalsWrittenWithShift(Option.getOrElse(strokesOf(input, leaderPlaceholder), () => []))
+  capitalsWrittenWithShift(Option.getOrElse(strokesOf(input, leaderPlaceholder), () => [])),
 )
 
 const KeyStroke = Schema.Struct({
@@ -120,14 +120,14 @@ const KeyStroke = Schema.Struct({
   shift: Schema.optionalKey(Schema.Boolean),
   meta: Schema.optionalKey(Schema.Boolean),
   super: Schema.optionalKey(Schema.Boolean),
-  hyper: Schema.optionalKey(Schema.Boolean)
+  hyper: Schema.optionalKey(Schema.Boolean),
 }).check(Schema.makeFilter((stroke) => capitalsWrittenWithShift([stroke])))
 
 const KeySequence = Schema.String.check(
   Schema.makeFilter((input) => Option.isSome(usableKeyNames(input, leaderPlaceholder)), {
-    message: 'Use a key or key sequence, such as "ctrl+x", "tab" or "<leader>pm"'
+    message: 'Use a key or key sequence, such as "ctrl+x", "tab" or "<leader>pm"',
   }),
-  lowerCaseKeys
+  lowerCaseKeys,
 )
 
 const BindingObject = Schema.StructWithRest(
@@ -135,9 +135,9 @@ const BindingObject = Schema.StructWithRest(
     key: Schema.Union([KeySequence, KeyStroke]),
     event: Schema.optionalKey(Schema.Literals(["press", "release"])),
     preventDefault: Schema.optionalKey(Schema.Boolean),
-    fallthrough: Schema.optionalKey(Schema.Boolean)
+    fallthrough: Schema.optionalKey(Schema.Boolean),
   }),
-  [Schema.Record(Schema.String, Schema.Unknown)]
+  [Schema.Record(Schema.String, Schema.Unknown)],
 )
 
 const BindingItem = Schema.Union([KeySequence, KeyStroke, BindingObject])
@@ -146,7 +146,7 @@ export const BindingValue = Schema.Union([
   Schema.Literal(false),
   Schema.Literal("none"),
   BindingItem,
-  Schema.Array(BindingItem)
+  Schema.Array(BindingItem),
 ])
 
 export type BindingValue = typeof BindingValue.Type
@@ -155,7 +155,7 @@ const exactlyOneLeaderKey = { message: 'Expected exactly one key for the leader,
 
 const LeaderKey = Schema.Union([
   Schema.String.check(Schema.makeFilter(isOneKey, exactlyOneLeaderKey), lowerCaseKeys),
-  KeyStroke
+  KeyStroke,
 ]).annotate(exactlyOneLeaderKey)
 
 export const Category = Schema.Literals([
@@ -169,7 +169,7 @@ export const Category = Schema.Literals([
   "Metrics",
   "Debug",
   "Themes",
-  "Help"
+  "Help",
 ])
 
 export type Category = typeof Category.Type
@@ -190,7 +190,7 @@ export const surfaceLayers = {
   context: { surface: "context", view: "tree" },
   "span-stack": { surface: "span-stack", view: "list" },
   fibers: { surface: "fibers", view: "tree" },
-  breakpoints: { surface: "breakpoints", view: "list" }
+  breakpoints: { surface: "breakpoints", view: "list" },
 } as const satisfies Record<string, ShownView>
 
 type SurfaceLayer = keyof typeof surfaceLayers
@@ -204,11 +204,11 @@ const selectionLayers = [
   "charts",
   ...debugPaneLayers,
   "timeline",
-  "flame"
+  "flame",
 ] as const
 
 export const sectionLayers = {
-  metricsSection: { surface: "metrics" }
+  metricsSection: { surface: "metrics" },
 } as const satisfies Record<string, { readonly surface: ShownView["surface"] }>
 
 type SectionLayer = keyof typeof sectionLayers
@@ -250,7 +250,7 @@ const command =
     category,
     hint: Option.fromNullishOr(options.hint),
     pinned: options.pinned ?? false,
-    layers: options.layers
+    layers: options.layers,
   })
 
 const general = command("General")
@@ -293,7 +293,7 @@ export const Definitions = {
     title: "Open the leader menu",
     category: "General",
     hint: Option.some("menu"),
-    pinned: true
+    pinned: true,
   },
   pane_next: navigation("tab", "Next pane", { layers: ["base"], hint: "pane" }),
   pane_prev: navigation("shift+tab", "Previous pane", { layers: ["base"], hint: "pane" }),
@@ -325,7 +325,7 @@ export const Definitions = {
   tracer_expand: tracer(["l", "return"], "Expand the selected row", { layers: ["tracer"], hint: "expand" }),
   tracer_collapse: tracer("h", "Collapse the selected row, or go to its parent", {
     layers: ["tracer"],
-    hint: "collapse"
+    hint: "collapse",
   }),
   tracer_toggle: tracer("space", "Expand or collapse the selected row", { layers: ["tracer"] }),
   tracer_reset: tracer("r", "Clear the span tree", { layers: ["tracer", "operations", "heatmap"], hint: "reset" }),
@@ -335,29 +335,29 @@ export const Definitions = {
   operations_sort: tracer("s", "Sort the operations by the next column", { layers: ["operations"], hint: "sort" }),
   operations_reverse: tracer("shift+s", "Reverse the operations' sort order", {
     layers: ["operations"],
-    hint: "sort"
+    hint: "sort",
   }),
   heatmap_left: tracer(["h", "left"], "Move the heatmap cursor to earlier spans", {
     layers: ["heatmap"],
-    hint: "select"
+    hint: "select",
   }),
   heatmap_down: tracer(["j", "down"], "Move the heatmap cursor to faster spans", {
     layers: ["heatmap"],
-    hint: "select"
+    hint: "select",
   }),
   heatmap_up: tracer(["k", "up"], "Move the heatmap cursor to slower spans", { layers: ["heatmap"], hint: "select" }),
   heatmap_right: tracer(["l", "right"], "Move the heatmap cursor to later spans", {
     layers: ["heatmap"],
-    hint: "select"
+    hint: "select",
   }),
   heatmap_busiest: tracer(["g", "home"], "Go to the heatmap cell with the most spans", { layers: ["heatmap"] }),
   heatmap_filter: tracer("n", "Show one span name in the heatmap, the next each time, then all", {
     layers: ["heatmap"],
-    hint: "name"
+    hint: "name",
   }),
   heatmap_filter_back: tracer("shift+n", "Show the heatmap's previous span name, or all", {
     layers: ["heatmap"],
-    hint: "name"
+    hint: "name",
   }),
   metric_next: metrics(["j", "down"], "Move down the metric tree", { layers: ["metrics"], hint: "select" }),
   metric_prev: metrics(["k", "up"], "Move up the metric tree", { layers: ["metrics"], hint: "select" }),
@@ -367,7 +367,7 @@ export const Definitions = {
   chart_prev: metrics(["k", "up"], "Chart the previous metric", { layers: ["charts"], hint: "select" }),
   metrics_reset: metrics("r", "Clear the metrics and pause polling", {
     layers: ["metricsSection"],
-    hint: "clear and pause"
+    hint: "clear and pause",
   }),
   metrics_resume: metrics("p", "Resume polling metrics", { layers: ["metricsSection"], hint: "resume" }),
   metrics_slower: metrics("+", "Poll metrics less often", { layers: ["metricsSection"], hint: "interval" }),
@@ -391,12 +391,12 @@ export const Definitions = {
   timeline_collapse: tracer("h", "Waterfall: collapse, or go to the parent", { layers: ["timeline"] }),
   timeline_zoom_in: tracer(["+", "="], "Waterfall: zoom in around the selected span", {
     layers: ["timeline"],
-    hint: "zoom"
+    hint: "zoom",
   }),
   timeline_zoom_out: tracer("-", "Waterfall: zoom out", { layers: ["timeline"], hint: "zoom" }),
   timeline_pan_earlier: tracer(["<", "shift+h"], "Waterfall: pan to earlier time", {
     layers: ["timeline"],
-    hint: "pan"
+    hint: "pan",
   }),
   timeline_pan_later: tracer([">", "shift+l"], "Waterfall: pan to later time", { layers: ["timeline"], hint: "pan" }),
   timeline_fit: tracer("0", "Waterfall: fit the whole trace", { layers: ["timeline"], hint: "fit" }),
@@ -407,27 +407,27 @@ export const Definitions = {
   flame_parent: tracer(["k", "up"], "Flame: go to the box above", { layers: ["flame"], hint: "select" }),
   flame_previous: tracer(["h", "left"], "Flame: go to the previous box on the row", {
     layers: ["flame"],
-    hint: "select"
+    hint: "select",
   }),
   flame_next: tracer(["l", "right"], "Flame: go to the next box on the row", { layers: ["flame"], hint: "select" }),
   flame_zoom: tracer("return", "Flame: zoom so the selected box fills the width", {
     layers: ["flame"],
-    hint: "zoom"
+    hint: "zoom",
   }),
   flame_reset: tracer("0", "Flame: reset the zoom", { layers: ["flame"], hint: "reset zoom" }),
   flame_scope: tracer("t", "Flame: all traces or the waterfall's trace", { layers: ["flame"], hint: "trace" }),
   value_copy: selection("y", "Copy the selected row's value", {
     layers: [...selectionLayers, "details"],
-    hint: "copy"
+    hint: "copy",
   }),
   location_reveal: selection("o", "Open the selected row's location in an editor", {
     layers: [...selectionLayers, "details"],
-    hint: "location"
+    hint: "location",
   }),
   theme_next: themes(["down", "ctrl+n"], "Highlight the next theme", { layers: ["themes"], hint: "select" }),
   theme_prev: themes(["up", "ctrl+p"], "Highlight the previous theme", { layers: ["themes"], hint: "select" }),
   theme_submit: themes("return", "Keep the highlighted theme", { layers: ["themes"], hint: "choose", pinned: true }),
-  theme_cancel: themes("escape", "Restore the theme and close", { layers: ["themes"], hint: "cancel", pinned: true })
+  theme_cancel: themes("escape", "Restore the theme and close", { layers: ["themes"], hint: "cancel", pinned: true }),
 } satisfies Record<string, Definition>
 
 type CommandName = Exclude<keyof typeof Definitions, typeof LEADER>
@@ -533,7 +533,7 @@ export const CommandMap = {
   theme_next: "theme.next",
   theme_prev: "theme.prev",
   theme_submit: "theme.submit",
-  theme_cancel: "theme.cancel"
+  theme_cancel: "theme.cancel",
 } as const satisfies BindingCommandMap & Record<CommandName, string>
 
 export type CommandId = (typeof CommandMap)[keyof typeof CommandMap]
@@ -542,7 +542,7 @@ const { [LEADER]: leader, ...commands } = Definitions
 
 export const KeybindOverrides = Schema.Struct({
   ...Record.map(commands, (definition) => Schema.optionalKey(BindingValue).annotate({ description: definition.title })),
-  [LEADER]: Schema.optionalKey(LeaderKey).annotate({ description: leader.title })
+  [LEADER]: Schema.optionalKey(LeaderKey).annotate({ description: leader.title }),
 }).annotate({ description: "Keybinding overrides" })
 
 export type KeybindOverrides = typeof KeybindOverrides.Type
@@ -552,5 +552,5 @@ export type Keybinds = BindingLookup<Renderable, KeyEvent>
 export const resolveKeybinds = (overrides: KeybindOverrides): Keybinds =>
   createBindingLookup<Renderable, KeyEvent>(
     Record.map(Definitions, (definition, name) => overrides[name] ?? definition.default),
-    { commandMap: CommandMap }
+    { commandMap: CommandMap },
   )

@@ -8,6 +8,7 @@ import { Consumer, consumerLabel, LeaseToken } from "@efftui/debugger/domain.ts"
 import { InstanceId } from "@efftui/server/Api.ts"
 import { readSessionRecord } from "@efftui/server/record.ts"
 import type { SessionRecord } from "@efftui/server/record.ts"
+
 import { LeaseFileFailed } from "./errors.ts"
 
 const LeaseFile = Schema.fromJsonString(
@@ -16,8 +17,8 @@ const LeaseFile = Schema.fromJsonString(
     port: Port,
     consumer: Consumer,
     leaseToken: LeaseToken,
-    savedAt: Schema.DateTimeUtcFromString
-  })
+    savedAt: Schema.DateTimeUtcFromString,
+  }),
 )
 
 const decodeLeaseFile = Schema.decodeUnknownOption(LeaseFile)
@@ -56,7 +57,7 @@ const readLeaseFile = Effect.fnUntraced(function* (file: string) {
 
   return yield* fs.readFileString(file).pipe(
     Effect.map(decodeLeaseFile),
-    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone)
+    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
   )
 })
 
@@ -73,7 +74,7 @@ const recordsIn = Effect.fnUntraced(function* (directory: string) {
   const names = yield* namesIn(directory)
 
   const records = yield* Effect.forEach(Array.filter(names, String.endsWith(".json")), (name) =>
-    readLeaseFile(path.join(directory, name))
+    readLeaseFile(path.join(directory, name)),
   )
 
   return Array.getSomes(records)
@@ -89,12 +90,12 @@ export const storedLease = Effect.fn("LeaseFile.read")(function* (record: Sessio
     (lease) =>
       lease.instanceId === record.id &&
       lease.port === record.port &&
-      consumerLabel(lease.consumer) === consumerLabel(consumer)
+      consumerLabel(lease.consumer) === consumerLabel(consumer),
   )
 
   const newest = Array.sort(
     matching,
-    Order.mapInput(DateTime.Order, (lease: typeof LeaseFile.Type) => lease.savedAt)
+    Order.mapInput(DateTime.Order, (lease: typeof LeaseFile.Type) => lease.savedAt),
   )
 
   return Option.map(Array.last(newest), (lease) => lease.leaseToken)
@@ -104,7 +105,7 @@ export const storedLease = Effect.fn("LeaseFile.read")(function* (record: Sessio
 export const storeLease = Effect.fn("LeaseFile.write")(function* (
   record: SessionRecord,
   consumer: Consumer,
-  leaseToken: LeaseToken
+  leaseToken: LeaseToken,
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -121,7 +122,7 @@ export const storeLease = Effect.fn("LeaseFile.write")(function* (
 
       yield* fs.writeFileString(temporary, encoded, { flag: "wx", mode: 0o600 })
       yield* fs.link(temporary, file).pipe(Effect.catchReason("PlatformError", "AlreadyExists", () => Effect.void))
-    })
+    }),
   )
 }, failsAs("write"))
 
@@ -129,7 +130,7 @@ export const storeLease = Effect.fn("LeaseFile.write")(function* (
 export const forgetLease = Effect.fn("LeaseFile.remove")(function* (
   record: SessionRecord,
   consumer: Consumer,
-  leaseToken: LeaseToken
+  leaseToken: LeaseToken,
 ) {
   const fs = yield* FileSystem.FileSystem
   const file = yield* tokenFile(record, consumer, leaseToken)
@@ -155,7 +156,7 @@ export const sweepLeases = Effect.fn("LeaseFile.sweep")(function* (live: Session
 
       const stat = yield* fs.stat(instance).pipe(
         Effect.asSome,
-        Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone)
+        Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
       )
 
       if (Option.isNone(stat)) {
@@ -182,6 +183,6 @@ export const sweepLeases = Effect.fn("LeaseFile.sweep")(function* (live: Session
         yield* fs.remove(instance, { force: true, recursive: true })
       }
     }),
-    { discard: true }
+    { discard: true },
   )
 }, failsAs("sweep"))

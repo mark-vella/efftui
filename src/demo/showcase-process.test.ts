@@ -1,13 +1,14 @@
-import { BunServices } from "@effect/platform-bun"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { describe, expect } from "bun:test"
 import { Duration, Effect, Schedule, String } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
+import { BunServices } from "@effect/platform-bun"
 import { appLayerOn } from "@efftui/app/runtime.ts"
 import { closeSession, frameShowing, press, startSession } from "@efftui/testing/app-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
+import type { TestRendererSetup } from "@opentui/core/testing"
+
 import { withShowcase } from "./showcase-process.ts"
 
 const it = testEffect(BunServices.layer)
@@ -31,13 +32,13 @@ const untilShowcaseListedAs = (setup: TestRendererSetup, client: number) =>
 const showcaseProcessCount = (port: number) =>
   ChildProcessSpawner.ChildProcessSpawner.use((spawner) => spawner.lines(ChildProcess.make("ps", ["axeww"]))).pipe(
     Effect.map(
-      (processes) => processes.filter(String.includes(`DEVTOOLS_URL=ws://127.0.0.1:${port}/?name=showcase`)).length
-    )
+      (processes) => processes.filter(String.includes(`DEVTOOLS_URL=ws://127.0.0.1:${port}/?name=showcase`)).length,
+    ),
   )
 
 const showcaseProcessesOnceSettled = (port: number, expected: number) =>
   showcaseProcessCount(port).pipe(
-    Effect.repeat({ until: (count) => count === expected, schedule: Schedule.spaced("100 millis"), times: 30 })
+    Effect.repeat({ until: (count) => count === expected, schedule: Schedule.spaced("100 millis"), times: 30 }),
   )
 
 describe("the demo app", () => {
@@ -59,7 +60,7 @@ describe("the demo app", () => {
 
         expect(afterQuit).toBe(0)
       }),
-    sessionBudget
+    sessionBudget,
   )
 
   it.live(
@@ -83,6 +84,6 @@ describe("the demo app", () => {
 
         expect(restarted).toBe(1)
       }),
-    sessionBudget
+    sessionBudget,
   )
 })

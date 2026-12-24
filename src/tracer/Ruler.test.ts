@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test"
 import { Arbitrary, BigInt, Effect, Option, Schema } from "effect"
 
 import { it } from "@efftui/testing/effect-test.ts"
+
 import { ruler } from "./Ruler.ts"
-import { cells } from "./bars.ts"
 import * as ViewWindow from "./ViewWindow.ts"
+import { cells } from "./bars.ts"
 
 const windowOf = (start: bigint, end: bigint) => Option.getOrThrow(ViewWindow.make(start, end))
 
@@ -33,44 +34,44 @@ describe("Ruler.ruler", () => {
 
   test("labels count from the origin rather than the window's start", () => {
     expect(ruler(windowOf(origin + 3_000_000n, origin + 5_000_000n), cells(60), origin + 1_000_000n)).toBe(
-      "▏2ms           ▏2.5ms         ▏3ms           ▏3.5ms         "
+      "▏2ms           ▏2.5ms         ▏3ms           ▏3.5ms         ",
     )
   })
 
   test("a tick too close to the right edge keeps its mark and drops the label that would not fit", () => {
     expect(ruler(windowOf(origin, origin + 3_501_000n), cells(52), origin)).toBe(
-      "▏0ms   ▏0.5ms ▏1ms    ▏1.5ms ▏2ms    ▏2.5ms ▏3ms   ▏"
+      "▏0ms   ▏0.5ms ▏1ms    ▏1.5ms ▏2ms    ▏2.5ms ▏3ms   ▏",
     )
   })
 
   test("a label that would only partly fit at the right edge is dropped whole rather than clipped", () => {
     expect(ruler(windowOf(origin, origin + 3_600_000n), cells(52), origin)).toBe(
-      "▏0ms   ▏0.5ms ▏1ms   ▏1.5ms ▏2ms    ▏2.5ms ▏3ms   ▏ "
+      "▏0ms   ▏0.5ms ▏1ms   ▏1.5ms ▏2ms    ▏2.5ms ▏3ms   ▏ ",
     )
   })
 
   test("a label one cell too long for the right edge is dropped", () => {
     expect(ruler(windowOf(origin, origin + 3_150_000n), cells(52), origin)).toBe(
-      "▏0ms    ▏0.5ms  ▏1ms    ▏1.5ms   ▏2ms    ▏2.5ms  ▏  "
+      "▏0ms    ▏0.5ms  ▏1ms    ▏1.5ms   ▏2ms    ▏2.5ms  ▏  ",
     )
   })
 
   test("a label that ends exactly on the right edge is kept", () => {
     expect(ruler(windowOf(origin, origin + 3_200_000n), cells(52), origin)).toBe(
-      "▏0ms    ▏0.5ms  ▏1ms    ▏1.5ms  ▏2ms    ▏2.5ms  ▏3ms"
+      "▏0ms    ▏0.5ms  ▏1ms    ▏1.5ms  ▏2ms    ▏2.5ms  ▏3ms",
     )
   })
 
   test("a two-hour window counts in seconds", () => {
     expect(ruler(windowOf(origin, origin + 7_200_000_000_000n), cells(40), origin)).toBe(
-      "▏0s        ▏2000s     ▏4000s     ▏6000s "
+      "▏0s        ▏2000s     ▏4000s     ▏6000s ",
     )
   })
 
   test("a window with no round step inside it draws a blank ruler its full width", () => {
     expect(ruler(windowOf(origin + 3_300_000n, origin + 3_800_000n), cells(4), origin)).toBe("    ")
     expect(ruler(windowOf(origin + 1_000_000_100n, origin + 1_000_003_100n), cells(16), origin)).toBe(
-      "                "
+      "                ",
     )
   })
 
@@ -85,13 +86,13 @@ describe("Ruler.ruler", () => {
         startPower: int(0, 10),
         lengthDigits: int(1, 999),
         lengthPower: int(3, 10),
-        width: int(1, 60)
+        width: int(1, 60),
       })
 
       const result = yield* Arbitrary.checkEffect(windows, fillsItsWidth, { runs: 2000 })
 
       expect(Arbitrary.formatCheckFailure(result)).toBeUndefined()
-    })
+    }),
   )
 
   test("no width draws no ruler", () => {

@@ -8,6 +8,6 @@ export const ProblemLine = ({ problem }: { readonly problem: Option.Option<strin
 
   return Option.match(problem, {
     onNone: () => null,
-    onSome: (reason) => <SafeText fg={theme.error}>{reason}</SafeText>
+    onSome: (reason) => <SafeText fg={theme.error}>{reason}</SafeText>,
   })
 }

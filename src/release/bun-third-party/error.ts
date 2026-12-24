@@ -5,8 +5,8 @@ export class ChecksumMismatch extends Schema.TaggedError<ChecksumMismatch, { rea
   {
     source: Schema.String,
     expected: Schema.String,
-    actual: Schema.String
-  }
+    actual: Schema.String,
+  },
 ) {
   override get message() {
     return `Checksum mismatch for ${this.source}: expected ${this.expected}, got ${this.actual}`
@@ -17,8 +17,8 @@ export class DownloadFailed extends Schema.TaggedError<DownloadFailed, { readonl
   "BunThirdParty.DownloadFailed",
   {
     source: Schema.String,
-    cause: Schema.Defect()
-  }
+    cause: Schema.Defect(),
+  },
 ) {
   override get message() {
     return `Download failed for ${this.source}`
@@ -36,7 +36,7 @@ export class UnclassifiedDependency extends Schema.TaggedError<
 
 export class UnclassifiedCopyleft extends Schema.TaggedError<UnclassifiedCopyleft, { readonly brand: unique symbol }>()(
   "BunThirdParty.UnclassifiedCopyleft",
-  { hits: Schema.Array(Schema.String) }
+  { hits: Schema.Array(Schema.String) },
 ) {
   override get message() {
     return `Copyleft matches without exactly one rule in copyleft.ts; read each file's licence and classify it:\n${this.hits.join("\n")}`
@@ -46,8 +46,8 @@ export class UnclassifiedCopyleft extends Schema.TaggedError<UnclassifiedCopylef
 export class UnknownLicence extends Schema.TaggedError<UnknownLicence, { readonly brand: unique symbol }>()(
   "BunThirdParty.UnknownLicence",
   {
-    identifiers: Schema.Array(Schema.String)
-  }
+    identifiers: Schema.Array(Schema.String),
+  },
 ) {
   override get message() {
     return `SPDX identifiers in neither the permissive allowlist in licences.ts nor a copyleft family in copyleft.ts, or quoted licence statements that are not wholly an SPDX expression; read each licence and add it to one of them:\n${this.identifiers.join("\n")}`
@@ -58,8 +58,8 @@ export class LicenseTextMissing extends Schema.TaggedError<LicenseTextMissing, {
   "BunThirdParty.LicenseTextMissing",
   {
     component: Schema.String,
-    detail: Schema.String
-  }
+    detail: Schema.String,
+  },
 ) {
   override get message() {
     return `No license text for ${this.component}: ${this.detail}`
@@ -71,8 +71,8 @@ export class UnreadableInput extends Schema.TaggedError<UnreadableInput, { reado
   {
     input: Schema.String,
     detail: Schema.optionalKey(Schema.String),
-    cause: Schema.optionalKey(Schema.Defect())
-  }
+    cause: Schema.optionalKey(Schema.Defect()),
+  },
 ) {
   override get message() {
     return this.detail === undefined ? `Cannot read ${this.input}` : `Cannot read ${this.input}: ${this.detail}`
@@ -83,8 +83,8 @@ export class AmbiguousSource extends Schema.TaggedError<AmbiguousSource, { reado
   "BunThirdParty.AmbiguousSource",
   {
     dependencyOrRepository: Schema.String,
-    sources: Schema.Array(Schema.String)
-  }
+    sources: Schema.Array(Schema.String),
+  },
 ) {
   override get message() {
     return `Bun's build gives ${this.dependencyOrRepository} more than one source, which the generator's one checkout per repository and one notice directory per dependency cannot hold:\n${this.sources.join("\n")}`

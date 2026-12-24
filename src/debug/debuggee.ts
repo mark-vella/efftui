@@ -1,14 +1,15 @@
-import { createEffectLogic, createEffectEventStreamLogic } from "@xstate/effect"
 import { Effect, Equivalence, Option, Schema, Stream } from "effect"
 
 import {
   AttachmentGeneration,
   DebugAuthority,
   DebuggerState,
-  PauseGeneration
+  PauseGeneration,
 } from "@efftui/debugger/DebugAuthority.ts"
 import type { Captured, DebuggerStatus } from "@efftui/debugger/DebugAuthority.ts"
 import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
+import { createEffectLogic, createEffectEventStreamLogic } from "@xstate/effect"
+
 import { asDebugProblem } from "./problem.ts"
 import type { DebugFailure } from "./problem.ts"
 import { RemoteNodeRequest, variableNodes } from "./tree.ts"
@@ -17,7 +18,7 @@ const NoPayload = Schema.Struct({})
 
 export const DebuggeePause = Schema.Struct({
   attachmentGeneration: AttachmentGeneration,
-  pauseGeneration: PauseGeneration
+  pauseGeneration: PauseGeneration,
 })
 
 export type DebuggeePause = typeof DebuggeePause.Type
@@ -27,9 +28,9 @@ export const DebuggeeEvents = {
   "DEBUGGEE.PAUSED": Schema.Struct({
     reason: Schema.String,
     location: Schema.Option(SourceLocation),
-    pause: DebuggeePause
+    pause: DebuggeePause,
   }),
-  "DEBUGGEE.DETACHED": NoPayload
+  "DEBUGGEE.DETACHED": NoPayload,
 }
 
 type DebuggeeEvent =
@@ -51,8 +52,8 @@ const debuggeeEvent = ({ state, attachmentGeneration, pauseGeneration }: Debugge
       type: "DEBUGGEE.PAUSED" as const,
       reason,
       location,
-      pause: { attachmentGeneration, pauseGeneration }
-    })
+      pause: { attachmentGeneration, pauseGeneration },
+    }),
   })
 
 const debuggeeKey = ({ state, attachmentGeneration, pauseGeneration }: DebuggerStatus) =>
@@ -60,18 +61,18 @@ const debuggeeKey = ({ state, attachmentGeneration, pauseGeneration }: DebuggerS
     Detached: () => "detached",
     Attaching: () => "detached",
     Running: () => `running ${attachmentGeneration}`,
-    Paused: () => `paused ${pauseGeneration}`
+    Paused: () => `paused ${pauseGeneration}`,
   })
 
 const statusChanges = Stream.unwrap(
-  DebugAuthority.useSync((authority) => authority.changes.pipe(Stream.map(({ status }) => status)))
+  DebugAuthority.useSync((authority) => authority.changes.pipe(Stream.map(({ status }) => status))),
 )
 
 export const debuggeeChanges = createEffectEventStreamLogic(
   statusChanges.pipe(
     Stream.changesWith((left, right) => debuggeeKey(left) === debuggeeKey(right)),
-    Stream.map(debuggeeEvent)
-  )
+    Stream.map(debuggeeEvent),
+  ),
 )
 
 const pauseOnDefectsOf = ({ state }: DebuggerStatus) =>
@@ -79,35 +80,35 @@ const pauseOnDefectsOf = ({ state }: DebuggerStatus) =>
     Detached: () => Option.none<boolean>(),
     Attaching: () => Option.none<boolean>(),
     Running: ({ pauseOnDefects }) => Option.some(pauseOnDefects),
-    Paused: ({ pauseOnDefects }) => Option.some(pauseOnDefects)
+    Paused: ({ pauseOnDefects }) => Option.some(pauseOnDefects),
   })
 
 export const pauseOnDefectsChanges = createEffectEventStreamLogic(
   statusChanges.pipe(
     Stream.map(pauseOnDefectsOf),
     Stream.changesWith(Option.makeEquivalence(Equivalence.Boolean)),
-    Stream.map((enabled) => ({ type: "PAUSE_ON_DEFECTS.CHANGED" as const, enabled }))
-  )
+    Stream.map((enabled) => ({ type: "PAUSE_ON_DEFECTS.CHANGED" as const, enabled })),
+  ),
 )
 
 export const capturedRead = <A, E extends DebugFailure>(
-  read: (authority: DebugAuthority["Service"]) => Effect.Effect<Captured<A>, E>
+  read: (authority: DebugAuthority["Service"]) => Effect.Effect<Captured<A>, E>,
 ) =>
   DebugAuthority.use(read).pipe(
     Effect.map(({ attachmentGeneration, pauseGeneration, value }) => ({
       pause: { attachmentGeneration, pauseGeneration },
-      value
+      value,
     })),
-    asDebugProblem
+    asDebugProblem,
   )
 
 export const expandRemoteNode = createEffectLogic({
   schemas: { input: RemoteNodeRequest },
   effect: ({ input }) =>
     DebugAuthority.use((authority) =>
-      authority.children({ lease: Option.none(), pauseGeneration: input.pauseGeneration, objectId: input.objectId })
+      authority.children({ lease: Option.none(), pauseGeneration: input.pauseGeneration, objectId: input.objectId }),
     ).pipe(
       asDebugProblem,
-      Effect.map((variables) => ({ key: input.key, nodes: variableNodes(input.key, variables) }))
-    )
+      Effect.map((variables) => ({ key: input.key, nodes: variableNodes(input.key, variables) })),
+    ),
 })

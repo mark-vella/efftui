@@ -16,7 +16,7 @@ describe("bars.paint", () => {
       { text: "▌", fg: "row", bg: "bar" },
       fill(3),
       { text: "▎", fg: "bar", bg: "row" },
-      gap(4)
+      gap(4),
     ])
   })
 
@@ -28,12 +28,12 @@ describe("bars.paint", () => {
     expect(Bars.paint({ start: at(3, 1), end: at(3, 3) }, cells(10))).toEqual([
       gap(3),
       { text: "▍", fg: "bar", bg: "row" },
-      gap(6)
+      gap(6),
     ])
     expect(Bars.paint({ start: at(3, 5), end: at(3, 7) }, cells(10))).toEqual([
       gap(3),
       { text: "▋", fg: "row", bg: "bar" },
-      gap(6)
+      gap(6),
     ])
   })
 })
@@ -42,8 +42,8 @@ describe("bars.cells", () => {
   test("a layout measurement rounds down to whole cells up to 10,000, and a negative or non-finite one is zero", () => {
     expect(
       [10.7, 3, -2, Number.NaN, Number.POSITIVE_INFINITY, 1e9, 2 ** 53, Number.MAX_VALUE].map((count): number =>
-        cells(count)
-      )
+        cells(count),
+      ),
     ).toEqual([10, 3, 0, 0, 0, 10_000, 10_000, 10_000])
   })
 })

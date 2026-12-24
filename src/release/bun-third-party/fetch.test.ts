@@ -1,9 +1,9 @@
-import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, String } from "effect"
 import type { PlatformError, Scope } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
+import { BunServices } from "@effect/platform-bun"
 import type { CommandFailed } from "@efftui/release/error.ts"
 import { run } from "@efftui/release/process.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -53,7 +53,7 @@ const enclosed = Effect.gen(function* () {
     cache,
     cached: path.join(cache, "git"),
     config,
-    original: yield* fs.readFileString(config)
+    original: yield* fs.readFileString(config),
   }
 })
 
@@ -83,16 +83,16 @@ const spawning = (wrap: (command: ChildProcess.StandardCommand, spawn: Spawn) =>
       const spawn: Spawn = (command) => spawner.spawn(command)
 
       return ChildProcessSpawner.make((command) =>
-        ChildProcess.isStandardCommand(command) ? wrap(command, spawn) : spawn(command)
+        ChildProcess.isStandardCommand(command) ? wrap(command, spawn) : spawn(command),
       )
-    })
+    }),
   )
 
 const holdingRemoteAdd = (reached: Deferred.Deferred<void>, hold: Effect.Effect<void>) =>
   spawning((command, spawn) =>
     Array.contains(command.args, "remote") && Array.contains(command.args, "add")
       ? Deferred.succeed(reached, undefined).pipe(Effect.andThen(hold), Effect.andThen(spawn(command)))
-      : spawn(command)
+      : spawn(command),
   )
 
 const answering = (requested: string, delivered: string) =>
@@ -101,10 +101,10 @@ const answering = (requested: string, delivered: string) =>
       Array.contains(command.args, "fetch")
         ? ChildProcess.make(
             command.command,
-            Array.map(command.args, (arg) => (arg === requested ? delivered : arg))
+            Array.map(command.args, (arg) => (arg === requested ? delivered : arg)),
           )
-        : command
-    )
+        : command,
+    ),
   )
 
 const listing = Effect.fnUntraced(function* (directory: string) {
@@ -162,8 +162,8 @@ const inspected = Effect.fnUntraced(function* (directory: string) {
     files: yield* listing(directory),
     text: yield* Effect.option(fs.readFileString(path.join(directory, "mit.c"))),
     head: yield* Effect.option(
-      git(["--git-dir", path.join(directory, ".git"), "rev-parse", "HEAD"]).pipe(Effect.map(String.trim))
-    )
+      git(["--git-dir", path.join(directory, ".git"), "rev-parse", "HEAD"]).pipe(Effect.map(String.trim)),
+    ),
   }
 })
 
@@ -181,7 +181,7 @@ const recheckedOut = (spoil: (directory: string, setup: Enclosed) => Effect.Effe
 const checkedOutAtCommit = (setup: Enclosed) => ({
   files: [".git", "mit.c"],
   text: Option.some(licence),
-  head: Option.some(setup.commit)
+  head: Option.some(setup.commit),
 })
 
 const atCommit = (setup: Enclosed) => ({ fetched: setup.commit })
@@ -190,7 +190,7 @@ const rows: ReadonlyArray<Row> = [
   {
     name: "A1 create a fresh cache repository",
     observe: (setup) => Effect.map(fetched(setup), (commit) => ({ fetched: commit })),
-    expected: atCommit
+    expected: atCommit,
   },
   {
     name: "A2 reuse a valid cache repository without recreating it",
@@ -205,7 +205,7 @@ const rows: ReadonlyArray<Row> = [
 
       return { fetched: commit, sentinel: yield* fs.readFileString(path.join(repository, "sentinel")) }
     }),
-    expected: (setup) => ({ fetched: setup.commit, sentinel: "kept\n" })
+    expected: (setup) => ({ fetched: setup.commit, sentinel: "kept\n" }),
   },
   {
     name: "A3 recover an empty directory at the cache path",
@@ -214,7 +214,7 @@ const rows: ReadonlyArray<Row> = [
 
       return { fetched: yield* fetched(setup) }
     }),
-    expected: atCommit
+    expected: atCommit,
   },
   {
     name: "A4 recover a cache repository holding only HEAD",
@@ -227,7 +227,7 @@ const rows: ReadonlyArray<Row> = [
 
       return { fetched: yield* fetched(setup) }
     }),
-    expected: atCommit
+    expected: atCommit,
   },
   {
     name: "A5 recover a cache repository initialised without a remote",
@@ -236,7 +236,7 @@ const rows: ReadonlyArray<Row> = [
 
       return { fetched: yield* fetched(setup) }
     }),
-    expected: atCommit
+    expected: atCommit,
   },
   {
     name: "A6 recover a cache repository whose remote names another URL",
@@ -248,7 +248,7 @@ const rows: ReadonlyArray<Row> = [
 
       return { fetched: yield* fetched(setup) }
     }),
-    expected: atCommit
+    expected: atCommit,
   },
   {
     name: "A6 recover a cache repository whose only remote section a failed fetch wrote",
@@ -256,12 +256,12 @@ const rows: ReadonlyArray<Row> = [
       const repository = yield* initialisedRepository(setup)
 
       const seed = yield* Effect.exit(
-        git(["--git-dir", repository, "fetch", "-q", "--depth", "1", "--filter=tree:0", "origin", setup.commit])
+        git(["--git-dir", repository, "fetch", "-q", "--depth", "1", "--filter=tree:0", "origin", setup.commit]),
       )
 
       return { seedFailed: Exit.isFailure(seed), fetched: yield* fetched(setup) }
     }),
-    expected: (setup) => ({ seedFailed: true, fetched: setup.commit })
+    expected: (setup) => ({ seedFailed: true, fetched: setup.commit }),
   },
   {
     name: "A7 ignore a stale directory a killed creation left beside the cache path",
@@ -281,10 +281,10 @@ const rows: ReadonlyArray<Row> = [
 
       return {
         fetched: commit,
-        stale: Array.isReadonlyArrayNonEmpty(before) && Array.makeEquivalence(String.Equivalence)(before, after)
+        stale: Array.isReadonlyArrayNonEmpty(before) && Array.makeEquivalence(String.Equivalence)(before, after),
       }
     }),
-    expected: (setup) => ({ fetched: setup.commit, stale: true })
+    expected: (setup) => ({ fetched: setup.commit, stale: true }),
   },
   {
     name: "A8 leave nothing at the cache path when creation is interrupted, and create it on the next call",
@@ -297,7 +297,7 @@ const rows: ReadonlyArray<Row> = [
 
       return { left, fetched: yield* fetched(setup) }
     }),
-    expected: (setup) => ({ left: [], fetched: setup.commit })
+    expected: (setup) => ({ left: [], fetched: setup.commit }),
   },
   {
     name: "A1 converge when another call creates the cache repository during a creation",
@@ -306,7 +306,7 @@ const rows: ReadonlyArray<Row> = [
       const proceed = yield* Deferred.make<void>()
 
       const held = yield* Effect.forkChild(
-        fetched(setup).pipe(Effect.provide(holdingRemoteAdd(reached, Deferred.await(proceed))))
+        fetched(setup).pipe(Effect.provide(holdingRemoteAdd(reached, Deferred.await(proceed)))),
       )
 
       yield* Deferred.await(reached)
@@ -319,22 +319,22 @@ const rows: ReadonlyArray<Row> = [
 
       return { first, other, entries: (yield* listing(setup.cached)).length }
     }),
-    expected: (setup) => ({ first: setup.commit, other: setup.commit, entries: 1 })
+    expected: (setup) => ({ first: setup.commit, other: setup.commit, entries: 1 }),
   },
   {
     name: "P1 fail when the fetched object is not the pinned commit",
     observe: (setup) =>
       fetched(setup).pipe(
         Effect.provide(answering(setup.commit, setup.first)),
-        Effect.match({ onFailure: (failure) => ({ failure }), onSuccess: (commit) => ({ fetched: commit }) })
+        Effect.match({ onFailure: (failure) => ({ failure }), onSuccess: (commit) => ({ fetched: commit }) }),
       ),
     expected: (setup) => ({
       failure: new ChecksumMismatch({
         source: `${setup.upstream}@${setup.commit}`,
         expected: setup.commit,
-        actual: setup.first
-      })
-    })
+        actual: setup.first,
+      }),
+    }),
   },
   {
     name: "C1 recreate a checkout emptied in place",
@@ -344,9 +344,9 @@ const rows: ReadonlyArray<Row> = [
 
         yield* fs.remove(directory, { recursive: true })
         yield* fs.makeDirectory(directory)
-      })
+      }),
     ),
-    expected: checkedOutAtCommit
+    expected: checkedOutAtCommit,
   },
   {
     name: "C1 recreate a checkout without its .git",
@@ -356,9 +356,9 @@ const rows: ReadonlyArray<Row> = [
         const path = yield* Path.Path
 
         yield* fs.remove(path.join(directory, ".git"), { recursive: true })
-      })
+      }),
     ),
-    expected: checkedOutAtCommit
+    expected: checkedOutAtCommit,
   },
   {
     name: "C1 recreate a checkout with an edited tracked file",
@@ -368,9 +368,9 @@ const rows: ReadonlyArray<Row> = [
         const path = yield* Path.Path
 
         yield* fs.writeFileString(path.join(directory, "mit.c"), "/* SPDX-License-Identifier: GPL-2.0-only */\n")
-      })
+      }),
     ),
-    expected: checkedOutAtCommit
+    expected: checkedOutAtCommit,
   },
   {
     name: "C1 recreate a checkout at another commit",
@@ -381,10 +381,10 @@ const rows: ReadonlyArray<Row> = [
 
         yield* git([...repository, "fetch", "-q", "--depth", "1", "origin", setup.first])
         yield* git([...repository, "checkout", "-q", "--detach", setup.first])
-      })
+      }),
     ),
-    expected: checkedOutAtCommit
-  }
+    expected: checkedOutAtCommit,
+  },
 ]
 
 describe("Bun runtime source caches inside another repository", () => {
@@ -399,10 +399,10 @@ describe("Bun runtime source caches inside another repository", () => {
 
           expect({ observed, config: yield* fs.readFileString(setup.config) }).toEqual({
             observed: row.expected(setup),
-            config: setup.original
+            config: setup.original,
           })
         }),
-      20_000
+      20_000,
     )
   }
 })
@@ -427,8 +427,8 @@ describe("Bun runtime source checkouts", () => {
 
       expect({ hits: scanned.hits, licences: scanned.licences }).toEqual({
         hits: [],
-        licences: [{ path: "mit.c", expression: "MIT */" }]
+        licences: [{ path: "mit.c", expression: "MIT */" }],
       })
-    })
+    }),
   )
 })

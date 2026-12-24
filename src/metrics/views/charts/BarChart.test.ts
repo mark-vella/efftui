@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { Array } from "effect"
 
 import { rowText } from "@efftui/metrics/Run.ts"
+
 import { barChart } from "./BarChart.ts"
 
 describe("barChart", () => {
@@ -10,15 +11,15 @@ describe("barChart", () => {
       [
         { label: "200", value: 39, valueText: "39" },
         { label: "404", value: 1, valueText: "1" },
-        { label: "500", value: 0, valueText: "0" }
+        { label: "500", value: 0, valueText: "0" },
       ],
-      20
+      20,
     )
 
     expect(Array.map(rows, rowText)).toEqual([
       "200 █████████████ 39", //
       "404 ▍              1",
-      "500                0"
+      "500                0",
     ])
   })
 
@@ -29,7 +30,7 @@ describe("barChart", () => {
       { text: "a ve… ", ink: "text" },
       { text: "███████", ink: "bar" },
       { text: " ", ink: "muted" },
-      { text: "2", ink: "text" }
+      { text: "2", ink: "text" },
     ])
   })
 
@@ -39,24 +40,24 @@ describe("barChart", () => {
         barChart(
           [
             { label: "abc😀 long label", value: 2, valueText: "2" },
-            { label: "ab😀 long label", value: 2, valueText: "2" }
+            { label: "ab😀 long label", value: 2, valueText: "2" },
           ],
-          15
+          15,
         ),
-        rowText
-      )
+        rowText,
+      ),
     ).toEqual(["abc…  ███████ 2", "ab😀… ███████ 2"])
   })
 
   test("a long value text is cut to a third of the width", () => {
     expect(Array.map(barChart([{ label: "p99", value: 1, valueText: "123456789012345" }], 15), rowText)).toEqual([
-      "p99 █████ 1234…"
+      "p99 █████ 1234…",
     ])
   })
 
   test("a label from the app shows its control characters as spaces", () => {
     expect(Array.map(barChart([{ label: "a\u001b[2Jb", value: 1, valueText: "1" }], 30), rowText)).toEqual([
-      "a [2Jb █████████████████████ 1"
+      "a [2Jb █████████████████████ 1",
     ])
   })
 })

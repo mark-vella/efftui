@@ -1,12 +1,13 @@
-import { TextAttributes } from "@opentui/core"
 import { Array } from "effect"
 
 import { useHelpSections } from "@efftui/keymap/hooks.ts"
 import type { HelpSection } from "@efftui/keymap/hooks.ts"
 import type { HelpScroll } from "@efftui/keymap/register.ts"
-import { frameTitle } from "./frame.ts"
+import { TextAttributes } from "@opentui/core"
+
 import { KeyRow, keyColumnWidth } from "./KeyRow.tsx"
 import { SafeText } from "./SafeText.tsx"
+import { frameTitle } from "./frame.ts"
 import { useTheme } from "./use-theme.ts"
 
 const borderRows = 2

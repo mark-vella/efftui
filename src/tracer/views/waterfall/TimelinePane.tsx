@@ -1,29 +1,30 @@
-import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
 import { Option } from "effect"
 
+import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
 import type { Pane } from "@efftui/app/machine.ts"
 import { useCommandKeys } from "@efftui/keymap/hooks.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
 import type { Ink } from "@efftui/tracer/bars.ts"
 import type { Outcome } from "@efftui/tracer/span-text.ts"
-import { padEndToCells } from "@efftui/ui/display-text.ts"
-import { overflowHint } from "@efftui/ui/overflow.ts"
 import { Runs } from "@efftui/ui/Runs.tsx"
 import { SafeSpan, SafeText } from "@efftui/ui/SafeText.tsx"
 import { SplitPane } from "@efftui/ui/SplitPane.tsx"
+import { padEndToCells } from "@efftui/ui/display-text.ts"
+import { overflowHint } from "@efftui/ui/overflow.ts"
 import { useTheme } from "@efftui/ui/use-theme.ts"
+
+import type { BarTone } from "./TimelineLayout.ts"
 import { timeline, timelinePaneAtom } from "./atoms.ts"
 import { durationCells, fitSummary, outcomeCells } from "./pane.ts"
 import type { PaneRow, TimelinePane as TimelinePaneView } from "./pane.ts"
-import type { BarTone } from "./TimelineLayout.ts"
 
 const toneColors = (theme: Theme): Record<BarTone, string> => ({
   external: theme.textMuted,
   running: theme.info,
   lastSeen: theme.warning,
   succeeded: theme.success,
-  failed: theme.error
+  failed: theme.error,
 })
 
 const outcomeText: Record<Outcome, string> = {
@@ -31,7 +32,7 @@ const outcomeText: Record<Outcome, string> = {
   lastSeen: "LAST SEEN",
   succeeded: "OK",
   failed: "FAILED",
-  external: "EXTERNAL"
+  external: "EXTERNAL",
 }
 
 const outcomeColor = (theme: Theme, outcome: Outcome) =>
@@ -40,7 +41,7 @@ const outcomeColor = (theme: Theme, outcome: Outcome) =>
     lastSeen: theme.warning,
     succeeded: theme.success,
     failed: theme.error,
-    external: theme.textMuted
+    external: theme.textMuted,
   })[outcome]
 
 const SpanRow = ({ row, nameCells }: { readonly row: PaneRow; readonly nameCells: number }) => {
@@ -84,7 +85,7 @@ const Summary = ({ pane }: { readonly pane: TimelinePaneView }) => {
   const fitted = fitSummary(
     pane.summary,
     Option.map(keys, (shown) => `${shown} ${pane.scopeAction}`),
-    pane.summaryColumns
+    pane.summaryColumns,
   )
 
   return (
@@ -100,8 +101,8 @@ const Summary = ({ pane }: { readonly pane: TimelinePaneView }) => {
               <SafeSpan fg={theme.accent}>{shown}</SafeSpan>
               {` ${pane.scopeAction}`}
             </>
-          )
-        }
+          ),
+        },
       )}
     </SafeText>
   )

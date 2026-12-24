@@ -1,8 +1,6 @@
-import type { SessionRequestFailed } from "@efftui/session/error.ts"
-import { reportSessionFailure } from "@efftui/commands/CommandRequests.ts"
-import type { EffectFailure } from "@xstate/effect"
 import { Cause, DateTime, Duration, Effect, Match, Option, Schema } from "effect"
 
+import { reportSessionFailure } from "@efftui/commands/CommandRequests.ts"
 import { Consumer, consumerLabel } from "@efftui/debugger/DebugAuthority.ts"
 import type {
   AgentControlDisabled,
@@ -11,22 +9,24 @@ import type {
   NotAttached,
   NotPaused,
   OutcomeUnknown,
-  StaleState
+  StaleState,
 } from "@efftui/debugger/DebugAuthority.ts"
 import type {
   DebuggerAlreadyAttached,
   DebuggerError,
   FiberNotFound,
-  InstrumentationConflict
+  InstrumentationConflict,
 } from "@efftui/debugger/EffectDebugger.ts"
 import type { InspectorError } from "@efftui/debugger/InspectorClient.ts"
+import type { SessionRequestFailed } from "@efftui/session/error.ts"
+import type { EffectFailure } from "@xstate/effect"
 
 export const Remedy = Schema.Literals([
   "StartDebuggee",
   "FreeDebuggee",
   "RestartDebuggee",
   "TakeControl",
-  "FollowMessage"
+  "FollowMessage",
 ])
 
 export type Remedy = typeof Remedy.Type
@@ -43,8 +43,8 @@ export class DebugProblem extends Schema.TaggedError<DebugProblem, { readonly br
   "DebugProblem",
   {
     problem: Problem,
-    remedy: Remedy
-  }
+    remedy: Remedy,
+  },
 ) {
   override get message() {
     return this.problem.text
@@ -84,13 +84,13 @@ const inspectorProblem = ({ reason }: InspectorError) =>
     InspectorCommandFailed: ({ message }) => followMessage(message),
     InspectorTimedOut: ({ method, timeout }) =>
       followMessage(
-        `${method} got no answer within ${Duration.format(timeout)}; whether it acted is unknown. Inspect the debugger state before another command`
+        `${method} got no answer within ${Duration.format(timeout)}; whether it acted is unknown. Inspect the debugger state before another command`,
       ),
     InspectorUnresponsive: ({ message }) => freeDebuggee(message),
     InspectorResponseInvalid: ({ method }) =>
       followMessage(
-        `The reply to ${method} could not be read; whether it acted is unknown. Inspect the debugger state before another command`
-      )
+        `The reply to ${method} could not be read; whether it acted is unknown. Inspect the debugger state before another command`,
+      ),
   })
 
 const seenAgo = (lastSeen: DateTime.Utc, now: DateTime.Utc) => {
@@ -117,15 +117,15 @@ const problemOf = (failure: DebugFailure, now: DateTime.Utc) =>
       followMessage("the debuggee is not paused; pause it before inspecting values or interrupting a fiber"),
     FiberNotFound: ({ fiberId }) =>
       followMessage(
-        `fiber #${fiberId} is not tracked; check the current fiber list before choosing a fiber to interrupt`
+        `fiber #${fiberId} is not tracked; check the current fiber list before choosing a fiber to interrupt`,
       ),
     LeaseHeld: ({ holder, lastSeen }) =>
       new DebugProblem({
         problem: {
           text: `${consumerLabel(holder)} holds the debugger (last seen ${seenAgo(lastSeen, now)} ago)`,
-          heldBy: Option.some(holder)
+          heldBy: Option.some(holder),
         },
-        remedy: "TakeControl"
+        remedy: "TakeControl",
       }),
     AgentControlDisabled: () => followMessage("agent control is off; enable it in the TUI before requesting control"),
     StaleState: (stale) => followMessage(staleProblem(stale)),
@@ -133,14 +133,14 @@ const problemOf = (failure: DebugFailure, now: DateTime.Utc) =>
       followMessage("another debugger command is still running; wait for it to finish before trying again"),
     OutcomeUnknown: ({ command, timeout }) =>
       followMessage(
-        `${command} got no answer within ${Duration.format(timeout)}; whether it acted is unknown. Check debugger state and the fiber list before another command`
+        `${command} got no answer within ${Duration.format(timeout)}; whether it acted is unknown. Check debugger state and the fiber list before another command`,
       ),
-    "Session.RequestFailed": ({ message }) => followMessage(message)
+    "Session.RequestFailed": ({ message }) => followMessage(message),
   })
 
 export const asDebugProblem = <A, R>(effect: Effect.Effect<A, DebugFailure, R>) =>
   effect.pipe(
     reportSessionFailure,
     Effect.tapError((failure) => Effect.logWarning("Debug operation failed", failure)),
-    Effect.catch((error) => DateTime.now.pipe(Effect.flatMap((now) => Effect.fail(problemOf(error, now)))))
+    Effect.catch((error) => DateTime.now.pipe(Effect.flatMap((now) => Effect.fail(problemOf(error, now))))),
   )

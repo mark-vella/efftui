@@ -6,14 +6,15 @@ import { GitHub } from "@efftui/release/github/GitHub.ts"
 import { releaseServices } from "@efftui/release/testing/release-services.ts"
 import { stubCheckout } from "@efftui/release/testing/stub-binary.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
-import { CheckFailed, TagMismatch } from "./error.ts"
+
 import { Release } from "./Release.ts"
+import { CheckFailed, TagMismatch } from "./error.ts"
 
 const it = testEffect(releaseServices)
 
 const checkIn = (root: string, tag: Option.Option<string>) =>
   Release.use((release) => release.check({ tag })).pipe(
-    Effect.provide(Release.layer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})])))
+    Effect.provide(Release.layer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
   )
 
 const scripts = ["gate", "perf:cpu"]
@@ -32,7 +33,7 @@ const recordingCheckout = Effect.fnUntraced(function* (failing: Option.Option<st
 
   yield* fs.writeFileString(
     layout.packageJson,
-    JSON.stringify({ ...manifest, scripts: Object.fromEntries(scripts.map((script) => [script, record(script)])) })
+    JSON.stringify({ ...manifest, scripts: Object.fromEntries(scripts.map((script) => [script, record(script)])) }),
   )
 
   const recorded = fs.readFileString(log).pipe(
@@ -44,8 +45,8 @@ const recordingCheckout = Effect.fnUntraced(function* (failing: Option.Option<st
           const [script = "", home = "", ...xdg] = line.split(" ")
 
           return { script, home, xdg }
-        })
-    )
+        }),
+    ),
   )
 
   return { root: layout.root, log, recorded }
@@ -77,7 +78,7 @@ describe("release check", () => {
 
         expect(yield* fs.exists(home)).toBe(false)
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -91,7 +92,7 @@ describe("release check", () => {
         expect(error).toEqual(new CheckFailed({ check: "gate", exitCode: 1 }))
         expect((yield* checkout.recorded).map(({ script }) => script)).toEqual(["gate"])
       }),
-    30_000
+    30_000,
   )
 
   it.live("a tag for another version fails before any check runs", () =>
@@ -103,6 +104,6 @@ describe("release check", () => {
 
       expect(error).toEqual(new TagMismatch({ tag: "v0.0.1", version: "9.9.9" }))
       expect(yield* fs.exists(checkout.log)).toBe(false)
-    })
+    }),
   )
 })

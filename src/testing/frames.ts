@@ -1,5 +1,6 @@
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, Option } from "effect"
+
+import type { TestRendererSetup } from "@opentui/core/testing"
 
 const insideFrames = (row: string) => Array.map(row.split("││"), (part) => part.replace(/^│/, "").replace(/ *│?$/, ""))
 
@@ -17,17 +18,17 @@ export const framedRowsIn = (frame: string, title: string): ReadonlyArray<string
       onSome: (top) => {
         const column = Option.getOrElse(
           Array.findFirstIndex(rows[top]?.split("┐┌") ?? [], (part) => part.includes(`─ ${title} ─`)),
-          () => 0
+          () => 0,
         )
 
         return withoutPadding(
           Array.map(
             Array.takeWhile(Array.drop(rows, top + 1), (row) => row.startsWith("│")),
-            (row) => insideFrames(row)[column] ?? ""
-          )
+            (row) => insideFrames(row)[column] ?? "",
+          ),
         )
-      }
-    }
+      },
+    },
   )
 }
 

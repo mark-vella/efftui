@@ -5,7 +5,7 @@ const glyphs = {
   f: ["..##", ".#..", "####", ".#..", ".#..", ".#..", ".#.."],
   t: ["....", ".#..", "####", ".#..", ".#..", ".#..", "..##"],
   u: [".....", ".....", "#...#", "#...#", "#...#", "#..##", ".##.#"],
-  i: [".#.", "...", "##.", ".#.", ".#.", ".#.", "###"]
+  i: [".#.", "...", "##.", ".#.", ".#.", ".#.", "###"],
 } as const
 
 const word = ["e", "f", "f", "t", "u", "i"] as const
@@ -22,7 +22,7 @@ export type WordmarkPalette = {
 /** Catppuccin Mocha, for dark page backgrounds, and Latte, for light ones. */
 export const wordmarkPalettes = {
   dark: { text: "#cdd6f4", border: "#89b4fa", green: "#a6e3a1", blue: "#89b4fa", peach: "#fab387", red: "#f38ba8" },
-  light: { text: "#4c4f69", border: "#1e66f5", green: "#40a02b", blue: "#1e66f5", peach: "#fe640b", red: "#d20f39" }
+  light: { text: "#4c4f69", border: "#1e66f5", green: "#40a02b", blue: "#1e66f5", peach: "#fe640b", red: "#d20f39" },
 } satisfies { readonly [Scheme in "dark" | "light"]: WordmarkPalette }
 
 const cell = 6
@@ -49,8 +49,8 @@ const titleWidth = (Array.lastNonEmpty(advances) - 1) * cell
 
 const cells = Array.flatMap(Array.zip(letters, advances), ([glyph, advance]) =>
   Array.flatMap(glyph, (row: string, y) =>
-    Array.flatMap(Array.fromIterable(row), (pixel, x) => (pixel === "#" ? [[advance + x, y] as const] : []))
-  )
+    Array.flatMap(Array.fromIterable(row), (pixel, x) => (pixel === "#" ? [[advance + x, y] as const] : [])),
+  ),
 )
 
 /** Each waterfall row as [indent, start, length, colour]: children indent and start after their parent. */
@@ -60,7 +60,7 @@ const spans = [
   [1, 0.22, 0.62, "green"],
   [2, 0.24, 0.3, "blue"],
   [2, 0.56, 0.26, "peach"],
-  [1, 0.86, 0.12, "red"]
+  [1, 0.86, 0.12, "red"],
 ] as const
 
 const left = stroke / 2
@@ -79,12 +79,12 @@ const frame = [
   `M${gapEnd} ${borderY}H${right - r}Q${right} ${borderY} ${right} ${borderY + r}`,
   `V${bottom - r}Q${right} ${bottom} ${right - r} ${bottom}`,
   `H${left + r}Q${left} ${bottom} ${left} ${bottom - r}`,
-  `V${borderY + r}Q${left} ${borderY} ${left + r} ${borderY}H${gapStart}`
+  `V${borderY + r}Q${left} ${borderY} ${left + r} ${borderY}H${gapStart}`,
 ].join("")
 
 const title = Array.map(
   cells,
-  ([x, y]) => `<rect x="${titleX + x * cell}" y="${titleY + y * cell}" width="${cell}" height="${cell}"/>`
+  ([x, y]) => `<rect x="${titleX + x * cell}" y="${titleY + y * cell}" width="${cell}" height="${cell}"/>`,
 ).join("")
 
 const barLeft = 24

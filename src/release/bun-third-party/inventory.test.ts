@@ -1,7 +1,7 @@
-import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, Effect } from "effect"
 
+import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
 import { AmbiguousSource, UnreadableInput } from "./error.ts"
@@ -20,8 +20,8 @@ const webkit = (platform: string) =>
     source: {
       kind: "prebuilt",
       url: `https://github.com/oven-sh/WebKit/releases/download/autobuild-2e2aa229/bun-webkit-${platform}.tar.gz`,
-      identity: "2e2aa229"
-    }
+      identity: "2e2aa229",
+    },
   }) as const
 
 const brotli = (commit: string) =>
@@ -45,7 +45,7 @@ describe("Bun runtime third-party inventory", () => {
       const evaluated: Evaluated = [
         { target: "darwin-arm64", dependencies: [zstd, webkit("macos-arm64")] },
         { target: "linux-arm64", dependencies: [zstd, webkit("linux-arm64"), sqlite] },
-        { target: "linux-x64", dependencies: [zstd, webkit("linux-amd64"), sqlite] }
+        { target: "linux-x64", dependencies: [zstd, webkit("linux-amd64"), sqlite] },
       ]
 
       const grouped = yield* dependencyTargets(evaluated)
@@ -53,9 +53,9 @@ describe("Bun runtime third-party inventory", () => {
       expect(Array.map(grouped, ([dependency, targets]) => [dependency.name, targets])).toEqual([
         ["zstd", ["darwin-arm64", "linux-arm64", "linux-x64"]],
         ["WebKit", ["darwin-arm64", "linux-arm64", "linux-x64"]],
-        ["sqlite", ["linux-arm64", "linux-x64"]]
+        ["sqlite", ["linux-arm64", "linux-x64"]],
       ])
-    })
+    }),
   )
 
   it.effect("refuse a dependency whose pin differs between targets", () =>
@@ -63,16 +63,16 @@ describe("Bun runtime third-party inventory", () => {
       const error = yield* Effect.flip(
         dependencyTargets([
           { target: "darwin-arm64", dependencies: [brotli("v1.1.0")] },
-          { target: "linux-x64", dependencies: [brotli("ed738e84")] }
-        ])
+          { target: "linux-x64", dependencies: [brotli("ed738e84")] },
+        ]),
       )
 
       expect(error).toBeInstanceOf(AmbiguousSource)
       expect([error.dependencyOrRepository, error.sources]).toEqual([
         "brotli",
-        ["brotli google/brotli@v1.1.0", "brotli google/brotli@ed738e84"]
+        ["brotli google/brotli@v1.1.0", "brotli google/brotli@ed738e84"],
       ])
-    })
+    }),
   )
 
   it.effect("refuse one GitHub repository pinned at two commits under two names", () =>
@@ -83,17 +83,17 @@ describe("Bun runtime third-party inventory", () => {
             target: "linux-x64",
             dependencies: [
               { name: "lolhtml", source: { kind: "github-archive", repo: "oven-sh/lol-html", commit: "725ce499" } },
-              { name: "lol-html", source: { kind: "github-archive", repo: "oven-sh/lol-html", commit: "0000beef" } }
-            ]
-          }
-        ])
+              { name: "lol-html", source: { kind: "github-archive", repo: "oven-sh/lol-html", commit: "0000beef" } },
+            ],
+          },
+        ]),
       )
 
       expect([error.dependencyOrRepository, error.sources]).toEqual([
         "oven-sh/lol-html",
-        ["lolhtml oven-sh/lol-html@725ce499", "lol-html oven-sh/lol-html@0000beef"]
+        ["lolhtml oven-sh/lol-html@725ce499", "lol-html oven-sh/lol-html@0000beef"],
       ])
-    })
+    }),
   )
 
   it.effect("refuse one GitHub repository under two names at one commit", () =>
@@ -104,36 +104,36 @@ describe("Bun runtime third-party inventory", () => {
             target: "linux-x64",
             dependencies: [
               { name: "lolhtml", source: { kind: "github-archive", repo: "oven-sh/lol-html", commit: "725ce499" } },
-              { name: "lol-html", source: { kind: "github-archive", repo: "oven-sh/lol-html", commit: "725ce499" } }
-            ]
-          }
-        ])
+              { name: "lol-html", source: { kind: "github-archive", repo: "oven-sh/lol-html", commit: "725ce499" } },
+            ],
+          },
+        ]),
       )
 
       expect(error).toBeInstanceOf(AmbiguousSource)
       expect([error.dependencyOrRepository, error.sources]).toEqual([
         "oven-sh/lol-html",
-        ["lolhtml oven-sh/lol-html@725ce499", "lol-html oven-sh/lol-html@725ce499"]
+        ["lolhtml oven-sh/lol-html@725ce499", "lol-html oven-sh/lol-html@725ce499"],
       ])
-    })
+    }),
   )
 
   it.effect("read the package directories Bun's codegen installs and bundles", () =>
     Effect.gen(function* () {
       expect(yield* npmRoots(codegen)).toEqual(["packages/bun-error", "src/node-fallbacks"])
-    })
+    }),
   )
 
   it.effect("refuse a codegen.ts that installs a package directory the generator cannot read", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(
         npmRoots(
-          `${codegen}\n  const installStamp = emitPackageInstall(n, cfg, resolve(cfg.cwd, "packages", "bun-overlay"));`
-        )
+          `${codegen}\n  const installStamp = emitPackageInstall(n, cfg, resolve(cfg.cwd, "packages", "bun-overlay"));`,
+        ),
       )
 
       expect(error).toBeInstanceOf(UnreadableInput)
       expect(error.input).toBe("scripts/build/codegen.ts")
-    })
+    }),
   )
 })

@@ -1,4 +1,3 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import {
   Array,
@@ -14,13 +13,25 @@ import {
   Queue,
   Schema,
   Scope,
-  Stream
+  Stream,
 } from "effect"
 import type { Cause } from "effect"
 import { TestClock } from "effect/testing"
 
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
+import {
+  CurrentFiberHookTaken,
+  DebuggeeState,
+  DebuggerAlreadyAttached,
+  FiberNotFound,
+  ForeignInstrumentation,
+  InstrumentationConflict,
+  InstrumentationFailed,
+} from "@efftui/debugger/EffectDebugger.ts"
+import type { DebugSession, FiberId } from "@efftui/debugger/EffectDebugger.ts"
+import * as InspectorClient from "@efftui/debugger/InspectorClient.ts"
 import {
   AttachmentGeneration,
   DebuggerChange,
@@ -29,21 +40,10 @@ import {
   DetachReason,
   LeaseGeneration,
   LeaseHeld,
-  PauseGeneration
+  PauseGeneration,
 } from "@efftui/debugger/domain.ts"
 import type { AuthorityId, Consumer, DebuggerUpdate, LeaseToken } from "@efftui/debugger/domain.ts"
-import {
-  CurrentFiberHookTaken,
-  DebuggeeState,
-  DebuggerAlreadyAttached,
-  FiberNotFound,
-  ForeignInstrumentation,
-  InstrumentationConflict,
-  InstrumentationFailed
-} from "@efftui/debugger/EffectDebugger.ts"
-import type { DebugSession, FiberId } from "@efftui/debugger/EffectDebugger.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
-import * as InspectorClient from "@efftui/debugger/InspectorClient.ts"
 import type { SessionEvent } from "@efftui/server/Api.ts"
 import { AttachView, ConsumerHeader, LeaseHeader, LeaseView } from "@efftui/server/DebuggerApi.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -54,7 +54,7 @@ import {
   openEvents,
   request,
   sessionCredentials,
-  sessionLog
+  sessionLog,
 } from "@efftui/testing/session-api.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
@@ -65,7 +65,7 @@ const agent: Consumer = { kind: "agent", name: "claude" }
 
 const updateWhere = (predicate: (update: DebuggerUpdate) => boolean) =>
   DebugAuthority.use((authority) =>
-    authority.changes.pipe(Stream.filter(predicate), Stream.runHead, Effect.flatMap(Effect.fromOption), Effect.orDie)
+    authority.changes.pipe(Stream.filter(predicate), Stream.runHead, Effect.flatMap(Effect.fromOption), Effect.orDie),
   )
 
 const isPaused = (update: DebuggerUpdate) => DebuggerState.guards.Paused(update.status.state)
@@ -81,13 +81,13 @@ const holding = (lease: LeaseToken) => ({ [LeaseHeader]: lease })
 const send = Effect.fnUntraced(function* (
   method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
-  options: { readonly lease?: LeaseToken; readonly json?: Schema.Json } = {}
+  options: { readonly lease?: LeaseToken; readonly json?: Schema.Json } = {},
 ) {
   const credentials = yield* sessionCredentials
 
   const headers = Option.match(Option.fromUndefinedOr(options.lease), {
     onNone: () => credentials,
-    onSome: (lease) => ({ ...credentials, ...holding(lease) })
+    onSome: (lease) => ({ ...credentials, ...holding(lease) }),
   })
 
   const payload = Option.map(Option.fromUndefinedOr(options.json), (json) => JSON.stringify(json))
@@ -100,15 +100,15 @@ const at = String.raw`"at":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"`
 
 const leaseEnd = (holder: Consumer, reason: string) =>
   new RegExp(
-    `^\\{"_tag":"NotAttached","lease":\\{"holder":\\{"kind":"${holder.kind}","name":"${holder.name}"\\},"reason":\\{"_tag":"${reason}"\\},${at}\\}\\}$`
+    `^\\{"_tag":"NotAttached","lease":\\{"holder":\\{"kind":"${holder.kind}","name":"${holder.name}"\\},"reason":\\{"_tag":"${reason}"\\},${at}\\}\\}$`,
   )
 
 const releasedByTui = new RegExp(
-  `^\\{"_tag":"LeaseNotHeld","lease":\\{"holder":\\{"kind":"tui","name":"efftui"\\},"reason":\\{"_tag":"HolderReleased"\\},${at}\\}\\}$`
+  `^\\{"_tag":"LeaseNotHeld","lease":\\{"holder":\\{"kind":"tui","name":"efftui"\\},"reason":\\{"_tag":"HolderReleased"\\},${at}\\}\\}$`,
 )
 
 const disconnected = new InspectorClient.InspectorError({
-  reason: new InspectorClient.InspectorDisconnected({ method: "Runtime.getProperties", cause: Option.none() })
+  reason: new InspectorClient.InspectorDisconnected({ method: "Runtime.getProperties", cause: Option.none() }),
 })
 
 const fakeSession = Effect.fnUntraced(function* (overrides: Partial<DebugSession> = {}) {
@@ -127,7 +127,7 @@ const fakeSession = Effect.fnUntraced(function* (overrides: Partial<DebugSession
     pauseOnDefects: Effect.succeed(false),
     setPauseOnDefects: Effect.succeed,
     takePauseReveal: Effect.succeed({ location: Option.none(), values: [] }),
-    ...overrides
+    ...overrides,
   }
 
   return { session, states }
@@ -136,14 +136,14 @@ const fakeSession = Effect.fnUntraced(function* (overrides: Partial<DebugSession
 const authorityOver = (attach: ReturnType<CurrentSession["Service"]["attach"]>) =>
   DebugAuthority.layerWithoutDependencies.pipe(
     Layer.provide(Layer.succeed(CurrentSession, CurrentSession.of({ attach: () => attach, detach: Effect.void }))),
-    Layer.provide(BunCrypto.layer)
+    Layer.provide(BunCrypto.layer),
   )
 
 const pausedAtStatement = DebuggeeState.Paused({ reason: "other", location: Option.none() })
 
 const authorityId = DebugAuthority.use((authority) => authority.status).pipe(
   Effect.flatMap((status) => Effect.fromOption(status.authorityId)),
-  Effect.orDie
+  Effect.orDie,
 )
 
 const detachedStatus = (
@@ -151,7 +151,7 @@ const detachedStatus = (
   generations: number,
   agentControl: boolean,
   agentControlSetBy: Option.Option<Consumer> = Option.none(),
-  leases = generations
+  leases = generations,
 ) => ({
   state: DebuggerState.cases.Detached.make({}),
   attachmentGeneration: AttachmentGeneration.make(generations),
@@ -160,7 +160,7 @@ const detachedStatus = (
   authorityId: Option.some(authority),
   controller: Option.none(),
   agentControl,
-  agentControlSetBy
+  agentControlSetBy,
 })
 
 describe("the debugger over HTTP against a node debuggee, with no debug view machine running", () => {
@@ -183,12 +183,12 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
             const before = yield* client.debugger.status({ headers: {} })
 
             const lastSeen = yield* Effect.fromOption(
-              Option.map(before.controller, (controller) => controller.lastSeen)
+              Option.map(before.controller, (controller) => controller.lastSeen),
             )
 
             const generations = {
               attachmentGeneration: paused.status.attachmentGeneration,
-              pauseGeneration: paused.status.pauseGeneration
+              pauseGeneration: paused.status.pauseGeneration,
             }
 
             const refused = yield* send("POST", `/api/debugger/fibers/${target.id}/interrupt`, { json: generations })
@@ -202,15 +202,15 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
 
             expect(refused).toEqual({
               status: 409,
-              body: `{"_tag":"LeaseHeld","holder":{"kind":"tui","name":"efftui"},"lastSeen":"${DateTime.formatIso(lastSeen)}","lease":null}`
+              body: `{"_tag":"LeaseHeld","holder":{"kind":"tui","name":"efftui"},"lastSeen":"${DateTime.formatIso(lastSeen)}","lease":null}`,
             })
             expect(typed).toEqual(new LeaseHeld({ holder: tui, lastSeen, lease: Option.none() }))
             expect(DebuggerState.guards.Paused(later.state)).toBe(true)
             expect(later.pauseGeneration).toBe(paused.status.pauseGeneration)
-          })
+          }),
         )
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -225,7 +225,7 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
 
             const first = yield* client.debugger.attach({
               headers: {},
-              payload: { url: debuggee.url.href, consumer: tui }
+              payload: { url: debuggee.url.href, consumer: tui },
             })
 
             yield* updateWhere(isPaused)
@@ -233,16 +233,16 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
 
             const second = yield* client.debugger.attach({
               headers: {},
-              payload: { url: debuggee.url.href, consumer: tui }
+              payload: { url: debuggee.url.href, consumer: tui },
             })
 
             const paused = yield* updateWhere(
-              (update) => isPaused(update) && update.status.attachmentGeneration === second.attachmentGeneration
+              (update) => isPaused(update) && update.status.attachmentGeneration === second.attachmentGeneration,
             )
 
             const stale = yield* send("POST", "/api/debugger/resume", {
               lease: second.leaseToken,
-              json: { attachmentGeneration: first.attachmentGeneration }
+              json: { attachmentGeneration: first.attachmentGeneration },
             })
 
             yield* Effect.sleep("300 millis")
@@ -250,18 +250,18 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
 
             expect([first.attachmentGeneration, second.attachmentGeneration]).toEqual([
               AttachmentGeneration.make(1),
-              AttachmentGeneration.make(2)
+              AttachmentGeneration.make(2),
             ])
             expect(stale).toEqual({
               status: 409,
-              body: '{"_tag":"StaleState","generation":"attachment","requested":1,"current":2}'
+              body: '{"_tag":"StaleState","generation":"attachment","requested":1,"current":2}',
             })
             expect(DebuggerState.guards.Paused(later.state)).toBe(true)
             expect(later.pauseGeneration).toBe(paused.status.pauseGeneration)
-          })
+          }),
         )
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -277,7 +277,7 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
 
             const attached = yield* client.debugger.attach({
               headers: {},
-              payload: { url: debuggee.url.href, consumer: agent }
+              payload: { url: debuggee.url.href, consumer: agent },
             })
 
             yield* updateWhere(isPaused)
@@ -286,7 +286,7 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
 
             const next = yield* send("POST", "/api/debugger/pause", {
               lease: attached.leaseToken,
-              json: { attachmentGeneration: attached.attachmentGeneration }
+              json: { attachmentGeneration: attached.attachmentGeneration },
             })
 
             const status = yield* client.debugger.status({ headers: {} })
@@ -294,10 +294,10 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
             expect(next.status).toBe(409)
             expect(next.body).toMatch(leaseEnd(agent, "DebuggeeExited"))
             expect(status).toEqual(detachedStatus(yield* authorityId, 1, true, Option.some(tui)))
-          })
+          }),
         )
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 })
 
@@ -309,18 +309,18 @@ describe("the debugger lease over HTTP", () => {
         const acquire = yield* send("POST", "/api/debugger/lease", { json: { consumer: agent } })
 
         const attach = yield* send("POST", "/api/debugger/attach", {
-          json: { url: "ws://127.0.0.1:9229/agent", consumer: agent }
+          json: { url: "ws://127.0.0.1:9229/agent", consumer: agent },
         })
 
         const status = yield* client.debugger.status({ headers: {} })
 
         expect([acquire, attach]).toEqual([
           { status: 403, body: '{"_tag":"AgentControlDisabled"}' },
-          { status: 403, body: '{"_tag":"AgentControlDisabled"}' }
+          { status: 403, body: '{"_tag":"AgentControlDisabled"}' },
         ])
         expect(status).toEqual(detachedStatus(yield* authorityId, 0, false))
-      })
-    )
+      }),
+    ),
   )
 
   it.live("a released lease answers 410 LeaseNotHeld with how it ended, and a lease someone else holds 409", () =>
@@ -336,17 +336,17 @@ describe("the debugger lease over HTTP", () => {
 
         expect([renewed, released]).toEqual([
           { status: 204, body: "" },
-          { status: 204, body: "" }
+          { status: 204, body: "" },
         ])
         expect(other.status).toBe(409)
         expect(other.body).toMatch(
-          /^\{"_tag":"LeaseHeld","holder":\{"kind":"tui","name":"efftui"\},"lastSeen":"[^"]+","lease":null\}$/
+          /^\{"_tag":"LeaseHeld","holder":\{"kind":"tui","name":"efftui"\},"lastSeen":"[^"]+","lease":null\}$/,
         )
         expect(again.status).toBe(410)
         expect(again.body).toMatch(releasedByTui)
         expect(tokenless.status).toBe(400)
-      })
-    )
+      }),
+    ),
   )
 
   it.live(
@@ -362,7 +362,7 @@ describe("the debugger lease over HTTP", () => {
 
             const attached = yield* client.debugger.attach({
               headers: holding(leaseToken),
-              payload: { url: "ws://127.0.0.1:9229/fake" }
+              payload: { url: "ws://127.0.0.1:9229/fake" },
             })
 
             const status = yield* client.debugger.status({ headers: {} })
@@ -370,7 +370,7 @@ describe("the debugger lease over HTTP", () => {
 
             const ended = yield* send("POST", "/api/debugger/attach", {
               lease: leaseToken,
-              json: { url: "ws://127.0.0.1:9229/fake" }
+              json: { url: "ws://127.0.0.1:9229/fake" },
             })
 
             expect(attached.leaseToken).toBe(leaseToken)
@@ -378,14 +378,14 @@ describe("the debugger lease over HTTP", () => {
             expect(ended.status).toBe(410)
             expect(ended.body).toMatch(releasedByTui)
           }),
-          { authority: authorityOver(Effect.succeed(session)) }
+          { authority: authorityOver(Effect.succeed(session)) },
         )
-      })
+      }),
   )
 
   for (const { name, renews } of [
     { name: "carrying the agent's lease renews it", renews: true },
-    { name: "without the lease leaves its idle bound where it was", renews: false }
+    { name: "without the lease leaves its idle bound where it was", renews: false },
   ] as const) {
     it.effect(`a GET /api/debugger ${name}`, () =>
       inSession(
@@ -402,16 +402,16 @@ describe("the debugger lease over HTTP", () => {
           const ended = yield* updateWhere(isLeaseEnded)
 
           expect(Option.map(late.controller, ({ consumer }) => consumer)).toEqual(
-            renews ? Option.some(agent) : Option.none()
+            renews ? Option.some(agent) : Option.none(),
           )
           expect(ended.change).toEqual(
             DebuggerChange.cases.LeaseEnded.make({
               holder: agent,
-              reason: DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(180) })
-            })
+              reason: DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(180) }),
+            }),
           )
-        })
-      )
+        }),
+      ),
     )
   }
 })
@@ -423,18 +423,18 @@ describe("debugger failures over HTTP", () => {
         const client = yield* apiClient
 
         const refused = yield* send("POST", "/api/debugger/attach", {
-          json: { url: "ws://127.0.0.1:1/nobody", consumer: tui }
+          json: { url: "ws://127.0.0.1:1/nobody", consumer: tui },
         })
 
         const status = yield* client.debugger.status({ headers: {} })
 
         expect(refused).toEqual({
           status: 502,
-          body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorConnectFailed","url":"ws://127.0.0.1:1/nobody"}}'
+          body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorConnectFailed","url":"ws://127.0.0.1:1/nobody"}}',
         })
         expect(status).toEqual(detachedStatus(yield* authorityId, 0, false, Option.none(), 1))
-      })
-    )
+      }),
+    ),
   )
 
   it.live("an attach without a consumer or a lease, or to a URL that is not ws://, answers 400", () =>
@@ -443,15 +443,15 @@ describe("debugger failures over HTTP", () => {
         const anonymous = yield* send("POST", "/api/debugger/attach", { json: { url: "ws://127.0.0.1:9229/x" } })
 
         const http = yield* send("POST", "/api/debugger/attach", {
-          json: { url: "http://127.0.0.1:9229/x", consumer: tui }
+          json: { url: "http://127.0.0.1:9229/x", consumer: tui },
         })
 
         expect([anonymous, http]).toEqual([
           { status: 400, body: '{"_tag":"ConsumerRequired"}' },
-          { status: 400, body: '{"_tag":"InvalidInspectorUrl","url":"http://127.0.0.1:9229/x"}' }
+          { status: 400, body: '{"_tag":"InvalidInspectorUrl","url":"http://127.0.0.1:9229/x"}' },
         ])
-      })
-    )
+      }),
+    ),
   )
 
   it.live("an object read the debuggee's exit cuts short answers 409 NotAttached with the lease's end, not 502", () =>
@@ -459,7 +459,7 @@ describe("debugger failures over HTTP", () => {
       const reached = yield* Deferred.make<void>()
 
       const { session, states } = yield* fakeSession({
-        children: () => Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.fail(disconnected)))
+        children: () => Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.fail(disconnected))),
       })
 
       yield* inSession(
@@ -468,7 +468,7 @@ describe("debugger failures over HTTP", () => {
 
           const { leaseToken } = yield* client.debugger.attach({
             headers: {},
-            payload: { url: "ws://127.0.0.1:9229/fake", consumer: tui }
+            payload: { url: "ws://127.0.0.1:9229/fake", consumer: tui },
           })
 
           yield* Queue.offer(states, pausedAtStatement)
@@ -477,7 +477,7 @@ describe("debugger failures over HTTP", () => {
           const reading = yield* send(
             "GET",
             `/api/debugger/objects/object-1?pauseGeneration=${paused.status.pauseGeneration}`,
-            { lease: leaseToken }
+            { lease: leaseToken },
           ).pipe(Effect.forkChild)
 
           yield* Deferred.await(reached)
@@ -487,9 +487,9 @@ describe("debugger failures over HTTP", () => {
           expect(read.status).toBe(409)
           expect(read.body).toMatch(leaseEnd(tui, "DebuggeeExited"))
         }),
-        { authority: authorityOver(Effect.succeed(session)) }
+        { authority: authorityOver(Effect.succeed(session)) },
       )
-    })
+    }),
   )
 })
 
@@ -500,52 +500,52 @@ const refusedAttaches = [
   {
     name: "an attach another Effect instrumentation refuses",
     failure: new InstrumentationConflict({
-      reason: new ForeignInstrumentation({ owner: Option.some("vscode"), version: Option.none() })
+      reason: new ForeignInstrumentation({ owner: Option.some("vscode"), version: Option.none() }),
     }),
     status: 409,
-    body: '{"_tag":"InstrumentationConflict","reason":{"_tag":"ForeignInstrumentation","owner":"vscode","version":null}}'
+    body: '{"_tag":"InstrumentationConflict","reason":{"_tag":"ForeignInstrumentation","owner":"vscode","version":null}}',
   },
   {
     name: "an attach an Effect instrumentation of unknown owner and known version refuses",
     failure: new InstrumentationConflict({
-      reason: new ForeignInstrumentation({ owner: Option.none(), version: Option.some(3) })
+      reason: new ForeignInstrumentation({ owner: Option.none(), version: Option.some(3) }),
     }),
     status: 409,
-    body: '{"_tag":"InstrumentationConflict","reason":{"_tag":"ForeignInstrumentation","owner":null,"version":3}}'
+    body: '{"_tag":"InstrumentationConflict","reason":{"_tag":"ForeignInstrumentation","owner":null,"version":3}}',
   },
   {
     name: "an attach another tool's current-fiber hook refuses",
     failure: new InstrumentationConflict({ reason: new CurrentFiberHookTaken() }),
     status: 409,
-    body: '{"_tag":"InstrumentationConflict","reason":{"_tag":"CurrentFiberHookTaken"}}'
+    body: '{"_tag":"InstrumentationConflict","reason":{"_tag":"CurrentFiberHookTaken"}}',
   },
   {
     name: "an attach Bun refuses for a second debugger",
     failure: new DebuggerAlreadyAttached(),
     status: 409,
-    body: '{"_tag":"DebuggerAlreadyAttached"}'
+    body: '{"_tag":"DebuggerAlreadyAttached"}',
   },
   {
     name: "an attach whose instrumentation fails",
     failure: new InstrumentationFailed({ operation: "install", detail: "ReferenceError: x" }),
     status: 502,
-    body: '{"_tag":"InstrumentationFailed","operation":"install","detail":"ReferenceError: x"}'
+    body: '{"_tag":"InstrumentationFailed","operation":"install","detail":"ReferenceError: x"}',
   },
   {
     name: "an attach whose connect fails with a cause",
     failure: inspectorFailure(
-      new InspectorClient.InspectorConnectFailed({ url: "ws://127.0.0.1:9229/fake", cause: new Error("ECONNREFUSED") })
+      new InspectorClient.InspectorConnectFailed({ url: "ws://127.0.0.1:9229/fake", cause: new Error("ECONNREFUSED") }),
     ),
     status: 502,
-    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorConnectFailed","url":"ws://127.0.0.1:9229/fake"}}'
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorConnectFailed","url":"ws://127.0.0.1:9229/fake"}}',
   },
   {
     name: "an attach the debuggee disconnects during",
     failure: inspectorFailure(
-      new InspectorClient.InspectorDisconnected({ method: "Runtime.enable", cause: Option.none() })
+      new InspectorClient.InspectorDisconnected({ method: "Runtime.enable", cause: Option.none() }),
     ),
     status: 502,
-    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorDisconnected","method":"Runtime.enable"}}'
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorDisconnected","method":"Runtime.enable"}}',
   },
   {
     name: "an attach whose command the inspector refuses",
@@ -553,11 +553,11 @@ const refusedAttaches = [
       new InspectorClient.InspectorCommandFailed({
         method: "Runtime.evaluate",
         code: Option.some(-32_000),
-        detail: Option.some("Execution context was destroyed")
-      })
+        detail: Option.some("Execution context was destroyed"),
+      }),
     ),
     status: 502,
-    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorCommandFailed","method":"Runtime.evaluate","code":-32000,"detail":"Execution context was destroyed"}}'
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorCommandFailed","method":"Runtime.evaluate","code":-32000,"detail":"Execution context was destroyed"}}',
   },
   {
     name: "an attach whose command the inspector refuses without a code or a reason",
@@ -565,36 +565,39 @@ const refusedAttaches = [
       new InspectorClient.InspectorCommandFailed({
         method: "Runtime.evaluate",
         code: Option.none(),
-        detail: Option.none()
-      })
+        detail: Option.none(),
+      }),
     ),
     status: 502,
-    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorCommandFailed","method":"Runtime.evaluate","code":null,"detail":null}}'
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorCommandFailed","method":"Runtime.evaluate","code":null,"detail":null}}',
   },
   {
     name: "an attach whose command the inspector never answers",
     failure: inspectorFailure(
-      new InspectorClient.InspectorTimedOut({ method: "Runtime.enable", timeout: Duration.seconds(10) })
+      new InspectorClient.InspectorTimedOut({ method: "Runtime.enable", timeout: Duration.seconds(10) }),
     ),
     status: 502,
-    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorTimedOut","method":"Runtime.enable","timeout":{"_tag":"Millis","value":10000}}}'
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorTimedOut","method":"Runtime.enable","timeout":{"_tag":"Millis","value":10000}}}',
   },
   {
     name: "an attach to a debuggee that never answers",
     failure: inspectorFailure(
-      new InspectorClient.InspectorUnresponsive({ url: "ws://127.0.0.1:9229/fake", timeout: Duration.seconds(5) })
+      new InspectorClient.InspectorUnresponsive({ url: "ws://127.0.0.1:9229/fake", timeout: Duration.seconds(5) }),
     ),
     status: 502,
-    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorUnresponsive","url":"ws://127.0.0.1:9229/fake","timeout":{"_tag":"Millis","value":5000}}}'
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorUnresponsive","url":"ws://127.0.0.1:9229/fake","timeout":{"_tag":"Millis","value":5000}}}',
   },
   {
     name: "an attach whose reply cannot be read",
     failure: inspectorFailure(
-      new InspectorClient.InspectorResponseInvalid({ method: "Runtime.evaluate", cause: new Error("unexpected token") })
+      new InspectorClient.InspectorResponseInvalid({
+        method: "Runtime.evaluate",
+        cause: new Error("unexpected token"),
+      }),
     ),
     status: 502,
-    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorResponseInvalid","method":"Runtime.evaluate"}}'
-  }
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorResponseInvalid","method":"Runtime.evaluate"}}',
+  },
 ] as const
 
 const refusedReads = [
@@ -603,20 +606,20 @@ const refusedReads = [
     session: { context: Effect.fail(new InstrumentationFailed({ operation: "context", detail: "TypeError: y" })) },
     path: () => "/api/debugger/context",
     status: 502,
-    body: '{"_tag":"InstrumentationFailed","operation":"context","detail":"TypeError: y"}'
+    body: '{"_tag":"InstrumentationFailed","operation":"context","detail":"TypeError: y"}',
   },
   {
     name: "a span stack read the inspector never answers",
     session: {
       spanStack: Effect.fail(
         inspectorFailure(
-          new InspectorClient.InspectorTimedOut({ method: "Runtime.callFunctionOn", timeout: Duration.seconds(10) })
-        )
-      )
+          new InspectorClient.InspectorTimedOut({ method: "Runtime.callFunctionOn", timeout: Duration.seconds(10) }),
+        ),
+      ),
     },
     path: () => "/api/debugger/span-stack",
     status: 502,
-    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorTimedOut","method":"Runtime.callFunctionOn","timeout":{"_tag":"Millis","value":10000}}}'
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorTimedOut","method":"Runtime.callFunctionOn","timeout":{"_tag":"Millis","value":10000}}}',
   },
   {
     name: "a fibers read the inspector refuses",
@@ -626,23 +629,23 @@ const refusedReads = [
           new InspectorClient.InspectorCommandFailed({
             method: "Runtime.callFunctionOn",
             code: Option.some(-32_000),
-            detail: Option.none()
-          })
-        )
-      )
+            detail: Option.none(),
+          }),
+        ),
+      ),
     },
     path: () => "/api/debugger/fibers",
     status: 502,
-    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorCommandFailed","method":"Runtime.callFunctionOn","code":-32000,"detail":null}}'
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorCommandFailed","method":"Runtime.callFunctionOn","code":-32000,"detail":null}}',
   },
   {
     name: "a reveal read whose instrumentation fails",
     session: {
-      takePauseReveal: Effect.fail(new InstrumentationFailed({ operation: "reveal", detail: "TypeError: z" }))
+      takePauseReveal: Effect.fail(new InstrumentationFailed({ operation: "reveal", detail: "TypeError: z" })),
     },
     path: () => "/api/debugger/reveal",
     status: 502,
-    body: '{"_tag":"InstrumentationFailed","operation":"reveal","detail":"TypeError: z"}'
+    body: '{"_tag":"InstrumentationFailed","operation":"reveal","detail":"TypeError: z"}',
   },
   {
     name: "an object read whose reply cannot be read",
@@ -650,14 +653,14 @@ const refusedReads = [
       children: () =>
         Effect.fail(
           inspectorFailure(
-            new InspectorClient.InspectorResponseInvalid({ method: "Runtime.getProperties", cause: "bad" })
-          )
-        )
+            new InspectorClient.InspectorResponseInvalid({ method: "Runtime.getProperties", cause: "bad" }),
+          ),
+        ),
     },
     path: (pauseGeneration: PauseGeneration) => `/api/debugger/objects/object-1?pauseGeneration=${pauseGeneration}`,
     status: 502,
-    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorResponseInvalid","method":"Runtime.getProperties"}}'
-  }
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorResponseInvalid","method":"Runtime.getProperties"}}',
+  },
 ] as const
 
 const refusedCommands = [
@@ -668,22 +671,22 @@ const refusedCommands = [
     path: "/api/debugger/fibers/77/interrupt",
     payload: {},
     status: 404,
-    body: '{"_tag":"FiberNotFound","fiberId":77}'
+    body: '{"_tag":"FiberNotFound","fiberId":77}',
   },
   {
     name: "a pause the inspector never answers",
     session: {
       pause: Effect.fail(
         new InspectorClient.InspectorError({
-          reason: new InspectorClient.InspectorTimedOut({ method: "Debugger.pause", timeout: Duration.seconds(10) })
-        })
-      )
+          reason: new InspectorClient.InspectorTimedOut({ method: "Debugger.pause", timeout: Duration.seconds(10) }),
+        }),
+      ),
     },
     method: "POST",
     path: "/api/debugger/pause",
     payload: {},
     status: 504,
-    body: '{"_tag":"OutcomeUnknown","command":"pause","timeout":{"_tag":"Millis","value":10000}}'
+    body: '{"_tag":"OutcomeUnknown","command":"pause","timeout":{"_tag":"Millis","value":10000}}',
   },
   {
     name: "a pause the debuggee disconnects during",
@@ -692,45 +695,45 @@ const refusedCommands = [
     path: "/api/debugger/pause",
     payload: {},
     status: 502,
-    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorDisconnected","method":"Runtime.getProperties"}}'
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorDisconnected","method":"Runtime.getProperties"}}',
   },
   {
     name: "a resume to a debuggee that never answers",
     session: {
       resume: Effect.fail(
         inspectorFailure(
-          new InspectorClient.InspectorUnresponsive({ url: "ws://127.0.0.1:9229/fake", timeout: Duration.seconds(5) })
-        )
-      )
+          new InspectorClient.InspectorUnresponsive({ url: "ws://127.0.0.1:9229/fake", timeout: Duration.seconds(5) }),
+        ),
+      ),
     },
     method: "POST",
     path: "/api/debugger/resume",
     payload: {},
     status: 502,
-    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorUnresponsive","url":"ws://127.0.0.1:9229/fake","timeout":{"_tag":"Millis","value":5000}}}'
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorUnresponsive","url":"ws://127.0.0.1:9229/fake","timeout":{"_tag":"Millis","value":5000}}}',
   },
   {
     name: "an interrupt whose instrumentation fails",
     session: {
-      interruptFiber: () => Effect.fail(new InstrumentationFailed({ operation: "interrupt", detail: "TypeError: w" }))
+      interruptFiber: () => Effect.fail(new InstrumentationFailed({ operation: "interrupt", detail: "TypeError: w" })),
     },
     method: "POST",
     path: "/api/debugger/fibers/77/interrupt",
     payload: {},
     status: 502,
-    body: '{"_tag":"InstrumentationFailed","operation":"interrupt","detail":"TypeError: w"}'
+    body: '{"_tag":"InstrumentationFailed","operation":"interrupt","detail":"TypeError: w"}',
   },
   {
     name: "a pause-on-defects change whose instrumentation fails",
     session: {
       setPauseOnDefects: () =>
-        Effect.fail(new InstrumentationFailed({ operation: "setPauseOnDefects", detail: "TypeError: v" }))
+        Effect.fail(new InstrumentationFailed({ operation: "setPauseOnDefects", detail: "TypeError: v" })),
     },
     method: "PUT",
     path: "/api/debugger/pause-on-defects",
     payload: { enabled: true },
     status: 502,
-    body: '{"_tag":"InstrumentationFailed","operation":"setPauseOnDefects","detail":"TypeError: v"}'
+    body: '{"_tag":"InstrumentationFailed","operation":"setPauseOnDefects","detail":"TypeError: v"}',
   },
   {
     name: "a pause-on-defects change the inspector refuses",
@@ -741,17 +744,17 @@ const refusedCommands = [
             new InspectorClient.InspectorCommandFailed({
               method: "Runtime.evaluate",
               code: Option.none(),
-              detail: Option.some("no")
-            })
-          )
-        )
+              detail: Option.some("no"),
+            }),
+          ),
+        ),
     },
     method: "PUT",
     path: "/api/debugger/pause-on-defects",
     payload: { enabled: true },
     status: 502,
-    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorCommandFailed","method":"Runtime.evaluate","code":null,"detail":"no"}}'
-  }
+    body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorCommandFailed","method":"Runtime.evaluate","code":null,"detail":"no"}}',
+  },
 ] as const
 
 describe("debugger failures over HTTP, as typed bodies", () => {
@@ -760,13 +763,13 @@ describe("debugger failures over HTTP, as typed bodies", () => {
       inSession(
         Effect.gen(function* () {
           const refused = yield* send("POST", "/api/debugger/attach", {
-            json: { url: "ws://127.0.0.1:9229/fake", consumer: tui }
+            json: { url: "ws://127.0.0.1:9229/fake", consumer: tui },
           })
 
           expect(refused).toEqual({ status: refusal.status, body: refusal.body })
         }),
-        { authority: authorityOver(Effect.fail(refusal.failure)) }
-      )
+        { authority: authorityOver(Effect.fail(refusal.failure)) },
+      ),
     )
   }
 
@@ -781,7 +784,7 @@ describe("debugger failures over HTTP, as typed bodies", () => {
 
             const { leaseToken } = yield* client.debugger.attach({
               headers: {},
-              payload: { url: "ws://127.0.0.1:9229/fake", consumer: tui }
+              payload: { url: "ws://127.0.0.1:9229/fake", consumer: tui },
             })
 
             yield* Queue.offer(states, pausedAtStatement)
@@ -791,9 +794,9 @@ describe("debugger failures over HTTP, as typed bodies", () => {
 
             expect(refused).toEqual({ status: refusal.status, body: refusal.body })
           }),
-          { authority: authorityOver(Effect.succeed(session)) }
+          { authority: authorityOver(Effect.succeed(session)) },
         )
-      })
+      }),
     )
   }
 
@@ -808,7 +811,7 @@ describe("debugger failures over HTTP, as typed bodies", () => {
 
             const { leaseToken } = yield* client.debugger.attach({
               headers: {},
-              payload: { url: "ws://127.0.0.1:9229/fake", consumer: tui }
+              payload: { url: "ws://127.0.0.1:9229/fake", consumer: tui },
             })
 
             yield* Queue.offer(states, pausedAtStatement)
@@ -819,15 +822,15 @@ describe("debugger failures over HTTP, as typed bodies", () => {
               json: {
                 attachmentGeneration: paused.status.attachmentGeneration,
                 pauseGeneration: paused.status.pauseGeneration,
-                ...refusal.payload
-              }
+                ...refusal.payload,
+              },
             })
 
             expect(refused).toEqual({ status: refusal.status, body: refusal.body })
           }),
-          { authority: authorityOver(Effect.succeed(session)) }
+          { authority: authorityOver(Effect.succeed(session)) },
         )
-      })
+      }),
     )
   }
 })
@@ -846,10 +849,10 @@ describe("GET /api/session", () => {
         expect(view.debugger).toEqual(detachedStatus(authority, 0, false))
         expect(status).toEqual(view.debugger)
         expect(raw.body).toContain(
-          `"debugger":{"state":{"_tag":"Detached"},"attachmentGeneration":0,"pauseGeneration":0,"leaseGeneration":0,"authorityId":"${authority}","controller":null,"agentControl":false}`
+          `"debugger":{"state":{"_tag":"Detached"},"attachmentGeneration":0,"pauseGeneration":0,"leaseGeneration":0,"authorityId":"${authority}","controller":null,"agentControl":false}`,
         )
-      })
-    )
+      }),
+    ),
   )
 })
 
@@ -864,30 +867,30 @@ describe("agent control's setter over HTTP", () => {
           "PUT",
           "/api/debugger/agent-control",
           { ...credentials, [ConsumerHeader]: "tui:efftui@7" },
-          JSON.stringify({ enabled: true })
+          JSON.stringify({ enabled: true }),
         )
 
         const after = yield* send("GET", "/api/debugger")
         const authority = yield* authorityId
 
         expect(before.body).toBe(
-          `{"state":{"_tag":"Detached"},"attachmentGeneration":0,"pauseGeneration":0,"leaseGeneration":0,"authorityId":"${authority}","controller":null,"agentControl":false}`
+          `{"state":{"_tag":"Detached"},"attachmentGeneration":0,"pauseGeneration":0,"leaseGeneration":0,"authorityId":"${authority}","controller":null,"agentControl":false}`,
         )
         expect(after.body).toBe(
-          `{"state":{"_tag":"Detached"},"attachmentGeneration":0,"pauseGeneration":0,"leaseGeneration":0,"authorityId":"${authority}","controller":null,"agentControl":true,"agentControlSetBy":{"kind":"tui","name":"efftui@7"}}`
+          `{"state":{"_tag":"Detached"},"attachmentGeneration":0,"pauseGeneration":0,"leaseGeneration":0,"authorityId":"${authority}","controller":null,"agentControl":true,"agentControlSetBy":{"kind":"tui","name":"efftui@7"}}`,
         )
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("a status without agentControlSetBy, as an older session sends it, decodes with no setter", () =>
     Effect.gen(function* () {
       const status = yield* Schema.decodeEffect(Schema.fromJsonString(DebuggerStatus))(
-        '{"state":{"_tag":"Detached"},"attachmentGeneration":0,"pauseGeneration":0,"controller":null,"agentControl":true}'
+        '{"state":{"_tag":"Detached"},"attachmentGeneration":0,"pauseGeneration":0,"controller":null,"agentControl":true}',
       )
 
       expect(status.agentControlSetBy).toEqual(Option.none())
-    })
+    }),
   )
 })
 
@@ -910,7 +913,7 @@ describe("the lease generation and its authority over HTTP", () => {
             yield* send("DELETE", "/api/debugger/lease", { lease: leaseToken })
 
             const attached = yield* send("POST", "/api/debugger/attach", {
-              json: { url: "ws://127.0.0.1:9229/numbered", consumer: tui }
+              json: { url: "ws://127.0.0.1:9229/numbered", consumer: tui },
             })
 
             const status = yield* send("GET", "/api/debugger")
@@ -920,46 +923,46 @@ describe("the lease generation and its authority over HTTP", () => {
             const snapshot = yield* events.pipe(
               Stream.filter(isSnapshot),
               Stream.runHead,
-              Effect.flatMap(Effect.fromOption)
+              Effect.flatMap(Effect.fromOption),
             )
 
             const authority = yield* authorityId
 
             expect(leased.body).toMatch(
-              new RegExp(`^\\{"leaseToken":"[^"]+","leaseGeneration":1,"authorityId":"${authority}"\\}$`)
+              new RegExp(`^\\{"leaseToken":"[^"]+","leaseGeneration":1,"authorityId":"${authority}"\\}$`),
             )
             expect(attached.body).toMatch(
               new RegExp(
-                `^\\{"leaseToken":"[^"]+","leaseGeneration":2,"authorityId":"${authority}","attachmentGeneration":1,"dialect":"Cdp","foundPauseOnDefects":false\\}$`
-              )
+                `^\\{"leaseToken":"[^"]+","leaseGeneration":2,"authorityId":"${authority}","attachmentGeneration":1,"dialect":"Cdp","foundPauseOnDefects":false\\}$`,
+              ),
             )
             expect(status.body).toMatch(
               new RegExp(
-                `^\\{"state":\\{"_tag":"Running",.*"attachmentGeneration":1,"pauseGeneration":0,"leaseGeneration":2,"authorityId":"${authority}","controller":\\{"consumer":\\{"kind":"tui","name":"efftui"\\}`
-              )
+                `^\\{"state":\\{"_tag":"Running",.*"attachmentGeneration":1,"pauseGeneration":0,"leaseGeneration":2,"authorityId":"${authority}","controller":\\{"consumer":\\{"kind":"tui","name":"efftui"\\}`,
+              ),
             )
             expect([snapshot.debugger.leaseGeneration, snapshot.debugger.authorityId]).toEqual([
               Option.some(LeaseGeneration.make(2)),
-              Option.some(authority)
+              Option.some(authority),
             ])
           }),
-          { authority: authorityOver(Effect.succeed(session)) }
+          { authority: authorityOver(Effect.succeed(session)) },
         )
-      })
+      }),
   )
 
   for (const { what, schema, json } of [
     {
       what: "a status",
       schema: DebuggerStatus,
-      json: '{"state":{"_tag":"Detached"},"attachmentGeneration":1,"pauseGeneration":0,"controller":null,"agentControl":false}'
+      json: '{"state":{"_tag":"Detached"},"attachmentGeneration":1,"pauseGeneration":0,"controller":null,"agentControl":false}',
     },
     {
       what: "an attach answer",
       schema: AttachView,
-      json: '{"leaseToken":"token","attachmentGeneration":1,"dialect":"Cdp","foundPauseOnDefects":false}'
+      json: '{"leaseToken":"token","attachmentGeneration":1,"dialect":"Cdp","foundPauseOnDefects":false}',
     },
-    { what: "a lease answer", schema: LeaseView, json: '{"leaseToken":"token"}' }
+    { what: "a lease answer", schema: LeaseView, json: '{"leaseToken":"token"}' },
   ]) {
     it.effect(
       `${what} without leaseGeneration or authorityId, as an older session sends it, decodes with neither`,
@@ -968,7 +971,7 @@ describe("the lease generation and its authority over HTTP", () => {
           const decoded = yield* pipe(json, Schema.decodeEffect(Schema.fromJsonString(schema)))
 
           expect(Option.isNone(decoded.leaseGeneration) && Option.isNone(decoded.authorityId)).toBe(true)
-        })
+        }),
     )
   }
 
@@ -976,7 +979,7 @@ describe("the lease generation and its authority over HTTP", () => {
     Effect.gen(function* () {
       const readAuthority = send("GET", "/api/debugger").pipe(
         Effect.flatMap(({ body }) => Schema.decodeEffect(Schema.fromJsonString(DebuggerStatus))(body)),
-        Effect.map((status) => status.authorityId)
+        Effect.map((status) => status.authorityId),
       )
 
       const first = yield* inSession(readAuthority)
@@ -984,7 +987,7 @@ describe("the lease generation and its authority over HTTP", () => {
 
       expect([Option.isSome(first), Option.isSome(second)]).toEqual([true, true])
       expect(first).not.toEqual(second)
-    })
+    }),
   )
 })
 
@@ -998,15 +1001,15 @@ const efftuiClaims = [
         "PUT",
         "/api/debugger/agent-control",
         { ...headers, [ConsumerHeader]: "tui:efftui" },
-        JSON.stringify({ enabled: true })
+        JSON.stringify({ enabled: true }),
       ),
-    status: 204
+    status: 204,
   },
   {
     claim: "lease",
     send: (headers: Record<string, string>) =>
       request("POST", "/api/debugger/lease", headers, JSON.stringify({ consumer: { kind: "tui", name: "efftui" } })),
-    status: 200
+    status: 200,
   },
   {
     claim: "attach",
@@ -1015,10 +1018,10 @@ const efftuiClaims = [
         "POST",
         "/api/debugger/attach",
         headers,
-        JSON.stringify({ url: "ws://127.0.0.1:1/nobody", consumer: { kind: "tui", name: "efftui" } })
+        JSON.stringify({ url: "ws://127.0.0.1:1/nobody", consumer: { kind: "tui", name: "efftui" } }),
       ),
-    status: 502
-  }
+    status: 502,
+  },
 ] as const
 
 describe("a TUI claim over HTTP, in the session log", () => {
@@ -1034,10 +1037,10 @@ describe("a TUI claim over HTTP, in the session log", () => {
 
           expect(response.status).toBe(status)
           expect(yield* claimWarnings).toEqual([
-            `level=WARN message="A TUI claim from a consumer with no open event stream: ${claim}" debugger.consumer=tui:efftui`
+            `level=WARN message="A TUI claim from a consumer with no open event stream: ${claim}" debugger.consumer=tui:efftui`,
           ])
-        })
-      )
+        }),
+      ),
     )
 
     it.live(`${claim} as tui:efftui, with an event stream open under it, logs no warning`, () =>
@@ -1051,8 +1054,8 @@ describe("a TUI claim over HTTP, in the session log", () => {
 
           expect(response.status).toBe(status)
           expect(yield* claimWarnings).toEqual([])
-        })
-      )
+        }),
+      ),
     )
   }
 
@@ -1076,15 +1079,15 @@ describe("a TUI claim over HTTP, in the session log", () => {
           .pipe(
             Effect.andThen(claimWarnings),
             Effect.repeat({ until: (warnings) => warnings.length > 0 }),
-            Effect.timeout("2 seconds")
+            Effect.timeout("2 seconds"),
           )
 
         expect(whileOpen).toEqual([])
         expect(warned).toEqual([
-          'level=WARN message="A TUI claim from a consumer with no open event stream: agent control on" debugger.consumer=tui:efftui'
+          'level=WARN message="A TUI claim from a consumer with no open event stream: agent control on" debugger.consumer=tui:efftui',
         ])
-      })
-    )
+      }),
+    ),
   )
 
   it.live("agent claims and in-process TUI claims log no claim warning", () =>
@@ -1096,7 +1099,7 @@ describe("a TUI claim over HTTP, in the session log", () => {
           "PUT",
           "/api/debugger/agent-control",
           { ...credentials, [ConsumerHeader]: "agent:claude" },
-          JSON.stringify({ enabled: true })
+          JSON.stringify({ enabled: true }),
         )
 
         yield* allowAgents
@@ -1105,7 +1108,7 @@ describe("a TUI claim over HTTP, in the session log", () => {
 
         expect([refused.status, leased.status]).toEqual([403, 200])
         expect(yield* claimWarnings).toEqual([])
-      })
-    )
+      }),
+    ),
   )
 })

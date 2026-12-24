@@ -2,6 +2,7 @@ import { Array, Number, Option } from "effect"
 
 import { shortDuration } from "@efftui/tracer/span-text.ts"
 import { cellWidth, displayText, midEllipsis, padEndToCells, takeCells } from "@efftui/ui/display-text.ts"
+
 import { childNamed, childSpace, hasUnendedTime, samePath, startsWith } from "./FlameGraph.ts"
 import type { FlameNode, NamePath } from "./FlameGraph.ts"
 
@@ -59,7 +60,7 @@ export const boxRows = (frame: FlameFrame, window: RowWindow): ReadonlyArray<Rea
     if (aboveZoom) {
       Array.get(frame.zoom, depth).pipe(
         Option.flatMap((name) => childNamed(node, name)),
-        Option.map((child) => visit(child, [...path, child.name], left, right))
+        Option.map((child) => visit(child, [...path, child.name], left, right)),
       )
 
       return
@@ -149,10 +150,10 @@ const startAfter = (boxes: ReadonlyArray<FlameBox>, index: number) =>
 export const paintRow = (
   boxes: ReadonlyArray<FlameBox>,
   width: number,
-  selected: NamePath
+  selected: NamePath,
 ): ReadonlyArray<FlameRun> => [
   ...Array.flatMap(boxes, (box, index) => [...gap(box.column - startAfter(boxes, index)), ...boxRuns(box, selected)]),
-  ...gap(width - startAfter(boxes, boxes.length))
+  ...gap(width - startAfter(boxes, boxes.length)),
 ]
 
 export const widestChild = (frame: FlameFrame, selected: NamePath): Option.Option<NamePath> =>
@@ -160,7 +161,7 @@ export const widestChild = (frame: FlameFrame, selected: NamePath): Option.Optio
     startsWith(box.path, selected) &&
     Option.match(widest, { onNone: () => true, onSome: (found) => box.width > found.width })
       ? Option.some(box)
-      : widest
+      : widest,
   ).pipe(Option.map((box) => box.path))
 
 export const parentOf = (selected: NamePath): Option.Option<NamePath> =>
@@ -171,6 +172,6 @@ export const rowNeighbor = (frame: FlameFrame, selected: NamePath, step: -1 | 1)
 
   return Array.findFirstIndex(row, (box) => samePath(box.path, selected)).pipe(
     Option.flatMap((index) => Array.get(row, index + step)),
-    Option.map((box) => box.path)
+    Option.map((box) => box.path),
   )
 }

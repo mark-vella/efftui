@@ -1,9 +1,10 @@
-import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from "effect"
 import { Command, CliOutput } from "effect/cli"
 
+import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+
 import { layer, release } from "./cli.ts"
 import { TagMismatch } from "./error.ts"
 
@@ -11,8 +12,8 @@ const it = testEffect(
   Layer.mergeAll(
     BunServices.layer,
     CliOutput.layer(CliOutput.defaultFormatter({ colors: false })),
-    ConfigProvider.layer(ConfigProvider.fromUnknown({}))
-  )
+    ConfigProvider.layer(ConfigProvider.fromUnknown({})),
+  ),
 )
 
 const PackageVersion = Schema.fromJsonString(Schema.Struct({ version: Schema.String }))
@@ -30,6 +31,6 @@ describe("release CLI", () => {
       const error = yield* runRelease(["build", "--tag", "v0.0.1"]).pipe(Effect.provide(layer), Effect.flip)
 
       expect(error).toEqual(new TagMismatch({ tag: "v0.0.1", version }))
-    })
+    }),
   )
 })

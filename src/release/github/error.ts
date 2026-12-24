@@ -7,8 +7,8 @@ export class RequestFailed extends Schema.TaggedError<RequestFailed, { readonly 
   {
     operation: Schema.Literals(["findRelease", "createRelease", "uploadAsset", "deleteAsset"]),
     status: Schema.optional(Schema.Int),
-    cause: Schema.Defect()
-  }
+    cause: Schema.Defect(),
+  },
 ) {
   override get message() {
     const status = this.status === undefined ? "" : ` with HTTP ${this.status}`
@@ -22,7 +22,7 @@ export class RequestFailed extends Schema.TaggedError<RequestFailed, { readonly 
       findRelease: "Could not read the GitHub release",
       createRelease: "Could not confirm creation of the GitHub release",
       uploadAsset: "Could not confirm the GitHub release asset upload",
-      deleteAsset: "Could not confirm removal of an unfinished GitHub release asset"
+      deleteAsset: "Could not confirm removal of an unfinished GitHub release asset",
     }[this.operation]
 
     return `${outcome}${status}${hint}. Fix the reported cause, then rerun the same release github command with the same staged archives; existing releases and matching assets are reused.`
@@ -34,8 +34,8 @@ export class AssetConflict extends Schema.TaggedError<AssetConflict, { readonly 
   {
     asset: Schema.String,
     local: Sha256,
-    remote: Schema.optional(Sha256)
-  }
+    remote: Schema.optional(Sha256),
+  },
 ) {
   override get message() {
     const issue = this.remote === undefined ? "its content could not be verified" : "its content differs"

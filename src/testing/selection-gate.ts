@@ -4,8 +4,9 @@ import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { frameClient } from "@efftui/metrics/frame.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
-import { connectMetricsApp, counter } from "./metrics-app.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+
+import { connectMetricsApp, counter } from "./metrics-app.ts"
 
 export class SelectionGate extends Context.Service<
   SelectionGate,
@@ -18,7 +19,7 @@ export class SelectionGate extends Context.Service<
     SelectionGate,
     Effect.gen(function* () {
       return SelectionGate.of({ entered: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() })
-    })
+    }),
   )
 }
 
@@ -34,18 +35,18 @@ const delayed = (gate: SelectionGate["Service"]) =>
           Stream.tap(({ active }) =>
             Option.contains(active, ClientId.make(2))
               ? Deferred.succeed(gate.entered, undefined).pipe(Effect.andThen(Deferred.await(gate.release)))
-              : Effect.void
-          )
-        )
+              : Effect.void,
+          ),
+        ),
       })
-    })
+    }),
   ).pipe(Layer.provide(DevToolsClients.layer))
 
 export const gatedSelectionWith = (gate: SelectionGate["Service"]) =>
   Layer.mergeAll(DevToolsClients.layer, SpanStore.layer, MetricsPoller.layer.pipe(Layer.provide(delayed(gate))))
 
 export const gatedSelection = Layer.unwrap(Effect.map(SelectionGate, gatedSelectionWith)).pipe(
-  Layer.provideMerge(SelectionGate.layer)
+  Layer.provideMerge(SelectionGate.layer),
 )
 
 export const clientsWhere = (count: number) =>
@@ -53,8 +54,8 @@ export const clientsWhere = (count: number) =>
     clients.clients.pipe(
       Stream.filter((view) => view.clients.length === count),
       Stream.runHead,
-      Effect.flatMap(Effect.fromOption)
-    )
+      Effect.flatMap(Effect.fromOption),
+    ),
   )
 
 export const connectFirst = Effect.fnUntraced(function* (port: number) {
@@ -63,6 +64,6 @@ export const connectFirst = Effect.fnUntraced(function* (port: number) {
   yield* connectMetricsApp(port, [counter("first", 1)])
   yield* poller.changes.pipe(
     Stream.filter(({ frame }) => Option.contains(frameClient(frame), ClientId.make(1))),
-    Stream.runHead
+    Stream.runHead,
   )
 })

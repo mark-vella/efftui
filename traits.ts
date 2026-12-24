@@ -1,10 +1,11 @@
-import { OpenRouterClient, OpenRouterDecisionModel, OpenRouterLanguageModel } from "@effect/ai-openrouter"
 import * as Config from "effect/Config"
 import * as Layer from "effect/Layer"
 import type { TraitsConfig } from "traits"
 
+import { OpenRouterClient, OpenRouterDecisionModel, OpenRouterLanguageModel } from "@effect/ai-openrouter"
+
 const layerClient = OpenRouterClient.layerConfig({
-  apiKey: Config.Redacted("OPENROUTER_API_KEY")
+  apiKey: Config.Redacted("OPENROUTER_API_KEY"),
 })
 
 /**
@@ -15,14 +16,14 @@ export default {
   excludes: ["bun.lock", "licenses/**", "repos/**", "tools/gate/**", "tools/oxlint/**"],
   layerDecisionModel: OpenRouterDecisionModel.layer({
     config: { provider: { zdr: true } },
-    model: "nace-ai/drex-max-v2"
+    model: "nace-ai/drex-max-v2",
   }).pipe(Layer.provide(layerClient)),
   layerLanguageModel: OpenRouterLanguageModel.layer({
     config: {
       provider: { zdr: true },
       reasoning: { effort: "low" },
-      strictJsonSchema: true
+      strictJsonSchema: true,
     },
-    model: "z-ai/glm-5.3-flash"
-  }).pipe(Layer.provide(layerClient))
+    model: "z-ai/glm-5.3-flash",
+  }).pipe(Layer.provide(layerClient)),
 } satisfies TraitsConfig

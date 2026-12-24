@@ -49,13 +49,13 @@ export const fit = <A>(
   items: ReadonlyArray<Clipped<A>>,
   limit: number,
   budget: number,
-  size: (item: A) => number
+  size: (item: A) => number,
 ): Fitted<A> => {
   const candidates = Array.take(items, limit)
 
   const totals = Array.drop(
     Array.scan(candidates, 0, (total, item) => total + size(item.value)),
-    1
+    1,
   )
 
   const fitting = Array.takeWhile(totals, (total) => total <= budget).length
@@ -69,8 +69,8 @@ export const fit = <A>(
       returned: kept.length,
       truncated: kept.length < items.length,
       byteBudgetReached: kept.length < candidates.length,
-      clippedValues: clippedCount(kept)
+      clippedValues: clippedCount(kept),
     },
-    bytes: Option.getOrElse(Array.get(totals, fitting - 1), () => 0)
+    bytes: Option.getOrElse(Array.get(totals, fitting - 1), () => 0),
   }
 }

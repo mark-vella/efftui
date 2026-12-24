@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test"
 import { Arbitrary, Array, BigInt, Effect, HashSet, Option, Schema } from "effect"
 
 import { it } from "@efftui/testing/effect-test.ts"
+import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { TraceScope } from "@efftui/tracer/TraceScope.ts"
+import * as ViewWindow from "@efftui/tracer/ViewWindow.ts"
 import * as Bars from "@efftui/tracer/bars.ts"
 import { cells } from "@efftui/tracer/bars.ts"
 import {
@@ -12,11 +15,9 @@ import {
   spanJson,
   startedAt,
   succeededBetween,
-  ingestReported
+  ingestReported,
 } from "@efftui/tracer/fixtures.ts"
-import * as SpanTree from "@efftui/tracer/SpanTree.ts"
-import { TraceScope } from "@efftui/tracer/TraceScope.ts"
-import * as ViewWindow from "@efftui/tracer/ViewWindow.ts"
+
 import * as TimelineLayout from "./TimelineLayout.ts"
 
 const build = (messages: ReadonlyArray<SpanTree.Telemetry>) => Array.reduce(messages, SpanTree.empty, ingestReported)
@@ -27,7 +28,7 @@ const trace = build([
   span({ spanId: "fetch", name: "fetch", status: succeededBetween("1155", "1530"), parent: underRoot }),
   span({ spanId: "parse", name: "parse", status: failedBetween("1500", "1600", "boom"), parent: underRoot }),
   span({ spanId: "poll", name: "poll", status: startedAt("1700"), parent: underRoot }),
-  span({ spanId: "root", name: "root", status: succeededBetween("1000", "2000") })
+  span({ spanId: "root", name: "root", status: succeededBetween("1000", "2000") }),
 ])
 
 const windowOf = (start: bigint, end: bigint) => Option.getOrThrow(ViewWindow.make(start, end))
@@ -46,7 +47,7 @@ const view: TimelineLayout.TimelineView = {
   bounds: wholeTrace,
   window: wholeTrace,
   width: cells(10),
-  now: 1900n
+  now: 1900n,
 }
 
 const everyRow: TimelineLayout.RowRange = { start: 0, count: 100 }
@@ -72,7 +73,7 @@ describe("TimelineLayout.rows", () => {
         isSelected: false,
         status: SpanTree.status(Option.getOrThrow(SpanTree.find(trace, "root"))),
         tone: "succeeded",
-        bar: Option.some({ start: at(0, 0), end: at(10, 0) })
+        bar: Option.some({ start: at(0, 0), end: at(10, 0) }),
       },
       {
         spanId: "fetch",
@@ -83,7 +84,7 @@ describe("TimelineLayout.rows", () => {
         isSelected: true,
         status: SpanTree.status(Option.getOrThrow(SpanTree.find(trace, "fetch"))),
         tone: "succeeded",
-        bar: Option.some({ start: at(1, 4), end: at(5, 3) })
+        bar: Option.some({ start: at(1, 4), end: at(5, 3) }),
       },
       {
         spanId: "parse",
@@ -94,7 +95,7 @@ describe("TimelineLayout.rows", () => {
         isSelected: false,
         status: SpanTree.status(Option.getOrThrow(SpanTree.find(trace, "parse"))),
         tone: "failed",
-        bar: Option.some({ start: at(5, 0), end: at(6, 0) })
+        bar: Option.some({ start: at(5, 0), end: at(6, 0) }),
       },
       {
         spanId: "poll",
@@ -105,15 +106,15 @@ describe("TimelineLayout.rows", () => {
         isSelected: false,
         status: SpanTree.status(Option.getOrThrow(SpanTree.find(trace, "poll"))),
         tone: "running",
-        bar: Option.some({ start: at(7, 0), end: at(9, 0) })
-      }
+        bar: Option.some({ start: at(7, 0), end: at(9, 0) }),
+      },
     ])
   })
 
   test("a row range holds only its rows, each measured in the view's window", () => {
     expect(barsOf(TimelineLayout.rows(view, { start: 1, count: 2 }))).toEqual([
       ["fetch", { start: at(1, 4), end: at(5, 3) }],
-      ["parse", { start: at(5, 0), end: at(6, 0) }]
+      ["parse", { start: at(5, 0), end: at(6, 0) }],
     ])
     expect(TimelineLayout.rows(view, { start: 4, count: 3 })).toEqual([])
   })
@@ -127,14 +128,14 @@ describe("TimelineLayout.rows", () => {
       ["root", { start: at(0, 0), end: at(10, 0) }],
       ["fetch", { start: at(0, 0), end: at(6, 4) }],
       ["parse", { start: at(5, 0), end: at(10, 0) }],
-      ["poll", null]
+      ["poll", null],
     ])
   })
 
   test("a span that only touches the window's start or exclusive end is not drawn", () => {
     const tree = build([
       span({ spanId: "early", name: "early", status: succeededBetween("1000", "2000") }),
-      span({ spanId: "late", name: "late", status: succeededBetween("2000", "3000") })
+      span({ spanId: "late", name: "late", status: succeededBetween("2000", "3000") }),
     ])
 
     const barsIn = (window: ViewWindow.TimeWindow) =>
@@ -142,11 +143,11 @@ describe("TimelineLayout.rows", () => {
 
     expect(barsIn(windowOf(1000n, 2000n))).toEqual([
       ["early", { start: at(0, 0), end: at(10, 0) }],
-      ["late", null]
+      ["late", null],
     ])
     expect(barsIn(windowOf(2000n, 3000n))).toEqual([
       ["early", null],
-      ["late", { start: at(0, 0), end: at(10, 0) }]
+      ["late", { start: at(0, 0), end: at(10, 0) }],
     ])
   })
 
@@ -161,8 +162,8 @@ describe("TimelineLayout.rows", () => {
         spanId: "local",
         name: "local",
         status: succeededBetween("1200", "1300"),
-        parent: someParent(externalSpanJson("remote"))
-      })
+        parent: someParent(externalSpanJson("remote")),
+      }),
     ])
 
     const rows = rowsOf({
@@ -171,12 +172,12 @@ describe("TimelineLayout.rows", () => {
       expanded: HashSet.make("remote"),
       bounds: windowOf(1200n, 1300n),
       window: windowOf(1200n, 1300n),
-      width: cells(4)
+      width: cells(4),
     })
 
     expect(Array.map(rows, ({ label, tone, bar }) => [label, tone, Option.getOrNull(bar)])).toEqual([
       ["External Span", "external", { start: at(0, 0), end: at(4, 0) }],
-      ["local", "succeeded", { start: at(0, 0), end: at(4, 0) }]
+      ["local", "succeeded", { start: at(0, 0), end: at(4, 0) }],
     ])
   })
 })
@@ -188,9 +189,9 @@ describe("TimelineLayout traces and scope", () => {
       spanId: "a1",
       name: "first child",
       status: succeededBetween("1100", "1200"),
-      parent: someParent(spanJson({ spanId: "a", name: "first" }))
+      parent: someParent(spanJson({ spanId: "a", name: "first" })),
     }),
-    span({ spanId: "b", name: "second", status: startedAt("3000") })
+    span({ spanId: "b", name: "second", status: startedAt("3000") }),
   ])
 
   const labels = (scope: TraceScope) =>
@@ -211,14 +212,14 @@ describe("TimelineLayout traces and scope", () => {
   test("bounds follow each new tree, and a scope runs while any span in it runs", () => {
     const withLaterTrace = ingestReported(
       twoTraces,
-      span({ spanId: "c", name: "third", status: succeededBetween("3200", "4000") })
+      span({ spanId: "c", name: "third", status: succeededBetween("3200", "4000") }),
     )
 
     expect(TimelineLayout.traceBounds(twoTraces, allTraces, 3500n)).toEqual(Option.some(windowOf(1000n, 3500n)))
     expect(TimelineLayout.traceBounds(withLaterTrace, allTraces, 3500n)).toEqual(Option.some(windowOf(1000n, 4000n)))
     expect(TimelineLayout.traceBounds(withLaterTrace, allTraces, 4800n)).toEqual(Option.some(windowOf(1000n, 4800n)))
     expect(
-      [allTraces, traceOf("a"), traceOf("b")].map((scope) => TimelineLayout.isRunning(withLaterTrace, scope))
+      [allTraces, traceOf("a"), traceOf("b")].map((scope) => TimelineLayout.isRunning(withLaterTrace, scope)),
     ).toEqual([true, false, true])
   })
 
@@ -235,9 +236,9 @@ describe("TimelineLayout traces and scope", () => {
         name: "grandchild",
         status: succeededBetween("900", "950"),
         parent: someParent(
-          spanJson({ spanId: "a1", name: "first child", parent: someParent(spanJson({ spanId: "a", name: "first" })) })
-        )
-      })
+          spanJson({ spanId: "a1", name: "first child", parent: someParent(spanJson({ spanId: "a", name: "first" })) }),
+        ),
+      }),
     )
 
     expect(before).toEqual([Option.some(windowOf(1000n, 3500n)), ["first", "first child", "second"]])
@@ -259,7 +260,7 @@ const paintedWidth = (bar: Bars.Bar, width: Bars.Cells) =>
 const viewOver = (
   tree: SpanTree.SpanTree,
   window: ViewWindow.TimeWindow,
-  width: number
+  width: number,
 ): TimelineLayout.TimelineView => ({
   ...view,
   tree,
@@ -267,7 +268,7 @@ const viewOver = (
   selected: Option.none(),
   bounds: window,
   window,
-  width: cells(width)
+  width: cells(width),
 })
 
 const staysWithin = ([length, width, childPermille]: [bigint, number, number]) => {
@@ -281,12 +282,12 @@ const staysWithin = ([length, width, childPermille]: [bigint, number, number]) =
         spanId: "child",
         name: "child",
         status: succeededBetween(`${childStart}`, `${end}`),
-        parent: someParent(spanJson({ spanId: "root", name: "root", status: startedAt(`${start}`) }))
+        parent: someParent(spanJson({ spanId: "root", name: "root", status: startedAt(`${start}`) })),
       }),
-      span({ spanId: "root", name: "root", status: succeededBetween(`${start}`, `${end}`) })
+      span({ spanId: "root", name: "root", status: succeededBetween(`${start}`, `${end}`) }),
     ]),
     windowOf(start, end),
-    width
+    width,
   )
 
   const bars = Array.getSomes(Array.map(rowsOf(longView), (row) => row.bar))
@@ -301,7 +302,7 @@ describe("TimelineLayout long windows", () => {
     const longView = viewOver(
       build([span({ spanId: "root", name: "root", status: succeededBetween("1000", `${end}`) })]),
       windowOf(1000n, end),
-      201
+      201,
     )
 
     expect(barsOf(rowsOf(longView))).toEqual([["root", { start: at(0, 0), end: at(201, 0) }]])
@@ -312,16 +313,16 @@ describe("TimelineLayout long windows", () => {
     Effect.gen(function* () {
       const longWindows = Arbitrary.all([
         Arbitrary.schema(
-          Schema.BigInt.check(Schema.isBetweenBigInt({ minimum: 5_400_000_000_000n, maximum: 1_036_800_000_000_000n }))
+          Schema.BigInt.check(Schema.isBetweenBigInt({ minimum: 5_400_000_000_000n, maximum: 1_036_800_000_000_000n })),
         ),
         Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 400 }))),
-        Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 999 })))
+        Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 999 }))),
       ])
 
       const result = yield* Arbitrary.checkEffect(longWindows, staysWithin, { runs: 500 })
 
       expect(Arbitrary.formatCheckFailure(result)).toBeUndefined()
-    })
+    }),
   )
 })
 
@@ -335,7 +336,7 @@ describe("TimelineLayout cell widths", () => {
       Option.none(),
       Option.none(),
       Option.none(),
-      Option.none()
+      Option.none(),
     ])
   })
 })

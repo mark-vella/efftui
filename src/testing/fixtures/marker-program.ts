@@ -1,6 +1,7 @@
-import { BunRuntime } from "@effect/platform-bun"
 import { Array, Clock, Config, Console, Duration, Effect, Layer } from "effect"
 import { DevTools } from "effect/devtools"
+
+import { BunRuntime } from "@effect/platform-bun"
 
 /**
  * A DevTools client of `DEVTOOLS_URL` that ends `MARKERS` root spans named `marker-<n>`, `SPACING_MILLIS` apart, and
@@ -17,9 +18,9 @@ const program = Effect.gen(function* () {
         Effect.withSpan(`marker-${marker}`),
         Effect.andThen(Clock.currentTimeMillis),
         Effect.flatMap((endedAt) => Console.log(JSON.stringify({ marker, endedAt }))),
-        Effect.andThen(Effect.sleep(Duration.millis(spacing)))
+        Effect.andThen(Effect.sleep(Duration.millis(spacing))),
       ),
-    { discard: true }
+    { discard: true },
   )
 
   return yield* Effect.never

@@ -1,14 +1,16 @@
-import { IngestStatus } from "@efftui/server/Api.ts"
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, Duration, Effect, FileSystem, Layer, Match, Option, Path, Ref, Schema, Stream } from "effect"
 import { CliError, CliOutput } from "effect/cli"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { TestConsole } from "effect/testing"
 
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { DebuggerState } from "@efftui/debugger/domain.ts"
+import { IngestStatus } from "@efftui/server/Api.ts"
 import { runAgentCli } from "@efftui/testing/agent-cli.ts"
+import { testEffect } from "@efftui/testing/effect-test.ts"
 import { ensureHome } from "@efftui/testing/ensure-session.ts"
+import { freePort } from "@efftui/testing/free-port.ts"
 import {
   awaitRecord,
   clientOf,
@@ -18,14 +20,13 @@ import {
   recordFile,
   startServe,
   startStockClient,
-  throwawayHome
+  throwawayHome,
 } from "@efftui/testing/serve-process.ts"
-import { freePort } from "@efftui/testing/free-port.ts"
-import { testEffect } from "@efftui/testing/effect-test.ts"
+
 import { cli } from "./cli.ts"
 
 const it = testEffect(
-  Layer.mergeAll(BunServices.layer, BunCrypto.layer, CliOutput.layer(CliOutput.defaultFormatter({ colors: false })))
+  Layer.mergeAll(BunServices.layer, BunCrypto.layer, CliOutput.layer(CliOutput.defaultFormatter({ colors: false }))),
 )
 
 const PackageVersion = Schema.fromJsonString(Schema.Struct({ version: Schema.String }))
@@ -47,12 +48,12 @@ const runBun = Effect.fnUntraced(function* (program: string, args: ReadonlyArray
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 
   const handle = yield* spawner.spawn(
-    ChildProcess.make(process.execPath, [path.resolve(import.meta.dirname, program), ...args], { stdin: "ignore" })
+    ChildProcess.make(process.execPath, [path.resolve(import.meta.dirname, program), ...args], { stdin: "ignore" }),
   )
 
   const printed = yield* Effect.all(
     { stdout: decodeText(handle.stdout), stderr: decodeText(handle.stderr) },
-    { concurrency: "unbounded" }
+    { concurrency: "unbounded" },
   )
 
   return { ...printed, exitCode: yield* handle.exitCode }
@@ -81,7 +82,7 @@ describe("efftui CLI", () => {
       yield* cli(["--version"])
 
       expect(yield* TestConsole.logLines).toEqual([`efftui v${version}`])
-    })
+    }),
   )
 
   it.live("doctor prints the version and platform, then loads the native renderer", () =>
@@ -94,9 +95,9 @@ describe("efftui CLI", () => {
         `efftui v${version}`,
         `platform: ${process.platform}-${process.arch}`,
         "renderer: loaded",
-        "start lock: acquired and released"
+        "start lock: acquired and released",
       ])
-    })
+    }),
   )
 
   it.live("doctor releases its lock and removes its throwaway state directory", () =>
@@ -109,7 +110,7 @@ describe("efftui CLI", () => {
         makeTempDirectoryScoped: (options) =>
           fs
             .makeTempDirectoryScoped(options)
-            .pipe(Effect.tap((directory) => Ref.update(directories, Array.append(directory))))
+            .pipe(Effect.tap((directory) => Ref.update(directories, Array.append(directory)))),
       })
 
       yield* cli(["doctor"]).pipe(Effect.provideService(FileSystem.FileSystem, observed))
@@ -119,7 +120,7 @@ describe("efftui CLI", () => {
       expect(created).toHaveLength(1)
       expect(yield* fs.exists(created[0]!)).toBe(false)
       expect(yield* TestConsole.logLines).toContain("start lock: acquired and released")
-    })
+    }),
   )
 
   it.live(
@@ -128,7 +129,7 @@ describe("efftui CLI", () => {
       Effect.gen(function* () {
         const { stdout, stderr, exitCode } = yield* runBun(
           import.meta.resolve("@efftui/server/fixtures/start-lock-fault.ts").replace("file://", ""),
-          ["doctor"]
+          ["doctor"],
         )
 
         expect(exitCode).toBe(ChildProcessSpawner.ExitCode(1))
@@ -137,7 +138,7 @@ describe("efftui CLI", () => {
         expect(stderr).toContain("could not load: injected native failure")
         expect(stdout).not.toContain("start lock: acquired and released")
       }),
-    processBudget
+    processBudget,
   )
 
   for (const [fixture, tag, message, detail] of [
@@ -145,14 +146,14 @@ describe("efftui CLI", () => {
       "doctor-without-renderer.ts",
       "Doctor.RendererUnavailable",
       "The OpenTUI native library failed to load",
-      "/nonexistent/libopentui.so"
+      "/nonexistent/libopentui.so",
     ],
     [
       "doctor-without-tui.ts",
       "Cli.TuiUnavailable",
       "The efftui TUI program failed to load",
-      "the TUI program cannot load"
-    ]
+      "the TUI program cannot load",
+    ],
   ] as const) {
     it.live(
       `doctor exits 1 with ${tag} on stderr when loading fails`,
@@ -163,12 +164,12 @@ describe("efftui CLI", () => {
 
           expect({ stdout, exitCode }).toEqual({
             stdout: `efftui v${version}\nplatform: ${process.platform}-${process.arch}\n`,
-            exitCode: ChildProcessSpawner.ExitCode(1)
+            exitCode: ChildProcessSpawner.ExitCode(1),
           })
           expect(stderr).toContain(`${tag}: ${message}`)
           expect(stderr).toContain(detail)
         }),
-      processBudget
+      processBudget,
     )
   }
 
@@ -180,11 +181,11 @@ describe("efftui CLI", () => {
 
         expect({ stdout: printed.stdout, exitCode: printed.exitCode }).toEqual({
           stdout: "",
-          exitCode: ChildProcessSpawner.ExitCode(1)
+          exitCode: ChildProcessSpawner.ExitCode(1),
         })
         expect(printed.stderr).toContain("Error: CLI_DEFECT_SENTINEL")
       }),
-    processBudget
+    processBudget,
   )
 
   it.live(
@@ -197,12 +198,12 @@ describe("efftui CLI", () => {
 
         expect({ stdout, exitCode }).toEqual({
           stdout: `efftui v${version}\nplatform: ${process.platform}-${process.arch}\n`,
-          exitCode: ChildProcessSpawner.ExitCode(1)
+          exitCode: ChildProcessSpawner.ExitCode(1),
         })
         expect(stderr).toContain("Cli.ServeUnavailable: The efftui serve program failed to load")
         expect(stderr).toContain("the serve program cannot load")
       }),
-    processBudget
+    processBudget,
   )
 
   it.live(
@@ -213,10 +214,10 @@ describe("efftui CLI", () => {
 
         expect({ stderr, exitCode }).toEqual({
           stderr: "\nERROR\n  Unrecognized flag: --bogus in command efftui\n",
-          exitCode: ChildProcessSpawner.ExitCode(1)
+          exitCode: ChildProcessSpawner.ExitCode(1),
         })
       }),
-    processBudget
+    processBudget,
   )
 
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
@@ -239,8 +240,8 @@ describe("efftui CLI", () => {
             ChildProcess.make(command, [...args, "--embedded"], {
               env: { ...environment, TERM: "xterm-256color" },
               extendEnv: false,
-              stdin: "pipe"
-            })
+              stdin: "pipe",
+            }),
           )
 
           yield* handle.stdout.pipe(Stream.runDrain, Effect.forkScoped)
@@ -251,7 +252,7 @@ describe("efftui CLI", () => {
           expect(yield* handle.exitCode).toBe(ChildProcessSpawner.ExitCode(130))
           expect(yield* fs.exists(recordFile(home, port))).toBe(false)
         }),
-      processBudget
+      processBudget,
     )
 
     it.live(
@@ -267,21 +268,21 @@ describe("efftui CLI", () => {
             ChildProcess.make(process.execPath, [program, "doctor"], {
               env: environment,
               extendEnv: false,
-              stdin: "ignore"
-            })
+              stdin: "ignore",
+            }),
           )
 
           yield* handle.stdout.pipe(
             Stream.decodeText(),
             Stream.filter((text) => text.includes("doctor held")),
             Stream.take(1),
-            Stream.runHead
+            Stream.runHead,
           )
           yield* handle.kill({ killSignal: signal })
 
           expect(yield* handle.exitCode).toBe(ChildProcessSpawner.ExitCode(130))
         }),
-      processBudget
+      processBudget,
     )
   }
 
@@ -303,7 +304,7 @@ describe("efftui CLI", () => {
   const startTui = Effect.fnUntraced(function* (
     environment: Record<string, string>,
     args: ReadonlyArray<string>,
-    cwd?: string
+    cwd?: string,
   ) {
     const path = yield* Path.Path
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -314,8 +315,8 @@ describe("efftui CLI", () => {
         env: environment,
         extendEnv: false,
         stdin: { stream: "pipe", endOnDone: false },
-        cwd: cwd ?? path.resolve(".")
-      })
+        cwd: cwd ?? path.resolve("."),
+      }),
     )
 
     const stdout = yield* Ref.make("")
@@ -323,7 +324,7 @@ describe("efftui CLI", () => {
     yield* handle.stdout.pipe(
       Stream.decodeText(),
       Stream.runForEach((text) => Ref.update(stdout, (printed) => printed + text)),
-      Effect.forkScoped
+      Effect.forkScoped,
     )
     yield* handle.stderr.pipe(Stream.runDrain, Effect.forkScoped)
 
@@ -346,7 +347,7 @@ describe("efftui CLI", () => {
 
         yield* first.printed("Server stopped")
         expect((yield* client.session.session({ query: {} })).info.ingestStatus).toEqual(
-          IngestStatus.cases.Stopped.make({})
+          IngestStatus.cases.Stopped.make({}),
         )
         yield* typed("q").pipe(Stream.run(first.handle.stdin))
         expect(yield* first.handle.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
@@ -358,12 +359,12 @@ describe("efftui CLI", () => {
         yield* typed("\u0018ss").pipe(Stream.run(reopened.handle.stdin))
         yield* reopened.printed("Server listening on port")
         expect((yield* client.session.session({ query: {} })).info.ingestStatus).toEqual(
-          IngestStatus.cases.Listening.make({ port: record.port })
+          IngestStatus.cases.Listening.make({ port: record.port }),
         )
         yield* typed("q").pipe(Stream.run(reopened.handle.stdin))
         expect(yield* reopened.handle.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
       }),
-    processBudget
+    processBudget,
   )
 
   it.live(
@@ -386,7 +387,7 @@ describe("efftui CLI", () => {
         const span = yield* eventually(
           client.spans
             .list({ query: {} })
-            .pipe(Effect.map(({ roots }) => Array.findFirst(roots, (root) => root.name === "fixture.request")))
+            .pipe(Effect.map(({ roots }) => Array.findFirst(roots, (root) => root.name === "fixture.request"))),
         )
 
         const counter = yield* eventually(
@@ -394,9 +395,9 @@ describe("efftui CLI", () => {
             .current({ query: {} })
             .pipe(
               Effect.map(({ frame }) =>
-                Array.findFirst("views" in frame ? frame.views : [], (view) => view.id === "fixture.requests")
-              )
-            )
+                Array.findFirst("views" in frame ? frame.views : [], (view) => view.id === "fixture.requests"),
+              ),
+            ),
         )
 
         expect(span.name).toBe("fixture.request")
@@ -404,7 +405,7 @@ describe("efftui CLI", () => {
         expect((yield* client.session.info()).pid).toBe(record.pid)
         expect((yield* client.debugger.status({ headers: {} })).state).toEqual(DebuggerState.cases.Detached.make({}))
       }),
-    processBudget
+    processBudget,
   )
 
   for (const mode of ["read-only", "adopt", "session"] as const) {
@@ -422,7 +423,7 @@ describe("efftui CLI", () => {
             Match.when("adopt", () => ["--adopt"]),
             Match.when("session", () => ["--session", `${record.port}`]),
             Match.when("read-only", () => []),
-            Match.exhaustive
+            Match.exhaustive,
           )
 
           const tui = yield* startTui(environment, args, cwd)
@@ -435,7 +436,7 @@ describe("efftui CLI", () => {
             yield* tui.printed(`The session on port ${record.port}`)
 
             expect((yield* client.session.info()).ingestStatus).toEqual(
-              IngestStatus.cases.Listening.make({ port: record.port })
+              IngestStatus.cases.Listening.make({ port: record.port }),
             )
           } else {
             yield* eventually(
@@ -443,9 +444,9 @@ describe("efftui CLI", () => {
                 .session({ query: {} })
                 .pipe(
                   Effect.map(({ info }) =>
-                    IngestStatus.guards.Stopped(info.ingestStatus) ? Option.some(info) : Option.none()
-                  )
-                )
+                    IngestStatus.guards.Stopped(info.ingestStatus) ? Option.some(info) : Option.none(),
+                  ),
+                ),
             )
           }
 
@@ -454,7 +455,7 @@ describe("efftui CLI", () => {
           expect(yield* tui.handle.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
           expect(yield* tui.stdout).toEndWith(`session ${record.pid} still collecting at ${record.apiUrl}\n`)
         }),
-      processBudget
+      processBudget,
     )
   }
 
@@ -481,7 +482,7 @@ describe("efftui CLI", () => {
         expect(yield* awaitRecord(home, port)).toEqual(record)
         expect((yield* clientOf(record).pipe(Effect.flatMap((client) => client.session.info()))).pid).toBe(record.pid)
       }),
-    processBudget
+    processBudget,
   )
 
   it.live(
@@ -495,7 +496,7 @@ describe("efftui CLI", () => {
 
         expect(yield* tui.handle.isRunning).toBe(true)
       }),
-    processBudget
+    processBudget,
   )
 
   it.live("an unknown flag fails with help and the unrecognized option", () =>
@@ -505,10 +506,10 @@ describe("efftui CLI", () => {
       expect(error).toEqual(
         new CliError.ShowHelp({
           commandPath: ["efftui"],
-          errors: [new CliError.UnrecognizedOption({ option: "--bogus", command: ["efftui"], suggestions: [] })]
-        })
+          errors: [new CliError.UnrecognizedOption({ option: "--bogus", command: ["efftui"], suggestions: [] })],
+        }),
       )
-    })
+    }),
   )
 })
 
@@ -523,13 +524,13 @@ describe("a config file that does not decode", () => {
 
           expect({ exitCode, stderr }).toEqual({ exitCode: ChildProcessSpawner.ExitCode(0), stderr: "" })
         }),
-      processBudget
+      processBudget,
     )
   }
 
   for (const [args, printed] of [
     [["session", "status"], `{"_tag":"NoSession","port":34437,"record":"Missing"}\n`],
-    [["events", "--topics", "bogus"], `{"_tag":"InvalidEventTopics","topics":"bogus"}\n`]
+    [["events", "--topics", "bogus"], `{"_tag":"InvalidEventTopics","topics":"bogus"}\n`],
   ] as const) {
     it.live(
       `efftui ${args.join(" ")} warns once that it ignores the file and runs on the defaults`,
@@ -541,10 +542,10 @@ describe("a config file that does not decode", () => {
           expect({ exitCode, stdout, warnings: ignoredWarnings(stderr) }).toEqual({
             exitCode: ChildProcessSpawner.ExitCode(1),
             stdout: printed,
-            warnings: 1
+            warnings: 1,
           })
         }),
-      processBudget
+      processBudget,
     )
   }
 })

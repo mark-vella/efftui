@@ -1,6 +1,7 @@
-import { BunRuntime, BunServices } from "@effect/platform-bun"
 import { mock } from "bun:test"
 import { ConfigProvider, Console, Effect, FileSystem, Match, Predicate } from "effect"
+
+import { BunRuntime, BunServices } from "@effect/platform-bun"
 
 const mode = process.argv[2]
 
@@ -36,9 +37,9 @@ if (mode === "load" || mode === "errno" || mode === "doctor") {
 
       return {
         symbols: { flock: () => -1, __errno_location: () => ffi.ptr(errno), __error: () => ffi.ptr(errno) },
-        close: () => {}
+        close: () => {},
       }
-    }
+    },
   }))
 }
 
@@ -58,7 +59,7 @@ if (mode === "open" || mode === "write") {
       }
 
       return originalWrite(...args)
-    }
+    },
   }))
 }
 
@@ -75,7 +76,7 @@ if (mode === "doctor") {
 
     const error = yield* acquireStartLock(49_102).pipe(
       Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({ XDG_STATE_HOME: stateHome })),
-      Effect.flip
+      Effect.flip,
     )
 
     const observed = Match.value(error).pipe(
@@ -83,9 +84,9 @@ if (mode === "doctor") {
         operation: failure.operation,
         errno: failure.errno ?? null,
         sameCause: failure.cause === cause,
-        detail: failure.detail
+        detail: failure.detail,
       })),
-      Match.orElse((failure) => ({ unexpected: Predicate.isError(failure) ? failure.message : "unknown" }))
+      Match.orElse((failure) => ({ unexpected: Predicate.isError(failure) ? failure.message : "unknown" })),
     )
 
     yield* Console.log(JSON.stringify(observed))

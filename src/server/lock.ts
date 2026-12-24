@@ -1,7 +1,6 @@
 import { dlopen, FFIType, read } from "bun:ffi"
-import { closeSync, constants, fstatSync, ftruncateSync, openSync, writeSync } from "node:fs"
-
 import { Context, Duration, Effect, FileSystem, Option, Path, Predicate, Schedule, Schema } from "effect"
+import { closeSync, constants, fstatSync, ftruncateSync, openSync, writeSync } from "node:fs"
 
 import { stateDirectory } from "@efftui/app/state-directory.ts"
 import type { Port } from "@efftui/config/Port.ts"
@@ -15,7 +14,7 @@ const decodePid = Schema.decodeUnknownOption(Schema.FiniteFromString.pipe(Schema
 
 /** How long a starter waits for the start lock before it gives up (default 10 s). */
 export const StartLockTimeout = Context.Reference<Duration.Duration>("efftui/server/StartLockTimeout", {
-  defaultValue: () => Duration.seconds(10)
+  defaultValue: () => Duration.seconds(10),
 })
 
 const StartLockPoll = Duration.millis(150)
@@ -24,13 +23,13 @@ export class StartLockHeld extends Schema.TaggedError<StartLockHeld, { readonly 
   "StartLock.Held",
   {
     lock: Schema.String,
-    holderPid: Schema.Option(Pid)
-  }
+    holderPid: Schema.Option(Pid),
+  },
 ) {
   override get message() {
     return `The start lock ${this.lock} is held by ${Option.match(this.holderPid, {
       onNone: () => "a starter that has not written its pid",
-      onSome: (pid) => `process ${pid}`
+      onSome: (pid) => `process ${pid}`,
     })}`
   }
 }
@@ -42,8 +41,8 @@ export class StartLockUnavailable extends Schema.TaggedError<StartLockUnavailabl
     operation: Schema.Literals(["load", "open", "lock", "stat", "write"]),
     detail: Schema.String,
     errno: Schema.optional(Schema.Int),
-    cause: Schema.optional(Schema.Defect())
-  }
+    cause: Schema.optional(Schema.Defect()),
+  },
 ) {
   override get message() {
     return `The start lock ${this.lock} could not ${this.operation}: ${this.detail}`
@@ -53,8 +52,8 @@ export class StartLockUnavailable extends Schema.TaggedError<StartLockUnavailabl
 class StartLockChanged extends Schema.TaggedError<StartLockChanged, { readonly brand: unique symbol }>()(
   "StartLock.Changed",
   {
-    lock: Schema.String
-  }
+    lock: Schema.String,
+  },
 ) {
   override get message() {
     return `The start lock ${this.lock} changed while taking it`
@@ -81,7 +80,7 @@ const bindLibc = () => {
       flock: library.symbols.flock,
       errnoLocation: library.symbols.__error,
       wouldBlock: 35,
-      close: () => library.close()
+      close: () => library.close(),
     }
   }
 
@@ -91,7 +90,7 @@ const bindLibc = () => {
     flock: library.symbols.flock,
     errnoLocation: library.symbols.__errno_location,
     wouldBlock: 11,
-    close: () => library.close()
+    close: () => library.close(),
   }
 }
 
@@ -99,9 +98,9 @@ const loadLibc = (lock: string) =>
   Effect.acquireRelease(
     Effect.try({
       try: bindLibc,
-      catch: (cause) => new StartLockUnavailable({ lock, operation: "load", detail: detailOf(cause), cause })
+      catch: (cause) => new StartLockUnavailable({ lock, operation: "load", detail: detailOf(cause), cause }),
     }),
-    (libc) => Effect.sync(libc.close)
+    (libc) => Effect.sync(libc.close),
   )
 
 const close = (fd: number) => Effect.sync(() => closeSync(fd))
@@ -144,13 +143,13 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
       return errno === libc.wouldBlock || errno === EINTR
         ? Effect.succeed(false)
         : Effect.fail(
-            new StartLockUnavailable({ lock, operation: "lock", detail: `flock failed with errno ${errno}`, errno })
+            new StartLockUnavailable({ lock, operation: "lock", detail: `flock failed with errno ${errno}`, errno }),
           )
     })
 
   const holder = fs.readFileString(lock).pipe(
     Effect.map(decodePid),
-    Effect.orElseSucceed(() => Option.none())
+    Effect.orElseSucceed(() => Option.none()),
   )
 
   const isAtPath = Effect.fnUntraced(function* (fd: number) {
@@ -159,7 +158,7 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
     const linked = yield* fs.stat(lock).pipe(
       Effect.asSome,
       Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
-      Effect.mapError(unavailable("stat"))
+      Effect.mapError(unavailable("stat")),
     )
 
     if (Option.isNone(linked)) {
@@ -173,7 +172,7 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
         lock,
         operation: "stat",
         detail: "pathname has no inode metadata",
-        cause: info
+        cause: info,
       })
     }
 
@@ -201,16 +200,16 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
           ftruncateSync(fd, 0)
           writeSync(fd, `${process.pid}`, 0)
         },
-        catch: unavailable("write")
+        catch: unavailable("write"),
       })
     },
-    (effect, fd) => effect.pipe(Effect.onError(() => close(fd)))
+    (effect, fd) => effect.pipe(Effect.onError(() => close(fd))),
   )
 
   const take = Effect.gen(function* () {
     const fd = yield* Effect.try({
       try: () => openSync(lock, constants.O_RDWR | constants.O_CREAT, 0o600),
-      catch: unavailable("open")
+      catch: unavailable("open"),
     })
 
     yield* lockAtPath(fd)
@@ -223,12 +222,12 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
   yield* Effect.acquireRelease(take, release).pipe(
     Effect.retry({
       while: Predicate.or(Predicate.isTagged("StartLock.Held"), Predicate.isTagged("StartLock.Changed")),
-      schedule: Schedule.max([Schedule.jittered(Schedule.spaced(StartLockPoll)), Schedule.during(timeout)])
+      schedule: Schedule.max([Schedule.jittered(Schedule.spaced(StartLockPoll)), Schedule.during(timeout)]),
     }),
     Effect.catchTag("StartLock.Changed", (cause) =>
       Effect.fail(
-        new StartLockUnavailable({ lock, operation: "stat", detail: "pathname changed while taking the lock", cause })
-      )
-    )
+        new StartLockUnavailable({ lock, operation: "stat", detail: "pathname changed while taking the lock", cause }),
+      ),
+    ),
   )
 })

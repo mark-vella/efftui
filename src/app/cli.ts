@@ -1,4 +1,3 @@
-import { BunCrypto, BunRuntime, BunServices } from "@effect/platform-bun"
 import {
   Cause,
   ConfigProvider,
@@ -12,15 +11,13 @@ import {
   Path,
   Ref,
   Runtime,
-  Schema
+  Schema,
 } from "effect"
 import { Command, Flag } from "effect/cli"
 
-import packageJson from "#package.json" with { type: "json" }
+import { BunCrypto, BunRuntime, BunServices } from "@effect/platform-bun"
 import { sessionFlags, agentCommands } from "@efftui/cli/commands.ts"
 import { eventsCommand } from "@efftui/cli/events/command.ts"
-import { SessionNotAdopted } from "@efftui/session/error.ts"
-import { isWithin } from "@efftui/session/path.ts"
 import { targetPort } from "@efftui/cli/resolve.ts"
 import type { SessionTarget } from "@efftui/cli/resolve.ts"
 import { SessionConfig } from "@efftui/config/SessionConfig.ts"
@@ -29,18 +26,22 @@ import { ensureSession, liveSession } from "@efftui/server/ensure.ts"
 import { acquireStartLock } from "@efftui/server/lock.ts"
 import { readSessionRecord } from "@efftui/server/record.ts"
 import type { SessionRecord } from "@efftui/server/record.ts"
+import { SessionNotAdopted } from "@efftui/session/error.ts"
+import { isWithin } from "@efftui/session/path.ts"
+
+import packageJson from "#package.json" with { type: "json" }
 
 const config = { version: packageJson.version }
 
 const signalTeardown = Context.Reference<Ref.Ref<Runtime.Teardown>>("efftui/cli/SignalTeardown", {
-  defaultValue: () => Ref.makeUnsafe(Runtime.defaultTeardown)
+  defaultValue: () => Ref.makeUnsafe(Runtime.defaultTeardown),
 })
 
 export class RendererUnavailable extends Schema.TaggedError<RendererUnavailable, { readonly brand: unique symbol }>()(
   "Doctor.RendererUnavailable",
   {
-    cause: Schema.Defect()
-  }
+    cause: Schema.Defect(),
+  },
 ) {
   override get message() {
     return "The OpenTUI native library failed to load"
@@ -50,8 +51,8 @@ export class RendererUnavailable extends Schema.TaggedError<RendererUnavailable,
 export class TuiUnavailable extends Schema.TaggedError<TuiUnavailable, { readonly brand: unique symbol }>()(
   "Cli.TuiUnavailable",
   {
-    cause: Schema.Defect()
-  }
+    cause: Schema.Defect(),
+  },
 ) {
   override get message() {
     return "The efftui TUI program failed to load"
@@ -61,8 +62,8 @@ export class TuiUnavailable extends Schema.TaggedError<TuiUnavailable, { readonl
 export class ServeUnavailable extends Schema.TaggedError<ServeUnavailable, { readonly brand: unique symbol }>()(
   "Cli.ServeUnavailable",
   {
-    cause: Schema.Defect()
-  }
+    cause: Schema.Defect(),
+  },
 ) {
   override get message() {
     return "The efftui serve program failed to load"
@@ -71,7 +72,7 @@ export class ServeUnavailable extends Schema.TaggedError<ServeUnavailable, { rea
 
 const loadRenderer = Effect.tryPromise({
   try: () => import("@opentui/core").then(({ resolveRenderLib }) => resolveRenderLib()),
-  catch: (cause) => new RendererUnavailable({ cause })
+  catch: (cause) => new RendererUnavailable({ cause }),
 })
 
 const tuiModule = <A>(load: () => Promise<A>) =>
@@ -96,7 +97,7 @@ const checkStartLock = Effect.gen(function* () {
 
 const loadServe = Effect.tryPromise({
   try: () => import("@efftui/serve/serve.ts"),
-  catch: (cause) => new ServeUnavailable({ cause })
+  catch: (cause) => new ServeUnavailable({ cause }),
 })
 
 const DevToolsPort = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))
@@ -107,12 +108,12 @@ const serve = Command.make(
     port: Flag.Int("port").pipe(
       Flag.withSchema(DevToolsPort),
       Flag.withDescription("The DevTools port to collect on, which keys the session (default: server.port, 34437)"),
-      Flag.optional
+      Flag.optional,
     ),
     agentControl: Flag.Boolean("agent-control").pipe(
       Flag.withDescription("Let agents take the debugger lease from the start"),
-      Flag.withDefault(false)
-    )
+      Flag.withDefault(false),
+    ),
   },
   (options) =>
     Effect.gen(function* () {
@@ -123,7 +124,7 @@ const serve = Command.make(
       const module = yield* loadServe
 
       return yield* module.serve(options).pipe(Effect.onExit((served) => Ref.set(teardown, servedTeardown(served))))
-    })
+    }),
 ).pipe(Command.withDescription("Run a session with no terminal until it is stopped"))
 
 const doctor = Command.make("doctor", {}, () =>
@@ -136,7 +137,7 @@ const doctor = Command.make("doctor", {}, () =>
     yield* Console.log("renderer: loaded")
     yield* checkStartLock
     yield* Console.log("start lock: acquired and released")
-  })
+  }),
 ).pipe(Command.withDescription("Check that efftui can start on this machine"))
 
 const endpointOf = ({ apiUrl, password }: SessionRecord): RemoteEndpoint => ({ apiUrl, password })
@@ -150,12 +151,12 @@ const sessionToAttach = (port: number) =>
           ensureSession(port).pipe(
             Effect.catchTag("IngestUnavailable", (unavailable) =>
               liveSession(port).pipe(
-                Effect.flatMap(Option.match({ onNone: () => unavailable, onSome: Effect.succeed }))
-              )
-            )
-          )
-      })
-    )
+                Effect.flatMap(Option.match({ onNone: () => unavailable, onSome: Effect.succeed })),
+              ),
+            ),
+          ),
+      }),
+    ),
   )
 
 const stillCollecting = (port: number) =>
@@ -163,9 +164,9 @@ const stillCollecting = (port: number) =>
     Effect.flatMap(
       Option.match({
         onNone: () => Console.error(`efftui: no session answers on port ${port}`),
-        onSome: ({ record }) => Console.log(`session ${record.pid} still collecting at ${record.apiUrl}`)
-      })
-    )
+        onSome: ({ record }) => Console.log(`session ${record.pid} still collecting at ${record.apiUrl}`),
+      }),
+    ),
   )
 
 const tui = Effect.fnUntraced(function* (target: SessionTarget & { readonly embedded: boolean }) {
@@ -192,11 +193,11 @@ const tui = Effect.fnUntraced(function* (target: SessionTarget & { readonly embe
   const relocate = readSessionRecord(port).pipe(
     Effect.map(Option.map(endpointOf)),
     Effect.orElseSucceed(Option.none<RemoteEndpoint>),
-    Effect.provideContext(services)
+    Effect.provideContext(services),
   )
 
   yield* tuiProgram((terminal) => remoteAppLayer(endpointOf(record), relocate, terminal, access)).pipe(
-    Effect.ensuring(stillCollecting(port).pipe(Effect.provideContext(services)))
+    Effect.ensuring(stillCollecting(port).pipe(Effect.provideContext(services))),
   )
 })
 
@@ -208,15 +209,15 @@ const efftui = Command.make(
     adopt: sessionFlags.adopt,
     embedded: Flag.Boolean("embedded").pipe(
       Flag.withDescription(
-        "Run the session inside the TUI, ending when it quits, instead of attaching to the session on its port"
+        "Run the session inside the TUI, ending when it quits, instead of attaching to the session on its port",
       ),
-      Flag.withDefault(false)
-    )
+      Flag.withDefault(false),
+    ),
   },
-  tui
+  tui,
 ).pipe(
   Command.withDescription(packageJson.description),
-  Command.withSubcommands([doctor, serve, eventsCommand, ...agentCommands])
+  Command.withSubcommands([doctor, serve, eventsCommand, ...agentCommands]),
 )
 
 const stopSignalIsClean: Runtime.Teardown = (exit, onExit) =>
@@ -251,12 +252,12 @@ export const runCli = () => {
     Effect.tapCause((cause) =>
       Cause.hasInterruptsOnly(cause) || !Runtime.getErrorReported(Cause.squash(cause))
         ? Effect.void
-        : Effect.logError(cause)
+        : Effect.logError(cause),
     ),
     Effect.provideService(Logger.LogToStderr, true),
     BunRuntime.runMain({
       disableErrorReporting: true,
-      teardown: (exit, onExit) => Ref.getUnsafe(teardown)(exit, onExit)
-    })
+      teardown: (exit, onExit) => Ref.getUnsafe(teardown)(exit, onExit),
+    }),
   )
 }

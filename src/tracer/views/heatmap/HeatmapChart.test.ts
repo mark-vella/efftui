@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test"
 import { Array, Option } from "effect"
 
-import { ingestReported, someParent, span, spanJson, succeededBetween } from "@efftui/tracer/fixtures.ts"
 import * as DurationBuckets from "@efftui/tracer/DurationBuckets.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { ingestReported, someParent, span, spanJson, succeededBetween } from "@efftui/tracer/fixtures.ts"
+
 import * as HeatmapChart from "./HeatmapChart.ts"
 import type { Segment } from "./HeatmapChart.ts"
 import * as LatencyGrid from "./LatencyGrid.ts"
@@ -18,11 +19,11 @@ const ended = LatencyGrid.endedSpans(
       span({ spanId: "request", name: "db.query", status: succeededBetween(ms(0), ms(10)) }),
       span({ spanId: "hit-1", name: "cache.hit", status: succeededBetween(ms(0), ms(1)), parent: requestParent }),
       span({ spanId: "hit-2", name: "cache.hit", status: succeededBetween(ms(1), ms(2)), parent: requestParent }),
-      span({ spanId: "hit-3", name: "cache.hit", status: succeededBetween(ms(9), ms(10)) })
+      span({ spanId: "hit-3", name: "cache.hit", status: succeededBetween(ms(9), ms(10)) }),
     ],
     SpanTree.empty,
-    ingestReported
-  )
+    ingestReported,
+  ),
 )
 
 const gridOf = (columns: number, rows: number) =>
@@ -31,7 +32,7 @@ const gridOf = (columns: number, rows: number) =>
 const drawn = (row: ReadonlyArray<Segment>) =>
   Array.join(
     Array.map(row, ({ text, bg }) => (bg === "accent" ? `[${text}]` : text)),
-    ""
+    "",
   )
 
 const chartOf = (fastest: number) => {
@@ -39,11 +40,11 @@ const chartOf = (fastest: number) => {
     Array.reduce(
       [
         span({ spanId: "fast", name: "fast", status: succeededBetween("0", `${fastest}`) }),
-        span({ spanId: "slow", name: "slow", status: succeededBetween("0", "1000000000") })
+        span({ spanId: "slow", name: "slow", status: succeededBetween("0", "1000000000") }),
       ],
       SpanTree.empty,
-      ingestReported
-    )
+      ingestReported,
+    ),
   )
 
   const grid = Option.getOrThrow(LatencyGrid.grid(spread, { columns: 5, rows: 17 }, LatencyGrid.allNames))
@@ -61,7 +62,7 @@ describe("the heatmap chart", () => {
       "▓",
       "▓",
       "█",
-      "█"
+      "█",
     ])
   })
 
@@ -73,7 +74,7 @@ describe("the heatmap chart", () => {
       ["accent", "row"],
       ["axis", "row"],
       ["row", "accent"],
-      ["density", "row"]
+      ["density", "row"],
     ])
   })
 
@@ -82,11 +83,11 @@ describe("the heatmap chart", () => {
       Array.reduce(
         [
           span({ spanId: "hit-1", name: "cache.hit", status: succeededBetween(ms(0), ms(1)) }),
-          span({ spanId: "hit-2", name: "cache.hit", status: succeededBetween(ms(9), ms(10)) })
+          span({ spanId: "hit-2", name: "cache.hit", status: succeededBetween(ms(9), ms(10)) }),
         ],
         SpanTree.empty,
-        ingestReported
-      )
+        ingestReported,
+      ),
     )
 
     const chartWithRows = (rows: number) => {
@@ -104,7 +105,7 @@ describe("the heatmap chart", () => {
         "      │█   [ ]",
         " 945µs┤     ",
         "      │     ",
-        "      └    ▏"
+        "      └    ▏",
       ],
       [
         "1.06ms┤     ",
@@ -115,8 +116,8 @@ describe("the heatmap chart", () => {
         "      │     ",
         " 892µs┤     ",
         "      │     ",
-        "      └    ▏"
-      ]
+        "      └    ▏",
+      ],
     ])
   })
 
@@ -140,7 +141,7 @@ describe("the heatmap chart", () => {
         "      │     ",
         " 317µs┤█    ",
         "      │█    ",
-        "      └    ▏"
+        "      └    ▏",
       ],
       [
         "      │",
@@ -160,8 +161,8 @@ describe("the heatmap chart", () => {
         "      │█    ",
         " 317µs┤     ",
         "      │     ",
-        "      └    ▏"
-      ]
+        "      └    ▏",
+      ],
     ])
   })
 
@@ -183,8 +184,8 @@ describe("the heatmap chart", () => {
         { name: "cache.hit", count: 4 },
         { name: "db.query", count: 1 },
         { name: "render", count: 1 },
-        { name: "validate", count: 1 }
-      ]
+        { name: "validate", count: 1 },
+      ],
     }
 
     expect([
@@ -192,16 +193,16 @@ describe("the heatmap chart", () => {
       HeatmapChart.footerLines(summary, 32)[1],
       HeatmapChart.footerLines(summary, 31)[1],
       HeatmapChart.footerLines(summary, 10)[1],
-      HeatmapChart.copiedText(summary)
+      HeatmapChart.copiedText(summary),
     ]).toEqual([
       [
         "> 316µs and ≤ 1.00ms  ended 15.0ms to 10.0ms before the newest span  7 spans",
-        "cache.hit 4  db.query 1  render 1  +1 more"
+        "cache.hit 4  db.query 1  render 1  +1 more",
       ],
       "cache.hit 4  db.query 1  +2 more",
       "cache.hit 4  +3 more",
       "+4 more",
-      "> 316µs and ≤ 1.00ms, ended 2026-03-31T23:33:20.000Z to 2026-03-31T23:33:20.005Z, 7 spans: cache.hit 4, db.query 1, render 1, +1 more"
+      "> 316µs and ≤ 1.00ms, ended 2026-03-31T23:33:20.000Z to 2026-03-31T23:33:20.005Z, 7 spans: cache.hit 4, db.query 1, render 1, +1 more",
     ])
   })
 
@@ -213,14 +214,14 @@ describe("the heatmap chart", () => {
       count: 5,
       names: [
         { name: "数据库查询", count: 3 },
-        { name: "缓存读取", count: 2 }
-      ]
+        { name: "缓存读取", count: 2 },
+      ],
     }
 
     expect(Array.map([24, 21, 20], (width) => HeatmapChart.footerLines(summary, width)[1])).toEqual([
       "数据库查询 3  缓存读取 2",
       "数据库查询 3  +1 more",
-      "+2 more"
+      "+2 more",
     ])
   })
 
@@ -233,8 +234,8 @@ describe("the heatmap chart", () => {
         nanosBeforeNewest: { from: 5_000_000n, to: 0n },
         endedBetween: { from: 1_775_000_000_000_000_000n, to: 1_775_000_000_005_000_000n },
         count: 0,
-        names: []
-      })
+        names: [],
+      }),
     ).toBe("> 316µs and ≤ 1.00ms, ended 2026-03-31T23:33:20.000Z to 2026-03-31T23:33:20.005Z, 0 spans")
   })
 
@@ -247,8 +248,8 @@ describe("the heatmap chart", () => {
         nanosBeforeNewest: { from: 10n, to: 0n },
         endedBetween: { from: 10n ** 25n, to: 10n ** 25n + 1n },
         count: 1,
-        names: [{ name: "far.future", count: 1 }]
-      })
+        names: [{ name: "far.future", count: 1 }],
+      }),
     ).toBe("> 316µs and ≤ 1.00ms, ended 10ns to 0ns before the newest span, 1 span: far.future 1")
   })
 
@@ -259,7 +260,7 @@ describe("the heatmap chart", () => {
     expect([
       HeatmapChart.scopeText(LatencyGrid.allNames, Option.none()),
       HeatmapChart.scopeText(LatencyGrid.allNames, Option.some({ ...grid, counted: 7, total: 7 })),
-      HeatmapChart.scopeText(reserve, Option.some({ ...grid, counted: 2, total: 7 }))
+      HeatmapChart.scopeText(reserve, Option.some({ ...grid, counted: 2, total: 7 })),
     ]).toEqual(["all spans", "all spans · 7 ended spans", "only inventory.reserve · 2 of 7 ended spans"])
   })
 
@@ -269,7 +270,7 @@ describe("the heatmap chart", () => {
       HeatmapChart.bandRange({ first: 241, last: 280 }),
       HeatmapChart.bandRange({ first: 441, last: DurationBuckets.lastBucket }),
       HeatmapChart.bandRange({ first: 0, last: DurationBuckets.lastBucket }),
-      HeatmapChart.bandLabel({ first: DurationBuckets.lastBucket, last: DurationBuckets.lastBucket })
+      HeatmapChart.bandLabel({ first: DurationBuckets.lastBucket, last: DurationBuckets.lastBucket }),
     ]).toEqual(["≤ 1ns", "> 1.00ms and ≤ 10.0ms", "> 100s", "any duration", "∞"])
   })
 })

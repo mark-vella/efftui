@@ -7,7 +7,7 @@ export const SurfaceId = Schema.Literals([
   "context",
   "span-stack",
   "fibers",
-  "breakpoints"
+  "breakpoints",
 ])
 
 export type SurfaceId = typeof SurfaceId.Type
@@ -24,7 +24,7 @@ export const surfaces = {
   context: { sectionLabel: "Context", title: "Effect Context" },
   "span-stack": { sectionLabel: "Stack", title: "Span Stack" },
   fibers: { sectionLabel: "Fibers", title: "Fibers" },
-  breakpoints: { sectionLabel: "Breakpoints", title: "Breakpoints" }
+  breakpoints: { sectionLabel: "Breakpoints", title: "Breakpoints" },
 } as const satisfies Record<SurfaceId, Surface>
 
 export const surfaceOrder = SurfaceId.literals

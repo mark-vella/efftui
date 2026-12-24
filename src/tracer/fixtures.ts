@@ -2,6 +2,7 @@ import { Array, BigInt, Schema } from "effect"
 import { DevToolsSchema } from "effect/devtools"
 
 import { ClientId, Telemetry as ClientTelemetry } from "@efftui/devtools/domain.ts"
+
 import * as SpanTree from "./SpanTree.ts"
 import type { Telemetry } from "./SpanTree.ts"
 
@@ -42,7 +43,7 @@ export const spanJson = ({
   name,
   status = startedAt("1000"),
   parent = noParent,
-  attributes = "[]"
+  attributes = "[]",
 }: WireSpan) =>
   `{"_tag":"Span","spanId":"${spanId}","traceId":"${traceId}","name":"${name}","sampled":true,"attributes":${attributes},"status":${status},"parent":${parent}}`
 
@@ -55,7 +56,7 @@ export const span = (wire: WireSpan): DevToolsSchema.Span => decodeSpan(spanJson
 
 export const spanEvent = (spanId: string, name: string, startTime: string): DevToolsSchema.SpanEvent =>
   decodeSpanEvent(
-    `{"_tag":"SpanEvent","traceId":"trace-1","spanId":"${spanId}","name":"${name}","startTime":"${startTime}","attributes":{"effect.logLevel":"INFO"}}`
+    `{"_tag":"SpanEvent","traceId":"trace-1","spanId":"${spanId}","name":"${name}","startTime":"${startTime}","attributes":{"effect.logLevel":"INFO"}}`,
   )
 
 export const beyondAnyNumber = `1${"0".repeat(400)}`
@@ -64,7 +65,7 @@ export const spansBeyondAnyNumber = [
   span({ spanId: "endless", name: "endless", status: succeededBetween("0", beyondAnyNumber) }),
   span({ spanId: "ancient", name: "ancient", status: startedAt(`-${beyondAnyNumber}`) }),
   span({ spanId: "forward", traceId: "trace-2", name: "skewed", status: succeededBetween("0", beyondAnyNumber) }),
-  span({ spanId: "backward", traceId: "trace-3", name: "skewed", status: succeededBetween(beyondAnyNumber, "0") })
+  span({ spanId: "backward", traceId: "trace-3", name: "skewed", status: succeededBetween(beyondAnyNumber, "0") }),
 ]
 
 export const failedWith = (startTime: string, endTime: string, reasons: ReadonlyArray<string>) =>
@@ -78,7 +79,7 @@ export const dieReason = (name: string, message: string) =>
 
 export const eventWith = (spanId: string, name: string, startTime: string, attributes: string) =>
   decodeSpanEvent(
-    `{"_tag":"SpanEvent","traceId":"trace-1","spanId":"${spanId}","name":"${name}","startTime":"${startTime}","attributes":${attributes}}`
+    `{"_tag":"SpanEvent","traceId":"trace-1","spanId":"${spanId}","name":"${name}","startTime":"${startTime}","attributes":${attributes}}`,
   )
 
 const checkoutBase = 1_790_000_000_000_000_000n
@@ -107,14 +108,14 @@ export const checkoutTraces = (count: number): ReadonlyArray<Telemetry> =>
         traceId: trace,
         name: "Cart.load",
         status: succeededBetween(at(start + 1), at(start + 20)),
-        parent: childOf(root, "Checkout.submit")
+        parent: childOf(root, "Checkout.submit"),
       }),
       span({
         spanId: `inventory-${n}`,
         traceId: trace,
         name: "Inventory.reserve",
         status: succeededBetween(at(start + 20), at(start + 60)),
-        parent: childOf(root, "Checkout.submit")
+        parent: childOf(root, "Checkout.submit"),
       }),
       span({
         spanId: payment,
@@ -122,21 +123,21 @@ export const checkoutTraces = (count: number): ReadonlyArray<Telemetry> =>
         name: "Payment.authorize",
         status: ended(start + 60, start + 160 + n, declined),
         parent: childOf(root, "Checkout.submit"),
-        attributes: `[["order.id","ord_${n}"],["payment.method","card"]]`
+        attributes: `[["order.id","ord_${n}"],["payment.method","card"]]`,
       }),
       span({
         spanId: `http-${n}`,
         traceId: trace,
         name: "HttpClient.execute",
         status: succeededBetween(at(start + 61), at(start + 150)),
-        parent: childOf(payment, "Payment.authorize")
+        parent: childOf(payment, "Payment.authorize"),
       }),
       eventWith(payment, "payment.requested", at(start + 61), `{"amount":"149.00"}`),
       eventWith(
         payment,
         declined ? "payment.declined" : "payment.approved",
         at(start + 150),
-        `{"reason":"${declined ? "insufficient_funds" : "ok"}"}`
-      )
+        `{"reason":"${declined ? "insufficient_funds" : "ok"}"}`,
+      ),
     ]
   })

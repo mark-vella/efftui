@@ -4,6 +4,7 @@ import { DevToolsSchema } from "effect/devtools"
 
 import { ClientId, SampleId } from "@efftui/devtools/domain.ts"
 import { counter, observedHistogram } from "@efftui/testing/metrics-app.ts"
+
 import { emptyFrame, frameHistory, framePolledAt, frameViews, observedFrame, SelectionGeneration } from "./frame.ts"
 import type { MetricsFrame } from "./frame.ts"
 import { SeriesHistory } from "./history.ts"
@@ -21,8 +22,8 @@ const requestSamples = (frame: MetricsFrame) =>
     Option.filter(SeriesHistory.guards.Counter),
     Option.match({
       onNone: () => [],
-      onSome: ({ samples }) => Array.map(samples, (sample) => [DateTime.toEpochMillis(sample.at), sample.value])
-    })
+      onSome: ({ samples }) => Array.map(samples, (sample) => [DateTime.toEpochMillis(sample.at), sample.value]),
+    }),
   )
 
 const snapshotAt = (sampleId: number, millis: number, requests: number) => ({
@@ -32,9 +33,9 @@ const snapshotAt = (sampleId: number, millis: number, requests: number) => ({
   snapshot: DevToolsSchema.MetricsSnapshot.make({
     metrics: [
       counter("requests", requests),
-      observedHistogram("latency", [[10, requests]], { count: requests, sum: requests * 4 })
-    ]
-  })
+      observedHistogram("latency", [[10, requests]], { count: requests, sum: requests * 4 }),
+    ],
+  }),
 })
 
 describe("MetricsFrame", () => {
@@ -42,7 +43,7 @@ describe("MetricsFrame", () => {
     const frame = Array.reduce(
       [snapshotAt(1, 1000, 2), snapshotAt(2, 1500, 5)],
       emptyFrame(Option.some(client), SelectionGeneration.make(4)),
-      observedFrame
+      observedFrame,
     )
 
     const decoded = roundTrip({ status: PollingStatus.cases.Polling.make({ clientId: client }), frame })
@@ -50,19 +51,19 @@ describe("MetricsFrame", () => {
     expect(decoded).toEqual({ status: PollingStatus.cases.Polling.make({ clientId: client }), frame })
     expect(Array.map(frameViews(decoded.frame), (view) => `${view.id} ${view.headline}`)).toEqual([
       "latency 4.00 (mean)",
-      "requests 5"
+      "requests 5",
     ])
     expect(Option.map(framePolledAt(decoded.frame), DateTime.toEpochMillis)).toEqual(Option.some(1500))
     expect(requestSamples(decoded.frame)).toEqual([
       [1000, 2],
-      [1500, 5]
+      [1500, 5],
     ])
   })
 
   test("the empty frame with no active client reads back from JSON as itself", () => {
     const idle = {
       status: PollingStatus.cases.Idle.make({}),
-      frame: emptyFrame(Option.none(), SelectionGeneration.make(0))
+      frame: emptyFrame(Option.none(), SelectionGeneration.make(0)),
     }
 
     expect(roundTrip(idle)).toEqual(idle)

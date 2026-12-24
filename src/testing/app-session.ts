@@ -1,15 +1,15 @@
 import { expect } from "bun:test"
+import { Clock, Data, Duration, Effect, Exit, Scope } from "effect"
+import { act } from "react"
+
+import type { appMachine } from "@efftui/app/machine.ts"
+import { mountApp } from "@efftui/app/mount.tsx"
+import type { AppLayer } from "@efftui/app/runtime.ts"
 import { NativeError, NativeStatus } from "@opentui/core"
 import { createTestRenderer } from "@opentui/core/testing"
 import type { TestRendererSetup } from "@opentui/core/testing"
 import { waitFor } from "@xstate/effect"
 import type { EffectActor } from "@xstate/effect"
-import { Clock, Data, Duration, Effect, Exit, Scope } from "effect"
-import { act } from "react"
-
-import type { appMachine } from "@efftui/app/machine.ts"
-import type { AppLayer } from "@efftui/app/runtime.ts"
-import { mountApp } from "@efftui/app/mount.tsx"
 
 export type Key = Parameters<TestRendererSetup["mockInput"]["pressKey"]>[0]
 
@@ -53,13 +53,13 @@ const settled = <A>(setup: TestRendererSetup, capture: () => A) =>
         catch: (cause) =>
           new CaptureRefused({
             outputBusy: cause instanceof NativeError && cause.status === NativeStatus.OutputBusy,
-            cause
-          })
-      })
+            cause,
+          }),
+      }),
     ),
     Effect.retry({ while: (refused) => refused.outputBusy }),
     Effect.catch((error) => Effect.die(error.cause)),
-    Effect.runPromise
+    Effect.runPromise,
   )
 
 /** The current frame, read once no frame is rendering. A frame that starts before the read is waited out too. */
@@ -81,7 +81,7 @@ const frameShowingWithin = async (
   setup: TestRendererSetup,
   text: string,
   budget: Duration.Duration,
-  start: bigint
+  start: bigint,
 ): Promise<string> => {
   const frame = await settledFrame(setup)
 
@@ -100,7 +100,7 @@ const frameWithoutWithin = async (
   setup: TestRendererSetup,
   text: string,
   budget: Duration.Duration,
-  start: bigint
+  start: bigint,
 ): Promise<string> => {
   const frame = await settledFrame(setup)
 
@@ -135,11 +135,11 @@ type SessionOptions = {
  */
 export const mountSession = async (
   layer: AppLayer,
-  { width = 140, height = 24, scope = Scope.makeUnsafe() }: SessionOptions = {}
+  { width = 140, height = 24, scope = Scope.makeUnsafe() }: SessionOptions = {},
 ) => {
   if (closeOpenSession !== closeNothing) {
     throw new Error(
-      "Cannot mount a test session while another session is open. Await closeSession() before mounting again."
+      "Cannot mount a test session while another session is open. Await closeSession() before mounting again.",
     )
   }
 
@@ -153,9 +153,9 @@ export const mountSession = async (
       Effect.runPromise(
         Scope.close(appScope, Exit.void).pipe(
           Effect.ensuring(Effect.sync(() => setup.renderer.destroy())),
-          Effect.ensuring(Scope.close(scope, Exit.void))
-        )
-      )
+          Effect.ensuring(Scope.close(scope, Exit.void)),
+        ),
+      ),
     )
 
   const actor = await inScope(appScope, mountApp(setup.renderer, layer))
@@ -175,7 +175,7 @@ export const startSession = async (layer: AppLayer, options: SessionOptions = {}
 export const press = async (
   setup: TestRendererSetup,
   key: Key,
-  modifiers: { readonly ctrl?: boolean; readonly shift?: boolean } = {}
+  modifiers: { readonly ctrl?: boolean; readonly shift?: boolean } = {},
 ) => {
   await act(async () => setup.mockInput.pressKey(key, modifiers))
   await nextFrame(setup)
@@ -206,7 +206,7 @@ export const stepWhile = <A>(more: () => boolean | Promise<boolean>, step: () =>
 export const pressEach = async (
   setup: TestRendererSetup,
   keys: Iterable<Key>,
-  modifiers: { readonly ctrl?: boolean; readonly shift?: boolean } = {}
+  modifiers: { readonly ctrl?: boolean; readonly shift?: boolean } = {},
 ) => {
   await inOrder(keys, (key) => press(setup, key, modifiers))
 }

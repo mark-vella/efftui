@@ -1,9 +1,9 @@
-import { BunCrypto, BunRuntime, BunServices } from "@effect/platform-bun"
 import { Array, Config, Console, Effect, Schema } from "effect"
 
+import { BunCrypto, BunRuntime, BunServices } from "@effect/platform-bun"
+import { forgetLease, storeLease } from "@efftui/cli/lease-file.ts"
 import { LeaseToken } from "@efftui/debugger/domain.ts"
 import { SessionRecord } from "@efftui/server/record.ts"
-import { forgetLease, storeLease } from "@efftui/cli/lease-file.ts"
 
 const program = Effect.gen(function* () {
   const encoded = yield* Config.String("EFFTUI_TEST_RECORD")
@@ -23,7 +23,7 @@ const program = Effect.gen(function* () {
 
       yield* Console.log(index)
     }),
-    { discard: true }
+    { discard: true },
   )
 }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]))
 

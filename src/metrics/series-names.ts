@@ -1,8 +1,9 @@
 import { Array, Number, Option, Record } from "effect"
 
+import { cellWidth, displayText, endEllipsis } from "@efftui/ui/display-text.ts"
+
 import { rowText, run } from "./Run.ts"
 import type { Row } from "./Run.ts"
-import { cellWidth, displayText, endEllipsis } from "@efftui/ui/display-text.ts"
 import type { MetricRow, MetricView } from "./metric-view.ts"
 import { tagText } from "./text.ts"
 
@@ -17,13 +18,13 @@ const tagsRun = (texts: ReadonlyArray<string>) => `${gap}${displayText(Array.joi
 const tagValue = (view: MetricView, label: string) =>
   Option.map(
     Array.findFirst(view.tags, (tag) => tag.label === label),
-    (tag) => tag.value
+    (tag) => tag.value,
   )
 
 const distinguishingOf = (group: ReadonlyArray<MetricView>) =>
   Array.filter(
     Array.dedupe(Array.flatMap(group, (view) => Array.map(view.tags, (tag) => tag.label))),
-    (label) => Array.dedupe(Array.map(group, (view) => tagValue(view, label))).length > 1
+    (label) => Array.dedupe(Array.map(group, (view) => tagValue(view, label))).length > 1,
   )
 
 export const plainName = (view: MetricView, room: number): Row => {
@@ -39,7 +40,7 @@ const memberName = (
   view: MetricView,
   room: number,
   distinguishing: ReadonlyArray<string>,
-  ordinal: Option.Option<number>
+  ordinal: Option.Option<number>,
 ): Row => {
   const id = displayText(view.id)
   const all = tagsRun(Array.map(view.tags, tagText))
@@ -55,8 +56,8 @@ const memberName = (
     ...Array.map(Array.filter(view.tags, distinguishes), tagText),
     ...Array.map(
       Array.filter(view.tags, (tag) => !distinguishes(tag)),
-      tagText
-    )
+      tagText,
+    ),
   ]
 
   if (Array.isReadonlyArrayEmpty(texts)) {
@@ -82,26 +83,26 @@ const groupNames = (group: ReadonlyArray<MetricView>, roomOf: (view: MetricView)
 
   return Array.zip(
     Array.map(group, (view) => view.key),
-    names
+    names,
   )
 }
 
 export const sharedIdNames = (
   views: ReadonlyArray<MetricView>,
   shown: ReadonlyArray<MetricView>,
-  roomOf: (view: MetricView) => number
+  roomOf: (view: MetricView) => number,
 ): SharedIdNames => {
   const groups = Record.filter(
     Array.groupBy(views, (view) => displayText(view.id)),
-    (group) => group.length > 1
+    (group) => group.length > 1,
   )
 
   return Record.fromEntries(
     Array.flatMap(Array.dedupe(Array.map(shown, (view) => displayText(view.id))), (id) =>
       Option.match(Record.get(groups, id), {
         onNone: () => [],
-        onSome: (group) => groupNames(group, roomOf)
-      })
-    )
+        onSome: (group) => groupNames(group, roomOf),
+      }),
+    ),
   )
 }

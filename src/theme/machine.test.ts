@@ -1,18 +1,19 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
 import { Array, ConfigProvider, Effect, Layer, Option } from "effect"
 
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
+
+import { ThemeState } from "./ThemeState.ts"
 import { builtInThemes } from "./catalog.ts"
 import type { ThemeId } from "./catalog.ts"
 import { themeMachine } from "./machine.ts"
 import type { ThemeEvent } from "./machine.ts"
 import { pickerView, shownTheme, themeEntries } from "./picker.ts"
 import type { ThemeEntry } from "./picker.ts"
-import { ThemeState } from "./ThemeState.ts"
 
 type ThemeActor = EffectActor<typeof themeMachine>
 
@@ -24,7 +25,7 @@ const it = testEffect(CommandRequests.layer)
 
 const withTheme = (theme: ThemeId) =>
   Effect.provide(
-    ThemeState.layer.pipe(Layer.provide(AppConfig.layerTest({ theme })), Layer.provideMerge(noStateDirectory))
+    ThemeState.layer.pipe(Layer.provide(AppConfig.layerTest({ theme })), Layer.provideMerge(noStateDirectory)),
   )
 
 const startPicker = Effect.gen(function* () {
@@ -44,7 +45,7 @@ const after = Effect.fnUntraced(function* (actor: ThemeActor, events: ReadonlyAr
       yield* send(actor, event)
       yield* waitFor(actor, (snapshot) => snapshot !== before)
     }),
-    { discard: true }
+    { discard: true },
   )
 
   return actor.getSnapshot()
@@ -58,7 +59,7 @@ const withOmarchy = themeEntries(Option.some({ title: "Kanagawa", palette: built
 
 const listedTitles = ({ context }: ThemeSnapshot, entries = builtIns) =>
   Option.map(context.picking, (picking) =>
-    Array.map(pickerView(entries, context.selected, picking).entries, (entry) => entry.title)
+    Array.map(pickerView(entries, context.selected, picking).entries, (entry) => entry.title),
   )
 
 const highlightedTitle = ({ context }: ThemeSnapshot, entries: ReadonlyArray<ThemeEntry>) =>
@@ -90,9 +91,9 @@ describe("theme machine", () => {
         expect(shown(open)).toBe("kanagawa")
         expect(Option.map(listedTitles(open), (titles) => titles.length)).toEqual(Option.some(27))
         expect(Option.map(listedTitles(open), (titles) => Array.take(titles, 3))).toEqual(
-          Option.some(["Catppuccin", "Catppuccin Latte", "Ethereal"])
+          Option.some(["Catppuccin", "Catppuccin Latte", "Ethereal"]),
         )
-      }).pipe(withTheme("kanagawa"))
+      }).pipe(withTheme("kanagawa")),
   )
 
   it.effect("next and previous show the neighbouring theme, wrapping past either end of the list", () =>
@@ -102,11 +103,11 @@ describe("theme machine", () => {
       yield* after(actor, [opened])
 
       const trail = yield* Effect.forEach([next, next, previous, previous, previous], (event) =>
-        Effect.map(after(actor, [event]), shown)
+        Effect.map(after(actor, [event]), shown),
       )
 
       expect(trail).toEqual(["white", "catppuccin", "white", "vscode-dark-plus", "vantablack"])
-    }).pipe(withTheme("vscode-dark-plus"))
+    }).pipe(withTheme("vscode-dark-plus")),
   )
 
   it.effect("a filter lists the themes whose title or id contains it, ignoring case, and shows the first", () =>
@@ -122,7 +123,7 @@ describe("theme machine", () => {
 
       expect(listedTitles(byId)).toEqual(Option.some(["VS Code Dark+"]))
       expect(shown(byId)).toBe("vscode-dark-plus")
-    }).pipe(withTheme("tokyo-night"))
+    }).pipe(withTheme("tokyo-night")),
   )
 
   it.effect("moving within a filter wraps among the matching themes only", () =>
@@ -134,7 +135,7 @@ describe("theme machine", () => {
       const trail = yield* Effect.forEach([next, next], (event) => Effect.map(after(actor, [event]), shown))
 
       expect(trail).toEqual(["vscode-dark-plus", "github-dark"])
-    }).pipe(withTheme("tokyo-night"))
+    }).pipe(withTheme("tokyo-night")),
   )
 
   it.effect("clearing the filter shows the opening theme again, and a filter matching nothing keeps it shown", () =>
@@ -149,7 +150,7 @@ describe("theme machine", () => {
 
       expect(listedTitles(unmatched)).toEqual(Option.some([]))
       expect(shown(unmatched)).toBe("nord")
-    }).pipe(withTheme("nord"))
+    }).pipe(withTheme("nord")),
   )
 
   it.effect("cancel closes the picker and restores the opening theme", () =>
@@ -160,7 +161,7 @@ describe("theme machine", () => {
 
       expect(listedTitles(cancelled)).toEqual(Option.none())
       expect(shown(cancelled)).toBe("tokyo-night")
-    }).pipe(withTheme("tokyo-night"))
+    }).pipe(withTheme("tokyo-night")),
   )
 
   it.effect("submit closes the picker and keeps the highlighted theme, so the next opening starts on it", () =>
@@ -175,7 +176,7 @@ describe("theme machine", () => {
       const reopened = yield* after(actor, [opened])
 
       expect(shown(reopened)).toBe("vantablack")
-    }).pipe(withTheme("tokyo-night"))
+    }).pipe(withTheme("tokyo-night")),
   )
 
   it.effect("submit with a filter matching nothing closes the picker on the opening theme", () =>
@@ -186,7 +187,7 @@ describe("theme machine", () => {
 
       expect(listedTitles(submitted)).toEqual(Option.none())
       expect(shown(submitted)).toBe("tokyo-night")
-    }).pipe(withTheme("tokyo-night"))
+    }).pipe(withTheme("tokyo-night")),
   )
 
   it.effect(
@@ -204,13 +205,13 @@ describe("theme machine", () => {
           opened,
           next,
           next,
-          { type: "PICKER.SUBMIT" }
+          { type: "PICKER.SUBMIT" },
         ])
 
         const requested = yield* CommandRequests.use((requests) => requests.next)
 
         expect(requested).toEqual(CommandRequest.cases.SaveTheme.make({ theme: "vscode-dark-plus" }))
-      }).pipe(withTheme("tokyo-night"))
+      }).pipe(withTheme("tokyo-night")),
   )
 
   it.effect("with Omarchy, its entry is listed first and can be filtered to, moved to and kept", () =>
@@ -220,7 +221,7 @@ describe("theme machine", () => {
       const open = yield* after(actor, [opened])
 
       expect(Option.map(listedTitles(open, withOmarchy), (titles) => Array.take(titles, 2))).toEqual(
-        Option.some(["Omarchy (Kanagawa)", "Catppuccin"])
+        Option.some(["Omarchy (Kanagawa)", "Catppuccin"]),
       )
 
       const filtered = yield* after(actor, [filter("kanagawa", withOmarchy)])
@@ -235,7 +236,7 @@ describe("theme machine", () => {
       const kept = yield* after(actor, [{ type: "PICKER.SUBMIT" }])
 
       expect(shown(kept)).toBe("omarchy")
-    }).pipe(withTheme("tokyo-night"))
+    }).pipe(withTheme("tokyo-night")),
   )
 
   it.effect("when the Omarchy entry appears while the picker is open, the same theme stays highlighted", () =>
@@ -251,7 +252,7 @@ describe("theme machine", () => {
       const moved = yield* after(actor, [{ type: "PICKER.NEXT", entries: withOmarchy }])
 
       expect(shown(moved)).toBe("opencode")
-    }).pipe(withTheme("nord"))
+    }).pipe(withTheme("nord")),
   )
 
   it.effect(
@@ -273,6 +274,6 @@ describe("theme machine", () => {
         const up = yield* after(actor, [opened, previous])
 
         expect(shown(up)).toBe("white")
-      }).pipe(withTheme("omarchy"))
+      }).pipe(withTheme("omarchy")),
   )
 })

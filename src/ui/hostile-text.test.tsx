@@ -1,5 +1,4 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, Duration } from "effect"
 
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
@@ -7,6 +6,7 @@ import type { ViewId } from "@efftui/app/views.ts"
 import { frameShowing, pressEach, startSession } from "@efftui/testing/app-session.ts"
 import type { Key } from "@efftui/testing/app-session.ts"
 import { attachToPausedSession, populatedApp, showFocused } from "@efftui/testing/populated-app.ts"
+import type { TestRendererSetup } from "@opentui/core/testing"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
 
@@ -18,7 +18,7 @@ const unprintable = /[\p{Cc}\p{Zl}\p{Zp}]/u
 
 const unprintableIn = (setup: TestRendererSetup) =>
   Array.flatMap(setup.captureCharFrame().split("\n"), (row, index) =>
-    unprintable.test(row) ? [`row ${index}: ${JSON.stringify(row)}`] : []
+    unprintable.test(row) ? [`row ${index}: ${JSON.stringify(row)}`] : [],
   )
 
 type PaneCase = {
@@ -41,7 +41,7 @@ const panes: ReadonlyArray<PaneCase> = [
   { surface: "fibers", view: "tree", debug: true, keys: ["RETURN"], row: `    ${shown}` },
   { surface: "breakpoints", view: "list", debug: true, keys: ["j"], row: "Location  unknown" },
   { surface: "tracer", view: "waterfall", debug: false, keys: ["v", "v", "v", "j"], row: shown },
-  { surface: "tracer", view: "flame", debug: false, keys: ["v", "v", "v", "v", "j"], row: shown }
+  { surface: "tracer", view: "flame", debug: false, keys: ["v", "v", "v", "v", "j"], row: shown },
 ]
 
 describe("text from apps and debuggees reaches the terminal only as printable text", () => {
@@ -61,7 +61,7 @@ describe("text from apps and debuggees reaches the terminal only as printable te
       await frameShowing(setup, pane.row)
 
       expect(unprintableIn(setup)).toEqual([])
-    }
+    },
   )
 
   test("a debug pane shows the reason the debuggee paused for as printable text", async () => {

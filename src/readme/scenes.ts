@@ -1,12 +1,13 @@
-import type { CapturedFrame } from "@opentui/core"
 import { Array, Clock, Duration, Effect, Option, Ref, String } from "effect"
 
 import { builtInThemes } from "@efftui/theme/catalog.ts"
 import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 import { filtering, themeEntries } from "@efftui/theme/picker.ts"
+import type { CapturedFrame } from "@opentui/core"
+
+import type { Stage } from "./Stage.ts"
 import { ThemeNotShown } from "./error.ts"
 import { frameBackground, frameText } from "./frame-page.ts"
-import type { Stage } from "./Stage.ts"
 
 export type Shot = { readonly frame: CapturedFrame; readonly millis: number }
 
@@ -50,7 +51,7 @@ export const heroTour = Effect.fn("Readme.heroTour")(function* (stage: Stage) {
 
   const typed = (text: string) =>
     Effect.forEach(String.split(text, ""), (char) => stage.key(char).pipe(Effect.andThen(snap(typingPause))), {
-      discard: true
+      discard: true,
     })
 
   yield* withShowcase(stage)
@@ -128,14 +129,14 @@ const pickerTitle = " Themes "
 export const themeStill = Effect.fn("Readme.themeStill")(function* (
   stage: Stage,
   scene: string,
-  theme: BuiltInThemeId
+  theme: BuiltInThemeId,
 ) {
   const picked = filtering(themeEntries(Option.none()), theme, theme).highlighted
 
   if (!Option.contains(picked, theme)) {
     return yield* new ThemeNotShown({
       theme,
-      detail: `typing "${theme}" highlights ${Option.getOrElse(picked, () => "nothing")}`
+      detail: `typing "${theme}" highlights ${Option.getOrElse(picked, () => "nothing")}`,
     })
   }
 

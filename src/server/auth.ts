@@ -28,8 +28,8 @@ export const sessionPassword = Effect.gen(function* () {
     onSome: (password) => Effect.succeed(Redacted.make(password)),
     onNone: () =>
       SecureRandom.SecureRandom.use((random) => random.randomBytes(32)).pipe(
-        Effect.map((bytes) => Redacted.make(Base64Url.encode(bytes)))
-      )
+        Effect.map((bytes) => Redacted.make(Base64Url.encode(bytes))),
+      ),
   })
 }).pipe(Effect.withSpan("SessionServer.password"))
 
@@ -46,7 +46,7 @@ const sameText = (given: string, expected: string) => {
 const wantsChallenge = (request: HttpServerRequest.HttpServerRequest) =>
   Option.match(Headers.get(request.headers, "sec-fetch-mode"), {
     onNone: () => true,
-    onSome: (mode) => mode === "navigate"
+    onSome: (mode) => mode === "navigate",
   })
 
 export const authorizationLayer = Layer.effect(
@@ -65,12 +65,12 @@ export const authorizationLayer = Layer.effect(
 
         if (wantsChallenge(request)) {
           yield* HttpEffect.appendPreResponseHandler((_request, response) =>
-            Effect.succeed(HttpServerResponse.setHeader(response, "www-authenticate", Challenge))
+            Effect.succeed(HttpServerResponse.setHeader(response, "www-authenticate", Challenge)),
           )
         }
 
         return yield* new UnauthorizedError()
-      })
-    })
-  )
+      }),
+    }),
+  ),
 )

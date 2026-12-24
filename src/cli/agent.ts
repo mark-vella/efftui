@@ -13,7 +13,7 @@ import {
   NotPaused,
   OutcomeUnknown,
   PauseGeneration,
-  StaleState
+  StaleState,
 } from "@efftui/debugger/domain.ts"
 import type { Consumer, LeaseToken } from "@efftui/debugger/domain.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
@@ -41,7 +41,7 @@ import {
   SpanNotRetained,
   SpansPage,
   UnauthorizedError,
-  UnknownSeries
+  UnknownSeries,
 } from "@efftui/server/Api.ts"
 import {
   AttachView,
@@ -59,7 +59,7 @@ import {
   ObjectView,
   RemoteObjectId,
   RevealView,
-  SpanStackView
+  SpanStackView,
 } from "@efftui/server/DebuggerApi.ts"
 import {
   EnsureTimedOut,
@@ -69,11 +69,12 @@ import {
   SessionStillRunning,
   SessionStopped,
   StateUnavailable,
-  stopSession
+  stopSession,
 } from "@efftui/server/ensure.ts"
-import { SessionStopFailed, SessionStopUnconfirmed } from "@efftui/server/stop-outcome.ts"
 import { StartLockHeld, StartLockUnavailable } from "@efftui/server/lock.ts"
+import { SessionStopFailed, SessionStopUnconfirmed } from "@efftui/server/stop-outcome.ts"
 import { SessionRequestFailed } from "@efftui/session/error.ts"
+
 import {
   ConflictingFlags,
   InvalidEventTopics,
@@ -85,7 +86,7 @@ import {
   SessionNotAdopted,
   SessionUnreachable,
   UnexpectedResponse,
-  WriteOutcomeUnknown
+  WriteOutcomeUnknown,
 } from "./errors.ts"
 import { forgetLease, storedLease, storeLease, sweepLeases } from "./lease-file.ts"
 import { checkSessionAccess, findSession, recordFile, resolveSession, targetPort } from "./resolve.ts"
@@ -93,12 +94,12 @@ import type { Access, ResolvedSession, SessionTarget } from "./resolve.ts"
 
 /** How long a read waits for the session (default 10 s). */
 export const ReadTimeout = Context.Reference<Duration.Duration>("efftui/cli/ReadTimeout", {
-  defaultValue: () => Duration.seconds(10)
+  defaultValue: () => Duration.seconds(10),
 })
 
 /** How long a debugger command waits, above the session's own inspector bounds (default 30 s). */
 export const CommandTimeout = Context.Reference<Duration.Duration>("efftui/cli/CommandTimeout", {
-  defaultValue: () => Duration.seconds(30)
+  defaultValue: () => Duration.seconds(30),
 })
 
 export type AgentTarget = SessionTarget & { readonly agent: string }
@@ -148,7 +149,7 @@ const CliFailure = Schema.Union([
   AgentControlDisabled,
   StaleState,
   CommandBusy,
-  OutcomeUnknown
+  OutcomeUnknown,
 ])
 
 type CliFailure = typeof CliFailure.Type
@@ -189,7 +190,7 @@ const printing =
     command.pipe(
       Effect.flatMap(printJson(schema)),
       Effect.catch(printFailure),
-      Effect.provideService(Logger.LogToStderr, true)
+      Effect.provideService(Logger.LogToStderr, true),
     )
 
 export const printingNothing = <R>(command: Effect.Effect<void, CliFailure, R>) =>
@@ -201,7 +202,7 @@ const unreadable = (session: ResolvedSession, access: Access) => (error: HttpCli
     onSome: (response) =>
       access === "write" && response.status >= 200 && response.status < 300
         ? new WriteOutcomeUnknown({ port: session.record.port, apiUrl: session.record.apiUrl })
-        : new UnexpectedResponse({ port: session.record.port, status: Option.some(response.status) })
+        : new UnexpectedResponse({ port: session.record.port, status: Option.some(response.status) }),
   })
 
 type Request<A, E extends CliFailure, R> = Effect.Effect<A, E | HttpClientError.HttpClientError | Schema.SchemaError, R>
@@ -210,7 +211,7 @@ const call = Effect.fnUntraced(function* <A, E extends CliFailure, R>(
   session: ResolvedSession,
   timeout: Context.Reference<Duration.Duration>,
   request: Request<A, E, R>,
-  access: Access = "read"
+  access: Access = "read",
 ) {
   const duration = yield* timeout
 
@@ -220,13 +221,13 @@ const call = Effect.fnUntraced(function* <A, E extends CliFailure, R>(
       Effect.fail(
         access === "write"
           ? new WriteOutcomeUnknown({ port: session.record.port, apiUrl: session.record.apiUrl })
-          : new UnexpectedResponse({ port: session.record.port, status: Option.none() })
-      )
+          : new UnexpectedResponse({ port: session.record.port, status: Option.none() }),
+      ),
     ),
     Effect.timeoutOrElse({
       duration,
-      orElse: () => Effect.fail(new RequestTimedOut({ port: session.record.port, timeout: duration }))
-    })
+      orElse: () => Effect.fail(new RequestTimedOut({ port: session.record.port, timeout: duration })),
+    }),
   )
 })
 
@@ -250,7 +251,7 @@ const SessionLocation = Schema.Struct({
   apiUrl: Schema.String,
   devtoolsUrl: Schema.String,
   record: Schema.String,
-  log: Schema.String
+  log: Schema.String,
 })
 
 export const url = Effect.fnUntraced(function* (target: AgentTarget) {
@@ -261,7 +262,7 @@ export const url = Effect.fnUntraced(function* (target: AgentTarget) {
     apiUrl: record.apiUrl,
     devtoolsUrl: record.devtoolsUrl,
     record: yield* recordFile(record.port).pipe(Effect.orDie),
-    log: record.log
+    log: record.log,
   }
 }, printing(SessionLocation))
 
@@ -318,19 +319,19 @@ export const selectClient = Effect.fnUntraced(function* (target: AgentTarget, cl
     resolvedSession,
     resolvedSession.client.writes.selectClient({
       headers: attributedTo(target),
-      payload: { clientId: ClientId.make(clientId) }
-    })
+      payload: { clientId: ClientId.make(clientId) },
+    }),
   )
 }, printing(ActiveClientWritten))
 
 const SpansQuery = Schema.Struct({
   limit: Schema.OptionFromOptionalKey(Schema.Int),
-  clientId: Schema.OptionFromOptionalKey(Schema.toType(ClientId))
+  clientId: Schema.OptionFromOptionalKey(Schema.toType(ClientId)),
 })
 
 const SpanQuery = Schema.Struct({
   childLimit: Schema.OptionFromOptionalKey(Schema.Int),
-  eventLimit: Schema.OptionFromOptionalKey(Schema.Int)
+  eventLimit: Schema.OptionFromOptionalKey(Schema.Int),
 })
 
 export type SpansOptions = {
@@ -344,7 +345,7 @@ const spanList = Effect.fnUntraced(function* (target: AgentTarget, options: Span
 
   const query = yield* Schema.encodeEffect(SpansQuery)({
     limit: options.limit,
-    clientId: Option.map(options.client, (client) => ClientId.make(client))
+    clientId: Option.map(options.client, (client) => ClientId.make(client)),
   }).pipe(Effect.orDie)
 
   return yield* read(resolvedSession, resolvedSession.client.spans.list({ query }))
@@ -358,7 +359,7 @@ const spanDetail = Effect.fnUntraced(function* (target: AgentTarget, spanId: str
   const resolvedSession = yield* resolved(target, "read")
 
   const query = yield* Schema.encodeEffect(SpanQuery)({ childLimit: options.limit, eventLimit: options.limit }).pipe(
-    Effect.orDie
+    Effect.orDie,
   )
 
   return yield* read(resolvedSession, resolvedSession.client.spans.get({ params: { spanId }, query }))
@@ -367,7 +368,7 @@ const spanDetail = Effect.fnUntraced(function* (target: AgentTarget, spanId: str
 export const spans = (target: AgentTarget, options: SpansOptions) =>
   Option.match(options.spanId, {
     onNone: () => spanList(target, options),
-    onSome: (spanId) => spanDetail(target, spanId, options)
+    onSome: (spanId) => spanDetail(target, spanId, options),
   })
 
 const RefreshPayload = Schema.Struct({ clientId: Schema.OptionFromOptionalKey(Schema.toType(ClientId)) })
@@ -394,7 +395,7 @@ const refreshMetrics = Effect.fnUntraced(function* (target: AgentTarget, client:
   const resolvedSession = yield* resolved(target, "read")
 
   const payload = yield* Schema.encodeEffect(RefreshPayload)({
-    clientId: Option.map(client, (id) => ClientId.make(id))
+    clientId: Option.map(client, (id) => ClientId.make(id)),
   }).pipe(Effect.orDie)
 
   return yield* read(resolvedSession, resolvedSession.client.metrics.refresh({ query: {}, payload }))
@@ -410,12 +411,14 @@ export const metrics = (target: AgentTarget, options: MetricsOptions) =>
   Option.match(options.history, {
     onSome: (key) => seriesHistory(target, key, options),
     onNone: () =>
-      options.refresh || Option.isSome(options.client) ? refreshMetrics(target, options.client) : currentMetrics(target)
+      options.refresh || Option.isSome(options.client)
+        ? refreshMetrics(target, options.client)
+        : currentMetrics(target),
   })
 
 const PollingPayload = Schema.Struct({
   intervalMillis: Schema.OptionFromOptionalKey(Schema.Finite),
-  paused: Schema.OptionFromOptionalKey(Schema.Boolean)
+  paused: Schema.OptionFromOptionalKey(Schema.Boolean),
 })
 
 export type PollingOptions = {
@@ -433,12 +436,12 @@ const setPolling = Effect.fnUntraced(function* (target: AgentTarget, options: Po
 
   const payload = yield* Schema.encodeEffect(PollingPayload)({
     intervalMillis: options.interval,
-    paused: options.pause || options.resume ? Option.some(options.pause) : Option.none()
+    paused: options.pause || options.resume ? Option.some(options.pause) : Option.none(),
   }).pipe(Effect.orDie)
 
   return yield* write(
     resolvedSession,
-    resolvedSession.client.writes.setPolling({ headers: attributedTo(target), payload })
+    resolvedSession.client.writes.setPolling({ headers: attributedTo(target), payload }),
   )
 }, printing(PollingWritten))
 
@@ -474,7 +477,7 @@ type DebuggerSession = Effect.Success<ReturnType<typeof debuggerSession>>
 
 const endsLease = Predicate.or(
   Predicate.or(Predicate.isTagged("LeaseNotHeld"), Predicate.isTagged("LeaseHeld")),
-  Predicate.isTagged("NotAttached")
+  Predicate.isTagged("NotAttached"),
 )
 
 const forgettingEndedLease =
@@ -485,9 +488,9 @@ const forgettingEndedLease =
       onSome: (token) =>
         command.pipe(
           Effect.tapError((error) =>
-            endsLease(error) ? forgetLease(agentSession.record, agentSession.consumer, token) : Effect.void
-          )
-        )
+            endsLease(error) ? forgetLease(agentSession.record, agentSession.consumer, token) : Effect.void,
+          ),
+        ),
     })
 
 const command = <A, E extends CliFailure, R>(agentSession: DebuggerSession, request: Request<A, E, R>) =>
@@ -495,7 +498,7 @@ const command = <A, E extends CliFailure, R>(agentSession: DebuggerSession, requ
 
 const debuggerRead = <A, I, E extends CliFailure, R>(
   schema: Schema.Codec<A, I>,
-  request: (session: DebuggerSession) => Request<A, E, R>
+  request: (session: DebuggerSession) => Request<A, E, R>,
 ) =>
   Effect.fnUntraced(function* (target: AgentTarget) {
     const agentSession = yield* debuggerSession(target, "read")
@@ -504,23 +507,23 @@ const debuggerRead = <A, I, E extends CliFailure, R>(
   }, printing(schema))
 
 export const debuggerStatus = debuggerRead(DebuggerStatus, (agentSession) =>
-  agentSession.client.debugger.status({ headers: holding(agentSession.lease) })
+  agentSession.client.debugger.status({ headers: holding(agentSession.lease) }),
 )
 
 export const context = debuggerRead(ContextView, (agentSession) =>
-  agentSession.client.debugger.context({ query: {}, headers: holding(agentSession.lease) })
+  agentSession.client.debugger.context({ query: {}, headers: holding(agentSession.lease) }),
 )
 
 export const spanStack = debuggerRead(SpanStackView, (agentSession) =>
-  agentSession.client.debugger.spanStack({ query: {}, headers: holding(agentSession.lease) })
+  agentSession.client.debugger.spanStack({ query: {}, headers: holding(agentSession.lease) }),
 )
 
 export const fibers = debuggerRead(FibersView, (agentSession) =>
-  agentSession.client.debugger.fibers({ query: {}, headers: holding(agentSession.lease) })
+  agentSession.client.debugger.fibers({ query: {}, headers: holding(agentSession.lease) }),
 )
 
 export const reveal = debuggerRead(RevealView, (agentSession) =>
-  agentSession.client.debugger.reveal({ query: {}, headers: holding(agentSession.lease) })
+  agentSession.client.debugger.reveal({ query: {}, headers: holding(agentSession.lease) }),
 )
 
 /** Generations a command names: each given one, or the session's current one. */
@@ -532,18 +535,18 @@ export type Generations = {
 const generationsFor = Effect.fnUntraced(function* (agentSession: DebuggerSession, given: Generations) {
   const current = yield* read(
     agentSession,
-    agentSession.client.debugger.status({ headers: holding(agentSession.lease) })
+    agentSession.client.debugger.status({ headers: holding(agentSession.lease) }),
   ).pipe(forgettingEndedLease(agentSession))
 
   return {
     attachmentGeneration: Option.getOrElse(
       Option.map(given.attachmentGeneration, (generation) => AttachmentGeneration.make(generation)),
-      () => current.attachmentGeneration
+      () => current.attachmentGeneration,
     ),
     pauseGeneration: Option.getOrElse(
       Option.map(given.pauseGeneration, (generation) => PauseGeneration.make(generation)),
-      () => current.pauseGeneration
-    )
+      () => current.pauseGeneration,
+    ),
   }
 })
 
@@ -556,8 +559,8 @@ export const object = Effect.fnUntraced(function* (target: AgentTarget, objectId
     agentSession.client.debugger.object({
       params: { objectId: RemoteObjectId.make(objectId) },
       query: { pauseGeneration },
-      headers: holding(agentSession.lease)
-    })
+      headers: holding(agentSession.lease),
+    }),
   ).pipe(forgettingEndedLease(agentSession))
 }, printing(ObjectView))
 
@@ -574,7 +577,7 @@ export const attach = Effect.fnUntraced(function* (target: AgentTarget, inspecto
       agentSession,
       CommandTimeout,
       agentSession.client.debugger.attach({ headers: holding(lease), payload: { url: inspectorUrl, consumer } }),
-      "write"
+      "write",
     )
 
   const release = yield* Ref.make<typeof LeaseReleaseOutcome.Type>(LeaseReleaseOutcome.cases.Retained.make({}))
@@ -584,10 +587,10 @@ export const attach = Effect.fnUntraced(function* (target: AgentTarget, inspecto
       Effect.catchTag("LeaseNotHeld", (ended) =>
         Option.isSome(agentSession.lease)
           ? forgetLease(agentSession.record, agentSession.consumer, agentSession.lease.value).pipe(
-              Effect.andThen(attachHolding(Option.none()))
+              Effect.andThen(attachHolding(Option.none())),
             )
-          : Effect.fail(ended)
-      )
+          : Effect.fail(ended),
+      ),
     ),
     (attached) => storeLease(agentSession.record, consumer, attached.leaseToken).pipe(Effect.as(attached)),
     (attached, exit) => {
@@ -599,22 +602,22 @@ export const attach = Effect.fnUntraced(function* (target: AgentTarget, inspecto
         agentSession,
         CommandTimeout,
         agentSession.client.debugger.release({ headers: { [LeaseHeader]: attached.leaseToken } }),
-        "write"
+        "write",
       ).pipe(
         Effect.andThen(forgetLease(agentSession.record, consumer, attached.leaseToken)),
         Effect.match({
           onSuccess: () => LeaseReleaseOutcome.cases.Released.make({}),
-          onFailure: (failure) => LeaseReleaseOutcome.cases.Failed.make({ failure })
+          onFailure: (failure) => LeaseReleaseOutcome.cases.Failed.make({ failure }),
         }),
-        Effect.flatMap((outcome) => Ref.set(release, outcome))
+        Effect.flatMap((outcome) => Ref.set(release, outcome)),
       )
-    }
+    },
   ).pipe(
     Effect.catchTag("LeaseFileFailed", (save) =>
       Ref.get(release).pipe(
-        Effect.flatMap((outcome) => Effect.fail(new LeasePersistenceFailed({ save, release: outcome })))
-      )
-    )
+        Effect.flatMap((outcome) => Effect.fail(new LeasePersistenceFailed({ save, release: outcome }))),
+      ),
+    ),
   )
 }, printing(AttachView))
 
@@ -631,8 +634,8 @@ export const detach = Effect.fnUntraced(function* (target: AgentTarget) {
 const generationCommand = <E extends CliFailure, R>(
   request: (
     session: DebuggerSession,
-    generations: { readonly attachmentGeneration: AttachmentGeneration; readonly pauseGeneration: PauseGeneration }
-  ) => Request<void, E, R>
+    generations: { readonly attachmentGeneration: AttachmentGeneration; readonly pauseGeneration: PauseGeneration },
+  ) => Request<void, E, R>,
 ) =>
   Effect.fnUntraced(function* (target: AgentTarget, generations: Generations) {
     const agentSession = yield* debuggerSession(target, "write")
@@ -642,11 +645,11 @@ const generationCommand = <E extends CliFailure, R>(
   }, printingNothing)
 
 export const pause = generationCommand((agentSession, { attachmentGeneration }) =>
-  agentSession.client.debugger.pause({ headers: holding(agentSession.lease), payload: { attachmentGeneration } })
+  agentSession.client.debugger.pause({ headers: holding(agentSession.lease), payload: { attachmentGeneration } }),
 )
 
 export const resume = generationCommand((agentSession, { attachmentGeneration }) =>
-  agentSession.client.debugger.resume({ headers: holding(agentSession.lease), payload: { attachmentGeneration } })
+  agentSession.client.debugger.resume({ headers: holding(agentSession.lease), payload: { attachmentGeneration } }),
 )
 
 export const interrupt = (target: AgentTarget, fiberId: number, generations: Generations) =>
@@ -654,14 +657,14 @@ export const interrupt = (target: AgentTarget, fiberId: number, generations: Gen
     agentSession.client.debugger.interrupt({
       params: { fiberId: FiberId.make(fiberId) },
       headers: holding(agentSession.lease),
-      payload: current
-    })
+      payload: current,
+    }),
   )(target, generations)
 
 export const pauseOnDefects = (target: AgentTarget, enabled: boolean, generations: Generations) =>
   generationCommand((agentSession, { attachmentGeneration }) =>
     agentSession.client.debugger.pauseOnDefects({
       headers: holding(agentSession.lease),
-      payload: { enabled, attachmentGeneration }
-    })
+      payload: { enabled, attachmentGeneration },
+    }),
   )(target, generations)

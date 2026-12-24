@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { Array, HashSet } from "effect"
 
-import { cellWidth } from "@efftui/ui/display-text.ts"
-
+import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import {
   beyondAnyNumber,
   externalSpanJson,
@@ -13,10 +12,11 @@ import {
   spanJson,
   startedAt,
   succeededBetween,
-  ingestReported
+  ingestReported,
 } from "@efftui/tracer/fixtures.ts"
 import { durationText, outcomeOf } from "@efftui/tracer/span-text.ts"
-import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { cellWidth } from "@efftui/ui/display-text.ts"
+
 import { summaryLine, tracerRows } from "./rows.ts"
 import type { TracerRow } from "./rows.ts"
 
@@ -38,16 +38,16 @@ const request = [
     spanId: "query",
     name: "db.query",
     status: failedBetween("2000", "12000", "boom"),
-    parent: someParent(rootJson)
+    parent: someParent(rootJson),
   }),
   span({ spanId: "render", name: "render", status: startedAt("3000"), parent: someParent(rootJson) }),
   span({
     spanId: "root",
     name: "request",
     status: succeededBetween("1000", "3501000"),
-    attributes: `[["http.route","/orders"],["request.id",7]]`
+    attributes: `[["http.route","/orders"],["request.id",7]]`,
   }),
-  spanEvent("root", "request received", "1500")
+  spanEvent("root", "request received", "1500"),
 ]
 
 describe("tracerRows", () => {
@@ -57,7 +57,7 @@ describe("tracerRows", () => {
       span({ spanId: "micro", name: "micro", status: succeededBetween("1000", "2500") }),
       span({ spanId: "slow", name: "slow", status: failedBetween("1000", "2000001000", "late") }),
       span({ spanId: "busy", name: "busy", status: startedAt("1000") }),
-      span({ spanId: "child", name: "child", parent: someParent(externalSpanJson("remote")) })
+      span({ spanId: "child", name: "child", parent: someParent(externalSpanJson("remote")) }),
     ])
 
     expect(outline(tracerRows(tree, HashSet.empty()), 4000n)).toEqual([
@@ -65,7 +65,7 @@ describe("tracerRows", () => {
       "· busy  3.00µs+ (running)",
       "· slow  2.00s (failed)",
       "· micro  1.50µs (succeeded)",
-      "· fast  999ns (succeeded)"
+      "· fast  999ns (succeeded)",
     ])
   })
 
@@ -73,7 +73,7 @@ describe("tracerRows", () => {
     expect(outline(tracerRows(build(request), HashSet.make("root")), 5000n)).toEqual([
       "▾ request  3.50ms (succeeded)",
       "  · render  2.00µs+ (running)",
-      "  · db.query  10.00µs (failed)"
+      "  · db.query  10.00µs (failed)",
     ])
   })
 
@@ -82,7 +82,7 @@ describe("tracerRows", () => {
 
     expect([
       outline(tracerRows(tree, HashSet.empty()), 0n),
-      outline(tracerRows(tree, HashSet.empty()), 2_001_000n)
+      outline(tracerRows(tree, HashSet.empty()), 2_001_000n),
     ]).toEqual([["· busy  0ns+ (running)"], ["· busy  2.00ms+ (running)"]])
   })
 
@@ -118,7 +118,7 @@ describe("rows.summaryLine", () => {
       "all clients · 190 traces · 3887 spans · 71 failed · 10 running · 7 last seen running",
       "all clients · 190 traces · 3887 spans · 71 failed · 10 running · 7 last seen",
       "190 traces · 3887 spans · 71 failed · 10 running · 7 last seen",
-      "190 traces · 3887 spans · 71 failed …"
+      "190 traces · 3887 spans · 71 failed …",
     ])
   })
 
@@ -134,7 +134,7 @@ describe("rows.summaryLine", () => {
           return cellWidth(line) <= columns && tokens(line).every((token) => full(shown).includes(token))
             ? []
             : [`${columns}: ${line}`]
-        })
+        }),
     )
 
     expect(broken).toEqual([])

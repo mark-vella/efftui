@@ -2,6 +2,7 @@ import { Array, Effect, Layer, Option, Result, String } from "effect"
 import { Headers, HttpMiddleware, HttpRouter, HttpServerRequest, Url } from "effect/http"
 
 import { SessionConfig } from "@efftui/config/SessionConfig.ts"
+
 import { OriginForbidden, OriginGuard } from "./Api.ts"
 
 const loopbackOrigins = ["http://localhost:", "http://127.0.0.1:"]
@@ -23,11 +24,11 @@ const isAcceptedCorsOrigin = (cors: ReadonlyArray<string>) => (origin: string | 
 export const isAcceptedOrigin = (
   origin: Option.Option<string>,
   host: Option.Option<string>,
-  cors: ReadonlyArray<string>
+  cors: ReadonlyArray<string>,
 ) =>
   Option.match(origin, {
     onNone: () => true,
-    onSome: (value) => isSameHost(value, host) || isAcceptedCorsOrigin(cors)(value)
+    onSome: (value) => isSameHost(value, host) || isAcceptedCorsOrigin(cors)(value),
   })
 
 export const originGuardLayer = Layer.effect(
@@ -43,16 +44,16 @@ export const originGuardLayer = Layer.effect(
         }
 
         return yield* new OriginForbidden({ origin: Option.getOrElse(origin, () => "") })
-      })
-    )
-  )
+      }),
+    ),
+  ),
 )
 
 export const corsLayer = Layer.unwrap(
   SessionConfig.useSync(({ settings }) =>
     HttpRouter.middleware(
       HttpMiddleware.cors({ allowedOrigins: isAcceptedCorsOrigin(settings.server.cors), maxAge: 86_400 }),
-      { global: true }
-    )
-  )
+      { global: true },
+    ),
+  ),
 )

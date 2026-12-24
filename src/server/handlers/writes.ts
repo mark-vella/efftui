@@ -1,11 +1,9 @@
 import { Duration, Effect, Option, Stream } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 
-import { MetricsPoller } from "@efftui/metrics/poller.ts"
-import { frameViews } from "@efftui/metrics/frame.ts"
-import { clientsPage, metricsView } from "@efftui/server/views.ts"
-import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
+import { frameViews } from "@efftui/metrics/frame.ts"
+import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import {
   Api,
   ClientNotConnected,
@@ -13,13 +11,15 @@ import {
   IngestStatus,
   IngestUnavailable,
   InvalidPollInterval,
-  SessionExportFailed
+  SessionExportFailed,
 } from "@efftui/server/Api.ts"
+import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import { ingestStatusOf } from "@efftui/server/ingest.ts"
-import { unnamedAgent } from "@efftui/session/consumer.ts"
-import type { Consumer } from "@efftui/session/consumer.ts"
+import { clientsPage, metricsView } from "@efftui/server/views.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import type { Polling } from "@efftui/session/SessionWrites.ts"
+import { unnamedAgent } from "@efftui/session/consumer.ts"
+import type { Consumer } from "@efftui/session/consumer.ts"
 
 const consumerOf = (headers: { readonly [ConsumerHeader]?: Consumer }) => headers[ConsumerHeader] ?? unnamedAgent
 
@@ -38,25 +38,25 @@ export const WritesHandlers = HttpApiBuilder.group(
     const poller = yield* MetricsPoller
 
     const clientsProjection = currentOf(clients.observations.clients).pipe(
-      Effect.map(({ revision, value }) => ({ revision, clients: clientsPage(value) }))
+      Effect.map(({ revision, value }) => ({ revision, clients: clientsPage(value) })),
     )
 
     const ingestProjection = currentOf(clients.observations.status).pipe(
-      Effect.map(({ revision, value }) => ({ revision, ingestStatus: ingestStatusOf(value) }))
+      Effect.map(({ revision, value }) => ({ revision, ingestStatus: ingestStatusOf(value) })),
     )
 
     const pollerProjection = currentOf(poller.observations).pipe(
       Effect.map(({ revision, value: { polled, interval } }) => ({
         revision,
         polling: { status: polled.status, intervalMillis: Duration.toMillis(interval) },
-        metrics: metricsView(polled, frameViews(polled.frame).length, Number.POSITIVE_INFINITY)
-      }))
+        metrics: metricsView(polled, frameViews(polled.frame).length, Number.POSITIVE_INFINITY),
+      })),
     )
 
     const ingestStatus = Stream.runHead(clients.status).pipe(
       Effect.flatMap(Effect.fromOption),
       Effect.orDie,
-      Effect.map(ingestStatusOf)
+      Effect.map(ingestStatusOf),
     )
 
     return handlers
@@ -69,11 +69,11 @@ export const WritesHandlers = HttpApiBuilder.group(
             revision: written.revision,
             consumer,
             instanceId,
-            projection
+            projection,
           })),
           Effect.catchTag("DevToolsClients.ClientNotConnected", ({ clientId }) =>
-            Effect.fail(new ClientNotConnected({ clientId }))
-          )
+            Effect.fail(new ClientNotConnected({ clientId })),
+          ),
         )
       })
       .handle("setPolling", ({ headers, payload }) => {
@@ -82,7 +82,7 @@ export const WritesHandlers = HttpApiBuilder.group(
         return writes
           .setPolling(consumer, {
             interval: Option.map(Option.fromUndefinedOr(payload.intervalMillis), Duration.millis),
-            paused: Option.fromUndefinedOr(payload.paused)
+            paused: Option.fromUndefinedOr(payload.paused),
           })
           .pipe(
             Effect.zipWith(pollerProjection, (written, projection) => ({
@@ -90,14 +90,14 @@ export const WritesHandlers = HttpApiBuilder.group(
               revision: written.revision,
               consumer,
               instanceId,
-              projection
+              projection,
             })),
             Effect.catchTag("MetricsPoller.InvalidPollInterval", () =>
               Option.match(Option.fromUndefinedOr(payload.intervalMillis), {
                 onNone: () => Effect.die("Invalid polling interval without a requested interval"),
-                onSome: (intervalMillis) => Effect.fail(new InvalidPollInterval({ intervalMillis }))
-              })
-            )
+                onSome: (intervalMillis) => Effect.fail(new InvalidPollInterval({ intervalMillis })),
+              }),
+            ),
           )
       })
       .handle("resetMetrics", ({ headers }) => {
@@ -109,8 +109,8 @@ export const WritesHandlers = HttpApiBuilder.group(
             revision: written.revision,
             consumer,
             instanceId,
-            projection
-          }))
+            projection,
+          })),
         )
       })
       .handle("startServer", ({ headers }) => {
@@ -122,7 +122,7 @@ export const WritesHandlers = HttpApiBuilder.group(
             revision: written.revision,
             consumer,
             instanceId,
-            projection
+            projection,
           })),
           Effect.catchTag("DevToolsClients.ServerStartFailed", ({ port }) =>
             ingestStatus.pipe(
@@ -130,12 +130,12 @@ export const WritesHandlers = HttpApiBuilder.group(
                 Effect.fail(
                   new IngestUnavailable({
                     port,
-                    reason: IngestStatus.guards.Failed(status) ? status.reason : "OpenFailed"
-                  })
-                )
-              )
-            )
-          )
+                    reason: IngestStatus.guards.Failed(status) ? status.reason : "OpenFailed",
+                  }),
+                ),
+              ),
+            ),
+          ),
         )
       })
       .handle("toggleServer", ({ headers }) => {
@@ -147,7 +147,7 @@ export const WritesHandlers = HttpApiBuilder.group(
             revision: written.revision,
             consumer,
             instanceId,
-            projection
+            projection,
           })),
           Effect.catchTag("DevToolsClients.ServerStartFailed", ({ port }) =>
             ingestStatus.pipe(
@@ -155,12 +155,12 @@ export const WritesHandlers = HttpApiBuilder.group(
                 Effect.fail(
                   new IngestUnavailable({
                     port,
-                    reason: IngestStatus.guards.Failed(status) ? status.reason : "OpenFailed"
-                  })
-                )
-              )
-            )
-          )
+                    reason: IngestStatus.guards.Failed(status) ? status.reason : "OpenFailed",
+                  }),
+                ),
+              ),
+            ),
+          ),
         )
       })
       .handle("stopServer", ({ headers }) => {
@@ -172,8 +172,8 @@ export const WritesHandlers = HttpApiBuilder.group(
             revision: written.revision,
             consumer,
             instanceId,
-            projection
-          }))
+            projection,
+          })),
         )
       })
       .handle("exportSession", ({ headers }) => {
@@ -181,8 +181,8 @@ export const WritesHandlers = HttpApiBuilder.group(
 
         return writes.exportSession(consumer).pipe(
           Effect.map(({ result, revision }) => ({ ...result, revision, consumer })),
-          Effect.catchTag("SessionExport.ExportFailed", ({ kind }) => Effect.fail(new SessionExportFailed({ kind })))
+          Effect.catchTag("SessionExport.ExportFailed", ({ kind }) => Effect.fail(new SessionExportFailed({ kind }))),
         )
       })
-  })
+  }),
 )

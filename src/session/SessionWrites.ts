@@ -9,11 +9,12 @@ import type { InvalidPollInterval } from "@efftui/metrics/error.ts"
 import { frameClient } from "@efftui/metrics/frame.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import type { PollingStatus } from "@efftui/metrics/polling.ts"
+
+import { SessionExport } from "./SessionExport.ts"
+import type { ExportedSession } from "./SessionExport.ts"
 import { consumerLabel } from "./consumer.ts"
 import type { Consumer } from "./consumer.ts"
 import type { SessionExportFailed, SessionRequestFailed } from "./error.ts"
-import { SessionExport } from "./SessionExport.ts"
-import type { ExportedSession } from "./SessionExport.ts"
 import { SessionRevision } from "./writes.ts"
 import type { SharedWrite, WritesState } from "./writes.ts"
 
@@ -61,22 +62,22 @@ export class SessionWrites extends Context.Service<
     readonly current: Effect.Effect<WritesState, SessionRequestFailed>
     readonly selectClient: (
       consumer: Consumer,
-      id: ClientId
+      id: ClientId,
     ) => Effect.Effect<Written<ActiveClient>, ClientNotConnected | SessionRequestFailed>
     readonly setPolling: (
       consumer: Consumer,
-      change: PollingChange
+      change: PollingChange,
     ) => Effect.Effect<Written<Polling>, InvalidPollInterval | SessionRequestFailed>
     readonly resetMetrics: (consumer: Consumer) => Effect.Effect<Written<Polling>, SessionRequestFailed>
     readonly startServer: (
-      consumer: Consumer
+      consumer: Consumer,
     ) => Effect.Effect<Written<ServerStatus>, ServerStartFailed | SessionRequestFailed>
     readonly stopServer: (consumer: Consumer) => Effect.Effect<Written<ServerStatus>, SessionRequestFailed>
     readonly toggleServer: (
-      consumer: Consumer
+      consumer: Consumer,
     ) => Effect.Effect<Written<ServerStatus>, ServerStartFailed | SessionRequestFailed>
     readonly exportSession: (
-      consumer: Consumer
+      consumer: Consumer,
     ) => Effect.Effect<Written<ExportedSession>, SessionExportFailed | SessionRequestFailed>
   }
 >()("efftui/session/SessionWrites") {
@@ -106,8 +107,8 @@ export class SessionWrites extends Context.Service<
             "session.write": write,
             "session.consumer": consumerLabel(consumer),
             "session.revision": revision,
-            ...details
-          })
+            ...details,
+          }),
         )
 
         return revision
@@ -119,14 +120,14 @@ export class SessionWrites extends Context.Service<
           effect.pipe(
             Effect.tapError((error) =>
               Effect.logWarning("Shared write failed", error).pipe(
-                Effect.annotateLogs({ "session.write": write, "session.consumer": consumerLabel(consumer) })
-              )
+                Effect.annotateLogs({ "session.write": write, "session.consumer": consumerLabel(consumer) }),
+              ),
             ),
-            Semaphore.withPermit(permit)
+            Semaphore.withPermit(permit),
           )
 
       const polling = Effect.all({ polled: poller.current, interval: currentOf(poller.pollInterval) }).pipe(
-        Effect.map(({ polled, interval }): Polling => ({ status: polled.status, interval }))
+        Effect.map(({ polled, interval }): Polling => ({ status: polled.status, interval })),
       )
 
       const serverStatus = currentOf(clients.status)
@@ -136,13 +137,13 @@ export class SessionWrites extends Context.Service<
           poller.changes.pipe(
             Stream.filter(({ frame }) => Option.contains(frameClient(frame), id)),
             Stream.runHead,
-            Effect.as(SelectionSettlement.Followed())
+            Effect.as(SelectionSettlement.Followed()),
           ),
           clients.clients.pipe(
             Stream.filter(({ active }) => !Option.contains(active, id)),
             Stream.runHead,
-            Effect.as(SelectionSettlement.Departed())
-          )
+            Effect.as(SelectionSettlement.Departed()),
+          ),
         )
 
       const selectClient = Effect.fn("SessionWrites.selectClient")(function* (consumer: Consumer, id: ClientId) {
@@ -153,7 +154,7 @@ export class SessionWrites extends Context.Service<
             const admitted = yield* Ref.modify(admission, (admissionState) =>
               SelectionAdmission.$is("Pending")(admissionState)
                 ? [true, SelectionAdmission.Admitted()]
-                : [false, admissionState]
+                : [false, admissionState],
             )
 
             if (!admitted) {
@@ -165,15 +166,15 @@ export class SessionWrites extends Context.Service<
                 Effect.logWarning("Shared write failed", error).pipe(
                   Effect.annotateLogs({
                     "session.write": "SelectClient",
-                    "session.consumer": consumerLabel(consumer)
-                  })
-                )
-              )
+                    "session.consumer": consumerLabel(consumer),
+                  }),
+                ),
+              ),
             )
 
             const revision = yield* commit(consumer, "SelectClient", {
               clientId: id,
-              previousClientId: Option.getOrNull(previous)
+              previousClientId: Option.getOrNull(previous),
             })
 
             const settlement = yield* restore(followed(id))
@@ -187,12 +188,12 @@ export class SessionWrites extends Context.Service<
                     "session.consumer": consumerLabel(consumer),
                     "session.revision": revision,
                     clientId: id,
-                    outcome: "Departed"
+                    outcome: "Departed",
                   }),
-                  Effect.andThen(Effect.fail(new ClientNotConnected({ clientId: id })))
-                )
+                  Effect.andThen(Effect.fail(new ClientNotConnected({ clientId: id }))),
+                ),
             })
-          })
+          }),
         ).pipe(Semaphore.withPermit(permit))
 
         return yield* Effect.uninterruptibleMask((restore) =>
@@ -204,11 +205,11 @@ export class SessionWrites extends Context.Service<
                 Ref.modify(admission, (admissionState) =>
                   SelectionAdmission.$is("Pending")(admissionState)
                     ? [true, SelectionAdmission.Cancelled()]
-                    : [false, admissionState]
-                ).pipe(Effect.flatMap((cancelled) => (cancelled ? Fiber.interrupt(running) : Effect.void)))
-              )
+                    : [false, admissionState],
+                ).pipe(Effect.flatMap((cancelled) => (cancelled ? Fiber.interrupt(running) : Effect.void))),
+              ),
             )
-          })
+          }),
         )
       })
 
@@ -217,14 +218,14 @@ export class SessionWrites extends Context.Service<
           yield* Option.match(change.interval, { onNone: () => Effect.void, onSome: poller.setPollInterval })
           yield* Option.match(change.paused, {
             onNone: () => Effect.void,
-            onSome: (paused) => (paused ? poller.pause : poller.resume)
+            onSome: (paused) => (paused ? poller.pause : poller.resume),
           })
 
           const result = yield* polling
 
           const revision = yield* commit(consumer, "SetPolling", {
             intervalMillis: Duration.toMillis(result.interval),
-            paused: Option.getOrNull(change.paused)
+            paused: Option.getOrNull(change.paused),
           })
 
           return { result, revision }
@@ -271,7 +272,7 @@ export class SessionWrites extends Context.Service<
           const revision = yield* commit(consumer, "ExportSession", {
             file: result.file,
             spans: result.spans,
-            metrics: result.metrics
+            metrics: result.metrics,
           })
 
           return { result, revision }
@@ -286,8 +287,8 @@ export class SessionWrites extends Context.Service<
         startServer,
         stopServer,
         toggleServer,
-        exportSession
+        exportSession,
       })
-    })
+    }),
   )
 }

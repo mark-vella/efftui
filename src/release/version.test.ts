@@ -4,15 +4,16 @@ import { ChildProcess } from "effect/process"
 import { TestConsole } from "effect/testing"
 
 import { CommitSha, Git, TagName } from "@efftui/release/git/Git.ts"
+import { CommandFailed } from "@efftui/release/git/error.ts"
 import { GitHub } from "@efftui/release/github/GitHub.ts"
 import { gitRepository } from "@efftui/release/testing/git-repository.ts"
 import { releaseServices } from "@efftui/release/testing/release-services.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
-import { CommandFailed } from "@efftui/release/git/error.ts"
+
+import { Release } from "./Release.ts"
 import { DirtyWorktree, NotOnMain, TagExists, TagNotCreated, VersionUnchanged } from "./error.ts"
 import { Version } from "./model.ts"
 import { run } from "./process.ts"
-import { Release } from "./Release.ts"
 
 const it = testEffect(releaseServices)
 
@@ -47,7 +48,7 @@ const gitIn = Effect.fnUntraced(function* (directory: string, args: ReadonlyArra
     GIT_AUTHOR_NAME: "efftui-test",
     GIT_AUTHOR_EMAIL: "test@efftui.invalid",
     GIT_COMMITTER_NAME: "efftui-test",
-    GIT_COMMITTER_EMAIL: "test@efftui.invalid"
+    GIT_COMMITTER_EMAIL: "test@efftui.invalid",
   }
 
   const stdout = yield* run(ChildProcess.make("git", args, { cwd: directory, env, extendEnv: false }), "git")
@@ -80,7 +81,9 @@ const refs = (directory: string) =>
 
 const versionIn = (directory: string, input: { readonly version: string; readonly push: boolean }) =>
   Release.use((release) => release.version({ version: Version.make(input.version), push: input.push })).pipe(
-    Effect.provide(Release.layer(directory).pipe(Layer.provide([Git.layerIsolated(directory), Layer.mock(GitHub)({})])))
+    Effect.provide(
+      Release.layer(directory).pipe(Layer.provide([Git.layerIsolated(directory), Layer.mock(GitHub)({})])),
+    ),
   )
 
 describe("release version", () => {
@@ -104,11 +107,11 @@ describe("release version", () => {
             const git = yield* Git
 
             return yield* git.tagCommit(tag)
-          }).pipe(Effect.provide(Git.layerIsolated(repository.origin)))
+          }).pipe(Effect.provide(Git.layerIsolated(repository.origin))),
         ).toEqual(Option.none())
         expect(yield* TestConsole.logLines).toEqual([
           "Committed chore(release): v9.9.9 and tagged v9.9.9.",
-          "Push to publish: git push --atomic --no-follow-tags origin refs/heads/main:refs/heads/main refs/tags/v9.9.9:refs/tags/v9.9.9"
+          "Push to publish: git push --atomic --no-follow-tags origin refs/heads/main:refs/heads/main refs/tags/v9.9.9:refs/tags/v9.9.9",
         ])
 
         yield* versionIn(repository.directory, { version: "9.9.9", push: true })
@@ -117,7 +120,7 @@ describe("release version", () => {
         expect(yield* refs(repository.origin)).toEqual(local)
         expect(yield* gitIn(repository.directory, ["rev-list", "--count", "HEAD"])).toBe("2")
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -132,14 +135,14 @@ describe("release version", () => {
         yield* fs.writeFileString(notes, "draft\n")
 
         expect(yield* versionIn(repository.directory, { version: "9.9.9", push: false }).pipe(Effect.flip)).toEqual(
-          new DirtyWorktree()
+          new DirtyWorktree(),
         )
 
         yield* fs.remove(notes)
         yield* gitIn(repository.directory, ["switch", "--quiet", "-c", "x"])
 
         expect(yield* versionIn(repository.directory, { version: "9.9.9", push: false }).pipe(Effect.flip)).toEqual(
-          new NotOnMain({ branch: "x" })
+          new NotOnMain({ branch: "x" }),
         )
 
         yield* gitIn(repository.directory, ["switch", "--quiet", "main"])
@@ -149,14 +152,14 @@ describe("release version", () => {
         yield* gitIn(repository.directory, ["commit", "--quiet", "-m", "notes"])
 
         expect(yield* versionIn(repository.directory, { version: "9.9.9", push: false }).pipe(Effect.flip)).toEqual(
-          new TagExists({ tag: "v9.9.9" })
+          new TagExists({ tag: "v9.9.9" }),
         )
         expect(yield* versionIn(repository.directory, { version: "1.0.0", push: false }).pipe(Effect.flip)).toEqual(
-          new VersionUnchanged({ version: "1.0.0" })
+          new VersionUnchanged({ version: "1.0.0" }),
         )
         expect(yield* fs.readFileString(path.join(repository.directory, "package.json"))).toBe(manifest("1.0.0"))
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -187,7 +190,7 @@ describe("release version", () => {
         expect(yield* fs.readFileString(path.join(repository.directory, "package.json"))).toBe(manifest("9.9.9"))
         expect(yield* gitIn(repository.directory, ["log", "-1", "--format=%s"])).toBe("chore(release): v9.9.9")
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -208,11 +211,11 @@ describe("release version", () => {
         expect(error).toBeInstanceOf(CommandFailed)
         expect(error).toMatchObject({ operation: "commitFile" })
         expect(yield* TestConsole.errorLines).toEqual([
-          `The commit failed and the package.json bump could not be undone (BadResource: FileSystem.writeFile (${path.join(repository.directory, "package.json")})); check git status before running release version again.`
+          `The commit failed and the package.json bump could not be undone (BadResource: FileSystem.writeFile (${path.join(repository.directory, "package.json")})); check git status before running release version again.`,
         ])
         expect(yield* gitIn(repository.directory, ["rev-list", "--count", "HEAD"])).toBe("1")
       }),
-    30_000
+    30_000,
   )
 
   it.live(
@@ -243,13 +246,13 @@ describe("release version", () => {
 
         expect(yield* TestConsole.logLines).toEqual([
           `Tagged the existing release commit ${releaseCommit} as v9.9.9.`,
-          "Push to publish: git push --atomic --no-follow-tags origin refs/heads/main:refs/heads/main refs/tags/v9.9.9:refs/tags/v9.9.9"
+          "Push to publish: git push --atomic --no-follow-tags origin refs/heads/main:refs/heads/main refs/tags/v9.9.9:refs/tags/v9.9.9",
         ])
         expect(local.tag).toEqual(Option.some(local.head))
         expect(local.head).toBe(releaseCommit)
         expect(yield* gitIn(repository.directory, ["rev-list", "--count", "HEAD"])).toBe("2")
         expect(yield* fs.readFileString(path.join(repository.directory, "package.json"))).toBe(manifest("9.9.9"))
       }),
-    30_000
+    30_000,
   )
 })

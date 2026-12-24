@@ -1,6 +1,7 @@
 import { Option, Schema } from "effect"
 
 import { ClientId } from "@efftui/devtools/domain.ts"
+
 import { MetricsFrame } from "./frame.ts"
 
 /**
@@ -14,7 +15,7 @@ export const PollingStatus = Schema.TaggedUnion({
   Idle: {},
   Polling: { clientId: ClientId },
   Stalled: { clientId: ClientId },
-  Paused: { clientId: ClientId }
+  Paused: { clientId: ClientId },
 })
 
 export type PollingStatus = typeof PollingStatus.Type
@@ -28,5 +29,5 @@ export const statusClient = PollingStatus.match({
   Idle: () => Option.none<ClientId>(),
   Polling: ({ clientId }) => Option.some(clientId),
   Stalled: ({ clientId }) => Option.some(clientId),
-  Paused: ({ clientId }) => Option.some(clientId)
+  Paused: ({ clientId }) => Option.some(clientId),
 })

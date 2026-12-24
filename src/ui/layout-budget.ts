@@ -39,7 +39,7 @@ const fewestMainRows: Record<StackedKind, number> = {
   row: frameCells + 6,
   cell: frameCells + 6,
   debug: frameCells + 6,
-  clients: frameCells + 2
+  clients: frameCells + 2,
 }
 
 const tooShortToStack = (body: Viewport, kind: StackedKind) =>
@@ -57,16 +57,16 @@ const flameSplit = (body: Viewport): Split => {
   const graphRows = Number.min(
     Number.clamp(Math.round(body.rows * graphShare), {
       minimum: fewestGraphRows,
-      maximum: Number.max(body.rows - fewestFlameDetailsRows, fewestGraphRows)
+      maximum: Number.max(body.rows - fewestFlameDetailsRows, fewestGraphRows),
     }),
-    body.rows
+    body.rows,
   )
 
   return {
     beside: false,
     roomy,
     main: { columns: body.columns, rows: graphRows },
-    details: { columns: body.columns, rows: body.rows - graphRows }
+    details: { columns: body.columns, rows: body.rows - graphRows },
   }
 }
 
@@ -78,33 +78,33 @@ export const split = (body: Viewport, kind: DetailsKind): Split => {
   if (body.columns >= besideFrom || tooShortToStack(body, kind)) {
     const detailsColumns = Number.clamp(Math.floor(body.columns * detailsShare), {
       minimum: fewestDetailsColumns,
-      maximum: mostDetailsColumns
+      maximum: mostDetailsColumns,
     })
 
     return {
       beside: true,
       roomy: body.rows >= roomyFromRows,
       main: { columns: Number.max(body.columns - detailsColumns, 0), rows: body.rows },
-      details: { columns: detailsColumns, rows: body.rows }
+      details: { columns: detailsColumns, rows: body.rows },
     }
   }
 
   const detailsRows = Number.max(
     Number.min(preferredDetailsRows[kind], body.rows - fewestMainRows[kind]),
-    Number.min(fewestDetailsRows, body.rows)
+    Number.min(fewestDetailsRows, body.rows),
   )
 
   return {
     beside: false,
     roomy: false,
     main: { columns: body.columns, rows: Number.max(body.rows - detailsRows, 0) },
-    details: { columns: body.columns, rows: detailsRows }
+    details: { columns: body.columns, rows: detailsRows },
   }
 }
 
 export const inside = (outer: Viewport, roomy: boolean): Viewport => ({
   columns: Number.max(outer.columns - frameCells - (roomy ? paddingCells : 0), 0),
-  rows: Number.max(outer.rows - frameCells, 0)
+  rows: Number.max(outer.rows - frameCells, 0),
 })
 
 export const tableRows = (layout: Split) =>
@@ -165,22 +165,22 @@ export const chartsSplit = (body: Viewport): ChartsSplit => {
   if (body.columns >= besideFrom) {
     const listColumns = Number.clamp(Math.floor(body.columns * listShare), {
       minimum: fewestListColumns,
-      maximum: mostListColumns
+      maximum: mostListColumns,
     })
 
     return ChartsSplit.Beside({
       roomy: body.rows >= roomyFromRows,
       list: { columns: listColumns, rows: body.rows },
-      details: { columns: body.columns - listColumns, rows: body.rows }
+      details: { columns: body.columns - listColumns, rows: body.rows },
     })
   }
 
   const listRows = Number.min(
     Number.clamp(Math.floor(body.rows * stackedListShare), {
       minimum: fewestStackedListRows,
-      maximum: mostStackedListRows
+      maximum: mostStackedListRows,
     }),
-    body.rows
+    body.rows,
   )
 
   const lower = { columns: body.columns, rows: body.rows - listRows }
@@ -189,7 +189,7 @@ export const chartsSplit = (body: Viewport): ChartsSplit => {
   return ChartsSplit.Stacked({
     list: { columns: body.columns, rows: listRows },
     distribution: { columns: left, rows: lower.rows },
-    history: { columns: lower.columns - left, rows: lower.rows }
+    history: { columns: lower.columns - left, rows: lower.rows },
   })
 }
 
@@ -208,5 +208,5 @@ export const metricRows = (layout: Split) =>
 
 export const chartListRows = ChartsSplit.$match({
   Beside: ({ roomy, list }) => Number.max(inside(list, roomy).rows - listChromeRows(roomy) - legendRows, 0),
-  Stacked: ({ list }) => inside(list, false).rows
+  Stacked: ({ list }) => inside(list, false).rows,
 })

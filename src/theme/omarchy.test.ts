@@ -31,7 +31,7 @@ const ethereal = {
   bright_red: "#faaaa9",
   bright_green: "#c4cfc4",
   bright_yellow: "#f7dc9c",
-  bright_blue: "#c2c4f0"
+  bright_blue: "#c2c4f0",
 }
 
 const lupine = {
@@ -52,7 +52,7 @@ const lupine = {
   bright_red: "#f930fb",
   bright_green: "#9f85e0",
   bright_yellow: "#358fff",
-  bright_blue: "#5482ff"
+  bright_blue: "#5482ff",
 }
 
 describe("OmarchyColors", () => {
@@ -65,8 +65,8 @@ describe("OmarchyColors", () => {
         red: "#f7768e",
         green: "#9ece6a",
         yellow: "#e0af68",
-        blue: "#7aa2f7"
-      })
+        blue: "#7aa2f7",
+      }),
     ).toEqual({
       background: "#1a1b26",
       dark_background: "#14141d",
@@ -85,7 +85,7 @@ describe("OmarchyColors", () => {
       bright_red: "#f991a5",
       bright_green: "#b1d888",
       bright_yellow: "#e6bf86",
-      bright_blue: "#95b5f9"
+      bright_blue: "#95b5f9",
     })
   })
 
@@ -100,8 +100,8 @@ describe("OmarchyColors", () => {
         color4: "#7aa2f7",
         color7: "#a9b1d6",
         color8: "#414868",
-        color9: "#ff899d"
-      })
+        color9: "#ff899d",
+      }),
     ).toEqual({
       background: "#15161e",
       dark_background: "#101117",
@@ -120,7 +120,7 @@ describe("OmarchyColors", () => {
       bright_red: "#ff899d",
       bright_green: "#b1d888",
       bright_yellow: "#e6bf86",
-      bright_blue: "#95b5f9"
+      bright_blue: "#95b5f9",
     })
   })
 
@@ -128,7 +128,7 @@ describe("OmarchyColors", () => {
     const { blue: _, ...withoutBlue } = lupine
 
     expect(() => decodeColors(withoutBlue)).toThrow(
-      "Missing or invalid background, foreground, red, green, yellow or blue colour. Set each to a hex colour such as #112233 or #123"
+      "Missing or invalid background, foreground, red, green, yellow or blue colour. Set each to a hex colour such as #112233 or #123",
     )
   })
 
@@ -149,20 +149,20 @@ describe("OmarchyColors", () => {
       color8: "#414868",
       selection: "rgb(40, 52, 87)",
       muted: "slategray",
-      orange: 7
+      orange: 7,
     })
 
     expect<ReadonlyArray<string>>([colors.foreground, colors.selection, colors.muted, colors.orange]).toEqual([
       "#ffeedd",
       "#414868",
       "#414868",
-      "#e0af68"
+      "#e0af68",
     ])
   })
 
   test("rejects a colors.toml whose only blue is not a colour", () => {
     expect(() => decodeColors({ ...lupine, blue: "blue" })).toThrow(
-      "Missing or invalid background, foreground, red, green, yellow or blue colour. Set each to a hex colour such as #112233 or #123"
+      "Missing or invalid background, foreground, red, green, yellow or blue colour. Set each to a hex colour such as #112233 or #123",
     )
   })
 })
@@ -182,7 +182,7 @@ describe("fromOmarchyColors", () => {
       info: "#7d82d9",
       success: "#92a593",
       warning: "#e9bb4f",
-      error: "#faaaa9"
+      error: "#faaaa9",
     })
 
     const palette = fromOmarchyColors(decodeColors(ethereal))
@@ -201,7 +201,7 @@ describe("fromOmarchyColors", () => {
       info: "#7e83d9",
       success: "#92a593",
       warning: "#e9bb4f",
-      error: "#faaaa9"
+      error: "#faaaa9",
     })
   })
 
@@ -219,7 +219,7 @@ describe("fromOmarchyColors", () => {
       info: "#3264eb",
       success: "#4a2fd0",
       warning: "#026fde",
-      error: "#c900c4"
+      error: "#c900c4",
     })
 
     const palette = fromOmarchyColors(decodeColors(lupine))
@@ -238,7 +238,7 @@ describe("fromOmarchyColors", () => {
       info: "#154ada",
       success: "#4a2fd0",
       warning: "#0258b0",
-      error: "#a1009d"
+      error: "#a1009d",
     })
   })
 })

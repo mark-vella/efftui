@@ -37,7 +37,7 @@ describe("ViewWindow.TimeWindowSchema", () => {
     expect(decode({ start: 1500n, end: 1501n })).toEqual(Option.some(windowOf(1500n, 1501n)))
     expect([decode({ start: 1500n, end: 1500n }), decode({ start: 1501n, end: 1500n })]).toEqual([
       Option.none(),
-      Option.none()
+      Option.none(),
     ])
   })
 })
@@ -46,13 +46,13 @@ describe("ViewWindow factors", () => {
   test("a zoom factor is positive and at most a million; a pan fraction is at most a million either way", () => {
     expect(
       [0.5, 2, 1e6, 0, -1, 1e303, Number.NaN, Number.POSITIVE_INFINITY].map((factor) =>
-        ViewWindow.ZoomFactor.is(factor)
-      )
+        ViewWindow.ZoomFactor.is(factor),
+      ),
     ).toEqual([true, true, true, false, false, false, false, false])
     expect(
       [-0.25, 0, 1e6, -1e6, 1e303, -1e303, Number.NaN, Number.NEGATIVE_INFINITY].map((fraction) =>
-        ViewWindow.PanFraction.is(fraction)
-      )
+        ViewWindow.PanFraction.is(fraction),
+      ),
     ).toEqual([true, true, true, true, false, false, false, false])
   })
 
@@ -123,7 +123,7 @@ describe("ViewWindow.zoom", () => {
 
   test("zooming in stops at one microsecond", () => {
     expect(ViewWindow.zoom(windowOf(1_000_000n, 1_004_000n), bounds, ViewWindow.ZoomFactor(0.1), 1_000_000n)).toEqual(
-      windowOf(1_000_000n, 1_001_000n)
+      windowOf(1_000_000n, 1_001_000n),
     )
   })
 

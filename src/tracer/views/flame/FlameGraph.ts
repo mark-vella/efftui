@@ -1,9 +1,9 @@
 import { Array, BigInt, Duration, Equivalence, Exit, Function, Number, Option, Order, Record, String } from "effect"
 
-import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import { uncovered, unionLength } from "@efftui/tracer/Intervals.ts"
 import type { Interval } from "@efftui/tracer/Intervals.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 
 export type FlameNode = {
   readonly name: string
@@ -55,7 +55,7 @@ export const allTracesName = "all traces"
 
 const longestFirst = Order.combine(
   Order.mapInput(Order.flip(Number.Order), (node: FlameNode) => node.total),
-  Order.mapInput(String.Order, (node: FlameNode) => node.name)
+  Order.mapInput(String.Order, (node: FlameNode) => node.name),
 )
 
 const sumOf = (nodes: ReadonlyArray<FlameNode>, figure: (node: FlameNode) => number) =>
@@ -71,7 +71,7 @@ const summed = (name: string, nodes: ReadonlyArray<FlameNode>, children: Readonl
   failed: sumOf(nodes, (node) => node.failed),
   running: sumOf(nodes, (node) => node.running),
   lastSeen: sumOf(nodes, (node) => node.lastSeen),
-  children
+  children,
 })
 
 const combined = (name: string, nodes: Array.NonEmptyReadonlyArray<FlameNode>): FlameNode =>
@@ -83,9 +83,9 @@ export const mergedByName = (nodes: ReadonlyArray<FlameNode>): ReadonlyArray<Fla
   Array.sort(
     Record.collect(
       Array.groupBy(nodes, (node) => node.name),
-      combined
+      combined,
     ),
-    longestFirst
+    longestFirst,
   )
 
 const hullOf = (intervals: ReadonlyArray<Interval>): Option.Option<Interval> =>
@@ -95,15 +95,15 @@ const hullOf = (intervals: ReadonlyArray<Interval>): Option.Option<Interval> =>
       Option.some(
         Array.reduce(all, Array.headNonEmpty(all), (hull, { start, end }) => ({
           start: BigInt.min(hull.start, start),
-          end: BigInt.max(hull.end, end)
-        }))
-      )
+          end: BigInt.max(hull.end, end),
+        })),
+      ),
   })
 
 const spanTime = (interval: Interval, children: ReadonlyArray<Interval>) => ({
   interval: Option.some(interval),
   length: interval.end - interval.start,
-  self: uncovered(interval, children)
+  self: uncovered(interval, children),
 })
 
 const ownTime = (status: SpanTree.SpanStatus, children: ReadonlyArray<Interval>, now: bigint): OwnTime =>
@@ -116,7 +116,7 @@ const ownTime = (status: SpanTree.SpanStatus, children: ReadonlyArray<Interval>,
       failed: 0,
       running: 0,
       lastSeen: 0,
-      settled: true
+      settled: true,
     }),
     Running: ({ startTime }) => ({
       ...spanTime({ start: startTime, end: BigInt.max(now, startTime) }, children),
@@ -124,7 +124,7 @@ const ownTime = (status: SpanTree.SpanStatus, children: ReadonlyArray<Interval>,
       failed: 0,
       running: 1,
       lastSeen: 0,
-      settled: false
+      settled: false,
     }),
     LastSeen: ({ startTime, lastSeenAt }) => ({
       ...spanTime({ start: startTime, end: lastSeenAt }, children),
@@ -132,7 +132,7 @@ const ownTime = (status: SpanTree.SpanStatus, children: ReadonlyArray<Interval>,
       failed: 0,
       running: 0,
       lastSeen: 1,
-      settled: true
+      settled: true,
     }),
     Ended: ({ startTime, duration, exit }) => ({
       ...spanTime({ start: startTime, end: startTime + Duration.toNanosUnsafe(duration) }, children),
@@ -140,8 +140,8 @@ const ownTime = (status: SpanTree.SpanStatus, children: ReadonlyArray<Interval>,
       failed: Exit.isFailure(exit) ? 1 : 0,
       running: 0,
       lastSeen: 0,
-      settled: true
-    })
+      settled: true,
+    }),
   })
 
 const longestExactLength = 9_007_199_254_740_991n
@@ -172,14 +172,14 @@ const spanFlame = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode, now: bigint
     failed: own.failed,
     running: own.running,
     lastSeen: own.lastSeen,
-    children: mergedByName(Array.map(children, (child) => child.flame))
+    children: mergedByName(Array.map(children, (child) => child.flame)),
   }
 
   const merged = {
     flame,
     interval: own.interval,
     settled: own.settled && Array.every(children, ({ settled }) => settled),
-    now
+    now,
   }
 
   spanFlames.set(node, merged)
@@ -202,7 +202,7 @@ const allTracesGraph = (tree: SpanTree.SpanTree, now: bigint): FlameGraph => {
   const graph = {
     root: { ...summed(allTracesName, children, children), self: 0 },
     settled: Array.every(traces, ({ settled }) => settled),
-    now
+    now,
   }
 
   allTracesGraphs.set(tree, graph)
@@ -224,14 +224,14 @@ export const flameGraph = (tree: SpanTree.SpanTree, scope: TraceScope, now: bigi
           const { flame, settled } = spanFlame(tree, root, now)
 
           return { root: flame, settled }
-        }
-      })
+        },
+      }),
   })
 
 export const childSpace = (node: FlameNode) =>
   Number.max(
     node.total,
-    sumOf(node.children, (child) => child.total)
+    sumOf(node.children, (child) => child.total),
   )
 
 export const isConcurrent = (node: FlameNode) => sumOf(node.children, (child) => child.total) > node.total
@@ -248,10 +248,10 @@ export const longestExistingPrefix = (root: FlameNode, path: NamePath): NamePath
     onNonEmpty: ([name, ...below]) =>
       Option.match(childNamed(root, name), {
         onNone: () => [],
-        onSome: (child) => [name, ...longestExistingPrefix(child, below)]
-      })
+        onSome: (child) => [name, ...longestExistingPrefix(child, below)],
+      }),
   })
 
 export const height: (node: FlameNode) => number = Function.memoize(
-  (node: FlameNode) => 1 + Array.reduce(node.children, 0, (deepest, child) => Number.max(deepest, height(child)))
+  (node: FlameNode) => 1 + Array.reduce(node.children, 0, (deepest, child) => Number.max(deepest, height(child))),
 )

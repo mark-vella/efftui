@@ -2,5 +2,5 @@ export const debugRoutes = {
   context: ["tree"],
   "span-stack": ["list"],
   fibers: ["tree"],
-  breakpoints: ["list"]
+  breakpoints: ["list"],
 } as const

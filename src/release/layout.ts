@@ -58,7 +58,7 @@ export const layoutOf = Effect.fnUntraced(function* (root: string) {
     platformTarball: (target, version) => path.join(artifacts, tarballName(platformPackageName(target), version)),
     launcherTarball: (version) => path.join(artifacts, tarballName("@markvella/efftui", version)),
     archive: (target) => path.join(artifacts, archiveName(target)),
-    checksums: path.join(artifacts, "SHA256SUMS")
+    checksums: path.join(artifacts, "SHA256SUMS"),
   }
 
   return layout
