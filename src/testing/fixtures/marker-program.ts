@@ -2,6 +2,7 @@ import { Array, Clock, Config, Console, Duration, Effect, Layer } from "effect"
 import { DevTools } from "effect/devtools"
 
 import { BunRuntime } from "@effect/platform-bun"
+import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
 
 /**
  * A DevTools client of `DEVTOOLS_URL` that ends `MARKERS` root spans named `marker-<n>`, `SPACING_MILLIS` apart, and
@@ -26,6 +27,9 @@ const program = Effect.gen(function* () {
   return yield* Effect.never
 })
 
-const devTools = Config.String("DEVTOOLS_URL").pipe(Effect.map(DevTools.layer), Layer.unwrap)
+const devTools = Config.String("DEVTOOLS_URL").pipe(
+  Effect.map((url) => DevTools.layerWebSocket(url).pipe(Layer.provide(layerWebSocketConstructor))),
+  Layer.unwrap,
+)
 
 program.pipe(Effect.provide(devTools), BunRuntime.runMain)

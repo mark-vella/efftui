@@ -163,7 +163,7 @@ const ports: ReadonlyArray<Port> = [
     ...classify("BSD-3-Clause"),
     name: "libwebp",
     repository: "https://github.com/webmproject/libwebp",
-    commit: "b7e29b9d75bd31422b00c2a446d49d7af06c328d",
+    commit: "4fa21912338357f89e4fd51cf2368325b59e9bd9",
     path: "src/webp",
     revision: linkedByBun142,
   },

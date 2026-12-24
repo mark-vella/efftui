@@ -27,3 +27,6 @@ reconnect. `DevTools.layer` needs a global `WebSocket`, which Bun and Node 22+ p
 pane shows. To try it, run `bun src/demo/app.ts`, or `bun src/demo/large-trace.ts` for about 10,000 spans. Run
 `bun src/demo/showcase.ts` for a busier app with concurrent, varied spans and metrics (`DEVTOOLS_URL` picks the
 server).
+
+On Bun with effect 4.2.2, an app that ends many spans at once can stop sending and hang when it exits.
+[Limitations](./limitations.md) says when, and how to avoid it.

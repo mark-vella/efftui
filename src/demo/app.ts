@@ -1,8 +1,13 @@
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 import { DevTools } from "effect/devtools"
 
 import { BunRuntime } from "@effect/platform-bun"
+import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
 
 import { demo } from "./program.ts"
 
-demo.pipe(Effect.provide(DevTools.layer("ws://localhost:34437/?name=demo-app")), BunRuntime.runMain)
+const devTools = DevTools.layerWebSocket("ws://localhost:34437/?name=demo-app").pipe(
+  Layer.provide(layerWebSocketConstructor),
+)
+
+demo.pipe(Effect.provide(devTools), BunRuntime.runMain)
