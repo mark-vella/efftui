@@ -1,0 +1,20 @@
+{
+  "name": "@efftui/infra-github",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "plan": "alchemy plan",
+    "deploy": "alchemy deploy",
+    "destroy": "alchemy destroy",
+    "state:bootstrap": "alchemy state bootstrap"
+  },
+  "dependencies": {
+    "effect": "catalog:runtime"
+  },
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:development",
+    "@alchemy.run/github": "catalog:development",
+    "@cloudflare/workers-types": "catalog:development",
+    "alchemy": "catalog:development"
+  }
+}

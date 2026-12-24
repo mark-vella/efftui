@@ -169,7 +169,7 @@ upstream palette and license of every built-in theme.
 
 ```sh
 bun install
-bun run typecheck && bun run lint && bun run fmt:check && bun run test
+bun run gate
 ```
 
 `AGENTS.md` holds the rules for contributors and agents. `bun run readme all` redraws the wordmark and re-records the

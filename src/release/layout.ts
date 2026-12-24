@@ -10,7 +10,7 @@ export type Layout = {
   readonly license: string
   readonly readme: string
   readonly skills: string
-  readonly licenses: string
+  readonly bunLicenses: string
   readonly noticeTexts: string
   readonly entry: string
   readonly launcherSource: string
@@ -44,7 +44,7 @@ export const layoutOf = Effect.fnUntraced(function* (root: string) {
     license: path.join(root, "LICENSE"),
     readme: path.join(root, "README.md"),
     skills: path.join(root, "skills"),
-    licenses: path.join(root, "licenses"),
+    bunLicenses: path.join(root, "licenses", "bun"),
     noticeTexts: path.join(root, "src", "release", "notices", "texts"),
     entry: path.join(root, "src", "index.tsx"),
     launcherSource: path.join(root, "src", "release", "launcher", "efftui.ts"),

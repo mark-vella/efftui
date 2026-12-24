@@ -1,5 +1,6 @@
 import { OpenRouterClient, OpenRouterDecisionModel, OpenRouterLanguageModel } from "@effect/ai-openrouter"
-import { Config, Layer } from "effect"
+import * as Config from "effect/Config"
+import * as Layer from "effect/Layer"
 import type { TraitsConfig } from "traits"
 
 const layerClient = OpenRouterClient.layerConfig({
@@ -11,10 +12,10 @@ const layerClient = OpenRouterClient.layerConfig({
  * @internal
  */
 export default {
-  excludes: ["bun.lock", "licenses/**", "repos/**", "tools/oxlint/anti-slop/**"],
+  excludes: ["bun.lock", "licenses/**", "repos/**", "tools/gate/**", "tools/oxlint/**"],
   layerDecisionModel: OpenRouterDecisionModel.layer({
     config: { provider: { zdr: true } },
-    model: "nace-ai/drex-max"
+    model: "nace-ai/drex-max-v2"
   }).pipe(Layer.provide(layerClient)),
   layerLanguageModel: OpenRouterLanguageModel.layer({
     config: {

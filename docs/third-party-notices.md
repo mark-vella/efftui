@@ -15,12 +15,13 @@ Both the platform npm package (`@markvella/efftui-<target>`) and the GitHub arch
 | ------------------------- | ---------------------------------------------------------------------------------------- |
 | `LICENSE`                 | efftui's own license                                                                     |
 | `THIRD-PARTY-NOTICES.txt` | generated for that target at release build time                                          |
-| `licenses/...`            | the repository's `licenses/` tree, copied verbatim, only when the repository has one     |
+| `licenses/bun/...`        | the repository's `licenses/bun/` tree, copied verbatim, only when the repository has one |
 
 The launcher package `@markvella/efftui` bundles only `node:` built-ins, so it carries no third-party notices. Staging
 compiles it with a metafile and fails with `Release.LauncherNotSelfContained` if any input comes from `node_modules/`.
 
-The Bun runtime inside the binary is not covered here. Its notices belong under `licenses/bun/`, which ships raw.
+The Bun runtime inside the binary is not covered here. Its notices belong under `licenses/bun/`, which ships raw. `licenses/effectrc/` holds the licenses
+of the lint and type-check setup, which is not in the binary, so it does not ship.
 
 ## How the check works
 
@@ -52,10 +53,10 @@ copyright lines, the packages it is embedded in, the embedded files it owns (`Fi
 it (`Adapted in efftui:`), and its verbatim license texts. A component that several packages carry (the native
 libraries, when more than one native package ships) is listed once. The same inputs always produce the same bytes.
 
-Staging writes the text into the platform package, copies `licenses/` when it exists, packs, builds the archive, then
+Staging writes the text into the platform package, copies `licenses/bun/` when it exists, packs, builds the archive, then
 extracts the platform tarball and the archive and checks that each holds `THIRD-PARTY-NOTICES.txt` and every
-`licenses/` file byte for byte (`Release.StagedContentMismatch` otherwise; `npm pack` silently drops some names, such
-as `*.orig` and `.gitignore`, so rename or remove such a file under `licenses/`).
+`licenses/bun/` file byte for byte (`Release.StagedContentMismatch` otherwise; `npm pack` silently drops some names, such
+as `*.orig` and `.gitignore`, so rename or remove such a file under `licenses/bun/`).
 
 License texts an installed package provides (each package's `LICENSE`, the native packages' `LICENSE-*`, `PATENTS-*`
 and `AUTHORS-*`) are read from `node_modules` at build time; the frozen, integrity-checked lockfile fixes their bytes.

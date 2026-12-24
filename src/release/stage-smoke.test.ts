@@ -186,7 +186,7 @@ describe("release stage", () => {
 
         expect(launcherScript.split("\n")[0]).toBe("#!/usr/bin/env node")
 
-        yield* fs.remove(layout.licenses, { recursive: true })
+        yield* fs.remove(layout.bunLicenses, { recursive: true })
 
         const restaged = yield* stageStub(layout, linuxX64)
 
@@ -241,7 +241,7 @@ describe("release stage", () => {
         const path = yield* Path.Path
         const layout = yield* stubCheckout("9.9.9")
 
-        yield* fs.writeFileString(path.join(layout.licenses, "bun", "LICENSE.orig"), "dropped by npm pack\n")
+        yield* fs.writeFileString(path.join(layout.bunLicenses, "LICENSE.orig"), "dropped by npm pack\n")
 
         const error = yield* stageStub(layout, linuxX64).pipe(Effect.flip)
 

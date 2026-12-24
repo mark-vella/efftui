@@ -44,6 +44,8 @@ describe("release build", () => {
         path.join("licenses", "bun", "vendor"),
         path.join("licenses", "bun", "vendor", "zlib"),
         path.join("licenses", "bun", "vendor", "zlib", "LICENSE"),
+        path.join("licenses", "effectrc"),
+        path.join("licenses", "effectrc", "LICENSE"),
         "package.json",
         "skills",
         path.join("skills", "efftui"),

@@ -38,13 +38,6 @@
       "skillPath": "skills/herdr/SKILL.md",
       "computedHash": "344ecec0a92a8e56ae86c2bc4cd30d94478a4fb85790e0c8de35cb7cd7ef48a9"
     },
-    "install-anti-slop": {
-      "source": "dmmulroy/anti-slop",
-      "commit": "63dbb09f73438e550a6991dc6d778f979ffbf183",
-      "sourceType": "github",
-      "skillPath": "skills/install-anti-slop/SKILL.md",
-      "computedHash": "3d0294ca7cca885e1c676fe52ca49f127089ec7aa6e6e3e5fb2d9a38333ad1b3"
-    },
     "opentui": {
       "source": "anomalyco/opentui",
       "commit": "6fba984ebd649e519b38e22e9abba37662c01cba",

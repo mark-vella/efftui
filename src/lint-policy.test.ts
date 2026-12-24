@@ -20,31 +20,40 @@ const OxlintReport = Schema.fromJsonString(
   })
 )
 
-const presetRulesTheFixturesBreak = Array.flatMap(
-  [
-    "effecttsgo/schema-class-missing-brand",
-    "eslint/no-underscore-dangle",
-    "import/consistent-type-specifier-style",
-    "import/namespace",
-    "import/no-duplicates",
-    "import/no-unassigned-import",
-    "typescript/consistent-type-imports",
-    "typescript/no-import-type-side-effects",
-    "typescript/no-require-imports",
-    "typescript/no-unsafe-assignment",
-    "typescript/no-unsafe-call",
-    "typescript/no-unsafe-return",
-    "unicorn/no-array-sort",
-    "unicorn/prefer-native-coercion-functions",
-    "unicorn/prefer-node-protocol"
-  ],
-  (rule) => ["-A", rule]
-)
+const referenceRulesTheFixturesBreak = [
+  "effectrc/global-data",
+  "effectrc/no-dynamic-log-message",
+  "effectrc/no-effect-run-in-tests",
+  "effectrc/no-existence-only-tests",
+  "effectrc/no-fixed-wait-in-tests",
+  "effectrc/no-manual-tagged-construction",
+  "effectrc/no-tautological-assertions",
+  "effectrc/tagged-error-no-message-only",
+  "import/consistent-type-specifier-style",
+  "import/namespace",
+  "import/no-duplicates",
+  "import/no-unassigned-import",
+  "no-underscore-dangle",
+  "typescript/consistent-type-imports",
+  "typescript/no-import-type-side-effects",
+  "typescript/no-require-imports",
+  "typescript/no-unsafe-assignment",
+  "typescript/no-unsafe-call",
+  "typescript/no-unsafe-return",
+  "unicorn/no-array-sort",
+  "unicorn/prefer-native-coercion-functions",
+  "unicorn/prefer-node-protocol"
+]
 
-/** `oxlint.config.ts` without its type check, because the fixtures import modules that do not exist. */
+/** `oxlint.config.ts` with the reference rules that the deliberately unsafe fixtures break turned off. */
 const fixtureConfig = (repoRoot: string) => `import config from "${repoRoot}/oxlint.config.ts"
 
-export default { ...config, options: { ...config.options, typeCheck: false } }
+const rules = { ${Array.join(
+  Array.map(referenceRulesTheFixturesBreak, (rule) => `"${rule}": "off"`),
+  ", "
+)} }
+
+export default { ...config, overrides: [...config.overrides, { files: ["**/*"], rules }] }
 `
 
 const lint = Effect.fnUntraced(function* (
@@ -77,7 +86,7 @@ const lint = Effect.fnUntraced(function* (
   const oxlint = yield* spawner.spawn(
     ChildProcess.make(
       path.join(repoRoot, "node_modules", ".bin", "oxlint"),
-      ["-c", config, ...presetRulesTheFixturesBreak, ...flags, "-f", "json", ...Record.keys(files)],
+      ["-c", config, ...flags, "-f", "json", ...Record.keys(files)],
       { cwd: dir }
     )
   )
@@ -106,12 +115,12 @@ const lintFiles = (files: Record.ReadonlyRecord<string, string>) =>
   }))
 
 const lintTimers = (files: Record.ReadonlyRecord<string, string>) =>
-  Effect.map(lint(files, "tools/oxlint/raw-timers.json", ["-A", "all"]), ({ exitCode, reported }) => ({
+  Effect.map(lint(files, "tools/lint/raw-timers.json", ["-A", "all"]), ({ exitCode, reported }) => ({
     exitCode,
     reported: reported.map(({ file, rule }) => `${file} ${rule}`).toSorted()
   }))
 
-const lintPolicy = (source: string, file = "policy.ts") =>
+const lintPolicy = (source: string, file = "src/policy.ts") =>
   Effect.map(lint({ [file]: source }), ({ exitCode, reported }) => ({
     exitCode,
     reported: reported.map(({ rule }) => rule).toSorted()
@@ -212,14 +221,17 @@ const restrictedRuleOverrides = Effect.gen(function* () {
     Effect.flatMap(Schema.decodeEffect(OxlintConfig))
   )
 
-  const redefinitions = config.overrides.flatMap(({ files, rules }) =>
+  const settings = config.overrides.flatMap(({ files, rules }) =>
     Record.toEntries(rules)
       .filter(([rule]) => rule.startsWith("no-restricted-"))
       .map(([rule, setting]) => ({ files, rule, setting }))
   )
 
+  const baseOf = (rule: string) => settings.find((entry) => entry.rule === rule)
+  const redefinitions = settings.filter((entry) => baseOf(entry.rule) !== entry)
+
   return redefinitions.map(({ files, rule, setting }) => {
-    const base = entriesOf(config.rules[rule] ?? "off")
+    const base = entriesOf(baseOf(rule)?.setting ?? "off")
     const redefined = entriesOf(setting)
 
     return {
@@ -230,35 +242,6 @@ const restrictedRuleOverrides = Effect.gen(function* () {
     }
   })
 }).pipe(Effect.scoped)
-
-const effectGenWrappers = `import { Context, Effect, Layer } from "effect"
-
-class Clients extends Context.Service<Clients, { readonly add: (name: string) => Effect.Effect<void> }>()("policy/Clients") {}
-
-export const wrapper = (n: number) =>
-  Effect.gen(function* () {
-    yield* Effect.log(n)
-
-    return n
-  })
-
-export const spanWrapper = (n: number) =>
-  Effect.gen(function* () {
-    yield* Effect.log(n)
-
-    return n
-  }).pipe(Effect.withSpan("spanWrapper"))
-
-export const inlineCallback = Effect.forEach([1, 2], (n) =>
-  Effect.gen(function* () {
-    yield* Effect.log(n)
-
-    return n
-  })
-)
-
-export const ClientsStub = Layer.succeed(Clients, Clients.of({ add: () => Effect.void }))
-`
 
 const nonAsciiRaw = `export const middleDot = String.raw\`· C bell\`
 
@@ -385,27 +368,6 @@ export class DataOptionalMessage extends Data.TaggedError("Policy.DataOptionalMe
 const ternaries = `export const sign = (n: number) => (n > 0 ? "positive" : n < 0 ? "negative" : "zero")
 
 export const onOff = (on: boolean) => (on ? "on" : "off")
-`
-
-const queueTakes = `import { Effect, Queue } from "effect"
-import { takeBetween, takeN } from "effect/Queue"
-import * as Queues from "effect/Queue"
-
-export const takeThree = (queue: Queue.Queue<number>) => Queue.takeN(queue, 3)
-
-export const takeUpToThree = (queue: Queue.Queue<number>) => Queue.takeBetween(queue, 1, 3)
-
-export const takeThreeOneByOne = (queue: Queue.Queue<number>) => Effect.replicateEffect(Queue.take(queue), 3)
-
-const pages = { takeN: (count: number) => count }
-
-export const firstPages = pages.takeN(3)
-
-export const takeTwo = (queue: Queue.Queue<number>) => takeN(queue, 2)
-
-export const takeUpToTwo = (queue: Queue.Queue<number>) => takeBetween(queue, 1, 2)
-
-export const takeOne = (queue: Queues.Queue<number>) => Queues.take(queue)
 `
 
 const tagReads = `import { expect } from "bun:test"
@@ -764,14 +726,9 @@ beforeAll(() => {})
 test("one", () => expect(1).toBe(1))
 `
 
-const bannedInTestsToo = `import { Option, Queue } from "effect"
-import { takeBetween } from "effect/Queue"
+const bannedInTestsToo = `import { Option } from "effect"
 
 export const tagOf = (value: Option.Option<number>) => value._tag
-
-export const takeThree = (queue: Queue.Queue<number>) => Queue.takeN(queue, 3)
-
-export const takeUpToThree = (queue: Queue.Queue<number>) => takeBetween(queue, 1, 3)
 `
 
 const reposImports = `import { Effect } from "repos/effect/packages/effect/src/Effect.ts"
@@ -989,18 +946,6 @@ const reportedOnEveryRunnerLine = (file: string, rule: string) =>
 
 describe("lint policy", () => {
   it.live(
-    "effect-fn-opportunity reports named Effect.gen wrappers and skips inline callbacks and Layer one-liners",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(effectGenWrappers)
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual(["effecttsgo(effect-fn-opportunity):12", "effecttsgo(effect-fn-opportunity):5"])
-      }),
-    30_000
-  )
-
-  it.live(
     "no-nested-yield reports a yield inside another yield's operand and skips bound services and nested generators",
     () =>
       Effect.gen(function* () {
@@ -1058,24 +1003,6 @@ describe("lint policy", () => {
 
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual(["eslint(no-nested-ternary):1"])
-      }),
-    30_000
-  )
-
-  it.live(
-    "Queue.takeN and Queue.takeBetween are banned, imported by name too, a namespace import of effect/Queue is rejected outright, and Queue.take or another object's takeN are not",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(queueTakes)
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "eslint(no-restricted-imports):2",
-          "eslint(no-restricted-imports):2",
-          "eslint(no-restricted-imports):3",
-          "eslint(no-restricted-properties):5",
-          "eslint(no-restricted-properties):7"
-        ])
       }),
     30_000
   )
@@ -1271,7 +1198,7 @@ describe("lint policy", () => {
     "a raw <text>, <span> or styled text element is reported outside src/ui/SafeText.tsx, and SafeText with SafeSpan is not",
     () =>
       Effect.gen(function* () {
-        const result = yield* lintPolicy(rawText, "policy.tsx")
+        const result = yield* lintPolicy(rawText, "src/policy.tsx")
 
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual([
@@ -1608,8 +1535,8 @@ describe("lint policy", () => {
 
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual([
-          "src/app/policy.ts anti-slop-effect(no-service-constructor-imports):2",
-          "src/app/policy.ts anti-slop-effect(no-service-constructor-imports):5"
+          "src/app/policy.ts effectrc(no-service-constructor-imports):5",
+          "src/app/policy.ts efftui(no-aliased-service-constructor-imports):2"
         ])
       }),
     30_000
@@ -1692,7 +1619,7 @@ describe("lint policy", () => {
           "src/remote/policy.ts efftui(no-raw-timers):8",
           "src/remote/reexport.ts efftui(no-raw-timers):1",
           "src/remote/reexport.ts efftui(no-raw-timers):3",
-          "src/remote/runtime-typeof.ts anti-slop(no-runtime-typeof):1",
+          "src/remote/runtime-typeof.ts effectrc(no-runtime-typeof):1",
           "src/remote/runtime-typeof.ts efftui(no-raw-timers):1"
         ])
       }),
@@ -1772,41 +1699,41 @@ describe("lint policy", () => {
 
         expect(overrides).toEqual([
           {
-            files: ["**/*.test.ts", "**/*.test.tsx", "**/src/testing/**"],
+            files: ["src/**/*.test.{ts,tsx}", "src/testing/**"],
             rule: "no-restricted-globals",
             allows: ["BigInt"],
             adds: []
           },
           {
-            files: ["**/*.test.ts", "**/*.test.tsx", "**/src/testing/**"],
+            files: ["src/**/*.test.{ts,tsx}", "src/testing/**"],
             rule: "no-restricted-properties",
             allows: [...effectRunners.map((runner) => `Effect.${runner}`), "globalThis.BigInt", "DateTime.makeUnsafe"],
             adds: []
           },
           {
-            files: ["**/*.test.ts", "**/*.test.tsx", "**/src/testing/session-cleanup.ts"],
+            files: ["src/**/*.test.{ts,tsx}", "src/testing/session-cleanup.ts"],
             rule: "no-restricted-imports",
             allows: ["bun:test { afterAll, afterEach, beforeAll, beforeEach }"],
             adds: []
           },
           {
             files: [
-              "**/src/debugger/fixtures/*-program.ts",
-              "**/src/demo/debuggee.ts",
-              "**/src/testing/run-fixture.ts"
+              "src/debugger/fixtures/*-program.ts",
+              "src/demo/debuggee.ts",
+              "src/testing/run-fixture.ts"
             ],
             rule: "no-restricted-imports",
             allows: [String.raw`^\.\./`],
             adds: ["^@efftui/"]
           },
           {
-            files: ["**/src/testing/cpu-calibration.ts"],
+            files: ["src/testing/cpu-calibration.ts"],
             rule: "no-restricted-imports",
             allows: [],
             adds: ["^([^e]|e[^f]|ef[^f]|eff[^e]|effe[^c]|effec[^t]|effect[^/])"]
           },
           {
-            files: ["**/src/release/launcher/**"],
+            files: ["src/release/launcher/**"],
             rule: "no-restricted-imports",
             allows: [],
             adds: ["^([^n]|n[^o]|no[^d]|nod[^e]|node[^:])"]
@@ -1816,7 +1743,7 @@ describe("lint policy", () => {
   )
 
   it.live(
-    "where Effects may run, reading _tag and taking from a Queue in batches are still reported",
+    "where Effects may run, reading _tag is still reported",
     () =>
       Effect.gen(function* () {
         const result = yield* lintFiles({
@@ -1826,12 +1753,8 @@ describe("lint policy", () => {
 
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual([
-          "src/app/policy.test.ts eslint(no-restricted-imports):2",
-          "src/app/policy.test.ts eslint(no-restricted-properties):4",
-          "src/app/policy.test.ts eslint(no-restricted-properties):6",
-          "src/testing/policy.ts eslint(no-restricted-imports):2",
-          "src/testing/policy.ts eslint(no-restricted-properties):4",
-          "src/testing/policy.ts eslint(no-restricted-properties):6"
+          "src/app/policy.test.ts eslint(no-restricted-properties):3",
+          "src/testing/policy.ts eslint(no-restricted-properties):3"
         ])
       }),
     30_000

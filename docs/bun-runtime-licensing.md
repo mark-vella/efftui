@@ -264,7 +264,7 @@ estimate because the script fetches the full WebKit tree.
 
 The release staging code (`src/release/stage.ts`, `src/release/manifest.ts`) attaches this tree. The contract:
 
-- Copy the committed `licenses/` directory recursively into each platform package directory, keeping nested paths
+- Copy the committed `licenses/bun/` directory recursively into each platform package directory, keeping nested paths
   (`licenses/bun/texts/webkit/JavaScriptCore/COPYING.LIB`, ...), and add `licenses` to the platform manifest's
   `files`.
 - Add `licenses` to each release archive next to `efftui` and `LICENSE`.

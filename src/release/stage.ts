@@ -109,9 +109,9 @@ const expectContents = Effect.fnUntraced(function* (
 
 /**
  * Stages `binary` as `target`'s platform package, with `notices` as its `THIRD-PARTY-NOTICES.txt` and a copy of the
- * checkout's `licenses/` tree when it has one, stages the launcher package, and packs both plus the release archive
+ * checkout's `licenses/bun/` tree when it has one, stages the launcher package, and packs both plus the release archive
  * into the artifacts directory. The platform tarball and the archive are checked to hold the notices and every
- * `licenses/` file byte for byte, and the launcher to bundle nothing from installed packages. Staging again replaces
+ * `licenses/bun/` file byte for byte, and the launcher to bundle nothing from installed packages. Staging again replaces
  * the previous output.
  */
 export const stage = Effect.fn("Release.stage")(function* (input: {
@@ -128,7 +128,7 @@ export const stage = Effect.fn("Release.stage")(function* (input: {
   const launcherDirectory = layout.launcherDirectory
   const platformBinary = path.join(platformDirectory, "bin", "efftui")
   const launcherScript = path.join(launcherDirectory, "bin", "efftui.js")
-  const licenses = yield* filesUnder(layout.licenses)
+  const licenses = yield* filesUnder(layout.bunLicenses)
 
   yield* Effect.forEach([platformDirectory, launcherDirectory], (directory) =>
     fs.remove(directory, { recursive: true, force: true })
@@ -144,7 +144,7 @@ export const stage = Effect.fn("Release.stage")(function* (input: {
   yield* fs.writeFileString(path.join(platformDirectory, noticesFile), input.notices)
 
   if (Array.isReadonlyArrayNonEmpty(licenses)) {
-    yield* fs.copy(layout.licenses, path.join(platformDirectory, "licenses"))
+    yield* fs.copy(layout.bunLicenses, path.join(platformDirectory, "licenses", "bun"))
   }
 
   yield* fs.copyFile(layout.license, path.join(launcherDirectory, "LICENSE"))
@@ -212,8 +212,8 @@ export const stage = Effect.fn("Release.stage")(function* (input: {
   const expected = [
     { entry: noticesFile, bytes: new TextEncoder().encode(input.notices) },
     ...(yield* Effect.forEach(licenses, (file) =>
-      Effect.map(fs.readFile(path.join(layout.licenses, file)), (bytes) => ({
-        entry: path.join("licenses", file),
+      Effect.map(fs.readFile(path.join(layout.bunLicenses, file)), (bytes) => ({
+        entry: path.join("licenses", "bun", file),
         bytes
       }))
     ))

@@ -106,7 +106,7 @@ const nodeOnPath = Effect.gen(function* () {
   return runtime.execPath
 }).pipe(Effect.withSpan("Release.smoke node"))
 
-const checks = ["typecheck", "lint", "fmt:check", "test", "perf:cpu"] as const
+const checks = ["gate", "perf:cpu"] as const
 
 const platformDirectory = /(?:^|\/)@markvella\/efftui-([^/]+)$/
 
@@ -714,9 +714,10 @@ export class Release extends Context.Service<
       | PlatformError.PlatformError
     >
     /**
-     * Runs the checks a release must pass, in order, from the checkout root: `bun run typecheck`, `lint`, `fmt:check`,
-     * `test` and `perf:cpu`. Each runs with HOME and the XDG directories in one temporary directory and prints to this
-     * terminal. It stops at the first check that fails. A `tag` must name the package.json version.
+     * Runs the checks a release must pass, in order, from the checkout root: `bun run gate`, which runs typecheck, lint,
+     * the format check, the tests and the fence and reports all of them, then `perf:cpu`. Each runs with HOME and the
+     * XDG directories in one temporary directory and prints to this terminal. It stops at the first check that fails.
+     * A `tag` must name the package.json version.
      */
     readonly check: (input: {
       readonly tag: Option.Option<string>

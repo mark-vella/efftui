@@ -1,0 +1,19 @@
+@cloudflare/oxlint-config
+https://github.com/cloudflare/oxlint-config
+
+Copyright (c) 2026 Cloudflare, Inc.
+
+Licensed under the Apache License, Version 2.0. The full license text is in
+LICENSE in this directory.
+
+Modification notice (Apache-2.0, section 4(b)):
+
+`oxlint.config.ts` in this project incorporates and modifies rule selections
+and overrides derived from `@cloudflare/oxlint-config` v0.3.0 at commit
+`3a533e662d9a71a839b90f5ad0ab26fccebf1e9a`. The upstream configuration was
+inlined into `oxlint.config.ts` and adapted: rules were added, removed, and
+re-configured, and options and overrides were changed to fit this project's
+Effect, TypeScript, and Oxlint setup. These changes were made by the
+maintainers of this project.
+
+The upstream repository at that commit ships no NOTICE file.

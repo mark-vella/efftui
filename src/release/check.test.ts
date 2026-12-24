@@ -16,7 +16,7 @@ const checkIn = (root: string, tag: Option.Option<string>) =>
     Effect.provide(Release.layer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})])))
   )
 
-const scripts = ["typecheck", "lint", "fmt:check", "test", "perf:cpu"]
+const scripts = ["gate", "perf:cpu"]
 
 const recordingCheckout = Effect.fnUntraced(function* (failing: Option.Option<string>) {
   const fs = yield* FileSystem.FileSystem
@@ -53,7 +53,7 @@ const recordingCheckout = Effect.fnUntraced(function* (failing: Option.Option<st
 
 describe("release check", () => {
   it.live(
-    "runs typecheck, lint, fmt:check, test and perf:cpu in order, in one temporary HOME that is gone afterwards",
+    "runs gate and perf:cpu in order, in one temporary HOME that is gone afterwards",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -65,7 +65,7 @@ describe("release check", () => {
         const [first] = recorded
         const home = first?.home ?? ""
 
-        expect(recorded.map(({ script }) => script)).toEqual(["typecheck", "lint", "fmt:check", "test", "perf:cpu"])
+        expect(recorded.map(({ script }) => script)).toEqual(["gate", "perf:cpu"])
         expect(home).not.toBe("")
         expect(home).not.toBe(process.env.HOME ?? "")
 
@@ -84,12 +84,12 @@ describe("release check", () => {
     "stops at the first failing check and names it",
     () =>
       Effect.gen(function* () {
-        const checkout = yield* recordingCheckout(Option.some("lint"))
+        const checkout = yield* recordingCheckout(Option.some("gate"))
 
         const error = yield* checkIn(checkout.root, Option.none()).pipe(Effect.flip)
 
-        expect(error).toEqual(new CheckFailed({ check: "lint", exitCode: 1 }))
-        expect((yield* checkout.recorded).map(({ script }) => script)).toEqual(["typecheck", "lint"])
+        expect(error).toEqual(new CheckFailed({ check: "gate", exitCode: 1 }))
+        expect((yield* checkout.recorded).map(({ script }) => script)).toEqual(["gate"])
       }),
     30_000
   )

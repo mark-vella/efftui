@@ -11,8 +11,7 @@ Code adapted from another project keeps that project's copyright and license not
 | --- | --- | --- | --- |
 | `src/testing/effect-test.ts` | OpenCode, [`packages/ai/test/lib/effect.ts`](https://github.com/anomalyco/opencode/blob/e7a34f09bfd9134dfade5a8ddb843f7030bc9a69/packages/ai/test/lib/effect.ts) at `v2.0.24` (`e7a34f0`) | MIT, Copyright (c) 2025 opencode | The full MIT notice heads the file. A test helper; not in the npm package or the binary. |
 | `src/keymap/keybind.ts`, the binding schema from `KeyStroke` to `BindingValue` | Modeled on OpenCode, [`packages/tui/src/config/keybind.ts`](https://github.com/anomalyco/opencode/blob/e7a34f09bfd9134dfade5a8ddb843f7030bc9a69/packages/tui/src/config/keybind.ts) at `v2.0.24` (`e7a34f0`) | MIT, Copyright (c) 2025 opencode | The full MIT notice heads the file. Part of the binary; each platform npm package and release archive carries OpenCode's notice in `THIRD-PARTY-NOTICES.txt`. |
-| `tools/oxlint/anti-slop/` | [dmmulroy/anti-slop](https://github.com/dmmulroy/anti-slop) at `c44ef22` | MIT, Copyright (c) 2026 Dillon Mulroy | `LICENSE` and `UPSTREAM.md` in that directory. Development only. |
-| `tools/oxlint/anti-slop/vendor/eslint-stylistic/` | [ESLint Stylistic](https://github.com/eslint-stylistic/eslint-stylistic) at `435c3ea` | MIT, Copyright OpenJS Foundation and other contributors; Copyright (c) 2023-PRESENT ESLint Stylistic contributors | `LICENSE` and `UPSTREAM.md` in that directory. Development only. |
+| `tools/oxlint/`, `tools/gate/`, the root tool configs and the shared files in `.agents/` | [mark-vella/.effectrc](https://github.com/mark-vella/.effectrc), at the commit in `tools/effectrc.md` | The license of each upstream it adapts | `licenses/effectrc/THIRD_PARTY_NOTICES.md` and the license texts beside it. Development only; not in the npm package or the binary. |
 
 OpenCode's license is the [`LICENSE`](https://github.com/anomalyco/opencode/blob/e7a34f09bfd9134dfade5a8ddb843f7030bc9a69/LICENSE)
 file at the root of its repository.
@@ -29,7 +28,7 @@ These projects informed efftui's design. Code adapted from any of them is listed
   [executor](https://github.com/UsefulSoftwareCo/executor) and [rat-stack](https://github.com/joelhooks/rat-stack):
   reference designs for the app shell, the keymap and its leader menu, the Effect Atom wiring and the XState machines.
   The lint rule `efftui/no-manual-effect-run-in-tests` follows rules in rat-stack and t3code
-  (`tools/oxlint/efftui/PROVENANCE.md`); it shares only the list of Effect's run functions with them.
+  (`tools/lint/efftui/PROVENANCE.md`); it shares only the list of Effect's run functions with them.
 - [Omarchy](https://github.com/basecamp/omarchy) and [aether.nvim](https://github.com/bjarneo/aether.nvim): `omarchy`
   reads an Omarchy theme's `colors.toml` with the fallbacks Omarchy's `omarchy-theme-color` uses, and derives its
   palette the way aether.nvim v3 does.

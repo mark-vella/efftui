@@ -60,11 +60,11 @@ const checkCommand = Command.make(
     const release = yield* Release
 
     yield* release.check(input)
-    yield* Console.log("Checks passed: typecheck, lint, fmt:check, test and perf:cpu")
+    yield* Console.log("Checks passed: gate and perf:cpu")
   })
 ).pipe(
   Command.withDescription(
-    "Run typecheck, lint, fmt:check, test and perf:cpu in order, with a temporary HOME, stopping at the first failure"
+    "Run gate (typecheck, lint, fmt:check, test and fence) and perf:cpu in order, with a temporary HOME, stopping at the first failure"
   )
 )
 

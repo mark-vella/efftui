@@ -53,7 +53,8 @@ const stubNotices = "THIRD-PARTY NOTICES for the stub\n"
 
 const stubLicenses = [
   { file: "bun/LICENSE", text: "the stub Bun license\n" },
-  { file: "bun/vendor/zlib/LICENSE", text: "the stub zlib license\n" }
+  { file: "bun/vendor/zlib/LICENSE", text: "the stub zlib license\n" },
+  { file: "effectrc/LICENSE", text: "the stub license of a development tool\n" }
 ]
 
 /**
@@ -89,8 +90,8 @@ export const stubCheckout = Effect.fnUntraced(function* (version: string) {
     stubLicenses,
     ({ file, text }) =>
       fs
-        .makeDirectory(path.dirname(path.join(layout.licenses, file)), { recursive: true })
-        .pipe(Effect.andThen(fs.writeFileString(path.join(layout.licenses, file), text))),
+        .makeDirectory(path.dirname(path.join(root, "licenses", file)), { recursive: true })
+        .pipe(Effect.andThen(fs.writeFileString(path.join(root, "licenses", file), text))),
     { discard: true }
   )
 
