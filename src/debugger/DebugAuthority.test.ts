@@ -134,13 +134,6 @@ const claimed = DebugAuthority.use((authority) =>
   )
 )
 
-const idleWatched = TestClock.testClockWith((clock) =>
-  Effect.sync(() => clock.stateUnsafe().sleeps).pipe(
-    Effect.tap(() => Effect.yieldNow),
-    Effect.repeat({ until: Array.isReadonlyArrayNonEmpty })
-  )
-)
-
 const yieldingOften = <A, E, R>(call: Effect.Effect<A, E, R>) =>
   call.pipe(Effect.provideService(Scheduler.MaxOpsBeforeYield, 4))
 
@@ -552,7 +545,6 @@ describe("an idle agent holder", () => {
         const acquiring = yield* yieldingOften(authority.acquire(agent)).pipe(Effect.forkChild)
         yield* updateWhere((update) => Option.isSome(update.status.controller))
         yield* Fiber.interrupt(acquiring)
-        yield* idleWatched
         yield* TestClock.adjust(Duration.seconds(180))
 
         return yield* updateWhere((update) => DebuggerChange.guards.LeaseEnded(update.change))
@@ -1008,7 +1000,6 @@ describe("a call interrupted at each step", () => {
               return "untouched"
             }
 
-            yield* idleWatched
             yield* TestClock.adjust(Duration.seconds(180))
             yield* updateWhere(idledOut)
 
