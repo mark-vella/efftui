@@ -3,10 +3,11 @@
 - **Effect v4 wire only.** The server speaks the `effect/devtools` protocol of Effect v4. An Effect v3 app
   (`@effect/experimental` DevTools) connects, but its first finished span or metrics snapshot fails to decode and
   closes the connection.
-- **Bursts of spans from a Bun app on effect 4.2.2.** `DevTools.layer` stops sending for good if the app writes while
-  more than 64 KiB is still waiting to go out. In our test, 1,500 small spans ended in one go were enough. efftui keeps
-  the spans that arrived and gets nothing after them, and the app can hang when it exits, even on SIGTERM. Node apps are
-  not affected. To avoid it, connect through the `ws` client built into Bun (add `@types/ws` for its types):
+- **Bursts of spans from a Bun app on effect 4.2.2.** `DevTools.layer` can stop sending for good if the app writes
+  while more than 64 KiB is still waiting to go out. It is intermittent: in our tests a few thousand small spans ended
+  in one go were usually enough. efftui keeps the spans that arrived and gets nothing after them, and the app can hang
+  when it exits, even on SIGTERM. Node apps are not affected. To avoid it, connect through the `ws` client built into
+  Bun (add `@types/ws` for its types):
 
   ```ts
   import { Layer } from "effect"
