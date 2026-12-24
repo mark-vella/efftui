@@ -357,9 +357,7 @@ export class RemoteSession extends Context.Service<
           transform: (
             client: typeof located,
           ) => HttpClient.HttpClient.With<HttpClientError.HttpClientError | SessionRequestFailed, R>,
-        ) =>
-          // oxlint-disable-next-line effecttsgo/strict-effect-provide -- the layer only reads the current endpoint's password into each request and holds no resource
-          HttpApiClient.makeWith(Api, { httpClient: transform(located) }).pipe(Effect.provide(authorized))
+        ) => HttpApiClient.makeWith(Api, { httpClient: transform(located) }).pipe(Effect.provide(authorized))
 
         const client = yield* clientWith((plain) => plain)
 

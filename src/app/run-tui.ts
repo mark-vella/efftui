@@ -57,7 +57,6 @@ export const tuiProgram = <E>(layerFor: LayerFor<E>) =>
       const actor = yield* mountApp(renderer, Layer.succeedContext(services))
       const remote = Context.getOption(services, RemoteSession)
 
-      // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- @xstate/effect types join's failure as unknown, and the next step turns it into a defect
       yield* join(actor).pipe(
         Effect.orDie,
         Effect.raceFirst(
