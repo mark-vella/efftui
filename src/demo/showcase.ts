@@ -2,6 +2,8 @@ import { BunRuntime } from "@effect/platform-bun"
 import { Array, Clock, Config, Duration, Effect, Layer, Metric, Random, Schedule, Schema, Stream } from "effect"
 import { DevTools } from "effect/devtools"
 
+import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
+
 const requestsServed = Metric.counter("http.requests", { description: "Requests served" })
 
 const requestsInFlight = Metric.gauge("http.in_flight", { description: "Requests being served right now" })
@@ -256,7 +258,7 @@ const devTools = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.String("DEVTOOLS_URL").pipe(Config.withDefault("ws://localhost:34437/?name=showcase"))
 
-    return DevTools.layer(url)
+    return DevTools.layerWebSocket(url).pipe(Layer.provide(layerWebSocketConstructor))
   })
 )
 
