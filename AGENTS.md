@@ -6,19 +6,20 @@ authoritative, read-only reference for the libraries they contain:
 - `repos/effect` - the Effect TypeScript monorepo (v4).
 - `repos/opentui` - OpenTUI, the terminal UI framework.
 - `repos/vscode-extension` - the Effect Dev Tools VS Code extension.
-- `repos/xstate` - the XState monorepo (v6 alpha, `next` branch), including
+- `repos/xstate` - the XState monorepo (v6 beta), including
   `@xstate/effect`.
 
 Each prefix is a squashed snapshot of its pinned upstream commit:
 
-| Prefix                   | Upstream                                            | Pin                                                               |
-| ------------------------ | --------------------------------------------------- | ----------------------------------------------------------------- |
-| `repos/effect`           | `https://github.com/Effect-TS/effect.git`           | `main` @ `8b0eac6` (2026-09-30, just after `effect@4.0.0-rc.118`) |
-| `repos/opentui`          | `https://github.com/anomalyco/opentui.git`          | `v0.5.14` (`31a93fb`)                                             |
-| `repos/vscode-extension` | `https://github.com/effect-ts/vscode-extension.git` | `effect-vscode@0.10.0` (`64631d4`)                                |
-| `repos/xstate`           | `https://github.com/statelyai/xstate.git`           | `next` @ `ebe111a` (2026-09-30, "Version Packages (alpha) #5763") |
+| Prefix                   | Upstream                                            | Pin                                |
+| ------------------------ | --------------------------------------------------- | ---------------------------------- |
+| `repos/effect`           | `https://github.com/Effect-TS/effect.git`           | `effect@4.2.2` (`41ae3ce`)         |
+| `repos/opentui`          | `https://github.com/anomalyco/opentui.git`          | `v0.9.19` (`56d3791`)              |
+| `repos/vscode-extension` | `https://github.com/effect-ts/vscode-extension.git` | `effect-vscode@0.10.0` (`64631d4`) |
+| `repos/xstate`           | `https://github.com/statelyai/xstate.git`           | `xstate@6.0.0-beta.15` (`a431abd`) |
 
-The history carries no `git-subtree` metadata for any prefix yet.
+`repos/vscode-extension` is a plain import. The other prefixes carry `git-subtree`
+metadata.
 
 Rules:
 
@@ -210,12 +211,8 @@ typecheck`, `bun run lint`, and `bun run fmt:check`.
 
 ## Learning Effect, XState, React, and OpenTUI
 
-This repository uses Effect v4 (`effect@4.1.7`). Read the vendored sources,
-never `node_modules` (note: until the owner refreshes `repos/effect`,
-`repos/opentui`, and `repos/xstate`, those snapshots predate `effect@4.1.7`,
-`@opentui/*@0.9.12`, `xstate@6.0.0-beta.7`, and `@xstate/effect@1.0.0-beta.3`,
-so verify changed APIs against `opensrc` or the installed `.d.ts` files when
-they differ):
+This repository uses Effect v4. Read the vendored sources, never `node_modules`.
+Their pins are in the table at the top of this file:
 
 - Before writing any Effect code, read `repos/effect/LLMS.md` **completely** and
   follow the links in the file when required.
@@ -224,7 +221,7 @@ they differ):
   `repos/effect/packages/effect/src`.
 - For XState v6 and `@xstate/effect`, read
   `repos/xstate/packages/xstate-effect/README.md` and its `docs/` (especially
-  `atoms-and-react.md`, `effect-logic.md`, and `matching-states.md`). v6 alpha
+  `atoms-and-react.md`, `effect-logic.md`, and `matching-states.md`). v6 beta
   syntax differs from v5 - verify machine configs against the source, not memory.
 - For React/Effect UI wiring, consult the `t3code` and `executor` references
   above; do not hand-roll state that an atom or machine already owns.
