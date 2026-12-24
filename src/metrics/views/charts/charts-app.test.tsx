@@ -12,7 +12,7 @@ import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 import { appLayerOn } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import {
   frameShowing,
   inScope,
@@ -86,7 +86,7 @@ const polling = { client: ClientId.make(1), every: Duration.millis(500) }
 const appOf =
   (metricPolls: Array.NonEmptyReadonlyArray<ReadonlyArray<DevToolsSchema.Metric>>) =>
   (copies: Ref.Ref<ReadonlyArray<string>>): AppLayer =>
-    writablePolledMetrics(metricPolls, polling).pipe(Layer.provideMerge(appLayerOn(0, Terminal.layerRecording(copies))))
+    writablePolledMetrics(metricPolls, polling).pipe(Layer.provideMerge(appLayerOn(0, terminalRecordingLayer(copies))))
 
 const charting = appOf(polls)
 

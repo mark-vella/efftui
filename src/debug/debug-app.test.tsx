@@ -10,10 +10,10 @@ import * as Ref from "effect/Ref"
 import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import { DebuggeeState, FiberNotFound, InstrumentationFailed, RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
 import type { FiberId, Variable } from "@efftui/debugger/EffectDebugger.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import {
   frameShowing,
   letTimePass,
@@ -211,11 +211,7 @@ describe("the debug details region", () => {
   test("y on a wrapped value line copies the whole raw value, line breaks included", async () => {
     const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
 
-    const setup = await openPaused(
-      "context",
-      { width: 160, height: 40 },
-      appLayerOn(0, Terminal.layerRecording(copies)),
-    )
+    const setup = await openPaused("context", { width: 160, height: 40 }, appLayerOn(0, terminalRecordingLayer(copies)))
 
     await pressEach(setup, ["TAB", ...Array.makeBy(10, (): Key => "j")])
     await press(setup, "y")
@@ -233,7 +229,7 @@ describe("the debug details region", () => {
 })
 
 const remapped = appLayerWith(
-  AppConfig.layerTest({
+  appConfigTestLayer({
     server: { port: 0 },
     keybinds: { fiber_interrupt: "d", tree_toggle: "space", debug_pause_resume: "<leader>r" },
   }),
@@ -311,7 +307,7 @@ describe("the debug sections at narrow sizes", () => {
   })
 })
 
-const themed = (theme: BuiltInThemeId) => appLayerWith(AppConfig.layerTest({ theme, server: { port: 0 } }))
+const themed = (theme: BuiltInThemeId) => appLayerWith(appConfigTestLayer({ theme, server: { port: 0 } }))
 
 const illegibleText = (setup: TestRendererSetup) =>
   Array.filter(
@@ -423,7 +419,7 @@ describe("the debug notice over a long file name and pause reason", () => {
     "at $width x $height, paused on $pause, leaves out what does not fit whole and keeps the location in details",
     async ({ width, height, session, state, notice, location }) => {
       const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
-      const base = appLayerOn(0, Terminal.layerRecording(copies))
+      const base = appLayerOn(0, terminalRecordingLayer(copies))
       const setup = await startSession(attachableTo(session, { base, state }), { width, height })
 
       await attachArmed(setup)
@@ -505,7 +501,7 @@ describe("the Fibers details over a recapture while Fibers is hidden", () => {
       interruptFiber: () => Deferred.await(interrupted),
     }
 
-    const base = appLayerOn(0, Terminal.layerRecording(copies))
+    const base = appLayerOn(0, terminalRecordingLayer(copies))
     const setup = await startSession(attachableTo(session, { base }), { width: 160, height: 40 })
 
     await attachArmed(setup)

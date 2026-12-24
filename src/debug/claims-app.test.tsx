@@ -14,7 +14,7 @@ import { act } from "react"
 
 import { BunCrypto } from "@effect/platform-bun"
 import { appLayerOn, remoteAppLayerWith } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import {
   AttachmentGeneration,
@@ -26,6 +26,7 @@ import {
   LeaseGeneration,
   LeaseToken,
   PauseGeneration,
+  debugAuthorityWithoutDependenciesLayer,
 } from "@efftui/debugger/DebugAuthority.ts"
 import type { Consumer, DebuggerUpdate } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
@@ -100,7 +101,7 @@ const pausedCheckout = {
   ),
 }
 
-const remoteAuthority = DebugAuthority.layerWithoutDependencies.pipe(
+const remoteAuthority = debugAuthorityWithoutDependenciesLayer.pipe(
   Layer.provide([
     Layer.succeed(
       CurrentSession,
@@ -113,7 +114,7 @@ const remoteAuthority = DebugAuthority.layerWithoutDependencies.pipe(
 const remote = async (size: Size) => {
   const scope = Scope.makeUnsafe()
   const context = await inScope(scope, Layer.build(remoteOverSession({}, remoteAuthority)))
-  const app = remoteAppLayerWith(Layer.succeedContext(context), AppConfig.layerTest({}))
+  const app = remoteAppLayerWith(Layer.succeedContext(context), appConfigTestLayer({}))
   const { setup } = await mountSession(app, { ...size, scope })
 
   await frameShowing(setup, "? help")
@@ -601,7 +602,7 @@ describe("a lease under this TUI's label in a session that replaced the one it a
     test(`says not this TUI and offers no attach, ${size.width}x${size.height}`, async () => {
       const scope = Scope.makeUnsafe()
       const replaceable = await inScope(scope, replaceableSession(remoteAuthority))
-      const app = remoteAppLayerWith(Layer.succeedContext(replaceable.remote), AppConfig.layerTest({}))
+      const app = remoteAppLayerWith(Layer.succeedContext(replaceable.remote), appConfigTestLayer({}))
       const { setup } = await mountSession(app, { ...size, scope })
 
       try {

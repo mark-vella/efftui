@@ -10,7 +10,7 @@ import type * as Scope from "effect/Scope"
 import { act } from "react"
 
 import { appLayer } from "@efftui/app/runtime.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import {
   colorsOf,
   frameShowing,
@@ -51,7 +51,7 @@ const homeConfiguredFor = (theme: string): Promise<Home> =>
   temporaryDirectory({ ".config/efftui/config.json": `{ "theme": "${theme}" }` })
 
 const appIn = (home: Home) =>
-  appLayer(Terminal.layerRecording(Ref.makeUnsafe<ReadonlyArray<string>>([]))).pipe(
+  appLayer(terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([]))).pipe(
     Layer.provideMerge(
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({

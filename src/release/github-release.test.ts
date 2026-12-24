@@ -7,20 +7,20 @@ import * as Option from "effect/Option"
 
 import { Git } from "@efftui/release/git/Git.ts"
 import { AssetOutcome, GitHub } from "@efftui/release/github/GitHub.ts"
-import { FakeGitHub } from "@efftui/release/testing/fake-github.ts"
+import { FakeGitHub, fakeGitHubLayer } from "@efftui/release/testing/fake-github.ts"
 import { releaseServices } from "@efftui/release/testing/release-services.ts"
 import { stubCheckout } from "@efftui/release/testing/stub-binary.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { Release } from "./Release.ts"
+import { Release, releaseLayer } from "./Release.ts"
 import { StagedFileMissing, TagMismatch } from "./error.ts"
 import { targets } from "./targets.ts"
 
-const it = testEffect(Layer.mergeAll(releaseServices, FakeGitHub.layer))
+const it = testEffect(Layer.mergeAll(releaseServices, fakeGitHubLayer))
 
 const githubIn = (root: string, tag: string) =>
   Release.use((release) => release.github({ tag })).pipe(
-    Effect.provide(Release.layer(root).pipe(Layer.provide(Layer.mock(Git)({})))),
+    Effect.provide(releaseLayer(root).pipe(Layer.provide(Layer.mock(Git)({})))),
   )
 
 const assetNames = ["efftui-darwin-arm64.tar.gz", "efftui-linux-arm64.tar.gz", "efftui-linux-x64.tar.gz", "SHA256SUMS"]

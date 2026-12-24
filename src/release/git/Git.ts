@@ -189,45 +189,45 @@ export class Git extends Context.Service<
     }) => Effect.Effect<void, CommandFailed>
     readonly push: (input: { readonly branch: BranchName; readonly tag: TagName }) => Effect.Effect<void, CommandFailed>
   }
->()("efftui/release/git/Git") {
-  /**
-   * The repository at `directory`, with the user's git configuration. That configuration cannot change the output this
-   * service parses, nor which refs `push` sends or where they land on `origin`. The branch lands on the same branch and
-   * the tag on the same tag, and nothing else is sent. It can still change the URL `origin` resolves to. Of the `GIT_*`
-   * variables in the environment, only `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`,
-   * `GIT_COMMITTER_EMAIL` and `GIT_SSH_COMMAND` reach git.
-   */
-  static readonly layer = (directory: string) =>
-    Layer.effect(Git, make({ baseDir: directory, allowEnvironment: plainGitEnvironment }, Option.none()))
+>()("efftui/release/git/Git") {}
 
-  /**
-   * The repository at `directory`, isolated from the user's and system git configuration and from any repository
-   * enclosing `directory`, for tests.
-   */
-  static readonly layerIsolated = (directory: string) =>
-    Layer.effect(
-      Git,
-      Effect.gen(function* () {
-        const path = yield* Path.Path
+/**
+ * The repository at `directory`, with the user's git configuration. That configuration cannot change the output this
+ * service parses, nor which refs `push` sends or where they land on `origin`. The branch lands on the same branch and
+ * the tag on the same tag, and nothing else is sent. It can still change the URL `origin` resolves to. Of the `GIT_*`
+ * variables in the environment, only `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`,
+ * `GIT_COMMITTER_EMAIL` and `GIT_SSH_COMMAND` reach git.
+ */
+export const gitLayer = (directory: string) =>
+  Layer.effect(Git, make({ baseDir: directory, allowEnvironment: plainGitEnvironment }, Option.none()))
 
-        const executables = yield* Config.String("PATH").pipe(
-          Effect.mapError((cause) => CommandFailed.make({ operation: "open", cause })),
-        )
+/**
+ * The repository at `directory`, isolated from the user's and system git configuration and from any repository
+ * enclosing `directory`, for tests.
+ */
+export const gitIsolatedLayer = (directory: string) =>
+  Layer.effect(
+    Git,
+    Effect.gen(function* () {
+      const path = yield* Path.Path
 
-        return yield* make(
-          {
-            baseDir: directory,
-            config: isolatedConfig,
-            allowEnvironment: ["GIT_CONFIG_NOSYSTEM", "GIT_CEILING_DIRECTORIES"],
-          },
-          Option.some({
-            PATH: executables,
-            HOME: directory,
-            XDG_CONFIG_HOME: directory,
-            GIT_CONFIG_NOSYSTEM: "1",
-            GIT_CEILING_DIRECTORIES: path.dirname(path.resolve(directory)),
-          }),
-        )
-      }),
-    )
-}
+      const executables = yield* Config.String("PATH").pipe(
+        Effect.mapError((cause) => CommandFailed.make({ operation: "open", cause })),
+      )
+
+      return yield* make(
+        {
+          baseDir: directory,
+          config: isolatedConfig,
+          allowEnvironment: ["GIT_CONFIG_NOSYSTEM", "GIT_CEILING_DIRECTORIES"],
+        },
+        Option.some({
+          PATH: executables,
+          HOME: directory,
+          XDG_CONFIG_HOME: directory,
+          GIT_CONFIG_NOSYSTEM: "1",
+          GIT_CEILING_DIRECTORIES: path.dirname(path.resolve(directory)),
+        }),
+      )
+    }),
+  )

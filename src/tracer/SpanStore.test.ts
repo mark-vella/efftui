@@ -12,11 +12,11 @@ import * as TestClock from "effect/testing/TestClock"
 import { Telemetry } from "@efftui/devtools/domain.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { SpanStore, throttledTrees } from "./SpanStore.ts"
+import { SpanStore, throttledTrees, spanStoreLayer } from "./SpanStore.ts"
 import * as SpanTree from "./SpanTree.ts"
 import { fixtureClient, someParent, span, spanEvent, spanJson, reported, startedAt } from "./fixtures.ts"
 
-const it = testEffect(SpanStore.layer)
+const it = testEffect(spanStoreLayer)
 
 const roots = (count: number) =>
   Array.makeBy(count, (index) => span({ spanId: `span-${index + 1}`, name: `span-${index + 1}` }))

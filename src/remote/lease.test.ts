@@ -18,11 +18,16 @@ import * as HttpClientError from "effect/http/HttpClientError"
 import type * as HttpClientResponse from "effect/http/HttpClientResponse"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
 import { ForeignClaim, foreignClaims, sessionMachine } from "@efftui/debug/session.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
-import { DebugAuthority, TuiReconnectGrace, TuiInitialBindingTimeout } from "@efftui/debugger/DebugAuthority.ts"
+import {
+  DebugAuthority,
+  TuiReconnectGrace,
+  TuiInitialBindingTimeout,
+  debugAuthorityWithoutDependenciesLayer,
+} from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
 import { DebuggerChange, DebuggerState, DetachReason } from "@efftui/debugger/domain.ts"
 import { ConsumerHeader, LeaseHeader } from "@efftui/server/DebuggerApi.ts"
@@ -40,7 +45,7 @@ const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const running = { ...checkoutSession, state: Stream.make(DebuggeeState.Running()).pipe(Stream.concat(Stream.never)) }
 
-const authority = DebugAuthority.layerWithoutDependencies.pipe(
+const authority = debugAuthorityWithoutDependenciesLayer.pipe(
   Layer.provide([
     BunCrypto.layer,
     Layer.succeed(CurrentSession, CurrentSession.of({ attach: () => Effect.succeed(running), detach: Effect.void })),
@@ -184,7 +189,7 @@ it.live("a connection lost for longer than the grace ends the TUI's lease and de
 const attachedThroughTui = Effect.fnUntraced(function* (remote: Context.Context<DebugControl | DebugAuthority>) {
   const actor = yield* createEffectActor(sessionMachine).pipe(
     Effect.provide(remote),
-    Effect.provide(CommandRequests.layer),
+    Effect.provide(commandRequestsLayer),
   )
 
   yield* send(actor, { type: "ATTACH.EDIT", draft: checkoutUrl.href })

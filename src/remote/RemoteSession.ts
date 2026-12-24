@@ -302,430 +302,430 @@ export class RemoteSession extends Context.Service<
       }) => Effect.Effect<void>
     }
   }
->()("efftui/remote/RemoteSession") {
-  static readonly layer = (
-    endpoint: RemoteEndpoint,
-    relocate: Relocate = Effect.succeedNone,
-    access: RemoteAccess = () => Option.none(),
-  ) =>
-    Layer.effect(
-      RemoteSession,
-      Effect.gen(function* () {
-        const timings = yield* RemoteTimings
-        const http = yield* HttpClient.HttpClient
-        const current = yield* Ref.make({ endpoint, snapshot: Option.none<SessionInfo>() })
+>()("efftui/remote/RemoteSession") {}
 
-        const authorized = HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
-          Ref.get(current).pipe(
-            Effect.flatMap(({ endpoint: { password } }) =>
-              next(HttpClientRequest.basicAuth(request, Username, Redacted.value(password))),
-            ),
+export const remoteSessionLayer = (
+  endpoint: RemoteEndpoint,
+  relocate: Relocate = Effect.succeedNone,
+  access: RemoteAccess = () => Option.none(),
+) =>
+  Layer.effect(
+    RemoteSession,
+    Effect.gen(function* () {
+      const timings = yield* RemoteTimings
+      const http = yield* HttpClient.HttpClient
+      const current = yield* Ref.make({ endpoint, snapshot: Option.none<SessionInfo>() })
+
+      const authorized = HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
+        Ref.get(current).pipe(
+          Effect.flatMap(({ endpoint: { password } }) =>
+            next(HttpClientRequest.basicAuth(request, Username, Redacted.value(password))),
           ),
+        ),
+      )
+
+      const located = HttpClient.mapRequestEffect(
+        http,
+        Effect.fnUntraced(function* (request) {
+          const {
+            endpoint: { apiUrl },
+            snapshot,
+          } = yield* Ref.get(current)
+
+          const read =
+            request.method === "GET" ||
+            request.method === "HEAD" ||
+            (request.method === "POST" && request.url === "/api/metrics/refresh")
+
+          if (!read) {
+            const refusal = Option.match(snapshot, {
+              onNone: () => Option.some<SessionRequestFailed["reason"]>("Unavailable"),
+              onSome: access,
+            })
+
+            if (Option.isSome(refusal)) {
+              return yield* SessionRequestFailed.make({
+                operation: `${request.method} ${request.url}`,
+                reason: refusal.value,
+              })
+            }
+          }
+
+          return HttpClientRequest.prependUrl(request, apiUrl)
+        }),
+      )
+
+      const clientWith = <R>(
+        transform: (
+          client: typeof located,
+        ) => HttpClient.HttpClient.With<HttpClientError.HttpClientError | SessionRequestFailed, R>,
+      ) => HttpApiClient.makeWith(Api, { httpClient: transform(located) }).pipe(Effect.provide(authorized))
+
+      const client = yield* clientWith((plain) => plain)
+
+      const connection = yield* SubscriptionRef.make<RemoteConnection>(RemoteConnection.Connecting())
+      const ingest = yield* SubscriptionRef.make<ServerStatus>(ServerStatus.Stopped())
+      const clients = yield* SubscriptionRef.make<ClientsView>({ clients: [], active: Option.none() })
+      const polled = yield* SubscriptionRef.make(initialPolled)
+      const interval = yield* SubscriptionRef.make(Duration.zero)
+      const debuggerUpdates = yield* SubscriptionRef.make(initialDebugger)
+      const tree = yield* SubscriptionRef.make(SpanTree.empty)
+      const lease = yield* SubscriptionRef.make(Option.none<LeaseToken>())
+
+      const instance = yield* Ref.make(Option.none<InstanceId>())
+      const held = yield* Ref.make(Option.none<HeldTree>())
+      const syncRequests = yield* Queue.sliding<InstanceId>(1)
+      const ready = yield* Deferred.make<void>()
+      const failed = yield* Deferred.make<never, RemoteSessionIncompatible>()
+      const incompatible = Deferred.await(failed)
+
+      const rejectIncompatible = Effect.gen(function* () {
+        const location = yield* Ref.get(current)
+
+        const info = yield* client.session.info().pipe(
+          Effect.catchTag("SessionNotReady", (notReady) => Effect.succeed(notReady.info)),
+          requested("session.info", timings.connect),
+          Effect.option,
         )
 
-        const located = HttpClient.mapRequestEffect(
-          http,
-          Effect.fnUntraced(function* (request) {
-            const {
-              endpoint: { apiUrl },
-              snapshot,
-            } = yield* Ref.get(current)
+        const sessionVersion = Option.match(
+          Option.orElse(info, () => location.snapshot),
+          {
+            onNone: () => "unknown",
+            onSome: ({ version }) => version,
+          },
+        )
 
-            const read =
-              request.method === "GET" ||
-              request.method === "HEAD" ||
-              (request.method === "POST" && request.url === "/api/metrics/refresh")
-
-            if (!read) {
-              const refusal = Option.match(snapshot, {
-                onNone: () => Option.some<SessionRequestFailed["reason"]>("Unavailable"),
-                onSome: access,
-              })
-
-              if (Option.isSome(refusal)) {
-                return yield* SessionRequestFailed.make({
-                  operation: `${request.method} ${request.url}`,
-                  reason: refusal.value,
-                })
-              }
-            }
-
-            return HttpClientRequest.prependUrl(request, apiUrl)
+        yield* Deferred.fail(
+          failed,
+          RemoteSessionIncompatible.make({
+            apiUrl: location.endpoint.apiUrl,
+            sessionVersion,
+            clientVersion: packageJson.version,
           }),
         )
 
-        const clientWith = <R>(
-          transform: (
-            client: typeof located,
-          ) => HttpClient.HttpClient.With<HttpClientError.HttpClientError | SessionRequestFailed, R>,
-        ) => HttpApiClient.makeWith(Api, { httpClient: transform(located) }).pipe(Effect.provide(authorized))
+        return yield* Effect.never
+      }).pipe(Effect.withSpan("Remote.rejectIncompatible"))
 
-        const client = yield* clientWith((plain) => plain)
+      const syncing = yield* Semaphore.make(1)
+      const projecting = yield* Semaphore.make(1)
+      const zero = ProjectionRevision.make(0)
 
-        const connection = yield* SubscriptionRef.make<RemoteConnection>(RemoteConnection.Connecting())
-        const ingest = yield* SubscriptionRef.make<ServerStatus>(ServerStatus.Stopped())
-        const clients = yield* SubscriptionRef.make<ClientsView>({ clients: [], active: Option.none() })
-        const polled = yield* SubscriptionRef.make(initialPolled)
-        const interval = yield* SubscriptionRef.make(Duration.zero)
-        const debuggerUpdates = yield* SubscriptionRef.make(initialDebugger)
-        const tree = yield* SubscriptionRef.make(SpanTree.empty)
-        const lease = yield* SubscriptionRef.make(Option.none<LeaseToken>())
+      const observedIngest = yield* SubscriptionRef.make<Projection<ServerStatus>>({
+        revision: zero,
+        value: ServerStatus.Stopped(),
+      })
 
-        const instance = yield* Ref.make(Option.none<InstanceId>())
-        const held = yield* Ref.make(Option.none<HeldTree>())
-        const syncRequests = yield* Queue.sliding<InstanceId>(1)
-        const ready = yield* Deferred.make<void>()
-        const failed = yield* Deferred.make<never, RemoteSessionIncompatible>()
-        const incompatible = Deferred.await(failed)
+      const observedClients = yield* SubscriptionRef.make<Projection<ClientsView>>({
+        revision: zero,
+        value: { clients: [], active: Option.none() },
+      })
 
-        const rejectIncompatible = Effect.gen(function* () {
-          const location = yield* Ref.get(current)
+      const observedPoller = yield* SubscriptionRef.make({
+        revision: zero,
+        value: { polled: initialPolled, interval: Duration.zero },
+      })
 
-          const info = yield* client.session.info().pipe(
-            Effect.catchTag("SessionNotReady", (notReady) => Effect.succeed(notReady.info)),
-            requested("session.info", timings.connect),
-            Effect.option,
-          )
+      const observedDebugger = yield* SubscriptionRef.make({ revision: zero, value: initialDebugger })
+      const watermarks = yield* Ref.make({ ingest: -1, clients: -1, poller: -1, debugger: -1 })
 
-          const sessionVersion = Option.match(
-            Option.orElse(info, () => location.snapshot),
-            {
-              onNone: () => "unknown",
-              onSome: ({ version }) => version,
-            },
-          )
+      const accept = Effect.fnUntraced(function* (
+        projection: "ingest" | "clients" | "poller" | "debugger",
+        revision: ProjectionRevision,
+      ) {
+        return yield* Ref.modify(watermarks, (latest) =>
+          revision > latest[projection]
+            ? ([true, { ...latest, [projection]: revision }] as const)
+            : ([false, latest] as const),
+        )
+      })
 
-          yield* Deferred.fail(
-            failed,
-            RemoteSessionIncompatible.make({
-              apiUrl: location.endpoint.apiUrl,
-              sessionVersion,
-              clientVersion: packageJson.version,
-            }),
-          )
+      const syncSpans = Effect.fnUntraced(function* (from: InstanceId) {
+        if (!Option.contains(yield* Ref.get(instance), from)) {
+          return
+        }
 
-          return yield* Effect.never
-        }).pipe(Effect.withSpan("Remote.rejectIncompatible"))
+        const kept = yield* Ref.get(held)
 
-        const syncing = yield* Semaphore.make(1)
-        const projecting = yield* Semaphore.make(1)
-        const zero = ProjectionRevision.make(0)
-
-        const observedIngest = yield* SubscriptionRef.make<Projection<ServerStatus>>({
-          revision: zero,
-          value: ServerStatus.Stopped(),
-        })
-
-        const observedClients = yield* SubscriptionRef.make<Projection<ClientsView>>({
-          revision: zero,
-          value: { clients: [], active: Option.none() },
-        })
-
-        const observedPoller = yield* SubscriptionRef.make({
-          revision: zero,
-          value: { polled: initialPolled, interval: Duration.zero },
-        })
-
-        const observedDebugger = yield* SubscriptionRef.make({ revision: zero, value: initialDebugger })
-        const watermarks = yield* Ref.make({ ingest: -1, clients: -1, poller: -1, debugger: -1 })
-
-        const accept = Effect.fnUntraced(function* (
-          projection: "ingest" | "clients" | "poller" | "debugger",
-          revision: ProjectionRevision,
-        ) {
-          return yield* Ref.modify(watermarks, (latest) =>
-            revision > latest[projection]
-              ? ([true, { ...latest, [projection]: revision }] as const)
-              : ([false, latest] as const),
-          )
-        })
-
-        const syncSpans = Effect.fnUntraced(function* (from: InstanceId) {
-          if (!Option.contains(yield* Ref.get(instance), from)) {
-            return
-          }
-
-          const kept = yield* Ref.get(held)
-
-          const since = Option.flatMap(kept, (heldTree) =>
-            heldTree.instance === from ? Option.some(heldTree.version) : Option.none(),
-          )
-
-          const sync = yield* client.spans
-            .tree({ query: Option.match(since, { onNone: () => ({}), onSome: (version) => ({ since: version }) }) })
-            .pipe(
-              Effect.catchIf(Schema.isSchemaError, () => rejectIncompatible),
-              requested("SpanStore.sync", timings.request),
-            )
-
-          if (!Option.contains(yield* Ref.get(instance), from)) {
-            return
-          }
-
-          yield* SubscriptionRef.update(tree, (currentTree) => applied(currentTree, sync))
-          yield* Ref.set(held, Option.some({ instance: from, version: sync.version }))
-          yield* Deferred.succeed(ready, undefined)
-        }, Semaphore.withPermit(syncing))
-
-        yield* Queue.take(syncRequests).pipe(
-          Effect.flatMap((from) =>
-            syncSpans(from).pipe(
-              Effect.tapError((error) =>
-                Effect.logWarning("Could not refresh the session span tree; retrying automatically", error),
-              ),
-              Effect.retry(Schedule.min([Schedule.exponential("100 millis"), Schedule.spaced(timings.reconnect)])),
-            ),
-          ),
-          Effect.forever,
-          Effect.forkScoped,
+        const since = Option.flatMap(kept, (heldTree) =>
+          heldTree.instance === from ? Option.some(heldTree.version) : Option.none(),
         )
 
-        const requestSync = (from: InstanceId) => Queue.offer(syncRequests, from)
-
-        const applyPoller = Effect.fnUntraced(function* ({ revision, polling, metrics }: PollerProjection) {
-          const newer = yield* accept("poller", revision)
-
-          if (!newer) {
-            return
-          }
-
-          const next = { status: metrics.status, frame: metrics.frame }
-          const every = Duration.millis(polling.intervalMillis)
-
-          yield* setIfChanged(interval, every)
-          yield* setIfChanged(polled, next)
-          yield* SubscriptionRef.set(observedPoller, { revision, value: { polled: next, interval: every } })
-        })
-
-        const applyClients = Effect.fnUntraced(function* (projection: ClientsProjection) {
-          const newer = yield* accept("clients", projection.revision)
-
-          if (!newer) {
-            return
-          }
-
-          const value = clientsViewOf(projection.clients)
-
-          yield* setIfChanged(clients, value)
-          yield* SubscriptionRef.set(observedClients, { revision: projection.revision, value })
-        })
-
-        const applyIngest = Effect.fnUntraced(function* (projection: IngestProjection) {
-          const newer = yield* accept("ingest", projection.revision)
-
-          if (!newer) {
-            return
-          }
-
-          const value = serverStatusOf(projection.ingestStatus)
-
-          yield* setIfChanged(ingest, value)
-          yield* SubscriptionRef.set(observedIngest, { revision: projection.revision, value })
-        })
-
-        const applyDebugger = Effect.fnUntraced(function* (revision: ProjectionRevision, value: DebuggerUpdate) {
-          const newer = yield* accept("debugger", revision)
-
-          if (!newer) {
-            return
-          }
-
-          yield* setIfChanged(debuggerUpdates, value)
-          yield* SubscriptionRef.set(observedDebugger, { revision, value })
-        })
-
-        const acknowledged =
-          <A>(apply: (value: A) => Effect.Effect<void>) =>
-          (written: { readonly instanceId: InstanceId; readonly projection: A }) =>
-            Ref.get(instance).pipe(
-              Effect.flatMap((currentInstance) =>
-                Option.contains(currentInstance, written.instanceId) ? apply(written.projection) : Effect.void,
-              ),
-              Effect.uninterruptible,
-              Semaphore.withPermit(projecting),
-            )
-
-        const pollingWritten = acknowledged(applyPoller)
-        const resetWritten = pollingWritten
-        const activeWritten = acknowledged(applyClients)
-        const ingestWritten = acknowledged(applyIngest)
-
-        const snapshotted = Effect.fnUntraced(function* (
-          event: Extract<SessionEvent, { readonly type: "session.snapshot" }>,
-        ) {
-          const refused = access(event.info)
-          const previous = yield* Ref.get(instance)
-
-          if (!Option.contains(previous, event.instanceId)) {
-            yield* Ref.set(watermarks, { ingest: -1, clients: -1, poller: -1, debugger: -1 })
-            yield* Ref.set(instance, Option.some(event.instanceId))
-          }
-
-          yield* Ref.update(current, (location) => ({ ...location, snapshot: Option.some(event.info) }))
-          yield* applyIngest({ revision: event.revisions.ingest, ingestStatus: event.info.ingestStatus })
-          yield* applyClients({ revision: event.revisions.clients, clients: event.clients })
-          yield* applyPoller({ revision: event.revisions.poller, polling: event.polling, metrics: event.metrics })
-          yield* applyDebugger(event.revisions.debugger, {
-            status: event.debugger,
-            change: DebuggerChange.cases.Started.make({}),
-          })
-          yield* SubscriptionRef.set(
-            connection,
-            RemoteConnection.Connected({
-              instanceId: event.instanceId,
-              version: event.info.version,
-              ...Option.match(refused, { onNone: () => ({}), onSome: (readOnly) => ({ readOnly }) }),
-            }),
+        const sync = yield* client.spans
+          .tree({ query: Option.match(since, { onNone: () => ({}), onSome: (version) => ({ since: version }) }) })
+          .pipe(
+            Effect.catchIf(Schema.isSchemaError, () => rejectIncompatible),
+            requested("SpanStore.sync", timings.request),
           )
-          yield* requestSync(event.instanceId)
-        })
 
-        const received = (event: SessionEvent): Effect.Effect<void> =>
-          (event.type === "session.snapshot"
-            ? snapshotted(event)
-            : Ref.get(instance).pipe(
-                Effect.flatMap((currentInstance) =>
-                  !Option.contains(currentInstance, event.instanceId)
-                    ? Effect.void
-                    : SessionEvent.match(event, {
-                        "session.snapshot": () => Effect.void,
-                        "clients.updated": applyClients,
-                        "metrics.frame": applyPoller,
-                        "metrics.stalled": () => Effect.void,
-                        "polling.updated": applyPoller,
-                        "debugger.updated": (updated) =>
-                          applyDebugger(updated.revision, { status: updated.debugger, change: updated.change }),
-                        "spans.changed": ({ instanceId }) => requestSync(instanceId),
-                        "ingest.status": applyIngest,
-                        heartbeat: () => Effect.void,
-                        "resync.required": () => Effect.void,
-                      }),
-                ),
-              )
-          ).pipe(Effect.uninterruptible, Semaphore.withPermit(projecting))
+        if (!Option.contains(yield* Ref.get(instance), from)) {
+          return
+        }
 
-        const followed = Effect.gen(function* () {
-          const token = yield* SubscriptionRef.get(lease)
-          const ending = yield* Ref.make<Disconnect>(Disconnect.Ended())
+        yield* SubscriptionRef.update(tree, (currentTree) => applied(currentTree, sync))
+        yield* Ref.set(held, Option.some({ instance: from, version: sync.version }))
+        yield* Deferred.succeed(ready, undefined)
+      }, Semaphore.withPermit(syncing))
 
-          const streamClient = yield* clientWith((plain) =>
-            HttpClient.withScope(
-              Option.match(token, {
-                onNone: () => plain,
-                onSome: (leaseToken) =>
-                  HttpClient.mapRequest(plain, HttpClientRequest.setHeader(LeaseHeader, leaseToken)),
-              }),
+      yield* Queue.take(syncRequests).pipe(
+        Effect.flatMap((from) =>
+          syncSpans(from).pipe(
+            Effect.tapError((error) =>
+              Effect.logWarning("Could not refresh the session span tree; retrying automatically", error),
             ),
+            Effect.retry(Schedule.min([Schedule.exponential("100 millis"), Schedule.spaced(timings.reconnect)])),
+          ),
+        ),
+        Effect.forever,
+        Effect.forkScoped,
+      )
+
+      const requestSync = (from: InstanceId) => Queue.offer(syncRequests, from)
+
+      const applyPoller = Effect.fnUntraced(function* ({ revision, polling, metrics }: PollerProjection) {
+        const newer = yield* accept("poller", revision)
+
+        if (!newer) {
+          return
+        }
+
+        const next = { status: metrics.status, frame: metrics.frame }
+        const every = Duration.millis(polling.intervalMillis)
+
+        yield* setIfChanged(interval, every)
+        yield* setIfChanged(polled, next)
+        yield* SubscriptionRef.set(observedPoller, { revision, value: { polled: next, interval: every } })
+      })
+
+      const applyClients = Effect.fnUntraced(function* (projection: ClientsProjection) {
+        const newer = yield* accept("clients", projection.revision)
+
+        if (!newer) {
+          return
+        }
+
+        const value = clientsViewOf(projection.clients)
+
+        yield* setIfChanged(clients, value)
+        yield* SubscriptionRef.set(observedClients, { revision: projection.revision, value })
+      })
+
+      const applyIngest = Effect.fnUntraced(function* (projection: IngestProjection) {
+        const newer = yield* accept("ingest", projection.revision)
+
+        if (!newer) {
+          return
+        }
+
+        const value = serverStatusOf(projection.ingestStatus)
+
+        yield* setIfChanged(ingest, value)
+        yield* SubscriptionRef.set(observedIngest, { revision: projection.revision, value })
+      })
+
+      const applyDebugger = Effect.fnUntraced(function* (revision: ProjectionRevision, value: DebuggerUpdate) {
+        const newer = yield* accept("debugger", revision)
+
+        if (!newer) {
+          return
+        }
+
+        yield* setIfChanged(debuggerUpdates, value)
+        yield* SubscriptionRef.set(observedDebugger, { revision, value })
+      })
+
+      const acknowledged =
+        <A>(apply: (value: A) => Effect.Effect<void>) =>
+        (written: { readonly instanceId: InstanceId; readonly projection: A }) =>
+          Ref.get(instance).pipe(
+            Effect.flatMap((currentInstance) =>
+              Option.contains(currentInstance, written.instanceId) ? apply(written.projection) : Effect.void,
+            ),
+            Effect.uninterruptible,
+            Semaphore.withPermit(projecting),
           )
 
-          const events = yield* streamClient.events
-            .subscribe({ headers: { [ConsumerHeader]: tuiConsumer }, query: { metrics: "complete" } })
-            .pipe(
-              Effect.mapError((error) =>
-                Schema.isSchemaError(error) ? error : Disconnect.Failed({ message: firstMessage(Cause.fail(error)) }),
+      const pollingWritten = acknowledged(applyPoller)
+      const resetWritten = pollingWritten
+      const activeWritten = acknowledged(applyClients)
+      const ingestWritten = acknowledged(applyIngest)
+
+      const snapshotted = Effect.fnUntraced(function* (
+        event: Extract<SessionEvent, { readonly type: "session.snapshot" }>,
+      ) {
+        const refused = access(event.info)
+        const previous = yield* Ref.get(instance)
+
+        if (!Option.contains(previous, event.instanceId)) {
+          yield* Ref.set(watermarks, { ingest: -1, clients: -1, poller: -1, debugger: -1 })
+          yield* Ref.set(instance, Option.some(event.instanceId))
+        }
+
+        yield* Ref.update(current, (location) => ({ ...location, snapshot: Option.some(event.info) }))
+        yield* applyIngest({ revision: event.revisions.ingest, ingestStatus: event.info.ingestStatus })
+        yield* applyClients({ revision: event.revisions.clients, clients: event.clients })
+        yield* applyPoller({ revision: event.revisions.poller, polling: event.polling, metrics: event.metrics })
+        yield* applyDebugger(event.revisions.debugger, {
+          status: event.debugger,
+          change: DebuggerChange.cases.Started.make({}),
+        })
+        yield* SubscriptionRef.set(
+          connection,
+          RemoteConnection.Connected({
+            instanceId: event.instanceId,
+            version: event.info.version,
+            ...Option.match(refused, { onNone: () => ({}), onSome: (readOnly) => ({ readOnly }) }),
+          }),
+        )
+        yield* requestSync(event.instanceId)
+      })
+
+      const received = (event: SessionEvent): Effect.Effect<void> =>
+        (event.type === "session.snapshot"
+          ? snapshotted(event)
+          : Ref.get(instance).pipe(
+              Effect.flatMap((currentInstance) =>
+                !Option.contains(currentInstance, event.instanceId)
+                  ? Effect.void
+                  : SessionEvent.match(event, {
+                      "session.snapshot": () => Effect.void,
+                      "clients.updated": applyClients,
+                      "metrics.frame": applyPoller,
+                      "metrics.stalled": () => Effect.void,
+                      "polling.updated": applyPoller,
+                      "debugger.updated": (updated) =>
+                        applyDebugger(updated.revision, { status: updated.debugger, change: updated.change }),
+                      "spans.changed": ({ instanceId }) => requestSync(instanceId),
+                      "ingest.status": applyIngest,
+                      heartbeat: () => Effect.void,
+                      "resync.required": () => Effect.void,
+                    }),
               ),
-              Effect.timeoutOrElse({
-                duration: timings.connect,
-                orElse: () => Effect.fail(Disconnect.ConnectTimedOut()),
-              }),
             )
+        ).pipe(Effect.uninterruptible, Semaphore.withPermit(projecting))
 
-          const leaseChanged = SubscriptionRef.changes(lease).pipe(
-            Stream.filter((next) => !Equal.equals(next, token)),
-            Stream.runHead,
-            Effect.as(Option.none<Disconnect>()),
-          )
+      const followed = Effect.gen(function* () {
+        const token = yield* SubscriptionRef.get(lease)
+        const ending = yield* Ref.make<Disconnect>(Disconnect.Ended())
 
-          const followedEvents = events.pipe(
-            Stream.mapError((error) =>
+        const streamClient = yield* clientWith((plain) =>
+          HttpClient.withScope(
+            Option.match(token, {
+              onNone: () => plain,
+              onSome: (leaseToken) =>
+                HttpClient.mapRequest(plain, HttpClientRequest.setHeader(LeaseHeader, leaseToken)),
+            }),
+          ),
+        )
+
+        const events = yield* streamClient.events
+          .subscribe({ headers: { [ConsumerHeader]: tuiConsumer }, query: { metrics: "complete" } })
+          .pipe(
+            Effect.mapError((error) =>
               Schema.isSchemaError(error) ? error : Disconnect.Failed({ message: firstMessage(Cause.fail(error)) }),
             ),
-            Stream.timeoutOrElse({ duration: timings.stall, orElse: () => Stream.fail(Disconnect.Stalled()) }),
-            Stream.runForEach((event) =>
-              received(event).pipe(
-                Effect.andThen(
-                  event.type === "resync.required" ? Ref.set(ending, Disconnect.ResyncRequired()) : Effect.void,
-                ),
-              ),
-            ),
-            Effect.andThen(Ref.get(ending)),
-            Effect.asSome,
+            Effect.timeoutOrElse({
+              duration: timings.connect,
+              orElse: () => Effect.fail(Disconnect.ConnectTimedOut()),
+            }),
           )
 
-          return yield* Effect.raceFirst(followedEvents, leaseChanged)
+        const leaseChanged = SubscriptionRef.changes(lease).pipe(
+          Stream.filter((next) => !Equal.equals(next, token)),
+          Stream.runHead,
+          Effect.as(Option.none<Disconnect>()),
+        )
+
+        const followedEvents = events.pipe(
+          Stream.mapError((error) =>
+            Schema.isSchemaError(error) ? error : Disconnect.Failed({ message: firstMessage(Cause.fail(error)) }),
+          ),
+          Stream.timeoutOrElse({ duration: timings.stall, orElse: () => Stream.fail(Disconnect.Stalled()) }),
+          Stream.runForEach((event) =>
+            received(event).pipe(
+              Effect.andThen(
+                event.type === "resync.required" ? Ref.set(ending, Disconnect.ResyncRequired()) : Effect.void,
+              ),
+            ),
+          ),
+          Effect.andThen(Ref.get(ending)),
+          Effect.asSome,
+        )
+
+        return yield* Effect.raceFirst(followedEvents, leaseChanged)
+      }).pipe(
+        Effect.scoped,
+        Effect.catchIf(Schema.isSchemaError, () => rejectIncompatible),
+        Effect.catch((error) => Effect.succeedSome(error)),
+        Effect.catchDefect((defect) =>
+          Effect.succeedSome(Disconnect.Failed({ message: firstMessage(Cause.die(defect)) })),
+        ),
+      )
+
+      const reconnecting = (reason: Disconnect) =>
+        SubscriptionRef.modify(connection, (previous) => {
+          const attempt = RemoteConnection.$is("Reconnecting")(previous) ? previous.attempt + 1 : 1
+          const next = RemoteConnection.Reconnecting({ reason, attempt })
+
+          return [next, next]
         }).pipe(
-          Effect.scoped,
-          Effect.catchIf(Schema.isSchemaError, () => rejectIncompatible),
-          Effect.catch((error) => Effect.succeedSome(error)),
-          Effect.catchDefect((defect) =>
-            Effect.succeedSome(Disconnect.Failed({ message: firstMessage(Cause.die(defect)) })),
+          Effect.tap(() =>
+            Effect.logWarning("Session updates interrupted; reconnecting automatically").pipe(
+              Effect.annotateLogs({ reason: describeDisconnect(reason) }),
+            ),
+          ),
+          Effect.andThen(Effect.sleep(Disconnect.$is("ResyncRequired")(reason) ? Duration.zero : timings.reconnect)),
+          Effect.andThen(relocate),
+          Effect.flatMap(
+            Option.match({
+              onNone: () => Effect.void,
+              onSome: (moved) =>
+                Ref.update(current, (location) =>
+                  Equal.equals(location.endpoint, moved) ? location : { endpoint: moved, snapshot: Option.none() },
+                ),
+            }),
           ),
         )
 
-        const reconnecting = (reason: Disconnect) =>
-          SubscriptionRef.modify(connection, (previous) => {
-            const attempt = RemoteConnection.$is("Reconnecting")(previous) ? previous.attempt + 1 : 1
-            const next = RemoteConnection.Reconnecting({ reason, attempt })
+      yield* followed.pipe(
+        Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: reconnecting })),
+        Effect.forever,
+        Effect.forkScoped,
+      )
 
-            return [next, next]
-          }).pipe(
-            Effect.tap(() =>
-              Effect.logWarning("Session updates interrupted; reconnecting automatically").pipe(
-                Effect.annotateLogs({ reason: describeDisconnect(reason) }),
-              ),
-            ),
-            Effect.andThen(Effect.sleep(Disconnect.$is("ResyncRequired")(reason) ? Duration.zero : timings.reconnect)),
-            Effect.andThen(relocate),
-            Effect.flatMap(
-              Option.match({
-                onNone: () => Effect.void,
-                onSome: (moved) =>
-                  Ref.update(current, (location) =>
-                    Equal.equals(location.endpoint, moved) ? location : { endpoint: moved, snapshot: Option.none() },
-                  ),
-              }),
-            ),
-          )
+      const readyWithin = Duration.sum(timings.connect, timings.request)
 
-        yield* followed.pipe(
-          Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: reconnecting })),
-          Effect.forever,
-          Effect.forkScoped,
-        )
+      yield* Deferred.await(ready).pipe(
+        Effect.raceFirst(incompatible),
+        Effect.timeoutOrElse({
+          duration: readyWithin,
+          orElse: () => Effect.fail(RemoteSessionUnavailable.make({ apiUrl: endpoint.apiUrl, timeout: readyWithin })),
+        }),
+      )
 
-        const readyWithin = Duration.sum(timings.connect, timings.request)
-
-        yield* Deferred.await(ready).pipe(
-          Effect.raceFirst(incompatible),
-          Effect.timeoutOrElse({
-            duration: readyWithin,
-            orElse: () => Effect.fail(RemoteSessionUnavailable.make({ apiUrl: endpoint.apiUrl, timeout: readyWithin })),
-          }),
-        )
-
-        return RemoteSession.of({
-          client,
-          timings,
-          connection,
-          ingest,
-          clients,
-          polled,
-          interval,
-          debugger: debuggerUpdates,
-          tree,
-          lease,
-          incompatible,
-          observations: {
-            ingest: SubscriptionRef.changes(observedIngest),
-            clients: SubscriptionRef.changes(observedClients),
-            poller: SubscriptionRef.changes(observedPoller),
-            debugger: SubscriptionRef.changes(observedDebugger),
-          },
-          written: { polling: pollingWritten, reset: resetWritten, active: activeWritten, ingest: ingestWritten },
-          syncSpans: Ref.get(instance).pipe(
-            Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: syncSpans })),
-          ),
-        })
-      }),
-    )
-}
+      return RemoteSession.of({
+        client,
+        timings,
+        connection,
+        ingest,
+        clients,
+        polled,
+        interval,
+        debugger: debuggerUpdates,
+        tree,
+        lease,
+        incompatible,
+        observations: {
+          ingest: SubscriptionRef.changes(observedIngest),
+          clients: SubscriptionRef.changes(observedClients),
+          poller: SubscriptionRef.changes(observedPoller),
+          debugger: SubscriptionRef.changes(observedDebugger),
+        },
+        written: { polling: pollingWritten, reset: resetWritten, active: activeWritten, ingest: ingestWritten },
+        syncSpans: Ref.get(instance).pipe(
+          Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: syncSpans })),
+        ),
+      })
+    }),
+  )

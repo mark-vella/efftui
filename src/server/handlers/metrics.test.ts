@@ -9,11 +9,17 @@ import * as Record from "effect/Record"
 import * as Stream from "effect/Stream"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
-import { DevToolsClients } from "@efftui/devtools/clients.ts"
+import { DevToolsClients, devToolsClientsLayer } from "@efftui/devtools/clients.ts"
 import { ClientId, SampleId, ServerStatus } from "@efftui/devtools/domain.ts"
 import { frameHistory, frameViews, MetricsFrame, SelectionGeneration } from "@efftui/metrics/frame.ts"
 import { SeriesHistory } from "@efftui/metrics/history.ts"
-import { InitialPollInterval, MetricsPoller, MetricsRequestTimeout, Refreshed } from "@efftui/metrics/poller.ts"
+import {
+  InitialPollInterval,
+  MetricsPoller,
+  MetricsRequestTimeout,
+  Refreshed,
+  metricsPollerLayer,
+} from "@efftui/metrics/poller.ts"
 import { PollingStatus } from "@efftui/metrics/polling.ts"
 import type { PolledMetrics } from "@efftui/metrics/polling.ts"
 import { ClientNotConnected, RefreshedMetrics, RefreshStalled, UnknownSeries } from "@efftui/server/Api.ts"
@@ -21,21 +27,21 @@ import { testEffect } from "@efftui/testing/effect-test.ts"
 import { connectMetricsApp, counter, gauge, observedHistogram, polledMetrics } from "@efftui/testing/metrics-app.ts"
 import type { MetricsApp } from "@efftui/testing/metrics-app.ts"
 import { apiClient, inSession, request, sessionCredentials } from "@efftui/testing/session-api.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const pollingOnce = Layer.mergeAll(
-  SpanStore.layer,
-  MetricsPoller.layer.pipe(
+  spanStoreLayer,
+  metricsPollerLayer.pipe(
     Layer.provide(Layer.succeed(MetricsRequestTimeout, Duration.millis(100))),
     Layer.provide(Layer.succeed(InitialPollInterval, Duration.hours(1))),
   ),
-).pipe(Layer.provideMerge(DevToolsClients.layer))
+).pipe(Layer.provideMerge(devToolsClientsLayer))
 
 const polledTwice = Layer.mergeAll(
-  SpanStore.layer,
-  DevToolsClients.layer,
+  spanStoreLayer,
+  devToolsClientsLayer,
   polledMetrics(
     [
       [counter("requests", 1), gauge("queue", 4), counter("errors", 0)],
@@ -46,8 +52,8 @@ const polledTwice = Layer.mergeAll(
 )
 
 const polledNonFinite = Layer.mergeAll(
-  SpanStore.layer,
-  DevToolsClients.layer,
+  spanStoreLayer,
+  devToolsClientsLayer,
   polledMetrics(
     [[observedHistogram("latency", [[10, 2]], { count: 2, sum: Infinity, min: -Infinity, max: Number.NaN })]],
     {

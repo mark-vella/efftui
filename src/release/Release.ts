@@ -786,7 +786,7 @@ export class Release extends Context.Service<
       | PlatformError.PlatformError
     >
   }
->()("efftui/release/Release") {
-  /** Release over the checkout at `root`. Requires Git, GitHub, HttpClient and the Bun platform services. */
-  static readonly layer = (root: string) => Layer.effect(Release, make(root))
-}
+>()("efftui/release/Release") {}
+
+/** Release over the checkout at `root`. Requires Git, GitHub, HttpClient and the Bun platform services. */
+export const releaseLayer = (root: string) => Layer.effect(Release, make(root))

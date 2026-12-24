@@ -16,7 +16,7 @@ import * as DevTools from "effect/devtools/DevTools"
 import * as SocketServer from "effect/socket/SocketServer"
 import * as TestClock from "effect/testing/TestClock"
 
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { demo } from "@efftui/demo/program.ts"
 import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
@@ -721,7 +721,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
           clients: Stream.fromQueue(views),
         }),
         Layer.mock(SessionWrites)({}),
-        CommandRequests.layer,
+        commandRequestsLayer,
       )
 
       return {

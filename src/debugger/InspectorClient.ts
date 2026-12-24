@@ -234,149 +234,149 @@ export class InspectorClient extends Context.Service<
       options?: ConnectOptions,
     ) => Effect.Effect<InspectorConnection, InspectorError, Scope.Scope>
   }
->()("efftui/debugger/InspectorClient") {
-  static readonly layer = Layer.effect(
-    InspectorClient,
-    Effect.gen(function* () {
-      const webSocketConstructor = yield* Socket.WebSocketConstructor
+>()("efftui/debugger/InspectorClient") {}
 
-      const connect = Effect.fn("InspectorClient.connect")(function* (url: InspectorUrl, options?: ConnectOptions) {
-        const requestTimeout = options?.requestTimeout ?? defaultRequestTimeout
-        const handshakeTimeout = options?.handshakeTimeout ?? defaultHandshakeTimeout
+export const inspectorClientLayer = Layer.effect(
+  InspectorClient,
+  Effect.gen(function* () {
+    const webSocketConstructor = yield* Socket.WebSocketConstructor
 
-        const socket = yield* Socket.makeWebSocket(url.href, { openTimeout: "5 seconds" }).pipe(
-          Effect.provideService(Socket.WebSocketConstructor, webSocketConstructor),
-        )
+    const connect = Effect.fn("InspectorClient.connect")(function* (url: InspectorUrl, options?: ConnectOptions) {
+      const requestTimeout = options?.requestTimeout ?? defaultRequestTimeout
+      const handshakeTimeout = options?.handshakeTimeout ?? defaultHandshakeTimeout
 
-        const pull = yield* Socket.readerString(socket).pipe(
-          Effect.mapError((cause) =>
-            InspectorError.make({ reason: InspectorConnectFailed.make({ url: url.href, cause }) }),
-          ),
-        )
+      const socket = yield* Socket.makeWebSocket(url.href, { openTimeout: "5 seconds" }).pipe(
+        Effect.provideService(Socket.WebSocketConstructor, webSocketConstructor),
+      )
 
-        const writer = yield* socket.writer
+      const pull = yield* Socket.readerString(socket).pipe(
+        Effect.mapError((cause) =>
+          InspectorError.make({ reason: InspectorConnectFailed.make({ url: url.href, cause }) }),
+        ),
+      )
 
-        const pending = MutableHashMap.empty<number, Deferred.Deferred<Reply>>()
-        const events = yield* PubSub.unbounded<InspectorEvent>()
-        const closed = yield* Deferred.make<Option.Option<Socket.SocketError>>()
-        const firstId = yield* Random.nextIntBetween(1, requestIdSpan)
-        const lastId = yield* Ref.make(firstId - 1)
+      const writer = yield* socket.writer
 
-        const settle = (reply: Reply) =>
-          Option.match(MutableHashMap.get(pending, reply.id), {
-            onNone: () => Effect.logWarning("InspectorClient received a reply to an unknown request", reply.id),
-            onSome: (deferred) => Deferred.succeed(deferred, reply),
-          })
+      const pending = MutableHashMap.empty<number, Deferred.Deferred<Reply>>()
+      const events = yield* PubSub.unbounded<InspectorEvent>()
+      const closed = yield* Deferred.make<Option.Option<Socket.SocketError>>()
+      const firstId = yield* Random.nextIntBetween(1, requestIdSpan)
+      const lastId = yield* Ref.make(firstId - 1)
 
-        const dispatch = (frame: string) =>
-          Schema.decodeEffect(Incoming)(frame).pipe(
-            Effect.flatMap((message) =>
-              Match.valueTags(message, {
-                DebuggerPaused: (event) => PubSub.publish(events, event),
-                DebuggerResumed: (event) => PubSub.publish(events, event),
-                ScriptParsed: (event) => PubSub.publish(events, event),
-                UnhandledEvent: () => Effect.void,
-                CommandSucceeded: settle,
-                CommandRejected: settle,
-              }),
-            ),
-            Effect.catchTag("SchemaError", (error) =>
-              Effect.logWarning("InspectorClient dropped an unreadable frame", error),
-            ),
-          )
-
-        yield* pull.pipe(
-          Effect.flatMap(Effect.forEach(dispatch, { discard: true })),
-          Effect.forever,
-          Effect.catchTag("SocketError", (error) =>
-            Effect.logDebug("InspectorClient socket closed", error).pipe(
-              Effect.andThen(Deferred.succeed(closed, Option.some(error))),
-            ),
-          ),
-          Effect.ensuring(Deferred.succeed(closed, Option.none()).pipe(Effect.andThen(PubSub.shutdown(events)))),
-          Effect.forkScoped,
-        )
-
-        const request = Effect.fn("InspectorClient.request")(function* <A>(
-          method: string,
-          params: Schema.JsonObject,
-          result: Schema.Decoder<A>,
-          timeout: Duration.Duration,
-        ) {
-          const id = yield* Ref.updateAndGet(lastId, (n) => n + 1)
-          yield* Effect.annotateCurrentSpan({ "inspector.method": method, "inspector.id": id })
-
-          const frame = yield* Schema.encodeEffect(Outgoing)({ id, method, params }).pipe(Effect.orDie)
-
-          const awaitReply = (deferred: Deferred.Deferred<Reply>) =>
-            Deferred.await(deferred).pipe(
-              Effect.timeoutOrElse({
-                duration: timeout,
-                orElse: () => Effect.fail(InspectorError.make({ reason: InspectorTimedOut.make({ method, timeout }) })),
-              }),
-            )
-
-          const reply = yield* Effect.acquireUseRelease(
-            Deferred.make<Reply>().pipe(
-              Effect.tap((deferred) => Effect.sync(() => MutableHashMap.set(pending, id, deferred))),
-            ),
-            (deferred) =>
-              writer.write(frame).pipe(
-                Effect.mapError((error) => disconnected(method, Option.some(error))),
-                Effect.andThen(awaitReply(deferred)),
-                Effect.raceFirst(
-                  Deferred.await(closed).pipe(Effect.flatMap((cause) => Effect.fail(disconnected(method, cause)))),
-                ),
-              ),
-            () => Effect.sync(() => MutableHashMap.remove(pending, id)),
-          )
-
-          return yield* Match.valueTags(reply, {
-            CommandSucceeded: (succeeded) =>
-              Schema.decodeEffect(result)(succeeded.result ?? {}).pipe(
-                Effect.mapError((cause) =>
-                  InspectorError.make({ reason: InspectorResponseInvalid.make({ method, cause }) }),
-                ),
-              ),
-            CommandRejected: ({ error }) =>
-              Effect.fail(
-                InspectorError.make({
-                  reason: InspectorCommandFailed.make({
-                    method,
-                    code: Option.fromUndefinedOr(error.code),
-                    detail: Option.fromUndefinedOr(error.message),
-                  }),
-                }),
-              ),
-          })
+      const settle = (reply: Reply) =>
+        Option.match(MutableHashMap.get(pending, reply.id), {
+          onNone: () => Effect.logWarning("InspectorClient received a reply to an unknown request", reply.id),
+          onSome: (deferred) => Deferred.succeed(deferred, reply),
         })
 
-        const send = <A>(method: string, params: Schema.JsonObject, result: Schema.Decoder<A>) =>
-          request(method, params, result, requestTimeout)
-
-        const subscribe = PubSub.subscribe(events).pipe(Effect.map(Stream.fromSubscription))
-
-        const runtime = yield* request(
-          "Runtime.evaluate",
-          { expression: "globalThis.Bun !== undefined", returnByValue: true },
-          RuntimeIsBun,
-          handshakeTimeout,
-        ).pipe(
-          Effect.catchReason("InspectorError", "InspectorTimedOut", () =>
-            Effect.fail(
-              InspectorError.make({
-                reason: InspectorUnresponsive.make({ url: url.href, timeout: handshakeTimeout }),
-              }),
-            ),
+      const dispatch = (frame: string) =>
+        Schema.decodeEffect(Incoming)(frame).pipe(
+          Effect.flatMap((message) =>
+            Match.valueTags(message, {
+              DebuggerPaused: (event) => PubSub.publish(events, event),
+              DebuggerResumed: (event) => PubSub.publish(events, event),
+              ScriptParsed: (event) => PubSub.publish(events, event),
+              UnhandledEvent: () => Effect.void,
+              CommandSucceeded: settle,
+              CommandRejected: settle,
+            }),
+          ),
+          Effect.catchTag("SchemaError", (error) =>
+            Effect.logWarning("InspectorClient dropped an unreadable frame", error),
           ),
         )
 
-        const dialect: Dialect = runtime.result.value ? "WebKit" : "Cdp"
+      yield* pull.pipe(
+        Effect.flatMap(Effect.forEach(dispatch, { discard: true })),
+        Effect.forever,
+        Effect.catchTag("SocketError", (error) =>
+          Effect.logDebug("InspectorClient socket closed", error).pipe(
+            Effect.andThen(Deferred.succeed(closed, Option.some(error))),
+          ),
+        ),
+        Effect.ensuring(Deferred.succeed(closed, Option.none()).pipe(Effect.andThen(PubSub.shutdown(events)))),
+        Effect.forkScoped,
+      )
 
-        return { dialect, send, subscribe } satisfies InspectorConnection
+      const request = Effect.fn("InspectorClient.request")(function* <A>(
+        method: string,
+        params: Schema.JsonObject,
+        result: Schema.Decoder<A>,
+        timeout: Duration.Duration,
+      ) {
+        const id = yield* Ref.updateAndGet(lastId, (n) => n + 1)
+        yield* Effect.annotateCurrentSpan({ "inspector.method": method, "inspector.id": id })
+
+        const frame = yield* Schema.encodeEffect(Outgoing)({ id, method, params }).pipe(Effect.orDie)
+
+        const awaitReply = (deferred: Deferred.Deferred<Reply>) =>
+          Deferred.await(deferred).pipe(
+            Effect.timeoutOrElse({
+              duration: timeout,
+              orElse: () => Effect.fail(InspectorError.make({ reason: InspectorTimedOut.make({ method, timeout }) })),
+            }),
+          )
+
+        const reply = yield* Effect.acquireUseRelease(
+          Deferred.make<Reply>().pipe(
+            Effect.tap((deferred) => Effect.sync(() => MutableHashMap.set(pending, id, deferred))),
+          ),
+          (deferred) =>
+            writer.write(frame).pipe(
+              Effect.mapError((error) => disconnected(method, Option.some(error))),
+              Effect.andThen(awaitReply(deferred)),
+              Effect.raceFirst(
+                Deferred.await(closed).pipe(Effect.flatMap((cause) => Effect.fail(disconnected(method, cause)))),
+              ),
+            ),
+          () => Effect.sync(() => MutableHashMap.remove(pending, id)),
+        )
+
+        return yield* Match.valueTags(reply, {
+          CommandSucceeded: (succeeded) =>
+            Schema.decodeEffect(result)(succeeded.result ?? {}).pipe(
+              Effect.mapError((cause) =>
+                InspectorError.make({ reason: InspectorResponseInvalid.make({ method, cause }) }),
+              ),
+            ),
+          CommandRejected: ({ error }) =>
+            Effect.fail(
+              InspectorError.make({
+                reason: InspectorCommandFailed.make({
+                  method,
+                  code: Option.fromUndefinedOr(error.code),
+                  detail: Option.fromUndefinedOr(error.message),
+                }),
+              }),
+            ),
+        })
       })
 
-      return InspectorClient.of({ connect })
-    }),
-  ).pipe(Layer.provide(layerWebSocketConstructor))
-}
+      const send = <A>(method: string, params: Schema.JsonObject, result: Schema.Decoder<A>) =>
+        request(method, params, result, requestTimeout)
+
+      const subscribe = PubSub.subscribe(events).pipe(Effect.map(Stream.fromSubscription))
+
+      const runtime = yield* request(
+        "Runtime.evaluate",
+        { expression: "globalThis.Bun !== undefined", returnByValue: true },
+        RuntimeIsBun,
+        handshakeTimeout,
+      ).pipe(
+        Effect.catchReason("InspectorError", "InspectorTimedOut", () =>
+          Effect.fail(
+            InspectorError.make({
+              reason: InspectorUnresponsive.make({ url: url.href, timeout: handshakeTimeout }),
+            }),
+          ),
+        ),
+      )
+
+      const dialect: Dialect = runtime.result.value ? "WebKit" : "Cdp"
+
+      return { dialect, send, subscribe } satisfies InspectorConnection
+    })
+
+    return InspectorClient.of({ connect })
+  }),
+).pipe(Layer.provide(layerWebSocketConstructor))

@@ -27,7 +27,7 @@ import { spanJson, startedAt } from "@efftui/tracer/fixtures.ts"
 
 import { layerWebSocketConstructor } from "./bun-websocket-client.ts"
 import * as BunWebSocketServer from "./bun-websocket-server.ts"
-import { DevToolsClients } from "./clients.ts"
+import { DevToolsClients, devToolsClientsLayer } from "./clients.ts"
 import { ClientId, SampleId, ServerStatus, Telemetry } from "./domain.ts"
 import type { ClientsView } from "./domain.ts"
 import { ClientNotConnected, ServerStartFailed } from "./error.ts"
@@ -36,7 +36,7 @@ const isClientNotConnected = Schema.is(ClientNotConnected)
 
 const isServerStartFailed = Schema.is(ServerStartFailed)
 
-const it = testEffect(DevToolsClients.layer.pipe(Layer.provideMerge(Logger.layer([Logger.tracerLogger]))))
+const it = testEffect(devToolsClientsLayer.pipe(Layer.provideMerge(Logger.layer([Logger.tracerLogger]))))
 
 function firstWhere<A, B extends A>(stream: Stream.Stream<A>, refinement: Predicate.Refinement<A, B>): Effect.Effect<B>
 function firstWhere<A>(stream: Stream.Stream<A>, predicate: Predicate.Predicate<A>): Effect.Effect<A>

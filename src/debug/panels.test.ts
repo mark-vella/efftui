@@ -7,15 +7,16 @@ import * as Option from "effect/Option"
 import { fileURLToPath } from "node:url"
 import type { AnyActorRef } from "xstate"
 
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
-import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
+import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
+import type { AppConfig } from "@efftui/config/AppConfig.ts"
+import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
+import { DebugAuthority, debugAuthorityLayer } from "@efftui/debugger/DebugAuthority.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { createEffectActor, send, waitFor } from "@xstate/effect"
 
-import { DebugControl } from "./control.ts"
+import { DebugControl, debugControlLayer } from "./control.ts"
 import { phaseOf } from "./panel.ts"
 import type { PanelContext, PanelState } from "./panel.ts"
 import { visibleRows } from "./tree.ts"
@@ -27,16 +28,16 @@ import { spanStackPanelMachine } from "./views/stack/machine.ts"
 
 const panelServices = (config: Layer.Layer<AppConfig>) =>
   Layer.mergeAll(
-    DebugControl.layer.pipe(Layer.provideMerge(DebugAuthority.layer)),
+    debugControlLayer.pipe(Layer.provideMerge(debugAuthorityLayer)),
     config,
-    CommandRequests.layer,
+    commandRequestsLayer,
     Logger.layer([]),
   )
 
-const it = testEffect(panelServices(AppConfig.layerTest()))
+const it = testEffect(panelServices(appConfigTestLayer()))
 
 const itIgnoringInnerSpans = testEffect(
-  panelServices(AppConfig.layerTest({ debug: { spanStackIgnoreList: ["fixture.unused", "fixture.in*"] } })),
+  panelServices(appConfigTestLayer({ debug: { spanStackIgnoreList: ["fixture.unused", "fixture.in*"] } })),
 )
 
 const fixturePath = (fixture: string) => fileURLToPath(new URL(`../debugger/fixtures/${fixture}`, import.meta.url))

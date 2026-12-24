@@ -24,19 +24,19 @@ import * as TestClock from "effect/testing/TestClock"
 import * as TestConsole from "effect/testing/TestConsole"
 
 import { BunServices } from "@effect/platform-bun"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import { DebugAuthority, DebuggerChange, DetachReason } from "@efftui/debugger/DebugAuthority.ts"
 import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
 import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
-import { DevToolsClients, ServerPort } from "@efftui/devtools/clients.ts"
+import { DevToolsClients, ServerPort, devToolsClientsLayer } from "@efftui/devtools/clients.ts"
 import { ServerStatus, Telemetry } from "@efftui/devtools/domain.ts"
 import { spansFromEveryClient } from "@efftui/serve/session.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import { it, testEffect } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
 import { sendRawSpans } from "@efftui/testing/raw-client.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { SpanStore, spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { someParent, spanJson, startedAt } from "@efftui/tracer/fixtures.ts"
 
@@ -44,7 +44,7 @@ import { appLayer, appLayerWith } from "./runtime.ts"
 
 const itWithFiles = testEffect(BunServices.layer)
 
-const recordingTerminal = Terminal.layerRecording(Ref.makeUnsafe<ReadonlyArray<string>>([]))
+const recordingTerminal = terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([]))
 
 const onAppLayer = Effect.fnUntraced(function* <A, E>(
   program: (logFile: string) => Effect.Effect<A, E, DevToolsClients>,
@@ -177,7 +177,7 @@ describe("appLayer", () => {
         const refused = yield* Effect.flip(connectApp(`ws://127.0.0.1:${port}/`))
 
         return { connectedClients: Option.map(connected, (view) => view.clients.length), refused: refused.message }
-      }).pipe(Effect.scoped, Effect.provide(appLayerWith(AppConfig.layerTest({ server: { host: "127.0.0.2", port } }))))
+      }).pipe(Effect.scoped, Effect.provide(appLayerWith(appConfigTestLayer({ server: { host: "127.0.0.2", port } }))))
 
       expect(outcome).toEqual({ connectedClients: Option.some(1), refused: "An error occurred during Open" })
     }),
@@ -207,7 +207,7 @@ describe("appLayer", () => {
           }),
         ),
       )
-    }).pipe(Effect.provide(appLayerWith(AppConfig.layerTest({ debugger: { agentIdleTimeout: 60 } })))),
+    }).pipe(Effect.provide(appLayerWith(appConfigTestLayer({ debugger: { agentIdleTimeout: 60 } })))),
   )
 })
 
@@ -238,11 +238,11 @@ const storeHeldAt = (hold: Hold) =>
           ).pipe(Effect.andThen(store.ingest(telemetry))),
       }),
     ),
-  ).pipe(Layer.provide(SpanStore.layer))
+  ).pipe(Layer.provide(spanStoreLayer))
 
 const spansFromClientsHeldAt = (hold: Hold) =>
   spansFromEveryClient.pipe(
-    Layer.provideMerge(Layer.mergeAll(storeHeldAt(hold), DevToolsClients.layer)),
+    Layer.provideMerge(Layer.mergeAll(storeHeldAt(hold), devToolsClientsLayer)),
     Layer.provideMerge(Logger.layer([])),
   )
 

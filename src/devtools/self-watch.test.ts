@@ -8,7 +8,7 @@ import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 
 import { selfWatchedAppLayerWith } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import { closeSession, frameShowing, press, startSession } from "@efftui/testing/app-session.ts"
 import { it } from "@efftui/testing/effect-test.ts"
@@ -25,7 +25,7 @@ type Services = {
   readonly poller: MetricsPoller["Service"]
 }
 
-const selfWatchedAppOn = (port: number) => selfWatchedAppLayerWith(AppConfig.layerTest({ server: { port } }))
+const selfWatchedAppOn = (port: number) => selfWatchedAppLayerWith(appConfigTestLayer({ server: { port } }))
 
 const startSelfWatchedApp = Effect.gen(function* () {
   const services = yield* Deferred.make<Services>()

@@ -7,15 +7,19 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as Atom from "effect/reactivity/Atom"
 
 import { BunCrypto, BunFileSystem, BunPath } from "@effect/platform-bun"
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
+import type { CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
+import type { AppConfig } from "@efftui/config/AppConfig.ts"
+import { sessionConfigFromAppConfigLayer, appConfigLayer, appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import type { SessionConfig } from "@efftui/config/SessionConfig.ts"
-import { DebugControl } from "@efftui/debug/control.ts"
+import type { DebugControl } from "@efftui/debug/control.ts"
+import { debugControlLayer } from "@efftui/debug/control.ts"
 import type { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { serverStartedAtLaunch } from "@efftui/devtools/clients.ts"
 import type { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { watchedBySelf } from "@efftui/devtools/self-watch.ts"
-import { Editor } from "@efftui/editor/Editor.ts"
+import type { Editor } from "@efftui/editor/Editor.ts"
+import { editorLayer } from "@efftui/editor/Editor.ts"
 import type { MetricsPoller } from "@efftui/metrics/poller.ts"
 import type { RemoteAccess, Relocate, RemoteEndpoint, RemoteSessionUnavailable } from "@efftui/remote/RemoteSession.ts"
 import type { RemoteSessionIncompatible } from "@efftui/remote/errors.ts"
@@ -24,9 +28,12 @@ import { configuredReferences, sessionServices } from "@efftui/serve/session.ts"
 import * as SessionServer from "@efftui/server/SessionServer.ts"
 import type { SessionExport } from "@efftui/session/SessionExport.ts"
 import type { SessionWrites } from "@efftui/session/SessionWrites.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
-import { OmarchyTheme } from "@efftui/theme/OmarchyTheme.ts"
-import { ThemeState } from "@efftui/theme/ThemeState.ts"
+import type { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
+import type { OmarchyTheme } from "@efftui/theme/OmarchyTheme.ts"
+import { omarchyThemeLayer } from "@efftui/theme/OmarchyTheme.ts"
+import type { ThemeState } from "@efftui/theme/ThemeState.ts"
+import { themeStateLayer } from "@efftui/theme/ThemeState.ts"
 import type { SpanStore } from "@efftui/tracer/SpanStore.ts"
 
 import { tuiLogFile, withStateFileLogs } from "./logger.ts"
@@ -50,11 +57,11 @@ type AppServices =
 export type AppLayer = Layer.Layer<AppServices>
 
 const appServices = Layer.mergeAll(
-  Editor.layer,
-  DebugControl.layer,
-  CommandRequests.layer,
-  ThemeState.layer,
-  OmarchyTheme.layer,
+  editorLayer,
+  debugControlLayer,
+  commandRequestsLayer,
+  themeStateLayer,
+  omarchyThemeLayer,
 ).pipe(Layer.provideMerge(sessionServices))
 
 const selfWatchedServices = serverStartedAtLaunch.pipe(Layer.provideMerge(watchedBySelf(appServices)))
@@ -76,7 +83,7 @@ const servicesConfiguredBy = <A, E>(
   services.pipe(
     Layer.provideMerge(terminal),
     Layer.provideMerge(configuredReferences),
-    Layer.provideMerge(AppConfig.session),
+    Layer.provideMerge(sessionConfigFromAppConfigLayer),
     Layer.provideMerge(config),
   )
 
@@ -86,21 +93,19 @@ const servicesConfiguredBy = <A, E>(
  * why.
  */
 export const appLayer = (terminal: Layer.Layer<Terminal>): AppLayer =>
-  withStateFileLogs(servicesConfiguredBy(withSessionApi(appServices), AppConfig.layer, terminal))
+  withStateFileLogs(servicesConfiguredBy(withSessionApi(appServices), appConfigLayer, terminal))
 
 /**
  * `appLayer`, with the app traced by a DevTools client of its own server, as `watchedBySelf` describes, and that server
  * started at launch.
  */
 export const selfWatchedAppLayer = (terminal: Layer.Layer<Terminal>): AppLayer =>
-  withStateFileLogs(servicesConfiguredBy(withSessionApi(selfWatchedServices), AppConfig.layer, terminal))
+  withStateFileLogs(servicesConfiguredBy(withSessionApi(selfWatchedServices), appConfigLayer, terminal))
 
 type RemoteServices = Layer.Success<ReturnType<typeof remoteServices>>
 
 const remoteAppServices = <A extends RemoteServices, E>(remote: Layer.Layer<A, E>) =>
-  Layer.mergeAll(Editor.layer, CommandRequests.layer, ThemeState.layer, OmarchyTheme.layer).pipe(
-    Layer.provideMerge(remote),
-  )
+  Layer.mergeAll(editorLayer, commandRequestsLayer, themeStateLayer, omarchyThemeLayer).pipe(Layer.provideMerge(remote))
 
 /**
  * The app's services configured by the config file and drawing on `terminal`, with logs in the state file, reading and
@@ -116,12 +121,12 @@ export const remoteAppLayer = (
   withStateFileLogs(
     servicesConfiguredBy(
       remoteAppServices(remoteServices(endpoint, relocate, access).pipe(Layer.provide(FetchHttpClient.layer))),
-      AppConfig.layer,
+      appConfigLayer,
       terminal,
     ),
   )
 
-const recordingTerminal = () => Terminal.layerRecording(Ref.makeUnsafe<ReadonlyArray<string>>([]))
+const recordingTerminal = () => terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([]))
 
 const testServicesConfiguredBy = <A, E>(
   services: Layer.Layer<A, E, Layer.Services<typeof appServices> | SessionConfig>,
@@ -150,7 +155,7 @@ export const remoteAppLayerWith = <A extends RemoteServices, E>(
 
 /** `appLayerWith` the default settings and the server on `port`. */
 export const appLayerOn = (port: number, terminal = recordingTerminal()): AppLayer =>
-  appLayerWith(AppConfig.layerTest({ server: { port } }), terminal)
+  appLayerWith(appConfigTestLayer({ server: { port } }), terminal)
 
 /** `appLayerWith`, with the app traced by a DevTools client of its own server, as `selfWatchedAppLayer` is. */
 export const selfWatchedAppLayerWith = (config: Layer.Layer<AppConfig>, terminal = recordingTerminal()): AppLayer =>

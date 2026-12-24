@@ -13,7 +13,7 @@ import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
 
-import { OmarchyTheme } from "./OmarchyTheme.ts"
+import { OmarchyTheme, omarchyThemeLayer } from "./OmarchyTheme.ts"
 import type { OmarchyCurrent } from "./OmarchyTheme.ts"
 import { builtInThemes } from "./catalog.ts"
 
@@ -30,7 +30,7 @@ cyan = "#7dcfff"
 `
 
 const omarchyIn = (home: string) =>
-  OmarchyTheme.layer.pipe(Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ HOME: home }))))
+  omarchyThemeLayer.pipe(Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ HOME: home }))))
 
 const currentDirectory = (home: string) => `${home}/.local/state/omarchy/current`
 

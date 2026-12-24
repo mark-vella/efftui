@@ -4,7 +4,7 @@ import * as Duration from "effect/Duration"
 import * as Option from "effect/Option"
 
 import { appLayerWith } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import {
   frameShowing,
   inOrder,
@@ -22,7 +22,7 @@ import type { TestRendererSetup } from "@opentui/core/testing"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
 
-const tokyoNightApp = appLayerWith(AppConfig.layerTest({ theme: "tokyo-night", server: { port: 0 } }))
+const tokyoNightApp = appLayerWith(appConfigTestLayer({ theme: "tokyo-night", server: { port: 0 } }))
 
 const startTokyoNight = (width = 140, height = 24) => startSession(tokyoNightApp, { width, height })
 

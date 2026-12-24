@@ -6,7 +6,8 @@ import * as Schema from "effect/Schema"
 
 import { BunRuntime } from "@effect/platform-bun"
 import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import type { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalLayer } from "@efftui/terminal/Terminal.ts"
 import { createCliRenderer } from "@opentui/core"
 import { join } from "@xstate/effect"
 
@@ -57,7 +58,7 @@ export const tuiProgram = <E>(layerFor: LayerFor<E>) =>
   Effect.scoped(
     Effect.gen(function* () {
       const renderer = yield* startRenderer
-      const services = yield* Layer.build(layerFor(Terminal.layer(renderer)))
+      const services = yield* Layer.build(layerFor(terminalLayer(renderer)))
       const actor = yield* mountApp(renderer, Layer.succeedContext(services))
       const remote = Context.getOption(services, RemoteSession)
 

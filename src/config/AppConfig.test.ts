@@ -11,7 +11,7 @@ import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
 
-import { AppConfig, DefaultSettings } from "./AppConfig.ts"
+import { AppConfig, DefaultSettings, appConfigLayer, sessionConfigFromAppConfigLayer } from "./AppConfig.ts"
 import { SessionConfig } from "./SessionConfig.ts"
 
 type ConfigHome = {
@@ -55,7 +55,7 @@ const loadConfig = Effect.fnUntraced(function* (setUpConfigFile: ConfigFileSetup
   const environment = ConfigProvider.layer(ConfigProvider.fromUnknown(home.environment(directory)))
 
   const { result: config, lines } = yield* withLogLines(
-    Effect.service(AppConfig).pipe(Effect.provide(AppConfig.layer.pipe(Layer.provideMerge(environment)))),
+    Effect.service(AppConfig).pipe(Effect.provide(appConfigLayer.pipe(Layer.provideMerge(environment)))),
   )
 
   return { config, lines, file }
@@ -154,7 +154,7 @@ describe("AppConfig", () => {
       )
 
       const session = yield* Effect.service(SessionConfig).pipe(
-        Effect.provide(AppConfig.session.pipe(Layer.provide(Layer.succeed(AppConfig, config)))),
+        Effect.provide(sessionConfigFromAppConfigLayer.pipe(Layer.provide(Layer.succeed(AppConfig, config)))),
       )
 
       expect({ settings: session.settings, issue: Option.map(session.problem, ({ issue }) => issue) }).toEqual({
@@ -278,9 +278,7 @@ describe("AppConfig", () => {
     () =>
       Effect.gen(function* () {
         const config = yield* Effect.service(AppConfig).pipe(
-          Effect.provide(
-            AppConfig.layer.pipe(Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({})))),
-          ),
+          Effect.provide(appConfigLayer.pipe(Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({}))))),
         )
 
         expect(config.settings).toEqual(DefaultSettings)

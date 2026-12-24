@@ -9,7 +9,7 @@ import * as Layer from "effect/Layer"
 
 import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { checkoutTraces, reported, span, startedAt } from "@efftui/tracer/fixtures.ts"
@@ -109,7 +109,7 @@ const onFrozenClock = (layer: AppLayer): AppLayer => layer.pipe(Layer.provideMer
  * session to attach to, on a frozen clock and a server listening on port 34437. Its Span Stack folds `Payment.*` spans;
  * `settings` add to those of the config file.
  */
-export const censusApp = (settings: Parameters<typeof AppConfig.layerTest>[0] = {}): AppLayer =>
+export const censusApp = (settings: Parameters<typeof appConfigTestLayer>[0] = {}): AppLayer =>
   onFrozenClock(
     attachableTo(checkoutSession, {
       base: tracing.pipe(
@@ -117,7 +117,7 @@ export const censusApp = (settings: Parameters<typeof AppConfig.layerTest>[0] = 
         Layer.provideMerge(polling),
         Layer.provideMerge(
           appLayerWith(
-            AppConfig.layerTest({ server: { port: 0 }, debug: { spanStackIgnoreList: ["Payment.*"] }, ...settings }),
+            appConfigTestLayer({ server: { port: 0 }, debug: { spanStackIgnoreList: ["Payment.*"] }, ...settings }),
           ),
         ),
       ),

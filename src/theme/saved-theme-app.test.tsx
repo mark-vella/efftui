@@ -7,7 +7,7 @@ import * as Ref from "effect/Ref"
 import type * as Scope from "effect/Scope"
 
 import { appLayer } from "@efftui/app/runtime.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import {
   closeSession,
   colorsOf,
@@ -43,7 +43,7 @@ const homeConfiguredFor = async (theme: string, stateHome: "directory" | "file")
 }
 
 const appIn = ({ environment }: Home) =>
-  appLayer(Terminal.layerRecording(Ref.makeUnsafe<ReadonlyArray<string>>([]))).pipe(
+  appLayer(terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([]))).pipe(
     Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown(environment))),
   )
 

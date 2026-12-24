@@ -9,7 +9,7 @@ import { appLayerOn } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { Editor } from "@efftui/editor/Editor.ts"
 import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import { frameShowing, noticeRow, press, pressInOneRead, startSession, statusRow } from "@efftui/testing/app-session.ts"
 import { populatedApp } from "@efftui/testing/populated-app.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
@@ -32,7 +32,7 @@ const twoRoots = [
 
 const tracerWithOneSpan = (copies: Ref.Ref<ReadonlyArray<string>>): AppLayer =>
   Layer.effectDiscard(SpanStore.use((store) => store.ingest(reported(located)))).pipe(
-    Layer.provideMerge(appLayerOn(0, Terminal.layerRecording(copies))),
+    Layer.provideMerge(appLayerOn(0, terminalRecordingLayer(copies))),
   )
 
 const startOnClientsPane = async () => {
@@ -112,7 +112,7 @@ describe("keys that change focus, surface or mode act before the keys after them
         SpanStore.use((store) =>
           Effect.forEach(twoRoots, (message) => store.ingest(reported(message)), { discard: true }),
         ),
-      ).pipe(Layer.provideMerge(appLayerOn(0, Terminal.layerRecording(copies)))),
+      ).pipe(Layer.provideMerge(appLayerOn(0, terminalRecordingLayer(copies)))),
     )
 
     await pressInOneRead(setup, "\t]\t")
@@ -131,7 +131,7 @@ describe("keys that change focus, surface or mode act before the keys after them
         SpanStore.use((store) =>
           Effect.forEach(twoRoots, (message) => store.ingest(reported(message)), { discard: true }),
         ),
-      ).pipe(Layer.provideMerge(appLayerOn(0, Terminal.layerRecording(copies)))),
+      ).pipe(Layer.provideMerge(appLayerOn(0, terminalRecordingLayer(copies)))),
     )
 
     await press(setup, "]")

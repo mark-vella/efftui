@@ -5,19 +5,19 @@ import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 
 import { BunServices } from "@effect/platform-bun"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
 
-import { ThemeState } from "./ThemeState.ts"
+import { ThemeState, themeStateLayer } from "./ThemeState.ts"
 import type { ThemeId } from "./catalog.ts"
 import { ThemeNotSaved } from "./error.ts"
 
 const themeStateIn = (environment: Record<string, string>, configured: ThemeId) =>
   ThemeState.pipe(
     Effect.provide(
-      ThemeState.layer.pipe(
-        Layer.provide(AppConfig.layerTest({ theme: configured })),
+      themeStateLayer.pipe(
+        Layer.provide(appConfigTestLayer({ theme: configured })),
         Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown(environment))),
       ),
     ),

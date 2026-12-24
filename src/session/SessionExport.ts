@@ -71,64 +71,64 @@ export class SessionExport extends Context.Service<
   {
     readonly write: Effect.Effect<ExportedSession, SessionExportFailed | SessionRequestFailed>
   }
->()("efftui/session/SessionExport") {
-  static readonly layer = Layer.effect(
-    SessionExport,
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const spanStore = yield* SpanStore
-      const poller = yield* MetricsPoller
+>()("efftui/session/SessionExport") {}
 
-      const writeNewFile = (
-        directory: string,
-        exportedAt: DateTime.Utc,
-        json: string,
-        attempt = 1,
-      ): Effect.Effect<string, PlatformError.PlatformError> => {
-        const file = path.join(directory, fileName(exportedAt, attempt))
+export const sessionExportLayer = Layer.effect(
+  SessionExport,
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const spanStore = yield* SpanStore
+    const poller = yield* MetricsPoller
 
-        return fs.writeFileString(file, json, { flag: "wx" }).pipe(
-          Effect.as(file),
-          Effect.catchReason("PlatformError", "AlreadyExists", (_, error) =>
-            attempt < maxAttempts ? writeNewFile(directory, exportedAt, json, attempt + 1) : Effect.fail(error),
-          ),
-        )
-      }
+    const writeNewFile = (
+      directory: string,
+      exportedAt: DateTime.Utc,
+      json: string,
+      attempt = 1,
+    ): Effect.Effect<string, PlatformError.PlatformError> => {
+      const file = path.join(directory, fileName(exportedAt, attempt))
 
-      const write = Effect.gen(function* () {
-        const tree = yield* spanStore.tree
-        const metrics = yield* poller.latest
-        const exportedAt = yield* DateTime.now
-        const directory = yield* stateDirectory(path, "exports")
-        const spans = Array.map(SpanTree.allSpans(tree), exportedSpan)
-
-        const json = yield* encodeSessionFile({ exportedAt, spans, metrics })
-
-        yield* fs.makeDirectory(directory, { recursive: true })
-
-        const file = yield* writeNewFile(directory, exportedAt, json)
-
-        return { file, spans: spans.length, metrics: metrics.length }
-      }).pipe(
-        Effect.mapError((cause) =>
-          SessionExportFailed.make({
-            kind: failedStep(cause),
-            reason: Match.value(cause).pipe(
-              Match.tagsExhaustive({
-                ConfigError: (error) =>
-                  `the export location is not configured; set XDG_STATE_HOME or HOME for the session process. ${error.message}`,
-                SchemaError: (error) => `the spans and metrics could not be prepared for export. ${error.message}`,
-                PlatformError: (error) => error.message,
-              }),
-            ),
-            cause,
-          }),
+      return fs.writeFileString(file, json, { flag: "wx" }).pipe(
+        Effect.as(file),
+        Effect.catchReason("PlatformError", "AlreadyExists", (_, error) =>
+          attempt < maxAttempts ? writeNewFile(directory, exportedAt, json, attempt + 1) : Effect.fail(error),
         ),
-        Effect.withSpan("SessionExport.write"),
       )
+    }
 
-      return SessionExport.of({ write })
-    }),
-  ).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))
-}
+    const write = Effect.gen(function* () {
+      const tree = yield* spanStore.tree
+      const metrics = yield* poller.latest
+      const exportedAt = yield* DateTime.now
+      const directory = yield* stateDirectory(path, "exports")
+      const spans = Array.map(SpanTree.allSpans(tree), exportedSpan)
+
+      const json = yield* encodeSessionFile({ exportedAt, spans, metrics })
+
+      yield* fs.makeDirectory(directory, { recursive: true })
+
+      const file = yield* writeNewFile(directory, exportedAt, json)
+
+      return { file, spans: spans.length, metrics: metrics.length }
+    }).pipe(
+      Effect.mapError((cause) =>
+        SessionExportFailed.make({
+          kind: failedStep(cause),
+          reason: Match.value(cause).pipe(
+            Match.tagsExhaustive({
+              ConfigError: (error) =>
+                `the export location is not configured; set XDG_STATE_HOME or HOME for the session process. ${error.message}`,
+              SchemaError: (error) => `the spans and metrics could not be prepared for export. ${error.message}`,
+              PlatformError: (error) => error.message,
+            }),
+          ),
+          cause,
+        }),
+      ),
+      Effect.withSpan("SessionExport.write"),
+    )
+
+    return SessionExport.of({ write })
+  }),
+).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))

@@ -6,7 +6,7 @@ import * as Option from "effect/Option"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
 
-import { DebugControl } from "@efftui/debug/control.ts"
+import { debugControlLayer } from "@efftui/debug/control.ts"
 import type { Consumer } from "@efftui/debugger/domain.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import type { ClientId } from "@efftui/devtools/domain.ts"
@@ -21,7 +21,7 @@ import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { SessionRequestFailed } from "@efftui/session/error.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 
-import { RemoteSession, requested, serverStatusOf } from "./RemoteSession.ts"
+import { RemoteSession, requested, serverStatusOf, remoteSessionLayer } from "./RemoteSession.ts"
 import type { RemoteAccess, Relocate, RemoteEndpoint } from "./RemoteSession.ts"
 import { remoteDebugAuthority } from "./debugger.ts"
 import {
@@ -254,7 +254,7 @@ const remoteExport = Layer.effect(
  * Requests go through the `HttpClient` the caller provides, to the endpoint `relocate` last found, `endpoint` at first.
  */
 export const remoteServices = (endpoint: RemoteEndpoint, relocate?: Relocate, access?: RemoteAccess) =>
-  Layer.mergeAll(remoteClients, remoteSpans, remotePoller, remoteExport, DebugControl.layer).pipe(
+  Layer.mergeAll(remoteClients, remoteSpans, remotePoller, remoteExport, debugControlLayer).pipe(
     Layer.provideMerge(Layer.merge(remoteWrites, remoteDebugAuthority)),
-    Layer.provideMerge(RemoteSession.layer(endpoint, relocate, access)),
+    Layer.provideMerge(remoteSessionLayer(endpoint, relocate, access)),
   )

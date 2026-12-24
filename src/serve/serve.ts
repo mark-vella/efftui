@@ -13,7 +13,7 @@ import * as Schedule from "effect/Schedule"
 
 import { BunCrypto, BunFileSystem, BunPath } from "@effect/platform-bun"
 import { stateDirectory } from "@efftui/app/state-directory.ts"
-import { SessionConfig } from "@efftui/config/SessionConfig.ts"
+import { SessionConfig, sessionConfigLayer } from "@efftui/config/SessionConfig.ts"
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import * as SessionServer from "@efftui/server/SessionServer.ts"
@@ -61,7 +61,7 @@ const sessionConfigOn = (port: Option.Option<number>) =>
           }),
       }),
     ),
-  ).pipe(Layer.provide(SessionConfig.layer))
+  ).pipe(Layer.provide(sessionConfigLayer))
 
 const serveLayer = (port: Option.Option<number>) =>
   SessionServer.layer(serveLogFile).pipe(

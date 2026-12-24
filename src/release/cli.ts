@@ -10,9 +10,9 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 
-import { PublishOutcome, Release } from "./Release.ts"
-import { Git } from "./git/Git.ts"
-import { GitHub } from "./github/GitHub.ts"
+import { PublishOutcome, Release, releaseLayer } from "./Release.ts"
+import { gitLayer } from "./git/Git.ts"
+import { gitHubLayer } from "./github/GitHub.ts"
 import { Version } from "./model.ts"
 
 /** Release over the checkout in the working directory, with the production Git, GitHub, HTTP and Bun services. */
@@ -21,7 +21,7 @@ export const layer = Layer.unwrap(
     const path = yield* Path.Path
     const root = path.resolve(".")
 
-    return Release.layer(root).pipe(Layer.provide([Git.layer(root), GitHub.layer, FetchHttpClient.layer]))
+    return releaseLayer(root).pipe(Layer.provide([gitLayer(root), gitHubLayer, FetchHttpClient.layer]))
   }),
 ).pipe(Layer.provideMerge([BunServices.layer, BunCrypto.layer]))
 

@@ -36,21 +36,21 @@ export class CommandRequests extends Context.Service<
     readonly request: (request: CommandRequest) => Effect.Effect<void>
     readonly next: Effect.Effect<CommandRequest>
   }
->()("efftui/commands/CommandRequests") {
-  static readonly layer = Layer.effect(
-    CommandRequests,
-    Effect.gen(function* () {
-      const queue = yield* Queue.unbounded<CommandRequest>()
+>()("efftui/commands/CommandRequests") {}
 
-      return CommandRequests.of({
-        request: Effect.fn("CommandRequests.request")(function* (request: CommandRequest) {
-          yield* Queue.offer(queue, request)
-        }),
-        next: Queue.take(queue),
-      })
-    }),
-  )
-}
+export const commandRequestsLayer = Layer.effect(
+  CommandRequests,
+  Effect.gen(function* () {
+    const queue = yield* Queue.unbounded<CommandRequest>()
+
+    return CommandRequests.of({
+      request: Effect.fn("CommandRequests.request")(function* (request: CommandRequest) {
+        yield* Queue.offer(queue, request)
+      }),
+      next: Queue.take(queue),
+    })
+  }),
+)
 
 const NoPayload = Schema.Struct({})
 

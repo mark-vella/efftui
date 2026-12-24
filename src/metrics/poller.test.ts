@@ -23,7 +23,7 @@ import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 import * as TestClock from "effect/testing/TestClock"
 
 import { demo } from "@efftui/demo/program.ts"
-import { DevToolsClients } from "@efftui/devtools/clients.ts"
+import { DevToolsClients, devToolsClientsLayer } from "@efftui/devtools/clients.ts"
 import { ClientId, SampleId, ServerStatus } from "@efftui/devtools/domain.ts"
 import type { ClientsView, ObservedSnapshot } from "@efftui/devtools/domain.ts"
 import { it, testEffect } from "@efftui/testing/effect-test.ts"
@@ -34,7 +34,7 @@ import { frameHistory, framePolledAt, frameViews, MetricsFrame, SelectionGenerat
 import { SeriesHistory } from "./history.ts"
 import type { MetricHistory } from "./history.ts"
 import type { MetricView } from "./metric-view.ts"
-import { InitialPollInterval, MetricsPoller, MetricsRequestTimeout, Refreshed } from "./poller.ts"
+import { InitialPollInterval, MetricsPoller, MetricsRequestTimeout, Refreshed, metricsPollerLayer } from "./poller.ts"
 import { PollingStatus } from "./polling.ts"
 import type { PolledMetrics } from "./polling.ts"
 
@@ -43,22 +43,22 @@ const isInvalidPollInterval = Schema.is(InvalidPollInterval)
 const tracerLogs = Logger.layer([Logger.tracerLogger])
 
 const itWithClients = testEffect(
-  MetricsPoller.layer.pipe(Layer.provideMerge(DevToolsClients.layer), Layer.provideMerge(tracerLogs)),
+  metricsPollerLayer.pipe(Layer.provideMerge(devToolsClientsLayer), Layer.provideMerge(tracerLogs)),
 )
 
 const itWithRequestTimeout = testEffect(
-  MetricsPoller.layer.pipe(
+  metricsPollerLayer.pipe(
     Layer.provide(Layer.succeed(MetricsRequestTimeout, Duration.millis(200))),
-    Layer.provideMerge(DevToolsClients.layer),
+    Layer.provideMerge(devToolsClientsLayer),
     Layer.provideMerge(tracerLogs),
   ),
 )
 
 const itPollingOnce = testEffect(
-  MetricsPoller.layer.pipe(
+  metricsPollerLayer.pipe(
     Layer.provide(Layer.succeed(MetricsRequestTimeout, Duration.millis(100))),
     Layer.provide(Layer.succeed(InitialPollInterval, Duration.hours(1))),
-    Layer.provideMerge(DevToolsClients.layer),
+    Layer.provideMerge(devToolsClientsLayer),
     Layer.provideMerge(tracerLogs),
   ),
 )
@@ -583,7 +583,7 @@ const withFakeApps = Effect.fnUntraced(function* <A, E>(
     asked: Queue.take(asks),
   }
 
-  return yield* body(apps).pipe(Effect.provide(MetricsPoller.layer.pipe(Layer.provide(clients))))
+  return yield* body(apps).pipe(Effect.provide(metricsPollerLayer.pipe(Layer.provide(clients))))
 })
 
 const currentHistory = MetricsPoller.use((poller) => Effect.map(poller.current, ({ frame }) => frameHistory(frame)))

@@ -11,14 +11,14 @@ import { releaseServices } from "@efftui/release/testing/release-services.ts"
 import { stubCheckout } from "@efftui/release/testing/stub-binary.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { Release } from "./Release.ts"
+import { Release, releaseLayer } from "./Release.ts"
 import { CheckFailed, TagMismatch } from "./error.ts"
 
 const it = testEffect(releaseServices)
 
 const checkIn = (root: string, tag: Option.Option<string>) =>
   Release.use((release) => release.check({ tag })).pipe(
-    Effect.provide(Release.layer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
+    Effect.provide(releaseLayer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
   )
 
 const scripts = ["gate", "perf:cpu"]

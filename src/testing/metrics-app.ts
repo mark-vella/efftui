@@ -20,7 +20,7 @@ import { emptyFrame, frameViews, observedFrame, SelectionGeneration } from "@eff
 import { MetricsPoller, Refreshed } from "@efftui/metrics/poller.ts"
 import { PollingStatus } from "@efftui/metrics/polling.ts"
 import type { PolledMetrics } from "@efftui/metrics/polling.ts"
-import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+import { sessionWritesLayer } from "@efftui/session/SessionWrites.ts"
 import * as Projection from "@efftui/session/projection.ts"
 
 const decodeMetricsRequest = Schema.decodeUnknownOption(
@@ -232,4 +232,4 @@ export const polledMetrics = (
 export const writablePolledMetrics = (
   polls: Array.NonEmptyReadonlyArray<ReadonlyArray<DevToolsSchema.Metric>>,
   polling: Polling,
-) => Layer.fresh(SessionWrites.layer).pipe(Layer.provideMerge(polledMetrics(polls, polling)))
+) => Layer.fresh(sessionWritesLayer).pipe(Layer.provideMerge(polledMetrics(polls, polling)))

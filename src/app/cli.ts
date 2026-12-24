@@ -19,7 +19,7 @@ import { sessionFlags, agentCommands } from "@efftui/cli/commands.ts"
 import { eventsCommand } from "@efftui/cli/events/command.ts"
 import { targetPort } from "@efftui/cli/resolve.ts"
 import type { SessionTarget } from "@efftui/cli/resolve.ts"
-import { SessionConfig } from "@efftui/config/SessionConfig.ts"
+import { sessionConfigLayer } from "@efftui/config/SessionConfig.ts"
 import type { RemoteEndpoint } from "@efftui/remote/RemoteSession.ts"
 import { ensureSession, liveSession } from "@efftui/server/ensure.ts"
 import { acquireStartLock } from "@efftui/server/lock.ts"
@@ -175,7 +175,7 @@ const tui = Effect.fnUntraced(function* (target: SessionTarget & { readonly embe
     return yield* tuiProgram(appLayer)
   }
 
-  const port = yield* targetPort(target).pipe(Effect.provide(SessionConfig.layer))
+  const port = yield* targetPort(target).pipe(Effect.provide(sessionConfigLayer))
   const { record } = yield* sessionToAttach(port)
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
   const fs = yield* FileSystem.FileSystem

@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url"
 
 import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 
-import { InspectorClient } from "./InspectorClient.ts"
+import { InspectorClient, inspectorClientLayer } from "./InspectorClient.ts"
 import type { Dialect, InspectorConnection, InspectorError, InspectorUrl, ScriptPosition } from "./InspectorClient.ts"
 import { instrumentationApi, instrumentationSource } from "./instrumentation.ts"
 
@@ -580,19 +580,19 @@ export class EffectDebugger extends Context.Service<
       url: InspectorUrl,
     ) => Effect.Effect<DebugSession, DebuggerError | InstrumentationConflict | DebuggerAlreadyAttached, Scope.Scope>
   }
->()("efftui/debugger/EffectDebugger") {
-  static readonly layer = Layer.effect(
-    EffectDebugger,
-    Effect.gen(function* () {
-      const inspector = yield* InspectorClient
+>()("efftui/debugger/EffectDebugger") {}
 
-      const attach = Effect.fn("EffectDebugger.attach")(function* (url: InspectorUrl) {
-        const connection = yield* inspector.connect(url)
+export const effectDebuggerLayer = Layer.effect(
+  EffectDebugger,
+  Effect.gen(function* () {
+    const inspector = yield* InspectorClient
 
-        return yield* makeSession(connection)
-      })
+    const attach = Effect.fn("EffectDebugger.attach")(function* (url: InspectorUrl) {
+      const connection = yield* inspector.connect(url)
 
-      return EffectDebugger.of({ attach })
-    }),
-  ).pipe(Layer.provide(InspectorClient.layer))
-}
+      return yield* makeSession(connection)
+    })
+
+    return EffectDebugger.of({ attach })
+  }),
+).pipe(Layer.provide(inspectorClientLayer))

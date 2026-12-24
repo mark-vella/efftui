@@ -127,185 +127,185 @@ export class MetricsPoller extends Context.Service<
     readonly reset: Effect.Effect<void, SessionRequestFailed>
     readonly resume: Effect.Effect<void, SessionRequestFailed>
   }
->()("efftui/metrics/MetricsPoller") {
-  static readonly layer = Layer.effect(
-    MetricsPoller,
-    Effect.gen(function* () {
-      const clients = yield* DevToolsClients
-      const requestTimeout = yield* MetricsRequestTimeout
-      const initialInterval = yield* InitialPollInterval
+>()("efftui/metrics/MetricsPoller") {}
 
-      const polling = yield* FiberHandle.make()
-      const transitions = yield* Semaphore.make(1)
+export const metricsPollerLayer = Layer.effect(
+  MetricsPoller,
+  Effect.gen(function* () {
+    const clients = yield* DevToolsClients
+    const requestTimeout = yield* MetricsRequestTimeout
+    const initialInterval = yield* InitialPollInterval
 
-      const state = yield* Projection.make<{ readonly interval: Duration.Duration; readonly polled: PolledMetrics }>({
-        interval: initialInterval,
-        polled: { status: idle, frame: emptyFrame(Option.none(), SelectionGeneration.make(0)) },
+    const polling = yield* FiberHandle.make()
+    const transitions = yield* Semaphore.make(1)
+
+    const state = yield* Projection.make<{ readonly interval: Duration.Duration; readonly polled: PolledMetrics }>({
+      interval: initialInterval,
+      polled: { status: idle, frame: emptyFrame(Option.none(), SelectionGeneration.make(0)) },
+    })
+
+    const getPolled = Projection.get(state).pipe(Effect.map(({ polled }) => polled))
+
+    const polledChanges = Projection.changes(state).pipe(
+      Stream.map(({ polled }) => polled),
+      Stream.changes,
+    )
+
+    const intervalChanges = Projection.changes(state).pipe(
+      Stream.map(({ interval }) => interval),
+      Stream.changes,
+    )
+
+    const updatePolled = (f: (current: PolledMetrics) => PolledMetrics) =>
+      Projection.update(state, (current) => ({ ...current, polled: f(current.polled) }))
+
+    const setPolled = (next: PolledMetrics) => updatePolled(() => next)
+
+    const modifyPolledSome = (f: (current: PolledMetrics) => readonly [boolean, Option.Option<PolledMetrics>]) =>
+      Projection.modifySome(state, (current) => {
+        const [result, next] = f(current.polled)
+
+        return [result, Option.map(next, (polled) => ({ ...current, polled }))] as const
       })
 
-      const getPolled = Projection.get(state).pipe(Effect.map(({ polled }) => polled))
+    const record = (observed: ObservedSnapshot) =>
+      updatePolled(({ frame }) => ({
+        status: polledBy(observed.clientId),
+        frame: observedFrame(frame, observed),
+      }))
 
-      const polledChanges = Projection.changes(state).pipe(
-        Stream.map(({ polled }) => polled),
-        Stream.changes,
-      )
+    const requestSnapshot = Effect.fnUntraced(function* (id: ClientId) {
+      const { frame } = yield* getPolled
+      const reply = yield* clients.requestMetrics(id).pipe(Effect.timeoutOption(requestTimeout))
 
-      const intervalChanges = Projection.changes(state).pipe(
-        Stream.map(({ interval }) => interval),
-        Stream.changes,
-      )
+      if (Option.isSome(reply)) {
+        return
+      }
 
-      const updatePolled = (f: (current: PolledMetrics) => PolledMetrics) =>
-        Projection.update(state, (current) => ({ ...current, polled: f(current.polled) }))
+      const stalled = yield* modifyPolledSome(stallIfUnchanged(frame))
 
-      const setPolled = (next: PolledMetrics) => updatePolled(() => next)
+      if (stalled) {
+        yield* Effect.logWarning("Metrics request unanswered").pipe(Effect.annotateLogs({ clientId: id }))
+      }
+    })
 
-      const modifyPolledSome = (f: (current: PolledMetrics) => readonly [boolean, Option.Option<PolledMetrics>]) =>
-        Projection.modifySome(state, (current) => {
-          const [result, next] = f(current.polled)
+    const poll = Effect.fnUntraced(
+      function* (id: ClientId) {
+        const snapshots = yield* clients.observeMetrics(id)
 
-          return [result, Option.map(next, (polled) => ({ ...current, polled }))] as const
-        })
-
-      const record = (observed: ObservedSnapshot) =>
-        updatePolled(({ frame }) => ({
-          status: polledBy(observed.clientId),
-          frame: observedFrame(frame, observed),
-        }))
-
-      const requestSnapshot = Effect.fnUntraced(function* (id: ClientId) {
-        const { frame } = yield* getPolled
-        const reply = yield* clients.requestMetrics(id).pipe(Effect.timeoutOption(requestTimeout))
-
-        if (Option.isSome(reply)) {
-          return
-        }
-
-        const stalled = yield* modifyPolledSome(stallIfUnchanged(frame))
-
-        if (stalled) {
-          yield* Effect.logWarning("Metrics request unanswered").pipe(Effect.annotateLogs({ clientId: id }))
-        }
-      })
-
-      const poll = Effect.fnUntraced(
-        function* (id: ClientId) {
-          const snapshots = yield* clients.observeMetrics(id)
-
-          const requests = intervalChanges.pipe(
-            Stream.switchMap((every) => Stream.fromEffectSchedule(requestSnapshot(id), Schedule.spaced(every))),
-            Stream.runDrain,
-          )
-
-          yield* Effect.all([Stream.runForEach(snapshots, record), requests], { concurrency: 2, discard: true })
-        },
-        Effect.scoped,
-        Effect.catchTag("DevToolsClients.ClientNotConnected", () => Effect.void),
-      )
-
-      const startPolling = (id: ClientId) => FiberHandle.run(polling, poll(id)).pipe(Effect.asVoid)
-
-      const follow = Effect.fnUntraced(function* (active: Option.Option<ClientId>) {
-        const { frame } = yield* getPolled
-
-        if (Equal.equals(active, frameClient(frame))) {
-          return
-        }
-
-        yield* FiberHandle.clear(polling)
-        yield* setPolled({
-          status: Option.match(active, { onNone: () => idle, onSome: polledBy }),
-          frame: emptyFrame(active, SelectionGeneration.make(frame.selectionGeneration + 1)),
-        })
-        yield* Option.match(active, { onNone: () => Effect.void, onSome: startPolling })
-        yield* Effect.logDebug("Metrics poller follows the active client").pipe(
-          Effect.annotateLogs({ clientId: Option.getOrNull(active) }),
-        )
-      }, Semaphore.withPermit(transitions))
-
-      yield* clients.clients.pipe(
-        Stream.map((view) => view.active),
-        Stream.changes,
-        Stream.runForEach(follow),
-        Effect.forkScoped,
-      )
-
-      const refresh = Effect.fn("MetricsPoller.refresh")(function* (id: ClientId) {
-        const start = yield* getPolled
-        const generation = start.frame.selectionGeneration
-        const observed = yield* clients.requestMetrics(id)
-
-        if (!Option.contains(recordingClient(start.status), id)) {
-          return Refreshed.Unrecorded({ snapshot: observed })
-        }
-
-        const settled = yield* polledChanges.pipe(
-          Stream.filter(settlesRefresh(generation, observed)),
-          Stream.runHead,
-          Effect.flatMap(Effect.fromOption),
-          Effect.orDie,
+        const requests = intervalChanges.pipe(
+          Stream.switchMap((every) => Stream.fromEffectSchedule(requestSnapshot(id), Schedule.spaced(every))),
+          Stream.runDrain,
         )
 
-        return records(generation, observed)(settled)
-          ? Refreshed.Recorded({ polled: settled })
-          : Refreshed.Unrecorded({ snapshot: observed })
+        yield* Effect.all([Stream.runForEach(snapshots, record), requests], { concurrency: 2, discard: true })
+      },
+      Effect.scoped,
+      Effect.catchTag("DevToolsClients.ClientNotConnected", () => Effect.void),
+    )
+
+    const startPolling = (id: ClientId) => FiberHandle.run(polling, poll(id)).pipe(Effect.asVoid)
+
+    const follow = Effect.fnUntraced(function* (active: Option.Option<ClientId>) {
+      const { frame } = yield* getPolled
+
+      if (Equal.equals(active, frameClient(frame))) {
+        return
+      }
+
+      yield* FiberHandle.clear(polling)
+      yield* setPolled({
+        status: Option.match(active, { onNone: () => idle, onSome: polledBy }),
+        frame: emptyFrame(active, SelectionGeneration.make(frame.selectionGeneration + 1)),
       })
+      yield* Option.match(active, { onNone: () => Effect.void, onSome: startPolling })
+      yield* Effect.logDebug("Metrics poller follows the active client").pipe(
+        Effect.annotateLogs({ clientId: Option.getOrNull(active) }),
+      )
+    }, Semaphore.withPermit(transitions))
 
-      const setPollInterval = Effect.fn("MetricsPoller.setPollInterval")(function* (every: Duration.Duration) {
-        if (!Duration.isFinite(every) || !Duration.isPositive(every)) {
-          return yield* InvalidPollInterval.make({ interval: every })
-        }
+    yield* clients.clients.pipe(
+      Stream.map((view) => view.active),
+      Stream.changes,
+      Stream.runForEach(follow),
+      Effect.forkScoped,
+    )
 
-        yield* Projection.update(state, (current) => ({ ...current, interval: every }))
-      })
+    const refresh = Effect.fn("MetricsPoller.refresh")(function* (id: ClientId) {
+      const start = yield* getPolled
+      const generation = start.frame.selectionGeneration
+      const observed = yield* clients.requestMetrics(id)
 
-      const pause = FiberHandle.clear(polling).pipe(
-        Effect.andThen(getPolled),
-        Effect.flatMap(({ status, frame }) => setPolled({ status: pausedStatus(status), frame })),
-        Semaphore.withPermit(transitions),
-        Effect.withSpan("MetricsPoller.pause"),
+      if (!Option.contains(recordingClient(start.status), id)) {
+        return Refreshed.Unrecorded({ snapshot: observed })
+      }
+
+      const settled = yield* polledChanges.pipe(
+        Stream.filter(settlesRefresh(generation, observed)),
+        Stream.runHead,
+        Effect.flatMap(Effect.fromOption),
+        Effect.orDie,
       )
 
-      const reset = FiberHandle.clear(polling).pipe(
-        Effect.andThen(getPolled),
-        Effect.flatMap(({ status, frame }) =>
-          setPolled({
-            status: pausedStatus(status),
-            frame: emptyFrame(frameClient(frame), frame.selectionGeneration),
-          }),
-        ),
-        Semaphore.withPermit(transitions),
-        Effect.withSpan("MetricsPoller.reset"),
-      )
+      return records(generation, observed)(settled)
+        ? Refreshed.Recorded({ polled: settled })
+        : Refreshed.Unrecorded({ snapshot: observed })
+    })
 
-      const resume = getPolled.pipe(
-        Effect.flatMap(({ status }) =>
-          PollingStatus.match(status, {
-            Idle: () => Effect.void,
-            Polling: () => Effect.void,
-            Stalled: () => Effect.void,
-            Paused: ({ clientId }) =>
-              updatePolled((current) => ({ ...current, status: polledBy(clientId) })).pipe(
-                Effect.andThen(startPolling(clientId)),
-              ),
-          }),
-        ),
-        Semaphore.withPermit(transitions),
-        Effect.withSpan("MetricsPoller.resume"),
-      )
+    const setPollInterval = Effect.fn("MetricsPoller.setPollInterval")(function* (every: Duration.Duration) {
+      if (!Duration.isFinite(every) || !Duration.isPositive(every)) {
+        return yield* InvalidPollInterval.make({ interval: every })
+      }
 
-      return MetricsPoller.of({
-        observations: Projection.observations(state),
-        changes: polledChanges,
-        current: getPolled,
-        latest: getPolled.pipe(Effect.map(({ frame }) => frameViews(frame))),
-        pollInterval: intervalChanges,
-        refresh,
-        setPollInterval,
-        pause,
-        reset,
-        resume,
-      })
-    }),
-  )
-}
+      yield* Projection.update(state, (current) => ({ ...current, interval: every }))
+    })
+
+    const pause = FiberHandle.clear(polling).pipe(
+      Effect.andThen(getPolled),
+      Effect.flatMap(({ status, frame }) => setPolled({ status: pausedStatus(status), frame })),
+      Semaphore.withPermit(transitions),
+      Effect.withSpan("MetricsPoller.pause"),
+    )
+
+    const reset = FiberHandle.clear(polling).pipe(
+      Effect.andThen(getPolled),
+      Effect.flatMap(({ status, frame }) =>
+        setPolled({
+          status: pausedStatus(status),
+          frame: emptyFrame(frameClient(frame), frame.selectionGeneration),
+        }),
+      ),
+      Semaphore.withPermit(transitions),
+      Effect.withSpan("MetricsPoller.reset"),
+    )
+
+    const resume = getPolled.pipe(
+      Effect.flatMap(({ status }) =>
+        PollingStatus.match(status, {
+          Idle: () => Effect.void,
+          Polling: () => Effect.void,
+          Stalled: () => Effect.void,
+          Paused: ({ clientId }) =>
+            updatePolled((current) => ({ ...current, status: polledBy(clientId) })).pipe(
+              Effect.andThen(startPolling(clientId)),
+            ),
+        }),
+      ),
+      Semaphore.withPermit(transitions),
+      Effect.withSpan("MetricsPoller.resume"),
+    )
+
+    return MetricsPoller.of({
+      observations: Projection.observations(state),
+      changes: polledChanges,
+      current: getPolled,
+      latest: getPolled.pipe(Effect.map(({ frame }) => frameViews(frame))),
+      pollInterval: intervalChanges,
+      refresh,
+      setPollInterval,
+      pause,
+      reset,
+      resume,
+    })
+  }),
+)

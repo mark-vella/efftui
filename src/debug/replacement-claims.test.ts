@@ -9,9 +9,13 @@ import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
-import { DebugAuthority, DebuggerState, LeaseGeneration } from "@efftui/debugger/DebugAuthority.ts"
+import {
+  DebuggerState,
+  LeaseGeneration,
+  debugAuthorityWithoutDependenciesLayer,
+} from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
 import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
@@ -24,13 +28,13 @@ import type { EffectActor } from "@xstate/effect"
 import { DebugControl } from "./control.ts"
 import { ForeignClaim, foreignClaims, heldElsewhere, sessionMachine } from "./session.ts"
 
-const it = testEffect(Layer.merge(BunServices.layer, CommandRequests.layer))
+const it = testEffect(Layer.merge(BunServices.layer, commandRequestsLayer))
 
 type SessionActor = EffectActor<typeof sessionMachine>
 
 const running = { ...checkoutSession, state: Stream.make(DebuggeeState.Running()).pipe(Stream.concat(Stream.never)) }
 
-const authority = DebugAuthority.layerWithoutDependencies.pipe(
+const authority = debugAuthorityWithoutDependenciesLayer.pipe(
   Layer.provide([
     BunCrypto.layer,
     Layer.succeed(CurrentSession, CurrentSession.of({ attach: () => Effect.succeed(running), detach: Effect.void })),

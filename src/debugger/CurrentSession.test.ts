@@ -5,14 +5,14 @@ import * as Stream from "effect/Stream"
 
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { CurrentSession } from "./CurrentSession.ts"
+import { CurrentSession, currentSessionLayer } from "./CurrentSession.ts"
 import { DebuggeeState } from "./EffectDebugger.ts"
 import type { DebugSession } from "./EffectDebugger.ts"
 import { InspectorConnectFailed, InspectorUrl } from "./InspectorClient.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "./fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "./fixtures/inspectable-process.ts"
 
-const it = testEffect(CurrentSession.layer)
+const it = testEffect(currentSessionLayer)
 
 const stateTag = DebuggeeState.$match({
   Running: () => "Running",

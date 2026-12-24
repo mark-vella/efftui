@@ -116,78 +116,78 @@ export class Editor extends Context.Service<
   {
     readonly open: (location: SourceLocation) => Effect.Effect<string, NoEditor | EditorFailed>
   }
->()("efftui/editor/Editor") {
-  static readonly layer = Layer.effect(
-    Editor,
-    Effect.gen(function* () {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const terminal = yield* Terminal
-      const { settings } = yield* AppConfig
+>()("efftui/editor/Editor") {}
 
-      const launchFor = Effect.fnUntraced(function* (location: SourceLocation) {
-        const visual = yield* editorVariable("VISUAL")
-        const editor = yield* editorVariable("EDITOR")
+export const editorLayer = Layer.effect(
+  Editor,
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const terminal = yield* Terminal
+    const { settings } = yield* AppConfig
 
-        const environmentEditor = Option.orElse(visual, () => editor)
-        const configured = Option.flatMap(settings.editor, (template) => configuredLaunch(template, location))
-        const fromEnvironment = Option.map(environmentEditor, environmentLaunch(location))
+    const launchFor = Effect.fnUntraced(function* (location: SourceLocation) {
+      const visual = yield* editorVariable("VISUAL")
+      const editor = yield* editorVariable("EDITOR")
 
-        return yield* Effect.fromOption(Option.orElse(configured, () => fromEnvironment)).pipe(
-          Effect.mapError(() => NoEditor.make({})),
-        )
-      })
+      const environmentEditor = Option.orElse(visual, () => editor)
+      const configured = Option.flatMap(settings.editor, (template) => configuredLaunch(template, location))
+      const fromEnvironment = Option.map(environmentEditor, environmentLaunch(location))
 
-      const startDetached = Effect.fnUntraced(
-        function* (command: Command) {
-          const [program, ...args] = command
-
-          const handle = yield* spawner.spawn(
-            ChildProcess.make(program, args, { detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore" }),
-          )
-
-          yield* Effect.asVoid(handle.unref)
-        },
-        Effect.scoped,
-        (effect, command) => Effect.mapError(effect, launchFailed(command)),
+      return yield* Effect.fromOption(Option.orElse(configured, () => fromEnvironment)).pipe(
+        Effect.mapError(() => NoEditor.make({})),
       )
+    })
 
-      const runInTerminal = Effect.fnUntraced(function* (command: Command) {
+    const startDetached = Effect.fnUntraced(
+      function* (command: Command) {
         const [program, ...args] = command
 
-        const exitCode = yield* terminal
-          .handOver(
-            spawner.exitCode(
-              ChildProcess.make(program, args, {
-                detached: false,
-                stdin: "inherit",
-                stdout: "inherit",
-                stderr: "inherit",
-              }),
-            ),
-          )
-          .pipe(Effect.mapError(launchFailed(command)))
+        const handle = yield* spawner.spawn(
+          ChildProcess.make(program, args, { detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore" }),
+        )
 
-        if (exitCode !== ChildProcessSpawner.ExitCode(0)) {
-          return yield* EditorFailed.make({
-            command: commandText(command),
-            reason: `exited with code ${exitCode}`,
-            cause: exitCode,
-          })
-        }
-      })
+        yield* Effect.asVoid(handle.unref)
+      },
+      Effect.scoped,
+      (effect, command) => Effect.mapError(effect, launchFailed(command)),
+    )
 
-      const open = Effect.fn("Editor.open")(function* (location: SourceLocation) {
-        const launch = yield* launchFor(location)
+    const runInTerminal = Effect.fnUntraced(function* (command: Command) {
+      const [program, ...args] = command
 
-        yield* Launch.$match(launch, {
-          Detached: ({ command }) => startDetached(command),
-          InTerminal: ({ command }) => runInTerminal(command),
+      const exitCode = yield* terminal
+        .handOver(
+          spawner.exitCode(
+            ChildProcess.make(program, args, {
+              detached: false,
+              stdin: "inherit",
+              stdout: "inherit",
+              stderr: "inherit",
+            }),
+          ),
+        )
+        .pipe(Effect.mapError(launchFailed(command)))
+
+      if (exitCode !== ChildProcessSpawner.ExitCode(0)) {
+        return yield* EditorFailed.make({
+          command: commandText(command),
+          reason: `exited with code ${exitCode}`,
+          cause: exitCode,
         })
+      }
+    })
 
-        return Array.headNonEmpty(launch.command)
+    const open = Effect.fn("Editor.open")(function* (location: SourceLocation) {
+      const launch = yield* launchFor(location)
+
+      yield* Launch.$match(launch, {
+        Detached: ({ command }) => startDetached(command),
+        InTerminal: ({ command }) => runInTerminal(command),
       })
 
-      return Editor.of({ open })
-    }),
-  ).pipe(Layer.provide(BunChildProcessSpawner.layer.pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))))
-}
+      return Array.headNonEmpty(launch.command)
+    })
+
+    return Editor.of({ open })
+  }),
+).pipe(Layer.provide(BunChildProcessSpawner.layer.pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))))

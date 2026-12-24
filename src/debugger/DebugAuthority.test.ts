@@ -36,6 +36,8 @@ import {
   PauseGeneration,
   StaleState,
   RemoteLeaseAdmission,
+  debugAuthorityLayer,
+  debugAuthorityWithoutDependenciesLayer,
 } from "./DebugAuthority.ts"
 import type { Consumer, DebuggerStatus, DebuggerUpdate, LeaseToken } from "./DebugAuthority.ts"
 import { DebuggeeState, FiberId, RemoteObjectId, RemoteValue } from "./EffectDebugger.ts"
@@ -47,12 +49,13 @@ import {
   InspectorError,
   InspectorTimedOut,
   InspectorUrl,
+  inspectorClientLayer,
 } from "./InspectorClient.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "./fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "./fixtures/inspectable-process.ts"
 import { instrumentationApi, instrumentationSource } from "./instrumentation.ts"
 
-const live = testEffect(Layer.mergeAll(DebugAuthority.layer, InspectorClient.layer))
+const live = testEffect(Layer.mergeAll(debugAuthorityLayer, inspectorClientLayer))
 
 const tui: Consumer = { kind: "tui", name: "efftui" }
 
@@ -111,7 +114,7 @@ const fakeSession = Effect.fnUntraced(function* (overrides: Partial<DebugSession
 })
 
 const over = (session: DebugSession, detach: Effect.Effect<void> = Effect.void) =>
-  DebugAuthority.layerWithoutDependencies.pipe(
+  debugAuthorityWithoutDependenciesLayer.pipe(
     Layer.provide(Layer.succeed(CurrentSession, CurrentSession.of({ attach: () => Effect.succeed(session), detach }))),
     Layer.provide(BunCrypto.layer),
   )
@@ -893,7 +896,7 @@ describe("ending an attachment", () => {
           return { afterFailure: controllerOf({ status: afterFailure }), granted }
         }).pipe(
           Effect.provide(
-            DebugAuthority.layerWithoutDependencies.pipe(
+            debugAuthorityWithoutDependenciesLayer.pipe(
               Layer.provide(Layer.succeed(CurrentSession, current)),
               Layer.provide(BunCrypto.layer),
             ),
@@ -931,7 +934,7 @@ describe("ending an attachment", () => {
         return { refused, status: yield* authority.status }
       }).pipe(
         Effect.provide(
-          DebugAuthority.layerWithoutDependencies.pipe(
+          debugAuthorityWithoutDependenciesLayer.pipe(
             Layer.provide(Layer.succeed(CurrentSession, current)),
             Layer.provide(BunCrypto.layer),
           ),
@@ -1290,7 +1293,7 @@ for (const acquiredFirst of [false, true]) {
         const started = yield* Deferred.make<void>()
         const interrupted = yield* Deferred.make<void>()
 
-        const authorityLayer = DebugAuthority.layerWithoutDependencies.pipe(
+        const authorityLayer = debugAuthorityWithoutDependenciesLayer.pipe(
           Layer.provide([
             BunCrypto.layer,
             Layer.succeed(CurrentSession, {
@@ -1333,7 +1336,7 @@ it.effect("binding during connect preserves the HTTP TUI lease beyond its initia
     const finish = yield* Deferred.make<void>()
     const { session } = yield* fakeSession()
 
-    const authorityLayer = DebugAuthority.layerWithoutDependencies.pipe(
+    const authorityLayer = debugAuthorityWithoutDependenciesLayer.pipe(
       Layer.provide([
         BunCrypto.layer,
         Layer.succeed(CurrentSession, {

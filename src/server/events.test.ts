@@ -16,10 +16,15 @@ import * as TestClock from "effect/testing/TestClock"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { DebugAuthority, DebuggerChange, DebuggerState, DetachReason } from "@efftui/debugger/DebugAuthority.ts"
-import { DevToolsClients } from "@efftui/devtools/clients.ts"
+import { DevToolsClients, devToolsClientsLayer } from "@efftui/devtools/clients.ts"
 import { ClientId, ServerStatus } from "@efftui/devtools/domain.ts"
 import { MetricsFrame, SelectionGeneration } from "@efftui/metrics/frame.ts"
-import { InitialPollInterval, MetricsPoller, MetricsRequestTimeout } from "@efftui/metrics/poller.ts"
+import {
+  InitialPollInterval,
+  MetricsPoller,
+  MetricsRequestTimeout,
+  metricsPollerLayer,
+} from "@efftui/metrics/poller.ts"
 import { PollingStatus } from "@efftui/metrics/polling.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
@@ -33,13 +38,13 @@ import {
   request,
   sessionCredentials,
 } from "@efftui/testing/session-api.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { SpanStore, spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 
 import { IngestStatus } from "./Api.ts"
 import type { EventTopic, SessionEvent } from "./Api.ts"
 import { LeaseHeader } from "./DebuggerApi.ts"
 import { SessionEndpoint } from "./SessionEndpoint.ts"
-import { EventStreamConsumers, HeartbeatInterval, subscribe } from "./events.ts"
+import { EventStreamConsumers, HeartbeatInterval, subscribe, eventStreamConsumersLayer } from "./events.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
@@ -186,9 +191,9 @@ describe("GET /api/events", () => {
             }),
           ),
         ),
-      ).pipe(Layer.provideMerge(MetricsPoller.layer))
+      ).pipe(Layer.provideMerge(metricsPollerLayer))
 
-      const services = Layer.merge(SpanStore.layer, gated).pipe(Layer.provideMerge(DevToolsClients.layer))
+      const services = Layer.merge(spanStoreLayer, gated).pipe(Layer.provideMerge(devToolsClientsLayer))
 
       yield* inSession(
         Effect.gen(function* () {
@@ -352,12 +357,12 @@ describe("GET /api/events", () => {
 })
 
 const promptPoller = Layer.mergeAll(
-  SpanStore.layer,
-  MetricsPoller.layer.pipe(
+  spanStoreLayer,
+  metricsPollerLayer.pipe(
     Layer.provide(Layer.succeed(MetricsRequestTimeout, Duration.millis(100))),
     Layer.provide(Layer.succeed(InitialPollInterval, Duration.hours(1))),
   ),
-).pipe(Layer.provideMerge(DevToolsClients.layer))
+).pipe(Layer.provideMerge(devToolsClientsLayer))
 
 describe("GET /api/events metrics", () => {
   it.live("sends metrics.frame for each snapshot the active client reports", () =>
@@ -424,9 +429,9 @@ describe("the session event feed", () => {
             observations: poller.observations.pipe(Stream.tap(() => changeOnce)),
           })
         }),
-      ).pipe(Layer.provideMerge(MetricsPoller.layer))
+      ).pipe(Layer.provideMerge(metricsPollerLayer))
 
-      const services = Layer.merge(SpanStore.layer, changedOnSubscribe).pipe(Layer.provideMerge(DevToolsClients.layer))
+      const services = Layer.merge(spanStoreLayer, changedOnSubscribe).pipe(Layer.provideMerge(devToolsClientsLayer))
 
       yield* inSession(
         Effect.gen(function* () {
@@ -572,6 +577,6 @@ describe("the count of event streams per consumer", () => {
         ["EventStreamConsumers.opened", { "session.consumer": `tui:efftui@${process.pid}` }],
         ["EventStreamConsumers.streaming", { "session.consumer": `tui:efftui@${process.pid}` }],
       ])
-    }).pipe(Effect.provide(EventStreamConsumers.layer)),
+    }).pipe(Effect.provide(eventStreamConsumersLayer)),
   )
 })

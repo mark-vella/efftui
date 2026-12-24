@@ -18,7 +18,7 @@ import { onDisk, temporaryDirectory } from "@efftui/testing/disk.ts"
 import { pickFreePort } from "@efftui/testing/free-port.ts"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-import { AppConfig } from "./AppConfig.ts"
+import { appConfigLayer, appConfigTestLayer } from "./AppConfig.ts"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
 
@@ -27,7 +27,7 @@ const roomForAnyPath = 400
 const appWithConfigFile = async (contents: string, start: typeof startSession) => {
   const { path: configHome, scope } = await temporaryDirectory({ "efftui/config.json": contents })
   const environment = ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_CONFIG_HOME: configHome }))
-  const layer = appLayerWith(AppConfig.layer.pipe(Layer.provideMerge(environment)))
+  const layer = appLayerWith(appConfigLayer.pipe(Layer.provideMerge(environment)))
   const setup = await start(layer, { scope, width: roomForAnyPath })
 
   return { setup, configFile: `${configHome}/efftui/config.json` }
@@ -178,7 +178,7 @@ describe("the app configured by its config file", () => {
 
   test("remapped section, view and pane keys drive both the behaviour and every legend and hint, and the defaults stop acting", async () => {
     const setup = await startSession(
-      appLayerWith(AppConfig.layerTest({ keybinds: { surface_next: "n", view_next: "w", pane_next: "ctrl+o" } })),
+      appLayerWith(appConfigTestLayer({ keybinds: { surface_next: "n", view_next: "w", pane_next: "ctrl+o" } })),
       { width: 140, height: 24 },
     )
 

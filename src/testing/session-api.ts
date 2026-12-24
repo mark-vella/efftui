@@ -20,22 +20,25 @@ import * as TestConsole from "effect/testing/TestConsole"
 
 import { tuiLogFile } from "@efftui/app/logger.ts"
 import { SessionConfig, SessionSettings } from "@efftui/config/SessionConfig.ts"
-import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
-import { DevToolsClients, ServerPort } from "@efftui/devtools/clients.ts"
-import { MetricsPoller } from "@efftui/metrics/poller.ts"
+import { DebugAuthority, debugAuthorityLayer } from "@efftui/debugger/DebugAuthority.ts"
+import type { DevToolsClients } from "@efftui/devtools/clients.ts"
+import { ServerPort, devToolsClientsLayer } from "@efftui/devtools/clients.ts"
+import type { MetricsPoller } from "@efftui/metrics/poller.ts"
+import { metricsPollerLayer } from "@efftui/metrics/poller.ts"
 import { Api, Authorization } from "@efftui/server/Api.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import * as SessionServer from "@efftui/server/SessionServer.ts"
 import { Username } from "@efftui/server/auth.ts"
-import { SessionExport } from "@efftui/session/SessionExport.ts"
-import { SessionWrites } from "@efftui/session/SessionWrites.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { sessionExportLayer } from "@efftui/session/SessionExport.ts"
+import { sessionWritesLayer } from "@efftui/session/SessionWrites.ts"
+import type { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 
-const collection = Layer.mergeAll(SpanStore.layer, MetricsPoller.layer).pipe(Layer.provideMerge(DevToolsClients.layer))
+const collection = Layer.mergeAll(spanStoreLayer, metricsPollerLayer).pipe(Layer.provideMerge(devToolsClientsLayer))
 
 const writesOver = (services: Layer.Layer<DevToolsClients | SpanStore | MetricsPoller>) =>
-  SessionWrites.layer.pipe(
-    Layer.provideMerge(SessionExport.layer),
+  sessionWritesLayer.pipe(
+    Layer.provideMerge(sessionExportLayer),
     Layer.provideMerge(services),
     Layer.provideMerge(
       Layer.effectContext(SessionConfig.useSync(({ settings }) => Context.make(ServerPort, settings.server.port))),
@@ -51,7 +54,7 @@ export const sessionApi = (
   settings: typeof SessionSettings.Encoded,
   environment: Record<string, string>,
   services: Layer.Layer<DevToolsClients | SpanStore | MetricsPoller> = collection,
-  authority: Layer.Layer<DebugAuthority> = DebugAuthority.layer,
+  authority: Layer.Layer<DebugAuthority> = debugAuthorityLayer,
 ) =>
   SessionServer.layer(tuiLogFile).pipe(
     Layer.provideMerge(Layer.merge(writesOver(services), authority)),

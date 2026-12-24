@@ -10,7 +10,7 @@ import * as Queue from "effect/Queue"
 import * as Ref from "effect/Ref"
 import * as Stream from "effect/Stream"
 
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { fittedForm, noticeForms } from "@efftui/debug/SessionNotice.tsx"
 import { DebugControl } from "@efftui/debug/control.ts"
 import { DefectCheck, PauseNotice, pauseNotice } from "@efftui/debug/pause.ts"
@@ -29,7 +29,7 @@ import { createEffectActor, send, waitFor } from "@xstate/effect"
 
 import { breakpointsPanelMachine, defectCheck } from "./machine.ts"
 
-const it = testEffect(Layer.mergeAll(CommandRequests.layer, Logger.layer([])))
+const it = testEffect(Layer.mergeAll(commandRequestsLayer, Logger.layer([])))
 
 const pausedAt = { path: "/app/src/order.ts", line: 3, column: 1 }
 

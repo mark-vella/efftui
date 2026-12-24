@@ -18,7 +18,7 @@ import * as TestClock from "effect/testing/TestClock"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
-import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
+import { DebugAuthority, debugAuthorityWithoutDependenciesLayer } from "@efftui/debugger/DebugAuthority.ts"
 import {
   CurrentFiberHookTaken,
   DebuggeeState,
@@ -132,7 +132,7 @@ const fakeSession = Effect.fnUntraced(function* (overrides: Partial<DebugSession
 })
 
 const authorityOver = (attach: ReturnType<CurrentSession["Service"]["attach"]>) =>
-  DebugAuthority.layerWithoutDependencies.pipe(
+  debugAuthorityWithoutDependenciesLayer.pipe(
     Layer.provide(Layer.succeed(CurrentSession, CurrentSession.of({ attach: () => attach, detach: Effect.void }))),
     Layer.provide(BunCrypto.layer),
   )

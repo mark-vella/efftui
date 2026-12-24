@@ -11,19 +11,24 @@ import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
-import { FakeGitHub, fakeToken } from "@efftui/release/testing/fake-github.ts"
+import {
+  FakeGitHub,
+  fakeToken,
+  fakeGitHubLayer,
+  fakeGitHubWithTokenLayer,
+} from "@efftui/release/testing/fake-github.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { AssetOutcome, GitHub } from "./GitHub.ts"
+import { AssetOutcome, GitHub, gitHubLayer } from "./GitHub.ts"
 import { AssetConflict, RequestFailed } from "./error.ts"
 import { ReleaseId, Sha256 } from "./schema.ts"
 
-const it = testEffect(FakeGitHub.layer)
+const it = testEffect(fakeGitHubLayer)
 
-const itWithoutToken = testEffect(FakeGitHub.layerWithToken(Option.none()))
+const itWithoutToken = testEffect(fakeGitHubWithTokenLayer(Option.none()))
 
 const itUnconfigured = testEffect(
-  GitHub.layer.pipe(
+  gitHubLayer.pipe(
     Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
     Layer.provide([BunServices.layer, BunCrypto.layer]),
   ),

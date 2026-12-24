@@ -11,7 +11,7 @@ import { act } from "react"
 
 import { appLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import { FiberId, RemoteValue, SpanFrame } from "@efftui/debugger/EffectDebugger.ts"
 import type { DebugSession } from "@efftui/debugger/EffectDebugger.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
@@ -88,7 +88,7 @@ const lightApp: AppLayer = Layer.mergeAll(
     ],
     { client: ClientId.make(1), every: Duration.millis(500) },
   ),
-).pipe(Layer.provideMerge(appLayerWith(AppConfig.layerTest({ theme: "github-light", server: { port: 0 } }))))
+).pipe(Layer.provideMerge(appLayerWith(appConfigTestLayer({ theme: "github-light", server: { port: 0 } }))))
 
 const openAttachDialog = async (setup: TestRendererSetup) => {
   await pressLeader(setup)

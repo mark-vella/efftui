@@ -9,21 +9,21 @@ import * as Path from "effect/Path"
 
 import { Git } from "@efftui/release/git/Git.ts"
 import { GitHub } from "@efftui/release/github/GitHub.ts"
-import { FakeNpmRegistry } from "@efftui/release/testing/fake-npm-registry.ts"
+import { FakeNpmRegistry, fakeNpmRegistryLayer } from "@efftui/release/testing/fake-npm-registry.ts"
 import { releaseServices } from "@efftui/release/testing/release-services.ts"
 import { stageStub, stubCheckout } from "@efftui/release/testing/stub-binary.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { PublishOutcome, Release } from "./Release.ts"
+import { PublishOutcome, Release, releaseLayer } from "./Release.ts"
 import { CommandFailed, StagedFileMissing, TagMismatch, TarballMismatch } from "./error.ts"
 import { Version } from "./model.ts"
 import { targets } from "./targets.ts"
 
-const it = testEffect(Layer.mergeAll(releaseServices, FakeNpmRegistry.layer))
+const it = testEffect(Layer.mergeAll(releaseServices, fakeNpmRegistryLayer))
 
 const publishIn = (root: string, input: { readonly tag: Option.Option<string>; readonly dryRun: boolean }) =>
   Release.use((release) => release.publish(input)).pipe(
-    Effect.provide(Release.layer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
+    Effect.provide(releaseLayer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
   )
 
 const [, linuxArm64, linuxX64] = targets
@@ -236,7 +236,7 @@ describe("release publish", () => {
       Effect.gen(function* () {
         const layout = yield* stagedRelease
 
-        const builtElsewhere = Release.layer(layout.root).pipe(
+        const builtElsewhere = releaseLayer(layout.root).pipe(
           Layer.provide([
             Layer.mock(Git)({}),
             Layer.mock(GitHub)({}),

@@ -7,7 +7,7 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as TestClock from "effect/testing/TestClock"
 
-import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { CommandRequest, CommandRequests, commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { spanStores } from "@efftui/testing/remote-session.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
@@ -167,7 +167,7 @@ const facts = (context: TimelineContext) =>
 
 for (const { where, layer } of spanStores) {
   describe(where, () => {
-    const it = testEffect(Layer.mergeAll(layer, CommandRequests.layer))
+    const it = testEffect(Layer.mergeAll(layer, commandRequestsLayer))
 
     describe("timelineMachine", () => {
       it.effect(

@@ -19,10 +19,10 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { clientsMachine } from "@efftui/clients/views/list/machine.ts"
-import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { CommandRequest, CommandRequests, commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
-import { DebugAuthority, OutcomeUnknown } from "@efftui/debugger/DebugAuthority.ts"
+import { OutcomeUnknown, debugAuthorityWithoutDependenciesLayer } from "@efftui/debugger/DebugAuthority.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import { HeartbeatInterval } from "@efftui/server/events.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
@@ -158,7 +158,7 @@ it.live("closing the remote scope interrupts its pending span retry", () =>
 it.live("a closed session fails reads and writes with a typed outcome and leaves reconnect observable", () =>
   Effect.gen(function* () {
     const session = yield* server
-    const context = yield* Layer.build(remote(session.endpoint).pipe(Layer.provideMerge(CommandRequests.layer)))
+    const context = yield* Layer.build(remote(session.endpoint).pipe(Layer.provideMerge(commandRequestsLayer)))
     const writes = Context.get(context, SessionWrites)
     yield* Scope.close(session.scope, Exit.void)
 
@@ -236,7 +236,7 @@ const current = Layer.effectContext(
   }),
 )
 
-const hangingAuthority = DebugAuthority.layerWithoutDependencies.pipe(Layer.provide([current, BunCrypto.layer]))
+const hangingAuthority = debugAuthorityWithoutDependenciesLayer.pipe(Layer.provide([current, BunCrypto.layer]))
 
 const commands = testEffect(
   remoteOverSession({}, hangingAuthority, { timings: { ...quick, command: Duration.millis(50) } }).pipe(

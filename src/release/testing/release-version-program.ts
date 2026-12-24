@@ -2,7 +2,7 @@ import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
 
 import { BunRuntime } from "@effect/platform-bun"
-import { BranchName, Git, TagName } from "@efftui/release/git/Git.ts"
+import { BranchName, Git, TagName, gitLayer } from "@efftui/release/git/Git.ts"
 
 const program = Effect.gen(function* () {
   const git = yield* Git
@@ -13,4 +13,4 @@ const program = Effect.gen(function* () {
   yield* Console.log(committed)
 })
 
-BunRuntime.runMain(program.pipe(Effect.provide(Git.layer(process.cwd()))))
+BunRuntime.runMain(program.pipe(Effect.provide(gitLayer(process.cwd()))))

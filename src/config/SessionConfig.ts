@@ -70,9 +70,9 @@ export class SessionConfig extends Context.Service<SessionConfig, Configured<Ses
   /** The session's part of settings read with the rest of the config file, and the file's problem. */
   static readonly from = <S extends SessionSettings>({ settings, problem }: Configured<S>) =>
     SessionConfig.of({ settings: Struct.pick(settings, Struct.keys(SessionSettings.fields)), problem })
-
-  static readonly layer = Layer.effect(
-    SessionConfig,
-    readConfigFile(SessionConfigFile, DefaultSessionSettings).pipe(Effect.map(SessionConfig.from)),
-  ).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))
 }
+
+export const sessionConfigLayer = Layer.effect(
+  SessionConfig,
+  readConfigFile(SessionConfigFile, DefaultSessionSettings).pipe(Effect.map(SessionConfig.from)),
+).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))

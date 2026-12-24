@@ -114,25 +114,25 @@ export class OmarchyTheme extends Context.Service<
   {
     readonly current: Stream.Stream<Option.Option<OmarchyCurrent>>
   }
->()("efftui/theme/OmarchyTheme") {
-  static readonly layer = Layer.effect(
-    OmarchyTheme,
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
+>()("efftui/theme/OmarchyTheme") {}
 
-      const directory = yield* Config.String("HOME").pipe(
-        Config.map((home) => path.join(home, ".local", "state", "omarchy", "current")),
-        Config.option,
-        Effect.orDie,
-      )
+export const omarchyThemeLayer = Layer.effect(
+  OmarchyTheme,
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
 
-      return OmarchyTheme.of({
-        current: Option.match(directory, {
-          onNone: () => Stream.succeed(Option.none()),
-          onSome: (home) => following(fs, path, home),
-        }),
-      })
-    }),
-  ).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))
-}
+    const directory = yield* Config.String("HOME").pipe(
+      Config.map((home) => path.join(home, ".local", "state", "omarchy", "current")),
+      Config.option,
+      Effect.orDie,
+    )
+
+    return OmarchyTheme.of({
+      current: Option.match(directory, {
+        onNone: () => Stream.succeed(Option.none()),
+        onSome: (home) => following(fs, path, home),
+      }),
+    })
+  }),
+).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))

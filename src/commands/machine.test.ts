@@ -16,7 +16,7 @@ import { EditorFailed, NoEditor } from "@efftui/editor/error.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { SessionExportFailed } from "@efftui/session/error.ts"
 import { SessionRevision } from "@efftui/session/writes.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { Terminal, terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import { ClipboardUnavailable } from "@efftui/terminal/error.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
@@ -27,7 +27,7 @@ import { displayText } from "@efftui/ui/display-text.ts"
 import { createEffectActor, send, waitFor } from "@xstate/effect"
 import type { EffectActor } from "@xstate/effect"
 
-import { CommandRequest, CommandRequests } from "./CommandRequests.ts"
+import { CommandRequest, CommandRequests, commandRequestsLayer } from "./CommandRequests.ts"
 import { commandsMachine } from "./machine.ts"
 import type { Notice } from "./machine.ts"
 import type { Selected } from "./selection.ts"
@@ -54,10 +54,10 @@ type Services = {
   readonly theme?: Layer.Layer<ThemeState>
 }
 
-const it = testEffect(Layer.mergeAll(CommandRequests.layer, Logger.layer([])))
+const it = testEffect(Layer.mergeAll(commandRequestsLayer, Logger.layer([])))
 
 const withServices = ({
-  terminal = Terminal.layerRecording(Ref.makeUnsafe<ReadonlyArray<string>>([])),
+  terminal = terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([])),
   editor = editorOpening("code"),
   session = exportedTo("/state/exports/now.json"),
   theme = themeSaving(() => Effect.void),
@@ -118,7 +118,7 @@ describe("commandsMachine", () => {
 
       expect(Ref.getUnsafe(copies)).toEqual(["/orders\n?page=2"])
       expect(notice).toEqual(done("Copied http.route: /orders ?page=2"))
-    }).pipe(withServices({ terminal: Terminal.layerRecording(copies) }))
+    }).pipe(withServices({ terminal: terminalRecordingLayer(copies) }))
   })
 
   it.effect(
@@ -136,7 +136,7 @@ describe("commandsMachine", () => {
 
         expect(Ref.getUnsafe(copies)).toEqual([])
         expect(notice).toEqual(done("Exported 6 spans and 2 metrics to /state/exports/now.json"))
-      }).pipe(withServices({ terminal: Terminal.layerRecording(copies) }))
+      }).pipe(withServices({ terminal: terminalRecordingLayer(copies) }))
     },
   )
 
@@ -176,7 +176,7 @@ describe("commandsMachine", () => {
 
       expect(Ref.getUnsafe(copies)).toEqual([])
       expect([nothingSelected, nothingToCopy]).toEqual([failed("Nothing to copy here"), failed("Nothing to copy here")])
-    }).pipe(withServices({ terminal: Terminal.layerRecording(copies) }))
+    }).pipe(withServices({ terminal: terminalRecordingLayer(copies) }))
   })
 
   it.effect("reveal on a selection without a location shows the pane's reason and opens nothing", () => {
@@ -269,7 +269,7 @@ describe("commandsMachine", () => {
           copies: ["/orders"],
           notice: done("Exported 6 spans and 2 metrics to /state/exports/now.json"),
         })
-      }).pipe(withServices({ terminal: Terminal.layerRecording(copies) }))
+      }).pipe(withServices({ terminal: terminalRecordingLayer(copies) }))
     },
   )
 

@@ -184,7 +184,7 @@ export class Readme extends Context.Service<
     /** Draws one still of the same Tracer scene in every built-in theme, returning the files. */
     readonly themes: (port: number) => Effect.Effect<ReadonlyArray<string>, Failure | ThemeNotShown>
   }
->()("efftui/readme/Readme") {
-  /** The README images of the checkout at `root`. Requires Chromium and the Bun platform services. */
-  static readonly layer = (root: string) => Layer.effect(Readme, make(root))
-}
+>()("efftui/readme/Readme") {}
+
+/** The README images of the checkout at `root`. Requires Chromium and the Bun platform services. */
+export const readmeLayer = (root: string) => Layer.effect(Readme, make(root))

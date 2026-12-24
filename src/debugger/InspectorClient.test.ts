@@ -22,13 +22,14 @@ import {
   InspectorTimedOut,
   InspectorUnresponsive,
   InspectorUrl,
+  inspectorClientLayer,
 } from "./InspectorClient.ts"
 import { serveFakeInspector } from "./fixtures/fake-inspector.ts"
 import type { InspectorRequest } from "./fixtures/fake-inspector.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "./fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "./fixtures/inspectable-process.ts"
 
-const it = testEffect(InspectorClient.layer)
+const it = testEffect(inspectorClientLayer)
 
 const decodeUrl = Schema.decodeUnknownResult(InspectorUrl)
 

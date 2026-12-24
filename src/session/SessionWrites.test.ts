@@ -8,26 +8,26 @@ import * as Order from "effect/Order"
 import * as Stream from "effect/Stream"
 
 import { BunServices } from "@effect/platform-bun"
-import { DevToolsClients } from "@efftui/devtools/clients.ts"
+import { DevToolsClients, devToolsClientsLayer } from "@efftui/devtools/clients.ts"
 import { ClientId, ServerStatus } from "@efftui/devtools/domain.ts"
 import { frameClient, MetricsFrame, SelectionGeneration } from "@efftui/metrics/frame.ts"
-import { MetricsPoller } from "@efftui/metrics/poller.ts"
+import { MetricsPoller, metricsPollerLayer } from "@efftui/metrics/poller.ts"
 import { PollingStatus } from "@efftui/metrics/polling.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 
-import { SessionExport } from "./SessionExport.ts"
-import { SessionWrites } from "./SessionWrites.ts"
+import { sessionExportLayer } from "./SessionExport.ts"
+import { SessionWrites, sessionWritesLayer } from "./SessionWrites.ts"
 import { tuiConsumer } from "./consumer.ts"
 import type { Consumer } from "./consumer.ts"
 import { SessionRevision } from "./writes.ts"
 
 const it = testEffect(
-  SessionWrites.layer.pipe(
-    Layer.provideMerge(SessionExport.layer),
-    Layer.provideMerge(Layer.mergeAll(SpanStore.layer, MetricsPoller.layer)),
-    Layer.provideMerge(DevToolsClients.layer),
+  sessionWritesLayer.pipe(
+    Layer.provideMerge(sessionExportLayer),
+    Layer.provideMerge(Layer.mergeAll(spanStoreLayer, metricsPollerLayer)),
+    Layer.provideMerge(devToolsClientsLayer),
     Layer.provideMerge(BunServices.layer),
   ),
 )

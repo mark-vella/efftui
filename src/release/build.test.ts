@@ -11,7 +11,7 @@ import { releaseServices } from "@efftui/release/testing/release-services.ts"
 import { stubCheckout } from "@efftui/release/testing/stub-binary.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { Release } from "./Release.ts"
+import { Release, releaseLayer } from "./Release.ts"
 import { TagMismatch } from "./error.ts"
 import { currentHost } from "./stage.ts"
 
@@ -19,7 +19,7 @@ const it = testEffect(releaseServices)
 
 const buildIn = (root: string, tag: Option.Option<string>) =>
   Release.use((release) => release.build({ tag })).pipe(
-    Effect.provide(Release.layer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
+    Effect.provide(releaseLayer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
   )
 
 describe("release build", () => {

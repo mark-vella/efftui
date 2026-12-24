@@ -7,7 +7,7 @@ import * as Logger from "effect/Logger"
 import * as Option from "effect/Option"
 import * as TestClock from "effect/testing/TestClock"
 
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import {
   AgentControlDisabled,
   CommandBusy,
@@ -42,7 +42,7 @@ import { testEffect } from "@efftui/testing/effect-test.ts"
 import { asDebugProblem, DebugProblem } from "./problem.ts"
 import type { DebugFailure, Remedy } from "./problem.ts"
 
-const it = testEffect(Layer.merge(CommandRequests.layer, Logger.layer([])))
+const it = testEffect(Layer.merge(commandRequestsLayer, Logger.layer([])))
 
 const claude: Consumer = { kind: "agent", name: "claude" }
 

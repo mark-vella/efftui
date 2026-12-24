@@ -21,7 +21,7 @@ import packageJson from "#package.json" with { type: "json" }
 import { Api, InstanceId } from "./Api.ts"
 import { SessionEndpoint } from "./SessionEndpoint.ts"
 import { authorizationLayer, sessionPassword } from "./auth.ts"
-import { EventStreamConsumers, EventStreamsClosing } from "./events.ts"
+import { eventStreamConsumersLayer, eventStreamsClosingOnCloseLayer, eventStreamsClosingLayer } from "./events.ts"
 import { DebuggerHandlers } from "./handlers/debugger.ts"
 import { DocsHandlers } from "./handlers/docs.ts"
 import { EventsHandlers } from "./handlers/events.ts"
@@ -32,7 +32,7 @@ import { WritesHandlers } from "./handlers/writes.ts"
 import { leaseActivityLayer } from "./lease.ts"
 import { corsLayer, originGuardLayer } from "./origin.ts"
 import { Pid, published } from "./record.ts"
-import { SpanTreeVersions } from "./span-sync.ts"
+import { spanTreeVersionsLayer } from "./span-sync.ts"
 
 export const ApiListenPort = Context.Reference<number>("efftui/server/ApiListenPort", { defaultValue: () => 0 })
 
@@ -118,8 +118,8 @@ const routes = Layer.mergeAll(HttpApiBuilder.layer(Api), corsLayer).pipe(
     authorizationLayer,
     originGuardLayer,
     leaseActivityLayer,
-    SpanTreeVersions.layer,
-    EventStreamConsumers.layer,
+    spanTreeVersionsLayer,
+    eventStreamConsumersLayer,
   ]),
 )
 
@@ -129,9 +129,9 @@ const routes = Layer.mergeAll(HttpApiBuilder.layer(Api), corsLayer).pipe(
  * routes serve until just before they stop. A listener that cannot open fails with `ServeError`.
  */
 export const layer = (logFile: (path: Path.Path) => Config.Config<string>) =>
-  Layer.merge(record(logFile), EventStreamsClosing.onClose).pipe(
+  Layer.merge(record(logFile), eventStreamsClosingOnCloseLayer).pipe(
     Layer.provide(HttpRouter.serve(routes, { disableLogger: true })),
     Layer.provideMerge(endpoint),
     Layer.provide(listener),
-    Layer.provide([BunHttpPlatform.layer, Etag.layerWeak, EventStreamsClosing.layer]),
+    Layer.provide([BunHttpPlatform.layer, Etag.layerWeak, eventStreamsClosingLayer]),
   )

@@ -13,7 +13,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import {
   AttachmentGeneration,
   DebuggerChange,
@@ -21,7 +21,7 @@ import {
   LeaseGeneration,
   PauseGeneration,
 } from "@efftui/debugger/domain.ts"
-import { DevToolsClients } from "@efftui/devtools/clients.ts"
+import { DevToolsClients, devToolsClientsLayer } from "@efftui/devtools/clients.ts"
 import { RemoteConnection, RemoteSession, RemoteTimings } from "@efftui/remote/RemoteSession.ts"
 import type { RemoteAccess, RemoteEndpoint } from "@efftui/remote/RemoteSession.ts"
 import { remoteServices } from "@efftui/remote/layer.ts"
@@ -82,7 +82,7 @@ const remoteOver = (endpoint: RemoteEndpoint, moved: Ref.Ref<Option.Option<Remot
   )
 
 const appOver = (remote: Context.Context<Layer.Success<ReturnType<typeof remoteServices>>>) =>
-  remoteAppLayerWith(Layer.succeedContext(remote), AppConfig.layerTest({}))
+  remoteAppLayerWith(Layer.succeedContext(remote), appConfigTestLayer({}))
 
 const connectionOf = (remote: Context.Context<RemoteSession>) => Context.get(remote, RemoteSession).connection
 
@@ -199,7 +199,7 @@ for (const size of sizes) {
       }
 
       if (state === "Failed") {
-        const owner = await inScope(scope, Layer.build(DevToolsClients.layer))
+        const owner = await inScope(scope, Layer.build(devToolsClientsLayer))
         const clients = Context.get(owner, DevToolsClients)
 
         await inScope(scope, clients.start(0))
@@ -225,7 +225,7 @@ for (const size of sizes) {
         }),
       )
 
-      const layer = remoteAppLayerWith(Layer.merge(Layer.succeedContext(remote), delayed), AppConfig.layerTest({}))
+      const layer = remoteAppLayerWith(Layer.merge(Layer.succeedContext(remote), delayed), appConfigTestLayer({}))
       const { setup } = await mountSession(layer, { ...size, scope })
 
       try {

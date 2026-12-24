@@ -13,10 +13,10 @@ import * as Stream from "effect/Stream"
 
 import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ClientName, ServerStatus } from "@efftui/devtools/domain.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { Terminal, terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import { ClipboardUnavailable } from "@efftui/terminal/error.ts"
 import {
   colorsOf,
@@ -56,7 +56,7 @@ const withSpans = (messages: ReadonlyArray<Telemetry>, layer: AppLayer = appLaye
     SpanStore.use((store) => Effect.forEach(messages, (message) => store.ingest(reported(message)), { discard: true })),
   ).pipe(Layer.provideMerge(layer))
 
-const copyingInto = (copies: Ref.Ref<ReadonlyArray<string>>): AppLayer => appLayerOn(0, Terminal.layerRecording(copies))
+const copyingInto = (copies: Ref.Ref<ReadonlyArray<string>>): AppLayer => appLayerOn(0, terminalRecordingLayer(copies))
 
 const withOneClient = (layer: AppLayer): AppLayer =>
   Layer.effect(
@@ -226,7 +226,7 @@ describe("copy, reveal and export from the app", () => {
   test("o on a span with a source location starts the config file's editor command with that location", async () => {
     const { path: directory, scope } = await temporaryDirectory()
     const editor = await editorIn(directory)
-    const configured = appLayerWith(AppConfig.layerTest({ editor: `${editor} --goto {file}:{line}:{column}` }))
+    const configured = appLayerWith(appConfigTestLayer({ editor: `${editor} --goto {file}:{line}:{column}` }))
     const setup = await startSession(withSpans(traces, configured), { scope, width: roomForAnyPath })
 
     await openTracer(setup)

@@ -23,13 +23,13 @@ import { withLogLines } from "@efftui/testing/log-lines.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import { clientsWhere, connectFirst, gatedSelection, SelectionGate } from "@efftui/testing/selection-gate.ts"
 
-import { SessionExport } from "./SessionExport.ts"
-import { SessionWrites } from "./SessionWrites.ts"
+import { sessionExportLayer } from "./SessionExport.ts"
+import { SessionWrites, sessionWritesLayer } from "./SessionWrites.ts"
 import { SessionRevision } from "./writes.ts"
 
 const it = testEffect(
-  SessionWrites.layer.pipe(
-    Layer.provideMerge(SessionExport.layer),
+  sessionWritesLayer.pipe(
+    Layer.provideMerge(sessionExportLayer),
     Layer.provideMerge(gatedSelection),
     Layer.provideMerge(BunServices.layer),
     Layer.provideMerge(Logger.layer([Logger.withConsoleLog(Logger.formatLogFmt)])),
@@ -192,7 +192,7 @@ it.live("closing the write service's scope interrupts an admitted follow even af
 
     yield* Effect.addFinalizer(() => Scope.close(owner, Exit.void))
 
-    const context = yield* Layer.buildWithScope(Layer.fresh(SessionWrites.layer), owner)
+    const context = yield* Layer.buildWithScope(Layer.fresh(sessionWritesLayer), owner)
     const writes = Context.get(context, SessionWrites)
 
     yield* connectFirst(port)

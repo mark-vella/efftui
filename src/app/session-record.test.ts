@@ -18,7 +18,7 @@ import { BunHttpServer, BunServices } from "@effect/platform-bun"
 import { ApiListenPort } from "@efftui/server/SessionServer.ts"
 import { Username } from "@efftui/server/auth.ts"
 import { SessionRecord } from "@efftui/server/record.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
@@ -29,7 +29,7 @@ import { appLayer } from "./runtime.ts"
 
 const it = testEffect(BunServices.layer)
 
-const recordingTerminal = Terminal.layerRecording(Ref.makeUnsafe<ReadonlyArray<string>>([]))
+const recordingTerminal = terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([]))
 
 const decodeRecord = Schema.decodeUnknownEffect(Schema.fromJsonString(SessionRecord))
 

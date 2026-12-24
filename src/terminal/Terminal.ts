@@ -46,40 +46,40 @@ export class Terminal extends Context.Service<
     readonly copy: (text: string) => Effect.Effect<void, ClipboardUnavailable>
     readonly handOver: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
   }
->()("efftui/terminal/Terminal") {
-  static readonly layer = (renderer: CliRenderer) =>
-    Layer.succeed(
-      Terminal,
-      Terminal.of({
-        copy: Effect.fn("Terminal.copy")(function* (text: string) {
-          if (!renderer.copyToClipboardOSC52(text)) {
-            return yield* ClipboardUnavailable.make({})
-          }
-        }),
-        handOver: (effect) =>
-          Effect.acquireUseRelease(
-            setAsideSignalListeners,
-            () =>
-              Effect.acquireUseRelease(
-                Effect.promise(() => renderer.suspend()),
-                () => effect,
-                () =>
-                  Effect.promise(() => renderer.resume()).pipe(
-                    Effect.andThen(Effect.sync(() => renderer.requestRender())),
-                  ),
-              ),
-            restoreSignalListeners,
-          ).pipe(Effect.withSpan("Terminal.handOver")),
-      }),
-    )
+>()("efftui/terminal/Terminal") {}
 
-  /** Records each copied text in `copies` instead of writing it, and runs handed-over effects as they are. */
-  static readonly layerRecording = (copies: Ref.Ref<ReadonlyArray<string>>) =>
-    Layer.succeed(
-      Terminal,
-      Terminal.of({
-        copy: (text) => Ref.update(copies, Array.append(text)),
-        handOver: (effect) => effect,
+export const terminalLayer = (renderer: CliRenderer) =>
+  Layer.succeed(
+    Terminal,
+    Terminal.of({
+      copy: Effect.fn("Terminal.copy")(function* (text: string) {
+        if (!renderer.copyToClipboardOSC52(text)) {
+          return yield* ClipboardUnavailable.make({})
+        }
       }),
-    )
-}
+      handOver: (effect) =>
+        Effect.acquireUseRelease(
+          setAsideSignalListeners,
+          () =>
+            Effect.acquireUseRelease(
+              Effect.promise(() => renderer.suspend()),
+              () => effect,
+              () =>
+                Effect.promise(() => renderer.resume()).pipe(
+                  Effect.andThen(Effect.sync(() => renderer.requestRender())),
+                ),
+            ),
+          restoreSignalListeners,
+        ).pipe(Effect.withSpan("Terminal.handOver")),
+    }),
+  )
+
+/** Records each copied text in `copies` instead of writing it, and runs handed-over effects as they are. */
+export const terminalRecordingLayer = (copies: Ref.Ref<ReadonlyArray<string>>) =>
+  Layer.succeed(
+    Terminal,
+    Terminal.of({
+      copy: (text) => Ref.update(copies, Array.append(text)),
+      handOver: (effect) => effect,
+    }),
+  )

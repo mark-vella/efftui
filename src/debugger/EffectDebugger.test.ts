@@ -25,15 +25,16 @@ import {
   InstrumentationFailed,
   RemoteValue,
   SpanFrame,
+  effectDebuggerLayer,
 } from "./EffectDebugger.ts"
 import type { DebugSession, FiberInfo, Variable } from "./EffectDebugger.ts"
-import { InspectorClient, InspectorError, InspectorUnresponsive } from "./InspectorClient.ts"
+import { InspectorClient, InspectorError, InspectorUnresponsive, inspectorClientLayer } from "./InspectorClient.ts"
 import type { InspectorUrl } from "./InspectorClient.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "./fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "./fixtures/inspectable-process.ts"
 import { instrumentationApi, instrumentationOwner, instrumentationVersion } from "./instrumentation.ts"
 
-const it = testEffect(Layer.mergeAll(EffectDebugger.layer, InspectorClient.layer))
+const it = testEffect(Layer.mergeAll(effectDebuggerLayer, inspectorClientLayer))
 
 const fixturePath = (fixture: string) => fileURLToPath(new URL(`./fixtures/${fixture}`, import.meta.url))
 

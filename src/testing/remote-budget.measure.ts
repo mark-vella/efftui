@@ -24,7 +24,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import { BunServices } from "@effect/platform-bun"
 import { appLayerWith, remoteAppLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { remoteServices } from "@efftui/remote/layer.ts"
 import { Username } from "@efftui/server/auth.ts"
@@ -101,7 +101,7 @@ const remoteApp = (fetched: Ref.Ref<ReadonlyArray<Fetched>>): AppLayer =>
     remoteServices({ apiUrl: settings.apiUrl, password: Redacted.make(settings.password) }).pipe(
       Layer.provide(countingClient(fetched)),
     ),
-    AppConfig.layerTest({}),
+    appConfigTestLayer({}),
   ).pipe(Layer.orDie)
 
 const treeFetchesOf = (fetched: ReadonlyArray<Fetched>) =>
@@ -235,7 +235,7 @@ const markersSeen = (frame: string, at: number, seen: ReadonlyMap<number, number
   ])
 
 const embeddedListening = Effect.gen(function* () {
-  const built = yield* Layer.build(appLayerWith(AppConfig.layerTest({ server: { port: settings.port } })))
+  const built = yield* Layer.build(appLayerWith(appConfigTestLayer({ server: { port: settings.port } })))
 
   yield* DevToolsClients.use((clients) => clients.start(settings.port)).pipe(Effect.provideContext(built))
 

@@ -14,9 +14,9 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { appLayerOn, remoteAppLayerWith } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import type { SessionSettings } from "@efftui/config/SessionConfig.ts"
-import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
+import { DebugAuthority, debugAuthorityLayer } from "@efftui/debugger/DebugAuthority.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import type { Telemetry } from "@efftui/devtools/domain.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
@@ -25,7 +25,7 @@ import { remoteServices } from "@efftui/remote/layer.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import { EventSubscriberCapacity, HeartbeatInterval } from "@efftui/server/events.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { SpanStore, spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 
 import { sessionApi } from "./session-api.ts"
 
@@ -59,7 +59,7 @@ type Tuning = {
  */
 export const remoteOverSession = (
   settings: typeof SessionSettings.Encoded = {},
-  authority: Layer.Layer<DebugAuthority> = DebugAuthority.layer,
+  authority: Layer.Layer<DebugAuthority> = debugAuthorityLayer,
   { capacity, heartbeat, timings }: Tuning = {},
 ) =>
   Layer.unwrap(
@@ -152,7 +152,7 @@ export class SpanFeed extends Context.Service<
 
 const inProcessSpanFeed = SpanStore.use((store) =>
   Effect.succeed(SpanFeed.of({ ingestAll: (telemetry) => Effect.forEach(telemetry, store.ingest, { discard: true }) })),
-).pipe(Layer.effect(SpanFeed), Layer.provideMerge(SpanStore.layer))
+).pipe(Layer.effect(SpanFeed), Layer.provideMerge(spanStoreLayer))
 
 /**
  * The span store a remote layer reads from a real session. `ingest` hands the telemetry to the session and returns
@@ -197,7 +197,7 @@ export const spanStores = [
 
 /** `appLayerOn(port)`, with its collection services read from a session through HTTP in the same test process on `port`. */
 export const remoteAppLayerOn = (port: number) =>
-  remoteAppLayerWith(remoteOverSession({ server: { port } }), AppConfig.layerTest({ server: { port } }))
+  remoteAppLayerWith(remoteOverSession({ server: { port } }), appConfigTestLayer({ server: { port } }))
 
 export const appLayers = [
   { where: "in-process", layer: appLayerOn(0) },

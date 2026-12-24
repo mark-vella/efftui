@@ -8,7 +8,7 @@ import * as Option from "effect/Option"
 import * as Ref from "effect/Ref"
 import type { SnapshotFrom } from "xstate"
 
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { detailsCopy } from "@efftui/debug/panel.ts"
 import { CurrentFiber, PauseNotice } from "@efftui/debug/pause.ts"
 import { cursorRow } from "@efftui/debug/tree.ts"
@@ -26,7 +26,7 @@ import { createEffectActor, send, waitFor } from "@xstate/effect"
 import { fibersPanelMachine } from "./machine.ts"
 import { fibersDetails } from "./pane.ts"
 
-const it = testEffect(Layer.mergeAll(CommandRequests.layer, Logger.layer([])))
+const it = testEffect(Layer.mergeAll(commandRequestsLayer, Logger.layer([])))
 
 const variable = (name: string): Variable => ({ name, value: RemoteValue.Primitive({ display: `VALUE-${name}` }) })
 

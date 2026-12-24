@@ -44,55 +44,55 @@ export class ThemeState extends Context.Service<
     readonly initial: ThemeId
     readonly save: (theme: ThemeId) => Effect.Effect<void, ThemeNotSaved>
   }
->()("efftui/theme/ThemeState") {
-  static readonly layer = Layer.effect(
-    ThemeState,
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const configured = yield* AppConfig.useSync(({ settings }) => settings.theme)
-      const stateFile = yield* Effect.result(stateDirectory(path, "state.json"))
+>()("efftui/theme/ThemeState") {}
 
-      const savedIn = Effect.fn("ThemeState.savedIn")(
-        function* (file: string) {
-          const { theme } = yield* fs.readFileString(file).pipe(Effect.flatMap(decodeStateFile))
+export const themeStateLayer = Layer.effect(
+  ThemeState,
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const configured = yield* AppConfig.useSync(({ settings }) => settings.theme)
+    const stateFile = yield* Effect.result(stateDirectory(path, "state.json"))
 
-          return theme
-        },
-        (read, file) =>
-          read.pipe(
-            Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(configured)),
-            Effect.catch((error) =>
-              Effect.logWarning(
-                `Could not load the saved theme from ${file}; using the configured theme. Check that the file is readable and contains a supported theme ID.`,
-                Cause.fail(error),
-              ).pipe(Effect.as(configured)),
-            ),
+    const savedIn = Effect.fn("ThemeState.savedIn")(
+      function* (file: string) {
+        const { theme } = yield* fs.readFileString(file).pipe(Effect.flatMap(decodeStateFile))
+
+        return theme
+      },
+      (read, file) =>
+        read.pipe(
+          Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(configured)),
+          Effect.catch((error) =>
+            Effect.logWarning(
+              `Could not load the saved theme from ${file}; using the configured theme. Check that the file is readable and contains a supported theme ID.`,
+              Cause.fail(error),
+            ).pipe(Effect.as(configured)),
           ),
+        ),
+    )
+
+    const saveIn = (file: string) =>
+      Effect.fn("ThemeState.save")(
+        function* (theme: ThemeId) {
+          const json = yield* encodeStateFile({ theme })
+
+          yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+          yield* fs.writeFileString(file, json)
+        },
+        Effect.mapError((cause) =>
+          ThemeNotSaved.make({
+            reason: `could not write ${file}. Check file and directory access.`,
+            cause,
+          }),
+        ),
       )
 
-      const saveIn = (file: string) =>
-        Effect.fn("ThemeState.save")(
-          function* (theme: ThemeId) {
-            const json = yield* encodeStateFile({ theme })
+    const initial = yield* Result.match(stateFile, {
+      onFailure: () => Effect.succeed(configured),
+      onSuccess: savedIn,
+    })
 
-            yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-            yield* fs.writeFileString(file, json)
-          },
-          Effect.mapError((cause) =>
-            ThemeNotSaved.make({
-              reason: `could not write ${file}. Check file and directory access.`,
-              cause,
-            }),
-          ),
-        )
-
-      const initial = yield* Result.match(stateFile, {
-        onFailure: () => Effect.succeed(configured),
-        onSuccess: savedIn,
-      })
-
-      return ThemeState.of({ initial, save: Result.match(stateFile, { onFailure: cannotSave, onSuccess: saveIn }) })
-    }),
-  ).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))
-}
+    return ThemeState.of({ initial, save: Result.match(stateFile, { onFailure: cannotSave, onSuccess: saveIn }) })
+  }),
+).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))

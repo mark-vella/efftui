@@ -8,15 +8,15 @@ import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 
 import { BunCrypto } from "@effect/platform-bun"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { appConfigTestLayer } from "@efftui/config/AppConfig.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
-import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
+import { debugAuthorityWithoutDependenciesLayer } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState, RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
 import { ServerStatus } from "@efftui/devtools/domain.ts"
 import { frameViews } from "@efftui/metrics/frame.ts"
 import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import { closeSession, frameShowing, inScope, mountSession, press, stepWhile } from "@efftui/testing/app-session.ts"
 import { checkoutSession } from "@efftui/testing/debug-session.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
@@ -28,7 +28,7 @@ import { remoteAppLayerWith } from "./runtime.ts"
 
 const display = `${"x".repeat(1100)}\nFULL VALUE AFTER THE AGENT LIMIT`
 
-const authority = DebugAuthority.layerWithoutDependencies.pipe(
+const authority = debugAuthorityWithoutDependenciesLayer.pipe(
   Layer.provide([
     BunCrypto.layer,
     Layer.succeed(
@@ -80,8 +80,8 @@ for (const size of [
 
     const layer = remoteAppLayerWith(
       Layer.succeedContext(context),
-      AppConfig.layerTest({}),
-      Terminal.layerRecording(copies),
+      appConfigTestLayer({}),
+      terminalRecordingLayer(copies),
     )
 
     const { setup } = await mountSession(layer, { ...size, scope })

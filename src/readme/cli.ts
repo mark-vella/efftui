@@ -10,15 +10,15 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient"
 
 import { BunServices } from "@effect/platform-bun"
 
-import { Chromium } from "./Chromium.ts"
-import { Readme } from "./Readme.ts"
+import { chromiumLayer } from "./Chromium.ts"
+import { Readme, readmeLayer } from "./Readme.ts"
 
 /** The README images of the checkout in the working directory, drawn with the Bun platform services. */
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const path = yield* Path.Path
 
-    return Readme.layer(path.resolve(".")).pipe(Layer.provide(Chromium.layer), Layer.provide(FetchHttpClient.layer))
+    return readmeLayer(path.resolve(".")).pipe(Layer.provide(chromiumLayer), Layer.provide(FetchHttpClient.layer))
   }),
 ).pipe(Layer.provideMerge(BunServices.layer))
 

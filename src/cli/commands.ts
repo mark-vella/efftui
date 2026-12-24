@@ -8,14 +8,14 @@ import * as Flag from "effect/cli/Flag"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 
 import { Port } from "@efftui/config/Port.ts"
-import { SessionConfig } from "@efftui/config/SessionConfig.ts"
+import { sessionConfigLayer } from "@efftui/config/SessionConfig.ts"
 
 const agent = Effect.promise(() => import("./agent.ts"))
 
 type Agent = Effect.Success<typeof agent>
 
 /** The services every agent command reads, built when one runs, so `--version`, `--help` and `doctor` never read the config file. */
-export const cliServices = Layer.merge(SessionConfig.layer, FetchHttpClient.layer)
+export const cliServices = Layer.merge(sessionConfigLayer, FetchHttpClient.layer)
 
 const withAgent = <A, E, R>(run: (implementation: Agent) => Effect.Effect<A, E, R>) => Effect.flatMap(agent, run)
 
