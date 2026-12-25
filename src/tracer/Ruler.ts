@@ -27,9 +27,10 @@ const steps = Array.flatMap(Array.range(0, 15), (power) =>
 const tickMark = "▏"
 
 const unitOf = (step: bigint) =>
-  Option.getOrElse(
-    Array.findFirst(units, ([size]) => step * 10n >= size),
-    () => Array.lastNonEmpty(units),
+  Function.pipe(
+    units,
+    Array.findFirst(([size]) => step * 10n >= size),
+    Option.getOrElse(() => Array.lastNonEmpty(units)),
   )
 
 const inUnit = (nanos: bigint, size: bigint): string => {
@@ -43,18 +44,23 @@ const inUnit = (nanos: bigint, size: bigint): string => {
 const ceilDivide = (dividend: bigint, divisor: bigint): bigint =>
   dividend > 0n ? (dividend + divisor - 1n) / divisor : dividend / divisor
 
-const ticksEvery = (window: TimeWindow, width: Cells, origin: bigint, step: bigint): ReadonlyArray<Tick> => {
-  const [size, unit] = unitOf(step)
-  const first = ceilDivide(window.start - origin, step)
-  const count = ceilDivide(window.end - origin, step) - first
+const ticksEvery = (
+  window: TimeWindow,
+  scale: { readonly width: Cells; readonly origin: bigint; readonly step: bigint },
+): ReadonlyArray<Tick> => {
+  const [size, unit] = unitOf(scale.step)
+  const first = ceilDivide(window.start - scale.origin, scale.step)
+  const count = ceilDivide(window.end - scale.origin, scale.step) - first
 
   return count <= 0n
     ? []
     : Array.makeBy(Number(count), (index) => {
-        const offset = (first + BigInt.BigInt(index)) * step
+        const offset = (first + BigInt.BigInt(index)) * scale.step
 
         return {
-          cell: Number(((origin + offset - window.start) * BigInt.BigInt(width)) / ViewWindow.length(window)),
+          cell: Number(
+            ((scale.origin + offset - window.start) * BigInt.BigInt(scale.width)) / ViewWindow.length(window),
+          ),
           label: `${inUnit(offset, size)}${unit}`,
         }
       })
@@ -76,7 +82,7 @@ export const ruler: {
 } = Function.dual(3, (window: TimeWindow, width: Cells, origin: bigint): string => {
   const length = Number(ViewWindow.length(window))
 
-  const ticks = Array.findFirst(steps, (step) => {
+  const maybeTicks = Array.findFirst(steps, (step) => {
     const stepCells = (Number(step) * width) / length
 
     if (stepCells < minimumGap) {
@@ -84,20 +90,18 @@ export const ruler: {
     }
 
     return Option.liftPredicate(
-      ticksEvery(window, width, origin, step),
+      ticksEvery(window, { width, origin, step }),
       (shown) => Array.isReadonlyArrayNonEmpty(shown) && fits(shown, stepCells),
     )
   })
 
-  const line = Array.reduce(
-    Option.getOrElse(ticks, () => []),
-    "",
-    (drawn, tick) => {
-      const label = tick.cell + tickMark.length + tick.label.length > width ? "" : tick.label
+  const ticks = Option.getOrElse(maybeTicks, () => [])
 
-      return `${String.padEnd(tick.cell)(drawn)}${tickMark}${label}`
-    },
-  )
+  const line = Array.reduce(ticks, "", (drawn, tick) => {
+    const label = tick.cell + tickMark.length + tick.label.length > width ? "" : tick.label
 
-  return String.padEnd(width)(line)
+    return `${Function.pipe(drawn, String.padEnd(tick.cell))}${tickMark}${label}`
+  })
+
+  return Function.pipe(line, String.padEnd(width))
 })

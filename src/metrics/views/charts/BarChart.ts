@@ -4,7 +4,7 @@ import * as Number from "effect/Number"
 
 import { run } from "@efftui/metrics/Run.ts"
 import type { Row } from "@efftui/metrics/Run.ts"
-import { cellWidth, displayText, endEllipsis, padEndToCells, padStartToCells } from "@efftui/ui/display-text.ts"
+import * as DisplayText from "@efftui/ui/display-text.ts"
 
 export type Bar = {
   readonly label: string
@@ -17,18 +17,20 @@ const eighthsPerCell = 8
 const leftEighthBlocks = "▏▎▍▌▋▊▉"
 
 const widestOf = (texts: ReadonlyArray<string>) =>
-  Array.reduce(texts, 0, (widest, text) => Number.max(widest, cellWidth(text)))
+  Array.reduce(texts, 0, (widest, text) => Number.max(widest, DisplayText.cellWidth(text)))
 
 export const fitted: {
   (width: number): (text: string) => string
   (text: string, width: number): string
-} = Function.dual(2, (text: string, width: number): string => endEllipsis(displayText(text), width))
+} = Function.dual(2, (text: string, width: number): string =>
+  DisplayText.endEllipsis(DisplayText.displayText(text), width),
+)
 
 const barText = (eighths: number) =>
   `${"█".repeat(Math.floor(eighths / eighthsPerCell))}${leftEighthBlocks.charAt((eighths % eighthsPerCell) - 1)}`
 
-const eighthsOf = (value: number, largest: number, cells: number) =>
-  value > 0 && largest > 0 ? Number.max(Math.round((value / largest) * cells * eighthsPerCell), 1) : 0
+const eighthsOf = (value: number, scale: { readonly largest: number; readonly cells: number }) =>
+  value > 0 && scale.largest > 0 ? Number.max(Math.round((value / scale.largest) * scale.cells * eighthsPerCell), 1) : 0
 
 export type BarLabels = "cut" | "whole"
 
@@ -38,7 +40,7 @@ const valueWidthOf = (bars: ReadonlyArray<Bar>, columns: number) =>
 const labelRoom = (bars: ReadonlyArray<Bar>, columns: number, labels: BarLabels) =>
   labels === "cut" ? Math.floor(columns / 3) : Number.max(columns - valueWidthOf(bars, columns) - 3, 1)
 
-const widestLabel = (bars: ReadonlyArray<Bar>) => widestOf(Array.map(bars, (bar) => displayText(bar.label)))
+const widestLabel = (bars: ReadonlyArray<Bar>) => widestOf(Array.map(bars, (bar) => DisplayText.displayText(bar.label)))
 
 export const wholeLabelsFit: {
   (columns: number): (bars: ReadonlyArray<Bar>) => boolean
@@ -63,13 +65,13 @@ export const barChart: {
   const largest = Array.reduce(bars, 0, (most, bar) => Number.max(most, bar.value))
 
   return Array.map(bars, (bar) => {
-    const drawn = barText(eighthsOf(bar.value, largest, barCells))
+    const drawn = barText(eighthsOf(bar.value, { largest, cells: barCells }))
 
     return [
-      run(`${padEndToCells(fitted(bar.label, labelWidth), labelWidth)} `, "text"),
+      run(`${DisplayText.padEndToCells(fitted(bar.label, labelWidth), labelWidth)} `, "text"),
       run(drawn, "bar"),
       run(" ".repeat(barCells - drawn.length + 1), "muted"),
-      run(padStartToCells(fitted(bar.valueText, valueWidth), valueWidth), "text"),
+      run(DisplayText.padStartToCells(fitted(bar.valueText, valueWidth), valueWidth), "text"),
     ]
   })
 })

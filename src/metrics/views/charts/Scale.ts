@@ -23,16 +23,12 @@ export const extentOf = (values: ReadonlyArray<number>): Range =>
  * The step, from 0 to `steps`, nearest to `value` within `range`; 0 when the range is empty. Halving first keeps a range
  * as wide as two finite numbers allow from overflowing.
  */
-export const stepOf = ({
-  range,
-  value,
-  steps,
-}: {
-  readonly range: Range
-  readonly value: number
-  readonly steps: number
-}) =>
-  range.high === range.low ? 0 : Math.round(((value / 2 - range.low / 2) / (range.high / 2 - range.low / 2)) * steps)
+export const stepOf = (placed: { readonly range: Range; readonly value: number; readonly steps: number }) =>
+  placed.range.high === placed.range.low
+    ? 0
+    : Math.round(
+        ((placed.value / 2 - placed.range.low / 2) / (placed.range.high / 2 - placed.range.low / 2)) * placed.steps,
+      )
 
 export type Axis = {
   readonly range: Range
@@ -93,14 +89,13 @@ export const roundAxis: {
 
   const fits = (axis: Axis) => intervalsOf(axis) <= mostIntervals && globalThis.Number.isFinite(extentOfAxis(axis))
 
-  return Array.match(
-    Array.filter(
-      Array.map(roundStepsNear(span), (step) => axisEvery(range, step)),
-      fits,
-    ),
-    {
+  return Function.pipe(
+    roundStepsNear(span),
+    Array.map((step) => axisEvery(range, step)),
+    Array.filter(fits),
+    Array.match({
       onEmpty: () => unwidened,
       onNonEmpty: (axes) => Array.min(axes, tightest),
-    },
+    }),
   )
 })

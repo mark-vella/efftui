@@ -10,16 +10,18 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
+export type MetricRow = typeof MetricRow.Type
+
 export const MetricRow = Schema.Struct({ label: Schema.String, value: Schema.String })
 
-export type MetricRow = typeof MetricRow.Type
+export type LabelForm = typeof LabelForm.Type
 
 export const LabelForm = Schema.TaggedUnion({
   Name: {},
   Interval: { compact: Schema.String },
 })
 
-export type LabelForm = typeof LabelForm.Type
+export type DetailRow = typeof DetailRow.Type
 
 export const DetailRow = Schema.Struct({
   label: Schema.String,
@@ -28,15 +30,15 @@ export const DetailRow = Schema.Struct({
   compactValue: Schema.String,
 })
 
-export type DetailRow = typeof DetailRow.Type
+export type Bucket = typeof Bucket.Type
 
 export const Bucket = Schema.Struct({
-  lower: Schema.OptionFromNullOr(Schema.Finite),
-  upper: Schema.OptionFromNullOr(Schema.Finite),
+  lower: Schema.Finite.pipe(Schema.OptionFromNullOr),
+  upper: Schema.Finite.pipe(Schema.OptionFromNullOr),
   count: Schema.Finite,
 })
 
-export type Bucket = typeof Bucket.Type
+export type Observations = typeof Observations.Type
 
 export const Observations = Schema.Struct({
   count: Schema.Finite,
@@ -46,7 +48,7 @@ export const Observations = Schema.Struct({
   max: Schema.Number,
 })
 
-export type Observations = typeof Observations.Type
+export type MetricView = typeof MetricView.Type
 
 /**
  * One metric series of a snapshot, formatted for display.
@@ -62,17 +64,15 @@ export const MetricView = Schema.Struct({
   key: Schema.String,
   id: Schema.String,
   type: Schema.Literals(["Counter", "Gauge", "Histogram", "Frequency", "Summary"]),
-  description: Schema.OptionFromNullOr(Schema.String),
-  unit: Schema.OptionFromNullOr(Schema.String),
+  description: Schema.String.pipe(Schema.OptionFromNullOr),
+  unit: Schema.String.pipe(Schema.OptionFromNullOr),
   tags: Schema.Array(MetricRow),
   headline: Schema.String,
   compactHeadline: Schema.String,
   details: Schema.Array(DetailRow),
-  observations: Schema.OptionFromNullOr(Observations),
+  observations: Observations.pipe(Schema.OptionFromNullOr),
   buckets: Schema.Array(Bucket),
 })
-
-export type MetricView = typeof MetricView.Type
 
 export const typeGlyphs = {
   Counter: "C",
@@ -146,7 +146,7 @@ const zeroOr =
  * `value` as `formatNumber` shows it, but in millions to trillions as `1.5M`, and beyond or near zero as `3E40`, chosen
  * by the value as rounded to three significant digits (so `999,999,999,999,999` reads `1E15`).
  */
-export const formatCompactNumber: Format = (value) => zeroOr(notationOf(value))(value)
+export const formatCompactNumber: Format = (value) => Function.pipe(value, zeroOr(notationOf(value)))
 
 const meanFormat = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 2,
@@ -165,15 +165,17 @@ const formatCompactMean: Format = (value) => {
     return formatCompactNumber(value)
   }
 
-  return roundedMagnitude(value) >= compactMeanFrom ? formatInCompactNotation(value) : zeroOr(formatMean)(value)
+  return roundedMagnitude(value) >= compactMeanFrom
+    ? formatInCompactNotation(value)
+    : Function.pipe(value, zeroOr(formatMean))
 }
 
 /** A format for every one of `values` in the one notation `formatCompactNumber` gives the largest in magnitude. */
 export const compactFormatFor = (values: ReadonlyArray<number>): ((value: number) => string) =>
   zeroOr(notationOf(Array.reduce(values, 0, (largest, value) => Number.max(largest, Math.abs(value)))))
 
-const withUnit = (unit: Unit, text: string) =>
-  Option.match(unit, { onNone: () => text, onSome: (suffix) => `${text} ${suffix}` })
+const withUnit = (maybeUnit: Unit, text: string) =>
+  Option.match(maybeUnit, { onNone: () => text, onSome: (suffix) => `${text} ${suffix}` })
 
 const row = (label: string, value: string): MetricRow => ({ label, value })
 
@@ -188,19 +190,21 @@ const detailRow = (
   compactValue: text(formatCompactNumber),
 })
 
-const valueRow = (label: string, unit: Unit, value: number | bigint) =>
-  detailRow(label, (format) => withUnit(unit, format(value)))
+const valueRow = (label: string, maybeUnit: Unit, value: number | bigint) =>
+  detailRow(label, (format) => withUnit(maybeUnit, format(value)))
 
-const observedRow = (label: string, unit: Unit, count: number, value: number) =>
-  count === 0 ? detailRow(label, () => NoData) : valueRow(label, unit, value)
+const observedRow = (
+  label: string,
+  observed: { readonly unit: Unit; readonly count: number; readonly value: number },
+) => (observed.count === 0 ? detailRow(label, () => NoData) : valueRow(label, observed.unit, observed.value))
 
 const byLabel = Order.mapInput(Order.String, (entry: readonly [string, unknown]) => entry[0])
 
-const observationRows = (unit: Unit, state: Observations) => [
+const observationRows = (maybeUnit: Unit, state: Observations) => [
   valueRow("Count", Option.none(), state.count),
-  valueRow("Sum", unit, state.sum),
-  observedRow("Min", unit, state.count, state.min),
-  observedRow("Max", unit, state.count, state.max),
+  valueRow("Sum", maybeUnit, state.sum),
+  observedRow("Min", { unit: maybeUnit, count: state.count, value: state.min }),
+  observedRow("Max", { unit: maybeUnit, count: state.count, value: state.max }),
 ]
 
 export type Notation = "whole" | "compact"
@@ -238,8 +242,11 @@ const isShownExactly = (bound: number, notation: Notation) =>
   globalThis.Number(bound.toPrecision(digitsIn[notation])) === bound
 
 const boundsRounded = (buckets: ReadonlyArray<Bucket>, notation: Notation) =>
-  Array.some(buckets, ({ lower, upper }) =>
-    Array.some([...Option.toArray(lower), ...Option.toArray(upper)], (bound) => !isShownExactly(bound, notation)),
+  Array.some(buckets, (bucket) =>
+    Array.some(
+      [...Option.toArray(bucket.lower), ...Option.toArray(bucket.upper)],
+      (bound) => !isShownExactly(bound, notation),
+    ),
   )
 
 export const roundedBoundsNote: {
@@ -249,30 +256,34 @@ export const roundedBoundsNote: {
   boundsRounded(buckets, notation) ? ["bounds rounded outward"] : [],
 )
 
-export const bucketLabelIn =
-  (notation: Notation) =>
-  ({ lower, upper }: Pick<Bucket, "lower" | "upper">) =>
-    Option.match(Option.all([lower, upper]), {
-      onSome: ([above, atMost]) => `(${lowerBound[notation](above)}, ${upperBound[notation](atMost)}]`,
-      onNone: () =>
-        Option.match(lower, {
-          onSome: (above) => `> ${lowerBound[notation](above)}`,
-          onNone: () =>
-            Option.match(upper, {
-              onSome: (atMost) => `≤ ${upperBound[notation](atMost)}`,
-              onNone: () => `(${formatNumber(-Infinity)}, ${formatNumber(Infinity)})`,
-            }),
-        }),
-    })
+export const bucketLabelIn = (notation: Notation) => (bucket: Pick<Bucket, "lower" | "upper">) =>
+  Option.match(Option.all([bucket.lower, bucket.upper]), {
+    onSome: ([above, atMost]) => `(${lowerBound[notation](above)}, ${upperBound[notation](atMost)}]`,
+    onNone: () =>
+      Option.match(bucket.lower, {
+        onSome: (above) => `> ${lowerBound[notation](above)}`,
+        onNone: () =>
+          Option.match(bucket.upper, {
+            onSome: (atMost) => `≤ ${upperBound[notation](atMost)}`,
+            onNone: () => `(${formatNumber(-Infinity)}, ${formatNumber(Infinity)})`,
+          }),
+      }),
+  })
 
 export const bucketLabel = bucketLabelIn("whole")
 
 const withOverflowBucket = (state: DevToolsSchema.Histogram["state"]) =>
-  Option.match(Array.last(state.buckets), {
-    onNone: () => state.buckets,
-    onSome: ([upper]) =>
-      globalThis.Number.isFinite(upper) ? Array.append(state.buckets, [Infinity, state.count] as const) : state.buckets,
-  })
+  Function.pipe(
+    state.buckets,
+    Array.last,
+    Option.match({
+      onNone: () => state.buckets,
+      onSome: ([upper]) =>
+        globalThis.Number.isFinite(upper)
+          ? Array.append(state.buckets, [Infinity, state.count] as const)
+          : state.buckets,
+    }),
+  )
 
 /**
  * The buckets of a histogram, each with its own count, ending with an unbounded bucket for the observations above the
@@ -282,32 +293,32 @@ export const bucketsOf = (state: DevToolsSchema.Histogram["state"]): ReadonlyArr
   Array.mapAccum(
     withOverflowBucket(state),
     { lower: Option.none<number>(), below: 0 },
-    ({ lower, below }, [upper, cumulative]) => {
-      const bound = Option.liftPredicate(upper, globalThis.Number.isFinite)
+    (reached, [upper, cumulative]) => {
+      const maybeBound = Option.liftPredicate(upper, globalThis.Number.isFinite)
 
       return [
-        { lower: bound, below: cumulative },
-        { lower, upper: bound, count: cumulative - below },
+        { lower: maybeBound, below: cumulative },
+        { lower: reached.lower, upper: maybeBound, count: cumulative - reached.below },
       ]
     },
   )[1]
 
-const bucketRow = (unit: Unit, bucket: Bucket) =>
+const bucketRow = (maybeUnit: Unit, bucket: Bucket) =>
   detailRow(
-    withUnit(unit, bucketLabel(bucket)),
+    withUnit(maybeUnit, bucketLabel(bucket)),
     (format) => format(bucket.count),
-    LabelForm.cases.Interval.make({ compact: withUnit(unit, bucketLabelIn("compact")(bucket)) }),
+    LabelForm.cases.Interval.make({ compact: withUnit(maybeUnit, Function.pipe(bucket, bucketLabelIn("compact"))) }),
   )
 
-const bucketRows = (unit: Unit, state: DevToolsSchema.Histogram["state"]) =>
-  Array.map(bucketsOf(state), (bucket) => bucketRow(unit, bucket))
+const bucketRows = (maybeUnit: Unit, state: DevToolsSchema.Histogram["state"]) =>
+  Array.map(bucketsOf(state), (bucket) => bucketRow(maybeUnit, bucket))
 
 export const quantileLabel = (quantile: number) => `p${formatNumber(quantile * 100)}`
 
-const quantileRow = (label: string, unit: Unit, value: number | undefined) =>
+const quantileRow = (label: string, maybeUnit: Unit, value: number | undefined) =>
   Option.match(Option.fromUndefinedOr(value), {
     onNone: () => detailRow(label, () => NoData),
-    onSome: (observed) => valueRow(label, unit, observed),
+    onSome: (observed) => valueRow(label, maybeUnit, observed),
   })
 
 /** The index of the quantile a summary's headline names: the middle one, or the lower of the two middle ones. */
@@ -318,41 +329,50 @@ type HeadlineFormats = {
   readonly mean: Format
 }
 
-const headlineOf = (formats: HeadlineFormats, unit: Unit, metric: DevToolsSchema.Metric) => {
-  const formatted = (value: number | bigint) => withUnit(unit, formats.value(value))
+const headlineOf = (formats: HeadlineFormats, maybeUnit: Unit, metric: DevToolsSchema.Metric) => {
+  const formatted = (value: number | bigint) => withUnit(maybeUnit, formats.value(value))
 
   const formattedIfObserved = (value: number | undefined) =>
     Option.match(Option.fromUndefinedOr(value), { onNone: () => NoData, onSome: formatted })
 
   return Match.value(metric).pipe(
     Match.discriminatorsExhaustive("type")({
-      Counter: ({ state }) => formatted(state.count),
-      Gauge: ({ state }) => formatted(state.value),
-      Frequency: ({ state }) => formatted(Number.sumAll(state.occurrences.values())),
-      Histogram: ({ state }) =>
-        `${state.count === 0 ? NoData : withUnit(unit, formats.mean(state.sum / state.count))} (mean)`,
-      Summary: ({ state }) =>
-        Option.match(Array.get(state.quantiles, middleQuantileIndex(state.quantiles)), {
-          onNone: () => NoData,
-          onSome: ([quantile, value]) => `${formattedIfObserved(value)} (${quantileLabel(quantile)})`,
-        }),
+      Counter: (counter) => formatted(counter.state.count),
+      Gauge: (gauge) => formatted(gauge.state.value),
+      Frequency: (frequency) => formatted(Number.sumAll(frequency.state.occurrences.values())),
+      Histogram: (histogram) =>
+        `${histogram.state.count === 0 ? NoData : withUnit(maybeUnit, formats.mean(histogram.state.sum / histogram.state.count))} (mean)`,
+      Summary: (summary) =>
+        Function.pipe(
+          summary.state.quantiles,
+          Array.get(middleQuantileIndex(summary.state.quantiles)),
+          Option.match({
+            onNone: () => NoData,
+            onSome: ([quantile, value]) => `${formattedIfObserved(value)} (${quantileLabel(quantile)})`,
+          }),
+        ),
     }),
   )
 }
 
-const detailsOf = (unit: Unit, metric: DevToolsSchema.Metric) =>
+const detailsOf = (maybeUnit: Unit, metric: DevToolsSchema.Metric) =>
   Match.value(metric).pipe(
     Match.discriminatorsExhaustive("type")({
       Counter: () => [],
       Gauge: () => [],
-      Frequency: ({ state }) =>
-        Array.map(Array.sort(Array.fromIterable(state.occurrences), byLabel), ([label, count]) =>
-          valueRow(label, unit, count),
+      Frequency: (frequency) =>
+        Array.map(Array.sort(Array.fromIterable(frequency.state.occurrences), byLabel), ([label, count]) =>
+          valueRow(label, maybeUnit, count),
         ),
-      Histogram: ({ state }) => [...observationRows(unit, state), ...bucketRows(unit, state)],
-      Summary: ({ state }) => [
-        ...Array.map(state.quantiles, ([quantile, value]) => quantileRow(quantileLabel(quantile), unit, value)),
-        ...observationRows(unit, state),
+      Histogram: (histogram) => [
+        ...observationRows(maybeUnit, histogram.state),
+        ...bucketRows(maybeUnit, histogram.state),
+      ],
+      Summary: (summary) => [
+        ...Array.map(summary.state.quantiles, ([quantile, value]) =>
+          quantileRow(quantileLabel(quantile), maybeUnit, value),
+        ),
+        ...observationRows(maybeUnit, summary.state),
       ],
     }),
   )
@@ -363,8 +383,20 @@ const observationsOf = (metric: DevToolsSchema.Metric): Option.Option<Observatio
       Counter: () => Option.none(),
       Gauge: () => Option.none(),
       Frequency: () => Option.none(),
-      Histogram: ({ state: { count, sum, min, max } }) => Option.some({ count, sum, min, max }),
-      Summary: ({ state: { count, sum, min, max } }) => Option.some({ count, sum, min, max }),
+      Histogram: (histogram) =>
+        Option.some({
+          count: histogram.state.count,
+          sum: histogram.state.sum,
+          min: histogram.state.min,
+          max: histogram.state.max,
+        }),
+      Summary: (summary) =>
+        Option.some({
+          count: summary.state.count,
+          sum: summary.state.sum,
+          min: summary.state.min,
+          max: summary.state.max,
+        }),
     }),
   )
 
@@ -374,7 +406,7 @@ const bucketsOfMetric = (metric: DevToolsSchema.Metric): ReadonlyArray<Bucket> =
 const SeriesIdentity = Schema.Tuple([
   Schema.String,
   Schema.String,
-  Schema.NullOr(Schema.String),
+  Schema.String.pipe(Schema.NullOr),
   Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
 ])
 
@@ -393,22 +425,22 @@ export const seriesKey = (metric: DevToolsSchema.Metric) =>
 
 const toMetricView = (metric: DevToolsSchema.Metric): MetricView => {
   const attributes = metric.attributes ?? {}
-  const unit = Array.findFirst(UnitAttributes, (name) => Record.get(attributes, name))
+  const maybeUnit = Array.findFirst(UnitAttributes, (name) => Record.get(attributes, name))
 
   return {
     key: seriesKey(metric),
     id: metric.id,
     type: metric.type,
     description: Option.fromNullishOr(metric.description),
-    unit,
+    unit: maybeUnit,
     tags: Function.pipe(
       Record.toEntries(attributes),
       Array.filter(([name]) => !Array.contains(UnitAttributes, name)),
       Array.map(([name, value]) => row(name, value)),
     ),
-    headline: headlineOf({ value: formatNumber, mean: formatMean }, unit, metric),
-    compactHeadline: headlineOf({ value: formatCompactNumber, mean: formatCompactMean }, unit, metric),
-    details: detailsOf(unit, metric),
+    headline: headlineOf({ value: formatNumber, mean: formatMean }, maybeUnit, metric),
+    compactHeadline: headlineOf({ value: formatCompactNumber, mean: formatCompactMean }, maybeUnit, metric),
+    details: detailsOf(maybeUnit, metric),
     observations: observationsOf(metric),
     buckets: bucketsOfMetric(metric),
   }
@@ -446,18 +478,15 @@ export const rankBucket: {
   const observations = Number.sumAll(Array.map(buckets, (bucket) => bucket.count))
   const rank = Math.max(Math.ceil(quantile * observations), 1)
 
-  const reached = Array.findFirst(
-    Array.zip(
-      buckets,
-      Array.drop(
-        Array.scan(buckets, 0, (below, bucket) => below + bucket.count),
-        1,
-      ),
-    ),
-    ([, running]) => running >= rank,
+  const runningTotals = Array.scan(buckets, 0, (below, bucket) => below + bucket.count)
+
+  const maybeReached = Function.pipe(
+    buckets,
+    Array.zip(Array.drop(runningTotals, 1)),
+    Array.findFirst(([, running]) => running >= rank),
   )
 
-  return reached.pipe(
+  return maybeReached.pipe(
     Option.filter(() => observations > 0),
     Option.match({
       onNone: () => RankBucket.NoObservations({ quantile }),

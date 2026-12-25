@@ -18,27 +18,37 @@ export type Freshness = Data.TaggedEnum<{
 export const Freshness = Data.taggedEnum<Freshness>()
 
 export const freshness: {
-  (lastPoll: Option.Option<DateTime.Utc>, now: Option.Option<DateTime.Utc>): (status: PollingStatus) => Freshness
-  (status: PollingStatus, lastPoll: Option.Option<DateTime.Utc>, now: Option.Option<DateTime.Utc>): Freshness
+  (polled: {
+    readonly lastPoll: Option.Option<DateTime.Utc>
+    readonly now: Option.Option<DateTime.Utc>
+  }): (status: PollingStatus) => Freshness
+  (
+    status: PollingStatus,
+    polled: { readonly lastPoll: Option.Option<DateTime.Utc>; readonly now: Option.Option<DateTime.Utc> },
+  ): Freshness
 } = Function.dual(
-  3,
-  (status: PollingStatus, lastPoll: Option.Option<DateTime.Utc>, now: Option.Option<DateTime.Utc>): Freshness =>
+  2,
+  (
+    status: PollingStatus,
+    polled: { readonly lastPoll: Option.Option<DateTime.Utc>; readonly now: Option.Option<DateTime.Utc> },
+  ): Freshness =>
     PollingStatus.match(status, {
-      Idle: (): Freshness => Freshness.Idle(),
-      Paused: (): Freshness => Freshness.Paused(),
-      Polling: (): Freshness => (Option.isSome(lastPoll) ? Freshness.Live() : Freshness.Waiting()),
-      Stalled: (): Freshness => Freshness.Stalled({ sinceLastReply: Option.zipWith(lastPoll, now, DateTime.distance) }),
+      Idle: () => Freshness.Idle(),
+      Paused: () => Freshness.Paused(),
+      Polling: () => (Option.isSome(polled.lastPoll) ? Freshness.Live() : Freshness.Waiting()),
+      Stalled: () =>
+        Freshness.Stalled({ sinceLastReply: Option.zipWith(polled.lastPoll, polled.now, DateTime.distance) }),
     }),
 )
 
-export const stalledText = (sinceLastReply: Option.Option<Duration.Duration>) =>
-  Option.match(sinceLastReply, {
+export const stalledText = (maybeSinceLastReply: Option.Option<Duration.Duration>) =>
+  Option.match(maybeSinceLastReply, {
     onNone: () => "no reply yet",
     onSome: (span) => `no reply for ${spanText(span)}`,
   })
 
-export const lastPollText = (lastPoll: Option.Option<DateTime.Utc>) =>
-  lastPoll.pipe(
+export const lastPollText = (maybeLastPoll: Option.Option<DateTime.Utc>) =>
+  maybeLastPoll.pipe(
     Option.map((at) => `last poll ${clockTime(at)}`),
     Option.toArray,
   )
@@ -50,5 +60,5 @@ export const freshnessText = Freshness.$match({
   Paused: () => Option.none<string>(),
   Waiting: () => Option.some("waiting for the first reply"),
   Live: () => Option.none<string>(),
-  Stalled: ({ sinceLastReply }) => Option.some(`stalled - ${stalledText(sinceLastReply)}`),
+  Stalled: (stalled) => Option.some(`stalled - ${stalledText(stalled.sinceLastReply)}`),
 })

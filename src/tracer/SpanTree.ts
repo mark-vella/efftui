@@ -37,12 +37,16 @@ export type SpanSource = Data.TaggedEnum<{
 
 export const SpanSource = Data.taggedEnum<SpanSource>()
 
+const isPlaceholder = SpanSource.$is("Placeholder")
+
 export type Reporter = Data.TaggedEnum<{
   Connected: { readonly client: ClientId }
   Departed: { readonly client: ClientId; readonly at: bigint }
 }>
 
 export const Reporter = Data.taggedEnum<Reporter>()
+
+const isDeparted = Reporter.$is("Departed")
 
 export type SpanNode = {
   readonly spanId: string
@@ -56,13 +60,13 @@ export type SpanNode = {
   readonly changesBelow: number
 }
 
+export type Evictions = typeof Evictions.Type
+
 /**
  * How many roots, children and events the caps dropped since the tree was last cleared. A dropped root or child takes
  * its subtree with it; only the dropped span itself is counted.
  */
 export const Evictions = Schema.Struct({ roots: Schema.Int, children: Schema.Int, events: Schema.Int })
-
-export type Evictions = typeof Evictions.Type
 
 export type SpanTree = {
   readonly nodes: HashMap.HashMap<string, SpanNode>
@@ -79,9 +83,8 @@ const SpanReference = Data.taggedEnum<DevToolsSchema.ExternalSpan>()
 const parentReference = Schema.toType(DevToolsSchema.ParentSpan).pipe(
   Schema.encodeTo(DevToolsSchema.ExternalSpan, {
     decode: SchemaGetter.transform((parent): DevToolsSchema.ParentSpan => parent),
-    encode: SchemaGetter.transform(
-      ({ spanId, traceId, sampled }: DevToolsSchema.ParentSpan): DevToolsSchema.ExternalSpan =>
-        SpanReference.ExternalSpan({ spanId, traceId, sampled }),
+    encode: SchemaGetter.transform((span: DevToolsSchema.ParentSpan): DevToolsSchema.ExternalSpan =>
+      SpanReference.ExternalSpan({ spanId: span.spanId, traceId: span.traceId, sampled: span.sampled }),
     ),
   }),
 )
@@ -126,13 +129,15 @@ export const restoreParents = (tree: SpanTree): SpanTree => {
   let visiting = HashSet.empty<string>()
 
   const reparent = (span: DevToolsSchema.Span): DevToolsSchema.Span => {
-    const parent = Option.map(span.parent, (parentSpan) => {
+    const maybeParent = Option.map(span.parent, (parentSpan) => {
       const maybeNode = HashMap.get(tree.nodes, parentSpan.spanId)
 
       return Option.match(maybeNode, { onNone: () => parentSpan, onSome: snapshot })
     })
 
-    return Option.getOrUndefined(parent) === Option.getOrUndefined(span.parent) ? span : { ...span, parent }
+    return Option.getOrUndefined(maybeParent) === Option.getOrUndefined(span.parent)
+      ? span
+      : { ...span, parent: maybeParent }
   }
 
   const snapshot = Function.memoize((node: SpanNode): DevToolsSchema.ParentSpan => {
@@ -158,15 +163,15 @@ export const restoreParents = (tree: SpanTree): SpanTree => {
     ...tree,
     nodes: HashMap.map(tree.nodes, (node): SpanNode => {
       const source = SpanSource.$match(node.source, {
-        Reported: ({ span }) => {
-          const restored = reparent(span)
+        Reported: (reported) => {
+          const restored = reparent(reported.span)
 
-          return restored === span ? node.source : SpanSource.Reported({ span: restored })
+          return restored === reported.span ? node.source : SpanSource.Reported({ span: restored })
         },
-        Placeholder: ({ parent }) => {
-          const restored = Match.valueTags(parent, { Span: reparent, ExternalSpan: Function.identity })
+        Placeholder: (placeholder) => {
+          const restored = Match.valueTags(placeholder.parent, { Span: reparent, ExternalSpan: Function.identity })
 
-          return restored === parent ? node.source : SpanSource.Placeholder({ parent: restored })
+          return restored === placeholder.parent ? node.source : SpanSource.Placeholder({ parent: restored })
         },
       })
 
@@ -204,6 +209,8 @@ export type SpanStatus = Data.TaggedEnum<{
 
 export const SpanStatus = Data.taggedEnum<SpanStatus>()
 
+const isRunning = SpanStatus.$is("Running")
+
 export type VisibleSpan = {
   readonly node: SpanNode
   readonly depth: number
@@ -213,8 +220,8 @@ export type VisibleSpan = {
 
 export const snapshotOf = (source: SpanSource): DevToolsSchema.ParentSpan =>
   SpanSource.$match(source, {
-    Reported: ({ span }) => span,
-    Placeholder: ({ parent }) => parent,
+    Reported: (reported) => reported.span,
+    Placeholder: (placeholder) => placeholder.parent,
   })
 
 const parentOfSnapshot = Match.typeTags<DevToolsSchema.ParentSpan, Option.Option<DevToolsSchema.ParentSpan>>()({
@@ -235,7 +242,7 @@ const isSpanCopy = Match.typeTags<DevToolsSchema.ParentSpan, boolean>()({
 const supersedes = (incoming: SpanSource, existing: SpanSource): boolean =>
   SpanSource.$match(incoming, {
     Reported: () => true,
-    Placeholder: ({ parent }) => isSpanCopy(parent) && SpanSource.$is("Placeholder")(existing),
+    Placeholder: (placeholder) => isSpanCopy(placeholder.parent) && isPlaceholder(existing),
   })
 
 const putNode = (tree: SpanTree, node: SpanNode): SpanTree => ({
@@ -266,14 +273,14 @@ const prependRoot = (tree: SpanTree, spanId: string): SpanTree => {
   }
 }
 
-const addChild = (tree: SpanTree, parentId: string, childId: string): SpanTree => {
-  const maybeParent = HashMap.get(tree.nodes, parentId)
+const addChild = (tree: SpanTree, ids: { readonly parentId: string; readonly childId: string }): SpanTree => {
+  const maybeParent = HashMap.get(tree.nodes, ids.parentId)
 
   return Option.match(maybeParent, {
     onNone: () => tree,
     onSome: (parent) => {
-      const [retained, evicted] = Array.splitAt(Array.prepend(parent.children, childId), maxRetainedChildren)
-      const nodes = HashMap.set(tree.nodes, parentId, { ...parent, children: retained })
+      const [retained, evicted] = Array.splitAt(Array.prepend(parent.children, ids.childId), maxRetainedChildren)
+      const nodes = HashMap.set(tree.nodes, ids.parentId, { ...parent, children: retained })
 
       return {
         ...tree,
@@ -307,8 +314,8 @@ const renewAncestors = (tree: SpanTree, spanId: string, visited = HashSet.make(s
   )
 }
 
-const detach = (tree: SpanTree, spanId: string, parentId: Option.Option<string>): SpanTree =>
-  Option.match(parentId, {
+const detach = (tree: SpanTree, spanId: string, maybeParentId: Option.Option<string>): SpanTree =>
+  Option.match(maybeParentId, {
     onNone: () => ({ ...tree, roots: Array.filter(tree.roots, (id) => id !== spanId) }),
     onSome: (attachedTo) =>
       renewAncestors(
@@ -326,13 +333,16 @@ const detach = (tree: SpanTree, spanId: string, parentId: Option.Option<string>)
 const attach = (
   tree: SpanTree,
   spanId: string,
-  parent: Option.Option<DevToolsSchema.ParentSpan>,
+  maybeParent: Option.Option<DevToolsSchema.ParentSpan>,
   reporter: Reporter,
 ): SpanTree =>
-  Option.match(parent, {
+  Option.match(maybeParent, {
     onNone: () => prependRoot(tree, spanId),
     onSome: (parentSpan) =>
-      addChild(record(tree, SpanSource.Placeholder({ parent: parentSpan }), reporter), parentSpan.spanId, spanId),
+      addChild(record(tree, SpanSource.Placeholder({ parent: parentSpan }), reporter), {
+        parentId: parentSpan.spanId,
+        childId: spanId,
+      }),
   })
 
 const record = (tree: SpanTree, source: SpanSource, reporter: Reporter): SpanTree => {
@@ -353,16 +363,16 @@ const record = (tree: SpanTree, source: SpanSource, reporter: Reporter): SpanTre
       }
 
       const updated = putNode(tree, { ...node, source, reporter })
-      const previousParentId = parentIdOf(node.source)
+      const maybePreviousParentId = parentIdOf(node.source)
 
-      if (Equal.equals(previousParentId, parentIdOf(source))) {
+      if (Equal.equals(maybePreviousParentId, parentIdOf(source))) {
         return Option.match(parentOf(source), {
           onNone: () => updated,
           onSome: (parent) => record(updated, SpanSource.Placeholder({ parent }), reporter),
         })
       }
 
-      return attach(detach(updated, spanId, previousParentId), spanId, parentOf(source), reporter)
+      return attach(detach(updated, spanId, maybePreviousParentId), spanId, parentOf(source), reporter)
     },
   })
 }
@@ -403,14 +413,15 @@ export const ingest: {
   (message: Telemetry, client: ClientId): (tree: SpanTree) => SpanTree
   (tree: SpanTree, message: Telemetry, client: ClientId): SpanTree
 } = Function.dual(3, (tree: SpanTree, message: Telemetry, client: ClientId): SpanTree => {
-  const next = ingestInto(message, client)(tree)
+  const recordedInto = ingestInto(message, client)
+  const next = recordedInto(tree)
 
   return next === tree ? tree : renewAncestors(next, message.spanId)
 })
 
 const reportedRunningBy = (client: ClientId) => (node: SpanNode) =>
   Reporter.$match(node.reporter, {
-    Connected: (connected) => connected.client === client && SpanStatus.$is("Running")(status(node)),
+    Connected: (connected) => connected.client === client && isRunning(status(node)),
     Departed: () => false,
   })
 
@@ -441,9 +452,11 @@ export const find: {
 export const nodes: {
   (spanIds: ReadonlyArray<string>): (tree: SpanTree) => ReadonlyArray<SpanNode>
   (tree: SpanTree, spanIds: ReadonlyArray<string>): ReadonlyArray<SpanNode>
-} = Function.dual(2, (tree: SpanTree, spanIds: ReadonlyArray<string>): ReadonlyArray<SpanNode> =>
-  Array.getSomes(Array.map(spanIds, (spanId) => find(tree, spanId))),
-)
+} = Function.dual(2, (tree: SpanTree, spanIds: ReadonlyArray<string>): ReadonlyArray<SpanNode> => {
+  const found = Array.map(spanIds, (spanId) => find(tree, spanId))
+
+  return Array.getSomes(found)
+})
 
 const labelOfSnapshot = Match.typeTags<DevToolsSchema.ParentSpan, string>()({
   Span: (span) => span.name,
@@ -455,9 +468,13 @@ export const label = (node: SpanNode): string => labelOfSnapshot(snapshotOf(node
 export const parentId = (node: SpanNode): Option.Option<string> => parentIdOf(node.source)
 
 const statusOfSpan = Match.typeTags<DevToolsSchema.SpanStatus, SpanStatus>()({
-  Started: ({ startTime }) => SpanStatus.Running({ startTime }),
-  Ended: ({ startTime, endTime, exit }) =>
-    SpanStatus.Ended({ startTime, duration: Duration.nanos(endTime - startTime), exit }),
+  Started: (started) => SpanStatus.Running({ startTime: started.startTime }),
+  Ended: (ended) =>
+    SpanStatus.Ended({
+      startTime: ended.startTime,
+      duration: Duration.nanos(ended.endTime - ended.startTime),
+      exit: ended.exit,
+    }),
 })
 
 const statusOfSnapshot = Match.typeTags<DevToolsSchema.ParentSpan, SpanStatus>()({
@@ -466,7 +483,7 @@ const statusOfSnapshot = Match.typeTags<DevToolsSchema.ParentSpan, SpanStatus>()
 })
 
 const lastSeen = (reported: SpanStatus, reporter: Reporter): SpanStatus =>
-  SpanStatus.$is("Running")(reported) && Reporter.$is("Departed")(reporter)
+  isRunning(reported) && isDeparted(reporter)
     ? SpanStatus.LastSeen({ startTime: reported.startTime, lastSeenAt: BigInt.max(reporter.at, reported.startTime) })
     : reported
 
@@ -517,9 +534,9 @@ export const eventOffset: {
 } = Function.dual(2, (node: SpanNode, event: DevToolsSchema.SpanEvent): Option.Option<Duration.Duration> =>
   SpanStatus.$match(status(node), {
     External: () => Option.none(),
-    Running: ({ startTime }) => Option.some(Duration.nanos(event.startTime - startTime)),
-    LastSeen: ({ startTime }) => Option.some(Duration.nanos(event.startTime - startTime)),
-    Ended: ({ startTime }) => Option.some(Duration.nanos(event.startTime - startTime)),
+    Running: (running) => Option.some(Duration.nanos(event.startTime - running.startTime)),
+    LastSeen: (unended) => Option.some(Duration.nanos(event.startTime - unended.startTime)),
+    Ended: (ended) => Option.some(Duration.nanos(event.startTime - ended.startTime)),
   }),
 )
 
@@ -580,11 +597,11 @@ const countsOf = (counts: SpanCounts, node: SpanNode): SpanCounts =>
         External: () => counts,
         Running: () => ({ ...counts, reported: counts.reported + 1, running: counts.running + 1 }),
         LastSeen: () => ({ ...counts, reported: counts.reported + 1, lastSeen: counts.lastSeen + 1 }),
-        Ended: ({ exit }) => ({
+        Ended: (ended) => ({
           ...counts,
           reported: counts.reported + 1,
           ended: counts.ended + 1,
-          failed: counts.failed + (Exit.isFailure(exit) ? 1 : 0),
+          failed: counts.failed + (Exit.isFailure(ended.exit) ? 1 : 0),
         }),
       }),
   })

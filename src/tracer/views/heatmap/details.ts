@@ -14,7 +14,7 @@ const nameLines = (summary: CellSummary) => {
   const { names, more } = HeatmapChart.cellNames(summary, listedNames)
 
   return [
-    ...Array.map(names, ({ name, count }) => Details.fact(name, `${count}`)),
+    ...Array.map(names, (nameCount) => Details.fact(nameCount.name, `${nameCount.count}`)),
     ...(more > 0 ? [Details.text(`+${more} more`, "muted")] : []),
   ]
 }

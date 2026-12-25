@@ -1,6 +1,7 @@
 import * as Array from "effect/Array"
 import * as Brand from "effect/Brand"
 import * as Data from "effect/Data"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
@@ -28,7 +29,7 @@ const Histogram = Brand.nominal<Histogram>()
 
 export const single = (bucket: Bucket): Histogram => Histogram([{ bucket, count: 1 }])
 
-const byBucket = Order.mapInput(Number.Order, ({ bucket }: BucketCount) => bucket)
+const byBucket = Order.mapInput(Number.Order, (bucketCount: BucketCount) => bucketCount.bucket)
 
 export const histogramOf = (counts: ReadonlyMap<Bucket, number>): Histogram =>
   Histogram(
@@ -67,30 +68,28 @@ export const QuantileEstimate = Data.taggedEnum<QuantileEstimate>()
 export const boundRatio = 10 ** (1 / bucketsPerDecade)
 
 /** The nearest-rank `fraction` quantile of `histogram`, whose longest duration is `max`. */
-export const quantile = ({
-  histogram,
-  fraction,
-  max,
-}: {
+export const quantile = (wanted: {
   readonly histogram: Histogram
   readonly fraction: number
   readonly max: number
 }): Option.Option<QuantileEstimate> => {
-  const total = Number.sumAll(Array.map(histogram, ({ count }) => count))
-  const rank = Number.max(Math.ceil(fraction * total), 1)
+  const total = Number.sumAll(Array.map(wanted.histogram, (bucket) => bucket.count))
+  const rank = Number.max(Math.ceil(wanted.fraction * total), 1)
 
-  return Array.findFirst(
-    Array.zip(histogram, Array.scan(histogram, 0, (seen, { count }) => seen + count).slice(1)),
-    ([, seen]) => seen >= rank,
-  ).pipe(
+  const runningTotals = Array.scan(wanted.histogram, 0, (seen, bucket) => seen + bucket.count)
+
+  return Function.pipe(
+    wanted.histogram,
+    Array.zip(Array.drop(runningTotals, 1)),
+    Array.findFirst(([, seen]) => seen >= rank),
     Option.map(([{ bucket }]) => {
       if (rank === total) {
-        return QuantileEstimate.Longest({ nanos: max })
+        return QuantileEstimate.Longest({ nanos: wanted.max })
       }
 
       return bucket === lastBucket
         ? QuantileEstimate.Above({ nanos: upperBound(lastBucket - 1) })
-        : QuantileEstimate.AtMost({ nanos: Number.min(upperBound(bucket), max) })
+        : QuantileEstimate.AtMost({ nanos: Number.min(upperBound(bucket), wanted.max) })
     }),
   )
 }
@@ -98,7 +97,7 @@ export const quantile = ({
 export const fewestBelowLongest = (fraction: number) => Math.round(1 / (1 - fraction))
 
 export const estimateNanos = QuantileEstimate.$match({
-  AtMost: ({ nanos }) => nanos,
-  Longest: ({ nanos }) => nanos,
-  Above: ({ nanos }) => nanos,
+  AtMost: (atMost) => atMost.nanos,
+  Longest: (longest) => longest.nanos,
+  Above: (above) => above.nanos,
 })

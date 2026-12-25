@@ -8,26 +8,25 @@ import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import { shortDuration } from "@efftui/tracer/span-text.ts"
 import * as Details from "@efftui/ui/details.ts"
-import { endEllipsis, padEndToCells, padStartToCells, plural } from "@efftui/ui/display-text.ts"
+import * as DisplayText from "@efftui/ui/display-text.ts"
 
-import { childSpace, hasUnendedTime, isConcurrent, nodeAt } from "./FlameGraph.ts"
-import type { FlameNode, NamePath } from "./FlameGraph.ts"
+import * as FlameGraph from "./FlameGraph.ts"
 
 type Column = {
   readonly heading: string
   readonly cells: number
-  readonly value: (node: FlameNode) => string
+  readonly value: (node: FlameGraph.FlameNode) => string
 }
 
 const fewestNameCells = 14
 
-const runningMark = (node: FlameNode) => (hasUnendedTime(node) ? "+" : "")
+const runningMark = (node: FlameGraph.FlameNode) => (FlameGraph.hasUnendedTime(node) ? "+" : "")
 
 const timeText = (nanos: number) => shortDuration(Number.round(nanos, 0))
 
-const totalText = (node: FlameNode) => `${timeText(node.total)}${runningMark(node)}`
+const totalText = (node: FlameGraph.FlameNode) => `${timeText(node.total)}${runningMark(node)}`
 
-const meanOfEnded = (node: FlameNode) =>
+const meanOfEnded = (node: FlameGraph.FlameNode) =>
   node.ended === 0 ? Option.none<number>() : Option.some(node.endedTotal / node.ended)
 
 const tableColumns: ReadonlyArray<Column> = [
@@ -49,73 +48,67 @@ const shownColumns = (columns: number) =>
       : shown,
   )
 
-const tableLine = (name: string, cells: ReadonlyArray<string>, shown: ReadonlyArray<Column>, columns: number) => {
-  const nameCells = Number.max(columns - Number.sumAll(Array.map(shown, (column) => column.cells)), 0)
+const tableLine = (
+  name: string,
+  row: { readonly cells: ReadonlyArray<string>; readonly shown: ReadonlyArray<Column>; readonly columns: number },
+) => {
+  const nameCells = Number.max(row.columns - Number.sumAll(Array.map(row.shown, (column) => column.cells)), 0)
 
-  return `${padEndToCells(endEllipsis(name, nameCells - 1), nameCells)}${Array.join(
-    Array.zipWith(shown, cells, (column, text) => padStartToCells(text, column.cells)),
-    "",
+  return `${DisplayText.padEndToCells(DisplayText.endEllipsis(name, nameCells - 1), nameCells)}${Function.pipe(
+    row.shown,
+    Array.zipWith(row.cells, (column, text) => DisplayText.padStartToCells(text, column.cells)),
+    Array.join(""),
   )}`
 }
 
-const hasUnendedCalls = (node: FlameNode) => node.ended < node.count
+const hasUnendedCalls = (node: FlameGraph.FlameNode) => node.ended < node.count
 
-const populationNote = (node: FlameNode, shown: ReadonlyArray<Column>) =>
+const populationNote = (node: FlameGraph.FlameNode, shown: ReadonlyArray<Column>) =>
   Array.some(shown, (column) => column.heading === "Average") && Array.some(node.children, hasUnendedCalls)
     ? [Details.text("average counts ended calls only", "muted")]
     : []
 
-const childLines = (node: FlameNode, columns: number) => {
+const childLines = (node: FlameGraph.FlameNode, columns: number) => {
   const shown = shownColumns(columns)
   const selfCells = Array.map(shown, (column) => (column.heading === "Total" ? timeText(node.self) : ""))
 
   return [
     Details.text(
-      tableLine(
-        "Inside this path",
-        Array.map(shown, (column) => column.heading),
-        shown,
-        columns,
-      ),
+      tableLine("Inside this path", { cells: Array.map(shown, (column) => column.heading), shown, columns }),
       "muted",
     ),
     ...Array.map(node.children, (child) =>
       Details.text(
-        tableLine(
-          child.name,
-          Array.map(shown, (column) => column.value(child)),
-          shown,
-          columns,
-        ),
+        tableLine(child.name, { cells: Array.map(shown, (column) => column.value(child)), shown, columns }),
         child.failed > 0 ? "error" : "text",
       ),
     ),
-    Details.text(tableLine("(self) time not covered by a child", selfCells, shown, columns), "muted"),
+    Details.text(tableLine("(self) time not covered by a child", { cells: selfCells, shown, columns }), "muted"),
     ...populationNote(node, shown),
-    ...(isConcurrent(node) ? [Details.text("child calls overlap in time", "muted")] : []),
+    ...(FlameGraph.isConcurrent(node) ? [Details.text("child calls overlap in time", "muted")] : []),
   ]
 }
 
-const pathText = (root: FlameNode, path: NamePath) =>
+const pathText = (root: FlameGraph.FlameNode, path: FlameGraph.NamePath) =>
   Array.isReadonlyArrayEmpty(path) ? root.name : Array.join(path, " / ")
 
-const callNoun = (scope: TraceScope, path: NamePath) =>
+const callNoun = (scope: TraceScope, path: FlameGraph.NamePath) =>
   TraceScope.match(scope, {
     AllTraces: () => (Array.isReadonlyArrayEmpty(path) ? "trace" : "call"),
     Trace: () => "call",
   })
 
-const externalText = (node: FlameNode) => {
+const externalText = (node: FlameGraph.FlameNode) => {
   const external = node.count - node.ended - node.running - node.lastSeen
 
   return external > 0 ? [`${external} external`] : []
 }
 
-const countsLine = (scope: TraceScope, node: FlameNode, path: NamePath) =>
+const countsLine = (scope: TraceScope, node: FlameGraph.FlameNode, path: FlameGraph.NamePath) =>
   Details.text(
     Array.join(
       [
-        plural(node.count, callNoun(scope, path)),
+        DisplayText.plural(node.count, callNoun(scope, path)),
         `${node.failed} failed`,
         `${node.running} running`,
         ...(node.lastSeen > 0 ? [`${node.lastSeen} last seen running`] : []),
@@ -127,42 +120,57 @@ const countsLine = (scope: TraceScope, node: FlameNode, path: NamePath) =>
     node.failed > 0 ? "error" : "text",
   )
 
-const averageText = (node: FlameNode) =>
+const averageText = (node: FlameGraph.FlameNode) =>
   Option.match(meanOfEnded(node), {
     onNone: () => "none ended yet",
     onSome: (mean) =>
       node.ended === node.count ? `average ${timeText(mean)}` : `mean of ${node.ended} ended ${timeText(mean)}`,
   })
 
-const parentNode = (root: FlameNode, path: NamePath) =>
-  Array.isReadonlyArrayNonEmpty(path) ? nodeAt(root, Array.initNonEmpty(path)) : Option.none()
+const parentNode = (root: FlameGraph.FlameNode, path: FlameGraph.NamePath) =>
+  Array.isReadonlyArrayNonEmpty(path) ? FlameGraph.nodeAt(root, Array.initNonEmpty(path)) : Option.none()
 
-const shareText = (root: FlameNode, node: FlameNode, path: NamePath) =>
-  Option.match(parentNode(root, path), {
+const shareText = (
+  root: FlameGraph.FlameNode,
+  selected: { readonly node: FlameGraph.FlameNode; readonly path: FlameGraph.NamePath },
+) =>
+  Option.match(parentNode(root, selected.path), {
     onNone: () => [],
     onSome: (parent) => {
-      const space = childSpace(parent)
-      const share = space > 0 ? Number.round((node.total / space) * 100, 1) : 0
+      const space = FlameGraph.childSpace(parent)
+      const share = space > 0 ? Number.round((selected.node.total / space) * 100, 1) : 0
 
-      return [`${share}% of ${isConcurrent(parent) ? "parent's child time" : "parent"}`]
+      return [`${share}% of ${FlameGraph.isConcurrent(parent) ? "parent's child time" : "parent"}`]
     },
   })
 
-const timeLine = (root: FlameNode, node: FlameNode, path: NamePath) =>
-  Details.text(Array.join([`self ${timeText(node.self)}`, averageText(node), ...shareText(root, node, path)], " · "))
+const timeLine = (
+  root: FlameGraph.FlameNode,
+  selected: { readonly node: FlameGraph.FlameNode; readonly path: FlameGraph.NamePath },
+) =>
+  Details.text(
+    Array.join(
+      [
+        `self ${timeText(selected.node.self)}`,
+        averageText(selected.node),
+        ...shareText(root, { node: selected.node, path: selected.path }),
+      ],
+      " · ",
+    ),
+  )
 
 const scopeLines = (tree: SpanTree.SpanTree, scope: TraceScope) => [
   Details.text("aggregated by span-name path", "muted"),
   ...TraceScope.match(scope, {
     AllTraces: () => [
-      Details.text(`over ${plural(tree.roots.length, "trace")}`, "muted"),
+      Details.text(`over ${DisplayText.plural(tree.roots.length, "trace")}`, "muted"),
       Details.text("no one trace ID or attribute set", "muted"),
     ],
-    Trace: ({ rootId }) => [
+    Trace: (trace) => [
       Details.text(
-        `in trace ${SpanTree.find(tree, rootId).pipe(
+        `in trace ${SpanTree.find(tree, trace.rootId).pipe(
           Option.map(SpanTree.label),
-          Option.getOrElse(() => rootId),
+          Option.getOrElse(() => trace.rootId),
         )}`,
         "muted",
       ),
@@ -171,7 +179,7 @@ const scopeLines = (tree: SpanTree.SpanTree, scope: TraceScope) => [
   }),
 ]
 
-const insideText = (node: FlameNode) =>
+const insideText = (node: FlameGraph.FlameNode) =>
   Array.join(
     [...Array.map(node.children, (child) => `${child.name} ${child.count}`), `self ${timeText(node.self)}`],
     " · ",
@@ -180,23 +188,29 @@ const insideText = (node: FlameNode) =>
 export const flameDetails: {
   (
     scope: TraceScope,
-    root: FlameNode,
-    path: NamePath,
+    root: FlameGraph.FlameNode,
+    path: FlameGraph.NamePath,
     columns: number,
   ): (tree: SpanTree.SpanTree) => Details.DetailsView
-  (tree: SpanTree.SpanTree, scope: TraceScope, root: FlameNode, path: NamePath, columns: number): Details.DetailsView
+  (
+    tree: SpanTree.SpanTree,
+    scope: TraceScope,
+    root: FlameGraph.FlameNode,
+    path: FlameGraph.NamePath,
+    columns: number,
+  ): Details.DetailsView
 } = Function.dual(
   5,
   (
     tree: SpanTree.SpanTree,
     scope: TraceScope,
-    root: FlameNode,
-    path: NamePath,
+    root: FlameGraph.FlameNode,
+    path: FlameGraph.NamePath,
     columns: number,
   ): Details.DetailsView => {
     const title = "Selected path · aggregate"
 
-    return Option.match(nodeAt(root, path), {
+    return Option.match(FlameGraph.nodeAt(root, path), {
       onNone: () => ({
         title,
         full: [Details.text("No path selected.", "muted")],
@@ -204,7 +218,7 @@ export const flameDetails: {
       }),
       onSome: (node) => {
         const counts = countsLine(scope, node, path)
-        const time = timeLine(root, node, path)
+        const time = timeLine(root, { node, path })
 
         return {
           title,
@@ -223,7 +237,7 @@ export const flameDetails: {
             { line: Details.text(`inside: ${insideText(node)}`, "muted"), rank: 3 },
             {
               line: Details.DetailLine.Hint({
-                text: plural(node.children.length, "child path"),
+                text: DisplayText.plural(node.children.length, "child path"),
                 command: CommandMap.pane_next,
                 action: "details",
               }),

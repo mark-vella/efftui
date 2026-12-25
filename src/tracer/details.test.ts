@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test"
+import { expect, test } from "bun:test"
 import * as Array from "effect/Array"
 import type * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Random from "effect/Random"
 
@@ -11,124 +12,122 @@ import { cellWidth } from "@efftui/ui/display-text.ts"
 
 import * as SpanTree from "./SpanTree.ts"
 import { spanDetails } from "./details.ts"
-import {
-  dieReason,
-  externalSpanJson,
-  failedWith,
-  failReason,
-  someParent,
-  span,
-  startedAt,
-  ingestReported,
-  wireJson,
-} from "./fixtures.ts"
+import * as Fixtures from "./fixtures.ts"
 
-const treeOf = (messages: ReadonlyArray<SpanTree.Telemetry>) => Array.reduce(messages, SpanTree.empty, ingestReported)
+const isFactLine = Details.DetailLine.$is("Fact")
+
+const treeOf = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
+  Array.reduce(messages, SpanTree.empty, Fixtures.ingestReported)
 
 const lineText = Details.DetailLine.$match({
-  Title: ({ text }) => text,
-  Heading: ({ text }) => `# ${text}`,
-  Text: ({ text }) => text,
-  Fact: ({ label, value }) => `${label}: ${value}`,
-  Hint: ({ text, action }) => `${text} · <key> ${action}`,
+  Title: (title) => title.text,
+  Heading: (heading) => `# ${heading.text}`,
+  Text: (line) => line.text,
+  Fact: (fact) => `${fact.label}: ${fact.value}`,
+  Hint: (hint) => `${hint.text} · <key> ${hint.action}`,
   Blank: () => "",
 })
 
 const fullOf = (tree: SpanTree.SpanTree, spanId: string, now = 0n) =>
   Option.map(spanDetails(tree, spanId, now), (view) => Array.map(view.full, lineText))
 
-describe("spanDetails", () => {
-  test("a failure lists every error and defect of its cause, and its outcome line names each error once", () => {
-    const tree = treeOf([
-      span({
-        spanId: "pay",
-        name: "Payment.authorize",
-        status: failedWith("0", "2000000", [
-          failReason("PaymentDeclined", "insufficient funds"),
-          failReason("PaymentDeclined", "card expired"),
-          dieReason("TypeError", "amount is undefined"),
-        ]),
-      }),
-    ])
-
-    expect(Option.map(fullOf(tree, "pay"), (lines) => Array.take(lines, 7))).toEqual(
-      Option.some([
-        "Payment.authorize",
-        "FAILED · 2.00ms · PaymentDeclined, TypeError",
-        "",
-        "# Outcome",
-        "PaymentDeclined: insufficient funds",
-        "PaymentDeclined: card expired",
-        "TypeError: amount is undefined",
+test("a failure lists every error and defect of its cause, and its outcome line names each error once", () => {
+  const tree = treeOf([
+    Fixtures.span({
+      spanId: "pay",
+      name: "Payment.authorize",
+      status: Fixtures.failedWith("0", "2000000", [
+        Fixtures.failReason("PaymentDeclined", "insufficient funds"),
+        Fixtures.failReason("PaymentDeclined", "card expired"),
+        Fixtures.dieReason("TypeError", "amount is undefined"),
       ]),
-    )
-  })
+    }),
+  ])
 
-  test("a running span reads its time so far and has no outcome or comparison yet", () => {
-    const tree = treeOf([span({ spanId: "busy", name: "busy", status: startedAt("1000") })])
-
-    expect(Option.map(fullOf(tree, "busy", 2_001_000n), (lines) => Array.take(lines, 9))).toEqual(
-      Option.some([
-        "busy",
-        "RUNNING · 2.00ms+",
-        "",
-        "# Outcome",
-        "running, no outcome yet",
-        "",
-        "# Compared with the same name",
-        "running, no comparison yet",
-        "",
-      ]),
-    )
-  })
-
-  test("an external parent says its outcome is not sent and names no parent of its own", () => {
-    const tree = treeOf([span({ spanId: "child", name: "child", parent: someParent(externalSpanJson("remote")) })])
-
-    expect(Option.map(fullOf(tree, "remote"), (lines) => Array.filter(lines, (line) => line !== ""))).toEqual(
-      Option.some([
-        "External Span",
-        "EXTERNAL",
-        "# Outcome",
-        "external span: outcome not sent",
-        "# Compared with the same name",
-        "external, no comparison",
-        "# Identity",
-        "location: not sent",
-        "trace: trace-1",
-        "span: remote",
-        "parent: none, a root span",
-      ]),
-    )
-  })
-
-  test("a span the tree no longer holds has no details", () => {
-    expect(spanDetails(SpanTree.empty, "gone", 0n)).toEqual(Option.none())
-  })
-
-  it.effect(
-    "a value is fitted to its details line whole, as the mark alone, or cut after a whole token and character",
-    () =>
-      Effect.gen(function* () {
-        const values = yield* Effect.forEach(Array.range(1, 1500), () => generatedValue, { concurrency: 1 }).pipe(
-          Random.withSeed("U6-fit"),
-        )
-
-        const columns = yield* Effect.forEach(values, () => Random.nextIntBetween(0, 600), { concurrency: 1 }).pipe(
-          Random.withSeed("U6-cols"),
-        )
-
-        const broken = Array.flatMap(Array.zip(values, columns), ([value, width]) => {
-          const shown = fittedNote(value, width)
-
-          return lawHolds(value, width, shown) ? [] : [{ value, width, shown }]
-        })
-
-        expect(Array.filter(values, (value) => value.length > 512).length).toBeGreaterThan(300)
-        expect(broken).toEqual([])
-      }),
+  expect(Option.map(fullOf(tree, "pay"), (lines) => Array.take(lines, 7))).toEqual(
+    Option.some([
+      "Payment.authorize",
+      "FAILED · 2.00ms · PaymentDeclined, TypeError",
+      "",
+      "# Outcome",
+      "PaymentDeclined: insufficient funds",
+      "PaymentDeclined: card expired",
+      "TypeError: amount is undefined",
+    ]),
   )
 })
+
+test("a running span reads its time so far and has no outcome or comparison yet", () => {
+  const tree = treeOf([Fixtures.span({ spanId: "busy", name: "busy", status: Fixtures.startedAt("1000") })])
+
+  expect(Option.map(fullOf(tree, "busy", 2_001_000n), (lines) => Array.take(lines, 9))).toEqual(
+    Option.some([
+      "busy",
+      "RUNNING · 2.00ms+",
+      "",
+      "# Outcome",
+      "running, no outcome yet",
+      "",
+      "# Compared with the same name",
+      "running, no comparison yet",
+      "",
+    ]),
+  )
+})
+
+test("an external parent says its outcome is not sent and names no parent of its own", () => {
+  const tree = treeOf([
+    Fixtures.span({
+      spanId: "child",
+      name: "child",
+      parent: Fixtures.someParent(Fixtures.externalSpanJson("remote")),
+    }),
+  ])
+
+  expect(Option.map(fullOf(tree, "remote"), (lines) => Array.filter(lines, (line) => line !== ""))).toEqual(
+    Option.some([
+      "External Span",
+      "EXTERNAL",
+      "# Outcome",
+      "external span: outcome not sent",
+      "# Compared with the same name",
+      "external, no comparison",
+      "# Identity",
+      "location: not sent",
+      "trace: trace-1",
+      "span: remote",
+      "parent: none, a root span",
+    ]),
+  )
+})
+
+test("a span the tree no longer holds has no details", () => {
+  expect(spanDetails(SpanTree.empty, "gone", 0n)).toEqual(Option.none())
+})
+
+it.effect(
+  "a value is fitted to its details line whole, as the mark alone, or cut after a whole token and character",
+  () =>
+    Effect.gen(function* () {
+      const values = yield* Effect.forEach(Array.range(1, 1500), () => generatedValue, { concurrency: 1 }).pipe(
+        Random.withSeed("U6-fit"),
+      )
+
+      const columns = yield* Effect.forEach(values, () => Random.nextIntBetween(0, 600), { concurrency: 1 }).pipe(
+        Random.withSeed("U6-cols"),
+      )
+
+      const broken = Function.pipe(
+        values,
+        Array.zip(columns),
+        Array.map(([value, width]) => ({ value, width, shown: fittedNote(value, width) })),
+        Array.filter((fitted) => !lawHolds(fitted.value, fitted.width, fitted.shown)),
+      )
+
+      expect(Array.filter(values, (value) => value.length > 512).length).toBeGreaterThan(300)
+      expect(broken).toEqual([])
+    }),
+)
 
 const family = "\u{1F468}\u200d\u{1F469}\u200d\u{1F467}"
 
@@ -180,14 +179,18 @@ const generatedValue = Effect.gen(function* () {
 })
 
 const isNote = (line: Details.DetailLine): line is Data.TaggedEnum.Value<Details.DetailLine, "Fact"> =>
-  Details.DetailLine.$is("Fact")(line) && line.label === "note"
+  isFactLine(line) && line.label === "note"
 
 const fittedNote = (value: string, columns: number) => {
   const view = Option.getOrThrow(
-    spanDetails(treeOf([span({ spanId: "s", name: "s", attributes: wireJson([["note", value]]) })]), "s", 0n),
+    spanDetails(
+      treeOf([Fixtures.span({ spanId: "s", name: "s", attributes: Fixtures.wireJson([["note", value]]) })]),
+      "s",
+      0n,
+    ),
   )
 
-  const note = Option.getOrThrow(Array.findFirst(view.full, isNote))
+  const note = Function.pipe(view.full, Array.findFirst(isNote), Option.getOrThrow)
 
   return Details.fittedFact(note.label, note.value, Details.factLabelCells(view.full, columns), columns)
 }
@@ -201,20 +204,20 @@ const lawHolds = (value: string, columns: number, shown: { readonly label: strin
   const room = Math.max(columns - cellWidth(shown.label), 0)
   const fits = cellWidth(shown.value) <= room && shown.value.length <= 512
 
-  const characters = Array.map(Array.fromIterable(graphemes.segment(printable)), ({ segment, index }) => ({
-    segment,
-    index,
+  const characters = Array.map(Array.fromIterable(graphemes.segment(printable)), (grapheme) => ({
+    segment: grapheme.segment,
+    index: grapheme.index,
   }))
 
   const kept = shown.value.endsWith(" …") ? shown.value.slice(0, -2) : ""
-  const next = Array.findFirst(characters, ({ index }) => index === kept.length)
-  const last = Array.findLast(characters, ({ index }) => index < kept.length)
+  const maybeNext = Array.findFirst(characters, (character) => character.index === kept.length)
+  const maybeLast = Array.findLast(characters, (character) => character.index < kept.length)
 
   const cutAtBoundary =
     kept !== "" &&
     printable.startsWith(kept) &&
-    Option.exists(next, ({ segment }) => blank.test(segment)) &&
-    Option.exists(last, ({ segment }) => !blank.test(segment))
+    Option.exists(maybeNext, (character) => blank.test(character.segment)) &&
+    Option.exists(maybeLast, (character) => !blank.test(character.segment))
 
   const allowed = shown.value === printable || shown.value === "…" || cutAtBoundary || (shown.value === "" && room < 1)
 

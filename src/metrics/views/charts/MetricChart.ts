@@ -8,27 +8,12 @@ import * as Option from "effect/Option"
 import * as Order from "effect/Order"
 import * as String from "effect/String"
 
-import { run } from "@efftui/metrics/Run.ts"
-import type { Ink, Row } from "@efftui/metrics/Run.ts"
-import { SeriesHistory } from "@efftui/metrics/history.ts"
-import type { ObservationsSample, Quantile, QuantilesSample, Sample } from "@efftui/metrics/history.ts"
-import {
-  bucketLabelIn,
-  compactFormatFor,
-  formatCompactNumber,
-  formatNumber,
-  middleQuantileIndex,
-  quantileLabel,
-  RankBucket,
-  rankBucket,
-  RankQuantiles,
-  roundedBoundsNote,
-} from "@efftui/metrics/metric-view.ts"
-import type { Bucket, MetricView, Notation } from "@efftui/metrics/metric-view.ts"
+import * as Run from "@efftui/metrics/Run.ts"
+import * as MetricsHistory from "@efftui/metrics/history.ts"
+import * as MetricView from "@efftui/metrics/metric-view.ts"
 import { spanText, segmentsFit } from "@efftui/metrics/text.ts"
 
-import { barChart, wholeLabelsFit } from "./BarChart.ts"
-import type { Bar, BarLabels } from "./BarChart.ts"
+import * as BarChart from "./BarChart.ts"
 import { lineChart } from "./LineChart.ts"
 import type { ChartSize } from "./LineChart.ts"
 
@@ -40,19 +25,23 @@ export type Point = {
 const secondsBetween = (earlier: DateTime.Utc, later: DateTime.Utc) =>
   earlier.pipe(DateTime.distance(later), Duration.toSeconds)
 
-const quotientAt = (at: DateTime.Utc, dividend: number, divisor: number): ReadonlyArray<Point> => {
-  const value = dividend / divisor
+const quotientAt = (
+  at: DateTime.Utc,
+  parts: { readonly dividend: number; readonly divisor: number },
+): Option.Option<Point> => {
+  const point = { at, value: parts.dividend / parts.divisor }
 
-  return divisor > 0 && globalThis.Number.isFinite(value) ? [{ at, value }] : []
+  return Option.liftPredicate(point, (taken) => parts.divisor > 0 && globalThis.Number.isFinite(taken.value))
 }
 
 /** The change per second between each two polls, leaving out polls at the same time and rates that are not finite. */
-export const ratesPerSecond = (samples: ReadonlyArray<Sample>): ReadonlyArray<Point> =>
+export const ratesPerSecond = (samples: ReadonlyArray<MetricsHistory.Sample>): ReadonlyArray<Point> =>
   Function.pipe(
     Array.window(samples, 2),
-    Array.flatMap(([earlier, later]) =>
-      quotientAt(later.at, later.value - earlier.value, secondsBetween(earlier.at, later.at)),
+    Array.map(([earlier, later]) =>
+      quotientAt(later.at, { dividend: later.value - earlier.value, divisor: secondsBetween(earlier.at, later.at) }),
     ),
+    Array.getSomes,
   )
 
 export const meanWithinRange = (values: Array.NonEmptyReadonlyArray<number>) =>
@@ -62,91 +51,104 @@ export const meanWithinRange = (values: Array.NonEmptyReadonlyArray<number>) =>
   })
 
 /** The mean of the observations made between each two polls, leaving out polls with none and means that are not finite. */
-export const meansPerPoll = (samples: ReadonlyArray<ObservationsSample>): ReadonlyArray<Point> =>
+export const meansPerPoll = (samples: ReadonlyArray<MetricsHistory.ObservationsSample>): ReadonlyArray<Point> =>
   Function.pipe(
     Array.window(samples, 2),
-    Array.flatMap(([earlier, later]) => quotientAt(later.at, later.sum - earlier.sum, later.count - earlier.count)),
+    Array.map(([earlier, later]) =>
+      quotientAt(later.at, { dividend: later.sum - earlier.sum, divisor: later.count - earlier.count }),
+    ),
+    Array.getSomes,
   )
 
-const quantilePoints = (samples: ReadonlyArray<QuantilesSample>, index: number): ReadonlyArray<Point> =>
-  Array.getSomes(
-    Array.map(samples, ({ at, quantiles }) =>
-      Array.get(quantiles, index).pipe(
+const quantilePoints = (samples: ReadonlyArray<MetricsHistory.QuantilesSample>, index: number): ReadonlyArray<Point> =>
+  Function.pipe(
+    samples,
+    Array.map((sample) =>
+      Array.get(sample.quantiles, index).pipe(
         Option.flatMap((quantile) => quantile.value),
-        Option.map((value) => ({ at, value })),
+        Option.map((value) => ({ at: sample.at, value })),
       ),
     ),
+    Array.getSomes,
   )
 
-const latestQuantiles = (samples: ReadonlyArray<QuantilesSample>): ReadonlyArray<Quantile> =>
-  Option.match(Array.last(samples), { onNone: () => [], onSome: (sample) => sample.quantiles })
+const latestQuantiles = (
+  samples: ReadonlyArray<MetricsHistory.QuantilesSample>,
+): ReadonlyArray<MetricsHistory.Quantile> =>
+  Function.pipe(samples, Array.last, Option.match({ onNone: () => [], onSome: (sample) => sample.quantiles }))
 
 const values = (points: ReadonlyArray<Point>) => Array.map(points, (point) => point.value)
 
-const trendPoints: (series: SeriesHistory) => ReadonlyArray<Point> = SeriesHistory.match({
-  Counter: ({ samples }) => ratesPerSecond(samples),
-  Gauge: ({ samples }) => samples,
-  Histogram: ({ samples }) => meansPerPoll(samples),
-  Frequency: ({ samples }) => ratesPerSecond(samples),
-  Summary: ({ samples }) => quantilePoints(samples, middleQuantileIndex(latestQuantiles(samples))),
+const trendPoints: (series: MetricsHistory.SeriesHistory) => ReadonlyArray<Point> = MetricsHistory.SeriesHistory.match({
+  Counter: (counter) => ratesPerSecond(counter.samples),
+  Gauge: (gauge) => gauge.samples,
+  Histogram: (histogram) => meansPerPoll(histogram.samples),
+  Frequency: (frequency) => ratesPerSecond(frequency.samples),
+  Summary: (summary) =>
+    quantilePoints(summary.samples, MetricView.middleQuantileIndex(latestQuantiles(summary.samples))),
 })
 
-export const trendOf = (series: SeriesHistory): ReadonlyArray<number> => values(trendPoints(series))
+export const trendOf = (series: MetricsHistory.SeriesHistory): ReadonlyArray<number> => values(trendPoints(series))
 
-export const counterRates = (samples: ReadonlyArray<Sample>) => ({
+export const counterRates = (samples: ReadonlyArray<MetricsHistory.Sample>) => ({
   last: Array.last(ratesPerSecond(samples)),
-  overall: Option.flatMap(Option.all([Array.head(samples), Array.last(samples)]), ([first, last]) =>
-    Option.map(
-      Array.head(quotientAt(last.at, last.value - first.value, secondsBetween(first.at, last.at))),
-      (rate) => ({
-        perSecond: rate.value,
-        over: DateTime.distance(first.at, last.at),
-      }),
-    ),
-  ),
+  overall: Option.gen(function* () {
+    const first = yield* Array.head(samples)
+    const last = yield* Array.last(samples)
+
+    const rate = yield* quotientAt(last.at, {
+      dividend: last.value - first.value,
+      divisor: secondsBetween(first.at, last.at),
+    })
+
+    return { perSecond: rate.value, over: DateTime.distance(first.at, last.at) }
+  }),
 })
 
-export const keptPolls: (series: SeriesHistory) => number = SeriesHistory.match({
-  Counter: ({ samples }) => samples.length,
-  Gauge: ({ samples }) => samples.length,
-  Histogram: ({ samples }) => samples.length,
-  Frequency: ({ samples }) => samples.length,
-  Summary: ({ samples }) => samples.length,
+export const keptPolls: (series: MetricsHistory.SeriesHistory) => number = MetricsHistory.SeriesHistory.match({
+  Counter: (counter) => counter.samples.length,
+  Gauge: (gauge) => gauge.samples.length,
+  Histogram: (histogram) => histogram.samples.length,
+  Frequency: (frequency) => frequency.samples.length,
+  Summary: (summary) => summary.samples.length,
 })
 
-const inUnit = (view: MetricView, text: string) =>
+const inUnit = (view: MetricView.MetricView, text: string) =>
   Option.match(view.unit, { onNone: () => text, onSome: (unit) => `${text} (${unit})` })
 
 export type HistoryLine = {
   readonly points: ReadonlyArray<Point>
-  readonly ink: Ink
+  readonly ink: Run.Ink
 }
 
 export type History = {
-  readonly caption: Row
+  readonly caption: Run.Row
   readonly lines: ReadonlyArray<HistoryLine>
   readonly empty: string
 }
 
 const oneLine = (caption: string, points: ReadonlyArray<Point>, empty: string): History => ({
-  caption: [run(caption, "muted")],
+  caption: [Run.run(caption, "muted")],
   lines: [{ points, ink: "line" }],
   empty,
 })
 
-const fromSecondPoll = (samples: ReadonlyArray<unknown>, what: string, otherwise: string) =>
-  samples.length < 2 ? `The ${what} shows from the second poll.` : otherwise
+const fromSecondPoll = (samples: ReadonlyArray<unknown>, text: { readonly what: string; readonly otherwise: string }) =>
+  samples.length < 2 ? `The ${text.what} shows from the second poll.` : text.otherwise
 
-const summaryHistory = (view: MetricView, samples: ReadonlyArray<QuantilesSample>): History => {
+const summaryHistory = (
+  view: MetricView.MetricView,
+  samples: ReadonlyArray<MetricsHistory.QuantilesSample>,
+): History => {
   const quantiles = latestQuantiles(samples)
 
   const caption = Option.match(Option.all([Array.head(quantiles), Array.last(quantiles)]), {
-    onNone: () => [run(inUnit(view, "quantiles at each poll"), "muted")],
-    onSome: ([low, high]): Row => [
-      run(`${quantileLabel(low.quantile)} ─`, "line"),
-      run("  ", "muted"),
-      run(`${quantileLabel(high.quantile)} ─`, "secondLine"),
-      run(inUnit(view, "  at each poll"), "muted"),
+    onNone: () => [Run.run(inUnit(view, "quantiles at each poll"), "muted")],
+    onSome: ([low, high]): Run.Row => [
+      Run.run(`${MetricView.quantileLabel(low.quantile)} ─`, "line"),
+      Run.run("  ", "muted"),
+      Run.run(`${MetricView.quantileLabel(high.quantile)} ─`, "secondLine"),
+      Run.run(inUnit(view, "  at each poll"), "muted"),
     ],
   })
 
@@ -163,86 +165,99 @@ const summaryHistory = (view: MetricView, samples: ReadonlyArray<QuantilesSample
 const noFiniteValues = "No finite values yet."
 
 export const historyOf: {
-  (series: SeriesHistory): (view: MetricView) => History
-  (view: MetricView, series: SeriesHistory): History
-} = Function.dual(2, (view: MetricView, series: SeriesHistory): History =>
-  SeriesHistory.match(series, {
-    Counter: ({ samples }) =>
+  (series: MetricsHistory.SeriesHistory): (view: MetricView.MetricView) => History
+  (view: MetricView.MetricView, series: MetricsHistory.SeriesHistory): History
+} = Function.dual(2, (view: MetricView.MetricView, series: MetricsHistory.SeriesHistory): History =>
+  MetricsHistory.SeriesHistory.match(series, {
+    Counter: (counter) =>
       oneLine(
         inUnit(view, "rate per second, per poll interval"),
-        ratesPerSecond(samples),
-        fromSecondPoll(samples, "rate", noFiniteValues),
+        ratesPerSecond(counter.samples),
+        fromSecondPoll(counter.samples, { what: "rate", otherwise: noFiniteValues }),
       ),
-    Gauge: ({ samples }) => oneLine(inUnit(view, "value at each poll"), samples, noFiniteValues),
-    Histogram: ({ samples }) =>
+    Gauge: (gauge) => oneLine(inUnit(view, "value at each poll"), gauge.samples, noFiniteValues),
+    Histogram: (histogram) =>
       oneLine(
         inUnit(view, "mean per poll interval"),
-        meansPerPoll(samples),
-        fromSecondPoll(samples, "mean", "No observations between polls yet."),
+        meansPerPoll(histogram.samples),
+        fromSecondPoll(histogram.samples, { what: "mean", otherwise: "No observations between polls yet." }),
       ),
-    Frequency: ({ samples }) =>
+    Frequency: (frequency) =>
       oneLine(
         "occurrences/s per poll interval",
-        ratesPerSecond(samples),
-        fromSecondPoll(samples, "rate", noFiniteValues),
+        ratesPerSecond(frequency.samples),
+        fromSecondPoll(frequency.samples, { what: "rate", otherwise: noFiniteValues }),
       ),
-    Summary: ({ samples }) => summaryHistory(view, samples),
+    Summary: (summary) => summaryHistory(view, summary.samples),
   }),
 )
 
 const axisRows = 2
 
 export type HistoryPlot = {
-  readonly rows: ReadonlyArray<Row>
+  readonly rows: ReadonlyArray<Run.Row>
   readonly mostDrawn: number
   readonly mostPoints: number
 }
 
 const byTime = Order.mapInput(DateTime.Order, (point: Point) => point.at)
 
-const agoText = (reference: Option.Option<DateTime.Utc>, newest: DateTime.Utc, at: DateTime.Utc) => {
-  const from = Option.getOrElse(reference, () => newest)
+const agoText = (
+  maybeReference: Option.Option<DateTime.Utc>,
+  times: { readonly newest: DateTime.Utc; readonly at: DateTime.Utc },
+) => {
+  const from = Option.getOrElse(maybeReference, () => times.newest)
 
-  if (DateTime.Equivalence(from, at)) {
-    return Option.isSome(reference) ? "last poll" : "newest"
+  if (DateTime.Equivalence(from, times.at)) {
+    return Option.isSome(maybeReference) ? "last poll" : "newest"
   }
 
-  return `−${at.pipe(DateTime.distance(from), spanText)}`
+  return `−${times.at.pipe(DateTime.distance(from), spanText)}`
 }
 
-const axisLabels = (labelColumns: number, plotColumns: number, oldestColumn: number, left: string, right: string) => {
-  const room = plotColumns - right.length
-  const start = Number.clamp(oldestColumn, { minimum: 0, maximum: Number.max(room - left.length - 1, 0) })
+const axisLabels = (axis: {
+  readonly labelColumns: number
+  readonly plotColumns: number
+  readonly oldestColumn: number
+  readonly left: string
+  readonly right: string
+}) => {
+  const room = axis.plotColumns - axis.right.length
+  const start = Number.clamp(axis.oldestColumn, { minimum: 0, maximum: Number.max(room - axis.left.length - 1, 0) })
 
   const labels = () => {
-    if (room - start - left.length >= 1) {
-      return `${String.padEnd(room)(`${" ".repeat(start)}${left}`)}${right}`
+    if (room - start - axis.left.length >= 1) {
+      return `${Function.pipe(`${" ".repeat(start)}${axis.left}`, String.padEnd(room))}${axis.right}`
     }
 
     if (room >= 0) {
-      return String.padStart(plotColumns)(right)
+      return Function.pipe(axis.right, String.padStart(axis.plotColumns))
     }
 
-    return left.length <= plotColumns ? left : ""
+    return axis.left.length <= axis.plotColumns ? axis.left : ""
   }
 
-  return `${" ".repeat(labelColumns + 1)}${labels()}`
+  return `${" ".repeat(axis.labelColumns + 1)}${labels()}`
 }
 
 export const plotHistory: {
-  (size: ChartSize, lastPoll: Option.Option<DateTime.Utc>): (history: History) => HistoryPlot
-  (history: History, size: ChartSize, lastPoll: Option.Option<DateTime.Utc>): HistoryPlot
-} = Function.dual(3, (history: History, size: ChartSize, lastPoll: Option.Option<DateTime.Utc>): HistoryPlot => {
+  (size: ChartSize, maybeLastPoll: Option.Option<DateTime.Utc>): (history: History) => HistoryPlot
+  (history: History, size: ChartSize, maybeLastPoll: Option.Option<DateTime.Utc>): HistoryPlot
+} = Function.dual(3, (history: History, size: ChartSize, maybeLastPoll: Option.Option<DateTime.Utc>): HistoryPlot => {
   const plot = lineChart(
     Array.map(history.lines, (line) => ({ values: values(line.points), ink: line.ink })),
     { columns: size.columns, rows: size.rows - axisRows },
-    compactFormatFor,
+    MetricView.compactFormatFor,
   )
 
   const drawn = Array.flatMap(history.lines, (line, index) =>
     Array.takeRight(
       line.points,
-      Option.getOrElse(Array.get(plot.drawnPerLine, index), () => 0),
+      Function.pipe(
+        plot.drawnPerLine,
+        Array.get(index),
+        Option.getOrElse(() => 0),
+      ),
     ),
   )
 
@@ -251,20 +266,20 @@ export const plotHistory: {
 
   const axis = Array.match(drawn, {
     onEmpty: () => [],
-    onNonEmpty: (some): ReadonlyArray<Row> => {
+    onNonEmpty: (some): ReadonlyArray<Run.Row> => {
       const newest = Array.max(some, byTime).at
 
       return [
-        [run(`${" ".repeat(plot.labelColumns)}└${"─".repeat(plot.plotColumns)}`, "muted")],
+        [Run.run(`${" ".repeat(plot.labelColumns)}└${"─".repeat(plot.plotColumns)}`, "muted")],
         [
-          run(
-            axisLabels(
-              plot.labelColumns,
-              plot.plotColumns,
-              plot.plotColumns - mostDrawn + 1,
-              agoText(lastPoll, newest, Array.min(some, byTime).at),
-              agoText(lastPoll, newest, newest),
-            ),
+          Run.run(
+            axisLabels({
+              labelColumns: plot.labelColumns,
+              plotColumns: plot.plotColumns,
+              oldestColumn: plot.plotColumns - mostDrawn + 1,
+              left: agoText(maybeLastPoll, { newest, at: Array.min(some, byTime).at }),
+              right: agoText(maybeLastPoll, { newest, at: newest }),
+            }),
             "muted",
           ),
         ],
@@ -279,28 +294,36 @@ export const plotHistory: {
 
 export const fewestHistoryRows = 2 + axisRows
 
-const observationCount = (view: MetricView) => Number.sumAll(Array.map(view.buckets, (bucket) => bucket.count))
+const observationCount = (view: MetricView.MetricView) =>
+  Number.sumAll(Array.map(view.buckets, (bucket) => bucket.count))
 
-const rankText = (view: MetricView, notation: Notation) =>
-  RankBucket.$match({
-    NoObservations: ({ quantile }) => `${quantileLabel(quantile)} n/a`,
-    InBucket: ({ quantile, bucket }) =>
+const rankText = (view: MetricView.MetricView, notation: MetricView.Notation) =>
+  MetricView.RankBucket.$match({
+    NoObservations: (noObservations) => `${MetricView.quantileLabel(noObservations.quantile)} n/a`,
+    InBucket: (inBucket) =>
       Option.match(view.unit, {
-        onNone: () => `${quantileLabel(quantile)} ${bucketLabelIn(notation)(bucket)}`,
-        onSome: (unit) => `${quantileLabel(quantile)} ${bucketLabelIn(notation)(bucket)} ${unit}`,
+        onNone: () =>
+          `${MetricView.quantileLabel(inBucket.quantile)} ${Function.pipe(inBucket.bucket, MetricView.bucketLabelIn(notation))}`,
+        onSome: (unit) =>
+          `${MetricView.quantileLabel(inBucket.quantile)} ${Function.pipe(inBucket.bucket, MetricView.bucketLabelIn(notation))} ${unit}`,
       }),
   })
 
-const rankSegments = (view: MetricView, notation: Notation): ReadonlyArray<string> =>
-  Array.map(RankQuantiles, (quantile) => rankText(view, notation)(rankBucket(view.buckets, quantile)))
+const rankSegments = (view: MetricView.MetricView, notation: MetricView.Notation): ReadonlyArray<string> =>
+  Array.map(MetricView.RankQuantiles, (quantile) =>
+    Function.pipe(MetricView.rankBucket(view.buckets, quantile), rankText(view, notation)),
+  )
 
-const countIn: Record<Notation, (count: number) => string> = { whole: formatNumber, compact: formatCompactNumber }
+const countIn: Record<MetricView.Notation, (count: number) => string> = {
+  whole: MetricView.formatNumber,
+  compact: MetricView.formatCompactNumber,
+}
 
-const rankNote = (view: MetricView, notation: Notation): ReadonlyArray<string> => [
+const rankNote = (view: MetricView.MetricView, notation: MetricView.Notation): ReadonlyArray<string> => [
   "nearest-rank buckets, not values",
   `of ${countIn[notation](observationCount(view))} observations`,
   "since client start",
-  ...roundedBoundsNote(view.buckets, notation),
+  ...MetricView.roundedBoundsNote(view.buckets, notation),
 ]
 
 export const summaryNote: ReadonlyArray<string> = [
@@ -310,7 +333,7 @@ export const summaryNote: ReadonlyArray<string> = [
 ]
 
 export type BarsForm = {
-  readonly bars: ReadonlyArray<Bar>
+  readonly bars: ReadonlyArray<BarChart.Bar>
   readonly notes: ReadonlyArray<ReadonlyArray<string>>
 }
 
@@ -320,39 +343,53 @@ export type Distribution = Data.TaggedEnum<{
   Bars: {
     readonly caption: string
     readonly anchor: number
-    readonly labels: BarLabels
+    readonly labels: BarChart.BarLabels
     readonly forms: Array.NonEmptyReadonlyArray<BarsForm>
   }
 }>
 
 export const Distribution = Data.taggedEnum<Distribution>()
 
-const busiestIndex = (buckets: ReadonlyArray<Bucket>) => {
+const busiestIndex = (buckets: ReadonlyArray<MetricView.Bucket>) => {
   const most = Array.reduce(buckets, 0, (largest, bucket) => Number.max(largest, bucket.count))
 
-  return Option.getOrElse(
-    Array.findFirstIndex(buckets, (bucket) => bucket.count === most),
-    () => 0,
+  return Function.pipe(
+    buckets,
+    Array.findFirstIndex((bucket) => bucket.count === most),
+    Option.getOrElse(() => 0),
   )
 }
 
-const countBar = (label: string, count: number): Bar => ({ label, value: count, valueText: formatCompactNumber(count) })
+const countBar = (label: string, count: number): BarChart.Bar => ({
+  label,
+  value: count,
+  valueText: MetricView.formatCompactNumber(count),
+})
 
-const bucketsIn = (view: MetricView, buckets: ReadonlyArray<Bucket>, notation: Notation): BarsForm => ({
-  bars: Array.map(buckets, (bucket) => countBar(bucketLabelIn(notation)(bucket), bucket.count)),
+const bucketsIn = (
+  view: MetricView.MetricView,
+  buckets: ReadonlyArray<MetricView.Bucket>,
+  notation: MetricView.Notation,
+): BarsForm => ({
+  bars: Array.map(buckets, (bucket) =>
+    countBar(Function.pipe(bucket, MetricView.bucketLabelIn(notation)), bucket.count),
+  ),
   notes: [rankSegments(view, notation), rankNote(view, notation)],
 })
 
-const numberedBuckets = (view: MetricView, buckets: ReadonlyArray<Bucket>): BarsForm => ({
+const numberedBuckets = (view: MetricView.MetricView, buckets: ReadonlyArray<MetricView.Bucket>): BarsForm => ({
   bars: Array.map(buckets, (bucket, index) => countBar(`#${index + 1}`, bucket.count)),
   notes: [
-    Array.map(buckets, (bucket, index) => `#${index + 1} ${bucketLabelIn("compact")(bucket)}`),
+    Array.map(
+      buckets,
+      (bucket, index) => `#${index + 1} ${Function.pipe(bucket, MetricView.bucketLabelIn("compact"))}`,
+    ),
     rankSegments(view, "compact"),
     rankNote(view, "compact"),
   ],
 })
 
-const histogramDistribution = (view: MetricView, buckets: ReadonlyArray<Bucket>): Distribution =>
+const histogramDistribution = (view: MetricView.MetricView, buckets: ReadonlyArray<MetricView.Bucket>): Distribution =>
   Array.some(buckets, (bucket) => bucket.count > 0)
     ? Distribution.Bars({
         caption: inUnit(view, "observations per bucket since client start"),
@@ -362,7 +399,10 @@ const histogramDistribution = (view: MetricView, buckets: ReadonlyArray<Bucket>)
       })
     : Distribution.Waiting({ text: "No observations yet." })
 
-const summaryDistribution = (view: MetricView, samples: ReadonlyArray<QuantilesSample>): Distribution => {
+const summaryDistribution = (
+  view: MetricView.MetricView,
+  samples: ReadonlyArray<MetricsHistory.QuantilesSample>,
+): Distribution => {
   const quantiles = latestQuantiles(samples)
 
   return Array.isReadonlyArrayEmpty(quantiles)
@@ -373,10 +413,10 @@ const summaryDistribution = (view: MetricView, samples: ReadonlyArray<QuantilesS
         labels: "cut",
         forms: [
           {
-            bars: Array.map(quantiles, ({ quantile, value }) => ({
-              label: quantileLabel(quantile),
-              value: Option.getOrElse(value, () => 0),
-              valueText: Option.match(value, { onNone: () => "n/a", onSome: formatCompactNumber }),
+            bars: Array.map(quantiles, (reported) => ({
+              label: MetricView.quantileLabel(reported.quantile),
+              value: Option.getOrElse(reported.value, () => 0),
+              valueText: Option.match(reported.value, { onNone: () => "n/a", onSome: MetricView.formatCompactNumber }),
             })),
             notes: [summaryNote],
           },
@@ -385,58 +425,66 @@ const summaryDistribution = (view: MetricView, samples: ReadonlyArray<QuantilesS
 }
 
 export const distributionOf: {
-  (series: SeriesHistory): (view: MetricView) => Distribution
-  (view: MetricView, series: SeriesHistory): Distribution
-} = Function.dual(2, (view: MetricView, series: SeriesHistory): Distribution =>
-  SeriesHistory.match(series, {
+  (series: MetricsHistory.SeriesHistory): (view: MetricView.MetricView) => Distribution
+  (view: MetricView.MetricView, series: MetricsHistory.SeriesHistory): Distribution
+} = Function.dual(2, (view: MetricView.MetricView, series: MetricsHistory.SeriesHistory): Distribution =>
+  MetricsHistory.SeriesHistory.match(series, {
     Counter: () => Distribution.None({ text: "A counter has no distribution." }),
     Gauge: () => Distribution.None({ text: "A gauge has no distribution." }),
-    Histogram: ({ buckets }) => histogramDistribution(view, buckets),
-    Frequency: ({ occurrences }) =>
-      Array.isReadonlyArrayEmpty(occurrences)
+    Histogram: (histogram) => histogramDistribution(view, histogram.buckets),
+    Frequency: (frequency) =>
+      Array.isReadonlyArrayEmpty(frequency.occurrences)
         ? Distribution.Waiting({ text: "No occurrences yet." })
         : Distribution.Bars({
             caption: "occurrences per value since client start",
             anchor: 0,
             labels: "cut",
-            forms: [{ bars: Array.map(occurrences, ({ label, count }) => countBar(label, count)), notes: [] }],
+            forms: [
+              {
+                bars: Array.map(frequency.occurrences, (occurrence) => countBar(occurrence.label, occurrence.count)),
+                notes: [],
+              },
+            ],
           }),
-    Summary: ({ samples }) => summaryDistribution(view, samples),
+    Summary: (summary) => summaryDistribution(view, summary.samples),
   }),
 )
 
-const fits = (form: BarsForm, labels: BarLabels, columns: number) =>
-  (labels === "cut" || wholeLabelsFit(form.bars, columns)) &&
+const fits = (form: BarsForm, labels: BarChart.BarLabels, columns: number) =>
+  (labels === "cut" || BarChart.wholeLabelsFit(form.bars, columns)) &&
   Array.every(form.notes, (segments) => segmentsFit(segments, columns))
 
-const formFitting = ({ labels, forms }: Data.TaggedEnum.Value<Distribution, "Bars">, columns: number): BarsForm =>
-  Option.getOrElse(
-    Array.findFirst(forms, (form) => fits(form, labels, columns)),
-    () => Array.lastNonEmpty(forms),
+const formFitting = (bars: Data.TaggedEnum.Value<Distribution, "Bars">, columns: number): BarsForm =>
+  Function.pipe(
+    bars.forms,
+    Array.findFirst((form) => fits(form, bars.labels, columns)),
+    Option.getOrElse(() => Array.lastNonEmpty(bars.forms)),
   )
 
 export const distributionLines: {
   (
     columns: number,
     wrap: (segments: ReadonlyArray<string>, columns: number) => ReadonlyArray<string>,
-  ): (distribution: Data.TaggedEnum.Value<Distribution, "Bars">) => ReadonlyArray<Row>
+  ): (distribution: Data.TaggedEnum.Value<Distribution, "Bars">) => ReadonlyArray<Run.Row>
   (
     distribution: Data.TaggedEnum.Value<Distribution, "Bars">,
     columns: number,
     wrap: (segments: ReadonlyArray<string>, columns: number) => ReadonlyArray<string>,
-  ): ReadonlyArray<Row>
+  ): ReadonlyArray<Run.Row>
 } = Function.dual(
   3,
   (
     distribution: Data.TaggedEnum.Value<Distribution, "Bars">,
     columns: number,
     wrap: (segments: ReadonlyArray<string>, columns: number) => ReadonlyArray<string>,
-  ): ReadonlyArray<Row> => {
+  ): ReadonlyArray<Run.Row> => {
     const { bars, notes } = formFitting(distribution, columns)
 
     return [
-      ...barChart(bars, columns, distribution.labels),
-      ...Array.flatMap(notes, (segments) => Array.map(wrap(segments, columns), (line): Row => [run(line, "muted")])),
+      ...BarChart.barChart(bars, columns, distribution.labels),
+      ...Array.flatMap(notes, (segments) =>
+        Array.map(wrap(segments, columns), (line): Run.Row => [Run.run(line, "muted")]),
+      ),
     ]
   },
 )

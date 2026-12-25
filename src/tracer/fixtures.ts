@@ -12,12 +12,12 @@ import * as SpanTree from "./SpanTree.ts"
 import type { Telemetry } from "./SpanTree.ts"
 
 const decodeSpan = Function.flow(
-  Schema.decodeUnknownResult(Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.Span))),
+  Schema.decodeUnknownResult(DevToolsSchema.Span.pipe(Schema.toCodecJson, Schema.fromJsonString)),
   Result.getOrThrow,
 )
 
 const decodeSpanEvent = Function.flow(
-  Schema.decodeUnknownResult(Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.SpanEvent))),
+  Schema.decodeUnknownResult(DevToolsSchema.SpanEvent.pipe(Schema.toCodecJson, Schema.fromJsonString)),
   Result.getOrThrow,
 )
 
@@ -69,22 +69,18 @@ export const failedBetween: {
 
 export type WireSpan = {
   readonly spanId: string
-  readonly traceId?: string
+  readonly traceId?: string | undefined
   readonly name: string
-  readonly status?: string
-  readonly parent?: string
-  readonly attributes?: string
+  readonly status?: string | undefined
+  readonly parent?: string | undefined
+  readonly attributes?: string | undefined
 }
 
-export const spanJson = ({
-  spanId,
-  traceId = "trace-1",
-  name,
-  status = startedAt("1000"),
-  parent = noParent,
-  attributes = "[]",
-}: WireSpan) =>
-  `{"_tag":"Span","spanId":"${spanId}","traceId":"${traceId}","name":"${name}","sampled":true,"attributes":${attributes},"status":${status},"parent":${parent}}`
+export const spanJson = (wire: WireSpan) => {
+  const { spanId, traceId = "trace-1", name, status = startedAt("1000"), parent = noParent, attributes = "[]" } = wire
+
+  return `{"_tag":"Span","spanId":"${spanId}","traceId":"${traceId}","name":"${name}","sampled":true,"attributes":${attributes},"status":${status},"parent":${parent}}`
+}
 
 export const externalSpanJson = (spanId: string) =>
   `{"_tag":"ExternalSpan","spanId":"${spanId}","traceId":"trace-1","sampled":true}`
@@ -117,7 +113,7 @@ export const failedWith: {
 } = Function.dual(
   3,
   (startTime: string, endTime: string, reasons: ReadonlyArray<string>): string =>
-    `{"_tag":"Ended","startTime":"${startTime}","endTime":"${endTime}","exit":{"_tag":"Failure","cause":[${reasons.join(",")}]}}`,
+    `{"_tag":"Ended","startTime":"${startTime}","endTime":"${endTime}","exit":{"_tag":"Failure","cause":[${Array.join(reasons, ",")}]}}`,
 )
 
 export const failReason: {
@@ -136,19 +132,14 @@ export const dieReason: {
   (name: string, message: string): string => `{"_tag":"Die","defect":{"name":"${name}","message":"${message}"}}`,
 )
 
-export const eventWith = ({
-  spanId,
-  name,
-  startTime,
-  attributes,
-}: {
+export const eventWith = (event: {
   readonly spanId: string
   readonly name: string
   readonly startTime: string
   readonly attributes: string
 }) =>
   decodeSpanEvent(
-    `{"_tag":"SpanEvent","traceId":"trace-1","spanId":"${spanId}","name":"${name}","startTime":"${startTime}","attributes":${attributes}}`,
+    `{"_tag":"SpanEvent","traceId":"trace-1","spanId":"${event.spanId}","name":"${event.name}","startTime":"${event.startTime}","attributes":${event.attributes}}`,
   )
 
 const checkoutBase = 1_790_000_000_000_000_000n

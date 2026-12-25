@@ -2,6 +2,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
@@ -13,31 +14,10 @@ import type { AppLayer } from "@efftui/app/runtime.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import { appLayerOn } from "@efftui/testing/app-layer.ts"
-import {
-  frameShowing,
-  inScope,
-  mountSession,
-  nextFrame,
-  noticeRow,
-  inOrder,
-  press,
-  pressEach,
-  pressInOneRead,
-  startSession,
-  statusRow,
-} from "@efftui/testing/app-session.ts"
-import type { Key } from "@efftui/testing/app-session.ts"
-import {
-  connectMetricsApp,
-  counter,
-  frequency,
-  gauge,
-  observedHistogram,
-  summary,
-  writablePolledMetrics,
-} from "@efftui/testing/metrics-app.ts"
+import * as AppSession from "@efftui/testing/app-session.ts"
+import * as MetricsApp from "@efftui/testing/metrics-app.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
-import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
+import * as Fixtures from "@efftui/tracer/fixtures.ts"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
 Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
@@ -49,7 +29,7 @@ const poll = (
   statuses: Readonly<Record<string, number>>,
   query: readonly [p50: number | undefined, p99: number | undefined],
 ) => [
-  summary(
+  MetricsApp.summary(
     "db.query",
     [
       [0.5, query[0]],
@@ -58,8 +38,8 @@ const poll = (
     { count: latency[2] * 2, sum: latency[3] * 2, min: 1, max: 60 },
     { description: "Query time", attributes: { unit: "ms" } },
   ),
-  gauge("http.in_flight", inFlight),
-  observedHistogram(
+  MetricsApp.gauge("http.in_flight", inFlight),
+  MetricsApp.observedHistogram(
     "http.latency",
     [
       [10, latency[0]],
@@ -69,8 +49,8 @@ const poll = (
     { unit: "ms", route: "/checkout" },
     { description: "Request time" },
   ),
-  counter("http.requests", requests),
-  frequency("http.status", statuses),
+  MetricsApp.counter("http.requests", requests),
+  MetricsApp.frequency("http.status", statuses),
 ]
 
 const polls = [
@@ -86,14 +66,16 @@ const polling = { client: ClientId.make(1), every: Duration.millis(500) }
 const appOf =
   (metricPolls: Array.NonEmptyReadonlyArray<ReadonlyArray<DevToolsSchema.Metric>>) =>
   (copies: Ref.Ref<ReadonlyArray<string>>): AppLayer =>
-    writablePolledMetrics(metricPolls, polling).pipe(Layer.provideMerge(appLayerOn(0, terminalRecordingLayer(copies))))
+    MetricsApp.writablePolledMetrics(metricPolls, polling).pipe(
+      Layer.provideMerge(appLayerOn(0, terminalRecordingLayer(copies))),
+    )
 
 const charting = appOf(polls)
 
 const latencyBounds = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512]
 
 const latencyIn = (counts: ReadonlyArray<number>, sum: number) =>
-  observedHistogram(
+  MetricsApp.observedHistogram(
     "db.latency",
     Array.zip(
       latencyBounds,
@@ -108,25 +90,27 @@ const busyTail = [
 ] as const
 
 const manySeries = [
-  Array.map(Array.range(1, 500), (index) => counter(`series.${`${index}`.padStart(3, "0")}`, index)),
+  Array.map(Array.range(1, 500), (index) => MetricsApp.counter(`series.${`${index}`.padStart(3, "0")}`, index)),
 ] as const
 
 type Showing = {
   readonly width: number
   readonly height: number
-  readonly layer?: (copies: Ref.Ref<ReadonlyArray<string>>) => AppLayer
-  readonly ready?: string
+  readonly layer?: ((copies: Ref.Ref<ReadonlyArray<string>>) => AppLayer) | undefined
+  readonly ready?: string | undefined
 }
 
-const showCharts = async ({ width, height, layer = charting, ready = "History" }: Showing) => {
-  const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
-  const setup = await startSession(layer(copies), { width, height })
+const showCharts = async (showing: Showing) => {
+  const { width, height, layer = charting, ready = "History" } = showing
 
-  await press(setup, "]")
-  await press(setup, "]")
-  await frameShowing(setup, "Metrics · Tree")
-  await press(setup, "v")
-  await frameShowing(setup, ready)
+  const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
+  const setup = await AppSession.startSession(layer(copies), { width, height })
+
+  await AppSession.press(setup, "]")
+  await AppSession.press(setup, "]")
+  await AppSession.frameShowing(setup, "Metrics · Tree")
+  await AppSession.press(setup, "v")
+  await AppSession.frameShowing(setup, ready)
 
   return { setup, copies }
 }
@@ -135,22 +119,27 @@ const framed = (setup: TestRendererSetup) => setup.captureCharFrame().split("\n"
 
 const panel = (setup: TestRendererSetup, title: string) => {
   const lines = framed(setup)
-  const top = Array.findFirstIndex(lines, (line) => line.includes(`┌─ ${title}`))
+  const maybeTop = Array.findFirstIndex(lines, (line) => line.includes(`┌─ ${title}`))
 
-  return Option.match(top, {
-    onNone: () => [],
+  return Option.match(maybeTop, {
+    onNone: (): ReadonlyArray<string> => [],
     onSome: (row) => {
       const header = lines[row] ?? ""
       const left = header.lastIndexOf("┌", header.indexOf(`┌─ ${title}`))
       const right = header.indexOf("┐", left)
       const below = Array.drop(lines, row + 1)
 
-      const height = Option.getOrElse(
-        Array.findFirstIndex(below, (line) => line.charAt(left) === "└"),
-        () => below.length,
+      const height = Function.pipe(
+        below,
+        Array.findFirstIndex((line) => line.charAt(left) === "└"),
+        Option.getOrElse(() => below.length),
       )
 
-      return Array.map(Array.take(below, height), (line) => line.slice(left + 1, right).trimEnd())
+      return Function.pipe(
+        below,
+        Array.take(height),
+        Array.map((line) => line.slice(left + 1, right).trimEnd()),
+      )
     },
   })
 }
@@ -175,7 +164,7 @@ const copiesReach = async (
 
   expect(pass).toBeLessThan(600)
 
-  await nextFrame(setup)
+  await AppSession.nextFrame(setup)
 
   await copiesReach(setup, copies, count, pass + 1)
 }
@@ -186,7 +175,7 @@ describe("the Metrics' Charts view at 160x40", () => {
     const list = panel(setup, "Metrics · sparkline per series")
     const details = panel(setup, "db.query · Summary")
 
-    expect(Array.take(Array.drop(list, 2), 5)).toEqual([
+    expect(Function.pipe(list, Array.drop(2), Array.take(5))).toEqual([
       " S db.query                                  ▁▅▃█       14 ms (p50)",
       " G http.in_flight                           ▁▆▃█▆                 3",
       " H http.latency route=/checkout              ▁▁█▁   17.50 ms (mean)",
@@ -218,8 +207,8 @@ describe("the Metrics' Charts view at 160x40", () => {
   test("a histogram names its rank buckets, the estimator and the population, and its lifetime figures", async () => {
     const { setup } = await showCharts({ width: 160, height: 40, ready: "History · p50" })
 
-    await pressEach(setup, ["j", "j"])
-    await frameShowing(setup, "http.latency · Histogram")
+    await AppSession.pressEach(setup, ["j", "j"])
+    await AppSession.frameShowing(setup, "http.latency · Histogram")
 
     expect(Array.take(panel(setup, "http.latency · Histogram"), 11)).toEqual([
       " http.latency · Histogram · ms · 17.50 ms (mean)",
@@ -269,22 +258,20 @@ describe("the Metrics' Charts view at 80x24", () => {
 
     const before = panel(setup, "db.latency")
 
-    await press(setup, "TAB")
-    await frameShowing(setup, "j/k scroll")
+    await AppSession.press(setup, "TAB")
+    await AppSession.frameShowing(setup, "j/k scroll")
 
     const accents = Array.map(["Metrics ·", "db.latency", "History"], (title) =>
-      Option.getOrElse(
-        Option.fromNullishOr(
-          setup
-            .captureSpans()
-            .lines.flatMap((line) => line.spans)
-            .find((textSpan) => textSpan.text.includes(` ${title}`)),
-        ).pipe(Option.map((textSpan) => textSpan.fg.toInts().join(","))),
-        () => "",
+      Function.pipe(
+        setup.captureSpans().lines,
+        Array.flatMap((line) => line.spans),
+        Array.findFirst((textSpan) => textSpan.text.includes(` ${title}`)),
+        Option.map((textSpan) => textSpan.fg.toInts().join(",")),
+        Option.getOrElse(() => ""),
       ),
     )
 
-    await pressEach(setup, ["j", "j"])
+    await AppSession.pressEach(setup, ["j", "j"])
 
     const scrolled = panel(setup, "db.latency")
 
@@ -299,19 +286,19 @@ describe("the Metrics' Charts view at 80x24", () => {
   test("r, p, + and - work with the details focused, and the History states the interval", async () => {
     const { setup } = await showCharts({ width: 80, height: 24 })
 
-    await press(setup, "TAB")
-    await press(setup, "+")
-    await frameShowing(setup, "every 1s")
-    await press(setup, "r")
-    await frameShowing(setup, "Metrics cleared.")
+    await AppSession.press(setup, "TAB")
+    await AppSession.press(setup, "+")
+    await AppSession.frameShowing(setup, "every 1s")
+    await AppSession.press(setup, "r")
+    await AppSession.frameShowing(setup, "Metrics cleared.")
 
     const cleared = panel(setup, "Metrics")
 
-    await press(setup, "p")
-    await frameShowing(setup, "S db.query")
-    await press(setup, "-")
-    await press(setup, "-")
-    await frameShowing(setup, "every 250ms")
+    await AppSession.press(setup, "p")
+    await AppSession.frameShowing(setup, "S db.query")
+    await AppSession.press(setup, "-")
+    await AppSession.press(setup, "-")
+    await AppSession.frameShowing(setup, "every 250ms")
 
     expect(cleared).toEqual([
       "Paused - press p to resume · 0 series · every 1s",
@@ -325,7 +312,7 @@ describe("the Metrics' Charts view at 80x24", () => {
 
     const first = titleOf(setup, "Metrics")
 
-    await pressEach(setup, ["j", "j", "j", "j", "j"])
+    await AppSession.pressEach(setup, ["j", "j", "j", "j", "j"])
 
     expect([first, titleOf(setup, "Metrics")]).toEqual([
       "Metrics · rows 1–3 of 500 · ↓ 497 below · selected 1",
@@ -334,80 +321,80 @@ describe("the Metrics' Charts view at 80x24", () => {
   })
 })
 
-describe("the Metrics' Charts view", () => {
-  test("Tree and Charts share one selection: moving in either shows the same metric in the other", async () => {
-    const { setup } = await showCharts({ width: 120, height: 35, ready: "History · p50" })
+test("Tree and Charts share one selection: moving in either shows the same metric in the other", async () => {
+  const { setup } = await showCharts({ width: 120, height: 35, ready: "History · p50" })
 
-    await pressEach(setup, ["j", "j"])
-    await frameShowing(setup, "http.latency · Histogram")
-    await press(setup, "v", { shift: true })
-    await frameShowing(setup, "Metrics · Tree")
+  await AppSession.pressEach(setup, ["j", "j"])
+  await AppSession.frameShowing(setup, "http.latency · Histogram")
+  await AppSession.press(setup, "v", { shift: true })
+  await AppSession.frameShowing(setup, "Metrics · Tree")
 
-    const inTree = Array.findFirst(panel(setup, "Selected metric"), (line) => line.trim() !== "")
+  const maybeInTree = Array.findFirst(panel(setup, "Selected metric"), (line) => line.trim() !== "")
 
-    await press(setup, "j")
-    await press(setup, "v")
-    await frameShowing(setup, "http.requests · Counter")
+  await AppSession.press(setup, "j")
+  await AppSession.press(setup, "v")
+  await AppSession.frameShowing(setup, "http.requests · Counter")
 
-    expect(inTree).toEqual(Option.some(" http.latency"))
-  })
-
-  test("the Tree's details cursor stays on its line through a switch to Charts and back", async () => {
-    const { setup, copies } = await showTree({ width: 120, height: 35 })
-
-    await pressEach(setup, ["TAB", "j", "j", "y"])
-    await frameShowing(setup, "Copied")
-    await press(setup, "v")
-    await frameShowing(setup, "History")
-    await press(setup, "v", { shift: true })
-    await frameShowing(setup, "Metrics · Tree")
-    await press(setup, "y")
-    await copiesReach(setup, copies, 2)
-
-    expect([Ref.getUnsafe(copies), noticeRow(setup)]).toEqual([
-      ["Query time", "Query time"],
-      " Copied the description of db.query: Query time",
-    ])
-  })
-
-  test("y copies the selected metric's latest value", async () => {
-    const { setup, copies } = await showCharts({ width: 120, height: 35, ready: "History · p50" })
-
-    await press(setup, "y")
-    await copiesReach(setup, copies, 1)
-    await pressEach(setup, ["j", "j"])
-    await press(setup, "y")
-    await frameShowing(setup, "Copied http.latency")
-
-    expect([Ref.getUnsafe(copies), noticeRow(setup)]).toEqual([
-      ["14 ms (p50)", "17.50 ms (mean)"],
-      " Copied http.latency: 17.50 ms (mean)",
-    ])
-  })
-
-  test("the status line offers each view's keys and the section's actions in both focuses", async () => {
-    const { setup } = await showCharts({ width: 160, height: 40 })
-    const charts = statusRow(setup)
-
-    await press(setup, "TAB")
-
-    const details = statusRow(setup)
-
-    expect([charts, details]).toEqual([
-      " q quit  ? help  ctrl+x menu  v view  j/k select  r clear and pause  p resume  +/- interval  y copy  o location  tab/shift+tab pane  [/] section",
-      " q quit  ? help  ctrl+x menu  v view  j/k scroll  r clear and pause  p resume  +/- interval  y copy  o location  tab/shift+tab pane  [/] section",
-    ])
-  })
+  expect(maybeInTree).toEqual(Option.some(" http.latency"))
 })
 
-const showTree = async ({ width, height, layer = charting, ready = "Selected metric" }: Showing) => {
-  const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
-  const setup = await startSession(layer(copies), { width, height })
+test("the Tree's details cursor stays on its line through a switch to Charts and back", async () => {
+  const { setup, copies } = await showTree({ width: 120, height: 35 })
 
-  await press(setup, "]")
-  await press(setup, "]")
-  await frameShowing(setup, "Metrics · Tree")
-  await frameShowing(setup, ready)
+  await AppSession.pressEach(setup, ["TAB", "j", "j", "y"])
+  await AppSession.frameShowing(setup, "Copied")
+  await AppSession.press(setup, "v")
+  await AppSession.frameShowing(setup, "History")
+  await AppSession.press(setup, "v", { shift: true })
+  await AppSession.frameShowing(setup, "Metrics · Tree")
+  await AppSession.press(setup, "y")
+  await copiesReach(setup, copies, 2)
+
+  expect([Ref.getUnsafe(copies), AppSession.noticeRow(setup)]).toEqual([
+    ["Query time", "Query time"],
+    " Copied the description of db.query: Query time",
+  ])
+})
+
+test("y copies the selected metric's latest value", async () => {
+  const { setup, copies } = await showCharts({ width: 120, height: 35, ready: "History · p50" })
+
+  await AppSession.press(setup, "y")
+  await copiesReach(setup, copies, 1)
+  await AppSession.pressEach(setup, ["j", "j"])
+  await AppSession.press(setup, "y")
+  await AppSession.frameShowing(setup, "Copied http.latency")
+
+  expect([Ref.getUnsafe(copies), AppSession.noticeRow(setup)]).toEqual([
+    ["14 ms (p50)", "17.50 ms (mean)"],
+    " Copied http.latency: 17.50 ms (mean)",
+  ])
+})
+
+test("the status line offers each view's keys and the section's actions in both focuses", async () => {
+  const { setup } = await showCharts({ width: 160, height: 40 })
+  const charts = AppSession.statusRow(setup)
+
+  await AppSession.press(setup, "TAB")
+
+  const details = AppSession.statusRow(setup)
+
+  expect([charts, details]).toEqual([
+    " q quit  ? help  ctrl+x menu  v view  j/k select  r clear and pause  p resume  +/- interval  y copy  o location  tab/shift+tab pane  [/] section",
+    " q quit  ? help  ctrl+x menu  v view  j/k scroll  r clear and pause  p resume  +/- interval  y copy  o location  tab/shift+tab pane  [/] section",
+  ])
+})
+
+const showTree = async (showing: Showing) => {
+  const { width, height, layer = charting, ready = "Selected metric" } = showing
+
+  const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
+  const setup = await AppSession.startSession(layer(copies), { width, height })
+
+  await AppSession.press(setup, "]")
+  await AppSession.press(setup, "]")
+  await AppSession.frameShowing(setup, "Metrics · Tree")
+  await AppSession.frameShowing(setup, ready)
 
   return { setup, copies }
 }
@@ -421,23 +408,28 @@ const tagsShown = (lines: ReadonlyArray<string>) =>
 
 const sharedLongId = `http.${"x".repeat(72)}`
 
-const twoRoutes = [[counter(sharedLongId, 1, { route: "/a" }), counter(sharedLongId, 1, { route: "/b" })]] as const
+const twoRoutes = [
+  [MetricsApp.counter(sharedLongId, 1, { route: "/a" }), MetricsApp.counter(sharedLongId, 1, { route: "/b" })],
+] as const
 
-const largeGauge = [[gauge("pool.bytes", 123_456_789_012_345)], [gauge("pool.bytes", 987_654_321_098_765)]] as const
+const largeGauge = [
+  [MetricsApp.gauge("pool.bytes", 123_456_789_012_345)],
+  [MetricsApp.gauge("pool.bytes", 987_654_321_098_765)],
+] as const
 
 const largeSummary = [
-  [summary("db.query", [[0.5, 123_456_789_012.12]], { count: 1, sum: 1 }, { attributes: { unit: "ms" } })],
+  [MetricsApp.summary("db.query", [[0.5, 123_456_789_012.12]], { count: 1, sum: 1 }, { attributes: { unit: "ms" } })],
 ] as const
 
 const sharedCommonTag = Array.map(["/a", "/b"], (route) =>
-  counter(sharedLongId, 1, { common: `common-${"X".repeat(75)}`, route }),
+  MetricsApp.counter(sharedLongId, 1, { common: `common-${"X".repeat(75)}`, route }),
 )
 
-const hugeGauge = [[gauge("huge", 1e30)], [gauge("huge", 2e30)]] as const
+const hugeGauge = [[MetricsApp.gauge("huge", 1e30)], [MetricsApp.gauge("huge", 2e30)]] as const
 
 const longUnit = { attributes: { unit: Array.join(Array.replicate("bytes per request", 8), " ") } }
 
-const longUnitGauge = [[gauge("pool", 3, longUnit)], [gauge("pool", 5, longUnit)]] as const
+const longUnitGauge = [[MetricsApp.gauge("pool", 3, longUnit)], [MetricsApp.gauge("pool", 5, longUnit)]] as const
 
 const longRoute = `raw-route-${"X".repeat(90)}`
 
@@ -448,19 +440,19 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
     const { setup } = await showCharts({
       width: 120,
       height: 35,
-      layer: appOf([[counter("requests", 1, manyTags)], [counter("requests", 2, manyTags)]]),
+      layer: appOf([[MetricsApp.counter("requests", 1, manyTags)], [MetricsApp.counter("requests", 2, manyTags)]]),
       ready: "requests · Counter",
     })
 
     const first = panel(setup, "requests · Counter")
 
-    await press(setup, "TAB")
+    await AppSession.press(setup, "TAB")
 
     const seen = [
       ...tagsShown(first),
       ...Array.flatten(
-        await inOrder(Array.range(1, 40), async () => {
-          await press(setup, "j")
+        await AppSession.inOrder(Array.range(1, 40), async () => {
+          await AppSession.press(setup, "j")
 
           return tagsShown(panel(setup, "requests · Counter"))
         }),
@@ -477,7 +469,10 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
     const { setup } = await showCharts({
       width: 80,
       height: 24,
-      layer: appOf([[summary("render", [[0.5, undefined]])], [summary("render", [[0.5, undefined]])]]),
+      layer: appOf([
+        [MetricsApp.summary("render", [[0.5, undefined]])],
+        [MetricsApp.summary("render", [[0.5, undefined]])],
+      ]),
       ready: "No quantile values yet.",
     })
 
@@ -485,29 +480,35 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
   })
 
   test("at 80x24 an unanswered first metrics request explains the wait in Tree and Charts", async () => {
-    const { setup, scope } = await mountSession(appLayerOn(0), { width: 80, height: 24 })
+    const { setup, scope } = await AppSession.mountSession(appLayerOn(0), { width: 80, height: 24 })
 
-    await frameShowing(setup, "? help")
-    await press(setup, "s")
+    await AppSession.frameShowing(setup, "? help")
+    await AppSession.press(setup, "s")
 
     const port = globalThis.Number(
-      /server listening on :(\d+)/.exec(await frameShowing(setup, "server listening on :"))?.[1],
+      /server listening on :(\d+)/.exec(await AppSession.frameShowing(setup, "server listening on :"))?.[1],
     )
 
-    await inScope(
+    await AppSession.inScope(
       scope,
-      connectMetricsApp(port, [counter("requests", 123)], { unanswered: Array.range(1, 101) }).pipe(Effect.asVoid),
+      MetricsApp.connectMetricsApp(port, [MetricsApp.counter("requests", 123)], {
+        unanswered: Array.range(1, 101),
+      }).pipe(Effect.asVoid),
     )
-    await press(setup, "]")
-    await press(setup, "]")
+    await AppSession.press(setup, "]")
+    await AppSession.press(setup, "]")
 
-    const tree = await frameShowing(setup, "The client has not answered the metrics request.", Duration.seconds(5))
+    const tree = await AppSession.frameShowing(
+      setup,
+      "The client has not answered the metrics request.",
+      Duration.seconds(5),
+    )
 
     expect(tree).toContain("Waiting for that reply. Check that your app is still running.")
 
-    await press(setup, "v")
+    await AppSession.press(setup, "v")
 
-    const charts = await frameShowing(setup, "The client has not answered the metrics request.")
+    const charts = await AppSession.frameShowing(setup, "The client has not answered the metrics request.")
 
     expect(charts).toContain("Waiting for that reply. Check that your app is still running.")
   })
@@ -526,7 +527,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
     test(`at ${width}x${height} a summary's type line keeps its p50 whole in the Tree details`, async () => {
       const { setup } = await showTree({ width, height, layer: appOf(largeSummary) })
 
-      await press(setup, "TAB")
+      await AppSession.press(setup, "TAB")
 
       expect(panel(setup, "Selected metric").join("\n")).toContain("123,456,789,012.12 ms (p50)")
     })
@@ -535,10 +536,10 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
       const { setup } = await showTree({
         width,
         height,
-        layer: appOf([[counter("big", 123_456_789_012_345_678_901_234n, { unit: "bytes" })]]),
+        layer: appOf([[MetricsApp.counter("big", 123_456_789_012_345_678_901_234n, { unit: "bytes" })]]),
       })
 
-      await press(setup, "TAB")
+      await AppSession.press(setup, "TAB")
 
       expect(panel(setup, "Selected metric").join("\n")).toContain("123,456,789,012,345,678,901,234 bytes")
     })
@@ -577,8 +578,8 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
     const { setup } = await showCharts({ width: 80, height: 24, layer: appOf(longUnitGauge), ready: "pool" })
     const first = panel(setup, "pool")
 
-    await press(setup, "TAB")
-    await pressEach(setup, Array.replicate("j", 30))
+    await AppSession.press(setup, "TAB")
+    await AppSession.pressEach(setup, Array.replicate("j", 30))
 
     expect([
       first.some((line) => line.includes("A gauge has no distribution.")),
@@ -590,7 +591,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
     const { setup } = await showCharts({
       width: 80,
       height: 24,
-      layer: appOf([[gauge("finite", 1e308)], [gauge("finite", 1e308)]]),
+      layer: appOf([[MetricsApp.gauge("finite", 1e308)], [MetricsApp.gauge("finite", 1e308)]]),
       ready: "finite",
     })
 
@@ -616,19 +617,24 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
     const { setup, copies } = await showTree({
       width: 120,
       height: 35,
-      layer: appOf([[counter("requests", 123, { route: longRoute }), counter("sessions", 7, { route: hostileRoute })]]),
+      layer: appOf([
+        [
+          MetricsApp.counter("requests", 123, { route: longRoute }),
+          MetricsApp.counter("sessions", 7, { route: hostileRoute }),
+        ],
+      ]),
       ready: "Selected metric",
     })
 
-    await press(setup, "TAB")
-    await pressEach(setup, ["j", "j", "j", "j"])
-    await press(setup, "y")
+    await AppSession.press(setup, "TAB")
+    await AppSession.pressEach(setup, ["j", "j", "j", "j"])
+    await AppSession.press(setup, "y")
     await copiesReach(setup, copies, 1)
-    await press(setup, "TAB", { shift: true })
-    await press(setup, "j")
-    await press(setup, "TAB")
-    await pressEach(setup, ["j", "j", "j", "j"])
-    await press(setup, "y")
+    await AppSession.press(setup, "TAB", { shift: true })
+    await AppSession.press(setup, "j")
+    await AppSession.press(setup, "TAB")
+    await AppSession.pressEach(setup, ["j", "j", "j", "j"])
+    await AppSession.press(setup, "y")
     await copiesReach(setup, copies, 2)
 
     expect(Ref.getUnsafe(copies)).toEqual([longRoute, hostileRoute])
@@ -639,49 +645,53 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
     [80, 24],
   ] as const) {
     test(`at ${width}x${height} a request left unanswered shows the Tree's summary stalled`, async () => {
-      const { setup, scope } = await mountSession(appLayerOn(0), { width, height })
+      const { setup, scope } = await AppSession.mountSession(appLayerOn(0), { width, height })
 
-      await frameShowing(setup, "? help")
-      await press(setup, "s")
+      await AppSession.frameShowing(setup, "? help")
+      await AppSession.press(setup, "s")
 
       const port = globalThis.Number(
-        /server listening on :(\d+)/.exec(await frameShowing(setup, "server listening on :"))?.[1],
+        /server listening on :(\d+)/.exec(await AppSession.frameShowing(setup, "server listening on :"))?.[1],
       )
 
-      await inScope(
+      await AppSession.inScope(
         scope,
-        connectMetricsApp(port, [counter("requests", 123)], { unanswered: Array.range(2, 101) }).pipe(Effect.asVoid),
+        MetricsApp.connectMetricsApp(port, [MetricsApp.counter("requests", 123)], {
+          unanswered: Array.range(2, 101),
+        }).pipe(Effect.asVoid),
       )
-      await press(setup, "]")
-      await press(setup, "]")
-      await frameShowing(setup, "Metrics · Tree")
+      await AppSession.press(setup, "]")
+      await AppSession.press(setup, "]")
+      await AppSession.frameShowing(setup, "Metrics · Tree")
 
-      const frame = await frameShowing(setup, "Stalled - no reply for", Duration.seconds(5))
+      const frame = await AppSession.frameShowing(setup, "Stalled - no reply for", Duration.seconds(5))
 
       expect(frame).toMatch(/│ ?Stalled - no reply for [\d.]+s · (metrics-app · )?1 series · every 500ms · last poll/)
     })
   }
 
   test("at 80x24 a single reply then silence shows Charts stalled, with the interval and the last poll", async () => {
-    const { setup, scope } = await mountSession(appLayerOn(0), { width: 80, height: 24 })
+    const { setup, scope } = await AppSession.mountSession(appLayerOn(0), { width: 80, height: 24 })
 
-    await frameShowing(setup, "? help")
-    await press(setup, "s")
+    await AppSession.frameShowing(setup, "? help")
+    await AppSession.press(setup, "s")
 
     const port = globalThis.Number(
-      /server listening on :(\d+)/.exec(await frameShowing(setup, "server listening on :"))?.[1],
+      /server listening on :(\d+)/.exec(await AppSession.frameShowing(setup, "server listening on :"))?.[1],
     )
 
-    await inScope(
+    await AppSession.inScope(
       scope,
-      connectMetricsApp(port, [counter("requests", 123)], { unanswered: Array.range(2, 101) }).pipe(Effect.asVoid),
+      MetricsApp.connectMetricsApp(port, [MetricsApp.counter("requests", 123)], {
+        unanswered: Array.range(2, 101),
+      }).pipe(Effect.asVoid),
     )
-    await press(setup, "]")
-    await press(setup, "]")
-    await frameShowing(setup, "requests")
-    await press(setup, "v")
-    await frameShowing(setup, "Counter · 123")
-    await frameShowing(setup, "stalled - no reply for", Duration.seconds(8))
+    await AppSession.press(setup, "]")
+    await AppSession.press(setup, "]")
+    await AppSession.frameShowing(setup, "requests")
+    await AppSession.press(setup, "v")
+    await AppSession.frameShowing(setup, "Counter · 123")
+    await AppSession.frameShowing(setup, "stalled - no reply for", Duration.seconds(8))
 
     expect(panel(setup, "History").join("\n")).toMatch(
       /stalled - no reply for [\d.]+s[\s\S]*every 500ms[\s\S]*last poll \d\d:\d\d:\d\d/,
@@ -689,7 +699,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
   })
 })
 
-const boundHistogram = observedHistogram(
+const boundHistogram = MetricsApp.observedHistogram(
   "bound",
   [
     [1e30, 1],
@@ -700,15 +710,15 @@ const boundHistogram = observedHistogram(
 )
 
 const separatedTags = [
-  counter("same", 1, { route: "/a common=foo" }),
-  counter("same", 1, { route: "/a", common: "foo" }),
-  counter("bell", 1, { route: "/a\u0007" }),
-  counter("bell", 1, { route: "/a\t" }),
+  MetricsApp.counter("same", 1, { route: "/a common=foo" }),
+  MetricsApp.counter("same", 1, { route: "/a", common: "foo" }),
+  MetricsApp.counter("bell", 1, { route: "/a\u0007" }),
+  MetricsApp.counter("bell", 1, { route: "/a\t" }),
 ]
 
 const preciseQuantile = 1.2345678901234568e30
 
-const preciseSummary = summary(
+const preciseSummary = MetricsApp.summary(
   "query",
   [[0.5, preciseQuantile]],
   { count: 1, sum: preciseQuantile, min: preciseQuantile, max: preciseQuantile },
@@ -721,12 +731,12 @@ const crowdedHeader = Layer.effectDiscard(
       Array.range(1, 500),
       (index) =>
         store.ingest(
-          reported(
-            span({
+          Fixtures.reported(
+            Fixtures.span({
               spanId: `span-${index}`,
               traceId: `trace-${index}`,
               name: "work",
-              status: succeededBetween("0", "1000"),
+              status: Fixtures.succeededBetween("0", "1000"),
             }),
           ),
         ),
@@ -741,12 +751,13 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
   test("at 120x35 the Tree details read a histogram's rank buckets whole or compact", async () => {
     const { setup } = await showTree({ width: 120, height: 35, layer: appOf([[boundHistogram], [boundHistogram]]) })
 
-    await press(setup, "TAB")
+    await AppSession.press(setup, "TAB")
 
     expect([
-      Array.filter(
-        Array.map(panel(setup, "Selected metric"), (line) => line.trim()),
-        (line) => /^p\d\d /.test(line),
+      Function.pipe(
+        panel(setup, "Selected metric"),
+        Array.map((line) => line.trim()),
+        Array.filter((line) => /^p\d\d /.test(line)),
       ),
       digitCut.test(setup.captureCharFrame()),
     ]).toEqual([["p50  ≤ 1E30 bytes", "p95  ≤ 1E30 bytes", "p99  ≤ 1E30 bytes"], false])
@@ -788,9 +799,10 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
       const lines = panel(setup, title)
 
       expect([
-        Array.map(
-          Array.filter(lines, (line) => /^(≤ |\(|> |p\d\d )/.test(line.trim())),
-          (line) => line.trim().replace(/ +[█▏▎▍▌▋▊▉]* *(\d+)$/, " $1"),
+        Function.pipe(
+          lines,
+          Array.filter((line) => /^(≤ |\(|> |p\d\d )/.test(line.trim())),
+          Array.map((line) => line.trim().replace(/ +[█▏▎▍▌▋▊▉]* *(\d+)$/, " $1")),
         ),
         digitCut.test(setup.captureCharFrame()),
       ]).toEqual([
@@ -811,9 +823,10 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
       const { setup } = await showTree({ width, height, layer: appOf([separatedTags]), ready: "rows 1–4 of 4" })
 
       expect(
-        Array.map(
-          Array.filter(panel(setup, "Metrics · Tree"), (line) => line.includes("· C ")),
-          (line) => line.trim().replace(/ {2,}1$/, ""),
+        Function.pipe(
+          panel(setup, "Metrics · Tree"),
+          Array.filter((line) => line.includes("· C ")),
+          Array.map((line) => line.trim().replace(/ {2,}1$/, "")),
         ),
       ).toEqual([
         '· C bell  route="/a\\u{9}"',
@@ -828,9 +841,10 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
     const { setup } = await showCharts({ width: 160, height: 40, layer: appOf([separatedTags]) })
 
     expect(
-      Array.map(
-        Array.filter(panel(setup, "Metrics · sparkline per series"), (line) => line.includes("route")),
-        (line) => line.trim().replace(/ {2,}1$/, ""),
+      Function.pipe(
+        panel(setup, "Metrics · sparkline per series"),
+        Array.filter((line) => line.includes("route")),
+        Array.map((line) => line.trim().replace(/ {2,}1$/, "")),
       ),
     ).toEqual([
       String.raw`C bell  route="/a\u{9}"`,
@@ -852,9 +866,9 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
         ready: "rows 1–1 of 1",
       })
 
-      await press(setup, "TAB")
-      await pressEach(setup, Array.replicate("j", 6))
-      await press(setup, "y")
+      await AppSession.press(setup, "TAB")
+      await AppSession.pressEach(setup, Array.replicate("j", 6))
+      await AppSession.press(setup, "y")
       await copiesReach(setup, copies, 1)
 
       expect(Ref.getUnsafe(copies)).toEqual(["1,234,567,890,123,456,800,000,000,000,000 ms"])
@@ -862,43 +876,50 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
   }
 
   test("at 80x24 a populated Charts names its client in the History even when the header has no room for it", async () => {
-    const { setup, scope } = await mountSession(crowdedHeader, { width: 80, height: 24 })
+    const { setup, scope } = await AppSession.mountSession(crowdedHeader, { width: 80, height: 24 })
 
-    await frameShowing(setup, "? help")
-    await press(setup, "s")
+    await AppSession.frameShowing(setup, "? help")
+    await AppSession.press(setup, "s")
 
     const port = globalThis.Number(
-      /server listening on :(\d+)/.exec(await frameShowing(setup, "server listening on :"))?.[1],
+      /server listening on :(\d+)/.exec(await AppSession.frameShowing(setup, "server listening on :"))?.[1],
     )
 
-    await inScope(
+    await AppSession.inScope(
       scope,
-      connectMetricsApp(port, [counter("alpha.requests", 1), counter("alpha.errors", 2)], { name: "alpha-app" }),
+      MetricsApp.connectMetricsApp(
+        port,
+        [MetricsApp.counter("alpha.requests", 1), MetricsApp.counter("alpha.errors", 2)],
+        { name: "alpha-app" },
+      ),
     )
-    await frameShowing(setup, "alpha-app · #1 · active")
-    await inScope(scope, connectMetricsApp(port, [gauge("beta.pool", 3)], { name: "beta-app" }))
-    await frameShowing(setup, "○ beta-app")
-    await press(setup, "]")
-    await press(setup, "]")
-    await frameShowing(setup, "alpha.errors")
-    await press(setup, "v")
-    await frameShowing(setup, "client alpha-app")
+    await AppSession.frameShowing(setup, "alpha-app · #1 · active")
+    await AppSession.inScope(
+      scope,
+      MetricsApp.connectMetricsApp(port, [MetricsApp.gauge("beta.pool", 3)], { name: "beta-app" }),
+    )
+    await AppSession.frameShowing(setup, "○ beta-app")
+    await AppSession.press(setup, "]")
+    await AppSession.press(setup, "]")
+    await AppSession.frameShowing(setup, "alpha.errors")
+    await AppSession.press(setup, "v")
+    await AppSession.frameShowing(setup, "client alpha-app")
 
     const first = [framed(setup)[0] ?? "", panel(setup, "History").join("\n")]
 
-    await press(setup, "j")
-    await frameShowing(setup, "┌─ alpha.requests ─")
+    await AppSession.press(setup, "j")
+    await AppSession.frameShowing(setup, "┌─ alpha.requests ─")
 
     const moved = panel(setup, "History").join("\n")
 
-    await press(setup, "[")
-    await press(setup, "[")
-    await press(setup, "j")
-    await press(setup, "RETURN")
-    await frameShowing(setup, "▸ ● beta-app ")
-    await press(setup, "]")
-    await press(setup, "]")
-    await frameShowing(setup, "client beta-app")
+    await AppSession.press(setup, "[")
+    await AppSession.press(setup, "[")
+    await AppSession.press(setup, "j")
+    await AppSession.press(setup, "RETURN")
+    await AppSession.frameShowing(setup, "▸ ● beta-app ")
+    await AppSession.press(setup, "]")
+    await AppSession.press(setup, "]")
+    await AppSession.frameShowing(setup, "client beta-app")
 
     expect([
       first[0]?.includes("alpha-app"),
@@ -915,8 +936,8 @@ describe("the Metrics' Tree acts on the keys of one read in the order they arriv
   test("j and j in one read select the third metric", async () => {
     const { setup, copies } = await showTree({ width: 120, height: 35 })
 
-    await pressInOneRead(setup, "jj")
-    await press(setup, "y")
+    await AppSession.pressInOneRead(setup, "jj")
+    await AppSession.press(setup, "y")
     await copiesReach(setup, copies, 1)
 
     expect(Ref.getUnsafe(copies)).toEqual(["17.50 ms (mean)"])
@@ -925,9 +946,9 @@ describe("the Metrics' Tree acts on the keys of one read in the order they arriv
   test("l and j in one read on a collapsed histogram select its first detail", async () => {
     const { setup, copies } = await showTree({ width: 120, height: 35 })
 
-    await pressEach(setup, ["j", "j"])
-    await pressInOneRead(setup, "lj")
-    await press(setup, "y")
+    await AppSession.pressEach(setup, ["j", "j"])
+    await AppSession.pressInOneRead(setup, "lj")
+    await AppSession.press(setup, "y")
     await copiesReach(setup, copies, 1)
 
     expect(Ref.getUnsafe(copies)).toEqual(["8"])
@@ -936,7 +957,7 @@ describe("the Metrics' Tree acts on the keys of one read in the order they arriv
   test("j and y in one read copy the metric j moved to", async () => {
     const { setup, copies } = await showTree({ width: 120, height: 35 })
 
-    await pressInOneRead(setup, "jy")
+    await AppSession.pressInOneRead(setup, "jy")
     await copiesReach(setup, copies, 1)
 
     expect(Ref.getUnsafe(copies)).toEqual(["3"])
@@ -945,11 +966,11 @@ describe("the Metrics' Tree acts on the keys of one read in the order they arriv
   test("j, tab and j in one read move the details cursor of the metric j moved to", async () => {
     const { setup, copies } = await showTree({ width: 120, height: 35 })
 
-    await pressInOneRead(setup, "j\tj")
-    await press(setup, "y")
+    await AppSession.pressInOneRead(setup, "j\tj")
+    await AppSession.press(setup, "y")
     await copiesReach(setup, copies, 1)
-    await press(setup, "k")
-    await press(setup, "y")
+    await AppSession.press(setup, "k")
+    await AppSession.press(setup, "y")
     await copiesReach(setup, copies, 2)
 
     expect(Ref.getUnsafe(copies)).toEqual(["3", "http.in_flight"])
@@ -960,7 +981,7 @@ const detailsFooter = (setup: TestRendererSetup) => Array.last(panel(setup, "db.
 
 const latency = appOf([
   [
-    observedHistogram(
+    MetricsApp.observedHistogram(
       "latency",
       [
         [10, 2],
@@ -979,7 +1000,7 @@ const idCopied = " Copied the ID of latency: latency"
 
 type CopyCase = {
   readonly on: string
-  readonly reach: ReadonlyArray<Key>
+  readonly reach: ReadonlyArray<AppSession.Key>
   readonly shown: string
   readonly switched: string
   readonly settled: readonly [copy: string, notice: string]
@@ -1036,13 +1057,13 @@ const chartsDetails: CopyCase = {
 
 const copyCases = [treeRow, treeDetails, chartsList, chartsDetails]
 
-const onLatencyCount = async ({ reach, shown }: CopyCase) => {
+const onLatencyCount = async (copyCase: CopyCase) => {
   const shownTree = await showTree({ width: 120, height: 35, layer: latency })
 
-  await pressInOneRead(shownTree.setup, "lj")
-  await frameShowing(shownTree.setup, "Count")
-  await pressEach(shownTree.setup, reach)
-  await frameShowing(shownTree.setup, shown)
+  await AppSession.pressInOneRead(shownTree.setup, "lj")
+  await AppSession.frameShowing(shownTree.setup, "Count")
+  await AppSession.pressEach(shownTree.setup, copyCase.reach)
+  await AppSession.frameShowing(shownTree.setup, copyCase.shown)
 
   return shownTree
 }
@@ -1052,26 +1073,26 @@ describe("y on the Metrics with a histogram's Count row selected", () => {
     test(`on ${copyCase.on} copies ${copyCase.settled[0]}`, async () => {
       const { setup, copies } = await onLatencyCount(copyCase)
 
-      await press(setup, "y")
-      await frameShowing(setup, "Copied")
+      await AppSession.press(setup, "y")
+      await AppSession.frameShowing(setup, "Copied")
 
-      expect([Ref.getUnsafe(copies), noticeRow(setup)]).toEqual([[copyCase.settled[0]], copyCase.settled[1]])
+      expect([Ref.getUnsafe(copies), AppSession.noticeRow(setup)]).toEqual([[copyCase.settled[0]], copyCase.settled[1]])
     })
 
     test(`v and y in one read on ${copyCase.on} copy from the view v leaves, and a later y from the view v shows`, async () => {
       const { setup, copies } = await onLatencyCount(copyCase)
       const [, [first = "", second = ""]] = copyCase.switching
 
-      await pressInOneRead(setup, "vy")
-      await frameShowing(setup, first)
+      await AppSession.pressInOneRead(setup, "vy")
+      await AppSession.frameShowing(setup, first)
 
-      const notices = [noticeRow(setup)]
+      const notices = [AppSession.noticeRow(setup)]
 
-      await frameShowing(setup, copyCase.switched)
-      await press(setup, "y")
-      await frameShowing(setup, second)
+      await AppSession.frameShowing(setup, copyCase.switched)
+      await AppSession.press(setup, "y")
+      await AppSession.frameShowing(setup, second)
 
-      expect([Ref.getUnsafe(copies), [...notices, noticeRow(setup)]]).toEqual([
+      expect([Ref.getUnsafe(copies), [...notices, AppSession.noticeRow(setup)]]).toEqual([
         copyCase.switching[0],
         copyCase.switching[1],
       ])
@@ -1083,32 +1104,32 @@ describe("j in the same read as v scrolls the details of the Metrics view v leav
   test("v and j with the Tree details focused scroll the Tree's details, not the Charts'", async () => {
     const { setup, copies } = await showTree({ width: 80, height: 24, layer: appOf(busyTail) })
 
-    await pressEach(setup, ["l", "j", "TAB"])
-    await pressInOneRead(setup, "vj")
-    await frameShowing(setup, "History")
+    await AppSession.pressEach(setup, ["l", "j", "TAB"])
+    await AppSession.pressInOneRead(setup, "vj")
+    await AppSession.frameShowing(setup, "History")
 
-    const charts = detailsFooter(setup)
+    const maybeCharts = detailsFooter(setup)
 
-    await press(setup, "v", { shift: true })
-    await frameShowing(setup, "Metrics · Tree")
-    await press(setup, "y")
+    await AppSession.press(setup, "v", { shift: true })
+    await AppSession.frameShowing(setup, "Metrics · Tree")
+    await AppSession.press(setup, "y")
     await copiesReach(setup, copies, 1)
 
-    expect([charts, Ref.getUnsafe(copies)]).toEqual([Option.some("↑ 4 above · ↓ 3 below"), ["172.84 (mean)"]])
+    expect([maybeCharts, Ref.getUnsafe(copies)]).toEqual([Option.some("↑ 4 above · ↓ 3 below"), ["172.84 (mean)"]])
   })
 
   test("v and j with the Charts details focused scroll the Charts' details, not the Tree's", async () => {
     const { setup, copies } = await showTree({ width: 80, height: 24, layer: appOf(busyTail) })
 
-    await pressEach(setup, ["l", "j", "v"])
-    await frameShowing(setup, "History")
-    await press(setup, "TAB")
-    await pressInOneRead(setup, "vj")
-    await frameShowing(setup, "Metrics · Tree")
-    await press(setup, "y")
+    await AppSession.pressEach(setup, ["l", "j", "v"])
+    await AppSession.frameShowing(setup, "History")
+    await AppSession.press(setup, "TAB")
+    await AppSession.pressInOneRead(setup, "vj")
+    await AppSession.frameShowing(setup, "Metrics · Tree")
+    await AppSession.press(setup, "y")
     await copiesReach(setup, copies, 1)
-    await press(setup, "v")
-    await frameShowing(setup, "History")
+    await AppSession.press(setup, "v")
+    await AppSession.frameShowing(setup, "History")
 
     expect([Ref.getUnsafe(copies), detailsFooter(setup)]).toEqual([
       ["db.latency"],
@@ -1121,10 +1142,10 @@ describe("the Metrics' Charts list", () => {
   test("first shown after the Tree went down past its height and back, keeps the window the Tree's moves left it at", async () => {
     const { setup } = await showTree({ width: 80, height: 24, layer: appOf(manySeries), ready: "series.001" })
 
-    await pressEach(setup, Array.replicate("j", 8))
-    await pressEach(setup, ["k", "k"])
-    await press(setup, "v")
-    await frameShowing(setup, "┌─ series.007 ─")
+    await AppSession.pressEach(setup, Array.replicate("j", 8))
+    await AppSession.pressEach(setup, ["k", "k"])
+    await AppSession.press(setup, "v")
+    await AppSession.frameShowing(setup, "┌─ series.007 ─")
 
     expect(titleOf(setup, "Metrics")).toBe("Metrics · rows 7–9 of 500 · ↑ 6 above · ↓ 491 below · selected 7")
   })
@@ -1161,22 +1182,22 @@ const orderCases: ReadonlyArray<OrderCase> = [
 
 describe("the Metrics' copies and reveals of one read reach the terminal in key order behind a backlog", () => {
   for (const { from, keys, copies: copied, notice, shown } of orderCases) {
-    test(`${keys} on ${from.on}, after rounds of j, k and details scrolling in the same read, copy ${copied.join(", ")}`, async () => {
+    test(`${keys} on ${from.on}, after rounds of j, k and details scrolling in the same read, copy ${Array.join(copied, ", ")}`, async () => {
       const { setup, copies } = await onLatencyCount(from)
 
-      await pressInOneRead(setup, `${treeBacklog}${keys}`)
+      await AppSession.pressInOneRead(setup, `${treeBacklog}${keys}`)
       await copiesReach(setup, copies, copied.length)
-      await frameShowing(setup, notice)
-      await frameShowing(setup, shown)
+      await AppSession.frameShowing(setup, notice)
+      await AppSession.frameShowing(setup, shown)
 
-      expect([Ref.getUnsafe(copies), noticeRow(setup)]).toEqual([copied, notice])
+      expect([Ref.getUnsafe(copies), AppSession.noticeRow(setup)]).toEqual([copied, notice])
     })
   }
 })
 
 const tallied = appOf([
   Array.map(Array.range(1, 50), (index) =>
-    frequency(`f.${`${index}`.padStart(3, "0")}`, { a: index, b: index + 1000 }),
+    MetricsApp.frequency(`f.${`${index}`.padStart(3, "0")}`, { a: index, b: index + 1000 }),
   ),
 ])
 
@@ -1186,15 +1207,15 @@ describe("the Metrics' copies and reveals of one large read reach the terminal i
   test("a backlog, then 240 row, details, empty and Charts copies and reveals across v and shift+v", async () => {
     const { setup, copies } = await showTree({ width: 80, height: 24, layer: tallied, ready: "f.001" })
 
-    await pressInOneRead(setup, `${treeBacklog}${burstRound.repeat(40)}`)
+    await AppSession.pressInOneRead(setup, `${treeBacklog}${burstRound.repeat(40)}`)
     await copiesReach(setup, copies, 119)
-    await frameShowing(setup, " Copied f.041: 1,082")
-    await frameShowing(setup, "Metrics · Tree")
+    await AppSession.frameShowing(setup, " Copied f.041: 1,082")
+    await AppSession.frameShowing(setup, "Metrics · Tree")
 
     expect([
       Ref.getUnsafe(copies).length,
       copies.pipe(Ref.getUnsafe, Array.chunksOf(18), Array.map(Array.join(" "))),
-      noticeRow(setup),
+      AppSession.noticeRow(setup),
     ]).toEqual([
       119,
       [
@@ -1211,29 +1232,29 @@ describe("the Metrics' copies and reveals of one large read reach the terminal i
   }, 8000)
 })
 
-const stress = Option.fromNullishOr(process.env["EFFTUI_STRESS"])
+const maybeStress = Option.fromNullishOr(process.env["EFFTUI_STRESS"])
 
 const talliedStress = appOf([
   Array.map(Array.range(1, 180), (index) =>
-    frequency(`f.${`${index}`.padStart(3, "0")}`, { a: index, b: index + 1000 }),
+    MetricsApp.frequency(`f.${`${index}`.padStart(3, "0")}`, { a: index, b: index + 1000 }),
   ),
 ])
 
-describe.skipIf(Option.isNone(stress))(
+describe.skipIf(Option.isNone(maybeStress))(
   "with EFFTUI_STRESS set, the Metrics' copies and reveals of one 1,020-command read reach the terminal in key order",
   () => {
     test("a backlog, then 1,020 row, details, empty and Charts copies and reveals across v and shift+v", async () => {
       const { setup, copies } = await showTree({ width: 120, height: 35, layer: talliedStress, ready: "f.001" })
 
-      await pressInOneRead(setup, `${treeBacklog}${burstRound.repeat(170)}`)
+      await AppSession.pressInOneRead(setup, `${treeBacklog}${burstRound.repeat(170)}`)
       await copiesReach(setup, copies, 509)
-      await frameShowing(setup, " Copied f.171: 1,342")
-      await frameShowing(setup, "Metrics · Tree")
+      await AppSession.frameShowing(setup, " Copied f.171: 1,342")
+      await AppSession.frameShowing(setup, "Metrics · Tree")
 
       expect([
         Ref.getUnsafe(copies).length,
         copies.pipe(Ref.getUnsafe, Array.chunksOf(18), Array.map(Array.join(" "))),
-        noticeRow(setup),
+        AppSession.noticeRow(setup),
       ]).toEqual([
         509,
         [

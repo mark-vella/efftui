@@ -17,21 +17,25 @@ export const run: {
 
 export const runsOf = (cells: ReadonlyArray<Run>): Row =>
   Array.isReadonlyArrayNonEmpty(cells)
-    ? Array.map(
-        Array.groupWith(cells, (self, that) => self.ink === that.ink),
-        (group) =>
+    ? Function.pipe(
+        cells,
+        Array.groupWith((self, that) => self.ink === that.ink),
+        Array.map((group) =>
           run(
-            Array.join(
-              Array.map(group, (cell) => cell.text),
-              "",
+            Function.pipe(
+              group,
+              Array.map((cell) => cell.text),
+              Array.join(""),
             ),
             Array.headNonEmpty(group).ink,
           ),
+        ),
       )
     : []
 
 export const rowText = (row: Row) =>
-  Array.join(
-    Array.map(row, (cell) => cell.text),
-    "",
+  Function.pipe(
+    row,
+    Array.map((cell) => cell.text),
+    Array.join(""),
   )

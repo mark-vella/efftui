@@ -4,15 +4,13 @@ import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as String from "effect/String"
 
-import { run, runsOf } from "@efftui/metrics/Run.ts"
-import type { Ink, Row } from "@efftui/metrics/Run.ts"
+import * as Run from "@efftui/metrics/Run.ts"
 
-import { rangeFromZero, roundAxis, stepOf } from "./Scale.ts"
-import type { Axis } from "./Scale.ts"
+import * as Scale from "./Scale.ts"
 
 export type Line = {
   readonly values: ReadonlyArray<number>
-  readonly ink: Ink
+  readonly ink: Run.Ink
 }
 
 export type ChartSize = {
@@ -29,17 +27,20 @@ type Stroke = {
 const between = (from: number, to: number) =>
   Array.filter(Array.range(Number.min(from, to), Number.max(from, to)), (level) => level !== from && level !== to)
 
-const strokesBetween = (column: number, from: number, to: number): ReadonlyArray<Stroke> => {
-  if (from === to) {
-    return [{ column, level: from, glyph: "─" }]
+const strokesBetween = (
+  column: number,
+  levels: { readonly from: number; readonly to: number },
+): ReadonlyArray<Stroke> => {
+  if (levels.from === levels.to) {
+    return [{ column, level: levels.from, glyph: "─" }]
   }
 
-  const [leaving, arriving] = to > from ? ["╯", "╭"] : ["╮", "╰"]
+  const [leaving, arriving] = levels.to > levels.from ? ["╯", "╭"] : ["╮", "╰"]
 
   return [
-    { column, level: from, glyph: leaving },
-    ...Array.map(between(from, to), (level) => ({ column, level, glyph: "│" })),
-    { column, level: to, glyph: arriving },
+    { column, level: levels.from, glyph: leaving },
+    ...Array.map(between(levels.from, levels.to), (level) => ({ column, level, glyph: "│" })),
+    { column, level: levels.to, glyph: arriving },
   ]
 }
 
@@ -52,7 +53,7 @@ const strokesOf = (levels: ReadonlyArray<number>, plotColumns: number): Readonly
 
   return Function.pipe(
     Array.window(levels, 2),
-    Array.flatMap(([from, to], index) => strokesBetween(firstColumn + index, from, to)),
+    Array.flatMap(([from, to], index) => strokesBetween(firstColumn + index, { from, to })),
   )
 }
 
@@ -62,7 +63,7 @@ const labelWidth = (labels: ReadonlyMap<number, string>) =>
 const strokeKey = (column: number, level: number) => `${column}:${level}`
 
 export type Plot = {
-  readonly rows: ReadonlyArray<Row>
+  readonly rows: ReadonlyArray<Run.Row>
   readonly labelColumns: number
   readonly plotColumns: number
   readonly drawnPerLine: ReadonlyArray<number>
@@ -106,11 +107,14 @@ export const lineChart: {
       return noPlot(lines)
     }
 
-    const labelsOf = (axis: Axis) => {
+    const labelsOf = (axis: Scale.Axis) => {
       const format = formatFor(axis.ticks)
 
       return new Map(
-        Array.map(axis.ticks, (tick) => [stepOf({ range: axis.range, value: tick, steps: topLevel }), format(tick)]),
+        Array.map(axis.ticks, (tick) => [
+          Scale.stepOf({ range: axis.range, value: tick, steps: topLevel }),
+          format(tick),
+        ]),
       )
     }
 
@@ -118,7 +122,7 @@ export const lineChart: {
       Number.max(size.columns - labelWidth(labels) - 1, 1)
 
     const axisOf = (someLines: ReadonlyArray<Line>) =>
-      roundAxis(rangeFromZero(Array.flatMap(someLines, (line) => line.values)), topLevel)
+      Scale.roundAxis(Scale.rangeFromZero(Array.flatMap(someLines, (line) => line.values)), topLevel)
 
     const plotColumnsFor = (someLines: ReadonlyArray<Line>) => plotColumnsBeside(labelsOf(axisOf(someLines)))
 
@@ -135,31 +139,31 @@ export const lineChart: {
       Array.flatMap(shown, (line) =>
         Array.map(
           strokesOf(
-            Array.map(line.values, (value) => stepOf({ range: axis.range, value, steps: topLevel })),
+            Array.map(line.values, (value) => Scale.stepOf({ range: axis.range, value, steps: topLevel })),
             plotColumns,
           ),
-          (stroke) => [strokeKey(stroke.column, stroke.level), run(stroke.glyph, line.ink)] as const,
+          (stroke) => [strokeKey(stroke.column, stroke.level), Run.run(stroke.glyph, line.ink)] as const,
         ),
       ),
     )
 
     const cellAt = (column: number, level: number) =>
-      Option.getOrElse(Option.fromUndefinedOr(drawn.get(strokeKey(column, level))), () => run(" ", "muted"))
+      Option.getOrElse(Option.fromUndefinedOr(drawn.get(strokeKey(column, level))), () => Run.run(" ", "muted"))
 
-    const rows = Array.map(Array.range(0, topLevel), (row): Row => {
+    const rows = Array.map(Array.range(0, topLevel), (row): Run.Row => {
       const level = topLevel - row
-      const axisLabel = Option.fromUndefinedOr(labels.get(level))
+      const maybeAxisLabel = Option.fromUndefinedOr(labels.get(level))
 
       return [
-        run(
-          axisLabel.pipe(
+        Run.run(
+          maybeAxisLabel.pipe(
             Option.getOrElse(() => ""),
             String.padStart(width),
           ),
           "muted",
         ),
-        run(Option.isSome(axisLabel) ? "┤" : "│", "muted"),
-        ...runsOf(Array.makeBy(plotColumns, (column) => cellAt(column, level))),
+        Run.run(Option.isSome(maybeAxisLabel) ? "┤" : "│", "muted"),
+        ...Run.runsOf(Array.makeBy(plotColumns, (column) => cellAt(column, level))),
       ]
     })
 

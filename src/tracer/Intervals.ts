@@ -15,21 +15,20 @@ const byStart = Order.mapInput(BigInt.Order, (interval: Interval) => interval.st
 const clippedTo = (within: Interval) => (interval: Interval) =>
   Option.liftPredicate(
     { start: BigInt.max(interval.start, within.start), end: BigInt.min(interval.end, within.end) },
-    ({ start, end }) => start < end,
+    (overlap) => overlap.start < overlap.end,
   )
 
 export const unionLength = (intervals: ReadonlyArray<Interval>) =>
   Array.match(Array.sort(intervals, byStart), {
     onEmpty: () => 0n,
     onNonEmpty: (sorted) =>
-      Array.reduce(
-        sorted,
-        { covered: 0n, reach: Array.headNonEmpty(sorted).start },
-        ({ covered, reach }, { start, end }) => ({
-          covered: end > reach ? covered + end - BigInt.max(start, reach) : covered,
-          reach: BigInt.max(reach, end),
-        }),
-      ).covered,
+      Array.reduce(sorted, { covered: 0n, reach: Array.headNonEmpty(sorted).start }, (swept, interval) => ({
+        covered:
+          interval.end > swept.reach
+            ? swept.covered + interval.end - BigInt.max(interval.start, swept.reach)
+            : swept.covered,
+        reach: BigInt.max(swept.reach, interval.end),
+      })).covered,
   })
 
 export const uncovered: {
@@ -38,5 +37,5 @@ export const uncovered: {
 } = Function.dual(
   2,
   (span: Interval, children: ReadonlyArray<Interval>): bigint =>
-    span.end - span.start - unionLength(Array.getSomes(Array.map(children, clippedTo(span)))),
+    span.end - span.start - unionLength(Function.pipe(children, Array.map(clippedTo(span)), Array.getSomes)),
 )

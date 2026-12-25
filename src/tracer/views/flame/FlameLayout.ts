@@ -4,14 +4,13 @@ import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 
 import { shortDuration } from "@efftui/tracer/span-text.ts"
-import { cellWidth, displayText, midEllipsis, padEndToCells, takeCells } from "@efftui/ui/display-text.ts"
+import * as DisplayText from "@efftui/ui/display-text.ts"
 
-import { childNamed, childSpace, hasUnendedTime, samePath, startsWith } from "./FlameGraph.ts"
-import type { FlameNode, NamePath } from "./FlameGraph.ts"
+import * as FlameGraph from "./FlameGraph.ts"
 
 export type FlameBox = {
-  readonly path: NamePath
-  readonly node: FlameNode
+  readonly path: FlameGraph.NamePath
+  readonly node: FlameGraph.FlameNode
   readonly depth: number
   readonly column: number
   readonly width: number
@@ -19,8 +18,8 @@ export type FlameBox = {
 }
 
 export type FlameFrame = {
-  readonly root: FlameNode
-  readonly zoom: NamePath
+  readonly root: FlameGraph.FlameNode
+  readonly zoom: FlameGraph.NamePath
   readonly width: number
 }
 
@@ -48,10 +47,13 @@ export const boxRows: {
   const rows = Array.makeBy(Number.max(window.count, 0), (): Array<FlameBox> => [])
   const afterLastRow = window.first + window.count
 
-  const visit = (node: FlameNode, path: NamePath, left: number, right: number) => {
-    const column = Number.round(left, 0)
-    const width = Number.round(right, 0) - column
-    const depth = path.length
+  const visit = (
+    node: FlameGraph.FlameNode,
+    at: { readonly path: FlameGraph.NamePath; readonly left: number; readonly right: number },
+  ) => {
+    const column = Number.round(at.left, 0)
+    const width = Number.round(at.right, 0) - column
+    const depth = at.path.length
 
     if (width < 1 || depth >= afterLastRow) {
       return
@@ -60,36 +62,36 @@ export const boxRows: {
     const aboveZoom = depth < frame.zoom.length
 
     if (depth >= window.first) {
-      rows[depth - window.first]?.push({ path, node, depth, column, width, aboveZoom })
+      rows[depth - window.first]?.push({ path: at.path, node, depth, column, width, aboveZoom })
     }
 
     if (aboveZoom) {
       Array.get(frame.zoom, depth).pipe(
-        Option.flatMap((name) => childNamed(node, name)),
-        Option.map((child) => visit(child, [...path, child.name], left, right)),
+        Option.flatMap((name) => FlameGraph.childNamed(node, name)),
+        Option.map((child) => visit(child, { path: [...at.path, child.name], left: at.left, right: at.right })),
       )
 
       return
     }
 
-    const space = childSpace(node)
+    const space = FlameGraph.childSpace(node)
 
     if (space <= 0) {
       return
     }
 
-    const scale = (right - left) / space
+    const scale = (at.right - at.left) / space
 
-    Array.reduce(node.children, left, (start, child) => {
+    Array.reduce(node.children, at.left, (start, child) => {
       const end = start + child.total * scale
 
-      visit(child, [...path, child.name], start, end)
+      visit(child, { path: [...at.path, child.name], left: start, right: end })
 
       return end
     })
   }
 
-  visit(frame.root, [], 0, frame.width)
+  visit(frame.root, { path: [], left: 0, right: frame.width })
 
   return rows
 })
@@ -97,26 +99,26 @@ export const boxRows: {
 const rowOf = (frame: FlameFrame, depth: number) => Array.flatten(boxRows(frame, { first: depth, count: 1 }))
 
 export const boxLabel: {
-  (cells: number): (node: FlameNode) => string
-  (node: FlameNode, cells: number): string
-} = Function.dual(2, (node: FlameNode, cells: number): string => {
-  const name = displayText(node.name)
-  const running = hasUnendedTime(node) ? "+" : ""
+  (cells: number): (node: FlameGraph.FlameNode) => string
+  (node: FlameGraph.FlameNode, cells: number): string
+} = Function.dual(2, (node: FlameGraph.FlameNode, cells: number): string => {
+  const name = DisplayText.displayText(node.name)
+  const running = FlameGraph.hasUnendedTime(node) ? "+" : ""
   const full = `${name} · ${shortDuration(node.total)}${running}`
 
-  if (cellWidth(full) <= cells) {
-    return padEndToCells(full, cells)
+  if (DisplayText.cellWidth(full) <= cells) {
+    return DisplayText.padEndToCells(full, cells)
   }
 
   if (cells < 3) {
-    return padEndToCells(takeCells(name, cells), cells)
+    return DisplayText.padEndToCells(DisplayText.takeCells(name, cells), cells)
   }
 
-  return padEndToCells(`${midEllipsis(name, cells - running.length)}${running}`, cells)
+  return DisplayText.padEndToCells(`${DisplayText.midEllipsis(name, cells - running.length)}${running}`, cells)
 })
 
-const fillOf = (box: FlameBox, selected: NamePath): BoxFill => {
-  if (samePath(box.path, selected)) {
+const fillOf = (box: FlameBox, selected: FlameGraph.NamePath): BoxFill => {
+  if (FlameGraph.samePath(box.path, selected)) {
     return "selected"
   }
 
@@ -134,7 +136,7 @@ const fillOf = (box: FlameBox, selected: NamePath): BoxFill => {
 const gap = (cells: number): ReadonlyArray<FlameRun> =>
   cells > 0 ? [{ text: " ".repeat(cells), fill: "gap", ink: "text" }] : []
 
-const boxRuns = (box: FlameBox, selected: NamePath): ReadonlyArray<FlameRun> => {
+const boxRuns = (box: FlameBox, selected: FlameGraph.NamePath): ReadonlyArray<FlameRun> => {
   const fill = fillOf(box, selected)
   const marked = box.depth < framedDepths && box.node.failed > 0
   const mark: ReadonlyArray<FlameRun> = marked ? [{ text: failedMark, fill, ink: "error" }] : []
@@ -154,39 +156,45 @@ const boxRuns = (box: FlameBox, selected: NamePath): ReadonlyArray<FlameRun> => 
 const endOf = (box: FlameBox) => box.column + box.width
 
 const startAfter = (boxes: ReadonlyArray<FlameBox>, index: number) =>
-  Option.match(Array.get(boxes, index - 1), { onNone: () => 0, onSome: endOf })
+  Function.pipe(boxes, Array.get(index - 1), Option.match({ onNone: () => 0, onSome: endOf }))
 
 export const paintRow: {
-  (width: number, selected: NamePath): (boxes: ReadonlyArray<FlameBox>) => ReadonlyArray<FlameRun>
-  (boxes: ReadonlyArray<FlameBox>, width: number, selected: NamePath): ReadonlyArray<FlameRun>
-} = Function.dual(3, (boxes: ReadonlyArray<FlameBox>, width: number, selected: NamePath): ReadonlyArray<FlameRun> => [
-  ...Array.flatMap(boxes, (box, index) => [...gap(box.column - startAfter(boxes, index)), ...boxRuns(box, selected)]),
-  ...gap(width - startAfter(boxes, boxes.length)),
-])
+  (width: number, selected: FlameGraph.NamePath): (boxes: ReadonlyArray<FlameBox>) => ReadonlyArray<FlameRun>
+  (boxes: ReadonlyArray<FlameBox>, width: number, selected: FlameGraph.NamePath): ReadonlyArray<FlameRun>
+} = Function.dual(
+  3,
+  (boxes: ReadonlyArray<FlameBox>, width: number, selected: FlameGraph.NamePath): ReadonlyArray<FlameRun> => [
+    ...Array.flatMap(boxes, (box, index) => [...gap(box.column - startAfter(boxes, index)), ...boxRuns(box, selected)]),
+    ...gap(width - startAfter(boxes, boxes.length)),
+  ],
+)
 
 export const widestChild: {
-  (selected: NamePath): (frame: FlameFrame) => Option.Option<NamePath>
-  (frame: FlameFrame, selected: NamePath): Option.Option<NamePath>
-} = Function.dual(2, (frame: FlameFrame, selected: NamePath): Option.Option<NamePath> =>
-  Array.reduce(rowOf(frame, selected.length + 1), Option.none<FlameBox>(), (widest, box) =>
-    startsWith(box.path, selected) &&
-    Option.match(widest, { onNone: () => true, onSome: (found) => box.width > found.width })
+  (selected: FlameGraph.NamePath): (frame: FlameFrame) => Option.Option<FlameGraph.NamePath>
+  (frame: FlameFrame, selected: FlameGraph.NamePath): Option.Option<FlameGraph.NamePath>
+} = Function.dual(2, (frame: FlameFrame, selected: FlameGraph.NamePath): Option.Option<FlameGraph.NamePath> =>
+  Array.reduce(rowOf(frame, selected.length + 1), Option.none<FlameBox>(), (maybeWidest, box) =>
+    FlameGraph.startsWith(box.path, selected) &&
+    Option.match(maybeWidest, { onNone: () => true, onSome: (found) => box.width > found.width })
       ? Option.some(box)
-      : widest,
+      : maybeWidest,
   ).pipe(Option.map((box) => box.path)),
 )
 
-export const parentOf = (selected: NamePath): Option.Option<NamePath> =>
+export const parentOf = (selected: FlameGraph.NamePath): Option.Option<FlameGraph.NamePath> =>
   Array.isReadonlyArrayNonEmpty(selected) ? Option.some(Array.initNonEmpty(selected)) : Option.none()
 
 export const rowNeighbor: {
-  (selected: NamePath, step: -1 | 1): (frame: FlameFrame) => Option.Option<NamePath>
-  (frame: FlameFrame, selected: NamePath, step: -1 | 1): Option.Option<NamePath>
-} = Function.dual(3, (frame: FlameFrame, selected: NamePath, step: -1 | 1): Option.Option<NamePath> => {
-  const row = rowOf(frame, selected.length)
+  (selected: FlameGraph.NamePath, step: -1 | 1): (frame: FlameFrame) => Option.Option<FlameGraph.NamePath>
+  (frame: FlameFrame, selected: FlameGraph.NamePath, step: -1 | 1): Option.Option<FlameGraph.NamePath>
+} = Function.dual(
+  3,
+  (frame: FlameFrame, selected: FlameGraph.NamePath, step: -1 | 1): Option.Option<FlameGraph.NamePath> => {
+    const row = rowOf(frame, selected.length)
 
-  return Array.findFirstIndex(row, (box) => samePath(box.path, selected)).pipe(
-    Option.flatMap((index) => Array.get(row, index + step)),
-    Option.map((box) => box.path),
-  )
-})
+    return Array.findFirstIndex(row, (box) => FlameGraph.samePath(box.path, selected)).pipe(
+      Option.flatMap((index) => Array.get(row, index + step)),
+      Option.map((box) => box.path),
+    )
+  },
+)

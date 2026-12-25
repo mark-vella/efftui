@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, test } from "bun:test"
+import * as Array from "effect/Array"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
@@ -44,12 +45,12 @@ describe("ViewWindow.TimeWindowSchema", () => {
 describe("ViewWindow factors", () => {
   test("a zoom factor is positive and at most a million; a pan fraction is at most a million either way", () => {
     expect(
-      [0.5, 2, 1e6, 0, -1, 1e303, Number.NaN, Number.POSITIVE_INFINITY].map((factor) =>
+      Array.map([0.5, 2, 1e6, 0, -1, 1e303, Number.NaN, Number.POSITIVE_INFINITY], (factor) =>
         ViewWindow.ZoomFactor.is(factor),
       ),
     ).toEqual([true, true, true, false, false, false, false, false])
     expect(
-      [-0.25, 0, 1e6, -1e6, 1e303, -1e303, Number.NaN, Number.NEGATIVE_INFINITY].map((fraction) =>
+      Array.map([-0.25, 0, 1e6, -1e6, 1e303, -1e303, Number.NaN, Number.NEGATIVE_INFINITY], (fraction) =>
         ViewWindow.PanFraction.is(fraction),
       ),
     ).toEqual([true, true, true, true, false, false, false, false])

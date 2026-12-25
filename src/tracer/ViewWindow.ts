@@ -50,10 +50,10 @@ const scale = (nanos: bigint, factor: number): bigint =>
 const fitLength = (nanos: bigint, bounds: TimeWindow): bigint =>
   BigInt.clamp(nanos, { minimum: BigInt.min(minWindowNanos, length(bounds)), maximum: length(bounds) })
 
-const place = (start: bigint, nanos: bigint, bounds: TimeWindow): TimeWindow => {
-  const placed = BigInt.clamp(start, { minimum: bounds.start, maximum: bounds.end - nanos })
+const place = (start: bigint, within: { readonly nanos: bigint; readonly bounds: TimeWindow }): TimeWindow => {
+  const placed = BigInt.clamp(start, { minimum: within.bounds.start, maximum: within.bounds.end - within.nanos })
 
-  return TimeWindow({ start: placed, end: placed + nanos })
+  return TimeWindow({ start: placed, end: placed + within.nanos })
 }
 
 /**
@@ -65,7 +65,7 @@ export const clamp: {
   (bounds: TimeWindow): (range: TimeRange) => TimeWindow
   (range: TimeRange, bounds: TimeWindow): TimeWindow
 } = Function.dual(2, (range: TimeRange, bounds: TimeWindow): TimeWindow =>
-  place(range.start, fitLength(length(range), bounds), bounds),
+  place(range.start, { nanos: fitLength(length(range), bounds), bounds }),
 )
 
 /**
@@ -73,33 +73,27 @@ export const clamp: {
  * the window, keeps its position on screen. Zooming out stops at the bounds,
  * which is fit-to-trace.
  */
-export const zoom = ({
-  window,
-  bounds,
-  factor,
-  focus,
-}: {
+export const zoom = (view: {
   readonly window: TimeWindow
   readonly bounds: TimeWindow
   readonly factor: ZoomFactor
   readonly focus: bigint
 }): TimeWindow => {
-  const anchor = BigInt.clamp(focus, { minimum: window.start, maximum: window.end })
-  const zoomed = fitLength(scale(length(window), factor), bounds)
+  const anchor = BigInt.clamp(view.focus, { minimum: view.window.start, maximum: view.window.end })
+  const zoomed = fitLength(scale(length(view.window), view.factor), view.bounds)
 
-  return place(anchor - ((anchor - window.start) * zoomed) / length(window), zoomed, bounds)
+  return place(anchor - ((anchor - view.window.start) * zoomed) / length(view.window), {
+    nanos: zoomed,
+    bounds: view.bounds,
+  })
 }
 
-export const pan = ({
-  window,
-  bounds,
-  fraction,
-}: {
+export const pan = (view: {
   readonly window: TimeWindow
   readonly bounds: TimeWindow
   readonly fraction: PanFraction
 }): TimeWindow => {
-  const shift = scale(length(window), fraction)
+  const shift = scale(length(view.window), view.fraction)
 
-  return clamp({ start: window.start + shift, end: window.end + shift }, bounds)
+  return clamp({ start: view.window.start + shift, end: view.window.end + shift }, view.bounds)
 }

@@ -5,29 +5,28 @@ import * as Option from "effect/Option"
 
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import type { Expansion } from "@efftui/tracer/span-text.ts"
-import { cellWidth, displayText, plural, tokenEllipsis } from "@efftui/ui/display-text.ts"
-import type { DisplayText } from "@efftui/ui/display-text.ts"
+import * as DisplayText from "@efftui/ui/display-text.ts"
 
 export type TracerRow = {
   readonly spanId: string
   readonly depth: number
-  readonly label: DisplayText
+  readonly label: DisplayText.DisplayText
   readonly expansion: Expansion
   readonly status: SpanTree.SpanStatus
 }
 
-const expansionOf = ({ hasChildren, isExpanded }: SpanTree.VisibleSpan): Expansion => {
-  if (!hasChildren) {
+const expansionOf = (row: SpanTree.VisibleSpan): Expansion => {
+  if (!row.hasChildren) {
     return "leaf"
   }
 
-  return isExpanded ? "expanded" : "collapsed"
+  return row.isExpanded ? "expanded" : "collapsed"
 }
 
 const rowOf = (visible: SpanTree.VisibleSpan): TracerRow => ({
   spanId: visible.node.spanId,
   depth: visible.depth,
-  label: displayText(SpanTree.label(visible.node)),
+  label: DisplayText.displayText(SpanTree.label(visible.node)),
   expansion: expansionOf(visible),
   status: SpanTree.status(visible.node),
 })
@@ -41,8 +40,8 @@ export const tracerRows: {
 
 const summaryForms = (counts: SpanTree.SpanCounts): Array.NonEmptyReadonlyArray<ReadonlyArray<string>> => {
   const totals = [
-    plural(counts.traces, "trace"),
-    plural(counts.reported, "span"),
+    DisplayText.plural(counts.traces, "trace"),
+    DisplayText.plural(counts.reported, "span"),
     `${counts.failed} failed`,
     `${counts.running} running`,
   ]
@@ -57,16 +56,17 @@ const summaryForms = (counts: SpanTree.SpanCounts): Array.NonEmptyReadonlyArray<
 }
 
 export const summaryLine: {
-  (columns: number): (counts: SpanTree.SpanCounts) => DisplayText
-  (counts: SpanTree.SpanCounts, columns: number): DisplayText
-} = Function.dual(2, (counts: SpanTree.SpanCounts, columns: number): DisplayText => {
+  (columns: number): (counts: SpanTree.SpanCounts) => DisplayText.DisplayText
+  (counts: SpanTree.SpanCounts, columns: number): DisplayText.DisplayText
+} = Function.dual(2, (counts: SpanTree.SpanCounts, columns: number): DisplayText.DisplayText => {
   const forms = Array.map(summaryForms(counts), (segments) => Array.join(segments, " · "))
 
-  return Option.match(
-    Array.findFirst(forms, (form) => cellWidth(form) <= columns),
-    {
-      onNone: () => tokenEllipsis(Array.lastNonEmpty(forms), columns),
-      onSome: displayText,
-    },
+  return Function.pipe(
+    forms,
+    Array.findFirst((form) => DisplayText.cellWidth(form) <= columns),
+    Option.match({
+      onNone: () => DisplayText.tokenEllipsis(Array.lastNonEmpty(forms), columns),
+      onSome: DisplayText.displayText,
+    }),
   )
 })

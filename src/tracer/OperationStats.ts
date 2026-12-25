@@ -127,14 +127,17 @@ const SubtreeStatsReducer = Reducer.make<SubtreeStats>(
 const intervalWithin = (within: Interval) => (node: SpanTree.SpanNode) =>
   SpanTree.SpanStatus.$match(SpanTree.status(node), {
     External: () => Option.none<Interval>(),
-    Running: ({ startTime }) => Option.some({ start: startTime, end: within.end }),
-    LastSeen: ({ startTime, lastSeenAt }) => Option.some({ start: startTime, end: lastSeenAt }),
-    Ended: ({ startTime, duration }) =>
-      Option.some({ start: startTime, end: startTime + Duration.toNanosUnsafe(duration) }),
+    Running: (running) => Option.some({ start: running.startTime, end: within.end }),
+    LastSeen: (lastSeen) => Option.some({ start: lastSeen.startTime, end: lastSeen.lastSeenAt }),
+    Ended: (ended) =>
+      Option.some({ start: ended.startTime, end: ended.startTime + Duration.toNanosUnsafe(ended.duration) }),
   })
 
-const selfTime = (span: Interval, children: ReadonlyArray<SpanTree.SpanNode>) =>
-  Number.Number(uncovered(span, Array.getSomes(Array.map(children, intervalWithin(span)))))
+const selfTime = (span: Interval, children: ReadonlyArray<SpanTree.SpanNode>) => {
+  const intervals = Array.map(children, intervalWithin(span))
+
+  return Number.Number(uncovered(span, Array.getSomes(intervals)))
+}
 
 const runningSpan: NameStats = { ...NameStatsReducer.initialValue, count: 1, running: 1 }
 
@@ -145,9 +148,9 @@ const withSpan = (merged: SubtreeStats, node: SpanTree.SpanNode, children: Reado
     External: () => merged,
     Running: () => SubtreeStatsReducer.combine(merged, new Map([[SpanTree.label(node), runningSpan]])),
     LastSeen: () => SubtreeStatsReducer.combine(merged, new Map([[SpanTree.label(node), lastSeenSpan]])),
-    Ended: ({ startTime, duration, exit }) => {
+    Ended: (ended) => {
       const name = SpanTree.label(node)
-      const nanos = Duration.toNanosUnsafe(duration)
+      const nanos = Duration.toNanosUnsafe(ended.duration)
       const length = Number.Number(nanos)
 
       const own: NameStats = {
@@ -155,12 +158,12 @@ const withSpan = (merged: SubtreeStats, node: SpanTree.SpanNode, children: Reado
         running: 0,
         lastSeen: 0,
         ended: 1,
-        failed: Exit.isFailure(exit) ? 1 : 0,
+        failed: Exit.isFailure(ended.exit) ? 1 : 0,
         histogram: DurationBuckets.single(DurationBuckets.bucketOf(length)),
         min: length,
         max: length,
         total: length,
-        self: selfTime({ start: startTime, end: startTime + nanos }, children),
+        self: selfTime({ start: ended.startTime, end: ended.startTime + nanos }, children),
       }
 
       return new Map([...merged, [name, { ...NameStatsReducer.combine(statsNamed(merged, name), own), total: length }]])

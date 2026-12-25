@@ -8,8 +8,7 @@ import * as Order from "effect/Order"
 
 import { cellWidth } from "@efftui/ui/display-text.ts"
 
-import { formatCompactNumber, formatNumber } from "./metric-view.ts"
-import type { Format, MetricRow } from "./metric-view.ts"
+import * as MetricView from "./metric-view.ts"
 
 export const clockTime = DateTime.formatLocal({
   hour: "2-digit",
@@ -143,9 +142,9 @@ export const lineWholeOr: {
   cellWidth(forms.whole) <= columns ? forms.whole : forms.compact,
 )
 
-export const inBothForms = (text: (format: Format) => string): BothForms<string> => ({
-  whole: text(formatNumber),
-  compact: text(formatCompactNumber),
+export const inBothForms = (text: (format: MetricView.Format) => string): BothForms<string> => ({
+  whole: text(MetricView.formatNumber),
+  compact: text(MetricView.formatCompactNumber),
 })
 
 const ellipsis = "…"
@@ -161,12 +160,11 @@ export const wordsWithin: {
   const words = text.split(" ")
   const counts = words.length < 2 ? [] : Array.reverse(Array.range(1, words.length - 1))
 
-  return Option.getOrElse(
-    Array.findFirst(
-      Array.map(counts, (count) => `${Array.join(Array.take(words, count), " ")} ${ellipsis}`),
-      (shortened) => cellWidth(shortened) <= cells,
-    ),
-    () => (cells >= 1 ? ellipsis : ""),
+  return Function.pipe(
+    counts,
+    Array.map((count) => `${Function.pipe(words, Array.take(count), Array.join(" "))} ${ellipsis}`),
+    Array.findFirst((shortened) => cellWidth(shortened) <= cells),
+    Option.getOrElse(() => (cells >= 1 ? ellipsis : "")),
   )
 })
 
@@ -183,4 +181,4 @@ const quotedIfNeeded = (text: string) =>
       )}"`
     : text
 
-export const tagText = (tag: MetricRow) => `${quotedIfNeeded(tag.label)}=${quotedIfNeeded(tag.value)}`
+export const tagText = (tag: MetricView.MetricRow) => `${quotedIfNeeded(tag.label)}=${quotedIfNeeded(tag.value)}`

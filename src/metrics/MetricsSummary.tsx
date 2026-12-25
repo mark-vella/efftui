@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 
 import { useCommandKeys } from "@efftui/keymap/hooks.ts"
@@ -9,7 +10,7 @@ import { SafeText } from "@efftui/ui/SafeText.tsx"
 import { useTheme } from "@efftui/ui/use-theme.ts"
 
 import type { PollingSummary } from "./facts.ts"
-import { Freshness, intervalText, lastPollText, stalledText } from "./provenance.ts"
+import * as Provenance from "./provenance.ts"
 import { fittingByPriority } from "./text.ts"
 
 type Segment = {
@@ -18,20 +19,23 @@ type Segment = {
   readonly priority: number
 }
 
-const pausedText = (resumeKeys: Option.Option<string>) =>
-  Option.match(resumeKeys, {
+const pausedText = (maybeResumeKeys: Option.Option<string>) =>
+  Option.match(maybeResumeKeys, {
     onNone: () => "Paused",
     onSome: (keys) => `Paused - press ${keys} to resume`,
   })
 
-const stateSegment = (theme: Theme, resumeKeys: Option.Option<string>) =>
-  Freshness.$match({
-    Idle: (): Segment => ({ text: "Idle - no active client", color: theme.textMuted, priority: 0 }),
-    Paused: (): Segment => ({ text: pausedText(resumeKeys), color: theme.warning, priority: 0 }),
-    Waiting: (): Segment => ({ text: "Polling - waiting for the first reply", color: theme.info, priority: 0 }),
-    Live: (): Segment => ({ text: "Polling", color: theme.success, priority: 0 }),
-    Stalled: ({ sinceLastReply }): Segment => ({
-      text: `Stalled - ${stalledText(sinceLastReply)}`,
+const stateSegment = (
+  theme: Theme,
+  maybeResumeKeys: Option.Option<string>,
+): ((freshness: Provenance.Freshness) => Segment) =>
+  Provenance.Freshness.$match({
+    Idle: () => ({ text: "Idle - no active client", color: theme.textMuted, priority: 0 }),
+    Paused: () => ({ text: pausedText(maybeResumeKeys), color: theme.warning, priority: 0 }),
+    Waiting: () => ({ text: "Polling - waiting for the first reply", color: theme.info, priority: 0 }),
+    Live: () => ({ text: "Polling", color: theme.success, priority: 0 }),
+    Stalled: (stalled) => ({
+      text: `Stalled - ${Provenance.stalledText(stalled.sinceLastReply)}`,
       color: theme.warning,
       priority: 0,
     }),
@@ -47,18 +51,18 @@ export const MetricsSummary = ({
   readonly columns: number
 }) => {
   const theme = useTheme()
-  const resumeKeys = useCommandKeys(CommandMap.metrics_resume)
+  const maybeResumeKeys = useCommandKeys(CommandMap.metrics_resume)
 
   const segments: ReadonlyArray<Segment> = [
-    stateSegment(theme, resumeKeys)(summary.freshness),
+    Function.pipe(summary.freshness, stateSegment(theme, maybeResumeKeys)),
     ...summary.client.pipe(
       Option.map((name) => ({ text: name, color: theme.text, priority: 4 })),
       Option.toArray,
     ),
     { text: `${summary.series} series`, color: theme.textMuted, priority: 3 },
-    { text: intervalText(summary.interval), color: theme.textMuted, priority: 2 },
+    { text: Provenance.intervalText(summary.interval), color: theme.textMuted, priority: 2 },
     ...summary.lastPoll.pipe(
-      lastPollText,
+      Provenance.lastPollText,
       Array.map((text) => ({ text, color: theme.textMuted, priority: 1 })),
     ),
   ]
