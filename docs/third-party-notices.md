@@ -106,10 +106,9 @@ checked again with Bun 1.5.0 by `bun test src/release/notices`. The darwin-arm64
 | @opentui/core-darwin-arm64                                 | 0.9.19  | MIT     | darwin-arm64 | inferred; `libopentui.dylib`                            |
 | web-tree-sitter                                            | 0.25.10 | MIT     | all          | only `tree-sitter.wasm`, plus its JS inlined in OpenTUI |
 
-The installed-but-unshipped packages (React, XState, their bindings, TypeScript, oxlint, oxfmt, @effect/tsgo,
-simple-git, @types/\*, bun-types, debug, ms, ws, shell-quote, tinypool, csstype, undici-types, and the root copies
-of diff, string-width, strip-ansi, ansi-regex, emoji-regex, get-east-asian-width and bun-ffi-structs) are not
-metafile inputs and are not listed.
+The installed-but-unshipped packages (TypeScript, oxlint, oxfmt, @effect/tsgo, simple-git, @types/\*, bun-types,
+debug, ms, ws, tinypool, undici-types, and the root copies of diff, string-width, strip-ansi, ansi-regex, emoji-regex,
+get-east-asian-width and bun-ffi-structs) are not metafile inputs and are not listed.
 
 Each native package is chosen by `@opentui/core`'s `resolveNativeLibraryPath`, which imports the package for the
 running platform: `@opentui/core-<os>-<arch>`, or `@opentui/core-linux-<arch>-musl` when `OPENTUI_LIBC` is `musl`.

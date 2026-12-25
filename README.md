@@ -150,8 +150,8 @@ and the one you keep is the one the next run starts in. [Themes](https://github.
 ## Built with
 
 - [Effect](https://effect.website) v4 — services, schemas, streams and concurrency.
-- [XState](https://stately.ai/docs) 6 with `@xstate/effect` — one machine per screen, pane and flow.
-- [React](https://react.dev) 19 on [OpenTUI](https://github.com/anomalyco/opentui) — the renderer, components and keymap.
+- Effect UI (`effect/ui` and `@effect/ui-opentui`) — one component per screen, pane and dialog.
+- [OpenTUI](https://github.com/anomalyco/opentui) — the terminal renderer, layout and keymap.
 
 ## Acknowledgements
 
