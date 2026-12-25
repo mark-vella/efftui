@@ -60,15 +60,15 @@ export type Adaptation = Omit<Notice, "texts"> & {
   readonly files: Array.NonEmptyReadonlyArray<string>
 }
 
-const MetafileInput = Schema.Struct({ format: Schema.String.pipe(Schema.optional) })
+const decodeMetafile = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      inputs: Schema.Record(Schema.String, Schema.Struct({ format: Schema.String.pipe(Schema.optional) })),
+    }),
+  ),
+)
 
-const Metafile = Schema.fromJsonString(Schema.Struct({ inputs: Schema.Record(Schema.String, MetafileInput) }))
-
-const decodeMetafile = Schema.decodeEffect(Metafile)
-
-const InstalledManifest = Schema.fromJsonString(Schema.Struct({ version: Schema.String }))
-
-const decodeInstalledManifest = Schema.decodeEffect(InstalledManifest)
+const decodeInstalledManifest = Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({ version: Schema.String })))
 
 const nodeModules = "node_modules/"
 

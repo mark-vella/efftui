@@ -16,13 +16,13 @@ import { BunHttpServer } from "@effect/platform-bun"
 
 import { packedManifest } from "./npm.ts"
 
-const Manifest = Schema.fromJsonString(
-  Schema.StructWithRest(Schema.Struct({ name: Schema.String, version: Schema.String }), [
-    Schema.Record(Schema.String, Schema.Json),
-  ]),
+const decodeManifest = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.StructWithRest(Schema.Struct({ name: Schema.String, version: Schema.String }), [
+      Schema.Record(Schema.String, Schema.Json),
+    ]),
+  ),
 )
-
-const decodeManifest = Schema.decodeEffect(Manifest)
 
 const notFound = HttpServerResponse.jsonUnsafe({ error: "Not found" }, { status: 404 })
 
