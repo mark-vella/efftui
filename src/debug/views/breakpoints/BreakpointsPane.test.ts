@@ -26,6 +26,7 @@ import {
   checkoutUrl,
   debugOver as debugOverThrough,
   debugLayers,
+  heldByAgent,
 } from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
@@ -325,3 +326,34 @@ for (const { where, through } of debugLayers) {
     })
   })
 }
+
+it.effect("two toggles in one read ask an agent that holds the debugger once", () =>
+  Effect.gen(function* () {
+    const asked = yield* Ref.make(0)
+
+    const counted = Layer.effect(
+      DebugControl,
+      DebugControl.use((control) =>
+        Effect.succeed({
+          ...control,
+          setPauseOnDefects: (request: Parameters<typeof control.setPauseOnDefects>[0]) =>
+            Ref.update(asked, (count) => count + 1).pipe(Effect.andThen(control.setPauseOnDefects(request))),
+        }),
+      ),
+    ).pipe(Layer.provideMerge(heldByAgent(checkoutSession)))
+
+    const refused = yield* Effect.gen(function* () {
+      const pane = yield* mountPane
+
+      yield* reach(pane, (model) => model.stage === "captured")
+      yield* press("debug.pause-on-defects", "debug.pause-on-defects")
+
+      return yield* reach(pane, (model) => Option.isSome(model.problem))
+    }).pipe(Effect.provide(counted))
+
+    const count = yield* Ref.get(asked)
+
+    expect(count).toBe(1)
+    expect(refused.stage).toBe("captured")
+  }),
+)
