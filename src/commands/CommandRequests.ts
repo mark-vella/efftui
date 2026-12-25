@@ -26,8 +26,8 @@ export const CommandRequest = Schema.TaggedUnion({
 /**
  * Carries commands to the notice line, oldest first, and a command made while another runs waits its turn. Copy,
  * reveal and export arrive in the order of their keys, also when one read brings several, and a copy or a reveal after
- * the cursor moves before it. SaveTheme comes from the theme machine, so it can arrive after a command whose key came
- * later. `next` waits for the oldest one.
+ * the cursor moves before it. SaveTheme comes from the theme picker's own queue, so its order against the commands of a
+ * pane is not fixed. `next` waits for the oldest one.
  */
 export class CommandRequests extends Context.Service<
   CommandRequests,

@@ -152,7 +152,7 @@ const detachedStatus = (
   agentControlSetBy: maybeAgentControlSetBy,
 })
 
-describe("the debugger over HTTP against a node debuggee, with no debug view machine running", () => {
+describe("the debugger over HTTP against a node debuggee, with no debug view running", () => {
   it.live(
     "an agent's interrupt while the TUI holds the lease answers 409 LeaseHeld with the TUI and when it was last seen, and the debuggee stays paused",
     () =>
