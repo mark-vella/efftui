@@ -24,21 +24,21 @@ import { HeatmapPane } from "@efftui/tracer/views/heatmap/HeatmapPane.ts"
 import { OperationsPane } from "@efftui/tracer/views/operations/OperationsPane.ts"
 import { TracerEvents, TracerPane } from "@efftui/tracer/views/tree/TracerPane.ts"
 import { WaterfallEvents, WaterfallPane } from "@efftui/tracer/views/waterfall/WaterfallPane.ts"
+import { HelpPanel } from "@efftui/ui/HelpPanel.ts"
 import { StatusLine } from "@efftui/ui/StatusLine.ts"
 import { crashedLine, crashedPane } from "@efftui/ui/crashed-pane.ts"
 import { headerRows } from "@efftui/ui/layout-budget.ts"
 import { reconnectBanner } from "@efftui/ui/reconnect-banner.ts"
 import * as Shared from "@efftui/ui/shared.ts"
 import { safeText } from "@efftui/ui/text.ts"
+import { whichKeyPanel } from "@efftui/ui/which-key.ts"
 import { BoxRenderable, CliRenderEvents } from "@opentui/core"
 import type { CliRenderer } from "@opentui/core"
 
 import { Header } from "./Header.ts"
 import { SessionLink } from "./atoms.ts"
 import type { AppServices } from "./runtime.ts"
-import { Pane } from "./state.ts"
-import { SurfaceId } from "./surfaces.ts"
-import { CurrentViews } from "./views.ts"
+import { AppState, topMode } from "./state.ts"
 
 /*
  * The app from the header to the status line, as one Effect UI root. Shell.tsx puts it on the screen and
@@ -46,21 +46,14 @@ import { CurrentViews } from "./views.ts"
  * Shell.tsx.
  */
 
-const PanesProps = Schema.Struct({
-  surface: SurfaceId,
-  views: CurrentViews,
-  focus: Pane,
-  problem: Schema.Option(Schema.String),
-})
-
-type Shown = Pick<typeof PanesProps.Type, "surface" | "views" | "focus">
+const PanesProps = Schema.Struct({ at: AppState, problem: Schema.Option(Schema.String) })
 
 /** The component that draws the current view. */
-const shownPane = (shown: Pick<Shown, "surface" | "views">) =>
-  Match.value(shown.surface).pipe(
+const shownPane = ({ surface, views }: AppState) =>
+  Match.value(surface).pipe(
     Match.when("clients", () => "clients" as const),
     Match.when("metrics", () => "metrics" as const),
-    Match.when("tracer", () => shown.views.tracer),
+    Match.when("tracer", () => views.tracer),
     Match.whenOr("context", "span-stack", "fibers", "breakpoints", () => "debug" as const),
     Match.exhaustive,
   )
@@ -86,12 +79,12 @@ const Panes = OpenTui.component({
   props: PanesProps,
   model: PanesModel,
   message: PanesMessage,
-  reads: { theme: Shared.Palette, link: SessionLink },
+  reads: { theme: Shared.Palette, link: SessionLink, whichKey: Shared.WhichKey },
   // Bound children, so a pane keeps its state and its subscriptions while another view shows.
   children: (panes) => {
-    const { surface, views, focus } = panes.props
+    const { surface, views, focus } = panes.props.at
     const { server, clients, session, claims, treeSpan, waterfallTrace } = panes.model
-    const shown = shownPane(panes.props)
+    const shown = shownPane(panes.props.at)
 
     return {
       header: Component.child(Header, { props: { surface, views, server, clients } }),
@@ -118,6 +111,7 @@ const Panes = OpenTui.component({
       flame: Component.child(FlamePane, { props: { focus, active: shown === "flame", waterfallTrace } }),
       notice: Component.child(NoticeLine),
       status: Component.child(StatusLine, { props: { session, claims } }),
+      help: Component.child(HelpPanel),
     }
   },
 }).make({
@@ -138,7 +132,7 @@ const Panes = OpenTui.component({
       ChangedSession: (change) => $.evolve({ session: change.view, claims: change.claims }),
     }),
   view: (h) => {
-    const { theme, link } = h.reads
+    const { theme, link, whichKey } = h.reads
     const pane = (crash: AsyncResult.Failure<never, unknown>) => crashedPane({ h, theme, crash })
 
     const line = (rows: number) => (crash: AsyncResult.Failure<never, unknown>) =>
@@ -148,7 +142,9 @@ const Panes = OpenTui.component({
       .style({ width: "100%", height: "100%", flexDirection: "column", backgroundColor: theme.background })
       .children(
         h.children.header({ fallback: line(headerRows) }),
-        h.box.style({ flexGrow: 1, flexDirection: "row" }).children(h.children[shownPane(h.props)]({ fallback: pane })),
+        h.box
+          .style({ flexGrow: 1, flexDirection: "row" })
+          .children(h.children[shownPane(h.props.at)]({ fallback: pane })),
         h.children.notice({ fallback: line(1) }),
         Option.match(h.props.problem, {
           onNone: () => null,
@@ -159,6 +155,12 @@ const Panes = OpenTui.component({
         }),
         h.children.status({ fallback: line(1) }),
         reconnectBanner({ h, theme, link }),
+        Match.value(topMode(h.props.at)).pipe(
+          Match.whenOr("base", "attach", "themes", () => null),
+          Match.when("help", () => h.children.help({ fallback: pane })),
+          Match.exhaustive,
+        ),
+        Option.match(whichKey, { onNone: () => null, onSome: (menu) => whichKeyPanel({ h, theme, menu }) }),
       )
   },
 })
@@ -168,13 +170,13 @@ export const mountPanes = Effect.fn("mountPanes")(function* (options: {
   readonly renderer: CliRenderer
   readonly registry: AtomRegistry.AtomRegistry
   readonly services: Context.Context<AppServices>
-  readonly shown: Shown
+  readonly shown: AppState
   readonly problem: Option.Option<string>
 }) {
   const { renderer, registry, problem } = options
   const container = new BoxRenderable(renderer.root.ctx, { id: "panes", width: "100%", height: "100%" })
   const resize = () => registry.set(Shared.terminalSizeAtom, { columns: renderer.width, rows: renderer.height })
-  const propsOf = ({ surface, views, focus }: Shown) => ({ surface, views, focus, problem })
+  const propsOf = (at: AppState) => ({ at, problem })
 
   resize()
   yield* Effect.acquireRelease(
@@ -194,7 +196,7 @@ export const mountPanes = Effect.fn("mountPanes")(function* (options: {
     attach: (slot: BoxRenderable | null) => {
       slot?.add(container)
     },
-    show: (shown: Shown) => root.setProps(propsOf(shown)),
+    show: (shown: AppState) => root.setProps(propsOf(shown)),
     publish: Context.get(host, KeyCommands).publish,
   }
 })

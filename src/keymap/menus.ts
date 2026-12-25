@@ -1,14 +1,16 @@
 import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
 import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as String from "effect/String"
+import * as Atom from "effect/reactivity/Atom"
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
 
 import type { KeyEvent, Renderable } from "@opentui/core"
 import { stringifyKeyStroke } from "@opentui/keymap"
 import type { ActiveKey, CommandEntry, Keymap, KeyStringifyInput } from "@opentui/keymap"
 import { formatCommandBindings, formatKeySequence } from "@opentui/keymap/extras"
-import { useActiveKeys, useKeymap, usePendingSequence } from "@opentui/keymap/react"
 
 import { keyFormat } from "./command-keys.ts"
 import * as Keybind from "./keybind.ts"
@@ -22,6 +24,7 @@ export type MenuEntry = {
   readonly opensMenu: boolean
 }
 
+/** The keys that continue an unfinished sequence. */
 export type WhichKeyMenu = {
   readonly pendingKeys: string
   readonly entries: ReadonlyArray<MenuEntry>
@@ -35,8 +38,6 @@ export type HelpSection = {
 const CommandText = Schema.Struct({ title: Schema.String, category: Keybind.Category })
 
 const decodeCommandText = Schema.decodeUnknownOption(CommandText)
-
-const withMetadata = { includeMetadata: true } as const
 
 const strokesOf = (parts: ReadonlyArray<KeyStringifyInput>) => Array.map(parts, (part) => stringifyKeyStroke(part))
 
@@ -65,18 +66,25 @@ const menuEntry = (keymap: AppKeymap, pending: ReadonlyArray<KeyStringifyInput>,
   }
 }
 
-export const useWhichKeyMenu = (): Option.Option<WhichKeyMenu> => {
-  const keymap = useKeymap()
-  const pending = usePendingSequence()
-  const activeKeys = useActiveKeys(withMetadata)
-
-  return Option.liftPredicate(pending, Array.isReadonlyArrayNonEmpty).pipe(
-    Option.map((sequence) => ({
-      pendingKeys: formatKeySequence(sequence, keyFormat),
-      entries: Array.map(activeKeys, (key) => menuEntry(keymap, sequence, key)),
+const whichKeyMenu = (keymap: AppKeymap): Option.Option<WhichKeyMenu> =>
+  Option.liftPredicate(keymap.getPendingSequence(), Array.isReadonlyArrayNonEmpty).pipe(
+    Option.map((pending) => ({
+      pendingKeys: formatKeySequence(pending, keyFormat),
+      entries: Array.map(keymap.getActiveKeys({ includeMetadata: true }), (key) => menuEntry(keymap, pending, key)),
     })),
   )
-}
+
+const noMenu: Option.Option<WhichKeyMenu> = Option.none()
+
+export const whichKeyAtom = Atom.make(noMenu).pipe(Atom.keepAlive)
+
+/** Keeps `whichKeyAtom` equal to the keymap's unfinished sequence for as long as the current scope is open. */
+export const syncWhichKey = Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry, keymap: AppKeymap) {
+  yield* Effect.acquireRelease(
+    Effect.sync(() => keymap.on("state", () => registry.set(whichKeyAtom, whichKeyMenu(keymap)))),
+    (stop) => Effect.sync(stop),
+  )
+})
 
 const leaderRow = (entries: ReadonlyArray<CommandEntry<Renderable, KeyEvent>>) =>
   Array.findFirst(entries, (entry) =>
@@ -93,8 +101,8 @@ const leaderRow = (entries: ReadonlyArray<CommandEntry<Renderable, KeyEvent>>) =
     })),
   )
 
-export const useHelpSections = (): ReadonlyArray<HelpSection> => {
-  const keymap = useKeymap()
+/** Every command that has a key, with its keys, grouped by category. */
+export const helpSections = (keymap: AppKeymap): ReadonlyArray<HelpSection> => {
   const entries = keymap.getCommandEntries({ visibility: "registered", namespace: Keybind.COMMAND_NAMESPACE })
 
   const commandRows = Function.pipe(
@@ -121,3 +129,7 @@ export const useHelpSections = (): ReadonlyArray<HelpSection> => {
 
   return Array.filter(sections, (section) => Array.isReadonlyArrayNonEmpty(section.rows))
 }
+
+const noSections: ReadonlyArray<HelpSection> = []
+
+export const helpSectionsAtom = Atom.make(noSections).pipe(Atom.keepAlive)

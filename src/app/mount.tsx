@@ -5,17 +5,16 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import type * as Scope from "effect/Scope"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
-import { createRef } from "react"
 
 import { RegistryContext, scheduleTask } from "@effect/atom-react"
 import { commandKeys, commandKeysAtom } from "@efftui/keymap/command-keys.ts"
 import { resolveKeybinds } from "@efftui/keymap/keybind.ts"
+import { helpSections, helpSectionsAtom, syncWhichKey } from "@efftui/keymap/menus.ts"
 import { registerAppKeymap } from "@efftui/keymap/register.ts"
 import { syncStatusKeys } from "@efftui/keymap/status-keys.ts"
 import { omarchyAtom, themes } from "@efftui/theme/atoms.ts"
-import type { CliRenderer, ScrollBoxRenderable } from "@opentui/core"
+import type { CliRenderer } from "@opentui/core"
 import { createDefaultOpenTuiKeymap } from "@opentui/keymap/opentui"
-import { KeymapProvider } from "@opentui/keymap/react"
 import { createRoot } from "@opentui/react"
 import { waitFor } from "@xstate/effect"
 
@@ -53,7 +52,6 @@ const mountOn = Effect.fn("mountApp")(function* (
   const config = yield* AtomRegistry.getResult(registry, appConfigAtom)
   const keybinds = resolveKeybinds(config.settings.keybinds)
   const keymap = createDefaultOpenTuiKeymap(renderer)
-  const helpScroll = createRef<ScrollBoxRenderable>()
 
   const panes = yield* mountPanes({
     renderer,
@@ -64,12 +62,14 @@ const mountOn = Effect.fn("mountApp")(function* (
   })
 
   yield* Effect.acquireRelease(
-    Effect.sync(() => registerAppKeymap({ keymap, keybinds, registry, appActor: actor, helpScroll, panes })),
+    Effect.sync(() => registerAppKeymap({ keymap, keybinds, registry, appActor: actor, panes })),
     (unregister) => Effect.sync(unregister),
   )
 
   registry.set(commandKeysAtom, commandKeys(keymap))
+  registry.set(helpSectionsAtom, helpSections(keymap))
   yield* syncStatusKeys(registry, keymap)
+  yield* syncWhichKey(registry, keymap)
 
   yield* Effect.acquireRelease(
     Effect.sync(() => {
@@ -77,9 +77,7 @@ const mountOn = Effect.fn("mountApp")(function* (
 
       root.render(
         <RegistryContext.Provider value={registry}>
-          <KeymapProvider keymap={keymap}>
-            <Shell helpScroll={helpScroll} panes={panes} />
-          </KeymapProvider>
+          <Shell panes={panes} />
         </RegistryContext.Provider>,
       )
 

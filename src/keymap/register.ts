@@ -2,7 +2,6 @@ import * as Array from "effect/Array"
 import * as MutableRef from "effect/MutableRef"
 import * as Record from "effect/Record"
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
-import type { RefObject } from "react"
 import { transition } from "xstate"
 import type { SnapshotFrom } from "xstate"
 
@@ -16,7 +15,7 @@ import { switchesViews } from "@efftui/app/views.ts"
 import type { ViewId } from "@efftui/app/views.ts"
 import { themeEntriesAtom, themes } from "@efftui/theme/atoms.ts"
 import type { ThemeEvent } from "@efftui/theme/machine.ts"
-import type { KeyEvent, Renderable, ScrollBoxRenderable, ScrollUnit } from "@opentui/core"
+import type { KeyEvent, Renderable } from "@opentui/core"
 import type { CommandContext, Keymap } from "@opentui/keymap"
 import {
   registerBackspacePopsPendingSequence,
@@ -41,8 +40,6 @@ const dataKeys = {
   view: "efftui.view",
   switchesViews: "efftui.switches-views",
 } as const
-
-export type HelpScroll = RefObject<ScrollBoxRenderable | null>
 
 const layerConditions = {
   global: {},
@@ -94,27 +91,21 @@ const appEventSender = (keymap: AppKeymap, panes: MountedPanes, actor: AppActor)
   }
 }
 
-const commandRuns = (
-  registry: AtomRegistry.AtomRegistry,
-  sendApp: (event: AppEvent) => void,
-  panes: MountedPanes,
-  helpScroll: HelpScroll,
-) => {
+const commandRuns = (registry: AtomRegistry.AtomRegistry, sendApp: (event: AppEvent) => void, panes: MountedPanes) => {
   const send = (event: AppEvent) => () => sendApp(event)
   const publish = (command: CommandId) => () => panes.publish(command)
   const sendTheme = (event: ThemeEvent) => () => registry.set(themes.send, event)
   const goTo = (surface: SurfaceId) => send({ type: "SURFACE.SELECT", surface })
-  const scrollHelp = (delta: number, unit: ScrollUnit) => () => helpScroll.current?.scrollBy(delta, unit)
 
   return {
     "app.quit": send({ type: "QUIT" }),
     "app.exit": send({ type: "QUIT" }),
-    "help.scroll-down": scrollHelp(1 / 5, "viewport"),
-    "help.scroll-up": scrollHelp(-1 / 5, "viewport"),
-    "help.page-down": scrollHelp(1 / 2, "viewport"),
-    "help.page-up": scrollHelp(-1 / 2, "viewport"),
-    "help.top": scrollHelp(-1, "content"),
-    "help.bottom": scrollHelp(1, "content"),
+    "help.scroll-down": publish("help.scroll-down"),
+    "help.scroll-up": publish("help.scroll-up"),
+    "help.page-down": publish("help.page-down"),
+    "help.page-up": publish("help.page-up"),
+    "help.top": publish("help.top"),
+    "help.bottom": publish("help.bottom"),
     "help.toggle": send({ type: "HELP.TOGGLE" }),
     "mode.pop": send({ type: "MODE.POP" }),
     "pane.next": send({ type: "PANE.NEXT" }),
@@ -247,17 +238,15 @@ export const registerAppKeymap = ({
   keybinds,
   registry,
   appActor,
-  helpScroll,
   panes,
 }: {
   readonly keymap: AppKeymap
   readonly keybinds: Keybinds
   readonly registry: AtomRegistry.AtomRegistry
   readonly appActor: AppActor
-  readonly helpScroll: HelpScroll
   readonly panes: MountedPanes
 }) => {
-  const runs = commandRuns(registry, appEventSender(keymap, panes, appActor), panes, helpScroll)
+  const runs = commandRuns(registry, appEventSender(keymap, panes, appActor), panes)
 
   const disposers = [
     keymap.registerLayerFields({

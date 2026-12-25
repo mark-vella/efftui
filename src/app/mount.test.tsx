@@ -814,6 +814,20 @@ describe("help panel", () => {
     expect(await settledFrame(setup)).toContain("│ General ")
   })
 
+  test("help scrolled to its end and closed opens on its first row again", async () => {
+    const { setup } = await startApp()
+
+    await press(setup, "?")
+    await press(setup, "END")
+
+    const atTheEnd = (await settledFrame(setup)).includes("│ General")
+
+    await pressEscape(setup)
+    await press(setup, "?")
+
+    expect([atTheEnd, (await settledFrame(setup)).includes("│ General")]).toEqual([false, true])
+  })
+
   test("on a tall terminal the help panel is as tall as its rows and centred", async () => {
     const { setup } = await startApp(140, 135)
 
