@@ -4,20 +4,14 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 
-import {
-  AttachmentGeneration,
-  DebugAuthority,
-  DebuggerState,
-  PauseGeneration,
-} from "@efftui/debugger/DebugAuthority.ts"
-import type { Captured, DebuggerStatus } from "@efftui/debugger/DebugAuthority.ts"
+import * as DebugAuthority from "@efftui/debugger/DebugAuthority.ts"
 
 import { asDebugProblem } from "./problem.ts"
 import type { DebugFailure } from "./problem.ts"
 
 export const DebuggeePause = Schema.Struct({
-  attachmentGeneration: AttachmentGeneration,
-  pauseGeneration: PauseGeneration,
+  attachmentGeneration: DebugAuthority.AttachmentGeneration,
+  pauseGeneration: DebugAuthority.PauseGeneration,
 })
 
 export type DebuggeePause = typeof DebuggeePause.Type
@@ -27,14 +21,14 @@ export type Debuggee = typeof Debuggee.Type
 /** What the panels need to know of the program: whether it is attached, and which pause it is in. */
 export const Debuggee = Schema.TaggedUnion({
   Detached: {},
-  Running: { attachmentGeneration: AttachmentGeneration },
+  Running: { attachmentGeneration: DebugAuthority.AttachmentGeneration },
   Paused: { pause: DebuggeePause },
 })
 
-const debuggeeOf = (status: DebuggerStatus) => {
+const debuggeeOf = (status: DebugAuthority.DebuggerStatus) => {
   const { attachmentGeneration, pauseGeneration } = status
 
-  return DebuggerState.match(status.state, {
+  return DebugAuthority.DebuggerState.match(status.state, {
     Detached: (): Debuggee => Debuggee.cases.Detached.make({}),
     Attaching: () => Debuggee.cases.Detached.make({}),
     Running: () => Debuggee.cases.Running.make({ attachmentGeneration }),
@@ -42,15 +36,15 @@ const debuggeeOf = (status: DebuggerStatus) => {
   })
 }
 
-const debuggeeKey = ({ state, attachmentGeneration, pauseGeneration }: DebuggerStatus) =>
-  DebuggerState.match(state, {
+const debuggeeKey = ({ state, attachmentGeneration, pauseGeneration }: DebugAuthority.DebuggerStatus) =>
+  DebugAuthority.DebuggerState.match(state, {
     Detached: () => "detached",
     Attaching: () => "detached",
     Running: () => `running ${attachmentGeneration}`,
     Paused: () => `paused ${pauseGeneration}`,
   })
 
-const statusChanges = DebugAuthority.pipe(
+const statusChanges = DebugAuthority.DebugAuthority.pipe(
   Effect.map((authority) => Stream.map(authority.changes, (update) => update.status)),
   Stream.unwrap,
 )
@@ -61,8 +55,8 @@ export const debuggees = statusChanges.pipe(
   Stream.map(debuggeeOf),
 )
 
-const pauseOnDefectsOf = ({ state }: DebuggerStatus) =>
-  DebuggerState.match(state, {
+const pauseOnDefectsOf = ({ state }: DebugAuthority.DebuggerStatus) =>
+  DebugAuthority.DebuggerState.match(state, {
     Detached: () => Option.none<boolean>(),
     Attaching: () => Option.none<boolean>(),
     Running: ({ pauseOnDefects }) => Option.some(pauseOnDefects),
@@ -76,9 +70,9 @@ export const pauseOnDefectsSettings = statusChanges.pipe(
 )
 
 export const capturedRead = <A, E extends DebugFailure>(
-  read: (authority: DebugAuthority["Service"]) => Effect.Effect<Captured<A>, E>,
+  read: (authority: DebugAuthority.DebugAuthority["Service"]) => Effect.Effect<DebugAuthority.Captured<A>, E>,
 ) =>
-  DebugAuthority.pipe(
+  DebugAuthority.DebugAuthority.pipe(
     Effect.flatMap(read),
     Effect.map(({ attachmentGeneration, pauseGeneration, value }) => ({
       pause: { attachmentGeneration, pauseGeneration },

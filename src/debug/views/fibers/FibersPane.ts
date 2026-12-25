@@ -14,18 +14,18 @@ import { CommandRequest } from "@efftui/commands/CommandRequests.ts"
 import { RequestCommand, requestCommandLayer } from "@efftui/commands/RequestCommand.ts"
 import { DebugSession, DebugSessionMessage } from "@efftui/debug/DebugSession.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
-import { debugPane, DebugPaneProps, debugPaneReads } from "@efftui/debug/debug-pane.ts"
+import * as DebugPane from "@efftui/debug/debug-pane.ts"
 import { Debuggee, DebuggeePause } from "@efftui/debug/debuggee.ts"
 import * as PanelEffects from "@efftui/debug/panel-effects.ts"
 import * as Panel from "@efftui/debug/panel.ts"
 import { CurrentFiber, currentFiberIn } from "@efftui/debug/pause.ts"
-import { asDebugProblem, orProblem, Problem } from "@efftui/debug/problem.ts"
+import * as Problems from "@efftui/debug/problem.ts"
 import * as DebugTree from "@efftui/debug/tree.ts"
 import { FiberId } from "@efftui/debugger/EffectDebugger.ts"
 import { onCommands } from "@efftui/keymap/KeyCommands.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 
-import { fibersDetails, fibersPane, fibersText } from "./pane.ts"
+import * as Pane from "./pane.ts"
 import * as State from "./state.ts"
 
 type Message = typeof FibersMessage.Type
@@ -35,7 +35,7 @@ export const FibersMessage = UiSchema.TaggedEnum({
   CapturedFibers: { pause: DebuggeePause, nodes: Schema.Array(DebugTree.TreeNode) },
   PressedInterrupt: {},
   CompletedInterruptFiber: {},
-  FailedInterruptFiber: { problem: Problem },
+  FailedInterruptFiber: { problem: Problems.Problem },
 })
 
 /** Reads the fibers the debugger tracks. */
@@ -65,9 +65,9 @@ const interruptFiberLayer = InterruptFiber.toLayer(
 
     return (args) =>
       control.interrupt({ ...args.pause, fiberId: args.id }).pipe(
-        asDebugProblem,
+        Problems.asDebugProblem,
         Effect.as(FibersMessage.CompletedInterruptFiber()),
-        orProblem((failure) => FibersMessage.FailedInterruptFiber({ problem: failure.problem })),
+        Problems.orProblem((failure) => FibersMessage.FailedInterruptFiber({ problem: failure.problem })),
         Effect.provideContext(services),
       )
   }),
@@ -83,10 +83,10 @@ const currentFiber = (model: Panel.PanelModel) =>
 
 export const FibersPane = OpenTui.component({
   name: "FibersPane",
-  props: DebugPaneProps,
+  props: DebugPane.DebugPaneProps,
   model: Panel.PanelModel,
   message: FibersMessage,
-  reads: debugPaneReads,
+  reads: DebugPane.debugPaneReads,
 })
   .make({
     init: () => Panel.startingPanel,
@@ -101,7 +101,7 @@ export const FibersPane = OpenTui.component({
     update: ($, message) => {
       const { model } = $
       const context = { ...model, facts: $.reads.session.facts }
-      const shown = { context, value: model.stage, detailsOf: fibersDetails }
+      const shown = { context, value: model.stage, detailsOf: Pane.fibersDetails }
 
       const maybeRow = Panel.selectedRow({ tree: model.tree, locate: State.locateFiber })
 
@@ -114,7 +114,7 @@ export const FibersPane = OpenTui.component({
           Command.interrupt(InterruptFiber),
         )
 
-      const captureAgain = (maybeProblem: Option.Option<Problem>) =>
+      const captureAgain = (maybeProblem: Option.Option<Problems.Problem>) =>
         $.evolve({ problem: maybeProblem, stage: "capturing" }).run(CaptureFibers.make())
 
       const next = FibersMessage.match(message, {
@@ -176,13 +176,13 @@ export const FibersPane = OpenTui.component({
     view: (h, model) => {
       const { facts } = h.reads.session
       const { title } = surfaces.fibers
-      const pane = fibersPane({ context: { ...model, facts }, value: model.stage })
+      const pane = Pane.fibersPane({ context: { ...model, facts }, value: model.stage })
 
-      return debugPane({
+      return DebugPane.debugPane({
         h,
         reads: h.reads,
         title: pane.phase === "captured" ? `${title} · ${model.tree.roots.length} tracked` : title,
-        text: fibersText,
+        text: Pane.fibersText,
         focus: h.props.focus,
         pane,
         note: Option.none(),

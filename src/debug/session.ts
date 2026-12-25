@@ -9,7 +9,7 @@ import { Dialect } from "@efftui/debugger/InspectorClient.ts"
 import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 
-import { plainProblem, Problem, problemText, Remedy } from "./problem.ts"
+import * as Problems from "./problem.ts"
 
 export type Pause = typeof Pause.Type
 
@@ -27,11 +27,11 @@ const detachedStatus: Authority.DebuggerStatus = {
 }
 
 const debuggeeExited = {
-  problem: Option.some(plainProblem("the debuggee disconnected")),
+  problem: Option.some(Problems.plainProblem("the debuggee disconnected")),
   remedy: "StartDebuggee" as const,
 }
 
-const solved = { problem: Option.none<Problem>() }
+const solved = { problem: Option.none<Problems.Problem>() }
 
 const unended = { agentEnded: Option.none<string>() }
 
@@ -81,10 +81,10 @@ export const SessionView = Schema.TaggedUnion({
   Attached: {
     dialect: Schema.Option(Dialect),
     pause: Schema.Option(Pause),
-    problem: Schema.Option(Problem),
+    problem: Schema.Option(Problems.Problem),
   },
   Detaching: {},
-  Failed: { problem: Schema.Option(Schema.String), remedy: Remedy },
+  Failed: { problem: Schema.Option(Schema.String), remedy: Problems.Remedy },
 })
 
 export type SessionView = typeof SessionView.Type
@@ -107,8 +107,8 @@ export const SessionState = Schema.Struct({
   phase: SessionPhase,
   url: Schema.String,
   status: Authority.DebuggerStatus,
-  problem: Problem.pipe(Schema.Option),
-  remedy: Remedy,
+  problem: Problems.Problem.pipe(Schema.Option),
+  remedy: Problems.Remedy,
   agentEnded: Schema.String.pipe(Schema.Option),
   ownLease: LeaseReceipt.pipe(Schema.Option),
   ownAgentControl: AgentControlReceipt.pipe(Schema.Option),
@@ -130,7 +130,8 @@ const authorityView = (session: SessionState): SessionView =>
     Detached: () =>
       Option.match(session.problem, {
         onNone: (): SessionView => SessionView.cases.Detached.make({ agentEnded: session.agentEnded }),
-        onSome: () => SessionView.cases.Failed.make({ problem: problemText(session.problem), remedy: session.remedy }),
+        onSome: () =>
+          SessionView.cases.Failed.make({ problem: Problems.problemText(session.problem), remedy: session.remedy }),
       }),
     Attaching: (attaching) => SessionView.cases.Attaching.make({ url: attaching.url }),
     Running: (running) =>

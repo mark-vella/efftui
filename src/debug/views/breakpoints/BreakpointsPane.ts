@@ -16,28 +16,28 @@ import { CommandRequest } from "@efftui/commands/CommandRequests.ts"
 import { RequestCommand, requestCommandLayer } from "@efftui/commands/RequestCommand.ts"
 import { DebugSession, DebugSessionMessage } from "@efftui/debug/DebugSession.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
-import { debugPane, DebugPaneProps, debugPaneReads } from "@efftui/debug/debug-pane.ts"
-import { Debuggee, DebuggeePause, pauseOnDefectsSettings } from "@efftui/debug/debuggee.ts"
+import * as DebugPane from "@efftui/debug/debug-pane.ts"
+import * as Debuggees from "@efftui/debug/debuggee.ts"
 import * as PanelEffects from "@efftui/debug/panel-effects.ts"
 import * as Panel from "@efftui/debug/panel.ts"
-import { asDebugProblem, orProblem, Problem } from "@efftui/debug/problem.ts"
+import * as Problems from "@efftui/debug/problem.ts"
 import * as DebugTree from "@efftui/debug/tree.ts"
 import { AttachmentGeneration } from "@efftui/debugger/DebugAuthority.ts"
 import { onCommands, readEnd } from "@efftui/keymap/KeyCommands.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 
-import { breakpointsDetails, breakpointsPane, breakpointsText } from "./pane.ts"
+import * as Pane from "./pane.ts"
 import * as State from "./state.ts"
 
 type Message = typeof BreakpointsMessage.Type
 
 export const BreakpointsMessage = UiSchema.TaggedEnum({
   ...Panel.panelMessages,
-  CapturedReveal: { pause: DebuggeePause, reveal: State.Reveal },
+  CapturedReveal: { pause: Debuggees.DebuggeePause, reveal: State.Reveal },
   ChangedPauseOnDefects: { enabled: Schema.Option(Schema.Boolean) },
   PressedPauseOnDefects: {},
   CompletedSetPauseOnDefects: {},
-  FailedSetPauseOnDefects: { problem: Problem },
+  FailedSetPauseOnDefects: { problem: Problems.Problem },
 })
 
 /** Reads the value of the defect the program paused on. */
@@ -73,9 +73,9 @@ const setPauseOnDefectsLayer = SetPauseOnDefects.toLayer(
 
     return (setting) =>
       control.setPauseOnDefects(setting).pipe(
-        asDebugProblem,
+        Problems.asDebugProblem,
         Effect.as(BreakpointsMessage.CompletedSetPauseOnDefects()),
-        orProblem((failure) => BreakpointsMessage.FailedSetPauseOnDefects({ problem: failure.problem })),
+        Problems.orProblem((failure) => BreakpointsMessage.FailedSetPauseOnDefects({ problem: failure.problem })),
         Effect.tap(() => readEnd),
         Effect.provideContext(services),
       )
@@ -84,7 +84,7 @@ const setPauseOnDefectsLayer = SetPauseOnDefects.toLayer(
 
 const pauseOnDefectsChanges = Subscription.make(
   "debug/pauseOnDefects",
-  Stream.map(pauseOnDefectsSettings, (enabled) => BreakpointsMessage.ChangedPauseOnDefects({ enabled })),
+  Stream.map(Debuggees.pauseOnDefectsSettings, (enabled) => BreakpointsMessage.ChangedPauseOnDefects({ enabled })),
 )
 
 type Step = Component.Step<State.BreakpointsModel, Message, never>
@@ -98,10 +98,10 @@ const turnedOver = (step: Step, stage: Panel.PanelState) =>
 
 export const BreakpointsPane = OpenTui.component({
   name: "BreakpointsPane",
-  props: DebugPaneProps,
+  props: DebugPane.DebugPaneProps,
   model: State.BreakpointsModel,
   message: BreakpointsMessage,
-  reads: debugPaneReads,
+  reads: DebugPane.debugPaneReads,
 })
   .make({
     init: () => ({ ...Panel.startingPanel, ...State.detached }),
@@ -116,7 +116,7 @@ export const BreakpointsPane = OpenTui.component({
     update: ($, message) => {
       const { model } = $
       const context = { ...model, facts: $.reads.session.facts }
-      const shown = { context, value: model.stage, detailsOf: breakpointsDetails }
+      const shown = { context, value: model.stage, detailsOf: Pane.breakpointsDetails }
 
       const maybeRow = Panel.selectedRow({ tree: model.tree, locate: () => State.locateDefect(context) })
 
@@ -136,7 +136,7 @@ export const BreakpointsPane = OpenTui.component({
 
       const next = BreakpointsMessage.match(message, {
         ChangedDebuggee: (change) =>
-          Debuggee.match(change.debuggee, {
+          Debuggees.Debuggee.match(change.debuggee, {
             Detached: () => stopped().evolve({ ...State.detached, stage: "idle" }),
             Running: (running) =>
               settled(
@@ -217,13 +217,13 @@ export const BreakpointsPane = OpenTui.component({
         : next.send(DebugSession, DebugSessionMessage.ChangedDefectCheck({ check }))
     },
     view: (h, model) =>
-      debugPane({
+      DebugPane.debugPane({
         h,
         reads: h.reads,
         title: surfaces.breakpoints.title,
-        text: breakpointsText,
+        text: Pane.breakpointsText,
         focus: h.props.focus,
-        pane: breakpointsPane({ context: { ...model, facts: h.reads.session.facts }, value: model.stage }),
+        pane: Pane.breakpointsPane({ context: { ...model, facts: h.reads.session.facts }, value: model.stage }),
         note: Option.none(),
       }),
   })

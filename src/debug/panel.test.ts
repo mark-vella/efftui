@@ -4,13 +4,12 @@ import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 
 import * as Panel from "./panel.ts"
-import { CurrentFiber, PauseNotice } from "./pause.ts"
-import type { DebugFacts } from "./pause.ts"
+import * as PauseNotices from "./pause.ts"
 import { node, treeOf } from "./tree.ts"
 
-const unknownFacts: DebugFacts = {
-  notice: PauseNotice.cases.Detached.make({ agentEnded: Option.none() }),
-  current: CurrentFiber.cases.Unread.make({}),
+const unknownFacts: PauseNotices.DebugFacts = {
+  notice: PauseNotices.PauseNotice.cases.Detached.make({ agentEnded: Option.none() }),
+  current: PauseNotices.CurrentFiber.cases.Unread.make({}),
   heldElsewhere: false,
 }
 

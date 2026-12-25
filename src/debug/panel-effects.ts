@@ -9,18 +9,16 @@ import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import type { Captured } from "@efftui/debugger/DebugAuthority.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 
-import { capturedRead, debuggees } from "./debuggee.ts"
-import type { DebuggeePause } from "./debuggee.ts"
+import * as Debuggees from "./debuggee.ts"
 import { PanelMessage } from "./panel.ts"
-import { asDebugProblem, orProblem } from "./problem.ts"
-import type { DebugFailure } from "./problem.ts"
+import * as Problems from "./problem.ts"
 import { RemoteNodeRequest, variableNodes } from "./tree.ts"
 
 /** What every debug pane does outside its Model: it follows the program, answers keys and reads the pause. */
 
 export const debuggeeChanges = Subscription.make(
   "debug/debuggees",
-  Stream.map(debuggees, (debuggee) => PanelMessage.ChangedDebuggee({ debuggee })),
+  Stream.map(Debuggees.debuggees, (debuggee) => PanelMessage.ChangedDebuggee({ debuggee })),
 )
 
 /** The commands a pane answers while its surface shows. */
@@ -36,15 +34,15 @@ export const panelCommands = {
 
 /** The body of the Command with which a pane reads the pause. */
 export const capturing = <A, Msg>(capture: {
-  readonly read: (authority: DebugAuthority["Service"]) => Effect.Effect<Captured<A>, DebugFailure>
-  readonly onCaptured: (captured: { readonly pause: DebuggeePause; readonly value: A }) => Msg
+  readonly read: (authority: DebugAuthority["Service"]) => Effect.Effect<Captured<A>, Problems.DebugFailure>
+  readonly onCaptured: (captured: { readonly pause: Debuggees.DebuggeePause; readonly value: A }) => Msg
 }) =>
   Effect.context<DebugAuthority | CommandRequests>().pipe(
     Effect.map(
       (services) => () =>
-        capturedRead(capture.read).pipe(
+        Debuggees.capturedRead(capture.read).pipe(
           Effect.map(capture.onCaptured),
-          orProblem((failure) => PanelMessage.FailedCapture({ problem: failure.problem })),
+          Problems.orProblem((failure) => PanelMessage.FailedCapture({ problem: failure.problem })),
           Effect.provideContext(services),
         ),
     ),
@@ -75,11 +73,11 @@ export const loadNodeLayer = LoadNode.toLayer(
             objectId: request.objectId,
           }),
         ).pipe(
-          asDebugProblem,
+          Problems.asDebugProblem,
           Effect.map((variables) =>
             PanelMessage.LoadedNode({ key: request.key, nodes: variableNodes(variables, request.key) }),
           ),
-          orProblem((failure) => PanelMessage.FailedLoadNode({ problem: failure.problem })),
+          Problems.orProblem((failure) => PanelMessage.FailedLoadNode({ problem: failure.problem })),
           Effect.provideContext(services),
         ),
     ),

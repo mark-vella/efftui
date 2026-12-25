@@ -20,7 +20,7 @@ import { emptyText } from "./details.ts"
 import type { PaneText } from "./details.ts"
 import { PanelMessage } from "./panel.ts"
 import type { PanelPane } from "./panel.ts"
-import { isPaused, isSessionless, PauseNotice } from "./pause.ts"
+import * as PauseNotices from "./pause.ts"
 import { problemText } from "./problem.ts"
 import type { Problem } from "./problem.ts"
 import { sessionRows } from "./session-rows.ts"
@@ -54,7 +54,7 @@ const sessionProblem = SessionView.match({
   Failed: () => Option.none<Problem>(),
 })
 
-const checkProblem = PauseNotice.match({
+const checkProblem = PauseNotices.PauseNotice.match({
   Detached: () => Option.none<string>(),
   Attaching: () => Option.none<string>(),
   Running: () => Option.none<string>(),
@@ -99,7 +99,7 @@ const paneBody = <Msg>(
     readonly pane: PanelPane
     readonly columns: number
     readonly text: PaneText
-    readonly notice: PauseNotice
+    readonly notice: PauseNotices.PauseNotice
     readonly problem: Option.Option<string>
   },
 ) => {
@@ -107,7 +107,7 @@ const paneBody = <Msg>(
 
   return Match.value(pane.phase).pipe(
     Match.when("waiting", () => [
-      PauseNotice.guards.Running(notice) && safeText(h, { fg: theme.textMuted }, text.running),
+      PauseNotices.PauseNotice.guards.Running(notice) && safeText(h, { fg: theme.textMuted }, text.running),
     ]),
     Match.when("capturing", () => [safeText(h, { fg: theme.textMuted }, "Capturing…")]),
     Match.when("unavailable", () => [problemLine(h, theme, problem)]),
@@ -162,7 +162,7 @@ export const debugPane = <Msg>(shown: {
       Option.toArray,
     ),
     layout.roomy && h.box.style({ height: 1, flexShrink: 0 }),
-    ...(isSessionless(notice)
+    ...(PauseNotices.isSessionless(notice)
       ? []
       : paneBody(h, theme, {
           pane,
@@ -178,8 +178,8 @@ export const debugPane = <Msg>(shown: {
 }
 
 export const pausedTitle: {
-  (notice: PauseNotice): (title: string) => string
-  (title: string, notice: PauseNotice): string
-} = Function.dual(2, (title: string, notice: PauseNotice): string =>
-  isPaused(notice) ? `${title} · paused fiber` : title,
+  (notice: PauseNotices.PauseNotice): (title: string) => string
+  (title: string, notice: PauseNotices.PauseNotice): string
+} = Function.dual(2, (title: string, notice: PauseNotices.PauseNotice): string =>
+  PauseNotices.isPaused(notice) ? `${title} · paused fiber` : title,
 )

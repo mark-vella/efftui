@@ -9,22 +9,8 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
 import { reportSessionFailure } from "@efftui/commands/CommandRequests.ts"
-import { Consumer, consumerLabel } from "@efftui/debugger/DebugAuthority.ts"
-import type {
-  AgentControlDisabled,
-  CommandBusy,
-  LeaseHeld,
-  NotAttached,
-  NotPaused,
-  OutcomeUnknown,
-  StaleState,
-} from "@efftui/debugger/DebugAuthority.ts"
-import type {
-  DebuggerAlreadyAttached,
-  DebuggerError,
-  FiberNotFound,
-  InstrumentationConflict,
-} from "@efftui/debugger/EffectDebugger.ts"
+import * as DebugAuthority from "@efftui/debugger/DebugAuthority.ts"
+import type * as EffectDebugger from "@efftui/debugger/EffectDebugger.ts"
 import type { InspectorError } from "@efftui/debugger/InspectorClient.ts"
 import type { SessionRequestFailed } from "@efftui/session/error.ts"
 
@@ -38,7 +24,7 @@ export const Remedy = Schema.Literals([
 
 export type Remedy = typeof Remedy.Type
 
-export const Problem = Schema.Struct({ text: Schema.String, heldBy: Schema.Option(Consumer) })
+export const Problem = Schema.Struct({ text: Schema.String, heldBy: Schema.Option(DebugAuthority.Consumer) })
 
 export type Problem = typeof Problem.Type
 
@@ -60,17 +46,17 @@ export class DebugProblem extends Schema.TaggedError<DebugProblem, { readonly br
 
 export type DebugFailure =
   | Schema.SchemaError
-  | DebuggerError
-  | InstrumentationConflict
-  | DebuggerAlreadyAttached
-  | NotAttached
-  | NotPaused
-  | FiberNotFound
-  | LeaseHeld
-  | AgentControlDisabled
-  | StaleState
-  | CommandBusy
-  | OutcomeUnknown
+  | EffectDebugger.DebuggerError
+  | EffectDebugger.InstrumentationConflict
+  | EffectDebugger.DebuggerAlreadyAttached
+  | DebugAuthority.NotAttached
+  | DebugAuthority.NotPaused
+  | EffectDebugger.FiberNotFound
+  | DebugAuthority.LeaseHeld
+  | DebugAuthority.AgentControlDisabled
+  | DebugAuthority.StaleState
+  | DebugAuthority.CommandBusy
+  | DebugAuthority.OutcomeUnknown
   | SessionRequestFailed
 
 const startDebuggee = (text: string) => DebugProblem.make({ problem: plainProblem(text), remedy: "StartDebuggee" })
@@ -103,7 +89,7 @@ const seenAgo = (lastSeen: DateTime.Utc, now: DateTime.Utc) => {
   return seconds > 0 ? Duration.format(Duration.seconds(seconds)) : "0s"
 }
 
-const staleProblem = ({ generation }: StaleState) =>
+const staleProblem = ({ generation }: DebugAuthority.StaleState) =>
   generation === "attachment"
     ? "the debug session changed; the command did not run. Check the current session before another command"
     : "the pause changed; the command did not run. Check the current pause before another command"
@@ -126,7 +112,7 @@ const problemOf = (failure: DebugFailure, now: DateTime.Utc) =>
     LeaseHeld: ({ holder, lastSeen }) =>
       DebugProblem.make({
         problem: {
-          text: `${consumerLabel(holder)} holds the debugger (last seen ${seenAgo(lastSeen, now)} ago)`,
+          text: `${DebugAuthority.consumerLabel(holder)} holds the debugger (last seen ${seenAgo(lastSeen, now)} ago)`,
           heldBy: Option.some(holder),
         },
         remedy: "TakeControl",

@@ -10,11 +10,11 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import * as TestHost from "effect/ui/testing/TestHost"
 
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
-import { CommandRequest, CommandRequests, commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
+import * as CommandRequests from "@efftui/commands/CommandRequests.ts"
 import { appConfigTestLayer } from "@efftui/testing/app-layer.ts"
-import { componentHost, press, reach } from "@efftui/testing/component.ts"
-import { modelBelow, submitAttach, typeAttachDraft } from "@efftui/testing/debug-panes.ts"
-import { attachedTo, checkoutSession, checkoutUrl, debugOver } from "@efftui/testing/debug-session.ts"
+import * as TestComponent from "@efftui/testing/component.ts"
+import * as DebugPanes from "@efftui/testing/debug-panes.ts"
+import * as DebugSessions from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
 import { DebugSessionModel } from "./DebugSession.ts"
@@ -24,7 +24,14 @@ import type { PanelModel as Panel } from "./panel.ts"
 import { sessionView, SessionView } from "./session.ts"
 import { DebugSection, DebugSectionEvents } from "./wiring.ts"
 
-const it = testEffect(Layer.mergeAll(commandRequestsLayer, componentHost, appConfigTestLayer(), Logger.layer([])))
+const it = testEffect(
+  Layer.mergeAll(
+    CommandRequests.commandRequestsLayer,
+    TestComponent.componentHost,
+    appConfigTestLayer(),
+    Logger.layer([]),
+  ),
+)
 
 const mountSection = (surface: SurfaceId) => TestHost.mount(DebugSection, { surface, focus: "main" })
 
@@ -33,11 +40,11 @@ type MountedSection = Effect.Success<ReturnType<typeof mountSection>>
 const panes = ["ContextPane", "SpanStackPane", "FibersPane", "BreakpointsPane"] as const
 
 const paneModel = (section: MountedSection, pane: (typeof panes)[number]) =>
-  modelBelow({ root: section, path: `${pane}[]`, model: PanelModel })
+  DebugPanes.modelBelow({ root: section, path: `${pane}[]`, model: PanelModel })
 
 /** The section once every pane has done what it had to. */
 const reachPanes = (section: MountedSection, reached: (panels: ReadonlyArray<Panel>) => boolean) =>
-  reach({ model: () => Array.getSomes(Array.map(panes, (pane) => paneModel(section, pane))) }, reached)
+  TestComponent.reach({ model: () => Array.getSomes(Array.map(panes, (pane) => paneModel(section, pane))) }, reached)
 
 const allCaptured = (panels: ReadonlyArray<Panel>) =>
   panels.length === panes.length && Array.every(panels, (panel) => panel.stage === "captured")
@@ -61,15 +68,15 @@ const crash = Effect.fnUntraced(function* (section: MountedSection, pane: (typeo
   yield* instance.dispatch({})
 })
 
-const lastRequest = CommandRequest.cases.Reveal.make({ selected: Option.none() })
+const lastRequest = CommandRequests.CommandRequest.cases.Reveal.make({ selected: Option.none() })
 
 const requestsMade = Effect.gen(function* () {
-  const requests = yield* CommandRequests
+  const requests = yield* CommandRequests.CommandRequests
 
   yield* requests.request(lastRequest)
 
   const made = yield* Stream.fromEffectRepeat(requests.next).pipe(
-    Stream.takeWhile((request) => !CommandRequest.guards.Reveal(request)),
+    Stream.takeWhile((request) => !CommandRequests.CommandRequest.guards.Reveal(request)),
     Stream.runCollect,
   )
 
@@ -83,7 +90,7 @@ describe("the Debug section", () => {
       const panels = yield* reachPanes(section, allCaptured)
 
       expect(Array.map(panels, (panel) => panel.tree.roots.length > 0)).toEqual([true, true, true, true])
-    }).pipe(Effect.provide(attachedTo(checkoutSession))),
+    }).pipe(Effect.provide(DebugSessions.attachedTo(DebugSessions.checkoutSession))),
   )
 
   for (const { surface, cursors } of [
@@ -98,13 +105,13 @@ describe("the Debug section", () => {
         const section = yield* mountSection(surface)
 
         yield* reachPanes(section, allCaptured)
-        yield* press("tree.down", "selection.copy")
+        yield* TestComponent.press("tree.down", "selection.copy")
         const panels = yield* reachPanes(section, allCaptured)
         const made = yield* requestsMade
 
         expect(Array.map(panels, (panel) => panel.tree.cursor)).toEqual([...cursors])
         expect(made).toBe(surface === "clients" ? 0 : 1)
-      }).pipe(Effect.provide(attachedTo(checkoutSession))),
+      }).pipe(Effect.provide(DebugSessions.attachedTo(DebugSessions.checkoutSession))),
     )
   }
 
@@ -113,13 +120,13 @@ describe("the Debug section", () => {
       const section = yield* mountSection("context")
 
       yield* reachPanes(section, allCaptured)
-      yield* press("tree.down")
+      yield* TestComponent.press("tree.down")
       section.setProps({ surface: "breakpoints", focus: "main" })
-      yield* press("tree.down")
+      yield* TestComponent.press("tree.down")
       const panels = yield* reachPanes(section, allCaptured)
 
       expect(Array.map(panels, (panel) => panel.tree.cursor)).toEqual([1, 0, 1, 1])
-    }).pipe(Effect.provide(attachedTo(checkoutSession))),
+    }).pipe(Effect.provide(DebugSessions.attachedTo(DebugSessions.checkoutSession))),
   )
 
   it.effect(
@@ -130,27 +137,27 @@ describe("the Debug section", () => {
 
         const session = {
           model: () =>
-            modelBelow({ root: section, path: "DebugSession[%provider]", model: DebugSessionModel }).pipe(
+            DebugPanes.modelBelow({ root: section, path: "DebugSession[%provider]", model: DebugSessionModel }).pipe(
               Option.getOrUndefined,
             ),
         }
 
-        yield* reach(session, () => true)
-        yield* submitAttach(checkoutUrl.href)
-        const attached = yield* reach(session, (shown) => SessionView.guards.Attached(sessionView(shown)))
+        yield* TestComponent.reach(session, () => true)
+        yield* DebugPanes.submitAttach(DebugSessions.checkoutUrl.href)
+        const attached = yield* TestComponent.reach(session, (shown) => SessionView.guards.Attached(sessionView(shown)))
         const afterAttach = lastTold(section)
-        yield* press("debug.detach")
-        yield* reach(session, (shown) => SessionView.guards.Detached(sessionView(shown)))
+        yield* TestComponent.press("debug.detach")
+        yield* TestComponent.reach(session, (shown) => SessionView.guards.Detached(sessionView(shown)))
         const afterDetach = lastTold(section)
-        yield* submitAttach(checkoutUrl.href)
-        yield* press("debug.detach")
-        const cancelled = yield* reach(session, (shown) => shown.phase === "ready")
+        yield* DebugPanes.submitAttach(DebugSessions.checkoutUrl.href)
+        yield* TestComponent.press("debug.detach")
+        const cancelled = yield* TestComponent.reach(session, (shown) => shown.phase === "ready")
         const afterBoth = lastTold(section)
 
         expect(afterAttach).toEqual(DebugSectionEvents.ChangedSession({ view: sessionView(attached), claims: [] }))
         expect(afterDetach.view).toEqual(SessionView.cases.Detached.make({ agentEnded: Option.none() }))
         expect(afterBoth.view).toEqual(sessionView(cancelled))
-      }).pipe(Effect.provide(debugOver(checkoutSession))),
+      }).pipe(Effect.provide(DebugSessions.debugOver(DebugSessions.checkoutSession))),
   )
 
   it.effect("the attach dialog opens on the last address submitted, within the key press that opens it", () =>
@@ -159,13 +166,13 @@ describe("the Debug section", () => {
       const draft = AtomRegistry.AtomRegistry.use((registry) => Effect.sync(() => registry.get(attachDraftAtom)))
 
       yield* reachPanes(section, () => true)
-      yield* submitAttach("ws://127.0.0.1:1/submitted")
-      yield* typeAttachDraft("ws://abandoned")
-      yield* press("debug.attach")
+      yield* DebugPanes.submitAttach("ws://127.0.0.1:1/submitted")
+      yield* DebugPanes.typeAttachDraft("ws://abandoned")
+      yield* TestComponent.press("debug.attach")
       const opened = yield* draft
 
       expect(opened).toBe("ws://127.0.0.1:1/submitted")
-    }).pipe(Effect.provide(debugOver(checkoutSession))),
+    }).pipe(Effect.provide(DebugSessions.debugOver(DebugSessions.checkoutSession))),
   )
 
   it.effect("a pane that crashes says so in its place, and the other panes keep working", () =>
@@ -184,6 +191,6 @@ describe("the Debug section", () => {
       expect(crashed).toContain("This pane crashed. Restart efftui to get it back.")
       expect(fibers).toContain("Paused on a defect")
       expect(fibers).not.toContain("This pane crashed")
-    }).pipe(Effect.provide(attachedTo(checkoutSession))),
+    }).pipe(Effect.provide(DebugSessions.attachedTo(DebugSessions.checkoutSession))),
   )
 })

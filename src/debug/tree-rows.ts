@@ -6,7 +6,7 @@ import * as Mount from "effect/ui/Mount"
 
 import type * as OpenTui from "@effect/ui-opentui/OpenTui"
 import type { Theme } from "@efftui/theme/palette.ts"
-import { displayText, endEllipsis, firstLine, padEndToCells } from "@efftui/ui/display-text.ts"
+import * as DisplayText from "@efftui/ui/display-text.ts"
 import { Measure } from "@efftui/ui/measured.ts"
 import { safeText } from "@efftui/ui/text.ts"
 
@@ -46,8 +46,8 @@ export const labelColumn: {
 } = Function.dual(2, (row: TreeRow, cells: number): string => {
   const lead = `${indentOf(row.depth, cells)}${glyph(row)} `
 
-  return padEndToCells(
-    `${lead}${endEllipsis(displayText(row.node.label), Number.max(cells - lead.length - 1, 0))}`,
+  return DisplayText.padEndToCells(
+    `${lead}${DisplayText.endEllipsis(DisplayText.displayText(row.node.label), Number.max(cells - lead.length - 1, 0))}`,
     cells,
   )
 })
@@ -78,7 +78,7 @@ const treeRow = <Msg>(
         h,
         { wrapMode: "none", truncate: true, fg: !selected && isInterrupting(row) ? theme.warning : theme.text },
         labelColumn(row, cells),
-        { text: firstLine(row.node.detail), fg: selected ? theme.text : theme.textMuted },
+        { text: DisplayText.firstLine(row.node.detail), fg: selected ? theme.text : theme.textMuted },
       ),
     )
 }

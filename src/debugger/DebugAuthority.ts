@@ -26,41 +26,9 @@ import { ProjectionRevision } from "@efftui/session/projection.ts"
 import type { Projection } from "@efftui/session/projection.ts"
 
 import { CurrentSession, currentSessionLayer } from "./CurrentSession.ts"
-import { DebuggeeState } from "./EffectDebugger.ts"
-import type {
-  DebuggerAlreadyAttached,
-  DebuggerError,
-  DebugSession,
-  FiberId,
-  FiberInfo,
-  FiberNotFound,
-  InstrumentationConflict,
-  PauseReveal,
-  RemoteObjectId,
-  SpanFrame,
-  Variable,
-} from "./EffectDebugger.ts"
-import type { Dialect, InspectorError, InspectorTimedOut, InspectorUrl } from "./InspectorClient.ts"
-import {
-  AgentControlDisabled,
-  AttachmentGeneration,
-  AuthorityId,
-  CommandBusy,
-  consumerLabel,
-  DebuggerChange,
-  DebuggerState,
-  DetachReason,
-  LeaseGeneration,
-  LeaseHeld,
-  LeaseNotHeld,
-  LeaseToken,
-  NotAttached,
-  NotPaused,
-  OutcomeUnknown,
-  PauseGeneration,
-  StaleState,
-} from "./domain.ts"
-import type { Consumer, DebuggerCommand, DebuggerStatus, DebuggerUpdate, LeaseEnd } from "./domain.ts"
+import * as EffectDebugger from "./EffectDebugger.ts"
+import type * as InspectorClient from "./InspectorClient.ts"
+import * as DebuggerDomain from "./domain.ts"
 
 export * from "./domain.ts"
 
@@ -88,59 +56,68 @@ export const RemoteLeaseAdmission = Context.Reference<boolean>("efftui/debugger/
 })
 
 export type AttachRequest = {
-  readonly consumer: Consumer
-  readonly lease: Option.Option<LeaseToken>
-  readonly url: InspectorUrl
+  readonly consumer: DebuggerDomain.Consumer
+  readonly lease: Option.Option<DebuggerDomain.LeaseToken>
+  readonly url: InspectorClient.InspectorUrl
 }
 
 /** `leaseGeneration` and `authorityId` are absent when a session that predates them answered. */
 export type Leased = {
-  readonly lease: LeaseToken
-  readonly leaseGeneration: Option.Option<LeaseGeneration>
-  readonly authorityId: Option.Option<AuthorityId>
+  readonly lease: DebuggerDomain.LeaseToken
+  readonly leaseGeneration: Option.Option<DebuggerDomain.LeaseGeneration>
+  readonly authorityId: Option.Option<DebuggerDomain.AuthorityId>
 }
 
 export type Attached = Leased & {
-  readonly attachmentGeneration: AttachmentGeneration
-  readonly dialect: Dialect
+  readonly attachmentGeneration: DebuggerDomain.AttachmentGeneration
+  readonly dialect: InspectorClient.Dialect
   /** Whether an earlier holder that never detached left pause-on-defects armed; attaching disarms it either way. */
   readonly foundPauseOnDefects: boolean
 }
 
 export type CommandRequest = {
-  readonly lease: Option.Option<LeaseToken>
-  readonly attachmentGeneration: AttachmentGeneration
+  readonly lease: Option.Option<DebuggerDomain.LeaseToken>
+  readonly attachmentGeneration: DebuggerDomain.AttachmentGeneration
 }
 
 export type InterruptRequest = CommandRequest & {
-  readonly pauseGeneration: PauseGeneration
-  readonly fiberId: FiberId
+  readonly pauseGeneration: DebuggerDomain.PauseGeneration
+  readonly fiberId: EffectDebugger.FiberId
 }
 
 export type PauseOnDefectsRequest = CommandRequest & { readonly enabled: boolean }
 
 export type ChildrenRequest = {
-  readonly lease: Option.Option<LeaseToken>
-  readonly pauseGeneration: PauseGeneration
-  readonly objectId: RemoteObjectId
+  readonly lease: Option.Option<DebuggerDomain.LeaseToken>
+  readonly pauseGeneration: DebuggerDomain.PauseGeneration
+  readonly objectId: EffectDebugger.RemoteObjectId
 }
 
 export type Captured<A> = {
-  readonly attachmentGeneration: AttachmentGeneration
-  readonly pauseGeneration: PauseGeneration
+  readonly attachmentGeneration: DebuggerDomain.AttachmentGeneration
+  readonly pauseGeneration: DebuggerDomain.PauseGeneration
   readonly value: A
 }
 
-type CommandFailure = NotAttached | LeaseHeld | StaleState | CommandBusy | OutcomeUnknown
+type CommandFailure =
+  | DebuggerDomain.NotAttached
+  | DebuggerDomain.LeaseHeld
+  | DebuggerDomain.StaleState
+  | DebuggerDomain.CommandBusy
+  | DebuggerDomain.OutcomeUnknown
 
-type ReadFailure = NotAttached | NotPaused | DebuggerError | SessionRequestFailed
+type ReadFailure =
+  | DebuggerDomain.NotAttached
+  | DebuggerDomain.NotPaused
+  | EffectDebugger.DebuggerError
+  | SessionRequestFailed
 
-type CapturedRead<A> = (lease: Option.Option<LeaseToken>) => Effect.Effect<Captured<A>, ReadFailure>
+type CapturedRead<A> = (lease: Option.Option<DebuggerDomain.LeaseToken>) => Effect.Effect<Captured<A>, ReadFailure>
 
 type Lease = {
-  readonly token: LeaseToken
-  readonly generation: LeaseGeneration
-  readonly consumer: Consumer
+  readonly token: DebuggerDomain.LeaseToken
+  readonly generation: DebuggerDomain.LeaseGeneration
+  readonly consumer: DebuggerDomain.Consumer
   readonly lastSeen: DateTime.Utc
   readonly inFlight: number
   readonly streamBound: boolean
@@ -148,23 +125,23 @@ type Lease = {
 }
 
 type Capture = {
-  readonly context: Deferred.Deferred<ReadonlyArray<Variable>, DebuggerError>
-  readonly spanStack: Deferred.Deferred<ReadonlyArray<SpanFrame>, DebuggerError>
-  readonly fibers: Deferred.Deferred<ReadonlyArray<FiberInfo>, DebuggerError>
-  readonly reveal: Deferred.Deferred<PauseReveal, DebuggerError>
+  readonly context: Deferred.Deferred<ReadonlyArray<EffectDebugger.Variable>, EffectDebugger.DebuggerError>
+  readonly spanStack: Deferred.Deferred<ReadonlyArray<EffectDebugger.SpanFrame>, EffectDebugger.DebuggerError>
+  readonly fibers: Deferred.Deferred<ReadonlyArray<EffectDebugger.FiberInfo>, EffectDebugger.DebuggerError>
+  readonly reveal: Deferred.Deferred<EffectDebugger.PauseReveal, EffectDebugger.DebuggerError>
 }
 
 type Pause = {
-  readonly generation: PauseGeneration
+  readonly generation: DebuggerDomain.PauseGeneration
   readonly reason: string
   readonly location: Option.Option<SourceLocation>
   readonly capture: Capture
 }
 
 type Attachment = {
-  readonly generation: AttachmentGeneration
-  readonly url: InspectorUrl
-  readonly session: DebugSession
+  readonly generation: DebuggerDomain.AttachmentGeneration
+  readonly url: InspectorClient.InspectorUrl
+  readonly session: EffectDebugger.DebugSession
   readonly scope: Scope.Closeable
   readonly pauseOnDefects: boolean
   readonly pause: Option.Option<Pause>
@@ -173,7 +150,7 @@ type Attachment = {
 type Control = Data.TaggedEnum<{
   Free: {}
   Leased: { readonly lease: Lease }
-  Attaching: { readonly lease: Lease; readonly url: InspectorUrl; readonly acquired: boolean }
+  Attaching: { readonly lease: Lease; readonly url: InspectorClient.InspectorUrl; readonly acquired: boolean }
   Attached: { readonly lease: Lease; readonly attachment: Attachment }
   Detaching: { readonly attachment: Attachment }
 }>
@@ -183,13 +160,13 @@ const Control = Data.taggedEnum<Control>()
 type State = {
   readonly control: Control
   readonly agentControl: boolean
-  readonly agentControlSetBy: Option.Option<Consumer>
+  readonly agentControlSetBy: Option.Option<DebuggerDomain.Consumer>
   readonly attachments: number
   readonly pauses: number
   readonly leases: number
-  readonly ended: ReadonlyArray<{ readonly token: LeaseToken; readonly end: LeaseEnd }>
+  readonly ended: ReadonlyArray<{ readonly token: DebuggerDomain.LeaseToken; readonly end: DebuggerDomain.LeaseEnd }>
   readonly revision: number
-  readonly change: DebuggerChange
+  readonly change: DebuggerDomain.DebuggerChange
 }
 
 type Started = {
@@ -198,11 +175,11 @@ type Started = {
   readonly previous: Option.Option<Attachment>
 }
 
-type IdleBound = { readonly after: Duration.Duration; readonly reason: DetachReason }
+type IdleBound = { readonly after: Duration.Duration; readonly reason: DebuggerDomain.DetachReason }
 
 type Ending = {
-  readonly holder: Consumer
-  readonly reason: DetachReason
+  readonly holder: DebuggerDomain.Consumer
+  readonly reason: DebuggerDomain.DetachReason
   readonly attachment: Option.Option<Attachment>
 }
 
@@ -221,10 +198,10 @@ const initialState: State = {
   leases: 0,
   ended: [],
   revision: 0,
-  change: DebuggerChange.cases.Started.make({}),
+  change: DebuggerDomain.DebuggerChange.cases.Started.make({}),
 }
 
-const changed = (state: State, change: DebuggerChange): State => ({
+const changed = (state: State, change: DebuggerDomain.DebuggerChange): State => ({
   ...state,
   revision: state.revision + 1,
   change,
@@ -247,7 +224,11 @@ const withLease = (control: Control, f: (lease: Lease) => Lease): Control =>
     Detaching: () => control,
   })
 
-const withAttachment = (state: State, generation: AttachmentGeneration, f: (attachment: Attachment) => Attachment) =>
+const withAttachment = (
+  state: State,
+  generation: DebuggerDomain.AttachmentGeneration,
+  f: (attachment: Attachment) => Attachment,
+) =>
   Control.$match(state.control, {
     Attached: ({ lease, attachment }) =>
       attachment.generation === generation
@@ -259,9 +240,9 @@ const withAttachment = (state: State, generation: AttachmentGeneration, f: (atta
     Detaching: () => Option.none<Control>(),
   })
 
-const holds = (lease: Lease, token: Option.Option<LeaseToken>) => Option.contains(token, lease.token)
+const holds = (lease: Lease, token: Option.Option<DebuggerDomain.LeaseToken>) => Option.contains(token, lease.token)
 
-const endOf = (state: State, token: Option.Option<LeaseToken>) =>
+const endOf = (state: State, token: Option.Option<DebuggerDomain.LeaseToken>) =>
   Option.flatMap(token, (held) =>
     Option.map(
       Array.findFirst(state.ended, (ended) => ended.token === held),
@@ -269,36 +250,43 @@ const endOf = (state: State, token: Option.Option<LeaseToken>) =>
     ),
   )
 
-const leaseHeld = (state: State, token: Option.Option<LeaseToken>, { consumer, lastSeen }: Lease) =>
-  LeaseHeld.make({ holder: consumer, lastSeen, lease: endOf(state, token) })
+const leaseHeld = (state: State, token: Option.Option<DebuggerDomain.LeaseToken>, { consumer, lastSeen }: Lease) =>
+  DebuggerDomain.LeaseHeld.make({ holder: consumer, lastSeen, lease: endOf(state, token) })
 
-const attachedState = ({ url, session, pauseOnDefects, pause }: Attachment): DebuggerState =>
+const attachedState = ({ url, session, pauseOnDefects, pause }: Attachment): DebuggerDomain.DebuggerState =>
   Option.match(pause, {
-    onNone: () => DebuggerState.cases.Running.make({ url: url.href, dialect: session.dialect, pauseOnDefects }),
+    onNone: () =>
+      DebuggerDomain.DebuggerState.cases.Running.make({ url: url.href, dialect: session.dialect, pauseOnDefects }),
     onSome: ({ reason, location }) =>
-      DebuggerState.cases.Paused.make({ url: url.href, dialect: session.dialect, pauseOnDefects, reason, location }),
+      DebuggerDomain.DebuggerState.cases.Paused.make({
+        url: url.href,
+        dialect: session.dialect,
+        pauseOnDefects,
+        reason,
+        location,
+      }),
   })
 
 const debuggerState = Control.$match({
-  Free: () => DebuggerState.cases.Detached.make({}),
-  Leased: () => DebuggerState.cases.Detached.make({}),
-  Attaching: ({ url }) => DebuggerState.cases.Attaching.make({ url: url.href }),
+  Free: () => DebuggerDomain.DebuggerState.cases.Detached.make({}),
+  Leased: () => DebuggerDomain.DebuggerState.cases.Detached.make({}),
+  Attaching: ({ url }) => DebuggerDomain.DebuggerState.cases.Attaching.make({ url: url.href }),
   Attached: ({ attachment }) => attachedState(attachment),
   Detaching: ({ attachment }) => attachedState(attachment),
 })
 
-const statusOf = (authorityId: AuthorityId, state: State): DebuggerStatus => ({
+const statusOf = (authorityId: DebuggerDomain.AuthorityId, state: State): DebuggerDomain.DebuggerStatus => ({
   state: debuggerState(state.control),
-  attachmentGeneration: AttachmentGeneration.make(state.attachments),
-  pauseGeneration: PauseGeneration.make(state.pauses),
-  leaseGeneration: Option.some(LeaseGeneration.make(state.leases)),
+  attachmentGeneration: DebuggerDomain.AttachmentGeneration.make(state.attachments),
+  pauseGeneration: DebuggerDomain.PauseGeneration.make(state.pauses),
+  leaseGeneration: Option.some(DebuggerDomain.LeaseGeneration.make(state.leases)),
   authorityId: Option.some(authorityId),
   controller: Option.map(leaseOf(state.control), ({ consumer, lastSeen }) => ({ consumer, lastSeen })),
   agentControl: state.agentControl,
   agentControlSetBy: state.agentControlSetBy,
 })
 
-const remembered = (state: State, token: LeaseToken, end: LeaseEnd) =>
+const remembered = (state: State, token: DebuggerDomain.LeaseToken, end: DebuggerDomain.LeaseEnd) =>
   Array.takeRight([...state.ended, { token, end }], rememberedEnds)
 
 type Transition<A> = readonly [A, State]
@@ -306,7 +294,7 @@ type Transition<A> = readonly [A, State]
 const ending = (
   state: State,
   which: (lease: Lease, attachment: Option.Option<Attachment>) => boolean,
-  reason: DetachReason,
+  reason: DebuggerDomain.DetachReason,
   at: DateTime.Utc,
 ): Transition<Option.Option<Ending>> => {
   const unchanged: Transition<Option.Option<Ending>> = [Option.none(), state]
@@ -327,7 +315,7 @@ const ending = (
             ended(lease, Option.none()),
             changed(
               end(lease, Control.Free()),
-              DebuggerChange.cases.LeaseEnded.make({ holder: lease.consumer, reason }),
+              DebuggerDomain.DebuggerChange.cases.LeaseEnded.make({ holder: lease.consumer, reason }),
             ),
           ]
         : unchanged,
@@ -341,58 +329,63 @@ const ending = (
   })
 }
 
-const pausedNow = (state: State, token: Option.Option<LeaseToken>) =>
+const pausedNow = (state: State, token: Option.Option<DebuggerDomain.LeaseToken>) =>
   Control.$match(state.control, {
     Attached: ({ attachment }) =>
       Option.match(attachment.pause, {
-        onNone: () => Effect.fail(NotPaused.make({})),
+        onNone: () => Effect.fail(DebuggerDomain.NotPaused.make({})),
         onSome: (pause) => Effect.succeed({ attachment, pause }),
       }),
-    Free: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
-    Leased: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
-    Attaching: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
-    Detaching: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
+    Free: () => Effect.fail(DebuggerDomain.NotAttached.make({ lease: endOf(state, token) })),
+    Leased: () => Effect.fail(DebuggerDomain.NotAttached.make({ lease: endOf(state, token) })),
+    Attaching: () => Effect.fail(DebuggerDomain.NotAttached.make({ lease: endOf(state, token) })),
+    Detaching: () => Effect.fail(DebuggerDomain.NotAttached.make({ lease: endOf(state, token) })),
   })
 
-const heldAttachment = (state: State, token: Option.Option<LeaseToken>) =>
+const heldAttachment = (state: State, token: Option.Option<DebuggerDomain.LeaseToken>) =>
   Control.$match(state.control, {
     Attached: ({ lease, attachment }) =>
       holds(lease, token) ? Effect.succeed({ lease, attachment }) : Effect.fail(leaseHeld(state, token, lease)),
-    Attaching: (): Effect.Effect<never, CommandBusy> => Effect.fail(CommandBusy.make({})),
-    Free: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
-    Leased: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
-    Detaching: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
+    Attaching: (): Effect.Effect<never, DebuggerDomain.CommandBusy> => Effect.fail(DebuggerDomain.CommandBusy.make({})),
+    Free: () => Effect.fail(DebuggerDomain.NotAttached.make({ lease: endOf(state, token) })),
+    Leased: () => Effect.fail(DebuggerDomain.NotAttached.make({ lease: endOf(state, token) })),
+    Detaching: () => Effect.fail(DebuggerDomain.NotAttached.make({ lease: endOf(state, token) })),
   })
 
-const heldLease = (state: State, token: Option.Option<LeaseToken>) => {
+const heldLease = (state: State, token: Option.Option<DebuggerDomain.LeaseToken>) => {
   const holding = (lease: Lease) => (holds(lease, token) ? Effect.void : Effect.fail(leaseHeld(state, token, lease)))
 
   return Control.$match(state.control, {
     Leased: ({ lease }) => holding(lease),
     Attached: ({ lease }) => holding(lease),
-    Attaching: (): Effect.Effect<never, CommandBusy> => Effect.fail(CommandBusy.make({})),
-    Free: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
-    Detaching: () => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
+    Attaching: (): Effect.Effect<never, DebuggerDomain.CommandBusy> => Effect.fail(DebuggerDomain.CommandBusy.make({})),
+    Free: () => Effect.fail(DebuggerDomain.NotAttached.make({ lease: endOf(state, token) })),
+    Detaching: () => Effect.fail(DebuggerDomain.NotAttached.make({ lease: endOf(state, token) })),
   })
 }
 
-const currentGeneration = (attachment: Attachment, requested: AttachmentGeneration) =>
+const currentGeneration = (attachment: Attachment, requested: DebuggerDomain.AttachmentGeneration) =>
   attachment.generation === requested
     ? Effect.void
-    : Effect.fail(StaleState.make({ generation: "attachment", requested, current: attachment.generation }))
+    : Effect.fail(
+        DebuggerDomain.StaleState.make({ generation: "attachment", requested, current: attachment.generation }),
+      )
 
-const pausedAt = (attachment: Attachment, requested: PauseGeneration): Effect.Effect<void, NotPaused | StaleState> =>
+const pausedAt = (
+  attachment: Attachment,
+  requested: DebuggerDomain.PauseGeneration,
+): Effect.Effect<void, DebuggerDomain.NotPaused | DebuggerDomain.StaleState> =>
   Option.match(attachment.pause, {
-    onNone: () => Effect.fail(NotPaused.make({})),
+    onNone: () => Effect.fail(DebuggerDomain.NotPaused.make({})),
     onSome: ({ generation }) =>
       generation === requested
         ? Effect.void
-        : Effect.fail(StaleState.make({ generation: "pause", requested, current: generation })),
+        : Effect.fail(DebuggerDomain.StaleState.make({ generation: "pause", requested, current: generation })),
   })
 
-const holderLog = (holder: Consumer) => ({ "debugger.consumer": consumerLabel(holder) })
+const holderLog = (holder: DebuggerDomain.Consumer) => ({ "debugger.consumer": DebuggerDomain.consumerLabel(holder) })
 
-const logLeaseEnd = DetachReason.match({
+const logLeaseEnd = DebuggerDomain.DetachReason.match({
   DebuggeeExited: () => Effect.logInfo("Debugger lease ended because the debuggee exited"),
   HolderReleased: () => Effect.logInfo("Debugger lease ended because its holder released it"),
   HolderIdle: ({ idleTimeout }) =>
@@ -407,7 +400,7 @@ const logLeaseEnd = DetachReason.match({
   SessionClosed: () => Effect.logInfo("Debugger lease ended because the session closed"),
 })
 
-const logDetach = DetachReason.match({
+const logDetach = DebuggerDomain.DetachReason.match({
   DebuggeeExited: () => Effect.logInfo("Debugger detached because the debuggee exited"),
   HolderReleased: () => Effect.logInfo("Debugger detached because its holder released it"),
   HolderIdle: ({ idleTimeout }) =>
@@ -422,7 +415,7 @@ const logDetach = DetachReason.match({
   SessionClosed: () => Effect.logInfo("Debugger detached because the session closed"),
 })
 
-const logChange = DebuggerChange.match({
+const logChange = DebuggerDomain.DebuggerChange.match({
   Started: () => Effect.void,
   LeaseAcquired: ({ holder }) => Effect.logInfo("Debugger lease acquired").pipe(Effect.annotateLogs(holderLog(holder))),
   LeaseEnded: ({ holder, reason }) => logLeaseEnd(reason).pipe(Effect.annotateLogs(holderLog(holder))),
@@ -447,9 +440,9 @@ const logChange = DebuggerChange.match({
 })
 
 const outcomeUnknown =
-  (command: DebuggerCommand) =>
-  ({ timeout }: InspectorTimedOut) =>
-    Effect.fail(OutcomeUnknown.make({ command, timeout }))
+  (command: DebuggerDomain.DebuggerCommand) =>
+  ({ timeout }: InspectorClient.InspectorTimedOut) =>
+    Effect.fail(DebuggerDomain.OutcomeUnknown.make({ command, timeout }))
 
 const initiallyExpired = (lease: Lease, at: DateTime.Utc) =>
   !lease.streamBound &&
@@ -465,14 +458,16 @@ const sleepUntil = (deadline: DateTime.Utc) =>
     Effect.provideService(Scheduler.PreventSchedulerYield, true),
   )
 
-const reconcile = (session: DebugSession) =>
+const reconcile = (session: EffectDebugger.DebugSession) =>
   session.pauseOnDefects.pipe(Effect.tap((found) => (found ? session.setPauseOnDefects(false) : Effect.void)))
 
 const startAttaching = (
   state: State,
   request: AttachRequest,
   admitted: Omit<Lease, "generation">,
-): Transition<Result.Result<Started, LeaseHeld | AgentControlDisabled | CommandBusy>> => {
+): Transition<
+  Result.Result<Started, DebuggerDomain.LeaseHeld | DebuggerDomain.AgentControlDisabled | DebuggerDomain.CommandBusy>
+> => {
   const attaching = (
     lease: Lease,
     isNew: boolean,
@@ -486,15 +481,19 @@ const startAttaching = (
           control: Control.Attaching({ lease, url: request.url, acquired: isNew }),
           leases: lease.generation,
         },
-        DebuggerChange.cases.Attaching.make({ holder: lease.consumer }),
+        DebuggerDomain.DebuggerChange.cases.Attaching.make({ holder: lease.consumer }),
       ),
     ] as const
 
   return Control.$match(state.control, {
     Free: () =>
       request.consumer.kind === "agent" && !state.agentControl
-        ? ([Result.fail(AgentControlDisabled.make({})), state] as const)
-        : attaching({ ...admitted, generation: LeaseGeneration.make(state.leases + 1) }, true, Option.none()),
+        ? ([Result.fail(DebuggerDomain.AgentControlDisabled.make({})), state] as const)
+        : attaching(
+            { ...admitted, generation: DebuggerDomain.LeaseGeneration.make(state.leases + 1) },
+            true,
+            Option.none(),
+          ),
     Leased: ({ lease }) =>
       holds(lease, request.lease)
         ? attaching(lease, false, Option.none())
@@ -504,7 +503,7 @@ const startAttaching = (
         ? attaching(lease, false, Option.some(attachment))
         : ([Result.fail(leaseHeld(state, request.lease, lease)), state] as const),
     Attaching: ({ lease }) => [Result.fail(leaseHeld(state, request.lease, lease)), state] as const,
-    Detaching: () => [Result.fail(CommandBusy.make({})), state] as const,
+    Detaching: () => [Result.fail(DebuggerDomain.CommandBusy.make({})), state] as const,
   })
 }
 
@@ -528,29 +527,35 @@ const startAttaching = (
 export class DebugAuthority extends Context.Service<
   DebugAuthority,
   {
-    readonly observations: Stream.Stream<Projection<DebuggerUpdate>>
-    readonly status: Effect.Effect<DebuggerStatus>
+    readonly observations: Stream.Stream<Projection<DebuggerDomain.DebuggerUpdate>>
+    readonly status: Effect.Effect<DebuggerDomain.DebuggerStatus>
     /** The current status with the change that produced it, then each later change. */
-    readonly changes: Stream.Stream<DebuggerUpdate>
+    readonly changes: Stream.Stream<DebuggerDomain.DebuggerUpdate>
     readonly acquire: (
-      consumer: Consumer,
-    ) => Effect.Effect<Leased, LeaseHeld | AgentControlDisabled | CommandBusy | SessionRequestFailed>
+      consumer: DebuggerDomain.Consumer,
+    ) => Effect.Effect<
+      Leased,
+      DebuggerDomain.LeaseHeld | DebuggerDomain.AgentControlDisabled | DebuggerDomain.CommandBusy | SessionRequestFailed
+    >
     /**
      * Holder activity until the caller's scope closes: the holder cannot go idle meanwhile, and its idle period starts
      * at the close. Absent or non-holder tokens change nothing.
      */
-    readonly leaseActivity: (lease: Option.Option<LeaseToken>) => Effect.Effect<void, never, Scope.Scope>
+    readonly leaseActivity: (lease: Option.Option<DebuggerDomain.LeaseToken>) => Effect.Effect<void, never, Scope.Scope>
     /**
      * `leaseActivity` for the holder's event stream. It binds a TUI holder to its streams for the rest of its lease: the
      * holder ends once nothing it sent has been in flight for `TuiReconnectGrace`. Other holders are unaffected.
      */
-    readonly bindStream: (lease: Option.Option<LeaseToken>) => Effect.Effect<void, never, Scope.Scope>
+    readonly bindStream: (lease: Option.Option<DebuggerDomain.LeaseToken>) => Effect.Effect<void, never, Scope.Scope>
     readonly renew: (
-      lease: Option.Option<LeaseToken>,
-    ) => Effect.Effect<void, LeaseHeld | LeaseNotHeld | SessionRequestFailed>
+      lease: Option.Option<DebuggerDomain.LeaseToken>,
+    ) => Effect.Effect<void, DebuggerDomain.LeaseHeld | DebuggerDomain.LeaseNotHeld | SessionRequestFailed>
     readonly release: (
-      lease: Option.Option<LeaseToken>,
-    ) => Effect.Effect<void, LeaseHeld | LeaseNotHeld | CommandBusy | SessionRequestFailed>
+      lease: Option.Option<DebuggerDomain.LeaseToken>,
+    ) => Effect.Effect<
+      void,
+      DebuggerDomain.LeaseHeld | DebuggerDomain.LeaseNotHeld | DebuggerDomain.CommandBusy | SessionRequestFailed
+    >
     /**
      * Attaching while the lease already holds an attachment replaces it. Only the connect can be interrupted, even
      * under an uninterruptible caller, so the caller can record the outcome without a gap.
@@ -559,43 +564,57 @@ export class DebugAuthority extends Context.Service<
       request: AttachRequest,
     ) => Effect.Effect<
       Attached,
-      | LeaseHeld
-      | AgentControlDisabled
-      | CommandBusy
-      | DebuggerError
-      | InstrumentationConflict
-      | DebuggerAlreadyAttached
+      | DebuggerDomain.LeaseHeld
+      | DebuggerDomain.AgentControlDisabled
+      | DebuggerDomain.CommandBusy
+      | EffectDebugger.DebuggerError
+      | EffectDebugger.InstrumentationConflict
+      | EffectDebugger.DebuggerAlreadyAttached
       | SessionRequestFailed
     >
     /** Ends the lease and whatever it holds attached. */
     readonly detach: (
-      lease: Option.Option<LeaseToken>,
-    ) => Effect.Effect<void, NotAttached | LeaseHeld | CommandBusy | SessionRequestFailed>
+      lease: Option.Option<DebuggerDomain.LeaseToken>,
+    ) => Effect.Effect<
+      void,
+      DebuggerDomain.NotAttached | DebuggerDomain.LeaseHeld | DebuggerDomain.CommandBusy | SessionRequestFailed
+    >
     readonly pause: (
       request: CommandRequest,
-    ) => Effect.Effect<void, CommandFailure | InspectorError | SessionRequestFailed>
+    ) => Effect.Effect<void, CommandFailure | InspectorClient.InspectorError | SessionRequestFailed>
     readonly resume: (
       request: CommandRequest,
-    ) => Effect.Effect<void, CommandFailure | InspectorError | SessionRequestFailed>
+    ) => Effect.Effect<void, CommandFailure | InspectorClient.InspectorError | SessionRequestFailed>
     readonly interrupt: (
       request: InterruptRequest,
-    ) => Effect.Effect<void, CommandFailure | NotPaused | DebuggerError | FiberNotFound | SessionRequestFailed>
+    ) => Effect.Effect<
+      void,
+      | CommandFailure
+      | DebuggerDomain.NotPaused
+      | EffectDebugger.DebuggerError
+      | EffectDebugger.FiberNotFound
+      | SessionRequestFailed
+    >
     readonly setPauseOnDefects: (
       request: PauseOnDefectsRequest,
-    ) => Effect.Effect<void, CommandFailure | DebuggerError | SessionRequestFailed>
+    ) => Effect.Effect<void, CommandFailure | EffectDebugger.DebuggerError | SessionRequestFailed>
     readonly setAgentControl: (request: {
       readonly enabled: boolean
-      readonly by: Consumer
+      readonly by: DebuggerDomain.Consumer
     }) => Effect.Effect<void, SessionRequestFailed>
-    readonly context: CapturedRead<ReadonlyArray<Variable>>
-    readonly spanStack: CapturedRead<ReadonlyArray<SpanFrame>>
-    readonly fibers: CapturedRead<ReadonlyArray<FiberInfo>>
-    readonly reveal: CapturedRead<PauseReveal>
+    readonly context: CapturedRead<ReadonlyArray<EffectDebugger.Variable>>
+    readonly spanStack: CapturedRead<ReadonlyArray<EffectDebugger.SpanFrame>>
+    readonly fibers: CapturedRead<ReadonlyArray<EffectDebugger.FiberInfo>>
+    readonly reveal: CapturedRead<EffectDebugger.PauseReveal>
     readonly children: (
       request: ChildrenRequest,
     ) => Effect.Effect<
-      ReadonlyArray<Variable>,
-      NotAttached | NotPaused | StaleState | InspectorError | SessionRequestFailed
+      ReadonlyArray<EffectDebugger.Variable>,
+      | DebuggerDomain.NotAttached
+      | DebuggerDomain.NotPaused
+      | DebuggerDomain.StaleState
+      | InspectorClient.InspectorError
+      | SessionRequestFailed
     >
   }
 >()("@markvella/efftui/debugger/DebugAuthority") {}
@@ -605,7 +624,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
   Effect.gen(function* () {
     const current = yield* CurrentSession
     const random = yield* SecureRandom.SecureRandom
-    const authorityId = yield* random.uuidV4().pipe(Effect.map((uuid) => AuthorityId.make(uuid)))
+    const authorityId = yield* random.uuidV4().pipe(Effect.map((uuid) => DebuggerDomain.AuthorityId.make(uuid)))
     const idleTimeout = yield* AgentIdleTimeout
     const reconnectGrace = yield* TuiReconnectGrace
     const initialBindingTimeout = yield* TuiInitialBindingTimeout
@@ -616,7 +635,9 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
     const commit = <A>(f: (state: State) => readonly [A, State]) =>
       SubscriptionRef.modify(states, (state) => {
         const [result, next] = f(state)
-        const change = next.revision === state.revision ? Option.none<DebuggerChange>() : Option.some(next.change)
+
+        const change =
+          next.revision === state.revision ? Option.none<DebuggerDomain.DebuggerChange>() : Option.some(next.change)
 
         return [[result, change] as const, next]
       }).pipe(
@@ -629,9 +650,9 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
 
     const mintToken = random
       .randomBytes(tokenBytes)
-      .pipe(Effect.map((bytes) => LeaseToken.make(Base64Url.encode(bytes))))
+      .pipe(Effect.map((bytes) => DebuggerDomain.LeaseToken.make(Base64Url.encode(bytes))))
 
-    const begin = (token: Option.Option<LeaseToken>, bindsStream: boolean) =>
+    const begin = (token: Option.Option<DebuggerDomain.LeaseToken>, bindsStream: boolean) =>
       DateTime.now.pipe(
         Effect.flatMap((at) =>
           commit((state) =>
@@ -657,7 +678,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
         ),
       )
 
-    const end = (token: Option.Option<LeaseToken>) =>
+    const end = (token: Option.Option<DebuggerDomain.LeaseToken>) =>
       DateTime.now.pipe(
         Effect.flatMap((lastSeen) =>
           commit((state) => [
@@ -672,15 +693,19 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
         ),
       )
 
-    const endIfHeld = (token: Option.Option<LeaseToken>) => (held: Option.Option<unknown>) =>
+    const endIfHeld = (token: Option.Option<DebuggerDomain.LeaseToken>) => (held: Option.Option<unknown>) =>
       Option.isSome(held) ? end(token) : Effect.void
 
-    const leaseActivity = Effect.fn("DebugAuthority.leaseActivity")(function* (token: Option.Option<LeaseToken>) {
+    const leaseActivity = Effect.fn("DebugAuthority.leaseActivity")(function* (
+      token: Option.Option<DebuggerDomain.LeaseToken>,
+    ) {
       yield* Effect.acquireRelease(begin(token, false), endIfHeld(token))
     })
 
-    const withLeaseActivity = <A, E, R>(token: Option.Option<LeaseToken>, effect: Effect.Effect<A, E, R>) =>
-      Effect.acquireUseRelease(begin(token, false), () => effect, endIfHeld(token))
+    const withLeaseActivity = <A, E, R>(
+      token: Option.Option<DebuggerDomain.LeaseToken>,
+      effect: Effect.Effect<A, E, R>,
+    ) => Effect.acquireUseRelease(begin(token, false), () => effect, endIfHeld(token))
 
     const detached = ({ holder, reason, attachment }: Ending) =>
       Option.match(attachment, {
@@ -695,7 +720,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
                       undefined,
                       changed(
                         { ...state, control: Control.Free() },
-                        DebuggerChange.cases.Detached.make({ holder, reason }),
+                        DebuggerDomain.DebuggerChange.cases.Detached.make({ holder, reason }),
                       ),
                     ]
                   : [undefined, state],
@@ -716,28 +741,35 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
         Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: Fiber.join })),
       )
 
-    const claimEnd = (which: (lease: Lease, attachment: Option.Option<Attachment>) => boolean, reason: DetachReason) =>
-      DateTime.now.pipe(Effect.flatMap((at) => commit((state) => ending(state, which, reason, at))))
+    const claimEnd = (
+      which: (lease: Lease, attachment: Option.Option<Attachment>) => boolean,
+      reason: DebuggerDomain.DetachReason,
+    ) => DateTime.now.pipe(Effect.flatMap((at) => commit((state) => ending(state, which, reason, at))))
 
     const detachedAfterCommand = (ended: Ending) => commands.withPermits(1)(detached(ended))
 
-    const endLease = (which: (lease: Lease, attachment: Option.Option<Attachment>) => boolean, reason: DetachReason) =>
-      detachClaimed(claimEnd(which, reason), detachedAfterCommand)
+    const endLease = (
+      which: (lease: Lease, attachment: Option.Option<Attachment>) => boolean,
+      reason: DebuggerDomain.DetachReason,
+    ) => detachClaimed(claimEnd(which, reason), detachedAfterCommand)
 
     const idleBoundOf = (lease: Lease): Option.Option<IdleBound> => {
       if (lease.consumer.kind === "agent") {
-        return Option.some({ after: idleTimeout, reason: DetachReason.cases.HolderIdle.make({ idleTimeout }) })
+        return Option.some({
+          after: idleTimeout,
+          reason: DebuggerDomain.DetachReason.cases.HolderIdle.make({ idleTimeout }),
+        })
       }
 
       return lease.streamBound
         ? Option.some({
             after: reconnectGrace,
-            reason: DetachReason.cases.HolderDisconnected.make({ grace: reconnectGrace }),
+            reason: DebuggerDomain.DetachReason.cases.HolderDisconnected.make({ grace: reconnectGrace }),
           })
         : Option.none()
     }
 
-    const watchIdle = Effect.fnUntraced(function* (token: LeaseToken, { after, reason }: IdleBound) {
+    const watchIdle = Effect.fnUntraced(function* (token: DebuggerDomain.LeaseToken, { after, reason }: IdleBound) {
       while (true) {
         const now = yield* DateTime.now
         const { control } = yield* SubscriptionRef.get(states)
@@ -781,7 +813,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
             Effect.andThen(
               endLease(
                 (held) => held.token === lease.token && !held.streamBound,
-                DetachReason.cases.HolderDisconnected.make({ grace: initialBindingTimeout }),
+                DebuggerDomain.DetachReason.cases.HolderDisconnected.make({ grace: initialBindingTimeout }),
               ),
             ),
             Effect.forkIn(lifetime),
@@ -789,7 +821,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
           ),
       })
 
-    const initialDeadline = Effect.fnUntraced(function* (consumer: Consumer, admittedAt: DateTime.Utc) {
+    const initialDeadline = Effect.fnUntraced(function* (consumer: DebuggerDomain.Consumer, admittedAt: DateTime.Utc) {
       const remote = yield* RemoteLeaseAdmission
 
       return remote && consumer.kind === "tui"
@@ -799,7 +831,9 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
 
     const watchAdmitted = (lease: Lease) => watchInitialBinding(lease).pipe(Effect.andThen(watchIdleIfBounded(lease)))
 
-    const bindStream = Effect.fn("DebugAuthority.bindStream")(function* (token: Option.Option<LeaseToken>) {
+    const bindStream = Effect.fn("DebugAuthority.bindStream")(function* (
+      token: Option.Option<DebuggerDomain.LeaseToken>,
+    ) {
       yield* Effect.acquireRelease(
         begin(token, true).pipe(
           Effect.tap(
@@ -813,7 +847,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
       )
     })
 
-    const startCapture = (session: DebugSession, capture: Capture) =>
+    const startCapture = (session: EffectDebugger.DebugSession, capture: Capture) =>
       Effect.all(
         [
           Deferred.into(session.context, capture.context),
@@ -830,14 +864,14 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
       location: Option.Option<SourceLocation>,
     ) {
       const capture: Capture = {
-        context: yield* Deferred.make<ReadonlyArray<Variable>, DebuggerError>(),
-        spanStack: yield* Deferred.make<ReadonlyArray<SpanFrame>, DebuggerError>(),
-        fibers: yield* Deferred.make<ReadonlyArray<FiberInfo>, DebuggerError>(),
-        reveal: yield* Deferred.make<PauseReveal, DebuggerError>(),
+        context: yield* Deferred.make<ReadonlyArray<EffectDebugger.Variable>, EffectDebugger.DebuggerError>(),
+        spanStack: yield* Deferred.make<ReadonlyArray<EffectDebugger.SpanFrame>, EffectDebugger.DebuggerError>(),
+        fibers: yield* Deferred.make<ReadonlyArray<EffectDebugger.FiberInfo>, EffectDebugger.DebuggerError>(),
+        reveal: yield* Deferred.make<EffectDebugger.PauseReveal, EffectDebugger.DebuggerError>(),
       }
 
       yield* commit((state) => {
-        const generation = PauseGeneration.make(state.pauses + 1)
+        const generation = DebuggerDomain.PauseGeneration.make(state.pauses + 1)
 
         return Option.match(
           withAttachment(state, attachment.generation, (attached) => ({
@@ -849,7 +883,10 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
             onSome: (control) =>
               [
                 true,
-                changed({ ...state, control, pauses: state.pauses + 1 }, DebuggerChange.cases.Paused.make({})),
+                changed(
+                  { ...state, control, pauses: state.pauses + 1 },
+                  DebuggerDomain.DebuggerChange.cases.Paused.make({}),
+                ),
               ] as const,
           },
         )
@@ -859,8 +896,11 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
       )
     })
 
-    const recaptureFibers = Effect.fnUntraced(function* (attachment: Attachment, generation: PauseGeneration) {
-      const fibers = yield* Deferred.make<ReadonlyArray<FiberInfo>, DebuggerError>()
+    const recaptureFibers = Effect.fnUntraced(function* (
+      attachment: Attachment,
+      generation: DebuggerDomain.PauseGeneration,
+    ) {
+      const fibers = yield* Deferred.make<ReadonlyArray<EffectDebugger.FiberInfo>, EffectDebugger.DebuggerError>()
 
       const recorded = yield* commit((state) =>
         Option.match(
@@ -890,7 +930,10 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
             onNone: () => [undefined, state] as const,
             onSome: (control) =>
               Control.$is("Attached")(state.control) && Option.isSome(state.control.attachment.pause)
-                ? ([undefined, changed({ ...state, control }, DebuggerChange.cases.Resumed.make({}))] as const)
+                ? ([
+                    undefined,
+                    changed({ ...state, control }, DebuggerDomain.DebuggerChange.cases.Resumed.make({})),
+                  ] as const)
                 : ([undefined, state] as const),
           },
         ),
@@ -899,7 +942,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
     const watch = (attachment: Attachment) =>
       attachment.session.state.pipe(
         Stream.runForEach(
-          DebuggeeState.$match({
+          EffectDebugger.DebuggeeState.$match({
             Running: () => resumed(attachment),
             Paused: ({ reason, location }) => paused(attachment, reason, location),
             Detached: () => Effect.void,
@@ -908,7 +951,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
         Effect.andThen(
           endLease(
             (_lease, attached) => Option.exists(attached, ({ generation }) => generation === attachment.generation),
-            DetachReason.cases.DebuggeeExited.make({}),
+            DebuggerDomain.DetachReason.cases.DebuggeeExited.make({}),
           ).pipe(Effect.forkIn(lifetime)),
         ),
       )
@@ -930,21 +973,24 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
               check.pipe(Effect.flatMap(({ attachment, lease }) => run(attachment, lease))),
             ),
           ),
-          Effect.flatMap((outcome) => Effect.fromOption(outcome, () => CommandBusy.make({}))),
+          Effect.flatMap((outcome) => Effect.fromOption(outcome, () => DebuggerDomain.CommandBusy.make({}))),
         ),
       )
     }
 
-    const acquire = Effect.fn("DebugAuthority.acquire")(function* (consumer: Consumer) {
+    const acquire = Effect.fn("DebugAuthority.acquire")(function* (consumer: DebuggerDomain.Consumer) {
       yield* Effect.annotateCurrentSpan(holderLog(consumer))
       const token = yield* mintToken
       const lastSeen = yield* DateTime.now
       const initialBindingDeadline = yield* initialDeadline(consumer, lastSeen)
 
-      const lease = yield* commitResult<Lease, LeaseHeld | AgentControlDisabled | CommandBusy>((state) => {
+      const lease = yield* commitResult<
+        Lease,
+        DebuggerDomain.LeaseHeld | DebuggerDomain.AgentControlDisabled | DebuggerDomain.CommandBusy
+      >((state) => {
         const acquired: Lease = {
           token,
-          generation: LeaseGeneration.make(state.leases + 1),
+          generation: DebuggerDomain.LeaseGeneration.make(state.leases + 1),
           consumer,
           lastSeen,
           inFlight: 0,
@@ -953,7 +999,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
         }
 
         if (consumer.kind === "agent" && !state.agentControl) {
-          return [Result.fail(AgentControlDisabled.make({})), state] as const
+          return [Result.fail(DebuggerDomain.AgentControlDisabled.make({})), state] as const
         }
 
         return Control.$match(state.control, {
@@ -962,13 +1008,13 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
               Result.succeed(acquired),
               changed(
                 { ...state, control: Control.Leased({ lease: acquired }), leases: acquired.generation },
-                DebuggerChange.cases.LeaseAcquired.make({ holder: consumer }),
+                DebuggerDomain.DebuggerChange.cases.LeaseAcquired.make({ holder: consumer }),
               ),
             ] as const,
           Leased: ({ lease: held }) => [Result.fail(leaseHeld(state, Option.none(), held)), state] as const,
           Attaching: ({ lease: held }) => [Result.fail(leaseHeld(state, Option.none(), held)), state] as const,
           Attached: ({ lease: held }) => [Result.fail(leaseHeld(state, Option.none(), held)), state] as const,
-          Detaching: () => [Result.fail(CommandBusy.make({})), state] as const,
+          Detaching: () => [Result.fail(DebuggerDomain.CommandBusy.make({})), state] as const,
         })
       }).pipe(Effect.tap(watchAdmitted), Effect.uninterruptible)
 
@@ -979,12 +1025,12 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
       } satisfies Leased
     })
 
-    const renew = Effect.fn("DebugAuthority.renew")(function* (token: Option.Option<LeaseToken>) {
+    const renew = Effect.fn("DebugAuthority.renew")(function* (token: Option.Option<DebuggerDomain.LeaseToken>) {
       const lastSeen = yield* DateTime.now
 
-      return yield* commitResult<void, LeaseHeld | LeaseNotHeld>((state) =>
+      return yield* commitResult<void, DebuggerDomain.LeaseHeld | DebuggerDomain.LeaseNotHeld>((state) =>
         Option.match(leaseOf(state.control), {
-          onNone: () => [Result.fail(LeaseNotHeld.make({ lease: endOf(state, token) })), state] as const,
+          onNone: () => [Result.fail(DebuggerDomain.LeaseNotHeld.make({ lease: endOf(state, token) })), state] as const,
           onSome: (lease) =>
             holds(lease, token)
               ? ([
@@ -996,22 +1042,24 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
       )
     })
 
-    const release = Effect.fn("DebugAuthority.release")(function* (token: Option.Option<LeaseToken>) {
+    const release = Effect.fn("DebugAuthority.release")(function* (token: Option.Option<DebuggerDomain.LeaseToken>) {
       const state = yield* SubscriptionRef.get(states)
 
       yield* Control.$match(state.control, {
         Attaching: ({ lease }) =>
-          holds(lease, token) ? Effect.fail(CommandBusy.make({})) : Effect.fail(leaseHeld(state, token, lease)),
+          holds(lease, token)
+            ? Effect.fail(DebuggerDomain.CommandBusy.make({}))
+            : Effect.fail(leaseHeld(state, token, lease)),
         Leased: ({ lease }) => (holds(lease, token) ? Effect.void : Effect.fail(leaseHeld(state, token, lease))),
         Attached: ({ lease }) => (holds(lease, token) ? Effect.void : Effect.fail(leaseHeld(state, token, lease))),
-        Free: () => Effect.fail(LeaseNotHeld.make({ lease: endOf(state, token) })),
-        Detaching: () => Effect.fail(LeaseNotHeld.make({ lease: endOf(state, token) })),
+        Free: () => Effect.fail(DebuggerDomain.LeaseNotHeld.make({ lease: endOf(state, token) })),
+        Detaching: () => Effect.fail(DebuggerDomain.LeaseNotHeld.make({ lease: endOf(state, token) })),
       })
 
-      yield* endLease((lease) => holds(lease, token), DetachReason.cases.HolderReleased.make({}))
+      yield* endLease((lease) => holds(lease, token), DebuggerDomain.DetachReason.cases.HolderReleased.make({}))
     })
 
-    const connect = (url: InspectorUrl) =>
+    const connect = (url: InspectorClient.InspectorUrl) =>
       current
         .attach(url)
         .pipe(
@@ -1020,7 +1068,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
           ),
         )
 
-    const attachFailed = (token: LeaseToken) =>
+    const attachFailed = (token: DebuggerDomain.LeaseToken) =>
       DateTime.now.pipe(
         Effect.flatMap((at) =>
           commit((state) => {
@@ -1031,7 +1079,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
             const { lease, acquired } = state.control
 
             if (initiallyExpired(lease, at)) {
-              const reason = DetachReason.cases.HolderDisconnected.make({ grace: initialBindingTimeout })
+              const reason = DebuggerDomain.DetachReason.cases.HolderDisconnected.make({ grace: initialBindingTimeout })
 
               return [
                 undefined,
@@ -1041,7 +1089,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
                     control: Control.Free(),
                     ended: remembered(state, token, { holder: lease.consumer, reason, at }),
                   },
-                  DebuggerChange.cases.LeaseEnded.make({ holder: lease.consumer, reason }),
+                  DebuggerDomain.DebuggerChange.cases.LeaseEnded.make({ holder: lease.consumer, reason }),
                 ),
               ] as const
             }
@@ -1052,7 +1100,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
               undefined,
               changed(
                 { ...state, control: keeps ? Control.Leased({ lease }) : Control.Free() },
-                DebuggerChange.cases.AttachFailed.make({ holder: lease.consumer }),
+                DebuggerDomain.DebuggerChange.cases.AttachFailed.make({ holder: lease.consumer }),
               ),
             ] as const
           }),
@@ -1073,10 +1121,10 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
           ),
       })
 
-    const attached = (session: DebugSession, scope: Scope.Closeable, foundPauseOnDefects: boolean) =>
+    const attached = (session: EffectDebugger.DebugSession, scope: Scope.Closeable, foundPauseOnDefects: boolean) =>
       DateTime.now.pipe(
         Effect.flatMap((at) =>
-          commit((state): Transition<Option.Option<Result.Result<Attachment, AgentControlDisabled>>> => {
+          commit((state): Transition<Option.Option<Result.Result<Attachment, DebuggerDomain.AgentControlDisabled>>> => {
             if (!Control.$is("Attaching")(state.control) || initiallyExpired(state.control.lease, at)) {
               return [Option.none(), state]
             }
@@ -1084,11 +1132,11 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
             const { lease, url } = state.control
 
             if (lease.consumer.kind === "agent" && !state.agentControl) {
-              return [AgentControlDisabled.make({}).pipe(Result.fail, Option.some), state]
+              return [DebuggerDomain.AgentControlDisabled.make({}).pipe(Result.fail, Option.some), state]
             }
 
             const attachment: Attachment = {
-              generation: AttachmentGeneration.make(state.attachments + 1),
+              generation: DebuggerDomain.AttachmentGeneration.make(state.attachments + 1),
               url,
               session,
               scope,
@@ -1100,7 +1148,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
               Option.some(Result.succeed(attachment)),
               changed(
                 { ...state, control: Control.Attached({ lease, attachment }), attachments: state.attachments + 1 },
-                DebuggerChange.cases.Attached.make({ holder: lease.consumer, foundPauseOnDefects }),
+                DebuggerDomain.DebuggerChange.cases.Attached.make({ holder: lease.consumer, foundPauseOnDefects }),
               ),
             ]
           }),
@@ -1177,10 +1225,10 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
 
       const outcome = yield* commands.withPermitsIfAvailable(1)(attachHolding(request, admitted))
 
-      return yield* Effect.fromOption(outcome, () => CommandBusy.make({}))
+      return yield* Effect.fromOption(outcome, () => DebuggerDomain.CommandBusy.make({}))
     })
 
-    const detach = Effect.fn("DebugAuthority.detach")(function* (token: Option.Option<LeaseToken>) {
+    const detach = Effect.fn("DebugAuthority.detach")(function* (token: Option.Option<DebuggerDomain.LeaseToken>) {
       const check = SubscriptionRef.get(states).pipe(Effect.flatMap((state) => heldLease(state, token)))
 
       yield* check
@@ -1189,14 +1237,14 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
         check.pipe(
           Effect.andThen(
             detachClaimed(
-              claimEnd((lease) => holds(lease, token), DetachReason.cases.HolderReleased.make({})),
+              claimEnd((lease) => holds(lease, token), DebuggerDomain.DetachReason.cases.HolderReleased.make({})),
               detached,
             ),
           ),
         ),
       )
 
-      return yield* Effect.fromOption(outcome, () => CommandBusy.make({}))
+      return yield* Effect.fromOption(outcome, () => DebuggerDomain.CommandBusy.make({}))
     })
 
     const pause = Effect.fn("DebugAuthority.pause")(function* (request: CommandRequest) {
@@ -1243,7 +1291,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
                       undefined,
                       changed(
                         { ...state, control },
-                        DebuggerChange.cases.PauseOnDefectsSet.make({ holder: lease.consumer, enabled }),
+                        DebuggerDomain.DebuggerChange.cases.PauseOnDefectsSet.make({ holder: lease.consumer, enabled }),
                       ),
                     ] as const,
                 },
@@ -1260,7 +1308,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
       by,
     }: {
       readonly enabled: boolean
-      readonly by: Consumer
+      readonly by: DebuggerDomain.Consumer
     }) {
       yield* Effect.annotateCurrentSpan({ ...holderLog(by), "debugger.agentControl": enabled })
 
@@ -1271,22 +1319,25 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
               undefined,
               changed(
                 { ...state, agentControl: enabled, agentControlSetBy: Option.some(by) },
-                DebuggerChange.cases.AgentControlSet.make({ by, enabled }),
+                DebuggerDomain.DebuggerChange.cases.AgentControlSet.make({ by, enabled }),
               ),
             ],
       )
 
       const revoked = enabled
         ? Effect.succeedNone
-        : claimEnd((lease) => lease.consumer.kind === "agent", DetachReason.cases.AgentControlRevoked.make({}))
+        : claimEnd(
+            (lease) => lease.consumer.kind === "agent",
+            DebuggerDomain.DetachReason.cases.AgentControlRevoked.make({}),
+          )
 
       yield* detachClaimed(flagged.pipe(Effect.andThen(revoked)), detachedAfterCommand)
     })
 
     const detachedDuringRead = (
-      generation: AttachmentGeneration,
-      token: Option.Option<LeaseToken>,
-      disconnected: InspectorError,
+      generation: DebuggerDomain.AttachmentGeneration,
+      token: Option.Option<DebuggerDomain.LeaseToken>,
+      disconnected: InspectorClient.InspectorError,
     ) =>
       SubscriptionRef.changes(states).pipe(
         Stream.filter(
@@ -1294,12 +1345,12 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
         ),
         Stream.runHead,
         Effect.timeoutOption(detachGrace),
-        Effect.flatMap((left): Effect.Effect<never, InspectorError | NotAttached> =>
+        Effect.flatMap((left): Effect.Effect<never, InspectorClient.InspectorError | DebuggerDomain.NotAttached> =>
           left.pipe(
             Option.flatten,
             Option.match({
               onNone: () => Effect.fail(disconnected),
-              onSome: (state) => Effect.fail(NotAttached.make({ lease: endOf(state, token) })),
+              onSome: (state) => Effect.fail(DebuggerDomain.NotAttached.make({ lease: endOf(state, token) })),
             }),
           ),
         ),
@@ -1307,9 +1358,9 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
 
     const captured = <A>(
       name: string,
-      piece: (capture: Capture) => Deferred.Deferred<A, DebuggerError>,
+      piece: (capture: Capture) => Deferred.Deferred<A, EffectDebugger.DebuggerError>,
     ): CapturedRead<A> =>
-      Effect.fn(`DebugAuthority.${name}`)(function* (token: Option.Option<LeaseToken>) {
+      Effect.fn(`DebugAuthority.${name}`)(function* (token: Option.Option<DebuggerDomain.LeaseToken>) {
         return yield* withLeaseActivity(
           token,
           SubscriptionRef.get(states).pipe(
@@ -1350,7 +1401,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
     })
 
     yield* Effect.addFinalizer(() =>
-      claimEnd(() => true, DetachReason.cases.SessionClosed.make({})).pipe(
+      claimEnd(() => true, DebuggerDomain.DetachReason.cases.SessionClosed.make({})).pipe(
         Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: detached })),
       ),
     )

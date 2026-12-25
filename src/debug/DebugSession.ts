@@ -9,7 +9,7 @@ import * as Subscription from "effect/ui/Subscription"
 import * as UiSchema from "effect/ui/UiSchema"
 
 import type { CommandRequests } from "@efftui/commands/CommandRequests.ts"
-import { AttachmentGeneration, DebugAuthority, DebuggerState, DebuggerUpdate } from "@efftui/debugger/DebugAuthority.ts"
+import * as DebugAuthority from "@efftui/debugger/DebugAuthority.ts"
 import { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
 import { onCommands, readEnd } from "@efftui/keymap/KeyCommands.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
@@ -17,14 +17,14 @@ import { CommandMap } from "@efftui/keymap/keybind.ts"
 import { AttachDraft } from "./atoms.ts"
 import { DebugControl } from "./control.ts"
 import { CurrentFiber, DefectCheck } from "./pause.ts"
-import { asDebugProblem, orProblem, Problem, Remedy } from "./problem.ts"
+import * as Problems from "./problem.ts"
 import * as Session from "./session.ts"
 import { sharedSession } from "./shared-session.ts"
 
 type Message = typeof DebugSessionMessage.Type
 
 export const DebugSessionMessage = UiSchema.TaggedEnum({
-  ChangedAuthority: { update: DebuggerUpdate },
+  ChangedAuthority: { update: DebugAuthority.DebuggerUpdate },
   PressedAttach: {},
   SubmittedAttach: {},
   PressedDetach: {},
@@ -33,7 +33,7 @@ export const DebugSessionMessage = UiSchema.TaggedEnum({
   SucceededAttach: { lease: Schema.Option(Session.LeaseReceipt) },
   SucceededControl: {},
   SucceededSetAgentControl: { enabled: Schema.Boolean },
-  FailedCommand: { problem: Problem, remedy: Remedy },
+  FailedCommand: { problem: Problems.Problem, remedy: Problems.Remedy },
   ChangedDefectCheck: { check: DefectCheck },
   ChangedCurrentFiber: { current: CurrentFiber },
 })
@@ -53,7 +53,7 @@ class Attach extends Command.Service<Attach>()("debug/Attach", {
   mode: "switch",
 }) {}
 
-const failedCommand = orProblem((failure) =>
+const failedCommand = Problems.orProblem((failure) =>
   DebugSessionMessage.FailedCommand({ problem: failure.problem, remedy: failure.remedy }),
 )
 
@@ -63,7 +63,7 @@ const attachLayer = Attach.toLayer(
       (services) => (args) =>
         Schema.decodeEffect(InspectorUrl)(args.url.trim()).pipe(
           Effect.flatMap((url) => DebugControl.use((control) => control.attach(url))),
-          asDebugProblem,
+          Problems.asDebugProblem,
           Effect.map((leased) =>
             DebugSessionMessage.SucceededAttach({
               lease: Option.map(leased.leaseGeneration, (leaseGeneration) => ({
@@ -82,8 +82,8 @@ const attachLayer = Attach.toLayer(
 
 const Control = Schema.TaggedUnion({
   Detach: {},
-  Pause: { attachmentGeneration: AttachmentGeneration },
-  Resume: { attachmentGeneration: AttachmentGeneration },
+  Pause: { attachmentGeneration: DebugAuthority.AttachmentGeneration },
+  Resume: { attachmentGeneration: DebugAuthority.AttachmentGeneration },
   SetAgentControl: { enabled: Schema.Boolean },
 })
 
@@ -101,16 +101,16 @@ const controlDebuggerLayer = ControlDebugger.toLayer(
     const succeeded = DebugSessionMessage.SucceededControl()
 
     const answer = Control.match({
-      Detach: () => control.detach.pipe(asDebugProblem, Effect.as(succeeded), failedCommand),
+      Detach: () => control.detach.pipe(Problems.asDebugProblem, Effect.as(succeeded), failedCommand),
       Pause: (pause) =>
-        control.pause(pause.attachmentGeneration).pipe(asDebugProblem, Effect.as(succeeded), failedCommand),
+        control.pause(pause.attachmentGeneration).pipe(Problems.asDebugProblem, Effect.as(succeeded), failedCommand),
       Resume: (resume) =>
-        control.resume(resume.attachmentGeneration).pipe(asDebugProblem, Effect.as(succeeded), failedCommand),
+        control.resume(resume.attachmentGeneration).pipe(Problems.asDebugProblem, Effect.as(succeeded), failedCommand),
       SetAgentControl: (set) =>
         control
           .setAgentControl(set.enabled)
           .pipe(
-            asDebugProblem,
+            Problems.asDebugProblem,
             Effect.as(DebugSessionMessage.SucceededSetAgentControl({ enabled: set.enabled })),
             failedCommand,
           ),
@@ -128,7 +128,7 @@ export const debugSessionLayers = [attachLayer, controlDebuggerLayer] as const
 
 const authorityChanges = Subscription.make(
   "DebugAuthority.changes",
-  DebugAuthority.pipe(
+  DebugAuthority.DebugAuthority.pipe(
     Effect.map((authority) =>
       Stream.map(authority.changes, (update) => DebugSessionMessage.ChangedAuthority({ update })),
     ),
@@ -191,7 +191,7 @@ export const DebugSession = Component.define({
         ),
       PressedPauseResume: () =>
         model.phase === "ready"
-          ? DebuggerState.match(model.status.state, {
+          ? DebugAuthority.DebuggerState.match(model.status.state, {
               Detached: () => model,
               Attaching: () => model,
               Running: () => control("pausing", Control.cases.Pause.make({ attachmentGeneration })),

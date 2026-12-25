@@ -12,77 +12,73 @@ import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import { DebugAuthority, DebuggerState } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
-import { componentHost, press, reach } from "@efftui/testing/component.ts"
-import { mountSession, submitAttach, typeAttachDraft } from "@efftui/testing/debug-panes.ts"
-import type { MountedSession } from "@efftui/testing/debug-panes.ts"
-import {
-  attachedTo,
-  checkoutSession,
-  checkoutUrl,
-  debugLayers,
-  debugOver,
-  debugThrough,
-} from "@efftui/testing/debug-session.ts"
+import * as TestComponent from "@efftui/testing/component.ts"
+import * as DebugPanes from "@efftui/testing/debug-panes.ts"
+import * as DebugSessions from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
 import { sessionView, SessionView } from "./session.ts"
 
-const it = testEffect(Layer.mergeAll(commandRequestsLayer, componentHost, Logger.layer([])))
+const it = testEffect(Layer.mergeAll(commandRequestsLayer, TestComponent.componentHost, Logger.layer([])))
 
 const running = DebuggeeState.Running()
 
-const runningCheckout = { ...checkoutSession, state: Stream.make(running).pipe(Stream.concat(Stream.never)) }
+const runningCheckout = {
+  ...DebugSessions.checkoutSession,
+  state: Stream.make(running).pipe(Stream.concat(Stream.never)),
+}
 
 const isRunning = (view: SessionView) => SessionView.guards.Attached(view) && Option.isNone(view.pause)
 
-const reachRunning = (tui: MountedSession) => reach(tui, (shown) => isRunning(sessionView(shown)))
+const reachRunning = (tui: DebugPanes.MountedSession) =>
+  TestComponent.reach(tui, (shown) => isRunning(sessionView(shown)))
 
 const authorityStatus = DebugAuthority.use((authority) => authority.status)
 
 /** What the TUI shows and what the debugger holds, once no command of the TUI is running. */
-const settled = Effect.fnUntraced(function* (tui: MountedSession) {
-  const shown = yield* reach(tui, (session) => session.phase === "ready")
+const settled = Effect.fnUntraced(function* (tui: DebugPanes.MountedSession) {
+  const shown = yield* TestComponent.reach(tui, (session) => session.phase === "ready")
 
   return { view: sessionView(shown), status: yield* authorityStatus }
 })
 
-for (const { where, through } of debugLayers) {
+for (const { where, through } of DebugSessions.debugLayers) {
   describe(`keys pressed in one read with a debug command, ${where}`, () => {
     it.effect("agent control pressed twice is turned on once", () =>
       Effect.gen(function* () {
-        const tui = yield* mountSession
+        const tui = yield* DebugPanes.mountSession
 
-        yield* press("debug.agent-control", "debug.agent-control")
+        yield* TestComponent.press("debug.agent-control", "debug.agent-control")
         const { status } = yield* settled(tui)
 
         expect(status.agentControl).toBe(true)
-      }).pipe(Effect.provide(debugOver(runningCheckout, through))),
+      }).pipe(Effect.provide(DebugSessions.debugOver(runningCheckout, through))),
     )
 
     it.effect("a detach after agent control is ignored, and the program stays attached", () =>
       Effect.gen(function* () {
-        const tui = yield* mountSession
+        const tui = yield* DebugPanes.mountSession
 
         yield* reachRunning(tui)
-        yield* press("debug.agent-control", "debug.detach")
+        yield* TestComponent.press("debug.agent-control", "debug.detach")
         const { status } = yield* settled(tui)
 
         expect(status.agentControl).toBe(true)
         expect(DebuggerState.guards.Running(status.state)).toBe(true)
-      }).pipe(Effect.provide(attachedTo(checkoutSession, { state: running }, through))),
+      }).pipe(Effect.provide(DebugSessions.attachedTo(DebugSessions.checkoutSession, { state: running }, through))),
     )
 
     it.effect("agent control after an attach that is refused at once stays off", () =>
       Effect.gen(function* () {
-        const tui = yield* mountSession
+        const tui = yield* DebugPanes.mountSession
 
-        yield* typeAttachDraft("not an address")
-        yield* press("attach.submit", "debug.agent-control")
+        yield* DebugPanes.typeAttachDraft("not an address")
+        yield* TestComponent.press("attach.submit", "debug.agent-control")
         const { view, status } = yield* settled(tui)
 
         expect(SessionView.guards.Failed(view)).toBe(true)
         expect(status.agentControl).toBe(false)
-      }).pipe(Effect.provide(debugOver(runningCheckout, through))),
+      }).pipe(Effect.provide(DebugSessions.debugOver(runningCheckout, through))),
     )
   })
 }
@@ -103,7 +99,7 @@ const heldSession = Effect.fnUntraced(function* (held: "attach" | "pause") {
     detach: Effect.void,
   })
 
-  return { entered, release, attaches, services: yield* Layer.build(debugThrough(current)) }
+  return { entered, release, attaches, services: yield* Layer.build(DebugSessions.debugThrough(current)) }
 })
 
 it.effect("a detach while an attach waits for the program cancels the attach", () =>
@@ -111,12 +107,12 @@ it.effect("a detach while an attach waits for the program cancels the attach", (
     const session = yield* heldSession("attach")
 
     const status = yield* Effect.gen(function* () {
-      const tui = yield* mountSession
+      const tui = yield* DebugPanes.mountSession
 
-      yield* submitAttach(checkoutUrl.href)
+      yield* DebugPanes.submitAttach(DebugSessions.checkoutUrl.href)
       yield* Deferred.await(session.entered)
-      yield* press("debug.detach")
-      yield* reach(tui, (shown) => shown.phase === "ready")
+      yield* TestComponent.press("debug.detach")
+      yield* TestComponent.reach(tui, (shown) => shown.phase === "ready")
       yield* Deferred.succeed(session.release, undefined)
       yield* TestHost.settle
 
@@ -132,13 +128,13 @@ it.effect("an attach submitted while a pause is unanswered stops the pause and a
     const session = yield* heldSession("pause")
 
     const { view } = yield* Effect.gen(function* () {
-      const tui = yield* mountSession
+      const tui = yield* DebugPanes.mountSession
 
-      yield* submitAttach(checkoutUrl.href)
+      yield* DebugPanes.submitAttach(DebugSessions.checkoutUrl.href)
       yield* reachRunning(tui)
-      yield* press("debug.pause-resume")
+      yield* TestComponent.press("debug.pause-resume")
       yield* Deferred.await(session.entered)
-      yield* submitAttach(checkoutUrl.href)
+      yield* DebugPanes.submitAttach(DebugSessions.checkoutUrl.href)
 
       return yield* settled(tui)
     }).pipe(Effect.provideContext(session.services))

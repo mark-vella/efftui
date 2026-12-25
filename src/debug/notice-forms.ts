@@ -8,7 +8,7 @@ import { consumerLabel } from "@efftui/debugger/DebugAuthority.ts"
 import type { DebuggerStatus } from "@efftui/debugger/DebugAuthority.ts"
 import { shortLocationLabel } from "@efftui/editor/SourceLocation.ts"
 import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
-import { cellWidth, displayText, endEllipsis, labelText } from "@efftui/ui/display-text.ts"
+import * as DisplayText from "@efftui/ui/display-text.ts"
 
 import { PauseNotice } from "./pause.ts"
 import { ForeignClaim } from "./session.ts"
@@ -108,8 +108,11 @@ export const noticeForms: {
 )
 
 const formCells = ({ text, hint }: NoticeForm) =>
-  cellWidth(displayText(text)) +
-  Option.match(hint, { onNone: () => 0, onSome: ({ before, keys, after }) => cellWidth(`${before}${keys}${after}`) })
+  DisplayText.cellWidth(DisplayText.displayText(text)) +
+  Option.match(hint, {
+    onNone: () => 0,
+    onSome: ({ before, keys, after }) => DisplayText.cellWidth(`${before}${keys}${after}`),
+  })
 
 export const fittedForm: {
   (columns: number): (forms: Forms) => NoticeForm
@@ -135,7 +138,10 @@ const notThisTui = (ownLabel: boolean) => (ownLabel ? ", not this TUI" : "")
 
 type Labelled = { readonly label: string; readonly text: (label: string) => string }
 
-const labelled = (label: string, text: (label: string) => string): Labelled => ({ label: labelText(label), text })
+const labelled = (label: string, text: (label: string) => string): Labelled => ({
+  label: DisplayText.labelText(label),
+  text,
+})
 
 const unlabelled = (text: string): Labelled => ({ label: "", text: () => text })
 
@@ -154,10 +160,10 @@ const shortened =
   (columns: number, shortest: number, entry: Labelled) =>
   (hint: Option.Option<KeyHint>): Option.Option<Shortened> => {
     const cells = columns - formCells(form(entry.text(""), hint))
-    const shown = endEllipsis(entry.label, cells)
+    const shown = DisplayText.endEllipsis(entry.label, cells)
 
-    return cells >= Number.min(cellWidth(entry.label), shortest)
-      ? Option.some({ form: form(entry.text(shown), hint), shown: cellWidth(shown) })
+    return cells >= Number.min(DisplayText.cellWidth(entry.label), shortest)
+      ? Option.some({ form: form(entry.text(shown), hint), shown: DisplayText.cellWidth(shown) })
       : Option.none()
   }
 
@@ -197,7 +203,9 @@ const controlTexts = (
           labelled(consumerLabel(holder), held),
         ],
         onSome: (claim) => [
-          holding(`${setting}, set by ${labelText(consumerLabel(claim.claimant))}${notThisTui(claim.ownLabel)}.`),
+          holding(
+            `${setting}, set by ${DisplayText.labelText(consumerLabel(claim.claimant))}${notThisTui(claim.ownLabel)}.`,
+          ),
           holding(notBySetter),
         ],
       })
@@ -236,6 +244,6 @@ export const controlForms = ({
       ...Array.flatMap(texts, shortenedForms(columns, SHORTEST_LABEL, hints)),
       ...Array.flatMap(texts, shortenedForms(columns, SHORTEST_LABEL, [unhinted])),
     ],
-    form(last.text(endEllipsis(last.label, SHORTEST_LABEL))),
+    form(last.text(DisplayText.endEllipsis(last.label, SHORTEST_LABEL))),
   )
 }

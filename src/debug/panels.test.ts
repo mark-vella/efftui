@@ -10,10 +10,9 @@ import { fileURLToPath } from "node:url"
 import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import type { AppConfig } from "@efftui/config/AppConfig.ts"
 import { DebugAuthority, debugAuthorityLayer } from "@efftui/debugger/DebugAuthority.ts"
-import { debuggeeTestTimeout, greeterKeyIn, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
-import type { InspectorRuntime } from "@efftui/debugger/fixtures/inspectable-process.ts"
+import * as Inspectable from "@efftui/debugger/fixtures/inspectable-process.ts"
 import { appConfigTestLayer } from "@efftui/testing/app-layer.ts"
-import { componentHost, modelOf, press, reach } from "@efftui/testing/component.ts"
+import * as TestComponent from "@efftui/testing/component.ts"
 import { belowSession } from "@efftui/testing/debug-panes.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
@@ -32,7 +31,7 @@ const panelServices = (config: Layer.Layer<AppConfig>) =>
     debugControlLayer.pipe(Layer.provideMerge(debugAuthorityLayer)),
     config,
     commandRequestsLayer,
-    componentHost,
+    TestComponent.componentHost,
     Logger.layer([]),
   )
 
@@ -56,8 +55,8 @@ type MountedPanel = { readonly model: () => PanelModel | undefined }
 
 const fixturePath = (fixture: string) => fileURLToPath(new URL(`../debugger/fixtures/${fixture}`, import.meta.url))
 
-const attachTo = Effect.fnUntraced(function* (runtime: InspectorRuntime, fixture: string) {
-  const debuggee = yield* spawnInspectable(runtime, fixture)
+const attachTo = Effect.fnUntraced(function* (runtime: Inspectable.InspectorRuntime, fixture: string) {
+  const debuggee = yield* Inspectable.spawnInspectable(runtime, fixture)
   const control = yield* DebugControl
 
   yield* control.attach(debuggee.url)
@@ -83,18 +82,18 @@ const rowsOf = (view: PanelView) =>
   )
 
 const reachView = (pane: MountedPanel, predicate: (view: PanelView) => boolean) =>
-  reach(pane, (model) => predicate(panelView(model))).pipe(Effect.map(panelView))
+  TestComponent.reach(pane, (model) => predicate(panelView(model))).pipe(Effect.map(panelView))
 
 const isCaptured = (view: PanelView) => view.phase === "captured"
 
 const showing = (row: string) => (view: PanelView) => rowsOf(view).includes(row)
 
 const moveTo = Effect.fnUntraced(function* (pane: MountedPanel, label: (row: string) => boolean) {
-  const view = panelView(modelOf(pane))
+  const view = panelView(TestComponent.modelOf(pane))
   const index = rowsOf(view).findIndex(label)
   const offset = index - view.cursor
 
-  yield* press(
+  yield* TestComponent.press(
     ...Array.filter(
       Array.makeBy(Math.abs(offset), () => (offset > 0 ? "tree.down" : "tree.up")),
       () => offset !== 0,
@@ -102,7 +101,7 @@ const moveTo = Effect.fnUntraced(function* (pane: MountedPanel, label: (row: str
   )
 })
 
-describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program", (runtime) => {
+describe.each<Inspectable.InspectorRuntime>(["node", "bun"])("debug panels on a %s program", (runtime) => {
   it.live(
     "Effect Context lists the paused fiber's services and expands one lazily",
     () =>
@@ -110,17 +109,17 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
         yield* attachTo(runtime, "pausing-program.ts")
         const pane = yield* mountContext
 
-        yield* reachView(pane, showing(`${greeterKeyIn("pausing-program")}: Object`))
-        yield* moveTo(pane, (row) => row.startsWith(greeterKeyIn("pausing-program")))
-        yield* press("tree.toggle")
+        yield* reachView(pane, showing(`${Inspectable.greeterKeyIn("pausing-program")}: Object`))
+        yield* moveTo(pane, (row) => row.startsWith(Inspectable.greeterKeyIn("pausing-program")))
+        yield* TestComponent.press("tree.toggle")
         const expanded = yield* reachView(pane, showing('  greeting: "hello"'))
 
         expect(rowsOf(expanded).filter((row) => row.includes("reet"))).toEqual([
-          `${greeterKeyIn("pausing-program")}: Object`,
+          `${Inspectable.greeterKeyIn("pausing-program")}: Object`,
           '  greeting: "hello"',
         ])
       }),
-    debuggeeTestTimeout,
+    Inspectable.debuggeeTestTimeout,
   )
 
   it.live(
@@ -136,7 +135,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
 
         expect(resumed.rows).toEqual([])
       }),
-    debuggeeTestTimeout,
+    Inspectable.debuggeeTestTimeout,
   )
 
   it.live(
@@ -147,7 +146,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
         const pane = yield* mountSpanStack
 
         const captured = yield* reachView(pane, isCaptured)
-        yield* press("tree.toggle")
+        yield* TestComponent.press("tree.toggle")
         const expanded = yield* reachView(pane, (view) => view.rows.length === 3)
 
         expect(rowsOf(captured)).toEqual([
@@ -160,7 +159,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
           "fixture.outer: pausing-program.ts:17:10",
         ])
       }),
-    debuggeeTestTimeout,
+    Inspectable.debuggeeTestTimeout,
   )
 
   it.live(
@@ -175,14 +174,14 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
           (view) => isCaptured(view) && rowsOf(view).some((row) => row.endsWith("(current): fixture.inner")),
         )
         yield* moveTo(pane, (row) => row.endsWith("(current): fixture.inner"))
-        yield* press("tree.toggle")
+        yield* TestComponent.press("tree.toggle")
         const expanded = yield* reachView(pane, (view) => rowsOf(view).some((row) => row.startsWith("  First Seen: ")))
         const current = rowsOf(expanded).findIndex((row) => row.endsWith("(current): fixture.inner"))
         const details = rowsOf(expanded).slice(current + 1, current + 7)
         const child = details[5] ?? ""
 
         yield* moveTo(pane, (row) => row === child)
-        yield* press("fiber.interrupt")
+        yield* TestComponent.press("fiber.interrupt")
         const afterInterrupt = yield* reachView(pane, (view) => isCaptured(view) && !rowsOf(view).includes(child))
 
         expect(details.slice(0, 4).map((row) => row.replace(/: .*/, ""))).toEqual([
@@ -195,7 +194,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
         expect(child).toMatch(/^ {2}Fiber#\d+$/)
         expect(rowsOf(afterInterrupt).filter((row) => row.trim() === child.trim())).toEqual([])
       }),
-    debuggeeTestTimeout,
+    Inspectable.debuggeeTestTimeout,
   )
 
   it.live(
@@ -206,9 +205,9 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
         const pane = yield* mountBreakpoints
 
         const unarmed = yield* reachView(pane, showing("☐ Pause debug on defects"))
-        yield* press("debug.pause-on-defects")
+        yield* TestComponent.press("debug.pause-on-defects")
         const revealed = yield* reachView(pane, (view) => view.rows.length === 2)
-        const location = Option.flatMap(modelOf(pane).reveal, (reveal) => reveal.location)
+        const location = Option.flatMap(TestComponent.modelOf(pane).reveal, (reveal) => reveal.location)
 
         expect(rowsOf(unarmed)).toEqual(["☐ Pause debug on defects"])
         expect(rowsOf(revealed).map((row) => row.split("\n")[0])).toEqual([
@@ -217,7 +216,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
         ])
         expect(location).toEqual(Option.some({ path: fixturePath("defect-program.ts"), line: 10, column: 73 }))
       }),
-    debuggeeTestTimeout,
+    Inspectable.debuggeeTestTimeout,
   )
 
   it.live(
@@ -228,15 +227,15 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
         const pane = yield* mountBreakpoints
 
         yield* reachView(pane, showing("☐ Pause debug on defects"))
-        yield* press("debug.pause-on-defects")
+        yield* TestComponent.press("debug.pause-on-defects")
         yield* reachView(pane, (view) => view.rows.length === 2)
         yield* resumeDebuggee
-        const resumed = yield* reach(pane, (model) => panelView(model).rows.length === 1)
+        const resumed = yield* TestComponent.reach(pane, (model) => panelView(model).rows.length === 1)
 
         expect(rowsOf(panelView(resumed))).toEqual(["☑ Pause debug on defects"])
         expect(resumed.reveal).toEqual(Option.none())
       }),
-    debuggeeTestTimeout,
+    Inspectable.debuggeeTestTimeout,
   )
 
   it.live(
@@ -247,10 +246,10 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
         const pane = yield* mountBreakpoints
 
         yield* reachView(pane, showing("☐ Pause debug on defects"))
-        yield* press("debug.pause-on-defects")
+        yield* TestComponent.press("debug.pause-on-defects")
         yield* reachView(pane, (view) => view.rows.length === 2)
         yield* moveTo(pane, (row) => row.startsWith("Fiber Defect"))
-        yield* press("tree.toggle")
+        yield* TestComponent.press("tree.toggle")
         const expanded = yield* reachView(pane, (view) => view.rows.length > 2)
         const defectFields = rowsOf(expanded).filter((row) => row.startsWith("  "))
         const stack = defectFields.find((row) => row.startsWith("  stack: ")) ?? "no stack row"
@@ -259,7 +258,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
         expect(stack).toStartWith('  stack: "Error')
         expect(stack).toContain("defect-program.ts:10:")
       }),
-    debuggeeTestTimeout,
+    Inspectable.debuggeeTestTimeout,
   )
 })
 
@@ -279,7 +278,7 @@ describe("a large program on node", () => {
           expect.stringMatching(/^Fiber#\d+ \(current\)$/),
         ])
       }),
-    debuggeeTestTimeout,
+    Inspectable.debuggeeTestTimeout,
   )
 })
 
@@ -291,7 +290,7 @@ itIgnoringInnerSpans.live(
       const pane = yield* mountSpanStack
 
       const ignoring = yield* reachView(pane, isCaptured)
-      yield* press("span-stack.ignore-list")
+      yield* TestComponent.press("span-stack.ignore-list")
       const everything = yield* reachView(pane, (view) => view.rows.length === 2 && !showing("…ignored…")(view))
 
       expect(rowsOf(ignoring)).toEqual(["…ignored…", "fixture.outer: pausing-program.ts:17:10"])
@@ -300,5 +299,5 @@ itIgnoringInnerSpans.live(
         "fixture.outer: pausing-program.ts:17:10",
       ])
     }),
-  debuggeeTestTimeout,
+  Inspectable.debuggeeTestTimeout,
 )
