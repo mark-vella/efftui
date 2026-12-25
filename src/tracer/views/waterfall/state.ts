@@ -108,9 +108,9 @@ const fitted = (bounds: ViewWindow.TimeWindow): Framing => frame(bounds, bounds)
 const earliestOriginSinceClear = (origin: Option.Option<bigint>, framing: Option.Option<Framing>) =>
   Option.match(framing, {
     onNone: () => origin,
-    onSome: ({ bounds }) =>
+    onSome: (current) =>
       origin.pipe(
-        Option.match({ onNone: () => bounds.start, onSome: (seen) => BigInt.min(seen, bounds.start) }),
+        Option.match({ onNone: () => current.bounds.start, onSome: (seen) => BigInt.min(seen, current.bounds.start) }),
         Option.some,
       ),
   })
@@ -122,17 +122,17 @@ const selectionAt = (order: ReadonlyArray<TimelineLayout.RowEntry>, index: numbe
 }
 
 const followSelection = (order: ReadonlyArray<TimelineLayout.RowEntry>, selection: Option.Option<Selection>) =>
-  Option.flatMap(selection, ({ spanId, index }) =>
-    Array.findFirstIndex(order, (entry) => entry.node.spanId === spanId).pipe(
+  Option.flatMap(selection, (selected) =>
+    Array.findFirstIndex(order, (entry) => entry.node.spanId === selected.spanId).pipe(
       Option.match({
-        onNone: () => selectionAt(order, index),
-        onSome: (found) => Option.some({ spanId, index: found }),
+        onNone: () => selectionAt(order, selected.index),
+        onSome: (found) => Option.some({ spanId: selected.spanId, index: found }),
       }),
     ),
   )
 
 const selectedIndex = (selection: Option.Option<Selection>) =>
-  Option.match(selection, { onNone: () => 0, onSome: ({ index }) => index })
+  Option.match(selection, { onNone: () => 0, onSome: (selected) => selected.index })
 
 const scrolled = (
   state: TimelineState,
@@ -140,7 +140,7 @@ const scrolled = (
   selection: Option.Option<Selection>,
 ) => scrollTopFor(state.scrollTop, selectedIndex(selection), order.length, visibleRows(state))
 
-const detailsSubject = (selection: Option.Option<Selection>) => Option.map(selection, ({ spanId }) => spanId)
+const detailsSubject = (selection: Option.Option<Selection>) => Option.map(selection, (selected) => selected.spanId)
 
 const placed = (
   state: TimelineState,
@@ -198,10 +198,10 @@ const shownScope = (state: TimelineState, told: Told) =>
 const automaticSpan = (told: Told, scope: TraceScope) =>
   TraceScope.match(scope, {
     AllTraces: () => Option.orElse(treeSpanIn(told), () => Array.head(told.tree.roots)),
-    Trace: ({ rootId }) =>
+    Trace: (trace) =>
       treeSpanIn(told).pipe(
-        Option.filter((spanId) => rootOf(told.tree, spanId) === rootId),
-        Option.getOrElse(() => rootId),
+        Option.filter((spanId) => rootOf(told.tree, spanId) === trace.rootId),
+        Option.getOrElse(() => trace.rootId),
         Option.some,
       ),
   })
@@ -352,7 +352,7 @@ export const cursorMoved: {
   select(state, (order) =>
     Option.match(state.selection, {
       onNone: () => (by > 0 ? 0 : order.length - 1),
-      onSome: ({ index }) => index + by,
+      onSome: (selected) => selected.index + by,
     }),
   ),
 )
@@ -366,7 +366,7 @@ const newestRootIndex = (order: ReadonlyArray<TimelineLayout.RowEntry>) =>
 export const wentToNewest = (state: TimelineState) => select(state, newestRootIndex)
 
 const selectedEntry = (state: TimelineState) =>
-  Option.flatMap(state.selection, ({ index }) => Array.get(orderOf(state), index))
+  Option.flatMap(state.selection, (selected) => Array.get(orderOf(state), selected.index))
 
 const withExpanded = (state: TimelineState, expanded: HashSet.HashSet<string>): TimelineState => {
   const order = TimelineLayout.rowOrder(state.tree, state.scope, expanded)
@@ -406,9 +406,9 @@ export const rowCollapsed = (state: TimelineState) =>
 const startOf = (node: SpanTree.SpanNode): Option.Option<bigint> =>
   SpanTree.SpanStatus.$match(SpanTree.status(node), {
     External: () => Option.none(),
-    Running: ({ startTime }) => Option.some(startTime),
-    LastSeen: ({ startTime }) => Option.some(startTime),
-    Ended: ({ startTime }) => Option.some(startTime),
+    Running: (timing) => Option.some(timing.startTime),
+    LastSeen: (timing) => Option.some(timing.startTime),
+    Ended: (timing) => Option.some(timing.startTime),
   })
 
 const zoomFocus = (state: TimelineState, window: ViewWindow.TimeWindow) =>
@@ -428,8 +428,13 @@ const windowMoved = (state: TimelineState, move: (framing: Framing) => ViewWindo
   })
 
 const zoomed = (factor: ViewWindow.ZoomFactor) => (state: TimelineState) =>
-  windowMoved(state, ({ bounds, window }) =>
-    ViewWindow.zoom({ window, bounds, factor, focus: zoomFocus(state, window) }),
+  windowMoved(state, (framing) =>
+    ViewWindow.zoom({
+      window: framing.window,
+      bounds: framing.bounds,
+      factor,
+      focus: zoomFocus(state, framing.window),
+    }),
   )
 
 export const zoomedIn = zoomed(ViewWindow.ZoomFactor(0.5))
@@ -437,7 +442,7 @@ export const zoomedIn = zoomed(ViewWindow.ZoomFactor(0.5))
 export const zoomedOut = zoomed(ViewWindow.ZoomFactor(2))
 
 const panned = (fraction: ViewWindow.PanFraction) => (state: TimelineState) =>
-  windowMoved(state, ({ bounds, window }) => ViewWindow.pan({ window, bounds, fraction }))
+  windowMoved(state, (framing) => ViewWindow.pan({ window: framing.window, bounds: framing.bounds, fraction }))
 
 export const pannedEarlier = panned(ViewWindow.PanFraction(-0.25))
 
@@ -456,7 +461,7 @@ export const followToggled = (state: TimelineState): TimelineState =>
 
 export const windowFitted = (state: TimelineState): TimelineState => ({
   ...state,
-  framing: Option.map(state.framing, ({ bounds }) => fitted(bounds)),
+  framing: Option.map(state.framing, (framing) => fitted(framing.bounds)),
   following: true,
 })
 
@@ -498,19 +503,19 @@ export const scopeToggled = (state: TimelineState): TimelineState => {
 export const selectedTraceRoot = (state: TimelineState): Option.Option<string> =>
   TraceScope.match(state.scope, {
     AllTraces: () =>
-      Option.flatMap(state.selection, ({ index }) =>
-        Array.findLast(Array.take(orderOf(state), index + 1), (entry) => entry.depth === 0).pipe(
+      Option.flatMap(state.selection, (selected) =>
+        Array.findLast(Array.take(orderOf(state), selected.index + 1), (entry) => entry.depth === 0).pipe(
           Option.map((entry) => entry.node.spanId),
         ),
       ),
-    Trace: ({ rootId }) => Option.some(rootId),
+    Trace: (trace) => Option.some(trace.rootId),
   })
 
 /** The selected span: it copies its span ID and reveals the source location its trace attribute names. */
 export const timelineSelected = (state: TimelineState): Option.Option<Selected> =>
-  Option.flatMap(state.selection, ({ spanId }) =>
-    Option.map(SpanTree.find(state.tree, spanId), (node) => ({
-      copy: Option.some({ name: `the span ID of ${SpanTree.label(node)}`, text: spanId }),
+  Option.flatMap(state.selection, (selected) =>
+    Option.map(SpanTree.find(state.tree, selected.spanId), (node) => ({
+      copy: Option.some({ name: `the span ID of ${SpanTree.label(node)}`, text: selected.spanId }),
       location: SpanTree.revealedLocation(node),
     })),
   )
@@ -521,8 +526,8 @@ export const originOf: {
 } = Function.dual(2, (state: TimelineState, bounds: ViewWindow.TimeWindow): SpanDetails.Origin =>
   TraceScope.match(state.scope, {
     AllTraces: () => SpanDetails.Origin.FirstSpan({ at: Option.getOrElse(state.origin, () => bounds.start) }),
-    Trace: ({ rootId }) =>
-      SpanTree.find(state.tree, rootId).pipe(
+    Trace: (trace) =>
+      SpanTree.find(state.tree, trace.rootId).pipe(
         Option.flatMap(startOf),
         Option.match({
           onNone: (): SpanDetails.Origin => SpanDetails.Origin.FirstTimedSpan({ at: bounds.start }),
@@ -534,12 +539,12 @@ export const originOf: {
 
 export const detailsOf = (state: TimelineState): Details.DetailsView =>
   state.selection.pipe(
-    Option.flatMap(({ spanId }) =>
+    Option.flatMap((selected) =>
       SpanDetails.spanDetails(
         state.tree,
-        spanId,
+        selected.spanId,
         state.now,
-        Option.map(state.framing, ({ bounds }) => originOf(state, bounds)),
+        Option.map(state.framing, (framing) => originOf(state, framing.bounds)),
       ),
     ),
     Option.getOrElse(() => SpanDetails.noSpanDetails),

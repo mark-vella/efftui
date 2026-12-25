@@ -167,7 +167,7 @@ const outOfTrace = (state: FlameState, rootId: string): FlameState => {
 const outOfEvictedTrace = (state: FlameState, tree: SpanTree.SpanTree): FlameState =>
   TraceScope.match(state.scope, {
     AllTraces: () => state,
-    Trace: ({ rootId }) => (Array.contains(tree.roots, rootId) ? state : outOfTrace(state, rootId)),
+    Trace: (trace) => (Array.contains(tree.roots, trace.rootId) ? state : outOfTrace(state, trace.rootId)),
   })
 
 /** A tree that arrives while the pane is hidden is kept, and the selection is fitted to it once the pane shows. */
@@ -214,7 +214,7 @@ export const scopeToggled: {
           })
         },
       }),
-    Trace: ({ rootId }) => fittedToGraph(outOfTrace(state, rootId)),
+    Trace: (trace) => fittedToGraph(outOfTrace(state, trace.rootId)),
   }),
 )
 

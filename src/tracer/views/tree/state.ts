@@ -202,9 +202,9 @@ export const startedAfresh = (state: TracerState): TracerState => ({
 })
 
 export const tracerSelected = (state: TracerState): Option.Option<Selected> =>
-  Option.map(selectedRow(state), ({ node }) => ({
-    copy: Option.some({ name: `the span ID of ${SpanTree.label(node)}`, text: node.spanId }),
-    location: SpanTree.revealedLocation(node),
+  Option.map(selectedRow(state), (row) => ({
+    copy: Option.some({ name: `the span ID of ${SpanTree.label(row.node)}`, text: row.node.spanId }),
+    location: SpanTree.revealedLocation(row.node),
   }))
 
 export const tracerDetailsSelected = (state: TracerState): Option.Option<Selected> =>

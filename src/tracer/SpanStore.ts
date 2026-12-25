@@ -56,8 +56,8 @@ export const spanStoreLayer = Layer.effect(
       SubscriptionRef.updateSome(ref, (current) => Option.liftPredicate(next(current), (tree) => tree !== current))
 
     const ingest = Telemetry.$match({
-      Reported: ({ clientId, message }) => change((tree) => SpanTree.ingest(tree, message, clientId)),
-      Departed: ({ clientId, at }) => change((tree) => SpanTree.departed(tree, clientId, at)),
+      Reported: (reported) => change((tree) => SpanTree.ingest(tree, reported.message, reported.clientId)),
+      Departed: (departed) => change((tree) => SpanTree.departed(tree, departed.clientId, departed.at)),
     })
 
     const reset = SubscriptionRef.update(ref, SpanTree.cleared).pipe(Effect.withSpan("SpanStore.reset"))

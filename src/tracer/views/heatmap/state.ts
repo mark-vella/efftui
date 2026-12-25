@@ -102,7 +102,11 @@ const summaryOf = (state: HeatmapState) =>
   Option.map(gridOf(state), (grid) => LatencyGrid.summary(grid, cursorCell(grid, state.cursor)))
 
 const selectedPopulation = (state: HeatmapState) =>
-  Option.map(summaryOf(state), ({ band, endedBetween }) => ({ band, endedBetween, filter: filterOf(state) }))
+  Option.map(summaryOf(state), (summary) => ({
+    band: summary.band,
+    endedBetween: summary.endedBetween,
+    filter: filterOf(state),
+  }))
 
 /** `after`, with its details back at the top when its cell counts other spans than the one in `before`. */
 const withDetailsFor = (before: HeatmapState, after: HeatmapState): HeatmapState => ({

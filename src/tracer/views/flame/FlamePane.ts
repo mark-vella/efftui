@@ -171,8 +171,10 @@ export const FlamePane = OpenTui.component({
       const request = (requested: CommandRequest) => $.run(RequestCommand.make({ request: requested }))
 
       return FlameMessage.match(message, {
-        ChangedTree: ({ tree, now }) =>
-          props.active ? State.treeChanged(model, tree, now) : State.treeChangedWhileHidden(model, tree, now),
+        ChangedTree: (change) =>
+          props.active
+            ? State.treeChanged(model, change.tree, change.now)
+            : State.treeChangedWhileHidden(model, change.tree, change.now),
         TickedClock: (tick) => State.clockTicked(model, tick.now),
         ShowedPane: () => State.shown(model),
         ResizedBody: (resize) => State.bodyResized(model, resize.body),

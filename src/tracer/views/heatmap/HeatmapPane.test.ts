@@ -61,10 +61,10 @@ const resize = (pane: MountedPane, body: Viewport) =>
   )
 
 const rootsReach = (pane: MountedPane, count: number) =>
-  TestComponent.reach(pane, ({ tree }) => tree.roots.length === count)
+  TestComponent.reach(pane, (state) => state.tree.roots.length === count)
 
 const holdsRoot = (pane: MountedPane, rootId: string) =>
-  TestComponent.reach(pane, ({ tree }) => tree.roots.includes(rootId))
+  TestComponent.reach(pane, (state) => state.tree.roots.includes(rootId))
 
 const drawn = (pane: MountedPane) => heatmapPane(TestComponent.modelOf(pane))
 
@@ -81,7 +81,8 @@ const settle = (pane: MountedPane, commands: ReadonlyArray<CommandId>) =>
 
 const copiedText = (request: CommandRequests.CommandRequest) =>
   CommandRequests.CommandRequest.match(request, {
-    Copy: ({ selected }) => Option.flatMap(selected, ({ copy }) => Option.map(copy, ({ text }) => text)),
+    Copy: (state) =>
+      Option.flatMap(state.selected, (selection) => Option.map(selection.copy, (copyable) => copyable.text)),
     Reveal: () => Option.none(),
     Export: () => Option.none(),
     SaveTheme: () => Option.none(),
@@ -278,7 +279,10 @@ for (const { where, layer } of spanStores) {
 
             yield* SpanStore.use((store) => store.reset)
             yield* ingest(later)
-            yield* TestComponent.reach(pane, ({ tree }) => tree.roots.length === 3 && tree.roots.includes("late-3"))
+            yield* TestComponent.reach(
+              pane,
+              (state) => state.tree.roots.length === 3 && state.tree.roots.includes("late-3"),
+            )
 
             expect([moved, footerOf(pane)]).toEqual([
               ["> 316µs and ≤ 1.00ms  ended 7.50ms to 5.00ms before the newest span  0 spans", ""],

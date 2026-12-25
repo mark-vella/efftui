@@ -50,7 +50,7 @@ const listeningPort = (model: ClientsModel) =>
     Initializing: () => Option.none<number>(),
     Stopped: () => Option.none<number>(),
     Starting: () => Option.none<number>(),
-    Listening: ({ port }) => Option.some(port),
+    Listening: (status) => Option.some(status.port),
     Failed: () => Option.none<number>(),
   })
 
@@ -93,9 +93,9 @@ const portIsBound = (port: number) =>
 
 const statusLabel = DevToolsDomain.ServerStatus.$match({
   Stopped: () => "stopped",
-  Starting: ({ port }) => `starting on ${port}`,
-  Listening: ({ port }) => `listening on ${port}`,
-  Failed: ({ port }) => `failed on ${port}`,
+  Starting: (status) => `starting on ${status.port}`,
+  Listening: (status) => `listening on ${status.port}`,
+  Failed: (status) => `failed on ${status.port}`,
 })
 
 const recordStatusChanges = Effect.gen(function* () {
@@ -105,8 +105,8 @@ const recordStatusChanges = Effect.gen(function* () {
 
   const statuses = Option.match(remote, {
     onNone: () => clients.status,
-    onSome: ({ client }) =>
-      Stream.unwrap(client.events.subscribe({ headers: {}, query: {} })).pipe(
+    onSome: (session) =>
+      Stream.unwrap(session.client.events.subscribe({ headers: {}, query: {} })).pipe(
         Stream.filter((event) => event.type === "session.snapshot" || event.type === "ingest.status"),
         Stream.map((event) =>
           serverStatusOf(event.type === "session.snapshot" ? event.info.ingestStatus : event.ingestStatus),
@@ -206,11 +206,11 @@ const portInUse = (port: number) =>
     }),
   )
 
-const logLine = ({ at, event }: State.LogEntry) =>
-  `${DateTime.toEpochMillis(at) / 1000}s ${State.ConnectionEvent.match(event, {
-    ServerListening: ({ port }) => `server listening on ${port}`,
+const logLine = (entry: State.LogEntry) =>
+  `${DateTime.toEpochMillis(entry.at) / 1000}s ${State.ConnectionEvent.match(entry.event, {
+    ServerListening: (event) => `server listening on ${event.port}`,
     ServerStopped: () => "server stopped",
-    ServerFailed: ({ port }) => `server failed on ${port}`,
+    ServerFailed: (event) => `server failed on ${event.port}`,
     ClientConnected: (connected) => `${connected.client.name} connected`,
     ClientDisconnected: (disconnected) => `${disconnected.client.name} disconnected`,
     ClientActivated: (activated) => `${activated.client.name} made active`,
@@ -353,7 +353,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
 
             expect([
               result.writes.revision,
-              Option.map(result.writes.last, ({ consumer, write }) => ({ consumer, write })),
+              Option.map(result.writes.last, (last) => ({ consumer: last.consumer, write: last.write })),
             ]).toEqual([
               SessionRevision.make(2),
               Option.some({ consumer: { kind: "tui", name: `efftui@${process.pid}` }, write: "SelectClient" }),
@@ -532,8 +532,8 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
 
               return yield* Stream.fromIterable(expectedBurstOutcomes(port)).pipe(
                 Stream.mapEffect(playBurst(pane, port, statusChanges)),
-                Stream.takeUntil(({ expected, outcome }) => !Equal.equals(expected, outcome)),
-                Stream.map(({ outcome }) => outcome),
+                Stream.takeUntil((comparison) => !Equal.equals(comparison.expected, comparison.outcome)),
+                Stream.map((comparison) => comparison.outcome),
                 Stream.runCollect,
               )
             }).pipe(Effect.scoped, Effect.provide(paneLayerOn(port)))
@@ -829,12 +829,12 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
     })
 
     const detailText = State.DetailLine.match({
-      Heading: ({ text }) => text,
-      Note: ({ text }) => text,
-      Fact: ({ label, value }) =>
-        State.DetailValue.match(value, {
-          Text: ({ text }) => `${label} ${text}`,
-          Since: () => label,
+      Heading: (line) => line.text,
+      Note: (line) => line.text,
+      Fact: (line) =>
+        State.DetailValue.match(line.value, {
+          Text: (value) => `${line.label} ${value.text}`,
+          Since: () => line.label,
         }),
       Blank: () => "",
     })

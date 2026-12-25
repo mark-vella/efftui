@@ -79,7 +79,7 @@ const startFlame = Effect.fnUntraced(function* (messages: ReadonlyArray<SpanTree
   const pane = yield* mountPane(true)
 
   yield* resize(pane, { columns: 40, rows })
-  yield* after(pane, [], ({ tree }) => tree.roots.length > 0)
+  yield* after(pane, [], (state) => state.tree.roots.length > 0)
 
   return pane
 })
@@ -90,11 +90,11 @@ const lineText = (state: FlameState, index: number) =>
   Option.match(Array.get(flamePane(state).details.full, index), {
     onNone: () => "",
     onSome: Details.DetailLine.$match({
-      Title: ({ text }) => text,
-      Heading: ({ text }) => text,
-      Text: ({ text }) => text,
-      Fact: ({ label, value }) => `${label}: ${value}`,
-      Hint: ({ text }) => text,
+      Title: (line) => line.text,
+      Heading: (line) => line.text,
+      Text: (line) => line.text,
+      Fact: (line) => `${line.label}: ${line.value}`,
+      Hint: (line) => line.text,
       Blank: () => "",
     }),
   })
@@ -104,7 +104,7 @@ const pathOf = (state: FlameState): string => lineText(state, 0)
 const rowTexts = (state: FlameState) =>
   Array.map(flamePane(state).rows, (row) =>
     Array.join(
-      Array.map(row.runs, ({ text, fill }) => (fill === "selected" ? `[${text.trimEnd()}]` : text)),
+      Array.map(row.runs, (run) => (run.fill === "selected" ? `[${run.text.trimEnd()}]` : run.text)),
       "",
     ).trimEnd(),
   )
@@ -132,13 +132,13 @@ for (const { where, layer } of spanStores) {
             const zoomed = yield* after(
               pane,
               ["flame.scope", "flame.child", "flame.zoom"],
-              ({ zoom }) => zoom.length === 1,
+              (state) => state.zoom.length === 1,
             )
 
             yield* ingestAll(laterRequests)
             yield* TestClock.adjust("100 millis")
 
-            const evicted = yield* after(pane, [], ({ tree }) => !Array.contains(tree.roots, "first"))
+            const evicted = yield* after(pane, [], (state) => !Array.contains(state.tree.roots, "first"))
 
             expect([headerOf(zoomed), pathOf(zoomed)]).toEqual(["Flame · trace request · zoomed", "db.query"])
             expect([headerOf(evicted), pathOf(evicted), evicted.zoom]).toEqual([
@@ -153,8 +153,8 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           const pane = yield* startFlame(chain, 13)
 
-          const deepest = yield* after(pane, presses(8, "flame.child"), ({ selected }) => selected.length === 8)
-          const top = yield* after(pane, presses(8, "flame.parent"), ({ selected }) => selected.length === 0)
+          const deepest = yield* after(pane, presses(8, "flame.child"), (state) => state.selected.length === 8)
+          const top = yield* after(pane, presses(8, "flame.parent"), (state) => state.selected.length === 0)
 
           expect([rowTexts(deepest), rowTexts(top)]).toEqual([
             ["d4 · 10.0ms", "d5 · 10.0ms", "d6 · 10.0ms", "[d7 · 10.0ms]"],
@@ -172,7 +172,7 @@ for (const { where, layer } of spanStores) {
 
             const pane = yield* mountPane(false)
 
-            yield* after(pane, [], ({ tree }) => tree.roots.length > 0)
+            yield* after(pane, [], (state) => state.tree.roots.length > 0)
             yield* resize(pane, { columns: 40, rows: 10 })
             yield* TestClock.adjust("1 second")
 
@@ -183,12 +183,12 @@ for (const { where, layer } of spanStores) {
             const shown = yield* after(
               pane,
               ["flame.child"],
-              ({ selected, now }) => selected.length === 1 && millisOf(now) === 1012,
+              (state) => state.selected.length === 1 && millisOf(state.now) === 1012,
             ).pipe(Effect.map(reading))
 
             yield* TestClock.adjust("100 millis")
 
-            const ticked = yield* after(pane, [], ({ now }) => millisOf(now) > 1012).pipe(Effect.map(reading))
+            const ticked = yield* after(pane, [], (state) => millisOf(state.now) > 1012).pipe(Effect.map(reading))
 
             yield* setActive(pane, false)
             yield* after(pane, [], () => true)
@@ -197,7 +197,7 @@ for (const { where, layer } of spanStores) {
             const hiddenAgain = yield* resize(pane, { columns: 43, rows: 10 }).pipe(Effect.map(reading))
 
             yield* setActive(pane, true)
-            yield* after(pane, [], ({ now }) => millisOf(now) === 2112)
+            yield* after(pane, [], (state) => millisOf(state.now) === 2112)
             yield* ingestAll([
               Fixtures.span({ spanId: "job", name: "job", status: Fixtures.succeededBetween(at(0), at(1150)) }),
             ])
@@ -228,18 +228,18 @@ for (const { where, layer } of spanStores) {
             yield* ingestAll(request("third", 40))
             yield* TestClock.adjust("100 millis")
 
-            const changed = yield* after(pane, [], ({ tree }) => tree.roots.length === 3)
+            const changed = yield* after(pane, [], (state) => state.tree.roots.length === 3)
 
             yield* setActive(pane, false)
             yield* setActive(pane, true)
 
             const reshown = yield* after(pane, [], () => true)
 
-            const moved = yield* after(pane, ["flame.child"], ({ selected }) => selected.length === 2)
+            const moved = yield* after(pane, ["flame.child"], (state) => state.selected.length === 2)
 
             yield* after(pane, ["flame.parent", ...presses(2, "details.down")], scrolled(2))
 
-            const rescoped = yield* after(pane, ["flame.scope"], ({ scope }) => TraceScope.guards.Trace(scope))
+            const rescoped = yield* after(pane, ["flame.scope"], (state) => TraceScope.guards.Trace(state.scope))
 
             expect([changed.detailsTop, reshown.detailsTop, moved.detailsTop, rescoped.detailsTop]).toEqual([
               3, 3, 0, 0,

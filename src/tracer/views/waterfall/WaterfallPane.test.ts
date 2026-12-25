@@ -75,10 +75,10 @@ const ingestAll = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
   )
 
 const windowOf = (state: State.TimelineState) =>
-  Option.map(state.framing, ({ window }) => [millisOf(window.start), millisOf(window.end)])
+  Option.map(state.framing, (framing) => [millisOf(framing.window.start), millisOf(framing.window.end)])
 
 const boundsOf = (state: State.TimelineState) =>
-  Option.map(state.framing, ({ bounds }) => [millisOf(bounds.start), millisOf(bounds.end)])
+  Option.map(state.framing, (framing) => [millisOf(framing.bounds.start), millisOf(framing.bounds.end)])
 
 const rowTexts = (state: State.TimelineState) =>
   Array.map(timelinePane(state).rows, (row) => `${row.isSelected ? ">" : " "}${row.name}`)
@@ -86,11 +86,11 @@ const rowTexts = (state: State.TimelineState) =>
 const headerOf = (state: State.TimelineState): string => timelinePane(state).summary.full
 
 const lineText = Details.DetailLine.$match({
-  Title: ({ text }) => text,
-  Heading: ({ text }) => `# ${text}`,
-  Text: ({ text }) => text,
-  Fact: ({ label, value }) => `${label}: ${value}`,
-  Hint: ({ text }) => text,
+  Title: (line) => line.text,
+  Heading: (line) => `# ${line.text}`,
+  Text: (line) => line.text,
+  Fact: (line) => `${line.label}: ${line.value}`,
+  Hint: (line) => line.text,
   Blank: () => "",
 })
 
@@ -330,7 +330,7 @@ for (const { where, layer } of spanStores) {
               }),
             ])
 
-            expect(Option.map(state.selection, ({ spanId }) => spanId)).toEqual(Option.some("remote"))
+            expect(Option.map(state.selection, (selection) => selection.spanId)).toEqual(Option.some("remote"))
 
             const zoomed = yield* after(pane, ["timeline.zoom-in"], windowIs(3, 9))
             const later = yield* after(pane, ["timeline.pan-later"], windowIs(4.5, 10.5))
@@ -881,7 +881,7 @@ for (const { where, layer } of spanStores) {
 
               expect([
                 headerOf(refilled),
-                Option.map(refilled.selection, ({ spanId }) => spanId),
+                Option.map(refilled.selection, (selection) => selection.spanId),
                 headerOf(widened),
               ]).toEqual([
                 "trace 1 of 1 · 1 span · 0–5.00ms · following",
@@ -1151,7 +1151,7 @@ for (const { where, layer } of spanStores) {
             expect([
               changed.details.line,
               hidden.details.line,
-              Option.map(reassigned.selection, ({ spanId }) => spanId),
+              Option.map(reassigned.selection, (selection) => selection.spanId),
               reassigned.details,
             ]).toEqual([3, 3, Option.some("poll"), { line: 0, top: 0 }])
           }),
@@ -1193,7 +1193,7 @@ for (const { where, layer } of spanStores) {
             const crowded = yield* after(pane, ["timeline.expand"], (state) => HashSet.has(state.expanded, "crowd"))
 
             const deep = yield* after(pane, presses(600, "timeline.next"), (state) =>
-              Option.exists(state.selection, ({ index }) => index === 1099),
+              Option.exists(state.selection, (selection) => selection.index === 1099),
             )
 
             expect([

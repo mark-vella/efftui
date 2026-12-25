@@ -207,11 +207,11 @@ export const WaterfallPane = OpenTui.component({
       const request = (requested: CommandRequest) => $.run(RequestCommand.make({ request: requested }))
 
       return WaterfallMessage.match(message, {
-        ChangedTree: ({ tree, now }) =>
+        ChangedTree: (change) =>
           changed(
             props.active
-              ? State.treeChanged(model, { tree, now, treeSpan: props.treeSpan })
-              : State.treeChangedWhileHidden(model, tree, now),
+              ? State.treeChanged(model, { tree: change.tree, now: change.now, treeSpan: props.treeSpan })
+              : State.treeChangedWhileHidden(model, change.tree, change.now),
           ),
         TickedClock: (tick) => State.clockTicked(model, tick.now),
         ShowedPane: () => changed(State.shown(model, props.treeSpan)),

@@ -31,8 +31,8 @@ const connectDemo = (port: number) =>
   demo.pipe(Effect.provide(DevTools.layer(`ws://localhost:${port}/?name=demo-app`)), Effect.forkScoped)
 
 const rowText = TreeRow.$match({
-  Metric: ({ view }) => view.id,
-  Detail: ({ detail }) => `  ${detail.label}`,
+  Metric: (row) => row.view.id,
+  Detail: (row) => `  ${row.detail.label}`,
 })
 
 const paneLines = (pane: MetricsTreePane) =>

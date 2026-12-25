@@ -119,7 +119,7 @@ export const HeatmapPane = OpenTui.component({
       return HeatmapMessage.match(message, {
         ChangedTree: (change) => State.treeChanged(model, change.tree),
         ResizedBody: (resize) => State.bodyResized(model, resize.body),
-        MovedCursor: ({ columns, bands }) => State.cursorMoved(model, { columns, bands }),
+        MovedCursor: (move) => State.cursorMoved(model, { columns: move.columns, bands: move.bands }),
         WentToBusiest: () => State.wentToBusiest(model),
         PressedNextFilter: () => State.filteredByNext(model),
         PressedPreviousFilter: () => State.filteredByPrevious(model),
