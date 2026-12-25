@@ -99,6 +99,7 @@ checked again with Bun 1.5.0 by `bun test src/release/notices`. The darwin-arm64
 | Package                                                    | Version | License | Targets      | Notes                                                   |
 | ---------------------------------------------------------- | ------- | ------- | ------------ | ------------------------------------------------------- |
 | effect, @effect/platform-bun, @effect/platform-node-shared | 4.2.2   | MIT     | all          | effect carries the ported code listed below             |
+| @effect/ui-opentui                                         | 4.2.2   | MIT     | all          | the renderer that draws Effect UI with OpenTUI          |
 | @opentui/core                                              | 0.9.19  | MIT     | all          | inlined packages, grammars, queries and fonts below     |
 | @opentui/keymap                                            | 0.9.19  | MIT     | all          | bundles hold only OpenTUI's own sources                 |
 | @opentui/core-linux-x64                                    | 0.9.19  | MIT     | linux-x64    | `libopentui.so`                                         |

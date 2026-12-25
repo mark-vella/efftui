@@ -142,7 +142,7 @@ const lintPolicy = (source: string, file = "src/policy.ts") =>
   lint({ [file]: source }).pipe(Effect.map(reportedAs((finding) => finding.rule)))
 
 const boundaryMessages = {
-  otherView: "A view reads another view's fact through its section",
+  otherView: "A view gets another view's fact as a prop",
   wiringFromView: "Every `<section>/wiring.ts` imports its section's views",
   viewFromDomain: "Only `<section>/wiring.ts` and `src/app` import views",
   foreignViews: "A section's wiring connects its own views only",

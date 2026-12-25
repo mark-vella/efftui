@@ -193,12 +193,11 @@ Read `repos/effect/packages/effect/src/ui` and `repos/effect/packages/ui/opentui
   `oxlint.config.ts`, which rejects `@efftui/` there.
 - A section (`clients`, `tracer`, `metrics`, `debug`) owns its domain facts at
   `src/<section>/`, lists its surfaces' views in `<section>/routes.ts`, and
-  keeps each view at `<section>/views/<view>/` with that view's own
-  state.
+  keeps each view at `<section>/views/<view>/` with that view's own state.
   Only `<section>/wiring.ts` and `src/app` import a view. A view never imports
-  another view or its section's `wiring.ts`; it reads a cross-view fact through
-  a section channel (`<section>/atoms.ts`, forwarded in `wiring.ts`). The lint
-  rule `efftui/view-boundaries` enforces this.
+  another view or its section's `wiring.ts`; it gets a cross-view fact as a prop
+  from the component above it and emits its own facts to it. The lint rule
+  `efftui/view-boundaries` enforces this.
 - Keep code clean: separate logical groups of statements with a blank line,
   keep related variables together, write few comments, and test behaviour, not
   implementation.
@@ -395,6 +394,7 @@ prints its Cause. The lint rule `efftui/no-manual-effect-run-in-tests` rejects `
   `TestConsole.errorLines`; a spy on `console` sees nothing and passes.
 - Wait on a readiness signal (`reach`, `frameShowing`, a `Deferred`, a `Latch`), never a fixed sleep. A sleep is fine
   only when the delay is the behaviour under test.
+- List a new render test in the `asyncFunction` entry of `tsconfig.json`, where `async` is allowed.
 - Render tests stay on `bun:test` and reach Effects through a `src/testing` helper, such as `startSession` in
   `app-session.ts`, `onDisk` and `temporaryDirectory` in `disk.ts`, or `pickFreePort` in `free-port.ts`.
 - `bun test` runs on Linux and macOS. The process probes in `src/testing/serve-process.ts` read `ss` and `/proc` on
