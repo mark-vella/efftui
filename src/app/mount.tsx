@@ -2,15 +2,16 @@ import type * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import type * as Scope from "effect/Scope"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import { createRef } from "react"
 
 import { RegistryContext, scheduleTask } from "@effect/atom-react"
-import { commands } from "@efftui/commands/atoms.ts"
 import { commandKeys, commandKeysAtom } from "@efftui/keymap/command-keys.ts"
 import { resolveKeybinds } from "@efftui/keymap/keybind.ts"
 import { registerAppKeymap } from "@efftui/keymap/register.ts"
+import { syncStatusKeys } from "@efftui/keymap/status-keys.ts"
 import { omarchyAtom, themes } from "@efftui/theme/atoms.ts"
 import { flame } from "@efftui/tracer/views/flame/atoms.ts"
 import { heatmap } from "@efftui/tracer/views/heatmap/atoms.ts"
@@ -46,7 +47,6 @@ const mountOn = Effect.fn("mountApp")(function* (
   yield* AtomRegistry.mount(registry, appActor)
   yield* AtomRegistry.mount(registry, themes.actor)
   yield* AtomRegistry.mount(registry, omarchyAtom)
-  yield* AtomRegistry.mount(registry, commands.actor)
   yield* Effect.forEach(tracerViewActors, (actor) => AtomRegistry.mount(registry, actor), {
     concurrency: 1,
     discard: true,
@@ -68,7 +68,13 @@ const mountOn = Effect.fn("mountApp")(function* (
   const keymap = createDefaultOpenTuiKeymap(renderer)
   const helpScroll = createRef<ScrollBoxRenderable>()
 
-  const panes = yield* mountPanes({ renderer, registry, services, shown: actor.getSnapshot().context })
+  const panes = yield* mountPanes({
+    renderer,
+    registry,
+    services,
+    shown: actor.getSnapshot().context,
+    problem: Option.map(config.problem, (problem) => problem.message),
+  })
 
   yield* Effect.acquireRelease(
     Effect.sync(() => registerAppKeymap({ keymap, keybinds, registry, appActor: actor, helpScroll, panes })),
@@ -76,6 +82,7 @@ const mountOn = Effect.fn("mountApp")(function* (
   )
 
   registry.set(commandKeysAtom, commandKeys(keymap))
+  yield* syncStatusKeys(registry, keymap)
 
   yield* Effect.acquireRelease(
     Effect.sync(() => {
@@ -84,7 +91,7 @@ const mountOn = Effect.fn("mountApp")(function* (
       root.render(
         <RegistryContext.Provider value={registry}>
           <KeymapProvider keymap={keymap}>
-            <Shell helpScroll={helpScroll} attachPanes={panes.attach} />
+            <Shell helpScroll={helpScroll} panes={panes} />
           </KeymapProvider>
         </RegistryContext.Provider>,
       )

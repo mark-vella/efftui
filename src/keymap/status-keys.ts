@@ -10,7 +10,7 @@ import * as Atom from "effect/reactivity/Atom"
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
 
 import type { KeyEvent, Renderable } from "@opentui/core"
-import type { ActiveKey, Keymap, KeySequencePart } from "@opentui/keymap"
+import type { ActiveKey, Keymap } from "@opentui/keymap"
 import { formatKeySequence } from "@opentui/keymap/extras"
 
 import { keyFormat } from "./command-keys.ts"
@@ -110,7 +110,7 @@ const boundHint = (
   )
 }
 
-export const keyHints = (activeKeys: ReadonlyArray<ActiveKey>): ReadonlyArray<StatusHint> =>
+const keyHints = (activeKeys: ReadonlyArray<ActiveKey>): ReadonlyArray<StatusHint> =>
   Function.pipe(
     statusHints,
     Array.map((hint) => boundHint(activeKeys, hint)),
@@ -123,14 +123,11 @@ const noKeys: StatusKeys = { hints: [], pending: Option.none() }
 
 export const statusKeysAtom = Atom.make(noKeys).pipe(Atom.keepAlive)
 
-export const pendingKeys = (pending: ReadonlyArray<KeySequencePart>) =>
-  Option.liftPredicate(pending, Array.isReadonlyArrayNonEmpty).pipe(
-    Option.map((sequence) => formatKeySequence(sequence, keyFormat)),
-  )
-
 const statusKeys = (keymap: Keymap<Renderable, KeyEvent>): StatusKeys => ({
   hints: keyHints(keymap.getActiveKeys()),
-  pending: pendingKeys(keymap.getPendingSequence()),
+  pending: Option.liftPredicate(keymap.getPendingSequence(), Array.isReadonlyArrayNonEmpty).pipe(
+    Option.map((pending) => formatKeySequence(pending, keyFormat)),
+  ),
 })
 
 /** Keeps `statusKeysAtom` equal to the keymap's state for as long as the current scope is open. */

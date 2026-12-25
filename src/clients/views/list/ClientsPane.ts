@@ -59,6 +59,12 @@ export const ClientsMessage = UiSchema.TaggedEnum({
   CompletedWriteSession: {},
 })
 
+/** What the pane read of the server and its clients, for the header, which shows it in the same frame. */
+export const ClientsEvents = UiSchema.TaggedEnum({
+  ChangedServer: { server: ServerView },
+  ChangedClients: { view: ClientsView },
+})
+
 export type ClientsModel = typeof ClientsModel.Type
 
 export const ClientsModel = Schema.Struct({
@@ -315,6 +321,7 @@ export const ClientsPane = OpenTui.component({
   props: Schema.Struct({ focus: Pane, active: Schema.Boolean }),
   model: ClientsModel,
   message: ClientsMessage,
+  events: ClientsEvents,
   reads: { theme: Shared.Palette, keys: Shared.CommandKeys, terminal: Shared.TerminalSize },
 })
   .make({
@@ -350,9 +357,13 @@ export const ClientsPane = OpenTui.component({
 
       return ClientsMessage.match(message, {
         ChangedServer: (change) =>
-          $.evolve({ ...State.serverChanged(model, change.server, change.at), now: change.at }),
+          $.evolve({ ...State.serverChanged(model, change.server, change.at), now: change.at }).emit(
+            ClientsEvents.ChangedServer({ server: change.server }),
+          ),
         ChangedClients: (change) =>
-          $.evolve({ ...State.clientsChanged(model, change.view, change.at), now: change.at }),
+          $.evolve({ ...State.clientsChanged(model, change.view, change.at), now: change.at }).emit(
+            ClientsEvents.ChangedClients({ view: change.view }),
+          ),
         PassedSecond: (second) => $.evolve({ now: second.now }),
         PressedStartServer: () => writeWhenIdle(SessionWrite.cases.StartServer.make({})),
         PressedStopServer: () => writeWhenIdle(SessionWrite.cases.StopServer.make({})),

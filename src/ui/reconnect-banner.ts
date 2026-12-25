@@ -26,7 +26,7 @@ export const reconnectBanner = <Msg>(shown: {
     lostConnection,
     Option.match({
       onNone: () => null,
-      onSome: ({ reason, attempt }) =>
+      onSome: (lost) =>
         h.box
           .style({
             position: "absolute",
@@ -42,7 +42,7 @@ export const reconnectBanner = <Msg>(shown: {
             textLine(
               h,
               { fg: theme.background },
-              `session connection lost: ${describeDisconnect(reason)} · reconnecting, attempt ${attempt}`,
+              `session connection lost: ${describeDisconnect(lost.reason)} · reconnecting, attempt ${lost.attempt}`,
             ),
           ),
     }),

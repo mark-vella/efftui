@@ -1,6 +1,6 @@
 import type { DebuggerStatus } from "@efftui/debugger/DebugAuthority.ts"
 
-import { pauseNotice, unknownFacts } from "./pause.ts"
+import { pauseNotice } from "./pause.ts"
 import type { CurrentFiber, DebugFacts, DefectCheck } from "./pause.ts"
 import * as Session from "./session.ts"
 
@@ -27,11 +27,4 @@ export const sharedSession = (
       heldElsewhere: Session.heldElsewhere(session),
     },
   }
-}
-
-export const noSession: SharedSession = {
-  view: Session.sessionView(Session.initialSession),
-  status: Session.detachedStatus,
-  claims: [],
-  facts: unknownFacts,
 }

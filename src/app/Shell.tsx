@@ -1,55 +1,33 @@
 import * as Match from "effect/Match"
-import * as Option from "effect/Option"
 
 import { useAtomSuspense, useAtomValue } from "@effect/atom-react"
-import { activeClientAtom, clientCountAtom, serverAtom } from "@efftui/clients/atoms.ts"
-import { foreignClaimsAtom, sessionViewAtom } from "@efftui/debug/atoms.ts"
 import type { HelpScroll } from "@efftui/keymap/register.ts"
 import { FlamePane } from "@efftui/tracer/views/flame/FlamePane.tsx"
 import { HeatmapPane } from "@efftui/tracer/views/heatmap/HeatmapPane.tsx"
 import { TimelinePane } from "@efftui/tracer/views/waterfall/TimelinePane.tsx"
 import { AttachDialog } from "@efftui/ui/AttachDialog.tsx"
-import { ConfigProblem } from "@efftui/ui/ConfigProblem.tsx"
 import { HelpPanel } from "@efftui/ui/HelpPanel.tsx"
-import { NoticeLine } from "@efftui/ui/NoticeLine.tsx"
-import { ReconnectBanner } from "@efftui/ui/ReconnectBanner.tsx"
-import { StatusLine } from "@efftui/ui/StatusLine.tsx"
 import { ThemePicker } from "@efftui/ui/ThemePicker.tsx"
 import { WhichKey } from "@efftui/ui/WhichKey.tsx"
-import { useTheme } from "@efftui/ui/use-theme.ts"
+import { createPortal } from "@opentui/react"
 
-import { Header } from "./Header.tsx"
-import { PanesSlot } from "./PanesSlot.tsx"
-import { focusAtom, modeAtom, sessionLinkAtom, surfaceAtom, viewsAtom } from "./atoms.ts"
-import type { Mode, Pane } from "./machine.ts"
-import { shownPane } from "./panes.ts"
+import { modeAtom, shownAtom } from "./atoms.ts"
+import type { Mode } from "./machine.ts"
 import type { MountedPanes } from "./panes.ts"
-import type { SurfaceId } from "./surfaces.ts"
-import type { CurrentViews } from "./views.ts"
 
-const TracerViews = ({ view, focus }: { readonly view: CurrentViews["tracer"]; readonly focus: Pane }) =>
-  Match.value(view).pipe(
-    Match.whenOr("tree", "operations", () => null),
-    Match.when("heatmap", () => <HeatmapPane focus={focus} />),
-    Match.when("waterfall", () => <TimelinePane focus={focus} />),
-    Match.when("flame", () => <FlamePane focus={focus} />),
-    Match.exhaustive,
-  )
+/** The Tracer views that React still draws, inside the body of `panes.ts`. */
+const TracerViews = () => {
+  const { surface, views, focus } = useAtomValue(shownAtom)
 
-const SurfacePane = ({
-  surface,
-  views,
-  focus,
-}: {
-  readonly surface: SurfaceId
-  readonly views: CurrentViews
-  readonly focus: Pane
-}) => {
-  return Match.value(surface).pipe(
-    Match.when("tracer", () => <TracerViews view={views.tracer} focus={focus} />),
-    Match.whenOr("clients", "metrics", "context", "span-stack", "fibers", "breakpoints", () => null),
-    Match.exhaustive,
-  )
+  return surface === "tracer"
+    ? Match.value(views.tracer).pipe(
+        Match.whenOr("tree", "operations", () => null),
+        Match.when("heatmap", () => <HeatmapPane focus={focus} />),
+        Match.when("waterfall", () => <TimelinePane focus={focus} />),
+        Match.when("flame", () => <FlamePane focus={focus} />),
+        Match.exhaustive,
+      )
+    : null
 }
 
 const Overlay = ({ mode, helpScroll }: { readonly mode: Mode; readonly helpScroll: HelpScroll }) =>
@@ -61,38 +39,16 @@ const Overlay = ({ mode, helpScroll }: { readonly mode: Mode; readonly helpScrol
     Match.exhaustive,
   )
 
-export const Shell = ({
-  helpScroll,
-  attachPanes,
-}: {
-  readonly helpScroll: HelpScroll
-  readonly attachPanes: MountedPanes["attach"]
-}) => {
-  const theme = useTheme()
-  const focus = useAtomSuspense(focusAtom).value
-  const surface = useAtomSuspense(surfaceAtom).value
-  const views = useAtomSuspense(viewsAtom).value
+/** The app as `panes.ts` draws it, with the overlays above it. */
+export const Shell = ({ helpScroll, panes }: { readonly helpScroll: HelpScroll; readonly panes: MountedPanes }) => {
   const mode = useAtomSuspense(modeAtom).value
-  const server = useAtomSuspense(serverAtom).value
-  const clientCount = useAtomSuspense(clientCountAtom).value
-  const activeClient = useAtomSuspense(activeClientAtom).value
-  const session = useAtomValue(sessionViewAtom)
-  const link = useAtomSuspense(sessionLinkAtom).value
-  const claims = useAtomValue(foreignClaimsAtom)
 
   return (
-    <box width="100%" height="100%" flexDirection="column" backgroundColor={theme.background}>
-      <Header surface={surface} views={views} server={server} active={activeClient} clientCount={clientCount} />
-      <box flexGrow={1} flexDirection="row">
-        <PanesSlot attach={attachPanes} visible={Option.isSome(shownPane({ surface, views }))} />
-        <SurfacePane surface={surface} views={views} focus={focus} />
-      </box>
-      <NoticeLine />
-      <ConfigProblem />
-      <StatusLine session={session} link={link} claims={claims} />
-      <ReconnectBanner link={link} />
+    <>
+      <box ref={panes.attach} width="100%" height="100%" />
+      {createPortal(<TracerViews />, panes.reactView, null)}
       <Overlay mode={mode} helpScroll={helpScroll} />
       <WhichKey />
-    </box>
+    </>
   )
 }

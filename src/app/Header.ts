@@ -67,9 +67,9 @@ const serverState = (theme: Theme, server: ServerView) =>
   ServerView.match(server, {
     Initializing: () => ({ color: theme.textMuted, text: "server initializing" }),
     Stopped: () => ({ color: theme.warning, text: "server stopped" }),
-    Starting: ({ port }) => ({ color: theme.info, text: `server starting on :${port}` }),
-    Listening: ({ port }) => ({ color: theme.success, text: `server listening on :${port}` }),
-    Failed: ({ port }) => ({ color: theme.error, text: `server failed on :${port}` }),
+    Starting: (starting) => ({ color: theme.info, text: `server starting on :${starting.port}` }),
+    Listening: (listening) => ({ color: theme.success, text: `server listening on :${listening.port}` }),
+    Failed: (failed) => ({ color: theme.error, text: `server failed on :${failed.port}` }),
   })
 
 const BRAND = " efftui "
@@ -77,10 +77,12 @@ const BRAND = " efftui "
 const SEPARATOR = " · "
 
 const fittingSegments = (segments: ReadonlyArray<string>, room: number) =>
-  Array.reduce(segments, { kept: Array.empty<string>(), left: room }, ({ kept, left }, segment) => {
+  Array.reduce(segments, { kept: Array.empty<string>(), left: room }, (fitting, segment) => {
     const cells = cellWidth(SEPARATOR) + cellWidth(segment)
 
-    return cells <= left ? { kept: [...kept, segment], left: left - cells } : { kept, left: 0 }
+    return cells <= fitting.left
+      ? { kept: [...fitting.kept, segment], left: fitting.left - cells }
+      : { kept: fitting.kept, left: 0 }
   })
 
 const countSegments = (counts: HeaderModel) =>

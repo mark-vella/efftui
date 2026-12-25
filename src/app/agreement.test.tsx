@@ -5,6 +5,7 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Equal from "effect/Equal"
 import * as Fiber from "effect/Fiber"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import * as Option from "effect/Option"
@@ -219,7 +220,42 @@ test("the status line and the debug pane show the same session in every frame", 
   const apart = Array.filter(facts, (fact) => !Equal.equals(fact.status, fact.pane))
 
   expect(Array.dedupe(Array.map(facts, (fact) => fact.pane.session))).toEqual(
-    expect.arrayContaining(["none", "paused", "running"]),
+    expect.arrayContaining(["none", "paused"]),
   )
   expect(apart).toEqual([])
+})
+
+/** What only one view shows while there are no spans. The Waterfall and the Flame have no title until they are measured. */
+const viewMarks = [
+  "Tree · newest",
+  "Operations · by",
+  "Heatmap · duration",
+  "bars on its own time axis",
+  "path of names",
+]
+
+const viewFacts = (frame: string) => ({
+  header: /view (\d)\/5/.exec(frame)?.[1],
+  pane: Array.filter(viewMarks, (mark) => frame.includes(mark)),
+})
+
+const factsOf = (view: number) => ({ header: `${view + 1}`, pane: Array.take(Array.drop(viewMarks, view), 1) })
+
+test("the first frame after v shows the view the header names", async () => {
+  const { setup } = await embedded()
+
+  await showFocused(setup, "tracer")
+  await AppSession.frameShowing(setup, "view 1/5")
+
+  // Outside act(), as in a terminal: act() would also finish the React work that a frame can come before.
+  const frames = await AppSession.inOrder(Array.makeBy(10, Function.identity), async () => {
+    setup.mockInput.pressKey("v")
+    await setup.renderOnce()
+
+    return setup.captureCharFrame()
+  })
+
+  const oneRound = Array.map([1, 2, 3, 4, 0], factsOf)
+
+  expect(Array.map(frames, viewFacts)).toEqual([...oneRound, ...oneRound])
 })

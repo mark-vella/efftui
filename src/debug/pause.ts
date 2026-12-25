@@ -118,9 +118,3 @@ export type DebugFacts = {
   readonly current: CurrentFiber
   readonly heldElsewhere: boolean
 }
-
-export const unknownFacts: DebugFacts = {
-  notice: PauseNotice.cases.Detached.make({ agentEnded: Option.none() }),
-  current: CurrentFiber.cases.Unread.make({}),
-  heldElsewhere: false,
-}

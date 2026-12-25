@@ -1,18 +1,10 @@
 import type * as Atom from "effect/reactivity/Atom"
 
-import { appRuntime } from "@efftui/app/runtime.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import type { ViewId, ViewOf } from "@efftui/app/views.ts"
 import { flame } from "@efftui/tracer/views/flame/atoms.ts"
 import { heatmap } from "@efftui/tracer/views/heatmap/atoms.ts"
 import { timeline } from "@efftui/tracer/views/waterfall/atoms.ts"
-import { createActorAtoms } from "@xstate/effect/atom"
-
-import { commandsMachine } from "./machine.ts"
-
-export const commands = createActorAtoms(appRuntime, commandsMachine)
-
-export const noticeAtom = commands.select((snapshot) => snapshot.context.notice)
 
 export type SelectionCommand = { readonly type: "VALUE.COPY" } | { readonly type: "LOCATION.REVEAL" }
 

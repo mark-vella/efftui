@@ -1,4 +1,4 @@
-import { describe, expect } from "bun:test"
+import { expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
@@ -127,186 +127,148 @@ const done = (text: string): Notice => ({ text: displayText(text), tone: "done" 
 
 const failed = (text: string): Notice => ({ text: displayText(text), tone: "failed" })
 
-describe("NoticeLine", () => {
-  it.effect("copy puts the selected text on the clipboard and says what it copied", () => {
-    const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
+it.effect("copy puts the selected text on the clipboard and says what it copied", () => {
+  const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
 
-    return Effect.gen(function* () {
-      const line = yield* mountLine
-      const notice = yield* noticeAfter(line, copying(Option.some({ name: "http.route", text: "/orders\n?page=2" })))
+  return Effect.gen(function* () {
+    const line = yield* mountLine
+    const notice = yield* noticeAfter(line, copying(Option.some({ name: "http.route", text: "/orders\n?page=2" })))
 
-      expect(Ref.getUnsafe(copies)).toEqual(["/orders\n?page=2"])
-      expect(notice).toEqual(done("Copied http.route: /orders ?page=2"))
-    }).pipe(withServices({ terminal: terminalRecordingLayer(copies) }))
-  })
+    expect(Ref.getUnsafe(copies)).toEqual(["/orders\n?page=2"])
+    expect(notice).toEqual(done("Copied http.route: /orders ?page=2"))
+  }).pipe(withServices({ terminal: terminalRecordingLayer(copies) }))
+})
 
-  it.effect("a clipboard send failure gets a cause-neutral notice with recovery", () =>
-    Effect.gen(function* () {
-      const { result: notice, lines } = yield* withLogLines(
-        Effect.gen(function* () {
-          const line = yield* mountLine
+it.effect("a clipboard send failure gets a cause-neutral notice with recovery", () =>
+  Effect.gen(function* () {
+    const { result: notice, lines } = yield* withLogLines(
+      Effect.gen(function* () {
+        const line = yield* mountLine
 
-          return yield* noticeAfter(line, copying(Option.some({ name: "http.route", text: "/orders" })))
-        }),
-      )
-
-      expect(notice).toEqual(failed("Could not copy http.route; try again or use an OSC 52 terminal"))
-      expect(lines).toEqual([
-        expect.stringMatching(
-          /^level=WARN message="Command failed" cause="Terminal\.ClipboardUnavailable: Clipboard unavailable[^]* notice="Could not copy http\.route; try again or use an OSC 52 terminal"$/,
-        ),
-      ])
-    }).pipe(
-      withServices({
-        terminal: Layer.succeed(
-          Terminal,
-          Terminal.of({
-            copy: Effect.fn("Terminal.copy")(() => ClipboardUnavailable.make({}).pipe(Effect.fail)),
-            handOver: Effect.fn("Terminal.handOver")((effect) => effect),
-          }),
-        ),
+        return yield* noticeAfter(line, copying(Option.some({ name: "http.route", text: "/orders" })))
       }),
-    ),
-  )
+    )
 
-  it.effect("copy with nothing selected, or on a row with nothing to copy, copies nothing and says so", () => {
-    const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
+    expect(notice).toEqual(failed("Could not copy http.route; try again or use an OSC 52 terminal"))
+    expect(lines).toEqual([
+      expect.stringMatching(
+        /^level=WARN message="Command failed" cause="Terminal\.ClipboardUnavailable: Clipboard unavailable[^]* notice="Could not copy http\.route; try again or use an OSC 52 terminal"$/,
+      ),
+    ])
+  }).pipe(
+    withServices({
+      terminal: Layer.succeed(
+        Terminal,
+        Terminal.of({
+          copy: Effect.fn("Terminal.copy")(() => ClipboardUnavailable.make({}).pipe(Effect.fail)),
+          handOver: Effect.fn("Terminal.handOver")((effect) => effect),
+        }),
+      ),
+    }),
+  ),
+)
 
-    return Effect.gen(function* () {
-      const line = yield* mountLine
-      const nothingSelected = yield* noticeAfter(line, copyingNothingSelected)
-      const nothingToCopy = yield* noticeAfter(line, copying(Option.none()))
+it.effect("copy with nothing selected, or on a row with nothing to copy, copies nothing and says so", () => {
+  const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
 
-      expect(Ref.getUnsafe(copies)).toEqual([])
-      expect([nothingSelected, nothingToCopy]).toEqual([failed("Nothing to copy here"), failed("Nothing to copy here")])
-    }).pipe(withServices({ terminal: terminalRecordingLayer(copies) }))
-  })
+  return Effect.gen(function* () {
+    const line = yield* mountLine
+    const nothingSelected = yield* noticeAfter(line, copyingNothingSelected)
+    const nothingToCopy = yield* noticeAfter(line, copying(Option.none()))
 
-  it.effect("reveal on a selection without a location shows the pane's reason and opens nothing", () => {
-    const opened = Ref.makeUnsafe<ReadonlyArray<SourceLocation>>([])
+    expect(Ref.getUnsafe(copies)).toEqual([])
+    expect([nothingSelected, nothingToCopy]).toEqual([failed("Nothing to copy here"), failed("Nothing to copy here")])
+  }).pipe(withServices({ terminal: terminalRecordingLayer(copies) }))
+})
 
-    return Effect.gen(function* () {
-      const line = yield* mountLine
-      const notice = yield* noticeAfter(line, revealing(Result.fail("request has no source location")))
+it.effect("reveal on a selection without a location shows the pane's reason and opens nothing", () => {
+  const opened = Ref.makeUnsafe<ReadonlyArray<SourceLocation>>([])
 
-      expect(Ref.getUnsafe(opened)).toEqual([])
-      expect(notice).toEqual(failed("request has no source location"))
-    }).pipe(withServices({ editor: editorOpening("code", opened) }))
-  })
+  return Effect.gen(function* () {
+    const line = yield* mountLine
+    const notice = yield* noticeAfter(line, revealing(Result.fail("request has no source location")))
 
-  it.effect("reveal with nothing selected says so and opens nothing", () => {
-    const opened = Ref.makeUnsafe<ReadonlyArray<SourceLocation>>([])
+    expect(Ref.getUnsafe(opened)).toEqual([])
+    expect(notice).toEqual(failed("request has no source location"))
+  }).pipe(withServices({ editor: editorOpening("code", opened) }))
+})
 
-    return Effect.gen(function* () {
-      const line = yield* mountLine
-      const notice = yield* noticeAfter(line, revealingNothingSelected)
+it.effect("reveal with nothing selected says so and opens nothing", () => {
+  const opened = Ref.makeUnsafe<ReadonlyArray<SourceLocation>>([])
 
-      expect(Ref.getUnsafe(opened)).toEqual([])
-      expect(notice).toEqual(failed("Nothing selected to reveal"))
-    }).pipe(withServices({ editor: editorOpening("code", opened) }))
-  })
+  return Effect.gen(function* () {
+    const line = yield* mountLine
+    const notice = yield* noticeAfter(line, revealingNothingSelected)
 
-  it.effect("reveal opens the selection's location in the editor and says where and with what", () => {
-    const opened = Ref.makeUnsafe<ReadonlyArray<SourceLocation>>([])
+    expect(Ref.getUnsafe(opened)).toEqual([])
+    expect(notice).toEqual(failed("Nothing selected to reveal"))
+  }).pipe(withServices({ editor: editorOpening("code", opened) }))
+})
 
-    return Effect.gen(function* () {
+it.effect("reveal opens the selection's location in the editor and says where and with what", () => {
+  const opened = Ref.makeUnsafe<ReadonlyArray<SourceLocation>>([])
+
+  return Effect.gen(function* () {
+    const line = yield* mountLine
+    const notice = yield* noticeAfter(line, revealing(Result.succeed(location)))
+
+    expect(Ref.getUnsafe(opened)).toEqual([location])
+    expect(notice).toEqual(done("Opened /srv/app/src/main.ts:12:3 in nvim"))
+  }).pipe(withServices({ editor: editorOpening("nvim", opened) }))
+})
+
+for (const [reason, error, text] of [
+  ["no editor is set", NoEditor.make({}), "No editor: set $VISUAL or $EDITOR before starting efftui"],
+  [
+    "the editor exits unsuccessfully",
+    EditorFailed.make({ command: "vim +12 /srv/app/src/main.ts", reason: "exited with code 1", cause: 1 }),
+    "Editor failed: exited with code 1; check outside efftui: vim +12 /srv/app/src/main.ts",
+  ],
+] as const) {
+  it.effect(`reveal when ${reason} says why nothing opened`, () =>
+    Effect.gen(function* () {
       const line = yield* mountLine
       const notice = yield* noticeAfter(line, revealing(Result.succeed(location)))
 
-      expect(Ref.getUnsafe(opened)).toEqual([location])
-      expect(notice).toEqual(done("Opened /srv/app/src/main.ts:12:3 in nvim"))
-    }).pipe(withServices({ editor: editorOpening("nvim", opened) }))
-  })
-
-  for (const [reason, error, text] of [
-    ["no editor is set", NoEditor.make({}), "No editor: set $VISUAL or $EDITOR before starting efftui"],
-    [
-      "the editor exits unsuccessfully",
-      EditorFailed.make({ command: "vim +12 /srv/app/src/main.ts", reason: "exited with code 1", cause: 1 }),
-      "Editor failed: exited with code 1; check outside efftui: vim +12 /srv/app/src/main.ts",
-    ],
-  ] as const) {
-    it.effect(`reveal when ${reason} says why nothing opened`, () =>
-      Effect.gen(function* () {
-        const line = yield* mountLine
-        const notice = yield* noticeAfter(line, revealing(Result.succeed(location)))
-
-        expect(notice).toEqual(failed(text))
-      }).pipe(
-        withServices({
-          editor: Layer.succeed(Editor, Editor.of({ open: Effect.fn("Editor.open")(() => Effect.fail(error)) })),
-        }),
-      ),
-    )
-  }
-
-  it.effect("export names the file it wrote and how many spans and metrics it holds", () =>
-    Effect.gen(function* () {
-      const line = yield* mountLine
-      const notice = yield* noticeAfter(line, press("session.export"))
-
-      expect(notice).toEqual(done("Exported 6 spans and 2 metrics to /state/exports/now.json"))
-    }).pipe(withServices()),
-  )
-
-  it.effect("export of one span and one metric names each in the singular", () =>
-    Effect.gen(function* () {
-      const line = yield* mountLine
-      const notice = yield* noticeAfter(line, press("session.export"))
-
-      expect(notice).toEqual(done("Exported 1 span and 1 metric to /state/exports/now.json"))
-    }).pipe(withServices({ session: exportedTo("/state/exports/now.json", { spans: 1, metrics: 1 }) })),
-  )
-
-  it.live(
-    "while the line waits for a command, an export sent in the same instant a copy is queued runs after the copy, and neither is lost",
-    () => {
-      const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
-      const waiting = Deferred.makeUnsafe<void>()
-
-      return Effect.gen(function* () {
-        const line = yield* mountLine
-
-        yield* Deferred.await(waiting)
-        yield* copying(Option.some({ name: "http.route", text: "/orders" }))
-        yield* press("session.export")
-
-        const exported = yield* reach(line, exportNoticeShown)
-
-        expect({ copies: Ref.getUnsafe(copies), notice: Option.getOrUndefined(exported.notice) }).toEqual({
-          copies: ["/orders"],
-          notice: done("Exported 6 spans and 2 metrics to /state/exports/now.json"),
-        })
-      }).pipe(withServices({ terminal: terminalRecordingLayer(copies) }), Effect.provide(requestsSignalling(waiting)))
-    },
-  )
-
-  it.live("export sent while a copy runs waits for the copy, then runs", () => {
-    const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
-    const copyStarted = Deferred.makeUnsafe<void>()
-    const copyMayFinish = Deferred.makeUnsafe<void>()
-
-    const slowCopy = Layer.succeed(
-      Terminal,
-      Terminal.of({
-        copy: Effect.fn("Terminal.copy")((text: string) =>
-          Deferred.succeed(copyStarted, undefined).pipe(
-            Effect.andThen(Deferred.await(copyMayFinish)),
-            Effect.andThen(Ref.update(copies, Array.append(text))),
-          ),
-        ),
-        handOver: Effect.fn("Terminal.handOver")((effect) => effect),
+      expect(notice).toEqual(failed(text))
+    }).pipe(
+      withServices({
+        editor: Layer.succeed(Editor, Editor.of({ open: Effect.fn("Editor.open")(() => Effect.fail(error)) })),
       }),
-    )
+    ),
+  )
+}
+
+it.effect("export names the file it wrote and how many spans and metrics it holds", () =>
+  Effect.gen(function* () {
+    const line = yield* mountLine
+    const notice = yield* noticeAfter(line, press("session.export"))
+
+    expect(notice).toEqual(done("Exported 6 spans and 2 metrics to /state/exports/now.json"))
+  }).pipe(withServices()),
+)
+
+it.effect("export of one span and one metric names each in the singular", () =>
+  Effect.gen(function* () {
+    const line = yield* mountLine
+    const notice = yield* noticeAfter(line, press("session.export"))
+
+    expect(notice).toEqual(done("Exported 1 span and 1 metric to /state/exports/now.json"))
+  }).pipe(withServices({ session: exportedTo("/state/exports/now.json", { spans: 1, metrics: 1 }) })),
+)
+
+it.live(
+  "while the line waits for a command, an export sent in the same instant a copy is queued runs after the copy, and neither is lost",
+  () => {
+    const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
+    const waiting = Deferred.makeUnsafe<void>()
 
     return Effect.gen(function* () {
       const line = yield* mountLine
 
+      yield* Deferred.await(waiting)
       yield* copying(Option.some({ name: "http.route", text: "/orders" }))
-      yield* Deferred.await(copyStarted)
-      yield* reach(line, (model) => model.running === 1)
       yield* press("session.export")
-      yield* Deferred.succeed(copyMayFinish, undefined)
 
       const exported = yield* reach(line, exportNoticeShown)
 
@@ -314,147 +276,177 @@ describe("NoticeLine", () => {
         copies: ["/orders"],
         notice: done("Exported 6 spans and 2 metrics to /state/exports/now.json"),
       })
-    }).pipe(withServices({ terminal: slowCopy }))
-  })
+    }).pipe(withServices({ terminal: terminalRecordingLayer(copies) }), Effect.provide(requestsSignalling(waiting)))
+  },
+)
 
-  it.effect("a failed export says why", () =>
-    Effect.gen(function* () {
-      const line = yield* mountLine
-      const notice = yield* noticeAfter(line, press("session.export"))
+it.live("export sent while a copy runs waits for the copy, then runs", () => {
+  const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
+  const copyStarted = Deferred.makeUnsafe<void>()
+  const copyMayFinish = Deferred.makeUnsafe<void>()
 
-      expect(notice).toEqual(failed("Could not export the session: EACCES: permission denied"))
-    }).pipe(
-      withServices({
-        session: Layer.mock(SessionWrites)({
-          exportSession: () =>
-            Effect.fail(
-              SessionExportFailed.make({ kind: "WriteFailed", reason: "EACCES: permission denied", cause: "EACCES" }),
-            ),
-        }),
-      }),
-    ),
+  const slowCopy = Layer.succeed(
+    Terminal,
+    Terminal.of({
+      copy: Effect.fn("Terminal.copy")((text: string) =>
+        Deferred.succeed(copyStarted, undefined).pipe(
+          Effect.andThen(Deferred.await(copyMayFinish)),
+          Effect.andThen(Ref.update(copies, Array.append(text))),
+        ),
+      ),
+      handOver: Effect.fn("Terminal.handOver")((effect) => effect),
+    }),
   )
 
-  it.effect(
-    "saving a theme writes it and leaves the notice on show as it was, still going away in five seconds",
-    () => {
-      const saved = Ref.makeUnsafe<ReadonlyArray<ThemeId>>([])
+  return Effect.gen(function* () {
+    const line = yield* mountLine
 
-      return Effect.gen(function* () {
+    yield* copying(Option.some({ name: "http.route", text: "/orders" }))
+    yield* Deferred.await(copyStarted)
+    yield* reach(line, (model) => model.running === 1)
+    yield* press("session.export")
+    yield* Deferred.succeed(copyMayFinish, undefined)
+
+    const exported = yield* reach(line, exportNoticeShown)
+
+    expect({ copies: Ref.getUnsafe(copies), notice: Option.getOrUndefined(exported.notice) }).toEqual({
+      copies: ["/orders"],
+      notice: done("Exported 6 spans and 2 metrics to /state/exports/now.json"),
+    })
+  }).pipe(withServices({ terminal: slowCopy }))
+})
+
+it.effect("a failed export says why", () =>
+  Effect.gen(function* () {
+    const line = yield* mountLine
+    const notice = yield* noticeAfter(line, press("session.export"))
+
+    expect(notice).toEqual(failed("Could not export the session: EACCES: permission denied"))
+  }).pipe(
+    withServices({
+      session: Layer.mock(SessionWrites)({
+        exportSession: () =>
+          Effect.fail(
+            SessionExportFailed.make({ kind: "WriteFailed", reason: "EACCES: permission denied", cause: "EACCES" }),
+          ),
+      }),
+    }),
+  ),
+)
+
+it.effect("saving a theme writes it and leaves the notice on show as it was, still going away in five seconds", () => {
+  const saved = Ref.makeUnsafe<ReadonlyArray<ThemeId>>([])
+
+  return Effect.gen(function* () {
+    const line = yield* mountLine
+
+    yield* noticeAfter(line, copyingNothingSelected)
+    yield* savingTheme("nord")
+
+    const afterSaving = yield* reach(line, savedAndReady(saved))
+
+    yield* TestClock.adjust("5 seconds")
+
+    const expired = yield* reach(line, (model) => Option.isNone(model.notice))
+
+    expect(Ref.getUnsafe(saved)).toEqual(["nord"])
+    expect([afterSaving.notice, expired.notice]).toEqual([Option.some(failed("Nothing to copy here")), Option.none()])
+  }).pipe(withServices({ theme: themeSaving((theme) => Ref.update(saved, Array.append(theme))) }))
+})
+
+it.effect("saving a theme with no notice on show writes it and shows no notice", () => {
+  const saved = Ref.makeUnsafe<ReadonlyArray<ThemeId>>([])
+
+  return Effect.gen(function* () {
+    const line = yield* mountLine
+
+    yield* savingTheme("nord")
+
+    const afterSaving = yield* reach(line, savedAndReady(saved))
+
+    expect(Ref.getUnsafe(saved)).toEqual(["nord"])
+    expect(afterSaving.notice).toEqual(Option.none())
+  }).pipe(withServices({ theme: themeSaving((theme) => Ref.update(saved, Array.append(theme))) }))
+})
+
+it.effect("a theme that cannot be saved gets a notice saying why, logged as a warning", () =>
+  Effect.gen(function* () {
+    const { result: notice, lines } = yield* withLogLines(
+      Effect.gen(function* () {
         const line = yield* mountLine
 
-        yield* noticeAfter(line, copyingNothingSelected)
-        yield* savingTheme("nord")
-
-        const afterSaving = yield* reach(line, savedAndReady(saved))
-
-        yield* TestClock.adjust("5 seconds")
-
-        const expired = yield* reach(line, (model) => Option.isNone(model.notice))
-
-        expect(Ref.getUnsafe(saved)).toEqual(["nord"])
-        expect([afterSaving.notice, expired.notice]).toEqual([
-          Option.some(failed("Nothing to copy here")),
-          Option.none(),
-        ])
-      }).pipe(withServices({ theme: themeSaving((theme) => Ref.update(saved, Array.append(theme))) }))
-    },
-  )
-
-  it.effect("saving a theme with no notice on show writes it and shows no notice", () => {
-    const saved = Ref.makeUnsafe<ReadonlyArray<ThemeId>>([])
-
-    return Effect.gen(function* () {
-      const line = yield* mountLine
-
-      yield* savingTheme("nord")
-
-      const afterSaving = yield* reach(line, savedAndReady(saved))
-
-      expect(Ref.getUnsafe(saved)).toEqual(["nord"])
-      expect(afterSaving.notice).toEqual(Option.none())
-    }).pipe(withServices({ theme: themeSaving((theme) => Ref.update(saved, Array.append(theme))) }))
-  })
-
-  it.effect("a theme that cannot be saved gets a notice saying why, logged as a warning", () =>
-    Effect.gen(function* () {
-      const { result: notice, lines } = yield* withLogLines(
-        Effect.gen(function* () {
-          const line = yield* mountLine
-
-          return yield* noticeAfter(line, savingTheme("nord"))
-        }),
-      )
-
-      expect(notice).toEqual(failed("Theme active; not saved: EACCES: permission denied"))
-      expect(lines).toEqual([
-        expect.stringMatching(
-          /^level=WARN message="Command failed" cause="ThemeState\.ThemeNotSaved: Could not save the theme for future runs: EACCES: permission denied[^]* notice="Theme active; not saved: EACCES: permission denied"$/,
-        ),
-      ])
-    }).pipe(
-      withServices({
-        theme: themeSaving(() =>
-          Effect.fail(ThemeNotSaved.make({ reason: "EACCES: permission denied", cause: "EACCES" })),
-        ),
+        return yield* noticeAfter(line, savingTheme("nord"))
       }),
-    ),
-  )
+    )
 
-  it.effect("a notice goes away five seconds after it appears, and a newer notice starts its own five seconds", () =>
-    Effect.gen(function* () {
-      const line = yield* mountLine
-      const notice = () => Option.map(modelOf(line).notice, ({ text }): string => text)
+    expect(notice).toEqual(failed("Theme active; not saved: EACCES: permission denied"))
+    expect(lines).toEqual([
+      expect.stringMatching(
+        /^level=WARN message="Command failed" cause="ThemeState\.ThemeNotSaved: Could not save the theme for future runs: EACCES: permission denied[^]* notice="Theme active; not saved: EACCES: permission denied"$/,
+      ),
+    ])
+  }).pipe(
+    withServices({
+      theme: themeSaving(() =>
+        Effect.fail(ThemeNotSaved.make({ reason: "EACCES: permission denied", cause: "EACCES" })),
+      ),
+    }),
+  ),
+)
 
-      yield* noticeAfter(line, copyingNothingSelected)
-      yield* TestClock.adjust("4 seconds")
+it.effect("a notice goes away five seconds after it appears, and a newer notice starts its own five seconds", () =>
+  Effect.gen(function* () {
+    const line = yield* mountLine
+    const notice = () => Option.map(modelOf(line).notice, ({ text }): string => text)
 
-      const afterFour = notice()
+    yield* noticeAfter(line, copyingNothingSelected)
+    yield* TestClock.adjust("4 seconds")
 
-      yield* noticeAfter(line, press("session.export"))
-      yield* TestClock.adjust("4 seconds")
+    const afterFour = notice()
 
-      const fourIntoTheNewer = notice()
+    yield* noticeAfter(line, press("session.export"))
+    yield* TestClock.adjust("4 seconds")
 
-      yield* TestClock.adjust("1 second")
-      yield* reach(line, (model) => Option.isNone(model.notice))
+    const fourIntoTheNewer = notice()
 
-      expect([afterFour, fourIntoTheNewer, notice()]).toEqual([
-        Option.some("Nothing to copy here"),
-        Option.some("Exported 6 spans and 2 metrics to /state/exports/now.json"),
-        Option.none(),
-      ])
-    }).pipe(withServices()),
-  )
+    yield* TestClock.adjust("1 second")
+    yield* reach(line, (model) => Option.isNone(model.notice))
 
-  it.effect("a notice stays past its five seconds while a newer command runs", () => {
-    const exportMayFinish = Deferred.makeUnsafe<void>()
+    expect([afterFour, fourIntoTheNewer, notice()]).toEqual([
+      Option.some("Nothing to copy here"),
+      Option.some("Exported 6 spans and 2 metrics to /state/exports/now.json"),
+      Option.none(),
+    ])
+  }).pipe(withServices()),
+)
 
-    const slowExport = Layer.mock(SessionWrites)({
-      exportSession: () =>
-        Deferred.await(exportMayFinish).pipe(
-          Effect.as({ result: { file: "/late.json", spans: 1, metrics: 1 }, revision: SessionRevision.make(1) }),
-        ),
-    })
+it.effect("a notice stays past its five seconds while a newer command runs", () => {
+  const exportMayFinish = Deferred.makeUnsafe<void>()
 
-    return Effect.gen(function* () {
-      const line = yield* mountLine
-
-      yield* noticeAfter(line, copyingNothingSelected)
-      yield* press("session.export")
-      yield* reach(line, (model) => model.running === 1)
-      yield* TestClock.adjust("6 seconds")
-
-      const whileRunning = modelOf(line).notice
-
-      yield* Deferred.succeed(exportMayFinish, undefined)
-
-      const exported = yield* reach(line, exportNoticeShown)
-
-      expect([whileRunning, exported.notice]).toEqual([
-        Option.some(failed("Nothing to copy here")),
-        Option.some(done("Exported 1 span and 1 metric to /late.json")),
-      ])
-    }).pipe(withServices({ session: slowExport }))
+  const slowExport = Layer.mock(SessionWrites)({
+    exportSession: () =>
+      Deferred.await(exportMayFinish).pipe(
+        Effect.as({ result: { file: "/late.json", spans: 1, metrics: 1 }, revision: SessionRevision.make(1) }),
+      ),
   })
+
+  return Effect.gen(function* () {
+    const line = yield* mountLine
+
+    yield* noticeAfter(line, copyingNothingSelected)
+    yield* press("session.export")
+    yield* reach(line, (model) => model.running === 1)
+    yield* TestClock.adjust("6 seconds")
+
+    const whileRunning = modelOf(line).notice
+
+    yield* Deferred.succeed(exportMayFinish, undefined)
+
+    const exported = yield* reach(line, exportNoticeShown)
+
+    expect([whileRunning, exported.notice]).toEqual([
+      Option.some(failed("Nothing to copy here")),
+      Option.some(done("Exported 1 span and 1 metric to /late.json")),
+    ])
+  }).pipe(withServices({ session: slowExport }))
 })

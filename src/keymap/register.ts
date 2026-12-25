@@ -13,9 +13,8 @@ import type { AppEvent, Mode, Pane } from "@efftui/app/machine.ts"
 import type { MountedPanes } from "@efftui/app/panes.ts"
 import { SurfaceId } from "@efftui/app/surfaces.ts"
 import { switchesViews, ViewId } from "@efftui/app/views.ts"
-import { commands, detailsCopyOwners, detailsOwners, selectionOwners } from "@efftui/commands/atoms.ts"
+import { detailsCopyOwners, detailsOwners, selectionOwners } from "@efftui/commands/atoms.ts"
 import type { DetailsScroll, SelectionCommand } from "@efftui/commands/atoms.ts"
-import type { CommandsEvent } from "@efftui/commands/machine.ts"
 import { themeEntriesAtom, themes } from "@efftui/theme/atoms.ts"
 import type { ThemeEvent } from "@efftui/theme/machine.ts"
 import { flame } from "@efftui/tracer/views/flame/atoms.ts"
@@ -147,7 +146,6 @@ const commandRuns = (
       onSome: (owner) => registry.set(owner, event),
     })
 
-  const sendCommands = (event: CommandsEvent) => () => registry.set(commands.send, event)
   const goTo = (surface: SurfaceId) => send({ type: "SURFACE.SELECT", surface })
   const scrollHelp = (delta: number, unit: ScrollUnit) => () => helpScroll.current?.scrollBy(delta, unit)
 
@@ -192,7 +190,7 @@ const commandRuns = (
       sendTheme({ type: "PICKER.CANCEL" })()
       send({ type: "MODE.POP" })()
     },
-    "session.export": sendCommands({ type: "SESSION.EXPORT" }),
+    "session.export": publish("session.export"),
     "selection.copy": copyValue,
     "selection.reveal": sendSelection("selection.reveal", { type: "LOCATION.REVEAL" }),
     "server.start": publish("server.start"),

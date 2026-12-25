@@ -5,7 +5,7 @@ import * as MutableRef from "effect/MutableRef"
 import * as Option from "effect/Option"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 
-import { appActor, surfaceAtom } from "@efftui/app/atoms.ts"
+import { appActor } from "@efftui/app/atoms.ts"
 import { runAppOn } from "@efftui/app/runtime.ts"
 import { appLayerOn } from "@efftui/testing/app-layer.ts"
 import { it } from "@efftui/testing/effect-test.ts"
@@ -78,13 +78,11 @@ describe("syncTracerChannels: the Waterfall's pane visibility", () => {
       app.send({ type: "VIEW.SHOW", surface: "tracer", view: "waterfall" })
       yield* waitFor(app, ({ context }) => context.views.tracer === "waterfall")
 
-      const surface = yield* AtomRegistry.getResult(registry, surfaceAtom)
-
       registry.set(timeline.send, { type: "VIEWPORT.RESIZED", columns: 57, rows: 20 })
 
       const afterSurfaceChange = yield* waitFor(actor, ({ context }) => context.body.columns === 57)
 
-      expect([surface, afterSurfaceChange.value]).toEqual(["tracer", "hidden"])
+      expect([app.getSnapshot().context.surface, afterSurfaceChange.value]).toEqual(["tracer", "hidden"])
     }),
   )
 })

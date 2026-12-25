@@ -7,39 +7,56 @@ import * as Schema from "effect/Schema"
 import type * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import * as Component from "effect/ui/Component"
+import * as Mount from "effect/ui/Mount"
 import * as Renderer from "effect/ui/Renderer"
 
 import * as OpenTui from "@effect/ui-opentui/OpenTui"
 import * as OpenTuiHost from "@effect/ui-opentui/OpenTuiHost"
-import { ClientsPane } from "@efftui/clients/views/list/ClientsPane.ts"
-import { DebugSection } from "@efftui/debug/wiring.ts"
+import { ServerView } from "@efftui/clients/server-view.ts"
+import { ClientsEvents, ClientsPane } from "@efftui/clients/views/list/ClientsPane.ts"
+import { NoticeLine } from "@efftui/commands/NoticeLine.ts"
+import { ForeignClaim, initialSession, sessionView, SessionView } from "@efftui/debug/session.ts"
+import { DebugSection, DebugSectionEvents } from "@efftui/debug/wiring.ts"
+import { ClientsView } from "@efftui/devtools/domain.ts"
 import { KeyCommands, keyCommandsLayer } from "@efftui/keymap/KeyCommands.ts"
 import { MetricsSection } from "@efftui/metrics/wiring.ts"
 import { OperationsPane } from "@efftui/tracer/views/operations/OperationsPane.ts"
 import { TracerEvents, TracerPane } from "@efftui/tracer/views/tree/TracerPane.ts"
 import { forwardSelectedSpan } from "@efftui/tracer/wiring.ts"
-import { crashedPane } from "@efftui/ui/crashed-pane.ts"
+import { StatusLine } from "@efftui/ui/StatusLine.ts"
+import { crashedLine, crashedPane } from "@efftui/ui/crashed-pane.ts"
+import { headerRows } from "@efftui/ui/layout-budget.ts"
+import { reconnectBanner } from "@efftui/ui/reconnect-banner.ts"
 import * as Shared from "@efftui/ui/shared.ts"
+import { safeText } from "@efftui/ui/text.ts"
 import { BoxRenderable, CliRenderEvents } from "@opentui/core"
 import type { CliRenderer } from "@opentui/core"
 
+import { Header } from "./Header.ts"
+import { SessionLink, shownAtom } from "./atoms.ts"
+import type { Shown } from "./atoms.ts"
 import { Pane } from "./machine.ts"
 import type { AppServices } from "./runtime.ts"
 import { SurfaceId } from "./surfaces.ts"
 import { CurrentViews } from "./views.ts"
 
 /*
- * The bridge between the React shell and the panes that are Effect UI components: one Effect UI root, drawing into a box
- * that PanesSlot.tsx places in the shell. Slice 8 of the move to Effect UI makes the shell a component and deletes both
- * files.
+ * The app from the header to the status line, as one Effect UI root. Shell.tsx puts it on the screen, draws the
+ * overlays above it, and draws the Tracer views that are still React into a box in its body. Slice 8 of the move to
+ * Effect UI makes the overlays components too, and deletes Shell.tsx.
  */
 
-const PanesProps = Schema.Struct({ surface: SurfaceId, views: CurrentViews, focus: Pane })
+const PanesProps = Schema.Struct({
+  surface: SurfaceId,
+  views: CurrentViews,
+  focus: Pane,
+  problem: Schema.Option(Schema.String),
+})
 
 const TracerPaneName = Schema.Literals(["tree", "operations"])
 
 /** The component that draws the current view, or none while a React view does. */
-export const shownPane = (shown: Pick<typeof PanesProps.Type, "surface" | "views">) =>
+const shownPane = (shown: Pick<Shown, "surface" | "views">) =>
   Match.value(shown.surface).pipe(
     Match.when("clients", () => Option.some("clients" as const)),
     Match.when("metrics", () => Option.some("metrics" as const)),
@@ -48,20 +65,48 @@ export const shownPane = (shown: Pick<typeof PanesProps.Type, "surface" | "views
     Match.exhaustive,
   )
 
+/** The box that React draws a Tracer view into. */
+class ReactView extends Context.Service<ReactView, BoxRenderable>()("@markvella/efftui/app/panes/ReactView") {}
+
+const HoldReactView = Mount.make("HoldReactView", {}, (node: BoxRenderable) =>
+  ReactView.pipe(
+    Effect.flatMap((view) => Effect.sync(() => node.add(view))),
+    Effect.as(Component.noop),
+  ),
+)
+
+const PanesMessage = Schema.Union([TracerEvents, ClientsEvents, DebugSectionEvents])
+
+/**
+ * What more than one part of the screen shows. The pane that reads a fact sends it up, and the header and the status
+ * line get it as props, so they show it in the same frame.
+ */
+const PanesModel = Schema.Struct({
+  server: ServerView,
+  clients: ClientsView,
+  session: SessionView,
+  claims: Schema.Array(ForeignClaim),
+})
+
 const Panes = OpenTui.component({
   name: "Panes",
   props: PanesProps,
-  model: Schema.Null,
-  message: TracerEvents,
+  model: PanesModel,
+  message: PanesMessage,
   events: TracerEvents,
-  reads: { theme: Shared.Palette },
+  reads: { theme: Shared.Palette, link: SessionLink },
   // Bound children, so a pane keeps its state and its subscriptions while another view shows.
   children: (panes) => {
-    const { focus } = panes.props
+    const { surface, views, focus } = panes.props
+    const { server, clients, session, claims } = panes.model
     const maybeShown = shownPane(panes.props)
 
     return {
-      clients: Component.child(ClientsPane, { props: { focus, active: Option.contains(maybeShown, "clients") } }),
+      header: Component.child(Header, { props: { surface, views, server, clients } }),
+      clients: Component.child(ClientsPane, {
+        props: { focus, active: Option.contains(maybeShown, "clients") },
+        onEmit: (event) => event,
+      }),
       tree: Component.child(TracerPane, {
         props: { focus, active: Option.contains(maybeShown, "tree") },
         onEmit: (event) => event,
@@ -70,36 +115,76 @@ const Panes = OpenTui.component({
         props: { focus, active: Option.contains(maybeShown, "operations") },
       }),
       metrics: Component.child(MetricsSection, {
-        props: { view: panes.props.views.metrics, focus, active: Option.contains(maybeShown, "metrics") },
+        props: { view: views.metrics, focus, active: Option.contains(maybeShown, "metrics") },
       }),
-      debug: Component.child(DebugSection, { props: panes.props }),
+      debug: Component.child(DebugSection, { props: { surface, focus }, onEmit: (event) => event }),
+      notice: Component.child(NoticeLine),
+      status: Component.child(StatusLine, { props: { session, claims } }),
     }
   },
 }).make({
-  init: () => null,
-  update: ($, event) => $.emit(event),
+  init: () => ({
+    server: ServerView.cases.Initializing.make({}),
+    clients: { clients: [], active: Option.none() },
+    session: sessionView(initialSession),
+    claims: [],
+  }),
+  update: ($, message) =>
+    Match.valueTags(message, {
+      SelectedSpan: (selected) => $.emit(selected),
+      ChangedServer: (change) => $.evolve({ server: change.server }),
+      ChangedClients: (change) => $.evolve({ clients: change.view }),
+      ChangedSession: (change) => $.evolve({ session: change.view, claims: change.claims }),
+    }),
   view: (h) => {
-    const fallback = (crash: AsyncResult.Failure<never, unknown>) => crashedPane({ h, theme: h.reads.theme, crash })
+    const { theme, link } = h.reads
+    const maybeShown = shownPane(h.props)
+    const pane = (crash: AsyncResult.Failure<never, unknown>) => crashedPane({ h, theme, crash })
 
-    return h.box.style({ flexGrow: 1, flexDirection: "row" }).children(
-      Option.match(shownPane(h.props), {
-        onNone: () => null,
-        onSome: (name) => h.children[name]({ fallback }),
-      }),
-    )
+    const line = (rows: number) => (crash: AsyncResult.Failure<never, unknown>) =>
+      crashedLine({ h, theme, crash, rows })
+
+    return h.box
+      .style({ width: "100%", height: "100%", flexDirection: "column", backgroundColor: theme.background })
+      .children(
+        h.children.header({ fallback: line(headerRows) }),
+        h.box.style({ flexGrow: 1, flexDirection: "row" }).children(
+          Option.match(maybeShown, {
+            onNone: () => null,
+            onSome: (name) => h.children[name]({ fallback: pane }),
+          }),
+          h.box
+            .key("react-view")
+            .style({ flexGrow: 1, flexDirection: "row", visible: Option.isNone(maybeShown) })
+            .onMount(HoldReactView()),
+        ),
+        h.children.notice({ fallback: line(1) }),
+        Option.match(h.props.problem, {
+          onNone: () => null,
+          onSome: (problem) =>
+            h.box
+              .style({ flexShrink: 0, paddingLeft: 1, backgroundColor: theme.backgroundPanel })
+              .children(safeText(h, { fg: theme.error }, problem)),
+        }),
+        h.children.status({ fallback: line(1) }),
+        reconnectBanner({ h, theme, link }),
+      )
   },
 })
 
-/** Mounts the panes for as long as the current scope is open. They are drawn once `attach` gets the shell's box. */
+/** Mounts the app for as long as the current scope is open. It is drawn once `attach` gets the shell's box. */
 export const mountPanes = Effect.fn("mountPanes")(function* (options: {
   readonly renderer: CliRenderer
   readonly registry: AtomRegistry.AtomRegistry
   readonly services: Context.Context<AppServices>
-  readonly shown: typeof PanesProps.Type
+  readonly shown: Shown
+  readonly problem: Option.Option<string>
 }) {
-  const { renderer, registry } = options
-  const container = new BoxRenderable(renderer.root.ctx, { id: "panes", flexGrow: 1, flexDirection: "row" })
+  const { renderer, registry, problem } = options
+  const container = new BoxRenderable(renderer.root.ctx, { id: "panes", width: "100%", height: "100%" })
+  const reactView = new BoxRenderable(renderer.root.ctx, { id: "react-view", flexGrow: 1, flexDirection: "row" })
   const resize = () => registry.set(Shared.terminalSizeAtom, { columns: renderer.width, rows: renderer.height })
+  const propsOf = ({ surface, views, focus }: Shown) => ({ surface, views, focus, problem })
 
   resize()
   yield* Effect.acquireRelease(
@@ -108,9 +193,11 @@ export const mountPanes = Effect.fn("mountPanes")(function* (options: {
   )
 
   // Built in the app's scope: provided to the mount as layers, they would close as soon as it returned.
-  const host = yield* Layer.build(Layer.mergeAll(OpenTuiHost.layerFromRenderer(renderer), keyCommandsLayer))
+  const host = yield* Layer.build(
+    Layer.mergeAll(OpenTuiHost.layerFromRenderer(renderer), keyCommandsLayer, Layer.succeed(ReactView, reactView)),
+  )
 
-  const root = yield* Renderer.mount(Panes, options.shown, container, {
+  const root = yield* Renderer.mount(Panes, propsOf(options.shown), container, {
     head: false,
     onEmit: forwardSelectedSpan(registry),
   }).pipe(
@@ -122,7 +209,13 @@ export const mountPanes = Effect.fn("mountPanes")(function* (options: {
     attach: (slot: BoxRenderable | null) => {
       slot?.add(container)
     },
-    show: root.setProps,
+    reactView,
+    show: (shown: Shown) => {
+      const props = propsOf(shown)
+
+      root.setProps(props)
+      registry.set(shownAtom, props)
+    },
     publish: Context.get(host, KeyCommands).publish,
   }
 })

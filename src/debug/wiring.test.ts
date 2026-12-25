@@ -18,11 +18,11 @@ import { attachedTo, checkoutSession, checkoutUrl, debugOver } from "@efftui/tes
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
 import { DebugSessionModel } from "./DebugSession.ts"
-import { attachDraftAtom, foreignClaimsAtom, sessionViewAtom } from "./atoms.ts"
+import { attachDraftAtom } from "./atoms.ts"
 import { PanelModel } from "./panel.ts"
 import type { PanelModel as Panel } from "./panel.ts"
 import { sessionView, SessionView } from "./session.ts"
-import { DebugSection } from "./wiring.ts"
+import { DebugSection, DebugSectionEvents } from "./wiring.ts"
 
 const it = testEffect(Layer.mergeAll(commandRequestsLayer, componentHost, appConfigTestLayer(), Logger.layer([])))
 
@@ -42,9 +42,8 @@ const reachPanes = (section: MountedSection, reached: (panels: ReadonlyArray<Pan
 const allCaptured = (panels: ReadonlyArray<Panel>) =>
   panels.length === panes.length && Array.every(panels, (panel) => panel.stage === "captured")
 
-const read = AtomRegistry.AtomRegistry.use((registry) =>
-  Effect.sync(() => ({ view: registry.get(sessionViewAtom), claims: registry.get(foreignClaimsAtom) })),
-)
+/** The session the section last told its parent about. */
+const lastTold = (section: MountedSection) => Option.getOrThrow(Array.last(section.emitted))
 
 const crash = Effect.fnUntraced(function* (section: MountedSection, pane: (typeof panes)[number]) {
   const instance = Array.findFirst(section.log(), (entry) =>
@@ -123,33 +122,35 @@ describe("the Debug section", () => {
     }).pipe(Effect.provide(attachedTo(checkoutSession))),
   )
 
-  it.effect("the atoms React reads have the session's latest view after each command, and after two in one read", () =>
-    Effect.gen(function* () {
-      const section = yield* mountSection("context")
+  it.effect(
+    "the section tells its parent the session's latest view after each command, and after two in one read",
+    () =>
+      Effect.gen(function* () {
+        const section = yield* mountSection("context")
 
-      const session = {
-        model: () =>
-          modelBelow({ root: section, path: "DebugSession[%provider]", model: DebugSessionModel }).pipe(
-            Option.getOrUndefined,
-          ),
-      }
+        const session = {
+          model: () =>
+            modelBelow({ root: section, path: "DebugSession[%provider]", model: DebugSessionModel }).pipe(
+              Option.getOrUndefined,
+            ),
+        }
 
-      yield* reach(session, () => true)
-      yield* submitAttach(checkoutUrl.href)
-      const attached = yield* reach(session, (shown) => SessionView.guards.Attached(sessionView(shown)))
-      const afterAttach = yield* read
-      yield* press("debug.detach")
-      yield* reach(session, (shown) => SessionView.guards.Detached(sessionView(shown)))
-      const afterDetach = yield* read
-      yield* submitAttach(checkoutUrl.href)
-      yield* press("debug.detach")
-      const cancelled = yield* reach(session, (shown) => shown.phase === "ready")
-      const afterBoth = yield* read
+        yield* reach(session, () => true)
+        yield* submitAttach(checkoutUrl.href)
+        const attached = yield* reach(session, (shown) => SessionView.guards.Attached(sessionView(shown)))
+        const afterAttach = lastTold(section)
+        yield* press("debug.detach")
+        yield* reach(session, (shown) => SessionView.guards.Detached(sessionView(shown)))
+        const afterDetach = lastTold(section)
+        yield* submitAttach(checkoutUrl.href)
+        yield* press("debug.detach")
+        const cancelled = yield* reach(session, (shown) => shown.phase === "ready")
+        const afterBoth = lastTold(section)
 
-      expect(afterAttach).toEqual({ view: sessionView(attached), claims: [] })
-      expect(afterDetach.view).toEqual(SessionView.cases.Detached.make({ agentEnded: Option.none() }))
-      expect(afterBoth.view).toEqual(sessionView(cancelled))
-    }).pipe(Effect.provide(debugOver(checkoutSession))),
+        expect(afterAttach).toEqual(DebugSectionEvents.ChangedSession({ view: sessionView(attached), claims: [] }))
+        expect(afterDetach.view).toEqual(SessionView.cases.Detached.make({ agentEnded: Option.none() }))
+        expect(afterBoth.view).toEqual(sessionView(cancelled))
+      }).pipe(Effect.provide(debugOver(checkoutSession))),
   )
 
   it.effect("the attach dialog opens on the last address submitted, within the key press that opens it", () =>

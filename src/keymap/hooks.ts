@@ -12,7 +12,6 @@ import { useActiveKeys, useKeymap, usePendingSequence } from "@opentui/keymap/re
 
 import { keyFormat } from "./command-keys.ts"
 import * as Keybind from "./keybind.ts"
-import { keyHints, pendingKeys } from "./status-keys.ts"
 import type { KeyHint } from "./status-keys.ts"
 
 type AppKeymap = Keymap<Renderable, KeyEvent>
@@ -65,10 +64,6 @@ const menuEntry = (keymap: AppKeymap, pending: ReadonlyArray<KeyStringifyInput>,
     opensMenu: key.continues,
   }
 }
-
-export const useKeyHints = () => keyHints(useActiveKeys())
-
-export const usePendingKeys = () => pendingKeys(usePendingSequence())
 
 export const useCommandKeys = (command: Keybind.CommandId) =>
   Array.findFirst(

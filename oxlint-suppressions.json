@@ -4,11 +4,6 @@
       "count": 1
     }
   },
-  "src/commands/machine.ts": {
-    "effectrc/no-dynamic-log-message": {
-      "count": 1
-    }
-  },
   "src/ui/DetailsRegion.tsx": {
     "effectrc/no-manual-tagged-type": {
       "count": 1

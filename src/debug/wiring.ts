@@ -11,7 +11,7 @@ import { crashedPane } from "@efftui/ui/crashed-pane.ts"
 import * as Shared from "@efftui/ui/shared.ts"
 
 import { DebugSession, debugSessionLayers } from "./DebugSession.ts"
-import { ShownSession } from "./atoms.ts"
+import { ForeignClaim, SessionView } from "./session.ts"
 import { BreakpointsPane } from "./views/breakpoints/BreakpointsPane.ts"
 import { ContextPane } from "./views/context/ContextPane.ts"
 import { FibersPane } from "./views/fibers/FibersPane.ts"
@@ -19,15 +19,21 @@ import { SpanStackPane } from "./views/stack/SpanStackPane.ts"
 
 export const DebugSectionMessage = UiSchema.TaggedEnum({ ChangedSession: {} })
 
+/** The session as the panes show it, for the status line. */
+export const DebugSectionEvents = UiSchema.TaggedEnum({
+  ChangedSession: { view: SessionView, claims: Schema.Array(ForeignClaim) },
+})
+
 /**
  * The Debug section: the four panes below the session they share. Every pane reads each pause, also while another
- * surface shows. The section copies the session to an atom for the parts of the app that React still draws.
+ * surface shows.
  */
 export const DebugSection = OpenTui.component({
   name: "DebugSection",
   props: Schema.Struct({ surface: SurfaceId, focus: Pane }),
   model: Schema.Null,
   message: DebugSectionMessage,
+  events: DebugSectionEvents,
   reads: {
     theme: Shared.Palette,
     session: { provider: DebugSession, onChange: () => DebugSectionMessage.ChangedSession() },
@@ -47,7 +53,13 @@ export const DebugSection = OpenTui.component({
   .make({
     init: () => null,
     update: ($, message) =>
-      DebugSectionMessage.match(message, { ChangedSession: () => $.run(ShownSession.set($.reads.session)) }),
+      DebugSectionMessage.match(message, {
+        ChangedSession: () => {
+          const { view, claims } = $.reads.session
+
+          return $.emit(DebugSectionEvents.ChangedSession({ view, claims }))
+        },
+      }),
     view: (h) => {
       const placed = {
         fallback: (crash: AsyncResult.Failure<never, unknown>) => crashedPane({ h, theme: h.reads.theme, crash }),

@@ -15,7 +15,7 @@ export type Pause = typeof Pause.Type
 
 export const Pause = Schema.Struct({ reason: Schema.String, location: SourceLocation.pipe(Schema.Option) })
 
-export const detachedStatus: Authority.DebuggerStatus = {
+const detachedStatus: Authority.DebuggerStatus = {
   state: Authority.DebuggerState.cases.Detached.make({}),
   attachmentGeneration: Authority.AttachmentGeneration.make(0),
   pauseGeneration: Authority.PauseGeneration.make(0),

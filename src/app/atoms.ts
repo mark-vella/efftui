@@ -16,25 +16,29 @@ import type { RemoteConnection } from "@efftui/remote/RemoteSession.ts"
 import { createActorAtoms } from "@xstate/effect/atom"
 
 import { appMachine, topMode } from "./machine.ts"
+import type { Pane } from "./machine.ts"
 import { appRuntime } from "./runtime.ts"
-import type { ShownView } from "./views.ts"
+import type { SurfaceId } from "./surfaces.ts"
+import { defaultViews } from "./views.ts"
+import type { CurrentViews, ShownView } from "./views.ts"
 
 const app = createActorAtoms(appRuntime, appMachine)
 
 export const appActor = app.actor
 
-export const focusAtom = app.select((snapshot) => snapshot.context.focus)
-
-export const surfaceAtom = app.select((snapshot) => snapshot.context.surface)
-
-export const viewsAtom = app.select((snapshot) => snapshot.context.views)
-
 export const modeAtom = app.select((snapshot) => topMode(snapshot.context.modes))
+
+export type Shown = { readonly surface: SurfaceId; readonly views: CurrentViews; readonly focus: Pane }
+
+/** What `panes.ts` shows, for the Tracer views that React still draws. `panes.show` sets it, inside the key press. */
+export const shownAtom = Atom.make<Shown>({ surface: "clients", views: defaultViews, focus: "main" }).pipe(
+  Atom.keepAlive,
+)
 
 export const appConfigAtom = Atom.keepAlive(appRuntime.atom(Effect.service(AppConfig)))
 
 /** The connection to the session the app reads through its API, or `None` while the session runs in the app. */
-export const sessionLinkAtom = appRuntime.atom(
+const sessionLinkAtom = appRuntime.atom(
   Effect.serviceOption(RemoteSession).pipe(
     Effect.map(
       Option.match({

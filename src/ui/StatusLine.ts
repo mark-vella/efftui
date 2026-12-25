@@ -35,9 +35,11 @@ const debugSummary = (theme: Theme, session: SessionView): Option.Option<Summary
   SessionView.match(session, {
     Detached: () => Option.none(),
     Attaching: () => Option.some(summary(theme.info, "debug attaching")),
-    Attached: ({ pause }) =>
+    Attached: (attached) =>
       Option.some(
-        Option.isSome(pause) ? summary(theme.warning, "debug paused") : summary(theme.success, "debug running"),
+        Option.isSome(attached.pause)
+          ? summary(theme.warning, "debug paused")
+          : summary(theme.success, "debug running"),
       ),
     Detaching: () => Option.some(summary(theme.textMuted, "debug detaching")),
     Failed: () => Option.some(summary(theme.error, "debug failed")),
@@ -69,7 +71,7 @@ const onOff = (enabled: boolean) => (enabled ? "on" : "off")
 
 const claimed = ForeignClaim.match({
   Lease: () => "debugger held",
-  AgentControl: ({ enabled }) => `agent control ${onOff(enabled)}`,
+  AgentControl: (control) => `agent control ${onOff(control.enabled)}`,
 })
 
 const NOT_THIS_TUI = ", not this TUI"
@@ -120,32 +122,34 @@ const grown = (summaries: ReadonlyArray<Summary>, room: number): ReadonlyArray<S
   Array.reduce(
     Array.reverse(summaries),
     { kept: Array.empty<Shown>(), left: Number.max(0, room - compactWidth(summaries)) },
-    ({ kept, left }, entry) => {
-      const growth = Number.min(left, cellWidth(entry.text) - cellWidth(entry.compact))
+    (fitting, entry) => {
+      const growth = Number.min(fitting.left, cellWidth(entry.text) - cellWidth(entry.compact))
       const text = entry.within(cellWidth(entry.compact) + growth)
 
       return {
-        kept: [{ color: entry.color, text }, ...kept],
-        left: left - cellWidth(text) + cellWidth(entry.compact),
+        kept: [{ color: entry.color, text }, ...fitting.kept],
+        left: fitting.left - cellWidth(text) + cellWidth(entry.compact),
       }
     },
   ).kept
 
 const cut = (summaries: ReadonlyArray<Summary>, room: number): ReadonlyArray<Shown> =>
-  Array.reduce(summaries, { kept: Array.empty<Shown>(), left: room }, ({ kept, left }, entry) => {
-    const text = endEllipsis(entry.compact, left - segmentWidth(""))
+  Array.reduce(summaries, { kept: Array.empty<Shown>(), left: room }, (fitting, entry) => {
+    const text = endEllipsis(entry.compact, fitting.left - segmentWidth(""))
 
     return text === ""
-      ? { kept, left: 0 }
-      : { kept: [...kept, { color: entry.color, text }], left: left - segmentWidth(text) }
+      ? { kept: fitting.kept, left: 0 }
+      : { kept: [...fitting.kept, { color: entry.color, text }], left: fitting.left - segmentWidth(text) }
   }).kept
 
 const fittedSummaries = (
   others: ReadonlyArray<Summary>,
   claims: ReadonlyArray<Summary>,
-  { room, row }: { readonly room: number; readonly row: number },
+  cells: { readonly room: number; readonly row: number },
 ) => {
-  const limit = Array.isReadonlyArrayEmpty(claims) ? row : Number.max(room, Number.min(compactWidth(claims), row))
+  const limit = Array.isReadonlyArrayEmpty(claims)
+    ? cells.row
+    : Number.max(cells.room, Number.min(compactWidth(claims), cells.row))
 
   const kept = Array.reduce(
     others,
@@ -158,7 +162,7 @@ const fittedSummaries = (
 
   const shown = [...kept, ...claims]
 
-  return compactWidth(shown) <= limit ? grown(shown, room) : cut(shown, limit)
+  return compactWidth(shown) <= limit ? grown(shown, cells.room) : cut(shown, limit)
 }
 
 type H = OpenTui.H<never>
