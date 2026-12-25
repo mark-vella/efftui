@@ -52,7 +52,7 @@ export const defectCheck = (model: BreakpointsModel) => {
     ? DefectCheck.cases.Failed.make({ problem: problemText(maybeProblem) })
     : Option.match(maybeReveal, {
         onNone: () => DefectCheck.cases.Checking.make({}),
-        onSome: (reveal): DefectCheck =>
+        onSome: (reveal) =>
           Array.isReadonlyArrayNonEmpty(reveal.values)
             ? DefectCheck.cases.Defect.make({ location: reveal.location })
             : DefectCheck.cases.NoDefect.make({}),

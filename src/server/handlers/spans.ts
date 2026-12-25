@@ -25,11 +25,11 @@ const DefaultChildLimit = 50
 const DefaultEventLimit = 50
 
 const stateOf = SpanTree.SpanStatus.$match({
-  External: (): Api.SpanState => Api.SpanState.cases.External.make({}),
-  Running: (running): Api.SpanState => Api.SpanState.cases.Running.make({ startTime: running.startTime }),
-  LastSeen: (lastSeen): Api.SpanState =>
+  External: () => Api.SpanState.cases.External.make({}),
+  Running: (running) => Api.SpanState.cases.Running.make({ startTime: running.startTime }),
+  LastSeen: (lastSeen) =>
     Api.SpanState.cases.LastSeen.make({ startTime: lastSeen.startTime, lastSeenAt: lastSeen.lastSeenAt }),
-  Ended: (ended): Api.SpanState =>
+  Ended: (ended) =>
     Api.SpanState.cases.Ended.make({
       startTime: ended.startTime,
       endTime: ended.startTime + Duration.toNanosUnsafe(ended.duration),

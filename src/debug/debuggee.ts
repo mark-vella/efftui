@@ -29,7 +29,7 @@ const debuggeeOf = (status: DebugAuthority.DebuggerStatus) => {
   const { attachmentGeneration, pauseGeneration } = status
 
   return DebugAuthority.DebuggerState.match(status.state, {
-    Detached: (): Debuggee => Debuggee.cases.Detached.make({}),
+    Detached: () => Debuggee.cases.Detached.make({}),
     Attaching: () => Debuggee.cases.Detached.make({}),
     Running: () => Debuggee.cases.Running.make({ attachmentGeneration }),
     Paused: () => Debuggee.cases.Paused.make({ pause: { attachmentGeneration, pauseGeneration } }),

@@ -296,6 +296,8 @@ const remembered = (state: State, token: DebuggerDomain.LeaseToken, end: Debugge
 
 type Transition<A> = readonly [A, State]
 
+const refused = <E>(state: State, error: E): Transition<Result.Result<never, E>> => [Result.fail(error), state]
+
 const ending = (
   state: State,
   which: (lease: Lease, maybeAttachment: Option.Option<Attachment>) => boolean,
@@ -310,26 +312,34 @@ const ending = (
     ended: remembered(state, lease.token, { holder: lease.consumer, reason, at }),
   })
 
-  const ended = (lease: Lease, maybeAttachment: Option.Option<Attachment>) =>
-    Option.some({ holder: lease.consumer, reason, attachment: maybeAttachment })
+  const ended = (
+    lease: Lease,
+    maybeAttachment: Option.Option<Attachment>,
+    next: State,
+  ): Transition<Option.Option<Ending>> => [
+    Option.some({ holder: lease.consumer, reason, attachment: maybeAttachment }),
+    next,
+  ]
 
   return Control.$match(state.control, {
-    Leased: (leased): Transition<Option.Option<Ending>> =>
+    Leased: (leased) =>
       which(leased.lease, Option.none())
-        ? [
-            ended(leased.lease, Option.none()),
+        ? ended(
+            leased.lease,
+            Option.none(),
             changed(
               end(leased.lease, Control.Free()),
               DebuggerDomain.DebuggerChange.cases.LeaseEnded.make({ holder: leased.lease.consumer, reason }),
             ),
-          ]
+          )
         : unchanged,
-    Attached: (attached): Transition<Option.Option<Ending>> =>
+    Attached: (attached) =>
       which(attached.lease, Option.some(attached.attachment))
-        ? [
-            ended(attached.lease, Option.some(attached.attachment)),
+        ? ended(
+            attached.lease,
+            Option.some(attached.attachment),
             end(attached.lease, Control.Detaching({ attachment: attached.attachment })),
-          ]
+          )
         : unchanged,
     Free: () => unchanged,
     Attaching: () => unchanged,
@@ -356,7 +366,7 @@ const heldAttachment = (state: State, maybeToken: Option.Option<DebuggerDomain.L
       holds(attached.lease, maybeToken)
         ? Effect.succeed({ lease: attached.lease, attachment: attached.attachment })
         : Effect.fail(leaseHeld(state, maybeToken, attached.lease)),
-    Attaching: (): Effect.Effect<never, DebuggerDomain.CommandBusy> => Effect.fail(DebuggerDomain.CommandBusy.make({})),
+    Attaching: () => Effect.fail(DebuggerDomain.CommandBusy.make({})),
     Free: () => Effect.fail(DebuggerDomain.NotAttached.make({ lease: endOf(state, maybeToken) })),
     Leased: () => Effect.fail(DebuggerDomain.NotAttached.make({ lease: endOf(state, maybeToken) })),
     Detaching: () => Effect.fail(DebuggerDomain.NotAttached.make({ lease: endOf(state, maybeToken) })),
@@ -369,7 +379,7 @@ const heldLease = (state: State, maybeToken: Option.Option<DebuggerDomain.LeaseT
   return Control.$match(state.control, {
     Leased: (leased) => holding(leased.lease),
     Attached: (attached) => holding(attached.lease),
-    Attaching: (): Effect.Effect<never, DebuggerDomain.CommandBusy> => Effect.fail(DebuggerDomain.CommandBusy.make({})),
+    Attaching: () => Effect.fail(DebuggerDomain.CommandBusy.make({})),
     Free: () => Effect.fail(DebuggerDomain.NotAttached.make({ lease: endOf(state, maybeToken) })),
     Detaching: () => Effect.fail(DebuggerDomain.NotAttached.make({ lease: endOf(state, maybeToken) })),
   })
@@ -483,23 +493,22 @@ const startAttaching = (
     lease: Lease,
     isNew: boolean,
     maybePrevious: Option.Option<Attachment>,
-  ): Transition<Result.Result<Started>> =>
-    [
-      Result.succeed({ lease, acquired: isNew, previous: maybePrevious }),
-      changed(
-        {
-          ...state,
-          control: Control.Attaching({ lease, url: request.url, acquired: isNew }),
-          leases: lease.generation,
-        },
-        DebuggerDomain.DebuggerChange.cases.Attaching.make({ holder: lease.consumer }),
-      ),
-    ] as const
+  ): Transition<Result.Result<Started>> => [
+    Result.succeed({ lease, acquired: isNew, previous: maybePrevious }),
+    changed(
+      {
+        ...state,
+        control: Control.Attaching({ lease, url: request.url, acquired: isNew }),
+        leases: lease.generation,
+      },
+      DebuggerDomain.DebuggerChange.cases.Attaching.make({ holder: lease.consumer }),
+    ),
+  ]
 
   return Control.$match(state.control, {
     Free: () =>
       request.consumer.kind === "agent" && !state.agentControl
-        ? ([Result.fail(DebuggerDomain.AgentControlDisabled.make({})), state] as const)
+        ? refused(state, DebuggerDomain.AgentControlDisabled.make({}))
         : attaching(
             { ...admitted, generation: DebuggerDomain.LeaseGeneration.make(state.leases + 1) },
             true,
@@ -508,13 +517,13 @@ const startAttaching = (
     Leased: (leased) =>
       holds(leased.lease, request.lease)
         ? attaching(leased.lease, false, Option.none())
-        : ([Result.fail(leaseHeld(state, request.lease, leased.lease)), state] as const),
+        : refused(state, leaseHeld(state, request.lease, leased.lease)),
     Attached: (attached) =>
       holds(attached.lease, request.lease)
         ? attaching(attached.lease, false, Option.some(attached.attachment))
-        : ([Result.fail(leaseHeld(state, request.lease, attached.lease)), state] as const),
-    Attaching: (attaching) => [Result.fail(leaseHeld(state, request.lease, attaching.lease)), state] as const,
-    Detaching: () => [Result.fail(DebuggerDomain.CommandBusy.make({})), state] as const,
+        : refused(state, leaseHeld(state, request.lease, attached.lease)),
+    Attaching: (underway) => refused(state, leaseHeld(state, request.lease, underway.lease)),
+    Detaching: () => refused(state, DebuggerDomain.CommandBusy.make({})),
   })
 }
 
@@ -674,7 +683,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
             leaseOf(state.control).pipe(
               Option.filter((lease) => holds(lease, maybeToken) && !initiallyExpired(lease, at)),
               Option.match({
-                onNone: () => [Option.none<{ readonly lease: Lease; readonly newlyBound: boolean }>(), state] as const,
+                onNone: () => [Option.none<{ readonly lease: Lease; readonly newlyBound: boolean }>(), state],
                 onSome: (held) => {
                   const lease: Lease = {
                     ...held,
@@ -685,7 +694,7 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
                   return [
                     Option.some({ lease, newlyBound: lease.streamBound && !held.streamBound }),
                     { ...state, control: withLease(state.control, () => lease) },
-                  ] as const
+                  ]
                 },
               }),
             ),
@@ -900,15 +909,14 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
             pause: Option.some({ generation, reason, location: maybeLocation, capture }),
           })),
           {
-            onNone: () => [false, state] as const,
-            onSome: (control) =>
-              [
-                true,
-                changed(
-                  { ...state, control, pauses: state.pauses + 1 },
-                  DebuggerDomain.DebuggerChange.cases.Paused.make({}),
-                ),
-              ] as const,
+            onNone: () => [false, state],
+            onSome: (control) => [
+              true,
+              changed(
+                { ...state, control, pauses: state.pauses + 1 },
+                DebuggerDomain.DebuggerChange.cases.Paused.make({}),
+              ),
+            ],
           },
         )
       }).pipe(
@@ -932,8 +940,8 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
             ),
           })),
           {
-            onNone: () => [false, state] as const,
-            onSome: (control) => [true, { ...state, control }] as const,
+            onNone: () => [false, state],
+            onSome: (control) => [true, { ...state, control }],
           },
         ),
       )
@@ -948,14 +956,11 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
         Option.match(
           withAttachment(state, attachment.generation, (attached) => ({ ...attached, pause: Option.none() })),
           {
-            onNone: () => [undefined, state] as const,
+            onNone: () => [undefined, state],
             onSome: (control) =>
               Control.$is("Attached")(state.control) && Option.isSome(state.control.attachment.pause)
-                ? ([
-                    undefined,
-                    changed({ ...state, control }, DebuggerDomain.DebuggerChange.cases.Resumed.make({})),
-                  ] as const)
-                : ([undefined, state] as const),
+                ? [undefined, changed({ ...state, control }, DebuggerDomain.DebuggerChange.cases.Resumed.make({}))]
+                : [undefined, state],
           },
         ),
       )
@@ -1021,22 +1026,21 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
         }
 
         if (consumer.kind === "agent" && !state.agentControl) {
-          return [Result.fail(DebuggerDomain.AgentControlDisabled.make({})), state] as const
+          return refused(state, DebuggerDomain.AgentControlDisabled.make({}))
         }
 
         return Control.$match(state.control, {
-          Free: () =>
-            [
-              Result.succeed(acquired),
-              changed(
-                { ...state, control: Control.Leased({ lease: acquired }), leases: acquired.generation },
-                DebuggerDomain.DebuggerChange.cases.LeaseAcquired.make({ holder: consumer }),
-              ),
-            ] as const,
-          Leased: (leased) => [Result.fail(leaseHeld(state, Option.none(), leased.lease)), state] as const,
-          Attaching: (attaching) => [Result.fail(leaseHeld(state, Option.none(), attaching.lease)), state] as const,
-          Attached: (attached) => [Result.fail(leaseHeld(state, Option.none(), attached.lease)), state] as const,
-          Detaching: () => [Result.fail(DebuggerDomain.CommandBusy.make({})), state] as const,
+          Free: (): Transition<Result.Result<Lease>> => [
+            Result.succeed(acquired),
+            changed(
+              { ...state, control: Control.Leased({ lease: acquired }), leases: acquired.generation },
+              DebuggerDomain.DebuggerChange.cases.LeaseAcquired.make({ holder: consumer }),
+            ),
+          ],
+          Leased: (leased) => refused(state, leaseHeld(state, Option.none(), leased.lease)),
+          Attaching: (attaching) => refused(state, leaseHeld(state, Option.none(), attaching.lease)),
+          Attached: (attached) => refused(state, leaseHeld(state, Option.none(), attached.lease)),
+          Detaching: () => refused(state, DebuggerDomain.CommandBusy.make({})),
         })
       }).pipe(Effect.tap(watchAdmitted), Effect.uninterruptible)
 
@@ -1052,15 +1056,14 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
 
       return yield* commitResult<void, DebuggerDomain.LeaseHeld | DebuggerDomain.LeaseNotHeld>((state) =>
         Option.match(leaseOf(state.control), {
-          onNone: () =>
-            [Result.fail(DebuggerDomain.LeaseNotHeld.make({ lease: endOf(state, maybeToken) })), state] as const,
+          onNone: () => [Result.fail(DebuggerDomain.LeaseNotHeld.make({ lease: endOf(state, maybeToken) })), state],
           onSome: (lease) =>
             holds(lease, maybeToken)
-              ? ([
+              ? [
                   Result.succeed(undefined),
                   { ...state, control: withLease(state.control, (held) => ({ ...held, lastSeen })) },
-                ] as const)
-              : ([Result.fail(leaseHeld(state, maybeToken, lease)), state] as const),
+                ]
+              : [Result.fail(leaseHeld(state, maybeToken, lease)), state],
         }),
       )
     })
@@ -1318,15 +1321,14 @@ export const debugAuthorityWithoutDependenciesLayer = Layer.effect(
               Option.match(
                 withAttachment(state, attachment.generation, (held) => ({ ...held, pauseOnDefects: enabled })),
                 {
-                  onNone: () => [undefined, state] as const,
-                  onSome: (control) =>
-                    [
-                      undefined,
-                      changed(
-                        { ...state, control },
-                        DebuggerDomain.DebuggerChange.cases.PauseOnDefectsSet.make({ holder: lease.consumer, enabled }),
-                      ),
-                    ] as const,
+                  onNone: () => [undefined, state],
+                  onSome: (control) => [
+                    undefined,
+                    changed(
+                      { ...state, control },
+                      DebuggerDomain.DebuggerChange.cases.PauseOnDefectsSet.make({ holder: lease.consumer, enabled }),
+                    ),
+                  ],
                 },
               ),
             ),

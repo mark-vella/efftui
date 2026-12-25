@@ -129,7 +129,7 @@ const authorityView = (session: SessionState): SessionView =>
   Authority.DebuggerState.match(session.status.state, {
     Detached: () =>
       Option.match(session.problem, {
-        onNone: (): SessionView => SessionView.cases.Detached.make({ agentEnded: session.agentEnded }),
+        onNone: () => SessionView.cases.Detached.make({ agentEnded: session.agentEnded }),
         onSome: () =>
           SessionView.cases.Failed.make({ problem: Problems.problemText(session.problem), remedy: session.remedy }),
       }),

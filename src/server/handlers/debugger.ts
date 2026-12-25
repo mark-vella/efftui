@@ -32,7 +32,7 @@ const clippedVariable = (variable: EffectDebugger.Variable): Budget.Clipped<Debu
 const valuesOf = <A>(clipped: ReadonlyArray<Budget.Clipped<A>>) => Array.map(clipped, (entry) => entry.value)
 
 const clippedFrame = EffectDebugger.SpanFrame.$match({
-  Span: (span): Budget.Clipped<DebuggerApi.SpanFrameView> => {
+  Span: (span) => {
     const clippedName = Budget.clipText(span.name)
     const clippedAttributes = Array.map(span.attributes, clippedVariable)
 
@@ -47,7 +47,7 @@ const clippedFrame = EffectDebugger.SpanFrame.$match({
       clipped: clippedName.clipped + Budget.clippedCount(clippedAttributes),
     }
   },
-  ExternalSpan: (externalSpan): Budget.Clipped<DebuggerApi.SpanFrameView> => ({
+  ExternalSpan: (externalSpan) => ({
     value: DebuggerApi.SpanFrameView.cases.ExternalSpan.make({
       spanId: externalSpan.spanId,
       traceId: externalSpan.traceId,

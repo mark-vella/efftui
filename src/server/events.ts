@@ -8,6 +8,7 @@ import * as Equal from "effect/Equal"
 import * as Function from "effect/Function"
 import * as HashMap from "effect/HashMap"
 import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Queue from "effect/Queue"
 import * as Ref from "effect/Ref"
@@ -204,24 +205,27 @@ const pollingChanges = (step: Step): ReadonlyArray<Change> => {
 }
 
 const changesOf = (observed: Observed, step: Step): ReadonlyArray<Change> =>
-  Observed.$match(observed, {
-    Ingest: (ingest): ReadonlyArray<Change> => [
-      { type: "ingest.status", revision: ingest.status.revision, ingestStatus: ingestStatusOf(ingest.status.value) },
-    ],
-    Clients: (clients): ReadonlyArray<Change> => [
-      { type: "clients.updated", revision: clients.view.revision, clients: Views.clientsPage(clients.view.value) },
-    ],
-    Poller: () => pollingChanges(step),
-    Debugger: (published): ReadonlyArray<Change> => [
-      {
-        type: "debugger.updated",
-        revision: published.update.revision,
-        debugger: published.update.value.status,
-        change: published.update.value.change,
-      },
-    ],
-    Spans: (spans): ReadonlyArray<Change> => [{ type: "spans.changed", spans: spansRevision(spans.tree) }],
-  })
+  Match.value(observed).pipe(
+    Match.withReturnType<ReadonlyArray<Change>>(),
+    Match.tagsExhaustive({
+      Ingest: (ingest) => [
+        { type: "ingest.status", revision: ingest.status.revision, ingestStatus: ingestStatusOf(ingest.status.value) },
+      ],
+      Clients: (clients) => [
+        { type: "clients.updated", revision: clients.view.revision, clients: Views.clientsPage(clients.view.value) },
+      ],
+      Poller: () => pollingChanges(step),
+      Debugger: (published) => [
+        {
+          type: "debugger.updated",
+          revision: published.update.revision,
+          debugger: published.update.value.status,
+          change: published.update.value.change,
+        },
+      ],
+      Spans: (spans) => [{ type: "spans.changed", spans: spansRevision(spans.tree) }],
+    }),
+  )
 
 class Overflowed extends Schema.TaggedError<Overflowed, { readonly brand: unique symbol }>()(
   "SessionEvents.Overflowed",
@@ -285,25 +289,28 @@ export const subscribe = Effect.fn("SessionEvents.subscribe")(function* (
     )
 
   const step = (feed: Feed, next: Observed) =>
-    Feed.$match(feed, {
-      Collecting: (collecting) => {
-        const updated = { ...collecting.seen, ...recorded(next) }
+    Match.value(feed).pipe(
+      Match.withReturnType<Effect.Effect<readonly [Feed, ReadonlyArray<Body>]>>(),
+      Match.tagsExhaustive({
+        Collecting: (collecting) => {
+          const updated = { ...collecting.seen, ...recorded(next) }
 
-        return Option.match(complete(updated), {
-          onNone: () => Effect.succeed([Feed.Collecting({ seen: updated }), []] as const),
-          onSome: (current) => snapshot(current).pipe(Effect.map((body) => [Feed.Live({ current }), [body]] as const)),
-        })
-      },
-      Live: (live) => {
-        const after = { ...live.current, ...recorded(next) }
+          return Option.match(complete(updated), {
+            onNone: () => Effect.succeed([Feed.Collecting({ seen: updated }), []]),
+            onSome: (current) => snapshot(current).pipe(Effect.map((body) => [Feed.Live({ current }), [body]])),
+          })
+        },
+        Live: (live) => {
+          const after = { ...live.current, ...recorded(next) }
 
-        const changes = Array.filter(changesOf(next, { before: live.current, after, frame }), (change) =>
-          Option.match(maybeTopics, { onNone: () => true, onSome: Array.contains(topicOf[change.type]) }),
-        )
+          const changes = Array.filter(changesOf(next, { before: live.current, after, frame }), (change) =>
+            Option.match(maybeTopics, { onNone: () => true, onSome: Array.contains(topicOf[change.type]) }),
+          )
 
-        return Effect.succeed([Feed.Live({ current: after }), changes] as const)
-      },
-    })
+          return Effect.succeed([Feed.Live({ current: after }), changes])
+        },
+      }),
+    )
 
   return Stream.unwrap(
     Effect.gen(function* () {

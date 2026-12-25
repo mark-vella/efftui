@@ -1,5 +1,6 @@
 import * as Array from "effect/Array"
 import * as Function from "effect/Function"
+import * as Match from "effect/Match"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
@@ -10,7 +11,7 @@ import { shortLocationLabel } from "@efftui/editor/SourceLocation.ts"
 import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import * as DisplayText from "@efftui/ui/display-text.ts"
 
-import { PauseNotice } from "./pause.ts"
+import type { PauseNotice } from "./pause.ts"
 import { ForeignClaim } from "./session.ts"
 
 type KeyHint = { readonly before: string; readonly keys: string; readonly after: string }
@@ -47,7 +48,7 @@ const pausedForms = (keys: Keys, statements: Statements, extra: string): Forms =
 
 const pauseStatements = (reason: string, maybeLocation: Option.Option<SourceLocation>, verdict: string): Statements =>
   Option.match(maybeLocation, {
-    onNone: (): Statements => [`Paused (${reason})${verdict}`, `Paused${verdict}`],
+    onNone: () => [`Paused (${reason})${verdict}`, `Paused${verdict}`],
     onSome: (where) => {
       const at = ` at ${shortLocationLabel(where)}`
 
@@ -62,7 +63,7 @@ const pauseStatements = (reason: string, maybeLocation: Option.Option<SourceLoca
 
 const defectStatements = (maybeLocation: Option.Option<SourceLocation>): Statements =>
   Option.match(maybeLocation, {
-    onNone: (): Statements => ["Paused on a defect"],
+    onNone: () => ["Paused on a defect"],
     onSome: (where) => [
       `Paused on a defect raised at ${shortLocationLabel(where)}`,
       `Paused on a defect at ${shortLocationLabel(where)}`,
@@ -76,42 +77,46 @@ export const noticeForms: {
   (keys: Keys): (notice: PauseNotice) => Forms
   (notice: PauseNotice, keys: Keys): Forms
 } = Function.dual(2, (notice: PauseNotice, keys: Keys): Forms =>
-  PauseNotice.match(notice, {
-    Detached: (ended): Forms => {
-      const maybeAttach = withKeys(keys.attach, " Attach with ", ".")
-      const detached: Forms = [form("No debug session.", maybeAttach), form("No debug session.")]
+  Match.value(notice).pipe(
+    Match.withReturnType<Forms>(),
+    Match.tagsExhaustive({
+      Detached: (ended) => {
+        const maybeAttach = withKeys(keys.attach, " Attach with ", ".")
+        const detached: Forms = [form("No debug session.", maybeAttach), form("No debug session.")]
 
-      return Option.match(ended.agentEnded, {
-        onNone: () => detached,
-        onSome: (why): Forms => [form(`${why}.`, maybeAttach), form(`${why}.`), ...detached],
-      })
-    },
-    Attaching: (attaching): Forms => [form(`Attaching to ${attaching.url}`), form("Attaching…")],
-    Running: (): Forms => [
-      form("Running.", withKeys(keys.pause, " Pause with ", ", or wait for a debugger statement.")),
-      form("Running.", withKeys(keys.pause, " Pause with ", ".")),
-      form("Running."),
-    ],
-    Reading: (reading): Forms => [
-      form(`Paused (${reading.reason}). Reading the pause…`),
-      form(`Paused (${reading.reason}).`),
-      form("Paused. Reading the pause…"),
-    ],
-    Defect: (defect) => pausedForms(keys, defectStatements(defect.location), ""),
-    Stopped: (stopped) =>
-      pausedForms(
-        keys,
-        pauseStatements(stopped.reason, stopped.location, ""),
-        stopped.transpiled ? " (transpiled line)" : "",
-      ),
-    Unchecked: (unchecked) => pausedForms(keys, pauseStatements(unchecked.reason, unchecked.location, checkFailed), ""),
-    Detaching: (): Forms => [form("Detaching…")],
-    Failed: (failed) =>
-      Option.match(failed.problem, {
-        onNone: (): Forms => [form("The debug session failed.")],
-        onSome: (reason): Forms => [form(`The debug session failed: ${reason}.`), form("The debug session failed.")],
-      }),
-  }),
+        return Option.match(ended.agentEnded, {
+          onNone: () => detached,
+          onSome: (why) => [form(`${why}.`, maybeAttach), form(`${why}.`), ...detached],
+        })
+      },
+      Attaching: (attaching) => [form(`Attaching to ${attaching.url}`), form("Attaching…")],
+      Running: () => [
+        form("Running.", withKeys(keys.pause, " Pause with ", ", or wait for a debugger statement.")),
+        form("Running.", withKeys(keys.pause, " Pause with ", ".")),
+        form("Running."),
+      ],
+      Reading: (reading) => [
+        form(`Paused (${reading.reason}). Reading the pause…`),
+        form(`Paused (${reading.reason}).`),
+        form("Paused. Reading the pause…"),
+      ],
+      Defect: (defect) => pausedForms(keys, defectStatements(defect.location), ""),
+      Stopped: (stopped) =>
+        pausedForms(
+          keys,
+          pauseStatements(stopped.reason, stopped.location, ""),
+          stopped.transpiled ? " (transpiled line)" : "",
+        ),
+      Unchecked: (unchecked) =>
+        pausedForms(keys, pauseStatements(unchecked.reason, unchecked.location, checkFailed), ""),
+      Detaching: () => [form("Detaching…")],
+      Failed: (failed) =>
+        Option.match(failed.problem, {
+          onNone: () => [form("The debug session failed.")],
+          onSome: (reason) => [form(`The debug session failed: ${reason}.`), form("The debug session failed.")],
+        }),
+    }),
+  ),
 )
 
 const formCells = (candidate: NoticeForm) =>
@@ -191,7 +196,7 @@ const controlTexts = (
   return Option.match(holderOf(status, claims), {
     onNone: () =>
       Option.match(maybeSetter, {
-        onNone: (): Array.NonEmptyReadonlyArray<Labelled> => [unlabelled(`${setting}.`)],
+        onNone: () => [unlabelled(`${setting}.`)],
         onSome: (claim) => [
           labelled(
             consumerLabel(claim.claimant),
@@ -202,14 +207,12 @@ const controlTexts = (
       }),
     onSome: (controller) => {
       const held = (label: string) => `${label} holds the debugger${notThisTui(controller.ownLabel)}.`
+
       const holding = (settled: string) =>
         labelled(consumerLabel(controller.holder), (label) => `${held(label)} ${settled}`)
 
       return Option.match(maybeSetter, {
-        onNone: (): Array.NonEmptyReadonlyArray<Labelled> => [
-          holding(`${setting}.`),
-          labelled(consumerLabel(controller.holder), held),
-        ],
+        onNone: () => [holding(`${setting}.`), labelled(consumerLabel(controller.holder), held)],
         onSome: (claim) => [
           holding(
             `${setting}, set by ${DisplayText.labelText(consumerLabel(claim.claimant))}${notThisTui(claim.ownLabel)}.`,
