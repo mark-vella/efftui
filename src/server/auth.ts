@@ -26,25 +26,25 @@ const Challenge = 'Basic realm="efftui"'
  * from this process's environment, so the processes it starts (the editor) do not inherit it.
  */
 export const sessionPassword = Effect.gen(function* () {
-  const given = yield* Config.option(Config.String(PasswordVariable))
-  const configured = Option.filter(given, String.isNonEmpty)
+  const maybeGiven = yield* Config.option(Config.String(PasswordVariable))
+  const maybePassword = Option.filter(maybeGiven, String.isNonEmpty)
 
   yield* Effect.sync(() => {
     delete process.env[PasswordVariable]
   })
 
-  return yield* Option.match(configured, {
+  return yield* Option.match(maybePassword, {
     onSome: (password) => Effect.succeed(Redacted.make(password)),
     onNone: () =>
       SecureRandom.SecureRandom.use((random) => random.randomBytes(32)).pipe(
-        Effect.map((bytes) => Redacted.make(Base64Url.encode(bytes))),
+        Effect.map((bytes) => Base64Url.encode(bytes)),
+        Effect.map((password) => Redacted.make(password)),
       ),
   })
 }).pipe(Effect.withSpan("SessionServer.password"))
 
-const utf8 = new TextEncoder()
-
-const sameText = (given: string, expected: string) => Mac.timingSafeEqual(utf8.encode(given), utf8.encode(expected))
+const sameText = (given: string, expected: string) =>
+  Mac.timingSafeEqual(new TextEncoder().encode(given), new TextEncoder().encode(expected))
 
 /** Browsers prompt for a Basic challenge even on fetch, so only non-browser requests and navigations get one. */
 const wantsChallenge = (request: HttpServerRequest.HttpServerRequest) =>
@@ -55,12 +55,12 @@ const wantsChallenge = (request: HttpServerRequest.HttpServerRequest) =>
 
 export const authorizationLayer = Layer.effect(
   Authorization,
-  SessionEndpoint.useSync(({ password }) =>
+  SessionEndpoint.useSync((endpoint) =>
     Authorization.of({
-      basic: Effect.fnUntraced(function* (handler, { credential }) {
+      basic: Effect.fnUntraced(function* (handler, options) {
         if (
-          credential.username === Username &&
-          sameText(Redacted.value(credential.password), Redacted.value(password))
+          options.credential.username === Username &&
+          sameText(Redacted.value(options.credential.password), Redacted.value(endpoint.password))
         ) {
           return yield* handler
         }

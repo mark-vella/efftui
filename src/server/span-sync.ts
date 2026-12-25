@@ -27,9 +27,9 @@ type Served = { readonly version: SpanTreeVersion; readonly tree: SpanTree.SpanT
 
 const changedSince = (base: SpanTree.SpanTree, tree: SpanTree.SpanTree) => ({
   nodes: HashMap.filter(tree.nodes, (node, spanId) => {
-    const before = HashMap.get(base.nodes, spanId)
+    const maybeBefore = HashMap.get(base.nodes, spanId)
 
-    return Option.isNone(before) || before.value !== node
+    return Option.isNone(maybeBefore) || maybeBefore.value !== node
   }),
   removed: base.nodes.pipe(
     HashMap.keys,
@@ -66,7 +66,7 @@ export const encodedSpanTreeSync = (sync: SpanTreeSync) => {
  */
 export class SpanTreeVersions extends Context.Service<
   SpanTreeVersions,
-  { readonly since: (version: Option.Option<SpanTreeVersion>) => Effect.Effect<SpanTreeSync> }
+  { readonly since: (maybeVersion: Option.Option<SpanTreeVersion>) => Effect.Effect<SpanTreeSync> }
 >()("@markvella/efftui/server/span-sync/SpanTreeVersions") {}
 
 export const spanTreeVersionsLayer = Layer.effect(
@@ -83,14 +83,16 @@ export const spanTreeVersionsLayer = Layer.effect(
 
     const serve = (tree: SpanTree.SpanTree) =>
       Ref.modify(served, (trees) => {
-        const latest = Array.last(trees)
+        const maybeLatest = Array.last(trees)
 
-        if (Option.isSome(latest) && latest.value.tree === tree) {
-          return [{ current: latest.value, trees }, trees]
+        if (Option.isSome(maybeLatest) && maybeLatest.value.tree === tree) {
+          return [{ current: maybeLatest.value, trees }, trees]
         }
 
         const current = {
-          version: SpanTreeVersion.make(Option.match(latest, { onNone: () => 1, onSome: (last) => last.version + 1 })),
+          version: SpanTreeVersion.make(
+            Option.match(maybeLatest, { onNone: () => 1, onSome: (last) => last.version + 1 }),
+          ),
           tree,
         }
 
@@ -99,20 +101,20 @@ export const spanTreeVersionsLayer = Layer.effect(
         return [{ current, trees: next }, next]
       })
 
-    const since = Effect.fn("SpanTreeVersions.since")(function* (version: Option.Option<SpanTreeVersion>) {
+    const since = Effect.fn("SpanTreeVersions.since")(function* (maybeVersion: Option.Option<SpanTreeVersion>) {
       const tree = yield* store.tree
       const { current, trees } = yield* serve(tree)
 
-      const base = Option.flatMap(version, (wanted) =>
+      const maybeBase = Option.flatMap(maybeVersion, (wanted) =>
         Array.findFirst(
           trees,
           (candidate) => candidate.version === wanted && candidate.tree.clears === current.tree.clears,
         ),
       )
 
-      yield* Effect.annotateCurrentSpan({ version: current.version, since: Option.getOrNull(version) })
+      yield* Effect.annotateCurrentSpan({ version: current.version, since: Option.getOrNull(maybeVersion) })
 
-      return Option.match(base, {
+      return Option.match(maybeBase, {
         onNone: (): SpanTreeSync => Sync.Full({ version: current.version, tree: current.tree }),
         onSome: (from): SpanTreeSync => {
           const { nodes, removed } = changedSince(from.tree, current.tree)

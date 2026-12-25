@@ -1,4 +1,4 @@
-import { describe, expect } from "bun:test"
+import { expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -24,10 +24,10 @@ const agent = { kind: "agent", name: "claude" } as const
 
 const listeningPort = DevToolsClients.use((clients) =>
   clients.status.pipe(Stream.filter(ServerStatus.$is("Listening")), Stream.runHead, Effect.flatMap(Effect.fromOption)),
-).pipe(Effect.map(({ port }) => port))
+).pipe(Effect.map((listening) => listening.port))
 
-const sessionStatusLabel = InSession.use(({ clients }) =>
-  clients.status.pipe(
+const sessionStatusLabel = InSession.use((session) =>
+  session.clients.status.pipe(
     Stream.runHead,
     Effect.flatMap(Effect.fromOption),
     Effect.map(
@@ -41,59 +41,57 @@ const sessionStatusLabel = InSession.use(({ clients }) =>
   ),
 )
 
-describe("the remote collection services", () => {
-  it.live("show every series the session's active client reports, past the agent budget", () =>
-    Effect.gen(function* () {
-      yield* SessionWrites.use((writes) => writes.startServer(tui))
+it.live("show every series the session's active client reports, past the agent budget", () =>
+  Effect.gen(function* () {
+    yield* SessionWrites.use((writes) => writes.startServer(tui))
 
-      const port = yield* listeningPort
+    const port = yield* listeningPort
 
-      yield* connectMetricsApp(
-        port,
-        Array.map(Array.range(1, 150), (n) => counter(`requests.${n}`, n)),
-      )
+    yield* connectMetricsApp(
+      port,
+      Array.map(Array.range(1, 150), (n) => counter(`requests.${n}`, n)),
+    )
 
-      const views = yield* MetricsPoller.use((poller) =>
-        poller.changes.pipe(
-          Stream.map(({ frame }) => frameViews(frame).length),
-          Stream.filter((count) => count > 0),
-          Stream.runHead,
-          Effect.timeout("5 seconds"),
-        ),
-      )
+    const maybeViews = yield* MetricsPoller.use((poller) =>
+      poller.changes.pipe(
+        Stream.map((polled) => frameViews(polled.frame).length),
+        Stream.filter((count) => count > 0),
+        Stream.runHead,
+        Effect.timeout("5 seconds"),
+      ),
+    )
 
-      expect(views).toEqual(Option.some(150))
-    }),
-  )
+    expect(maybeViews).toEqual(Option.some(150))
+  }),
+)
 
-  it.live("stop and toggle the session's DevTools listener as the session's writes do", () =>
-    Effect.gen(function* () {
-      const writes = yield* SessionWrites
+it.live("stop and toggle the session's DevTools listener as the session's writes do", () =>
+  Effect.gen(function* () {
+    const writes = yield* SessionWrites
 
-      const started = yield* writes.toggleServer(tui)
-      const afterStart = yield* sessionStatusLabel
-      const stopped = yield* writes.stopServer(tui)
-      const afterStop = yield* sessionStatusLabel
+    const started = yield* writes.toggleServer(tui)
+    const afterStart = yield* sessionStatusLabel
+    const stopped = yield* writes.stopServer(tui)
+    const afterStop = yield* sessionStatusLabel
 
-      expect([ServerStatus.$is("Listening")(started.result), afterStart]).toEqual([true, "listening"])
-      expect([stopped.result, afterStop]).toEqual([ServerStatus.Stopped(), "stopped"])
-      expect(stopped.revision).toBe(SessionRevision.make(started.revision + 1))
-    }),
-  )
+    expect([ServerStatus.$is("Listening")(started.result), afterStart]).toEqual([true, "listening"])
+    expect([stopped.result, afterStop]).toEqual([ServerStatus.Stopped(), "stopped"])
+    expect(stopped.revision).toBe(SessionRevision.make(started.revision + 1))
+  }),
+)
 
-  it.live("let the TUI turn agent control on in the session, and refuse an agent", () =>
-    Effect.gen(function* () {
-      const authority = yield* DebugAuthority
+it.live("let the TUI turn agent control on in the session, and refuse an agent", () =>
+  Effect.gen(function* () {
+    const authority = yield* DebugAuthority
 
-      yield* authority.setAgentControl({ enabled: true, by: tui })
+    yield* authority.setAgentControl({ enabled: true, by: tui })
 
-      const turnedOn = yield* InSession.use((session) => session.authority.status)
-      const refused = yield* authority.setAgentControl({ enabled: false, by: agent }).pipe(Effect.exit)
-      const afterRefusal = yield* InSession.use((session) => session.authority.status)
+    const turnedOn = yield* InSession.use((session) => session.authority.status)
+    const refused = yield* authority.setAgentControl({ enabled: false, by: agent }).pipe(Effect.exit)
+    const afterRefusal = yield* InSession.use((session) => session.authority.status)
 
-      expect(turnedOn.agentControl).toBe(true)
-      expect(Exit.isFailure(refused)).toBe(true)
-      expect(afterRefusal.agentControl).toBe(true)
-    }),
-  )
-})
+    expect(turnedOn.agentControl).toBe(true)
+    expect(Exit.isFailure(refused)).toBe(true)
+    expect(afterRefusal.agentControl).toBe(true)
+  }),
+)

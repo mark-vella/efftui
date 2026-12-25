@@ -21,7 +21,7 @@ import packageJson from "#package.json" with { type: "json" }
 import { Api, InstanceId } from "./Api.ts"
 import { SessionEndpoint } from "./SessionEndpoint.ts"
 import { authorizationLayer, sessionPassword } from "./auth.ts"
-import { eventStreamConsumersLayer, eventStreamsClosingOnCloseLayer, eventStreamsClosingLayer } from "./events.ts"
+import * as SessionEvents from "./events.ts"
 import { DebuggerHandlers } from "./handlers/debugger.ts"
 import { DocsHandlers } from "./handlers/docs.ts"
 import { EventsHandlers } from "./handlers/events.ts"
@@ -43,7 +43,7 @@ const listener = Layer.effect(
     const port = yield* ApiListenPort
 
     return yield* BunHttpServer.make({ port, hostname: Loopback, idleTimeout: settings.server.apiIdleTimeout }).pipe(
-      Effect.catchDefect((cause) => Effect.fail(new HttpServerError.ServeError({ cause }))),
+      Effect.catchDefect((cause) => new HttpServerError.ServeError({ cause })),
     )
   }),
 )
@@ -95,9 +95,9 @@ const record = (logFile: (path: Path.Path) => Config.Config<string>) =>
           log,
         })
       }).pipe(
-        Effect.catchTag("ConfigError", (error) =>
-          Effect.logWarning("Session record not published", error).pipe(Effect.as(false)),
-        ),
+        Effect.catchTags({
+          ConfigError: (error) => Effect.logWarning("Session record not published", error).pipe(Effect.as(false)),
+        }),
       )
 
       return SessionEndpoint.of({ ...session, published: written })
@@ -119,7 +119,7 @@ const routes = Layer.mergeAll(HttpApiBuilder.layer(Api), corsLayer).pipe(
     originGuardLayer,
     leaseActivityLayer,
     spanTreeVersionsLayer,
-    eventStreamConsumersLayer,
+    SessionEvents.eventStreamConsumersLayer,
   ]),
 )
 
@@ -129,9 +129,9 @@ const routes = Layer.mergeAll(HttpApiBuilder.layer(Api), corsLayer).pipe(
  * routes serve until just before they stop. A listener that cannot open fails with `ServeError`.
  */
 export const layer = (logFile: (path: Path.Path) => Config.Config<string>) =>
-  Layer.merge(record(logFile), eventStreamsClosingOnCloseLayer).pipe(
+  Layer.merge(record(logFile), SessionEvents.eventStreamsClosingOnCloseLayer).pipe(
     Layer.provide(HttpRouter.serve(routes, { disableLogger: true })),
     Layer.provideMerge(endpoint),
     Layer.provide(listener),
-    Layer.provide([BunHttpPlatform.layer, Etag.layerWeak, eventStreamsClosingLayer]),
+    Layer.provide([BunHttpPlatform.layer, Etag.layerWeak, SessionEvents.eventStreamsClosingLayer]),
   )

@@ -3,6 +3,7 @@ import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Ref from "effect/Ref"
@@ -24,7 +25,7 @@ import { sessionApi } from "@efftui/testing/session-api.ts"
 
 import packageJson from "#package.json" with { type: "json" }
 
-import { RemoteSession, RemoteTimings, remoteSessionLayer } from "./RemoteSession.ts"
+import * as RemoteSession from "./RemoteSession.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
@@ -59,8 +60,10 @@ const incompatibleWire = Effect.fnUntraced(function* (fault: "snapshot" | "event
             const bytes = response.stream.pipe(
               Stream.decodeText,
               Stream.pipeThroughChannel(Sse.decodeDataSchema(codec)),
-              Stream.mapEffect(({ data }) =>
-                Schema.encodeEffect(SessionEvent)(data).pipe(
+              Stream.mapEffect((message) =>
+                Function.pipe(
+                  message.data,
+                  Schema.encodeEffect(SessionEvent),
                   Effect.flatMap((event) => {
                     if (fault === "snapshot" && event.type === "session.snapshot") {
                       return encode(Struct.omit(event, ["revisions"]))
@@ -105,12 +108,17 @@ it.live("an undecodable snapshot fails promptly with versions, endpoint and an e
     const endpoint = Context.get(session, SessionEndpoint)
     yield* Context.get(session, SessionWrites).startServer(tuiConsumer)
     const wire = yield* incompatibleWire("snapshot")
-    const timings = { ...RemoteTimings.defaultValue(), connect: Duration.millis(200), request: Duration.millis(500) }
+
+    const timings = {
+      ...RemoteSession.RemoteTimings.defaultValue(),
+      connect: Duration.millis(200),
+      request: Duration.millis(500),
+    }
 
     const error = yield* Layer.build(
-      remoteSessionLayer({ endpoint }).pipe(
+      RemoteSession.remoteSessionLayer({ endpoint }).pipe(
         Layer.provide(wire.http),
-        Layer.provide(Layer.succeed(RemoteTimings, timings)),
+        Layer.provide(Layer.succeed(RemoteSession.RemoteTimings, timings)),
       ),
     ).pipe(Effect.flip, Effect.timeout("500 millis"))
 
@@ -138,8 +146,8 @@ it.live("an undecodable event after attachment ends the remote lifetime without 
     yield* writes.startServer(tuiConsumer)
 
     const wire = yield* incompatibleWire("event")
-    const context = yield* Layer.build(remoteSessionLayer({ endpoint }).pipe(Layer.provide(wire.http)))
-    const remote = Context.get(context, RemoteSession)
+    const context = yield* Layer.build(RemoteSession.remoteSessionLayer({ endpoint }).pipe(Layer.provide(wire.http)))
+    const remote = Context.get(context, RemoteSession.RemoteSession)
 
     yield* writes.setPolling(tuiConsumer, { interval: Option.some(Duration.millis(750)), paused: Option.none() })
 

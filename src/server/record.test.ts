@@ -22,14 +22,14 @@ import { inSession } from "@efftui/testing/session-api.ts"
 
 import { InstanceId } from "./Api.ts"
 import { acquireStartLock, StartLockTimeout } from "./lock.ts"
-import { isAlive, Pid, published, SessionRecord } from "./record.ts"
+import * as SessionRecord from "./record.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
-const record: SessionRecord = {
+const record: SessionRecord.SessionRecord = {
   id: InstanceId.make("this-session"),
   version: "1.2.3",
-  pid: Pid.make(process.pid),
+  pid: SessionRecord.Pid.make(process.pid),
   cwd: "/work",
   port: 4100,
   apiUrl: "http://127.0.0.1:41000",
@@ -38,7 +38,7 @@ const record: SessionRecord = {
   log: "/state/efftui/log/tui.log",
 }
 
-const encodeRecord = Schema.encodeEffect(Schema.fromJsonString(SessionRecord))
+const encodeRecord = Schema.encodeEffect(Schema.fromJsonString(SessionRecord.SessionRecord))
 
 const deadPid = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -46,7 +46,7 @@ const deadPid = Effect.gen(function* () {
 
   yield* handle.exitCode
 
-  return Pid.make(handle.pid)
+  return SessionRecord.Pid.make(handle.pid)
 }).pipe(Effect.scoped)
 
 const sessionsIn = Effect.gen(function* () {
@@ -73,7 +73,7 @@ const inState =
       Effect.provideService(StartLockTimeout, Duration.millis(300)),
     )
 
-const publishIn = (stateHome: string) => published(record).pipe(inState(stateHome))
+const publishIn = (stateHome: string) => SessionRecord.published(record).pipe(inState(stateHome))
 
 describe("published", () => {
   it.live("takes over a start lock left by a process that died, publishes, and retains the lock file", () =>
@@ -230,7 +230,7 @@ describe("published", () => {
       const replacement = yield* encodeRecord({
         ...record,
         id: InstanceId.make("newer"),
-        pid: Pid.make(1),
+        pid: SessionRecord.Pid.make(1),
         apiUrl: "http://127.0.0.1:42000",
       })
 
@@ -247,9 +247,16 @@ describe("isAlive", () => {
     Effect.gen(function* () {
       const dead = yield* deadPid
 
-      const alive = yield* Effect.all([isAlive(Pid.make(process.pid)), isAlive(Pid.make(1)), isAlive(dead)], {
-        concurrency: 1,
-      })
+      const alive = yield* Effect.all(
+        [
+          SessionRecord.isAlive(SessionRecord.Pid.make(process.pid)),
+          SessionRecord.isAlive(SessionRecord.Pid.make(1)),
+          SessionRecord.isAlive(dead),
+        ],
+        {
+          concurrency: 1,
+        },
+      )
 
       expect(alive).toEqual([true, true, false])
     }),

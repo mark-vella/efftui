@@ -12,7 +12,7 @@ import { stateFile } from "@efftui/testing/serve-process.ts"
 import { InstanceId } from "./Api.ts"
 import { StateUnavailable } from "./ensure.ts"
 import { Pid } from "./record.ts"
-import { SessionStopFailed, StopOutcome, takeStopOutcome, writeStopOutcome } from "./stop-outcome.ts"
+import * as StopOutcome from "./stop-outcome.ts"
 
 const it = testEffect(BunServices.layer)
 
@@ -31,18 +31,22 @@ for (const variant of ["Completed", "Failed"] as const) {
         const foreign = { ...session, ...other }
         const file = stateFile(home, "sessions", `${port}.current.stop.json`)
 
-        const failure = SessionStopFailed.make({ ...foreign, kind: "WriteFailed", reason: "foreign export" })
+        const failure = StopOutcome.SessionStopFailed.make({
+          ...foreign,
+          kind: "WriteFailed",
+          reason: "foreign export",
+        })
 
         const outcome =
           variant === "Completed"
-            ? StopOutcome.cases.Completed.make(foreign)
-            : StopOutcome.cases.Failed.make({ ...foreign, failure })
+            ? StopOutcome.StopOutcome.cases.Completed.make(foreign)
+            : StopOutcome.StopOutcome.cases.Failed.make({ ...foreign, failure })
 
         yield* fs.makeDirectory(stateFile(home, "sessions"), { recursive: true })
-        yield* within(writeStopOutcome(session, outcome))
+        yield* within(StopOutcome.writeStopOutcome(session, outcome))
 
         const encoded = yield* fs.readFileString(file)
-        const error = yield* within(takeStopOutcome(session)).pipe(Effect.flip)
+        const error = yield* within(StopOutcome.takeStopOutcome(session)).pipe(Effect.flip)
 
         const retained = yield* fs.readFileString(file)
         expect(error).toBeInstanceOf(StateUnavailable)
@@ -59,7 +63,7 @@ it.live("a Failed outcome cannot carry an export failure from another session", 
     const { home, within } = yield* ensureHome(port)
     const session = { port, id: InstanceId.make("current"), pid: Pid.make(12_345) }
 
-    const failure = SessionStopFailed.make({
+    const failure = StopOutcome.SessionStopFailed.make({
       ...session,
       id: InstanceId.make("foreign"),
       kind: "WriteFailed",
@@ -69,10 +73,12 @@ it.live("a Failed outcome cannot carry an export failure from another session", 
     const file = stateFile(home, "sessions", `${port}.current.stop.json`)
 
     yield* fs.makeDirectory(stateFile(home, "sessions"), { recursive: true })
-    yield* within(writeStopOutcome(session, StopOutcome.cases.Failed.make({ ...session, failure })))
+    yield* within(
+      StopOutcome.writeStopOutcome(session, StopOutcome.StopOutcome.cases.Failed.make({ ...session, failure })),
+    )
 
     const encoded = yield* fs.readFileString(file)
-    const error = yield* within(takeStopOutcome(session)).pipe(Effect.flip)
+    const error = yield* within(StopOutcome.takeStopOutcome(session)).pipe(Effect.flip)
 
     const retained = yield* fs.readFileString(file)
     expect(error).toBeInstanceOf(StateUnavailable)
@@ -91,7 +97,7 @@ it.live("a corrupt outcome is a typed state failure and stays on disk", () =>
     yield* fs.makeDirectory(stateFile(home, "sessions"), { recursive: true })
     yield* fs.writeFileString(file, "corrupt")
 
-    const error = yield* within(takeStopOutcome(session)).pipe(Effect.flip)
+    const error = yield* within(StopOutcome.takeStopOutcome(session)).pipe(Effect.flip)
 
     const retained = yield* fs.readFileString(file)
     expect(error).toBeInstanceOf(StateUnavailable)
@@ -110,34 +116,36 @@ it.live("matching outcomes are private, atomic, consumed once and leave another 
     const foreign = stateFile(home, "sessions", `${port}.other.stop.json`)
 
     yield* fs.makeDirectory(stateFile(home, "sessions"), { recursive: true })
-    yield* within(writeStopOutcome(other, StopOutcome.cases.Completed.make(other)))
-    yield* within(writeStopOutcome(session, StopOutcome.cases.Completed.make(session)))
+    yield* within(StopOutcome.writeStopOutcome(other, StopOutcome.StopOutcome.cases.Completed.make(other)))
+    yield* within(StopOutcome.writeStopOutcome(session, StopOutcome.StopOutcome.cases.Completed.make(session)))
 
     const encoded = yield* fs.readFileString(file)
 
     const written = yield* fs.stat(file)
     const temporaryExists = yield* fs.exists(`${file}.tmp`)
-    const completed = yield* within(takeStopOutcome(session))
+    const maybeCompleted = yield* within(StopOutcome.takeStopOutcome(session))
     const existsOnceTaken = yield* fs.exists(file)
     const foreignExists = yield* fs.exists(foreign)
-    const takenAgain = yield* within(takeStopOutcome(session))
+    const maybeTakenAgain = yield* within(StopOutcome.takeStopOutcome(session))
     expect(encoded).toContain(`"port":${port}`)
     expect(encoded).toContain('"id":"current"')
     expect(encoded).toContain('"pid":12345')
     expect(written.mode & 0o777).toBe(0o600)
     expect(temporaryExists).toBe(false)
-    expect(completed).toEqual(Option.some(StopOutcome.cases.Completed.make(session)))
+    expect(maybeCompleted).toEqual(Option.some(StopOutcome.StopOutcome.cases.Completed.make(session)))
     expect(existsOnceTaken).toBe(false)
     expect(foreignExists).toBe(true)
-    expect(takenAgain).toEqual(Option.none())
+    expect(maybeTakenAgain).toEqual(Option.none())
 
-    const failure = SessionStopFailed.make({ ...session, kind: "WriteFailed", reason: "denied export" })
+    const failure = StopOutcome.SessionStopFailed.make({ ...session, kind: "WriteFailed", reason: "denied export" })
 
-    yield* within(writeStopOutcome(session, StopOutcome.cases.Failed.make({ ...session, failure })))
+    yield* within(
+      StopOutcome.writeStopOutcome(session, StopOutcome.StopOutcome.cases.Failed.make({ ...session, failure })),
+    )
 
-    const failed = yield* within(takeStopOutcome(session))
+    const maybeFailed = yield* within(StopOutcome.takeStopOutcome(session))
     const existsOnceFailedTaken = yield* fs.exists(file)
-    expect(failed).toEqual(Option.some(StopOutcome.cases.Failed.make({ ...session, failure })))
+    expect(maybeFailed).toEqual(Option.some(StopOutcome.StopOutcome.cases.Failed.make({ ...session, failure })))
     expect(existsOnceFailedTaken).toBe(false)
   }),
 )

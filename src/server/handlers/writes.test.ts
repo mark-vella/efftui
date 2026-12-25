@@ -17,14 +17,14 @@ import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ServerStatus } from "@efftui/devtools/domain.ts"
 import { MetricsFrame, SelectionGeneration } from "@efftui/metrics/frame.ts"
 import { PollingStatus } from "@efftui/metrics/polling.ts"
-import { ClientNotConnected, IngestStatus, IngestUnavailable, SessionExportFailed } from "@efftui/server/Api.ts"
+import * as Api from "@efftui/server/Api.ts"
 import type { Consumer } from "@efftui/session/consumer.ts"
 import { SessionRevision } from "@efftui/session/writes.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
-import { apiClient, inSession, request, sessionCredentials } from "@efftui/testing/session-api.ts"
+import * as SessionApi from "@efftui/testing/session-api.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
@@ -56,15 +56,15 @@ const recordStatuses = Effect.gen(function* () {
   return (count: number) =>
     Effect.replicateEffect(Queue.take(recorded), count).pipe(
       Effect.timeout(Duration.seconds(3)),
-      Effect.zipWith(Queue.poll(recorded), (seen, extra) => [...seen, ...Option.toArray(extra)]),
+      Effect.zipWith(Queue.poll(recorded), (seen, maybeExtra) => [...seen, ...Option.toArray(maybeExtra)]),
     )
 })
 
 const statusLabel = ServerStatus.$match({
   Stopped: () => "stopped",
-  Starting: ({ port }) => `starting on ${port}`,
-  Listening: ({ port }) => `listening on ${port}`,
-  Failed: ({ port }) => `failed on ${port}`,
+  Starting: (starting) => `starting on ${starting.port}`,
+  Listening: (listening) => `listening on ${listening.port}`,
+  Failed: (failed) => `failed on ${failed.port}`,
 })
 
 describe("shared writes over HTTP", () => {
@@ -75,9 +75,9 @@ describe("shared writes over HTTP", () => {
         const port = yield* freePort
 
         const { result, lines } = yield* withLogLines(
-          inSession(
+          SessionApi.inSession(
             Effect.gen(function* () {
-              const client = yield* apiClient
+              const client = yield* SessionApi.apiClient
               const started = yield* client.writes.startServer({ headers: asClaude })
 
               yield* connectMetricsApp(port, [counter("requests", 1)], { name: "first" })
@@ -104,7 +104,7 @@ describe("shared writes over HTTP", () => {
         )
 
         expect(result.started).toMatchObject({
-          ingestStatus: IngestStatus.cases.Listening.make({ port }),
+          ingestStatus: Api.IngestStatus.cases.Listening.make({ port }),
           revision: revision(1),
           consumer: claude,
         })
@@ -148,13 +148,17 @@ describe("shared writes over HTTP", () => {
   )
 
   it.live("a write without the consumer header is attributed to agent:unnamed, and a malformed one is refused", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const credentials = yield* sessionCredentials
-        const unnamed = yield* request("POST", "/api/metrics/reset", credentials)
-        const malformed = yield* request("POST", "/api/metrics/reset", { ...credentials, "x-efftui-consumer": "robot" })
+        const credentials = yield* SessionApi.sessionCredentials
+        const unnamed = yield* SessionApi.request("POST", "/api/metrics/reset", credentials)
 
-        const named = yield* request("POST", "/api/metrics/reset", {
+        const malformed = yield* SessionApi.request("POST", "/api/metrics/reset", {
+          ...credentials,
+          "x-efftui-consumer": "robot",
+        })
+
+        const named = yield* SessionApi.request("POST", "/api/metrics/reset", {
           ...credentials,
           "x-efftui-consumer": "agent:codex:review",
         })
@@ -179,9 +183,9 @@ describe("shared writes over HTTP", () => {
     Effect.gen(function* () {
       const port = yield* freePort
 
-      yield* inSession(
+      yield* SessionApi.inSession(
         Effect.gen(function* () {
-          const client = yield* apiClient
+          const client = yield* SessionApi.apiClient
 
           yield* client.writes.startServer({ headers: {} })
           yield* connectMetricsApp(port, [counter("requests", 1)], { name: "first" })
@@ -190,7 +194,7 @@ describe("shared writes over HTTP", () => {
 
           const before = yield* client.metrics
             .current({ query: {} })
-            .pipe(Effect.repeat({ until: ({ frame }) => MetricsFrame.guards.Observed(frame) }))
+            .pipe(Effect.repeat({ until: (polled) => MetricsFrame.guards.Observed(polled.frame) }))
 
           yield* client.writes.selectClient({ headers: {}, payload: { clientId: ClientId.make(2) } })
 
@@ -216,9 +220,9 @@ describe("shared writes over HTTP", () => {
     Effect.gen(function* () {
       const port = yield* freePort
 
-      yield* inSession(
+      yield* SessionApi.inSession(
         Effect.gen(function* () {
-          const client = yield* apiClient
+          const client = yield* SessionApi.apiClient
 
           yield* client.writes.startServer({ headers: {} })
           yield* connectMetricsApp(port, [counter("requests", 1)], { name: "first" })
@@ -237,8 +241,8 @@ describe("shared writes over HTTP", () => {
           const clients = yield* client.session.clients()
           const metrics = yield* client.metrics.current({ query: {} })
 
-          const last = Array.findFirst(writes, (write) => write.revision === revision(3))
-          const lastActive = Option.map(last, (write) => write.active)
+          const maybeLast = Array.findFirst(writes, (write) => write.revision === revision(3))
+          const maybeLastActive = Option.map(maybeLast, (write) => write.active)
 
           expect(
             Array.sort(
@@ -247,7 +251,7 @@ describe("shared writes over HTTP", () => {
             ),
           ).toEqual([revision(2), revision(3)])
           expect([clients.active, Option.some(metrics.frame.selectionGeneration)]).toEqual([
-            lastActive,
+            maybeLastActive,
             Option.some(SelectionGeneration.make(3)),
           ])
         }),
@@ -257,19 +261,19 @@ describe("shared writes over HTTP", () => {
   )
 
   it.live("selecting a client that is not connected is 404 ClientNotConnected and leaves the revision alone", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const client = yield* apiClient
+        const client = yield* SessionApi.apiClient
 
         const error = yield* client.writes
           .selectClient({ headers: asClaude, payload: { clientId: ClientId.make(9) } })
           .pipe(Effect.flip)
 
-        const credentials = yield* sessionCredentials
-        const raw = yield* request("PUT", "/api/clients/active", credentials, `{"clientId":9}`)
+        const credentials = yield* SessionApi.sessionCredentials
+        const raw = yield* SessionApi.request("PUT", "/api/clients/active", credentials, `{"clientId":9}`)
         const session = yield* client.session.session({ query: {} })
 
-        expect(error).toEqual(ClientNotConnected.make({ clientId: ClientId.make(9) }))
+        expect(error).toEqual(Api.ClientNotConnected.make({ clientId: ClientId.make(9) }))
         expect([raw.status, raw.body]).toEqual([404, '{"_tag":"ClientNotConnected","clientId":9}'])
         expect(session.writes).toEqual({ revision: revision(0), last: Option.none() })
       }),
@@ -277,15 +281,15 @@ describe("shared writes over HTTP", () => {
   )
 
   it.live("PUT /api/metrics/polling accepts any positive finite interval and refuses the rest with 400", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const credentials = yield* sessionCredentials
+        const credentials = yield* SessionApi.sessionCredentials
 
         const statuses = yield* Effect.forEach(
           ["0.5", "0", "-250", '"fast"', "1e400"],
           (intervalMillis) =>
-            request("PUT", "/api/metrics/polling", credentials, `{"intervalMillis":${intervalMillis}}`).pipe(
-              Effect.map(({ status }) => status),
+            SessionApi.request("PUT", "/api/metrics/polling", credentials, `{"intervalMillis":${intervalMillis}}`).pipe(
+              Effect.map((response) => response.status),
             ),
           { concurrency: 1 },
         )
@@ -299,9 +303,9 @@ describe("shared writes over HTTP", () => {
     Effect.gen(function* () {
       const port = yield* freePort
 
-      yield* inSession(
+      yield* SessionApi.inSession(
         Effect.gen(function* () {
-          const client = yield* apiClient
+          const client = yield* SessionApi.apiClient
 
           yield* client.writes.startServer({ headers: {} })
 
@@ -311,7 +315,7 @@ describe("shared writes over HTTP", () => {
 
           const observed = yield* client.metrics
             .current({ query: {} })
-            .pipe(Effect.repeat({ until: ({ frame }) => MetricsFrame.guards.Observed(frame) }))
+            .pipe(Effect.repeat({ until: (polled) => MetricsFrame.guards.Observed(polled.frame) }))
 
           const paused = yield* client.writes.setPolling({ headers: {}, payload: { paused: true } })
           const kept = yield* client.metrics.current({ query: {} })
@@ -333,9 +337,9 @@ describe("POST /api/server/start", () => {
       const occupied = yield* BunWebSocketServer.make(0)
       const port = occupied.address.port
 
-      yield* inSession(
+      yield* SessionApi.inSession(
         Effect.gen(function* () {
-          const client = yield* apiClient
+          const client = yield* SessionApi.apiClient
           const statuses = yield* recordStatuses
           const first = yield* client.writes.startServer({ headers: asClaude }).pipe(Effect.flip)
           const second = yield* client.writes.startServer({ headers: asClaude }).pipe(Effect.flip)
@@ -343,8 +347,8 @@ describe("POST /api/server/start", () => {
           const seen = yield* statuses(5)
 
           expect([first, second]).toEqual([
-            IngestUnavailable.make({ port, reason: "AddressInUse" }),
-            IngestUnavailable.make({ port, reason: "AddressInUse" }),
+            Api.IngestUnavailable.make({ port, reason: "AddressInUse" }),
+            Api.IngestUnavailable.make({ port, reason: "AddressInUse" }),
           ])
           expect(Array.map(seen, statusLabel)).toEqual([
             "stopped",
@@ -354,7 +358,7 @@ describe("POST /api/server/start", () => {
             `failed on ${port}`,
           ])
           expect([session.info.ingestStatus, session.writes.revision]).toEqual([
-            IngestStatus.cases.Failed.make({ port, reason: "AddressInUse" }),
+            Api.IngestStatus.cases.Failed.make({ port, reason: "AddressInUse" }),
             revision(0),
           ])
         }),
@@ -367,17 +371,17 @@ describe("POST /api/server/start", () => {
     Effect.gen(function* () {
       const port = yield* freePort
 
-      yield* inSession(
+      yield* SessionApi.inSession(
         Effect.gen(function* () {
-          const client = yield* apiClient
+          const client = yield* SessionApi.apiClient
           const statuses = yield* recordStatuses
           const first = yield* client.writes.startServer({ headers: {} })
           const second = yield* client.writes.startServer({ headers: {} })
           const seen = yield* statuses(3)
 
           expect([first.ingestStatus, second.ingestStatus]).toEqual([
-            IngestStatus.cases.Listening.make({ port }),
-            IngestStatus.cases.Listening.make({ port }),
+            Api.IngestStatus.cases.Listening.make({ port }),
+            Api.IngestStatus.cases.Listening.make({ port }),
           ])
           expect([first.revision, second.revision]).toEqual([revision(1), revision(2)])
           expect(Array.map(seen, statusLabel)).toEqual(["stopped", `starting on ${port}`, `listening on ${port}`])
@@ -395,9 +399,9 @@ describe("POST /api/export", () => {
       const path = yield* Path.Path
       const stateHome = yield* fs.makeTempDirectoryScoped()
 
-      yield* inSession(
+      yield* SessionApi.inSession(
         Effect.gen(function* () {
-          const client = yield* apiClient
+          const client = yield* SessionApi.apiClient
           const exported = yield* client.writes.exportSession({ headers: asClaude })
           const exists = yield* fs.exists(exported.file)
 
@@ -424,15 +428,15 @@ describe("POST /api/export", () => {
 
       yield* fs.writeFileString(stateHome, "not a directory")
 
-      yield* inSession(
+      yield* SessionApi.inSession(
         Effect.gen(function* () {
-          const client = yield* apiClient
+          const client = yield* SessionApi.apiClient
           const failure = yield* client.writes.exportSession({ headers: {} }).pipe(Effect.flip)
-          const credentials = yield* sessionCredentials
-          const raw = yield* request("POST", "/api/export", credentials)
+          const credentials = yield* SessionApi.sessionCredentials
+          const raw = yield* SessionApi.request("POST", "/api/export", credentials)
           const session = yield* client.session.session({ query: {} })
 
-          expect(failure).toEqual(SessionExportFailed.make({ kind: "WriteFailed" }))
+          expect(failure).toEqual(Api.SessionExportFailed.make({ kind: "WriteFailed" }))
           expect([raw.status, raw.body]).toEqual([500, '{"_tag":"SessionExportFailed","kind":"WriteFailed"}'])
           expect(session.writes.revision).toBe(revision(0))
         }),
@@ -443,11 +447,18 @@ describe("POST /api/export", () => {
 })
 
 it.live("a polling interval that rounds to zero answers typed 400 and leaves the revision unchanged", () =>
-  inSession(
+  SessionApi.inSession(
     Effect.gen(function* () {
-      const credentials = yield* sessionCredentials
-      const response = yield* request("PUT", "/api/metrics/polling", credentials, '{"intervalMillis":0.0000001}')
-      const client = yield* apiClient
+      const credentials = yield* SessionApi.sessionCredentials
+
+      const response = yield* SessionApi.request(
+        "PUT",
+        "/api/metrics/polling",
+        credentials,
+        '{"intervalMillis":0.0000001}',
+      )
+
+      const client = yield* SessionApi.apiClient
 
       const failure = yield* client.writes
         .setPolling({ headers: {}, payload: { intervalMillis: 0.0000001 } })

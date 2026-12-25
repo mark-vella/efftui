@@ -2,6 +2,7 @@ import { expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Ref from "effect/Ref"
 import * as String from "effect/String"
 import * as Socket from "effect/socket/Socket"
@@ -11,7 +12,7 @@ import { it } from "@efftui/testing/effect-test.ts"
 import { layerWebSocketConstructor } from "./bun-websocket-client.ts"
 import * as BunWebSocketServer from "./bun-websocket-server.ts"
 
-const frame = String.repeat(1024)("x")
+const frame = Function.pipe("x", String.repeat(1024))
 const frames = 1024
 
 it.live("a client that writes 1 MiB without pausing delivers every frame", () =>

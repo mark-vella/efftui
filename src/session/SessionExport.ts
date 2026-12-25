@@ -26,6 +26,8 @@ const ExportedSpan = Schema.Struct({
   events: Schema.Array(DevToolsSchema.SpanEvent),
 })
 
+export type SessionFile = typeof SessionFile.Type
+
 /**
  * An exported session: each span as its app last reported it, with its events, depth first from the newest root and
  * every parent before its children; and the metrics as the Metrics pane last showed them.
@@ -35,8 +37,6 @@ export const SessionFile = Schema.Struct({
   spans: Schema.Array(ExportedSpan),
   metrics: Schema.Array(MetricView),
 })
-
-export type SessionFile = typeof SessionFile.Type
 
 const encodeSessionFile = Schema.encodeEffect(Schema.fromJsonString(Schema.toCodecJson(SessionFile)))
 
@@ -92,7 +92,7 @@ export const sessionExportLayer = Layer.effect(
       return fs.writeFileString(file, json, { flag: "wx" }).pipe(
         Effect.as(file),
         Effect.catchReason("PlatformError", "AlreadyExists", (_, error) =>
-          attempt < maxAttempts ? writeNewFile(directory, exportedAt, json, attempt + 1) : Effect.fail(error),
+          attempt < maxAttempts ? writeNewFile(directory, exportedAt, json, attempt + 1) : error,
         ),
       )
     }

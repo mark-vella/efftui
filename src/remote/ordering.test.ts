@@ -20,14 +20,9 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
-import {
-  DebugAuthority,
-  debugAuthorityLayer,
-  debugAuthorityWithoutDependenciesLayer,
-} from "@efftui/debugger/DebugAuthority.ts"
+import * as DebugAuthority from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
-import { DebuggerState, LeaseToken } from "@efftui/debugger/domain.ts"
-import type { DebuggerUpdate } from "@efftui/debugger/domain.ts"
+import * as DebuggerDomain from "@efftui/debugger/domain.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ServerStatus } from "@efftui/devtools/domain.ts"
 import { MetricsFrame, frameViews } from "@efftui/metrics/frame.ts"
@@ -50,7 +45,9 @@ const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 const first = <A>(stream: Stream.Stream<A>, accepts: (value: A) => boolean = () => true) =>
   stream.pipe(Stream.filter(accepts), Stream.runHead, Effect.flatMap(Effect.fromOption), Effect.orDie)
 
-const controlledWith = Effect.fnUntraced(function* (authority: Layer.Layer<DebugAuthority> = debugAuthorityLayer) {
+const controlledWith = Effect.fnUntraced(function* (
+  authority: Layer.Layer<DebugAuthority.DebugAuthority> = DebugAuthority.debugAuthorityLayer,
+) {
   const armed = yield* Ref.make<Option.Option<(event: SessionEvent) => boolean>>(Option.none())
   const held = yield* Queue.unbounded<SessionEvent>()
   const replay = yield* Queue.unbounded<SessionEvent>()
@@ -70,12 +67,12 @@ const controlledWith = Effect.fnUntraced(function* (authority: Layer.Layer<Debug
             const incoming = source.stream.pipe(
               Stream.decodeText,
               Stream.pipeThroughChannel(Sse.decodeDataSchema(codec)),
-              Stream.map(({ data }) => data),
+              Stream.map((message) => message.data),
               Stream.filterEffect((event) =>
-                Ref.modify(armed, (predicate) =>
-                  Option.exists(predicate, (matches) => matches(event))
+                Ref.modify(armed, (maybePredicate) =>
+                  Option.exists(maybePredicate, (matches) => matches(event))
                     ? ([true, Option.none()] as const)
-                    : ([false, predicate] as const),
+                    : ([false, maybePredicate] as const),
                 ).pipe(
                   Effect.flatMap((capture) =>
                     capture ? Queue.offer(held, event).pipe(Effect.as(false)) : Effect.succeed(true),
@@ -129,7 +126,7 @@ const controlledWith = Effect.fnUntraced(function* (authority: Layer.Layer<Debug
   }
 
   yield* first(clients.clients, (view) => view.clients.length === 3)
-  yield* first(Context.get(session, MetricsPoller).changes, ({ frame }) => frameViews(frame).length === 1)
+  yield* first(Context.get(session, MetricsPoller).changes, (polled) => frameViews(polled.frame).length === 1)
 
   const located = yield* Ref.make(endpoint)
 
@@ -152,9 +149,9 @@ const controlledWith = Effect.fnUntraced(function* (authority: Layer.Layer<Debug
   }
 })
 
-const polling = (interval: number, paused: Option.Option<boolean> = Option.none()) => ({
+const polling = (interval: number, maybePaused: Option.Option<boolean> = Option.none()) => ({
   interval: Option.some(Duration.millis(interval)),
-  paused,
+  paused: maybePaused,
 })
 
 it.live("an older polling event cannot undo the acknowledged interval or pause status", () =>
@@ -206,7 +203,7 @@ it.live("a late client-selection event cannot undo a newer acknowledged selectio
     yield* peer.source.selectClient(tuiConsumer, ClientId.make(1))
 
     const selection = yield* Stream.fromQueue(seen).pipe(
-      Stream.takeUntil((active) => Option.contains(active, ClientId.make(1))),
+      Stream.takeUntil((maybeActive) => Option.contains(maybeActive, ClientId.make(1))),
       Stream.runCollect,
     )
 
@@ -252,8 +249,11 @@ it.live(
       const seen = yield* Queue.unbounded<{ readonly interval: Duration.Duration; readonly rows: number }>()
 
       yield* peer.projection.observations.poller.pipe(
-        Stream.runForEach(({ value }) =>
-          Queue.offer(seen, { interval: value.interval, rows: frameViews(value.polled.frame).length }),
+        Stream.runForEach((observed) =>
+          Queue.offer(seen, {
+            interval: observed.value.interval,
+            rows: frameViews(observed.value.polled.frame).length,
+          }),
         ),
         Effect.forkScoped,
       )
@@ -261,26 +261,26 @@ it.live(
       yield* peer.source.setPolling(tuiConsumer, polling(750))
 
       const frames = yield* Stream.fromQueue(seen).pipe(
-        Stream.takeUntil(({ interval }) => Duration.equals(interval, Duration.millis(750))),
+        Stream.takeUntil((shown) => Duration.equals(shown.interval, Duration.millis(750))),
         Stream.runCollect,
       )
 
-      expect(Array.map(frames, ({ rows }) => rows)).toEqual([0, 0])
+      expect(Array.map(frames, (shown) => shown.rows)).toEqual([0, 0])
       yield* peer.writes.setPolling(tuiConsumer, { interval: Option.none(), paused: Option.some(false) })
       const revision = (yield* peer.source.current).revision
 
       const next = yield* first(
         SubscriptionRef.changes(peer.projection.polled),
-        ({ frame }) => frameViews(frame).length === 1,
+        (polled) => frameViews(polled.frame).length === 1,
       )
 
       expect(frameViews(next.frame)[0]?.headline).toBe("42")
-      const sample = MetricsFrame.match(next.frame, { Empty: () => 0, Observed: ({ sampleId }) => sampleId })
+      const sample = MetricsFrame.match(next.frame, { Empty: () => 0, Observed: (observed) => observed.sampleId })
 
       yield* local.refresh(ClientId.make(1))
 
-      const later = yield* first(SubscriptionRef.changes(peer.projection.polled), ({ frame }) =>
-        MetricsFrame.match(frame, { Empty: () => false, Observed: ({ sampleId }) => sampleId > sample }),
+      const later = yield* first(SubscriptionRef.changes(peer.projection.polled), (polled) =>
+        MetricsFrame.match(polled.frame, { Empty: () => false, Observed: (observed) => observed.sampleId > sample }),
       )
 
       expect(frameViews(later.frame)[0]?.headline).toBe("42")
@@ -306,18 +306,17 @@ it.live("an older ingest event cannot replace a newer server-write acknowledgeme
     yield* peer.replay(old)
     yield* peer.source.stopServer(tuiConsumer)
 
-    const stopped = yield* first(Context.get(peer.session, DevToolsClients).observations.status, ({ value }) =>
-      ServerStatus.$is("Stopped")(value),
+    const stopped = yield* first(Context.get(peer.session, DevToolsClients).observations.status, (observed) =>
+      ServerStatus.$is("Stopped")(observed.value),
     )
 
     const statuses = yield* Stream.fromQueue(seen).pipe(
-      Stream.takeUntil(({ revision }) => revision === stopped.revision),
+      Stream.takeUntil((observed) => observed.revision === stopped.revision),
       Stream.runCollect,
     )
 
-    expect(statuses.length).toBe(2)
-    expect(ServerStatus.$is("Listening")(statuses[0]!.value)).toBe(true)
-    expect(ServerStatus.$is("Stopped")(statuses[1]!.value)).toBe(true)
+    expect(Array.map(statuses, (observed) => ServerStatus.$is("Listening")(observed.value))).toEqual([true, false])
+    expect(Array.map(statuses, (observed) => ServerStatus.$is("Stopped")(observed.value))).toEqual([false, true])
   }),
 )
 
@@ -327,7 +326,7 @@ it.live("a reconnect snapshot held before a newer write cannot roll back that wr
 
     yield* peer.writes.setPolling(tuiConsumer, polling(250))
     yield* peer.hold((event) => event.type === "session.snapshot")
-    yield* SubscriptionRef.set(peer.projection.lease, Option.some(LeaseToken.make("reconnect-probe")))
+    yield* SubscriptionRef.set(peer.projection.lease, Option.some(DebuggerDomain.LeaseToken.make("reconnect-probe")))
     const old = yield* peer.captured
 
     yield* peer.writes.setPolling(tuiConsumer, polling(500))
@@ -354,7 +353,7 @@ for (const generation of ["pause", "attachment"] as const) {
     Effect.gen(function* () {
       const backend = yield* SubscriptionRef.make<DebuggeeState>(DebuggeeState.Running())
 
-      const authorityLayer = debugAuthorityWithoutDependenciesLayer.pipe(
+      const authorityLayer = DebugAuthority.debugAuthorityWithoutDependenciesLayer.pipe(
         Layer.provide([
           BunCrypto.layer,
           Layer.succeed(CurrentSession, {
@@ -367,11 +366,11 @@ for (const generation of ["pause", "attachment"] as const) {
       )
 
       const peer = yield* controlledWith(authorityLayer)
-      const authority = Context.get(peer.session, DebugAuthority)
+      const authority = Context.get(peer.session, DebugAuthority.DebugAuthority)
       const firstAttachment = yield* authority.attach({ consumer: tuiConsumer, lease: Option.none(), url: checkoutUrl })
 
-      yield* first(SubscriptionRef.changes(peer.projection.debugger), ({ status }) =>
-        DebuggerState.guards.Running(status.state),
+      yield* first(SubscriptionRef.changes(peer.projection.debugger), (update) =>
+        DebuggerDomain.DebuggerState.guards.Running(update.status.state),
       )
 
       if (generation === "pause") {
@@ -379,7 +378,8 @@ for (const generation of ["pause", "attachment"] as const) {
         yield* SubscriptionRef.set(backend, DebuggeeState.Paused({ reason: "first", location: Option.none() }))
       } else {
         yield* peer.hold(
-          (event) => event.type === "debugger.updated" && DebuggerState.guards.Detached(event.debugger.state),
+          (event) =>
+            event.type === "debugger.updated" && DebuggerDomain.DebuggerState.guards.Detached(event.debugger.state),
         )
         yield* authority.detach(Option.some(firstAttachment.lease))
       }
@@ -388,17 +388,17 @@ for (const generation of ["pause", "attachment"] as const) {
 
       if (generation === "pause") {
         yield* SubscriptionRef.set(backend, DebuggeeState.Running())
-        yield* first(authority.changes, ({ status }) => DebuggerState.guards.Running(status.state))
+        yield* first(authority.changes, (update) => DebuggerDomain.DebuggerState.guards.Running(update.status.state))
         yield* SubscriptionRef.set(backend, DebuggeeState.Paused({ reason: "second", location: Option.none() }))
       } else {
         yield* authority.attach({ consumer: tuiConsumer, lease: Option.none(), url: checkoutUrl })
       }
 
-      const numberOf = ({ status }: DebuggerUpdate): number =>
-        generation === "pause" ? status.pauseGeneration : status.attachmentGeneration
+      const numberOf = (update: DebuggerDomain.DebuggerUpdate): number =>
+        generation === "pause" ? update.status.pauseGeneration : update.status.attachmentGeneration
 
       yield* first(SubscriptionRef.changes(peer.projection.debugger), (update) => numberOf(update) === 2)
-      const seen = yield* Queue.unbounded<DebuggerUpdate>()
+      const seen = yield* Queue.unbounded<DebuggerDomain.DebuggerUpdate>()
 
       yield* SubscriptionRef.changes(peer.projection.debugger).pipe(
         Stream.runForEach((update) => Queue.offer(seen, update)),
@@ -408,12 +408,14 @@ for (const generation of ["pause", "attachment"] as const) {
       yield* authority.setAgentControl({ by: tuiConsumer, enabled: true })
 
       const updates = yield* Stream.fromQueue(seen).pipe(
-        Stream.takeUntil(({ status }) => status.agentControl),
+        Stream.takeUntil((update) => update.status.agentControl),
         Stream.runCollect,
       )
 
+      const earliest = yield* Effect.fromOption(Array.head(updates))
+
       expect(Array.map(updates, numberOf)).toEqual([2, 2])
-      expect(DebuggerState.guards.Detached(updates[0]!.status.state)).toBe(false)
+      expect(DebuggerDomain.DebuggerState.guards.Detached(earliest.status.state)).toBe(false)
     }),
   )
 }

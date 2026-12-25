@@ -28,7 +28,7 @@ const announceFirstListen = (url: Deferred.Deferred<string>) =>
       yield* clients.status.pipe(
         Stream.filter(ServerStatus.$is("Listening")),
         Stream.take(1),
-        Stream.runForEach(({ port }) => Deferred.succeed(url, `ws://${host}:${port}/?name=${SelfName}`)),
+        Stream.runForEach((listening) => Deferred.succeed(url, `ws://${host}:${listening.port}/?name=${SelfName}`)),
         Effect.forkScoped,
       )
     }),

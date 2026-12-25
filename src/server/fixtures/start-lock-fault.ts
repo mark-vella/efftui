@@ -30,7 +30,7 @@ const fail = () => {
   throw cause
 }
 
-const faultyFfi = Match.value(mode).pipe(
+const maybeFaultyFfi = Match.value(mode).pipe(
   Match.when("load", () => ({ dlopen: fail })),
   Match.when("errno", () => ({
     dlopen: () => ({
@@ -45,11 +45,11 @@ const faultyFfi = Match.value(mode).pipe(
   Match.option,
 )
 
-if (Option.isSome(faultyFfi)) {
-  await mock.module("bun:ffi", () => ({ ...ffi, ...faultyFfi.value }))
+if (Option.isSome(maybeFaultyFfi)) {
+  await mock.module("bun:ffi", () => ({ ...ffi, ...maybeFaultyFfi.value }))
 }
 
-const faultyFs = Match.value(mode).pipe(
+const maybeFaultyFs = Match.value(mode).pipe(
   Match.when("open", () => ({ openSync: fail })),
   Match.when("write", () => ({
     writeSync: (...args: Parameters<typeof nativeFs.writeSync>) => (args[0] > 2 ? fail() : originalWrite(...args)),
@@ -57,8 +57,8 @@ const faultyFs = Match.value(mode).pipe(
   Match.option,
 )
 
-if (Option.isSome(faultyFs)) {
-  await mock.module("node:fs", () => ({ ...nativeFs, ...faultyFs.value }))
+if (Option.isSome(maybeFaultyFs)) {
+  await mock.module("node:fs", () => ({ ...nativeFs, ...maybeFaultyFs.value }))
 }
 
 const { acquireStartLock } = await import("@efftui/server/lock.ts")

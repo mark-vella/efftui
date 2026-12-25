@@ -23,13 +23,14 @@ const failureReason = (cause: Cause.Cause<SocketServer.SocketServerError>) =>
     Option.flatMap((error) => decodeSystemError(error.reason.cause)),
     Option.match({
       onNone: () => "OpenFailed" as const,
-      onSome: ({ code }) => reasonOf(code),
+      onSome: (systemError) => reasonOf(systemError.code),
     }),
   )
 
 export const ingestStatusOf = ServerStatus.$match({
   Stopped: (): IngestStatus => IngestStatus.cases.Stopped.make({}),
-  Starting: ({ port }): IngestStatus => IngestStatus.cases.Starting.make({ port }),
-  Listening: ({ port }): IngestStatus => IngestStatus.cases.Listening.make({ port }),
-  Failed: ({ port, cause }): IngestStatus => IngestStatus.cases.Failed.make({ port, reason: failureReason(cause) }),
+  Starting: (starting): IngestStatus => IngestStatus.cases.Starting.make({ port: starting.port }),
+  Listening: (listening): IngestStatus => IngestStatus.cases.Listening.make({ port: listening.port }),
+  Failed: (failed): IngestStatus =>
+    IngestStatus.cases.Failed.make({ port: failed.port, reason: failureReason(failed.cause) }),
 })

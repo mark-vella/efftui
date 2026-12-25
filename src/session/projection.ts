@@ -6,10 +6,10 @@ import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
 
+export type ProjectionRevision = typeof ProjectionRevision.Type
+
 /** A source-owned revision, advanced atomically with its value, independent of shared-write attribution. */
 export const ProjectionRevision = Schema.Int.pipe(Schema.brand("ProjectionRevision"))
-
-export type ProjectionRevision = typeof ProjectionRevision.Type
 
 export type Projection<A> = { readonly revision: ProjectionRevision; readonly value: A }
 
@@ -20,11 +20,11 @@ const advanced = <A>(current: Projection<A>, value: A): Projection<A> =>
 
 export const make = <A>(value: A) => SubscriptionRef.make({ revision: ProjectionRevision.make(0), value })
 
-export const get = <A>(ref: ProjectionRef<A>) => SubscriptionRef.get(ref).pipe(Effect.map(({ value }) => value))
+export const get = <A>(ref: ProjectionRef<A>) => SubscriptionRef.get(ref).pipe(Effect.map((observed) => observed.value))
 
 export const observations = <A>(ref: ProjectionRef<A>) => SubscriptionRef.changes(ref)
 
-export const changes = <A>(ref: ProjectionRef<A>) => observations(ref).pipe(Stream.map(({ value }) => value))
+export const changes = <A>(ref: ProjectionRef<A>) => observations(ref).pipe(Stream.map((observed) => observed.value))
 
 export const set: {
   <A>(value: A): (ref: ProjectionRef<A>) => Effect.Effect<void>
@@ -45,9 +45,9 @@ export const modifySome: {
   <A, B>(ref: ProjectionRef<A>, f: (value: A) => readonly [B, Option.Option<A>]): Effect.Effect<B>
 } = Function.dual(2, <A, B>(ref: ProjectionRef<A>, f: (value: A) => readonly [B, Option.Option<A>]) =>
   SubscriptionRef.modifySome(ref, (current) => {
-    const [result, value] = f(current.value)
+    const [result, maybeValue] = f(current.value)
 
-    return [result, Option.map(value, (next) => advanced(current, next))]
+    return [result, Option.map(maybeValue, (next) => advanced(current, next))]
   }),
 )
 

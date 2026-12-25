@@ -23,38 +23,13 @@ import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 
-import {
-  AttachmentGeneration,
-  DebuggerChange,
-  DebuggerState,
-  LeaseGeneration,
-  PauseGeneration,
-} from "@efftui/debugger/domain.ts"
-import type { DebuggerUpdate, LeaseToken } from "@efftui/debugger/domain.ts"
+import * as DebuggerDomain from "@efftui/debugger/domain.ts"
 import { ServerStatus } from "@efftui/devtools/domain.ts"
 import type { ClientsView } from "@efftui/devtools/domain.ts"
 import { emptyFrame, SelectionGeneration } from "@efftui/metrics/frame.ts"
 import { PollingStatus } from "@efftui/metrics/polling.ts"
 import type { PolledMetrics } from "@efftui/metrics/polling.ts"
-import {
-  Api,
-  Authorization,
-  IngestStatus,
-  ConsumerHeader,
-  SessionEvent,
-  SpanTreeSync,
-  OriginForbidden,
-  UnauthorizedError,
-} from "@efftui/server/Api.ts"
-import type {
-  ClientsPage,
-  SessionInfo,
-  InstanceId,
-  PollerProjection,
-  ClientsProjection,
-  IngestProjection,
-  SpanTreeVersion,
-} from "@efftui/server/Api.ts"
+import * as Api from "@efftui/server/Api.ts"
 import { LeaseHeader } from "@efftui/server/DebuggerApi.ts"
 import { Username } from "@efftui/server/auth.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
@@ -72,7 +47,7 @@ import { RemoteSessionIncompatible, socketServerError } from "./errors.ts"
 export type RemoteEndpoint = { readonly apiUrl: string; readonly password: Redacted.Redacted }
 
 /** The local write refusal for a session snapshot, or `None` when the caller may write. */
-export type RemoteAccess = (info: SessionInfo) => Option.Option<SessionNotAdopted>
+export type RemoteAccess = (info: Api.SessionInfo) => Option.Option<SessionNotAdopted>
 
 /** Where the session is now, read before every reconnect; `None` keeps the endpoint the client last used. */
 export type Relocate = Effect.Effect<Option.Option<RemoteEndpoint>>
@@ -115,7 +90,7 @@ export const describeDisconnect = Disconnect.$match({
   Ended: () => "the session event stream ended",
   ConnectTimedOut: () => "the session did not answer in time",
   Stalled: () => "no events arrived in time",
-  Failed: ({ message }) => message,
+  Failed: (failed) => failed.message,
 })
 
 /**
@@ -124,7 +99,7 @@ export const describeDisconnect = Disconnect.$match({
  */
 export type RemoteConnection = Data.TaggedEnum<{
   Connecting: {}
-  Connected: { readonly instanceId: InstanceId; readonly version: string; readonly readOnly?: SessionNotAdopted }
+  Connected: { readonly instanceId: Api.InstanceId; readonly version: string; readonly readOnly?: SessionNotAdopted }
   Reconnecting: { readonly reason: Disconnect; readonly attempt: number }
 }>
 
@@ -139,16 +114,16 @@ export class RemoteSessionUnavailable extends Schema.TaggedError<
   }
 }
 
-export type SessionClient = HttpApiClient.ForApi<typeof Api, SessionRequestFailed>
+export type SessionClient = HttpApiClient.ForApi<typeof Api.Api, SessionRequestFailed>
 
 type Transport =
   | HttpClientError.HttpClientError
   | Schema.SchemaError
-  | UnauthorizedError
-  | OriginForbidden
+  | Api.UnauthorizedError
+  | Api.OriginForbidden
   | Cause.TimeoutError
 
-const isRefused = Schema.is(Schema.Union([UnauthorizedError, OriginForbidden]))
+const isRefused = Schema.is(Schema.Union([Api.UnauthorizedError, Api.OriginForbidden]))
 
 const isTransport = <E>(error: E): error is Extract<E, Transport> =>
   HttpClientError.isHttpClientError(error) ||
@@ -177,19 +152,17 @@ const transportReason = (cause: Transport): SessionRequestFailed["reason"] => {
  * or answered with a body this client cannot read, fails with `SessionRequestFailed`.
  */
 export const requested =
-  ({ operation, timeout }: { readonly operation: string; readonly timeout: Duration.Duration }) =>
+  (call: { readonly operation: string; readonly timeout: Duration.Duration }) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
-      Effect.timeout(timeout),
+      Effect.timeout(call.timeout),
       Effect.catchIf(isTransport, (cause) =>
-        Effect.fail(
-          SessionRequestFailed.make({
-            operation,
-            reason: transportReason(cause),
-          }),
-        ),
+        SessionRequestFailed.make({
+          operation: call.operation,
+          reason: transportReason(cause),
+        }),
       ),
-      Effect.withSpan(`Remote.${operation}`),
+      Effect.withSpan(`Remote.${call.operation}`),
     )
 
 const firstMessage = (cause: Cause.Cause<unknown>) =>
@@ -198,28 +171,28 @@ const firstMessage = (cause: Cause.Cause<unknown>) =>
     Array.head,
     Option.match({
       onNone: () => "the session connection failed",
-      onSome: ({ message }) => message,
+      onSome: (error) => error.message,
     }),
   )
 
 const failedWith = (cause: Cause.Cause<unknown>) => Disconnect.Failed({ message: firstMessage(cause) })
 
-export const serverStatusOf = IngestStatus.match({
+export const serverStatusOf = Api.IngestStatus.match({
   Stopped: (): ServerStatus => ServerStatus.Stopped(),
-  Starting: ({ port }): ServerStatus => ServerStatus.Starting({ port }),
-  Listening: ({ port }): ServerStatus => ServerStatus.Listening({ port }),
-  Failed: ({ port, reason }): ServerStatus =>
-    ServerStatus.Failed({ port, cause: Cause.fail(socketServerError(reason)) }),
+  Starting: (starting): ServerStatus => ServerStatus.Starting({ port: starting.port }),
+  Listening: (listening): ServerStatus => ServerStatus.Listening({ port: listening.port }),
+  Failed: (failed): ServerStatus =>
+    ServerStatus.Failed({ port: failed.port, cause: Cause.fail(socketServerError(failed.reason)) }),
 })
 
-const clientsViewOf = ({ clients, active }: ClientsPage): ClientsView => ({ clients, active })
+const clientsViewOf = (page: Api.ClientsPage): ClientsView => ({ clients: page.clients, active: page.active })
 
 const setIfChanged = <A>(ref: SubscriptionRef.SubscriptionRef<A>, next: A) =>
   SubscriptionRef.updateSome(ref, (current) => (Equal.equals(current, next) ? Option.none() : Option.some(next)))
 
-const applied = (tree: SpanTree.SpanTree, sync: SpanTreeSync): SpanTree.SpanTree =>
+const applied = (tree: SpanTree.SpanTree, sync: Api.SpanTreeSync): SpanTree.SpanTree =>
   SpanTree.restoreParents(
-    SpanTreeSync.match(sync, {
+    Api.SpanTreeSync.match(sync, {
       Full: (full) => full.tree,
       Changed: (changed) => ({
         ...changed.tree,
@@ -228,25 +201,25 @@ const applied = (tree: SpanTree.SpanTree, sync: SpanTreeSync): SpanTree.SpanTree
     }),
   )
 
-type HeldTree = { readonly instance: InstanceId; readonly version: SpanTreeVersion }
+type HeldTree = { readonly instance: Api.InstanceId; readonly version: Api.SpanTreeVersion }
 
 const initialPolled: PolledMetrics = {
   status: PollingStatus.cases.Idle.make({}),
   frame: emptyFrame(Option.none(), SelectionGeneration.make(0)),
 }
 
-const initialDebugger: DebuggerUpdate = {
+const initialDebugger: DebuggerDomain.DebuggerUpdate = {
   status: {
-    state: DebuggerState.cases.Detached.make({}),
-    attachmentGeneration: AttachmentGeneration.make(0),
-    pauseGeneration: PauseGeneration.make(0),
-    leaseGeneration: Option.some(LeaseGeneration.make(0)),
+    state: DebuggerDomain.DebuggerState.cases.Detached.make({}),
+    attachmentGeneration: DebuggerDomain.AttachmentGeneration.make(0),
+    pauseGeneration: DebuggerDomain.PauseGeneration.make(0),
+    leaseGeneration: Option.some(DebuggerDomain.LeaseGeneration.make(0)),
     authorityId: Option.none(),
     controller: Option.none(),
     agentControl: false,
     agentControlSetBy: Option.none(),
   },
-  change: DebuggerChange.cases.Started.make({}),
+  change: DebuggerDomain.DebuggerChange.cases.Started.make({}),
 }
 
 /**
@@ -273,9 +246,9 @@ export class RemoteSession extends Context.Service<
     readonly clients: SubscriptionRef.SubscriptionRef<ClientsView>
     readonly polled: SubscriptionRef.SubscriptionRef<PolledMetrics>
     readonly interval: SubscriptionRef.SubscriptionRef<Duration.Duration>
-    readonly debugger: SubscriptionRef.SubscriptionRef<DebuggerUpdate>
+    readonly debugger: SubscriptionRef.SubscriptionRef<DebuggerDomain.DebuggerUpdate>
     readonly tree: SubscriptionRef.SubscriptionRef<SpanTree.SpanTree>
-    readonly lease: SubscriptionRef.SubscriptionRef<Option.Option<LeaseToken>>
+    readonly lease: SubscriptionRef.SubscriptionRef<Option.Option<DebuggerDomain.LeaseToken>>
     readonly incompatible: Effect.Effect<never, RemoteSessionIncompatible>
     /** Reads what changed in the span tree now, rather than at the next `spans.changed`. */
     readonly syncSpans: Effect.Effect<void, SessionRequestFailed>
@@ -286,25 +259,25 @@ export class RemoteSession extends Context.Service<
       readonly poller: Stream.Stream<
         Projection<{ readonly polled: PolledMetrics; readonly interval: Duration.Duration }>
       >
-      readonly debugger: Stream.Stream<Projection<DebuggerUpdate>>
+      readonly debugger: Stream.Stream<Projection<DebuggerDomain.DebuggerUpdate>>
     }
     /** Acknowledged writes are applied before returning, so callers read their own write immediately. */
     readonly written: {
       readonly polling: (written: {
-        readonly instanceId: InstanceId
-        readonly projection: PollerProjection
+        readonly instanceId: Api.InstanceId
+        readonly projection: Api.PollerProjection
       }) => Effect.Effect<void>
       readonly reset: (written: {
-        readonly instanceId: InstanceId
-        readonly projection: PollerProjection
+        readonly instanceId: Api.InstanceId
+        readonly projection: Api.PollerProjection
       }) => Effect.Effect<void>
       readonly active: (written: {
-        readonly instanceId: InstanceId
-        readonly projection: ClientsProjection
+        readonly instanceId: Api.InstanceId
+        readonly projection: Api.ClientsProjection
       }) => Effect.Effect<void>
       readonly ingest: (written: {
-        readonly instanceId: InstanceId
-        readonly projection: IngestProjection
+        readonly instanceId: Api.InstanceId
+        readonly projection: Api.IngestProjection
       }) => Effect.Effect<void>
     }
   }
@@ -316,22 +289,22 @@ export type RemoteSessionOptions = {
   readonly access?: RemoteAccess | undefined
 }
 
-export const remoteSessionLayer = ({
-  endpoint,
-  relocate = Effect.succeedNone,
-  access = () => Option.none(),
-}: RemoteSessionOptions) =>
+export const remoteSessionLayer = (options: RemoteSessionOptions) =>
   Layer.effect(
     RemoteSession,
     Effect.gen(function* () {
+      const { endpoint, relocate = Effect.succeedNone, access = () => Option.none() } = options
+
       const timings = yield* RemoteTimings
       const http = yield* HttpClient.HttpClient
-      const current = yield* Ref.make({ endpoint, snapshot: Option.none<SessionInfo>() })
+      const current = yield* Ref.make({ endpoint, snapshot: Option.none<Api.SessionInfo>() })
 
-      const authorized = HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
+      const authorized = HttpApiMiddleware.layerClient(Api.Authorization, (outgoing) =>
         Ref.get(current).pipe(
-          Effect.flatMap(({ endpoint: { password } }) =>
-            next(HttpClientRequest.basicAuth(request, Username, Redacted.value(password))),
+          Effect.flatMap((session) =>
+            outgoing.next(
+              HttpClientRequest.basicAuth(outgoing.request, Username, Redacted.value(session.endpoint.password)),
+            ),
           ),
         ),
       )
@@ -341,7 +314,7 @@ export const remoteSessionLayer = ({
         Effect.fnUntraced(function* (request) {
           const {
             endpoint: { apiUrl },
-            snapshot,
+            snapshot: maybeSnapshot,
           } = yield* Ref.get(current)
 
           const read =
@@ -350,15 +323,15 @@ export const remoteSessionLayer = ({
             (request.method === "POST" && request.url === "/api/metrics/refresh")
 
           if (!read) {
-            const refusal = Option.match(snapshot, {
+            const maybeRefusal = Option.match(maybeSnapshot, {
               onNone: () => Option.some<SessionRequestFailed["reason"]>("Unavailable"),
               onSome: access,
             })
 
-            if (Option.isSome(refusal)) {
+            if (Option.isSome(maybeRefusal)) {
               return yield* SessionRequestFailed.make({
                 operation: `${request.method} ${request.url}`,
-                reason: refusal.value,
+                reason: maybeRefusal.value,
               })
             }
           }
@@ -372,7 +345,7 @@ export const remoteSessionLayer = ({
         transform: (
           client: typeof located,
         ) => HttpClient.HttpClient.With<HttpClientError.HttpClientError | SessionRequestFailed, R>,
-      ) => HttpApiClient.makeWith(Api, { httpClient: transform(located) }).pipe(Effect.provide(authorized))
+      ) => HttpApiClient.makeWith(Api.Api, { httpClient: transform(located) }).pipe(Effect.provide(authorized))
 
       const client = yield* clientWith((plain) => plain)
 
@@ -383,11 +356,11 @@ export const remoteSessionLayer = ({
       const interval = yield* SubscriptionRef.make(Duration.zero)
       const debuggerUpdates = yield* SubscriptionRef.make(initialDebugger)
       const tree = yield* SubscriptionRef.make(SpanTree.empty)
-      const lease = yield* SubscriptionRef.make(Option.none<LeaseToken>())
+      const lease = yield* SubscriptionRef.make(Option.none<DebuggerDomain.LeaseToken>())
 
-      const instance = yield* Ref.make(Option.none<InstanceId>())
+      const instance = yield* Ref.make(Option.none<Api.InstanceId>())
       const held = yield* Ref.make(Option.none<HeldTree>())
-      const syncRequests = yield* Queue.sliding<InstanceId>(1)
+      const syncRequests = yield* Queue.sliding<Api.InstanceId>(1)
       const ready = yield* Deferred.make<void>()
       const failed = yield* Deferred.make<never, RemoteSessionIncompatible>()
       const incompatible = Deferred.await(failed)
@@ -395,17 +368,19 @@ export const remoteSessionLayer = ({
       const rejectIncompatible = Effect.gen(function* () {
         const location = yield* Ref.get(current)
 
-        const info = yield* client.session.info().pipe(
-          Effect.catchTag("SessionNotReady", (notReady) => Effect.succeed(notReady.info)),
-          requested({ operation: "session.info", timeout: timings.connect }),
-          Effect.option,
-        )
+        const maybeInfo = yield* client.session
+          .info()
+          .pipe(
+            Effect.catchTags({ SessionNotReady: (notReady) => Effect.succeed(notReady.info) }),
+            requested({ operation: "session.info", timeout: timings.connect }),
+            Effect.option,
+          )
 
-        const sessionVersion = info.pipe(
+        const sessionVersion = maybeInfo.pipe(
           Option.orElse(() => location.snapshot),
           Option.match({
             onNone: () => "unknown",
-            onSome: ({ version }) => version,
+            onSome: (known) => known.version,
           }),
         )
 
@@ -443,40 +418,39 @@ export const remoteSessionLayer = ({
       const observedDebugger = yield* SubscriptionRef.make({ revision: zero, value: initialDebugger })
       const watermarks = yield* Ref.make({ ingest: -1, clients: -1, poller: -1, debugger: -1 })
 
-      const accept = Effect.fnUntraced(function* (
-        projection: "ingest" | "clients" | "poller" | "debugger",
-        revision: ProjectionRevision,
-      ) {
-        return yield* Ref.modify(watermarks, (latest) =>
+      const accept = (projection: "ingest" | "clients" | "poller" | "debugger", revision: ProjectionRevision) =>
+        Ref.modify(watermarks, (latest) =>
           revision > latest[projection]
             ? ([true, { ...latest, [projection]: revision }] as const)
             : ([false, latest] as const),
         )
-      })
 
-      const syncSpans = Effect.fnUntraced(function* (from: InstanceId) {
-        const instanceBefore = yield* Ref.get(instance)
+      const syncSpans = Effect.fnUntraced(function* (from: Api.InstanceId) {
+        const maybeInstanceBefore = yield* Ref.get(instance)
 
-        if (!Option.contains(instanceBefore, from)) {
+        if (!Option.contains(maybeInstanceBefore, from)) {
           return
         }
 
-        const kept = yield* Ref.get(held)
+        const maybeHeld = yield* Ref.get(held)
 
-        const since = Option.flatMap(kept, (heldTree) =>
-          heldTree.instance === from ? Option.some(heldTree.version) : Option.none(),
+        const maybeVersion = maybeHeld.pipe(
+          Option.filter((heldTree) => heldTree.instance === from),
+          Option.map((heldTree) => heldTree.version),
         )
 
         const sync = yield* client.spans
-          .tree({ query: Option.match(since, { onNone: () => ({}), onSome: (version) => ({ since: version }) }) })
+          .tree({
+            query: Option.match(maybeVersion, { onNone: () => ({}), onSome: (version) => ({ since: version }) }),
+          })
           .pipe(
             Effect.catchIf(Schema.isSchemaError, () => rejectIncompatible),
             requested({ operation: "SpanStore.sync", timeout: timings.request }),
           )
 
-        const instanceAfter = yield* Ref.get(instance)
+        const maybeInstanceAfter = yield* Ref.get(instance)
 
-        if (!Option.contains(instanceAfter, from)) {
+        if (!Option.contains(maybeInstanceAfter, from)) {
           return
         }
 
@@ -498,24 +472,27 @@ export const remoteSessionLayer = ({
         Effect.forkScoped,
       )
 
-      const requestSync = (from: InstanceId) => Queue.offer(syncRequests, from)
+      const requestSync = (from: Api.InstanceId) => Queue.offer(syncRequests, from)
 
-      const applyPoller = Effect.fnUntraced(function* ({ revision, polling, metrics }: PollerProjection) {
-        const newer = yield* accept("poller", revision)
+      const applyPoller = Effect.fnUntraced(function* (projection: Api.PollerProjection) {
+        const newer = yield* accept("poller", projection.revision)
 
         if (!newer) {
           return
         }
 
-        const next = { status: metrics.status, frame: metrics.frame }
-        const every = Duration.millis(polling.intervalMillis)
+        const next = { status: projection.metrics.status, frame: projection.metrics.frame }
+        const every = Duration.millis(projection.polling.intervalMillis)
 
         yield* setIfChanged(interval, every)
         yield* setIfChanged(polled, next)
-        yield* SubscriptionRef.set(observedPoller, { revision, value: { polled: next, interval: every } })
+        yield* SubscriptionRef.set(observedPoller, {
+          revision: projection.revision,
+          value: { polled: next, interval: every },
+        })
       })
 
-      const applyClients = Effect.fnUntraced(function* (projection: ClientsProjection) {
+      const applyClients = Effect.fnUntraced(function* (projection: Api.ClientsProjection) {
         const newer = yield* accept("clients", projection.revision)
 
         if (!newer) {
@@ -528,7 +505,7 @@ export const remoteSessionLayer = ({
         yield* SubscriptionRef.set(observedClients, { revision: projection.revision, value })
       })
 
-      const applyIngest = Effect.fnUntraced(function* (projection: IngestProjection) {
+      const applyIngest = Effect.fnUntraced(function* (projection: Api.IngestProjection) {
         const newer = yield* accept("ingest", projection.revision)
 
         if (!newer) {
@@ -541,7 +518,10 @@ export const remoteSessionLayer = ({
         yield* SubscriptionRef.set(observedIngest, { revision: projection.revision, value })
       })
 
-      const applyDebugger = Effect.fnUntraced(function* (revision: ProjectionRevision, value: DebuggerUpdate) {
+      const applyDebugger = Effect.fnUntraced(function* (
+        revision: ProjectionRevision,
+        value: DebuggerDomain.DebuggerUpdate,
+      ) {
         const newer = yield* accept("debugger", revision)
 
         if (!newer) {
@@ -554,10 +534,10 @@ export const remoteSessionLayer = ({
 
       const acknowledged =
         <A>(apply: (value: A) => Effect.Effect<void>) =>
-        (written: { readonly instanceId: InstanceId; readonly projection: A }) =>
+        (written: { readonly instanceId: Api.InstanceId; readonly projection: A }) =>
           Ref.get(instance).pipe(
-            Effect.flatMap((currentInstance) =>
-              Option.contains(currentInstance, written.instanceId) ? apply(written.projection) : Effect.void,
+            Effect.flatMap((maybeCurrentInstance) =>
+              Option.contains(maybeCurrentInstance, written.instanceId) ? apply(written.projection) : Effect.void,
             ),
             Effect.uninterruptible,
             Semaphore.withPermit(projecting),
@@ -569,12 +549,12 @@ export const remoteSessionLayer = ({
       const ingestWritten = acknowledged(applyIngest)
 
       const snapshotted = Effect.fnUntraced(function* (
-        event: Extract<SessionEvent, { readonly type: "session.snapshot" }>,
+        event: Extract<Api.SessionEvent, { readonly type: "session.snapshot" }>,
       ) {
-        const refused = access(event.info)
-        const previous = yield* Ref.get(instance)
+        const maybeRefusal = access(event.info)
+        const maybePreviousInstance = yield* Ref.get(instance)
 
-        if (!Option.contains(previous, event.instanceId)) {
+        if (!Option.contains(maybePreviousInstance, event.instanceId)) {
           yield* Ref.set(watermarks, { ingest: -1, clients: -1, poller: -1, debugger: -1 })
           yield* Ref.set(instance, Option.some(event.instanceId))
         }
@@ -585,27 +565,27 @@ export const remoteSessionLayer = ({
         yield* applyPoller({ revision: event.revisions.poller, polling: event.polling, metrics: event.metrics })
         yield* applyDebugger(event.revisions.debugger, {
           status: event.debugger,
-          change: DebuggerChange.cases.Started.make({}),
+          change: DebuggerDomain.DebuggerChange.cases.Started.make({}),
         })
         yield* SubscriptionRef.set(
           connection,
           RemoteConnection.Connected({
             instanceId: event.instanceId,
             version: event.info.version,
-            ...Option.match(refused, { onNone: () => ({}), onSome: (readOnly) => ({ readOnly }) }),
+            ...Option.match(maybeRefusal, { onNone: () => ({}), onSome: (readOnly) => ({ readOnly }) }),
           }),
         )
         yield* requestSync(event.instanceId)
       })
 
-      const received = (event: SessionEvent): Effect.Effect<void> =>
+      const received = (event: Api.SessionEvent): Effect.Effect<void> =>
         (event.type === "session.snapshot"
           ? snapshotted(event)
           : Ref.get(instance).pipe(
-              Effect.flatMap((currentInstance) =>
-                !Option.contains(currentInstance, event.instanceId)
+              Effect.flatMap((maybeCurrentInstance) =>
+                !Option.contains(maybeCurrentInstance, event.instanceId)
                   ? Effect.void
-                  : SessionEvent.match(event, {
+                  : Api.SessionEvent.match(event, {
                       "session.snapshot": () => Effect.void,
                       "clients.updated": applyClients,
                       "metrics.frame": applyPoller,
@@ -613,7 +593,7 @@ export const remoteSessionLayer = ({
                       "polling.updated": applyPoller,
                       "debugger.updated": (updated) =>
                         applyDebugger(updated.revision, { status: updated.debugger, change: updated.change }),
-                      "spans.changed": ({ instanceId }) => requestSync(instanceId),
+                      "spans.changed": (changed) => requestSync(changed.instanceId),
                       "ingest.status": applyIngest,
                       heartbeat: () => Effect.void,
                       "resync.required": () => Effect.void,
@@ -623,11 +603,11 @@ export const remoteSessionLayer = ({
         ).pipe(Effect.uninterruptible, Semaphore.withPermit(projecting))
 
       const followed = Effect.gen(function* () {
-        const token = yield* SubscriptionRef.get(lease)
+        const maybeToken = yield* SubscriptionRef.get(lease)
         const ending = yield* Ref.make<Disconnect>(Disconnect.Ended())
 
         const streamClient = yield* clientWith((plain) =>
-          token.pipe(
+          maybeToken.pipe(
             Option.match({
               onNone: () => plain,
               onSome: (leaseToken) =>
@@ -638,7 +618,7 @@ export const remoteSessionLayer = ({
         )
 
         const events = yield* streamClient.events
-          .subscribe({ headers: { [ConsumerHeader]: tuiConsumer }, query: { metrics: "complete" } })
+          .subscribe({ headers: { [Api.ConsumerHeader]: tuiConsumer }, query: { metrics: "complete" } })
           .pipe(
             Effect.mapError((error) => (Schema.isSchemaError(error) ? error : Cause.fail(error).pipe(failedWith))),
             Effect.timeoutOrElse({
@@ -648,7 +628,7 @@ export const remoteSessionLayer = ({
           )
 
         const leaseChanged = SubscriptionRef.changes(lease).pipe(
-          Stream.filter((next) => !Equal.equals(next, token)),
+          Stream.filter((maybeLease) => !Equal.equals(maybeLease, maybeToken)),
           Stream.runHead,
           Effect.as(Option.none<Disconnect>()),
         )
@@ -671,7 +651,7 @@ export const remoteSessionLayer = ({
       }).pipe(
         Effect.scoped,
         Effect.catchIf(Schema.isSchemaError, () => rejectIncompatible),
-        Effect.catch((error) => Effect.succeedSome(error)),
+        Effect.catch(Effect.succeedSome),
         Effect.catchDefect((defect) => Cause.die(defect).pipe(failedWith, Effect.succeedSome)),
       )
 
@@ -712,7 +692,7 @@ export const remoteSessionLayer = ({
         Effect.raceFirst(incompatible),
         Effect.timeoutOrElse({
           duration: readyWithin,
-          orElse: () => Effect.fail(RemoteSessionUnavailable.make({ apiUrl: endpoint.apiUrl, timeout: readyWithin })),
+          orElse: () => RemoteSessionUnavailable.make({ apiUrl: endpoint.apiUrl, timeout: readyWithin }),
         }),
       )
 

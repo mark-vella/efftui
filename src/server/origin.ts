@@ -1,5 +1,6 @@
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
@@ -16,16 +17,17 @@ import { OriginForbidden, OriginGuard } from "./Api.ts"
 
 const loopbackOrigins = ["http://localhost:", "http://127.0.0.1:"]
 
-const isLoopbackOrigin = (origin: string) => Array.some(loopbackOrigins, (prefix) => String.startsWith(prefix)(origin))
+const isLoopbackOrigin = (origin: string) =>
+  Array.some(loopbackOrigins, (prefix) => Function.pipe(origin, String.startsWith(prefix)))
 
 const hostOf = (origin: string) =>
   Url.fromString(origin).pipe(
     Result.getSuccess,
-    Option.map(({ host }) => host),
+    Option.map((url) => url.host),
   )
 
-const isSameHost = (origin: string, host: Option.Option<string>) =>
-  Option.exists(host, (expected) => Option.contains(hostOf(origin), expected))
+const isSameHost = (origin: string, maybeHost: Option.Option<string>) =>
+  Option.exists(maybeHost, (expected) => Option.contains(hostOf(origin), expected))
 
 /**
  * An origin a browser page may call the API from: a loopback page, or one of the configured `cors` origins. The CORS
@@ -34,43 +36,39 @@ const isSameHost = (origin: string, host: Option.Option<string>) =>
 const isAcceptedCorsOrigin = (cors: ReadonlyArray<string>) => (origin: string | undefined) =>
   origin !== undefined && (isLoopbackOrigin(origin) || Array.contains(cors, origin))
 
-export const isAcceptedOrigin = ({
-  origin,
-  host,
-  cors,
-}: {
+export const isAcceptedOrigin = (request: {
   readonly origin: Option.Option<string>
   readonly host: Option.Option<string>
   readonly cors: ReadonlyArray<string>
 }) =>
-  Option.match(origin, {
+  Option.match(request.origin, {
     onNone: () => true,
-    onSome: (value) => isSameHost(value, host) || isAcceptedCorsOrigin(cors)(value),
+    onSome: (value) => isSameHost(value, request.host) || Function.pipe(value, isAcceptedCorsOrigin(request.cors)),
   })
 
 export const originGuardLayer = Layer.effect(
   OriginGuard,
-  SessionConfig.useSync(({ settings }) =>
+  SessionConfig.useSync((config) =>
     OriginGuard.of(
       Effect.fnUntraced(function* (handler) {
         const request = yield* HttpServerRequest.HttpServerRequest
-        const origin = Headers.get(request.headers, "origin")
-        const host = Headers.get(request.headers, "host")
+        const maybeOrigin = Headers.get(request.headers, "origin")
+        const maybeHost = Headers.get(request.headers, "host")
 
-        if (isAcceptedOrigin({ origin, host, cors: settings.server.cors })) {
+        if (isAcceptedOrigin({ origin: maybeOrigin, host: maybeHost, cors: config.settings.server.cors })) {
           return yield* handler
         }
 
-        return yield* OriginForbidden.make({ origin: Option.getOrElse(origin, () => "") })
+        return yield* OriginForbidden.make({ origin: Option.getOrElse(maybeOrigin, () => "") })
       }),
     ),
   ),
 )
 
 export const corsLayer = Layer.unwrap(
-  SessionConfig.useSync(({ settings }) =>
+  SessionConfig.useSync((config) =>
     HttpRouter.middleware(
-      HttpMiddleware.cors({ allowedOrigins: isAcceptedCorsOrigin(settings.server.cors), maxAge: 86_400 }),
+      HttpMiddleware.cors({ allowedOrigins: isAcceptedCorsOrigin(config.settings.server.cors), maxAge: 86_400 }),
       { global: true },
     ),
   ),

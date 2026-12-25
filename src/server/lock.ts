@@ -13,10 +13,10 @@ import { closeSync, constants, fstatSync, ftruncateSync, openSync, writeSync } f
 import { stateDirectory } from "@efftui/app/state-directory.ts"
 import type { Port } from "@efftui/config/Port.ts"
 
+export type Pid = typeof Pid.Type
+
 /** A positive process id. */
 export const Pid = Schema.Int.check(Schema.isGreaterThan(0)).pipe(Schema.brand("Pid"))
-
-export type Pid = typeof Pid.Type
 
 const decodePid = Schema.decodeUnknownOption(Schema.FiniteFromString.pipe(Schema.decodeTo(Pid)))
 
@@ -48,8 +48,8 @@ export class StartLockUnavailable extends Schema.TaggedError<StartLockUnavailabl
     lock: Schema.String,
     operation: Schema.Literals(["load", "open", "lock", "stat", "write"]),
     detail: Schema.String,
-    errno: Schema.optional(Schema.Int),
-    cause: Schema.optional(Schema.Defect()),
+    errno: Schema.Int.pipe(Schema.optional),
+    cause: Schema.Defect().pipe(Schema.optional),
   },
 ) {
   override get message() {
@@ -150,9 +150,7 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
 
       return errno === libc.wouldBlock || errno === EINTR
         ? Effect.succeed(false)
-        : Effect.fail(
-            StartLockUnavailable.make({ lock, operation: "lock", detail: `flock failed with errno ${errno}`, errno }),
-          )
+        : StartLockUnavailable.make({ lock, operation: "lock", detail: `flock failed with errno ${errno}`, errno })
     })
 
   const holder = fs.readFileString(lock).pipe(
@@ -163,17 +161,17 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
   const isAtPath = Effect.fnUntraced(function* (fd: number) {
     const own = yield* Effect.try({ try: () => fstatSync(fd, { bigint: true }), catch: unavailable("stat") })
 
-    const linked = yield* fs.stat(lock).pipe(
+    const maybeLinked = yield* fs.stat(lock).pipe(
       Effect.asSome,
       Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
       Effect.mapError(unavailable("stat")),
     )
 
-    if (Option.isNone(linked)) {
+    if (Option.isNone(maybeLinked)) {
       return false
     }
 
-    const info = linked.value
+    const info = maybeLinked.value
 
     if (Option.isNone(info.ino)) {
       return yield* StartLockUnavailable.make({
@@ -192,16 +190,17 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
       const acquired = yield* tryLock(fd)
 
       if (!acquired) {
-        const holderPid = yield* holder
+        const maybeHolderPid = yield* holder
 
-        return yield* StartLockHeld.make({ lock, holderPid })
+        return yield* StartLockHeld.make({ lock, holderPid: maybeHolderPid })
       }
 
-      const atPath = yield* isAtPath(fd)
-
-      if (!atPath) {
-        return yield* StartLockChanged.make({ lock })
-      }
+      yield* isAtPath(fd).pipe(
+        Effect.filterOrFail(
+          (same) => same,
+          () => StartLockChanged.make({ lock }),
+        ),
+      )
 
       yield* Effect.try({
         try: () => {
@@ -232,10 +231,14 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
       while: Predicate.or(Predicate.isTagged("StartLock.Held"), Predicate.isTagged("StartLock.Changed")),
       schedule: Schedule.max([Schedule.spaced(StartLockPoll).pipe(Schedule.jittered), Schedule.during(timeout)]),
     }),
-    Effect.catchTag("StartLock.Changed", (cause) =>
-      Effect.fail(
-        StartLockUnavailable.make({ lock, operation: "stat", detail: "pathname changed while taking the lock", cause }),
-      ),
-    ),
+    Effect.catchTags({
+      "StartLock.Changed": (cause) =>
+        StartLockUnavailable.make({
+          lock,
+          operation: "stat",
+          detail: "pathname changed while taking the lock",
+          cause,
+        }),
+    }),
   )
 })

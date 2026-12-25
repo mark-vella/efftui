@@ -29,8 +29,7 @@ import type { SessionRequestFailed } from "@efftui/session/error.ts"
 import * as Projection from "@efftui/session/projection.ts"
 
 import * as BunWebSocketServer from "./bun-websocket-server.ts"
-import { ClientId, ClientName, ClientNameFromUrl, SampleId, ServerStatus, Telemetry } from "./domain.ts"
-import type { ClientInfo, ClientsView, Departed, ObservedSnapshot, Reported } from "./domain.ts"
+import * as DevToolsDomain from "./domain.ts"
 import { ClientNotConnected, ServerStartFailed } from "./error.ts"
 
 const TelemetryCapacity = 4096
@@ -50,21 +49,24 @@ export const ServerHost = Context.Reference<string>("efftui/devtools/ServerHost"
 
 type Flight = Data.TaggedEnum<{
   Idle: {}
-  Requested: { readonly reply: Deferred.Deferred<ObservedSnapshot, ClientNotConnected> }
+  Requested: { readonly reply: Deferred.Deferred<DevToolsDomain.ObservedSnapshot, ClientNotConnected> }
   Closed: {}
 }>
 
 const Flight = Data.taggedEnum<Flight>()
 
 type MetricsLine = {
-  readonly request: Effect.Effect<ObservedSnapshot, ClientNotConnected>
-  readonly observe: Effect.Effect<Stream.Stream<ObservedSnapshot>, never, Scope.Scope>
+  readonly request: Effect.Effect<DevToolsDomain.ObservedSnapshot, ClientNotConnected>
+  readonly observe: Effect.Effect<Stream.Stream<DevToolsDomain.ObservedSnapshot>, never, Scope.Scope>
   readonly receive: (snapshot: DevToolsSchema.MetricsSnapshot) => Effect.Effect<void>
 }
 
-const makeMetricsLine = Effect.fnUntraced(function* (clientId: ClientId, send: DevToolsServer.Client["send"]) {
+const makeMetricsLine = Effect.fnUntraced(function* (
+  clientId: DevToolsDomain.ClientId,
+  send: DevToolsServer.Client["send"],
+) {
   const disconnected = ClientNotConnected.make({ clientId })
-  const observed = yield* Effect.acquireRelease(PubSub.unbounded<ObservedSnapshot>(), PubSub.shutdown)
+  const observed = yield* Effect.acquireRelease(PubSub.unbounded<DevToolsDomain.ObservedSnapshot>(), PubSub.shutdown)
   const snapshotCount = yield* Ref.make(0)
 
   const flight = yield* Effect.acquireRelease(SynchronizedRef.make<Flight>(Flight.Idle()), (current) =>
@@ -72,7 +74,7 @@ const makeMetricsLine = Effect.fnUntraced(function* (clientId: ClientId, send: D
       Effect.flatMap(
         Flight.$match({
           Idle: () => Effect.void,
-          Requested: ({ reply }) => Deferred.fail(reply, disconnected),
+          Requested: (requested) => Deferred.fail(requested.reply, disconnected),
           Closed: () => Effect.void,
         }),
       ),
@@ -81,28 +83,28 @@ const makeMetricsLine = Effect.fnUntraced(function* (clientId: ClientId, send: D
 
   const admit = Flight.$match({
     Idle: () =>
-      Deferred.make<ObservedSnapshot, ClientNotConnected>().pipe(
+      Deferred.make<DevToolsDomain.ObservedSnapshot, ClientNotConnected>().pipe(
         Effect.tap(() => send(DevToolsSchema.MetricsRequest.make({}))),
         Effect.map((reply) => [reply, Flight.Requested({ reply })] as const),
       ),
     Requested: (requested) => Effect.succeed([requested.reply, requested] as const),
-    Closed: () => Effect.fail(disconnected),
+    Closed: () => disconnected,
   })
 
-  const settle = (snapshot: ObservedSnapshot) =>
-    Flight.$match({
-      Idle: (idle): Effect.Effect<Flight> => Effect.succeed(idle),
-      Requested: ({ reply }) => Deferred.succeed(reply, snapshot).pipe(Effect.as(Flight.Idle())),
+  const settle = (current: Flight, snapshot: DevToolsDomain.ObservedSnapshot): Effect.Effect<Flight> =>
+    Flight.$match(current, {
+      Idle: (idle) => Effect.succeed(idle),
+      Requested: (requested) => Deferred.succeed(requested.reply, snapshot).pipe(Effect.as(Flight.Idle())),
       Closed: (closed) => Effect.succeed(closed),
     })
 
   const receive = Effect.fnUntraced(function* (snapshot: DevToolsSchema.MetricsSnapshot) {
     const polledAt = yield* DateTime.now
     const count = yield* Ref.updateAndGet(snapshotCount, (previous) => previous + 1)
-    const observation = { clientId, sampleId: SampleId.make(count), polledAt, snapshot }
+    const observation = { clientId, sampleId: DevToolsDomain.SampleId.make(count), polledAt, snapshot }
 
     yield* SynchronizedRef.updateEffect(flight, (current) =>
-      PubSub.publish(observed, observation).pipe(Effect.andThen(settle(observation)(current))),
+      PubSub.publish(observed, observation).pipe(Effect.andThen(settle(current, observation))),
     )
   })
 
@@ -117,13 +119,13 @@ const makeMetricsLine = Effect.fnUntraced(function* (clientId: ClientId, send: D
 })
 
 type Connection = {
-  readonly info: ClientInfo
+  readonly info: DevToolsDomain.ClientInfo
   readonly metrics: MetricsLine
 }
 
 type Registry = {
   readonly connections: ReadonlyArray<Connection>
-  readonly active: Option.Option<ClientId>
+  readonly active: Option.Option<DevToolsDomain.ClientId>
 }
 
 const emptyRegistry: Registry = { connections: [], active: Option.none() }
@@ -136,43 +138,46 @@ const connect =
   })
 
 const disconnect =
-  (id: ClientId) =>
+  (id: DevToolsDomain.ClientId) =>
   (registry: Registry): Registry => ({
     connections: Array.filter(registry.connections, (connection) => connection.info.id !== id),
     active: Option.filter(registry.active, (active) => active !== id),
   })
 
-const activate =
-  (id: ClientId) =>
-  (registry: Registry): Registry => ({ ...registry, active: Option.some(id) })
+const activate = (registry: Registry, id: DevToolsDomain.ClientId): Registry => ({
+  ...registry,
+  active: Option.some(id),
+})
 
-const requireConnection = (registry: Registry, id: ClientId) =>
+const requireConnection = (registry: Registry, id: DevToolsDomain.ClientId) =>
   Effect.fromOption(
     Array.findFirst(registry.connections, (connection) => connection.info.id === id),
     () => ClientNotConnected.make({ clientId: id }),
   )
 
-const toView = (registry: Registry): ClientsView => ({
+const toView = (registry: Registry): DevToolsDomain.ClientsView => ({
   clients: Array.map(registry.connections, (connection) => connection.info),
   active: registry.active,
 })
 
-const logStatus = ServerStatus.$match({
+const logStatus = DevToolsDomain.ServerStatus.$match({
   Stopped: () => Effect.logInfo("DevTools server stopped"),
-  Starting: ({ port }) => Effect.logInfo("DevTools server starting").pipe(Effect.annotateLogs({ port })),
-  Listening: ({ port }) => Effect.logInfo("DevTools server listening").pipe(Effect.annotateLogs({ port })),
-  Failed: ({ port, cause }) => Effect.logError("DevTools server failed", cause).pipe(Effect.annotateLogs({ port })),
+  Starting: (starting) => Effect.logInfo("DevTools server starting").pipe(Effect.annotateLogs({ port: starting.port })),
+  Listening: (listening) =>
+    Effect.logInfo("DevTools server listening").pipe(Effect.annotateLogs({ port: listening.port })),
+  Failed: (failed) =>
+    Effect.logError("DevTools server failed", failed.cause).pipe(Effect.annotateLogs({ port: failed.port })),
 })
 
-const isRunning = (status: ServerStatus) =>
-  ServerStatus.$is("Starting")(status) || ServerStatus.$is("Listening")(status)
+const isRunning = (status: DevToolsDomain.ServerStatus) =>
+  DevToolsDomain.ServerStatus.$is("Starting")(status) || DevToolsDomain.ServerStatus.$is("Listening")(status)
 
 const requestedName = Effect.serviceOption(HttpServerRequest.HttpServerRequest).pipe(
-  Effect.map((request) =>
-    request.pipe(
+  Effect.map((maybeRequest) =>
+    maybeRequest.pipe(
       Option.flatMap(HttpServerRequest.toURL),
       Option.flatMap((url) => Option.fromNullishOr(url.searchParams.get("name"))),
-      Option.flatMap(Schema.decodeOption(ClientNameFromUrl)),
+      Option.flatMap(Schema.decodeOption(DevToolsDomain.ClientNameFromUrl)),
     ),
   ),
 )
@@ -192,50 +197,55 @@ export class DevToolsClients extends Context.Service<
   DevToolsClients,
   {
     readonly observations: {
-      readonly status: Stream.Stream<Projection.Projection<ServerStatus>>
-      readonly clients: Stream.Stream<Projection.Projection<ClientsView>>
+      readonly status: Stream.Stream<Projection.Projection<DevToolsDomain.ServerStatus>>
+      readonly clients: Stream.Stream<Projection.Projection<DevToolsDomain.ClientsView>>
     }
-    readonly status: Stream.Stream<ServerStatus>
-    readonly clients: Stream.Stream<ClientsView>
-    readonly reports: Stream.Stream<Reported>
-    readonly departures: Stream.Stream<Departed>
+    readonly status: Stream.Stream<DevToolsDomain.ServerStatus>
+    readonly clients: Stream.Stream<DevToolsDomain.ClientsView>
+    readonly reports: Stream.Stream<DevToolsDomain.Reported>
+    readonly departures: Stream.Stream<DevToolsDomain.Departed>
     readonly start: (port: number) => Effect.Effect<void, ServerStartFailed | SessionRequestFailed>
     readonly stop: Effect.Effect<void, SessionRequestFailed>
     readonly toggle: (port: number) => Effect.Effect<void, ServerStartFailed | SessionRequestFailed>
-    readonly select: (id: ClientId) => Effect.Effect<Option.Option<ClientId>, ClientNotConnected | SessionRequestFailed>
-    readonly requestMetrics: (id: ClientId) => Effect.Effect<ObservedSnapshot, ClientNotConnected>
+    readonly select: (
+      id: DevToolsDomain.ClientId,
+    ) => Effect.Effect<Option.Option<DevToolsDomain.ClientId>, ClientNotConnected | SessionRequestFailed>
+    readonly requestMetrics: (
+      id: DevToolsDomain.ClientId,
+    ) => Effect.Effect<DevToolsDomain.ObservedSnapshot, ClientNotConnected>
     readonly observeMetrics: (
-      id: ClientId,
-    ) => Effect.Effect<Stream.Stream<ObservedSnapshot>, ClientNotConnected, Scope.Scope>
+      id: DevToolsDomain.ClientId,
+    ) => Effect.Effect<Stream.Stream<DevToolsDomain.ObservedSnapshot>, ClientNotConnected, Scope.Scope>
   }
 >()("@markvella/efftui/devtools/clients/DevToolsClients") {}
 
 export const devToolsClientsLayer = Layer.effect(
   DevToolsClients,
   Effect.gen(function* () {
-    const status = yield* Projection.make<ServerStatus>(ServerStatus.Stopped())
+    const status = yield* Projection.make<DevToolsDomain.ServerStatus>(DevToolsDomain.ServerStatus.Stopped())
     const registry = yield* Projection.make(emptyRegistry)
-    const reports = yield* PubSub.sliding<Reported>(TelemetryCapacity)
-    const departures = yield* PubSub.unbounded<Departed>()
+    const reports = yield* PubSub.sliding<DevToolsDomain.Reported>(TelemetryCapacity)
+    const departures = yield* PubSub.unbounded<DevToolsDomain.Departed>()
     const nextClientId = yield* Ref.make(1)
     const server = yield* FiberHandle.make()
     const lifecycle = yield* Semaphore.make(1)
     const host = yield* ServerHost
 
-    const setStatus = (next: ServerStatus) => Projection.set(status, next).pipe(Effect.andThen(logStatus(next)))
+    const setStatus = (next: DevToolsDomain.ServerStatus) =>
+      Projection.set(status, next).pipe(Effect.andThen(logStatus(next)))
 
     const handleClient = Effect.fnUntraced(function* (client: DevToolsServer.Client) {
       const nextId = yield* Ref.getAndUpdate(nextClientId, (n) => n + 1)
-      const requested = yield* requestedName
+      const maybeName = yield* requestedName
       const connectedAt = yield* DateTime.now
 
-      const id = ClientId.make(nextId)
-      const name = Option.getOrElse(requested, () => ClientName.make(`Client #${id}`))
+      const id = DevToolsDomain.ClientId.make(nextId)
+      const name = Option.getOrElse(maybeName, () => DevToolsDomain.ClientName.make(`Client #${id}`))
 
       const metrics = yield* makeMetricsLine(id, client.send)
 
       const depart = Clock.currentTimeNanos.pipe(
-        Effect.flatMap((at) => PubSub.publish(departures, Telemetry.Departed({ clientId: id, at }))),
+        Effect.flatMap((at) => PubSub.publish(departures, DevToolsDomain.Telemetry.Departed({ clientId: id, at }))),
         Effect.andThen(Projection.update(registry, disconnect(id))),
       )
 
@@ -247,8 +257,9 @@ export const devToolsClientsLayer = Layer.effect(
       yield* Stream.fromQueue(client.queue).pipe(
         Stream.runForEach(
           Match.valueTags({
-            Span: (span) => PubSub.publish(reports, Telemetry.Reported({ clientId: id, message: span })),
-            SpanEvent: (event) => PubSub.publish(reports, Telemetry.Reported({ clientId: id, message: event })),
+            Span: (span) => PubSub.publish(reports, DevToolsDomain.Telemetry.Reported({ clientId: id, message: span })),
+            SpanEvent: (event) =>
+              PubSub.publish(reports, DevToolsDomain.Telemetry.Reported({ clientId: id, message: event })),
             MetricsSnapshot: metrics.receive,
           }),
         ),
@@ -259,7 +270,7 @@ export const devToolsClientsLayer = Layer.effect(
       function* (port: number, listening: Deferred.Deferred<void, SocketServer.SocketServerError>) {
         const socketServer = yield* BunWebSocketServer.make(port, host)
 
-        yield* setStatus(ServerStatus.Listening({ port: socketServer.address.port }))
+        yield* setStatus(DevToolsDomain.ServerStatus.Listening({ port: socketServer.address.port }))
         yield* Deferred.succeed(listening, undefined)
 
         return yield* DevToolsServer.run(handleClient).pipe(
@@ -269,20 +280,22 @@ export const devToolsClientsLayer = Layer.effect(
       Effect.scoped,
       (effect, port, listening) =>
         Effect.catchCauseIf(effect, Predicate.not(Cause.hasInterruptsOnly), (cause) =>
-          setStatus(ServerStatus.Failed({ port, cause })).pipe(Effect.andThen(Deferred.failCause(listening, cause))),
+          setStatus(DevToolsDomain.ServerStatus.Failed({ port, cause })).pipe(
+            Effect.andThen(Deferred.failCause(listening, cause)),
+          ),
         ),
     )
 
     const startServer = Effect.fnUntraced(function* (port: number) {
       const listening = yield* Deferred.make<void, SocketServer.SocketServerError>()
 
-      yield* setStatus(ServerStatus.Starting({ port }))
+      yield* setStatus(DevToolsDomain.ServerStatus.Starting({ port }))
       yield* FiberHandle.run(server, serve(port, listening))
 
       return yield* Deferred.await(listening).pipe(Effect.mapError((cause) => ServerStartFailed.make({ port, cause })))
     })
 
-    const stopServer = FiberHandle.clear(server).pipe(Effect.andThen(setStatus(ServerStatus.Stopped())))
+    const stopServer = FiberHandle.clear(server).pipe(Effect.andThen(setStatus(DevToolsDomain.ServerStatus.Stopped())))
 
     const whenRunning = <E>(onRunning: Effect.Effect<void, E>, onStopped: Effect.Effect<void, E>) =>
       Projection.get(status).pipe(Effect.flatMap((current) => (isRunning(current) ? onRunning : onStopped)))
@@ -299,22 +312,22 @@ export const devToolsClientsLayer = Layer.effect(
       Semaphore.withPermit(lifecycle),
     )
 
-    const select = Effect.fn("DevToolsClients.select")(function* (id: ClientId) {
-      return yield* Projection.modifyEffect(registry, (current) =>
-        requireConnection(current, id).pipe(Effect.as([current.active, activate(id)(current)] as const)),
-      )
-    })
+    const select = Effect.fn("DevToolsClients.select")((id: DevToolsDomain.ClientId) =>
+      Projection.modifyEffect(registry, (current) =>
+        requireConnection(current, id).pipe(Effect.as([current.active, activate(current, id)] as const)),
+      ),
+    )
 
-    const connectionOf = (id: ClientId) =>
+    const connectionOf = (id: DevToolsDomain.ClientId) =>
       Projection.get(registry).pipe(Effect.flatMap((current) => requireConnection(current, id)))
 
-    const requestMetrics = Effect.fn("DevToolsClients.requestMetrics")(function* (id: ClientId) {
+    const requestMetrics = Effect.fn("DevToolsClients.requestMetrics")(function* (id: DevToolsDomain.ClientId) {
       const connection = yield* connectionOf(id)
 
       return yield* connection.metrics.request
     })
 
-    const observeMetrics = Effect.fn("DevToolsClients.observeMetrics")(function* (id: ClientId) {
+    const observeMetrics = Effect.fn("DevToolsClients.observeMetrics")(function* (id: DevToolsDomain.ClientId) {
       const connection = yield* connectionOf(id)
 
       return yield* connection.metrics.observe
@@ -324,7 +337,7 @@ export const devToolsClientsLayer = Layer.effect(
       observations: {
         status: Projection.observations(status),
         clients: Projection.observations(registry).pipe(
-          Stream.map(({ revision, value }) => ({ revision, value: toView(value) })),
+          Stream.map((observed) => ({ revision: observed.revision, value: toView(observed.value) })),
         ),
       },
       status: Projection.changes(status),

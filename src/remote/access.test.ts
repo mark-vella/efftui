@@ -1,4 +1,5 @@
 import { expect } from "bun:test"
+import type * as Cause from "effect/Cause"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import * as Duration from "effect/Duration"
@@ -12,7 +13,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
-import { DebugAuthority, LeaseToken, AttachmentGeneration, PauseGeneration } from "@efftui/debugger/DebugAuthority.ts"
+import * as DebugAuthority from "@efftui/debugger/DebugAuthority.ts"
 import { FiberId } from "@efftui/debugger/EffectDebugger.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ServerStatus } from "@efftui/devtools/domain.ts"
@@ -29,6 +30,8 @@ import { sessionApi } from "@efftui/testing/session-api.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 
 import { remoteServices } from "./layer.ts"
+
+type Attempt = Effect.Effect<unknown, Cause.YieldableError>
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
@@ -58,22 +61,22 @@ it.live(
 
       const cwd = path.resolve("/outside-the-session")
 
-      const access = ({ port, cwd: sessionCwd }: { readonly port: number; readonly cwd: string }) =>
-        isWithin({ path, sessionCwd, directory: cwd })
+      const access = (located: { readonly port: number; readonly cwd: string }) =>
+        isWithin({ path, sessionCwd: located.cwd, directory: cwd })
           ? Option.none()
-          : Option.some(SessionNotAdopted.make({ port, cwd, sessionCwd }))
+          : Option.some(SessionNotAdopted.make({ port: located.port, cwd, sessionCwd: located.cwd }))
 
       const remote = yield* Layer.build(remoteServices({ endpoint, access }).pipe(Layer.provide(http)))
       const writes = Context.get(remote, SessionWrites)
       const spans = Context.get(remote, SpanStore)
       const poller = Context.get(remote, MetricsPoller)
-      const authority = Context.get(remote, DebugAuthority)
+      const authority = Context.get(remote, DebugAuthority.DebugAuthority)
       const before = yield* Context.get(session, SessionWrites).current
-      const lease = Option.some(LeaseToken.make("foreign-lease"))
-      const attachmentGeneration = AttachmentGeneration.make(1)
-      const pauseGeneration = PauseGeneration.make(1)
+      const maybeLease = Option.some(DebugAuthority.LeaseToken.make("foreign-lease"))
+      const attachmentGeneration = DebugAuthority.AttachmentGeneration.make(1)
+      const pauseGeneration = DebugAuthority.PauseGeneration.make(1)
 
-      const attempts = [
+      const attempts: ReadonlyArray<Attempt> = [
         writes.selectClient(tuiConsumer, ClientId.make(123)),
         writes.setPolling(tuiConsumer, { interval: Option.some(Duration.seconds(7)), paused: Option.none() }),
         writes.setPolling(tuiConsumer, { interval: Option.none(), paused: Option.some(true) }),
@@ -86,24 +89,21 @@ it.live(
         poller.pause,
         poller.resume,
         authority.acquire(tuiConsumer),
-        authority.renew(lease),
-        authority.release(lease),
+        authority.renew(maybeLease),
+        authority.release(maybeLease),
         authority.attach({ consumer: tuiConsumer, lease: Option.none(), url: checkoutUrl }),
-        authority.detach(lease),
-        authority.pause({ lease, attachmentGeneration }),
-        authority.resume({ lease, attachmentGeneration }),
-        authority.interrupt({ lease, attachmentGeneration, pauseGeneration, fiberId: FiberId.make(1) }),
-        authority.setPauseOnDefects({ lease, attachmentGeneration, enabled: true }),
+        authority.detach(maybeLease),
+        authority.pause({ lease: maybeLease, attachmentGeneration }),
+        authority.resume({ lease: maybeLease, attachmentGeneration }),
+        authority.interrupt({ lease: maybeLease, attachmentGeneration, pauseGeneration, fiberId: FiberId.make(1) }),
+        authority.setPauseOnDefects({ lease: maybeLease, attachmentGeneration, enabled: true }),
         authority.setAgentControl({ enabled: true, by: tuiConsumer }),
       ]
 
       yield* Ref.set(sent, [])
 
       for (const attempt of attempts) {
-        const failure = yield* attempt.pipe(
-          Effect.asVoid<unknown, Effect.Error<(typeof attempts)[number]>, never>,
-          Effect.flip,
-        )
+        const failure = yield* attempt.pipe(Effect.asVoid, Effect.flip)
 
         expect(failure).toBeInstanceOf(SessionRequestFailed)
         expect(failure).toMatchObject({
@@ -125,8 +125,8 @@ it.live(
         paused: Option.none(),
       })
 
-      const pollInterval = yield* Stream.runHead(Context.get(session, MetricsPoller).pollInterval)
-      expect(pollInterval).toEqual(Option.some(Duration.seconds(7)))
+      const maybePollInterval = yield* Stream.runHead(Context.get(session, MetricsPoller).pollInterval)
+      expect(maybePollInterval).toEqual(Option.some(Duration.seconds(7)))
     }),
 )
 
@@ -141,7 +141,8 @@ it.live("foreign-directory metrics refresh is an allowed read through the same t
     const remote = yield* Layer.build(
       remoteServices({
         endpoint,
-        access: ({ port, cwd }) => Option.some(SessionNotAdopted.make({ port, cwd: "/elsewhere", sessionCwd: cwd })),
+        access: (located) =>
+          Option.some(SessionNotAdopted.make({ port: located.port, cwd: "/elsewhere", sessionCwd: located.cwd })),
       }).pipe(Layer.provide(FetchHttpClient.layer)),
     )
 
@@ -157,10 +158,10 @@ it.live("foreign-directory metrics refresh is an allowed read through the same t
     yield* connectMetricsApp(listening.port, [counter("read.allowed", 42)])
 
     const id = yield* localClients.clients.pipe(
-      Stream.filter(({ active }) => Option.isSome(active)),
+      Stream.filter((view) => Option.isSome(view.active)),
       Stream.runHead,
       Effect.flatMap(Effect.fromOption),
-      Effect.flatMap(({ active }) => Effect.fromOption(active)),
+      Effect.flatMap((view) => Effect.fromOption(view.active)),
     )
 
     const local = yield* Context.get(session, MetricsPoller).refresh(id)

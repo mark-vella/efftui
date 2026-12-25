@@ -20,19 +20,20 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import { stateDirectory } from "@efftui/app/state-directory.ts"
 import { Port } from "@efftui/config/Port.ts"
 
-import { Api, Authorization, InstanceId } from "./Api.ts"
-import type { SessionInfo } from "./Api.ts"
+import * as Api from "./Api.ts"
 import { Username } from "./auth.ts"
 import { acquireStartLock, Pid } from "./lock.ts"
 
 export { Pid } from "./lock.ts"
+
+export type SessionRecord = typeof SessionRecord.Type
 
 /**
  * Everything a reader needs to reach a session, at `$XDG_STATE_HOME/efftui/sessions/<port>.json` (mode 0600), keyed by
  * the DevTools `port`. `log` is the absolute path of the session's log file.
  */
 export const SessionRecord = Schema.Struct({
-  id: InstanceId,
+  id: Api.InstanceId,
   version: Schema.String,
   pid: Pid,
   cwd: Schema.String,
@@ -42,8 +43,6 @@ export const SessionRecord = Schema.Struct({
   password: Schema.RedactedFromValue(Schema.String),
   log: Schema.String,
 })
-
-export type SessionRecord = typeof SessionRecord.Type
 
 const RecordJson = Schema.fromJsonString(SessionRecord)
 
@@ -64,7 +63,7 @@ export const isAlive = (pid: Pid) =>
 const readRecord = (fs: FileSystem.FileSystem, file: string) =>
   fs.readFileString(file).pipe(
     Effect.map(decodeRecord),
-    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
+    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(Option.none<SessionRecord>())),
   )
 
 /** Whether `found` is the record of the session `session` names: the same id, pid and API URL. */
@@ -79,10 +78,17 @@ export const readSessionRecord = Effect.fn("SessionRecord.read")(function* (port
   const path = yield* Path.Path
   const directory = yield* sessionsDirectory(path)
 
-  const found: Option.Option<SessionRecord> = yield* readRecord(fs, path.join(directory, `${port}.json`))
-
-  return found
+  return yield* readRecord(fs, path.join(directory, `${port}.json`))
 })
+
+/** `readSessionRecord`, with `None` for a record that cannot be read; the cause goes to the debug log. */
+export const recordIfReadable = (port: number) =>
+  readSessionRecord(port).pipe(
+    Effect.tapError((error) =>
+      Effect.logDebug("Session record not readable", error).pipe(Effect.annotateLogs({ port })),
+    ),
+    Effect.orElseSucceed(() => Option.none<SessionRecord>()),
+  )
 
 /** How long one identity probe of a session record waits for `GET /api/info` (default 2 s). */
 export const ProbeTimeout = Context.Reference<Duration.Duration>("efftui/server/ProbeTimeout", {
@@ -94,7 +100,7 @@ export const ProbeTimeout = Context.Reference<Duration.Duration>("efftui/server/
  * `TimedOut`: nothing within `ProbeTimeout`. `Silent`: it refused, rejected the password, or is another session.
  */
 export type SessionProbe = Data.TaggedEnum<{
-  Answers: { readonly info: SessionInfo }
+  Answers: { readonly info: Api.SessionInfo }
   TimedOut: {}
   Silent: {}
 }>
@@ -105,10 +111,10 @@ export const SessionProbe = Data.taggedEnum<SessionProbe>()
 export const probeSession = Effect.fn("SessionRecord.probe")(
   function* (record: SessionRecord) {
     const timeout = yield* ProbeTimeout
-    const client = yield* HttpApiClient.make(Api, { baseUrl: record.apiUrl })
+    const client = yield* HttpApiClient.make(Api.Api, { baseUrl: record.apiUrl })
 
     return yield* client.session.info().pipe(
-      Effect.catchTag("SessionNotReady", ({ info }) => Effect.succeed(info)),
+      Effect.catchTags({ SessionNotReady: (notReady) => Effect.succeed(notReady.info) }),
       Effect.map((info) =>
         info.id === record.id && info.pid === record.pid ? SessionProbe.Answers({ info }) : SessionProbe.Silent(),
       ),
@@ -118,8 +124,8 @@ export const probeSession = Effect.fn("SessionRecord.probe")(
   (effect, record) =>
     effect.pipe(
       Effect.provide([
-        HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
-          next(HttpClientRequest.basicAuth(request, Username, Redacted.value(record.password))),
+        HttpApiMiddleware.layerClient(Api.Authorization, (outgoing) =>
+          outgoing.next(HttpClientRequest.basicAuth(outgoing.request, Username, Redacted.value(record.password))),
         ),
         FetchHttpClient.layer,
       ]),
@@ -163,7 +169,7 @@ export const published = Effect.fn("SessionRecord.publish")(
           const leftover = path.join(directory, name)
 
           return fs.remove(leftover).pipe(
-            Effect.when(Effect.flatMap(fs.stat(leftover), isAbandoned)),
+            Effect.when(fs.stat(leftover).pipe(Effect.flatMap(isAbandoned))),
             Effect.catchReason("PlatformError", "NotFound", () => Effect.void),
           )
         },
@@ -188,10 +194,10 @@ export const published = Effect.fn("SessionRecord.publish")(
     })
 
     const publishUnlessHeld = Effect.gen(function* () {
-      const existing = yield* readRecord(fs, file)
-      const holder = Option.filter(existing, Predicate.not(namesSession(record)))
+      const maybeRecord = yield* readRecord(fs, file)
+      const maybeHolder = Option.filter(maybeRecord, Predicate.not(namesSession(record)))
 
-      const held = yield* Option.match(holder, {
+      const held = yield* Option.match(maybeHolder, {
         onNone: () => Effect.succeed(false),
         onSome: answersAs,
       })
@@ -201,11 +207,11 @@ export const published = Effect.fn("SessionRecord.publish")(
           Effect.annotateLogs({
             file,
             port: record.port,
-            holderPid: holder.pipe(
+            holderPid: maybeHolder.pipe(
               Option.map((found) => found.pid),
               Option.getOrUndefined,
             ),
-            holderApiUrl: holder.pipe(
+            holderApiUrl: maybeHolder.pipe(
               Option.map((found) => found.apiUrl),
               Option.getOrUndefined,
             ),
@@ -219,9 +225,9 @@ export const published = Effect.fn("SessionRecord.publish")(
     })
 
     const remove = Effect.gen(function* () {
-      const current = yield* readRecord(fs, file)
+      const maybeRecord = yield* readRecord(fs, file)
 
-      if (!Option.exists(current, namesSession(record))) {
+      if (!Option.exists(maybeRecord, namesSession(record))) {
         return yield* Effect.logWarning("Session record replaced by another process; left in place").pipe(
           Effect.annotateLogs({ file, port: record.port, id: record.id }),
         )

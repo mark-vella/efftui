@@ -7,13 +7,15 @@ import * as String from "effect/String"
 import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 import type * as SocketServer from "effect/socket/SocketServer"
 
-export const ClientId = Schema.Int.pipe(Schema.brand("ClientId"))
-
 export type ClientId = typeof ClientId.Type
+
+export const ClientId = Schema.Int.pipe(Schema.brand("ClientId"))
 
 const ClientNameMaxLength = 64
 
 const ControlCharacters = /\p{Cc}/gu
+
+export type ClientName = typeof ClientName.Type
 
 /** A printable client name: trimmed, non-empty, at most 64 characters, with no control characters. */
 export const ClientName = Schema.String.check(
@@ -23,8 +25,6 @@ export const ClientName = Schema.String.check(
   Schema.isPattern(/^\P{Cc}+$/u),
 ).pipe(Schema.brand("ClientName"))
 
-export type ClientName = typeof ClientName.Type
-
 /**
  * Decodes the name an app sends on its DevTools URL: control characters are removed, the rest is trimmed and capped
  * at 64 characters. Fails when nothing printable remains.
@@ -33,31 +33,31 @@ export const ClientNameFromUrl = Schema.String.pipe(
   Schema.decodeTo(
     ClientName,
     SchemaTransformation.transform({
-      decode: (name) =>
-        Function.pipe(
-          name,
-          String.replaceAll(ControlCharacters, ""),
-          String.trim,
-          String.slice(0, ClientNameMaxLength),
-          String.trimEnd,
-        ),
+      decode: Function.flow(
+        String.replaceAll(ControlCharacters, ""),
+        String.trim,
+        String.slice(0, ClientNameMaxLength),
+        String.trimEnd,
+      ),
       encode: Function.identity,
     }),
   ),
 )
 
+export type ClientInfo = typeof ClientInfo.Type
+
 export const ClientInfo = Schema.Struct({ id: ClientId, name: ClientName, connectedAt: Schema.DateTimeUtc })
 
-export type ClientInfo = typeof ClientInfo.Type
+export type ClientsView = typeof ClientsView.Type
 
 /** Connected clients in connection order, and the one the single-client surfaces (metrics) follow. */
 export const ClientsView = Schema.Struct({ clients: Schema.Array(ClientInfo), active: Schema.Option(ClientId) })
 
-export type ClientsView = typeof ClientsView.Type
+export type SampleId = typeof SampleId.Type
 
 export const SampleId = Schema.Int.pipe(Schema.brand("SampleId"))
 
-export type SampleId = typeof SampleId.Type
+export type ObservedSnapshot = typeof ObservedSnapshot.Type
 
 /**
  * A metrics snapshot a client sent, observed at `polledAt`. `sampleId` counts the client's snapshots from 1, so
@@ -69,8 +69,6 @@ export const ObservedSnapshot = Schema.Struct({
   polledAt: Schema.DateTimeUtc,
   snapshot: DevToolsSchema.MetricsSnapshot,
 })
-
-export type ObservedSnapshot = typeof ObservedSnapshot.Type
 
 /**
  * `Starting` and `Failed` carry the requested port; `Listening` carries the bound port.

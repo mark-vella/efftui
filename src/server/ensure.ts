@@ -8,6 +8,7 @@ import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Predicate from "effect/Predicate"
@@ -24,13 +25,11 @@ import { Port } from "@efftui/config/Port.ts"
 
 import packageJson from "#package.json" with { type: "json" }
 
-import { IngestStatus, IngestUnavailable, InstanceId } from "./Api.ts"
-import type { SessionInfo } from "./Api.ts"
+import * as Api from "./Api.ts"
 import { acquireStartLock, Pid } from "./lock.ts"
-import { isAlive, namesSession, probeSession, readSessionRecord, SessionProbe } from "./record.ts"
-import type { SessionRecord } from "./record.ts"
+import * as SessionRecord from "./record.ts"
 import { StateUnavailable } from "./state-error.ts"
-import { SessionStopUnconfirmed, StopOutcome, takeStopOutcome } from "./stop-outcome.ts"
+import * as StopOutcome from "./stop-outcome.ts"
 
 export { StateUnavailable } from "./state-error.ts"
 
@@ -77,11 +76,11 @@ export class EnsureTimedOut extends Schema.TaggedError<EnsureTimedOut, { readonl
 
 export class ServeFailed extends Schema.TaggedError<ServeFailed, { readonly brand: unique symbol }>()("ServeFailed", {
   port: Port,
-  exitCode: Schema.OptionFromNullOr(Schema.Int),
-  signal: Schema.OptionFromNullOr(Schema.String),
+  exitCode: Schema.Int.pipe(Schema.OptionFromNullOr),
+  signal: Schema.String.pipe(Schema.OptionFromNullOr),
   log: Schema.String,
-  command: Schema.optionalKey(Schema.String),
-  cause: Schema.optionalKey(Schema.Defect()),
+  command: Schema.String.pipe(Schema.optionalKey),
+  cause: Schema.Defect().pipe(Schema.optionalKey),
 }) {
   override get message() {
     const how = Option.match(this.exitCode, {
@@ -110,7 +109,7 @@ export class SessionChanged extends Schema.TaggedError<SessionChanged, { readonl
   "SessionChanged",
   {
     port: Port,
-    id: InstanceId,
+    id: Api.InstanceId,
     pid: Pid,
   },
 ) {
@@ -120,32 +119,33 @@ export class SessionChanged extends Schema.TaggedError<SessionChanged, { readonl
 }
 
 const stateUnavailable = (port: number) => (error: { readonly message: string }) =>
-  Effect.fail(StateUnavailable.make({ port, detail: error.message }))
+  StateUnavailable.make({ port, detail: error.message })
 
 const stateFailures = (port: number) => ({
   ConfigError: stateUnavailable(port),
   PlatformError: stateUnavailable(port),
 })
 
+export type SessionStopped = typeof SessionStopped.Type
+
 /** What `efftui session stop` did. `forced`: the session outlived SIGTERM and was killed. */
 export const SessionStopped = Schema.TaggedUnion({
-  Stopped: { port: Port, id: InstanceId, pid: Pid, forced: Schema.Boolean },
+  Stopped: { port: Port, id: Api.InstanceId, pid: Pid, forced: Schema.Boolean },
   NotRunning: { port: Port },
 })
 
-export type SessionStopped = typeof SessionStopped.Type
-
 /** A session that answers as itself, with what it answered. */
-export type LiveSession = { readonly record: SessionRecord; readonly info: SessionInfo }
+export type LiveSession = { readonly record: SessionRecord.SessionRecord; readonly info: Api.SessionInfo }
 
 const serveLogFile = (path: Path.Path) =>
   stateDirectory(path, "log").pipe(Config.map((directory) => path.join(directory, "serve.log")))
 
 const startingFile = Effect.fnUntraced(function* (port: number) {
   const path = yield* Path.Path
-  const directory = yield* stateDirectory(path, "sessions")
 
-  return path.join(directory, `${port}.starting`)
+  return yield* stateDirectory(path, "sessions").pipe(
+    Config.map((directory) => path.join(directory, `${port}.starting`)),
+  )
 })
 
 const decodePid = Schema.decodeUnknownOption(Schema.FiniteFromString.pipe(Schema.decodeTo(Pid)))
@@ -156,12 +156,13 @@ const serveEnvironment = Effect.forEach(
   passedToServe,
   (name) => Config.option(Config.String(name)).pipe(Effect.map(Option.map((value) => [name, value] as const))),
   { concurrency: 1 },
-).pipe(Effect.map((entries) => Record.fromEntries(Array.getSomes(entries))))
+).pipe(Effect.map(Function.flow(Array.getSomes, Record.fromEntries)))
 
-const whileAlive = (pid: Option.Option<Pid>) =>
-  Option.match(pid, {
+const whileAlive = (maybePid: Option.Option<Pid>) =>
+  Option.match(maybePid, {
     onNone: () => Effect.succeedNone,
-    onSome: (found) => Effect.map(isAlive(found), (alive) => (alive ? Option.some(found) : Option.none())),
+    onSome: (found) =>
+      Effect.map(SessionRecord.isAlive(found), (alive) => (alive ? Option.some(found) : Option.none())),
   })
 
 const signal = (pid: Pid, name: "SIGTERM" | "SIGKILL") =>
@@ -170,43 +171,42 @@ const signal = (pid: Pid, name: "SIGTERM" | "SIGKILL") =>
 const exited = Effect.fnUntraced(function* (pid: Pid, within: Duration.Duration) {
   const { poll } = yield* SessionTimings
 
-  const gone = yield* isAlive(pid).pipe(
+  return yield* SessionRecord.isAlive(pid).pipe(
     Effect.repeat({ schedule: Schedule.spaced(poll), until: (alive) => !alive }),
     Effect.timeoutOption(within),
+    Effect.map(Option.isSome),
   )
-
-  return Option.isSome(gone)
 })
 
-const removeMatchingSessionRecord = Effect.fn("Session.forgetRecord")(function* (record: SessionRecord) {
+const removeMatchingSessionRecord = Effect.fn("Session.forgetRecord")(function* (record: SessionRecord.SessionRecord) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const directory = yield* stateDirectory(path, "sessions")
   const file = path.join(directory, `${record.port}.json`)
 
-  yield* Effect.scoped(
-    acquireStartLock(record.port).pipe(
-      Effect.andThen(readSessionRecord(record.port)),
-      Effect.flatMap((current) =>
-        Option.exists(current, namesSession(record))
-          ? fs.remove(file).pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.void))
-          : Effect.void,
-      ),
+  yield* acquireStartLock(record.port).pipe(
+    Effect.andThen(SessionRecord.readSessionRecord(record.port)),
+    Effect.flatMap((maybeRecord) =>
+      Option.exists(maybeRecord, SessionRecord.namesSession(record))
+        ? fs.remove(file).pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.void))
+        : Effect.void,
     ),
+    Effect.scoped,
   )
 })
 
-const terminate = Effect.fn("Session.terminate")(function* (record: SessionRecord) {
+const terminate = Effect.fn("Session.terminate")(function* (record: SessionRecord.SessionRecord) {
   const { stopGrace, killWait } = yield* SessionTimings
 
   const signalMatchingSession = Effect.fnUntraced(function* (name: "SIGTERM" | "SIGKILL") {
     yield* acquireStartLock(record.port)
 
-    const current = yield* readSessionRecord(record.port)
-
-    if (!Option.exists(current, namesSession(record))) {
-      return yield* SessionChanged.make({ port: record.port, id: record.id, pid: record.pid })
-    }
+    yield* SessionRecord.readSessionRecord(record.port).pipe(
+      Effect.filterOrFail(
+        (maybeRecord) => Option.exists(maybeRecord, SessionRecord.namesSession(record)),
+        () => SessionChanged.make({ port: record.port, id: record.id, pid: record.pid }),
+      ),
+    )
 
     yield* signal(record.pid, name)
   }, Effect.scoped)
@@ -220,24 +220,25 @@ const terminate = Effect.fn("Session.terminate")(function* (record: SessionRecor
   if (forced) {
     yield* signalMatchingSession("SIGKILL")
 
-    const killed = yield* exited(record.pid, killWait)
-
-    if (!killed) {
-      return yield* SessionStillRunning.make({ port: record.port, pid: record.pid })
-    }
+    yield* exited(record.pid, killWait).pipe(
+      Effect.filterOrFail(
+        (gone) => gone,
+        () => SessionStillRunning.make({ port: record.port, pid: record.pid }),
+      ),
+    )
   }
 
   yield* removeMatchingSessionRecord(record)
 
-  const outcome = yield* takeStopOutcome(record)
+  const maybeOutcome = yield* StopOutcome.takeStopOutcome(record)
 
-  if (Option.isSome(outcome)) {
-    yield* StopOutcome.match(outcome.value, {
+  if (Option.isSome(maybeOutcome)) {
+    yield* StopOutcome.StopOutcome.match(maybeOutcome.value, {
       Completed: () => Effect.void,
-      Failed: ({ failure }) => Effect.fail(failure),
+      Failed: (failed) => failed.failure,
     })
   } else if (!forced) {
-    return yield* SessionStopUnconfirmed.make({ port: record.port, id: record.id, pid: record.pid })
+    return yield* StopOutcome.SessionStopUnconfirmed.make({ port: record.port, id: record.id, pid: record.pid })
   }
 
   return forced
@@ -280,7 +281,7 @@ const spawnServe = Effect.fn("Session.spawnServe")(function* (port: number, log:
 
   yield* Effect.sync(() => {
     child.once("exit", (code, exitSignal) => Deferred.doneUnsafe(exit, Effect.succeed({ code, signal: exitSignal })))
-    child.once("error", (cause) => Deferred.doneUnsafe(exit, Effect.fail(spawnFailure(cause))))
+    child.once("error", (cause) => Deferred.doneUnsafe(exit, spawnFailure(cause)))
     child.unref()
   })
 
@@ -306,24 +307,26 @@ type Progress = {
   readonly deadline: number
   readonly spawned: Option.Option<Serving>
   readonly starting: Option.Option<Pid>
-  readonly timeouts: Option.Option<{ readonly record: SessionRecord; readonly count: number }>
+  readonly timeouts: Option.Option<{ readonly record: SessionRecord.SessionRecord; readonly count: number }>
 }
 
 /** The live session on `port`: its record, and the API answering `GET /api/info` as that record's session. */
 export const liveSession = Effect.fn("Session.live")(function* (port: number) {
-  const found = yield* readSessionRecord(port).pipe(Effect.orElseSucceed(() => Option.none<SessionRecord>()))
+  const maybeRecord = yield* SessionRecord.recordIfReadable(port)
 
-  if (Option.isNone(found)) {
+  if (Option.isNone(maybeRecord)) {
     return Option.none<LiveSession>()
   }
 
-  const probe = yield* probeSession(found.value)
+  const probe = yield* SessionRecord.probeSession(maybeRecord.value)
 
-  return SessionProbe.$is("Answers")(probe) ? Option.some({ record: found.value, info: probe.info }) : Option.none()
+  return SessionRecord.SessionProbe.$is("Answers")(probe)
+    ? Option.some({ record: maybeRecord.value, info: probe.info })
+    : Option.none()
 })
 
 /** Warns on stderr when `info` comes from a session another efftui version started; it is used anyway, because contracts change only additively. */
-export const warnOnOtherVersion = (info: SessionInfo) =>
+export const warnOnOtherVersion = (info: Api.SessionInfo) =>
   info.version === packageJson.version
     ? Effect.void
     : Console.error(`efftui: session ${info.pid} runs efftui ${info.version}; efftui session restart replaces it`)
@@ -353,28 +356,39 @@ export const ensureSession = Effect.fn("Session.ensure")(
 
     yield* Effect.annotateCurrentSpan({ port })
 
-    const observe = (observation: Option.Option<{ readonly record: SessionRecord; readonly probe: SessionProbe }>) =>
+    const observe = (
+      maybeObservation: Option.Option<{
+        readonly record: SessionRecord.SessionRecord
+        readonly probe: SessionRecord.SessionProbe
+      }>,
+    ) =>
       Ref.modify(progress, (state) => {
-        const timeouts = Option.flatMap(observation, ({ record, probe }) => {
-          if (!SessionProbe.$is("TimedOut")(probe)) {
+        const maybeTimeouts = Option.flatMap(maybeObservation, (seen) => {
+          if (!SessionRecord.SessionProbe.$is("TimedOut")(seen.probe)) {
             return Option.none()
           }
 
-          const previous = Option.filter(state.timeouts, (timeout) => namesSession(timeout.record)(record))
-          const count = Option.match(previous, { onNone: () => 1, onSome: (timeout) => timeout.count + 1 })
+          const maybePrevious = Option.filter(state.timeouts, (timeout) =>
+            Function.pipe(seen.record, SessionRecord.namesSession(timeout.record)),
+          )
 
-          return Option.some({ record, count })
+          const count = Option.match(maybePrevious, { onNone: () => 1, onSome: (timeout) => timeout.count + 1 })
+
+          return Option.some({ record: seen.record, count })
         })
 
-        return [Option.match(timeouts, { onNone: () => 0, onSome: ({ count }) => count }), { ...state, timeouts }]
+        return [
+          Option.match(maybeTimeouts, { onNone: () => 0, onSome: (repeated) => repeated.count }),
+          { ...state, timeouts: maybeTimeouts },
+        ]
       })
 
     const otherStarter = Effect.gen(function* () {
-      const stat = yield* fs.stat(marker).pipe(Effect.option)
+      const maybeInfo = yield* fs.stat(marker).pipe(Effect.option)
       const now = yield* DateTime.now
 
-      const fresh = stat.pipe(
-        Option.flatMap(({ mtime }) => mtime),
+      const fresh = maybeInfo.pipe(
+        Option.flatMap((info) => info.mtime),
         Option.exists((mtime) =>
           DateTime.fromDateUnsafe(mtime).pipe(DateTime.distance(now), Duration.isLessThan(timings.ready)),
         ),
@@ -384,32 +398,32 @@ export const ensureSession = Effect.fn("Session.ensure")(
         return Option.none<Pid>()
       }
 
-      const pid = yield* fs.readFileString(marker).pipe(Effect.map(decodePid), Effect.orElseSucceed(Option.none))
+      const maybePid = yield* fs.readFileString(marker).pipe(Effect.map(decodePid), Effect.orElseSucceed(Option.none))
 
-      return yield* whileAlive(pid)
+      return yield* whileAlive(maybePid)
     })
 
     const start = Effect.gen(function* () {
       yield* acquireStartLock(port)
 
-      const current = yield* readSessionRecord(port).pipe(Effect.orElseSucceed(() => Option.none<SessionRecord>()))
+      const maybeRecord = yield* SessionRecord.recordIfReadable(port)
 
-      if (Option.isSome(current)) {
-        const probe = yield* probeSession(current.value)
+      if (Option.isSome(maybeRecord)) {
+        const probe = yield* SessionRecord.probeSession(maybeRecord.value)
 
-        yield* observe(Option.some({ record: current.value, probe }))
+        yield* observe(Option.some({ record: maybeRecord.value, probe }))
 
-        if (!SessionProbe.$is("Silent")(probe)) {
+        if (!SessionRecord.SessionProbe.$is("Silent")(probe)) {
           return
         }
       } else {
         yield* observe(Option.none())
       }
 
-      const other = yield* otherStarter
+      const maybeOtherPid = yield* otherStarter
 
-      if (Option.isSome(other)) {
-        return yield* Ref.update(progress, (state) => ({ ...state, starting: other }))
+      if (Option.isSome(maybeOtherPid)) {
+        return yield* Ref.update(progress, (state) => ({ ...state, starting: maybeOtherPid }))
       }
 
       const serving = yield* spawnServe(port, log)
@@ -427,15 +441,15 @@ export const ensureSession = Effect.fn("Session.ensure")(
     }).pipe(Effect.scoped)
 
     const startUnlessStarting = Effect.gen(function* () {
-      const { starting } = yield* Ref.get(progress)
-      const stillStarting = yield* whileAlive(starting)
+      const { starting: maybeStarting } = yield* Ref.get(progress)
+      const maybeStillStarting = yield* whileAlive(maybeStarting)
 
-      if (Option.isNone(stillStarting)) {
+      if (Option.isNone(maybeStillStarting)) {
         yield* start
       }
     })
 
-    const replaceIfHung = Effect.fnUntraced(function* (record: SessionRecord, count: number) {
+    const replaceIfHung = Effect.fnUntraced(function* (record: SessionRecord.SessionRecord, count: number) {
       if (count < timings.hungAfter) {
         return
       }
@@ -443,36 +457,36 @@ export const ensureSession = Effect.fn("Session.ensure")(
       yield* Effect.logWarning("Session does not answer; terminating it").pipe(
         Effect.annotateLogs({ port, pid: record.pid, timeouts: count }),
       )
-      yield* terminate(record).pipe(
-        Effect.catchTag(["SessionStopUnconfirmed", "SessionStopFailed"], (failure) =>
-          Effect.logWarning("Replacing a session that did not confirm a clean stop", failure).pipe(
-            Effect.annotateLogs({ port, pid: record.pid, id: record.id }),
-            Effect.andThen(
-              Console.error(
-                `efftui: replacing session ${record.pid} (${record.id}) on port ${port}; ${failure.message}`,
-              ),
-            ),
+
+      const replaceAnyway = (failure: StopOutcome.SessionStopUnconfirmed | StopOutcome.SessionStopFailed) =>
+        Effect.logWarning("Replacing a session that did not confirm a clean stop", failure).pipe(
+          Effect.annotateLogs({ port, pid: record.pid, id: record.id }),
+          Effect.andThen(
+            Console.error(`efftui: replacing session ${record.pid} (${record.id}) on port ${port}; ${failure.message}`),
           ),
-        ),
+        )
+
+      yield* terminate(record).pipe(
+        Effect.catchTags({ SessionStopUnconfirmed: replaceAnyway, SessionStopFailed: replaceAnyway }),
       )
       yield* observe(Option.none())
       yield* start
     })
 
     const spawnedFailed = Effect.gen(function* () {
-      const { spawned } = yield* Ref.get(progress)
+      const { spawned: maybeSpawned } = yield* Ref.get(progress)
 
-      if (Option.isNone(spawned)) {
+      if (Option.isNone(maybeSpawned)) {
         return
       }
 
-      const hasExited = yield* Deferred.isDone(spawned.value.exit)
+      const hasExited = yield* Deferred.isDone(maybeSpawned.value.exit)
 
       if (!hasExited) {
         return
       }
 
-      const ended = yield* Deferred.await(spawned.value.exit)
+      const ended = yield* Deferred.await(maybeSpawned.value.exit)
 
       if (ended.code === 0) {
         return yield* Ref.update(progress, (state) => ({ ...state, spawned: Option.none() }))
@@ -487,9 +501,9 @@ export const ensureSession = Effect.fn("Session.ensure")(
     })
 
     const ready = (live: LiveSession) =>
-      IngestStatus.match(live.info.ingestStatus, {
+      Api.IngestStatus.match(live.info.ingestStatus, {
         Listening: () => Effect.succeedSome(live),
-        Failed: ({ reason }) => Effect.fail(IngestUnavailable.make({ port, reason })),
+        Failed: (failed) => Api.IngestUnavailable.make({ port, reason: failed.reason }),
         Starting: () => Effect.succeedNone,
         Stopped: () => Effect.succeedNone,
       })
@@ -497,25 +511,25 @@ export const ensureSession = Effect.fn("Session.ensure")(
     const step = Effect.gen(function* () {
       yield* spawnedFailed
 
-      const found = yield* readSessionRecord(port).pipe(Effect.orElseSucceed(() => Option.none<SessionRecord>()))
+      const maybeRecord = yield* SessionRecord.recordIfReadable(port)
 
-      const live: Option.Option<LiveSession> = yield* Option.match(found, {
+      const maybeLive: Option.Option<LiveSession> = yield* Option.match(maybeRecord, {
         onNone: () =>
           observe(Option.none()).pipe(Effect.andThen(startUnlessStarting), Effect.as(Option.none<LiveSession>())),
         onSome: Effect.fnUntraced(function* (record) {
-          const probe = yield* probeSession(record)
+          const probe = yield* SessionRecord.probeSession(record)
           const count = yield* observe(Option.some({ record, probe }))
 
-          return yield* SessionProbe.$match(probe, {
-            Answers: ({ info }) => ready({ record, info }),
+          return yield* SessionRecord.SessionProbe.$match(probe, {
+            Answers: (answering) => ready({ record, info: answering.info }),
             TimedOut: () => replaceIfHung(record, count).pipe(Effect.as(Option.none<LiveSession>())),
             Silent: () => startUnlessStarting.pipe(Effect.as(Option.none<LiveSession>())),
           })
         }),
       })
 
-      if (Option.isSome(live)) {
-        return live
+      if (Option.isSome(maybeLive)) {
+        return maybeLive
       }
 
       const { deadline } = yield* Ref.get(progress)
@@ -526,7 +540,7 @@ export const ensureSession = Effect.fn("Session.ensure")(
         return yield* EnsureTimedOut.make({ port, timeout: timings.ready, log })
       }
 
-      return live
+      return maybeLive
     })
 
     const live = yield* step.pipe(
@@ -536,9 +550,9 @@ export const ensureSession = Effect.fn("Session.ensure")(
       ),
     )
 
-    const { spawned } = yield* Ref.get(progress)
+    const { spawned: maybeSpawned } = yield* Ref.get(progress)
 
-    if (Option.exists(spawned, ({ pid }) => pid === live.record.pid)) {
+    if (Option.exists(maybeSpawned, (child) => child.pid === live.record.pid)) {
       yield* Console.error(`efftui: started session ${live.record.pid} on port ${port}; its log is ${live.record.log}`)
     } else {
       yield* warnOnOtherVersion(live.info)
@@ -556,18 +570,18 @@ export const ensureSession = Effect.fn("Session.ensure")(
  */
 export const stopSession = Effect.fn("Session.stop")(function* <E = never, R = never>(
   port: number,
-  authorize?: (record: SessionRecord) => Effect.Effect<void, E, R>,
+  authorize?: (record: SessionRecord.SessionRecord) => Effect.Effect<void, E, R>,
 ) {
-  const found = yield* readSessionRecord(port).pipe(Effect.catchTags(stateFailures(port)))
+  const maybeRecord = yield* SessionRecord.readSessionRecord(port).pipe(Effect.catchTags(stateFailures(port)))
 
-  if (Option.isNone(found)) {
+  if (Option.isNone(maybeRecord)) {
     return SessionStopped.cases.NotRunning.make({ port })
   }
 
-  const record = found.value
-  const probe = yield* probeSession(record)
+  const record = maybeRecord.value
+  const probe = yield* SessionRecord.probeSession(record)
 
-  if (SessionProbe.$is("Silent")(probe)) {
+  if (SessionRecord.SessionProbe.$is("Silent")(probe)) {
     yield* removeMatchingSessionRecord(record).pipe(Effect.catchTags(stateFailures(port)))
 
     return SessionStopped.cases.NotRunning.make({ port })

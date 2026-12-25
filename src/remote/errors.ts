@@ -4,23 +4,8 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as SocketServer from "effect/socket/SocketServer"
 
-import {
-  CurrentFiberHookTaken,
-  DebuggerAlreadyAttached,
-  FiberNotFound,
-  ForeignInstrumentation,
-  InstrumentationConflict,
-  InstrumentationFailed,
-} from "@efftui/debugger/EffectDebugger.ts"
-import {
-  InspectorCommandFailed,
-  InspectorConnectFailed,
-  InspectorDisconnected,
-  InspectorError,
-  InspectorResponseInvalid,
-  InspectorTimedOut,
-  InspectorUnresponsive,
-} from "@efftui/debugger/InspectorClient.ts"
+import * as EffectDebugger from "@efftui/debugger/EffectDebugger.ts"
+import * as InspectorClient from "@efftui/debugger/InspectorClient.ts"
 import { ClientNotConnected, ServerStartFailed } from "@efftui/devtools/error.ts"
 import { InvalidPollInterval } from "@efftui/metrics/error.ts"
 import type * as Api from "@efftui/server/Api.ts"
@@ -41,37 +26,50 @@ export class RemoteUnsupported extends Schema.TaggedError<RemoteUnsupported, { r
 
 const reportedBySession = "reported by the session"
 
-export const inspectorError = ({ reason }: DebuggerApi.InspectorError) =>
-  InspectorError.make({
-    reason: Match.valueTags(reason, {
-      InspectorConnectFailed: ({ url }) => InspectorConnectFailed.make({ url, cause: reportedBySession }),
-      InspectorDisconnected: ({ method }) => InspectorDisconnected.make({ method, cause: Option.none() }),
-      InspectorCommandFailed: ({ method, code, detail }) => InspectorCommandFailed.make({ method, code, detail }),
-      InspectorTimedOut: ({ method, timeout }) => InspectorTimedOut.make({ method, timeout }),
-      InspectorUnresponsive: ({ url, timeout }) => InspectorUnresponsive.make({ url, timeout }),
-      InspectorResponseInvalid: ({ method }) => InspectorResponseInvalid.make({ method, cause: reportedBySession }),
+export const inspectorError = (failure: DebuggerApi.InspectorError) =>
+  InspectorClient.InspectorError.make({
+    reason: Match.valueTags(failure.reason, {
+      InspectorConnectFailed: (connectFailed) =>
+        InspectorClient.InspectorConnectFailed.make({ url: connectFailed.url, cause: reportedBySession }),
+      InspectorDisconnected: (disconnected) =>
+        InspectorClient.InspectorDisconnected.make({ method: disconnected.method, cause: Option.none() }),
+      InspectorCommandFailed: (commandFailed) =>
+        InspectorClient.InspectorCommandFailed.make({
+          method: commandFailed.method,
+          code: commandFailed.code,
+          detail: commandFailed.detail,
+        }),
+      InspectorTimedOut: (timedOut) =>
+        InspectorClient.InspectorTimedOut.make({ method: timedOut.method, timeout: timedOut.timeout }),
+      InspectorUnresponsive: (unresponsive) =>
+        InspectorClient.InspectorUnresponsive.make({ url: unresponsive.url, timeout: unresponsive.timeout }),
+      InspectorResponseInvalid: (responseInvalid) =>
+        InspectorClient.InspectorResponseInvalid.make({ method: responseInvalid.method, cause: reportedBySession }),
     }),
   })
 
-export const instrumentationFailed = ({ operation, detail }: DebuggerApi.InstrumentationFailed) =>
-  InstrumentationFailed.make({ operation, detail })
+export const instrumentationFailed = (failure: DebuggerApi.InstrumentationFailed) =>
+  EffectDebugger.InstrumentationFailed.make({ operation: failure.operation, detail: failure.detail })
 
-export const instrumentationConflict = ({ reason }: DebuggerApi.InstrumentationConflict) =>
-  InstrumentationConflict.make({
-    reason: Match.valueTags(reason, {
-      ForeignInstrumentation: ({ owner, version }) => ForeignInstrumentation.make({ owner, version }),
-      CurrentFiberHookTaken: () => CurrentFiberHookTaken.make({}),
+export const instrumentationConflict = (conflict: DebuggerApi.InstrumentationConflict) =>
+  EffectDebugger.InstrumentationConflict.make({
+    reason: Match.valueTags(conflict.reason, {
+      ForeignInstrumentation: (foreign) =>
+        EffectDebugger.ForeignInstrumentation.make({ owner: foreign.owner, version: foreign.version }),
+      CurrentFiberHookTaken: () => EffectDebugger.CurrentFiberHookTaken.make({}),
     }),
   })
 
-export const debuggerAlreadyAttached = () => DebuggerAlreadyAttached.make({})
+export const debuggerAlreadyAttached = () => EffectDebugger.DebuggerAlreadyAttached.make({})
 
-export const fiberNotFound = ({ fiberId }: DebuggerApi.FiberNotFound) => FiberNotFound.make({ fiberId })
+export const fiberNotFound = (notFound: DebuggerApi.FiberNotFound) =>
+  EffectDebugger.FiberNotFound.make({ fiberId: notFound.fiberId })
 
-export const clientNotConnected = ({ clientId }: Api.ClientNotConnected) => ClientNotConnected.make({ clientId })
+export const clientNotConnected = (notConnected: Api.ClientNotConnected) =>
+  ClientNotConnected.make({ clientId: notConnected.clientId })
 
-export const invalidPollInterval = ({ intervalMillis }: Api.InvalidPollInterval) =>
-  InvalidPollInterval.make({ interval: Duration.millis(intervalMillis) })
+export const invalidPollInterval = (invalid: Api.InvalidPollInterval) =>
+  InvalidPollInterval.make({ interval: Duration.millis(invalid.intervalMillis) })
 
 type IngestFailure = typeof Api.IngestFailure.Type
 
@@ -95,8 +93,8 @@ export const socketServerError = (reason: IngestFailure) =>
     }),
   })
 
-export const serverStartFailed = ({ port, reason }: Api.IngestUnavailable) =>
-  ServerStartFailed.make({ port, cause: socketServerError(reason) })
+export const serverStartFailed = (unavailable: Api.IngestUnavailable) =>
+  ServerStartFailed.make({ port: unavailable.port, cause: socketServerError(unavailable.reason) })
 
 export const sessionExportFailed = (error: Api.SessionExportFailed) =>
   SessionExportFailed.make({ kind: error.kind, reason: error.message, cause: reportedBySession })

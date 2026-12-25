@@ -19,74 +19,50 @@ import * as TestClock from "effect/testing/TestClock"
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import { DebugAuthority, debugAuthorityWithoutDependenciesLayer } from "@efftui/debugger/DebugAuthority.ts"
-import {
-  CurrentFiberHookTaken,
-  DebuggeeState,
-  DebuggerAlreadyAttached,
-  FiberNotFound,
-  ForeignInstrumentation,
-  InstrumentationConflict,
-  InstrumentationFailed,
-} from "@efftui/debugger/EffectDebugger.ts"
-import type { DebugSession, FiberId } from "@efftui/debugger/EffectDebugger.ts"
+import * as EffectDebugger from "@efftui/debugger/EffectDebugger.ts"
 import * as InspectorClient from "@efftui/debugger/InspectorClient.ts"
-import {
-  AttachmentGeneration,
-  DebuggerChange,
-  DebuggerState,
-  DebuggerStatus,
-  DetachReason,
-  LeaseGeneration,
-  LeaseHeld,
-  PauseGeneration,
-} from "@efftui/debugger/domain.ts"
-import type { AuthorityId, Consumer, DebuggerUpdate, LeaseToken } from "@efftui/debugger/domain.ts"
+import * as DebuggerDomain from "@efftui/debugger/domain.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import type { SessionEvent } from "@efftui/server/Api.ts"
-import { AttachView, ConsumerHeader, LeaseHeader, LeaseView } from "@efftui/server/DebuggerApi.ts"
+import * as DebuggerApi from "@efftui/server/DebuggerApi.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
-import {
-  apiClient,
-  claimWarnings,
-  inSession,
-  openEvents,
-  request,
-  sessionCredentials,
-  sessionLog,
-} from "@efftui/testing/session-api.ts"
+import * as SessionApi from "@efftui/testing/session-api.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
-const tui: Consumer = { kind: "tui", name: "efftui" }
+const tui: DebuggerDomain.Consumer = { kind: "tui", name: "efftui" }
 
-const agent: Consumer = { kind: "agent", name: "claude" }
+const agent: DebuggerDomain.Consumer = { kind: "agent", name: "claude" }
 
-const updateWhere = (predicate: (update: DebuggerUpdate) => boolean) =>
+const updateWhere = (predicate: (update: DebuggerDomain.DebuggerUpdate) => boolean) =>
   DebugAuthority.use((authority) =>
     authority.changes.pipe(Stream.filter(predicate), Stream.runHead, Effect.flatMap(Effect.fromOption), Effect.orDie),
   )
 
-const isPaused = (update: DebuggerUpdate) => DebuggerState.guards.Paused(update.status.state)
+const isPaused = (update: DebuggerDomain.DebuggerUpdate) =>
+  DebuggerDomain.DebuggerState.guards.Paused(update.status.state)
 
 const leavesPauseWithin = (window: Duration.Input) =>
   updateWhere((update) => !isPaused(update)).pipe(Effect.timeoutOption(window), Effect.map(Option.isSome))
 
-const isDetached = (update: DebuggerUpdate) => DebuggerChange.guards.Detached(update.change)
+const isDetached = (update: DebuggerDomain.DebuggerUpdate) =>
+  DebuggerDomain.DebuggerChange.guards.Detached(update.change)
 
-const isLeaseEnded = (update: DebuggerUpdate) => DebuggerChange.guards.LeaseEnded(update.change)
+const isLeaseEnded = (update: DebuggerDomain.DebuggerUpdate) =>
+  DebuggerDomain.DebuggerChange.guards.LeaseEnded(update.change)
 
 const allowAgents = DebugAuthority.use((authority) => authority.setAgentControl({ enabled: true, by: tui }))
 
-const holding = (lease: LeaseToken) => ({ [LeaseHeader]: lease })
+const holding = (lease: DebuggerDomain.LeaseToken) => ({ [DebuggerApi.LeaseHeader]: lease })
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json))
 
 const send = Effect.fnUntraced(function* (
   method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
-  options: { readonly lease?: LeaseToken; readonly json?: Schema.Json } = {},
+  options: { readonly lease?: DebuggerDomain.LeaseToken; readonly json?: Schema.Json } = {},
 ) {
-  const credentials = yield* sessionCredentials
+  const credentials = yield* SessionApi.sessionCredentials
 
   const headers = Option.match(Option.fromUndefinedOr(options.lease), {
     onNone: () => credentials,
@@ -94,14 +70,14 @@ const send = Effect.fnUntraced(function* (
   })
 
   const payload = options.json === undefined ? undefined : yield* encodeJson(options.json)
-  const { status, body } = yield* request(method, path, headers, payload)
+  const { status, body } = yield* SessionApi.request(method, path, headers, payload)
 
   return { status, body }
 })
 
 const at = String.raw`"at":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"`
 
-const leaseEnd = (holder: Consumer, reason: string) =>
+const leaseEnd = (holder: DebuggerDomain.Consumer, reason: string) =>
   new RegExp(
     `^\\{"_tag":"NotAttached","lease":\\{"holder":\\{"kind":"${holder.kind}","name":"${holder.name}"\\},"reason":\\{"_tag":"${reason}"\\},${at}\\}\\}$`,
   )
@@ -114,10 +90,10 @@ const disconnected = InspectorClient.InspectorError.make({
   reason: InspectorClient.InspectorDisconnected.make({ method: "Runtime.getProperties", cause: Option.none() }),
 })
 
-const fakeSession = Effect.fnUntraced(function* (overrides: Partial<DebugSession> = {}) {
-  const states = yield* Queue.unbounded<DebuggeeState, Cause.Done>()
+const fakeSession = Effect.fnUntraced(function* (overrides: Partial<EffectDebugger.DebugSession> = {}) {
+  const states = yield* Queue.unbounded<EffectDebugger.DebuggeeState, Cause.Done>()
 
-  const session: DebugSession = {
+  const session: EffectDebugger.DebugSession = {
     dialect: "Cdp",
     state: Stream.fromQueue(states),
     pause: Effect.void,
@@ -147,7 +123,7 @@ const authorityOver = (attach: ReturnType<CurrentSession["Service"]["attach"]>) 
     Layer.provide(BunCrypto.layer),
   )
 
-const pausedAtStatement = DebuggeeState.Paused({ reason: "other", location: Option.none() })
+const pausedAtStatement = EffectDebugger.DebuggeeState.Paused({ reason: "other", location: Option.none() })
 
 const authorityId = DebugAuthority.use((authority) => authority.status).pipe(
   Effect.flatMap((status) => Effect.fromOption(status.authorityId)),
@@ -155,20 +131,20 @@ const authorityId = DebugAuthority.use((authority) => authority.status).pipe(
 )
 
 const detachedStatus = (
-  authority: AuthorityId,
+  authority: DebuggerDomain.AuthorityId,
   generations: number,
   agentControl: boolean,
-  agentControlSetBy: Option.Option<Consumer> = Option.none(),
+  maybeAgentControlSetBy: Option.Option<DebuggerDomain.Consumer> = Option.none(),
   leases = generations,
 ) => ({
-  state: DebuggerState.cases.Detached.make({}),
-  attachmentGeneration: AttachmentGeneration.make(generations),
-  pauseGeneration: PauseGeneration.make(generations),
-  leaseGeneration: Option.some(LeaseGeneration.make(leases)),
+  state: DebuggerDomain.DebuggerState.cases.Detached.make({}),
+  attachmentGeneration: DebuggerDomain.AttachmentGeneration.make(generations),
+  pauseGeneration: DebuggerDomain.PauseGeneration.make(generations),
+  leaseGeneration: Option.some(DebuggerDomain.LeaseGeneration.make(leases)),
   authorityId: Option.some(authority),
   controller: Option.none(),
   agentControl,
-  agentControlSetBy,
+  agentControlSetBy: maybeAgentControlSetBy,
 })
 
 describe("the debugger over HTTP against a node debuggee, with no debug view machine running", () => {
@@ -178,9 +154,9 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
       Effect.gen(function* () {
         const debuggee = yield* spawnInspectable("node", "pausing-program.ts")
 
-        yield* inSession(
+        yield* SessionApi.inSession(
           Effect.gen(function* () {
-            const client = yield* apiClient
+            const client = yield* SessionApi.apiClient
             yield* allowAgents
 
             const { leaseToken } = yield* client.debugger.acquire({ payload: { consumer: tui } })
@@ -213,9 +189,9 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
               status: 409,
               body: `{"_tag":"LeaseHeld","holder":{"kind":"tui","name":"efftui"},"lastSeen":"${DateTime.formatIso(lastSeen)}","lease":null}`,
             })
-            expect(typed).toEqual(LeaseHeld.make({ holder: tui, lastSeen, lease: Option.none() }))
+            expect(typed).toEqual(DebuggerDomain.LeaseHeld.make({ holder: tui, lastSeen, lease: Option.none() }))
             expect(leftPause).toBe(false)
-            expect(DebuggerState.guards.Paused(later.state)).toBe(true)
+            expect(DebuggerDomain.DebuggerState.guards.Paused(later.state)).toBe(true)
             expect(later.pauseGeneration).toBe(paused.status.pauseGeneration)
           }),
         )
@@ -229,9 +205,9 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
       Effect.gen(function* () {
         const debuggee = yield* spawnInspectable("node", "pausing-program.ts")
 
-        yield* inSession(
+        yield* SessionApi.inSession(
           Effect.gen(function* () {
-            const client = yield* apiClient
+            const client = yield* SessionApi.apiClient
 
             const first = yield* client.debugger.attach({
               headers: {},
@@ -259,15 +235,15 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
             const later = yield* client.debugger.status({ headers: {} })
 
             expect([first.attachmentGeneration, second.attachmentGeneration]).toEqual([
-              AttachmentGeneration.make(1),
-              AttachmentGeneration.make(2),
+              DebuggerDomain.AttachmentGeneration.make(1),
+              DebuggerDomain.AttachmentGeneration.make(2),
             ])
             expect(stale).toEqual({
               status: 409,
               body: '{"_tag":"StaleState","generation":"attachment","requested":1,"current":2}',
             })
             expect(leftPause).toBe(false)
-            expect(DebuggerState.guards.Paused(later.state)).toBe(true)
+            expect(DebuggerDomain.DebuggerState.guards.Paused(later.state)).toBe(true)
             expect(later.pauseGeneration).toBe(paused.status.pauseGeneration)
           }),
         )
@@ -281,9 +257,9 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
       Effect.gen(function* () {
         const debuggee = yield* spawnInspectable("node", "pausing-program.ts")
 
-        yield* inSession(
+        yield* SessionApi.inSession(
           Effect.gen(function* () {
-            const client = yield* apiClient
+            const client = yield* SessionApi.apiClient
             yield* allowAgents
 
             const attached = yield* client.debugger.attach({
@@ -315,9 +291,9 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
 
 describe("the debugger lease over HTTP", () => {
   it.live("with agent control off, an agent's lease request and its attach answer 403 AgentControlDisabled", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const client = yield* apiClient
+        const client = yield* SessionApi.apiClient
         const acquire = yield* send("POST", "/api/debugger/lease", { json: { consumer: agent } })
 
         const attach = yield* send("POST", "/api/debugger/attach", {
@@ -337,9 +313,9 @@ describe("the debugger lease over HTTP", () => {
   )
 
   it.live("a released lease answers 410 LeaseNotHeld with how it ended, and a lease someone else holds 409", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const client = yield* apiClient
+        const client = yield* SessionApi.apiClient
         const { leaseToken } = yield* client.debugger.acquire({ payload: { consumer: tui } })
         const renewed = yield* send("PUT", "/api/debugger/lease", { lease: leaseToken })
         const other = yield* send("POST", "/api/debugger/lease", { json: { consumer: { kind: "tui", name: "other" } } })
@@ -368,9 +344,9 @@ describe("the debugger lease over HTTP", () => {
       Effect.gen(function* () {
         const { session } = yield* fakeSession()
 
-        yield* inSession(
+        yield* SessionApi.inSession(
           Effect.gen(function* () {
-            const client = yield* apiClient
+            const client = yield* SessionApi.apiClient
             const { leaseToken } = yield* client.debugger.acquire({ payload: { consumer: tui } })
 
             const attached = yield* client.debugger.attach({
@@ -387,7 +363,7 @@ describe("the debugger lease over HTTP", () => {
             })
 
             expect(attached.leaseToken).toBe(leaseToken)
-            expect(Option.map(status.controller, ({ consumer }) => consumer)).toEqual(Option.some(tui))
+            expect(Option.map(status.controller, (controller) => controller.consumer)).toEqual(Option.some(tui))
             expect(ended.status).toBe(410)
             expect(ended.body).toMatch(releasedByTui)
           }),
@@ -401,9 +377,9 @@ describe("the debugger lease over HTTP", () => {
     { name: "without the lease leaves its idle bound where it was", renews: false },
   ] as const) {
     it.effect(`a GET /api/debugger ${name}`, () =>
-      inSession(
+      SessionApi.inSession(
         Effect.gen(function* () {
-          const client = yield* apiClient
+          const client = yield* SessionApi.apiClient
           yield* allowAgents
 
           const { leaseToken } = yield* client.debugger.acquire({ payload: { consumer: agent } })
@@ -414,13 +390,13 @@ describe("the debugger lease over HTTP", () => {
           yield* TestClock.adjust("1 second")
           const ended = yield* updateWhere(isLeaseEnded)
 
-          expect(Option.map(late.controller, ({ consumer }) => consumer)).toEqual(
+          expect(Option.map(late.controller, (controller) => controller.consumer)).toEqual(
             renews ? Option.some(agent) : Option.none(),
           )
           expect(ended.change).toEqual(
-            DebuggerChange.cases.LeaseEnded.make({
+            DebuggerDomain.DebuggerChange.cases.LeaseEnded.make({
               holder: agent,
-              reason: DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(180) }),
+              reason: DebuggerDomain.DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(180) }),
             }),
           )
         }),
@@ -431,9 +407,9 @@ describe("the debugger lease over HTTP", () => {
 
 describe("debugger failures over HTTP", () => {
   it.live("an attach the inspector cannot reach answers 502 InspectorError with its classified reason only", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const client = yield* apiClient
+        const client = yield* SessionApi.apiClient
 
         const refused = yield* send("POST", "/api/debugger/attach", {
           json: { url: "ws://127.0.0.1:1/nobody", consumer: tui },
@@ -452,7 +428,7 @@ describe("debugger failures over HTTP", () => {
   )
 
   it.live("an attach without a consumer or a lease, or to a URL that is not ws://, answers 400", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
         const anonymous = yield* send("POST", "/api/debugger/attach", { json: { url: "ws://127.0.0.1:9229/x" } })
 
@@ -473,12 +449,12 @@ describe("debugger failures over HTTP", () => {
       const reached = yield* Deferred.make<void>()
 
       const { session, states } = yield* fakeSession({
-        children: () => Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.fail(disconnected))),
+        children: () => Deferred.succeed(reached, undefined).pipe(Effect.andThen(disconnected)),
       })
 
-      yield* inSession(
+      yield* SessionApi.inSession(
         Effect.gen(function* () {
-          const client = yield* apiClient
+          const client = yield* SessionApi.apiClient
 
           const { leaseToken } = yield* client.debugger.attach({
             headers: {},
@@ -516,35 +492,35 @@ const inspectorRefuses = (reason: InspectorClient.InspectorError["reason"]) =>
 const refusedAttaches = [
   {
     name: "an attach another Effect instrumentation refuses",
-    failure: InstrumentationConflict.make({
-      reason: ForeignInstrumentation.make({ owner: Option.some("vscode"), version: Option.none() }),
+    failure: EffectDebugger.InstrumentationConflict.make({
+      reason: EffectDebugger.ForeignInstrumentation.make({ owner: Option.some("vscode"), version: Option.none() }),
     }),
     status: 409,
     body: '{"_tag":"InstrumentationConflict","reason":{"_tag":"ForeignInstrumentation","owner":"vscode","version":null}}',
   },
   {
     name: "an attach an Effect instrumentation of unknown owner and known version refuses",
-    failure: InstrumentationConflict.make({
-      reason: ForeignInstrumentation.make({ owner: Option.none(), version: Option.some(3) }),
+    failure: EffectDebugger.InstrumentationConflict.make({
+      reason: EffectDebugger.ForeignInstrumentation.make({ owner: Option.none(), version: Option.some(3) }),
     }),
     status: 409,
     body: '{"_tag":"InstrumentationConflict","reason":{"_tag":"ForeignInstrumentation","owner":null,"version":3}}',
   },
   {
     name: "an attach another tool's current-fiber hook refuses",
-    failure: InstrumentationConflict.make({ reason: CurrentFiberHookTaken.make({}) }),
+    failure: EffectDebugger.InstrumentationConflict.make({ reason: EffectDebugger.CurrentFiberHookTaken.make({}) }),
     status: 409,
     body: '{"_tag":"InstrumentationConflict","reason":{"_tag":"CurrentFiberHookTaken"}}',
   },
   {
     name: "an attach Bun refuses for a second debugger",
-    failure: DebuggerAlreadyAttached.make({}),
+    failure: EffectDebugger.DebuggerAlreadyAttached.make({}),
     status: 409,
     body: '{"_tag":"DebuggerAlreadyAttached"}',
   },
   {
     name: "an attach whose instrumentation fails",
-    failure: InstrumentationFailed.make({ operation: "install", detail: "ReferenceError: x" }),
+    failure: EffectDebugger.InstrumentationFailed.make({ operation: "install", detail: "ReferenceError: x" }),
     status: 502,
     body: '{"_tag":"InstrumentationFailed","operation":"install","detail":"ReferenceError: x"}',
   },
@@ -623,7 +599,9 @@ const refusedAttaches = [
 const refusedReads = [
   {
     name: "a context read whose instrumentation fails",
-    session: { context: Effect.fail(InstrumentationFailed.make({ operation: "context", detail: "TypeError: y" })) },
+    session: {
+      context: EffectDebugger.InstrumentationFailed.make({ operation: "context", detail: "TypeError: y" }),
+    },
     path: () => "/api/debugger/context",
     status: 502,
     body: '{"_tag":"InstrumentationFailed","operation":"context","detail":"TypeError: y"}',
@@ -657,7 +635,7 @@ const refusedReads = [
   {
     name: "a reveal read whose instrumentation fails",
     session: {
-      takePauseReveal: Effect.fail(InstrumentationFailed.make({ operation: "reveal", detail: "TypeError: z" })),
+      takePauseReveal: EffectDebugger.InstrumentationFailed.make({ operation: "reveal", detail: "TypeError: z" }),
     },
     path: () => "/api/debugger/reveal",
     status: 502,
@@ -671,7 +649,8 @@ const refusedReads = [
           InspectorClient.InspectorResponseInvalid.make({ method: "Runtime.getProperties", cause: "bad" }),
         ),
     },
-    path: (pauseGeneration: PauseGeneration) => `/api/debugger/objects/object-1?pauseGeneration=${pauseGeneration}`,
+    path: (pauseGeneration: DebuggerDomain.PauseGeneration) =>
+      `/api/debugger/objects/object-1?pauseGeneration=${pauseGeneration}`,
     status: 502,
     body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorResponseInvalid","method":"Runtime.getProperties"}}',
   },
@@ -680,7 +659,9 @@ const refusedReads = [
 const refusedCommands = [
   {
     name: "an interrupt of a fiber that has ended",
-    session: { interruptFiber: (fiberId: FiberId) => Effect.fail(FiberNotFound.make({ fiberId })) },
+    session: {
+      interruptFiber: (fiberId: EffectDebugger.FiberId) => EffectDebugger.FiberNotFound.make({ fiberId }),
+    },
     method: "POST",
     path: "/api/debugger/fibers/77/interrupt",
     payload: {},
@@ -690,11 +671,9 @@ const refusedCommands = [
   {
     name: "a pause the inspector never answers",
     session: {
-      pause: Effect.fail(
-        InspectorClient.InspectorError.make({
-          reason: InspectorClient.InspectorTimedOut.make({ method: "Debugger.pause", timeout: Duration.seconds(10) }),
-        }),
-      ),
+      pause: InspectorClient.InspectorError.make({
+        reason: InspectorClient.InspectorTimedOut.make({ method: "Debugger.pause", timeout: Duration.seconds(10) }),
+      }),
     },
     method: "POST",
     path: "/api/debugger/pause",
@@ -704,7 +683,7 @@ const refusedCommands = [
   },
   {
     name: "a pause the debuggee disconnects during",
-    session: { pause: Effect.fail(disconnected) },
+    session: { pause: disconnected },
     method: "POST",
     path: "/api/debugger/pause",
     payload: {},
@@ -727,7 +706,8 @@ const refusedCommands = [
   {
     name: "an interrupt whose instrumentation fails",
     session: {
-      interruptFiber: () => Effect.fail(InstrumentationFailed.make({ operation: "interrupt", detail: "TypeError: w" })),
+      interruptFiber: () =>
+        EffectDebugger.InstrumentationFailed.make({ operation: "interrupt", detail: "TypeError: w" }),
     },
     method: "POST",
     path: "/api/debugger/fibers/77/interrupt",
@@ -739,7 +719,7 @@ const refusedCommands = [
     name: "a pause-on-defects change whose instrumentation fails",
     session: {
       setPauseOnDefects: () =>
-        Effect.fail(InstrumentationFailed.make({ operation: "setPauseOnDefects", detail: "TypeError: v" })),
+        EffectDebugger.InstrumentationFailed.make({ operation: "setPauseOnDefects", detail: "TypeError: v" }),
     },
     method: "PUT",
     path: "/api/debugger/pause-on-defects",
@@ -770,7 +750,7 @@ const refusedCommands = [
 describe("debugger failures over HTTP, as typed bodies", () => {
   for (const refusal of refusedAttaches) {
     it.live(`${refusal.name} answers ${refusal.status}`, () =>
-      inSession(
+      SessionApi.inSession(
         Effect.gen(function* () {
           const refused = yield* send("POST", "/api/debugger/attach", {
             json: { url: "ws://127.0.0.1:9229/fake", consumer: tui },
@@ -788,9 +768,9 @@ describe("debugger failures over HTTP, as typed bodies", () => {
       Effect.gen(function* () {
         const { session, states } = yield* fakeSession(refusal.session)
 
-        yield* inSession(
+        yield* SessionApi.inSession(
           Effect.gen(function* () {
-            const client = yield* apiClient
+            const client = yield* SessionApi.apiClient
 
             const { leaseToken } = yield* client.debugger.attach({
               headers: {},
@@ -815,9 +795,9 @@ describe("debugger failures over HTTP, as typed bodies", () => {
       Effect.gen(function* () {
         const { session, states } = yield* fakeSession(refusal.session)
 
-        yield* inSession(
+        yield* SessionApi.inSession(
           Effect.gen(function* () {
-            const client = yield* apiClient
+            const client = yield* SessionApi.apiClient
 
             const { leaseToken } = yield* client.debugger.attach({
               headers: {},
@@ -847,9 +827,9 @@ describe("debugger failures over HTTP, as typed bodies", () => {
 
 describe("GET /api/session", () => {
   it.live("carries the debugger's status, as GET /api/debugger reads it", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const client = yield* apiClient
+        const client = yield* SessionApi.apiClient
         const view = yield* client.session.session({ query: {} })
         const status = yield* client.debugger.status({ headers: {} })
         const raw = yield* send("GET", "/api/session")
@@ -868,15 +848,15 @@ describe("GET /api/session", () => {
 
 describe("agent control's setter over HTTP", () => {
   it.live("GET /api/debugger names who last changed agent control, and omits it before any change", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const credentials = yield* sessionCredentials
+        const credentials = yield* SessionApi.sessionCredentials
         const before = yield* send("GET", "/api/debugger")
 
-        yield* request(
+        yield* SessionApi.request(
           "PUT",
           "/api/debugger/agent-control",
-          { ...credentials, [ConsumerHeader]: "tui:efftui@7" },
+          { ...credentials, [DebuggerApi.ConsumerHeader]: "tui:efftui@7" },
           '{"enabled":true}',
         )
 
@@ -895,8 +875,9 @@ describe("agent control's setter over HTTP", () => {
 
   it.effect("a status without agentControlSetBy, as an older session sends it, decodes with no setter", () =>
     Effect.gen(function* () {
-      const status = yield* Schema.decodeEffect(Schema.fromJsonString(DebuggerStatus))(
+      const status = yield* Function.pipe(
         '{"state":{"_tag":"Detached"},"attachmentGeneration":0,"pauseGeneration":0,"controller":null,"agentControl":true}',
+        Schema.decodeEffect(Schema.fromJsonString(DebuggerDomain.DebuggerStatus)),
       )
 
       expect(status.agentControlSetBy).toEqual(Option.none())
@@ -914,11 +895,15 @@ describe("the lease generation and its authority over HTTP", () => {
       Effect.gen(function* () {
         const { session } = yield* fakeSession()
 
-        yield* inSession(
+        yield* SessionApi.inSession(
           Effect.gen(function* () {
-            const client = yield* apiClient
+            const client = yield* SessionApi.apiClient
             const leased = yield* send("POST", "/api/debugger/lease", { json: { consumer: tui } })
-            const { leaseToken } = yield* Schema.decodeEffect(Schema.fromJsonString(LeaseView))(leased.body)
+
+            const { leaseToken } = yield* Function.pipe(
+              leased.body,
+              Schema.decodeEffect(Schema.fromJsonString(DebuggerApi.LeaseView)),
+            )
 
             yield* send("DELETE", "/api/debugger/lease", { lease: leaseToken })
 
@@ -952,7 +937,7 @@ describe("the lease generation and its authority over HTTP", () => {
               ),
             )
             expect([snapshot.debugger.leaseGeneration, snapshot.debugger.authorityId]).toEqual([
-              Option.some(LeaseGeneration.make(2)),
+              Option.some(DebuggerDomain.LeaseGeneration.make(2)),
               Option.some(authority),
             ])
           }),
@@ -964,15 +949,15 @@ describe("the lease generation and its authority over HTTP", () => {
   for (const { what, schema, json } of [
     {
       what: "a status",
-      schema: DebuggerStatus,
+      schema: DebuggerDomain.DebuggerStatus,
       json: '{"state":{"_tag":"Detached"},"attachmentGeneration":1,"pauseGeneration":0,"controller":null,"agentControl":false}',
     },
     {
       what: "an attach answer",
-      schema: AttachView,
+      schema: DebuggerApi.AttachView,
       json: '{"leaseToken":"token","attachmentGeneration":1,"dialect":"Cdp","foundPauseOnDefects":false}',
     },
-    { what: "a lease answer", schema: LeaseView, json: '{"leaseToken":"token"}' },
+    { what: "a lease answer", schema: DebuggerApi.LeaseView, json: '{"leaseToken":"token"}' },
   ]) {
     it.effect(
       `${what} without leaseGeneration or authorityId, as an older session sends it, decodes with neither`,
@@ -988,38 +973,46 @@ describe("the lease generation and its authority over HTTP", () => {
   it.live("two sessions name different authorities", () =>
     Effect.gen(function* () {
       const readAuthority = send("GET", "/api/debugger").pipe(
-        Effect.flatMap(({ body }) => Schema.decodeEffect(Schema.fromJsonString(DebuggerStatus))(body)),
+        Effect.flatMap((response) =>
+          Function.pipe(response.body, Schema.decodeEffect(Schema.fromJsonString(DebuggerDomain.DebuggerStatus))),
+        ),
         Effect.map((status) => status.authorityId),
       )
 
-      const first = yield* inSession(readAuthority)
-      const second = yield* inSession(readAuthority)
+      const maybeFirst = yield* SessionApi.inSession(readAuthority)
+      const maybeSecond = yield* SessionApi.inSession(readAuthority)
 
-      expect([Option.isSome(first), Option.isSome(second)]).toEqual([true, true])
-      expect(first).not.toEqual(second)
+      expect([Option.isSome(maybeFirst), Option.isSome(maybeSecond)]).toEqual([true, true])
+      expect(maybeFirst).not.toEqual(maybeSecond)
     }),
   )
 })
 
-const withSessionLog = <A, E, R>(body: Effect.Effect<A, E, R>) => inSession(body).pipe(Effect.provide(sessionLog))
+const withSessionLog = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+  SessionApi.inSession(body).pipe(Effect.provide(SessionApi.sessionLog))
 
 const efftuiClaims = [
   {
     claim: "agent control on",
     send: (headers: Record<string, string>) =>
-      request("PUT", "/api/debugger/agent-control", { ...headers, [ConsumerHeader]: "tui:efftui" }, '{"enabled":true}'),
+      SessionApi.request(
+        "PUT",
+        "/api/debugger/agent-control",
+        { ...headers, [DebuggerApi.ConsumerHeader]: "tui:efftui" },
+        '{"enabled":true}',
+      ),
     status: 204,
   },
   {
     claim: "lease",
     send: (headers: Record<string, string>) =>
-      request("POST", "/api/debugger/lease", headers, '{"consumer":{"kind":"tui","name":"efftui"}}'),
+      SessionApi.request("POST", "/api/debugger/lease", headers, '{"consumer":{"kind":"tui","name":"efftui"}}'),
     status: 200,
   },
   {
     claim: "attach",
     send: (headers: Record<string, string>) =>
-      request(
+      SessionApi.request(
         "POST",
         "/api/debugger/attach",
         headers,
@@ -1034,13 +1027,13 @@ describe("a TUI claim over HTTP, in the session log", () => {
     it.live(`${claim} as tui:efftui, with no event stream open under it, logs one warning and still runs`, () =>
       withSessionLog(
         Effect.gen(function* () {
-          const credentials = yield* sessionCredentials
+          const credentials = yield* SessionApi.sessionCredentials
 
-          yield* openEvents({ ...credentials, [ConsumerHeader]: "tui:efftui@1" })
+          yield* SessionApi.openEvents({ ...credentials, [DebuggerApi.ConsumerHeader]: "tui:efftui@1" })
 
           const response = yield* claiming(credentials)
 
-          const warnings = yield* claimWarnings
+          const warnings = yield* SessionApi.claimWarnings
           expect(response.status).toBe(status)
           expect(warnings).toEqual([
             `level=WARN message="A TUI claim from a consumer with no open event stream: ${claim}" debugger.consumer=tui:efftui`,
@@ -1052,13 +1045,13 @@ describe("a TUI claim over HTTP, in the session log", () => {
     it.live(`${claim} as tui:efftui, with an event stream open under it, logs no warning`, () =>
       withSessionLog(
         Effect.gen(function* () {
-          const credentials = yield* sessionCredentials
+          const credentials = yield* SessionApi.sessionCredentials
 
-          yield* openEvents({ ...credentials, [ConsumerHeader]: "tui:efftui" })
+          yield* SessionApi.openEvents({ ...credentials, [DebuggerApi.ConsumerHeader]: "tui:efftui" })
 
           const response = yield* claiming(credentials)
 
-          const warnings = yield* claimWarnings
+          const warnings = yield* SessionApi.claimWarnings
           expect(response.status).toBe(status)
           expect(warnings).toEqual([])
         }),
@@ -1069,22 +1062,24 @@ describe("a TUI claim over HTTP, in the session log", () => {
   it.live("a claim after the stream under its label closed logs the warning again", () =>
     withSessionLog(
       Effect.gen(function* () {
-        const credentials = yield* sessionCredentials
+        const credentials = yield* SessionApi.sessionCredentials
         const streamScope = yield* Scope.make()
 
-        yield* openEvents({ ...credentials, [ConsumerHeader]: "tui:efftui" }).pipe(Scope.provide(streamScope))
+        yield* SessionApi.openEvents({ ...credentials, [DebuggerApi.ConsumerHeader]: "tui:efftui" }).pipe(
+          Scope.provide(streamScope),
+        )
 
         const [streaming] = efftuiClaims
 
         yield* streaming.send(credentials)
-        const whileOpen = yield* claimWarnings
+        const whileOpen = yield* SessionApi.claimWarnings
 
         yield* Scope.close(streamScope, Exit.void)
 
         const warned = yield* streaming
           .send(credentials)
           .pipe(
-            Effect.andThen(claimWarnings),
+            Effect.andThen(SessionApi.claimWarnings),
             Effect.repeat({ until: (warnings) => warnings.length > 0 }),
             Effect.timeout("2 seconds"),
           )
@@ -1100,25 +1095,25 @@ describe("a TUI claim over HTTP, in the session log", () => {
   it.live("agent claims and in-process TUI claims log no claim warning", () =>
     withSessionLog(
       Effect.gen(function* () {
-        const credentials = yield* sessionCredentials
+        const credentials = yield* SessionApi.sessionCredentials
 
-        const refused = yield* request(
+        const refused = yield* SessionApi.request(
           "PUT",
           "/api/debugger/agent-control",
-          { ...credentials, [ConsumerHeader]: "agent:claude" },
+          { ...credentials, [DebuggerApi.ConsumerHeader]: "agent:claude" },
           '{"enabled":true}',
         )
 
         yield* allowAgents
 
-        const leased = yield* request(
+        const leased = yield* SessionApi.request(
           "POST",
           "/api/debugger/lease",
           credentials,
           '{"consumer":{"kind":"agent","name":"claude"}}',
         )
 
-        const warnings = yield* claimWarnings
+        const warnings = yield* SessionApi.claimWarnings
         expect([refused.status, leased.status]).toEqual([403, 200])
         expect(warnings).toEqual([])
       }),
