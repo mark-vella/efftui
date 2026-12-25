@@ -20,10 +20,33 @@ export class SpanStore extends Context.Service<
   {
     readonly tree: Effect.Effect<SpanTree.SpanTree>
     readonly changes: Stream.Stream<SpanTree.SpanTree>
+    /** `throttledTrees` of `changes`, run once for every view that reads it, so they all show the same tree. */
+    readonly trees: Stream.Stream<SpanTree.SpanTree>
     readonly ingest: (telemetry: Telemetry) => Effect.Effect<void>
     readonly reset: Effect.Effect<void, SessionRequestFailed>
   }
 >()("@markvella/efftui/tracer/SpanStore") {}
+
+const treeUpdateInterval = Duration.millis(100)
+
+/**
+ * The trees `changes` publishes, at most one per 100 ms. Each tree is the newest one when it is emitted, so a change
+ * shows within one interval and the last change is never dropped.
+ */
+export const throttledTrees = (changes: Stream.Stream<SpanTree.SpanTree>) =>
+  changes.pipe(
+    Stream.buffer({ capacity: 1, strategy: "sliding" }),
+    Stream.flatMap((tree) =>
+      Stream.make(tree).pipe(Stream.concat(treeUpdateInterval.pipe(Effect.sleep, Stream.fromEffectDrain))),
+    ),
+  )
+
+/**
+ * `throttledTrees`, run once for all its subscribers. A new one starts with the tree the others show, and nothing runs
+ * without one.
+ */
+export const sharedTrees = (changes: Stream.Stream<SpanTree.SpanTree>) =>
+  changes.pipe(throttledTrees, Stream.share({ capacity: 1, strategy: "sliding", replay: 1 }))
 
 export const spanStoreLayer = Layer.effect(
   SpanStore,
@@ -40,31 +63,16 @@ export const spanStoreLayer = Layer.effect(
 
     const reset = SubscriptionRef.update(ref, SpanTree.cleared).pipe(Effect.withSpan("SpanStore.reset"))
 
-    return SpanStore.of({ tree: SubscriptionRef.get(ref), changes: SubscriptionRef.changes(ref), ingest, reset })
+    const changes = SubscriptionRef.changes(ref)
+    const trees = yield* sharedTrees(changes)
+
+    return SpanStore.of({ tree: SubscriptionRef.get(ref), changes, trees, ingest, reset })
   }),
 )
 
-const treeUpdateInterval = Duration.millis(100)
-
-/**
- * The trees `changes` publishes, at most one per 100 ms. Each tree is the newest one when it is emitted, so a change
- * shows within one interval and the last change is never dropped.
- */
-export const throttledTrees = (changes: Stream.Stream<SpanTree.SpanTree>) =>
-  changes.pipe(
-    Stream.buffer({ capacity: 1, strategy: "sliding" }),
-    Stream.flatMap((tree) =>
-      Stream.make(tree).pipe(Stream.concat(treeUpdateInterval.pipe(Effect.sleep, Stream.fromEffectDrain))),
-    ),
-  )
-
-/** The store's `throttledTrees`, each handed to `warm` first, for work done ahead of the frame that shows it. */
+/** The store's `trees`, each handed to `warm` first, for work done ahead of the frame that shows it. */
 export const storeTrees = (warm: (tree: SpanTree.SpanTree) => void = Function.constVoid) =>
-  Stream.unwrap(
-    SpanStore.useSync((store) =>
-      throttledTrees(store.changes).pipe(Stream.tap((tree) => Effect.sync(() => warm(tree)))),
-    ),
-  )
+  Stream.unwrap(SpanStore.useSync((store) => store.trees.pipe(Stream.tap((tree) => Effect.sync(() => warm(tree))))))
 
 export const treeChanges = (warm?: (tree: SpanTree.SpanTree) => void) =>
   createEffectEventStreamLogic(storeTrees(warm).pipe(Stream.map((tree) => ({ type: "TREE.CHANGED" as const, tree }))))
