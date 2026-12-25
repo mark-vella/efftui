@@ -1,8 +1,8 @@
 import * as Match from "effect/Match"
 
 import { useAtomSuspense } from "@effect/atom-react"
+import { activeClientAtom, clientCountAtom, serverAtom } from "@efftui/clients/atoms.ts"
 import { ClientsPane } from "@efftui/clients/views/list/ClientsPane.tsx"
-import { activeClientAtom, clientCountAtom, serverAtom } from "@efftui/clients/views/list/atoms.ts"
 import { foreignClaimsAtom, sessionViewAtom } from "@efftui/debug/atoms.ts"
 import { BreakpointsPane } from "@efftui/debug/views/breakpoints/BreakpointsPane.tsx"
 import { ContextPane } from "@efftui/debug/views/context/ContextPane.tsx"

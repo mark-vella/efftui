@@ -30,7 +30,7 @@ const failureReason = (cause: Cause.Cause<SocketServer.SocketServerError>) =>
     Option.getOrElse(() => "No failure details were reported."),
   )
 
-export const toServerView = ServerStatus.$match({
+export const toServerView: (status: ServerStatus) => ServerView = ServerStatus.$match({
   Stopped: () => ServerView.cases.Stopped.make({}),
   Starting: ({ port }) => ServerView.cases.Starting.make({ port }),
   Listening: ({ port }) => ServerView.cases.Listening.make({ port }),
