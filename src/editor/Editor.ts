@@ -168,7 +168,8 @@ export const editorLayer = Layer.effect(
               stdin: "inherit",
               stdout: "inherit",
               stderr: "inherit",
-              forceKillAfter: "5 seconds",
+              // The user may have unsaved edits in it, so a slow editor is waited for and never killed.
+              forceKillAfter: "Infinity",
             }),
           ),
         )
