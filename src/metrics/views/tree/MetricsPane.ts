@@ -69,8 +69,8 @@ export const MetricsPane = OpenTui.component({
   update: ($, message) => {
     const { model, props } = $
 
-    const copy = (selected: Option.Option<Selected>) =>
-      $.emit(MetricsPaneEvents.Requested({ request: CommandRequest.cases.Copy.make({ selected }) }))
+    const copy = (maybeSelected: Option.Option<Selected>) =>
+      $.emit(MetricsPaneEvents.Requested({ request: CommandRequest.cases.Copy.make({ selected: maybeSelected }) }))
 
     return MetricsPaneMessage.match(message, {
       ChangedFacts: (change) => $.evolve(State.factsChanged(model, { before: change.before, after: props })),

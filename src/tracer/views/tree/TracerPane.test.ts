@@ -491,14 +491,14 @@ for (const { where, layer } of spanStores) {
 
           yield* TestComponent.press("tracer.next", "selection.copy", "selection.reveal")
 
-          const span1 = Option.some({
+          const maybeSpan1 = Option.some({
             copy: Option.some({ name: "the span ID of span-1", text: "span-1" }),
             location: Result.fail("span-1 has no usable source location in its reported attributes"),
           })
 
           expect([yield* selection.next, yield* selection.next]).toEqual([
-            CommandRequests.CommandRequest.cases.Copy.make({ selected: span1 }),
-            CommandRequests.CommandRequest.cases.Reveal.make({ selected: span1 }),
+            CommandRequests.CommandRequest.cases.Copy.make({ selected: maybeSpan1 }),
+            CommandRequests.CommandRequest.cases.Reveal.make({ selected: maybeSpan1 }),
           ])
         }),
       )
@@ -516,15 +516,15 @@ for (const { where, layer } of spanStores) {
             const copies = []
 
             for (const _ of Array.range(1, 16)) {
-              const copy = yield* detailsCopy(mounted)
+              const maybeCopy = yield* detailsCopy(mounted)
 
-              copies.push(copy)
+              copies.push(maybeCopy)
               yield* after(mounted, ["details.down"], () => true)
             }
 
-            const lastCopy = yield* detailsCopy(mounted)
+            const maybeLastCopy = yield* detailsCopy(mounted)
 
-            copies.push(lastCopy)
+            copies.push(maybeLastCopy)
 
             expect([copies.length, Array.getSomes(copies)]).toEqual([
               17,
@@ -633,7 +633,7 @@ for (const { where, layer } of spanStores) {
 
           const ticking = yield* TestComponent.reach(mounted, (model) => model.now >= 2_000_000_000n)
 
-          const runningFor = Option.map(Array.head(tracerPane(ticking).rows), (row) =>
+          const maybeRunningFor = Option.map(Array.head(tracerPane(ticking).rows), (row) =>
             durationText(row.status, ticking.now),
           )
 
@@ -644,10 +644,10 @@ for (const { where, layer } of spanStores) {
 
           yield* TestClock.adjust("2 seconds")
 
-          expect([Option.map(runningFor, (text) => text.endsWith("s+")), TestComponent.modelOf(mounted).now]).toEqual([
-            Option.some(true),
-            hidden.now,
-          ])
+          expect([
+            Option.map(maybeRunningFor, (text) => text.endsWith("s+")),
+            TestComponent.modelOf(mounted).now,
+          ]).toEqual([Option.some(true), hidden.now])
         }),
       )
     })

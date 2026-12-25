@@ -101,9 +101,9 @@ const statusLabel = DevToolsDomain.ServerStatus.$match({
 const recordStatusChanges = Effect.gen(function* () {
   const clients = yield* DevToolsClients
   const recorded = yield* Queue.unbounded<string>()
-  const remote = yield* Effect.serviceOption(RemoteSession)
+  const maybeRemote = yield* Effect.serviceOption(RemoteSession)
 
-  const statuses = Option.match(remote, {
+  const statuses = Option.match(maybeRemote, {
     onNone: () => clients.status,
     onSome: (session) =>
       Stream.unwrap(session.client.events.subscribe({ headers: {}, query: {} })).pipe(
@@ -216,8 +216,8 @@ const logLine = (entry: State.LogEntry) =>
     ClientActivated: (activated) => `${activated.client.name} made active`,
   })}`
 
-const logLength = (pane: Option.Option<MountedPane>, entries: number) =>
-  Option.match(pane, {
+const logLength = (maybePane: Option.Option<MountedPane>, entries: number) =>
+  Option.match(maybePane, {
     onNone: () => Effect.void,
     onSome: (running) => TestComponent.reach(running, (model) => model.log.length === entries).pipe(Effect.asVoid),
   })

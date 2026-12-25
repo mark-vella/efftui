@@ -105,12 +105,12 @@ const reframed = (state: TimelineState, bounds: ViewWindow.TimeWindow): Framing 
 
 const fitted = (bounds: ViewWindow.TimeWindow): Framing => frame(bounds, bounds)
 
-const earliestOriginSinceClear = (origin: Option.Option<bigint>, framing: Option.Option<Framing>) =>
-  Option.match(framing, {
-    onNone: () => origin,
-    onSome: (current) =>
-      origin.pipe(
-        Option.match({ onNone: () => current.bounds.start, onSome: (seen) => BigInt.min(seen, current.bounds.start) }),
+const earliestOriginSinceClear = (maybeOrigin: Option.Option<bigint>, maybeFraming: Option.Option<Framing>) =>
+  Option.match(maybeFraming, {
+    onNone: () => maybeOrigin,
+    onSome: (framing) =>
+      maybeOrigin.pipe(
+        Option.match({ onNone: () => framing.bounds.start, onSome: (seen) => BigInt.min(seen, framing.bounds.start) }),
         Option.some,
       ),
   })
@@ -121,8 +121,8 @@ const selectionAt = (order: ReadonlyArray<TimelineLayout.RowEntry>, index: numbe
   return Option.map(Array.get(order, clamped), (entry) => ({ spanId: entry.node.spanId, index: clamped }))
 }
 
-const followSelection = (order: ReadonlyArray<TimelineLayout.RowEntry>, selection: Option.Option<Selection>) =>
-  Option.flatMap(selection, (selected) =>
+const followSelection = (order: ReadonlyArray<TimelineLayout.RowEntry>, maybeSelection: Option.Option<Selection>) =>
+  Option.flatMap(maybeSelection, (selected) =>
     Array.findFirstIndex(order, (entry) => entry.node.spanId === selected.spanId).pipe(
       Option.match({
         onNone: () => selectionAt(order, selected.index),
@@ -131,25 +131,26 @@ const followSelection = (order: ReadonlyArray<TimelineLayout.RowEntry>, selectio
     ),
   )
 
-const selectedIndex = (selection: Option.Option<Selection>) =>
-  Option.match(selection, { onNone: () => 0, onSome: (selected) => selected.index })
+const selectedIndex = (maybeSelection: Option.Option<Selection>) =>
+  Option.match(maybeSelection, { onNone: () => 0, onSome: (selected) => selected.index })
 
 const scrolled = (
   state: TimelineState,
   order: ReadonlyArray<TimelineLayout.RowEntry>,
-  selection: Option.Option<Selection>,
-) => scrollTopFor(state.scrollTop, selectedIndex(selection), order.length, visibleRows(state))
+  maybeSelection: Option.Option<Selection>,
+) => scrollTopFor(state.scrollTop, selectedIndex(maybeSelection), order.length, visibleRows(state))
 
-const detailsSubject = (selection: Option.Option<Selection>) => Option.map(selection, (selected) => selected.spanId)
+const detailsSubject = (maybeSelection: Option.Option<Selection>) =>
+  Option.map(maybeSelection, (selected) => selected.spanId)
 
 const placed = (
   state: TimelineState,
   order: ReadonlyArray<TimelineLayout.RowEntry>,
-  selection: Option.Option<Selection>,
+  maybeSelection: Option.Option<Selection>,
 ) => ({
-  selection,
-  scrollTop: scrolled(state, order, selection),
-  details: Equal.equals(detailsSubject(state.selection), detailsSubject(selection))
+  selection: maybeSelection,
+  scrollTop: scrolled(state, order, maybeSelection),
+  details: Equal.equals(detailsSubject(state.selection), detailsSubject(maybeSelection))
     ? state.details
     : Details.cursorAtTop,
 })
@@ -272,7 +273,7 @@ const withTree = (
   const scope = pick(state, arrival)
   const sameScope = Equal.equals(scopeRoot(scope), scopeRoot(state.scope))
 
-  const { expanded, selection } = reselects(state, sameScope)
+  const { expanded, selection: maybeSelection } = reselects(state, sameScope)
     ? automaticallySelected(state, arrival, scope)
     : {
         expanded: state.expanded,
@@ -281,7 +282,7 @@ const withTree = (
 
   const order = TimelineLayout.rowOrder(tree, scope, expanded)
 
-  const framing = Option.map(TimelineLayout.traceBounds(tree, scope, now), (bounds) =>
+  const maybeFraming = Option.map(TimelineLayout.traceBounds(tree, scope, now), (bounds) =>
     sameScope ? reframed(state, bounds) : fitted(bounds),
   )
 
@@ -291,10 +292,10 @@ const withTree = (
     now,
     scope,
     expanded,
-    framing,
+    framing: maybeFraming,
     following: sameScope ? state.following : true,
-    origin: earliestOriginSinceClear(state.origin, framing),
-    ...placed(state, order, selection),
+    origin: earliestOriginSinceClear(state.origin, maybeFraming),
+    ...placed(state, order, maybeSelection),
   }
 }
 
@@ -306,10 +307,10 @@ export const treeChanged: {
 )
 
 export const shown: {
-  (treeSpan: Option.Option<string>): (state: TimelineState) => TimelineState
-  (state: TimelineState, treeSpan: Option.Option<string>): TimelineState
-} = Function.dual(2, (state: TimelineState, treeSpan: Option.Option<string>): TimelineState =>
-  withTree(state, { tree: state.tree, now: state.now, treeSpan }, shownScope, reselectsOnShow),
+  (maybeTreeSpan: Option.Option<string>): (state: TimelineState) => TimelineState
+  (state: TimelineState, maybeTreeSpan: Option.Option<string>): TimelineState
+} = Function.dual(2, (state: TimelineState, maybeTreeSpan: Option.Option<string>): TimelineState =>
+  withTree(state, { tree: state.tree, now: state.now, treeSpan: maybeTreeSpan }, shownScope, reselectsOnShow),
 )
 
 export const clockTicked: {
@@ -336,12 +337,12 @@ const select = (
 ): TimelineState => {
   const order = orderOf(state)
 
-  const selection = selectionAt(order, index(order))
+  const maybeSelection = selectionAt(order, index(order))
 
   return {
     ...state,
-    ...placed(state, order, selection),
-    held: Option.isSome(selection) ? withSpanHeld(state.held) : state.held,
+    ...placed(state, order, maybeSelection),
+    held: Option.isSome(maybeSelection) ? withSpanHeld(state.held) : state.held,
   }
 }
 
@@ -486,16 +487,16 @@ const narrowedScope = (state: TimelineState): TraceScope =>
 
 export const scopeToggled = (state: TimelineState): TimelineState => {
   const scope = narrowedScope(state)
-  const framing = Option.map(TimelineLayout.traceBounds(state.tree, scope, state.now), fitted)
+  const maybeFraming = Option.map(TimelineLayout.traceBounds(state.tree, scope, state.now), fitted)
   const order = TimelineLayout.rowOrder(state.tree, scope, state.expanded)
 
   return {
     ...state,
     scope,
     held: withScopeHeld(state.held),
-    framing,
+    framing: maybeFraming,
     following: true,
-    origin: earliestOriginSinceClear(state.origin, framing),
+    origin: earliestOriginSinceClear(state.origin, maybeFraming),
     ...placed(state, order, followSelection(order, state.selection)),
   }
 }

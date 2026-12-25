@@ -640,14 +640,14 @@ for (const { where, layer } of spanStores) {
 
             yield* TestComponent.press("timeline.prev", "timeline.next", "selection.copy", "selection.reveal")
 
-            const selectedPoll = Option.some({
+            const maybeSelectedPoll = Option.some({
               copy: Option.some({ name: "the span ID of poll", text: "poll" }),
               location: Result.fail("poll has no usable source location in its reported attributes"),
             })
 
             expect([yield* requests.next, yield* requests.next]).toEqual([
-              CommandRequests.CommandRequest.cases.Copy.make({ selected: selectedPoll }),
-              CommandRequests.CommandRequest.cases.Reveal.make({ selected: selectedPoll }),
+              CommandRequests.CommandRequest.cases.Copy.make({ selected: maybeSelectedPoll }),
+              CommandRequests.CommandRequest.cases.Reveal.make({ selected: maybeSelectedPoll }),
             ])
           }),
       )

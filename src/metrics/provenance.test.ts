@@ -33,9 +33,9 @@ const cases = [
   ],
 ] as const
 
-for (const [name, status, lastPoll, text] of cases) {
+for (const [name, status, maybeLastPoll, text] of cases) {
   test(`${name} reads "${text}"`, () => {
-    expect(freshnessText(freshness(status, { lastPoll, now: at(3500) }))).toEqual(Option.some(text))
+    expect(freshnessText(freshness(status, { lastPoll: maybeLastPoll, now: at(3500) }))).toEqual(Option.some(text))
   })
 }
 

@@ -76,16 +76,16 @@ const spansAtPoint = (state: HeatmapState, point: LatencyGrid.Point) =>
     Option.map((grid) => LatencyGrid.countAt(grid, LatencyGrid.cellOfPoint(grid, point))),
   )
 
-const hasSpans = (count: Option.Option<number>) => Option.exists(count, (spans) => spans > 0)
+const hasSpans = (maybeCount: Option.Option<number>) => Option.exists(maybeCount, (count) => count > 0)
 
 const cursorAfterNewSpans = (before: HeatmapState, after: HeatmapState): Cursor =>
   Cursor.match(before.cursor, {
     OnBusiest: () => before.cursor,
     OnPoint: (point) => {
-      const now = spansAtPoint(after, point)
-      const emptied = hasSpans(spansAtPoint(before, point)) && !hasSpans(now)
+      const maybeCount = spansAtPoint(after, point)
+      const emptied = hasSpans(spansAtPoint(before, point)) && !hasSpans(maybeCount)
 
-      return Option.isSome(now) && !emptied ? before.cursor : onBusiest
+      return Option.isSome(maybeCount) && !emptied ? before.cursor : onBusiest
     },
   })
 

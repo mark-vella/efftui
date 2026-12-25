@@ -361,13 +361,13 @@ for (const { where, layer } of spanStores) {
 
           yield* settle(pane, ["selection.copy"])
 
-          const copied = yield* CommandRequests.CommandRequests.use((requests) => requests.next).pipe(
+          const maybeCopied = yield* CommandRequests.CommandRequests.use((requests) => requests.next).pipe(
             Effect.timeoutOption("1 second"),
           )
 
           const oneLeft = yield* settle(pane, presses(1, "heatmap.left"))
 
-          expect([before, Option.flatMap(copied, copiedText), oneLeft]).toEqual([
+          expect([before, Option.flatMap(maybeCopied, copiedText), oneLeft]).toEqual([
             ["> 944µs and ≤ 1.00ms  ended with the newest span  1 span", "far.future 1"],
             Option.some("> 944µs and ≤ 1.00ms, ended with the newest span, 1 span: far.future 1"),
             ["> 944µs and ≤ 1.00ms  ended 10ns to 0ns before the newest span  0 spans", ""],

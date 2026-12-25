@@ -141,8 +141,8 @@ export const rootLabel: {
   ),
 )
 
-const traceToShow = (state: FlameState, waterfallTrace: Option.Option<string>) =>
-  waterfallTrace.pipe(
+const traceToShow = (state: FlameState, maybeWaterfallTrace: Option.Option<string>) =>
+  maybeWaterfallTrace.pipe(
     Option.filter((rootId) => Array.contains(state.tree.roots, rootId)),
     Option.orElse(() => Array.head(state.tree.roots)),
   )
@@ -196,12 +196,12 @@ export const clockTicked: {
 
 /** Narrows every trace to the one the Waterfall shows, or shows every trace again. */
 export const scopeToggled: {
-  (waterfallTrace: Option.Option<string>): (state: FlameState) => FlameState
-  (state: FlameState, waterfallTrace: Option.Option<string>): FlameState
-} = Function.dual(2, (state: FlameState, waterfallTrace: Option.Option<string>): FlameState =>
+  (maybeWaterfallTrace: Option.Option<string>): (state: FlameState) => FlameState
+  (state: FlameState, maybeWaterfallTrace: Option.Option<string>): FlameState
+} = Function.dual(2, (state: FlameState, maybeWaterfallTrace: Option.Option<string>): FlameState =>
   TraceScope.match(state.scope, {
     AllTraces: () =>
-      Option.match(traceToShow(state, waterfallTrace), {
+      Option.match(traceToShow(state, maybeWaterfallTrace), {
         onNone: () => state,
         onSome: (rootId) => {
           const rootName = rootLabel(state.tree, rootId)
