@@ -25,16 +25,16 @@ const form = (text: string, maybeHint: Option.Option<KeyHint> = Option.none()): 
   hint: maybeHint,
 })
 
-const withKeys = (maybeKeys: Option.Option<string>, before: string, after: string) =>
-  Option.map(maybeKeys, (bound) => ({ before, keys: bound, after }))
+const withKeys = (maybeKeys: Option.Option<string>, around: Omit<KeyHint, "keys">) =>
+  Option.map(maybeKeys, (keys) => ({ ...around, keys }))
 
 type Forms = Array.NonEmptyReadonlyArray<NoticeForm>
 
 type Statements = Array.NonEmptyReadonlyArray<string>
 
 const pausedForms = (keys: Keys, statements: Statements, extra: string): Forms => {
-  const maybeResume = withKeys(keys.pause, " Resume with ", ".")
-  const maybeShort = withKeys(keys.pause, " Resume: ", "")
+  const maybeResume = withKeys(keys.pause, { before: " Resume with ", after: "." })
+  const maybeShort = withKeys(keys.pause, { before: " Resume: ", after: "" })
 
   return [
     form(`${Array.headNonEmpty(statements)}${extra}.`, maybeResume),
@@ -81,7 +81,7 @@ export const noticeForms: {
     Match.withReturnType<Forms>(),
     Match.tagsExhaustive({
       Detached: (ended) => {
-        const maybeAttach = withKeys(keys.attach, " Attach with ", ".")
+        const maybeAttach = withKeys(keys.attach, { before: " Attach with ", after: "." })
         const detached: Forms = [form("No debug session.", maybeAttach), form("No debug session.")]
 
         return Option.match(ended.agentEnded, {
@@ -91,8 +91,11 @@ export const noticeForms: {
       },
       Attaching: (attaching) => [form(`Attaching to ${attaching.url}`), form("Attaching…")],
       Running: () => [
-        form("Running.", withKeys(keys.pause, " Pause with ", ", or wait for a debugger statement.")),
-        form("Running.", withKeys(keys.pause, " Pause with ", ".")),
+        form(
+          "Running.",
+          withKeys(keys.pause, { before: " Pause with ", after: ", or wait for a debugger statement." }),
+        ),
+        form("Running.", withKeys(keys.pause, { before: " Pause with ", after: "." })),
         form("Running."),
       ],
       Reading: (reading) => [
@@ -120,7 +123,7 @@ export const noticeForms: {
 )
 
 const formCells = (candidate: NoticeForm) =>
-  DisplayText.cellWidth(DisplayText.displayText(candidate.text)) +
+  Function.pipe(candidate.text, DisplayText.displayText, DisplayText.cellWidth) +
   Option.match(candidate.hint, {
     onNone: () => 0,
     onSome: (hint) => DisplayText.cellWidth(`${hint.before}${hint.keys}${hint.after}`),
@@ -130,9 +133,10 @@ export const fittedForm: {
   (columns: number): (forms: Forms) => NoticeForm
   (forms: Forms, columns: number): NoticeForm
 } = Function.dual(2, (forms: Forms, columns: number): NoticeForm =>
-  Option.getOrElse(
-    Array.findFirst(forms, (candidate) => formCells(candidate) <= columns),
-    () => Array.lastNonEmpty(forms),
+  Function.pipe(
+    forms,
+    Array.findFirst((candidate) => formCells(candidate) <= columns),
+    Option.getOrElse(() => Array.lastNonEmpty(forms)),
   ),
 )
 
@@ -165,25 +169,29 @@ const whole = (entry: Labelled) => (maybeHint: Option.Option<KeyHint>) => form(e
 
 type Shortened = { readonly form: NoticeForm; readonly shown: number }
 
+type Room = { readonly columns: number; readonly shortest: number }
+
 const shortened =
-  (columns: number, shortest: number, entry: Labelled) =>
+  (entry: Labelled, room: Room) =>
   (maybeHint: Option.Option<KeyHint>): Option.Option<Shortened> => {
-    const cells = columns - formCells(form(entry.text(""), maybeHint))
+    const cells = room.columns - formCells(form(entry.text(""), maybeHint))
     const shown = DisplayText.endEllipsis(entry.label, cells)
 
-    return cells >= Number.min(DisplayText.cellWidth(entry.label), shortest)
+    return cells >= Number.min(DisplayText.cellWidth(entry.label), room.shortest)
       ? Option.some({ form: form(entry.text(shown), maybeHint), shown: DisplayText.cellWidth(shown) })
       : Option.none()
   }
 
 const mostShown = Order.flip(Order.mapInput(Number.Order, (entry: Shortened) => entry.shown))
 
-const shortenedForms =
-  (columns: number, shortest: number, hints: ReadonlyArray<Option.Option<KeyHint>>) => (entry: Labelled) =>
-    Array.map(
-      Array.sort(Array.getSomes(Array.map(hints, shortened(columns, shortest, entry))), mostShown),
-      (shortenedForm) => shortenedForm.form,
-    )
+const shortenedForms = (hints: ReadonlyArray<Option.Option<KeyHint>>, room: Room) => (entry: Labelled) =>
+  Function.pipe(
+    hints,
+    Array.map(shortened(entry, room)),
+    Array.getSomes,
+    Array.sortBy(mostShown),
+    Array.map((shortenedForm) => shortenedForm.form),
+  )
 
 const controlTexts = (
   status: DebuggerStatus,
@@ -228,7 +236,7 @@ const holderOf = (status: DebuggerStatus, claims: ReadonlyArray<ForeignClaim>) =
   agentHolder(status).pipe(
     Option.map((holder) => ({ holder, ownLabel: false })),
     Option.orElse(() =>
-      Option.map(foreignLease(claims), (claim) => ({ holder: claim.claimant, ownLabel: claim.ownLabel })),
+      foreignLease(claims).pipe(Option.map((claim) => ({ holder: claim.claimant, ownLabel: claim.ownLabel }))),
     ),
   )
 
@@ -239,18 +247,24 @@ export const controlForms = (control: {
   readonly columns: number
 }): Forms => {
   const verb = control.status.agentControl ? "Block" : "Allow"
-  const hints = [withKeys(control.key, ` ${verb} with `, "."), withKeys(control.key, ` ${verb}: `, "")]
-  const maybeUnhinted = Option.none<KeyHint>()
+
+  const hints = [
+    withKeys(control.key, { before: ` ${verb} with `, after: "." }),
+    withKeys(control.key, { before: ` ${verb}: `, after: "" }),
+  ]
+
+  const readable = { columns: control.columns, shortest: READABLE_LABEL }
+  const shortest = { columns: control.columns, shortest: SHORTEST_LABEL }
   const texts = controlTexts(control.status, control.claims)
   const last = Array.lastNonEmpty(texts)
 
   return Array.append(
     [
       ...Array.flatMap(texts, (text) => Array.map(hints, whole(text))),
-      ...Array.flatMap(texts, shortenedForms(control.columns, READABLE_LABEL, hints)),
-      ...Array.map(texts, (text) => whole(text)(maybeUnhinted)),
-      ...Array.flatMap(texts, shortenedForms(control.columns, SHORTEST_LABEL, hints)),
-      ...Array.flatMap(texts, shortenedForms(control.columns, SHORTEST_LABEL, [maybeUnhinted])),
+      ...Array.flatMap(texts, shortenedForms(hints, readable)),
+      ...Array.map(texts, (text) => form(text.text(text.label))),
+      ...Array.flatMap(texts, shortenedForms(hints, shortest)),
+      ...Array.flatMap(texts, shortenedForms([Option.none()], shortest)),
     ],
     form(last.text(DisplayText.endEllipsis(last.label, SHORTEST_LABEL))),
   )
