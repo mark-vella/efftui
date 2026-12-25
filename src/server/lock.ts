@@ -32,7 +32,7 @@ export class StartLockHeld extends Schema.TaggedError<StartLockHeld, { readonly 
   "StartLock.Held",
   {
     lock: Schema.String,
-    holderPid: Schema.Option(Pid),
+    holderPid: Pid.pipe(Schema.Option),
   },
 ) {
   override get message() {

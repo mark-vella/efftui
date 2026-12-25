@@ -30,7 +30,7 @@ export const DebugSessionMessage = UiSchema.TaggedEnum({
   PressedDetach: {},
   PressedPauseResume: {},
   PressedAgentControl: {},
-  SucceededAttach: { lease: Schema.Option(Session.LeaseReceipt) },
+  SucceededAttach: { lease: Session.LeaseReceipt.pipe(Schema.Option) },
   SucceededControl: {},
   SucceededSetAgentControl: { enabled: Schema.Boolean },
   FailedCommand: { problem: Problems.Problem, remedy: Problems.Remedy },

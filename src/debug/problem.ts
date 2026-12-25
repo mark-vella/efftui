@@ -14,6 +14,8 @@ import type * as EffectDebugger from "@efftui/debugger/EffectDebugger.ts"
 import type { InspectorError } from "@efftui/debugger/InspectorClient.ts"
 import type { SessionRequestFailed } from "@efftui/session/error.ts"
 
+export type Remedy = typeof Remedy.Type
+
 export const Remedy = Schema.Literals([
   "StartDebuggee",
   "FreeDebuggee",
@@ -22,11 +24,9 @@ export const Remedy = Schema.Literals([
   "FollowMessage",
 ])
 
-export type Remedy = typeof Remedy.Type
-
-export const Problem = Schema.Struct({ text: Schema.String, heldBy: Schema.Option(DebugAuthority.Consumer) })
-
 export type Problem = typeof Problem.Type
+
+export const Problem = Schema.Struct({ text: Schema.String, heldBy: DebugAuthority.Consumer.pipe(Schema.Option) })
 
 export const plainProblem = (text: string): Problem => ({ text, heldBy: Option.none() })
 

@@ -51,7 +51,7 @@ export const ClientInfo = Schema.Struct({ id: ClientId, name: ClientName, connec
 export type ClientsView = typeof ClientsView.Type
 
 /** Connected clients in connection order, and the one the single-client surfaces (metrics) follow. */
-export const ClientsView = Schema.Struct({ clients: Schema.Array(ClientInfo), active: Schema.Option(ClientId) })
+export const ClientsView = Schema.Struct({ clients: Schema.Array(ClientInfo), active: ClientId.pipe(Schema.Option) })
 
 export type SampleId = typeof SampleId.Type
 

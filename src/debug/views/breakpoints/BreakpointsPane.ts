@@ -34,7 +34,7 @@ type Message = typeof BreakpointsMessage.Type
 export const BreakpointsMessage = UiSchema.TaggedEnum({
   ...Panel.panelMessages,
   CapturedReveal: { pause: Debuggees.DebuggeePause, reveal: State.Reveal },
-  ChangedPauseOnDefects: { enabled: Schema.Option(Schema.Boolean) },
+  ChangedPauseOnDefects: { enabled: Schema.Boolean.pipe(Schema.Option) },
   PressedPauseOnDefects: {},
   CompletedSetPauseOnDefects: {},
   FailedSetPauseOnDefects: { problem: Problems.Problem },

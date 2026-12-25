@@ -19,9 +19,11 @@ import type { DebugFacts } from "./pause.ts"
 import { Problem } from "./problem.ts"
 import * as DebugTree from "./tree.ts"
 
+export type PanelPhase = typeof PanelPhase.Type
+
 export const PanelPhase = Schema.Literals(["waiting", "capturing", "captured", "unavailable"])
 
-export type PanelPhase = typeof PanelPhase.Type
+export type PanelState = typeof PanelState.Type
 
 export const PanelState = Schema.Literals([
   "idle",
@@ -33,15 +35,13 @@ export const PanelState = Schema.Literals([
   "unavailable",
 ])
 
-export type PanelState = typeof PanelState.Type
-
 export type PanelModel = typeof PanelModel.Type
 
 /** What a debug pane keeps: the tree of the pause it last read, and what it is doing with it. */
 export const PanelModel = Schema.Struct({
   tree: DebugTree.Tree,
-  pause: Schema.Option(DebuggeePause),
-  problem: Schema.Option(Problem),
+  pause: DebuggeePause.pipe(Schema.Option),
+  problem: Problem.pipe(Schema.Option),
   scroll: Schema.Int,
   viewport: Schema.Int,
   body: Viewport,

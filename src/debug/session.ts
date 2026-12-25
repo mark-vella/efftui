@@ -64,30 +64,32 @@ const isThisTui = (consumer: Authority.Consumer) =>
   Authority.consumerLabel(consumer) === Authority.consumerLabel(tuiConsumer)
 
 export const LeaseReceipt = Schema.Struct({
-  authorityId: Schema.Option(Authority.AuthorityId),
+  authorityId: Authority.AuthorityId.pipe(Schema.Option),
   leaseGeneration: Authority.LeaseGeneration,
 })
 
 const AgentControlReceipt = Schema.Struct({
-  authorityId: Schema.Option(Authority.AuthorityId),
+  authorityId: Authority.AuthorityId.pipe(Schema.Option),
   enabled: Schema.Boolean,
 })
 
 const sameAuthority = Option.makeEquivalence(Equivalence.strictEqual<Authority.AuthorityId>())
 
+export type SessionView = typeof SessionView.Type
+
 export const SessionView = Schema.TaggedUnion({
-  Detached: { agentEnded: Schema.Option(Schema.String) },
+  Detached: { agentEnded: Schema.String.pipe(Schema.Option) },
   Attaching: { url: Schema.String },
   Attached: {
-    dialect: Schema.Option(Dialect),
-    pause: Schema.Option(Pause),
-    problem: Schema.Option(Problems.Problem),
+    dialect: Dialect.pipe(Schema.Option),
+    pause: Pause.pipe(Schema.Option),
+    problem: Problems.Problem.pipe(Schema.Option),
   },
   Detaching: {},
-  Failed: { problem: Schema.Option(Schema.String), remedy: Problems.Remedy },
+  Failed: { problem: Schema.String.pipe(Schema.Option), remedy: Problems.Remedy },
 })
 
-export type SessionView = typeof SessionView.Type
+export type SessionPhase = typeof SessionPhase.Type
 
 /** The debugger command this TUI waits for. `ready` waits for none. */
 export const SessionPhase = Schema.Literals([
@@ -98,8 +100,6 @@ export const SessionPhase = Schema.Literals([
   "resuming",
   "settingAgentControl",
 ])
-
-export type SessionPhase = typeof SessionPhase.Type
 
 export type SessionState = typeof SessionState.Type
 
@@ -156,13 +156,13 @@ export const sessionView = (session: SessionState): SessionView =>
     Match.exhaustive,
   )
 
+export type ForeignClaim = typeof ForeignClaim.Type
+
 /** A debugger claim by a `tui` consumer that is not this TUI: another label, or this label but not this TUI's act. */
 export const ForeignClaim = Schema.TaggedUnion({
   Lease: { claimant: Authority.Consumer, ownLabel: Schema.Boolean },
   AgentControl: { claimant: Authority.Consumer, ownLabel: Schema.Boolean, enabled: Schema.Boolean },
 })
-
-export type ForeignClaim = typeof ForeignClaim.Type
 
 const holdsCurrentLease = (
   ownLease: Option.Option<typeof LeaseReceipt.Type>,

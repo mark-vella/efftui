@@ -10,22 +10,22 @@ import * as DebugTree from "@efftui/debug/tree.ts"
 import { AttachmentGeneration } from "@efftui/debugger/DebugAuthority.ts"
 import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 
+export type Reveal = typeof Reveal.Type
+
 export const Reveal = Schema.Struct({
-  location: Schema.Option(SourceLocation),
+  location: SourceLocation.pipe(Schema.Option),
   values: Schema.Array(DebugTree.TreeNode),
 })
-
-export type Reveal = typeof Reveal.Type
 
 export type BreakpointsModel = typeof BreakpointsModel.Type
 
 export const BreakpointsModel = Schema.Struct({
   ...Panel.PanelModel.fields,
-  attachment: Schema.Option(AttachmentGeneration),
-  pauseOnDefects: Schema.Option(Schema.Boolean),
+  attachment: AttachmentGeneration.pipe(Schema.Option),
+  pauseOnDefects: Schema.Boolean.pipe(Schema.Option),
   /** Whether to turn the setting over once the pane is done with what it does now. */
   toggleRequested: Schema.Boolean,
-  reveal: Schema.Option(Reveal),
+  reveal: Reveal.pipe(Schema.Option),
 })
 
 export type BreakpointsContext = Panel.InSession<BreakpointsModel>

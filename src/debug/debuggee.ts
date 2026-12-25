@@ -9,12 +9,12 @@ import * as DebugAuthority from "@efftui/debugger/DebugAuthority.ts"
 import { asDebugProblem } from "./problem.ts"
 import type { DebugFailure } from "./problem.ts"
 
+export type DebuggeePause = typeof DebuggeePause.Type
+
 export const DebuggeePause = Schema.Struct({
   attachmentGeneration: DebugAuthority.AttachmentGeneration,
   pauseGeneration: DebugAuthority.PauseGeneration,
 })
-
-export type DebuggeePause = typeof DebuggeePause.Type
 
 export type Debuggee = typeof Debuggee.Type
 
