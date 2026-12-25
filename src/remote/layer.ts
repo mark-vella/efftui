@@ -20,7 +20,7 @@ import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import type { PollingChange } from "@efftui/session/SessionWrites.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { SessionRequestFailed } from "@efftui/session/error.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { sharedTrees, SpanStore } from "@efftui/tracer/SpanStore.ts"
 
 import * as RemoteSession from "./RemoteSession.ts"
 import { remoteDebugAuthority } from "./debugger.ts"
@@ -173,10 +173,13 @@ const remoteSpans = Layer.effect(
   SpanStore,
   Effect.gen(function* () {
     const session = yield* RemoteSession.RemoteSession
+    const changes = SubscriptionRef.changes(session.tree)
+    const trees = yield* sharedTrees(changes)
 
     return SpanStore.of({
       tree: SubscriptionRef.get(session.tree),
-      changes: SubscriptionRef.changes(session.tree),
+      changes,
+      trees,
       ingest: Effect.fn("SpanStore.ingest")(() => unsupported("SpanStore.ingest")),
       reset: session.client.spans
         .reset({ headers: attributed(tuiConsumer) })

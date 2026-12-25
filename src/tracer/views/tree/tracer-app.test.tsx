@@ -531,6 +531,32 @@ test("spans that arrive later join the table at the top, the counts follow, and 
   ])
 })
 
+test("the header and the Tree count the same spans in every frame while spans arrive", async () => {
+  const store = Deferred.makeUnsafe<SpanStore["Service"]>()
+  const sharingStore = Layer.effectDiscard(SpanStore.use((shared) => Deferred.succeed(store, shared)))
+  const layer = sharingStore.pipe(Layer.provideMerge(tracing(Fixtures.checkoutTraces(1))))
+  const { setup, scope } = await AppSession.mountSession(layer, { width: 120, height: 34 })
+
+  await AppSession.frameShowing(setup, "? help")
+  await AppSession.press(setup, "]")
+  await AppSession.frameShowing(setup, "Checkout.submit")
+
+  const shared = await AppSession.inScope(scope, Deferred.await(store))
+
+  const frames = await AppSession.inOrder(Array.range(1, 100), async (index) => {
+    const arriving = Fixtures.span({ spanId: `span-${index}`, name: "job" })
+
+    await AppSession.inScope(scope, shared.ingest(Fixtures.reported(arriving)))
+
+    return AppSession.nextFrame(setup)
+  })
+
+  const counts = Array.map(frames, (frame) => Array.map([...frame.matchAll(/(\d+) spans/g)], (match) => match[1]))
+
+  expect(Array.dedupe(Array.flatten(counts)).length).toBeGreaterThan(3)
+  expect(Array.filter(counts, ([header, summary]) => header === undefined || header !== summary)).toEqual([])
+})
+
 test("a running span's time so far grows on screen while the Tree shows it", async () => {
   const started = `${DateTime.toEpochMillis(DateTime.nowUnsafe()) * 1_000_000}`
 
