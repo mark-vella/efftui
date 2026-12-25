@@ -120,12 +120,11 @@ const SubtreeStatsReducer = Reducer.make<SubtreeStats>(
     ]),
   new Map(),
   (collection) =>
-    new Map(
-      Function.pipe(
-        groupedByName(collection),
-        Array.fromIterable,
-        Array.map(([name, group]): [string, NameStats] => [name, NameStatsReducer.combineAll(group)]),
-      ),
+    Function.pipe(
+      groupedByName(collection),
+      Array.fromIterable,
+      Array.map(([name, group]): [string, NameStats] => [name, NameStatsReducer.combineAll(group)]),
+      (entries) => new Map(entries),
     ),
 )
 

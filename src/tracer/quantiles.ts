@@ -63,8 +63,10 @@ const lowerBoundOnly: BoundNote = {
   short: ">: lower bound only",
 }
 
+const atMostNote = (latency: Latency) => (latency.min > 0 ? withinSevenPercent : upperBoundOnly)
+
 export const boundNotes = (latency: Latency): ReadonlyArray<BoundNote> => [
-  ...(someQuantile(latency, isAtMost) ? [latency.min > 0 ? withinSevenPercent : upperBoundOnly] : []),
+  ...(someQuantile(latency, isAtMost) ? [atMostNote(latency)] : []),
   ...(someQuantile(latency, isAbove) ? [lowerBoundOnly] : []),
 ]
 

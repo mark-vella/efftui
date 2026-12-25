@@ -227,11 +227,7 @@ export const detailsCopy = <Context extends PanelContext>(
 }
 
 /** The details line under the cursor of the details, which copy takes while they have the focus. */
-export const selectedLine = <Context extends PanelContext>(shownDetails: {
-  readonly context: Context
-  readonly value: PanelState
-  readonly detailsOf: DetailsOf<Context>
-}): Selected => ({
+export const selectedLine = <Context extends PanelContext>(shownDetails: DetailsArgs<Context>): Selected => ({
   copy: detailsCopy(shownDetails),
   location: Result.fail("details lines have no source location"),
 })

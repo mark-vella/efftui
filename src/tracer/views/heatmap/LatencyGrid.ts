@@ -103,15 +103,20 @@ const countNames = (spans: ReadonlyArray<EndedSpan>): ReadonlyArray<NameCount> =
 
 const namesByCount: (spans: ReadonlyArray<EndedSpan>) => ReadonlyArray<NameCount> = Function.memoize(countNames)
 
-/** `filter`, or all names once no span of `spans` has the name it picks. */
-export const shownFilter: {
+type FilterForSpans = {
   (filter: NameFilter): (spans: ReadonlyArray<EndedSpan>) => NameFilter
   (spans: ReadonlyArray<EndedSpan>, filter: NameFilter): NameFilter
-} = Function.dual(2, (spans: ReadonlyArray<EndedSpan>, filter: NameFilter): NameFilter =>
-  NameFilter.match(filter, {
-    AllNames: () => filter,
-    OneName: (oneName) => (Array.some(namesByCount(spans), (named) => named.name === oneName.name) ? filter : allNames),
-  }),
+}
+
+/** `filter`, or all names once no span of `spans` has the name it picks. */
+export const shownFilter: FilterForSpans = Function.dual(
+  2,
+  (spans: ReadonlyArray<EndedSpan>, filter: NameFilter): NameFilter =>
+    NameFilter.match(filter, {
+      AllNames: () => filter,
+      OneName: (oneName) =>
+        Array.some(namesByCount(spans), (named) => named.name === oneName.name) ? filter : allNames,
+    }),
 )
 
 const positionOf = (names: ReadonlyArray<NameCount>, filter: NameFilter): Option.Option<number> =>
@@ -146,16 +151,16 @@ const stepFilter = (spans: ReadonlyArray<EndedSpan>, filter: NameFilter, step: n
 }
 
 /** All names, then each name of `spans` from the most frequent, then all names again. A name no span has goes to all. */
-export const nextFilter: {
-  (filter: NameFilter): (spans: ReadonlyArray<EndedSpan>) => NameFilter
-  (spans: ReadonlyArray<EndedSpan>, filter: NameFilter): NameFilter
-} = Function.dual(2, (spans: ReadonlyArray<EndedSpan>, filter: NameFilter): NameFilter => stepFilter(spans, filter, 1))
+export const nextFilter: FilterForSpans = Function.dual(
+  2,
+  (spans: ReadonlyArray<EndedSpan>, filter: NameFilter): NameFilter => stepFilter(spans, filter, 1),
+)
 
 /** `nextFilter` in reverse. */
-export const previousFilter: {
-  (filter: NameFilter): (spans: ReadonlyArray<EndedSpan>) => NameFilter
-  (spans: ReadonlyArray<EndedSpan>, filter: NameFilter): NameFilter
-} = Function.dual(2, (spans: ReadonlyArray<EndedSpan>, filter: NameFilter): NameFilter => stepFilter(spans, filter, -1))
+export const previousFilter: FilterForSpans = Function.dual(
+  2,
+  (spans: ReadonlyArray<EndedSpan>, filter: NameFilter): NameFilter => stepFilter(spans, filter, -1),
+)
 
 export type GridSize = {
   readonly columns: number
