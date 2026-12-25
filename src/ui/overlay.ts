@@ -1,5 +1,11 @@
+import * as Effect from "effect/Effect"
+import type * as Atom from "effect/reactivity/Atom"
+import * as AtomRegistry from "effect/reactivity/AtomRegistry"
+import * as Mount from "effect/ui/Mount"
+
 import type * as OpenTui from "@effect/ui-opentui/OpenTui"
 import type { Theme } from "@efftui/theme/palette.ts"
+import type { InputRenderable } from "@opentui/core"
 
 import { displayText } from "./display-text.ts"
 import { frameTitle } from "./frame.ts"
@@ -14,7 +20,7 @@ const overlayFrame = (theme: Theme) =>
   }) as const
 
 /** A framed dialog in the middle of the screen, above everything but the status line. */
-export const dialog = <Msg>(
+export const dialog = <Msg, R = never>(
   shown: {
     readonly h: OpenTui.H<Msg>
     readonly theme: Theme
@@ -23,7 +29,7 @@ export const dialog = <Msg>(
     readonly height: number
     readonly gap: number
   },
-  ...content: ReadonlyArray<OpenTui.NoTextInput<Msg>>
+  ...content: ReadonlyArray<OpenTui.NoTextInput<Msg, R>>
 ) => {
   const { h, theme, title, width, height, gap } = shown
 
@@ -97,3 +103,32 @@ export const dialogInput = <Msg>(shown: {
     .placeholder(displayText(placeholder))
     .focused(true)
 }
+
+/**
+ * Keeps an input's text equal to the text in `atom`, inside the step that changes the atom. A dialog that closes and opens
+ * again within one terminal read is not drawn in between, so the next keys go to the input of the previous opening.
+ */
+export const followText = <A>({
+  name,
+  atom,
+  textOf,
+}: {
+  readonly name: string
+  readonly atom: Atom.Atom<A>
+  readonly textOf: (value: A) => string
+}) =>
+  Mount.make(name, {}, (input: InputRenderable) =>
+    AtomRegistry.AtomRegistry.use((registry) =>
+      Effect.callback<never>(() => {
+        const stop = registry.subscribe(atom, (value) => {
+          const text = textOf(value)
+
+          if (input.value !== text) {
+            input.value = text
+          }
+        })
+
+        return Effect.sync(stop)
+      }),
+    ),
+  )

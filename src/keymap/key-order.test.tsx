@@ -245,6 +245,20 @@ test("an address typed and dismissed with esc in one read is gone when the dialo
   expect(await AppSession.frameShowing(setup, "╭─ Attach Debug Session ")).toContain("│ ws://127.0.0.1:9229/… ")
 })
 
+test("an address typed in the read that closes and reopens the dialog is all that the dialog holds", async () => {
+  const setup = await AppSession.startSession(appLayerOn(0))
+
+  await AppSession.pressInOneRead(setup, `${ctrlX}da`)
+  await AppSession.frameShowing(setup, "╭─ Attach Debug Session ")
+  await AppSession.pressInOneRead(setup, `ws://typo${escape}${ctrlX}daws://good`)
+
+  expect(await AppSession.frameShowing(setup, "╭─ Attach Debug Session ")).toContain("│ ws://good ")
+
+  await AppSession.pressInOneRead(setup, "/later")
+
+  expect(setup.captureCharFrame()).toContain("│ ws://good/later ")
+})
+
 test("the leader, t, two moves and esc in one read leave the opening theme, and enter keeps the moved one", async () => {
   const setup = await startTokyoNight()
 
@@ -271,6 +285,19 @@ test("a filter, a move and enter in one read keep the second match", async () =>
   await AppSession.pressInOneRead(setup, "\r")
 
   expect(headerBackground(setup)).toEqual(backgroundOf("vscode-dark-plus"))
+})
+
+test("a filter typed in the read that closes and reopens the picker is all that the picker filters by", async () => {
+  const setup = await startTokyoNight()
+
+  await AppSession.pressInOneRead(setup, `${ctrlX}t`)
+  await AppSession.frameShowing(setup, "╭─ Themes ")
+  await AppSession.pressInOneRead(setup, `dark${escape}${ctrlX}tnord`)
+
+  const frame = await AppSession.frameShowing(setup, "╭─ Themes ")
+
+  expect(frame).toContain("│ nord ")
+  expect(frame).toContain("│ ▸ Nord ")
 })
 
 test("esc and the letter after it in one read close the help and then move the pane below", async () => {
