@@ -153,9 +153,9 @@ export const frameShowing: AwaitFrame = Function.dual(
 )
 
 type SessionOptions = {
-  readonly width?: number
-  readonly height?: number
-  readonly scope?: Scope.Closeable
+  readonly width?: number | undefined
+  readonly height?: number | undefined
+  readonly scope?: Scope.Closeable | undefined
 }
 
 type MountedSession = {
@@ -269,7 +269,7 @@ export const inOrder: {
 export const stepWhile = <A>(loop: {
   readonly more: () => boolean | Promise<boolean>
   readonly step: () => Promise<A>
-  readonly maxSteps?: number
+  readonly maxSteps?: number | undefined
 }) =>
   Effect.gen(function* () {
     const { more, step, maxSteps = Infinity } = loop

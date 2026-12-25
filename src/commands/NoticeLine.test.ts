@@ -69,10 +69,10 @@ const themeSaving = (save: ThemeState["Service"]["save"]) =>
   Layer.succeed(ThemeState, ThemeState.of({ initial: "tokyo-night", save }))
 
 type Services = {
-  readonly terminal?: Layer.Layer<Terminal>
-  readonly editor?: Layer.Layer<Editor>
-  readonly session?: Layer.Layer<SessionWrites>
-  readonly theme?: Layer.Layer<ThemeState>
+  readonly terminal?: Layer.Layer<Terminal> | undefined
+  readonly editor?: Layer.Layer<Editor> | undefined
+  readonly session?: Layer.Layer<SessionWrites> | undefined
+  readonly theme?: Layer.Layer<ThemeState> | undefined
 }
 
 const it = testEffect(

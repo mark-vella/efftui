@@ -35,11 +35,11 @@ export const layerConditions = {
 } satisfies Record<
   Keybind.LayerName,
   {
-    readonly mode?: State.Mode
-    readonly focus?: State.Pane
-    readonly surface?: SurfaceId
-    readonly view?: ViewId
-    readonly switchesViews?: boolean
+    readonly mode?: State.Mode | undefined
+    readonly focus?: State.Pane | undefined
+    readonly surface?: SurfaceId | undefined
+    readonly view?: ViewId | undefined
+    readonly switchesViews?: boolean | undefined
   }
 >
 

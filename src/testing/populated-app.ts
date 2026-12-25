@@ -122,7 +122,7 @@ export const serving = (names: ReadonlyArray<string>) =>
     }),
   )
 
-type Population = { readonly defect?: boolean; readonly base?: AppLayer }
+type Population = { readonly defect?: boolean | undefined; readonly base?: AppLayer | undefined }
 
 export const populatedApp: {
   (population?: Population): (text: string) => AppLayer
