@@ -80,6 +80,7 @@ export const tuiProgram = <E>(layerFor: LayerFor<E>) =>
         Effect.raceFirst(
           Option.match(remote, { onNone: () => Effect.never, onSome: (session) => session.incompatible }),
         ),
+        // Before the scope closes: that waits for a debugger command that cannot be interrupted, such as an attach.
         Effect.ensuring(restoreTerminal(renderer)),
       )
     }),
