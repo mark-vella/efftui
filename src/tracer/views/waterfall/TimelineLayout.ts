@@ -227,25 +227,36 @@ export const layOutAhead = (tree: SpanTree.SpanTree): void => {
  * running span ends at `now`, and every span lasts at least a nanosecond.
  * None while the scope holds no timed span.
  */
-export const traceBounds = (tree: SpanTree.SpanTree, scope: TraceScope, now: bigint): Option.Option<TimeWindow> => {
+export const traceBounds: {
+  (scope: TraceScope, now: bigint): (tree: SpanTree.SpanTree) => Option.Option<TimeWindow>
+  (tree: SpanTree.SpanTree, scope: TraceScope, now: bigint): Option.Option<TimeWindow>
+} = Function.dual(3, (tree: SpanTree.SpanTree, scope: TraceScope, now: bigint): Option.Option<TimeWindow> => {
   const { covered, isRunning } = spansOf(tree)(scope)
 
-  return Option.flatMap(covered, ({ start, end }) => ViewWindow.make(start, isRunning ? BigInt.max(end, now) : end))
-}
+  return Option.flatMap(covered, ({ start, end }) =>
+    ViewWindow.make({ start, end: isRunning ? BigInt.max(end, now) : end }),
+  )
+})
 
 /** True while a span in scope is still running, so its bar and the bounds grow with `now`. */
-export const isRunning = (tree: SpanTree.SpanTree, scope: TraceScope): boolean => spansOf(tree)(scope).isRunning
+export const isRunning: {
+  (scope: TraceScope): (tree: SpanTree.SpanTree) => boolean
+  (tree: SpanTree.SpanTree, scope: TraceScope): boolean
+} = Function.dual(2, (tree: SpanTree.SpanTree, scope: TraceScope): boolean => spansOf(tree)(scope).isRunning)
 
 /**
  * The visible spans of the scope, oldest trace and oldest child first, as the
  * extension's waterfall reads; the same tree, scope and expansion return the
  * same array.
  */
-export const rowOrder = (
-  tree: SpanTree.SpanTree,
-  scope: TraceScope,
-  expanded: HashSet.HashSet<string>,
-): ReadonlyArray<RowEntry> => orderOf(tree)(scope)(expanded)
+export const rowOrder: {
+  (scope: TraceScope, expanded: HashSet.HashSet<string>): (tree: SpanTree.SpanTree) => ReadonlyArray<RowEntry>
+  (tree: SpanTree.SpanTree, scope: TraceScope, expanded: HashSet.HashSet<string>): ReadonlyArray<RowEntry>
+} = Function.dual(
+  3,
+  (tree: SpanTree.SpanTree, scope: TraceScope, expanded: HashSet.HashSet<string>): ReadonlyArray<RowEntry> =>
+    orderOf(tree)(scope)(expanded),
+)
 
 const rangeOf = ({ extent }: SpanFacts, bounds: TimeWindow, now: bigint): TimeRange =>
   Option.getOrElse(rangeAt(extent, now), () => bounds)
@@ -286,7 +297,10 @@ const barOf = (range: TimeRange, window: TimeWindow, width: Cells): Option.Optio
   Option.map(eighthsOf(range, window, width), ({ start, end }) => ({ start: offsetOf(start), end: offsetOf(end) }))
 
 /** The rows of `range` in row order, each with its bar measured in the view's window. */
-export const rows = (view: TimelineView, range: RowRange): ReadonlyArray<TimelineRow> =>
+export const rows: {
+  (range: RowRange): (view: TimelineView) => ReadonlyArray<TimelineRow>
+  (view: TimelineView, range: RowRange): ReadonlyArray<TimelineRow>
+} = Function.dual(2, (view: TimelineView, range: RowRange): ReadonlyArray<TimelineRow> =>
   Array.map(
     rowOrder(view.tree, view.scope, view.expanded).slice(range.start, range.start + range.count),
     ({ node, depth, isExpanded }) => {
@@ -304,4 +318,5 @@ export const rows = (view: TimelineView, range: RowRange): ReadonlyArray<Timelin
         bar: barOf(rangeOf(facts, view.bounds, view.now), view.window, view.width),
       }
     },
-  )
+  ),
+)

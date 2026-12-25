@@ -1,5 +1,6 @@
 import * as BigInt from "effect/BigInt"
 import * as Brand from "effect/Brand"
+import * as Function from "effect/Function"
 import type * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
@@ -39,7 +40,7 @@ export const minWindowNanos = 1000n
 const factorPrecision = 1_000_000
 
 /** None unless `end` is after `start`. */
-export const make = (start: bigint, end: bigint): Option.Option<TimeWindow> => TimeWindow.option({ start, end })
+export const make = (range: TimeRange): Option.Option<TimeWindow> => TimeWindow.option(range)
 
 export const length = (range: TimeRange): bigint => range.end - range.start
 
@@ -60,22 +61,44 @@ const place = (start: bigint, nanos: bigint, bounds: TimeWindow): TimeWindow => 
  * length is longer than the bounds or shorter than `minWindowNanos` (or the
  * bounds, when they are shorter still).
  */
-export const clamp = (range: TimeRange, bounds: TimeWindow): TimeWindow =>
-  place(range.start, fitLength(length(range), bounds), bounds)
+export const clamp: {
+  (bounds: TimeWindow): (range: TimeRange) => TimeWindow
+  (range: TimeRange, bounds: TimeWindow): TimeWindow
+} = Function.dual(2, (range: TimeRange, bounds: TimeWindow): TimeWindow =>
+  place(range.start, fitLength(length(range), bounds), bounds),
+)
 
 /**
  * Scales the window length by `factor` while the `focus` time, clamped into
  * the window, keeps its position on screen. Zooming out stops at the bounds,
  * which is fit-to-trace.
  */
-export const zoom = (window: TimeWindow, bounds: TimeWindow, factor: ZoomFactor, focus: bigint): TimeWindow => {
+export const zoom = ({
+  window,
+  bounds,
+  factor,
+  focus,
+}: {
+  readonly window: TimeWindow
+  readonly bounds: TimeWindow
+  readonly factor: ZoomFactor
+  readonly focus: bigint
+}): TimeWindow => {
   const anchor = BigInt.clamp(focus, { minimum: window.start, maximum: window.end })
   const zoomed = fitLength(scale(length(window), factor), bounds)
 
   return place(anchor - ((anchor - window.start) * zoomed) / length(window), zoomed, bounds)
 }
 
-export const pan = (window: TimeWindow, bounds: TimeWindow, fraction: PanFraction): TimeWindow => {
+export const pan = ({
+  window,
+  bounds,
+  fraction,
+}: {
+  readonly window: TimeWindow
+  readonly bounds: TimeWindow
+  readonly fraction: PanFraction
+}): TimeWindow => {
   const shift = scale(length(window), fraction)
 
   return clamp({ start: window.start + shift, end: window.end + shift }, bounds)

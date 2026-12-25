@@ -62,12 +62,12 @@ describe("DurationBuckets", () => {
     const histogram = histogramFrom([1_000_000, 2_000_000, 2_000_000, 9_000_000])
 
     expect([
-      quantile(histogram, 0.25, 9_000_000),
-      Option.map(quantile(histogram, 0.5, 9_000_000), (estimate) => ({
+      quantile({ histogram, fraction: 0.25, max: 9_000_000 }),
+      Option.map(quantile({ histogram, fraction: 0.5, max: 9_000_000 }), (estimate) => ({
         ...estimate,
         nanos: Math.round(estimate.nanos),
       })),
-      quantile(histogram, 0.95, 9_000_000),
+      quantile({ histogram, fraction: 0.95, max: 9_000_000 }),
     ]).toEqual([
       Option.some(QuantileEstimate.AtMost({ nanos: 1_000_000 })),
       Option.some(QuantileEstimate.AtMost({ nanos: 2_113_489 })),
@@ -79,8 +79,11 @@ describe("DurationBuckets", () => {
     const durations = Array.makeBy(99, (index) => (index + 1) * 1_000_000)
 
     expect([
-      quantile(histogramFrom(durations), 0.99, 99_000_000),
-      Option.map(quantile(histogramFrom([...durations, 100_000_000]), 0.99, 100_000_000), kindOf),
+      quantile({ histogram: histogramFrom(durations), fraction: 0.99, max: 99_000_000 }),
+      Option.map(
+        quantile({ histogram: histogramFrom([...durations, 100_000_000]), fraction: 0.99, max: 100_000_000 }),
+        kindOf,
+      ),
     ]).toEqual([Option.some(QuantileEstimate.Longest({ nanos: 99_000_000 })), Option.some("AtMost")])
   })
 
@@ -91,7 +94,7 @@ describe("DurationBuckets", () => {
 
     const checked = Array.map([0.5, 0.9, 0.95, 0.99], (q) => {
       const truth = Array.getUnsafe(durations, Math.ceil(q * durations.length) - 1)
-      const bound = Option.getOrThrow(quantile(histogram, q, longest))
+      const bound = Option.getOrThrow(quantile({ histogram, fraction: q, max: longest }))
 
       return { q, tag: kindOf(bound), holds: bound.nanos >= truth && bound.nanos / boundRatio < truth }
     })
@@ -107,7 +110,7 @@ describe("DurationBuckets", () => {
 
   test("a quantile in the open last bucket says only that it lies above the bucket's lower bound", () => {
     expect(
-      Option.map(quantile(histogramFrom([2e12, 3e12, 4e12]), 0.5, 4e12), (estimate) => ({
+      Option.map(quantile({ histogram: histogramFrom([2e12, 3e12, 4e12]), fraction: 0.5, max: 4e12 }), (estimate) => ({
         tag: kindOf(estimate),
         seconds: Math.round(estimate.nanos / 1e9),
       })),
@@ -115,6 +118,6 @@ describe("DurationBuckets", () => {
   })
 
   test("an empty histogram has no quantile", () => {
-    expect(quantile(ReducerSum.initialValue, 0.5, 0)).toEqual(Option.none())
+    expect(quantile({ histogram: ReducerSum.initialValue, fraction: 0.5, max: 0 })).toEqual(Option.none())
   })
 })

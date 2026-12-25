@@ -54,11 +54,15 @@ export const filterOf = (context: HeatmapContext) => LatencyGrid.shownFilter(spa
 export const gridOf = (context: HeatmapContext) =>
   gridFor(spansOf(context))(chartAreaOf(context.body))(filterOf(context))
 
-export const cursorCell = (grid: Grid, cursor: Cursor): Cell =>
+export const cursorCell: {
+  (cursor: Cursor): (grid: Grid) => Cell
+  (grid: Grid, cursor: Cursor): Cell
+} = Function.dual(2, (grid: Grid, cursor: Cursor): Cell =>
   Cursor.match(cursor, {
     OnBusiest: () => grid.busiest,
     OnPoint: (point) => LatencyGrid.cellOfPoint(grid, point),
-  })
+  }),
+)
 
 const moveBy =
   (columns: number, bands: number) =>

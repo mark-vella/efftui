@@ -1,5 +1,6 @@
 import * as Data from "effect/Data"
 import type * as DateTime from "effect/DateTime"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
@@ -40,8 +41,12 @@ export type MetricsFrame = typeof MetricsFrame.Type
 
 const Frame = Data.taggedEnum<MetricsFrame>()
 
-export const emptyFrame = (clientId: Option.Option<ClientId>, selectionGeneration: SelectionGeneration) =>
-  Frame.Empty({ clientId, selectionGeneration })
+export const emptyFrame: {
+  (selectionGeneration: SelectionGeneration): (clientId: Option.Option<ClientId>) => MetricsFrame
+  (clientId: Option.Option<ClientId>, selectionGeneration: SelectionGeneration): MetricsFrame
+} = Function.dual(2, (clientId: Option.Option<ClientId>, selectionGeneration: SelectionGeneration): MetricsFrame =>
+  Frame.Empty({ clientId, selectionGeneration }),
+)
 
 export const frameClient = MetricsFrame.match({
   Empty: ({ clientId }) => clientId,
@@ -63,12 +68,16 @@ export const framePolledAt = MetricsFrame.match({
   Observed: ({ polledAt }) => Option.some(polledAt),
 })
 
-export const observedFrame = (frame: MetricsFrame, { clientId, sampleId, polledAt, snapshot }: ObservedSnapshot) =>
+export const observedFrame: {
+  (observed: ObservedSnapshot): (frame: MetricsFrame) => MetricsFrame
+  (frame: MetricsFrame, observed: ObservedSnapshot): MetricsFrame
+} = Function.dual(2, (frame: MetricsFrame, observed: ObservedSnapshot): MetricsFrame =>
   Frame.Observed({
-    clientId,
+    clientId: observed.clientId,
     selectionGeneration: frame.selectionGeneration,
-    sampleId,
-    polledAt,
-    views: toMetricViews(snapshot),
-    history: recordSnapshot(frameHistory(frame), snapshot, polledAt),
-  })
+    sampleId: observed.sampleId,
+    polledAt: observed.polledAt,
+    views: toMetricViews(observed.snapshot),
+    history: recordSnapshot(frameHistory(frame), observed.snapshot, observed.polledAt),
+  }),
+)

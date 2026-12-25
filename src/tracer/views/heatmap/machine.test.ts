@@ -33,7 +33,7 @@ const spans = [
 ]
 
 const ingestAll = SpanStore.use((store) =>
-  Effect.forEach(spans, (message) => store.ingest(reported(message)), { discard: true }),
+  Effect.forEach(spans, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
 )
 
 const footerOf = (actor: HeatmapActor) => heatmapPane(actor.getSnapshot().context).footer
@@ -78,7 +78,9 @@ const showHeatmap = Effect.gen(function* () {
 })
 
 const ingest = (telemetry: ReadonlyArray<SpanTree.Telemetry>) =>
-  SpanStore.use((store) => Effect.forEach(telemetry, (message) => store.ingest(reported(message)), { discard: true }))
+  SpanStore.use((store) =>
+    Effect.forEach(telemetry, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
+  )
 
 const rootsReach = (actor: HeatmapActor, count: number) =>
   waitFor(actor, ({ context }) => context.tree.roots.length === count, { timeout: "3 seconds" })
@@ -186,7 +188,7 @@ for (const { where, layer } of spanStores) {
 
             yield* SpanStore.use((store) => store.reset)
             yield* SpanStore.use((store) =>
-              Effect.forEach(later, (message) => store.ingest(reported(message)), { discard: true }),
+              Effect.forEach(later, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
             )
             yield* waitFor(
               actor,
@@ -251,7 +253,7 @@ for (const { where, layer } of spanStores) {
           )
 
           yield* SpanStore.use((store) =>
-            Effect.forEach(newer, (message) => store.ingest(reported(message)), { discard: true }),
+            Effect.forEach(newer, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
           )
           yield* waitFor(
             actor,
@@ -312,7 +314,7 @@ for (const { where, layer } of spanStores) {
           const actor = yield* createEffectActor(heatmapMachine)
 
           yield* send(actor, { type: "VIEWPORT.RESIZED", columns: 14, rows: 10 })
-          yield* Effect.sleep("300 millis")
+          yield* showHeatmap
 
           const hidden = heatmapPane(actor.getSnapshot().context).chart.length
 

@@ -93,9 +93,9 @@ const seriesOf = (id: string) => Record.get(history, viewOf(id).key)
 
 const lastPollAt = (recorded: MetricHistory) =>
   Array.reduce(Record.values(recorded), Option.none<DateTime.Utc>(), (latest, series) =>
-    Option.orElse(
-      Option.map(Array.last(samplesOf(series)), (sample) => sample.at),
-      () => latest,
+    Array.last(samplesOf(series)).pipe(
+      Option.map((sample) => sample.at),
+      Option.orElse(() => latest),
     ),
   )
 
@@ -341,13 +341,15 @@ describe("Distribution", () => {
   })
 
   test("a window centres on its anchor, scrolls by an offset, and stays within the lines", () => {
+    const window = { anchor: 8, size: 4, total: 11 }
+
     expect([
-      scrolledStart(8, 0, 4, 11),
-      scrolledStart(8, 2, 4, 11),
-      scrolledStart(8, -20, 4, 11),
-      clampedOffset(8, 5, 4, 11),
-      clampedOffset(8, -20, 4, 11),
-      scrolledStart(0, 0, 4, 3),
+      scrolledStart({ ...window, offset: 0 }),
+      scrolledStart({ ...window, offset: 2 }),
+      scrolledStart({ ...window, offset: -20 }),
+      clampedOffset({ ...window, offset: 5 }),
+      clampedOffset({ ...window, offset: -20 }),
+      scrolledStart({ anchor: 0, size: 4, total: 3, offset: 0 }),
     ]).toEqual([7, 7, 0, 0, -7, 0])
   })
 })

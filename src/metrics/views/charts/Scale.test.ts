@@ -44,9 +44,11 @@ describe("roundAxis", () => {
 
 describe("stepOf", () => {
   test("places a value within a range as wide as two finite numbers allow", () => {
-    expect(Array.map([-1.7e308, 0, 1.7e308], (value) => stepOf({ low: -1.7e308, high: 1.7e308 }, value, 4))).toEqual([
-      0, 2, 4,
-    ])
+    expect(
+      Array.map([-1.7e308, 0, 1.7e308], (value) =>
+        stepOf({ range: { low: -1.7e308, high: 1.7e308 }, value, steps: 4 }),
+      ),
+    ).toEqual([0, 2, 4])
   })
 })
 

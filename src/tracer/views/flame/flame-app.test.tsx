@@ -31,7 +31,7 @@ import {
 import { RGBA } from "@opentui/core"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
+Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
 
 const childOf = (parentId: string) => someParent(spanJson({ spanId: parentId, name: "request" }))
 
@@ -65,7 +65,9 @@ const tracing = (
   app: AppLayer = appLayerOn(0, terminalRecordingLayer(copies)),
 ): AppLayer =>
   Layer.effectDiscard(
-    SpanStore.use((store) => Effect.forEach(ingested, (message) => store.ingest(reported(message)), { discard: true })),
+    SpanStore.use((store) =>
+      Effect.forEach(ingested, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
+    ),
   ).pipe(Layer.provideMerge(app))
 
 const thirdRequest = [
@@ -82,8 +84,11 @@ const tracingThen = (arrives: Deferred.Deferred<void>, later: ReadonlyArray<Span
   Layer.effectDiscard(
     SpanStore.use((store) =>
       Effect.forkScoped(
-        Deferred.await(arrives).pipe(
-          Effect.andThen(Effect.forEach(later, (message) => store.ingest(reported(message)), { discard: true })),
+        arrives.pipe(
+          Deferred.await,
+          Effect.andThen(
+            Effect.forEach(later, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
+          ),
         ),
       ),
     ),
@@ -92,12 +97,9 @@ const tracingThen = (arrives: Deferred.Deferred<void>, later: ReadonlyArray<Span
 const graph = (setup: TestRendererSetup) => Array.filter(framedRows(setup, title(setup)), (row) => row !== "")
 
 const title = (setup: TestRendererSetup) =>
-  Option.getOrElse(
-    Option.map(
-      Array.findFirst(setup.captureCharFrame().split("\n"), (row) => row.startsWith("┌─ Flame · ")),
-      (row) => row.slice(3).replace(/ ─+┐$/, ""),
-    ),
-    () => "Flame",
+  Array.findFirst(setup.captureCharFrame().split("\n"), (row) => row.startsWith("┌─ Flame · ")).pipe(
+    Option.map((row) => row.slice(3).replace(/ ─+┐$/, "")),
+    Option.getOrElse(() => "Flame"),
   )
 
 const details = (setup: TestRendererSetup) => framedRows(setup, "Selected path · aggregate")

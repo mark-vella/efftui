@@ -21,7 +21,7 @@ import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
 import { RGBA } from "@opentui/core"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
+Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
 
 const ms = (millis: number) => `${millis * 1_000_000}`
 
@@ -45,7 +45,9 @@ const tracing = (
   traced: ReadonlyArray<SpanTree.Telemetry>,
 ): AppLayer =>
   Layer.effectDiscard(
-    SpanStore.use((store) => Effect.forEach(traced, (message) => store.ingest(reported(message)), { discard: true })),
+    SpanStore.use((store) =>
+      Effect.forEach(traced, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
+    ),
   ).pipe(
     Layer.provideMerge(
       appLayerWith(appConfigTestLayer({ theme, server: { port: 0 } }), terminalRecordingLayer(copies)),
@@ -243,9 +245,11 @@ describe("the Tracer's Heatmap view", () => {
     const arriving = Layer.effectDiscard(
       SpanStore.use((store) =>
         Effect.forkScoped(
-          Deferred.await(later).pipe(
+          later.pipe(
+            Deferred.await,
             Effect.andThen(
               Effect.forEach(endingAt("beta", 2, 100, 1), (message) => store.ingest(reported(message)), {
+                concurrency: 1,
                 discard: true,
               }),
             ),
@@ -365,7 +369,7 @@ describe("the Tracer's Heatmap view", () => {
     const setup = await startSession(
       Layer.effectDiscard(
         SpanStore.use((store) =>
-          Effect.forEach(spans, (message) => store.ingest(reported(message)), { discard: true }),
+          Effect.forEach(spans, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
         ),
       ).pipe(
         Layer.provideMerge(

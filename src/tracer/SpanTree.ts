@@ -86,8 +86,7 @@ const parentReference = Schema.toType(DevToolsSchema.ParentSpan).pipe(
   }),
 )
 
-const linkedSpan = Schema.Struct({
-  _tag: Schema.tag("Span"),
+const linkedSpan = Schema.TaggedStruct("Span", {
   spanId: Schema.String,
   traceId: Schema.String,
   name: Schema.String,
@@ -100,12 +99,12 @@ const linkedSpan = Schema.Struct({
 export const SpanNodeSchema = Schema.Struct({
   spanId: Schema.String,
   source: Schema.Union([
-    Schema.Struct({ _tag: Schema.tag("Reported"), span: linkedSpan }),
-    Schema.Struct({ _tag: Schema.tag("Placeholder"), parent: Schema.Union([linkedSpan, DevToolsSchema.ExternalSpan]) }),
+    Schema.TaggedStruct("Reported", { span: linkedSpan }),
+    Schema.TaggedStruct("Placeholder", { parent: Schema.Union([linkedSpan, DevToolsSchema.ExternalSpan]) }),
   ]),
   reporter: Schema.Union([
-    Schema.Struct({ _tag: Schema.tag("Connected"), client: ClientId }),
-    Schema.Struct({ _tag: Schema.tag("Departed"), client: ClientId, at: Schema.BigInt }),
+    Schema.TaggedStruct("Connected", { client: ClientId }),
+    Schema.TaggedStruct("Departed", { client: ClientId, at: Schema.BigInt }),
   ]),
   children: Schema.Array(Schema.String),
   events: Schema.Array(DevToolsSchema.SpanEvent),
@@ -127,9 +126,11 @@ export const restoreParents = (tree: SpanTree): SpanTree => {
   let visiting = HashSet.empty<string>()
 
   const reparent = (span: DevToolsSchema.Span): DevToolsSchema.Span => {
-    const parent = Option.map(span.parent, (parentSpan) =>
-      Option.match(HashMap.get(tree.nodes, parentSpan.spanId), { onNone: () => parentSpan, onSome: snapshot }),
-    )
+    const parent = Option.map(span.parent, (parentSpan) => {
+      const maybeNode = HashMap.get(tree.nodes, parentSpan.spanId)
+
+      return Option.match(maybeNode, { onNone: () => parentSpan, onSome: snapshot })
+    })
 
     return Option.getOrUndefined(parent) === Option.getOrUndefined(span.parent) ? span : { ...span, parent }
   }
@@ -242,11 +243,17 @@ const putNode = (tree: SpanTree, node: SpanNode): SpanTree => ({
   nodes: HashMap.set(tree.nodes, node.spanId, node),
 })
 
-const withoutSubtree = (nodes: HashMap.HashMap<string, SpanNode>, spanId: string): HashMap.HashMap<string, SpanNode> =>
-  Option.match(HashMap.get(nodes, spanId), {
+const withoutSubtree = (
+  nodes: HashMap.HashMap<string, SpanNode>,
+  spanId: string,
+): HashMap.HashMap<string, SpanNode> => {
+  const maybeNode = HashMap.get(nodes, spanId)
+
+  return Option.match(maybeNode, {
     onNone: () => nodes,
     onSome: (node) => Array.reduce(node.children, HashMap.remove(nodes, spanId), withoutSubtree),
   })
+}
 
 const prependRoot = (tree: SpanTree, spanId: string): SpanTree => {
   const [retained, evicted] = Array.splitAt(Array.prepend(tree.roots, spanId), maxRetainedRoots)
@@ -259,8 +266,10 @@ const prependRoot = (tree: SpanTree, spanId: string): SpanTree => {
   }
 }
 
-const addChild = (tree: SpanTree, parentId: string, childId: string): SpanTree =>
-  Option.match(HashMap.get(tree.nodes, parentId), {
+const addChild = (tree: SpanTree, parentId: string, childId: string): SpanTree => {
+  const maybeParent = HashMap.get(tree.nodes, parentId)
+
+  return Option.match(maybeParent, {
     onNone: () => tree,
     onSome: (parent) => {
       const [retained, evicted] = Array.splitAt(Array.prepend(parent.children, childId), maxRetainedChildren)
@@ -273,24 +282,30 @@ const addChild = (tree: SpanTree, parentId: string, childId: string): SpanTree =
       }
     },
   })
+}
 
-const renewAncestors = (tree: SpanTree, spanId: string, visited = HashSet.make(spanId)): SpanTree =>
-  Option.match(
-    Option.flatMap(find(tree, spanId), (node) => parentIdOf(node.source)),
-    {
-      onNone: () => tree,
-      onSome: (parentId) =>
-        Option.match(HashSet.has(visited, parentId) ? Option.none() : find(tree, parentId), {
-          onNone: () => tree,
-          onSome: (parent) =>
-            renewAncestors(
-              putNode(tree, { ...parent, changesBelow: parent.changesBelow + 1 }),
-              parentId,
-              HashSet.add(visited, parentId),
-            ),
-        }),
-    },
+const parentNodeOf = (tree: SpanTree, spanId: string): Option.Option<SpanNode> => {
+  const maybeNode = HashMap.get(tree.nodes, spanId)
+  const maybeParentId = Option.flatMap(maybeNode, parentId)
+
+  return Option.flatMap(maybeParentId, (id) => HashMap.get(tree.nodes, id))
+}
+
+const renewAncestors = (tree: SpanTree, spanId: string, visited = HashSet.make(spanId)): SpanTree => {
+  const maybeParent = parentNodeOf(tree, spanId)
+
+  if (Option.isNone(maybeParent) || HashSet.has(visited, maybeParent.value.spanId)) {
+    return tree
+  }
+
+  const parent = maybeParent.value
+
+  return renewAncestors(
+    putNode(tree, { ...parent, changesBelow: parent.changesBelow + 1 }),
+    parent.spanId,
+    HashSet.add(visited, parent.spanId),
   )
+}
 
 const detach = (tree: SpanTree, spanId: string, parentId: Option.Option<string>): SpanTree =>
   Option.match(parentId, {
@@ -322,8 +337,9 @@ const attach = (
 
 const record = (tree: SpanTree, source: SpanSource, reporter: Reporter): SpanTree => {
   const spanId = snapshotOf(source).spanId
+  const maybeNode = HashMap.get(tree.nodes, spanId)
 
-  return Option.match(HashMap.get(tree.nodes, spanId), {
+  return Option.match(maybeNode, {
     onNone: () =>
       attach(
         putNode(tree, { spanId, source, reporter, children: [], events: [], changesBelow: 0 }),
@@ -351,8 +367,10 @@ const record = (tree: SpanTree, source: SpanSource, reporter: Reporter): SpanTre
   })
 }
 
-const recordEvent = (tree: SpanTree, event: DevToolsSchema.SpanEvent): SpanTree =>
-  Option.match(HashMap.get(tree.nodes, event.spanId), {
+const recordEvent = (tree: SpanTree, event: DevToolsSchema.SpanEvent): SpanTree => {
+  const maybeNode = HashMap.get(tree.nodes, event.spanId)
+
+  return Option.match(maybeNode, {
     onNone: () => tree,
     onSome: (node) => {
       const events = Array.append(node.events, event)
@@ -364,12 +382,16 @@ const recordEvent = (tree: SpanTree, event: DevToolsSchema.SpanEvent): SpanTree 
       }
     },
   })
+}
 
-const reporterOf = (tree: SpanTree, client: ClientId): Reporter =>
-  Option.match(HashMap.get(tree.departures, client), {
+const reporterOf = (tree: SpanTree, client: ClientId): Reporter => {
+  const maybeDeparture = HashMap.get(tree.departures, client)
+
+  return Option.match(maybeDeparture, {
     onNone: () => Reporter.Connected({ client }),
     onSome: (at) => Reporter.Departed({ client, at }),
   })
+}
 
 const ingestInto = (message: Telemetry, client: ClientId) =>
   Match.valueTags(message, {
@@ -377,11 +399,14 @@ const ingestInto = (message: Telemetry, client: ClientId) =>
     SpanEvent: (event) => (tree: SpanTree) => recordEvent(tree, event),
   })
 
-export const ingest = (tree: SpanTree, message: Telemetry, client: ClientId): SpanTree => {
+export const ingest: {
+  (message: Telemetry, client: ClientId): (tree: SpanTree) => SpanTree
+  (tree: SpanTree, message: Telemetry, client: ClientId): SpanTree
+} = Function.dual(3, (tree: SpanTree, message: Telemetry, client: ClientId): SpanTree => {
   const next = ingestInto(message, client)(tree)
 
   return next === tree ? tree : renewAncestors(next, message.spanId)
-}
+})
 
 const reportedRunningBy = (client: ClientId) => (node: SpanNode) =>
   Reporter.$match(node.reporter, {
@@ -389,20 +414,36 @@ const reportedRunningBy = (client: ClientId) => (node: SpanNode) =>
     Departed: () => false,
   })
 
-export const departed = (tree: SpanTree, client: ClientId, at: bigint): SpanTree =>
-  HashMap.has(tree.departures, client)
-    ? tree
-    : Array.reduce(
-        Array.filter(Array.fromIterable(HashMap.values(tree.nodes)), reportedRunningBy(client)),
-        { ...tree, departures: HashMap.set(tree.departures, client, at) },
-        (current, node) =>
-          renewAncestors(putNode(current, { ...node, reporter: Reporter.Departed({ client, at }) }), node.spanId),
-      )
+export const departed: {
+  (client: ClientId, at: bigint): (tree: SpanTree) => SpanTree
+  (tree: SpanTree, client: ClientId, at: bigint): SpanTree
+} = Function.dual(3, (tree: SpanTree, client: ClientId, at: bigint): SpanTree => {
+  if (HashMap.has(tree.departures, client)) {
+    return tree
+  }
 
-export const find = (tree: SpanTree, spanId: string): Option.Option<SpanNode> => HashMap.get(tree.nodes, spanId)
+  const allNodes = HashMap.toValues(tree.nodes)
+  const stillRunning = Array.filter(allNodes, reportedRunningBy(client))
+  const departing: SpanTree = { ...tree, departures: HashMap.set(tree.departures, client, at) }
 
-export const nodes = (tree: SpanTree, spanIds: ReadonlyArray<string>): ReadonlyArray<SpanNode> =>
-  Array.getSomes(Array.map(spanIds, (spanId) => find(tree, spanId)))
+  return Array.reduce(stillRunning, departing, (current, node) => {
+    const orphaned = { ...node, reporter: Reporter.Departed({ client, at }) }
+
+    return renewAncestors(putNode(current, orphaned), node.spanId)
+  })
+})
+
+export const find: {
+  (spanId: string): (tree: SpanTree) => Option.Option<SpanNode>
+  (tree: SpanTree, spanId: string): Option.Option<SpanNode>
+} = Function.dual(2, (tree: SpanTree, spanId: string): Option.Option<SpanNode> => HashMap.get(tree.nodes, spanId))
+
+export const nodes: {
+  (spanIds: ReadonlyArray<string>): (tree: SpanTree) => ReadonlyArray<SpanNode>
+  (tree: SpanTree, spanIds: ReadonlyArray<string>): ReadonlyArray<SpanNode>
+} = Function.dual(2, (tree: SpanTree, spanIds: ReadonlyArray<string>): ReadonlyArray<SpanNode> =>
+  Array.getSomes(Array.map(spanIds, (spanId) => find(tree, spanId))),
+)
 
 const labelOfSnapshot = Match.typeTags<DevToolsSchema.ParentSpan, string>()({
   Span: (span) => span.name,
@@ -470,13 +511,17 @@ export const revealedLocation = (node: SpanNode): Result.Result<SourceLocation, 
     () => `${label(node)} has no usable source location in its reported attributes`,
   )
 
-export const eventOffset = (node: SpanNode, event: DevToolsSchema.SpanEvent): Option.Option<Duration.Duration> =>
+export const eventOffset: {
+  (event: DevToolsSchema.SpanEvent): (node: SpanNode) => Option.Option<Duration.Duration>
+  (node: SpanNode, event: DevToolsSchema.SpanEvent): Option.Option<Duration.Duration>
+} = Function.dual(2, (node: SpanNode, event: DevToolsSchema.SpanEvent): Option.Option<Duration.Duration> =>
   SpanStatus.$match(status(node), {
     External: () => Option.none(),
     Running: ({ startTime }) => Option.some(Duration.nanos(event.startTime - startTime)),
     LastSeen: ({ startTime }) => Option.some(Duration.nanos(event.startTime - startTime)),
     Ended: ({ startTime }) => Option.some(Duration.nanos(event.startTime - startTime)),
-  })
+  }),
+)
 
 const visibleFrom = (
   tree: SpanTree,
@@ -484,8 +529,10 @@ const visibleFrom = (
   spanIds: ReadonlyArray<string>,
   depth: number,
 ): ReadonlyArray<VisibleSpan> =>
-  Array.flatMap(spanIds, (spanId) =>
-    Option.match(find(tree, spanId), {
+  Array.flatMap(spanIds, (spanId) => {
+    const maybeNode = HashMap.get(tree.nodes, spanId)
+
+    return Option.match(maybeNode, {
       onNone: () => [],
       onSome: (node) => {
         const isExpanded = HashSet.has(expanded, spanId)
@@ -493,19 +540,26 @@ const visibleFrom = (
 
         return isExpanded ? [row, ...visibleFrom(tree, expanded, node.children, depth + 1)] : [row]
       },
-    }),
-  )
+    })
+  })
 
 /**
  * Depth-first rows from the roots; the children of a span appear only while
  * its id is in `expanded`.
  */
-export const visibleRows = (tree: SpanTree, expanded: HashSet.HashSet<string>): ReadonlyArray<VisibleSpan> =>
-  visibleFrom(tree, expanded, tree.roots, 0)
+export const visibleRows: {
+  (expanded: HashSet.HashSet<string>): (tree: SpanTree) => ReadonlyArray<VisibleSpan>
+  (tree: SpanTree, expanded: HashSet.HashSet<string>): ReadonlyArray<VisibleSpan>
+} = Function.dual(2, (tree: SpanTree, expanded: HashSet.HashSet<string>): ReadonlyArray<VisibleSpan> =>
+  visibleFrom(tree, expanded, tree.roots, 0),
+)
 
 /** Every span of `tree`, depth first from the newest root, each before its children. */
-export const allSpans = (tree: SpanTree): ReadonlyArray<SpanNode> =>
-  Array.map(visibleRows(tree, HashSet.fromIterable(HashMap.keys(tree.nodes))), (row) => row.node)
+export const allSpans = (tree: SpanTree): ReadonlyArray<SpanNode> => {
+  const everyId = tree.nodes.pipe(HashMap.keys, HashSet.fromIterable)
+
+  return Array.map(visibleRows(tree, everyId), (row) => row.node)
+}
 
 export type SpanCounts = {
   readonly traces: number
@@ -536,7 +590,7 @@ const countsOf = (counts: SpanCounts, node: SpanNode): SpanCounts =>
   })
 
 export const spanCounts: (tree: SpanTree) => SpanCounts = Function.memoize((tree) =>
-  Array.reduce(Array.fromIterable(HashMap.values(tree.nodes)), noSpans(tree.roots.length), countsOf),
+  Array.reduce(HashMap.toValues(tree.nodes), noSpans(tree.roots.length), countsOf),
 )
 
 const subtreeNodes = (tree: SpanTree, node: SpanNode): ReadonlyArray<SpanNode> => [
@@ -548,5 +602,9 @@ const traceCountsIn = Function.memoize((tree: SpanTree) =>
   Function.memoize((root: SpanNode) => Array.reduce(subtreeNodes(tree, root), noSpans(1), countsOf)),
 )
 
-export const traceSpanCounts = (tree: SpanTree, rootId: string): SpanCounts =>
-  Option.match(find(tree, rootId), { onNone: () => noSpans(0), onSome: traceCountsIn(tree) })
+export const traceSpanCounts: {
+  (rootId: string): (tree: SpanTree) => SpanCounts
+  (tree: SpanTree, rootId: string): SpanCounts
+} = Function.dual(2, (tree: SpanTree, rootId: string): SpanCounts =>
+  Option.match(find(tree, rootId), { onNone: () => noSpans(0), onSome: traceCountsIn(tree) }),
+)

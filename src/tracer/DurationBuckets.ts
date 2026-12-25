@@ -66,7 +66,16 @@ export const QuantileEstimate = Data.taggedEnum<QuantileEstimate>()
 
 export const boundRatio = 10 ** (1 / bucketsPerDecade)
 
-export const quantile = (histogram: Histogram, fraction: number, max: number): Option.Option<QuantileEstimate> => {
+/** The nearest-rank `fraction` quantile of `histogram`, whose longest duration is `max`. */
+export const quantile = ({
+  histogram,
+  fraction,
+  max,
+}: {
+  readonly histogram: Histogram
+  readonly fraction: number
+  readonly max: number
+}): Option.Option<QuantileEstimate> => {
   const total = Number.sumAll(Array.map(histogram, ({ count }) => count))
   const rank = Number.max(Math.ceil(fraction * total), 1)
 

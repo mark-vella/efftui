@@ -78,8 +78,9 @@ const estimatesOf = (durations: ReadonlyArray<number>, quantiles: ReadonlyArray<
   )
 
   return Array.map(quantiles, (q) =>
-    estimateText(
-      Option.getOrThrow(DurationBuckets.quantile(histogram, q, Array.reduce(durations, -Infinity, Math.max))),
+    DurationBuckets.quantile({ histogram, fraction: q, max: Array.reduce(durations, -Infinity, Math.max) }).pipe(
+      Option.getOrThrow,
+      estimateText,
     ),
   )
 }

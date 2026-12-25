@@ -66,7 +66,10 @@ const outcomeOf = (exit: Exit.Exit<unknown, unknown>): SpanOutcome =>
     onSuccess: () => SpanOutcome.Succeeded(),
     onFailure: (cause) =>
       SpanOutcome.Failed({
-        errors: Array.map(Cause.prettyErrors(cause), (error) => `${error.name}: ${oneLine(error.message)}`),
+        errors: cause.pipe(
+          Cause.prettyErrors,
+          Array.map((error) => `${error.name}: ${oneLine(error.message)}`),
+        ),
       }),
   })
 
@@ -95,12 +98,17 @@ const traceIdOf = (node: SpanTree.SpanNode): string =>
  * The location is parsed from the `@effect/devtools/trace` attribute written
  * as `name (path:line:column)`.
  */
-export const spanInfo = (
-  tree: SpanTree.SpanTree,
-  spanId: string,
-  origin: bigint,
-  now: bigint,
-): Option.Option<SpanInfo> =>
+export const spanInfo = ({
+  tree,
+  spanId,
+  origin,
+  now,
+}: {
+  readonly tree: SpanTree.SpanTree
+  readonly spanId: string
+  readonly origin: bigint
+  readonly now: bigint
+}): Option.Option<SpanInfo> =>
   Option.map(SpanTree.find(tree, spanId), (node) => {
     const attributes = SpanTree.attributes(node)
 

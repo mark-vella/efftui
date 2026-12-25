@@ -99,11 +99,15 @@ const countNames = (spans: ReadonlyArray<EndedSpan>): ReadonlyArray<NameCount> =
 const namesByCount: (spans: ReadonlyArray<EndedSpan>) => ReadonlyArray<NameCount> = Function.memoize(countNames)
 
 /** `filter`, or all names once no span of `spans` has the name it picks. */
-export const shownFilter = (spans: ReadonlyArray<EndedSpan>, filter: NameFilter): NameFilter =>
+export const shownFilter: {
+  (filter: NameFilter): (spans: ReadonlyArray<EndedSpan>) => NameFilter
+  (spans: ReadonlyArray<EndedSpan>, filter: NameFilter): NameFilter
+} = Function.dual(2, (spans: ReadonlyArray<EndedSpan>, filter: NameFilter): NameFilter =>
   NameFilter.match(filter, {
     AllNames: () => filter,
     OneName: ({ name }) => (Array.some(namesByCount(spans), (named) => named.name === name) ? filter : allNames),
-  })
+  }),
+)
 
 const positionOf = (names: ReadonlyArray<NameCount>, filter: NameFilter): Option.Option<number> =>
   NameFilter.match(filter, {
@@ -121,23 +125,27 @@ const filterAt = (names: ReadonlyArray<NameCount>, position: number): NameFilter
     onSome: ({ name }) => NameFilter.cases.OneName.make({ name }),
   })
 
-const stepFilter =
-  (step: number) =>
-  (spans: ReadonlyArray<EndedSpan>, filter: NameFilter): NameFilter => {
-    const names = namesByCount(spans)
-    const positions = names.length + 1
+const stepFilter = (spans: ReadonlyArray<EndedSpan>, filter: NameFilter, step: number): NameFilter => {
+  const names = namesByCount(spans)
+  const positions = names.length + 1
 
-    return Option.match(positionOf(names, filter), {
-      onNone: () => allNames,
-      onSome: (position) => filterAt(names, (position + step + positions) % positions),
-    })
-  }
+  return Option.match(positionOf(names, filter), {
+    onNone: () => allNames,
+    onSome: (position) => filterAt(names, (position + step + positions) % positions),
+  })
+}
 
 /** All names, then each name of `spans` from the most frequent, then all names again. A name no span has goes to all. */
-export const nextFilter = stepFilter(1)
+export const nextFilter: {
+  (filter: NameFilter): (spans: ReadonlyArray<EndedSpan>) => NameFilter
+  (spans: ReadonlyArray<EndedSpan>, filter: NameFilter): NameFilter
+} = Function.dual(2, (spans: ReadonlyArray<EndedSpan>, filter: NameFilter): NameFilter => stepFilter(spans, filter, 1))
 
 /** `nextFilter` in reverse. */
-export const previousFilter = stepFilter(-1)
+export const previousFilter: {
+  (filter: NameFilter): (spans: ReadonlyArray<EndedSpan>) => NameFilter
+  (spans: ReadonlyArray<EndedSpan>, filter: NameFilter): NameFilter
+} = Function.dual(2, (spans: ReadonlyArray<EndedSpan>, filter: NameFilter): NameFilter => stepFilter(spans, filter, -1))
 
 export type GridSize = {
   readonly columns: number
@@ -305,7 +313,10 @@ const busiestOf = (cells: ReadonlyMap<number, ReadonlyArray<EndedSpan>>, columns
  * the bands with spans alone fit two rows each. The rows left over go to empty bands below and above, then to blank
  * rows. The axes span every span; the counts only those `filter` passes. None without spans or room.
  */
-export const grid = (spans: ReadonlyArray<EndedSpan>, size: GridSize, filter: NameFilter): Option.Option<Grid> =>
+export const grid: {
+  (size: GridSize, filter: NameFilter): (spans: ReadonlyArray<EndedSpan>) => Option.Option<Grid>
+  (spans: ReadonlyArray<EndedSpan>, size: GridSize, filter: NameFilter): Option.Option<Grid>
+} = Function.dual(3, (spans: ReadonlyArray<EndedSpan>, size: GridSize, filter: NameFilter): Option.Option<Grid> =>
   extentOf(spans).pipe(
     Option.filter(() => size.columns >= 1 && size.rows >= 1),
     Option.map((extent) => {
@@ -338,17 +349,24 @@ export const grid = (spans: ReadonlyArray<EndedSpan>, size: GridSize, filter: Na
         [spansByCell]: cells,
       }
     }),
-  )
+  ),
+)
 
 const spansAt = (latencyGrid: Grid, cell: Cell) =>
   latencyGrid[spansByCell].get(indexOf(latencyGrid.time.columns, cell)) ?? []
 
-export const countAt = (latencyGrid: Grid, cell: Cell) => spansAt(latencyGrid, cell).length
+export const countAt: {
+  (cell: Cell): (latencyGrid: Grid) => number
+  (latencyGrid: Grid, cell: Cell): number
+} = Function.dual(2, (latencyGrid: Grid, cell: Cell): number => spansAt(latencyGrid, cell).length)
 
-export const clampedCell = (latencyGrid: Grid, cell: Cell): Cell => ({
+export const clampedCell: {
+  (cell: Cell): (latencyGrid: Grid) => Cell
+  (latencyGrid: Grid, cell: Cell): Cell
+} = Function.dual(2, (latencyGrid: Grid, cell: Cell): Cell => ({
   column: Number.clamp(cell.column, { minimum: 0, maximum: latencyGrid.time.columns - 1 }),
   band: Number.clamp(cell.band, { minimum: 0, maximum: latencyGrid.bands.length - 1 }),
-})
+}))
 
 export type Point = {
   readonly end: bigint
@@ -357,23 +375,36 @@ export type Point = {
 
 const columnStart = (time: TimeAxis, column: number) => time.end - BigInt.BigInt(time.columns - column) * time.step
 
-export const pointOfCell = (latencyGrid: Grid, cell: Cell): Point => {
+export const pointOfCell: {
+  (cell: Cell): (latencyGrid: Grid) => Point
+  (latencyGrid: Grid, cell: Cell): Point
+} = Function.dual(2, (latencyGrid: Grid, cell: Cell): Point => {
   const inGrid = clampedCell(latencyGrid, cell)
 
   return {
     end: columnStart(latencyGrid.time, inGrid.column) + latencyGrid.time.step / 2n,
     bucket: Array.getUnsafe(latencyGrid.bands, inGrid.band).last,
   }
-}
+})
 
-export const holdsPoint = (latencyGrid: Grid, point: Point) =>
-  point.end >= columnStart(latencyGrid.time, 0) &&
-  point.end < latencyGrid.time.end &&
-  point.bucket >= Array.headNonEmpty(latencyGrid.bands).first &&
-  point.bucket <= Array.lastNonEmpty(latencyGrid.bands).last
+export const holdsPoint: {
+  (point: Point): (latencyGrid: Grid) => boolean
+  (latencyGrid: Grid, point: Point): boolean
+} = Function.dual(
+  2,
+  (latencyGrid: Grid, point: Point): boolean =>
+    point.end >= columnStart(latencyGrid.time, 0) &&
+    point.end < latencyGrid.time.end &&
+    point.bucket >= Array.headNonEmpty(latencyGrid.bands).first &&
+    point.bucket <= Array.lastNonEmpty(latencyGrid.bands).last,
+)
 
-export const cellOfPoint = (latencyGrid: Grid, point: Point): Cell =>
-  clampedCell(latencyGrid, { column: columnOf(latencyGrid.time, point.end), band: bandOf(latencyGrid, point.bucket) })
+export const cellOfPoint: {
+  (point: Point): (latencyGrid: Grid) => Cell
+  (latencyGrid: Grid, point: Point): Cell
+} = Function.dual(2, (latencyGrid: Grid, point: Point): Cell =>
+  clampedCell(latencyGrid, { column: columnOf(latencyGrid.time, point.end), band: bandOf(latencyGrid, point.bucket) }),
+)
 
 type TimeRange = {
   readonly from: bigint
@@ -395,7 +426,10 @@ export type CellSummary = {
   readonly names: ReadonlyArray<NameCount>
 }
 
-export const summary = (latencyGrid: Grid, cell: Cell): CellSummary => {
+export const summary: {
+  (cell: Cell): (latencyGrid: Grid) => CellSummary
+  (latencyGrid: Grid, cell: Cell): CellSummary
+} = Function.dual(2, (latencyGrid: Grid, cell: Cell): CellSummary => {
   const inGrid = clampedCell(latencyGrid, cell)
   const inCell = spansAt(latencyGrid, inGrid)
   const from = columnStart(latencyGrid.time, inGrid.column)
@@ -407,4 +441,4 @@ export const summary = (latencyGrid: Grid, cell: Cell): CellSummary => {
     count: inCell.length,
     names: countNames(inCell),
   }
-}
+})

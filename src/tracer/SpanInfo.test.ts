@@ -50,7 +50,7 @@ const tree = build([
   span({ spanId: "local", name: "local", parent: someParent(externalSpanJson("remote")) }),
 ])
 
-const infoOf = (spanId: string) => Option.getOrThrow(SpanInfo.spanInfo(tree, spanId, 1000n, 1900n))
+const infoOf = (spanId: string) => Option.getOrThrow(SpanInfo.spanInfo({ tree, spanId, origin: 1000n, now: 1900n }))
 
 const timingOf = (info: SpanInfo.SpanInfo) =>
   SpanInfo.SpanTiming.$match(info.timing, {
@@ -78,16 +78,26 @@ const timingOf = (info: SpanInfo.SpanInfo) =>
 
 const valueOf = (json: string) =>
   Option.map(
-    SpanInfo.spanInfo(build([span({ spanId: "s", name: "s", attributes: `[["v",${json}]]` })]), "s", 0n, 0n),
+    SpanInfo.spanInfo({
+      tree: build([span({ spanId: "s", name: "s", attributes: `[["v",${json}]]` })]),
+      spanId: "s",
+      origin: 0n,
+      now: 0n,
+    }),
     ({ attributes }) => Array.map(attributes, ({ value }) => value),
   )
 
 const timingAt = (spanId: string, origin: bigint, now: bigint) =>
-  timingOf(Option.getOrThrow(SpanInfo.spanInfo(tree, spanId, origin, now)))
+  SpanInfo.spanInfo({ tree, spanId, origin, now }).pipe(Option.getOrThrow, timingOf)
 
 const locationOf = (location: string) =>
   Option.flatMap(
-    SpanInfo.spanInfo(build([span({ spanId: "s", name: "s", attributes: withLocation(location) })]), "s", 0n, 0n),
+    SpanInfo.spanInfo({
+      tree: build([span({ spanId: "s", name: "s", attributes: withLocation(location) })]),
+      spanId: "s",
+      origin: 0n,
+      now: 0n,
+    }),
     (info) => info.location,
   )
 
@@ -130,17 +140,20 @@ describe("SpanInfo.spanInfo", () => {
         { body: `a${" ".repeat(10_000_000)}b`, value: `a${" ".repeat(10_000_000)}b` },
       ]
 
-      const timed = yield* Effect.forEach(bodies, ({ body }) =>
-        Effect.timed(
-          Effect.sync(() =>
-            SpanInfo.spanInfo(
-              build([span({ spanId: "body", name: "body", attributes: `[["http.response.body","${body}"]]` })]),
-              "body",
-              0n,
-              0n,
+      const timed = yield* Effect.forEach(
+        bodies,
+        ({ body }) =>
+          Effect.timed(
+            Effect.sync(() =>
+              SpanInfo.spanInfo({
+                tree: build([span({ spanId: "body", name: "body", attributes: `[["http.response.body","${body}"]]` })]),
+                spanId: "body",
+                origin: 0n,
+                now: 0n,
+              }),
             ),
           ),
-        ),
+        { concurrency: 1 },
       )
 
       expect(Array.map(timed, ([, info]) => Option.map(info, ({ attributes }) => attributes))).toEqual(
@@ -186,6 +199,6 @@ describe("SpanInfo.spanInfo", () => {
   })
 
   test("a span the tree does not hold has no info", () => {
-    expect(SpanInfo.spanInfo(tree, "missing", 1000n, 1900n)).toEqual(Option.none())
+    expect(SpanInfo.spanInfo({ tree, spanId: "missing", origin: 1000n, now: 1900n })).toEqual(Option.none())
   })
 })

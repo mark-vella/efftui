@@ -325,9 +325,9 @@ const sameSide = (
   holds: (shown: number, bound: number) => boolean,
 ) =>
   Option.isSome(shown) === Option.isSome(bound) &&
-  Option.getOrElse(
-    Option.map(Option.all([shown, bound]), ([outer, inner]) => holds(outer, inner)),
-    () => true,
+  Option.all([shown, bound]).pipe(
+    Option.map(([outer, inner]) => holds(outer, inner)),
+    Option.getOrElse(() => true),
   )
 
 const contains = (shown: Interval, bucket: Interval) =>

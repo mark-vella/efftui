@@ -1,6 +1,7 @@
 import * as Data from "effect/Data"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 
 import { PollingStatus } from "./polling.ts"
@@ -16,17 +17,19 @@ export type Freshness = Data.TaggedEnum<{
 
 export const Freshness = Data.taggedEnum<Freshness>()
 
-export const freshness = (
-  status: PollingStatus,
-  lastPoll: Option.Option<DateTime.Utc>,
-  now: Option.Option<DateTime.Utc>,
-): Freshness =>
-  PollingStatus.match(status, {
-    Idle: (): Freshness => Freshness.Idle(),
-    Paused: (): Freshness => Freshness.Paused(),
-    Polling: (): Freshness => (Option.isSome(lastPoll) ? Freshness.Live() : Freshness.Waiting()),
-    Stalled: (): Freshness => Freshness.Stalled({ sinceLastReply: Option.zipWith(lastPoll, now, DateTime.distance) }),
-  })
+export const freshness: {
+  (lastPoll: Option.Option<DateTime.Utc>, now: Option.Option<DateTime.Utc>): (status: PollingStatus) => Freshness
+  (status: PollingStatus, lastPoll: Option.Option<DateTime.Utc>, now: Option.Option<DateTime.Utc>): Freshness
+} = Function.dual(
+  3,
+  (status: PollingStatus, lastPoll: Option.Option<DateTime.Utc>, now: Option.Option<DateTime.Utc>): Freshness =>
+    PollingStatus.match(status, {
+      Idle: (): Freshness => Freshness.Idle(),
+      Paused: (): Freshness => Freshness.Paused(),
+      Polling: (): Freshness => (Option.isSome(lastPoll) ? Freshness.Live() : Freshness.Waiting()),
+      Stalled: (): Freshness => Freshness.Stalled({ sinceLastReply: Option.zipWith(lastPoll, now, DateTime.distance) }),
+    }),
+)
 
 export const stalledText = (sinceLastReply: Option.Option<Duration.Duration>) =>
   Option.match(sinceLastReply, {
@@ -35,7 +38,10 @@ export const stalledText = (sinceLastReply: Option.Option<Duration.Duration>) =>
   })
 
 export const lastPollText = (lastPoll: Option.Option<DateTime.Utc>) =>
-  Option.toArray(Option.map(lastPoll, (at) => `last poll ${clockTime(at)}`))
+  lastPoll.pipe(
+    Option.map((at) => `last poll ${clockTime(at)}`),
+    Option.toArray,
+  )
 
 export const intervalText = (interval: Duration.Duration) => `every ${Duration.format(interval)}`
 

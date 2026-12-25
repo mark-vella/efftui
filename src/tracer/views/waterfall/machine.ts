@@ -1,6 +1,7 @@
 import * as Array from "effect/Array"
 import * as BigInt from "effect/BigInt"
 import * as Equal from "effect/Equal"
+import * as Function from "effect/Function"
 import * as HashMap from "effect/HashMap"
 import * as HashSet from "effect/HashSet"
 import * as Number from "effect/Number"
@@ -109,8 +110,9 @@ const earliestOriginSinceClear = (origin: Option.Option<bigint>, framing: Option
   Option.match(framing, {
     onNone: () => origin,
     onSome: ({ bounds }) =>
-      Option.some(
-        Option.match(origin, { onNone: () => bounds.start, onSome: (seen) => BigInt.min(seen, bounds.start) }),
+      origin.pipe(
+        Option.match({ onNone: () => bounds.start, onSome: (seen) => BigInt.min(seen, bounds.start) }),
+        Option.some,
       ),
   })
 
@@ -156,7 +158,8 @@ const traceOf = (rootId: string) => TraceScope.cases.Trace.make({ rootId })
 
 const ancestorsOf = (tree: SpanTree.SpanTree, spanId: string): ReadonlyArray<string> =>
   Option.match(
-    Option.flatMap(SpanTree.find(tree, spanId), SpanTree.parentId).pipe(
+    SpanTree.find(tree, spanId).pipe(
+      Option.flatMap(SpanTree.parentId),
       Option.filter((parent) => HashMap.has(tree.nodes, parent)),
     ),
     { onNone: () => [], onSome: (parent) => [parent, ...ancestorsOf(tree, parent)] },
@@ -169,12 +172,10 @@ const rootOf = (tree: SpanTree.SpanTree, spanId: string) =>
   Option.getOrElse(Array.last(ancestorsOf(tree, spanId)), () => spanId)
 
 const automaticScope = (tree: SpanTree.SpanTree, treeSpan: Option.Option<string>): TraceScope =>
-  Option.match(
-    Option.orElse(
-      Option.map(treeSpanIn(tree, treeSpan), (spanId) => rootOf(tree, spanId)),
-      () => Array.head(tree.roots),
-    ),
-    { onNone: () => allTraces, onSome: traceOf },
+  treeSpanIn(tree, treeSpan).pipe(
+    Option.map((spanId) => rootOf(tree, spanId)),
+    Option.orElse(() => Array.head(tree.roots)),
+    Option.match({ onNone: () => allTraces, onSome: traceOf }),
   )
 
 const keptScope = (context: TimelineContext, tree: SpanTree.SpanTree) => {
@@ -192,11 +193,10 @@ const automaticSpan = (context: TimelineContext, tree: SpanTree.SpanTree, scope:
   TraceScope.match(scope, {
     AllTraces: () => Option.orElse(treeSpanIn(tree, context.treeSpan), () => Array.head(tree.roots)),
     Trace: ({ rootId }) =>
-      Option.some(
-        Option.getOrElse(
-          Option.filter(treeSpanIn(tree, context.treeSpan), (spanId) => rootOf(tree, spanId) === rootId),
-          () => rootId,
-        ),
+      treeSpanIn(tree, context.treeSpan).pipe(
+        Option.filter((spanId) => rootOf(tree, spanId) === rootId),
+        Option.getOrElse(() => rootId),
+        Option.some,
       ),
   })
 
@@ -360,9 +360,9 @@ const startOf = (node: SpanTree.SpanNode): Option.Option<bigint> =>
   })
 
 const zoomFocus = (context: TimelineContext, window: TimeWindow) =>
-  Option.getOrElse(
-    Option.flatMap(selectedEntry(context), (entry) => startOf(entry.node)),
-    () => window.start + ViewWindow.length(window) / 2n,
+  selectedEntry(context).pipe(
+    Option.flatMap((entry) => startOf(entry.node)),
+    Option.getOrElse(() => window.start + ViewWindow.length(window) / 2n),
   )
 
 const moveWindow = (context: TimelineContext, move: (framing: Framing) => TimeWindow) =>
@@ -374,10 +374,12 @@ const moveWindow = (context: TimelineContext, move: (framing: Framing) => TimeWi
   })
 
 const zoom = (factor: ZoomFactor) => (context: TimelineContext) =>
-  moveWindow(context, ({ bounds, window }) => ViewWindow.zoom(window, bounds, factor, zoomFocus(context, window)))
+  moveWindow(context, ({ bounds, window }) =>
+    ViewWindow.zoom({ window, bounds, factor, focus: zoomFocus(context, window) }),
+  )
 
 const pan = (fraction: PanFraction) => (context: TimelineContext) =>
-  moveWindow(context, ({ bounds, window }) => ViewWindow.pan(window, bounds, fraction))
+  moveWindow(context, ({ bounds, window }) => ViewWindow.pan({ window, bounds, fraction }))
 
 const toggleFollowing = (context: TimelineContext) =>
   context.following
@@ -448,19 +450,26 @@ export const timelineSelected = (context: TimelineContext): Option.Option<Select
     })),
   )
 
-export const originOf = (context: TimelineContext, bounds: TimeWindow): Origin =>
+export const originOf: {
+  (bounds: TimeWindow): (context: TimelineContext) => Origin
+  (context: TimelineContext, bounds: TimeWindow): Origin
+} = Function.dual(2, (context: TimelineContext, bounds: TimeWindow): Origin =>
   TraceScope.match(context.scope, {
     AllTraces: () => Origin.FirstSpan({ at: Option.getOrElse(context.origin, () => bounds.start) }),
     Trace: ({ rootId }) =>
-      Option.match(Option.flatMap(SpanTree.find(context.tree, rootId), startOf), {
-        onNone: (): Origin => Origin.FirstTimedSpan({ at: bounds.start }),
-        onSome: (at): Origin => Origin.TraceRoot({ at }),
-      }),
-  })
+      SpanTree.find(context.tree, rootId).pipe(
+        Option.flatMap(startOf),
+        Option.match({
+          onNone: (): Origin => Origin.FirstTimedSpan({ at: bounds.start }),
+          onSome: (at): Origin => Origin.TraceRoot({ at }),
+        }),
+      ),
+  }),
+)
 
 export const detailsOf = (context: TimelineContext): Details.DetailsView =>
-  Option.getOrElse(
-    Option.flatMap(context.selection, ({ spanId }) =>
+  context.selection.pipe(
+    Option.flatMap(({ spanId }) =>
       spanDetails(
         context.tree,
         spanId,
@@ -468,7 +477,7 @@ export const detailsOf = (context: TimelineContext): Details.DetailsView =>
         Option.map(context.framing, ({ bounds }) => originOf(context, bounds)),
       ),
     ),
-    () => noSpanDetails,
+    Option.getOrElse(() => noSpanDetails),
   )
 
 export const detailsRows = (context: TimelineContext) => detailsArea(layoutOf(context)).rows

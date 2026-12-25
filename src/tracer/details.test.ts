@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import * as Array from "effect/Array"
+import type * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Random from "effect/Random"
@@ -19,6 +20,7 @@ import {
   span,
   startedAt,
   ingestReported,
+  wireJson,
 } from "./fixtures.ts"
 
 const treeOf = (messages: ReadonlyArray<SpanTree.Telemetry>) => Array.reduce(messages, SpanTree.empty, ingestReported)
@@ -108,16 +110,18 @@ describe("spanDetails", () => {
     "a value is fitted to its details line whole, as the mark alone, or cut after a whole token and character",
     () =>
       Effect.gen(function* () {
-        const values = yield* Effect.forEach(Array.range(1, 1500), () => generatedValue).pipe(Random.withSeed("U6-fit"))
+        const values = yield* Effect.forEach(Array.range(1, 1500), () => generatedValue, { concurrency: 1 }).pipe(
+          Random.withSeed("U6-fit"),
+        )
 
-        const columns = yield* Effect.forEach(values, () => Random.nextIntBetween(0, 600)).pipe(
+        const columns = yield* Effect.forEach(values, () => Random.nextIntBetween(0, 600), { concurrency: 1 }).pipe(
           Random.withSeed("U6-cols"),
         )
 
         const broken = Array.flatMap(Array.zip(values, columns), ([value, width]) => {
           const shown = fittedNote(value, width)
 
-          return lawHolds(value, width, shown) ? [] : [JSON.stringify({ value, width, shown })]
+          return lawHolds(value, width, shown) ? [] : [{ value, width, shown }]
         })
 
         expect(Array.filter(values, (value) => value.length > 512).length).toBeGreaterThan(300)
@@ -170,17 +174,17 @@ const generatedPiece = Effect.gen(function* () {
 
 const generatedValue = Effect.gen(function* () {
   const count = yield* Random.nextIntBetween(1, 160)
-  const pieces = yield* Effect.forEach(Array.range(1, count), () => generatedPiece)
+  const pieces = yield* Effect.forEach(Array.range(1, count), () => generatedPiece, { concurrency: 1 })
 
   return Array.join(pieces, "")
 })
 
-const isNote = (line: Details.DetailLine): line is Extract<Details.DetailLine, { readonly _tag: "Fact" }> =>
+const isNote = (line: Details.DetailLine): line is Data.TaggedEnum.Value<Details.DetailLine, "Fact"> =>
   Details.DetailLine.$is("Fact")(line) && line.label === "note"
 
 const fittedNote = (value: string, columns: number) => {
   const view = Option.getOrThrow(
-    spanDetails(treeOf([span({ spanId: "s", name: "s", attributes: JSON.stringify([["note", value]]) })]), "s", 0n),
+    spanDetails(treeOf([span({ spanId: "s", name: "s", attributes: wireJson([["note", value]]) })]), "s", 0n),
   )
 
   const note = Option.getOrThrow(Array.findFirst(view.full, isNote))

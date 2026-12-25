@@ -1,5 +1,6 @@
 import * as Array from "effect/Array"
 import * as BigInt from "effect/BigInt"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
 
@@ -31,5 +32,11 @@ export const unionLength = (intervals: ReadonlyArray<Interval>) =>
       ).covered,
   })
 
-export const uncovered = (span: Interval, children: ReadonlyArray<Interval>) =>
-  span.end - span.start - unionLength(Array.getSomes(Array.map(children, clippedTo(span))))
+export const uncovered: {
+  (children: ReadonlyArray<Interval>): (span: Interval) => bigint
+  (span: Interval, children: ReadonlyArray<Interval>): bigint
+} = Function.dual(
+  2,
+  (span: Interval, children: ReadonlyArray<Interval>): bigint =>
+    span.end - span.start - unionLength(Array.getSomes(Array.map(children, clippedTo(span)))),
+)

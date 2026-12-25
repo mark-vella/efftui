@@ -169,7 +169,10 @@ const withSpan = (merged: SubtreeStats, node: SpanTree.SpanNode, children: Reado
 
 const subtrees = new WeakMap<SpanTree.SpanNode, SubtreeStats>()
 
-export const subtreeStats = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode): SubtreeStats => {
+export const subtreeStats: {
+  (node: SpanTree.SpanNode): (tree: SpanTree.SpanTree) => SubtreeStats
+  (tree: SpanTree.SpanTree, node: SpanTree.SpanNode): SubtreeStats
+} = Function.dual(2, (tree: SpanTree.SpanTree, node: SpanTree.SpanNode): SubtreeStats => {
   const known = subtrees.get(node)
 
   if (known !== undefined) {
@@ -183,7 +186,7 @@ export const subtreeStats = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode): 
   subtrees.set(node, stats)
 
   return stats
-}
+})
 
 export const warmSubtreeStats = (tree: SpanTree.SpanTree): void => {
   for (const root of SpanTree.nodes(tree, tree.roots)) {
@@ -194,9 +197,9 @@ export const warmSubtreeStats = (tree: SpanTree.SpanTree): void => {
 const latencyOf = (stats: NameStats): Option.Option<Latency> =>
   Option.map(
     Option.all({
-      p50: DurationBuckets.quantile(stats.histogram, 0.5, stats.max),
-      p95: DurationBuckets.quantile(stats.histogram, 0.95, stats.max),
-      p99: DurationBuckets.quantile(stats.histogram, 0.99, stats.max),
+      p50: DurationBuckets.quantile({ histogram: stats.histogram, fraction: 0.5, max: stats.max }),
+      p95: DurationBuckets.quantile({ histogram: stats.histogram, fraction: 0.95, max: stats.max }),
+      p99: DurationBuckets.quantile({ histogram: stats.histogram, fraction: 0.99, max: stats.max }),
     }),
     (quantiles) => ({
       ended: stats.ended,

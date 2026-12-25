@@ -34,19 +34,21 @@ type TracerActor = EffectActor<typeof tracerMachine>
 const shown = (pane: TracerPane) => Array.map(pane.rows, (row) => `${"  ".repeat(row.depth)}${row.label}`)
 
 const selected = (pane: TracerPane) =>
-  Option.getOrElse(
-    Option.map(Array.get(pane.rows, pane.cursor), (row) => row.label),
-    () => "nothing",
+  Array.get(pane.rows, pane.cursor).pipe(
+    Option.map((row) => row.label),
+    Option.getOrElse(() => "nothing"),
   )
 
 const selectionOf = (actor: TracerActor) => tracerSelected(actor.getSnapshot().context)
 
 const ingestAll = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
-  SpanStore.use((store) => Effect.forEach(messages, (message) => store.ingest(reported(message)), { discard: true }))
+  SpanStore.use((store) =>
+    Effect.forEach(messages, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
+  )
 
 /** Sends `events`, then waits until the pane satisfies `settled`, since the actor handles events asynchronously. */
 const after = (actor: TracerActor, events: ReadonlyArray<TracerEvent>, settled: (pane: TracerPane) => boolean) =>
-  Effect.forEach(events, (event) => send(actor, event), { discard: true }).pipe(
+  Effect.forEach(events, (event) => send(actor, event), { concurrency: 1, discard: true }).pipe(
     Effect.andThen(waitFor(actor, (snapshot) => settled(tracerPane(snapshot.context)), { timeout: "3 seconds" })),
     Effect.map((snapshot) => tracerPane(snapshot.context)),
   )
@@ -471,11 +473,15 @@ for (const { where, layer } of spanStores) {
             const copies = []
 
             for (const _ of Array.range(1, 16)) {
-              copies.push(yield* detailsCopy(actor))
+              const copy = yield* detailsCopy(actor)
+
+              copies.push(copy)
               yield* after(actor, [{ type: "DETAILS.SCROLL_DOWN" }], () => true)
             }
 
-            copies.push(yield* detailsCopy(actor))
+            const lastCopy = yield* detailsCopy(actor)
+
+            copies.push(lastCopy)
 
             expect([copies.length, Array.getSomes(copies)]).toEqual([
               17,
@@ -529,10 +535,10 @@ for (const { where, layer } of spanStores) {
         }),
       )
 
-      for (const [form, trace] of [
-        ["without the name and parentheses", "src/app.ts:12:3"],
-        ["with line 0", "main (src/app.ts:0:3)"],
-        ["with no column", "main (src/app.ts:12)"],
+      for (const { form, trace } of [
+        { form: "without the name and parentheses", trace: "src/app.ts:12:3" },
+        { form: "with line 0", trace: "main (src/app.ts:0:3)" },
+        { form: "with no column", trace: "main (src/app.ts:12)" },
       ]) {
         it.live(`a trace attribute ${form} counts as no source location`, () =>
           Effect.gen(function* () {
@@ -656,7 +662,7 @@ for (const { where, layer } of spanStores) {
               yield* pinned(actor)
             }
 
-            yield* Effect.forEach(detailsPresses, (event) => send(actor, event), { discard: true })
+            yield* Effect.forEach(detailsPresses, (event) => send(actor, event), { concurrency: 1, discard: true })
 
             const scrolled = tracerPane(
               (yield* waitFor(actor, ({ context }) => context.details.line === detailsPresses.length)).context,

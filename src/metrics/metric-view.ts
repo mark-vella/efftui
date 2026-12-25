@@ -6,6 +6,7 @@ import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
 import * as Record from "effect/Record"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
@@ -241,8 +242,12 @@ const boundsRounded = (buckets: ReadonlyArray<Bucket>, notation: Notation) =>
     Array.some([...Option.toArray(lower), ...Option.toArray(upper)], (bound) => !isShownExactly(bound, notation)),
   )
 
-export const roundedBoundsNote = (buckets: ReadonlyArray<Bucket>, notation: Notation): ReadonlyArray<string> =>
-  boundsRounded(buckets, notation) ? ["bounds rounded outward"] : []
+export const roundedBoundsNote: {
+  (notation: Notation): (buckets: ReadonlyArray<Bucket>) => ReadonlyArray<string>
+  (buckets: ReadonlyArray<Bucket>, notation: Notation): ReadonlyArray<string>
+} = Function.dual(2, (buckets: ReadonlyArray<Bucket>, notation: Notation): ReadonlyArray<string> =>
+  boundsRounded(buckets, notation) ? ["bounds rounded outward"] : [],
+)
 
 export const bucketLabelIn =
   (notation: Notation) =>
@@ -366,8 +371,20 @@ const observationsOf = (metric: DevToolsSchema.Metric): Option.Option<Observatio
 const bucketsOfMetric = (metric: DevToolsSchema.Metric): ReadonlyArray<Bucket> =>
   metric.type === "Histogram" ? bucketsOf(metric.state) : []
 
+const SeriesIdentity = Schema.Tuple([
+  Schema.String,
+  Schema.String,
+  Schema.NullOr(Schema.String),
+  Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
+])
+
+const encodeSeriesIdentity = Function.flow(
+  Schema.encodeResult(Schema.fromJsonString(SeriesIdentity)),
+  Result.getOrThrow,
+)
+
 export const seriesKey = (metric: DevToolsSchema.Metric) =>
-  JSON.stringify([
+  encodeSeriesIdentity([
     metric.type,
     metric.id,
     metric.description ?? null,
@@ -422,7 +439,10 @@ export type RankBucket = Data.TaggedEnum<{
 
 export const RankBucket = Data.taggedEnum<RankBucket>()
 
-export const rankBucket = (buckets: ReadonlyArray<Bucket>, quantile: number): RankBucket => {
+export const rankBucket: {
+  (quantile: number): (buckets: ReadonlyArray<Bucket>) => RankBucket
+  (buckets: ReadonlyArray<Bucket>, quantile: number): RankBucket
+} = Function.dual(2, (buckets: ReadonlyArray<Bucket>, quantile: number): RankBucket => {
   const observations = Number.sumAll(Array.map(buckets, (bucket) => bucket.count))
   const rank = Math.max(Math.ceil(quantile * observations), 1)
 
@@ -437,11 +457,11 @@ export const rankBucket = (buckets: ReadonlyArray<Bucket>, quantile: number): Ra
     ([, running]) => running >= rank,
   )
 
-  return Option.match(
-    Option.filter(reached, () => observations > 0),
-    {
+  return reached.pipe(
+    Option.filter(() => observations > 0),
+    Option.match({
       onNone: () => RankBucket.NoObservations({ quantile }),
       onSome: ([bucket]) => RankBucket.InBucket({ quantile, bucket, observations }),
-    },
+    }),
   )
-}
+})

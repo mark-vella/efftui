@@ -23,7 +23,7 @@ import {
 } from "@efftui/tracer/fixtures.ts"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
+Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
 
 const requestParent = someParent(spanJson({ spanId: "request", name: "request" }))
 
@@ -47,7 +47,7 @@ const tracing = (
 ): AppLayer =>
   Layer.effectDiscard(
     SpanStore.use((store) =>
-      Effect.forEach(population, (message) => store.ingest(reported(message)), { discard: true }),
+      Effect.forEach(population, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
     ),
   ).pipe(Layer.provideMerge(appLayerOn(0, terminalRecordingLayer(copies))))
 

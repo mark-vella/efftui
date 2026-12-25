@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
@@ -76,8 +77,14 @@ const headlineIn = (view: MetricView, columns: number) => {
 const nameRoom = (view: MetricView, columns: number) =>
   Number.max(columns - widthOf(leadOf(view, "·")) - cellWidth(gap) - cellWidth(headlineIn(view, columns)), 1)
 
-export const treeNames = (views: ReadonlyArray<MetricView>, shown: ReadonlyArray<MetricView>, columns: number) =>
-  sharedIdNames(views, shown, (view) => nameRoom(view, columns))
+export const treeNames: {
+  (shown: ReadonlyArray<MetricView>, columns: number): (views: ReadonlyArray<MetricView>) => SharedIdNames
+  (views: ReadonlyArray<MetricView>, shown: ReadonlyArray<MetricView>, columns: number): SharedIdNames
+} = Function.dual(
+  3,
+  (views: ReadonlyArray<MetricView>, shown: ReadonlyArray<MetricView>, columns: number): SharedIdNames =>
+    sharedIdNames(views, shown, (view) => nameRoom(view, columns)),
+)
 
 const metricLine = (view: MetricView, marker: string, columns: number, names: SharedIdNames): Row => {
   const room = nameRoom(view, columns)
@@ -97,7 +104,7 @@ const detailLine = ({ label, labelForm, value, compactValue }: DetailRow, column
     Interval: ({ compact }) => (valueColumns(label) >= cellWidth(compactValue) ? label : compact),
   })
 
-  const shownValue = displayText(lineWholeOr(valueColumns(shownLabel), value, compactValue))
+  const shownValue = displayText(lineWholeOr({ whole: value, compact: compactValue }, valueColumns(shownLabel)))
   const room = Number.max(columns - cellWidth(detailIndent) - cellWidth(gap) - cellWidth(shownValue), 1)
 
   const cut = LabelForm.match(labelForm, {
@@ -113,11 +120,15 @@ const detailLine = ({ label, labelForm, value, compactValue }: DetailRow, column
   ]
 }
 
-export const treeLine = (row: TreeRow, columns: number, names: SharedIdNames): Row =>
+export const treeLine: {
+  (columns: number, names: SharedIdNames): (row: TreeRow) => Row
+  (row: TreeRow, columns: number, names: SharedIdNames): Row
+} = Function.dual(3, (row: TreeRow, columns: number, names: SharedIdNames): Row =>
   TreeRow.$match(row, {
     Metric: ({ view, expandable, expanded }) => metricLine(view, markerOf(expandable, expanded), columns, names),
     Detail: ({ detail }) => detailLine(detail, columns),
-  })
+  }),
+)
 
 export type Source = {
   readonly client: Option.Option<ClientInfo>
@@ -140,8 +151,11 @@ const typeLines = (view: MetricView, columns: number) =>
     wrapSegments(
       [
         view.type,
-        ...Option.toArray(Option.map(view.unit, (unit) => `unit ${unit}`)),
-        wrappedWholeOr(columns, view.headline, view.compactHeadline),
+        ...view.unit.pipe(
+          Option.map((unit) => `unit ${unit}`),
+          Option.toArray,
+        ),
+        wrappedWholeOr({ whole: view.headline, compact: view.compactHeadline }, columns),
       ],
       columns,
     ),
@@ -190,10 +204,10 @@ const histogramQuantiles = (view: MetricView, columns: number) => {
     Details.text("nearest-rank buckets, not values", "muted"),
     Details.text(
       lineWholeOr(
-        columns,
-        ...inBothForms(
+        inBothForms(
           (format) => `of ${format(Number.sumAll(Array.map(view.buckets, (bucket) => bucket.count)))} observations`,
         ),
+        columns,
       ),
       "muted",
     ),
@@ -203,26 +217,30 @@ const histogramQuantiles = (view: MetricView, columns: number) => {
 }
 
 const reportedQuantiles = (series: Option.Option<SeriesHistory>) =>
-  Option.match(
-    Option.flatMap(Option.filter(series, SeriesHistory.isAnyOf(["Summary"])), (summary) => Array.last(summary.samples)),
-    { onNone: () => [], onSome: (sample) => sample.quantiles },
+  series.pipe(
+    Option.filter(SeriesHistory.isAnyOf(["Summary"])),
+    Option.flatMap((summary) => Array.last(summary.samples)),
+    Option.match({ onNone: () => [], onSome: (sample) => sample.quantiles }),
   )
 
 const summaryQuantiles = (view: MetricView, series: Option.Option<SeriesHistory>, columns: number) => [
-  ...Array.map(reportedQuantiles(series), ({ quantile, value }) =>
-    Option.match(value, {
-      onNone: () => quantileFact(view, quantileLabel(quantile), "n/a", "n/a"),
-      onSome: (reported) =>
-        quantileFact(
-          view,
-          quantileLabel(quantile),
-          lineWholeOr(
-            columns - Details.mostFactLabelCells(columns),
-            ...inBothForms((format) => inUnit(view, format(reported))),
+  ...series.pipe(
+    reportedQuantiles,
+    Array.map(({ quantile, value }) =>
+      Option.match(value, {
+        onNone: () => quantileFact(view, quantileLabel(quantile), "n/a", "n/a"),
+        onSome: (reported) =>
+          quantileFact(
+            view,
+            quantileLabel(quantile),
+            lineWholeOr(
+              inBothForms((format) => inUnit(view, format(reported))),
+              columns - Details.mostFactLabelCells(columns),
+            ),
+            inUnit(view, formatNumber(reported)),
           ),
-          inUnit(view, formatNumber(reported)),
-        ),
-    }),
+      }),
+    ),
   ),
   Details.text("client-reported quantiles", "muted"),
   Details.text("over the client's own window", "muted"),
@@ -249,11 +267,14 @@ type CompactQuantiles = {
 const noCompactQuantiles: CompactQuantiles = { lines: [], note: [] }
 
 const summarySegments = (view: MetricView, series: Option.Option<SeriesHistory>, format: Format) =>
-  Array.map(reportedQuantiles(series), ({ quantile, value }) =>
-    Option.match(value, {
-      onNone: () => `${quantileLabel(quantile)} n/a`,
-      onSome: (reported) => `${quantileLabel(quantile)} ${inUnit(view, format(reported))}`,
-    }),
+  series.pipe(
+    reportedQuantiles,
+    Array.map(({ quantile, value }) =>
+      Option.match(value, {
+        onNone: () => `${quantileLabel(quantile)} n/a`,
+        onSome: (reported) => `${quantileLabel(quantile)} ${inUnit(view, format(reported))}`,
+      }),
+    ),
   )
 
 const rankSegmentsIn = (view: MetricView, notation: Notation) =>
@@ -265,14 +286,19 @@ const compactQuantiles = (view: MetricView, series: Option.Option<SeriesHistory>
     Gauge: () => noCompactQuantiles,
     Frequency: () => noCompactQuantiles,
     Histogram: () => ({
-      lines: wrappedInForms(columns, rankSegmentsIn(view, "whole"), rankSegmentsIn(view, "compact")),
+      lines: wrappedInForms(
+        { whole: rankSegmentsIn(view, "whole"), compact: rankSegmentsIn(view, "compact") },
+        columns,
+      ),
       note: ["nearest-rank buckets, not values"],
     }),
     Summary: () => ({
       lines: wrappedInForms(
+        {
+          whole: summarySegments(view, series, formatNumber),
+          compact: summarySegments(view, series, formatCompactNumber),
+        },
         columns,
-        summarySegments(view, series, formatNumber),
-        summarySegments(view, series, formatCompactNumber),
       ),
       note: ["client-reported over its window"],
     }),
@@ -295,7 +321,13 @@ const tagLines = (view: MetricView) =>
 
 const sourceText = (source: Source) =>
   Array.join(
-    [...Option.toArray(Option.map(source.client, (client) => client.name)), intervalText(source.interval)],
+    [
+      ...source.client.pipe(
+        Option.map((client) => client.name),
+        Option.toArray,
+      ),
+      intervalText(source.interval),
+    ],
     " · ",
   )
 
@@ -305,39 +337,43 @@ const descriptionLine = (view: MetricView) =>
     onSome: (description) => Details.text(description, "text", copied(`the description of ${view.id}`, description)),
   })
 
-export const metricDetails = (
-  view: MetricView,
-  series: Option.Option<SeriesHistory>,
-  source: Source,
-  columns: number,
-): Details.DetailsView => ({
-  title: "Selected metric",
-  full: [
-    Details.title(view.id, "text", copied(`the ID of ${view.id}`, view.id)),
-    ...typeLines(view, columns),
-    descriptionLine(view),
-    ...Details.group("Tags", tagLines(view)),
-    ...Details.group("Quantiles", quantileLines(view, series, columns)),
-    ...Details.group("Source", [
-      Details.text(sourceText(source)),
-      ...Array.map(lastPollText(source.lastPoll), (text) => Details.text(text, "muted")),
-      Details.DetailLine.Hint({ text: chartsShows(view), command: CommandMap.view_next, action: "Charts" }),
-    ]),
-  ],
-  summary: [
-    { line: Details.title(view.id), rank: 0 },
-    ...Array.map(typeLines(view, columns), (line, index) => ({ line, rank: 1 + index / 10 })),
-    ...Array.map(compactQuantiles(view, series, columns).lines, (text, index) => ({
-      line: Details.text(text),
-      rank: 2 + index / 10,
-    })),
-    ...Array.map(compactQuantiles(view, series, columns).note, (text) => ({
-      line: Details.text(text, "muted"),
-      rank: 3,
-    })),
-    { line: Details.text(sourceText(source), "muted"), rank: 4 },
-  ],
-})
+export const metricDetails: {
+  (series: Option.Option<SeriesHistory>, source: Source, columns: number): (view: MetricView) => Details.DetailsView
+  (view: MetricView, series: Option.Option<SeriesHistory>, source: Source, columns: number): Details.DetailsView
+} = Function.dual(
+  4,
+  (view: MetricView, series: Option.Option<SeriesHistory>, source: Source, columns: number): Details.DetailsView => ({
+    title: "Selected metric",
+    full: [
+      Details.title(view.id, "text", copied(`the ID of ${view.id}`, view.id)),
+      ...typeLines(view, columns),
+      descriptionLine(view),
+      ...Details.group("Tags", tagLines(view)),
+      ...Details.group("Quantiles", quantileLines(view, series, columns)),
+      ...Details.group("Source", [
+        Details.text(sourceText(source)),
+        ...source.lastPoll.pipe(
+          lastPollText,
+          Array.map((text) => Details.text(text, "muted")),
+        ),
+        Details.DetailLine.Hint({ text: chartsShows(view), command: CommandMap.view_next, action: "Charts" }),
+      ]),
+    ],
+    summary: [
+      { line: Details.title(view.id), rank: 0 },
+      ...Array.map(typeLines(view, columns), (line, index) => ({ line, rank: 1 + index / 10 })),
+      ...Array.map(compactQuantiles(view, series, columns).lines, (text, index) => ({
+        line: Details.text(text),
+        rank: 2 + index / 10,
+      })),
+      ...Array.map(compactQuantiles(view, series, columns).note, (text) => ({
+        line: Details.text(text, "muted"),
+        rank: 3,
+      })),
+      { line: Details.text(sourceText(source), "muted"), rank: 4 },
+    ],
+  }),
+)
 
 export const noMetricDetails: Details.DetailsView = {
   title: "Selected metric",
@@ -376,13 +412,13 @@ export type TreeView = {
   readonly details: Details.LineCursor
 }
 
-export const metricsTreePane = (
-  context: MetricsFacts,
-  { treeScroll, details: detailsCursor }: TreeView,
-): MetricsTreePane => {
+export const metricsTreePane: {
+  (view: TreeView): (context: MetricsFacts) => MetricsTreePane
+  (context: MetricsFacts, view: TreeView): MetricsTreePane
+} = Function.dual(2, (context: MetricsFacts, view: TreeView): MetricsTreePane => {
   const layout = treeSplit(context)
   const rows = rowsOf(context)
-  const shown = Array.take(Array.drop(rows, treeScroll), metricRows(layout))
+  const shown = Array.take(Array.drop(rows, view.treeScroll), metricRows(layout))
   const details = treeDetails(context)
   const cursor = cursorIndex(rows, context.cursor)
 
@@ -390,9 +426,9 @@ export const metricsTreePane = (
     layout,
     summary: pollingSummary(context),
     rows: shown,
-    cursor: cursor - treeScroll,
+    cursor: cursor - view.treeScroll,
     window: {
-      first: treeScroll,
+      first: view.treeScroll,
       shown: shown.length,
       total: rows.length,
       selected: Array.isReadonlyArrayEmpty(rows) ? Option.none() : Option.some(cursor),
@@ -403,7 +439,7 @@ export const metricsTreePane = (
       inside(layout.main, layout.roomy).columns,
     ),
     details,
-    detailsTop: Details.shownOffset(detailsCursor.top, details.full.length, treeDetailsRows(context)),
-    detailsCursor: Details.cursorLine(detailsCursor, details.full),
+    detailsTop: Details.shownOffset(view.details.top, details.full.length, treeDetailsRows(context)),
+    detailsCursor: Details.cursorLine(view.details, details.full),
   }
-}
+})

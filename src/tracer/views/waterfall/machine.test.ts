@@ -59,7 +59,9 @@ const laterRoots = Array.makeBy(SpanTree.maxRetainedRoots, (index) =>
 )
 
 const ingestAll = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
-  SpanStore.use((store) => Effect.forEach(messages, (message) => store.ingest(reported(message)), { discard: true }))
+  SpanStore.use((store) =>
+    Effect.forEach(messages, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
+  )
 
 const windowOf = (context: TimelineContext) =>
   Option.map(context.framing, ({ window }) => [millisOf(window.start), millisOf(window.end)])
@@ -95,7 +97,7 @@ const after = (
   events: ReadonlyArray<TimelineEvent>,
   settled: (context: TimelineContext) => boolean,
 ) =>
-  Effect.forEach(events, (event) => send(actor, event), { discard: true }).pipe(
+  Effect.forEach(events, (event) => send(actor, event), { concurrency: 1, discard: true }).pipe(
     Effect.andThen(waitFor(actor, (snapshot) => settled(snapshot.context))),
     Effect.map((snapshot) => snapshot.context),
   )

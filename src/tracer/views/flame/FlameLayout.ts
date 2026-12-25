@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 
@@ -40,7 +41,10 @@ const framedDepths = 2
 
 const failedMark = "▌"
 
-export const boxRows = (frame: FlameFrame, window: RowWindow): ReadonlyArray<ReadonlyArray<FlameBox>> => {
+export const boxRows: {
+  (window: RowWindow): (frame: FlameFrame) => ReadonlyArray<ReadonlyArray<FlameBox>>
+  (frame: FlameFrame, window: RowWindow): ReadonlyArray<ReadonlyArray<FlameBox>>
+} = Function.dual(2, (frame: FlameFrame, window: RowWindow): ReadonlyArray<ReadonlyArray<FlameBox>> => {
   const rows = Array.makeBy(Number.max(window.count, 0), (): Array<FlameBox> => [])
   const afterLastRow = window.first + window.count
 
@@ -88,11 +92,14 @@ export const boxRows = (frame: FlameFrame, window: RowWindow): ReadonlyArray<Rea
   visit(frame.root, [], 0, frame.width)
 
   return rows
-}
+})
 
 const rowOf = (frame: FlameFrame, depth: number) => Array.flatten(boxRows(frame, { first: depth, count: 1 }))
 
-export const boxLabel = (node: FlameNode, cells: number): string => {
+export const boxLabel: {
+  (cells: number): (node: FlameNode) => string
+  (node: FlameNode, cells: number): string
+} = Function.dual(2, (node: FlameNode, cells: number): string => {
   const name = displayText(node.name)
   const running = hasUnendedTime(node) ? "+" : ""
   const full = `${name} · ${shortDuration(node.total)}${running}`
@@ -106,7 +113,7 @@ export const boxLabel = (node: FlameNode, cells: number): string => {
   }
 
   return padEndToCells(`${midEllipsis(name, cells - running.length)}${running}`, cells)
-}
+})
 
 const fillOf = (box: FlameBox, selected: NamePath): BoxFill => {
   if (samePath(box.path, selected)) {
@@ -149,31 +156,37 @@ const endOf = (box: FlameBox) => box.column + box.width
 const startAfter = (boxes: ReadonlyArray<FlameBox>, index: number) =>
   Option.match(Array.get(boxes, index - 1), { onNone: () => 0, onSome: endOf })
 
-export const paintRow = (
-  boxes: ReadonlyArray<FlameBox>,
-  width: number,
-  selected: NamePath,
-): ReadonlyArray<FlameRun> => [
+export const paintRow: {
+  (width: number, selected: NamePath): (boxes: ReadonlyArray<FlameBox>) => ReadonlyArray<FlameRun>
+  (boxes: ReadonlyArray<FlameBox>, width: number, selected: NamePath): ReadonlyArray<FlameRun>
+} = Function.dual(3, (boxes: ReadonlyArray<FlameBox>, width: number, selected: NamePath): ReadonlyArray<FlameRun> => [
   ...Array.flatMap(boxes, (box, index) => [...gap(box.column - startAfter(boxes, index)), ...boxRuns(box, selected)]),
   ...gap(width - startAfter(boxes, boxes.length)),
-]
+])
 
-export const widestChild = (frame: FlameFrame, selected: NamePath): Option.Option<NamePath> =>
+export const widestChild: {
+  (selected: NamePath): (frame: FlameFrame) => Option.Option<NamePath>
+  (frame: FlameFrame, selected: NamePath): Option.Option<NamePath>
+} = Function.dual(2, (frame: FlameFrame, selected: NamePath): Option.Option<NamePath> =>
   Array.reduce(rowOf(frame, selected.length + 1), Option.none<FlameBox>(), (widest, box) =>
     startsWith(box.path, selected) &&
     Option.match(widest, { onNone: () => true, onSome: (found) => box.width > found.width })
       ? Option.some(box)
       : widest,
-  ).pipe(Option.map((box) => box.path))
+  ).pipe(Option.map((box) => box.path)),
+)
 
 export const parentOf = (selected: NamePath): Option.Option<NamePath> =>
   Array.isReadonlyArrayNonEmpty(selected) ? Option.some(Array.initNonEmpty(selected)) : Option.none()
 
-export const rowNeighbor = (frame: FlameFrame, selected: NamePath, step: -1 | 1): Option.Option<NamePath> => {
+export const rowNeighbor: {
+  (selected: NamePath, step: -1 | 1): (frame: FlameFrame) => Option.Option<NamePath>
+  (frame: FlameFrame, selected: NamePath, step: -1 | 1): Option.Option<NamePath>
+} = Function.dual(3, (frame: FlameFrame, selected: NamePath, step: -1 | 1): Option.Option<NamePath> => {
   const row = rowOf(frame, selected.length)
 
   return Array.findFirstIndex(row, (box) => samePath(box.path, selected)).pipe(
     Option.flatMap((index) => Array.get(row, index + step)),
     Option.map((box) => box.path),
   )
-}
+})

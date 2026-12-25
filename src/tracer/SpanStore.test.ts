@@ -155,7 +155,7 @@ describe("throttledTrees", () => {
       yield* Effect.forEach(
         roots(300),
         (root) => store.ingest(reported(root)).pipe(Effect.andThen(TestClock.adjust("1 millis"))),
-        { discard: true },
+        { concurrency: 1, discard: true },
       )
       yield* TestClock.adjust("1 second")
 
@@ -174,7 +174,7 @@ describe("throttledTrees", () => {
       yield* Effect.forEach(
         roots(10),
         (root) => store.ingest(reported(root)).pipe(Effect.andThen(TestClock.adjust("1 millis"))),
-        { discard: true },
+        { concurrency: 1, discard: true },
       )
       yield* TestClock.adjust("90 millis")
 

@@ -1,6 +1,7 @@
 import * as Array from "effect/Array"
 import * as BigInt from "effect/BigInt"
 import * as DateTime from "effect/DateTime"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as String from "effect/String"
@@ -35,7 +36,10 @@ export const gridSize = (area: GridSize): GridSize => ({
 
 const ramp: Array.NonEmptyReadonlyArray<string> = ["░", "▒", "▓", "█"]
 
-export const densityGlyph = (count: number, mostSpans: number) =>
+export const densityGlyph: {
+  (mostSpans: number): (count: number) => string
+  (count: number, mostSpans: number): string
+} = Function.dual(2, (count: number, mostSpans: number): string =>
   count === 0
     ? " "
     : Array.getUnsafe(
@@ -44,7 +48,8 @@ export const densityGlyph = (count: number, mostSpans: number) =>
           minimum: 0,
           maximum: ramp.length - 1,
         }),
-      )
+      ),
+)
 
 const boundText = (bucket: DurationBuckets.Bucket) =>
   bucket === DurationBuckets.lastBucket ? "∞" : shortUpperBound(DurationBuckets.upperBound(bucket))
@@ -91,7 +96,7 @@ const bandRow = (grid: Grid, band: number, cursor: LatencyGrid.Cell, labelled: b
 }
 
 const timeRuler = (time: TimeAxis) =>
-  Option.match(ViewWindow.make(time.end - BigInt.BigInt(time.columns) * time.step, time.end), {
+  Option.match(ViewWindow.make({ start: time.end - BigInt.BigInt(time.columns) * time.step, end: time.end }), {
     onNone: () => "",
     onSome: (window) => ruler(window, cells(time.columns), time.newest),
   })
@@ -111,14 +116,13 @@ const bandRows = (grid: Grid, cursor: LatencyGrid.Cell, rows: number) => {
 }
 
 /** `rows` rows of bands, each band the same number of rows high, the cursor cell drawn solid in the accent. */
-export const chartRows = (
-  grid: Grid,
-  cursor: LatencyGrid.Cell,
-  rows: number,
-): ReadonlyArray<ReadonlyArray<Segment>> => [
+export const chartRows: {
+  (cursor: LatencyGrid.Cell, rows: number): (grid: Grid) => ReadonlyArray<ReadonlyArray<Segment>>
+  (grid: Grid, cursor: LatencyGrid.Cell, rows: number): ReadonlyArray<ReadonlyArray<Segment>>
+} = Function.dual(3, (grid: Grid, cursor: LatencyGrid.Cell, rows: number): ReadonlyArray<ReadonlyArray<Segment>> => [
   ...bandRows(grid, LatencyGrid.clampedCell(grid, cursor), rows),
   [segment(" ".repeat(labelWidth), "row"), segment("└", "axis"), segment(timeRuler(grid.time), "label")],
-]
+])
 
 const agoText = (nanos: bigint) => shortDuration(Number.Number(nanos))
 
@@ -156,10 +160,13 @@ const cellText = (summary: CellSummary, ended: string, separator: string) =>
   Array.join([bandRange(summary.band), ended, plural(summary.count, "span")], separator)
 
 /** The cell's durations, time range and count, then as many of its three most frequent names as fit `width`. */
-export const footerLines = (summary: CellSummary, width: number): readonly [string, string] => [
+export const footerLines: {
+  (width: number): (summary: CellSummary) => readonly [string, string]
+  (summary: CellSummary, width: number): readonly [string, string]
+} = Function.dual(2, (summary: CellSummary, width: number): readonly [string, string] => [
   cellText(summary, relativeEnded(summary), "  "),
   namesFitting(summary, width),
-]
+])
 
 export const copiedText = (summary: CellSummary) => {
   const cell = cellText(summary, absoluteEnded(summary), ", ")
@@ -167,7 +174,10 @@ export const copiedText = (summary: CellSummary) => {
   return summary.count === 0 ? cell : `${cell}: ${namesLine(summary, topNames, ", ")}`
 }
 
-export const scopeText = (filter: NameFilter, grid: Option.Option<Grid>) => {
+export const scopeText: {
+  (grid: Option.Option<Grid>): (filter: NameFilter) => string
+  (filter: NameFilter, grid: Option.Option<Grid>): string
+} = Function.dual(2, (filter: NameFilter, grid: Option.Option<Grid>): string => {
   const counts = Option.match(grid, {
     onNone: () => [],
     onSome: ({ counted, total }) => [
@@ -185,11 +195,19 @@ export const scopeText = (filter: NameFilter, grid: Option.Option<Grid>) => {
     ],
     " · ",
   )
+})
+
+export type ShownNames = {
+  readonly names: ReadonlyArray<LatencyGrid.NameCount>
+  readonly more: number
 }
 
-export const cellNames = (summary: CellSummary, shown: number) => ({
+export const cellNames: {
+  (shown: number): (summary: CellSummary) => ShownNames
+  (summary: CellSummary, shown: number): ShownNames
+} = Function.dual(2, (summary: CellSummary, shown: number): ShownNames => ({
   names: Array.take(summary.names, shown),
   more: Number.max(summary.names.length - shown, 0),
-})
+}))
 
 export const compactNames = (summary: CellSummary) => namesLine(summary, topNames, "  ")

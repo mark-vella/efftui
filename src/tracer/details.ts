@@ -1,8 +1,10 @@
 import * as Array from "effect/Array"
 import * as Data from "effect/Data"
 import * as Duration from "effect/Duration"
+import * as Function from "effect/Function"
 import * as Inspectable from "effect/Inspectable"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Record from "effect/Record"
 import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
@@ -77,12 +79,12 @@ const outcomeLines = (info: SpanInfo.SpanInfo): ReadonlyArray<Details.DetailLine
       }),
   })
 
-const othersText = (comparison: Extract<Comparison, { readonly _tag: "Compared" }>) =>
+const othersText = (comparison: Data.TaggedEnum.Value<Comparison, "Compared">) =>
   comparison.others === 0
     ? `the only ended ${comparison.name}`
     : `${comparison.faster} faster, ${comparison.tied} tied, ${comparison.slower} slower of ${plural(comparison.others, "other")}`
 
-const othersLines = (comparison: Extract<Comparison, { readonly _tag: "Compared" }>) =>
+const othersLines = (comparison: Data.TaggedEnum.Value<Comparison, "Compared">) =>
   comparison.others === 0
     ? [Details.text(`the only ended ${comparison.name}`)]
     : [
@@ -186,11 +188,12 @@ const summaryLines = (node: SpanTree.SpanNode, info: SpanInfo.SpanInfo, comparis
     line: Details.text(`location ${locationText(info)} · trace ${info.traceId} · span ${info.spanId}`, "muted"),
     rank: 4,
   },
-  ...Option.toArray(
-    Option.map(Array.last(info.events), (event) => ({
+  ...Array.last(info.events).pipe(
+    Option.map((event) => ({
       line: Details.text(`event ${eventText(event)}`, "muted"),
       rank: 5,
     })),
+    Option.toArray,
   ),
   {
     line: Details.DetailLine.Hint({
@@ -217,7 +220,7 @@ const originName = Origin.$match({
 })
 
 const signed = (offset: Duration.Duration) =>
-  Duration.isNegative(offset) ? `-${formatDuration(Duration.abs(offset))}` : `+${formatDuration(offset)}`
+  Duration.isNegative(offset) ? `-${offset.pipe(Duration.abs, formatDuration)}` : `+${formatDuration(offset)}`
 
 const offsetFrom = (offset: Duration.Duration, origin: Origin) => `${signed(offset)} from ${originName(origin)}`
 
@@ -238,37 +241,57 @@ const timingLines = (timing: SpanInfo.SpanTiming, origin: Origin) =>
     ],
   })
 
-export const spanDetails = (
-  tree: SpanTree.SpanTree,
-  spanId: string,
-  now: bigint,
-  origin: Option.Option<Origin> = Option.none(),
-): Option.Option<Details.DetailsView> =>
-  Option.flatMap(SpanTree.find(tree, spanId), (node) =>
-    Option.map(
-      Option.all({
-        info: SpanInfo.spanInfo(tree, spanId, Option.match(origin, { onNone: () => now, onSome: ({ at }) => at }), now),
-        comparison: sameNameComparison(tree, spanId),
-      }),
-      ({ info, comparison }) => ({
-        title: "Selected span",
-        full: [
-          Details.title(info.name),
-          outcomeLine(node, info, now),
-          ...Details.group("Outcome", outcomeLines(info)),
-          ...Option.match(origin, {
-            onNone: () => [],
-            onSome: (from) => Details.group("Timing", timingLines(info.timing, from)),
+export const spanDetails: {
+  (
+    spanId: string,
+    now: bigint,
+    origin?: Option.Option<Origin>,
+  ): (tree: SpanTree.SpanTree) => Option.Option<Details.DetailsView>
+  (
+    tree: SpanTree.SpanTree,
+    spanId: string,
+    now: bigint,
+    origin?: Option.Option<Origin>,
+  ): Option.Option<Details.DetailsView>
+} = Function.dual(
+  (args) => Predicate.isObject(args[0]),
+  (
+    tree: SpanTree.SpanTree,
+    spanId: string,
+    now: bigint,
+    origin: Option.Option<Origin> = Option.none(),
+  ): Option.Option<Details.DetailsView> =>
+    Option.flatMap(SpanTree.find(tree, spanId), (node) =>
+      Option.map(
+        Option.all({
+          info: SpanInfo.spanInfo({
+            tree,
+            spanId,
+            origin: Option.match(origin, { onNone: () => now, onSome: ({ at }) => at }),
+            now,
           }),
-          ...Details.group("Compared with the same name", comparisonLines(node, comparison)),
-          ...Details.group("Identity", identityLines(node, info)),
-          ...Details.group(`Attributes · ${shownAttributes(info).length}`, attributeLines(node, info)),
-          ...Details.group(`Events · ${info.events.length}`, eventLines(node, info)),
-        ],
-        summary: summaryLines(node, info, comparison, now),
-      }),
+          comparison: sameNameComparison(tree, spanId),
+        }),
+        ({ info, comparison }) => ({
+          title: "Selected span",
+          full: [
+            Details.title(info.name),
+            outcomeLine(node, info, now),
+            ...Details.group("Outcome", outcomeLines(info)),
+            ...Option.match(origin, {
+              onNone: () => [],
+              onSome: (from) => Details.group("Timing", timingLines(info.timing, from)),
+            }),
+            ...Details.group("Compared with the same name", comparisonLines(node, comparison)),
+            ...Details.group("Identity", identityLines(node, info)),
+            ...Details.group(`Attributes · ${shownAttributes(info).length}`, attributeLines(node, info)),
+            ...Details.group(`Events · ${info.events.length}`, eventLines(node, info)),
+          ],
+          summary: summaryLines(node, info, comparison, now),
+        }),
+      ),
     ),
-  )
+)
 
 export const noSpanDetails: Details.DetailsView = {
   title: "Selected span",

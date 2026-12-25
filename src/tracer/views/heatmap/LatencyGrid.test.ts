@@ -188,7 +188,8 @@ describe("the latency grid", () => {
   })
 
   test("a point on a cell stays on that cell's spans when a later span makes the time steps longer", () => {
-    const point = LatencyGrid.pointOfCell(Option.getOrThrow(gridOf(spans, 5, 3)), { column: 0, band: 0 })
+    const shorter = Option.getOrThrow(gridOf(spans, 5, 3))
+    const point = LatencyGrid.pointOfCell(shorter, { column: 0, band: 0 })
     const late = span({ spanId: "late", name: "late", status: succeededBetween(ms(39), ms(40)) })
     const grid = Option.getOrThrow(gridOf(ingestReported(spans, late), 5, 3))
     const cell = LatencyGrid.cellOfPoint(grid, point)

@@ -1,5 +1,6 @@
 import * as Array from "effect/Array"
 import * as BigInt from "effect/BigInt"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as String from "effect/String"
 
@@ -69,7 +70,10 @@ const fits = (ticks: ReadonlyArray<Tick>, stepCells: number) =>
  * from `origin` at each round step (1, 2 or 5 of some power of ten
  * nanoseconds), choosing the finest step whose labels do not touch.
  */
-export const ruler = (window: TimeWindow, width: Cells, origin: bigint): string => {
+export const ruler: {
+  (width: Cells, origin: bigint): (window: TimeWindow) => string
+  (window: TimeWindow, width: Cells, origin: bigint): string
+} = Function.dual(3, (window: TimeWindow, width: Cells, origin: bigint): string => {
   const length = Number(ViewWindow.length(window))
 
   const ticks = Array.findFirst(steps, (step) => {
@@ -96,4 +100,4 @@ export const ruler = (window: TimeWindow, width: Cells, origin: bigint): string 
   )
 
   return String.padEnd(width)(line)
-}
+})

@@ -2,6 +2,7 @@ import * as Array from "effect/Array"
 import * as BigInt from "effect/BigInt"
 import * as Duration from "effect/Duration"
 import * as Exit from "effect/Exit"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 
 import * as DurationBuckets from "./DurationBuckets.ts"
@@ -75,13 +76,17 @@ export const outcomeOf = SpanTree.SpanStatus.$match({
 
 const unendedFor = (startTime: bigint, until: bigint) => `${formatNanos(Number(BigInt.max(until - startTime, 0n)))}+`
 
-export const durationText = (status: SpanTree.SpanStatus, now: bigint) =>
+export const durationText: {
+  (now: bigint): (status: SpanTree.SpanStatus) => string
+  (status: SpanTree.SpanStatus, now: bigint): string
+} = Function.dual(2, (status: SpanTree.SpanStatus, now: bigint): string =>
   SpanTree.SpanStatus.$match(status, {
     External: () => "",
     Running: ({ startTime }) => unendedFor(startTime, now),
     LastSeen: ({ startTime, lastSeenAt }) => unendedFor(startTime, lastSeenAt),
     Ended: ({ duration }) => formatDuration(duration),
-  })
+  }),
+)
 
 export const estimateText = DurationBuckets.QuantileEstimate.$match({
   AtMost: ({ nanos }) => `≤${shortUpperBound(nanos)}`,

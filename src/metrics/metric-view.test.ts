@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
 import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
+
+import { counter } from "@efftui/testing/metrics-app.ts"
 
 import {
   bucketLabel,
@@ -11,12 +15,14 @@ import {
   formatCompactNumber,
   RankBucket,
   rankBucket,
+  seriesKey,
   toMetricViews,
 } from "./metric-view.ts"
 import type { Bucket, MetricView } from "./metric-view.ts"
 
-const decodeWireLine = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.MetricsSnapshot)),
+const decodeWireLine = Function.flow(
+  Schema.decodeUnknownResult(Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.MetricsSnapshot))),
+  Result.getOrThrow,
 )
 
 const viewsOf = (line: string) => Array.map(toMetricViews(decodeWireLine(line)), (view) => Struct.omit(view, ["key"]))
@@ -41,6 +47,18 @@ const meanOf = (unit: string, sum: number, count: number) =>
       `{"id":"latency","type":"Histogram","description":null,"attributes":{"unit":"${unit}"},"state":{"buckets":[[1000,${count}]],"count":${count},"min":0,"max":900,"sum":${sum}}}`,
     ),
   )
+
+describe("seriesKey", () => {
+  test("a series is keyed by the JSON of its type, id, description and attributes sorted by name", () => {
+    expect([
+      seriesKey(counter("requests", 0)),
+      seriesKey(counter('re"quests', 1n, { route: "/a b", "10": "x", "2": "y" }, { description: "Served\n" })),
+    ]).toEqual([
+      '["Counter","requests",null,[]]',
+      String.raw`["Counter","re\"quests","Served\n",[["10","x"],["2","y"],["route","/a b"]]]`,
+    ])
+  })
+})
 
 describe("toMetricViews", () => {
   test("a counter reads its count with the unit attribute, and keeps its other attributes as tags", () => {

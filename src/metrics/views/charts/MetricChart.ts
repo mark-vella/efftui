@@ -38,7 +38,7 @@ export type Point = {
 }
 
 const secondsBetween = (earlier: DateTime.Utc, later: DateTime.Utc) =>
-  Duration.toSeconds(DateTime.distance(earlier, later))
+  earlier.pipe(DateTime.distance(later), Duration.toSeconds)
 
 const quotientAt = (at: DateTime.Utc, dividend: number, divisor: number): ReadonlyArray<Point> => {
   const value = dividend / divisor
@@ -71,9 +71,9 @@ export const meansPerPoll = (samples: ReadonlyArray<ObservationsSample>): Readon
 const quantilePoints = (samples: ReadonlyArray<QuantilesSample>, index: number): ReadonlyArray<Point> =>
   Array.getSomes(
     Array.map(samples, ({ at, quantiles }) =>
-      Option.map(
-        Option.flatMap(Array.get(quantiles, index), (quantile) => quantile.value),
-        (value) => ({ at, value }),
+      Array.get(quantiles, index).pipe(
+        Option.flatMap((quantile) => quantile.value),
+        Option.map((value) => ({ at, value })),
       ),
     ),
   )
@@ -162,7 +162,10 @@ const summaryHistory = (view: MetricView, samples: ReadonlyArray<QuantilesSample
 
 const noFiniteValues = "No finite values yet."
 
-export const historyOf = (view: MetricView, series: SeriesHistory): History =>
+export const historyOf: {
+  (series: SeriesHistory): (view: MetricView) => History
+  (view: MetricView, series: SeriesHistory): History
+} = Function.dual(2, (view: MetricView, series: SeriesHistory): History =>
   SeriesHistory.match(series, {
     Counter: ({ samples }) =>
       oneLine(
@@ -184,7 +187,8 @@ export const historyOf = (view: MetricView, series: SeriesHistory): History =>
         fromSecondPoll(samples, "rate", noFiniteValues),
       ),
     Summary: ({ samples }) => summaryHistory(view, samples),
-  })
+  }),
+)
 
 const axisRows = 2
 
@@ -203,7 +207,7 @@ const agoText = (reference: Option.Option<DateTime.Utc>, newest: DateTime.Utc, a
     return Option.isSome(reference) ? "last poll" : "newest"
   }
 
-  return `−${spanText(DateTime.distance(at, from))}`
+  return `−${at.pipe(DateTime.distance(from), spanText)}`
 }
 
 const axisLabels = (labelColumns: number, plotColumns: number, oldestColumn: number, left: string, right: string) => {
@@ -225,7 +229,10 @@ const axisLabels = (labelColumns: number, plotColumns: number, oldestColumn: num
   return `${" ".repeat(labelColumns + 1)}${labels()}`
 }
 
-export const plotHistory = (history: History, size: ChartSize, lastPoll: Option.Option<DateTime.Utc>): HistoryPlot => {
+export const plotHistory: {
+  (size: ChartSize, lastPoll: Option.Option<DateTime.Utc>): (history: History) => HistoryPlot
+  (history: History, size: ChartSize, lastPoll: Option.Option<DateTime.Utc>): HistoryPlot
+} = Function.dual(3, (history: History, size: ChartSize, lastPoll: Option.Option<DateTime.Utc>): HistoryPlot => {
   const plot = lineChart(
     Array.map(history.lines, (line) => ({ values: values(line.points), ink: line.ink })),
     { columns: size.columns, rows: size.rows - axisRows },
@@ -268,7 +275,7 @@ export const plotHistory = (history: History, size: ChartSize, lastPoll: Option.
   return Array.isReadonlyArrayEmpty(plot.rows)
     ? { rows: [], mostDrawn: 0, mostPoints }
     : { rows: [...plot.rows, ...axis], mostDrawn, mostPoints }
-}
+})
 
 export const fewestHistoryRows = 2 + axisRows
 
@@ -284,12 +291,12 @@ const rankText = (view: MetricView, notation: Notation) =>
       }),
   })
 
-export const rankSegments = (view: MetricView, notation: Notation): ReadonlyArray<string> =>
+const rankSegments = (view: MetricView, notation: Notation): ReadonlyArray<string> =>
   Array.map(RankQuantiles, (quantile) => rankText(view, notation)(rankBucket(view.buckets, quantile)))
 
 const countIn: Record<Notation, (count: number) => string> = { whole: formatNumber, compact: formatCompactNumber }
 
-export const rankNote = (view: MetricView, notation: Notation): ReadonlyArray<string> => [
+const rankNote = (view: MetricView, notation: Notation): ReadonlyArray<string> => [
   "nearest-rank buckets, not values",
   `of ${countIn[notation](observationCount(view))} observations`,
   "since client start",
@@ -377,7 +384,10 @@ const summaryDistribution = (view: MetricView, samples: ReadonlyArray<QuantilesS
       })
 }
 
-export const distributionOf = (view: MetricView, series: SeriesHistory): Distribution =>
+export const distributionOf: {
+  (series: SeriesHistory): (view: MetricView) => Distribution
+  (view: MetricView, series: SeriesHistory): Distribution
+} = Function.dual(2, (view: MetricView, series: SeriesHistory): Distribution =>
   SeriesHistory.match(series, {
     Counter: () => Distribution.None({ text: "A counter has no distribution." }),
     Gauge: () => Distribution.None({ text: "A gauge has no distribution." }),
@@ -392,39 +402,64 @@ export const distributionOf = (view: MetricView, series: SeriesHistory): Distrib
             forms: [{ bars: Array.map(occurrences, ({ label, count }) => countBar(label, count)), notes: [] }],
           }),
     Summary: ({ samples }) => summaryDistribution(view, samples),
-  })
+  }),
+)
 
 const fits = (form: BarsForm, labels: BarLabels, columns: number) =>
   (labels === "cut" || wholeLabelsFit(form.bars, columns)) &&
   Array.every(form.notes, (segments) => segmentsFit(segments, columns))
 
-export const formFitting = (
-  { labels, forms }: Data.TaggedEnum.Value<Distribution, "Bars">,
-  columns: number,
-): BarsForm =>
+const formFitting = ({ labels, forms }: Data.TaggedEnum.Value<Distribution, "Bars">, columns: number): BarsForm =>
   Option.getOrElse(
     Array.findFirst(forms, (form) => fits(form, labels, columns)),
     () => Array.lastNonEmpty(forms),
   )
 
-export const distributionLines = (
-  distribution: Data.TaggedEnum.Value<Distribution, "Bars">,
-  columns: number,
-  wrap: (segments: ReadonlyArray<string>, columns: number) => ReadonlyArray<string>,
-): ReadonlyArray<Row> => {
-  const { bars, notes } = formFitting(distribution, columns)
+export const distributionLines: {
+  (
+    columns: number,
+    wrap: (segments: ReadonlyArray<string>, columns: number) => ReadonlyArray<string>,
+  ): (distribution: Data.TaggedEnum.Value<Distribution, "Bars">) => ReadonlyArray<Row>
+  (
+    distribution: Data.TaggedEnum.Value<Distribution, "Bars">,
+    columns: number,
+    wrap: (segments: ReadonlyArray<string>, columns: number) => ReadonlyArray<string>,
+  ): ReadonlyArray<Row>
+} = Function.dual(
+  3,
+  (
+    distribution: Data.TaggedEnum.Value<Distribution, "Bars">,
+    columns: number,
+    wrap: (segments: ReadonlyArray<string>, columns: number) => ReadonlyArray<string>,
+  ): ReadonlyArray<Row> => {
+    const { bars, notes } = formFitting(distribution, columns)
 
-  return [
-    ...barChart(bars, columns, distribution.labels),
-    ...Array.flatMap(notes, (segments) => Array.map(wrap(segments, columns), (line): Row => [run(line, "muted")])),
-  ]
+    return [
+      ...barChart(bars, columns, distribution.labels),
+      ...Array.flatMap(notes, (segments) => Array.map(wrap(segments, columns), (line): Row => [run(line, "muted")])),
+    ]
+  },
+)
+
+/** `size` of `total` rows, resting around the row `anchor`. */
+export type ScrolledWindow = {
+  readonly anchor: number
+  readonly size: number
+  readonly total: number
 }
 
-const windowStart = (anchor: number, size: number, total: number) =>
-  Number.clamp(anchor - Math.floor((size - 1) / 2), { minimum: 0, maximum: Number.max(total - size, 0) })
+type OffsetWindow = ScrolledWindow & { readonly offset: number }
 
-export const scrolledStart = (anchor: number, offset: number, size: number, total: number) =>
-  Number.clamp(windowStart(anchor, size, total) + offset, { minimum: 0, maximum: Number.max(total - size, 0) })
+const windowStart = (window: ScrolledWindow) =>
+  Number.clamp(window.anchor - Math.floor((window.size - 1) / 2), {
+    minimum: 0,
+    maximum: Number.max(window.total - window.size, 0),
+  })
 
-export const clampedOffset = (anchor: number, offset: number, size: number, total: number) =>
-  scrolledStart(anchor, offset, size, total) - windowStart(anchor, size, total)
+export const scrolledStart = (window: OffsetWindow) =>
+  Number.clamp(windowStart(window) + window.offset, {
+    minimum: 0,
+    maximum: Number.max(window.total - window.size, 0),
+  })
+
+export const clampedOffset = (window: OffsetWindow) => scrolledStart(window) - windowStart(window)

@@ -81,7 +81,7 @@ const connectDemo = (port: number, name: string) =>
   demo.pipe(Effect.provide(DevTools.layer(`ws://localhost:${port}/?name=${name}`)), Effect.forkScoped)
 
 const sendAll = (actor: ClientsActor, events: ReadonlyArray<ClientsEvent>) =>
-  Effect.forEach(events, (event) => send(actor, event), { discard: true })
+  Effect.forEach(events, (event) => send(actor, event), { concurrency: 1, discard: true })
 
 const portIsBound = (port: number) =>
   BunWebSocketServer.make(port).pipe(
@@ -160,7 +160,7 @@ const playBurst =
       yield* Effect.forEach(
         Array.range(1, expected.toggles),
         (toggle) => send(actor, { type: "SERVER.TOGGLE" }).pipe(Effect.andThen(pauseAfterToggle(round, toggle))),
-        { discard: true },
+        { concurrency: 1, discard: true },
       )
 
       const changes = yield* statusChanges(expected.statusChanges.length).pipe(
@@ -229,7 +229,11 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
 
           return SessionWrites.of({
             ...writes,
-            toggleServer: (consumer) => Deferred.await(gate).pipe(Effect.andThen(writes.toggleServer(consumer))),
+            toggleServer: Effect.fn("SessionWrites.toggleServer")(function* (consumer) {
+              yield* Deferred.await(gate)
+
+              return yield* writes.toggleServer(consumer)
+            }),
           })
         }),
       ).pipe(Layer.provideMerge(appLayerOn(port)))
@@ -659,7 +663,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
                 feed
                   .clients({ clients: second % 2 === 0 ? [checkout] : [], active: Option.none() }, 0)
                   .pipe(Effect.andThen(reach(actor, arrived(second))), Effect.andThen(TestClock.adjust("1 second"))),
-              { discard: true },
+              { concurrency: 1, discard: true },
             )
 
             const log = actor.getSnapshot().context.log

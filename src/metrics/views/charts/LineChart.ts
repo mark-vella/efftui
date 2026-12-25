@@ -82,71 +82,92 @@ const noPlot = (lines: ReadonlyArray<Line>): Plot => ({
  * The y-axis runs from zero (or the lowest value below it) to the highest value, widened to a round step (see
  * `roundAxis`). Where two lines cross, the later one is drawn. A chart under two rows, or with no values, has no rows.
  */
-export const lineChart = (
-  lines: ReadonlyArray<Line>,
-  size: ChartSize,
-  formatFor: (ticks: ReadonlyArray<number>) => (tick: number) => string,
-): Plot => {
-  const topLevel = size.rows - 1
-  const allValues = Array.flatMap(lines, (line) => line.values)
+export const lineChart: {
+  (
+    size: ChartSize,
+    formatFor: (ticks: ReadonlyArray<number>) => (tick: number) => string,
+  ): (lines: ReadonlyArray<Line>) => Plot
+  (
+    lines: ReadonlyArray<Line>,
+    size: ChartSize,
+    formatFor: (ticks: ReadonlyArray<number>) => (tick: number) => string,
+  ): Plot
+} = Function.dual(
+  3,
+  (
+    lines: ReadonlyArray<Line>,
+    size: ChartSize,
+    formatFor: (ticks: ReadonlyArray<number>) => (tick: number) => string,
+  ): Plot => {
+    const topLevel = size.rows - 1
+    const allValues = Array.flatMap(lines, (line) => line.values)
 
-  if (topLevel < 1 || Array.isReadonlyArrayEmpty(allValues)) {
-    return noPlot(lines)
-  }
+    if (topLevel < 1 || Array.isReadonlyArrayEmpty(allValues)) {
+      return noPlot(lines)
+    }
 
-  const labelsOf = (axis: Axis) => {
-    const format = formatFor(axis.ticks)
+    const labelsOf = (axis: Axis) => {
+      const format = formatFor(axis.ticks)
 
-    return new Map(Array.map(axis.ticks, (tick) => [stepOf(axis.range, tick, topLevel), format(tick)]))
-  }
+      return new Map(
+        Array.map(axis.ticks, (tick) => [stepOf({ range: axis.range, value: tick, steps: topLevel }), format(tick)]),
+      )
+    }
 
-  const plotColumnsBeside = (labels: ReadonlyMap<number, string>) =>
-    Number.max(size.columns - labelWidth(labels) - 1, 1)
+    const plotColumnsBeside = (labels: ReadonlyMap<number, string>) =>
+      Number.max(size.columns - labelWidth(labels) - 1, 1)
 
-  const axisOf = (someLines: ReadonlyArray<Line>) =>
-    roundAxis(rangeFromZero(Array.flatMap(someLines, (line) => line.values)), topLevel)
+    const axisOf = (someLines: ReadonlyArray<Line>) =>
+      roundAxis(rangeFromZero(Array.flatMap(someLines, (line) => line.values)), topLevel)
 
-  const plotColumnsFor = (someLines: ReadonlyArray<Line>) => plotColumnsBeside(labelsOf(axisOf(someLines)))
+    const plotColumnsFor = (someLines: ReadonlyArray<Line>) => plotColumnsBeside(labelsOf(axisOf(someLines)))
 
-  const newest = (columns: number) =>
-    Array.map(lines, (line) => ({ ...line, values: Array.takeRight(line.values, columns + 1) }))
+    const newest = (columns: number) =>
+      Array.map(lines, (line) => ({ ...line, values: Array.takeRight(line.values, columns + 1) }))
 
-  const shown = newest(plotColumnsFor(newest(plotColumnsFor(lines))))
-  const axis = axisOf(shown)
-  const labels = labelsOf(axis)
-  const width = labelWidth(labels)
-  const plotColumns = plotColumnsBeside(labels)
+    const shown = newest(plotColumnsFor(newest(plotColumnsFor(lines))))
+    const axis = axisOf(shown)
+    const labels = labelsOf(axis)
+    const width = labelWidth(labels)
+    const plotColumns = plotColumnsBeside(labels)
 
-  const drawn = new Map(
-    Array.flatMap(shown, (line) =>
-      Array.map(
-        strokesOf(
-          Array.map(line.values, (value) => stepOf(axis.range, value, topLevel)),
-          plotColumns,
+    const drawn = new Map(
+      Array.flatMap(shown, (line) =>
+        Array.map(
+          strokesOf(
+            Array.map(line.values, (value) => stepOf({ range: axis.range, value, steps: topLevel })),
+            plotColumns,
+          ),
+          (stroke) => [strokeKey(stroke.column, stroke.level), run(stroke.glyph, line.ink)] as const,
         ),
-        (stroke) => [strokeKey(stroke.column, stroke.level), run(stroke.glyph, line.ink)] as const,
       ),
-    ),
-  )
+    )
 
-  const cellAt = (column: number, level: number) =>
-    Option.getOrElse(Option.fromUndefinedOr(drawn.get(strokeKey(column, level))), () => run(" ", "muted"))
+    const cellAt = (column: number, level: number) =>
+      Option.getOrElse(Option.fromUndefinedOr(drawn.get(strokeKey(column, level))), () => run(" ", "muted"))
 
-  const rows = Array.map(Array.range(0, topLevel), (row): Row => {
-    const level = topLevel - row
-    const axisLabel = Option.fromUndefinedOr(labels.get(level))
+    const rows = Array.map(Array.range(0, topLevel), (row): Row => {
+      const level = topLevel - row
+      const axisLabel = Option.fromUndefinedOr(labels.get(level))
 
-    return [
-      run(String.padStart(width)(Option.getOrElse(axisLabel, () => "")), "muted"),
-      run(Option.isSome(axisLabel) ? "┤" : "│", "muted"),
-      ...runsOf(Array.makeBy(plotColumns, (column) => cellAt(column, level))),
-    ]
-  })
+      return [
+        run(
+          axisLabel.pipe(
+            Option.getOrElse(() => ""),
+            String.padStart(width),
+          ),
+          "muted",
+        ),
+        run(Option.isSome(axisLabel) ? "┤" : "│", "muted"),
+        ...runsOf(Array.makeBy(plotColumns, (column) => cellAt(column, level))),
+      ]
+    })
 
-  return {
-    rows,
-    labelColumns: width,
-    plotColumns,
-    drawnPerLine: Array.map(shown, (line) => Number.min(line.values.length, plotColumns + 1)),
-  }
-}
+    return {
+      rows,
+      labelColumns: width,
+      plotColumns,
+      drawnPerLine: Array.map(shown, (line) => Number.min(line.values.length, plotColumns + 1)),
+    }
+  },
+)

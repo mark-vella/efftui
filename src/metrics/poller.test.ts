@@ -1,6 +1,7 @@
 import { describe, expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as DateTime from "effect/DateTime"
+import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Equal from "effect/Equal"
@@ -33,6 +34,7 @@ import { InvalidPollInterval } from "./error.ts"
 import { frameHistory, framePolledAt, frameViews, MetricsFrame, SelectionGeneration } from "./frame.ts"
 import { SeriesHistory } from "./history.ts"
 import type { MetricHistory } from "./history.ts"
+import { seriesKey } from "./metric-view.ts"
 import type { MetricView } from "./metric-view.ts"
 import { InitialPollInterval, MetricsPoller, MetricsRequestTimeout, Refreshed, metricsPollerLayer } from "./poller.ts"
 import { PollingStatus } from "./polling.ts"
@@ -124,7 +126,7 @@ const isObserved = ({ frame }: PolledMetrics) => MetricsFrame.guards.Observed(fr
 
 const describeView = (view: MetricView) => `${view.id} ${view.type} ${Option.getOrElse(view.unit, () => "no unit")}`
 
-const requestsKey = JSON.stringify(["Counter", "requests", null, []])
+const requestsKey = seriesKey(counter("requests", 0))
 
 const sampledSeries = (history: MetricHistory, key: string) =>
   Record.get(history, key).pipe(
@@ -152,8 +154,8 @@ describe("MetricsPoller", () => {
 
       yield* connectDemo(port, "demo-app")
 
-      const views = demoViews(yield* demoMetricsAppear)
-      const latest = demoViews(yield* poller.latest)
+      const views = yield* demoMetricsAppear.pipe(Effect.map(demoViews))
+      const latest = yield* poller.latest.pipe(Effect.map(demoViews))
       const status = yield* currentStatus
       const [latency, queueDepth, requests] = views
 
@@ -321,7 +323,7 @@ describe("MetricsPoller", () => {
 
         const cleared = yield* metricsCleared
 
-        yield* Effect.sleep("100 millis")
+        yield* clients.requestMetrics(ClientId.make(1))
 
         const firstRequestsAtSwitch = yield* first.requests
 
@@ -331,16 +333,14 @@ describe("MetricsPoller", () => {
         const views = yield* secondOnlyAppears
         const status = yield* currentStatus
 
-        yield* Effect.sleep("300 millis")
+        yield* second.requested(10)
 
         const firstRequestsLater = yield* first.requests
-        const secondRequests = yield* second.requests
 
         expect(cleared).toEqual([])
         expect(Array.map(views, (view) => `${view.id} ${view.headline}`)).toEqual(["second.only 7"])
         expect(status).toEqual(PollingStatus.cases.Polling.make({ clientId: ClientId.make(2) }))
         expect(firstRequestsLater - firstRequestsAtSwitch).toBe(0)
-        expect(secondRequests).toBeGreaterThanOrEqual(2)
       }),
   )
 
@@ -359,7 +359,7 @@ describe("MetricsPoller", () => {
 
       yield* connectMetricsApp(port, SecondOnly)
       yield* clientsWhere((view) => view.clients.length === 2)
-      yield* Effect.sleep("150 millis")
+      yield* clients.requestMetrics(ClientId.make(1))
 
       const pausedAfterConnect = yield* currentStatus
       const viewsAfterConnect = yield* poller.latest
@@ -377,37 +377,24 @@ describe("MetricsPoller", () => {
     }),
   )
 
-  itWithClients.live(
-    "a new poll interval takes effect immediately",
-    () =>
-      Effect.gen(function* () {
-        const poller = yield* MetricsPoller
-        const port = yield* startListening
-        const client = yield* connectMetricsApp(port, SecondOnly)
+  itWithClients.live("a new poll interval takes effect immediately", () =>
+    Effect.gen(function* () {
+      const poller = yield* MetricsPoller
+      const port = yield* startListening
+      const client = yield* connectMetricsApp(port, SecondOnly)
 
-        yield* secondOnlyAppears
-        yield* poller.setPollInterval(Duration.seconds(30))
+      yield* secondOnlyAppears
+      yield* poller.setPollInterval(Duration.seconds(30))
+      yield* poller.setPollInterval(Duration.millis(25))
+      yield* client.requested(12)
 
-        const beforeSlow = yield* client.requests
+      const interval = yield* current(poller.pollInterval)
 
-        yield* Effect.sleep("2 seconds")
-
-        const afterSlow = yield* client.requests
-
-        yield* poller.setPollInterval(Duration.millis(25))
-        yield* Effect.sleep("1 second")
-
-        const afterFast = yield* client.requests
-        const interval = yield* current(poller.pollInterval)
-
-        expect(afterSlow - beforeSlow).toBeLessThanOrEqual(2)
-        expect(afterFast - afterSlow).toBeGreaterThanOrEqual(10)
-        expect(Duration.toMillis(interval)).toBe(25)
-      }),
-    10_000,
+      expect(Duration.toMillis(interval)).toBe(25)
+    }),
   )
 
-  itWithRequestTimeout.live(
+  itWithRequestTimeout.effect(
     "a request left unanswered makes polling Stalled, later polls wait for it, and the next snapshot ends the stall",
     () =>
       Effect.gen(function* () {
@@ -416,21 +403,21 @@ describe("MetricsPoller", () => {
         const app = yield* connectMetricsApp(port, SecondOnly, { unanswered: [1] })
 
         yield* poller.setPollInterval(Duration.millis(25))
+        yield* app.requested(1)
+        yield* TestClock.adjust("200 millis")
 
-        const stalled = yield* polledWhere(isStalled)
+        const stalled = yield* TestClock.withLive(polledWhere(isStalled))
 
-        yield* Effect.sleep("600 millis")
-
-        const requestsWhileStalled = yield* app.requests
-
+        yield* TestClock.adjust("5 seconds")
         yield* app.send
 
-        const answered = yield* polledWhere(isObserved)
+        const answered = yield* TestClock.withLive(polledWhere(isObserved))
+        const requestsUntilAnswered = yield* app.requests
 
-        yield* app.requested(2)
+        yield* TestClock.adjust("25 millis").pipe(Effect.forever, Effect.raceFirst(app.requested(2)))
 
         expect(stalled.status).toEqual(PollingStatus.cases.Stalled.make({ clientId: ClientId.make(1) }))
-        expect(requestsWhileStalled).toBe(1)
+        expect(requestsUntilAnswered).toBe(1)
         expect(answered.status).toEqual(PollingStatus.cases.Polling.make({ clientId: ClientId.make(1) }))
         expect(viewIds(frameViews(answered.frame))).toEqual(["second.only"])
       }),
@@ -459,7 +446,7 @@ describe("MetricsPoller", () => {
     }),
   )
 
-  itWithClients.live("disconnecting the active client clears the metrics, they stay clear, and polling goes idle", () =>
+  itWithClients.live("disconnecting the active client clears the metrics, and polling goes idle", () =>
     Effect.gen(function* () {
       const poller = yield* MetricsPoller
       const port = yield* startListening
@@ -470,24 +457,20 @@ describe("MetricsPoller", () => {
       yield* Fiber.interrupt(app)
 
       const cleared = yield* metricsCleared
-
-      yield* Effect.sleep("300 millis")
-
-      const later = yield* poller.latest
       const status = yield* currentStatus
 
       expect(cleared).toEqual([])
-      expect(later).toEqual([])
       expect(status).toEqual(PollingStatus.cases.Idle.make({}))
     }),
   )
 
   itWithClients.live("reset clears the metrics and pauses polling until resume restarts it for the active client", () =>
     Effect.gen(function* () {
+      const clients = yield* DevToolsClients
       const poller = yield* MetricsPoller
       const port = yield* startListening
-      const client = yield* connectMetricsApp(port, SecondOnly)
 
+      yield* connectMetricsApp(port, SecondOnly)
       yield* poller.setPollInterval(Duration.millis(25))
       yield* secondOnlyAppears
       yield* poller.reset
@@ -495,13 +478,8 @@ describe("MetricsPoller", () => {
       const afterReset = yield* poller.latest
       const paused = yield* currentStatus
 
-      yield* Effect.sleep("100 millis")
+      yield* clients.requestMetrics(ClientId.make(1))
 
-      const requestsAtPause = yield* client.requests
-
-      yield* Effect.sleep("300 millis")
-
-      const requestsAfterPause = yield* client.requests
       const afterPause = yield* poller.latest
 
       yield* poller.resume
@@ -511,7 +489,6 @@ describe("MetricsPoller", () => {
 
       expect(afterReset).toEqual([])
       expect(paused).toEqual(PollingStatus.cases.Paused.make({ clientId: ClientId.make(1) }))
-      expect(requestsAfterPause - requestsAtPause).toBe(0)
       expect(afterPause).toEqual([])
       expect(viewIds(resumed)).toEqual(["second.only"])
       expect(status).toEqual(PollingStatus.cases.Polling.make({ clientId: ClientId.make(1) }))
@@ -527,19 +504,24 @@ describe("MetricsPoller", () => {
       yield* secondOnlyAppears
       yield* poller.reset
 
+      const listening = yield* Deferred.make<void>()
+
       const collecting = yield* poller.changes.pipe(
-        Stream.interruptWhen(Effect.sleep("300 millis")),
+        Stream.tap(() => Deferred.succeed(listening, undefined)),
+        Stream.takeUntil(({ status }) => PollingStatus.guards.Polling(status)),
         Stream.runCollect,
         Effect.forkScoped,
       )
 
-      yield* Effect.sleep("50 millis")
+      yield* Deferred.await(listening)
       yield* poller.reset
+      yield* poller.resume
 
       const published = yield* Fiber.join(collecting)
 
       expect(Array.map(published, ({ status }) => status)).toEqual([
         PollingStatus.cases.Paused.make({ clientId: ClientId.make(1) }),
+        PollingStatus.cases.Polling.make({ clientId: ClientId.make(1) }),
       ])
     }),
   )
@@ -548,7 +530,10 @@ describe("MetricsPoller", () => {
 type FakeApps = {
   readonly send: (id: number, metrics: ReadonlyArray<DevToolsSchema.Metric>) => Effect.Effect<void>
   readonly activate: (id: number) => Effect.Effect<void>
+  readonly disconnect: Effect.Effect<void>
   readonly asked: Effect.Effect<ClientId>
+  /** The clients asked since `asked` or `askedSince` last ran. */
+  readonly askedSince: Effect.Effect<ReadonlyArray<ClientId>>
 }
 
 const withFakeApps = Effect.fnUntraced(function* <A, E>(
@@ -573,14 +558,19 @@ const withFakeApps = Effect.fnUntraced(function* <A, E>(
 
   const apps: FakeApps = {
     send: Effect.fnUntraced(function* (id, metrics) {
-      const sampleId = SampleId.make(yield* Ref.updateAndGet(sent, (count) => count + 1))
+      const sampleId = yield* Ref.updateAndGet(sent, (count) => count + 1).pipe(
+        Effect.map((count) => SampleId.make(count)),
+      )
+
       const polledAt = yield* DateTime.now
       const snapshot = DevToolsSchema.MetricsSnapshot.make({ metrics })
 
       yield* PubSub.publish(snapshots, { clientId: ClientId.make(id), sampleId, polledAt, snapshot })
     }),
     activate: (id) => SubscriptionRef.set(active, { clients: [], active: Option.some(ClientId.make(id)) }),
+    disconnect: SubscriptionRef.set(active, { clients: [], active: Option.none() }),
     asked: Queue.take(asks),
+    askedSince: Queue.clear(asks),
   }
 
   return yield* body(apps).pipe(Effect.provide(metricsPollerLayer.pipe(Layer.provide(clients))))
@@ -608,6 +598,78 @@ const answered = (millis: number, requests: number) =>
     ).pipe(Effect.map(({ frame }) => frameHistory(frame))),
   )
 
+describe("MetricsPoller cadence", () => {
+  const firstAskTimesOut = TestClock.adjust("2 seconds")
+
+  it.effect("a new poll interval asks the client at once, then waits the new interval between requests", () =>
+    withFakeApps((apps) =>
+      Effect.gen(function* () {
+        const poller = yield* MetricsPoller
+
+        const askedAfter = Effect.fnUntraced(function* (interval: Duration.Input, wait: Duration.Input) {
+          yield* poller.setPollInterval(Duration.fromInputUnsafe(interval))
+          yield* apps.asked
+          yield* firstAskTimesOut
+          yield* apps.askedSince
+          yield* TestClock.adjust(wait)
+
+          return yield* apps.askedSince
+        })
+
+        yield* apps.activate(1)
+        yield* apps.asked
+        yield* firstAskTimesOut
+
+        const slow = yield* askedAfter("30 seconds", "29 seconds")
+        const fast = yield* askedAfter("25 millis", "10 seconds")
+
+        expect([slow.length, fast.length]).toEqual([0, 5])
+      }),
+    ),
+  )
+
+  for (const { change, stop } of [
+    { change: "disconnected", stop: ({ disconnect }: FakeApps) => disconnect },
+    { change: "reset", stop: () => MetricsPoller.use((poller) => Effect.orDie(poller.reset)) },
+    { change: "paused", stop: () => MetricsPoller.use((poller) => Effect.orDie(poller.pause)) },
+  ]) {
+    it.effect(`a client that is ${change} is not asked again`, () =>
+      withFakeApps((apps) =>
+        Effect.gen(function* () {
+          yield* apps.activate(1)
+          yield* apps.asked
+          yield* TestClock.adjust("10 seconds")
+
+          const before = yield* apps.askedSince
+
+          yield* stop(apps)
+          yield* TestClock.adjust("10 seconds")
+
+          const after = yield* apps.askedSince
+
+          expect({ before: before.length, after }).toEqual({ before: 4, after: [] })
+        }),
+      ),
+    )
+  }
+
+  it.effect("once another client is active only that client is asked", () =>
+    withFakeApps((apps) =>
+      Effect.gen(function* () {
+        yield* apps.activate(1)
+        yield* apps.asked
+        yield* apps.activate(2)
+        yield* apps.asked
+        yield* TestClock.adjust("10 seconds")
+
+        const asked = yield* apps.askedSince
+
+        expect(asked).toEqual(Array.replicate(ClientId.make(2), 4))
+      }),
+    ),
+  )
+})
+
 describe("MetricsPoller history", () => {
   it.effect(
     "every snapshot adds a sample stamped with when it was observed, even when the metrics did not change",
@@ -627,7 +689,7 @@ describe("MetricsPoller history", () => {
           yield* TestClock.adjust("500 millis")
           yield* apps.send(1, [counter("requests", 9)])
 
-          const samples = requestSamples(yield* answered(1500, 9))
+          const samples = yield* answered(1500, 9).pipe(Effect.map(requestSamples))
 
           expect(samples).toEqual([
             [0, 1],
@@ -662,7 +724,7 @@ describe("MetricsPoller history", () => {
         yield* apps.asked
         yield* apps.send(1, [counter("requests", 3)])
 
-        const resumed = requestSamples(yield* answered(1500, 3))
+        const resumed = yield* answered(1500, 3).pipe(Effect.map(requestSamples))
 
         expect({ cleared, whilePaused, resumed }).toEqual({ cleared: {}, whilePaused: {}, resumed: [[1500, 3]] })
       }),
@@ -679,13 +741,13 @@ describe("MetricsPoller history", () => {
         yield* TestClock.adjust("500 millis")
         yield* apps.send(1, [counter("requests", 1)])
 
-        const first = requestSamples(yield* answered(500, 1))
+        const first = yield* answered(500, 1).pipe(Effect.map(requestSamples))
 
         yield* apps.activate(2)
         yield* apps.asked
         yield* apps.send(2, [counter("requests", 50)])
 
-        const second = requestSamples(yield* answered(500, 50))
+        const second = yield* answered(500, 50).pipe(Effect.map(requestSamples))
 
         expect({ first, second }).toEqual({
           first: [

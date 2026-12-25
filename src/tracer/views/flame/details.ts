@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 
@@ -159,7 +160,10 @@ const scopeLines = (tree: SpanTree.SpanTree, scope: TraceScope) => [
     ],
     Trace: ({ rootId }) => [
       Details.text(
-        `in trace ${Option.getOrElse(Option.map(SpanTree.find(tree, rootId), SpanTree.label), () => rootId)}`,
+        `in trace ${SpanTree.find(tree, rootId).pipe(
+          Option.map(SpanTree.label),
+          Option.getOrElse(() => rootId),
+        )}`,
         "muted",
       ),
       Details.text("no one span ID or attribute set", "muted"),
@@ -173,50 +177,61 @@ const insideText = (node: FlameNode) =>
     " · ",
   )
 
-export const flameDetails = (
-  tree: SpanTree.SpanTree,
-  scope: TraceScope,
-  root: FlameNode,
-  path: NamePath,
-  columns: number,
-): Details.DetailsView => {
-  const title = "Selected path · aggregate"
+export const flameDetails: {
+  (
+    scope: TraceScope,
+    root: FlameNode,
+    path: NamePath,
+    columns: number,
+  ): (tree: SpanTree.SpanTree) => Details.DetailsView
+  (tree: SpanTree.SpanTree, scope: TraceScope, root: FlameNode, path: NamePath, columns: number): Details.DetailsView
+} = Function.dual(
+  5,
+  (
+    tree: SpanTree.SpanTree,
+    scope: TraceScope,
+    root: FlameNode,
+    path: NamePath,
+    columns: number,
+  ): Details.DetailsView => {
+    const title = "Selected path · aggregate"
 
-  return Option.match(nodeAt(root, path), {
-    onNone: () => ({
-      title,
-      full: [Details.text("No path selected.", "muted")],
-      summary: [{ line: Details.text("No path selected.", "muted"), rank: 0 }],
-    }),
-    onSome: (node) => {
-      const counts = countsLine(scope, node, path)
-      const time = timeLine(root, node, path)
-
-      return {
+    return Option.match(nodeAt(root, path), {
+      onNone: () => ({
         title,
-        full: [
-          Details.title(pathText(root, path)),
-          counts,
-          time,
-          ...scopeLines(tree, scope),
-          Details.blank,
-          ...childLines(node, columns),
-        ],
-        summary: [
-          { line: Details.title(pathText(root, path)), rank: 0 },
-          { line: counts, rank: 1 },
-          { line: time, rank: 2 },
-          { line: Details.text(`inside: ${insideText(node)}`, "muted"), rank: 3 },
-          {
-            line: Details.DetailLine.Hint({
-              text: plural(node.children.length, "child path"),
-              command: CommandMap.pane_next,
-              action: "details",
-            }),
-            rank: 4,
-          },
-        ],
-      }
-    },
-  })
-}
+        full: [Details.text("No path selected.", "muted")],
+        summary: [{ line: Details.text("No path selected.", "muted"), rank: 0 }],
+      }),
+      onSome: (node) => {
+        const counts = countsLine(scope, node, path)
+        const time = timeLine(root, node, path)
+
+        return {
+          title,
+          full: [
+            Details.title(pathText(root, path)),
+            counts,
+            time,
+            ...scopeLines(tree, scope),
+            Details.blank,
+            ...childLines(node, columns),
+          ],
+          summary: [
+            { line: Details.title(pathText(root, path)), rank: 0 },
+            { line: counts, rank: 1 },
+            { line: time, rank: 2 },
+            { line: Details.text(`inside: ${insideText(node)}`, "muted"), rank: 3 },
+            {
+              line: Details.DetailLine.Hint({
+                text: plural(node.children.length, "child path"),
+                command: CommandMap.pane_next,
+                action: "details",
+              }),
+              rank: 4,
+            },
+          ],
+        }
+      },
+    })
+  },
+)

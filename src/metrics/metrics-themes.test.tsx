@@ -15,7 +15,7 @@ import { contrast } from "@efftui/theme/contrast.ts"
 import { RGBA } from "@opentui/core"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-setDefaultTimeout(Duration.toMillis(Duration.seconds(30)))
+Duration.seconds(30).pipe(Duration.toMillis, setDefaultTimeout)
 
 const poll = (n: number) => [
   counter("a.requests", 10 * n, { route: "/checkout" }),
@@ -51,7 +51,7 @@ const spans = (setup: TestRendererSetup) => setup.captureSpans().lines.flatMap((
 
 const illegible = (setup: TestRendererSetup) =>
   Array.filter(spans(setup), (drawn) => /[\p{L}\p{N}]/u.test(drawn.text) && contrast(drawn.fg, drawn.bg) < 4.5).map(
-    (drawn) => `${JSON.stringify(drawn.text)}: ${contrast(drawn.fg, drawn.bg).toFixed(2)}`,
+    (drawn) => `"${drawn.text}": ${contrast(drawn.fg, drawn.bg).toFixed(2)}`,
   )
 
 const inkOfTitle = (setup: TestRendererSetup, title: string) =>
@@ -108,7 +108,7 @@ describe("Metrics focus in each theme at 80x24", () => {
         const lower = [inkOfTitle(setup, id), inkOfTitle(setup, "History")]
 
         if (!Array.every(lower, (ink) => ink === hex(palette.borderActive))) {
-          problems.push(`charts ${id} (${kinds[index]}): lower panels ${lower.join(" / ")}`)
+          problems.push(`charts ${id} (${kinds[index] ?? "no kind"}): lower panels ${lower.join(" / ")}`)
         }
 
         await press(setup, "TAB")

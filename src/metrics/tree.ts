@@ -1,6 +1,7 @@
 import * as Array from "effect/Array"
 import * as Data from "effect/Data"
 import * as Equal from "effect/Equal"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
@@ -64,8 +65,12 @@ const metricRows = (expansion: Expansion) => (view: MetricView) => {
 }
 
 /** The visible rows: every metric, each expanded one followed by its details. */
-export const treeRows = (views: ReadonlyArray<MetricView>, expansion: Expansion): ReadonlyArray<TreeRow> =>
-  Array.flatMap(views, metricRows(expansion))
+export const treeRows: {
+  (expansion: Expansion): (views: ReadonlyArray<MetricView>) => ReadonlyArray<TreeRow>
+  (views: ReadonlyArray<MetricView>, expansion: Expansion): ReadonlyArray<TreeRow>
+} = Function.dual(2, (views: ReadonlyArray<MetricView>, expansion: Expansion): ReadonlyArray<TreeRow> =>
+  Array.flatMap(views, metricRows(expansion)),
+)
 
 const rowIdOf = TreeRow.$match({
   Metric: ({ view }): RowId => ({ key: view.key, detail: Option.none() }),
@@ -79,16 +84,26 @@ const indexOf = (rows: ReadonlyArray<TreeRow>, id: RowId) =>
  * The index of the cursor's row. A detail that is no longer shown falls back to its metric, and a metric that is no
  * longer shown to the first row.
  */
-export const cursorIndex = (rows: ReadonlyArray<TreeRow>, cursor: Option.Option<RowId>) =>
+export const cursorIndex: {
+  (cursor: Option.Option<RowId>): (rows: ReadonlyArray<TreeRow>) => number
+  (rows: ReadonlyArray<TreeRow>, cursor: Option.Option<RowId>): number
+} = Function.dual(2, (rows: ReadonlyArray<TreeRow>, cursor: Option.Option<RowId>): number =>
   cursor.pipe(
     Option.flatMap((id) =>
       indexOf(rows, id).pipe(Option.orElse(() => indexOf(rows, { key: id.key, detail: Option.none() }))),
     ),
     Option.getOrElse(() => 0),
-  )
+  ),
+)
 
-export const moveCursor = (rows: ReadonlyArray<TreeRow>, cursor: Option.Option<RowId>, offset: number) =>
-  Array.get(rows, Number.clamp(cursorIndex(rows, cursor) + offset, { minimum: 0, maximum: rows.length - 1 })).pipe(
-    Option.map(rowIdOf),
-    Option.orElse(() => cursor),
-  )
+export const moveCursor: {
+  (cursor: Option.Option<RowId>, offset: number): (rows: ReadonlyArray<TreeRow>) => Option.Option<RowId>
+  (rows: ReadonlyArray<TreeRow>, cursor: Option.Option<RowId>, offset: number): Option.Option<RowId>
+} = Function.dual(
+  3,
+  (rows: ReadonlyArray<TreeRow>, cursor: Option.Option<RowId>, offset: number): Option.Option<RowId> =>
+    Array.get(rows, Number.clamp(cursorIndex(rows, cursor) + offset, { minimum: 0, maximum: rows.length - 1 })).pipe(
+      Option.map(rowIdOf),
+      Option.orElse(() => cursor),
+    ),
+)

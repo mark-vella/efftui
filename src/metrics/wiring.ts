@@ -1,5 +1,7 @@
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Match from "effect/Match"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import type * as Atom from "effect/reactivity/Atom"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
@@ -15,7 +17,7 @@ import { metricsTree } from "./views/tree/atoms.ts"
 
 export const metricsViewActors: ReadonlyArray<Atom.Atom<unknown>> = [metricsTree.actor, metricsCharts.actor]
 
-const decodeRelayed = Schema.decodeUnknownSync(RelayedCommand)
+const decodeRelayed = Function.flow(Schema.decodeUnknownResult(RelayedCommand), Result.getOrThrow)
 
 const factsChanged = (facts: MetricsFacts) => ({ type: "FACTS.CHANGED" as const, facts })
 

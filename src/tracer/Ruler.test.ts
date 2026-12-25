@@ -11,7 +11,7 @@ import { ruler } from "./Ruler.ts"
 import * as ViewWindow from "./ViewWindow.ts"
 import { cells } from "./bars.ts"
 
-const windowOf = (start: bigint, end: bigint) => Option.getOrThrow(ViewWindow.make(start, end))
+const windowOf = (start: bigint, end: bigint) => Option.getOrThrow(ViewWindow.make({ start, end }))
 
 const origin = 1_790_000_000_000_000_000n
 

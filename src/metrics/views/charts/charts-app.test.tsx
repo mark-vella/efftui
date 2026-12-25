@@ -40,7 +40,7 @@ import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
+Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
 
 const poll = (
   requests: number,
@@ -730,7 +730,7 @@ const crowdedHeader = Layer.effectDiscard(
             }),
           ),
         ),
-      { discard: true },
+      { concurrency: 1, discard: true },
     ),
   ),
 ).pipe(Layer.provideMerge(appLayerOn(0)))
@@ -1193,7 +1193,7 @@ describe("the Metrics' copies and reveals of one large read reach the terminal i
 
     expect([
       Ref.getUnsafe(copies).length,
-      Array.map(Array.chunksOf(Ref.getUnsafe(copies), 18), Array.join(" ")),
+      copies.pipe(Ref.getUnsafe, Array.chunksOf(18), Array.map(Array.join(" "))),
       noticeRow(setup),
     ]).toEqual([
       119,
@@ -1232,7 +1232,7 @@ describe.skipIf(Option.isNone(stress))(
 
       expect([
         Ref.getUnsafe(copies).length,
-        Array.map(Array.chunksOf(Ref.getUnsafe(copies), 18), Array.join(" ")),
+        copies.pipe(Ref.getUnsafe, Array.chunksOf(18), Array.map(Array.join(" "))),
         noticeRow(setup),
       ]).toEqual([
         509,

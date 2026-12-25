@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 
@@ -40,22 +41,23 @@ const tagsText = (view: MetricView) =>
     "",
   )
 
-export const listRow = (
-  view: MetricView,
-  trend: ReadonlyArray<number>,
-  layout: ListLayout,
-  name: Option.Option<string>,
-): Row => [
-  run(`${typeGlyphs[view.type]} `, "kind"),
-  run(
-    padEndToCells(
-      Option.getOrElse(name, () => fitted(`${view.id}${tagsText(view)}`, layout.nameWidth)),
-      layout.nameWidth,
+export const listRow: {
+  (trend: ReadonlyArray<number>, layout: ListLayout, name: Option.Option<string>): (view: MetricView) => Row
+  (view: MetricView, trend: ReadonlyArray<number>, layout: ListLayout, name: Option.Option<string>): Row
+} = Function.dual(
+  4,
+  (view: MetricView, trend: ReadonlyArray<number>, layout: ListLayout, name: Option.Option<string>): Row => [
+    run(`${typeGlyphs[view.type]} `, "kind"),
+    run(
+      padEndToCells(
+        Option.getOrElse(name, () => fitted(`${view.id}${tagsText(view)}`, layout.nameWidth)),
+        layout.nameWidth,
+      ),
+      "text",
     ),
-    "text",
-  ),
-  run(gap, "muted"),
-  run(sparkline(trend, layout.sparklineWidth), "line"),
-  run(gap, "muted"),
-  run(padStartToCells(fitted(view.compactHeadline, layout.valueWidth), layout.valueWidth), "text"),
-]
+    run(gap, "muted"),
+    run(sparkline(trend, layout.sparklineWidth), "line"),
+    run(gap, "muted"),
+    run(padStartToCells(fitted(view.compactHeadline, layout.valueWidth), layout.valueWidth), "text"),
+  ],
+)

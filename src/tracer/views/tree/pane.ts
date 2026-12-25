@@ -33,7 +33,7 @@ export const tracerPane = (context: TracerContext): TracerPane => {
       first: context.scrollTop,
       shown: shown.length,
       total: rows.length,
-      selected: Option.map(selectedRow(context, rows), () => cursorIndex(context.cursor)),
+      selected: Option.map(selectedRow(context), () => cursorIndex(context.cursor)),
     },
     now: context.now,
     details,

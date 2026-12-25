@@ -127,7 +127,7 @@ export class MetricsPoller extends Context.Service<
     readonly reset: Effect.Effect<void, SessionRequestFailed>
     readonly resume: Effect.Effect<void, SessionRequestFailed>
   }
->()("efftui/metrics/MetricsPoller") {}
+>()("@markvella/efftui/metrics/poller/MetricsPoller") {}
 
 export const metricsPollerLayer = Layer.effect(
   MetricsPoller,

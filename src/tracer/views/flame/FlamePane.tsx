@@ -128,9 +128,9 @@ const Footer = ({ depth, roomy }: { readonly depth: string; readonly roomy: bool
   return (
     <SafeText height={1} flexShrink={0} wrapMode="none" truncate fg={theme.textMuted}>
       {`${depth} · red tint or ▌ = some failed · + not ended`}
-      {Option.match(
-        Option.filter(zoomKeys, () => roomy),
-        {
+      {zoomKeys.pipe(
+        Option.filter(() => roomy),
+        Option.match({
           onNone: () => "",
           onSome: (keys) => (
             <>
@@ -139,7 +139,7 @@ const Footer = ({ depth, roomy }: { readonly depth: string; readonly roomy: bool
               {" zooms the selected box"}
             </>
           ),
-        },
+        }),
       )}
     </SafeText>
   )

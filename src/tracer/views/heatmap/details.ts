@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 import * as Details from "@efftui/ui/details.ts"
@@ -34,7 +35,10 @@ const countLine = (summary: CellSummary) =>
 
 const endedLine = (summary: CellSummary) => Details.text(HeatmapChart.relativeEnded(summary), "muted")
 
-export const cellDetails = (grid: Grid, summary: CellSummary): Details.DetailsView => ({
+export const cellDetails: {
+  (summary: CellSummary): (grid: Grid) => Details.DetailsView
+  (grid: Grid, summary: CellSummary): Details.DetailsView
+} = Function.dual(2, (grid: Grid, summary: CellSummary): Details.DetailsView => ({
   title: "Selected cell",
   full: [
     countLine(summary),
@@ -49,7 +53,7 @@ export const cellDetails = (grid: Grid, summary: CellSummary): Details.DetailsVi
     { line: endedLine(summary), rank: 1 },
     { line: Details.text(summary.count === 0 ? "no spans" : HeatmapChart.compactNames(summary), "muted"), rank: 2 },
   ],
-})
+}))
 
 export const noCellDetails: Details.DetailsView = {
   title: "Selected cell",

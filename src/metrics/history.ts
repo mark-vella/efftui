@@ -1,6 +1,7 @@
 import * as Array from "effect/Array"
 import * as Data from "effect/Data"
 import type * as DateTime from "effect/DateTime"
+import * as Function from "effect/Function"
 import * as Match from "effect/Match"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
@@ -147,17 +148,19 @@ const nextSeries = (previous: Option.Option<SeriesHistory>, at: DateTime.Utc, me
  * `history` with one more sample per series of `snapshot`, polled `at`. A series missing from the snapshot is
  * forgotten, and of two identical series the first wins, as in the views.
  */
-export const recordSnapshot = (
-  history: MetricHistory,
-  snapshot: DevToolsSchema.MetricsSnapshot,
-  at: DateTime.Utc,
-): MetricHistory =>
-  Record.fromEntries(
-    Array.reverse(
-      Array.map(snapshot.metrics, (metric) => {
-        const key = seriesKey(metric)
+export const recordSnapshot: {
+  (snapshot: DevToolsSchema.MetricsSnapshot, at: DateTime.Utc): (history: MetricHistory) => MetricHistory
+  (history: MetricHistory, snapshot: DevToolsSchema.MetricsSnapshot, at: DateTime.Utc): MetricHistory
+} = Function.dual(
+  3,
+  (history: MetricHistory, snapshot: DevToolsSchema.MetricsSnapshot, at: DateTime.Utc): MetricHistory =>
+    Record.fromEntries(
+      Array.reverse(
+        Array.map(snapshot.metrics, (metric) => {
+          const key = seriesKey(metric)
 
-        return [key, nextSeries(Record.get(history, key), at, metric)] as const
-      }),
+          return [key, nextSeries(Record.get(history, key), at, metric)] as const
+        }),
+      ),
     ),
-  )
+)

@@ -26,8 +26,8 @@ const figures = (operation: Operation) => ({
   running: operation.running,
   failed: operation.failed,
   errorRate: Option.getOrNull(errorRate(operation)),
-  latency: Option.getOrNull(
-    Option.map(operation.latency, (latency) => ({
+  latency: operation.latency.pipe(
+    Option.map((latency) => ({
       ended: latency.ended,
       min: latency.min,
       max: latency.max,
@@ -37,6 +37,7 @@ const figures = (operation: Operation) => ({
       p95: estimate(latency.p95),
       p99: estimate(latency.p99),
     })),
+    Option.getOrNull,
   ),
 })
 

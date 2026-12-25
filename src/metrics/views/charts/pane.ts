@@ -1,5 +1,6 @@
 import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
@@ -39,16 +40,17 @@ import {
   scrolledStart,
   trendOf,
 } from "./MetricChart.ts"
-import type { History } from "./MetricChart.ts"
+import type { History, ScrolledWindow } from "./MetricChart.ts"
 
 const muted = (line: string): Row => [run(line, "muted")]
 
 const withUnit = (view: MetricView, value: string) =>
   Option.match(view.unit, { onNone: () => value, onSome: (unit) => `${value} ${unit}` })
 
-const fitted = (columns: number, text: (format: Format) => string) => wrappedWholeOr(columns, ...inBothForms(text))
+const fitted = (columns: number, text: (format: Format) => string) => wrappedWholeOr(inBothForms(text), columns)
 
-const headlineIn = (view: MetricView, columns: number) => wrappedWholeOr(columns, view.headline, view.compactHeadline)
+const headlineIn = (view: MetricView, columns: number) =>
+  wrappedWholeOr({ whole: view.headline, compact: view.compactHeadline }, columns)
 
 const lifetime = (view: MetricView, prefix: string, columns: number) =>
   Option.match(view.observations, {
@@ -77,24 +79,27 @@ const counterFigures = (view: MetricView, series: Option.Option<SeriesHistory>, 
 
   return [
     `count ${headlineIn(view, columns)}`,
-    ...Option.toArray(
-      Option.map(rates.last, (rate) =>
-        fitted(columns, (format) => `${perSecond(view, rate.value, format)} last interval`),
-      ),
+    ...rates.last.pipe(
+      Option.map((rate) => fitted(columns, (format) => `${perSecond(view, rate.value, format)} last interval`)),
+      Option.toArray,
     ),
-    ...Option.toArray(
-      Option.map(rates.overall, ({ perSecond: rate, over }) =>
+    ...rates.overall.pipe(
+      Option.map(({ perSecond: rate, over }) =>
         fitted(columns, (format) => `${perSecond(view, rate, format)} over ${spanText(over)}`),
       ),
+      Option.toArray,
     ),
   ]
 }
 
 const gaugeFigures = (view: MetricView, series: Option.Option<SeriesHistory>, columns: number) => {
-  const values = Option.match(Option.filter(series, SeriesHistory.isAnyOf(["Gauge"])), {
-    onNone: () => [],
-    onSome: (gauge) => Array.map(gauge.samples, (sample) => sample.value),
-  })
+  const values = series.pipe(
+    Option.filter(SeriesHistory.isAnyOf(["Gauge"])),
+    Option.match({
+      onNone: () => [],
+      onSome: (gauge) => Array.map(gauge.samples, (sample) => sample.value),
+    }),
+  )
 
   return [
     `value ${headlineIn(view, columns)}`,
@@ -111,11 +116,10 @@ const gaugeFigures = (view: MetricView, series: Option.Option<SeriesHistory>, co
 
 const frequencyFigures = (view: MetricView, series: Option.Option<SeriesHistory>, columns: number) => [
   `${headlineIn(view, columns)} occurrences`,
-  ...Option.toArray(
-    Option.map(
-      Option.filter(series, SeriesHistory.isAnyOf(["Frequency"])),
-      (frequency) => `${frequency.occurrences.length} values`,
-    ),
+  ...series.pipe(
+    Option.filter(SeriesHistory.isAnyOf(["Frequency"])),
+    Option.map((frequency) => `${frequency.occurrences.length} values`),
+    Option.toArray,
   ),
   "since client start",
 ]
@@ -138,7 +142,7 @@ const identitySegments = (view: MetricView, columns: number) => [
 
 const labelSegments = (view: MetricView) => [
   ...Array.map(view.tags, (tag) => displayText(tagText(tag))),
-  ...Option.toArray(Option.map(view.description, displayText)),
+  ...view.description.pipe(Option.map(displayText), Option.toArray),
 ]
 
 const wrapped = (segments: ReadonlyArray<string>, columns: number, ink: "text" | "muted"): ReadonlyArray<Row> =>
@@ -196,12 +200,6 @@ type Scrolled = {
   readonly rows: number
 }
 
-export type ScrolledWindow = {
-  readonly anchor: number
-  readonly size: number
-  readonly total: number
-}
-
 const windowOf = ({ pinned, body, anchor, rows }: Scrolled): ScrolledWindow => ({
   anchor,
   size: pinned.length + body.length <= rows ? body.length : Number.max(rows - pinned.length - 1, 1),
@@ -218,7 +216,7 @@ const scrolledRows = (scrolled: Scrolled, offset: number): ReadonlyArray<Row> =>
     return [...scrolled.pinned, ...scrolled.body]
   }
 
-  const start = scrolledStart(window.anchor, offset, window.size, window.total)
+  const start = scrolledStart({ ...window, offset })
   const below = window.total - start - window.size
 
   return [
@@ -240,7 +238,10 @@ const footerSegments = (facts: FooterFacts, state: Freshness, context: MetricsFa
   ...(facts.points > 0 ? [`newest ${facts.shown} of ${facts.points} points`] : []),
   `${facts.kept} polls kept`,
   ...Option.toArray(freshnessText(state)),
-  ...Option.toArray(Option.map(source, (name) => `client ${displayText(name)}`)),
+  ...source.pipe(
+    Option.map((name) => `client ${displayText(name)}`),
+    Option.toArray,
+  ),
   intervalText(context.interval),
   ...lastPollText(context.lastPoll),
 ]
@@ -464,30 +465,33 @@ export type ChartsView = {
   readonly details: number
 }
 
-export const chartsPane = (context: MetricsFacts, { chartsScroll, details }: ChartsView): ChartsPane => {
+export const chartsPane: {
+  (view: ChartsView): (context: MetricsFacts) => ChartsPane
+  (context: MetricsFacts, view: ChartsView): ChartsPane
+} = Function.dual(2, (context: MetricsFacts, view: ChartsView): ChartsPane => {
   const layout = chartsSplitOf(context)
   const columns = listLayout(listColumns(layout))
-  const shown = Array.take(Array.drop(context.views, chartsScroll), chartListRows(layout))
+  const shown = Array.take(Array.drop(context.views, view.chartsScroll), chartListRows(layout))
   const selected = selectedIndex(context)
   const names = sharedIdNames(context.views, shown, () => columns.nameWidth)
 
-  const trendOfView = (view: MetricView) =>
-    Option.match(Record.get(context.history, view.key), { onNone: () => [], onSome: trendOf })
+  const trendOfView = (metric: MetricView) =>
+    Option.match(Record.get(context.history, metric.key), { onNone: () => [], onSome: trendOf })
 
   return {
     layout,
     summary: pollingSummary(context),
-    list: Array.map(shown, (view) => ({
-      key: view.key,
-      row: listRow(view, trendOfView(view), columns, Option.map(Record.get(names, view.key), rowText)),
+    list: Array.map(shown, (metric) => ({
+      key: metric.key,
+      row: listRow(metric, trendOfView(metric), columns, Option.map(Record.get(names, metric.key), rowText)),
     })),
-    cursor: selected - chartsScroll,
+    cursor: selected - view.chartsScroll,
     window: {
-      first: chartsScroll,
+      first: view.chartsScroll,
       shown: shown.length,
       total: context.views.length,
       selected: Array.isReadonlyArrayEmpty(context.views) ? Option.none() : Option.some(selected),
     },
-    details: Option.map(selectedOf(context), (chosen) => chartDetails(context, layout, chosen, details)),
+    details: Option.map(selectedOf(context), (chosen) => chartDetails(context, layout, chosen, view.details)),
   }
-}
+})

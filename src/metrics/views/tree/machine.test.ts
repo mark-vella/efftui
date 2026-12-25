@@ -58,7 +58,7 @@ for (const { where, layer } of appLayers) {
               command("VALUE.COPY"),
             ])
 
-            const copies = yield* Effect.replicateEffect(Effect.map(requests.next, copied), 2)
+            const copies = yield* requests.next.pipe(Effect.map(copied), Effect.replicateEffect(2))
 
             expect(copies).toEqual([
               Option.some({ name: "http.status", text: "9" }),
@@ -75,12 +75,10 @@ for (const { where, layer } of appLayers) {
 
             const copiedAtCursor = (events: ReadonlyArray<MetricsEvent>) =>
               Effect.map(treeAfter(metrics, events), (pane) =>
-                Option.map(
-                  Option.flatMap(
-                    Option.flatMap(pane.detailsCursor, (line) => Array.get(pane.details.full, line)),
-                    Details.copyOf,
-                  ),
-                  ({ name }) => name,
+                pane.detailsCursor.pipe(
+                  Option.flatMap((line) => Array.get(pane.details.full, line)),
+                  Option.flatMap(Details.copyOf),
+                  Option.map(({ name }) => name),
                 ),
               )
 

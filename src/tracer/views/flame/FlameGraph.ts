@@ -41,7 +41,10 @@ export type NamePath = ReadonlyArray<string>
 
 export const samePath = Array.makeEquivalence(Equivalence.String)
 
-export const startsWith = (path: NamePath, start: NamePath): boolean => samePath(Array.take(path, start.length), start)
+export const startsWith: {
+  (start: NamePath): (path: NamePath) => boolean
+  (path: NamePath, start: NamePath): boolean
+} = Function.dual(2, (path: NamePath, start: NamePath): boolean => samePath(Array.take(path, start.length), start))
 
 type SpanFlame = {
   readonly flame: FlameNode
@@ -224,7 +227,10 @@ const allTracesGraph = (tree: SpanTree.SpanTree, now: bigint): FlameGraph => {
  * The spans in `scope` merged by name path, a running span measured up to `now`. Every trace merges under one root
  * named `allTracesName`; a trace the tree no longer holds falls back to every trace.
  */
-export const flameGraph = (tree: SpanTree.SpanTree, scope: TraceScope, now: bigint): FlameGraph =>
+export const flameGraph: {
+  (scope: TraceScope, now: bigint): (tree: SpanTree.SpanTree) => FlameGraph
+  (tree: SpanTree.SpanTree, scope: TraceScope, now: bigint): FlameGraph
+} = Function.dual(3, (tree: SpanTree.SpanTree, scope: TraceScope, now: bigint): FlameGraph =>
   TraceScope.match(scope, {
     AllTraces: () => allTracesGraph(tree, now),
     Trace: ({ rootId }) =>
@@ -236,7 +242,8 @@ export const flameGraph = (tree: SpanTree.SpanTree, scope: TraceScope, now: bigi
           return { root: flame, settled }
         },
       }),
-  })
+  }),
+)
 
 export const childSpace = (node: FlameNode) =>
   Number.max(
@@ -246,13 +253,24 @@ export const childSpace = (node: FlameNode) =>
 
 export const isConcurrent = (node: FlameNode) => sumOf(node.children, (child) => child.total) > node.total
 
-export const childNamed = (node: FlameNode, name: string) =>
-  Array.findFirst(node.children, (child) => child.name === name)
+export const childNamed: {
+  (name: string): (node: FlameNode) => Option.Option<FlameNode>
+  (node: FlameNode, name: string): Option.Option<FlameNode>
+} = Function.dual(2, (node: FlameNode, name: string): Option.Option<FlameNode> =>
+  Array.findFirst(node.children, (child) => child.name === name),
+)
 
-export const nodeAt = (root: FlameNode, path: NamePath): Option.Option<FlameNode> =>
-  Array.reduce(path, Option.some(root), (found, name) => Option.flatMap(found, (node) => childNamed(node, name)))
+export const nodeAt: {
+  (path: NamePath): (root: FlameNode) => Option.Option<FlameNode>
+  (root: FlameNode, path: NamePath): Option.Option<FlameNode>
+} = Function.dual(2, (root: FlameNode, path: NamePath): Option.Option<FlameNode> =>
+  Array.reduce(path, Option.some(root), (found, name) => Option.flatMap(found, (node) => childNamed(node, name))),
+)
 
-export const longestExistingPrefix = (root: FlameNode, path: NamePath): NamePath =>
+export const longestExistingPrefix: {
+  (path: NamePath): (root: FlameNode) => NamePath
+  (root: FlameNode, path: NamePath): NamePath
+} = Function.dual(2, (root: FlameNode, path: NamePath): NamePath =>
   Array.match(path, {
     onEmpty: () => [],
     onNonEmpty: ([name, ...below]) =>
@@ -260,7 +278,8 @@ export const longestExistingPrefix = (root: FlameNode, path: NamePath): NamePath
         onNone: () => [],
         onSome: (child) => [name, ...longestExistingPrefix(child, below)],
       }),
-  })
+  }),
+)
 
 export const height: (node: FlameNode) => number = Function.memoize(
   (node: FlameNode) => 1 + Array.reduce(node.children, 0, (deepest, child) => Number.max(deepest, height(child))),

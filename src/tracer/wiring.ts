@@ -40,5 +40,5 @@ export const syncTracerChannels = (registry: AtomRegistry.AtomRegistry) =>
         rootId,
       })),
     ],
-    { discard: true },
+    { concurrency: 1, discard: true },
   )

@@ -93,7 +93,13 @@ const fittingSlots = (room: number) => {
 export const longestName = (operations: ReadonlyArray<Operation>) =>
   Array.reduce(operations, 0, (longest, operation) => Number.max(longest, cellWidth(operation.name)))
 
-export const tableLayout = (width: number, widestName: number): TableLayout => {
+export const tableLayout = ({
+  width,
+  widestName,
+}: {
+  readonly width: number
+  readonly widestName: number
+}): TableLayout => {
   const slots = fittingSlots(width - fewestNameCells)
   const fixedCells = Number.sumAll(Array.map(slots, slotWidth))
   const fittedName = Number.clamp(widestName + 1, { minimum: fewestNameCells, maximum: mostNameCells })
@@ -211,7 +217,10 @@ export const sorted: (operations: ReadonlyArray<Operation>) => (sort: Sort) => R
 
 const defaultDirection = (column: Column): Direction => (column === "name" ? "ascending" : "descending")
 
-export const nextSort = (sort: Sort, layout: TableLayout): Sort => {
+export const nextSort: {
+  (layout: TableLayout): (sort: Sort) => Sort
+  (sort: Sort, layout: TableLayout): Sort
+} = Function.dual(2, (sort: Sort, layout: TableLayout): Sort => {
   const shownColumns: Array.NonEmptyReadonlyArray<Column> = ["name", ...layout.columns]
 
   const next = Array.findFirstIndex(shownColumns, (column) => column === sort.column).pipe(
@@ -220,7 +229,7 @@ export const nextSort = (sort: Sort, layout: TableLayout): Sort => {
   )
 
   return { column: next, direction: defaultDirection(next) }
-}
+})
 
 export const reversed = (sort: Sort): Sort => ({
   column: sort.column,
@@ -235,7 +244,10 @@ const rightAligned = (text: string, column: NumberColumn) => ` ${String.padStart
 
 const sortArrow = (direction: Direction) => (direction === "ascending" ? "▲" : "▼")
 
-export const headerRow = (layout: TableLayout, sort: Sort): ReadonlyArray<Segment> => {
+export const headerRow: {
+  (sort: Sort): (layout: TableLayout) => ReadonlyArray<Segment>
+  (layout: TableLayout, sort: Sort): ReadonlyArray<Segment>
+} = Function.dual(2, (layout: TableLayout, sort: Sort): ReadonlyArray<Segment> => {
   const inkOf = (column: Column): Ink => (column === sort.column ? "accent" : "muted")
 
   return [
@@ -243,7 +255,7 @@ export const headerRow = (layout: TableLayout, sort: Sort): ReadonlyArray<Segmen
     ...Array.map(layout.columns, (column) => segment(rightAligned(titles[column], column), inkOf(column))),
     ...(layout.barWidth > 0 ? [segment(" ".repeat(gap + layout.barWidth), "muted")] : []),
   ]
-}
+})
 
 export const sortLabel = (sort: Sort) => `by ${titles[sort.column]} ${sortArrow(sort.direction)}`
 
@@ -285,13 +297,16 @@ export const longestTotal = (operations: ReadonlyArray<Operation>) =>
     ),
   )
 
-export const tableRow = (operation: Operation, layout: TableLayout, longest: number): ReadonlyArray<Segment> => [
+export const tableRow: {
+  (layout: TableLayout, longest: number): (operation: Operation) => ReadonlyArray<Segment>
+  (operation: Operation, layout: TableLayout, longest: number): ReadonlyArray<Segment>
+} = Function.dual(3, (operation: Operation, layout: TableLayout, longest: number): ReadonlyArray<Segment> => [
   segment(fitted(operation.name, layout.nameWidth), "text"),
   ...Array.map(layout.columns, (column) =>
     segment(rightAligned(valueText(operation, column), column), valueInk(operation, column)),
   ),
   ...(layout.barWidth > 0 ? barRuns(drawnTotal(operation), longest, layout.barWidth) : []),
-]
+])
 
 const field = (title: string, text: string) => `${title} ${text}`
 

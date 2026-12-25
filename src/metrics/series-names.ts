@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
@@ -30,14 +31,17 @@ const distinguishingOf = (group: ReadonlyArray<MetricView>) =>
     (label) => Array.dedupe(Array.map(group, (view) => tagValue(view, label))).length > 1,
   )
 
-export const plainName = (view: MetricView, room: number): Row => {
+export const plainName: {
+  (room: number): (view: MetricView) => Row
+  (view: MetricView, room: number): Row
+} = Function.dual(2, (view: MetricView, room: number): Row => {
   const id = displayText(view.id)
   const tags = tagsRun(Array.map(view.tags, tagText))
 
   return Array.isReadonlyArrayNonEmpty(view.tags) && cellWidth(id) + cellWidth(tags) <= room
     ? [run(id, "text"), run(tags, "muted")]
     : [run(endEllipsis(id, room), "text")]
-}
+})
 
 const memberName = (
   view: MetricView,
@@ -55,7 +59,10 @@ const memberName = (
   const distinguishes = (tag: MetricRow) => Array.contains(distinguishing, tag.label)
 
   const texts = [
-    ...Option.toArray(Option.map(ordinal, (index) => `#${index}`)),
+    ...ordinal.pipe(
+      Option.map((index) => `#${index}`),
+      Option.toArray,
+    ),
     ...Array.map(Array.filter(view.tags, distinguishes), tagText),
     ...Array.map(
       Array.filter(view.tags, (tag) => !distinguishes(tag)),
@@ -90,22 +97,35 @@ const groupNames = (group: ReadonlyArray<MetricView>, roomOf: (view: MetricView)
   )
 }
 
-export const sharedIdNames = (
-  views: ReadonlyArray<MetricView>,
-  shown: ReadonlyArray<MetricView>,
-  roomOf: (view: MetricView) => number,
-): SharedIdNames => {
-  const groups = Record.filter(
-    Array.groupBy(views, (view) => displayText(view.id)),
-    (group) => group.length > 1,
-  )
+export const sharedIdNames: {
+  (
+    shown: ReadonlyArray<MetricView>,
+    roomOf: (view: MetricView) => number,
+  ): (views: ReadonlyArray<MetricView>) => SharedIdNames
+  (
+    views: ReadonlyArray<MetricView>,
+    shown: ReadonlyArray<MetricView>,
+    roomOf: (view: MetricView) => number,
+  ): SharedIdNames
+} = Function.dual(
+  3,
+  (
+    views: ReadonlyArray<MetricView>,
+    shown: ReadonlyArray<MetricView>,
+    roomOf: (view: MetricView) => number,
+  ): SharedIdNames => {
+    const groups = Record.filter(
+      Array.groupBy(views, (view) => displayText(view.id)),
+      (group) => group.length > 1,
+    )
 
-  return Record.fromEntries(
-    Array.flatMap(Array.dedupe(Array.map(shown, (view) => displayText(view.id))), (id) =>
-      Option.match(Record.get(groups, id), {
-        onNone: () => [],
-        onSome: (group) => groupNames(group, roomOf),
-      }),
-    ),
-  )
-}
+    return Record.fromEntries(
+      Array.flatMap(Array.dedupe(Array.map(shown, (view) => displayText(view.id))), (id) =>
+        Option.match(Record.get(groups, id), {
+          onNone: () => [],
+          onSome: (group) => groupNames(group, roomOf),
+        }),
+      ),
+    )
+  },
+)

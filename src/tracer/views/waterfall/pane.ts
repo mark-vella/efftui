@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 
@@ -192,7 +193,10 @@ export type FittedSummary = {
   readonly withHint: boolean
 }
 
-export const fitSummary = (summary: Summary, hint: Option.Option<string>, columns: number): FittedSummary => {
+export const fitSummary: {
+  (hint: Option.Option<string>, columns: number): (summary: Summary) => FittedSummary
+  (summary: Summary, hint: Option.Option<string>, columns: number): FittedSummary
+} = Function.dual(3, (summary: Summary, hint: Option.Option<string>, columns: number): FittedSummary => {
   const candidates: Array.NonEmptyReadonlyArray<FittedSummary> = [
     { text: summary.full, withHint: Option.isSome(hint) },
     { text: summary.compact, withHint: Option.isSome(hint) },
@@ -207,7 +211,7 @@ export const fitSummary = (summary: Summary, hint: Option.Option<string>, column
     Array.findFirst(candidates, (candidate) => width(candidate) <= columns),
     () => Array.lastNonEmpty(candidates),
   )
-}
+})
 
 const scopeActionOf = (context: TimelineContext) =>
   TraceScope.match(context.scope, { AllTraces: () => "one trace", Trace: () => "all traces" })

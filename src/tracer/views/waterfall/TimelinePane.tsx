@@ -91,9 +91,9 @@ const Summary = ({ pane }: { readonly pane: TimelinePaneView }) => {
   return (
     <SafeText height={1} flexShrink={0} wrapMode="none" truncate fg={theme.textMuted}>
       {fitted.text}
-      {Option.match(
-        Option.filter(keys, () => fitted.withHint),
-        {
+      {keys.pipe(
+        Option.filter(() => fitted.withHint),
+        Option.match({
           onNone: () => "",
           onSome: (shown) => (
             <>
@@ -102,7 +102,7 @@ const Summary = ({ pane }: { readonly pane: TimelinePaneView }) => {
               {` ${pane.scopeAction}`}
             </>
           ),
-        },
+        }),
       )}
     </SafeText>
   )

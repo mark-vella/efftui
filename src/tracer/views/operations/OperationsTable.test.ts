@@ -74,22 +74,22 @@ const textOf = (segments: ReadonlyArray<Segment>) =>
 
 describe("OperationsTable.tableLayout", () => {
   test("at 50 cells the name, count, err%, p50, p95 and total fit with a 2 cell bar", () => {
-    expect([tableLayout(50, 8), tableLayout(50, 21)]).toEqual([
+    expect([tableLayout({ width: 50, widestName: 8 }), tableLayout({ width: 50, widestName: 21 })]).toEqual([
       { nameWidth: 13, columns: ["count", "errors", "p50", "p95", "total"], barWidth: 2 },
       { nameWidth: 13, columns: ["count", "errors", "p50", "p95", "total"], barWidth: 2 },
     ])
   })
 
   test("columns drop from the right as the width shrinks, and the name keeps 13 cells", () => {
-    expect([tableLayout(46, 8).columns, tableLayout(29, 8).columns, tableLayout(10, 8)]).toEqual([
-      ["count", "errors", "p50", "p95"],
-      ["count", "errors"],
-      { nameWidth: 10, columns: [], barWidth: 0 },
-    ])
+    expect([
+      tableLayout({ width: 46, widestName: 8 }).columns,
+      tableLayout({ width: 29, widestName: 8 }).columns,
+      tableLayout({ width: 10, widestName: 8 }),
+    ]).toEqual([["count", "errors", "p50", "p95"], ["count", "errors"], { nameWidth: 10, columns: [], barWidth: 0 }])
   })
 
   test("a wide pane fits the name to the longest one and gives the bar the rest", () => {
-    expect(tableLayout(108, 21)).toEqual({
+    expect(tableLayout({ width: 108, widestName: 21 })).toEqual({
       nameWidth: 22,
       columns: ["count", "errors", "p50", "p95", "total", "self", "max", "running"],
       barWidth: 29,
@@ -97,7 +97,11 @@ describe("OperationsTable.tableLayout", () => {
   })
 
   test("the name takes 13 to 32 cells and the bar at most 40", () => {
-    expect([tableLayout(108, 4), tableLayout(108, 60), tableLayout(160, 60)]).toEqual([
+    expect([
+      tableLayout({ width: 108, widestName: 4 }),
+      tableLayout({ width: 108, widestName: 60 }),
+      tableLayout({ width: 160, widestName: 60 }),
+    ]).toEqual([
       { nameWidth: 13, columns: ["count", "errors", "p50", "p95", "total", "self", "max", "running"], barWidth: 38 },
       { nameWidth: 32, columns: ["count", "errors", "p50", "p95", "total", "self", "max", "running"], barWidth: 19 },
       { nameWidth: 32, columns: ["count", "errors", "p50", "p95", "total", "self", "max", "running"], barWidth: 40 },
@@ -107,7 +111,7 @@ describe("OperationsTable.tableLayout", () => {
 
 describe("OperationsTable rows", () => {
   test("a row right-aligns each value under its title, marks a bucket bound with ≤ and draws the total as a bar", () => {
-    const layout = tableLayout(50, 8)
+    const layout = tableLayout({ width: 50, widestName: 8 })
 
     expect([
       textOf(headerRow(layout, defaultSort)),
@@ -134,7 +138,9 @@ describe("OperationsTable rows", () => {
 
     const rows = sorted(operations(tree))(defaultSort)
 
-    expect(Array.map(rows, (row) => textOf(tableRow(row, tableLayout(78, 8), longestTotal(rows))))).toEqual([
+    expect(
+      Array.map(rows, (row) => textOf(tableRow(row, tableLayout({ width: 78, widestName: 8 }), longestTotal(rows)))),
+    ).toEqual([
       "endless           1   0%       —       —      —      —      —       0         ",
       "neg               1   0%  -5.00s  -5.00s -5.00s -5.00s -5.00s       0         ",
       "skewed            2   0%    ≤1ns       —      —      —      —       0         ",
@@ -143,21 +149,33 @@ describe("OperationsTable rows", () => {
   })
 
   test("a name longer than its column ends in an ellipsis", () => {
-    expect(textOf(tableRow(operation("demo.db.query.slow"), tableLayout(24, 18), 1_000_000))).toBe(
-      "demo.db.quer…     1   0%",
-    )
+    expect(
+      textOf(tableRow(operation("demo.db.query.slow"), tableLayout({ width: 24, widestName: 18 }), 1_000_000)),
+    ).toBe("demo.db.quer…     1   0%")
   })
 
   test("a name cut at an emoji keeps it whole or drops it, and the columns after it stay in place", () => {
     expect([
-      textOf(tableRow(operation(`${"a".repeat(10)}😀${"b".repeat(40)}`), tableLayout(24, 52), 1_000_000)),
-      textOf(tableRow(operation(`${"a".repeat(11)}😀${"b".repeat(40)}`), tableLayout(24, 53), 1_000_000)),
-      textOf(tableRow(operation("a😀"), tableLayout(24, 3), 1_000_000)),
+      textOf(
+        tableRow(
+          operation(`${"a".repeat(10)}😀${"b".repeat(40)}`),
+          tableLayout({ width: 24, widestName: 52 }),
+          1_000_000,
+        ),
+      ),
+      textOf(
+        tableRow(
+          operation(`${"a".repeat(11)}😀${"b".repeat(40)}`),
+          tableLayout({ width: 24, widestName: 53 }),
+          1_000_000,
+        ),
+      ),
+      textOf(tableRow(operation("a😀"), tableLayout({ width: 24, widestName: 3 }), 1_000_000)),
     ]).toEqual(["aaaaaaaaaa😀…     1   0%", "aaaaaaaaaaa…      1   0%", "a😀               1   0%"])
   })
 
   test("the sorted column's title is in the accent colour and the rest are muted", () => {
-    const header = headerRow(tableLayout(50, 8), { column: "p95", direction: "descending" })
+    const header = headerRow(tableLayout({ width: 50, widestName: 8 }), { column: "p95", direction: "descending" })
 
     expect(Array.map(header, ({ text, fg }) => [text.trim(), fg])).toEqual([
       ["name", "muted"],
@@ -171,7 +189,10 @@ describe("OperationsTable rows", () => {
   })
 
   test("a failing operation's error rate is drawn in the error colour and a running count in the running colour", () => {
-    const inks = Array.map(tableRow(query, tableLayout(108, 8), 731_000_000), ({ text, fg }) => [text.trim(), fg])
+    const inks = Array.map(tableRow(query, tableLayout({ width: 108, widestName: 8 }), 731_000_000), ({ text, fg }) => [
+      text.trim(),
+      fg,
+    ])
 
     expect([inks[2], inks[8]]).toEqual([
       ["14%", "error"],
@@ -196,7 +217,7 @@ describe("OperationsTable sorting", () => {
   })
 
   test("s steps through the shown columns, each in its own direction, and wraps from the last to the name", () => {
-    const layout = tableLayout(48, 8)
+    const layout = tableLayout({ width: 48, widestName: 8 })
 
     expect([
       nextSort(defaultSort, layout),

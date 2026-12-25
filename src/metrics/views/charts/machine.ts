@@ -39,7 +39,7 @@ const factsChanged = (context: ChartsContext, facts: MetricsFacts): ChartsContex
 const scrolledDetails = ({ facts, details }: ChartsContext, by: number) =>
   Option.match(chartDetailsWindow(facts), {
     onNone: () => 0,
-    onSome: ({ anchor, size, total }) => clampedOffset(anchor, details + by, size, total),
+    onSome: (window) => clampedOffset({ ...window, offset: details + by }),
   })
 
 const chartsSelected = ({ facts }: ChartsContext): Option.Option<Selected> =>

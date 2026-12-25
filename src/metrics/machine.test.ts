@@ -198,13 +198,14 @@ for (const { where, layer } of appLayers) {
       it.live("reset clears the rows and pauses polling, and resume polls the client again", () =>
         Effect.gen(function* () {
           const metrics = yield* startDemoApp
+          const poller = yield* MetricsPoller
 
           yield* send(metrics.section, { type: "METRICS.RESET" })
           yield* reach(metrics.section, (snapshot) => PollingStatus.guards.Paused(snapshot.context.status))
 
           const paused = yield* treeAfter(metrics, [])
 
-          yield* Effect.sleep("1500 millis")
+          yield* poller.refresh(ClientId.make(1))
 
           const stillPaused = yield* treeAfter(metrics, [])
 
@@ -246,6 +247,7 @@ for (const { where, layer } of appLayers) {
             const intervals = yield* Effect.forEach(
               [...times(4, { type: "INTERVAL.SLOWER" }), ...times(5, { type: "INTERVAL.FASTER" })],
               intervalAfter,
+              { concurrency: 1 },
             )
 
             expect(intervals).toEqual(["1s", "2s", "5s", "5s", "2s", "1s", "500ms", "250ms", "250ms"])

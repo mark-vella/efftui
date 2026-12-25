@@ -50,7 +50,7 @@ const chain = Array.map(Array.range(0, 7), (depth) =>
 )
 
 const after = (actor: FlameActor, events: ReadonlyArray<FlameEvent>, settled: (context: FlameContext) => boolean) =>
-  Effect.forEach(events, (event) => send(actor, event), { discard: true }).pipe(
+  Effect.forEach(events, (event) => send(actor, event), { concurrency: 1, discard: true }).pipe(
     Effect.andThen(waitFor(actor, (snapshot) => settled(snapshot.context))),
     Effect.map((snapshot) => snapshot.context),
   )
@@ -174,27 +174,29 @@ for (const { where, layer } of spanStores) {
             yield* resized(40)
             yield* TestClock.adjust("1 second")
 
-            const hidden = reading(yield* resized(41))
+            const hidden = yield* resized(41).pipe(Effect.map(reading))
 
-            const shown = reading(
-              yield* after(
-                actor,
-                [{ type: "PANE.SHOWN" }, { type: "BOX.CHILD" }],
-                ({ selected, now }) => selected.length === 1 && millisOf(now) === 1012,
-              ),
-            )
+            const shown = yield* after(
+              actor,
+              [{ type: "PANE.SHOWN" }, { type: "BOX.CHILD" }],
+              ({ selected, now }) => selected.length === 1 && millisOf(now) === 1012,
+            ).pipe(Effect.map(reading))
 
             yield* TestClock.adjust("100 millis")
 
-            const ticked = reading(yield* after(actor, [], ({ now }) => millisOf(now) > 1012))
+            const ticked = yield* after(actor, [], ({ now }) => millisOf(now) > 1012).pipe(Effect.map(reading))
 
             yield* ingestAll([span({ spanId: "job", name: "job", status: succeededBetween(at(0), at(1150)) })])
 
-            const ended = reading((yield* waitFor(actor, (snapshot) => snapshot.matches({ shown: "still" }))).context)
+            const ended = yield* waitFor(actor, (snapshot) => snapshot.matches({ shown: "still" })).pipe(
+              Effect.map(({ context }) => reading(context)),
+            )
 
             yield* TestClock.adjust("1 second")
 
-            expect([hidden, shown, ticked, ended, reading(yield* resized(42))]).toEqual([
+            const still = yield* resized(42).pipe(Effect.map(reading))
+
+            expect([hidden, shown, ticked, ended, still]).toEqual([
               ["hidden", 12, ["total 12.0ms+"]],
               [{ shown: "ticking" }, 1012, ["total 1.01s+"]],
               [{ shown: "ticking" }, 1112, ["total 1.11s+"]],

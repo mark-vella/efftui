@@ -1,6 +1,7 @@
 import * as Array from "effect/Array"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
@@ -53,7 +54,10 @@ const piecesOf = (segments: ReadonlyArray<string>, columns: number): ReadonlyArr
       : Array.map(segment.split(" "), (word, index) => ({ text: word, joiner: index === 0 ? separator : " " })),
   )
 
-export const wrapSegments = (segments: ReadonlyArray<string>, columns: number): ReadonlyArray<string> =>
+export const wrapSegments: {
+  (columns: number): (segments: ReadonlyArray<string>) => ReadonlyArray<string>
+  (segments: ReadonlyArray<string>, columns: number): ReadonlyArray<string>
+} = Function.dual(2, (segments: ReadonlyArray<string>, columns: number): ReadonlyArray<string> =>
   Array.reduce(piecesOf(segments, Number.max(columns, 0)), Array.empty<string>(), (lines, piece) =>
     Array.match(lines, {
       onEmpty: () => [piece.text],
@@ -66,55 +70,90 @@ export const wrapSegments = (segments: ReadonlyArray<string>, columns: number): 
           : [...some, piece.text]
       },
     }),
-  )
+  ),
+)
 
-export const fittingByPriority = <S extends { readonly text: string; readonly priority: number }>(
-  segments: ReadonlyArray<S>,
-  columns: number,
-): ReadonlyArray<S> => {
-  const kept = Array.reduce(
-    Array.sort(
-      segments,
-      Order.mapInput(Number.Order, (segment: S) => segment.priority),
-    ),
-    { kept: Array.empty<S>(), used: -cellWidth(separator) },
-    (fitting, segment) => {
-      const next = fitting.used + cellWidth(separator) + cellWidth(segment.text)
+export const fittingByPriority: {
+  <S extends { readonly text: string; readonly priority: number }>(
+    columns: number,
+  ): (segments: ReadonlyArray<S>) => ReadonlyArray<S>
+  <S extends { readonly text: string; readonly priority: number }>(
+    segments: ReadonlyArray<S>,
+    columns: number,
+  ): ReadonlyArray<S>
+} = Function.dual(
+  2,
+  <S extends { readonly text: string; readonly priority: number }>(
+    segments: ReadonlyArray<S>,
+    columns: number,
+  ): ReadonlyArray<S> => {
+    const kept = Array.reduce(
+      Array.sort(
+        segments,
+        Order.mapInput(Number.Order, (segment: S) => segment.priority),
+      ),
+      { kept: Array.empty<S>(), used: -cellWidth(separator) },
+      (fitting, segment) => {
+        const next = fitting.used + cellWidth(separator) + cellWidth(segment.text)
 
-      return next <= columns ? { kept: [...fitting.kept, segment], used: next } : fitting
-    },
-  ).kept
+        return next <= columns ? { kept: [...fitting.kept, segment], used: next } : fitting
+      },
+    ).kept
 
-  return Array.filter(segments, (segment) => Array.contains(kept, segment))
-}
+    return Array.filter(segments, (segment) => Array.contains(kept, segment))
+  },
+)
 
 const widestWord = (text: string) =>
   Array.reduce(text.split(" "), 0, (widest, word) => Number.max(widest, cellWidth(word)))
 
-const wholeWhen =
-  (cellsOf: (text: string) => number) =>
-  (columns: number, whole: string, compact: string): string =>
-    cellsOf(whole) <= columns ? whole : compact
+/** The same content written out whole and in its compact form. */
+export type BothForms<A> = {
+  readonly whole: A
+  readonly compact: A
+}
 
-export const wrappedWholeOr = wholeWhen(widestWord)
+/** The whole text unless one of its words is wider than `columns`. */
+export const wrappedWholeOr: {
+  (columns: number): (forms: BothForms<string>) => string
+  (forms: BothForms<string>, columns: number): string
+} = Function.dual(2, (forms: BothForms<string>, columns: number): string =>
+  widestWord(forms.whole) <= columns ? forms.whole : forms.compact,
+)
 
-export const segmentsFit = (segments: ReadonlyArray<string>, columns: number) =>
-  Array.every(segments, (segment) => cellWidth(segment) <= columns)
+export const segmentsFit: {
+  (columns: number): (segments: ReadonlyArray<string>) => boolean
+  (segments: ReadonlyArray<string>, columns: number): boolean
+} = Function.dual(2, (segments: ReadonlyArray<string>, columns: number): boolean =>
+  Array.every(segments, (segment) => cellWidth(segment) <= columns),
+)
 
-export const wrappedInForms = (
-  columns: number,
-  whole: ReadonlyArray<string>,
-  compact: ReadonlyArray<string>,
-): ReadonlyArray<string> => wrapSegments(segmentsFit(whole, columns) ? whole : compact, columns)
+export const wrappedInForms: {
+  (columns: number): (forms: BothForms<ReadonlyArray<string>>) => ReadonlyArray<string>
+  (forms: BothForms<ReadonlyArray<string>>, columns: number): ReadonlyArray<string>
+} = Function.dual(2, (forms: BothForms<ReadonlyArray<string>>, columns: number): ReadonlyArray<string> =>
+  wrapSegments(segmentsFit(forms.whole, columns) ? forms.whole : forms.compact, columns),
+)
 
-export const lineWholeOr = wholeWhen(cellWidth)
+/** The whole text unless it is wider than `columns`. */
+export const lineWholeOr: {
+  (columns: number): (forms: BothForms<string>) => string
+  (forms: BothForms<string>, columns: number): string
+} = Function.dual(2, (forms: BothForms<string>, columns: number): string =>
+  cellWidth(forms.whole) <= columns ? forms.whole : forms.compact,
+)
 
-export const inBothForms = (text: (format: Format) => string) =>
-  [text(formatNumber), text(formatCompactNumber)] as const
+export const inBothForms = (text: (format: Format) => string): BothForms<string> => ({
+  whole: text(formatNumber),
+  compact: text(formatCompactNumber),
+})
 
 const ellipsis = "…"
 
-export const wordsWithin = (text: string, cells: number) => {
+export const wordsWithin: {
+  (cells: number): (text: string) => string
+  (text: string, cells: number): string
+} = Function.dual(2, (text: string, cells: number): string => {
   if (cellWidth(text) <= cells) {
     return text
   }
@@ -129,7 +168,7 @@ export const wordsWithin = (text: string, cells: number) => {
     ),
     () => (cells >= 1 ? ellipsis : ""),
   )
-}
+})
 
 const needsQuotes = /^$|^#|[\s="\\]|[\p{C}\p{Z}]/u
 

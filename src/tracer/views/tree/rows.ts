@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import type * as HashSet from "effect/HashSet"
 import * as Option from "effect/Option"
 
@@ -31,8 +32,12 @@ const rowOf = (visible: SpanTree.VisibleSpan): TracerRow => ({
   status: SpanTree.status(visible.node),
 })
 
-export const tracerRows = (tree: SpanTree.SpanTree, expanded: HashSet.HashSet<string>): ReadonlyArray<TracerRow> =>
-  Array.map(SpanTree.visibleRows(tree, expanded), rowOf)
+export const tracerRows: {
+  (expanded: HashSet.HashSet<string>): (tree: SpanTree.SpanTree) => ReadonlyArray<TracerRow>
+  (tree: SpanTree.SpanTree, expanded: HashSet.HashSet<string>): ReadonlyArray<TracerRow>
+} = Function.dual(2, (tree: SpanTree.SpanTree, expanded: HashSet.HashSet<string>): ReadonlyArray<TracerRow> =>
+  Array.map(SpanTree.visibleRows(tree, expanded), rowOf),
+)
 
 const summaryForms = (counts: SpanTree.SpanCounts): Array.NonEmptyReadonlyArray<ReadonlyArray<string>> => {
   const totals = [
@@ -51,7 +56,10 @@ const summaryForms = (counts: SpanTree.SpanCounts): Array.NonEmptyReadonlyArray<
   ]
 }
 
-export const summaryLine = (counts: SpanTree.SpanCounts, columns: number): DisplayText => {
+export const summaryLine: {
+  (columns: number): (counts: SpanTree.SpanCounts) => DisplayText
+  (counts: SpanTree.SpanCounts, columns: number): DisplayText
+} = Function.dual(2, (counts: SpanTree.SpanCounts, columns: number): DisplayText => {
   const forms = Array.map(summaryForms(counts), (segments) => Array.join(segments, " · "))
 
   return Option.match(
@@ -61,4 +69,4 @@ export const summaryLine = (counts: SpanTree.SpanCounts, columns: number): Displ
       onSome: displayText,
     },
   )
-}
+})

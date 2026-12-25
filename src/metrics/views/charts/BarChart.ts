@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 
 import { run } from "@efftui/metrics/Run.ts"
@@ -18,7 +19,10 @@ const leftEighthBlocks = "▏▎▍▌▋▊▉"
 const widestOf = (texts: ReadonlyArray<string>) =>
   Array.reduce(texts, 0, (widest, text) => Number.max(widest, cellWidth(text)))
 
-export const fitted = (text: string, width: number) => endEllipsis(displayText(text), width)
+export const fitted: {
+  (width: number): (text: string) => string
+  (text: string, width: number): string
+} = Function.dual(2, (text: string, width: number): string => endEllipsis(displayText(text), width))
 
 const barText = (eighths: number) =>
   `${"█".repeat(Math.floor(eighths / eighthsPerCell))}${leftEighthBlocks.charAt((eighths % eighthsPerCell) - 1)}`
@@ -36,15 +40,23 @@ const labelRoom = (bars: ReadonlyArray<Bar>, columns: number, labels: BarLabels)
 
 const widestLabel = (bars: ReadonlyArray<Bar>) => widestOf(Array.map(bars, (bar) => displayText(bar.label)))
 
-export const wholeLabelsFit = (bars: ReadonlyArray<Bar>, columns: number) =>
-  widestLabel(bars) <= labelRoom(bars, columns, "whole")
+export const wholeLabelsFit: {
+  (columns: number): (bars: ReadonlyArray<Bar>) => boolean
+  (bars: ReadonlyArray<Bar>, columns: number): boolean
+} = Function.dual(
+  2,
+  (bars: ReadonlyArray<Bar>, columns: number): boolean => widestLabel(bars) <= labelRoom(bars, columns, "whole"),
+)
 
 /**
  * Horizontal bars, one row each and `columns` wide: the label, a bar in eighth blocks relative to the largest value,
  * and the value text right-aligned (cut to a third of the width). A label is cut to a third of the width, or with
  * `whole` labels gets all but one cell of the bar.
  */
-export const barChart = (bars: ReadonlyArray<Bar>, columns: number, labels: BarLabels = "cut"): ReadonlyArray<Row> => {
+export const barChart: {
+  (columns: number, labels: BarLabels): (bars: ReadonlyArray<Bar>) => ReadonlyArray<Row>
+  (bars: ReadonlyArray<Bar>, columns: number, labels: BarLabels): ReadonlyArray<Row>
+} = Function.dual(3, (bars: ReadonlyArray<Bar>, columns: number, labels: BarLabels): ReadonlyArray<Row> => {
   const labelWidth = Number.min(widestLabel(bars), labelRoom(bars, columns, labels))
   const valueWidth = valueWidthOf(bars, columns)
   const barCells = Number.max(columns - labelWidth - valueWidth - 2, 1)
@@ -60,4 +72,4 @@ export const barChart = (bars: ReadonlyArray<Bar>, columns: number, labels: BarL
       run(padStartToCells(fitted(bar.valueText, valueWidth), valueWidth), "text"),
     ]
   })
-}
+})

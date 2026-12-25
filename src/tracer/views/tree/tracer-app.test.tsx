@@ -1,5 +1,6 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import * as Array from "effect/Array"
+import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
 import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
@@ -7,11 +8,20 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Ref from "effect/Ref"
+import * as Scope from "effect/Scope"
 
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import { appConfigTestLayer, appLayerOn, appLayerWith } from "@efftui/testing/app-layer.ts"
-import { frameShowing, inOrder, noticeRow, press, pressEach, startSession } from "@efftui/testing/app-session.ts"
+import {
+  frameShowing,
+  inOrder,
+  inScope,
+  noticeRow,
+  press,
+  pressEach,
+  startSession,
+} from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import type * as SpanTree from "@efftui/tracer/SpanTree.ts"
@@ -24,19 +34,24 @@ import {
   startedAt,
   succeededBetween,
   reported,
+  wireJson,
 } from "@efftui/tracer/fixtures.ts"
 import type { RGBA } from "@opentui/core"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
+Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
 
 const ingesting = (spans: ReadonlyArray<SpanTree.Telemetry>) =>
   Layer.effectDiscard(
-    SpanStore.use((store) => Effect.forEach(spans, (message) => store.ingest(reported(message)), { discard: true })),
+    SpanStore.use((store) =>
+      Effect.forEach(spans, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
+    ),
   )
 
 const tracing = (spans: ReadonlyArray<SpanTree.Telemetry>, layer: AppLayer = appLayerOn(0)): AppLayer =>
   ingesting(spans).pipe(Layer.provideMerge(layer))
+
+const monotonicNanos = () => inScope(Scope.makeUnsafe(), Clock.monotonicTimeNanos)
 
 const tree = (setup: TestRendererSetup) => framedRows(setup, "Tree · newest first")
 
@@ -171,7 +186,7 @@ describe("the Tracer's Tree view", () => {
             traceId,
             name: "pay",
             status: succeededBetween("1000", "2000"),
-            attributes: JSON.stringify([["note", note]]),
+            attributes: wireJson([["note", note]]),
           }),
         ],
         appLayerOn(0, terminalRecordingLayer(copies)),
@@ -213,7 +228,7 @@ describe("the Tracer's Tree view", () => {
             traceId,
             name: "pay",
             status: succeededBetween("1000", "2000"),
-            attributes: JSON.stringify([["note", note]]),
+            attributes: wireJson([["note", note]]),
           }),
         ],
         appLayerOn(0, terminalRecordingLayer(copies)),
@@ -257,12 +272,12 @@ describe("the Tracer's Tree view", () => {
             spanId: "pay",
             name: "pay",
             status: succeededBetween("1000", "2000"),
-            attributes: JSON.stringify([
+            attributes: wireJson([
               ["note", note],
               ["blob", blob],
             ]),
           }),
-          eventWith("pay", "chunk", "1500", JSON.stringify({ detail })),
+          eventWith({ spanId: "pay", name: "chunk", startTime: "1500", attributes: wireJson({ detail }) }),
         ],
         appLayerOn(0, terminalRecordingLayer(copies)),
       ),
@@ -305,19 +320,18 @@ describe("the Tracer's Tree view", () => {
       { width: 160, height: 40 },
     )
 
-    const start = performance.now()
+    const start = await monotonicNanos()
 
     await press(setup, "]")
     await frameShowing(setup, "trace  head …")
     await press(setup, "TAB")
 
     const borders = borderColors(setup)
-
-    const elapsed = performance.now() - start
+    const elapsed = Duration.nanos((await monotonicNanos()) - start)
 
     expect(compact(details(setup))).toContain("trace  head …")
     expect(borders).toContainEqual(accent)
-    expect(elapsed).toBeLessThan(1000)
+    expect(Duration.toMillis(elapsed)).toBeLessThan(1000)
   })
 
   test("the narrow summary names the key that is bound to the next pane", async () => {
@@ -399,7 +413,12 @@ describe("the Tracer's Tree view", () => {
 
     const traced = [
       span({ spanId: "upload", name: "upload", status: succeededBetween("1000", "9000") }),
-      eventWith("upload", "chunk", "1500", JSON.stringify({ payload, note: "first\nsecond" })),
+      eventWith({
+        spanId: "upload",
+        name: "chunk",
+        startTime: "1500",
+        attributes: wireJson({ payload, note: "first\nsecond" }),
+      }),
     ]
 
     const setup = await startSession(tracing(traced, appLayerOn(0, terminalRecordingLayer(copies))), {
@@ -459,9 +478,13 @@ describe("the Tracer's Tree view", () => {
     const later = Layer.effectDiscard(
       SpanStore.use((store) =>
         Effect.forkScoped(
-          Deferred.await(arrives).pipe(
+          arrives.pipe(
+            Deferred.await,
             Effect.andThen(
-              Effect.forEach(checkoutTraces(3), (message) => store.ingest(reported(message)), { discard: true }),
+              Effect.forEach(checkoutTraces(3), (message) => store.ingest(reported(message)), {
+                concurrency: 1,
+                discard: true,
+              }),
             ),
           ),
         ),

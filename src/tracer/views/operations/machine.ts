@@ -49,10 +49,10 @@ export const splitOf = (context: OperationsContext) => split(context.body, "row"
 export const layoutOf = (context: OperationsContext) => {
   const layout = splitOf(context)
 
-  return OperationsTable.tableLayout(
-    inside(layout.main, layout.roomy).columns,
-    OperationsTable.longestName(OperationStats.operations(context.tree)),
-  )
+  return OperationsTable.tableLayout({
+    width: inside(layout.main, layout.roomy).columns,
+    widestName: OperationsTable.longestName(OperationStats.operations(context.tree)),
+  })
 }
 
 export const visibleRows = (context: OperationsContext) => tableRows(splitOf(context))

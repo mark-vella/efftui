@@ -37,7 +37,7 @@ const trace = build([
   span({ spanId: "root", name: "root", status: succeededBetween("1000", "2000") }),
 ])
 
-const windowOf = (start: bigint, end: bigint) => Option.getOrThrow(ViewWindow.make(start, end))
+const windowOf = (start: bigint, end: bigint) => Option.getOrThrow(ViewWindow.make({ start, end }))
 
 const wholeTrace = windowOf(1000n, 2000n)
 
@@ -77,7 +77,7 @@ describe("TimelineLayout.rows", () => {
         hasChildren: true,
         isExpanded: true,
         isSelected: false,
-        status: SpanTree.status(Option.getOrThrow(SpanTree.find(trace, "root"))),
+        status: SpanTree.find(trace, "root").pipe(Option.getOrThrow, SpanTree.status),
         tone: "succeeded",
         bar: Option.some({ start: at(0, 0), end: at(10, 0) }),
       },
@@ -88,7 +88,7 @@ describe("TimelineLayout.rows", () => {
         hasChildren: false,
         isExpanded: false,
         isSelected: true,
-        status: SpanTree.status(Option.getOrThrow(SpanTree.find(trace, "fetch"))),
+        status: SpanTree.find(trace, "fetch").pipe(Option.getOrThrow, SpanTree.status),
         tone: "succeeded",
         bar: Option.some({ start: at(1, 4), end: at(5, 3) }),
       },
@@ -99,7 +99,7 @@ describe("TimelineLayout.rows", () => {
         hasChildren: false,
         isExpanded: false,
         isSelected: false,
-        status: SpanTree.status(Option.getOrThrow(SpanTree.find(trace, "parse"))),
+        status: SpanTree.find(trace, "parse").pipe(Option.getOrThrow, SpanTree.status),
         tone: "failed",
         bar: Option.some({ start: at(5, 0), end: at(6, 0) }),
       },
@@ -110,7 +110,7 @@ describe("TimelineLayout.rows", () => {
         hasChildren: false,
         isExpanded: false,
         isSelected: false,
-        status: SpanTree.status(Option.getOrThrow(SpanTree.find(trace, "poll"))),
+        status: SpanTree.find(trace, "poll").pipe(Option.getOrThrow, SpanTree.status),
         tone: "running",
         bar: Option.some({ start: at(7, 0), end: at(9, 0) }),
       },

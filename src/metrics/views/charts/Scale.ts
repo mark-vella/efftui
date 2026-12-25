@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Order from "effect/Order"
 
@@ -22,7 +23,15 @@ export const extentOf = (values: ReadonlyArray<number>): Range =>
  * The step, from 0 to `steps`, nearest to `value` within `range`; 0 when the range is empty. Halving first keeps a range
  * as wide as two finite numbers allow from overflowing.
  */
-export const stepOf = (range: Range, value: number, steps: number) =>
+export const stepOf = ({
+  range,
+  value,
+  steps,
+}: {
+  readonly range: Range
+  readonly value: number
+  readonly steps: number
+}) =>
   range.high === range.low ? 0 : Math.round(((value / 2 - range.low / 2) / (range.high / 2 - range.low / 2)) * steps)
 
 export type Axis = {
@@ -65,7 +74,10 @@ const tightest = Order.combineAll([
  * than `steps`), the one that widens the range least wins. An empty range has one tick. When no round step fits, or
  * the widened range would not be finite, the range keeps its own bounds as its two ticks.
  */
-export const roundAxis = (range: Range, steps: number): Axis => {
+export const roundAxis: {
+  (steps: number): (range: Range) => Axis
+  (range: Range, steps: number): Axis
+} = Function.dual(2, (range: Range, steps: number): Axis => {
   const span = range.high - range.low
   const unwidened = { range, ticks: [range.low, range.high] }
 
@@ -91,4 +103,4 @@ export const roundAxis = (range: Range, steps: number): Axis => {
       onNonEmpty: (axes) => Array.min(axes, tightest),
     },
   )
-}
+})

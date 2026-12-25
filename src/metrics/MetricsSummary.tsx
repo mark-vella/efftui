@@ -51,10 +51,16 @@ export const MetricsSummary = ({
 
   const segments: ReadonlyArray<Segment> = [
     stateSegment(theme, resumeKeys)(summary.freshness),
-    ...Option.toArray(Option.map(summary.client, (name) => ({ text: name, color: theme.text, priority: 4 }))),
+    ...summary.client.pipe(
+      Option.map((name) => ({ text: name, color: theme.text, priority: 4 })),
+      Option.toArray,
+    ),
     { text: `${summary.series} series`, color: theme.textMuted, priority: 3 },
     { text: intervalText(summary.interval), color: theme.textMuted, priority: 2 },
-    ...Array.map(lastPollText(summary.lastPoll), (text) => ({ text, color: theme.textMuted, priority: 1 })),
+    ...summary.lastPoll.pipe(
+      lastPollText,
+      Array.map((text) => ({ text, color: theme.textMuted, priority: 1 })),
+    ),
   ]
 
   const shown = Array.map(fittingByPriority(segments, columns), (segment, index) => ({
