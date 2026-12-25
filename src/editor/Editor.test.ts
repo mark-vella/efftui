@@ -2,6 +2,7 @@ import { expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
@@ -29,6 +30,13 @@ exit ${exitCode}
 
 const sessionRecordingEditor = `#!/bin/sh
 echo $(ps -o sid= -p $$) $(ps -o sid= -p $PPID) > "$(dirname "$0")/args"
+`
+
+const slowToCloseEditor = `#!/bin/sh
+trap '' TERM
+printf open > "$(dirname "$0")/args"
+sleep 7
+echo edits > "$(dirname "$0")/args.saved"
 `
 
 const editorScript = Effect.fnUntraced(function* (
@@ -201,6 +209,28 @@ it.live("a terminal editor runs in the app's own session, so it can use the term
     expect(editorSession).toMatch(/^\d+$/)
     expect(editorSession).toBe(appSession)
   }),
+)
+
+it.live(
+  "a terminal editor that ignores SIGTERM is waited for, so its edits are saved, when the app ends while it is open",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const { script, argsFile } = yield* editorScript({ name: "vim", contents: slowToCloseEditor })
+
+      const opening = yield* open.pipe(
+        withEditor({ environment: { EDITOR: script }, terminal: noTerminal }),
+        Effect.forkScoped,
+      )
+
+      yield* argsOnceWritten(argsFile)
+      yield* Fiber.interrupt(opening)
+
+      const saved = yield* fs.readFileString(`${argsFile}.saved`)
+
+      expect(saved).toBe("edits\n")
+    }),
+  12_000,
 )
 
 it.effect("with no editor command, $VISUAL or $EDITOR, opening fails with NoEditor", () =>
