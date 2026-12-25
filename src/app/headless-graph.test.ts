@@ -79,7 +79,7 @@ const leakChains = (graph: ImportGraph, entry: string, isLeak: (module: string) 
 
 describe("the headless import graph", () => {
   for (const entry of [
-    "src/index.tsx",
+    "src/index.ts",
     "src/config/SessionConfig.ts",
     "src/server/Api.ts",
     "src/server/SessionServer.ts",

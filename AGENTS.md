@@ -166,12 +166,12 @@ is left outside tests, and the React and XState rules above apply to no new code
   `src/keymap/KeyCommands.ts`. Add to one of them only what the view you are writing needs.
 - `src/app/Shell.ts` is the root component: it draws the whole screen, and its Model says where the user is (`at`, with
   its pure steps in `src/app/state.ts`). A fact that a pane and the header or the status line both show goes up from the
-  pane as an event and back down as a prop, so every frame shows one value. `src/app/agreement.test.tsx` checks this
+  pane as an event and back down as a prop, so every frame shows one value. `src/app/agreement.test.ts` checks this
   while the session changes.
 - `src/app/mount.ts` puts the shell and the keymap on a renderer. The keymap hands each command to `KeyCommands` inside
   the key press, and `SwitchKeyLayers` turns its layers on and off inside the shell's update, so every key of one
   terminal read finds the state the key before it left. The keys that quit do not go through the shell, so they work
-  after it crashed. `src/keymap/key-order.test.tsx` and `src/app/crashed-pane.test.tsx` check this.
+  after it crashed. `src/keymap/key-order.test.ts` and `src/app/crashed-pane.test.ts` check this.
 - Slice 9 removes the React and XState packages, their lint rules and the rules above that name them.
 - Test a component with `src/testing/component.ts`: mount it with `TestHost.mount`, send keys with `press`, wait with
   `reach`.

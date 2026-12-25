@@ -59,10 +59,10 @@
   },
   "scripts": {
     "prepare": "effect-tsgo patch --tsrs --no-typescript",
-    "start": "bun src/index.tsx",
+    "start": "bun src/index.ts",
     "start:self": "bun src/start-self.ts",
     "start:demo": "bun src/start-demo.ts",
-    "dev": "bun --watch src/index.tsx",
+    "dev": "bun --watch src/index.ts",
     "typecheck": "tsrs --noEmit",
     "lint": "node tools/gate/guard.ts -- oxlint --type-aware --deny-warnings --disable-nested-config",
     "lint:timers": "cd src && oxlint -c ../tools/lint/raw-timers.json -A all .",

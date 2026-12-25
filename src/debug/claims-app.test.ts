@@ -138,7 +138,7 @@ const modes = [
   { mode: "client", start: remote },
 ] as const
 
-const claimed = <E,>(scope: Scope.Scope, claim: Effect.Effect<unknown, E>) => inScope(scope, Effect.orDie(claim))
+const claimed = <E>(scope: Scope.Scope, claim: Effect.Effect<unknown, E>) => inScope(scope, Effect.orDie(claim))
 
 const controlRows = (setup: TestRendererSetup) =>
   [...framedRows(setup, "Effect Context"), ...framedRows(setup, "Effect Context · paused fiber")].slice(0, 2)

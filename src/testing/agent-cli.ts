@@ -21,7 +21,7 @@ export const runAgentCli = Effect.fnUntraced(function* (
 ) {
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const entry = path.resolve(import.meta.dirname, "..", "index.tsx")
+  const entry = path.resolve(import.meta.dirname, "..", "index.ts")
 
   const handle = yield* spawner.spawn(
     ChildProcess.make(process.execPath, [entry, ...args], {

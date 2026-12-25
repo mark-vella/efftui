@@ -152,7 +152,7 @@ export default defineConfig(
         // tsconfig.json's noImplicitReturns checks return paths with types. This rule counts the `return yield*` of an Effect that never succeeds, which the missingReturnYieldStar diagnostic requires, as a returned value.
         files: [
           "src/app/cli.ts",
-          "src/app/remote-render.test.tsx",
+          "src/app/remote-render.test.ts",
           "src/debugger/EffectDebugger.ts",
           "src/demo/program.ts",
           "src/demo/showcase.ts",
@@ -192,8 +192,8 @@ export default defineConfig(
       {
         // These print what they measured: render tests their captured frames, the budget measure its report.
         files: [
-          "src/app/remote-render.test.tsx",
-          "src/app/session-link-render.test.tsx",
+          "src/app/remote-render.test.ts",
+          "src/app/session-link-render.test.ts",
           "src/testing/remote-budget.measure.ts",
         ],
         rules: { "no-console": "off" },
@@ -286,7 +286,7 @@ export default defineConfig(
       },
       {
         // These rows hold `·` beside a backslash. Bun before 1.5 escapes non-ASCII text in a String.raw template, so String.raw would change them there (efftui/no-non-ascii-string-raw).
-        files: ["src/metrics/panes.test.ts", "src/metrics/views/charts/charts-app.test.tsx"],
+        files: ["src/metrics/panes.test.ts", "src/metrics/views/charts/charts-app.test.ts"],
         rules: { "unicorn/prefer-string-raw": "off" },
       },
       {

@@ -228,7 +228,7 @@ it.live(
   "an unknown flag exits the process with 1",
   () =>
     Effect.gen(function* () {
-      const { stderr, exitCode } = yield* runBun("../index.tsx", ["--bogus"])
+      const { stderr, exitCode } = yield* runBun("../index.ts", ["--bogus"])
 
       expect({ stderr, exitCode }).toEqual({
         stderr: "\nERROR\n  Unrecognized flag: --bogus in command efftui\n",

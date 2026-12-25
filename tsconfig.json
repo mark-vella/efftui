@@ -133,7 +133,34 @@
             }
           },
           {
-            "include": ["**/*.test.tsx", "src/testing/app-session.ts", "src/testing/populated-app.ts"],
+            "include": [
+              "src/app/agreement.test.ts",
+              "src/app/crashed-pane.test.ts",
+              "src/app/mount.test.ts",
+              "src/app/remote-render.test.ts",
+              "src/app/session-link-render.test.ts",
+              "src/commands/commands-app.test.ts",
+              "src/config/configured-app.test.ts",
+              "src/debug/claims-app.test.ts",
+              "src/debug/debug-app.test.ts",
+              "src/keymap/key-order.test.ts",
+              "src/metrics/metrics-themes.test.ts",
+              "src/metrics/views/charts/charts-app.test.ts",
+              "src/testing/app-session.test.ts",
+              "src/testing/app-session.ts",
+              "src/testing/frame-census.test.ts",
+              "src/testing/populated-app.ts",
+              "src/theme/omarchy-app.test.ts",
+              "src/theme/saved-theme-app.test.ts",
+              "src/tracer/views/flame/flame-app.test.ts",
+              "src/tracer/views/heatmap/heatmap-app.test.ts",
+              "src/tracer/views/operations/operations-app.test.ts",
+              "src/tracer/views/tree/tracer-app.test.ts",
+              "src/ui/hostile-text.test.ts",
+              "src/ui/layout.test.ts",
+              "src/ui/light-theme-app.test.ts",
+              "src/ui/theme-picker-app.test.ts"
+            ],
             "options": {
               "diagnosticSeverity": {
                 "asyncFunction": "off"
@@ -141,7 +168,7 @@
             }
           },
           {
-            "include": ["src/app/remote-render.test.tsx", "src/app/session-link-render.test.tsx"],
+            "include": ["src/app/remote-render.test.ts", "src/app/session-link-render.test.ts"],
             "options": {
               "diagnosticSeverity": {
                 "globalConsole": "off"
