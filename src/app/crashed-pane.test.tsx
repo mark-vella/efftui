@@ -10,7 +10,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef"
 
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
-import { Disconnect, RemoteSession } from "@efftui/remote/RemoteSession.ts"
+import { Disconnect, RemoteConnection, RemoteSession } from "@efftui/remote/RemoteSession.ts"
 import { appConfigTestLayer, appLayerOn, remoteAppLayerWith } from "@efftui/testing/app-layer.ts"
 import * as AppSession from "@efftui/testing/app-session.ts"
 import { attachedTo, checkoutSession } from "@efftui/testing/debug-session.ts"
@@ -112,8 +112,7 @@ test("the status line stops naming the debug session once the Debug section, whi
 
 /** Breaks the reconnect banner, which the root draws itself. Compared by reference, so that only the banner reads it. */
 const unreadableLink = Equal.byReferenceUnsafe({
-  _tag: "Reconnecting" as const,
-  reason: Disconnect.Ended(),
+  ...RemoteConnection.Reconnecting({ reason: Disconnect.Ended(), attempt: 1 }),
   get attempt(): number {
     throw new Error("the banner broke")
   },
