@@ -1,7 +1,9 @@
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
 import * as Schema from "effect/Schema"
+import type * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import * as Component from "effect/ui/Component"
 import * as Renderer from "effect/ui/Renderer"
@@ -9,6 +11,7 @@ import * as Renderer from "effect/ui/Renderer"
 import * as OpenTui from "@effect/ui-opentui/OpenTui"
 import * as OpenTuiHost from "@effect/ui-opentui/OpenTuiHost"
 import { ClientsPane } from "@efftui/clients/views/list/ClientsPane.ts"
+import { DebugSection } from "@efftui/debug/wiring.ts"
 import { KeyCommands, keyCommandsLayer } from "@efftui/keymap/KeyCommands.ts"
 import { crashedPane } from "@efftui/ui/crashed-pane.ts"
 import * as Shared from "@efftui/ui/shared.ts"
@@ -38,17 +41,25 @@ const Panes = OpenTui.component({
     clients: Component.child(ClientsPane, {
       props: { focus: panes.props.focus, active: panes.props.surface === "clients" },
     }),
+    debug: Component.child(DebugSection, { props: panes.props }),
   }),
 }).make({
   init: () => null,
   update: ($) => $.model,
-  view: (h) =>
-    h.box
-      .style({ flexGrow: 1, flexDirection: "row" })
-      .children(
-        h.props.surface === "clients" &&
-          h.children.clients({ fallback: (crash) => crashedPane({ h, theme: h.reads.theme, crash }) }),
+  view: (h) => {
+    const placed = {
+      fallback: (crash: AsyncResult.Failure<never, unknown>) => crashedPane({ h, theme: h.reads.theme, crash }),
+    }
+
+    return h.box.style({ flexGrow: 1, flexDirection: "row" }).children(
+      Match.value(h.props.surface).pipe(
+        Match.when("clients", () => h.children.clients(placed)),
+        Match.whenOr("context", "span-stack", "fibers", "breakpoints", () => h.children.debug(placed)),
+        Match.whenOr("tracer", "metrics", () => null),
+        Match.exhaustive,
       ),
+    )
+  },
 })
 
 /** Mounts the panes for as long as the current scope is open. They are drawn once `attach` gets the shell's box. */

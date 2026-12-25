@@ -40,17 +40,6 @@ export const BreakpointsMessage = UiSchema.TaggedEnum({
   FailedSetPauseOnDefects: { problem: Problem },
 })
 
-export type BreakpointsModel = typeof BreakpointsModel.Type
-
-export const BreakpointsModel = Schema.Struct({
-  ...Panel.PanelModel.fields,
-  attachment: Schema.Option(AttachmentGeneration),
-  pauseOnDefects: Schema.Option(Schema.Boolean),
-  /** Whether to turn the setting over once the pane is done with what it does now. */
-  toggleRequested: Schema.Boolean,
-  reveal: Schema.Option(State.Reveal),
-})
-
 /** Reads the value of the defect the program paused on. */
 class CaptureReveal extends Command.Service<CaptureReveal>()("debug/CaptureReveal", {
   success: BreakpointsMessage,
@@ -97,9 +86,7 @@ const pauseOnDefectsChanges = Subscription.make(
   Stream.map(pauseOnDefectsSettings, (enabled) => BreakpointsMessage.ChangedPauseOnDefects({ enabled })),
 )
 
-type Step = Component.Step<BreakpointsModel, Message, never>
-
-const checkOf = (model: BreakpointsModel) => State.defectCheck({ context: model, value: model.stage })
+type Step = Component.Step<State.BreakpointsModel, Message, never>
 
 const turnedOver = (step: Step, stage: Panel.PanelState) =>
   Option.match(State.toggleOf(step.model), {
@@ -111,7 +98,7 @@ const turnedOver = (step: Step, stage: Panel.PanelState) =>
 export const BreakpointsPane = OpenTui.component({
   name: "BreakpointsPane",
   props: DebugPaneProps,
-  model: BreakpointsModel,
+  model: State.BreakpointsModel,
   message: BreakpointsMessage,
   reads: debugPaneReads,
 })
@@ -222,9 +209,9 @@ export const BreakpointsPane = OpenTui.component({
         ResizedBody: (resize) => $.evolve({ body: resize.body }),
       })
 
-      const check = checkOf(next.model)
+      const check = State.defectCheck(next.model)
 
-      return Equal.equals(check, checkOf(model))
+      return Equal.equals(check, State.defectCheck(model))
         ? next
         : next.send(DebugSession, DebugSessionMessage.ChangedDefectCheck({ check }))
     },

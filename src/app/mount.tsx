@@ -8,7 +8,6 @@ import { createRef } from "react"
 
 import { RegistryContext, scheduleTask } from "@effect/atom-react"
 import { commands } from "@efftui/commands/atoms.ts"
-import { appLifetimeDebugActors, syncDebugFacts } from "@efftui/debug/wiring.ts"
 import { commandKeys, commandKeysAtom } from "@efftui/keymap/command-keys.ts"
 import { resolveKeybinds } from "@efftui/keymap/keybind.ts"
 import { registerAppKeymap } from "@efftui/keymap/register.ts"
@@ -60,10 +59,6 @@ const mountOn = Effect.fn("mountApp")(function* (
     discard: true,
   })
   yield* AtomRegistry.mount(registry, commands.actor)
-  yield* Effect.forEach(appLifetimeDebugActors, (actor) => AtomRegistry.mount(registry, actor), {
-    concurrency: 1,
-    discard: true,
-  })
   yield* Effect.forEach(tracerViewActors, (actor) => AtomRegistry.mount(registry, actor), {
     concurrency: 1,
     discard: true,
@@ -85,7 +80,6 @@ const mountOn = Effect.fn("mountApp")(function* (
   yield* AtomRegistry.getResult(registry, metricsCharts.actor)
   yield* syncTracerChannels(registry)
   yield* syncMetricsChannels(registry)
-  yield* syncDebugFacts(registry)
 
   const config = yield* AtomRegistry.getResult(registry, appConfigAtom)
   const keybinds = resolveKeybinds(config.settings.keybinds)

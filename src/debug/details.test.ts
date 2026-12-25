@@ -7,7 +7,7 @@ import * as Details from "@efftui/ui/details.ts"
 
 import { paneDetails } from "./details.ts"
 import type { PaneText } from "./details.ts"
-import { initialPanel } from "./panel.ts"
+import { startingPanel } from "./panel.ts"
 import { CurrentFiber, PauseNotice } from "./pause.ts"
 import type { Remedy } from "./problem.ts"
 
@@ -24,7 +24,7 @@ const failedHints = (remedy: Remedy, heldElsewhere: boolean) => {
 
   const { full } = paneDetails({
     text,
-    context: { ...initialPanel, facts },
+    context: { ...startingPanel, facts },
     phase: "waiting",
     rowDetails: () => ({ full: [], summary: [] }),
   })

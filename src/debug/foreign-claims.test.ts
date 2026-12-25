@@ -23,18 +23,16 @@ import {
 import type { Consumer, DebuggerStatus, DebuggerUpdate } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
+import { componentHost, press, reach } from "@efftui/testing/component.ts"
+import { mountSession, submitAttach } from "@efftui/testing/debug-panes.ts"
+import type { MountedSession } from "@efftui/testing/debug-panes.ts"
 import { checkoutSession, checkoutUrl, debugLayers, debugOver } from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
 
 import { DebugControl } from "./control.ts"
-import { foreignClaims, sessionMachine } from "./session-machine.ts"
-import { ForeignClaim } from "./session.ts"
+import { ForeignClaim, foreignClaims } from "./session.ts"
 
-const it = testEffect(commandRequestsLayer)
-
-type SessionActor = EffectActor<typeof sessionMachine>
+const it = testEffect(Layer.mergeAll(commandRequestsLayer, componentHost))
 
 const otherTui: Consumer = { kind: "tui", name: "efftui@1" }
 
@@ -43,56 +41,47 @@ const running = {
   state: Stream.make(DebuggeeState.Running()).pipe(Stream.concat(Stream.never)),
 }
 
-const claimsWhen = (actor: SessionActor, done: (claims: ReadonlyArray<ForeignClaim>) => boolean) =>
-  waitFor(actor, (snapshot) => snapshot.matches("ready") && done(foreignClaims(snapshot)), {
-    timeout: "5 seconds",
-  }).pipe(Effect.map(foreignClaims))
+const claimsWhen = (tui: MountedSession, done: (claims: ReadonlyArray<ForeignClaim>) => boolean) =>
+  reach(tui, (session) => session.phase === "ready" && done(foreignClaims(session))).pipe(Effect.map(foreignClaims))
 
-const settledClaims = (actor: SessionActor, settled: (status: DebuggerStatus) => boolean) =>
-  waitFor(actor, (snapshot) => snapshot.matches("ready") && settled(snapshot.context.status), {
-    timeout: "5 seconds",
-  }).pipe(Effect.map(foreignClaims))
-
-const attachThroughTui = Effect.fnUntraced(function* (actor: SessionActor) {
-  yield* send(actor, { type: "ATTACH.EDIT", draft: checkoutUrl.href })
-  yield* send(actor, { type: "ATTACH.SUBMIT" })
-})
+const settledClaims = (tui: MountedSession, settled: (status: DebuggerStatus) => boolean) =>
+  reach(tui, (session) => session.phase === "ready" && settled(session.status)).pipe(Effect.map(foreignClaims))
 
 for (const { where, through } of debugLayers) {
   describe(`foreign debugger claims, ${where}`, () => {
     it.live("another TUI turning agent control on is a claim naming it", () =>
       Effect.gen(function* () {
-        const actor = yield* createEffectActor(sessionMachine)
+        const tui = yield* mountSession
         const authority = yield* DebugAuthority
 
         yield* authority.setAgentControl({ enabled: true, by: otherTui })
 
-        const claims = yield* claimsWhen(actor, Array.isReadonlyArrayNonEmpty)
+        const claims = yield* claimsWhen(tui, Array.isReadonlyArrayNonEmpty)
         expect(claims).toEqual([ForeignClaim.AgentControl({ claimant: otherTui, ownLabel: false, enabled: true })])
       }).pipe(Effect.provide(debugOver(running, through))),
     )
 
     it.live("another TUI holding the lease is a claim naming it", () =>
       Effect.gen(function* () {
-        const actor = yield* createEffectActor(sessionMachine)
+        const tui = yield* mountSession
         const authority = yield* DebugAuthority
 
         yield* authority.acquire(otherTui)
 
-        const claims = yield* claimsWhen(actor, Array.isReadonlyArrayNonEmpty)
+        const claims = yield* claimsWhen(tui, Array.isReadonlyArrayNonEmpty)
         expect(claims).toEqual([ForeignClaim.Lease({ claimant: otherTui, ownLabel: false })])
       }).pipe(Effect.provide(debugOver(running, through))),
     )
 
     it.live("agent control and a lease under this TUI's label that this TUI did not take are claims", () =>
       Effect.gen(function* () {
-        const actor = yield* createEffectActor(sessionMachine)
+        const tui = yield* mountSession
         const authority = yield* DebugAuthority
 
         yield* authority.setAgentControl({ enabled: true, by: tuiConsumer })
         yield* authority.acquire(tuiConsumer)
 
-        const claims = yield* claimsWhen(actor, (found) => found.length === 2)
+        const claims = yield* claimsWhen(tui, (found) => found.length === 2)
         expect(claims).toEqual([
           ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true }),
           ForeignClaim.AgentControl({ claimant: tuiConsumer, ownLabel: true, enabled: true }),
@@ -102,18 +91,18 @@ for (const { where, through } of debugLayers) {
 
     it.live("this TUI's own toggles and attach are no claim", () =>
       Effect.gen(function* () {
-        const actor = yield* createEffectActor(sessionMachine)
+        const tui = yield* mountSession
 
-        yield* send(actor, { type: "AGENT_CONTROL.TOGGLE" })
-        const turnedOn = yield* settledClaims(actor, (status) => status.agentControl)
+        yield* press("debug.agent-control")
+        const turnedOn = yield* settledClaims(tui, (status) => status.agentControl)
 
-        yield* attachThroughTui(actor)
-        const attached = yield* settledClaims(actor, (status) => DebuggerState.guards.Running(status.state))
+        yield* submitAttach(checkoutUrl.href)
+        const attached = yield* settledClaims(tui, (status) => DebuggerState.guards.Running(status.state))
 
-        yield* send(actor, { type: "AGENT_CONTROL.TOGGLE" })
+        yield* press("debug.agent-control")
 
         const turnedOff = yield* settledClaims(
-          actor,
+          tui,
           (status) => !status.agentControl && Option.isSome(status.agentControlSetBy),
         )
 
@@ -168,15 +157,13 @@ const changesAfterReturn = Effect.gen(function* () {
     }),
   )
 
-  const answered = (actor: SessionActor) => Deferred.await(called).pipe(Effect.andThen(claimsWhen(actor, () => true)))
+  const answered = (tui: MountedSession) => Deferred.await(called).pipe(Effect.andThen(claimsWhen(tui, () => true)))
 
   return { changes, layer, answered }
 })
 
-const withStatus = (actor: SessionActor, settled: (status: DebuggerStatus) => boolean) =>
-  waitFor(actor, (snapshot) => settled(snapshot.context.status), { timeout: "5 seconds" }).pipe(
-    Effect.map(foreignClaims),
-  )
+const withStatus = (tui: MountedSession, settled: (status: DebuggerStatus) => boolean) =>
+  reach(tui, (session) => settled(session.status)).pipe(Effect.map(foreignClaims))
 
 describe("foreign debugger claims, with changes arriving after this TUI's own call returns", () => {
   it.effect("this TUI's toggles are no claim before or after their change arrives", () =>
@@ -184,18 +171,18 @@ describe("foreign debugger claims, with changes arriving after this TUI's own ca
       const { changes, layer, answered } = yield* changesAfterReturn
 
       yield* Effect.gen(function* () {
-        const actor = yield* createEffectActor(sessionMachine)
+        const tui = yield* mountSession
 
         yield* Queue.offer(changes, { status: statusOf({}), change: DebuggerChange.cases.Started.make({}) })
-        yield* withStatus(actor, (status) => Option.isSome(status.authorityId))
-        yield* send(actor, { type: "AGENT_CONTROL.TOGGLE" })
-        const answeredClaims = yield* answered(actor)
+        yield* withStatus(tui, (status) => Option.isSome(status.authorityId))
+        yield* press("debug.agent-control")
+        const answeredClaims = yield* answered(tui)
 
         yield* Queue.offer(changes, {
           status: statusOf({ agentControl: true, agentControlSetBy: Option.some(tuiConsumer) }),
           change: DebuggerChange.cases.AgentControlSet.make({ by: tuiConsumer, enabled: true }),
         })
-        const arrived = yield* withStatus(actor, (status) => status.agentControl)
+        const arrived = yield* withStatus(tui, (status) => status.agentControl)
 
         expect([answeredClaims, arrived]).toEqual([[], []])
       }).pipe(Effect.provide(layer))
@@ -207,16 +194,16 @@ describe("foreign debugger claims, with changes arriving after this TUI's own ca
       const { changes, layer, answered } = yield* changesAfterReturn
 
       yield* Effect.gen(function* () {
-        const actor = yield* createEffectActor(sessionMachine)
+        const tui = yield* mountSession
 
-        yield* attachThroughTui(actor)
-        const answeredClaims = yield* answered(actor)
+        yield* submitAttach(checkoutUrl.href)
+        const answeredClaims = yield* answered(tui)
 
         yield* Queue.offer(changes, {
           status: runningAt(2, tuiConsumer),
           change: DebuggerChange.cases.Attached.make({ holder: tuiConsumer, foundPauseOnDefects: false }),
         })
-        const arrived = yield* withStatus(actor, (status) => Option.isSome(status.controller))
+        const arrived = yield* withStatus(tui, (status) => Option.isSome(status.controller))
 
         expect([answeredClaims, arrived]).toEqual([[], []])
       }).pipe(Effect.provide(layer))
@@ -228,10 +215,10 @@ describe("foreign debugger claims, with changes arriving after this TUI's own ca
       const { changes, layer, answered } = yield* changesAfterReturn
 
       yield* Effect.gen(function* () {
-        const actor = yield* createEffectActor(sessionMachine)
+        const tui = yield* mountSession
 
-        yield* attachThroughTui(actor)
-        yield* answered(actor)
+        yield* submitAttach(checkoutUrl.href)
+        yield* answered(tui)
 
         yield* Queue.offerAll(changes, [
           {
@@ -244,7 +231,7 @@ describe("foreign debugger claims, with changes arriving after this TUI's own ca
           { status: runningAt(2, tuiConsumer), change: DebuggerChange.cases.Resumed.make({}) },
         ])
 
-        const claims = yield* withStatus(actor, (status) => Option.isSome(status.controller))
+        const claims = yield* withStatus(tui, (status) => Option.isSome(status.controller))
         expect(claims).toEqual([])
       }).pipe(Effect.provide(layer))
     }),
@@ -255,10 +242,10 @@ describe("foreign debugger claims, with changes arriving after this TUI's own ca
       const { changes, layer, answered } = yield* changesAfterReturn
 
       yield* Effect.gen(function* () {
-        const actor = yield* createEffectActor(sessionMachine)
+        const tui = yield* mountSession
 
-        yield* attachThroughTui(actor)
-        yield* answered(actor)
+        yield* submitAttach(checkoutUrl.href)
+        yield* answered(tui)
 
         yield* Queue.offerAll(changes, [
           {
@@ -274,7 +261,7 @@ describe("foreign debugger claims, with changes arriving after this TUI's own ca
           },
         ])
 
-        const claims = yield* withStatus(actor, (status) => Option.isSome(status.controller))
+        const claims = yield* withStatus(tui, (status) => Option.isSome(status.controller))
         expect(claims).toEqual([ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })])
       }).pipe(Effect.provide(layer))
     }),
@@ -315,12 +302,12 @@ describe("foreign debugger claims, with this TUI's own change arriving before it
   for (const { action, start, applied } of [
     {
       action: "toggle",
-      start: (actor: SessionActor) => send(actor, { type: "AGENT_CONTROL.TOGGLE" }),
+      start: press("debug.agent-control"),
       applied: (status: DebuggerStatus) => status.agentControl,
     },
     {
       action: "attach",
-      start: attachThroughTui,
+      start: submitAttach(checkoutUrl.href),
       applied: (status: DebuggerStatus) => Option.isSome(status.controller),
     },
   ]) {
@@ -329,13 +316,13 @@ describe("foreign debugger claims, with this TUI's own change arriving before it
         const { layer, called, returns } = yield* changesBeforeReturn
 
         yield* Effect.gen(function* () {
-          const actor = yield* createEffectActor(sessionMachine)
+          const tui = yield* mountSession
 
-          yield* start(actor)
+          yield* start
           yield* Deferred.await(called)
-          const meanwhile = yield* withStatus(actor, applied)
+          const meanwhile = yield* withStatus(tui, applied)
           yield* Deferred.succeed(returns, undefined)
-          const afterwards = yield* claimsWhen(actor, () => true)
+          const afterwards = yield* claimsWhen(tui, () => true)
 
           expect([meanwhile, afterwards]).toEqual([[], []])
         }).pipe(Effect.provide(layer))
@@ -374,8 +361,8 @@ const leaseTakenAt = (attachment: number, lease: number): DebuggerUpdate => ({
 const endedAtOrAfter = (generation: number) => (status: DebuggerStatus) =>
   status.attachmentGeneration >= generation && Option.isNone(status.controller)
 
-const leasedWithoutAttaching = (actor: SessionActor) =>
-  withStatus(actor, (status) => DebuggerState.guards.Detached(status.state) && Option.isSome(status.controller))
+const leasedWithoutAttaching = (tui: MountedSession) =>
+  withStatus(tui, (status) => DebuggerState.guards.Detached(status.state) && Option.isSome(status.controller))
 
 describe("foreign debugger claims, after this TUI's lease ended where it could not see it end", () => {
   it.effect("an end that arrives before this TUI's attach returns makes a later lease under its label a claim", () =>
@@ -391,57 +378,57 @@ describe("foreign debugger claims, after this TUI's lease ended where it could n
       )
 
       yield* Effect.gen(function* () {
-        const actor = yield* createEffectActor(sessionMachine)
+        const tui = yield* mountSession
 
-        yield* attachThroughTui(actor)
+        yield* submitAttach(checkoutUrl.href)
         yield* Queue.offerAll(changes, [attachedAt(2), endedAt(2)])
-        yield* withStatus(actor, endedAtOrAfter(2))
+        yield* withStatus(tui, endedAtOrAfter(2))
         yield* Deferred.succeed(release, undefined)
-        yield* claimsWhen(actor, () => true)
+        yield* claimsWhen(tui, () => true)
         yield* Queue.offer(changes, leaseTakenAt(2, 3))
 
-        const claims = yield* leasedWithoutAttaching(actor)
+        const claims = yield* leasedWithoutAttaching(tui)
         expect(claims).toEqual([ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })])
       }).pipe(Effect.provide(layer))
     }),
   )
 
-  it.effect("a reconnect snapshot without this TUI's lease makes a later lease under its label a claim", () =>
+  it.effect("a reconnect session without this TUI's lease makes a later lease under its label a claim", () =>
     Effect.gen(function* () {
       const { changes, layer, answered } = yield* changesAfterReturn
 
       yield* Effect.gen(function* () {
-        const actor = yield* createEffectActor(sessionMachine)
+        const tui = yield* mountSession
 
-        yield* attachThroughTui(actor)
-        yield* answered(actor)
+        yield* submitAttach(checkoutUrl.href)
+        yield* answered(tui)
         yield* Queue.offerAll(changes, [
           attachedAt(2),
           reconnectedTo(statusOf({ attachmentGeneration: AttachmentGeneration.make(2), ...leaseAt(2) })),
           leaseTakenAt(2, 3),
         ])
 
-        const claims = yield* leasedWithoutAttaching(actor)
+        const claims = yield* leasedWithoutAttaching(tui)
         expect(claims).toEqual([ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })])
       }).pipe(Effect.provide(layer))
     }),
   )
 
-  it.effect("a reconnect snapshot that still shows this TUI's lease leaves it its own", () =>
+  it.effect("a reconnect session that still shows this TUI's lease leaves it its own", () =>
     Effect.gen(function* () {
       const { changes, layer, answered } = yield* changesAfterReturn
 
       yield* Effect.gen(function* () {
-        const actor = yield* createEffectActor(sessionMachine)
+        const tui = yield* mountSession
 
-        yield* attachThroughTui(actor)
-        yield* answered(actor)
+        yield* submitAttach(checkoutUrl.href)
+        yield* answered(tui)
         yield* Queue.offerAll(changes, [
           attachedAt(2),
           reconnectedTo({ ...runningAt(2, tuiConsumer), agentControl: true }),
         ])
 
-        const claims = yield* withStatus(actor, (status) => status.agentControl)
+        const claims = yield* withStatus(tui, (status) => status.agentControl)
         expect(claims).toEqual([])
       }).pipe(Effect.provide(layer))
     }),
@@ -467,15 +454,15 @@ describe("foreign debugger claims, in a session that reports no lease generation
       )
 
       yield* Effect.gen(function* () {
-        const actor = yield* createEffectActor(sessionMachine)
+        const tui = yield* mountSession
 
-        yield* attachThroughTui(actor)
-        yield* claimsWhen(actor, () => true)
+        yield* submitAttach(checkoutUrl.href)
+        yield* claimsWhen(tui, () => true)
         yield* Queue.offer(changes, unnumbered(tuiConsumer))
-        const own = yield* withStatus(actor, (status) => Option.isSome(status.controller))
+        const own = yield* withStatus(tui, (status) => Option.isSome(status.controller))
         yield* Queue.offer(changes, unnumbered(otherTui))
 
-        const other = yield* withStatus(actor, (status) =>
+        const other = yield* withStatus(tui, (status) =>
           Option.exists(status.controller, ({ consumer }) => consumer.name === otherTui.name),
         )
 
@@ -501,17 +488,15 @@ for (const { where, through } of debugLayers) {
           ),
         })
 
-        const actor = yield* createEffectActor(sessionMachine).pipe(
-          Effect.provideService(DebugControl, answersAfterTheEnd),
-        )
+        const tui = yield* mountSession.pipe(Effect.provideService(DebugControl, answersAfterTheEnd))
 
-        yield* attachThroughTui(actor)
-        yield* withStatus(actor, endedAtOrAfter(1))
+        yield* submitAttach(checkoutUrl.href)
+        yield* withStatus(tui, endedAtOrAfter(1))
         yield* Deferred.succeed(seen, undefined)
-        yield* claimsWhen(actor, () => true)
+        yield* claimsWhen(tui, () => true)
         yield* authority.acquire(tuiConsumer)
 
-        const claims = yield* leasedWithoutAttaching(actor)
+        const claims = yield* leasedWithoutAttaching(tui)
         expect(claims).toEqual([ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })])
       }).pipe(Effect.provide(debugOver({ ...checkoutSession, state: Stream.empty }, through))),
   )
@@ -533,21 +518,18 @@ for (const { where, through } of debugLayers) {
           ),
         })
 
-        const actor = yield* createEffectActor(sessionMachine).pipe(
-          Effect.provideService(DebugControl, answersAfterTheNewLease),
-        )
+        const tui = yield* mountSession.pipe(Effect.provideService(DebugControl, answersAfterTheNewLease))
 
-        yield* attachThroughTui(actor)
-        yield* waitFor(actor, (snapshot) => endedAtOrAfter(1)(snapshot.context.status), { timeout: "5 seconds" })
+        yield* submitAttach(checkoutUrl.href)
+        yield* reach(tui, (session) => endedAtOrAfter(1)(session.status))
         yield* authority.acquire(tuiConsumer)
-        yield* waitFor(
-          actor,
-          ({ context: { status } }) => DebuggerState.guards.Detached(status.state) && Option.isSome(status.controller),
-          { timeout: "5 seconds" },
+        yield* reach(
+          tui,
+          ({ status }) => DebuggerState.guards.Detached(status.state) && Option.isSome(status.controller),
         )
         yield* Deferred.succeed(answer, undefined)
 
-        const claims = yield* claimsWhen(actor, () => true)
+        const claims = yield* claimsWhen(tui, () => true)
         expect(claims).toEqual([ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })])
       }).pipe(Effect.provide(debugOver({ ...checkoutSession, state: Stream.empty }, through))),
   )

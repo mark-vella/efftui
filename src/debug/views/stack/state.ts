@@ -80,14 +80,16 @@ export const visibleSpans: {
   },
 )
 
-export const SpanStackContext = Schema.Struct({
-  ...Panel.PanelFields,
+export type SpanStackModel = typeof SpanStackModel.Type
+
+export const SpanStackModel = Schema.Struct({
+  ...Panel.PanelModel.fields,
   frames: Schema.Array(DebugTree.TreeNode),
   ignoreList: Schema.Array(Schema.String),
   ignoreListEnabled: Schema.Boolean,
 })
 
-export type SpanStackContext = typeof SpanStackContext.Type
+export type SpanStackContext = Panel.InSession<SpanStackModel>
 
 export const locateSpan = (selected: DebugTree.TreeNode) =>
   DebugTree.NodeSubject.guards.Span(selected.subject) && Option.isSome(selected.subject.location)
@@ -105,5 +107,3 @@ export const ignoreListToggled = (context: SpanStackContext) => {
     ...Panel.withTree(context, DebugTree.withCursorOn({ ...context.tree, roots }, maybeKey, context.tree.cursor)),
   }
 }
-
-export const cleared = { ...Panel.clearedPanel, frames: [] }

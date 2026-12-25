@@ -26,7 +26,6 @@ import type {
 } from "@efftui/debugger/EffectDebugger.ts"
 import type { InspectorError } from "@efftui/debugger/InspectorClient.ts"
 import type { SessionRequestFailed } from "@efftui/session/error.ts"
-import type { EffectFailure } from "@xstate/effect"
 
 export const Remedy = Schema.Literals([
   "StartDebuggee",
@@ -80,12 +79,6 @@ const freeDebuggee = (text: string) => DebugProblem.make({ problem: plainProblem
 const restartDebuggee = (text: string) => DebugProblem.make({ problem: plainProblem(text), remedy: "RestartDebuggee" })
 
 const followMessage = (text: string) => DebugProblem.make({ problem: plainProblem(text), remedy: "FollowMessage" })
-
-export const failedProblem = (failure: EffectFailure<DebugProblem>) =>
-  failure.cause.pipe(
-    Cause.findErrorOption,
-    Option.getOrElse(() => followMessage(failure.message)),
-  )
 
 const inspectorProblem = ({ reason }: InspectorError) =>
   Match.valueTags(reason, {

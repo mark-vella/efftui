@@ -4,14 +4,10 @@ import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import * as Struct from "effect/Struct"
 import * as UiSchema from "effect/ui/UiSchema"
-import type { StateValue } from "xstate"
 
 import { scrollTopFor, Viewport } from "@efftui/app/scroll.ts"
-import { CommandRequest, CommandRequests, selectionActions } from "@efftui/commands/CommandRequests.ts"
-import { Copyable } from "@efftui/commands/selection.ts"
-import type { Selected } from "@efftui/commands/selection.ts"
+import type { Copyable, Selected } from "@efftui/commands/selection.ts"
 import { locationLabel } from "@efftui/editor/SourceLocation.ts"
 import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import * as Details from "@efftui/ui/details.ts"
@@ -19,8 +15,8 @@ import { detailsArea, isMeasured, split } from "@efftui/ui/layout-budget.ts"
 import type { Split } from "@efftui/ui/layout-budget.ts"
 import type { RowWindow } from "@efftui/ui/overflow.ts"
 
-import { Debuggee, DebuggeeEvents, DebuggeePause } from "./debuggee.ts"
-import { DebugFacts, unknownFacts } from "./pause.ts"
+import { Debuggee, DebuggeePause } from "./debuggee.ts"
+import type { DebugFacts } from "./pause.ts"
 import { Problem } from "./problem.ts"
 import {
   cursorRow,
@@ -51,22 +47,10 @@ export const PanelState = Schema.Literals([
 
 export type PanelState = typeof PanelState.Type
 
-const NoPayload = Schema.Struct({})
+export type PanelModel = typeof PanelModel.Type
 
-export const PanelEvents = {
-  ...DebuggeeEvents,
-  "CURSOR.NEXT": NoPayload,
-  "CURSOR.PREV": NoPayload,
-  "NODE.TOGGLE": NoPayload,
-  "TREE.RESIZED": Schema.Struct({ rows: Schema.Int }),
-  "VIEWPORT.RESIZED": Viewport,
-  "DETAILS.SCROLL_DOWN": NoPayload,
-  "DETAILS.SCROLL_UP": NoPayload,
-  "DETAILS.COPY": NoPayload,
-  "FACTS.CHANGED": Schema.Struct({ facts: DebugFacts }),
-}
-
-export const PanelFields = {
+/** What a debug pane keeps: the tree of the pause it last read, and what it is doing with it. */
+export const PanelModel = Schema.Struct({
   tree: Tree,
   pause: Schema.Option(DebuggeePause),
   problem: Schema.Option(Problem),
@@ -74,24 +58,13 @@ export const PanelFields = {
   viewport: Schema.Int,
   body: Viewport,
   details: Details.LineCursor,
-  facts: DebugFacts,
-}
+  stage: PanelState,
+})
 
-export type PanelContext = {
-  readonly tree: Tree
-  readonly pause: Option.Option<DebuggeePause>
-  readonly problem: Option.Option<Problem>
-  readonly scroll: number
-  readonly viewport: number
-  readonly body: Viewport
-  readonly details: Details.LineCursor
-  readonly facts: DebugFacts
-}
+/** What a pane keeps, without what it is doing, beside the facts it reads of the session. */
+export type InSession<Model extends PanelModel> = Omit<Model, "stage"> & { readonly facts: DebugFacts }
 
-export type PanelModel = typeof PanelModel.Type
-
-/** What a debug pane keeps: the tree of the pause it last read, and what it is doing with it. */
-export const PanelModel = Schema.Struct({ ...Struct.omit(PanelFields, ["facts"]), stage: PanelState })
+export type PanelContext = InSession<PanelModel>
 
 /** The messages every debug pane handles. */
 export const panelMessages = {
@@ -119,8 +92,6 @@ export const clearedPanel = {
   scroll: 0,
   details: Details.cursorAtTop,
 }
-
-export const initialPanel = { ...clearedPanel, viewport: 0, body: { columns: 0, rows: 0 }, facts: unknownFacts }
 
 export const detailsIdentity = (tree: Tree): Option.Option<string> =>
   Option.map(cursorRow(tree), ({ node }) => node.key)
@@ -151,21 +122,6 @@ export const cursorMoved: {
     scroll: scrollTopFor(shownScroll(context), tree.cursor, visibleRows(tree).length, context.viewport),
   }
 })
-
-export const toggledNode = (context: PanelContext) =>
-  Toggle.$match(toggleAtCursor(context.tree), {
-    Collapse: ({ tree }) => ({ context: { tree } }),
-    Expand: ({ tree }) => ({ context: { tree } }),
-    Load: ({ key, objectId }) =>
-      Option.match(context.pause, {
-        onNone: () => undefined,
-        onSome: ({ pauseGeneration }) => ({
-          target: "expanding" as const,
-          input: { key, objectId, pauseGeneration },
-        }),
-      }),
-    Nothing: () => undefined,
-  })
 
 export const startingPanel: PanelModel = {
   ...clearedPanel,
@@ -225,18 +181,6 @@ const copyOf = (node: TreeNode) =>
     PauseOnDefects: () => shownValue(node),
   })
 
-type Locate<Context> = (context: Context, node: TreeNode) => Result.Result<SourceLocation, string>
-
-/**
- * The row under a debug pane's cursor for copy and reveal: a row with a source copies its whole location, any other
- * row the value it shows, and a row that shows no value copies nothing. `locate` says where its source is or why it has
- * none.
- */
-const panelSelected =
-  <Context extends PanelContext>(locate: Locate<Context>) =>
-  (context: Context): Option.Option<Selected> =>
-    Option.map(cursorRow(context.tree), ({ node }) => ({ copy: copyOf(node), location: locate(context, node) }))
-
 const statePhases = {
   idle: "waiting",
   capturing: "capturing",
@@ -249,10 +193,6 @@ const statePhases = {
 
 export const phaseOf = (value: PanelState): PanelPhase => statePhases[value]
 
-const decodePanelState = Schema.decodeUnknownResult(PanelState)
-
-const decodeState = (value: StateValue) => Result.getOrThrow(decodePanelState(value))
-
 const panelLayout = (context: PanelContext): Split => split(context.body, "debug")
 
 export const detailsColumns = (context: PanelContext) =>
@@ -262,7 +202,7 @@ export type DetailsOf<Context> = (at: { readonly context: Context; readonly phas
 
 type DetailsArgs<Context> = {
   readonly context: Context
-  readonly value: StateValue
+  readonly value: PanelState
   readonly detailsOf: DetailsOf<Context>
 }
 
@@ -274,7 +214,7 @@ export const detailsMoved = <Context extends PanelContext>({
 }: DetailsArgs<Context> & { readonly offset: number }) => ({
   details: Details.movedCursor(
     context.details,
-    detailsOf({ context, phase: phaseOf(decodeState(value)) }).full,
+    detailsOf({ context, phase: phaseOf(value) }).full,
     detailsArea(panelLayout(context)).rows,
     offset,
   ),
@@ -285,7 +225,7 @@ export const detailsCopy = <Context extends PanelContext>({
   value,
   detailsOf,
 }: DetailsArgs<Context>): Option.Option<Copyable> =>
-  Details.copyAtCursor(context.details, detailsOf({ context, phase: phaseOf(decodeState(value)) }).full)
+  Details.copyAtCursor(context.details, detailsOf({ context, phase: phaseOf(value) }).full)
 
 /** The details line under the cursor of the details, which copy takes while they have the focus. */
 export const selectedLine = <Context extends PanelContext>(shownDetails: {
@@ -306,23 +246,6 @@ export const selectedRow = (row: {
     copy: copyOf(selected.node),
     location: row.locate(selected.node),
   }))
-
-const decodeCopy = Schema.decodeUnknownOption(Schema.Option(Copyable))
-
-export const panelActions = <Context extends PanelContext>(locate: Locate<Context>) => ({
-  ...selectionActions(panelSelected(locate)),
-  requestDetailsCopy: ({ params }: { readonly params?: unknown }) =>
-    CommandRequests.use((requests) =>
-      requests.request(
-        CommandRequest.cases.Copy.make({
-          selected: Option.some({
-            copy: Option.flatten(decodeCopy(params)),
-            location: Result.fail("details lines have no source location"),
-          }),
-        }),
-      ),
-    ),
-})
 
 export type PanelPane = {
   readonly phase: PanelPhase

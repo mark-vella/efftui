@@ -19,19 +19,17 @@ import {
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
 import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
+import { componentHost, press, reach } from "@efftui/testing/component.ts"
+import { mountSession, submitAttach } from "@efftui/testing/debug-panes.ts"
+import type { MountedSession } from "@efftui/testing/debug-panes.ts"
 import { checkoutSession, checkoutUrl } from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { replaceableSession } from "@efftui/testing/remote-session.ts"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
 
 import { DebugControl } from "./control.ts"
-import { foreignClaims, heldElsewhere, sessionMachine } from "./session-machine.ts"
-import { ForeignClaim } from "./session.ts"
+import { ForeignClaim, foreignClaims, heldElsewhere } from "./session.ts"
 
-const it = BunServices.layer.pipe(Layer.merge(commandRequestsLayer), testEffect)
-
-type SessionActor = EffectActor<typeof sessionMachine>
+const it = Layer.mergeAll(BunServices.layer, commandRequestsLayer, componentHost).pipe(testEffect)
 
 const running = { ...checkoutSession, state: Stream.make(DebuggeeState.Running()).pipe(Stream.concat(Stream.never)) }
 
@@ -48,21 +46,10 @@ const authority = debugAuthorityWithoutDependenciesLayer.pipe(
   ]),
 )
 
-const attachThroughTui = Effect.fnUntraced(function* (actor: SessionActor) {
-  yield* send(actor, { type: "ATTACH.EDIT", draft: checkoutUrl.href })
-  yield* send(actor, { type: "ATTACH.SUBMIT" })
-})
-
-const settledOnRemote = Effect.fnUntraced(function* (actor: SessionActor, remote: RemoteSession["Service"]) {
+const settledOnRemote = Effect.fnUntraced(function* (tui: MountedSession, remote: RemoteSession["Service"]) {
   const { status } = yield* SubscriptionRef.get(remote.debugger)
 
-  return yield* waitFor(
-    actor,
-    (snapshot) => snapshot.matches("ready") && Equal.equals(snapshot.context.status, status),
-    {
-      timeout: "5 seconds",
-    },
-  )
+  return yield* reach(tui, (session) => session.phase === "ready" && Equal.equals(session.status, status))
 })
 
 const ownLease = Option.some(LeaseGeneration.make(1))
@@ -73,20 +60,19 @@ describe("foreign debugger claims, after the session is replaced by another unde
     () =>
       Effect.gen(function* () {
         const { remote, replace } = yield* replaceableSession(authority)
-        const actor = yield* createEffectActor(sessionMachine).pipe(Effect.provide(remote))
+        const tui = yield* mountSession.pipe(Effect.provide(remote))
 
-        yield* attachThroughTui(actor)
+        yield* submitAttach(checkoutUrl.href)
 
-        const own = yield* waitFor(
-          actor,
-          (snapshot) => snapshot.matches("ready") && DebuggerState.guards.Running(snapshot.context.status.state),
-          { timeout: "5 seconds" },
+        const own = yield* reach(
+          tui,
+          (session) => session.phase === "ready" && DebuggerState.guards.Running(session.status.state),
         )
 
         const copied = yield* replace((next) => next.acquire(tuiConsumer))
-        const replaced = yield* settledOnRemote(actor, Context.get(remote, RemoteSession))
+        const replaced = yield* settledOnRemote(tui, Context.get(remote, RemoteSession))
 
-        expect([own.context.status.leaseGeneration, copied.leaseGeneration]).toEqual([ownLease, ownLease])
+        expect([own.status.leaseGeneration, copied.leaseGeneration]).toEqual([ownLease, ownLease])
         expect(foreignClaims(own)).toEqual([])
         expect([foreignClaims(replaced), heldElsewhere(replaced)]).toEqual([
           [ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })],
@@ -111,28 +97,20 @@ describe("foreign debugger claims, after the session is replaced by another unde
           ),
         })
 
-        const actor = yield* createEffectActor(sessionMachine).pipe(
-          Effect.provide(remote),
-          Effect.provideService(DebugControl, answersLate),
-        )
+        const tui = yield* mountSession.pipe(Effect.provide(remote), Effect.provideService(DebugControl, answersLate))
 
-        yield* attachThroughTui(actor)
-        yield* waitFor(actor, (snapshot) => DebuggerState.guards.Running(snapshot.context.status.state), {
-          timeout: "5 seconds",
-        })
+        yield* submitAttach(checkoutUrl.href)
+        yield* reach(tui, (session) => DebuggerState.guards.Running(session.status.state))
 
         const copied = yield* replace((next) => next.acquire(tuiConsumer))
 
-        yield* waitFor(
-          actor,
-          ({ context: { status } }) => DebuggerState.guards.Detached(status.state) && Option.isSome(status.controller),
-          {
-            timeout: "5 seconds",
-          },
+        yield* reach(
+          tui,
+          ({ status }) => DebuggerState.guards.Detached(status.state) && Option.isSome(status.controller),
         )
         yield* Deferred.succeed(answer, undefined)
 
-        const answered = yield* waitFor(actor, (snapshot) => snapshot.matches("ready"), { timeout: "5 seconds" })
+        const answered = yield* reach(tui, (session) => session.phase === "ready")
 
         expect(copied.leaseGeneration).toEqual(ownLease)
         expect(foreignClaims(answered)).toEqual([ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })])
@@ -145,19 +123,15 @@ describe("foreign debugger claims, after the session is replaced by another unde
     () =>
       Effect.gen(function* () {
         const { remote, replace } = yield* replaceableSession(authority)
-        const actor = yield* createEffectActor(sessionMachine).pipe(Effect.provide(remote))
+        const tui = yield* mountSession.pipe(Effect.provide(remote))
 
-        yield* send(actor, { type: "AGENT_CONTROL.TOGGLE" })
+        yield* press("debug.agent-control")
 
-        const own = yield* waitFor(
-          actor,
-          (snapshot) => snapshot.matches("ready") && snapshot.context.status.agentControl,
-          { timeout: "5 seconds" },
-        )
+        const own = yield* reach(tui, (session) => session.phase === "ready" && session.status.agentControl)
 
         yield* replace((next) => next.setAgentControl({ enabled: true, by: tuiConsumer }))
 
-        const replaced = yield* settledOnRemote(actor, Context.get(remote, RemoteSession))
+        const replaced = yield* settledOnRemote(tui, Context.get(remote, RemoteSession))
 
         expect(foreignClaims(own)).toEqual([])
         expect(foreignClaims(replaced)).toEqual([

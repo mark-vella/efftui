@@ -34,15 +34,6 @@ export const SpanStackMessage = UiSchema.TaggedEnum({
   PressedIgnoreList: {},
 })
 
-export type SpanStackModel = typeof SpanStackModel.Type
-
-export const SpanStackModel = Schema.Struct({
-  ...Panel.PanelModel.fields,
-  frames: Schema.Array(DebugTree.TreeNode),
-  ignoreList: Schema.Array(Schema.String),
-  ignoreListEnabled: Schema.Boolean,
-})
-
 /** Reads the spans the paused fiber is in, and the ignore list of the config. */
 class CaptureSpanStack extends Command.Service<CaptureSpanStack>()("debug/CaptureSpanStack", {
   success: SpanStackMessage,
@@ -65,7 +56,7 @@ const captureSpanStackLayer = CaptureSpanStack.toLayer(
   ),
 )
 
-const ignoreListNote = (model: SpanStackModel) =>
+const ignoreListNote = (model: State.SpanStackModel) =>
   Array.match(model.ignoreList, {
     onEmpty: () => "No ignore list: set debug.spanStackIgnoreList in config.json.",
     onNonEmpty: (patterns) => `Ignore list ${model.ignoreListEnabled ? "on" : "off"}: ${Array.join(patterns, ", ")}`,
@@ -74,7 +65,7 @@ const ignoreListNote = (model: SpanStackModel) =>
 export const SpanStackPane = OpenTui.component({
   name: "SpanStackPane",
   props: DebugPaneProps,
-  model: SpanStackModel,
+  model: State.SpanStackModel,
   message: SpanStackMessage,
   reads: debugPaneReads,
 })

@@ -1,36 +1,68 @@
-import * as Effect from "effect/Effect"
-import * as AsyncResult from "effect/reactivity/AsyncResult"
-import type * as Atom from "effect/reactivity/Atom"
-import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
+import * as Match from "effect/Match"
+import * as Schema from "effect/Schema"
+import type * as AsyncResult from "effect/reactivity/AsyncResult"
+import * as Component from "effect/ui/Component"
+import * as UiSchema from "effect/ui/UiSchema"
 
-import { forwardValues } from "@efftui/app/atoms.ts"
+import * as OpenTui from "@effect/ui-opentui/OpenTui"
+import { Pane } from "@efftui/app/machine.ts"
+import { SurfaceId } from "@efftui/app/surfaces.ts"
+import { crashedPane } from "@efftui/ui/crashed-pane.ts"
+import * as Shared from "@efftui/ui/shared.ts"
 
-import { currentFiberChannel, debugFactsAtom, debugSession, defectCheckChannel } from "./atoms.ts"
-import type { DebugFacts } from "./pause.ts"
-import { breakpointsPanel, defectCheckAtom } from "./views/breakpoints/atoms.ts"
-import { contextPanel } from "./views/context/atoms.ts"
-import { currentFiberAtom, fibersPanel } from "./views/fibers/atoms.ts"
-import { spanStackPanel } from "./views/stack/atoms.ts"
+import { DebugSession, debugSessionLayers } from "./DebugSession.ts"
+import { ShownSession } from "./atoms.ts"
+import { BreakpointsPane } from "./views/breakpoints/BreakpointsPane.ts"
+import { ContextPane } from "./views/context/ContextPane.ts"
+import { FibersPane } from "./views/fibers/FibersPane.ts"
+import { SpanStackPane } from "./views/stack/SpanStackPane.ts"
 
-export const appLifetimeDebugActors: ReadonlyArray<Atom.Atom<unknown>> = [
-  debugSession.actor,
-  contextPanel.actor,
-  spanStackPanel.actor,
-  fibersPanel.actor,
-  breakpointsPanel.actor,
-]
+export const DebugSectionMessage = UiSchema.TaggedEnum({ ChangedSession: {} })
 
-const factsChanged = (facts: DebugFacts) => ({ type: "FACTS.CHANGED" as const, facts })
+/**
+ * The Debug section: the four panes below the session they share. Every pane reads each pause, also while another
+ * surface shows. The section copies the session to an atom for the parts of the app that React still draws.
+ */
+export const DebugSection = OpenTui.component({
+  name: "DebugSection",
+  props: Schema.Struct({ surface: SurfaceId, focus: Pane }),
+  model: Schema.Null,
+  message: DebugSectionMessage,
+  reads: {
+    theme: Shared.Palette,
+    session: { provider: DebugSession, onChange: () => DebugSectionMessage.ChangedSession() },
+  },
+  children: (section) => {
+    const { surface: current, focus } = section.props
+    const at = (surface: SurfaceId) => ({ props: { focus, active: surface === current } })
 
-export const syncDebugFacts = (registry: AtomRegistry.AtomRegistry) =>
-  Effect.all(
-    [
-      forwardValues(registry, defectCheckAtom, defectCheckChannel, AsyncResult.success),
-      forwardValues(registry, currentFiberAtom, currentFiberChannel, AsyncResult.success),
-      forwardValues(registry, debugFactsAtom, contextPanel.send, factsChanged),
-      forwardValues(registry, debugFactsAtom, spanStackPanel.send, factsChanged),
-      forwardValues(registry, debugFactsAtom, fibersPanel.send, factsChanged),
-      forwardValues(registry, debugFactsAtom, breakpointsPanel.send, factsChanged),
-    ],
-    { concurrency: 1, discard: true },
-  )
+    return {
+      context: Component.child(ContextPane, at("context")),
+      spanStack: Component.child(SpanStackPane, at("span-stack")),
+      fibers: Component.child(FibersPane, at("fibers")),
+      breakpoints: Component.child(BreakpointsPane, at("breakpoints")),
+    }
+  },
+})
+  .make({
+    init: () => null,
+    update: ($, message) =>
+      DebugSectionMessage.match(message, { ChangedSession: () => $.run(ShownSession.set($.reads.session)) }),
+    view: (h) => {
+      const placed = {
+        fallback: (crash: AsyncResult.Failure<never, unknown>) => crashedPane({ h, theme: h.reads.theme, crash }),
+      }
+
+      return h.box.style({ flexGrow: 1, flexDirection: "row" }).children(
+        Match.value(h.props.surface).pipe(
+          Match.whenOr("clients", "tracer", "metrics", () => null),
+          Match.when("context", () => h.children.context(placed)),
+          Match.when("span-stack", () => h.children.spanStack(placed)),
+          Match.when("fibers", () => h.children.fibers(placed)),
+          Match.when("breakpoints", () => h.children.breakpoints(placed)),
+          Match.exhaustive,
+        ),
+      )
+    },
+  })
+  .pipe(Component.provide([DebugSession, ...debugSessionLayers]))

@@ -5,8 +5,8 @@ import * as Option from "effect/Option"
 import { cellWidth } from "@efftui/ui/display-text.ts"
 
 import { fittedForm, noticeForms } from "./SessionNotice.tsx"
-import { labelCells, labelColumn } from "./TreeRows.tsx"
 import { PauseNotice } from "./pause.ts"
+import { labelCells, labelColumn } from "./tree-rows.ts"
 import * as DebugTree from "./tree.ts"
 
 const rowAt = (depth: number, label: string, expandable: boolean) => ({

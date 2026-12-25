@@ -17,15 +17,18 @@ export const Reveal = Schema.Struct({
 
 export type Reveal = typeof Reveal.Type
 
-export const BreakpointsContext = Schema.Struct({
-  ...Panel.PanelFields,
+export type BreakpointsModel = typeof BreakpointsModel.Type
+
+export const BreakpointsModel = Schema.Struct({
+  ...Panel.PanelModel.fields,
   attachment: Schema.Option(AttachmentGeneration),
   pauseOnDefects: Schema.Option(Schema.Boolean),
+  /** Whether to turn the setting over once the pane is done with what it does now. */
   toggleRequested: Schema.Boolean,
   reveal: Schema.Option(Reveal),
 })
 
-export type BreakpointsContext = typeof BreakpointsContext.Type
+export type BreakpointsContext = Panel.InSession<BreakpointsModel>
 
 const pauseOnDefectsNode = (enabled: boolean) =>
   DebugTree.node({
@@ -42,13 +45,10 @@ export const defectLocation = (context: BreakpointsContext) =>
 export const locateDefect = (context: BreakpointsContext) =>
   Result.fromOption(defectLocation(context), () => "The pause has no defect location")
 
-export const defectCheck = (shown: {
-  readonly context: Pick<BreakpointsContext, "reveal" | "problem">
-  readonly value: Panel.PanelState
-}) => {
-  const { reveal: maybeReveal, problem: maybeProblem } = shown.context
+export const defectCheck = (model: BreakpointsModel) => {
+  const { reveal: maybeReveal, problem: maybeProblem } = model
 
-  return Panel.phaseOf(shown.value) === "unavailable" || (Option.isNone(maybeReveal) && Option.isSome(maybeProblem))
+  return Panel.phaseOf(model.stage) === "unavailable" || (Option.isNone(maybeReveal) && Option.isSome(maybeProblem))
     ? DefectCheck.cases.Failed.make({ problem: problemText(maybeProblem) })
     : Option.match(maybeReveal, {
         onNone: () => DefectCheck.cases.Checking.make({}),
@@ -75,8 +75,8 @@ export const rebuilt = (context: BreakpointsContext) => {
   }
 }
 
-export const toggleOf = (context: Pick<BreakpointsContext, "attachment" | "pauseOnDefects">) =>
-  Option.all({ attachmentGeneration: context.attachment, enabled: context.pauseOnDefects }).pipe(
+export const toggleOf = (model: BreakpointsModel) =>
+  Option.all({ attachmentGeneration: model.attachment, enabled: model.pauseOnDefects }).pipe(
     Option.map((setting) => ({ ...setting, enabled: !setting.enabled })),
   )
 

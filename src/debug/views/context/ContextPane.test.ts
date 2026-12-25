@@ -5,15 +5,19 @@ import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import * as Option from "effect/Option"
 import * as Stream from "effect/Stream"
-import type { AnyActorRef, SnapshotFrom } from "xstate"
+import * as TestHost from "effect/ui/testing/TestHost"
 
 import { CommandRequest, CommandRequests, commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
+import { Debuggee } from "@efftui/debug/debuggee.ts"
 import { phaseOf } from "@efftui/debug/panel.ts"
+import type { PanelModel } from "@efftui/debug/panel.ts"
 import { visibleRows } from "@efftui/debug/tree.ts"
 import { AttachmentGeneration, DebugAuthority, PauseGeneration } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState, RemoteObjectId, RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
 import type { DebugSession, Variable } from "@efftui/debugger/EffectDebugger.ts"
+import { componentHost, press, reach } from "@efftui/testing/component.ts"
+import { belowSession } from "@efftui/testing/debug-panes.ts"
 import {
   attachedTo as attachedThrough,
   checkoutSession,
@@ -23,11 +27,12 @@ import {
   debugLayers,
 } from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
 
-import { contextPanelMachine } from "./machine.ts"
+import { ContextMessage, ContextPane } from "./ContextPane.ts"
 
-const it = testEffect(Layer.mergeAll(commandRequestsLayer, Logger.layer([])))
+const it = testEffect(Layer.mergeAll(commandRequestsLayer, componentHost, Logger.layer([])))
+
+const mountPane = TestHost.mount(ContextPane.pipe(belowSession), { focus: "main", active: true })
 
 const primitive = (name: string, display: string): Variable => ({ name, value: RemoteValue.Primitive({ display }) })
 
@@ -55,18 +60,17 @@ const shown = [
   "b: plain",
 ]
 
-const rowsOf = (snapshot: SnapshotFrom<typeof contextPanelMachine>) =>
+const rowsOf = (model: PanelModel) =>
   Array.map(
-    visibleRows(snapshot.context.tree),
+    visibleRows(model.tree),
     ({ node, depth }) => `${"  ".repeat(depth)}${node.label}${node.detail === "" ? "" : `: ${node.detail}`}`,
   )
 
-const keysOf = (snapshot: SnapshotFrom<typeof contextPanelMachine>) =>
-  Array.dedupe(Array.map(visibleRows(snapshot.context.tree), ({ node }) => node.key))
+const keysOf = (model: PanelModel) => Array.dedupe(Array.map(visibleRows(model.tree), ({ node }) => node.key))
 
-const copiedAfter = Effect.fnUntraced(function* (actor: AnyActorRef, moves: number) {
-  yield* Effect.replicateEffect(send(actor, { type: "CURSOR.NEXT" }), moves, { discard: true })
-  yield* send(actor, { type: "VALUE.COPY" })
+const copiedAfter = Effect.fnUntraced(function* (moves: number) {
+  yield* Effect.replicateEffect(press("tree.down"), moves, { discard: true })
+  yield* press("selection.copy")
 
   const request = yield* CommandRequests.use((requests) => requests.next)
 
@@ -87,47 +91,43 @@ for (const { where, through } of debugLayers) {
     describe("Effect Context with names the inspector allows", () => {
       it.effect("captures every service under its whole name and copies the one under the cursor", () =>
         Effect.gen(function* () {
-          const actor = yield* createEffectActor(contextPanelMachine)
+          const pane = yield* mountPane
 
-          const captured = yield* waitFor(
-            actor,
-            (snapshot) => snapshot.matches("captured") || snapshot.matches("unavailable"),
-          )
+          const captured = yield* reach(pane, (model) => model.stage === "captured" || model.stage === "unavailable")
 
-          expect({ phase: phaseOf(captured.value), rows: rowsOf(captured), keys: keysOf(captured).length }).toEqual({
+          expect({ phase: phaseOf(captured.stage), rows: rowsOf(captured), keys: keysOf(captured).length }).toEqual({
             phase: "captured",
             rows: shown,
             keys: 9,
           })
-          const high = yield* copiedAfter(actor, 0)
+          const high = yield* copiedAfter(0)
           expect(high).toEqual(Option.some({ name: "\ud800", text: "high" }))
-          const second = yield* copiedAfter(actor, 7)
+          const second = yield* copiedAfter(7)
           expect(second).toEqual(Option.some({ name: "a", text: "second a" }))
         }).pipe(Effect.provide(pausedOn({ ...checkoutSession, context: Effect.succeed(hostile) }))),
       )
 
       it.effect("expands a service whose properties have those names", () =>
         Effect.gen(function* () {
-          const actor = yield* createEffectActor(contextPanelMachine)
+          const pane = yield* mountPane
 
-          yield* waitFor(actor, (snapshot) => snapshot.matches("captured"))
-          yield* send(actor, { type: "NODE.TOGGLE" })
+          yield* reach(pane, (model) => model.stage === "captured")
+          yield* press("tree.toggle")
 
-          const expanded = yield* waitFor(
-            actor,
-            (snapshot) =>
-              snapshot.matches("captured") &&
-              (visibleRows(snapshot.context.tree).length > 2 || Option.isSome(snapshot.context.problem)),
+          const expanded = yield* reach(
+            pane,
+            (model) =>
+              model.stage === "captured" && (visibleRows(model.tree).length > 2 || Option.isSome(model.problem)),
           )
 
-          expect({ rows: rowsOf(expanded), keys: keysOf(expanded).length, problem: expanded.context.problem }).toEqual({
+          expect({ rows: rowsOf(expanded), keys: keysOf(expanded).length, problem: expanded.problem }).toEqual({
             rows: ["Gateway: Gateway {}", ...Array.map(shown, (row) => `  ${row}`), 'effect/MinimumLogLevel: "Info"'],
             keys: 11,
             problem: Option.none(),
           })
-          const high = yield* copiedAfter(actor, 1)
+          const high = yield* copiedAfter(1)
           expect(high).toEqual(Option.some({ name: "\ud800", text: "high" }))
-          const first = yield* copiedAfter(actor, 6)
+          const first = yield* copiedAfter(6)
           expect(first).toEqual(Option.some({ name: "a", text: "first a" }))
         }).pipe(
           Effect.provide(
@@ -158,27 +158,26 @@ for (const { where, through } of debugLayers) {
             ),
           )
 
-          const actor = yield* createEffectActor(contextPanelMachine)
-          yield* waitFor(actor, (snapshot) => snapshot.matches("captured"))
+          const pane = yield* mountPane
+          yield* reach(pane, (model) => model.stage === "captured")
 
-          yield* send(actor, {
-            type: "DEBUGGEE.PAUSED",
-            reason: "other",
-            location: Option.none(),
-            pause: { attachmentGeneration: AttachmentGeneration.make(1), pauseGeneration: PauseGeneration.make(1) },
-          })
-          yield* waitFor(actor, (snapshot) => snapshot.matches("capturing"))
-          yield* waitFor(actor, (snapshot) => snapshot.matches("captured"))
-          yield* send(actor, { type: "NODE.TOGGLE" })
+          pane.send(
+            ContextMessage.ChangedDebuggee({
+              debuggee: Debuggee.cases.Paused.make({
+                pause: { attachmentGeneration: AttachmentGeneration.make(1), pauseGeneration: PauseGeneration.make(1) },
+              }),
+            }),
+          )
+          yield* reach(pane, (model) => model.stage === "captured")
+          yield* press("tree.toggle")
 
-          const expanded = yield* waitFor(
-            actor,
-            (snapshot) =>
-              snapshot.matches("captured") &&
-              (visibleRows(snapshot.context.tree).length > 2 || Option.isSome(snapshot.context.problem)),
+          const expanded = yield* reach(
+            pane,
+            (model) =>
+              model.stage === "captured" && (visibleRows(model.tree).length > 2 || Option.isSome(model.problem)),
           )
 
-          expect({ rows: rowsOf(expanded), problem: expanded.context.problem }).toEqual({
+          expect({ rows: rowsOf(expanded), problem: expanded.problem }).toEqual({
             rows: [
               `app/PaymentGateway: ${gatewayValue}`,
               '  baseUrl: "https://pay.example.test"',

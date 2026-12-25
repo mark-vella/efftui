@@ -213,7 +213,7 @@ const debugContext = (
   expanded: ReadonlyArray<string> = [],
 ) =>
   ({
-    ...Panel.initialPanel,
+    ...Panel.startingPanel,
     tree: { ...DebugTree.treeOf(roots), expanded },
     body: debugBody,
     facts: shown,
