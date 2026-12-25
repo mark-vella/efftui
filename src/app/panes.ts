@@ -10,7 +10,8 @@ import * as OpenTui from "@effect/ui-opentui/OpenTui"
 import * as OpenTuiHost from "@effect/ui-opentui/OpenTuiHost"
 import { ClientsPane } from "@efftui/clients/views/list/ClientsPane.ts"
 import { KeyCommands, keyCommandsLayer } from "@efftui/keymap/KeyCommands.ts"
-import { terminalSizeAtom } from "@efftui/ui/shared.ts"
+import { crashedPane } from "@efftui/ui/crashed-pane.ts"
+import * as Shared from "@efftui/ui/shared.ts"
 import { BoxRenderable, CliRenderEvents } from "@opentui/core"
 import type { CliRenderer } from "@opentui/core"
 
@@ -31,6 +32,7 @@ const Panes = OpenTui.component({
   props: PanesProps,
   model: Schema.Null,
   message: Schema.Never,
+  reads: { theme: Shared.Palette },
   // Bound children, so a pane keeps its state and its subscriptions while another surface shows.
   children: (panes) => ({
     clients: Component.child(ClientsPane, {
@@ -41,7 +43,12 @@ const Panes = OpenTui.component({
   init: () => null,
   update: ($) => $.model,
   view: (h) =>
-    h.box.style({ flexGrow: 1, flexDirection: "row" }).children(h.props.surface === "clients" && h.children.clients()),
+    h.box
+      .style({ flexGrow: 1, flexDirection: "row" })
+      .children(
+        h.props.surface === "clients" &&
+          h.children.clients({ fallback: (crash) => crashedPane({ h, theme: h.reads.theme, crash }) }),
+      ),
 })
 
 /** Mounts the panes for as long as the current scope is open. They are drawn once `attach` gets the shell's box. */
@@ -53,7 +60,7 @@ export const mountPanes = Effect.fn("mountPanes")(function* (options: {
 }) {
   const { renderer, registry } = options
   const container = new BoxRenderable(renderer.root.ctx, { id: "panes", flexGrow: 1, flexDirection: "row" })
-  const resize = () => registry.set(terminalSizeAtom, { columns: renderer.width, rows: renderer.height })
+  const resize = () => registry.set(Shared.terminalSizeAtom, { columns: renderer.width, rows: renderer.height })
 
   resize()
   yield* Effect.acquireRelease(
