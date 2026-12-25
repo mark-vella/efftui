@@ -1415,3 +1415,38 @@ it.effect("binding during connect preserves the HTTP TUI lease beyond its initia
     }).pipe(Effect.provide(authorityLayer), Effect.provideService(DebugAuthority.RemoteLeaseAdmission, true))
   }),
 )
+
+it.effect("an unbound HTTP TUI whose connect ends as its initial deadline passes gets no attachment", () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>()
+    const { session } = yield* fakeSession()
+
+    const authorityLayer = DebugAuthority.debugAuthorityWithoutDependenciesLayer.pipe(
+      Layer.provide([
+        BunCrypto.layer,
+        Layer.succeed(CurrentSession, {
+          attach: Effect.fn("CurrentSession.attach")(() =>
+            Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.sleep("10 seconds")), Effect.as(session)),
+          ),
+          detach: Effect.void,
+        }),
+      ]),
+    )
+
+    yield* Effect.gen(function* () {
+      const authority = yield* DebugAuthority.DebugAuthority
+
+      const attaching = yield* authority
+        .attach({ consumer: tui, lease: Option.none(), url: fakeUrl })
+        .pipe(Effect.forkScoped)
+
+      yield* Deferred.await(started)
+      yield* TestClock.adjust("10 seconds")
+      yield* Fiber.await(attaching)
+      const { controller, state } = yield* authority.status
+
+      expect(controller).toEqual(Option.none())
+      expect(DebugAuthority.DebuggerState.guards.Detached(state)).toBe(true)
+    }).pipe(Effect.provide(authorityLayer), Effect.provideService(DebugAuthority.RemoteLeaseAdmission, true))
+  }),
+)

@@ -50,6 +50,17 @@ const seen = (model: PanelModel) => ({
   copy: detailsCopy({ context: { ...model, facts: pausedFacts }, value: model.stage, detailsOf: fibersDetails }),
 })
 
+const paused = EffectDebugger.DebuggeeState.Paused({ reason: "other", location: Option.none() })
+
+const afterTheInterrupt = [
+  { change: "pauses again", state: paused, shown: (model: PanelModel) => model.stage === "captured" },
+  {
+    change: "runs again",
+    state: EffectDebugger.DebuggeeState.Running(),
+    shown: (model: PanelModel) => model.stage === "idle",
+  },
+]
+
 for (const { where, through } of DebugSessions.debugLayers) {
   const attachedTo = (
     session: Parameters<typeof DebugSessions.attachedTo>[0],
@@ -197,57 +208,55 @@ for (const { where, through } of DebugSessions.debugLayers) {
       )
     })
 
-    it.effect("an interrupt that fails after the program pauses again leaves no problem on the new pause", () =>
-      Effect.gen(function* () {
-        const states = yield* Queue.unbounded<EffectDebugger.DebuggeeState>()
-        const entered = yield* Deferred.make<void>()
-        const release = yield* Deferred.make<void>()
+    for (const resumed of afterTheInterrupt) {
+      it.effect(`an interrupt that fails after the program ${resumed.change} leaves no problem on the pane`, () =>
+        Effect.gen(function* () {
+          const states = yield* Queue.unbounded<EffectDebugger.DebuggeeState>()
+          const entered = yield* Deferred.make<void>()
+          const release = yield* Deferred.make<void>()
 
-        const session = DebugSessions.debugOver(
-          {
-            ...DebugSessions.checkoutSession,
-            state: Stream.fromQueue(states),
-            interruptFiber: () =>
-              Deferred.succeed(entered, undefined).pipe(
-                Effect.andThen(Deferred.await(release)),
-                Effect.andThen(
-                  Effect.fail(
-                    EffectDebugger.InstrumentationFailed.make({
-                      operation: "interruptFiber",
-                      detail: "late rejection",
-                    }),
+          const session = DebugSessions.debugOver(
+            {
+              ...DebugSessions.checkoutSession,
+              state: Stream.fromQueue(states),
+              interruptFiber: () =>
+                Deferred.succeed(entered, undefined).pipe(
+                  Effect.andThen(Deferred.await(release)),
+                  Effect.andThen(
+                    Effect.fail(
+                      EffectDebugger.InstrumentationFailed.make({
+                        operation: "interruptFiber",
+                        detail: "late rejection",
+                      }),
+                    ),
                   ),
                 ),
-              ),
-          },
-          through,
-        )
-
-        const context = yield* Layer.build(session)
-        const paused = EffectDebugger.DebuggeeState.Paused({ reason: "other", location: Option.none() })
-
-        const settled = yield* Effect.gen(function* () {
-          const pane = yield* mountPane
-
-          yield* DebugControl.use((control) => control.attach(DebugSessions.checkoutUrl))
-          yield* Queue.offer(states, paused)
-          const first = yield* TestComponent.reach(pane, (model) => model.stage === "captured")
-
-          yield* TestComponent.press("fiber.interrupt")
-          yield* Deferred.await(entered)
-          yield* Queue.offer(states, paused)
-          yield* TestComponent.reach(
-            pane,
-            (model) => model.stage === "captured" && !Equal.equals(model.pause, first.pause),
+            },
+            through,
           )
-          yield* Deferred.succeed(release, undefined)
-          yield* DebugAuthority.use((authority) => authority.status)
 
-          return yield* TestComponent.reach(pane, (model) => model.stage === "captured")
-        }).pipe(Effect.provideContext(context))
+          const context = yield* Layer.build(session)
 
-        expect(settled.problem).toEqual(Option.none())
-      }),
-    )
+          const settled = yield* Effect.gen(function* () {
+            const pane = yield* mountPane
+
+            yield* DebugControl.use((control) => control.attach(DebugSessions.checkoutUrl))
+            yield* Queue.offer(states, paused)
+            const first = yield* TestComponent.reach(pane, (model) => model.stage === "captured")
+
+            yield* TestComponent.press("fiber.interrupt")
+            yield* Deferred.await(entered)
+            yield* Queue.offer(states, resumed.state)
+            yield* TestComponent.reach(pane, (model) => resumed.shown(model) && !Equal.equals(model.pause, first.pause))
+            yield* Deferred.succeed(release, undefined)
+            yield* DebugAuthority.use((authority) => authority.status)
+
+            return yield* TestComponent.reach(pane, resumed.shown)
+          }).pipe(Effect.provideContext(context))
+
+          expect(settled.problem).toEqual(Option.none())
+        }),
+      )
+    }
   })
 }
