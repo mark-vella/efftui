@@ -77,6 +77,7 @@ export default defineConfig(
           "efftui/no-nested-yield": "error",
           "efftui/no-non-ascii-string-raw": "error",
           "efftui/no-private-config-provider-in-tests": "error",
+          "efftui/no-raw-text-elements": "error",
           "efftui/no-raw-timers": "error",
           "efftui/tagged-error-message": "error",
           "efftui/view-boundaries": "error",
