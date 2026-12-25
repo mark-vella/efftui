@@ -29,7 +29,7 @@ type Message = typeof HelpPanelMessage.Type
 
 const sectionList = OpenTui.ref("HelpPanel.sections", "scrollbox")
 
-/** Scrolls the sections once they are drawn: the key may come in the same read as the one that opens the help. */
+/** Scrolls the sections. In the terminal read that opens the help it does nothing: they have no height yet. */
 const ScrollSections = Command.make("HelpPanel.ScrollSections", { args: { distance: Distance } }, ({ distance }) =>
   Renderer.Refs.use((refs) => refs.lookup(sectionList)).pipe(
     Effect.map((maybeList) => {
