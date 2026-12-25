@@ -87,6 +87,10 @@ const copiedName = CommandRequest.match({
   Failed: () => Option.none(),
 })
 
+const polledInterval = MetricsPoller.use((poller) =>
+  poller.pollInterval.pipe(Stream.runHead, Effect.flatMap(Effect.fromOption), Effect.orDie),
+)
+
 const Collapsed = ["> demo.latency", "  demo.queue_depth", "  demo.requests"]
 
 for (const { where, layer } of appLayers) {
@@ -187,17 +191,12 @@ for (const { where, layer } of appLayers) {
     it.effect("slower and faster step the poll interval through 250ms, 500ms, 1s, 2s and 5s and stop at the ends", () =>
       Effect.gen(function* () {
         const metrics = yield* MetricsSection.mountMetricsSection
-        const poller = yield* MetricsPoller
 
         const intervalAfter = Effect.fnUntraced(function* (command: CommandId) {
           yield* press(command)
           yield* reach(metrics, (model) => !model.writing)
 
-          const polled = yield* poller.pollInterval.pipe(
-            Stream.runHead,
-            Effect.flatMap(Effect.fromOption),
-            Effect.orDie,
-          )
+          const polled = yield* polledInterval
 
           yield* reach(metrics, (model) => Duration.equals(model.facts.interval, polled))
 
@@ -211,6 +210,33 @@ for (const { where, layer } of appLayers) {
         )
 
         expect(intervals).toEqual(["1s", "2s", "5s", "5s", "2s", "1s", "500ms", "250ms", "250ms"])
+      }),
+    )
+
+    it.live("resume in the same read as a reset is ignored, and polling stays paused", () =>
+      Effect.gen(function* () {
+        const metrics = yield* startDemoApp
+        const poller = yield* MetricsPoller
+
+        yield* press("metrics.reset", "metrics.resume")
+        yield* reach(metrics, (model) => !model.writing)
+
+        const polled = yield* poller.current
+
+        expect(polled.status).toEqual(PollingStatus.cases.Paused.make({ clientId: ClientId.make(1) }))
+      }),
+    )
+
+    it.effect("faster in the same read as slower is ignored, and the interval is the slower one", () =>
+      Effect.gen(function* () {
+        const metrics = yield* MetricsSection.mountMetricsSection
+
+        yield* press("metrics.slower", "metrics.faster")
+        yield* reach(metrics, (model) => !model.writing)
+
+        const interval = yield* polledInterval
+
+        expect(Duration.format(interval)).toBe("1s")
       }),
     )
 

@@ -69,6 +69,7 @@ const PollingWrite = Schema.TaggedUnion({
   SetInterval: { interval: Schema.Duration },
 })
 
+/** Ends after the read that asked for it, so the section is busy for the rest of that read, however fast the write. */
 class WritePolling extends Command.Service<WritePolling>()("metrics/WritePolling", {
   args: { write: PollingWrite },
   success: MetricsMessage,
@@ -95,6 +96,7 @@ const writePollingLayer = WritePolling.toLayer(
         CommandRequests.reportSessionFailure,
         Effect.provideService(CommandRequests.CommandRequests, requests),
         Effect.exit,
+        Effect.andThen(readEnd),
         Effect.as(MetricsMessage.CompletedWritePolling()),
       )
   }),
