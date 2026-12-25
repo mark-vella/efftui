@@ -7,7 +7,6 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import * as DevTools from "effect/devtools/DevTools"
-import * as TestHost from "effect/ui/testing/TestHost"
 
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { demo } from "@efftui/demo/program.ts"
@@ -109,7 +108,7 @@ for (const { where, layer } of appLayers) {
         }),
     )
 
-    it.live("expanding the MetricsApp.histogram lists its count, sum, min, max and buckets under it", () =>
+    it.live("expanding the histogram lists its count, sum, min, max and buckets under it", () =>
       Effect.gen(function* () {
         const metrics = yield* startDemoApp
         const lines = yield* linesAfter(metrics, ["metric.expand"])
@@ -239,23 +238,21 @@ for (const { where, layer } of appLayers) {
       }),
     )
 
-    it.live(
-      "a MetricsApp.frequency starts expanded, and collapsing from one of its occurrences puts the cursor on it",
-      () =>
-        Effect.gen(function* () {
-          const { section: metrics } = yield* MetricsSection.startMetricsApp([
-            MetricsApp.counter("a.requests", 4),
-            MetricsApp.frequency("b.status", { "200": 3, "500": 1 }),
-          ])
+    it.live("a frequency starts expanded, and collapsing from one of its occurrences puts the cursor on it", () =>
+      Effect.gen(function* () {
+        const { section: metrics } = yield* MetricsSection.startMetricsApp([
+          MetricsApp.counter("a.requests", 4),
+          MetricsApp.frequency("b.status", { "200": 3, "500": 1 }),
+        ])
 
-          const expanded = yield* linesAfter(metrics, [])
-          const onOccurrence = yield* linesAfter(metrics, times(2, "metric.next"))
-          const collapsed = yield* linesAfter(metrics, ["metric.collapse"])
+        const expanded = yield* linesAfter(metrics, [])
+        const onOccurrence = yield* linesAfter(metrics, times(2, "metric.next"))
+        const collapsed = yield* linesAfter(metrics, ["metric.collapse"])
 
-          expect(expanded).toEqual(["> a.requests", "  b.status", "    200", "    500"])
-          expect(onOccurrence).toEqual(["  a.requests", "  b.status", ">   200", "    500"])
-          expect(collapsed).toEqual(["  a.requests", "> b.status"])
-        }),
+        expect(expanded).toEqual(["> a.requests", "  b.status", "    200", "    500"])
+        expect(onOccurrence).toEqual(["  a.requests", "  b.status", ">   200", "    500"])
+        expect(collapsed).toEqual(["  a.requests", "> b.status"])
+      }),
     )
 
     it.live("the cursor stays on its occurrence when a new occurrence arrives above it", () =>
@@ -331,7 +328,7 @@ for (const { where, layer } of appLayers) {
       }),
     )
 
-    it.live("the cursor reaches the last bucket past MetricsApp.histogram buckets that read the same", () =>
+    it.live("the cursor reaches the last bucket past histogram buckets that read the same", () =>
       Effect.gen(function* () {
         const { section: metrics } = yield* MetricsSection.startMetricsApp([
           MetricsApp.histogram("h", [1000.001, 1000.002, 1000.003]),
@@ -410,7 +407,7 @@ for (const { where, layer } of appLayers) {
           const requests = yield* CommandRequests
 
           section.setProps({ view, focus: "main", active: false })
-          yield* TestHost.settle
+          yield* reach(section, (model) => model.shown === view)
           yield* press("selection.copy", "metric.next")
           section.setProps({ view, focus: "main", active: true })
           yield* press("selection.copy")
@@ -427,12 +424,12 @@ for (const { where, layer } of appLayers) {
         const section = yield* MetricsSection.mountMetricsSection
 
         yield* MetricsSection.crashTree(section)
-        yield* TestHost.settle
+        yield* reach(section, (model) => model.shown === "tree")
 
         const crashed = section.text()
 
         yield* MetricsSection.showView(section, "charts")
-        yield* TestHost.settle
+        yield* reach(section, (model) => model.shown === "charts")
 
         const charts = section.text()
 

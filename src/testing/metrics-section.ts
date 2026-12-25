@@ -20,12 +20,12 @@ import { metricsTreePane } from "@efftui/metrics/views/tree/pane.ts"
 import { TreeState } from "@efftui/metrics/views/tree/state.ts"
 import { MetricsMessage, MetricsSection } from "@efftui/metrics/wiring.ts"
 
-import { modelOf, press, reach } from "./component.ts"
+import { press, reach } from "./component.ts"
 import { connectMetricsApp } from "./metrics-app.ts"
 
 /** The Metrics section, showing its Tree on the current surface and listening for commands. */
 export const mountMetricsSection = TestHost.mount(MetricsSection, { view: "tree", focus: "main", active: true }).pipe(
-  Effect.tap(() => TestHost.settle),
+  Effect.tap((section) => reach(section, () => true)),
 )
 
 export type MountedSection = Effect.Success<typeof mountMetricsSection>
@@ -95,26 +95,22 @@ const childModel = (section: MountedSection, child: string) =>
     ),
   )
 
-const settledAfter = (commands: ReadonlyArray<CommandId>) => press(...commands).pipe(Effect.andThen(TestHost.settle))
-
 /** The Tree's pane once the section has acted on `commands`. */
 export const treeAfter = Effect.fnUntraced(function* (section: MountedSection, commands: ReadonlyArray<CommandId>) {
-  yield* settledAfter(commands)
+  yield* press(...commands)
 
-  return metricsTreePane(
-    modelOf(section),
-    childModel(section, "MetricsPane").pipe(Option.flatMap(treeState), Option.getOrThrow),
-  )
+  const facts = yield* reach(section, () => true)
+
+  return metricsTreePane(facts, childModel(section, "MetricsPane").pipe(Option.flatMap(treeState), Option.getOrThrow))
 })
 
 /** The Charts' pane once the section has acted on `commands`. */
 export const chartsAfter = Effect.fnUntraced(function* (section: MountedSection, commands: ReadonlyArray<CommandId>) {
-  yield* settledAfter(commands)
+  yield* press(...commands)
 
-  return chartsPane(
-    modelOf(section),
-    childModel(section, "ChartsPane").pipe(Option.flatMap(chartsState), Option.getOrThrow),
-  )
+  const facts = yield* reach(section, () => true)
+
+  return chartsPane(facts, childModel(section, "ChartsPane").pipe(Option.flatMap(chartsState), Option.getOrThrow))
 })
 
 /** Sends the Tree a message that its update cannot read, so that it crashes. */

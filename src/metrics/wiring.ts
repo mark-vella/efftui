@@ -9,7 +9,6 @@ import * as Stream from "effect/Stream"
 import type * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as Command from "effect/ui/Command"
 import * as Component from "effect/ui/Component"
-import * as Mount from "effect/ui/Mount"
 import * as Subscription from "effect/ui/Subscription"
 import * as UiSchema from "effect/ui/UiSchema"
 
@@ -25,7 +24,6 @@ import { CommandMap } from "@efftui/keymap/keybind.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { crashedPane } from "@efftui/ui/crashed-pane.ts"
-import { Measure } from "@efftui/ui/measured.ts"
 import * as Shared from "@efftui/ui/shared.ts"
 
 import * as Facts from "./facts.ts"
@@ -155,8 +153,9 @@ export const MetricsSection = OpenTui.component({
     const { focus, active } = props
 
     const onEmit = {
-      Requested: (event: { readonly request: CommandRequests.CommandRequest }) =>
-        MetricsMessage.RequestedCommand(event),
+      Requested: (event: { readonly request: CommandRequests.CommandRequest }): Message =>
+        MetricsMessage.RequestedCommand({ request: event.request }),
+      Resized: (event: { readonly body: Viewport }): Message => MetricsMessage.ResizedBody({ body: event.body }),
     }
 
     return {
@@ -234,16 +233,11 @@ export const MetricsSection = OpenTui.component({
         fallback: (crash: AsyncResult.Failure<never, unknown>) => crashedPane({ h, theme: h.reads.theme, crash }),
       }
 
-      return h.box
-        .style({ flexGrow: 1, flexDirection: "row", overflow: "hidden" })
-        .onMount(Measure().pipe(Mount.map((body) => MetricsMessage.ResizedBody({ body }))))
-        .children(
-          Match.value(model.shown).pipe(
-            Match.when("tree", () => h.children.tree(placed)),
-            Match.when("charts", () => h.children.charts(placed)),
-            Match.exhaustive,
-          ),
-        )
+      return Match.value(model.shown).pipe(
+        Match.when("tree", () => h.children.tree(placed)),
+        Match.when("charts", () => h.children.charts(placed)),
+        Match.exhaustive,
+      )
     },
   })
   .pipe(Component.provide([writePollingLayer, requestCommandLayer]))

@@ -1,11 +1,14 @@
 import * as Array from "effect/Array"
 import type * as Data from "effect/Data"
+import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import * as Mount from "effect/ui/Mount"
 import * as UiSchema from "effect/ui/UiSchema"
 
 import * as OpenTui from "@effect/ui-opentui/OpenTui"
 import { Pane } from "@efftui/app/machine.ts"
+import { Viewport } from "@efftui/app/scroll.ts"
 import { CommandRequest } from "@efftui/commands/CommandRequests.ts"
 import { onCommands } from "@efftui/keymap/KeyCommands.ts"
 import type { CommandKeys } from "@efftui/keymap/command-keys.ts"
@@ -18,10 +21,10 @@ import type { Theme } from "@efftui/theme/palette.ts"
 import { cellWidth } from "@efftui/ui/display-text.ts"
 import { paneFrame } from "@efftui/ui/frame.ts"
 import * as LayoutBudget from "@efftui/ui/layout-budget.ts"
+import { Measure } from "@efftui/ui/measured.ts"
 import { numberLines } from "@efftui/ui/numbered-lines.ts"
 import { overflowHint } from "@efftui/ui/overflow.ts"
 import * as Shared from "@efftui/ui/shared.ts"
-import { terminalBody } from "@efftui/ui/split-pane.ts"
 import { safeText, textLine } from "@efftui/ui/text.ts"
 
 import { chartsPane } from "./pane.ts"
@@ -35,9 +38,21 @@ export const ChartsPaneMessage = UiSchema.TaggedEnum({
   ScrolledDetails: { by: Schema.Int },
   PressedCopy: {},
   PressedReveal: {},
+  ResizedBody: { body: Viewport },
 })
 
-export const ChartsPaneEvents = UiSchema.TaggedEnum({ Requested: { request: CommandRequest } })
+export const ChartsPaneEvents = UiSchema.TaggedEnum({
+  Requested: { request: CommandRequest },
+  Resized: { body: Viewport },
+})
+
+const statusRows = 1
+
+/** The room the pane gets once it is measured. */
+const terminalBody = (terminal: Viewport): Viewport => ({
+  columns: terminal.columns,
+  rows: Number.max(terminal.rows - LayoutBudget.headerRows - statusRows, 0),
+})
 
 type H = OpenTui.H<Message>
 
@@ -219,6 +234,7 @@ export const ChartsPane = OpenTui.component({
       ScrolledDetails: (scroll) => $.evolve(State.detailsScrolled(model, props, scroll.by)),
       PressedCopy: () => request(CommandRequest.cases.Copy.make({ selected: State.metricSelected(props) })),
       PressedReveal: () => request(CommandRequest.cases.Reveal.make({ selected: State.metricSelected(props) })),
+      ResizedBody: (resize) => $.emit(ChartsPaneEvents.Resized({ body: resize.body })),
     })
   },
   view: (h, model) => {
@@ -237,6 +253,7 @@ export const ChartsPane = OpenTui.component({
         flexDirection: LayoutBudget.ChartsSplit.$is("Beside")(layout) ? "row" : "column",
         overflow: "hidden",
       })
+      .onMount(Measure().pipe(Mount.map((body) => ChartsPaneMessage.ResizedBody({ body }))))
       .children(
         LayoutBudget.ChartsSplit.$match(layout, {
           Beside: (split) => beside(h, drawn, split),

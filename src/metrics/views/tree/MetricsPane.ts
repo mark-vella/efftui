@@ -5,6 +5,7 @@ import * as UiSchema from "effect/ui/UiSchema"
 
 import * as OpenTui from "@effect/ui-opentui/OpenTui"
 import { Pane } from "@efftui/app/machine.ts"
+import { Viewport } from "@efftui/app/scroll.ts"
 import { CommandRequest } from "@efftui/commands/CommandRequests.ts"
 import type { Selected } from "@efftui/commands/selection.ts"
 import { onCommands } from "@efftui/keymap/KeyCommands.ts"
@@ -28,9 +29,13 @@ export const MetricsPaneMessage = UiSchema.TaggedEnum({
   ScrolledDetails: { by: Schema.Int },
   PressedCopy: {},
   PressedReveal: {},
+  ResizedBody: { body: Viewport },
 })
 
-export const MetricsPaneEvents = UiSchema.TaggedEnum({ Requested: { request: CommandRequest } })
+export const MetricsPaneEvents = UiSchema.TaggedEnum({
+  Requested: { request: CommandRequest },
+  Resized: { body: Viewport },
+})
 
 const rowKey = TreeRow.$match({
   Metric: (metric) => metric.view.key,
@@ -77,6 +82,7 @@ export const MetricsPane = OpenTui.component({
             request: CommandRequest.cases.Reveal.make({ selected: State.rowSelected(props) }),
           }),
         ),
+      ResizedBody: (resize) => $.emit(MetricsPaneEvents.Resized({ body: resize.body })),
     })
   },
   view: (h, model) => {
@@ -84,41 +90,42 @@ export const MetricsPane = OpenTui.component({
     const pane = metricsTreePane(h.props, model)
     const { columns } = inside(pane.layout.main, pane.layout.roomy)
 
-    return splitPane({
+    return splitPane(
       h,
-      theme,
-      keys,
-      title: "Metrics · Tree",
-      layout: shownLayout(pane.layout, "row", terminal),
-      focus: h.props.focus,
-      details: pane.details,
-      detailsTop: pane.detailsTop,
-      detailsCursor: pane.detailsCursor,
-      main: [
-        Parts.metricsSummary({ h, theme, keys, summary: pane.summary, columns }),
-        pane.layout.roomy && h.box.style({ height: 1, flexShrink: 0 }),
-        ...(pane.window.total === 0
-          ? [
-              Parts.noMetrics({
+      {
+        theme,
+        keys,
+        title: "Metrics · Tree",
+        layout: shownLayout(pane.layout, "row", terminal),
+        focus: h.props.focus,
+        onResize: (body) => MetricsPaneMessage.ResizedBody({ body }),
+        details: pane.details,
+        detailsTop: pane.detailsTop,
+        detailsCursor: pane.detailsCursor,
+      },
+      Parts.metricsSummary({ h, theme, keys, summary: pane.summary, columns }),
+      pane.layout.roomy && h.box.style({ height: 1, flexShrink: 0 }),
+      ...(pane.window.total === 0
+        ? [
+            Parts.noMetrics({
+              h,
+              theme,
+              status: pane.summary.status,
+              note: "Each series gets a row here, with its latest value.",
+            }),
+          ]
+        : [
+            ...Array.map(pane.rows, (row, index) =>
+              Parts.runsLine({
                 h,
                 theme,
-                status: pane.summary.status,
-                note: "Each series gets a row here, with its latest value.",
-              }),
-            ]
-          : [
-              ...Array.map(pane.rows, (row, index) =>
-                Parts.runsLine({
-                  h,
-                  theme,
-                  row: treeLine(row, columns, pane.names),
-                  selected: index === pane.cursor,
-                }).key(rowKey(row)),
-              ),
-              h.box.style({ flexGrow: 1 }),
-              textLine(h, { fg: theme.textMuted }, overflowHint(pane.window)),
-            ]),
-      ],
-    })
+                row: treeLine(row, columns, pane.names),
+                selected: index === pane.cursor,
+              }).key(rowKey(row)),
+            ),
+            h.box.style({ flexGrow: 1 }),
+            textLine(h, { fg: theme.textMuted }, overflowHint(pane.window)),
+          ]),
+    )
   },
 })
