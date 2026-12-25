@@ -35,7 +35,6 @@ const reachRunning = (tui: DebugPanes.MountedSession) =>
 
 const authorityStatus = DebugAuthority.use((authority) => authority.status)
 
-/** What the TUI shows and what the debugger holds, once no command of the TUI is running. */
 const settled = Effect.fnUntraced(function* (tui: DebugPanes.MountedSession) {
   const shown = yield* TestComponent.reach(tui, (session) => session.phase === "ready")
 

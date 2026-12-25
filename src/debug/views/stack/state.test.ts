@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 
 import { node } from "@efftui/debug/tree.ts"
 
@@ -11,7 +12,11 @@ const spans = Array.map(
 )
 
 test("visibleSpans folds each run of adjacent ignored spans into one row", () => {
-  const labels = Array.map(visibleSpans(spans, ["fixture.inner*"], true), (span) => span.label)
+  const labels = Function.pipe(
+    spans,
+    visibleSpans(["fixture.inner*"], true),
+    Array.map((span) => span.label),
+  )
 
   expect(labels).toEqual(["…ignored…", "fixture.outer", "…ignored…"])
 })

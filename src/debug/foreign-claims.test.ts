@@ -3,6 +3,7 @@ import * as Array from "effect/Array"
 import * as DateTime from "effect/DateTime"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Queue from "effect/Queue"
@@ -392,13 +393,6 @@ describe("foreign debugger claims, after this TUI's lease ended where it could n
       const changes = yield* Queue.unbounded<DebugAuthority.DebuggerUpdate>()
       const release = yield* Deferred.make<void>()
 
-      const layer = Layer.mergeAll(
-        Layer.mock(DebugAuthority.DebugAuthority)({ changes: Stream.fromQueue(changes) }),
-        Layer.mock(DebugControl)({
-          attach: () => Deferred.await(release).pipe(Effect.as(attachedUnder(2))),
-        }),
-      )
-
       yield* Effect.gen(function* () {
         const tui = yield* DebugPanes.mountSession
 
@@ -411,7 +405,14 @@ describe("foreign debugger claims, after this TUI's lease ended where it could n
 
         const claims = yield* leasedWithoutAttaching(tui)
         expect(claims).toEqual([ForeignClaim.cases.Lease.make({ claimant: tuiConsumer, ownLabel: true })])
-      }).pipe(Effect.provide(layer))
+      }).pipe(
+        Effect.provide([
+          Layer.mock(DebugAuthority.DebugAuthority)({ changes: Stream.fromQueue(changes) }),
+          Layer.mock(DebugControl)({
+            attach: () => Deferred.await(release).pipe(Effect.as(attachedUnder(2))),
+          }),
+        ]),
+      )
     }),
   )
 
@@ -467,14 +468,6 @@ describe("foreign debugger claims, in a session that reports no lease generation
     Effect.gen(function* () {
       const changes = yield* Queue.unbounded<DebugAuthority.DebuggerUpdate>()
 
-      const layer = Layer.mergeAll(
-        Layer.mock(DebugAuthority.DebugAuthority)({ changes: Stream.fromQueue(changes) }),
-        Layer.mock(DebugControl)({
-          attach: () =>
-            Effect.succeed({ ...attachedUnder(1), leaseGeneration: Option.none(), authorityId: Option.none() }),
-        }),
-      )
-
       yield* Effect.gen(function* () {
         const tui = yield* DebugPanes.mountSession
 
@@ -489,7 +482,15 @@ describe("foreign debugger claims, in a session that reports no lease generation
         )
 
         expect([own, other]).toEqual([[], [ForeignClaim.cases.Lease.make({ claimant: otherTui, ownLabel: false })]])
-      }).pipe(Effect.provide(layer))
+      }).pipe(
+        Effect.provide([
+          Layer.mock(DebugAuthority.DebugAuthority)({ changes: Stream.fromQueue(changes) }),
+          Layer.mock(DebugControl)({
+            attach: () =>
+              Effect.succeed({ ...attachedUnder(1), leaseGeneration: Option.none(), authorityId: Option.none() }),
+          }),
+        ]),
+      )
     }),
   )
 })
@@ -545,7 +546,7 @@ for (const { where, through } of DebugSessions.debugLayers) {
         const tui = yield* DebugPanes.mountSession.pipe(Effect.provideService(DebugControl, answersAfterTheNewLease))
 
         yield* DebugPanes.submitAttach(DebugSessions.checkoutUrl.href)
-        yield* TestComponent.reach(tui, (session) => endedAtOrAfter(1)(session.status))
+        yield* TestComponent.reach(tui, (session) => Function.pipe(session.status, endedAtOrAfter(1)))
         yield* authority.acquire(tuiConsumer)
         yield* TestComponent.reach(
           tui,

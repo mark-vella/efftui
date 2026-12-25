@@ -187,7 +187,7 @@ it.live("a closed session fails reads and writes with a typed outcome and leaves
     for (const operation of [Effect.asVoid(writes.current), Effect.asVoid(writes.toggleServer(tuiConsumer))]) {
       const exit = yield* Effect.exit(operation)
       const maybeFailure = failure(exit)
-      expect(Option.isSome(maybeFailure) && isSessionRequestFailed(maybeFailure.value)).toBe(true)
+      expect(Option.exists(maybeFailure, isSessionRequestFailed)).toBe(true)
     }
 
     const maybeState = yield* SubscriptionRef.changes(
@@ -233,11 +233,13 @@ for (const fault of ["Refused", "TimedOut"] as const) {
 
       const context = yield* Layer.build(remote(session.endpoint, http))
       const exit = yield* Effect.exit(Context.get(context, SessionWrites).current)
-      const maybeFailure = failure(exit)
 
-      expect(
-        Option.isSome(maybeFailure) && isSessionRequestFailed(maybeFailure.value) && maybeFailure.value.reason,
-      ).toBe(fault)
+      const maybeReason = failure(exit).pipe(
+        Option.filter(isSessionRequestFailed),
+        Option.map((requestFailed) => requestFailed.reason),
+      )
+
+      expect(maybeReason).toEqual(Option.some(fault))
     }),
   )
 }
@@ -283,7 +285,7 @@ commands.live("an unanswered debugger mutation is OutcomeUnknown and is never re
     const exit = yield* Effect.exit(control.pause(attached.attachmentGeneration))
     const maybeFailure = failure(exit)
 
-    expect(Option.isSome(maybeFailure) && isOutcomeUnknown(maybeFailure.value)).toBe(true)
+    expect(Option.exists(maybeFailure, isOutcomeUnknown)).toBe(true)
 
     yield* Queue.take(pauses)
     const maybeRetry = yield* Queue.take(pauses).pipe(Effect.timeoutOption("200 millis"))

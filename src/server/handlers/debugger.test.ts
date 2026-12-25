@@ -493,8 +493,7 @@ describe("debugger failures over HTTP", () => {
 const inspectorFailure = (reason: InspectorClient.InspectorError["reason"]) =>
   InspectorClient.InspectorError.make({ reason })
 
-const inspectorRefuses = (reason: InspectorClient.InspectorError["reason"]) =>
-  reason.pipe(inspectorFailure, Effect.fail)
+const inspectorRefuses = Function.flow(inspectorFailure, Effect.fail)
 
 const refusedAttaches = [
   {

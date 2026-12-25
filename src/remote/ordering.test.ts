@@ -115,11 +115,10 @@ const controlledWith = Effect.fnUntraced(function* (
   const clients = Context.get(session, DevToolsClients)
 
   yield* clients.start(0)
-  const status = yield* first(clients.status, ServerStatus.$is("Listening"))
 
-  if (!ServerStatus.$is("Listening")(status)) {
-    return yield* Effect.die("Missing listening port")
-  }
+  const status = yield* first(clients.status, ServerStatus.$is("Listening")).pipe(
+    Effect.filterOrFail(ServerStatus.$is("Listening")),
+  )
 
   for (const name of ["first", "second", "third"]) {
     yield* connectMetricsApp(status.port, [counter(name, 42)], { name })

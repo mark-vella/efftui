@@ -1,6 +1,7 @@
 import { describe, expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import * as Option from "effect/Option"
@@ -58,12 +59,21 @@ const shown = [
 ]
 
 const rowsOf = (model: PanelModel) =>
-  Array.map(
-    visibleRows(model.tree),
-    (row) => `${"  ".repeat(row.depth)}${row.node.label}${row.node.detail === "" ? "" : `: ${row.node.detail}`}`,
+  Function.pipe(
+    model.tree,
+    visibleRows,
+    Array.map(
+      (row) => `${"  ".repeat(row.depth)}${row.node.label}${row.node.detail === "" ? "" : `: ${row.node.detail}`}`,
+    ),
   )
 
-const keysOf = (model: PanelModel) => Array.dedupe(Array.map(visibleRows(model.tree), (row) => row.node.key))
+const keysOf = (model: PanelModel) =>
+  Function.pipe(
+    model.tree,
+    visibleRows,
+    Array.map((row) => row.node.key),
+    Array.dedupe,
+  )
 
 const copiedAfter = Effect.fnUntraced(function* (moves: number) {
   yield* Effect.replicateEffect(TestComponent.press("tree.down"), moves, { discard: true })

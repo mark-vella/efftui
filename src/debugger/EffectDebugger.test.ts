@@ -156,7 +156,8 @@ const spanId = EffectDebugger.SpanFrame.$match({
   ExternalSpan: (frame) => frame.spanId,
 })
 
-const currentFiber = (fibers: ReadonlyArray<EffectDebugger.FiberInfo>) => fibers.find((fiber) => fiber.current)
+const currentFiber = (fibers: ReadonlyArray<EffectDebugger.FiberInfo>) =>
+  Array.findFirst(fibers, (fiber) => fiber.current)
 
 const revealedDefectThenResume = Effect.fnUntraced(function* (session: EffectDebugger.DebugSession) {
   yield* awaitPause(session)
@@ -239,7 +240,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", (re
         yield* awaitPause(session)
 
         const fibers = yield* session.fibers
-        const paused = yield* Effect.fromNullishOr(currentFiber(fibers)).pipe(Effect.orDie)
+        const paused = yield* currentFiber(fibers).pipe(Effect.fromOption, Effect.orDie)
         const now = yield* DateTime.now
 
         expect(paused.span).toEqual(Option.some("fixture.inner"))
@@ -333,7 +334,13 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", (re
         yield* awaitPause(session)
 
         const fibers = yield* session.fibers
-        const child = yield* Effect.fromNullishOr(currentFiber(fibers)?.children[0]).pipe(Effect.orDie)
+
+        const child = yield* currentFiber(fibers).pipe(
+          Option.flatMap((fiber) => Array.head(fiber.children)),
+          Effect.fromOption,
+          Effect.orDie,
+        )
+
         yield* session.interruptFiber(child)
         const remaining = yield* session.fibers.pipe(Effect.map(Array.map((fiber) => fiber.id)))
         const unknownFiber = yield* session.interruptFiber(EffectDebugger.FiberId.make(9999)).pipe(Effect.flip)
@@ -383,7 +390,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", (re
         const context = yield* session.context
         const spans = yield* session.spanStack
         const fibers = yield* session.fibers
-        const dying = currentFiber(fibers)
+        const maybeDying = currentFiber(fibers)
 
         expect(Array.map(context, (variable) => variable.name)).toContain(Inspectable.greeterKeyIn("defect-program"))
         expect(
@@ -393,7 +400,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", (re
             Array.map((span) => span.name),
           ),
         ).toEqual(["fixture.worker"])
-        expect(dying?.span).toEqual(Option.some("fixture.worker"))
+        expect(Option.flatMap(maybeDying, (fiber) => fiber.span)).toEqual(Option.some("fixture.worker"))
       }),
     Inspectable.debuggeeTestTimeout,
   )
