@@ -57,7 +57,7 @@ export class FakeNpmRegistry extends Context.Service<
     /** An `.npmrc` that sends `fakeNpmToken` to this registry. */
     readonly npmrc: string
   }
->()("efftui/release/testing/FakeNpmRegistry") {}
+>()("@markvella/efftui/release/testing/fake-npm-registry/FakeNpmRegistry") {}
 
 export const fakeNpmRegistryLayer = Layer.unwrap(
   Effect.gen(function* () {
@@ -92,8 +92,7 @@ export const fakeNpmRegistryLayer = Layer.unwrap(
 
     const version = Effect.gen(function* () {
       const name = yield* packageName
-      const params = yield* HttpRouter.params
-      const requestedVersion = params.version ?? ""
+      const { version: requestedVersion = "" } = yield* HttpRouter.params
       const versions = yield* versionsOf(name)
 
       return Option.match(
@@ -158,22 +157,29 @@ export const fakeNpmRegistryLayer = Layer.unwrap(
       return yield* app
     })
 
+    const rejectPut = Effect.fn("FakeNpmRegistry.rejectPut")((count: number) =>
+      Ref.update(state, (current) => ({ ...current, failingPut: Option.some(count) })),
+    )
+
+    const deprecate = Effect.fn("FakeNpmRegistry.deprecate")((name: string, deprecatedVersion: string) =>
+      Ref.update(state, (current) => ({
+        ...current,
+        published: Array.map(current.published, (published) =>
+          published.name === name && published.version === deprecatedVersion
+            ? { ...published, deprecated: "deprecated by the fake" }
+            : published,
+        ),
+      })),
+    )
+
     const host = url.replace(/^https?:/, "")
 
     const fake = FakeNpmRegistry.of({
       url,
       puts: Ref.get(state).pipe(Effect.map((current) => current.puts)),
       requests: Ref.get(state).pipe(Effect.map((current) => current.requests)),
-      rejectPut: (count) => Ref.update(state, (current) => ({ ...current, failingPut: Option.some(count) })),
-      deprecate: (name, deprecatedVersion) =>
-        Ref.update(state, (current) => ({
-          ...current,
-          published: Array.map(current.published, (published) =>
-            published.name === name && published.version === deprecatedVersion
-              ? { ...published, deprecated: "deprecated by the fake" }
-              : published,
-          ),
-        })),
+      rejectPut,
+      deprecate,
       npmrc: `registry=${url}\n@markvella:registry=${url}\n${host}:_authToken=${fakeNpmToken}\n`,
     })
 

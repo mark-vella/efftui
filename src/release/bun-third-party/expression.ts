@@ -28,7 +28,8 @@ const term = (lexemes: ReadonlyArray<string>, at: number): Option.Option<Parsed>
   const first = lexemes[at]
 
   if (first === "(") {
-    return Option.filter(expression(lexemes, at + 1), (inner) => lexemes[inner.next] === ")").pipe(
+    return expression(lexemes, at + 1).pipe(
+      Option.filter((inner) => lexemes[inner.next] === ")"),
       Option.map((inner) => ({ tokens: inner.tokens, next: inner.next + 1 })),
     )
   }
@@ -69,9 +70,9 @@ const expression = (lexemes: ReadonlyArray<string>, at: number): Option.Option<P
 export const licenceIds = (statement: string): Option.Option<Array.NonEmptyReadonlyArray<LicenceToken>> => {
   const { lexemes, rest } = lex(statement.replace(/^\s*["']/, ""))
 
-  return Option.map(
-    Option.filter(expression(lexemes, 0), (parsed) => parsed.next === lexemes.length && closers.test(rest)),
-    (parsed) => parsed.tokens,
+  return expression(lexemes, 0).pipe(
+    Option.filter((parsed) => parsed.next === lexemes.length && closers.test(rest)),
+    Option.map((parsed) => parsed.tokens),
   )
 }
 

@@ -217,11 +217,14 @@ describe("Bun runtime third-party notices", () => {
         ),
       ).toEqual(Array.sort(owned, Order.String))
 
-      const digests = yield* Effect.forEach(listed, (file) =>
-        fs.readFile(path.join(root, file.path)).pipe(
-          Effect.flatMap((bytes) => crypto.digest(Digest.sha256, bytes)),
-          Effect.map((digest) => ({ path: file.path, sha256: Hex.encode(digest) })),
-        ),
+      const digests = yield* Effect.forEach(
+        listed,
+        (file) =>
+          fs.readFile(path.join(root, file.path)).pipe(
+            Effect.flatMap((bytes) => crypto.digest(Digest.sha256, bytes)),
+            Effect.map((digest) => ({ path: file.path, sha256: Hex.encode(digest) })),
+          ),
+        { concurrency: 1 },
       )
 
       expect(digests).toEqual(Array.map(listed, (file) => ({ path: file.path, sha256: file.sha256 })))

@@ -105,15 +105,20 @@ const publishCommand = Command.make(
     const release = yield* Release
     const outcomes = yield* release.publish(input)
 
-    yield* Effect.forEach(outcomes, (outcome) =>
-      Console.log(
-        PublishOutcome.$match(outcome, {
-          Published: ({ name }) => `Published ${name}`,
-          AlreadyPublished: ({ name }) => `Already published ${name}`,
-          DryRun: ({ name, alreadyPublished }) =>
-            alreadyPublished ? `Checked ${name} (dry run; npm already has this version)` : `Checked ${name} (dry run)`,
-        }),
-      ),
+    yield* Effect.forEach(
+      outcomes,
+      (outcome) =>
+        Console.log(
+          PublishOutcome.$match(outcome, {
+            Published: ({ name }) => `Published ${name}`,
+            AlreadyPublished: ({ name }) => `Already published ${name}`,
+            DryRun: ({ name, alreadyPublished }) =>
+              alreadyPublished
+                ? `Checked ${name} (dry run; npm already has this version)`
+                : `Checked ${name} (dry run)`,
+          }),
+        ),
+      { concurrency: 1 },
     )
   }),
 ).pipe(Command.withDescription("Publish every staged platform package, then the launcher package, to npm"))

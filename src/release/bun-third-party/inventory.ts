@@ -1,7 +1,9 @@
 import * as Array from "effect/Array"
 import * as Data from "effect/Data"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Formatter from "effect/Formatter"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
@@ -307,6 +309,9 @@ const rustCommit = /^commit-hash: ([0-9a-f]{40})$/m
 
 const rustLibraryMetadata = `library="$(rustc --print sysroot)/lib/rustlib/src/rust/library" && exec cargo metadata --manifest-path "$library/Cargo.toml" --locked --offline --config 'source.crates-io.replace-with="vendored"' --config "source.vendored.directory=\\"$library/vendor\\"" --format-version 1 --filter-platform "$1"`
 
+/** Docker gives a container it stops 10 seconds before it kills it, so its client gets longer than that. */
+const dockerStopGrace = Duration.seconds(15)
+
 const dockerUser = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`
 
 const rustTriple = {
@@ -356,14 +361,10 @@ const DependencySource = Schema.Union([
 
 type DependencySource = typeof DependencySource.Type
 
-const Evaluated = Schema.fromJsonString(
-  Schema.Array(
-    Schema.Struct({
-      target: TargetIdSchema,
-      dependencies: Schema.Array(Schema.Struct({ name: Schema.String, source: DependencySource })),
-    }),
-  ),
-)
+const Evaluated = Schema.Struct({
+  target: TargetIdSchema,
+  dependencies: Schema.Array(Schema.Struct({ name: Schema.String, source: DependencySource })),
+}).pipe(Schema.Array, Schema.fromJsonString)
 
 export type Evaluated = typeof Evaluated.Type
 
@@ -434,22 +435,28 @@ const PackageJson = Schema.Struct({
   author: Schema.optionalKey(Person),
 })
 
-const parsers = {
-  json: Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown)),
-  jsonc: Bun.JSONC.parse,
-  toml: (text: string) => Result.getOrThrow(Toml.parse(text)),
+type TextFormat = "json" | "jsonc" | "toml"
+
+const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))
+
+const parseText = (input: { readonly text: string; readonly name: string; readonly format: TextFormat }) => {
+  const unreadable = (cause: unknown) => UnreadableInput.make({ input: input.name, cause })
+
+  return Match.value(input.format).pipe(
+    Match.when("json", () => decodeJson(input.text).pipe(Effect.mapError(unreadable))),
+    Match.when("jsonc", () => Effect.try({ try: () => Bun.JSONC.parse(input.text), catch: unreadable })),
+    Match.when("toml", () => Effect.fromResult(Toml.parse(input.text)).pipe(Effect.mapError(unreadable))),
+    Match.exhaustive,
+  )
 }
 
 const decodeText = Effect.fnUntraced(function* <S extends Schema.Top>(
   schema: S & Schema.Decoder<S["Type"]>,
   text: string,
   input: string,
-  format: keyof typeof parsers,
+  format: TextFormat,
 ) {
-  const parsed = yield* Effect.try({
-    try: () => parsers[format](text),
-    catch: (cause) => UnreadableInput.make({ input, cause }),
-  })
+  const parsed = yield* parseText({ text, name: input, format })
 
   return yield* Schema.decodeUnknownEffect(schema)(parsed).pipe(
     Effect.mapError((cause) => UnreadableInput.make({ input, cause })),
@@ -459,7 +466,7 @@ const decodeText = Effect.fnUntraced(function* <S extends Schema.Top>(
 const decodeFile = Effect.fnUntraced(function* <S extends Schema.Top>(
   schema: S & Schema.Decoder<S["Type"]>,
   file: string,
-  format: keyof typeof parsers,
+  format: TextFormat,
 ) {
   const fs = yield* FileSystem.FileSystem
   const text = yield* fs.readFileString(file)
@@ -480,13 +487,11 @@ const githubTree = (repository: string, commit: string, root: string) =>
 const spdxTexts = Effect.fnUntraced(function* (cache: string, component: string, expression: string, holder: string) {
   const commit = yield* fetchCommit(cache, spdx.repository, spdx.commit)
 
-  const ids = yield* Option.match(licenceIds(expression), {
-    onNone: () =>
-      Effect.fail(
-        LicenseTextMissing.make({ component, detail: `unreadable SPDX expression ${JSON.stringify(expression)}` }),
-      ),
-    onSome: (tokens) => Effect.succeed(Array.map(tokens, (token) => token.id)),
-  })
+  const tokens = yield* Effect.fromOption(licenceIds(expression), () =>
+    LicenseTextMissing.make({ component, detail: `unreadable SPDX expression ${Formatter.formatJson(expression)}` }),
+  )
+
+  const ids = Array.map(tokens, (token) => token.id)
 
   const files = yield* readTree(
     cache,
@@ -495,14 +500,18 @@ const spdxTexts = Effect.fnUntraced(function* (cache: string, component: string,
     Array.map(ids, (id) => `text/${id}.txt`),
   )
 
-  return yield* Effect.forEach(Array.zip(ids, files), ([id, file]) => {
-    const template = new TextDecoder().decode(file.bytes)
-    const text = template.replace("<year> <copyright holders>", holder).replace("<copyright holders>", holder)
+  return yield* Effect.forEach(
+    Array.zip(ids, files),
+    ([id, file]) => {
+      const template = new TextDecoder().decode(file.bytes)
+      const text = template.replace("<year> <copyright holders>", holder).replace("<copyright holders>", holder)
 
-    return /<(year|copyright)/.test(text)
-      ? Effect.fail(LicenseTextMissing.make({ component, detail: `unfilled placeholder in SPDX ${id}` }))
-      : Effect.succeed(Text.Shipped({ path: `${id}.txt`, bytes: new TextEncoder().encode(text) }))
-  })
+      return /<(year|copyright)/.test(text)
+        ? Effect.fail(LicenseTextMissing.make({ component, detail: `unfilled placeholder in SPDX ${id}` }))
+        : Effect.succeed(Text.Shipped({ path: `${id}.txt`, bytes: new TextEncoder().encode(text) }))
+    },
+    { concurrency: 1 },
+  )
 })
 
 const spdxNote = (holderSource: string) =>
@@ -514,9 +523,9 @@ const licenseFilesIn = Effect.fnUntraced(function* (directory: string) {
   const isFile = (file: string) => Effect.map(fs.stat(path.join(directory, file)), (info) => info.type === "File")
   const entries = yield* fs.readDirectory(directory)
 
-  const reuse = Array.contains(entries, "LICENSES")
-    ? Array.map(yield* fs.readDirectory(path.join(directory, "LICENSES")), (entry) => `LICENSES/${entry}`)
-    : []
+  const reuse = yield* Array.contains(entries, "LICENSES")
+    ? fs.readDirectory(path.join(directory, "LICENSES")).pipe(Effect.map(Array.map((entry) => `LICENSES/${entry}`)))
+    : Effect.succeed([])
 
   const candidates: ReadonlyArray<string> = Array.appendAll(
     Array.filter(entries, (entry) => licenseFile.test(entry)),
@@ -525,10 +534,19 @@ const licenseFilesIn = Effect.fnUntraced(function* (directory: string) {
 
   const files = yield* Effect.filter(candidates, isFile)
 
-  return yield* Effect.forEach(Array.sort(files, Order.String), (file) =>
-    Effect.map(fs.readFile(path.join(directory, file)), (bytes) => Text.Shipped({ path: file, bytes })),
+  return yield* Effect.forEach(
+    Array.sort(files, Order.String),
+    (file) => Effect.map(fs.readFile(path.join(directory, file)), (bytes) => Text.Shipped({ path: file, bytes })),
+    { concurrency: 1 },
   )
 })
+
+const BuildTargets = Schema.Struct({ target: TargetIdSchema, os: Schema.String, arch: Schema.String }).pipe(
+  Schema.Array,
+  Schema.fromJsonString,
+)
+
+const encodeBuildTargets = Schema.encodeEffect(BuildTargets)
 
 const bunDependencies = Effect.fn("BunThirdParty.bunDependencies")(function* (
   cache: string,
@@ -542,7 +560,7 @@ const bunDependencies = Effect.fn("BunThirdParty.bunDependencies")(function* (
   yield* fs.makeDirectory(evalDirectory, { recursive: true })
   yield* fs.writeFileString(path.join(evalDirectory, "dependencies.ts"), evaluateDependencies)
 
-  const input = JSON.stringify(
+  const input = yield* encodeBuildTargets(
     Array.map(targets, (target) => ({
       target: target.id,
       os: target.os,
@@ -551,22 +569,26 @@ const bunDependencies = Effect.fn("BunThirdParty.bunDependencies")(function* (
   )
 
   const output = yield* run(
-    ChildProcess.make("docker", [
-      "run",
-      "--rm",
-      "-e",
-      "HOME=/tmp",
-      "-v",
-      `${bun}:/work/bun:ro`,
-      "-v",
-      `${evalDirectory}:/eval:ro`,
-      "-w",
-      "/work/bun",
-      image,
-      "bun",
-      "/eval/dependencies.ts",
-      input,
-    ]),
+    ChildProcess.make(
+      "docker",
+      [
+        "run",
+        "--rm",
+        "-e",
+        "HOME=/tmp",
+        "-v",
+        `${bun}:/work/bun:ro`,
+        "-v",
+        `${evalDirectory}:/eval:ro`,
+        "-w",
+        "/work/bun",
+        image,
+        "bun",
+        "/eval/dependencies.ts",
+        input,
+      ],
+      { forceKillAfter: dockerStopGrace },
+    ),
     "docker run (Bun build dependencies)",
   )
 
@@ -592,7 +614,7 @@ const sourceOf = (dependency: Dependency) => `${dependency.name} ${pinOf(depende
  * Each dependency Bun's build enables, with the targets that enable it. A prebuilt's download differs per target and
  * is kept once per pin. Fails when one name has more than one pin, or one GitHub repository more than one name or pin.
  */
-export const dependencyTargets = (evaluated: Evaluated) => {
+export const dependencyTargets = Effect.fnUntraced(function* (evaluated: Evaluated) {
   const entries = Array.flatMap(evaluated, (entry) =>
     Array.map(entry.dependencies, (dependency) => [entry.target, dependency] as const),
   )
@@ -614,20 +636,16 @@ export const dependencyTargets = (evaluated: Evaluated) => {
     ),
   )
 
-  return Option.match(
-    Array.findFirst(ambiguous, ([, group]) => Array.dedupe(Array.map(group, sourceOf)).length > 1),
-    {
-      onNone: () => Effect.succeed(grouped),
-      onSome: ([name, group]) =>
-        Effect.fail(
-          AmbiguousSource.make({
-            dependencyOrRepository: name,
-            sources: Array.map(group, sourceOf),
-          }),
-        ),
-    },
-  )
-}
+  const maybeConflict = Array.findFirst(ambiguous, ([, group]) => Array.dedupe(Array.map(group, sourceOf)).length > 1)
+
+  if (Option.isSome(maybeConflict)) {
+    const [name, group] = maybeConflict.value
+
+    return yield* AmbiguousSource.make({ dependencyOrRepository: name, sources: Array.map(group, sourceOf) })
+  }
+
+  return grouped
+})
 
 const dependencyComponents = Effect.fn("BunThirdParty.dependencyComponents")(function* (
   cache: string,
@@ -653,9 +671,7 @@ const combine = (parts: ReadonlyArray<Part>): Part => ({
 })
 
 const classificationOf = (name: string, kind: string) =>
-  Effect.fromOption(Record.get(dependencyLicenses, name)).pipe(
-    Effect.mapError(() => UnclassifiedDependency.make({ dependency: name, kind })),
-  )
+  Effect.fromOption(Record.get(dependencyLicenses, name), () => UnclassifiedDependency.make({ dependency: name, kind }))
 
 type DependencyDraft = (
   version: string,
@@ -744,7 +760,8 @@ const prebuiltDependency = Effect.fnUntraced(function* (
         ? Option.some(build.source.sha256)
         : Option.none(),
     ),
-  ).pipe(Effect.mapError(() => UnreadableInput.make({ input: "sources.json", detail: `no sha256 for ${source.url}` })))
+    () => UnreadableInput.make({ input: "sources.json", detail: `no sha256 for ${source.url}` }),
+  )
 
   const archive = yield* download(source.url, path.join(cache, "downloads", path.basename(source.url)), {
     algorithm: "SHA-256",
@@ -783,6 +800,8 @@ const inTreeDependency = Effect.fnUntraced(function* (
   const classification = yield* classificationOf(name, "in-tree")
   const url = githubTree(sources.bun.repository, sources.bun.commit, source.path)
   const scanned = yield* scanTree(`dependency/${name}`, url, bun, "tracked", [source.path])
+  const holder = Option.getOrElse(classification.holder, () => "")
+  const texts = yield* spdxTexts(cache, name, classification.license, holder)
 
   const part: Part = {
     drafts: [
@@ -790,12 +809,7 @@ const inTreeDependency = Effect.fnUntraced(function* (
         sources.bun.commit,
         url,
         classification.license,
-        yield* spdxTexts(
-          cache,
-          name,
-          classification.license,
-          Option.getOrElse(classification.holder, () => ""),
-        ),
+        texts,
         Option.some(`No license file in Bun's tree; the SPDX License List text (license-list-data ${spdx.tag})`),
       ),
     ],
@@ -864,16 +878,13 @@ const repositoryTexts = Effect.fnUntraced(function* (
   )
 
   if (Array.isReadonlyArrayEmpty(paths)) {
-    const holder = yield* Effect.fromOption(classification.holder).pipe(
-      Effect.mapError(() =>
-        LicenseTextMissing.make({ component: name, detail: "no license file at the pinned commit" }),
-      ),
+    const holder = yield* Effect.fromOption(classification.holder, () =>
+      LicenseTextMissing.make({ component: name, detail: "no license file at the pinned commit" }),
     )
 
-    return {
-      texts: yield* spdxTexts(cache, name, classification.license, holder),
-      note: Option.some(spdxNote("its source file headers")),
-    }
+    const texts = yield* spdxTexts(cache, name, classification.license, holder)
+
+    return { texts, note: Option.some(spdxNote("its source file headers")) }
   }
 
   const files = yield* readTree(cache, repository, commit, paths)
@@ -898,7 +909,10 @@ const portComponents = Effect.fn("BunThirdParty.portComponents")(function* (cach
           license: port.license,
           targets: allTargets,
           texts,
-          note: Option.some(Option.match(note, { onNone: () => derived, onSome: (text) => `${derived}. ${text}` })),
+          note: note.pipe(
+            Option.match({ onNone: () => derived, onSome: (text) => `${derived}. ${text}` }),
+            Option.some,
+          ),
         }
 
         return draft
@@ -938,57 +952,69 @@ const crateComponents = Effect.fn("BunThirdParty.crateComponents")(function* (
 
   const pathDependencies = Array.dedupeWith(candidates, (a, b) => a.name === b.name)
 
-  const mounts = yield* Effect.forEach(pathDependencies, (dependency) =>
-    Effect.gen(function* () {
-      const directory = yield* checkout(cache, dependency.repository, dependency.commit)
+  const mounts = yield* Effect.forEach(
+    pathDependencies,
+    (dependency) =>
+      Effect.gen(function* () {
+        const directory = yield* checkout(cache, dependency.repository, dependency.commit)
 
-      yield* fs.makeDirectory(path.join(bun, "vendor", dependency.name), { recursive: true })
+        yield* fs.makeDirectory(path.join(bun, "vendor", dependency.name), { recursive: true })
 
-      return ["-v", `${directory}:/work/bun/vendor/${dependency.name}:ro`]
-    }),
+        return ["-v", `${directory}:/work/bun/vendor/${dependency.name}:ro`]
+      }),
+    { concurrency: 1 },
   )
 
   yield* fs.makeDirectory(cargoHome, { recursive: true })
 
-  const perTarget = yield* Effect.forEach(targets, (target) =>
-    Effect.gen(function* () {
-      const output = yield* run(
-        ChildProcess.make("docker", [
-          "run",
-          "--rm",
-          "--user",
-          dockerUser,
-          "-e",
-          "HOME=/tmp",
-          "-e",
-          "CARGO_HOME=/cargo",
-          "-e",
-          `RUSTUP_TOOLCHAIN=${toolchain.toolchain.channel}`,
-          "-v",
-          `${bun}:/work/bun:ro`,
-          ...Array.flatten(mounts),
-          "-v",
-          `${cargoHome}:/cargo`,
-          "-w",
-          "/work/bun",
-          image,
-          "cargo",
-          "metadata",
-          "--locked",
-          "--format-version",
-          "1",
-          "--filter-platform",
-          rustTriple[target.id],
-        ]),
-        `cargo metadata (${rustTriple[target.id]})`,
-      )
+  const perTarget = yield* Effect.forEach(
+    targets,
+    (target) =>
+      Effect.gen(function* () {
+        const output = yield* run(
+          ChildProcess.make(
+            "docker",
+            [
+              "run",
+              "--rm",
+              "--user",
+              dockerUser,
+              "-e",
+              "HOME=/tmp",
+              "-e",
+              "CARGO_HOME=/cargo",
+              "-e",
+              `RUSTUP_TOOLCHAIN=${toolchain.toolchain.channel}`,
+              "-v",
+              `${bun}:/work/bun:ro`,
+              ...Array.flatten(mounts),
+              "-v",
+              `${cargoHome}:/cargo`,
+              "-w",
+              "/work/bun",
+              image,
+              "cargo",
+              "metadata",
+              "--locked",
+              "--format-version",
+              "1",
+              "--filter-platform",
+              rustTriple[target.id],
+            ],
+            { forceKillAfter: dockerStopGrace },
+          ),
+          `cargo metadata (${rustTriple[target.id]})`,
+        )
 
-      const metadata = yield* Schema.decodeEffect(CargoMetadata)(output).pipe(
-        Effect.mapError((cause) => UnreadableInput.make({ input: `cargo metadata for ${target.id}`, cause })),
-      )
+        const metadata = yield* Schema.decodeEffect(CargoMetadata)(output).pipe(
+          Effect.mapError((cause) => UnreadableInput.make({ input: `cargo metadata for ${target.id}`, cause })),
+        )
 
-      return Array.map(yield* linkedCrates(metadata, pathDependencies), (crate) => [target.id, crate] as const)
-    }),
+        const linked = yield* linkedCrates(metadata, pathDependencies)
+
+        return Array.map(linked, (crate) => [target.id, crate] as const)
+      }),
+    { concurrency: 1 },
   )
 
   const locked = { package: [...lock.package, ...library.lock.package] }
@@ -1047,7 +1073,8 @@ const linkedCrates = Effect.fnUntraced(function* (
 ) {
   const root = yield* Effect.fromOption(
     Array.findFirst(metadata.packages, (crate) => crate.name === "bun_runtime" && crate.source === null),
-  ).pipe(Effect.mapError(() => UnreadableInput.make({ input: "cargo metadata", detail: "no bun_runtime package" })))
+    () => UnreadableInput.make({ input: "cargo metadata", detail: "no bun_runtime package" }),
+  )
 
   const closure = closureOf(metadata, [root.id])
 
@@ -1101,8 +1128,7 @@ const crateComponent = Effect.fnUntraced(function* (
     (locked) => locked.name === crate.name && locked.version === crate.version,
   ).pipe(
     Option.flatMap((locked) => Option.fromUndefinedOr(locked.checksum)),
-    Effect.fromOption,
-    Effect.mapError(() => UnreadableInput.make({ input: "Cargo.lock", detail: `no checksum for ${name}` })),
+    Effect.fromOption(() => UnreadableInput.make({ input: "Cargo.lock", detail: `no checksum for ${name}` })),
   )
 
   const archive = yield* download(url, path.join(cache, "downloads", "crates", `${name}.crate`), {
@@ -1142,20 +1168,10 @@ const crateComponent = Effect.fnUntraced(function* (
     return yield* LicenseTextMissing.make({ component: name, detail: "no license file, license or authors" })
   }
 
-  return part(
-    draft(
-      yield* spdxTexts(
-        cache,
-        name,
-        license,
-        Array.join(
-          Array.map(crate.authors, (author) => author.replace(/\s*<[^>]*>/, "")),
-          ", ",
-        ),
-      ),
-      Option.some(spdxNote("its Cargo.toml authors")),
-    ),
-  )
+  const holders = Array.map(crate.authors, (author) => author.replace(/\s*<[^>]*>/, ""))
+  const standardTexts = yield* spdxTexts(cache, name, license, Array.join(holders, ", "))
+
+  return part(draft(standardTexts, Option.some(spdxNote("its Cargo.toml authors"))))
 }, Effect.scoped)
 
 const crateRegistry = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1208,20 +1224,24 @@ const sourcesOutside = Effect.fnUntraced(function* (
   const path = yield* Path.Path
 
   const found = yield* run(
-    ChildProcess.make("git", [
-      "-C",
-      directory,
-      "--git-dir",
-      ".git",
-      "--work-tree",
-      ".",
-      "grep",
-      "-o",
-      "-E",
-      globalThis.String.raw`#\[path *= *"[^"]+"\]`,
-      "--",
-      ...crates,
-    ]),
+    ChildProcess.make(
+      "git",
+      [
+        "-C",
+        directory,
+        "--git-dir",
+        ".git",
+        "--work-tree",
+        ".",
+        "grep",
+        "-o",
+        "-E",
+        globalThis.String.raw`#\[path *= *"[^"]+"\]`,
+        "--",
+        ...crates,
+      ],
+      { forceKillAfter: "5 seconds" },
+    ),
     "git grep #[path]",
   )
 
@@ -1265,10 +1285,13 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
     image,
   ]
 
-  const version = yield* run(ChildProcess.make("docker", [...rustup, "rustc", "-vV"]), "rustc -vV")
+  const version = yield* run(
+    ChildProcess.make("docker", [...rustup, "rustc", "-vV"], { forceKillAfter: dockerStopGrace }),
+    "rustc -vV",
+  )
 
-  const commit = yield* Effect.fromOption(Option.fromNullishOr(rustCommit.exec(version)?.[1])).pipe(
-    Effect.mapError(() => UnreadableInput.make({ input: "rustc -vV", detail: version })),
+  const commit = yield* Effect.fromOption(Option.fromNullishOr(rustCommit.exec(version)?.[1]), () =>
+    UnreadableInput.make({ input: "rustc -vV", detail: version }),
   )
 
   const release = String.split(version, "\n")[0] ?? ""
@@ -1287,23 +1310,30 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
     "toml",
   )
 
-  const perTarget = yield* Effect.forEach(targets, (target) =>
-    Effect.gen(function* () {
-      const triple = rustTriple[target.id]
+  const perTarget = yield* Effect.forEach(
+    targets,
+    (target) =>
+      Effect.gen(function* () {
+        const triple = rustTriple[target.id]
 
-      const output = yield* run(
-        ChildProcess.make("docker", [...rustup, "sh", "-c", rustLibraryMetadata, "sh", triple]),
-        `cargo metadata (Rust standard library, ${triple})`,
-      )
+        const output = yield* run(
+          ChildProcess.make("docker", [...rustup, "sh", "-c", rustLibraryMetadata, "sh", triple], {
+            forceKillAfter: dockerStopGrace,
+          }),
+          `cargo metadata (Rust standard library, ${triple})`,
+        )
 
-      const metadata = yield* Schema.decodeEffect(CargoMetadata)(output).pipe(
-        Effect.mapError((cause) =>
-          UnreadableInput.make({ input: `cargo metadata of the Rust standard library for ${triple}`, cause }),
-        ),
-      )
+        const metadata = yield* Schema.decodeEffect(CargoMetadata)(output).pipe(
+          Effect.mapError((cause) =>
+            UnreadableInput.make({ input: `cargo metadata of the Rust standard library for ${triple}`, cause }),
+          ),
+        )
 
-      return Array.map(yield* rustLibraryCrates(metadata), (crate) => [target.id, crate] as const)
-    }),
+        const crates = yield* rustLibraryCrates(metadata)
+
+        return Array.map(crates, (crate) => [target.id, crate] as const)
+      }),
+    { concurrency: 1 },
   )
 
   const linked = Array.flatten(perTarget)
@@ -1340,21 +1370,14 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
 
   const [compilerBuiltins, builtinsTargets] = yield* Effect.fromOption(
     Array.findFirst(inTree, ([crate]) => crate.name === builtins.name),
-  ).pipe(
-    Effect.mapError(() =>
-      UnreadableInput.make({ input: "cargo metadata of the Rust standard library", detail: `no ${builtins.name}` }),
-    ),
+    () => UnreadableInput.make({ input: "cargo metadata of the Rust standard library", detail: `no ${builtins.name}` }),
   )
 
   const submodules = yield* listTree(cache, repository, fetched, path.dirname(backtrace.gitlink))
 
-  const backtraceCommit = yield* Effect.fromOption(
+  const submodule = yield* Effect.fromOption(
     Array.findFirst(submodules, (entry) => entry.type === "commit" && entry.name === path.basename(backtrace.gitlink)),
-  ).pipe(
-    Effect.map((entry) => entry.object),
-    Effect.mapError(() =>
-      UnreadableInput.make({ input: `${repository}@${fetched}`, detail: `no ${backtrace.gitlink} submodule` }),
-    ),
+    () => UnreadableInput.make({ input: `${repository}@${fetched}`, detail: `no ${backtrace.gitlink} submodule` }),
   )
 
   const stdTrees = Array.sort(
@@ -1382,7 +1405,7 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
   const source = githubTree(repository, fetched, "")
   const stdTree = yield* scanTree(`rust/${std.name}`, source, directory, "tracked", stdTrees)
   const builtinsTree = yield* scanTree(`rust/${builtins.name}`, source, directory, "tracked", builtinsTrees)
-  const backtraceFetched = yield* fetchCommit(cache, backtrace.repository, backtraceCommit)
+  const backtraceFetched = yield* fetchCommit(cache, backtrace.repository, submodule.object)
   const backtraceDirectory = yield* checkout(cache, backtrace.repository, backtraceFetched, [backtrace.included])
 
   const backtraceTree = yield* scanTree(
@@ -1393,6 +1416,17 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
     [backtrace.included],
   )
 
+  const stdTexts = yield* readTree(cache, repository, fetched, std.texts)
+
+  const builtinsTexts = yield* readTree(
+    cache,
+    repository,
+    fetched,
+    Array.map(builtins.texts, (file) => `${builtins.root}/${file}`),
+  )
+
+  const backtraceTexts = yield* readTree(cache, backtrace.repository, backtraceFetched, backtrace.texts)
+
   const rustStd: Draft = {
     name: std.name,
     kind: "rust",
@@ -1402,7 +1436,7 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
     targets: Array.filter(allTargets, (target) =>
       Array.some(stdCrates, ([, crateTargets]) => Array.contains(crateTargets, target)),
     ),
-    texts: shipped(yield* readTree(cache, repository, fetched, std.texts), ""),
+    texts: shipped(stdTexts, ""),
     note: Option.some(
       `The Rust standard library crates ${Array.join(
         Array.sort(
@@ -1421,15 +1455,7 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
     source: githubTree(repository, fetched, builtins.root),
     license: compilerBuiltins.license ?? "",
     targets: builtinsTargets,
-    texts: shipped(
-      yield* readTree(
-        cache,
-        repository,
-        fetched,
-        Array.map(builtins.texts, (file) => `${builtins.root}/${file}`),
-      ),
-      builtins.root,
-    ),
+    texts: shipped(builtinsTexts, builtins.root),
     note: Option.some(
       `The Rust standard library's compiler intrinsics from ${release}'s rust-src, with the libm sources it includes from ${Array.join(builtins.included, ", ")}`,
     ),
@@ -1442,7 +1468,7 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
     source: githubTree(backtrace.repository, backtraceFetched, backtrace.included),
     license: backtrace.license,
     targets: rustStd.targets,
-    texts: shipped(yield* readTree(cache, backtrace.repository, backtraceFetched, backtrace.texts), ""),
+    texts: shipped(backtraceTexts, ""),
     note: Option.some(
       `The Rust standard library's backtrace_rs module, which std includes from ${backtrace.gitlink}/${backtrace.included}, the rust-lang/backtrace-rs submodule of ${release}'s source`,
     ),
@@ -1550,22 +1576,24 @@ const npmComponents = Effect.fn("BunThirdParty.npmComponents")(function* (
       })
     }
 
-    return Record.values(
-      yield* visit(
-        Array.map(Record.keys(manifest.dependencies), (name) => ["", name] as const),
-        {},
-      ),
-    )
+    const direct = Array.map(Record.keys(manifest.dependencies), (name) => ["", name] as const)
+    const reached = yield* visit(direct, {})
+
+    return Record.values(reached)
   })
 
   const embeddedTypes = yield* decodeFile(EmbeddedTypesLock, path.join(bun, "bun.lock"), "jsonc")
 
+  const bundled = yield* Effect.forEach(roots, lockedIn, { concurrency: 1 })
+
   const packages = Array.dedupeWith(
-    [...Array.flatten(yield* Effect.forEach(roots, lockedIn)), ...Record.values(embeddedTypes.packages)],
+    [...Array.flatten(bundled), ...Record.values(embeddedTypes.packages)],
     (a, b) => a[0] === b[0],
   )
 
-  return combine(yield* Effect.forEach(packages, (entry) => npmComponent(cache, sources, entry), { concurrency: 8 }))
+  return yield* Effect.forEach(packages, (entry) => npmComponent(cache, sources, entry), { concurrency: 8 }).pipe(
+    Effect.map(combine),
+  )
 })
 
 const npmComponent = Effect.fnUntraced(function* (cache: string, sources: BunSources, locked: LockedPackage) {
@@ -1579,8 +1607,10 @@ const npmComponent = Effect.fnUntraced(function* (cache: string, sources: BunSou
   const url = `https://registry.npmjs.org/${name}/-/${basename}-${version}.tgz`
 
   const digest = yield* Effect.fromResult(Base64.decode(integrity.replace(/^sha512-/, ""))).pipe(
-    Effect.map((bytes): Digest => ({ algorithm: "SHA-512", hex: Hex.encode(bytes) })),
-    Effect.mapError((cause) => UnreadableInput.make({ input: `bun.lock integrity of ${identifier}`, cause })),
+    Effect.mapBoth({
+      onSuccess: (bytes): Digest => ({ algorithm: "SHA-512", hex: Hex.encode(bytes) }),
+      onFailure: (cause) => UnreadableInput.make({ input: `bun.lock integrity of ${identifier}`, cause }),
+    }),
   )
 
   const archive = yield* download(
@@ -1632,10 +1662,9 @@ const npmComponent = Effect.fnUntraced(function* (cache: string, sources: BunSou
     return yield* LicenseTextMissing.make({ component: identifier, detail: "no license file, license or author" })
   }
 
-  return draft(
-    yield* spdxTexts(cache, identifier, license, author.value),
-    Option.some(spdxNote("its package.json author")),
-  )
+  const standardTexts = yield* spdxTexts(cache, identifier, license, author.value)
+
+  return draft(standardTexts, Option.some(spdxNote("its package.json author")))
 }, Effect.scoped)
 
 const icuComponent = Effect.fn("BunThirdParty.icuComponent")(function* (cache: string, sources: BunSources) {
@@ -1691,27 +1720,30 @@ const treeComponents = Effect.fnUntraced(function* (
 ) {
   const fetched = yield* fetchCommit(cache, repository, commit)
 
-  return yield* Effect.forEach(entries, (entry) =>
-    Effect.map(
-      readTree(
-        cache,
-        repository,
-        fetched,
-        Array.map(entry.files, (file) => `${entry.root}/${file}`),
-      ),
-      (files): Draft => ({
-        name: entry.name,
-        kind,
-        version: fetched,
-        source: githubTree(repository, fetched, entry.root),
-        license: entry.license,
-        targets: allTargets,
-        texts: Array.map(files, (file) =>
-          Text.Shipped({ path: file.path.slice(entry.root.length + 1), bytes: file.bytes }),
+  return yield* Effect.forEach(
+    entries,
+    (entry) =>
+      Effect.map(
+        readTree(
+          cache,
+          repository,
+          fetched,
+          Array.map(entry.files, (file) => `${entry.root}/${file}`),
         ),
-        note: Option.none(),
-      }),
-    ),
+        (files): Draft => ({
+          name: entry.name,
+          kind,
+          version: fetched,
+          source: githubTree(repository, fetched, entry.root),
+          license: entry.license,
+          targets: allTargets,
+          texts: Array.map(files, (file) =>
+            Text.Shipped({ path: file.path.slice(entry.root.length + 1), bytes: file.bytes }),
+          ),
+          note: Option.none(),
+        }),
+      ),
+    { concurrency: 1 },
   )
 })
 
@@ -1760,7 +1792,7 @@ const classifyScan = Effect.fnUntraced(function* (trees: ReadonlyArray<ScannedTr
     tree: scanned.tree,
     source: scanned.source,
     paths: scanned.paths,
-    hits: Array.map(scanned.hits, (hit) => ({ ...hit, rules: rulesFor(scanned.tree, hit) })),
+    hits: Array.map(scanned.hits, (hit) => ({ ...hit, rules: rulesFor({ tree: scanned.tree, hit }) })),
   }))
 
   const unclassified = Array.flatMap(classified, (scanned) =>
@@ -1792,37 +1824,43 @@ const finish = Effect.fnUntraced(function* (
 ) {
   const sorted = Array.sort(drafts, draftOrder)
 
-  const components = yield* Effect.forEach(sorted, (draft) =>
-    Effect.gen(function* () {
-      const files = yield* Effect.forEach(draft.texts, (text) =>
-        Text.$match(text, {
-          Shipped: ({ path, bytes }) =>
-            Effect.map(sha256(bytes), (digest) => ({
-              path: `${directoryOf(draft)}/${path}`,
-              sha256: digest,
-              bytes: Option.some(bytes),
-            })),
-          Referenced: ({ path }) =>
-            Option.match(
-              Array.findFirst(sources.texts, (shippedText) => shippedText.path === path),
-              {
-                onNone: () =>
-                  Effect.fail(
-                    LicenseTextMissing.make({ component: draft.name, detail: `${path} is not in sources.json` }),
-                  ),
-                onSome: (shippedText) =>
-                  Effect.succeed({ path, sha256: shippedText.sha256, bytes: Option.none<Uint8Array>() }),
-              },
-            ),
-        }),
-      )
+  const components = yield* Effect.forEach(
+    sorted,
+    (draft) =>
+      Effect.gen(function* () {
+        const files = yield* Effect.forEach(
+          draft.texts,
+          (text) =>
+            Text.$match(text, {
+              Shipped: ({ path, bytes }) =>
+                Effect.map(sha256(bytes), (digest) => ({
+                  path: `${directoryOf(draft)}/${path}`,
+                  sha256: digest,
+                  bytes: Option.some(bytes),
+                })),
+              Referenced: ({ path }) =>
+                Option.match(
+                  Array.findFirst(sources.texts, (shippedText) => shippedText.path === path),
+                  {
+                    onNone: () =>
+                      Effect.fail(
+                        LicenseTextMissing.make({ component: draft.name, detail: `${path} is not in sources.json` }),
+                      ),
+                    onSome: (shippedText) =>
+                      Effect.succeed({ path, sha256: shippedText.sha256, bytes: Option.none<Uint8Array>() }),
+                  },
+                ),
+            }),
+          { concurrency: 1 },
+        )
 
-      if (Array.isReadonlyArrayEmpty(files)) {
-        return yield* LicenseTextMissing.make({ component: draft.name, detail: "no license text" })
-      }
+        if (Array.isReadonlyArrayEmpty(files)) {
+          return yield* LicenseTextMissing.make({ component: draft.name, detail: "no license text" })
+        }
 
-      return { draft, files }
-    }),
+        return { draft, files }
+      }),
+    { concurrency: 1 },
   )
 
   const index: ReadonlyArray<Component> = Array.map(components, ({ draft, files }) => ({
@@ -1837,7 +1875,12 @@ const finish = Effect.fnUntraced(function* (
   }))
 
   const written = Array.flatMap(components, ({ files }) =>
-    Array.flatMap(files, (file) => Option.toArray(Option.map(file.bytes, (bytes) => ({ path: file.path, bytes })))),
+    Array.flatMap(files, (file) =>
+      file.bytes.pipe(
+        Option.map((bytes) => ({ path: file.path, bytes })),
+        Option.toArray,
+      ),
+    ),
   )
 
   const identifiers = yield* licenceCensus([
@@ -1879,7 +1922,10 @@ export const inventory = Effect.fn("BunThirdParty.inventory")(function* (cache: 
 
   const image = `efftui-bun-rebuild:${sources.bun.version}`
 
-  yield* run(ChildProcess.make("docker", ["image", "inspect", image]), `docker image inspect ${image}`)
+  yield* run(
+    ChildProcess.make("docker", ["image", "inspect", image], { forceKillAfter: dockerStopGrace }),
+    `docker image inspect ${image}`,
+  )
 
   const bun = yield* checkout(cache, sources.bun.repository, sources.bun.commit)
 

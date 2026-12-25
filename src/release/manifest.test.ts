@@ -1,6 +1,9 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect } from "bun:test"
+import * as Effect from "effect/Effect"
 
-import { launcherManifest, platformManifest } from "./manifest.ts"
+import { it } from "@efftui/testing/effect-test.ts"
+
+import { launcherManifest, manifestJson, platformManifest } from "./manifest.ts"
 import { Version } from "./model.ts"
 import type { RootPackage } from "./model.ts"
 import { targets } from "./targets.ts"
@@ -16,10 +19,14 @@ const rootPackage: RootPackage = {
 }
 
 describe("release manifests", () => {
-  test("a linux platform package is restricted to its os, cpu and glibc and ships the binary with its notices", () => {
-    const [, , linuxX64] = targets
+  it.effect(
+    "a linux platform package is restricted to its os, cpu and glibc and ships the binary with its notices",
+    () =>
+      Effect.gen(function* () {
+        const [, , linuxX64] = targets
+        const json = yield* manifestJson(platformManifest({ pkg: rootPackage, target: linuxX64 }))
 
-    expect(JSON.stringify(platformManifest(rootPackage, linuxX64), null, 2)).toBe(`{
+        expect(json).toBe(`{
   "name": "@markvella/efftui-linux-x64",
   "version": "0.2.0",
   "description": "efftui binary for linux-x64. Install @markvella/efftui instead.",
@@ -46,27 +53,34 @@ describe("release manifests", () => {
   "publishConfig": {
     "access": "public"
   }
-}`)
-  })
+}
+`)
+      }),
+  )
 
-  test("the darwin platform package has no libc restriction", () => {
-    const [darwinArm64] = targets
+  it.effect("the darwin platform package has no libc restriction", () =>
+    Effect.sync(() => {
+      const [darwinArm64] = targets
 
-    expect(platformManifest(rootPackage, darwinArm64)).toEqual({
-      name: "@markvella/efftui-darwin-arm64",
-      version: Version.make("0.2.0"),
-      description: "efftui binary for darwin-arm64. Install @markvella/efftui instead.",
-      license: "MIT",
-      repository: { type: "git", url: "git+https://github.com/mark-vella/efftui.git" },
-      os: ["darwin"],
-      cpu: ["arm64"],
-      files: ["bin", "LICENSE", "THIRD-PARTY-NOTICES.txt", "licenses"],
-      publishConfig: { access: "public" },
-    })
-  })
+      expect(platformManifest({ pkg: rootPackage, target: darwinArm64 })).toEqual({
+        name: "@markvella/efftui-darwin-arm64",
+        version: Version.make("0.2.0"),
+        description: "efftui binary for darwin-arm64. Install @markvella/efftui instead.",
+        license: "MIT",
+        repository: { type: "git", url: "git+https://github.com/mark-vella/efftui.git" },
+        os: ["darwin"],
+        cpu: ["arm64"],
+        files: ["bin", "LICENSE", "THIRD-PARTY-NOTICES.txt", "licenses"],
+        publishConfig: { access: "public" },
+      })
+    }),
+  )
 
-  test("the launcher package names every platform package at its own version", () => {
-    expect(JSON.stringify(launcherManifest(rootPackage), null, 2)).toBe(`{
+  it.effect("the launcher package names every platform package at its own version", () =>
+    Effect.gen(function* () {
+      const json = yield* manifestJson(launcherManifest(rootPackage))
+
+      expect(json).toBe(`{
   "name": "@markvella/efftui",
   "version": "0.2.0",
   "description": "A terminal UI for Effect Dev Tools",
@@ -100,6 +114,8 @@ describe("release manifests", () => {
   "publishConfig": {
     "access": "public"
   }
-}`)
-  })
+}
+`)
+    }),
+  )
 })

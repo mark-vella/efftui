@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
 import * as Record from "effect/Record"
@@ -218,7 +219,10 @@ const prose = (text: string) =>
  * General Public License ... either version 2 of the License, or (at your option) any later version". Empty when the
  * file names the licence without a version.
  */
-export const versionsIn = (text: string, family: CopyleftFamily): ReadonlyArray<string> => {
+export const versionsIn: {
+  (family: CopyleftFamily): (text: string) => ReadonlyArray<string>
+  (text: string, family: CopyleftFamily): ReadonlyArray<string>
+} = Function.dual(2, (text: string, family: CopyleftFamily): ReadonlyArray<string> => {
   const normalized = prose(text)
 
   const versions = Array.flatMap(Array.fromIterable(normalized.matchAll(copyleftFamilies[family].names)), (name) => {
@@ -238,14 +242,13 @@ export const versionsIn = (text: string, family: CopyleftFamily): ReadonlyArray<
   })
 
   return Array.sort(Array.dedupe(versions), Order.String)
-}
+})
 
 const offeredVersions = (expression: string, family: CopyleftFamily) =>
   Array.flatMap(licencesOf(expression), (id) =>
-    Option.toArray(
-      Option.map(Option.fromNullishOr(copyleftFamilies[family].ids.exec(id)), (match) =>
-        (match[1] ?? "").replace(/(-or-later|-only|\+)$/, ""),
-      ),
+    Option.fromNullishOr(copyleftFamilies[family].ids.exec(id)).pipe(
+      Option.map((match) => (match[1] ?? "").replace(/(-or-later|-only|\+)$/, "")),
+      Option.toArray,
     ),
   )
 
@@ -253,15 +256,22 @@ const offeredVersions = (expression: string, family: CopyleftFamily) =>
  * Whether an SPDX expression offers a text for `version` of `family`: the same version, or for an `-or-later` version
  * any later one. `2.0-or-later` of LGPL is covered by `LGPL-2.1`; `3.0-or-later` is not.
  */
-export const coversVersion = (expression: string, family: CopyleftFamily, version: string) => {
-  const later = version.endsWith("-or-later")
-  const stated = later ? version.slice(0, -"-or-later".length) : version
+export const coversVersion: {
+  (licence: { readonly family: CopyleftFamily; readonly version: string }): (expression: string) => boolean
+  (expression: string, licence: { readonly family: CopyleftFamily; readonly version: string }): boolean
+} = Function.dual(
+  2,
+  (expression: string, licence: { readonly family: CopyleftFamily; readonly version: string }): boolean => {
+    const { family, version } = licence
+    const later = version.endsWith("-or-later")
+    const stated = later ? version.slice(0, -"-or-later".length) : version
 
-  return Array.some(
-    offeredVersions(expression, family),
-    (offered) => offered === stated || (later && Number(offered) > Number(stated)),
-  )
-}
+    return Array.some(
+      offeredVersions(expression, family),
+      (offered) => offered === stated || (later && Number(offered) > Number(stated)),
+    )
+  },
+)
 
 export type Rule = {
   readonly trees: Array.NonEmptyReadonlyArray<string>
@@ -478,12 +488,12 @@ const matches = (patterns: ReadonlyArray<string>, path: string) =>
   Array.some(patterns, (pattern) => new Bun.Glob(pattern).match(path))
 
 /** The rules that classify `hit` in `tree`. */
-export const rulesFor = (tree: string, hit: CopyleftHit) =>
+export const rulesFor = (input: { readonly tree: string; readonly hit: CopyleftHit }) =>
   Array.filter(
     copyleftRules,
     (rule) =>
-      Array.contains(rule.trees, tree) &&
-      Array.contains(rule.families, hit.family) &&
-      matches(rule.paths, hit.path) &&
-      !matches(rule.except, hit.path),
+      Array.contains(rule.trees, input.tree) &&
+      Array.contains(rule.families, input.hit.family) &&
+      matches(rule.paths, input.hit.path) &&
+      !matches(rule.except, input.hit.path),
   )

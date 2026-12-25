@@ -38,7 +38,8 @@ export const ThirdParty = Schema.Struct({
 
 export type ThirdParty = typeof ThirdParty.Type
 
-export const ThirdPartyJson = Schema.fromJsonString(ThirdParty)
+/** `licenses/bun/third-party.json`, without its final newline. */
+export const ThirdPartyJson = Schema.fromJsonString(ThirdParty, { space: 2 })
 
 export const CopyleftFamily = Schema.Literals([
   "GPL",
@@ -98,7 +99,7 @@ export type Classification = typeof Classification.Type
 export const CopyleftHit = Schema.Struct({
   path: Schema.String,
   family: CopyleftFamily,
-  versions: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
+  versions: Schema.String.pipe(Schema.NonEmptyArray, Schema.optionalKey),
 })
 
 export type CopyleftHit = typeof CopyleftHit.Type
@@ -127,7 +128,8 @@ export const CopyleftScan = Schema.Struct({
 
 export type CopyleftScan = typeof CopyleftScan.Type
 
-export const CopyleftScanJson = Schema.fromJsonString(CopyleftScan)
+/** `licenses/bun/copyleft-scan.json`, without its final newline. */
+export const CopyleftScanJson = Schema.fromJsonString(CopyleftScan, { space: 2 })
 
 const Source = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("git"), repository: Schema.String, commit: Commit }),

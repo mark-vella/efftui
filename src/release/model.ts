@@ -40,38 +40,46 @@ const decodeTag = Schema.decodeUnknownOption(ReleaseTag)
 
 const decodeRootPackage = Schema.decodeEffect(Schema.fromJsonString(RootPackage))
 
-export const parseRootPackage = (text: string, file: string) =>
-  decodeRootPackage(text).pipe(Effect.mapError((error) => InvalidPackageJson.make({ file, issue: error.message })))
+/** The release fields of the package.json `text` read from, or about to be written to, `file`. */
+export const parseRootPackage = (input: { readonly text: string; readonly file: string }) =>
+  decodeRootPackage(input.text).pipe(
+    Effect.mapError((error) => InvalidPackageJson.make({ file: input.file, issue: error.message })),
+  )
 
 export const readRootPackage = Effect.fnUntraced(function* (file: string) {
   const fs = yield* FileSystem.FileSystem
   const text = yield* fs.readFileString(file)
 
-  return yield* parseRootPackage(text, file)
+  return yield* parseRootPackage({ text, file })
 })
 
 /**
  * The release of `pkg`. A pushed `tag` must name its version (`v` plus the version); without one the release is
  * `pkg`'s own version.
  */
-export const releaseOf = (
-  pkg: RootPackage,
-  tag: Option.Option<string>,
-): Effect.Effect<Release, TagMismatch | InvalidTag> => {
+export const releaseOf = Effect.fnUntraced(function* (input: {
+  readonly pkg: RootPackage
+  readonly tag: Option.Option<string>
+}) {
+  const { pkg, tag } = input
   const release: Release = { version: pkg.version, channel: pkg.version.includes("-") ? "prerelease" : "stable" }
 
-  return Option.match(tag, {
-    onNone: () => Effect.succeed(release),
-    onSome: (given) =>
-      Option.match(decodeTag(given), {
-        onNone: () => Effect.fail(InvalidTag.make({ tag: given })),
-        onSome: (parsed) =>
-          parsed === releaseTag(pkg.version)
-            ? Effect.succeed(release)
-            : Effect.fail(TagMismatch.make({ tag: given, version: pkg.version })),
-      }),
-  })
-}
+  if (Option.isNone(tag)) {
+    return release
+  }
+
+  const maybeReleaseTag = decodeTag(tag.value)
+
+  if (Option.isNone(maybeReleaseTag)) {
+    return yield* InvalidTag.make({ tag: tag.value })
+  }
+
+  if (maybeReleaseTag.value !== releaseTag(pkg.version)) {
+    return yield* TagMismatch.make({ tag: tag.value, version: pkg.version })
+  }
+
+  return release
+})
 
 export const distTag = (channel: Channel): "latest" | "next" =>
   Match.value(channel).pipe(

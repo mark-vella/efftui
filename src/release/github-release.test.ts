@@ -36,8 +36,10 @@ const archivedCheckout = Effect.gen(function* () {
 
   yield* fs.makeDirectory(layout.artifacts, { recursive: true })
 
-  yield* Effect.forEach(Array.zip(targets, ["a", "b", "c"]), ([target, contents]) =>
-    fs.writeFileString(layout.archive(target), contents),
+  yield* Effect.forEach(
+    Array.zip(targets, ["a", "b", "c"]),
+    ([target, contents]) => fs.writeFileString(layout.archive(target), contents),
+    { concurrency: 1 },
   )
 
   return layout
@@ -53,13 +55,17 @@ describe("release github", () => {
 
       const first = yield* githubIn(layout.root, "v9.9.9")
 
-      expect(yield* fs.readFileString(layout.checksums)).toBe(checksums)
+      const written = yield* fs.readFileString(layout.checksums)
+
+      expect(written).toBe(checksums)
       expect(first.release.tag).toBe("v9.9.9")
       expect(first.assets).toEqual(Array.map(assetNames, (name) => AssetOutcome.Uploaded({ name })))
 
-      const uploadsBefore = Array.filter(yield* fake.requests, (request) => request.url.startsWith("/uploads/")).length
+      const requestsBefore = yield* fake.requests
+      const uploadsBefore = Array.filter(requestsBefore, (request) => request.url.startsWith("/uploads/")).length
       const rerun = yield* githubIn(layout.root, "v9.9.9")
-      const uploadsAfter = Array.filter(yield* fake.requests, (request) => request.url.startsWith("/uploads/")).length
+      const requestsAfter = yield* fake.requests
+      const uploadsAfter = Array.filter(requestsAfter, (request) => request.url.startsWith("/uploads/")).length
       const release = yield* github.ensureRelease({ tag: "v9.9.9", prerelease: false })
 
       expect(rerun.assets).toEqual(Array.map(assetNames, (name) => AssetOutcome.AlreadyPresent({ name })))
@@ -78,8 +84,10 @@ describe("release github", () => {
 
       const error = yield* githubIn(layout.root, "v9.9.8").pipe(Effect.flip)
 
+      const requests = yield* fake.requests
+
       expect(error).toEqual(TagMismatch.make({ tag: "v9.9.8", version: "9.9.9" }))
-      expect(yield* fake.requests).toEqual([])
+      expect(requests).toEqual([])
     }),
   )
 
@@ -94,8 +102,10 @@ describe("release github", () => {
 
       const error = yield* githubIn(layout.root, "v9.9.9").pipe(Effect.flip)
 
+      const requests = yield* fake.requests
+
       expect(error).toEqual(StagedFileMissing.make({ names: ["efftui-darwin-arm64.tar.gz"] }))
-      expect(Option.isNone(Array.head(yield* fake.requests))).toBe(true)
+      expect(Option.isNone(Array.head(requests))).toBe(true)
     }),
   )
 })

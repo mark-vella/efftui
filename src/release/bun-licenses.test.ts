@@ -19,6 +19,7 @@ import { testEffect } from "@efftui/testing/effect-test.ts"
 import packageJson from "#package.json" with { type: "json" }
 
 import { familiesOfLicence } from "./bun-third-party/copyleft.ts"
+import { TargetId } from "./bun-third-party/schema.ts"
 import type { CopyleftFamily } from "./bun-third-party/schema.ts"
 import { Sha256 } from "./github/schema.ts"
 import { targets } from "./targets.ts"
@@ -35,12 +36,14 @@ const Source = Schema.Union([
 
 const BuildSource = Schema.Struct({ name: Schema.String, source: Source, pinnedBy: Schema.String })
 
+const TargetIds = Schema.Array(TargetId)
+
 const Component = Schema.Struct({
   name: Schema.String,
   description: Schema.String,
   notice: Schema.optionalKey(Schema.String),
   licenses: Schema.Array(Schema.String),
-  targets: Schema.optionalKey(Schema.Array(Schema.Literals(Array.map(targets, (target) => target.id)))),
+  targets: TargetIds.pipe(Schema.optionalKey),
   source: Source,
   pinnedBy: Schema.String,
   patches: Schema.Array(Schema.String),
@@ -195,11 +198,14 @@ describe("Bun runtime license materials", () => {
 
       expect(Array.sort(shipped, Order.String)).toEqual(Array.sort(recorded, Order.String))
 
-      const digests = yield* Effect.forEach(sources.texts, (text) =>
-        fs.readFile(path.join(root, text.path)).pipe(
-          Effect.flatMap((bytes) => crypto.digest(Digest.sha256, bytes)),
-          Effect.map((digest) => ({ path: text.path, sha256: Hex.encode(digest) })),
-        ),
+      const digests = yield* Effect.forEach(
+        sources.texts,
+        (text) =>
+          fs.readFile(path.join(root, text.path)).pipe(
+            Effect.flatMap((bytes) => crypto.digest(Digest.sha256, bytes)),
+            Effect.map((digest) => ({ path: text.path, sha256: Hex.encode(digest) })),
+          ),
+        { concurrency: 1 },
       )
 
       expect(digests).toEqual(Array.map(sources.texts, (text) => ({ path: text.path, sha256: text.sha256 })))
@@ -313,7 +319,7 @@ describe("Bun runtime license materials", () => {
 
       const verifiedZips = Array.map(
         Array.fromIterable(dockerfile.matchAll(/asset=(\S+) sum=([0-9a-f]{64})/g)),
-        (match) => `${match[1]} ${match[2]}`,
+        (match) => Array.join(Array.drop(match, 1), " "),
       )
 
       const releasedZips = Array.map(
@@ -349,7 +355,8 @@ describe("Bun runtime license materials", () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const { root, sources } = yield* bunLicenses
-      const table = licenceTable(yield* fs.readFileString(path.join(root, "README.md")))
+      const readme = yield* fs.readFileString(path.join(root, "README.md"))
+      const table = licenceTable(readme)
 
       const missing = Array.flatMap(sources.components, (component) => {
         const families = familiesOfLicence(Array.join(component.licenses, " AND "))

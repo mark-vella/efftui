@@ -48,7 +48,7 @@ const AssetResponse = Schema.Struct({
   id: AssetId,
   name: Schema.String,
   state: Schema.String,
-  digest: Schema.optional(Schema.NullOr(Schema.String)),
+  digest: Schema.String.pipe(Schema.NullOr, Schema.optional),
 })
 
 const ReleaseResponse = Schema.Struct({
@@ -106,8 +106,7 @@ const releaseOf = (response: typeof ReleaseResponse.Type): GitHubRelease => ({
 
 const decodeRelease = (operation: Operation) => (response: HttpClientResponse.HttpClientResponse) =>
   HttpClientResponse.schemaBodyJson(ReleaseResponse)(response).pipe(
-    Effect.map(releaseOf),
-    Effect.mapError((cause) => RequestFailed.make({ operation, cause })),
+    Effect.mapBoth({ onSuccess: releaseOf, onFailure: (cause) => RequestFailed.make({ operation, cause }) }),
   )
 
 const compare = (remote: RemoteAsset, local: LocalAsset): Effect.Effect<AssetOutcome, AssetConflict> =>
@@ -155,7 +154,7 @@ export class GitHub extends Context.Service<
       asset: LocalAsset,
     ) => Effect.Effect<AssetOutcome, RequestFailed | AssetConflict | Config.ConfigError>
   }
->()("efftui/release/github/GitHub") {}
+>()("@markvella/efftui/release/github/GitHub") {}
 
 /** Requires HttpClient and FileSystem; reads its configuration on first use, not while the layer is built. */
 export const gitHubWithoutDependenciesLayer = Layer.effect(
@@ -165,9 +164,9 @@ export const gitHubWithoutDependenciesLayer = Layer.effect(
     const http = yield* HttpClient.HttpClient
     const configProvider = yield* ConfigProvider.ConfigProvider
 
-    const connection = yield* Effect.cached(
-      Effect.map(Settings.parse(configProvider), ({ token, repository, apiUrl }) => ({
-        releasesUrl: `${String.replace(/\/+$/, "")(apiUrl.href)}/repos/${repository}/releases`,
+    const connection = yield* Settings.parse(configProvider).pipe(
+      Effect.map(({ token, repository, apiUrl }) => ({
+        releasesUrl: `${Function.pipe(apiUrl.href, String.replace(/\/+$/, ""))}/repos/${repository}/releases`,
         client: http.pipe(
           HttpClient.mapRequest(
             Function.flow(
@@ -179,6 +178,7 @@ export const gitHubWithoutDependenciesLayer = Layer.effect(
           HttpClient.retryTransient({ schedule: Schedule.exponential("200 millis"), times: 3 }),
         ),
       })),
+      Effect.cached,
     )
 
     const execute = Effect.fnUntraced(function* (operation: Operation, request: HttpClientRequest.HttpClientRequest) {

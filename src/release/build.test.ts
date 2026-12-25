@@ -35,8 +35,11 @@ describe("release build", () => {
 
       const error = yield* buildIn(layout.root, Option.some("v0.0.1")).pipe(Effect.flip)
 
+      const entries = yield* fs.readDirectory(layout.root, { recursive: true })
+      const binary = yield* fs.readFileString(layout.binary(host))
+
       expect(error).toEqual(TagMismatch.make({ tag: "v0.0.1", version: "9.9.9" }))
-      expect((yield* fs.readDirectory(layout.root, { recursive: true })).toSorted()).toEqual([
+      expect(entries.toSorted()).toEqual([
         "LICENSE",
         "README.md",
         "dist",
@@ -60,7 +63,7 @@ describe("release build", () => {
         path.join("src", "release", "launcher"),
         path.join("src", "release", "launcher", "efftui.ts"),
       ])
-      expect(yield* fs.readFileString(layout.binary(host))).toBe("the previous build")
+      expect(binary).toBe("the previous build")
     }),
   )
 })

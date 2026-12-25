@@ -21,10 +21,13 @@ const planted = Effect.fnUntraced(function* (files: Record.ReadonlyRecord<string
   const path = yield* Path.Path
   const directory = yield* fs.makeTempDirectoryScoped()
 
-  yield* Effect.forEach(Record.toEntries(files), ([file, text]) =>
-    fs
-      .makeDirectory(path.dirname(path.join(directory, file)), { recursive: true })
-      .pipe(Effect.andThen(fs.writeFileString(path.join(directory, file), text))),
+  yield* Effect.forEach(
+    Record.toEntries(files),
+    ([file, text]) =>
+      fs
+        .makeDirectory(path.dirname(path.join(directory, file)), { recursive: true })
+        .pipe(Effect.andThen(fs.writeFileString(path.join(directory, file), text))),
+    { concurrency: 1 },
   )
 
   const scanned = yield* scanTree("planted", "planted", directory, "files")
@@ -166,7 +169,9 @@ describe("Bun runtime licence identifiers", () => {
 
       expect(hits).toEqual([{ path: "dnsinfo.h", family: "APSL", versions: ["2.0"] }])
 
-      expect(yield* census).toEqual([
+      const identifiers = yield* census
+
+      expect(identifiers).toEqual([
         { id: "APSL-2.0", kind: "copyleft", family: "APSL" },
         { id: "Apache-2.0", kind: "permissive" },
         { id: "BSD-2-Clause", kind: "permissive" },
@@ -190,7 +195,9 @@ describe("Bun runtime licence identifiers", () => {
 
       expect(hits).toEqual([{ path: "gpl.c", family: "GPL", versions: ["2.0"] }])
 
-      expect(yield* Effect.flip(census)).toEqual(
+      const error = yield* Effect.flip(census)
+
+      expect(error).toEqual(
         UnknownLicence.make({
           identifiers: [
             "planted:.reuse/dep5 LicenseRef-Proprietary",
@@ -220,7 +227,9 @@ describe("Bun runtime licence identifiers", () => {
         { path: "semicolon.c", family: "GPL", versions: ["3.0"] },
       ])
 
-      expect(yield* Effect.flip(census)).toEqual(
+      const error = yield* Effect.flip(census)
+
+      expect(error).toEqual(
         UnknownLicence.make({
           identifiers: [
             'planted:ampersand.c "MIT & GPL-2.0"',
@@ -236,14 +245,14 @@ describe("Bun runtime licence identifiers", () => {
 
   it.effect("stop on package metadata whose licence names no identifier", () =>
     Effect.gen(function* () {
-      expect(
-        yield* Effect.flip(
-          licenceCensus([
-            { where: "third-party.json crate example 1.0.0", expression: "" },
-            { where: "sources.json example", expression: "MIT" },
-          ]),
-        ),
-      ).toEqual(UnknownLicence.make({ identifiers: ['third-party.json crate example 1.0.0 ""'] }))
+      const error = yield* Effect.flip(
+        licenceCensus([
+          { where: "third-party.json crate example 1.0.0", expression: "" },
+          { where: "sources.json example", expression: "MIT" },
+        ]),
+      )
+
+      expect(error).toEqual(UnknownLicence.make({ identifiers: ['third-party.json crate example 1.0.0 ""'] }))
     }),
   )
 

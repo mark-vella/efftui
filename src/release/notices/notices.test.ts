@@ -5,6 +5,7 @@ import * as FileSystem from "effect/FileSystem"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Record from "effect/Record"
+import * as Schema from "effect/Schema"
 import * as String from "effect/String"
 
 import { compileCommand } from "@efftui/release/compile.ts"
@@ -42,6 +43,8 @@ const fixtureFiles = {
   "src/index.ts": 'import "alpha"\n',
   "src/adapted.ts": "/* Copyright (c) 2022 Upstream Authors */\nexport const adapted = 1\n",
 }
+
+const encodeMetafile = Schema.encodeEffect(Schema.fromJsonString(Schema.JsonObject))
 
 const metafile = {
   inputs: {
@@ -133,12 +136,12 @@ const noticesIn = Effect.fnUntraced(function* (
       fs
         .makeDirectory(path.dirname(path.join(root, file)), { recursive: true })
         .pipe(Effect.andThen(fs.writeFileString(path.join(root, file), text))),
-    { discard: true },
+    { concurrency: 1, discard: true },
   )
-  yield* fs.writeFileString(
-    path.join(root, "metafile.json"),
-    JSON.stringify({ ...metafile, inputs: { ...metafile.inputs, ...extraInputs } }),
-  )
+
+  const metafileText = yield* encodeMetafile({ ...metafile, inputs: { ...metafile.inputs, ...extraInputs } })
+
+  yield* fs.writeFileString(path.join(root, "metafile.json"), metafileText)
 
   return yield* notices({
     root,
@@ -153,7 +156,9 @@ const noticesIn = Effect.fnUntraced(function* (
 describe("third-party notices", () => {
   it.live("lists each shipped package and its nested components with their license texts, and nothing else", () =>
     Effect.gen(function* () {
-      expect(yield* noticesIn(fixtureInventory)).toBe(`THIRD-PARTY NOTICES for efftui (linux-x64)
+      const text = yield* noticesIn(fixtureInventory)
+
+      expect(text).toBe(`THIRD-PARTY NOTICES for efftui (linux-x64)
 
 The efftui binary for linux-x64 embeds the third-party software listed below. Each entry gives
 its version, license, source and copyright notices, followed by the full license text it is
@@ -265,9 +270,9 @@ upstream license
       ]
 
       for (const { packages, adapted, problems } of cases) {
-        expect(yield* Effect.flip(noticesIn(packages, adapted))).toEqual(
-          NoticeInventoryMismatch.make({ target: "linux-x64", problems }),
-        )
+        const error = yield* Effect.flip(noticesIn(packages, adapted))
+
+        expect(error).toEqual(NoticeInventoryMismatch.make({ target: "linux-x64", problems }))
       }
     }),
   )
@@ -291,11 +296,11 @@ Update src/release/notices/inventory.ts and its texts; docs/third-party-notices.
       }).pipe(
         Effect.as("rendered"),
         Effect.catchReason("PlatformError", "NotFound", (reason) =>
-          Effect.succeed(`NotFound ${reason.pathOrDescriptor}`),
+          Effect.succeed({ missing: reason.pathOrDescriptor }),
         ),
       )
 
-      expect(outcome).toMatch(/^NotFound \S*\/node_modules\/ghost\/package\.json$/)
+      expect(outcome).toEqual({ missing: expect.stringMatching(/^\S*\/node_modules\/ghost\/package\.json$/) })
     }),
   )
 

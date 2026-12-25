@@ -1,5 +1,6 @@
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
+import * as Formatter from "effect/Formatter"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
 import * as Record from "effect/Record"
@@ -50,13 +51,11 @@ const listed = (allowlist: Record.ReadonlyRecord<string, string>, id: string) =>
 export const classifyLicence = (token: LicenceToken) =>
   token.exception
     ? Option.map(listed(licenceExceptions, token.id), (id): LicenceIdentifier => ({ id, kind: "exception" }))
-    : Option.orElse(
-        Option.map(familyOfLicence(token.id), (family): LicenceIdentifier => ({
-          id: token.id,
-          kind: "copyleft",
-          family,
-        })),
-        () => Option.map(listed(permissiveLicences, token.id), (id): LicenceIdentifier => ({ id, kind: "permissive" })),
+    : familyOfLicence(token.id).pipe(
+        Option.map((family): LicenceIdentifier => ({ id: token.id, kind: "copyleft", family })),
+        Option.orElse(() =>
+          Option.map(listed(permissiveLicences, token.id), (id): LicenceIdentifier => ({ id, kind: "permissive" })),
+        ),
       )
 
 const identifierOrder = Order.combine(
@@ -68,7 +67,9 @@ const identifierOrder = Order.combine(
  * Every identifier in the SPDX expressions the scan met, classified. Fails with each place that names an identifier
  * no list or family knows, and with each place whose statement is not wholly an SPDX expression.
  */
-export const licenceCensus = (met: ReadonlyArray<{ readonly where: string; readonly expression: string }>) => {
+export const licenceCensus = Effect.fnUntraced(function* (
+  met: ReadonlyArray<{ readonly where: string; readonly expression: string }>,
+) {
   const read = Array.map(met, ({ where, expression }) => ({ where, expression, tokens: licenceIds(expression) }))
 
   const classified = Array.flatMap(read, ({ where, tokens }) =>
@@ -79,7 +80,7 @@ export const licenceCensus = (met: ReadonlyArray<{ readonly where: string; reado
   )
 
   const unread = Array.filterMap(read, ({ where, expression, tokens }) =>
-    Option.isNone(tokens) ? Result.succeed(`${where} ${JSON.stringify(expression)}`) : Result.failVoid,
+    Option.isNone(tokens) ? Result.succeed(`${where} ${Formatter.formatJson(expression)}`) : Result.failVoid,
   )
 
   const unknown = [
@@ -97,7 +98,9 @@ export const licenceCensus = (met: ReadonlyArray<{ readonly where: string; reado
     (a: LicenceIdentifier, b: LicenceIdentifier) => a.id === b.id && a.kind === b.kind,
   )
 
-  return Array.isReadonlyArrayNonEmpty(unknown)
-    ? Effect.fail(UnknownLicence.make({ identifiers: Array.sort(Array.dedupe(unknown), Order.String) }))
-    : Effect.succeed(identifiers)
-}
+  if (Array.isReadonlyArrayNonEmpty(unknown)) {
+    return yield* UnknownLicence.make({ identifiers: Array.sort(Array.dedupe(unknown), Order.String) })
+  }
+
+  return identifiers
+})

@@ -1,6 +1,7 @@
 import { describe, expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
+import * as Equal from "effect/Equal"
 import * as FileSystem from "effect/FileSystem"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
@@ -104,12 +105,12 @@ describe("Bun runtime copyleft scan", () => {
     Effect.gen(function* () {
       const { hits } = yield* licenses
 
-      const unclassified = Array.filter(hits, (hit) => rulesFor(hit.tree, hit).length !== 1)
+      const unclassified = Array.filter(hits, (hit) => rulesFor({ tree: hit.tree, hit }).length !== 1)
 
       const stale = Array.filter(hits, (hit) =>
         Option.exists(
-          Array.head(rulesFor(hit.tree, hit)),
-          (rule) => JSON.stringify(rule.classification) !== JSON.stringify(hit.classification),
+          Array.head(rulesFor({ tree: hit.tree, hit })),
+          (rule) => !Equal.equals(rule.classification, hit.classification),
         ),
       )
 
@@ -147,7 +148,10 @@ describe("Bun runtime copyleft scan", () => {
               }
 
               return Array.map(
-                Array.filter(hit.versions ?? [], (version) => !coversVersion(licences, hit.family, version)),
+                Array.filter(
+                  hit.versions ?? [],
+                  (version) => !coversVersion(licences, { family: hit.family, version }),
+                ),
                 (version) => `${hit.tree}:${hit.path} is ${hit.family} ${version} but ${name} is ${licences}`,
               )
             },
@@ -165,7 +169,7 @@ describe("Bun runtime copyleft scan", () => {
 
       const unused = Array.filter(
         copyleftRules,
-        (rule) => !Array.some(hits, (hit) => Array.contains(rulesFor(hit.tree, hit), rule)),
+        (rule) => !Array.some(hits, (hit) => Array.contains(rulesFor({ tree: hit.tree, hit }), rule)),
       )
 
       expect(Array.map(unused, (rule) => `${Array.join(rule.trees, ",")}:${Array.join(rule.paths, ",")}`)).toEqual([])
@@ -185,9 +189,10 @@ describe("Bun runtime copyleft scan", () => {
       const stale = Array.filter(
         scan.identifiers,
         (identifier) =>
-          JSON.stringify(
-            Option.getOrNull(classifyLicence({ id: identifier.id, exception: identifier.kind === "exception" })),
-          ) !== JSON.stringify(identifier),
+          !Option.exists(
+            classifyLicence({ id: identifier.id, exception: identifier.kind === "exception" }),
+            Equal.equals(identifier),
+          ),
       )
 
       expect({
@@ -367,19 +372,19 @@ describe("Bun runtime copyleft scan", () => {
   it.effect("cover a stated licence version by the same version, or an or-later one by any later version", () =>
     Effect.sync(() => {
       expect([
-        coversVersion("LGPL-2.1", "LGPL", "2.0-or-later"),
-        coversVersion("LGPL-2.1", "LGPL", "3.0-or-later"),
-        coversVersion("LGPL-2.1", "LGPL", "2.0"),
-        coversVersion("MIT AND LGPL-2.0 AND LGPL-2.1", "LGPL", "2.1"),
-        coversVersion("LGPL-3.0-or-later OR GPL-2.0-or-later", "LGPL", "3.0-or-later"),
-        coversVersion("LGPL-3.0-or-later OR GPL-2.0-or-later", "GPL", "2.0-or-later"),
-        coversVersion("GPL-2.0-or-later WITH GCC-exception-2.0", "GPL", "2.0-or-later"),
-        coversVersion("MPL-2.0", "MPL", "1.1"),
-        coversVersion("APSL-2.0", "APSL", "2.0"),
-        coversVersion("LGPL-2.1/MIT", "LGPL", "2.1"),
-        coversVersion("mit or lgpl-2.1", "LGPL", "2.1"),
-        coversVersion("(LGPL-2.1 OR MIT) AND BSD-3-Clause", "LGPL", "2.1"),
-        coversVersion("MIT, LGPL-2.1", "LGPL", "2.1"),
+        coversVersion("LGPL-2.1", { family: "LGPL", version: "2.0-or-later" }),
+        coversVersion("LGPL-2.1", { family: "LGPL", version: "3.0-or-later" }),
+        coversVersion("LGPL-2.1", { family: "LGPL", version: "2.0" }),
+        coversVersion("MIT AND LGPL-2.0 AND LGPL-2.1", { family: "LGPL", version: "2.1" }),
+        coversVersion("LGPL-3.0-or-later OR GPL-2.0-or-later", { family: "LGPL", version: "3.0-or-later" }),
+        coversVersion("LGPL-3.0-or-later OR GPL-2.0-or-later", { family: "GPL", version: "2.0-or-later" }),
+        coversVersion("GPL-2.0-or-later WITH GCC-exception-2.0", { family: "GPL", version: "2.0-or-later" }),
+        coversVersion("MPL-2.0", { family: "MPL", version: "1.1" }),
+        coversVersion("APSL-2.0", { family: "APSL", version: "2.0" }),
+        coversVersion("LGPL-2.1/MIT", { family: "LGPL", version: "2.1" }),
+        coversVersion("mit or lgpl-2.1", { family: "LGPL", version: "2.1" }),
+        coversVersion("(LGPL-2.1 OR MIT) AND BSD-3-Clause", { family: "LGPL", version: "2.1" }),
+        coversVersion("MIT, LGPL-2.1", { family: "LGPL", version: "2.1" }),
       ]).toEqual([true, false, false, true, true, true, true, false, true, true, true, true, false])
     }),
   )

@@ -1,5 +1,6 @@
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Stream from "effect/Stream"
 import * as String from "effect/String"
 import type * as ChildProcess from "effect/process/ChildProcess"
@@ -28,18 +29,26 @@ export const output = Effect.fnUntraced(function* (command: ChildProcess.Command
 }, Effect.scoped)
 
 /** Runs `command` to completion and returns its stdout, failing as `label` unless it exits 0. */
-export const run = (command: ChildProcess.Command, label: string) =>
+export const run: {
+  (
+    label: string,
+  ): (command: ChildProcess.Command) => Effect.Effect<string, CommandFailed, ChildProcessSpawner.ChildProcessSpawner>
+  (
+    command: ChildProcess.Command,
+    label: string,
+  ): Effect.Effect<string, CommandFailed, ChildProcessSpawner.ChildProcessSpawner>
+} = Function.dual(2, (command: ChildProcess.Command, label: string) =>
   output(command).pipe(
     Effect.mapError((cause) => CommandFailed.make({ command: label, detail: cause.message, cause })),
-    Effect.flatMap((result) =>
-      result.exitCode === 0
-        ? Effect.succeed(result.stdout)
-        : Effect.fail(
-            CommandFailed.make({
-              command: label,
-              detail: `exited with ${result.exitCode}\n${tail(`${result.stdout}\n${result.stderr}`)}`,
-            }),
-          ),
+    Effect.filterOrFail(
+      (result) => result.exitCode === 0,
+      (result) =>
+        CommandFailed.make({
+          command: label,
+          detail: `exited with ${result.exitCode}\n${tail(`${result.stdout}\n${result.stderr}`)}`,
+        }),
     ),
+    Effect.map((result) => result.stdout),
     Effect.withSpan(`Release.run ${label}`),
-  )
+  ),
+)

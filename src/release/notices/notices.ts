@@ -286,6 +286,7 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
     const scanned = yield* Effect.forEach(
       Array.filter(pkg.files, (file) => bundledModule.test(file)),
       (file) => scan(pkg, entry, file),
+      { concurrency: 1 },
     )
 
     const problems: ReadonlyArray<NoticeProblem> = [
@@ -330,7 +331,7 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
       }),
     })
 
-  const checked = yield* Effect.forEach(shipped, check)
+  const checked = yield* Effect.forEach(shipped, check, { concurrency: 1 })
   const listings = Array.flatMap(checked, (result) => result.listings)
 
   const groups = Record.values(
@@ -340,35 +341,39 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
     ),
   )
 
-  const rendered = yield* Effect.forEach(groups, (group) => {
-    const shippedItself = Array.findFirst(group, (listing) => Option.isNone(listing.embeddedIn))
-    const first = Option.getOrElse(shippedItself, () => group[0])
+  const rendered = yield* Effect.forEach(
+    groups,
+    (group) => {
+      const shippedItself = Array.findFirst(group, (listing) => Option.isNone(listing.embeddedIn))
+      const first = Option.getOrElse(shippedItself, () => group[0])
 
-    return Effect.map(
-      Effect.forEach(first.notice.texts, (text) => textOf(first.owner, text)),
-      (texts) => {
-        const embeddedIn = Array.sort(
-          Array.dedupe(Array.getSomes(Array.map(group, (listing) => listing.embeddedIn))),
-          Order.String,
-        )
+      return Effect.map(
+        Effect.forEach(first.notice.texts, (text) => textOf(first.owner, text), { concurrency: 1 }),
+        (texts) => {
+          const embeddedIn = Array.sort(
+            Array.dedupe(Array.getSomes(Array.map(group, (listing) => listing.embeddedIn))),
+            Order.String,
+          )
 
-        const files = Array.flatMap(group, (listing) =>
-          Array.map(listing.notice.assets, (asset) => `${listing.owner.name}/${asset}`),
-        )
+          const files = Array.flatMap(group, (listing) =>
+            Array.map(listing.notice.assets, (asset) => `${listing.owner.name}/${asset}`),
+          )
 
-        const entry: Rendered = {
-          ...first.notice,
-          texts: Array.getSuccesses(texts),
-          placement: [
-            ...(Array.isReadonlyArrayNonEmpty(embeddedIn) ? [`Embedded in: ${Array.join(embeddedIn, ", ")}`] : []),
-            ...(Array.isReadonlyArrayNonEmpty(files) ? [`Files: ${Array.join(files, ", ")}`] : []),
-          ],
-        }
+          const entry: Rendered = {
+            ...first.notice,
+            texts: Array.getSuccesses(texts),
+            placement: [
+              ...(Array.isReadonlyArrayNonEmpty(embeddedIn) ? [`Embedded in: ${Array.join(embeddedIn, ", ")}`] : []),
+              ...(Array.isReadonlyArrayNonEmpty(files) ? [`Files: ${Array.join(files, ", ")}`] : []),
+            ],
+          }
 
-        return { entry, missing: Array.getFailures(texts) }
-      },
-    )
-  })
+          return { entry, missing: Array.getFailures(texts) }
+        },
+      )
+    },
+    { concurrency: 1 },
+  )
 
   const own = Array.filter(Record.keys(inputs), (file) => !file.includes(nodeModules))
   const claimedOwn = Array.flatMap(input.adaptations, (adaptation) => adaptation.files)
@@ -378,22 +383,27 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
     (file) => Effect.map(fs.readFileString(path.join(input.root, file)), (source) => noticeMarker.test(source)),
   )
 
-  const adapted = yield* Effect.forEach(input.adaptations, (adaptation) =>
-    Effect.map(
-      Effect.forEach(adaptation.texts, (file) =>
-        textAt({ name: adaptation.name, file, location: path.join(input.texts, file) }),
-      ),
-      (texts) => {
-        const entry: Rendered = {
-          ...adaptation,
-          version: Option.some(adaptation.version),
-          texts: Array.getSuccesses(texts),
-          placement: [`Adapted in efftui: ${Array.join(adaptation.files, ", ")}`],
-        }
+  const adapted = yield* Effect.forEach(
+    input.adaptations,
+    (adaptation) =>
+      Effect.map(
+        Effect.forEach(
+          adaptation.texts,
+          (file) => textAt({ name: adaptation.name, file, location: path.join(input.texts, file) }),
+          { concurrency: 1 },
+        ),
+        (texts) => {
+          const entry: Rendered = {
+            ...adaptation,
+            version: Option.some(adaptation.version),
+            texts: Array.getSuccesses(texts),
+            placement: [`Adapted in efftui: ${Array.join(adaptation.files, ", ")}`],
+          }
 
-        return { entry, missing: Array.getFailures(texts) }
-      },
-    ),
+          return { entry, missing: Array.getFailures(texts) }
+        },
+      ),
+    { concurrency: 1 },
   )
 
   const problems: ReadonlyArray<NoticeProblem> = [

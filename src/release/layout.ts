@@ -29,8 +29,7 @@ export type Layout = {
 }
 
 /** The file `npm pack` writes for `name` at `version`. */
-export const tarballName = (name: string, version: Version) =>
-  `${name.replace(/^@/, "").replace("/", "-")}-${version}.tgz`
+const tarballName = (name: string, version: Version) => `${name.replace(/^@/, "").replace("/", "-")}-${version}.tgz`
 
 export const archiveName = (target: Target) => `efftui-${target.id}.tar.gz`
 

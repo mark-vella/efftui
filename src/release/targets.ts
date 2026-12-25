@@ -16,7 +16,7 @@ export const targets = [
 export type Target = (typeof targets)[number]
 
 /** The target built for `platform` and `arch` (Node's `process.platform` and `process.arch`), if efftui ships one. */
-export const hostTarget = (platform: string, arch: string): Option.Option<Target> =>
-  Array.findFirst(targets, (target) => target.os === platform && target.cpu === arch)
+export const hostTarget = (host: { readonly platform: string; readonly arch: string }): Option.Option<Target> =>
+  Array.findFirst(targets, (target) => target.os === host.platform && target.cpu === host.arch)
 
 export const platformPackageName = (target: Target) => `@markvella/efftui-${target.id}` as const

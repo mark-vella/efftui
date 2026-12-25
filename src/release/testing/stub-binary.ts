@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
+import * as Schema from "effect/Schema"
 
 import { layoutOf } from "@efftui/release/layout.ts"
 import type { Layout } from "@efftui/release/layout.ts"
@@ -27,7 +28,7 @@ const tui = (behaviour: Behaviour, log: string) =>
  * `Server listening on port <server.port>` from its config file, reads one key in raw mode, records it, and exits
  * saying where the session still collects.
  */
-export const stubBinary = (version: string, behaviour: Behaviour, log: string) => `#!/bin/sh
+const stubBinary = (version: string, behaviour: Behaviour, log: string) => `#!/bin/sh
 printf '[%s]\\n' "$*" >> '${log}'
 case "$1" in
   --version) echo "efftui v${version}" ;;
@@ -50,6 +51,8 @@ esac
 export const invocationLog = (layout: Layout) => `${layout.root}/stub/invocations.log`
 
 const repositoryRoot = (path: Path.Path) => path.resolve(import.meta.dirname, "..", "..", "..")
+
+const encodePackageJson = Schema.encodeEffect(Schema.fromJsonString(Schema.JsonObject, { space: 2 }))
 
 const stubNotices = "THIRD-PARTY NOTICES for the stub\n"
 
@@ -81,8 +84,10 @@ export const stubCheckout = Effect.fnUntraced(function* (version: string) {
     bugs: { url: "https://github.com/mark-vella/efftui/issues" },
   }
 
+  const packageJson = yield* encodePackageJson(pkg)
+
   yield* fs.makeDirectory(path.dirname(layout.launcherSource), { recursive: true })
-  yield* fs.writeFileString(layout.packageJson, `${JSON.stringify(pkg, null, 2)}\n`)
+  yield* fs.writeFileString(layout.packageJson, `${packageJson}\n`)
   yield* fs.copyFile(source.license, layout.license)
   yield* fs.copyFile(source.readme, layout.readme)
   yield* fs.copy(source.skills, layout.skills)
@@ -94,7 +99,7 @@ export const stubCheckout = Effect.fnUntraced(function* (version: string) {
       fs
         .makeDirectory(path.dirname(path.join(root, "licenses", file)), { recursive: true })
         .pipe(Effect.andThen(fs.writeFileString(path.join(root, "licenses", file), text))),
-    { discard: true },
+    { concurrency: 1, discard: true },
   )
 
   return layout

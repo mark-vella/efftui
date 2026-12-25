@@ -16,12 +16,12 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as String from "effect/String"
 import * as Digest from "effect/crypto/Digest"
-import * as Hex from "effect/encoding/Hex"
 import * as HttpClient from "effect/http/HttpClient"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { compileCommand } from "./compile.ts"
+import { sha256 } from "./digest.ts"
 import {
   CheckFailed,
   CommandFailed,
@@ -50,7 +50,6 @@ import type { CommandFailed as GitCommandFailed } from "./git/error.ts"
 import { GitHub } from "./github/GitHub.ts"
 import type { AssetOutcome, GitHubRelease } from "./github/GitHub.ts"
 import type { AssetConflict, RequestFailed } from "./github/error.ts"
-import { Sha256 } from "./github/schema.ts"
 import { archiveName, layoutOf } from "./layout.ts"
 import { distTag, parseRootPackage, readRootPackage, releaseOf, releaseTag } from "./model.ts"
 import type { Version } from "./model.ts"
@@ -89,9 +88,15 @@ const EmbeddedManifest = Schema.fromJsonString(Schema.Struct({ name: Schema.Stri
 
 const decodeEmbeddedManifest = Schema.decodeEffect(EmbeddedManifest)
 
+const SmokeConfig = Schema.fromJsonString(Schema.Struct({ server: Schema.Struct({ port: Schema.Int }) }))
+
+const encodeSmokeConfig = Schema.encodeEffect(SmokeConfig)
+
 const nodeOnPath = Effect.gen(function* () {
   const printed = yield* run(
-    ChildProcess.make("node", ["-p", "JSON.stringify({ execPath: process.execPath, bun: process.versions.bun })"]),
+    ChildProcess.make("node", ["-p", "JSON.stringify({ execPath: process.execPath, bun: process.versions.bun })"], {
+      forceKillAfter: "5 seconds",
+    }),
     "node",
   )
 
@@ -120,13 +125,6 @@ const portCandidate = Random.nextIntBetween(20_000, 32_000)
 
 const report = (result: Output) => `exited with ${result.exitCode}\n${tail(`${result.stdout}\n${result.stderr}`)}`
 
-const sha256 = Effect.fnUntraced(function* (bytes: Uint8Array) {
-  const crypto = yield* Digest.Digest
-  const digest = yield* crypto.digest(Digest.sha256, bytes)
-
-  return Sha256.make(Hex.encode(digest))
-})
-
 const capabilities = [
   ChildProcessSpawner.ChildProcessSpawner,
   FileSystem.FileSystem,
@@ -152,7 +150,7 @@ const make = Effect.fnUntraced(function* (root: string) {
   const git = yield* Git
   const github = yield* GitHub
 
-  const services = Context.pick(...capabilities)(yield* Effect.context<Capabilities>())
+  const services = yield* Effect.context<Capabilities>().pipe(Effect.map(Context.pick(...capabilities)))
 
   const layout = yield* layoutOf(root)
 
@@ -192,7 +190,7 @@ const make = Effect.fnUntraced(function* (root: string) {
       const text = yield* fs.readFileString(layout.packageJson)
       const next = text.replace(topLevelVersion, `$1"${input.version}"`)
 
-      const written = yield* parseRootPackage(next, layout.packageJson)
+      const written = yield* parseRootPackage({ text: next, file: layout.packageJson })
 
       if (written.version !== input.version) {
         return yield* InvalidPackageJson.make({
@@ -243,7 +241,7 @@ const make = Effect.fnUntraced(function* (root: string) {
   const build = Effect.fn("Release.build")(function* (input: { readonly tag: Option.Option<string> }) {
     const pkg = yield* readRootPackage(layout.packageJson)
 
-    yield* releaseOf(pkg, input.tag)
+    yield* releaseOf({ pkg, tag: input.tag })
 
     const target = yield* currentHost
     const binary = layout.binary(target)
@@ -284,7 +282,7 @@ const make = Effect.fnUntraced(function* (root: string) {
     function* (input: { readonly tag: Option.Option<string> }) {
       const pkg = yield* readRootPackage(layout.packageJson)
 
-      yield* releaseOf(pkg, input.tag)
+      yield* releaseOf({ pkg, tag: input.tag })
 
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const home = yield* fs.makeTempDirectoryScoped({ prefix: "efftui-check-" })
@@ -301,6 +299,7 @@ const make = Effect.fnUntraced(function* (root: string) {
                 stdin: "ignore",
                 stdout: "inherit",
                 stderr: "inherit",
+                forceKillAfter: "10 seconds",
               }),
             )
             .pipe(
@@ -315,7 +314,7 @@ const make = Effect.fnUntraced(function* (root: string) {
               Effect.scoped,
               Effect.withSpan(`Release.check ${script}`),
             ),
-        { discard: true },
+        { concurrency: 1, discard: true },
       )
     },
     Effect.scoped,
@@ -325,7 +324,7 @@ const make = Effect.fnUntraced(function* (root: string) {
   const smoke = Effect.fn("Release.smoke")(
     function* (input: { readonly tag: Option.Option<string> }) {
       const pkg = yield* readRootPackage(layout.packageJson)
-      const release = yield* releaseOf(pkg, input.tag)
+      const release = yield* releaseOf({ pkg, tag: input.tag })
       const host = yield* currentHost
       const channelTag = distTag(release.channel)
 
@@ -356,8 +355,10 @@ const make = Effect.fnUntraced(function* (root: string) {
       const isolated = isolatedIn(path.join(directory, "home"))
       const config = path.join(isolated.XDG_CONFIG_HOME, "efftui", "config.json")
 
-      yield* Effect.forEach([bin, project, path.dirname(config)], (created) =>
-        fs.makeDirectory(created, { recursive: true }),
+      yield* Effect.forEach(
+        [bin, project, path.dirname(config)],
+        (created) => fs.makeDirectory(created, { recursive: true }),
+        { concurrency: 1 },
       )
       yield* fs.symlink(node, path.join(bin, "node"))
 
@@ -387,7 +388,7 @@ const make = Effect.fnUntraced(function* (root: string) {
                 "--no-update-notifier",
                 spec,
               ],
-              { cwd: project, env: isolated, extendEnv: true },
+              { cwd: project, env: isolated, extendEnv: true, forceKillAfter: "5 seconds" },
             ),
         },
         {
@@ -402,6 +403,7 @@ const make = Effect.fnUntraced(function* (root: string) {
                 BUN_INSTALL_CACHE_DIR: path.join(isolated.XDG_CACHE_HOME, "bun"),
               },
               extendEnv: true,
+              forceKillAfter: "5 seconds",
             }),
         },
       ]
@@ -425,7 +427,12 @@ const make = Effect.fnUntraced(function* (root: string) {
       const terminalEnv = { ...isolated, PATH: bin, TERM: "xterm-256color" }
 
       const stopSession = (efftui: string) =>
-        ChildProcess.make(efftui, ["session", "stop"], { cwd: project, env: terminalEnv, extendEnv: false })
+        ChildProcess.make(efftui, ["session", "stop"], {
+          cwd: project,
+          env: terminalEnv,
+          extendEnv: false,
+          forceKillAfter: "5 seconds",
+        })
 
       const tui = Effect.fnUntraced(
         function* (manager: string, efftui: string) {
@@ -434,7 +441,9 @@ const make = Effect.fnUntraced(function* (root: string) {
           const port = yield* freePort(portCandidate).pipe(Effect.mapError((cause) => failed(cause.message)))
           const listening = `Server listening on port ${port}`
 
-          yield* fs.writeFileString(config, JSON.stringify({ server: { port } }))
+          const settings = yield* encodeSmokeConfig({ server: { port } }).pipe(Effect.orDie)
+
+          yield* fs.writeFileString(config, settings)
 
           const quit = Effect.gen(function* () {
             const terminal = yield* spawnInTerminal([efftui], { cwd: project, env: terminalEnv }).pipe(
@@ -528,7 +537,12 @@ const make = Effect.fnUntraced(function* (root: string) {
           const efftui = path.join(installation.root, "bin", "efftui")
 
           const installed = (args: ReadonlyArray<string>) =>
-            ChildProcess.make(efftui, args, { cwd: project, env: { ...isolated, PATH: bin }, extendEnv: false })
+            ChildProcess.make(efftui, args, {
+              cwd: project,
+              env: { ...isolated, PATH: bin },
+              extendEnv: false,
+              forceKillAfter: "5 seconds",
+            })
 
           yield* step(
             `--version (${manager})`,
@@ -544,7 +558,7 @@ const make = Effect.fnUntraced(function* (root: string) {
 
           yield* tui(manager, efftui)
         }),
-        { discard: true },
+        { concurrency: 1, discard: true },
       )
     },
     Effect.scoped,
@@ -556,7 +570,7 @@ const make = Effect.fnUntraced(function* (root: string) {
     readonly dryRun: boolean
   }) {
     const pkg = yield* readRootPackage(layout.packageJson)
-    const release = yield* releaseOf(pkg, input.tag)
+    const release = yield* releaseOf({ pkg, tag: input.tag })
 
     const packages = [
       ...Array.map(targets, (target) => ({
@@ -591,7 +605,7 @@ const make = Effect.fnUntraced(function* (root: string) {
           return yield* TarballMismatch.make({ file, expected, actual })
         }
       }),
-      { discard: true },
+      { concurrency: 1, discard: true },
     )
 
     return yield* Effect.forEach(
@@ -618,12 +632,13 @@ const make = Effect.fnUntraced(function* (root: string) {
           ? PublishOutcome.Published({ name: candidate.name })
           : PublishOutcome.AlreadyPublished({ name: candidate.name })
       }),
+      { concurrency: 1 },
     )
   }, Effect.provideContext(services))
 
   const githubRelease = Effect.fn("Release.github")(function* (input: { readonly tag: string }) {
     const pkg = yield* readRootPackage(layout.packageJson)
-    const release = yield* releaseOf(pkg, Option.some(input.tag))
+    const release = yield* releaseOf({ pkg, tag: Option.some(input.tag) })
 
     const archives = Array.sort(
       Array.map(targets, (target) => ({ name: archiveName(target), path: layout.archive(target) })),
@@ -636,11 +651,14 @@ const make = Effect.fnUntraced(function* (root: string) {
       return yield* StagedFileMissing.make({ names: Array.map(missing, (archive) => archive.name) })
     }
 
-    const hashed = yield* Effect.forEach(archives, (archive) =>
-      fs.readFile(archive.path).pipe(
-        Effect.flatMap(sha256),
-        Effect.map((digest) => ({ ...archive, sha256: digest })),
-      ),
+    const hashed = yield* Effect.forEach(
+      archives,
+      (archive) =>
+        fs.readFile(archive.path).pipe(
+          Effect.flatMap(sha256),
+          Effect.map((digest) => ({ ...archive, sha256: digest })),
+        ),
+      { concurrency: 1 },
     )
 
     const checksums = Array.join(
@@ -650,17 +668,15 @@ const make = Effect.fnUntraced(function* (root: string) {
 
     yield* fs.writeFileString(layout.checksums, checksums)
 
-    const assets = [
-      ...hashed,
-      { name: "SHA256SUMS", path: layout.checksums, sha256: yield* sha256(new TextEncoder().encode(checksums)) },
-    ]
+    const checksumsDigest = yield* sha256(new TextEncoder().encode(checksums))
+    const assets = [...hashed, { name: "SHA256SUMS", path: layout.checksums, sha256: checksumsDigest }]
 
     const published = yield* github.ensureRelease({
       tag: releaseTag(release.version),
       prerelease: release.channel === "prerelease",
     })
 
-    const outcomes = yield* Effect.forEach(assets, (asset) => github.ensureAsset(published, asset))
+    const outcomes = yield* Effect.forEach(assets, (asset) => github.ensureAsset(published, asset), { concurrency: 1 })
 
     const result: PublishedRelease = { release: published, assets: outcomes }
 
@@ -786,7 +802,7 @@ export class Release extends Context.Service<
       | PlatformError.PlatformError
     >
   }
->()("efftui/release/Release") {}
+>()("@markvella/efftui/release/Release") {}
 
 /** Release over the checkout at `root`. Requires Git, GitHub, HttpClient and the Bun platform services. */
 export const releaseLayer = (root: string) => Layer.effect(Release, make(root))

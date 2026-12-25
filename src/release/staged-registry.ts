@@ -63,6 +63,7 @@ export const serveStaged = Effect.fn("Release.serveStaged")(function* (
 
       return { file, bytes, packument }
     }),
+    { concurrency: 1 },
   )
 
   const packuments = Record.fromEntries(Array.map(packages, ({ packument }) => [packument.name, packument]))

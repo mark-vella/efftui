@@ -28,7 +28,10 @@ const decodePackOutput = Schema.decodeEffect(PackOutput)
 
 export const pack = Effect.fn("npm.pack")(function* (directory: string, destination: string) {
   const stdout = yield* run(
-    ChildProcess.make("npm", ["pack", "--json", "--pack-destination", destination], { cwd: directory }),
+    ChildProcess.make("npm", ["pack", "--json", "--pack-destination", destination], {
+      cwd: directory,
+      forceKillAfter: "5 seconds",
+    }),
     "npm pack",
   )
 
@@ -43,7 +46,7 @@ export const pack = Effect.fn("npm.pack")(function* (directory: string, destinat
 
 /** The text of the package.json packed in `tarball`. */
 export const packedManifest = (tarball: string) =>
-  run(ChildProcess.make("tar", ["-xzOf", tarball, "package/package.json"]), "tar")
+  run(ChildProcess.make("tar", ["-xzOf", tarball, "package/package.json"], { forceKillAfter: "5 seconds" }), "tar")
 
 export const isPublished = Effect.fn("npm.isPublished")(function* (name: string, version: Version) {
   const client = yield* HttpClient.HttpClient
@@ -91,7 +94,10 @@ export const publishTarball = Effect.fn("npm.publish")(function* (input: {
     ...(input.dryRun ? ["--dry-run"] : []),
   ]
 
-  return yield* run(ChildProcess.make("npm", args, { cwd: input.cwd }), "npm publish").pipe(
+  return yield* run(
+    ChildProcess.make("npm", args, { cwd: input.cwd, forceKillAfter: "30 seconds" }),
+    "npm publish",
+  ).pipe(
     Effect.as(true),
     Effect.catchIf(
       (error) => alreadyPublished.test(error.detail),

@@ -3,6 +3,7 @@ import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Equal from "effect/Equal"
 import * as FileSystem from "effect/FileSystem"
+import * as Formatter from "effect/Formatter"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Predicate from "effect/Predicate"
@@ -80,14 +81,14 @@ const pinnedJobs: Record.ReadonlyRecord<string, Pinned> = {
   build: {
     ...absent,
     strategy: { "fail-fast": false, matrix },
-    "runs-on": "${{ matrix.runner }}",
+    "runs-on": `\${{ matrix.runner }}`,
     permissions: readContents,
   },
   smoke: {
     ...absent,
     needs: "build",
     strategy: { "fail-fast": false, matrix },
-    "runs-on": "${{ matrix.runner }}",
+    "runs-on": `\${{ matrix.runner }}`,
     permissions: readContents,
   },
   "verify-publish": { ...absent, needs: ["check", "smoke"], "runs-on": "ubuntu-24.04", permissions: readContents },
@@ -112,15 +113,15 @@ const pinnedJobs: Record.ReadonlyRecord<string, Pinned> = {
 const gateJobs = ["check", "build", "smoke", "verify-publish"]
 
 const gateSteps = {
-  check: { command: "release check", run: 'bun run release check ${RELEASE_TAG:+--tag "$RELEASE_TAG"}' },
-  smoke: { command: "release smoke", run: 'bun run release smoke ${RELEASE_TAG:+--tag "$RELEASE_TAG"}' },
+  check: { command: "release check", run: `bun run release check \${RELEASE_TAG:+--tag "$RELEASE_TAG"}` },
+  smoke: { command: "release smoke", run: `bun run release smoke \${RELEASE_TAG:+--tag "$RELEASE_TAG"}` },
   "verify-publish": {
     command: "release publish",
-    run: 'bun run release publish --dry-run ${RELEASE_TAG:+--tag "$RELEASE_TAG"}',
+    run: `bun run release publish --dry-run \${RELEASE_TAG:+--tag "$RELEASE_TAG"}`,
   },
 }
 
-const show = (value: Field) => (value === undefined ? "absent" : JSON.stringify(value))
+const show = (value: Field) => (value === undefined ? "absent" : Formatter.formatJson(value))
 
 const isFields = (value: Field): value is Fields => Predicate.isObject(value)
 
@@ -143,7 +144,7 @@ const fieldFaults = (workflow: Workflow) => [
   ...differences(
     "workflow",
     [],
-    { permissions: workflow.permissions, defaults: workflow.defaults },
+    { permissions: workflow["permissions"], defaults: workflow["defaults"] },
     { permissions: {}, defaults: undefined },
   ),
   ...Array.filterMap(Record.keys(workflow.jobs), (name) =>
@@ -200,12 +201,12 @@ const stepsPastFailure = (jobs: Jobs) =>
       step["continue-on-error"] === undefined
         ? Result.failVoid
         : Result.succeed(
-            `${name} step ${show(step.run ?? step.uses)} continue-on-error: ${show(step["continue-on-error"])}`,
+            `${name} step ${show(step["run"] ?? step["uses"])} continue-on-error: ${show(step["continue-on-error"])}`,
           ),
     ),
   )
 
-const runsCommand = (step: Step, command: string) => Predicate.isString(step.run) && step.run.includes(command)
+const runsCommand = (step: Step, command: string) => Predicate.isString(step["run"]) && step["run"].includes(command)
 
 const gateStepFaults = (jobs: Jobs) =>
   Array.flatMap(Record.toEntries(gateSteps), ([name, { command, run }]) => {
@@ -331,11 +332,11 @@ describe("release workflow", () => {
         stepsPastFailure(
           withStepRunning(workflow, "publish-npm", "release publish", (step) => ({
             ...step,
-            "continue-on-error": "${{ matrix.experimental }}",
+            "continue-on-error": `\${{ matrix.experimental }}`,
           })).jobs,
         ),
       ).toEqual([
-        'publish-npm step "bun run release publish --tag \\"$RELEASE_TAG\\"" continue-on-error: "${{ matrix.experimental }}"',
+        `publish-npm step "bun run release publish --tag \\"$RELEASE_TAG\\"" continue-on-error: "\${{ matrix.experimental }}"`,
       ])
     }),
   )
@@ -366,7 +367,7 @@ describe("release workflow", () => {
           })).jobs,
         ),
       ).toEqual([
-        'smoke release smoke step run: "bun run release smoke ${RELEASE_TAG:+--tag \\"$RELEASE_TAG\\"} || true", pinned "bun run release smoke ${RELEASE_TAG:+--tag \\"$RELEASE_TAG\\"}"',
+        `smoke release smoke step run: "bun run release smoke \${RELEASE_TAG:+--tag \\"$RELEASE_TAG\\"} || true", pinned "bun run release smoke \${RELEASE_TAG:+--tag \\"$RELEASE_TAG\\"}"`,
       ])
       expect(
         gateStepFaults(
@@ -416,7 +417,7 @@ describe("release workflow", () => {
         'smoke strategy.matrix.include: [{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"},{"target":"darwin-arm64","runner":"ubuntu-24.04"}], pinned [{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"},{"target":"darwin-arm64","runner":"macos-15"}]',
       ])
       expect(fieldFaults(withJob(workflow, "build", { "runs-on": "ubuntu-24.04" }))).toEqual([
-        'build runs-on: "ubuntu-24.04", pinned "${{ matrix.runner }}"',
+        `build runs-on: "ubuntu-24.04", pinned "\${{ matrix.runner }}"`,
       ])
     }),
   )

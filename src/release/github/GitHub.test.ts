@@ -5,6 +5,7 @@ import * as Config from "effect/Config"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
@@ -25,7 +26,7 @@ import { ReleaseId, Sha256 } from "./schema.ts"
 
 const it = testEffect(fakeGitHubLayer)
 
-const itWithoutToken = testEffect(fakeGitHubWithTokenLayer(Option.none()))
+const itWithoutToken = Option.none().pipe(fakeGitHubWithTokenLayer, testEffect)
 
 const itUnconfigured = testEffect(
   gitHubLayer.pipe(
@@ -45,7 +46,8 @@ const archive = "efftui-linux-x64.tar.gz"
 const localFile = Effect.fnUntraced(function* (contents: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const file = path.join(yield* fs.makeTempDirectoryScoped(), archive)
+  const directory = yield* fs.makeTempDirectoryScoped()
+  const file = path.join(directory, archive)
 
   yield* fs.writeFileString(file, contents)
 
@@ -68,12 +70,14 @@ describe("GitHub.ensureRelease", () => {
       const requests = yield* fake.requests
       const posts = Array.filter(requests, (request) => request.method === "POST")
 
+      const bodies = yield* Effect.forEach(posts, (request) => decodeJson(request.body), { concurrency: 1 })
+
       expect(Array.map(requests, requestLine)).toEqual([
         "GET /repos/mark-vella/efftui/releases/tags/v1.0.0",
         "POST /repos/mark-vella/efftui/releases",
         "GET /repos/mark-vella/efftui/releases/tags/v1.0.0",
       ])
-      expect(yield* Effect.forEach(posts, (request) => decodeJson(request.body))).toEqual([
+      expect(bodies).toEqual([
         { tag_name: "v1.0.0", name: "v1.0.0", generate_release_notes: true, prerelease: false, make_latest: "true" },
       ])
       expect(created.tag).toBe("v1.0.0")
@@ -91,9 +95,11 @@ describe("GitHub.ensureRelease", () => {
 
       const release = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false })
 
+      const requests = yield* fake.requests
+
       expect(release.tag).toBe("v1.0.0")
       expect(release.url).toBe("https://github.com/mark-vella/efftui/releases/tag/v1.0.0")
-      expect(Array.map(yield* fake.requests, requestLine)).toEqual([
+      expect(Array.map(requests, requestLine)).toEqual([
         "GET /repos/mark-vella/efftui/releases/tags/v1.0.0",
         "POST /repos/mark-vella/efftui/releases",
         "GET /repos/mark-vella/efftui/releases/tags/v1.0.0",
@@ -111,7 +117,9 @@ describe("GitHub.ensureRelease", () => {
       const release = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false })
       const again = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false })
 
-      expect(Array.map(yield* fake.requests, answeredLine)).toEqual([
+      const requests = yield* fake.requests
+
+      expect(Array.map(requests, answeredLine)).toEqual([
         "GET /repos/mark-vella/efftui/releases/tags/v1.0.0 404",
         "POST /repos/mark-vella/efftui/releases 502",
         "POST /repos/mark-vella/efftui/releases 422",
@@ -134,7 +142,8 @@ describe("GitHub.ensureAsset", () => {
       const file = yield* localFile("a")
 
       const outcome = yield* github.ensureAsset(release, { name: archive, path: file, sha256: sha256OfA })
-      const uploads = Array.filter(yield* fake.requests, (request) => request.url.startsWith("/uploads/"))
+      const requests = yield* fake.requests
+      const uploads = Array.filter(requests, (request) => request.url.startsWith("/uploads/"))
       const reread = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false })
 
       expect(outcome).toEqual(AssetOutcome.Uploaded({ name: archive }))
@@ -171,10 +180,10 @@ describe("GitHub.ensureAsset", () => {
 
       const outcome = yield* github.ensureAsset(release, { name: archive, path: file, sha256: sha256OfA })
 
+      const requests = yield* fake.requests
+
       expect(outcome).toEqual(AssetOutcome.AlreadyPresent({ name: archive }))
-      expect(Array.map(yield* fake.requests, requestLine)).toEqual([
-        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0",
-      ])
+      expect(Array.map(requests, requestLine)).toEqual(["GET /repos/mark-vella/efftui/releases/tags/v1.0.0"])
     }),
   )
 
@@ -192,16 +201,16 @@ describe("GitHub.ensureAsset", () => {
         .ensureAsset(release, { name: archive, path: file, sha256: sha256OfB })
         .pipe(Effect.flip)
 
+      const requests = yield* fake.requests
+
       expect(error).toEqual(AssetConflict.make({ asset: archive, local: sha256OfB, remote: sha256OfA }))
-      expect(Cause.pretty(Cause.fail(error))).toStartWith(
+      expect(Function.pipe(error, Cause.fail, Cause.pretty)).toStartWith(
         "GitHub.AssetConflict: Release asset efftui-linux-x64.tar.gz was not replaced because its content differs",
       )
       expect(error.message).toBe(
         "Release asset efftui-linux-x64.tar.gz was not replaced because its content differs (local sha256:3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d, remote sha256:ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb). Ask the release owner to compare the local and published assets and decide which content to keep before continuing.",
       )
-      expect(Array.map(yield* fake.requests, requestLine)).toEqual([
-        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0",
-      ])
+      expect(Array.map(requests, requestLine)).toEqual(["GET /repos/mark-vella/efftui/releases/tags/v1.0.0"])
     }),
   )
 
@@ -218,8 +227,10 @@ describe("GitHub.ensureAsset", () => {
       const outcome = yield* github.ensureAsset(release, { name: archive, path: file, sha256: sha256OfB })
       const reread = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false })
 
+      const requests = yield* fake.requests
+
       expect(outcome).toEqual(AssetOutcome.Uploaded({ name: archive }))
-      expect(Array.map(yield* fake.requests, requestLine)).toEqual([
+      expect(Array.map(requests, requestLine)).toEqual([
         "GET /repos/mark-vella/efftui/releases/tags/v1.0.0",
         "DELETE /repos/mark-vella/efftui/releases/assets/2",
         "POST /uploads/repos/mark-vella/efftui/releases/1/assets?name=efftui-linux-x64.tar.gz",
@@ -260,8 +271,10 @@ describe("GitHub.ensureAsset", () => {
       const outcome = yield* github.ensureAsset(release, { name: archive, path: file, sha256: sha256OfA })
       const reread = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false })
 
+      const requests = yield* fake.requests
+
       expect(outcome).toEqual(AssetOutcome.AlreadyPresent({ name: archive }))
-      expect(Array.map(Array.drop(yield* fake.requests, 2), answeredLine)).toEqual([
+      expect(Array.map(Array.drop(requests, 2), answeredLine)).toEqual([
         "POST /uploads/repos/mark-vella/efftui/releases/1/assets?name=efftui-linux-x64.tar.gz 502",
         "POST /uploads/repos/mark-vella/efftui/releases/1/assets?name=efftui-linux-x64.tar.gz 422",
         "GET /repos/mark-vella/efftui/releases/tags/v1.0.0 200",
@@ -285,8 +298,10 @@ describe("GitHub.ensureAsset", () => {
       const outcome = yield* github.ensureAsset(release, { name: archive, path: file, sha256: sha256OfA })
       const reread = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false })
 
+      const requests = yield* fake.requests
+
       expect(outcome).toEqual(AssetOutcome.Uploaded({ name: archive }))
-      expect(Array.map(Array.drop(yield* fake.requests, 2), answeredLine)).toEqual([
+      expect(Array.map(Array.drop(requests, 2), answeredLine)).toEqual([
         "POST /uploads/repos/mark-vella/efftui/releases/1/assets?name=efftui-linux-x64.tar.gz 502",
         "POST /uploads/repos/mark-vella/efftui/releases/1/assets?name=efftui-linux-x64.tar.gz 422",
         "GET /repos/mark-vella/efftui/releases/tags/v1.0.0 200",
@@ -313,7 +328,7 @@ describe("GitHub requests", () => {
         .ensureRelease({ tag: "v1.0.0", prerelease: false })
         .pipe(Effect.catchTag("ConfigError", Effect.die), Effect.flip)
 
-      const printed = [String(error), error.message, Cause.pretty(Cause.fail(error))].join("\n")
+      const printed = [String(error), error.message, error.pipe(Cause.fail, Cause.pretty)].join("\n")
 
       expect(error).toBeInstanceOf(RequestFailed)
       expect([error.operation, error.status]).toEqual(["findRelease", 401])
@@ -381,9 +396,11 @@ describe("GitHub configuration", () => {
 
       const error = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false }).pipe(Effect.flip)
 
+      const requests = yield* fake.requests
+
       expect(error).toBeInstanceOf(Config.ConfigError)
       expect(error.message).toContain("EFFTUI_GITHUB_TOKEN")
-      expect(yield* fake.requests).toEqual([])
+      expect(requests).toEqual([])
     }),
   )
 

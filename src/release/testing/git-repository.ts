@@ -26,7 +26,16 @@ export const gitRepository = Effect.gen(function* () {
 
   const git = (cwd: string, args: ReadonlyArray<string>) =>
     spawner
-      .exitCode(ChildProcess.make("git", args, { cwd, env, extendEnv: false, stdout: "ignore", stderr: "inherit" }))
+      .exitCode(
+        ChildProcess.make("git", args, {
+          cwd,
+          env,
+          extendEnv: false,
+          stdout: "ignore",
+          stderr: "inherit",
+          forceKillAfter: "5 seconds",
+        }),
+      )
       .pipe(
         Effect.filterOrFail(
           (exitCode) => exitCode === ChildProcessSpawner.ExitCode(0),

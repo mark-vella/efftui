@@ -90,7 +90,7 @@ export class FakeGitHub extends Context.Service<
     readonly storeNextReleaseThenAnswer: (status: number) => Effect.Effect<void>
     readonly storeNextAssetThenAnswer: (state: AssetState, status: number) => Effect.Effect<void>
   }
->()("efftui/release/testing/FakeGitHub") {}
+>()("@markvella/efftui/release/testing/fake-github/FakeGitHub") {}
 
 export const fakeGitHubWithTokenLayer = (token: Option.Option<string>) =>
   Layer.unwrap(
@@ -286,25 +286,43 @@ export const fakeGitHubWithTokenLayer = (token: Option.Option<string>) =>
         HttpRouter.route("POST", "/uploads/repos/:owner/:repo/releases/:id/assets", uploadAsset),
       ])
 
-      const fake = FakeGitHub.of({
-        requests: Ref.get(state).pipe(Effect.map((current) => current.requests)),
-        seedRelease: (tag, assets) =>
-          Effect.forEach(assets, (asset): Effect.Effect<Omit<StoredAsset, "id">> =>
+      const seedRelease = Effect.fn("FakeGitHub.seedRelease")(function* (
+        tag: string,
+        assets: ReadonlyArray<SeededAsset>,
+      ) {
+        const stored = yield* Effect.forEach(
+          assets,
+          (asset): Effect.Effect<Omit<StoredAsset, "id">> =>
             asset.state === "uploaded"
               ? digestOf(new TextEncoder().encode(asset.content)).pipe(
                   Effect.map((digest) => ({ name: asset.name, state: asset.state, digest })),
                 )
               : Effect.succeed({ name: asset.name, state: asset.state, digest: null }),
-          ).pipe(
-            Effect.flatMap((stored) => insertRelease(tag, false, stored)),
-            Effect.asVoid,
-          ),
-        answerEveryRequestWith: (status) =>
-          Ref.update(state, (current) => ({ ...current, everyRequestStatus: Option.some(status) })),
-        storeNextReleaseThenAnswer: (status) =>
-          Ref.update(state, (current) => ({ ...current, nextCreateStatus: Option.some(status) })),
-        storeNextAssetThenAnswer: (assetState, status) =>
+          { concurrency: 1 },
+        )
+
+        yield* insertRelease(tag, false, stored)
+      })
+
+      const answerEveryRequestWith = Effect.fn("FakeGitHub.answerEveryRequestWith")((status: number) =>
+        Ref.update(state, (current) => ({ ...current, everyRequestStatus: Option.some(status) })),
+      )
+
+      const storeNextReleaseThenAnswer = Effect.fn("FakeGitHub.storeNextReleaseThenAnswer")((status: number) =>
+        Ref.update(state, (current) => ({ ...current, nextCreateStatus: Option.some(status) })),
+      )
+
+      const storeNextAssetThenAnswer = Effect.fn("FakeGitHub.storeNextAssetThenAnswer")(
+        (assetState: AssetState, status: number) =>
           Ref.update(state, (current) => ({ ...current, nextUpload: Option.some({ state: assetState, status }) })),
+      )
+
+      const fake = FakeGitHub.of({
+        requests: Ref.get(state).pipe(Effect.map((current) => current.requests)),
+        seedRelease,
+        answerEveryRequestWith,
+        storeNextReleaseThenAnswer,
+        storeNextAssetThenAnswer,
       })
 
       const configuration = ConfigProvider.layer(

@@ -75,21 +75,11 @@ export const scanTree = Effect.fn("BunThirdParty.scanTree")(function* (
   const index = mode === "files" ? ["--no-index", "--no-exclude-standard"] : []
 
   const result = yield* output(
-    ChildProcess.make("git", [
-      "-C",
-      directory,
-      "grep",
-      ...index,
-      "-I",
-      "-i",
-      "-o",
-      "-z",
-      "-E",
-      "-e",
-      copyleftPattern,
-      "--",
-      ...paths,
-    ]),
+    ChildProcess.make(
+      "git",
+      ["-C", directory, "grep", ...index, "-I", "-i", "-o", "-z", "-E", "-e", copyleftPattern, "--", ...paths],
+      { forceKillAfter: "5 seconds" },
+    ),
   ).pipe(Effect.mapError((cause) => CommandFailed.make({ command: "git grep", detail: cause.message, cause })))
 
   if (result.exitCode > 1) {
@@ -103,21 +93,25 @@ export const scanTree = Effect.fn("BunThirdParty.scanTree")(function* (
   })
 
   const tagged = Array.flatMap(matches, ({ file, tag }) =>
-    Option.toArray(Option.map(tag, (expression) => ({ path: file, expression }))),
-  )
-
-  const matched = Array.flatMap(matches, ({ file, phrase, tag }) =>
-    Array.map(
-      Option.match(tag, {
-        onNone: () => familiesOfPhrase(phrase),
-        onSome: (expression) => Array.union(familiesOfLicence(expression), familiesInText(expression)),
-      }),
-      (family) => ({ path: file, family }),
+    tag.pipe(
+      Option.map((expression) => ({ path: file, expression })),
+      Option.toArray,
     ),
   )
 
+  const matched = Array.flatMap(matches, ({ file, phrase, tag }) => {
+    const families = Option.match(tag, {
+      onNone: () => familiesOfPhrase(phrase),
+      onSome: (expression) => Array.union(familiesOfLicence(expression), familiesInText(expression)),
+    })
+
+    return Array.map(families, (family) => ({ path: file, family }))
+  })
+
   const declared = Array.isReadonlyArrayEmpty(paths)
-    ? yield* Effect.forEach(dep5, (file) => machineReadableLicences(path.join(directory, file), file))
+    ? yield* Effect.forEach(dep5, (file) => machineReadableLicences(path.join(directory, file), file), {
+        concurrency: 1,
+      })
     : []
 
   const hits = yield* Effect.forEach(
@@ -128,6 +122,7 @@ export const scanTree = Effect.fn("BunThirdParty.scanTree")(function* (
 
         return Array.isReadonlyArrayNonEmpty(versions) ? { ...hit, versions } : hit
       }),
+    { concurrency: 1 },
   )
 
   const scanned: ScannedTree = {

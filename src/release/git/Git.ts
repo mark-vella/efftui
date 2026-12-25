@@ -27,6 +27,10 @@ export type WorktreeStatus = { readonly branch: Option.Option<BranchName>; reado
 
 type Operation = CommandFailed["operation"]
 
+const decodeCommitSha = Schema.decodeEffect(CommitSha)
+
+const decodeCurrentBranch = Schema.decodeEffect(Schema.OptionFromNullOr(BranchName))
+
 const pinnedConfig = [
   "column.ui=never",
   "color.ui=never",
@@ -82,18 +86,16 @@ const make = Effect.fnUntraced(function* (
   const commitOf = (operation: Operation, revision: string) =>
     use(operation, (git) => git.revparse([revision])).pipe(
       Effect.flatMap((output) =>
-        Schema.decodeEffect(CommitSha)(output.trim()).pipe(
-          Effect.mapError((cause) => CommandFailed.make({ operation, cause })),
-        ),
+        decodeCommitSha(output.trim()).pipe(Effect.mapError((cause) => CommandFailed.make({ operation, cause }))),
       ),
     )
 
   const status = Effect.gen(function* () {
     const result = yield* use("status", (git) => git.status())
 
-    const branch = yield* Schema.decodeEffect(Schema.OptionFromNullOr(BranchName))(
-      result.detached ? null : result.current,
-    ).pipe(Effect.mapError((cause) => CommandFailed.make({ operation: "status", cause })))
+    const branch = yield* decodeCurrentBranch(result.detached ? null : result.current).pipe(
+      Effect.mapError((cause) => CommandFailed.make({ operation: "status", cause })),
+    )
 
     return { branch, clean: result.isClean() }
   }).pipe(Effect.withSpan("Git.status"))
@@ -111,9 +113,11 @@ const make = Effect.fnUntraced(function* (
 
     const tags = yield* use("tagCommit", (git) => git.tags())
 
-    return Array.contains(tags.all, tag)
-      ? Option.some(yield* commitOf("tagCommit", `refs/tags/${tag}^{commit}`))
-      : Option.none()
+    if (!Array.contains(tags.all, tag)) {
+      return Option.none()
+    }
+
+    return yield* commitOf("tagCommit", `refs/tags/${tag}^{commit}`).pipe(Effect.asSome)
   })
 
   const commitFile = Effect.fn("Git.commitFile")(function* (input: {
@@ -189,7 +193,7 @@ export class Git extends Context.Service<
     }) => Effect.Effect<void, CommandFailed>
     readonly push: (input: { readonly branch: BranchName; readonly tag: TagName }) => Effect.Effect<void, CommandFailed>
   }
->()("efftui/release/git/Git") {}
+>()("@markvella/efftui/release/git/Git") {}
 
 /**
  * The repository at `directory`, with the user's git configuration. That configuration cannot change the output this

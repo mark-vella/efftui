@@ -20,12 +20,12 @@ export const compileCommand = (input: {
       `--target=${input.target.bunTarget}`,
       ...Option.match(input.target.libc, {
         onNone: () => [],
-        onSome: (libc) => [`--define=process.env.OPENTUI_LIBC=${JSON.stringify(libc)}`],
+        onSome: (libc) => [`--define=process.env.OPENTUI_LIBC="${libc}"`],
       }),
       `--metafile=${input.metafile}`,
       "--outfile",
       input.outfile,
       input.entry,
     ],
-    { cwd: input.cwd },
+    { cwd: input.cwd, forceKillAfter: "5 seconds" },
   )

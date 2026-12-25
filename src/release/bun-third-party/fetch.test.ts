@@ -26,7 +26,12 @@ import { scanTree } from "./scan.ts"
 const it = testEffect(BunServices.layer)
 
 const git = (args: ReadonlyArray<string>) =>
-  run(ChildProcess.make("git", ["-c", "user.name=efftui", "-c", "user.email=efftui@example.com", ...args]), "git")
+  run(
+    ChildProcess.make("git", ["-c", "user.name=efftui", "-c", "user.email=efftui@example.com", ...args], {
+      forceKillAfter: "5 seconds",
+    }),
+    "git",
+  )
 
 const licence = "/* SPDX-License-Identifier: MIT */\n"
 
@@ -38,7 +43,9 @@ const commitFile = Effect.fnUntraced(function* (repository: string, text: string
   yield* git(["-C", repository, "add", "mit.c"])
   yield* git(["-C", repository, "commit", "-q", "-m", text])
 
-  return String.trim(yield* git(["-C", repository, "rev-parse", "HEAD"]))
+  const head = yield* git(["-C", repository, "rev-parse", "HEAD"])
+
+  return String.trim(head)
 })
 
 const enclosed = Effect.gen(function* () {
@@ -120,8 +127,9 @@ const answering = (requested: string, delivered: string) =>
 
 const listing = Effect.fnUntraced(function* (directory: string) {
   const fs = yield* FileSystem.FileSystem
+  const entries = yield* fs.readDirectory(directory)
 
-  return Array.sort(yield* fs.readDirectory(directory), String.Order)
+  return Array.sort(entries, String.Order)
 })
 
 const fetched = (setup: Enclosed) => fetchCommit(setup.cache, setup.upstream, setup.commit)
@@ -282,7 +290,9 @@ const rows: ReadonlyArray<Row> = [
       const { creation, during } = yield* interruptedCreation(setup)
       const stale = path.join(setup.cached, "stale")
 
-      yield* Effect.forEach(during, (name) => fs.copy(path.join(setup.cached, name), path.join(stale, name)))
+      yield* Effect.forEach(during, (name) => fs.copy(path.join(setup.cached, name), path.join(stale, name)), {
+        concurrency: 1,
+      })
       yield* Fiber.interrupt(creation)
 
       const before = yield* listing(stale)

@@ -43,7 +43,7 @@ const stagedRelease = Effect.gen(function* () {
   const registry = yield* FakeNpmRegistry
   const layout = yield* stubCheckout("9.9.9")
 
-  yield* Effect.forEach(targets, (target) => stageStub(layout, target), { discard: true })
+  yield* Effect.forEach(targets, (target) => stageStub(layout, target), { concurrency: 1, discard: true })
   yield* fs.writeFileString(path.join(layout.root, ".npmrc"), registry.npmrc)
 
   return layout
@@ -66,8 +66,10 @@ describe("release publish", () => {
 
         const error = yield* publishIn(layout.root, { tag: Option.some("v9.9.8"), dryRun: false }).pipe(Effect.flip)
 
+        const requests = yield* registry.requests
+
         expect(error).toEqual(TagMismatch.make({ tag: "v9.9.8", version: "9.9.9" }))
-        expect(yield* registry.requests).toEqual([])
+        expect(requests).toEqual([])
       }),
     60_000,
   )
@@ -83,8 +85,10 @@ describe("release publish", () => {
 
         const error = yield* publishIn(layout.root, { tag: Option.none(), dryRun: false }).pipe(Effect.flip)
 
+        const puts = yield* putNames
+
         expect(error).toEqual(StagedFileMissing.make({ names: ["@markvella/efftui-linux-arm64"] }))
-        expect(yield* putNames).toEqual([])
+        expect(puts).toEqual([])
       }),
     60_000,
   )
@@ -102,6 +106,8 @@ describe("release publish", () => {
 
         const error = yield* publishIn(layout.root, { tag: Option.some("v9.9.9"), dryRun: false }).pipe(Effect.flip)
 
+        const puts = yield* putNames
+
         expect(error).toEqual(
           TarballMismatch.make({
             file: "markvella-efftui-linux-x64-9.9.9.tgz",
@@ -109,7 +115,7 @@ describe("release publish", () => {
             actual: "@markvella/efftui-linux-x64@9.9.8",
           }),
         )
-        expect(yield* putNames).toEqual([])
+        expect(puts).toEqual([])
       }),
     60_000,
   )
@@ -122,15 +128,20 @@ describe("release publish", () => {
 
         const first = yield* publishIn(layout.root, { tag: Option.some("v9.9.9"), dryRun: false })
 
+        const puts = yield* putNames
+
         expect(first).toEqual(Array.map(names, (name) => PublishOutcome.Published({ name })))
-        expect(yield* putNames).toEqual(Array.map(names, (name) => [name, "9.9.9", ["latest"]]))
+        expect(puts).toEqual(Array.map(names, (name) => [name, "9.9.9", ["latest"]]))
 
         const registry = yield* FakeNpmRegistry
-        const before = (yield* registry.requests).length
+        const requestsBefore = yield* registry.requests
+        const before = requestsBefore.length
         const second = yield* publishIn(layout.root, { tag: Option.some("v9.9.9"), dryRun: false })
 
+        const requests = yield* registry.requests
+
         expect(second).toEqual(Array.map(names, (name) => PublishOutcome.AlreadyPublished({ name })))
-        expect(Array.drop(yield* registry.requests, before)).toEqual([
+        expect(Array.drop(requests, before)).toEqual([
           "GET /@markvella%2fefftui-darwin-arm64/9.9.9",
           "GET /@markvella%2fefftui-linux-arm64/9.9.9",
           "GET /@markvella%2fefftui-linux-x64/9.9.9",
@@ -151,10 +162,14 @@ describe("release publish", () => {
 
         const error = yield* publishIn(layout.root, { tag: Option.none(), dryRun: false }).pipe(Effect.flip)
 
+        const failedPuts = yield* putNames
+
         expect(error).toBeInstanceOf(CommandFailed)
-        expect(yield* putNames).toEqual(Array.map(Array.take(names, 3), (name) => [name, "9.9.9", ["latest"]]))
+        expect(failedPuts).toEqual(Array.map(Array.take(names, 3), (name) => [name, "9.9.9", ["latest"]]))
 
         const rerun = yield* publishIn(layout.root, { tag: Option.none(), dryRun: false })
+
+        const allPuts = yield* putNames
 
         expect(rerun).toEqual([
           PublishOutcome.AlreadyPublished({ name: "@markvella/efftui-darwin-arm64" }),
@@ -162,7 +177,7 @@ describe("release publish", () => {
           PublishOutcome.Published({ name: "@markvella/efftui-linux-x64" }),
           PublishOutcome.Published({ name: "@markvella/efftui" }),
         ])
-        expect(Array.map(Array.drop(yield* putNames, 3), ([name]) => name)).toEqual([
+        expect(Array.map(Array.drop(allPuts, 3), ([name]) => name)).toEqual([
           "@markvella/efftui-linux-x64",
           "@markvella/efftui",
         ])
@@ -178,8 +193,10 @@ describe("release publish", () => {
 
         const outcomes = yield* publishIn(layout.root, { tag: Option.none(), dryRun: true })
 
+        const puts = yield* putNames
+
         expect(outcomes).toEqual(Array.map(names, (name) => PublishOutcome.DryRun({ name, alreadyPublished: false })))
-        expect(yield* putNames).toEqual([])
+        expect(puts).toEqual([])
       }),
     60_000,
   )
@@ -193,11 +210,15 @@ describe("release publish", () => {
 
         yield* publishIn(layout.root, { tag: Option.none(), dryRun: false })
 
-        const before = (yield* registry.requests).length
+        const requestsBefore = yield* registry.requests
+        const before = requestsBefore.length
         const outcomes = yield* publishIn(layout.root, { tag: Option.none(), dryRun: true })
 
+        const requests = yield* registry.requests
+        const puts = yield* putNames
+
         expect(outcomes).toEqual(Array.map(names, (name) => PublishOutcome.DryRun({ name, alreadyPublished: true })))
-        expect(Array.dedupe(Array.drop(yield* registry.requests, before))).toEqual([
+        expect(Array.dedupe(Array.drop(requests, before))).toEqual([
           "GET /@markvella%2fefftui-darwin-arm64/9.9.9",
           "GET /@markvella%2fefftui-darwin-arm64",
           "GET /@markvella%2fefftui-linux-arm64/9.9.9",
@@ -207,7 +228,7 @@ describe("release publish", () => {
           "GET /@markvella%2fefftui/9.9.9",
           "GET /@markvella%2fefftui",
         ])
-        expect(yield* putNames).toEqual(Array.map(names, (name) => [name, "9.9.9", ["latest"]]))
+        expect(puts).toEqual(Array.map(names, (name) => [name, "9.9.9", ["latest"]]))
       }),
     60_000,
   )
@@ -220,12 +241,14 @@ describe("release publish", () => {
         const layout = yield* stagedRelease
 
         yield* publishIn(layout.root, { tag: Option.none(), dryRun: false })
-        yield* Effect.forEach(names, (name) => registry.deprecate(name, "9.9.9"), { discard: true })
+        yield* Effect.forEach(names, (name) => registry.deprecate(name, "9.9.9"), { concurrency: 1, discard: true })
 
         const outcomes = yield* publishIn(layout.root, { tag: Option.none(), dryRun: true })
 
+        const puts = yield* putNames
+
         expect(outcomes).toEqual(Array.map(names, (name) => PublishOutcome.DryRun({ name, alreadyPublished: true })))
-        expect(yield* putNames).toEqual(Array.map(names, (name) => [name, "9.9.9", ["latest"]]))
+        expect(puts).toEqual(Array.map(names, (name) => [name, "9.9.9", ["latest"]]))
       }),
     60_000,
   )
@@ -249,8 +272,10 @@ describe("release publish", () => {
           Effect.provide(builtElsewhere),
         )
 
+        const puts = yield* putNames
+
         expect(outcomes).toEqual(Array.map(names, (name) => PublishOutcome.Published({ name })))
-        expect(yield* putNames).toEqual(Array.map(names, (name) => [name, "9.9.9", ["latest"]]))
+        expect(puts).toEqual(Array.map(names, (name) => [name, "9.9.9", ["latest"]]))
       }),
     60_000,
   )

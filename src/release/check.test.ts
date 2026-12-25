@@ -1,9 +1,11 @@
 import { describe, expect } from "bun:test"
+import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
+import * as Schema from "effect/Schema"
 
 import { Git } from "@efftui/release/git/Git.ts"
 import { GitHub } from "@efftui/release/github/GitHub.ts"
@@ -21,6 +23,12 @@ const checkIn = (root: string, tag: Option.Option<string>) =>
     Effect.provide(releaseLayer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
   )
 
+const PackageJson = Schema.fromJsonString(Schema.JsonObject)
+
+const decodePackageJson = Schema.decodeEffect(PackageJson)
+
+const encodePackageJson = Schema.encodeEffect(PackageJson)
+
 const scripts = ["gate", "perf:cpu"]
 
 const recordingCheckout = Effect.fnUntraced(function* (failing: Option.Option<string>) {
@@ -28,17 +36,19 @@ const recordingCheckout = Effect.fnUntraced(function* (failing: Option.Option<st
   const path = yield* Path.Path
   const layout = yield* stubCheckout("9.9.9")
   const log = path.join(layout.root, "checks.log")
-  const manifest = JSON.parse(yield* fs.readFileString(layout.packageJson))
+  const manifest = yield* fs.readFileString(layout.packageJson).pipe(Effect.flatMap(decodePackageJson))
 
   const record = (script: string) =>
     `printf '%s %s %s %s %s\\n' ${script} "$HOME" "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME" >> '${log}'${
       Option.contains(failing, script) ? "; exit 1" : ""
     }`
 
-  yield* fs.writeFileString(
-    layout.packageJson,
-    JSON.stringify({ ...manifest, scripts: Object.fromEntries(scripts.map((script) => [script, record(script)])) }),
-  )
+  const recording = yield* encodePackageJson({
+    ...manifest,
+    scripts: Object.fromEntries(scripts.map((script) => [script, record(script)])),
+  })
+
+  yield* fs.writeFileString(layout.packageJson, recording)
 
   const recorded = fs.readFileString(log).pipe(
     Effect.map((text) =>
@@ -69,10 +79,11 @@ describe("release check", () => {
         const recorded = yield* checkout.recorded
         const [first] = recorded
         const home = first?.home ?? ""
+        const ownHome = yield* Config.String("HOME").pipe(Config.withDefault(""))
 
         expect(recorded.map(({ script }) => script)).toEqual(["gate", "perf:cpu"])
         expect(home).not.toBe("")
-        expect(home).not.toBe(process.env.HOME ?? "")
+        expect(home).not.toBe(ownHome)
 
         for (const { home: recordedHome, xdg } of recorded) {
           expect(recordedHome).toBe(home)
@@ -80,7 +91,9 @@ describe("release check", () => {
           expect(xdg.every((directory) => directory.startsWith(`${home}/`))).toBe(true)
         }
 
-        expect(yield* fs.exists(home)).toBe(false)
+        const homeExists = yield* fs.exists(home)
+
+        expect(homeExists).toBe(false)
       }),
     30_000,
   )
@@ -93,8 +106,10 @@ describe("release check", () => {
 
         const error = yield* checkIn(checkout.root, Option.none()).pipe(Effect.flip)
 
+        const recorded = yield* checkout.recorded
+
         expect(error).toEqual(CheckFailed.make({ check: "gate", exitCode: 1 }))
-        expect((yield* checkout.recorded).map(({ script }) => script)).toEqual(["gate"])
+        expect(recorded.map(({ script }) => script)).toEqual(["gate"])
       }),
     30_000,
   )
@@ -106,8 +121,10 @@ describe("release check", () => {
 
       const error = yield* checkIn(checkout.root, Option.some("v0.0.1")).pipe(Effect.flip)
 
+      const logExists = yield* fs.exists(checkout.log)
+
       expect(error).toEqual(TagMismatch.make({ tag: "v0.0.1", version: "9.9.9" }))
-      expect(yield* fs.exists(checkout.log)).toBe(false)
+      expect(logExists).toBe(false)
     }),
   )
 })

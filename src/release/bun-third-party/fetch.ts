@@ -30,19 +30,27 @@ export type FileBytes = { readonly path: string; readonly bytes: Uint8Array }
 export type TreeEntry = { readonly type: string; readonly name: string; readonly object: string }
 
 const git = (directory: string, args: Array.NonEmptyReadonlyArray<string>) =>
-  run(ChildProcess.make("git", ["--git-dir", `${directory}/.git`, "--work-tree", directory, ...args]), `git ${args[0]}`)
+  run(
+    ChildProcess.make("git", ["--git-dir", `${directory}/.git`, "--work-tree", directory, ...args], {
+      forceKillAfter: "5 seconds",
+    }),
+    `git ${args[0]}`,
+  )
 
 const bare = (repository: string, args: Array.NonEmptyReadonlyArray<string>) =>
-  run(ChildProcess.make("git", ["--git-dir", repository, ...args]), `git ${args[0]}`)
+  run(ChildProcess.make("git", ["--git-dir", repository, ...args], { forceKillAfter: "5 seconds" }), `git ${args[0]}`)
 
 const slug = (url: string) => url.replace(/^https?:\/\//, "").replaceAll(/[^A-Za-z0-9.-]+/g, "_")
 
 const isCacheOf = Effect.fnUntraced(
   function* (repository: string, url: string) {
-    const [isBare, origin] = yield* Effect.all([
-      bare(repository, ["rev-parse", "--is-bare-repository"]),
-      bare(repository, ["config", "--get", "remote.origin.url"]),
-    ])
+    const [isBare, origin] = yield* Effect.all(
+      [
+        bare(repository, ["rev-parse", "--is-bare-repository"]),
+        bare(repository, ["config", "--get", "remote.origin.url"]),
+      ],
+      { concurrency: 1 },
+    )
 
     return String.trim(isBare) === "true" && String.trim(origin) === url
   },
@@ -98,7 +106,7 @@ export const fetchCommit = Effect.fn("BunThirdParty.fetchCommit")(function* (cac
 
   yield* bare(repository, ["fetch", "-q", "--depth", "1", "--filter=tree:0", "origin", ref])
 
-  const fetched = String.trim(yield* bare(repository, ["rev-parse", "FETCH_HEAD"]))
+  const fetched = yield* bare(repository, ["rev-parse", "FETCH_HEAD"]).pipe(Effect.map(String.trim))
 
   if (pinned && fetched !== ref) {
     return yield* ChecksumMismatch.make({ source: `${url}@${ref}`, expected: ref, actual: fetched })
@@ -138,17 +146,21 @@ const blob = Effect.fnUntraced(function* (repository: string, object: string) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 
   const handle = yield* spawner
-    .spawn(ChildProcess.make("git", ["--git-dir", repository, "cat-file", "blob", object]))
+    .spawn(
+      ChildProcess.make("git", ["--git-dir", repository, "cat-file", "blob", object], { forceKillAfter: "5 seconds" }),
+    )
     .pipe(Effect.mapError(catFileFailed))
 
   const [bytes, stderr, exitCode] = yield* Effect.all(
-    [Stream.mkUint8Array(handle.stdout), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
+    [Stream.mkUint8Array(handle.stdout), handle.stderr.pipe(Stream.decodeText(), Stream.mkString), handle.exitCode],
     { concurrency: "unbounded" },
   ).pipe(Effect.mapError(catFileFailed))
 
-  return exitCode === 0
-    ? bytes
-    : yield* CommandFailed.make({ command: "git cat-file", detail: `${object}: ${String.trim(stderr)}` })
+  if (exitCode !== 0) {
+    return yield* CommandFailed.make({ command: "git cat-file", detail: `${object}: ${String.trim(stderr)}` })
+  }
+
+  return bytes
 }, Effect.scoped)
 
 /** The bytes of `paths` at `commit` of a repository fetched with `fetchCommit`. */
@@ -160,8 +172,10 @@ export const readTree = Effect.fn("BunThirdParty.readTree")(function* (
 ) {
   const repository = yield* repositoryOf(cache, url)
 
-  return yield* Effect.forEach(paths, (file) =>
-    Effect.map(blob(repository, `${commit}:${file}`), (bytes): FileBytes => ({ path: file, bytes })),
+  return yield* Effect.forEach(
+    paths,
+    (file) => Effect.map(blob(repository, `${commit}:${file}`), (bytes): FileBytes => ({ path: file, bytes })),
+    { concurrency: 1 },
   )
 })
 
@@ -188,8 +202,8 @@ export const checkout = Effect.fn("BunThirdParty.checkout")(function* (
     Effect.catchTag("Release.CommandFailed", () => Effect.succeed("")),
   )
 
-  const clean =
-    head === commit && String.isEmpty(yield* git(directory, ["status", "--porcelain", "--untracked-files=no"]))
+  const unchanged = git(directory, ["status", "--porcelain", "--untracked-files=no"]).pipe(Effect.map(String.isEmpty))
+  const clean = yield* head === commit ? unchanged : Effect.succeed(false)
 
   if (clean) {
     if (partial) {
@@ -211,7 +225,7 @@ export const checkout = Effect.fn("BunThirdParty.checkout")(function* (
   yield* git(directory, ["fetch", "-q", "--depth", "1", ...(partial ? ["--filter=blob:none"] : []), "origin", commit])
   yield* git(directory, ["checkout", "-q", "--detach", commit])
 
-  const checkedOut = String.trim(yield* git(directory, ["rev-parse", "HEAD"]))
+  const checkedOut = yield* git(directory, ["rev-parse", "HEAD"]).pipe(Effect.map(String.trim))
 
   if (checkedOut !== commit) {
     return yield* ChecksumMismatch.make({ source: url, expected: commit, actual: checkedOut })
@@ -229,11 +243,14 @@ export const download = Effect.fn("BunThirdParty.download")(function* (url: stri
 
   yield* Effect.annotateCurrentSpan({ url })
 
-  const check = Effect.fnUntraced(function* (bytes: Uint8Array) {
-    const actual = Hex.encode(yield* crypto.digest(algorithms[digest.algorithm], bytes))
-
-    return actual === digest.hex ? bytes : yield* ChecksumMismatch.make({ source: url, expected: digest.hex, actual })
-  })
+  const check = (bytes: Uint8Array) =>
+    crypto.digest(algorithms[digest.algorithm], bytes).pipe(
+      Effect.map(Hex.encode),
+      Effect.filterOrFail(
+        (actual) => actual === digest.hex,
+        (actual) => ChecksumMismatch.make({ source: url, expected: digest.hex, actual }),
+      ),
+    )
 
   if (yield* fs.exists(file)) {
     const cached = yield* fs.readFile(file)
@@ -246,8 +263,10 @@ export const download = Effect.fn("BunThirdParty.download")(function* (url: stri
   const bytes = yield* client.get(url).pipe(
     Effect.flatMap(HttpClientResponse.filterStatusOk),
     Effect.flatMap((response) => response.arrayBuffer),
-    Effect.map((buffer) => new Uint8Array(buffer)),
-    Effect.mapError((cause) => DownloadFailed.make({ source: url, cause })),
+    Effect.mapBoth({
+      onSuccess: (buffer) => new Uint8Array(buffer),
+      onFailure: (cause) => DownloadFailed.make({ source: url, cause }),
+    }),
   )
 
   yield* check(bytes)
@@ -263,7 +282,10 @@ export const extract = Effect.fnUntraced(function* (archive: string, members: Re
   const fs = yield* FileSystem.FileSystem
   const directory = yield* fs.makeTempDirectoryScoped()
 
-  yield* run(ChildProcess.make("tar", ["-xzf", archive, "-C", directory, ...members]), "tar")
+  yield* run(
+    ChildProcess.make("tar", ["-xzf", archive, "-C", directory, ...members], { forceKillAfter: "5 seconds" }),
+    "tar",
+  )
 
   return directory
 })

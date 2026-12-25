@@ -29,8 +29,11 @@ describe("release free port", () => {
 
       yield* Queue.offerAll(candidates, [held, held, free])
 
-      expect(yield* freePort(Queue.take(candidates))).toBe(free)
-      expect(yield* Queue.size(candidates)).toBe(0)
+      const chosen = yield* freePort(Queue.take(candidates))
+      const remaining = yield* Queue.size(candidates)
+
+      expect(chosen).toBe(free)
+      expect(remaining).toBe(0)
     }),
   )
 
@@ -39,11 +42,13 @@ describe("release free port", () => {
       const held = yield* heldPort
       const draws = yield* Ref.make(0)
 
-      const error = yield* freePort(Ref.update(draws, (count) => count + 1).pipe(Effect.as(held))).pipe(Effect.flip)
+      const error = yield* Ref.update(draws, (count) => count + 1).pipe(Effect.as(held), freePort, Effect.flip)
+
+      const drawn = yield* Ref.get(draws)
 
       expect(error).toBeInstanceOf(PortUnavailable)
       expect(error).toMatchObject({ port: held, cause: { code: "EADDRINUSE" } })
-      expect(yield* Ref.get(draws)).toBe(21)
+      expect(drawn).toBe(21)
     }),
   )
 })

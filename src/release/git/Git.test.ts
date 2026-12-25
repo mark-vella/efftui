@@ -31,11 +31,15 @@ describe("Git", () => {
         return yield* git.status
       }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
 
-      expect(yield* status).toEqual({ branch: Option.some(BranchName.make("main")), clean: true })
+      const initial = yield* status
+
+      expect(initial).toEqual({ branch: Option.some(BranchName.make("main")), clean: true })
 
       yield* fs.writeFileString(path.join(repository.directory, "notes.txt"), "draft\n")
 
-      expect(yield* status).toEqual({ branch: Option.some(BranchName.make("main")), clean: false })
+      const drafted = yield* status
+
+      expect(drafted).toEqual({ branch: Option.some(BranchName.make("main")), clean: false })
     }),
   )
 
@@ -53,7 +57,9 @@ describe("Git", () => {
         yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.9" })
         yield* repository.git(["checkout", "--quiet", "--detach"])
 
-        expect(yield* git.status).toEqual({ branch: Option.none(), clean: true })
+        const status = yield* git.status
+
+        expect(status).toEqual({ branch: Option.none(), clean: true })
       }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
     }),
   )
@@ -76,8 +82,10 @@ describe("Git", () => {
 
         const committed = yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.10" })
 
+        const head = yield* git.headCommit
+
         expect(committed).not.toBe(start)
-        expect(yield* git.headCommit).toBe(committed)
+        expect(head).toBe(committed)
       }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
     }),
   )
@@ -96,12 +104,16 @@ describe("Git", () => {
 
         yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.9" })
 
-        expect(yield* git.headSubject).toBe("chore(release): v9.9.9")
+        const firstSubject = yield* git.headSubject
+
+        expect(firstSubject).toBe("chore(release): v9.9.9")
 
         yield* fs.writeFileString(file, '{ "version": "9.9.10" }\n')
         yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.10\n\nBump the version." })
 
-        expect(yield* git.headSubject).toBe("chore(release): v9.9.10")
+        const secondSubject = yield* git.headSubject
+
+        expect(secondSubject).toBe("chore(release): v9.9.10")
       }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
     }),
   )
@@ -139,6 +151,7 @@ describe("Git", () => {
               stdin: "ignore",
               stdout: "ignore",
               stderr: "inherit",
+              forceKillAfter: "5 seconds",
             }),
           )
 
@@ -188,14 +201,20 @@ describe("Git", () => {
             const git = yield* Git
             const signed = yield* git.headCommit
 
-            expect(yield* git.status).toEqual({ branch: Option.some(BranchName.make("main")), clean: true })
-            expect(yield* git.headSubject).toBe("chore(release): v9.9.9")
+            const signedStatus = yield* git.status
+            const signedSubject = yield* git.headSubject
+
+            expect(signedStatus).toEqual({ branch: Option.some(BranchName.make("main")), clean: true })
+            expect(signedSubject).toBe("chore(release): v9.9.9")
 
             yield* git.createTag({ tag: TagName.make("v9.9.8"), message: "v9.9.8" })
             yield* git.createTag({ tag: TagName.make("v9.9.9"), message: "v9.9.9" })
 
-            expect(yield* git.tagCommit(TagName.make("v9.9.9"))).toEqual(Option.some(signed))
-            expect(yield* git.tagCommit(TagName.make("v1.0.0"))).toEqual(Option.none())
+            const maybeSigned = yield* git.tagCommit(TagName.make("v9.9.9"))
+            const maybeAbsent = yield* git.tagCommit(TagName.make("v1.0.0"))
+
+            expect(maybeSigned).toEqual(Option.some(signed))
+            expect(maybeAbsent).toEqual(Option.none())
 
             yield* git.push({ branch: BranchName.make("main"), tag: TagName.make("v9.9.9") })
 
@@ -203,20 +222,30 @@ describe("Git", () => {
             yield* repository.git(["add", "package.json"])
             yield* git.unstageFile("package.json")
 
-            expect(yield* fs.readFileString(file)).toBe('{ "version": "9.9.10" }\n')
-            expect(yield* git.status).toEqual({ branch: Option.some(BranchName.make("main")), clean: false })
+            const contents = yield* fs.readFileString(file)
+            const unstagedStatus = yield* git.status
+
+            expect(contents).toBe('{ "version": "9.9.10" }\n')
+            expect(unstagedStatus).toEqual({ branch: Option.some(BranchName.make("main")), clean: false })
 
             const next = yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.10" })
 
+            const nextHead = yield* git.headCommit
+            const nextSubject = yield* git.headSubject
+
             expect(next).not.toBe(signed)
-            expect(yield* git.headCommit).toBe(next)
-            expect(yield* git.headSubject).toBe("chore(release): v9.9.10")
+            expect(nextHead).toBe(next)
+            expect(nextSubject).toBe("chore(release): v9.9.10")
 
             yield* git.createTag({ tag: TagName.make("v9.9.10"), message: "v9.9.10" })
 
-            expect(yield* git.tagCommit(TagName.make("v9.9.10"))).toEqual(Option.some(next))
-            expect(yield* git.tagCommit(TagName.make("v9.9.9"))).toEqual(Option.some(signed))
-            expect(yield* origin).toEqual({
+            const maybeNext = yield* git.tagCommit(TagName.make("v9.9.10"))
+            const maybeStillSigned = yield* git.tagCommit(TagName.make("v9.9.9"))
+            const firstPush = yield* origin
+
+            expect(maybeNext).toEqual(Option.some(next))
+            expect(maybeStillSigned).toEqual(Option.some(signed))
+            expect(firstPush).toEqual({
               main: signed,
               v998: Option.none(),
               v999: Option.some(signed),
@@ -225,7 +254,9 @@ describe("Git", () => {
 
             yield* git.push({ branch: BranchName.make("main"), tag: TagName.make("v9.9.10") })
 
-            expect(yield* origin).toEqual({
+            const secondPush = yield* origin
+
+            expect(secondPush).toEqual({
               main: next,
               v998: Option.none(),
               v999: Option.some(signed),
@@ -254,12 +285,17 @@ describe("Git", () => {
 
         yield* git.unstageFile("package.json")
 
-        expect(yield* fs.readFileString(file)).toBe('{ "version": "9.9.10" }\n')
-        expect(yield* git.status).toEqual({ branch: Option.some(BranchName.make("main")), clean: false })
+        const contents = yield* fs.readFileString(file)
+        const editedStatus = yield* git.status
+
+        expect(contents).toBe('{ "version": "9.9.10" }\n')
+        expect(editedStatus).toEqual({ branch: Option.some(BranchName.make("main")), clean: false })
 
         yield* fs.writeFileString(file, '{ "version": "9.9.9" }\n')
 
-        expect(yield* git.status).toEqual({ branch: Option.some(BranchName.make("main")), clean: true })
+        const restoredStatus = yield* git.status
+
+        expect(restoredStatus).toEqual({ branch: Option.some(BranchName.make("main")), clean: true })
       }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
     }),
   )
@@ -279,18 +315,26 @@ describe("Git", () => {
 
         yield* git.createTag({ tag: TagName.make("v9.9.9"), message: "v9.9.9" })
 
-        expect(yield* git.headCommit).toBe(tagged)
-        expect(yield* git.tagCommit(TagName.make("v9.9.9"))).toEqual(Option.some(tagged))
-        expect(yield* git.tagCommit(TagName.make("v1.0.0"))).toEqual(Option.none())
-        expect(yield* git.status).toEqual({ branch: Option.some(BranchName.make("main")), clean: true })
+        const head = yield* git.headCommit
+        const maybeTagged = yield* git.tagCommit(TagName.make("v9.9.9"))
+        const maybeAbsent = yield* git.tagCommit(TagName.make("v1.0.0"))
+        const status = yield* git.status
+
+        expect(head).toBe(tagged)
+        expect(maybeTagged).toEqual(Option.some(tagged))
+        expect(maybeAbsent).toEqual(Option.none())
+        expect(status).toEqual({ branch: Option.some(BranchName.make("main")), clean: true })
 
         yield* fs.writeFileString(file, '{ "version": "9.9.10" }\n')
 
         const next = yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.10" })
 
+        const nextHead = yield* git.headCommit
+        const maybeStillTagged = yield* git.tagCommit(TagName.make("v9.9.9"))
+
         expect(next).not.toBe(tagged)
-        expect(yield* git.headCommit).toBe(next)
-        expect(yield* git.tagCommit(TagName.make("v9.9.9"))).toEqual(Option.some(tagged))
+        expect(nextHead).toBe(next)
+        expect(maybeStillTagged).toEqual(Option.some(tagged))
       }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
     }),
   )
@@ -311,10 +355,12 @@ describe("Git", () => {
           .commitFile({ file: "package.json", message: "chore(release): v9.9.9 again" })
           .pipe(Effect.flip)
 
+        const head = yield* git.headCommit
+
         expect(error).toBeInstanceOf(CommandFailed)
         expect(error.operation).toBe("commitFile")
-        expect(Cause.pretty(Cause.fail(error))).toContain("nothing to commit, working tree clean")
-        expect(yield* git.headCommit).toBe(committed)
+        expect(error.pipe(Cause.fail, Cause.pretty)).toContain("nothing to commit, working tree clean")
+        expect(head).toBe(committed)
       }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
     }),
   )
@@ -345,10 +391,12 @@ describe("Git", () => {
             .commitFile({ file: "package.json", message: "chore(release): v9.9.10" })
             .pipe(Effect.flip)
 
+          const head = yield* git.headCommit
+
           expect(error).toBeInstanceOf(CommandFailed)
           expect(error.operation).toBe("commitFile")
-          expect(Cause.pretty(Cause.fail(error))).toContain(says)
-          expect(yield* git.headCommit).toBe(committed)
+          expect(error.pipe(Cause.fail, Cause.pretty)).toContain(says)
+          expect(head).toBe(committed)
         }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
       }),
     )
@@ -378,7 +426,7 @@ describe("Git", () => {
         }
 
         const git = (cwd: string, args: ReadonlyArray<string>) =>
-          spawner.string(ChildProcess.make("git", args, { cwd, env, extendEnv: false }))
+          spawner.string(ChildProcess.make("git", args, { cwd, env, extendEnv: false, forceKillAfter: "5 seconds" }))
 
         yield* fs.writeFileString(ssh, '#!/bin/sh\nfor command; do :; done\nexec sh -c "$command"\n')
         yield* fs.chmod(ssh, 0o755)
@@ -390,31 +438,32 @@ describe("Git", () => {
           ChildProcess.make(
             process.execPath,
             [path.join(import.meta.dirname, "..", "testing", "release-version-program.ts")],
-            { cwd: repository.directory, env, extendEnv: false, stdin: "ignore" },
+            { cwd: repository.directory, env, extendEnv: false, stdin: "ignore", forceKillAfter: "5 seconds" },
           ),
         )
 
         const printed = yield* Effect.all(
           {
-            stdout: Stream.mkString(Stream.decodeText(handle.stdout)),
-            stderr: Stream.mkString(Stream.decodeText(handle.stderr)),
+            stdout: handle.stdout.pipe(Stream.decodeText(), Stream.mkString),
+            stderr: handle.stderr.pipe(Stream.decodeText(), Stream.mkString),
           },
           { concurrency: "unbounded" },
         )
 
-        expect({ ...printed, exitCode: yield* handle.exitCode }).toMatchObject({
+        const exitCode = yield* handle.exitCode
+
+        expect({ ...printed, exitCode }).toMatchObject({
           stderr: "",
           exitCode: ChildProcessSpawner.ExitCode(0),
         })
 
         const committed = printed.stdout.trim()
 
-        expect(yield* git(repository.directory, ["log", "-1", "--format=%an <%ae>%n%cn <%ce>"])).toBe(
-          "Ada Author <ada@efftui.invalid>\nCy Committer <cy@efftui.invalid>\n",
-        )
-        expect(yield* git(repository.origin, ["rev-parse", "main", "v9.9.9^{commit}"])).toBe(
-          `${committed}\n${committed}\n`,
-        )
+        const identities = yield* git(repository.directory, ["log", "-1", "--format=%an <%ae>%n%cn <%ce>"])
+        const pushed = yield* git(repository.origin, ["rev-parse", "main", "v9.9.9^{commit}"])
+
+        expect(identities).toBe("Ada Author <ada@efftui.invalid>\nCy Committer <cy@efftui.invalid>\n")
+        expect(pushed).toBe(`${committed}\n${committed}\n`)
       }),
   )
 
@@ -442,21 +491,25 @@ describe("Git", () => {
         return { main: yield* git.headCommit, tag: yield* git.tagCommit(tag) }
       }).pipe(Effect.provide(gitIsolatedLayer(repository.origin)))
 
-      expect(
-        yield* Effect.gen(function* () {
-          const git = yield* Git
+      const maybeOriginTag = yield* Effect.gen(function* () {
+        const git = yield* Git
 
-          return yield* git.tagCommit(tag)
-        }).pipe(Effect.provide(gitIsolatedLayer(repository.origin))),
-      ).toEqual(Option.none())
+        return yield* git.tagCommit(tag)
+      }).pipe(Effect.provide(gitIsolatedLayer(repository.origin)))
 
-      yield* push
-
-      expect(yield* origin).toEqual({ main: committed, tag: Option.some(committed) })
+      expect(maybeOriginTag).toEqual(Option.none())
 
       yield* push
 
-      expect(yield* origin).toEqual({ main: committed, tag: Option.some(committed) })
+      const firstPush = yield* origin
+
+      expect(firstPush).toEqual({ main: committed, tag: Option.some(committed) })
+
+      yield* push
+
+      const secondPush = yield* origin
+
+      expect(secondPush).toEqual({ main: committed, tag: Option.some(committed) })
     }),
   )
 
@@ -489,12 +542,14 @@ describe("Git", () => {
         return yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.10" })
       }).pipe(Effect.provide(gitIsolatedLayer(nested)), Effect.flip)
 
+      const after = yield* enclosing
+
       expect(error).toBeInstanceOf(CommandFailed)
       expect(error.operation).toBe("commitFile")
       expect(error.message).toBe(
         "Git could not complete the release commit; check git status before running release version again",
       )
-      expect(yield* enclosing).toBe(before)
+      expect(after).toBe(before)
     }),
   )
 })

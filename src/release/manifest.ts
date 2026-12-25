@@ -1,13 +1,19 @@
 import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
+import * as Schema from "effect/Schema"
 
 import type { RootPackage } from "./model.ts"
 import { platformPackageName, targets } from "./targets.ts"
 import type { Target } from "./targets.ts"
 
+const encodeManifest = Schema.encodeEffect(Schema.fromJsonString(Schema.JsonObject, { space: 2 }))
+
 /** The package.json of `target`'s binary package: no `bin`, installable only where `target` runs. */
-export const platformManifest = (pkg: RootPackage, target: Target) => {
+export const platformManifest = (input: { readonly pkg: RootPackage; readonly target: Target }) => {
+  const { pkg, target } = input
+
   const head = {
     name: platformPackageName(target),
     version: pkg.version,
@@ -42,3 +48,10 @@ export const launcherManifest = (pkg: RootPackage) => ({
   optionalDependencies: Record.fromEntries(Array.map(targets, (target) => [platformPackageName(target), pkg.version])),
   publishConfig: { access: "public" },
 })
+
+/** The text of the package.json file that holds `manifest`. */
+export const manifestJson = (manifest: ReturnType<typeof platformManifest> | ReturnType<typeof launcherManifest>) =>
+  encodeManifest(manifest).pipe(
+    Effect.map((json) => `${json}\n`),
+    Effect.orDie,
+  )

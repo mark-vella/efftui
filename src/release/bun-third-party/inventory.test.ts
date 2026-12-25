@@ -121,7 +121,9 @@ describe("Bun runtime third-party inventory", () => {
 
   it.effect("read the package directories Bun's codegen installs and bundles", () =>
     Effect.gen(function* () {
-      expect(yield* npmRoots(codegen)).toEqual(["packages/bun-error", "src/node-fallbacks"])
+      const roots = yield* npmRoots(codegen)
+
+      expect(roots).toEqual(["packages/bun-error", "src/node-fallbacks"])
     }),
   )
 
