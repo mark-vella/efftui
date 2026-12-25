@@ -6,7 +6,7 @@ import * as Record from "effect/Record"
 import { builtInThemes } from "@efftui/theme/catalog.ts"
 import { contrast } from "@efftui/theme/contrast.ts"
 
-import { flameInks } from "./FlamePane.tsx"
+import { flameInks } from "./inks.ts"
 
 const verified = Record.keys(builtInThemes)
 

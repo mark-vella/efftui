@@ -10,7 +10,7 @@ import type { FlameRows, Split } from "@efftui/ui/layout-budget.ts"
 
 import * as FlameLayout from "./FlameLayout.ts"
 import type { FlameRun } from "./FlameLayout.ts"
-import * as Machine from "./machine.ts"
+import * as State from "./state.ts"
 
 export type FlamePane = {
   readonly layout: Split
@@ -32,25 +32,25 @@ const allTracesTitle = (traces: number) => {
   return traces === 1 ? "Flame · 1 trace" : `Flame · all ${traces} traces`
 }
 
-const titleOf = (context: Machine.FlameContext, columns: number) =>
+const titleOf = (state: State.FlameState, columns: number) =>
   endEllipsis(
-    `${TraceScope.match(context.scope, {
-      AllTraces: () => allTracesTitle(context.tree.roots.length),
-      Trace: (trace) => `Flame · trace ${Machine.rootLabel(context.tree, trace.rootId)}`,
-    })}${Array.isReadonlyArrayEmpty(context.zoom) ? "" : " · zoomed"}`,
+    `${TraceScope.match(state.scope, {
+      AllTraces: () => allTracesTitle(state.tree.roots.length),
+      Trace: (trace) => `Flame · trace ${State.rootLabel(state.tree, trace.rootId)}`,
+    })}${Array.isReadonlyArrayEmpty(state.zoom) ? "" : " · zoomed"}`,
     Number.max(columns - 6, 0),
   )
 
-const spansIn = (context: Machine.FlameContext) =>
-  TraceScope.match(context.scope, {
-    AllTraces: () => SpanTree.spanCounts(context.tree),
-    Trace: (trace) => SpanTree.traceSpanCounts(context.tree, trace.rootId),
+const spansIn = (state: State.FlameState) =>
+  TraceScope.match(state.scope, {
+    AllTraces: () => SpanTree.spanCounts(state.tree),
+    Trace: (trace) => SpanTree.traceSpanCounts(state.tree, trace.rootId),
   }).reported
 
-const summaryOf = (context: Machine.FlameContext, roomy: boolean) => {
+const summaryOf = (state: State.FlameState, roomy: boolean) => {
   const facts = [
-    plural(spansIn(context), "span"),
-    Machine.graphOf(context).settled ? "settled" : "live",
+    plural(spansIn(state), "span"),
+    State.graphOf(state).settled ? "settled" : "live",
     "width = total time, not a timeline",
   ]
 
@@ -62,33 +62,33 @@ const depthText = (depths: { readonly first: number; readonly shown: number; rea
     ? `${plural(depths.total, "depth")}, none fit`
     : `depth ${depths.first + 1}–${Number.min(depths.first + depths.shown, depths.total)} of ${depths.total}`
 
-export const flamePane = (context: Machine.FlameContext): FlamePane => {
-  const layout = Machine.layoutOf(context)
-  const graph = Machine.graphRows(context)
-  const frame = Machine.frameOf(context)
-  const rows = FlameLayout.boxRows(frame, { first: context.rowOffset, count: graph.depths })
-  const details = Machine.detailsOf(context)
+export const flamePane = (state: State.FlameState): FlamePane => {
+  const layout = State.layoutOf(state)
+  const graph = State.graphRows(state)
+  const frame = State.frameOf(state)
+  const rows = FlameLayout.boxRows(frame, { first: state.rowOffset, count: graph.depths })
+  const details = State.detailsOf(state)
 
   return {
     layout,
     graph,
-    title: titleOf(context, layout.main.columns),
-    summary: summaryOf(context, layout.roomy),
+    title: titleOf(state, layout.main.columns),
+    summary: summaryOf(state, layout.roomy),
     depth: depthText({
-      first: context.rowOffset,
+      first: state.rowOffset,
       shown: graph.depths,
-      total: Machine.rowCount(frame.root, context.zoom),
+      total: State.rowCount(frame.root, state.zoom),
     }),
-    storeIsEmpty: Array.isReadonlyArrayEmpty(context.tree.roots),
+    storeIsEmpty: Array.isReadonlyArrayEmpty(state.tree.roots),
     rows: Array.filterMap(rows, (boxes) =>
       Array.isReadonlyArrayNonEmpty(boxes)
         ? Result.succeed({
             depth: Array.headNonEmpty(boxes).depth,
-            runs: FlameLayout.paintRow(boxes, frame.width, context.selected),
+            runs: FlameLayout.paintRow(boxes, frame.width, state.selected),
           })
         : Result.failVoid,
     ),
     details,
-    detailsTop: Details.shownOffset(context.detailsTop, details.full.length, Machine.detailsRows(context)),
+    detailsTop: Details.shownOffset(state.detailsTop, details.full.length, State.detailsRows(state)),
   }
 }

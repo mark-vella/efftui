@@ -4,10 +4,15 @@ import * as Effect from "effect/Effect"
 import * as HashSet from "effect/HashSet"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
 import * as Result from "effect/Result"
 import * as TestClock from "effect/testing/TestClock"
+import * as TestHost from "effect/ui/testing/TestHost"
 
+import type { Viewport } from "@efftui/app/scroll.ts"
 import { CommandRequest, CommandRequests, commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
+import type { CommandId } from "@efftui/keymap/keybind.ts"
+import { componentHost, modelOf, press, reach } from "@efftui/testing/component.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { spanStores } from "@efftui/testing/remote-session.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
@@ -25,15 +30,12 @@ import {
 } from "@efftui/tracer/fixtures.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { overflowHint } from "@efftui/ui/overflow.ts"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
 
 import * as TimelineLayout from "./TimelineLayout.ts"
-import { timelineDetailsSelected, timelineMachine, timelineSelected } from "./machine.ts"
-import type { TimelineContext, TimelineEvent } from "./machine.ts"
+import { WaterfallEvents, WaterfallMessage, WaterfallPane } from "./WaterfallPane.ts"
 import { timelinePane } from "./pane.ts"
-
-type TimelineActor = EffectActor<typeof timelineMachine>
+import { timelineDetailsSelected, timelineSelected } from "./state.ts"
+import type { TimelineState } from "./state.ts"
 
 const nanosPerMilli = 1_000_000
 
@@ -63,16 +65,16 @@ const ingestAll = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
     Effect.forEach(messages, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
   )
 
-const windowOf = (context: TimelineContext) =>
-  Option.map(context.framing, ({ window }) => [millisOf(window.start), millisOf(window.end)])
+const windowOf = (state: TimelineState) =>
+  Option.map(state.framing, ({ window }) => [millisOf(window.start), millisOf(window.end)])
 
-const boundsOf = (context: TimelineContext) =>
-  Option.map(context.framing, ({ bounds }) => [millisOf(bounds.start), millisOf(bounds.end)])
+const boundsOf = (state: TimelineState) =>
+  Option.map(state.framing, ({ bounds }) => [millisOf(bounds.start), millisOf(bounds.end)])
 
-const rowTexts = (context: TimelineContext) =>
-  Array.map(timelinePane(context).rows, (row) => `${row.isSelected ? ">" : " "}${row.name}`)
+const rowTexts = (state: TimelineState) =>
+  Array.map(timelinePane(state).rows, (row) => `${row.isSelected ? ">" : " "}${row.name}`)
 
-const headerOf = (context: TimelineContext): string => timelinePane(context).summary.full
+const headerOf = (state: TimelineState): string => timelinePane(state).summary.full
 
 const lineText = Details.DetailLine.$match({
   Title: ({ text }) => text,
@@ -83,54 +85,61 @@ const lineText = Details.DetailLine.$match({
   Blank: () => "",
 })
 
-const infoLines = (context: TimelineContext) =>
-  Array.filter(Array.map(timelinePane(context).details.full, lineText), (line) => line !== "")
+const infoLines = (state: TimelineState) =>
+  Array.filter(Array.map(timelinePane(state).details.full, lineText), (line) => line !== "")
 
-const shownDetails = (context: TimelineContext) => {
-  const pane = timelinePane(context)
+const shownDetails = (state: TimelineState) => {
+  const view = timelinePane(state)
 
-  return Array.map(Array.drop(pane.details.full, pane.detailsTop), lineText)
+  return Array.map(Array.drop(view.details.full, view.detailsTop), lineText)
 }
 
-const after = (
-  actor: TimelineActor,
-  events: ReadonlyArray<TimelineEvent>,
-  settled: (context: TimelineContext) => boolean,
-) =>
-  Effect.forEach(events, (event) => send(actor, event), { concurrency: 1, discard: true }).pipe(
-    Effect.andThen(waitFor(actor, (snapshot) => settled(snapshot.context))),
-    Effect.map((snapshot) => snapshot.context),
+const startPane = Effect.fnUntraced(function* (props: { readonly active: boolean }) {
+  const initial: typeof WaterfallPane.props.Type = { focus: "main", active: props.active, treeSpan: Option.none() }
+  const given = yield* Ref.make(initial)
+  const mounted = yield* TestHost.mount(WaterfallPane, initial)
+
+  return {
+    mounted,
+    change: (changed: Partial<typeof initial>) =>
+      Ref.updateAndGet(given, (current) => ({ ...current, ...changed })).pipe(
+        Effect.map((next) => mounted.setProps(next)),
+      ),
+  }
+})
+
+type StartedPane = Effect.Success<ReturnType<typeof startPane>>
+
+/** Presses the keys of `commands`, then waits until the pane satisfies `settled`. */
+const after = (pane: StartedPane, commands: ReadonlyArray<CommandId>, settled: (state: TimelineState) => boolean) =>
+  press(...commands).pipe(Effect.andThen(reach(pane.mounted, settled)))
+
+const show = (pane: StartedPane, settled: (state: TimelineState) => boolean) =>
+  pane.change({ active: true }).pipe(Effect.andThen(reach(pane.mounted, settled)))
+
+const hide = (pane: StartedPane) => pane.change({ active: false }).pipe(Effect.andThen(reach(pane.mounted, () => true)))
+
+const treeSelects = (pane: StartedPane, spanId: string) => pane.change({ treeSpan: Option.some(spanId) })
+
+const resize = (pane: StartedPane, body: Viewport, settled: (state: TimelineState) => boolean) =>
+  Effect.sync(() => pane.mounted.send(WaterfallMessage.ResizedBody({ body }))).pipe(
+    Effect.andThen(reach(pane.mounted, (state) => state.body.rows === body.rows && settled(state))),
   )
 
-type KeyEvent = Exclude<
-  TimelineEvent,
-  {
-    readonly type:
-      | "TREE.CHANGED"
-      | "CLOCK.TICKED"
-      | "VIEWPORT.RESIZED"
-      | "PANE.SHOWN"
-      | "PANE.HIDDEN"
-      | "TREE.SPAN_SELECTED"
-  }
->
+const presses = (count: number, command: CommandId) => Array.makeBy(count, () => command)
 
-const press = (type: KeyEvent["type"]): KeyEvent => ({ type })
+const isFramed = (state: TimelineState) => Option.isSome(state.framing)
 
-const presses = (count: number, type: KeyEvent["type"]) => Array.makeBy(count, () => press(type))
+const showsAllTraces = (state: TimelineState) => TraceScope.guards.AllTraces(state.scope)
 
-const isFramed = (context: TimelineContext) => Option.isSome(context.framing)
+const scopedTo = (rootId: string) => (state: TimelineState) =>
+  TraceScope.guards.Trace(state.scope) && state.scope.rootId === rootId
 
-const showsAllTraces = (context: TimelineContext) => TraceScope.guards.AllTraces(context.scope)
+const selected = (spanId: string) => (state: TimelineState) =>
+  Option.exists(state.selection, (selection) => selection.spanId === spanId)
 
-const scopedTo = (rootId: string) => (context: TimelineContext) =>
-  TraceScope.guards.Trace(context.scope) && context.scope.rootId === rootId
-
-const selected = (spanId: string) => (context: TimelineContext) =>
-  Option.exists(context.selection, (selection) => selection.spanId === spanId)
-
-const windowIs = (start: number, end: number) => (context: TimelineContext) =>
-  Option.exists(windowOf(context), ([shownStart, shownEnd]) => shownStart === start && shownEnd === end)
+const windowIs = (start: number, end: number) => (state: TimelineState) =>
+  Option.exists(windowOf(state), ([shownStart, shownEnd]) => shownStart === start && shownEnd === end)
 
 const startTimeline = Effect.fnUntraced(function* (
   messages: ReadonlyArray<SpanTree.Telemetry> = [...request, poll],
@@ -139,59 +148,54 @@ const startTimeline = Effect.fnUntraced(function* (
   yield* TestClock.adjust("12 millis")
   yield* ingestAll(messages)
 
-  const actor = yield* createEffectActor(timelineMachine)
+  const pane = yield* startPane({ active: true })
 
-  yield* after(actor, [{ type: "PANE.SHOWN" }, { type: "VIEWPORT.RESIZED", columns: 57, rows }], isFramed)
+  yield* resize(pane, { columns: 57, rows }, isFramed)
 
-  const context = yield* after(
-    actor,
-    [press("SCOPE.TOGGLE")],
-    (current) => isFramed(current) && showsAllTraces(current),
-  )
+  const state = yield* after(pane, ["timeline.scope"], (current) => isFramed(current) && showsAllTraces(current))
 
-  return { actor, context }
+  return { pane, state }
 })
 
-const finalFrame = (context: TimelineContext) =>
-  isFramed(context) &&
-  selected("request")(context) &&
-  Option.exists(SpanTree.find(context.tree, "request"), (node) => node.children.length === 3)
+const finalFrame = (state: TimelineState) =>
+  isFramed(state) &&
+  selected("request")(state) &&
+  Option.exists(SpanTree.find(state.tree, "request"), (node) => node.children.length === 3)
 
-const timingOf = (context: TimelineContext) => Array.filter(infoLines(context), (line) => /^(start|end):/.test(line))
+const timingOf = (state: TimelineState) => Array.filter(infoLines(state), (line) => /^(start|end):/.test(line))
 
-const underCursor = (context: TimelineContext) =>
-  Option.flatMap(timelinePane(context).detailsCursor, (line) =>
-    Array.get(Array.map(timelinePane(context).details.full, lineText), line),
+const underCursor = (state: TimelineState) =>
+  Option.flatMap(timelinePane(state).detailsCursor, (line) =>
+    Array.get(Array.map(timelinePane(state).details.full, lineText), line),
   )
 
-const facts = (context: TimelineContext) =>
-  Array.map(timelinePane(context).rows, (row) => `${row.duration} ${row.outcome}`)
+const facts = (state: TimelineState) => Array.map(timelinePane(state).rows, (row) => `${row.duration} ${row.outcome}`)
 
 for (const { where, layer } of spanStores) {
   describe(where, () => {
-    const it = testEffect(Layer.mergeAll(layer, commandRequestsLayer))
+    const it = testEffect(Layer.mergeAll(layer, commandRequestsLayer).pipe(Layer.provideMerge(componentHost)))
 
-    describe("timelineMachine", () => {
+    describe("waterfall pane", () => {
       it.effect(
         "the store's traces are framed from the earliest start to now while a span runs, following, with the newest root selected",
         () =>
           Effect.gen(function* () {
-            const { context } = yield* startTimeline()
+            const { state } = yield* startTimeline()
 
-            expect(windowOf(context)).toEqual(Option.some([0, 12]))
-            expect(headerOf(context)).toBe("2 traces · 5 spans · 0–12.0ms · following")
-            expect(rowTexts(context)).toEqual([" ▸ request", ">· poll"])
-            expect(Array.take(infoLines(context), 2)).toEqual(["poll", "RUNNING · 2.00ms+"])
+            expect(windowOf(state)).toEqual(Option.some([0, 12]))
+            expect(headerOf(state)).toBe("2 traces · 5 spans · 0–12.0ms · following")
+            expect(rowTexts(state)).toEqual([" ▸ request", ">· poll"])
+            expect(Array.take(infoLines(state), 2)).toEqual(["poll", "RUNNING · 2.00ms+"])
           }),
       )
 
       it.effect("k selects the oldest trace's root, whose info shows its timing, ids and missing location", () =>
         Effect.gen(function* () {
-          const { actor } = yield* startTimeline()
-          const context = yield* after(actor, [press("CURSOR.PREV")], selected("request"))
+          const { pane } = yield* startTimeline()
+          const state = yield* after(pane, ["timeline.prev"], selected("request"))
 
-          expect(rowTexts(context)).toEqual([">▸ request", " · poll"])
-          expect(infoLines(context)).toEqual([
+          expect(rowTexts(state)).toEqual([">▸ request", " · poll"])
+          expect(infoLines(state)).toEqual([
             "request",
             "OK · 8.00ms",
             "# Outcome",
@@ -217,15 +221,15 @@ for (const { where, layer } of spanStores) {
 
       it.effect("a failed span's info lists its error after its timing", () =>
         Effect.gen(function* () {
-          const { actor } = yield* startTimeline()
+          const { pane } = yield* startTimeline()
 
-          const context = yield* after(
-            actor,
-            [press("CURSOR.PREV"), press("ROW.EXPAND"), ...presses(2, "CURSOR.NEXT")],
+          const state = yield* after(
+            pane,
+            ["timeline.prev", "timeline.expand", ...presses(2, "timeline.next")],
             selected("query"),
           )
 
-          expect(Array.take(infoLines(context), 7)).toEqual([
+          expect(Array.take(infoLines(state), 7)).toEqual([
             "db.query",
             "FAILED · 4.00ms · Error",
             "# Outcome",
@@ -241,17 +245,17 @@ for (const { where, layer } of spanStores) {
         "l expands the selected span, h collapses it, and h on a child without children selects its parent even after l",
         () =>
           Effect.gen(function* () {
-            const { actor } = yield* startTimeline()
+            const { pane } = yield* startTimeline()
 
             const expanded = yield* after(
-              actor,
-              [press("CURSOR.PREV"), press("ROW.EXPAND")],
-              (context) => rowTexts(context).length === 5,
+              pane,
+              ["timeline.prev", "timeline.expand"],
+              (state) => rowTexts(state).length === 5,
             )
 
-            const onChild = yield* after(actor, presses(2, "CURSOR.NEXT"), selected("query"))
-            const onParent = yield* after(actor, [press("ROW.EXPAND"), press("ROW.COLLAPSE")], selected("request"))
-            const collapsed = yield* after(actor, [press("ROW.COLLAPSE")], (context) => rowTexts(context).length === 2)
+            const onChild = yield* after(pane, presses(2, "timeline.next"), selected("query"))
+            const onParent = yield* after(pane, ["timeline.expand", "timeline.collapse"], selected("request"))
+            const collapsed = yield* after(pane, ["timeline.collapse"], (state) => rowTexts(state).length === 2)
 
             expect(rowTexts(expanded)).toEqual([">▾ request", "   · auth", "   · db.query", "   · render", " · poll"])
             expect(rowTexts(onChild)).toEqual([" ▾ request", "   · auth", ">  · db.query", "   · render", " · poll"])
@@ -262,13 +266,13 @@ for (const { where, layer } of spanStores) {
 
       it.effect("g selects the newest trace's root", () =>
         Effect.gen(function* () {
-          const { actor } = yield* startTimeline()
+          const { pane } = yield* startTimeline()
 
-          yield* after(actor, [press("CURSOR.PREV")], selected("request"))
+          yield* after(pane, ["timeline.prev"], selected("request"))
 
-          const context = yield* after(actor, [press("CURSOR.NEWEST")], selected("poll"))
+          const state = yield* after(pane, ["timeline.newest"], selected("poll"))
 
-          expect(rowTexts(context)).toEqual([" ▸ request", ">· poll"])
+          expect(rowTexts(state)).toEqual([" ▸ request", ">· poll"])
         }),
       )
 
@@ -276,13 +280,13 @@ for (const { where, layer } of spanStores) {
         "zooming in keeps the selected span's start in place and stops following; zooming out stops at the whole trace",
         () =>
           Effect.gen(function* () {
-            const { actor } = yield* startTimeline()
+            const { pane } = yield* startTimeline()
 
-            yield* after(actor, [press("CURSOR.PREV"), press("ROW.EXPAND"), press("CURSOR.NEXT")], selected("auth"))
+            yield* after(pane, ["timeline.prev", "timeline.expand", "timeline.next"], selected("auth"))
 
-            const zoomedIn = yield* after(actor, [press("WINDOW.ZOOM_IN")], windowIs(0.5, 6.5))
-            const zoomedOut = yield* after(actor, [press("WINDOW.ZOOM_OUT")], windowIs(0, 12))
-            const atMost = yield* after(actor, [press("WINDOW.ZOOM_OUT"), press("CURSOR.PREV")], selected("request"))
+            const zoomedIn = yield* after(pane, ["timeline.zoom-in"], windowIs(0.5, 6.5))
+            const zoomedOut = yield* after(pane, ["timeline.zoom-out"], windowIs(0, 12))
+            const atMost = yield* after(pane, ["timeline.zoom-out", "timeline.prev"], selected("request"))
 
             expect([windowOf(zoomedIn), zoomedIn.following]).toEqual([Option.some([0.5, 6.5]), false])
             expect(windowOf(zoomedOut)).toEqual(Option.some([0, 12]))
@@ -295,7 +299,7 @@ for (const { where, layer } of spanStores) {
         "with an external span selected, zoom centres on the window, pan moves a quarter of it, and both stop at the bounds",
         () =>
           Effect.gen(function* () {
-            const { actor, context } = yield* startTimeline([
+            const { pane, state } = yield* startTimeline([
               ...request,
               span({
                 spanId: "local",
@@ -305,12 +309,12 @@ for (const { where, layer } of spanStores) {
               }),
             ])
 
-            expect(Option.map(context.selection, ({ spanId }) => spanId)).toEqual(Option.some("remote"))
+            expect(Option.map(state.selection, ({ spanId }) => spanId)).toEqual(Option.some("remote"))
 
-            const zoomed = yield* after(actor, [press("WINDOW.ZOOM_IN")], windowIs(3, 9))
-            const later = yield* after(actor, [press("WINDOW.PAN_LATER")], windowIs(4.5, 10.5))
-            const atEnd = yield* after(actor, presses(3, "WINDOW.PAN_LATER"), windowIs(6, 12))
-            const atStart = yield* after(actor, presses(5, "WINDOW.PAN_EARLIER"), windowIs(0, 6))
+            const zoomed = yield* after(pane, ["timeline.zoom-in"], windowIs(3, 9))
+            const later = yield* after(pane, ["timeline.pan-later"], windowIs(4.5, 10.5))
+            const atEnd = yield* after(pane, presses(3, "timeline.pan-later"), windowIs(6, 12))
+            const atStart = yield* after(pane, presses(5, "timeline.pan-earlier"), windowIs(0, 6))
 
             expect([windowOf(zoomed), windowOf(later), windowOf(atEnd), windowOf(atStart)]).toEqual([
               Option.some([3, 9]),
@@ -323,15 +327,15 @@ for (const { where, layer } of spanStores) {
 
       it.effect("fit shows the whole scope again after a zoom and follows it as the running span grows", () =>
         Effect.gen(function* () {
-          const { actor } = yield* startTimeline()
+          const { pane } = yield* startTimeline()
 
-          yield* after(actor, presses(2, "WINDOW.ZOOM_IN"), windowIs(7.5, 10.5))
+          yield* after(pane, presses(2, "timeline.zoom-in"), windowIs(7.5, 10.5))
 
-          const fitted = yield* after(actor, [press("WINDOW.FIT")], windowIs(0, 12))
+          const fitted = yield* after(pane, ["timeline.fit"], windowIs(0, 12))
 
           yield* TestClock.adjust("100 millis")
 
-          const grown = yield* after(actor, [], (context) => millisOf(context.now) === 112)
+          const grown = yield* after(pane, [], (state) => millisOf(state.now) === 112)
 
           expect([windowOf(fitted), headerOf(fitted)]).toEqual([
             Option.some([0, 12]),
@@ -343,11 +347,11 @@ for (const { where, layer } of spanStores) {
 
       it.effect("while following, a fitted window grows with a running span at every tick", () =>
         Effect.gen(function* () {
-          const { actor } = yield* startTimeline()
+          const { pane } = yield* startTimeline()
 
           yield* TestClock.adjust("100 millis")
 
-          const grown = yield* after(actor, [], windowIs(0, 112))
+          const grown = yield* after(pane, [], windowIs(0, 112))
 
           expect([boundsOf(grown), windowOf(grown), millisOf(grown.now)]).toEqual([
             Option.some([0, 112]),
@@ -361,15 +365,15 @@ for (const { where, layer } of spanStores) {
         "f follows again: a zoomed window jumps to the newest time and then slides along as the span runs",
         () =>
           Effect.gen(function* () {
-            const { actor } = yield* startTimeline()
+            const { pane } = yield* startTimeline()
 
-            yield* after(actor, [press("WINDOW.ZOOM_IN")], windowIs(5, 11))
+            yield* after(pane, ["timeline.zoom-in"], windowIs(5, 11))
 
-            const following = yield* after(actor, [press("FOLLOW.TOGGLE")], windowIs(6, 12))
+            const following = yield* after(pane, ["timeline.follow"], windowIs(6, 12))
 
             yield* TestClock.adjust("100 millis")
 
-            const slid = yield* after(actor, [], windowIs(106, 112))
+            const slid = yield* after(pane, [], windowIs(106, 112))
 
             expect([windowOf(following), following.following]).toEqual([Option.some([6, 12]), true])
             expect(windowOf(slid)).toEqual(Option.some([106, 112]))
@@ -378,12 +382,12 @@ for (const { where, layer } of spanStores) {
 
       it.effect("when not following, the window holds still while the running span stretches the bounds", () =>
         Effect.gen(function* () {
-          const { actor } = yield* startTimeline()
+          const { pane } = yield* startTimeline()
 
-          yield* after(actor, [press("WINDOW.ZOOM_IN")], windowIs(5, 11))
+          yield* after(pane, ["timeline.zoom-in"], windowIs(5, 11))
           yield* TestClock.adjust("100 millis")
 
-          const held = yield* after(actor, [], (context) => millisOf(context.now) === 112)
+          const held = yield* after(pane, [], (state) => millisOf(state.now) === 112)
 
           expect([boundsOf(held), windowOf(held)]).toEqual([Option.some([0, 112]), Option.some([5, 11])])
         }),
@@ -391,28 +395,28 @@ for (const { where, layer } of spanStores) {
 
       it.effect("with no span running the clock is not read again, so now stays at the last tree change", () =>
         Effect.gen(function* () {
-          const { actor } = yield* startTimeline(request)
+          const { pane } = yield* startTimeline(request)
 
           yield* TestClock.adjust("1 second")
 
-          const context = yield* after(actor, [press("WINDOW.FIT")], isFramed)
+          const state = yield* after(pane, ["timeline.fit"], isFramed)
 
-          expect([millisOf(context.now), windowOf(context)]).toEqual([12, Option.some([0, 8])])
+          expect([millisOf(state.now), windowOf(state)]).toEqual([12, Option.some([0, 8])])
         }),
       )
 
       it.effect("the clock stops when the last running span ends, so now stays at that tree change", () =>
         Effect.gen(function* () {
-          const { actor } = yield* startTimeline()
+          const { pane } = yield* startTimeline()
 
           yield* ingestAll([span({ spanId: "poll", name: "poll", status: succeededBetween(at(10), at(12)) })])
           yield* TestClock.adjust("100 millis")
-          yield* after(actor, [], (context) => !TimelineLayout.isRunning(context.tree, context.scope))
+          yield* after(pane, [], (state) => !TimelineLayout.isRunning(state.tree, state.scope))
           yield* TestClock.adjust("1 second")
 
-          const context = yield* after(actor, [press("WINDOW.FIT")], isFramed)
+          const state = yield* after(pane, ["timeline.fit"], isFramed)
 
-          expect([millisOf(context.now), boundsOf(context), windowOf(context)]).toEqual([
+          expect([millisOf(state.now), boundsOf(state), windowOf(state)]).toEqual([
             112,
             Option.some([0, 12]),
             Option.some([0, 12]),
@@ -427,23 +431,14 @@ for (const { where, layer } of spanStores) {
             yield* TestClock.adjust("12 millis")
             yield* ingestAll([...request, poll])
 
-            const actor = yield* createEffectActor(timelineMachine)
+            const pane = yield* startPane({ active: false })
 
-            const hidden = yield* after(
-              actor,
-              [{ type: "VIEWPORT.RESIZED", columns: 57, rows: 20 }],
-              (context) => context.tree.roots.length === 2,
-            )
+            const hidden = yield* resize(pane, { columns: 57, rows: 20 }, (state) => state.tree.roots.length === 2)
 
             yield* TestClock.adjust("1 second")
 
-            const later = yield* after(
-              actor,
-              [{ type: "VIEWPORT.RESIZED", columns: 57, rows: 21 }],
-              (context) => context.body.rows === 21,
-            )
-
-            const shown = yield* after(actor, [{ type: "PANE.SHOWN" }], windowIs(10, 1012))
+            const later = yield* resize(pane, { columns: 57, rows: 21 }, () => true)
+            const shown = yield* show(pane, windowIs(10, 1012))
 
             expect([hidden.framing, millisOf(later.now), timelinePane(later).storeIsEmpty]).toEqual([
               Option.none(),
@@ -460,22 +455,13 @@ for (const { where, layer } of spanStores) {
 
       it.effect("hiding the pane stops the clock until it shows again", () =>
         Effect.gen(function* () {
-          const { actor } = yield* startTimeline()
+          const { pane } = yield* startTimeline()
 
-          yield* after(
-            actor,
-            [{ type: "PANE.HIDDEN" }, { type: "VIEWPORT.RESIZED", columns: 57, rows: 21 }],
-            (context) => context.body.rows === 21,
-          )
+          yield* hide(pane)
           yield* TestClock.adjust("1 second")
 
-          const hidden = yield* after(
-            actor,
-            [{ type: "VIEWPORT.RESIZED", columns: 57, rows: 22 }],
-            (context) => context.body.rows === 22,
-          )
-
-          const shown = yield* after(actor, [{ type: "PANE.SHOWN" }], windowIs(0, 1012))
+          const hidden = yield* resize(pane, { columns: 57, rows: 22 }, () => true)
+          const shown = yield* show(pane, windowIs(0, 1012))
 
           expect([millisOf(hidden.now), windowOf(hidden)]).toEqual([12, Option.some([0, 12])])
           expect(windowOf(shown)).toEqual(Option.some([0, 1012]))
@@ -484,13 +470,13 @@ for (const { where, layer } of spanStores) {
 
       it.effect("t narrows to the selected span's trace, fitted to it, and t again shows every trace", () =>
         Effect.gen(function* () {
-          const { actor } = yield* startTimeline()
+          const { pane } = yield* startTimeline()
 
-          yield* after(actor, [press("CURSOR.PREV"), ...presses(3, "WINDOW.ZOOM_IN")], windowIs(0, 1.5))
+          yield* after(pane, ["timeline.prev", ...presses(3, "timeline.zoom-in")], windowIs(0, 1.5))
 
-          const narrowed = yield* after(actor, [press("SCOPE.TOGGLE")], scopedTo("request"))
+          const narrowed = yield* after(pane, ["timeline.scope"], scopedTo("request"))
 
-          const widened = yield* after(actor, [press("SCOPE.TOGGLE")], showsAllTraces)
+          const widened = yield* after(pane, ["timeline.scope"], showsAllTraces)
 
           expect([headerOf(narrowed), windowOf(narrowed), rowTexts(narrowed)]).toEqual([
             "trace 2 of 2 · 4 spans · 0–8.00ms · following",
@@ -503,15 +489,15 @@ for (const { where, layer } of spanStores) {
 
       it.effect("t after a zoom fits and follows, so the fitted window grows with the running span at every tick", () =>
         Effect.gen(function* () {
-          const { actor } = yield* startTimeline()
+          const { pane } = yield* startTimeline()
 
-          yield* after(actor, [press("WINDOW.ZOOM_IN")], windowIs(5, 11))
+          yield* after(pane, ["timeline.zoom-in"], windowIs(5, 11))
 
-          const widened = yield* after(actor, presses(2, "SCOPE.TOGGLE"), windowIs(0, 12))
+          const widened = yield* after(pane, presses(2, "timeline.scope"), windowIs(0, 12))
 
           yield* TestClock.adjust("100 millis")
 
-          const grown = yield* after(actor, [], (context) => millisOf(context.now) === 112)
+          const grown = yield* after(pane, [], (state) => millisOf(state.now) === 112)
 
           expect(headerOf(widened)).toBe("2 traces · 5 spans · 0–12.0ms · following")
           expect(windowOf(grown)).toEqual(Option.some([0, 112]))
@@ -522,19 +508,19 @@ for (const { where, layer } of spanStores) {
         "emptying the store clears the selection, the scope and the frame, and spans arriving afterwards start afresh on their root",
         () =>
           Effect.gen(function* () {
-            const { actor } = yield* startTimeline()
+            const { pane } = yield* startTimeline()
             const store = yield* SpanStore
 
-            yield* after(actor, [press("CURSOR.NEWEST"), press("SCOPE.TOGGLE")], windowIs(10, 12))
+            yield* after(pane, ["timeline.newest", "timeline.scope"], windowIs(10, 12))
             yield* store.reset
             yield* TestClock.adjust("100 millis")
 
-            const emptied = yield* after(actor, [], (context) => !isFramed(context))
+            const emptied = yield* after(pane, [], (state) => !isFramed(state))
 
             yield* ingestAll(request)
             yield* TestClock.adjust("100 millis")
 
-            const refilled = yield* after(actor, [], isFramed)
+            const refilled = yield* after(pane, [], isFramed)
 
             expect([headerOf(emptied), Option.isNone(emptied.selection)]).toEqual([
               "0 traces · 0 spans · following",
@@ -550,15 +536,11 @@ for (const { where, layer } of spanStores) {
 
       it.effect("selecting past the last visible row scrolls the rows with the selection", () =>
         Effect.gen(function* () {
-          const { actor } = yield* startTimeline([...request, poll], 15)
+          const { pane } = yield* startTimeline([...request, poll], 15)
 
-          yield* after(
-            actor,
-            [press("CURSOR.PREV"), press("ROW.EXPAND")],
-            (context) => HashSet.size(context.expanded) === 1,
-          )
+          yield* after(pane, ["timeline.prev", "timeline.expand"], (state) => HashSet.size(state.expanded) === 1)
 
-          const scrolled = yield* after(actor, presses(4, "CURSOR.NEXT"), selected("poll"))
+          const scrolled = yield* after(pane, presses(4, "timeline.next"), selected("poll"))
 
           expect(rowTexts(scrolled)).toEqual(["   · db.query", "   · render", ">· poll"])
         }),
@@ -575,10 +557,10 @@ for (const { where, layer } of spanStores) {
               attributes: `[["@effect/devtools/trace","located (/app/src/db.ts:12:5)"]]`,
             })
 
-            const { actor } = yield* startTimeline([...request, located])
+            const { pane } = yield* startTimeline([...request, located])
 
-            const missing = yield* after(actor, [press("CURSOR.PREV")], selected("request"))
-            const found = yield* after(actor, [press("CURSOR.NEXT")], selected("located"))
+            const missing = yield* after(pane, ["timeline.prev"], selected("request"))
+            const found = yield* after(pane, ["timeline.next"], selected("located"))
 
             expect([timelineSelected(missing), timelineSelected(found)]).toEqual([
               Option.some({
@@ -601,35 +583,25 @@ for (const { where, layer } of spanStores) {
 
       it.effect("j on an empty pane chooses nothing, so the first spans to arrive still select their root", () =>
         Effect.gen(function* () {
-          const actor = yield* createEffectActor(timelineMachine)
+          const pane = yield* startPane({ active: true })
 
-          yield* after(
-            actor,
-            [{ type: "PANE.SHOWN" }, { type: "VIEWPORT.RESIZED", columns: 57, rows: 20 }, press("CURSOR.NEXT")],
-            (context) => context.body.rows === 20 && actor.getSnapshot().matches("shown"),
-          )
+          yield* resize(pane, { columns: 57, rows: 20 }, () => true)
+          yield* after(pane, ["timeline.next"], () => true)
           yield* ingestAll(request)
 
-          yield* TestClock.adjust("100 millis").pipe(
-            Effect.repeat({ until: () => finalFrame(actor.getSnapshot().context) }),
-          )
-          const context = yield* after(actor, [], finalFrame)
+          yield* TestClock.adjust("100 millis").pipe(Effect.repeat({ until: () => finalFrame(modelOf(pane.mounted)) }))
+          const state = yield* after(pane, [], finalFrame)
 
-          expect(rowTexts(context)).toEqual([">▸ request"])
+          expect(rowTexts(state)).toEqual([">▸ request"])
         }),
       )
 
       it.effect("with no spans nothing is selected, so there is nothing to copy or reveal", () =>
         Effect.gen(function* () {
-          const actor = yield* createEffectActor(timelineMachine)
+          const pane = yield* startPane({ active: true })
+          const state = yield* resize(pane, { columns: 57, rows: 20 }, () => true)
 
-          const context = yield* after(
-            actor,
-            [{ type: "PANE.SHOWN" }, { type: "VIEWPORT.RESIZED", columns: 57, rows: 20 }],
-            (current) => current.body.rows === 20 && actor.getSnapshot().matches("shown"),
-          )
-
-          expect([timelineSelected(context), infoLines(context)]).toEqual([Option.none(), ["No span selected."]])
+          expect([timelineSelected(state), infoLines(state)]).toEqual([Option.none(), ["No span selected."]])
         }),
       )
 
@@ -637,13 +609,11 @@ for (const { where, layer } of spanStores) {
         "copy and reveal sent right after a selection move request the span the selection moved to, in order",
         () =>
           Effect.gen(function* () {
-            const { actor } = yield* startTimeline()
             const requests = yield* CommandRequests
 
-            actor.send(press("CURSOR.PREV"))
-            actor.send(press("CURSOR.NEXT"))
-            actor.send(press("VALUE.COPY"))
-            actor.send(press("LOCATION.REVEAL"))
+            yield* startTimeline()
+
+            yield* press("timeline.prev", "timeline.next", "selection.copy", "selection.reveal")
 
             const selectedPoll = Option.some({
               copy: Option.some({ name: "the span ID of poll", text: "poll" }),
@@ -657,23 +627,39 @@ for (const { where, layer } of spanStores) {
           }),
       )
 
+      it.effect("the trace it shows is reported inside the key press, and only when it changes", () =>
+        Effect.gen(function* () {
+          const { pane } = yield* startTimeline()
+
+          const alreadyReported = pane.mounted.emitted.length
+
+          yield* press("timeline.prev", "timeline.zoom-in", "timeline.expand", "timeline.next", "details.down")
+          yield* press("timeline.newest")
+
+          expect(Array.drop(pane.mounted.emitted, alreadyReported)).toEqual([
+            WaterfallEvents.SelectedTrace({ rootId: Option.some("request") }),
+            WaterfallEvents.SelectedTrace({ rootId: Option.some("poll") }),
+          ])
+        }),
+      )
+
       it.effect("the selection stays on its span when a new child appears above it", () =>
         Effect.gen(function* () {
-          const { actor } = yield* startTimeline()
+          const { pane } = yield* startTimeline()
 
           yield* after(
-            actor,
-            [press("CURSOR.PREV"), press("ROW.EXPAND"), press("CURSOR.NEWEST")],
-            (context) => selected("poll")(context) && rowTexts(context).length === 5,
+            pane,
+            ["timeline.prev", "timeline.expand", "timeline.newest"],
+            (state) => selected("poll")(state) && rowTexts(state).length === 5,
           )
           yield* ingestAll([
             span({ spanId: "audit", name: "audit", status: succeededBetween(at(8), at(9)), parent: underRequest }),
           ])
           yield* TestClock.adjust("100 millis")
 
-          const context = yield* after(actor, [], (current) => rowTexts(current).length === 6)
+          const state = yield* after(pane, [], (current) => rowTexts(current).length === 6)
 
-          expect(rowTexts(context)).toEqual([
+          expect(rowTexts(state)).toEqual([
             " ▾ request",
             "   · auth",
             "   · db.query",
@@ -686,15 +672,15 @@ for (const { where, layer } of spanStores) {
 
       it.effect("a trace scope whose root stops being a root falls back to every trace", () =>
         Effect.gen(function* () {
-          const { actor } = yield* startTimeline()
+          const { pane } = yield* startTimeline()
 
-          yield* after(actor, [press("CURSOR.NEWEST"), press("SCOPE.TOGGLE")], scopedTo("poll"))
+          yield* after(pane, ["timeline.newest", "timeline.scope"], scopedTo("poll"))
           yield* ingestAll([span({ spanId: "poll", name: "poll", status: startedAt(at(10)), parent: underRequest })])
           yield* TestClock.adjust("100 millis")
 
-          const context = yield* after(actor, [], (current) => current.tree.roots.length === 1)
+          const state = yield* after(pane, [], (current) => current.tree.roots.length === 1)
 
-          expect([headerOf(context), rowTexts(context)]).toEqual([
+          expect([headerOf(state), rowTexts(state)]).toEqual([
             "1 trace · 5 spans · 0–112ms · following",
             [">▸ request"],
           ])
@@ -703,53 +689,49 @@ for (const { where, layer } of spanStores) {
 
       it.effect("a span name holding a terminal escape and a line break shows them as spaces in its row", () =>
         Effect.gen(function* () {
-          const { context } = yield* startTimeline([
+          const { state } = yield* startTimeline([
             span({ spanId: "evil", name: String.raw`evil\u001b[41mRED\nname`, status: succeededBetween(at(1), at(2)) }),
           ])
 
-          expect(rowTexts(context)).toEqual([">· evil [41mRED name"])
+          expect(rowTexts(state)).toEqual([">· evil [41mRED name"])
         }),
       )
 
       it.effect("a shorter pane scrolls the rows so the selected span stays in view", () =>
         Effect.gen(function* () {
-          const { actor } = yield* startTimeline()
+          const { pane } = yield* startTimeline()
 
           yield* after(
-            actor,
-            [press("CURSOR.PREV"), press("ROW.EXPAND"), press("CURSOR.NEWEST")],
-            (context) => selected("poll")(context) && rowTexts(context).length === 5,
+            pane,
+            ["timeline.prev", "timeline.expand", "timeline.newest"],
+            (state) => selected("poll")(state) && rowTexts(state).length === 5,
           )
 
-          const context = yield* after(
-            actor,
-            [{ type: "VIEWPORT.RESIZED", columns: 57, rows: 14 }],
-            (current) => current.body.rows === 14,
-          )
+          const state = yield* resize(pane, { columns: 57, rows: 14 }, () => true)
 
-          expect(rowTexts(context)).toEqual(["   · db.query", "   · render", ">· poll"])
+          expect(rowTexts(state)).toEqual(["   · db.query", "   · render", ">· poll"])
         }),
       )
 
       it.effect("spans arriving after the store empties count their offsets from the new earliest start", () =>
         Effect.gen(function* () {
-          const { actor } = yield* startTimeline()
+          const { pane } = yield* startTimeline()
           const store = yield* SpanStore
 
           yield* store.reset
           yield* TestClock.adjust("100 millis")
-          yield* after(actor, [], (context) => !isFramed(context))
+          yield* after(pane, [], (state) => !isFramed(state))
           yield* ingestAll([span({ spanId: "late", name: "late", status: succeededBetween(at(20), at(25)) })])
           yield* TestClock.adjust("100 millis")
 
-          const context = yield* after(actor, [press("CURSOR.NEXT")], selected("late"))
+          const state = yield* after(pane, ["timeline.next"], selected("late"))
 
-          expect(Array.drop(Array.take(infoLines(context), 7), 4)).toEqual([
+          expect(Array.drop(Array.take(infoLines(state), 7), 4)).toEqual([
             "# Timing",
             "start: +0ns from trace root",
             "end: +5.00ms from trace root",
           ])
-          expect(Option.some(timelinePane(context).ruler.trimStart().slice(0, 4))).toEqual(Option.some("▏0ms"))
+          expect(Option.some(timelinePane(state).ruler.trimStart().slice(0, 4))).toEqual(Option.some("▏0ms"))
         }),
       )
 
@@ -805,17 +787,13 @@ for (const { where, layer } of spanStores) {
             yield* TestClock.adjust("30 millis")
             yield* ingestAll(messages)
 
-            const actor = yield* createEffectActor(timelineMachine)
+            const pane = yield* startPane({ active: true })
 
-            yield* after(
-              actor,
-              [{ type: "PANE.SHOWN" }, { type: "VIEWPORT.RESIZED", columns: 100, rows: 20 }],
-              (context) => isFramed(context) && context.body.columns === 100,
-            )
+            yield* resize(pane, { columns: 100, rows: 20 }, isFramed)
 
-            const onRoot = yield* after(actor, [press("CURSOR.NEXT")], selected(root))
+            const onRoot = yield* after(pane, ["timeline.next"], selected(root))
 
-            const onChild = yield* after(actor, [press("ROW.EXPAND"), press("CURSOR.NEXT")], selected(child))
+            const onChild = yield* after(pane, ["timeline.expand", "timeline.next"], selected(child))
 
             expect({
               summary: headerOf(onRoot),
@@ -827,30 +805,31 @@ for (const { where, layer } of spanStores) {
         )
       }
 
-      for (const { pane, hiddenDuringReset } of [
-        { pane: "shown", hiddenDuringReset: [] },
-        { pane: "hidden", hiddenDuringReset: [{ type: "PANE.HIDDEN" }] },
-      ] as const) {
+      for (const { visibility, active } of [
+        { visibility: "shown", active: true },
+        { visibility: "hidden", active: false },
+      ]) {
         it.effect(
-          `a reset followed by a span within one tree interval starts afresh and following while the pane is ${pane}`,
+          `a reset followed by a span within one tree interval starts afresh and following while the pane is ${visibility}`,
           () =>
             Effect.gen(function* () {
-              const { actor } = yield* startTimeline()
+              const { pane } = yield* startTimeline()
               const store = yield* SpanStore
 
               yield* after(
-                actor,
-                [press("CURSOR.NEWEST"), press("SCOPE.TOGGLE"), press("WINDOW.ZOOM_IN"), ...hiddenDuringReset],
-                (context) => scopedTo("poll")(context) && !context.following,
+                pane,
+                ["timeline.newest", "timeline.scope", "timeline.zoom-in"],
+                (state) => scopedTo("poll")(state) && !state.following,
               )
+              yield* pane.change({ active })
               yield* store.reset
               yield* ingestAll([span({ spanId: "late", name: "late", status: succeededBetween(at(20), at(25)) })])
               yield* TestClock.adjust("100 millis")
-              yield* after(actor, [], (context) => Array.contains(context.tree.roots, "late"))
+              yield* after(pane, [], (state) => Array.contains(state.tree.roots, "late"))
 
-              const refilled = yield* after(actor, [{ type: "PANE.SHOWN" }], isFramed)
-              const widened = yield* after(actor, [press("SCOPE.TOGGLE")], showsAllTraces)
-              const context = yield* after(actor, [press("CURSOR.NEXT")], selected("late"))
+              const refilled = yield* show(pane, isFramed)
+              const widened = yield* after(pane, ["timeline.scope"], showsAllTraces)
+              const state = yield* after(pane, ["timeline.next"], selected("late"))
 
               expect([
                 headerOf(refilled),
@@ -861,16 +840,16 @@ for (const { where, layer } of spanStores) {
                 Option.some("late"),
                 "1 trace · 1 span · 0–5.00ms · following",
               ])
-              expect(Array.drop(Array.take(infoLines(context), 7), 5)).toEqual([
+              expect(Array.drop(Array.take(infoLines(state), 7), 5)).toEqual([
                 "start: +0ns from first span",
                 "end: +5.00ms from first span",
               ])
-              expect(Option.some(timelinePane(context).ruler.trimStart().slice(0, 4))).toEqual(Option.some("▏0ms"))
+              expect(Option.some(timelinePane(state).ruler.trimStart().slice(0, 4))).toEqual(Option.some("▏0ms"))
 
               yield* ingestAll([span({ spanId: "later", name: "later", status: succeededBetween(at(30), at(40)) })])
               yield* TestClock.adjust("100 millis")
 
-              const followed = yield* after(actor, [], (current) => Array.contains(current.tree.roots, "later"))
+              const followed = yield* after(pane, [], (current) => Array.contains(current.tree.roots, "later"))
 
               expect([windowOf(followed), boundsOf(followed)]).toEqual([Option.some([20, 40]), Option.some([20, 40])])
             }),
@@ -881,23 +860,23 @@ for (const { where, layer } of spanStores) {
         "evicting the oldest trace leaves the origin at its start, so offsets and ruler labels still count from it",
         () =>
           Effect.gen(function* () {
-            const { actor } = yield* startTimeline(request)
+            const { pane } = yield* startTimeline(request)
 
             yield* ingestAll(laterRoots)
             yield* TestClock.adjust("100 millis")
-            yield* after(actor, [], (context) => !Array.contains(context.tree.roots, "request"))
+            yield* after(pane, [], (state) => !Array.contains(state.tree.roots, "request"))
 
-            const context = yield* after(actor, [press("CURSOR.NEXT")], selected("later-0"))
+            const state = yield* after(pane, [], selected("later-0"))
 
-            expect([Option.map(context.origin, millisOf), boundsOf(context)]).toEqual([
+            expect([Option.map(state.origin, millisOf), boundsOf(state)]).toEqual([
               Option.some(0),
               Option.some([20, 30]),
             ])
-            expect(Array.drop(Array.take(infoLines(context), 7), 5)).toEqual([
+            expect(Array.drop(Array.take(infoLines(state), 7), 5)).toEqual([
               "start: +20.00ms from first span",
               "end: +30.00ms from first span",
             ])
-            expect(Option.some(timelinePane(context).ruler)).toEqual(Option.some("▏20ms     ▏25ms     "))
+            expect(Option.some(timelinePane(state).ruler)).toEqual(Option.some("▏20ms     ▏25ms     "))
           }),
       )
 
@@ -905,15 +884,15 @@ for (const { where, layer } of spanStores) {
         "when not following, a window left outside the bounds by an evicted trace moves inside them at its length",
         () =>
           Effect.gen(function* () {
-            const { actor } = yield* startTimeline(request)
+            const { pane } = yield* startTimeline(request)
 
-            yield* after(actor, [press("CURSOR.NEXT"), ...presses(3, "WINDOW.ZOOM_IN")], windowIs(0, 1))
+            yield* after(pane, ["timeline.next", ...presses(3, "timeline.zoom-in")], windowIs(0, 1))
             yield* ingestAll(laterRoots)
             yield* TestClock.adjust("100 millis")
 
-            const context = yield* after(actor, [], (current) => !Array.contains(current.tree.roots, "request"))
+            const state = yield* after(pane, [], (current) => !Array.contains(current.tree.roots, "request"))
 
-            expect([headerOf(context), boundsOf(context), windowOf(context)]).toEqual([
+            expect([headerOf(state), boundsOf(state), windowOf(state)]).toEqual([
               "500 traces · 500 spans · 20.0ms–21.0ms of 20.0ms–30.0ms · zoomed · not following",
               Option.some([20, 30]),
               Option.some([20, 21]),
@@ -925,28 +904,16 @@ for (const { where, layer } of spanStores) {
         "j and k in the details move a line cursor over the Selected span lines, y copies that line, and another span starts at the top",
         () =>
           Effect.gen(function* () {
-            const { actor } = yield* startTimeline()
+            const { pane } = yield* startTimeline()
 
-            yield* after(
-              actor,
-              [press("CURSOR.PREV"), press("ROW.EXPAND"), ...presses(2, "CURSOR.NEXT")],
-              selected("query"),
-            )
+            yield* after(pane, ["timeline.prev", "timeline.expand", ...presses(2, "timeline.next")], selected("query"))
 
-            const onStart = yield* after(
-              actor,
-              presses(5, "DETAILS.SCROLL_DOWN"),
-              (context) => context.details.line === 5,
-            )
+            const onStart = yield* after(pane, presses(5, "details.down"), (state) => state.details.line === 5)
 
-            const atEnd = yield* after(
-              actor,
-              presses(40, "DETAILS.SCROLL_DOWN"),
-              (context) => context.details.line === 18,
-            )
+            const atEnd = yield* after(pane, presses(40, "details.down"), (state) => state.details.line === 18)
 
-            const backUp = yield* after(actor, [press("DETAILS.SCROLL_UP")], (context) => context.details.line === 17)
-            const other = yield* after(actor, [press("CURSOR.NEXT")], selected("render"))
+            const backUp = yield* after(pane, ["details.up"], (state) => state.details.line === 17)
+            const other = yield* after(pane, ["timeline.next"], selected("render"))
 
             expect([underCursor(onStart), underCursor(atEnd), underCursor(backUp)]).toEqual([
               Option.some("start: +2.00ms from first span"),
@@ -967,17 +934,17 @@ for (const { where, layer } of spanStores) {
         "each row shows its exact duration and outcome, and a running span's elapsed time grows with the clock",
         () =>
           Effect.gen(function* () {
-            const { actor } = yield* startTimeline()
+            const { pane } = yield* startTimeline()
 
             const expanded = yield* after(
-              actor,
-              [press("CURSOR.PREV"), press("ROW.EXPAND")],
-              (context) => rowTexts(context).length === 5,
+              pane,
+              ["timeline.prev", "timeline.expand"],
+              (state) => rowTexts(state).length === 5,
             )
 
             yield* TestClock.adjust("100 millis")
 
-            const later = yield* after(actor, [], (context) => millisOf(context.now) === 112)
+            const later = yield* after(pane, [], (state) => millisOf(state.now) === 112)
 
             expect([facts(expanded), facts(later)]).toEqual([
               ["8.00ms succeeded", "1.00ms succeeded", "4.00ms failed", "2.00ms succeeded", "2.00ms+ running"],
@@ -993,35 +960,25 @@ for (const { where, layer } of spanStores) {
             yield* TestClock.adjust("12 millis")
             yield* ingestAll([...request, poll])
 
-            const actor = yield* createEffectActor(timelineMachine)
+            const pane = yield* startPane({ active: false })
 
-            const show = (scoped: (context: TimelineContext) => boolean) =>
-              after(actor, [{ type: "PANE.SHOWN" }], (shown) => isFramed(shown) && scoped(shown))
+            const framedOn = (scoped: (state: TimelineState) => boolean) =>
+              show(pane, (shown) => isFramed(shown) && scoped(shown))
 
-            const hide = after(actor, [{ type: "PANE.HIDDEN" }], () => actor.getSnapshot().matches("hidden"))
+            yield* resize(pane, { columns: 57, rows: 20 }, (state) => state.tree.roots.length === 2)
 
-            yield* after(
-              actor,
-              [{ type: "VIEWPORT.RESIZED", columns: 57, rows: 20 }],
-              (context) => context.tree.roots.length === 2,
-            )
+            const newest = yield* framedOn(scopedTo("poll"))
 
-            const newest = yield* show(scopedTo("poll"))
+            yield* hide(pane)
+            yield* treeSelects(pane, "request")
 
-            yield* hide
-            yield* after(actor, [{ type: "TREE.SPAN_SELECTED", spanId: Option.some("request") }], (context) =>
-              Option.contains(context.treeSpan, "request"),
-            )
+            const followsTree = yield* framedOn(scopedTo("request"))
+            const chosen = yield* after(pane, ["timeline.scope"], showsAllTraces)
 
-            const followsTree = yield* show(scopedTo("request"))
-            const chosen = yield* after(actor, [press("SCOPE.TOGGLE")], showsAllTraces)
+            yield* hide(pane)
+            yield* treeSelects(pane, "poll")
 
-            yield* hide
-            yield* after(actor, [{ type: "TREE.SPAN_SELECTED", spanId: Option.some("poll") }], (context) =>
-              Option.contains(context.treeSpan, "poll"),
-            )
-
-            const kept = yield* show(showsAllTraces)
+            const kept = yield* framedOn(showsAllTraces)
 
             expect([headerOf(newest), headerOf(followsTree), headerOf(chosen), headerOf(kept)]).toEqual([
               "trace 1 of 2 · 1 span · 0–2.00ms · following",
@@ -1039,33 +996,18 @@ for (const { where, layer } of spanStores) {
             yield* TestClock.adjust("12 millis")
             yield* ingestAll([...request, poll])
 
-            const actor = yield* createEffectActor(timelineMachine)
+            const pane = yield* startPane({ active: false })
 
-            const hide = after(actor, [{ type: "PANE.HIDDEN" }], () => actor.getSnapshot().matches("hidden"))
+            yield* resize(pane, { columns: 57, rows: 20 }, (state) => state.tree.roots.length === 2)
+            yield* treeSelects(pane, "query")
 
-            const treeSelects = (spanId: string) =>
-              after(actor, [{ type: "TREE.SPAN_SELECTED", spanId: Option.some(spanId) }], (context) =>
-                Option.contains(context.treeSpan, spanId),
-              )
+            const onQuery = yield* show(pane, selected("query"))
+            const chosen = yield* after(pane, ["timeline.prev"], selected("auth"))
 
-            yield* after(
-              actor,
-              [{ type: "VIEWPORT.RESIZED", columns: 57, rows: 20 }],
-              (context) => context.tree.roots.length === 2,
-            )
-            yield* treeSelects("query")
+            yield* hide(pane)
+            yield* treeSelects(pane, "render")
 
-            const onQuery = yield* after(actor, [{ type: "PANE.SHOWN" }], selected("query"))
-            const chosen = yield* after(actor, [press("CURSOR.PREV")], selected("auth"))
-
-            yield* hide
-            yield* treeSelects("render")
-
-            const kept = yield* after(
-              actor,
-              [{ type: "PANE.SHOWN" }],
-              (context) => isFramed(context) && selected("auth")(context),
-            )
+            const kept = yield* show(pane, (state) => isFramed(state) && selected("auth")(state))
 
             expect([rowTexts(onQuery), rowTexts(chosen), rowTexts(kept)]).toEqual([
               [" ▾ request", "   · auth", ">  · db.query", "   · render"],
@@ -1082,34 +1024,22 @@ for (const { where, layer } of spanStores) {
             yield* TestClock.adjust("12 millis")
             yield* ingestAll([...request, poll])
 
-            const actor = yield* createEffectActor(timelineMachine)
+            const pane = yield* startPane({ active: false })
 
-            yield* after(
-              actor,
-              [
-                { type: "VIEWPORT.RESIZED", columns: 57, rows: 20 },
-                { type: "TREE.SPAN_SELECTED", spanId: Option.some("query") },
-              ],
-              (context) => context.tree.roots.length === 2 && Option.contains(context.treeSpan, "query"),
-            )
-            yield* after(actor, [{ type: "PANE.SHOWN" }], selected("query"))
+            yield* resize(pane, { columns: 57, rows: 20 }, (state) => state.tree.roots.length === 2)
+            yield* treeSelects(pane, "query")
+            yield* show(pane, selected("query"))
 
             const chosen = yield* after(
-              actor,
-              [press("CURSOR.PREV"), press("WINDOW.ZOOM_IN"), ...presses(3, "DETAILS.SCROLL_DOWN")],
-              (context) => selected("auth")(context) && !context.following && context.details.line === 3,
+              pane,
+              ["timeline.prev", "timeline.zoom-in", ...presses(3, "details.down")],
+              (state) => selected("auth")(state) && !state.following && state.details.line === 3,
             )
 
-            yield* after(actor, [{ type: "PANE.HIDDEN" }], () => actor.getSnapshot().matches("hidden"))
-            yield* after(actor, [{ type: "TREE.SPAN_SELECTED", spanId: Option.some("poll") }], (context) =>
-              Option.contains(context.treeSpan, "poll"),
-            )
+            yield* hide(pane)
+            yield* treeSelects(pane, "poll")
 
-            const shown = yield* after(
-              actor,
-              [{ type: "PANE.SHOWN" }],
-              (context) => isFramed(context) && actor.getSnapshot().matches("shown"),
-            )
+            const shown = yield* show(pane, isFramed)
 
             expect([headerOf(chosen), windowOf(chosen)]).toEqual([
               "trace 2 of 2 · 4 spans · 500µs–4.50ms of 0–8.00ms · zoomed · not following",
@@ -1129,27 +1059,19 @@ for (const { where, layer } of spanStores) {
         "the details cursor stays on its span through tree changes and hide and show, and starts over when the span under it changes",
         () =>
           Effect.gen(function* () {
-            const { actor } = yield* startTimeline()
+            const { pane } = yield* startTimeline()
 
-            yield* after(
-              actor,
-              [press("CURSOR.PREV"), ...presses(3, "DETAILS.SCROLL_DOWN")],
-              (context) => context.details.line === 3,
-            )
+            yield* after(pane, ["timeline.prev", ...presses(3, "details.down")], (state) => state.details.line === 3)
             yield* ingestAll([
               span({ spanId: "audit", name: "audit", status: succeededBetween(at(8), at(9)), parent: underRequest }),
             ])
             yield* TestClock.adjust("100 millis")
 
-            const changed = yield* after(actor, [], (context) =>
-              SpanTree.find(context.tree, "audit").pipe(Option.isSome),
-            )
+            const changed = yield* after(pane, [], (state) => SpanTree.find(state.tree, "audit").pipe(Option.isSome))
 
-            const hidden = yield* after(
-              actor,
-              [{ type: "PANE.HIDDEN" }, { type: "PANE.SHOWN" }],
-              (context) => isFramed(context) && actor.getSnapshot().matches("shown"),
-            )
+            yield* hide(pane)
+
+            const hidden = yield* show(pane, isFramed)
 
             yield* ingestAll([
               span({
@@ -1161,7 +1083,7 @@ for (const { where, layer } of spanStores) {
             ])
             yield* TestClock.adjust("100 millis")
 
-            const reassigned = yield* after(actor, [], (context) => !selected("request")(context))
+            const reassigned = yield* after(pane, [], (state) => !selected("request")(state))
 
             expect([
               changed.details.line,
@@ -1198,14 +1120,12 @@ for (const { where, layer } of spanStores) {
               }),
             )
 
-            const { actor } = yield* startTimeline([...others, ...crowd], 20)
+            const { pane } = yield* startTimeline([...others, ...crowd], 20)
 
-            const crowded = yield* after(actor, [press("ROW.EXPAND")], (context) =>
-              HashSet.has(context.expanded, "crowd"),
-            )
+            const crowded = yield* after(pane, ["timeline.expand"], (state) => HashSet.has(state.expanded, "crowd"))
 
-            const deep = yield* after(actor, presses(600, "CURSOR.NEXT"), (context) =>
-              Option.exists(context.selection, ({ index }) => index === 1099),
+            const deep = yield* after(pane, presses(600, "timeline.next"), (state) =>
+              Option.exists(state.selection, ({ index }) => index === 1099),
             )
 
             expect([

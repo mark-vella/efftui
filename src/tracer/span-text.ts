@@ -6,12 +6,33 @@ import * as Function from "effect/Function"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 
+import type { HexColor, Theme } from "@efftui/theme/palette.ts"
+
 import * as DurationBuckets from "./DurationBuckets.ts"
 import * as SpanTree from "./SpanTree.ts"
 
 export type Expansion = "collapsed" | "expanded" | "leaf"
 
 export type Outcome = "running" | "lastSeen" | "succeeded" | "failed" | "external"
+
+/** Stands before a row's name, and shows whether the row can open. */
+export const expansionMarkers: Record<Expansion, string> = { collapsed: "▸", expanded: "▾", leaf: "·" }
+
+export const outcomeText: Record<Outcome, string> = {
+  running: "RUNNING",
+  lastSeen: "LAST SEEN",
+  succeeded: "OK",
+  failed: "FAILED",
+  external: "EXTERNAL",
+}
+
+export const outcomeColors = (theme: Theme): Record<Outcome, HexColor> => ({
+  running: theme.info,
+  lastSeen: theme.warning,
+  succeeded: theme.success,
+  failed: theme.error,
+  external: theme.textMuted,
+})
 
 const durationUnits = [
   [1_000_000_000, "s"],

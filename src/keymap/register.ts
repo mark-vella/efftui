@@ -18,12 +18,8 @@ import type { DetailsScroll, SelectionCommand } from "@efftui/commands/atoms.ts"
 import type { CommandsEvent } from "@efftui/commands/machine.ts"
 import { themeEntriesAtom, themes } from "@efftui/theme/atoms.ts"
 import type { ThemeEvent } from "@efftui/theme/machine.ts"
-import { flame } from "@efftui/tracer/views/flame/atoms.ts"
-import type { FlameEvent } from "@efftui/tracer/views/flame/machine.ts"
 import { heatmap } from "@efftui/tracer/views/heatmap/atoms.ts"
 import type { HeatmapEvent } from "@efftui/tracer/views/heatmap/machine.ts"
-import { timeline } from "@efftui/tracer/views/waterfall/atoms.ts"
-import type { TimelineEvent } from "@efftui/tracer/views/waterfall/machine.ts"
 import type { KeyEvent, Renderable, ScrollBoxRenderable, ScrollUnit } from "@opentui/core"
 import type { CommandContext, Keymap } from "@opentui/keymap"
 import {
@@ -121,9 +117,7 @@ const commandRuns = (
 ) => {
   const send = (event: AppEvent) => () => sendApp(event)
   const publish = (command: CommandId) => () => panes.publish(command)
-  const sendTimeline = (event: TimelineEvent) => () => registry.set(timeline.send, event)
   const sendHeatmap = (event: HeatmapEvent) => () => registry.set(heatmap.send, event)
-  const sendFlame = (event: FlameEvent) => () => registry.set(flame.send, event)
   const sendTheme = (event: ThemeEvent) => () => registry.set(themes.send, event)
 
   const sendSelection = (id: CommandId, command: SelectionCommand) => (context: KeyContext) =>
@@ -248,26 +242,26 @@ const commandRuns = (
     "tree.toggle": publish("tree.toggle"),
     "fiber.interrupt": publish("fiber.interrupt"),
     "span-stack.ignore-list": publish("span-stack.ignore-list"),
-    "timeline.next": sendTimeline({ type: "CURSOR.NEXT" }),
-    "timeline.prev": sendTimeline({ type: "CURSOR.PREV" }),
-    "timeline.newest": sendTimeline({ type: "CURSOR.NEWEST" }),
-    "timeline.expand": sendTimeline({ type: "ROW.EXPAND" }),
-    "timeline.collapse": sendTimeline({ type: "ROW.COLLAPSE" }),
-    "timeline.zoom-in": sendTimeline({ type: "WINDOW.ZOOM_IN" }),
-    "timeline.zoom-out": sendTimeline({ type: "WINDOW.ZOOM_OUT" }),
-    "timeline.pan-earlier": sendTimeline({ type: "WINDOW.PAN_EARLIER" }),
-    "timeline.pan-later": sendTimeline({ type: "WINDOW.PAN_LATER" }),
-    "timeline.fit": sendTimeline({ type: "WINDOW.FIT" }),
-    "timeline.follow": sendTimeline({ type: "FOLLOW.TOGGLE" }),
-    "timeline.scope": sendTimeline({ type: "SCOPE.TOGGLE" }),
-    "timeline.location": sendTimeline({ type: "LOCATION.REVEAL" }),
-    "flame.child": sendFlame({ type: "BOX.CHILD" }),
-    "flame.parent": sendFlame({ type: "BOX.PARENT" }),
-    "flame.previous": sendFlame({ type: "BOX.PREVIOUS" }),
-    "flame.next": sendFlame({ type: "BOX.NEXT" }),
-    "flame.zoom": sendFlame({ type: "ZOOM.IN" }),
-    "flame.reset": sendFlame({ type: "ZOOM.RESET" }),
-    "flame.scope": sendFlame({ type: "SCOPE.TOGGLE" }),
+    "timeline.next": publish("timeline.next"),
+    "timeline.prev": publish("timeline.prev"),
+    "timeline.newest": publish("timeline.newest"),
+    "timeline.expand": publish("timeline.expand"),
+    "timeline.collapse": publish("timeline.collapse"),
+    "timeline.zoom-in": publish("timeline.zoom-in"),
+    "timeline.zoom-out": publish("timeline.zoom-out"),
+    "timeline.pan-earlier": publish("timeline.pan-earlier"),
+    "timeline.pan-later": publish("timeline.pan-later"),
+    "timeline.fit": publish("timeline.fit"),
+    "timeline.follow": publish("timeline.follow"),
+    "timeline.scope": publish("timeline.scope"),
+    "timeline.location": publish("timeline.location"),
+    "flame.child": publish("flame.child"),
+    "flame.parent": publish("flame.parent"),
+    "flame.previous": publish("flame.previous"),
+    "flame.next": publish("flame.next"),
+    "flame.zoom": publish("flame.zoom"),
+    "flame.reset": publish("flame.reset"),
+    "flame.scope": publish("flame.scope"),
   } satisfies Record<CommandId, (context: KeyContext) => void>
 }
 
