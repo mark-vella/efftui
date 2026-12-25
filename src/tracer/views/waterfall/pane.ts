@@ -82,11 +82,9 @@ const expansionOf = (row: TimelineRow): SpanText.Expansion => {
   return row.isExpanded ? "expanded" : "collapsed"
 }
 
-const markers: Record<SpanText.Expansion, string> = { collapsed: "▸", expanded: "▾", leaf: "·" }
-
 const paneRow = (row: TimelineRow, chart: Bars.Cells, now: bigint): PaneRow => ({
   spanId: row.spanId,
-  name: DisplayText.displayText(`${"  ".repeat(row.depth)}${markers[expansionOf(row)]} ${row.label}`),
+  name: DisplayText.displayText(`${"  ".repeat(row.depth)}${SpanText.expansionMarkers[expansionOf(row)]} ${row.label}`),
   duration: SpanText.durationText(row.status, now),
   outcome: SpanText.outcomeOf(row.status),
   tone: row.tone,

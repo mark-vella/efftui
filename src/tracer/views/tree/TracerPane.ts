@@ -17,11 +17,10 @@ import * as CommandRequests from "@efftui/commands/CommandRequests.ts"
 import { RequestCommand, requestCommandLayer } from "@efftui/commands/RequestCommand.ts"
 import { onCommands } from "@efftui/keymap/KeyCommands.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
-import type { HexColor, Theme } from "@efftui/theme/palette.ts"
+import type { Theme } from "@efftui/theme/palette.ts"
 import * as SpanStore from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
-import { durationText, outcomeOf } from "@efftui/tracer/span-text.ts"
-import type { Expansion, Outcome } from "@efftui/tracer/span-text.ts"
+import * as SpanText from "@efftui/tracer/span-text.ts"
 import { padEndToCells } from "@efftui/ui/display-text.ts"
 import { inside } from "@efftui/ui/layout-budget.ts"
 import { overflowHint } from "@efftui/ui/overflow.ts"
@@ -93,24 +92,6 @@ const clockTicks = Subscription.make(
 
 type H = OpenTui.H<Message>
 
-const markers: Record<Expansion, string> = { collapsed: "▸", expanded: "▾", leaf: "·" }
-
-const outcomeText: Record<Outcome, string> = {
-  running: "RUNNING",
-  lastSeen: "LAST SEEN",
-  succeeded: "OK",
-  failed: "FAILED",
-  external: "EXTERNAL",
-}
-
-const outcomeColors = (theme: Theme): Record<Outcome, HexColor> => ({
-  running: theme.info,
-  lastSeen: theme.warning,
-  succeeded: theme.success,
-  failed: theme.error,
-  external: theme.textMuted,
-})
-
 const DURATION_CELLS = 12
 
 const OUTCOME_CELLS = 9
@@ -121,7 +102,7 @@ const spanRow = (
   shown: { readonly row: TracerRow; readonly now: bigint; readonly underCursor: boolean },
 ) => {
   const { row } = shown
-  const outcome = outcomeOf(row.status)
+  const outcome = SpanText.outcomeOf(row.status)
   const cell = { wrapMode: "none", flexShrink: 0 } as const
 
   return h.box
@@ -136,14 +117,18 @@ const spanRow = (
       safeText(
         h,
         { wrapMode: "none", flexShrink: 1, flexGrow: 1, truncate: true, fg: theme.text },
-        `${"  ".repeat(row.depth)}${markers[row.expansion]} ${row.label}`,
+        `${"  ".repeat(row.depth)}${SpanText.expansionMarkers[row.expansion]} ${row.label}`,
       ),
       safeText(
         h,
         { ...cell, width: DURATION_CELLS - 1, truncate: true, fg: theme.text },
-        durationText(row.status, shown.now),
+        SpanText.durationText(row.status, shown.now),
       ),
-      safeText(h, { ...cell, width: OUTCOME_CELLS + 1, fg: outcomeColors(theme)[outcome] }, ` ${outcomeText[outcome]}`),
+      safeText(
+        h,
+        { ...cell, width: OUTCOME_CELLS + 1, fg: SpanText.outcomeColors(theme)[outcome] },
+        ` ${SpanText.outcomeText[outcome]}`,
+      ),
     )
 }
 
