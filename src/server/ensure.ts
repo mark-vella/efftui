@@ -103,7 +103,7 @@ export class SessionStillRunning extends Schema.TaggedError<SessionStillRunning,
   },
 ) {
   override get message() {
-    return `The session on port ${this.port} (process ${this.pid}) is still running after SIGKILL`
+    return `The session on port ${this.port} (process ${this.pid}) is still running after SIGKILL. Check that process before starting another session on this port`
   }
 }
 

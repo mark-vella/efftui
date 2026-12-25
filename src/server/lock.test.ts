@@ -78,7 +78,9 @@ it.live("fails naming the holder process while another process holds the lock, a
     expect(error).toEqual(
       StartLock.StartLockHeld.make({ lock: lockFile, holderPid: Option.some(StartLock.Pid.make(holder.pid)) }),
     )
-    expect(error.message).toBe(`The start lock ${lockFile} is held by process ${holder.pid}`)
+    expect(error.message).toBe(
+      `The start lock ${lockFile} is held by process ${holder.pid}. Retry once it has finished`,
+    )
     expect(Array.sort(entries, Order.String)).toEqual([`${port}.lock`])
     expect(contents).toBe(`${holder.pid}`)
     const { ino: maybeIno } = yield* fs.stat(lockFile)
