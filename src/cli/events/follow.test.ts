@@ -88,7 +88,12 @@ const following = Effect.fnUntraced(function* <R>(
     ),
   )
 
-  return { nextEvent, nextReconnect, done: Queue.await(queue) }
+  const nextEventAfterRetries = next.pipe(
+    Effect.repeat({ until: Follow.Followed.$is("Received") }),
+    Effect.map((received) => received.event),
+  )
+
+  return { nextEvent, nextEventAfterRetries, nextReconnect, done: Queue.await(queue) }
 })
 
 const throwawayState = FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped({ prefix: "efftui-follow-" })).pipe(
@@ -272,7 +277,7 @@ it.live("keeps retrying after the session it followed goes away", () =>
     const environment = yield* throwawayState
     const outlivesSession = yield* Effect.scope
 
-    const { nextEvent, nextReconnect } = yield* inSession(
+    const { nextEventAfterRetries, nextReconnect } = yield* inSession(
       Effect.gen(function* () {
         const reader = yield* following(resolvedIn(environment)).pipe(
           Effect.provideService(Scope.Scope, outlivesSession),
@@ -297,7 +302,7 @@ it.live("keeps retrying after the session it followed goes away", () =>
 
     yield* inSession(
       Effect.gen(function* () {
-        const snapshot = yield* nextEvent
+        const snapshot = yield* nextEventAfterRetries
         expect(snapshot).toMatchObject({ type: "session.snapshot", seq: 0 })
       }),
       { environment },
