@@ -1,10 +1,13 @@
 import { expect, spyOn } from "bun:test"
+import * as Array from "effect/Array"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
+import * as String from "effect/String"
 import * as TestConsole from "effect/testing/TestConsole"
 
 import { BunServices } from "@effect/platform-bun"
@@ -35,15 +38,17 @@ const serviceLoggingWhileBuilt = Layer.effectDiscard(
 const terminalWritesDuring = Effect.fnUntraced(function* <A, E, R>(effect: Effect.Effect<A, E, R>) {
   const consoleSpies = yield* Effect.acquireRelease(
     Effect.sync(() => [spyOn(console, "log"), spyOn(console, "error"), spyOn(console, "warn")]),
-    (spies) => Effect.sync(() => spies.forEach((spy) => spy.mockRestore())),
+    (spies) => Effect.sync(() => Array.forEach(spies, (spy) => spy.mockRestore())),
   )
 
   const result = yield* effect
   const logLines = yield* TestConsole.logLines
   const errorLines = yield* TestConsole.errorLines
 
-  return { result, writes: [...consoleSpies.flatMap((spy) => spy.mock.calls), ...logLines, ...errorLines] }
+  return { result, writes: [...Array.flatMap(consoleSpies, (spy) => spy.mock.calls), ...logLines, ...errorLines] }
 })
+
+const linesOf = Function.flow(String.trim, String.split("\n"))
 
 const logLinesWith = Effect.fnUntraced(function* (
   environment: (directory: string) => Record<string, string>,
@@ -55,9 +60,7 @@ const logLinesWith = Effect.fnUntraced(function* (
 
   yield* logServerStarted(environment(directory))
 
-  const contents = yield* fs.readFileString(path.join(directory, ...logFile))
-
-  return contents.trim().split("\n")
+  return yield* fs.readFileString(path.join(directory, ...logFile)).pipe(Effect.map(linesOf))
 }, Effect.scoped)
 
 it.live("appends each log line to $XDG_STATE_HOME/efftui/log/tui.log and nothing to the terminal", () =>
@@ -117,9 +120,7 @@ it.live(
             serviceLoggingWhileBuilt.pipe(withStateFileLogs, withEnvironment({ XDG_STATE_HOME: directory })),
           ).pipe(Effect.scoped)
 
-          const contents = yield* fs.readFileString(path.join(directory, "efftui", "log", "tui.log"))
-
-          return contents.trim().split("\n")
+          return yield* fs.readFileString(path.join(directory, "efftui", "log", "tui.log")).pipe(Effect.map(linesOf))
         }).pipe(Effect.scoped),
       )
 

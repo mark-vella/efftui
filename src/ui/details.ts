@@ -40,12 +40,12 @@ export const text = (content: string, ...[tone = "text", copy = Option.none()]: 
   DetailLine.Text({ text: content, tone, copy })
 
 export const fact: {
-  (value: string, copy?: Option.Option<Copyable>, tone?: Tone): (label: string) => DetailLine
-  (label: string, value: string, copy?: Option.Option<Copyable>, tone?: Tone): DetailLine
+  (value: string, maybeCopy?: Option.Option<Copyable>, tone?: Tone): (label: string) => DetailLine
+  (label: string, value: string, maybeCopy?: Option.Option<Copyable>, tone?: Tone): DetailLine
 } = Function.dual(
   (args) => Predicate.isString(args[1]),
-  (label: string, value: string, copy: Option.Option<Copyable> = Option.none(), tone: Tone = "text"): DetailLine =>
-    DetailLine.Fact({ label, value, tone, copy }),
+  (label: string, value: string, maybeCopy: Option.Option<Copyable> = Option.none(), tone: Tone = "text"): DetailLine =>
+    DetailLine.Fact({ label, value, tone, copy: maybeCopy }),
 )
 
 export const blank = DetailLine.Blank()

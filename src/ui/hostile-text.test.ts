@@ -2,6 +2,7 @@ import { expect, setDefaultTimeout, test } from "bun:test"
 import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
 import * as Function from "effect/Function"
+import * as String from "effect/String"
 
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import type { ViewId } from "@efftui/app/views.ts"
@@ -20,7 +21,7 @@ const unprintable = /[\p{Cc}\p{Zl}\p{Zp}]/u
 
 const unprintableIn = (setup: TestRendererSetup) =>
   Function.pipe(
-    setup.captureCharFrame().split("\n"),
+    String.split(setup.captureCharFrame(), "\n"),
     Array.map((text, index) => ({ text, index })),
     Array.filter((row) => unprintable.test(row.text)),
     Array.map((row) => `row ${row.index}: ${jsonLiteral(row.text)}`),

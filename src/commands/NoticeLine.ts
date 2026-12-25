@@ -27,12 +27,12 @@ type Message = typeof NoticeLineMessage.Type
 export const NoticeLineMessage = UiSchema.TaggedEnum({
   PressedExport: {},
   ReceivedRequest: { request: CommandRequest },
-  CompletedAnswerRequest: { notice: Schema.Option(Notice) },
+  CompletedAnswerRequest: { notice: Notice.pipe(Schema.Option) },
   ExpiredNotice: {},
 })
 
 /** `running` counts the requests that are being answered or wait for their turn. */
-export const NoticeLineModel = Schema.Struct({ notice: Schema.Option(Notice), running: Schema.Int })
+export const NoticeLineModel = Schema.Struct({ notice: Notice.pipe(Schema.Option), running: Schema.Int })
 
 class AnswerRequest extends Command.Service<AnswerRequest>()("commands/AnswerRequest", {
   args: { request: CommandRequest },
@@ -46,7 +46,7 @@ const answerRequestLayer = AnswerRequest.toLayer(
       (services: Context.Context<Effect.Services<ReturnType<typeof answer>>>) => (args) =>
         answer(args.request).pipe(
           Effect.catchCauseIf(Cause.hasInterruptsOnly, () => Effect.succeedNone),
-          Effect.map((notice) => NoticeLineMessage.CompletedAnswerRequest({ notice })),
+          Effect.map((maybeNotice) => NoticeLineMessage.CompletedAnswerRequest({ notice: maybeNotice })),
           Effect.provideContext(services),
         ),
     ),
@@ -94,11 +94,11 @@ export const NoticeLine = OpenTui.component({
             AnswerRequest.make({ request: received.request }),
           ),
         CompletedAnswerRequest: (completed) => {
-          const notice = Option.orElse(completed.notice, () => model.notice)
+          const maybeNotice = Option.orElse(completed.notice, () => model.notice)
           const running = model.running - 1
-          const answered = $.evolve({ notice, running })
+          const answered = $.evolve({ notice: maybeNotice, running })
 
-          return running === 0 && Option.isSome(notice) ? answered.run(ExpireNotice.make()) : answered
+          return running === 0 && Option.isSome(maybeNotice) ? answered.run(ExpireNotice.make()) : answered
         },
         ExpiredNotice: () => $.evolve({ notice: Option.none() }),
       })
@@ -107,13 +107,14 @@ export const NoticeLine = OpenTui.component({
       const { theme } = h.reads
 
       return h.box.style({ flexShrink: 0 }).children(
-        Option.match(model.notice, {
-          onNone: () => null,
-          onSome: (notice) =>
+        model.notice.pipe(
+          Option.map((notice) =>
             h.box
               .style({ height: 1, flexShrink: 0, paddingLeft: 1, backgroundColor: theme.backgroundPanel })
               .children(textLine(h, { fg: notice.tone === "done" ? theme.success : theme.error }, notice.text)),
-        }),
+          ),
+          Option.getOrNull,
+        ),
       )
     },
   })

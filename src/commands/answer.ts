@@ -12,7 +12,7 @@ import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { ThemeState } from "@efftui/theme/ThemeState.ts"
 import type { ThemeId } from "@efftui/theme/catalog.ts"
-import { DisplayText, displayText, plural } from "@efftui/ui/display-text.ts"
+import * as DisplayText from "@efftui/ui/display-text.ts"
 
 import { CommandRequest } from "./CommandRequests.ts"
 import type { Copyable } from "./selection.ts"
@@ -20,11 +20,11 @@ import type { Copyable } from "./selection.ts"
 export type Notice = typeof Notice.Type
 
 /** The outcome of a command, for the line that reports it. */
-export const Notice = Schema.Struct({ text: DisplayText, tone: Schema.Literals(["done", "failed"]) })
+export const Notice = Schema.Struct({ text: DisplayText.DisplayText, tone: Schema.Literals(["done", "failed"]) })
 
-const done = (text: string): Notice => ({ text: displayText(text), tone: "done" })
+const done = (text: string): Notice => ({ text: DisplayText.displayText(text), tone: "done" })
 
-const failed = (text: string): Notice => ({ text: displayText(text), tone: "failed" })
+const failed = (text: string): Notice => ({ text: DisplayText.displayText(text), tone: "failed" })
 
 const failedLogged = (text: string, error: Error) =>
   Effect.logWarning("Command failed", Cause.fail(error)).pipe(
@@ -36,9 +36,10 @@ const copy = (copied: Copyable) =>
   Terminal.pipe(
     Effect.flatMap((terminal) => terminal.copy(copied.text)),
     Effect.as(done(`Copied ${copied.name}: ${copied.text}`)),
-    Effect.catchTag("Terminal.ClipboardUnavailable", (error) =>
-      failedLogged(`Could not copy ${copied.name}; try again or use an OSC 52 terminal`, error),
-    ),
+    Effect.catchTags({
+      "Terminal.ClipboardUnavailable": (error) =>
+        failedLogged(`Could not copy ${copied.name}; try again or use an OSC 52 terminal`, error),
+    }),
   )
 
 const reveal = (location: SourceLocation) =>
@@ -54,8 +55,10 @@ const reveal = (location: SourceLocation) =>
 
 const exportSession = SessionWrites.pipe(
   Effect.flatMap((writes) => writes.exportSession(tuiConsumer)),
-  Effect.map(({ result }) =>
-    done(`Exported ${plural(result.spans, "span")} and ${plural(result.metrics, "metric")} to ${result.file}`),
+  Effect.map((exported) =>
+    done(
+      `Exported ${DisplayText.plural(exported.result.spans, "span")} and ${DisplayText.plural(exported.result.metrics, "metric")} to ${exported.result.file}`,
+    ),
   ),
   Effect.catchTags({
     "Session.RequestFailed": (error) => failedLogged(error.message, error),
@@ -67,9 +70,10 @@ const saveTheme = (theme: ThemeId) =>
   ThemeState.pipe(
     Effect.flatMap((state) => state.save(theme)),
     Effect.as(Option.none<Notice>()),
-    Effect.catchTag("ThemeState.ThemeNotSaved", (error) =>
-      failedLogged(`Theme active; not saved: ${error.reason}`, error).pipe(Effect.asSome),
-    ),
+    Effect.catchTags({
+      "ThemeState.ThemeNotSaved": (error) =>
+        failedLogged(`Theme active; not saved: ${error.reason}`, error).pipe(Effect.asSome),
+    }),
   )
 
 /** Runs a command and says what to report. A theme that was saved needs no report. */

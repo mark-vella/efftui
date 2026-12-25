@@ -1,19 +1,20 @@
 import { expect, test } from "bun:test"
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 
 import * as State from "./state.ts"
-import type { AppState } from "./state.ts"
 import { surfaceOrder } from "./surfaces.ts"
 import { viewsOf } from "./views.ts"
 
-type Step = (state: AppState) => AppState
+type Step = (state: State.AppState) => State.AppState
 
 const { initialState } = State
 
-const trailAfter = <A>(steps: ReadonlyArray<Step>, read: (state: AppState) => A) =>
-  Array.map(
-    Array.scan(steps, initialState, (state, step) => step(state)),
-    read,
+const trailAfter = <A>(steps: ReadonlyArray<Step>, read: (state: State.AppState) => A) =>
+  Function.pipe(
+    steps,
+    Array.scan(initialState, (state, step) => step(state)),
+    Array.map(read),
   )
 
 const after = (...steps: ReadonlyArray<Step>) => Array.reduce(steps, initialState, (state, step) => step(state))
@@ -69,7 +70,7 @@ test("focused details stay focused from route to route, since every view has det
       State.stepSurface(1),
       State.stepSurface(-1),
     ],
-    ({ surface, focus }) => `${surface} ${focus}`,
+    (state) => `${state.surface} ${state.focus}`,
   )
 
   expect(trail).toEqual([
@@ -86,7 +87,7 @@ test("focused details stay focused from route to route, since every view has det
 test("an overlay opened and closed over the details keeps details focused", () => {
   const trail = trailAfter(
     [State.stepPane(1), State.openOverlay("themes"), State.popMode, State.toggleHelp, State.popMode],
-    ({ focus, modes }) => `${focus} ${modes.length}`,
+    (state) => `${state.focus} ${state.modes.length}`,
   )
 
   expect(trail).toEqual(["main 1", "details 1", "details 2", "details 1", "details 2", "details 1"])
@@ -101,7 +102,10 @@ test("showing a view of another section moves there with that view, and an unkno
 })
 
 test("help toggles onto the base mode, mode pop returns to base, and mode pop at base changes nothing", () => {
-  const trail = trailAfter([State.toggleHelp, State.toggleHelp, State.toggleHelp, State.popMode], ({ modes }) => modes)
+  const trail = trailAfter(
+    [State.toggleHelp, State.toggleHelp, State.toggleHelp, State.popMode],
+    (state) => state.modes,
+  )
 
   expect(trail).toEqual([["base"], ["base", "help"], ["base"], ["base", "help"], ["base"]])
   expect(after(State.popMode)).toBe(initialState)
@@ -110,7 +114,7 @@ test("help toggles onto the base mode, mode pop returns to base, and mode pop at
 for (const overlay of ["attach", "themes"] as const) {
   test(`the ${overlay} dialog opens over the base mode only, and mode pop closes it`, () => {
     const open = State.openOverlay(overlay)
-    const trail = trailAfter([open, State.popMode, State.toggleHelp, open], ({ modes }) => modes)
+    const trail = trailAfter([open, State.popMode, State.toggleHelp, open], (state) => state.modes)
 
     expect(trail).toEqual([["base"], ["base", overlay], ["base"], ["base", "help"], ["base", "help"]])
   })
@@ -119,7 +123,7 @@ for (const overlay of ["attach", "themes"] as const) {
 test("v on the Tracer steps through its views and wraps, and shift+v steps back", () => {
   const trail = trailAfter(
     [State.showSurface("tracer"), ...Array.replicate(State.stepView(1), 5), State.stepView(-1)],
-    ({ views }) => views.tracer,
+    (state) => state.views.tracer,
   )
 
   expect(trail).toEqual(["tree", "tree", "operations", "heatmap", "waterfall", "flame", "tree", "flame"])
@@ -132,7 +136,7 @@ test("in a section with one view, v and shift+v change nothing", () => {
 test("each surface keeps its own view while another surface shows", () => {
   const trail = trailAfter(
     [State.showSurface("tracer"), State.stepView(1), State.stepSurface(1), State.stepSurface(-1)],
-    ({ surface, views }) => [surface, views[surface]],
+    (state) => [state.surface, state.views[state.surface]],
   )
 
   expect(trail).toEqual([

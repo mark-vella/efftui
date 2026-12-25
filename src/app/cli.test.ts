@@ -3,6 +3,7 @@ import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
@@ -84,7 +85,11 @@ const withBadConfig = Effect.gen(function* () {
 })
 
 const ignoredWarnings = (stderr: string) =>
-  Array.filter(stderr.split("\n"), (line) => line.includes("Config file ignored, using the defaults")).length
+  Function.pipe(
+    stderr,
+    String.split("\n"),
+    Array.filter((line) => line.includes("Config file ignored, using the defaults")),
+  ).length
 
 it.live("--version prints the name and the package.json version", () =>
   Effect.gen(function* () {
@@ -132,7 +137,7 @@ it.live("doctor releases its lock and removes its throwaway state directory", ()
     yield* cli(["doctor"]).pipe(Effect.provideService(FileSystem.FileSystem, observed))
 
     const created = yield* Ref.get(directories)
-    const leftBehind = yield* fs.exists(created[0]!)
+    const leftBehind = yield* Array.head(created).pipe(Effect.fromOption, Effect.flatMap(fs.exists))
     const printed = yield* TestConsole.logLines
 
     expect(created).toHaveLength(1)
@@ -490,7 +495,7 @@ for (const mode of ["read-only", "adopt", "session"] as const) {
               .session({ query: {} })
               .pipe(
                 Effect.map((answer) =>
-                  IngestStatus.guards.Stopped(answer.info.ingestStatus) ? Option.some(answer.info) : Option.none(),
+                  Option.liftPredicate(answer.info, (info) => IngestStatus.guards.Stopped(info.ingestStatus)),
                 ),
               ),
           )
@@ -571,7 +576,7 @@ it.live("an unknown flag fails with help and the unrecognized option", () =>
 describe("a config file that does not decode", () => {
   for (const args of [["--version"], ["--help"], ["doctor"]]) {
     it.live(
-      `efftui ${args.join(" ")} does not read it`,
+      `efftui ${Array.join(args, " ")} does not read it`,
       () =>
         Effect.gen(function* () {
           const where = yield* withBadConfig

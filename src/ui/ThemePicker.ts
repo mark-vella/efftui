@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -14,13 +15,15 @@ import { CommandMap } from "@efftui/keymap/keybind.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
 import * as Picker from "@efftui/theme/picker.ts"
 
-import { dialog, dialogInput, followText } from "./overlay.ts"
+import * as Overlay from "./overlay.ts"
 import * as Shared from "./shared.ts"
 import { safeText } from "./text.ts"
 
 const frameRows = 4
 
 const rowsAroundFrame = 3
+
+type Message = typeof ThemePickerMessage.Type
 
 export const ThemePickerMessage = UiSchema.TaggedEnum({
   PressedOpen: {},
@@ -29,8 +32,6 @@ export const ThemePickerMessage = UiSchema.TaggedEnum({
   PressedKeep: {},
   PressedCancel: {},
 })
-
-type Message = typeof ThemePickerMessage.Type
 
 const themeRow = (
   h: OpenTui.H<Message>,
@@ -66,21 +67,33 @@ const themeRows = (
   return Array.match(view.entries, {
     onEmpty: () => [safeText(h, { fg: theme.textMuted }, "  No themes match")],
     onNonEmpty: (entries) =>
-      Array.map(Array.take(Array.drop(entries, top), rows), (entry, index) =>
-        themeRow(h, {
-          theme,
-          entry,
-          highlighted: Option.contains(view.cursor, top + index),
-          chosen: entry.id === view.selected,
-        }),
+      Function.pipe(
+        entries,
+        Array.drop(top),
+        Array.take(rows),
+        Array.map((entry, index) =>
+          themeRow(h, {
+            theme,
+            entry,
+            highlighted: Option.contains(view.cursor, top + index),
+            chosen: entry.id === view.selected,
+          }),
+        ),
       ),
   })
 }
 
-const filterOf = ({ picking }: Picker.ThemeChoice) =>
-  Option.match(picking, { onNone: () => "", onSome: ({ query }) => query })
+const filterOf = (choice: Picker.ThemeChoice) =>
+  choice.picking.pipe(
+    Option.map((active) => active.query),
+    Option.getOrElse(() => ""),
+  )
 
-const FollowFilter = followText({ name: "ThemePicker.FollowFilter", atom: Shared.ThemeChoice.atom, textOf: filterOf })
+const FollowFilter = Overlay.followText({
+  name: "ThemePicker.FollowFilter",
+  atom: Shared.ThemeChoice.atom,
+  textOf: filterOf,
+})
 
 /** Chooses the theme, painting the highlighted one while it is open. A choice is saved when it changes the theme. */
 export const ThemePicker = OpenTui.component({
@@ -114,8 +127,8 @@ export const ThemePicker = OpenTui.component({
 
       return ThemePickerMessage.match(message, {
         PressedOpen: () => $.run(Shared.ThemeChoice.set({ selected, picking: Option.some(Picker.opening(selected)) })),
-        EditedFilter: ({ query }) => pickingBy(() => Picker.filtering(entries, selected, query)),
-        PressedMove: ({ offset }) => pickingBy(Picker.moving(entries, offset)),
+        EditedFilter: (edited) => pickingBy(() => Picker.filtering(entries, selected, edited.query)),
+        PressedMove: (pressed) => pickingBy(Picker.moving(entries, pressed.offset)),
         PressedKeep: () => {
           const kept = Picker.shownTheme(choice)
           const closed = $.run(Shared.ThemeChoice.set(Picker.choiceOf(kept)))
@@ -132,17 +145,18 @@ export const ThemePicker = OpenTui.component({
 
       const rows = Number.clamp(terminal.rows - frameRows - rowsAroundFrame, { minimum: 1, maximum: entries.length })
 
-      return dialog(
+      return Overlay.dialog(
         { h, theme, title: "Themes", width: 48, height: rows + frameRows, gap: 1 },
-        dialogInput({ h, theme, placeholder: "Filter by name" })
+        Overlay.dialogInput({ h, theme, placeholder: "Filter by name" })
           .onMount(FollowFilter())
-          .on("input", ({ value }) => ThemePickerMessage.EditedFilter({ query: value })),
+          .on("input", (event) => ThemePickerMessage.EditedFilter({ query: event.value })),
         h.box.style({ height: rows, flexDirection: "column", overflow: "hidden" }).children(
-          Option.match(choice.picking, {
-            onNone: () => [],
-            onSome: (picking) =>
+          choice.picking.pipe(
+            Option.map((picking) =>
               themeRows(h, { theme, view: Picker.pickerView(entries, choice.selected, picking), rows }),
-          }),
+            ),
+            Option.getOrElse(() => []),
+          ),
         ),
       )
     },

@@ -11,6 +11,7 @@ import * as Ref from "effect/Ref"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import * as String from "effect/String"
 import * as SubscriptionRef from "effect/SubscriptionRef"
 import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 import * as Socket from "effect/socket/Socket"
@@ -37,7 +38,7 @@ const snapshotLine = (metrics: ReadonlyArray<DevToolsSchema.Metric>) => {
 }
 
 const metricsRequestCount = (frame: string) =>
-  Array.countBy(frame.split("\n"), (line) => Option.isSome(decodeMetricsRequest(line)))
+  Array.countBy(String.split(frame, "\n"), (line) => Option.isSome(decodeMetricsRequest(line)))
 
 type MetricsAppOptions = {
   readonly unanswered?: ReadonlyArray<number> | undefined

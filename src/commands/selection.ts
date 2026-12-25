@@ -14,6 +14,6 @@ export type Selected = typeof Selected.Type
  * and where its source is, or why there is none to reveal.
  */
 export const Selected = Schema.Struct({
-  copy: Schema.Option(Copyable),
+  copy: Copyable.pipe(Schema.Option),
   location: Schema.Result(SourceLocation, Schema.String),
 })

@@ -34,9 +34,9 @@ export const ensureHome = Effect.fnUntraced(function* (port: number) {
   yield* fs.writeFileString(counter, "")
 
   const spawned = fs.readFileString(counter).pipe(
-    Effect.map((text) =>
-      Function.pipe(
-        String.trim(text),
+    Effect.map(
+      Function.flow(
+        String.trim,
         String.split("\n"),
         Array.map((line) => decodePid(line)),
         Array.getSomes,

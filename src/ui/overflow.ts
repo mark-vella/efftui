@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 
@@ -11,11 +12,10 @@ export type RowWindow = {
   readonly selected: Option.Option<number>
 }
 
-const selectedText = (window: RowWindow) =>
-  window.selected.pipe(
-    Option.map((index) => `selected ${index + 1}`),
-    Option.toArray,
-  )
+const selectedText = Function.flow(
+  Option.map((index: number) => `selected ${index + 1}`),
+  Option.toArray,
+)
 
 export const overflowHint = (window: RowWindow): string => {
   if (window.total === 0) {
@@ -23,7 +23,7 @@ export const overflowHint = (window: RowWindow): string => {
   }
 
   if (window.shown === 0) {
-    return Array.join([plural(window.total, "row"), "none fit", ...selectedText(window)], " · ")
+    return Array.join([plural(window.total, "row"), "none fit", ...selectedText(window.selected)], " · ")
   }
 
   const last = Number.min(window.first + window.shown, window.total)
@@ -35,7 +35,7 @@ export const overflowHint = (window: RowWindow): string => {
       `rows ${window.first + 1}–${last} of ${window.total}`,
       ...(above > 0 ? [`↑ ${above} above`] : []),
       ...(below > 0 ? [`↓ ${below} below`] : []),
-      ...selectedText(window),
+      ...selectedText(window.selected),
     ],
     " · ",
   )

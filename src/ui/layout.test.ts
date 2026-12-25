@@ -2,20 +2,22 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
+import * as String from "effect/String"
 
 import { surfaceOrder } from "@efftui/app/surfaces.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import { AppConfig, DefaultSettings } from "@efftui/config/AppConfig.ts"
 import { ConfigFileIgnored } from "@efftui/config/error.ts"
 import { appLayerOn, appLayerWith } from "@efftui/testing/app-layer.ts"
-import { frameShowing, inOrder, press, pressLeader, startSession } from "@efftui/testing/app-session.ts"
+import * as AppSession from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
-import { attachToPausedSession, populatedApp, showFocused } from "@efftui/testing/populated-app.ts"
+import * as PopulatedApp from "@efftui/testing/populated-app.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
-import { span, succeededBetween, reported } from "@efftui/tracer/fixtures.ts"
+import * as TracerFixtures from "@efftui/tracer/fixtures.ts"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
 Duration.seconds(30).pipe(Duration.toMillis, setDefaultTimeout)
@@ -31,87 +33,103 @@ const sizes = [
 const debugSurfaces: ReadonlyArray<SurfaceId> = ["context", "span-stack", "fibers", "breakpoints"]
 
 const paneRows = (setup: TestRendererSetup) =>
-  Array.takeWhile(setup.captureCharFrame().split("\n").slice(headerRows), (row) => /^[┌│└]/.test(row))
+  Function.pipe(
+    setup.captureCharFrame(),
+    String.split("\n"),
+    Array.drop(headerRows),
+    Array.takeWhile((row) => /^[┌│└]/.test(row)),
+  )
 
 const frameEdges = { "┌": "┐", "│": "│", "└": "┘" } as const
 
+const labelled = (name: string, rows: ReadonlyArray<string>) =>
+  Array.map(rows, (row, index) => ({ row, label: `${name} ${index}: ${row}` }))
+
 const brokenBorders = (setup: TestRendererSetup, width: number) => {
   const rows = paneRows(setup)
-  const header = setup.captureCharFrame().split("\n").slice(0, headerRows)
+  const header = Function.pipe(setup.captureCharFrame(), String.split("\n"), Array.take(headerRows))
 
   const whole = (row: string) =>
     row.length === width &&
     Array.some(Record.toEntries(frameEdges), ([left, right]) => row.startsWith(left) && row.endsWith(right))
 
   return [
-    ...Array.flatMap(header, (row, index) => (/[┌┐└┘╭╮╰╯│]/.test(row) ? [`header ${index}: ${row}`] : [])),
+    ...Function.pipe(
+      labelled("header", header),
+      Array.filter((line) => /[┌┐└┘╭╮╰╯│]/.test(line.row)),
+      Array.map((line) => line.label),
+    ),
     ...(rows[0]?.startsWith("┌") === true ? [] : [`top: ${rows[0] ?? "no row"}`]),
     ...(rows.at(-1)?.startsWith("└") === true ? [] : [`bottom: ${rows.at(-1) ?? "no row"}`]),
-    ...Array.flatMap(rows, (row, index) => (whole(row) ? [] : [`row ${index}: ${row}`])),
+    ...Function.pipe(
+      labelled("row", rows),
+      Array.filter((line) => !whole(line.row)),
+      Array.map((line) => line.label),
+    ),
   ]
 }
 
-describe.each([...sizes])("at $width x $height", ({ width, height }) => {
+describe.each([...sizes])("at $width x $height", (size) => {
   test.each([...surfaceOrder])("the %s pane keeps its borders whole under the header", async (surface) => {
-    const setup = await startSession(populatedApp("checkout"), { width, height })
+    const setup = await AppSession.startSession(PopulatedApp.populatedApp("checkout"), size)
 
     if (Array.contains(debugSurfaces, surface)) {
-      await attachToPausedSession(setup)
+      await PopulatedApp.attachToPausedSession(setup)
     }
 
-    await showFocused(setup, surface)
-    await press(setup, "RETURN")
+    await PopulatedApp.showFocused(setup, surface)
+    await AppSession.press(setup, "RETURN")
 
-    expect(brokenBorders(setup, width)).toEqual([])
+    expect(brokenBorders(setup, size.width)).toEqual([])
   })
 })
 
-describe.each([...sizes])("the Tracer's Operations view at $width x $height", ({ width, height }) => {
+describe.each([...sizes])("the Tracer's Operations view at $width x $height", (size) => {
   test("keeps its borders whole", async () => {
-    const setup = await startSession(populatedApp("checkout"), { width, height })
+    const setup = await AppSession.startSession(PopulatedApp.populatedApp("checkout"), size)
 
-    await showFocused(setup, "tracer")
-    await press(setup, "v")
-    await frameShowing(setup, "Operations · by span name")
+    await PopulatedApp.showFocused(setup, "tracer")
+    await AppSession.press(setup, "v")
+    await AppSession.frameShowing(setup, "Operations · by span name")
 
-    expect(brokenBorders(setup, width)).toEqual([])
+    expect(brokenBorders(setup, size.width)).toEqual([])
   })
 })
 
-describe.each([...sizes])("the Tracer's Heatmap view at $width x $height", ({ width, height }) => {
+describe.each([...sizes])("the Tracer's Heatmap view at $width x $height", (size) => {
   test("keeps its borders whole", async () => {
-    const setup = await startSession(populatedApp("checkout"), { width, height })
+    const setup = await AppSession.startSession(PopulatedApp.populatedApp("checkout"), size)
 
-    await showFocused(setup, "tracer")
-    await press(setup, "v")
-    await press(setup, "v")
-    await frameShowing(setup, "Heatmap · duration over time")
+    await PopulatedApp.showFocused(setup, "tracer")
+    await AppSession.press(setup, "v")
+    await AppSession.press(setup, "v")
+    await AppSession.frameShowing(setup, "Heatmap · duration over time")
 
-    expect(brokenBorders(setup, width)).toEqual([])
+    expect(brokenBorders(setup, size.width)).toEqual([])
   })
 })
 
-describe.each([...sizes])("the Tracer's Flame view at $width x $height", ({ width, height }) => {
+describe.each([...sizes])("the Tracer's Flame view at $width x $height", (size) => {
   test("keeps its borders whole", async () => {
-    const setup = await startSession(populatedApp("checkout"), { width, height })
+    const setup = await AppSession.startSession(PopulatedApp.populatedApp("checkout"), size)
 
-    await showFocused(setup, "tracer")
-    await press(setup, "v", { shift: true })
-    await frameShowing(setup, "┌─ Flame · ")
+    await PopulatedApp.showFocused(setup, "tracer")
+    await AppSession.press(setup, "v", { shift: true })
+    await AppSession.frameShowing(setup, "┌─ Flame · ")
 
-    expect(brokenBorders(setup, width)).toEqual([])
+    expect(brokenBorders(setup, size.width)).toEqual([])
   })
 })
 
-describe.each([...sizes])("the Metrics' Charts view at $width x $height", ({ width, height }) => {
+describe.each([...sizes])("the Metrics' Charts view at $width x $height", (size) => {
   test("keeps its borders whole", async () => {
-    const setup = await startSession(populatedApp("checkout"), { width, height })
+    const setup = await AppSession.startSession(PopulatedApp.populatedApp("checkout"), size)
 
-    await showFocused(setup, "metrics")
-    await press(setup, "v")
-    await frameShowing(setup, "┌─ History ─")
+    await PopulatedApp.showFocused(setup, "metrics")
+    await AppSession.press(setup, "v")
+    await AppSession.frameShowing(setup, "┌─ History ─")
 
-    expect(brokenBorders(setup, width)).toEqual([])
+    expect(brokenBorders(setup, size.width)).toEqual([])
   })
 })
 
@@ -129,9 +147,9 @@ describe("the header above a config problem", () => {
   test.each([10, 12, 15])(
     "at 80 x %d keeps its section row, and puts the Clients details beside the list with every border whole",
     async (height) => {
-      const setup = await startSession(withConfigProblem, { width: 80, height })
+      const setup = await AppSession.startSession(withConfigProblem, { width: 80, height })
 
-      await frameShowing(setup, "┐┌─ Selected client")
+      await AppSession.frameShowing(setup, "┐┌─ Selected client")
 
       expect(brokenBorders(setup, 80)).toEqual([])
       expect(setup.captureCharFrame().split("\n")[1]).toStartWith(
@@ -142,11 +160,15 @@ describe("the header above a config problem", () => {
   )
 
   test("at 80 x 24 stacks the Clients details five rows high under the list", async () => {
-    const setup = await startSession(withConfigProblem, { width: 80, height: 24 })
+    const setup = await AppSession.startSession(withConfigProblem, { width: 80, height: 24 })
 
-    await frameShowing(setup, "Selected client")
+    await AppSession.frameShowing(setup, "Selected client")
 
-    const tops = paneRows(setup).flatMap((row, index) => (row.startsWith("┌") ? [`${index} ${row}`] : []))
+    const tops = Function.pipe(
+      paneRows(setup),
+      Array.map((row, index) => `${index} ${row}`),
+      Array.filter((row) => /^\d+ ┌/.test(row)),
+    )
 
     expect(brokenBorders(setup, 80)).toEqual([])
     expect(tops).toEqual([
@@ -167,7 +189,10 @@ const resize = async (setup: TestRendererSetup, height: number) => {
 }
 
 const rowsShown = (setup: TestRendererSetup) => {
-  const title = Array.findFirst(setup.captureCharFrame().split("\n"), (row) => row.startsWith("┌─ Waterfall · ")).pipe(
+  const title = Function.pipe(
+    setup.captureCharFrame(),
+    String.split("\n"),
+    Array.findFirst((row) => row.startsWith("┌─ Waterfall · ")),
     Option.map((row) => row.slice(3).split(" ─")[0] ?? ""),
     Option.getOrElse(() => ""),
   )
@@ -185,12 +210,12 @@ describe("the Waterfall on a short terminal", () => {
         Array.range(1, 20),
         (n) =>
           store.ingest(
-            reported(
-              span({
+            TracerFixtures.reported(
+              TracerFixtures.span({
                 spanId: `s${n}`,
                 traceId: `t${n}`,
                 name: `span-${n}`,
-                status: succeededBetween("1000", "3501000"),
+                status: TracerFixtures.succeededBetween("1000", "3501000"),
               }),
             ),
           ),
@@ -200,15 +225,15 @@ describe("the Waterfall on a short terminal", () => {
   ).pipe(Layer.provideMerge(appLayerOn(0)))
 
   test("from 12 to 28 rows the selected span keeps a line under the rows, growing to six lines before the rows grow", async () => {
-    const setup = await startSession(twentyTraces, { width: 80, height: 16 })
+    const setup = await AppSession.startSession(twentyTraces, { width: 80, height: 16 })
 
-    await pressLeader(setup)
-    await press(setup, "p")
-    await press(setup, "e")
-    await press(setup, "t")
-    await press(setup, "j")
+    await AppSession.pressLeader(setup)
+    await AppSession.press(setup, "p")
+    await AppSession.press(setup, "e")
+    await AppSession.press(setup, "t")
+    await AppSession.press(setup, "j")
 
-    const shown = await inOrder(Array.range(12, 28), async (height) => {
+    const shown = await AppSession.inOrder(Array.range(12, 28), async (height) => {
       await resize(setup, height)
 
       return { height, ...rowsShown(setup) }
@@ -239,20 +264,18 @@ describe("the Waterfall on a short terminal", () => {
 
 describe("the Clients pane", () => {
   test("at 80 x 24 it shows the DevTools URL to connect an app on one row", async () => {
-    const setup = await startSession(appLayerOn(0), { width: 80, height: 24 })
+    const setup = await AppSession.startSession(appLayerOn(0), { width: 80, height: 24 })
 
-    await press(setup, "s")
-    await frameShowing(setup, "No clients connected.")
+    await AppSession.press(setup, "s")
+    await AppSession.frameShowing(setup, "No clients connected.")
 
     expect(
-      paneRows(setup)
-        .slice(6, 10)
-        .map((row) =>
-          row
-            .slice(2, -1)
-            .trimEnd()
-            .replace(/(?<=localhost:)\d+/, (port) => "#".repeat(port.length)),
-        ),
+      Array.map(paneRows(setup).slice(6, 10), (row) =>
+        row
+          .slice(2, -1)
+          .trimEnd()
+          .replace(/(?<=localhost:)\d+/, (port) => "#".repeat(port.length)),
+      ),
     ).toEqual([
       "Name your app with a name parameter on its DevTools URL:",
       "  DevTools.layer(",
@@ -264,10 +287,10 @@ describe("the Clients pane", () => {
 
 describe("the debug start hint", () => {
   test("at 80 x 24 the pane names the attach key and the details below give the whole start hint", async () => {
-    const setup = await startSession(appLayerOn(0), { width: 80, height: 24 })
+    const setup = await AppSession.startSession(appLayerOn(0), { width: 80, height: 24 })
 
-    await showFocused(setup, "context")
-    await frameShowing(setup, "No debug session.")
+    await PopulatedApp.showFocused(setup, "context")
+    await AppSession.frameShowing(setup, "No debug session.")
 
     expect([framedRows(setup, "Effect Context")[0], ...framedRows(setup, "Selected service")]).toEqual([
       "No debug session. Attach with ctrl+x d a.",

@@ -8,20 +8,20 @@ import * as Component from "effect/ui/Component"
 import * as TestHost from "effect/ui/testing/TestHost"
 
 import * as OpenTui from "@effect/ui-opentui/OpenTui"
-import { DebugSession, debugSessionLayers, DebugSessionModel } from "@efftui/debug/DebugSession.ts"
+import * as DebugSession from "@efftui/debug/DebugSession.ts"
 import { attachDraftAtom } from "@efftui/debug/atoms.ts"
 
 import { press, reach } from "./component.ts"
 
 /** Puts a debug session above a pane, as the Debug section does. */
-export const belowSession = Component.provide([DebugSession, ...debugSessionLayers])
+export const belowSession = Component.provide([DebugSession.DebugSession, ...DebugSession.debugSessionLayers])
 
 const SessionReader = OpenTui.component({
   name: "SessionReader",
   props: Schema.Struct({}),
   model: Schema.Null,
   message: Schema.Never,
-  reads: { session: DebugSession },
+  reads: { session: DebugSession.DebugSession },
 })
   .make({ init: () => null, update: ($) => $.model, view: (h) => h.box })
   .pipe(belowSession)
@@ -49,7 +49,9 @@ export const modelBelow = <Model>(child: {
 export const mountSession = TestHost.mount(SessionReader, {}).pipe(
   Effect.map((root) => ({
     model: () =>
-      modelBelow({ root, path: "DebugSession[%provider]", model: DebugSessionModel }).pipe(Option.getOrUndefined),
+      modelBelow({ root, path: "DebugSession[%provider]", model: DebugSession.DebugSessionModel }).pipe(
+        Option.getOrUndefined,
+      ),
   })),
   Effect.tap((session) => reach(session, () => true)),
 )

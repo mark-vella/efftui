@@ -63,37 +63,34 @@ export const remoteOverSession = (
     tuning?: Tuning,
   ]
 ) =>
-  Layer.unwrap(
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const stateHome = yield* fs.makeTempDirectoryScoped({ prefix: "efftui-remote-" })
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const stateHome = yield* fs.makeTempDirectoryScoped({ prefix: "efftui-remote-" })
 
-      const context = yield* Layer.build(
-        sessionApi(settings, { XDG_STATE_HOME: stateHome }, undefined, authority),
-      ).pipe(
-        Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
-        capacity === undefined ? Function.identity : Effect.provideService(EventSubscriberCapacity, capacity),
-        heartbeat === undefined ? Function.identity : Effect.provideService(HeartbeatInterval, heartbeat),
-      )
+    const context = yield* sessionApi(settings, { XDG_STATE_HOME: stateHome }, undefined, authority).pipe(
+      Layer.build,
+      Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
+      capacity === undefined ? Function.identity : Effect.provideService(EventSubscriberCapacity, capacity),
+      heartbeat === undefined ? Function.identity : Effect.provideService(HeartbeatInterval, heartbeat),
+    )
 
-      const endpoint = Context.get(context, SessionEndpoint)
+    const endpoint = Context.get(context, SessionEndpoint)
 
-      const session = InSession.of({
-        endpoint,
-        clients: Context.get(context, DevToolsClients),
-        spans: Context.get(context, SpanStore),
-        poller: Context.get(context, MetricsPoller),
-        authority: Context.get(context, DebugAuthority),
-        writes: Context.get(context, SessionWrites),
-      })
+    const session = InSession.of({
+      endpoint,
+      clients: Context.get(context, DevToolsClients),
+      spans: Context.get(context, SpanStore),
+      poller: Context.get(context, MetricsPoller),
+      authority: Context.get(context, DebugAuthority),
+      writes: Context.get(context, SessionWrites),
+    })
 
-      return remoteServices({ endpoint: { apiUrl: endpoint.apiUrl, password: endpoint.password } }).pipe(
-        Layer.provideMerge(Layer.succeed(InSession, session)),
-        Layer.provide(timings === undefined ? Layer.empty : Layer.succeed(RemoteSession.RemoteTimings, timings)),
-        Layer.provide(FetchHttpClient.layer),
-      )
-    }),
-  ).pipe(Layer.provide([BunServices.layer, BunCrypto.layer]))
+    return remoteServices({ endpoint: { apiUrl: endpoint.apiUrl, password: endpoint.password } }).pipe(
+      Layer.provideMerge(Layer.succeed(InSession, session)),
+      Layer.provide(timings === undefined ? Layer.empty : Layer.succeed(RemoteSession.RemoteTimings, timings)),
+      Layer.provide(FetchHttpClient.layer),
+    )
+  }).pipe(Layer.unwrap, Layer.provide([BunServices.layer, BunCrypto.layer]))
 
 /**
  * A real session read through the remote layer, as `remoteOverSession`, with `authority` as its debugger authority.

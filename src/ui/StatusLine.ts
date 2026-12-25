@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -13,7 +14,7 @@ import type { Theme } from "@efftui/theme/palette.ts"
 
 import packageJson from "#package.json" with { type: "json" }
 
-import { cellWidth, endEllipsis, labelText } from "./display-text.ts"
+import * as DisplayText from "./display-text.ts"
 import * as Shared from "./shared.ts"
 import { safeText } from "./text.ts"
 
@@ -28,7 +29,7 @@ const summary = (color: string, text: string, compact: string = text): Summary =
   color,
   text,
   compact,
-  within: (cells) => (cells <= cellWidth(compact) ? compact : endEllipsis(text, cells)),
+  within: (cells) => (cells <= DisplayText.cellWidth(compact) ? compact : DisplayText.endEllipsis(text, cells)),
 })
 
 const debugSummary = (theme: Theme) =>
@@ -45,26 +46,26 @@ const debugSummary = (theme: Theme) =>
     Failed: () => Option.some(summary(theme.error, "debug failed")),
   })
 
-const versionSummary = (theme: Theme, link: Option.Option<RemoteConnection>) =>
-  Option.flatMap(link, (connection): Option.Option<Summary> =>
-    RemoteConnection.$is("Connected")(connection) && connection.version !== packageJson.version
-      ? Option.some(
-          summary(
-            theme.warning,
-            `session runs efftui ${connection.version}, this is ${packageJson.version}`,
-            `session runs efftui ${connection.version}`,
-          ),
-        )
-      : Option.none(),
+const versionSummary = (theme: Theme, maybeLink: Option.Option<RemoteConnection>) =>
+  maybeLink.pipe(
+    Option.filter(RemoteConnection.$is("Connected")),
+    Option.filter((connection) => connection.version !== packageJson.version),
+    Option.map((connection) =>
+      summary(
+        theme.warning,
+        `session runs efftui ${connection.version}, this is ${packageJson.version}`,
+        `session runs efftui ${connection.version}`,
+      ),
+    ),
   )
 
-const accessSummary = (theme: Theme, link: Option.Option<RemoteConnection>) =>
-  Option.flatMap(link, (connection): Option.Option<Summary> =>
-    RemoteConnection.$is("Connected")(connection) && connection.readOnly !== undefined
-      ? Option.some(
-          summary(theme.warning, `read-only · efftui --adopt · from ${connection.readOnly.sessionCwd}`, "read-only"),
-        )
-      : Option.none(),
+const accessSummary = (theme: Theme, maybeLink: Option.Option<RemoteConnection>) =>
+  maybeLink.pipe(
+    Option.filter(RemoteConnection.$is("Connected")),
+    Option.flatMapNullishOr((connection) => connection.readOnly),
+    Option.map((readOnly) =>
+      summary(theme.warning, `read-only · efftui --adopt · from ${readOnly.sessionCwd}`, "read-only"),
+    ),
   )
 
 const onOff = (enabled: boolean) => (enabled ? "on" : "off")
@@ -81,18 +82,22 @@ const LABEL_MINIMUM = 8
 const claimSummary =
   (theme: Theme) =>
   (claim: ForeignClaim): Summary => {
-    const label = labelText(consumerLabel(claim.claimant))
+    const label = DisplayText.labelText(consumerLabel(claim.claimant))
     const named = (shown: string) => `${claimed(claim)} by ${shown}${claim.ownLabel ? NOT_THIS_TUI : ""}`
-    const compact = claim.ownLabel ? `${claimed(claim)}${NOT_THIS_TUI}` : named(endEllipsis(label, LABEL_MINIMUM))
-    const labelCells = (cells: number) => cells - cellWidth(named(""))
+
+    const compact = claim.ownLabel
+      ? `${claimed(claim)}${NOT_THIS_TUI}`
+      : named(DisplayText.endEllipsis(label, LABEL_MINIMUM))
+
+    const labelCells = (cells: number) => cells - DisplayText.cellWidth(named(""))
 
     return {
       color: theme.warning,
       text: named(label),
       compact,
       within: (cells) =>
-        labelCells(cells) >= Number.min(cellWidth(label), LABEL_MINIMUM)
-          ? named(endEllipsis(label, labelCells(cells)))
+        labelCells(cells) >= Number.min(DisplayText.cellWidth(label), LABEL_MINIMUM)
+          ? named(DisplayText.endEllipsis(label, labelCells(cells)))
           : compact,
     }
   }
@@ -108,13 +113,22 @@ const HINT_GAP = 2
 const PENDING_SUFFIX = " …"
 
 const hintsWidth = (hints: ReadonlyArray<KeyHint>) =>
-  Number.sumAll(hints.map((hint) => cellWidth(hint.keys) + 1 + cellWidth(hint.label))) +
+  Function.pipe(
+    hints,
+    Array.map((hint) => DisplayText.cellWidth(hint.keys) + 1 + DisplayText.cellWidth(hint.label)),
+    Number.sumAll,
+  ) +
   HINT_GAP * Number.max(hints.length - 1, 0)
 
-const segmentWidth = (text: string) => cellWidth(BULLET) + cellWidth(text) + cellWidth(SEPARATOR)
+const segmentWidth = (text: string) =>
+  DisplayText.cellWidth(BULLET) + DisplayText.cellWidth(text) + DisplayText.cellWidth(SEPARATOR)
 
 const compactWidth = (summaries: ReadonlyArray<Summary>) =>
-  Number.sumAll(summaries.map((entry) => segmentWidth(entry.compact)))
+  Function.pipe(
+    summaries,
+    Array.map((entry) => segmentWidth(entry.compact)),
+    Number.sumAll,
+  )
 
 type Shown = { readonly color: string; readonly text: string }
 
@@ -123,33 +137,33 @@ const grown = (summaries: ReadonlyArray<Summary>, room: number): ReadonlyArray<S
     Array.reverse(summaries),
     { kept: Array.empty<Shown>(), left: Number.max(0, room - compactWidth(summaries)) },
     (fitting, entry) => {
-      const growth = Number.min(fitting.left, cellWidth(entry.text) - cellWidth(entry.compact))
-      const text = entry.within(cellWidth(entry.compact) + growth)
+      const growth = Number.min(fitting.left, DisplayText.cellWidth(entry.text) - DisplayText.cellWidth(entry.compact))
+      const text = entry.within(DisplayText.cellWidth(entry.compact) + growth)
 
       return {
         kept: [{ color: entry.color, text }, ...fitting.kept],
-        left: fitting.left - cellWidth(text) + cellWidth(entry.compact),
+        left: fitting.left - DisplayText.cellWidth(text) + DisplayText.cellWidth(entry.compact),
       }
     },
   ).kept
 
 const cut = (summaries: ReadonlyArray<Summary>, room: number): ReadonlyArray<Shown> =>
   Array.reduce(summaries, { kept: Array.empty<Shown>(), left: room }, (fitting, entry) => {
-    const text = endEllipsis(entry.compact, fitting.left - segmentWidth(""))
+    const text = DisplayText.endEllipsis(entry.compact, fitting.left - segmentWidth(""))
 
     return text === ""
       ? { kept: fitting.kept, left: 0 }
       : { kept: [...fitting.kept, { color: entry.color, text }], left: fitting.left - segmentWidth(text) }
   }).kept
 
-const fittedSummaries = (
-  others: ReadonlyArray<Summary>,
-  claims: ReadonlyArray<Summary>,
-  cells: { readonly room: number; readonly row: number },
-) => {
-  const limit = Array.isReadonlyArrayEmpty(claims)
-    ? cells.row
-    : Number.max(cells.room, Number.min(compactWidth(claims), cells.row))
+const fittedSummaries = (line: {
+  readonly others: ReadonlyArray<Summary>
+  readonly claims: ReadonlyArray<Summary>
+  readonly room: number
+  readonly row: number
+}) => {
+  const { others, claims, room, row } = line
+  const limit = Array.isReadonlyArrayEmpty(claims) ? row : Number.max(room, Number.min(compactWidth(claims), row))
 
   const kept = Array.reduce(
     others,
@@ -162,7 +176,7 @@ const fittedSummaries = (
 
   const shown = [...kept, ...claims]
 
-  return compactWidth(shown) <= limit ? grown(shown, cells.room) : cut(shown, limit)
+  return compactWidth(shown) <= limit ? grown(shown, room) : cut(shown, limit)
 }
 
 type H = OpenTui.H<never>
@@ -207,7 +221,7 @@ const segmentText = (h: H, theme: Theme, shown: Shown) =>
 /** The bottom row: the session link, the debug session and who else holds it, then the keys that work now. */
 export const StatusLine = OpenTui.component({
   name: "StatusLine",
-  props: Schema.Struct({ session: Schema.Option(SessionView), claims: Schema.Array(ForeignClaim) }),
+  props: Schema.Struct({ session: SessionView.pipe(Schema.Option), claims: Schema.Array(ForeignClaim) }),
   model: Schema.Null,
   message: Schema.Never,
   reads: { theme: Shared.Palette, keys: Shared.StatusKeys, terminal: Shared.TerminalSize, link: SessionLink },
@@ -232,10 +246,12 @@ export const StatusLine = OpenTui.component({
 
     const reserved = Option.match(keys.pending, {
       onNone: () => hintsWidth(pinned),
-      onSome: (pending) => cellWidth(pending) + cellWidth(PENDING_SUFFIX),
+      onSome: (pending) => DisplayText.cellWidth(pending) + DisplayText.cellWidth(PENDING_SUFFIX),
     })
 
-    const summaries = fittedSummaries(others, Array.map(claims, claimSummary(theme)), {
+    const summaries = fittedSummaries({
+      others,
+      claims: Array.map(claims, claimSummary(theme)),
       room: terminal.columns - LEFT_PADDING - reserved,
       row: terminal.columns - LEFT_PADDING,
     })

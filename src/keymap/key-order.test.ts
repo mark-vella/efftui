@@ -2,6 +2,7 @@ import { expect, setDefaultTimeout, test } from "bun:test"
 import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Ref from "effect/Ref"
@@ -10,7 +11,7 @@ import type { AppLayer } from "@efftui/app/runtime.ts"
 import { Editor } from "@efftui/editor/Editor.ts"
 import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
-import { appConfigTestLayer, appLayerOn, appLayerWith } from "@efftui/testing/app-layer.ts"
+import * as AppLayers from "@efftui/testing/app-layer.ts"
 import * as AppSession from "@efftui/testing/app-session.ts"
 import * as DebugSessions from "@efftui/testing/debug-session.ts"
 import { populatedApp } from "@efftui/testing/populated-app.ts"
@@ -38,7 +39,7 @@ const twoRoots = [
 
 const tracerWithOneSpan = (copies: Ref.Ref<ReadonlyArray<string>>): AppLayer =>
   Layer.effectDiscard(SpanStore.use((store) => store.ingest(TracerFixtures.reported(located)))).pipe(
-    Layer.provideMerge(appLayerOn(0, terminalRecordingLayer(copies))),
+    Layer.provideMerge(AppLayers.appLayerOn(0, terminalRecordingLayer(copies))),
   )
 
 const tracerWithTwoRoots = (copies: Ref.Ref<ReadonlyArray<string>>): AppLayer =>
@@ -49,7 +50,7 @@ const tracerWithTwoRoots = (copies: Ref.Ref<ReadonlyArray<string>>): AppLayer =>
         discard: true,
       }),
     ),
-  ).pipe(Layer.provideMerge(appLayerOn(0, terminalRecordingLayer(copies))))
+  ).pipe(Layer.provideMerge(AppLayers.appLayerOn(0, terminalRecordingLayer(copies))))
 
 const startOnClientsPane = async () => {
   const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
@@ -110,7 +111,7 @@ test("ctrl+x p t and y in one read copy from the Tracer the leader jumped to", a
 })
 
 test("? and j in one read open the help, and the j scrolls the help instead of the Clients pane", async () => {
-  const setup = await AppSession.startSession(appLayerOn(0))
+  const setup = await AppSession.startSession(AppLayers.appLayerOn(0))
 
   await AppSession.pressInOneRead(setup, "?j")
   await AppSession.frameShowing(setup, "Help")
@@ -195,19 +196,22 @@ const escape = "\u001b[27u"
 const checkoutAddress = globalThis.String(DebugSessions.checkoutUrl)
 
 const startTokyoNight = () =>
-  AppSession.startSession(appLayerWith(appConfigTestLayer({ theme: "tokyo-night", server: { port: 0 } })))
+  AppSession.startSession(
+    AppLayers.appLayerWith(AppLayers.appConfigTestLayer({ theme: "tokyo-night", server: { port: 0 } })),
+  )
 
 const headerBackground = (setup: TestRendererSetup) =>
-  setup
-    .captureSpans()
-    .lines.flatMap((line) => line.spans)
-    .slice(0, 1)
-    .map((span) => rgbToHex(span.bg))
+  Function.pipe(
+    setup.captureSpans().lines,
+    Array.flatMap((line) => line.spans),
+    Array.take(1),
+    Array.map((span) => rgbToHex(span.bg)),
+  )
 
 const backgroundOf = (theme: BuiltInThemeId) => [builtInThemes[theme].palette.background]
 
 test("letters typed in the read that opens the attach dialog run no command, and the dialog opens empty", async () => {
-  const setup = await AppSession.startSession(appLayerOn(0))
+  const setup = await AppSession.startSession(AppLayers.appLayerOn(0))
 
   await AppSession.pressInOneRead(setup, `${ctrlX}das?]`)
   await AppSession.frameShowing(setup, "╭─ Attach Debug Session ")
@@ -236,7 +240,7 @@ test("an address and enter in one read attach to that address", async () => {
 })
 
 test("an address typed and dismissed with esc in one read is gone when the dialog opens again", async () => {
-  const setup = await AppSession.startSession(appLayerOn(0))
+  const setup = await AppSession.startSession(AppLayers.appLayerOn(0))
 
   await AppSession.pressInOneRead(setup, `${ctrlX}da`)
   await AppSession.frameShowing(setup, "╭─ Attach Debug Session ")
@@ -246,7 +250,7 @@ test("an address typed and dismissed with esc in one read is gone when the dialo
 })
 
 test("an address typed in the read that closes and reopens the dialog is all that the dialog holds", async () => {
-  const setup = await AppSession.startSession(appLayerOn(0))
+  const setup = await AppSession.startSession(AppLayers.appLayerOn(0))
 
   await AppSession.pressInOneRead(setup, `${ctrlX}da`)
   await AppSession.frameShowing(setup, "╭─ Attach Debug Session ")
@@ -328,7 +332,7 @@ test("y, v and y in one read on the Heatmap leave the Waterfall's value on the c
 })
 
 test("a stop in the read after a start stops the server, however close the two reads are", async () => {
-  const setup = await AppSession.startSession(appLayerOn(0))
+  const setup = await AppSession.startSession(AppLayers.appLayerOn(0))
 
   await AppSession.pressInReads(setup, ["s", `${ctrlX}sx`])
 

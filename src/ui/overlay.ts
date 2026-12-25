@@ -108,20 +108,16 @@ export const dialogInput = <Msg>(shown: {
  * Keeps an input's text equal to the text in `atom`, inside the step that changes the atom. A dialog that closes and opens
  * again within one terminal read is not drawn in between, so the next keys go to the input of the previous opening.
  */
-export const followText = <A>({
-  name,
-  atom,
-  textOf,
-}: {
+export const followText = <A>(followed: {
   readonly name: string
   readonly atom: Atom.Atom<A>
   readonly textOf: (value: A) => string
 }) =>
-  Mount.make(name, {}, (input: InputRenderable) =>
+  Mount.make(followed.name, {}, (input: InputRenderable) =>
     AtomRegistry.AtomRegistry.use((registry) =>
       Effect.callback<never>(() => {
-        const stop = registry.subscribe(atom, (value) => {
-          const text = textOf(value)
+        const stop = registry.subscribe(followed.atom, (value) => {
+          const text = followed.textOf(value)
 
           if (input.value !== text) {
             input.value = text
