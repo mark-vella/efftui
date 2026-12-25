@@ -1,6 +1,7 @@
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
 import * as Path from "effect/Path"
@@ -10,14 +11,7 @@ import * as ChildProcess from "effect/process/ChildProcess"
 import { CommandFailed } from "@efftui/release/error.ts"
 import { output, tail } from "@efftui/release/process.ts"
 
-import {
-  copyleftPattern,
-  familiesInText,
-  familiesOfLicence,
-  familiesOfPhrase,
-  spdxTagExpression,
-  versionsIn,
-} from "./copyleft.ts"
+import * as Copyleft from "./copyleft.ts"
 import type { CopyleftHit } from "./schema.ts"
 
 export type ScannedTree = {
@@ -60,13 +54,15 @@ const hitOrder = Order.combine(
  * a machine-readable `.reuse/dep5` or `debian/copyright` at its root. `tracked` searches the files git tracks in a
  * checkout, limited to `paths`; `files` searches every file in a plain directory.
  */
-export const scanTree = Effect.fn("BunThirdParty.scanTree")(function* (
-  tree: string,
-  source: string,
-  directory: string,
-  mode: "tracked" | "files",
-  paths: ReadonlyArray<string> = [],
-) {
+export const scanTree = Effect.fn("BunThirdParty.scanTree")(function* (input: {
+  readonly tree: string
+  readonly source: string
+  readonly directory: string
+  readonly mode: "tracked" | "files"
+  readonly paths?: ReadonlyArray<string> | undefined
+}) {
+  const { tree, source, directory, mode, paths = [] } = input
+
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
 
@@ -77,48 +73,53 @@ export const scanTree = Effect.fn("BunThirdParty.scanTree")(function* (
   const result = yield* output(
     ChildProcess.make(
       "git",
-      ["-C", directory, "grep", ...index, "-I", "-i", "-o", "-z", "-E", "-e", copyleftPattern, "--", ...paths],
+      ["-C", directory, "grep", ...index, "-I", "-i", "-o", "-z", "-E", "-e", Copyleft.copyleftPattern, "--", ...paths],
       { forceKillAfter: "5 seconds" },
     ),
-  ).pipe(Effect.mapError((cause) => CommandFailed.make({ command: "git grep", detail: cause.message, cause })))
-
-  if (result.exitCode > 1) {
-    return yield* CommandFailed.make({ command: "git grep", detail: `${directory}: ${tail(result.stderr)}` })
-  }
-
-  const matches = Array.map(String.split(result.stdout, "\n"), (line) => {
-    const [file, phrase = ""] = String.split(line, "\0")
-
-    return { file, phrase, tag: Option.fromNullishOr(spdxTagExpression.exec(phrase)?.[1]) }
-  })
-
-  const tagged = Array.flatMap(matches, ({ file, tag }) =>
-    tag.pipe(
-      Option.map((expression) => ({ path: file, expression })),
-      Option.toArray,
+  ).pipe(
+    Effect.mapError((cause) => CommandFailed.make({ command: "git grep", detail: cause.message, cause })),
+    Effect.filterOrFail(
+      (grepped) => grepped.exitCode <= 1,
+      (grepped) => CommandFailed.make({ command: "git grep", detail: `${directory}: ${tail(grepped.stderr)}` }),
     ),
   )
 
-  const matched = Array.flatMap(matches, ({ file, phrase, tag }) => {
-    const families = Option.match(tag, {
-      onNone: () => familiesOfPhrase(phrase),
-      onSome: (expression) => Array.union(familiesOfLicence(expression), familiesInText(expression)),
+  const matches = Function.pipe(
+    result.stdout,
+    String.split("\n"),
+    Array.map((line) => {
+      const [file, phrase = ""] = String.split(line, "\0")
+
+      return { file, phrase, tag: Option.fromNullishOr(Copyleft.spdxTagExpression.exec(phrase)?.[1]) }
+    }),
+  )
+
+  const tagged = Function.pipe(
+    matches,
+    Array.map((found) => Option.map(found.tag, (expression) => ({ path: found.file, expression }))),
+    Array.getSomes,
+  )
+
+  const matched = Array.flatMap(matches, (found) => {
+    const families = Option.match(found.tag, {
+      onNone: () => Copyleft.familiesOfPhrase(found.phrase),
+      onSome: (expression) => Array.union(Copyleft.familiesOfLicence(expression), Copyleft.familiesInText(expression)),
     })
 
-    return Array.map(families, (family) => ({ path: file, family }))
+    return Array.map(families, (family) => ({ path: found.file, family }))
   })
 
-  const declared = Array.isReadonlyArrayEmpty(paths)
-    ? yield* Effect.forEach(dep5, (file) => machineReadableLicences(path.join(directory, file), file), {
+  const declared = yield* Array.isReadonlyArrayEmpty(paths)
+    ? Effect.forEach(dep5, (file) => machineReadableLicences(path.join(directory, file), file), {
         concurrency: 1,
       })
-    : []
+    : Effect.succeed([])
 
   const hits = yield* Effect.forEach(
     Array.dedupeWith(matched, (a, b) => a.path === b.path && a.family === b.family),
     (hit) =>
       Effect.map(fs.readFile(path.join(directory, hit.path)), (bytes): CopyleftHit => {
-        const versions = versionsIn(new TextDecoder().decode(bytes), hit.family)
+        const versions = Copyleft.versionsIn(new TextDecoder().decode(bytes), hit.family)
 
         return Array.isReadonlyArrayNonEmpty(versions) ? { ...hit, versions } : hit
       }),

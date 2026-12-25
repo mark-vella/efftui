@@ -1,21 +1,19 @@
-import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
 import * as Schema from "effect/Schema"
 
 import type { RootPackage } from "./model.ts"
-import { platformPackageName, targets } from "./targets.ts"
-import type { Target } from "./targets.ts"
+import * as Targets from "./targets.ts"
 
 const encodeManifest = Schema.encodeEffect(Schema.fromJsonString(Schema.JsonObject, { space: 2 }))
 
 /** The package.json of `target`'s binary package: no `bin`, installable only where `target` runs. */
-export const platformManifest = (input: { readonly pkg: RootPackage; readonly target: Target }) => {
+export const platformManifest = (input: { readonly pkg: RootPackage; readonly target: Targets.Target }) => {
   const { pkg, target } = input
 
   const head = {
-    name: platformPackageName(target),
+    name: Targets.platformPackageName(target),
     version: pkg.version,
     description: `efftui binary for ${target.id}. Install ${pkg.name} instead.`,
     license: pkg.license,
@@ -45,7 +43,10 @@ export const launcherManifest = (pkg: RootPackage) => ({
   bin: { efftui: "bin/efftui.js" },
   files: ["bin", "skills", "README.md", "LICENSE"],
   engines: { node: ">=18" },
-  optionalDependencies: Record.fromEntries(Array.map(targets, (target) => [platformPackageName(target), pkg.version])),
+  optionalDependencies: Record.fromIterableWith(Targets.targets, (target) => [
+    Targets.platformPackageName(target),
+    pkg.version,
+  ]),
   publishConfig: { access: "public" },
 })
 

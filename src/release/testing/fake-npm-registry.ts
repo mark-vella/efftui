@@ -2,6 +2,7 @@ import * as Array from "effect/Array"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
@@ -18,7 +19,7 @@ export const fakeNpmToken = "npm_fake_0123456789abcdef"
 
 export type RecordedPut = { readonly name: string; readonly version: string; readonly distTags: ReadonlyArray<string> }
 
-type Published = { readonly name: string; readonly version: string; readonly deprecated?: string }
+type Published = { readonly name: string; readonly version: string; readonly deprecated?: string | undefined }
 
 type State = {
   readonly published: ReadonlyArray<Published>
@@ -35,7 +36,7 @@ const PublishBody = Schema.Struct({
 
 const notFound = HttpServerResponse.jsonUnsafe({ error: "Not found" }, { status: 404 })
 
-const packageName = Effect.map(HttpRouter.params, ({ name = "" }) => decodeURIComponent(name))
+const packageName = Effect.map(HttpRouter.params, (params) => decodeURIComponent(params["name"] ?? ""))
 
 /**
  * A local npm registry serving the three endpoints `npm publish` and the release's published-version check call: the
@@ -61,7 +62,7 @@ export class FakeNpmRegistry extends Context.Service<
 
 export const fakeNpmRegistryLayer = Layer.unwrap(
   Effect.gen(function* () {
-    const url = `${yield* HttpServer.addressFormattedWith(Effect.succeed)}/`
+    const url = yield* HttpServer.addressFormattedWith((address) => Effect.succeed(`${address}/`))
 
     const state = yield* Ref.make<State>({
       published: [],
@@ -85,7 +86,7 @@ export const fakeNpmRegistryLayer = Layer.unwrap(
           HttpServerResponse.jsonUnsafe({
             name,
             "dist-tags": { latest: Array.lastNonEmpty(found).version },
-            versions: Record.fromEntries(Array.map(found, (published) => [published.version, published])),
+            versions: Record.fromIterableWith(found, (published) => [published.version, published]),
           }),
       })
     })
@@ -95,9 +96,10 @@ export const fakeNpmRegistryLayer = Layer.unwrap(
       const { version: requestedVersion = "" } = yield* HttpRouter.params
       const versions = yield* versionsOf(name)
 
-      return Option.match(
-        Array.findFirst(versions, (published) => published.version === requestedVersion),
-        { onNone: () => notFound, onSome: (published) => HttpServerResponse.jsonUnsafe(published) },
+      return Function.pipe(
+        versions,
+        Array.findFirst((published) => published.version === requestedVersion),
+        Option.match({ onNone: () => notFound, onSome: (published) => HttpServerResponse.jsonUnsafe(published) }),
       )
     })
 

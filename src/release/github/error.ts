@@ -6,7 +6,7 @@ export class RequestFailed extends Schema.TaggedError<RequestFailed, { readonly 
   "GitHub.RequestFailed",
   {
     operation: Schema.Literals(["findRelease", "createRelease", "uploadAsset", "deleteAsset"]),
-    status: Schema.optional(Schema.Int),
+    status: Schema.Int.pipe(Schema.optional),
     cause: Schema.Defect(),
   },
 ) {
@@ -34,7 +34,7 @@ export class AssetConflict extends Schema.TaggedError<AssetConflict, { readonly 
   {
     asset: Schema.String,
     local: Sha256,
-    remote: Schema.optional(Sha256),
+    remote: Sha256.pipe(Schema.optional),
   },
 ) {
   override get message() {

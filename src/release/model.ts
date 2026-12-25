@@ -4,21 +4,23 @@ import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
-import { InvalidPackageJson, InvalidTag, TagMismatch } from "./error.ts"
+import * as ReleaseError from "./error.ts"
 
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/
 
-export const Version = Schema.String.pipe(Schema.check(Schema.isPattern(semver)), Schema.brand("Version"))
-
 export type Version = typeof Version.Type
 
-export const ReleaseTag = Schema.String.pipe(Schema.check(Schema.isPattern(/^v.+$/)), Schema.brand("ReleaseTag"))
+export const Version = Schema.String.pipe(Schema.check(Schema.isPattern(semver)), Schema.brand("Version"))
 
 export type ReleaseTag = typeof ReleaseTag.Type
 
-export const Channel = Schema.Literals(["stable", "prerelease"])
+export const ReleaseTag = Schema.String.pipe(Schema.check(Schema.isPattern(/^v.+$/)), Schema.brand("ReleaseTag"))
 
 export type Channel = typeof Channel.Type
+
+export const Channel = Schema.Literals(["stable", "prerelease"])
+
+export type RootPackage = typeof RootPackage.Type
 
 export const RootPackage = Schema.Struct({
   name: Schema.Literal("@markvella/efftui"),
@@ -29,8 +31,6 @@ export const RootPackage = Schema.Struct({
   homepage: Schema.String,
   bugs: Schema.Struct({ url: Schema.String }),
 })
-
-export type RootPackage = typeof RootPackage.Type
 
 export type Release = { readonly version: Version; readonly channel: Channel }
 
@@ -43,7 +43,7 @@ const decodeRootPackage = Schema.decodeEffect(Schema.fromJsonString(RootPackage)
 /** The release fields of the package.json `text` read from, or about to be written to, `file`. */
 export const parseRootPackage = (input: { readonly text: string; readonly file: string }) =>
   decodeRootPackage(input.text).pipe(
-    Effect.mapError((error) => InvalidPackageJson.make({ file: input.file, issue: error.message })),
+    Effect.mapError((error) => ReleaseError.InvalidPackageJson.make({ file: input.file, issue: error.message })),
   )
 
 export const readRootPackage = Effect.fnUntraced(function* (file: string) {
@@ -61,21 +61,23 @@ export const releaseOf = Effect.fnUntraced(function* (input: {
   readonly pkg: RootPackage
   readonly tag: Option.Option<string>
 }) {
-  const { pkg, tag } = input
+  const { pkg } = input
   const release: Release = { version: pkg.version, channel: pkg.version.includes("-") ? "prerelease" : "stable" }
 
-  if (Option.isNone(tag)) {
+  const tag = Option.getOrUndefined(input.tag)
+
+  if (tag === undefined) {
     return release
   }
 
-  const maybeReleaseTag = decodeTag(tag.value)
+  const parsed = decodeTag(tag).pipe(Option.getOrUndefined)
 
-  if (Option.isNone(maybeReleaseTag)) {
-    return yield* InvalidTag.make({ tag: tag.value })
+  if (parsed === undefined) {
+    return yield* ReleaseError.InvalidTag.make({ tag })
   }
 
-  if (maybeReleaseTag.value !== releaseTag(pkg.version)) {
-    return yield* TagMismatch.make({ tag: tag.value, version: pkg.version })
+  if (parsed !== releaseTag(pkg.version)) {
+    return yield* ReleaseError.TagMismatch.make({ tag, version: pkg.version })
   }
 
   return release

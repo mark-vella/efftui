@@ -12,7 +12,8 @@ export type Output = { readonly exitCode: number; readonly stdout: string; reado
 
 const text = <E>(stream: Stream.Stream<Uint8Array, E>) => stream.pipe(Stream.decodeText(), Stream.mkString)
 
-export const tail = (output: string) => Array.join(Array.takeRight(String.split(output.trimEnd(), "\n"), 20), "\n")
+export const tail = (output: string) =>
+  Function.pipe(output.trimEnd(), String.split("\n"), Array.takeRight(20), Array.join("\n"))
 
 /** Runs `command` to completion and collects its exit code and output, whatever the exit code. */
 export const output = Effect.fnUntraced(function* (command: ChildProcess.Command) {

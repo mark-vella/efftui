@@ -6,7 +6,7 @@ import * as Record from "effect/Record"
 import * as Result from "effect/Result"
 
 import { licencesOf } from "./expression.ts"
-import type { Classification, CopyleftFamily, CopyleftHit } from "./schema.ts"
+import type * as ThirdPartySchema from "./schema.ts"
 
 type Family = {
   readonly phrases: Array.NonEmptyReadonlyArray<string>
@@ -161,7 +161,7 @@ export const copyleftFamilies = {
     ids: /^copyleft-next-(\d.*)$/i,
     names: /copyleft-next[- ]?(?=\d)/g,
   },
-} satisfies { readonly [F in CopyleftFamily]: Family }
+} satisfies { readonly [F in ThirdPartySchema.CopyleftFamily]: Family }
 
 const families = Record.toEntries(copyleftFamilies)
 
@@ -172,9 +172,10 @@ const spdxTag = `${spdxTagName}.*`
 /** The expression of an SPDX tag that `copyleftPattern` matched, in a source file or REUSE.toml. */
 export const spdxTagExpression = new RegExp(`^${spdxTagName}\\s*(.*)$`, "i")
 
-const phrases = Array.join(
-  Array.flatMap(families, ([, family]) => family.phrases),
-  "|",
+const phrases = Function.pipe(
+  families,
+  Array.flatMap(([, family]) => family.phrases),
+  Array.join("|"),
 )
 
 const phrasePattern = new RegExp(phrases, "gi")
@@ -188,25 +189,26 @@ const phraseFamilies = Array.map(
 )
 
 /** The family of a licence phrase `copyleftPattern` matched; none for an SPDX tag. */
-export const familiesOfPhrase = (phrase: string): ReadonlyArray<CopyleftFamily> =>
+export const familiesOfPhrase = (phrase: string): ReadonlyArray<ThirdPartySchema.CopyleftFamily> =>
   Array.filterMap(phraseFamilies, ([pattern, family]) =>
     pattern.test(phrase) ? Result.succeed(family) : Result.failVoid,
   )
 
 /** The families of every licence phrase in `text`, read as `git grep -o` would without the SPDX tag alternative. */
 export const familiesInText = (text: string) =>
-  Array.dedupe(Array.flatMap(Array.fromIterable(text.matchAll(phrasePattern)), ([phrase]) => familiesOfPhrase(phrase)))
+  Function.pipe(
+    Array.fromIterable(text.matchAll(phrasePattern)),
+    Array.flatMap(([phrase]) => familiesOfPhrase(phrase)),
+    Array.dedupe,
+  )
 
 /** The copyleft family of one SPDX licence identifier, such as `GPL` for `GPL-2.0-or-later`. */
-export const familyOfLicence = (id: string): Option.Option<CopyleftFamily> =>
-  Option.map(
-    Array.findFirst(families, ([, family]) => family.ids.test(id)),
-    ([name]) => name,
-  )
+export const familyOfLicence = (id: string): Option.Option<ThirdPartySchema.CopyleftFamily> =>
+  Array.findFirst(families, ([, family]) => family.ids.test(id)).pipe(Option.map(([name]) => name))
 
 /** The copyleft families an SPDX expression names, such as `GPL` for `GPL-2.0-or-later WITH GCC-exception-2.0`. */
 export const familiesOfLicence = (expression: string) =>
-  Array.dedupe(Array.flatMap(licencesOf(expression), (id) => Option.toArray(familyOfLicence(id))))
+  Function.pipe(licencesOf(expression), Array.map(familyOfLicence), Array.getSomes, Array.dedupe)
 
 const prose = (text: string) =>
   text
@@ -220,36 +222,36 @@ const prose = (text: string) =>
  * file names the licence without a version.
  */
 export const versionsIn: {
-  (family: CopyleftFamily): (text: string) => ReadonlyArray<string>
-  (text: string, family: CopyleftFamily): ReadonlyArray<string>
-} = Function.dual(2, (text: string, family: CopyleftFamily): ReadonlyArray<string> => {
+  (family: ThirdPartySchema.CopyleftFamily): (text: string) => ReadonlyArray<string>
+  (text: string, family: ThirdPartySchema.CopyleftFamily): ReadonlyArray<string>
+} = Function.dual(2, (text: string, family: ThirdPartySchema.CopyleftFamily): ReadonlyArray<string> => {
   const normalized = prose(text)
 
-  const versions = Array.flatMap(Array.fromIterable(normalized.matchAll(copyleftFamilies[family].names)), (name) => {
+  const versions = Array.filterMap(Array.fromIterable(normalized.matchAll(copyleftFamilies[family].names)), (name) => {
     const window = normalized.slice(name.index + name[0].length, name.index + name[0].length + 160)
     const sentence = window.slice(0, window.search(/\.\s+(?!\d)|$/))
     const stated = /^(\d+(?:\.\d+)?)|\b(?:version|v\.?)\s?(\d+(?:\.\d+)?)/.exec(sentence)
 
     if (stated === null) {
-      return []
+      return Result.failVoid
     }
 
     const number = stated[1] ?? stated[2] ?? ""
     const rest = sentence.slice(stated.index + stated[0].length)
     const later = /^(?:\+|-or-later|[^.]{0,60}?(?:any later version|or later))/.test(rest)
 
-    return [`${number.includes(".") ? number : `${number}.0`}${later ? "-or-later" : ""}`]
+    return Result.succeed(`${number.includes(".") ? number : `${number}.0`}${later ? "-or-later" : ""}`)
   })
 
   return Array.sort(Array.dedupe(versions), Order.String)
 })
 
-const offeredVersions = (expression: string, family: CopyleftFamily) =>
-  Array.flatMap(licencesOf(expression), (id) =>
-    Option.fromNullishOr(copyleftFamilies[family].ids.exec(id)).pipe(
-      Option.map((match) => (match[1] ?? "").replace(/(-or-later|-only|\+)$/, "")),
-      Option.toArray,
-    ),
+const offeredVersions = (expression: string, family: ThirdPartySchema.CopyleftFamily) =>
+  Function.pipe(
+    licencesOf(expression),
+    Array.map((id) => Option.fromNullishOr(copyleftFamilies[family].ids.exec(id))),
+    Array.getSomes,
+    Array.map((match) => (match[1] ?? "").replace(/(-or-later|-only|\+)$/, "")),
   )
 
 /**
@@ -257,11 +259,17 @@ const offeredVersions = (expression: string, family: CopyleftFamily) =>
  * any later one. `2.0-or-later` of LGPL is covered by `LGPL-2.1`; `3.0-or-later` is not.
  */
 export const coversVersion: {
-  (licence: { readonly family: CopyleftFamily; readonly version: string }): (expression: string) => boolean
-  (expression: string, licence: { readonly family: CopyleftFamily; readonly version: string }): boolean
+  (licence: {
+    readonly family: ThirdPartySchema.CopyleftFamily
+    readonly version: string
+  }): (expression: string) => boolean
+  (expression: string, licence: { readonly family: ThirdPartySchema.CopyleftFamily; readonly version: string }): boolean
 } = Function.dual(
   2,
-  (expression: string, licence: { readonly family: CopyleftFamily; readonly version: string }): boolean => {
+  (
+    expression: string,
+    licence: { readonly family: ThirdPartySchema.CopyleftFamily; readonly version: string },
+  ): boolean => {
     const { family, version } = licence
     const later = version.endsWith("-or-later")
     const stated = later ? version.slice(0, -"-or-later".length) : version
@@ -275,29 +283,39 @@ export const coversVersion: {
 
 export type Rule = {
   readonly trees: Array.NonEmptyReadonlyArray<string>
-  readonly families: Array.NonEmptyReadonlyArray<CopyleftFamily>
+  readonly families: Array.NonEmptyReadonlyArray<ThirdPartySchema.CopyleftFamily>
   readonly paths: Array.NonEmptyReadonlyArray<string>
   readonly except: ReadonlyArray<string>
-  readonly classification: Classification
+  readonly classification: ThirdPartySchema.Classification
 }
-
-type Reason = Extract<Classification, { kind: "excluded" }>["reason"]
 
 const covered = (
   tree: string,
-  ruleFamilies: Array.NonEmptyReadonlyArray<CopyleftFamily>,
-  paths: Array.NonEmptyReadonlyArray<string>,
-  component: string,
-  except: ReadonlyArray<string> = [],
-): Rule => ({ trees: [tree], families: ruleFamilies, paths, except, classification: { kind: "component", component } })
+  input: {
+    readonly ruleFamilies: Array.NonEmptyReadonlyArray<ThirdPartySchema.CopyleftFamily>
+    readonly paths: Array.NonEmptyReadonlyArray<string>
+    readonly component: string
+    readonly except?: ReadonlyArray<string> | undefined
+  },
+): Rule => {
+  const { ruleFamilies, paths, component, except = [] } = input
+
+  return { trees: [tree], families: ruleFamilies, paths, except, classification: { kind: "component", component } }
+}
 
 const excluded = (
   trees: Array.NonEmptyReadonlyArray<string>,
-  ruleFamilies: Array.NonEmptyReadonlyArray<CopyleftFamily>,
-  paths: Array.NonEmptyReadonlyArray<string>,
-  reason: Reason,
-  detail: string,
-): Rule => ({ trees, families: ruleFamilies, paths, except: [], classification: { kind: "excluded", reason, detail } })
+  input: {
+    readonly ruleFamilies: Array.NonEmptyReadonlyArray<ThirdPartySchema.CopyleftFamily>
+    readonly paths: Array.NonEmptyReadonlyArray<string>
+    readonly reason: ThirdPartySchema.ExclusionReason
+    readonly detail: string
+  },
+): Rule => {
+  const { ruleFamilies, paths, reason, detail } = input
+
+  return { trees, families: ruleFamilies, paths, except: [], classification: { kind: "excluded", reason, detail } }
+}
 
 const dateMath = [
   "Source/JavaScriptCore/runtime/JSDateMath.cpp",
@@ -313,182 +331,181 @@ const mplCrates = ["cssparser@0.36.0", "cssparser-macros@0.6.1", "dtoa-short@0.3
  * its tree and family and has a path glob matching its path; exactly one rule must apply.
  */
 export const copyleftRules: ReadonlyArray<Rule> = [
-  covered("bun", ["LGPL"], ["src/jsc/bindings/**"], "bun"),
-  covered("bun", ["MPL"], ["src/css/**"], "bun-css"),
-  covered("bun", ["MPL"], ["packages/bun-usockets/certdata.txt"], "mozilla-root-certificates"),
-  covered("bun", ["GPL"], ["src/runtime/ffi/libtcc1.c"], "libtcc1"),
-  excluded(
-    ["bun"],
-    ["GPL", "MPL", "SSPL"],
-    ["test/**"],
-    "build-or-test",
-    "Bun's test suite; the CSS tests quote the MPL-2.0 header and the package manager's tests use GPL-3.0 and SSPL-1.0 as sample package licences",
+  covered("bun", { ruleFamilies: ["LGPL"], paths: ["src/jsc/bindings/**"], component: "bun" }),
+  covered("bun", { ruleFamilies: ["MPL"], paths: ["src/css/**"], component: "bun-css" }),
+  covered("bun", {
+    ruleFamilies: ["MPL"],
+    paths: ["packages/bun-usockets/certdata.txt"],
+    component: "mozilla-root-certificates",
+  }),
+  covered("bun", { ruleFamilies: ["GPL"], paths: ["src/runtime/ffi/libtcc1.c"], component: "libtcc1" }),
+  excluded(["bun"], {
+    ruleFamilies: ["GPL", "MPL", "SSPL"],
+    paths: ["test/**"],
+    reason: "build-or-test",
+    detail:
+      "Bun's test suite; the CSS tests quote the MPL-2.0 header and the package manager's tests use GPL-3.0 and SSPL-1.0 as sample package licences",
+  }),
+  excluded(["bun"], {
+    ruleFamilies: ["LGPL"],
+    paths: ["test/cli/check/typescript-go/NOTICE.txt"],
+    reason: "build-or-test",
+    detail: "Microsoft's notice beside the TypeScript test cases that Bun's test suite copies",
+  }),
+  excluded(["bun"], {
+    ruleFamilies: ["Parity"],
+    paths: ["test/expected-durations.json", "test/parallel-allowlist.json"],
+    reason: "build-or-test",
+    detail: "Names of test files such as 'aot/transpiler-parity-5.test.ts', not a licence",
+  }),
+  excluded(["bun"], {
+    ruleFamilies: ["GPL"],
+    paths: ["LICENSE.md", "docs/project/license.mdx"],
+    reason: "mention",
+    detail: "Bun's license table says zstd is 'dual-licensed under the BSD License or GPLv2 license'",
+  }),
+  excluded(["bun"], {
+    ruleFamilies: ["LGPL"],
+    paths: ["LICENSE.md", "docs/project/license.mdx"],
+    reason: "mention",
+    detail:
+      "Bun's license file says JavaScriptCore and WebKit are 'LGPL-2 licensed', the code the webkit and bun components cover",
+  }),
+  excluded(["bun"], {
+    ruleFamilies: ["CDDL", "EPL", "LGPL"],
+    paths: ["packages/bun-vscode/assets/package.json"],
+    reason: "not-compiled",
+    detail:
+      "A list of SPDX identifiers in the JSON schema of Bun's VS Code extension, which is not part of the runtime",
+  }),
+  covered("webkit", {
+    ruleFamilies: ["LGPL"],
+    paths: ["Source/JavaScriptCore/**", "Source/WTF/**"],
+    component: "webkit",
+  }),
+  covered("webkit", {
+    ruleFamilies: ["MPL"],
+    paths: ["Source/WTF/wtf/text/StringBuilderJSON.*", "Source/WTF/wtf/text/EscapedFormsForJSON.h"],
+    component: "webkit",
+  }),
+  excluded(["webkit"], {
+    ruleFamilies: ["GPL", "MPL"],
+    paths: dateMath,
+    reason: "elected-alternative",
+    detail:
+      "Tri-licensed LGPL-2.1-or-later, MPL-1.1 or GPL-2.0; efftui relies on LGPL-2.1-or-later, the webkit component",
+  }),
+  excluded(["webkit"], {
+    ruleFamilies: ["GPL"],
+    paths: ["Source/JavaScriptCore/COPYING.LIB"],
+    reason: "licence-text",
+    detail: "The LGPL-2.0 text, which refers to the GPL; shipped as texts/webkit/JavaScriptCore/COPYING.LIB",
+  }),
+  excluded(["webkit"], {
+    ruleFamilies: ["GPL"],
+    paths: ["Source/WTF/LICENSE-LLVM.txt"],
+    reason: "licence-text",
+    detail: "Apache-2.0 with the LLVM exception, which mentions the GPLv2; shipped as texts/webkit/WTF/",
+  }),
+  excluded(["webkit"], {
+    ruleFamilies: ["GPL"],
+    paths: ["Source/WTF/wtf/text/Base64.cpp"],
+    reason: "mention",
+    detail: "An LGPL-2.0-or-later header whose warranty disclaimer says 'See the GNU General Public License'",
+  }),
+  excluded(["webkit"], {
+    ruleFamilies: ["GPL"],
+    paths: ["Source/bmalloc/bmalloc/valgrind.h"],
+    reason: "mention",
+    detail:
+      "Its BSD-style licence 'applies to this one file (valgrind.h) only'; the GPL sentence describes the rest of Valgrind",
+  }),
+  excluded(["webkit"], {
+    ruleFamilies: ["GPL"],
+    paths: ["Source/bmalloc/mimalloc/mimalloc/docs/**"],
+    reason: "not-compiled",
+    detail:
+      "mimalloc's Doxygen HTML, whose scripts carry a '@license magnet:...gpl-2.0.txt GPL-v2' tag; Source/bmalloc/mimalloc/CMakeLists.txt builds mimalloc's own object library from its src/",
+  }),
+  excluded(["webkit"], {
+    ruleFamilies: ["MPL"],
+    paths: ["Source/JavaScriptCore/disassembler/ARM64/binja_impl.c.h"],
+    reason: "not-compiled",
+    detail:
+      "Two functions marked 'Mozilla MPL' from iometa's a64.c in the ARM64 disassembler, which Binja.c includes only under ENABLE(ARM64_DISASSEMBLER); Source/WTF/wtf/PlatformEnable.h sets that to 0 unless BUN_ENABLE_JIT_DISASSEMBLER, which defaults to ASSERT_ENABLED, off in release builds",
+  }),
+  excluded(["webkit"], {
+    ruleFamilies: ["MPL"],
+    paths: ["Source/WTF/wtf/cf/RunLoopCF.cpp"],
+    reason: "mention",
+    detail:
+      "The field 'mpl', the port limits of Mach's mach_port_options_t, not a licence; the file has Apple's BSD licence",
+  }),
+  covered("dependency/tinycc", { ruleFamilies: ["LGPL"], paths: ["**"], component: "tinycc", except: ["dwarf.h"] }),
+  covered("dependency/tinycc", { ruleFamilies: ["LGPL", "GPL"], paths: ["dwarf.h"], component: "elfutils-dwarf-h" }),
+  excluded(["dependency/tinycc"], {
+    ruleFamilies: ["GPL"],
+    paths: ["COPYING"],
+    reason: "licence-text",
+    detail: "The LGPL-2.1 text, which refers to the GPL; shipped as texts/tinycc/COPYING",
+  }),
+  excluded(["dependency/tinycc"], {
+    ruleFamilies: ["GPL"],
+    paths: ["il-opcodes.h", "lib/**", "tcctools.c"],
+    reason: "not-compiled",
+    detail:
+      "scripts/build/deps/tinycc.ts compiles libtcc.c, tccpp.c, tccgen.c, tccdbg.c, tccelf.c, tccasm.c, tccrun.c, the target's *-gen.c, *-link.c and *-asm.c, and tccmacho.c on macOS; only il-gen.c includes il-opcodes.h, only tcc.c includes tcctools.c, and lib/ is not built (TCC_LIBTCC1 is empty)",
+  }),
+  excluded(["dependency/tinycc"], {
+    ruleFamilies: ["GPL"],
+    paths: ["texi2pod.pl"],
+    reason: "build-or-test",
+    detail: "Generates TinyCC's manual page; not compiled",
+  }),
+  excluded(["dependency/boringssl"], {
+    ruleFamilies: ["GPL", "MPL"],
+    paths: ["third_party/wycheproof_testvectors/**"],
+    reason: "build-or-test",
+    detail:
+      "Wycheproof test vectors, where 'MPl' and 'GpLV1' are parts of encoded test data; scripts/build/deps/boringssl.ts compiles the gen/sources.json library sources",
+  }),
+  excluded(["icu"], {
+    ruleFamilies: ["GPL"],
+    paths: ["icu/LICENSE"],
+    reason: "licence-text",
+    detail: "ICU's licence file quotes the GPL terms, with the Autoconf exception, of its autoconf files",
+  }),
+  excluded(["icu"], {
+    ruleFamilies: ["GPL"],
+    paths: ["icu/source/aclocal.m4", "icu/source/config.guess", "icu/source/config.sub"],
+    reason: "build-or-test",
+    detail: "Autoconf files of ICU's configure script; not compiled",
+  }),
+  ...Array.map(mplCrates, (crate) =>
+    covered(`crate/${crate}`, { ruleFamilies: ["MPL"], paths: ["**"], component: crate.slice(0, crate.indexOf("@")) }),
   ),
-  excluded(
-    ["bun"],
-    ["LGPL"],
-    ["test/cli/check/typescript-go/NOTICE.txt"],
-    "build-or-test",
-    "Microsoft's notice beside the TypeScript test cases that Bun's test suite copies",
-  ),
-  excluded(
-    ["bun"],
-    ["Parity"],
-    ["test/expected-durations.json", "test/parallel-allowlist.json"],
-    "build-or-test",
-    "Names of test files such as 'aot/transpiler-parity-5.test.ts', not a licence",
-  ),
-  excluded(
-    ["bun"],
-    ["GPL"],
-    ["LICENSE.md", "docs/project/license.mdx"],
-    "mention",
-    "Bun's license table says zstd is 'dual-licensed under the BSD License or GPLv2 license'",
-  ),
-  excluded(
-    ["bun"],
-    ["LGPL"],
-    ["LICENSE.md", "docs/project/license.mdx"],
-    "mention",
-    "Bun's license file says JavaScriptCore and WebKit are 'LGPL-2 licensed', the code the webkit and bun components cover",
-  ),
-  excluded(
-    ["bun"],
-    ["CDDL", "EPL", "LGPL"],
-    ["packages/bun-vscode/assets/package.json"],
-    "not-compiled",
-    "A list of SPDX identifiers in the JSON schema of Bun's VS Code extension, which is not part of the runtime",
-  ),
-  covered("webkit", ["LGPL"], ["Source/JavaScriptCore/**", "Source/WTF/**"], "webkit"),
-  covered(
-    "webkit",
-    ["MPL"],
-    ["Source/WTF/wtf/text/StringBuilderJSON.*", "Source/WTF/wtf/text/EscapedFormsForJSON.h"],
-    "webkit",
-  ),
-  excluded(
-    ["webkit"],
-    ["GPL", "MPL"],
-    dateMath,
-    "elected-alternative",
-    "Tri-licensed LGPL-2.1-or-later, MPL-1.1 or GPL-2.0; efftui relies on LGPL-2.1-or-later, the webkit component",
-  ),
-  excluded(
-    ["webkit"],
-    ["GPL"],
-    ["Source/JavaScriptCore/COPYING.LIB"],
-    "licence-text",
-    "The LGPL-2.0 text, which refers to the GPL; shipped as texts/webkit/JavaScriptCore/COPYING.LIB",
-  ),
-  excluded(
-    ["webkit"],
-    ["GPL"],
-    ["Source/WTF/LICENSE-LLVM.txt"],
-    "licence-text",
-    "Apache-2.0 with the LLVM exception, which mentions the GPLv2; shipped as texts/webkit/WTF/",
-  ),
-  excluded(
-    ["webkit"],
-    ["GPL"],
-    ["Source/WTF/wtf/text/Base64.cpp"],
-    "mention",
-    "An LGPL-2.0-or-later header whose warranty disclaimer says 'See the GNU General Public License'",
-  ),
-  excluded(
-    ["webkit"],
-    ["GPL"],
-    ["Source/bmalloc/bmalloc/valgrind.h"],
-    "mention",
-    "Its BSD-style licence 'applies to this one file (valgrind.h) only'; the GPL sentence describes the rest of Valgrind",
-  ),
-  excluded(
-    ["webkit"],
-    ["GPL"],
-    ["Source/bmalloc/mimalloc/mimalloc/docs/**"],
-    "not-compiled",
-    "mimalloc's Doxygen HTML, whose scripts carry a '@license magnet:...gpl-2.0.txt GPL-v2' tag; Source/bmalloc/mimalloc/CMakeLists.txt builds mimalloc's own object library from its src/",
-  ),
-  excluded(
-    ["webkit"],
-    ["MPL"],
-    ["Source/JavaScriptCore/disassembler/ARM64/binja_impl.c.h"],
-    "not-compiled",
-    "Two functions marked 'Mozilla MPL' from iometa's a64.c in the ARM64 disassembler, which Binja.c includes only under ENABLE(ARM64_DISASSEMBLER); Source/WTF/wtf/PlatformEnable.h sets that to 0 unless BUN_ENABLE_JIT_DISASSEMBLER, which defaults to ASSERT_ENABLED, off in release builds",
-  ),
-  excluded(
-    ["webkit"],
-    ["MPL"],
-    ["Source/WTF/wtf/cf/RunLoopCF.cpp"],
-    "mention",
-    "The field 'mpl', the port limits of Mach's mach_port_options_t, not a licence; the file has Apple's BSD licence",
-  ),
-  covered("dependency/tinycc", ["LGPL"], ["**"], "tinycc", ["dwarf.h"]),
-  covered("dependency/tinycc", ["LGPL", "GPL"], ["dwarf.h"], "elfutils-dwarf-h"),
-  excluded(
-    ["dependency/tinycc"],
-    ["GPL"],
-    ["COPYING"],
-    "licence-text",
-    "The LGPL-2.1 text, which refers to the GPL; shipped as texts/tinycc/COPYING",
-  ),
-  excluded(
-    ["dependency/tinycc"],
-    ["GPL"],
-    ["il-opcodes.h", "lib/**", "tcctools.c"],
-    "not-compiled",
-    "scripts/build/deps/tinycc.ts compiles libtcc.c, tccpp.c, tccgen.c, tccdbg.c, tccelf.c, tccasm.c, tccrun.c, the target's *-gen.c, *-link.c and *-asm.c, and tccmacho.c on macOS; only il-gen.c includes il-opcodes.h, only tcc.c includes tcctools.c, and lib/ is not built (TCC_LIBTCC1 is empty)",
-  ),
-  excluded(
-    ["dependency/tinycc"],
-    ["GPL"],
-    ["texi2pod.pl"],
-    "build-or-test",
-    "Generates TinyCC's manual page; not compiled",
-  ),
-  excluded(
-    ["dependency/boringssl"],
-    ["GPL", "MPL"],
-    ["third_party/wycheproof_testvectors/**"],
-    "build-or-test",
-    "Wycheproof test vectors, where 'MPl' and 'GpLV1' are parts of encoded test data; scripts/build/deps/boringssl.ts compiles the gen/sources.json library sources",
-  ),
-  excluded(
-    ["icu"],
-    ["GPL"],
-    ["icu/LICENSE"],
-    "licence-text",
-    "ICU's licence file quotes the GPL terms, with the Autoconf exception, of its autoconf files",
-  ),
-  excluded(
-    ["icu"],
-    ["GPL"],
-    ["icu/source/aclocal.m4", "icu/source/config.guess", "icu/source/config.sub"],
-    "build-or-test",
-    "Autoconf files of ICU's configure script; not compiled",
-  ),
-  ...Array.map(mplCrates, (crate) => covered(`crate/${crate}`, ["MPL"], ["**"], crate.slice(0, crate.indexOf("@")))),
-  excluded(
-    ["crate/servo_arc@0.4.3"],
-    ["MPL"],
-    ["README.md"],
-    "mention",
-    "Stylo's repository README, which says 'Stylo is licensed under MPL 2.0'; the servo_arc crate is MIT OR Apache-2.0 (its Cargo.toml) and lib.rs carries that header",
-  ),
-  excluded(
-    ["crate/cssparser@0.36.0", "crate/cssparser-macros@0.6.1", "crate/dtoa-short@0.3.5"],
-    ["AGPL", "GPL"],
-    ["LICENSE"],
-    "licence-text",
-    "The MPL-2.0 text, which names the GNU GPL and Affero GPL among its Secondary Licenses; shipped as texts/mpl-2.0/LICENSE",
-  ),
-  covered("npm/domain-browser@4.23.0", ["Artistic"], ["**"], "domain-browser"),
+  excluded(["crate/servo_arc@0.4.3"], {
+    ruleFamilies: ["MPL"],
+    paths: ["README.md"],
+    reason: "mention",
+    detail:
+      "Stylo's repository README, which says 'Stylo is licensed under MPL 2.0'; the servo_arc crate is MIT OR Apache-2.0 (its Cargo.toml) and lib.rs carries that header",
+  }),
+  excluded(["crate/cssparser@0.36.0", "crate/cssparser-macros@0.6.1", "crate/dtoa-short@0.3.5"], {
+    ruleFamilies: ["AGPL", "GPL"],
+    paths: ["LICENSE"],
+    reason: "licence-text",
+    detail:
+      "The MPL-2.0 text, which names the GNU GPL and Affero GPL among its Secondary Licenses; shipped as texts/mpl-2.0/LICENSE",
+  }),
+  covered("npm/domain-browser@4.23.0", { ruleFamilies: ["Artistic"], paths: ["**"], component: "domain-browser" }),
 ]
 
 const matches = (patterns: ReadonlyArray<string>, path: string) =>
   Array.some(patterns, (pattern) => new Bun.Glob(pattern).match(path))
 
 /** The rules that classify `hit` in `tree`. */
-export const rulesFor = (input: { readonly tree: string; readonly hit: CopyleftHit }) =>
+export const rulesFor = (input: { readonly tree: string; readonly hit: ThirdPartySchema.CopyleftHit }) =>
   Array.filter(
     copyleftRules,
     (rule) =>

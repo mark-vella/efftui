@@ -3,12 +3,14 @@ import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import * as String from "effect/String"
 import * as Struct from "effect/Struct"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
@@ -16,11 +18,11 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import { Git } from "@efftui/release/git/Git.ts"
 import { GitHub } from "@efftui/release/github/GitHub.ts"
 import { releaseServices } from "@efftui/release/testing/release-services.ts"
-import { invocationLog, stageStub, stubCheckout } from "@efftui/release/testing/stub-binary.ts"
+import * as StubBinary from "@efftui/release/testing/stub-binary.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
 import { Release, releaseLayer } from "./Release.ts"
-import { LauncherNotSelfContained, SmokeFailed, StagedContentMismatch, StagedFileMissing } from "./error.ts"
+import * as ReleaseError from "./error.ts"
 import { output, run } from "./process.ts"
 import { currentHost } from "./stage.ts"
 import { platformPackageName, targets } from "./targets.ts"
@@ -33,93 +35,106 @@ const decodePackageJson = Schema.decodeEffect(PackageJson)
 
 const encodePackageJson = Schema.encodeEffect(PackageJson)
 
-const smokeIn = (root: string, tag: Option.Option<string>) =>
-  Release.use((release) => release.smoke({ tag })).pipe(
+const smokeIn = (root: string, maybeTag: Option.Option<string>) =>
+  Release.use((release) => release.smoke({ tag: maybeTag })).pipe(
     Effect.provide(releaseLayer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
   )
 
 const [, , linuxX64] = targets
 
-const platformManifest = `{
-  "name": "@markvella/efftui-linux-x64",
-  "version": "9.9.9",
-  "description": "efftui binary for linux-x64. Install @markvella/efftui instead.",
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/mark-vella/efftui.git"
-  },
-  "os": [
-    "linux"
-  ],
-  "cpu": [
-    "x64"
-  ],
-  "libc": [
-    "glibc"
-  ],
-  "files": [
-    "bin",
-    "LICENSE",
-    "THIRD-PARTY-NOTICES.txt",
-    "licenses"
-  ],
-  "publishConfig": {
-    "access": "public"
-  }
-}
-`
+const platformManifest = Function.pipe(
+  `
+|{
+|  "name": "@markvella/efftui-linux-x64",
+|  "version": "9.9.9",
+|  "description": "efftui binary for linux-x64. Install @markvella/efftui instead.",
+|  "license": "MIT",
+|  "repository": {
+|    "type": "git",
+|    "url": "git+https://github.com/mark-vella/efftui.git"
+|  },
+|  "os": [
+|    "linux"
+|  ],
+|  "cpu": [
+|    "x64"
+|  ],
+|  "libc": [
+|    "glibc"
+|  ],
+|  "files": [
+|    "bin",
+|    "LICENSE",
+|    "THIRD-PARTY-NOTICES.txt",
+|    "licenses"
+|  ],
+|  "publishConfig": {
+|    "access": "public"
+|  }
+|}
+`,
+  String.stripMargin,
+  String.trimStart,
+)
 
-const launcherManifest = `{
-  "name": "@markvella/efftui",
-  "version": "9.9.9",
-  "description": "A terminal UI for Effect Dev Tools",
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/mark-vella/efftui.git"
-  },
-  "homepage": "https://github.com/mark-vella/efftui#readme",
-  "bugs": {
-    "url": "https://github.com/mark-vella/efftui/issues"
-  },
-  "type": "module",
-  "bin": {
-    "efftui": "bin/efftui.js"
-  },
-  "files": [
-    "bin",
-    "skills",
-    "README.md",
-    "LICENSE"
-  ],
-  "engines": {
-    "node": ">=18"
-  },
-  "optionalDependencies": {
-    "@markvella/efftui-darwin-arm64": "9.9.9",
-    "@markvella/efftui-linux-arm64": "9.9.9",
-    "@markvella/efftui-linux-x64": "9.9.9"
-  },
-  "publishConfig": {
-    "access": "public"
-  }
-}
-`
+const launcherManifest = Function.pipe(
+  `
+|{
+|  "name": "@markvella/efftui",
+|  "version": "9.9.9",
+|  "description": "A terminal UI for Effect Dev Tools",
+|  "license": "MIT",
+|  "repository": {
+|    "type": "git",
+|    "url": "git+https://github.com/mark-vella/efftui.git"
+|  },
+|  "homepage": "https://github.com/mark-vella/efftui#readme",
+|  "bugs": {
+|    "url": "https://github.com/mark-vella/efftui/issues"
+|  },
+|  "type": "module",
+|  "bin": {
+|    "efftui": "bin/efftui.js"
+|  },
+|  "files": [
+|    "bin",
+|    "skills",
+|    "README.md",
+|    "LICENSE"
+|  ],
+|  "engines": {
+|    "node": ">=18"
+|  },
+|  "optionalDependencies": {
+|    "@markvella/efftui-darwin-arm64": "9.9.9",
+|    "@markvella/efftui-linux-arm64": "9.9.9",
+|    "@markvella/efftui-linux-x64": "9.9.9"
+|  },
+|  "publishConfig": {
+|    "access": "public"
+|  }
+|}
+`,
+  String.stripMargin,
+  String.trimStart,
+)
 
 const listing = (archive: string) =>
   run(ChildProcess.make("tar", ["-tvzf", archive], { forceKillAfter: "5 seconds" }), "tar -tvzf").pipe(
-    Effect.map((printed) =>
-      printed
-        .trimEnd()
-        .split("\n")
-        .map((line) => {
-          const fields = line.split(/\s+/)
+    Effect.map((printed) => {
+      const entries = Function.pipe(
+        printed,
+        String.trimEnd,
+        String.split("\n"),
+        Array.map((line) => {
+          const fields = String.split(line, /\s+/)
 
-          return `${fields[0] ?? ""} ${fields.at(-1) ?? ""}`
-        })
-        .toSorted(),
-    ),
+          return `${fields[0]} ${Array.lastNonEmpty(fields)}`
+        }),
+      )
+
+      return Array.sort(entries, Order.String)
+    }),
   )
 
 const extracted = (archive: string, entry: string) =>
@@ -131,12 +146,12 @@ const muslLinux =
 const installedLauncher = Effect.fnUntraced(function* (binary: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const layout = yield* stubCheckout("9.9.9")
+  const layout = yield* StubBinary.stubCheckout("9.9.9")
   const host = yield* currentHost
   const platformDirectory = layout.platformDirectory(host)
   const installed = path.join(layout.launcherDirectory, "node_modules", platformPackageName(host))
 
-  yield* stageStub(layout, host)
+  yield* StubBinary.stageStub(layout, { target: host })
   yield* fs.writeFileString(path.join(platformDirectory, "bin", "efftui"), binary)
   yield* fs.makeDirectory(path.dirname(installed), { recursive: true })
   yield* fs.symlink(platformDirectory, installed)
@@ -151,11 +166,11 @@ describe("release stage", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const layout = yield* stubCheckout("9.9.9")
+        const layout = yield* StubBinary.stubCheckout("9.9.9")
         const platformJson = path.join(layout.platformDirectory(linuxX64), "package.json")
         const launcherJson = path.join(layout.launcherDirectory, "package.json")
 
-        const staged = yield* stageStub(layout, linuxX64)
+        const staged = yield* StubBinary.stageStub(layout, { target: linuxX64 })
 
         const platformText = yield* fs.readFileString(platformJson)
         const launcherText = yield* fs.readFileString(launcherJson)
@@ -210,11 +225,11 @@ describe("release stage", () => {
 
         const launcherScript = yield* fs.readFileString(path.join(layout.launcherDirectory, "bin", "efftui.js"))
 
-        expect(launcherScript.split("\n")[0]).toBe("#!/usr/bin/env node")
+        expect(String.split(launcherScript, "\n")[0]).toBe("#!/usr/bin/env node")
 
         yield* fs.remove(layout.bunLicenses, { recursive: true })
 
-        const restaged = yield* stageStub(layout, linuxX64)
+        const restaged = yield* StubBinary.stageStub(layout, { target: linuxX64 })
 
         const restagedPlatformText = yield* fs.readFileString(platformJson)
         const restagedLauncherText = yield* fs.readFileString(launcherJson)
@@ -244,7 +259,7 @@ describe("release stage", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const layout = yield* stubCheckout("9.9.9")
+        const layout = yield* StubBinary.stubCheckout("9.9.9")
         const dependency = path.join(layout.root, "node_modules", "left-pad")
 
         yield* fs.makeDirectory(dependency, { recursive: true })
@@ -257,9 +272,11 @@ describe("release stage", () => {
           `${launcher}\nimport leftPad from "left-pad"\nconsole.log(leftPad(""))\n`,
         )
 
-        const error = yield* stageStub(layout, linuxX64).pipe(Effect.flip)
+        const error = yield* StubBinary.stageStub(layout, { target: linuxX64 }).pipe(Effect.flip)
 
-        expect(error).toEqual(LauncherNotSelfContained.make({ inputs: ["node_modules/left-pad/index.js"] }))
+        expect(error).toEqual(
+          ReleaseError.LauncherNotSelfContained.make({ inputs: ["node_modules/left-pad/index.js"] }),
+        )
       }),
     60_000,
   )
@@ -270,14 +287,14 @@ describe("release stage", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const layout = yield* stubCheckout("9.9.9")
+        const layout = yield* StubBinary.stubCheckout("9.9.9")
 
         yield* fs.writeFileString(path.join(layout.bunLicenses, "LICENSE.orig"), "dropped by npm pack\n")
 
-        const error = yield* stageStub(layout, linuxX64).pipe(Effect.flip)
+        const error = yield* StubBinary.stageStub(layout, { target: linuxX64 }).pipe(Effect.flip)
 
         expect(error).toEqual(
-          StagedContentMismatch.make({
+          ReleaseError.StagedContentMismatch.make({
             artifact: "markvella-efftui-linux-x64-9.9.9.tgz",
             entry: "licenses/bun/LICENSE.orig",
           }),
@@ -302,17 +319,17 @@ describe("release smoke", () => {
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const layout = yield* stubCheckout(version)
+          const layout = yield* StubBinary.stubCheckout(version)
           const host = yield* currentHost
           const other = yield* Effect.fromOption(Array.findFirst(targets, (target) => target.id !== host.id))
 
-          yield* stageStub(layout, other)
-          yield* stageStub(layout, host)
+          yield* StubBinary.stageStub(layout, { target: other })
+          yield* StubBinary.stageStub(layout, { target: host })
 
           yield* smokeIn(layout.root, Option.some(tag))
 
-          const log = yield* fs.readFileString(invocationLog(layout))
-          const invocations = log.trimEnd().split("\n")
+          const log = yield* fs.readFileString(StubBinary.invocationLog(layout))
+          const invocations: ReadonlyArray<string> = Function.pipe(log, String.trimEnd, String.split("\n"))
           const perManager = ["[--version]", "[doctor]", "[]", "[tui read q]", "[session stop]"]
 
           expect(invocations).toEqual([...perManager, ...perManager])
@@ -326,19 +343,27 @@ describe("release smoke", () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const layout = yield* stubCheckout("9.9.9")
+        const layout = yield* StubBinary.stubCheckout("9.9.9")
         const host = yield* currentHost
 
-        yield* stageStub(layout, host, "exits before rendering")
+        yield* StubBinary.stageStub(layout, { target: host, behaviour: "exits before rendering" })
 
         const error = yield* smokeIn(layout.root, Option.none()).pipe(Effect.flip)
 
-        const log = yield* fs.readFileString(invocationLog(layout))
+        const log = yield* fs.readFileString(StubBinary.invocationLog(layout))
 
         expect(error).toEqual(
-          SmokeFailed.make({ step: "tui (npm)", detail: "exited with 1 before it rendered\nrenderer: failed to load" }),
+          ReleaseError.SmokeFailed.make({
+            step: "tui (npm)",
+            detail: "exited with 1 before it rendered\nrenderer: failed to load",
+          }),
         )
-        expect(log.trimEnd().split("\n")).toEqual(["[--version]", "[doctor]", "[]", "[session stop]"])
+        expect(Function.pipe(log, String.trimEnd, String.split("\n"))).toEqual([
+          "[--version]",
+          "[doctor]",
+          "[]",
+          "[session stop]",
+        ])
       }),
     60_000,
   )
@@ -348,19 +373,19 @@ describe("release smoke", () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const layout = yield* stubCheckout("9.9.9")
+        const layout = yield* StubBinary.stubCheckout("9.9.9")
         const host = yield* currentHost
 
-        yield* stageStub(layout, host, "session stop fails")
+        yield* StubBinary.stageStub(layout, { target: host, behaviour: "session stop fails" })
 
         const error = yield* smokeIn(layout.root, Option.none()).pipe(Effect.flip)
 
-        const log = yield* fs.readFileString(invocationLog(layout))
+        const log = yield* fs.readFileString(StubBinary.invocationLog(layout))
 
         expect(error).toEqual(
-          SmokeFailed.make({ step: "session stop (npm)", detail: "exited with 1\n\nno session answered" }),
+          ReleaseError.SmokeFailed.make({ step: "session stop (npm)", detail: "exited with 1\n\nno session answered" }),
         )
-        expect(log.trimEnd().split("\n")).toEqual([
+        expect(Function.pipe(log, String.trimEnd, String.split("\n"))).toEqual([
           "[--version]",
           "[doctor]",
           "[]",
@@ -378,15 +403,15 @@ describe("release smoke", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const layout = yield* stubCheckout("9.9.9")
+        const layout = yield* StubBinary.stubCheckout("9.9.9")
         const host = yield* currentHost
         const other = yield* Effect.fromOption(Array.findFirst(targets, (target) => target.id !== host.id))
         const unpacked = path.join(layout.root, "unpacked")
         const manifest = path.join(unpacked, "package", "package.json")
 
-        const { platformTarball } = yield* stageStub(layout, other)
+        const { platformTarball } = yield* StubBinary.stageStub(layout, { target: other })
 
-        yield* stageStub(layout, host)
+        yield* StubBinary.stageStub(layout, { target: host })
         yield* fs.makeDirectory(unpacked)
         yield* run(
           ChildProcess.make("tar", ["-xzf", platformTarball, "-C", unpacked], { forceKillAfter: "5 seconds" }),
@@ -408,9 +433,9 @@ describe("release smoke", () => {
         const installed = Array.sort([platformPackageName(other), platformPackageName(host)], Order.String)
 
         expect(error).toEqual(
-          SmokeFailed.make({
+          ReleaseError.SmokeFailed.make({
             step: "platform (npm)",
-            detail: `installed ${installed.join(", ")}, expected only ${platformPackageName(host)}`,
+            detail: `installed ${Array.join(installed, ", ")}, expected only ${platformPackageName(host)}`,
           }),
         )
       }),
@@ -421,15 +446,15 @@ describe("release smoke", () => {
     "fails at the npm install's doctor when the binary's doctor fails",
     () =>
       Effect.gen(function* () {
-        const layout = yield* stubCheckout("9.9.9")
+        const layout = yield* StubBinary.stubCheckout("9.9.9")
         const host = yield* currentHost
 
-        yield* stageStub(layout, host, "doctor fails")
+        yield* StubBinary.stageStub(layout, { target: host, behaviour: "doctor fails" })
 
         const error = yield* smokeIn(layout.root, Option.none()).pipe(Effect.flip)
 
         expect(error).toEqual(
-          SmokeFailed.make({
+          ReleaseError.SmokeFailed.make({
             step: "doctor (npm)",
             detail: "exited with 1\nefftui v9.9.9\nplatform: stub\n\nrenderer: failed",
           }),
@@ -444,11 +469,11 @@ describe("release smoke", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const layout = yield* stubCheckout("9.9.9")
+        const layout = yield* StubBinary.stubCheckout("9.9.9")
         const host = yield* currentHost
         const bunAsNode = path.join(layout.root, "bun-as-node")
 
-        yield* stageStub(layout, host)
+        yield* StubBinary.stageStub(layout, { target: host })
         yield* fs.makeDirectory(bunAsNode)
         yield* fs.symlink(process.execPath, path.join(bunAsNode, "node"))
 
@@ -462,7 +487,7 @@ describe("release smoke", () => {
         )
 
         expect(result.exitCode).toBe(1)
-        expect(result.stdout.split("\n")[0]).toEndWith(
+        expect(String.split(result.stdout, "\n")[0]).toEndWith(
           "Release.SmokeFailed: Smoke step node failed: the node on PATH is Bun; put Node on PATH",
         )
       }),
@@ -471,12 +496,14 @@ describe("release smoke", () => {
 
   it.live("names the host packages that were not staged", () =>
     Effect.gen(function* () {
-      const layout = yield* stubCheckout("9.9.9")
+      const layout = yield* StubBinary.stubCheckout("9.9.9")
       const host = yield* currentHost
 
       const error = yield* smokeIn(layout.root, Option.none()).pipe(Effect.flip)
 
-      expect(error).toEqual(StagedFileMissing.make({ names: [`@markvella/efftui-${host.id}`, "@markvella/efftui"] }))
+      expect(error).toEqual(
+        ReleaseError.StagedFileMissing.make({ names: [`@markvella/efftui-${host.id}`, "@markvella/efftui"] }),
+      )
     }),
   )
 })
@@ -488,7 +515,7 @@ describe("release launcher", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const layout = yield* stubCheckout("9.9.9")
+        const layout = yield* StubBinary.stubCheckout("9.9.9")
         const host = yield* currentHost
         const manifest = path.join(layout.launcherDirectory, "package.json")
 
@@ -498,7 +525,7 @@ describe("release launcher", () => {
           { forceKillAfter: "5 seconds" },
         )
 
-        yield* stageStub(layout, host)
+        yield* StubBinary.stageStub(layout, { target: host })
 
         const unresolved = yield* output(launcher)
 
@@ -533,7 +560,7 @@ describe("release launcher", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const layout = yield* stubCheckout("9.9.9")
+        const layout = yield* StubBinary.stubCheckout("9.9.9")
         const host = yield* currentHost
         const manifest = path.join(layout.launcherDirectory, "package.json")
 
@@ -543,7 +570,7 @@ describe("release launcher", () => {
           { forceKillAfter: "5 seconds" },
         )
 
-        yield* stageStub(layout, host)
+        yield* StubBinary.stageStub(layout, { target: host })
 
         const malformed = [
           { type: "module", optionalDependencies: { "@markvella/efftui-plan9-mips": "9.9.9" } },
@@ -575,10 +602,10 @@ describe("release launcher", () => {
     () =>
       Effect.gen(function* () {
         const path = yield* Path.Path
-        const layout = yield* stubCheckout("9.9.9")
+        const layout = yield* StubBinary.stubCheckout("9.9.9")
         const host = yield* currentHost
 
-        yield* stageStub(layout, host)
+        yield* StubBinary.stageStub(layout, { target: host })
 
         const result = yield* output(
           ChildProcess.make(

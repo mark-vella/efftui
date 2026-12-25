@@ -64,6 +64,8 @@ const enclosed = Effect.gen(function* () {
   const cache = path.join(outer, "cache")
   const config = path.join(outer, ".git", "config")
 
+  const original = yield* fs.readFileString(config)
+
   return {
     upstream,
     first,
@@ -71,7 +73,7 @@ const enclosed = Effect.gen(function* () {
     cache,
     cached: path.join(cache, "git"),
     config,
-    original: yield* fs.readFileString(config),
+    original,
   }
 })
 
@@ -132,7 +134,7 @@ const listing = Effect.fnUntraced(function* (directory: string) {
   return Array.sort(entries, String.Order)
 })
 
-const fetched = (setup: Enclosed) => fetchCommit(setup.cache, setup.upstream, setup.commit)
+const fetched = (setup: Enclosed) => fetchCommit(setup.cache, { url: setup.upstream, ref: setup.commit })
 
 const cachedRepository = Effect.fnUntraced(function* (setup: Enclosed) {
   const path = yield* Path.Path
@@ -177,22 +179,24 @@ const inspected = Effect.fnUntraced(function* (directory: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
 
-  return {
-    files: yield* listing(directory),
-    text: yield* Effect.option(fs.readFileString(path.join(directory, "mit.c"))),
-    head: yield* Effect.option(
-      git(["--git-dir", path.join(directory, ".git"), "rev-parse", "HEAD"]).pipe(Effect.map(String.trim)),
-    ),
-  }
+  const files = yield* listing(directory)
+  const maybeText = yield* Effect.option(fs.readFileString(path.join(directory, "mit.c")))
+
+  const maybeHead = yield* git(["--git-dir", path.join(directory, ".git"), "rev-parse", "HEAD"]).pipe(
+    Effect.map(String.trim),
+    Effect.option,
+  )
+
+  return { files, text: maybeText, head: maybeHead }
 })
 
 const recheckedOut = (spoil: (directory: string, setup: Enclosed) => Effect.Effect<void, Failure, Services>) =>
   Effect.fnUntraced(function* (setup: Enclosed) {
-    const directory = yield* checkout(setup.cache, setup.upstream, setup.commit)
+    const directory = yield* checkout(setup.cache, { url: setup.upstream, commit: setup.commit })
 
     yield* spoil(directory, setup)
 
-    const reused = yield* checkout(setup.cache, setup.upstream, setup.commit)
+    const reused = yield* checkout(setup.cache, { url: setup.upstream, commit: setup.commit })
 
     return yield* inspected(reused)
   })
@@ -204,6 +208,8 @@ const checkedOutAtCommit = (setup: Enclosed) => ({
 })
 
 const atCommit = (setup: Enclosed) => ({ fetched: setup.commit })
+
+const sameNames = Array.makeEquivalence(String.Equivalence)
 
 const rows: ReadonlyArray<Row> = [
   {
@@ -221,8 +227,9 @@ const rows: ReadonlyArray<Row> = [
       yield* fs.writeFileString(path.join(repository, "sentinel"), "kept\n")
 
       const commit = yield* fetched(setup)
+      const sentinel = yield* fs.readFileString(path.join(repository, "sentinel"))
 
-      return { fetched: commit, sentinel: yield* fs.readFileString(path.join(repository, "sentinel")) }
+      return { fetched: commit, sentinel }
     }),
     expected: (setup) => ({ fetched: setup.commit, sentinel: "kept\n" }),
   },
@@ -231,7 +238,9 @@ const rows: ReadonlyArray<Row> = [
     observe: Effect.fnUntraced(function* (setup: Enclosed) {
       yield* replacedRepository(setup)
 
-      return { fetched: yield* fetched(setup) }
+      const commit = yield* fetched(setup)
+
+      return { fetched: commit }
     }),
     expected: atCommit,
   },
@@ -244,7 +253,9 @@ const rows: ReadonlyArray<Row> = [
 
       yield* fs.writeFileString(path.join(repository, "HEAD"), "ref: refs/heads/main\n")
 
-      return { fetched: yield* fetched(setup) }
+      const commit = yield* fetched(setup)
+
+      return { fetched: commit }
     }),
     expected: atCommit,
   },
@@ -253,7 +264,9 @@ const rows: ReadonlyArray<Row> = [
     observe: Effect.fnUntraced(function* (setup: Enclosed) {
       yield* initialisedRepository(setup)
 
-      return { fetched: yield* fetched(setup) }
+      const commit = yield* fetched(setup)
+
+      return { fetched: commit }
     }),
     expected: atCommit,
   },
@@ -265,7 +278,9 @@ const rows: ReadonlyArray<Row> = [
 
       yield* git(["--git-dir", repository, "remote", "add", "origin", path.join(setup.upstream, "elsewhere")])
 
-      return { fetched: yield* fetched(setup) }
+      const commit = yield* fetched(setup)
+
+      return { fetched: commit }
     }),
     expected: atCommit,
   },
@@ -278,7 +293,9 @@ const rows: ReadonlyArray<Row> = [
         git(["--git-dir", repository, "fetch", "-q", "--depth", "1", "--filter=tree:0", "origin", setup.commit]),
       )
 
-      return { seedFailed: Exit.isFailure(seed), fetched: yield* fetched(setup) }
+      const commit = yield* fetched(setup)
+
+      return { seedFailed: Exit.isFailure(seed), fetched: commit }
     }),
     expected: (setup) => ({ seedFailed: true, fetched: setup.commit }),
   },
@@ -302,7 +319,7 @@ const rows: ReadonlyArray<Row> = [
 
       return {
         fetched: commit,
-        stale: Array.isReadonlyArrayNonEmpty(before) && Array.makeEquivalence(String.Equivalence)(before, after),
+        stale: Array.isReadonlyArrayNonEmpty(before) && sameNames(before, after),
       }
     }),
     expected: (setup) => ({ fetched: setup.commit, stale: true }),
@@ -315,8 +332,9 @@ const rows: ReadonlyArray<Row> = [
       yield* Fiber.interrupt(creation)
 
       const left = yield* listing(setup.cached)
+      const commit = yield* fetched(setup)
 
-      return { left, fetched: yield* fetched(setup) }
+      return { left, fetched: commit }
     }),
     expected: (setup) => ({ left: [], fetched: setup.commit }),
   },
@@ -338,7 +356,9 @@ const rows: ReadonlyArray<Row> = [
 
       const first = yield* Fiber.join(held)
 
-      return { first, other, entries: (yield* listing(setup.cached)).length }
+      const entries = yield* listing(setup.cached)
+
+      return { first, other, entries: entries.length }
     }),
     expected: (setup) => ({ first: setup.commit, other: setup.commit, entries: 1 }),
   },
@@ -417,8 +437,9 @@ describe("Bun runtime source caches inside another repository", () => {
           const fs = yield* FileSystem.FileSystem
           const setup = yield* enclosed
           const observed = yield* row.observe(setup)
+          const config = yield* fs.readFileString(setup.config)
 
-          expect({ observed, config: yield* fs.readFileString(setup.config) }).toEqual({
+          expect({ observed, config }).toEqual({
             observed: row.expected(setup),
             config: setup.original,
           })
@@ -439,12 +460,12 @@ describe("Bun runtime source checkouts", () => {
       yield* git(["init", "-q", upstream])
 
       const commit = yield* commitFile(upstream, licence)
-      const directory = yield* checkout(cache, upstream, commit)
+      const directory = yield* checkout(cache, { url: upstream, commit })
 
       yield* fs.writeFileString(path.join(directory, "mit.c"), "/* SPDX-License-Identifier: GPL-2.0-only */\n")
 
-      const reused = yield* checkout(cache, upstream, commit)
-      const scanned = yield* scanTree("planted", upstream, reused, "tracked")
+      const reused = yield* checkout(cache, { url: upstream, commit })
+      const scanned = yield* scanTree({ tree: "planted", source: upstream, directory: reused, mode: "tracked" })
 
       expect({ hits: scanned.hits, licences: scanned.licences }).toEqual({
         hits: [],

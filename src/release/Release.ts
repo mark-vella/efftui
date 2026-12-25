@@ -6,6 +6,7 @@ import * as Data from "effect/Data"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
@@ -22,44 +23,19 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { compileCommand } from "./compile.ts"
 import { sha256 } from "./digest.ts"
-import {
-  CheckFailed,
-  CommandFailed,
-  DirtyWorktree,
-  InvalidPackageJson,
-  NotOnMain,
-  SmokeFailed,
-  StagedFileMissing,
-  TagExists,
-  TagNotCreated,
-  TarballMismatch,
-  VersionUnchanged,
-} from "./error.ts"
-import type {
-  InvalidTag,
-  LauncherNotSelfContained,
-  NoticeInventoryMismatch,
-  RegistryUnavailable,
-  StagedContentMismatch,
-  TagMismatch,
-  UnsupportedHost,
-} from "./error.ts"
+import * as ReleaseError from "./error.ts"
 import { freePort } from "./free-port.ts"
-import { BranchName, Git, TagName } from "./git/Git.ts"
+import * as Git from "./git/Git.ts"
 import type { CommandFailed as GitCommandFailed } from "./git/error.ts"
-import { GitHub } from "./github/GitHub.ts"
-import type { AssetOutcome, GitHubRelease } from "./github/GitHub.ts"
+import * as GitHub from "./github/GitHub.ts"
 import type { AssetConflict, RequestFailed } from "./github/error.ts"
 import { archiveName, layoutOf } from "./layout.ts"
-import { distTag, parseRootPackage, readRootPackage, releaseOf, releaseTag } from "./model.ts"
-import type { Version } from "./model.ts"
+import * as Model from "./model.ts"
 import { adaptations, inventory } from "./notices/inventory.ts"
 import { notices } from "./notices/notices.ts"
-import { isPublished, packedManifest, publishTarball } from "./npm.ts"
-import { output, run, tail } from "./process.ts"
-import type { Output } from "./process.ts"
-import { currentHost, stage } from "./stage.ts"
-import type { StagedTarget } from "./stage.ts"
+import * as Npm from "./npm.ts"
+import * as Process from "./process.ts"
+import * as Stage from "./stage.ts"
 import { serveStaged } from "./staged-registry.ts"
 import { platformPackageName, targets } from "./targets.ts"
 import { spawnInTerminal } from "./terminal.ts"
@@ -72,14 +48,17 @@ export type PublishOutcome = Data.TaggedEnum<{
 
 export const PublishOutcome = Data.taggedEnum<PublishOutcome>()
 
-export type PublishedRelease = { readonly release: GitHubRelease; readonly assets: ReadonlyArray<AssetOutcome> }
+export type PublishedRelease = {
+  readonly release: GitHub.GitHubRelease
+  readonly assets: ReadonlyArray<GitHub.AssetOutcome>
+}
 
-const main = BranchName.make("main")
+const main = Git.BranchName.make("main")
 
 const topLevelVersion = /^( {2}"version": )"[^"]*"/m
 
 const NodeRuntime = Schema.fromJsonString(
-  Schema.Struct({ execPath: Schema.String, bun: Schema.optional(Schema.String) }),
+  Schema.Struct({ execPath: Schema.String, bun: Schema.String.pipe(Schema.optional) }),
 )
 
 const decodeNodeRuntime = Schema.decodeEffect(NodeRuntime)
@@ -93,7 +72,7 @@ const SmokeConfig = Schema.fromJsonString(Schema.Struct({ server: Schema.Struct(
 const encodeSmokeConfig = Schema.encodeEffect(SmokeConfig)
 
 const nodeOnPath = Effect.gen(function* () {
-  const printed = yield* run(
+  const printed = yield* Process.run(
     ChildProcess.make("node", ["-p", "JSON.stringify({ execPath: process.execPath, bun: process.versions.bun })"], {
       forceKillAfter: "5 seconds",
     }),
@@ -101,12 +80,12 @@ const nodeOnPath = Effect.gen(function* () {
   )
 
   const runtime = yield* decodeNodeRuntime(printed).pipe(
-    Effect.mapError((error) => SmokeFailed.make({ step: "node", detail: error.message })),
+    Effect.mapError((error) => ReleaseError.SmokeFailed.make({ step: "node", detail: error.message })),
+    Effect.filterOrFail(
+      (decoded) => decoded.bun === undefined,
+      () => ReleaseError.SmokeFailed.make({ step: "node", detail: "the node on PATH is Bun; put Node on PATH" }),
+    ),
   )
-
-  if (runtime.bun !== undefined) {
-    return yield* SmokeFailed.make({ step: "node", detail: "the node on PATH is Bun; put Node on PATH" })
-  }
 
   return runtime.execPath
 }).pipe(Effect.withSpan("Release.smoke node"))
@@ -123,7 +102,8 @@ const decodeStopped = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Ta
 
 const portCandidate = Random.nextIntBetween(20_000, 32_000)
 
-const report = (result: Output) => `exited with ${result.exitCode}\n${tail(`${result.stdout}\n${result.stderr}`)}`
+const report = (result: Process.Output) =>
+  `exited with ${result.exitCode}\n${Process.tail(`${result.stdout}\n${result.stderr}`)}`
 
 const capabilities = [
   ChildProcessSpawner.ChildProcessSpawner,
@@ -135,69 +115,88 @@ const capabilities = [
 
 type Capabilities = Context.Service.Identifier<(typeof capabilities)[number]>
 
-const step = (name: string, command: ChildProcess.Command, check: (result: Output) => boolean) =>
-  output(command).pipe(
-    Effect.mapError((cause) => SmokeFailed.make({ step: name, detail: cause.message })),
-    Effect.filterOrFail(check, (result) => SmokeFailed.make({ step: name, detail: report(result) })),
+const step = (
+  name: string,
+  input: {
+    readonly command: ChildProcess.Command
+    readonly check: (result: Process.Output) => boolean
+  },
+) => {
+  const { command, check } = input
+
+  return Process.output(command).pipe(
+    Effect.mapError((cause) => ReleaseError.SmokeFailed.make({ step: name, detail: cause.message })),
+    Effect.filterOrFail(check, (result) => ReleaseError.SmokeFailed.make({ step: name, detail: report(result) })),
     Effect.withSpan(`Release.smoke ${name}`),
   )
+}
 
-const exitsZero = (result: Output) => result.exitCode === 0
+const exitsZero = (result: Process.Output) => result.exitCode === 0
 
 const make = Effect.fnUntraced(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const git = yield* Git
-  const github = yield* GitHub
+  const git = yield* Git.Git
+  const github = yield* GitHub.GitHub
 
   const services = yield* Effect.context<Capabilities>().pipe(Effect.map(Context.pick(...capabilities)))
 
   const layout = yield* layoutOf(root)
 
+  const expectStaged = (files: ReadonlyArray<{ readonly name: string; readonly file: string }>) =>
+    Effect.filter(files, (staged) => Effect.map(fs.exists(staged.file), (found) => !found)).pipe(
+      Effect.filterOrFail(
+        (missing) => missing.length === 0,
+        (missing) => ReleaseError.StagedFileMissing.make({ names: Array.map(missing, (staged) => staged.name) }),
+      ),
+    )
+
   const version = Effect.fn("Release.version")(function* (input: {
-    readonly version: Version
+    readonly version: Model.Version
     readonly push: boolean
   }) {
-    const pkg = yield* readRootPackage(layout.packageJson)
-    const status = yield* git.status
+    const pkg = yield* Model.readRootPackage(layout.packageJson)
 
-    if (!status.clean) {
-      return yield* DirtyWorktree.make({})
-    }
+    yield* git.status.pipe(
+      Effect.filterOrFail(
+        (status) => status.clean,
+        () => ReleaseError.DirtyWorktree.make({}),
+      ),
+      Effect.filterOrFail(
+        (status) => Option.contains(status.branch, main),
+        (status) => ReleaseError.NotOnMain.make({ branch: Option.getOrElse(status.branch, () => "a detached HEAD") }),
+      ),
+    )
 
-    if (!Option.contains(status.branch, main)) {
-      return yield* NotOnMain.make({ branch: Option.getOrElse(status.branch, () => "a detached HEAD") })
-    }
-
-    const tag = TagName.make(releaseTag(input.version))
+    const tag = Git.TagName.make(Model.releaseTag(input.version))
     const message = `chore(release): ${tag}`
     const head = yield* git.headCommit
-    const tagged = yield* git.tagCommit(tag)
+    const maybeTagged = yield* git.tagCommit(tag)
     const bumped = pkg.version === input.version
-    const done = bumped && Option.contains(tagged, head)
+    const done = bumped && Option.contains(maybeTagged, head)
 
-    const releaseCommitAtHead = Effect.gen(function* () {
-      const subject = yield* git.headSubject
-
-      if (subject !== message) {
-        return yield* VersionUnchanged.make({ version: input.version })
-      }
-
-      return head
-    })
+    const releaseCommitAtHead = git.headSubject.pipe(
+      Effect.filterOrFail(
+        (subject) => subject === message,
+        () => ReleaseError.VersionUnchanged.make({ version: input.version }),
+      ),
+      Effect.as(head),
+    )
 
     const commitBump = Effect.gen(function* () {
       const text = yield* fs.readFileString(layout.packageJson)
       const next = text.replace(topLevelVersion, `$1"${input.version}"`)
 
-      const written = yield* parseRootPackage({ text: next, file: layout.packageJson })
-
-      if (written.version !== input.version) {
-        return yield* InvalidPackageJson.make({
-          file: layout.packageJson,
-          issue: 'no top-level "version" line to update',
-        })
-      }
+      yield* Model.parseRootPackage({ text: next, file: layout.packageJson }).pipe(
+        Effect.filterOrFail(
+          (written) => written.version === input.version,
+          () =>
+            ReleaseError.InvalidPackageJson.make({
+              file: layout.packageJson,
+              issue: 'no top-level "version" line to update',
+            }),
+        ),
+      )
 
       const undoBump = fs.writeFileString(layout.packageJson, text).pipe(
         Effect.andThen(git.unstageFile("package.json")),
@@ -214,15 +213,15 @@ const make = Effect.fnUntraced(function* (root: string) {
     }).pipe(Effect.withSpan("Release.commitBump"))
 
     if (!done) {
-      if (Option.isSome(tagged)) {
-        return yield* TagExists.make({ tag })
+      if (Option.isSome(maybeTagged)) {
+        return yield* ReleaseError.TagExists.make({ tag })
       }
 
-      const commit = bumped ? yield* releaseCommitAtHead : yield* commitBump
+      const commit = yield* bumped ? releaseCommitAtHead : commitBump
 
       yield* git
         .createTag({ tag, message: tag })
-        .pipe(Effect.mapError((cause) => TagNotCreated.make({ tag, commit, cause })))
+        .pipe(Effect.mapError((cause) => ReleaseError.TagNotCreated.make({ tag, commit, cause })))
       yield* Console.log(
         bumped ? `Tagged the existing release commit ${commit} as ${tag}.` : `Committed ${message} and tagged ${tag}.`,
       )
@@ -239,16 +238,16 @@ const make = Effect.fnUntraced(function* (root: string) {
   }, Effect.provideContext(services))
 
   const build = Effect.fn("Release.build")(function* (input: { readonly tag: Option.Option<string> }) {
-    const pkg = yield* readRootPackage(layout.packageJson)
+    const pkg = yield* Model.readRootPackage(layout.packageJson)
 
-    yield* releaseOf({ pkg, tag: input.tag })
+    yield* Model.releaseOf({ pkg, tag: input.tag })
 
-    const target = yield* currentHost
+    const target = yield* Stage.currentHost
     const binary = layout.binary(target)
 
     yield* fs.remove(layout.binaryDirectory(target), { recursive: true, force: true })
 
-    yield* run(
+    yield* Process.run(
       compileCommand({
         cwd: layout.root,
         entry: layout.entry,
@@ -268,7 +267,7 @@ const make = Effect.fnUntraced(function* (root: string) {
       texts: layout.noticeTexts,
     })
 
-    return yield* stage({ layout, pkg, target, binary, notices: thirdPartyNotices })
+    return yield* Stage.stage({ layout, pkg, target, binary, notices: thirdPartyNotices })
   }, Effect.provideContext(services))
 
   const isolatedIn = (home: string) => ({
@@ -280,9 +279,9 @@ const make = Effect.fnUntraced(function* (root: string) {
 
   const check = Effect.fn("Release.check")(
     function* (input: { readonly tag: Option.Option<string> }) {
-      const pkg = yield* readRootPackage(layout.packageJson)
+      const pkg = yield* Model.readRootPackage(layout.packageJson)
 
-      yield* releaseOf({ pkg, tag: input.tag })
+      yield* Model.releaseOf({ pkg, tag: input.tag })
 
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const home = yield* fs.makeTempDirectoryScoped({ prefix: "efftui-check-" })
@@ -305,11 +304,11 @@ const make = Effect.fnUntraced(function* (root: string) {
             .pipe(
               Effect.flatMap((handle) => handle.exitCode),
               Effect.mapError((cause) =>
-                CommandFailed.make({ command: `bun run ${script}`, detail: cause.message, cause }),
+                ReleaseError.CommandFailed.make({ command: `bun run ${script}`, detail: cause.message, cause }),
               ),
               Effect.filterOrFail(
                 (exitCode) => exitCode === 0,
-                (exitCode) => CheckFailed.make({ check: script, exitCode }),
+                (exitCode) => ReleaseError.CheckFailed.make({ check: script, exitCode }),
               ),
               Effect.scoped,
               Effect.withSpan(`Release.check ${script}`),
@@ -323,23 +322,17 @@ const make = Effect.fnUntraced(function* (root: string) {
 
   const smoke = Effect.fn("Release.smoke")(
     function* (input: { readonly tag: Option.Option<string> }) {
-      const pkg = yield* readRootPackage(layout.packageJson)
-      const release = yield* releaseOf({ pkg, tag: input.tag })
-      const host = yield* currentHost
-      const channelTag = distTag(release.channel)
+      const pkg = yield* Model.readRootPackage(layout.packageJson)
+      const release = yield* Model.releaseOf({ pkg, tag: input.tag })
+      const host = yield* Stage.currentHost
+      const channelTag = Model.distTag(release.channel)
 
       const required = [
         { name: platformPackageName(host), file: layout.platformTarball(host, release.version) },
         { name: pkg.name, file: layout.launcherTarball(release.version) },
       ]
 
-      const missing = yield* Effect.filter(required, (tarball) =>
-        Effect.map(fs.exists(tarball.file), (found) => !found),
-      )
-
-      if (Array.isReadonlyArrayNonEmpty(missing)) {
-        return yield* StagedFileMissing.make({ names: Array.map(missing, (tarball) => tarball.name) })
-      }
+      yield* expectStaged(required)
 
       const otherTargets = yield* Effect.filter(
         Array.filterMap(targets, (target) =>
@@ -365,7 +358,7 @@ const make = Effect.fnUntraced(function* (root: string) {
       const registryUrl = yield* serveStaged(
         [...Array.map(required, (tarball) => tarball.file), ...otherTargets],
         channelTag,
-      ).pipe(Effect.mapError((cause) => SmokeFailed.make({ step: "registry", detail: cause.message })))
+      ).pipe(Effect.mapError((cause) => ReleaseError.SmokeFailed.make({ step: "registry", detail: cause.message })))
 
       const spec = `${pkg.name}@${channelTag}`
 
@@ -409,20 +402,19 @@ const make = Effect.fnUntraced(function* (root: string) {
       ]
 
       const installedPlatforms = (installRoot: string) =>
-        fs
-          .readDirectory(installRoot, { recursive: true })
-          .pipe(
-            Effect.map((entries) =>
-              Array.sort(
-                Array.dedupe(
-                  Array.getSomes(
-                    Array.map(entries, (entry) => Option.fromNullishOr(platformDirectory.exec(entry)?.[1])),
-                  ),
-                ),
-                Order.String,
+        fs.readDirectory(installRoot, { recursive: true }).pipe(
+          Effect.map((entries) =>
+            Array.sort(
+              Function.pipe(
+                entries,
+                Array.map((entry) => Option.fromNullishOr(platformDirectory.exec(entry)?.[1])),
+                Array.getSomes,
+                Array.dedupe,
               ),
+              Order.String,
             ),
-          )
+          ),
+        )
 
       const terminalEnv = { ...isolated, PATH: bin, TERM: "xterm-256color" }
 
@@ -437,7 +429,7 @@ const make = Effect.fnUntraced(function* (root: string) {
       const tui = Effect.fnUntraced(
         function* (manager: string, efftui: string) {
           const name = `tui (${manager})`
-          const failed = (detail: string) => SmokeFailed.make({ step: name, detail })
+          const failed = (detail: string) => ReleaseError.SmokeFailed.make({ step: name, detail })
           const port = yield* freePort(portCandidate).pipe(Effect.mapError((cause) => failed(cause.message)))
           const listening = `Server listening on port ${port}`
 
@@ -450,9 +442,9 @@ const make = Effect.fnUntraced(function* (root: string) {
               Effect.mapError((cause) => failed(cause.message)),
             )
 
-            const shown = terminal.output.pipe(Effect.map(tail))
+            const shown = terminal.output.pipe(Effect.map(Process.tail))
 
-            const exitedEarly = yield* Effect.raceFirst(
+            const maybeExitedEarly = yield* Effect.raceFirst(
               terminal.printed(listening).pipe(Effect.as(Option.none<number>())),
               terminal.exitCode.pipe(Effect.asSome),
             ).pipe(
@@ -465,12 +457,12 @@ const make = Effect.fnUntraced(function* (root: string) {
               }),
             )
 
-            if (Option.isSome(exitedEarly)) {
+            if (Option.isSome(maybeExitedEarly)) {
               yield* terminal.closed.pipe(Effect.timeoutOption(settleBound))
 
               const printed = yield* shown
 
-              return yield* failed(`exited with ${exitedEarly.value} before it rendered\n${printed}`)
+              return yield* failed(`exited with ${maybeExitedEarly.value} before it rendered\n${printed}`)
             }
 
             yield* terminal.write("q")
@@ -485,9 +477,11 @@ const make = Effect.fnUntraced(function* (root: string) {
               }),
             )
 
-            const collecting = yield* terminal.printed("still collecting at").pipe(Effect.timeoutOption(settleBound))
+            const maybeCollecting = yield* terminal
+              .printed("still collecting at")
+              .pipe(Effect.timeoutOption(settleBound))
 
-            if (exitCode !== 0 || Option.isNone(collecting)) {
+            if (exitCode !== 0 || Option.isNone(maybeCollecting)) {
               const printed = yield* shown
 
               return yield* failed(`exited with ${exitCode} after q\n${printed}`)
@@ -496,15 +490,16 @@ const make = Effect.fnUntraced(function* (root: string) {
 
           yield* Effect.scoped(quit)
 
-          yield* step(
-            `session stop (${manager})`,
-            stopSession(efftui),
-            (result) => exitsZero(result) && Option.isSome(decodeStopped(result.stdout)),
-          )
+          yield* step(`session stop (${manager})`, {
+            command: stopSession(efftui),
+            check: (result) => exitsZero(result) && Option.isSome(decodeStopped(result.stdout)),
+          })
         },
         (effect, manager, efftui) =>
           effect.pipe(
-            Effect.onError(() => output(stopSession(efftui)).pipe(Effect.timeoutOption(processBound), Effect.ignore)),
+            Effect.onError(() =>
+              Process.output(stopSession(efftui)).pipe(Effect.timeoutOption(processBound), Effect.ignore),
+            ),
             Effect.withSpan(`Release.smoke tui (${manager})`),
           ),
       )
@@ -514,21 +509,24 @@ const make = Effect.fnUntraced(function* (root: string) {
         Effect.fnUntraced(function* (installation) {
           const { manager, install } = installation
 
-          yield* step(`install (${manager})`, install(installation.root), exitsZero)
+          yield* step(`install (${manager})`, { command: install(installation.root), check: exitsZero })
 
           const platforms = yield* installedPlatforms(installation.root).pipe(
-            Effect.mapError((cause) => SmokeFailed.make({ step: `platform (${manager})`, detail: cause.message })),
+            Effect.mapError((cause) =>
+              ReleaseError.SmokeFailed.make({ step: `platform (${manager})`, detail: cause.message }),
+            ),
           )
 
           if (platforms.length !== 1 || platforms[0] !== host.id) {
-            return yield* SmokeFailed.make({
+            return yield* ReleaseError.SmokeFailed.make({
               step: `platform (${manager})`,
               detail: `installed ${Array.match(platforms, {
                 onEmpty: () => "no platform package",
                 onNonEmpty: (installed) =>
-                  Array.join(
-                    Array.map(installed, (id) => `${pkg.name}-${id}`),
-                    ", ",
+                  Function.pipe(
+                    installed,
+                    Array.map((id) => `${pkg.name}-${id}`),
+                    Array.join(", "),
                   ),
               })}, expected only ${platformPackageName(host)}`,
             })
@@ -544,17 +542,16 @@ const make = Effect.fnUntraced(function* (root: string) {
               forceKillAfter: "5 seconds",
             })
 
-          yield* step(
-            `--version (${manager})`,
-            installed(["--version"]),
-            (result) => exitsZero(result) && result.stdout === `efftui v${release.version}\n`,
-          )
+          yield* step(`--version (${manager})`, {
+            command: installed(["--version"]),
+            check: (result) => exitsZero(result) && result.stdout === `efftui v${release.version}\n`,
+          })
 
-          yield* step(
-            `doctor (${manager})`,
-            installed(["doctor"]),
-            (result) => exitsZero(result) && Array.contains(String.split(result.stdout, "\n"), "renderer: loaded"),
-          )
+          yield* step(`doctor (${manager})`, {
+            command: installed(["doctor"]),
+            check: (result) =>
+              exitsZero(result) && Function.pipe(result.stdout, String.split("\n"), Array.contains("renderer: loaded")),
+          })
 
           yield* tui(manager, efftui)
         }),
@@ -569,8 +566,8 @@ const make = Effect.fnUntraced(function* (root: string) {
     readonly tag: Option.Option<string>
     readonly dryRun: boolean
   }) {
-    const pkg = yield* readRootPackage(layout.packageJson)
-    const release = yield* releaseOf({ pkg, tag: input.tag })
+    const pkg = yield* Model.readRootPackage(layout.packageJson)
+    const release = yield* Model.releaseOf({ pkg, tag: input.tag })
 
     const packages = [
       ...Array.map(targets, (target) => ({
@@ -580,13 +577,7 @@ const make = Effect.fnUntraced(function* (root: string) {
       { name: pkg.name, tarball: layout.launcherTarball(release.version) },
     ]
 
-    const missing = yield* Effect.filter(packages, (candidate) =>
-      Effect.map(fs.exists(candidate.tarball), (found) => !found),
-    )
-
-    if (Array.isReadonlyArrayNonEmpty(missing)) {
-      return yield* StagedFileMissing.make({ names: Array.map(missing, (candidate) => candidate.name) })
-    }
+    yield* expectStaged(Array.map(packages, (candidate) => ({ name: candidate.name, file: candidate.tarball })))
 
     yield* Effect.forEach(
       packages,
@@ -594,16 +585,16 @@ const make = Effect.fnUntraced(function* (root: string) {
         const file = path.basename(candidate.tarball)
         const expected = `${candidate.name}@${release.version}`
 
-        const embedded = yield* packedManifest(candidate.tarball)
+        const embedded = yield* Npm.packedManifest(candidate.tarball)
 
-        const actual = yield* decodeEmbeddedManifest(embedded).pipe(
+        yield* decodeEmbeddedManifest(embedded).pipe(
           Effect.map((manifest) => `${manifest.name}@${manifest.version}`),
           Effect.orElseSucceed(() => "an unreadable package.json"),
+          Effect.filterOrFail(
+            (actual) => actual === expected,
+            (actual) => ReleaseError.TarballMismatch.make({ file, expected, actual }),
+          ),
         )
-
-        if (actual !== expected) {
-          return yield* TarballMismatch.make({ file, expected, actual })
-        }
       }),
       { concurrency: 1, discard: true },
     )
@@ -611,16 +602,16 @@ const make = Effect.fnUntraced(function* (root: string) {
     return yield* Effect.forEach(
       packages,
       Effect.fnUntraced(function* (candidate) {
-        const alreadyPublished = yield* isPublished(candidate.name, release.version)
+        const alreadyPublished = yield* Npm.isPublished(candidate.name, release.version)
 
         if (alreadyPublished && !input.dryRun) {
           return PublishOutcome.AlreadyPublished({ name: candidate.name })
         }
 
-        const published = yield* publishTarball({
+        const published = yield* Npm.publishTarball({
           tarball: candidate.tarball,
           cwd: layout.artifacts,
-          distTag: distTag(release.channel),
+          distTag: Model.distTag(release.channel),
           dryRun: input.dryRun,
         })
 
@@ -637,19 +628,17 @@ const make = Effect.fnUntraced(function* (root: string) {
   }, Effect.provideContext(services))
 
   const githubRelease = Effect.fn("Release.github")(function* (input: { readonly tag: string }) {
-    const pkg = yield* readRootPackage(layout.packageJson)
-    const release = yield* releaseOf({ pkg, tag: Option.some(input.tag) })
+    const pkg = yield* Model.readRootPackage(layout.packageJson)
+    const release = yield* Model.releaseOf({ pkg, tag: Option.some(input.tag) })
+
+    const staged = Array.map(targets, (target) => ({ name: archiveName(target), path: layout.archive(target) }))
 
     const archives = Array.sort(
-      Array.map(targets, (target) => ({ name: archiveName(target), path: layout.archive(target) })),
+      staged,
       Order.mapInput(Order.String, (archive: { readonly name: string }) => archive.name),
     )
 
-    const missing = yield* Effect.filter(archives, (archive) => Effect.map(fs.exists(archive.path), (found) => !found))
-
-    if (Array.isReadonlyArrayNonEmpty(missing)) {
-      return yield* StagedFileMissing.make({ names: Array.map(missing, (archive) => archive.name) })
-    }
+    yield* expectStaged(Array.map(archives, (archive) => ({ name: archive.name, file: archive.path })))
 
     const hashed = yield* Effect.forEach(
       archives,
@@ -661,9 +650,10 @@ const make = Effect.fnUntraced(function* (root: string) {
       { concurrency: 1 },
     )
 
-    const checksums = Array.join(
-      Array.map(hashed, (archive) => `${archive.sha256}  ${archive.name}\n`),
-      "",
+    const checksums = Function.pipe(
+      hashed,
+      Array.map((archive) => `${archive.sha256}  ${archive.name}\n`),
+      Array.join(""),
     )
 
     yield* fs.writeFileString(layout.checksums, checksums)
@@ -672,7 +662,7 @@ const make = Effect.fnUntraced(function* (root: string) {
     const assets = [...hashed, { name: "SHA256SUMS", path: layout.checksums, sha256: checksumsDigest }]
 
     const published = yield* github.ensureRelease({
-      tag: releaseTag(release.version),
+      tag: Model.releaseTag(release.version),
       prerelease: release.channel === "prerelease",
     })
 
@@ -697,16 +687,16 @@ export class Release extends Context.Service<
      * release commit only tags HEAD if the tag is missing, then pushes.
      */
     readonly version: (input: {
-      readonly version: Version
+      readonly version: Model.Version
       readonly push: boolean
     }) => Effect.Effect<
       void,
-      | InvalidPackageJson
-      | DirtyWorktree
-      | NotOnMain
-      | TagExists
-      | VersionUnchanged
-      | TagNotCreated
+      | ReleaseError.InvalidPackageJson
+      | ReleaseError.DirtyWorktree
+      | ReleaseError.NotOnMain
+      | ReleaseError.TagExists
+      | ReleaseError.VersionUnchanged
+      | ReleaseError.TagNotCreated
       | GitCommandFailed
       | PlatformError.PlatformError
     >
@@ -718,15 +708,15 @@ export class Release extends Context.Service<
     readonly build: (input: {
       readonly tag: Option.Option<string>
     }) => Effect.Effect<
-      StagedTarget,
-      | TagMismatch
-      | InvalidTag
-      | InvalidPackageJson
-      | UnsupportedHost
-      | CommandFailed
-      | NoticeInventoryMismatch
-      | LauncherNotSelfContained
-      | StagedContentMismatch
+      Stage.StagedTarget,
+      | ReleaseError.TagMismatch
+      | ReleaseError.InvalidTag
+      | ReleaseError.InvalidPackageJson
+      | ReleaseError.UnsupportedHost
+      | ReleaseError.CommandFailed
+      | ReleaseError.NoticeInventoryMismatch
+      | ReleaseError.LauncherNotSelfContained
+      | ReleaseError.StagedContentMismatch
       | PlatformError.PlatformError
     >
     /**
@@ -739,7 +729,12 @@ export class Release extends Context.Service<
       readonly tag: Option.Option<string>
     }) => Effect.Effect<
       void,
-      TagMismatch | InvalidTag | InvalidPackageJson | CheckFailed | CommandFailed | PlatformError.PlatformError
+      | ReleaseError.TagMismatch
+      | ReleaseError.InvalidTag
+      | ReleaseError.InvalidPackageJson
+      | ReleaseError.CheckFailed
+      | ReleaseError.CommandFailed
+      | PlatformError.PlatformError
     >
     /**
      * Installs efftui the way users do, from a local registry holding this machine's staged platform and launcher
@@ -753,13 +748,13 @@ export class Release extends Context.Service<
       readonly tag: Option.Option<string>
     }) => Effect.Effect<
       void,
-      | TagMismatch
-      | InvalidTag
-      | InvalidPackageJson
-      | UnsupportedHost
-      | StagedFileMissing
-      | SmokeFailed
-      | CommandFailed
+      | ReleaseError.TagMismatch
+      | ReleaseError.InvalidTag
+      | ReleaseError.InvalidPackageJson
+      | ReleaseError.UnsupportedHost
+      | ReleaseError.StagedFileMissing
+      | ReleaseError.SmokeFailed
+      | ReleaseError.CommandFailed
       | PlatformError.PlatformError
     >
     /**
@@ -774,13 +769,13 @@ export class Release extends Context.Service<
       readonly dryRun: boolean
     }) => Effect.Effect<
       ReadonlyArray<PublishOutcome>,
-      | TagMismatch
-      | InvalidTag
-      | InvalidPackageJson
-      | StagedFileMissing
-      | TarballMismatch
-      | RegistryUnavailable
-      | CommandFailed
+      | ReleaseError.TagMismatch
+      | ReleaseError.InvalidTag
+      | ReleaseError.InvalidPackageJson
+      | ReleaseError.StagedFileMissing
+      | ReleaseError.TarballMismatch
+      | ReleaseError.RegistryUnavailable
+      | ReleaseError.CommandFailed
       | Config.ConfigError
       | PlatformError.PlatformError
     >
@@ -792,10 +787,10 @@ export class Release extends Context.Service<
       readonly tag: string
     }) => Effect.Effect<
       PublishedRelease,
-      | TagMismatch
-      | InvalidTag
-      | InvalidPackageJson
-      | StagedFileMissing
+      | ReleaseError.TagMismatch
+      | ReleaseError.InvalidTag
+      | ReleaseError.InvalidPackageJson
+      | ReleaseError.StagedFileMissing
       | RequestFailed
       | AssetConflict
       | Config.ConfigError

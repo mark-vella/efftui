@@ -16,6 +16,10 @@ import { copyleftPattern } from "./copyleft.ts"
 import { inventory } from "./inventory.ts"
 import { CopyleftScanJson, ThirdPartyJson } from "./schema.ts"
 
+const encodeThirdParty = Schema.encodeEffect(ThirdPartyJson)
+
+const encodeCopyleftScan = Schema.encodeEffect(CopyleftScanJson)
+
 const command = Command.make(
   "bun-third-party",
   {
@@ -23,14 +27,14 @@ const command = Command.make(
       Argument.withDescription("A directory for fetched sources and downloads, reused across runs"),
     ),
   },
-  Effect.fn(function* ({ cache }) {
+  Effect.fn(function* (input) {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const licenses = path.resolve("licenses", "bun")
-    const result = yield* inventory(path.resolve(cache), licenses)
-    const index = yield* Schema.encodeEffect(ThirdPartyJson)({ bun: result.bun, components: result.components })
+    const result = yield* inventory(path.resolve(input.cache), licenses)
+    const index = yield* encodeThirdParty({ bun: result.bun, components: result.components })
 
-    const scan = yield* Schema.encodeEffect(CopyleftScanJson)({
+    const scan = yield* encodeCopyleftScan({
       bun: result.bun,
       pattern: copyleftPattern,
       identifiers: result.identifiers,
@@ -52,7 +56,6 @@ const command = Command.make(
     yield* fs.writeFileString(path.join(licenses, "copyleft-scan.json"), `${scan}\n`)
 
     const bytes = Array.reduce(result.files, 0, (total, file) => total + file.bytes.length)
-
     const hits = Array.reduce(result.scan, 0, (total, scanned) => total + scanned.hits.length)
 
     yield* Console.log(

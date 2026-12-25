@@ -1,7 +1,8 @@
-import { describe, expect } from "bun:test"
+import { expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Record from "effect/Record"
@@ -19,8 +20,7 @@ import { releaseServices } from "@efftui/release/testing/release-services.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
 import { adaptations, inventory } from "./inventory.ts"
-import { notices, Text } from "./notices.ts"
-import type { Adaptation, Component, Package } from "./notices.ts"
+import * as Notices from "./notices.ts"
 
 const it = testEffect(releaseServices)
 
@@ -58,44 +58,44 @@ const metafile = {
   outputs: {},
 }
 
-const inner: Component = {
+const inner: Notices.Component = {
   name: "inner",
   version: Option.some("2.0.0"),
   license: "ISC",
   copyright: ["Copyright (c) 2019 Inner Authors"],
   source: "https://example.com/inner",
-  texts: [Text.Committed({ file: "inner/LICENSE" })],
+  texts: [Notices.Text.Committed({ file: "inner/LICENSE" })],
   assets: [],
   inlines: ["inner"],
 }
 
-const alpha: Package = {
+const alpha: Notices.Package = {
   name: "alpha",
   version: "1.0.0",
   license: "MIT",
   copyright: ["Copyright (c) 2020 Alpha Authors"],
   source: "https://example.com/alpha",
-  texts: [Text.Installed({ file: "LICENSE" })],
+  texts: [Notices.Text.Installed({ file: "LICENSE" })],
   targets: Option.none(),
   assets: [],
   accounts: ["notice.js"],
   components: [inner],
 }
 
-const beta: Package = {
+const beta: Notices.Package = {
   name: "@scope/beta",
   version: "3.1.0",
   license: "Apache-2.0",
   copyright: ["Copyright 2021 Beta Authors"],
   source: "https://example.com/beta",
-  texts: [Text.Installed({ file: "LICENSE" })],
+  texts: [Notices.Text.Installed({ file: "LICENSE" })],
   targets: Option.none(),
   assets: ["data.wasm"],
   accounts: [],
   components: [],
 }
 
-const darwinOnly: Package = {
+const darwinOnly: Notices.Package = {
   ...beta,
   name: "gamma",
   version: "5.0.0",
@@ -105,7 +105,7 @@ const darwinOnly: Package = {
 
 const fixtureInventory = [alpha, beta, darwinOnly]
 
-const upstream: Adaptation = {
+const upstream: Notices.Adaptation = {
   name: "upstream",
   version: "1.2.0",
   license: "MIT",
@@ -122,10 +122,14 @@ const nativeEmbedding: Record.ReadonlyRecord<Target["id"], string> = {
 }
 
 const noticesIn = Effect.fnUntraced(function* (
-  packages: ReadonlyArray<Package>,
-  adapted: ReadonlyArray<Adaptation> = [upstream],
-  extraInputs: Record.ReadonlyRecord<string, object> = {},
+  packages: ReadonlyArray<Notices.Package>,
+  input: {
+    readonly adapted?: ReadonlyArray<Notices.Adaptation> | undefined
+    readonly extraInputs?: Record.ReadonlyRecord<string, object> | undefined
+  } = {},
 ) {
+  const { adapted = [upstream], extraInputs = {} } = input
+
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: "efftui-notices-" })
@@ -143,7 +147,7 @@ const noticesIn = Effect.fnUntraced(function* (
 
   yield* fs.writeFileString(path.join(root, "metafile.json"), metafileText)
 
-  return yield* notices({
+  return yield* Notices.notices({
     root,
     metafile: path.join(root, "metafile.json"),
     target: linuxX64,
@@ -153,247 +157,266 @@ const noticesIn = Effect.fnUntraced(function* (
   })
 })
 
-describe("third-party notices", () => {
-  it.live("lists each shipped package and its nested components with their license texts, and nothing else", () =>
-    Effect.gen(function* () {
-      const text = yield* noticesIn(fixtureInventory)
+const renderedNotices = Function.pipe(
+  `
+|THIRD-PARTY NOTICES for efftui (linux-x64)
+|
+|The efftui binary for linux-x64 embeds the third-party software listed below. Each entry gives
+|its version, license, source and copyright notices, followed by the full license text it is
+|distributed under.
+|
+|================================================================================
+|@scope/beta 3.1.0
+|License: Apache-2.0
+|Source: https://example.com/beta
+|Copyright 2021 Beta Authors
+|Files: @scope/beta/data.wasm
+|
+|beta license
+|
+|================================================================================
+|alpha 1.0.0
+|License: MIT
+|Source: https://example.com/alpha
+|Copyright (c) 2020 Alpha Authors
+|
+|alpha license
+|
+|================================================================================
+|inner 2.0.0
+|License: ISC
+|Source: https://example.com/inner
+|Copyright (c) 2019 Inner Authors
+|Embedded in: alpha
+|
+|inner license
+|
+|================================================================================
+|upstream 1.2.0
+|License: MIT
+|Source: https://example.com/upstream
+|Copyright (c) 2022 Upstream Authors
+|Adapted in efftui: src/adapted.ts
+|
+|upstream license
+`,
+  String.stripMargin,
+  String.trimStart,
+)
 
-      expect(text).toBe(`THIRD-PARTY NOTICES for efftui (linux-x64)
+it.live("lists each shipped package and its nested components with their license texts, and nothing else", () =>
+  Effect.gen(function* () {
+    const text = yield* noticesIn(fixtureInventory)
 
-The efftui binary for linux-x64 embeds the third-party software listed below. Each entry gives
-its version, license, source and copyright notices, followed by the full license text it is
-distributed under.
+    expect(text).toBe(renderedNotices)
+  }),
+)
 
-================================================================================
-@scope/beta 3.1.0
-License: Apache-2.0
-Source: https://example.com/beta
-Copyright 2021 Beta Authors
-Files: @scope/beta/data.wasm
+it.live("names every disagreement between the shipped graph and the inventory", () =>
+  Effect.gen(function* () {
+    const cases: ReadonlyArray<{
+      readonly packages: ReadonlyArray<Notices.Package>
+      readonly adapted?: ReadonlyArray<Notices.Adaptation> | undefined
+      readonly problems: ReadonlyArray<NoticeProblem>
+    }> = [
+      {
+        packages: [alpha, darwinOnly],
+        problems: [NoticeProblem.cases.Unlisted.make({ name: "@scope/beta", version: "3.1.0" })],
+      },
+      {
+        packages: [alpha, { ...beta, version: "3.0.0" }],
+        problems: [
+          NoticeProblem.cases.VersionMismatch.make({ name: "@scope/beta", installed: "3.1.0", recorded: "3.0.0" }),
+        ],
+      },
+      {
+        packages: [...fixtureInventory, { ...darwinOnly, targets: Option.none() }],
+        problems: [NoticeProblem.cases.NotShipped.make({ name: "gamma" })],
+      },
+      {
+        packages: [alpha, { ...beta, assets: [] }],
+        problems: [NoticeProblem.cases.UnclaimedAsset.make({ name: "@scope/beta", file: "data.wasm" })],
+      },
+      {
+        packages: [alpha, { ...beta, assets: ["data.wasm", "gone.wasm"] }],
+        problems: [NoticeProblem.cases.ClaimNotShipped.make({ name: "@scope/beta", file: "gone.wasm" })],
+      },
+      {
+        packages: [{ ...alpha, components: [] }, beta],
+        problems: [
+          NoticeProblem.cases.UnrecordedInline.make({ name: "alpha", file: "index.js", inlined: "inner@2.0.0" }),
+        ],
+      },
+      {
+        packages: [{ ...alpha, components: [{ ...inner, version: Option.some("1.9.0") }] }, beta],
+        problems: [
+          NoticeProblem.cases.UnrecordedInline.make({ name: "alpha", file: "index.js", inlined: "inner@2.0.0" }),
+        ],
+      },
+      {
+        packages: [{ ...alpha, accounts: [] }, beta],
+        problems: [NoticeProblem.cases.UnaccountedNotice.make({ name: "alpha", file: "notice.js" })],
+      },
+      {
+        packages: [
+          { ...alpha, components: [{ ...inner, texts: [Notices.Text.Committed({ file: "inner/COPYING" })] }] },
+          beta,
+        ],
+        problems: [NoticeProblem.cases.MissingText.make({ name: "alpha", file: "inner/COPYING" })],
+      },
+      {
+        packages: fixtureInventory,
+        adapted: [{ ...upstream, files: ["src/renamed.ts"] }],
+        problems: [
+          NoticeProblem.cases.ClaimNotShipped.make({ name: "upstream", file: "src/renamed.ts" }),
+          NoticeProblem.cases.UnclaimedOwnNotice.make({ file: "src/adapted.ts" }),
+        ],
+      },
+      {
+        packages: fixtureInventory,
+        adapted: [{ ...upstream, texts: ["upstream/COPYING"] }],
+        problems: [NoticeProblem.cases.MissingText.make({ name: "upstream", file: "upstream/COPYING" })],
+      },
+    ]
 
-beta license
+    for (const { packages, adapted, problems } of cases) {
+      const error = yield* Effect.flip(noticesIn(packages, { adapted }))
 
-================================================================================
-alpha 1.0.0
-License: MIT
-Source: https://example.com/alpha
-Copyright (c) 2020 Alpha Authors
+      expect(error).toEqual(NoticeInventoryMismatch.make({ target: "linux-x64", problems }))
+    }
+  }),
+)
 
-alpha license
+const everyProblem = Function.pipe(
+  `
+|Third-party notices for linux-x64 are incomplete:
+|- @scope/beta@3.1.0 ships but has no inventory entry for this target
+|- alpha/notice.js carries a copyright or license notice the inventory does not account for
+|- efftui's own src/adapted.ts carries a copyright or license notice that no adaptation in the inventory claims
+|Update src/release/notices/inventory.ts and its texts; docs/third-party-notices.md explains each entry.
+`,
+  String.stripMargin,
+  String.trim,
+)
 
-================================================================================
-inner 2.0.0
-License: ISC
-Source: https://example.com/inner
-Copyright (c) 2019 Inner Authors
-Embedded in: alpha
+it.live("reports every problem at once, and says how to fix them", () =>
+  Effect.gen(function* () {
+    const error = yield* Effect.flip(noticesIn([{ ...alpha, accounts: [] }], { adapted: [] }))
 
-inner license
+    expect(error.message).toBe(everyProblem)
+  }),
+)
 
-================================================================================
-upstream 1.2.0
-License: MIT
-Source: https://example.com/upstream
-Copyright (c) 2022 Upstream Authors
-Adapted in efftui: src/adapted.ts
-
-upstream license
-`)
-    }),
-  )
-
-  it.live("names every disagreement between the shipped graph and the inventory", () =>
-    Effect.gen(function* () {
-      const cases: ReadonlyArray<{
-        readonly packages: ReadonlyArray<Package>
-        readonly adapted?: ReadonlyArray<Adaptation>
-        readonly problems: ReadonlyArray<NoticeProblem>
-      }> = [
-        {
-          packages: [alpha, darwinOnly],
-          problems: [NoticeProblem.cases.Unlisted.make({ name: "@scope/beta", version: "3.1.0" })],
-        },
-        {
-          packages: [alpha, { ...beta, version: "3.0.0" }],
-          problems: [
-            NoticeProblem.cases.VersionMismatch.make({ name: "@scope/beta", installed: "3.1.0", recorded: "3.0.0" }),
-          ],
-        },
-        {
-          packages: [...fixtureInventory, { ...darwinOnly, targets: Option.none() }],
-          problems: [NoticeProblem.cases.NotShipped.make({ name: "gamma" })],
-        },
-        {
-          packages: [alpha, { ...beta, assets: [] }],
-          problems: [NoticeProblem.cases.UnclaimedAsset.make({ name: "@scope/beta", file: "data.wasm" })],
-        },
-        {
-          packages: [alpha, { ...beta, assets: ["data.wasm", "gone.wasm"] }],
-          problems: [NoticeProblem.cases.ClaimNotShipped.make({ name: "@scope/beta", file: "gone.wasm" })],
-        },
-        {
-          packages: [{ ...alpha, components: [] }, beta],
-          problems: [
-            NoticeProblem.cases.UnrecordedInline.make({ name: "alpha", file: "index.js", inlined: "inner@2.0.0" }),
-          ],
-        },
-        {
-          packages: [{ ...alpha, components: [{ ...inner, version: Option.some("1.9.0") }] }, beta],
-          problems: [
-            NoticeProblem.cases.UnrecordedInline.make({ name: "alpha", file: "index.js", inlined: "inner@2.0.0" }),
-          ],
-        },
-        {
-          packages: [{ ...alpha, accounts: [] }, beta],
-          problems: [NoticeProblem.cases.UnaccountedNotice.make({ name: "alpha", file: "notice.js" })],
-        },
-        {
-          packages: [
-            { ...alpha, components: [{ ...inner, texts: [Text.Committed({ file: "inner/COPYING" })] }] },
-            beta,
-          ],
-          problems: [NoticeProblem.cases.MissingText.make({ name: "alpha", file: "inner/COPYING" })],
-        },
-        {
-          packages: fixtureInventory,
-          adapted: [{ ...upstream, files: ["src/renamed.ts"] }],
-          problems: [
-            NoticeProblem.cases.ClaimNotShipped.make({ name: "upstream", file: "src/renamed.ts" }),
-            NoticeProblem.cases.UnclaimedOwnNotice.make({ file: "src/adapted.ts" }),
-          ],
-        },
-        {
-          packages: fixtureInventory,
-          adapted: [{ ...upstream, texts: ["upstream/COPYING"] }],
-          problems: [NoticeProblem.cases.MissingText.make({ name: "upstream", file: "upstream/COPYING" })],
-        },
-      ]
-
-      for (const { packages, adapted, problems } of cases) {
-        const error = yield* Effect.flip(noticesIn(packages, adapted))
-
-        expect(error).toEqual(NoticeInventoryMismatch.make({ target: "linux-x64", problems }))
-      }
-    }),
-  )
-
-  it.live("reports every problem at once, and says how to fix them", () =>
-    Effect.gen(function* () {
-      const error = yield* Effect.flip(noticesIn([{ ...alpha, accounts: [] }], []))
-
-      expect(error.message).toBe(`Third-party notices for linux-x64 are incomplete:
-- @scope/beta@3.1.0 ships but has no inventory entry for this target
-- alpha/notice.js carries a copyright or license notice the inventory does not account for
-- efftui's own src/adapted.ts carries a copyright or license notice that no adaptation in the inventory claims
-Update src/release/notices/inventory.ts and its texts; docs/third-party-notices.md explains each entry.`)
-    }),
-  )
-
-  it.live("keeps a shipped package without a package.json a read failure rather than an invalid manifest", () =>
-    Effect.gen(function* () {
-      const outcome = yield* noticesIn(fixtureInventory, [upstream], {
+it.live("keeps a shipped package without a package.json a read failure rather than an invalid manifest", () =>
+  Effect.gen(function* () {
+    const outcome = yield* noticesIn(fixtureInventory, {
+      adapted: [upstream],
+      extraInputs: {
         "node_modules/ghost/index.js": { bytes: 1, imports: [], format: "esm" },
-      }).pipe(
-        Effect.as("rendered"),
-        Effect.catchReason("PlatformError", "NotFound", (reason) =>
-          Effect.succeed({ missing: reason.pathOrDescriptor }),
-        ),
+      },
+    }).pipe(
+      Effect.as("rendered"),
+      Effect.catchReason("PlatformError", "NotFound", (reason) => Effect.succeed({ missing: reason.pathOrDescriptor })),
+    )
+
+    expect(outcome).toEqual({ missing: expect.stringMatching(/^\S*\/node_modules\/ghost\/package\.json$/) })
+  }),
+)
+
+it.live(
+  "the real release graph for this host matches the inventory, and its notices carry the embedded copyrights, their license texts and each native library once",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const layout = yield* layoutOf(path.resolve(import.meta.dirname, "..", "..", ".."))
+      const output = yield* fs.makeTempDirectoryScoped({ prefix: "efftui-notices-" })
+      const target = yield* currentHost
+      const compiledMetafile = path.join(output, "metafile.json")
+
+      yield* run(
+        compileCommand({
+          cwd: layout.root,
+          entry: layout.entry,
+          target,
+          outfile: path.join(output, "efftui"),
+          metafile: compiledMetafile,
+        }),
+        "bun build --compile",
       )
 
-      expect(outcome).toEqual({ missing: expect.stringMatching(/^\S*\/node_modules\/ghost\/package\.json$/) })
+      const text = yield* Notices.notices({
+        root: layout.root,
+        metafile: compiledMetafile,
+        target,
+        inventory,
+        adaptations,
+        texts: layout.noticeTexts,
+      })
+
+      const lines = Array.map(String.split(text, "\n"), String.trim)
+
+      for (const line of [
+        "Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors",
+        "Copyright (c) Facebook, Inc. and its affiliates.",
+        "Copyright 2025 David Reid",
+        "Copyright (c) 2023 Effectful Technologies Inc",
+        "Copyright (c) Meta Platforms, Inc. and affiliates.",
+        "Copyright (c) 2014 Max Brunsfeld",
+        "Copyright (c) 2009-2015, Kevin Decker <kpdecker@gmail.com>",
+        "Copyright (c) 2015-2021 Ole Michelsen",
+        "Copyright (c) 2017-2019 Tomas Della Vedova",
+        "Copyright © 2005-2020 Rich Felker, et al.",
+        "Copyright © 1991-2019 Unicode, Inc. All rights reserved.",
+        "Copyright (c) 2025 opencode",
+      ]) {
+        expect(Array.filter(lines, (candidate) => candidate === line).length).toBeGreaterThanOrEqual(2)
+      }
+
+      for (const line of [
+        "The MIT License (Expat)",
+        "ALTERNATIVE 2 - MIT No Attribution",
+        "---- LLVM Exceptions to the Apache 2.0 License ----",
+        "GNU GENERAL PUBLIC LICENSE",
+        "GNU LESSER GENERAL PUBLIC LICENSE",
+        "(C) 1995-2026 Jean-loup Gailly and Mark Adler",
+        "UNICODE LICENSE V3",
+        "COPYRIGHT AND PERMISSION NOTICE (ICU 58 and later)",
+        "musl as a whole is licensed under the following standard MIT license:",
+        "Adapted in efftui: src/keymap/keybind.ts",
+        "Mozilla Public License Version 2.0",
+        "Files: @opentui/core/assets/markdown/highlights.scm",
+        ";From MDeiml/tree-sitter-markdown & Helix",
+        nativeEmbedding[target.id],
+      ]) {
+        expect(lines).toContain(line)
+      }
+
+      expect(Array.filter(lines, String.startsWith("Ghostty (ghostty-vt) and uucode "))).toHaveLength(1)
+
+      const opentui = Function.pipe(
+        inventory,
+        Array.findFirst((entry) => entry.name === "@opentui/core"),
+        Option.getOrThrow,
+      ).version
+
+      const helix = Function.pipe(
+        String.split(text, "=".repeat(80)),
+        Array.filter((entry) => entry.startsWith("\nHelix markdown highlights query ")),
+        Array.map((entry) => Array.map(String.split(entry, "\n"), String.trim)),
+      )
+
+      expect(helix).toHaveLength(1)
+
+      for (const line of [
+        `package/assets/markdown/highlights.scm in the @opentui/core ${opentui} npm package`,
+        `(https://registry.npmjs.org/@opentui/core/-/core-${opentui}.tgz) and`,
+        `(https://github.com/anomalyco/opentui/tree/v${opentui}).`,
+        "(info_string) @label",
+        "(setext_h1_underline) @markup.heading.1)",
+      ]) {
+        expect(helix[0]).toContain(line)
+      }
     }),
-  )
-
-  it.live(
-    "the real release graph for this host matches the inventory, and its notices carry the embedded copyrights, their license texts and each native library once",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
-        const layout = yield* layoutOf(path.resolve(import.meta.dirname, "..", "..", ".."))
-        const output = yield* fs.makeTempDirectoryScoped({ prefix: "efftui-notices-" })
-        const target = yield* currentHost
-        const compiledMetafile = path.join(output, "metafile.json")
-
-        yield* run(
-          compileCommand({
-            cwd: layout.root,
-            entry: layout.entry,
-            target,
-            outfile: path.join(output, "efftui"),
-            metafile: compiledMetafile,
-          }),
-          "bun build --compile",
-        )
-
-        const text = yield* notices({
-          root: layout.root,
-          metafile: compiledMetafile,
-          target,
-          inventory,
-          adaptations,
-          texts: layout.noticeTexts,
-        })
-
-        const lines = Array.map(text.split("\n"), String.trim)
-
-        for (const line of [
-          "Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors",
-          "Copyright (c) Facebook, Inc. and its affiliates.",
-          "Copyright 2025 David Reid",
-          "Copyright (c) 2023 Effectful Technologies Inc",
-          "Copyright (c) Meta Platforms, Inc. and affiliates.",
-          "Copyright (c) 2014 Max Brunsfeld",
-          "Copyright (c) 2009-2015, Kevin Decker <kpdecker@gmail.com>",
-          "Copyright (c) 2015-2021 Ole Michelsen",
-          "Copyright (c) 2017-2019 Tomas Della Vedova",
-          "Copyright © 2005-2020 Rich Felker, et al.",
-          "Copyright © 1991-2019 Unicode, Inc. All rights reserved.",
-          "Copyright (c) 2025 opencode",
-        ]) {
-          expect(Array.filter(lines, (candidate) => candidate === line).length).toBeGreaterThanOrEqual(2)
-        }
-
-        for (const line of [
-          "The MIT License (Expat)",
-          "ALTERNATIVE 2 - MIT No Attribution",
-          "---- LLVM Exceptions to the Apache 2.0 License ----",
-          "GNU GENERAL PUBLIC LICENSE",
-          "GNU LESSER GENERAL PUBLIC LICENSE",
-          "(C) 1995-2026 Jean-loup Gailly and Mark Adler",
-          "UNICODE LICENSE V3",
-          "COPYRIGHT AND PERMISSION NOTICE (ICU 58 and later)",
-          "musl as a whole is licensed under the following standard MIT license:",
-          "Adapted in efftui: src/keymap/keybind.ts",
-          "Mozilla Public License Version 2.0",
-          "Files: @opentui/core/assets/markdown/highlights.scm",
-          ";From MDeiml/tree-sitter-markdown & Helix",
-          nativeEmbedding[target.id],
-        ]) {
-          expect(lines).toContain(line)
-        }
-
-        expect(Array.filter(lines, String.startsWith("Ghostty (ghostty-vt) and uucode "))).toHaveLength(1)
-
-        const opentui = Option.getOrThrow(Array.findFirst(inventory, (entry) => entry.name === "@opentui/core")).version
-
-        const helix = Array.map(
-          Array.filter(text.split("=".repeat(80)), (entry) => entry.startsWith("\nHelix markdown highlights query ")),
-          (entry) => Array.map(entry.split("\n"), String.trim),
-        )
-
-        expect(helix).toHaveLength(1)
-
-        for (const line of [
-          `package/assets/markdown/highlights.scm in the @opentui/core ${opentui} npm package`,
-          `(https://registry.npmjs.org/@opentui/core/-/core-${opentui}.tgz) and`,
-          `(https://github.com/anomalyco/opentui/tree/v${opentui}).`,
-          "(info_string) @label",
-          "(setext_h1_underline) @markup.heading.1)",
-        ]) {
-          expect(helix[0]).toContain(line)
-        }
-      }),
-    120_000,
-  )
-})
+  120_000,
+)

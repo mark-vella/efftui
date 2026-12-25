@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 
 export type LicenceToken = { readonly id: string; readonly exception: boolean }
@@ -13,7 +14,11 @@ const lex = (text: string) => {
   return {
     lexemes: Array.map(matches, (match) => match[1] ?? ""),
     rest: text.slice(
-      Option.match(Array.last(matches), { onNone: () => 0, onSome: (last) => last.index + last[0].length }),
+      Function.pipe(
+        matches,
+        Array.last,
+        Option.match({ onNone: () => 0, onSome: (last) => last.index + last[0].length }),
+      ),
     ),
   }
 }
@@ -81,8 +86,9 @@ export const licencesOf = (statement: string): ReadonlyArray<string> =>
   Option.match(licenceIds(statement), {
     onNone: () => [],
     onSome: (tokens) =>
-      Array.map(
-        Array.filter(tokens, (token) => !token.exception),
-        (token) => token.id,
+      Function.pipe(
+        tokens,
+        Array.filter((token) => !token.exception),
+        Array.map((token) => token.id),
       ),
   })

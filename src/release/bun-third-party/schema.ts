@@ -6,17 +6,19 @@ import { targets } from "@efftui/release/targets.ts"
 
 export const Commit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/))
 
-export const TargetId = Schema.Literals(Array.map(targets, (target) => target.id))
-
 export type TargetId = typeof TargetId.Type
 
-export const ComponentKind = Schema.Literals(["dependency", "port", "crate", "npm", "icu", "bun", "webkit", "rust"])
+export const TargetId = Schema.Literals(Array.map(targets, (target) => target.id))
 
 export type ComponentKind = typeof ComponentKind.Type
 
-export const LicenseFile = Schema.Struct({ path: Schema.String, sha256: Sha256 })
+export const ComponentKind = Schema.Literals(["dependency", "port", "crate", "npm", "icu", "bun", "webkit", "rust"])
 
 export type LicenseFile = typeof LicenseFile.Type
+
+export const LicenseFile = Schema.Struct({ path: Schema.String, sha256: Sha256 })
+
+export type Component = typeof Component.Type
 
 export const Component = Schema.Struct({
   name: Schema.String,
@@ -26,20 +28,20 @@ export const Component = Schema.Struct({
   license: Schema.String,
   targets: Schema.Array(TargetId),
   files: Schema.Array(LicenseFile),
-  note: Schema.optionalKey(Schema.String),
+  note: Schema.String.pipe(Schema.optionalKey),
 })
 
-export type Component = typeof Component.Type
+export type ThirdParty = typeof ThirdParty.Type
 
 export const ThirdParty = Schema.Struct({
   bun: Schema.Struct({ version: Schema.String, commit: Commit }),
   components: Schema.Array(Component),
 })
 
-export type ThirdParty = typeof ThirdParty.Type
-
 /** `licenses/bun/third-party.json`, without its final newline. */
 export const ThirdPartyJson = Schema.fromJsonString(ThirdParty, { space: 2 })
+
+export type CopyleftFamily = typeof CopyleftFamily.Type
 
 export const CopyleftFamily = Schema.Literals([
   "GPL",
@@ -73,7 +75,7 @@ export const CopyleftFamily = Schema.Literals([
   "copyleft-next",
 ])
 
-export type CopyleftFamily = typeof CopyleftFamily.Type
+export type ExclusionReason = typeof ExclusionReason.Type
 
 /**
  * Why a copyleft match needs no component: the file is not compiled for any shipped target, is only a build or test
@@ -88,12 +90,14 @@ export const ExclusionReason = Schema.Literals([
   "mention",
 ])
 
+export type Classification = typeof Classification.Type
+
 export const Classification = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("component"), component: Schema.NonEmptyString }),
   Schema.Struct({ kind: Schema.Literal("excluded"), reason: ExclusionReason, detail: Schema.NonEmptyString }),
 ])
 
-export type Classification = typeof Classification.Type
+export type CopyleftHit = typeof CopyleftHit.Type
 
 /** A file that names a copyleft licence, with the versions of it the file states, when it states any. */
 export const CopyleftHit = Schema.Struct({
@@ -102,7 +106,7 @@ export const CopyleftHit = Schema.Struct({
   versions: Schema.String.pipe(Schema.NonEmptyArray, Schema.optionalKey),
 })
 
-export type CopyleftHit = typeof CopyleftHit.Type
+export type LicenceIdentifier = typeof LicenceIdentifier.Type
 
 /** An SPDX identifier the scan met, as the permissive allowlist, the exception allowlist or a copyleft family has it. */
 export const LicenceIdentifier = Schema.Union([
@@ -110,23 +114,23 @@ export const LicenceIdentifier = Schema.Union([
   Schema.Struct({ id: Schema.String, kind: Schema.Literal("copyleft"), family: CopyleftFamily }),
 ])
 
-export type LicenceIdentifier = typeof LicenceIdentifier.Type
+export type CopyleftTree = typeof CopyleftTree.Type
+
+export const CopyleftTree = Schema.Struct({
+  tree: Schema.String,
+  source: Schema.String,
+  paths: Schema.Array(Schema.String),
+  hits: Schema.Array(Schema.Struct({ ...CopyleftHit.fields, classification: Classification })),
+})
+
+export type CopyleftScan = typeof CopyleftScan.Type
 
 export const CopyleftScan = Schema.Struct({
   bun: Schema.Struct({ version: Schema.String, commit: Commit }),
   pattern: Schema.String,
   identifiers: Schema.Array(LicenceIdentifier),
-  trees: Schema.Array(
-    Schema.Struct({
-      tree: Schema.String,
-      source: Schema.String,
-      paths: Schema.Array(Schema.String),
-      hits: Schema.Array(Schema.Struct({ ...CopyleftHit.fields, classification: Classification })),
-    }),
-  ),
+  trees: Schema.Array(CopyleftTree),
 })
-
-export type CopyleftScan = typeof CopyleftScan.Type
 
 /** `licenses/bun/copyleft-scan.json`, without its final newline. */
 export const CopyleftScanJson = Schema.fromJsonString(CopyleftScan, { space: 2 })
@@ -138,6 +142,8 @@ const Source = Schema.Union([
 ])
 
 /** The part of `licenses/bun/sources.json` the third-party inventory reads: the pins and the shipped copyleft texts. */
+export type BunSources = typeof BunSourcesJson.Type
+
 export const BunSourcesJson = Schema.fromJsonString(
   Schema.Struct({
     bun: Schema.Struct({ version: Schema.String, commit: Commit, repository: Schema.String }),
@@ -153,5 +159,3 @@ export const BunSourcesJson = Schema.fromJsonString(
     texts: Schema.Array(Schema.Struct({ path: Schema.String, sha256: Sha256 })),
   }),
 )
-
-export type BunSources = typeof BunSourcesJson.Type

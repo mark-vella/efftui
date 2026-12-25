@@ -1,6 +1,7 @@
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Formatter from "effect/Formatter"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
 import * as Record from "effect/Record"
@@ -45,7 +46,11 @@ export const licenceExceptions: Record.ReadonlyRecord<string, string> = {
 }
 
 const listed = (allowlist: Record.ReadonlyRecord<string, string>, id: string) =>
-  Array.findFirst(Record.keys(allowlist), (key) => key.toLowerCase() === id.toLowerCase())
+  Function.pipe(
+    allowlist,
+    Record.keys,
+    Array.findFirst((key) => key.toLowerCase() === id.toLowerCase()),
+  )
 
 /** What an identifier is: a copyleft family's, an allowed permissive licence or exception, or none of them. */
 export const classifyLicence = (token: LicenceToken) =>
@@ -70,31 +75,37 @@ const identifierOrder = Order.combine(
 export const licenceCensus = Effect.fnUntraced(function* (
   met: ReadonlyArray<{ readonly where: string; readonly expression: string }>,
 ) {
-  const read = Array.map(met, ({ where, expression }) => ({ where, expression, tokens: licenceIds(expression) }))
+  const read = Array.map(met, (place) => ({ ...place, tokens: licenceIds(place.expression) }))
 
-  const classified = Array.flatMap(read, ({ where, tokens }) =>
-    Array.map(
-      Option.getOrElse(tokens, () => []),
-      (token) => ({ where, token, identifier: classifyLicence(token) }),
+  const classified = Array.flatMap(read, (place) =>
+    Function.pipe(
+      place.tokens,
+      Option.getOrElse(() => []),
+      Array.map((token) => ({ where: place.where, token, identifier: classifyLicence(token) })),
     ),
   )
 
-  const unread = Array.filterMap(read, ({ where, expression, tokens }) =>
-    Option.isNone(tokens) ? Result.succeed(`${where} ${Formatter.formatJson(expression)}`) : Result.failVoid,
+  const unread = Array.filterMap(read, (place) =>
+    Option.isNone(place.tokens)
+      ? Result.succeed(`${place.where} ${Formatter.formatJson(place.expression)}`)
+      : Result.failVoid,
   )
 
   const unknown = [
     ...unread,
-    ...Array.filterMap(classified, ({ where, token, identifier }) =>
-      Option.isNone(identifier) ? Result.succeed(`${where} ${token.id}`) : Result.failVoid,
+    ...Array.filterMap(classified, (named) =>
+      Option.isNone(named.identifier) ? Result.succeed(`${named.where} ${named.token.id}`) : Result.failVoid,
     ),
   ]
 
+  const known = Function.pipe(
+    classified,
+    Array.map((named) => named.identifier),
+    Array.getSomes,
+  )
+
   const identifiers = Array.dedupeWith(
-    Array.sort(
-      Array.flatMap(classified, ({ identifier }) => Option.toArray(identifier)),
-      identifierOrder,
-    ),
+    Array.sort(known, identifierOrder),
     (a: LicenceIdentifier, b: LicenceIdentifier) => a.id === b.id && a.kind === b.kind,
   )
 

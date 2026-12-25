@@ -1,10 +1,11 @@
-import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Record from "effect/Record"
 import * as Schema from "effect/Schema"
+import * as String from "effect/String"
 import * as Digest from "effect/crypto/Digest"
 import * as Base64 from "effect/encoding/Base64"
 import * as HttpServer from "effect/http/HttpServer"
@@ -66,23 +67,27 @@ export const serveStaged = Effect.fn("Release.serveStaged")(function* (
     { concurrency: 1 },
   )
 
-  const packuments = Record.fromEntries(Array.map(packages, ({ packument }) => [packument.name, packument]))
-  const files = Record.fromEntries(Array.map(packages, ({ file, bytes }) => [file, bytes]))
+  const packuments = Record.fromIterableWith(packages, (served) => [served.packument.name, served.packument])
+  const files = Record.fromIterableWith(packages, (served) => [served.file, served.bytes])
 
   const respond = Effect.map(HttpServerRequest.HttpServerRequest, (request) => {
-    const [requested = ""] = request.url.replaceAll(/%2f/gi, "/").split("?")
+    const [requested] = String.split(request.url.replaceAll(/%2f/gi, "/"), "?")
 
-    const tarball = Option.flatMap(Option.fromNullishOr(tarballPath.exec(requested)?.[1]), (file) =>
+    const maybeTarball = Option.flatMap(Option.fromNullishOr(tarballPath.exec(requested)?.[1]), (file) =>
       Record.get(files, file),
     )
 
-    return Option.match(tarball, {
+    return Option.match(maybeTarball, {
       onSome: (bytes) => HttpServerResponse.uint8Array(bytes, { contentType: "application/octet-stream" }),
       onNone: () =>
-        Option.match(Record.get(packuments, requested.slice(1)), {
-          onSome: (packument) => HttpServerResponse.jsonUnsafe(packument),
-          onNone: () => notFound,
-        }),
+        Function.pipe(
+          packuments,
+          Record.get(requested.slice(1)),
+          Option.match({
+            onSome: (packument) => HttpServerResponse.jsonUnsafe(packument),
+            onNone: () => notFound,
+          }),
+        ),
     })
   })
 

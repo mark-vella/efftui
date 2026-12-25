@@ -12,24 +12,19 @@ import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
-import {
-  FakeGitHub,
-  fakeToken,
-  fakeGitHubLayer,
-  fakeGitHubWithTokenLayer,
-} from "@efftui/release/testing/fake-github.ts"
+import * as FakeGitHub from "@efftui/release/testing/fake-github.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { AssetOutcome, GitHub, gitHubLayer } from "./GitHub.ts"
+import * as GitHub from "./GitHub.ts"
 import { AssetConflict, RequestFailed } from "./error.ts"
 import { ReleaseId, Sha256 } from "./schema.ts"
 
-const it = testEffect(fakeGitHubLayer)
+const it = testEffect(FakeGitHub.fakeGitHubLayer)
 
-const itWithoutToken = Option.none().pipe(fakeGitHubWithTokenLayer, testEffect)
+const itWithoutToken = Option.none().pipe(FakeGitHub.fakeGitHubWithTokenLayer, testEffect)
 
 const itUnconfigured = testEffect(
-  gitHubLayer.pipe(
+  GitHub.gitHubLayer.pipe(
     Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
     Layer.provide([BunServices.layer, BunCrypto.layer]),
   ),
@@ -62,8 +57,8 @@ const answeredLine = (request: { readonly method: string; readonly url: string; 
 describe("GitHub.ensureRelease", () => {
   it.live("creates a missing release once and reads it back on the next call", () =>
     Effect.gen(function* () {
-      const github = yield* GitHub
-      const fake = yield* FakeGitHub
+      const github = yield* GitHub.GitHub
+      const fake = yield* FakeGitHub.FakeGitHub
 
       const created = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false })
       const again = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false })
@@ -88,8 +83,8 @@ describe("GitHub.ensureRelease", () => {
 
   it.live("returns the release a lost create response already made", () =>
     Effect.gen(function* () {
-      const github = yield* GitHub
-      const fake = yield* FakeGitHub
+      const github = yield* GitHub.GitHub
+      const fake = yield* FakeGitHub.FakeGitHub
 
       yield* fake.storeNextReleaseThenAnswer(422)
 
@@ -109,8 +104,8 @@ describe("GitHub.ensureRelease", () => {
 
   it.live("retries a create that failed after GitHub stored the release and returns that one release", () =>
     Effect.gen(function* () {
-      const github = yield* GitHub
-      const fake = yield* FakeGitHub
+      const github = yield* GitHub.GitHub
+      const fake = yield* FakeGitHub.FakeGitHub
 
       yield* fake.storeNextReleaseThenAnswer(502)
 
@@ -135,8 +130,8 @@ describe("GitHub.ensureRelease", () => {
 describe("GitHub.ensureAsset", () => {
   it.live("uploads a new asset as octet-stream to the release's upload URL", () =>
     Effect.gen(function* () {
-      const github = yield* GitHub
-      const fake = yield* FakeGitHub
+      const github = yield* GitHub.GitHub
+      const fake = yield* FakeGitHub.FakeGitHub
       const release = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false })
 
       const file = yield* localFile("a")
@@ -146,7 +141,7 @@ describe("GitHub.ensureAsset", () => {
       const uploads = Array.filter(requests, (request) => request.url.startsWith("/uploads/"))
       const reread = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false })
 
-      expect(outcome).toEqual(AssetOutcome.Uploaded({ name: archive }))
+      expect(outcome).toEqual(GitHub.AssetOutcome.Uploaded({ name: archive }))
       expect(
         Array.map(uploads, (request) => [
           requestLine(request),
@@ -170,8 +165,8 @@ describe("GitHub.ensureAsset", () => {
 
   it.live("leaves an uploaded asset with the same digest alone", () =>
     Effect.gen(function* () {
-      const github = yield* GitHub
-      const fake = yield* FakeGitHub
+      const github = yield* GitHub.GitHub
+      const fake = yield* FakeGitHub.FakeGitHub
 
       yield* fake.seedRelease("v1.0.0", [{ name: archive, state: "uploaded", content: "a" }])
 
@@ -182,15 +177,15 @@ describe("GitHub.ensureAsset", () => {
 
       const requests = yield* fake.requests
 
-      expect(outcome).toEqual(AssetOutcome.AlreadyPresent({ name: archive }))
+      expect(outcome).toEqual(GitHub.AssetOutcome.AlreadyPresent({ name: archive }))
       expect(Array.map(requests, requestLine)).toEqual(["GET /repos/mark-vella/efftui/releases/tags/v1.0.0"])
     }),
   )
 
   it.live("refuses to replace an uploaded asset with different content", () =>
     Effect.gen(function* () {
-      const github = yield* GitHub
-      const fake = yield* FakeGitHub
+      const github = yield* GitHub.GitHub
+      const fake = yield* FakeGitHub.FakeGitHub
 
       yield* fake.seedRelease("v1.0.0", [{ name: archive, state: "uploaded", content: "a" }])
 
@@ -216,8 +211,8 @@ describe("GitHub.ensureAsset", () => {
 
   it.live("deletes an unfinished upload and uploads the asset again", () =>
     Effect.gen(function* () {
-      const github = yield* GitHub
-      const fake = yield* FakeGitHub
+      const github = yield* GitHub.GitHub
+      const fake = yield* FakeGitHub.FakeGitHub
 
       yield* fake.seedRelease("v1.0.0", [{ name: archive, state: "open", content: "a" }])
 
@@ -229,7 +224,7 @@ describe("GitHub.ensureAsset", () => {
 
       const requests = yield* fake.requests
 
-      expect(outcome).toEqual(AssetOutcome.Uploaded({ name: archive }))
+      expect(outcome).toEqual(GitHub.AssetOutcome.Uploaded({ name: archive }))
       expect(Array.map(requests, requestLine)).toEqual([
         "GET /repos/mark-vella/efftui/releases/tags/v1.0.0",
         "DELETE /repos/mark-vella/efftui/releases/assets/2",
@@ -244,7 +239,7 @@ describe("GitHub.ensureAsset", () => {
 
   it.live("reconciles an upload that a stale release snapshot did not show", () =>
     Effect.gen(function* () {
-      const github = yield* GitHub
+      const github = yield* GitHub.GitHub
       const release = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false })
       const file = yield* localFile("a")
 
@@ -254,15 +249,15 @@ describe("GitHub.ensureAsset", () => {
       const retried = yield* github.ensureAsset(release, asset)
 
       expect([first, retried]).toEqual([
-        AssetOutcome.Uploaded({ name: archive }),
-        AssetOutcome.AlreadyPresent({ name: archive }),
+        GitHub.AssetOutcome.Uploaded({ name: archive }),
+        GitHub.AssetOutcome.AlreadyPresent({ name: archive }),
       ])
     }),
   )
   it.live("reports an upload whose response was lost as already present", () =>
     Effect.gen(function* () {
-      const github = yield* GitHub
-      const fake = yield* FakeGitHub
+      const github = yield* GitHub.GitHub
+      const fake = yield* FakeGitHub.FakeGitHub
       const release = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false })
       const file = yield* localFile("a")
 
@@ -273,8 +268,8 @@ describe("GitHub.ensureAsset", () => {
 
       const requests = yield* fake.requests
 
-      expect(outcome).toEqual(AssetOutcome.AlreadyPresent({ name: archive }))
-      expect(Array.map(Array.drop(requests, 2), answeredLine)).toEqual([
+      expect(outcome).toEqual(GitHub.AssetOutcome.AlreadyPresent({ name: archive }))
+      expect(Function.pipe(requests, Array.drop(2), Array.map(answeredLine))).toEqual([
         "POST /uploads/repos/mark-vella/efftui/releases/1/assets?name=efftui-linux-x64.tar.gz 502",
         "POST /uploads/repos/mark-vella/efftui/releases/1/assets?name=efftui-linux-x64.tar.gz 422",
         "GET /repos/mark-vella/efftui/releases/tags/v1.0.0 200",
@@ -288,8 +283,8 @@ describe("GitHub.ensureAsset", () => {
 
   it.live("replaces an upload that a transient failure left open within the same call", () =>
     Effect.gen(function* () {
-      const github = yield* GitHub
-      const fake = yield* FakeGitHub
+      const github = yield* GitHub.GitHub
+      const fake = yield* FakeGitHub.FakeGitHub
       const release = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false })
       const file = yield* localFile("a")
 
@@ -300,8 +295,8 @@ describe("GitHub.ensureAsset", () => {
 
       const requests = yield* fake.requests
 
-      expect(outcome).toEqual(AssetOutcome.Uploaded({ name: archive }))
-      expect(Array.map(Array.drop(requests, 2), answeredLine)).toEqual([
+      expect(outcome).toEqual(GitHub.AssetOutcome.Uploaded({ name: archive }))
+      expect(Function.pipe(requests, Array.drop(2), Array.map(answeredLine))).toEqual([
         "POST /uploads/repos/mark-vella/efftui/releases/1/assets?name=efftui-linux-x64.tar.gz 502",
         "POST /uploads/repos/mark-vella/efftui/releases/1/assets?name=efftui-linux-x64.tar.gz 422",
         "GET /repos/mark-vella/efftui/releases/tags/v1.0.0 200",
@@ -319,14 +314,14 @@ describe("GitHub.ensureAsset", () => {
 describe("GitHub requests", () => {
   it.live("reports a rejected token without revealing it", () =>
     Effect.gen(function* () {
-      const github = yield* GitHub
-      const fake = yield* FakeGitHub
+      const github = yield* GitHub.GitHub
+      const fake = yield* FakeGitHub.FakeGitHub
 
       yield* fake.answerEveryRequestWith(401)
 
       const error = yield* github
         .ensureRelease({ tag: "v1.0.0", prerelease: false })
-        .pipe(Effect.catchTag("ConfigError", Effect.die), Effect.flip)
+        .pipe(Effect.catchTags({ ConfigError: Effect.die }), Effect.flip)
 
       const printed = [String(error), error.message, error.pipe(Cause.fail, Cause.pretty)].join("\n")
 
@@ -335,20 +330,20 @@ describe("GitHub requests", () => {
       expect(error.message).toBe(
         "Could not read the GitHub release with HTTP 401: check EFFTUI_GITHUB_TOKEN has Contents write on the repository. Fix the reported cause, then rerun the same release github command with the same staged archives; existing releases and matching assets are reused.",
       )
-      expect(printed).not.toContain(fakeToken)
+      expect(printed).not.toContain(FakeGitHub.fakeToken)
     }),
   )
 
   it.live("reports an undecodable success body without an HTTP status", () =>
     Effect.gen(function* () {
-      const github = yield* GitHub
-      const fake = yield* FakeGitHub
+      const github = yield* GitHub.GitHub
+      const fake = yield* FakeGitHub.FakeGitHub
 
       yield* fake.answerEveryRequestWith(200)
 
       const error = yield* github
         .ensureRelease({ tag: "v1.0.0", prerelease: false })
-        .pipe(Effect.catchTag("ConfigError", Effect.die), Effect.flip)
+        .pipe(Effect.catchTags({ ConfigError: Effect.die }), Effect.flip)
 
       expect(error).toBeInstanceOf(RequestFailed)
       expect([error.operation, error.status, error.message]).toEqual([
@@ -361,8 +356,8 @@ describe("GitHub requests", () => {
 
   it.live("sends the token, API version and media type on every request", () =>
     Effect.gen(function* () {
-      const github = yield* GitHub
-      const fake = yield* FakeGitHub
+      const github = yield* GitHub.GitHub
+      const fake = yield* FakeGitHub.FakeGitHub
 
       yield* fake.seedRelease("v1.0.0", [{ name: archive, state: "open", content: "a" }])
 
@@ -391,8 +386,8 @@ describe("GitHub requests", () => {
 describe("GitHub configuration", () => {
   itWithoutToken.live("builds without a token and fails the first operation before it sends a request", () =>
     Effect.gen(function* () {
-      const github = yield* GitHub
-      const fake = yield* FakeGitHub
+      const github = yield* GitHub.GitHub
+      const fake = yield* FakeGitHub.FakeGitHub
 
       const error = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false }).pipe(Effect.flip)
 
@@ -406,7 +401,7 @@ describe("GitHub configuration", () => {
 
   itUnconfigured.live("builds with no GitHub settings and fails the operation that needs them", () =>
     Effect.gen(function* () {
-      const github = yield* GitHub
+      const github = yield* GitHub.GitHub
 
       const error = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false }).pipe(Effect.flip)
 

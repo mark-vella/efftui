@@ -1,9 +1,10 @@
-import { describe, expect } from "bun:test"
+import { expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Equal from "effect/Equal"
 import * as FileSystem from "effect/FileSystem"
 import * as Formatter from "effect/Formatter"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Predicate from "effect/Predicate"
@@ -18,24 +19,24 @@ import { targets } from "./targets.ts"
 
 const it = testEffect(BunServices.layer)
 
+type Step = typeof Step.Type
+
 const Step = Schema.JsonObject
 
 const Job = Schema.StructWithRest(Schema.Struct({ steps: Schema.Array(Step) }), [Schema.JsonObject])
 
-const Workflow = Schema.StructWithRest(Schema.Struct({ jobs: Schema.Record(Schema.String, Job) }), [Schema.JsonObject])
-
 type Workflow = typeof Workflow.Type
 
-type Jobs = Workflow["jobs"]
+const Workflow = Schema.StructWithRest(Schema.Struct({ jobs: Schema.Record(Schema.String, Job) }), [Schema.JsonObject])
 
-type Step = typeof Step.Type
+type Jobs = Workflow["jobs"]
 
 const releaseWorkflow = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const text = yield* fs.readFileString(path.resolve(import.meta.dirname, "..", "..", ".github/workflows/release.yml"))
 
-  return yield* Schema.decodeUnknownEffect(Workflow)(Bun.YAML.parse(text))
+  return yield* Function.pipe(Bun.YAML.parse(text), Schema.decodeUnknownEffect(Workflow))
 })
 
 type Field = Schema.Json | undefined | Fields
@@ -125,15 +126,21 @@ const show = (value: Field) => (value === undefined ? "absent" : Formatter.forma
 
 const isFields = (value: Field): value is Fields => Predicate.isObject(value)
 
-const differences = (
-  owner: string,
-  path: ReadonlyArray<string>,
-  actual: Field,
-  pinned: Field,
-): ReadonlyArray<string> => {
+const differences = (input: {
+  readonly owner: string
+  readonly path: ReadonlyArray<string>
+  readonly actual: Field
+  readonly pinned: Field
+}): ReadonlyArray<string> => {
+  const { owner, path, actual, pinned } = input
+
   if (isFields(actual) && isFields(pinned)) {
-    return Array.flatMap(Array.union(Object.keys(pinned), Object.keys(actual)), (key: string) =>
-      differences(owner, [...path, key], actual[key], pinned[key]),
+    return Function.pipe(
+      Object.keys(pinned),
+      Array.union(Object.keys(actual)),
+      Array.flatMap((key: string) =>
+        differences({ owner, path: [...path, key], actual: actual[key], pinned: pinned[key] }),
+      ),
     )
   }
 
@@ -141,33 +148,32 @@ const differences = (
 }
 
 const fieldFaults = (workflow: Workflow) => [
-  ...differences(
-    "workflow",
-    [],
-    { permissions: workflow["permissions"], defaults: workflow["defaults"] },
-    { permissions: {}, defaults: undefined },
-  ),
+  ...differences({
+    owner: "workflow",
+    path: [],
+    actual: { permissions: workflow["permissions"], defaults: workflow["defaults"] },
+    pinned: { permissions: {}, defaults: undefined },
+  }),
   ...Array.filterMap(Record.keys(workflow.jobs), (name) =>
     Record.has(pinnedJobs, name) ? Result.failVoid : Result.succeed(`unexpected job ${name}`),
   ),
   ...Array.flatMap(Record.toEntries(pinnedJobs), ([name, pinned]) =>
-    Option.match(Record.get(workflow.jobs, name), {
-      onNone: () => [`missing job ${name}`],
-      onSome: (job) =>
-        differences(
-          name,
-          [],
-          Record.map(pinned, (_, field) => job[field]),
-          pinned,
-        ),
-    }),
+    Function.pipe(
+      workflow.jobs,
+      Record.get(name),
+      Option.match({
+        onNone: () => [`missing job ${name}`],
+        onSome: (job) =>
+          differences({ owner: name, path: [], actual: Record.map(pinned, (_, field) => job[field]), pinned }),
+      }),
+    ),
   ),
 ]
 
 const needsOf = (jobs: Record.ReadonlyRecord<string, Pinned>, name: string): ReadonlyArray<string> => {
-  const needs = Record.get(jobs, name).pipe(Option.flatMap((job) => Option.fromNullishOr(job.needs)))
+  const maybeNeeds = Record.get(jobs, name).pipe(Option.flatMap((job) => Option.fromNullishOr(job.needs)))
 
-  return Option.match(needs, {
+  return Option.match(maybeNeeds, {
     onNone: () => [],
     onSome: (named) => (Predicate.isString(named) ? [named] : named),
   })
@@ -188,221 +194,306 @@ const upstreamOf = (jobs: Record.ReadonlyRecord<string, Pinned>, name: string): 
 }
 
 const ungated = (jobs: Record.ReadonlyRecord<string, Pinned>) =>
-  Array.filterMap(Array.difference(Record.keys(jobs), gateJobs), (job) => {
-    const upstream = upstreamOf(jobs, job)
-    const missing = Array.filter(Record.keys(gateSteps), (gate) => !upstream.has(gate))
+  Function.pipe(
+    jobs,
+    Record.keys,
+    Array.difference(gateJobs),
+    Array.filterMap((job) => {
+      const upstream = upstreamOf(jobs, job)
 
-    return Array.isReadonlyArrayNonEmpty(missing) ? Result.succeed({ job, missing }) : Result.failVoid
-  })
+      const missing = Function.pipe(
+        gateSteps,
+        Record.keys,
+        Array.filter((gate) => !upstream.has(gate)),
+      )
+
+      return Array.isReadonlyArrayNonEmpty(missing) ? Result.succeed({ job, missing }) : Result.failVoid
+    }),
+  )
 
 const stepsPastFailure = (jobs: Jobs) =>
-  Array.flatMap(Record.toEntries(jobs), ([name, job]) =>
-    Array.filterMap(job.steps, (step) =>
-      step["continue-on-error"] === undefined
-        ? Result.failVoid
-        : Result.succeed(
-            `${name} step ${show(step["run"] ?? step["uses"])} continue-on-error: ${show(step["continue-on-error"])}`,
-          ),
+  Function.pipe(
+    jobs,
+    Record.toEntries,
+    Array.flatMap(([name, job]) =>
+      Array.filterMap(job.steps, (step) =>
+        step["continue-on-error"] === undefined
+          ? Result.failVoid
+          : Result.succeed(
+              `${name} step ${show(step["run"] ?? step["uses"])} continue-on-error: ${show(step["continue-on-error"])}`,
+            ),
+      ),
     ),
   )
 
 const runsCommand = (step: Step, command: string) => Predicate.isString(step["run"]) && step["run"].includes(command)
 
 const gateStepFaults = (jobs: Jobs) =>
-  Array.flatMap(Record.toEntries(gateSteps), ([name, { command, run }]) => {
-    const found = Option.match(Record.get(jobs, name), {
-      onNone: () => [],
-      onSome: (job) => Array.filter(job.steps, (step) => runsCommand(step, command)),
-    })
+  Function.pipe(
+    gateSteps,
+    Record.toEntries,
+    Array.flatMap(([name, { command, run }]) => {
+      const found = Function.pipe(
+        jobs,
+        Record.get(name),
+        Option.match({
+          onNone: () => [],
+          onSome: (job) => Array.filter(job.steps, (step) => runsCommand(step, command)),
+        }),
+      )
 
-    return found.length === 1
-      ? Array.flatMap(found, (step) => differences(`${name} ${command} step`, [], step, { run }))
-      : [`${name} has ${found.length} steps that run ${command}`]
-  })
+      return found.length === 1
+        ? Array.flatMap(found, (step) =>
+            differences({ owner: `${name} ${command} step`, path: [], actual: step, pinned: { run } }),
+          )
+        : [`${name} has ${found.length} steps that run ${command}`]
+    }),
+  )
 
-const withJob = (workflow: Workflow, name: string, change: Record.ReadonlyRecord<string, Schema.Json>): Workflow => ({
-  ...workflow,
-  jobs: Option.match(Record.get(workflow.jobs, name), {
-    onNone: () => workflow.jobs,
-    onSome: (job) => Record.set(workflow.jobs, name, { ...job, ...change }),
-  }),
-})
+const withJob = (
+  workflow: Workflow,
+  input: {
+    readonly name: string
+    readonly change: Record.ReadonlyRecord<string, Schema.Json>
+  },
+): Workflow => {
+  const { name, change } = input
 
-const withStepRunning = (workflow: Workflow, name: string, command: string, change: (step: Step) => Step) =>
-  Option.match(Record.get(workflow.jobs, name), {
-    onNone: () => workflow,
-    onSome: (job) =>
-      withJob(workflow, name, {
-        steps: Array.map(job.steps, (step) => (runsCommand(step, command) ? change(step) : step)),
+  return {
+    ...workflow,
+    jobs: Function.pipe(
+      workflow.jobs,
+      Record.get(name),
+      Option.match({
+        onNone: () => workflow.jobs,
+        onSome: (job) => Record.set(workflow.jobs, name, { ...job, ...change }),
       }),
-  })
+    ),
+  }
+}
 
-describe("release workflow", () => {
-  it.live("has exactly the pinned jobs, each with its pinned needs, conditions, credentials and runners", () =>
-    Effect.gen(function* () {
-      const workflow = yield* releaseWorkflow
+const withStepRunning = (
+  workflow: Workflow,
+  input: {
+    readonly name: string
+    readonly command: string
+    readonly change: (step: Step) => Step
+  },
+) => {
+  const { name, command, change } = input
 
-      expect(fieldFaults(workflow)).toEqual([])
-      expect(ungated(pinnedJobs)).toEqual([])
-    }),
-  )
-
-  it.live("reports a job given an environment, or credentials, it is not pinned to", () =>
-    Effect.gen(function* () {
-      const workflow = yield* releaseWorkflow
-
-      expect(fieldFaults(withJob(workflow, "build", { environment: "Release" }))).toEqual([
-        'build environment: "Release", pinned absent',
-      ])
-      expect(fieldFaults(withJob(workflow, "check", { environment: "production" }))).toEqual([
-        'check environment: "production", pinned absent',
-      ])
-      expect(fieldFaults(withJob(workflow, "publish-npm", { environment: "Release" }))).toEqual([
-        'publish-npm environment: "Release", pinned "release"',
-      ])
-      expect(
-        fieldFaults(withJob(workflow, "check", { permissions: { contents: "read", "id-token": "write" } })),
-      ).toEqual(['check permissions.id-token: "write", pinned absent'])
-      expect(fieldFaults({ ...workflow, permissions: { contents: "write" } })).toEqual([
-        'workflow permissions.contents: "write", pinned absent',
-      ])
-    }),
-  )
-
-  it.live("reports a changed job graph, and a pinned graph that no longer gates publishing", () =>
-    Effect.gen(function* () {
-      const workflow = yield* releaseWorkflow
-
-      const bypassed = withJob(
-        withJob(workflow, "publish-npm", { needs: ["smoke", "verify-publish"] }),
-        "verify-publish",
-        { needs: ["smoke"] },
-      )
-
-      expect(fieldFaults(bypassed)).toEqual([
-        'verify-publish needs: ["smoke"], pinned ["check","smoke"]',
-        'publish-npm needs: ["smoke","verify-publish"], pinned ["check","smoke","verify-publish"]',
-      ])
-      expect(
-        ungated({
-          ...pinnedJobs,
-          "verify-publish": { ...absent, needs: ["smoke"] },
-          "publish-npm": { ...absent, needs: ["smoke", "verify-publish"] },
+  return Function.pipe(
+    workflow.jobs,
+    Record.get(name),
+    Option.match({
+      onNone: () => workflow,
+      onSome: (job) =>
+        withJob(workflow, {
+          name,
+          change: {
+            steps: Array.map(job.steps, (step) => (runsCommand(step, command) ? change(step) : step)),
+          },
         }),
-      ).toEqual([
-        { job: "publish-npm", missing: ["check"] },
-        { job: "github-release", missing: ["check"] },
-      ])
-      expect(
-        fieldFaults({
-          ...workflow,
-          jobs: Record.set(workflow.jobs, "publish-fast", {
-            if: pushOnly,
-            needs: "build",
-            environment: "release",
-            permissions: { contents: "read", "id-token": "write" },
-            steps: [{ run: 'bun run release publish --tag "$RELEASE_TAG"' }],
-          }),
-        }),
-      ).toEqual(["unexpected job publish-fast"])
-      expect(fieldFaults({ ...workflow, jobs: Record.remove(workflow.jobs, "verify-publish") })).toEqual([
-        "missing job verify-publish",
-      ])
     }),
   )
+}
 
-  it.live("reports a job that runs past a failed, skipped or cancelled one, or past its own failure", () =>
-    Effect.gen(function* () {
-      const workflow = yield* releaseWorkflow
+it.live("has exactly the pinned jobs, each with its pinned needs, conditions, credentials and runners", () =>
+  Effect.gen(function* () {
+    const workflow = yield* releaseWorkflow
 
-      expect(fieldFaults(withJob(workflow, "publish-npm", { if: "success() || github.event_name == 'push'" }))).toEqual(
-        [`publish-npm if: "success() || github.event_name == 'push'", pinned "github.event_name == 'push'"`],
-      )
-      expect(fieldFaults(withJob(workflow, "verify-publish", { if: "Always()" }))).toEqual([
-        'verify-publish if: "Always()", pinned absent',
-      ])
-      expect(fieldFaults(withJob(workflow, "check", { "continue-on-error": true }))).toEqual([
-        "check continue-on-error: true, pinned absent",
-      ])
-      expect(fieldFaults(withJob(workflow, "smoke", { "continue-on-error": false }))).toEqual([
-        "smoke continue-on-error: false, pinned absent",
-      ])
-      expect(stepsPastFailure(workflow.jobs)).toEqual([])
-      expect(
-        stepsPastFailure(
-          withStepRunning(workflow, "publish-npm", "release publish", (step) => ({
+    expect(fieldFaults(workflow)).toEqual([])
+    expect(ungated(pinnedJobs)).toEqual([])
+  }),
+)
+
+it.live("reports a job given an environment, or credentials, it is not pinned to", () =>
+  Effect.gen(function* () {
+    const workflow = yield* releaseWorkflow
+
+    expect(fieldFaults(withJob(workflow, { name: "build", change: { environment: "Release" } }))).toEqual([
+      'build environment: "Release", pinned absent',
+    ])
+    expect(fieldFaults(withJob(workflow, { name: "check", change: { environment: "production" } }))).toEqual([
+      'check environment: "production", pinned absent',
+    ])
+    expect(fieldFaults(withJob(workflow, { name: "publish-npm", change: { environment: "Release" } }))).toEqual([
+      'publish-npm environment: "Release", pinned "release"',
+    ])
+    expect(
+      fieldFaults(
+        withJob(workflow, { name: "check", change: { permissions: { contents: "read", "id-token": "write" } } }),
+      ),
+    ).toEqual(['check permissions.id-token: "write", pinned absent'])
+    expect(fieldFaults({ ...workflow, permissions: { contents: "write" } })).toEqual([
+      'workflow permissions.contents: "write", pinned absent',
+    ])
+  }),
+)
+
+it.live("reports a changed job graph, and a pinned graph that no longer gates publishing", () =>
+  Effect.gen(function* () {
+    const workflow = yield* releaseWorkflow
+
+    const bypassed = withJob(
+      withJob(workflow, { name: "publish-npm", change: { needs: ["smoke", "verify-publish"] } }),
+      { name: "verify-publish", change: { needs: ["smoke"] } },
+    )
+
+    expect(fieldFaults(bypassed)).toEqual([
+      'verify-publish needs: ["smoke"], pinned ["check","smoke"]',
+      'publish-npm needs: ["smoke","verify-publish"], pinned ["check","smoke","verify-publish"]',
+    ])
+    expect(
+      ungated({
+        ...pinnedJobs,
+        "verify-publish": { ...absent, needs: ["smoke"] },
+        "publish-npm": { ...absent, needs: ["smoke", "verify-publish"] },
+      }),
+    ).toEqual([
+      { job: "publish-npm", missing: ["check"] },
+      { job: "github-release", missing: ["check"] },
+    ])
+    expect(
+      fieldFaults({
+        ...workflow,
+        jobs: Record.set(workflow.jobs, "publish-fast", {
+          if: pushOnly,
+          needs: "build",
+          environment: "release",
+          permissions: { contents: "read", "id-token": "write" },
+          steps: [{ run: 'bun run release publish --tag "$RELEASE_TAG"' }],
+        }),
+      }),
+    ).toEqual(["unexpected job publish-fast"])
+    expect(fieldFaults({ ...workflow, jobs: Record.remove(workflow.jobs, "verify-publish") })).toEqual([
+      "missing job verify-publish",
+    ])
+  }),
+)
+
+it.live("reports a job that runs past a failed, skipped or cancelled one, or past its own failure", () =>
+  Effect.gen(function* () {
+    const workflow = yield* releaseWorkflow
+
+    expect(
+      fieldFaults(
+        withJob(workflow, { name: "publish-npm", change: { if: "success() || github.event_name == 'push'" } }),
+      ),
+    ).toEqual([`publish-npm if: "success() || github.event_name == 'push'", pinned "github.event_name == 'push'"`])
+    expect(fieldFaults(withJob(workflow, { name: "verify-publish", change: { if: "Always()" } }))).toEqual([
+      'verify-publish if: "Always()", pinned absent',
+    ])
+    expect(fieldFaults(withJob(workflow, { name: "check", change: { "continue-on-error": true } }))).toEqual([
+      "check continue-on-error: true, pinned absent",
+    ])
+    expect(fieldFaults(withJob(workflow, { name: "smoke", change: { "continue-on-error": false } }))).toEqual([
+      "smoke continue-on-error: false, pinned absent",
+    ])
+    expect(stepsPastFailure(workflow.jobs)).toEqual([])
+    expect(
+      stepsPastFailure(
+        withStepRunning(workflow, {
+          name: "publish-npm",
+          command: "release publish",
+          change: (step) => ({
             ...step,
             "continue-on-error": `\${{ matrix.experimental }}`,
-          })).jobs,
-        ),
-      ).toEqual([
-        `publish-npm step "bun run release publish --tag \\"$RELEASE_TAG\\"" continue-on-error: "\${{ matrix.experimental }}"`,
-      ])
-    }),
-  )
+          }),
+        }).jobs,
+      ),
+    ).toEqual([
+      `publish-npm step "bun run release publish --tag \\"$RELEASE_TAG\\"" continue-on-error: "\${{ matrix.experimental }}"`,
+    ])
+  }),
+)
 
-  it.live("runs each gate command in exactly one step that holds only its run, with no defaults", () =>
-    Effect.gen(function* () {
-      const workflow = yield* releaseWorkflow
+it.live("runs each gate command in exactly one step that holds only its run, with no defaults", () =>
+  Effect.gen(function* () {
+    const workflow = yield* releaseWorkflow
 
-      expect(gateStepFaults(workflow.jobs)).toEqual([])
-      expect(
-        gateStepFaults(
-          withStepRunning(workflow, "check", "release check", (step) => ({
+    expect(gateStepFaults(workflow.jobs)).toEqual([])
+    expect(
+      gateStepFaults(
+        withStepRunning(workflow, {
+          name: "check",
+          command: "release check",
+          change: (step) => ({
             ...step,
             if: "github.event_name != 'push'",
-          })).jobs,
-        ),
-      ).toEqual([`check release check step if: "github.event_name != 'push'", pinned absent`])
-      expect(
-        gateStepFaults(
-          withStepRunning(workflow, "check", "release check", (step) => ({ ...step, shell: "true {0}" })).jobs,
-        ),
-      ).toEqual(['check release check step shell: "true {0}", pinned absent'])
-      expect(
-        gateStepFaults(
-          withStepRunning(workflow, "smoke", "release smoke", (step) => ({
+          }),
+        }).jobs,
+      ),
+    ).toEqual([`check release check step if: "github.event_name != 'push'", pinned absent`])
+    expect(
+      gateStepFaults(
+        withStepRunning(workflow, {
+          name: "check",
+          command: "release check",
+          change: (step) => ({ ...step, shell: "true {0}" }),
+        }).jobs,
+      ),
+    ).toEqual(['check release check step shell: "true {0}", pinned absent'])
+    expect(
+      gateStepFaults(
+        withStepRunning(workflow, {
+          name: "smoke",
+          command: "release smoke",
+          change: (step) => ({
             ...step,
             run: `${gateSteps.smoke.run} || true`,
-          })).jobs,
-        ),
-      ).toEqual([
-        `smoke release smoke step run: "bun run release smoke \${RELEASE_TAG:+--tag \\"$RELEASE_TAG\\"} || true", pinned "bun run release smoke \${RELEASE_TAG:+--tag \\"$RELEASE_TAG\\"}"`,
-      ])
-      expect(
-        gateStepFaults(
-          Option.match(Record.get(workflow.jobs, "check"), {
+          }),
+        }).jobs,
+      ),
+    ).toEqual([
+      `smoke release smoke step run: "bun run release smoke \${RELEASE_TAG:+--tag \\"$RELEASE_TAG\\"} || true", pinned "bun run release smoke \${RELEASE_TAG:+--tag \\"$RELEASE_TAG\\"}"`,
+    ])
+    expect(
+      gateStepFaults(
+        Function.pipe(
+          workflow.jobs,
+          Record.get("check"),
+          Option.match({
             onNone: () => workflow,
             onSome: (job) =>
-              withJob(workflow, "check", { steps: [...job.steps, { run: "bun run release check --help" }] }),
-          }).jobs,
-        ),
-      ).toEqual(["check has 2 steps that run release check"])
-      expect(fieldFaults(withJob(workflow, "check", { defaults: { run: { shell: "true {0}" } } }))).toEqual([
-        'check defaults: {"run":{"shell":"true {0}"}}, pinned absent',
-      ])
-      expect(fieldFaults({ ...workflow, defaults: { run: { shell: "true {0}" } } })).toEqual([
-        'workflow defaults: {"run":{"shell":"true {0}"}}, pinned absent',
-      ])
-    }),
-  )
+              withJob(workflow, {
+                name: "check",
+                change: { steps: [...job.steps, { run: "bun run release check --help" }] },
+              }),
+          }),
+        ).jobs,
+      ),
+    ).toEqual(["check has 2 steps that run release check"])
+    expect(
+      fieldFaults(withJob(workflow, { name: "check", change: { defaults: { run: { shell: "true {0}" } } } })),
+    ).toEqual(['check defaults: {"run":{"shell":"true {0}"}}, pinned absent'])
+    expect(fieldFaults({ ...workflow, defaults: { run: { shell: "true {0}" } } })).toEqual([
+      'workflow defaults: {"run":{"shell":"true {0}"}}, pinned absent',
+    ])
+  }),
+)
 
-  it.live("builds and smoke-tests every target on its own runner", () =>
-    Effect.gen(function* () {
-      const workflow = yield* releaseWorkflow
-      const ids = Array.map(targets, (target) => target.id).toSorted()
+it.live("builds and smoke-tests every target on its own runner", () =>
+  Effect.gen(function* () {
+    const workflow = yield* releaseWorkflow
+    const ids = Array.map(targets, (target) => target.id).toSorted()
 
-      expect(ids).toEqual(["darwin-arm64", "linux-arm64", "linux-x64"])
-      expect(Array.map(matrix.include, (entry) => entry.target).toSorted()).toEqual(ids)
+    expect(ids).toEqual(["darwin-arm64", "linux-arm64", "linux-x64"])
+    expect(Array.map(matrix.include, (entry) => entry.target).toSorted()).toEqual(ids)
 
-      expect(
-        fieldFaults(
-          withJob(workflow, "smoke", { strategy: { "fail-fast": false, matrix: { node: [24], ...matrix } } }),
-        ),
-      ).toEqual(["smoke strategy.matrix.node: [24], pinned absent"])
-      expect(
-        fieldFaults(
-          withJob(workflow, "smoke", {
+    expect(
+      fieldFaults(
+        withJob(workflow, {
+          name: "smoke",
+          change: { strategy: { "fail-fast": false, matrix: { node: [24], ...matrix } } },
+        }),
+      ),
+    ).toEqual(["smoke strategy.matrix.node: [24], pinned absent"])
+    expect(
+      fieldFaults(
+        withJob(workflow, {
+          name: "smoke",
+          change: {
             strategy: {
               "fail-fast": false,
               matrix: {
@@ -411,14 +502,14 @@ describe("release workflow", () => {
                 ),
               },
             },
-          }),
-        ),
-      ).toEqual([
-        'smoke strategy.matrix.include: [{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"},{"target":"darwin-arm64","runner":"ubuntu-24.04"}], pinned [{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"},{"target":"darwin-arm64","runner":"macos-15"}]',
-      ])
-      expect(fieldFaults(withJob(workflow, "build", { "runs-on": "ubuntu-24.04" }))).toEqual([
-        `build runs-on: "ubuntu-24.04", pinned "\${{ matrix.runner }}"`,
-      ])
-    }),
-  )
-})
+          },
+        }),
+      ),
+    ).toEqual([
+      'smoke strategy.matrix.include: [{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"},{"target":"darwin-arm64","runner":"ubuntu-24.04"}], pinned [{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"},{"target":"darwin-arm64","runner":"macos-15"}]',
+    ])
+    expect(fieldFaults(withJob(workflow, { name: "build", change: { "runs-on": "ubuntu-24.04" } }))).toEqual([
+      `build runs-on: "ubuntu-24.04", pinned "\${{ matrix.runner }}"`,
+    ])
+  }),
+)
