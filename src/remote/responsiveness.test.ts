@@ -34,10 +34,9 @@ import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import { subscribe } from "@efftui/server/events.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { sessionApi, sessionCredentials } from "@efftui/testing/session-api.ts"
-import { SpanStore, treeChanges } from "@efftui/tracer/SpanStore.ts"
+import { SpanStore, storeTrees } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import * as TracerFixtures from "@efftui/tracer/fixtures.ts"
-import { createEffectActor, setupEffect } from "@xstate/effect"
 
 import { remoteServices } from "./layer.ts"
 
@@ -391,17 +390,6 @@ const fullTreeCleanBytes = 503_541
 
 const invalidationTreeSlackBytes = 128
 
-const Viewed = Schema.Struct({ tree: SpanTree.SpanTreeSchema })
-
-const viewMachine = setupEffect({
-  schemas: { context: Viewed, events: { "TREE.CHANGED": Viewed } },
-  actors: { treeChanges: treeChanges() },
-}).createMachine({
-  context: { tree: SpanTree.empty },
-  invoke: { src: "treeChanges" },
-  on: { "TREE.CHANGED": (change) => ({ context: { tree: change.event.tree } }) },
-})
-
 const busyStream = Array.map(Array.range(0, 20), (index) => ({ spanId: `busy-${index}`, at: index * 50 }))
 
 const busyWindowMillis = 1000
@@ -483,8 +471,13 @@ it.effect(
   () =>
     attachedAndReady(
       Effect.gen(function* () {
-        const view = yield* createEffectActor(viewMachine)
-        const inView = (spanId: string) => Effect.sync(() => holds(view.getSnapshot().context.tree, spanId))
+        const viewed = yield* Ref.make(SpanTree.empty)
+        const inView = (spanId: string) => Ref.get(viewed).pipe(Effect.map((tree) => holds(tree, spanId)))
+
+        yield* storeTrees().pipe(
+          Stream.runForEach((tree) => Ref.set(viewed, tree)),
+          Effect.forkScoped,
+        )
 
         yield* reached(inView("ready"), "ready reached the Tracer views")
         yield* settled
