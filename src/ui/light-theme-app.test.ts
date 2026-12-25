@@ -1,8 +1,9 @@
-import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import { expect, setDefaultTimeout, test } from "bun:test"
 import * as Array from "effect/Array"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
@@ -128,10 +129,10 @@ const showFocused = async (setup: TestRendererSetup, key: AppSession.Key, viewKe
 const colorKey = (color: RGBA) => color.toInts().join(",")
 
 const lightColors = new Set(
-  Record.values(builtInThemes["github-light"].palette).map((hex) => colorKey(RGBA.fromHex(hex))),
+  Array.map(Record.values(builtInThemes["github-light"].palette), (hex) => colorKey(RGBA.fromHex(hex))),
 )
 
-const drawnSpans = (setup: TestRendererSetup) => setup.captureSpans().lines.flatMap((line) => line.spans)
+const drawnSpans = (setup: TestRendererSetup) => Array.flatMap(setup.captureSpans().lines, (line) => line.spans)
 
 const hasReadableText = (text: string) => /[\p{L}\p{N}]/u.test(text)
 
@@ -140,72 +141,77 @@ const inLightPalette = (color: RGBA) => lightColors.has(colorKey(color))
 const isLightSurface = (color: RGBA) => inLightPalette(color) || luminance(color) > 0.5
 
 const outsideLightColors = (setup: TestRendererSetup, isLightBackground = inLightPalette) =>
-  Array.dedupe(
-    Array.flatMap(drawnSpans(setup), (drawn) =>
-      [
-        ...(drawn.text.trim() === "" || inLightPalette(drawn.fg) ? [] : [drawn.fg]),
-        ...(isLightBackground(drawn.bg) ? [] : [drawn.bg]),
-      ].map((color) => `${colorKey(color)} in ${jsonLiteral(drawn.text)}`),
+  Function.pipe(
+    drawnSpans(setup),
+    Array.flatMap((drawn) =>
+      Array.map(
+        [
+          ...(drawn.text.trim() === "" || inLightPalette(drawn.fg) ? [] : [drawn.fg]),
+          ...(isLightBackground(drawn.bg) ? [] : [drawn.bg]),
+        ],
+        (color) => `${colorKey(color)} in ${jsonLiteral(drawn.text)}`,
+      ),
     ),
+    Array.dedupe,
   )
 
 const illegibleText = (setup: TestRendererSetup) =>
-  Array.filter(drawnSpans(setup), (drawn) => hasReadableText(drawn.text) && contrast(drawn.fg, drawn.bg) < 4.5).map(
-    (drawn) => `${jsonLiteral(drawn.text)}: ${contrast(drawn.fg, drawn.bg).toFixed(2)}`,
+  Function.pipe(
+    drawnSpans(setup),
+    Array.filter((drawn) => hasReadableText(drawn.text) && contrast(drawn.fg, drawn.bg) < 4.5),
+    Array.map((drawn) => `${jsonLiteral(drawn.text)}: ${contrast(drawn.fg, drawn.bg).toFixed(2)}`),
   )
 
-describe("the GitHub Light theme", () => {
-  test.each<[string, AppSession.Key, ReadonlyArray<AppSession.Key>, string]>([
-    ["Clients with its details", "c", ["TAB"], "Status    stopped"],
-    ["Tracer", "t", [], "3.50ms      OK"],
-    ["Tracer · Operations", "t", ["v"], "1   0%  3.50ms  3.50ms 3.50ms"],
-    ["Tracer · Heatmap", "t", ["v", "v"], "request 1"],
-    ["Metrics · Charts", "m", ["v"], "p50 ─  p99 ─  at each poll"],
-    ["Effect Context", "x", [], "Fiber#7 (current)"],
-    ["Span Stack", "s", [], "demo.order"],
-    ["Fibers", "f", [], "Fiber#7 (current)"],
-    ["Breakpoints", "b", [], "boom"],
-    ["Tracer · Waterfall", "e", [], "request"],
-  ])("draws the focused %s pane only in light colours, with every text legible", async (_title, key, viewKeys, row) => {
-    const setup = await AppSession.startSession(lightApp, { width: 140, height: 30 })
+test.each<[string, AppSession.Key, ReadonlyArray<AppSession.Key>, string]>([
+  ["Clients with its details", "c", ["TAB"], "Status    stopped"],
+  ["Tracer", "t", [], "3.50ms      OK"],
+  ["Tracer · Operations", "t", ["v"], "1   0%  3.50ms  3.50ms 3.50ms"],
+  ["Tracer · Heatmap", "t", ["v", "v"], "request 1"],
+  ["Metrics · Charts", "m", ["v"], "p50 ─  p99 ─  at each poll"],
+  ["Effect Context", "x", [], "Fiber#7 (current)"],
+  ["Span Stack", "s", [], "demo.order"],
+  ["Fibers", "f", [], "Fiber#7 (current)"],
+  ["Breakpoints", "b", [], "boom"],
+  ["Tracer · Waterfall", "e", [], "request"],
+])("draws the focused %s pane only in light colours, with every text legible", async (_title, key, viewKeys, row) => {
+  const setup = await AppSession.startSession(lightApp, { width: 140, height: 30 })
 
-    await attach(setup)
-    await showFocused(setup, key, viewKeys)
-    await AppSession.frameShowing(setup, row)
+  await attach(setup)
+  await showFocused(setup, key, viewKeys)
+  await AppSession.frameShowing(setup, row)
 
-    expect(outsideLightColors(setup)).toEqual([])
-    expect(illegibleText(setup)).toEqual([])
-  })
+  expect(outsideLightColors(setup)).toEqual([])
+  expect(illegibleText(setup)).toEqual([])
+})
 
-  test("draws the focused Tracer · Flame pane in palette inks on light surfaces, with every text legible", async () => {
-    const setup = await AppSession.startSession(lightApp, { width: 140, height: 30 })
+test("draws the focused Tracer · Flame pane in palette inks on light surfaces, with every text legible", async () => {
+  const setup = await AppSession.startSession(lightApp, { width: 140, height: 30 })
 
-    await attach(setup)
-    await showFocused(setup, "e", ["v"])
-    await AppSession.frameShowing(setup, "request · 3.50ms")
+  await attach(setup)
+  await showFocused(setup, "e", ["v"])
+  await AppSession.frameShowing(setup, "request · 3.50ms")
 
-    expect(outsideLightColors(setup, isLightSurface)).toEqual([])
-    expect(illegibleText(setup)).toEqual([])
-  })
+  expect(outsideLightColors(setup, isLightSurface)).toEqual([])
+  expect(illegibleText(setup)).toEqual([])
+})
 
-  test("draws the theme picker only in light colours, with every text legible", async () => {
-    const setup = await AppSession.startSession(lightApp, { width: 140, height: 30 })
+test("draws the theme picker only in light colours, with every text legible", async () => {
+  const setup = await AppSession.startSession(lightApp, { width: 140, height: 30 })
 
-    await AppSession.pressLeader(setup)
-    await AppSession.press(setup, "t")
-    await AppSession.frameShowing(setup, "▸ GitHub Light  current")
+  await AppSession.pressLeader(setup)
+  await AppSession.press(setup, "t")
+  await AppSession.frameShowing(setup, "▸ GitHub Light  current")
 
-    expect(outsideLightColors(setup)).toEqual([])
-    expect(illegibleText(setup)).toEqual([])
-  })
+  expect(outsideLightColors(setup)).toEqual([])
+  expect(illegibleText(setup)).toEqual([])
+})
 
-  test("draws the attach dialog only in light colours, with every text legible", async () => {
-    const setup = await AppSession.startSession(lightApp, { width: 140, height: 30 })
+test("draws the attach dialog only in light colours, with every text legible", async () => {
+  const setup = await AppSession.startSession(lightApp, { width: 140, height: 30 })
 
-    await openAttachDialog(setup)
-    await AppSession.frameShowing(setup, "Attach Debug Session")
+  await openAttachDialog(setup)
+  await AppSession.frameShowing(setup, "Attach Debug Session")
 
-    expect(outsideLightColors(setup)).toEqual([])
-    expect(illegibleText(setup)).toEqual([])
-  })
+  expect(outsideLightColors(setup)).toEqual([])
+  expect(illegibleText(setup)).toEqual([])
 })
