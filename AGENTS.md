@@ -390,8 +390,8 @@ prints its Cause. The lint rule `efftui/no-manual-effect-run-in-tests` rejects `
   `app-session.ts`, `onDisk` and `temporaryDirectory` in `disk.ts`, or `pickFreePort` in `free-port.ts`.
 - `bun test` runs on Linux and macOS. The process probes in `src/testing/serve-process.ts` read `ss` and `/proc` on
   Linux and `lsof` on macOS. The `ensureSession` check of a spawned serve's environment reads `/proc/<pid>/environ`,
-  so it runs on Linux only and shows as skipped elsewhere. CI runs tests only on Linux, in the perf job and in the
-  release workflow's `check` job, so no CI job exercises the macOS probes.
+  so it runs on Linux only and shows as skipped elsewhere. CI runs tests only on Linux, in the
+  gate job, the perf job and the release workflow's `check` job, so no CI job exercises the macOS probes.
 
 ### Performance gate
 
