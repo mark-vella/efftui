@@ -16,6 +16,7 @@ import * as DevTools from "effect/devtools/DevTools"
 import * as SocketServer from "effect/socket/SocketServer"
 import * as TestClock from "effect/testing/TestClock"
 
+import { ServerView } from "@efftui/clients/server-view.ts"
 import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { demo } from "@efftui/demo/program.ts"
 import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
@@ -32,16 +33,10 @@ import { appLayersOn } from "@efftui/testing/remote-session.ts"
 import { createEffectActor, send, waitFor } from "@xstate/effect"
 import type { EffectActor } from "@xstate/effect"
 
-import {
-  clientDetails,
-  clientsMachine,
-  ConnectionEvent,
-  DetailLine,
-  DetailValue,
-  detailsOffset,
-  ServerView,
-} from "./machine.ts"
-import type { ClientsEvent, LogEntry } from "./machine.ts"
+import { clientsMachine } from "./machine.ts"
+import type { ClientsEvent } from "./machine.ts"
+import { clientDetails, ConnectionEvent, DetailLine, DetailValue, detailsOffset } from "./state.ts"
+import type { LogEntry } from "./state.ts"
 
 type ClientsActor = EffectActor<typeof clientsMachine>
 

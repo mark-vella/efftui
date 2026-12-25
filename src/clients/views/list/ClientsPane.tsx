@@ -4,6 +4,7 @@ import * as Option from "effect/Option"
 
 import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
 import type { Pane } from "@efftui/app/machine.ts"
+import { ServerView } from "@efftui/clients/server-view.ts"
 import type { ClientId, ClientInfo } from "@efftui/devtools/domain.ts"
 import { useCommandKeys } from "@efftui/keymap/hooks.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
@@ -18,9 +19,9 @@ import type { BoxRenderable } from "@opentui/core"
 import { clients, clientsPaneAtom, nowAtom } from "./atoms.ts"
 import { elapsedSince } from "./elapsed.ts"
 import { clientsLayout } from "./layout.ts"
-import { ConnectionEvent, DetailLine, DetailValue, ServerView, shownDetails } from "./machine.ts"
-import type { ClientsContext, LogEntry } from "./machine.ts"
 import { clientWindow, shownLog } from "./pane.ts"
+import { ConnectionEvent, DetailLine, DetailValue, shownDetails } from "./state.ts"
+import type { ClientsState, LogEntry } from "./state.ts"
 
 const unmeasured = { columns: 0, rows: 0 }
 
@@ -171,7 +172,7 @@ const LogRow = ({ entry }: { readonly entry: LogEntry }) => {
 const logHeading = (shown: number, total: number) =>
   shown === total ? `Connection log · ${total} newest first` : `Connection log · newest ${shown} of ${total}`
 
-const ConnectionLog = ({ pane }: { readonly pane: ClientsContext }) => {
+const ConnectionLog = ({ pane }: { readonly pane: ClientsState }) => {
   const theme = useTheme()
   const send = useAtomSet(clients.send)
   const entries = shownLog(pane)

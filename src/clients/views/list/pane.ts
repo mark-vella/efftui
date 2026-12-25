@@ -4,22 +4,22 @@ import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 
 import { clientListRows } from "./layout.ts"
-import type { ClientsContext } from "./machine.ts"
+import type { ClientsState } from "./state.ts"
 
-export const clientWindow = (context: ClientsContext) => {
-  const rows = Option.match(context.viewport, {
-    onNone: () => context.clients.length,
-    onSome: (viewport) => clientListRows(viewport, context.clients.length, context.log.length),
+export const clientWindow = (state: ClientsState) => {
+  const rows = Option.match(state.viewport, {
+    onNone: () => state.clients.length,
+    onSome: (viewport) => clientListRows(viewport, state.clients.length, state.log.length),
   })
 
   return {
-    clients: Function.pipe(context.clients, Array.drop(context.listScroll), Array.take(rows)),
-    cursor: context.cursor - context.listScroll,
+    clients: Function.pipe(state.clients, Array.drop(state.listScroll), Array.take(rows)),
+    cursor: state.cursor - state.listScroll,
   }
 }
 
-export const shownLog = (context: ClientsContext) =>
-  Option.match(context.logRows, {
-    onNone: () => context.log,
-    onSome: (rows) => Array.take(context.log, Number.max(rows - 1, 0)),
+export const shownLog = (state: ClientsState) =>
+  Option.match(state.logRows, {
+    onNone: () => state.log,
+    onSome: (rows) => Array.take(state.log, Number.max(rows - 1, 0)),
   })
