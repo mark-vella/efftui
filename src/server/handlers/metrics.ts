@@ -18,14 +18,13 @@ import { DefaultSeriesLimit, metricsView } from "@efftui/server/views.ts"
 const viewSize = Budget.encodedSize(MetricView)
 
 const recorded = (polled: PolledMetrics, complete: boolean) =>
-  Api.RefreshedMetrics.cases.Recorded.make(
-    Function.pipe(
-      polled,
-      metricsView({
-        limit: complete ? Number.MAX_SAFE_INTEGER : DefaultSeriesLimit,
-        budget: complete ? Infinity : Budget.ResponseByteBudget,
-      }),
-    ),
+  Function.pipe(
+    polled,
+    metricsView({
+      limit: complete ? Number.MAX_SAFE_INTEGER : DefaultSeriesLimit,
+      budget: complete ? Infinity : Budget.ResponseByteBudget,
+    }),
+    (view) => Api.RefreshedMetrics.cases.Recorded.make(view),
   )
 
 const unrecorded = (observed: ObservedSnapshot, complete: boolean) => {

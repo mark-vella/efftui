@@ -115,7 +115,7 @@ describe("published", () => {
       expect(recordExists).toBe(false)
       expect(lines).toContainEqual(
         expect.stringContaining(
-          `message="Session record not published" message="StartLock.Held: The start lock ${lockFile} is held by process ${process.pid}"`,
+          `message="Session record not published" message="StartLock.Held: The start lock ${lockFile} is held by process ${process.pid}. Retry once it has finished"`,
         ),
       )
 
