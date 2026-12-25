@@ -143,7 +143,7 @@ export default defineConfig(
           "src/config/AppConfig.ts",
           "src/debug/debuggee.ts",
           "src/debug/panel.ts",
-          "src/debug/session.ts",
+          "src/debug/session-machine.ts",
           "src/debug/views/breakpoints/machine.ts",
           "src/debug/views/fibers/machine.ts",
           "src/debug/views/stack/machine.ts",

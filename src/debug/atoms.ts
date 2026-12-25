@@ -6,7 +6,7 @@ import { createActorAtoms } from "@xstate/effect/atom"
 
 import { pauseNotice } from "./pause.ts"
 import type { CurrentFiber, DefectCheck } from "./pause.ts"
-import { debuggerStatus, foreignClaims, heldElsewhere, sessionMachine, sessionView } from "./session.ts"
+import { foreignClaims, heldElsewhere, sessionMachine, sessionView } from "./session-machine.ts"
 
 export const debugSession = createActorAtoms(appRuntime, sessionMachine)
 
@@ -14,7 +14,7 @@ export const sessionViewAtom = debugSession.select(sessionView)
 
 export const lastAttachUrlAtom = debugSession.select((snapshot) => snapshot.context.url)
 
-export const debuggerStatusAtom = debugSession.select(debuggerStatus)
+export const debuggerStatusAtom = debugSession.select((snapshot) => snapshot.context.status)
 
 export const foreignClaimsAtom = debugSession.select(foreignClaims)
 

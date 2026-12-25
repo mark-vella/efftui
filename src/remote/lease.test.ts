@@ -21,7 +21,8 @@ import type * as HttpClientResponse from "effect/http/HttpClientResponse"
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
-import * as DebugMachine from "@efftui/debug/session.ts"
+import * as DebugMachine from "@efftui/debug/session-machine.ts"
+import { ForeignClaim } from "@efftui/debug/session.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import * as DebugAuthority from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
@@ -265,9 +266,7 @@ it.live("a lease the TUI lost while its event stream was down makes a later leas
       timeout: "5 seconds",
     })
 
-    expect(DebugMachine.foreignClaims(leased)).toEqual([
-      DebugMachine.ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true }),
-    ])
+    expect(DebugMachine.foreignClaims(leased)).toEqual([ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })])
   }),
 )
 

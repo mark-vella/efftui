@@ -26,7 +26,8 @@ import { createEffectActor, send, waitFor } from "@xstate/effect"
 import type { EffectActor } from "@xstate/effect"
 
 import { DebugControl } from "./control.ts"
-import { ForeignClaim, foreignClaims, heldElsewhere, sessionMachine } from "./session.ts"
+import { foreignClaims, heldElsewhere, sessionMachine } from "./session-machine.ts"
+import { ForeignClaim } from "./session.ts"
 
 const it = BunServices.layer.pipe(Layer.merge(commandRequestsLayer), testEffect)
 

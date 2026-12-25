@@ -38,7 +38,8 @@ import type { EffectActor } from "@xstate/effect"
 
 import { debugControlLayer } from "./control.ts"
 import { plainProblem } from "./problem.ts"
-import { sessionMachine, SessionView, sessionView } from "./session.ts"
+import { sessionMachine, sessionView } from "./session-machine.ts"
+import { SessionView } from "./session.ts"
 
 type SessionActor = EffectActor<typeof sessionMachine>
 

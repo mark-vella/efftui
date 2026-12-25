@@ -27,7 +27,8 @@ import {
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { createEffectActor, send, waitFor } from "@xstate/effect"
 
-import { breakpointsPanelMachine, defectCheck } from "./machine.ts"
+import { breakpointsPanelMachine } from "./machine.ts"
+import { defectCheck } from "./state.ts"
 
 const it = testEffect(Layer.mergeAll(commandRequestsLayer, Logger.layer([])))
 

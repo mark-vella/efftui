@@ -1,57 +1,28 @@
-import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 
 import { selectionEvents } from "@efftui/commands/CommandRequests.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
 import { capturedRead, debuggeeChanges, expandRemoteNode, pauseOnDefectsChanges } from "@efftui/debug/debuggee.ts"
 import {
-  clearedPanel,
   cursorMoved,
   detailsCopy,
-  detailsIdentity,
   detailsMoved,
   initialPanel,
   panelActions,
   PanelEvents,
-  PanelFields,
-  phaseOf,
   toggledNode,
-  withTree,
 } from "@efftui/debug/panel.ts"
-import type { PanelState } from "@efftui/debug/panel.ts"
-import { DefectCheck } from "@efftui/debug/pause.ts"
-import { asDebugProblem, failedProblem, problemText } from "@efftui/debug/problem.ts"
+import { asDebugProblem, failedProblem } from "@efftui/debug/problem.ts"
 import type { DebugProblem } from "@efftui/debug/problem.ts"
-import type { Tree } from "@efftui/debug/tree.ts"
-import {
-  cursorRow,
-  leaf,
-  node,
-  NodeSubject,
-  RemoteNodeRequest,
-  TreeNode,
-  variableNodes,
-  withCursorOn,
-  withLoaded,
-} from "@efftui/debug/tree.ts"
+import { RemoteNodeRequest, variableNodes, withLoaded } from "@efftui/debug/tree.ts"
 import { AttachmentGeneration } from "@efftui/debugger/DebugAuthority.ts"
-import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { createEffectLogic, setupEffect } from "@xstate/effect"
 import type { EffectFailure } from "@xstate/effect"
 
-import { breakpointsDetails, defectLocation } from "./pane.ts"
-
-const pauseOnDefectsNode = (enabled: boolean) =>
-  node({
-    key: "pause-on-defects",
-    label: `${enabled ? "☑" : "☐"} Pause debug on defects`,
-    detail: "",
-    children: leaf,
-    subject: NodeSubject.cases.PauseOnDefects.make({}),
-  })
+import { breakpointsDetails } from "./pane.ts"
+import * as State from "./state.ts"
 
 const PauseOnDefectsRequest = Schema.Struct({ attachmentGeneration: AttachmentGeneration, enabled: Schema.Boolean })
 
@@ -69,61 +40,13 @@ const captureReveal = createEffectLogic(
   ),
 )
 
-const Reveal = Schema.Struct({ location: Schema.Option(SourceLocation), values: Schema.Array(TreeNode) })
-
-type Reveal = typeof Reveal.Type
-
-const BreakpointsContext = Schema.Struct({
-  ...PanelFields,
-  attachment: Schema.Option(AttachmentGeneration),
-  pauseOnDefects: Schema.Option(Schema.Boolean),
-  toggleRequested: Schema.Boolean,
-  reveal: Schema.Option(Reveal),
-})
-
-export type BreakpointsContext = typeof BreakpointsContext.Type
-
-const locateDefect = (context: BreakpointsContext) =>
-  Result.fromOption(defectLocation(context), () => "The pause has no defect location")
-
-export const defectCheck = ({ context, value }: { readonly context: BreakpointsContext; readonly value: PanelState }) =>
-  phaseOf(value) === "unavailable" || (Option.isNone(context.reveal) && Option.isSome(context.problem))
-    ? DefectCheck.cases.Failed.make({ problem: problemText(context.problem) })
-    : Option.match(context.reveal, {
-        onNone: () => DefectCheck.cases.Checking.make({}),
-        onSome: ({ location, values }): DefectCheck =>
-          Array.isReadonlyArrayNonEmpty(values)
-            ? DefectCheck.cases.Defect.make({ location })
-            : DefectCheck.cases.NoDefect.make({}),
-      })
-
-const rebuilt = (
-  context: BreakpointsContext,
-  pauseOnDefects: Option.Option<boolean>,
-  reveal: Option.Option<Reveal>,
-) => {
-  const values = Option.match(reveal, { onNone: () => [], onSome: ({ values: revealed }) => revealed })
-  const roots = [...pauseOnDefects.pipe(Option.map(pauseOnDefectsNode), Option.toArray), ...values]
-
-  return {
-    pauseOnDefects,
-    reveal,
-    ...withTree(context, withCursorOn({ ...context.tree, roots }, detailsIdentity(context.tree), context.tree.cursor)),
-  }
-}
-
-const toggleOf = (context: BreakpointsContext) =>
-  Option.all({ attachmentGeneration: context.attachment, enabled: context.pauseOnDefects }).pipe(
-    Option.map(({ attachmentGeneration, enabled }) => ({ attachmentGeneration, enabled: !enabled })),
-  )
-
 const togglingOr = <T, Target extends "toggling" | ".toggling">(
   target: Target,
-  context: BreakpointsContext,
-  patch: Partial<BreakpointsContext>,
+  context: State.BreakpointsContext,
+  patch: Partial<State.BreakpointsContext>,
   otherwise: T,
 ) =>
-  Option.match(toggleOf({ ...context, ...patch }), {
+  Option.match(State.toggleOf({ ...context, ...patch }), {
     onNone: () => otherwise,
     onSome: (input) => ({
       target,
@@ -133,7 +56,7 @@ const togglingOr = <T, Target extends "toggling" | ".toggling">(
     }),
   })
 
-const settled = (context: BreakpointsContext, patch: Partial<BreakpointsContext>) =>
+const settled = (context: State.BreakpointsContext, patch: Partial<State.BreakpointsContext>) =>
   context.toggleRequested
     ? togglingOr("toggling", context, patch, {
         target: "captured" as const,
@@ -147,7 +70,7 @@ const failed =
     context,
     event,
   }: {
-    readonly context: BreakpointsContext
+    readonly context: State.BreakpointsContext
     readonly event: { readonly error: EffectFailure<DebugProblem> }
   }) => {
     const problem = Option.some(failedProblem(event.error).problem)
@@ -157,27 +80,16 @@ const failed =
       : { target, context: { problem } }
   }
 
-const requestToggle = ({ context }: { readonly context: BreakpointsContext }) => ({
+const requestToggle = ({ context }: { readonly context: State.BreakpointsContext }) => ({
   context: { toggleRequested: !context.toggleRequested },
 })
 
-const toggleNow = ({ context }: { readonly context: BreakpointsContext }) =>
+const toggleNow = ({ context }: { readonly context: State.BreakpointsContext }) =>
   togglingOr("toggling", context, {}, undefined)
-
-const onPauseOnDefectsRow = (tree: Tree) =>
-  Option.exists(cursorRow(tree), ({ node: target }) => NodeSubject.guards.PauseOnDefects(target.subject))
-
-const detached = {
-  ...clearedPanel,
-  attachment: Option.none<AttachmentGeneration>(),
-  pauseOnDefects: Option.none<boolean>(),
-  toggleRequested: false,
-  reveal: Option.none<Reveal>(),
-}
 
 export const breakpointsPanelMachine = setupEffect({
   schemas: {
-    context: BreakpointsContext,
+    context: State.BreakpointsContext,
     events: {
       ...PanelEvents,
       ...selectionEvents,
@@ -185,7 +97,7 @@ export const breakpointsPanelMachine = setupEffect({
       "PAUSE_ON_DEFECTS.CHANGED": Schema.Struct({ enabled: Schema.Option(Schema.Boolean) }),
     },
   },
-  actions: panelActions(locateDefect),
+  actions: panelActions(State.locateDefect),
   actors: {
     debuggeeChanges,
     pauseOnDefectsChanges,
@@ -203,7 +115,7 @@ export const breakpointsPanelMachine = setupEffect({
   },
 }).createMachine({
   id: "breakpointsPanel",
-  context: { ...initialPanel, ...detached },
+  context: { ...initialPanel, ...State.detached },
   invoke: [{ src: "debuggeeChanges" }, { src: "pauseOnDefectsChanges" }],
   on: {
     "DEBUGGEE.PAUSED": ({ event }) => ({
@@ -217,7 +129,7 @@ export const breakpointsPanelMachine = setupEffect({
     }),
     "DEBUGGEE.RUNNING": ({ context, event }) => {
       const resumed = {
-        ...rebuilt(context, context.pauseOnDefects, Option.none()),
+        ...State.rebuilt({ ...context, reveal: Option.none() }),
         pause: Option.none(),
         attachment: Option.some(event.attachmentGeneration),
       }
@@ -229,8 +141,10 @@ export const breakpointsPanelMachine = setupEffect({
           })
         : { target: ".captured" as const, context: resumed }
     },
-    "DEBUGGEE.DETACHED": { target: ".idle", context: detached },
-    "PAUSE_ON_DEFECTS.CHANGED": ({ context, event }) => ({ context: rebuilt(context, event.enabled, context.reveal) }),
+    "DEBUGGEE.DETACHED": { target: ".idle", context: State.detached },
+    "PAUSE_ON_DEFECTS.CHANGED": ({ context, event }) => ({
+      context: State.rebuilt({ ...context, pauseOnDefects: event.enabled }),
+    }),
     "CURSOR.NEXT": ({ context }) => ({ context: cursorMoved(context, 1) }),
     "CURSOR.PREV": ({ context }) => ({ context: cursorMoved(context, -1) }),
     "TREE.RESIZED": ({ event }) => ({ context: { viewport: event.rows } }),
@@ -255,7 +169,7 @@ export const breakpointsPanelMachine = setupEffect({
         src: "capture",
         onDone: ({ context, event }) =>
           settled(context, {
-            ...rebuilt(context, context.pauseOnDefects, Option.some(event.output.reveal)),
+            ...State.rebuilt({ ...context, reveal: Option.some(event.output.reveal) }),
             pause: Option.some(event.output.pause),
             attachment: Option.some(event.output.pause.attachmentGeneration),
           }),
@@ -265,7 +179,8 @@ export const breakpointsPanelMachine = setupEffect({
     captured: {
       on: {
         "PAUSE_ON_DEFECTS.TOGGLE": toggleNow,
-        "NODE.TOGGLE": (args) => (onPauseOnDefectsRow(args.context.tree) ? toggleNow(args) : toggledNode(args.context)),
+        "NODE.TOGGLE": (args) =>
+          State.onPauseOnDefectsRow(args.context.tree) ? toggleNow(args) : toggledNode(args.context),
       },
     },
     toggling: {

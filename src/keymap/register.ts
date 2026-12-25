@@ -17,7 +17,7 @@ import { commands, detailsCopyOwners, detailsOwners, selectionOwners } from "@ef
 import type { DetailsScroll, SelectionCommand } from "@efftui/commands/atoms.ts"
 import type { CommandsEvent } from "@efftui/commands/machine.ts"
 import { debugSession } from "@efftui/debug/atoms.ts"
-import type { SessionEvent } from "@efftui/debug/session.ts"
+import type { SessionEvent } from "@efftui/debug/session-machine.ts"
 import { breakpointsPanel } from "@efftui/debug/views/breakpoints/atoms.ts"
 import { contextPanel } from "@efftui/debug/views/context/atoms.ts"
 import { fibersPanel } from "@efftui/debug/views/fibers/atoms.ts"
