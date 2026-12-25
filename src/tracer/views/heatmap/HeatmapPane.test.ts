@@ -72,7 +72,6 @@ const footerOf = (pane: MountedPane) => drawn(pane).footer
 
 const scopeOf = (pane: MountedPane) => drawn(pane).scope
 
-/** Presses the keys of `commands`, and reads the footer once the pane has handled them. */
 const settle = (pane: MountedPane, commands: ReadonlyArray<CommandId>) =>
   TestComponent.press(...commands).pipe(
     Effect.andThen(TestComponent.reach(pane, () => true)),

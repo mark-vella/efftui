@@ -1,6 +1,7 @@
 import { describe, expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as HashSet from "effect/HashSet"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
@@ -95,12 +96,16 @@ const lineText = Details.DetailLine.$match({
 })
 
 const infoLines = (state: State.TimelineState) =>
-  Array.filter(Array.map(timelinePane(state).details.full, lineText), (line) => line !== "")
+  Function.pipe(
+    timelinePane(state).details.full,
+    Array.map(lineText),
+    Array.filter((line) => line !== ""),
+  )
 
 const shownDetails = (state: State.TimelineState) => {
   const view = timelinePane(state)
 
-  return Array.map(Array.drop(view.details.full, view.detailsTop), lineText)
+  return Function.pipe(view.details.full, Array.drop(view.detailsTop), Array.map(lineText))
 }
 
 const startPane = Effect.fnUntraced(function* (props: { readonly active: boolean }) {
@@ -124,7 +129,6 @@ const startPane = Effect.fnUntraced(function* (props: { readonly active: boolean
 
 type StartedPane = Effect.Success<ReturnType<typeof startPane>>
 
-/** Presses the keys of `commands`, then waits until the pane satisfies `settled`. */
 const after = (
   pane: StartedPane,
   commands: ReadonlyArray<CommandId>,
@@ -645,7 +649,9 @@ for (const { where, layer } of spanStores) {
               location: Result.fail("poll has no usable source location in its reported attributes"),
             })
 
-            expect([yield* requests.next, yield* requests.next]).toEqual([
+            const made = yield* Effect.replicateEffect(requests.next, 2)
+
+            expect(made).toEqual([
               CommandRequests.CommandRequest.cases.Copy.make({ selected: maybeSelectedPoll }),
               CommandRequests.CommandRequest.cases.Reveal.make({ selected: maybeSelectedPoll }),
             ])
@@ -770,7 +776,7 @@ for (const { where, layer } of spanStores) {
 
           const state = yield* after(pane, ["timeline.next"], selected("late"))
 
-          expect(Array.drop(Array.take(infoLines(state), 7), 4)).toEqual([
+          expect(Function.pipe(infoLines(state), Array.take(7), Array.drop(4))).toEqual([
             "# Timing",
             "start: +0ns from trace root",
             "end: +5.00ms from trace root",
@@ -888,7 +894,7 @@ for (const { where, layer } of spanStores) {
                 Option.some("late"),
                 "1 trace · 1 span · 0–5.00ms · following",
               ])
-              expect(Array.drop(Array.take(infoLines(state), 7), 5)).toEqual([
+              expect(Function.pipe(infoLines(state), Array.take(7), Array.drop(5))).toEqual([
                 "start: +0ns from first span",
                 "end: +5.00ms from first span",
               ])
@@ -922,7 +928,7 @@ for (const { where, layer } of spanStores) {
               Option.some(0),
               Option.some([20, 30]),
             ])
-            expect(Array.drop(Array.take(infoLines(state), 7), 5)).toEqual([
+            expect(Function.pipe(infoLines(state), Array.take(7), Array.drop(5))).toEqual([
               "start: +20.00ms from first span",
               "end: +30.00ms from first span",
             ])

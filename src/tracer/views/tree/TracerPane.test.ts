@@ -44,7 +44,6 @@ const ingestAll = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
     Effect.forEach(messages, (message) => store.ingest(Fixtures.reported(message)), { concurrency: 1, discard: true }),
   )
 
-/** Presses the keys of `commands`, then waits until the pane satisfies `settled`. */
 const after = (mounted: MountedPane, commands: ReadonlyArray<CommandId>, settled: (pane: TracerPaneView) => boolean) =>
   TestComponent.press(...commands).pipe(
     Effect.andThen(TestComponent.reach(mounted, (model) => settled(tracerPane(model)))),
@@ -496,7 +495,9 @@ for (const { where, layer } of spanStores) {
             location: Result.fail("span-1 has no usable source location in its reported attributes"),
           })
 
-          expect([yield* selection.next, yield* selection.next]).toEqual([
+          const made = yield* Effect.replicateEffect(selection.next, 2)
+
+          expect(made).toEqual([
             CommandRequests.CommandRequest.cases.Copy.make({ selected: maybeSpan1 }),
             CommandRequests.CommandRequest.cases.Reveal.make({ selected: maybeSpan1 }),
           ])

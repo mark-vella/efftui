@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
+import * as Function from "effect/Function"
 
 import * as MetricsText from "./text.ts"
 
@@ -43,8 +44,12 @@ describe("fittingByPriority", () => {
     ]
 
     expect(
-      Array.map([MetricsText.fittingByPriority(segments, 80), MetricsText.fittingByPriority(segments, 34)], (kept) =>
-        Array.map(kept, (s) => s.text),
+      Array.map([80, 34], (columns) =>
+        Function.pipe(
+          segments,
+          MetricsText.fittingByPriority(columns),
+          Array.map((kept) => kept.text),
+        ),
       ),
     ).toEqual([
       ["Polling", "checkout-api", "13 series", "every 500ms"],

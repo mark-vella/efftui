@@ -1,8 +1,10 @@
 import { describe, expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as String from "effect/String"
 import * as TestClock from "effect/testing/TestClock"
 import * as TestHost from "effect/ui/testing/TestHost"
 
@@ -61,7 +63,6 @@ type MountedPane = Effect.Success<ReturnType<typeof mountPane>>
 const setActive = (pane: MountedPane, active: boolean) =>
   Effect.sync(() => pane.setProps({ focus: "main", active, waterfallTrace: Option.none() }))
 
-/** Presses the keys of `commands`, then waits until the pane satisfies `settled`. */
 const after = (pane: MountedPane, commands: ReadonlyArray<CommandId>, settled: (state: FlameState) => boolean) =>
   TestComponent.press(...commands).pipe(Effect.andThen(TestComponent.reach(pane, settled)))
 
@@ -103,10 +104,12 @@ const pathOf = (state: FlameState): string => lineText(state, 0)
 
 const rowTexts = (state: FlameState) =>
   Array.map(flamePane(state).rows, (row) =>
-    Array.join(
-      Array.map(row.runs, (run) => (run.fill === "selected" ? `[${run.text.trimEnd()}]` : run.text)),
-      "",
-    ).trimEnd(),
+    Function.pipe(
+      row.runs,
+      Array.map((run) => (run.fill === "selected" ? `[${run.text.trimEnd()}]` : run.text)),
+      Array.join(""),
+      String.trimEnd,
+    ),
   )
 
 const totalFigure = (state: FlameState): ReadonlyArray<string> =>

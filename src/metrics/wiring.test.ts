@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Ref from "effect/Ref"
 import * as Stream from "effect/Stream"
+import * as String from "effect/String"
 import * as DevTools from "effect/devtools/DevTools"
 
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
@@ -36,10 +37,10 @@ const rowText = TreeRow.$match({
 })
 
 const paneLines = (pane: MetricsTreePane) =>
-  pane.rows.map((row, index) => `${index === pane.cursor ? ">" : " "} ${rowText(row)}`)
+  Array.map(pane.rows, (row, index) => `${index === pane.cursor ? ">" : " "} ${rowText(row)}`)
 
 const linesAfter = (metrics: MetricsSection.MountedSection, commands: ReadonlyArray<CommandId>) =>
-  Effect.map(MetricsSection.treeAfter(metrics, commands), paneLines)
+  MetricsSection.treeAfter(metrics, commands).pipe(Effect.map(paneLines))
 
 const detailCount = (model: MetricsModel) =>
   Array.reduce(model.facts.views, 0, (count, view) => count + view.details.length)
@@ -436,12 +437,12 @@ for (const { where, layer } of appLayers) {
 
           const afterChartPrev = yield* linesAfter(metrics, ["chart.prev"])
 
-          expect([Array.filter(onDetail, (line) => line.startsWith(">")), chartedFromDetail.window.selected]).toEqual([
+          expect([Array.filter(onDetail, String.startsWith(">")), chartedFromDetail.window.selected]).toEqual([
             [">   Count"],
             Option.some(1),
           ])
-          expect(Array.filter(afterChartNext, (line) => line.startsWith(">"))).toEqual(["> c.depth"])
-          expect(Array.filter(afterChartPrev, (line) => line.startsWith(">"))).toEqual(["> b.latency"])
+          expect(Array.filter(afterChartNext, String.startsWith(">"))).toEqual(["> c.depth"])
+          expect(Array.filter(afterChartPrev, String.startsWith(">"))).toEqual(["> b.latency"])
         }),
     )
 

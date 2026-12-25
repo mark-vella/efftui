@@ -18,8 +18,11 @@ const decodeWireLine = Function.flow(
   Result.getOrThrow,
 )
 
-const viewsOf = (line: string) =>
-  Array.map(MetricView.toMetricViews(decodeWireLine(line)), (view) => Struct.omit(view, ["key"]))
+const viewsOf = Function.flow(
+  decodeWireLine,
+  MetricView.toMetricViews,
+  Array.map((view) => Struct.omit(view, ["key"])),
+)
 
 const onlyViewOf = (line: string) => {
   const [view, ...rest] = viewsOf(line)
@@ -417,13 +420,14 @@ describe("rankBucket", () => {
       const bounds = Array.range(1, observations)
       const buckets = bucketsOfCounts(bounds, [...Array.replicate(1, observations), 0])
 
-      return Array.map(
-        Array.filter([0.5, 0.95, 0.99], (quantile) => {
+      return Function.pipe(
+        [0.5, 0.95, 0.99],
+        Array.filter((quantile) => {
           const ranked = MetricView.rankBucket(buckets, quantile)
 
           return !(isInBucket(ranked) && Option.contains(ranked.bucket.upper, Math.ceil(quantile * observations)))
         }),
-        (quantile) => `${quantile} of ${observations}`,
+        Array.map((quantile) => `${quantile} of ${observations}`),
       )
     })
 

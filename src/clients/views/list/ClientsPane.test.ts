@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect"
 import * as Equal from "effect/Equal"
 import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Queue from "effect/Queue"
@@ -178,11 +179,13 @@ const playBurst =
         Effect.orElseSucceed(() => TestComponent.modelOf(pane)),
       )
 
+      const portBound = yield* portIsBound(port)
+
       const outcome: BurstOutcome = {
         toggles: expected.toggles,
         statusChanges: changes,
         server: settled.server,
-        portBound: yield* portIsBound(port),
+        portBound,
       }
 
       return { expected, outcome }
@@ -640,7 +643,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
 
             expect([
               scrolled.cursor,
-              Array.map(Array.drop(State.clientDetails(scrolled), 2), detailText),
+              Function.pipe(State.clientDetails(scrolled), Array.drop(2), Array.map(detailText)),
               State.detailsOffset(moved),
               Array.map(State.clientDetails(moved), detailText)[0],
             ]).toEqual([
@@ -705,7 +708,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
 
             const scrolled = yield* TestComponent.reach(pane, (model) => State.detailsOffset(model) === 3)
 
-            expect(Array.map(Array.drop(State.clientDetails(scrolled), 3), detailText)).toEqual([
+            expect(Function.pipe(State.clientDetails(scrolled), Array.drop(3), Array.map(detailText))).toEqual([
               "Status failed to start on port 34437",
               "Reason Failed to start server. Is port 34437 in use?",
               "Clients 0 connected",
@@ -733,9 +736,9 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
               { concurrency: 1, discard: true },
             )
 
-            const log = TestComponent.modelOf(pane).log
+            const lines = Array.map(TestComponent.modelOf(pane).log, logLine)
 
-            expect([log.length, ...Array.map(Array.take(log, 2), logLine), logLine(log[49]!)]).toEqual([
+            expect([lines.length, ...Array.take(lines, 2), lines[49]]).toEqual([
               50,
               "59s checkout-api disconnected",
               "58s checkout-api connected",
@@ -788,7 +791,9 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
           yield* TestComponent.press("server.start")
           yield* TestComponent.reach(pane, isIdle)
 
-          expect([whileToggling, yield* Ref.get(asked)]).toEqual([["toggle"], ["toggle", "start"]])
+          const afterwards = yield* Ref.get(asked)
+
+          expect([whileToggling, afterwards]).toEqual([["toggle"], ["toggle", "start"]])
         }),
       )
 

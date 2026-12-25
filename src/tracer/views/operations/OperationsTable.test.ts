@@ -55,12 +55,10 @@ const render = operation("render", { latency: latency({ total: 91_375_000 }) })
 
 const busy = operation("busy", { running: 1, latency: Option.none() })
 
-const textOf = (segments: ReadonlyArray<OperationsTable.Segment>) =>
-  Function.pipe(
-    segments,
-    Array.map((segment) => segment.text),
-    Array.join(""),
-  )
+const textOf = Function.flow(
+  Array.map((segment: OperationsTable.Segment) => segment.text),
+  Array.join(""),
+)
 
 describe("OperationsTable.tableLayout", () => {
   test("at 50 cells the name, count, err%, p50, p95 and total fit with a 2 cell bar", () => {
