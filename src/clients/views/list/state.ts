@@ -62,21 +62,19 @@ const clientEvents = (
   },
   after: DevToolsDomain.ClientsView,
 ): ReadonlyArray<ConnectionEvent> => {
-  const maybeActivated = Option.filter(after.active, (id) => !Option.contains(before.active, id)).pipe(
+  const activated = after.active.pipe(
+    Option.filter((id) => !Option.contains(before.active, id)),
     Option.flatMap((id) => Array.findFirst(after.clients, (client) => client.id === id)),
+    Option.toArray,
   )
 
+  const connected = withoutClients(after.clients, before.clients)
+  const disconnected = withoutClients(before.clients, after.clients)
+
   return [
-    ...maybeActivated.pipe(
-      Option.map((client) => ConnectionEvent.cases.ClientActivated.make({ client })),
-      Option.toArray,
-    ),
-    ...Array.map(withoutClients(after.clients, before.clients), (client) =>
-      ConnectionEvent.cases.ClientConnected.make({ client }),
-    ),
-    ...Array.map(withoutClients(before.clients, after.clients), (client) =>
-      ConnectionEvent.cases.ClientDisconnected.make({ client }),
-    ),
+    ...Array.map(activated, (client) => ConnectionEvent.cases.ClientActivated.make({ client })),
+    ...Array.map(connected, (client) => ConnectionEvent.cases.ClientConnected.make({ client })),
+    ...Array.map(disconnected, (client) => ConnectionEvent.cases.ClientDisconnected.make({ client })),
   ]
 }
 
@@ -121,8 +119,10 @@ export const initialState: ClientsState = {
 export const selectedClient = (state: Pick<ClientsState, "clients" | "cursor">) =>
   Array.get(state.clients, state.cursor)
 
-const selectedId = (state: Pick<ClientsState, "clients" | "cursor">) =>
-  Option.map(selectedClient(state), (client) => client.id)
+const selectedId = Function.flow(
+  selectedClient,
+  Option.map((client) => client.id),
+)
 
 export type DetailValue = typeof DetailValue.Type
 
@@ -219,7 +219,7 @@ const reselected = (state: ClientsState, change: Reselection) => {
           next.listScroll,
           next.cursor,
           next.clients.length,
-          clientListRows(viewport, next.clients.length, next.log.length),
+          clientListRows(viewport, { clients: next.clients.length, logEntries: next.log.length }),
         ),
     }),
     detailsScroll: Equal.equals(selectedId(state), selectedId(next)) ? next.detailsScroll : 0,

@@ -1,6 +1,7 @@
 import * as Array from "effect/Array"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -254,22 +255,25 @@ type LogLine = {
   readonly tone: "muted" | "warning" | "error"
 }
 
-const logLine = State.ConnectionEvent.match({
-  ServerListening: (event): LogLine => ({ subject: "server", text: `listening on port ${event.port}`, tone: "muted" }),
-  ServerStopped: (): LogLine => ({ subject: "server", text: "stopped", tone: "warning" }),
-  ServerFailed: (event): LogLine => ({
-    subject: "server",
-    text: `failed to start on port ${event.port}: ${event.reason}`,
-    tone: "error",
+const logLine = Match.type<State.ConnectionEvent>().pipe(
+  Match.withReturnType<LogLine>(),
+  Match.tagsExhaustive({
+    ServerListening: (event) => ({ subject: "server", text: `listening on port ${event.port}`, tone: "muted" }),
+    ServerStopped: () => ({ subject: "server", text: "stopped", tone: "warning" }),
+    ServerFailed: (event) => ({
+      subject: "server",
+      text: `failed to start on port ${event.port}: ${event.reason}`,
+      tone: "error",
+    }),
+    ClientConnected: (event) => ({ subject: clientName(event.client), text: "connected", tone: "muted" }),
+    ClientDisconnected: (event) => ({
+      subject: clientName(event.client),
+      text: "disconnected",
+      tone: "warning",
+    }),
+    ClientActivated: (event) => ({ subject: clientName(event.client), text: "made active", tone: "muted" }),
   }),
-  ClientConnected: (event): LogLine => ({ subject: clientName(event.client), text: "connected", tone: "muted" }),
-  ClientDisconnected: (event): LogLine => ({
-    subject: clientName(event.client),
-    text: "disconnected",
-    tone: "warning",
-  }),
-  ClientActivated: (event): LogLine => ({ subject: clientName(event.client), text: "made active", tone: "muted" }),
-})
+)
 
 const logRow = (h: H, theme: Theme, entry: State.LogEntry) => {
   const { subject, text, tone } = logLine(entry.event)

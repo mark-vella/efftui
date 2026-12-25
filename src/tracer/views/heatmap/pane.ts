@@ -10,10 +10,12 @@ import * as HeatmapChart from "./HeatmapChart.ts"
 import * as LatencyGrid from "./LatencyGrid.ts"
 import * as State from "./state.ts"
 
+export type ChartRow = NumberedLine<ReadonlyArray<HeatmapChart.Segment>>
+
 export type HeatmapPane = {
   readonly layout: Split
   readonly scope: string
-  readonly chart: ReadonlyArray<NumberedLine<ReadonlyArray<HeatmapChart.Segment>>>
+  readonly chart: ReadonlyArray<ChartRow>
   readonly footer: readonly [] | readonly [string, string]
   readonly details: Details.DetailsView
   readonly detailsTop: number

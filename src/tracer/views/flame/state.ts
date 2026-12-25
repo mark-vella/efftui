@@ -16,6 +16,10 @@ import * as FlameGraph from "./FlameGraph.ts"
 import * as FlameLayout from "./FlameLayout.ts"
 import { flameDetails } from "./details.ts"
 
+type DetailsSubject = typeof DetailsSubject.Type
+
+const DetailsSubject = Schema.Struct({ scope: TraceScope, path: Schema.Array(Schema.String) })
+
 export type FlameState = typeof FlameState.Type
 
 export const FlameState = Schema.Struct({
@@ -26,7 +30,7 @@ export const FlameState = Schema.Struct({
   zoom: Schema.Array(Schema.String),
   rowOffset: Schema.Int,
   body: Viewport,
-  detailsFor: Schema.Struct({ scope: TraceScope, path: Schema.Array(Schema.String) }),
+  detailsFor: DetailsSubject,
   detailsTop: Schema.Int,
 })
 
@@ -73,9 +77,9 @@ export const rowCount: {
 export const graphRows = (state: FlameState) =>
   LayoutBudget.flameRows(layoutOf(state), rowCount(graphOf(state).root, state.zoom))
 
-const detailsSubject = (state: FlameState) => ({ scope: state.scope, path: state.selected })
+const detailsSubject = (state: FlameState): DetailsSubject => ({ scope: state.scope, path: state.selected })
 
-const sameSubject = (a: FlameState["detailsFor"], b: FlameState["detailsFor"]) =>
+const sameSubject = (a: DetailsSubject, b: DetailsSubject) =>
   Equal.equals(scopeRoot(a.scope), scopeRoot(b.scope)) && FlameGraph.samePath(a.path, b.path)
 
 const fittedToGraph = (state: FlameState): FlameState => {
@@ -148,10 +152,7 @@ const traceToShow = (state: FlameState, maybeWaterfallTrace: Option.Option<strin
   )
 
 const intoTrace = (path: FlameGraph.NamePath, rootName: string) =>
-  Option.match(Array.head(path), {
-    onNone: () => [],
-    onSome: (first) => (first === rootName ? Array.drop(path, 1) : []),
-  })
+  FlameGraph.startsWith(path, [rootName]) ? Array.drop(path, 1) : []
 
 const outOfTrace = (state: FlameState, rootId: string): FlameState => {
   const rootName = rootLabel(state.tree, rootId)

@@ -20,6 +20,7 @@ import type { Theme } from "@efftui/theme/palette.ts"
 import { spanClock, storeTrees } from "@efftui/tracer/SpanStore.ts"
 import { SpanTreeSchema } from "@efftui/tracer/SpanTree.ts"
 import { cellWidth } from "@efftui/ui/display-text.ts"
+import type { FlameRows } from "@efftui/ui/layout-budget.ts"
 import * as Shared from "@efftui/ui/shared.ts"
 import { shownLayout, splitPane } from "@efftui/ui/split-pane.ts"
 import { safeText, textLine } from "@efftui/ui/text.ts"
@@ -27,7 +28,7 @@ import { safeText, textLine } from "@efftui/ui/text.ts"
 import type { FlameRun } from "./FlameLayout.ts"
 import { flameInks } from "./inks.ts"
 import { flamePane } from "./pane.ts"
-import type { FlamePane as FlamePaneView } from "./pane.ts"
+import type { FlamePane as FlamePaneView, FlameRow } from "./pane.ts"
 import * as State from "./state.ts"
 
 type Message = typeof FlameMessage.Type
@@ -83,11 +84,7 @@ const runLine = (h: H, theme: Theme, runs: ReadonlyArray<FlameRun>) => {
 const blankRuns = (runs: ReadonlyArray<FlameRun>): ReadonlyArray<FlameRun> =>
   Array.map(runs, (run) => ({ ...run, text: " ".repeat(cellWidth(run.text)) }))
 
-const boxesRow = (
-  h: H,
-  theme: Theme,
-  row: FlamePaneView["rows"][number] & { readonly blockRows: FlamePaneView["graph"]["blockRows"] },
-) =>
+const boxesRow = (h: H, theme: Theme, row: FlameRow & Pick<FlameRows, "blockRows">) =>
   h.box
     .key(`${row.depth}`)
     .style({ height: row.blockRows, flexShrink: 0, flexDirection: "column" })
