@@ -42,7 +42,13 @@ const nonEmpty = (words: ReadonlyArray<string>): Option.Option<Command> =>
   Array.match(words, { onEmpty: () => Option.none(), onNonEmpty: Option.some })
 
 const configuredLaunch = (template: string, location: SourceLocation) =>
-  Option.map(nonEmpty(Array.map(wordsOf(template), filledIn(location))), (command) => Launch.Detached({ command }))
+  Function.pipe(
+    template,
+    wordsOf,
+    Array.map(filledIn(location)),
+    nonEmpty,
+    Option.map((command) => Launch.Detached({ command })),
+  )
 
 type EditorLaunch = (editor: Command, location: SourceLocation) => Launch
 
@@ -90,11 +96,18 @@ const unknownEditor = inTerminal(fileOnly)
 
 const programName = Function.flow(Array.headNonEmpty<string>, String.split("/"), Array.lastNonEmpty)
 
-const environmentLaunch = (location: SourceLocation) => (editor: Command) =>
-  Option.getOrElse(Record.get(knownEditors, programName(editor)), () => unknownEditor)(editor, location)
+const environmentLaunch = (location: SourceLocation) => (editor: Command) => {
+  const launch = Function.pipe(
+    knownEditors,
+    Record.get(programName(editor)),
+    Option.getOrElse(() => unknownEditor),
+  )
+
+  return launch(editor, location)
+}
 
 const editorVariable = (name: string) =>
-  Config.String(name).pipe(Config.option, Config.map(Option.flatMap((value) => nonEmpty(wordsOf(value)))), Effect.orDie)
+  Config.String(name).pipe(Config.option, Config.map(Option.flatMap(Function.flow(wordsOf, nonEmpty))), Effect.orDie)
 
 const commandText = (command: Command) => Array.join(command, " ")
 
@@ -160,7 +173,7 @@ export const editorLayer = Layer.effect(
     const runInTerminal = Effect.fnUntraced(function* (command: Command) {
       const [program, ...args] = command
 
-      const exitCode = yield* terminal
+      yield* terminal
         .handOver(
           spawner.exitCode(
             ChildProcess.make(program, args, {
@@ -173,15 +186,18 @@ export const editorLayer = Layer.effect(
             }),
           ),
         )
-        .pipe(Effect.mapError(launchFailed(command)))
-
-      if (exitCode !== ChildProcessSpawner.ExitCode(0)) {
-        return yield* EditorFailed.make({
-          command: commandText(command),
-          reason: `exited with code ${exitCode}`,
-          cause: exitCode,
-        })
-      }
+        .pipe(
+          Effect.mapError(launchFailed(command)),
+          Effect.filterOrFail(
+            (exitCode) => exitCode === ChildProcessSpawner.ExitCode(0),
+            (exitCode) =>
+              EditorFailed.make({
+                command: commandText(command),
+                reason: `exited with code ${exitCode}`,
+                cause: exitCode,
+              }),
+          ),
+        )
     })
 
     const open = Effect.fn("Editor.open")(function* (location: SourceLocation) {

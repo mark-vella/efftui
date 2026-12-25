@@ -101,8 +101,8 @@ export const ObjectView = Schema.Struct({
  */
 export const LeaseView = Schema.Struct({
   leaseToken: DebuggerDomain.LeaseToken,
-  leaseGeneration: Schema.OptionFromOptionalKey(DebuggerDomain.LeaseGeneration),
-  authorityId: Schema.OptionFromOptionalKey(DebuggerDomain.AuthorityId),
+  leaseGeneration: DebuggerDomain.LeaseGeneration.pipe(Schema.OptionFromOptionalKey),
+  authorityId: DebuggerDomain.AuthorityId.pipe(Schema.OptionFromOptionalKey),
 })
 
 export type AttachView = typeof AttachView.Type
@@ -113,8 +113,8 @@ export type AttachView = typeof AttachView.Type
  */
 export const AttachView = Schema.Struct({
   leaseToken: DebuggerDomain.LeaseToken,
-  leaseGeneration: Schema.OptionFromOptionalKey(DebuggerDomain.LeaseGeneration),
-  authorityId: Schema.OptionFromOptionalKey(DebuggerDomain.AuthorityId),
+  leaseGeneration: DebuggerDomain.LeaseGeneration.pipe(Schema.OptionFromOptionalKey),
+  authorityId: DebuggerDomain.AuthorityId.pipe(Schema.OptionFromOptionalKey),
   attachmentGeneration: DebuggerDomain.AttachmentGeneration,
   dialect: DebuggerDomain.Dialect,
   foundPauseOnDefects: Schema.Boolean,

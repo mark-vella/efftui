@@ -38,7 +38,7 @@ const stateOf = SpanTree.SpanStatus.$match({
 })
 
 const summaryOf = (node: SpanTree.SpanNode): Budget.Clipped<Api.SpanSummary> => {
-  const name = Budget.clipText(SpanTree.label(node))
+  const name = Function.pipe(node, SpanTree.label, Budget.clipText)
 
   return {
     value: {
@@ -46,7 +46,7 @@ const summaryOf = (node: SpanTree.SpanNode): Budget.Clipped<Api.SpanSummary> => 
       traceId: SpanTree.snapshotOf(node.source).traceId,
       name: name.value,
       clientId: node.reporter.client,
-      state: stateOf(SpanTree.status(node)),
+      state: Function.pipe(node, SpanTree.status, stateOf),
       childCount: node.children.length,
       eventCount: node.events.length,
     },
@@ -161,7 +161,12 @@ export const SpansHandlers = HttpApiBuilder.group(
           const fromClient = (node: SpanTree.SpanNode) =>
             request.query.clientId === undefined || node.reporter.client === request.query.clientId
 
-          const roots = Array.filter(SpanTree.nodes(tree, Array.drop(tree.roots, start)), fromClient)
+          const roots = Function.pipe(
+            tree.roots,
+            Array.drop(start),
+            (spanIds) => SpanTree.nodes(tree, spanIds),
+            Array.filter(fromClient),
+          )
 
           const fitted = Budget.fit({
             items: Array.map(roots, rootSummaryOf(tree)),

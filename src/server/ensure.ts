@@ -230,10 +230,10 @@ const terminate = Effect.fn("Session.terminate")(function* (record: SessionRecor
 
   yield* removeMatchingSessionRecord(record)
 
-  const maybeOutcome = yield* StopOutcome.takeStopOutcome(record)
+  const outcome = yield* StopOutcome.takeStopOutcome(record).pipe(Effect.map(Option.getOrUndefined))
 
-  if (Option.isSome(maybeOutcome)) {
-    yield* StopOutcome.StopOutcome.match(maybeOutcome.value, {
+  if (outcome !== undefined) {
+    yield* StopOutcome.StopOutcome.match(outcome, {
       Completed: () => Effect.void,
       Failed: (failed) => failed.failure,
     })
@@ -320,17 +320,15 @@ const countOf = (maybeTimeouts: Option.Option<Timeouts>) =>
 
 /** The live session on `port`: its record, and the API answering `GET /api/info` as that record's session. */
 export const liveSession = Effect.fn("Session.live")(function* (port: number) {
-  const maybeRecord = yield* SessionRecord.recordIfReadable(port)
+  const record = yield* SessionRecord.recordIfReadable(port).pipe(Effect.map(Option.getOrUndefined))
 
-  if (Option.isNone(maybeRecord)) {
+  if (record === undefined) {
     return Option.none<LiveSession>()
   }
 
-  const probe = yield* SessionRecord.probeSession(maybeRecord.value)
+  const probe = yield* SessionRecord.probeSession(record)
 
-  return SessionRecord.SessionProbe.$is("Answers")(probe)
-    ? Option.some({ record: maybeRecord.value, info: probe.info })
-    : Option.none()
+  return SessionRecord.SessionProbe.$is("Answers")(probe) ? Option.some({ record, info: probe.info }) : Option.none()
 })
 
 /** Warns on stderr when `info` comes from a session another efftui version started; it is used anyway, because contracts change only additively. */
@@ -415,12 +413,12 @@ export const ensureSession = Effect.fn("Session.ensure")(
     const start = Effect.gen(function* () {
       yield* acquireStartLock(port)
 
-      const maybeRecord = yield* SessionRecord.recordIfReadable(port)
+      const record = yield* SessionRecord.recordIfReadable(port).pipe(Effect.map(Option.getOrUndefined))
 
-      if (Option.isSome(maybeRecord)) {
-        const probe = yield* SessionRecord.probeSession(maybeRecord.value)
+      if (record !== undefined) {
+        const probe = yield* SessionRecord.probeSession(record)
 
-        yield* observe(Option.some({ record: maybeRecord.value, probe }))
+        yield* observe(Option.some({ record, probe }))
 
         if (!SessionRecord.SessionProbe.$is("Silent")(probe)) {
           return
@@ -483,19 +481,19 @@ export const ensureSession = Effect.fn("Session.ensure")(
     })
 
     const spawnedFailed = Effect.gen(function* () {
-      const { spawned: maybeSpawned } = yield* Ref.get(progress)
+      const spawned = yield* Ref.get(progress).pipe(Effect.map((state) => Option.getOrUndefined(state.spawned)))
 
-      if (Option.isNone(maybeSpawned)) {
+      if (spawned === undefined) {
         return
       }
 
-      const hasExited = yield* Deferred.isDone(maybeSpawned.value.exit)
+      const hasExited = yield* Deferred.isDone(spawned.exit)
 
       if (!hasExited) {
         return
       }
 
-      const ended = yield* Deferred.await(maybeSpawned.value.exit)
+      const ended = yield* Deferred.await(spawned.exit)
 
       if (ended.code === 0) {
         return yield* Ref.update(progress, (state) => ({ ...state, spawned: Option.none() }))
@@ -582,13 +580,15 @@ export const stopSession = Effect.fn("Session.stop")(function* <E = never, R = n
   port: number,
   authorize?: (record: SessionRecord.SessionRecord) => Effect.Effect<void, E, R>,
 ) {
-  const maybeRecord = yield* SessionRecord.readSessionRecord(port).pipe(Effect.catchTags(stateFailures(port)))
+  const record = yield* SessionRecord.readSessionRecord(port).pipe(
+    Effect.catchTags(stateFailures(port)),
+    Effect.map(Option.getOrUndefined),
+  )
 
-  if (Option.isNone(maybeRecord)) {
+  if (record === undefined) {
     return SessionStopped.cases.NotRunning.make({ port })
   }
 
-  const record = maybeRecord.value
   const probe = yield* SessionRecord.probeSession(record)
 
   if (SessionRecord.SessionProbe.$is("Silent")(probe)) {

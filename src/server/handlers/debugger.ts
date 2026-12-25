@@ -127,16 +127,16 @@ export const DebuggerHandlers = HttpApiBuilder.group(
               ),
             )
 
-    const holderOf = (maybeLease: Option.Option<DebuggerDomain.LeaseToken>) =>
-      authority.renew(maybeLease).pipe(
-        Effect.andThen(authority.status),
-        Effect.flatMap((status) =>
-          status.controller.pipe(
-            Option.map((held) => held.consumer),
-            Effect.fromOption(() => DebuggerDomain.LeaseNotHeld.make({ lease: Option.none() })),
-          ),
-        ),
+    const holderOf = Effect.fnUntraced(function* (maybeLease: Option.Option<DebuggerDomain.LeaseToken>) {
+      yield* authority.renew(maybeLease)
+
+      const status = yield* authority.status
+
+      return yield* status.controller.pipe(
+        Option.map((held) => held.consumer),
+        Effect.fromOption(() => DebuggerDomain.LeaseNotHeld.make({ lease: Option.none() })),
       )
+    })
 
     const consumerOf = (
       maybeLease: Option.Option<DebuggerDomain.LeaseToken>,

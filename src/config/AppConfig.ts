@@ -28,7 +28,7 @@ const tuiSettings = {
       .annotate({ description: "Glob patterns for span names the Span Stack folds into one row" })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
-  editor: Schema.OptionFromOptionalKey(EditorCommand),
+  editor: EditorCommand.pipe(Schema.OptionFromOptionalKey),
 } satisfies { readonly [Key in SessionConfig.TuiKey]: Schema.Top }
 
 export type Settings = typeof Settings.Type
