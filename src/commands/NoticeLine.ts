@@ -1,3 +1,4 @@
+import * as Cause from "effect/Cause"
 import type * as Context from "effect/Context"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -44,6 +45,7 @@ const answerRequestLayer = AnswerRequest.toLayer(
     Effect.map(
       (services: Context.Context<Effect.Services<ReturnType<typeof answer>>>) => (args) =>
         answer(args.request).pipe(
+          Effect.catchCauseIf(Cause.hasInterruptsOnly, () => Effect.succeedNone),
           Effect.map((notice) => NoticeLineMessage.CompletedAnswerRequest({ notice })),
           Effect.provideContext(services),
         ),

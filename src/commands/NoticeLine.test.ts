@@ -329,6 +329,20 @@ it.live("export sent while a copy runs waits for the copy, then runs", () => {
   }).pipe(withServices({ terminal: slowCopy }))
 })
 
+it.effect("a command that interrupts itself leaves the line working, and later notices still go away", () =>
+  Effect.gen(function* () {
+    const line = yield* mountLine
+
+    yield* copying(Option.some({ name: "http.route", text: "/orders" }))
+    yield* noticeAfter(line, press("session.export"))
+    yield* TestClock.adjust("5 seconds")
+
+    const later = yield* reach(line, () => true)
+
+    expect(later).toEqual({ notice: Option.none(), running: 0 })
+  }).pipe(withServices({ terminal: Layer.mock(Terminal)({ copy: () => Effect.interrupt }) })),
+)
+
 it.effect("a failed export says why", () =>
   Effect.gen(function* () {
     const line = yield* mountLine
