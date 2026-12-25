@@ -6,8 +6,8 @@ authoritative, read-only reference for the libraries they contain:
 - `repos/effect` - the Effect TypeScript monorepo (v4).
 - `repos/opentui` - OpenTUI, the terminal UI framework.
 - `repos/vscode-extension` - the Effect Dev Tools VS Code extension.
-- `repos/xstate` - the XState monorepo (v6 beta), including
-  `@xstate/effect`.
+- `repos/xstate` - the XState monorepo (v6 beta). Nothing uses it any more;
+  removing it is the owner's call.
 
 Each prefix is a squashed snapshot of its pinned upstream commit:
 
@@ -31,7 +31,7 @@ Rules:
   for the runtime and imports only; they can be stale, partial, or built output.
 - Never edit, refresh or regenerate files under `repos/`.
 - Do not import from `repos/` - application code imports from the normal package
-  dependencies (`effect`, `@opentui/core`, `@opentui/react`, ...).
+  dependencies (`effect`, `@opentui/core`, `@effect/ui-opentui`, ...).
 
 ## Refreshing a Vendored Repository
 
@@ -74,8 +74,8 @@ with a merge commit.
 ## Reference Repositories (opensrc)
 
 `repos/` holds the core vendored libraries we build against. For third-party
-projects that demonstrate strong Effect, React, XState, or OpenTUI patterns,
-fetch the source with `opensrc` instead of cloning it by hand:
+projects that demonstrate strong Effect or OpenTUI patterns, fetch the source
+with `opensrc` instead of cloning it by hand:
 
 ```sh
 opensrc fetch <github-repo-url>      # or: opensrc fetch <owner>/<repo>
@@ -89,21 +89,24 @@ opensrc list                         # everything already cached
 the directory to read. Fetched sources follow the same rules as `repos/`:
 read-only reference material, never edited, never imported from.
 
-Before building a UI surface, machine, or service, check the relevant reference
-for a proven solution and follow it. This list is a starting point, not a fixed
-set - add repos as we find good patterns:
+Before building a UI surface or service, check the relevant reference for a
+proven solution and follow it. This list is a starting point, not a fixed set -
+add repos as we find good patterns:
 
-| Reference | Fetch                                     | What to copy from it                                                                         |
-| --------- | ----------------------------------------- | -------------------------------------------------------------------------------------------- |
-| t3code    | `opensrc fetch pingdotgg/t3code`          | React 19 + Effect Atom app, contracts, event-sourced decider/projector, multi-surface layout |
-| executor  | `opensrc fetch UsefulSoftwareCo/executor` | React + Effect Atom, package layering, plugin boundaries                                     |
-| rat-stack | `opensrc fetch joelhooks/rat-stack`       | XState 6 + `@xstate/effect` machines, `createEffectActor`, capability/projection design      |
-| opencode  | `opensrc fetch anomalyco/opencode`        | OpenTUI app shell, `@opentui/keymap`, leader/which-key sub-menus, dialogs, keybind table     |
-| hunk      | `opensrc fetch modem-dev/hunk`            | OpenTUI React app, panes/sidebar/status-line, themes, keyboard modes, PTY tests              |
-| ghui      | `opensrc fetch kitlangton/ghui`           | OpenTUI React keybind contexts, modal frames, view/workspace structure                       |
+| Reference | Fetch                                     | What to copy from it                                                                     |
+| --------- | ----------------------------------------- | ---------------------------------------------------------------------------------------- |
+| t3code    | `opensrc fetch pingdotgg/t3code`          | Effect Atom wiring, contracts, event-sourced decider/projector, multi-surface layout     |
+| executor  | `opensrc fetch UsefulSoftwareCo/executor` | Effect Atom wiring, package layering, plugin boundaries                                  |
+| rat-stack | `opensrc fetch joelhooks/rat-stack`       | capability/projection design                                                             |
+| opencode  | `opensrc fetch anomalyco/opencode`        | OpenTUI app shell, `@opentui/keymap`, leader/which-key sub-menus, dialogs, keybind table |
+| hunk      | `opensrc fetch modem-dev/hunk`            | OpenTUI app, panes/sidebar/status-line, themes, keyboard modes, PTY tests                |
+| ghui      | `opensrc fetch kitlangton/ghui`           | OpenTUI keybind contexts, modal frames, view/workspace structure                         |
 
-Use these heavily and copy what works; do not freestyle UI, key handling, or
-machine structure when a reference already solves it.
+Several of them draw with React. Take their structure and behaviour, and write
+the view with Effect UI.
+
+Use these heavily and copy what works; do not freestyle UI or key handling when
+a reference already solves it.
 
 ## Product and Architecture
 
@@ -116,27 +119,18 @@ match its behavior and information architecture instead of inventing a new one.
 The stack is fixed:
 
 - Effect v4 for services, schemas, streams, and concurrency.
-- XState 6 (`xstate`) with `@xstate/effect` for UI and lifecycle state.
-- React 19 rendered by `@opentui/react`.
-- OpenTUI for the UI: `@opentui/core`, `@opentui/react`, `@opentui/keymap`.
+- Effect UI (`effect/ui`, `@effect/ui-opentui`) for components and UI state.
+- OpenTUI for the terminal: `@opentui/core`, `@opentui/keymap`.
 
 Rules:
 
 - From the first release, session HTTP and SSE contracts change only additively
   so sessions started by older released efftui versions stay usable. A
   breaking change needs an owner decision.
-- **Keep state out of React.** Components are presentational: they read atoms
-  and dispatch events. No `useState` / `useReducer` / `useEffect` for
-  application state, and no ad-hoc stores or context holding domain state.
-- **One machine per UI chunk.** Each screen, pane, or flow is a `setupEffect`
-  machine whose declared `createEffectLogic` actors own side effects. Expose it to
-  React with `createActorAtoms` (`@xstate/effect/atom`) and `@effect/atom-react`
-  (`useAtomValue` / `useAtomSuspense` / `useAtomSet`), sharing one
-  `Atom.runtime` and `RegistryProvider`. `useSelector` from `@xstate/react` on
-  an existing `EffectActor` is the alternative. See
-  `repos/xstate/packages/xstate-effect/docs/atoms-and-react.md`.
-- Start Effect-backed machines with `createEffectActor`, never `createActor`.
-  Register side effects as declared `createEffectLogic` actors; do not inline them.
+- **Keep facts out of components.** A component's Model holds UI state only.
+  Facts stay in Effect services and reach it through subscriptions; do not
+  hand-roll state that an atom or a component already owns. A side effect is a
+  `Command` or a `Mount`.
 - **Build in vertical chunks.** Ship each surface as a working, testable chunk
   before starting the next. Do not scaffold several unfinished surfaces at once.
 - Use `@opentui/keymap` for all key handling, modeled on opencode: a declarative
@@ -148,19 +142,15 @@ Rules:
   focused pane, `tab` / `shift+tab` to move between panes, `?` for help, `esc`
   to cancel, and discoverable sub-menus for everything else.
 
-### Moving to Effect UI
+### Writing a component
 
-The UI has moved from React and XState to Effect UI (`effect/ui`, `@effect/ui-opentui`): no React component and no machine
-is left outside tests, and the React and XState rules above apply to no new code. Read `repos/effect/packages/effect/src/ui` and
-`repos/effect/packages/ui/opentui` before writing a component.
+Read `repos/effect/packages/effect/src/ui` and `repos/effect/packages/ui/opentui` first.
 
 - Write a new view as an `OpenTui.component` in `<section>/views/<view>/<Name>.ts`, with its pure state changes in
-  `state.ts` beside it. `src/clients/views/list/` is the example. Do not add a React view or a machine.
+  `state.ts` beside it. `src/clients/views/list/` is the example.
 - When the views of a section share facts, such as a selection, the section has a component of its own in
   `<section>/wiring.ts`. It subscribes to the services, gives the facts to its views as props and handles what they emit.
   `src/metrics/wiring.ts` is the example.
-- A component's Model holds UI state only. Facts stay in Effect services and reach it through subscriptions. A side
-  effect is a `Command` or a `Mount`.
 - Shared parts: `src/ui/text.ts` (the only file that may use `h.text`, `h.span` and the other text elements),
   `src/ui/overlay.ts`, `src/ui/measured.ts`, `src/ui/split-pane.ts`, `src/ui/shared.ts` and
   `src/keymap/KeyCommands.ts`. Add to one of them only what the view you are writing needs.
@@ -172,7 +162,6 @@ is left outside tests, and the React and XState rules above apply to no new code
   the key press, and `SwitchKeyLayers` turns its layers on and off inside the shell's update, so every key of one
   terminal read finds the state the key before it left. The keys that quit do not go through the shell, so they work
   after it crashed. `src/keymap/key-order.test.ts` and `src/app/crashed-pane.test.ts` check this.
-- Slice 9 removes the React and XState packages, their lint rules and the rules above that name them.
 - Test a component with `src/testing/component.ts`: mount it with `TestHost.mount`, send keys with `press`, wait with
   `reach`.
 
@@ -246,7 +235,7 @@ names its version. Run the app with `bun run start`, the quick checks with
 `bun run check` (typecheck, lint and formatting) and everything with
 `bun run gate`.
 
-## Learning Effect, XState, React, and OpenTUI
+## Learning Effect and OpenTUI
 
 This repository uses Effect v4. Read the vendored sources, never `node_modules`.
 Their pins are in the table at the top of this file:
@@ -256,12 +245,8 @@ Their pins are in the table at the top of this file:
 - For deeper material and runnable examples, read `repos/effect/ai-docs/src`.
 - For API details the guide does not cover, read the source in
   `repos/effect/packages/effect/src`.
-- For XState v6 and `@xstate/effect`, read
-  `repos/xstate/packages/xstate-effect/README.md` and its `docs/` (especially
-  `atoms-and-react.md`, `effect-logic.md`, and `matching-states.md`). v6 beta
-  syntax differs from v5 - verify machine configs against the source, not memory.
-- For React/Effect UI wiring, consult the `t3code` and `executor` references
-  above; do not hand-roll state that an atom or machine already owns.
+- For Effect UI, read the sources that
+  [Writing a component](#writing-a-component) names.
 - For OpenTUI work, read `repos/opentui` (`AGENTS.md`, package docs, and source).
 - For the Dev Tools protocol and extension behavior, read
   `repos/vscode-extension`.
@@ -323,8 +308,7 @@ starting the matching task:
   code.
 - `effect-v3-to-v4` (official Effect skill) - migrating across the v3/v4
   boundary.
-- `opentui` - building terminal UIs with OpenTUI (Core, React, components,
-  testing).
+- `opentui` - building terminal UIs with OpenTUI (Core, components, testing).
 - `herdr` - controlling the Herdr terminal multiplexer.
 - `traits` - capturing Mark's coding preferences and checking work against them
   (see [Traits](#traits)). Its source is the installed `traits` package, so run
@@ -409,7 +393,7 @@ prints its Cause. The lint rule `efftui/no-manual-effect-run-in-tests` rejects `
   at runtime falls back to the real environment.
 - Both runners send `Console` output to `TestConsole`. To check what a test printed, read `TestConsole.logLines` and
   `TestConsole.errorLines`; a spy on `console` sees nothing and passes.
-- Wait on a readiness signal (`waitFor(actor, ...)`, a `Deferred`, a `Latch`), never a fixed sleep. A sleep is fine
+- Wait on a readiness signal (`reach`, `frameShowing`, a `Deferred`, a `Latch`), never a fixed sleep. A sleep is fine
   only when the delay is the behaviour under test.
 - Render tests stay on `bun:test` and reach Effects through a `src/testing` helper, such as `startSession` in
   `app-session.ts`, `onDisk` and `temporaryDirectory` in `disk.ts`, or `pickFreePort` in `free-port.ts`.
@@ -645,7 +629,7 @@ The root config files, `tools/oxlint/`, `tools/gate/` and the bundled files in `
 
 ## Effect gates
 
-Read Effect from `repos/effect/`, as [Learning Effect](#learning-effect-xstate-react-and-opentui) says: `LLMS.md`, `ai-docs/src` and `packages/effect/src`. Prefer a pattern from there over memory: Effect 4 differs from what you know. Its tests show real use, and its v3 migration notes help with old code. Search tools skip `repos/`, so name the path: `rg <term> repos/effect/packages`. When still in doubt about real-world Effect v4 architecture or patterns, check the curated repositories in `.agents/effect-references.md`.
+Read Effect from `repos/effect/`, as [Learning Effect](#learning-effect-and-opentui) says: `LLMS.md`, `ai-docs/src` and `packages/effect/src`. Prefer a pattern from there over memory: Effect 4 differs from what you know. Its tests show real use, and its v3 migration notes help with old code. Search tools skip `repos/`, so name the path: `rg <term> repos/effect/packages`. When still in doubt about real-world Effect v4 architecture or patterns, check the curated repositories in `.agents/effect-references.md`.
 
 Our gates are stricter than those examples. Write these forms:
 
