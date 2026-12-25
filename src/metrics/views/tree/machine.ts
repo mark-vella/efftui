@@ -1,65 +1,12 @@
-import * as Equal from "effect/Equal"
-import * as Option from "effect/Option"
-import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 
-import { scrollTopFor } from "@efftui/app/scroll.ts"
 import { CommandRequest } from "@efftui/commands/CommandRequests.ts"
-import type { Selected } from "@efftui/commands/selection.ts"
-import {
-  MetricsFacts,
-  noFacts,
-  noSourceLocation,
-  rowAtCursor,
-  rowsOf,
-  selectedKey,
-  treeSplit,
-} from "@efftui/metrics/facts.ts"
-import { cursorIndex, TreeRow } from "@efftui/metrics/tree.ts"
-import * as Details from "@efftui/ui/details.ts"
-import { metricRows } from "@efftui/ui/layout-budget.ts"
+import { MetricsFacts, noFacts } from "@efftui/metrics/facts.ts"
 import { setupEffect } from "@xstate/effect"
 
-import { treeDetails, treeDetailsRows } from "./pane.ts"
+import * as State from "./state.ts"
 
-const TreeContext = Schema.Struct({ facts: MetricsFacts, treeScroll: Schema.Int, details: Details.LineCursor })
-
-type TreeContext = typeof TreeContext.Type
-
-const factsChanged = (context: TreeContext, facts: MetricsFacts): TreeContext => {
-  const rows = rowsOf(facts)
-
-  return {
-    facts,
-    treeScroll: scrollTopFor(
-      context.treeScroll,
-      cursorIndex(rows, facts.cursor),
-      rows.length,
-      metricRows(treeSplit(facts)),
-    ),
-    details: Equal.equals(selectedKey(context.facts), selectedKey(facts)) ? context.details : Details.cursorAtTop,
-  }
-}
-
-const movedDetails = ({ facts, details }: TreeContext, by: number) =>
-  Details.movedCursor(details, treeDetails(facts).full, treeDetailsRows(facts), by)
-
-const copyOfRow = TreeRow.$match({
-  Metric: ({ view }) => ({ name: view.id, text: view.headline }),
-  Detail: ({ metricId, detail }) => ({ name: `${detail.label} of ${metricId}`, text: detail.value }),
-})
-
-const treeSelected = ({ facts }: TreeContext): Option.Option<Selected> =>
-  Option.map(rowAtCursor(facts), (row) => ({
-    copy: Option.some(copyOfRow(row)),
-    location: Result.fail(noSourceLocation),
-  }))
-
-const treeDetailsSelected = ({ facts, details }: TreeContext): Option.Option<Selected> =>
-  Option.map(rowAtCursor(facts), () => ({
-    copy: Details.copyAtCursor(details, treeDetails(facts).full),
-    location: Result.fail(noSourceLocation),
-  }))
+const TreeContext = Schema.Struct({ facts: MetricsFacts, ...State.TreeState.fields })
 
 const ready = (seq: number, request: CommandRequest) => ({ type: "REQUEST.READY" as const, seq, request })
 
@@ -82,16 +29,20 @@ export const metricsTreeMachine = setupEffect({
   },
 }).createMachine({
   id: "metricsTree",
-  context: { facts: noFacts, treeScroll: 0, details: Details.cursorAtTop },
+  context: { facts: noFacts, ...State.initialState },
   on: {
-    "FACTS.CHANGED": ({ context, event }) => ({ context: factsChanged(context, event.facts) }),
-    "DETAILS.SCROLL_DOWN": ({ context }) => ({ context: { details: movedDetails(context, 1) } }),
-    "DETAILS.SCROLL_UP": ({ context }) => ({ context: { details: movedDetails(context, -1) } }),
+    "FACTS.CHANGED": ({ context, event }) => ({
+      context: { facts: event.facts, ...State.factsChanged(context, { before: context.facts, after: event.facts }) },
+    }),
+    "DETAILS.SCROLL_DOWN": ({ context }) => ({ context: State.detailsMoved(context, context.facts, 1) }),
+    "DETAILS.SCROLL_UP": ({ context }) => ({ context: State.detailsMoved(context, context.facts, -1) }),
     "VALUE.COPY": ({ context, event }, enq) =>
-      enq.emit(ready(event.seq, CommandRequest.cases.Copy.make({ selected: treeSelected(context) }))),
+      enq.emit(ready(event.seq, CommandRequest.cases.Copy.make({ selected: State.rowSelected(context.facts) }))),
     "DETAILS.COPY": ({ context, event }, enq) =>
-      enq.emit(ready(event.seq, CommandRequest.cases.Copy.make({ selected: treeDetailsSelected(context) }))),
+      enq.emit(
+        ready(event.seq, CommandRequest.cases.Copy.make({ selected: State.detailSelected(context, context.facts) })),
+      ),
     "LOCATION.REVEAL": ({ context, event }, enq) =>
-      enq.emit(ready(event.seq, CommandRequest.cases.Reveal.make({ selected: treeSelected(context) }))),
+      enq.emit(ready(event.seq, CommandRequest.cases.Reveal.make({ selected: State.rowSelected(context.facts) }))),
   },
 })

@@ -30,7 +30,6 @@ export const MetricsFacts = Schema.Struct({
   clients: Schema.Array(ClientInfo),
   expansion: MetricsTree.Expansion,
   cursor: Schema.Option(MetricsTree.RowId),
-  shown: MetricsView,
   body: Viewport,
 })
 
@@ -44,7 +43,6 @@ export const noFacts: MetricsFacts = {
   clients: [],
   expansion: {},
   cursor: Option.none(),
-  shown: "tree",
   body: { columns: 0, rows: 0 },
 }
 

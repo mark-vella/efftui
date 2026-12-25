@@ -1,52 +1,12 @@
-import * as Equal from "effect/Equal"
-import * as Option from "effect/Option"
-import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 
-import { scrollTopFor } from "@efftui/app/scroll.ts"
 import { CommandRequest } from "@efftui/commands/CommandRequests.ts"
-import type { Selected } from "@efftui/commands/selection.ts"
-import {
-  chartsSplitOf,
-  MetricsFacts,
-  noFacts,
-  noSourceLocation,
-  selectedIndex,
-  selectedKey,
-  selectedView,
-} from "@efftui/metrics/facts.ts"
-import { chartListRows } from "@efftui/ui/layout-budget.ts"
+import { MetricsFacts, noFacts } from "@efftui/metrics/facts.ts"
 import { setupEffect } from "@xstate/effect"
 
-import { clampedOffset } from "./MetricChart.ts"
-import { chartDetailsWindow } from "./pane.ts"
+import * as State from "./state.ts"
 
-const ChartsContext = Schema.Struct({ facts: MetricsFacts, chartsScroll: Schema.Int, details: Schema.Int })
-
-type ChartsContext = typeof ChartsContext.Type
-
-const factsChanged = (context: ChartsContext, facts: MetricsFacts): ChartsContext => ({
-  facts,
-  chartsScroll: scrollTopFor(
-    context.chartsScroll,
-    selectedIndex(facts),
-    facts.views.length,
-    chartListRows(chartsSplitOf(facts)),
-  ),
-  details: Equal.equals(selectedKey(context.facts), selectedKey(facts)) ? context.details : 0,
-})
-
-const scrolledDetails = ({ facts, details }: ChartsContext, by: number) =>
-  Option.match(chartDetailsWindow(facts), {
-    onNone: () => 0,
-    onSome: (window) => clampedOffset({ ...window, offset: details + by }),
-  })
-
-const chartsSelected = ({ facts }: ChartsContext): Option.Option<Selected> =>
-  Option.map(selectedView(facts), (view) => ({
-    copy: Option.some({ name: view.id, text: view.headline }),
-    location: Result.fail(noSourceLocation),
-  }))
+const ChartsContext = Schema.Struct({ facts: MetricsFacts, ...State.ChartsState.fields })
 
 const ready = (seq: number, request: CommandRequest) => ({ type: "REQUEST.READY" as const, seq, request })
 
@@ -69,16 +29,18 @@ export const metricsChartsMachine = setupEffect({
   },
 }).createMachine({
   id: "metricsCharts",
-  context: { facts: noFacts, chartsScroll: 0, details: 0 },
+  context: { facts: noFacts, ...State.initialState },
   on: {
-    "FACTS.CHANGED": ({ context, event }) => ({ context: factsChanged(context, event.facts) }),
-    "DETAILS.SCROLL_DOWN": ({ context }) => ({ context: { details: scrolledDetails(context, 1) } }),
-    "DETAILS.SCROLL_UP": ({ context }) => ({ context: { details: scrolledDetails(context, -1) } }),
+    "FACTS.CHANGED": ({ context, event }) => ({
+      context: { facts: event.facts, ...State.factsChanged(context, { before: context.facts, after: event.facts }) },
+    }),
+    "DETAILS.SCROLL_DOWN": ({ context }) => ({ context: State.detailsScrolled(context, context.facts, 1) }),
+    "DETAILS.SCROLL_UP": ({ context }) => ({ context: State.detailsScrolled(context, context.facts, -1) }),
     "VALUE.COPY": ({ context, event }, enq) =>
-      enq.emit(ready(event.seq, CommandRequest.cases.Copy.make({ selected: chartsSelected(context) }))),
+      enq.emit(ready(event.seq, CommandRequest.cases.Copy.make({ selected: State.metricSelected(context.facts) }))),
     "DETAILS.COPY": ({ context, event }, enq) =>
-      enq.emit(ready(event.seq, CommandRequest.cases.Copy.make({ selected: chartsSelected(context) }))),
+      enq.emit(ready(event.seq, CommandRequest.cases.Copy.make({ selected: State.metricSelected(context.facts) }))),
     "LOCATION.REVEAL": ({ context, event }, enq) =>
-      enq.emit(ready(event.seq, CommandRequest.cases.Reveal.make({ selected: chartsSelected(context) }))),
+      enq.emit(ready(event.seq, CommandRequest.cases.Reveal.make({ selected: State.metricSelected(context.facts) }))),
   },
 })

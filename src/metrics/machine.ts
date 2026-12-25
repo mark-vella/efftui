@@ -5,9 +5,7 @@ import * as Effect from "effect/Effect"
 import * as Function from "effect/Function"
 import * as HashMap from "effect/HashMap"
 import * as Match from "effect/Match"
-import * as Number from "effect/Number"
 import * as Option from "effect/Option"
-import * as Record from "effect/Record"
 import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -23,72 +21,10 @@ import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { createEffectLogic, createEffectEventStreamLogic, setupEffect } from "@xstate/effect"
 
-import { MetricsFacts, MetricsView, noFacts, rowAtCursor, rowsOf, selectedIndex } from "./facts.ts"
-import { frameHistory, framePolledAt, frameViews } from "./frame.ts"
-import { MetricsPoller, PollIntervalMillis } from "./poller.ts"
+import { MetricsFacts, MetricsView, noFacts } from "./facts.ts"
+import { MetricsPoller } from "./poller.ts"
 import { PolledMetrics } from "./polling.ts"
-import { moveCursor, TreeRow } from "./tree.ts"
-
-const IntervalPresets = Array.map(PollIntervalMillis.literals, Duration.millis)
-
-const slowerPreset = (interval: Duration.Duration) =>
-  Array.findFirst(IntervalPresets, (preset) => Duration.isGreaterThan(preset, interval))
-
-const fasterPreset = (interval: Duration.Duration) =>
-  Array.findLast(IntervalPresets, (preset) => Duration.isLessThan(preset, interval))
-
-const moveTreeBy = (facts: MetricsFacts, offset: number) => ({
-  cursor: moveCursor(rowsOf(facts), facts.cursor, offset),
-})
-
-const moveChartBy = (facts: MetricsFacts, offset: number) => {
-  const index = Number.clamp(selectedIndex(facts) + offset, {
-    minimum: 0,
-    maximum: Number.max(facts.views.length - 1, 0),
-  })
-
-  return Option.match(Array.get(facts.views, index), {
-    onNone: () => undefined,
-    onSome: (view) => ({ context: { cursor: Option.some({ key: view.key, detail: Option.none() }) } }),
-  })
-}
-
-const expandableAtCursor = (facts: MetricsFacts) =>
-  rowAtCursor(facts).pipe(
-    Option.flatMap(
-      TreeRow.$match({
-        Metric: ({ view, expandable }) => (expandable ? Option.some(view.key) : Option.none()),
-        Detail: () => Option.none(),
-      }),
-    ),
-  )
-
-const collapsibleAtCursor = (facts: MetricsFacts) =>
-  rowAtCursor(facts).pipe(
-    Option.flatMap(
-      TreeRow.$match({
-        Metric: ({ view, expanded }) => (expanded ? Option.some(view.key) : Option.none()),
-        Detail: ({ key }) => Option.some(key),
-      }),
-    ),
-  )
-
-const folded = (facts: MetricsFacts, key: string, expanded: boolean) => ({
-  expansion: Record.set(facts.expansion, key, expanded),
-  cursor: Option.some({ key, detail: Option.none() }),
-})
-
-const expand = (facts: MetricsFacts) =>
-  Option.match(expandableAtCursor(facts), {
-    onNone: () => undefined,
-    onSome: (key) => ({ context: folded(facts, key, true) }),
-  })
-
-const collapse = (facts: MetricsFacts) =>
-  Option.match(collapsibleAtCursor(facts), {
-    onNone: () => undefined,
-    onSome: (key) => ({ context: folded(facts, key, false) }),
-  })
+import * as State from "./state.ts"
 
 const pollAt = (preset: Option.Option<Duration.Duration>) =>
   Option.match(preset, {
@@ -179,11 +115,11 @@ const OrderedRequests = Schema.Struct({
 
 type OrderedRequests = typeof OrderedRequests.Type
 
-const MetricsContext = Schema.Struct({ ...MetricsFacts.fields, requests: OrderedRequests })
+const MetricsContext = Schema.Struct({ ...MetricsFacts.fields, shown: MetricsView, requests: OrderedRequests })
 
 type MetricsContext = typeof MetricsContext.Type
 
-export const factsOf = (context: MetricsContext): MetricsFacts => Struct.omit(context, ["requests"])
+export const factsOf = (context: MetricsContext): MetricsFacts => Struct.omit(context, ["shown", "requests"])
 
 const releasable = ({ submitted, pending }: OrderedRequests) =>
   Array.unfold(submitted, (seq) =>
@@ -240,23 +176,21 @@ export const metricsMachine = setupEffect({
   },
 }).createMachine({
   id: "metrics",
-  context: { ...noFacts, requests: { next: 0, submitted: 0, pending: HashMap.empty() } },
+  context: { ...noFacts, shown: "tree", requests: { next: 0, submitted: 0, pending: HashMap.empty() } },
   invoke: [{ src: "polledChanges" }, { src: "intervalChanges" }, { src: "clientsChanges" }, { src: "clockTicks" }],
   on: {
-    "POLLED.CHANGED": ({ event: { status, frame } }) => ({
-      context: { status, views: frameViews(frame), history: frameHistory(frame), lastPoll: framePolledAt(frame) },
-    }),
+    "POLLED.CHANGED": ({ event }) => ({ context: State.polledChanged(event) }),
     "INTERVAL.CHANGED": ({ event }) => ({ context: { interval: event.interval } }),
     "CLIENTS.CHANGED": ({ event }) => ({ context: { clients: event.clients } }),
     "CLOCK.TICKED": ({ event }) => ({ context: { now: Option.some(event.now) } }),
     "VIEW.SHOWN": ({ event }) => ({ context: { shown: event.view } }),
     "VIEWPORT.RESIZED": ({ event }) => ({ context: { body: event } }),
-    "CURSOR.NEXT": ({ context }) => ({ context: moveTreeBy(context, 1) }),
-    "CURSOR.PREV": ({ context }) => ({ context: moveTreeBy(context, -1) }),
-    "CHART.NEXT": ({ context }) => moveChartBy(context, 1),
-    "CHART.PREV": ({ context }) => moveChartBy(context, -1),
-    "METRIC.EXPAND": ({ context }) => expand(context),
-    "METRIC.COLLAPSE": ({ context }) => collapse(context),
+    "CURSOR.NEXT": ({ context }) => ({ context: State.cursorMoved(context, 1) }),
+    "CURSOR.PREV": ({ context }) => ({ context: State.cursorMoved(context, -1) }),
+    "CHART.NEXT": ({ context }) => ({ context: State.chartMoved(context, 1) }),
+    "CHART.PREV": ({ context }) => ({ context: State.chartMoved(context, -1) }),
+    "METRIC.EXPAND": ({ context }) => ({ context: State.metricExpanded(context) }),
+    "METRIC.COLLAPSE": ({ context }) => ({ context: State.metricCollapsed(context) }),
     "VIEW.COMMAND": ({ context, event }, enq) =>
       Match.value(event.command.type).pipe(
         Match.when(Schema.is(DetailsScroll), (type) => {
@@ -303,8 +237,8 @@ export const metricsMachine = setupEffect({
       on: {
         "METRICS.RESET": { target: "resetting" },
         "POLLING.RESUME": { target: "resuming" },
-        "INTERVAL.SLOWER": ({ context }) => context.interval.pipe(slowerPreset, pollAt),
-        "INTERVAL.FASTER": ({ context }) => context.interval.pipe(fasterPreset, pollAt),
+        "INTERVAL.SLOWER": ({ context }) => context.interval.pipe(State.slowerPreset, pollAt),
+        "INTERVAL.FASTER": ({ context }) => context.interval.pipe(State.fasterPreset, pollAt),
       },
     },
     resetting: {
