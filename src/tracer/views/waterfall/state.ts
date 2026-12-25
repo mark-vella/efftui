@@ -19,17 +19,17 @@ import * as LayoutBudget from "@efftui/ui/layout-budget.ts"
 
 import * as TimelineLayout from "./TimelineLayout.ts"
 
-const Selection = Schema.Struct({ spanId: Schema.String, index: Schema.Int })
-
 type Selection = typeof Selection.Type
 
-const Framing = Schema.Struct({ bounds: ViewWindow.TimeWindowSchema, window: ViewWindow.TimeWindowSchema })
+const Selection = Schema.Struct({ spanId: Schema.String, index: Schema.Int })
 
 type Framing = typeof Framing.Type
 
-const Held = Schema.Literals(["nothing", "scope", "span", "scopeAndSpan"])
+const Framing = Schema.Struct({ bounds: ViewWindow.TimeWindowSchema, window: ViewWindow.TimeWindowSchema })
 
 type Held = typeof Held.Type
+
+const Held = Schema.Literals(["nothing", "scope", "span", "scopeAndSpan"])
 
 const holdsSpan = (held: Held) => held === "span" || held === "scopeAndSpan"
 
@@ -46,11 +46,11 @@ export const TimelineState = Schema.Struct({
   scope: TraceScope,
   held: Held,
   expanded: Schema.HashSet(Schema.String),
-  selection: Schema.Option(Selection),
-  framing: Schema.Option(Framing),
+  selection: Selection.pipe(Schema.Option),
+  framing: Framing.pipe(Schema.Option),
   following: Schema.Boolean,
   now: Schema.BigInt,
-  origin: Schema.Option(Schema.BigInt),
+  origin: Schema.BigInt.pipe(Schema.Option),
   scrollTop: Schema.Int,
   body: Viewport,
   details: Details.LineCursor,

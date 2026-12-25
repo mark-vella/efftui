@@ -25,11 +25,11 @@ export const MetricsFacts = Schema.Struct({
   history: MetricHistory,
   status: PollingStatus,
   interval: Schema.Duration,
-  lastPoll: Schema.Option(Schema.DateTimeUtc),
-  now: Schema.Option(Schema.DateTimeUtc),
+  lastPoll: Schema.DateTimeUtc.pipe(Schema.Option),
+  now: Schema.DateTimeUtc.pipe(Schema.Option),
   clients: Schema.Array(ClientInfo),
   expansion: MetricsTree.Expansion,
-  cursor: Schema.Option(MetricsTree.RowId),
+  cursor: MetricsTree.RowId.pipe(Schema.Option),
   body: Viewport,
 })
 

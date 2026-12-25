@@ -14,12 +14,12 @@ import * as HeatmapChart from "./HeatmapChart.ts"
 import * as LatencyGrid from "./LatencyGrid.ts"
 import { cellDetails, noCellDetails } from "./details.ts"
 
+type Cursor = typeof Cursor.Type
+
 const Cursor = Schema.TaggedUnion({
   OnBusiest: {},
   OnPoint: { end: Schema.BigInt, bucket: Schema.Int },
 })
-
-type Cursor = typeof Cursor.Type
 
 const onBusiest = Cursor.cases.OnBusiest.make({})
 

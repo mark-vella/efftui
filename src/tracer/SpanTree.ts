@@ -96,7 +96,7 @@ const linkedSpan = Schema.TaggedStruct("Span", {
   sampled: Schema.Boolean,
   attributes: Schema.ReadonlyMap(Schema.String, Schema.Any),
   status: DevToolsSchema.SpanStatus,
-  parent: Schema.Option(parentReference),
+  parent: parentReference.pipe(Schema.Option),
 })
 
 export const SpanNodeSchema = Schema.Struct({

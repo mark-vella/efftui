@@ -97,13 +97,13 @@ export type ClientsState = typeof ClientsState.Type
 export const ClientsState = Schema.Struct({
   server: ServerView,
   clients: Schema.Array(DevToolsDomain.ClientInfo),
-  active: Schema.Option(DevToolsDomain.ClientId),
+  active: DevToolsDomain.ClientId.pipe(Schema.Option),
   cursor: Schema.Int,
   log: Schema.Array(LogEntry),
   detailsScroll: Schema.Int,
   listScroll: Schema.Int,
-  viewport: Schema.Option(Viewport),
-  logRows: Schema.Option(Schema.Int),
+  viewport: Viewport.pipe(Schema.Option),
+  logRows: Schema.Int.pipe(Schema.Option),
 })
 
 export const initialState: ClientsState = {

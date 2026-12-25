@@ -137,7 +137,7 @@ export const FlamePane = OpenTui.component({
     focus: Pane,
     active: Schema.Boolean,
     /** The root of the trace the Waterfall shows, which `t` narrows to. */
-    waterfallTrace: Schema.Option(Schema.String),
+    waterfallTrace: Schema.String.pipe(Schema.Option),
   }),
   model: State.FlameState,
   message: FlameMessage,

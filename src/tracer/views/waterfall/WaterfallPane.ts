@@ -56,7 +56,7 @@ export const WaterfallMessage = UiSchema.TaggedEnum({
 })
 
 export const WaterfallEvents = UiSchema.TaggedEnum({
-  SelectedTrace: { rootId: Schema.Option(Schema.String) },
+  SelectedTrace: { rootId: Schema.String.pipe(Schema.Option) },
 })
 
 const treeChanges = Subscription.make(
@@ -157,7 +157,7 @@ export const WaterfallPane = OpenTui.component({
     focus: Pane,
     active: Schema.Boolean,
     /** The span under the Tree's cursor, whose trace the pane opens on until a key here chooses another. */
-    treeSpan: Schema.Option(Schema.String),
+    treeSpan: Schema.String.pipe(Schema.Option),
   }),
   model: State.TimelineState,
   message: WaterfallMessage,
