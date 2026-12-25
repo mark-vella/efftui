@@ -87,7 +87,7 @@ for (const { where, layer } of appLayers) {
             MetricsApp.counter("c.count", 1),
             described("Request time"),
           ])
-          yield* reach(section, (model) => model.views.length === 3)
+          yield* reach(section, (model) => model.facts.views.length === 3)
 
           const maybeAfterNewMetric = yield* copiedAtCursor([])
           const maybeOnAnotherMetric = yield* copiedAtCursor(times(9, "metric.next"))

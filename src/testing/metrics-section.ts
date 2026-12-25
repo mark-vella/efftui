@@ -75,7 +75,7 @@ export const startMetricsApp = Effect.fnUntraced(function* (metrics: ReadonlyArr
 
   const app = yield* connectMetricsApp(port, metrics)
 
-  yield* reach(section, (model) => model.views.length === metrics.length)
+  yield* reach(section, (model) => model.facts.views.length === metrics.length)
 
   return { section, app }
 })
@@ -99,7 +99,7 @@ const childModel = (section: MountedSection, child: string) =>
 export const treeAfter = Effect.fnUntraced(function* (section: MountedSection, commands: ReadonlyArray<CommandId>) {
   yield* press(...commands)
 
-  const facts = yield* reach(section, () => true)
+  const { facts } = yield* reach(section, () => true)
 
   return metricsTreePane(facts, childModel(section, "MetricsPane").pipe(Option.flatMap(treeState), Option.getOrThrow))
 })
@@ -108,7 +108,7 @@ export const treeAfter = Effect.fnUntraced(function* (section: MountedSection, c
 export const chartsAfter = Effect.fnUntraced(function* (section: MountedSection, commands: ReadonlyArray<CommandId>) {
   yield* press(...commands)
 
-  const facts = yield* reach(section, () => true)
+  const { facts } = yield* reach(section, () => true)
 
   return chartsPane(facts, childModel(section, "ChartsPane").pipe(Option.flatMap(chartsState), Option.getOrThrow))
 })
