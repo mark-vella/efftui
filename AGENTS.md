@@ -201,11 +201,10 @@ section moves, the React and XState rules above hold for it. Read `repos/effect/
 - A section (`clients`, `tracer`, `metrics`, `debug`) owns its domain facts at
   `src/<section>/`, lists its surfaces' views in `<section>/routes.ts`, and
   keeps each view at `<section>/views/<view>/` with that view's own machine.
-  Only `<section>/wiring.ts`, `src/app`, `src/commands/atoms.ts` and
-  `src/keymap/register.ts` import a view. A view never imports another view
-  or its section's `wiring.ts`; it reads a cross-view fact through a section
-  channel (`<section>/atoms.ts`, forwarded in `wiring.ts`). The lint rule
-  `efftui/view-boundaries` enforces this.
+  Only `<section>/wiring.ts` and `src/app` import a view. A view never imports
+  another view or its section's `wiring.ts`; it reads a cross-view fact through
+  a section channel (`<section>/atoms.ts`, forwarded in `wiring.ts`). The lint
+  rule `efftui/view-boundaries` enforces this.
 - Keep code clean: separate logical groups of statements with a blank line,
   keep related variables together, write few comments, and test behaviour, not
   implementation.
