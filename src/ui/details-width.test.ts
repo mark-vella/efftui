@@ -72,8 +72,15 @@ const spanOf = (tree: SpanTree.SpanTree, spanId: string, now = 0n) =>
 const waterfallSpanOf = (tree: SpanTree.SpanTree, spanId: string, now = 0n) =>
   Option.getOrThrow(SpanDetails.spanDetails(tree, spanId, now, Option.some(SpanDetails.Origin.TraceRoot({ at: 0n }))))
 
-const nested = (name: string, child: string, overlapping: boolean, millis = 10) =>
-  treeOf([
+const nested = (calls: {
+  readonly name: string
+  readonly child: string
+  readonly overlapping: boolean
+  readonly millis?: number | undefined
+}) => {
+  const { name, child, overlapping, millis = 10 } = calls
+
+  return treeOf([
     TracerFixtures.span({ spanId: name, name, status: TracerFixtures.succeededBetween("0", `${millis * 1_000_000}`) }),
     ...Array.map([0, 1], (index) =>
       TracerFixtures.span({
@@ -86,9 +93,12 @@ const nested = (name: string, child: string, overlapping: boolean, millis = 10) 
       }),
     ),
   ])
+}
 
-const halfRunning = (name: string, child: string, millis: number) =>
-  treeOf([
+const halfRunning = (calls: { readonly name: string; readonly child: string; readonly millis: number }) => {
+  const { name, child, millis } = calls
+
+  return treeOf([
     TracerFixtures.span({ spanId: name, name, status: TracerFixtures.succeededBetween("0", `${millis * 1_000_000}`) }),
     TracerFixtures.span({
       spanId: `${child}-ended`,
@@ -103,6 +113,7 @@ const halfRunning = (name: string, child: string, millis: number) =>
       parent: TracerFixtures.someParent(TracerFixtures.spanJson({ spanId: name, name })),
     }),
   ])
+}
 
 const flameOf = (tree: SpanTree.SpanTree, scope: TraceScope, path: ReadonlyArray<string>) =>
   flameDetails(tree, scope, flameGraph(tree, scope, 20_000_000n).root, path, narrowestBesideColumns)
@@ -126,12 +137,12 @@ const emptyCell = (tree: SpanTree.SpanTree) => {
   return cellDetails(grid, LatencyGrid.summary(grid, empty))
 }
 
-const failed = (name: string, error: string, message: string) =>
+const failed = (span: { readonly name: string; readonly error: string; readonly message: string }) =>
   treeOf([
     TracerFixtures.span({
-      spanId: name,
-      name,
-      status: TracerFixtures.failedWith("0", "2000000", [TracerFixtures.failReason(error, message)]),
+      spanId: span.name,
+      name: span.name,
+      status: TracerFixtures.failedWith("0", "2000000", [TracerFixtures.failReason(span.error, span.message)]),
     }),
   ])
 
@@ -462,8 +473,8 @@ const cases: ReadonlyArray<Case> = [
   {
     name: "a failed span",
     views: [
-      spanOf(failed("pay", "PaymentDeclined", "no funds"), "pay"),
-      spanOf(failed("ship", "TypeError", "x"), "ship"),
+      spanOf(failed({ name: "pay", error: "PaymentDeclined", message: "no funds" }), "pay"),
+      spanOf(failed({ name: "ship", error: "TypeError", message: "x" }), "ship"),
     ],
   },
   {
@@ -498,26 +509,32 @@ const cases: ReadonlyArray<Case> = [
   {
     name: "a flame path of overlapping calls",
     views: [
-      flameOf(nested("checkout", "pay", true), everyTrace, ["checkout"]),
-      flameOf(nested("render", "fetch", true, 13), everyTrace, ["render"]),
+      flameOf(nested({ name: "checkout", child: "pay", overlapping: true }), everyTrace, ["checkout"]),
+      flameOf(nested({ name: "render", child: "fetch", overlapping: true, millis: 13 }), everyTrace, ["render"]),
     ],
   },
   {
     name: "a flame path of calls in turn",
     views: [
-      flameOf(nested("checkout", "pay", false), everyTrace, ["checkout"]),
-      flameOf(nested("render", "fetch", false, 13), everyTrace, ["render", "fetch"]),
+      flameOf(nested({ name: "checkout", child: "pay", overlapping: false }), everyTrace, ["checkout"]),
+      flameOf(nested({ name: "render", child: "fetch", overlapping: false, millis: 13 }), everyTrace, [
+        "render",
+        "fetch",
+      ]),
     ],
   },
   {
     name: "the flame root of every trace",
-    views: [flameOf(nested("checkout", "pay", true), everyTrace, []), flameOf(running("idle", 3), everyTrace, [])],
+    views: [
+      flameOf(nested({ name: "checkout", child: "pay", overlapping: true }), everyTrace, []),
+      flameOf(running("idle", 3), everyTrace, []),
+    ],
   },
   {
     name: "a flame path whose children are partly running",
     views: [
-      flameOf(halfRunning("checkout", "pay", 10), everyTrace, ["checkout"]),
-      flameOf(halfRunning("render", "fetch", 13), everyTrace, ["render"]),
+      flameOf(halfRunning({ name: "checkout", child: "pay", millis: 10 }), everyTrace, ["checkout"]),
+      flameOf(halfRunning({ name: "render", child: "fetch", millis: 13 }), everyTrace, ["render"]),
     ],
   },
   {
@@ -570,8 +587,16 @@ const cases: ReadonlyArray<Case> = [
   {
     name: "a flame path within one trace",
     views: [
-      flameOf(nested("checkout", "pay", true), TraceScope.cases.Trace.make({ rootId: "checkout" }), ["pay"]),
-      flameOf(nested("render", "fetch", false), TraceScope.cases.Trace.make({ rootId: "render" }), []),
+      flameOf(
+        nested({ name: "checkout", child: "pay", overlapping: true }),
+        TraceScope.cases.Trace.make({ rootId: "checkout" }),
+        ["pay"],
+      ),
+      flameOf(
+        nested({ name: "render", child: "fetch", overlapping: false }),
+        TraceScope.cases.Trace.make({ rootId: "render" }),
+        [],
+      ),
     ],
   },
 ]

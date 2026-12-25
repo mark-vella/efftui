@@ -40,15 +40,15 @@ const it = testEffect(BunServices.layer)
 
 const tempHome = FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped())
 
-const switchTo = Effect.fnUntraced(function* (home: string, name: string, colors: string) {
+const switchTo = Effect.fnUntraced(function* (home: string, theme: { readonly name: string; readonly colors: string }) {
   const fs = yield* FileSystem.FileSystem
   const current = currentDirectory(home)
 
   yield* fs.makeDirectory(`${current}/next-theme`, { recursive: true })
-  yield* fs.writeFileString(`${current}/next-theme/colors.toml`, colors)
+  yield* fs.writeFileString(`${current}/next-theme/colors.toml`, theme.colors)
   yield* fs.remove(`${current}/theme`, { recursive: true, force: true })
   yield* fs.rename(`${current}/next-theme`, `${current}/theme`)
-  yield* fs.writeFileString(`${current}/theme.name`, `${name}\n`)
+  yield* fs.writeFileString(`${current}/theme.name`, `${theme.name}\n`)
 })
 
 const currentIn = (home: string) =>
@@ -72,7 +72,7 @@ it.live("a theme Omarchy ships takes the built-in title and palette of the same 
   Effect.gen(function* () {
     const home = yield* tempHome
 
-    yield* switchTo(home, "kanagawa", `background = "#000000"`)
+    yield* switchTo(home, { name: "kanagawa", colors: `background = "#000000"` })
 
     const maybeCurrent = yield* currentIn(home)
 
@@ -86,7 +86,7 @@ it.live("a theme of the user's own takes its palette from its colors.toml and it
   Effect.gen(function* () {
     const home = yield* tempHome
 
-    yield* switchTo(home, "midnight-city", midnightColors)
+    yield* switchTo(home, { name: "midnight-city", colors: midnightColors })
 
     const maybeCurrent = yield* currentIn(home)
 
@@ -127,7 +127,7 @@ it.live("when watching for switches fails, the theme stays as it was and a warni
   Effect.gen(function* () {
     const home = yield* tempHome
 
-    yield* switchTo(home, "kanagawa", midnightColors)
+    yield* switchTo(home, { name: "kanagawa", colors: midnightColors })
 
     const { result, lines } = yield* withLogLines(
       titles.pipe(Effect.provide(omarchyIn(home).pipe(Layer.provide(watchFailing)), { local: true })),
@@ -146,7 +146,7 @@ it.live("a colors.toml that is not TOML gives no current theme and a warning nam
   Effect.gen(function* () {
     const home = yield* tempHome
 
-    yield* switchTo(home, "midnight-city", `background = "#1a1b26`)
+    yield* switchTo(home, { name: "midnight-city", colors: `background = "#1a1b26` })
 
     const { result, lines } = yield* withLogLines(currentIn(home))
 
@@ -163,7 +163,7 @@ it.live("a colors.toml with no blue gives no current theme and a warning naming 
   Effect.gen(function* () {
     const home = yield* tempHome
 
-    yield* switchTo(home, "midnight-city", midnightColors.replace(`blue = "#7aa2f7"`, ""))
+    yield* switchTo(home, { name: "midnight-city", colors: midnightColors.replace(`blue = "#7aa2f7"`, "") })
 
     const { result, lines } = yield* withLogLines(currentIn(home))
 
@@ -180,7 +180,7 @@ it.live("when Omarchy switches theme while it is followed, the new theme follows
   Effect.gen(function* () {
     const home = yield* tempHome
 
-    yield* switchTo(home, "kanagawa", midnightColors)
+    yield* switchTo(home, { name: "kanagawa", colors: midnightColors })
 
     const seen = yield* Queue.unbounded<string>()
 
@@ -190,11 +190,11 @@ it.live("when Omarchy switches theme while it is followed, the new theme follows
 
     const first = yield* Queue.take(seen)
 
-    yield* switchTo(home, "midnight-city", midnightColors)
+    yield* switchTo(home, { name: "midnight-city", colors: midnightColors })
 
     const second = yield* Queue.take(seen).pipe(Effect.timeout(Duration.seconds(2)))
 
-    yield* switchTo(home, "nord", midnightColors)
+    yield* switchTo(home, { name: "nord", colors: midnightColors })
 
     const third = yield* Queue.take(seen).pipe(Effect.timeout(Duration.seconds(2)))
 

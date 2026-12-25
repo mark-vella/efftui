@@ -99,12 +99,15 @@ const settle = async (setup: TestRendererSetup, unchangedPolls = 0, deadline = p
   }
 }
 
-const startApp = async (
-  width = 140,
-  height = 24,
-  layer: AppLayer = appLayerOn(0),
-  scope: Scope.Closeable = Scope.makeUnsafe(),
-) => {
+type StartOptions = {
+  readonly width?: number | undefined
+  readonly height?: number | undefined
+  readonly layer?: AppLayer | undefined
+  readonly scope?: Scope.Closeable | undefined
+}
+
+const startApp = async (options: StartOptions = {}) => {
+  const { width = 140, height = 24, layer = appLayerOn(0), scope = Scope.makeUnsafe() } = options
   const session = await AppSession.mountSession(layer, { width, height, scope })
 
   await settle(session.setup)
@@ -166,14 +169,20 @@ const listeningPort = async (setup: TestRendererSetup) => {
 const paneRow = async (setup: TestRendererSetup, text: string) =>
   Array.findFirst(Array.getSomes((await frameRows(setup)).map(paneContent)), (content) => content.includes(text))
 
-const connectApp = (scope: Scope.Scope, port: number, name: string, program: Effect.Effect<void> = demo) =>
-  AppSession.inScope(
+const connectApp = (
+  scope: Scope.Scope,
+  app: { readonly port: number; readonly name: string; readonly program?: Effect.Effect<void> | undefined },
+) => {
+  const { port, name, program = demo } = app
+
+  return AppSession.inScope(
     scope,
     program.pipe(
       Effect.provide([DevTools.layer(`ws://localhost:${port}/?name=${name}`), Logger.layer([])]),
       Effect.forkScoped,
     ),
   )
+}
 
 const oneSpanThenIdle = Effect.void.pipe(Effect.withSpan("checkout"), Effect.andThen(Effect.never))
 
@@ -211,13 +220,13 @@ const stackedDetailsRows = (setup: TestRendererSetup) => framedRows(setup, "Sele
 const stackedClientsRows = (setup: TestRendererSetup) => framedRows(setup, "Clients")
 
 const connectAppsInTurn = async (
-  scope: Scope.Scope,
   setup: TestRendererSetup,
-  port: number,
-  names: ReadonlyArray<string>,
+  apps: { readonly scope: Scope.Scope; readonly port: number; readonly names: ReadonlyArray<string> },
 ) => {
+  const { scope, port, names } = apps
+
   await AppSession.inOrder(names, async (name, index) => {
-    await connectApp(scope, port, name)
+    await connectApp(scope, { port, name })
     await frameWhere(setup, (frame) => new RegExp(` · ${index + 1} clients?( ·|$)`).test(appStatusRowIn(frame) ?? ""))
   })
 }
@@ -226,7 +235,7 @@ const failToStartOnHeldPort = async (width: number) => {
   const held = Scope.makeUnsafe()
   const occupied = await AppSession.inScope(held, BunWebSocketServer.make(0))
   const port = occupied.address.port
-  const { setup } = await startApp(width, 24, appLayerOn(port), held)
+  const { setup } = await startApp({ width, height: 24, layer: appLayerOn(port), scope: held })
 
   await press(setup, "s")
   await frameWhere(setup, showing("server failed on"))
@@ -487,7 +496,7 @@ describe("app shell", () => {
   })
 
   test("an 80 column status line keeps quit, help and the leader and drops whole hints that do not fit", async () => {
-    const { setup } = await startApp(80)
+    const { setup } = await startApp({ width: 80 })
 
     expect(await statusRow(setup)).toBe(
       " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy",
@@ -831,7 +840,7 @@ describe("help panel", () => {
   })
 
   test("on a tall terminal the help panel is as tall as its rows and centred", async () => {
-    const { setup } = await startApp(140, 135)
+    const { setup } = await startApp({ width: 140, height: 135 })
 
     await press(setup, "?")
     // The scrollbox measures its content one frame after it mounts.
@@ -851,7 +860,7 @@ describe("help panel", () => {
   })
 
   test("help names the view of each Waterfall and Flame key, so their keys read apart under Tracer", async () => {
-    const { setup } = await startApp(140, 127)
+    const { setup } = await startApp({ width: 140, height: 127 })
 
     await press(setup, "?")
     await setup.renderOnce()
@@ -929,7 +938,7 @@ describe("clients pane", () => {
     const { setup, scope } = await startApp()
     const port = await startServerFromPane(setup)
 
-    await connectApp(scope, port, "demo-app")
+    await connectApp(scope, { port, name: "demo-app" })
     await frameWhere(setup, showing("demo-app"))
 
     expect(Option.getOrThrow(await paneRow(setup, "demo-app"))).toMatch(/^▸ ● demo-app {2}#1 {2}connected \d+s ago$/)
@@ -948,7 +957,7 @@ describe("clients pane", () => {
     const { setup, scope } = await startApp()
     const port = await startServerFromPane(setup)
 
-    await connectApp(scope, port, "demo-app")
+    await connectApp(scope, { port, name: "demo-app" })
     await frameWhere(setup, showing("demo-app · #1 · active"))
 
     expect([
@@ -977,9 +986,9 @@ describe("clients pane", () => {
     const { setup, scope } = await startApp()
     const port = await startServerFromPane(setup)
 
-    await connectApp(scope, port, "first")
+    await connectApp(scope, { port, name: "first" })
     await frameWhere(setup, showing("first · #1 · active"))
-    await connectApp(scope, port, "second")
+    await connectApp(scope, { port, name: "second" })
     await frameWhere(setup, showing("○ second"))
     await press(setup, "j")
     await press(setup, "TAB")
@@ -1005,7 +1014,7 @@ describe("clients pane", () => {
   })
 
   test("at 80 x 24 with no client selected, tab and j scroll the details to the server's status and client count, also after a disconnect", async () => {
-    const { setup, scope } = await startApp(80, 24)
+    const { setup, scope } = await startApp({ width: 80, height: 24 })
 
     await press(setup, "TAB")
     await press(setup, "j")
@@ -1017,7 +1026,7 @@ describe("clients pane", () => {
 
     const port = await startServerFromPane(setup)
 
-    await connectApp(scope, port, "demo-app")
+    await connectApp(scope, { port, name: "demo-app" })
     await frameWhere(setup, showing("demo-app · #1 · active"))
     await press(setup, "s")
     await frameWhere(setup, showing("server stopped"))
@@ -1050,10 +1059,10 @@ describe("clients pane", () => {
   })
 
   test("at 80 x 24 the selected client's details open on its identity, connection time and URL", async () => {
-    const { setup, scope } = await startApp(80, 24)
+    const { setup, scope } = await startApp({ width: 80, height: 24 })
     const port = await startServerFromPane(setup)
 
-    await connectApp(scope, port, "demo-app")
+    await connectApp(scope, { port, name: "demo-app" })
     await frameWhere(setup, showing("demo-app · #1 · active"))
 
     expect(await stackedDetailsRows(setup)).toEqual([
@@ -1064,12 +1073,12 @@ describe("clients pane", () => {
   })
 
   test("at 80 x 24 a client scrolled, left and returned to, or clamped back to after a disconnect, shows its details from the top", async () => {
-    const { setup, scope } = await startApp(80, 24)
+    const { setup, scope } = await startApp({ width: 80, height: 24 })
     const port = await startServerFromPane(setup)
     const secondScope = Scope.forkUnsafe(scope)
 
-    await connectAppsInTurn(scope, setup, port, ["first"])
-    await connectAppsInTurn(secondScope, setup, port, ["first", "second"].slice(1))
+    await connectAppsInTurn(setup, { scope, port, names: ["first"] })
+    await connectAppsInTurn(setup, { scope: secondScope, port, names: ["first", "second"].slice(1) })
     await press(setup, "TAB")
     await press(setup, "j")
     await press(setup, "j")
@@ -1098,10 +1107,10 @@ describe("clients pane", () => {
   })
 
   test("at 80 x 24 with twelve apps the last one selected stays drawn, the newest connection events show, and the log stays bounded through churn", async () => {
-    const { setup, scope } = await startApp(80, 24)
+    const { setup, scope } = await startApp({ width: 80, height: 24 })
     const port = await startServerFromPane(setup)
 
-    await connectAppsInTurn(scope, setup, port, twelveApps)
+    await connectAppsInTurn(setup, { scope, port, names: twelveApps })
 
     await pressEach(setup, Array.replicate("j", 11))
 
@@ -1117,7 +1126,7 @@ describe("clients pane", () => {
 
     const restartedOn = await startServerFromPane(setup)
 
-    await connectAppsInTurn(scope, setup, restartedOn, twelveApps)
+    await connectAppsInTurn(setup, { scope, port: restartedOn, names: twelveApps })
     await press(setup, "s")
     await frameWhere(setup, showing("server stopped"))
 
@@ -1158,11 +1167,9 @@ describe("clients pane", () => {
   ] as const)(
     "closing the $overlay over the focused details leaves them focused, so j still scrolls them",
     async (dialog) => {
-      const { setup } = await startApp(
-        140,
-        24,
-        serving(DevToolsDomain.ServerStatus.Listening({ port: 34_437 }), ["checkout"]),
-      )
+      const { setup } = await startApp({
+        layer: serving(DevToolsDomain.ServerStatus.Listening({ port: 34_437 }), ["checkout"]),
+      })
 
       await frameWhere(setup, showing("checkout · #1 · active"))
       await press(setup, "TAB")
@@ -1185,11 +1192,9 @@ describe("clients pane", () => {
   )
 
   test("a theme previewed and cancelled over the focused details restores the theme and leaves the details focused", async () => {
-    const { setup } = await startApp(
-      140,
-      24,
-      serving(DevToolsDomain.ServerStatus.Listening({ port: 34_437 }), ["checkout"]),
-    )
+    const { setup } = await startApp({
+      layer: serving(DevToolsDomain.ServerStatus.Listening({ port: 34_437 }), ["checkout"]),
+    })
 
     await frameWhere(setup, showing("checkout · #1 · active"))
     await press(setup, "TAB")
@@ -1215,9 +1220,9 @@ describe("clients pane", () => {
     const { setup, scope } = await startApp()
     const port = await startServerFromPane(setup)
 
-    await connectApp(scope, port, "first")
+    await connectApp(scope, { port, name: "first" })
     await frameWhere(setup, showing("first"))
-    await connectApp(scope, port, "second")
+    await connectApp(scope, { port, name: "second" })
     await frameWhere(setup, showing("second"))
 
     expect(await paneRow(setup, "first")).toEqual(Option.some(expect.stringMatching(/^▸ ● first /)))
@@ -1238,7 +1243,7 @@ describe("clients pane", () => {
     const { setup, scope } = await startApp()
     const port = await startServerFromPane(setup)
 
-    await connectApp(scope, port, "demo-app", oneSpanThenIdle)
+    await connectApp(scope, { port, name: "demo-app", program: oneSpanThenIdle })
     await frameWhere(setup, showing("demo-app"))
     await frameWhere(setup, showing(" · 1 trace · 1 span"))
     await press(setup, "s")
@@ -1428,7 +1433,7 @@ describe("clients pane", () => {
   ])(
     "at 80 columns with the server $server and the $focus focused, the status line keeps quit, help and the leader",
     async (given) => {
-      const { setup } = await startApp(80, 24, serving(given.status, given.apps))
+      const { setup } = await startApp({ width: 80, height: 24, layer: serving(given.status, given.apps) })
 
       if (given.surface === "tracer") {
         await press(setup, "]")
@@ -1556,11 +1561,11 @@ describe("clients pane", () => {
       row: " q quit  ? help  ctrl+x menu  v view  j/k select  r clear and pause  p resume  +/- interval  y copy  o location",
     },
   ] as const)("with an app connected, $view at $width columns shows v and then its own keys", async (given) => {
-    const { setup } = await startApp(
-      given.width,
-      given.width === 80 ? 24 : 35,
-      serving(DevToolsDomain.ServerStatus.Listening({ port: 34_437 }), ["app-1"]),
-    )
+    const { setup } = await startApp({
+      width: given.width,
+      height: given.width === 80 ? 24 : 35,
+      layer: serving(DevToolsDomain.ServerStatus.Listening({ port: 34_437 }), ["app-1"]),
+    })
 
     await openSurface[given.surface](setup)
 
@@ -1573,7 +1578,7 @@ describe("clients pane", () => {
   })
 
   test("while the server is starting, the header and the pane say so with the port", async () => {
-    const { setup } = await startApp(140, 24, serving(DevToolsDomain.ServerStatus.Starting({ port: 34_437 })))
+    const { setup } = await startApp({ layer: serving(DevToolsDomain.ServerStatus.Starting({ port: 34_437 })) })
 
     expect(await appStatusRow(setup)).toBe(" efftui  server starting on :34437")
     expect(await statusRow(setup)).toBe(
@@ -1586,7 +1591,7 @@ describe("clients pane", () => {
     const { setup, scope } = await startApp()
     const port = await startServerFromPane(setup)
 
-    await connectApp(scope, port, "demo-app")
+    await connectApp(scope, { port, name: "demo-app" })
     await frameWhere(setup, showing("demo-app  #1  connected 0s ago"))
     await frameWhere(setup, showing("demo-app  #1  connected 2s ago"))
   })
@@ -1608,7 +1613,7 @@ describe("clients pane", () => {
     const appScope = Scope.makeUnsafe()
 
     try {
-      const { setup } = await startApp(140, 24, appLayerOn(await pickFreePort()))
+      const { setup } = await startApp({ layer: appLayerOn(await pickFreePort()) })
       const port = await startServerFromPane(setup)
       const app = await AppSession.inScope(appScope, connectRawApp(port, "raw-app"))
 
@@ -1658,7 +1663,7 @@ describe("closing the app", () => {
 describe("tracer pane", () => {
   test("a dropped app's running span stops at its disconnect as LAST SEEN in every view, while a connected app's span keeps running", async () => {
     const goneScope = Scope.makeUnsafe()
-    const { setup, scope } = await startApp(160, 40)
+    const { setup, scope } = await startApp({ width: 160, height: 40 })
     const port = await startServerFromPane(setup)
     const startedNanos = `${nanosNow() - 2_000_000_000n}`
 
@@ -1750,7 +1755,13 @@ describe("tracer pane", () => {
     const goneScope = Scope.makeUnsafe()
     const store = Deferred.makeUnsafe<SpanStore["Service"]>()
     const sharingStore = Layer.effectDiscard(SpanStore.use((shared) => Deferred.succeed(store, shared)))
-    const { setup, scope } = await startApp(160, 40, sharingStore.pipe(Layer.provideMerge(appLayerOn(0))))
+
+    const { setup, scope } = await startApp({
+      width: 160,
+      height: 40,
+      layer: sharingStore.pipe(Layer.provideMerge(appLayerOn(0))),
+    })
+
     const port = await startServerFromPane(setup)
     const startedNanos = `${nanosNow() - 2_000_000_000n}`
 
@@ -1810,7 +1821,7 @@ describe("tracer pane", () => {
   })
 
   test("the Tracer shows every span in the store as a collapsed tree, newest root first, with its duration and outcome", async () => {
-    const { setup } = await startApp(140, 24, withSpans(traces))
+    const { setup } = await startApp({ layer: withSpans(traces) })
 
     await openTracer(setup)
     await frameWhere(setup, showing("3.50ms"))
@@ -1828,7 +1839,7 @@ describe("tracer pane", () => {
   })
 
   test("l expands the selected span into its child spans while its ids, attributes and events show as Selected span, and h collapses it", async () => {
-    const { setup } = await startApp(140, 24, withSpans(traces))
+    const { setup } = await startApp({ layer: withSpans(traces) })
 
     await openTracer(setup)
     await frameWhere(setup, showing("3.50ms"))
@@ -1866,7 +1877,7 @@ describe("tracer pane", () => {
   })
 
   test("k moves the cursor back up to the previous span", async () => {
-    const { setup } = await startApp(140, 24, withSpans(traces))
+    const { setup } = await startApp({ layer: withSpans(traces) })
 
     await openTracer(setup)
     await frameWhere(setup, showing("3.50ms"))
@@ -1879,7 +1890,7 @@ describe("tracer pane", () => {
   })
 
   test("g from deep in the list goes back to the newest span", async () => {
-    const { setup } = await startApp(140, 24, withSpans(numberedRoots(40)))
+    const { setup } = await startApp({ layer: withSpans(numberedRoots(40)) })
 
     await openTracer(setup)
     await frameWhere(setup, showing("root-40"))
@@ -1897,7 +1908,7 @@ describe("tracer pane", () => {
   })
 
   test("the selected span is highlighted as soon as the Tracer shows, and stays highlighted while the details have focus", async () => {
-    const { setup } = await startApp(140, 24, withSpans(traces))
+    const { setup } = await startApp({ layer: withSpans(traces) })
 
     await press(setup, "]")
     await frameWhere(setup, showing("3.50ms"))
@@ -1914,11 +1925,9 @@ describe("tracer pane", () => {
   })
 
   test("a span name holding terminal escapes shows them as spaces in its row and in the reveal notice", async () => {
-    const { setup } = await startApp(
-      140,
-      24,
-      withSpans([TracerFixtures.span({ spanId: "bad", name: globalThis.String.raw`app\u001b[31mRED\u0007` })]),
-    )
+    const { setup } = await startApp({
+      layer: withSpans([TracerFixtures.span({ spanId: "bad", name: globalThis.String.raw`app\u001b[31mRED\u0007` })]),
+    })
 
     await openTracer(setup)
     await frameWhere(setup, showing("[31mRED"))
@@ -1929,7 +1938,7 @@ describe("tracer pane", () => {
   })
 
   test("o names the selected span and says its reported attributes have no usable location", async () => {
-    const { setup } = await startApp(140, 24, withSpans(traces))
+    const { setup } = await startApp({ layer: withSpans(traces) })
 
     await openTracer(setup)
     await frameWhere(setup, showing("3.50ms"))
@@ -1940,7 +1949,7 @@ describe("tracer pane", () => {
   })
 
   test("r empties the tracer and its details", async () => {
-    const { setup } = await startApp(140, 24, withSpans(traces))
+    const { setup } = await startApp({ layer: withSpans(traces) })
 
     await openTracer(setup)
     await frameWhere(setup, showing("3.50ms"))
@@ -1959,7 +1968,7 @@ describe("tracer pane", () => {
   })
 
   test("with more spans than fit, moving the cursor past the bottom row scrolls the rows with it and the overflow line says where it is", async () => {
-    const { setup } = await startApp(140, 24, withSpans(numberedRoots(40)))
+    const { setup } = await startApp({ layer: withSpans(numberedRoots(40)) })
 
     await openTracer(setup)
     await frameWhere(setup, showing("root-40"))
@@ -1986,7 +1995,7 @@ describe("tracer pane", () => {
     const { setup, scope } = await startApp()
     const port = await startServerFromPane(setup)
 
-    await connectApp(scope, port, "demo-app")
+    await connectApp(scope, { port, name: "demo-app" })
     await press(setup, "]")
     await frameWhere(setup, (frame) => /· [2-9] traces/.test(frame))
     await press(setup, "j")
@@ -2004,15 +2013,15 @@ describe("tracer pane", () => {
   })
 })
 
-const metricRowBackground = async (setup: TestRendererSetup, kind: string, id: string) =>
+const metricRowBackground = async (setup: TestRendererSetup, metric: { readonly kind: string; readonly id: string }) =>
   (await AppSession.settledSpans(setup)).lines
     .filter((line) =>
       line.spans
         .map((textSpan) => textSpan.text)
         .join("")
-        .includes(`${kind} ${id}`),
+        .includes(`${metric.kind} ${metric.id}`),
     )
-    .flatMap((line) => line.spans.filter((textSpan) => textSpan.text.includes(id)))
+    .flatMap((line) => line.spans.filter((textSpan) => textSpan.text.includes(metric.id)))
     .map((textSpan) => textSpan.bg.toInts().join(","))
     .at(0)
 
@@ -2022,11 +2031,11 @@ const openMetricsPane = async (setup: TestRendererSetup) => {
   await frameWhere(setup, showing("┌─ Metrics · Tree ─"))
 }
 
-const startWithDemoMetrics = async (width = 140, height = 24) => {
-  const { setup, scope } = await startApp(width, height)
+const startWithDemoMetrics = async (size: Pick<StartOptions, "width" | "height"> = {}) => {
+  const { setup, scope } = await startApp(size)
   const port = await startServerFromPane(setup)
 
-  await connectApp(scope, port, "demo-app")
+  await connectApp(scope, { port, name: "demo-app" })
   await openMetricsPane(setup)
   await frameWhere(setup, showing("demo.requests"))
 
@@ -2109,13 +2118,13 @@ describe("metrics pane", () => {
 
   test("the selected row keeps its highlight when the details take focus, and the details describe it", async () => {
     const { setup } = await startWithDemoMetrics()
-    const selected = await metricRowBackground(setup, "H", "demo.latency")
-    const other = await metricRowBackground(setup, "G", "demo.queue_depth")
+    const selected = await metricRowBackground(setup, { kind: "H", id: "demo.latency" })
+    const other = await metricRowBackground(setup, { kind: "G", id: "demo.queue_depth" })
 
     await press(setup, "TAB")
 
     expect([
-      await metricRowBackground(setup, "H", "demo.latency"),
+      await metricRowBackground(setup, { kind: "H", id: "demo.latency" }),
       selected === other,
       (await detailsRows(setup)).slice(0, 2),
     ]).toEqual([selected, false, ["demo.latency", expect.stringMatching(/^Histogram · unit ms · [\d.]+ ms \(mean\)$/)]])
@@ -2150,7 +2159,7 @@ describe("metrics pane", () => {
   })
 
   test("on a short terminal only the rows that fit are drawn, the window follows the selection, and says where it is", async () => {
-    const { setup } = await startWithDemoMetrics(140, 12)
+    const { setup } = await startWithDemoMetrics({ width: 140, height: 12 })
 
     await press(setup, "RETURN")
 
@@ -2217,7 +2226,7 @@ describe("metrics pane", () => {
 
   describe("at 80x24 the summary line, the rows and the status line fit", () => {
     test("idle, with no app connected", async () => {
-      const { setup } = await startApp(80)
+      const { setup } = await startApp({ width: 80 })
 
       await openMetricsPane(setup)
 
@@ -2227,7 +2236,7 @@ describe("metrics pane", () => {
     })
 
     test("polling an app that has not answered yet", async () => {
-      const { setup, scope } = await startApp(80)
+      const { setup, scope } = await startApp({ width: 80 })
       const port = await startServerFromPane(setup)
 
       await AppSession.inScope(scope, connectRawApp(port, "silent-app"))
@@ -2238,14 +2247,14 @@ describe("metrics pane", () => {
     })
 
     test("polling an app with metrics", async () => {
-      const { setup } = await startWithDemoMetrics(80)
+      const { setup } = await startWithDemoMetrics({ width: 80 })
 
       expect(await AppSession.settledFrame(setup)).toMatch(/│▸ H demo\.latency +[\d.]+ ms \(mean\)│/)
       expect(await statusRow(setup)).toBe(" q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse")
     })
 
     test("paused after a reset", async () => {
-      const { setup } = await startWithDemoMetrics(80)
+      const { setup } = await startWithDemoMetrics({ width: 80 })
 
       await press(setup, "r")
       await frameWhere(setup, showing("│Paused - press p to resume · demo-app · 0 series · every 500ms"))
@@ -2358,11 +2367,19 @@ const disconnectedSession: EffectDebugger.DebugSession = {
 
 const debugging = (
   attach: Effect.Effect<"Cdp", EffectDebugger.DebuggerAlreadyAttached | EffectDebugger.InstrumentationConflict>,
-  state: EffectDebugger.DebuggeeState = EffectDebugger.DebuggeeState.Running(),
-  detach: Effect.Effect<void> = Effect.void,
-  session: EffectDebugger.DebugSession = disconnectedSession,
-): AppLayer =>
-  debugThrough(
+  debuggee: {
+    readonly state?: EffectDebugger.DebuggeeState | undefined
+    readonly detach?: Effect.Effect<void> | undefined
+    readonly session?: EffectDebugger.DebugSession | undefined
+  } = {},
+): AppLayer => {
+  const {
+    state = EffectDebugger.DebuggeeState.Running(),
+    detach = Effect.void,
+    session = disconnectedSession,
+  } = debuggee
+
+  return debugThrough(
     CurrentSession.of({
       attach: Effect.fn("CurrentSession.attach")(() =>
         attach.pipe(Effect.as({ ...session, state: Stream.make(state).pipe(Stream.concat(Stream.never)) })),
@@ -2370,6 +2387,7 @@ const debugging = (
       detach,
     }),
   ).pipe(Layer.provideMerge(appLayerOn(0)))
+}
 
 const refusingSession: EffectDebugger.DebugSession = {
   dialect: "Cdp",
@@ -2412,7 +2430,7 @@ const refusingSession: EffectDebugger.DebugSession = {
 }
 
 const failingPanes = (state: EffectDebugger.DebuggeeState) =>
-  debugging(Effect.succeed("Cdp"), state, Effect.void, refusingSession)
+  debugging(Effect.succeed("Cdp"), { state, session: refusingSession })
 
 describe("debug surfaces", () => {
   test("ctrl+x d opens the Debug menu with attach, detach, pause or resume, and pause on defects", async () => {
@@ -2444,7 +2462,7 @@ describe("debug surfaces", () => {
   })
 
   debuggeeTest("attaching shows the paused fiber's services, spans and fibers, and resuming clears them", async () => {
-    const { setup, scope } = await startApp(140, 30)
+    const { setup, scope } = await startApp({ width: 140, height: 30 })
     const url = await spawnDebuggee(scope)
 
     await attachTo(setup, url)
@@ -2484,7 +2502,7 @@ describe("debug surfaces", () => {
   debuggeeTest(
     "a defect pause reads the same on all four debug sections, and each says what the defect means for it",
     async () => {
-      const { setup, scope } = await startApp(160, 40)
+      const { setup, scope } = await startApp({ width: 160, height: 40 })
       const url = await spawnDebuggee(scope)
 
       await attachTo(setup, url)
@@ -2524,7 +2542,7 @@ describe("debug surfaces", () => {
   )
 
   debuggeeTest("hundreds of fibers scroll in the Fibers pane with an honest row window", async () => {
-    const { setup, scope } = await startApp(80, 24)
+    const { setup, scope } = await startApp({ width: 80, height: 24 })
     const debuggee = await AppSession.inScope(scope, spawnInspectable("node", "many-fibers-program.ts"))
 
     await attachTo(setup, debuggee.url.href)
@@ -2550,7 +2568,7 @@ describe("debug surfaces", () => {
   })
 
   debuggeeTest("x on the Fibers pane interrupts the fiber under the cursor", async () => {
-    const { setup, scope } = await startApp(140, 30)
+    const { setup, scope } = await startApp({ width: 140, height: 30 })
     const url = await spawnDebuggee(scope)
 
     await attachTo(setup, url)
@@ -2585,7 +2603,7 @@ describe("debug surfaces", () => {
   })
 
   debuggeeTest("enter on a span expands its attributes in the Span Stack pane", async () => {
-    const { setup, scope } = await startApp(140, 30)
+    const { setup, scope } = await startApp({ width: 140, height: 30 })
     const url = await spawnDebuggee(scope)
 
     await attachTo(setup, url)
@@ -2599,7 +2617,7 @@ describe("debug surfaces", () => {
   })
 
   debuggeeTest("at 80x24 a tree taller than the pane scrolls with the cursor inside the pane's border", async () => {
-    const { setup, scope } = await startApp(80, 24)
+    const { setup, scope } = await startApp({ width: 80, height: 24 })
     const url = await spawnDebuggee(scope)
 
     await attachTo(setup, url)
@@ -2639,11 +2657,9 @@ describe("debug surfaces", () => {
   })
 
   test("a debugger conflict asks to free the program instead of starting one", async () => {
-    const { setup } = await startApp(
-      140,
-      24,
-      EffectDebugger.DebuggerAlreadyAttached.make({}).pipe(Effect.fail, debugging),
-    )
+    const { setup } = await startApp({
+      layer: EffectDebugger.DebuggerAlreadyAttached.make({}).pipe(Effect.fail, debugging),
+    })
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
     await showSurface(setup, "b")
@@ -2667,7 +2683,7 @@ describe("debug surfaces", () => {
       }),
     })
 
-    const { setup } = await startApp(160, 24, conflict.pipe(Effect.fail, debugging))
+    const { setup } = await startApp({ width: 160, height: 24, layer: conflict.pipe(Effect.fail, debugging) })
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
     await showSurface(setup, "b")
@@ -2685,7 +2701,7 @@ describe("debug surfaces", () => {
   })
 
   test("a pane whose capture fails says why in the pane", async () => {
-    const { setup } = await startApp(140, 24, debugging(Effect.succeed("Cdp"), pausedSession))
+    const { setup } = await startApp({ layer: debugging(Effect.succeed("Cdp"), { state: pausedSession }) })
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
     await showSurface(setup, "f")
@@ -2723,7 +2739,7 @@ describe("debug surfaces", () => {
       ],
     },
   ])("a refused $action shows the failure under the session notice", async (given) => {
-    const { setup } = await startApp(140, 24, failingPanes(given.state))
+    const { setup } = await startApp({ layer: failingPanes(given.state) })
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
     await showSurface(setup, "b")
@@ -2739,7 +2755,7 @@ describe("debug surfaces", () => {
   })
 
   test("x on an untracked fiber asks to check the fiber list in the Fibers pane", async () => {
-    const { setup } = await startApp(140, 24, failingPanes(pausedSession))
+    const { setup } = await startApp({ layer: failingPanes(pausedSession) })
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
     await showSurface(setup, "f")
@@ -2758,7 +2774,7 @@ describe("debug surfaces", () => {
   })
 
   test("y on the Fibers pane copies the fiber's span, and o hands that span's location to the editor", async () => {
-    const { setup } = await startApp(140, 24, failingPanes(pausedSession))
+    const { setup } = await startApp({ layer: failingPanes(pausedSession) })
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
     await showSurface(setup, "f")
@@ -2784,20 +2800,21 @@ describe("debug surfaces", () => {
       }),
     }
 
-    const { setup } = await startApp(
-      140,
-      24,
-      debugging(Effect.succeed("Cdp"), pausedSession, Effect.void, {
-        ...refusingSession,
-        fibers: refusingSession.fibers.pipe(Effect.map(Array.map((fiber) => ({ ...fiber, attributes: [order] })))),
-        children: (objectId) =>
-          Effect.succeed(
-            objectId === "order-1"
-              ? [{ name: "id", value: EffectDebugger.RemoteValue.Primitive({ display: "42" }) }]
-              : [],
-          ),
+    const { setup } = await startApp({
+      layer: debugging(Effect.succeed("Cdp"), {
+        state: pausedSession,
+        session: {
+          ...refusingSession,
+          fibers: refusingSession.fibers.pipe(Effect.map(Array.map((fiber) => ({ ...fiber, attributes: [order] })))),
+          children: (objectId) =>
+            Effect.succeed(
+              objectId === "order-1"
+                ? [{ name: "id", value: EffectDebugger.RemoteValue.Primitive({ display: "42" }) }]
+                : [],
+            ),
+        },
       }),
-    )
+    })
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
     await showSurface(setup, "f")
@@ -2824,20 +2841,21 @@ describe("debug surfaces", () => {
       notices: [" Nothing to copy here", " No editor: set $VISUAL or $EDITOR before starting efftui"],
     },
   ])("y and o on the $pane pane copy the row and reveal what the pane can locate", async (given) => {
-    const { setup } = await startApp(
-      140,
-      24,
-      debugging(Effect.succeed("Cdp"), pausedSession, Effect.void, {
-        ...refusingSession,
-        context: Effect.succeed([
-          { name: "demo/Inventory", value: EffectDebugger.RemoteValue.Primitive({ display: "Object" }) },
-        ]),
-        takePauseReveal: Effect.succeed({
-          location: Option.some({ path: "/app/src/order.ts", line: 20, column: 3 }),
-          values: [],
-        }),
+    const { setup } = await startApp({
+      layer: debugging(Effect.succeed("Cdp"), {
+        state: pausedSession,
+        session: {
+          ...refusingSession,
+          context: Effect.succeed([
+            { name: "demo/Inventory", value: EffectDebugger.RemoteValue.Primitive({ display: "Object" }) },
+          ]),
+          takePauseReveal: Effect.succeed({
+            location: Option.some({ path: "/app/src/order.ts", line: 20, column: 3 }),
+            values: [],
+          }),
+        },
       }),
-    )
+    })
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
     await showSurface(setup, given.key)
@@ -2860,14 +2878,15 @@ describe("debug surfaces", () => {
       attributes: [],
     })
 
-    const { setup } = await startApp(
-      140,
-      24,
-      debugging(Effect.succeed("Cdp"), pausedSession, Effect.void, {
-        ...refusingSession,
-        spanStack: Effect.succeed([locatedSpan]),
+    const { setup } = await startApp({
+      layer: debugging(Effect.succeed("Cdp"), {
+        state: pausedSession,
+        session: {
+          ...refusingSession,
+          spanStack: Effect.succeed([locatedSpan]),
+        },
       }),
-    )
+    })
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
     await showSurface(setup, "s")
@@ -2935,7 +2954,7 @@ describe("debug surfaces", () => {
     },
     {
       debug: "paused",
-      layer: () => debugging(Effect.succeed("Cdp"), pausedSession),
+      layer: () => debugging(Effect.succeed("Cdp"), { state: pausedSession }),
       detach: false,
       focus: "main",
       segment: "debug paused",
@@ -2943,7 +2962,7 @@ describe("debug surfaces", () => {
     },
     {
       debug: "paused",
-      layer: () => debugging(Effect.succeed("Cdp"), pausedSession),
+      layer: () => debugging(Effect.succeed("Cdp"), { state: pausedSession }),
       detach: false,
       focus: "details",
       segment: "debug paused",
@@ -2951,7 +2970,8 @@ describe("debug surfaces", () => {
     },
     {
       debug: "detaching",
-      layer: () => debugging(Effect.succeed("Cdp"), EffectDebugger.DebuggeeState.Running(), Effect.never),
+      layer: () =>
+        debugging(Effect.succeed("Cdp"), { state: EffectDebugger.DebuggeeState.Running(), detach: Effect.never }),
       detach: true,
       focus: "main",
       segment: "debug detaching",
@@ -2959,7 +2979,8 @@ describe("debug surfaces", () => {
     },
     {
       debug: "detaching",
-      layer: () => debugging(Effect.succeed("Cdp"), EffectDebugger.DebuggeeState.Running(), Effect.never),
+      layer: () =>
+        debugging(Effect.succeed("Cdp"), { state: EffectDebugger.DebuggeeState.Running(), detach: Effect.never }),
       detach: true,
       focus: "details",
       segment: "debug detaching",
@@ -2984,7 +3005,7 @@ describe("debug surfaces", () => {
   ])(
     "at 80 columns with the debug session $debug and the $focus focused, the status line keeps quit, help and the leader",
     async (given) => {
-      const { setup } = await startApp(80, 24, given.layer())
+      const { setup } = await startApp({ width: 80, height: 24, layer: given.layer() })
 
       await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
 
@@ -3007,7 +3028,7 @@ describe("debug surfaces", () => {
       Layer.provideMerge(serving(DevToolsDomain.ServerStatus.Listening({ port: 34_437 }), twelveApps)),
     )
 
-    const { setup } = await startApp(76, 24, layer)
+    const { setup } = await startApp({ width: 76, height: 24, layer })
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
     await frameWhere(setup, showing("debug paused"))
@@ -3042,8 +3063,11 @@ const spansOnLineWith = async (setup: TestRendererSetup, text: string) =>
 
 const succeededBar: Rgba = [158, 206, 106, 255]
 
-const showWaterfallOf = async (layer: AppLayer, width = 160, height = 40) => {
-  const { setup, scope } = await startApp(width, height, layer)
+const showWaterfallOf = async (
+  layer: AppLayer,
+  size: { readonly width: number; readonly height: number } = { width: 160, height: 40 },
+) => {
+  const { setup, scope } = await startApp({ ...size, layer })
 
   await openEffectTracer(setup)
   await frameWhere(setup, showing("▸ checkout"))
@@ -3053,7 +3077,7 @@ const showWaterfallOf = async (layer: AppLayer, width = 160, height = 40) => {
 
 describe("tracer waterfall view", () => {
   test("at 80 columns with no spans yet, the Waterfall says each trace's spans will show on its own time axis", async () => {
-    const { setup } = await startApp(80)
+    const { setup } = await startApp({ width: 80 })
 
     await openEffectTracer(setup)
 
@@ -3181,7 +3205,7 @@ describe("tracer waterfall view", () => {
         }),
       )
 
-      const { setup } = await startApp(width, height, withSpans(roots))
+      const { setup } = await startApp({ width, height, layer: withSpans(roots) })
 
       await openTracer(setup)
       await frameWhere(setup, showing("Tree · newest first"))
@@ -3224,7 +3248,7 @@ describe("tracer waterfall view", () => {
   })
 
   test("the trace a Tree selection names is the one the Waterfall opens on until t chooses, and the choice outlasts a view switch", async () => {
-    const { setup } = await startApp(160, 40, checkoutAtFourMillis)
+    const { setup } = await startApp({ width: 160, height: 40, layer: checkoutAtFourMillis })
 
     await openTracer(setup)
     await frameWhere(setup, showing("Tree · newest first"))
@@ -3242,7 +3266,7 @@ describe("tracer waterfall view", () => {
   })
 
   test("the Waterfall opens on the span the Tree selected, with its trace opened to it, and keeps a span chosen in it across a view switch", async () => {
-    const { setup } = await startApp(160, 40, checkoutAtFourMillis)
+    const { setup } = await startApp({ width: 160, height: 40, layer: checkoutAtFourMillis })
 
     await openTracer(setup)
     await frameWhere(setup, showing("Tree · newest first"))
@@ -3275,7 +3299,7 @@ describe("tracer waterfall view", () => {
   })
 
   test("a span chosen in the Waterfall keeps its trace, zoom and details cursor after the Tree selects another trace", async () => {
-    const { setup } = await startApp(160, 40, checkoutAtFourMillis)
+    const { setup } = await startApp({ width: 160, height: 40, layer: checkoutAtFourMillis })
 
     await openTracer(setup)
     await frameWhere(setup, showing("Tree · newest first"))
@@ -3346,7 +3370,7 @@ describe("tracer waterfall view", () => {
   })
 
   test("the selected row is highlighted, and its partial leading edge is drawn in the highlight over the bar colour", async () => {
-    const { setup } = await showWaterfallOf(checkoutAtFourMillis, 80, 24)
+    const { setup } = await showWaterfallOf(checkoutAtFourMillis, { width: 80, height: 24 })
 
     await press(setup, "t")
     await press(setup, "k")
@@ -3362,7 +3386,7 @@ describe("tracer waterfall view", () => {
   })
 
   test("at 80 x 24 the selected span sits under the rows as a summary, and tab with j and k walks every line of it", async () => {
-    const { setup } = await showWaterfallOf(withLongTraceId, 80, 24)
+    const { setup } = await showWaterfallOf(withLongTraceId, { width: 80, height: 24 })
 
     await press(setup, "j")
     await press(setup, "l")
@@ -3402,10 +3426,8 @@ describe("tracer waterfall view", () => {
   })
 
   test("y copies the selected span's ID and o hands the place its trace attribute names to the editor", async () => {
-    const { setup } = await startApp(
-      140,
-      24,
-      withSpans([
+    const { setup } = await startApp({
+      layer: withSpans([
         TracerFixtures.span({
           spanId: "located",
           name: "located",
@@ -3418,7 +3440,7 @@ describe("tracer waterfall view", () => {
           status: TracerFixtures.succeededBetween("4000000", "5000000"),
         }),
       ]),
-    )
+    })
 
     await openEffectTracer(setup)
     await frameWhere(setup, showing("· newer"))
@@ -3438,10 +3460,8 @@ describe("tracer waterfall view", () => {
   })
 
   test("an attribute key holding a terminal escape and a line break shows them as spaces in the selected span", async () => {
-    const { setup } = await startApp(
-      140,
-      24,
-      withSpans([
+    const { setup } = await startApp({
+      layer: withSpans([
         TracerFixtures.span({
           spanId: "probe",
           name: "probe",
@@ -3449,7 +3469,7 @@ describe("tracer waterfall view", () => {
           attributes: `[["evil\\u001b[41mRED\\nkey","plain"]]`,
         }),
       ]).pipe(Layer.provideMerge(wallClockAt(checkoutStart + 4_000_000n))),
-    )
+    })
 
     await openEffectTracer(setup)
     await frameWhere(setup, showing("· probe"))
@@ -3467,7 +3487,7 @@ describe("tracer waterfall view", () => {
     const { setup, scope } = await startApp()
     const port = await startServerFromPane(setup)
 
-    await connectApp(scope, port, "demo-app")
+    await connectApp(scope, { port, name: "demo-app" })
     await showEffectTracer(setup)
     await frameWhere(setup, showing("demo.request"))
 
