@@ -1,7 +1,6 @@
 import * as Match from "effect/Match"
 
 import { useAtomSuspense } from "@effect/atom-react"
-import { AttachDialog } from "@efftui/ui/AttachDialog.tsx"
 import { ThemePicker } from "@efftui/ui/ThemePicker.tsx"
 
 import { modeAtom } from "./atoms.ts"
@@ -10,8 +9,7 @@ import type { Mode } from "./state.ts"
 
 const Overlay = ({ mode }: { readonly mode: Mode }) =>
   Match.value(mode).pipe(
-    Match.whenOr("base", "help", () => null),
-    Match.when("attach", () => <AttachDialog />),
+    Match.whenOr("base", "help", "attach", () => null),
     Match.when("themes", () => <ThemePicker />),
     Match.exhaustive,
   )

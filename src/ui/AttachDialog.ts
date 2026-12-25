@@ -1,0 +1,36 @@
+import * as Schema from "effect/Schema"
+import * as UiSchema from "effect/ui/UiSchema"
+
+import * as OpenTui from "@effect/ui-opentui/OpenTui"
+import { AttachDraft } from "@efftui/debug/atoms.ts"
+
+import { dialog, dialogInput } from "./overlay.ts"
+import * as Shared from "./shared.ts"
+import { safeText } from "./text.ts"
+
+const AttachDialogMessage = UiSchema.TaggedEnum({ EditedAddress: { address: Schema.String } })
+
+/** Asks for the inspector address of the program to debug. */
+export const AttachDialog = OpenTui.component({
+  name: "AttachDialog",
+  model: Schema.Null,
+  message: AttachDialogMessage,
+  reads: { theme: Shared.Palette, draft: AttachDraft },
+}).make({
+  init: () => null,
+  update: ($, message) =>
+    AttachDialogMessage.match(message, {
+      EditedAddress: ({ address }) => $.run(AttachDraft.set(address)),
+    }),
+  view: (h) => {
+    const { theme, draft } = h.reads
+
+    return dialog(
+      { h, theme, title: "Attach Debug Session", width: 72, height: 5, gap: 0 },
+      safeText(h, { fg: theme.textMuted }, "Inspector URL printed by node --inspect or bun --inspect:"),
+      dialogInput({ h, theme, placeholder: "ws://127.0.0.1:9229/…" })
+        .value(draft)
+        .on("input", ({ value }) => AttachDialogMessage.EditedAddress({ address: value })),
+    )
+  },
+})

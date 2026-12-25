@@ -24,6 +24,7 @@ import { HeatmapPane } from "@efftui/tracer/views/heatmap/HeatmapPane.ts"
 import { OperationsPane } from "@efftui/tracer/views/operations/OperationsPane.ts"
 import { TracerEvents, TracerPane } from "@efftui/tracer/views/tree/TracerPane.ts"
 import { WaterfallEvents, WaterfallPane } from "@efftui/tracer/views/waterfall/WaterfallPane.ts"
+import { AttachDialog } from "@efftui/ui/AttachDialog.ts"
 import { HelpPanel } from "@efftui/ui/HelpPanel.ts"
 import { StatusLine } from "@efftui/ui/StatusLine.ts"
 import { crashedLine, crashedPane } from "@efftui/ui/crashed-pane.ts"
@@ -112,6 +113,7 @@ const Panes = OpenTui.component({
       notice: Component.child(NoticeLine),
       status: Component.child(StatusLine, { props: { session, claims } }),
       help: Component.child(HelpPanel),
+      attach: Component.child(AttachDialog),
     }
   },
 }).make({
@@ -156,8 +158,9 @@ const Panes = OpenTui.component({
         h.children.status({ fallback: line(1) }),
         reconnectBanner({ h, theme, link }),
         Match.value(topMode(h.props.at)).pipe(
-          Match.whenOr("base", "attach", "themes", () => null),
+          Match.whenOr("base", "themes", () => null),
           Match.when("help", () => h.children.help({ fallback: pane })),
+          Match.when("attach", () => h.children.attach({ fallback: pane })),
           Match.exhaustive,
         ),
         Option.match(whichKey, { onNone: () => null, onSome: (menu) => whichKeyPanel({ h, theme, menu }) }),
