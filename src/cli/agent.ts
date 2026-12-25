@@ -144,11 +144,14 @@ type Request<A, E extends CliFailure, R> = Effect.Effect<A, E | HttpClientError.
 
 const call = Effect.fnUntraced(function* <A, E extends CliFailure, R>(
   session: Resolve.ResolvedSession,
-  timeout: Context.Reference<Duration.Duration>,
-  request: Request<A, E, R>,
-  access: Resolve.Access = "read",
+  options: {
+    readonly timeout: Context.Reference<Duration.Duration>
+    readonly access: Resolve.Access
+    readonly request: Request<A, E, R>
+  },
 ) {
-  const duration = yield* timeout
+  const { access, request } = options
+  const duration = yield* options.timeout
 
   return yield* request.pipe(
     Effect.catchIf(HttpClientError.isHttpClientError, (error) => error.pipe(unreadable(session, access), Effect.fail)),
@@ -161,16 +164,16 @@ const call = Effect.fnUntraced(function* <A, E extends CliFailure, R>(
     ),
     Effect.timeoutOrElse({
       duration,
-      orElse: () => Effect.fail(CliErrors.RequestTimedOut.make({ port: session.record.port, timeout: duration })),
+      orElse: () => CliErrors.RequestTimedOut.make({ port: session.record.port, timeout: duration }),
     }),
   )
 })
 
 const read = <A, E extends CliFailure, R>(session: Resolve.ResolvedSession, request: Request<A, E, R>) =>
-  call(session, ReadTimeout, request)
+  call(session, { timeout: ReadTimeout, access: "read", request })
 
 const write = <A, E extends CliFailure, R>(session: Resolve.ResolvedSession, request: Request<A, E, R>) =>
-  call(session, ReadTimeout, request, "write")
+  call(session, { timeout: ReadTimeout, access: "write", request })
 
 const agentOf = (target: AgentTarget): DebuggerDomain.Consumer => ({ kind: "agent", name: target.agent })
 
@@ -442,7 +445,7 @@ const forgettingEndedLease =
     })
 
 const command = <A, E extends CliFailure, R>(agentSession: DebuggerSession, request: Request<A, E, R>) =>
-  call(agentSession, CommandTimeout, request, "write").pipe(forgettingEndedLease(agentSession))
+  call(agentSession, { timeout: CommandTimeout, access: "write", request }).pipe(forgettingEndedLease(agentSession))
 
 const debuggerRead = <A, I, E extends CliFailure, R>(
   schema: Schema.Codec<A, I>,
@@ -521,12 +524,14 @@ export const attach = Effect.fnUntraced(function* (target: AgentTarget, inspecto
   const consumer = agentOf(target)
 
   const attachHolding = (maybeLease: Option.Option<DebuggerDomain.LeaseToken>) =>
-    call(
-      agentSession,
-      CommandTimeout,
-      agentSession.client.debugger.attach({ headers: holding(maybeLease), payload: { url: inspectorUrl, consumer } }),
-      "write",
-    )
+    call(agentSession, {
+      timeout: CommandTimeout,
+      access: "write",
+      request: agentSession.client.debugger.attach({
+        headers: holding(maybeLease),
+        payload: { url: inspectorUrl, consumer },
+      }),
+    })
 
   const release = yield* Ref.make<typeof CliErrors.LeaseReleaseOutcome.Type>(
     CliErrors.LeaseReleaseOutcome.cases.Retained.make({}),
@@ -537,7 +542,7 @@ export const attach = Effect.fnUntraced(function* (target: AgentTarget, inspecto
       Effect.catchTags({
         LeaseNotHeld: (ended) =>
           Option.match(agentSession.lease, {
-            onNone: () => Effect.fail(ended),
+            onNone: () => ended,
             onSome: (token) =>
               LeaseFile.forgetLease(agentSession.record, agentSession.consumer, token).pipe(
                 Effect.andThen(attachHolding(Option.none())),
@@ -551,12 +556,13 @@ export const attach = Effect.fnUntraced(function* (target: AgentTarget, inspecto
         return Effect.void
       }
 
-      return call(
-        agentSession,
-        CommandTimeout,
-        agentSession.client.debugger.release({ headers: { [DebuggerApi.LeaseHeader]: attached.leaseToken } }),
-        "write",
-      ).pipe(
+      return call(agentSession, {
+        timeout: CommandTimeout,
+        access: "write",
+        request: agentSession.client.debugger.release({
+          headers: { [DebuggerApi.LeaseHeader]: attached.leaseToken },
+        }),
+      }).pipe(
         Effect.andThen(LeaseFile.forgetLease(agentSession.record, consumer, attached.leaseToken)),
         Effect.match({
           onSuccess: () => CliErrors.LeaseReleaseOutcome.cases.Released.make({}),
@@ -569,7 +575,7 @@ export const attach = Effect.fnUntraced(function* (target: AgentTarget, inspecto
     Effect.catchTags({
       LeaseFileFailed: (save) =>
         Ref.get(release).pipe(
-          Effect.flatMap((outcome) => Effect.fail(CliErrors.LeasePersistenceFailed.make({ save, release: outcome }))),
+          Effect.flatMap((outcome) => CliErrors.LeasePersistenceFailed.make({ save, release: outcome })),
         ),
     }),
   )
@@ -617,13 +623,15 @@ export const resume = generationCommand((agentSession, generations) =>
 )
 
 export const interrupt = Effect.fnUntraced(function* (target: AgentTarget, fiberId: number, generations: Generations) {
-  yield* generationCommand((agentSession, current) =>
+  const interruptFiber = generationCommand((agentSession, current) =>
     agentSession.client.debugger.interrupt({
       params: { fiberId: DebuggerApi.FiberId.make(fiberId) },
       headers: holding(agentSession.lease),
       payload: current,
     }),
-  )(target, generations)
+  )
+
+  yield* interruptFiber(target, generations)
 })
 
 export const pauseOnDefects = Effect.fnUntraced(function* (
@@ -631,10 +639,12 @@ export const pauseOnDefects = Effect.fnUntraced(function* (
   enabled: boolean,
   generations: Generations,
 ) {
-  yield* generationCommand((agentSession, current) =>
+  const setPauseOnDefects = generationCommand((agentSession, current) =>
     agentSession.client.debugger.pauseOnDefects({
       headers: holding(agentSession.lease),
       payload: { enabled, attachmentGeneration: current.attachmentGeneration },
     }),
-  )(target, generations)
+  )
+
+  yield* setPauseOnDefects(target, generations)
 })
