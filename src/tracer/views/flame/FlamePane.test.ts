@@ -194,7 +194,6 @@ for (const { where, layer } of spanStores) {
             yield* setActive(pane, true)
             yield* after(pane, [], ({ now }) => millisOf(now) === 2112)
             yield* ingestAll([span({ spanId: "job", name: "job", status: succeededBetween(at(0), at(1150)) })])
-            yield* TestClock.adjust("100 millis")
 
             const ended = yield* after(pane, [], (state) => !State.isLive(state)).pipe(Effect.map(reading))
 
@@ -207,8 +206,8 @@ for (const { where, layer } of spanStores) {
               [1012, ["total 1.01s+"]],
               [1112, ["total 1.11s+"]],
               [1112, ["total 1.11s+"]],
-              [2212, ["total 1.15s"]],
-              [2212, ["total 1.15s"]],
+              [2112, ["total 1.15s"]],
+              [2112, ["total 1.15s"]],
             ])
           }),
       )
