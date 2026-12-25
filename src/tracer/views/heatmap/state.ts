@@ -136,7 +136,6 @@ export const bodyResized: {
 /** How far the cursor moves: positive columns are later, positive bands slower. */
 type CellStep = { readonly columns: number; readonly bands: number }
 
-/** Moves the cursor, which stops at the edge of the grid. */
 export const cursorMoved: {
   (by: CellStep): (state: HeatmapState) => HeatmapState
   (state: HeatmapState, by: CellStep): HeatmapState

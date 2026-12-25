@@ -166,7 +166,6 @@ const ancestorsOf = (tree: SpanTree.SpanTree, spanId: string): ReadonlyArray<str
     Option.match({ onNone: () => [], onSome: (parent) => [parent, ...ancestorsOf(tree, parent)] }),
   )
 
-/** What the pane is told: the store's tree, and the span the Tree view has under its cursor. */
 type Told = { readonly tree: SpanTree.SpanTree; readonly treeSpan: Option.Option<string> }
 
 const treeSpanIn = (told: Told) => Option.filter(told.treeSpan, (spanId) => HashMap.has(told.tree.nodes, spanId))
@@ -518,7 +517,6 @@ export const selectedTraceRoot = (state: TimelineState): Option.Option<string> =
     Trace: (trace) => Option.some(trace.rootId),
   })
 
-/** The selected span: it copies its span ID and reveals the source location its trace attribute names. */
 export const timelineSelected = (state: TimelineState): Option.Option<Selected> =>
   state.selection.pipe(
     Option.flatMap((selected) => SpanTree.find(state.tree, selected.spanId)),
