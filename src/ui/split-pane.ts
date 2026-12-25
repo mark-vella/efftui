@@ -146,7 +146,7 @@ export const splitPane = <Msg>(
     readonly detailsTop: number
     readonly detailsCursor: Option.Option<number>
   },
-  ...content: ReadonlyArray<OpenTui.NoTextInput<Msg, unknown>>
+  ...content: ReadonlyArray<OpenTui.NoTextInput<Msg>>
 ) => {
   const { theme, keys, layout, focus } = pane
 
