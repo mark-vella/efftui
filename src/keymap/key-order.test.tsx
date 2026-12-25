@@ -3,6 +3,7 @@ import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Ref from "effect/Ref"
 
 import type { AppLayer } from "@efftui/app/runtime.ts"
@@ -282,6 +283,21 @@ test("esc and the letter after it in one read close the help and then move the p
   await AppSession.frameShowing(setup, "Copied")
 
   expect(Ref.getUnsafe(copies)).toEqual(["poll"])
+})
+
+test("y, v and y in one read on the Heatmap leave the Waterfall's value on the clipboard, not the Heatmap's", async () => {
+  const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
+  const setup = await copies.pipe(tracerWithTwoRoots, AppSession.startSession())
+
+  await AppSession.press(setup, "]")
+  await AppSession.pressInOneRead(setup, "vv")
+  await AppSession.frameShowing(setup, "Heatmap")
+  await AppSession.pressInOneRead(setup, "yvy")
+  await AppSession.frameShowing(setup, "Waterfall · ")
+
+  const made = Ref.getUnsafe(copies)
+
+  expect([made.length, Array.last(made)]).toEqual([2, Option.some("request")])
 })
 
 test("a stop in the read after a start stops the server, however close the two reads are", async () => {
