@@ -11,6 +11,7 @@ import * as References from "effect/References"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import * as String from "effect/String"
 import { fileURLToPath } from "node:url"
 
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -66,26 +67,75 @@ const fiberEntry = (id: number, span: string | null) =>
     location: null,
   })
 
+const failingInstrumentation = String.stripMargin(`
+|{
+|  owner: ${jsonLiteral(Instrumentation.instrumentationOwner)},
+|  version: ${Instrumentation.instrumentationVersion},
+|  context: () => { throw new Error("broken context") },
+|  fibers: () => "not a list of fibers"
+|}
+`)
+
+const countingInstrumentation = String.stripMargin(`
+|{
+|  owner: ${jsonLiteral(Instrumentation.instrumentationOwner)},
+|  version: ${Instrumentation.instrumentationVersion},
+|  fibers: () => [${fiberEntry(3, "demo.order")}, ${fiberEntry(4, "demo.restock")}, ${fiberEntry(5, null)}],
+|  fiberSpanAttributes: () => {
+|    globalThis[${attributeReadsKey}] = (globalThis[${attributeReadsKey}] ?? 0) + 1
+|    return { 3: { "order.id": 42 }, 4: { "restock.sku": "kettle-01", "restock.quantity": 12 } }
+|  }
+|}
+`)
+
+const partlyUnreadableInstrumentation = String.stripMargin(`
+|{
+|  owner: ${jsonLiteral(Instrumentation.instrumentationOwner)},
+|  version: ${Instrumentation.instrumentationVersion},
+|  spanStack: () => [
+|    { _tag: "Span", spanId: 7, traceId: "trace", name: "unreadable", location: null },
+|    { _tag: "Span", spanId: "order", traceId: "trace", name: "demo.order", location: null }
+|  ],
+|  spanAttributes: (index) => (index === 1 ? { "order.id": 42 } : {}),
+|  fibers: () => [
+|    {
+|      id: 3,
+|      current: true,
+|      interruptible: true,
+|      interrupted: false,
+|      children: [],
+|      firstSeenAt: 0,
+|      seenFor: 5,
+|      span: null,
+|      location: null
+|    },
+|    { id: "not a fiber id" }
+|  ],
+|  fiberSpanAttributes: () => ({})
+|}
+`)
+
+const foreignFiberHook = (configurable: boolean) =>
+  String.stripMargin(`
+  |(() => {
+  |  const key = "~effect/Fiber/currentFiber"
+  |  const chained = Object.getOwnPropertyDescriptor(globalThis, key)
+  |  let fiber = globalThis[key]
+  |  globalThis[${foreignWritesKey}] = 0
+  |  Object.defineProperty(globalThis, key, {
+  |    configurable: ${configurable},
+  |    get: () => fiber,
+  |    set: (next) => {
+  |      fiber = next
+  |      globalThis[${foreignWritesKey}] += 1
+  |      if (chained && chained.set) chained.set.call(globalThis, next)
+  |    }
+  |  })
+  |})()
+  `)
+
 const plantForeignFiberHook = (url: InspectorClient.InspectorUrl, configurable: boolean) =>
-  evaluateIn(
-    url,
-    `(() => {
-      const key = "~effect/Fiber/currentFiber"
-      const chained = Object.getOwnPropertyDescriptor(globalThis, key)
-      let fiber = globalThis[key]
-      globalThis[${foreignWritesKey}] = 0
-      Object.defineProperty(globalThis, key, {
-        configurable: ${configurable},
-        get: () => fiber,
-        set: (next) => {
-          fiber = next
-          globalThis[${foreignWritesKey}] += 1
-          if (chained && chained.set) chained.set.call(globalThis, next)
-        }
-      })
-    })()`,
-    Schema.Json,
-  )
+  evaluateIn(url, foreignFiberHook(configurable), Schema.Json)
 
 const foreignWritesAfterDetach = Effect.fnUntraced(function* (url: InspectorClient.InspectorUrl) {
   const before = yield* evaluateIn(url, `globalThis[${foreignWritesKey}]`, NumberReply)
@@ -584,15 +634,7 @@ describe.each<Inspectable.InspectorRuntime>(["node", "bun"])(
       () =>
         Effect.gen(function* () {
           const debuggee = yield* Inspectable.spawnInspectable(runtime, "pausing-program.ts")
-          yield* plantInstrumentation(
-            debuggee.url,
-            `{
-          owner: ${jsonLiteral(Instrumentation.instrumentationOwner)},
-          version: ${Instrumentation.instrumentationVersion},
-          context: () => { throw new Error("broken context") },
-          fibers: () => "not a list of fibers"
-        }`,
-          )
+          yield* plantInstrumentation(debuggee.url, failingInstrumentation)
           const effectDebugger = yield* EffectDebugger.EffectDebugger
           const session = yield* effectDebugger.attach(debuggee.url)
 
@@ -615,18 +657,7 @@ describe.each<Inspectable.InspectorRuntime>(["node", "bun"])(
       () =>
         Effect.gen(function* () {
           const debuggee = yield* Inspectable.spawnInspectable(runtime, "pausing-program.ts")
-          yield* plantInstrumentation(
-            debuggee.url,
-            `{
-          owner: ${jsonLiteral(Instrumentation.instrumentationOwner)},
-          version: ${Instrumentation.instrumentationVersion},
-          fibers: () => [${fiberEntry(3, "demo.order")}, ${fiberEntry(4, "demo.restock")}, ${fiberEntry(5, null)}],
-          fiberSpanAttributes: () => {
-            globalThis[${attributeReadsKey}] = (globalThis[${attributeReadsKey}] ?? 0) + 1
-            return { 3: { "order.id": 42 }, 4: { "restock.sku": "kettle-01", "restock.quantity": 12 } }
-          }
-        }`,
-          )
+          yield* plantInstrumentation(debuggee.url, countingInstrumentation)
 
           const fibers = yield* Effect.scoped(
             EffectDebugger.EffectDebugger.use((effectDebugger) => effectDebugger.attach(debuggee.url)).pipe(
@@ -666,7 +697,7 @@ describe.each<Inspectable.InspectorRuntime>(["node", "bun"])(
             Logger.make((log) => {
               if (log.logLevel === "Warn") {
                 warnings.push({
-                  message: String(Array.ensure(log.message)[0]),
+                  message: globalThis.String(Array.ensure(log.message)[0]),
                   operation: log.fiber.getRef(References.CurrentLogAnnotations)["debugger.operation"],
                   entryIndex: log.fiber.getRef(References.CurrentLogAnnotations)["debugger.entryIndex"],
                 })
@@ -675,33 +706,7 @@ describe.each<Inspectable.InspectorRuntime>(["node", "bun"])(
           ])
 
           const debuggee = yield* Inspectable.spawnInspectable(runtime, "pausing-program.ts")
-          yield* plantInstrumentation(
-            debuggee.url,
-            `{
-          owner: ${jsonLiteral(Instrumentation.instrumentationOwner)},
-          version: ${Instrumentation.instrumentationVersion},
-          spanStack: () => [
-            { _tag: "Span", spanId: 7, traceId: "trace", name: "unreadable", location: null },
-            { _tag: "Span", spanId: "order", traceId: "trace", name: "demo.order", location: null }
-          ],
-          spanAttributes: (index) => (index === 1 ? { "order.id": 42 } : {}),
-          fibers: () => [
-            {
-              id: 3,
-              current: true,
-              interruptible: true,
-              interrupted: false,
-              children: [],
-              firstSeenAt: 0,
-              seenFor: 5,
-              span: null,
-              location: null
-            },
-            { id: "not a fiber id" }
-          ],
-          fiberSpanAttributes: () => ({})
-        }`,
-          )
+          yield* plantInstrumentation(debuggee.url, partlyUnreadableInstrumentation)
           const effectDebugger = yield* EffectDebugger.EffectDebugger
           const session = yield* effectDebugger.attach(debuggee.url)
 
