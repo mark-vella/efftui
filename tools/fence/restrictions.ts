@@ -80,3 +80,7 @@ export const storeTestLayer = Layer.empty
 import type * as Layer from "effect/Layer"
 
 export const nameOf = (services: Layer.Layer<never>) => String(services)
+
+// at: src/{probe}/restrictions/exit-elsewhere.ts
+// expect: unicorn/no-process-exit x1
+export const stop = () => process.exit(0)
