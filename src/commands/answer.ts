@@ -36,9 +36,10 @@ const copy = (copied: Copyable) =>
   Terminal.pipe(
     Effect.flatMap((terminal) => terminal.copy(copied.text)),
     Effect.as(done(`Copied ${copied.name}: ${copied.text}`)),
-    Effect.catchTag("Terminal.ClipboardUnavailable", (error) =>
-      failedLogged(`Could not copy ${copied.name}; try again or use an OSC 52 terminal`, error),
-    ),
+    Effect.catchTags({
+      "Terminal.ClipboardUnavailable": (error) =>
+        failedLogged(`Could not copy ${copied.name}; try again or use an OSC 52 terminal`, error),
+    }),
   )
 
 const reveal = (location: SourceLocation) =>
@@ -69,9 +70,10 @@ const saveTheme = (theme: ThemeId) =>
   ThemeState.pipe(
     Effect.flatMap((state) => state.save(theme)),
     Effect.as(Option.none<Notice>()),
-    Effect.catchTag("ThemeState.ThemeNotSaved", (error) =>
-      failedLogged(`Theme active; not saved: ${error.reason}`, error).pipe(Effect.asSome),
-    ),
+    Effect.catchTags({
+      "ThemeState.ThemeNotSaved": (error) =>
+        failedLogged(`Theme active; not saved: ${error.reason}`, error).pipe(Effect.asSome),
+    }),
   )
 
 /** Runs a command and says what to report. A theme that was saved needs no report. */
