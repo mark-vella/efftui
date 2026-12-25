@@ -141,10 +141,13 @@ it.live("closing the remote scope interrupts its pending span retry", () =>
         client.pipe(
           HttpClient.transform((effect, request) =>
             request.url.endsWith("/api/span-tree")
-              ? Ref.updateAndGet(requests, (n) => n + 1).pipe(
-                  Effect.tap((n) => Queue.offer(fetches, n)),
-                  Effect.flatMap((n) => (n > 1 ? lost(request) : effect)),
-                )
+              ? Effect.gen(function* () {
+                  const count = yield* Ref.updateAndGet(requests, (n) => n + 1)
+
+                  yield* Queue.offer(fetches, count)
+
+                  return yield* count > 1 ? lost(request) : effect
+                })
               : effect,
           ),
         ),
