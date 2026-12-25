@@ -132,6 +132,7 @@ test("y on an attribute line of the focused Selected span copies its value, and 
   await AppSession.pressEach(setup, Array.replicate("j", 17))
 
   await AppSession.press(setup, "y")
+  await AppSession.frameShowing(setup, "Copied http.route")
 
   expect(Ref.getUnsafe(copies)).toEqual(["/orders"])
   expect(AppSession.noticeRow(setup)).toBe(" Copied http.route: /orders")
@@ -174,6 +175,7 @@ test("y with the Clients details focused copies the selected client's name", asy
   await AppSession.press(setup, "TAB")
   await AppSession.frameShowing(setup, "orders-api · #1 · active")
   await AppSession.press(setup, "y")
+  await AppSession.frameShowing(setup, "Copied the client name")
 
   expect(Ref.getUnsafe(copies)).toEqual(["orders-api"])
   expect(AppSession.noticeRow(setup)).toBe(" Copied the client name: orders-api")
@@ -187,6 +189,7 @@ test("y on the Metrics pane copies the selected metric's value", async () => {
   await AppSession.press(setup, "]")
   await AppSession.frameShowing(setup, "http.requests")
   await AppSession.press(setup, "y")
+  await AppSession.frameShowing(setup, "Copied http.requests")
 
   expect(Ref.getUnsafe(copies)).toEqual(["1,234"])
   expect(AppSession.noticeRow(setup)).toBe(" Copied http.requests: 1,234")
@@ -201,6 +204,7 @@ test("y in the Metrics' Charts view copies the charted metric's value", async ()
   await AppSession.press(setup, "v")
   await AppSession.frameShowing(setup, "http.requests · Counter")
   await AppSession.press(setup, "y")
+  await AppSession.frameShowing(setup, "Copied")
 
   expect(Ref.getUnsafe(copies)).toEqual(["1,234"])
 })
@@ -212,6 +216,7 @@ test("o on the Metrics pane opens nothing and says metrics have no source locati
   await AppSession.press(setup, "]")
   await AppSession.frameShowing(setup, "http.requests")
   await AppSession.press(setup, "o")
+  await AppSession.frameShowing(setup, "Metrics have no source")
 
   expect(AppSession.noticeRow(setup)).toBe(" Metrics have no source location")
 })
@@ -223,6 +228,7 @@ test("y in an empty Tracer copies nothing and says so", async () => {
   await AppSession.press(setup, "]")
   await AppSession.frameShowing(setup, "No spans yet.")
   await AppSession.press(setup, "y")
+  await AppSession.frameShowing(setup, "Nothing to copy here")
 
   expect(Ref.getUnsafe(copies)).toEqual([])
   expect(AppSession.noticeRow(setup)).toBe(" Nothing to copy here")
@@ -241,6 +247,7 @@ test("o on a span with a source location starts the config file's editor command
 
   await openTracer(setup)
   await AppSession.press(setup, "o")
+  await AppSession.frameShowing(setup, "Opened /srv/app")
 
   expect(await Disk.readOnceWritten(`${directory}/args`)).toBe("--goto\n/srv/app/src/orders.ts:42:7\n")
   expect(AppSession.noticeRow(setup)).toBe(` Opened /srv/app/src/orders.ts:42:7 in ${editor}`)
@@ -252,6 +259,7 @@ for (const width of [80, 140, 160]) {
 
     await openTracer(setup)
     await AppSession.press(setup, "o")
+    await AppSession.frameShowing(setup, "No editor:")
 
     expect(AppSession.noticeRow(setup)).toBe(" No editor: set $VISUAL or $EDITOR before starting efftui")
   })
@@ -263,6 +271,7 @@ for (const width of [80, 140, 160]) {
     await AppSession.press(setup, "TAB")
     await AppSession.frameShowing(setup, "orders-api · #1 · active")
     await AppSession.press(setup, "y")
+    await AppSession.frameShowing(setup, "Could not copy")
 
     expect(AppSession.noticeRow(setup)).toBe(" Could not copy the client name; try again or use an OSC 52 terminal")
   })
@@ -317,6 +326,7 @@ test("at 80x24 a notice longer than the line is cut short, and the status line k
   await AppSession.pressEach(setup, Array.replicate("j", 12))
 
   await AppSession.press(setup, "y")
+  await AppSession.frameShowing(setup, "Copied query")
 
   expect(Ref.getUnsafe(copies)).toEqual([longValue])
   expect(AppSession.noticeRow(setup)).toBe(` Copied query: ${"x".repeat(24)}...${"x".repeat(38)}`)

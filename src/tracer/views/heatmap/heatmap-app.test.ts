@@ -324,6 +324,7 @@ test("y copies the cell's summary, and o says a cell has no one source location"
   const copied = Ref.getUnsafe(copies)
 
   await AppSession.press(setup, "o")
+  await AppSession.frameShowing(setup, "A heatmap cell stands")
 
   expect([copied, AppSession.noticeRow(setup)]).toEqual([
     [

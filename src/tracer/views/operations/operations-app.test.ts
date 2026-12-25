@@ -367,6 +367,7 @@ test("o says a row has no one source location, since it stands for every span of
   const { setup } = await showOperations(160, 40)
 
   await AppSession.press(setup, "o")
+  await AppSession.frameShowing(setup, "request stands for every span")
 
   expect(AppSession.noticeRow(setup)).toBe(
     " request stands for every span of that name, so it has no one source location",
