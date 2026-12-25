@@ -33,7 +33,7 @@ type Capabilities = Context.Service.Identifier<(typeof capabilities)[number]>
 const framePng = (index: number) => `frame-${Function.pipe(`${index}`, String.padStart(4, "0"))}.png`
 
 const filesFailed = (cause: PlatformError.PlatformError) =>
-  Effect.fail(ReadmeErrors.FilesFailed.make({ detail: cause.message, cause }))
+  ReadmeErrors.FilesFailed.make({ detail: cause.message, cause })
 
 const make = Effect.fnUntraced(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
