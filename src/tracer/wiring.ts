@@ -8,7 +8,7 @@ import { flame } from "./views/flame/atoms.ts"
 import { heatmap } from "./views/heatmap/atoms.ts"
 import { operations } from "./views/operations/atoms.ts"
 import { tracer } from "./views/tree/atoms.ts"
-import { selectedSpanId } from "./views/tree/machine.ts"
+import { selectedSpanId } from "./views/tree/state.ts"
 import { timeline } from "./views/waterfall/atoms.ts"
 import { selectedTraceRoot } from "./views/waterfall/machine.ts"
 

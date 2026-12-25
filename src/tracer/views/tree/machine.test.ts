@@ -24,10 +24,11 @@ import { durationText } from "@efftui/tracer/span-text.ts"
 import { createEffectActor, send, waitFor } from "@xstate/effect"
 import type { EffectActor } from "@xstate/effect"
 
-import { tracerMachine, tracerSelected } from "./machine.ts"
+import { tracerMachine } from "./machine.ts"
 import type { TracerEvent } from "./machine.ts"
 import { tracerPane } from "./pane.ts"
 import type { TracerPane } from "./pane.ts"
+import { tracerSelected } from "./state.ts"
 
 type TracerActor = EffectActor<typeof tracerMachine>
 
