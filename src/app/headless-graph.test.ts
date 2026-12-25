@@ -36,7 +36,8 @@ const staticImportGraph = Effect.fnUntraced(function* (entry: string) {
   ])
 })
 
-const reachesTui = (module: string) => module.startsWith("@opentui/") || module === "src/app/run-tui.ts"
+const reachesTui = (module: string) =>
+  module.startsWith("@opentui/") || module.includes("@effect/ui-opentui/") || module === "src/app/run-tui.ts"
 
 const serverModules = [
   "src/devtools/clients.ts",
