@@ -10,6 +10,7 @@ import * as OpenTui from "@effect/ui-opentui/OpenTui"
 import * as OpenTuiHost from "@effect/ui-opentui/OpenTuiHost"
 import { ClientsPane } from "@efftui/clients/views/list/ClientsPane.ts"
 import { KeyCommands, keyCommandsLayer } from "@efftui/keymap/KeyCommands.ts"
+import { MetricsSection } from "@efftui/metrics/wiring.ts"
 import { terminalSizeAtom } from "@efftui/ui/shared.ts"
 import { BoxRenderable, CliRenderEvents } from "@opentui/core"
 import type { CliRenderer } from "@opentui/core"
@@ -17,6 +18,7 @@ import type { CliRenderer } from "@opentui/core"
 import { Pane } from "./machine.ts"
 import type { AppServices } from "./runtime.ts"
 import { SurfaceId } from "./surfaces.ts"
+import { CurrentViews } from "./views.ts"
 
 /*
  * The bridge between the React shell and the panes that are Effect UI components: one Effect UI root, drawing into a box
@@ -24,7 +26,7 @@ import { SurfaceId } from "./surfaces.ts"
  * files.
  */
 
-const PanesProps = Schema.Struct({ surface: SurfaceId, focus: Pane })
+const PanesProps = Schema.Struct({ surface: SurfaceId, views: CurrentViews, focus: Pane })
 
 const Panes = OpenTui.component({
   name: "Panes",
@@ -36,12 +38,24 @@ const Panes = OpenTui.component({
     clients: Component.child(ClientsPane, {
       props: { focus: panes.props.focus, active: panes.props.surface === "clients" },
     }),
+    metrics: Component.child(MetricsSection, {
+      props: {
+        view: panes.props.views.metrics,
+        focus: panes.props.focus,
+        active: panes.props.surface === "metrics",
+      },
+    }),
   }),
 }).make({
   init: () => null,
   update: ($) => $.model,
   view: (h) =>
-    h.box.style({ flexGrow: 1, flexDirection: "row" }).children(h.props.surface === "clients" && h.children.clients()),
+    h.box
+      .style({ flexGrow: 1, flexDirection: "row" })
+      .children(
+        h.props.surface === "clients" && h.children.clients(),
+        h.props.surface === "metrics" && h.children.metrics(),
+      ),
 })
 
 /** Mounts the panes for as long as the current scope is open. They are drawn once `attach` gets the shell's box. */

@@ -22,8 +22,6 @@ import { breakpointsPanel } from "@efftui/debug/views/breakpoints/atoms.ts"
 import { contextPanel } from "@efftui/debug/views/context/atoms.ts"
 import { fibersPanel } from "@efftui/debug/views/fibers/atoms.ts"
 import { spanStackPanel } from "@efftui/debug/views/stack/atoms.ts"
-import { metricsSection } from "@efftui/metrics/atoms.ts"
-import type { MetricsEvent } from "@efftui/metrics/machine.ts"
 import { themeEntriesAtom, themes } from "@efftui/theme/atoms.ts"
 import type { ThemeEvent } from "@efftui/theme/machine.ts"
 import { flame } from "@efftui/tracer/views/flame/atoms.ts"
@@ -148,7 +146,6 @@ const commandRuns = (
   const send = (event: AppEvent) => () => sendApp(event)
   const publish = (command: CommandId) => () => panes.publish(command)
   const sendTracer = (event: TracerEvent) => () => registry.set(tracer.send, event)
-  const sendMetrics = (event: MetricsEvent) => () => registry.set(metricsSection.send, event)
   const sendTimeline = (event: TimelineEvent) => () => registry.set(timeline.send, event)
   const sendOperations = (event: OperationsEvent) => () => registry.set(operations.send, event)
   const sendHeatmap = (event: HeatmapEvent) => () => registry.set(heatmap.send, event)
@@ -263,16 +260,16 @@ const commandRuns = (
     "heatmap.busiest": sendHeatmap({ type: "CURSOR.BUSIEST" }),
     "heatmap.filter": sendHeatmap({ type: "FILTER.NEXT" }),
     "heatmap.filter-back": sendHeatmap({ type: "FILTER.PREVIOUS" }),
-    "metric.next": sendMetrics({ type: "CURSOR.NEXT" }),
-    "chart.next": sendMetrics({ type: "CHART.NEXT" }),
-    "chart.prev": sendMetrics({ type: "CHART.PREV" }),
-    "metric.prev": sendMetrics({ type: "CURSOR.PREV" }),
-    "metric.expand": sendMetrics({ type: "METRIC.EXPAND" }),
-    "metric.collapse": sendMetrics({ type: "METRIC.COLLAPSE" }),
-    "metrics.reset": sendMetrics({ type: "METRICS.RESET" }),
-    "metrics.resume": sendMetrics({ type: "POLLING.RESUME" }),
-    "metrics.slower": sendMetrics({ type: "INTERVAL.SLOWER" }),
-    "metrics.faster": sendMetrics({ type: "INTERVAL.FASTER" }),
+    "metric.next": publish("metric.next"),
+    "chart.next": publish("chart.next"),
+    "chart.prev": publish("chart.prev"),
+    "metric.prev": publish("metric.prev"),
+    "metric.expand": publish("metric.expand"),
+    "metric.collapse": publish("metric.collapse"),
+    "metrics.reset": publish("metrics.reset"),
+    "metrics.resume": publish("metrics.resume"),
+    "metrics.slower": publish("metrics.slower"),
+    "metrics.faster": publish("metrics.faster"),
     "debug.attach": () => {
       sendSession({ type: "ATTACH.PROMPT" })()
       send({ type: "ATTACH.OPEN" })()

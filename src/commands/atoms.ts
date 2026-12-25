@@ -7,7 +7,6 @@ import { breakpointsPanel } from "@efftui/debug/views/breakpoints/atoms.ts"
 import { contextPanel } from "@efftui/debug/views/context/atoms.ts"
 import { fibersPanel } from "@efftui/debug/views/fibers/atoms.ts"
 import { spanStackPanel } from "@efftui/debug/views/stack/atoms.ts"
-import { metricsCommands } from "@efftui/metrics/atoms.ts"
 import { flame } from "@efftui/tracer/views/flame/atoms.ts"
 import { heatmap } from "@efftui/tracer/views/heatmap/atoms.ts"
 import { operations } from "@efftui/tracer/views/operations/atoms.ts"
@@ -24,7 +23,7 @@ export const noticeAtom = commands.select((snapshot) => snapshot.context.notice)
 export type SelectionCommand = { readonly type: "VALUE.COPY" } | { readonly type: "LOCATION.REVEAL" }
 
 /** The views a machine still answers for. A command for any other view goes to its component through `KeyCommands`. */
-type MachineView<S extends SurfaceId> = S extends "clients" ? never : ViewOf<S>
+type MachineView<S extends SurfaceId> = S extends "clients" | "metrics" ? never : ViewOf<S>
 
 type SelectionOwner = Atom.Writable<unknown, SelectionCommand>
 
@@ -37,7 +36,7 @@ export const selectionOwners: Record<SurfaceId, Partial<Record<ViewId, Selection
     waterfall: timeline.send,
     flame: flame.send,
   },
-  metrics: { tree: metricsCommands, charts: metricsCommands },
+  metrics: {},
   context: { tree: contextPanel.send },
   "span-stack": { list: spanStackPanel.send },
   fibers: { tree: fibersPanel.send },
@@ -57,7 +56,7 @@ export const detailsOwners: Record<SurfaceId, Partial<Record<ViewId, DetailsOwne
     waterfall: timeline.send,
     flame: flame.send,
   },
-  metrics: { tree: metricsCommands, charts: metricsCommands },
+  metrics: {},
   context: { tree: contextPanel.send },
   "span-stack": { list: spanStackPanel.send },
   fibers: { tree: fibersPanel.send },
@@ -71,7 +70,7 @@ type DetailsCopyOwner = Atom.Writable<unknown, DetailsCopy>
 export const detailsCopyOwners: Record<SurfaceId, Partial<Record<ViewId, DetailsCopyOwner>>> = {
   clients: {},
   tracer: { tree: tracer.send, waterfall: timeline.send },
-  metrics: { tree: metricsCommands },
+  metrics: {},
   context: { tree: contextPanel.send },
   "span-stack": { list: spanStackPanel.send },
   fibers: { tree: fibersPanel.send },
