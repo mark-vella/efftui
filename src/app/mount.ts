@@ -11,7 +11,7 @@ import * as Renderer from "effect/ui/Renderer"
 import * as OpenTuiHost from "@effect/ui-opentui/OpenTuiHost"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { KeyCommands, keyCommandsLayer } from "@efftui/keymap/KeyCommands.ts"
-import { switchKeyLayersLayer } from "@efftui/keymap/KeyLayers.ts"
+import { SwitchKeyLayers, switchKeyLayersLayer } from "@efftui/keymap/KeyLayers.ts"
 import { commandKeys, commandKeysAtom } from "@efftui/keymap/command-keys.ts"
 import { CommandMap, resolveKeybinds } from "@efftui/keymap/keybind.ts"
 import type { CommandId } from "@efftui/keymap/keybind.ts"
@@ -30,6 +30,7 @@ import { createDefaultOpenTuiKeymap } from "@opentui/keymap/opentui"
 import { Shell } from "./Shell.ts"
 import { runAppOn } from "./runtime.ts"
 import type { AppLayer, AppServices } from "./runtime.ts"
+import { initialState } from "./state.ts"
 
 /** The app on the screen. `quit` completes when the user asks to leave it. */
 export type MountedApp = { readonly quit: Deferred.Deferred<void> }
@@ -98,6 +99,9 @@ const mountOn = Effect.fn("mountApp")(function* (renderer: CliRenderer) {
   registry.set(helpSectionsAtom, helpSections(keymap))
   yield* syncStatusKeys(registry, keymap)
   yield* syncWhichKey(registry, keymap)
+
+  // Before the shell draws, so that the keys that quit work also when its first frame crashes.
+  yield* Context.get(host, SwitchKeyLayers)({ at: initialState })
 
   yield* Renderer.mount(Shell, { problem: Option.map(problem, ({ message }) => message) }, renderer.root, {
     head: false,
