@@ -32,10 +32,9 @@ const sectionList = OpenTui.ref("HelpPanel.sections", "scrollbox")
 /** Scrolls the sections. In the terminal read that opens the help it does nothing: they have no height yet. */
 const ScrollSections = Command.make("HelpPanel.ScrollSections", { args: { distance: Distance } }, (args) =>
   Renderer.Refs.use((refs) => refs.lookup(sectionList)).pipe(
-    Effect.map((maybeList) => {
-      if (Option.isSome(maybeList)) {
-        maybeList.value.scrollBy(args.distance.by, args.distance.unit)
-      }
+    Effect.map(Option.getOrUndefined),
+    Effect.map((list) => {
+      list?.scrollBy(args.distance.by, args.distance.unit)
 
       return Component.noop
     }),

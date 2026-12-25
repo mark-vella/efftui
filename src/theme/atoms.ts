@@ -1,3 +1,4 @@
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Stream from "effect/Stream"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
@@ -11,9 +12,9 @@ import * as Catalog from "./catalog.ts"
 import * as Picker from "./picker.ts"
 
 /** The theme Omarchy shows now, following each switch; none without Omarchy. */
-export const omarchyAtom = appRuntime.atom(Stream.unwrap(OmarchyTheme.useSync((theme) => theme.current)))
+export const omarchyAtom = appRuntime.atom(OmarchyTheme.useSync((theme) => theme.current).pipe(Stream.unwrap))
 
-const omarchyNow = Atom.map(omarchyAtom, (result) => result.pipe(AsyncResult.value, Option.flatten))
+const omarchyNow = Atom.map(omarchyAtom, Function.flow(AsyncResult.value, Option.flatten))
 
 /** Every theme the picker lists, the Omarchy entry included while Omarchy has a theme. */
 export const themeEntriesAtom = Atom.map(omarchyNow, Picker.themeEntries)

@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Record from "effect/Record"
 
 import {
@@ -11,21 +12,23 @@ import * as KeyLayers from "./KeyLayers.ts"
 import * as Keybind from "./keybind.ts"
 
 const commandsIn = (layer: Keybind.LayerName) =>
-  Array.flatMap(Record.toEntries(Keybind.CommandMap), ([name, id]) =>
-    Array.contains(Keybind.Definitions[name].layers, layer) ? [id] : [],
+  Function.pipe(
+    Record.toEntries(Keybind.CommandMap),
+    Array.filter(([name]) => Array.contains(Keybind.Definitions[name].layers, layer)),
+    Array.map(([, id]) => id),
   )
 
 const registerQuitClearsPendingSequence = (keymap: KeyLayers.AppKeymap, keybinds: Keybind.Keybinds) => {
-  const quitMatchers = Array.flatMap(keybinds.get(Keybind.CommandMap.app_exit), (binding) =>
-    Array.match(keymap.parseKeySequence(binding.key), {
-      onEmpty: () => [],
-      onNonEmpty: ([first, ...rest]) =>
-        Array.isReadonlyArrayEmpty(rest) ? [keymap.createKeyMatcher(first.stroke)] : [],
-    }),
+  const quitMatchers = Function.pipe(
+    keybinds.get(Keybind.CommandMap.app_exit),
+    Array.map((binding) => keymap.parseKeySequence(binding.key)),
+    Array.filter((sequence) => sequence.length === 1),
+    Array.flatten,
+    Array.map((only) => keymap.createKeyMatcher(only.stroke)),
   )
 
   return keymap.intercept("key", (pressed) => {
-    if (keymap.hasPendingSequence() && quitMatchers.some((matches) => matches(pressed.event))) {
+    if (keymap.hasPendingSequence() && Array.some(quitMatchers, (matches) => matches(pressed.event))) {
       keymap.clearPendingSequence()
     }
   })
@@ -46,7 +49,7 @@ export const registerAppKeymap = (app: {
     registerBackspacePopsPendingSequence(keymap),
     registerQuitClearsPendingSequence(keymap, keybinds),
     keymap.registerLayer({
-      commands: Record.toEntries(Keybind.CommandMap).map(([name, id]) => ({
+      commands: Array.map(Record.toEntries(Keybind.CommandMap), ([name, id]) => ({
         name: id,
         title: Keybind.Definitions[name].title,
         category: Keybind.Definitions[name].category,
@@ -54,7 +57,7 @@ export const registerAppKeymap = (app: {
         run: () => publish(id),
       })),
     }),
-    ...Record.toEntries(KeyLayers.layerConditions).map(([layer, conditions]) =>
+    ...Array.map(Record.toEntries(KeyLayers.layerConditions), ([layer, conditions]) =>
       keymap.registerLayer({ ...conditions, bindings: keybinds.gather(layer, commandsIn(layer)) }),
     ),
   ]

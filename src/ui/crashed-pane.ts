@@ -1,5 +1,6 @@
 import * as Array from "effect/Array"
 import * as Cause from "effect/Cause"
+import * as Function from "effect/Function"
 import * as String from "effect/String"
 import type * as AsyncResult from "effect/reactivity/AsyncResult"
 
@@ -8,7 +9,7 @@ import type { Theme } from "@efftui/theme/palette.ts"
 
 import { safeText, textLine } from "./text.ts"
 
-const causeLines = (crash: AsyncResult.Failure<never, unknown>) => crash.cause.pipe(Cause.pretty, String.split("\n"))
+const causeLines = Function.flow(Cause.pretty, String.split("\n"))
 
 type Crashed<Msg> = {
   readonly h: OpenTui.H<Msg>
@@ -21,7 +22,7 @@ const crashReport = <Msg>(shown: Crashed<Msg>, message: string) => {
 
   return h.box.style({ flexGrow: 1, flexDirection: "column", padding: 1, overflow: "hidden" }).children(
     safeText(h, { fg: theme.error }, message),
-    crash.pipe(
+    crash.cause.pipe(
       causeLines,
       Array.map((line) => safeText(h, { fg: theme.textMuted }, line)),
     ),
@@ -42,6 +43,6 @@ export const crashedLine = <Msg>(shown: Crashed<Msg> & { readonly rows: number }
   return textLine(
     h,
     { height: rows, paddingLeft: 1, fg: theme.error },
-    `This line crashed. Restart efftui to get it back. ${crash.pipe(causeLines, Array.headNonEmpty)}`,
+    `This line crashed. Restart efftui to get it back. ${crash.cause.pipe(causeLines, Array.headNonEmpty)}`,
   )
 }

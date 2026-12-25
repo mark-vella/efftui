@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -66,19 +67,27 @@ const themeRows = (
   return Array.match(view.entries, {
     onEmpty: () => [safeText(h, { fg: theme.textMuted }, "  No themes match")],
     onNonEmpty: (entries) =>
-      Array.map(Array.take(Array.drop(entries, top), rows), (entry, index) =>
-        themeRow(h, {
-          theme,
-          entry,
-          highlighted: Option.contains(view.cursor, top + index),
-          chosen: entry.id === view.selected,
-        }),
+      Function.pipe(
+        entries,
+        Array.drop(top),
+        Array.take(rows),
+        Array.map((entry, index) =>
+          themeRow(h, {
+            theme,
+            entry,
+            highlighted: Option.contains(view.cursor, top + index),
+            chosen: entry.id === view.selected,
+          }),
+        ),
       ),
   })
 }
 
 const filterOf = (choice: Picker.ThemeChoice) =>
-  Option.match(choice.picking, { onNone: () => "", onSome: (active) => active.query })
+  choice.picking.pipe(
+    Option.map((active) => active.query),
+    Option.getOrElse(() => ""),
+  )
 
 const FollowFilter = Overlay.followText({
   name: "ThemePicker.FollowFilter",

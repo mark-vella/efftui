@@ -41,7 +41,6 @@ import * as State from "./state.ts"
 import { SurfaceId } from "./surfaces.ts"
 import { ViewId } from "./views.ts"
 
-/** The component that draws the current view. */
 const shownPane = (state: State.AppState) =>
   Match.value(state.surface).pipe(
     Match.when("clients", () => "clients" as const),

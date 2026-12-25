@@ -1,3 +1,4 @@
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 
 import type * as OpenTui from "@effect/ui-opentui/OpenTui"
@@ -7,13 +8,10 @@ import type { Theme } from "@efftui/theme/palette.ts"
 import { headerRows } from "./layout-budget.ts"
 import { textLine } from "./text.ts"
 
-const lostConnection = (maybeLink: Option.Option<RemoteSession.RemoteConnection>) =>
-  Option.flatMap(maybeLink, (connection) =>
-    RemoteSession.RemoteConnection.$is("Reconnecting")(connection) &&
-    !RemoteSession.Disconnect.$is("ResyncRequired")(connection.reason)
-      ? Option.some(connection)
-      : Option.none(),
-  )
+const lostConnection = Function.flow(
+  Option.filter(RemoteSession.RemoteConnection.$is("Reconnecting")),
+  Option.filter((connection) => !RemoteSession.Disconnect.$is("ResyncRequired")(connection.reason)),
+)
 
 /** One row over the top of the body while the connection to the session is lost, until it is back. */
 export const reconnectBanner = <Msg>(shown: {

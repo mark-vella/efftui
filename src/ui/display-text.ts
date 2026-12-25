@@ -129,7 +129,7 @@ const dots = /^·+$/u
 
 const fits = (text: string, cells: number) => text.length <= maxLength && cellWidth(text) <= cells
 
-const segmentFollows = (text: string) => Function.pipe(text, String.trimStart, String.startsWith("·"))
+const segmentFollows = Function.flow(String.trimStart, String.startsWith("·"))
 
 type Cut = { readonly kept: string; readonly beforeSegment: boolean }
 
@@ -218,7 +218,7 @@ export const padStartToCells: {
 
 const lineBreak = /\r\n|[\n\r\u2028\u2029]/
 
-export const firstLine = (text: string) => text.split(lineBreak)[0] ?? ""
+export const firstLine = (text: string) => Function.pipe(text, String.split(lineBreak), Array.headNonEmpty)
 
 const packed = (pieces: ReadonlyArray<string>, cells: number, joiner: string): ReadonlyArray<string> =>
   Array.reduce(pieces, Array.empty<string>(), (rows, piece) =>
@@ -275,7 +275,7 @@ export const wrapPhrases: {
 
     return cellWidth(shown) <= width
       ? [shown]
-      : Array.flatMap(shown.split(" "), (word) => (cellWidth(word) <= width ? [word] : cellRows(word, width)))
+      : Array.flatMap(String.split(shown, " "), (word) => (cellWidth(word) <= width ? [word] : cellRows(word, width)))
   })
 
   return Array.map(packed(pieces, width, " "), displayText)
