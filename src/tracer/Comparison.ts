@@ -18,7 +18,11 @@ const endedNanos = (node: SpanTree.SpanNode): Option.Option<bigint> =>
     External: () => Option.none(),
     Running: () => Option.none(),
     LastSeen: () => Option.none(),
-    Ended: (ended) => ended.duration.pipe(Duration.toNanosUnsafe, Option.some),
+    Ended: (ended) => {
+      const nanos = Duration.toNanosUnsafe(ended.duration)
+
+      return Option.some(nanos)
+    },
   })
 
 const endedByName: (tree: SpanTree.SpanTree) => ReadonlyMap<string, ReadonlyArray<EndedSpan>> = Function.memoize(

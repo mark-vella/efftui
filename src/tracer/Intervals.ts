@@ -34,8 +34,9 @@ export const unionLength = (intervals: ReadonlyArray<Interval>) =>
 export const uncovered: {
   (children: ReadonlyArray<Interval>): (span: Interval) => bigint
   (span: Interval, children: ReadonlyArray<Interval>): bigint
-} = Function.dual(
-  2,
-  (span: Interval, children: ReadonlyArray<Interval>): bigint =>
-    span.end - span.start - unionLength(Function.pipe(children, Array.map(clippedTo(span)), Array.getSomes)),
-)
+} = Function.dual(2, (span: Interval, children: ReadonlyArray<Interval>): bigint => {
+  const clipped = Array.map(children, clippedTo(span))
+  const overlaps = Array.getSomes(clipped)
+
+  return span.end - span.start - unionLength(overlaps)
+})

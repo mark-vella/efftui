@@ -94,15 +94,12 @@ const combined = (name: string, nodes: Array.NonEmptyReadonlyArray<FlameNode>): 
     ? Array.headNonEmpty(nodes)
     : summed(name, { nodes, children: mergedByName(Array.flatMap(nodes, (node) => node.children)) })
 
-export const mergedByName = (nodes: ReadonlyArray<FlameNode>): ReadonlyArray<FlameNode> =>
-  Array.sort(
-    Function.pipe(
-      nodes,
-      Array.groupBy((node) => node.name),
-      Record.collect(combined),
-    ),
-    longestFirst,
-  )
+export const mergedByName = (nodes: ReadonlyArray<FlameNode>): ReadonlyArray<FlameNode> => {
+  const byName = Array.groupBy(nodes, (node) => node.name)
+  const merged = Record.collect(byName, combined)
+
+  return Array.sort(merged, longestFirst)
+}
 
 const hullOf = (intervals: ReadonlyArray<Intervals.Interval>): Option.Option<Intervals.Interval> =>
   Array.match(intervals, {
@@ -175,15 +172,9 @@ const spanFlame = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode, now: bigint
 
   const children = Array.map(SpanTree.nodes(tree, node.children), (child) => spanFlame(tree, child, now))
 
-  const own = ownTime(
-    SpanTree.status(node),
-    Function.pipe(
-      children,
-      Array.map((child) => child.interval),
-      Array.getSomes,
-    ),
-    now,
-  )
+  const maybeIntervals = Array.map(children, (child) => child.interval)
+  const intervals = Array.getSomes(maybeIntervals)
+  const own = ownTime(SpanTree.status(node), intervals, now)
 
   const total = lengthOf(own.length)
 
