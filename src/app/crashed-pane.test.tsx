@@ -1,11 +1,15 @@
 import { expect, test } from "bun:test"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { appLayerOn } from "@efftui/testing/app-layer.ts"
-import { frameShowing, press, settledFrame, startSession } from "@efftui/testing/app-session.ts"
+import { frameShowing, inScope, press, settledFrame, startSession, statusRow } from "@efftui/testing/app-session.ts"
+import { attachedTo, checkoutSession } from "@efftui/testing/debug-session.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { headerRows } from "@efftui/ui/layout-budget.ts"
 
@@ -57,4 +61,46 @@ test("a header and a notice line that crash say so in their rows, and the panes 
   expect(frame.split("\n")[0]).toStartWith(" This line crashed. Restart efftui to get it back. Error: the spans broke")
   expect(frame.split("\n")[headerRows]).toContain("Clients")
   expect(frame.trimEnd().split("\n").at(-1)).toContain("? help")
+})
+
+test("the header stops naming the server and its clients once the Clients pane, which reads them, crashes", async () => {
+  const setup = await startSession(copyDies, { width: 120, height: 34 })
+
+  await press(setup, "s")
+
+  const before = await frameShowing(setup, "server listening on")
+
+  await press(setup, "y")
+
+  const crashed = await frameShowing(setup, "This pane crashed. Restart efftui to get it back.")
+
+  expect(before.split("\n")[0]).toContain(" · 0 clients")
+  expect(crashed.split("\n")[0]?.trimEnd()).toBe(" efftui  server state unknown")
+})
+
+test("the status line stops naming the debug session once the Debug section, which reads it, crashes", async () => {
+  const scope = Scope.makeUnsafe()
+  const broken = Deferred.makeUnsafe<void>()
+
+  const changesBreak = Layer.effect(
+    DebugAuthority,
+    DebugAuthority.useSync((authority) =>
+      DebugAuthority.of({
+        ...authority,
+        changes: Stream.merge(
+          authority.changes,
+          broken.pipe(Deferred.await, Effect.andThen(Effect.die(new Error("the debugger broke"))), Stream.fromEffect),
+        ),
+      }),
+    ),
+  ).pipe(Layer.provideMerge(attachedTo(checkoutSession)), Layer.provideMerge(appLayerOn(0)))
+
+  const setup = await startSession(changesBreak, { width: 120, height: 34, scope })
+
+  await frameShowing(setup, "● debug paused")
+  await inScope(scope, Deferred.succeed(broken, undefined))
+  await frameShowing(setup, "● debug state unknown")
+
+  expect(statusRow(setup)).not.toContain("paused")
+  expect(statusRow(setup)).not.toContain("debugger held")
 })
