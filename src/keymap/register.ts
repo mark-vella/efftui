@@ -6,9 +6,11 @@ import type { RefObject } from "react"
 import { transition } from "xstate"
 import type { SnapshotFrom } from "xstate"
 
-import { appMachine, topMode } from "@efftui/app/machine.ts"
-import type { AppEvent, Mode, Pane } from "@efftui/app/machine.ts"
+import { appMachine } from "@efftui/app/machine.ts"
+import type { AppEvent } from "@efftui/app/machine.ts"
 import type { MountedPanes } from "@efftui/app/panes.ts"
+import { topMode } from "@efftui/app/state.ts"
+import type { Mode, Pane } from "@efftui/app/state.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import { switchesViews } from "@efftui/app/views.ts"
 import type { ViewId } from "@efftui/app/views.ts"
@@ -71,7 +73,7 @@ const commandsIn = (layer: LayerName) =>
 const showAppState = (keymap: AppKeymap, panes: MountedPanes, { context }: SnapshotFrom<typeof appMachine>) => {
   panes.show(context)
   keymap.setData(dataKeys.focus, context.focus)
-  keymap.setData(dataKeys.mode, topMode(context.modes))
+  keymap.setData(dataKeys.mode, topMode(context))
   keymap.setData(dataKeys.surface, context.surface)
   keymap.setData(dataKeys.view, context.views[context.surface])
   keymap.setData(dataKeys.switchesViews, switchesViews(context.surface))

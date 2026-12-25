@@ -11,14 +11,15 @@ import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
 import type { RemoteConnection } from "@efftui/remote/RemoteSession.ts"
 import { createActorAtoms } from "@xstate/effect/atom"
 
-import { appMachine, topMode } from "./machine.ts"
+import { appMachine } from "./machine.ts"
 import { appRuntime } from "./runtime.ts"
+import { topMode } from "./state.ts"
 
 const app = createActorAtoms(appRuntime, appMachine)
 
 export const appActor = app.actor
 
-export const modeAtom = app.select((snapshot) => topMode(snapshot.context.modes))
+export const modeAtom = app.select((snapshot) => topMode(snapshot.context))
 
 export const appConfigAtom = Atom.keepAlive(appRuntime.atom(Effect.service(AppConfig)))
 

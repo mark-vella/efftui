@@ -35,8 +35,8 @@ import type { CliRenderer } from "@opentui/core"
 
 import { Header } from "./Header.ts"
 import { SessionLink } from "./atoms.ts"
-import { Pane } from "./machine.ts"
 import type { AppServices } from "./runtime.ts"
+import { Pane } from "./state.ts"
 import { SurfaceId } from "./surfaces.ts"
 import { CurrentViews } from "./views.ts"
 

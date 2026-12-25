@@ -8,8 +8,8 @@ import { ThemePicker } from "@efftui/ui/ThemePicker.tsx"
 import { WhichKey } from "@efftui/ui/WhichKey.tsx"
 
 import { modeAtom } from "./atoms.ts"
-import type { Mode } from "./machine.ts"
 import type { MountedPanes } from "./panes.ts"
+import type { Mode } from "./state.ts"
 
 const Overlay = ({ mode, helpScroll }: { readonly mode: Mode; readonly helpScroll: HelpScroll }) =>
   Match.value(mode).pipe(
