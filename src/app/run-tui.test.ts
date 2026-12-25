@@ -169,6 +169,24 @@ it.live(
 )
 
 it.live(
+  "a session that turns out incompatible restores the terminal and ends the app with 1 and the reason",
+  () =>
+    Effect.gen(function* () {
+      const tui = yield* startTui
+
+      yield* tui.mayEnd("compatible")
+
+      const code = yield* tui.handle.exitCode
+      const written = yield* tui.written
+      const errors = yield* tui.errors
+
+      expect({ code, held: holdsTerminal(written) }).toEqual({ code: exitCode(1), held: false })
+      expect(written + errors).toContain("cannot read its protocol")
+    }),
+  processBudget,
+)
+
+it.live(
   "SIGHUP restores the terminal",
   () =>
     Effect.gen(function* () {
