@@ -29,7 +29,10 @@ const hostOf = (origin: string) =>
 const isSameHost = (origin: string, maybeHost: Option.Option<string>) =>
   Option.exists(maybeHost, (expected) => Option.contains(hostOf(origin), expected))
 
-/** The CORS middleware also asks about requests without an `Origin`. */
+/**
+ * An origin a browser page may call the API from: a loopback page, or one of the configured `cors` origins. The CORS
+ * middleware also asks about requests without an `Origin`.
+ */
 const isAcceptedCorsOrigin = (cors: ReadonlyArray<string>) => (origin: string | undefined) =>
   origin !== undefined && (isLoopbackOrigin(origin) || Array.contains(cors, origin))
 

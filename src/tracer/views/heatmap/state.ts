@@ -59,10 +59,10 @@ const spansOf = (state: HeatmapState) => LatencyGrid.endedSpans(state.tree)
 export const filterOf = (state: HeatmapState) => LatencyGrid.shownFilter(spansOf(state), state.filter)
 
 export const gridOf = (state: HeatmapState) => {
-  const gridOfSpans = gridFor(spansOf(state))
-  const gridInArea = gridOfSpans(chartAreaOf(state.body))
+  const gridByArea = gridFor(spansOf(state))
+  const gridByFilter = gridByArea(chartAreaOf(state.body))
 
-  return gridInArea(filterOf(state))
+  return gridByFilter(filterOf(state))
 }
 
 export const cursorCell: {

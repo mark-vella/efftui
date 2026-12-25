@@ -138,7 +138,8 @@ export const lineChart: {
     const newest = (columns: number) =>
       Array.map(lines, (line) => ({ ...line, values: Array.takeRight(line.values, columns + 1) }))
 
-    const shown = Function.pipe(lines, plotColumnsFor, newest, plotColumnsFor, newest)
+    const fitted = newest(plotColumnsFor(lines))
+    const shown = newest(plotColumnsFor(fitted))
     const axis = axisOf(shown)
     const labels = labelsOf(axis)
     const width = labelWidth(labels)

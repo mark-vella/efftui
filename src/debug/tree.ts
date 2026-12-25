@@ -126,13 +126,8 @@ export const variableNodes: {
   2,
   (variables: ReadonlyArray<EffectDebugger.Variable>, parentKey: string): ReadonlyArray<TreeNode> => {
     const [, nodes] = Array.mapAccum(variables, Record.empty<string, number>(), (seen, variable) => {
-      const occurrence =
-        Function.pipe(
-          seen,
-          Record.get(variable.name),
-          Option.getOrElse(() => 0),
-        ) + 1
-
+      const earlier = Record.get(seen, variable.name).pipe(Option.getOrElse(() => 0))
+      const occurrence = earlier + 1
       const suffix = occurrence === 1 ? "" : `#${occurrence}`
 
       return [
