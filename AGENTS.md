@@ -167,6 +167,8 @@ Rules:
 - Never climb with `../`; lint rejects it. Reach a directory outside your own
   subtree with `@efftui/...` (for example `@efftui/testing/effect-test.ts`) and
   use `./` for the same directory or below.
+- Tests sit beside the code they cover. Helpers that tests of several directories share live under `src/testing/`, and
+  the release ones under `src/release/testing/`.
 - Programs node runs directly (`src/debugger/fixtures/*-program.ts`,
   `src/demo/debuggee.ts`, `src/testing/run-fixture.ts`) keep relative imports
   and import nothing local except `run-fixture.ts`, because node ignores
