@@ -4,8 +4,8 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import * as Option from "effect/Option"
+import * as TestHost from "effect/ui/testing/TestHost"
 import { fileURLToPath } from "node:url"
-import type { AnyActorRef } from "xstate"
 
 import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import type { AppConfig } from "@efftui/config/AppConfig.ts"
@@ -13,24 +13,26 @@ import { DebugAuthority, debugAuthorityLayer } from "@efftui/debugger/DebugAutho
 import { debuggeeTestTimeout, greeterKeyIn, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import { appConfigTestLayer } from "@efftui/testing/app-layer.ts"
+import { componentHost, modelOf, press, reach } from "@efftui/testing/component.ts"
+import { belowSession } from "@efftui/testing/debug-panes.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
 
 import { DebugControl, debugControlLayer } from "./control.ts"
 import { phaseOf } from "./panel.ts"
-import type { PanelContext, PanelState } from "./panel.ts"
+import type { PanelModel } from "./panel.ts"
 import { visibleRows } from "./tree.ts"
 import type { TreeRow } from "./tree.ts"
-import { breakpointsPanelMachine } from "./views/breakpoints/machine.ts"
-import { contextPanelMachine } from "./views/context/machine.ts"
-import { fibersPanelMachine } from "./views/fibers/machine.ts"
-import { spanStackPanelMachine } from "./views/stack/machine.ts"
+import { BreakpointsPane } from "./views/breakpoints/BreakpointsPane.ts"
+import { ContextPane } from "./views/context/ContextPane.ts"
+import { FibersPane } from "./views/fibers/FibersPane.ts"
+import { SpanStackPane } from "./views/stack/SpanStackPane.ts"
 
 const panelServices = (config: Layer.Layer<AppConfig>) =>
   Layer.mergeAll(
     debugControlLayer.pipe(Layer.provideMerge(debugAuthorityLayer)),
     config,
     commandRequestsLayer,
+    componentHost,
     Logger.layer([]),
   )
 
@@ -39,6 +41,18 @@ const it = appConfigTestLayer().pipe(panelServices, testEffect)
 const itIgnoringInnerSpans = appConfigTestLayer({
   debug: { spanStackIgnoreList: ["fixture.unused", "fixture.in*"] },
 }).pipe(panelServices, testEffect)
+
+const shown = { focus: "main", active: true } as const
+
+const mountContext = TestHost.mount(ContextPane.pipe(belowSession), shown)
+
+const mountSpanStack = TestHost.mount(SpanStackPane.pipe(belowSession), shown)
+
+const mountFibers = TestHost.mount(FibersPane.pipe(belowSession), shown)
+
+const mountBreakpoints = TestHost.mount(BreakpointsPane.pipe(belowSession), shown)
+
+type MountedPanel = { readonly model: () => PanelModel | undefined }
 
 const fixturePath = (fixture: string) => fileURLToPath(new URL(`../debugger/fixtures/${fixture}`, import.meta.url))
 
@@ -57,10 +71,10 @@ const resumeDebuggee = Effect.gen(function* () {
 
 type PanelView = { readonly phase: string; readonly rows: ReadonlyArray<TreeRow>; readonly cursor: number }
 
-const panelView = ({ context, value }: { readonly context: PanelContext; readonly value: PanelState }): PanelView => ({
-  phase: phaseOf(value),
-  rows: visibleRows(context.tree),
-  cursor: context.tree.cursor,
+const panelView = (model: PanelModel): PanelView => ({
+  phase: phaseOf(model.stage),
+  rows: visibleRows(model.tree),
+  cursor: model.tree.cursor,
 })
 
 const rowsOf = (view: PanelView) =>
@@ -68,25 +82,23 @@ const rowsOf = (view: PanelView) =>
     (row) => `${"  ".repeat(row.depth)}${row.node.label}${row.node.detail === "" ? "" : `: ${row.node.detail}`}`,
   )
 
-const reach = (actor: AnyActorRef, predicate: (view: PanelView) => boolean) =>
-  waitFor(actor, (snapshot) => predicate(panelView(snapshot)), { timeout: "5 seconds" }).pipe(Effect.map(panelView))
+const reachView = (pane: MountedPanel, predicate: (view: PanelView) => boolean) =>
+  reach(pane, (model) => predicate(panelView(model))).pipe(Effect.map(panelView))
 
 const isCaptured = (view: PanelView) => view.phase === "captured"
 
 const showing = (row: string) => (view: PanelView) => rowsOf(view).includes(row)
 
-const moveTo = Effect.fnUntraced(function* (actor: AnyActorRef, label: (row: string) => boolean) {
-  const view = panelView(actor.getSnapshot())
+const moveTo = Effect.fnUntraced(function* (pane: MountedPanel, label: (row: string) => boolean) {
+  const view = panelView(modelOf(pane))
   const index = rowsOf(view).findIndex(label)
   const offset = index - view.cursor
 
-  yield* Effect.forEach(
-    Array.filter(
-      Array.makeBy(Math.abs(offset), () => offset),
-      (step) => step !== 0,
+  yield* press(
+    ...Array.filter(
+      Array.makeBy(Math.abs(offset), () => (offset > 0 ? "tree.down" : "tree.up")),
+      () => offset !== 0,
     ),
-    (step) => send(actor, { type: step > 0 ? "CURSOR.NEXT" : "CURSOR.PREV" }),
-    { concurrency: 1 },
   )
 })
 
@@ -96,12 +108,12 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
     () =>
       Effect.gen(function* () {
         yield* attachTo(runtime, "pausing-program.ts")
-        const actor = yield* createEffectActor(contextPanelMachine)
+        const pane = yield* mountContext
 
-        yield* reach(actor, showing(`${greeterKeyIn("pausing-program")}: Object`))
-        yield* moveTo(actor, (row) => row.startsWith(greeterKeyIn("pausing-program")))
-        yield* send(actor, { type: "NODE.TOGGLE" })
-        const expanded = yield* reach(actor, showing('  greeting: "hello"'))
+        yield* reachView(pane, showing(`${greeterKeyIn("pausing-program")}: Object`))
+        yield* moveTo(pane, (row) => row.startsWith(greeterKeyIn("pausing-program")))
+        yield* press("tree.toggle")
+        const expanded = yield* reachView(pane, showing('  greeting: "hello"'))
 
         expect(rowsOf(expanded).filter((row) => row.includes("reet"))).toEqual([
           `${greeterKeyIn("pausing-program")}: Object`,
@@ -116,11 +128,11 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
     () =>
       Effect.gen(function* () {
         yield* attachTo(runtime, "pausing-program.ts")
-        const actor = yield* createEffectActor(contextPanelMachine)
+        const pane = yield* mountContext
 
-        yield* reach(actor, isCaptured)
+        yield* reachView(pane, isCaptured)
         yield* resumeDebuggee
-        const resumed = yield* reach(actor, (view) => view.phase === "waiting")
+        const resumed = yield* reachView(pane, (view) => view.phase === "waiting")
 
         expect(resumed.rows).toEqual([])
       }),
@@ -132,11 +144,11 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
     () =>
       Effect.gen(function* () {
         yield* attachTo(runtime, "pausing-program.ts")
-        const actor = yield* createEffectActor(spanStackPanelMachine)
+        const pane = yield* mountSpanStack
 
-        const captured = yield* reach(actor, isCaptured)
-        yield* send(actor, { type: "NODE.TOGGLE" })
-        const expanded = yield* reach(actor, (view) => view.rows.length === 3)
+        const captured = yield* reachView(pane, isCaptured)
+        yield* press("tree.toggle")
+        const expanded = yield* reachView(pane, (view) => view.rows.length === 3)
 
         expect(rowsOf(captured)).toEqual([
           "fixture.inner: pausing-program.ts:16:10",
@@ -156,22 +168,22 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
     () =>
       Effect.gen(function* () {
         yield* attachTo(runtime, "pausing-program.ts")
-        const actor = yield* createEffectActor(fibersPanelMachine)
+        const pane = yield* mountFibers
 
-        yield* reach(
-          actor,
+        yield* reachView(
+          pane,
           (view) => isCaptured(view) && rowsOf(view).some((row) => row.endsWith("(current): fixture.inner")),
         )
-        yield* moveTo(actor, (row) => row.endsWith("(current): fixture.inner"))
-        yield* send(actor, { type: "NODE.TOGGLE" })
-        const expanded = yield* reach(actor, (view) => rowsOf(view).some((row) => row.startsWith("  First Seen: ")))
+        yield* moveTo(pane, (row) => row.endsWith("(current): fixture.inner"))
+        yield* press("tree.toggle")
+        const expanded = yield* reachView(pane, (view) => rowsOf(view).some((row) => row.startsWith("  First Seen: ")))
         const current = rowsOf(expanded).findIndex((row) => row.endsWith("(current): fixture.inner"))
         const details = rowsOf(expanded).slice(current + 1, current + 7)
         const child = details[5] ?? ""
 
-        yield* moveTo(actor, (row) => row === child)
-        yield* send(actor, { type: "FIBER.INTERRUPT" })
-        const afterInterrupt = yield* reach(actor, (view) => isCaptured(view) && !rowsOf(view).includes(child))
+        yield* moveTo(pane, (row) => row === child)
+        yield* press("fiber.interrupt")
+        const afterInterrupt = yield* reachView(pane, (view) => isCaptured(view) && !rowsOf(view).includes(child))
 
         expect(details.slice(0, 4).map((row) => row.replace(/: .*/, ""))).toEqual([
           "  First Seen",
@@ -191,12 +203,12 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
     () =>
       Effect.gen(function* () {
         yield* attachTo(runtime, "defect-program.ts")
-        const actor = yield* createEffectActor(breakpointsPanelMachine)
+        const pane = yield* mountBreakpoints
 
-        const unarmed = yield* reach(actor, showing("☐ Pause debug on defects"))
-        yield* send(actor, { type: "PAUSE_ON_DEFECTS.TOGGLE" })
-        const revealed = yield* reach(actor, (view) => view.rows.length === 2)
-        const location = Option.flatMap(actor.getSnapshot().context.reveal, (reveal) => reveal.location)
+        const unarmed = yield* reachView(pane, showing("☐ Pause debug on defects"))
+        yield* press("debug.pause-on-defects")
+        const revealed = yield* reachView(pane, (view) => view.rows.length === 2)
+        const location = Option.flatMap(modelOf(pane).reveal, (reveal) => reveal.location)
 
         expect(rowsOf(unarmed)).toEqual(["☐ Pause debug on defects"])
         expect(rowsOf(revealed).map((row) => row.split("\n")[0])).toEqual([
@@ -213,16 +225,16 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
     () =>
       Effect.gen(function* () {
         yield* attachTo(runtime, "defect-program.ts")
-        const actor = yield* createEffectActor(breakpointsPanelMachine)
+        const pane = yield* mountBreakpoints
 
-        yield* reach(actor, showing("☐ Pause debug on defects"))
-        yield* send(actor, { type: "PAUSE_ON_DEFECTS.TOGGLE" })
-        yield* reach(actor, (view) => view.rows.length === 2)
+        yield* reachView(pane, showing("☐ Pause debug on defects"))
+        yield* press("debug.pause-on-defects")
+        yield* reachView(pane, (view) => view.rows.length === 2)
         yield* resumeDebuggee
-        const resumed = yield* waitFor(actor, (snapshot) => panelView(snapshot).rows.length === 1)
+        const resumed = yield* reach(pane, (model) => panelView(model).rows.length === 1)
 
         expect(rowsOf(panelView(resumed))).toEqual(["☑ Pause debug on defects"])
-        expect(resumed.context.reveal).toEqual(Option.none())
+        expect(resumed.reveal).toEqual(Option.none())
       }),
     debuggeeTestTimeout,
   )
@@ -232,14 +244,14 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
     () =>
       Effect.gen(function* () {
         yield* attachTo(runtime, "defect-program.ts")
-        const actor = yield* createEffectActor(breakpointsPanelMachine)
+        const pane = yield* mountBreakpoints
 
-        yield* reach(actor, showing("☐ Pause debug on defects"))
-        yield* send(actor, { type: "PAUSE_ON_DEFECTS.TOGGLE" })
-        yield* reach(actor, (view) => view.rows.length === 2)
-        yield* moveTo(actor, (row) => row.startsWith("Fiber Defect"))
-        yield* send(actor, { type: "NODE.TOGGLE" })
-        const expanded = yield* reach(actor, (view) => view.rows.length > 2)
+        yield* reachView(pane, showing("☐ Pause debug on defects"))
+        yield* press("debug.pause-on-defects")
+        yield* reachView(pane, (view) => view.rows.length === 2)
+        yield* moveTo(pane, (row) => row.startsWith("Fiber Defect"))
+        yield* press("tree.toggle")
+        const expanded = yield* reachView(pane, (view) => view.rows.length > 2)
         const defectFields = rowsOf(expanded).filter((row) => row.startsWith("  "))
         const stack = defectFields.find((row) => row.startsWith("  stack: ")) ?? "no stack row"
 
@@ -257,9 +269,9 @@ describe("a large program on node", () => {
     () =>
       Effect.gen(function* () {
         yield* attachTo("node", "many-fibers-program.ts")
-        const actor = yield* createEffectActor(fibersPanelMachine)
+        const pane = yield* mountFibers
 
-        const captured = yield* reach(actor, (view) => isCaptured(view) && view.rows.length > 300)
+        const captured = yield* reachView(pane, (view) => isCaptured(view) && view.rows.length > 300)
         const labels = captured.rows.map((row) => row.node.label)
 
         expect(labels).toEqual(Array.dedupe(labels))
@@ -276,11 +288,11 @@ itIgnoringInnerSpans.live(
   () =>
     Effect.gen(function* () {
       yield* attachTo("node", "pausing-program.ts")
-      const actor = yield* createEffectActor(spanStackPanelMachine)
+      const pane = yield* mountSpanStack
 
-      const ignoring = yield* reach(actor, isCaptured)
-      yield* send(actor, { type: "IGNORE_LIST.TOGGLE" })
-      const everything = yield* reach(actor, (view) => view.rows.length === 2 && !showing("…ignored…")(view))
+      const ignoring = yield* reachView(pane, isCaptured)
+      yield* press("span-stack.ignore-list")
+      const everything = yield* reachView(pane, (view) => view.rows.length === 2 && !showing("…ignored…")(view))
 
       expect(rowsOf(ignoring)).toEqual(["…ignored…", "fixture.outer: pausing-program.ts:17:10"])
       expect(rowsOf(everything)).toEqual([

@@ -3,10 +3,12 @@ import * as Array from "effect/Array"
 import * as Function from "effect/Function"
 
 import * as Panel from "./panel.ts"
+import { unknownFacts } from "./pause.ts"
 import { node, treeOf } from "./tree.ts"
 
 const tenRows: Panel.PanelContext = {
-  ...Panel.initialPanel,
+  ...Panel.startingPanel,
+  facts: unknownFacts,
   tree: treeOf(Array.makeBy(10, (index) => node({ key: `row/${index}`, label: `row ${index}`, detail: "" }))),
   viewport: 4,
 }

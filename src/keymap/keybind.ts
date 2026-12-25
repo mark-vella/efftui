@@ -181,9 +181,7 @@ export const Category = Schema.Literals([
   "Help",
 ])
 
-export const debugPaneLayers = ["context", "span-stack", "fibers", "breakpoints"] as const
-
-export type DebugPaneLayer = (typeof debugPaneLayers)[number]
+const debugPaneLayers = ["context", "span-stack", "fibers", "breakpoints"] as const
 
 export const surfaceLayers = {
   clients: { surface: "clients", view: "list" },

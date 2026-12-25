@@ -112,9 +112,12 @@ export const currentFiberIn = (roots: ReadonlyArray<TreeNode>): CurrentFiber =>
 
 export const fiberName = (fiber: FiberRecord) => `Fiber#${fiber.id}`
 
-export type DebugFacts = typeof DebugFacts.Type
-
-export const DebugFacts = Schema.Struct({ notice: PauseNotice, current: CurrentFiber, heldElsewhere: Schema.Boolean })
+/** What the debug panes show of the session. */
+export type DebugFacts = {
+  readonly notice: PauseNotice
+  readonly current: CurrentFiber
+  readonly heldElsewhere: boolean
+}
 
 export const unknownFacts: DebugFacts = {
   notice: PauseNotice.cases.Detached.make({ agentEnded: Option.none() }),

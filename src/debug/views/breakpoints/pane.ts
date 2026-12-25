@@ -10,10 +10,8 @@ import { CommandMap } from "@efftui/keymap/keybind.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { firstLine } from "@efftui/ui/display-text.ts"
 
-import type { BreakpointsContext } from "./machine.ts"
-
-export const defectLocation = (context: BreakpointsContext) =>
-  Option.flatMap(context.reveal, (defect) => defect.location)
+import { defectLocation } from "./state.ts"
+import type { BreakpointsContext } from "./state.ts"
 
 export const breakpointsText: DebugDetails.PaneText = {
   title: "Selected value",
