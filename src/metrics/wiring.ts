@@ -1,7 +1,6 @@
 import * as DateTime from "effect/DateTime"
 import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
-import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -19,7 +18,7 @@ import * as CommandRequests from "@efftui/commands/CommandRequests.ts"
 import { RequestCommand, requestCommandLayer } from "@efftui/commands/RequestCommand.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientInfo } from "@efftui/devtools/domain.ts"
-import { onCommands } from "@efftui/keymap/KeyCommands.ts"
+import { onCommands, readEnd } from "@efftui/keymap/KeyCommands.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
@@ -58,7 +57,8 @@ export const MetricsMessage = UiSchema.TaggedEnum({
 export type MetricsModel = typeof MetricsModel.Type
 
 export const MetricsModel = Schema.Struct({
-  ...Facts.MetricsFacts.fields,
+  facts: Facts.MetricsFacts,
+  /** Behind `props.view` until the read ends, because keys in the same read as `v` act on the view `v` leaves. */
   shown: Facts.MetricsView,
   writing: Schema.Boolean,
 })
@@ -100,10 +100,7 @@ const writePollingLayer = WritePolling.toLayer(
   }),
 )
 
-// The keymap matches all keys of one terminal read before any other fiber runs, so a yield outlasts the read.
-const WaitForReadEnd = Command.make("metrics/WaitForReadEnd", {}, () =>
-  Effect.as(Effect.yieldNow, MetricsMessage.EndedRead()),
-)
+const WaitForReadEnd = Command.make("metrics/WaitForReadEnd", {}, () => Effect.as(readEnd, MetricsMessage.EndedRead()))
 
 const polledChanges = Subscription.make(
   "MetricsPoller.changes",
@@ -149,7 +146,7 @@ export const MetricsSection = OpenTui.component({
   message: MetricsMessage,
   reads: { theme: Shared.Palette },
   children: ({ model, props }) => {
-    const { shown, writing: _writing, ...facts } = model
+    const { facts, shown } = model
     const { focus, active } = props
 
     const onEmit = {
@@ -176,7 +173,7 @@ export const MetricsSection = OpenTui.component({
   },
 })
   .make({
-    init: ($) => ({ ...Facts.noFacts, shown: $.props.view, writing: false }),
+    init: ($) => ({ facts: Facts.noFacts, shown: $.props.view, writing: false }),
     onPropsChange: (props, previous) => (props.view === previous.view ? undefined : MetricsMessage.ChangedView()),
     subscriptions: () => [
       polledChanges,
@@ -198,6 +195,9 @@ export const MetricsSection = OpenTui.component({
     ],
     update: ($, message) => {
       const { model } = $
+      const { facts } = model
+
+      const evolveFacts = (change: Partial<Facts.MetricsFacts>) => $.evolve({ facts: { ...facts, ...change } })
 
       const writeWhenIdle = (requested: typeof PollingWrite.Type) =>
         model.writing ? model : $.evolve({ writing: true }).run(WritePolling.make({ write: requested }))
@@ -209,35 +209,28 @@ export const MetricsSection = OpenTui.component({
         })
 
       return MetricsMessage.match(message, {
-        ChangedPolled: (change) => $.evolve(State.polledChanged(change.polled)),
-        ChangedInterval: (change) => $.evolve({ interval: change.interval }),
-        ChangedClients: (change) => $.evolve({ clients: change.clients }),
-        PassedSecond: (second) => $.evolve({ now: Option.some(second.now) }),
+        ChangedPolled: (change) => evolveFacts(State.polledChanged(change.polled)),
+        ChangedInterval: (change) => evolveFacts({ interval: change.interval }),
+        ChangedClients: (change) => evolveFacts({ clients: change.clients }),
+        PassedSecond: (second) => evolveFacts({ now: Option.some(second.now) }),
         ChangedView: () => $.run(WaitForReadEnd.make()),
         EndedRead: () => $.evolve({ shown: $.props.view }),
-        ResizedBody: (resize) => $.evolve({ body: resize.body }),
-        MovedCursor: (move) => $.evolve(State.cursorMoved(model, move.by)),
-        MovedChart: (move) => $.evolve(State.chartMoved(model, move.by)),
-        PressedExpand: () => $.evolve(State.metricExpanded(model)),
-        PressedCollapse: () => $.evolve(State.metricCollapsed(model)),
+        ResizedBody: (resize) => evolveFacts({ body: resize.body }),
+        MovedCursor: (move) => evolveFacts(State.cursorMoved(facts, move.by)),
+        MovedChart: (move) => evolveFacts(State.chartMoved(facts, move.by)),
+        PressedExpand: () => evolveFacts(State.metricExpanded(facts)),
+        PressedCollapse: () => evolveFacts(State.metricCollapsed(facts)),
         PressedReset: () => writeWhenIdle(PollingWrite.cases.Reset.make({})),
         PressedResume: () => writeWhenIdle(PollingWrite.cases.Resume.make({})),
-        PressedSlower: () => pollAt(model.interval.pipe(State.slowerPreset)),
-        PressedFaster: () => pollAt(model.interval.pipe(State.fasterPreset)),
+        PressedSlower: () => pollAt(facts.interval.pipe(State.slowerPreset)),
+        PressedFaster: () => pollAt(facts.interval.pipe(State.fasterPreset)),
         RequestedCommand: (requested) => $.run(RequestCommand.make({ request: requested.request })),
         CompletedWritePolling: () => $.evolve({ writing: false }),
       })
     },
-    view: (h, model) => {
-      const placed = {
+    view: (h, model) =>
+      h.children[model.shown]({
         fallback: (crash: AsyncResult.Failure<never, unknown>) => crashedPane({ h, theme: h.reads.theme, crash }),
-      }
-
-      return Match.value(model.shown).pipe(
-        Match.when("tree", () => h.children.tree(placed)),
-        Match.when("charts", () => h.children.charts(placed)),
-        Match.exhaustive,
-      )
-    },
+      }),
   })
   .pipe(Component.provide([writePollingLayer, requestCommandLayer]))

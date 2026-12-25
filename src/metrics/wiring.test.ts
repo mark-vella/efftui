@@ -41,9 +41,10 @@ const paneLines = (pane: MetricsTreePane) =>
 const linesAfter = (metrics: MetricsSection.MountedSection, commands: ReadonlyArray<CommandId>) =>
   Effect.map(MetricsSection.treeAfter(metrics, commands), paneLines)
 
-const detailCount = (model: MetricsModel) => Array.reduce(model.views, 0, (count, view) => count + view.details.length)
+const detailCount = (model: MetricsModel) =>
+  Array.reduce(model.facts.views, 0, (count, view) => count + view.details.length)
 
-const showsDemoMetrics = (model: MetricsModel) => model.views.length === 3
+const showsDemoMetrics = (model: MetricsModel) => model.facts.views.length === 3
 
 const LatencyExpanded = [
   "> demo.latency",
@@ -162,7 +163,7 @@ for (const { where, layer } of appLayers) {
         const poller = yield* MetricsPoller
 
         yield* press("metrics.reset")
-        yield* reach(metrics, (model) => PollingStatus.guards.Paused(model.status))
+        yield* reach(metrics, (model) => PollingStatus.guards.Paused(model.facts.status))
 
         const paused = yield* MetricsSection.treeAfter(metrics, [])
 
@@ -198,7 +199,7 @@ for (const { where, layer } of appLayers) {
             Effect.orDie,
           )
 
-          yield* reach(metrics, (model) => Duration.equals(model.interval, polled))
+          yield* reach(metrics, (model) => Duration.equals(model.facts.interval, polled))
 
           return Duration.format(polled)
         })
@@ -229,7 +230,7 @@ for (const { where, layer } of appLayers) {
           MetricsApp.counter("b.second", 1),
           MetricsApp.counter("c.third", 1),
         ])
-        yield* reach(metrics, (model) => model.views.length === 3)
+        yield* reach(metrics, (model) => model.facts.views.length === 3)
 
         const after = yield* linesAfter(metrics, [])
 
@@ -282,7 +283,7 @@ for (const { where, layer } of appLayers) {
         const before = yield* linesAfter(metrics, ["metric.expand"])
 
         yield* app.report([MetricsApp.counter("a.first", 1), MetricsApp.histogram("s.latency", [10])])
-        yield* reach(metrics, (model) => model.views.length === 2)
+        yield* reach(metrics, (model) => model.facts.views.length === 2)
 
         const after = yield* linesAfter(metrics, [])
 

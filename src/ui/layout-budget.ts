@@ -15,6 +15,14 @@ export type Split = {
 
 export const headerRows = 4
 
+const statusRows = 1
+
+/** The room a view gets in a terminal of this size, for a view that has not measured itself yet. */
+export const terminalBody = (terminal: Viewport): Viewport => ({
+  columns: terminal.columns,
+  rows: Number.max(terminal.rows - headerRows - statusRows, 0),
+})
+
 export const isMeasured = (size: Viewport) => size.columns > 0
 
 const besideFrom = 100
