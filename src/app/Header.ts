@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -55,10 +56,15 @@ type H = OpenTui.H<Message>
 
 const VIEW_SEPARATOR = " · "
 
-const legendOf = (keys: CommandKeys, first: CommandId, second: CommandId, label: string) =>
-  Array.join(
-    [...Array.getSomes([Option.fromUndefinedOr(keys[first]), Option.fromUndefinedOr(keys[second])]), label],
-    " ",
+const legendOf = (
+  keys: CommandKeys,
+  legend: { readonly first: CommandId; readonly second: CommandId; readonly label: string },
+) =>
+  Function.pipe(
+    [Option.fromUndefinedOr(keys[legend.first]), Option.fromUndefinedOr(keys[legend.second])],
+    Array.getSomes,
+    Array.append(legend.label),
+    Array.join(" "),
   )
 
 const serverState = (theme: Theme) =>
@@ -127,51 +133,76 @@ const statusRow = (
     { fg: theme.textMuted },
     { text: BRAND, fg: theme.primary, attributes: TextAttributes.BOLD },
     " ",
-    ...Option.match(maybeClient, {
-      onNone: (): ReadonlyArray<Text.Run> => [],
-      onSome: (name) => [{ text: `${name}${SEPARATOR}`, fg: theme.text }],
-    }),
+    ...maybeClient.pipe(
+      Option.map((name): Text.Run => ({ text: `${name}${SEPARATOR}`, fg: theme.text })),
+      Option.toArray,
+    ),
     { text: state.text, fg: state.color },
     ...Array.map(fitting.kept, (segment) => `${SEPARATOR}${segment}`),
   )
 }
 
-const legendRow = (h: H, theme: Theme, legend: string, runs: ReadonlyArray<Text.Run>) =>
-  h.box
+const legendRow = (
+  h: H,
+  row: { readonly theme: Theme; readonly legend: string; readonly runs: ReadonlyArray<Text.Run> },
+) => {
+  const { theme, legend, runs } = row
+
+  return h.box
     .style({ height: 1, flexShrink: 0, flexDirection: "row" })
     .children(
       Text.safeText(h, { flexShrink: 1, wrapMode: "none", truncate: true, fg: theme.textMuted }, ...runs),
       h.box.style({ flexGrow: 1 }),
       Text.safeText(h, { flexShrink: 0, wrapMode: "none", fg: theme.textMuted }, `${legend} `),
     )
+}
 
-const sectionRow = (h: H, theme: Theme, keys: CommandKeys, surface: Surfaces.SurfaceId) =>
-  legendRow(h, theme, legendOf(keys, CommandMap.surface_prev, CommandMap.surface_next, "section"), [
-    " ",
-    ...Array.map(Surfaces.surfaceOrder, (id): Text.Run => {
-      const text = ` ${Surfaces.surfaces[id].sectionLabel} `
+type ShownRow = { readonly theme: Theme; readonly keys: CommandKeys; readonly props: HeaderProps }
 
-      return id === surface ? { text, fg: theme.text, bg: theme.selection, attributes: TextAttributes.BOLD } : text
-    }),
-  ])
+const sectionRow = (h: H, row: ShownRow) => {
+  const { theme, keys, props } = row
 
-const viewRow = (h: H, theme: Theme, keys: CommandKeys, props: HeaderProps) => {
+  return legendRow(h, {
+    theme,
+    legend: legendOf(keys, { first: CommandMap.surface_prev, second: CommandMap.surface_next, label: "section" }),
+    runs: [
+      " ",
+      ...Array.map(Surfaces.surfaceOrder, (id): Text.Run => {
+        const text = ` ${Surfaces.surfaces[id].sectionLabel} `
+
+        return id === props.surface
+          ? { text, fg: theme.text, bg: theme.selection, attributes: TextAttributes.BOLD }
+          : text
+      }),
+    ],
+  })
+}
+
+const viewRow = (h: H, row: ShownRow) => {
+  const { theme, keys, props } = row
   const { surface } = props
   const shown = props.views[surface]
   const all = Views.viewsOf(surface)
   const switches = Views.switchesViews(surface)
-  const stepLegend = legendOf(keys, CommandMap.view_next, CommandMap.view_prev, "view")
+  const stepLegend = legendOf(keys, { first: CommandMap.view_next, second: CommandMap.view_prev, label: "view" })
   const legend = switches ? `${stepLegend} ${all.indexOf(shown) + 1}/${all.length}` : "only view"
   const attributes = switches ? TextAttributes.BOLD | TextAttributes.UNDERLINE : TextAttributes.NONE
 
-  return legendRow(h, theme, legend, [
-    "   ",
-    ...Array.flatMap(all, (view, index): ReadonlyArray<Text.Run> => {
-      const { title } = Views.views[view]
+  return legendRow(h, {
+    theme,
+    legend,
+    runs: [
+      "   ",
+      ...Array.flatMap(all, (view, index): ReadonlyArray<Text.Run> => {
+        const { title } = Views.views[view]
 
-      return [index === 0 ? "" : VIEW_SEPARATOR, view === shown ? { text: title, fg: theme.accent, attributes } : title]
-    }),
-  ])
+        return [
+          index === 0 ? "" : VIEW_SEPARATOR,
+          view === shown ? { text: title, fg: theme.accent, attributes } : title,
+        ]
+      }),
+    ],
+  })
 }
 
 /** The rows above the panes: the server, its clients and the spans, then the sections, then the section's views. */
@@ -195,8 +226,8 @@ export const Header = OpenTui.component({
       .style({ height: headerRows, flexShrink: 0, flexDirection: "column" })
       .children(
         statusRow(h, theme, { props: h.props, counts: model, columns: terminal.columns }),
-        sectionRow(h, theme, keys, h.props.surface),
-        viewRow(h, theme, keys, h.props),
+        sectionRow(h, { theme, keys, props: h.props }),
+        viewRow(h, { theme, keys, props: h.props }),
         h.box.style({ height: 1, flexShrink: 0 }),
       )
   },
