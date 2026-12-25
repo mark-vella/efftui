@@ -37,7 +37,7 @@ export const surfaceViews = {
   ...debugRoutes,
 } as const satisfies Record.ReadonlyRecord<SurfaceId, Array.NonEmptyReadonlyArray<ViewId>>
 
-export type ViewOf<S extends SurfaceId> = (typeof surfaceViews)[S][number]
+type ViewOf<S extends SurfaceId> = (typeof surfaceViews)[S][number]
 
 export type ShownView = { readonly [S in SurfaceId]: { readonly surface: S; readonly view: ViewOf<S> } }[SurfaceId]
 

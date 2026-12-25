@@ -1,13 +1,8 @@
 import * as Effect from "effect/Effect"
-import * as Equal from "effect/Equal"
-import * as Function from "effect/Function"
 import * as Option from "effect/Option"
-import type * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
-import * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as Atom from "effect/reactivity/Atom"
-import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
 
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
@@ -16,13 +11,10 @@ import { createActorAtoms } from "@xstate/effect/atom"
 
 import { appMachine, topMode } from "./machine.ts"
 import { appRuntime } from "./runtime.ts"
-import type { ShownView } from "./views.ts"
 
 const app = createActorAtoms(appRuntime, appMachine)
 
 export const appActor = app.actor
-
-export const focusAtom = app.select((snapshot) => snapshot.context.focus)
 
 export const surfaceAtom = app.select((snapshot) => snapshot.context.surface)
 
@@ -43,63 +35,4 @@ export const sessionLinkAtom = appRuntime.atom(
     ),
     Stream.unwrap,
   ),
-)
-
-export type PaneVisibility = { readonly type: "PANE.SHOWN" } | { readonly type: "PANE.HIDDEN" }
-
-export const forwardValues: {
-  <A, E>(
-    source: Atom.Atom<AsyncResult.AsyncResult<A, unknown>>,
-    target: Atom.Writable<unknown, E>,
-    toEvent: (value: A) => E,
-  ): (registry: AtomRegistry.AtomRegistry) => Effect.Effect<void, never, Scope.Scope>
-  <A, E>(
-    registry: AtomRegistry.AtomRegistry,
-    source: Atom.Atom<AsyncResult.AsyncResult<A, unknown>>,
-    target: Atom.Writable<unknown, E>,
-    toEvent: (value: A) => E,
-  ): Effect.Effect<void, never, Scope.Scope>
-} = Function.dual(
-  4,
-  <A, E>(
-    registry: AtomRegistry.AtomRegistry,
-    source: Atom.Atom<AsyncResult.AsyncResult<A, unknown>>,
-    target: Atom.Writable<unknown, E>,
-    toEvent: (value: A) => E,
-  ) =>
-    Effect.acquireRelease(
-      Effect.sync(() =>
-        registry.subscribe(
-          Atom.withEquality(source, Equal.equals),
-          (result) => {
-            if (AsyncResult.isSuccess(result)) {
-              registry.set(target, toEvent(result.value))
-            }
-          },
-          { immediate: true },
-        ),
-      ),
-      (unsubscribe) => Effect.sync(unsubscribe),
-    ).pipe(Effect.asVoid),
-)
-
-export const syncPaneVisibility: {
-  (
-    shown: ShownView,
-    pane: Atom.Writable<unknown, PaneVisibility>,
-  ): (registry: AtomRegistry.AtomRegistry) => Effect.Effect<void, never, Scope.Scope>
-  (
-    registry: AtomRegistry.AtomRegistry,
-    shown: ShownView,
-    pane: Atom.Writable<unknown, PaneVisibility>,
-  ): Effect.Effect<void, never, Scope.Scope>
-} = Function.dual(
-  3,
-  (registry: AtomRegistry.AtomRegistry, shown: ShownView, pane: Atom.Writable<unknown, PaneVisibility>) =>
-    forwardValues(
-      registry,
-      app.select(({ context }) => context.surface === shown.surface && context.views[shown.surface] === shown.view),
-      pane,
-      (isShown): PaneVisibility => ({ type: isShown ? "PANE.SHOWN" : "PANE.HIDDEN" }),
-    ),
 )

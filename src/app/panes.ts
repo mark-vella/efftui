@@ -16,6 +16,7 @@ import { DebugSection } from "@efftui/debug/wiring.ts"
 import { KeyCommands, keyCommandsLayer } from "@efftui/keymap/KeyCommands.ts"
 import { MetricsSection } from "@efftui/metrics/wiring.ts"
 import { FlamePane } from "@efftui/tracer/views/flame/FlamePane.ts"
+import { HeatmapPane } from "@efftui/tracer/views/heatmap/HeatmapPane.ts"
 import { OperationsPane } from "@efftui/tracer/views/operations/OperationsPane.ts"
 import { TracerEvents, TracerPane } from "@efftui/tracer/views/tree/TracerPane.ts"
 import { WaterfallEvents, WaterfallPane } from "@efftui/tracer/views/waterfall/WaterfallPane.ts"
@@ -37,15 +38,13 @@ import { CurrentViews } from "./views.ts"
 
 const PanesProps = Schema.Struct({ surface: SurfaceId, views: CurrentViews, focus: Pane })
 
-const TracerPaneName = Schema.Literals(["tree", "operations", "waterfall", "flame"])
-
-/** The component that draws the current view, or none while a React view does. */
-export const shownPane = (shown: Pick<typeof PanesProps.Type, "surface" | "views">) =>
+/** The component that draws the current view. */
+const shownPane = (shown: Pick<typeof PanesProps.Type, "surface" | "views">) =>
   Match.value(shown.surface).pipe(
-    Match.when("clients", () => Option.some("clients" as const)),
-    Match.when("metrics", () => Option.some("metrics" as const)),
-    Match.when("tracer", () => Option.liftPredicate(shown.views.tracer, Schema.is(TracerPaneName))),
-    Match.whenOr("context", "span-stack", "fibers", "breakpoints", () => Option.some("debug" as const)),
+    Match.when("clients", () => "clients" as const),
+    Match.when("metrics", () => "metrics" as const),
+    Match.when("tracer", () => shown.views.tracer),
+    Match.whenOr("context", "span-stack", "fibers", "breakpoints", () => "debug" as const),
     Match.exhaustive,
   )
 
@@ -66,27 +65,28 @@ const Panes = OpenTui.component({
   // Bound children, so a pane keeps its state and its subscriptions while another view shows.
   children: (panes) => {
     const { focus } = panes.props
-    const maybeShown = shownPane(panes.props)
+    const shown = shownPane(panes.props)
 
     return {
-      clients: Component.child(ClientsPane, { props: { focus, active: Option.contains(maybeShown, "clients") } }),
+      clients: Component.child(ClientsPane, { props: { focus, active: shown === "clients" } }),
       tree: Component.child(TracerPane, {
-        props: { focus, active: Option.contains(maybeShown, "tree") },
+        props: { focus, active: shown === "tree" },
         onEmit: (event) => event,
       }),
       operations: Component.child(OperationsPane, {
-        props: { focus, active: Option.contains(maybeShown, "operations") },
+        props: { focus, active: shown === "operations" },
       }),
+      heatmap: Component.child(HeatmapPane, { props: { focus, active: shown === "heatmap" } }),
       metrics: Component.child(MetricsSection, {
-        props: { view: panes.props.views.metrics, focus, active: Option.contains(maybeShown, "metrics") },
+        props: { view: panes.props.views.metrics, focus, active: shown === "metrics" },
       }),
       debug: Component.child(DebugSection, { props: panes.props }),
       waterfall: Component.child(WaterfallPane, {
-        props: { focus, active: Option.contains(maybeShown, "waterfall"), treeSpan: panes.model.treeSpan },
+        props: { focus, active: shown === "waterfall", treeSpan: panes.model.treeSpan },
         onEmit: (event) => event,
       }),
       flame: Component.child(FlamePane, {
-        props: { focus, active: Option.contains(maybeShown, "flame"), waterfallTrace: panes.model.waterfallTrace },
+        props: { focus, active: shown === "flame", waterfallTrace: panes.model.waterfallTrace },
       }),
     }
   },
@@ -100,12 +100,7 @@ const Panes = OpenTui.component({
   view: (h) => {
     const fallback = (crash: AsyncResult.Failure<never, unknown>) => crashedPane({ h, theme: h.reads.theme, crash })
 
-    return h.box.style({ flexGrow: 1, flexDirection: "row" }).children(
-      Option.match(shownPane(h.props), {
-        onNone: () => null,
-        onSome: (name) => h.children[name]({ fallback }),
-      }),
-    )
+    return h.box.style({ flexGrow: 1, flexDirection: "row" }).children(h.children[shownPane(h.props)]({ fallback }))
   },
 })
 
