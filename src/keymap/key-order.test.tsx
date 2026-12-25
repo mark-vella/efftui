@@ -9,11 +9,16 @@ import type { AppLayer } from "@efftui/app/runtime.ts"
 import { Editor } from "@efftui/editor/Editor.ts"
 import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
-import { appLayerOn } from "@efftui/testing/app-layer.ts"
+import { appConfigTestLayer, appLayerOn, appLayerWith } from "@efftui/testing/app-layer.ts"
 import * as AppSession from "@efftui/testing/app-session.ts"
+import * as DebugSessions from "@efftui/testing/debug-session.ts"
 import { populatedApp } from "@efftui/testing/populated-app.ts"
+import { builtInThemes } from "@efftui/theme/catalog.ts"
+import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as TracerFixtures from "@efftui/tracer/fixtures.ts"
+import { rgbToHex } from "@opentui/core"
+import type { TestRendererSetup } from "@opentui/core/testing"
 
 Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
 
@@ -180,4 +185,101 @@ test("j, v four times and t in one read open the Flame on the trace of the span 
   await AppSession.pressInOneRead(setup, "jvvvvt")
 
   expect(await AppSession.frameShowing(setup, "Flame · trace")).toContain("Flame · trace poll")
+})
+
+const arrowDown = "\u001b[B"
+
+const escape = "\u001b[27u"
+
+const checkoutAddress = globalThis.String(DebugSessions.checkoutUrl)
+
+const startTokyoNight = () =>
+  AppSession.startSession(appLayerWith(appConfigTestLayer({ theme: "tokyo-night", server: { port: 0 } })))
+
+const headerBackground = (setup: TestRendererSetup) =>
+  setup
+    .captureSpans()
+    .lines.flatMap((line) => line.spans)
+    .slice(0, 1)
+    .map((span) => rgbToHex(span.bg))
+
+const backgroundOf = (theme: BuiltInThemeId) => [builtInThemes[theme].palette.background]
+
+test("letters typed in the read that opens the attach dialog run no command, and the dialog opens empty", async () => {
+  const setup = await AppSession.startSession(appLayerOn(0))
+
+  await AppSession.pressInOneRead(setup, `${ctrlX}das?]`)
+  await AppSession.frameShowing(setup, "╭─ Attach Debug Session ")
+
+  const frame = setup.captureCharFrame()
+
+  expect(frame).toContain("│ ws://127.0.0.1:9229/… ")
+  expect(frame).toContain("┌─ Clients ─")
+  expect(frame).toContain("server stopped")
+  expect(frame).not.toContain("╭─ Help ─")
+})
+
+test("an address and enter in one read attach to that address", async () => {
+  const setup = await AppSession.startSession(DebugSessions.attachableTo(DebugSessions.checkoutSession))
+
+  await AppSession.pressInOneRead(setup, `${ctrlX}da`)
+  await AppSession.frameShowing(setup, "╭─ Attach Debug Session ")
+  await AppSession.pressInOneRead(setup, `${checkoutAddress}\r`)
+  await AppSession.frameShowing(setup, "debug paused")
+
+  expect(setup.captureCharFrame()).not.toContain("╭─ Attach Debug Session ")
+
+  await AppSession.pressInOneRead(setup, `${ctrlX}da`)
+
+  expect(await AppSession.frameShowing(setup, "╭─ Attach Debug Session ")).toContain(`│ ${checkoutAddress} `)
+})
+
+test("an address typed and dismissed with esc in one read is gone when the dialog opens again", async () => {
+  const setup = await AppSession.startSession(appLayerOn(0))
+
+  await AppSession.pressInOneRead(setup, `${ctrlX}da`)
+  await AppSession.frameShowing(setup, "╭─ Attach Debug Session ")
+  await AppSession.pressInOneRead(setup, `ws://typo${escape}${ctrlX}da`)
+
+  expect(await AppSession.frameShowing(setup, "╭─ Attach Debug Session ")).toContain("│ ws://127.0.0.1:9229/… ")
+})
+
+test("the leader, t, two moves and esc in one read leave the opening theme, and enter keeps the moved one", async () => {
+  const setup = await startTokyoNight()
+
+  await AppSession.pressInOneRead(setup, `${ctrlX}t${arrowDown}${arrowDown}${escape}`)
+
+  expect(setup.captureCharFrame()).not.toContain("╭─ Themes ")
+  expect(headerBackground(setup)).toEqual(backgroundOf("tokyo-night"))
+
+  await AppSession.pressInOneRead(setup, `${ctrlX}t${arrowDown}\r`)
+
+  expect(setup.captureCharFrame()).not.toContain("╭─ Themes ")
+  expect(headerBackground(setup)).toEqual(backgroundOf("vantablack"))
+})
+
+test("a filter, a move and enter in one read keep the second match", async () => {
+  const setup = await startTokyoNight()
+
+  await AppSession.pressInOneRead(setup, `${ctrlX}t`)
+  await AppSession.frameShowing(setup, "╭─ Themes ")
+  await AppSession.pressInOneRead(setup, `dark${arrowDown}`)
+
+  expect(setup.captureCharFrame()).toContain("│ ▸ VS Code Dark+ ")
+
+  await AppSession.pressInOneRead(setup, "\r")
+
+  expect(headerBackground(setup)).toEqual(backgroundOf("vscode-dark-plus"))
+})
+
+test("esc and the letter after it in one read close the help and then move the pane below", async () => {
+  const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
+  const setup = await copies.pipe(tracerWithTwoRoots, AppSession.startSession())
+
+  await AppSession.pressInOneRead(setup, "]?")
+  await AppSession.frameShowing(setup, "╭─ Help ─")
+  await AppSession.pressInOneRead(setup, `j${escape}jy`)
+  await AppSession.frameShowing(setup, "Copied")
+
+  expect(Ref.getUnsafe(copies)).toEqual(["poll"])
 })
