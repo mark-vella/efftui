@@ -4,6 +4,8 @@ import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import * as Struct from "effect/Struct"
+import * as UiSchema from "effect/ui/UiSchema"
 import type { StateValue } from "xstate"
 
 import { scrollTopFor, Viewport } from "@efftui/app/scroll.ts"
@@ -17,11 +19,37 @@ import { detailsArea, isMeasured, split } from "@efftui/ui/layout-budget.ts"
 import type { Split } from "@efftui/ui/layout-budget.ts"
 import type { RowWindow } from "@efftui/ui/overflow.ts"
 
-import { DebuggeeEvents, DebuggeePause } from "./debuggee.ts"
+import { Debuggee, DebuggeeEvents, DebuggeePause } from "./debuggee.ts"
 import { DebugFacts, unknownFacts } from "./pause.ts"
 import { Problem } from "./problem.ts"
-import { cursorRow, emptyTree, moveCursor, NodeSubject, Toggle, toggleAtCursor, Tree, visibleRows } from "./tree.ts"
-import type { TreeNode, TreeRow } from "./tree.ts"
+import {
+  cursorRow,
+  emptyTree,
+  moveCursor,
+  NodeSubject,
+  Toggle,
+  toggleAtCursor,
+  Tree,
+  TreeNode,
+  visibleRows,
+} from "./tree.ts"
+import type { TreeRow, RemoteNodeRequest } from "./tree.ts"
+
+export const PanelPhase = Schema.Literals(["waiting", "capturing", "captured", "unavailable"])
+
+export type PanelPhase = typeof PanelPhase.Type
+
+export const PanelState = Schema.Literals([
+  "idle",
+  "capturing",
+  "captured",
+  "toggling",
+  "expanding",
+  "interrupting",
+  "unavailable",
+])
+
+export type PanelState = typeof PanelState.Type
 
 const NoPayload = Schema.Struct({})
 
@@ -59,6 +87,30 @@ export type PanelContext = {
   readonly details: Details.LineCursor
   readonly facts: DebugFacts
 }
+
+export type PanelModel = typeof PanelModel.Type
+
+/** What a debug pane keeps: the tree of the pause it last read, and what it is doing with it. */
+export const PanelModel = Schema.Struct({ ...Struct.omit(PanelFields, ["facts"]), stage: PanelState })
+
+/** The messages every debug pane handles. */
+export const panelMessages = {
+  ChangedDebuggee: { debuggee: Debuggee },
+  FailedCapture: { problem: Problem },
+  LoadedNode: { key: Schema.String, nodes: Schema.Array(TreeNode) },
+  FailedLoadNode: { problem: Problem },
+  MovedCursor: { by: Schema.Int },
+  PressedToggle: {},
+  MovedDetails: { by: Schema.Int },
+  PressedCopy: {},
+  PressedReveal: {},
+  ResizedTree: { rows: Schema.Int },
+  ResizedBody: { body: Viewport },
+}
+
+export type PanelMessage = typeof PanelMessage.Type
+
+export const PanelMessage = UiSchema.TaggedEnum(panelMessages)
 
 export const clearedPanel = {
   tree: emptyTree,
@@ -115,6 +167,47 @@ export const toggledNode = (context: PanelContext) =>
     Nothing: () => undefined,
   })
 
+export const startingPanel: PanelModel = {
+  ...clearedPanel,
+  viewport: 0,
+  body: { columns: 0, rows: 0 },
+  stage: "idle",
+}
+
+/** A pane whose program detached or runs on: it has nothing to show. */
+export const unpausedPanel = { ...clearedPanel, stage: "idle" } as const
+
+/** A pane that reads a new pause. */
+export const pausedPanel = (pause: DebuggeePause) =>
+  ({ ...clearedPanel, stage: "capturing", pause: Option.some(pause) }) as const
+
+type Toggled = {
+  readonly panel: Partial<Pick<PanelModel, "tree" | "stage">>
+  readonly load: Option.Option<typeof RemoteNodeRequest.Type>
+}
+
+const shown = (tree: Tree): Toggled => ({ panel: { tree }, load: Option.none() })
+
+const untoggled: Toggled = { panel: {}, load: Option.none() }
+
+/** The pane once the row under its cursor is expanded or collapsed, and the children it has to load for that first. */
+export const rowToggled = (panel: PanelModel): Toggled =>
+  panel.stage === "captured"
+    ? Toggle.$match(toggleAtCursor(panel.tree), {
+        Collapse: (collapse) => shown(collapse.tree),
+        Expand: (expand) => shown(expand.tree),
+        Load: (load) =>
+          Option.match(panel.pause, {
+            onNone: () => untoggled,
+            onSome: (pause) => ({
+              panel: { stage: "expanding" as const },
+              load: Option.some({ key: load.key, objectId: load.objectId, pauseGeneration: pause.pauseGeneration }),
+            }),
+          }),
+        Nothing: () => untoggled,
+      })
+    : untoggled
+
 const shownValue = (node: TreeNode): Option.Option<Copyable> =>
   node.detail === "" ? Option.none() : Option.some({ name: node.label, text: node.detail })
 
@@ -143,22 +236,6 @@ const panelSelected =
   <Context extends PanelContext>(locate: Locate<Context>) =>
   (context: Context): Option.Option<Selected> =>
     Option.map(cursorRow(context.tree), ({ node }) => ({ copy: copyOf(node), location: locate(context, node) }))
-
-export const PanelPhase = Schema.Literals(["waiting", "capturing", "captured", "unavailable"])
-
-export type PanelPhase = typeof PanelPhase.Type
-
-export const PanelState = Schema.Literals([
-  "idle",
-  "capturing",
-  "captured",
-  "toggling",
-  "expanding",
-  "interrupting",
-  "unavailable",
-])
-
-export type PanelState = typeof PanelState.Type
 
 const statePhases = {
   idle: "waiting",
@@ -209,6 +286,26 @@ export const detailsCopy = <Context extends PanelContext>({
   detailsOf,
 }: DetailsArgs<Context>): Option.Option<Copyable> =>
   Details.copyAtCursor(context.details, detailsOf({ context, phase: phaseOf(decodeState(value)) }).full)
+
+/** The details line under the cursor of the details, which copy takes while they have the focus. */
+export const selectedLine = <Context extends PanelContext>(shownDetails: {
+  readonly context: Context
+  readonly value: PanelState
+  readonly detailsOf: DetailsOf<Context>
+}): Selected => ({
+  copy: detailsCopy(shownDetails),
+  location: Result.fail("details lines have no source location"),
+})
+
+/** The row under the cursor for copy and reveal. `locate` says where its source is or why it has none. */
+export const selectedRow = (row: {
+  readonly tree: Tree
+  readonly locate: (node: TreeNode) => Result.Result<SourceLocation, string>
+}): Option.Option<Selected> =>
+  Option.map(cursorRow(row.tree), (selected) => ({
+    copy: copyOf(selected.node),
+    location: row.locate(selected.node),
+  }))
 
 const decodeCopy = Schema.decodeUnknownOption(Schema.Option(Copyable))
 

@@ -2,6 +2,7 @@ import * as Cause from "effect/Cause"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -153,3 +154,24 @@ export const asDebugProblem = <A, R>(effect: Effect.Effect<A, DebugFailure, R>) 
     Effect.tapError((failure) => Effect.logWarning("Debug operation failed", failure)),
     Effect.catch((error) => DateTime.now.pipe(Effect.flatMap((now) => Effect.fail(problemOf(error, now))))),
   )
+
+const problemIn = (cause: Cause.Cause<DebugProblem>) =>
+  cause.pipe(
+    Cause.findErrorOption,
+    Option.getOrElse(() => cause.pipe(Cause.pretty, followMessage)),
+  )
+
+/** Answers a component with `onProblem`'s message when a debugger call fails or dies. */
+export const orProblem: {
+  <Failed>(
+    onProblem: (failure: DebugProblem) => Failed,
+  ): <A, R>(effect: Effect.Effect<A, DebugProblem, R>) => Effect.Effect<A | Failed, never, R>
+  <A, R, Failed>(
+    effect: Effect.Effect<A, DebugProblem, R>,
+    onProblem: (failure: DebugProblem) => Failed,
+  ): Effect.Effect<A | Failed, never, R>
+} = Function.dual(
+  2,
+  <A, R, Failed>(effect: Effect.Effect<A, DebugProblem, R>, onProblem: (failure: DebugProblem) => Failed) =>
+    effect.pipe(Effect.catchCause((cause) => Effect.succeed(onProblem(problemIn(cause))))),
+)

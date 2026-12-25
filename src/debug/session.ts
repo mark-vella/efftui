@@ -64,7 +64,7 @@ export const changedBy = Authority.DebuggerChange.match({
 const isThisTui = (consumer: Authority.Consumer) =>
   Authority.consumerLabel(consumer) === Authority.consumerLabel(tuiConsumer)
 
-const LeaseReceipt = Schema.Struct({
+export const LeaseReceipt = Schema.Struct({
   authorityId: Schema.Option(Authority.AuthorityId),
   leaseGeneration: Authority.LeaseGeneration,
 })
@@ -91,7 +91,16 @@ export const SessionView = Schema.TaggedUnion({
 export type SessionView = typeof SessionView.Type
 
 /** The debugger command this TUI waits for. `ready` waits for none. */
-const SessionPhase = Schema.Literals(["ready", "attaching", "detaching", "pausing", "resuming", "settingAgentControl"])
+export const SessionPhase = Schema.Literals([
+  "ready",
+  "attaching",
+  "detaching",
+  "pausing",
+  "resuming",
+  "settingAgentControl",
+])
+
+export type SessionPhase = typeof SessionPhase.Type
 
 export type SessionState = typeof SessionState.Type
 

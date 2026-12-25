@@ -15,7 +15,7 @@ export const Reveal = Schema.Struct({
   values: Schema.Array(DebugTree.TreeNode),
 })
 
-type Reveal = typeof Reveal.Type
+export type Reveal = typeof Reveal.Type
 
 export const BreakpointsContext = Schema.Struct({
   ...Panel.PanelFields,
@@ -42,7 +42,10 @@ export const defectLocation = (context: BreakpointsContext) =>
 export const locateDefect = (context: BreakpointsContext) =>
   Result.fromOption(defectLocation(context), () => "The pause has no defect location")
 
-export const defectCheck = (shown: { readonly context: BreakpointsContext; readonly value: Panel.PanelState }) => {
+export const defectCheck = (shown: {
+  readonly context: Pick<BreakpointsContext, "reveal" | "problem">
+  readonly value: Panel.PanelState
+}) => {
   const { reveal: maybeReveal, problem: maybeProblem } = shown.context
 
   return Panel.phaseOf(shown.value) === "unavailable" || (Option.isNone(maybeReveal) && Option.isSome(maybeProblem))
@@ -72,7 +75,7 @@ export const rebuilt = (context: BreakpointsContext) => {
   }
 }
 
-export const toggleOf = (context: BreakpointsContext) =>
+export const toggleOf = (context: Pick<BreakpointsContext, "attachment" | "pauseOnDefects">) =>
   Option.all({ attachmentGeneration: context.attachment, enabled: context.pauseOnDefects }).pipe(
     Option.map((setting) => ({ ...setting, enabled: !setting.enabled })),
   )

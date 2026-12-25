@@ -1,5 +1,6 @@
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as Atom from "effect/reactivity/Atom"
+import * as UiAtom from "effect/ui/UiAtom"
 
 import { appRuntime } from "@efftui/app/runtime.ts"
 import { createActorAtoms } from "@xstate/effect/atom"
@@ -7,6 +8,11 @@ import { createActorAtoms } from "@xstate/effect/atom"
 import { pauseNotice } from "./pause.ts"
 import type { CurrentFiber, DefectCheck } from "./pause.ts"
 import { foreignClaims, heldElsewhere, sessionMachine, sessionView } from "./session-machine.ts"
+
+const attachDraftAtom = Atom.make("").pipe(Atom.keepAlive)
+
+/** The address in the attach dialog. */
+export const AttachDraft = UiAtom.share(attachDraftAtom, { name: "AttachDraft" })
 
 export const debugSession = createActorAtoms(appRuntime, sessionMachine)
 

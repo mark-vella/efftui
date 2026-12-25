@@ -37,6 +37,26 @@ export const DebuggeeEvents = {
   "DEBUGGEE.DETACHED": NoPayload,
 }
 
+export type Debuggee = typeof Debuggee.Type
+
+/** What the panels need to know of the program: whether it is attached, and which pause it is in. */
+export const Debuggee = Schema.TaggedUnion({
+  Detached: {},
+  Running: { attachmentGeneration: AttachmentGeneration },
+  Paused: { pause: DebuggeePause },
+})
+
+const debuggeeOf = (status: DebuggerStatus) => {
+  const { attachmentGeneration, pauseGeneration } = status
+
+  return DebuggerState.match(status.state, {
+    Detached: (): Debuggee => Debuggee.cases.Detached.make({}),
+    Attaching: () => Debuggee.cases.Detached.make({}),
+    Running: () => Debuggee.cases.Running.make({ attachmentGeneration }),
+    Paused: () => Debuggee.cases.Paused.make({ pause: { attachmentGeneration, pauseGeneration } }),
+  })
+}
+
 type DebuggeeEvent =
   | { readonly type: "DEBUGGEE.DETACHED" }
   | { readonly type: "DEBUGGEE.RUNNING"; readonly attachmentGeneration: AttachmentGeneration }
@@ -72,6 +92,12 @@ const statusChanges = Stream.unwrap(
   DebugAuthority.useSync((authority) => authority.changes.pipe(Stream.map(({ status }) => status))),
 )
 
+/** The program each time it is attached, detached, paused again or resumed. */
+export const debuggees = statusChanges.pipe(
+  Stream.changesWith((left, right) => debuggeeKey(left) === debuggeeKey(right)),
+  Stream.map(debuggeeOf),
+)
+
 export const debuggeeChanges = createEffectEventStreamLogic(
   statusChanges.pipe(
     Stream.changesWith((left, right) => debuggeeKey(left) === debuggeeKey(right)),
@@ -86,6 +112,12 @@ const pauseOnDefectsOf = ({ state }: DebuggerStatus) =>
     Running: ({ pauseOnDefects }) => Option.some(pauseOnDefects),
     Paused: ({ pauseOnDefects }) => Option.some(pauseOnDefects),
   })
+
+/** The program's pause on defects setting, or none while nothing is attached. */
+export const pauseOnDefectsSettings = statusChanges.pipe(
+  Stream.map(pauseOnDefectsOf),
+  Stream.changesWith(Option.makeEquivalence(Equivalence.Boolean)),
+)
 
 export const pauseOnDefectsChanges = createEffectEventStreamLogic(
   statusChanges.pipe(
