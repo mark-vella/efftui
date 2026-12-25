@@ -605,7 +605,7 @@ Do this once, before the first real tag:
 
 # Tooling rules
 
-Run `bun run gate` before you finish a change. It runs typecheck, lint, the format check, tests, models and any `gate:*` script, then the fence, which plants bad code and fails if a tool accepts it. `bun run check` is the quick part without tests. Use only Bun, the manager that `package.json#packageManager` names. The gate scripts run on Node, so a bare `node` must be the version in `package.json#engines`.
+Run `bun run gate` before you finish a change. It runs typecheck, lint, the format check, tests, models and any `gate:*` script, then the fence, which plants bad code and fails if a tool accepts it. `bun run check` is the quick part without tests. Use only Bun, the manager that `package.json#packageManager` names. The gate scripts run on Node, so a bare `node` must be the version in `package.json#engines`. `npm` and `npx` stop with `EBADDEVENGINES` in this checkout under any other Node.
 
 This section and the ones below it come from the reference setup. Where one of them contradicts a rule above, the rule above wins.
 
