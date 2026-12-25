@@ -1,13 +1,15 @@
+import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
 import { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
 import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 
-const InspectorRequest = Schema.fromJsonString(Schema.Struct({ id: Schema.Int, method: Schema.String }))
-
 export type InspectorRequest = typeof InspectorRequest.Type
+
+const InspectorRequest = Schema.fromJsonString(Schema.Struct({ id: Schema.Int, method: Schema.String }))
 
 const decodeRequest = Schema.decodeUnknownOption(InspectorRequest)
 
@@ -24,7 +26,7 @@ export const serveFakeInspector = (reply: (request: InspectorRequest) => Readonl
             Option.match(decodeRequest(String(message)), {
               onNone: () => {},
               onSome: (request) =>
-                reply(request).forEach((frame) => {
+                Array.forEach(reply(request), (frame) => {
                   socket.send(jsonLiteral(frame))
                 }),
             }),
@@ -33,6 +35,8 @@ export const serveFakeInspector = (reply: (request: InspectorRequest) => Readonl
     ),
     (server) => Effect.promise(() => server.stop(true)),
   ).pipe(
-    Effect.flatMap((server) => Schema.decodeEffect(InspectorUrl)(`ws://127.0.0.1:${String(server.port)}/fake`)),
+    Effect.flatMap((server) =>
+      Function.pipe(`ws://127.0.0.1:${String(server.port)}/fake`, Schema.decodeEffect(InspectorUrl)),
+    ),
     Effect.orDie,
   )

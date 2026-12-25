@@ -3,6 +3,7 @@ import * as Array from "effect/Array"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
@@ -18,7 +19,7 @@ import { InstanceId } from "@efftui/server/Api.ts"
 import { Pid, SessionRecord } from "@efftui/server/record.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { forgetLease, storedLease, storeLease, sweepLeases } from "./lease-file.ts"
+import * as LeaseFile from "./lease-file.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
@@ -55,10 +56,10 @@ it.live(
         log: "unused",
       })
 
-      const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(SessionRecord))(record)
+      const encoded = yield* Function.pipe(record, Schema.encodeEffect(Schema.fromJsonString(SessionRecord)))
       const config = ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_STATE_HOME: stateHome }))
 
-      yield* storeLease(record, consumer, LeaseToken.make("old")).pipe(Effect.provide(config))
+      yield* LeaseFile.storeLease(record, consumer, LeaseToken.make("old")).pipe(Effect.provide(config))
 
       const outcomes = yield* Effect.forEach(
         Array.range(0, 11),
@@ -85,10 +86,10 @@ it.live(
                 Stream.splitLines,
                 Stream.tap(() =>
                   index < 8
-                    ? storedLease(record, consumer).pipe(
+                    ? LeaseFile.storedLease(record, consumer).pipe(
                         Effect.provide(config),
-                        Effect.tap((token) => {
-                          expect(Option.isSome(token)).toBe(true)
+                        Effect.tap((maybeToken) => {
+                          expect(Option.isSome(maybeToken)).toBe(true)
 
                           return Effect.void
                         }),
@@ -102,7 +103,9 @@ it.live(
             { concurrency: "unbounded" },
           )
 
-          return { ...printed, exitCode: yield* handle.exitCode }
+          const exitCode = yield* handle.exitCode
+
+          return { ...printed, exitCode }
         }),
         { concurrency: "unbounded" },
       )
@@ -154,8 +157,8 @@ it.live("retiring an old token preserves newer tokens and another consumer, and 
     const root = path.join(home, "efftui", "leases")
 
     yield* Effect.gen(function* () {
-      yield* storeLease(record, consumer, old)
-      yield* storeLease(record, beta, fresh)
+      yield* LeaseFile.storeLease(record, consumer, old)
+      yield* LeaseFile.storeLease(record, beta, fresh)
 
       const beforeNames = yield* fs.glob("**/*.json", { root })
 
@@ -163,7 +166,7 @@ it.live("retiring an old token preserves newer tokens and another consumer, and 
         concurrency: 1,
       })
 
-      yield* storeLease(record, beta, fresh)
+      yield* LeaseFile.storeLease(record, beta, fresh)
       const afterNames = yield* fs.glob("**/*.json", { root })
 
       const after = yield* Effect.forEach(afterNames, (name) => fs.readFileString(path.join(root, name)), {
@@ -172,12 +175,12 @@ it.live("retiring an old token preserves newer tokens and another consumer, and 
 
       expect(after).toEqual(before)
 
-      yield* forgetLease(record, consumer, old)
-      yield* sweepLeases(record)
-      const betaLease = yield* storedLease(record, beta)
-      expect(betaLease).toEqual(Option.some(fresh))
-      const writerLease = yield* storedLease(record, consumer)
-      expect(writerLease).toEqual(Option.none())
+      yield* LeaseFile.forgetLease(record, consumer, old)
+      yield* LeaseFile.sweepLeases(record)
+      const maybeBetaLease = yield* LeaseFile.storedLease(record, beta)
+      expect(maybeBetaLease).toEqual(Option.some(fresh))
+      const maybeWriterLease = yield* LeaseFile.storedLease(record, consumer)
+      expect(maybeWriterLease).toEqual(Option.none())
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_STATE_HOME: home }))))
   }),
 )

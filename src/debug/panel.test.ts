@@ -1,23 +1,26 @@
 import { describe, expect, test } from "bun:test"
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 
-import { cursorMoved, initialPanel, panelPane, withTree } from "./panel.ts"
-import type { PanelContext } from "./panel.ts"
+import * as Panel from "./panel.ts"
 import { node, treeOf } from "./tree.ts"
 
-const tenRows: PanelContext = {
-  ...initialPanel,
+const tenRows: Panel.PanelContext = {
+  ...Panel.initialPanel,
   tree: treeOf(Array.makeBy(10, (index) => node({ key: `row/${index}`, label: `row ${index}`, detail: "" }))),
   viewport: 4,
 }
 
-const moved = (context: PanelContext, offsets: ReadonlyArray<number>) =>
-  Array.reduce(offsets, context, (current, offset) => ({ ...current, ...cursorMoved(current, offset) }))
+const moved = (context: Panel.PanelContext, offsets: ReadonlyArray<number>) =>
+  Array.reduce(offsets, context, (current, offset) => ({ ...current, ...Panel.cursorMoved(current, offset) }))
 
-const shown = (context: PanelContext) => {
-  const view = panelPane(() => ({ title: "", full: [], summary: [] }))({ context, value: "captured" })
+const shown = (context: Panel.PanelContext) => {
+  const view = Function.pipe(
+    { context, value: "captured" },
+    Panel.panelPane(() => ({ title: "", full: [], summary: [] })),
+  )
 
-  return { window: view.window.map((row) => row.node.label), cursorInWindow: view.cursorInWindow }
+  return { window: Array.map(view.window, (row) => row.node.label), cursorInWindow: view.cursorInWindow }
 }
 
 describe("panel scrolling", () => {
@@ -37,7 +40,7 @@ describe("panel scrolling", () => {
 
 const deepAt = (line: number) => ({ line, top: 0 })
 
-const cursorOn = (context: PanelContext, cursor: number): PanelContext => ({
+const cursorOn = (context: Panel.PanelContext, cursor: number): Panel.PanelContext => ({
   ...context,
   tree: { ...context.tree, cursor },
   details: deepAt(5),
@@ -48,7 +51,7 @@ describe("the details cursor of a debug pane", () => {
     const outcomes = Array.flatMap(Array.range(0, 9), (from) =>
       Array.map([-3, -1, 0, 1, 4], (offset) => {
         const before = cursorOn(tenRows, from)
-        const after = cursorMoved(before, offset)
+        const after = Panel.cursorMoved(before, offset)
         const selectionMoved = after.tree.cursor !== from
 
         return after.details.line === (selectionMoved ? 0 : 5)
@@ -56,10 +59,10 @@ describe("the details cursor of a debug pane", () => {
     )
 
     expect(Array.every(outcomes, (kept) => kept)).toBe(true)
-    expect([cursorMoved(cursorOn(tenRows, 0), -1).details, cursorMoved(cursorOn(tenRows, 3), 1).details]).toEqual([
-      deepAt(5),
-      { line: 0, top: 0 },
-    ])
+    expect([
+      Panel.cursorMoved(cursorOn(tenRows, 0), -1).details,
+      Panel.cursorMoved(cursorOn(tenRows, 3), 1).details,
+    ]).toEqual([deepAt(5), { line: 0, top: 0 }])
   })
 
   test("a new capture keeps it on the same row key, and drops it when the row is gone or another one is selected", () => {
@@ -67,9 +70,9 @@ describe("the details cursor of a debug pane", () => {
     const reordered = treeOf(Array.reverse(selected.tree.roots))
 
     expect([
-      withTree(selected, { ...reordered, cursor: 5 }).details,
-      withTree(selected, { ...reordered, cursor: 4 }).details,
-      withTree(selected, treeOf([])).details,
+      Panel.withTree(selected, { ...reordered, cursor: 5 }).details,
+      Panel.withTree(selected, { ...reordered, cursor: 4 }).details,
+      Panel.withTree(selected, treeOf([])).details,
     ]).toEqual([deepAt(5), { line: 0, top: 0 }, { line: 0, top: 0 }])
   })
 })

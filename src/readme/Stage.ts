@@ -17,11 +17,9 @@ import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 import type { CapturedFrame } from "@opentui/core"
 import { createTestRenderer } from "@opentui/core/testing"
-import type { TestRendererSetup } from "@opentui/core/testing"
+import type { KeyInput } from "@opentui/core/testing"
 
 import { CommandFailed, SceneTimedOut } from "./error.ts"
-
-export type Key = Parameters<TestRendererSetup["mockInput"]["pressKey"]>[0]
 
 export type Modifiers = { readonly ctrl?: boolean; readonly shift?: boolean }
 
@@ -39,9 +37,9 @@ export type Stage = {
   readonly inspectPort: number
   /** Draws a frame and returns its cells with their colours. */
   readonly capture: Effect.Effect<CapturedFrame>
-  readonly key: (key: Key, modifiers?: Modifiers) => Effect.Effect<void>
-  readonly keys: (...keys: ReadonlyArray<Key>) => Effect.Effect<void>
-  readonly leader: (...keys: ReadonlyArray<Key>) => Effect.Effect<void>
+  readonly key: (key: KeyInput, modifiers?: Modifiers) => Effect.Effect<void>
+  readonly keys: (...keys: ReadonlyArray<KeyInput>) => Effect.Effect<void>
+  readonly leader: (...keys: ReadonlyArray<KeyInput>) => Effect.Effect<void>
   readonly enter: Effect.Effect<void>
   readonly paste: (text: string) => Effect.Effect<void>
   /** Draws frames until one shows `text`, failing with the last frame once `budget` has passed. */
@@ -103,13 +101,13 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
 
   const capture = render.pipe(Effect.map(() => setup.captureSpans()))
 
-  const key = (pressed: Key, modifiers: Modifiers = {}) =>
+  const key = (pressed: KeyInput, modifiers: Modifiers = {}) =>
     Effect.sync(() => setup.mockInput.pressKey(pressed, modifiers)).pipe(Effect.andThen(render), Effect.asVoid)
 
-  const keys = (...names: ReadonlyArray<Key>) =>
+  const keys = (...names: ReadonlyArray<KeyInput>) =>
     Effect.forEach(names, (name) => key(name), { concurrency: 1, discard: true })
 
-  const leader = (...names: ReadonlyArray<Key>) => key("x", { ctrl: true }).pipe(Effect.andThen(keys(...names)))
+  const leader = (...names: ReadonlyArray<KeyInput>) => key("x", { ctrl: true }).pipe(Effect.andThen(keys(...names)))
 
   const enter = Effect.sync(() => setup.mockInput.pressEnter()).pipe(Effect.andThen(render), Effect.asVoid)
 

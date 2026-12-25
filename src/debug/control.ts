@@ -4,14 +4,13 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Ref from "effect/Ref"
 
-import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
-import type { AttachmentGeneration, LeaseToken, PauseGeneration } from "@efftui/debugger/DebugAuthority.ts"
+import * as DebugAuthority from "@efftui/debugger/DebugAuthority.ts"
 import type { FiberId } from "@efftui/debugger/EffectDebugger.ts"
 import type { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import type { SessionRequestFailed } from "@efftui/session/error.ts"
 
-type Authority = DebugAuthority["Service"]
+type Authority = DebugAuthority.DebugAuthority["Service"]
 
 /**
  * The TUI's hold on the debugger: the lease it attached with, used for every command it sends, and released when the
@@ -22,15 +21,15 @@ export class DebugControl extends Context.Service<
   {
     readonly attach: (url: InspectorUrl) => ReturnType<Authority["attach"]>
     readonly detach: ReturnType<Authority["detach"]>
-    readonly pause: (attachmentGeneration: AttachmentGeneration) => ReturnType<Authority["pause"]>
-    readonly resume: (attachmentGeneration: AttachmentGeneration) => ReturnType<Authority["resume"]>
+    readonly pause: (attachmentGeneration: DebugAuthority.AttachmentGeneration) => ReturnType<Authority["pause"]>
+    readonly resume: (attachmentGeneration: DebugAuthority.AttachmentGeneration) => ReturnType<Authority["resume"]>
     readonly interrupt: (request: {
-      readonly attachmentGeneration: AttachmentGeneration
-      readonly pauseGeneration: PauseGeneration
+      readonly attachmentGeneration: DebugAuthority.AttachmentGeneration
+      readonly pauseGeneration: DebugAuthority.PauseGeneration
       readonly fiberId: FiberId
     }) => ReturnType<Authority["interrupt"]>
     readonly setPauseOnDefects: (request: {
-      readonly attachmentGeneration: AttachmentGeneration
+      readonly attachmentGeneration: DebugAuthority.AttachmentGeneration
       readonly enabled: boolean
     }) => ReturnType<Authority["setPauseOnDefects"]>
     readonly setAgentControl: (enabled: boolean) => Effect.Effect<void, SessionRequestFailed>
@@ -40,8 +39,8 @@ export class DebugControl extends Context.Service<
 export const debugControlLayer = Layer.effect(
   DebugControl,
   Effect.gen(function* () {
-    const authority = yield* DebugAuthority
-    const held = yield* Ref.make(Option.none<LeaseToken>())
+    const authority = yield* DebugAuthority.DebugAuthority
+    const held = yield* Ref.make(Option.none<DebugAuthority.LeaseToken>())
 
     yield* Effect.addFinalizer(() =>
       Ref.get(held).pipe(
@@ -50,28 +49,28 @@ export const debugControlLayer = Layer.effect(
       ),
     )
 
-    const withLease = <A, E>(f: (lease: Option.Option<LeaseToken>) => Effect.Effect<A, E>) =>
+    const withLease = <A, E>(f: (lease: Option.Option<DebugAuthority.LeaseToken>) => Effect.Effect<A, E>) =>
       Ref.get(held).pipe(Effect.flatMap(f))
 
     return DebugControl.of({
       attach: Effect.fn("DebugControl.attach")((url) =>
-        withLease((lease) => authority.attach({ consumer: tuiConsumer, lease, url })).pipe(
-          Effect.tap(({ lease }) => Ref.set(held, Option.some(lease))),
+        withLease((maybeLease) => authority.attach({ consumer: tuiConsumer, lease: maybeLease, url })).pipe(
+          Effect.tap((grant) => Ref.set(held, Option.some(grant.lease))),
           Effect.uninterruptible,
         ),
       ),
       detach: withLease(authority.detach).pipe(Effect.withSpan("DebugControl.detach")),
       pause: Effect.fn("DebugControl.pause")((attachmentGeneration) =>
-        withLease((lease) => authority.pause({ lease, attachmentGeneration })),
+        withLease((maybeLease) => authority.pause({ lease: maybeLease, attachmentGeneration })),
       ),
       resume: Effect.fn("DebugControl.resume")((attachmentGeneration) =>
-        withLease((lease) => authority.resume({ lease, attachmentGeneration })),
+        withLease((maybeLease) => authority.resume({ lease: maybeLease, attachmentGeneration })),
       ),
       interrupt: Effect.fn("DebugControl.interrupt")((request) =>
-        withLease((lease) => authority.interrupt({ ...request, lease })),
+        withLease((maybeLease) => authority.interrupt({ ...request, lease: maybeLease })),
       ),
       setPauseOnDefects: Effect.fn("DebugControl.setPauseOnDefects")((request) =>
-        withLease((lease) => authority.setPauseOnDefects({ ...request, lease })),
+        withLease((maybeLease) => authority.setPauseOnDefects({ ...request, lease: maybeLease })),
       ),
       setAgentControl: Effect.fn("DebugControl.setAgentControl")((enabled) =>
         authority.setAgentControl({ enabled, by: tuiConsumer }),

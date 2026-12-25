@@ -26,9 +26,9 @@ const setAsideSignalListeners = Effect.sync(() =>
 
 const restoreSignalListeners = (setAside: Effect.Success<typeof setAsideSignalListeners>) =>
   Effect.sync(() =>
-    Array.forEach(setAside, ({ signal, listeners }) => {
-      process.removeAllListeners(signal)
-      Array.forEach(listeners, (listener) => process.on(signal, listener))
+    Array.forEach(setAside, (handled) => {
+      process.removeAllListeners(handled.signal)
+      Array.forEach(handled.listeners, (listener) => process.on(handled.signal, listener))
     }),
   )
 

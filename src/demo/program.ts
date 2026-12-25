@@ -47,7 +47,9 @@ const validate = Effect.fn("demo.validate")(function* (requestId: number) {
 const handleRequest = Effect.fn("demo.request")(function* (requestId: number) {
   yield* Effect.annotateCurrentSpan({ "request.id": requestId, "http.route": "/orders" })
   yield* Effect.logInfo("request received")
-  yield* validate(requestId).pipe(Effect.catchTag("Demo.InvalidRequest", () => Effect.logWarning("request rejected")))
+  yield* validate(requestId).pipe(
+    Effect.catchTags({ "Demo.InvalidRequest": () => Effect.logWarning("request rejected") }),
+  )
 
   const users = yield* query("users")
   const orders = yield* query("orders")

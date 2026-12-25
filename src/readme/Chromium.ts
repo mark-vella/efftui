@@ -3,6 +3,7 @@ import * as Context from "effect/Context"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
@@ -16,7 +17,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
-import { InspectorClient, InspectorUrl, inspectorClientLayer } from "@efftui/debugger/InspectorClient.ts"
+import * as InspectorClient from "@efftui/debugger/InspectorClient.ts"
 import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 
 import { BrowserFailed } from "./error.ts"
@@ -40,10 +41,12 @@ const Ignored = Schema.Unknown
 
 const isLoaded = (url: string) => `location.href === ${jsonLiteral(url)} && document.readyState === "complete"`
 
-const frameBox = `document.fonts.ready.then(() => {
-  const { x, y, width, height } = document.querySelector(".frame").getBoundingClientRect()
-  return { x, y, width, height }
-})`
+const frameBox = String.stripMargin(`
+  |document.fonts.ready.then(() => {
+  |  const { x, y, width, height } = document.querySelector(".frame").getBoundingClientRect()
+  |  return { x, y, width, height }
+  |})
+`)
 
 const flags = (profile: string) => [
   "--headless=new",
@@ -70,26 +73,40 @@ export const chromiumLayer = Layer.effect(
     const path = yield* Path.Path
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const http = yield* HttpClient.HttpClient
-    const inspector = yield* InspectorClient
+    const inspector = yield* InspectorClient.InspectorClient
 
     const debuggingPort = Effect.fn("Chromium.debuggingPort")(function* (profile: string) {
       const activePort = yield* fs
         .readFileString(path.join(profile, "DevToolsActivePort"))
         .pipe(Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 150 }), Effect.mapError(failedTo("start")))
 
-      return Option.getOrElse(Array.head(String.split(activePort, "\n")), () => "")
+      return Function.pipe(
+        activePort,
+        String.split("\n"),
+        Array.head,
+        Option.getOrElse(() => ""),
+      )
     })
 
     const pageUrl = Effect.fn("Chromium.pageUrl")(function* (port: string) {
       const targets = yield* http
         .get(`http://127.0.0.1:${port}/json`)
-        .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Targets)), Effect.mapError(failedTo("list its pages")))
+        .pipe(
+          Effect.flatMap(HttpClientResponse.filterStatusOk),
+          Effect.flatMap(HttpClientResponse.schemaBodyJson(Targets)),
+          Effect.mapError(failedTo("list its pages")),
+        )
 
-      const page = yield* Effect.fromOption(Array.findFirst(targets, (target) => target.type === "page")).pipe(
+      const page = yield* Function.pipe(
+        targets,
+        Array.findFirst((target) => target.type === "page"),
+        Effect.fromOption,
         Effect.mapError(failedTo("find its page")),
       )
 
-      return yield* Schema.decodeEffect(InspectorUrl)(page.webSocketDebuggerUrl).pipe(
+      return yield* Function.pipe(
+        page.webSocketDebuggerUrl,
+        Schema.decodeEffect(InspectorClient.InspectorUrl),
         Effect.mapError(failedTo("open a page")),
       )
     })
@@ -134,7 +151,8 @@ export const chromiumLayer = Layer.effect(
 
       const loaded = (target: string) =>
         send("Runtime.evaluate", { expression: isLoaded(target), returnByValue: true }, Ready).pipe(
-          Effect.map(({ result }) => result.value),
+          Effect.map((reply) => reply.result.value),
+          Effect.tapError((error) => Effect.logDebug("Chromium could not say whether its page has loaded", error)),
           Effect.orElseSucceed(() => false),
           Effect.repeat({ until: (ready) => ready, schedule: Schedule.spaced(Duration.millis(5)) }),
           Effect.timeoutOrElse({
@@ -171,4 +189,4 @@ export const chromiumLayer = Layer.effect(
 
     return Chromium.of({ open })
   }),
-).pipe(Layer.provide(inspectorClientLayer))
+).pipe(Layer.provide(InspectorClient.inspectorClientLayer))

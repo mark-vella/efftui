@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
@@ -18,14 +19,13 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { AgentIdleTimeout, DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
-import { DebuggerState, DetachReason, LeaseHeld, LeaseToken, NotAttached } from "@efftui/debugger/domain.ts"
-import type { DebuggerUpdate } from "@efftui/debugger/domain.ts"
+import * as DebuggerDomain from "@efftui/debugger/domain.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import { DevToolsClients, devToolsClientsLayer } from "@efftui/devtools/clients.ts"
 import { ClientId, ServerStatus } from "@efftui/devtools/domain.ts"
 import { InitialPollInterval, metricsPollerLayer } from "@efftui/metrics/poller.ts"
 import { PollingStatus } from "@efftui/metrics/polling.ts"
-import { ClientsPage, IngestStatus, InstanceId, MetricsView, PollingWritten, SessionInfo } from "@efftui/server/Api.ts"
+import * as Api from "@efftui/server/Api.ts"
 import { AttachView } from "@efftui/server/DebuggerApi.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import { Pid, SessionRecord } from "@efftui/server/record.ts"
@@ -37,13 +37,13 @@ import { testEffect } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
 import { holdDetachReply } from "@efftui/testing/lease-proxy.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
-import { awaitRecord, environmentIn, startServe } from "@efftui/testing/serve-process.ts"
-import { apiClient, inSession, request, sessionCredentials } from "@efftui/testing/session-api.ts"
+import * as ServeProcess from "@efftui/testing/serve-process.ts"
+import * as SessionApi from "@efftui/testing/session-api.ts"
 import { spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 
 import { attach } from "./agent.ts"
 import { cliServices } from "./commands.ts"
-import { LeaseFileFailed, LeasePersistenceFailed, LeaseReleaseOutcome } from "./errors.ts"
+import * as CliErrors from "./errors.ts"
 import { storedLease, storeLease } from "./lease-file.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
@@ -72,7 +72,7 @@ const inSessionAt = <A, E, R>(
   where: { readonly port: number; readonly stateHome: string },
   body: Effect.Effect<A, E, R>,
 ) =>
-  inSession(body, {
+  SessionApi.inSession(body, {
     settings: { server: { port: where.port } },
     environment: { XDG_STATE_HOME: where.stateHome },
     services: polledOnRequest,
@@ -104,7 +104,7 @@ const startListening = DevToolsClients.use((clients) =>
         Effect.flatMap(Effect.fromOption),
       ),
     ),
-    Effect.map(({ port }) => port),
+    Effect.map((record) => record.port),
   ),
 )
 
@@ -119,8 +119,8 @@ describe("efftui agent commands against a live session", () => {
         yield* inSessionAt(
           where,
           Effect.gen(function* () {
-            const client = yield* apiClient
-            const credentials = yield* sessionCredentials
+            const client = yield* SessionApi.apiClient
+            const credentials = yield* SessionApi.sessionCredentials
             const devtoolsPort = yield* startListening
 
             yield* connectMetricsApp(devtoolsPort, [counter("requests", 7)])
@@ -128,10 +128,10 @@ describe("efftui agent commands against a live session", () => {
             yield* client.metrics.refresh({ query: {}, payload: {} })
 
             const printed = yield* runAgentCli(["metrics", "--port", `${where.port}`], { home: where.home, cwd })
-            const curled = yield* request("GET", "/api/metrics", credentials)
+            const curled = yield* SessionApi.request("GET", "/api/metrics", credentials)
 
-            const fromCli = yield* decodeLine(MetricsView)(printed.stdout)
-            const fromCurl = yield* decodeLine(MetricsView)(curled.body)
+            const fromCli = yield* Function.pipe(printed.stdout, decodeLine(Api.MetricsView))
+            const fromCurl = yield* Function.pipe(curled.body, decodeLine(Api.MetricsView))
 
             expect({ exitCode: printed.exitCode, stderr: printed.stderr }).toEqual({ exitCode: succeeded, stderr: "" })
             expect(fromCli).toEqual(fromCurl)
@@ -154,7 +154,7 @@ describe("efftui agent commands against a live session", () => {
         yield* inSessionAt(
           where,
           Effect.gen(function* () {
-            const client = yield* apiClient
+            const client = yield* SessionApi.apiClient
             const pause = ["polling", "--pause", "--port", `${where.port}`, "--agent", "claude"]
             const notice = `efftui: the session on port ${where.port} was started in ${sessionCwd}, which does not contain ${cwd} (cwdMatch: false)\n`
 
@@ -162,7 +162,7 @@ describe("efftui agent commands against a live session", () => {
             const unchanged = yield* client.session.session({ query: {} })
 
             const adopted = yield* runAgentCli([...pause, "--adopt"], { home: where.home, cwd })
-            const written = yield* decodeLine(PollingWritten)(adopted.stdout)
+            const written = yield* Function.pipe(adopted.stdout, decodeLine(Api.PollingWritten))
 
             const resumed = yield* runAgentCli(["polling", "--resume", "--session", `${where.port}`], {
               home: where.home,
@@ -190,7 +190,7 @@ describe("efftui agent commands against a live session", () => {
               stderr: notice,
             })
             expect(after.writes.revision).toBe(SessionRevision.make(2))
-            expect(Option.map(after.writes.last, ({ consumer }) => consumer)).toEqual(
+            expect(Option.map(after.writes.last, (writer) => writer.consumer)).toEqual(
               Option.some({ kind: "agent", name: "cli" }),
             )
           }),
@@ -216,7 +216,7 @@ describe("efftui agent commands against a live session", () => {
               exitCode: succeeded,
               stderr: `efftui: the session on port ${where.port} was started in ${sessionCwd}, which does not contain ${cwd} (cwdMatch: false)\n`,
             })
-            const page = yield* decodeLine(ClientsPage)(printed.stdout)
+            const page = yield* Function.pipe(printed.stdout, decodeLine(Api.ClientsPage))
             expect(page).toEqual({
               clients: [],
               active: Option.none(),
@@ -241,17 +241,20 @@ describe("efftui agent commands against a live session", () => {
 
         const missing = yield* runAgentCli(status, { home: where.home, cwd })
 
-        const gone = yield* Schema.encodeEffect(Schema.fromJsonString(SessionRecord))({
-          id: InstanceId.make("gone"),
-          version: "0.0.0",
-          pid: Pid.make(process.pid),
-          cwd,
-          port: where.port,
-          apiUrl: "http://127.0.0.1:9",
-          devtoolsUrl: `ws://localhost:${where.port}`,
-          password: Redacted.make("password"),
-          log: path.join(where.stateHome, "efftui", "log", "tui.log"),
-        })
+        const gone = yield* Function.pipe(
+          {
+            id: Api.InstanceId.make("gone"),
+            version: "0.0.0",
+            pid: Pid.make(process.pid),
+            cwd,
+            port: where.port,
+            apiUrl: "http://127.0.0.1:9",
+            devtoolsUrl: `ws://localhost:${where.port}`,
+            password: Redacted.make("password"),
+            log: path.join(where.stateHome, "efftui", "log", "tui.log"),
+          },
+          Schema.encodeEffect(Schema.fromJsonString(SessionRecord)),
+        )
 
         yield* fs.makeDirectory(sessions, { recursive: true })
         yield* fs.writeFileString(path.join(sessions, `${where.port}.json`), gone)
@@ -289,10 +292,10 @@ describe("efftui agent commands against a live session", () => {
         )
 
         const started = yield* runAgentCli(["info", ...port], { home: where.home, cwd })
-        const first = yield* decodeLine(SessionInfo)(started.stdout)
+        const first = yield* Function.pipe(started.stdout, decodeLine(Api.SessionInfo))
 
         const restarted = yield* runAgentCli(["session", "restart", ...port], { home: where.home, cwd })
-        const second = yield* decodeLine(SessionInfo)(restarted.stdout)
+        const second = yield* Function.pipe(restarted.stdout, decodeLine(Api.SessionInfo))
 
         const stopped = yield* runAgentCli(["session", "stop", ...port], { home: where.home, cwd })
         const again = yield* runAgentCli(["session", "stop", ...port], { home: where.home, cwd })
@@ -304,14 +307,14 @@ describe("efftui agent commands against a live session", () => {
         expect(first).toMatchObject({
           port: where.port,
           cwd,
-          ingestStatus: IngestStatus.cases.Listening.make({ port: where.port }),
+          ingestStatus: Api.IngestStatus.cases.Listening.make({ port: where.port }),
         })
         expect({ exitCode: restarted.exitCode, stderr: restarted.stderr }).toEqual({
           exitCode: succeeded,
           stderr: `efftui: started session ${second.pid} on port ${where.port}; its log is ${log}\n`,
         })
         expect(second.id).not.toBe(first.id)
-        expect(second.ingestStatus).toEqual(IngestStatus.cases.Listening.make({ port: where.port }))
+        expect(second.ingestStatus).toEqual(Api.IngestStatus.cases.Listening.make({ port: where.port }))
         expect(stopped).toEqual({
           exitCode: succeeded,
           stdout: `{"_tag":"Stopped","port":${where.port},"id":"${second.id}","pid":${second.pid},"forced":false}\n`,
@@ -334,10 +337,10 @@ describe("efftui agent commands against a live session", () => {
       Effect.gen(function* () {
         const where = yield* sessionHome
         const cwd = yield* elsewhere
-        const environment = yield* environmentIn(where.home)
-        const serving = yield* startServe(environment, ["--port", `${where.port}`])
+        const environment = yield* ServeProcess.environmentIn(where.home)
+        const serving = yield* ServeProcess.startServe(environment, ["--port", `${where.port}`])
 
-        yield* awaitRecord(where.home, where.port)
+        yield* ServeProcess.awaitRecord(where.home, where.port)
 
         const refused = yield* runAgentCli(["session", "stop", "--port", `${where.port}`], { home: where.home, cwd })
 
@@ -371,12 +374,13 @@ describe("efftui agent commands against a live session", () => {
   )
 })
 
-const updateWhere = (predicate: (update: DebuggerUpdate) => boolean) =>
+const updateWhere = (predicate: (update: DebuggerDomain.DebuggerUpdate) => boolean) =>
   DebugAuthority.use((authority) =>
     authority.changes.pipe(Stream.filter(predicate), Stream.runHead, Effect.flatMap(Effect.fromOption), Effect.orDie),
   )
 
-const isPaused = (update: DebuggerUpdate) => DebuggerState.guards.Paused(update.status.state)
+const isPaused = (update: DebuggerDomain.DebuggerUpdate) =>
+  DebuggerDomain.DebuggerState.guards.Paused(update.status.state)
 
 const LeaseFile = Schema.Struct({
   instanceId: Schema.String,
@@ -409,10 +413,13 @@ describe("the debugger lease between agent commands", () => {
 
             const proxy = yield* holdDetachReply(endpoint.apiUrl)
 
-            const forwarded = yield* Schema.encodeEffect(Schema.fromJsonString(SessionRecord))({
-              ...record,
-              apiUrl: proxy.apiUrl,
-            })
+            const forwarded = yield* Function.pipe(
+              {
+                ...record,
+                apiUrl: proxy.apiUrl,
+              },
+              Schema.encodeEffect(Schema.fromJsonString(SessionRecord)),
+            )
 
             yield* fs.writeFileString(file, forwarded)
 
@@ -427,14 +434,14 @@ describe("the debugger lease between agent commands", () => {
 
             const attached = yield* as("beta", "attach", debuggee.url.href)
             expect(attached.exitCode).toBe(succeeded)
-            const beta = yield* decodeLine(AttachView)(attached.stdout)
+            const beta = yield* Function.pipe(attached.stdout, decodeLine(AttachView))
             yield* updateWhere(isPaused)
             yield* proxy.release
             const lateDetach = yield* Fiber.join(oldDetach)
             expect(lateDetach.exitCode).toBe(succeeded)
 
-            const betaLease = yield* storedLease(record, { kind: "agent", name: "beta" })
-            expect(betaLease).toEqual(Option.some(beta.leaseToken))
+            const maybeBetaLease = yield* storedLease(record, { kind: "agent", name: "beta" })
+            expect(maybeBetaLease).toEqual(Option.some(beta.leaseToken))
             const betaResumed = yield* as("beta", "resume")
             expect(betaResumed).toEqual({ exitCode: succeeded, stdout: "", stderr: "" })
             const betaDetached = yield* as("beta", "detach")
@@ -475,28 +482,28 @@ describe("the debugger lease between agent commands", () => {
                 yield* authority.setAgentControl({ enabled: true, by: tuiConsumer })
                 const attached = yield* as("attach", debuggee.url.href)
                 expect(attached.exitCode).toBe(succeeded)
-                const kept = yield* storedLease({ ...session, log: "unused" }, consumer)
-                expect(Option.isSome(kept)).toBe(true)
+                const maybeKept = yield* storedLease({ ...session, log: "unused" }, consumer)
+                expect(Option.isSome(maybeKept)).toBe(true)
 
                 if (ending === "revoked") {
                   yield* authority.setAgentControl({ enabled: false, by: tuiConsumer })
                 } else {
-                  yield* updateWhere((update) => DebuggerState.guards.Detached(update.status.state))
+                  yield* updateWhere((update) => DebuggerDomain.DebuggerState.guards.Detached(update.status.state))
                 }
 
                 const printed = yield* as(name, ...operands)
-                const failure = yield* decodeLine(NotAttached)(printed.stdout)
+                const failure = yield* Function.pipe(printed.stdout, decodeLine(DebuggerDomain.NotAttached))
 
                 expect(printed.exitCode).toBe(failed)
-                expect(Option.map(failure.lease, ({ reason }) => reason)).toMatchObject(
+                expect(Option.map(failure.lease, (lease) => lease.reason)).toMatchObject(
                   Option.some(
                     ending === "revoked"
-                      ? DetachReason.cases.AgentControlRevoked.make({})
-                      : DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(1) }),
+                      ? DebuggerDomain.DetachReason.cases.AgentControlRevoked.make({})
+                      : DebuggerDomain.DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(1) }),
                   ),
                 )
-                const retired = yield* storedLease({ ...session, log: "unused" }, consumer)
-                expect(retired).toEqual(Option.none())
+                const maybeRetired = yield* storedLease({ ...session, log: "unused" }, consumer)
+                expect(maybeRetired).toEqual(Option.none())
                 const leaseFiles = yield* fs.glob("**/*.json", { root: path.join(where.stateHome, "efftui", "leases") })
                 expect(leaseFiles).toEqual([])
               }),
@@ -538,12 +545,16 @@ describe("the debugger lease between agent commands", () => {
 
             const printed = yield* as("attach", debuggee.url.href)
             expect(printed.exitCode).toBe(failed)
-            const persistenceFailure = yield* decodeLine(LeasePersistenceFailed)(printed.stdout)
 
-            expect(persistenceFailure.save).toEqual(LeaseFileFailed.make({ operation: "write" }))
-            expect(persistenceFailure.release).toEqual(LeaseReleaseOutcome.cases.Released.make({}))
+            const persistenceFailure = yield* Function.pipe(
+              printed.stdout,
+              decodeLine(CliErrors.LeasePersistenceFailed),
+            )
+
+            expect(persistenceFailure.save).toEqual(CliErrors.LeaseFileFailed.make({ operation: "write" }))
+            expect(persistenceFailure.release).toEqual(CliErrors.LeaseReleaseOutcome.cases.Released.make({}))
             const released = yield* authority.status
-            expect(DebuggerState.guards.Detached(released.state)).toBe(true)
+            expect(DebuggerDomain.DebuggerState.guards.Detached(released.state)).toBe(true)
             expect(Option.isNone(released.controller)).toBe(true)
 
             yield* fs.chmod(directory, 0o700)
@@ -595,7 +606,7 @@ describe("the debugger lease between agent commands", () => {
                 expect(printed.exitCode).toBe(succeeded)
               }
 
-              const previous = yield* storedLease(record, consumer)
+              const maybePrevious = yield* storedLease(record, consumer)
 
               const running = yield* attach(target, debuggee.url.href).pipe(
                 Effect.provide(cliServices),
@@ -613,9 +624,9 @@ describe("the debugger lease between agent commands", () => {
               expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
               const status = yield* authority.status
               expect(Option.isSome(status.controller)).toBe(retained)
-              expect(DebuggerState.guards.Detached(status.state)).toBe(!retained)
-              const current = yield* storedLease(record, consumer)
-              expect(current).toEqual(previous)
+              expect(DebuggerDomain.DebuggerState.guards.Detached(status.state)).toBe(!retained)
+              const maybeCurrent = yield* storedLease(record, consumer)
+              expect(maybeCurrent).toEqual(maybePrevious)
               const temporaryExists = yield* fs.exists(temporary)
               expect(temporaryExists).toBe(false)
             }),
@@ -658,13 +669,13 @@ describe("the debugger lease between agent commands", () => {
             yield* authority.setAgentControl({ enabled: true, by: tuiConsumer })
 
             const attached = yield* as("claude", "attach", debuggee.url.href)
-            const attachView = yield* decodeLine(AttachView)(attached.stdout)
+            const attachView = yield* Function.pipe(attached.stdout, decodeLine(AttachView))
             const names = yield* fs.glob("**/*.json", { root: leaseRoot })
             expect(names).toHaveLength(1)
-            const name = yield* Effect.fromOption(Array.head(names))
+            const name = yield* Function.pipe(names, Array.head, Effect.fromOption)
             const leaseFile = path.join(leaseRoot, name)
             const kept = yield* fs.readFileString(leaseFile).pipe(Effect.flatMap(decodeLine(LeaseFile)))
-            const mode = (yield* fs.stat(leaseFile)).mode & 0o777
+            const { mode } = yield* fs.stat(leaseFile)
 
             yield* updateWhere(isPaused)
 
@@ -681,16 +692,16 @@ describe("the debugger lease between agent commands", () => {
               consumer: { kind: "agent", name: "claude" },
               leaseToken: attachView.leaseToken,
             })
-            expect(mode).toBe(0o600)
+            expect(mode & 0o777).toBe(0o600)
             expect(stranger.exitCode).toBe(failed)
-            const refusal = yield* decodeLine(LeaseHeld)(stranger.stdout)
+            const refusal = yield* Function.pipe(stranger.stdout, decodeLine(DebuggerDomain.LeaseHeld))
             expect(refusal).toMatchObject({
               holder: { kind: "agent", name: "claude" },
             })
             expect(resumed).toEqual({ exitCode: succeeded, stdout: "", stderr: "" })
             expect(detached).toEqual({ exitCode: succeeded, stdout: "", stderr: "" })
             expect(leftBehind).toBe(false)
-            expect(DebuggerState.guards.Detached(after.state)).toBe(true)
+            expect(DebuggerDomain.DebuggerState.guards.Detached(after.state)).toBe(true)
           }),
         )
       }),
@@ -717,19 +728,19 @@ describe("the debugger lease between agent commands", () => {
               .readFileString(path.join(where.stateHome, "efftui", "sessions", `${where.port}.json`))
               .pipe(Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(SessionRecord))))
 
-            const other = { ...record, id: InstanceId.make("other-live"), port: otherPort }
-            const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(SessionRecord))(other)
+            const other = { ...record, id: Api.InstanceId.make("other-live"), port: otherPort }
+            const encoded = yield* Function.pipe(other, Schema.encodeEffect(Schema.fromJsonString(SessionRecord)))
 
             yield* fs.writeFileString(path.join(where.stateHome, "efftui", "sessions", `${otherPort}.json`), encoded)
             const consumer = { kind: "agent", name: "cli" } as const
 
             for (const kept of [
               record,
-              { ...record, id: InstanceId.make("replaced") },
+              { ...record, id: Api.InstanceId.make("replaced") },
               other,
-              { ...record, id: InstanceId.make("unregistered"), port: otherPort + 1 },
+              { ...record, id: Api.InstanceId.make("unregistered"), port: otherPort + 1 },
             ]) {
-              yield* storeLease(kept, consumer, LeaseToken.make("token"))
+              yield* storeLease(kept, consumer, DebuggerDomain.LeaseToken.make("token"))
             }
 
             const printed = yield* runAgentCli(["debugger", "--port", `${where.port}`], { home: where.home, cwd })

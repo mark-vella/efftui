@@ -15,8 +15,10 @@ export const eventsCommand = Command.make(
       Flag.optional,
     ),
   },
-  ({ topics, ...target }) =>
-    Effect.promise(() => import("./follow.ts")).pipe(Effect.flatMap(({ printEvents }) => printEvents(target, topics))),
+  (flags) =>
+    Effect.promise(() => import("./follow.ts")).pipe(
+      Effect.flatMap((follow) => follow.printEvents(flags, flags.topics)),
+    ),
 ).pipe(
   Command.withDescription("Print the session's events as JSON lines, reconnecting until interrupted"),
   Command.provide(cliServices),

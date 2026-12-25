@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -53,7 +54,7 @@ export const spawnInspectable = Effect.fnUntraced(function* (runtime: InspectorR
     Effect.orDie,
   )
 
-  const url = yield* Schema.decodeEffect(InspectorUrl)(announced).pipe(Effect.orDie)
+  const url = yield* Function.pipe(announced, Schema.decodeEffect(InspectorUrl), Effect.orDie)
 
   return { url, terminate: terminate(child) }
 })

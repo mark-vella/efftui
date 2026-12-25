@@ -2,6 +2,7 @@ import * as Array from "effect/Array"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 import type * as PlatformError from "effect/PlatformError"
@@ -13,12 +14,10 @@ import { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 
 import { Chromium } from "./Chromium.ts"
 import { openStage } from "./Stage.ts"
-import { CommandFailed } from "./error.ts"
-import type { BrowserFailed, SceneTimedOut, ThemeNotShown } from "./error.ts"
+import * as ReadmeErrors from "./error.ts"
 import { concatList, framePage } from "./frame-page.ts"
-import { run } from "./process.ts"
-import { heroTour, themeScene, themeStill } from "./scenes.ts"
-import type { Shot } from "./scenes.ts"
+import { runForStdout } from "./process.ts"
+import * as Scenes from "./scenes.ts"
 import { wordmarkPalettes, wordmarkSvg } from "./wordmark.ts"
 
 const width = 112
@@ -31,7 +30,10 @@ const capabilities = [ChildProcessSpawner.ChildProcessSpawner, FileSystem.FileSy
 
 type Capabilities = Context.Service.Identifier<(typeof capabilities)[number]>
 
-const framePng = (index: number) => `frame-${String.padStart(4, "0")(`${index}`)}.png`
+const framePng = (index: number) => `frame-${Function.pipe(`${index}`, String.padStart(4, "0"))}.png`
+
+const filesFailed = (cause: PlatformError.PlatformError) =>
+  Effect.fail(ReadmeErrors.FilesFailed.make({ detail: cause.message, cause }))
 
 const make = Effect.fnUntraced(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
@@ -57,12 +59,12 @@ const make = Effect.fnUntraced(function* (root: string) {
       },
       { concurrency: 1 },
     )
-  }).pipe(Effect.withSpan("Readme.wordmark"))
+  }).pipe(Effect.catchTags({ PlatformError: filesFailed }), Effect.withSpan("Readme.wordmark"))
 
   const recordHero = (port: number) =>
-    openStage({ root, width, height, port, theme: "catppuccin" }).pipe(Effect.flatMap(heroTour), Effect.scoped)
+    openStage({ root, width, height, port, theme: "catppuccin" }).pipe(Effect.flatMap(Scenes.heroTour), Effect.scoped)
 
-  const shoot = Effect.fn("Readme.shoot")(function* (shots: ReadonlyArray<Shot>, work: string) {
+  const shoot = Effect.fn("Readme.shoot")(function* (shots: ReadonlyArray<Scenes.Shot>, work: string) {
     const page = yield* chromium.open
 
     return yield* Effect.forEach(
@@ -84,11 +86,12 @@ const make = Effect.fnUntraced(function* (root: string) {
     function* (port: number) {
       const work = yield* fs.makeTempDirectoryScoped({ prefix: "efftui-hero-" })
       const shots = yield* recordHero(port)
-      const frames = yield* shoot(shots, work)
 
-      if (!Array.isReadonlyArrayNonEmpty(frames)) {
-        return yield* CommandFailed.make({ command: "readme hero", detail: "the tour captured no frames" })
-      }
+      const frames = yield* shoot(shots, work).pipe(
+        Effect.filterOrFail(Array.isArrayNonEmpty, () =>
+          ReadmeErrors.CommandFailed.make({ command: "readme hero", detail: "the tour captured no frames" }),
+        ),
+      )
 
       const list = path.join(work, "frames.txt")
       const video = path.join(work, "hero.mp4")
@@ -97,7 +100,7 @@ const make = Effect.fnUntraced(function* (root: string) {
       yield* fs.writeFileString(list, concatList(frames))
       yield* fs.makeDirectory(assets, { recursive: true })
 
-      yield* run(
+      yield* runForStdout(
         ChildProcess.make(
           "ffmpeg",
           [
@@ -125,7 +128,7 @@ const make = Effect.fnUntraced(function* (root: string) {
         "ffmpeg video",
       )
 
-      yield* run(
+      yield* runForStdout(
         ChildProcess.make(
           "ffmpeg",
           [
@@ -146,6 +149,7 @@ const make = Effect.fnUntraced(function* (root: string) {
       return gif
     },
     Effect.scoped,
+    Effect.catchTags({ PlatformError: filesFailed }),
     Effect.provideContext(services),
   )
 
@@ -156,20 +160,20 @@ const make = Effect.fnUntraced(function* (root: string) {
       const stage = yield* openStage({ root, width, height, port, theme: "catppuccin" })
 
       yield* fs.makeDirectory(directory, { recursive: true })
-      const scene = yield* themeScene(stage)
+      const scene = yield* Scenes.themeScene(stage)
       const page = yield* chromium.open
 
       return yield* Effect.forEach(
         BuiltInThemeId.literals,
         (theme) =>
           Effect.gen(function* () {
-            const frame = yield* themeStill(stage, scene, theme)
+            const frame = yield* Scenes.themeStill(stage, scene, theme)
             const bytes = yield* page.screenshot(framePage(frame))
             const shot = path.join(work, `${theme}.png`)
             const still = path.join(directory, `${theme}.png`)
 
             yield* fs.writeFile(shot, bytes)
-            yield* run(
+            yield* runForStdout(
               ChildProcess.make("magick", [shot, "-dither", "None", "-colors", "256", `PNG8:${still}`], {
                 forceKillAfter: "5 seconds",
               }),
@@ -182,24 +186,29 @@ const make = Effect.fnUntraced(function* (root: string) {
       )
     },
     Effect.scoped,
+    Effect.catchTags({ PlatformError: filesFailed }),
     Effect.provideContext(services),
   )
 
   return Readme.of({ wordmark, hero, themes })
 })
 
-type Failure = BrowserFailed | CommandFailed | SceneTimedOut | PlatformError.PlatformError
+type Failure =
+  | ReadmeErrors.BrowserFailed
+  | ReadmeErrors.CommandFailed
+  | ReadmeErrors.SceneTimedOut
+  | ReadmeErrors.FilesFailed
 
 /** Draws the README's images into `docs/assets` from the real app. */
 export class Readme extends Context.Service<
   Readme,
   {
     /** Writes the wordmark for dark and for light page backgrounds, returning the files. */
-    readonly wordmark: Effect.Effect<ReadonlyArray<string>, PlatformError.PlatformError>
+    readonly wordmark: Effect.Effect<ReadonlyArray<string>, ReadmeErrors.FilesFailed>
     /** Records the hero tour, with the app's DevTools server on `port`, into a GIF, returning the file. */
     readonly hero: (port: number) => Effect.Effect<string, Failure>
     /** Draws one still of the same Tracer scene in every built-in theme, returning the files. */
-    readonly themes: (port: number) => Effect.Effect<ReadonlyArray<string>, Failure | ThemeNotShown>
+    readonly themes: (port: number) => Effect.Effect<ReadonlyArray<string>, Failure | ReadmeErrors.ThemeNotShown>
   }
 >()("@markvella/efftui/readme/Readme") {}
 

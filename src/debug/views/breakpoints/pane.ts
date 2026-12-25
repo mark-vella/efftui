@@ -1,19 +1,6 @@
 import * as Option from "effect/Option"
 
-import {
-  copied,
-  currentFiberText,
-  factsFor,
-  fittedSegments,
-  fiberFact,
-  hint,
-  nestedDetails,
-  paneDetails,
-  prose,
-  shortLocation,
-  valueLines,
-} from "@efftui/debug/details.ts"
-import type { PaneText, RowDetails, SelectedPath } from "@efftui/debug/details.ts"
+import * as DebugDetails from "@efftui/debug/details.ts"
 import { panelPane } from "@efftui/debug/panel.ts"
 import type { DetailsOf } from "@efftui/debug/panel.ts"
 import { PauseNotice } from "@efftui/debug/pause.ts"
@@ -26,26 +13,26 @@ import { firstLine } from "@efftui/ui/display-text.ts"
 import type { BreakpointsContext } from "./machine.ts"
 
 export const defectLocation = (context: BreakpointsContext) =>
-  Option.flatMap(context.reveal, ({ location }) => location)
+  Option.flatMap(context.reveal, (defect) => defect.location)
 
-export const breakpointsText: PaneText = {
+export const breakpointsText: DebugDetails.PaneText = {
   title: "Selected value",
   things: "values",
   running: "Pause on a defect to inspect the value it carried.",
   empty: () => ({ title: "Nothing to reveal", reason: "the program's pause on defects setting is not read yet" }),
 }
 
-const settingText = (setting: Option.Option<boolean>) =>
-  Option.match(setting, { onNone: () => "unknown", onSome: (enabled) => (enabled ? "on" : "off") })
+const settingText = (maybeSetting: Option.Option<boolean>) =>
+  Option.match(maybeSetting, { onNone: () => "unknown", onSome: (enabled) => (enabled ? "on" : "off") })
 
 const thisPause = PauseNotice.match({
   Detached: () => "no session",
   Attaching: () => "no session",
   Running: () => "running",
   Reading: () => "reading…",
-  Defect: ({ location }) => `a defect at ${shortLocation(location)}`,
-  Stopped: ({ reason }) => `no defect · paused (${reason})`,
-  Unchecked: ({ reason }) => `unknown, the defect check failed · paused (${reason})`,
+  Defect: (defect) => `a defect at ${DebugDetails.shortLocation(defect.location)}`,
+  Stopped: (stopped) => `no defect · paused (${stopped.reason})`,
+  Unchecked: (unchecked) => `unknown, the defect check failed · paused (${unchecked.reason})`,
   Detaching: () => "no session",
   Failed: () => "no session",
 })
@@ -55,91 +42,100 @@ const pauseLocation = PauseNotice.match({
   Attaching: () => Option.none<SourceLocation>(),
   Running: () => Option.none<SourceLocation>(),
   Reading: () => Option.none<SourceLocation>(),
-  Defect: ({ location }) => location,
-  Stopped: ({ location }) => location,
-  Unchecked: ({ location }) => location,
+  Defect: (defect) => defect.location,
+  Stopped: (stopped) => stopped.location,
+  Unchecked: (unchecked) => unchecked.location,
   Detaching: () => Option.none<SourceLocation>(),
   Failed: () => Option.none<SourceLocation>(),
 })
 
-const settingDetails = (context: BreakpointsContext, columns: number): RowDetails => {
+const settingDetails = (context: BreakpointsContext, columns: number): DebugDetails.RowDetails => {
   const setting = settingText(context.pauseOnDefects)
   const pause = thisPause(context.facts.notice)
-  const facts = factsFor(["Setting", "Pause", "Location"], columns)
+  const facts = DebugDetails.factsFor(["Setting", "Pause", "Location"], columns)
 
   return {
     full: [
       Details.title("Pause on defects"),
-      ...prose(
+      ...DebugDetails.prose(
         "Pauses the program where an Effect fiber dies with a defect, once per defect. The setting is the program's own: every session shares it, and detaching turns it off.",
         columns,
       ),
       Details.blank,
       Details.fact("Setting", setting),
       ...facts.whole("Pause", pause),
-      ...Option.match(pauseLocation(context.facts.notice), {
-        onNone: () => [],
-        onSome: (where) => [facts.location("Location", where)],
-      }),
+      ...pauseLocation(context.facts.notice).pipe(
+        Option.map((where) => facts.location("Location", where)),
+        Option.toArray,
+      ),
       ...Details.group("Actions", [
-        hint({ text: "Toggle", command: CommandMap.tree_toggle }),
-        hint({ text: "Toggle anywhere", command: CommandMap.debug_pause_on_defects }),
+        DebugDetails.hint({ text: "Toggle", command: CommandMap.tree_toggle }),
+        DebugDetails.hint({ text: "Toggle anywhere", command: CommandMap.debug_pause_on_defects }),
       ]),
     ],
     summary: [
       { line: Details.title(`Pause on defects · ${setting}`), rank: 0 },
-      { line: Details.text(fittedSegments([`this pause: ${pause}`], columns)), rank: 1 },
-      { line: hint({ text: "Toggle anywhere", command: CommandMap.debug_pause_on_defects }), rank: 2 },
+      { line: Details.text(DebugDetails.fittedSegments([`this pause: ${pause}`], columns)), rank: 1 },
+      { line: DebugDetails.hint({ text: "Toggle anywhere", command: CommandMap.debug_pause_on_defects }), rank: 2 },
     ],
   }
 }
 
 const revealedLabels = ["Location", "Fiber", "Pause on"]
 
-const revealedDetails = (context: BreakpointsContext, path: SelectedPath, columns: number): RowDetails => {
+const revealedDetails = (
+  context: BreakpointsContext,
+  path: DebugDetails.SelectedPath,
+  columns: number,
+): DebugDetails.RowDetails => {
   const { node: value } = path.selected
-  const location = defectLocation(context)
+  const maybeLocation = defectLocation(context)
   const setting = settingText(context.pauseOnDefects)
-  const facts = factsFor(revealedLabels, columns)
+  const facts = DebugDetails.factsFor(revealedLabels, columns)
 
   return {
     full: [
-      Details.title(value.label, "text", copied({ name: "the name", text: value.label })),
-      ...prose("The value the defect carried, revealed where it was raised.", columns),
+      Details.title(value.label, "text", DebugDetails.copied({ name: "the name", text: value.label })),
+      ...DebugDetails.prose("The value the defect carried, revealed where it was raised.", columns),
       Details.blank,
-      Option.match(location, {
+      Option.match(maybeLocation, {
         onNone: () => Details.fact("Location", "unknown", Option.none(), "muted"),
         onSome: (raised) => facts.location("Location", raised),
       }),
-      fiberFact(context.facts.current),
+      DebugDetails.fiberFact(context.facts.current),
       Details.fact("Pause on", `defects ${setting}`),
-      ...Details.group("Value", valueLines({ name: value.label, text: value.detail, columns })),
+      ...Details.group("Value", DebugDetails.valueLines({ name: value.label, text: value.detail, columns })),
       ...Details.group("Actions", [
         ...(NodeChildren.guards.Leaf(value.children)
           ? []
-          : [hint({ text: "Expand", command: CommandMap.tree_toggle })]),
-        ...(Option.isSome(location) ? [hint({ text: "Open source", command: CommandMap.location_reveal })] : []),
-        hint({ text: "Copy value", command: CommandMap.value_copy }),
+          : [DebugDetails.hint({ text: "Expand", command: CommandMap.tree_toggle })]),
+        ...(Option.isSome(maybeLocation)
+          ? [DebugDetails.hint({ text: "Open source", command: CommandMap.location_reveal })]
+          : []),
+        DebugDetails.hint({ text: "Copy value", command: CommandMap.value_copy }),
       ]),
     ],
     summary: [
-      { line: Details.title(fittedSegments([value.label, firstLine(value.detail)], columns)), rank: 0 },
+      { line: Details.title(DebugDetails.fittedSegments([value.label, firstLine(value.detail)], columns)), rank: 0 },
       {
         line: Details.text(
-          fittedSegments([`raised at ${shortLocation(location)}`, `pause on defects ${setting}`], columns),
+          DebugDetails.fittedSegments(
+            [`raised at ${DebugDetails.shortLocation(maybeLocation)}`, `pause on defects ${setting}`],
+            columns,
+          ),
         ),
         rank: 1,
       },
-      { line: Details.text(currentFiberText(context.facts.current), "muted"), rank: 2 },
+      { line: Details.text(DebugDetails.currentFiberText(context.facts.current), "muted"), rank: 2 },
     ],
   }
 }
 
 const valueDetails =
   (context: BreakpointsContext) =>
-  (path: SelectedPath, columns: number): RowDetails => {
+  (path: DebugDetails.SelectedPath, columns: number): DebugDetails.RowDetails => {
     if (path.rows.length > 1) {
-      return nestedDetails(path, "A property", columns)
+      return DebugDetails.nestedDetails(path, "A property", columns)
     }
 
     return NodeSubject.guards.PauseOnDefects(path.root.node.subject)
@@ -148,6 +144,6 @@ const valueDetails =
   }
 
 export const breakpointsDetails: DetailsOf<BreakpointsContext> = (at) =>
-  paneDetails({ text: breakpointsText, ...at, rowDetails: valueDetails(at.context) })
+  DebugDetails.paneDetails({ text: breakpointsText, ...at, rowDetails: valueDetails(at.context) })
 
 export const breakpointsPane = panelPane(breakpointsDetails)

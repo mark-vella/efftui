@@ -3,6 +3,7 @@ import * as Context from "effect/Context"
 import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Match from "effect/Match"
 import * as MutableHashMap from "effect/MutableHashMap"
@@ -34,7 +35,7 @@ export class InspectorDisconnected extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("InspectorDisconnected", {
   method: Schema.String,
-  cause: Schema.Option(Socket.SocketError),
+  cause: Socket.SocketError.pipe(Schema.Option),
 }) {
   override get message() {
     return `the debuggee disconnected during ${this.method}`
@@ -46,8 +47,8 @@ export class InspectorCommandFailed extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("InspectorCommandFailed", {
   method: Schema.String,
-  code: Schema.Option(Schema.Int),
-  detail: Schema.Option(Schema.String),
+  code: Schema.Int.pipe(Schema.Option),
+  detail: Schema.String.pipe(Schema.Option),
 }) {
   override get message() {
     const code = Option.match(this.code, { onNone: () => "", onSome: (value) => ` (code ${value})` })
@@ -109,15 +110,17 @@ export class InspectorError extends Schema.TaggedError<InspectorError, { readonl
 
   override get cause() {
     return Match.valueTags(this.reason, {
-      InspectorConnectFailed: ({ cause }) => cause,
-      InspectorDisconnected: ({ cause }) => Option.getOrUndefined(cause),
+      InspectorConnectFailed: (failed) => failed.cause,
+      InspectorDisconnected: (failed) => Option.getOrUndefined(failed.cause),
       InspectorCommandFailed: () => undefined,
       InspectorTimedOut: () => undefined,
       InspectorUnresponsive: () => undefined,
-      InspectorResponseInvalid: ({ cause }) => cause,
+      InspectorResponseInvalid: (failed) => failed.cause,
     })
   }
 }
+
+export type InspectorUrl = typeof InspectorUrl.Type
 
 export const InspectorUrl = Schema.URLFromString.pipe(
   Schema.check(
@@ -128,19 +131,17 @@ export const InspectorUrl = Schema.URLFromString.pipe(
   Schema.brand("InspectorUrl"),
 )
 
-export type InspectorUrl = typeof InspectorUrl.Type
+export type Dialect = typeof Dialect.Type
 
 export const Dialect = Schema.Literals(["Cdp", "WebKit"])
 
-export type Dialect = typeof Dialect.Type
+export type ScriptPosition = typeof ScriptPosition.Type
 
 const ScriptPosition = Schema.Struct({
   scriptId: Schema.String,
   lineNumber: Schema.Int,
-  columnNumber: Schema.optionalKey(Schema.Int),
+  columnNumber: Schema.Int.pipe(Schema.optionalKey),
 })
-
-export type ScriptPosition = typeof ScriptPosition.Type
 
 const CallFrame = Schema.Struct({ functionName: Schema.String, location: ScriptPosition })
 
@@ -158,11 +159,11 @@ const ScriptParsed = Schema.Struct({
   params: Schema.Struct({ scriptId: Schema.String, url: Schema.String }),
 })
 
+export type InspectorEvent = typeof InspectorEvent.Type
+
 export const InspectorEvent = Schema.Union([DebuggerPaused, DebuggerResumed, ScriptParsed]).pipe(
   Schema.toTaggedUnion("method"),
 )
-
-export type InspectorEvent = typeof InspectorEvent.Type
 
 const handledEvents: ReadonlyArray<string> = InspectorEvent.discriminants
 
@@ -178,18 +179,18 @@ const UnhandledEvent = Schema.Struct({
 
 const CommandSucceeded = Schema.Struct({
   id: Schema.Int,
-  result: Schema.optionalKey(Schema.Json),
-  error: Schema.optionalKey(Schema.Never),
+  result: Schema.Json.pipe(Schema.optionalKey),
+  error: Schema.Never.pipe(Schema.optionalKey),
 })
 
 const CommandRejected = Schema.Struct({
   id: Schema.Int,
-  error: Schema.Struct({ code: Schema.optionalKey(Schema.Int), message: Schema.optionalKey(Schema.String) }),
+  error: Schema.Struct({ code: Schema.Int.pipe(Schema.optionalKey), message: Schema.String.pipe(Schema.optionalKey) }),
 })
 
-const Reply = Schema.Union([CommandRejected, CommandSucceeded])
-
 type Reply = typeof Reply.Type
+
+const Reply = Schema.Union([CommandRejected, CommandSucceeded])
 
 const Incoming = Schema.fromJsonString(Schema.Union([Reply, InspectorEvent, UnhandledEvent]))
 
@@ -208,9 +209,9 @@ export type InspectorConnection = {
 }
 
 export type ConnectOptions = {
-  readonly requestTimeout?: Duration.Duration
+  readonly requestTimeout?: Duration.Duration | undefined
   /** How long the first request may wait; a Bun debuggee held paused by another debugger never answers it. */
-  readonly handshakeTimeout?: Duration.Duration
+  readonly handshakeTimeout?: Duration.Duration | undefined
 }
 
 const defaultRequestTimeout = Duration.seconds(10)
@@ -219,8 +220,8 @@ const defaultHandshakeTimeout = Duration.seconds(3)
 
 const requestIdSpan = 2 ** 30
 
-const disconnected = (method: string, cause: Option.Option<Socket.SocketError>) =>
-  InspectorError.make({ reason: InspectorDisconnected.make({ method, cause }) })
+const disconnected = (method: string, maybeCause: Option.Option<Socket.SocketError>) =>
+  InspectorError.make({ reason: InspectorDisconnected.make({ method, cause: maybeCause }) })
 
 export class InspectorClient extends Context.Service<
   InspectorClient,
@@ -269,7 +270,9 @@ export const inspectorClientLayer = Layer.effect(
         )
 
       const dispatch = (frame: string) =>
-        Schema.decodeEffect(Incoming)(frame).pipe(
+        Function.pipe(
+          frame,
+          Schema.decodeEffect(Incoming),
           Effect.flatMap((message) => {
             if ("id" in message) {
               return settle(message)
@@ -277,33 +280,35 @@ export const inspectorClientLayer = Layer.effect(
 
             return isInspectorEvent(message) ? PubSub.publish(events, message) : Effect.void
           }),
-          Effect.catchTag("SchemaError", (error) =>
-            Effect.logWarning("InspectorClient dropped an unreadable frame", error),
-          ),
+          Effect.catchTags({
+            SchemaError: (error) => Effect.logWarning("InspectorClient dropped an unreadable frame", error),
+          }),
         )
 
       yield* pull.pipe(
         Effect.flatMap(Effect.forEach(dispatch, { discard: true })),
         Effect.forever,
-        Effect.catchTag("SocketError", (error) =>
-          Effect.logDebug("InspectorClient socket closed", error).pipe(
-            Effect.andThen(Deferred.succeed(closed, Option.some(error))),
-          ),
-        ),
+        Effect.catchTags({
+          SocketError: (error) =>
+            Effect.logDebug("InspectorClient socket closed", error).pipe(
+              Effect.andThen(Deferred.succeed(closed, Option.some(error))),
+            ),
+        }),
         Effect.ensuring(Deferred.succeed(closed, Option.none()).pipe(Effect.andThen(PubSub.shutdown(events)))),
         Effect.forkScoped,
       )
 
-      const request = Effect.fn("InspectorClient.request")(function* <A>(
-        method: string,
-        params: Schema.JsonObject,
-        result: Schema.Decoder<A>,
-        timeout: Duration.Duration,
-      ) {
+      const request = Effect.fn("InspectorClient.request")(function* <A>(command: {
+        readonly method: string
+        readonly params: Schema.JsonObject
+        readonly result: Schema.Decoder<A>
+        readonly timeout: Duration.Duration
+      }) {
+        const { method, params, result, timeout } = command
         const id = yield* Ref.updateAndGet(lastId, (n) => n + 1)
         yield* Effect.annotateCurrentSpan({ "inspector.method": method, "inspector.id": id })
 
-        const frame = yield* Schema.encodeEffect(Outgoing)({ id, method, params }).pipe(Effect.orDie)
+        const frame = yield* Function.pipe({ id, method, params }, Schema.encodeEffect(Outgoing), Effect.orDie)
 
         const awaitReply = (deferred: Deferred.Deferred<Reply>) =>
           Deferred.await(deferred).pipe(
@@ -322,7 +327,9 @@ export const inspectorClientLayer = Layer.effect(
               Effect.mapError((error) => disconnected(method, Option.some(error))),
               Effect.andThen(awaitReply(deferred)),
               Effect.raceFirst(
-                Deferred.await(closed).pipe(Effect.flatMap((cause) => Effect.fail(disconnected(method, cause)))),
+                Deferred.await(closed).pipe(
+                  Effect.flatMap((maybeCause) => Effect.fail(disconnected(method, maybeCause))),
+                ),
               ),
             ),
           () => Effect.sync(() => MutableHashMap.remove(pending, id)),
@@ -338,22 +345,24 @@ export const inspectorClientLayer = Layer.effect(
           })
         }
 
-        return yield* Schema.decodeEffect(result)(reply.result ?? {}).pipe(
+        return yield* Function.pipe(
+          reply.result ?? {},
+          Schema.decodeEffect(result),
           Effect.mapError((cause) => InspectorError.make({ reason: InspectorResponseInvalid.make({ method, cause }) })),
         )
       })
 
       const send = <A>(method: string, params: Schema.JsonObject, result: Schema.Decoder<A>) =>
-        request(method, params, result, requestTimeout)
+        request({ method, params, result, timeout: requestTimeout })
 
       const subscribe = PubSub.subscribe(events).pipe(Effect.map(Stream.fromSubscription))
 
-      const runtime = yield* request(
-        "Runtime.evaluate",
-        { expression: "globalThis.Bun !== undefined", returnByValue: true },
-        RuntimeIsBun,
-        handshakeTimeout,
-      ).pipe(
+      const runtime = yield* request({
+        method: "Runtime.evaluate",
+        params: { expression: "globalThis.Bun !== undefined", returnByValue: true },
+        result: RuntimeIsBun,
+        timeout: handshakeTimeout,
+      }).pipe(
         Effect.catchReason("InspectorError", "InspectorTimedOut", () =>
           Effect.fail(
             InspectorError.make({

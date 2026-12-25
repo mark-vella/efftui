@@ -57,13 +57,11 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
                   headers: request.headers,
                 })
 
-                const forwarded =
-                  request.method === "PUT"
-                    ? yield* request.text.pipe(
-                        Effect.map((text) => HttpClientRequest.bodyText(incoming, text, "application/json")),
-                      )
-                    : incoming
+                const withBody = request.text.pipe(
+                  Effect.map((text) => HttpClientRequest.bodyText(incoming, text, "application/json")),
+                )
 
+                const forwarded = yield* request.method === "PUT" ? withBody : Effect.succeed(incoming)
                 const response = yield* http.execute(forwarded)
                 const original = yield* response.text
 
@@ -78,10 +76,11 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
                   Schema.decodeEffect(PollingWritten.pipe(Schema.toCodecJson, Schema.fromJsonString)),
                 )
 
-                const encoded = yield* Schema.encodeEffect(PollingWritten)(written)
+                const encoded = yield* Function.pipe(written, Schema.encodeEffect(PollingWritten))
 
-                const body = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
+                const body = yield* Function.pipe(
                   Struct.omit(encoded, ["projection", "instanceId"]),
+                  Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown)),
                 )
 
                 return HttpServerResponse.text(bodyKind === "missingFields" ? body : "{", {
@@ -104,7 +103,10 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
               .readFileString(path.join(serverHome, "efftui", "sessions", `${port}.json`))
               .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(SessionRecord))))
 
-            const record = yield* Schema.encodeEffect(Schema.fromJsonString(SessionRecord))({ ...original, apiUrl })
+            const record = yield* Function.pipe(
+              { ...original, apiUrl },
+              Schema.encodeEffect(Schema.fromJsonString(SessionRecord)),
+            )
 
             yield* fs.makeDirectory(directory, { recursive: true })
             yield* fs.writeFileString(path.join(directory, `${port}.json`), record)

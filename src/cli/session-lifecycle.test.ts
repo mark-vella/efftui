@@ -2,6 +2,7 @@ import { expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as String from "effect/String"
@@ -15,14 +16,7 @@ import { runAgentCli } from "@efftui/testing/agent-cli.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { ensureHome } from "@efftui/testing/ensure-session.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
-import {
-  clientOf,
-  eventually,
-  filesIn,
-  recordFile,
-  startStockClient,
-  stateFile,
-} from "@efftui/testing/serve-process.ts"
+import * as ServeProcess from "@efftui/testing/serve-process.ts"
 
 import { SessionNotAdopted } from "./errors.ts"
 
@@ -42,11 +36,11 @@ it.live(
 
       expect(status.exitCode).toBe(ChildProcessSpawner.ExitCode(1))
       expect(status.stdout).toBe(`{"_tag":"NoSession","port":${port},"record":"Missing"}\n`)
-      const unregistered = yield* within(readSessionRecord(port))
-      expect(unregistered).toEqual(Option.none())
+      const maybeUnregistered = yield* within(readSessionRecord(port))
+      expect(maybeUnregistered).toEqual(Option.none())
 
       const bare = yield* runAgentCli(["session", "--port", `${port}`], { home, cwd })
-      const view = yield* decode(SessionView)(bare.stdout)
+      const view = yield* Function.pipe(bare.stdout, decode(SessionView))
       const record = yield* within(readSessionRecord(port)).pipe(Effect.flatMap(Effect.fromOption))
 
       expect(bare.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
@@ -74,14 +68,14 @@ for (const command of ["stop", "restart"] as const) {
         yield* Effect.sync(() => process.kill(session.record.pid, "SIGSTOP"))
 
         const result = yield* runAgentCli(["session", command, "--port", `${port}`], { home, cwd: home })
-        const failure = yield* decode(SessionNotAdopted)(result.stdout)
+        const failure = yield* Function.pipe(result.stdout, decode(SessionNotAdopted))
 
         expect(result.exitCode).toBe(ChildProcessSpawner.ExitCode(1))
         expect(failure.sessionCwd).toBe(session.record.cwd)
         const alive = yield* isAlive(session.record.pid)
         expect(alive).toBe(true)
-        const registered = yield* within(readSessionRecord(port))
-        expect(registered).toEqual(Option.some(session.record))
+        const maybeRegistered = yield* within(readSessionRecord(port))
+        expect(maybeRegistered).toEqual(Option.some(session.record))
       }),
     60_000,
   )
@@ -110,14 +104,14 @@ for (const command of ["stop", "restart"] as const) {
           expect(alive).toBe(false)
 
           if (command === "restart") {
-            const replacement = yield* decode(SessionInfo)(result.stdout)
+            const replacement = yield* Function.pipe(result.stdout, decode(SessionInfo))
 
             expect(replacement.id).not.toBe(session.record.id)
             expect(replacement.port).toBe(port)
           } else {
             expect(result.stdout).toContain('"forced":true')
-            const registered = yield* within(readSessionRecord(port))
-            expect(registered).toEqual(Option.none())
+            const maybeRegistered = yield* within(readSessionRecord(port))
+            expect(maybeRegistered).toEqual(Option.none())
           }
         }),
       60_000,
@@ -132,15 +126,15 @@ for (const command of ["stop", "restart"] as const) {
         const port = yield* freePort
         const { home, within } = yield* ensureHome(port)
         const session = yield* within(ensureSession(port))
-        const client = yield* clientOf(session.record)
+        const client = yield* ServeProcess.clientOf(session.record)
 
-        yield* startStockClient(port)
-        yield* eventually(
+        yield* ServeProcess.startStockClient(port)
+        yield* ServeProcess.eventually(
           client.spans
             .list({ query: {} })
-            .pipe(Effect.map(({ roots }) => Array.findFirst(roots, (root) => root.name === "fixture.request"))),
+            .pipe(Effect.map((spans) => Array.findFirst(spans.roots, (root) => root.name === "fixture.request"))),
         )
-        yield* fs.writeFileString(stateFile(home, "exports"), "blocks the export directory")
+        yield* fs.writeFileString(ServeProcess.stateFile(home, "exports"), "blocks the export directory")
 
         const result = yield* runAgentCli(["session", command, "--port", `${port}`], {
           home,
@@ -151,13 +145,13 @@ for (const command of ["stop", "restart"] as const) {
         expect(result.stdout).toStartWith('{"_tag":"SessionStopFailed"')
         expect(result.stdout).toContain('"kind":"WriteFailed"')
         expect(result.stderr).toContain("could not export its spans on stop")
-        expect(Array.filter(String.split(result.stdout, "\n"), String.isNonEmpty)).toHaveLength(1)
+        expect(Function.pipe(result.stdout, String.split("\n"), Array.filter(String.isNonEmpty))).toHaveLength(1)
         const alive = yield* isAlive(session.record.pid)
         expect(alive).toBe(false)
-        const recordExists = yield* fs.exists(recordFile(home, port))
+        const recordExists = yield* fs.exists(ServeProcess.recordFile(home, port))
         expect(recordExists).toBe(false)
-        const registered = yield* within(readSessionRecord(port))
-        expect(registered).toEqual(Option.none())
+        const maybeRegistered = yield* within(readSessionRecord(port))
+        expect(maybeRegistered).toEqual(Option.none())
       }),
     60_000,
   )
@@ -171,13 +165,13 @@ it.live(
       const port = yield* freePort
       const { home, within } = yield* ensureHome(port)
       const session = yield* within(ensureSession(port))
-      const client = yield* clientOf(session.record)
+      const client = yield* ServeProcess.clientOf(session.record)
 
-      yield* startStockClient(port)
-      yield* eventually(
+      yield* ServeProcess.startStockClient(port)
+      yield* ServeProcess.eventually(
         client.spans
           .list({ query: {} })
-          .pipe(Effect.map(({ roots }) => Array.findFirst(roots, (root) => root.name === "fixture.request"))),
+          .pipe(Effect.map((spans) => Array.findFirst(spans.roots, (root) => root.name === "fixture.request"))),
       )
 
       const result = yield* runAgentCli(["session", "stop", "--port", `${port}`], {
@@ -185,14 +179,14 @@ it.live(
         cwd: session.record.cwd,
       })
 
-      const exports = yield* filesIn(stateFile(home, "exports"))
+      const exports = yield* ServeProcess.filesIn(ServeProcess.stateFile(home, "exports"))
 
       expect(result.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
       expect(result.stdout).toContain('"forced":false')
       expect(exports).toHaveLength(1)
       const exported = yield* fs.readFileString(exports[0]!)
       expect(exported).toContain("fixture.request")
-      const sessionFiles = yield* fs.readDirectory(stateFile(home, "sessions"))
+      const sessionFiles = yield* fs.readDirectory(ServeProcess.stateFile(home, "sessions"))
       expect(Array.filter(sessionFiles, String.endsWith(".stop.json"))).toEqual([])
     }),
   60_000,
@@ -206,13 +200,13 @@ it.live(
       const port = yield* freePort
       const { home } = yield* ensureHome(port)
 
-      yield* fs.makeDirectory(stateFile(home, "log", "serve.log"), { recursive: true })
+      yield* fs.makeDirectory(ServeProcess.stateFile(home, "log", "serve.log"), { recursive: true })
 
       const result = yield* runAgentCli(["info", "--port", `${port}`], { home, cwd: home })
 
       expect(result.exitCode).toBe(ChildProcessSpawner.ExitCode(1))
       expect(result.stdout).toStartWith('{"_tag":"StateUnavailable"')
-      expect(Array.filter(String.split(result.stdout, "\n"), String.isNonEmpty)).toHaveLength(1)
+      expect(Function.pipe(result.stdout, String.split("\n"), Array.filter(String.isNonEmpty))).toHaveLength(1)
       expect(result.stderr).toContain("open")
       expect(result.stderr).toContain("serve.log")
     }),

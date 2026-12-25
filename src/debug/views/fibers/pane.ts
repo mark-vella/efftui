@@ -1,23 +1,11 @@
 import * as Array from "effect/Array"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 
-import {
-  copied,
-  countedNames,
-  factsFor,
-  fittedSegments,
-  hint,
-  isDefect,
-  nestedDetails,
-  paneDetails,
-  prose,
-  shortLocation,
-} from "@efftui/debug/details.ts"
-import type { PaneText, RowDetails, SelectedPath } from "@efftui/debug/details.ts"
-import { panelPane } from "@efftui/debug/panel.ts"
-import type { DetailsOf, PanelContext } from "@efftui/debug/panel.ts"
+import * as DebugDetails from "@efftui/debug/details.ts"
+import * as Panel from "@efftui/debug/panel.ts"
 import { NodeSubject } from "@efftui/debug/tree.ts"
 import type { TreeNode } from "@efftui/debug/tree.ts"
 import type { FiberRecord } from "@efftui/debugger/EffectDebugger.ts"
@@ -29,7 +17,7 @@ export const firstSeen = (fiber: FiberRecord) =>
 
 export const fiberOf = (target: TreeNode) =>
   NodeSubject.match(target.subject, {
-    Fiber: ({ fiber }) => Option.some(fiber),
+    Fiber: (fiber) => Option.some(fiber.fiber),
     Value: () => Option.none(),
     Span: () => Option.none(),
     ExternalSpan: () => Option.none(),
@@ -37,7 +25,7 @@ export const fiberOf = (target: TreeNode) =>
     PauseOnDefects: () => Option.none(),
   })
 
-export const fibersText: PaneText = {
+export const fibersText: DebugDetails.PaneText = {
   title: "Selected fiber",
   things: "fibers",
   running: "Pause to inspect the fibers the debugger tracks.",
@@ -48,12 +36,14 @@ const fiberLabels = ["Span", "Location", "Children", "Seen for", "Seen at"]
 
 const childCount = (count: number) => `${count} ${count === 1 ? "child" : "children"}`
 
-const fiberIntro = (context: PanelContext, fiber: FiberRecord) => {
+const fiberIntro = (context: Panel.PanelContext, fiber: FiberRecord) => {
   if (!fiber.current) {
     return "A fiber the debugger tracks."
   }
 
-  return isDefect(context.facts.notice) ? "The fiber that raised the defect." : "The fiber running at the pause."
+  return DebugDetails.isDefect(context.facts.notice)
+    ? "The fiber that raised the defect."
+    : "The fiber running at the pause."
 }
 
 const interruptionProse = (fiber: FiberRecord) => {
@@ -74,23 +64,33 @@ const interruptionText = (fiber: FiberRecord) => {
   return fiber.interruptible ? "interruptible" : "uninterruptible"
 }
 
-const childNames = (context: PanelContext, fiber: FiberRecord) => {
-  const tracked = Array.map(Array.getSomes(Array.map(context.tree.roots, fiberOf)), ({ id }) => id)
+const childNames = (context: Panel.PanelContext, fiber: FiberRecord) => {
+  const tracked = Function.pipe(
+    context.tree.roots,
+    Array.map(fiberOf),
+    Array.getSomes,
+    Array.map((member) => member.id),
+  )
 
   return Array.map(fiber.children, (id) => (Array.contains(tracked, id) ? `Fiber#${id}` : `Fiber#${id} (not tracked)`))
 }
 
-const recordDetails = (context: PanelContext, path: SelectedPath, fiber: FiberRecord, columns: number): RowDetails => {
+const recordDetails = (
+  context: Panel.PanelContext,
+  path: DebugDetails.SelectedPath,
+  fiber: FiberRecord,
+  columns: number,
+): DebugDetails.RowDetails => {
   const label = path.selected.node.label
   const children = childNames(context, fiber)
   const span = Option.getOrElse(fiber.span, () => "none")
   const seenFor = Duration.format(fiber.seenFor)
-  const facts = factsFor(fiberLabels, columns)
+  const facts = DebugDetails.factsFor(fiberLabels, columns)
 
   return {
     full: [
-      Details.title(label, "text", copied({ name: "the fiber", text: `Fiber#${fiber.id}` })),
-      ...prose(fiberIntro(context, fiber), columns),
+      Details.title(label, "text", DebugDetails.copied({ name: "the fiber", text: `Fiber#${fiber.id}` })),
+      ...DebugDetails.prose(fiberIntro(context, fiber), columns),
       Details.blank,
       ...facts.whole(
         "Span",
@@ -103,24 +103,37 @@ const recordDetails = (context: PanelContext, path: SelectedPath, fiber: FiberRe
       }),
       ...facts.whole(
         "Children",
-        countedNames(children),
-        copied({ name: "the children", text: Array.join(children, ", ") }),
+        DebugDetails.countedNames(children),
+        DebugDetails.copied({ name: "the children", text: Array.join(children, ", ") }),
       ),
       Details.fact("Seen for", seenFor),
       ...facts.whole("Seen at", firstSeen(fiber)),
-      ...prose(interruptionProse(fiber), columns),
-      ...prose("Seen for is wall-clock time since the debugger first saw the fiber run, pauses included.", columns),
+      ...DebugDetails.prose(interruptionProse(fiber), columns),
+      ...DebugDetails.prose(
+        "Seen for is wall-clock time since the debugger first saw the fiber run, pauses included.",
+        columns,
+      ),
       ...Details.group("Actions", [
-        hint({ text: "Interrupt", command: CommandMap.fiber_interrupt }),
-        ...(Option.isSome(fiber.location) ? [hint({ text: "Open source", command: CommandMap.location_reveal })] : []),
-        hint({ text: "Expand", command: CommandMap.tree_toggle }),
+        DebugDetails.hint({ text: "Interrupt", command: CommandMap.fiber_interrupt }),
+        ...(Option.isSome(fiber.location)
+          ? [DebugDetails.hint({ text: "Open source", command: CommandMap.location_reveal })]
+          : []),
+        DebugDetails.hint({ text: "Expand", command: CommandMap.tree_toggle }),
       ]),
     ],
     summary: [
-      { line: Details.title(fittedSegments([label, Option.getOrElse(fiber.span, () => "no span")], columns)), rank: 0 },
+      {
+        line: Details.title(
+          DebugDetails.fittedSegments([label, Option.getOrElse(fiber.span, () => "no span")], columns),
+        ),
+        rank: 0,
+      },
       {
         line: Details.text(
-          fittedSegments([shortLocation(fiber.location), `seen for ${seenFor}`, childCount(children.length)], columns),
+          DebugDetails.fittedSegments(
+            [DebugDetails.shortLocation(fiber.location), `seen for ${seenFor}`, childCount(children.length)],
+            columns,
+          ),
         ),
         rank: 1,
       },
@@ -133,14 +146,14 @@ const recordDetails = (context: PanelContext, path: SelectedPath, fiber: FiberRe
 }
 
 const fiberDetails =
-  (context: PanelContext) =>
-  (path: SelectedPath, columns: number): RowDetails =>
+  (context: Panel.PanelContext) =>
+  (path: DebugDetails.SelectedPath, columns: number): DebugDetails.RowDetails =>
     Option.match(fiberOf(path.selected.node), {
-      onNone: () => nestedDetails(path, "Listed under", columns),
+      onNone: () => DebugDetails.nestedDetails(path, "Listed under", columns),
       onSome: (fiber) => recordDetails(context, path, fiber, columns),
     })
 
-export const fibersDetails: DetailsOf<PanelContext> = (at) =>
-  paneDetails({ text: fibersText, ...at, rowDetails: fiberDetails(at.context) })
+export const fibersDetails: Panel.DetailsOf<Panel.PanelContext> = (at) =>
+  DebugDetails.paneDetails({ text: fibersText, ...at, rowDetails: fiberDetails(at.context) })
 
-export const fibersPane = panelPane(fibersDetails)
+export const fibersPane = Panel.panelPane(fibersDetails)
