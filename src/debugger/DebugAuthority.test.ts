@@ -457,9 +457,8 @@ describe("an idle agent holder", () => {
         yield* TestClock.adjust(Duration.seconds(120))
         yield* authority.context(Option.some(lease))
         yield* TestClock.adjust(Duration.seconds(120))
-        const status = yield* authority.status
 
-        return controllerOf({ status })
+        return yield* authority.status.pipe(Effect.map((status) => controllerOf({ status })))
       }).pipe(Effect.provide(over(session)))
 
       expect(maybeOutcome).toEqual(Option.some(agent))
@@ -567,9 +566,7 @@ describe("an idle agent holder", () => {
         yield* attachAs(tui)
         yield* TestClock.adjust(Duration.hours(1))
 
-        const status = yield* authority.status
-
-        return controllerOf({ status })
+        return yield* authority.status.pipe(Effect.map((status) => controllerOf({ status })))
       }).pipe(Effect.provide(over(session)))
 
       expect(maybeOutcome).toEqual(Option.some(tui))

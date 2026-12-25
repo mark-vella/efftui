@@ -27,16 +27,14 @@ it.live("refresh returns every series and the paused client's original snapshot"
   Effect.gen(function* () {
     const local = yield* InSession
     const poller = yield* MetricsPoller.MetricsPoller
-    const started = yield* SessionWrites.use((writes) => writes.startServer(tuiConsumer))
 
-    expect(ServerStatus.$is("Listening")(started.result)).toBe(true)
-
-    if (!ServerStatus.$is("Listening")(started.result)) {
-      return
-    }
+    const listening = yield* SessionWrites.use((writes) => writes.startServer(tuiConsumer)).pipe(
+      Effect.map((started) => started.result),
+      Effect.filterOrFail(ServerStatus.$is("Listening")),
+    )
 
     yield* connectMetricsApp(
-      started.result.port,
+      listening.port,
       Array.map(Array.range(1, 150), (n) => counter(`requests.${n}`, n)),
     )
 

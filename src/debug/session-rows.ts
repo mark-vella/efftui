@@ -8,7 +8,7 @@ import { CommandMap } from "@efftui/keymap/keybind.ts"
 import type { HexColor, Theme } from "@efftui/theme/palette.ts"
 import { textLine } from "@efftui/ui/text.ts"
 
-import { controlForms, fittedForm, noticeForms } from "./notice-forms.ts"
+import * as NoticeForms from "./notice-forms.ts"
 import { PauseNotice } from "./pause.ts"
 import type { SharedSession } from "./shared-session.ts"
 
@@ -27,7 +27,7 @@ const noticeColor = (theme: Theme, notice: PauseNotice): HexColor =>
 
 const formLine = <Msg>(
   h: OpenTui.H<Msg>,
-  line: { readonly form: ReturnType<typeof fittedForm>; readonly fg: HexColor; readonly accent: HexColor },
+  line: { readonly form: ReturnType<typeof NoticeForms.fittedForm>; readonly fg: HexColor; readonly accent: HexColor },
 ) =>
   textLine(
     h,
@@ -58,19 +58,24 @@ export const sessionRows = <Msg>(shown: {
   const { notice, heldElsewhere } = session.facts
 
   const usable = (maybeKeys: string | undefined) =>
-    Option.filter(Option.fromUndefinedOr(maybeKeys), () => !heldElsewhere)
+    Option.fromUndefinedOr(maybeKeys).pipe(Option.filter(() => !heldElsewhere))
 
-  const notices = noticeForms(notice, {
+  const notices = NoticeForms.noticeForms(notice, {
     pause: usable(keys[CommandMap.debug_pause_resume]),
     attach: usable(keys[CommandMap.debug_attach]),
   })
 
-  const key = Option.fromUndefinedOr(keys[CommandMap.debug_agent_control])
+  const maybeKey = Option.fromUndefinedOr(keys[CommandMap.debug_agent_control])
+  const controls = NoticeForms.controlForms({ status, claims, key: maybeKey, columns })
 
   return [
-    formLine(h, { form: fittedForm(notices, columns), fg: noticeColor(theme, notice), accent: theme.accent }),
     formLine(h, {
-      form: fittedForm(controlForms({ status, claims, key, columns }), columns),
+      form: NoticeForms.fittedForm(notices, columns),
+      fg: noticeColor(theme, notice),
+      accent: theme.accent,
+    }),
+    formLine(h, {
+      form: NoticeForms.fittedForm(controls, columns),
       fg: heldByAgent(status) || Array.isReadonlyArrayNonEmpty(claims) ? theme.warning : theme.textMuted,
       accent: theme.accent,
     }),

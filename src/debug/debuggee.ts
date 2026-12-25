@@ -4,53 +4,47 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 
-import {
-  AttachmentGeneration,
-  DebugAuthority,
-  DebuggerState,
-  PauseGeneration,
-} from "@efftui/debugger/DebugAuthority.ts"
-import type { Captured, DebuggerStatus } from "@efftui/debugger/DebugAuthority.ts"
+import * as DebugAuthority from "@efftui/debugger/DebugAuthority.ts"
 
 import { asDebugProblem } from "./problem.ts"
 import type { DebugFailure } from "./problem.ts"
 
-export const DebuggeePause = Schema.Struct({
-  attachmentGeneration: AttachmentGeneration,
-  pauseGeneration: PauseGeneration,
-})
-
 export type DebuggeePause = typeof DebuggeePause.Type
+
+export const DebuggeePause = Schema.Struct({
+  attachmentGeneration: DebugAuthority.AttachmentGeneration,
+  pauseGeneration: DebugAuthority.PauseGeneration,
+})
 
 export type Debuggee = typeof Debuggee.Type
 
 /** What the panels need to know of the program: whether it is attached, and which pause it is in. */
 export const Debuggee = Schema.TaggedUnion({
   Detached: {},
-  Running: { attachmentGeneration: AttachmentGeneration },
+  Running: { attachmentGeneration: DebugAuthority.AttachmentGeneration },
   Paused: { pause: DebuggeePause },
 })
 
-const debuggeeOf = (status: DebuggerStatus) => {
+const debuggeeOf = (status: DebugAuthority.DebuggerStatus) => {
   const { attachmentGeneration, pauseGeneration } = status
 
-  return DebuggerState.match(status.state, {
-    Detached: (): Debuggee => Debuggee.cases.Detached.make({}),
+  return DebugAuthority.DebuggerState.match(status.state, {
+    Detached: () => Debuggee.cases.Detached.make({}),
     Attaching: () => Debuggee.cases.Detached.make({}),
     Running: () => Debuggee.cases.Running.make({ attachmentGeneration }),
     Paused: () => Debuggee.cases.Paused.make({ pause: { attachmentGeneration, pauseGeneration } }),
   })
 }
 
-const debuggeeKey = ({ state, attachmentGeneration, pauseGeneration }: DebuggerStatus) =>
-  DebuggerState.match(state, {
+const debuggeeKey = (status: DebugAuthority.DebuggerStatus) =>
+  DebugAuthority.DebuggerState.match(status.state, {
     Detached: () => "detached",
     Attaching: () => "detached",
-    Running: () => `running ${attachmentGeneration}`,
-    Paused: () => `paused ${pauseGeneration}`,
+    Running: () => `running ${status.attachmentGeneration}`,
+    Paused: () => `paused ${status.pauseGeneration}`,
   })
 
-const statusChanges = DebugAuthority.pipe(
+const statusChanges = DebugAuthority.DebugAuthority.pipe(
   Effect.map((authority) => Stream.map(authority.changes, (update) => update.status)),
   Stream.unwrap,
 )
@@ -61,12 +55,12 @@ export const debuggees = statusChanges.pipe(
   Stream.map(debuggeeOf),
 )
 
-const pauseOnDefectsOf = ({ state }: DebuggerStatus) =>
-  DebuggerState.match(state, {
+const pauseOnDefectsOf = (status: DebugAuthority.DebuggerStatus) =>
+  DebugAuthority.DebuggerState.match(status.state, {
     Detached: () => Option.none<boolean>(),
     Attaching: () => Option.none<boolean>(),
-    Running: ({ pauseOnDefects }) => Option.some(pauseOnDefects),
-    Paused: ({ pauseOnDefects }) => Option.some(pauseOnDefects),
+    Running: (running) => Option.some(running.pauseOnDefects),
+    Paused: (paused) => Option.some(paused.pauseOnDefects),
   })
 
 /** The program's pause on defects setting, or none while nothing is attached. */
@@ -76,13 +70,13 @@ export const pauseOnDefectsSettings = statusChanges.pipe(
 )
 
 export const capturedRead = <A, E extends DebugFailure>(
-  read: (authority: DebugAuthority["Service"]) => Effect.Effect<Captured<A>, E>,
+  read: (authority: DebugAuthority.DebugAuthority["Service"]) => Effect.Effect<DebugAuthority.Captured<A>, E>,
 ) =>
-  DebugAuthority.pipe(
+  DebugAuthority.DebugAuthority.pipe(
     Effect.flatMap(read),
-    Effect.map(({ attachmentGeneration, pauseGeneration, value }) => ({
-      pause: { attachmentGeneration, pauseGeneration },
-      value,
+    Effect.map((captured) => ({
+      pause: { attachmentGeneration: captured.attachmentGeneration, pauseGeneration: captured.pauseGeneration },
+      value: captured.value,
     })),
     asDebugProblem,
   )

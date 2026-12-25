@@ -20,15 +20,13 @@ import { emptyText } from "./details.ts"
 import type { PaneText } from "./details.ts"
 import { PanelMessage } from "./panel.ts"
 import type { PanelPane } from "./panel.ts"
-import { isPaused, isSessionless, PauseNotice } from "./pause.ts"
+import * as PauseNotices from "./pause.ts"
 import { problemText } from "./problem.ts"
 import type { Problem } from "./problem.ts"
 import { sessionRows } from "./session-rows.ts"
 import { SessionView } from "./session.ts"
 import type { SharedSession } from "./shared-session.ts"
 import { treeRows } from "./tree-rows.ts"
-
-/** Every debug pane has the same frame: the session above, the tree of the pause below, and the details beside it. */
 
 export const DebugPaneProps = Schema.Struct({ focus: Pane, active: Schema.Boolean })
 
@@ -54,7 +52,7 @@ const sessionProblem = SessionView.match({
   Failed: () => Option.none<Problem>(),
 })
 
-const checkProblem = PauseNotice.match({
+const checkProblem = PauseNotices.PauseNotice.match({
   Detached: () => Option.none<string>(),
   Attaching: () => Option.none<string>(),
   Running: () => Option.none<string>(),
@@ -99,20 +97,20 @@ const paneBody = <Msg>(
     readonly pane: PanelPane
     readonly columns: number
     readonly text: PaneText
-    readonly notice: PauseNotice
+    readonly notice: PauseNotices.PauseNotice
     readonly problem: Option.Option<string>
   },
 ) => {
-  const { pane, columns, text, notice, problem } = body
+  const { pane, columns, text, notice, problem: maybeProblem } = body
 
   return Match.value(pane.phase).pipe(
     Match.when("waiting", () => [
-      PauseNotice.guards.Running(notice) && safeText(h, { fg: theme.textMuted }, text.running),
+      PauseNotices.PauseNotice.guards.Running(notice) && safeText(h, { fg: theme.textMuted }, text.running),
     ]),
     Match.when("capturing", () => [safeText(h, { fg: theme.textMuted }, "Capturing…")]),
-    Match.when("unavailable", () => [problemLine(h, theme, problem)]),
+    Match.when("unavailable", () => [problemLine(h, theme, maybeProblem)]),
     Match.when("captured", () => [
-      problemLine(h, theme, problem),
+      problemLine(h, theme, maybeProblem),
       ...capturedRows(h, theme, { pane, columns, empty: emptyText(text, notice) }),
     ]),
     Match.exhaustive,
@@ -129,7 +127,7 @@ export const debugPane = <Msg>(shown: {
   /** A line of this pane's own below the session. */
   readonly note: Option.Option<string>
 }) => {
-  const { h, title, text, focus, pane, note } = shown
+  const { h, title, text, focus, pane, note: maybeNote } = shown
   const { theme, keys, terminal, session } = shown.reads
   const { notice } = session.facts
 
@@ -155,14 +153,14 @@ export const debugPane = <Msg>(shown: {
     problemLine(
       h,
       theme,
-      Option.filter(checkProblem(notice), (problem) => !Option.contains(problemText(pane.problem), problem)),
+      checkProblem(notice).pipe(Option.filter((problem) => !Option.contains(problemText(pane.problem), problem))),
     ),
-    ...note.pipe(
+    ...maybeNote.pipe(
       Option.map((written) => textLine(h, { fg: theme.textMuted }, written)),
       Option.toArray,
     ),
     layout.roomy && h.box.style({ height: 1, flexShrink: 0 }),
-    ...(isSessionless(notice)
+    ...(PauseNotices.isSessionless(notice)
       ? []
       : paneBody(h, theme, {
           pane,
@@ -178,8 +176,8 @@ export const debugPane = <Msg>(shown: {
 }
 
 export const pausedTitle: {
-  (notice: PauseNotice): (title: string) => string
-  (title: string, notice: PauseNotice): string
-} = Function.dual(2, (title: string, notice: PauseNotice): string =>
-  isPaused(notice) ? `${title} · paused fiber` : title,
+  (notice: PauseNotices.PauseNotice): (title: string) => string
+  (title: string, notice: PauseNotices.PauseNotice): string
+} = Function.dual(2, (title: string, notice: PauseNotices.PauseNotice): string =>
+  PauseNotices.isPaused(notice) ? `${title} · paused fiber` : title,
 )

@@ -260,10 +260,10 @@ it.live("release cannot remove a replacement acquired while its finalization is 
       ...fs,
       stat: Effect.fnUntraced(function* (file: string) {
         const finalizing = yield* Ref.get(closing)
-        const maybeSaved = yield* Ref.get(before)
+        const saved = yield* Ref.get(before).pipe(Effect.map(Option.getOrUndefined))
 
-        if (finalizing && file === lockFile && Option.isSome(maybeSaved)) {
-          return maybeSaved.value
+        if (finalizing && file === lockFile && saved !== undefined) {
+          return saved
         }
 
         return yield* fs.stat(file)

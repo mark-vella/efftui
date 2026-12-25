@@ -33,7 +33,7 @@ export const spanNode = SpanFrame.$match({
 })
 
 const ignores = (patterns: ReadonlyArray<string>) => (frame: DebugTree.TreeNode) =>
-  patterns.some((pattern) => new Bun.Glob(pattern).match(frame.label))
+  Array.some(patterns, (pattern) => new Bun.Glob(pattern).match(frame.label))
 
 type Frame = { readonly frame: DebugTree.TreeNode; readonly index: number }
 
@@ -66,15 +66,16 @@ export const visibleSpans: {
     const ignored = ignores(patterns)
 
     return enabled
-      ? Array.match(
-          Array.map(frames, (frame, index): Frame => ({ frame, index })),
-          {
+      ? Function.pipe(
+          frames,
+          Array.map((frame, index): Frame => ({ frame, index })),
+          Array.match({
             onEmpty: () => [],
-            onNonEmpty: (spans) =>
-              Array.groupWith(spans, (left, right) => ignored(left.frame) && ignored(right.frame)).map((run) =>
-                ignored(run[0].frame) ? ignoredRun(run) : run[0].frame,
-              ),
-          },
+            onNonEmpty: Function.flow(
+              Array.groupWith((left, right) => ignored(left.frame) && ignored(right.frame)),
+              Array.map((run) => (ignored(run[0].frame) ? ignoredRun(run) : run[0].frame)),
+            ),
+          }),
         )
       : frames
   },
@@ -92,15 +93,18 @@ export const SpanStackModel = Schema.Struct({
 export type SpanStackContext = Panel.InSession<SpanStackModel>
 
 export const locateSpan = (selected: DebugTree.TreeNode) =>
-  DebugTree.NodeSubject.guards.Span(selected.subject) && Option.isSome(selected.subject.location)
-    ? Result.succeed(selected.subject.location.value)
-    : Result.fail(`${selected.label} has no source location`)
+  Function.pipe(
+    selected.subject,
+    Option.liftPredicate(DebugTree.NodeSubject.guards.Span),
+    Option.flatMap((span) => span.location),
+    Result.fromOption(() => `${selected.label} has no source location`),
+  )
 
 /** The frames with the ignore list turned on when it was off, or off when it was on, and the same row selected. */
 export const ignoreListToggled = (context: SpanStackContext) => {
   const ignoreListEnabled = !context.ignoreListEnabled
   const roots = visibleSpans(context.frames, context.ignoreList, ignoreListEnabled)
-  const maybeKey = Option.map(DebugTree.cursorRow(context.tree), (row) => row.node.key)
+  const maybeKey = Panel.detailsIdentity(context.tree)
 
   return {
     ignoreListEnabled,

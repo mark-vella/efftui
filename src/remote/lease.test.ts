@@ -116,20 +116,19 @@ const transport = Effect.gen(function* () {
 
 const remoteIn = (
   scope: Scope.Scope,
-  {
-    endpoint,
-    http,
-    timings = {},
-  }: {
+  connection: {
     readonly endpoint: SessionEndpoint["Service"]
     readonly http: Transport
     readonly timings?: Partial<RemoteSession.RemoteTimings> | undefined
   },
 ) =>
-  remoteServices({ endpoint }).pipe(
-    Layer.provide(http.layer),
+  remoteServices({ endpoint: connection.endpoint }).pipe(
+    Layer.provide(connection.http.layer),
     Layer.provide(
-      Layer.succeed(RemoteSession.RemoteTimings, { ...RemoteSession.RemoteTimings.defaultValue(), ...timings }),
+      Layer.succeed(RemoteSession.RemoteTimings, {
+        ...RemoteSession.RemoteTimings.defaultValue(),
+        ...connection.timings,
+      }),
     ),
     Layer.build,
     Scope.provide(scope),

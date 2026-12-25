@@ -1,5 +1,6 @@
 import * as Array from "effect/Array"
 import * as Function from "effect/Function"
+import * as Match from "effect/Match"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
@@ -8,9 +9,9 @@ import { consumerLabel } from "@efftui/debugger/DebugAuthority.ts"
 import type { DebuggerStatus } from "@efftui/debugger/DebugAuthority.ts"
 import { shortLocationLabel } from "@efftui/editor/SourceLocation.ts"
 import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
-import { cellWidth, displayText, endEllipsis, labelText } from "@efftui/ui/display-text.ts"
+import * as DisplayText from "@efftui/ui/display-text.ts"
 
-import { PauseNotice } from "./pause.ts"
+import type { PauseNotice } from "./pause.ts"
 import { ForeignClaim } from "./session.ts"
 
 type KeyHint = { readonly before: string; readonly keys: string; readonly after: string }
@@ -19,32 +20,35 @@ type NoticeForm = { readonly text: string; readonly hint: Option.Option<KeyHint>
 
 type Keys = { readonly pause: Option.Option<string>; readonly attach: Option.Option<string> }
 
-const form = (text: string, hint: Option.Option<KeyHint> = Option.none()): NoticeForm => ({ text, hint })
+const form = (text: string, maybeHint: Option.Option<KeyHint> = Option.none()): NoticeForm => ({
+  text,
+  hint: maybeHint,
+})
 
-const withKeys = (keys: Option.Option<string>, before: string, after: string) =>
-  Option.map(keys, (bound) => ({ before, keys: bound, after }))
+const withKeys = (maybeKeys: Option.Option<string>, around: Omit<KeyHint, "keys">) =>
+  Option.map(maybeKeys, (keys) => ({ ...around, keys }))
 
 type Forms = Array.NonEmptyReadonlyArray<NoticeForm>
 
 type Statements = Array.NonEmptyReadonlyArray<string>
 
 const pausedForms = (keys: Keys, statements: Statements, extra: string): Forms => {
-  const resume = withKeys(keys.pause, " Resume with ", ".")
-  const short = withKeys(keys.pause, " Resume: ", "")
+  const maybeResume = withKeys(keys.pause, { before: " Resume with ", after: "." })
+  const maybeShort = withKeys(keys.pause, { before: " Resume: ", after: "" })
 
   return [
-    form(`${Array.headNonEmpty(statements)}${extra}.`, resume),
+    form(`${Array.headNonEmpty(statements)}${extra}.`, maybeResume),
     ...Array.flatMap(statements, (statement) => [
-      form(`${statement}.`, resume),
-      form(`${statement}.`, short),
+      form(`${statement}.`, maybeResume),
+      form(`${statement}.`, maybeShort),
       form(`${statement}.`),
     ]),
   ]
 }
 
-const pauseStatements = (reason: string, location: Option.Option<SourceLocation>, verdict: string): Statements =>
-  Option.match(location, {
-    onNone: (): Statements => [`Paused (${reason})${verdict}`, `Paused${verdict}`],
+const pauseStatements = (reason: string, maybeLocation: Option.Option<SourceLocation>, verdict: string): Statements =>
+  Option.match(maybeLocation, {
+    onNone: () => [`Paused (${reason})${verdict}`, `Paused${verdict}`],
     onSome: (where) => {
       const at = ` at ${shortLocationLabel(where)}`
 
@@ -57,9 +61,9 @@ const pauseStatements = (reason: string, location: Option.Option<SourceLocation>
     },
   })
 
-const defectStatements = (location: Option.Option<SourceLocation>): Statements =>
-  Option.match(location, {
-    onNone: (): Statements => ["Paused on a defect"],
+const defectStatements = (maybeLocation: Option.Option<SourceLocation>): Statements =>
+  Option.match(maybeLocation, {
+    onNone: () => ["Paused on a defect"],
     onSome: (where) => [
       `Paused on a defect raised at ${shortLocationLabel(where)}`,
       `Paused on a defect at ${shortLocationLabel(where)}`,
@@ -73,58 +77,73 @@ export const noticeForms: {
   (keys: Keys): (notice: PauseNotice) => Forms
   (notice: PauseNotice, keys: Keys): Forms
 } = Function.dual(2, (notice: PauseNotice, keys: Keys): Forms =>
-  PauseNotice.match(notice, {
-    Detached: ({ agentEnded }): Forms => {
-      const attach = withKeys(keys.attach, " Attach with ", ".")
-      const detached: Forms = [form("No debug session.", attach), form("No debug session.")]
+  Match.value(notice).pipe(
+    Match.withReturnType<Forms>(),
+    Match.tagsExhaustive({
+      Detached: (ended) => {
+        const maybeAttach = withKeys(keys.attach, { before: " Attach with ", after: "." })
+        const detached: Forms = [form("No debug session.", maybeAttach), form("No debug session.")]
 
-      return Option.match(agentEnded, {
-        onNone: () => detached,
-        onSome: (why): Forms => [form(`${why}.`, attach), form(`${why}.`), ...detached],
-      })
-    },
-    Attaching: ({ url }): Forms => [form(`Attaching to ${url}`), form("Attaching…")],
-    Running: (): Forms => [
-      form("Running.", withKeys(keys.pause, " Pause with ", ", or wait for a debugger statement.")),
-      form("Running.", withKeys(keys.pause, " Pause with ", ".")),
-      form("Running."),
-    ],
-    Reading: ({ reason }): Forms => [
-      form(`Paused (${reason}). Reading the pause…`),
-      form(`Paused (${reason}).`),
-      form("Paused. Reading the pause…"),
-    ],
-    Defect: ({ location }) => pausedForms(keys, defectStatements(location), ""),
-    Stopped: ({ reason, location, transpiled }) =>
-      pausedForms(keys, pauseStatements(reason, location, ""), transpiled ? " (transpiled line)" : ""),
-    Unchecked: ({ reason, location }) => pausedForms(keys, pauseStatements(reason, location, checkFailed), ""),
-    Detaching: (): Forms => [form("Detaching…")],
-    Failed: ({ problem }) =>
-      Option.match(problem, {
-        onNone: (): Forms => [form("The debug session failed.")],
-        onSome: (reason): Forms => [form(`The debug session failed: ${reason}.`), form("The debug session failed.")],
-      }),
-  }),
+        return Option.match(ended.agentEnded, {
+          onNone: () => detached,
+          onSome: (why) => [form(`${why}.`, maybeAttach), form(`${why}.`), ...detached],
+        })
+      },
+      Attaching: (attaching) => [form(`Attaching to ${attaching.url}`), form("Attaching…")],
+      Running: () => [
+        form(
+          "Running.",
+          withKeys(keys.pause, { before: " Pause with ", after: ", or wait for a debugger statement." }),
+        ),
+        form("Running.", withKeys(keys.pause, { before: " Pause with ", after: "." })),
+        form("Running."),
+      ],
+      Reading: (reading) => [
+        form(`Paused (${reading.reason}). Reading the pause…`),
+        form(`Paused (${reading.reason}).`),
+        form("Paused. Reading the pause…"),
+      ],
+      Defect: (defect) => pausedForms(keys, defectStatements(defect.location), ""),
+      Stopped: (stopped) =>
+        pausedForms(
+          keys,
+          pauseStatements(stopped.reason, stopped.location, ""),
+          stopped.transpiled ? " (transpiled line)" : "",
+        ),
+      Unchecked: (unchecked) =>
+        pausedForms(keys, pauseStatements(unchecked.reason, unchecked.location, checkFailed), ""),
+      Detaching: () => [form("Detaching…")],
+      Failed: (failed) =>
+        Option.match(failed.problem, {
+          onNone: () => [form("The debug session failed.")],
+          onSome: (reason) => [form(`The debug session failed: ${reason}.`), form("The debug session failed.")],
+        }),
+    }),
+  ),
 )
 
-const formCells = ({ text, hint }: NoticeForm) =>
-  cellWidth(displayText(text)) +
-  Option.match(hint, { onNone: () => 0, onSome: ({ before, keys, after }) => cellWidth(`${before}${keys}${after}`) })
+const formCells = (candidate: NoticeForm) =>
+  Function.pipe(candidate.text, DisplayText.displayText, DisplayText.cellWidth) +
+  Option.match(candidate.hint, {
+    onNone: () => 0,
+    onSome: (hint) => DisplayText.cellWidth(`${hint.before}${hint.keys}${hint.after}`),
+  })
 
 export const fittedForm: {
   (columns: number): (forms: Forms) => NoticeForm
   (forms: Forms, columns: number): NoticeForm
 } = Function.dual(2, (forms: Forms, columns: number): NoticeForm =>
-  Option.getOrElse(
-    Array.findFirst(forms, (candidate) => formCells(candidate) <= columns),
-    () => Array.lastNonEmpty(forms),
+  Function.pipe(
+    forms,
+    Array.findFirst((candidate) => formCells(candidate) <= columns),
+    Option.getOrElse(() => Array.lastNonEmpty(forms)),
   ),
 )
 
-const agentHolder = ({ controller }: DebuggerStatus) =>
-  controller.pipe(
-    Option.map(({ consumer }) => consumer),
-    Option.filter(({ kind }) => kind === "agent"),
+const agentHolder = (status: DebuggerStatus) =>
+  status.controller.pipe(
+    Option.map((controller) => controller.consumer),
+    Option.filter((consumer) => consumer.kind === "agent"),
   )
 
 const foreignLease = (claims: ReadonlyArray<ForeignClaim>) => Array.findFirst(claims, ForeignClaim.guards.Lease)
@@ -135,7 +154,10 @@ const notThisTui = (ownLabel: boolean) => (ownLabel ? ", not this TUI" : "")
 
 type Labelled = { readonly label: string; readonly text: (label: string) => string }
 
-const labelled = (label: string, text: (label: string) => string): Labelled => ({ label: labelText(label), text })
+const labelled = (label: string, text: (label: string) => string): Labelled => ({
+  label: DisplayText.labelText(label),
+  text,
+})
 
 const unlabelled = (text: string): Labelled => ({ label: "", text: () => text })
 
@@ -143,61 +165,66 @@ const READABLE_LABEL = 8
 
 const SHORTEST_LABEL = 4
 
-const whole =
-  ({ label, text }: Labelled) =>
-  (hint: Option.Option<KeyHint>) =>
-    form(text(label), hint)
+const whole = (entry: Labelled) => (maybeHint: Option.Option<KeyHint>) => form(entry.text(entry.label), maybeHint)
 
 type Shortened = { readonly form: NoticeForm; readonly shown: number }
 
-const shortened =
-  (columns: number, shortest: number, entry: Labelled) =>
-  (hint: Option.Option<KeyHint>): Option.Option<Shortened> => {
-    const cells = columns - formCells(form(entry.text(""), hint))
-    const shown = endEllipsis(entry.label, cells)
+type Room = { readonly columns: number; readonly shortest: number }
 
-    return cells >= Number.min(cellWidth(entry.label), shortest)
-      ? Option.some({ form: form(entry.text(shown), hint), shown: cellWidth(shown) })
+const shortened =
+  (entry: Labelled, room: Room) =>
+  (maybeHint: Option.Option<KeyHint>): Option.Option<Shortened> => {
+    const cells = room.columns - formCells(form(entry.text(""), maybeHint))
+    const shown = DisplayText.endEllipsis(entry.label, cells)
+
+    return cells >= Number.min(DisplayText.cellWidth(entry.label), room.shortest)
+      ? Option.some({ form: form(entry.text(shown), maybeHint), shown: DisplayText.cellWidth(shown) })
       : Option.none()
   }
 
-const mostShown = Order.flip(Order.mapInput(Number.Order, ({ shown }: Shortened) => shown))
+const mostShown = Order.flip(Order.mapInput(Number.Order, (entry: Shortened) => entry.shown))
 
-const shortenedForms =
-  (columns: number, shortest: number, hints: ReadonlyArray<Option.Option<KeyHint>>) => (entry: Labelled) =>
-    Array.map(
-      Array.sort(Array.getSomes(Array.map(hints, shortened(columns, shortest, entry))), mostShown),
-      (shortenedForm) => shortenedForm.form,
-    )
+const shortenedForms = (hints: ReadonlyArray<Option.Option<KeyHint>>, room: Room) => (entry: Labelled) =>
+  Function.pipe(
+    hints,
+    Array.map(shortened(entry, room)),
+    Array.getSomes,
+    Array.sortBy(mostShown),
+    Array.map((shortenedForm) => shortenedForm.form),
+  )
 
 const controlTexts = (
   status: DebuggerStatus,
   claims: ReadonlyArray<ForeignClaim>,
 ): Array.NonEmptyReadonlyArray<Labelled> => {
   const setting = `Agent control ${status.agentControl ? "on" : "off"}`
-  const setter = foreignSetter(claims)
+  const maybeSetter = foreignSetter(claims)
   const notBySetter = `${setting}, not by this TUI.`
 
   return Option.match(holderOf(status, claims), {
     onNone: () =>
-      Option.match(setter, {
-        onNone: (): Array.NonEmptyReadonlyArray<Labelled> => [unlabelled(`${setting}.`)],
-        onSome: ({ claimant, ownLabel }) => [
-          labelled(consumerLabel(claimant), (label) => `${setting}, set by ${label}${notThisTui(ownLabel)}.`),
+      Option.match(maybeSetter, {
+        onNone: () => [unlabelled(`${setting}.`)],
+        onSome: (claim) => [
+          labelled(
+            consumerLabel(claim.claimant),
+            (label) => `${setting}, set by ${label}${notThisTui(claim.ownLabel)}.`,
+          ),
           unlabelled(notBySetter),
         ],
       }),
-    onSome: ({ holder, ownLabel }) => {
-      const held = (label: string) => `${label} holds the debugger${notThisTui(ownLabel)}.`
-      const holding = (settled: string) => labelled(consumerLabel(holder), (label) => `${held(label)} ${settled}`)
+    onSome: (controller) => {
+      const held = (label: string) => `${label} holds the debugger${notThisTui(controller.ownLabel)}.`
 
-      return Option.match(setter, {
-        onNone: (): Array.NonEmptyReadonlyArray<Labelled> => [
-          holding(`${setting}.`),
-          labelled(consumerLabel(holder), held),
-        ],
+      const holding = (settled: string) =>
+        labelled(consumerLabel(controller.holder), (label) => `${held(label)} ${settled}`)
+
+      return Option.match(maybeSetter, {
+        onNone: () => [holding(`${setting}.`), labelled(consumerLabel(controller.holder), held)],
         onSome: (claim) => [
-          holding(`${setting}, set by ${labelText(consumerLabel(claim.claimant))}${notThisTui(claim.ownLabel)}.`),
+          holding(
+            `${setting}, set by ${DisplayText.labelText(consumerLabel(claim.claimant))}${notThisTui(claim.ownLabel)}.`,
+          ),
           holding(notBySetter),
         ],
       })
@@ -208,34 +235,37 @@ const controlTexts = (
 const holderOf = (status: DebuggerStatus, claims: ReadonlyArray<ForeignClaim>) =>
   agentHolder(status).pipe(
     Option.map((holder) => ({ holder, ownLabel: false })),
-    Option.orElse(() => Option.map(foreignLease(claims), ({ claimant, ownLabel }) => ({ holder: claimant, ownLabel }))),
+    Option.orElse(() =>
+      foreignLease(claims).pipe(Option.map((claim) => ({ holder: claim.claimant, ownLabel: claim.ownLabel }))),
+    ),
   )
 
-export const controlForms = ({
-  status,
-  claims,
-  key,
-  columns,
-}: {
+export const controlForms = (control: {
   readonly status: DebuggerStatus
   readonly claims: ReadonlyArray<ForeignClaim>
   readonly key: Option.Option<string>
   readonly columns: number
 }): Forms => {
-  const verb = status.agentControl ? "Block" : "Allow"
-  const hints = [withKeys(key, ` ${verb} with `, "."), withKeys(key, ` ${verb}: `, "")]
-  const unhinted = Option.none<KeyHint>()
-  const texts = controlTexts(status, claims)
+  const verb = control.status.agentControl ? "Block" : "Allow"
+
+  const hints = [
+    withKeys(control.key, { before: ` ${verb} with `, after: "." }),
+    withKeys(control.key, { before: ` ${verb}: `, after: "" }),
+  ]
+
+  const readable = { columns: control.columns, shortest: READABLE_LABEL }
+  const shortest = { columns: control.columns, shortest: SHORTEST_LABEL }
+  const texts = controlTexts(control.status, control.claims)
   const last = Array.lastNonEmpty(texts)
 
   return Array.append(
     [
       ...Array.flatMap(texts, (text) => Array.map(hints, whole(text))),
-      ...Array.flatMap(texts, shortenedForms(columns, READABLE_LABEL, hints)),
-      ...Array.map(texts, (text) => whole(text)(unhinted)),
-      ...Array.flatMap(texts, shortenedForms(columns, SHORTEST_LABEL, hints)),
-      ...Array.flatMap(texts, shortenedForms(columns, SHORTEST_LABEL, [unhinted])),
+      ...Array.flatMap(texts, shortenedForms(hints, readable)),
+      ...Array.map(texts, (text) => form(text.text(text.label))),
+      ...Array.flatMap(texts, shortenedForms(hints, shortest)),
+      ...Array.flatMap(texts, shortenedForms([Option.none()], shortest)),
     ],
-    form(last.text(endEllipsis(last.label, SHORTEST_LABEL))),
+    form(last.text(DisplayText.endEllipsis(last.label, SHORTEST_LABEL))),
   )
 }

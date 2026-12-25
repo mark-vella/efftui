@@ -12,12 +12,15 @@ import type { FiberInfo } from "@efftui/debugger/EffectDebugger.ts"
 import { fiberOf, firstSeen } from "./pane.ts"
 
 const fiberLabel = (fiber: FiberInfo) =>
-  [
-    `Fiber#${fiber.id}`,
-    fiber.interrupted ? " (interrupting)" : "",
-    fiber.interruptible ? "" : " (uninterruptible)",
-    fiber.current ? " (current)" : "",
-  ].join("")
+  Array.join(
+    [
+      `Fiber#${fiber.id}`,
+      fiber.interrupted ? " (interrupting)" : "",
+      fiber.interruptible ? "" : " (uninterruptible)",
+      fiber.current ? " (current)" : "",
+    ],
+    "",
+  )
 
 const metadataNodes = (key: string, fiber: FiberInfo) => [
   DebugTree.node({ key: `${key}/first-seen`, label: "First Seen", detail: firstSeen(fiber) }),
@@ -39,18 +42,19 @@ const fiberNode =
       children: DebugTree.nested([
         ...metadataNodes(key, fiber),
         ...DebugTree.variableNodes(fiber.attributes, `${key}/attributes`),
-        ...children.map(fiberNode(fibers, key)),
+        ...Array.map(children, fiberNode(fibers, key)),
       ]),
       subject: DebugTree.NodeSubject.cases.Fiber.make({ fiber: Struct.omit(fiber, ["attributes"]) }),
     })
   }
 
-export const fiberNodes = (fibers: ReadonlyArray<FiberInfo>) => fibers.map(fiberNode(fibers, "fibers"))
+export const fiberNodes = (fibers: ReadonlyArray<FiberInfo>) => Array.map(fibers, fiberNode(fibers, "fibers"))
 
 export const fiberAtCursor = (context: Panel.PanelContext) =>
   Option.all({
     id: DebugTree.cursorRow(context.tree).pipe(
-      Option.flatMap((row) => Option.map(fiberOf(row.node), (fiber) => fiber.id)),
+      Option.flatMap((row) => fiberOf(row.node)),
+      Option.map((fiber) => fiber.id),
     ),
     pause: context.pause,
   })
@@ -62,7 +66,9 @@ export const locateFiber = (selected: DebugTree.TreeNode) =>
   })
 
 const currentKey = (roots: ReadonlyArray<DebugTree.TreeNode>) =>
-  Array.findFirst(roots, (root) => Option.exists(fiberOf(root), (fiber) => fiber.current)).pipe(
+  Function.pipe(
+    roots,
+    Array.findFirst((root) => Option.exists(fiberOf(root), (fiber) => fiber.current)),
     Option.map((root) => root.key),
   )
 

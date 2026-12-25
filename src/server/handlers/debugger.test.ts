@@ -132,25 +132,25 @@ const authorityId = DebugAuthority.use((authority) => authority.status).pipe(
 
 const detachedStatus = (
   authority: DebuggerDomain.AuthorityId,
-  {
-    generations,
-    leases,
-    agentControlSetBy: maybeAgentControlSetBy = Option.none(),
-  }: {
+  counts: {
     readonly generations: number
     readonly leases: number
     readonly agentControlSetBy?: Option.Option<DebuggerDomain.Consumer> | undefined
   },
-) => ({
-  state: DebuggerDomain.DebuggerState.cases.Detached.make({}),
-  attachmentGeneration: DebuggerDomain.AttachmentGeneration.make(generations),
-  pauseGeneration: DebuggerDomain.PauseGeneration.make(generations),
-  leaseGeneration: Option.some(DebuggerDomain.LeaseGeneration.make(leases)),
-  authorityId: Option.some(authority),
-  controller: Option.none(),
-  agentControl: Option.isSome(maybeAgentControlSetBy),
-  agentControlSetBy: maybeAgentControlSetBy,
-})
+) => {
+  const { generations, leases, agentControlSetBy: maybeSetter = Option.none() } = counts
+
+  return {
+    state: DebuggerDomain.DebuggerState.cases.Detached.make({}),
+    attachmentGeneration: DebuggerDomain.AttachmentGeneration.make(generations),
+    pauseGeneration: DebuggerDomain.PauseGeneration.make(generations),
+    leaseGeneration: Option.some(DebuggerDomain.LeaseGeneration.make(leases)),
+    authorityId: Option.some(authority),
+    controller: Option.none(),
+    agentControl: Option.isSome(maybeSetter),
+    agentControlSetBy: maybeSetter,
+  }
+}
 
 describe("the debugger over HTTP against a node debuggee, with no debug view running", () => {
   it.live(
@@ -493,8 +493,7 @@ describe("debugger failures over HTTP", () => {
 const inspectorFailure = (reason: InspectorClient.InspectorError["reason"]) =>
   InspectorClient.InspectorError.make({ reason })
 
-const inspectorRefuses = (reason: InspectorClient.InspectorError["reason"]) =>
-  reason.pipe(inspectorFailure, Effect.fail)
+const inspectorRefuses = Function.flow(inspectorFailure, Effect.fail)
 
 const refusedAttaches = [
   {

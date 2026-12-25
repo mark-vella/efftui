@@ -103,15 +103,14 @@ const roleOf = Effect.fn("Serve.role")(function* (session: SessionEndpoint["Serv
 
   const path = yield* Path.Path
 
-  const maybeHolder = yield* SessionRecord.recordIfReadable(session.port)
+  const holder = yield* SessionRecord.recordIfReadable(session.port).pipe(Effect.map(Option.getOrUndefined))
 
-  if (Option.isNone(maybeHolder)) {
+  if (holder === undefined) {
     const log = yield* serveLogFile(path)
 
     return yield* ServeError.SessionNotPublished.make({ port: session.port, log })
   }
 
-  const holder = maybeHolder.value
   const maybeIncumbent = yield* recognizeIncumbent(session.port)
 
   return yield* Option.match(maybeIncumbent, {

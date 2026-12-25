@@ -9,24 +9,12 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
 import { reportSessionFailure } from "@efftui/commands/CommandRequests.ts"
-import { Consumer, consumerLabel } from "@efftui/debugger/DebugAuthority.ts"
-import type {
-  AgentControlDisabled,
-  CommandBusy,
-  LeaseHeld,
-  NotAttached,
-  NotPaused,
-  OutcomeUnknown,
-  StaleState,
-} from "@efftui/debugger/DebugAuthority.ts"
-import type {
-  DebuggerAlreadyAttached,
-  DebuggerError,
-  FiberNotFound,
-  InstrumentationConflict,
-} from "@efftui/debugger/EffectDebugger.ts"
+import * as DebugAuthority from "@efftui/debugger/DebugAuthority.ts"
+import type * as EffectDebugger from "@efftui/debugger/EffectDebugger.ts"
 import type { InspectorError } from "@efftui/debugger/InspectorClient.ts"
 import type { SessionRequestFailed } from "@efftui/session/error.ts"
+
+export type Remedy = typeof Remedy.Type
 
 export const Remedy = Schema.Literals([
   "StartDebuggee",
@@ -36,11 +24,9 @@ export const Remedy = Schema.Literals([
   "FollowMessage",
 ])
 
-export type Remedy = typeof Remedy.Type
-
-export const Problem = Schema.Struct({ text: Schema.String, heldBy: Schema.Option(Consumer) })
-
 export type Problem = typeof Problem.Type
+
+export const Problem = Schema.Struct({ text: Schema.String, heldBy: DebugAuthority.Consumer.pipe(Schema.Option) })
 
 export const plainProblem = (text: string): Problem => ({ text, heldBy: Option.none() })
 
@@ -60,17 +46,17 @@ export class DebugProblem extends Schema.TaggedError<DebugProblem, { readonly br
 
 export type DebugFailure =
   | Schema.SchemaError
-  | DebuggerError
-  | InstrumentationConflict
-  | DebuggerAlreadyAttached
-  | NotAttached
-  | NotPaused
-  | FiberNotFound
-  | LeaseHeld
-  | AgentControlDisabled
-  | StaleState
-  | CommandBusy
-  | OutcomeUnknown
+  | EffectDebugger.DebuggerError
+  | EffectDebugger.InstrumentationConflict
+  | EffectDebugger.DebuggerAlreadyAttached
+  | DebugAuthority.NotAttached
+  | DebugAuthority.NotPaused
+  | EffectDebugger.FiberNotFound
+  | DebugAuthority.LeaseHeld
+  | DebugAuthority.AgentControlDisabled
+  | DebugAuthority.StaleState
+  | DebugAuthority.CommandBusy
+  | DebugAuthority.OutcomeUnknown
   | SessionRequestFailed
 
 const startDebuggee = (text: string) => DebugProblem.make({ problem: plainProblem(text), remedy: "StartDebuggee" })
@@ -81,19 +67,19 @@ const restartDebuggee = (text: string) => DebugProblem.make({ problem: plainProb
 
 const followMessage = (text: string) => DebugProblem.make({ problem: plainProblem(text), remedy: "FollowMessage" })
 
-const inspectorProblem = ({ reason }: InspectorError) =>
-  Match.valueTags(reason, {
-    InspectorConnectFailed: ({ message }) => startDebuggee(message),
-    InspectorDisconnected: ({ message }) => startDebuggee(message),
-    InspectorCommandFailed: ({ message }) => followMessage(message),
-    InspectorTimedOut: ({ method, timeout }) =>
+const inspectorProblem = (error: InspectorError) =>
+  Match.valueTags(error.reason, {
+    InspectorConnectFailed: (failed) => startDebuggee(failed.message),
+    InspectorDisconnected: (failed) => startDebuggee(failed.message),
+    InspectorCommandFailed: (failed) => followMessage(failed.message),
+    InspectorTimedOut: (timedOut) =>
       followMessage(
-        `${method} got no answer within ${Duration.format(timeout)}; whether it acted is unknown. Inspect the debugger state before another command`,
+        `${timedOut.method} got no answer within ${Duration.format(timedOut.timeout)}; whether it acted is unknown. Inspect the debugger state before another command`,
       ),
-    InspectorUnresponsive: ({ message }) => freeDebuggee(message),
-    InspectorResponseInvalid: ({ method }) =>
+    InspectorUnresponsive: (failed) => freeDebuggee(failed.message),
+    InspectorResponseInvalid: (failed) =>
       followMessage(
-        `The reply to ${method} could not be read; whether it acted is unknown. Inspect the debugger state before another command`,
+        `The reply to ${failed.method} could not be read; whether it acted is unknown. Inspect the debugger state before another command`,
       ),
   })
 
@@ -103,8 +89,8 @@ const seenAgo = (lastSeen: DateTime.Utc, now: DateTime.Utc) => {
   return seconds > 0 ? Duration.format(Duration.seconds(seconds)) : "0s"
 }
 
-const staleProblem = ({ generation }: StaleState) =>
-  generation === "attachment"
+const staleProblem = (stale: DebugAuthority.StaleState) =>
+  stale.generation === "attachment"
     ? "the debug session changed; the command did not run. Check the current session before another command"
     : "the pause changed; the command did not run. Check the current pause before another command"
 
@@ -113,21 +99,21 @@ const problemOf = (failure: DebugFailure, now: DateTime.Utc) =>
     SchemaError: () =>
       startDebuggee("Use the ws:// or wss:// inspector URL printed by node --inspect or bun --inspect"),
     InspectorError: inspectorProblem,
-    InstrumentationFailed: ({ message }) => followMessage(message),
-    InstrumentationConflict: ({ message }) => restartDebuggee(message),
-    DebuggerAlreadyAttached: ({ message }) => freeDebuggee(message),
-    NotAttached: ({ message }) => startDebuggee(message),
+    InstrumentationFailed: (failed) => followMessage(failed.message),
+    InstrumentationConflict: (failed) => restartDebuggee(failed.message),
+    DebuggerAlreadyAttached: (failed) => freeDebuggee(failed.message),
+    NotAttached: (failed) => startDebuggee(failed.message),
     NotPaused: () =>
       followMessage("the debuggee is not paused; pause it before inspecting values or interrupting a fiber"),
-    FiberNotFound: ({ fiberId }) =>
+    FiberNotFound: (failed) =>
       followMessage(
-        `fiber #${fiberId} is not tracked; check the current fiber list before choosing a fiber to interrupt`,
+        `fiber #${failed.fiberId} is not tracked; check the current fiber list before choosing a fiber to interrupt`,
       ),
-    LeaseHeld: ({ holder, lastSeen }) =>
+    LeaseHeld: (held) =>
       DebugProblem.make({
         problem: {
-          text: `${consumerLabel(holder)} holds the debugger (last seen ${seenAgo(lastSeen, now)} ago)`,
-          heldBy: Option.some(holder),
+          text: `${DebugAuthority.consumerLabel(held.holder)} holds the debugger (last seen ${seenAgo(held.lastSeen, now)} ago)`,
+          heldBy: Option.some(held.holder),
         },
         remedy: "TakeControl",
       }),
@@ -135,11 +121,11 @@ const problemOf = (failure: DebugFailure, now: DateTime.Utc) =>
     StaleState: (stale) => stale.pipe(staleProblem, followMessage),
     CommandBusy: () =>
       followMessage("another debugger command is still running; wait for it to finish before trying again"),
-    OutcomeUnknown: ({ command, timeout }) =>
+    OutcomeUnknown: (failed) =>
       followMessage(
-        `${command} got no answer within ${Duration.format(timeout)}; whether it acted is unknown. Check debugger state and the fiber list before another command`,
+        `${failed.command} got no answer within ${Duration.format(failed.timeout)}; whether it acted is unknown. Check debugger state and the fiber list before another command`,
       ),
-    "Session.RequestFailed": ({ message }) => followMessage(message),
+    "Session.RequestFailed": (failed) => followMessage(failed.message),
   })
 
 export const asDebugProblem = <A, R>(effect: Effect.Effect<A, DebugFailure, R>) =>
@@ -150,12 +136,11 @@ export const asDebugProblem = <A, R>(effect: Effect.Effect<A, DebugFailure, R>) 
   )
 
 /** What died, without the stack trace: the notice has one line for it. */
-const defectText = (cause: Cause.Cause<DebugProblem>) =>
-  Function.pipe(
-    Cause.prettyErrors(cause),
-    Array.map((error) => `${error.name}: ${error.message}`),
-    Array.join("; "),
-  )
+const defectText = Function.flow(
+  Cause.prettyErrors<DebugProblem>,
+  Array.map((error) => `${error.name}: ${error.message}`),
+  Array.join("; "),
+)
 
 const problemIn = (cause: Cause.Cause<DebugProblem>) =>
   cause.pipe(

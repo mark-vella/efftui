@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 
 import { cellWidth } from "@efftui/ui/display-text.ts"
@@ -89,7 +90,10 @@ const cellsOf = (form: ReturnType<typeof fittedForm>) =>
 describe("the debug notice row", () => {
   test("always fits from 30 columns, so a cut never splits a location, a reason or a key", () => {
     const chosen = Array.flatMap(Array.range(30, 160), (columns) =>
-      Array.map(notices, (notice) => ({ columns, form: fittedForm(noticeForms(notice, keys), columns) })),
+      Array.map(notices, (notice) => ({
+        columns,
+        form: Function.pipe(notice, noticeForms(keys), fittedForm(columns)),
+      })),
     )
 
     expect(Array.filter(chosen, (shown) => cellsOf(shown.form) > shown.columns)).toEqual([])
@@ -105,7 +109,9 @@ describe("the debug notice row", () => {
       keys,
     )
 
-    expect(Array.map([90, 70, 66, 60], (columns) => cellsOf(fittedForm(stopped, columns)))).toEqual([88, 70, 65, 46])
+    expect(Array.map([90, 70, 66, 60], (columns) => Function.pipe(stopped, fittedForm(columns), cellsOf))).toEqual([
+      88, 70, 65, 46,
+    ])
   })
 
   test("shortens the wording, then leaves out a location too long to show whole", () => {

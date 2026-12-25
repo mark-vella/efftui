@@ -25,11 +25,11 @@ const DefaultChildLimit = 50
 const DefaultEventLimit = 50
 
 const stateOf = SpanTree.SpanStatus.$match({
-  External: (): Api.SpanState => Api.SpanState.cases.External.make({}),
-  Running: (running): Api.SpanState => Api.SpanState.cases.Running.make({ startTime: running.startTime }),
-  LastSeen: (lastSeen): Api.SpanState =>
+  External: () => Api.SpanState.cases.External.make({}),
+  Running: (running) => Api.SpanState.cases.Running.make({ startTime: running.startTime }),
+  LastSeen: (lastSeen) =>
     Api.SpanState.cases.LastSeen.make({ startTime: lastSeen.startTime, lastSeenAt: lastSeen.lastSeenAt }),
-  Ended: (ended): Api.SpanState =>
+  Ended: (ended) =>
     Api.SpanState.cases.Ended.make({
       startTime: ended.startTime,
       endTime: ended.startTime + Duration.toNanosUnsafe(ended.duration),
@@ -38,7 +38,7 @@ const stateOf = SpanTree.SpanStatus.$match({
 })
 
 const summaryOf = (node: SpanTree.SpanNode): Budget.Clipped<Api.SpanSummary> => {
-  const name = Budget.clipText(SpanTree.label(node))
+  const name = Function.pipe(node, SpanTree.label, Budget.clipText)
 
   return {
     value: {
@@ -46,7 +46,7 @@ const summaryOf = (node: SpanTree.SpanNode): Budget.Clipped<Api.SpanSummary> => 
       traceId: SpanTree.snapshotOf(node.source).traceId,
       name: name.value,
       clientId: node.reporter.client,
-      state: stateOf(SpanTree.status(node)),
+      state: Function.pipe(node, SpanTree.status, stateOf),
       childCount: node.children.length,
       eventCount: node.events.length,
     },
@@ -161,7 +161,12 @@ export const SpansHandlers = HttpApiBuilder.group(
           const fromClient = (node: SpanTree.SpanNode) =>
             request.query.clientId === undefined || node.reporter.client === request.query.clientId
 
-          const roots = Array.filter(SpanTree.nodes(tree, Array.drop(tree.roots, start)), fromClient)
+          const roots = Function.pipe(
+            tree.roots,
+            Array.drop(start),
+            (spanIds) => SpanTree.nodes(tree, spanIds),
+            Array.filter(fromClient),
+          )
 
           const fitted = Budget.fit({
             items: Array.map(roots, rootSummaryOf(tree)),

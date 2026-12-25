@@ -30,7 +30,7 @@ const fail = () => {
   throw cause
 }
 
-const maybeFaultyFfi = Match.value(mode).pipe(
+const faultyFfi = Match.value(mode).pipe(
   Match.when("load", () => ({ dlopen: fail })),
   Match.when("errno", () => ({
     dlopen: () => ({
@@ -43,22 +43,24 @@ const maybeFaultyFfi = Match.value(mode).pipe(
       args[0] === "libc.so.6" || args[0] === "/usr/lib/libSystem.B.dylib" ? fail() : originalDlopen(...args),
   })),
   Match.option,
+  Option.getOrUndefined,
 )
 
-if (Option.isSome(maybeFaultyFfi)) {
-  await mock.module("bun:ffi", () => ({ ...ffi, ...maybeFaultyFfi.value }))
+if (faultyFfi !== undefined) {
+  await mock.module("bun:ffi", () => ({ ...ffi, ...faultyFfi }))
 }
 
-const maybeFaultyFs = Match.value(mode).pipe(
+const faultyFs = Match.value(mode).pipe(
   Match.when("open", () => ({ openSync: fail })),
   Match.when("write", () => ({
     writeSync: (...args: Parameters<typeof nativeFs.writeSync>) => (args[0] > 2 ? fail() : originalWrite(...args)),
   })),
   Match.option,
+  Option.getOrUndefined,
 )
 
-if (Option.isSome(maybeFaultyFs)) {
-  await mock.module("node:fs", () => ({ ...nativeFs, ...maybeFaultyFs.value }))
+if (faultyFs !== undefined) {
+  await mock.module("node:fs", () => ({ ...nativeFs, ...faultyFs }))
 }
 
 const { acquireStartLock } = await import("@efftui/server/lock.ts")
