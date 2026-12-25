@@ -16,7 +16,7 @@ import type { RowWindow } from "@efftui/ui/overflow.ts"
 
 import * as TimelineLayout from "./TimelineLayout.ts"
 import type { BarTone, TimelineRow } from "./TimelineLayout.ts"
-import * as Machine from "./machine.ts"
+import * as State from "./state.ts"
 
 export const durationCells = 10
 
@@ -97,17 +97,17 @@ const paneRow = (row: TimelineRow, chart: Bars.Cells, now: bigint): PaneRow => (
   isSelected: row.isSelected,
 })
 
-const rootOf = (context: Machine.TimelineContext) =>
-  TraceScope.match(context.scope, {
+const rootOf = (state: State.TimelineState) =>
+  TraceScope.match(state.scope, {
     AllTraces: () => Option.none<SpanTree.SpanNode>(),
-    Trace: (trace) => SpanTree.find(context.tree, trace.rootId),
+    Trace: (trace) => SpanTree.find(state.tree, trace.rootId),
   })
 
 const traceIdOf = (node: SpanTree.SpanNode) => SpanTree.snapshotOf(node.source).traceId
 
-const titleOf = (context: Machine.TimelineContext, columns: number) =>
+const titleOf = (state: State.TimelineState, columns: number) =>
   DisplayText.endEllipsis(
-    Option.match(rootOf(context), {
+    Option.match(rootOf(state), {
       onNone: () => "Waterfall · all traces",
       onSome: (root) => `Waterfall · ${SpanTree.label(root)} · ${traceIdOf(root)}`,
     }),
@@ -118,9 +118,9 @@ const offsetText = (nanos: bigint) => (nanos === 0n ? "0" : SpanText.shortDurati
 
 type Form = "full" | "compact"
 
-const windowText = (context: Machine.TimelineContext, form: Form) =>
-  Option.map(context.framing, (framing) => {
-    const origin = Machine.originOf(context, framing.bounds)
+const windowText = (state: State.TimelineState, form: Form) =>
+  Option.map(state.framing, (framing) => {
+    const origin = State.originOf(state, framing.bounds)
     const zoomed = framing.window.start !== framing.bounds.start || framing.window.end !== framing.bounds.end
 
     const range = (shown: ViewWindow.TimeWindow) =>
@@ -142,48 +142,44 @@ const traceNumber = (tree: SpanTree.SpanTree, rootId: string) =>
     Option.getOrElse(() => 0),
   ) + 1
 
-const scopeText = (context: Machine.TimelineContext, form: Form) =>
-  TraceScope.match(context.scope, {
+const scopeText = (state: State.TimelineState, form: Form) =>
+  TraceScope.match(state.scope, {
     AllTraces: () => [
-      DisplayText.plural(context.tree.roots.length, "trace"),
-      DisplayText.plural(SpanTree.spanCounts(context.tree).reported, "span"),
+      DisplayText.plural(state.tree.roots.length, "trace"),
+      DisplayText.plural(SpanTree.spanCounts(state.tree).reported, "span"),
     ],
     Trace: (trace) => [
       form === "full"
-        ? `trace ${traceNumber(context.tree, trace.rootId)} of ${context.tree.roots.length}`
-        : `trace ${traceNumber(context.tree, trace.rootId)}/${context.tree.roots.length}`,
-      DisplayText.plural(SpanTree.traceSpanCounts(context.tree, trace.rootId).reported, "span"),
+        ? `trace ${traceNumber(state.tree, trace.rootId)} of ${state.tree.roots.length}`
+        : `trace ${traceNumber(state.tree, trace.rootId)}/${state.tree.roots.length}`,
+      DisplayText.plural(SpanTree.traceSpanCounts(state.tree, trace.rootId).reported, "span"),
     ],
   })
 
-const followText = (context: Machine.TimelineContext, form: Form) => {
-  if (context.following) {
+const followText = (state: State.TimelineState, form: Form) => {
+  if (state.following) {
     return "following"
   }
 
   return form === "full" ? "not following" : "follow off"
 }
 
-const summaryText = (context: Machine.TimelineContext, form: Form, withScope: boolean) =>
+const summaryText = (state: State.TimelineState, form: Form, withScope: boolean) =>
   Array.join(
-    [
-      ...(withScope ? scopeText(context, form) : []),
-      ...Option.toArray(windowText(context, form)),
-      followText(context, form),
-    ],
+    [...(withScope ? scopeText(state, form) : []), ...Option.toArray(windowText(state, form)), followText(state, form)],
     " · ",
   )
 
-const isZoomed = (context: Machine.TimelineContext) =>
+const isZoomed = (state: State.TimelineState) =>
   Option.exists(
-    context.framing,
+    state.framing,
     (framing) => framing.window.start !== framing.bounds.start || framing.window.end !== framing.bounds.end,
   )
 
-const summaryOf = (context: Machine.TimelineContext): Summary => ({
-  full: summaryText(context, "full", true),
-  compact: summaryText(context, "compact", true),
-  essential: summaryText(context, "compact", !isZoomed(context)),
+const summaryOf = (state: State.TimelineState): Summary => ({
+  full: summaryText(state, "full", true),
+  compact: summaryText(state, "compact", true),
+  essential: summaryText(state, "compact", !isZoomed(state)),
 })
 
 export type FittedSummary = {
@@ -212,57 +208,57 @@ export const fitSummary: {
   )
 })
 
-const scopeActionOf = (context: Machine.TimelineContext) =>
-  TraceScope.match(context.scope, { AllTraces: () => "one trace", Trace: () => "all traces" })
+const scopeActionOf = (state: State.TimelineState) =>
+  TraceScope.match(state.scope, { AllTraces: () => "one trace", Trace: () => "all traces" })
 
-export const timelinePane = (context: Machine.TimelineContext): TimelinePane => {
-  const layout = Machine.layoutOf(context)
+export const timelinePane = (state: State.TimelineState): TimelinePane => {
+  const layout = State.layoutOf(state)
   const columns = columnsFor(LayoutBudget.inside(layout.main, layout.roomy).columns)
-  const order = TimelineLayout.rowOrder(context.tree, context.scope, context.expanded)
-  const details = Machine.detailsOf(context)
+  const order = TimelineLayout.rowOrder(state.tree, state.scope, state.expanded)
+  const details = State.detailsOf(state)
 
-  const rows = Option.match(context.framing, {
+  const rows = Option.match(state.framing, {
     onNone: () => [],
     onSome: (framing) =>
       Array.map(
         TimelineLayout.rows(
           {
-            tree: context.tree,
-            scope: context.scope,
-            expanded: context.expanded,
-            selected: Option.map(context.selection, (selection) => selection.spanId),
+            tree: state.tree,
+            scope: state.scope,
+            expanded: state.expanded,
+            selected: Option.map(state.selection, (selection) => selection.spanId),
             bounds: framing.bounds,
             window: framing.window,
             width: columns.chart,
-            now: context.now,
+            now: state.now,
           },
-          { start: context.scrollTop, count: LayoutBudget.tableRows(layout) },
+          { start: state.scrollTop, count: LayoutBudget.tableRows(layout) },
         ),
-        (row) => paneRow(row, columns.chart, context.now),
+        (row) => paneRow(row, columns.chart, state.now),
       ),
   })
 
   return {
     layout,
-    title: titleOf(context, layout.main.columns),
-    summary: summaryOf(context),
+    title: titleOf(state, layout.main.columns),
+    summary: summaryOf(state),
     summaryColumns: LayoutBudget.inside(layout.main, layout.roomy).columns,
-    scopeAction: scopeActionOf(context),
+    scopeAction: scopeActionOf(state),
     columns,
-    ruler: Option.match(context.framing, {
+    ruler: Option.match(state.framing, {
       onNone: () => " ".repeat(columns.chart),
-      onSome: (framing) => ruler(framing.window, columns.chart, Machine.originOf(context, framing.bounds).at),
+      onSome: (framing) => ruler(framing.window, columns.chart, State.originOf(state, framing.bounds).at),
     }),
     rows,
     window: {
-      first: context.scrollTop,
+      first: state.scrollTop,
       shown: rows.length,
       total: order.length,
-      selected: Option.map(context.selection, (selection) => selection.index),
+      selected: Option.map(state.selection, (selection) => selection.index),
     },
-    storeIsEmpty: Array.isReadonlyArrayEmpty(context.tree.roots),
+    storeIsEmpty: Array.isReadonlyArrayEmpty(state.tree.roots),
     details,
-    detailsTop: Details.shownOffset(context.details.top, details.full.length, Machine.detailsRows(context)),
-    detailsCursor: Details.cursorLine(context.details, details.full),
+    detailsTop: Details.shownOffset(state.details.top, details.full.length, State.detailsRows(state)),
+    detailsCursor: Details.cursorLine(state.details, details.full),
   }
 }

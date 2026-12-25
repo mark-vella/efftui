@@ -29,9 +29,10 @@ import { createEffectActor, send, waitFor } from "@xstate/effect"
 import type { EffectActor } from "@xstate/effect"
 
 import * as TimelineLayout from "./TimelineLayout.ts"
-import { timelineDetailsSelected, timelineMachine, timelineSelected } from "./machine.ts"
+import { timelineMachine } from "./machine.ts"
 import type { TimelineContext, TimelineEvent } from "./machine.ts"
 import { timelinePane } from "./pane.ts"
+import { timelineDetailsSelected, timelineSelected } from "./state.ts"
 
 type TimelineActor = EffectActor<typeof timelineMachine>
 

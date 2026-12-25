@@ -8,7 +8,7 @@ import { flame } from "./views/flame/atoms.ts"
 import { heatmap } from "./views/heatmap/atoms.ts"
 import { TracerEvents } from "./views/tree/TracerPane.ts"
 import { timeline } from "./views/waterfall/atoms.ts"
-import { selectedTraceRoot } from "./views/waterfall/machine.ts"
+import { selectedTraceRoot } from "./views/waterfall/state.ts"
 
 const waterfallTraceAtom = timeline.select((snapshot) => selectedTraceRoot(snapshot.context))
 
