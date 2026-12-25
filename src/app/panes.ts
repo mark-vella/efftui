@@ -27,6 +27,7 @@ import { WaterfallEvents, WaterfallPane } from "@efftui/tracer/views/waterfall/W
 import { AttachDialog } from "@efftui/ui/AttachDialog.ts"
 import { HelpPanel } from "@efftui/ui/HelpPanel.ts"
 import { StatusLine } from "@efftui/ui/StatusLine.ts"
+import { ThemePicker } from "@efftui/ui/ThemePicker.ts"
 import { crashedLine, crashedPane } from "@efftui/ui/crashed-pane.ts"
 import { headerRows } from "@efftui/ui/layout-budget.ts"
 import { reconnectBanner } from "@efftui/ui/reconnect-banner.ts"
@@ -114,6 +115,7 @@ const Panes = OpenTui.component({
       status: Component.child(StatusLine, { props: { session, claims } }),
       help: Component.child(HelpPanel),
       attach: Component.child(AttachDialog),
+      themes: Component.child(ThemePicker),
     }
   },
 }).make({
@@ -158,9 +160,10 @@ const Panes = OpenTui.component({
         h.children.status({ fallback: line(1) }),
         reconnectBanner({ h, theme, link }),
         Match.value(topMode(h.props.at)).pipe(
-          Match.whenOr("base", "themes", () => null),
+          Match.when("base", () => null),
           Match.when("help", () => h.children.help({ fallback: pane })),
           Match.when("attach", () => h.children.attach({ fallback: pane })),
+          Match.when("themes", () => h.children.themes({ fallback: pane })),
           Match.exhaustive,
         ),
         Option.match(whichKey, { onNone: () => null, onSome: (menu) => whichKeyPanel({ h, theme, menu }) }),

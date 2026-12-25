@@ -1,7 +1,6 @@
 import * as Array from "effect/Array"
 import * as MutableRef from "effect/MutableRef"
 import * as Record from "effect/Record"
-import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import { transition } from "xstate"
 import type { SnapshotFrom } from "xstate"
 
@@ -13,8 +12,6 @@ import type { Mode, Pane } from "@efftui/app/state.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import { switchesViews } from "@efftui/app/views.ts"
 import type { ViewId } from "@efftui/app/views.ts"
-import { themeEntriesAtom, themes } from "@efftui/theme/atoms.ts"
-import type { ThemeEvent } from "@efftui/theme/machine.ts"
 import type { KeyEvent, Renderable } from "@opentui/core"
 import type { CommandContext, Keymap } from "@opentui/keymap"
 import {
@@ -91,10 +88,9 @@ const appEventSender = (keymap: AppKeymap, panes: MountedPanes, actor: AppActor)
   }
 }
 
-const commandRuns = (registry: AtomRegistry.AtomRegistry, sendApp: (event: AppEvent) => void, panes: MountedPanes) => {
+const commandRuns = (sendApp: (event: AppEvent) => void, panes: MountedPanes) => {
   const send = (event: AppEvent) => () => sendApp(event)
   const publish = (command: CommandId) => () => panes.publish(command)
-  const sendTheme = (event: ThemeEvent) => () => registry.set(themes.send, event)
   const goTo = (surface: SurfaceId) => send({ type: "SURFACE.SELECT", surface })
 
   return {
@@ -125,17 +121,17 @@ const commandRuns = (registry: AtomRegistry.AtomRegistry, sendApp: (event: AppEv
     "go.breakpoints": goTo("breakpoints"),
     "go.tracer-extended": send({ type: "VIEW.SHOW", surface: "tracer", view: "waterfall" }),
     "theme.pick": () => {
-      sendTheme({ type: "PICKER.OPEN" })()
+      publish("theme.pick")()
       send({ type: "THEMES.OPEN" })()
     },
-    "theme.next": () => sendTheme({ type: "PICKER.NEXT", entries: registry.get(themeEntriesAtom) })(),
-    "theme.prev": () => sendTheme({ type: "PICKER.PREV", entries: registry.get(themeEntriesAtom) })(),
+    "theme.next": publish("theme.next"),
+    "theme.prev": publish("theme.prev"),
     "theme.submit": () => {
-      sendTheme({ type: "PICKER.SUBMIT" })()
+      publish("theme.submit")()
       send({ type: "MODE.POP" })()
     },
     "theme.cancel": () => {
-      sendTheme({ type: "PICKER.CANCEL" })()
+      publish("theme.cancel")()
       send({ type: "MODE.POP" })()
     },
     "session.export": publish("session.export"),
@@ -236,17 +232,15 @@ const registerQuitClearsPendingSequence = (keymap: AppKeymap, keybinds: Keybinds
 export const registerAppKeymap = ({
   keymap,
   keybinds,
-  registry,
   appActor,
   panes,
 }: {
   readonly keymap: AppKeymap
   readonly keybinds: Keybinds
-  readonly registry: AtomRegistry.AtomRegistry
   readonly appActor: AppActor
   readonly panes: MountedPanes
 }) => {
-  const runs = commandRuns(registry, appEventSender(keymap, panes, appActor), panes)
+  const runs = commandRuns(appEventSender(keymap, panes, appActor), panes)
 
   const disposers = [
     keymap.registerLayerFields({

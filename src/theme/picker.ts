@@ -86,16 +86,19 @@ export const moving: {
   })
 })
 
-/** The theme to paint: the highlighted one while picking, else `selected`. */
-export const shownTheme: {
-  (maybePicking: Option.Option<Picking>): (selected: Catalog.ThemeId) => Catalog.ThemeId
-  (selected: Catalog.ThemeId, maybePicking: Option.Option<Picking>): Catalog.ThemeId
-} = Function.dual(2, (selected: Catalog.ThemeId, maybePicking: Option.Option<Picking>) =>
-  maybePicking.pipe(
+export type ThemeChoice = typeof ThemeChoice.Type
+
+/** The theme in use, and the picker while it is open. */
+export const ThemeChoice = Schema.Struct({ selected: Catalog.ThemeId, picking: Schema.Option(Picking) })
+
+export const choiceOf = (selected: Catalog.ThemeId): ThemeChoice => ({ selected, picking: Option.none() })
+
+/** The theme to paint: the highlighted one while picking, else the one in use. */
+export const shownTheme = ({ selected, picking }: ThemeChoice): Catalog.ThemeId =>
+  picking.pipe(
     Option.flatMap((active) => active.highlighted),
     Option.getOrElse(() => selected),
-  ),
-)
+  )
 
 export type PickerView = {
   readonly entries: ReadonlyArray<ThemeEntry>

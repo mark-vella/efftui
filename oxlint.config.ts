@@ -148,7 +148,6 @@ export default defineConfig(
           "src/server/events.ts",
           "src/server/origin.ts",
           "src/theme/atoms.ts",
-          "src/theme/machine.ts",
           "src/tracer/SpanStore.ts",
         ],
         rules: { "react/rules-of-hooks": "off" },

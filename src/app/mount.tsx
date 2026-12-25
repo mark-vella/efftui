@@ -1,4 +1,4 @@
-import type * as Context from "effect/Context"
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
@@ -12,11 +12,12 @@ import { resolveKeybinds } from "@efftui/keymap/keybind.ts"
 import { helpSections, helpSectionsAtom, syncWhichKey } from "@efftui/keymap/menus.ts"
 import { registerAppKeymap } from "@efftui/keymap/register.ts"
 import { syncStatusKeys } from "@efftui/keymap/status-keys.ts"
-import { omarchyAtom, themes } from "@efftui/theme/atoms.ts"
+import { ThemeState } from "@efftui/theme/ThemeState.ts"
+import { omarchyAtom, themeChoiceAtom } from "@efftui/theme/atoms.ts"
+import { choiceOf } from "@efftui/theme/picker.ts"
 import type { CliRenderer } from "@opentui/core"
 import { createDefaultOpenTuiKeymap } from "@opentui/keymap/opentui"
 import { createRoot } from "@opentui/react"
-import { waitFor } from "@xstate/effect"
 
 import { Shell } from "./Shell.tsx"
 import { appActor, appConfigAtom } from "./atoms.ts"
@@ -40,13 +41,14 @@ const mountOn = Effect.fn("mountApp")(function* (
   )
 
   yield* AtomRegistry.mount(registry, appActor)
-  yield* AtomRegistry.mount(registry, themes.actor)
   yield* AtomRegistry.mount(registry, omarchyAtom)
 
   const actor = yield* AtomRegistry.getResult(registry, appActor)
-  const themeActor = yield* AtomRegistry.getResult(registry, themes.actor)
 
-  yield* waitFor(themeActor, (snapshot) => snapshot.matches("ready"))
+  registry.set(
+    themeChoiceAtom,
+    services.pipe(Context.get(ThemeState), ({ initial }) => choiceOf(initial)),
+  )
   yield* AtomRegistry.getResult(registry, omarchyAtom).pipe(Effect.orDie)
 
   const config = yield* AtomRegistry.getResult(registry, appConfigAtom)
@@ -62,7 +64,7 @@ const mountOn = Effect.fn("mountApp")(function* (
   })
 
   yield* Effect.acquireRelease(
-    Effect.sync(() => registerAppKeymap({ keymap, keybinds, registry, appActor: actor, panes })),
+    Effect.sync(() => registerAppKeymap({ keymap, keybinds, appActor: actor, panes })),
     (unregister) => Effect.sync(unregister),
   )
 
