@@ -148,6 +148,25 @@ Rules:
   focused pane, `tab` / `shift+tab` to move between panes, `?` for help, `esc`
   to cancel, and discoverable sub-menus for everything else.
 
+### Moving to Effect UI
+
+The UI is moving from React and XState to Effect UI (`effect/ui`, `@effect/ui-opentui`), one section at a time. Until a
+section moves, the React and XState rules above hold for it. Read `repos/effect/packages/effect/src/ui` and
+`repos/effect/packages/ui/opentui` before writing a component.
+
+- Write a new view as an `OpenTui.component` in `<section>/views/<view>/<Name>.ts`, with its pure state changes in
+  `state.ts` beside it. `src/clients/views/list/` is the example. Do not add a React view or a machine.
+- A component's Model holds UI state only. Facts stay in Effect services and reach it through subscriptions. A side
+  effect is a `Command` or a `Mount`.
+- Shared parts: `src/ui/text.ts` (the only file that may use `h.text`, `h.span` and the other text elements),
+  `src/ui/measured.ts`, `src/ui/split-pane.ts`, `src/ui/shared.ts` and `src/keymap/KeyCommands.ts`. Add to one of them
+  only what the view you are writing needs.
+- `src/app/panes.ts` and `src/app/PanesSlot.tsx` draw the components inside the React shell. The header, status line and
+  notices stay React until slice 7, and the shell, dialogs and keymap registration until slice 8, which deletes both
+  files. Slice 9 removes React, XState, their lint rules and the rules above that name them.
+- Test a component with `src/testing/component.ts`: mount it with `TestHost.mount`, send keys with `press`, wait with
+  `reach`.
+
 ## Project Conventions
 
 - Application code lives in `src/`. `bun run lint`, `bun run fmt` and

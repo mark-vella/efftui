@@ -10,21 +10,17 @@ import { useTerminalDimensions } from "@opentui/react"
 import { DetailsRegion } from "./DetailsRegion.tsx"
 import type { DetailsView } from "./details.ts"
 import { paneFrame } from "./frame.ts"
-import { headerRows, isMeasured, split } from "./layout-budget.ts"
 import type { DetailsKind, Split } from "./layout-budget.ts"
+import { shownLayout } from "./split-pane.ts"
 import { useTheme } from "./use-theme.ts"
-
-const statusRows = 1
 
 export const useShownLayout: {
   (kind: DetailsKind): (measured: Split) => Split
   (measured: Split, kind: DetailsKind): Split
 } = Function.dual(2, function useShownLayout(measured: Split, kind: DetailsKind): Split {
-  const terminal = useTerminalDimensions()
+  const { width, height } = useTerminalDimensions()
 
-  return isMeasured(measured.main)
-    ? measured
-    : split({ columns: terminal.width, rows: Math.max(terminal.height - headerRows - statusRows, 0) }, kind)
+  return shownLayout(measured, kind, { columns: width, rows: height })
 })
 
 export const SplitPane = ({

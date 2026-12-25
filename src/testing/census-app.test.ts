@@ -5,11 +5,11 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
+import * as Atom from "effect/reactivity/Atom"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 
 import { appRuntime, runAppOn } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { nowAtom } from "@efftui/clients/views/list/atoms.ts"
 import { createEffectLogic, setupEffect, waitFor } from "@xstate/effect"
 import { createActorAtoms } from "@xstate/effect/atom"
 
@@ -59,6 +59,8 @@ const clockSentinel = setupEffect({
 })
 
 const sentinel = createActorAtoms(appRuntime, clockSentinel)
+
+const nowAtom = Atom.make(DateTime.now)
 
 const nowOn = Effect.fnUntraced(function* (layer: AppLayer) {
   const registry = yield* Effect.acquireRelease(
@@ -113,7 +115,7 @@ describe("the census clock", () => {
     }),
   )
 
-  it.live("the Clients' time reads the frozen instant while the system time is frozen", () =>
+  it.live("an atom outside the app runtime reads the frozen instant while the system time is frozen", () =>
     Effect.gen(function* () {
       yield* Effect.acquireRelease(Effect.sync(freezeSystemTime), () => Effect.sync(thawSystemTime))
 
@@ -123,7 +125,7 @@ describe("the census clock", () => {
     }),
   )
 
-  it.live("the Clients' time runs outside the app runtime, so the census clock alone leaves it on the live time", () =>
+  it.live("the census clock alone leaves an atom outside the app runtime on the live time", () =>
     Effect.gen(function* () {
       const now = yield* nowOn(emptyCensusApp)
 

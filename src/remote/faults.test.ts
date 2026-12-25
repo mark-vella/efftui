@@ -18,9 +18,10 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
+import * as TestHost from "effect/ui/testing/TestHost"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
-import { clientsMachine } from "@efftui/clients/views/list/machine.ts"
+import { ClientsPane } from "@efftui/clients/views/list/ClientsPane.ts"
 import * as CommandRequests from "@efftui/commands/CommandRequests.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
@@ -30,20 +31,20 @@ import { HeartbeatInterval } from "@efftui/server/events.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { isSessionRequestFailed } from "@efftui/session/error.ts"
+import { componentHost, press, reach } from "@efftui/testing/component.ts"
 import { checkoutSession, checkoutUrl } from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { remoteOverSession } from "@efftui/testing/remote-session.ts"
 import { sessionApi } from "@efftui/testing/session-api.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as TracerFixtures from "@efftui/tracer/fixtures.ts"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
 
 import * as RemoteSession from "./RemoteSession.ts"
 import { remoteServices } from "./layer.ts"
 
 const isOutcomeUnknown = Schema.is(OutcomeUnknown)
 
-const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer, componentHost))
 
 const quick = {
   ...RemoteSession.RemoteTimings.defaultValue(),
@@ -195,11 +196,14 @@ it.live("a closed session fails reads and writes with a typed outcome and leaves
 
     expect(Option.isSome(maybeState)).toBe(true)
 
-    const actor = yield* createEffectActor(clientsMachine).pipe(Effect.provideContext(context))
-    yield* send(actor, { type: "SERVER.TOGGLE" })
+    const pane = yield* TestHost.mount(ClientsPane, { focus: "main", active: true }).pipe(
+      Effect.provideContext(context),
+    )
+
+    yield* press("server.toggle")
+    yield* reach(pane, (model) => model.writes === 0)
     const notice = yield* Context.get(context, CommandRequests.CommandRequests).next
     expect(CommandRequests.CommandRequest.guards.Failed(notice)).toBe(true)
-    yield* waitFor(actor, (snapshot) => snapshot.matches("idle"))
   }),
 )
 
