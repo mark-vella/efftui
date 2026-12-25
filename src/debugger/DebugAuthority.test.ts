@@ -5,6 +5,7 @@ import * as DateTime from "effect/DateTime"
 import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
@@ -1442,9 +1443,11 @@ it.effect("an unbound HTTP TUI whose connect ends as its initial deadline passes
 
       yield* Deferred.await(started)
       yield* TestClock.adjust("10 seconds")
-      yield* Fiber.await(attaching)
-      const { controller, state } = yield* authority.status
+      const attached = yield* Fiber.await(attaching)
+      const { attachmentGeneration, controller, state } = yield* authority.status
 
+      expect(Exit.isFailure(attached)).toBe(true)
+      expect(attachmentGeneration).toBe(DebugAuthority.AttachmentGeneration.make(0))
       expect(controller).toEqual(Option.none())
       expect(DebugAuthority.DebuggerState.guards.Detached(state)).toBe(true)
     }).pipe(Effect.provide(authorityLayer), Effect.provideService(DebugAuthority.RemoteLeaseAdmission, true))
