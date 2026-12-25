@@ -2,9 +2,11 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
+import * as String from "effect/String"
 
 import { surfaceOrder } from "@efftui/app/surfaces.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
@@ -31,23 +33,39 @@ const sizes = [
 const debugSurfaces: ReadonlyArray<SurfaceId> = ["context", "span-stack", "fibers", "breakpoints"]
 
 const paneRows = (setup: TestRendererSetup) =>
-  Array.takeWhile(setup.captureCharFrame().split("\n").slice(headerRows), (row) => /^[┌│└]/.test(row))
+  Function.pipe(
+    setup.captureCharFrame(),
+    String.split("\n"),
+    Array.drop(headerRows),
+    Array.takeWhile((row) => /^[┌│└]/.test(row)),
+  )
 
 const frameEdges = { "┌": "┐", "│": "│", "└": "┘" } as const
 
+const labelled = (name: string, rows: ReadonlyArray<string>) =>
+  Array.map(rows, (row, index) => ({ row, label: `${name} ${index}: ${row}` }))
+
 const brokenBorders = (setup: TestRendererSetup, width: number) => {
   const rows = paneRows(setup)
-  const header = setup.captureCharFrame().split("\n").slice(0, headerRows)
+  const header = Function.pipe(setup.captureCharFrame(), String.split("\n"), Array.take(headerRows))
 
   const whole = (row: string) =>
     row.length === width &&
     Array.some(Record.toEntries(frameEdges), ([left, right]) => row.startsWith(left) && row.endsWith(right))
 
   return [
-    ...Array.flatMap(header, (row, index) => (/[┌┐└┘╭╮╰╯│]/.test(row) ? [`header ${index}: ${row}`] : [])),
+    ...Function.pipe(
+      labelled("header", header),
+      Array.filter((line) => /[┌┐└┘╭╮╰╯│]/.test(line.row)),
+      Array.map((line) => line.label),
+    ),
     ...(rows[0]?.startsWith("┌") === true ? [] : [`top: ${rows[0] ?? "no row"}`]),
     ...(rows.at(-1)?.startsWith("└") === true ? [] : [`bottom: ${rows.at(-1) ?? "no row"}`]),
-    ...Array.flatMap(rows, (row, index) => (whole(row) ? [] : [`row ${index}: ${row}`])),
+    ...Function.pipe(
+      labelled("row", rows),
+      Array.filter((line) => !whole(line.row)),
+      Array.map((line) => line.label),
+    ),
   ]
 }
 
@@ -146,7 +164,11 @@ describe("the header above a config problem", () => {
 
     await AppSession.frameShowing(setup, "Selected client")
 
-    const tops = paneRows(setup).flatMap((row, index) => (row.startsWith("┌") ? [`${index} ${row}`] : []))
+    const tops = Function.pipe(
+      paneRows(setup),
+      Array.map((row, index) => `${index} ${row}`),
+      Array.filter((row) => /^\d+ ┌/.test(row)),
+    )
 
     expect(brokenBorders(setup, 80)).toEqual([])
     expect(tops).toEqual([
@@ -167,7 +189,10 @@ const resize = async (setup: TestRendererSetup, height: number) => {
 }
 
 const rowsShown = (setup: TestRendererSetup) => {
-  const title = Array.findFirst(setup.captureCharFrame().split("\n"), (row) => row.startsWith("┌─ Waterfall · ")).pipe(
+  const title = Function.pipe(
+    setup.captureCharFrame(),
+    String.split("\n"),
+    Array.findFirst((row) => row.startsWith("┌─ Waterfall · ")),
     Option.map((row) => row.slice(3).split(" ─")[0] ?? ""),
     Option.getOrElse(() => ""),
   )
@@ -245,14 +270,12 @@ describe("the Clients pane", () => {
     await AppSession.frameShowing(setup, "No clients connected.")
 
     expect(
-      paneRows(setup)
-        .slice(6, 10)
-        .map((row) =>
-          row
-            .slice(2, -1)
-            .trimEnd()
-            .replace(/(?<=localhost:)\d+/, (port) => "#".repeat(port.length)),
-        ),
+      Array.map(paneRows(setup).slice(6, 10), (row) =>
+        row
+          .slice(2, -1)
+          .trimEnd()
+          .replace(/(?<=localhost:)\d+/, (port) => "#".repeat(port.length)),
+      ),
     ).toEqual([
       "Name your app with a name parameter on its DevTools URL:",
       "  DevTools.layer(",

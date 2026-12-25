@@ -12,6 +12,7 @@ import * as Option from "effect/Option"
 import * as Schedule from "effect/Schedule"
 import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
+import * as String from "effect/String"
 import * as Socket from "effect/socket/Socket"
 
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
@@ -30,7 +31,6 @@ Duration.seconds(30).pipe(Duration.toMillis, setDefaultTimeout)
 
 const size = { width: 120, height: 34 }
 
-/** The frames the app draws while `change` runs, one every turn or two of the event loop. */
 const framesDuring = async <E>(setup: TestRendererSetup, scope: Scope.Scope, change: Effect.Effect<unknown, E>) => {
   const fiber = await AppSession.inScope(scope, change.pipe(Effect.orDie, Effect.forkIn(scope)))
   const frames = Array.empty<string>()
@@ -81,7 +81,6 @@ const attached = async () => {
   return { setup, scope, clients: Context.get(context, InSession).clients }
 }
 
-/** Long enough for the app to draw a few frames. */
 const someFrames = Effect.callback<void>((resume) => {
   setImmediate(() => resume(Effect.void))
 }).pipe(Effect.repeat({ times: 8 }))
@@ -100,7 +99,6 @@ const portOf = (clients: DevToolsClients["Service"]) =>
     Effect.map((listening) => listening.port),
   )
 
-/** Starts and stops the server, connects two clients and swaps the active one, over and over. */
 const clientChurn = Effect.fnUntraced(
   function* (clients: DevToolsClients["Service"]) {
     yield* clients.start(0)
@@ -134,7 +132,7 @@ const clientChurn = Effect.fnUntraced(
 )
 
 const headerFacts = (frame: string) => {
-  const [line = ""] = frame.split("\n")
+  const [line] = String.split(frame, "\n")
 
   return {
     server: /server ([a-z]+)/.exec(line)?.[1],
@@ -172,8 +170,10 @@ for (const { where, start } of [
         (fact.header.count !== undefined && fact.header.count !== fact.pane.count),
     )
 
-    const seen = Array.dedupe(
-      Array.map(facts, (fact) => Array.join([fact.pane.server, fact.pane.active ?? "no client", fact.pane.count], " ")),
+    const seen = Function.pipe(
+      facts,
+      Array.map((fact) => Array.join([fact.pane.server, fact.pane.active ?? "no client", fact.pane.count], " ")),
+      Array.dedupe,
     )
 
     expect(seen.length).toBeGreaterThan(3)
@@ -221,13 +221,17 @@ test("the status line and the debug pane show the same session in every frame", 
   const facts = Array.map(frames, (frame) => ({ status: statusFacts(frame), pane: debugPaneFacts(frame) }))
   const apart = Array.filter(facts, (fact) => !Equal.equals(fact.status, fact.pane))
 
-  expect(Array.dedupe(Array.map(facts, (fact) => fact.pane.session))).toEqual(
-    expect.arrayContaining(["none", "paused"]),
-  )
+  expect(
+    Function.pipe(
+      facts,
+      Array.map((fact) => fact.pane.session),
+      Array.dedupe,
+    ),
+  ).toEqual(expect.arrayContaining(["none", "paused"]))
   expect(apart).toEqual([])
 })
 
-/** What only one view shows while there are no spans. The Waterfall and the Flame have no title until they are measured. */
+/** The Waterfall and the Flame have no title until they are measured. */
 const viewMarks = [
   "Tree · newest",
   "Operations · by",
@@ -241,7 +245,10 @@ const viewFacts = (frame: string) => ({
   pane: Array.filter(viewMarks, (mark) => frame.includes(mark)),
 })
 
-const factsOf = (view: number) => ({ header: `${view + 1}`, pane: Array.take(Array.drop(viewMarks, view), 1) })
+const factsOf = (view: number) => ({
+  header: `${view + 1}`,
+  pane: Function.pipe(viewMarks, Array.drop(view), Array.take(1)),
+})
 
 test("the first frame after v shows the view the header names", async () => {
   const { setup } = await embedded()

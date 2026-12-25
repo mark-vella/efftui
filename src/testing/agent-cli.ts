@@ -1,11 +1,12 @@
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Path from "effect/Path"
 import type * as Record from "effect/Record"
 import * as Stream from "effect/Stream"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
-const decodeText = <E>(output: Stream.Stream<Uint8Array, E>) => output.pipe(Stream.decodeText(), Stream.mkString)
+const decodeText = Function.flow(Stream.decodeText(), Stream.mkString)
 
 /**
  * Runs `efftui <args>` from the sources as its own process in `cwd`, with `HOME`, `XDG_CONFIG_HOME` and

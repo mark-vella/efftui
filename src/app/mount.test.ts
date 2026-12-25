@@ -8,6 +8,7 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Equal from "effect/Equal"
 import * as Fiber from "effect/Fiber"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import * as Match from "effect/Match"
@@ -137,7 +138,7 @@ const pressEscape = (setup: TestRendererSetup) => press(setup, "ESCAPE")
 const framedPaneRows = async (setup: TestRendererSetup, title: string) =>
   framedRowsIn(await AppSession.settledFrame(setup), title)
 
-const frameRows = async (setup: TestRendererSetup) => (await AppSession.settledFrame(setup)).split("\n")
+const frameRows = async (setup: TestRendererSetup) => String.split(await AppSession.settledFrame(setup), "\n")
 
 const headerRows = 4
 
@@ -167,7 +168,12 @@ const listeningPort = async (setup: TestRendererSetup) => {
 }
 
 const paneRow = async (setup: TestRendererSetup, text: string) =>
-  Array.findFirst(Array.getSomes((await frameRows(setup)).map(paneContent)), (content) => content.includes(text))
+  Function.pipe(
+    await frameRows(setup),
+    Array.map(paneContent),
+    Array.getSomes,
+    Array.findFirst((content) => content.includes(text)),
+  )
 
 const connectApp = (
   scope: Scope.Scope,
@@ -210,8 +216,11 @@ const framedRows = async (setup: TestRendererSetup, title: string) => {
   const rows = await frameRows(setup)
   const top = rows.findIndex((row) => row.startsWith(`┌─ ${title} `))
 
-  return Array.takeWhile(rows.slice(top + 1), (row) => row.startsWith("│")).map((row) =>
-    row.slice(2).replace(/ *│$/, ""),
+  return Function.pipe(
+    rows,
+    Array.drop(top + 1),
+    Array.takeWhile((row) => row.startsWith("│")),
+    Array.map((row) => row.slice(2).replace(/ *│$/, "")),
   )
 }
 
@@ -265,7 +274,7 @@ const serving = (status: DevToolsDomain.ServerStatus, appNames: ReadonlyArray<st
       const clients = yield* DevToolsClients
       const connectedAt = yield* DateTime.now
 
-      const apps = appNames.map((name, index) => ({
+      const apps = Array.map(appNames, (name, index) => ({
         id: DevToolsDomain.ClientId.make(index + 1),
         name: DevToolsDomain.ClientName.make(name),
         connectedAt,
@@ -370,13 +379,16 @@ const withLongTraceId: AppLayer = withSpans(checkoutIn(longTraceId)).pipe(
   Layer.provideMerge(wallClockAt(checkoutStart + 4_000_000n)),
 )
 
-const paneRows = async (setup: TestRendererSetup) => Array.getSomes((await frameRows(setup)).map(paneContent))
+const paneRows = async (setup: TestRendererSetup) =>
+  Function.pipe(await frameRows(setup), Array.map(paneContent), Array.getSomes)
 
 const detailsRows = async (setup: TestRendererSetup) =>
-  Array.getSomes(
-    (await frameRows(setup)).map((row) =>
+  Function.pipe(
+    await frameRows(setup),
+    Array.map((row) =>
       Option.fromNullishOr(/││ (.*?) *│$/.exec(row)?.[1]).pipe(Option.map((inside) => inside.trimEnd())),
     ),
+    Array.getSomes,
   )
 
 const colorsOfBackground = async (setup: TestRendererSetup) =>
@@ -396,9 +408,10 @@ const paneTitleOf = (view: string) =>
   )
 
 const spanRows = async (setup: TestRendererSetup) =>
-  Array.map(
-    Array.filter(await treeRows(setup), (row) => /^ *[▸▾·] /.test(row)),
-    (row) => row.replaceAll(/(\S) {2,}/g, "$1  ").trimEnd(),
+  Function.pipe(
+    await treeRows(setup),
+    Array.filter((row) => /^ *[▸▾·] /.test(row)),
+    Array.map((row) => row.replaceAll(/(\S) {2,}/g, "$1  ").trimEnd()),
   )
 
 const overflowRow = async (setup: TestRendererSetup) =>
@@ -448,27 +461,35 @@ const numberedRoots = (count: number) =>
 const selectedBackground: Rgba = [40, 52, 87, 255]
 
 const isHighlighted = async (setup: TestRendererSetup, text: string) =>
-  (await AppSession.settledSpans(setup)).lines
-    .flatMap((line) => line.spans)
-    .some((textSpan) => textSpan.text.includes(text) && Equal.equals(textSpan.bg.toInts(), selectedBackground))
+  Function.pipe(
+    (await AppSession.settledSpans(setup)).lines,
+    Array.flatMap((line) => line.spans),
+    Array.some((textSpan) => textSpan.text.includes(text) && Equal.equals(textSpan.bg.toInts(), selectedBackground)),
+  )
 
 const paneBorderColors = async (setup: TestRendererSetup) =>
-  ((await AppSession.settledSpans(setup)).lines[headerRows]?.spans ?? [])
-    .filter((textSpan) => textSpan.text.startsWith("┌"))
-    .map((textSpan) => textSpan.fg.toInts())
+  Function.pipe(
+    (await AppSession.settledSpans(setup)).lines[headerRows]?.spans ?? [],
+    Array.filter((textSpan) => textSpan.text.startsWith("┌")),
+    Array.map((textSpan) => textSpan.fg.toInts()),
+  )
 
 const highlightedOn = async (setup: TestRendererSetup, row: number) =>
-  ((await AppSession.settledSpans(setup)).lines[row]?.spans ?? [])
-    .filter((textSpan) => Equal.equals(textSpan.bg.toInts(), selectedBackground) && textSpan.text.trim() !== "")
-    .map((textSpan) => textSpan.text.trim())
+  Function.pipe(
+    (await AppSession.settledSpans(setup)).lines[row]?.spans ?? [],
+    Array.filter((textSpan) => Equal.equals(textSpan.bg.toInts(), selectedBackground) && textSpan.text.trim() !== ""),
+    Array.map((textSpan) => textSpan.text.trim()),
+  )
 
-const sectionShown = async (setup: TestRendererSetup) => (await highlightedOn(setup, 1)).join(" ")
+const sectionShown = async (setup: TestRendererSetup) => Array.join(await highlightedOn(setup, 1), " ")
 
 const viewShown = async (setup: TestRendererSetup) =>
-  ((await AppSession.settledSpans(setup)).lines[2]?.spans ?? [])
-    .filter((textSpan) => (textSpan.attributes & TextAttributes.UNDERLINE) !== 0)
-    .map((textSpan) => textSpan.text.trim())
-    .join(" ")
+  Function.pipe(
+    (await AppSession.settledSpans(setup)).lines[2]?.spans ?? [],
+    Array.filter((textSpan) => (textSpan.attributes & TextAttributes.UNDERLINE) !== 0),
+    Array.map((textSpan) => textSpan.text.trim()),
+    Array.join(" "),
+  )
 
 describe("app shell", () => {
   test("first frame shows the seven sections with Clients highlighted, no sidebar, the stopped server, and key hints", async () => {
@@ -476,7 +497,13 @@ describe("app shell", () => {
     const frame = await AppSession.settledFrame(setup)
     const rows = await frameRows(setup)
 
-    expect(rows.slice(0, 4).map((row) => row.trimEnd())).toEqual([
+    expect(
+      Function.pipe(
+        rows,
+        Array.take(4),
+        Array.map((row) => row.trimEnd()),
+      ),
+    ).toEqual([
       " efftui  server stopped",
       expect.stringMatching(
         /^ {2}Clients {2}Tracer {2}Metrics {2}Context {2}Stack {2}Fibers {2}Breakpoints +\[ \] section$/,
@@ -852,7 +879,9 @@ describe("help panel", () => {
 
     expect(top).toBe(5)
     expect(rows[lastRow + 1]).toContain("╰──")
-    expect(rows.filter((row) => row.includes("│ Selection ") || row.includes("│ y ") || row.includes("│ o "))).toEqual([
+    expect(
+      Array.filter(rows, (row) => row.includes("│ Selection ") || row.includes("│ y ") || row.includes("│ o ")),
+    ).toEqual([
       expect.stringContaining("│ Selection "),
       expect.stringContaining("│ y             Copy the selected row's value "),
       expect.stringContaining("│ o             Open the selected row's location in an editor "),
@@ -865,7 +894,7 @@ describe("help panel", () => {
     await press(setup, "?")
     await setup.renderOnce()
 
-    const rows = (await frameRows(setup)).filter((row) => /│ (0|t|enter) +(Waterfall|Flame):/.test(row))
+    const rows = Array.filter(await frameRows(setup), (row) => /│ (0|t|enter) +(Waterfall|Flame):/.test(row))
 
     expect(rows).toEqual([
       expect.stringContaining("│ 0             Waterfall: fit the whole trace "),
@@ -961,9 +990,11 @@ describe("clients pane", () => {
     await frameWhere(setup, showing("demo-app · #1 · active"))
 
     expect([
-      (await detailsRows(setup)).slice(0, 6),
-      Array.filter(await paneRows(setup), (row) => / {2}\d\d:\d\d:\d\d /.test(row)).map((row) =>
-        row.slice(11).trimEnd(),
+      Array.take(await detailsRows(setup), 6),
+      Function.pipe(
+        await paneRows(setup),
+        Array.filter((row) => / {2}\d\d:\d\d:\d\d /.test(row)),
+        Array.map((row) => row.slice(11).trimEnd()),
       ),
     ]).toEqual([
       [
@@ -1078,7 +1109,7 @@ describe("clients pane", () => {
     const secondScope = Scope.forkUnsafe(scope)
 
     await connectAppsInTurn(setup, { scope, port, names: ["first"] })
-    await connectAppsInTurn(setup, { scope: secondScope, port, names: ["first", "second"].slice(1) })
+    await connectAppsInTurn(setup, { scope: secondScope, port, names: Array.drop(["first", "second"], 1) })
     await press(setup, "TAB")
     await press(setup, "j")
     await press(setup, "j")
@@ -1255,8 +1286,10 @@ describe("clients pane", () => {
     expect(frame).toContain("│ Server stopped ")
     expect(frame).not.toContain("● demo-app")
     expect(
-      Array.filter(await paneRows(setup), (row) => row.includes("demo-app") || row.includes("server ")).map((row) =>
-        row.slice(11),
+      Function.pipe(
+        await paneRows(setup),
+        Array.filter((row) => row.includes("demo-app") || row.includes("server ")),
+        Array.map((row) => row.slice(11)),
       ),
     ).toEqual([
       "server                     stopped",
@@ -1746,7 +1779,7 @@ describe("tracer pane", () => {
       `· gone.job  ${frozen[0] ?? "no duration"}  LAST SEEN`,
       expect.stringMatching(/^· live\.job {2}\S+\+ {2}RUNNING$/),
     ])
-    expect((await framedPaneRows(setup, "Selected path · aggregate")).join("\n")).toContain(
+    expect(Array.join(await framedPaneRows(setup, "Selected path · aggregate"), "\n")).toContain(
       "1 running · 1 last seen running",
     )
   })
@@ -1956,7 +1989,7 @@ describe("tracer pane", () => {
     await press(setup, "r")
     await frameWhere(setup, showing("No spans yet."))
 
-    expect([(await treeRows(setup)).slice(0, 4), (await detailsRows(setup))[0]]).toEqual([
+    expect([Array.take(await treeRows(setup), 4), (await detailsRows(setup))[0]]).toEqual([
       [
         "all clients · 0 traces · 0 spans · 0 failed · 0 running",
         "",
@@ -2014,16 +2047,18 @@ describe("tracer pane", () => {
 })
 
 const metricRowBackground = async (setup: TestRendererSetup, metric: { readonly kind: string; readonly id: string }) =>
-  (await AppSession.settledSpans(setup)).lines
-    .filter((line) =>
-      line.spans
-        .map((textSpan) => textSpan.text)
-        .join("")
-        .includes(`${metric.kind} ${metric.id}`),
-    )
-    .flatMap((line) => line.spans.filter((textSpan) => textSpan.text.includes(metric.id)))
-    .map((textSpan) => textSpan.bg.toInts().join(","))
-    .at(0)
+  Function.pipe(
+    (await AppSession.settledSpans(setup)).lines,
+    Array.filter((line) =>
+      Function.pipe(
+        line.spans,
+        Array.map((textSpan) => textSpan.text),
+        Array.join(""),
+      ).includes(`${metric.kind} ${metric.id}`),
+    ),
+    Array.flatMap((line) => Array.filter(line.spans, (textSpan) => textSpan.text.includes(metric.id))),
+    Array.map((textSpan) => textSpan.bg.toInts().join(",")),
+  ).at(0)
 
 const openMetricsPane = async (setup: TestRendererSetup) => {
   await press(setup, "]")
@@ -2126,7 +2161,7 @@ describe("metrics pane", () => {
     expect([
       await metricRowBackground(setup, { kind: "H", id: "demo.latency" }),
       selected === other,
-      (await detailsRows(setup)).slice(0, 2),
+      Array.take(await detailsRows(setup), 2),
     ]).toEqual([selected, false, ["demo.latency", expect.stringMatching(/^Histogram · unit ms · [\d.]+ ms \(mean\)$/)]])
   })
 
@@ -2210,7 +2245,13 @@ describe("metrics pane", () => {
     )
     await frameWhere(setup, showing("a.first"))
 
-    expect(Array.map(Array.drop(await paneLines(setup), 1), (line) => line.replaceAll(/ +/g, " "))).toEqual([
+    expect(
+      Function.pipe(
+        await paneLines(setup),
+        Array.drop(1),
+        Array.map((line) => line.replaceAll(/ +/g, " ")),
+      ),
+    ).toEqual([
       "· C a.first 1",
       "▾ S s.latency 88 (p100)",
       " p50 77",
@@ -2294,7 +2335,12 @@ const debuggeeFrameWhere = (setup: TestRendererSetup, predicate: (frame: string)
 
 const squeezed = (row: string) => row.replaceAll(/(\S) {2,}/g, "$1  ").trimEnd()
 
-const showingRow = (text: string) => (frame: string) => frame.split("\n").some((row) => squeezed(row).includes(text))
+const showingRow = (text: string) => (frame: string) =>
+  Function.pipe(
+    frame,
+    String.split("\n"),
+    Array.some((row) => squeezed(row).includes(text)),
+  )
 
 const debugRows = async (setup: TestRendererSetup) => Array.map(await paneRows(setup), squeezed)
 
@@ -2310,17 +2356,18 @@ const debuggeeTest = (name: string, run: () => Promise<void>) =>
 const selectedPaneRow = async (setup: TestRendererSetup) => {
   const rows = await frameRows(setup)
 
-  return Array.findFirst(
-    Array.getSomes(
-      (await AppSession.settledSpans(setup)).lines.map((line, index) =>
-        line.spans.some(
-          (textSpan) => Equal.equals(textSpan.bg.toInts(), selectedBackground) && textSpan.text.trim() !== "",
-        )
-          ? paneContent(rows[index] ?? "")
-          : Option.none(),
-      ),
+  return Function.pipe(
+    (await AppSession.settledSpans(setup)).lines,
+    Array.map((line, index) =>
+      Array.some(
+        line.spans,
+        (textSpan) => Equal.equals(textSpan.bg.toInts(), selectedBackground) && textSpan.text.trim() !== "",
+      )
+        ? paneContent(rows[index] ?? "")
+        : Option.none(),
     ),
-    () => true,
+    Array.getSomes,
+    Array.findFirst(() => true),
   )
 }
 
@@ -2453,7 +2500,7 @@ describe("debug surfaces", () => {
 
     expect(await titleRow(setup)).toContain("┌─ Effect Context ─")
     expect((await debugRows(setup))[0]).toBe("No debug session. Attach with ctrl+x d a.")
-    expect((await detailsOf(setup, "Selected service")).slice(0, 4)).toEqual([
+    expect(Array.take(await detailsOf(setup, "Selected service"), 4)).toEqual([
       "No debug session",
       "Start your program with node --inspect or",
       "bun --inspect, then attach.",
@@ -2474,7 +2521,7 @@ describe("debug surfaces", () => {
     expect(await statusRow(setup)).toStartWith(" ● debug paused │ ")
     expect(await titleRow(setup)).toContain("┌─ Effect Context · paused fiber ─")
     expect((await debugRows(setup))[0]).toBe("Paused (other) at debuggee.ts:12:3. Resume with ctrl+x d p.")
-    expect((await detailsOf(setup, "Selected service")).slice(0, 2)).toEqual([
+    expect(Array.take(await detailsOf(setup, "Selected service"), 2)).toEqual([
       "@markvella/efftui/demo/debuggee/Inventory",
       "A service in the paused fiber's context.",
     ])
@@ -2596,9 +2643,9 @@ describe("debug surfaces", () => {
       (frame) => showingRow("(current)  demo.restock")(frame) && lacking(`${heartbeat} `)(frame),
     )
 
-    expect((await debugRows(setup)).filter((row) => row.includes(`${heartbeat} `))).toEqual([])
+    expect(Array.filter(await debugRows(setup), (row) => row.includes(`${heartbeat} `))).toEqual([])
     expect(await selectedPaneRow(setup)).not.toEqual(Option.none())
-    expect((await debugRows(setup)).filter((row) => row.endsWith("Interrupted  false"))).toHaveLength(1)
+    expect(Array.filter(await debugRows(setup), (row) => row.endsWith("Interrupted  false"))).toHaveLength(1)
     expect(await statusRow(setup)).toStartWith(" ● debug paused │ ")
   })
 
@@ -2644,7 +2691,7 @@ describe("debug surfaces", () => {
     await showSurface(setup, "b")
     await frameWhere(setup, showing("debug failed"))
 
-    expect([(await debugRows(setup))[0], ...(await detailsOf(setup, "Selected value")).slice(0, 6)]).toEqual([
+    expect([(await debugRows(setup))[0], ...Array.take(await detailsOf(setup, "Selected value"), 6)]).toEqual([
       "The debug session failed.",
       "Debug session failed",
       "Use the ws:// or wss:// inspector URL printed",
@@ -2665,7 +2712,7 @@ describe("debug surfaces", () => {
     await showSurface(setup, "b")
     await frameWhere(setup, showing("debug failed"))
 
-    expect([(await debugRows(setup))[0], ...(await detailsOf(setup, "Selected value")).slice(0, 5)]).toEqual([
+    expect([(await debugRows(setup))[0], ...Array.take(await detailsOf(setup, "Selected value"), 5)]).toEqual([
       "The debug session failed: another debugger is attached to the debuggee.",
       "Debug session failed",
       "another debugger is attached to the debuggee",
@@ -2689,7 +2736,7 @@ describe("debug surfaces", () => {
     await showSurface(setup, "b")
     await frameWhere(setup, showing("debug failed"))
 
-    expect([(await debugRows(setup))[0], ...(await detailsOf(setup, "Selected value")).slice(0, 6)]).toEqual([
+    expect([(await debugRows(setup))[0], ...Array.take(await detailsOf(setup, "Selected value"), 6)]).toEqual([
       "The debug session failed.",
       "Debug session failed",
       "another Effect instrumentation is installed in the",
@@ -2709,8 +2756,8 @@ describe("debug surfaces", () => {
     await frameWhere(setup, showing("defect check failed"))
 
     expect([
-      ...(await debugRows(setup)).slice(0, 4),
-      ...(await detailsOf(setup, "Selected fiber")).slice(0, 3),
+      ...Array.take(await debugRows(setup), 4),
+      ...Array.take(await detailsOf(setup, "Selected fiber"), 3),
     ]).toEqual([
       "Paused (other); defect check failed. Resume with ctrl+x d p.",
       "Agent control off. Allow with ctrl+x d g.",
@@ -2747,7 +2794,7 @@ describe("debug surfaces", () => {
     await pressSequence(setup, ["d", "p"])
     await frameWhere(setup, showing(given.problem[0]))
 
-    expect((await paneRows(setup)).slice(0, 2 + given.problem.length)).toEqual([
+    expect(Array.take(await paneRows(setup), 2 + given.problem.length)).toEqual([
       given.notice,
       "Agent control off. Allow with ctrl+x d g.",
       ...given.problem,
@@ -2763,7 +2810,7 @@ describe("debug surfaces", () => {
     await press(setup, "x")
     await frameWhere(setup, showing("fiber #7 is not tracked; check the current fiber list before choosing a fiber to"))
 
-    expect((await debugRows(setup)).slice(0, 6)).toEqual([
+    expect(Array.take(await debugRows(setup), 6)).toEqual([
       "Paused (other). Resume with ctrl+x d p.",
       "Agent control off. Allow with ctrl+x d g.",
       "",
@@ -3057,7 +3104,7 @@ const spaced = (rows: ReadonlyArray<string>) => Array.map(rows, (row) => row.rep
 const spansOnLineWith = async (setup: TestRendererSetup, text: string) =>
   Option.fromNullishOr(
     (await AppSession.settledSpans(setup)).lines.find((line) =>
-      line.spans.some((textSpan) => textSpan.text.includes(text)),
+      Array.some(line.spans, (textSpan) => textSpan.text.includes(text)),
     )?.spans,
   )
 
@@ -3120,7 +3167,7 @@ describe("tracer waterfall view", () => {
     await press(setup, "j")
     await press(setup, "l")
 
-    const opened = spaced(withoutBars(Array.take(Array.drop(await waterfall(setup), 3), 4)))
+    const opened = spaced(withoutBars(Function.pipe(await waterfall(setup), Array.drop(3), Array.take(4))))
 
     await press(setup, "j")
     await press(setup, "j")
@@ -3151,7 +3198,7 @@ describe("tracer waterfall view", () => {
       ],
       ["parent  checkout", "Attributes · 1", "payment.provid…  stripe"],
     ])
-    expect(spaced(Array.take(Array.drop(await waterfall(setup), 3), 2))).toEqual([
+    expect(spaced(Function.pipe(await waterfall(setup), Array.drop(3), Array.take(2)))).toEqual([
       `▸ checkout  4.00ms+  RUNNING  ${"█".repeat(37)}`,
       "",
     ])

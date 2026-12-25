@@ -2,6 +2,7 @@ import { expect, setDefaultTimeout, test } from "bun:test"
 import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Ref from "effect/Ref"
@@ -200,11 +201,12 @@ const startTokyoNight = () =>
   )
 
 const headerBackground = (setup: TestRendererSetup) =>
-  setup
-    .captureSpans()
-    .lines.flatMap((line) => line.spans)
-    .slice(0, 1)
-    .map((span) => rgbToHex(span.bg))
+  Function.pipe(
+    setup.captureSpans().lines,
+    Array.flatMap((line) => line.spans),
+    Array.take(1),
+    Array.map((span) => rgbToHex(span.bg)),
+  )
 
 const backgroundOf = (theme: BuiltInThemeId) => [builtInThemes[theme].palette.background]
 

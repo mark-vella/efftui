@@ -618,7 +618,13 @@ const allCases = [...cases, ...debugCases]
 
 describe("the static prose of the tracer, operations, heatmap, waterfall, flame, metric and debug details", () => {
   test("every case has prose that stays the same when its data changes", () => {
-    expect(Array.filter(allCases, (shown) => staticLines(shown).length === 0).map((shown) => shown.name)).toEqual([])
+    expect(
+      Function.pipe(
+        allCases,
+        Array.filter((shown) => staticLines(shown).length === 0),
+        Array.map((shown) => shown.name),
+      ),
+    ).toEqual([])
   })
 
   test("every static line fits the narrowest details pane beside the data, so no part of it is cut", () => {

@@ -1,4 +1,5 @@
 import { expect } from "bun:test"
+import * as Array from "effect/Array"
 import * as Clock from "effect/Clock"
 import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
@@ -9,6 +10,7 @@ import * as Layer from "effect/Layer"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
+import * as String from "effect/String"
 
 import { mountApp } from "@efftui/app/mount.ts"
 import type { MountedApp } from "@efftui/app/mount.ts"
@@ -293,7 +295,7 @@ export const pressEach: {
 
 export const pressLeader = (setup: TestRendererSetup) => press(setup, "x", { ctrl: true })
 
-const lastRows = (setup: TestRendererSetup) => setup.captureCharFrame().trimEnd().split("\n")
+const lastRows = (setup: TestRendererSetup) => String.split(setup.captureCharFrame().trimEnd(), "\n")
 
 export const statusRow = (setup: TestRendererSetup) => lastRows(setup).at(-1)
 
@@ -307,10 +309,10 @@ export const colorsOf: {
   (text: string): (setup: TestRendererSetup) => Colors | undefined
   (setup: TestRendererSetup, text: string): Colors | undefined
 } = Function.dual(2, (setup: TestRendererSetup, text: string) =>
-  setup
-    .captureSpans()
-    .lines.flatMap((line) => line.spans)
-    .filter((span) => span.text.includes(text))
-    .map((span) => ({ fg: span.fg.toInts(), bg: span.bg.toInts() }))
-    .at(0),
+  Function.pipe(
+    setup.captureSpans().lines,
+    Array.flatMap((line) => line.spans),
+    Array.filter((span) => span.text.includes(text)),
+    Array.map((span) => ({ fg: span.fg.toInts(), bg: span.bg.toInts() })),
+  ).at(0),
 )

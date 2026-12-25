@@ -1,3 +1,4 @@
+import * as Array from "effect/Array"
 import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Function from "effect/Function"
@@ -29,6 +30,6 @@ export const withLogLines = Effect.fnUntraced(
 export const renderedError = (error: Error) =>
   Effect.logError("failed", Cause.fail(error)).pipe(
     withLogLines,
-    Effect.map((logged) => logged.lines.join("\n")),
+    Effect.map((logged) => Array.join(logged.lines, "\n")),
     Effect.runPromise,
   )

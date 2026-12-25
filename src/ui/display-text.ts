@@ -147,14 +147,16 @@ const cutsOf = (text: string): ReadonlyArray<Cut> => {
     return []
   }
 
-  const runs = Array.map(
-    Array.groupWith(characters, (one, other) => blank.test(one) === blank.test(other)),
-    joined,
+  const runs = Function.pipe(
+    characters,
+    Array.groupWith((one, other) => blank.test(one) === blank.test(other)),
+    Array.map(joined),
   )
 
-  const prefixes = Array.drop(
-    Array.scan(runs, "", (prefix, run) => `${prefix}${run}`),
-    1,
+  const prefixes = Function.pipe(
+    runs,
+    Array.scan("", (prefix, run) => `${prefix}${run}`),
+    Array.drop(1),
   )
 
   const segmentBeyond = Function.pipe(text, String.slice(joined(characters).length), segmentFollows)

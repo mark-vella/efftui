@@ -19,6 +19,7 @@ import * as Ref from "effect/Ref"
 import * as Schedule from "effect/Schedule"
 import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
+import * as String from "effect/String"
 import * as Socket from "effect/socket/Socket"
 import * as TestClock from "effect/testing/TestClock"
 import * as TestConsole from "effect/testing/TestConsole"
@@ -88,7 +89,7 @@ itWithFiles.live("services running on the app layer log to the state file", () =
     )
 
     const contents = yield* fs.readFileString(path.join(stateHome, "efftui", "log", "tui.log"))
-    const lines = contents.trim().split("\n")
+    const lines = String.split(contents.trim(), "\n")
 
     expect(lines).toEqual(
       expect.arrayContaining([expect.stringMatching(/ level=WARN fiber=#\d+ message="client went away"$/)]),
@@ -102,7 +103,7 @@ itWithFiles.live(
     Effect.gen(function* () {
       const consoleSpies = yield* Effect.acquireRelease(
         Effect.sync(() => [spyOn(console, "log"), spyOn(console, "error"), spyOn(console, "warn")]),
-        (spies) => Effect.sync(() => spies.forEach((spy) => spy.mockRestore())),
+        (spies) => Effect.sync(() => Array.forEach(spies, (spy) => spy.mockRestore())),
       )
 
       const contents = yield* onAppLayer((logFile) =>
@@ -117,7 +118,7 @@ itWithFiles.live(
 
       const logLines = yield* TestConsole.logLines
       const errorLines = yield* TestConsole.errorLines
-      const terminalWrites = [...consoleSpies.flatMap((spy) => spy.mock.calls), ...logLines, ...errorLines]
+      const terminalWrites = [...Array.flatMap(consoleSpies, (spy) => spy.mock.calls), ...logLines, ...errorLines]
 
       expect(contents).toMatch(/ level=INFO fiber=#\d+ message="DevTools server listening" port=\d+\n/)
       expect(terminalWrites).toEqual([])

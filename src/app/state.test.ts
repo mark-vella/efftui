@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 
 import * as State from "./state.ts"
 import { surfaceOrder } from "./surfaces.ts"
@@ -10,9 +11,10 @@ type Step = (state: State.AppState) => State.AppState
 const { initialState } = State
 
 const trailAfter = <A>(steps: ReadonlyArray<Step>, read: (state: State.AppState) => A) =>
-  Array.map(
-    Array.scan(steps, initialState, (state, step) => step(state)),
-    read,
+  Function.pipe(
+    steps,
+    Array.scan(initialState, (state, step) => step(state)),
+    Array.map(read),
   )
 
 const after = (...steps: ReadonlyArray<Step>) => Array.reduce(steps, initialState, (state, step) => step(state))

@@ -1,3 +1,4 @@
+import * as Array from "effect/Array"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -34,13 +35,16 @@ const reference = (name: string, display: string, objectId: string): EffectDebug
   value: EffectDebugger.RemoteValue.Reference({ display, objectId: EffectDebugger.RemoteObjectId.make(objectId) }),
 })
 
-export const gatewayValue = [
-  "PaymentGateway {",
-  '  baseUrl: "https://pay.example.test",',
-  "  timeout: 5000,",
-  "  retryPolicy: { attempts: 3, backoff: 'exponential', jitter: true, limit: 'a long limit that runs on' }",
-  "}",
-].join("\n")
+export const gatewayValue = Array.join(
+  [
+    "PaymentGateway {",
+    '  baseUrl: "https://pay.example.test",',
+    "  timeout: 5000,",
+    "  retryPolicy: { attempts: 3, backoff: 'exponential', jitter: true, limit: 'a long limit that runs on' }",
+    "}",
+  ],
+  "\n",
+)
 
 const fiber = (id: number, fields: Partial<EffectDebugger.FiberInfo> = {}): EffectDebugger.FiberInfo => ({
   id: EffectDebugger.FiberId.make(id),

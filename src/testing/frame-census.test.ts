@@ -17,17 +17,20 @@ import { onDisk } from "./disk.ts"
 const cellsOf = (frame: CapturedFrame, setup: TestRendererSetup) => {
   const { visible, style, blinking, color } = setup.renderer.getCursorState()
 
-  return [
-    `frame ${frame.cols}x${frame.rows}`,
-    `cursor ${frame.cursor.join(",")} visible ${visible} style ${style} blinking ${blinking} color ${color.toInts().join(",")}`,
-    ...Array.flatMap(frame.lines, (line, row) =>
-      Array.map(
-        line.spans,
-        (span, index) =>
-          `${row} ${Array.reduce(Array.take(line.spans, index), 0, (column, before) => column + before.width)} width ${span.width} fg ${span.fg.toInts().join(",")} bg ${span.bg.toInts().join(",")} attr ${span.attributes} ${jsonLiteral(span.text)}`,
+  return Array.join(
+    [
+      `frame ${frame.cols}x${frame.rows}`,
+      `cursor ${frame.cursor.join(",")} visible ${visible} style ${style} blinking ${blinking} color ${color.toInts().join(",")}`,
+      ...Array.flatMap(frame.lines, (line, row) =>
+        Array.map(
+          line.spans,
+          (span, index) =>
+            `${row} ${Array.reduce(Array.take(line.spans, index), 0, (column, before) => column + before.width)} width ${span.width} fg ${span.fg.toInts().join(",")} bg ${span.bg.toInts().join(",")} attr ${span.attributes} ${jsonLiteral(span.text)}`,
+        ),
       ),
-    ),
-  ].join("\n")
+    ],
+    "\n",
+  )
 }
 
 type Frame = { readonly text: string; readonly spans: string }
@@ -354,8 +357,10 @@ describe.skipIf(Option.isNone(CensusApp.censusDirectory))("frame census", () => 
 
           await writeFrame(directory, `${number}-${walked.name}`, await settled(setup))
 
-          if (Option.isSome(walked.expires)) {
-            await frameWithout(setup, walked.expires.value)
+          const expiring = Option.getOrUndefined(walked.expires)
+
+          if (expiring !== undefined) {
+            await frameWithout(setup, expiring)
           }
         })
       }, 120_000)

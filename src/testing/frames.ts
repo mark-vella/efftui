@@ -5,7 +5,12 @@ import * as String from "effect/String"
 
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-const insideFrames = (row: string) => Array.map(row.split("││"), (part) => part.replace(/^│/, "").replace(/ *│?$/, ""))
+const insideFrames = (row: string) =>
+  Function.pipe(
+    row,
+    String.split("││"),
+    Array.map((part) => part.replace(/^│/, "").replace(/ *│?$/, "")),
+  )
 
 const isPadded = (rows: ReadonlyArray<string>) => Array.every(rows, (row) => row === "" || row.startsWith(" "))
 
@@ -15,7 +20,7 @@ export const framedRowsIn: {
   (title: string): (frame: string) => ReadonlyArray<string>
   (frame: string, title: string): ReadonlyArray<string>
 } = Function.dual(2, (frame: string, title: string): ReadonlyArray<string> => {
-  const rows = frame.split("\n")
+  const rows = String.split(frame, "\n")
 
   const namesFrame = String.includes(`─ ${title} ─`)
 

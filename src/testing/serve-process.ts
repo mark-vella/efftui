@@ -45,7 +45,7 @@ export const environmentIn = Effect.fnUntraced(function* (home: string) {
 })
 
 export const stateFile = (home: string, ...segments: ReadonlyArray<string>) =>
-  [home, "state", "efftui", ...segments].join("/")
+  Array.join([home, "state", "efftui", ...segments], "/")
 
 export const recordFile: {
   (port: number): (home: string) => string
@@ -154,24 +154,24 @@ export const awaitListening = (record: SessionRecord) =>
 const lsofNames = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 
-  const lines = yield* spawner.lines(
-    ChildProcess.make("lsof", ["-nP", ...args, "-Fn"], { forceKillAfter: "5 seconds" }),
-  )
-
-  return Function.pipe(lines, Array.filter(String.startsWith("n")), Array.map(String.slice(1)))
+  return yield* spawner
+    .lines(ChildProcess.make("lsof", ["-nP", ...args, "-Fn"], { forceKillAfter: "5 seconds" }))
+    .pipe(Effect.map(Function.flow(Array.filter(String.startsWith("n")), Array.map(String.slice(1)))))
 })
 
 const portOf = (address: string) => Number(String.split(address, ":").at(-1))
 
 const ssListening = Effect.fnUntraced(function* (pid: number) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const table = yield* spawner.string(ChildProcess.make("ss", ["-Hltnp"], { forceKillAfter: "5 seconds" }))
 
-  return Function.pipe(
-    table,
-    String.split("\n"),
-    Array.filter(String.includes(`pid=${pid},`)),
-    Array.map((line) => portOf(String.split(line.trim(), /\s+/)[3] ?? "")),
+  return yield* spawner.string(ChildProcess.make("ss", ["-Hltnp"], { forceKillAfter: "5 seconds" })).pipe(
+    Effect.map(
+      Function.flow(
+        String.split("\n"),
+        Array.filter(String.includes(`pid=${pid},`)),
+        Array.map((line) => portOf(String.split(line.trim(), /\s+/)[3] ?? "")),
+      ),
+    ),
   )
 })
 
@@ -180,11 +180,9 @@ const procFiles = Effect.fnUntraced(function* (pid: number) {
 
   const descriptors = yield* fs.readDirectory(`/proc/${pid}/fd`)
 
-  const targets = yield* Effect.forEach(descriptors, (fd) => fs.readLink(`/proc/${pid}/fd/${fd}`).pipe(Effect.option), {
+  return yield* Effect.forEach(descriptors, (fd) => fs.readLink(`/proc/${pid}/fd/${fd}`).pipe(Effect.option), {
     concurrency: 1,
-  })
-
-  return Array.getSomes(targets)
+  }).pipe(Effect.map(Array.getSomes))
 })
 
 const unsupported = (probe: string) => (platform: string) => Effect.die(`${probe} has no probe for ${platform}`)
@@ -216,9 +214,13 @@ export const filesIn = Effect.fnUntraced(function* (directory: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
 
-  const names = yield* fs
-    .readDirectory(directory)
-    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])))
-
-  return Array.map(names, (name) => path.join(directory, name)).toSorted()
+  return yield* fs.readDirectory(directory).pipe(
+    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])),
+    Effect.map(
+      Function.flow(
+        Array.map((name) => path.join(directory, name)),
+        (files) => Array.sort(files, Order.String),
+      ),
+    ),
+  )
 })
