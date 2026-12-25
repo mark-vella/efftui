@@ -1,6 +1,5 @@
 import * as Array from "effect/Array"
 import * as Function from "effect/Function"
-import type * as HashSet from "effect/HashSet"
 import * as Option from "effect/Option"
 
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
@@ -23,20 +22,13 @@ const expansionOf = (row: SpanTree.VisibleSpan): Expansion => {
   return row.isExpanded ? "expanded" : "collapsed"
 }
 
-const rowOf = (visible: SpanTree.VisibleSpan): TracerRow => ({
+export const tracerRow = (visible: SpanTree.VisibleSpan): TracerRow => ({
   spanId: visible.node.spanId,
   depth: visible.depth,
   label: DisplayText.displayText(SpanTree.label(visible.node)),
   expansion: expansionOf(visible),
   status: SpanTree.status(visible.node),
 })
-
-export const tracerRows: {
-  (expanded: HashSet.HashSet<string>): (tree: SpanTree.SpanTree) => ReadonlyArray<TracerRow>
-  (tree: SpanTree.SpanTree, expanded: HashSet.HashSet<string>): ReadonlyArray<TracerRow>
-} = Function.dual(2, (tree: SpanTree.SpanTree, expanded: HashSet.HashSet<string>): ReadonlyArray<TracerRow> =>
-  Array.map(SpanTree.visibleRows(tree, expanded), rowOf),
-)
 
 const summaryForms = (counts: SpanTree.SpanCounts): Array.NonEmptyReadonlyArray<ReadonlyArray<string>> => {
   const totals = [

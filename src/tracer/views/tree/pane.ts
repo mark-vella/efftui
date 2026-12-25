@@ -6,6 +6,7 @@ import * as Details from "@efftui/ui/details.ts"
 import type { Split } from "@efftui/ui/layout-budget.ts"
 import type { RowWindow } from "@efftui/ui/overflow.ts"
 
+import { tracerRow } from "./rows.ts"
 import type { TracerRow } from "./rows.ts"
 import * as State from "./state.ts"
 
@@ -28,7 +29,7 @@ export const tracerPane = (state: State.TracerState): TracerPane => {
 
   return {
     layout: State.layoutOf(state),
-    rows: shown,
+    rows: Array.map(shown, tracerRow),
     cursor: cursor - state.scrollTop,
     window: {
       first: state.scrollTop,

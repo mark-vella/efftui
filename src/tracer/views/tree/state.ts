@@ -13,9 +13,6 @@ import { noSpanDetails, spanDetails } from "@efftui/tracer/details.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { detailsArea, split, tableRows } from "@efftui/ui/layout-budget.ts"
 
-import { tracerRows } from "./rows.ts"
-import type { TracerRow } from "./rows.ts"
-
 type Cursor = typeof Cursor.Type
 
 const Cursor = Schema.TaggedUnion({
@@ -51,7 +48,14 @@ const onSpan = (spanId: string, index: number) => Cursor.cases.OnSpan.make({ spa
 
 export const cursorIndex = Cursor.match({ FollowingNewest: () => 0, OnSpan: (at) => at.index })
 
-export const rowsOf = (state: TracerState) => tracerRows(state.tree, state.expanded)
+type Rows = ReadonlyArray<SpanTree.VisibleSpan>
+
+const visibleRowsIn = Function.memoize((tree: SpanTree.SpanTree) =>
+  Function.memoize((expanded: HashSet.HashSet<string>): Rows => SpanTree.visibleRows(tree, expanded)),
+)
+
+/** Every row, on screen or not. The same tree and expanded spans return the same array. */
+export const rowsOf = (state: TracerState) => Function.pipe(state.expanded, visibleRowsIn(state.tree))
 
 export const layoutOf = (state: TracerState) => split(state.body, "row")
 
@@ -59,22 +63,22 @@ export const visibleRows = (state: TracerState) => tableRows(layoutOf(state))
 
 const selectedRow = (state: TracerState) => Array.get(rowsOf(state), cursorIndex(state.cursor))
 
-export const selectedSpanId = (state: TracerState) => Option.map(selectedRow(state), (row) => row.spanId)
+export const selectedSpanId = (state: TracerState) => Option.map(selectedRow(state), (row) => row.node.spanId)
 
-const cursorAt = (rows: ReadonlyArray<TracerRow>, index: number): Cursor => {
+const cursorAt = (rows: Rows, index: number): Cursor => {
   const clamped = Number.clamp(index, { minimum: 0, maximum: Number.max(rows.length - 1, 0) })
 
   return Option.match(Array.get(rows, clamped), {
     onNone: () => followingNewest,
-    onSome: (row) => onSpan(row.spanId, clamped),
+    onSome: (row) => onSpan(row.node.spanId, clamped),
   })
 }
 
-const followCursor = (rows: ReadonlyArray<TracerRow>, cursor: Cursor): Cursor =>
+const followCursor = (rows: Rows, cursor: Cursor): Cursor =>
   Cursor.match(cursor, {
     FollowingNewest: () => followingNewest,
     OnSpan: (at) =>
-      Array.findFirstIndex(rows, (row) => row.spanId === at.spanId).pipe(
+      Array.findFirstIndex(rows, (row) => row.node.spanId === at.spanId).pipe(
         Option.match({
           onNone: () => cursorAt(rows, at.index),
           onSome: (found) => onSpan(at.spanId, found),
@@ -107,10 +111,11 @@ export const bodyResized: {
   (state: TracerState, body: Viewport): TracerState
 } = Function.dual(2, (state: TracerState, body: Viewport): TracerState => settled(state, { ...state, body }))
 
-const isExpandedRow = (rows: ReadonlyArray<TracerRow>, index: number) =>
-  Option.exists(Array.get(rows, index), (row) => row.expansion === "expanded")
+const isOpen = (row: SpanTree.VisibleSpan) => row.hasChildren && row.isExpanded
 
-const followingAtTop = (rows: ReadonlyArray<TracerRow>, from: Cursor, to: Cursor) =>
+const isExpandedRow = (rows: Rows, index: number) => Option.exists(Array.get(rows, index), isOpen)
+
+const followingAtTop = (rows: Rows, from: Cursor, to: Cursor) =>
   cursorIndex(to) === 0 && (cursorIndex(from) === 0 || !isExpandedRow(rows, 0)) ? followingNewest : to
 
 export const cursorMoved: {
@@ -126,19 +131,20 @@ export const cursorMoved: {
 export const wentToNewest = (state: TracerState) => settled(state, { ...state, cursor: followingNewest })
 
 /** The cursor stays on `row`, also when it was only there because it followed the newest span. */
-const withExpanded = (state: TracerState, row: TracerRow, expanded: HashSet.HashSet<string>) => {
+const withExpanded = (state: TracerState, row: SpanTree.VisibleSpan, expanded: HashSet.HashSet<string>) => {
   const changed = { ...state, expanded }
-  const cursor = followCursor(rowsOf(changed), onSpan(row.spanId, cursorIndex(state.cursor)))
+  const cursor = followCursor(rowsOf(changed), onSpan(row.node.spanId, cursorIndex(state.cursor)))
 
   return settled(state, { ...changed, cursor })
 }
 
-const expand = (state: TracerState, row: TracerRow) => withExpanded(state, row, HashSet.add(state.expanded, row.spanId))
+const expand = (state: TracerState, row: SpanTree.VisibleSpan) =>
+  withExpanded(state, row, HashSet.add(state.expanded, row.node.spanId))
 
-const collapse = (state: TracerState, row: TracerRow) =>
-  withExpanded(state, row, HashSet.remove(state.expanded, row.spanId))
+const collapse = (state: TracerState, row: SpanTree.VisibleSpan) =>
+  withExpanded(state, row, HashSet.remove(state.expanded, row.node.spanId))
 
-const toParent = (state: TracerState, row: TracerRow) => {
+const toParent = (state: TracerState, row: SpanTree.VisibleSpan) => {
   const rows = rowsOf(state)
   const above = Array.take(rows, cursorIndex(state.cursor))
 
@@ -152,22 +158,22 @@ const toParent = (state: TracerState, row: TracerRow) => {
 
 export const rowExpanded = (state: TracerState) =>
   selectedRow(state).pipe(
-    Option.filter((row) => row.expansion === "collapsed"),
+    Option.filter((row) => row.hasChildren && !row.isExpanded),
     Option.match({ onNone: () => state, onSome: (row) => expand(state, row) }),
   )
 
 export const rowCollapsed = (state: TracerState) =>
   Option.match(selectedRow(state), {
     onNone: () => state,
-    onSome: (row) => (row.expansion === "expanded" ? collapse(state, row) : toParent(state, row)),
+    onSome: (row) => (isOpen(row) ? collapse(state, row) : toParent(state, row)),
   })
 
 export const rowToggled = (state: TracerState) =>
   selectedRow(state).pipe(
-    Option.filter((row) => row.expansion !== "leaf"),
+    Option.filter((row) => row.hasChildren),
     Option.match({
       onNone: () => state,
-      onSome: (row) => (row.expansion === "expanded" ? collapse(state, row) : expand(state, row)),
+      onSome: (row) => (isOpen(row) ? collapse(state, row) : expand(state, row)),
     }),
   )
 
@@ -196,12 +202,10 @@ export const startedAfresh = (state: TracerState): TracerState => ({
 })
 
 export const tracerSelected = (state: TracerState): Option.Option<Selected> =>
-  Option.flatMap(selectedRow(state), (row) =>
-    Option.map(SpanTree.find(state.tree, row.spanId), (node) => ({
-      copy: Option.some({ name: `the span ID of ${SpanTree.label(node)}`, text: row.spanId }),
-      location: SpanTree.revealedLocation(node),
-    })),
-  )
+  Option.map(selectedRow(state), ({ node }) => ({
+    copy: Option.some({ name: `the span ID of ${SpanTree.label(node)}`, text: node.spanId }),
+    location: SpanTree.revealedLocation(node),
+  }))
 
 export const tracerDetailsSelected = (state: TracerState): Option.Option<Selected> =>
   Option.map(tracerSelected(state), (selected) => ({
@@ -209,10 +213,12 @@ export const tracerDetailsSelected = (state: TracerState): Option.Option<Selecte
     copy: Details.copyAtCursor(state.details, detailsOf(state).full),
   }))
 
+const isRunning = SpanTree.SpanStatus.$is("Running")
+
 /** Whether a row on screen shows a running span, whose time grows with the clock. */
 export const isTicking = (state: TracerState) => {
   const below = Array.drop(rowsOf(state), state.scrollTop)
   const shown = Array.take(below, visibleRows(state))
 
-  return Array.some(shown, (row) => SpanTree.SpanStatus.$is("Running")(row.status))
+  return Array.some(shown, (row) => isRunning(SpanTree.status(row.node)))
 }
