@@ -8,6 +8,7 @@ import type * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import * as Component from "effect/ui/Component"
 import * as Renderer from "effect/ui/Renderer"
+import * as UiSchema from "effect/ui/UiSchema"
 
 import * as OpenTui from "@effect/ui-opentui/OpenTui"
 import * as OpenTuiHost from "@effect/ui-opentui/OpenTuiHost"
@@ -28,7 +29,7 @@ import { AttachDialog } from "@efftui/ui/AttachDialog.ts"
 import { HelpPanel } from "@efftui/ui/HelpPanel.ts"
 import { StatusLine } from "@efftui/ui/StatusLine.ts"
 import { ThemePicker } from "@efftui/ui/ThemePicker.ts"
-import { crashedLine, crashedPane } from "@efftui/ui/crashed-pane.ts"
+import { crashedApp, crashedLine, crashedPane } from "@efftui/ui/crashed-pane.ts"
 import { headerRows } from "@efftui/ui/layout-budget.ts"
 import { reconnectBanner } from "@efftui/ui/reconnect-banner.ts"
 import * as Shared from "@efftui/ui/shared.ts"
@@ -60,21 +61,28 @@ const shownPane = ({ surface, views }: AppState) =>
     Match.exhaustive,
   )
 
-const PanesMessage = Schema.Union([TracerEvents, WaterfallEvents, ClientsEvents, DebugSectionEvents])
+type PanesMessage = typeof PanesMessage.Type
+
+const CrashedReaders = UiSchema.TaggedEnum({ CrashedClients: {}, CrashedDebug: {} })
+
+const PanesMessage = Schema.Union([TracerEvents, WaterfallEvents, ClientsEvents, DebugSectionEvents, CrashedReaders])
 
 /**
  * What more than one part of the screen shows: the server, the clients and the debug session, the span under the
  * Tree's cursor, and the trace the Waterfall has selected. The pane that reads a fact sends it up, and the others get
- * it as props, so they show it in the same frame.
+ * it as props, so they show it in the same frame. `server` and `session` are `None` once their pane crashed: nothing
+ * reads them any more.
  */
 const PanesModel = Schema.Struct({
-  server: ServerView,
+  server: Schema.Option(ServerView),
   clients: ClientsView,
-  session: SessionView,
+  session: Schema.Option(SessionView),
   claims: Schema.Array(ForeignClaim),
   treeSpan: Schema.Option(Schema.String),
   waterfallTrace: Schema.Option(Schema.String),
 })
+
+const noClients: ClientsView = { clients: [], active: Option.none() }
 
 const Panes = OpenTui.component({
   name: "Panes",
@@ -93,6 +101,7 @@ const Panes = OpenTui.component({
       clients: Component.child(ClientsPane, {
         props: { focus, active: shown === "clients" },
         onEmit: (event) => event,
+        onFailure: (): PanesMessage => CrashedReaders.CrashedClients(),
       }),
       tree: Component.child(TracerPane, {
         props: { focus, active: shown === "tree" },
@@ -105,7 +114,11 @@ const Panes = OpenTui.component({
       metrics: Component.child(MetricsSection, {
         props: { view: views.metrics, focus, active: shown === "metrics" },
       }),
-      debug: Component.child(DebugSection, { props: { surface, focus }, onEmit: (event) => event }),
+      debug: Component.child(DebugSection, {
+        props: { surface, focus },
+        onEmit: (event) => event,
+        onFailure: (): PanesMessage => CrashedReaders.CrashedDebug(),
+      }),
       waterfall: Component.child(WaterfallPane, {
         props: { focus, active: shown === "waterfall", treeSpan },
         onEmit: (event) => event,
@@ -120,9 +133,9 @@ const Panes = OpenTui.component({
   },
 }).make({
   init: () => ({
-    server: ServerView.cases.Initializing.make({}),
-    clients: { clients: [], active: Option.none() },
-    session: sessionView(initialSession),
+    server: Option.some(ServerView.cases.Initializing.make({})),
+    clients: noClients,
+    session: Option.some(sessionView(initialSession)),
     claims: [],
     treeSpan: Option.none(),
     waterfallTrace: Option.none(),
@@ -131,9 +144,11 @@ const Panes = OpenTui.component({
     Match.valueTags(message, {
       SelectedSpan: ({ spanId }) => $.evolve({ treeSpan: spanId }),
       SelectedTrace: ({ rootId }) => $.evolve({ waterfallTrace: rootId }),
-      ChangedServer: (change) => $.evolve({ server: change.server }),
+      ChangedServer: (change) => $.evolve({ server: Option.some(change.server) }),
       ChangedClients: (change) => $.evolve({ clients: change.view }),
-      ChangedSession: (change) => $.evolve({ session: change.view, claims: change.claims }),
+      ChangedSession: (change) => $.evolve({ session: Option.some(change.view), claims: change.claims }),
+      CrashedClients: () => $.evolve({ server: Option.none(), clients: noClients }),
+      CrashedDebug: () => $.evolve({ session: Option.none(), claims: [] }),
     }),
   view: (h) => {
     const { theme, link, whichKey } = h.reads
@@ -193,7 +208,10 @@ export const mountPanes = Effect.fn("mountPanes")(function* (options: {
   // Built in the app's scope: provided to the mount as layers, they would close as soon as it returned.
   const host = yield* Layer.build(Layer.mergeAll(OpenTuiHost.layerFromRenderer(renderer), keyCommandsLayer))
 
-  const root = yield* Renderer.mount(Panes, propsOf(options.shown), container, { head: false }).pipe(
+  const root = yield* Renderer.mount(Panes, propsOf(options.shown), container, {
+    head: false,
+    fallback: (crash, h) => crashedApp({ h, theme: registry.get(Shared.Palette.atom), crash }),
+  }).pipe(
     Effect.provideService(AtomRegistry.AtomRegistry, registry),
     Effect.provideContext(Context.merge(options.services, host)),
   )

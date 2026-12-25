@@ -1,5 +1,4 @@
 import * as Array from "effect/Array"
-import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -28,7 +27,7 @@ import { CurrentViews, switchesViews, views, viewsOf } from "./views.ts"
 const HeaderProps = Schema.Struct({
   surface: SurfaceId,
   views: CurrentViews,
-  server: ServerView,
+  server: Schema.Option(ServerView),
   clients: ClientsView,
 })
 
@@ -63,8 +62,8 @@ const legendOf = (keys: CommandKeys, first: CommandId, second: CommandId, label:
     " ",
   )
 
-const serverState = (theme: Theme, server: ServerView) =>
-  ServerView.match(server, {
+const serverState = (theme: Theme) =>
+  ServerView.match({
     Initializing: () => ({ color: theme.textMuted, text: "server initializing" }),
     Stopped: () => ({ color: theme.warning, text: "server stopped" }),
     Starting: (starting) => ({ color: theme.info, text: `server starting on :${starting.port}` }),
@@ -99,10 +98,14 @@ const statusRow = (
   shown: { readonly props: HeaderProps; readonly counts: HeaderModel; readonly columns: number },
 ) => {
   const { server, clients } = shown.props
-  const state = serverState(theme, server)
+
+  const state = Option.match(server, {
+    onNone: () => ({ color: theme.warning, text: "server state unknown" }),
+    onSome: serverState(theme),
+  })
 
   const segments = [
-    ...(Function.pipe(server, ServerView.isAnyOf(["Listening"])) ? [plural(clients.clients.length, "client")] : []),
+    ...(Option.exists(server, ServerView.isAnyOf(["Listening"])) ? [plural(clients.clients.length, "client")] : []),
     ...countSegments(shown.counts),
   ]
 

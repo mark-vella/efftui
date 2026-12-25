@@ -1,11 +1,20 @@
 import { expect, test } from "bun:test"
+import * as Context from "effect/Context"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
+import * as Equal from "effect/Equal"
 import * as Layer from "effect/Layer"
+import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
 
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
-import { appLayerOn } from "@efftui/testing/app-layer.ts"
-import { frameShowing, press, settledFrame, startSession } from "@efftui/testing/app-session.ts"
+import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
+import { Disconnect, RemoteConnection, RemoteSession } from "@efftui/remote/RemoteSession.ts"
+import { appConfigTestLayer, appLayerOn, remoteAppLayerWith } from "@efftui/testing/app-layer.ts"
+import * as AppSession from "@efftui/testing/app-session.ts"
+import { attachedTo, checkoutSession } from "@efftui/testing/debug-session.ts"
+import { remoteOverSession } from "@efftui/testing/remote-session.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { headerRows } from "@efftui/ui/layout-budget.ts"
 
@@ -15,17 +24,17 @@ const copyDies = Layer.succeed(CommandRequests, {
 }).pipe(Layer.provideMerge(appLayerOn(0)))
 
 test("a pane that crashes says so in its place, and the other sections keep working", async () => {
-  const setup = await startSession(copyDies, { width: 120, height: 34 })
+  const setup = await AppSession.startSession(copyDies, { width: 120, height: 34 })
 
-  await press(setup, "y")
+  await AppSession.press(setup, "y")
 
-  await frameShowing(setup, "This pane crashed. Restart efftui to get it back.")
+  await AppSession.frameShowing(setup, "This pane crashed. Restart efftui to get it back.")
 
-  const crashed = await settledFrame(setup)
+  const crashed = await AppSession.settledFrame(setup)
 
-  await press(setup, "]")
+  await AppSession.press(setup, "]")
 
-  const tracer = await settledFrame(setup)
+  const tracer = await AppSession.settledFrame(setup)
 
   expect(crashed).toContain("the copy broke")
   expect(tracer).toContain("Tracer")
@@ -33,16 +42,16 @@ test("a pane that crashes says so in its place, and the other sections keep work
 })
 
 test("the Metrics section says so when it crashes", async () => {
-  const setup = await startSession(copyDies, { width: 120, height: 34 })
+  const setup = await AppSession.startSession(copyDies, { width: 120, height: 34 })
 
-  await press(setup, "]")
-  await press(setup, "]")
-  await frameShowing(setup, "Metrics · Tree")
-  await press(setup, "y")
+  await AppSession.press(setup, "]")
+  await AppSession.press(setup, "]")
+  await AppSession.frameShowing(setup, "Metrics · Tree")
+  await AppSession.press(setup, "y")
 
-  await frameShowing(setup, "This pane crashed. Restart efftui to get it back.")
+  await AppSession.frameShowing(setup, "This pane crashed. Restart efftui to get it back.")
 
-  expect(await settledFrame(setup)).toContain("the copy broke")
+  expect(await AppSession.settledFrame(setup)).toContain("the copy broke")
 })
 
 test("a header and a notice line that crash say so in their rows, and the panes keep working", async () => {
@@ -51,10 +60,79 @@ test("a header and a notice line that crash say so in their rows, and the panes 
     Layer.mock(CommandRequests)({ next: Effect.die(new Error("the commands broke")) }),
   ).pipe(Layer.provideMerge(appLayerOn(0)))
 
-  const setup = await startSession(brokenLines, { width: 120, height: 34 })
-  const frame = await frameShowing(setup, "the commands broke")
+  const setup = await AppSession.startSession(brokenLines, { width: 120, height: 34 })
+  const frame = await AppSession.frameShowing(setup, "the commands broke")
 
   expect(frame.split("\n")[0]).toStartWith(" This line crashed. Restart efftui to get it back. Error: the spans broke")
   expect(frame.split("\n")[headerRows]).toContain("Clients")
   expect(frame.trimEnd().split("\n").at(-1)).toContain("? help")
+})
+
+test("the header stops naming the server and its clients once the Clients pane, which reads them, crashes", async () => {
+  const setup = await AppSession.startSession(copyDies, { width: 120, height: 34 })
+
+  await AppSession.press(setup, "s")
+
+  const before = await AppSession.frameShowing(setup, "server listening on")
+
+  await AppSession.press(setup, "y")
+
+  const crashed = await AppSession.frameShowing(setup, "This pane crashed. Restart efftui to get it back.")
+
+  expect(before.split("\n")[0]).toContain(" · 0 clients")
+  expect(crashed.split("\n")[0]?.trimEnd()).toBe(" efftui  server state unknown")
+})
+
+test("the status line stops naming the debug session once the Debug section, which reads it, crashes", async () => {
+  const scope = Scope.makeUnsafe()
+  const broken = Deferred.makeUnsafe<void>()
+
+  const changesBreak = Layer.effect(
+    DebugAuthority,
+    DebugAuthority.useSync((authority) =>
+      DebugAuthority.of({
+        ...authority,
+        changes: Stream.merge(
+          authority.changes,
+          broken.pipe(Deferred.await, Effect.andThen(Effect.die(new Error("the debugger broke"))), Stream.fromEffect),
+        ),
+      }),
+    ),
+  ).pipe(Layer.provideMerge(attachedTo(checkoutSession)), Layer.provideMerge(appLayerOn(0)))
+
+  const setup = await AppSession.startSession(changesBreak, { width: 120, height: 34, scope })
+
+  await AppSession.frameShowing(setup, "● debug paused")
+  await AppSession.inScope(scope, Deferred.succeed(broken, undefined))
+  await AppSession.frameShowing(setup, "● debug state unknown")
+
+  expect(AppSession.statusRow(setup)).not.toContain("paused")
+  expect(AppSession.statusRow(setup)).not.toContain("debugger held")
+})
+
+/** Breaks the reconnect banner, which the root draws itself. Compared by reference, so that only the banner reads it. */
+const unreadableLink = Equal.byReferenceUnsafe({
+  ...RemoteConnection.Reconnecting({ reason: Disconnect.Ended(), attempt: 1 }),
+  get attempt(): number {
+    throw new Error("the banner broke")
+  },
+})
+
+test("a crash of what draws the whole screen says so with its cause, and q still quits", async () => {
+  const scope = Scope.makeUnsafe()
+  const remote = await AppSession.inScope(scope, Layer.build(remoteOverSession({ server: { port: 0 } })))
+  const { connection } = Context.get(remote, RemoteSession)
+  const app = remoteAppLayerWith(Layer.succeedContext(remote), appConfigTestLayer({}))
+  const { setup, actor } = await AppSession.mountSession(app, { width: 120, height: 34, scope })
+
+  await AppSession.frameShowing(setup, "? help")
+
+  await AppSession.inScope(scope, SubscriptionRef.set(connection, unreadableLink))
+
+  const crashed = await AppSession.frameShowing(setup, "efftui crashed. Quit and start it again.")
+
+  await AppSession.press(setup, "q")
+
+  expect(crashed).toContain("Error: the banner broke")
+  expect((await AppSession.exited(actor)).value).toBe("exited")
 })

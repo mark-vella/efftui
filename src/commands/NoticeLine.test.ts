@@ -57,6 +57,14 @@ const exportedTo = (file: string, { spans, metrics } = { spans: 6, metrics: 2 })
     exportSession: () => Effect.succeed({ result: { file, spans, metrics }, revision: SessionRevision.make(1) }),
   })
 
+const exportedOnce = (mayFinish: Deferred.Deferred<void>) =>
+  Layer.mock(SessionWrites)({
+    exportSession: () =>
+      Deferred.await(mayFinish).pipe(
+        Effect.as({ result: { file: "/late.json", spans: 1, metrics: 1 }, revision: SessionRevision.make(1) }),
+      ),
+  })
+
 const themeSaving = (save: ThemeState["Service"]["save"]) =>
   Layer.succeed(ThemeState, ThemeState.of({ initial: "tokyo-night", save }))
 
@@ -305,6 +313,11 @@ it.live("export sent while a copy runs waits for the copy, then runs", () => {
     yield* Deferred.await(copyStarted)
     yield* reach(line, (model) => model.running === 1)
     yield* press("session.export")
+
+    const whileCopying = yield* reach(line, (model) => model.running === 2 || Option.isSome(model.notice))
+
+    expect(whileCopying.notice).toEqual(Option.none())
+
     yield* Deferred.succeed(copyMayFinish, undefined)
 
     const exported = yield* reach(line, exportNoticeShown)
@@ -315,6 +328,20 @@ it.live("export sent while a copy runs waits for the copy, then runs", () => {
     })
   }).pipe(withServices({ terminal: slowCopy }))
 })
+
+it.effect("a command that interrupts itself leaves the line working, and later notices still go away", () =>
+  Effect.gen(function* () {
+    const line = yield* mountLine
+
+    yield* copying(Option.some({ name: "http.route", text: "/orders" }))
+    yield* noticeAfter(line, press("session.export"))
+    yield* TestClock.adjust("5 seconds")
+
+    const later = yield* reach(line, () => true)
+
+    expect(later).toEqual({ notice: Option.none(), running: 0 })
+  }).pipe(withServices({ terminal: Layer.mock(Terminal)({ copy: () => Effect.interrupt }) })),
+)
 
 it.effect("a failed export says why", () =>
   Effect.gen(function* () {
@@ -423,13 +450,6 @@ it.effect("a notice goes away five seconds after it appears, and a newer notice 
 it.effect("a notice stays past its five seconds while a newer command runs", () => {
   const exportMayFinish = Deferred.makeUnsafe<void>()
 
-  const slowExport = Layer.mock(SessionWrites)({
-    exportSession: () =>
-      Deferred.await(exportMayFinish).pipe(
-        Effect.as({ result: { file: "/late.json", spans: 1, metrics: 1 }, revision: SessionRevision.make(1) }),
-      ),
-  })
-
   return Effect.gen(function* () {
     const line = yield* mountLine
 
@@ -448,5 +468,37 @@ it.effect("a notice stays past its five seconds while a newer command runs", () 
       Option.some(failed("Nothing to copy here")),
       Option.some(done("Exported 1 span and 1 metric to /late.json")),
     ])
-  }).pipe(withServices({ session: slowExport }))
+  }).pipe(withServices({ session: exportedOnce(exportMayFinish) }))
+})
+
+it.effect("a notice stays past its five seconds while a command that waited for its turn runs", () => {
+  const copyMayFinish = Deferred.makeUnsafe<void>()
+  const exportMayFinish = Deferred.makeUnsafe<void>()
+
+  return Effect.gen(function* () {
+    const line = yield* mountLine
+
+    yield* copying(Option.some({ name: "http.route", text: "/orders" }))
+    yield* press("session.export")
+    yield* reach(line, (model) => model.running === 2)
+    yield* Deferred.succeed(copyMayFinish, undefined)
+    yield* reach(line, (model) => model.running === 1)
+    yield* TestClock.adjust("6 seconds")
+
+    const whileRunning = yield* reach(line, () => true)
+
+    yield* Deferred.succeed(exportMayFinish, undefined)
+
+    const exported = yield* reach(line, exportNoticeShown)
+
+    expect([whileRunning.notice, exported.notice]).toEqual([
+      Option.some(done("Copied http.route: /orders")),
+      Option.some(done("Exported 1 span and 1 metric to /late.json")),
+    ])
+  }).pipe(
+    withServices({
+      terminal: Layer.mock(Terminal)({ copy: () => Deferred.await(copyMayFinish) }),
+      session: exportedOnce(exportMayFinish),
+    }),
+  )
 })
