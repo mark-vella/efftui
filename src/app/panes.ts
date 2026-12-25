@@ -26,7 +26,7 @@ import { OperationsPane } from "@efftui/tracer/views/operations/OperationsPane.t
 import { TracerEvents, TracerPane } from "@efftui/tracer/views/tree/TracerPane.ts"
 import { WaterfallEvents, WaterfallPane } from "@efftui/tracer/views/waterfall/WaterfallPane.ts"
 import { StatusLine } from "@efftui/ui/StatusLine.ts"
-import { crashedLine, crashedPane } from "@efftui/ui/crashed-pane.ts"
+import { crashedApp, crashedLine, crashedPane } from "@efftui/ui/crashed-pane.ts"
 import { headerRows } from "@efftui/ui/layout-budget.ts"
 import { reconnectBanner } from "@efftui/ui/reconnect-banner.ts"
 import * as Shared from "@efftui/ui/shared.ts"
@@ -200,7 +200,10 @@ export const mountPanes = Effect.fn("mountPanes")(function* (options: {
   // Built in the app's scope: provided to the mount as layers, they would close as soon as it returned.
   const host = yield* Layer.build(Layer.mergeAll(OpenTuiHost.layerFromRenderer(renderer), keyCommandsLayer))
 
-  const root = yield* Renderer.mount(Panes, propsOf(options.shown), container, { head: false }).pipe(
+  const root = yield* Renderer.mount(Panes, propsOf(options.shown), container, {
+    head: false,
+    fallback: (crash, h) => crashedApp({ h, theme: registry.get(Shared.Palette.atom), crash }),
+  }).pipe(
     Effect.provideService(AtomRegistry.AtomRegistry, registry),
     Effect.provideContext(Context.merge(options.services, host)),
   )
