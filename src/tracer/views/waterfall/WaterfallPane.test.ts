@@ -912,6 +912,11 @@ for (const { where, layer } of spanStores) {
 
             const atEnd = yield* after(pane, presses(40, "details.down"), (state) => state.details.line === 18)
 
+            yield* pane.change({ focus: "details" })
+            yield* press("selection.copy")
+
+            const copied = yield* CommandRequests.use((requests) => requests.next)
+
             const backUp = yield* after(pane, ["details.up"], (state) => state.details.line === 17)
             const other = yield* after(pane, ["timeline.next"], selected("render"))
 
@@ -923,6 +928,7 @@ for (const { where, layer } of spanStores) {
             expect(Option.flatMap(timelineDetailsSelected(atEnd), (shown) => shown.copy)).toEqual(
               Option.some({ name: "the parent span ID of db.query", text: "request" }),
             )
+            expect(copied).toEqual(CommandRequest.cases.Copy.make({ selected: timelineDetailsSelected(atEnd) }))
             expect([other.details, Array.take(shownDetails(other), 2)]).toEqual([
               { line: 0, top: 0 },
               ["render", "OK · 2.00ms"],
