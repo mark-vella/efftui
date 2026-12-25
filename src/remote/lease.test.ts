@@ -1,5 +1,6 @@
 import { expect } from "bun:test"
 import * as Array from "effect/Array"
+import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
@@ -20,52 +21,58 @@ import type * as HttpClientResponse from "effect/http/HttpClientResponse"
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
-import { ForeignClaim, foreignClaims, sessionMachine } from "@efftui/debug/session.ts"
+import * as DebugMachine from "@efftui/debug/session.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
-import {
-  DebugAuthority,
-  TuiReconnectGrace,
-  TuiInitialBindingTimeout,
-  debugAuthorityWithoutDependenciesLayer,
-} from "@efftui/debugger/DebugAuthority.ts"
+import * as DebugAuthority from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
-import { DebuggerChange, DebuggerState, DetachReason } from "@efftui/debugger/domain.ts"
+import * as DebuggerDomain from "@efftui/debugger/domain.ts"
 import { ConsumerHeader, LeaseHeader } from "@efftui/server/DebuggerApi.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { checkoutSession, checkoutUrl } from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
-import { claimWarnings, request, sessionApi, sessionCredentials, sessionLog } from "@efftui/testing/session-api.ts"
+import * as SessionApi from "@efftui/testing/session-api.ts"
 import { createEffectActor, send, waitFor } from "@xstate/effect"
 
-import { RemoteConnection, RemoteSession, RemoteTimings } from "./RemoteSession.ts"
+import * as RemoteSession from "./RemoteSession.ts"
 import { remoteServices } from "./layer.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const running = { ...checkoutSession, state: Stream.make(DebuggeeState.Running()).pipe(Stream.concat(Stream.never)) }
 
-const authority = debugAuthorityWithoutDependenciesLayer.pipe(
+const authority = DebugAuthority.debugAuthorityWithoutDependenciesLayer.pipe(
   Layer.provide([
     BunCrypto.layer,
-    Layer.succeed(CurrentSession, CurrentSession.of({ attach: () => Effect.succeed(running), detach: Effect.void })),
+    Layer.succeed(
+      CurrentSession,
+      CurrentSession.of({
+        attach: Effect.fn("CurrentSession.attach")(() => Effect.succeed(running)),
+        detach: Effect.void,
+      }),
+    ),
   ]),
 )
 
 const sessionWithGrace = Effect.fnUntraced(function* (grace: Duration.Duration) {
+  const stateHome = yield* Config.String("XDG_STATE_HOME")
+
   const context = yield* Layer.build(
-    sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! }, undefined, authority),
-  ).pipe(Effect.provideService(TuiReconnectGrace, grace), Effect.provideService(TuiInitialBindingTimeout, grace))
+    SessionApi.sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: stateHome }, undefined, authority),
+  ).pipe(
+    Effect.provideService(DebugAuthority.TuiReconnectGrace, grace),
+    Effect.provideService(DebugAuthority.TuiInitialBindingTimeout, grace),
+  )
 
   const endpoint = Context.get(context, SessionEndpoint)
-  const changes = yield* Queue.unbounded<DebuggerChange>()
+  const changes = yield* Queue.unbounded<DebuggerDomain.DebuggerChange>()
 
-  yield* Context.get(context, DebugAuthority).changes.pipe(
-    Stream.runForEach(({ change }) => Queue.offer(changes, change)),
+  yield* Context.get(context, DebugAuthority.DebugAuthority).changes.pipe(
+    Stream.runForEach((update) => Queue.offer(changes, update.change)),
     Effect.forkScoped,
   )
 
-  return { endpoint, authority: Context.get(context, DebugAuthority), changes }
+  return { endpoint, authority: Context.get(context, DebugAuthority.DebugAuthority), changes }
 })
 
 type Transport = {
@@ -86,11 +93,9 @@ const transport = Effect.gen(function* () {
           Ref.get(severed).pipe(
             Effect.flatMap((cut) =>
               cut
-                ? Effect.fail(
-                    new HttpClientError.HttpClientError({
-                      reason: new HttpClientError.TransportError({ request: outgoing, description: "connection lost" }),
-                    }),
-                  )
+                ? new HttpClientError.HttpClientError({
+                    reason: new HttpClientError.TransportError({ request: outgoing, description: "connection lost" }),
+                  })
                 : effect.pipe(
                     Effect.tap(() =>
                       outgoing.url.endsWith("/api/events") && outgoing.headers[LeaseHeader] !== undefined
@@ -110,27 +115,46 @@ const transport = Effect.gen(function* () {
 
 const remoteIn = (
   scope: Scope.Scope,
-  endpoint: SessionEndpoint["Service"],
-  http: Transport,
-  timings: Partial<RemoteTimings> = {},
+  {
+    endpoint,
+    http,
+    timings = {},
+  }: {
+    readonly endpoint: SessionEndpoint["Service"]
+    readonly http: Transport
+    readonly timings?: Partial<RemoteSession.RemoteTimings> | undefined
+  },
 ) =>
-  Layer.build(
-    remoteServices(endpoint).pipe(
-      Layer.provide(http.layer),
-      Layer.provide(Layer.succeed(RemoteTimings, { ...RemoteTimings.defaultValue(), ...timings })),
+  remoteServices({ endpoint }).pipe(
+    Layer.provide(http.layer),
+    Layer.provide(
+      Layer.succeed(RemoteSession.RemoteTimings, { ...RemoteSession.RemoteTimings.defaultValue(), ...timings }),
     ),
-  ).pipe(Scope.provide(scope))
+    Layer.build,
+    Scope.provide(scope),
+  )
 
 const attached = (remote: Context.Context<DebugControl>) =>
   Context.get(remote, DebugControl).attach(checkoutUrl).pipe(Effect.orDie)
 
-const ended = (changes: Queue.Queue<DebuggerChange>) =>
+const ended = (changes: Queue.Queue<DebuggerDomain.DebuggerChange>) =>
   Stream.fromQueue(changes).pipe(
-    Stream.filter((change) => DebuggerChange.guards.Detached(change)),
+    Stream.filter(DebuggerDomain.DebuggerChange.guards.Detached),
     Stream.runHead,
     Effect.flatMap(Effect.fromOption),
     Effect.timeout(Duration.seconds(5)),
     Effect.orDie,
+  )
+
+const unheldWithin = (session: DebugAuthority.DebugAuthority["Service"], window: Duration.Duration) =>
+  session.changes.pipe(
+    Stream.map((update) => update.status),
+    Stream.filter(
+      (status) => Option.isNone(status.controller) && DebuggerDomain.DebuggerState.guards.Detached(status.state),
+    ),
+    Stream.runHead,
+    Effect.timeout(window),
+    Effect.flatMap(Effect.fromOption),
   )
 
 it.live("the TUI's lease survives event stream reconnects inside the grace", () =>
@@ -139,15 +163,19 @@ it.live("the TUI's lease survives event stream reconnects inside the grace", () 
     const http = yield* transport
     const scope = yield* Effect.scope
 
-    const remote = yield* remoteIn(scope, session.endpoint, http, {
-      stall: Duration.millis(200),
-      reconnect: Duration.millis(100),
+    const remote = yield* remoteIn(scope, {
+      endpoint: session.endpoint,
+      http,
+      timings: {
+        stall: Duration.millis(200),
+        reconnect: Duration.millis(100),
+      },
     })
 
     yield* attached(remote)
 
-    const reconnects = yield* SubscriptionRef.changes(Context.get(remote, RemoteSession).connection).pipe(
-      Stream.filter(RemoteConnection.$is("Reconnecting")),
+    const reconnects = yield* SubscriptionRef.changes(Context.get(remote, RemoteSession.RemoteSession).connection).pipe(
+      Stream.filter(RemoteSession.RemoteConnection.$is("Reconnecting")),
       Stream.take(6),
       Stream.runCount,
       Effect.timeout(Duration.seconds(5)),
@@ -155,10 +183,11 @@ it.live("the TUI's lease survives event stream reconnects inside the grace", () 
 
     const status = yield* session.authority.status
 
+    const changes = yield* Queue.takeAll(session.changes)
     expect(reconnects).toBe(6)
-    expect(Option.map(status.controller, ({ consumer }) => consumer)).toEqual(Option.some(tuiConsumer))
-    expect(DebuggerState.guards.Running(status.state)).toBe(true)
-    expect(Array.filter(yield* Queue.takeAll(session.changes), DebuggerChange.guards.Detached)).toEqual([])
+    expect(Option.map(status.controller, (controller) => controller.consumer)).toEqual(Option.some(tuiConsumer))
+    expect(DebuggerDomain.DebuggerState.guards.Running(status.state)).toBe(true)
+    expect(Array.filter(changes, DebuggerDomain.DebuggerChange.guards.Detached)).toEqual([])
   }),
 )
 
@@ -169,25 +198,33 @@ it.live("a connection lost for longer than the grace ends the TUI's lease and de
     const http = yield* transport
     const scope = yield* Effect.scope
 
-    const remote = yield* remoteIn(scope, session.endpoint, http, {
-      stall: Duration.millis(200),
-      reconnect: Duration.seconds(2),
+    const remote = yield* remoteIn(scope, {
+      endpoint: session.endpoint,
+      http,
+      timings: {
+        stall: Duration.millis(200),
+        reconnect: Duration.seconds(2),
+      },
     })
 
     yield* attached(remote)
 
-    expect(yield* ended(session.changes)).toEqual(
-      DebuggerChange.cases.Detached.make({
+    const change = yield* ended(session.changes)
+    expect(change).toEqual(
+      DebuggerDomain.DebuggerChange.cases.Detached.make({
         holder: tuiConsumer,
-        reason: DetachReason.cases.HolderDisconnected.make({ grace }),
+        reason: DebuggerDomain.DetachReason.cases.HolderDisconnected.make({ grace }),
       }),
     )
-    expect((yield* session.authority.status).controller).toEqual(Option.none())
+    const { controller: maybeController } = yield* session.authority.status
+    expect(maybeController).toEqual(Option.none())
   }),
 )
 
-const attachedThroughTui = Effect.fnUntraced(function* (remote: Context.Context<DebugControl | DebugAuthority>) {
-  const actor = yield* createEffectActor(sessionMachine).pipe(
+const attachedThroughTui = Effect.fnUntraced(function* (
+  remote: Context.Context<DebugControl | DebugAuthority.DebugAuthority>,
+) {
+  const actor = yield* createEffectActor(DebugMachine.sessionMachine).pipe(
     Effect.provide(remote),
     Effect.provide(commandRequestsLayer),
   )
@@ -196,7 +233,8 @@ const attachedThroughTui = Effect.fnUntraced(function* (remote: Context.Context<
   yield* send(actor, { type: "ATTACH.SUBMIT" })
   yield* waitFor(
     actor,
-    (snapshot) => snapshot.matches("ready") && DebuggerState.guards.Running(snapshot.context.status.state),
+    (snapshot) =>
+      snapshot.matches("ready") && DebuggerDomain.DebuggerState.guards.Running(snapshot.context.status.state),
   )
 
   return actor
@@ -208,22 +246,28 @@ it.live("a lease the TUI lost while its event stream was down makes a later leas
     const http = yield* transport
     const scope = yield* Effect.scope
 
-    const remote = yield* remoteIn(scope, session.endpoint, http, {
-      stall: Duration.millis(200),
-      reconnect: Duration.seconds(2),
+    const remote = yield* remoteIn(scope, {
+      endpoint: session.endpoint,
+      http,
+      timings: {
+        stall: Duration.millis(200),
+        reconnect: Duration.seconds(2),
+      },
     })
 
     const actor = yield* attachedThroughTui(remote)
 
     yield* ended(session.changes)
-    yield* waitFor(actor, ({ context: { status } }) => Option.isNone(status.controller), { timeout: "5 seconds" })
+    yield* waitFor(actor, (snapshot) => Option.isNone(snapshot.context.status.controller), { timeout: "5 seconds" })
     yield* session.authority.acquire(tuiConsumer)
 
-    const leased = yield* waitFor(actor, ({ context: { status } }) => Option.isSome(status.controller), {
+    const leased = yield* waitFor(actor, (snapshot) => Option.isSome(snapshot.context.status.controller), {
       timeout: "5 seconds",
     })
 
-    expect(foreignClaims(leased)).toEqual([ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })])
+    expect(DebugMachine.foreignClaims(leased)).toEqual([
+      DebugMachine.ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true }),
+    ])
   }),
 )
 
@@ -233,30 +277,36 @@ it.live("a lease that outlives the TUI's event stream reconnect stays the TUI's 
     const http = yield* transport
     const scope = yield* Effect.scope
 
-    const remote = yield* remoteIn(scope, session.endpoint, http, {
-      stall: Duration.millis(200),
-      reconnect: Duration.millis(100),
+    const remote = yield* remoteIn(scope, {
+      endpoint: session.endpoint,
+      http,
+      timings: {
+        stall: Duration.millis(200),
+        reconnect: Duration.millis(100),
+      },
     })
 
     const actor = yield* attachedThroughTui(remote)
 
     yield* Ref.set(http.severed, true)
-    yield* SubscriptionRef.changes(Context.get(remote, RemoteSession).connection).pipe(
-      Stream.filter((connection) => RemoteConnection.$is("Reconnecting")(connection) && connection.attempt > 1),
+    yield* SubscriptionRef.changes(Context.get(remote, RemoteSession.RemoteSession).connection).pipe(
+      Stream.filter(
+        (connection) => RemoteSession.RemoteConnection.$is("Reconnecting")(connection) && connection.attempt > 1,
+      ),
       Stream.runHead,
       Effect.timeout(Duration.seconds(5)),
     )
     yield* session.authority.setAgentControl({ enabled: true, by: { kind: "agent", name: "probe" } })
     yield* Ref.set(http.severed, false)
 
-    const reconnected = yield* waitFor(actor, ({ context: { status } }) => status.agentControl, {
+    const reconnected = yield* waitFor(actor, (snapshot) => snapshot.context.status.agentControl, {
       timeout: "5 seconds",
     })
 
-    expect(Option.map(reconnected.context.status.controller, ({ consumer }) => consumer)).toEqual(
+    expect(Option.map(reconnected.context.status.controller, (controller) => controller.consumer)).toEqual(
       Option.some(tuiConsumer),
     )
-    expect(foreignClaims(reconnected)).toEqual([])
+    expect(DebugMachine.foreignClaims(reconnected)).toEqual([])
   }),
 )
 
@@ -267,17 +317,18 @@ it.live("the event stream carries the lease the TUI attaches with, so a crash af
     const http = yield* transport
     const scope = yield* Effect.scope
     const remoteScope = yield* Scope.fork(scope)
-    const remote = yield* remoteIn(remoteScope, session.endpoint, http)
+    const remote = yield* remoteIn(remoteScope, { endpoint: session.endpoint, http })
 
     yield* attached(remote)
     yield* Deferred.await(http.carried).pipe(Effect.timeout(Duration.seconds(5)))
     yield* Ref.set(http.severed, true)
     yield* Scope.close(remoteScope, Exit.void)
 
-    expect(yield* ended(session.changes)).toEqual(
-      DebuggerChange.cases.Detached.make({
+    const change = yield* ended(session.changes)
+    expect(change).toEqual(
+      DebuggerDomain.DebuggerChange.cases.Detached.make({
         holder: tuiConsumer,
-        reason: DetachReason.cases.HolderDisconnected.make({ grace }),
+        reason: DebuggerDomain.DetachReason.cases.HolderDisconnected.make({ grace }),
       }),
     )
   }),
@@ -297,11 +348,9 @@ it.live("a crash while the leased event stream is still opening ends the lease",
           Ref.get(severed).pipe(
             Effect.flatMap((cut) => {
               if (cut) {
-                return Effect.fail(
-                  new HttpClientError.HttpClientError({
-                    reason: new HttpClientError.TransportError({ request: outgoing }),
-                  }),
-                )
+                return new HttpClientError.HttpClientError({
+                  reason: new HttpClientError.TransportError({ request: outgoing }),
+                })
               }
 
               if (outgoing.url.endsWith("/api/events") && outgoing.headers[LeaseHeader] !== undefined) {
@@ -321,7 +370,9 @@ it.live("a crash while the leased event stream is still opening ends the lease",
     const parent = yield* Effect.scope
     const remoteScope = yield* Scope.fork(parent)
 
-    const remote = yield* Layer.build(remoteServices(session.endpoint).pipe(Layer.provide(http))).pipe(
+    const remote = yield* remoteServices({ endpoint: session.endpoint }).pipe(
+      Layer.provide(http),
+      Layer.build,
       Scope.provide(remoteScope),
     )
 
@@ -335,9 +386,9 @@ it.live("a crash while the leased event stream is still opening ends the lease",
     const detached = yield* ended(session.changes)
 
     expect(detached).toEqual(
-      DebuggerChange.cases.Detached.make({
+      DebuggerDomain.DebuggerChange.cases.Detached.make({
         holder: tuiConsumer,
-        reason: DetachReason.cases.HolderDisconnected.make({ grace }),
+        reason: DebuggerDomain.DetachReason.cases.HolderDisconnected.make({ grace }),
       }),
     )
     // Effect's HTTP client aborts an unread response once it is garbage collected, which would hide the leak.
@@ -351,13 +402,17 @@ it.live("quitting releases the TUI's lease at once, without waiting for the grac
     const http = yield* transport
     const scope = yield* Effect.scope
     const remoteScope = yield* Scope.fork(scope)
-    const remote = yield* remoteIn(remoteScope, session.endpoint, http)
+    const remote = yield* remoteIn(remoteScope, { endpoint: session.endpoint, http })
 
     yield* attached(remote)
     yield* Scope.close(remoteScope, Exit.void)
 
-    expect(yield* ended(session.changes)).toEqual(
-      DebuggerChange.cases.Detached.make({ holder: tuiConsumer, reason: DetachReason.cases.HolderReleased.make({}) }),
+    const change = yield* ended(session.changes)
+    expect(change).toEqual(
+      DebuggerDomain.DebuggerChange.cases.Detached.make({
+        holder: tuiConsumer,
+        reason: DebuggerDomain.DetachReason.cases.HolderReleased.make({}),
+      }),
     )
   }),
 )
@@ -377,11 +432,9 @@ it.live("crash before the new lease stream reaches the session must end the hold
             Ref.get(severed).pipe(
               Effect.flatMap((cut) => {
                 if (cut) {
-                  return Effect.fail(
-                    new HttpClientError.HttpClientError({
-                      reason: new HttpClientError.TransportError({ request: outgoing }),
-                    }),
-                  )
+                  return new HttpClientError.HttpClientError({
+                    reason: new HttpClientError.TransportError({ request: outgoing }),
+                  })
                 }
 
                 if (outgoing.url.includes("/api/events") && outgoing.headers[LeaseHeader] !== undefined) {
@@ -399,7 +452,9 @@ it.live("crash before the new lease stream reaches the session must end the hold
     const parent = yield* Effect.scope
     const remoteScope = yield* Scope.fork(parent)
 
-    const remote = yield* Layer.build(remoteServices(session.endpoint).pipe(Layer.provide(http))).pipe(
+    const remote = yield* remoteServices({ endpoint: session.endpoint }).pipe(
+      Layer.provide(http),
+      Layer.build,
       Scope.provide(remoteScope),
     )
 
@@ -407,9 +462,8 @@ it.live("crash before the new lease stream reaches the session must end the hold
     yield* Deferred.await(rebinding).pipe(Effect.timeout(Duration.seconds(3)))
     yield* Ref.set(severed, true)
     yield* Scope.close(remoteScope, Exit.void)
-    yield* Effect.sleep(Duration.millis(600))
-    const status = yield* session.authority.status
-    yield* Effect.log("Observed after three reconnect grace periods", status)
+    const status = yield* unheldWithin(session.authority, Duration.millis(600))
+    yield* Effect.log("Observed within three reconnect grace periods", status)
     expect(status.controller).toEqual(Option.none())
   }),
 )
@@ -439,20 +493,24 @@ it.live("a lost successful attach reply must not leave an unbounded holder", () 
     const parent = yield* Effect.scope
     const remoteScope = yield* Scope.fork(parent)
 
-    const remote = yield* Layer.build(
-      remoteServices(session.endpoint).pipe(
-        Layer.provide(http),
-        Layer.provide(Layer.succeed(RemoteTimings, { ...RemoteTimings.defaultValue(), command: Duration.millis(150) })),
+    const remote = yield* remoteServices({ endpoint: session.endpoint }).pipe(
+      Layer.provide(http),
+      Layer.provide(
+        Layer.succeed(RemoteSession.RemoteTimings, {
+          ...RemoteSession.RemoteTimings.defaultValue(),
+          command: Duration.millis(150),
+        }),
       ),
-    ).pipe(Scope.provide(remoteScope))
+      Layer.build,
+      Scope.provide(remoteScope),
+    )
 
     const failed = yield* Context.get(remote, DebugControl).attach(checkoutUrl).pipe(Effect.flip)
     yield* Deferred.await(delivered)
     yield* Effect.log("Attach failure", failed)
     yield* Scope.close(remoteScope, Exit.void)
-    yield* Effect.sleep(Duration.millis(600))
-    const status = yield* session.authority.status
-    yield* Effect.log("Observed after three reconnect grace periods", status)
+    const status = yield* unheldWithin(session.authority, Duration.millis(600))
+    yield* Effect.log("Observed within three reconnect grace periods", status)
     expect(status.controller).toEqual(Option.none())
   }),
 )
@@ -486,11 +544,13 @@ for (const operation of ["acquire", "attach"] as const) {
       const parent = yield* Effect.scope
       const scope = yield* Scope.fork(parent)
 
-      const remote = yield* Layer.build(remoteServices(session.endpoint).pipe(Layer.provide(http))).pipe(
+      const remote = yield* remoteServices({ endpoint: session.endpoint }).pipe(
+        Layer.provide(http),
+        Layer.build,
         Scope.provide(scope),
       )
 
-      const remoteAuthority = Context.get(remote, DebugAuthority)
+      const remoteAuthority = Context.get(remote, DebugAuthority.DebugAuthority)
 
       const failure = yield* Effect.flip(
         operation === "acquire"
@@ -500,47 +560,49 @@ for (const operation of ["acquire", "attach"] as const) {
               .pipe(Effect.asVoid),
       )
 
+      const maybeHeldLease = yield* SubscriptionRef.get(Context.get(remote, RemoteSession.RemoteSession).lease)
       expect(failure).toMatchObject({ reason: "Unavailable" })
-      expect((yield* session.authority.status).controller).toMatchObject({ value: { consumer: tuiConsumer } })
-      expect(yield* SubscriptionRef.get(Context.get(remote, RemoteSession).lease)).toEqual(Option.none())
+      const { controller: maybeController } = yield* session.authority.status
+      expect(maybeController).toMatchObject({ value: { consumer: tuiConsumer } })
+      expect(maybeHeldLease).toEqual(Option.none())
       yield* Scope.close(scope, Exit.void)
-      yield* Effect.sleep(Duration.millis(600))
 
-      const after = yield* session.authority.status
+      const after = yield* unheldWithin(session.authority, Duration.millis(600))
 
       expect(after.controller).toEqual(Option.none())
-      expect(after.state).toEqual(DebuggerState.cases.Detached.make({}))
+      expect(after.state).toEqual(DebuggerDomain.DebuggerState.cases.Detached.make({}))
     }),
   )
 }
 
 it.live("the TUI's event stream names it to the session, so its own claims log no warning and another label's do", () =>
   Effect.gen(function* () {
-    const session = yield* sessionWithGrace(Duration.seconds(10)).pipe(Effect.provide(sessionLog))
+    const session = yield* sessionWithGrace(Duration.seconds(10)).pipe(Effect.provide(SessionApi.sessionLog))
     const http = yield* transport
     const scope = yield* Effect.scope
-    const remote = yield* remoteIn(scope, session.endpoint, http)
+    const remote = yield* remoteIn(scope, { endpoint: session.endpoint, http })
 
     yield* Context.get(remote, DebugControl).setAgentControl(true)
     yield* attached(remote)
 
-    const own = yield* claimWarnings
+    const own = yield* SessionApi.claimWarnings
 
-    const other = yield* sessionCredentials.pipe(
+    const other = yield* SessionApi.sessionCredentials.pipe(
       Effect.flatMap((credentials) =>
-        request(
+        SessionApi.request(
           "PUT",
           "/api/debugger/agent-control",
           { ...credentials, [ConsumerHeader]: "tui:efftui@1" },
-          JSON.stringify({ enabled: false }),
+          '{"enabled":false}',
         ),
       ),
       Effect.provideService(SessionEndpoint, session.endpoint),
     )
 
+    const warnings = yield* SessionApi.claimWarnings
     expect(own).toEqual([])
     expect(other.status).toBe(204)
-    expect(yield* claimWarnings).toEqual([
+    expect(warnings).toEqual([
       'level=WARN message="A TUI claim from a consumer with no open event stream: agent control off" debugger.consumer=tui:efftui@1',
     ])
   }),

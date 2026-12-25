@@ -85,7 +85,7 @@ const elsewhere = Effect.gen(function* () {
   const sibling = yield* fs.makeTempDirectoryScoped({ directory: path.dirname(sessionCwd), prefix: "efftui-caller-" })
   const cwd = yield* fs.realPath(sibling)
 
-  expect(isWithin(path, sessionCwd, cwd)).toBe(false)
+  expect(isWithin({ path, sessionCwd, directory: cwd })).toBe(false)
 
   return cwd
 })
@@ -760,11 +760,13 @@ describe("the working directory a session contains", () => {
     Effect.gen(function* () {
       const path = yield* Path.Path
 
-      expect(isWithin(path, "/home/someone/shop", "/home/someone/shop")).toBe(true)
-      expect(isWithin(path, "/home/someone/shop", "/home/someone/shop/src/payment")).toBe(true)
-      expect(isWithin(path, "/home/someone/shop/", "/home/someone/shop")).toBe(true)
-      expect(isWithin(path, "/home/someone/shop", "/home/someone/shopfront")).toBe(false)
-      expect(isWithin(path, "/home/someone/shop", "/home/someone")).toBe(false)
+      expect(isWithin({ path, sessionCwd: "/home/someone/shop", directory: "/home/someone/shop" })).toBe(true)
+      expect(isWithin({ path, sessionCwd: "/home/someone/shop", directory: "/home/someone/shop/src/payment" })).toBe(
+        true,
+      )
+      expect(isWithin({ path, sessionCwd: "/home/someone/shop/", directory: "/home/someone/shop" })).toBe(true)
+      expect(isWithin({ path, sessionCwd: "/home/someone/shop", directory: "/home/someone/shopfront" })).toBe(false)
+      expect(isWithin({ path, sessionCwd: "/home/someone/shop", directory: "/home/someone" })).toBe(false)
     }),
   )
 })

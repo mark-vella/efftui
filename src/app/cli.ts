@@ -185,7 +185,7 @@ const tui = Effect.fnUntraced(function* (target: SessionTarget & { readonly embe
   const adopted = target.adopt || Option.isSome(target.session)
 
   const access = (info: { readonly port: number; readonly cwd: string }) =>
-    adopted || isWithin(path, info.cwd, cwd)
+    adopted || isWithin({ path, sessionCwd: info.cwd, directory: cwd })
       ? Option.none<SessionNotAdopted>()
       : Option.some(SessionNotAdopted.make({ port: info.port, cwd, sessionCwd: info.cwd }))
 

@@ -18,17 +18,16 @@ const reasonOf = (code: string) =>
   )
 
 const failureReason = (cause: Cause.Cause<SocketServer.SocketServerError>) =>
-  Option.match(
-    Option.flatMap(Cause.findErrorOption(cause), (error) => decodeSystemError(error.reason.cause)),
-    {
-      onNone: () => "OpenFailed" as const,
-      onSome: ({ code }) => reasonOf(code),
-    },
+  cause.pipe(
+    Cause.findErrorOption,
+    Option.flatMap((error) => decodeSystemError(error.reason.cause)),
+    Option.map((systemError) => reasonOf(systemError.code)),
+    Option.getOrElse(() => "OpenFailed" as const),
   )
 
-export const ingestStatusOf = ServerStatus.$match({
-  Stopped: (): IngestStatus => IngestStatus.cases.Stopped.make({}),
-  Starting: ({ port }): IngestStatus => IngestStatus.cases.Starting.make({ port }),
-  Listening: ({ port }): IngestStatus => IngestStatus.cases.Listening.make({ port }),
-  Failed: ({ port, cause }): IngestStatus => IngestStatus.cases.Failed.make({ port, reason: failureReason(cause) }),
+export const ingestStatusOf: (status: ServerStatus) => IngestStatus = ServerStatus.$match({
+  Stopped: () => IngestStatus.cases.Stopped.make({}),
+  Starting: (starting) => IngestStatus.cases.Starting.make({ port: starting.port }),
+  Listening: (listening) => IngestStatus.cases.Listening.make({ port: listening.port }),
+  Failed: (failed) => IngestStatus.cases.Failed.make({ port: failed.port, reason: failureReason(failed.cause) }),
 })

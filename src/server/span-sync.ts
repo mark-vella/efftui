@@ -7,6 +7,7 @@ import * as HashMap from "effect/HashMap"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Ref from "effect/Ref"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 
@@ -25,22 +26,37 @@ const Sync = Data.taggedEnum<SpanTreeSync>()
 type Served = { readonly version: SpanTreeVersion; readonly tree: SpanTree.SpanTree }
 
 const changedSince = (base: SpanTree.SpanTree, tree: SpanTree.SpanTree) => ({
-  nodes: HashMap.filter(tree.nodes, (node, spanId) => Option.getOrUndefined(HashMap.get(base.nodes, spanId)) !== node),
-  removed: Array.filter(Array.fromIterable(HashMap.keys(base.nodes)), (spanId) => !HashMap.has(tree.nodes, spanId)),
+  nodes: HashMap.filter(tree.nodes, (node, spanId) => {
+    const maybeBefore = HashMap.get(base.nodes, spanId)
+
+    return Option.isNone(maybeBefore) || maybeBefore.value !== node
+  }),
+  removed: base.nodes.pipe(
+    HashMap.keys,
+    Array.fromIterable,
+    Array.filter((spanId) => !HashMap.has(tree.nodes, spanId)),
+  ),
 })
 
-const encodeEntry = Schema.encodeSync(Schema.toCodecJson(SpanTree.SpanNodeEntry))
+const encodeEntry = Schema.encodeResult(Schema.fromJsonString(Schema.toCodecJson(SpanTree.SpanNodeEntry)))
 
-const encodeSync = Schema.encodeSync(Schema.toCodecJson(SpanTreeSync))
+const encodeSync = Schema.encodeResult(Schema.fromJsonString(Schema.toCodecJson(SpanTreeSync)))
 
-const encodedEntry = Function.memoize((node: SpanTree.SpanNode) => JSON.stringify(encodeEntry([node.spanId, node])))
+const encodedEntry = Function.memoize((node: SpanTree.SpanNode) =>
+  encodeEntry([node.spanId, node]).pipe(Result.getOrThrow),
+)
 
 /** `sync` as the JSON its schema encodes it to. */
 export const encodedSpanTreeSync = (sync: SpanTreeSync) => {
-  const envelope = JSON.stringify(encodeSync({ ...sync, tree: { ...sync.tree, nodes: HashMap.empty() } }))
-  const entries = Array.map(HashMap.toEntries(sync.tree.nodes), ([, node]) => encodedEntry(node))
+  const envelope = encodeSync({ ...sync, tree: { ...sync.tree, nodes: HashMap.empty() } }).pipe(Result.getOrThrow)
 
-  return envelope.replace(`"nodes":[]`, () => `"nodes":[${Array.join(entries, ",")}]`)
+  const entries = sync.tree.nodes.pipe(
+    HashMap.toEntries,
+    Array.map(([, node]) => encodedEntry(node)),
+    Array.join(","),
+  )
+
+  return envelope.replace(`"nodes":[]`, () => `"nodes":[${entries}]`)
 }
 
 /**
@@ -50,8 +66,8 @@ export const encodedSpanTreeSync = (sync: SpanTreeSync) => {
  */
 export class SpanTreeVersions extends Context.Service<
   SpanTreeVersions,
-  { readonly since: (version: Option.Option<SpanTreeVersion>) => Effect.Effect<SpanTreeSync> }
->()("efftui/server/SpanTreeVersions") {}
+  { readonly since: (maybeVersion: Option.Option<SpanTreeVersion>) => Effect.Effect<SpanTreeSync> }
+>()("@markvella/efftui/server/span-sync/SpanTreeVersions") {}
 
 export const spanTreeVersionsLayer = Layer.effect(
   SpanTreeVersions,
@@ -67,36 +83,38 @@ export const spanTreeVersionsLayer = Layer.effect(
 
     const serve = (tree: SpanTree.SpanTree) =>
       Ref.modify(served, (trees) => {
-        const latest = Array.last(trees)
+        const maybeLatest = Array.last(trees)
 
-        if (Option.isSome(latest) && latest.value.tree === tree) {
-          return [{ current: latest.value, trees }, trees]
+        if (Option.isSome(maybeLatest) && maybeLatest.value.tree === tree) {
+          return [{ current: maybeLatest.value, trees }, trees]
         }
 
         const current = {
-          version: SpanTreeVersion.make(Option.match(latest, { onNone: () => 1, onSome: (last) => last.version + 1 })),
+          version: SpanTreeVersion.make(
+            Option.match(maybeLatest, { onNone: () => 1, onSome: (last) => last.version + 1 }),
+          ),
           tree,
         }
 
-        const next = Array.takeRight(Array.append(trees, current), retained)
+        const next = Function.pipe(trees, Array.append(current), Array.takeRight(retained))
 
         return [{ current, trees: next }, next]
       })
 
-    const since = Effect.fn("SpanTreeVersions.since")(function* (version: Option.Option<SpanTreeVersion>) {
+    const since = Effect.fn("SpanTreeVersions.since")(function* (maybeVersion: Option.Option<SpanTreeVersion>) {
       const tree = yield* store.tree
       const { current, trees } = yield* serve(tree)
 
-      const base = Option.flatMap(version, (wanted) =>
+      const maybeBase = Option.flatMap(maybeVersion, (wanted) =>
         Array.findFirst(
           trees,
           (candidate) => candidate.version === wanted && candidate.tree.clears === current.tree.clears,
         ),
       )
 
-      yield* Effect.annotateCurrentSpan({ version: current.version, since: Option.getOrNull(version) })
+      yield* Effect.annotateCurrentSpan({ version: current.version, since: Option.getOrNull(maybeVersion) })
 
-      return Option.match(base, {
+      return Option.match(maybeBase, {
         onNone: (): SpanTreeSync => Sync.Full({ version: current.version, tree: current.tree }),
         onSome: (from): SpanTreeSync => {
           const { nodes, removed } = changedSince(from.tree, current.tree)

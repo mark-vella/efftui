@@ -12,7 +12,7 @@ import * as OpenApi from "effect/http-api/OpenApi"
 
 import { Port } from "@efftui/config/Port.ts"
 import { DebuggerChange, DebuggerStatus } from "@efftui/debugger/domain.ts"
-import { ClientId, ClientInfo, ObservedSnapshot, SampleId } from "@efftui/devtools/domain.ts"
+import * as DevToolsDomain from "@efftui/devtools/domain.ts"
 import { MetricsFrame, SelectionGeneration } from "@efftui/metrics/frame.ts"
 import { SeriesHistory } from "@efftui/metrics/history.ts"
 import { MetricView } from "@efftui/metrics/metric-view.ts"
@@ -26,11 +26,13 @@ import { Evictions, SpanTreeSchema } from "@efftui/tracer/SpanTree.ts"
 import { ConsumerHeader, DebuggerGroup } from "./DebuggerApi.ts"
 import { ListMeta } from "./ListMeta.ts"
 
-export const InstanceId = Schema.String.pipe(Schema.brand("InstanceId"))
-
 export type InstanceId = typeof InstanceId.Type
 
+export const InstanceId = Schema.String.pipe(Schema.brand("InstanceId"))
+
 export const IngestFailure = Schema.Literals(["AddressInUse", "PermissionDenied", "OpenFailed"])
+
+export type IngestStatus = typeof IngestStatus.Type
 
 /**
  * The DevTools listener. `Failed` classifies why it could not open: another process holds the port, the port needs
@@ -43,7 +45,7 @@ export const IngestStatus = Schema.TaggedUnion({
   Failed: { port: Port, reason: IngestFailure },
 })
 
-export type IngestStatus = typeof IngestStatus.Type
+export type SessionInfo = typeof SessionInfo.Type
 
 /** `port` is the DevTools port, which keys the session; `apiUrl` is this API on its own ephemeral port. */
 export const SessionInfo = Schema.Struct({
@@ -57,21 +59,21 @@ export const SessionInfo = Schema.Struct({
   ingestStatus: IngestStatus,
 })
 
-export type SessionInfo = typeof SessionInfo.Type
-
 const page = <Item extends Schema.Top>(item: Item) => Schema.Struct({ items: Schema.Array(item), meta: ListMeta })
-
-export const ClientsPage = Schema.Struct({
-  clients: Schema.Array(ClientInfo),
-  active: Schema.OptionFromNullOr(ClientId),
-  meta: ListMeta,
-})
 
 export type ClientsPage = typeof ClientsPage.Type
 
-export const PollingView = Schema.Struct({ status: PollingStatus, intervalMillis: Schema.Finite })
+export const ClientsPage = Schema.Struct({
+  clients: Schema.Array(DevToolsDomain.ClientInfo),
+  active: DevToolsDomain.ClientId.pipe(Schema.OptionFromNullOr),
+  meta: ListMeta,
+})
 
 export type PollingView = typeof PollingView.Type
+
+export const PollingView = Schema.Struct({ status: PollingStatus, intervalMillis: Schema.Finite })
+
+export type SessionView = typeof SessionView.Type
 
 /**
  * `writes` is the session's revision and the last shared write. `cwdMatch` is present when the caller passed `cwd`:
@@ -83,10 +85,10 @@ export const SessionView = Schema.Struct({
   polling: PollingView,
   debugger: DebuggerStatus,
   writes: WritesState,
-  cwdMatch: Schema.optionalKey(Schema.Boolean),
+  cwdMatch: Schema.Boolean.pipe(Schema.optionalKey),
 })
 
-export type SessionView = typeof SessionView.Type
+export type SpanState = typeof SpanState.Type
 
 /** Times are the epoch nanoseconds the DevTools client reported. */
 export const SpanState = Schema.TaggedUnion({
@@ -96,20 +98,18 @@ export const SpanState = Schema.TaggedUnion({
   Ended: { startTime: Schema.BigInt, endTime: Schema.BigInt, failed: Schema.Boolean },
 })
 
-export type SpanState = typeof SpanState.Type
+export type SpanSummary = typeof SpanSummary.Type
 
 /** `childCount` and `eventCount` count what the tree retains. */
 export const SpanSummary = Schema.Struct({
   spanId: Schema.String,
   traceId: Schema.String,
   name: Schema.String,
-  clientId: ClientId,
+  clientId: DevToolsDomain.ClientId,
   state: SpanState,
   childCount: Schema.Int,
   eventCount: Schema.Int,
 })
-
-export type SpanSummary = typeof SpanSummary.Type
 
 export const TraceCounts = Schema.Struct({
   reported: Schema.Int,
@@ -119,9 +119,9 @@ export const TraceCounts = Schema.Struct({
   failed: Schema.Int,
 })
 
-export const RootSummary = Schema.Struct({ ...SpanSummary.fields, trace: TraceCounts })
-
 export type RootSummary = typeof RootSummary.Type
+
+export const RootSummary = Schema.Struct({ ...SpanSummary.fields, trace: TraceCounts })
 
 const CursorPosition = Schema.Struct({
   treeRevision: Schema.Int,
@@ -130,6 +130,8 @@ const CursorPosition = Schema.Struct({
   evictedRoots: Schema.Int,
 })
 
+export type SpansCursor = typeof SpansCursor.Type
+
 /**
  * Where the next page of roots starts: after root `after`, which had `remaining` roots behind it when `evictedRoots`
  * roots had been evicted. Opaque on the wire. New roots arrive in front and the cap evicts from the back, so the cursor
@@ -137,7 +139,7 @@ const CursorPosition = Schema.Struct({
  */
 export const SpansCursor = Schema.StringFromBase64Url.pipe(Schema.decodeTo(Schema.fromJsonString(CursorPosition)))
 
-export type SpansCursor = typeof SpansCursor.Type
+export type SpansPage = typeof SpansPage.Type
 
 export const SpansPage = Schema.Struct({
   roots: Schema.Array(RootSummary),
@@ -145,20 +147,20 @@ export const SpansPage = Schema.Struct({
     ...ListMeta.fields,
     treeRevision: Schema.Int,
     evicted: Evictions,
-    nextCursor: Schema.OptionFromNullOr(SpansCursor),
+    nextCursor: SpansCursor.pipe(Schema.OptionFromNullOr),
   }),
 })
 
-export type SpansPage = typeof SpansPage.Type
+export type Attribute = typeof Attribute.Type
 
 export const Attribute = Schema.Struct({ key: Schema.String, value: Schema.String })
 
-export type Attribute = typeof Attribute.Type
+export type SpanError = typeof SpanError.Type
 
 /** One error or defect of a failed span, as `name` and `message`. */
 export const SpanError = Schema.Struct({ name: Schema.String, message: Schema.String })
 
-export type SpanError = typeof SpanError.Type
+export type SpanEventView = typeof SpanEventView.Type
 
 export const SpanEventView = Schema.Struct({
   name: Schema.String,
@@ -166,14 +168,14 @@ export const SpanEventView = Schema.Struct({
   attributes: Schema.Array(Attribute),
 })
 
-export type SpanEventView = typeof SpanEventView.Type
+export type SpanDetail = typeof SpanDetail.Type
 
 /**
  * Children are newest first; events are the newest retained ones, in arrival order. `meta.clippedValues` counts the
  * clipped values of `span` itself.
  */
 export const SpanDetail = Schema.Struct({
-  span: Schema.Struct({ ...SpanSummary.fields, parentId: Schema.OptionFromNullOr(Schema.String) }),
+  span: Schema.Struct({ ...SpanSummary.fields, parentId: Schema.String.pipe(Schema.OptionFromNullOr) }),
   attributes: page(Attribute),
   errors: page(SpanError),
   children: page(SpanSummary),
@@ -181,12 +183,12 @@ export const SpanDetail = Schema.Struct({
   meta: Schema.Struct({ treeRevision: Schema.Int, evicted: Evictions, clippedValues: Schema.Int }),
 })
 
-export type SpanDetail = typeof SpanDetail.Type
+export type MetricsView = typeof MetricsView.Type
 
 /** The active client's frame with at most `seriesLimit` series, and how its series were cut. */
 export const MetricsView = Schema.Struct({ status: PollingStatus, frame: MetricsFrame, meta: ListMeta })
 
-export type MetricsView = typeof MetricsView.Type
+export type RefreshedMetrics = typeof RefreshedMetrics.Type
 
 /**
  * What a refresh observed. `Recorded`: the active client's frame once the snapshot is recorded in it. `Unrecorded`: the
@@ -195,30 +197,30 @@ export type MetricsView = typeof MetricsView.Type
 export const RefreshedMetrics = Schema.TaggedUnion({
   Recorded: { status: PollingStatus, frame: MetricsFrame, meta: ListMeta },
   Unrecorded: {
-    clientId: ClientId,
-    sampleId: SampleId,
+    clientId: DevToolsDomain.ClientId,
+    sampleId: DevToolsDomain.SampleId,
     polledAt: Schema.DateTimeUtc,
     views: Schema.Array(MetricView),
-    snapshot: Schema.optionalKey(ObservedSnapshot),
+    snapshot: DevToolsDomain.ObservedSnapshot.pipe(Schema.optionalKey),
     meta: ListMeta,
   },
 })
 
-export type RefreshedMetrics = typeof RefreshedMetrics.Type
-
-/** The client has left its metrics request unanswered past the request timeout; the request stays outstanding. */
-export const RefreshStalled = Schema.TaggedStruct("Stalled", { clientId: ClientId }).pipe(HttpApiSchema.status(202))
-
 export type RefreshStalled = typeof RefreshStalled.Type
 
+/** The client has left its metrics request unanswered past the request timeout; the request stays outstanding. */
+export const RefreshStalled = Schema.TaggedStruct("Stalled", { clientId: DevToolsDomain.ClientId }).pipe(
+  HttpApiSchema.status(202),
+)
+
+export type SeriesView = typeof SeriesView.Type
+
 export const SeriesView = Schema.Struct({
-  clientId: ClientId,
+  clientId: DevToolsDomain.ClientId,
   selectionGeneration: SelectionGeneration,
   key: Schema.String,
   series: SeriesHistory,
 })
-
-export type SeriesView = typeof SeriesView.Type
 
 export class UnauthorizedError extends Schema.TaggedError<UnauthorizedError, { readonly brand: unique symbol }>()(
   "UnauthorizedError",
@@ -257,8 +259,8 @@ const SessionNotReadyResponse = SessionNotReady.pipe(
   HttpApiSchema.encodeToWithHeaders(
     { body: SessionInfo.pipe(HttpApiSchema.status(503)), headers: { "retry-after": Schema.String } },
     {
-      decode: ({ body }) => SessionNotReady.make({ info: body }),
-      encode: ({ info }) => ({ body: info, headers: { "retry-after": `${RetryAfterSeconds}` } }),
+      decode: (response) => SessionNotReady.make({ info: response.body }),
+      encode: (notReady) => ({ body: notReady.info, headers: { "retry-after": `${RetryAfterSeconds}` } }),
     },
   ),
 )
@@ -302,7 +304,7 @@ export class UnknownSeries extends Schema.TaggedError<UnknownSeries, { readonly 
 
 export class ClientNotConnected extends Schema.TaggedError<ClientNotConnected, { readonly brand: unique symbol }>()(
   "ClientNotConnected",
-  { clientId: ClientId },
+  { clientId: DevToolsDomain.ClientId },
   { httpApiStatus: 404 },
 ) {
   override get message() {
@@ -391,9 +393,9 @@ export class LeaseActivity extends HttpApiMiddleware.Service<LeaseActivity>()("e
 
 export { ConsumerHeader }
 
-const attributed = { [ConsumerHeader]: Schema.optionalKey(ConsumerFromLabel) }
+const attributed = { [ConsumerHeader]: ConsumerFromLabel.pipe(Schema.optionalKey) }
 
-const limit = (maximum: number) => Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum })))
+const limit = (maximum: number) => Schema.Int.check(Schema.isBetween({ minimum: 1, maximum })).pipe(Schema.optionalKey)
 
 export const MaxRootsLimit = 500
 
@@ -407,7 +409,7 @@ export class SessionGroup extends HttpApiGroup.make("session")
   .add(
     HttpApiEndpoint.get("info", "/api/info", { success: SessionInfo, error: SessionNotReadyResponse }),
     HttpApiEndpoint.get("session", "/api/session", {
-      query: { cwd: Schema.optionalKey(Schema.String.check(Schema.isStartingWith("/"))) },
+      query: { cwd: Schema.String.check(Schema.isStartingWith("/")).pipe(Schema.optionalKey) },
       success: SessionView,
       error: SessionRequestFailed,
     }),
@@ -415,15 +417,17 @@ export class SessionGroup extends HttpApiGroup.make("session")
   )
   .annotateMerge(OpenApi.annotations({ title: "Session", description: "The session, its listener and its clients" })) {}
 
+export type SpansRevision = typeof SpansRevision.Type
+
 /** The span tree's revision, which changes when the tree is cleared, and what its caps have evicted since. */
 export const SpansRevision = Schema.Struct({ treeRevision: Schema.Int, evicted: Evictions })
 
-export type SpansRevision = typeof SpansRevision.Type
+export type SpanTreeVersion = typeof SpanTreeVersion.Type
 
 /** A tree this session served from `GET /api/span-tree`; a reader that holds it can ask for what changed since. */
 export const SpanTreeVersion = Schema.Int.pipe(Schema.brand("SpanTreeVersion"))
 
-export type SpanTreeVersion = typeof SpanTreeVersion.Type
+export type SpanTreeSync = typeof SpanTreeSync.Type
 
 /**
  * The span tree at `version`. `Full` holds the whole tree. `Changed` holds what changed since the tree at `since`: its
@@ -440,15 +444,13 @@ export const SpanTreeSync = Schema.TaggedUnion({
   },
 })
 
-export type SpanTreeSync = typeof SpanTreeSync.Type
-
 export class SpansGroup extends HttpApiGroup.make("spans")
   .add(
     HttpApiEndpoint.get("list", "/api/spans", {
       query: {
         limit: limit(MaxRootsLimit),
-        clientId: Schema.optionalKey(ClientId),
-        cursor: Schema.optionalKey(SpansCursor),
+        clientId: DevToolsDomain.ClientId.pipe(Schema.optionalKey),
+        cursor: SpansCursor.pipe(Schema.optionalKey),
       },
       success: SpansPage,
       error: [CursorExpired, SessionRequestFailed],
@@ -460,7 +462,7 @@ export class SpansGroup extends HttpApiGroup.make("spans")
       error: [SpanNotRetained, SessionRequestFailed],
     }),
     HttpApiEndpoint.get("tree", "/api/span-tree", {
-      query: { since: Schema.optionalKey(SpanTreeVersion) },
+      query: { since: SpanTreeVersion.pipe(Schema.optionalKey) },
       success: SpanTreeSync,
       error: SessionRequestFailed,
     }),
@@ -472,14 +474,13 @@ export class SpansGroup extends HttpApiGroup.make("spans")
   )
   .annotateMerge(OpenApi.annotations({ title: "Spans", description: "The retained span tree, newest roots first" })) {}
 
+export type MetricsDetail = typeof MetricsDetail.Type
 /**
  * How much of the metrics frame a refresh or event stream carries. `budgeted`, the default, cuts it as `GET /api/metrics` does;
  * `complete` carries every series and its whole history.
  */
 
 export const MetricsDetail = Schema.Literals(["budgeted", "complete"])
-
-export type MetricsDetail = typeof MetricsDetail.Type
 
 export class MetricsGroup extends HttpApiGroup.make("metrics")
   .add(
@@ -494,8 +495,8 @@ export class MetricsGroup extends HttpApiGroup.make("metrics")
       error: [UnknownSeries, SessionRequestFailed],
     }),
     HttpApiEndpoint.post("refresh", "/api/metrics/refresh", {
-      query: { detail: Schema.optionalKey(MetricsDetail) },
-      payload: Schema.Struct({ clientId: Schema.optionalKey(ClientId) }),
+      query: { detail: MetricsDetail.pipe(Schema.optionalKey) },
+      payload: Schema.Struct({ clientId: DevToolsDomain.ClientId.pipe(Schema.optionalKey) }),
       success: [RefreshedMetrics, RefreshStalled],
       error: [ClientNotConnected, SessionRequestFailed],
     }),
@@ -508,27 +509,27 @@ export class MetricsGroup extends HttpApiGroup.make("metrics")
     }),
   ) {}
 
+export type PollerProjection = typeof PollerProjection.Type
+
 export const PollerProjection = Schema.Struct({
   revision: ProjectionRevision,
   polling: PollingView,
   metrics: MetricsView,
 })
 
-export const ClientsProjection = Schema.Struct({ revision: ProjectionRevision, clients: ClientsPage })
-
-export const IngestProjection = Schema.Struct({ revision: ProjectionRevision, ingestStatus: IngestStatus })
-
-export type PollerProjection = typeof PollerProjection.Type
-
 export type ClientsProjection = typeof ClientsProjection.Type
 
+export const ClientsProjection = Schema.Struct({ revision: ProjectionRevision, clients: ClientsPage })
+
 export type IngestProjection = typeof IngestProjection.Type
+
+export const IngestProjection = Schema.Struct({ revision: ProjectionRevision, ingestStatus: IngestStatus })
 
 const writeStamp = { revision: SessionRevision, consumer: Consumer, instanceId: InstanceId }
 
 export const ActiveClientWritten = Schema.Struct({
-  previous: Schema.OptionFromNullOr(ClientId),
-  active: ClientId,
+  previous: DevToolsDomain.ClientId.pipe(Schema.OptionFromNullOr),
+  active: DevToolsDomain.ClientId,
   projection: ClientsProjection,
   ...writeStamp,
 })
@@ -549,15 +550,15 @@ export class WritesGroup extends HttpApiGroup.make("writes")
   .add(
     HttpApiEndpoint.put("selectClient", "/api/clients/active", {
       headers: attributed,
-      payload: Schema.Struct({ clientId: ClientId }),
+      payload: Schema.Struct({ clientId: DevToolsDomain.ClientId }),
       success: ActiveClientWritten,
       error: [ClientNotConnected, SessionRequestFailed],
     }),
     HttpApiEndpoint.put("setPolling", "/api/metrics/polling", {
       headers: attributed,
       payload: Schema.Struct({
-        intervalMillis: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
-        paused: Schema.optionalKey(Schema.Boolean),
+        intervalMillis: Schema.Finite.check(Schema.isGreaterThan(0)).pipe(Schema.optionalKey),
+        paused: Schema.Boolean.pipe(Schema.optionalKey),
       }),
       success: PollingWritten,
       error: [InvalidPollInterval, SessionRequestFailed],
@@ -596,10 +597,10 @@ export class WritesGroup extends HttpApiGroup.make("writes")
     }),
   ) {}
 
+export type EventTopic = typeof EventTopic.Type
+
 /** The kinds of change an event stream can be limited to. The snapshot, heartbeats and `resync.required` always arrive. */
 export const EventTopic = Schema.Literals(["clients", "metrics", "polling", "debugger", "spans", "ingest"])
-
-export type EventTopic = typeof EventTopic.Type
 
 /** Topics as a comma-separated list, such as `metrics,debugger`. */
 export const EventTopics = Schema.String.pipe(
@@ -612,6 +613,8 @@ export const EventTopics = Schema.String.pipe(
 
 const event = <const Type extends string, const Fields extends Schema.Struct.Fields>(type: Type, fields: Fields) =>
   Schema.Struct({ type: Schema.tag(type), instanceId: InstanceId, seq: Schema.Int, ...fields })
+
+export type SessionEvent = typeof SessionEvent.Type
 
 /**
  * One event of `GET /api/events`. `instanceId` names the session; `seq` counts the events of this stream from 0.
@@ -643,7 +646,7 @@ export const SessionEvent = Schema.Union([
   }),
   event("clients.updated", { ...ClientsProjection.fields }),
   event("metrics.frame", { ...PollerProjection.fields }),
-  event("metrics.stalled", { clientId: ClientId }),
+  event("metrics.stalled", { clientId: DevToolsDomain.ClientId }),
   event("polling.updated", { ...PollerProjection.fields }),
   event("debugger.updated", { debugger: DebuggerStatus, change: DebuggerChange, revision: ProjectionRevision }),
   event("spans.changed", { spans: SpansRevision }),
@@ -652,13 +655,11 @@ export const SessionEvent = Schema.Union([
   event("resync.required", { capacity: Schema.Int }),
 ]).pipe(Schema.toTaggedUnion("type"))
 
-export type SessionEvent = typeof SessionEvent.Type
-
 export class EventsGroup extends HttpApiGroup.make("events")
   .add(
     HttpApiEndpoint.get("subscribe", "/api/events", {
       headers: attributed,
-      query: { topics: Schema.optionalKey(EventTopics), metrics: Schema.optionalKey(MetricsDetail) },
+      query: { topics: EventTopics.pipe(Schema.optionalKey), metrics: MetricsDetail.pipe(Schema.optionalKey) },
       success: HttpApiSchema.StreamSse({ data: Schema.toCodecJson(SessionEvent) }),
       error: SessionRequestFailed,
     }),

@@ -6,7 +6,7 @@ import * as Headers from "effect/http/Headers"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
-import { apiClientWith, basic, inSession, request, sessionCredentials } from "@efftui/testing/session-api.ts"
+import * as SessionApi from "@efftui/testing/session-api.ts"
 
 import { UnauthorizedError } from "./Api.ts"
 import { isAcceptedOrigin } from "./origin.ts"
@@ -17,9 +17,9 @@ const header = (headers: Headers.Headers, name: string) => Option.getOrUndefined
 
 describe("session API authorization", () => {
   it.live("a request without credentials gets 401 UnauthorizedError with a Basic challenge", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const response = yield* request("GET", "/api/clients", {})
+        const response = yield* SessionApi.request("GET", "/api/clients", {})
 
         expect(response.status).toBe(401)
         expect(response.body).toBe('{"_tag":"UnauthorizedError"}')
@@ -29,10 +29,10 @@ describe("session API authorization", () => {
   )
 
   it.live("a browser fetch without credentials gets 401 without a challenge, and a navigation gets one", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const fetched = yield* request("GET", "/api/clients", { "sec-fetch-mode": "cors" })
-        const navigated = yield* request("GET", "/api/clients", { "sec-fetch-mode": "navigate" })
+        const fetched = yield* SessionApi.request("GET", "/api/clients", { "sec-fetch-mode": "cors" })
+        const navigated = yield* SessionApi.request("GET", "/api/clients", { "sec-fetch-mode": "navigate" })
 
         expect([fetched.status, header(fetched.headers, "www-authenticate")]).toEqual([401, undefined])
         expect([navigated.status, header(navigated.headers, "www-authenticate")]).toEqual([401, 'Basic realm="efftui"'])
@@ -41,14 +41,20 @@ describe("session API authorization", () => {
   )
 
   it.live("a wrong password or another username gets 401, and the session password gets through", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const { authorization } = yield* sessionCredentials
+        const { authorization } = yield* SessionApi.sessionCredentials
         const password = atob(authorization.slice("Basic ".length)).slice("efftui:".length)
 
-        const wrongPassword = yield* request("GET", "/api/clients", { authorization: basic("efftui", `${password}x`) })
-        const otherUser = yield* request("GET", "/api/clients", { authorization: basic("admin", password) })
-        const accepted = yield* request("GET", "/api/clients", { authorization })
+        const wrongPassword = yield* SessionApi.request("GET", "/api/clients", {
+          authorization: SessionApi.basic("efftui", `${password}x`),
+        })
+
+        const otherUser = yield* SessionApi.request("GET", "/api/clients", {
+          authorization: SessionApi.basic("admin", password),
+        })
+
+        const accepted = yield* SessionApi.request("GET", "/api/clients", { authorization })
 
         expect([wrongPassword.status, otherUser.status, accepted.status]).toEqual([401, 401, 200])
       }),
@@ -56,9 +62,9 @@ describe("session API authorization", () => {
   )
 
   it.live("the typed client fails with UnauthorizedError when it sends a wrong password", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const client = yield* apiClientWith("not-the-password")
+        const client = yield* SessionApi.apiClientWith("not-the-password")
         const error = yield* client.session.clients().pipe(Effect.flip)
 
         expect(error).toEqual(UnauthorizedError.make({}))
@@ -67,9 +73,9 @@ describe("session API authorization", () => {
   )
 
   it.live("EFFTUI_PASSWORD becomes the password", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const client = yield* apiClientWith("chosen-password")
+        const client = yield* SessionApi.apiClientWith("chosen-password")
         const page = yield* client.session.clients()
 
         expect(page.clients).toEqual([])
@@ -81,11 +87,16 @@ describe("session API authorization", () => {
 
 describe("session API origins", () => {
   it.live("Origin http://evil.test is rejected with 403 before credentials are checked", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const credentials = yield* sessionCredentials
-        const withCredentials = yield* request("GET", "/api/clients", { ...credentials, origin: "http://evil.test" })
-        const withoutCredentials = yield* request("GET", "/api/clients", { origin: "http://evil.test" })
+        const credentials = yield* SessionApi.sessionCredentials
+
+        const withCredentials = yield* SessionApi.request("GET", "/api/clients", {
+          ...credentials,
+          origin: "http://evil.test",
+        })
+
+        const withoutCredentials = yield* SessionApi.request("GET", "/api/clients", { origin: "http://evil.test" })
 
         expect([withCredentials.status, withCredentials.body]).toEqual([
           403,
@@ -97,12 +108,16 @@ describe("session API origins", () => {
   )
 
   it.live("Origin http://localhost:5173 is allowed and told so in CORS headers", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const credentials = yield* sessionCredentials
-        const response = yield* request("GET", "/api/clients", { ...credentials, origin: "http://localhost:5173" })
+        const credentials = yield* SessionApi.sessionCredentials
 
-        const preflight = yield* request("OPTIONS", "/api/clients", {
+        const response = yield* SessionApi.request("GET", "/api/clients", {
+          ...credentials,
+          origin: "http://localhost:5173",
+        })
+
+        const preflight = yield* SessionApi.request("OPTIONS", "/api/clients", {
           origin: "http://localhost:5173",
           "access-control-request-method": "GET",
           "access-control-request-headers": "authorization",
@@ -122,11 +137,19 @@ describe("session API origins", () => {
   )
 
   it.live("an origin in the cors setting is allowed and any other remote origin is not", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const credentials = yield* sessionCredentials
-        const configured = yield* request("GET", "/api/clients", { ...credentials, origin: "http://192.168.1.10:3001" })
-        const other = yield* request("GET", "/api/clients", { ...credentials, origin: "http://192.168.1.10:3002" })
+        const credentials = yield* SessionApi.sessionCredentials
+
+        const configured = yield* SessionApi.request("GET", "/api/clients", {
+          ...credentials,
+          origin: "http://192.168.1.10:3001",
+        })
+
+        const other = yield* SessionApi.request("GET", "/api/clients", {
+          ...credentials,
+          origin: "http://192.168.1.10:3002",
+        })
 
         expect([configured.status, other.status]).toEqual([200, 403])
       }),
@@ -150,10 +173,18 @@ describe("session API origins", () => {
   ]
 
   for (const [origin, host, accepted] of cases) {
-    it.effect(`Origin ${origin ?? "(none)"} for host ${host} is ${accepted ? "accepted" : "rejected"}`, () =>
-      Effect.sync(() => {
-        expect(isAcceptedOrigin(Option.fromUndefinedOr(origin), Option.fromUndefinedOr(host), [])).toBe(accepted)
-      }),
+    it.effect(
+      `Origin ${origin ?? "(none)"} for host ${host ?? "(none)"} is ${accepted ? "accepted" : "rejected"}`,
+      () =>
+        Effect.sync(() => {
+          expect(
+            isAcceptedOrigin({
+              origin: Option.fromUndefinedOr(origin),
+              host: Option.fromUndefinedOr(host),
+              cors: [],
+            }),
+          ).toBe(accepted)
+        }),
     )
   }
 })

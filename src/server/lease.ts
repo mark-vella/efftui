@@ -11,11 +11,11 @@ import { LeaseToken } from "@efftui/debugger/domain.ts"
 import { LeaseActivity } from "./Api.ts"
 import { LeaseHeader } from "./DebuggerApi.ts"
 
-export const requestLease = Effect.gen(function* () {
-  const request = yield* HttpServerRequest.HttpServerRequest
-
-  return Option.flatMap(Headers.get(request.headers, LeaseHeader), Schema.decodeOption(LeaseToken))
-})
+export const requestLease = HttpServerRequest.HttpServerRequest.pipe(
+  Effect.map((request) =>
+    Headers.get(request.headers, LeaseHeader).pipe(Option.flatMap(Schema.decodeOption(LeaseToken))),
+  ),
+)
 
 export const leaseActivityLayer = Layer.effect(
   LeaseActivity,
@@ -24,9 +24,9 @@ export const leaseActivityLayer = Layer.effect(
 
     return LeaseActivity.of(
       Effect.fnUntraced(function* (handler) {
-        const lease = yield* requestLease
+        const maybeLease = yield* requestLease
 
-        yield* authority.leaseActivity(lease)
+        yield* authority.leaseActivity(maybeLease)
 
         return yield* handler
       }),

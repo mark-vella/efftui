@@ -4,6 +4,7 @@ import * as Context from "effect/Context"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Match from "effect/Match"
 import * as Path from "effect/Path"
@@ -26,6 +27,8 @@ const ExportedSpan = Schema.Struct({
   events: Schema.Array(DevToolsSchema.SpanEvent),
 })
 
+export type SessionFile = typeof SessionFile.Type
+
 /**
  * An exported session: each span as its app last reported it, with its events, depth first from the newest root and
  * every parent before its children; and the metrics as the Metrics pane last showed them.
@@ -35,8 +38,6 @@ export const SessionFile = Schema.Struct({
   spans: Schema.Array(ExportedSpan),
   metrics: Schema.Array(MetricView),
 })
-
-export type SessionFile = typeof SessionFile.Type
 
 const encodeSessionFile = Schema.encodeEffect(Schema.fromJsonString(Schema.toCodecJson(SessionFile)))
 
@@ -71,7 +72,7 @@ export class SessionExport extends Context.Service<
   {
     readonly write: Effect.Effect<ExportedSession, SessionExportFailed | SessionRequestFailed>
   }
->()("efftui/session/SessionExport") {}
+>()("@markvella/efftui/session/SessionExport") {}
 
 export const sessionExportLayer = Layer.effect(
   SessionExport,
@@ -82,17 +83,15 @@ export const sessionExportLayer = Layer.effect(
     const poller = yield* MetricsPoller
 
     const writeNewFile = (
-      directory: string,
-      exportedAt: DateTime.Utc,
-      json: string,
+      written: { readonly directory: string; readonly exportedAt: DateTime.Utc; readonly json: string },
       attempt = 1,
     ): Effect.Effect<string, PlatformError.PlatformError> => {
-      const file = path.join(directory, fileName(exportedAt, attempt))
+      const file = path.join(written.directory, fileName(written.exportedAt, attempt))
 
-      return fs.writeFileString(file, json, { flag: "wx" }).pipe(
+      return fs.writeFileString(file, written.json, { flag: "wx" }).pipe(
         Effect.as(file),
         Effect.catchReason("PlatformError", "AlreadyExists", (_, error) =>
-          attempt < maxAttempts ? writeNewFile(directory, exportedAt, json, attempt + 1) : Effect.fail(error),
+          attempt < maxAttempts ? writeNewFile(written, attempt + 1) : error,
         ),
       )
     }
@@ -102,15 +101,15 @@ export const sessionExportLayer = Layer.effect(
       const metrics = yield* poller.latest
       const exportedAt = yield* DateTime.now
       const directory = yield* stateDirectory(path, "exports")
-      const spans = Array.map(SpanTree.allSpans(tree), exportedSpan)
+      const spans = Function.pipe(tree, SpanTree.allSpans, Array.map(exportedSpan))
 
       const json = yield* encodeSessionFile({ exportedAt, spans, metrics })
 
       yield* fs.makeDirectory(directory, { recursive: true })
 
-      const file = yield* writeNewFile(directory, exportedAt, json)
-
-      return { file, spans: spans.length, metrics: metrics.length }
+      return yield* writeNewFile({ directory, exportedAt, json }).pipe(
+        Effect.map((file) => ({ file, spans: spans.length, metrics: metrics.length })),
+      )
     }).pipe(
       Effect.mapError((cause) =>
         SessionExportFailed.make({

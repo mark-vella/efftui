@@ -126,7 +126,7 @@ it.live(
 
       const cwd = yield* fs.realPath(sibling)
 
-      expect(isWithin(path, sessionCwd, cwd)).toBe(false)
+      expect(isWithin({ path, sessionCwd, directory: cwd })).toBe(false)
 
       yield* inSession(
         Effect.gen(function* () {

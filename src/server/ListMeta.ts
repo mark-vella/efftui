@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema"
 
+export type ListMeta = typeof ListMeta.Type
+
 /**
  * How a list was cut. `total` counts the retained items that match the request's filter, on every page of a paged
  * list; `returned` counts the items sent. The list is `truncated` when it stopped before its last item, because of
@@ -14,5 +16,3 @@ export const ListMeta = Schema.Struct({
   byteBudgetReached: Schema.Boolean,
   clippedValues: Schema.Int,
 })
-
-export type ListMeta = typeof ListMeta.Type

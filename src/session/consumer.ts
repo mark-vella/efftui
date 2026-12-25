@@ -1,11 +1,11 @@
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
 
-export const Consumer = Schema.Struct({ kind: Schema.Literals(["tui", "agent"]), name: Schema.NonEmptyString })
-
 export type Consumer = typeof Consumer.Type
 
-export const consumerLabel = ({ kind, name }: Consumer) => `${kind}:${name}`
+export const Consumer = Schema.Struct({ kind: Schema.Literals(["tui", "agent"]), name: Schema.NonEmptyString })
+
+export const consumerLabel = (consumer: Consumer) => `${consumer.kind}:${consumer.name}`
 
 /** A consumer written as its label, `<kind>:<name>`, such as `agent:claude` or `tui:efftui@4242`. */
 export const ConsumerFromLabel = Schema.TemplateLiteralParser([
@@ -17,7 +17,7 @@ export const ConsumerFromLabel = Schema.TemplateLiteralParser([
     Consumer,
     SchemaTransformation.transform({
       decode: ([kind, , name]) => ({ kind, name }),
-      encode: ({ kind, name }) => [kind, ":", name] as const,
+      encode: (consumer) => [consumer.kind, ":", consumer.name] as const,
     }),
   ),
 )

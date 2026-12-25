@@ -73,7 +73,7 @@ const startedSession = Effect.fnUntraced(function* (scope: Scope.Scope) {
 
 const remoteOver = (endpoint: RemoteEndpoint, moved: Ref.Ref<Option.Option<RemoteEndpoint>>, access?: RemoteAccess) =>
   Layer.build(
-    remoteServices(endpoint, Ref.get(moved), access).pipe(
+    remoteServices({ endpoint, relocate: Ref.get(moved), access }).pipe(
       Layer.provide(FetchHttpClient.layer),
       Layer.provide(Layer.succeed(RemoteTimings, timings)),
     ),

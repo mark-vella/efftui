@@ -14,8 +14,8 @@ export const serverFailureReason = (cause: unknown): string => {
   const detail = isSocketServerError(cause) ? cause.reason.cause : cause
 
   return decodeSystemError(detail).pipe(
-    Option.map(({ code }) =>
-      Match.value(code).pipe(
+    Option.map((systemError) =>
+      Match.value(systemError.code).pipe(
         Match.when("EADDRINUSE", () => "The port is already in use. Free it before starting the listener again."),
         Match.whenOr(
           "EACCES",

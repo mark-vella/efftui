@@ -17,14 +17,13 @@ import { SessionConfig, sessionConfigLayer } from "@efftui/config/SessionConfig.
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import * as SessionServer from "@efftui/server/SessionServer.ts"
-import { answersAs, namesSession, readSessionRecord } from "@efftui/server/record.ts"
-import type { SessionRecord } from "@efftui/server/record.ts"
-import { SessionStopFailed, StopOutcome, writeStopOutcome } from "@efftui/server/stop-outcome.ts"
+import * as SessionRecord from "@efftui/server/record.ts"
+import * as StopOutcome from "@efftui/server/stop-outcome.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { serveConsumer } from "@efftui/session/consumer.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 
-import { IncumbentUnresponsive, SessionNotPublished, StopFailed } from "./error.ts"
+import * as ServeError from "./error.ts"
 import { configuredReferences, sessionServices } from "./session.ts"
 
 const RecordWatchdogInterval = Duration.seconds(5)
@@ -48,11 +47,11 @@ const serveLog = Effect.gen(function* () {
 
 const logsInServeLog = Logger.layer([serveLog, Logger.tracerLogger])
 
-const sessionConfigOn = (port: Option.Option<number>) =>
+const sessionConfigOn = (maybePort: Option.Option<number>) =>
   Layer.effect(
     SessionConfig,
     SessionConfig.useSync((config) =>
-      Option.match(port, {
+      Option.match(maybePort, {
         onNone: () => config,
         onSome: (chosen) =>
           SessionConfig.of({
@@ -63,37 +62,38 @@ const sessionConfigOn = (port: Option.Option<number>) =>
     ),
   ).pipe(Layer.provide(sessionConfigLayer))
 
-const serveLayer = (port: Option.Option<number>) =>
+const serveLayer = (maybePort: Option.Option<number>) =>
   SessionServer.layer(serveLogFile).pipe(
     Layer.provideMerge(sessionServices),
     Layer.provideMerge(configuredReferences),
-    Layer.provideMerge(sessionConfigOn(port)),
+    Layer.provideMerge(sessionConfigOn(maybePort)),
     Layer.provideMerge(logsInServeLog),
     Layer.provideMerge([BunFileSystem.layer, BunPath.layer, BunCrypto.layer]),
   )
 
-type Role = Data.TaggedEnum<{ Owner: {}; Guest: { readonly holder: SessionRecord } }>
+type Role = Data.TaggedEnum<{ Owner: {}; Guest: { readonly holder: SessionRecord.SessionRecord } }>
 
 const Role = Data.taggedEnum<Role>()
 
 const answeringHolder = (port: number) =>
-  readSessionRecord(port).pipe(
-    Effect.flatMap(
-      Option.match({
-        onNone: () => Effect.succeed(Option.none<SessionRecord>()),
-        onSome: (holder) => Effect.map(answersAs(holder), (answers) => (answers ? Option.some(holder) : Option.none())),
+  SessionRecord.recordIfReadable(port).pipe(
+    Effect.flatMap((maybeHolder) =>
+      Option.match(maybeHolder, {
+        onNone: () => Effect.succeedNone,
+        onSome: (holder) =>
+          SessionRecord.answersAs(holder).pipe(
+            Effect.map((answers) => (answers ? Option.some(holder) : Option.none())),
+          ),
       }),
     ),
-    Effect.orElseSucceed(() => Option.none<SessionRecord>()),
   )
 
 const recognizeIncumbent = Effect.fn("Serve.recognizeIncumbent")(function* (port: number) {
-  const found = yield* answeringHolder(port).pipe(
+  return yield* answeringHolder(port).pipe(
     Effect.repeat({ schedule: Schedule.spaced(IncumbentPoll), until: Option.isSome }),
     Effect.timeoutOption(IncumbentWait),
+    Effect.map(Option.flatten),
   )
-
-  return Option.flatten(found)
 })
 
 const roleOf = Effect.fn("Serve.role")(function* (session: SessionEndpoint["Service"]) {
@@ -102,31 +102,33 @@ const roleOf = Effect.fn("Serve.role")(function* (session: SessionEndpoint["Serv
   }
 
   const path = yield* Path.Path
-  const found = yield* readSessionRecord(session.port).pipe(Effect.orElseSucceed(() => Option.none<SessionRecord>()))
 
-  if (Option.isNone(found)) {
+  const maybeHolder = yield* SessionRecord.recordIfReadable(session.port)
+
+  if (Option.isNone(maybeHolder)) {
     const log = yield* serveLogFile(path)
 
-    return yield* SessionNotPublished.make({ port: session.port, log })
+    return yield* ServeError.SessionNotPublished.make({ port: session.port, log })
   }
 
-  const holder = found.value
-  const incumbent = yield* recognizeIncumbent(session.port)
+  const holder = maybeHolder.value
+  const maybeIncumbent = yield* recognizeIncumbent(session.port)
 
-  return yield* Option.match(incumbent, {
+  return yield* Option.match(maybeIncumbent, {
     onSome: (answering) => Effect.succeed(Role.Guest({ holder: answering })),
     onNone: () =>
-      Effect.fail(
-        IncumbentUnresponsive.make({ port: session.port, holderPid: holder.pid, holderApiUrl: holder.apiUrl }),
-      ),
+      ServeError.IncumbentUnresponsive.make({
+        port: session.port,
+        holderPid: holder.pid,
+        holderApiUrl: holder.apiUrl,
+      }),
   })
 })
 
 const recordLost = Effect.fn("Serve.watchRecord")(function* (session: SessionEndpoint["Service"]) {
-  const found = yield* readSessionRecord(session.port).pipe(
-    Effect.orElseSucceed(() => Option.none<SessionRecord>()),
+  const maybeRecord = yield* SessionRecord.recordIfReadable(session.port).pipe(
     Effect.delay(RecordWatchdogInterval),
-    Effect.repeat({ while: Option.exists(namesSession(session)) }),
+    Effect.repeat({ while: Option.exists(SessionRecord.namesSession(session)) }),
   )
 
   yield* Effect.logWarning(
@@ -135,8 +137,14 @@ const recordLost = Effect.fn("Serve.watchRecord")(function* (session: SessionEnd
     Effect.annotateLogs({
       port: session.port,
       id: session.id,
-      observedId: Option.getOrNull(Option.map(found, (record) => record.id)),
-      observedPid: Option.getOrNull(Option.map(found, (record) => record.pid)),
+      observedId: maybeRecord.pipe(
+        Option.map((record) => record.id),
+        Option.getOrNull,
+      ),
+      observedPid: maybeRecord.pipe(
+        Option.map((record) => record.pid),
+        Option.getOrNull,
+      ),
     }),
   )
 })
@@ -153,8 +161,8 @@ const exportOnStop = Effect.gen(function* () {
   yield* writes.exportSession(serveConsumer).pipe(
     Effect.catchTags({
       "Session.RequestFailed": Effect.die,
-      "SessionExport.ExportFailed": ({ kind, reason }) =>
-        Effect.fail(StopFailed.make({ kind, reason })).pipe(
+      "SessionExport.ExportFailed": (exportFailed) =>
+        ServeError.StopFailed.make({ kind: exportFailed.kind, reason: exportFailed.reason }).pipe(
           Effect.tapError((error) => Console.error(`Serve.StopFailed: ${error.message}`)),
         ),
     }),
@@ -180,18 +188,18 @@ const collect = Effect.fnUntraced(
         exportOnStop.pipe(
           Effect.matchEffect({
             onSuccess: () =>
-              writeStopOutcome(
+              StopOutcome.writeStopOutcome(
                 session,
-                StopOutcome.cases.Completed.make({ port: session.port, id: session.id, pid: session.pid }),
+                StopOutcome.StopOutcome.cases.Completed.make({ port: session.port, id: session.id, pid: session.pid }),
               ),
             onFailure: (failure) =>
-              writeStopOutcome(
+              StopOutcome.writeStopOutcome(
                 session,
-                StopOutcome.cases.Failed.make({
+                StopOutcome.StopOutcome.cases.Failed.make({
                   port: session.port,
                   id: session.id,
                   pid: session.pid,
-                  failure: SessionStopFailed.make({
+                  failure: StopOutcome.SessionStopFailed.make({
                     port: session.port,
                     id: session.id,
                     pid: session.pid,
@@ -199,7 +207,7 @@ const collect = Effect.fnUntraced(
                     reason: failure.reason,
                   }),
                 }),
-              ).pipe(Effect.andThen(Effect.fail(failure))),
+              ).pipe(Effect.andThen(failure)),
           }),
         ),
       ),
@@ -211,9 +219,9 @@ const run = Effect.fn("Serve.run")(function* (agentControl: boolean) {
   const role = yield* roleOf(session)
 
   return yield* Role.$match(role, {
-    Guest: ({ holder }) =>
+    Guest: (guest) =>
       Effect.logInfo("Another efftui session serves this port; exiting as its guest").pipe(
-        Effect.annotateLogs({ port: session.port, holderPid: holder.pid, holderApiUrl: holder.apiUrl }),
+        Effect.annotateLogs({ port: session.port, holderPid: guest.holder.pid, holderApiUrl: guest.holder.apiUrl }),
       ),
     Owner: () => collect(session, agentControl),
   })
@@ -234,4 +242,4 @@ export type ServeOptions = {
  *
  * The layer is provided here because this is the serve command's whole program, built from its `--port` flag.
  */
-export const serve = ({ port, agentControl }: ServeOptions) => run(agentControl).pipe(Effect.provide(serveLayer(port)))
+export const serve = (options: ServeOptions) => run(options.agentControl).pipe(Effect.provide(serveLayer(options.port)))

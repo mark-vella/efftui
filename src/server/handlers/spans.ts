@@ -3,6 +3,7 @@ import * as Cause from "effect/Cause"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Function from "effect/Function"
 import * as Inspectable from "effect/Inspectable"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
@@ -10,21 +11,8 @@ import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 
-import {
-  Api,
-  Attribute as AttributeSchema,
-  ConsumerHeader,
-  CursorExpired,
-  RootSummary,
-  SpanError as SpanErrorSchema,
-  SpanEventView as SpanEventSchema,
-  SpanNotRetained,
-  SpanState,
-  SpanSummary,
-} from "@efftui/server/Api.ts"
-import type { Attribute, SpanError, SpanEventView, SpansCursor } from "@efftui/server/Api.ts"
-import { clippedCount, clipText, encodedSize, fit, ResponseByteBudget } from "@efftui/server/budget.ts"
-import type { Clipped } from "@efftui/server/budget.ts"
+import * as Api from "@efftui/server/Api.ts"
+import * as Budget from "@efftui/server/budget.ts"
 import { encodedSpanTreeSync, SpanTreeVersions } from "@efftui/server/span-sync.ts"
 import { consumerLabel, unnamedAgent } from "@efftui/session/consumer.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
@@ -37,19 +25,20 @@ const DefaultChildLimit = 50
 const DefaultEventLimit = 50
 
 const stateOf = SpanTree.SpanStatus.$match({
-  External: (): SpanState => SpanState.cases.External.make({}),
-  Running: ({ startTime }): SpanState => SpanState.cases.Running.make({ startTime }),
-  LastSeen: ({ startTime, lastSeenAt }): SpanState => SpanState.cases.LastSeen.make({ startTime, lastSeenAt }),
-  Ended: ({ startTime, duration, exit }): SpanState =>
-    SpanState.cases.Ended.make({
-      startTime,
-      endTime: startTime + Duration.toNanosUnsafe(duration),
-      failed: Exit.isFailure(exit),
+  External: (): Api.SpanState => Api.SpanState.cases.External.make({}),
+  Running: (running): Api.SpanState => Api.SpanState.cases.Running.make({ startTime: running.startTime }),
+  LastSeen: (lastSeen): Api.SpanState =>
+    Api.SpanState.cases.LastSeen.make({ startTime: lastSeen.startTime, lastSeenAt: lastSeen.lastSeenAt }),
+  Ended: (ended): Api.SpanState =>
+    Api.SpanState.cases.Ended.make({
+      startTime: ended.startTime,
+      endTime: ended.startTime + Duration.toNanosUnsafe(ended.duration),
+      failed: Exit.isFailure(ended.exit),
     }),
 })
 
-const summaryOf = (node: SpanTree.SpanNode): Clipped<SpanSummary> => {
-  const name = clipText(SpanTree.label(node))
+const summaryOf = (node: SpanTree.SpanNode): Budget.Clipped<Api.SpanSummary> => {
+  const name = Budget.clipText(SpanTree.label(node))
 
   return {
     value: {
@@ -67,16 +56,16 @@ const summaryOf = (node: SpanTree.SpanNode): Clipped<SpanSummary> => {
 
 const rootSummaryOf =
   (tree: SpanTree.SpanTree) =>
-  (node: SpanTree.SpanNode): Clipped<RootSummary> => {
+  (node: SpanTree.SpanNode): Budget.Clipped<Api.RootSummary> => {
     const { value, clipped } = summaryOf(node)
     const { reported, running, lastSeen, ended, failed } = SpanTree.traceSpanCounts(tree, node.spanId)
 
     return { value: { ...value, trace: { reported, running, lastSeen, ended, failed } }, clipped }
   }
 
-const attributeOf = ([key, value]: readonly [string, unknown]): Clipped<Attribute> => {
-  const clippedKey = clipText(key)
-  const clippedValue = clipText(Inspectable.toStringUnknown(value, 0))
+const attributeOf = ([key, value]: readonly [string, unknown]): Budget.Clipped<Api.Attribute> => {
+  const clippedKey = Budget.clipText(key)
+  const clippedValue = Budget.clipText(Inspectable.toStringUnknown(value, 0))
 
   return {
     value: { key: clippedKey.value, value: clippedValue.value },
@@ -84,81 +73,79 @@ const attributeOf = ([key, value]: readonly [string, unknown]): Clipped<Attribut
   }
 }
 
-const errorsOf = (node: SpanTree.SpanNode): ReadonlyArray<Clipped<SpanError>> =>
+const errorsOf = (node: SpanTree.SpanNode): ReadonlyArray<Budget.Clipped<Api.SpanError>> =>
   SpanTree.SpanStatus.$match(SpanTree.status(node), {
     External: () => [],
     Running: () => [],
     LastSeen: () => [],
-    Ended: ({ exit }) =>
-      Exit.match(exit, {
+    Ended: (ended) =>
+      Exit.match(ended.exit, {
         onSuccess: () => [],
         onFailure: (cause) =>
-          Array.map(Cause.prettyErrors(cause), (error) => {
-            const name = clipText(error.name)
-            const message = clipText(error.message)
+          cause.pipe(
+            Cause.prettyErrors,
+            Array.map((error) => {
+              const name = Budget.clipText(error.name)
+              const message = Budget.clipText(error.message)
 
-            return { value: { name: name.value, message: message.value }, clipped: name.clipped + message.clipped }
-          }),
+              return { value: { name: name.value, message: message.value }, clipped: name.clipped + message.clipped }
+            }),
+          ),
       }),
   })
 
-const eventOf = (event: DevToolsSchema.SpanEvent): Clipped<SpanEventView> => {
-  const name = clipText(event.name)
-  const attributes = Array.map(Record.toEntries(event.attributes ?? {}), attributeOf)
+const eventOf = (event: DevToolsSchema.SpanEvent): Budget.Clipped<Api.SpanEventView> => {
+  const name = Budget.clipText(event.name)
+  const attributes = Function.pipe(event.attributes ?? {}, Record.toEntries, Array.map(attributeOf))
 
   return {
-    value: { name: name.value, startTime: event.startTime, attributes: Array.map(attributes, ({ value }) => value) },
-    clipped: name.clipped + clippedCount(attributes),
+    value: {
+      name: name.value,
+      startTime: event.startTime,
+      attributes: Array.map(attributes, (attribute) => attribute.value),
+    },
+    clipped: name.clipped + Budget.clippedCount(attributes),
   }
 }
 
-const rootSize = encodedSize(RootSummary)
+const rootSize = Budget.encodedSize(Api.RootSummary)
 
-const summarySize = encodedSize(SpanSummary)
+const summarySize = Budget.encodedSize(Api.SpanSummary)
 
-const attributeSize = encodedSize(AttributeSchema)
+const attributeSize = Budget.encodedSize(Api.Attribute)
 
-const errorSize = encodedSize(SpanErrorSchema)
+const errorSize = Budget.encodedSize(Api.SpanError)
 
-const eventSize = encodedSize(SpanEventSchema)
+const eventSize = Budget.encodedSize(Api.SpanEventView)
 
-const cursorAfter = (tree: SpanTree.SpanTree, spanId: string): SpansCursor => ({
+const cursorAfter = (tree: SpanTree.SpanTree, spanId: string): Api.SpansCursor => ({
   treeRevision: tree.clears,
   after: spanId,
   remaining:
-    tree.roots.length -
-    1 -
-    Option.getOrElse(
-      Array.findFirstIndex(tree.roots, (id) => id === spanId),
-      () => -1,
-    ),
+    tree.roots.length - 1 - Array.findFirstIndex(tree.roots, (id) => id === spanId).pipe(Option.getOrElse(() => -1)),
   evictedRoots: tree.evicted.roots,
 })
 
-const startAfter = (tree: SpanTree.SpanTree, cursor: Option.Option<SpansCursor>) =>
-  Option.match(cursor, {
+const startAfter = (tree: SpanTree.SpanTree, maybeCursor: Option.Option<Api.SpansCursor>) =>
+  Option.match(maybeCursor, {
     onNone: () => Effect.succeed(0),
-    onSome: ({ treeRevision, after, remaining, evictedRoots }) => {
-      if (treeRevision !== tree.clears) {
-        return Effect.fail(CursorExpired.make({ treeRevision: tree.clears, reason: "TreeCleared" }))
+    onSome: (resumed) => {
+      if (resumed.treeRevision !== tree.clears) {
+        return Api.CursorExpired.make({ treeRevision: tree.clears, reason: "TreeCleared" })
       }
 
-      const behind = remaining - (tree.evicted.roots - evictedRoots)
+      const behind = resumed.remaining - (tree.evicted.roots - resumed.evictedRoots)
 
-      const index = Option.filter(
-        Array.findFirstIndex(tree.roots, (id) => id === after),
-        (at) => tree.roots.length - 1 - at === behind,
+      return Array.findFirstIndex(tree.roots, (id) => id === resumed.after).pipe(
+        Option.filter((at) => tree.roots.length - 1 - at === behind),
+        Option.map((at) => at + 1),
+        Effect.fromOption(() => Api.CursorExpired.make({ treeRevision: tree.clears, reason: "RootsChanged" })),
       )
-
-      return Option.match(index, {
-        onNone: () => Effect.fail(CursorExpired.make({ treeRevision: tree.clears, reason: "RootsChanged" })),
-        onSome: (at) => Effect.succeed(at + 1),
-      })
     },
   })
 
 export const SpansHandlers = HttpApiBuilder.group(
-  Api,
+  Api.Api,
   "spans",
   Effect.fn(function* (handlers) {
     const store = yield* SpanStore
@@ -167,24 +154,24 @@ export const SpansHandlers = HttpApiBuilder.group(
     return handlers
       .handle(
         "list",
-        Effect.fnUntraced(function* ({ query }) {
+        Effect.fnUntraced(function* (request) {
           const tree = yield* store.tree
-          const start = yield* startAfter(tree, Option.fromUndefinedOr(query.cursor))
+          const start = yield* startAfter(tree, Option.fromUndefinedOr(request.query.cursor))
 
           const fromClient = (node: SpanTree.SpanNode) =>
-            query.clientId === undefined || node.reporter.client === query.clientId
+            request.query.clientId === undefined || node.reporter.client === request.query.clientId
 
           const roots = Array.filter(SpanTree.nodes(tree, Array.drop(tree.roots, start)), fromClient)
 
-          const fitted = fit(
-            Array.map(roots, rootSummaryOf(tree)),
-            query.limit ?? DefaultRootsLimit,
-            ResponseByteBudget,
-            rootSize,
-          )
+          const fitted = Budget.fit({
+            items: Array.map(roots, rootSummaryOf(tree)),
+            limit: request.query.limit ?? DefaultRootsLimit,
+            budget: Budget.ResponseByteBudget,
+            size: rootSize,
+          })
 
-          const nextCursor = fitted.meta.truncated
-            ? Option.map(Array.last(fitted.items), (last) => cursorAfter(tree, last.spanId))
+          const maybeNextCursor = fitted.meta.truncated
+            ? Array.last(fitted.items).pipe(Option.map((last) => cursorAfter(tree, last.spanId)))
             : Option.none()
 
           return {
@@ -194,39 +181,52 @@ export const SpansHandlers = HttpApiBuilder.group(
               total: Array.filter(SpanTree.nodes(tree, tree.roots), fromClient).length,
               treeRevision: tree.clears,
               evicted: tree.evicted,
-              nextCursor,
+              nextCursor: maybeNextCursor,
             },
           }
         }),
       )
       .handle(
         "get",
-        Effect.fnUntraced(function* ({ params, query }) {
+        Effect.fnUntraced(function* (request) {
           const tree = yield* store.tree
 
-          const node = yield* Effect.fromOption(SpanTree.find(tree, params.spanId)).pipe(
-            Effect.mapError(() => SpanNotRetained.make({ spanId: params.spanId, treeRevision: tree.clears })),
+          const node = yield* Effect.fromOption(SpanTree.find(tree, request.params.spanId), () =>
+            Api.SpanNotRetained.make({ spanId: request.params.spanId, treeRevision: tree.clears }),
           )
 
           const summary = summaryOf(node)
-          const attributeItems = Array.map(Array.fromIterable(SpanTree.attributes(node)), attributeOf)
-          const attributes = fit(attributeItems, attributeItems.length, ResponseByteBudget, attributeSize)
+          const attributeItems = Function.pipe(SpanTree.attributes(node), Array.fromIterable, Array.map(attributeOf))
+
+          const attributes = Budget.fit({
+            items: attributeItems,
+            limit: attributeItems.length,
+            budget: Budget.ResponseByteBudget,
+            size: attributeSize,
+          })
+
           const errorItems = errorsOf(node)
-          const errors = fit(errorItems, errorItems.length, ResponseByteBudget - attributes.bytes, errorSize)
 
-          const children = fit(
-            Array.map(SpanTree.nodes(tree, node.children), summaryOf),
-            query.childLimit ?? DefaultChildLimit,
-            ResponseByteBudget - attributes.bytes - errors.bytes,
-            summarySize,
-          )
+          const errors = Budget.fit({
+            items: errorItems,
+            limit: errorItems.length,
+            budget: Budget.ResponseByteBudget - attributes.bytes,
+            size: errorSize,
+          })
 
-          const newestEvents = fit(
-            Array.reverse(Array.map(node.events, eventOf)),
-            query.eventLimit ?? DefaultEventLimit,
-            ResponseByteBudget - attributes.bytes - errors.bytes - children.bytes,
-            eventSize,
-          )
+          const children = Budget.fit({
+            items: Array.map(SpanTree.nodes(tree, node.children), summaryOf),
+            limit: request.query.childLimit ?? DefaultChildLimit,
+            budget: Budget.ResponseByteBudget - attributes.bytes - errors.bytes,
+            size: summarySize,
+          })
+
+          const newestEvents = Budget.fit({
+            items: Function.pipe(node.events, Array.map(eventOf), Array.reverse),
+            limit: request.query.eventLimit ?? DefaultEventLimit,
+            budget: Budget.ResponseByteBudget - attributes.bytes - errors.bytes - children.bytes,
+            size: eventSize,
+          })
 
           return {
             span: { ...summary.value, parentId: SpanTree.parentId(node) },
@@ -238,9 +238,9 @@ export const SpansHandlers = HttpApiBuilder.group(
           }
         }),
       )
-      .handle("tree", ({ query }) =>
+      .handle("tree", (request) =>
         versions
-          .since(Option.fromUndefinedOr(query.since))
+          .since(Option.fromUndefinedOr(request.query.since))
           .pipe(
             Effect.map((sync) =>
               HttpServerResponse.text(encodedSpanTreeSync(sync), { contentType: "application/json" }),
@@ -249,15 +249,15 @@ export const SpansHandlers = HttpApiBuilder.group(
       )
       .handle(
         "reset",
-        Effect.fnUntraced(function* ({ headers }) {
+        Effect.fnUntraced(function* (request) {
           yield* store.reset
           yield* Effect.logInfo("Span tree reset").pipe(
-            Effect.annotateLogs({ "session.consumer": consumerLabel(headers[ConsumerHeader] ?? unnamedAgent) }),
+            Effect.annotateLogs({
+              "session.consumer": consumerLabel(request.headers[Api.ConsumerHeader] ?? unnamedAgent),
+            }),
           )
 
-          const tree = yield* store.tree
-
-          return { treeRevision: tree.clears, evicted: tree.evicted }
+          return yield* store.tree.pipe(Effect.map((tree) => ({ treeRevision: tree.clears, evicted: tree.evicted })))
         }),
       )
   }),

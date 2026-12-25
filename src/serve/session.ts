@@ -6,7 +6,7 @@ import * as Stream from "effect/Stream"
 
 import { SessionConfig } from "@efftui/config/SessionConfig.ts"
 import { AgentIdleTimeout, debugAuthorityLayer } from "@efftui/debugger/DebugAuthority.ts"
-import { DevToolsClients, ServerHost, ServerPort, devToolsClientsLayer } from "@efftui/devtools/clients.ts"
+import * as DevToolsClients from "@efftui/devtools/clients.ts"
 import { InitialPollInterval, metricsPollerLayer } from "@efftui/metrics/poller.ts"
 import { sessionExportLayer } from "@efftui/session/SessionExport.ts"
 import { sessionWritesLayer } from "@efftui/session/SessionWrites.ts"
@@ -14,7 +14,7 @@ import { SpanStore, spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 
 export const spansFromEveryClient = Layer.effectDiscard(
   Effect.gen(function* () {
-    const clients = yield* DevToolsClients
+    const clients = yield* DevToolsClients.DevToolsClients
     const store = yield* SpanStore
 
     yield* clients.reports.pipe(Stream.runForEach(store.ingest), Effect.forkScoped)
@@ -23,7 +23,7 @@ export const spansFromEveryClient = Layer.effectDiscard(
 )
 
 const collection = Layer.mergeAll(spanStoreLayer, metricsPollerLayer, debugAuthorityLayer).pipe(
-  Layer.provideMerge(devToolsClientsLayer),
+  Layer.provideMerge(DevToolsClients.devToolsClientsLayer),
 )
 
 /**
@@ -37,11 +37,11 @@ export const sessionServices = sessionWritesLayer.pipe(
 
 /** The DevTools address, the first poll interval and the agent idle bound, as `SessionConfig` sets them. */
 export const configuredReferences = Layer.effectContext(
-  SessionConfig.useSync(({ settings }) =>
-    Context.make(ServerHost, settings.server.host).pipe(
-      Context.add(ServerPort, settings.server.port),
-      Context.add(InitialPollInterval, Duration.millis(settings.metrics.pollInterval)),
-      Context.add(AgentIdleTimeout, Duration.seconds(settings.debugger.agentIdleTimeout)),
+  SessionConfig.useSync((config) =>
+    Context.make(DevToolsClients.ServerHost, config.settings.server.host).pipe(
+      Context.add(DevToolsClients.ServerPort, config.settings.server.port),
+      Context.add(InitialPollInterval, Duration.millis(config.settings.metrics.pollInterval)),
+      Context.add(AgentIdleTimeout, Duration.seconds(config.settings.debugger.agentIdleTimeout)),
     ),
   ),
 )

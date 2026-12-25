@@ -22,4 +22,4 @@ export class SessionEndpoint extends Context.Service<
     readonly password: Redacted.Redacted
     readonly published: boolean
   }
->()("efftui/server/SessionEndpoint") {}
+>()("@markvella/efftui/server/SessionEndpoint") {}
