@@ -50,11 +50,9 @@ const stagedRelease = Effect.gen(function* () {
   return layout
 })
 
-const putNames = Effect.gen(function* () {
-  const registry = yield* FakeNpmRegistry
-
-  return yield* registry.puts.pipe(Effect.map(Array.map((put) => [put.name, put.version, put.distTags] as const)))
-})
+const putNames = FakeNpmRegistry.use((registry) => registry.puts).pipe(
+  Effect.map(Array.map((put) => [put.name, put.version, put.distTags] as const)),
+)
 
 it.live(
   "a tag for another version fails before any registry request",

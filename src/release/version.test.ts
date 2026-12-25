@@ -79,11 +79,9 @@ const releaseRepository = Effect.gen(function* () {
 
   yield* fs.writeFileString(path.join(repository.directory, "package.json"), manifest("1.0.0"))
 
-  yield* Effect.gen(function* () {
-    const git = yield* Git.Git
-
-    yield* git.commitFile({ file: "package.json", message: "initial" })
-  }).pipe(Effect.provide(Git.gitIsolatedLayer(repository.directory)))
+  yield* Git.Git.use((git) => git.commitFile({ file: "package.json", message: "initial" })).pipe(
+    Effect.provide(Git.gitIsolatedLayer(repository.directory)),
+  )
 
   return repository
 })
