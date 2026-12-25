@@ -52,9 +52,9 @@ const editorOpening = (program: string, opened = Ref.makeUnsafe<ReadonlyArray<So
     }),
   )
 
-const exportedTo = (file: string, { spans, metrics } = { spans: 6, metrics: 2 }) =>
+const exportedTo = (file: string, counts = { spans: 6, metrics: 2 }) =>
   Layer.mock(SessionWrites)({
-    exportSession: () => Effect.succeed({ result: { file, spans, metrics }, revision: SessionRevision.make(1) }),
+    exportSession: () => Effect.succeed({ result: { file, ...counts }, revision: SessionRevision.make(1) }),
   })
 
 const exportedOnce = (mayFinish: Deferred.Deferred<void>) =>
@@ -77,12 +77,16 @@ type Services = {
 
 const it = testEffect(Layer.mergeAll(componentHost, commandRequestsLayer, Logger.layer([])))
 
-const withServices = ({
-  terminal = terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([])),
-  editor = editorOpening("code"),
-  session = exportedTo("/state/exports/now.json"),
-  theme = themeSaving(() => Effect.void),
-}: Services = {}) => Effect.provide(Layer.mergeAll(terminal, editor, session, theme))
+const withServices = (services: Services = {}) => {
+  const {
+    terminal = terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([])),
+    editor = editorOpening("code"),
+    session = exportedTo("/state/exports/now.json"),
+    theme = themeSaving(() => Effect.void),
+  } = services
+
+  return Effect.provide([terminal, editor, session, theme])
+}
 
 const noticeAfter = Effect.fnUntraced(function* (
   line: MountedLine,
@@ -126,7 +130,7 @@ const requestsSignalling = (waiting: Deferred.Deferred<void>) =>
   )
 
 const exportNoticeShown = (model: LineModel) =>
-  Option.exists(model.notice, ({ text }) => String.startsWith("Exported")(text))
+  Option.exists(model.notice, (notice) => String.startsWith("Exported")(notice.text))
 
 const savedAndReady = (saved: Ref.Ref<ReadonlyArray<ThemeId>>) => (model: LineModel) =>
   model.running === 0 && saved.pipe(Ref.getUnsafe, Array.isReadonlyArrayNonEmpty)
@@ -424,7 +428,7 @@ it.effect("a theme that cannot be saved gets a notice saying why, logged as a wa
 it.effect("a notice goes away five seconds after it appears, and a newer notice starts its own five seconds", () =>
   Effect.gen(function* () {
     const line = yield* mountLine
-    const notice = () => Option.map(modelOf(line).notice, ({ text }): string => text)
+    const notice = () => Option.map(modelOf(line).notice, (shown): string => shown.text)
 
     yield* noticeAfter(line, copyingNothingSelected)
     yield* TestClock.adjust("4 seconds")

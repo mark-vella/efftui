@@ -54,8 +54,10 @@ const reveal = (location: SourceLocation) =>
 
 const exportSession = SessionWrites.pipe(
   Effect.flatMap((writes) => writes.exportSession(tuiConsumer)),
-  Effect.map(({ result }) =>
-    done(`Exported ${plural(result.spans, "span")} and ${plural(result.metrics, "metric")} to ${result.file}`),
+  Effect.map((exported) =>
+    done(
+      `Exported ${plural(exported.result.spans, "span")} and ${plural(exported.result.metrics, "metric")} to ${exported.result.file}`,
+    ),
   ),
   Effect.catchTags({
     "Session.RequestFailed": (error) => failedLogged(error.message, error),

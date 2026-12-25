@@ -42,11 +42,11 @@ import { SurfaceId } from "./surfaces.ts"
 import { ViewId } from "./views.ts"
 
 /** The component that draws the current view. */
-const shownPane = ({ surface, views }: State.AppState) =>
-  Match.value(surface).pipe(
+const shownPane = (state: State.AppState) =>
+  Match.value(state.surface).pipe(
     Match.when("clients", () => "clients" as const),
     Match.when("metrics", () => "metrics" as const),
-    Match.when("tracer", () => views.tracer),
+    Match.when("tracer", () => state.views.tracer),
     Match.whenOr("context", "span-stack", "fibers", "breakpoints", () => "debug" as const),
     Match.exhaustive,
   )
@@ -196,16 +196,16 @@ export const Shell = OpenTui.component({
     }
 
     return Match.valueTags(message, {
-      MovedPane: ({ offset }) => move(State.stepPane(offset)),
-      MovedSurface: ({ offset }) => move(State.stepSurface(offset)),
-      MovedView: ({ offset }) => move(State.stepView(offset)),
-      ChoseSurface: ({ surface }) => move(State.showSurface(surface)),
-      ChoseView: ({ surface, view }) => move(State.showView({ surface, view })),
+      MovedPane: (moved) => move(State.stepPane(moved.offset)),
+      MovedSurface: (moved) => move(State.stepSurface(moved.offset)),
+      MovedView: (moved) => move(State.stepView(moved.offset)),
+      ChoseSurface: (chose) => move(State.showSurface(chose.surface)),
+      ChoseView: (chose) => move(State.showView({ surface: chose.surface, view: chose.view })),
       ToggledHelp: () => move(State.toggleHelp),
-      OpenedOverlay: ({ overlay }) => move(State.openOverlay(overlay)),
+      OpenedOverlay: (opened) => move(State.openOverlay(opened.overlay)),
       ClosedOverlay: () => move(State.popMode),
-      SelectedSpan: ({ spanId }) => $.evolve({ treeSpan: spanId }),
-      SelectedTrace: ({ rootId }) => $.evolve({ waterfallTrace: rootId }),
+      SelectedSpan: (selected) => $.evolve({ treeSpan: selected.spanId }),
+      SelectedTrace: (selected) => $.evolve({ waterfallTrace: selected.rootId }),
       ChangedServer: (change) => $.evolve({ server: Option.some(change.server) }),
       ChangedClients: (change) => $.evolve({ clients: change.view }),
       ChangedSession: (change) => $.evolve({ session: Option.some(change.view), claims: change.claims }),
@@ -213,7 +213,7 @@ export const Shell = OpenTui.component({
       CrashedDebug: () => $.evolve({ session: Option.none(), claims: [] }),
     })
   },
-  view: (h, { at }) => {
+  view: (h, model) => {
     const { theme, link, whichKey } = h.reads
     const pane = (crash: AsyncResult.Failure<never, unknown>) => crashedPane({ h, theme, crash })
 
@@ -224,7 +224,9 @@ export const Shell = OpenTui.component({
       .style({ width: "100%", height: "100%", flexDirection: "column", backgroundColor: theme.background })
       .children(
         h.children.header({ fallback: line(headerRows) }),
-        h.box.style({ flexGrow: 1, flexDirection: "row" }).children(h.children[shownPane(at)]({ fallback: pane })),
+        h.box
+          .style({ flexGrow: 1, flexDirection: "row" })
+          .children(h.children[shownPane(model.at)]({ fallback: pane })),
         h.children.notice({ fallback: line(1) }),
         Option.match(h.props.problem, {
           onNone: () => null,
@@ -235,7 +237,7 @@ export const Shell = OpenTui.component({
         }),
         h.children.status({ fallback: line(1) }),
         reconnectBanner({ h, theme, link }),
-        Match.value(State.topMode(at)).pipe(
+        Match.value(State.topMode(model.at)).pipe(
           Match.when("base", () => null),
           Match.when("help", () => h.children.help({ fallback: pane })),
           Match.when("attach", () => h.children.attach({ fallback: pane })),

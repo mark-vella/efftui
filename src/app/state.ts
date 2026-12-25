@@ -34,7 +34,7 @@ export const initialState: AppState = { focus: "main", surface: "clients", views
 
 export type Step = (state: AppState) => AppState
 
-export const topMode = ({ modes }: Pick<AppState, "modes">): Mode => Array.lastNonEmpty(modes)
+export const topMode = (state: Pick<AppState, "modes">): Mode => Array.lastNonEmpty(state.modes)
 
 const cycle = <A>(items: Array.NonEmptyReadonlyArray<A>, current: A, offset: number): A =>
   Array.headNonEmpty(Array.rotate(items, -(items.indexOf(current) + offset)))

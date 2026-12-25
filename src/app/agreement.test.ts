@@ -166,14 +166,14 @@ for (const { where, start } of [
 
     const apart = Array.filter(
       facts,
-      ({ header, pane }) =>
-        header.server !== pane.server ||
-        header.active !== pane.active ||
-        (header.count !== undefined && header.count !== pane.count),
+      (fact) =>
+        fact.header.server !== fact.pane.server ||
+        fact.header.active !== fact.pane.active ||
+        (fact.header.count !== undefined && fact.header.count !== fact.pane.count),
     )
 
     const seen = Array.dedupe(
-      Array.map(facts, ({ pane }) => Array.join([pane.server, pane.active ?? "no client", pane.count], " ")),
+      Array.map(facts, (fact) => Array.join([fact.pane.server, fact.pane.active ?? "no client", fact.pane.count], " ")),
     )
 
     expect(seen.length).toBeGreaterThan(3)

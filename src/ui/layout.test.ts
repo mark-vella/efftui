@@ -51,9 +51,9 @@ const brokenBorders = (setup: TestRendererSetup, width: number) => {
   ]
 }
 
-describe.each([...sizes])("at $width x $height", ({ width, height }) => {
+describe.each([...sizes])("at $width x $height", (size) => {
   test.each([...surfaceOrder])("the %s pane keeps its borders whole under the header", async (surface) => {
-    const setup = await startSession(populatedApp("checkout"), { width, height })
+    const setup = await startSession(populatedApp("checkout"), size)
 
     if (Array.contains(debugSurfaces, surface)) {
       await attachToPausedSession(setup)
@@ -62,56 +62,56 @@ describe.each([...sizes])("at $width x $height", ({ width, height }) => {
     await showFocused(setup, surface)
     await press(setup, "RETURN")
 
-    expect(brokenBorders(setup, width)).toEqual([])
+    expect(brokenBorders(setup, size.width)).toEqual([])
   })
 })
 
-describe.each([...sizes])("the Tracer's Operations view at $width x $height", ({ width, height }) => {
+describe.each([...sizes])("the Tracer's Operations view at $width x $height", (size) => {
   test("keeps its borders whole", async () => {
-    const setup = await startSession(populatedApp("checkout"), { width, height })
+    const setup = await startSession(populatedApp("checkout"), size)
 
     await showFocused(setup, "tracer")
     await press(setup, "v")
     await frameShowing(setup, "Operations · by span name")
 
-    expect(brokenBorders(setup, width)).toEqual([])
+    expect(brokenBorders(setup, size.width)).toEqual([])
   })
 })
 
-describe.each([...sizes])("the Tracer's Heatmap view at $width x $height", ({ width, height }) => {
+describe.each([...sizes])("the Tracer's Heatmap view at $width x $height", (size) => {
   test("keeps its borders whole", async () => {
-    const setup = await startSession(populatedApp("checkout"), { width, height })
+    const setup = await startSession(populatedApp("checkout"), size)
 
     await showFocused(setup, "tracer")
     await press(setup, "v")
     await press(setup, "v")
     await frameShowing(setup, "Heatmap · duration over time")
 
-    expect(brokenBorders(setup, width)).toEqual([])
+    expect(brokenBorders(setup, size.width)).toEqual([])
   })
 })
 
-describe.each([...sizes])("the Tracer's Flame view at $width x $height", ({ width, height }) => {
+describe.each([...sizes])("the Tracer's Flame view at $width x $height", (size) => {
   test("keeps its borders whole", async () => {
-    const setup = await startSession(populatedApp("checkout"), { width, height })
+    const setup = await startSession(populatedApp("checkout"), size)
 
     await showFocused(setup, "tracer")
     await press(setup, "v", { shift: true })
     await frameShowing(setup, "┌─ Flame · ")
 
-    expect(brokenBorders(setup, width)).toEqual([])
+    expect(brokenBorders(setup, size.width)).toEqual([])
   })
 })
 
-describe.each([...sizes])("the Metrics' Charts view at $width x $height", ({ width, height }) => {
+describe.each([...sizes])("the Metrics' Charts view at $width x $height", (size) => {
   test("keeps its borders whole", async () => {
-    const setup = await startSession(populatedApp("checkout"), { width, height })
+    const setup = await startSession(populatedApp("checkout"), size)
 
     await showFocused(setup, "metrics")
     await press(setup, "v")
     await frameShowing(setup, "┌─ History ─")
 
-    expect(brokenBorders(setup, width)).toEqual([])
+    expect(brokenBorders(setup, size.width)).toEqual([])
   })
 })
 

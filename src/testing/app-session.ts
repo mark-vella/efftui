@@ -164,10 +164,9 @@ type MountedSession = {
   readonly scope: Scope.Closeable
 }
 
-const mounted = async (
-  layer: AppLayer,
-  { width = 140, height = 24, scope = Scope.makeUnsafe() }: SessionOptions = {},
-): Promise<MountedSession> => {
+const mounted = async (layer: AppLayer, options: SessionOptions = {}): Promise<MountedSession> => {
+  const { width = 140, height = 24, scope = Scope.makeUnsafe() } = options
+
   if (closeOpenSession !== closeNothing) {
     throw new Error(
       "Cannot mount a test session while another session is open. Await closeSession() before mounting again.",
@@ -267,16 +266,13 @@ export const inOrder: {
 )
 
 /** Runs `step` for as long as `more` says so, at most `maxSteps` times. */
-export const stepWhile = <A>({
-  more,
-  step,
-  maxSteps = Infinity,
-}: {
+export const stepWhile = <A>(loop: {
   readonly more: () => boolean | Promise<boolean>
   readonly step: () => Promise<A>
   readonly maxSteps?: number
 }) =>
   Effect.gen(function* () {
+    const { more, step, maxSteps = Infinity } = loop
     const wanted = Effect.promise(async () => more())
     let taken = 0
     let going = taken < maxSteps && (yield* wanted)

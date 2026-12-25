@@ -26,23 +26,21 @@ const registerQuitClearsPendingSequence = (keymap: AppKeymap, keybinds: Keybinds
     }),
   )
 
-  return keymap.intercept("key", ({ event }) => {
-    if (keymap.hasPendingSequence() && quitMatchers.some((matches) => matches(event))) {
+  return keymap.intercept("key", (pressed) => {
+    if (keymap.hasPendingSequence() && quitMatchers.some((matches) => matches(pressed.event))) {
       keymap.clearPendingSequence()
     }
   })
 }
 
 /** Binds the keys to their commands. `publish` gets each command as its key is pressed. */
-export const registerAppKeymap = ({
-  keymap,
-  keybinds,
-  publish,
-}: {
+export const registerAppKeymap = (app: {
   readonly keymap: AppKeymap
   readonly keybinds: Keybinds
   readonly publish: (command: CommandId) => void
 }) => {
+  const { keymap, keybinds, publish } = app
+
   const disposers = [
     registerLayerConditions(keymap),
     registerLeader(keymap, { trigger: keybinds.get(LEADER), name: LEADER }),

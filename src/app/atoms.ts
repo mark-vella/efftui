@@ -17,7 +17,7 @@ const sessionLinkAtom = appRuntime.atom(
     Effect.map(
       Option.match({
         onNone: () => Stream.make(Option.none<RemoteConnection>()),
-        onSome: ({ connection }) => SubscriptionRef.changes(connection).pipe(Stream.map(Option.some)),
+        onSome: (session) => SubscriptionRef.changes(session.connection).pipe(Stream.map(Option.some)),
       }),
     ),
     Stream.unwrap,

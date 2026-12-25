@@ -12,7 +12,7 @@ import type { ThemeId } from "./catalog.ts"
 import { choiceOf, shownTheme, themeEntries } from "./picker.ts"
 
 /** The theme Omarchy shows now, following each switch; none without Omarchy. */
-export const omarchyAtom = appRuntime.atom(Stream.unwrap(OmarchyTheme.useSync(({ current }) => current)))
+export const omarchyAtom = appRuntime.atom(Stream.unwrap(OmarchyTheme.useSync((theme) => theme.current)))
 
 const omarchyNow = Atom.map(omarchyAtom, (result) => result.pipe(AsyncResult.value, Option.flatten))
 
@@ -22,7 +22,7 @@ export const themeEntriesAtom = Atom.map(omarchyNow, themeEntries)
 const paletteOf = (id: ThemeId, omarchy: Option.Option<OmarchyCurrent>) =>
   id === "omarchy"
     ? omarchy.pipe(
-        Option.map(({ palette }) => palette),
+        Option.map((current) => current.palette),
         Option.getOrElse(() => builtInThemes[defaultThemeId].palette),
       )
     : builtInThemes[id].palette

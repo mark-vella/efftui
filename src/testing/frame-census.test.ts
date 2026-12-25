@@ -25,13 +25,13 @@ import type { Key } from "./app-session.ts"
 import { censusApp, censusDirectory, emptyCensusApp, freezeSystemTime, thawSystemTime } from "./census-app.ts"
 import { onDisk } from "./disk.ts"
 
-const cellsOf = ({ cursor, cols, rows, lines }: CapturedFrame, setup: TestRendererSetup) => {
+const cellsOf = (frame: CapturedFrame, setup: TestRendererSetup) => {
   const { visible, style, blinking, color } = setup.renderer.getCursorState()
 
   return [
-    `frame ${cols}x${rows}`,
-    `cursor ${cursor.join(",")} visible ${visible} style ${style} blinking ${blinking} color ${color.toInts().join(",")}`,
-    ...Array.flatMap(lines, (line, row) =>
+    `frame ${frame.cols}x${frame.rows}`,
+    `cursor ${frame.cursor.join(",")} visible ${visible} style ${style} blinking ${blinking} color ${color.toInts().join(",")}`,
+    ...Array.flatMap(frame.lines, (line, row) =>
       Array.map(
         line.spans,
         (span, index) =>

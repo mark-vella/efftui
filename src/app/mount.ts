@@ -103,7 +103,7 @@ const mountOn = Effect.fn("mountApp")(function* (renderer: CliRenderer) {
   // Before the shell draws, so that the keys that quit work also when its first frame crashes.
   yield* Context.get(host, SwitchKeyLayers)({ at: initialState })
 
-  yield* Renderer.mount(Shell, { problem: Option.map(problem, ({ message }) => message) }, renderer.root, {
+  yield* Renderer.mount(Shell, { problem: Option.map(problem, (error) => error.message) }, renderer.root, {
     head: false,
     fallback: (crash, h) => crashedApp({ h, theme: registry.get(themeAtom), crash }),
   }).pipe(Effect.provideService(AtomRegistry.AtomRegistry, registry), Effect.provideContext(host))

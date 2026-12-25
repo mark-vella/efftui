@@ -63,18 +63,15 @@ export class SwitchKeyLayers extends Command.Service<SwitchKeyLayers>()("keymap/
   args: { at: AppState },
 }) {}
 
-export const switchKeyLayersLayer = ({
-  keymap,
-  renderer,
-}: {
-  readonly keymap: AppKeymap
-  readonly renderer: CliRenderer
-}) =>
-  SwitchKeyLayers.toLayer(({ at }) =>
+export const switchKeyLayersLayer = (screen: { readonly keymap: AppKeymap; readonly renderer: CliRenderer }) =>
+  SwitchKeyLayers.toLayer((args) =>
     Effect.sync(() => {
-      if (renderer.isDestroyed) {
+      if (screen.renderer.isDestroyed) {
         return
       }
+
+      const { keymap } = screen
+      const { at } = args
 
       keymap.setData(dataKeys.focus, at.focus)
       keymap.setData(dataKeys.mode, topMode(at))

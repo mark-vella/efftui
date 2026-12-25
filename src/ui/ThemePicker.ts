@@ -77,8 +77,8 @@ const themeRows = (
   })
 }
 
-const filterOf = ({ picking }: Picker.ThemeChoice) =>
-  Option.match(picking, { onNone: () => "", onSome: ({ query }) => query })
+const filterOf = (choice: Picker.ThemeChoice) =>
+  Option.match(choice.picking, { onNone: () => "", onSome: (active) => active.query })
 
 const FollowFilter = followText({ name: "ThemePicker.FollowFilter", atom: Shared.ThemeChoice.atom, textOf: filterOf })
 
@@ -114,8 +114,8 @@ export const ThemePicker = OpenTui.component({
 
       return ThemePickerMessage.match(message, {
         PressedOpen: () => $.run(Shared.ThemeChoice.set({ selected, picking: Option.some(Picker.opening(selected)) })),
-        EditedFilter: ({ query }) => pickingBy(() => Picker.filtering(entries, selected, query)),
-        PressedMove: ({ offset }) => pickingBy(Picker.moving(entries, offset)),
+        EditedFilter: (edited) => pickingBy(() => Picker.filtering(entries, selected, edited.query)),
+        PressedMove: (pressed) => pickingBy(Picker.moving(entries, pressed.offset)),
         PressedKeep: () => {
           const kept = Picker.shownTheme(choice)
           const closed = $.run(Shared.ThemeChoice.set(Picker.choiceOf(kept)))
@@ -136,7 +136,7 @@ export const ThemePicker = OpenTui.component({
         { h, theme, title: "Themes", width: 48, height: rows + frameRows, gap: 1 },
         dialogInput({ h, theme, placeholder: "Filter by name" })
           .onMount(FollowFilter())
-          .on("input", ({ value }) => ThemePickerMessage.EditedFilter({ query: value })),
+          .on("input", (event) => ThemePickerMessage.EditedFilter({ query: event.value })),
         h.box.style({ height: rows, flexDirection: "column", overflow: "hidden" }).children(
           Option.match(choice.picking, {
             onNone: () => [],

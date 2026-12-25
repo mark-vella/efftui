@@ -94,10 +94,10 @@ export const ThemeChoice = Schema.Struct({ selected: Catalog.ThemeId, picking: S
 export const choiceOf = (selected: Catalog.ThemeId): ThemeChoice => ({ selected, picking: Option.none() })
 
 /** The theme to paint: the highlighted one while picking, else the one in use. */
-export const shownTheme = ({ selected, picking }: ThemeChoice): Catalog.ThemeId =>
-  picking.pipe(
+export const shownTheme = (choice: ThemeChoice): Catalog.ThemeId =>
+  choice.picking.pipe(
     Option.flatMap((active) => active.highlighted),
-    Option.getOrElse(() => selected),
+    Option.getOrElse(() => choice.selected),
   )
 
 export type PickerView = {

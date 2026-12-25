@@ -1174,7 +1174,7 @@ describe("clients pane", () => {
     { overlay: "leader menu", open: ["x"], close: "ESCAPE" },
   ] as const)(
     "closing the $overlay over the focused details leaves them focused, so j still scrolls them",
-    async ({ overlay, open, close }) => {
+    async (dialog) => {
       const { setup } = await startApp(140, 24, serving(ServerStatus.Listening({ port: 34_437 }), ["checkout"]))
 
       await frameWhere(setup, showing("checkout · #1 · active"))
@@ -1182,9 +1182,9 @@ describe("clients pane", () => {
 
       const background = await colorsOfBackground(setup)
 
-      await inOrder(open, (key, index) => press(setup, key, { ctrl: index === 0 && overlay !== "help" }))
+      await inOrder(dialog.open, (key, index) => press(setup, key, { ctrl: index === 0 && dialog.overlay !== "help" }))
 
-      await press(setup, close)
+      await press(setup, dialog.close)
       await press(setup, "j")
 
       expect([await paneBorderColors(setup), (await detailsRows(setup))[0], await colorsOfBackground(setup)]).toEqual([
@@ -1434,22 +1434,22 @@ describe("clients pane", () => {
     },
   ])(
     "at 80 columns with the server $server and the $focus focused, the status line keeps quit, help and the leader",
-    async ({ status, apps, surface, focus, row }) => {
-      const { setup } = await startApp(80, 24, serving(status, apps))
+    async (given) => {
+      const { setup } = await startApp(80, 24, serving(given.status, given.apps))
 
-      if (surface === "tracer") {
+      if (given.surface === "tracer") {
         await press(setup, "]")
       }
 
-      if (surface === "waterfall") {
+      if (given.surface === "waterfall") {
         await showEffectTracer(setup)
       }
 
-      if (focus === "details") {
+      if (given.focus === "details") {
         await press(setup, "TAB")
       }
 
-      expect(await statusRow(setup)).toBe(row)
+      expect(await statusRow(setup)).toBe(given.row)
     },
   )
 
@@ -1562,25 +1562,22 @@ describe("clients pane", () => {
       width: 120,
       row: " q quit  ? help  ctrl+x menu  v view  j/k select  r clear and pause  p resume  +/- interval  y copy  o location",
     },
-  ] as const)(
-    "with an app connected, $view at $width columns shows v and then its own keys",
-    async ({ view, surface, keys, width, row }) => {
-      const { setup } = await startApp(
-        width,
-        width === 80 ? 24 : 35,
-        serving(ServerStatus.Listening({ port: 34_437 }), ["app-1"]),
-      )
+  ] as const)("with an app connected, $view at $width columns shows v and then its own keys", async (given) => {
+    const { setup } = await startApp(
+      given.width,
+      given.width === 80 ? 24 : 35,
+      serving(ServerStatus.Listening({ port: 34_437 }), ["app-1"]),
+    )
 
-      await openSurface[surface](setup)
+    await openSurface[given.surface](setup)
 
-      await pressEach(setup, keys)
+    await pressEach(setup, given.keys)
 
-      expect([await titleRow(setup), await statusRow(setup)]).toEqual([
-        expect.stringContaining(`┌─ ${paneTitleOf(view)} `),
-        row,
-      ])
-    },
-  )
+    expect([await titleRow(setup), await statusRow(setup)]).toEqual([
+      expect.stringContaining(`┌─ ${paneTitleOf(given.view)} `),
+      given.row,
+    ])
+  })
 
   test("while the server is starting, the header and the pane say so with the port", async () => {
     const { setup } = await startApp(140, 24, serving(ServerStatus.Starting({ port: 34_437 })))
@@ -2700,19 +2697,19 @@ describe("debug surfaces", () => {
         "the fiber list before another command",
       ],
     },
-  ])("a refused $action shows the failure under the session notice", async ({ state, notice, problem }) => {
-    const { setup } = await startApp(140, 24, failingPanes(state))
+  ])("a refused $action shows the failure under the session notice", async (given) => {
+    const { setup } = await startApp(140, 24, failingPanes(given.state))
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
     await showSurface(setup, "b")
-    await frameWhere(setup, showing(notice))
+    await frameWhere(setup, showing(given.notice))
     await pressSequence(setup, ["d", "p"])
-    await frameWhere(setup, showing(problem[0]))
+    await frameWhere(setup, showing(given.problem[0]))
 
-    expect((await paneRows(setup)).slice(0, 2 + problem.length)).toEqual([
-      notice,
+    expect((await paneRows(setup)).slice(0, 2 + given.problem.length)).toEqual([
+      given.notice,
       "Agent control off. Allow with ctrl+x d g.",
-      ...problem,
+      ...given.problem,
     ])
   })
 
@@ -2796,7 +2793,7 @@ describe("debug surfaces", () => {
       row: "Pause debug on defects",
       notices: [" Nothing to copy here", " No editor: set $VISUAL or $EDITOR before starting efftui"],
     },
-  ])("y and o on the $pane pane copy the row and reveal what the pane can locate", async ({ key, row, notices }) => {
+  ])("y and o on the $pane pane copy the row and reveal what the pane can locate", async (given) => {
     const { setup } = await startApp(
       140,
       24,
@@ -2811,15 +2808,15 @@ describe("debug surfaces", () => {
     )
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
-    await showSurface(setup, key)
-    await frameWhere(setup, showingRow(row))
+    await showSurface(setup, given.key)
+    await frameWhere(setup, showingRow(given.row))
     await press(setup, "y")
 
     const copied = await noticeRow(setup)
 
     await press(setup, "o")
 
-    expect([copied, await noticeRow(setup)]).toEqual([...notices])
+    expect([copied, await noticeRow(setup)]).toEqual([...given.notices])
   })
 
   test("y on a span in the Span Stack copies its whole location, and o hands that location to the editor", async () => {
@@ -2954,22 +2951,22 @@ describe("debug surfaces", () => {
     },
   ])(
     "at 80 columns with the debug session $debug and the $focus focused, the status line keeps quit, help and the leader",
-    async ({ layer, detach, focus, segment, row }) => {
-      const { setup } = await startApp(80, 24, layer())
+    async (given) => {
+      const { setup } = await startApp(80, 24, given.layer())
 
       await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
 
-      if (detach) {
+      if (given.detach) {
         await pressSequence(setup, ["d", "d"])
       }
 
-      if (focus === "details") {
+      if (given.focus === "details") {
         await press(setup, "TAB")
       }
 
-      await frameWhere(setup, showing(segment))
+      await frameWhere(setup, showing(given.segment))
 
-      expect(await statusRow(setup)).toBe(row)
+      expect(await statusRow(setup)).toBe(given.row)
     },
   )
 

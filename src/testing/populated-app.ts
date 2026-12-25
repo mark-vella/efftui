@@ -121,10 +121,13 @@ export const populatedApp: {
   (text: string, population?: Population): AppLayer
 } = Function.dual(
   (args) => Predicate.isString(args[0]),
-  (text: string, { defect = true, base = appLayerOn(0) }: Population = {}): AppLayer =>
-    Layer.mergeAll(debugging(text, defect), tracing(text)).pipe(
+  (text: string, population: Population = {}): AppLayer => {
+    const { defect = true, base = appLayerOn(0) } = population
+
+    return Layer.mergeAll(debugging(text, defect), tracing(text)).pipe(
       Layer.provideMerge(serving([text]).pipe(Layer.provideMerge(polling(text).pipe(Layer.provideMerge(base))))),
-    ),
+    )
+  },
 )
 
 const surfaceKeys: Record<SurfaceId, string> = {
