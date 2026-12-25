@@ -3,8 +3,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
 import { SurfaceId, surfaceOrder } from "./surfaces.ts"
-import type { ViewId } from "./views.ts"
-import { CurrentViews, defaultViews, switchesViews, viewsOf, withView } from "./views.ts"
+import * as Views from "./views.ts"
 
 export const Pane = Schema.Literals(["main", "details"])
 
@@ -26,11 +25,11 @@ export type AppState = typeof AppState.Type
 export const AppState = Schema.Struct({
   focus: Pane,
   surface: SurfaceId,
-  views: CurrentViews,
+  views: Views.CurrentViews,
   modes: ModeStack,
 })
 
-export const initialState: AppState = { focus: "main", surface: "clients", views: defaultViews, modes: ["base"] }
+export const initialState: AppState = { focus: "main", surface: "clients", views: Views.defaultViews, modes: ["base"] }
 
 export type Step = (state: AppState) => AppState
 
@@ -55,18 +54,18 @@ export const stepSurface =
 export const stepView =
   (offset: 1 | -1): Step =>
   (state) =>
-    Option.liftPredicate(state.surface, switchesViews).pipe(
+    Option.liftPredicate(state.surface, Views.switchesViews).pipe(
       Option.flatMap((surface) =>
-        withView(state.views, surface, cycle(viewsOf(surface), state.views[surface], offset)),
+        Views.withView(state.views, surface, cycle(Views.viewsOf(surface), state.views[surface], offset)),
       ),
       Option.match({ onNone: () => state, onSome: (views) => ({ ...state, views }) }),
     )
 
 /** Moves to `surface` and shows `view` there, or changes nothing when `surface` has no such view. */
 export const showView =
-  (shown: { readonly surface: SurfaceId; readonly view: ViewId }): Step =>
+  (shown: { readonly surface: SurfaceId; readonly view: Views.ViewId }): Step =>
   (state) =>
-    Option.match(withView(state.views, shown.surface, shown.view), {
+    Option.match(Views.withView(state.views, shown.surface, shown.view), {
       onNone: () => state,
       onSome: (views) => ({ ...state, surface: shown.surface, views }),
     })

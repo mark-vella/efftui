@@ -2,15 +2,14 @@ import { expect, test } from "bun:test"
 import * as Array from "effect/Array"
 
 import * as State from "./state.ts"
-import type { AppState } from "./state.ts"
 import { surfaceOrder } from "./surfaces.ts"
 import { viewsOf } from "./views.ts"
 
-type Step = (state: AppState) => AppState
+type Step = (state: State.AppState) => State.AppState
 
 const { initialState } = State
 
-const trailAfter = <A>(steps: ReadonlyArray<Step>, read: (state: AppState) => A) =>
+const trailAfter = <A>(steps: ReadonlyArray<Step>, read: (state: State.AppState) => A) =>
   Array.map(
     Array.scan(steps, initialState, (state, step) => step(state)),
     read,

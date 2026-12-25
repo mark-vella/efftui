@@ -2,16 +2,14 @@ import * as Effect from "effect/Effect"
 import * as Record from "effect/Record"
 import * as Command from "effect/ui/Command"
 
-import { AppState, topMode } from "@efftui/app/state.ts"
-import type { Mode, Pane } from "@efftui/app/state.ts"
+import * as State from "@efftui/app/state.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import { switchesViews } from "@efftui/app/views.ts"
 import type { ViewId } from "@efftui/app/views.ts"
 import type { CliRenderer, KeyEvent, Renderable } from "@opentui/core"
 import type { Keymap } from "@opentui/keymap"
 
-import { sectionLayers, surfaceLayers } from "./keybind.ts"
-import type { LayerName } from "./keybind.ts"
+import * as Keybind from "./keybind.ts"
 
 export type AppKeymap = Keymap<Renderable, KeyEvent>
 
@@ -29,16 +27,16 @@ export const layerConditions = {
   base: { mode: "base" },
   views: { mode: "base", switchesViews: true },
   details: { mode: "base", focus: "details" },
-  ...Record.map(surfaceLayers, (shown) => ({ mode: "base" as const, focus: "main" as const, ...shown })),
-  ...Record.map(sectionLayers, (section) => ({ mode: "base" as const, ...section })),
+  ...Record.map(Keybind.surfaceLayers, (shown) => ({ mode: "base" as const, focus: "main" as const, ...shown })),
+  ...Record.map(Keybind.sectionLayers, (section) => ({ mode: "base" as const, ...section })),
   help: { mode: "help" },
   attach: { mode: "attach" },
   themes: { mode: "themes" },
 } satisfies Record<
-  LayerName,
+  Keybind.LayerName,
   {
-    readonly mode?: Mode
-    readonly focus?: Pane
+    readonly mode?: State.Mode
+    readonly focus?: State.Pane
     readonly surface?: SurfaceId
     readonly view?: ViewId
     readonly switchesViews?: boolean
@@ -60,7 +58,7 @@ export const registerLayerConditions = (keymap: AppKeymap) =>
  * the next key of the same terminal read already finds the new layers.
  */
 export class SwitchKeyLayers extends Command.Service<SwitchKeyLayers>()("keymap/SwitchKeyLayers", {
-  args: { at: AppState },
+  args: { at: State.AppState },
 }) {}
 
 export const switchKeyLayersLayer = (screen: { readonly keymap: AppKeymap; readonly renderer: CliRenderer }) =>
@@ -74,7 +72,7 @@ export const switchKeyLayersLayer = (screen: { readonly keymap: AppKeymap; reado
       const { at } = args
 
       keymap.setData(dataKeys.focus, at.focus)
-      keymap.setData(dataKeys.mode, topMode(at))
+      keymap.setData(dataKeys.mode, State.topMode(at))
       keymap.setData(dataKeys.surface, at.surface)
       keymap.setData(dataKeys.view, at.views[at.surface])
       keymap.setData(dataKeys.switchesViews, switchesViews(at.surface))

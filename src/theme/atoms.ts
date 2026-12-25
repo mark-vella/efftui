@@ -7,9 +7,8 @@ import { appRuntime } from "@efftui/app/runtime.ts"
 
 import { OmarchyTheme } from "./OmarchyTheme.ts"
 import type { OmarchyCurrent } from "./OmarchyTheme.ts"
-import { builtInThemes, defaultThemeId } from "./catalog.ts"
-import type { ThemeId } from "./catalog.ts"
-import { choiceOf, shownTheme, themeEntries } from "./picker.ts"
+import * as Catalog from "./catalog.ts"
+import * as Picker from "./picker.ts"
 
 /** The theme Omarchy shows now, following each switch; none without Omarchy. */
 export const omarchyAtom = appRuntime.atom(Stream.unwrap(OmarchyTheme.useSync((theme) => theme.current)))
@@ -17,21 +16,21 @@ export const omarchyAtom = appRuntime.atom(Stream.unwrap(OmarchyTheme.useSync((t
 const omarchyNow = Atom.map(omarchyAtom, (result) => result.pipe(AsyncResult.value, Option.flatten))
 
 /** Every theme the picker lists, the Omarchy entry included while Omarchy has a theme. */
-export const themeEntriesAtom = Atom.map(omarchyNow, themeEntries)
+export const themeEntriesAtom = Atom.map(omarchyNow, Picker.themeEntries)
 
-const paletteOf = (id: ThemeId, omarchy: Option.Option<OmarchyCurrent>) =>
+const paletteOf = (id: Catalog.ThemeId, omarchy: Option.Option<OmarchyCurrent>) =>
   id === "omarchy"
     ? omarchy.pipe(
         Option.map((current) => current.palette),
-        Option.getOrElse(() => builtInThemes[defaultThemeId].palette),
+        Option.getOrElse(() => Catalog.builtInThemes[Catalog.defaultThemeId].palette),
       )
-    : builtInThemes[id].palette
+    : Catalog.builtInThemes[id].palette
 
 /** Written by the theme picker. */
-export const themeChoiceAtom = Atom.make(choiceOf(defaultThemeId)).pipe(Atom.keepAlive)
+export const themeChoiceAtom = Atom.make(Picker.choiceOf(Catalog.defaultThemeId)).pipe(Atom.keepAlive)
 
 /**
  * The palette every component draws with: the highlighted theme while the picker is open, else the chosen one. `omarchy`
  * paints Omarchy's current theme, or the default theme without Omarchy.
  */
-export const themeAtom = Atom.make((get) => paletteOf(shownTheme(get(themeChoiceAtom)), get(omarchyNow)))
+export const themeAtom = Atom.make((get) => paletteOf(Picker.shownTheme(get(themeChoiceAtom)), get(omarchyNow)))

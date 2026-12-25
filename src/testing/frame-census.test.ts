@@ -10,19 +10,8 @@ import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import type { CapturedFrame } from "@opentui/core"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-import {
-  colorsOf,
-  frameShowing,
-  inOrder,
-  nextFrame,
-  press,
-  pressEach,
-  pressInOneRead,
-  pressLeader,
-  startSession,
-} from "./app-session.ts"
-import type { Key } from "./app-session.ts"
-import { censusApp, censusDirectory, emptyCensusApp, freezeSystemTime, thawSystemTime } from "./census-app.ts"
+import * as AppSession from "./app-session.ts"
+import * as CensusApp from "./census-app.ts"
 import { onDisk } from "./disk.ts"
 
 const cellsOf = (frame: CapturedFrame, setup: TestRendererSetup) => {
@@ -59,7 +48,7 @@ const settled = async (setup: TestRendererSetup, last = frameOf(setup), quiet = 
 
   expect(pass).toBeLessThan(settlePasses)
 
-  await nextFrame(setup)
+  await AppSession.nextFrame(setup)
 
   const next = frameOf(setup)
 
@@ -69,22 +58,22 @@ const settled = async (setup: TestRendererSetup, last = frameOf(setup), quiet = 
 const recoloured = async (
   setup: TestRendererSetup,
   text: string,
-  before: ReturnType<typeof colorsOf>,
+  before: ReturnType<typeof AppSession.colorsOf>,
   pass = 0,
 ): Promise<void> => {
-  if (!Equal.equals(colorsOf(setup, text), before)) {
+  if (!Equal.equals(AppSession.colorsOf(setup, text), before)) {
     return
   }
 
   expect(pass).toBeLessThan(settlePasses)
 
-  await nextFrame(setup)
+  await AppSession.nextFrame(setup)
 
   return recoloured(setup, text, before, pass + 1)
 }
 
 const frameShows = async (setup: TestRendererSetup, text: string) => {
-  await frameShowing(setup, text)
+  await AppSession.frameShowing(setup, text)
 }
 
 const frameWithout = async (setup: TestRendererSetup, text: string, pass = 0): Promise<void> => {
@@ -94,7 +83,7 @@ const frameWithout = async (setup: TestRendererSetup, text: string, pass = 0): P
 
   expect(pass).toBeLessThan(settlePasses * 2)
 
-  await nextFrame(setup)
+  await AppSession.nextFrame(setup)
 
   return frameWithout(setup, text, pass + 1)
 }
@@ -135,7 +124,7 @@ const hides =
 const recolours =
   (text: string): Outcome =>
   (setup) => {
-    const before = colorsOf(setup, text)
+    const before = AppSession.colorsOf(setup, text)
 
     expect(before).toBeDefined()
 
@@ -159,32 +148,32 @@ const notice = (name: string, run: Act, text: string): Step => ({
 })
 
 const keys =
-  (...pressed: ReadonlyArray<Key>): Act =>
+  (...pressed: ReadonlyArray<AppSession.Key>): Act =>
   async (setup) => {
-    await pressEach(setup, pressed)
+    await AppSession.pressEach(setup, pressed)
   }
 
 const shifted =
-  (key: Key): Act =>
+  (key: AppSession.Key): Act =>
   (setup) =>
-    press(setup, key, { shift: true })
+    AppSession.press(setup, key, { shift: true })
 
 const ctrl =
-  (key: Key): Act =>
+  (key: AppSession.Key): Act =>
   (setup) =>
-    press(setup, key, { ctrl: true })
+    AppSession.press(setup, key, { ctrl: true })
 
 const leader =
-  (...then: ReadonlyArray<Key>): Act =>
+  (...then: ReadonlyArray<AppSession.Key>): Act =>
   async (setup) => {
-    await pressLeader(setup)
+    await AppSession.pressLeader(setup)
     await keys(...then)(setup)
   }
 
 const oneRead =
   (text: string): Act =>
   (setup) =>
-    pressInOneRead(setup, text)
+    AppSession.pressInOneRead(setup, text)
 
 const paste =
   (text: string): Act =>
@@ -308,9 +297,9 @@ const remappedWalk: ReadonlyArray<Step> = [
 type Session = { readonly name: string; readonly layer: AppLayer; readonly walk: ReadonlyArray<Step> }
 
 const sessions: ReadonlyArray<Session> = [
-  { name: "populated", layer: censusApp(), walk: populatedWalk },
-  { name: "empty", layer: emptyCensusApp, walk: emptyWalk },
-  { name: "remapped", layer: censusApp({ keybinds: remappedKeys }), walk: remappedWalk },
+  { name: "populated", layer: CensusApp.censusApp(), walk: populatedWalk },
+  { name: "empty", layer: CensusApp.emptyCensusApp, walk: emptyWalk },
+  { name: "remapped", layer: CensusApp.censusApp({ keybinds: remappedKeys }), walk: remappedWalk },
 ]
 
 const sizes = [
@@ -338,24 +327,24 @@ const firstNumberOf = (session: Session) =>
     (count, other) => count + other.walk.length,
   )
 
-describe.skipIf(Option.isNone(censusDirectory))("frame census", () => {
+describe.skipIf(Option.isNone(CensusApp.censusDirectory))("frame census", () => {
   beforeAll(() => {
     const { timeZone, locale } = Intl.DateTimeFormat().resolvedOptions()
 
     expect({ timeZone, locale }).toEqual({ timeZone: "UTC", locale: "en-US" })
 
-    freezeSystemTime()
+    CensusApp.freezeSystemTime()
   })
 
-  afterAll(thawSystemTime)
+  afterAll(CensusApp.thawSystemTime)
 
   for (const [width, height] of sizes) {
     for (const session of sessions) {
       test(`${width}x${height} ${session.name}`, async () => {
-        const directory = `${Option.getOrElse(censusDirectory, () => "")}/${width}x${height}`
-        const setup = await startSession(session.layer, { width, height })
+        const directory = `${Option.getOrElse(CensusApp.censusDirectory, () => "")}/${width}x${height}`
+        const setup = await AppSession.startSession(session.layer, { width, height })
 
-        await inOrder(session.walk, async (walked, index) => {
+        await AppSession.inOrder(session.walk, async (walked, index) => {
           const reached = walked.outcome(setup)
 
           await walked.run(setup)

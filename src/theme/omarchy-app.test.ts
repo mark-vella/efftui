@@ -14,18 +14,7 @@ import { mountApp } from "@efftui/app/mount.ts"
 import { appLayer } from "@efftui/app/runtime.ts"
 import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import { appConfigTestLayer, appLayerWith } from "@efftui/testing/app-layer.ts"
-import {
-  closeScope,
-  colorsOf,
-  frameShowing,
-  inScope,
-  letTimePass,
-  nextFrame,
-  press,
-  pressEach,
-  pressLeader,
-  startSession,
-} from "@efftui/testing/app-session.ts"
+import * as AppSession from "@efftui/testing/app-session.ts"
 import { onDisk, temporaryDirectory } from "@efftui/testing/disk.ts"
 import { rgbToHex, RGBA } from "@opentui/core"
 import { createTestRenderer } from "@opentui/core/testing"
@@ -74,10 +63,10 @@ const appIn = (home: Home) =>
     ),
   )
 
-const startIn = (home: Home) => startSession(appIn(home), { scope: home.scope, height: 40 })
+const startIn = (home: Home) => AppSession.startSession(appIn(home), { scope: home.scope, height: 40 })
 
 const appBackground = (setup: TestRendererSetup) => {
-  const colors = colorsOf(setup, "Server stopped")
+  const colors = AppSession.colorsOf(setup, "Server stopped")
 
   return colors === undefined ? undefined : rgbToHex(RGBA.fromInts(...colors.bg))
 }
@@ -93,17 +82,17 @@ const backgroundOnceRepainted = async (
     return background
   }
 
-  await letTimePass(Duration.millis(20))
+  await AppSession.letTimePass(Duration.millis(20))
   await setup.renderOnce()
 
   return backgroundOnceRepainted(setup, expected, deadline)
 }
 
 const openPicker = async (setup: TestRendererSetup) => {
-  await pressLeader(setup)
-  await press(setup, "t")
+  await AppSession.pressLeader(setup)
+  await AppSession.press(setup, "t")
 
-  return frameShowing(setup, "╭─ Themes ")
+  return AppSession.frameShowing(setup, "╭─ Themes ")
 }
 
 const listedRows = (frame: string) =>
@@ -127,9 +116,9 @@ describe("Follow Omarchy", () => {
 
     expect(listedRows(frame).slice(0, 3)).toEqual(["Omarchy (Kanagawa)", "Catppuccin", "Catppuccin Latte"])
 
-    await pressEach(setup, "omarchy")
+    await AppSession.pressEach(setup, "omarchy")
 
-    await press(setup, "RETURN")
+    await AppSession.press(setup, "RETURN")
 
     expect(appBackground(setup)).toBe(builtInThemes.kanagawa.palette.background)
   })
@@ -164,19 +153,19 @@ describe("Follow Omarchy", () => {
     const setup = await createTestRenderer({ width: 140, height: 24 })
 
     try {
-      const mounting = inScope(scope, mountApp(setup.renderer, app))
+      const mounting = AppSession.inScope(scope, mountApp(setup.renderer, app))
 
-      await inScope(scope, Deferred.await(asked))
+      await AppSession.inScope(scope, Deferred.await(asked))
 
-      const before = await nextFrame(setup)
+      const before = await AppSession.nextFrame(setup)
 
-      await inScope(scope, Deferred.succeed(named, { title: "Nord", palette: builtInThemes.nord.palette }))
+      await AppSession.inScope(scope, Deferred.succeed(named, { title: "Nord", palette: builtInThemes.nord.palette }))
       await mounting
-      await frameShowing(setup, "Server stopped")
+      await AppSession.frameShowing(setup, "Server stopped")
 
       expect([before.trim(), appBackground(setup)]).toEqual(["", builtInThemes.nord.palette.background])
     } finally {
-      await closeScope(scope)
+      await AppSession.closeScope(scope)
       setup.renderer.destroy()
     }
   })

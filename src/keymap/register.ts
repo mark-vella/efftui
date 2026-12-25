@@ -7,18 +7,16 @@ import {
   registerLeader,
 } from "@opentui/keymap/addons"
 
-import { layerConditions, registerLayerConditions } from "./KeyLayers.ts"
-import type { AppKeymap } from "./KeyLayers.ts"
-import { COMMAND_NAMESPACE, CommandMap, Definitions, LEADER } from "./keybind.ts"
-import type { CommandId, Keybinds, LayerName } from "./keybind.ts"
+import * as KeyLayers from "./KeyLayers.ts"
+import * as Keybind from "./keybind.ts"
 
-const commandsIn = (layer: LayerName) =>
-  Array.flatMap(Record.toEntries(CommandMap), ([name, id]) =>
-    Array.contains(Definitions[name].layers, layer) ? [id] : [],
+const commandsIn = (layer: Keybind.LayerName) =>
+  Array.flatMap(Record.toEntries(Keybind.CommandMap), ([name, id]) =>
+    Array.contains(Keybind.Definitions[name].layers, layer) ? [id] : [],
   )
 
-const registerQuitClearsPendingSequence = (keymap: AppKeymap, keybinds: Keybinds) => {
-  const quitMatchers = Array.flatMap(keybinds.get(CommandMap.app_exit), (binding) =>
+const registerQuitClearsPendingSequence = (keymap: KeyLayers.AppKeymap, keybinds: Keybind.Keybinds) => {
+  const quitMatchers = Array.flatMap(keybinds.get(Keybind.CommandMap.app_exit), (binding) =>
     Array.match(keymap.parseKeySequence(binding.key), {
       onEmpty: () => [],
       onNonEmpty: ([first, ...rest]) =>
@@ -35,28 +33,28 @@ const registerQuitClearsPendingSequence = (keymap: AppKeymap, keybinds: Keybinds
 
 /** Binds the keys to their commands. `publish` gets each command as its key is pressed. */
 export const registerAppKeymap = (app: {
-  readonly keymap: AppKeymap
-  readonly keybinds: Keybinds
-  readonly publish: (command: CommandId) => void
+  readonly keymap: KeyLayers.AppKeymap
+  readonly keybinds: Keybind.Keybinds
+  readonly publish: (command: Keybind.CommandId) => void
 }) => {
   const { keymap, keybinds, publish } = app
 
   const disposers = [
-    registerLayerConditions(keymap),
-    registerLeader(keymap, { trigger: keybinds.get(LEADER), name: LEADER }),
+    KeyLayers.registerLayerConditions(keymap),
+    registerLeader(keymap, { trigger: keybinds.get(Keybind.LEADER), name: Keybind.LEADER }),
     registerEscapeClearsPendingSequence(keymap),
     registerBackspacePopsPendingSequence(keymap),
     registerQuitClearsPendingSequence(keymap, keybinds),
     keymap.registerLayer({
-      commands: Record.toEntries(CommandMap).map(([name, id]) => ({
+      commands: Record.toEntries(Keybind.CommandMap).map(([name, id]) => ({
         name: id,
-        title: Definitions[name].title,
-        category: Definitions[name].category,
-        namespace: COMMAND_NAMESPACE,
+        title: Keybind.Definitions[name].title,
+        category: Keybind.Definitions[name].category,
+        namespace: Keybind.COMMAND_NAMESPACE,
         run: () => publish(id),
       })),
     }),
-    ...Record.toEntries(layerConditions).map(([layer, conditions]) =>
+    ...Record.toEntries(KeyLayers.layerConditions).map(([layer, conditions]) =>
       keymap.registerLayer({ ...conditions, bindings: keybinds.gather(layer, commandsIn(layer)) }),
     ),
   ]

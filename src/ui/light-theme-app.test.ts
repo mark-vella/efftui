@@ -9,38 +9,45 @@ import * as Record from "effect/Record"
 import * as Stream from "effect/Stream"
 
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { FiberId, RemoteValue, SpanFrame } from "@efftui/debugger/EffectDebugger.ts"
-import type { DebugSession } from "@efftui/debugger/EffectDebugger.ts"
+import * as EffectDebugger from "@efftui/debugger/EffectDebugger.ts"
 import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { appConfigTestLayer, appLayerWith } from "@efftui/testing/app-layer.ts"
-import { frameShowing, paste, press, pressEach, pressLeader, startSession } from "@efftui/testing/app-session.ts"
-import type { Key } from "@efftui/testing/app-session.ts"
+import * as AppSession from "@efftui/testing/app-session.ts"
 import { attachedTo } from "@efftui/testing/debug-session.ts"
-import { counter, frequency, polledMetrics, summary } from "@efftui/testing/metrics-app.ts"
+import * as MetricsApp from "@efftui/testing/metrics-app.ts"
 import { builtInThemes } from "@efftui/theme/catalog.ts"
 import { contrast, luminance } from "@efftui/theme/contrast.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
-import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
+import * as TracerFixtures from "@efftui/tracer/fixtures.ts"
 import { RGBA } from "@opentui/core"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
 Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
 
-const primitive = (name: string, display: string) => ({ name, value: RemoteValue.Primitive({ display }) })
+const primitive = (name: string, display: string) => ({
+  name,
+  value: EffectDebugger.RemoteValue.Primitive({ display }),
+})
 
-const pausedSession: DebugSession = {
+const pausedSession: EffectDebugger.DebugSession = {
   dialect: "Cdp",
   state: Stream.never,
   pause: Effect.void,
   resume: Effect.void,
   context: Effect.succeed([primitive("demo/Inventory", "Object")]),
   spanStack: Effect.succeed([
-    SpanFrame.Span({ spanId: "order", traceId: "trace", name: "demo.order", location: Option.none(), attributes: [] }),
+    EffectDebugger.SpanFrame.Span({
+      spanId: "order",
+      traceId: "trace",
+      name: "demo.order",
+      location: Option.none(),
+      attributes: [],
+    }),
   ]),
   fibers: Effect.succeed([
     {
-      id: FiberId.make(7),
+      id: EffectDebugger.FiberId.make(7),
       current: true,
       interruptible: true,
       interrupted: false,
@@ -63,23 +70,31 @@ const lightApp: AppLayer = Layer.mergeAll(
   attachedTo(pausedSession, { pauseOnDefects: false }),
   Layer.effectDiscard(
     SpanStore.use((store) =>
-      store.ingest(reported(span({ spanId: "request", name: "request", status: succeededBetween("1000", "3501000") }))),
+      store.ingest(
+        TracerFixtures.reported(
+          TracerFixtures.span({
+            spanId: "request",
+            name: "request",
+            status: TracerFixtures.succeededBetween("1000", "3501000"),
+          }),
+        ),
+      ),
     ),
   ),
-  polledMetrics(
+  MetricsApp.polledMetrics(
     [
       [
-        counter("requests", 1),
-        frequency("status", { "200": 1 }),
-        summary("query", [
+        MetricsApp.counter("requests", 1),
+        MetricsApp.frequency("status", { "200": 1 }),
+        MetricsApp.summary("query", [
           [0.5, 3],
           [0.99, 9],
         ]),
       ],
       [
-        counter("requests", 4),
-        frequency("status", { "200": 3 }),
-        summary("query", [
+        MetricsApp.counter("requests", 4),
+        MetricsApp.frequency("status", { "200": 3 }),
+        MetricsApp.summary("query", [
           [0.5, 5],
           [0.99, 7],
         ]),
@@ -90,24 +105,24 @@ const lightApp: AppLayer = Layer.mergeAll(
 ).pipe(Layer.provideMerge(appLayerWith(appConfigTestLayer({ theme: "github-light", server: { port: 0 } }))))
 
 const openAttachDialog = async (setup: TestRendererSetup) => {
-  await pressLeader(setup)
-  await press(setup, "d")
-  await press(setup, "a")
-  await paste(setup, "ws://127.0.0.1:9229/debuggee")
+  await AppSession.pressLeader(setup)
+  await AppSession.press(setup, "d")
+  await AppSession.press(setup, "a")
+  await AppSession.paste(setup, "ws://127.0.0.1:9229/debuggee")
 }
 
 const attach = async (setup: TestRendererSetup) => {
   await openAttachDialog(setup)
-  await press(setup, "RETURN")
-  await frameShowing(setup, "debug paused")
+  await AppSession.press(setup, "RETURN")
+  await AppSession.frameShowing(setup, "debug paused")
 }
 
-const showFocused = async (setup: TestRendererSetup, key: Key, viewKeys: ReadonlyArray<Key>) => {
-  await pressLeader(setup)
-  await press(setup, "p")
-  await press(setup, key)
+const showFocused = async (setup: TestRendererSetup, key: AppSession.Key, viewKeys: ReadonlyArray<AppSession.Key>) => {
+  await AppSession.pressLeader(setup)
+  await AppSession.press(setup, "p")
+  await AppSession.press(setup, key)
 
-  await pressEach(setup, viewKeys)
+  await AppSession.pressEach(setup, viewKeys)
 }
 
 const colorKey = (color: RGBA) => color.toInts().join(",")
@@ -140,7 +155,7 @@ const illegibleText = (setup: TestRendererSetup) =>
   )
 
 describe("the GitHub Light theme", () => {
-  test.each<[string, Key, ReadonlyArray<Key>, string]>([
+  test.each<[string, AppSession.Key, ReadonlyArray<AppSession.Key>, string]>([
     ["Clients with its details", "c", ["TAB"], "Status    stopped"],
     ["Tracer", "t", [], "3.50ms      OK"],
     ["Tracer · Operations", "t", ["v"], "1   0%  3.50ms  3.50ms 3.50ms"],
@@ -152,43 +167,43 @@ describe("the GitHub Light theme", () => {
     ["Breakpoints", "b", [], "boom"],
     ["Tracer · Waterfall", "e", [], "request"],
   ])("draws the focused %s pane only in light colours, with every text legible", async (_title, key, viewKeys, row) => {
-    const setup = await startSession(lightApp, { width: 140, height: 30 })
+    const setup = await AppSession.startSession(lightApp, { width: 140, height: 30 })
 
     await attach(setup)
     await showFocused(setup, key, viewKeys)
-    await frameShowing(setup, row)
+    await AppSession.frameShowing(setup, row)
 
     expect(outsideLightColors(setup)).toEqual([])
     expect(illegibleText(setup)).toEqual([])
   })
 
   test("draws the focused Tracer · Flame pane in palette inks on light surfaces, with every text legible", async () => {
-    const setup = await startSession(lightApp, { width: 140, height: 30 })
+    const setup = await AppSession.startSession(lightApp, { width: 140, height: 30 })
 
     await attach(setup)
     await showFocused(setup, "e", ["v"])
-    await frameShowing(setup, "request · 3.50ms")
+    await AppSession.frameShowing(setup, "request · 3.50ms")
 
     expect(outsideLightColors(setup, isLightSurface)).toEqual([])
     expect(illegibleText(setup)).toEqual([])
   })
 
   test("draws the theme picker only in light colours, with every text legible", async () => {
-    const setup = await startSession(lightApp, { width: 140, height: 30 })
+    const setup = await AppSession.startSession(lightApp, { width: 140, height: 30 })
 
-    await pressLeader(setup)
-    await press(setup, "t")
-    await frameShowing(setup, "▸ GitHub Light  current")
+    await AppSession.pressLeader(setup)
+    await AppSession.press(setup, "t")
+    await AppSession.frameShowing(setup, "▸ GitHub Light  current")
 
     expect(outsideLightColors(setup)).toEqual([])
     expect(illegibleText(setup)).toEqual([])
   })
 
   test("draws the attach dialog only in light colours, with every text legible", async () => {
-    const setup = await startSession(lightApp, { width: 140, height: 30 })
+    const setup = await AppSession.startSession(lightApp, { width: 140, height: 30 })
 
     await openAttachDialog(setup)
-    await frameShowing(setup, "Attach Debug Session")
+    await AppSession.frameShowing(setup, "Attach Debug Session")
 
     expect(outsideLightColors(setup)).toEqual([])
     expect(illegibleText(setup)).toEqual([])

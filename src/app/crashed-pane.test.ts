@@ -10,8 +10,8 @@ import * as SubscriptionRef from "effect/SubscriptionRef"
 
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
-import { Disconnect, RemoteConnection, RemoteSession } from "@efftui/remote/RemoteSession.ts"
-import { appConfigTestLayer, appLayerOn, remoteAppLayerWith } from "@efftui/testing/app-layer.ts"
+import * as RemoteSession from "@efftui/remote/RemoteSession.ts"
+import * as AppLayers from "@efftui/testing/app-layer.ts"
 import * as AppSession from "@efftui/testing/app-session.ts"
 import { attachedTo, checkoutSession } from "@efftui/testing/debug-session.ts"
 import { remoteOverSession } from "@efftui/testing/remote-session.ts"
@@ -21,7 +21,7 @@ import { headerRows } from "@efftui/ui/layout-budget.ts"
 const copyDies = Layer.succeed(CommandRequests, {
   request: Effect.fn("CommandRequests.request")(() => Effect.die(new Error("the copy broke"))),
   next: Effect.never,
-}).pipe(Layer.provideMerge(appLayerOn(0)))
+}).pipe(Layer.provideMerge(AppLayers.appLayerOn(0)))
 
 test("a pane that crashes says so in its place, and the other sections keep working", async () => {
   const setup = await AppSession.startSession(copyDies, { width: 120, height: 34 })
@@ -58,7 +58,7 @@ test("a header and a notice line that crash say so in their rows, and the panes 
   const brokenLines = Layer.mergeAll(
     Layer.mock(SpanStore)({ trees: Stream.die(new Error("the spans broke")) }),
     Layer.mock(CommandRequests)({ next: Effect.die(new Error("the commands broke")) }),
-  ).pipe(Layer.provideMerge(appLayerOn(0)))
+  ).pipe(Layer.provideMerge(AppLayers.appLayerOn(0)))
 
   const setup = await AppSession.startSession(brokenLines, { width: 120, height: 34 })
   const frame = await AppSession.frameShowing(setup, "the commands broke")
@@ -98,7 +98,7 @@ test("the status line stops naming the debug session once the Debug section, whi
         ),
       }),
     ),
-  ).pipe(Layer.provideMerge(attachedTo(checkoutSession)), Layer.provideMerge(appLayerOn(0)))
+  ).pipe(Layer.provideMerge(attachedTo(checkoutSession)), Layer.provideMerge(AppLayers.appLayerOn(0)))
 
   const setup = await AppSession.startSession(changesBreak, { width: 120, height: 34, scope })
 
@@ -112,7 +112,7 @@ test("the status line stops naming the debug session once the Debug section, whi
 
 /** Breaks the reconnect banner, which the root draws itself. Compared by reference, so that only the banner reads it. */
 const unreadableLink = Equal.byReferenceUnsafe({
-  ...RemoteConnection.Reconnecting({ reason: Disconnect.Ended(), attempt: 1 }),
+  ...RemoteSession.RemoteConnection.Reconnecting({ reason: RemoteSession.Disconnect.Ended(), attempt: 1 }),
   get attempt(): number {
     throw new Error("the banner broke")
   },
@@ -121,8 +121,8 @@ const unreadableLink = Equal.byReferenceUnsafe({
 test("a crash of what draws the whole screen says so with its cause, and q still quits", async () => {
   const scope = Scope.makeUnsafe()
   const remote = await AppSession.inScope(scope, Layer.build(remoteOverSession({ server: { port: 0 } })))
-  const { connection } = Context.get(remote, RemoteSession)
-  const layer = remoteAppLayerWith(Layer.succeedContext(remote), appConfigTestLayer({}))
+  const { connection } = Context.get(remote, RemoteSession.RemoteSession)
+  const layer = AppLayers.remoteAppLayerWith(Layer.succeedContext(remote), AppLayers.appConfigTestLayer({}))
   const { setup, app } = await AppSession.mountSession(layer, { width: 120, height: 34, scope })
 
   await AppSession.frameShowing(setup, "? help")
@@ -140,8 +140,8 @@ test("a crash of what draws the whole screen says so with its cause, and q still
 test("a crash of the first frame says so with its cause, and q still quits", async () => {
   const scope = Scope.makeUnsafe()
   const remote = await AppSession.inScope(scope, Layer.build(remoteOverSession({ server: { port: 0 } })))
-  const { connection } = Context.get(remote, RemoteSession)
-  const layer = remoteAppLayerWith(Layer.succeedContext(remote), appConfigTestLayer({}))
+  const { connection } = Context.get(remote, RemoteSession.RemoteSession)
+  const layer = AppLayers.remoteAppLayerWith(Layer.succeedContext(remote), AppLayers.appConfigTestLayer({}))
 
   await AppSession.inScope(scope, SubscriptionRef.set(connection, unreadableLink))
 

@@ -7,16 +7,15 @@ import * as Layer from "effect/Layer"
 import * as Atom from "effect/reactivity/Atom"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 
-import { appRuntime, runAppOn } from "@efftui/app/runtime.ts"
-import type { AppLayer } from "@efftui/app/runtime.ts"
+import * as AppRuntime from "@efftui/app/runtime.ts"
 
 import { appLayerOn } from "./app-layer.ts"
-import { emptyCensusApp, freezeSystemTime, frozenClock, thawSystemTime } from "./census-app.ts"
+import * as CensusApp from "./census-app.ts"
 import { it } from "./effect-test.ts"
 
 const sleptFor = Duration.millis(20)
 
-const readingAtom = appRuntime.atom(
+const readingAtom = AppRuntime.appRuntime.atom(
   Clock.clockWith((clock) =>
     Effect.gen(function* () {
       const now = yield* DateTime.now
@@ -42,9 +41,9 @@ const readingAtom = appRuntime.atom(
 
 const nowAtom = Atom.make(DateTime.now)
 
-const nowOn = Effect.fnUntraced(function* (layer: AppLayer) {
+const nowOn = Effect.fnUntraced(function* (layer: AppRuntime.AppLayer) {
   const registry = yield* Effect.acquireRelease(
-    Effect.sync(() => AtomRegistry.make({ initialValues: [runAppOn(layer)] })),
+    Effect.sync(() => AtomRegistry.make({ initialValues: [AppRuntime.runAppOn(layer)] })),
     (created) => Effect.sync(() => created.dispose()),
   )
 
@@ -55,9 +54,9 @@ const nowOn = Effect.fnUntraced(function* (layer: AppLayer) {
   return DateTime.toEpochMillis(now)
 })
 
-const readingOn = Effect.fnUntraced(function* (layer: AppLayer) {
+const readingOn = Effect.fnUntraced(function* (layer: AppRuntime.AppLayer) {
   const registry = yield* Effect.acquireRelease(
-    Effect.sync(() => AtomRegistry.make({ initialValues: [runAppOn(layer)] })),
+    Effect.sync(() => AtomRegistry.make({ initialValues: [AppRuntime.runAppOn(layer)] })),
     (created) => Effect.sync(() => created.dispose()),
   )
 
@@ -71,7 +70,7 @@ describe("the census clock", () => {
     "an effect on the app runtime reads the frozen instant from every wall-clock accessor, and its timers run",
     () =>
       Effect.gen(function* () {
-        const reading = yield* readingOn(emptyCensusApp)
+        const reading = yield* readingOn(CensusApp.emptyCensusApp)
 
         expect(reading).toEqual([
           "1789999200000",
@@ -86,7 +85,7 @@ describe("the census clock", () => {
 
   it.live("provided privately to the app layer, the clock does not reach the app runtime's effects", () =>
     Effect.gen(function* () {
-      const [now] = yield* readingOn(appLayerOn(0).pipe(Layer.provide(frozenClock)))
+      const [now] = yield* readingOn(appLayerOn(0).pipe(Layer.provide(CensusApp.frozenClock)))
 
       expect(globalThis.Number(now)).toBeGreaterThan(1_789_999_200_000)
     }),
@@ -94,9 +93,9 @@ describe("the census clock", () => {
 
   it.live("an atom outside the app runtime reads the frozen instant while the system time is frozen", () =>
     Effect.gen(function* () {
-      yield* Effect.acquireRelease(Effect.sync(freezeSystemTime), () => Effect.sync(thawSystemTime))
+      yield* Effect.acquireRelease(Effect.sync(CensusApp.freezeSystemTime), () => Effect.sync(CensusApp.thawSystemTime))
 
-      const now = yield* nowOn(emptyCensusApp)
+      const now = yield* nowOn(CensusApp.emptyCensusApp)
 
       expect(now).toBe(1_789_999_200_000)
     }),
@@ -104,7 +103,7 @@ describe("the census clock", () => {
 
   it.live("the census clock alone leaves an atom outside the app runtime on the live time", () =>
     Effect.gen(function* () {
-      const now = yield* nowOn(emptyCensusApp)
+      const now = yield* nowOn(CensusApp.emptyCensusApp)
 
       expect(now).toBeGreaterThan(1_789_999_200_000)
     }),

@@ -14,7 +14,7 @@ import { CommandMap } from "@efftui/keymap/keybind.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
 import * as Picker from "@efftui/theme/picker.ts"
 
-import { dialog, dialogInput, followText } from "./overlay.ts"
+import * as Overlay from "./overlay.ts"
 import * as Shared from "./shared.ts"
 import { safeText } from "./text.ts"
 
@@ -80,7 +80,11 @@ const themeRows = (
 const filterOf = (choice: Picker.ThemeChoice) =>
   Option.match(choice.picking, { onNone: () => "", onSome: (active) => active.query })
 
-const FollowFilter = followText({ name: "ThemePicker.FollowFilter", atom: Shared.ThemeChoice.atom, textOf: filterOf })
+const FollowFilter = Overlay.followText({
+  name: "ThemePicker.FollowFilter",
+  atom: Shared.ThemeChoice.atom,
+  textOf: filterOf,
+})
 
 /** Chooses the theme, painting the highlighted one while it is open. A choice is saved when it changes the theme. */
 export const ThemePicker = OpenTui.component({
@@ -132,9 +136,9 @@ export const ThemePicker = OpenTui.component({
 
       const rows = Number.clamp(terminal.rows - frameRows - rowsAroundFrame, { minimum: 1, maximum: entries.length })
 
-      return dialog(
+      return Overlay.dialog(
         { h, theme, title: "Themes", width: 48, height: rows + frameRows, gap: 1 },
-        dialogInput({ h, theme, placeholder: "Filter by name" })
+        Overlay.dialogInput({ h, theme, placeholder: "Filter by name" })
           .onMount(FollowFilter())
           .on("input", (event) => ThemePickerMessage.EditedFilter({ query: event.value })),
         h.box.style({ height: rows, flexDirection: "column", overflow: "hidden" }).children(

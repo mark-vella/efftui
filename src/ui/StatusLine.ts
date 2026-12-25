@@ -13,7 +13,7 @@ import type { Theme } from "@efftui/theme/palette.ts"
 
 import packageJson from "#package.json" with { type: "json" }
 
-import { cellWidth, endEllipsis, labelText } from "./display-text.ts"
+import * as DisplayText from "./display-text.ts"
 import * as Shared from "./shared.ts"
 import { safeText } from "./text.ts"
 
@@ -28,7 +28,7 @@ const summary = (color: string, text: string, compact: string = text): Summary =
   color,
   text,
   compact,
-  within: (cells) => (cells <= cellWidth(compact) ? compact : endEllipsis(text, cells)),
+  within: (cells) => (cells <= DisplayText.cellWidth(compact) ? compact : DisplayText.endEllipsis(text, cells)),
 })
 
 const debugSummary = (theme: Theme) =>
@@ -81,18 +81,22 @@ const LABEL_MINIMUM = 8
 const claimSummary =
   (theme: Theme) =>
   (claim: ForeignClaim): Summary => {
-    const label = labelText(consumerLabel(claim.claimant))
+    const label = DisplayText.labelText(consumerLabel(claim.claimant))
     const named = (shown: string) => `${claimed(claim)} by ${shown}${claim.ownLabel ? NOT_THIS_TUI : ""}`
-    const compact = claim.ownLabel ? `${claimed(claim)}${NOT_THIS_TUI}` : named(endEllipsis(label, LABEL_MINIMUM))
-    const labelCells = (cells: number) => cells - cellWidth(named(""))
+
+    const compact = claim.ownLabel
+      ? `${claimed(claim)}${NOT_THIS_TUI}`
+      : named(DisplayText.endEllipsis(label, LABEL_MINIMUM))
+
+    const labelCells = (cells: number) => cells - DisplayText.cellWidth(named(""))
 
     return {
       color: theme.warning,
       text: named(label),
       compact,
       within: (cells) =>
-        labelCells(cells) >= Number.min(cellWidth(label), LABEL_MINIMUM)
-          ? named(endEllipsis(label, labelCells(cells)))
+        labelCells(cells) >= Number.min(DisplayText.cellWidth(label), LABEL_MINIMUM)
+          ? named(DisplayText.endEllipsis(label, labelCells(cells)))
           : compact,
     }
   }
@@ -108,10 +112,11 @@ const HINT_GAP = 2
 const PENDING_SUFFIX = " …"
 
 const hintsWidth = (hints: ReadonlyArray<KeyHint>) =>
-  Number.sumAll(hints.map((hint) => cellWidth(hint.keys) + 1 + cellWidth(hint.label))) +
+  Number.sumAll(hints.map((hint) => DisplayText.cellWidth(hint.keys) + 1 + DisplayText.cellWidth(hint.label))) +
   HINT_GAP * Number.max(hints.length - 1, 0)
 
-const segmentWidth = (text: string) => cellWidth(BULLET) + cellWidth(text) + cellWidth(SEPARATOR)
+const segmentWidth = (text: string) =>
+  DisplayText.cellWidth(BULLET) + DisplayText.cellWidth(text) + DisplayText.cellWidth(SEPARATOR)
 
 const compactWidth = (summaries: ReadonlyArray<Summary>) =>
   Number.sumAll(summaries.map((entry) => segmentWidth(entry.compact)))
@@ -123,19 +128,19 @@ const grown = (summaries: ReadonlyArray<Summary>, room: number): ReadonlyArray<S
     Array.reverse(summaries),
     { kept: Array.empty<Shown>(), left: Number.max(0, room - compactWidth(summaries)) },
     (fitting, entry) => {
-      const growth = Number.min(fitting.left, cellWidth(entry.text) - cellWidth(entry.compact))
-      const text = entry.within(cellWidth(entry.compact) + growth)
+      const growth = Number.min(fitting.left, DisplayText.cellWidth(entry.text) - DisplayText.cellWidth(entry.compact))
+      const text = entry.within(DisplayText.cellWidth(entry.compact) + growth)
 
       return {
         kept: [{ color: entry.color, text }, ...fitting.kept],
-        left: fitting.left - cellWidth(text) + cellWidth(entry.compact),
+        left: fitting.left - DisplayText.cellWidth(text) + DisplayText.cellWidth(entry.compact),
       }
     },
   ).kept
 
 const cut = (summaries: ReadonlyArray<Summary>, room: number): ReadonlyArray<Shown> =>
   Array.reduce(summaries, { kept: Array.empty<Shown>(), left: room }, (fitting, entry) => {
-    const text = endEllipsis(entry.compact, fitting.left - segmentWidth(""))
+    const text = DisplayText.endEllipsis(entry.compact, fitting.left - segmentWidth(""))
 
     return text === ""
       ? { kept: fitting.kept, left: 0 }
@@ -232,7 +237,7 @@ export const StatusLine = OpenTui.component({
 
     const reserved = Option.match(keys.pending, {
       onNone: () => hintsWidth(pinned),
-      onSome: (pending) => cellWidth(pending) + cellWidth(PENDING_SUFFIX),
+      onSome: (pending) => DisplayText.cellWidth(pending) + DisplayText.cellWidth(PENDING_SUFFIX),
     })
 
     const summaries = fittedSummaries(others, Array.map(claims, claimSummary(theme)), {

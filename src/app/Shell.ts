@@ -12,7 +12,7 @@ import * as OpenTui from "@effect/ui-opentui/OpenTui"
 import { ServerView } from "@efftui/clients/server-view.ts"
 import { ClientsEvents, ClientsPane } from "@efftui/clients/views/list/ClientsPane.ts"
 import { NoticeLine } from "@efftui/commands/NoticeLine.ts"
-import { ForeignClaim, initialSession, sessionView, SessionView } from "@efftui/debug/session.ts"
+import * as Session from "@efftui/debug/session.ts"
 import { DebugSection, DebugSectionEvents } from "@efftui/debug/wiring.ts"
 import { ClientsView } from "@efftui/devtools/domain.ts"
 import { onCommands } from "@efftui/keymap/KeyCommands.ts"
@@ -95,8 +95,8 @@ const ShellModel = Schema.Struct({
   at: State.AppState,
   server: Schema.Option(ServerView),
   clients: ClientsView,
-  session: Schema.Option(SessionView),
-  claims: Schema.Array(ForeignClaim),
+  session: Schema.Option(Session.SessionView),
+  claims: Schema.Array(Session.ForeignClaim),
   treeSpan: Schema.Option(Schema.String),
   waterfallTrace: Schema.Option(Schema.String),
 })
@@ -156,7 +156,7 @@ export const Shell = OpenTui.component({
     at: State.initialState,
     server: Option.some(ServerView.cases.Initializing.make({})),
     clients: noClients,
-    session: Option.some(sessionView(initialSession)),
+    session: Option.some(Session.sessionView(Session.initialSession)),
     claims: [],
     treeSpan: Option.none(),
     waterfallTrace: Option.none(),

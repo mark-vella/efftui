@@ -1,15 +1,16 @@
 import * as Option from "effect/Option"
 
 import type * as OpenTui from "@effect/ui-opentui/OpenTui"
-import { describeDisconnect, Disconnect, RemoteConnection } from "@efftui/remote/RemoteSession.ts"
+import * as RemoteSession from "@efftui/remote/RemoteSession.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
 
 import { headerRows } from "./layout-budget.ts"
 import { textLine } from "./text.ts"
 
-const lostConnection = (link: Option.Option<RemoteConnection>) =>
+const lostConnection = (link: Option.Option<RemoteSession.RemoteConnection>) =>
   Option.flatMap(link, (connection) =>
-    RemoteConnection.$is("Reconnecting")(connection) && !Disconnect.$is("ResyncRequired")(connection.reason)
+    RemoteSession.RemoteConnection.$is("Reconnecting")(connection) &&
+    !RemoteSession.Disconnect.$is("ResyncRequired")(connection.reason)
       ? Option.some(connection)
       : Option.none(),
   )
@@ -18,7 +19,7 @@ const lostConnection = (link: Option.Option<RemoteConnection>) =>
 export const reconnectBanner = <Msg>(shown: {
   readonly h: OpenTui.H<Msg>
   readonly theme: Theme
-  readonly link: Option.Option<RemoteConnection>
+  readonly link: Option.Option<RemoteSession.RemoteConnection>
 }) => {
   const { h, theme, link } = shown
 
@@ -42,7 +43,7 @@ export const reconnectBanner = <Msg>(shown: {
             textLine(
               h,
               { fg: theme.background },
-              `session connection lost: ${describeDisconnect(lost.reason)} · reconnecting, attempt ${lost.attempt}`,
+              `session connection lost: ${RemoteSession.describeDisconnect(lost.reason)} · reconnecting, attempt ${lost.attempt}`,
             ),
           ),
     }),

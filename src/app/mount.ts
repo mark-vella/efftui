@@ -13,13 +13,12 @@ import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { KeyCommands, keyCommandsLayer } from "@efftui/keymap/KeyCommands.ts"
 import { SwitchKeyLayers, switchKeyLayersLayer } from "@efftui/keymap/KeyLayers.ts"
 import { commandKeys, commandKeysAtom } from "@efftui/keymap/command-keys.ts"
-import { CommandMap, resolveKeybinds } from "@efftui/keymap/keybind.ts"
-import type { CommandId } from "@efftui/keymap/keybind.ts"
-import { helpSections, helpSectionsAtom, syncWhichKey } from "@efftui/keymap/menus.ts"
+import * as Keybind from "@efftui/keymap/keybind.ts"
+import * as Menus from "@efftui/keymap/menus.ts"
 import { registerAppKeymap } from "@efftui/keymap/register.ts"
 import { syncStatusKeys } from "@efftui/keymap/status-keys.ts"
 import { ThemeState } from "@efftui/theme/ThemeState.ts"
-import { omarchyAtom, themeAtom, themeChoiceAtom } from "@efftui/theme/atoms.ts"
+import * as ThemeAtoms from "@efftui/theme/atoms.ts"
 import { choiceOf } from "@efftui/theme/picker.ts"
 import { crashedApp } from "@efftui/ui/crashed-pane.ts"
 import * as Shared from "@efftui/ui/shared.ts"
@@ -28,19 +27,18 @@ import type { CliRenderer } from "@opentui/core"
 import { createDefaultOpenTuiKeymap } from "@opentui/keymap/opentui"
 
 import { Shell } from "./Shell.ts"
-import { runAppOn } from "./runtime.ts"
-import type { AppLayer, AppServices } from "./runtime.ts"
+import * as AppRuntime from "./runtime.ts"
 import { initialState } from "./state.ts"
 
 /** The app on the screen. `quit` completes when the user asks to leave it. */
 export type MountedApp = { readonly quit: Deferred.Deferred<void> }
 
-const registryOn = (services: AppLayer) =>
+const registryOn = (services: AppRuntime.AppLayer) =>
   Effect.acquireRelease(
     Effect.sync(() =>
       AtomRegistry.make({
         defaultIdleTTL: 400,
-        initialValues: [runAppOn(services)],
+        initialValues: [AppRuntime.runAppOn(services)],
       }),
     ),
     (created) => Effect.sync(() => created.dispose()),
@@ -57,14 +55,14 @@ const syncTerminalSize = Effect.fnUntraced(function* (registry: AtomRegistry.Ato
 })
 
 const mountOn = Effect.fn("mountApp")(function* (renderer: CliRenderer) {
-  const services = yield* Effect.context<AppServices>()
+  const services = yield* Effect.context<AppRuntime.AppServices>()
   const registry = yield* services.pipe(Layer.succeedContext, registryOn)
   const { settings, problem } = yield* AppConfig
   const { initial: savedTheme } = yield* ThemeState
 
-  registry.set(themeChoiceAtom, choiceOf(savedTheme))
-  yield* AtomRegistry.mount(registry, omarchyAtom)
-  yield* AtomRegistry.getResult(registry, omarchyAtom).pipe(Effect.orDie)
+  registry.set(ThemeAtoms.themeChoiceAtom, choiceOf(savedTheme))
+  yield* AtomRegistry.mount(registry, ThemeAtoms.omarchyAtom)
+  yield* AtomRegistry.getResult(registry, ThemeAtoms.omarchyAtom).pipe(Effect.orDie)
   yield* syncTerminalSize(registry, renderer)
 
   const keymap = createDefaultOpenTuiKeymap(renderer)
@@ -82,8 +80,8 @@ const mountOn = Effect.fn("mountApp")(function* (renderer: CliRenderer) {
   const quit = yield* Deferred.make<void>()
 
   // Quitting does not go through the shell, so it works after the shell crashed.
-  const run = (command: CommandId) => {
-    if (command === CommandMap.app_quit || command === CommandMap.app_exit) {
+  const run = (command: Keybind.CommandId) => {
+    if (command === Keybind.CommandMap.app_quit || command === Keybind.CommandMap.app_exit) {
       Deferred.doneUnsafe(quit, Effect.void)
     } else {
       publish(command)
@@ -91,21 +89,23 @@ const mountOn = Effect.fn("mountApp")(function* (renderer: CliRenderer) {
   }
 
   yield* Effect.acquireRelease(
-    Effect.sync(() => registerAppKeymap({ keymap, keybinds: resolveKeybinds(settings.keybinds), publish: run })),
+    Effect.sync(() =>
+      registerAppKeymap({ keymap, keybinds: Keybind.resolveKeybinds(settings.keybinds), publish: run }),
+    ),
     (unregister) => Effect.sync(unregister),
   )
 
   registry.set(commandKeysAtom, commandKeys(keymap))
-  registry.set(helpSectionsAtom, helpSections(keymap))
+  registry.set(Menus.helpSectionsAtom, Menus.helpSections(keymap))
   yield* syncStatusKeys(registry, keymap)
-  yield* syncWhichKey(registry, keymap)
+  yield* Menus.syncWhichKey(registry, keymap)
 
   // Before the shell draws, so that the keys that quit work also when its first frame crashes.
   yield* Context.get(host, SwitchKeyLayers)({ at: initialState })
 
   yield* Renderer.mount(Shell, { problem: Option.map(problem, (error) => error.message) }, renderer.root, {
     head: false,
-    fallback: (crash, h) => crashedApp({ h, theme: registry.get(themeAtom), crash }),
+    fallback: (crash, h) => crashedApp({ h, theme: registry.get(ThemeAtoms.themeAtom), crash }),
   }).pipe(Effect.provideService(AtomRegistry.AtomRegistry, registry), Effect.provideContext(host))
 
   return { quit } satisfies MountedApp
@@ -114,9 +114,12 @@ const mountOn = Effect.fn("mountApp")(function* (renderer: CliRenderer) {
 /** Shows the app in `renderer`, on the services of `layer`, for as long as the current scope is open. */
 export const mountApp: {
   <E>(
-    layer: Layer.Layer<Layer.Success<AppLayer>, E>,
+    layer: Layer.Layer<Layer.Success<AppRuntime.AppLayer>, E>,
   ): (renderer: CliRenderer) => Effect.Effect<MountedApp, E, Scope.Scope>
-  <E>(renderer: CliRenderer, layer: Layer.Layer<Layer.Success<AppLayer>, E>): Effect.Effect<MountedApp, E, Scope.Scope>
-} = Function.dual(2, <E>(renderer: CliRenderer, layer: Layer.Layer<Layer.Success<AppLayer>, E>) =>
+  <E>(
+    renderer: CliRenderer,
+    layer: Layer.Layer<Layer.Success<AppRuntime.AppLayer>, E>,
+  ): Effect.Effect<MountedApp, E, Scope.Scope>
+} = Function.dual(2, <E>(renderer: CliRenderer, layer: Layer.Layer<Layer.Success<AppRuntime.AppLayer>, E>) =>
   Layer.build(layer).pipe(Effect.flatMap((services) => mountOn(renderer).pipe(Effect.provideContext(services)))),
 )

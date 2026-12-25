@@ -20,7 +20,7 @@ import { SessionExportFailed } from "@efftui/session/error.ts"
 import { SessionRevision } from "@efftui/session/writes.ts"
 import { Terminal, terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import { ClipboardUnavailable } from "@efftui/terminal/error.ts"
-import { componentHost, modelOf, press, reach } from "@efftui/testing/component.ts"
+import * as TestComponent from "@efftui/testing/component.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
 import { ThemeState } from "@efftui/theme/ThemeState.ts"
@@ -28,13 +28,13 @@ import type { ThemeId } from "@efftui/theme/catalog.ts"
 import { ThemeNotSaved } from "@efftui/theme/error.ts"
 import { displayText } from "@efftui/ui/display-text.ts"
 
-import { CommandRequest, CommandRequests, commandRequestsLayer } from "./CommandRequests.ts"
+import * as CommandRequests from "./CommandRequests.ts"
 import { NoticeLine } from "./NoticeLine.ts"
 import type { NoticeLineModel } from "./NoticeLine.ts"
 import type { Notice } from "./answer.ts"
 import type { Selected } from "./selection.ts"
 
-const mountLine = TestHost.mount(NoticeLine, {}).pipe(Effect.tap((line) => reach(line, () => true)))
+const mountLine = TestHost.mount(NoticeLine, {}).pipe(Effect.tap((line) => TestComponent.reach(line, () => true)))
 
 type MountedLine = Effect.Success<typeof mountLine>
 
@@ -75,7 +75,9 @@ type Services = {
   readonly theme?: Layer.Layer<ThemeState>
 }
 
-const it = testEffect(Layer.mergeAll(componentHost, commandRequestsLayer, Logger.layer([])))
+const it = testEffect(
+  Layer.mergeAll(TestComponent.componentHost, CommandRequests.commandRequestsLayer, Logger.layer([])),
+)
 
 const withServices = (services: Services = {}) => {
   const {
@@ -90,13 +92,13 @@ const withServices = (services: Services = {}) => {
 
 const noticeAfter = Effect.fnUntraced(function* (
   line: MountedLine,
-  command: Effect.Effect<void, never, CommandRequests | KeyCommands>,
+  command: Effect.Effect<void, never, CommandRequests.CommandRequests | KeyCommands>,
 ) {
-  const before = modelOf(line).notice
+  const before = TestComponent.modelOf(line).notice
 
   yield* command
 
-  const shown = yield* reach(line, (model) => model.notice !== before && Option.isSome(model.notice))
+  const shown = yield* TestComponent.reach(line, (model) => model.notice !== before && Option.isSome(model.notice))
 
   return Option.getOrUndefined(shown.notice)
 })
@@ -104,25 +106,29 @@ const noticeAfter = Effect.fnUntraced(function* (
 const selected = (copy: Selected["copy"], at: Selected["location"] = Result.fail("no location")) =>
   Option.some({ copy, location: at })
 
-const requested = (request: CommandRequest) => CommandRequests.use((requests) => requests.request(request))
+const requested = (request: CommandRequests.CommandRequest) =>
+  CommandRequests.CommandRequests.use((requests) => requests.request(request))
 
-const copying = (copy: Selected["copy"]) => requested(CommandRequest.cases.Copy.make({ selected: selected(copy) }))
+const copying = (copy: Selected["copy"]) =>
+  requested(CommandRequests.CommandRequest.cases.Copy.make({ selected: selected(copy) }))
 
 const revealing = (at: Selected["location"]) =>
-  requested(CommandRequest.cases.Reveal.make({ selected: selected(Option.none(), at) }))
+  requested(CommandRequests.CommandRequest.cases.Reveal.make({ selected: selected(Option.none(), at) }))
 
-const copyingNothingSelected = requested(CommandRequest.cases.Copy.make({ selected: Option.none() }))
+const copyingNothingSelected = requested(CommandRequests.CommandRequest.cases.Copy.make({ selected: Option.none() }))
 
-const revealingNothingSelected = requested(CommandRequest.cases.Reveal.make({ selected: Option.none() }))
+const revealingNothingSelected = requested(
+  CommandRequests.CommandRequest.cases.Reveal.make({ selected: Option.none() }),
+)
 
-const savingTheme = (theme: ThemeId) => requested(CommandRequest.cases.SaveTheme.make({ theme }))
+const savingTheme = (theme: ThemeId) => requested(CommandRequests.CommandRequest.cases.SaveTheme.make({ theme }))
 
 /** Completes `waiting` when the line asks for its next command, just before the wait for one starts. */
 const requestsSignalling = (waiting: Deferred.Deferred<void>) =>
   Layer.effect(
-    CommandRequests,
-    CommandRequests.useSync((requests) =>
-      CommandRequests.of({
+    CommandRequests.CommandRequests,
+    CommandRequests.CommandRequests.useSync((requests) =>
+      CommandRequests.CommandRequests.of({
         ...requests,
         next: Deferred.succeed(waiting, undefined).pipe(Effect.andThen(requests.next)),
       }),
@@ -254,7 +260,7 @@ for (const [reason, error, text] of [
 it.effect("export names the file it wrote and how many spans and metrics it holds", () =>
   Effect.gen(function* () {
     const line = yield* mountLine
-    const notice = yield* noticeAfter(line, press("session.export"))
+    const notice = yield* noticeAfter(line, TestComponent.press("session.export"))
 
     expect(notice).toEqual(done("Exported 6 spans and 2 metrics to /state/exports/now.json"))
   }).pipe(withServices()),
@@ -263,7 +269,7 @@ it.effect("export names the file it wrote and how many spans and metrics it hold
 it.effect("export of one span and one metric names each in the singular", () =>
   Effect.gen(function* () {
     const line = yield* mountLine
-    const notice = yield* noticeAfter(line, press("session.export"))
+    const notice = yield* noticeAfter(line, TestComponent.press("session.export"))
 
     expect(notice).toEqual(done("Exported 1 span and 1 metric to /state/exports/now.json"))
   }).pipe(withServices({ session: exportedTo("/state/exports/now.json", { spans: 1, metrics: 1 }) })),
@@ -280,9 +286,9 @@ it.live(
 
       yield* Deferred.await(waiting)
       yield* copying(Option.some({ name: "http.route", text: "/orders" }))
-      yield* press("session.export")
+      yield* TestComponent.press("session.export")
 
-      const exported = yield* reach(line, exportNoticeShown)
+      const exported = yield* TestComponent.reach(line, exportNoticeShown)
 
       expect({ copies: Ref.getUnsafe(copies), notice: Option.getOrUndefined(exported.notice) }).toEqual({
         copies: ["/orders"],
@@ -315,16 +321,16 @@ it.live("export sent while a copy runs waits for the copy, then runs", () => {
 
     yield* copying(Option.some({ name: "http.route", text: "/orders" }))
     yield* Deferred.await(copyStarted)
-    yield* reach(line, (model) => model.running === 1)
-    yield* press("session.export")
+    yield* TestComponent.reach(line, (model) => model.running === 1)
+    yield* TestComponent.press("session.export")
 
-    const whileCopying = yield* reach(line, (model) => model.running === 2 || Option.isSome(model.notice))
+    const whileCopying = yield* TestComponent.reach(line, (model) => model.running === 2 || Option.isSome(model.notice))
 
     expect(whileCopying.notice).toEqual(Option.none())
 
     yield* Deferred.succeed(copyMayFinish, undefined)
 
-    const exported = yield* reach(line, exportNoticeShown)
+    const exported = yield* TestComponent.reach(line, exportNoticeShown)
 
     expect({ copies: Ref.getUnsafe(copies), notice: Option.getOrUndefined(exported.notice) }).toEqual({
       copies: ["/orders"],
@@ -338,10 +344,10 @@ it.effect("a command that interrupts itself leaves the line working, and later n
     const line = yield* mountLine
 
     yield* copying(Option.some({ name: "http.route", text: "/orders" }))
-    yield* noticeAfter(line, press("session.export"))
+    yield* noticeAfter(line, TestComponent.press("session.export"))
     yield* TestClock.adjust("5 seconds")
 
-    const later = yield* reach(line, () => true)
+    const later = yield* TestComponent.reach(line, () => true)
 
     expect(later).toEqual({ notice: Option.none(), running: 0 })
   }).pipe(withServices({ terminal: Layer.mock(Terminal)({ copy: () => Effect.interrupt }) })),
@@ -350,7 +356,7 @@ it.effect("a command that interrupts itself leaves the line working, and later n
 it.effect("a failed export says why", () =>
   Effect.gen(function* () {
     const line = yield* mountLine
-    const notice = yield* noticeAfter(line, press("session.export"))
+    const notice = yield* noticeAfter(line, TestComponent.press("session.export"))
 
     expect(notice).toEqual(failed("Could not export the session: EACCES: permission denied"))
   }).pipe(
@@ -374,11 +380,11 @@ it.effect("saving a theme writes it and leaves the notice on show as it was, sti
     yield* noticeAfter(line, copyingNothingSelected)
     yield* savingTheme("nord")
 
-    const afterSaving = yield* reach(line, savedAndReady(saved))
+    const afterSaving = yield* TestComponent.reach(line, savedAndReady(saved))
 
     yield* TestClock.adjust("5 seconds")
 
-    const expired = yield* reach(line, (model) => Option.isNone(model.notice))
+    const expired = yield* TestComponent.reach(line, (model) => Option.isNone(model.notice))
 
     expect(Ref.getUnsafe(saved)).toEqual(["nord"])
     expect([afterSaving.notice, expired.notice]).toEqual([Option.some(failed("Nothing to copy here")), Option.none()])
@@ -393,7 +399,7 @@ it.effect("saving a theme with no notice on show writes it and shows no notice",
 
     yield* savingTheme("nord")
 
-    const afterSaving = yield* reach(line, savedAndReady(saved))
+    const afterSaving = yield* TestComponent.reach(line, savedAndReady(saved))
 
     expect(Ref.getUnsafe(saved)).toEqual(["nord"])
     expect(afterSaving.notice).toEqual(Option.none())
@@ -428,20 +434,20 @@ it.effect("a theme that cannot be saved gets a notice saying why, logged as a wa
 it.effect("a notice goes away five seconds after it appears, and a newer notice starts its own five seconds", () =>
   Effect.gen(function* () {
     const line = yield* mountLine
-    const notice = () => Option.map(modelOf(line).notice, (shown): string => shown.text)
+    const notice = () => Option.map(TestComponent.modelOf(line).notice, (shown): string => shown.text)
 
     yield* noticeAfter(line, copyingNothingSelected)
     yield* TestClock.adjust("4 seconds")
 
     const afterFour = notice()
 
-    yield* noticeAfter(line, press("session.export"))
+    yield* noticeAfter(line, TestComponent.press("session.export"))
     yield* TestClock.adjust("4 seconds")
 
     const fourIntoTheNewer = notice()
 
     yield* TestClock.adjust("1 second")
-    yield* reach(line, (model) => Option.isNone(model.notice))
+    yield* TestComponent.reach(line, (model) => Option.isNone(model.notice))
 
     expect([afterFour, fourIntoTheNewer, notice()]).toEqual([
       Option.some("Nothing to copy here"),
@@ -458,15 +464,15 @@ it.effect("a notice stays past its five seconds while a newer command runs", () 
     const line = yield* mountLine
 
     yield* noticeAfter(line, copyingNothingSelected)
-    yield* press("session.export")
-    yield* reach(line, (model) => model.running === 1)
+    yield* TestComponent.press("session.export")
+    yield* TestComponent.reach(line, (model) => model.running === 1)
     yield* TestClock.adjust("6 seconds")
 
-    const whileRunning = modelOf(line).notice
+    const whileRunning = TestComponent.modelOf(line).notice
 
     yield* Deferred.succeed(exportMayFinish, undefined)
 
-    const exported = yield* reach(line, exportNoticeShown)
+    const exported = yield* TestComponent.reach(line, exportNoticeShown)
 
     expect([whileRunning, exported.notice]).toEqual([
       Option.some(failed("Nothing to copy here")),
@@ -483,17 +489,17 @@ it.effect("a notice stays past its five seconds while a command that waited for 
     const line = yield* mountLine
 
     yield* copying(Option.some({ name: "http.route", text: "/orders" }))
-    yield* press("session.export")
-    yield* reach(line, (model) => model.running === 2)
+    yield* TestComponent.press("session.export")
+    yield* TestComponent.reach(line, (model) => model.running === 2)
     yield* Deferred.succeed(copyMayFinish, undefined)
-    yield* reach(line, (model) => model.running === 1)
+    yield* TestComponent.reach(line, (model) => model.running === 1)
     yield* TestClock.adjust("6 seconds")
 
-    const whileRunning = yield* reach(line, () => true)
+    const whileRunning = yield* TestComponent.reach(line, () => true)
 
     yield* Deferred.succeed(exportMayFinish, undefined)
 
-    const exported = yield* reach(line, exportNoticeShown)
+    const exported = yield* TestComponent.reach(line, exportNoticeShown)
 
     expect([whileRunning.notice, exported.notice]).toEqual([
       Option.some(done("Copied http.route: /orders")),

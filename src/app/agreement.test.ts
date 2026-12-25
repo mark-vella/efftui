@@ -21,7 +21,7 @@ import { ServerStatus } from "@efftui/devtools/domain.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { appConfigTestLayer, remoteAppLayerWith } from "@efftui/testing/app-layer.ts"
 import * as AppSession from "@efftui/testing/app-session.ts"
-import { attachableTo, checkoutSession, checkoutUrl } from "@efftui/testing/debug-session.ts"
+import * as DebugSessions from "@efftui/testing/debug-session.ts"
 import { showFocused } from "@efftui/testing/populated-app.ts"
 import { InSession, remoteOverSession } from "@efftui/testing/remote-session.ts"
 import type { TestRendererSetup } from "@opentui/core/testing"
@@ -54,7 +54,7 @@ const embedded = async () => {
 
   const context = await AppSession.inScope(
     scope,
-    Layer.build(attachableTo(checkoutSession).pipe(Layer.provideMerge(Logger.layer([])))),
+    Layer.build(DebugSessions.attachableTo(DebugSessions.checkoutSession).pipe(Layer.provideMerge(Logger.layer([])))),
   )
 
   const { setup } = await AppSession.mountSession(Layer.succeedContext(context), { ...size, scope })
@@ -183,7 +183,11 @@ for (const { where, start } of [
 
 const attachChurn = Effect.fnUntraced(
   function* (authority: DebugAuthority["Service"]) {
-    const { lease } = yield* authority.attach({ consumer: tuiConsumer, lease: Option.none(), url: checkoutUrl })
+    const { lease } = yield* authority.attach({
+      consumer: tuiConsumer,
+      lease: Option.none(),
+      url: DebugSessions.checkoutUrl,
+    })
 
     yield* someFrames
     yield* authority.detach(Option.some(lease))
