@@ -1,5 +1,6 @@
 import * as Array from "effect/Array"
 import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as MutableHashSet from "effect/MutableHashSet"
 import * as Predicate from "effect/Predicate"
@@ -35,6 +36,9 @@ export const keyCommandsLayer = Layer.sync(KeyCommands, () => {
     publish: (command) => Array.forEach(listeners, (listener) => listener(command)),
   })
 })
+
+/** Waits for the last key of the current terminal read: the keymap matches them all before any other fiber runs. */
+export const readEnd = Effect.yieldNow
 
 type CommandTable<Msg> = { readonly [Id in CommandId]?: Msg | undefined }
 

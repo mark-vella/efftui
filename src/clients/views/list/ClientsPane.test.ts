@@ -26,6 +26,7 @@ import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ClientName, ServerStatus } from "@efftui/devtools/domain.ts"
 import type { ClientInfo, ClientsView } from "@efftui/devtools/domain.ts"
+import type { CommandId } from "@efftui/keymap/keybind.ts"
 import { RemoteSession, serverStatusOf } from "@efftui/remote/RemoteSession.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { SessionRevision } from "@efftui/session/writes.ts"
@@ -71,6 +72,15 @@ const startServer = Effect.fnUntraced(function* (pane: MountedPane) {
   const listening = yield* reach(pane, (model) => isListening(model) && isIdle(model))
 
   return Option.getOrElse(listeningPort(listening), () => 0)
+})
+
+const writesMade = SessionWrites.use((writes) => writes.current).pipe(Effect.map((state): number => state.revision))
+
+const writesMadeAfter = Effect.fnUntraced(function* (pane: MountedPane, commands: ReadonlyArray<CommandId>) {
+  yield* press(...commands)
+  yield* reach(pane, isIdle)
+
+  return yield* writesMade
 })
 
 const connectDemo = (port: number, name: string) =>
@@ -155,6 +165,8 @@ const playBurst =
         (toggle) => press("server.toggle").pipe(Effect.andThen(pauseAfterToggle(round, toggle))),
         { concurrency: 1, discard: true },
       )
+
+      yield* reach(pane, isIdle)
 
       const changes = yield* statusChanges(expected.statusChanges.length).pipe(
         Effect.orElseSucceed((): ReadonlyArray<string> => []),
@@ -244,6 +256,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
         yield* press("server.toggle")
         yield* reach(pane, (model) => model.writes === 2)
         yield* Deferred.succeed(gate, undefined)
+        yield* reach(pane, isIdle)
 
         const changes = yield* statusChanges(statusChangeCount)
         const portBound = yield* portIsBound(port)
@@ -369,6 +382,38 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
             pastLast: 1,
             pastFirst: 0,
           })
+        }),
+      )
+
+      itWithApp.live("a client activated in the same read as another activation is ignored", () =>
+        Effect.gen(function* () {
+          const pane = yield* mountPane
+          const port = yield* startServer(pane)
+
+          yield* connectDemo(port, "first")
+          yield* reach(pane, withClients(1))
+          yield* connectDemo(port, "second")
+          yield* reach(pane, withClients(2))
+
+          const before = yield* writesMade
+          const after = yield* writesMadeAfter(pane, ["client.next", "client.select", "client.prev", "client.select"])
+
+          expect(after - before).toBe(1)
+
+          const settled = yield* reach(pane, (model) => Option.contains(model.active, ClientId.make(2)))
+
+          expect(settled.cursor).toBe(0)
+        }),
+      )
+
+      itWithApp.live("a stop in the same read as a start is ignored, and the server listens", () =>
+        Effect.gen(function* () {
+          const pane = yield* mountPane
+          const writes = yield* writesMadeAfter(pane, ["server.start", "server.stop"])
+
+          expect(writes).toBe(1)
+
+          yield* reach(pane, isListening)
         }),
       )
 

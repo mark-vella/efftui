@@ -21,7 +21,7 @@ import { RequestCommand, requestCommandLayer } from "@efftui/commands/RequestCom
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ClientsView } from "@efftui/devtools/domain.ts"
 import type { ClientInfo } from "@efftui/devtools/domain.ts"
-import { onCommands } from "@efftui/keymap/KeyCommands.ts"
+import { onCommands, readEnd } from "@efftui/keymap/KeyCommands.ts"
 import type { CommandKeys } from "@efftui/keymap/command-keys.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
@@ -74,7 +74,10 @@ const SessionWrite = Schema.TaggedUnion({
   SelectClient: { id: ClientId },
 })
 
-/** Changes the DevTools server or the active client, one write at a time in the order they were asked for. */
+/**
+ * Changes the DevTools server or the active client, one write at a time in the order they were asked for. A write ends
+ * after the read that asked for it, so the pane is busy for the rest of that read even when the write takes no time.
+ */
 class WriteSession extends Command.Service<WriteSession>()("clients/WriteSession", {
   args: { write: SessionWrite },
   success: ClientsMessage,
@@ -98,6 +101,7 @@ const writeSessionLayer = WriteSession.toLayer(
         CommandRequests.reportSessionFailure,
         Effect.provideService(CommandRequests.CommandRequests, requests),
         Effect.exit,
+        Effect.andThen(readEnd),
         Effect.as(ClientsMessage.CompletedWriteSession()),
       )
   }),
