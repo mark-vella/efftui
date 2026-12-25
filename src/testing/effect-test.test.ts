@@ -18,9 +18,11 @@ import { BunServices } from "@effect/platform-bun"
 
 import { it, testEffect } from "./effect-test.ts"
 
-class Counter extends Context.Service<Counter, Ref.Ref<number>>()("testing/Counter") {}
+class Counter extends Context.Service<Counter, Ref.Ref<number>>()(
+  "@markvella/efftui/testing/effect-test.test/Counter",
+) {}
 
-const counted = testEffect(Layer.effect(Counter, Ref.make(0)))
+const counted = Ref.make(0).pipe(Layer.effect(Counter), testEffect)
 
 const spawning = testEffect(BunServices.layer)
 
@@ -35,6 +37,7 @@ const runTimeoutFixture = Effect.gen(function* () {
       cwd: path.resolve(import.meta.dirname, "..", ".."),
       env: { FORCE_COLOR: "0" },
       extendEnv: true,
+      forceKillAfter: "5 seconds",
     }),
   )
 
@@ -47,11 +50,13 @@ const runTimeoutFixture = Effect.gen(function* () {
 describe("effect-test runner", () => {
   it.effect("it.effect runs on TestClock, so a forked hour-long sleep wakes once the clock is adjusted", () =>
     Effect.gen(function* () {
-      const sleeper = yield* Effect.sleep("1 hour").pipe(Effect.as("woke"), Effect.forkScoped)
+      const sleeper = yield* Effect.succeed("woke").pipe(Effect.delay("1 hour"), Effect.forkScoped)
 
       yield* TestClock.adjust("1 hour")
 
-      expect(yield* Fiber.join(sleeper)).toBe("woke")
+      const woken = yield* Fiber.join(sleeper)
+
+      expect(woken).toBe("woke")
     }),
   )
 
@@ -61,13 +66,17 @@ describe("effect-test runner", () => {
 
   it.effect("the next test sees the previous test's finalizer has run", () =>
     Effect.gen(function* () {
-      expect(yield* Ref.get(closed)).toEqual(["closed"])
+      const ran = yield* Ref.get(closed)
+
+      expect(ran).toEqual(["closed"])
     }),
   )
 
   it.live("it.live reads the real clock", () =>
     Effect.gen(function* () {
-      expect(yield* Clock.currentTimeMillis).toBeGreaterThan(1_000_000)
+      const now = yield* Clock.currentTimeMillis
+
+      expect(now).toBeGreaterThan(1_000_000)
     }),
   )
 
@@ -75,7 +84,9 @@ describe("effect-test runner", () => {
     Effect.gen(function* () {
       yield* Console.log("hello")
 
-      expect(yield* TestConsole.logLines).toEqual(["hello"])
+      const printed = yield* TestConsole.logLines
+
+      expect(printed).toEqual(["hello"])
     }),
   )
 
@@ -84,7 +95,9 @@ describe("effect-test runner", () => {
       Effect.gen(function* () {
         const counter = yield* Counter
 
-        expect(yield* Ref.updateAndGet(counter, (count) => count + 1)).toBe(1)
+        const count = yield* Ref.updateAndGet(counter, (built) => built + 1)
+
+        expect(count).toBe(1)
       }),
     )
   }

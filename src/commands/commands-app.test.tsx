@@ -9,6 +9,8 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Ref from "effect/Ref"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 
 import type { AppLayer } from "@efftui/app/runtime.ts"
@@ -34,9 +36,13 @@ import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import type { Telemetry } from "@efftui/tracer/SpanTree.ts"
 import { reported, someParent, span, spanJson, succeededBetween } from "@efftui/tracer/fixtures.ts"
 
-setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
+Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
 
 const roomForAnyPath = 400
+
+const decodeExportedSpans = Schema.decodeResult(
+  Schema.fromJsonString(Schema.Struct({ spans: Schema.Array(Schema.Json) })),
+)
 
 const requestJson = spanJson({ spanId: "request", name: "request" })
 
@@ -52,7 +58,9 @@ const traces = [
 
 const withSpans = (messages: ReadonlyArray<Telemetry>, layer: AppLayer = appLayerOn(0)): AppLayer =>
   Layer.effectDiscard(
-    SpanStore.use((store) => Effect.forEach(messages, (message) => store.ingest(reported(message)), { discard: true })),
+    SpanStore.use((store) =>
+      Effect.forEach(messages, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
+    ),
   ).pipe(Layer.provideMerge(layer))
 
 const copyingInto = (copies: Ref.Ref<ReadonlyArray<string>>): AppLayer => appLayerOn(0, terminalRecordingLayer(copies))
@@ -162,7 +170,7 @@ describe("copy, reveal and export from the app", () => {
 
   test("y with the Clients details focused copies the selected client's name", async () => {
     const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
-    const setup = await startSession(withOneClient(copyingInto(copies)))
+    const setup = await copies.pipe(copyingInto, withOneClient, startSession())
 
     await press(setup, "TAB")
     await frameShowing(setup, "orders-api · #1 · active")
@@ -174,7 +182,7 @@ describe("copy, reveal and export from the app", () => {
 
   test("y on the Metrics pane copies the selected metric's value", async () => {
     const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
-    const setup = await startSession(withRequestCount(copyingInto(copies)))
+    const setup = await copies.pipe(copyingInto, withRequestCount, startSession())
 
     await press(setup, "]")
     await press(setup, "]")
@@ -187,7 +195,7 @@ describe("copy, reveal and export from the app", () => {
 
   test("y in the Metrics' Charts view copies the charted metric's value", async () => {
     const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
-    const setup = await startSession(withRequestCount(copyingInto(copies)))
+    const setup = await copies.pipe(copyingInto, withRequestCount, startSession())
 
     await press(setup, "]")
     await press(setup, "]")
@@ -247,7 +255,7 @@ describe("copy, reveal and export from the app", () => {
 
     test(`y with a clipboard send failure gives recovery at ${width} columns`, async () => {
       const terminal = Layer.mock(Terminal)({ copy: () => Effect.fail(ClipboardUnavailable.make({})) })
-      const setup = await startSession(withOneClient(appLayerOn(0, terminal)), { width })
+      const setup = await appLayerOn(0, terminal).pipe(withOneClient, startSession({ width }))
 
       await press(setup, "TAB")
       await frameShowing(setup, "orders-api · #1 · active")
@@ -284,7 +292,7 @@ describe("copy, reveal and export from the app", () => {
     const [, file = ""] = /^ Exported 2 spans and 0 metrics to (\S+)$/.exec(noticeRow(setup) ?? "") ?? []
 
     expect(file).toStartWith(`${stateHome}/efftui/exports/`)
-    expect(JSON.parse(await readOnceWritten(file)).spans.length).toBe(2)
+    expect(Result.getOrThrow(decodeExportedSpans(await readOnceWritten(file))).spans).toHaveLength(2)
   })
 
   test("at 80x24 a notice longer than the line is cut short, and the status line keeps quit, help and the leader", async () => {

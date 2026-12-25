@@ -195,7 +195,7 @@ const tui = Effect.fnUntraced(function* (target: SessionTarget & { readonly embe
     Effect.provideContext(services),
   )
 
-  yield* tuiProgram((terminal) => remoteAppLayer(endpointOf(record), relocate, terminal, access)).pipe(
+  yield* tuiProgram((terminal) => remoteAppLayer({ endpoint: endpointOf(record), relocate, access, terminal })).pipe(
     Effect.ensuring(stillCollecting(port).pipe(Effect.provideContext(services))),
   )
 })
@@ -218,6 +218,9 @@ const efftui = Command.make(
   Command.withDescription(packageJson.description),
   Command.withSubcommands([doctor, serve, eventsCommand, ...agentCommands]),
 )
+
+const isUnreportedFailure = (cause: Cause.Cause<unknown>) =>
+  !Cause.hasInterruptsOnly(cause) && cause.pipe(Cause.squash, Runtime.getErrorReported)
 
 const stopSignalIsClean: Runtime.Teardown = (exit, onExit) =>
   Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause) ? onExit(0) : Runtime.defaultTeardown(exit, onExit)
@@ -248,11 +251,7 @@ export const runCli = () => {
     Command.run(config),
     Effect.provideService(signalTeardown, teardown),
     Effect.provide([BunServices.layer, BunCrypto.layer]),
-    Effect.tapCause((cause) =>
-      Cause.hasInterruptsOnly(cause) || !Runtime.getErrorReported(Cause.squash(cause))
-        ? Effect.void
-        : Effect.logError(cause),
-    ),
+    Effect.tapCauseIf(isUnreportedFailure, Effect.logError),
     Effect.provideService(Logger.LogToStderr, true),
     BunRuntime.runMain({
       disableErrorReporting: true,

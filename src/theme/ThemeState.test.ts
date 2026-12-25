@@ -74,7 +74,7 @@ describe("ThemeState", () => {
       expect(lines).toEqual([
         expect.stringMatching(
           new RegExp(
-            `^level=WARN message="Could not load the saved theme from ${stateFile}; using the configured theme. Check that the file is readable and contains a supported theme ID." cause=`,
+            `^level=WARN message="Could not load the saved theme; using the configured theme. Check that the file is readable and contains a supported theme ID." cause=.* theme.file=${stateFile}$`,
           ),
         ),
       ])

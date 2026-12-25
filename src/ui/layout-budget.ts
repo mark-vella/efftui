@@ -1,4 +1,5 @@
 import * as Data from "effect/Data"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 
 import type { Viewport } from "@efftui/app/scroll.ts"
@@ -71,7 +72,10 @@ const flameSplit = (body: Viewport): Split => {
   }
 }
 
-export const split = (body: Viewport, kind: DetailsKind): Split => {
+export const split: {
+  (kind: DetailsKind): (body: Viewport) => Split
+  (body: Viewport, kind: DetailsKind): Split
+} = Function.dual(2, (body: Viewport, kind: DetailsKind): Split => {
   if (kind === "flame") {
     return flameSplit(body)
   }
@@ -101,12 +105,15 @@ export const split = (body: Viewport, kind: DetailsKind): Split => {
     main: { columns: body.columns, rows: Number.max(body.rows - detailsRows, 0) },
     details: { columns: body.columns, rows: detailsRows },
   }
-}
+})
 
-export const inside = (outer: Viewport, roomy: boolean): Viewport => ({
+export const inside: {
+  (roomy: boolean): (outer: Viewport) => Viewport
+  (outer: Viewport, roomy: boolean): Viewport
+} = Function.dual(2, (outer: Viewport, roomy: boolean): Viewport => ({
   columns: Number.max(outer.columns - frameCells - (roomy ? paddingCells : 0), 0),
   rows: Number.max(outer.rows - frameCells, 0),
-})
+}))
 
 export const tableRows = (layout: Split) =>
   Number.max(inside(layout.main, layout.roomy).rows - (layout.roomy ? 4 : 3), 0)
@@ -130,7 +137,10 @@ const roomyGraphChrome = 4
 
 const tallBlocksFromDepths = 6
 
-export const flameRows = (layout: Split, totalDepth: number): FlameRows => {
+export const flameRows: {
+  (totalDepth: number): (layout: Split) => FlameRows
+  (layout: Split, totalDepth: number): FlameRows
+} = Function.dual(2, (layout: Split, totalDepth: number): FlameRows => {
   const rows = inside(layout.main, layout.roomy).rows
   const tall = layout.roomy && Math.floor((layout.main.rows - 6) / 2) >= Number.min(totalDepth, tallBlocksFromDepths)
 
@@ -141,7 +151,7 @@ export const flameRows = (layout: Split, totalDepth: number): FlameRows => {
   const chrome = Number.min(2, Number.max(rows - 1, 0))
 
   return { blockRows: 1, depths: Number.max(rows - chrome, 0), summary: chrome === 2, blanks: false }
-}
+})
 
 export type ChartsSplit = Data.TaggedEnum<{
   Beside: { readonly roomy: boolean; readonly list: Viewport; readonly details: Viewport }

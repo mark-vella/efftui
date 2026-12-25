@@ -15,6 +15,7 @@ import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 
 import { BunHttpServer, BunServices } from "@effect/platform-bun"
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { ApiListenPort } from "@efftui/server/SessionServer.ts"
 import { Username } from "@efftui/server/auth.ts"
 import { SessionRecord } from "@efftui/server/record.ts"
@@ -32,6 +33,8 @@ const it = testEffect(BunServices.layer)
 const recordingTerminal = terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([]))
 
 const decodeRecord = Schema.decodeUnknownEffect(Schema.fromJsonString(SessionRecord))
+
+const decodeWritten = Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({ password: Schema.String })))
 
 const stateHomeWithApp = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -81,6 +84,10 @@ describe("the session record of the running app", () => {
         return { mode: info.mode & 0o777, contents, record, status }
       }).pipe(Effect.provide(app))
 
+      const recorded = yield* fs.exists(recordFile)
+      const sessionFiles = yield* fs.readDirectory(`${stateHome}/efftui/sessions`)
+      const written = yield* decodeWritten(running.contents)
+
       expect(running.mode).toBe(0o600)
       expect(running.record).toMatchObject({
         version: packageJson.version,
@@ -90,14 +97,12 @@ describe("the session record of the running app", () => {
         log: logFile,
       })
       expect(running.record.apiUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
-      expect(JSON.parse(running.contents).password).toMatch(/^[A-Za-z0-9_-]{43}$/)
+      expect(written.password).toMatch(/^[A-Za-z0-9_-]{43}$/)
       expect(Redacted.isRedacted(running.record.password)).toBe(true)
-      expect(Redacted.value(running.record.password)).toBe(JSON.parse(running.contents).password)
+      expect(Redacted.value(running.record.password)).toBe(written.password)
       expect(running.status).toBe(503)
-      expect(yield* fs.exists(recordFile)).toBe(false)
-      expect(EffectArray.sort(yield* fs.readDirectory(`${stateHome}/efftui/sessions`), Order.String)).toEqual([
-        "34437.lock",
-      ])
+      expect(recorded).toBe(false)
+      expect(EffectArray.sort(sessionFiles, Order.String)).toEqual(["34437.lock"])
 
       const log = yield* logOnceItHas(logFile, "Session record removed")
 
@@ -123,8 +128,10 @@ describe("the session record of the running app", () => {
 
       const log = yield* logOnceItHas(logFile, "The session API did not start")
 
+      const recorded = yield* fs.exists(recordFile)
+
       expect(roots).toEqual([])
-      expect(yield* fs.exists(recordFile)).toBe(false)
+      expect(recorded).toBe(false)
       expect(log).toMatch(
         /level=ERROR .*message="The session API did not start; API access is unavailable" message="ServeError \(cause: Error: Failed to start server/,
       )
@@ -137,7 +144,7 @@ describe("the session record of the running app", () => {
       const path = yield* Path.Path
       const { recordFile, logFile, app } = yield* stateHomeWithApp
 
-      const holder = JSON.stringify({
+      const holder = jsonLiteral({
         id: "holder",
         version: "0.0.0",
         pid: 1,
@@ -155,9 +162,11 @@ describe("the session record of the running app", () => {
       const whileRunning = yield* fs.readFileString(recordFile).pipe(Effect.flatMap(decodeRecord), Effect.provide(app))
       const log = yield* logOnceItHas(logFile, "Session record written")
 
+      const recorded = yield* fs.exists(recordFile)
+
       expect(whileRunning.id).not.toBe("holder")
       expect(whileRunning).toMatchObject({ pid: process.pid, port: 34_437, log: logFile })
-      expect(yield* fs.exists(recordFile)).toBe(false)
+      expect(recorded).toBe(false)
       expect(log).toContain('message="Session record written"')
     }),
   )

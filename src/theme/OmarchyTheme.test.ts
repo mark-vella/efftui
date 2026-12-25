@@ -57,18 +57,13 @@ const currentIn = (home: string) =>
 
 const titleOf = Option.match({ onNone: () => "none", onSome: ({ title }: OmarchyCurrent) => title })
 
-const titles = OmarchyTheme.use(({ current }) => Stream.runCollect(Stream.map(current, titleOf)))
+const titles = OmarchyTheme.use(({ current }) => current.pipe(Stream.map(titleOf), Stream.runCollect))
 
 const watcherFailed = (path: string) =>
-  PlatformError.systemError({
-    _tag: "Unknown",
-    module: "FileSystem",
-    method: "watch",
-    pathOrDescriptor: path,
-  })
+  PlatformError.badArgument({ module: "FileSystem", method: "watch", description: `Cannot watch ${path}` })
 
 const watchFailing = Layer.succeed(FileSystem.WatchBackend, {
-  register: (path) => Option.some(Stream.fail(watcherFailed(path))),
+  register: (path) => watcherFailed(path).pipe(Stream.fail, Option.some),
 })
 
 describe("OmarchyTheme", () => {
@@ -140,7 +135,7 @@ describe("OmarchyTheme", () => {
       expect(result).toEqual(["Kanagawa"])
       expect(lines).toEqual([
         expect.stringMatching(
-          /^level=WARN message="Could not watch Omarchy theme changes in \/.+\/current; automatic theme updates have stopped\. Check access to the directory and restart efftui\." cause=/,
+          /^level=WARN message="Could not watch Omarchy theme changes; automatic theme updates have stopped\. Check access to the directory and restart efftui\." cause=.* theme\.directory=\/.+\/current$/,
         ),
       ])
     }),
@@ -157,7 +152,7 @@ describe("OmarchyTheme", () => {
       expect(result).toEqual(Option.none())
       expect(lines).toEqual([
         expect.stringMatching(
-          /^level=WARN message="Could not load the Omarchy theme from \/.+\/current\/theme\/colors\.toml\. Check that the file is readable and valid\." cause=/,
+          /^level=WARN message="Could not load the Omarchy theme\. Check that the file is readable and valid\." cause=.* theme\.file=\/.+\/current\/theme\/colors\.toml$/,
         ),
       ])
     }),
@@ -174,7 +169,7 @@ describe("OmarchyTheme", () => {
       expect(result).toEqual(Option.none())
       expect(lines).toEqual([
         expect.stringMatching(
-          /^level=WARN message="Could not load the Omarchy theme from \/.+\/current\/theme\/colors\.toml\. Check that the file is readable and valid\." cause=/,
+          /^level=WARN message="Could not load the Omarchy theme\. Check that the file is readable and valid\." cause=.* theme\.file=\/.+\/current\/theme\/colors\.toml$/,
         ),
       ])
     }),

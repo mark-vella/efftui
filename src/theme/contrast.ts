@@ -1,3 +1,4 @@
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Predicate from "effect/Predicate"
 
@@ -17,9 +18,18 @@ export const luminance = (color: RGBA | string) => {
 }
 
 /** The WCAG contrast ratio between two relative luminances. */
-export const luminanceContrast = (first: number, second: number) =>
-  (Number.max(first, second) + 0.05) / (Number.min(first, second) + 0.05)
+export const luminanceContrast: {
+  (second: number): (first: number) => number
+  (first: number, second: number): number
+} = Function.dual(
+  2,
+  (first: number, second: number) => (Number.max(first, second) + 0.05) / (Number.min(first, second) + 0.05),
+)
 
 /** The WCAG contrast ratio between two colours, from 1 (the same) to 21 (black on white). */
-export const contrast = (foreground: RGBA | string, background: RGBA | string) =>
-  luminanceContrast(luminance(foreground), luminance(background))
+export const contrast: {
+  (background: RGBA | string): (foreground: RGBA | string) => number
+  (foreground: RGBA | string, background: RGBA | string): number
+} = Function.dual(2, (foreground: RGBA | string, background: RGBA | string) =>
+  luminanceContrast(luminance(foreground), luminance(background)),
+)

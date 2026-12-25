@@ -8,6 +8,7 @@ import * as Path from "effect/Path"
 import type * as PlatformError from "effect/PlatformError"
 
 import { BunServices } from "@effect/platform-bun"
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
 
@@ -55,7 +56,7 @@ const loadConfig = Effect.fnUntraced(function* (setUpConfigFile: ConfigFileSetup
   const environment = ConfigProvider.layer(ConfigProvider.fromUnknown(home.environment(directory)))
 
   const { result: config, lines } = yield* withLogLines(
-    Effect.service(AppConfig).pipe(Effect.provide(appConfigLayer.pipe(Layer.provideMerge(environment)))),
+    AppConfig.pipe(Effect.service, Effect.provide(appConfigLayer.pipe(Layer.provideMerge(environment)))),
   )
 
   return { config, lines, file }
@@ -87,7 +88,7 @@ describe("AppConfig", () => {
     Effect.gen(function* () {
       const { config } = yield* loadConfig(
         configFile(
-          JSON.stringify({
+          jsonLiteral({
             keybinds: { leader: "ctrl+a", pane_next: ["n", "tab"] },
             server: { host: "0.0.0.0", port: 4000, apiIdleTimeout: 30, cors: ["http://192.168.1.10:3001"] },
             metrics: { pollInterval: 2000 },

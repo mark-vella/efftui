@@ -71,16 +71,16 @@ const withSessionApi = (services: typeof appServices) =>
     Layer.provideMerge(services),
   )
 
-export const servicesConfiguredBy = <A, E>(
-  services: Layer.Layer<A, E, Layer.Services<typeof appServices> | SessionConfig>,
-  config: Layer.Layer<AppConfig>,
-  terminal: Layer.Layer<Terminal>,
-) =>
-  services.pipe(
-    Layer.provideMerge(terminal),
+export const servicesConfiguredBy = <A, E>(options: {
+  readonly services: Layer.Layer<A, E, Layer.Services<typeof appServices> | SessionConfig>
+  readonly config: Layer.Layer<AppConfig>
+  readonly terminal: Layer.Layer<Terminal>
+}) =>
+  options.services.pipe(
+    Layer.provideMerge(options.terminal),
     Layer.provideMerge(configuredReferences),
     Layer.provideMerge(sessionConfigFromAppConfigLayer),
-    Layer.provideMerge(config),
+    Layer.provideMerge(options.config),
   )
 
 /**
@@ -89,14 +89,18 @@ export const servicesConfiguredBy = <A, E>(
  * why.
  */
 export const appLayer = (terminal: Layer.Layer<Terminal>): Layer.Layer<AppServices> =>
-  withStateFileLogs(servicesConfiguredBy(withSessionApi(appServices), appConfigLayer, terminal))
+  servicesConfiguredBy({ services: withSessionApi(appServices), config: appConfigLayer, terminal }).pipe(
+    withStateFileLogs,
+  )
 
 /**
  * `appLayer`, with the app traced by a DevTools client of its own server, as `watchedBySelf` describes, and that server
  * started at launch.
  */
 export const selfWatchedAppLayer = (terminal: Layer.Layer<Terminal>): Layer.Layer<AppServices> =>
-  withStateFileLogs(servicesConfiguredBy(withSessionApi(selfWatchedServices), appConfigLayer, terminal))
+  servicesConfiguredBy({ services: withSessionApi(selfWatchedServices), config: appConfigLayer, terminal }).pipe(
+    withStateFileLogs,
+  )
 
 export type RemoteServices = Layer.Success<ReturnType<typeof remoteServices>>
 
@@ -108,19 +112,19 @@ export const remoteAppServices = <A extends RemoteServices, E>(remote: Layer.Lay
  * writing the session at `endpoint` in another process through its API, and following it to where `relocate` finds it
  * after a lost connection. Fails with `RemoteSessionUnavailable` when the session sends no snapshot in time.
  */
-export const remoteAppLayer = (
-  endpoint: RemoteEndpoint,
-  relocate: Relocate,
-  terminal: Layer.Layer<Terminal>,
-  access?: RemoteAccess,
-): Layer.Layer<AppServices, RemoteSessionUnavailable | RemoteSessionIncompatible> =>
-  withStateFileLogs(
-    servicesConfiguredBy(
-      remoteAppServices(remoteServices(endpoint, relocate, access).pipe(Layer.provide(FetchHttpClient.layer))),
-      appConfigLayer,
-      terminal,
-    ),
+export const remoteAppLayer = (options: {
+  readonly endpoint: RemoteEndpoint
+  readonly relocate: Relocate
+  readonly access: RemoteAccess
+  readonly terminal: Layer.Layer<Terminal>
+}): Layer.Layer<AppServices, RemoteSessionUnavailable | RemoteSessionIncompatible> => {
+  const services = remoteServices(options.endpoint, options.relocate, options.access).pipe(
+    Layer.provide(FetchHttpClient.layer),
+    remoteAppServices,
   )
+
+  return servicesConfiguredBy({ services, config: appConfigLayer, terminal: options.terminal }).pipe(withStateFileLogs)
+}
 
 const unsetAppLayer: AppLayer = Layer.effectContext<AppServices, never, never>(
   Effect.die("the app layer is unset: mount the app with runAppOn"),

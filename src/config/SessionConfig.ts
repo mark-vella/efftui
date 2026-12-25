@@ -1,6 +1,8 @@
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
 
@@ -58,14 +60,14 @@ export const SessionConfigFile = Schema.Struct({
 
 export type TuiKey = Exclude<keyof typeof SessionConfigFile.fields, keyof typeof SessionSettings.fields>
 
-const DefaultSessionSettings = Schema.decodeSync(SessionSettings)({})
+const DefaultSessionSettings = Function.pipe({}, Schema.decodeResult(SessionSettings), Result.getOrThrow)
 
 /**
  * The session's settings from `$XDG_CONFIG_HOME/efftui/config.json` (`~/.config` when unset), decoded once when the
  * layer is built, as `readConfigFile` describes. The TUI's own keys are not decoded here.
  */
 export class SessionConfig extends Context.Service<SessionConfig, Configured<SessionSettings>>()(
-  "efftui/config/SessionConfig",
+  "@markvella/efftui/config/SessionConfig",
 ) {
   /** The session's part of settings read with the rest of the config file, and the file's problem. */
   static readonly from = <S extends SessionSettings>({ settings, problem }: Configured<S>) =>

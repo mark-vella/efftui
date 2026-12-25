@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
@@ -29,7 +30,10 @@ const printable = String.replaceAll(unprintable, " ")
 export const displayText = (text: string): DisplayText => DisplayText.make(printable(String.takeLeft(text, maxLength)))
 
 /** `count` and `noun`, with an `s` on the noun unless `count` is 1. */
-export const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`
+export const plural: {
+  (noun: string): (count: number) => string
+  (count: number, noun: string): string
+} = Function.dual(2, (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`)
 
 const ellipsis = "…"
 
@@ -56,7 +60,10 @@ const fittingStart = (characters: ReadonlyArray<string>, cells: number) =>
 const fittingEnd = (characters: ReadonlyArray<string>, cells: number) =>
   joined(Array.takeRight(characters, fittingCount(Array.reverse(characters), cells)))
 
-export const takeCells = (text: string, cells: number) => fittingStart(charactersOf(text), cells)
+export const takeCells: {
+  (cells: number): (text: string) => string
+  (text: string, cells: number): string
+} = Function.dual(2, (text: string, cells: number): string => fittingStart(charactersOf(text), cells))
 
 const labelLength = 128
 
@@ -93,18 +100,30 @@ const cut = (text: string, cells: number, kept: (characters: ReadonlyArray<strin
   return cells < 1 ? "" : kept(charactersOf(text), cells - 1)
 }
 
-export const endEllipsis = (text: string, cells: number) =>
-  cut(text, cells, (characters, room) => `${fittingStart(characters, room)}${ellipsis}`)
+export const endEllipsis: {
+  (cells: number): (text: string) => string
+  (text: string, cells: number): string
+} = Function.dual(2, (text: string, cells: number): string =>
+  cut(text, cells, (characters, room) => `${fittingStart(characters, room)}${ellipsis}`),
+)
 
-export const startEllipsis = (text: string, cells: number) =>
-  cut(text, cells, (characters, room) => `${ellipsis}${fittingEnd(characters, room)}`)
+export const startEllipsis: {
+  (cells: number): (text: string) => string
+  (text: string, cells: number): string
+} = Function.dual(2, (text: string, cells: number): string =>
+  cut(text, cells, (characters, room) => `${ellipsis}${fittingEnd(characters, room)}`),
+)
 
-export const midEllipsis = (text: string, cells: number) =>
+export const midEllipsis: {
+  (cells: number): (text: string) => string
+  (text: string, cells: number): string
+} = Function.dual(2, (text: string, cells: number): string =>
   cut(text, cells, (characters, room) => {
     const front = fittingStart(characters, Number.round(room / 2, 0))
 
     return `${front}${ellipsis}${fittingEnd(characters, room - cellWidth(front))}`
-  })
+  }),
+)
 
 const blank = /^\s+$/u
 
@@ -158,7 +177,10 @@ const cutsOf = (text: string): ReadonlyArray<Cut> => {
 const longestFitting = (cuts: ReadonlyArray<Cut>, cells: number) =>
   Array.findLast(cuts, ({ kept }) => fits(`${kept} ${ellipsis}`, cells))
 
-export const tokenEllipsis = (text: string, cells: number): DisplayText => {
+export const tokenEllipsis: {
+  (cells: number): (text: string) => DisplayText
+  (text: string, cells: number): DisplayText
+} = Function.dual(2, (text: string, cells: number): DisplayText => {
   const shown = printable(text)
 
   if (fits(shown, cells)) {
@@ -179,14 +201,27 @@ export const tokenEllipsis = (text: string, cells: number): DisplayText => {
     () => longestFitting(cuts, cells),
   )
 
-  return displayText(Option.match(kept, { onNone: () => ellipsis, onSome: (fitted) => `${fitted.kept} ${ellipsis}` }))
-}
+  return kept.pipe(
+    Option.match({ onNone: () => ellipsis, onSome: (fitted) => `${fitted.kept} ${ellipsis}` }),
+    displayText,
+  )
+})
 
-export const padEndToCells = (text: string, cells: number) =>
-  `${text}${" ".repeat(Number.max(cells - cellWidth(text), 0))}`
+export const padEndToCells: {
+  (cells: number): (text: string) => string
+  (text: string, cells: number): string
+} = Function.dual(
+  2,
+  (text: string, cells: number): string => `${text}${" ".repeat(Number.max(cells - cellWidth(text), 0))}`,
+)
 
-export const padStartToCells = (text: string, cells: number) =>
-  `${" ".repeat(Number.max(cells - cellWidth(text), 0))}${text}`
+export const padStartToCells: {
+  (cells: number): (text: string) => string
+  (text: string, cells: number): string
+} = Function.dual(
+  2,
+  (text: string, cells: number): string => `${" ".repeat(Number.max(cells - cellWidth(text), 0))}${text}`,
+)
 
 const lineBreak = /\r\n|[\n\r\u2028\u2029]/
 
@@ -222,13 +257,20 @@ const cellRows = (line: string, cells: number): ReadonlyArray<string> =>
     (row) => joined(row.characters),
   )
 
-export const wrapCells = (text: string, cells: number): ReadonlyArray<DisplayText> =>
+export const wrapCells: {
+  (cells: number): (text: string) => ReadonlyArray<DisplayText>
+  (text: string, cells: number): ReadonlyArray<DisplayText>
+} = Function.dual(2, (text: string, cells: number): ReadonlyArray<DisplayText> =>
   Array.map(
     Array.flatMap(text.split(lineBreak), (line) => cellRows(line, Number.max(cells, 1))),
     displayText,
-  )
+  ),
+)
 
-export const wrapPhrases = (phrases: ReadonlyArray<string>, cells: number): ReadonlyArray<DisplayText> => {
+export const wrapPhrases: {
+  (cells: number): (phrases: ReadonlyArray<string>) => ReadonlyArray<DisplayText>
+  (phrases: ReadonlyArray<string>, cells: number): ReadonlyArray<DisplayText>
+} = Function.dual(2, (phrases: ReadonlyArray<string>, cells: number): ReadonlyArray<DisplayText> => {
   const width = Number.max(cells, 1)
 
   const pieces = Array.flatMap(phrases, (phrase): ReadonlyArray<string> => {
@@ -240,6 +282,9 @@ export const wrapPhrases = (phrases: ReadonlyArray<string>, cells: number): Read
   })
 
   return Array.map(packed(pieces, width, " "), displayText)
-}
+})
 
-export const wrapWords = (text: string, cells: number): ReadonlyArray<DisplayText> => wrapPhrases([text], cells)
+export const wrapWords: {
+  (cells: number): (text: string) => ReadonlyArray<DisplayText>
+  (text: string, cells: number): ReadonlyArray<DisplayText>
+} = Function.dual(2, (text: string, cells: number): ReadonlyArray<DisplayText> => wrapPhrases([text], cells))

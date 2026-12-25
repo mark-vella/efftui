@@ -4,12 +4,13 @@ import * as Duration from "effect/Duration"
 
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import type { ViewId } from "@efftui/app/views.ts"
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { frameShowing, pressEach, startSession } from "@efftui/testing/app-session.ts"
 import type { Key } from "@efftui/testing/app-session.ts"
 import { attachToPausedSession, populatedApp, showFocused } from "@efftui/testing/populated-app.ts"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
+Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
 
 const hostile = "evil\u001b]52;c;aGk=\u0007\u000b\u000c  name"
 
@@ -19,7 +20,7 @@ const unprintable = /[\p{Cc}\p{Zl}\p{Zp}]/u
 
 const unprintableIn = (setup: TestRendererSetup) =>
   Array.flatMap(setup.captureCharFrame().split("\n"), (row, index) =>
-    unprintable.test(row) ? [`row ${index}: ${JSON.stringify(row)}`] : [],
+    unprintable.test(row) ? [`row ${index}: ${jsonLiteral(row)}`] : [],
   )
 
 type PaneCase = {

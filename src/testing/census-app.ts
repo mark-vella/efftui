@@ -2,6 +2,7 @@ import { setSystemTime } from "bun:test"
 import * as Array from "effect/Array"
 import * as BigInt from "effect/BigInt"
 import * as Clock from "effect/Clock"
+import * as Config from "effect/Config"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -17,6 +18,9 @@ import { checkoutSession, attachableTo } from "./debug-session.ts"
 import { counter, frequency, gauge, observedHistogram, polledMetrics, summary } from "./metrics-app.ts"
 import { serving } from "./populated-app.ts"
 
+/** Where the frame census writes its frames; it runs only when this is set. */
+export const censusDirectory = Effect.runSync(Config.String("EFFTUI_FRAME_CENSUS_DIR").pipe(Config.option))
+
 const frozenAt = DateTime.makeUnsafe("2026-09-21T14:00:00Z")
 
 const frozenMillis = DateTime.toEpochMillis(frozenAt)
@@ -24,7 +28,7 @@ const frozenMillis = DateTime.toEpochMillis(frozenAt)
 const frozenNanos = BigInt.BigInt(frozenMillis) * 1_000_000n
 
 /** Holds `Date` at `frozenAt` while timers keep running. */
-export const freezeSystemTime = () => setSystemTime(new Date(frozenMillis))
+export const freezeSystemTime = () => setSystemTime(frozenMillis)
 
 export const thawSystemTime = () => setSystemTime()
 
@@ -54,6 +58,7 @@ const runningSpan = span({
 const tracing = Layer.effectDiscard(
   SpanStore.use((store) =>
     Effect.forEach([...checkoutTraces(6), runningSpan], (message) => store.ingest(reported(message)), {
+      concurrency: 1,
       discard: true,
     }),
   ),

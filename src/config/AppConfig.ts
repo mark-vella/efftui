@@ -1,6 +1,8 @@
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as String from "effect/String"
 
@@ -35,13 +37,15 @@ export const Settings = Schema.Struct({ ...SessionConfigFile.fields, ...tuiSetti
 
 export type Settings = typeof Settings.Type
 
-export const DefaultSettings: Settings = Schema.decodeSync(Settings)({})
+export const DefaultSettings: Settings = Function.pipe({}, Schema.decodeResult(Settings), Result.getOrThrow)
 
 /**
  * The settings from `$XDG_CONFIG_HOME/efftui/config.json` (`~/.config` when unset), decoded once when the layer is
  * built, as `readConfigFile` describes.
  */
-export class AppConfig extends Context.Service<AppConfig, Configured<Settings>>()("efftui/config/AppConfig") {}
+export class AppConfig extends Context.Service<AppConfig, Configured<Settings>>()(
+  "@markvella/efftui/config/AppConfig",
+) {}
 
 export const appConfigLayer = Layer.effect(
   AppConfig,

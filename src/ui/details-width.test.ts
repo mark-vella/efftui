@@ -18,6 +18,7 @@ import { fibersDetails } from "@efftui/debug/views/fibers/pane.ts"
 import { spanStackDetails } from "@efftui/debug/views/stack/pane.ts"
 import { FiberId, RemoteObjectId } from "@efftui/debugger/EffectDebugger.ts"
 import type { FiberRecord } from "@efftui/debugger/EffectDebugger.ts"
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { noHistory, recordSnapshot } from "@efftui/metrics/history.ts"
 import { toMetricViews } from "@efftui/metrics/metric-view.ts"
 import { metricDetails, noMetricDetails } from "@efftui/metrics/views/tree/pane.ts"
@@ -627,7 +628,7 @@ describe("a dynamic details fact", () => {
 
         return cellWidth(`${shown.label}${shown.value}`) <= columns && (whole || atBoundary)
           ? []
-          : [`${label} at ${columns}: ${JSON.stringify(shown)}`]
+          : [`${label} at ${columns}: ${jsonLiteral(shown)}`]
       }),
     )
 

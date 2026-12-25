@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 
 import type { TestRendererSetup } from "@opentui/core/testing"
@@ -9,7 +10,10 @@ const isPadded = (rows: ReadonlyArray<string>) => Array.every(rows, (row) => row
 
 const withoutPadding = (rows: ReadonlyArray<string>) => (isPadded(rows) ? Array.map(rows, (row) => row.slice(1)) : rows)
 
-export const framedRowsIn = (frame: string, title: string): ReadonlyArray<string> => {
+export const framedRowsIn: {
+  (title: string): (frame: string) => ReadonlyArray<string>
+  (frame: string, title: string): ReadonlyArray<string>
+} = Function.dual(2, (frame: string, title: string): ReadonlyArray<string> => {
   const rows = frame.split("\n")
 
   return Option.match(
@@ -31,6 +35,9 @@ export const framedRowsIn = (frame: string, title: string): ReadonlyArray<string
       },
     },
   )
-}
+})
 
-export const framedRows = (setup: TestRendererSetup, title: string) => framedRowsIn(setup.captureCharFrame(), title)
+export const framedRows: {
+  (title: string): (setup: TestRendererSetup) => ReadonlyArray<string>
+  (setup: TestRendererSetup, title: string): ReadonlyArray<string>
+} = Function.dual(2, (setup: TestRendererSetup, title: string) => framedRowsIn(setup.captureCharFrame(), title))

@@ -12,13 +12,14 @@ import * as Schema from "effect/Schema"
 import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 import { cpus } from "node:os"
 
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { SpanTreeSync, SpanTreeVersion } from "@efftui/server/Api.ts"
 import { encodedSpanTreeSync } from "@efftui/server/span-sync.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { someParent, spanJson, startedAt, succeededBetween } from "@efftui/tracer/fixtures.ts"
 
-import { calibrate, calibrationBody, calibrationLines, decodeBulk, encodeBulk } from "./cpu-calibration.ts"
+import { calibrate, calibrationBody, calibrationLines, codecValue, decodeBulk, encodeBulk } from "./cpu-calibration.ts"
 import { it } from "./effect-test.ts"
 
 const ingestCeiling = 3.56
@@ -79,23 +80,26 @@ const largeTraceLines = (count: number): ReadonlyArray<string> => [
   }),
 ]
 
-const decodeRequest = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.Request)))
+const decodeRequest = Schema.decodeUnknownExit(Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.Request)))
 
-const ingestLine = (tree: SpanTree.SpanTree, line: string) =>
-  Match.valueTags(decodeRequest(line), {
+const ingestLine = (tree: SpanTree.SpanTree, line: string) => {
+  const request = codecValue(decodeRequest(line))
+
+  return Match.valueTags(request, {
     Ping: () => tree,
     MetricsSnapshot: () => tree,
     Span: (span) => SpanTree.ingest(tree, span, client),
     SpanEvent: (event) => SpanTree.ingest(tree, event, client),
   })
+}
 
 const Sync = Data.taggedEnum<SpanTreeSync>()
 
 const served = (tree: SpanTree.SpanTree) => encodedSpanTreeSync(Sync.Full({ version: SpanTreeVersion.make(1), tree }))
 
-const decodeSync = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.toCodecJson(SpanTreeSync)))
+const decodeSync = Schema.decodeUnknownExit(Schema.fromJsonString(Schema.toCodecJson(SpanTreeSync)))
 
-const received = (body: string) => SpanTree.restoreParents(decodeSync(body).tree)
+const received = (body: string) => SpanTree.restoreParents(codecValue(decodeSync(body)).tree)
 
 type Workload = {
   readonly lines: ReadonlyArray<string>
@@ -166,11 +170,12 @@ describe("cpu guard", () => {
         const warm = workload(warmLeaves)
         const full = workload(leaves)
 
-        yield* Effect.forEach(Array.range(1, warmups), () => round(warm), { discard: true })
+        yield* Effect.forEach(Array.range(1, warmups), () => round(warm), { concurrency: 1, discard: true })
 
         const samples = yield* Effect.forEach(
           Array.makeBy(rounds, () => full),
           round,
+          { concurrency: 1 },
         )
 
         const ingestRounds = Array.map(samples, (sample) => sample.ingest)
@@ -179,7 +184,7 @@ describe("cpu guard", () => {
         const decode = median(decodeRounds)
 
         yield* Console.log(
-          JSON.stringify({
+          jsonLiteral({
             signal: "cpu-guard",
             cpu: Option.match(Array.head(cpus()), { onNone: () => "unknown", onSome: ({ model }) => model }),
             ingest: rounded(ingest),

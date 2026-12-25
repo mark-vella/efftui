@@ -1,8 +1,10 @@
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
 
@@ -25,40 +27,43 @@ export const appConfigTestLayer = (file: typeof Settings.Encoded = {}) =>
 
 const recordingTerminal = () => terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([]))
 
-const testServicesConfiguredBy = <A, E>(
-  services: Layer.Layer<A, E, Layer.Services<typeof appServices> | SessionConfig>,
-  config: Layer.Layer<AppConfig>,
-  terminal: Layer.Layer<Terminal>,
-) =>
-  servicesConfiguredBy(services, config, terminal).pipe(
+const testServicesConfiguredBy = <A, E>(options: {
+  readonly services: Layer.Layer<A, E, Layer.Services<typeof appServices> | SessionConfig>
+  readonly config: Layer.Layer<AppConfig>
+  readonly terminal: Layer.Layer<Terminal>
+}) =>
+  servicesConfiguredBy(options).pipe(
     Layer.provideMerge(Logger.layer([Logger.tracerLogger])),
     Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
   )
+
+type Configuration = [config: Layer.Layer<AppConfig>, terminal?: Layer.Layer<Terminal>]
 
 /**
  * The app's services configured by `config` and drawing on `terminal`, for tests: logs stay off the terminal and out
  * of the state file, and no environment variable is read, so no editor, state directory or Omarchy theme of the machine
  * running the tests is used. The default terminal records copied text rather than writing it.
  */
-export const appLayerWith = (
-  config: Layer.Layer<AppConfig>,
-  terminal = recordingTerminal(),
-): Layer.Layer<AppServices> => testServicesConfiguredBy(appServices, config, terminal)
+export const appLayerWith = (...[config, terminal = recordingTerminal()]: Configuration): Layer.Layer<AppServices> =>
+  testServicesConfiguredBy({ services: appServices, config, terminal })
 
 /** `appLayerWith`, with the collection services `remote` reads from a session in another process. */
 export const remoteAppLayerWith = <A extends RemoteServices, E>(
-  remote: Layer.Layer<A, E>,
-  config: Layer.Layer<AppConfig>,
-  terminal = recordingTerminal(),
+  ...[remote, config, terminal = recordingTerminal()]: [remote: Layer.Layer<A, E>, ...Configuration]
 ): Layer.Layer<A | Exclude<AppServices, RemoteServices>, E> =>
-  testServicesConfiguredBy(remoteAppServices(remote), config, terminal)
+  testServicesConfiguredBy({ services: remoteAppServices(remote), config, terminal })
 
 /** `appLayerWith` the default settings and the server on `port`. */
-export const appLayerOn = (port: number, terminal = recordingTerminal()): Layer.Layer<AppServices> =>
-  appLayerWith(appConfigTestLayer({ server: { port } }), terminal)
+export const appLayerOn: {
+  (terminal?: Layer.Layer<Terminal>): (port: number) => Layer.Layer<AppServices>
+  (port: number, terminal?: Layer.Layer<Terminal>): Layer.Layer<AppServices>
+} = Function.dual(
+  (args) => Predicate.isNumber(args[0]),
+  (...[port, terminal = recordingTerminal()]: [port: number, terminal?: Layer.Layer<Terminal>]) =>
+    appLayerWith(appConfigTestLayer({ server: { port } }), terminal),
+)
 
 /** `appLayerWith`, with the app traced by a DevTools client of its own server, as `selfWatchedAppLayer` is. */
 export const selfWatchedAppLayerWith = (
-  config: Layer.Layer<AppConfig>,
-  terminal = recordingTerminal(),
-): Layer.Layer<AppServices> => testServicesConfiguredBy(selfWatchedServices, config, terminal)
+  ...[config, terminal = recordingTerminal()]: Configuration
+): Layer.Layer<AppServices> => testServicesConfiguredBy({ services: selfWatchedServices, config, terminal })

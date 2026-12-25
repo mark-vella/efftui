@@ -27,12 +27,12 @@ export const holdDetachReply = Effect.fn("Testing.holdDetachReply")(function* (a
 
       const incoming = HttpClientRequest.make(request.method)(`${apiUrl}${request.url}`, { headers: request.headers })
 
-      const forwarded =
-        request.method === "POST" || request.method === "PUT"
-          ? HttpClientRequest.bodyText(incoming, yield* request.text, "application/json")
-          : incoming
+      const sent = request.method === "POST" || request.method === "PUT" ? yield* request.text : undefined
 
-      const response = yield* http.execute(forwarded)
+      const response = yield* http.execute(
+        sent === undefined ? incoming : HttpClientRequest.bodyText(incoming, sent, "application/json"),
+      )
+
       const body = yield* response.text
 
       if (request.url === "/api/debugger/detach" && request.method === "POST") {

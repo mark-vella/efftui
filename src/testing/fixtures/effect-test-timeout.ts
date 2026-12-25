@@ -16,6 +16,8 @@ it.effect("hangs past a { timeout } budget", () => hangWithFinalizer("{ timeout 
 
 it.effect("each hung test's finalizer ran before the next test started", () =>
   Effect.gen(function* () {
-    expect(yield* Ref.get(finalized)).toEqual(["number", "{ timeout }"])
+    const ran = yield* Ref.get(finalized)
+
+    expect(ran).toEqual(["number", "{ timeout }"])
   }),
 )

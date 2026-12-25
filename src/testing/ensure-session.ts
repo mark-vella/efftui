@@ -39,14 +39,17 @@ export const ensureHome = Effect.fnUntraced(function* (port: number) {
     stopSession(port).pipe(
       Effect.andThen(spawned),
       Effect.flatMap((pids) =>
-        Effect.forEach(pids, (pid) =>
-          isAlive(pid).pipe(
-            Effect.flatMap((alive) =>
-              alive
-                ? Effect.try({ try: () => process.kill(pid, "SIGKILL"), catch: () => "gone" as const })
-                : Effect.void,
+        Effect.forEach(
+          pids,
+          (pid) =>
+            isAlive(pid).pipe(
+              Effect.flatMap((alive) =>
+                alive
+                  ? Effect.try({ try: () => process.kill(pid, "SIGKILL"), catch: () => "gone" as const })
+                  : Effect.void,
+              ),
             ),
-          ),
+          { concurrency: 1 },
         ),
       ),
       Effect.provideService(ConfigProvider.ConfigProvider, provider),

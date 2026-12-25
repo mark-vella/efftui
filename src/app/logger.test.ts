@@ -115,7 +115,7 @@ describe("withStateFileLogs", () => {
             const directory = yield* fs.makeTempDirectoryScoped()
 
             yield* Layer.build(
-              withStateFileLogs(serviceLoggingWhileBuilt).pipe(withEnvironment({ XDG_STATE_HOME: directory })),
+              serviceLoggingWhileBuilt.pipe(withStateFileLogs, withEnvironment({ XDG_STATE_HOME: directory })),
             ).pipe(Effect.scoped)
 
             const contents = yield* fs.readFileString(path.join(directory, "efftui", "log", "tui.log"))

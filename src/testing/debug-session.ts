@@ -1,8 +1,11 @@
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
+import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -107,7 +110,11 @@ export const checkoutSession: DebugSession = {
 
 const pausedState = DebuggeeState.Paused({ reason: "other", location: Option.none() })
 
-export const checkoutUrl = Schema.decodeSync(InspectorUrl)("ws://127.0.0.1:9229/checkout")
+export const checkoutUrl = Function.pipe(
+  "ws://127.0.0.1:9229/checkout",
+  Schema.decodeResult(InspectorUrl),
+  Result.getOrThrow,
+)
 
 type Debugging = { readonly state?: DebuggeeState; readonly pauseOnDefects?: boolean }
 
@@ -133,59 +140,87 @@ export const debugLayers: ReadonlyArray<{ readonly where: string; readonly throu
   { where: "remote", through: remoteDebugThrough },
 ]
 
-export const debugOver = (session: DebugSession, through: Through = debugThrough) =>
-  through(CurrentSession.of({ attach: () => Effect.succeed(session), detach: Effect.void }))
+const startsWithSession = (args: IArguments) => Predicate.hasProperty(args[0], "dialect")
 
-export const attachedTo = (
-  session: DebugSession,
-  { state = pausedState, pauseOnDefects = true }: Debugging = {},
-  through: Through = debugThrough,
-) => {
-  const attachedOnBuild = Layer.effectDiscard(
-    Effect.gen(function* () {
-      const control = yield* DebugControl
-      const { attachmentGeneration } = yield* control.attach(checkoutUrl)
+export const debugOver: {
+  (through?: Through): (session: DebugSession) => ReturnType<Through>
+  (session: DebugSession, through?: Through): ReturnType<Through>
+} = Function.dual(startsWithSession, (session: DebugSession, through: Through = debugThrough) =>
+  through(
+    CurrentSession.of({
+      attach: Effect.fn("CurrentSession.attach")(() => Effect.succeed(session)),
+      detach: Effect.void,
+    }),
+  ),
+)
 
-      if (pauseOnDefects) {
-        yield* control.setPauseOnDefects({ attachmentGeneration, enabled: true })
-      }
-    }).pipe(Effect.orDie),
-  )
+const stayingIn = (session: DebugSession, state: DebuggeeState): DebugSession => ({
+  ...session,
+  state: Stream.make(state).pipe(Stream.concat(Stream.never)),
+})
 
-  return attachedOnBuild.pipe(
-    Layer.provideMerge(debugOver({ ...session, state: Stream.make(state).pipe(Stream.concat(Stream.never)) }, through)),
-  )
-}
+export const attachedTo: {
+  (debugging?: Debugging, through?: Through): (session: DebugSession) => ReturnType<Through>
+  (session: DebugSession, debugging?: Debugging, through?: Through): ReturnType<Through>
+} = Function.dual(
+  startsWithSession,
+  (
+    session: DebugSession,
+    { state = pausedState, pauseOnDefects = true }: Debugging = {},
+    through: Through = debugThrough,
+  ) => {
+    const attachedOnBuild = Layer.effectDiscard(
+      Effect.gen(function* () {
+        const control = yield* DebugControl
+        const { attachmentGeneration } = yield* control.attach(checkoutUrl)
+
+        if (pauseOnDefects) {
+          yield* control.setPauseOnDefects({ attachmentGeneration, enabled: true })
+        }
+      }).pipe(Effect.orDie),
+    )
+
+    return attachedOnBuild.pipe(Layer.provideMerge(debugOver(stayingIn(session, state), through)))
+  },
+)
 
 export const claudeAgent: Consumer = { kind: "agent", name: "claude" }
 
-export const heldByAgent = (
-  session: DebugSession,
-  { state = pausedState, renewing = false }: Pick<Debugging, "state"> & { readonly renewing?: boolean } = {},
-) => {
-  const attachedOnBuild = Layer.effectDiscard(
-    DebugAuthority.use((authority) =>
-      authority.setAgentControl({ enabled: true, by: serveConsumer }).pipe(
-        Effect.andThen(authority.attach({ consumer: claudeAgent, lease: Option.none(), url: checkoutUrl })),
-        Effect.orDie,
-        Effect.flatMap(({ lease }) =>
-          renewing
-            ? authority
-                .renew(Option.some(lease))
-                .pipe(Effect.repeat(Schedule.spaced("100 millis")), Effect.ignore, Effect.forkScoped, Effect.asVoid)
-            : Effect.void,
+type Holding = Pick<Debugging, "state"> & { readonly renewing?: boolean }
+
+export const heldByAgent: {
+  (holding?: Holding): (session: DebugSession) => ReturnType<Through>
+  (session: DebugSession, holding?: Holding): ReturnType<Through>
+} = Function.dual(
+  startsWithSession,
+  (session: DebugSession, { state = pausedState, renewing = false }: Holding = {}) => {
+    const attachedOnBuild = Layer.effectDiscard(
+      DebugAuthority.use((authority) =>
+        authority.setAgentControl({ enabled: true, by: serveConsumer }).pipe(
+          Effect.andThen(authority.attach({ consumer: claudeAgent, lease: Option.none(), url: checkoutUrl })),
+          Effect.orDie,
+          Effect.flatMap(({ lease }) =>
+            renewing
+              ? authority
+                  .renew(Option.some(lease))
+                  .pipe(Effect.repeat(Schedule.spaced("100 millis")), Effect.ignore, Effect.forkScoped, Effect.asVoid)
+              : Effect.void,
+          ),
         ),
       ),
-    ),
-  )
+    )
 
-  return attachedOnBuild.pipe(
-    Layer.provideMerge(debugOver({ ...session, state: Stream.make(state).pipe(Stream.concat(Stream.never)) })),
-  )
-}
+    return attachedOnBuild.pipe(Layer.provideMerge(debugOver(stayingIn(session, state))))
+  },
+)
 
-export const attachableTo = (
-  session: DebugSession,
-  { base = appLayerOn(0), state = pausedState }: { readonly base?: AppLayer } & Pick<Debugging, "state"> = {},
-): AppLayer =>
-  debugOver({ ...session, state: Stream.make(state).pipe(Stream.concat(Stream.never)) }).pipe(Layer.provideMerge(base))
+type Attachable = { readonly base?: AppLayer } & Pick<Debugging, "state">
+
+export const attachableTo: {
+  (attachable?: Attachable): (session: DebugSession) => AppLayer
+  (session: DebugSession, attachable?: Attachable): AppLayer
+} = Function.dual(
+  startsWithSession,
+  (session: DebugSession, { base = appLayerOn(0), state = pausedState }: Attachable = {}): AppLayer =>
+    debugOver(stayingIn(session, state)).pipe(Layer.provideMerge(base)),
+)

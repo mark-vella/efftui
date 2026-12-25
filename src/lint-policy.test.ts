@@ -90,14 +90,14 @@ const lint = Effect.fnUntraced(function* (
       fs
         .makeDirectory(path.dirname(path.join(dir, file)), { recursive: true })
         .pipe(Effect.andThen(fs.writeFileString(path.join(dir, file), source))),
-    { discard: true },
+    { concurrency: 1, discard: true },
   )
 
   const oxlint = yield* spawner.spawn(
     ChildProcess.make(
       path.join(repoRoot, "node_modules", ".bin", "oxlint"),
       ["-c", config, ...flags, "-f", "json", ...Record.keys(files)],
-      { cwd: dir },
+      { cwd: dir, forceKillAfter: "5 seconds" },
     ),
   )
 
@@ -160,16 +160,16 @@ const RestrictedEntry = Schema.Struct({
   name: Schema.optionalKey(Schema.String),
   object: Schema.optionalKey(Schema.String),
   property: Schema.optionalKey(Schema.String),
-  group: Schema.optionalKey(Schema.Array(Schema.String)),
+  group: Schema.String.pipe(Schema.Array, Schema.optionalKey),
   regex: Schema.optionalKey(Schema.String),
-  importNames: Schema.optionalKey(Schema.Array(Schema.String)),
+  importNames: Schema.String.pipe(Schema.Array, Schema.optionalKey),
   message: Schema.optionalKey(Schema.String),
 })
 
 const RestrictedOption = Schema.Struct({
   ...RestrictedEntry.fields,
-  paths: Schema.optionalKey(Schema.Array(RestrictedEntry)),
-  patterns: Schema.optionalKey(Schema.Array(RestrictedEntry)),
+  paths: RestrictedEntry.pipe(Schema.Array, Schema.optionalKey),
+  patterns: RestrictedEntry.pipe(Schema.Array, Schema.optionalKey),
 })
 
 const RuleSetting = Schema.Union([
@@ -222,7 +222,10 @@ const restrictedRuleOverrides = Effect.gen(function* () {
   const repoRoot = path.resolve(import.meta.dirname, "..")
 
   const oxlint = yield* spawner.spawn(
-    ChildProcess.make(path.join(repoRoot, "node_modules", ".bin", "oxlint"), ["--print-config"], { cwd: repoRoot }),
+    ChildProcess.make(path.join(repoRoot, "node_modules", ".bin", "oxlint"), ["--print-config"], {
+      cwd: repoRoot,
+      forceKillAfter: "5 seconds",
+    }),
   )
 
   const config = yield* oxlint.stdout.pipe(

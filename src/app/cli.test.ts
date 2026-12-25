@@ -10,6 +10,7 @@ import * as Path from "effect/Path"
 import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import * as String from "effect/String"
 import * as CliError from "effect/cli/CliError"
 import * as CliOutput from "effect/cli/CliOutput"
 import * as ChildProcess from "effect/process/ChildProcess"
@@ -18,6 +19,7 @@ import * as TestConsole from "effect/testing/TestConsole"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { DebuggerState } from "@efftui/debugger/domain.ts"
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { IngestStatus } from "@efftui/server/Api.ts"
 import { runAgentCli } from "@efftui/testing/agent-cli.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -51,7 +53,7 @@ const versionOnDisk = Effect.gen(function* () {
   return (yield* Schema.decodeEffect(PackageVersion)(manifest)).version
 })
 
-const processBudget = Duration.toMillis(Duration.seconds(15))
+const processBudget = Duration.seconds(15).pipe(Duration.toMillis)
 
 const decodeText = <E>(output: Stream.Stream<Uint8Array, E>) => output.pipe(Stream.decodeText(), Stream.mkString)
 
@@ -60,7 +62,10 @@ const runBun = Effect.fnUntraced(function* (program: string, args: ReadonlyArray
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 
   const handle = yield* spawner.spawn(
-    ChildProcess.make(process.execPath, [path.resolve(import.meta.dirname, program), ...args], { stdin: "ignore" }),
+    ChildProcess.make(process.execPath, [path.resolve(import.meta.dirname, program), ...args], {
+      stdin: "ignore",
+      forceKillAfter: "5 seconds",
+    }),
   )
 
   const printed = yield* Effect.all(
@@ -78,7 +83,7 @@ const withBadConfig = Effect.gen(function* () {
   const home = yield* throwawayHome
 
   yield* fs.makeDirectory(`${home}/config/efftui`, { recursive: true })
-  yield* fs.writeFileString(`${home}/config/efftui/config.json`, JSON.stringify({ server: { port: "nope" } }))
+  yield* fs.writeFileString(`${home}/config/efftui/config.json`, jsonLiteral({ server: { port: "nope" } }))
 
   return { home, cwd: home }
 })
@@ -93,7 +98,9 @@ describe("efftui CLI", () => {
 
       yield* cli(["--version"])
 
-      expect(yield* TestConsole.logLines).toEqual([`efftui v${version}`])
+      const printed = yield* TestConsole.logLines
+
+      expect(printed).toEqual([`efftui v${version}`])
     }),
   )
 
@@ -103,7 +110,9 @@ describe("efftui CLI", () => {
 
       yield* cli(["doctor"])
 
-      expect(yield* TestConsole.logLines).toEqual([
+      const printed = yield* TestConsole.logLines
+
+      expect(printed).toEqual([
         `efftui v${version}`,
         `platform: ${process.platform}-${process.arch}`,
         "renderer: loaded",
@@ -119,19 +128,22 @@ describe("efftui CLI", () => {
 
       const observed = FileSystem.FileSystem.of({
         ...fs,
-        makeTempDirectoryScoped: (options) =>
+        makeTempDirectoryScoped: Effect.fn("FileSystem.makeTempDirectoryScoped")((options) =>
           fs
             .makeTempDirectoryScoped(options)
             .pipe(Effect.tap((directory) => Ref.update(directories, Array.append(directory)))),
+        ),
       })
 
       yield* cli(["doctor"]).pipe(Effect.provideService(FileSystem.FileSystem, observed))
 
       const created = yield* Ref.get(directories)
+      const leftBehind = yield* fs.exists(created[0]!)
+      const printed = yield* TestConsole.logLines
 
       expect(created).toHaveLength(1)
-      expect(yield* fs.exists(created[0]!)).toBe(false)
-      expect(yield* TestConsole.logLines).toContain("start lock: acquired and released")
+      expect(leftBehind).toBe(false)
+      expect(printed).toContain("start lock: acquired and released")
     }),
   )
 
@@ -244,7 +256,7 @@ describe("efftui CLI", () => {
           const environment = yield* environmentIn(home)
 
           yield* fs.makeDirectory(`${home}/config/efftui`, { recursive: true })
-          yield* fs.writeFileString(`${home}/config/efftui/config.json`, JSON.stringify({ server: { port } }))
+          yield* fs.writeFileString(`${home}/config/efftui/config.json`, jsonLiteral({ server: { port } }))
 
           const [command = process.execPath, ...args] = efftuiFromSource
 
@@ -252,6 +264,7 @@ describe("efftui CLI", () => {
             ChildProcess.make(command, [...args, "--embedded"], {
               env: { ...environment, TERM: "xterm-256color" },
               extendEnv: false,
+              forceKillAfter: "5 seconds",
               stdin: "pipe",
             }),
           )
@@ -261,8 +274,11 @@ describe("efftui CLI", () => {
           yield* awaitRecord(home, port)
           yield* handle.kill({ killSignal: signal })
 
-          expect(yield* handle.exitCode).toBe(ChildProcessSpawner.ExitCode(130))
-          expect(yield* fs.exists(recordFile(home, port))).toBe(false)
+          const exitCode = yield* handle.exitCode
+          const recorded = yield* fs.exists(recordFile(home, port))
+
+          expect(exitCode).toBe(ChildProcessSpawner.ExitCode(130))
+          expect(recorded).toBe(false)
         }),
       processBudget,
     )
@@ -280,6 +296,7 @@ describe("efftui CLI", () => {
             ChildProcess.make(process.execPath, [program, "doctor"], {
               env: environment,
               extendEnv: false,
+              forceKillAfter: "5 seconds",
               stdin: "ignore",
             }),
           )
@@ -292,7 +309,9 @@ describe("efftui CLI", () => {
           )
           yield* handle.kill({ killSignal: signal })
 
-          expect(yield* handle.exitCode).toBe(ChildProcessSpawner.ExitCode(130))
+          const exitCode = yield* handle.exitCode
+
+          expect(exitCode).toBe(ChildProcessSpawner.ExitCode(130))
         }),
       processBudget,
     )
@@ -305,7 +324,7 @@ describe("efftui CLI", () => {
     const environment = yield* environmentIn(home)
 
     yield* fs.makeDirectory(`${home}/config/efftui`, { recursive: true })
-    yield* fs.writeFileString(`${home}/config/efftui/config.json`, JSON.stringify({ server: { port } }))
+    yield* fs.writeFileString(`${home}/config/efftui/config.json`, jsonLiteral({ server: { port } }))
     yield* startServe(environment, ["--port", `${port}`])
 
     const record = yield* awaitRecord(home, port)
@@ -326,6 +345,7 @@ describe("efftui CLI", () => {
       ChildProcess.make(command, [...prefix, ...args], {
         env: environment,
         extendEnv: false,
+        forceKillAfter: "5 seconds",
         stdin: { stream: "pipe", endOnDone: false },
         cwd: cwd ?? path.resolve("."),
       }),
@@ -341,7 +361,7 @@ describe("efftui CLI", () => {
     yield* handle.stderr.pipe(Stream.runDrain, Effect.forkScoped)
 
     const printed = (text: string) =>
-      eventually(Ref.get(stdout).pipe(Effect.map((all) => (all.includes(text) ? Option.some(all) : Option.none()))))
+      Ref.get(stdout).pipe(Effect.map(Option.liftPredicate(String.includes(text))), eventually())
 
     return { handle, stdout: Ref.get(stdout), printed }
   })
@@ -362,7 +382,10 @@ describe("efftui CLI", () => {
           IngestStatus.cases.Stopped.make({}),
         )
         yield* typed("q").pipe(Stream.run(first.handle.stdin))
-        expect(yield* first.handle.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
+
+        const firstExit = yield* first.handle.exitCode
+
+        expect(firstExit).toBe(ChildProcessSpawner.ExitCode(0))
 
         const reopened = yield* startTui(environment, [])
 
@@ -374,7 +397,10 @@ describe("efftui CLI", () => {
           IngestStatus.cases.Listening.make({ port: record.port }),
         )
         yield* typed("q").pipe(Stream.run(reopened.handle.stdin))
-        expect(yield* reopened.handle.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
+
+        const reopenedExit = yield* reopened.handle.exitCode
+
+        expect(reopenedExit).toBe(ChildProcessSpawner.ExitCode(0))
       }),
     processBudget,
   )
@@ -389,8 +415,11 @@ describe("efftui CLI", () => {
         yield* tui.printed("quit")
         yield* typed("q").pipe(Stream.run(tui.handle.stdin))
 
-        expect(yield* tui.handle.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
-        expect(yield* tui.stdout).toEndWith(`session ${record.pid} still collecting at ${record.apiUrl}\n`)
+        const exitCode = yield* tui.handle.exitCode
+        const stdout = yield* tui.stdout
+
+        expect(exitCode).toBe(ChildProcessSpawner.ExitCode(0))
+        expect(stdout).toEndWith(`session ${record.pid} still collecting at ${record.apiUrl}\n`)
 
         const client = yield* clientOf(record)
 
@@ -464,8 +493,11 @@ describe("efftui CLI", () => {
 
           yield* typed("q").pipe(Stream.run(tui.handle.stdin))
 
-          expect(yield* tui.handle.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
-          expect(yield* tui.stdout).toEndWith(`session ${record.pid} still collecting at ${record.apiUrl}\n`)
+          const exitCode = yield* tui.handle.exitCode
+          const stdout = yield* tui.stdout
+
+          expect(exitCode).toBe(ChildProcessSpawner.ExitCode(0))
+          expect(stdout).toEndWith(`session ${record.pid} still collecting at ${record.apiUrl}\n`)
         }),
       processBudget,
     )
@@ -480,7 +512,7 @@ describe("efftui CLI", () => {
         const { home, environment } = yield* ensureHome(port)
 
         yield* fs.makeDirectory(`${home}/config/efftui`, { recursive: true })
-        yield* fs.writeFileString(`${home}/config/efftui/config.json`, JSON.stringify({ server: { port } }))
+        yield* fs.writeFileString(`${home}/config/efftui/config.json`, jsonLiteral({ server: { port } }))
 
         const tui = yield* startTui({ ...environment, TERM: "xterm-256color" }, [])
         const record = yield* awaitRecord(home, port)
@@ -488,10 +520,14 @@ describe("efftui CLI", () => {
         yield* tui.printed("quit")
         yield* tui.handle.kill({ killSignal: "SIGTERM" })
 
-        expect(yield* tui.handle.exitCode).toBe(ChildProcessSpawner.ExitCode(130))
+        const exitCode = yield* tui.handle.exitCode
+        const stdout = yield* tui.stdout
+        const afterwards = yield* awaitRecord(home, port)
+
+        expect(exitCode).toBe(ChildProcessSpawner.ExitCode(130))
         expect(record.pid).not.toBe(tui.handle.pid)
-        expect(yield* tui.stdout).toEndWith(`session ${record.pid} still collecting at ${record.apiUrl}\n`)
-        expect(yield* awaitRecord(home, port)).toEqual(record)
+        expect(stdout).toEndWith(`session ${record.pid} still collecting at ${record.apiUrl}\n`)
+        expect(afterwards).toEqual(record)
         expect((yield* clientOf(record).pipe(Effect.flatMap((client) => client.session.info()))).pid).toBe(record.pid)
       }),
     processBudget,
@@ -506,7 +542,9 @@ describe("efftui CLI", () => {
 
         yield* tui.printed("\u001b[?1049h")
 
-        expect(yield* tui.handle.isRunning).toBe(true)
+        const running = yield* tui.handle.isRunning
+
+        expect(running).toBe(true)
       }),
     processBudget,
   )

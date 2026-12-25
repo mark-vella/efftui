@@ -32,7 +32,7 @@ const authority = debugAuthorityWithoutDependenciesLayer.pipe(
     Layer.succeed(
       CurrentSession,
       CurrentSession.of({
-        attach: () =>
+        attach: Effect.fn("CurrentSession.attach")(() =>
           Effect.succeed({
             ...checkoutSession,
             state: Stream.make(DebuggeeState.Paused({ reason: "other", location: Option.none() })).pipe(
@@ -40,6 +40,7 @@ const authority = debugAuthorityWithoutDependenciesLayer.pipe(
             ),
             context: Effect.succeed([{ name: "remote/Complete", value: RemoteValue.Primitive({ display }) }]),
           }),
+        ),
         detach: Effect.void,
       }),
     ),
@@ -110,11 +111,11 @@ for (const size of [
       expect(Ref.getUnsafe(copies)).toContain(display)
       await press(setup, "TAB")
 
-      await stepWhile(
-        () => !setup.captureCharFrame().includes("FULL VALUE AFTER THE AGENT LIMIT"),
-        () => press(setup, "j"),
-        70,
-      )
+      await stepWhile({
+        more: () => !setup.captureCharFrame().includes("FULL VALUE AFTER THE AGENT LIMIT"),
+        step: () => press(setup, "j"),
+        maxSteps: 70,
+      })
 
       expect(setup.captureCharFrame()).toContain("FULL VALUE AFTER THE AGENT LIMIT")
       console.log(`REMOTE CONTEXT FULL VALUE ${size.width}x${size.height}\n${setup.captureCharFrame()}`)

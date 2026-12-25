@@ -36,7 +36,7 @@ export class CommandRequests extends Context.Service<
     readonly request: (request: CommandRequest) => Effect.Effect<void>
     readonly next: Effect.Effect<CommandRequest>
   }
->()("efftui/commands/CommandRequests") {}
+>()("@markvella/efftui/commands/CommandRequests") {}
 
 export const commandRequestsLayer = Layer.effect(
   CommandRequests,
@@ -78,7 +78,7 @@ export const reportSessionFailure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     Effect.tapError((error) =>
       isSessionRequestFailed(error)
-        ? Effect.logWarning(error.message, error).pipe(
+        ? Effect.logWarning("Session request failed", error).pipe(
             Effect.andThen(
               CommandRequests.use((requests) =>
                 requests.request(CommandRequest.cases.Failed.make({ text: error.message })),

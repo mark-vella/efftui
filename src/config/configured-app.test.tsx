@@ -4,6 +4,7 @@ import * as Duration from "effect/Duration"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 
+import type { AppLayer } from "@efftui/app/runtime.ts"
 import { appConfigTestLayer, appLayerWith } from "@efftui/testing/app-layer.ts"
 import {
   colorsOf,
@@ -20,11 +21,13 @@ import type { TestRendererSetup } from "@opentui/core/testing"
 
 import { appConfigLayer } from "./AppConfig.ts"
 
-setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
+Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
 
 const roomForAnyPath = 400
 
-const appWithConfigFile = async (contents: string, start: typeof startSession) => {
+type StartApp = (layer: AppLayer, options?: Parameters<typeof mountSession>[1]) => Promise<TestRendererSetup>
+
+const appWithConfigFile = async (contents: string, start: StartApp) => {
   const { path: configHome, scope } = await temporaryDirectory({ "efftui/config.json": contents })
   const environment = ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_CONFIG_HOME: configHome }))
   const layer = appLayerWith(appConfigLayer.pipe(Layer.provideMerge(environment)))
@@ -177,10 +180,9 @@ describe("the app configured by its config file", () => {
   })
 
   test("remapped section, view and pane keys drive both the behaviour and every legend and hint, and the defaults stop acting", async () => {
-    const setup = await startSession(
-      appLayerWith(appConfigTestLayer({ keybinds: { surface_next: "n", view_next: "w", pane_next: "ctrl+o" } })),
-      { width: 140, height: 24 },
-    )
+    const keybinds = { surface_next: "n", view_next: "w", pane_next: "ctrl+o" }
+
+    const setup = await appConfigTestLayer({ keybinds }).pipe(appLayerWith, startSession({ width: 140, height: 24 }))
 
     const rows = () => setup.captureCharFrame().split("\n")
     const sectionLegend = rows()[1]?.trimEnd().split("  ").at(-1)?.trim()

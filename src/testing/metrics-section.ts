@@ -1,6 +1,7 @@
 import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
 import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
@@ -42,12 +43,15 @@ export const startMetricsSection = Effect.gen(function* () {
   const services = yield* Effect.context<Layer.Success<AppLayer>>()
 
   const registry = yield* Effect.acquireRelease(
-    Effect.sync(() => AtomRegistry.make({ initialValues: [runAppOn(Layer.succeedContext(services))] })),
+    Effect.sync(() => AtomRegistry.make({ initialValues: [services.pipe(Layer.succeedContext, runAppOn)] })),
     (created) => Effect.sync(() => created.dispose()),
   )
 
   yield* AtomRegistry.mount(registry, metricsSection.actor)
-  yield* Effect.forEach(metricsViewActors, (actor) => AtomRegistry.mount(registry, actor), { discard: true })
+  yield* Effect.forEach(metricsViewActors, (actor) => AtomRegistry.mount(registry, actor), {
+    concurrency: 1,
+    discard: true,
+  })
   yield* syncMetricsChannels(registry)
 
   return {
@@ -57,11 +61,22 @@ export const startMetricsSection = Effect.gen(function* () {
   } satisfies MetricsSection
 })
 
-export const reach = (actor: SectionActor, predicate: (snapshot: ReturnType<SectionActor["getSnapshot"]>) => boolean) =>
+type SectionSnapshot = ReturnType<SectionActor["getSnapshot"]>
+
+const reached = (actor: SectionActor, predicate: (snapshot: SectionSnapshot) => boolean) =>
   waitFor(actor, predicate, { timeout: "5 seconds" })
 
-export const sendAll = (actor: SectionActor, events: ReadonlyArray<MetricsEvent>) =>
-  Effect.forEach(events, (event) => send(actor, event), { discard: true })
+export const reach: {
+  (predicate: (snapshot: SectionSnapshot) => boolean): (actor: SectionActor) => ReturnType<typeof reached>
+  (actor: SectionActor, predicate: (snapshot: SectionSnapshot) => boolean): ReturnType<typeof reached>
+} = Function.dual(2, reached)
+
+export const sendAll: {
+  (events: ReadonlyArray<MetricsEvent>): (actor: SectionActor) => Effect.Effect<void>
+  (actor: SectionActor, events: ReadonlyArray<MetricsEvent>): Effect.Effect<void>
+} = Function.dual(2, (actor: SectionActor, events: ReadonlyArray<MetricsEvent>) =>
+  Effect.forEach(events, (event) => send(actor, event), { concurrency: 1, discard: true }),
+)
 
 export const startListening = DevToolsClients.use((clients) =>
   clients.start(0).pipe(
@@ -127,25 +142,27 @@ const handledBy = Effect.fnUntraced(function* <Snapshot>(
  * point a `y` pressed after those keys reads it at. The Tree must be the view the section shows, and the copy reaches
  * the command queue.
  */
-export const treeAfter = ({ section, tree }: MetricsSection, events: ReadonlyArray<MetricsEvent>) =>
-  Effect.map(
-    handledBy(
-      section,
-      (ready) => tree.on("REQUEST.READY", ready),
-      () => tree.getSnapshot(),
-      events,
-    ),
-    ({ context }) => metricsTreePane(context.facts, context),
-  )
+export const treeAfter: {
+  (events: ReadonlyArray<MetricsEvent>): (metrics: MetricsSection) => Effect.Effect<ReturnType<typeof metricsTreePane>>
+  (metrics: MetricsSection, events: ReadonlyArray<MetricsEvent>): Effect.Effect<ReturnType<typeof metricsTreePane>>
+} = Function.dual(2, ({ section, tree }: MetricsSection, events: ReadonlyArray<MetricsEvent>) =>
+  handledBy(
+    section,
+    (ready) => tree.on("REQUEST.READY", ready),
+    () => tree.getSnapshot(),
+    events,
+  ).pipe(Effect.map(({ context }) => metricsTreePane(context.facts, context))),
+)
 
 /** `treeAfter` for the Charts view, which must be the view the section shows. */
-export const chartsAfter = ({ section, charts }: MetricsSection, events: ReadonlyArray<MetricsEvent>) =>
-  Effect.map(
-    handledBy(
-      section,
-      (ready) => charts.on("REQUEST.READY", ready),
-      () => charts.getSnapshot(),
-      events,
-    ),
-    ({ context }) => chartsPane(context.facts, context),
-  )
+export const chartsAfter: {
+  (events: ReadonlyArray<MetricsEvent>): (metrics: MetricsSection) => Effect.Effect<ReturnType<typeof chartsPane>>
+  (metrics: MetricsSection, events: ReadonlyArray<MetricsEvent>): Effect.Effect<ReturnType<typeof chartsPane>>
+} = Function.dual(2, ({ section, charts }: MetricsSection, events: ReadonlyArray<MetricsEvent>) =>
+  handledBy(
+    section,
+    (ready) => charts.on("REQUEST.READY", ready),
+    () => charts.getSnapshot(),
+    events,
+  ).pipe(Effect.map(({ context }) => chartsPane(context.facts, context))),
+)

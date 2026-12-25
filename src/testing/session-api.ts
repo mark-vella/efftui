@@ -4,6 +4,7 @@ import * as Context from "effect/Context"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import * as Option from "effect/Option"
@@ -36,7 +37,9 @@ import { spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 
 const collection = Layer.mergeAll(spanStoreLayer, metricsPollerLayer).pipe(Layer.provideMerge(devToolsClientsLayer))
 
-const writesOver = (services: Layer.Layer<DevToolsClients | SpanStore | MetricsPoller>) =>
+type Collection = Layer.Layer<DevToolsClients | SpanStore | MetricsPoller>
+
+const writesOver = (services: Collection) =>
   sessionWritesLayer.pipe(
     Layer.provideMerge(sessionExportLayer),
     Layer.provideMerge(services),
@@ -45,37 +48,57 @@ const writesOver = (services: Layer.Layer<DevToolsClients | SpanStore | MetricsP
     ),
   )
 
-/**
- * The session API and its shared writes over `services` (by default real DevTools clients, span store and metrics
- * poller) and `authority` (by default the real debugger authority), configured by `settings` (missing keys take their
- * defaults, and the DevTools server binds `server.port`) and reading only the environment variables in `environment`.
- */
-export const sessionApi = (
-  settings: typeof SessionSettings.Encoded,
+type Settings = typeof SessionSettings.Encoded
+
+const servedSession = (
+  settings: Settings,
   environment: Record<string, string>,
-  services: Layer.Layer<DevToolsClients | SpanStore | MetricsPoller> = collection,
+  services: Collection = collection,
   authority: Layer.Layer<DebugAuthority> = debugAuthorityLayer,
 ) =>
   SessionServer.layer(tuiLogFile).pipe(
     Layer.provideMerge(Layer.merge(writesOver(services), authority)),
     Layer.provideMerge(
-      Layer.succeed(
+      Layer.effect(
         SessionConfig,
-        SessionConfig.of({ settings: Schema.decodeSync(SessionSettings)(settings), problem: Option.none() }),
+        Schema.decodeEffect(SessionSettings)(settings).pipe(
+          Effect.map((decoded) => SessionConfig.of({ settings: decoded, problem: Option.none() })),
+          Effect.orDie,
+        ),
       ),
     ),
     Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown(environment))),
   )
 
+type SessionApi = ReturnType<typeof servedSession>
+
+/**
+ * The session API and its shared writes over `services` (by default real DevTools clients, span store and metrics
+ * poller) and `authority` (by default the real debugger authority), configured by `settings` (missing keys take their
+ * defaults, and the DevTools server binds `server.port`) and reading only the environment variables in `environment`.
+ */
+export const sessionApi: {
+  (
+    environment: Record<string, string>,
+    services?: Collection,
+    authority?: Layer.Layer<DebugAuthority>,
+  ): (settings: Settings) => SessionApi
+  (
+    settings: Settings,
+    environment: Record<string, string>,
+    services?: Collection,
+    authority?: Layer.Layer<DebugAuthority>,
+  ): SessionApi
+} = Function.dual((args) => Predicate.isNotUndefined(args[1]) && !Layer.isLayer(args[1]), servedSession)
+
 type Session = {
-  readonly settings?: typeof SessionSettings.Encoded
+  readonly settings?: Settings
   readonly environment?: Record<string, string>
-  readonly services?: Layer.Layer<DevToolsClients | SpanStore | MetricsPoller>
+  readonly services?: Collection
   readonly authority?: Layer.Layer<DebugAuthority>
 }
 
-/** Runs `body` inside `sessionApi`, with `XDG_STATE_HOME` a fresh temporary directory unless `environment` sets it. */
-export const inSession = <A, E, R>(body: Effect.Effect<A, E, R>, session: Session = {}) =>
+const runInSession = <A, E, R>(body: Effect.Effect<A, E, R>, session: Session = {}) =>
   FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped({ prefix: "efftui-session-" })).pipe(
     Effect.flatMap((stateHome) =>
       body.pipe(
@@ -91,6 +114,14 @@ export const inSession = <A, E, R>(body: Effect.Effect<A, E, R>, session: Sessio
     ),
   )
 
+type InSession<A, E, R> = ReturnType<typeof runInSession<A, E, R>>
+
+/** Runs `body` inside `sessionApi`, with `XDG_STATE_HOME` a fresh temporary directory unless `environment` sets it. */
+export const inSession: {
+  (session?: Session): <A, E, R>(body: Effect.Effect<A, E, R>) => InSession<A, E, R>
+  <A, E, R>(body: Effect.Effect<A, E, R>, session?: Session): InSession<A, E, R>
+} = Function.dual((args) => Effect.isEffect(args[0]), runInSession)
+
 export const apiClientWith = Effect.fnUntraced(function* (password: string) {
   const session = yield* SessionEndpoint
 
@@ -103,9 +134,12 @@ export const apiClientWith = Effect.fnUntraced(function* (password: string) {
   )
 }, Effect.provide(FetchHttpClient.layer))
 
-export const apiClient = SessionEndpoint.use(({ password }) => apiClientWith(Redacted.value(password)))
+export const apiClient = SessionEndpoint.use(({ password }) => password.pipe(Redacted.value, apiClientWith))
 
-export const basic = (username: string, password: string) => `Basic ${btoa(`${username}:${password}`)}`
+export const basic: {
+  (password: string): (username: string) => string
+  (username: string, password: string): string
+} = Function.dual(2, (username: string, password: string) => `Basic ${btoa(`${username}:${password}`)}`)
 
 export const sessionCredentials = SessionEndpoint.useSync(({ password }) => ({
   authorization: basic(Username, Redacted.value(password)),
@@ -160,17 +194,9 @@ export const sessionLog = Logger.layer([Logger.consoleLogFmt])
 
 const claimWarning = /level=WARN .*message="A TUI claim from a consumer with no open event stream: [^"]+".*/
 
+const claimWarningIn = (line: string) =>
+  Option.fromNullOr(claimWarning.exec(line)).pipe(Option.map(([matched]) => matched.replace(/fiber=#\d+ /, "")))
+
 export const claimWarnings = TestConsole.logLines.pipe(
-  Effect.map(
-    Array.flatMap((line) =>
-      Array.map(
-        Option.toArray(
-          Option.flatMap(Option.liftPredicate(line, Predicate.isString), (text) =>
-            Option.fromNullOr(claimWarning.exec(text)),
-          ),
-        ),
-        ([matched]) => matched.replace(/fiber=#\d+ /, ""),
-      ),
-    ),
-  ),
+  Effect.map((lines) => Array.getSomes(Array.map(Array.filter(lines, Predicate.isString), claimWarningIn))),
 )

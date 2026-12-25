@@ -1,10 +1,15 @@
-import { appendFileSync } from "node:fs"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
 
+import { BunFileSystem } from "@effect/platform-bun"
 import { runCli } from "@efftui/app/cli.ts"
 
 const [runtime = "", program = "", counter = "", ...args] = process.argv
 
-appendFileSync(counter, `${process.pid}\n`)
+await FileSystem.FileSystem.use((fs) => fs.writeFileString(counter, `${process.pid}\n`, { flag: "a" })).pipe(
+  Effect.provide(BunFileSystem.layer),
+  Effect.runPromise,
+)
 
 process.argv = [runtime, program, ...args]
 

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 
 import { RGBA } from "@opentui/core"
@@ -9,7 +11,7 @@ import { contrast } from "./contrast.ts"
 import { legible } from "./legible.ts"
 import { Theme } from "./palette.ts"
 
-const decodeTheme = Schema.decodeSync(Theme)
+const decodeTheme = Function.flow(Schema.decodeResult(Theme), Result.getOrThrow)
 
 const tokyoNight = {
   background: "#1a1b26",

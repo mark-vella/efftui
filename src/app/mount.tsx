@@ -1,6 +1,8 @@
 import type * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
+import type * as Scope from "effect/Scope"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import { createRef } from "react"
 
@@ -40,7 +42,7 @@ const mountOn = Effect.fn("mountApp")(function* (
       AtomRegistry.make({
         scheduleTask,
         defaultIdleTTL: 400,
-        initialValues: [runAppOn(Layer.succeedContext(services))],
+        initialValues: [services.pipe(Layer.succeedContext, runAppOn)],
       }),
     ),
     (created) => Effect.sync(() => created.dispose()),
@@ -51,10 +53,19 @@ const mountOn = Effect.fn("mountApp")(function* (
   yield* AtomRegistry.mount(registry, omarchyAtom)
   yield* AtomRegistry.mount(registry, tracer.actor)
   yield* AtomRegistry.mount(registry, metricsSection.actor)
-  yield* Effect.forEach(metricsViewActors, (actor) => AtomRegistry.mount(registry, actor), { discard: true })
+  yield* Effect.forEach(metricsViewActors, (actor) => AtomRegistry.mount(registry, actor), {
+    concurrency: 1,
+    discard: true,
+  })
   yield* AtomRegistry.mount(registry, commands.actor)
-  yield* Effect.forEach(appLifetimeDebugActors, (actor) => AtomRegistry.mount(registry, actor), { discard: true })
-  yield* Effect.forEach(tracerViewActors, (actor) => AtomRegistry.mount(registry, actor), { discard: true })
+  yield* Effect.forEach(appLifetimeDebugActors, (actor) => AtomRegistry.mount(registry, actor), {
+    concurrency: 1,
+    discard: true,
+  })
+  yield* Effect.forEach(tracerViewActors, (actor) => AtomRegistry.mount(registry, actor), {
+    concurrency: 1,
+    discard: true,
+  })
 
   const actor = yield* AtomRegistry.getResult(registry, appActor)
   const themeActor = yield* AtomRegistry.getResult(registry, themes.actor)
@@ -80,7 +91,7 @@ const mountOn = Effect.fn("mountApp")(function* (
   const helpScroll = createRef<ScrollBoxRenderable>()
 
   yield* Effect.acquireRelease(
-    Effect.sync(() => registerAppKeymap(keymap, keybinds, registry, actor, helpScroll)),
+    Effect.sync(() => registerAppKeymap({ keymap, keybinds, registry, appActor: actor, helpScroll })),
     (unregister) => Effect.sync(unregister),
   )
 
@@ -104,5 +115,16 @@ const mountOn = Effect.fn("mountApp")(function* (
   return actor
 })
 
-export const mountApp = <E,>(renderer: CliRenderer, layer: Layer.Layer<Layer.Success<AppLayer>, E>) =>
-  Layer.build(layer).pipe(Effect.flatMap((services) => mountOn(renderer, services)))
+type MountedActor = Effect.Success<ReturnType<typeof mountOn>>
+
+export const mountApp: {
+  <E>(
+    layer: Layer.Layer<Layer.Success<AppLayer>, E>,
+  ): (renderer: CliRenderer) => Effect.Effect<MountedActor, E, Scope.Scope>
+  <E>(
+    renderer: CliRenderer,
+    layer: Layer.Layer<Layer.Success<AppLayer>, E>,
+  ): Effect.Effect<MountedActor, E, Scope.Scope>
+} = Function.dual(2, <E,>(renderer: CliRenderer, layer: Layer.Layer<Layer.Success<AppLayer>, E>) =>
+  Layer.build(layer).pipe(Effect.flatMap((services) => mountOn(renderer, services))),
+)

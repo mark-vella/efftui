@@ -19,7 +19,7 @@ export class SelectionGate extends Context.Service<
     readonly entered: Deferred.Deferred<void>
     readonly release: Deferred.Deferred<void>
   }
->()("efftui/testing/SelectionGate") {}
+>()("@markvella/efftui/testing/selection-gate/SelectionGate") {}
 
 export const selectionGateLayer = Layer.effect(
   SelectionGate,
@@ -50,7 +50,9 @@ const delayed = (gate: SelectionGate["Service"]) =>
 export const gatedSelectionWith = (gate: SelectionGate["Service"]) =>
   Layer.mergeAll(devToolsClientsLayer, spanStoreLayer, metricsPollerLayer.pipe(Layer.provide(delayed(gate))))
 
-export const gatedSelection = Layer.unwrap(Effect.map(SelectionGate, gatedSelectionWith)).pipe(
+export const gatedSelection = SelectionGate.pipe(
+  Effect.map(gatedSelectionWith),
+  Layer.unwrap,
   Layer.provideMerge(selectionGateLayer),
 )
 

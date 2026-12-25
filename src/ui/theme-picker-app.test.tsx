@@ -19,7 +19,7 @@ import { themeEntries } from "@efftui/theme/picker.ts"
 import { rgbToHex } from "@opentui/core"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
+Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
 
 const tokyoNightApp = appLayerWith(appConfigTestLayer({ theme: "tokyo-night", server: { port: 0 } }))
 
@@ -45,9 +45,10 @@ const backgroundOf = (theme: BuiltInThemeId) => Option.some(builtInThemes[theme]
 const listedTitles = (setup: TestRendererSetup) => {
   const frame = setup.captureCharFrame()
 
-  return Array.filter(
-    Array.map(themeEntries(Option.none()), (entry) => entry.title),
-    (title) => frame.includes(`│ ▸ ${title} `) || frame.includes(`│   ${title} `),
+  return Option.none().pipe(
+    themeEntries,
+    Array.map((entry) => entry.title),
+    Array.filter((title) => frame.includes(`│ ▸ ${title} `) || frame.includes(`│   ${title} `)),
   )
 }
 

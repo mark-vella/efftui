@@ -49,7 +49,7 @@ const after = Effect.fnUntraced(function* (actor: ThemeActor, events: ReadonlyAr
       yield* send(actor, event)
       yield* waitFor(actor, (snapshot) => snapshot !== before)
     }),
-    { discard: true },
+    { concurrency: 1, discard: true },
   )
 
   return actor.getSnapshot()
@@ -106,8 +106,10 @@ describe("theme machine", () => {
 
       yield* after(actor, [opened])
 
-      const trail = yield* Effect.forEach([next, next, previous, previous, previous], (event) =>
-        Effect.map(after(actor, [event]), shown),
+      const trail = yield* Effect.forEach(
+        [next, next, previous, previous, previous],
+        (event) => Effect.map(after(actor, [event]), shown),
+        { concurrency: 1 },
       )
 
       expect(trail).toEqual(["white", "catppuccin", "white", "vscode-dark-plus", "vantablack"])
@@ -136,7 +138,9 @@ describe("theme machine", () => {
 
       yield* after(actor, [opened, filter("dark")])
 
-      const trail = yield* Effect.forEach([next, next], (event) => Effect.map(after(actor, [event]), shown))
+      const trail = yield* Effect.forEach([next, next], (event) => Effect.map(after(actor, [event]), shown), {
+        concurrency: 1,
+      })
 
       expect(trail).toEqual(["vscode-dark-plus", "github-dark"])
     }).pipe(withTheme("tokyo-night")),

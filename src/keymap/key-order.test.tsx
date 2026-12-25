@@ -15,7 +15,7 @@ import { populatedApp } from "@efftui/testing/populated-app.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
 
-setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
+Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
 
 const ctrlX = "\u0018"
 
@@ -35,9 +35,16 @@ const tracerWithOneSpan = (copies: Ref.Ref<ReadonlyArray<string>>): AppLayer =>
     Layer.provideMerge(appLayerOn(0, terminalRecordingLayer(copies))),
   )
 
+const tracerWithTwoRoots = (copies: Ref.Ref<ReadonlyArray<string>>): AppLayer =>
+  Layer.effectDiscard(
+    SpanStore.use((store) =>
+      Effect.forEach(twoRoots, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
+    ),
+  ).pipe(Layer.provideMerge(appLayerOn(0, terminalRecordingLayer(copies))))
+
 const startOnClientsPane = async () => {
   const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
-  const setup = await startSession(tracerWithOneSpan(copies))
+  const setup = await copies.pipe(tracerWithOneSpan, startSession())
 
   return { setup, copies }
 }
@@ -76,7 +83,7 @@ describe("keys that change focus, surface or mode act before the keys after them
       open: (location) => Ref.update(opened, Array.append(location)).pipe(Effect.as("code")),
     })
 
-    const setup = await startSession(Layer.merge(tracerWithOneSpan(copies), editor))
+    const setup = await copies.pipe(tracerWithOneSpan, Layer.merge(editor), startSession())
 
     await pressInOneRead(setup, "]o")
     await frameShowing(setup, "Opened")
@@ -106,14 +113,7 @@ describe("keys that change focus, surface or mode act before the keys after them
 
   test("tab, ] and tab in one read land on the Tracer's main pane, so a later j moves the span cursor", async () => {
     const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
-
-    const setup = await startSession(
-      Layer.effectDiscard(
-        SpanStore.use((store) =>
-          Effect.forEach(twoRoots, (message) => store.ingest(reported(message)), { discard: true }),
-        ),
-      ).pipe(Layer.provideMerge(appLayerOn(0, terminalRecordingLayer(copies)))),
-    )
+    const setup = await copies.pipe(tracerWithTwoRoots, startSession())
 
     await pressInOneRead(setup, "\t]\t")
     await frameShowing(setup, "Tree · newest first")
@@ -125,14 +125,7 @@ describe("keys that change focus, surface or mode act before the keys after them
 
   test("v and j in one read move the cursor of the Operations view v showed, not the Tracer tree's", async () => {
     const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
-
-    const setup = await startSession(
-      Layer.effectDiscard(
-        SpanStore.use((store) =>
-          Effect.forEach(twoRoots, (message) => store.ingest(reported(message)), { discard: true }),
-        ),
-      ).pipe(Layer.provideMerge(appLayerOn(0, terminalRecordingLayer(copies)))),
-    )
+    const setup = await copies.pipe(tracerWithTwoRoots, startSession())
 
     await press(setup, "]")
     await pressInOneRead(setup, "vj")

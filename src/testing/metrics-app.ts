@@ -2,11 +2,13 @@ import * as Array from "effect/Array"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Record from "effect/Record"
 import * as Ref from "effect/Ref"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
@@ -27,10 +29,13 @@ const decodeMetricsRequest = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.MetricsRequest)),
 )
 
-const encodeSnapshot = Schema.encodeSync(Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.MetricsSnapshot)))
+const encodeSnapshot = Schema.encodeResult(Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.MetricsSnapshot)))
 
-const snapshotLine = (metrics: ReadonlyArray<DevToolsSchema.Metric>) =>
-  `${encodeSnapshot(DevToolsSchema.MetricsSnapshot.make({ metrics }))}\n`
+const snapshotLine = (metrics: ReadonlyArray<DevToolsSchema.Metric>) => {
+  const encoded = encodeSnapshot(DevToolsSchema.MetricsSnapshot.make({ metrics }))
+
+  return `${Result.getOrThrow(encoded)}\n`
+}
 
 const metricsRequestCount = (frame: string) =>
   Array.countBy(frame.split("\n"), (line) => Option.isSome(decodeMetricsRequest(line)))
@@ -64,7 +69,9 @@ export const connectMetricsApp = Effect.fnUntraced(function* (
   const receive = (frame: string) => Effect.replicateEffect(answer, metricsRequestCount(frame), { discard: true })
 
   yield* reader.pull.pipe(
-    Effect.flatMap((frames) => Effect.forEach(Array.filter(frames, Predicate.isString), receive, { discard: true })),
+    Effect.flatMap((frames) =>
+      Effect.forEach(Array.filter(frames, Predicate.isString), receive, { concurrency: 1, discard: true }),
+    ),
     Effect.forever,
     Effect.ignore,
     Effect.forkScoped,
@@ -90,50 +97,69 @@ type Labels = {
   readonly attributes?: Record<string, string>
 }
 
-export const counter = (
-  id: string,
-  count: number | bigint,
-  attributes?: Record<string, string>,
-  { description }: Labels = {},
-): DevToolsSchema.Metric => ({
-  id,
-  type: "Counter",
-  description,
-  attributes,
-  state: { count, incremental: false },
-})
+const startsWithId = (args: IArguments) => Predicate.isString(args[0])
 
-export const gauge = (
-  id: string,
-  value: number | bigint,
-  { description, attributes }: Labels = {},
-): DevToolsSchema.Metric => ({
-  id,
-  type: "Gauge",
-  description,
-  attributes,
-  state: { value },
-})
+export const counter: {
+  (count: number | bigint, attributes?: Record<string, string>, labels?: Labels): (id: string) => DevToolsSchema.Metric
+  (id: string, count: number | bigint, attributes?: Record<string, string>, labels?: Labels): DevToolsSchema.Metric
+} = Function.dual(
+  startsWithId,
+  (
+    id: string,
+    count: number | bigint,
+    attributes?: Record<string, string>,
+    { description }: Labels = {},
+  ): DevToolsSchema.Metric => ({
+    id,
+    type: "Counter",
+    description,
+    attributes,
+    state: { count, incremental: false },
+  }),
+)
 
-export const frequency = (
-  id: string,
-  occurrences: Record<string, number>,
-  { description, attributes }: Labels = {},
-): DevToolsSchema.Metric => ({
-  id,
-  type: "Frequency",
-  description,
-  attributes,
-  state: { occurrences: new Map(Record.toEntries(occurrences)) },
-})
+export const gauge: {
+  (value: number | bigint, labels?: Labels): (id: string) => DevToolsSchema.Metric
+  (id: string, value: number | bigint, labels?: Labels): DevToolsSchema.Metric
+} = Function.dual(
+  startsWithId,
+  (id: string, value: number | bigint, { description, attributes }: Labels = {}): DevToolsSchema.Metric => ({
+    id,
+    type: "Gauge",
+    description,
+    attributes,
+    state: { value },
+  }),
+)
 
-export const histogram = (id: string, bounds: ReadonlyArray<number>): DevToolsSchema.Metric => ({
+export const frequency: {
+  (occurrences: Record<string, number>, labels?: Labels): (id: string) => DevToolsSchema.Metric
+  (id: string, occurrences: Record<string, number>, labels?: Labels): DevToolsSchema.Metric
+} = Function.dual(
+  startsWithId,
+  (
+    id: string,
+    occurrences: Record<string, number>,
+    { description, attributes }: Labels = {},
+  ): DevToolsSchema.Metric => ({
+    id,
+    type: "Frequency",
+    description,
+    attributes,
+    state: { occurrences: new Map(Record.toEntries(occurrences)) },
+  }),
+)
+
+export const histogram: {
+  (bounds: ReadonlyArray<number>): (id: string) => DevToolsSchema.Metric
+  (id: string, bounds: ReadonlyArray<number>): DevToolsSchema.Metric
+} = Function.dual(2, (id: string, bounds: ReadonlyArray<number>): DevToolsSchema.Metric => ({
   id,
   type: "Histogram",
   description: undefined,
   attributes: undefined,
   state: { buckets: Array.map(bounds, (bound) => [bound, 0] as const), count: 0, min: 0, max: 0, sum: 0 },
-})
+}))
 
 type Lifetime = {
   readonly count: number
@@ -142,43 +168,72 @@ type Lifetime = {
   readonly max?: number
 }
 
-export const observedHistogram = (
-  id: string,
-  cumulative: ReadonlyArray<readonly [bound: number, observations: number]>,
-  { count, sum, min = 0, max = 0 }: Lifetime,
-  attributes?: Record<string, string>,
-  { description }: Labels = {},
-): DevToolsSchema.Metric => ({
-  id,
-  type: "Histogram",
-  description,
-  attributes,
-  state: { buckets: cumulative, count, min, max, sum },
-})
+type CumulativeBuckets = ReadonlyArray<readonly [bound: number, observations: number]>
 
-export const summary = (
-  id: string,
-  quantiles: ReadonlyArray<readonly [quantile: number, value: number | undefined]>,
-  { count, sum, min = 0, max = 0 }: Lifetime = { count: 0, sum: 0 },
-  { description, attributes }: Labels = {},
-): DevToolsSchema.Metric => ({
-  id,
-  type: "Summary",
-  description,
-  attributes,
-  state: { quantiles, count, min, max, sum },
-})
+export const observedHistogram: {
+  (
+    cumulative: CumulativeBuckets,
+    lifetime: Lifetime,
+    attributes?: Record<string, string>,
+    labels?: Labels,
+  ): (id: string) => DevToolsSchema.Metric
+  (
+    id: string,
+    cumulative: CumulativeBuckets,
+    lifetime: Lifetime,
+    attributes?: Record<string, string>,
+    labels?: Labels,
+  ): DevToolsSchema.Metric
+} = Function.dual(
+  startsWithId,
+  (
+    id: string,
+    cumulative: CumulativeBuckets,
+    { count, sum, min = 0, max = 0 }: Lifetime,
+    attributes?: Record<string, string>,
+    { description }: Labels = {},
+  ): DevToolsSchema.Metric => ({
+    id,
+    type: "Histogram",
+    description,
+    attributes,
+    state: { buckets: cumulative, count, min, max, sum },
+  }),
+)
+
+type Quantiles = ReadonlyArray<readonly [quantile: number, value: number | undefined]>
+
+export const summary: {
+  (quantiles: Quantiles, lifetime?: Lifetime, labels?: Labels): (id: string) => DevToolsSchema.Metric
+  (id: string, quantiles: Quantiles, lifetime?: Lifetime, labels?: Labels): DevToolsSchema.Metric
+} = Function.dual(
+  startsWithId,
+  (
+    id: string,
+    quantiles: Quantiles,
+    { count, sum, min = 0, max = 0 }: Lifetime = { count: 0, sum: 0 },
+    { description, attributes }: Labels = {},
+  ): DevToolsSchema.Metric => ({
+    id,
+    type: "Summary",
+    description,
+    attributes,
+    state: { quantiles, count, min, max, sum },
+  }),
+)
 
 type Polling = {
   readonly client: ClientId
   readonly every: Duration.Duration
 }
 
+type Polls = Array.NonEmptyReadonlyArray<ReadonlyArray<DevToolsSchema.Metric>>
+
 /** A `MetricsPoller` that polled `client` once for each of `polls`, `every` apart, the last just now. */
-export const polledMetrics = (
-  polls: Array.NonEmptyReadonlyArray<ReadonlyArray<DevToolsSchema.Metric>>,
-  { client, every }: Polling,
-) =>
+export const polledMetrics: {
+  (polling: Polling): (polls: Polls) => Layer.Layer<MetricsPoller>
+  (polls: Polls, polling: Polling): Layer.Layer<MetricsPoller>
+} = Function.dual(2, (polls: Polls, { client, every }: Polling) =>
   Layer.effect(
     MetricsPoller,
     Effect.gen(function* () {
@@ -217,8 +272,12 @@ export const polledMetrics = (
           Stream.map(({ interval }) => interval),
           Stream.changes,
         ),
-        refresh: () => current.pipe(Effect.map((polled) => Refreshed.Recorded({ polled }))),
-        setPollInterval: (interval) => Projection.update(state, (projected) => ({ ...projected, interval })),
+        refresh: Effect.fn("MetricsPoller.refresh")(() =>
+          current.pipe(Effect.map((polled) => Refreshed.Recorded({ polled }))),
+        ),
+        setPollInterval: Effect.fn("MetricsPoller.setPollInterval")((interval) =>
+          Projection.update(state, (projected) => ({ ...projected, interval })),
+        ),
         pause: Projection.update(state, (projected) => ({
           ...projected,
           polled: { ...projected.polled, status: paused.status },
@@ -227,9 +286,13 @@ export const polledMetrics = (
         resume: setPolled(polling),
       })
     }),
-  )
+  ),
+)
 
-export const writablePolledMetrics = (
-  polls: Array.NonEmptyReadonlyArray<ReadonlyArray<DevToolsSchema.Metric>>,
-  polling: Polling,
-) => Layer.fresh(sessionWritesLayer).pipe(Layer.provideMerge(polledMetrics(polls, polling)))
+const withWrites = (poller: Layer.Layer<MetricsPoller>) =>
+  Layer.fresh(sessionWritesLayer).pipe(Layer.provideMerge(poller))
+
+export const writablePolledMetrics: {
+  (polling: Polling): (polls: Polls) => ReturnType<typeof withWrites>
+  (polls: Polls, polling: Polling): ReturnType<typeof withWrites>
+} = Function.dual(2, (polls: Polls, polling: Polling) => withWrites(polledMetrics(polls, polling)))

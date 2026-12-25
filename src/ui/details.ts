@@ -4,6 +4,7 @@ import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
+import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 
@@ -12,6 +13,7 @@ import type { Copyable } from "@efftui/commands/selection.ts"
 import type { CommandId } from "@efftui/keymap/keybind.ts"
 
 import { cellWidth, displayText, endEllipsis, padEndToCells, tokenEllipsis } from "./display-text.ts"
+import type { DisplayText } from "./display-text.ts"
 import { numberLines } from "./numbered-lines.ts"
 import type { NumberedLine } from "./numbered-lines.ts"
 
@@ -28,20 +30,24 @@ export type DetailLine = Data.TaggedEnum<{
 
 export const DetailLine = Data.taggedEnum<DetailLine>()
 
-export const title = (text: string, tone: Tone = "text", copy: Option.Option<Copyable> = Option.none()) =>
+type LineOptions = [tone?: Tone, copy?: Option.Option<Copyable>]
+
+export const title = (text: string, ...[tone = "text", copy = Option.none()]: LineOptions) =>
   DetailLine.Title({ text, tone, copy })
 
 export const heading = (text: string) => DetailLine.Heading({ text })
 
-export const text = (content: string, tone: Tone = "text", copy: Option.Option<Copyable> = Option.none()) =>
+export const text = (content: string, ...[tone = "text", copy = Option.none()]: LineOptions) =>
   DetailLine.Text({ text: content, tone, copy })
 
-export const fact = (
-  label: string,
-  value: string,
-  copy: Option.Option<Copyable> = Option.none(),
-  tone: Tone = "text",
-) => DetailLine.Fact({ label, value, tone, copy })
+export const fact: {
+  (value: string, copy?: Option.Option<Copyable>, tone?: Tone): (label: string) => DetailLine
+  (label: string, value: string, copy?: Option.Option<Copyable>, tone?: Tone): DetailLine
+} = Function.dual(
+  (args) => Predicate.isString(args[1]),
+  (label: string, value: string, copy: Option.Option<Copyable> = Option.none(), tone: Tone = "text"): DetailLine =>
+    DetailLine.Fact({ label, value, tone, copy }),
+)
 
 export const blank = DetailLine.Blank()
 
@@ -50,13 +56,22 @@ export const mostFactLabelCells = (columns: number) => Number.max(Math.floor(col
 const factLabels = (lines: ReadonlyArray<DetailLine>) =>
   Array.flatMap(lines, (line) => (DetailLine.$is("Fact")(line) ? [cellWidth(displayText(line.label))] : []))
 
-export const factLabelCells = (lines: ReadonlyArray<DetailLine>, columns: number) =>
+export const factLabelCells: {
+  (columns: number): (lines: ReadonlyArray<DetailLine>) => number
+  (lines: ReadonlyArray<DetailLine>, columns: number): number
+} = Function.dual(2, (lines: ReadonlyArray<DetailLine>, columns: number): number =>
   Number.min(
     Array.reduce(factLabels(lines), 0, (widest, cells) => Number.max(widest, cells)) + 2,
     mostFactLabelCells(columns),
-  )
+  ),
+)
 
-export const fittedFact = (label: string, value: string, labelWidth: number, columns: number) => {
+type FittedFact = { readonly label: string; readonly value: DisplayText }
+
+export const fittedFact: {
+  (value: string, labelWidth: number, columns: number): (label: string) => FittedFact
+  (label: string, value: string, labelWidth: number, columns: number): FittedFact
+} = Function.dual(4, (label: string, value: string, labelWidth: number, columns: number): FittedFact => {
   const ownLabel = Number.min(cellWidth(displayText(label)) + 2, labelWidth)
   const width = cellWidth(displayText(value)) <= columns - labelWidth ? labelWidth : ownLabel
 
@@ -64,10 +79,14 @@ export const fittedFact = (label: string, value: string, labelWidth: number, col
     label: padEndToCells(endEllipsis(displayText(label), width - 2), width),
     value: tokenEllipsis(value, columns - width),
   }
-}
+})
 
-export const group = (name: string, lines: ReadonlyArray<DetailLine>): ReadonlyArray<DetailLine> =>
-  Array.isReadonlyArrayNonEmpty(lines) ? [blank, heading(name), ...lines] : []
+export const group: {
+  (lines: ReadonlyArray<DetailLine>): (name: string) => ReadonlyArray<DetailLine>
+  (name: string, lines: ReadonlyArray<DetailLine>): ReadonlyArray<DetailLine>
+} = Function.dual(2, (name: string, lines: ReadonlyArray<DetailLine>): ReadonlyArray<DetailLine> =>
+  Array.isReadonlyArrayNonEmpty(lines) ? [blank, heading(name), ...lines] : [],
+)
 
 export const copyOf = DetailLine.$match({
   Title: ({ copy }) => copy,
@@ -81,8 +100,12 @@ export const copyOf = DetailLine.$match({
 export const cursorStops = (lines: ReadonlyArray<DetailLine>): ReadonlyArray<number> =>
   Array.filterMap(lines, (line, index) => (DetailLine.$is("Blank")(line) ? Result.failVoid : Result.succeed(index)))
 
-export const shownOffset = (offset: number, lineCount: number, rows: number) =>
-  Number.clamp(offset, { minimum: 0, maximum: Number.max(lineCount - rows, 0) })
+export const shownOffset: {
+  (lineCount: number, rows: number): (offset: number) => number
+  (offset: number, lineCount: number, rows: number): number
+} = Function.dual(3, (offset: number, lineCount: number, rows: number): number =>
+  Number.clamp(offset, { minimum: 0, maximum: Number.max(lineCount - rows, 0) }),
+)
 
 export const LineCursor = Schema.Struct({ line: Schema.Int, top: Schema.Int })
 
@@ -93,30 +116,38 @@ export const cursorAtTop: LineCursor = { line: 0, top: 0 }
 const stopIndex = (stops: ReadonlyArray<number>, line: number) =>
   Number.clamp(line, { minimum: 0, maximum: Number.max(stops.length - 1, 0) })
 
-export const cursorLine = (cursor: LineCursor, lines: ReadonlyArray<DetailLine>): Option.Option<number> => {
+export const cursorLine: {
+  (lines: ReadonlyArray<DetailLine>): (cursor: LineCursor) => Option.Option<number>
+  (cursor: LineCursor, lines: ReadonlyArray<DetailLine>): Option.Option<number>
+} = Function.dual(2, (cursor: LineCursor, lines: ReadonlyArray<DetailLine>): Option.Option<number> => {
   const stops = cursorStops(lines)
 
   return Array.get(stops, stopIndex(stops, cursor.line))
-}
+})
 
-export const movedCursor = (
-  cursor: LineCursor,
-  lines: ReadonlyArray<DetailLine>,
-  rows: number,
-  offset: number,
-): LineCursor => {
-  const stops = cursorStops(lines)
-  const line = stopIndex(stops, cursor.line + offset)
-  const at = Option.getOrElse(Array.get(stops, line), () => 0)
+export const movedCursor: {
+  (lines: ReadonlyArray<DetailLine>, rows: number, offset: number): (cursor: LineCursor) => LineCursor
+  (cursor: LineCursor, lines: ReadonlyArray<DetailLine>, rows: number, offset: number): LineCursor
+} = Function.dual(
+  4,
+  (cursor: LineCursor, lines: ReadonlyArray<DetailLine>, rows: number, offset: number): LineCursor => {
+    const stops = cursorStops(lines)
+    const line = stopIndex(stops, cursor.line + offset)
+    const at = Option.getOrElse(Array.get(stops, line), () => 0)
 
-  return { line, top: scrollTopFor(cursor.top, at, lines.length, rows) }
-}
+    return { line, top: scrollTopFor(cursor.top, at, lines.length, rows) }
+  },
+)
 
-export const copyAtCursor = (cursor: LineCursor, lines: ReadonlyArray<DetailLine>): Option.Option<Copyable> =>
-  Option.flatMap(
-    Option.flatMap(cursorLine(cursor, lines), (index) => Array.get(lines, index)),
-    copyOf,
-  )
+export const copyAtCursor: {
+  (lines: ReadonlyArray<DetailLine>): (cursor: LineCursor) => Option.Option<Copyable>
+  (cursor: LineCursor, lines: ReadonlyArray<DetailLine>): Option.Option<Copyable>
+} = Function.dual(2, (cursor: LineCursor, lines: ReadonlyArray<DetailLine>): Option.Option<Copyable> =>
+  cursorLine(cursor, lines).pipe(
+    Option.flatMap((index) => Array.get(lines, index)),
+    Option.flatMap(copyOf),
+  ),
+)
 
 export type Ranked = {
   readonly line: DetailLine
@@ -145,10 +176,13 @@ export type DetailsView = {
   readonly summary: ReadonlyArray<Ranked>
 }
 
-export const shownLines = (
-  view: DetailsView,
-  shown: { readonly full: boolean; readonly top: number; readonly rows: number },
-): ReadonlyArray<NumberedLine<DetailLine>> =>
+type ShownRows = { readonly full: boolean; readonly top: number; readonly rows: number }
+
+export const shownLines: {
+  (shown: ShownRows): (view: DetailsView) => ReadonlyArray<NumberedLine<DetailLine>>
+  (view: DetailsView, shown: ShownRows): ReadonlyArray<NumberedLine<DetailLine>>
+} = Function.dual(2, (view: DetailsView, shown: ShownRows): ReadonlyArray<NumberedLine<DetailLine>> =>
   shown.full
     ? Function.pipe(numberLines(view.full), Array.drop(shown.top), Array.take(shown.rows))
-    : fittedLines(view.summary, shown.rows)
+    : fittedLines(view.summary, shown.rows),
+)

@@ -44,7 +44,7 @@ export class ThemeState extends Context.Service<
     readonly initial: ThemeId
     readonly save: (theme: ThemeId) => Effect.Effect<void, ThemeNotSaved>
   }
->()("efftui/theme/ThemeState") {}
+>()("@markvella/efftui/theme/ThemeState") {}
 
 export const themeStateLayer = Layer.effect(
   ThemeState,
@@ -65,9 +65,9 @@ export const themeStateLayer = Layer.effect(
           Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(configured)),
           Effect.catch((error) =>
             Effect.logWarning(
-              `Could not load the saved theme from ${file}; using the configured theme. Check that the file is readable and contains a supported theme ID.`,
+              "Could not load the saved theme; using the configured theme. Check that the file is readable and contains a supported theme ID.",
               Cause.fail(error),
-            ).pipe(Effect.as(configured)),
+            ).pipe(Effect.annotateLogs({ "theme.file": file }), Effect.as(configured)),
           ),
         ),
     )

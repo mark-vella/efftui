@@ -12,6 +12,7 @@ import { act } from "react"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { FiberId, RemoteValue, SpanFrame } from "@efftui/debugger/EffectDebugger.ts"
 import type { DebugSession } from "@efftui/debugger/EffectDebugger.ts"
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { appConfigTestLayer, appLayerWith } from "@efftui/testing/app-layer.ts"
 import { frameShowing, press, pressEach, pressLeader, startSession } from "@efftui/testing/app-session.ts"
@@ -25,7 +26,7 @@ import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
 import { RGBA } from "@opentui/core"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
+Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
 
 const primitive = (name: string, display: string) => ({ name, value: RemoteValue.Primitive({ display }) })
 
@@ -130,13 +131,13 @@ const outsideLightColors = (setup: TestRendererSetup, isLightBackground = inLigh
       [
         ...(drawn.text.trim() === "" || inLightPalette(drawn.fg) ? [] : [drawn.fg]),
         ...(isLightBackground(drawn.bg) ? [] : [drawn.bg]),
-      ].map((color) => `${colorKey(color)} in ${JSON.stringify(drawn.text)}`),
+      ].map((color) => `${colorKey(color)} in ${jsonLiteral(drawn.text)}`),
     ),
   )
 
 const illegibleText = (setup: TestRendererSetup) =>
   Array.filter(drawnSpans(setup), (drawn) => hasReadableText(drawn.text) && contrast(drawn.fg, drawn.bg) < 4.5).map(
-    (drawn) => `${JSON.stringify(drawn.text)}: ${contrast(drawn.fg, drawn.bg).toFixed(2)}`,
+    (drawn) => `${jsonLiteral(drawn.text)}: ${contrast(drawn.fg, drawn.bg).toFixed(2)}`,
   )
 
 describe("the GitHub Light theme", () => {

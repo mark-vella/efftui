@@ -7,6 +7,7 @@ import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 
 import { BunServices } from "@effect/platform-bun"
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
 
@@ -33,7 +34,7 @@ const sessionConfigWith = Effect.fnUntraced(function* (contents: Option.Option<s
   const environment = ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_CONFIG_HOME: configHome }))
 
   const { result: config, lines } = yield* withLogLines(
-    Effect.service(SessionConfig).pipe(Effect.provide(sessionConfigLayer.pipe(Layer.provideMerge(environment)))),
+    SessionConfig.pipe(Effect.service, Effect.provide(sessionConfigLayer.pipe(Layer.provideMerge(environment)))),
   )
 
   return {
@@ -58,7 +59,7 @@ describe("SessionConfig", () => {
   it.live("reads the server and metrics settings of $XDG_CONFIG_HOME/efftui/config.json", () =>
     Effect.gen(function* () {
       const { settings, issue } = yield* withFile(
-        JSON.stringify({
+        jsonLiteral({
           keybinds: { leader: "ctrl+a" },
           server: { host: "0.0.0.0", port: 4000, apiIdleTimeout: 30, cors: ["http://192.168.1.10:3001"] },
           metrics: { pollInterval: 2000 },
@@ -130,7 +131,7 @@ describe("SessionConfig", () => {
   it.live("a file holding only the TUI's keys gives the defaults, even with values the TUI would reject", () =>
     Effect.gen(function* () {
       const { settings, issue } = yield* withFile(
-        JSON.stringify({
+        jsonLiteral({
           keybinds: { pane_nexx: "n" },
           theme: "dark",
           debug: { spanStackIgnoreList: [""] },

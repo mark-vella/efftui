@@ -73,11 +73,12 @@ export const readConfigFile = Effect.fnUntraced(function* <Settings>(
 ): Effect.fn.Return<Configured<Settings>, never, FileSystem.FileSystem | Path.Path> {
   const location = yield* configFile
 
-  const read = yield* Effect.result(
-    Option.match(location, {
+  const read = yield* location.pipe(
+    Option.match({
       onNone: () => Effect.succeed(defaults),
       onSome: (file) => settingsIn(file, schema, defaults),
     }),
+    Effect.result,
   )
 
   if (Result.isSuccess(read)) {

@@ -2,9 +2,11 @@ import { describe, test } from "bun:test"
 import * as Array from "effect/Array"
 import * as Clock from "effect/Clock"
 import * as Config from "effect/Config"
+import * as Console from "effect/Console"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
@@ -23,6 +25,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BunServices } from "@effect/platform-bun"
 import type { AppLayer } from "@efftui/app/runtime.ts"
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { remoteServices } from "@efftui/remote/layer.ts"
 import { Username } from "@efftui/server/auth.ts"
@@ -31,7 +34,8 @@ import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
 import { appConfigTestLayer, appLayerWith, remoteAppLayerWith } from "./app-layer.ts"
-import { closeSession, inOrder, mountSession, nextFrame, press, stepWhile } from "./app-session.ts"
+import { closeSession, mountSession, nextFrame, press } from "./app-session.ts"
+import type { Key } from "./app-session.ts"
 
 /**
  * The remote TUI performance budget (decision trail `phase-5`, B1-B5), measured against a session in another process
@@ -52,7 +56,7 @@ const largeTrace = "src/demo/large-trace.ts"
 const markerProgram = "src/testing/fixtures/marker-program.ts"
 
 const settings = Effect.runSync(
-  Effect.all({
+  Config.all({
     port: Config.Int("EFFTUI_PORT").pipe(Config.withDefault(34_437)),
     budget: Config.String("EFFTUI_BUDGET").pipe(Config.withDefault("")),
     apiUrl: Config.String("EFFTUI_API_URL").pipe(Config.withDefault("")),
@@ -66,14 +70,19 @@ const devtoolsUrl = `ws://localhost:${settings.port}/?name=markers`
 
 const runs = settings.runs
 
-const report = (sample: Record<string, string | number | ReadonlyArray<number>>) => console.log(JSON.stringify(sample))
+const report = (sample: Record<string, string | number | ReadonlyArray<number>>) => Console.log(jsonLiteral(sample))
 
-const now = () => Duration.toMillis(Duration.nanos(Effect.runSync(Clock.monotonicTimeNanos)))
+const now = () => Clock.monotonicTimeNanos.pipe(Effect.runSync, Duration.nanos, Duration.toMillis)
 
-const runScoped = <A, E>(
-  effect: Effect.Effect<A, E, Scope.Scope | ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem>,
-  scope: Scope.Scope,
-) => Effect.runPromise(effect.pipe(Scope.provide(scope), Effect.provide(BunServices.layer)))
+const heldIn =
+  (scope: Scope.Scope) =>
+  <A, E>(effect: Effect.Effect<A, E, Scope.Scope | ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem>) =>
+    effect.pipe(Scope.provide(scope), Effect.provide(BunServices.layer))
+
+const eachRun = <E>(measure: (sample: number) => Effect.Effect<void, E>) =>
+  Effect.forEach(Array.range(1, runs), measure, { concurrency: 1, discard: true })
+
+const measureEachRun = <E>(measure: (sample: number) => Effect.Effect<void, E>) => Effect.runPromise(eachRun(measure))
 
 const contentLength = (value: string | undefined) => Option.getOrElse(Number.parse(value ?? "0"), () => 0)
 
@@ -126,29 +135,36 @@ const frameWhere = (setup: TestRendererSetup, found: (frame: string) => boolean,
     return Option.none<number>()
   })
 
-  return shownAt.pipe(Effect.repeat({ until: Option.isSome }), Effect.map(Option.getOrThrow), Effect.runPromise)
+  return shownAt.pipe(Effect.repeat({ until: Option.isSome }), Effect.map(Option.getOrThrow))
 }
 
 const occurrences = (frame: string, text: string) => String.split(frame, text).length - 1
 
 const size = { width: 160, height: 40 }
 
-const attachedFrame = async (layer: AppLayer, scope?: Scope.Closeable) => {
+const mounting = (layer: AppLayer, options: Parameters<typeof mountSession>[1]) =>
+  Effect.promise(() => mountSession(layer, options)).pipe(Effect.map(({ setup }) => setup))
+
+const pressing = (setup: TestRendererSetup, key: Key) => Effect.promise(() => press(setup, key))
+
+const closing = Effect.promise(() => closeSession())
+
+const attachedFrame = Effect.fnUntraced(function* (layer: AppLayer, scope?: Scope.Closeable) {
   const start = now()
-  const { setup } = await mountSession(layer, scope === undefined ? size : { ...size, scope })
+  const setup = yield* mounting(layer, scope === undefined ? size : { ...size, scope })
 
-  await press(setup, "]")
+  yield* pressing(setup, "]")
 
-  const root = await frameWhere(setup, (frame) => frame.includes("large.root"))
+  const root = yield* frameWhere(setup, (frame) => frame.includes("large.root"))
 
-  await press(setup, "l")
+  yield* pressing(setup, "l")
 
-  const children = await frameWhere(setup, (frame) => occurrences(frame, "large.child") >= 10)
+  const children = yield* frameWhere(setup, (frame) => occurrences(frame, "large.child") >= 10)
 
-  await closeSession()
+  yield* closing
 
   return { rootMillis: root - start, frameMillis: children - start }
-}
+})
 
 const spawned = (script: string, env: Record<string, string> = {}) =>
   ChildProcessSpawner.ChildProcessSpawner.use((spawner) =>
@@ -158,6 +174,7 @@ const spawned = (script: string, env: Record<string, string> = {}) =>
         extendEnv: true,
         stdin: "ignore",
         stderr: "ignore",
+        forceKillAfter: "5 seconds",
       }),
     ),
   )
@@ -234,55 +251,72 @@ const markersSeen = (frame: string, at: number, seen: ReadonlyMap<number, number
   ])
 
 const embeddedListening = Effect.gen(function* () {
-  const built = yield* Layer.build(appLayerWith(appConfigTestLayer({ server: { port: settings.port } })))
+  const layer = appLayerWith(appConfigTestLayer({ server: { port: settings.port } }))
+  const built = yield* Layer.build(layer)
 
   yield* DevToolsClients.use((clients) => clients.start(settings.port)).pipe(Effect.provideContext(built))
 
   return built
 })
 
+const fetchedLog = Ref.make<ReadonlyArray<Fetched>>([])
+
+const markerTimes = Ref.make<ReadonlyMap<number, number>>(new Map())
+
+const latenciesTo = (seen: ReadonlyMap<number, number>, ended: ReadonlyMap<number, number>) =>
+  Function.pipe(
+    Array.fromIterable(ended),
+    Array.map(([marker, endedAt]) =>
+      Option.map(Option.fromUndefinedOr(seen.get(marker)), (reachedAt) => reachedAt - endedAt),
+    ),
+    Array.getSomes,
+  )
+
 describe("remote TUI performance budget", () => {
   test.skipIf(settings.budget !== "attach")(
     "B1: from TUI start to the Tracer frame with large.root and its 10 children",
-    async () => {
-      await inOrder(Array.range(1, runs), async (sample) => {
-        const fetched = Ref.makeUnsafe<ReadonlyArray<Fetched>>([])
-        const { rootMillis, frameMillis } = await attachedFrame(remoteApp(fetched))
+    () =>
+      measureEachRun(
+        Effect.fnUntraced(function* (sample) {
+          const fetched = yield* fetchedLog
+          const { rootMillis, frameMillis } = yield* fetched.pipe(remoteApp, attachedFrame)
+          const requests = yield* Ref.get(fetched)
 
-        report({ budget: "B1", sample, rootMillis, frameMillis, treeBytes: treeFetchesOf(Ref.getUnsafe(fetched)) })
-      })
-    },
+          yield* report({ budget: "B1", sample, rootMillis, frameMillis, treeBytes: treeFetchesOf(requests) })
+        }),
+      ),
     300_000,
   )
 
   test.skipIf(settings.budget !== "frames")(
     "the remote Tracer frame at 160x40 and 80x24",
-    async () => {
-      await inOrder([size, { width: 80, height: 24 }], async (dimensions) => {
-        const fetched = Ref.makeUnsafe<ReadonlyArray<Fetched>>([])
-        const { setup } = await mountSession(remoteApp(fetched), dimensions)
+    () =>
+      Effect.forEach(
+        [size, { width: 80, height: 24 }],
+        Effect.fnUntraced(function* (dimensions) {
+          const fetched = yield* fetchedLog
+          const setup = yield* mounting(remoteApp(fetched), dimensions)
 
-        await press(setup, "]")
-        await frameWhere(setup, (frame) => frame.includes("large.root"))
-        await press(setup, "l")
-        await frameWhere(setup, (frame) => frame.includes("large.child"))
-
-        console.log(`--- ${dimensions.width}x${dimensions.height}\n${setup.captureCharFrame()}`)
-
-        await closeSession()
-      })
-    },
+          yield* pressing(setup, "]")
+          yield* frameWhere(setup, (frame) => frame.includes("large.root"))
+          yield* pressing(setup, "l")
+          yield* frameWhere(setup, (frame) => frame.includes("large.child"))
+          yield* Console.log(`--- ${dimensions.width}x${dimensions.height}\n${setup.captureCharFrame()}`)
+          yield* closing
+        }),
+        { concurrency: 1, discard: true },
+      ).pipe(Effect.runPromise),
     60_000,
   )
 
   test.skipIf(settings.budget !== "embedded")(
     "B4: the same frame in embedded mode, the app's own store already holding the trace",
-    async () => {
-      await inOrder(Array.range(1, runs), async (sample) => {
-        const scope = Scope.makeUnsafe()
+    () =>
+      measureEachRun(
+        Effect.fnUntraced(function* (sample) {
+          const scope = yield* Scope.make()
 
-        const context = await runScoped(
-          Effect.gen(function* () {
+          const context = yield* Effect.gen(function* () {
             const built = yield* embeddedListening
             const tree = SpanStore.use((spans) => spans.tree).pipe(Effect.provideContext(built))
 
@@ -290,224 +324,205 @@ describe("remote TUI performance budget", () => {
             yield* until(tree, (current) => SpanTree.spanCounts(current).reported === 10_011)
 
             return built
-          }),
-          scope,
-        )
+          }).pipe(heldIn(scope))
 
-        const { rootMillis, frameMillis } = await attachedFrame(Layer.succeedContext(context), scope)
+          const { rootMillis, frameMillis } = yield* attachedFrame(Layer.succeedContext(context), scope)
 
-        report({ budget: "B4", sample, rootMillis, frameMillis })
-      })
-    },
+          yield* report({ budget: "B4", sample, rootMillis, frameMillis })
+        }),
+      ),
     300_000,
   )
 
   test.skipIf(!Array.contains(["live", "live-profile", "live-embedded", "live-steady"], settings.budget))(
     "B2: from a span ending in the debuggee to the remote frame that shows it, during the large trace's ingest",
-    async () => {
-      const latencies = Ref.makeUnsafe<ReadonlyArray<number>>([])
+    () =>
+      Effect.gen(function* () {
+        const latencies = yield* Ref.make<ReadonlyArray<number>>([])
 
-      await inOrder(Array.range(1, runs), async (sample) => {
-        const scope = Scope.makeUnsafe()
-        const fetched = Ref.makeUnsafe<ReadonlyArray<Fetched>>([])
-        const ended = Ref.makeUnsafe<ReadonlyMap<number, number>>(new Map())
+        yield* eachRun(
+          Effect.fnUntraced(function* (sample) {
+            const scope = yield* Scope.make()
+            const fetched = yield* fetchedLog
+            const ended = yield* markerTimes
 
-        const layer =
-          settings.budget === "live-embedded"
-            ? Layer.succeedContext(await runScoped(embeddedListening, scope))
-            : await runScoped(resetSpans, scope).then(() => remoteApp(fetched))
+            const layer =
+              settings.budget === "live-embedded"
+                ? yield* embeddedListening.pipe(Effect.map(Layer.succeedContext), heldIn(scope))
+                : yield* resetSpans.pipe(Effect.as(remoteApp(fetched)))
 
-        if (settings.budget === "live-steady") {
-          await runScoped(largeTraceHeld, scope)
-        }
-
-        const { setup } = await mountSession(layer, { ...size, scope })
-
-        await press(setup, "]")
-
-        await runScoped(
-          Effect.gen(function* () {
-            const markers = yield* spawned(markerProgram, {
-              DEVTOOLS_URL: devtoolsUrl,
-              MARKERS: "60",
-              SPACING_MILLIS: "50",
-            })
-
-            yield* markers.stdout.pipe(
-              Stream.decodeText(),
-              Stream.splitLines,
-              Stream.mapEffect((line) => Schema.decodeEffect(Marker)(line)),
-              Stream.runForEach(({ marker, endedAt }) =>
-                Ref.update(ended, (map) => new Map([...map, [marker, endedAt]])),
-              ),
-              Effect.ignore,
-              Effect.forkScoped,
-            )
-
-            if (settings.budget !== "live-steady") {
-              yield* spawned(largeTrace)
+            if (settings.budget === "live-steady") {
+              yield* largeTraceHeld.pipe(heldIn(scope))
             }
-          }),
-          scope,
-        )
 
-        const inSession = Ref.makeUnsafe<ReadonlyMap<number, number>>(new Map())
+            const setup = yield* mounting(layer, { ...size, scope })
 
-        if (settings.budget === "live-profile") {
-          await runScoped(
-            newestRootNames.pipe(
-              Effect.flatMap((names) =>
-                Clock.currentTimeMillis.pipe(
-                  Effect.flatMap((at) => Ref.update(inSession, (map) => markersSeen(Array.join(names, " "), at, map))),
+            yield* pressing(setup, "]")
+
+            yield* Effect.gen(function* () {
+              const markers = yield* spawned(markerProgram, {
+                DEVTOOLS_URL: devtoolsUrl,
+                MARKERS: "60",
+                SPACING_MILLIS: "50",
+              })
+
+              yield* markers.stdout.pipe(
+                Stream.decodeText(),
+                Stream.splitLines,
+                Stream.mapEffect((line) => Schema.decodeEffect(Marker)(line)),
+                Stream.runForEach(({ marker, endedAt }) =>
+                  Ref.update(ended, (map) => new Map([...map, [marker, endedAt]])),
                 ),
-              ),
-              Effect.repeat(Schedule.spaced(Duration.millis(10))),
-              Effect.forkScoped,
-            ),
-            scope,
-          )
-        }
+                Effect.ignore,
+                Effect.forkScoped,
+              )
 
-        const start = now()
-        const seenAt = Ref.makeUnsafe<ReadonlyMap<number, number>>(new Map())
+              if (settings.budget !== "live-steady") {
+                yield* spawned(largeTrace)
+              }
+            }).pipe(heldIn(scope))
 
-        await stepWhile(
-          () => now() - start < 8000,
-          async () => {
-            Ref.update(seenAt, (seen) =>
-              markersSeen(setup.captureCharFrame(), Effect.runSync(Clock.currentTimeMillis), seen),
-            ).pipe(Effect.runSync)
+            const inSession = yield* markerTimes
 
-            await nextFrame(setup)
-          },
+            if (settings.budget === "live-profile") {
+              yield* Effect.gen(function* () {
+                const names = yield* newestRootNames
+                const at = yield* Clock.currentTimeMillis
+
+                yield* Ref.update(inSession, (map) => markersSeen(Array.join(names, " "), at, map))
+              }).pipe(Effect.repeat(Schedule.spaced(Duration.millis(10))), Effect.forkScoped, heldIn(scope))
+            }
+
+            const start = now()
+            const seenAt = yield* markerTimes
+
+            yield* Effect.gen(function* () {
+              const at = yield* Clock.currentTimeMillis
+
+              yield* Ref.update(seenAt, (seen) => markersSeen(setup.captureCharFrame(), at, seen))
+              yield* Effect.promise(() => nextFrame(setup))
+            }).pipe(Effect.repeat({ while: () => now() - start < 8000 }))
+
+            const seen = yield* Ref.get(seenAt)
+
+            yield* closing
+
+            const endedAt = yield* Ref.get(ended)
+            const sampled = latenciesTo(seen, endedAt)
+
+            yield* Ref.update(latencies, Array.appendAll(sampled))
+            yield* report({ budget: "B2", sample, latencies: sampled })
+
+            if (settings.budget === "live-profile") {
+              const reached = yield* Ref.get(inSession)
+
+              yield* report({ budget: "B2-profile", sample, sessionLatencies: latenciesTo(reached, endedAt) })
+            }
+
+            const requests = yield* Ref.get(fetched)
+            const treeBytes = treeFetchesOf(requests)
+
+            yield* report({
+              budget: "B2",
+              sample,
+              markers: sampled.length,
+              median: percentile(sampled, 0.5),
+              p95: percentile(sampled, 0.95),
+              maxTreeBytes: percentile(treeBytes, 1),
+              treeFetches: treeBytes.length,
+            })
+          }),
         )
 
-        const seen = Ref.getUnsafe(seenAt)
+        const all = yield* Ref.get(latencies)
 
-        await closeSession()
-
-        const sampled = Array.getSomes(
-          Array.map(Array.fromIterable(Ref.getUnsafe(ended)), ([marker, endedAt]) =>
-            Option.map(Option.fromUndefinedOr(seen.get(marker)), (shownAt) => shownAt - endedAt),
-          ),
-        )
-
-        Ref.update(latencies, Array.appendAll(sampled)).pipe(Effect.runSync)
-
-        report({ budget: "B2", sample, latencies: sampled })
-
-        if (settings.budget === "live-profile") {
-          const reached = Array.getSomes(
-            Array.map(Array.fromIterable(Ref.getUnsafe(ended)), ([marker, endedAt]) =>
-              Option.map(Option.fromUndefinedOr(Ref.getUnsafe(inSession).get(marker)), (at) => at - endedAt),
-            ),
-          )
-
-          report({ budget: "B2-profile", sample, sessionLatencies: reached })
-        }
-
-        report({
+        yield* report({
           budget: "B2",
-          sample,
-          markers: sampled.length,
-          median: percentile(sampled, 0.5),
-          p95: percentile(sampled, 0.95),
-          maxTreeBytes: percentile(treeFetchesOf(Ref.getUnsafe(fetched)), 1),
-          treeFetches: treeFetchesOf(Ref.getUnsafe(fetched)).length,
+          sample: "all",
+          markers: all.length,
+          median: percentile(all, 0.5),
+          p95: percentile(all, 0.95),
         })
-      })
-
-      const all = Ref.getUnsafe(latencies)
-
-      report({
-        budget: "B2",
-        sample: "all",
-        markers: all.length,
-        median: percentile(all, 0.5),
-        p95: percentile(all, 0.95),
-      })
-    },
+      }).pipe(Effect.runPromise),
     300_000,
   )
 
   test.skipIf(settings.budget !== "idle")(
     "B3: with nothing changing for 30 s the remote TUI fetches no span tree and the session stays under 5% CPU",
-    async () => {
-      await inOrder(Array.range(1, runs), async (sample) => {
-        const scope = Scope.makeUnsafe()
-        const fetched = Ref.makeUnsafe<ReadonlyArray<Fetched>>([])
-        const { setup } = await mountSession(remoteApp(fetched), { ...size, scope })
+    () =>
+      measureEachRun(
+        Effect.fnUntraced(function* (sample) {
+          const scope = yield* Scope.make()
+          const fetched = yield* fetchedLog
+          const setup = yield* mounting(remoteApp(fetched), { ...size, scope })
+          const sessionTicks = cpuTicks(settings.sessionPid).pipe(heldIn(scope))
 
-        await press(setup, "]")
-        await frameWhere(setup, (frame) => frame.includes("large.root"))
-        await runScoped(Effect.sleep(Duration.seconds(3)), scope)
+          yield* pressing(setup, "]")
+          yield* frameWhere(setup, (frame) => frame.includes("large.root"))
+          yield* Effect.sleep(Duration.seconds(3))
 
-        const before = Ref.getUnsafe(fetched).length
-        const ticksBefore = await runScoped(cpuTicks(settings.sessionPid), scope)
+          const before = yield* Ref.get(fetched)
+          const ticksBefore = yield* sessionTicks
 
-        await runScoped(Effect.sleep(Duration.seconds(30)), scope)
+          yield* Effect.sleep(Duration.seconds(30))
 
-        const ticksAfter = await runScoped(cpuTicks(settings.sessionPid), scope)
-        const during = Array.drop(Ref.getUnsafe(fetched), before)
+          const ticksAfter = yield* sessionTicks
+          const after = yield* Ref.get(fetched)
+          const during = Array.drop(after, before.length)
 
-        await closeSession()
-
-        report({
-          budget: "B3",
-          sample,
-          treeFetches: treeFetchesOf(during).length,
-          requests: during.length,
-          sessionCpuPercent: (ticksAfter - ticksBefore) / 30,
-        })
-      })
-    },
+          yield* closing
+          yield* report({
+            budget: "B3",
+            sample,
+            treeFetches: treeFetchesOf(during).length,
+            requests: during.length,
+            sessionCpuPercent: (ticksAfter - ticksBefore) / 30,
+          })
+        }),
+      ),
     600_000,
   )
 
   test.skipIf(settings.budget !== "cap")(
     "B5: HTTP body bytes of one spans.changed invalidation at the 500-root cap",
-    async () => {
-      await inOrder(Array.range(1, runs), async (sample) => {
-        const scope = Scope.makeUnsafe()
-        const fetched = Ref.makeUnsafe<ReadonlyArray<Fetched>>([])
+    () =>
+      measureEachRun(
+        Effect.fnUntraced(function* (sample) {
+          const scope = yield* Scope.make()
+          const fetched = yield* fetchedLog
 
-        await runScoped(
-          Effect.gen(function* () {
+          yield* Effect.gen(function* () {
             yield* resetSpans
             yield* largeTraceHeld
             yield* spawned(markerProgram, { DEVTOOLS_URL: devtoolsUrl, MARKERS: "499", SPACING_MILLIS: "1" })
             yield* until(spansMeta, ({ meta }) => meta.total === SpanTree.maxRetainedRoots)
-          }),
-          scope,
-        )
+          }).pipe(heldIn(scope))
 
-        const { setup } = await mountSession(remoteApp(fetched), { ...size, scope })
+          const setup = yield* mounting(remoteApp(fetched), { ...size, scope })
 
-        await press(setup, "]")
+          yield* pressing(setup, "]")
 
-        const before = Ref.getUnsafe(fetched).length
+          const before = yield* Ref.get(fetched)
 
-        await runScoped(
-          spawned(markerProgram, { DEVTOOLS_URL: devtoolsUrl, MARKERS: "20", SPACING_MILLIS: "300" }).pipe(
+          yield* spawned(markerProgram, { DEVTOOLS_URL: devtoolsUrl, MARKERS: "20", SPACING_MILLIS: "300" }).pipe(
             Effect.andThen(Effect.sleep(Duration.seconds(8))),
-          ),
-          scope,
-        )
+            heldIn(scope),
+          )
 
-        const invalidations = treeFetchesOf(Array.drop(Ref.getUnsafe(fetched), before))
+          const after = yield* Ref.get(fetched)
+          const invalidations = treeFetchesOf(Array.drop(after, before.length))
 
-        await closeSession()
-
-        report({
-          budget: "B5",
-          sample,
-          invalidations: invalidations.length,
-          maxBytes: percentile(invalidations, 1),
-          medianBytes: percentile(invalidations, 0.5),
-          bytes: invalidations,
-        })
-      })
-    },
+          yield* closing
+          yield* report({
+            budget: "B5",
+            sample,
+            invalidations: invalidations.length,
+            maxBytes: percentile(invalidations, 1),
+            medianBytes: percentile(invalidations, 0.5),
+            bytes: invalidations,
+          })
+        }),
+      ),
     600_000,
   )
 })

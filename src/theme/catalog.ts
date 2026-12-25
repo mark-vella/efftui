@@ -1,3 +1,5 @@
+import * as Function from "effect/Function"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 
 import { legible } from "./legible.ts"
@@ -76,12 +78,12 @@ export type BuiltInTheme = {
 
 const upstream = (title: string, palette: typeof Theme.Encoded): BuiltInTheme => ({
   title,
-  palette: legible(Schema.decodeSync(Theme)(palette)),
+  palette: Function.pipe(palette, Schema.decodeResult(Theme), Result.getOrThrow, legible),
 })
 
 const fromOmarchy = (title: string, colors: typeof OmarchyColors.Encoded): BuiltInTheme => ({
   title,
-  palette: fromOmarchyColors(Schema.decodeSync(OmarchyColors)(colors)),
+  palette: Function.pipe(colors, Schema.decodeResult(OmarchyColors), Result.getOrThrow, fromOmarchyColors),
 })
 
 /** Every theme the app ships, with its upstream colours made {@link legible}. */

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
@@ -53,9 +54,10 @@ const timings = { ...RemoteTimings.defaultValue(), reconnect: Duration.millis(10
 
 const startedSession = Effect.fnUntraced(function* (scope: Scope.Scope) {
   const sessionScope = yield* Scope.fork(scope)
+  const stateHome = yield* Config.String("XDG_STATE_HOME")
 
   const context = yield* Layer.build(
-    sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! }).pipe(
+    sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: stateHome }).pipe(
       Layer.provide([BunServices.layer, BunCrypto.layer]),
     ),
   ).pipe(Scope.provide(sessionScope))
@@ -148,7 +150,7 @@ for (const size of sizes) {
       const found = await frameWithout(setup, "session connection lost", Duration.seconds(5))
 
       console.log(`RECONNECTED ${size.width}x${size.height}\n${found}`)
-      expect(await inScope(scope, SubscriptionRef.get(connectionOf(remote)))).toEqual(
+      expect(await inScope(scope, remote.pipe(connectionOf, SubscriptionRef.get))).toEqual(
         RemoteConnection.Connected({ instanceId: second.id, version: packageJson.version }),
       )
     } finally {
@@ -219,11 +221,16 @@ for (const size of sizes) {
         DevToolsClients,
         DevToolsClients.of({
           ...remoteClients,
-          status: Stream.fromEffect(Deferred.await(barrier)).pipe(Stream.flatMap(() => remoteClients.status)),
+          status: barrier.pipe(
+            Deferred.await,
+            Stream.fromEffect,
+            Stream.flatMap(() => remoteClients.status),
+          ),
         }),
       )
 
-      const layer = remoteAppLayerWith(Layer.merge(Layer.succeedContext(remote), delayed), appConfigTestLayer({}))
+      const heldRemote = remote.pipe(Layer.succeedContext, Layer.merge(delayed))
+      const layer = remoteAppLayerWith(heldRemote, appConfigTestLayer({}))
       const { setup } = await mountSession(layer, { ...size, scope })
 
       try {

@@ -24,6 +24,7 @@ export const runAgentCli = Effect.fnUntraced(function* (
       cwd: where.cwd,
       stdin: "ignore",
       extendEnv: true,
+      forceKillAfter: "5 seconds",
       env: {
         HOME: where.home,
         XDG_CONFIG_HOME: path.join(where.home, "config"),

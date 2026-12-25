@@ -39,7 +39,7 @@ export class InSession extends Context.Service<
     readonly authority: DebugAuthority["Service"]
     readonly writes: SessionWrites["Service"]
   }
->()("efftui/testing/InSession") {}
+>()("@markvella/efftui/testing/remote-session/InSession") {}
 
 type Tuning = {
   /** How far an event reader may fall behind in the session; its default when absent. */
@@ -57,9 +57,11 @@ type Tuning = {
  * session through HTTP in the same test process does.
  */
 export const remoteOverSession = (
-  settings: typeof SessionSettings.Encoded = {},
-  authority: Layer.Layer<DebugAuthority> = debugAuthorityLayer,
-  { capacity, heartbeat, timings }: Tuning = {},
+  ...[settings = {}, authority = debugAuthorityLayer, { capacity, heartbeat, timings } = {}]: [
+    settings?: typeof SessionSettings.Encoded,
+    authority?: Layer.Layer<DebugAuthority>,
+    tuning?: Tuning,
+  ]
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
@@ -147,10 +149,16 @@ export const replaceableSession = Effect.fnUntraced(function* (authority: Layer.
 export class SpanFeed extends Context.Service<
   SpanFeed,
   { readonly ingestAll: (telemetry: ReadonlyArray<Telemetry>) => Effect.Effect<void> }
->()("efftui/testing/SpanFeed") {}
+>()("@markvella/efftui/testing/remote-session/SpanFeed") {}
 
 const inProcessSpanFeed = SpanStore.use((store) =>
-  Effect.succeed(SpanFeed.of({ ingestAll: (telemetry) => Effect.forEach(telemetry, store.ingest, { discard: true }) })),
+  Effect.succeed(
+    SpanFeed.of({
+      ingestAll: Effect.fn("SpanFeed.ingestAll")((telemetry) =>
+        Effect.forEach(telemetry, store.ingest, { concurrency: 1, discard: true }),
+      ),
+    }),
+  ),
 ).pipe(Layer.effect(SpanFeed), Layer.provideMerge(spanStoreLayer))
 
 /**
@@ -168,7 +176,9 @@ export const remoteSpanStore = Layer.mergeAll(
 
       return SpanStore.of({
         ...remote,
-        ingest: (telemetry) => session.spans.ingest(telemetry).pipe(Effect.andThen(syncSpans), Effect.orDie),
+        ingest: Effect.fn("SpanStore.ingest")((telemetry) =>
+          session.spans.ingest(telemetry).pipe(Effect.andThen(syncSpans), Effect.orDie),
+        ),
       })
     }),
   ),
@@ -179,11 +189,12 @@ export const remoteSpanStore = Layer.mergeAll(
       const { syncSpans } = yield* RemoteSession
 
       return SpanFeed.of({
-        ingestAll: (telemetry) =>
-          Effect.forEach(telemetry, session.spans.ingest, { discard: true }).pipe(
+        ingestAll: Effect.fn("SpanFeed.ingestAll")((telemetry) =>
+          Effect.forEach(telemetry, session.spans.ingest, { concurrency: 1, discard: true }).pipe(
             Effect.andThen(syncSpans),
             Effect.orDie,
           ),
+        ),
       })
     }),
   ),

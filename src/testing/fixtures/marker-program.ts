@@ -8,6 +8,7 @@ import * as Layer from "effect/Layer"
 import * as DevTools from "effect/devtools/DevTools"
 
 import { BunRuntime } from "@effect/platform-bun"
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
 
 /**
@@ -24,10 +25,10 @@ const program = Effect.gen(function* () {
       Effect.void.pipe(
         Effect.withSpan(`marker-${marker}`),
         Effect.andThen(Clock.currentTimeMillis),
-        Effect.flatMap((endedAt) => Console.log(JSON.stringify({ marker, endedAt }))),
+        Effect.flatMap((endedAt) => Console.log(jsonLiteral({ marker, endedAt }))),
         Effect.andThen(Effect.sleep(Duration.millis(spacing))),
       ),
-    { discard: true },
+    { concurrency: 1, discard: true },
   )
 
   return yield* Effect.never

@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import * as Array from "effect/Array"
+import * as Clock from "effect/Clock"
+import * as Effect from "effect/Effect"
+import * as Record from "effect/Record"
+
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
+import { it } from "@efftui/testing/effect-test.ts"
 
 import {
   cellWidth,
@@ -185,30 +191,37 @@ describe("tokenEllipsis", () => {
     expect(shown).toBe(`${tokens.trimEnd()} …`)
   })
 
-  test("a run of 100,000 whitespace characters is fitted in milliseconds, not seconds", () => {
-    const units = 100_000
+  it.live("a run of 100,000 whitespace characters is fitted in milliseconds, not seconds", () =>
+    Effect.gen(function* () {
+      const units = 100_000
 
-    const runs = {
-      spaces: `head${" ".repeat(units)}tail`,
-      controls: `head${"\u0001".repeat(units)}tail`,
-      beforeADot: `head${" ".repeat(units)}· tail`,
-      mixed: `head${" \t\u00a0\u2003\n".repeat(units / 5)}tail`,
-    }
+      const runs = {
+        spaces: `head${" ".repeat(units)}tail`,
+        controls: `head${"\u0001".repeat(units)}tail`,
+        beforeADot: `head${" ".repeat(units)}· tail`,
+        mixed: `head${" \t\u00a0\u2003\n".repeat(units / 5)}tail`,
+      }
 
-    const timed = Array.map(Object.entries(runs), ([name, value]) => {
-      const start = performance.now()
-      const shown: string = tokenEllipsis(value, 76)
+      const timed = yield* Effect.forEach(
+        Record.toEntries(runs),
+        Effect.fnUntraced(function* ([name, value]) {
+          const start = yield* Clock.monotonicTimeNanos
+          const shown: string = tokenEllipsis(value, 76)
+          const end = yield* Clock.monotonicTimeNanos
 
-      return { name, shown, slow: performance.now() - start > 100 }
-    })
+          return { name, shown, slow: end - start > 100_000_000n }
+        }),
+        { concurrency: 1 },
+      )
 
-    expect(timed).toEqual([
-      { name: "spaces", shown: "head …", slow: false },
-      { name: "controls", shown: "head …", slow: false },
-      { name: "beforeADot", shown: "head …", slow: false },
-      { name: "mixed", shown: "head …", slow: false },
-    ])
-  })
+      expect(timed).toEqual([
+        { name: "spaces", shown: "head …", slow: false },
+        { name: "controls", shown: "head …", slow: false },
+        { name: "beforeADot", shown: "head …", slow: false },
+        { name: "mixed", shown: "head …", slow: false },
+      ])
+    }),
+  )
 
   test("at every width it fits, and what it keeps is the text up to a token boundary", () => {
     const broken = Array.flatMap(values, (value) =>
@@ -221,7 +234,7 @@ describe("tokenEllipsis", () => {
 
         const marked = shown.endsWith("…") && atBoundary
 
-        return fits && (whole || marked || (cells === 0 && shown === "")) ? [] : [`${cells}: ${JSON.stringify(shown)}`]
+        return fits && (whole || marked || (cells === 0 && shown === "")) ? [] : [`${cells}: ${jsonLiteral(shown)}`]
       }),
     )
 

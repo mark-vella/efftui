@@ -5,7 +5,7 @@ import * as Schedule from "effect/Schedule"
 import { runFixture } from "../testing/run-fixture.ts"
 
 class Inventory extends Context.Service<Inventory, { readonly warehouse: string; readonly stock: number }>()(
-  "demo/Inventory",
+  "@markvella/efftui/demo/debuggee/Inventory",
 ) {}
 
 const pauseHere = Effect.sync(() => {

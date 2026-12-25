@@ -218,7 +218,7 @@ type Hold = {
 }
 
 const holdAt = (at: Predicate.Predicate<Telemetry>) =>
-  Effect.all({ reached: Deferred.make<void>(), release: Deferred.make<void>() }).pipe(
+  Effect.all({ reached: Deferred.make<void>(), release: Deferred.make<void>() }, { concurrency: 1 }).pipe(
     Effect.map(({ reached, release }): Hold => ({ at, reached, release })),
   )
 
@@ -231,11 +231,12 @@ const storeHeldAt = (hold: Hold) =>
     SpanStore.useSync((store) =>
       SpanStore.of({
         ...store,
-        ingest: (telemetry) =>
+        ingest: Effect.fn("SpanStore.ingest")((telemetry: Telemetry) =>
           Effect.when(
             Deferred.succeed(hold.reached, undefined).pipe(Effect.andThen(Deferred.await(hold.release))),
             Effect.sync(() => hold.at(telemetry)),
           ).pipe(Effect.andThen(store.ingest(telemetry))),
+        ),
       }),
     ),
   ).pipe(Layer.provide(spanStoreLayer))
@@ -346,9 +347,13 @@ describe("spansFromEveryClient", () => {
         const departure = yield* Fiber.join(published)
 
         yield* Deferred.await(hold.reached)
-        yield* Effect.sleep("100 millis")
 
-        const releasedAt = yield* Clock.currentTimeNanos
+        const releasedAt = yield* Clock.currentTimeNanos.pipe(
+          Effect.repeat({
+            until: (now) => now - departure.at >= 100_000_000n,
+            schedule: Schedule.spaced("5 millis"),
+          }),
+        )
 
         yield* Deferred.succeed(hold.release, undefined)
 

@@ -13,7 +13,10 @@ const keysOf = (keybinds: Keybinds, command: string) => keybinds.get(command).ma
 const decodeOverrides = Schema.decodeUnknownEffect(KeybindOverrides)
 
 const overridesIssue = (overrides: Schema.Json) =>
-  Effect.map(Effect.flip(decodeOverrides(overrides)), (error) => error.message)
+  decodeOverrides(overrides).pipe(
+    Effect.flip,
+    Effect.map((error) => error.message),
+  )
 
 const leaderIssue = (leader: Schema.Json) => overridesIssue({ leader })
 
@@ -60,23 +63,18 @@ describe("resolveKeybinds", () => {
 describe("KeybindOverrides", () => {
   it.effect("the leader accepts one key, written as a string or as a key stroke", () =>
     Effect.gen(function* () {
-      const overrides = yield* Effect.all([
-        decodeOverrides({ leader: "ctrl+a" }),
-        decodeOverrides({ leader: "f12" }),
-        decodeOverrides({ leader: "+" }),
-        decodeOverrides({ leader: { name: "a", ctrl: true } }),
-        decodeOverrides({ leader: "ctrl+X" }),
-        decodeOverrides({ leader: { name: "X", ctrl: true } }),
-      ])
-
-      expect(overrides).toEqual([
+      const written = [
         { leader: "ctrl+a" },
         { leader: "f12" },
         { leader: "+" },
         { leader: { name: "a", ctrl: true } },
         { leader: "ctrl+X" },
         { leader: { name: "X", ctrl: true } },
-      ])
+      ]
+
+      const decoded = yield* Effect.forEach(written, (overrides) => decodeOverrides(overrides), { concurrency: 1 })
+
+      expect(decoded).toEqual(written)
     }),
   )
 
@@ -89,7 +87,9 @@ describe("KeybindOverrides", () => {
         details_down: [{ name: "J", shift: true }, "down"],
       }
 
-      expect(yield* decodeOverrides(overrides)).toEqual(overrides)
+      const decoded = yield* decodeOverrides(overrides)
+
+      expect(decoded).toEqual(overrides)
     }),
   )
 
@@ -102,7 +102,9 @@ describe("KeybindOverrides", () => {
   ] as const) {
     it.effect(`an upper-case letter without shift as ${where} is rejected with a message naming its shift form`, () =>
       Effect.gen(function* () {
-        expect(yield* overridesIssue(overrides)).toBe(`Expected lower-case key names; ${issue}`)
+        const message = yield* overridesIssue(overrides)
+
+        expect(message).toBe(`Expected lower-case key names; ${issue}`)
       }),
     )
   }
@@ -127,9 +129,9 @@ describe("KeybindOverrides", () => {
   ] as const) {
     it.effect(`the leader rejects ${kind} with a message asking for exactly one key`, () =>
       Effect.gen(function* () {
-        expect(yield* leaderIssue(leader)).toBe(
-          'Expected exactly one key for the leader, such as "ctrl+x" or "space"\n  at ["leader"]',
-        )
+        const message = yield* leaderIssue(leader)
+
+        expect(message).toBe('Expected exactly one key for the leader, such as "ctrl+x" or "space"\n  at ["leader"]')
       }),
     )
   }
@@ -141,7 +143,9 @@ describe("KeybindOverrides", () => {
   ] as const) {
     it.effect(`the leader rejects a key stroke with ${kind} with a message asking for one key name`, () =>
       Effect.gen(function* () {
-        expect(yield* leaderIssue(leader)).toBe('Expected one key name, such as "x" or "tab"\n  at ["leader"]["name"]')
+        const message = yield* leaderIssue(leader)
+
+        expect(message).toBe('Expected one key name, such as "x" or "tab"\n  at ["leader"]["name"]')
       }),
     )
   }
@@ -154,18 +158,18 @@ describe("KeybindOverrides", () => {
   ] as const) {
     it.effect(`a command binding rejects ${kind} with a message naming the command`, () =>
       Effect.gen(function* () {
-        expect(yield* overridesIssue({ pane_next: binding })).toBe(
-          'Use a key or key sequence, such as "ctrl+x", "tab" or "<leader>pm"\n  at ["pane_next"]',
-        )
+        const message = yield* overridesIssue({ pane_next: binding })
+
+        expect(message).toBe('Use a key or key sequence, such as "ctrl+x", "tab" or "<leader>pm"\n  at ["pane_next"]')
       }),
     )
   }
 
   it.effect("a command binding list rejects the one entry the keymap cannot bind", () =>
     Effect.gen(function* () {
-      expect(yield* overridesIssue({ pane_next: ["n", "ctrl+"] })).toBe(
-        'Use a key or key sequence, such as "ctrl+x", "tab" or "<leader>pm"\n  at ["pane_next"][1]',
-      )
+      const message = yield* overridesIssue({ pane_next: ["n", "ctrl+"] })
+
+      expect(message).toBe('Use a key or key sequence, such as "ctrl+x", "tab" or "<leader>pm"\n  at ["pane_next"][1]')
     }),
   )
 })

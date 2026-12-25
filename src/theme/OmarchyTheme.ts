@@ -41,9 +41,9 @@ const orNoneLogged =
     read.pipe(
       Effect.catch((error) =>
         Effect.logWarning(
-          `Could not load the Omarchy theme from ${file}. Check that the file is readable and valid.`,
+          "Could not load the Omarchy theme. Check that the file is readable and valid.",
           Cause.fail(error),
-        ).pipe(Effect.as(Option.none<A>())),
+        ).pipe(Effect.annotateLogs({ "theme.file": file }), Effect.as(Option.none<A>())),
       ),
     )
 
@@ -86,9 +86,9 @@ const following = (fs: FileSystem.FileSystem, path: Path.Path, directory: string
     Stream.catch((error) =>
       Stream.fromEffectDrain(
         Effect.logWarning(
-          `Could not watch Omarchy theme changes in ${directory}; automatic theme updates have stopped. Check access to the directory and restart efftui.`,
+          "Could not watch Omarchy theme changes; automatic theme updates have stopped. Check access to the directory and restart efftui.",
           Cause.fail(error),
-        ),
+        ).pipe(Effect.annotateLogs({ "theme.directory": directory })),
       ),
     ),
     Stream.debounce(settleTime),
@@ -114,7 +114,7 @@ export class OmarchyTheme extends Context.Service<
   {
     readonly current: Stream.Stream<Option.Option<OmarchyCurrent>>
   }
->()("efftui/theme/OmarchyTheme") {}
+>()("@markvella/efftui/theme/OmarchyTheme") {}
 
 export const omarchyThemeLayer = Layer.effect(
   OmarchyTheme,
