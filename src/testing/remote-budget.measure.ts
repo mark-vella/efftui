@@ -123,11 +123,13 @@ const frameWhere = (setup: TestRendererSetup, found: (frame: string) => boolean,
   const start = now()
 
   const shownAt = Effect.gen(function* () {
+    const frame = yield* Effect.promise(() => AppSession.settledFrame(setup))
+
     if (now() - start >= budgetMillis) {
-      return yield* Effect.die(new Error(`no frame matched within ${budgetMillis} ms:\n${setup.captureCharFrame()}`))
+      return yield* Effect.die(new Error(`no frame matched within ${budgetMillis} ms:\n${frame}`))
     }
 
-    if (found(setup.captureCharFrame())) {
+    if (found(frame)) {
       return Option.some(now())
     }
 
@@ -308,7 +310,10 @@ describe("remote TUI performance budget", () => {
           yield* frameWhere(setup, (frame) => frame.includes("large.root"))
           yield* pressing(setup, "l")
           yield* frameWhere(setup, (frame) => frame.includes("large.child"))
-          yield* Console.log(`--- ${dimensions.width}x${dimensions.height}\n${setup.captureCharFrame()}`)
+
+          const frame = yield* Effect.promise(() => AppSession.settledFrame(setup))
+
+          yield* Console.log(`--- ${dimensions.width}x${dimensions.height}\n${frame}`)
           yield* closing
         }),
         { concurrency: 1, discard: true },
@@ -404,10 +409,10 @@ describe("remote TUI performance budget", () => {
             const seenAt = yield* markerTimes
 
             yield* Effect.gen(function* () {
+              const frame = yield* Effect.promise(() => AppSession.nextFrame(setup))
               const at = yield* Clock.currentTimeMillis
 
-              yield* Ref.update(seenAt, (seen) => markersSeen(setup.captureCharFrame(), at, seen))
-              yield* Effect.promise(() => AppSession.nextFrame(setup))
+              yield* Ref.update(seenAt, (seen) => markersSeen(frame, at, seen))
             }).pipe(Effect.repeat({ while: () => now() - start < 8000 }))
 
             const seen = yield* Ref.get(seenAt)
