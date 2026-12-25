@@ -9,6 +9,7 @@ import { createRef } from "react"
 import { RegistryContext, scheduleTask } from "@effect/atom-react"
 import { commands } from "@efftui/commands/atoms.ts"
 import { appLifetimeDebugActors, syncDebugFacts } from "@efftui/debug/wiring.ts"
+import { commandKeys, commandKeysAtom } from "@efftui/keymap/command-keys.ts"
 import { resolveKeybinds } from "@efftui/keymap/keybind.ts"
 import { registerAppKeymap } from "@efftui/keymap/register.ts"
 import { metricsSection } from "@efftui/metrics/atoms.ts"
@@ -30,6 +31,7 @@ import { waitFor } from "@xstate/effect"
 
 import { Shell } from "./Shell.tsx"
 import { appActor, appConfigAtom } from "./atoms.ts"
+import { mountPanes } from "./panes.ts"
 import { runAppOn } from "./runtime.ts"
 import type { AppLayer } from "./runtime.ts"
 
@@ -90,10 +92,14 @@ const mountOn = Effect.fn("mountApp")(function* (
   const keymap = createDefaultOpenTuiKeymap(renderer)
   const helpScroll = createRef<ScrollBoxRenderable>()
 
+  const panes = yield* mountPanes({ renderer, registry, services, shown: actor.getSnapshot().context })
+
   yield* Effect.acquireRelease(
-    Effect.sync(() => registerAppKeymap({ keymap, keybinds, registry, appActor: actor, helpScroll })),
+    Effect.sync(() => registerAppKeymap({ keymap, keybinds, registry, appActor: actor, helpScroll, panes })),
     (unregister) => Effect.sync(unregister),
   )
+
+  registry.set(commandKeysAtom, commandKeys(keymap))
 
   yield* Effect.acquireRelease(
     Effect.sync(() => {
@@ -102,7 +108,7 @@ const mountOn = Effect.fn("mountApp")(function* (
       root.render(
         <RegistryContext.Provider value={registry}>
           <KeymapProvider keymap={keymap}>
-            <Shell helpScroll={helpScroll} />
+            <Shell helpScroll={helpScroll} attachPanes={panes.attach} />
           </KeymapProvider>
         </RegistryContext.Provider>,
       )

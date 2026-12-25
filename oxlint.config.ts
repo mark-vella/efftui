@@ -139,7 +139,6 @@ export default defineConfig(
         files: [
           "src/**/*.test.{ts,tsx}",
           "src/testing/**",
-          "src/clients/views/list/machine.ts",
           "src/commands/machine.ts",
           "src/config/AppConfig.ts",
           "src/debug/debuggee.ts",
