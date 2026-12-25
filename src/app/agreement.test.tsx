@@ -13,7 +13,6 @@ import * as Schedule from "effect/Schedule"
 import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 import * as Socket from "effect/socket/Socket"
-import { act } from "react"
 
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
@@ -31,7 +30,7 @@ Duration.seconds(30).pipe(Duration.toMillis, setDefaultTimeout)
 
 const size = { width: 120, height: 34 }
 
-/** The frames the app draws while `change` runs, one every few turns of the event loop. */
+/** The frames the app draws while `change` runs, one every turn or two of the event loop. */
 const framesDuring = async <E,>(setup: TestRendererSetup, scope: Scope.Scope, change: Effect.Effect<unknown, E>) => {
   const fiber = await AppSession.inScope(scope, change.pipe(Effect.orDie, Effect.forkIn(scope)))
   const frames = Array.empty<string>()
@@ -39,10 +38,9 @@ const framesDuring = async <E,>(setup: TestRendererSetup, scope: Scope.Scope, ch
   await AppSession.stepWhile({
     more: () => fiber.pollUnsafe() === undefined,
     step: async () => {
-      await act(async () => {
-        await setup.renderOnce()
-        frames.push(setup.captureCharFrame())
-      })
+      await setup.renderOnce()
+      frames.push(setup.captureCharFrame())
+      await AppSession.nextTurn()
     },
   })
 
@@ -247,7 +245,7 @@ test("the first frame after v shows the view the header names", async () => {
   await showFocused(setup, "tracer")
   await AppSession.frameShowing(setup, "view 1/5")
 
-  // A timer draws the frames, so the microtasks of the key come first. act() would also finish later work.
+  // A timer draws the frames, so the microtasks of the key come first.
   const frames = await AppSession.inOrder(Array.makeBy(10, Function.identity), async () => {
     setup.mockInput.pressKey("v")
     await Promise.resolve()

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach } from "bun:test"
+import { afterAll, afterEach } from "bun:test"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as FileSystem from "effect/FileSystem"
@@ -22,10 +22,6 @@ Object.assign(process.env, {
   XDG_CONFIG_HOME: `${throwawayHome}/config`,
   XDG_STATE_HOME: `${throwawayHome}/state`,
   TZ: "UTC",
-})
-
-beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 })
 
 afterEach(closeSession)

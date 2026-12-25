@@ -8,7 +8,6 @@ import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { act } from "react"
 
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
@@ -22,7 +21,7 @@ import { span, succeededBetween, reported } from "@efftui/tracer/fixtures.ts"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
 import { appLayerOn } from "./app-layer.ts"
-import { frameShowing, press, pressLeader } from "./app-session.ts"
+import { frameShowing, paste, press, pressLeader } from "./app-session.ts"
 import { debugOver } from "./debug-session.ts"
 import { counter, polledMetrics } from "./metrics-app.ts"
 
@@ -142,7 +141,7 @@ export const attachToPausedSession = async (setup: TestRendererSetup) => {
   await pressLeader(setup)
   await press(setup, "d")
   await press(setup, "a")
-  await act(() => setup.mockInput.pasteBracketedText("ws://127.0.0.1:9229/debuggee"))
+  await paste(setup, "ws://127.0.0.1:9229/debuggee")
   await press(setup, "RETURN")
   await frameShowing(setup, "debug paused")
 }

@@ -7,7 +7,6 @@ import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Ref from "effect/Ref"
 import type * as Scope from "effect/Scope"
-import { act } from "react"
 
 import { appLayer } from "@efftui/app/runtime.ts"
 import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
@@ -85,7 +84,7 @@ const backgroundOnceRepainted = async (
   }
 
   await letTimePass(Duration.millis(20))
-  await act(() => setup.renderOnce())
+  await setup.renderOnce()
 
   return backgroundOnceRepainted(setup, expected, deadline)
 }

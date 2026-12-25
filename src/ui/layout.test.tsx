@@ -5,7 +5,6 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
-import { act } from "react"
 
 import { surfaceOrder } from "@efftui/app/surfaces.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
@@ -161,11 +160,10 @@ describe("the header above a config problem", () => {
   })
 })
 
+/** The app measures its panes in the first frame of the new size and lays them out again in the next. */
 const resize = async (setup: TestRendererSetup, height: number) => {
-  await act(async () => setup.resize(80, height))
-
-  await act(() => setup.renderOnce())
-  await act(() => setup.renderOnce())
+  setup.resize(80, height)
+  await setup.waitForVisualIdle()
 }
 
 const rowsShown = (setup: TestRendererSetup) => {

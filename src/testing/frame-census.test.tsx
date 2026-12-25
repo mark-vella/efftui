@@ -4,7 +4,6 @@ import * as Effect from "effect/Effect"
 import * as Equal from "effect/Equal"
 import * as FileSystem from "effect/FileSystem"
 import * as Option from "effect/Option"
-import { act } from "react"
 
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
@@ -190,7 +189,7 @@ const oneRead =
 const paste =
   (text: string): Act =>
   (setup) =>
-    act(async () => setup.mockInput.pasteBracketedText(text))
+    setup.mockInput.pasteBracketedText(text)
 
 const populatedWalk: ReadonlyArray<Step> = [
   opening("clients", "checkout · #1 · active"),
