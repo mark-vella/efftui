@@ -42,7 +42,7 @@ const closeRenderer = (renderer: CliRenderer) =>
         catch: (cause) => RendererCloseError.make({ cause }),
       }),
     ),
-    Effect.ignore,
+    Effect.ignore({ log: "Debug" }),
   )
 
 /**
