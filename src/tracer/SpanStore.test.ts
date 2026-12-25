@@ -140,7 +140,7 @@ const receivedTrees = Effect.gen(function* () {
   const received = yield* Ref.make<ReadonlyArray<SpanTree.SpanTree>>([])
   const subscribed = yield* Deferred.make<void>()
 
-  yield* SpanStore.throttledTrees(store.changes).pipe(
+  yield* store.trees.pipe(
     Stream.runForEach((tree) =>
       Ref.update(received, Array.append(tree)).pipe(Effect.andThen(Deferred.succeed(subscribed, undefined))),
     ),
@@ -151,7 +151,7 @@ const receivedTrees = Effect.gen(function* () {
   return received
 })
 
-describe("throttledTrees", () => {
+describe("trees", () => {
   it.effect("300 changes over 300 ms reach the tracer as at most 5 trees, the last one holding every span", () =>
     Effect.gen(function* () {
       const store = yield* SpanStore.SpanStore
@@ -192,6 +192,36 @@ describe("throttledTrees", () => {
       const trees = yield* Ref.get(received)
 
       expect(Array.map(trees, (tree) => tree.roots.length)).toEqual([0, 10])
+    }),
+  )
+
+  it.effect("a reader that joins between two trees starts with the one the others show, and all get the next", () =>
+    Effect.gen(function* () {
+      const store = yield* SpanStore.SpanStore
+      const first = yield* receivedTrees
+
+      yield* Effect.forEach(roots(3), (root) => store.ingest(Fixtures.reported(root)), {
+        concurrency: 1,
+        discard: true,
+      })
+
+      const second = yield* receivedTrees
+      const joined = yield* Ref.get(second)
+
+      yield* TestClock.adjust("100 millis")
+
+      const received = yield* Effect.all([Ref.get(first), Ref.get(second)], { concurrency: 1 })
+
+      expect(Array.map(joined, (tree) => tree.roots.length)).toEqual([0])
+      expect(
+        Array.map(
+          received,
+          Array.map((tree) => tree.roots.length),
+        ),
+      ).toEqual([
+        [0, 3],
+        [0, 3],
+      ])
     }),
   )
 })

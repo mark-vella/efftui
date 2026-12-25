@@ -1,8 +1,11 @@
 import { describe, expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
+import * as Latch from "effect/Latch"
 import * as Layer from "effect/Layer"
+import * as Number from "effect/Number"
 import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
 import * as Result from "effect/Result"
 import * as TestClock from "effect/testing/TestClock"
 import * as TestHost from "effect/ui/testing/TestHost"
@@ -12,7 +15,7 @@ import type { CommandId } from "@efftui/keymap/keybind.ts"
 import { componentHost, modelOf, press, reach } from "@efftui/testing/component.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { spanStores } from "@efftui/testing/remote-session.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { SpanStore, spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import {
   reported,
@@ -119,6 +122,37 @@ const newestEnds = (mounted: MountedPane) =>
       ),
     ),
   )
+
+const itInProcess = testEffect(
+  Layer.mergeAll(spanStoreLayer, commandRequestsLayer).pipe(Layer.provideMerge(componentHost)),
+)
+
+itInProcess.live("a reset pressed again while the first one runs asks the store only once", () =>
+  Effect.gen(function* () {
+    const store = yield* SpanStore
+    const resets = yield* Ref.make(0)
+    const finishes = yield* Latch.make(false)
+
+    const heldReset = Ref.update(resets, Number.increment).pipe(
+      Effect.andThen(finishes.await),
+      Effect.andThen(store.reset),
+    )
+
+    yield* ingestAll(roots(3))
+
+    const { mounted } = yield* startTracer(20, showsRows(3)).pipe(
+      Effect.provideService(SpanStore, SpanStore.of({ ...store, reset: heldReset })),
+    )
+
+    yield* press("tracer.reset", "tracer.reset")
+    yield* finishes.open
+    yield* after(mounted, [], rowCount(0))
+
+    const asked = yield* Ref.get(resets)
+
+    expect(asked).toBe(1)
+  }),
+)
 
 for (const { where, layer } of spanStores) {
   describe(where, () => {
