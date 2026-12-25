@@ -11,6 +11,7 @@ import * as Struct from "effect/Struct"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
+import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as HttpMethod from "effect/http/HttpMethod"
 import * as HttpRouter from "effect/http/HttpRouter"
 import * as HttpServer from "effect/http/HttpServer"
@@ -53,9 +54,11 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
                   return HttpServerResponse.empty({ status: 405 })
                 }
 
-                const incoming = HttpClientRequest.make(request.method)(`${endpoint.apiUrl}${request.url}`, {
-                  headers: request.headers,
-                })
+                const incoming = Function.pipe(
+                  `${endpoint.apiUrl}${request.url}`,
+                  HttpClientRequest.make(request.method),
+                  HttpClientRequest.setHeaders(request.headers),
+                )
 
                 const withBody = request.text.pipe(
                   Effect.map((text) => HttpClientRequest.bodyText(incoming, text, "application/json")),
@@ -63,17 +66,18 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
 
                 const forwarded = yield* request.method === "PUT" ? withBody : Effect.succeed(incoming)
                 const response = yield* http.execute(forwarded)
-                const original = yield* response.text
 
                 if (request.method !== "PUT" || request.url !== "/api/metrics/polling") {
-                  return HttpServerResponse.text(original, { status: response.status, headers: response.headers })
+                  const reply = yield* response.text
+
+                  return HttpServerResponse.text(reply, { status: response.status, headers: response.headers })
                 }
 
                 yield* Ref.update(writes, (count) => count + 1)
 
-                const written = yield* Function.pipe(
-                  original,
-                  Schema.decodeEffect(PollingWritten.pipe(Schema.toCodecJson, Schema.fromJsonString)),
+                const written = yield* response.pipe(
+                  HttpClientResponse.filterStatusOk,
+                  Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.toCodecJson(PollingWritten))),
                 )
 
                 const encoded = yield* Function.pipe(written, Schema.encodeEffect(PollingWritten))
