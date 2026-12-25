@@ -3,6 +3,7 @@ import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Ref from "effect/Ref"
 
 import type { AppLayer } from "@efftui/app/runtime.ts"
@@ -180,6 +181,21 @@ test("j, v four times and t in one read open the Flame on the trace of the span 
   await AppSession.pressInOneRead(setup, "jvvvvt")
 
   expect(await AppSession.frameShowing(setup, "Flame · trace")).toContain("Flame · trace poll")
+})
+
+test("y, v and y in one read on the Heatmap leave the Waterfall's value on the clipboard, not the Heatmap's", async () => {
+  const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
+  const setup = await copies.pipe(tracerWithTwoRoots, AppSession.startSession())
+
+  await AppSession.press(setup, "]")
+  await AppSession.pressInOneRead(setup, "vv")
+  await AppSession.frameShowing(setup, "Heatmap")
+  await AppSession.pressInOneRead(setup, "yvy")
+  await AppSession.frameShowing(setup, "Waterfall · ")
+
+  const made = Ref.getUnsafe(copies)
+
+  expect([made.length, Array.last(made)]).toEqual([2, Option.some("request")])
 })
 
 test("a stop in the read after a start stops the server, however close the two reads are", async () => {
