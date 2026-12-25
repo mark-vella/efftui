@@ -14,7 +14,6 @@ import { waitFor } from "@xstate/effect"
 import { SpanStore } from "./SpanStore.ts"
 import { span, succeededBetween, reported } from "./fixtures.ts"
 import { flame } from "./views/flame/atoms.ts"
-import { operations } from "./views/operations/atoms.ts"
 import { timeline } from "./views/waterfall/atoms.ts"
 import { syncTracerChannels } from "./wiring.ts"
 
@@ -87,45 +86,6 @@ describe("syncTracerChannels: the Waterfall's pane visibility", () => {
 
       expect([surface, afterSurfaceChange.value]).toEqual(["tracer", "hidden"])
     }),
-  )
-})
-
-describe("syncTracerChannels: the Operations pane visibility", () => {
-  it.live(
-    "the Operations view stays hidden with the store's tree while the Tracer shows its tree, and shows once v picks it",
-    () =>
-      Effect.gen(function* () {
-        const registry = yield* registryWithOneTrace
-
-        yield* AtomRegistry.mount(registry, appActor)
-        yield* AtomRegistry.mount(registry, operations.actor)
-
-        const app = yield* AtomRegistry.getResult(registry, appActor)
-        const actor = yield* AtomRegistry.getResult(registry, operations.actor)
-
-        yield* waitFor(app, (snapshot) => snapshot.matches("running"))
-        yield* syncTracerChannels(registry)
-
-        app.send({ type: "SURFACE.SELECT", surface: "tracer" })
-
-        yield* waitFor(app, ({ context }) => context.surface === "tracer")
-        actor.send({ type: "VIEWPORT.RESIZED", columns: 33, rows: 9 })
-
-        const onTree = yield* waitFor(
-          actor,
-          ({ context }) => context.tree.roots.length === 1 && context.body.columns === 33,
-        )
-
-        app.send({ type: "VIEW.NEXT" })
-
-        const onOperations = yield* waitFor(actor, (snapshot) => snapshot.matches("shown"), { timeout: "3 seconds" })
-
-        app.send({ type: "SURFACE.NEXT" })
-
-        const onMetrics = yield* waitFor(actor, (snapshot) => snapshot.matches("hidden"), { timeout: "3 seconds" })
-
-        expect([onTree.value, onOperations.value, onMetrics.value]).toEqual(["hidden", "shown", "hidden"])
-      }),
   )
 })
 

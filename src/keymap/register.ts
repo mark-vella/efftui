@@ -30,10 +30,6 @@ import { flame } from "@efftui/tracer/views/flame/atoms.ts"
 import type { FlameEvent } from "@efftui/tracer/views/flame/machine.ts"
 import { heatmap } from "@efftui/tracer/views/heatmap/atoms.ts"
 import type { HeatmapEvent } from "@efftui/tracer/views/heatmap/machine.ts"
-import { operations } from "@efftui/tracer/views/operations/atoms.ts"
-import type { OperationsEvent } from "@efftui/tracer/views/operations/machine.ts"
-import { tracer } from "@efftui/tracer/views/tree/atoms.ts"
-import type { TracerEvent } from "@efftui/tracer/views/tree/machine.ts"
 import { timeline } from "@efftui/tracer/views/waterfall/atoms.ts"
 import type { TimelineEvent } from "@efftui/tracer/views/waterfall/machine.ts"
 import type { KeyEvent, Renderable, ScrollBoxRenderable, ScrollUnit } from "@opentui/core"
@@ -147,10 +143,8 @@ const commandRuns = (
 ) => {
   const send = (event: AppEvent) => () => sendApp(event)
   const publish = (command: CommandId) => () => panes.publish(command)
-  const sendTracer = (event: TracerEvent) => () => registry.set(tracer.send, event)
   const sendMetrics = (event: MetricsEvent) => () => registry.set(metricsSection.send, event)
   const sendTimeline = (event: TimelineEvent) => () => registry.set(timeline.send, event)
-  const sendOperations = (event: OperationsEvent) => () => registry.set(operations.send, event)
   const sendHeatmap = (event: HeatmapEvent) => () => registry.set(heatmap.send, event)
   const sendFlame = (event: FlameEvent) => () => registry.set(flame.send, event)
   const sendSession = (event: SessionEvent) => () => registry.set(debugSession.send, event)
@@ -244,18 +238,18 @@ const commandRuns = (
     "client.next": publish("client.next"),
     "client.prev": publish("client.prev"),
     "client.select": publish("client.select"),
-    "tracer.next": sendTracer({ type: "CURSOR.NEXT" }),
-    "tracer.prev": sendTracer({ type: "CURSOR.PREV" }),
-    "tracer.newest": sendTracer({ type: "CURSOR.NEWEST" }),
-    "tracer.expand": sendTracer({ type: "ROW.EXPAND" }),
-    "tracer.collapse": sendTracer({ type: "ROW.COLLAPSE" }),
-    "tracer.toggle": sendTracer({ type: "ROW.TOGGLE" }),
-    "tracer.reset": sendTracer({ type: "TRACER.RESET" }),
-    "operations.next": sendOperations({ type: "CURSOR.NEXT" }),
-    "operations.prev": sendOperations({ type: "CURSOR.PREV" }),
-    "operations.top": sendOperations({ type: "CURSOR.TOP" }),
-    "operations.sort": sendOperations({ type: "SORT.NEXT" }),
-    "operations.reverse": sendOperations({ type: "SORT.REVERSE" }),
+    "tracer.next": publish("tracer.next"),
+    "tracer.prev": publish("tracer.prev"),
+    "tracer.newest": publish("tracer.newest"),
+    "tracer.expand": publish("tracer.expand"),
+    "tracer.collapse": publish("tracer.collapse"),
+    "tracer.toggle": publish("tracer.toggle"),
+    "tracer.reset": publish("tracer.reset"),
+    "operations.next": publish("operations.next"),
+    "operations.prev": publish("operations.prev"),
+    "operations.top": publish("operations.top"),
+    "operations.sort": publish("operations.sort"),
+    "operations.reverse": publish("operations.reverse"),
     "heatmap.left": sendHeatmap({ type: "CURSOR.LEFT" }),
     "heatmap.down": sendHeatmap({ type: "CURSOR.DOWN" }),
     "heatmap.up": sendHeatmap({ type: "CURSOR.UP" }),
