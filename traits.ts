@@ -16,7 +16,7 @@ export default {
   excludes: ["bun.lock", "licenses/**", "repos/**", "tools/gate/**", "tools/oxlint/**"],
   layerDecisionModel: OpenRouterDecisionModel.layer({
     config: { provider: { zdr: true } },
-    model: "nace-ai/drex-max-v2",
+    model: "perplexity/pplx-decider-v1.3:free",
   }).pipe(Layer.provide(layerClient)),
   layerLanguageModel: OpenRouterLanguageModel.layer({
     config: {

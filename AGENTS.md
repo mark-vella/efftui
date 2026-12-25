@@ -390,8 +390,8 @@ prints its Cause. The lint rule `efftui/no-manual-effect-run-in-tests` rejects `
   `app-session.ts`, `onDisk` and `temporaryDirectory` in `disk.ts`, or `pickFreePort` in `free-port.ts`.
 - `bun test` runs on Linux and macOS. The process probes in `src/testing/serve-process.ts` read `ss` and `/proc` on
   Linux and `lsof` on macOS. The `ensureSession` check of a spawned serve's environment reads `/proc/<pid>/environ`,
-  so it runs on Linux only and shows as skipped elsewhere. CI runs tests only on Linux, in the gate job, the perf job
-  and the release workflow's `check` job, so no CI job exercises the macOS probes.
+  so it runs on Linux only and shows as skipped elsewhere. CI runs tests only on Linux, in the perf job and in the
+  release workflow's `check` job, so no CI job exercises the macOS probes.
 
 ### Performance gate
 
@@ -620,7 +620,7 @@ The root config files, `tools/oxlint/`, `tools/gate/` and the bundled files in `
 
 ## Effect gates
 
-Read `node_modules/effect/AGENTS.md` before you write Effect code. It ships with the installed version. Its examples are in `node_modules/effect/ai-docs/`, and the full source with docs is in `node_modules/effect/src/`. Prefer a pattern from there over memory: Effect 4 differs from what you know. `repos/effect/` is the whole Effect repository at the same version. Go there for its tests, which show real use, for packages this project has not installed, and for the v3 migration notes. Search tools skip it, so name the path: `rg <term> repos/effect/packages`. It is read-only. Never import from it. When still in doubt about real-world Effect v4 architecture or patterns beyond `repos/effect/`, check the curated repositories in `.agents/effect-references.md`.
+Read Effect from `repos/effect/`, as [Learning Effect](#learning-effect-xstate-react-and-opentui) says: `LLMS.md`, `ai-docs/src` and `packages/effect/src`. Prefer a pattern from there over memory: Effect 4 differs from what you know. Its tests show real use, and its v3 migration notes help with old code. Search tools skip `repos/`, so name the path: `rg <term> repos/effect/packages`. When still in doubt about real-world Effect v4 architecture or patterns, check the curated repositories in `.agents/effect-references.md`.
 
 Our gates are stricter than those examples. Write these forms:
 
@@ -635,7 +635,7 @@ An exception is a new entry in `overrides`, scoped to the files that need it: in
 
 - In `tsconfig.json` a glob needs a file part. `**/test/**` matches nothing and gives no warning. Write `**/test/**/*.ts`, then plant an error to see it work.
 - A later entry replaces an earlier entry's options for the same rule. It does not merge them. Repeat what you still need.
-- A type assertion needs a `// SAFETY:` comment on the line above. `as unknown as T` is refused even with one.
+- A type assertion is refused everywhere in `src/`. Outside it, one needs a `// SAFETY:` comment on the line above, and `as unknown as T` is refused even with one.
 - `effectrc/no-manual-tagged-type` also hits wire types you do not own and generic `_tag` constraints. Those files get an override.
 - Some messages point to the wrong fix. With `effect/Array` in scope, write `Array.sort(items, order)`, because the curried form trips `unicorn/no-array-sort`. With `effect/String` in scope, write `globalThis.String.raw`.
 
