@@ -99,7 +99,11 @@ export const describeDisconnect = Disconnect.$match({
  */
 export type RemoteConnection = Data.TaggedEnum<{
   Connecting: {}
-  Connected: { readonly instanceId: Api.InstanceId; readonly version: string; readonly readOnly?: SessionNotAdopted }
+  Connected: {
+    readonly instanceId: Api.InstanceId
+    readonly version: string
+    readonly readOnly?: SessionNotAdopted | undefined
+  }
   Reconnecting: { readonly reason: Disconnect; readonly attempt: number }
 }>
 
@@ -169,20 +173,17 @@ const firstMessage = (cause: Cause.Cause<unknown>) =>
   cause.pipe(
     Cause.prettyErrors,
     Array.head,
-    Option.match({
-      onNone: () => "the session connection failed",
-      onSome: (error) => error.message,
-    }),
+    Option.map((error) => error.message),
+    Option.getOrElse(() => "the session connection failed"),
   )
 
 const failedWith = (cause: Cause.Cause<unknown>) => Disconnect.Failed({ message: firstMessage(cause) })
 
-export const serverStatusOf = Api.IngestStatus.match({
-  Stopped: (): ServerStatus => ServerStatus.Stopped(),
-  Starting: (starting): ServerStatus => ServerStatus.Starting({ port: starting.port }),
-  Listening: (listening): ServerStatus => ServerStatus.Listening({ port: listening.port }),
-  Failed: (failed): ServerStatus =>
-    ServerStatus.Failed({ port: failed.port, cause: Cause.fail(socketServerError(failed.reason)) }),
+export const serverStatusOf: (status: Api.IngestStatus) => ServerStatus = Api.IngestStatus.match({
+  Stopped: () => ServerStatus.Stopped(),
+  Starting: (starting) => ServerStatus.Starting({ port: starting.port }),
+  Listening: (listening) => ServerStatus.Listening({ port: listening.port }),
+  Failed: (failed) => ServerStatus.Failed({ port: failed.port, cause: Cause.fail(socketServerError(failed.reason)) }),
 })
 
 const clientsViewOf = (page: Api.ClientsPage): ClientsView => ({ clients: page.clients, active: page.active })
@@ -368,20 +369,17 @@ export const remoteSessionLayer = (options: RemoteSessionOptions) =>
       const rejectIncompatible = Effect.gen(function* () {
         const location = yield* Ref.get(current)
 
-        const maybeInfo = yield* client.session
-          .info()
-          .pipe(
-            Effect.catchTags({ SessionNotReady: (notReady) => Effect.succeed(notReady.info) }),
-            requested({ operation: "session.info", timeout: timings.connect }),
-            Effect.option,
-          )
+        const maybeInfo = yield* client.session.info().pipe(
+          Effect.catchTags({ SessionNotReady: (notReady) => Effect.succeed(notReady.info) }),
+          requested({ operation: "session.info", timeout: timings.connect }),
+          Effect.tapError((error) => Effect.logDebug("Version of the incompatible session not readable", error)),
+          Effect.option,
+        )
 
         const sessionVersion = maybeInfo.pipe(
           Option.orElse(() => location.snapshot),
-          Option.match({
-            onNone: () => "unknown",
-            onSome: (known) => known.version,
-          }),
+          Option.map((known) => known.version),
+          Option.getOrElse(() => "unknown"),
         )
 
         yield* Deferred.fail(
