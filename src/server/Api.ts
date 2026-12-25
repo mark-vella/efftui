@@ -475,6 +475,7 @@ export class SpansGroup extends HttpApiGroup.make("spans")
   .annotateMerge(OpenApi.annotations({ title: "Spans", description: "The retained span tree, newest roots first" })) {}
 
 export type MetricsDetail = typeof MetricsDetail.Type
+
 /**
  * How much of the metrics frame a refresh or event stream carries. `budgeted`, the default, cuts it as `GET /api/metrics` does;
  * `complete` carries every series and its whole history.

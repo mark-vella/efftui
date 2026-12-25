@@ -192,7 +192,7 @@
             }
           },
           {
-            "include": ["src/server/ensure.ts", "src/server/lock.ts"],
+            "include": ["src/server/ensure.ts", "src/server/auth.ts", "src/server/lock.ts"],
             "options": {
               "diagnosticSeverity": {
                 "nodeBuiltinImport": "off"

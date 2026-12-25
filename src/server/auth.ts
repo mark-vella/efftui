@@ -4,13 +4,14 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as String from "effect/String"
-import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Base64Url from "effect/encoding/Base64Url"
 import * as Headers from "effect/http/Headers"
 import * as HttpEffect from "effect/http/HttpEffect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
+// Effect's Mac.timingSafeEqual is a JavaScript loop, which cannot promise constant time.
+import { timingSafeEqual } from "node:crypto"
 
 import { Authorization, UnauthorizedError } from "./Api.ts"
 import { SessionEndpoint } from "./SessionEndpoint.ts"
@@ -45,8 +46,12 @@ export const takeSessionPassword = Effect.gen(function* () {
   })
 }).pipe(Effect.withSpan("SessionServer.password"))
 
-const sameText = (given: string, expected: string) =>
-  Mac.timingSafeEqual(new TextEncoder().encode(given), new TextEncoder().encode(expected))
+const sameText = (given: string, expected: string) => {
+  const givenBytes = new TextEncoder().encode(given)
+  const expectedBytes = new TextEncoder().encode(expected)
+
+  return givenBytes.length === expectedBytes.length && timingSafeEqual(givenBytes, expectedBytes)
+}
 
 /** Browsers prompt for a Basic challenge even on fetch, so only non-browser requests and navigations get one. */
 const wantsChallenge = (request: HttpServerRequest.HttpServerRequest) =>
