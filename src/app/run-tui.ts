@@ -8,7 +8,8 @@ import { BunRuntime } from "@effect/platform-bun"
 import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
 import type { Terminal } from "@efftui/terminal/Terminal.ts"
 import { terminalLayer } from "@efftui/terminal/Terminal.ts"
-import { createCliRenderer } from "@opentui/core"
+import { createCliRenderer, RendererControlState } from "@opentui/core"
+import type { CliRenderer } from "@opentui/core"
 import { join } from "@xstate/effect"
 
 import { mountApp } from "./mount.tsx"
@@ -33,21 +34,32 @@ class RendererCloseError extends Schema.TaggedError<RendererCloseError, { readon
   }
 }
 
+const closeRenderer = (renderer: CliRenderer) =>
+  Effect.sync(() => renderer.destroy()).pipe(
+    Effect.andThen(
+      Effect.tryPromise({
+        try: () => renderer.closed,
+        catch: (cause) => RendererCloseError.make({ cause }),
+      }),
+    ),
+    Effect.ignore,
+  )
+
+/**
+ * Gives the terminal back as soon as the app has ended, while its last work may still run. A program that has the
+ * terminal, such as the editor, keeps it until it ends.
+ */
+const restoreTerminal = (renderer: CliRenderer) =>
+  Effect.suspend(() =>
+    renderer.controlState === RendererControlState.EXPLICIT_SUSPENDED ? Effect.void : closeRenderer(renderer),
+  )
+
 const startRenderer = Effect.acquireRelease(
   Effect.tryPromise({
     try: () => createCliRenderer({ exitOnCtrlC: false, autoFocus: false, targetFps: 30 }),
     catch: (cause) => RendererStartError.make({ message: "failed to start the terminal renderer", cause }),
   }),
-  (renderer) =>
-    Effect.sync(() => renderer.destroy()).pipe(
-      Effect.andThen(
-        Effect.tryPromise({
-          try: () => renderer.closed,
-          catch: (cause) => RendererCloseError.make({ cause }),
-        }),
-      ),
-      Effect.ignore,
-    ),
+  closeRenderer,
 )
 
 /** Builds the app's services around the terminal it renders into. */
@@ -68,6 +80,7 @@ export const tuiProgram = <E>(layerFor: LayerFor<E>) =>
         Effect.raceFirst(
           Option.match(remote, { onNone: () => Effect.never, onSome: (session) => session.incompatible }),
         ),
+        Effect.ensuring(restoreTerminal(renderer)),
       )
     }),
   )
