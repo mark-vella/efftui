@@ -235,6 +235,20 @@ export const pressInOneRead: {
   await nextFrame(setup)
 })
 
+/** Sends each of `reads` to the app as its own read from the terminal, 1 ms apart, as a lagging connection does. */
+export const pressInReads: {
+  (reads: ReadonlyArray<string>): (setup: TestRendererSetup) => Promise<void>
+  (setup: TestRendererSetup, reads: ReadonlyArray<string>): Promise<void>
+} = Function.dual(2, async (setup: TestRendererSetup, reads: ReadonlyArray<string>) => {
+  const send = (keys: string) =>
+    Effect.sync(() => setup.renderer.stdin.emit("data", Buffer.from(keys))).pipe(
+      Effect.andThen(Effect.sleep("1 milli")),
+    )
+
+  await act(() => Effect.forEach(reads, send, { concurrency: 1, discard: true }).pipe(Effect.runPromise))
+  await nextFrame(setup)
+})
+
 export const inOrder: {
   <A, B>(step: (item: A, index: number) => Promise<B>): (items: Iterable<A>) => Promise<Array<B>>
   <A, B>(items: Iterable<A>, step: (item: A, index: number) => Promise<B>): Promise<Array<B>>

@@ -141,3 +141,11 @@ test("v and j in one read move the cursor of the Operations view v showed, not t
     "request",
   ])
 })
+
+test("a stop in the read after a start stops the server, however close the two reads are", async () => {
+  const setup = await AppSession.startSession(appLayerOn(0))
+
+  await AppSession.pressInReads(setup, ["s", `${ctrlX}sx`])
+
+  expect(await AppSession.frameShowing(setup, "Connection log · 2 newest first")).toContain("Server stopped")
+})
