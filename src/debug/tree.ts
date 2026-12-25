@@ -126,7 +126,13 @@ export const variableNodes: {
   2,
   (variables: ReadonlyArray<EffectDebugger.Variable>, parentKey: string): ReadonlyArray<TreeNode> => {
     const [, nodes] = Array.mapAccum(variables, Record.empty<string, number>(), (seen, variable) => {
-      const occurrence = Option.getOrElse(Record.get(seen, variable.name), () => 0) + 1
+      const occurrence =
+        Function.pipe(
+          seen,
+          Record.get(variable.name),
+          Option.getOrElse(() => 0),
+        ) + 1
+
       const suffix = occurrence === 1 ? "" : `#${occurrence}`
 
       return [
@@ -151,7 +157,7 @@ export const knownChildren: {
 )
 
 const childrenOf = (tree: Tree, parent: TreeNode): ReadonlyArray<TreeNode> =>
-  Option.getOrElse(knownChildren(tree, parent), () => [])
+  knownChildren(tree, parent).pipe(Option.getOrElse(() => []))
 
 const rowsFrom = (tree: Tree, parent: TreeNode, depth: number): ReadonlyArray<TreeRow> => {
   const expanded = Array.contains(tree.expanded, parent.key)

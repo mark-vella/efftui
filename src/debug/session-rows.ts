@@ -58,7 +58,7 @@ export const sessionRows = <Msg>(shown: {
   const { notice, heldElsewhere } = session.facts
 
   const usable = (maybeKeys: string | undefined) =>
-    Option.filter(Option.fromUndefinedOr(maybeKeys), () => !heldElsewhere)
+    Option.fromUndefinedOr(maybeKeys).pipe(Option.filter(() => !heldElsewhere))
 
   const notices = NoticeForms.noticeForms(notice, {
     pause: usable(keys[CommandMap.debug_pause_resume]),
@@ -66,6 +66,7 @@ export const sessionRows = <Msg>(shown: {
   })
 
   const maybeKey = Option.fromUndefinedOr(keys[CommandMap.debug_agent_control])
+  const controls = NoticeForms.controlForms({ status, claims, key: maybeKey, columns })
 
   return [
     formLine(h, {
@@ -74,7 +75,7 @@ export const sessionRows = <Msg>(shown: {
       accent: theme.accent,
     }),
     formLine(h, {
-      form: NoticeForms.fittedForm(NoticeForms.controlForms({ status, claims, key: maybeKey, columns }), columns),
+      form: NoticeForms.fittedForm(controls, columns),
       fg: heldByAgent(status) || Array.isReadonlyArrayNonEmpty(claims) ? theme.warning : theme.textMuted,
       accent: theme.accent,
     }),

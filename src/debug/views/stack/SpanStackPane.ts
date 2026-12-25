@@ -48,7 +48,7 @@ const captureSpanStackLayer = CaptureSpanStack.toLayer(
         onCaptured: (captured) =>
           SpanStackMessage.CapturedSpans({
             pause: captured.pause,
-            frames: captured.value.map(State.spanNode),
+            frames: Array.map(captured.value, State.spanNode),
             ignoreList: config.settings.debug.spanStackIgnoreList,
           }),
       }),

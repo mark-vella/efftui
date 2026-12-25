@@ -28,8 +28,6 @@ import { SessionView } from "./session.ts"
 import type { SharedSession } from "./shared-session.ts"
 import { treeRows } from "./tree-rows.ts"
 
-/** Every debug pane has the same frame: the session above, the tree of the pause below, and the details beside it. */
-
 export const DebugPaneProps = Schema.Struct({ focus: Pane, active: Schema.Boolean })
 
 export const debugPaneReads = {
@@ -155,7 +153,7 @@ export const debugPane = <Msg>(shown: {
     problemLine(
       h,
       theme,
-      Option.filter(checkProblem(notice), (problem) => !Option.contains(problemText(pane.problem), problem)),
+      checkProblem(notice).pipe(Option.filter((problem) => !Option.contains(problemText(pane.problem), problem))),
     ),
     ...maybeNote.pipe(
       Option.map((written) => textLine(h, { fg: theme.textMuted }, written)),

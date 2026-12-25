@@ -136,12 +136,11 @@ export const asDebugProblem = <A, R>(effect: Effect.Effect<A, DebugFailure, R>) 
   )
 
 /** What died, without the stack trace: the notice has one line for it. */
-const defectText = (cause: Cause.Cause<DebugProblem>) =>
-  Function.pipe(
-    Cause.prettyErrors(cause),
-    Array.map((error) => `${error.name}: ${error.message}`),
-    Array.join("; "),
-  )
+const defectText = Function.flow(
+  Cause.prettyErrors<DebugProblem>,
+  Array.map((error) => `${error.name}: ${error.message}`),
+  Array.join("; "),
+)
 
 const problemIn = (cause: Cause.Cause<DebugProblem>) =>
   cause.pipe(

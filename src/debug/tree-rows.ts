@@ -46,16 +46,20 @@ export const labelColumn: {
 } = Function.dual(2, (row: TreeRow, cells: number): string => {
   const lead = `${indentOf(row.depth, cells)}${glyph(row)} `
 
-  return DisplayText.padEndToCells(
-    `${lead}${DisplayText.endEllipsis(DisplayText.displayText(row.node.label), Number.max(cells - lead.length - 1, 0))}`,
-    cells,
+  const label = Function.pipe(
+    row.node.label,
+    DisplayText.displayText,
+    DisplayText.endEllipsis(Number.max(cells - lead.length - 1, 0)),
   )
+
+  return DisplayText.padEndToCells(`${lead}${label}`, cells)
 })
 
 const isInterrupting = (row: TreeRow) =>
-  Option.exists(
-    Option.liftPredicate(row.node.subject, NodeSubject.guards.Fiber),
-    (subject) => subject.fiber.interrupted,
+  Function.pipe(
+    row.node.subject,
+    Option.liftPredicate(NodeSubject.guards.Fiber),
+    Option.exists((subject) => subject.fiber.interrupted),
   )
 
 const treeRow = <Msg>(

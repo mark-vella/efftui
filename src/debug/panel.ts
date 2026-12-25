@@ -82,7 +82,7 @@ export const clearedPanel = {
 }
 
 export const detailsIdentity = (tree: DebugTree.Tree): Option.Option<string> =>
-  Option.map(DebugTree.cursorRow(tree), (row) => row.node.key)
+  DebugTree.cursorRow(tree).pipe(Option.map((row) => row.node.key))
 
 type ShownTree = Pick<PanelContext, "tree" | "details">
 
@@ -234,10 +234,9 @@ export const selectedRow = (row: {
   readonly tree: DebugTree.Tree
   readonly locate: (node: DebugTree.TreeNode) => Result.Result<SourceLocation, string>
 }): Option.Option<Selected> =>
-  Option.map(DebugTree.cursorRow(row.tree), (selected) => ({
-    copy: copyOf(selected.node),
-    location: row.locate(selected.node),
-  }))
+  DebugTree.cursorRow(row.tree).pipe(
+    Option.map((selected) => ({ copy: copyOf(selected.node), location: row.locate(selected.node) })),
+  )
 
 export type PanelPane = {
   readonly phase: PanelPhase
@@ -260,7 +259,7 @@ export const panelPane =
 
     const rows = DebugTree.visibleRows(context.tree)
     const top = shownScroll(context)
-    const window = Array.take(Array.drop(rows, top), context.viewport)
+    const window = Function.pipe(rows, Array.drop(top), Array.take(context.viewport))
     const phase = phaseOf(value)
     const details = detailsOf({ context, phase })
 
@@ -273,7 +272,7 @@ export const panelPane =
         first: top,
         shown: window.length,
         total: rows.length,
-        selected: Option.map(DebugTree.cursorRow(context.tree), () => context.tree.cursor),
+        selected: DebugTree.cursorRow(context.tree).pipe(Option.as(context.tree.cursor)),
       },
       problem: context.problem,
       details,

@@ -19,10 +19,7 @@ export const contextText: DebugDetails.PaneText = {
 }
 
 const propertiesOf = (context: Panel.PanelContext, path: DebugDetails.SelectedPath) =>
-  Option.map(
-    knownChildren(context.tree, path.selected.node),
-    Array.map((treeNode) => treeNode.label),
-  )
+  knownChildren(context.tree, path.selected.node).pipe(Option.map(Array.map((treeNode) => treeNode.label)))
 
 const propertiesSummary = (maybeProperties: Option.Option<ReadonlyArray<string>>) =>
   Option.match(maybeProperties, {

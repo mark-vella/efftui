@@ -124,7 +124,6 @@ export const BreakpointsPane = OpenTui.component({
 
       const request = (requested: CommandRequest) => $.run(RequestCommand.make({ request: requested }))
 
-      /** What the pane did ends here, whether it is done or not. */
       const stopped = () =>
         $.run(
           Command.interrupt(CaptureReveal),
