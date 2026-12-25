@@ -19,6 +19,7 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { spawn } from "node:child_process"
 import type { ChildProcess } from "node:child_process"
+// The detached serve writes its log through a file descriptor, which Effect's FileSystem.File does not expose.
 import { closeSync, openSync } from "node:fs"
 
 import { stateDirectory } from "@efftui/app/state-directory.ts"

@@ -190,6 +190,14 @@
                 "schemaNumber": "off"
               }
             }
+          },
+          {
+            "include": ["src/server/ensure.ts", "src/server/lock.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "nodeBuiltinImport": "off"
+              }
+            }
           }
         ],
         "diagnosticSeverity": {

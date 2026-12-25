@@ -8,6 +8,7 @@ import * as Path from "effect/Path"
 import * as Predicate from "effect/Predicate"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
+// flock(2) needs a file descriptor, which Effect's FileSystem.File does not expose.
 import { closeSync, constants, fstatSync, ftruncateSync, openSync, writeSync } from "node:fs"
 
 import { stateDirectory } from "@efftui/app/state-directory.ts"
