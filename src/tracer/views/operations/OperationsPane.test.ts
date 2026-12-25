@@ -1,0 +1,147 @@
+import { describe, expect } from "bun:test"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as TestHost from "effect/ui/testing/TestHost"
+
+import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
+import { componentHost, modelOf, press, reach } from "@efftui/testing/component.ts"
+import { testEffect } from "@efftui/testing/effect-test.ts"
+import { spanStores } from "@efftui/testing/remote-session.ts"
+import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
+import * as Details from "@efftui/ui/details.ts"
+
+import { OperationsMessage, OperationsPane } from "./OperationsPane.ts"
+import { operationsPane } from "./pane.ts"
+import type { OperationsState } from "./state.ts"
+
+const spans = [
+  span({ spanId: "slow", name: "slow", status: succeededBetween("0", "9000000") }),
+  span({ spanId: "fast", traceId: "trace-2", name: "fast", status: succeededBetween("0", "1000000") }),
+]
+
+const showsOperations = (count: number) => (model: OperationsState) => operationsPane(model).window.total === count
+
+const showOperations = Effect.gen(function* () {
+  yield* SpanStore.use((store) =>
+    Effect.forEach(spans, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
+  )
+
+  const mounted = yield* TestHost.mount(OperationsPane, { focus: "main", active: true })
+
+  mounted.send(OperationsMessage.ResizedBody({ body: { columns: 80, rows: 19 } }))
+  yield* reach(mounted, showsOperations(2))
+
+  return mounted
+})
+
+const selectedFacts = (context: OperationsState) => {
+  const pane = operationsPane(context)
+
+  return { selected: pane.details.full[0], cursor: pane.cursor, detailsTop: pane.detailsTop }
+}
+
+type MountedPane = Effect.Success<typeof showOperations>
+
+const longestArrives = Effect.fnUntraced(function* (mounted: MountedPane) {
+  yield* SpanStore.use((store) =>
+    store.ingest(
+      reported(span({ spanId: "aaa", traceId: "trace-3", name: "aaa", status: succeededBetween("0", "20000000") })),
+    ),
+  )
+  yield* reach(mounted, showsOperations(3))
+})
+
+const longestArrivesWhileHidden = Effect.fnUntraced(function* (mounted: MountedPane) {
+  mounted.setProps({ focus: "main", active: false })
+  yield* reach(mounted, () => true)
+  yield* longestArrives(mounted)
+  mounted.setProps({ focus: "main", active: true })
+  yield* reach(mounted, () => true)
+})
+
+const reversed = Effect.fnUntraced(function* (mounted: MountedPane) {
+  yield* press("operations.reverse")
+  yield* reach(mounted, (model) => operationsPane(model).cursor === 0)
+})
+
+const nextOperation = Effect.fnUntraced(function* (mounted: MountedPane) {
+  yield* press("operations.next")
+  yield* reach(mounted, (model) => operationsPane(model).cursor === 1)
+})
+
+const scrollCases = [
+  {
+    change: "j selects the next operation",
+    subject: "changes",
+    selectFast: false,
+    apply: nextOperation,
+    shows: { selected: Details.title("fast"), cursor: 1 },
+  },
+  {
+    change: "an operation arrives at the top while the top row is selected",
+    subject: "changes",
+    selectFast: false,
+    apply: longestArrives,
+    shows: { selected: Details.title("aaa"), cursor: 0 },
+  },
+  {
+    change: "an operation arrives above the selected one",
+    subject: "stays",
+    selectFast: true,
+    apply: longestArrives,
+    shows: { selected: Details.title("fast"), cursor: 2 },
+  },
+  {
+    change: "an operation takes the top row while the pane is hidden",
+    subject: "changes",
+    selectFast: false,
+    apply: longestArrivesWhileHidden,
+    shows: { selected: Details.title("aaa"), cursor: 0 },
+  },
+  {
+    change: "an operation arrives above the selected one while the pane is hidden",
+    subject: "stays",
+    selectFast: true,
+    apply: longestArrivesWhileHidden,
+    shows: { selected: Details.title("fast"), cursor: 2 },
+  },
+  {
+    change: "reversing the order moves the selected operation's row",
+    subject: "stays",
+    selectFast: true,
+    apply: reversed,
+    shows: { selected: Details.title("fast"), cursor: 0 },
+  },
+]
+
+for (const { where, layer } of spanStores) {
+  describe(where, () => {
+    const it = testEffect(Layer.mergeAll(layer, commandRequestsLayer).pipe(Layer.provideMerge(componentHost)))
+
+    describe("operations pane details", () => {
+      for (const { change, subject, selectFast, apply, shows } of scrollCases) {
+        it.live(
+          `scrolled details ${subject === "changes" ? "start from the top" : "stay scrolled"} when ${change}`,
+          () =>
+            Effect.gen(function* () {
+              const mounted = yield* showOperations
+
+              if (selectFast) {
+                yield* nextOperation(mounted)
+              }
+
+              yield* press("details.down", "details.down")
+              yield* reach(mounted, (model) => operationsPane(model).detailsTop === 2)
+              yield* apply(mounted)
+
+              expect(selectedFacts(modelOf(mounted))).toEqual({
+                ...shows,
+                detailsTop: subject === "changes" ? 0 : 2,
+              })
+            }),
+        )
+      }
+    })
+  })
+}
