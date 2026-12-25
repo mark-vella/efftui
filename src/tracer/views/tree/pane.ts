@@ -23,17 +23,18 @@ export type TracerPane = {
 export const tracerPane = (context: Machine.TracerContext): TracerPane => {
   const rows = Machine.rowsOf(context)
   const shown = Function.pipe(rows, Array.drop(context.scrollTop), Array.take(Machine.visibleRows(context)))
+  const cursor = Machine.cursorIndex(context.cursor)
   const details = Machine.detailsOf(context)
 
   return {
     layout: Machine.layoutOf(context),
     rows: shown,
-    cursor: Machine.cursorIndex(context.cursor) - context.scrollTop,
+    cursor: cursor - context.scrollTop,
     window: {
       first: context.scrollTop,
       shown: shown.length,
       total: rows.length,
-      selected: Option.map(Machine.selectedRow(context), () => Machine.cursorIndex(context.cursor)),
+      selected: Array.get(rows, cursor).pipe(Option.as(cursor)),
     },
     now: context.now,
     details,
