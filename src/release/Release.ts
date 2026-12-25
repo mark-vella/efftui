@@ -13,7 +13,6 @@ import * as Order from "effect/Order"
 import * as Path from "effect/Path"
 import type * as PlatformError from "effect/PlatformError"
 import * as Random from "effect/Random"
-import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as String from "effect/String"
 import * as Digest from "effect/crypto/Digest"
@@ -335,8 +334,10 @@ const make = Effect.fnUntraced(function* (root: string) {
       yield* expectStaged(required)
 
       const otherTargets = yield* Effect.filter(
-        Array.filterMap(targets, (target) =>
-          target.id === host.id ? Result.failVoid : Result.succeed(layout.platformTarball(target, release.version)),
+        Function.pipe(
+          targets,
+          Array.filter((target) => target.id !== host.id),
+          Array.map((target) => layout.platformTarball(target, release.version)),
         ),
         (file) => fs.exists(file),
       )
@@ -403,17 +404,16 @@ const make = Effect.fnUntraced(function* (root: string) {
 
       const installedPlatforms = (installRoot: string) =>
         fs.readDirectory(installRoot, { recursive: true }).pipe(
-          Effect.map((entries) =>
-            Array.sort(
-              Function.pipe(
-                entries,
-                Array.map((entry) => Option.fromNullishOr(platformDirectory.exec(entry)?.[1])),
-                Array.getSomes,
-                Array.dedupe,
-              ),
-              Order.String,
-            ),
-          ),
+          Effect.map((entries) => {
+            const platforms = Function.pipe(
+              entries,
+              Array.map((entry) => Option.fromNullishOr(platformDirectory.exec(entry)?.[1])),
+              Array.getSomes,
+              Array.dedupe,
+            )
+
+            return Array.sort(platforms, Order.String)
+          }),
         )
 
       const terminalEnv = { ...isolated, PATH: bin, TERM: "xterm-256color" }

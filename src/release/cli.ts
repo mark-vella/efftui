@@ -17,14 +17,12 @@ import { gitHubLayer } from "./github/GitHub.ts"
 import { Version } from "./model.ts"
 
 /** Release over the checkout in the working directory, with the production Git, GitHub, HTTP and Bun services. */
-export const layer = Layer.unwrap(
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const root = path.resolve(".")
+export const layer = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const root = path.resolve(".")
 
-    return Release.releaseLayer(root).pipe(Layer.provide([gitLayer(root), gitHubLayer, FetchHttpClient.layer]))
-  }),
-).pipe(Layer.provideMerge([BunServices.layer, BunCrypto.layer]))
+  return Release.releaseLayer(root).pipe(Layer.provide([gitLayer(root), gitHubLayer, FetchHttpClient.layer]))
+}).pipe(Layer.unwrap, Layer.provideMerge([BunServices.layer, BunCrypto.layer]))
 
 const tag = Flag.String("tag").pipe(
   Flag.withDescription("The pushed release tag, v<version>; checked against package.json"),

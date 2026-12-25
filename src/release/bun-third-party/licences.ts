@@ -110,7 +110,9 @@ export const licenceCensus = Effect.fnUntraced(function* (
   )
 
   if (Array.isReadonlyArrayNonEmpty(unknown)) {
-    return yield* UnknownLicence.make({ identifiers: Array.sort(Array.dedupe(unknown), Order.String) })
+    const distinct = Array.dedupe(unknown)
+
+    return yield* UnknownLicence.make({ identifiers: Array.sort(distinct, Order.String) })
   }
 
   return identifiers

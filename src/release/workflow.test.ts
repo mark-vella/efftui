@@ -216,12 +216,13 @@ const stepsPastFailure = (jobs: Jobs) =>
     jobs,
     Record.toEntries,
     Array.flatMap(([name, job]) =>
-      Array.filterMap(job.steps, (step) =>
-        step["continue-on-error"] === undefined
-          ? Result.failVoid
-          : Result.succeed(
-              `${name} step ${show(step["run"] ?? step["uses"])} continue-on-error: ${show(step["continue-on-error"])}`,
-            ),
+      Function.pipe(
+        job.steps,
+        Array.filter((step) => step["continue-on-error"] !== undefined),
+        Array.map(
+          (step) =>
+            `${name} step ${show(step["run"] ?? step["uses"])} continue-on-error: ${show(step["continue-on-error"])}`,
+        ),
       ),
     ),
   )
@@ -232,21 +233,21 @@ const gateStepFaults = (jobs: Jobs) =>
   Function.pipe(
     gateSteps,
     Record.toEntries,
-    Array.flatMap(([name, { command, run }]) => {
+    Array.flatMap(([name, gate]) => {
       const found = Function.pipe(
         jobs,
         Record.get(name),
         Option.match({
           onNone: () => [],
-          onSome: (job) => Array.filter(job.steps, (step) => runsCommand(step, command)),
+          onSome: (job) => Array.filter(job.steps, (step) => runsCommand(step, gate.command)),
         }),
       )
 
       return found.length === 1
         ? Array.flatMap(found, (step) =>
-            differences({ owner: `${name} ${command} step`, path: [], actual: step, pinned: { run } }),
+            differences({ owner: `${name} ${gate.command} step`, path: [], actual: step, pinned: { run: gate.run } }),
           )
-        : [`${name} has ${found.length} steps that run ${command}`]
+        : [`${name} has ${found.length} steps that run ${gate.command}`]
     }),
   )
 

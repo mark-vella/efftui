@@ -196,8 +196,11 @@ const headerFor = (target: Target) =>
     String.trimStart,
   )
 
-const render = (target: Target, entries: ReadonlyArray<Rendered>) =>
-  Array.join([headerFor(target), ...Array.map(Array.sort(entries, byNameThenVersion), renderEntry)], "\n")
+const render = (target: Target, entries: ReadonlyArray<Rendered>) => {
+  const sorted = Array.sort(entries, byNameThenVersion)
+
+  return Array.join([headerFor(target), ...Array.map(sorted, renderEntry)], "\n")
+}
 
 /**
  * Checks the third-party inputs of a release compile against `inventory`, and efftui's own inputs against
@@ -241,7 +244,9 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
     const source = yield* fs.readFileString(path.join(pkg.root, file))
 
     const markers = Function.pipe(
-      Array.map(Array.fromIterable(source.matchAll(modulePathMarker)), (match) => markerOf(match[1] ?? "")),
+      source.matchAll(modulePathMarker),
+      Array.fromIterable,
+      Array.map((match) => markerOf(match[1] ?? "")),
       Array.dedupeWith((left, right) => left.label === right.label),
     )
 
@@ -272,15 +277,14 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
   const check = Effect.fnUntraced(function* (pkg: Shipped) {
     const manifest = path.join(pkg.root, "package.json")
 
-    const installed = yield* fs
-      .readFileString(manifest)
-      .pipe(
-        Effect.flatMap((text) =>
-          decodeInstalledManifest(text).pipe(
-            Effect.mapError((error) => ReleaseError.InvalidPackageJson.make({ file: manifest, issue: error.message })),
-          ),
+    const installed = yield* fs.readFileString(manifest).pipe(
+      Effect.flatMap(
+        Function.flow(
+          decodeInstalledManifest,
+          Effect.mapError((error) => ReleaseError.InvalidPackageJson.make({ file: manifest, issue: error.message })),
         ),
-      )
+      ),
+    )
 
     const entry = Array.findFirst(applicable, (candidate) => candidate.name === pkg.name).pipe(Option.getOrUndefined)
 
@@ -312,13 +316,15 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
     )
 
     const problems: ReadonlyArray<ReleaseError.NoticeProblem> = [
-      ...Array.map(
-        Array.filter(pkg.assets, (file) => !Array.contains(claimed, file)),
-        (file) => ReleaseError.NoticeProblem.cases.UnclaimedAsset.make({ packageName: pkg.name, file }),
+      ...Function.pipe(
+        pkg.assets,
+        Array.filter((file) => !Array.contains(claimed, file)),
+        Array.map((file) => ReleaseError.NoticeProblem.cases.UnclaimedAsset.make({ packageName: pkg.name, file })),
       ),
-      ...Array.map(
-        Array.filter([...claimed, ...entry.accounts], (file) => !Array.contains(pkg.files, file)),
-        (file) => ReleaseError.NoticeProblem.cases.ClaimNotShipped.make({ entryName: pkg.name, file }),
+      ...Function.pipe(
+        [...claimed, ...entry.accounts],
+        Array.filter((file) => !Array.contains(pkg.files, file)),
+        Array.map((file) => ReleaseError.NoticeProblem.cases.ClaimNotShipped.make({ entryName: pkg.name, file })),
       ),
       ...Array.flatten(scanned),
     ]
@@ -374,15 +380,14 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
       return Effect.map(
         Effect.forEach(first.notice.texts, (text) => textOf(first.owner, text), { concurrency: 1 }),
         (texts) => {
-          const embeddedIn = Array.sort(
-            Function.pipe(
-              group,
-              Array.map((listing) => listing.embeddedIn),
-              Array.getSomes,
-              Array.dedupe,
-            ),
-            Order.String,
+          const owners = Function.pipe(
+            group,
+            Array.map((listing) => listing.embeddedIn),
+            Array.getSomes,
+            Array.dedupe,
           )
+
+          const embeddedIn = Array.sort(owners, Order.String)
 
           const files = Array.flatMap(group, (listing) =>
             Array.map(listing.notice.assets, (asset) => `${listing.owner.name}/${asset}`),
@@ -442,9 +447,10 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
 
   const problems: ReadonlyArray<ReleaseError.NoticeProblem> = [
     ...Array.flatMap(checked, (result) => result.problems),
-    ...Array.map(
-      Array.filter(applicable, (entry) => !Array.some(shipped, (pkg) => pkg.name === entry.name)),
-      (entry) => ReleaseError.NoticeProblem.cases.NotShipped.make({ packageName: entry.name }),
+    ...Function.pipe(
+      applicable,
+      Array.filter((entry) => !Array.some(shipped, (pkg) => pkg.name === entry.name)),
+      Array.map((entry) => ReleaseError.NoticeProblem.cases.NotShipped.make({ packageName: entry.name })),
     ),
     ...Array.flatMap(input.adaptations, (adaptation) =>
       Function.pipe(

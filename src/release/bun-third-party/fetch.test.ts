@@ -43,9 +43,7 @@ const commitFile = Effect.fnUntraced(function* (repository: string, text: string
   yield* git(["-C", repository, "add", "mit.c"])
   yield* git(["-C", repository, "commit", "-q", "-m", text])
 
-  const head = yield* git(["-C", repository, "rev-parse", "HEAD"])
-
-  return String.trim(head)
+  return yield* git(["-C", repository, "rev-parse", "HEAD"]).pipe(Effect.map(String.trim))
 })
 
 const enclosed = Effect.gen(function* () {
@@ -238,9 +236,7 @@ const rows: ReadonlyArray<Row> = [
     observe: Effect.fnUntraced(function* (setup: Enclosed) {
       yield* replacedRepository(setup)
 
-      const commit = yield* fetched(setup)
-
-      return { fetched: commit }
+      return yield* fetched(setup).pipe(Effect.map((commit) => ({ fetched: commit })))
     }),
     expected: atCommit,
   },
@@ -253,9 +249,7 @@ const rows: ReadonlyArray<Row> = [
 
       yield* fs.writeFileString(path.join(repository, "HEAD"), "ref: refs/heads/main\n")
 
-      const commit = yield* fetched(setup)
-
-      return { fetched: commit }
+      return yield* fetched(setup).pipe(Effect.map((commit) => ({ fetched: commit })))
     }),
     expected: atCommit,
   },
@@ -264,9 +258,7 @@ const rows: ReadonlyArray<Row> = [
     observe: Effect.fnUntraced(function* (setup: Enclosed) {
       yield* initialisedRepository(setup)
 
-      const commit = yield* fetched(setup)
-
-      return { fetched: commit }
+      return yield* fetched(setup).pipe(Effect.map((commit) => ({ fetched: commit })))
     }),
     expected: atCommit,
   },
@@ -278,9 +270,7 @@ const rows: ReadonlyArray<Row> = [
 
       yield* git(["--git-dir", repository, "remote", "add", "origin", path.join(setup.upstream, "elsewhere")])
 
-      const commit = yield* fetched(setup)
-
-      return { fetched: commit }
+      return yield* fetched(setup).pipe(Effect.map((commit) => ({ fetched: commit })))
     }),
     expected: atCommit,
   },

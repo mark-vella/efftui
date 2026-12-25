@@ -66,12 +66,10 @@ const gitIn = Effect.fnUntraced(function* (directory: string, args: ReadonlyArra
     GIT_COMMITTER_EMAIL: "test@efftui.invalid",
   }
 
-  const stdout = yield* runForStdout(
+  return yield* runForStdout(
     ChildProcess.make("git", args, { cwd: directory, env, extendEnv: false, forceKillAfter: "5 seconds" }),
     "git",
-  )
-
-  return stdout.trim()
+  ).pipe(Effect.map(String.trim))
 })
 
 const releaseRepository = Effect.gen(function* () {

@@ -56,7 +56,7 @@ export const isPublished = Effect.fn("npm.isPublished")(function* (name: string,
   const base = yield* registry
 
   const response = yield* client
-    .get(`${base}${name.replace("/", "%2f")}/${version}`)
+    .get(`${base}${String.replace(name, "/", "%2f")}/${version}`)
     .pipe(Effect.mapError((cause) => RegistryUnavailable.make({ packageName: name, cause })))
 
   return yield* HttpClientResponse.matchStatus(response, {

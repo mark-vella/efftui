@@ -104,9 +104,8 @@ const releaseOf = (response: typeof ReleaseResponse.Type): GitHubRelease => ({
   })),
 })
 
-const decodeRelease = (operation: Operation) => (response: HttpClientResponse.HttpClientResponse) =>
-  Function.pipe(
-    response,
+const decodeRelease = (operation: Operation) =>
+  Function.flow(
     HttpClientResponse.schemaBodyJson(ReleaseResponse),
     Effect.mapBoth({ onSuccess: releaseOf, onFailure: (cause) => RequestFailed.make({ operation, cause }) }),
   )

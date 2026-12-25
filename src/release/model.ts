@@ -83,9 +83,10 @@ export const releaseOf = Effect.fnUntraced(function* (input: {
   return release
 })
 
-export const distTag = (channel: Channel): "latest" | "next" =>
+export const distTag = (channel: Channel) =>
   Match.value(channel).pipe(
-    Match.when("stable", () => "latest" as const),
-    Match.when("prerelease", () => "next" as const),
+    Match.withReturnType<"latest" | "next">(),
+    Match.when("stable", () => "latest"),
+    Match.when("prerelease", () => "next"),
     Match.exhaustive,
   )

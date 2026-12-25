@@ -52,9 +52,8 @@ const stagedRelease = Effect.gen(function* () {
 
 const putNames = Effect.gen(function* () {
   const registry = yield* FakeNpmRegistry
-  const puts = yield* registry.puts
 
-  return Array.map(puts, (put) => [put.name, put.version, put.distTags] as const)
+  return yield* registry.puts.pipe(Effect.map(Array.map((put) => [put.name, put.version, put.distTags] as const)))
 })
 
 it.live(
