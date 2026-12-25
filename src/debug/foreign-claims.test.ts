@@ -485,7 +485,7 @@ describe("foreign debugger claims, in a session that reports no lease generation
         yield* Queue.offer(changes, unnumbered(otherTui))
 
         const other = yield* withStatus(tui, (status) =>
-          Option.exists(status.controller, ({ consumer }) => consumer.name === otherTui.name),
+          Option.exists(status.controller, (controller) => controller.consumer.name === otherTui.name),
         )
 
         expect([own, other]).toEqual([[], [ForeignClaim.cases.Lease.make({ claimant: otherTui, ownLabel: false })]])
@@ -549,8 +549,9 @@ for (const { where, through } of DebugSessions.debugLayers) {
         yield* authority.acquire(tuiConsumer)
         yield* TestComponent.reach(
           tui,
-          ({ status }) =>
-            DebugAuthority.DebuggerState.guards.Detached(status.state) && Option.isSome(status.controller),
+          (session) =>
+            DebugAuthority.DebuggerState.guards.Detached(session.status.state) &&
+            Option.isSome(session.status.controller),
         )
         yield* Deferred.succeed(answer, undefined)
 

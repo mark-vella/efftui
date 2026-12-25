@@ -60,10 +60,10 @@ const shown = [
 const rowsOf = (model: PanelModel) =>
   Array.map(
     visibleRows(model.tree),
-    ({ node, depth }) => `${"  ".repeat(depth)}${node.label}${node.detail === "" ? "" : `: ${node.detail}`}`,
+    (row) => `${"  ".repeat(row.depth)}${row.node.label}${row.node.detail === "" ? "" : `: ${row.node.detail}`}`,
   )
 
-const keysOf = (model: PanelModel) => Array.dedupe(Array.map(visibleRows(model.tree), ({ node }) => node.key))
+const keysOf = (model: PanelModel) => Array.dedupe(Array.map(visibleRows(model.tree), (row) => row.node.key))
 
 const copiedAfter = Effect.fnUntraced(function* (moves: number) {
   yield* Effect.replicateEffect(TestComponent.press("tree.down"), moves, { discard: true })
@@ -72,7 +72,7 @@ const copiedAfter = Effect.fnUntraced(function* (moves: number) {
   const request = yield* CommandRequests.CommandRequests.use((requests) => requests.next)
 
   return CommandRequests.CommandRequest.guards.Copy(request)
-    ? Option.flatMap(request.selected, ({ copy }) => copy)
+    ? Option.flatMap(request.selected, (selected) => selected.copy)
     : Option.none()
 })
 
@@ -159,7 +159,7 @@ for (const { where, through } of DebugSessions.debugLayers) {
           yield* DebugControl.use((control) => control.attach(DebugSessions.checkoutUrl))
           yield* DebugAuthority.DebugAuthority.use((authority) =>
             authority.changes.pipe(
-              Stream.filter(({ status }) => status.pauseGeneration === DebugAuthority.PauseGeneration.make(2)),
+              Stream.filter((update) => update.status.pauseGeneration === DebugAuthority.PauseGeneration.make(2)),
               Stream.runHead,
             ),
           )

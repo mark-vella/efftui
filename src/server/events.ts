@@ -171,19 +171,19 @@ type Step = {
   readonly frame: (polled: PolledMetrics) => Api.MetricsView
 }
 
-const pollingChanges = ({ before, after, frame }: Step): ReadonlyArray<Change> => {
+const pollingChanges = (step: Step): ReadonlyArray<Change> => {
   const {
     revision,
     value: { polled, interval },
-  } = after.poller
+  } = step.after.poller
 
   const projection = {
     revision,
     polling: Views.pollingView({ status: polled.status, interval }),
-    metrics: frame(polled),
+    metrics: step.frame(polled),
   }
 
-  const prior = before.poller.value
+  const prior = step.before.poller.value
 
   const updated: ReadonlyArray<Change> = Equal.equals(
     projection.polling,

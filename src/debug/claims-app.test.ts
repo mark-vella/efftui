@@ -43,7 +43,7 @@ type Size = (typeof sizes)[number]
 
 const framesDirectory = Config.String("EFFTUI_CLAIM_FRAMES_DIR").pipe(Config.option)
 
-const kept = async (setup: TestRendererSetup, name: string, { width, height }: Size) => {
+const kept = async (setup: TestRendererSetup, name: string, size: Size) => {
   const frame = await AppSession.nextFrame(setup)
 
   await onDisk(
@@ -57,7 +57,7 @@ const kept = async (setup: TestRendererSetup, name: string, { width, height }: S
       const fs = yield* FileSystem.FileSystem
 
       yield* fs.makeDirectory(directory.value, { recursive: true })
-      yield* fs.writeFileString(`${directory.value}/${name}-${width}x${height}.txt`, frame)
+      yield* fs.writeFileString(`${directory.value}/${name}-${size.width}x${size.height}.txt`, frame)
     }),
   )
 

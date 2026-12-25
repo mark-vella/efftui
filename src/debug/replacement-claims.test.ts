@@ -104,8 +104,9 @@ describe("foreign debugger claims, after the session is replaced by another unde
 
         yield* TestComponent.reach(
           tui,
-          ({ status }) =>
-            DebugAuthority.DebuggerState.guards.Detached(status.state) && Option.isSome(status.controller),
+          (session) =>
+            DebugAuthority.DebuggerState.guards.Detached(session.status.state) &&
+            Option.isSome(session.status.controller),
         )
         yield* Deferred.succeed(answer, undefined)
 

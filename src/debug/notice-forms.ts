@@ -74,44 +74,48 @@ export const noticeForms: {
   (notice: PauseNotice, keys: Keys): Forms
 } = Function.dual(2, (notice: PauseNotice, keys: Keys): Forms =>
   PauseNotice.match(notice, {
-    Detached: ({ agentEnded }): Forms => {
+    Detached: (ended): Forms => {
       const attach = withKeys(keys.attach, " Attach with ", ".")
       const detached: Forms = [form("No debug session.", attach), form("No debug session.")]
 
-      return Option.match(agentEnded, {
+      return Option.match(ended.agentEnded, {
         onNone: () => detached,
         onSome: (why): Forms => [form(`${why}.`, attach), form(`${why}.`), ...detached],
       })
     },
-    Attaching: ({ url }): Forms => [form(`Attaching to ${url}`), form("Attaching…")],
+    Attaching: (attaching): Forms => [form(`Attaching to ${attaching.url}`), form("Attaching…")],
     Running: (): Forms => [
       form("Running.", withKeys(keys.pause, " Pause with ", ", or wait for a debugger statement.")),
       form("Running.", withKeys(keys.pause, " Pause with ", ".")),
       form("Running."),
     ],
-    Reading: ({ reason }): Forms => [
-      form(`Paused (${reason}). Reading the pause…`),
-      form(`Paused (${reason}).`),
+    Reading: (reading): Forms => [
+      form(`Paused (${reading.reason}). Reading the pause…`),
+      form(`Paused (${reading.reason}).`),
       form("Paused. Reading the pause…"),
     ],
-    Defect: ({ location }) => pausedForms(keys, defectStatements(location), ""),
-    Stopped: ({ reason, location, transpiled }) =>
-      pausedForms(keys, pauseStatements(reason, location, ""), transpiled ? " (transpiled line)" : ""),
-    Unchecked: ({ reason, location }) => pausedForms(keys, pauseStatements(reason, location, checkFailed), ""),
+    Defect: (defect) => pausedForms(keys, defectStatements(defect.location), ""),
+    Stopped: (stopped) =>
+      pausedForms(
+        keys,
+        pauseStatements(stopped.reason, stopped.location, ""),
+        stopped.transpiled ? " (transpiled line)" : "",
+      ),
+    Unchecked: (unchecked) => pausedForms(keys, pauseStatements(unchecked.reason, unchecked.location, checkFailed), ""),
     Detaching: (): Forms => [form("Detaching…")],
-    Failed: ({ problem }) =>
-      Option.match(problem, {
+    Failed: (failed) =>
+      Option.match(failed.problem, {
         onNone: (): Forms => [form("The debug session failed.")],
         onSome: (reason): Forms => [form(`The debug session failed: ${reason}.`), form("The debug session failed.")],
       }),
   }),
 )
 
-const formCells = ({ text, hint }: NoticeForm) =>
-  DisplayText.cellWidth(DisplayText.displayText(text)) +
-  Option.match(hint, {
+const formCells = (candidate: NoticeForm) =>
+  DisplayText.cellWidth(DisplayText.displayText(candidate.text)) +
+  Option.match(candidate.hint, {
     onNone: () => 0,
-    onSome: ({ before, keys, after }) => DisplayText.cellWidth(`${before}${keys}${after}`),
+    onSome: (hint) => DisplayText.cellWidth(`${hint.before}${hint.keys}${hint.after}`),
   })
 
 export const fittedForm: {
@@ -124,10 +128,10 @@ export const fittedForm: {
   ),
 )
 
-const agentHolder = ({ controller }: DebuggerStatus) =>
-  controller.pipe(
-    Option.map(({ consumer }) => consumer),
-    Option.filter(({ kind }) => kind === "agent"),
+const agentHolder = (status: DebuggerStatus) =>
+  status.controller.pipe(
+    Option.map((controller) => controller.consumer),
+    Option.filter((consumer) => consumer.kind === "agent"),
   )
 
 const foreignLease = (claims: ReadonlyArray<ForeignClaim>) => Array.findFirst(claims, ForeignClaim.guards.Lease)
@@ -149,10 +153,7 @@ const READABLE_LABEL = 8
 
 const SHORTEST_LABEL = 4
 
-const whole =
-  ({ label, text }: Labelled) =>
-  (hint: Option.Option<KeyHint>) =>
-    form(text(label), hint)
+const whole = (entry: Labelled) => (hint: Option.Option<KeyHint>) => form(entry.text(entry.label), hint)
 
 type Shortened = { readonly form: NoticeForm; readonly shown: number }
 
@@ -167,7 +168,7 @@ const shortened =
       : Option.none()
   }
 
-const mostShown = Order.flip(Order.mapInput(Number.Order, ({ shown }: Shortened) => shown))
+const mostShown = Order.flip(Order.mapInput(Number.Order, (entry: Shortened) => entry.shown))
 
 const shortenedForms =
   (columns: number, shortest: number, hints: ReadonlyArray<Option.Option<KeyHint>>) => (entry: Labelled) =>
@@ -188,19 +189,23 @@ const controlTexts = (
     onNone: () =>
       Option.match(setter, {
         onNone: (): Array.NonEmptyReadonlyArray<Labelled> => [unlabelled(`${setting}.`)],
-        onSome: ({ claimant, ownLabel }) => [
-          labelled(consumerLabel(claimant), (label) => `${setting}, set by ${label}${notThisTui(ownLabel)}.`),
+        onSome: (claim) => [
+          labelled(
+            consumerLabel(claim.claimant),
+            (label) => `${setting}, set by ${label}${notThisTui(claim.ownLabel)}.`,
+          ),
           unlabelled(notBySetter),
         ],
       }),
-    onSome: ({ holder, ownLabel }) => {
-      const held = (label: string) => `${label} holds the debugger${notThisTui(ownLabel)}.`
-      const holding = (settled: string) => labelled(consumerLabel(holder), (label) => `${held(label)} ${settled}`)
+    onSome: (controller) => {
+      const held = (label: string) => `${label} holds the debugger${notThisTui(controller.ownLabel)}.`
+      const holding = (settled: string) =>
+        labelled(consumerLabel(controller.holder), (label) => `${held(label)} ${settled}`)
 
       return Option.match(setter, {
         onNone: (): Array.NonEmptyReadonlyArray<Labelled> => [
           holding(`${setting}.`),
-          labelled(consumerLabel(holder), held),
+          labelled(consumerLabel(controller.holder), held),
         ],
         onSome: (claim) => [
           holding(
@@ -216,33 +221,30 @@ const controlTexts = (
 const holderOf = (status: DebuggerStatus, claims: ReadonlyArray<ForeignClaim>) =>
   agentHolder(status).pipe(
     Option.map((holder) => ({ holder, ownLabel: false })),
-    Option.orElse(() => Option.map(foreignLease(claims), ({ claimant, ownLabel }) => ({ holder: claimant, ownLabel }))),
+    Option.orElse(() =>
+      Option.map(foreignLease(claims), (claim) => ({ holder: claim.claimant, ownLabel: claim.ownLabel })),
+    ),
   )
 
-export const controlForms = ({
-  status,
-  claims,
-  key,
-  columns,
-}: {
+export const controlForms = (control: {
   readonly status: DebuggerStatus
   readonly claims: ReadonlyArray<ForeignClaim>
   readonly key: Option.Option<string>
   readonly columns: number
 }): Forms => {
-  const verb = status.agentControl ? "Block" : "Allow"
-  const hints = [withKeys(key, ` ${verb} with `, "."), withKeys(key, ` ${verb}: `, "")]
+  const verb = control.status.agentControl ? "Block" : "Allow"
+  const hints = [withKeys(control.key, ` ${verb} with `, "."), withKeys(control.key, ` ${verb}: `, "")]
   const unhinted = Option.none<KeyHint>()
-  const texts = controlTexts(status, claims)
+  const texts = controlTexts(control.status, control.claims)
   const last = Array.lastNonEmpty(texts)
 
   return Array.append(
     [
       ...Array.flatMap(texts, (text) => Array.map(hints, whole(text))),
-      ...Array.flatMap(texts, shortenedForms(columns, READABLE_LABEL, hints)),
+      ...Array.flatMap(texts, shortenedForms(control.columns, READABLE_LABEL, hints)),
       ...Array.map(texts, (text) => whole(text)(unhinted)),
-      ...Array.flatMap(texts, shortenedForms(columns, SHORTEST_LABEL, hints)),
-      ...Array.flatMap(texts, shortenedForms(columns, SHORTEST_LABEL, [unhinted])),
+      ...Array.flatMap(texts, shortenedForms(control.columns, SHORTEST_LABEL, hints)),
+      ...Array.flatMap(texts, shortenedForms(control.columns, SHORTEST_LABEL, [unhinted])),
     ],
     form(last.text(DisplayText.endEllipsis(last.label, SHORTEST_LABEL))),
   )

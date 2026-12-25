@@ -36,12 +36,12 @@ const debuggeeOf = (status: DebugAuthority.DebuggerStatus) => {
   })
 }
 
-const debuggeeKey = ({ state, attachmentGeneration, pauseGeneration }: DebugAuthority.DebuggerStatus) =>
-  DebugAuthority.DebuggerState.match(state, {
+const debuggeeKey = (status: DebugAuthority.DebuggerStatus) =>
+  DebugAuthority.DebuggerState.match(status.state, {
     Detached: () => "detached",
     Attaching: () => "detached",
-    Running: () => `running ${attachmentGeneration}`,
-    Paused: () => `paused ${pauseGeneration}`,
+    Running: () => `running ${status.attachmentGeneration}`,
+    Paused: () => `paused ${status.pauseGeneration}`,
   })
 
 const statusChanges = DebugAuthority.DebugAuthority.pipe(
@@ -55,12 +55,12 @@ export const debuggees = statusChanges.pipe(
   Stream.map(debuggeeOf),
 )
 
-const pauseOnDefectsOf = ({ state }: DebugAuthority.DebuggerStatus) =>
-  DebugAuthority.DebuggerState.match(state, {
+const pauseOnDefectsOf = (status: DebugAuthority.DebuggerStatus) =>
+  DebugAuthority.DebuggerState.match(status.state, {
     Detached: () => Option.none<boolean>(),
     Attaching: () => Option.none<boolean>(),
-    Running: ({ pauseOnDefects }) => Option.some(pauseOnDefects),
-    Paused: ({ pauseOnDefects }) => Option.some(pauseOnDefects),
+    Running: (running) => Option.some(running.pauseOnDefects),
+    Paused: (paused) => Option.some(paused.pauseOnDefects),
   })
 
 /** The program's pause on defects setting, or none while nothing is attached. */
@@ -74,9 +74,9 @@ export const capturedRead = <A, E extends DebugFailure>(
 ) =>
   DebugAuthority.DebugAuthority.pipe(
     Effect.flatMap(read),
-    Effect.map(({ attachmentGeneration, pauseGeneration, value }) => ({
-      pause: { attachmentGeneration, pauseGeneration },
-      value,
+    Effect.map((captured) => ({
+      pause: { attachmentGeneration: captured.attachmentGeneration, pauseGeneration: captured.pauseGeneration },
+      value: captured.value,
     })),
     asDebugProblem,
   )

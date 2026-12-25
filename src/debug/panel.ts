@@ -82,7 +82,7 @@ export const clearedPanel = {
 }
 
 export const detailsIdentity = (tree: DebugTree.Tree): Option.Option<string> =>
-  Option.map(DebugTree.cursorRow(tree), ({ node }) => node.key)
+  Option.map(DebugTree.cursorRow(tree), (row) => row.node.key)
 
 type ShownTree = Pick<PanelContext, "tree" | "details">
 
@@ -94,8 +94,8 @@ export const withTree: {
   details: Equal.equals(detailsIdentity(context.tree), detailsIdentity(tree)) ? context.details : Details.cursorAtTop,
 }))
 
-const shownScroll = ({ tree, scroll, viewport }: PanelContext) =>
-  scrollTopFor(scroll, tree.cursor, DebugTree.visibleRows(tree).length, viewport)
+const shownScroll = (context: PanelContext) =>
+  scrollTopFor(context.scroll, context.tree.cursor, DebugTree.visibleRows(context.tree).length, context.viewport)
 
 type MovedCursor = Pick<PanelContext, "tree" | "details" | "scroll">
 
@@ -157,8 +157,8 @@ const shownValue = (node: DebugTree.TreeNode): Option.Option<Copyable> =>
 
 const copyOf = (node: DebugTree.TreeNode) =>
   DebugTree.NodeSubject.match(node.subject, {
-    Span: ({ location }) =>
-      Option.match(location, {
+    Span: (span) =>
+      Option.match(span.location, {
         onNone: () => shownValue(node),
         onSome: (located) => Option.some({ name: `the location of ${node.label}`, text: locationLabel(located) }),
       }),
@@ -196,26 +196,28 @@ type DetailsArgs<Context> = {
   readonly detailsOf: DetailsOf<Context>
 }
 
-export const detailsMoved = <Context extends PanelContext>({
-  context,
-  value,
-  detailsOf,
-  offset,
-}: DetailsArgs<Context> & { readonly offset: number }) => ({
-  details: Details.movedCursor(
-    context.details,
-    detailsOf({ context, phase: phaseOf(value) }).full,
-    LayoutBudget.detailsArea(panelLayout(context)).rows,
-    offset,
-  ),
-})
+export const detailsMoved = <Context extends PanelContext>(
+  moved: DetailsArgs<Context> & { readonly offset: number },
+) => {
+  const { context, value, detailsOf, offset } = moved
 
-export const detailsCopy = <Context extends PanelContext>({
-  context,
-  value,
-  detailsOf,
-}: DetailsArgs<Context>): Option.Option<Copyable> =>
-  Details.copyAtCursor(context.details, detailsOf({ context, phase: phaseOf(value) }).full)
+  return {
+    details: Details.movedCursor(
+      context.details,
+      detailsOf({ context, phase: phaseOf(value) }).full,
+      LayoutBudget.detailsArea(panelLayout(context)).rows,
+      offset,
+    ),
+  }
+}
+
+export const detailsCopy = <Context extends PanelContext>(
+  shownDetails: DetailsArgs<Context>,
+): Option.Option<Copyable> => {
+  const { context, value, detailsOf } = shownDetails
+
+  return Details.copyAtCursor(context.details, detailsOf({ context, phase: phaseOf(value) }).full)
+}
 
 /** The details line under the cursor of the details, which copy takes while they have the focus. */
 export const selectedLine = <Context extends PanelContext>(shownDetails: {
@@ -253,7 +255,9 @@ type PanelSnapshot<Context> = { readonly context: Context; readonly value: Panel
 
 export const panelPane =
   <Context extends PanelContext>(detailsOf: DetailsOf<Context>) =>
-  ({ context, value }: PanelSnapshot<Context>): PanelPane => {
+  (snapshot: PanelSnapshot<Context>): PanelPane => {
+    const { context, value } = snapshot
+
     const rows = DebugTree.visibleRows(context.tree)
     const top = shownScroll(context)
     const window = Array.take(Array.drop(rows, top), context.viewport)

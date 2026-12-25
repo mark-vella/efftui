@@ -70,17 +70,13 @@ const fiberSize = Budget.encodedSize(DebuggerApi.FiberView)
 
 const captureList = <A>(
   items: ReadonlyArray<A>,
-  {
-    detail,
-    clip,
-    size,
-  }: {
+  options: {
     readonly detail: typeof DebuggerApi.CaptureDetail.Type | undefined
     readonly clip: (item: A) => Budget.Clipped<A>
     readonly size: (item: A) => number
   },
 ) =>
-  detail === "complete"
+  options.detail === "complete"
     ? {
         items,
         meta: {
@@ -92,7 +88,12 @@ const captureList = <A>(
           clippedValues: 0,
         },
       }
-    : Budget.fit({ items: Array.map(items, clip), limit: items.length, budget: Budget.ResponseByteBudget, size })
+    : Budget.fit({
+        items: Array.map(items, options.clip),
+        limit: items.length,
+        budget: Budget.ResponseByteBudget,
+        size: options.size,
+      })
 
 const unstreamedClaim = {
   lease: Effect.logWarning("A TUI claim from a consumer with no open event stream: lease"),

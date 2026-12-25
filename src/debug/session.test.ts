@@ -79,82 +79,79 @@ const pauses: Array<{
   { runtime: "bun", dialect: "WebKit", reason: "DebuggerStatement", line: 9, pauseRequest: "PauseOnNextStatement" },
 ]
 
-describe.each(pauses)(
-  "the debug session of a TUI on a $runtime program",
-  ({ runtime, dialect, reason, line, pauseRequest }) => {
-    it.live(
-      "attaches, shows the pause with its reason and location, and is detached again after a detach",
-      () =>
-        Effect.gen(function* () {
-          const debuggee = yield* Inspectable.spawnInspectable(runtime, "pausing-program.ts")
-          const tui = yield* attachTo(debuggee.url.href)
+describe.each(pauses)("the debug session of a TUI on a $runtime program", (expected) => {
+  it.live(
+    "attaches, shows the pause with its reason and location, and is detached again after a detach",
+    () =>
+      Effect.gen(function* () {
+        const debuggee = yield* Inspectable.spawnInspectable(expected.runtime, "pausing-program.ts")
+        const tui = yield* attachTo(debuggee.url.href)
 
-          const paused = yield* reachView(tui, isPaused)
-          yield* TestComponent.press("debug.detach")
-          const detached = yield* reachView(tui, SessionView.guards.Detached)
+        const paused = yield* reachView(tui, isPaused)
+        yield* TestComponent.press("debug.detach")
+        const detached = yield* reachView(tui, SessionView.guards.Detached)
 
-          expect(paused).toEqual(
-            SessionView.cases.Attached.make({
-              dialect: Option.some(dialect),
-              pause: Option.some({
-                reason,
-                location: Option.some({ path: fixturePath("pausing-program.ts"), line, column: 3 }),
-              }),
-              problem: Option.none(),
+        expect(paused).toEqual(
+          SessionView.cases.Attached.make({
+            dialect: Option.some(expected.dialect),
+            pause: Option.some({
+              reason: expected.reason,
+              location: Option.some({ path: fixturePath("pausing-program.ts"), line: expected.line, column: 3 }),
             }),
-          )
-          expect(detached).toEqual(SessionView.cases.Detached.make({ agentEnded: Option.none() }))
-        }),
-      Inspectable.debuggeeTestTimeout,
-    )
+            problem: Option.none(),
+          }),
+        )
+        expect(detached).toEqual(SessionView.cases.Detached.make({ agentEnded: Option.none() }))
+      }),
+    Inspectable.debuggeeTestTimeout,
+  )
 
-    it.live(
-      "the pause key pauses a running program and resumes it again",
-      () =>
-        Effect.gen(function* () {
-          const debuggee = yield* Inspectable.spawnInspectable(runtime, "defect-program.ts")
-          const tui = yield* attachTo(debuggee.url.href)
+  it.live(
+    "the pause key pauses a running program and resumes it again",
+    () =>
+      Effect.gen(function* () {
+        const debuggee = yield* Inspectable.spawnInspectable(expected.runtime, "defect-program.ts")
+        const tui = yield* attachTo(debuggee.url.href)
 
-          yield* reachView(tui, isRunning)
-          yield* TestComponent.press("debug.pause-resume")
-          const paused = yield* reachView(tui, isPaused)
-          yield* TestComponent.press("debug.pause-resume")
-          const resumed = yield* reachView(tui, isRunning)
+        yield* reachView(tui, isRunning)
+        yield* TestComponent.press("debug.pause-resume")
+        const paused = yield* reachView(tui, isPaused)
+        yield* TestComponent.press("debug.pause-resume")
+        const resumed = yield* reachView(tui, isRunning)
 
-          expect(pauseReason(paused)).toEqual(Option.some(pauseRequest))
-          expect(resumed).toEqual(
-            SessionView.cases.Attached.make({
-              dialect: Option.some(dialect),
-              pause: Option.none(),
-              problem: Option.none(),
-            }),
-          )
-        }),
-      Inspectable.debuggeeTestTimeout,
-    )
+        expect(pauseReason(paused)).toEqual(Option.some(expected.pauseRequest))
+        expect(resumed).toEqual(
+          SessionView.cases.Attached.make({
+            dialect: Option.some(expected.dialect),
+            pause: Option.none(),
+            problem: Option.none(),
+          }),
+        )
+      }),
+    Inspectable.debuggeeTestTimeout,
+  )
 
-    it.live(
-      "fails with 'the debuggee disconnected' when the debuggee exits",
-      () =>
-        Effect.gen(function* () {
-          const debuggee = yield* Inspectable.spawnInspectable(runtime, "defect-program.ts")
-          const tui = yield* attachTo(debuggee.url.href)
+  it.live(
+    "fails with 'the debuggee disconnected' when the debuggee exits",
+    () =>
+      Effect.gen(function* () {
+        const debuggee = yield* Inspectable.spawnInspectable(expected.runtime, "defect-program.ts")
+        const tui = yield* attachTo(debuggee.url.href)
 
-          yield* reachView(tui, isRunning)
-          yield* debuggee.terminate
-          const failed = yield* reachView(tui, isFailed)
+        yield* reachView(tui, isRunning)
+        yield* debuggee.terminate
+        const failed = yield* reachView(tui, isFailed)
 
-          expect(failed).toEqual(
-            SessionView.cases.Failed.make({
-              problem: Option.some("the debuggee disconnected"),
-              remedy: "StartDebuggee",
-            }),
-          )
-        }),
-      Inspectable.debuggeeTestTimeout,
-    )
-  },
-)
+        expect(failed).toEqual(
+          SessionView.cases.Failed.make({
+            problem: Option.some("the debuggee disconnected"),
+            remedy: "StartDebuggee",
+          }),
+        )
+      }),
+    Inspectable.debuggeeTestTimeout,
+  )
+})
 
 it.live(
   "a second session on a Bun program fails with 'another debugger is attached to the debuggee'",
@@ -290,7 +287,7 @@ const agentAttached = Effect.fnUntraced(function* (runtime: Inspectable.Inspecto
   yield* authority.setAgentControl({ enabled: true, by: { kind: "tui", name: "efftui" } })
   const attached = yield* authority.attach({ consumer: agent, lease: Option.none(), url: debuggee.url })
   yield* authority.changes.pipe(
-    Stream.filter(({ status }) => DebugAuthority.DebuggerState.guards.Paused(status.state)),
+    Stream.filter((update) => DebugAuthority.DebuggerState.guards.Paused(update.status.state)),
     Stream.runHead,
   )
 
@@ -298,7 +295,7 @@ const agentAttached = Effect.fnUntraced(function* (runtime: Inspectable.Inspecto
 })
 
 const problemOf = (view: SessionView) =>
-  SessionView.guards.Attached(view) ? Option.map(view.problem, ({ text }) => text) : Option.none()
+  SessionView.guards.Attached(view) ? Option.map(view.problem, (problem) => problem.text) : Option.none()
 
 it.live(
   "an attach refused because an agent holds the debugger shows who holds it and detaches nothing",
@@ -315,7 +312,7 @@ it.live(
         /^agent:claude holds the debugger \(last seen \d+s ago\)$/,
       )
       expect(status.attachmentGeneration).toBe(attached.attachmentGeneration)
-      expect(Option.map(status.controller, ({ consumer }) => consumer)).toEqual(Option.some(agent))
+      expect(Option.map(status.controller, (controller) => controller.consumer)).toEqual(Option.some(agent))
     }),
   Inspectable.debuggeeTestTimeout,
 )
@@ -450,12 +447,12 @@ it.effect(
         yield* Fiber.join(pausing)
 
         return yield* authority.changes.pipe(
-          Stream.filter(({ change }) => DebugAuthority.DebuggerChange.guards.Detached(change)),
+          Stream.filter((update) => DebugAuthority.DebuggerChange.guards.Detached(update.change)),
           Stream.runHead,
         )
       }).pipe(Effect.provide(DebugSessions.debugThrough(current)))
 
-      expect(Option.map(revoked, ({ change }) => change)).toEqual(
+      expect(Option.map(revoked, (update) => update.change)).toEqual(
         Option.some(
           DebugAuthority.DebuggerChange.cases.Detached.make({
             holder: agent,

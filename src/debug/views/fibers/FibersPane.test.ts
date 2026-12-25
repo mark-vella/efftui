@@ -44,7 +44,7 @@ const pausedFacts = {
 
 const seen = (model: PanelModel) => ({
   selected: cursorRow(model.tree).pipe(
-    Option.map(({ node }) => node.label),
+    Option.map((row) => row.node.label),
     Option.getOrElse(() => "nothing"),
   ),
   copy: detailsCopy({ context: { ...model, facts: pausedFacts }, value: model.stage, detailsOf: fibersDetails }),
@@ -137,7 +137,7 @@ for (const { where, through } of DebugSessions.debugLayers) {
             [variable("alpha"), { name: "alpha", value: EffectDebugger.RemoteValue.Primitive({ display: "SECOND" }) }],
           )
 
-          expect(Array.map(recaptured, ({ copy }) => copy)).toEqual(
+          expect(Array.map(recaptured, (pane) => pane.copy)).toEqual(
             Array.makeBy(2, () => Option.some({ name: "alpha", text: "VALUE-alpha" })),
           )
         }),
@@ -170,7 +170,7 @@ for (const { where, through } of DebugSessions.debugLayers) {
             [variable("b"), variable("a/b#2"), second],
           )
 
-          expect(Array.map(recaptured, ({ copy }) => copy)).toEqual(
+          expect(Array.map(recaptured, (pane) => pane.copy)).toEqual(
             Array.makeBy(2, () => Option.some({ name: "a/b#2", text: "VALUE-a/b#2" })),
           )
         }),
