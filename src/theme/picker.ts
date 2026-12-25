@@ -6,30 +6,31 @@ import * as Schema from "effect/Schema"
 import * as String from "effect/String"
 
 import type { OmarchyCurrent } from "./OmarchyTheme.ts"
-import { BuiltInThemeId, builtInThemes, ThemeId } from "./catalog.ts"
-
-export const ThemeEntry = Schema.Struct({ id: ThemeId, title: Schema.String })
+import * as Catalog from "./catalog.ts"
 
 export type ThemeEntry = typeof ThemeEntry.Type
 
+export const ThemeEntry = Schema.Struct({ id: Catalog.ThemeId, title: Schema.String })
+
 const byTitle = Order.mapInput(String.Order, (entry: ThemeEntry) => String.toLowerCase(entry.title))
 
-const builtInEntries: ReadonlyArray<ThemeEntry> = Array.sort(
-  Array.map(BuiltInThemeId.literals, (id) => ({ id, title: builtInThemes[id].title })),
-  byTitle,
+const builtInEntries: ReadonlyArray<ThemeEntry> = Function.pipe(
+  Catalog.BuiltInThemeId.literals,
+  Array.map((id) => ({ id, title: Catalog.builtInThemes[id].title })),
+  (entries) => Array.sort(entries, byTitle),
 )
 
 /** Every theme the picker lists: Omarchy's current theme first when there is one, then the built-ins by title. */
-export const themeEntries = (omarchy: Option.Option<OmarchyCurrent>): ReadonlyArray<ThemeEntry> =>
-  Option.match(omarchy, {
+export const themeEntries = (maybeOmarchy: Option.Option<OmarchyCurrent>): ReadonlyArray<ThemeEntry> =>
+  Option.match(maybeOmarchy, {
     onNone: () => builtInEntries,
-    onSome: ({ title }) => Array.prepend(builtInEntries, { id: "omarchy", title: `Omarchy (${title})` }),
+    onSome: (theme) => Array.prepend(builtInEntries, { id: "omarchy", title: `Omarchy (${theme.title})` }),
   })
 
-/** An open picker: the filter typed so far and the highlighted theme, none when nothing matched the filter. */
-export const Picking = Schema.Struct({ query: Schema.String, highlighted: Schema.Option(ThemeId) })
-
 export type Picking = typeof Picking.Type
+
+/** An open picker: the filter typed so far and the highlighted theme, none when nothing matched the filter. */
+export const Picking = Schema.Struct({ query: Schema.String, highlighted: Schema.Option(Catalog.ThemeId) })
 
 const matching = (entries: ReadonlyArray<ThemeEntry>, query: string) => {
   const needle = String.toLowerCase(query)
@@ -41,19 +42,26 @@ const rowOf = (rows: ReadonlyArray<ThemeEntry>, picking: Picking) =>
   Option.flatMap(picking.highlighted, (id) => Array.findFirstIndex(rows, (entry) => entry.id === id))
 
 /** The picker as it opens on `selected`: no filter, with `selected` highlighted. */
-export const opening = (selected: ThemeId): Picking => ({ query: "", highlighted: Option.some(selected) })
+export const opening = (selected: Catalog.ThemeId): Picking => ({ query: "", highlighted: Option.some(selected) })
 
 /**
  * The picker after the filter changes to `query`: the first of `entries` it matches highlighted, or `selected` when
  * `query` is empty.
  */
 export const filtering: {
-  (selected: ThemeId, query: string): (entries: ReadonlyArray<ThemeEntry>) => Picking
-  (entries: ReadonlyArray<ThemeEntry>, selected: ThemeId, query: string): Picking
-} = Function.dual(3, (entries: ReadonlyArray<ThemeEntry>, selected: ThemeId, query: string): Picking =>
+  (selected: Catalog.ThemeId, query: string): (entries: ReadonlyArray<ThemeEntry>) => Picking
+  (entries: ReadonlyArray<ThemeEntry>, selected: Catalog.ThemeId, query: string): Picking
+} = Function.dual(3, (entries: ReadonlyArray<ThemeEntry>, selected: Catalog.ThemeId, query: string): Picking =>
   query === ""
     ? opening(selected)
-    : { query, highlighted: Option.map(Array.head(matching(entries, query)), (entry) => entry.id) },
+    : {
+        query,
+        highlighted: Function.pipe(
+          matching(entries, query),
+          Array.head,
+          Option.map((entry) => entry.id),
+        ),
+      },
 )
 
 /**
@@ -70,7 +78,7 @@ export const moving: {
     return picking
   }
 
-  const from = Option.getOrElse(rowOf(rows, picking), () => (offset === 1 ? -1 : rows.length))
+  const from = rowOf(rows, picking).pipe(Option.getOrElse(() => (offset === 1 ? -1 : rows.length)))
 
   return Option.match(Array.get(rows, (from + offset + rows.length) % rows.length), {
     onNone: () => picking,
@@ -80,10 +88,10 @@ export const moving: {
 
 /** The theme to paint: the highlighted one while picking, else `selected`. */
 export const shownTheme: {
-  (picking: Option.Option<Picking>): (selected: ThemeId) => ThemeId
-  (selected: ThemeId, picking: Option.Option<Picking>): ThemeId
-} = Function.dual(2, (selected: ThemeId, picking: Option.Option<Picking>) =>
-  picking.pipe(
+  (maybePicking: Option.Option<Picking>): (selected: Catalog.ThemeId) => Catalog.ThemeId
+  (selected: Catalog.ThemeId, maybePicking: Option.Option<Picking>): Catalog.ThemeId
+} = Function.dual(2, (selected: Catalog.ThemeId, maybePicking: Option.Option<Picking>) =>
+  maybePicking.pipe(
     Option.flatMap((active) => active.highlighted),
     Option.getOrElse(() => selected),
   ),
@@ -92,14 +100,14 @@ export const shownTheme: {
 export type PickerView = {
   readonly entries: ReadonlyArray<ThemeEntry>
   readonly cursor: Option.Option<number>
-  readonly selected: ThemeId
+  readonly selected: Catalog.ThemeId
 }
 
 /** What the picker lists of `entries` and which row it highlights. */
 export const pickerView: {
-  (selected: ThemeId, picking: Picking): (entries: ReadonlyArray<ThemeEntry>) => PickerView
-  (entries: ReadonlyArray<ThemeEntry>, selected: ThemeId, picking: Picking): PickerView
-} = Function.dual(3, (entries: ReadonlyArray<ThemeEntry>, selected: ThemeId, picking: Picking): PickerView => {
+  (selected: Catalog.ThemeId, picking: Picking): (entries: ReadonlyArray<ThemeEntry>) => PickerView
+  (entries: ReadonlyArray<ThemeEntry>, selected: Catalog.ThemeId, picking: Picking): PickerView
+} = Function.dual(3, (entries: ReadonlyArray<ThemeEntry>, selected: Catalog.ThemeId, picking: Picking): PickerView => {
   const rows = matching(entries, picking.query)
 
   return { entries: rows, cursor: rowOf(rows, picking), selected }

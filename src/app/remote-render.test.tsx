@@ -17,12 +17,12 @@ import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import { appConfigTestLayer, remoteAppLayerWith } from "@efftui/testing/app-layer.ts"
-import { closeSession, frameShowing, inScope, mountSession, press, stepWhile } from "@efftui/testing/app-session.ts"
+import * as AppSession from "@efftui/testing/app-session.ts"
 import { checkoutSession } from "@efftui/testing/debug-session.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import { attachToPausedSession, showFocused } from "@efftui/testing/populated-app.ts"
 import { InSession, remoteOverSession } from "@efftui/testing/remote-session.ts"
-import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
+import * as TracerFixtures from "@efftui/tracer/fixtures.ts"
 
 const display = `${"x".repeat(1100)}\nFULL VALUE AFTER THE AGENT LIMIT`
 
@@ -54,10 +54,10 @@ for (const size of [
   test(`populated HTTP-backed Clients, Tracer, Metrics and debugger at ${size.width}x${size.height}`, async () => {
     const scope = Scope.makeUnsafe()
     const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
-    const context = await inScope(scope, Layer.build(remoteOverSession({ server: { port: 0 } }, authority)))
+    const context = await AppSession.inScope(scope, Layer.build(remoteOverSession({ server: { port: 0 } }, authority)))
     const local = Context.get(context, InSession)
 
-    await inScope(
+    await AppSession.inScope(
       scope,
       Effect.gen(function* () {
         const started = yield* local.writes.startServer(tuiConsumer)
@@ -68,11 +68,17 @@ for (const size of [
 
         yield* connectMetricsApp(started.result.port, [counter("remote.requests", 42)], { name: "remote-fixture" })
         yield* local.poller.changes.pipe(
-          Stream.filter(({ frame }) => frameViews(frame).length === 1),
+          Stream.filter((state) => frameViews(state.frame).length === 1),
           Stream.runHead,
         )
         yield* local.spans.ingest(
-          reported(span({ spanId: "remote-root", name: "Remote.request", status: succeededBetween("1", "1000001") })),
+          TracerFixtures.reported(
+            TracerFixtures.span({
+              spanId: "remote-root",
+              name: "Remote.request",
+              status: TracerFixtures.succeededBetween("1", "1000001"),
+            }),
+          ),
         )
       }),
     )
@@ -83,22 +89,22 @@ for (const size of [
       terminalRecordingLayer(copies),
     )
 
-    const { setup } = await mountSession(layer, { ...size, scope })
+    const { setup } = await AppSession.mountSession(layer, { ...size, scope })
 
     try {
-      await frameShowing(setup, "remote-fixture")
+      await AppSession.frameShowing(setup, "remote-fixture")
       console.log(`REMOTE CLIENTS ${size.width}x${size.height}\n${setup.captureCharFrame()}`)
       await showFocused(setup, "tracer")
-      await frameShowing(setup, "Remote.request")
+      await AppSession.frameShowing(setup, "Remote.request")
       console.log(`REMOTE TRACER ${size.width}x${size.height}\n${setup.captureCharFrame()}`)
       await showFocused(setup, "metrics")
-      await frameShowing(setup, "remote.requests")
+      await AppSession.frameShowing(setup, "remote.requests")
       console.log(`REMOTE METRICS ${size.width}x${size.height}\n${setup.captureCharFrame()}`)
       await attachToPausedSession(setup)
       await showFocused(setup, "context")
-      await frameShowing(setup, "remote/Complete")
+      await AppSession.frameShowing(setup, "remote/Complete")
 
-      const budgeted = await inScope(
+      const budgeted = await AppSession.inScope(
         scope,
         Context.get(context, RemoteSession).client.debugger.context({ headers: {}, query: {} }),
       )
@@ -106,21 +112,21 @@ for (const size of [
       expect(budgeted.meta.clippedValues).toBe(1)
       expect(budgeted.variables[0]?.value.display).toHaveLength(1025)
 
-      await press(setup, "y")
-      await frameShowing(setup, "Copied")
+      await AppSession.press(setup, "y")
+      await AppSession.frameShowing(setup, "Copied")
       expect(Ref.getUnsafe(copies)).toContain(display)
-      await press(setup, "TAB")
+      await AppSession.press(setup, "TAB")
 
-      await stepWhile({
+      await AppSession.stepWhile({
         more: () => !setup.captureCharFrame().includes("FULL VALUE AFTER THE AGENT LIMIT"),
-        step: () => press(setup, "j"),
+        step: () => AppSession.press(setup, "j"),
         maxSteps: 70,
       })
 
       expect(setup.captureCharFrame()).toContain("FULL VALUE AFTER THE AGENT LIMIT")
       console.log(`REMOTE CONTEXT FULL VALUE ${size.width}x${size.height}\n${setup.captureCharFrame()}`)
     } finally {
-      await closeSession()
+      await AppSession.closeSession()
     }
   }, 15_000)
 }

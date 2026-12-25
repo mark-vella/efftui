@@ -34,7 +34,11 @@ const program = Effect.gen(function* () {
   return yield* Layer.launch(
     Layer.mergeAll(serverStartedAtLaunch, spansFromEveryClient).pipe(
       Layer.provideMerge(
-        Layer.effectDiscard(SessionEndpoint.use(({ apiUrl, pid }) => Console.log(jsonLiteral({ apiUrl, pid, port })))),
+        Layer.effectDiscard(
+          SessionEndpoint.use((endpoint) =>
+            Console.log(jsonLiteral({ apiUrl: endpoint.apiUrl, pid: endpoint.pid, port })),
+          ),
+        ),
       ),
       Layer.provideMerge(sessionApi({ server: { port } }, { XDG_STATE_HOME: stateHome })),
     ),

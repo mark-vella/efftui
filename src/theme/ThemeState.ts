@@ -51,14 +51,15 @@ export const themeStateLayer = Layer.effect(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const configured = yield* AppConfig.useSync(({ settings }) => settings.theme)
+    const configured = yield* AppConfig.useSync((config) => config.settings.theme)
     const stateFile = yield* Effect.result(stateDirectory(path, "state.json"))
 
     const savedIn = Effect.fn("ThemeState.savedIn")(
       function* (file: string) {
-        const { theme } = yield* fs.readFileString(file).pipe(Effect.flatMap(decodeStateFile))
+        const contents = yield* fs.readFileString(file)
+        const state = yield* decodeStateFile(contents)
 
-        return theme
+        return state.theme
       },
       (read, file) =>
         read.pipe(
@@ -75,7 +76,7 @@ export const themeStateLayer = Layer.effect(
     const saveIn = (file: string) =>
       Effect.fn("ThemeState.save")(
         function* (theme: ThemeId) {
-          const json = yield* encodeStateFile({ theme })
+          const json = yield* encodeStateFile({ theme }).pipe(Effect.orDie)
 
           yield* fs.makeDirectory(path.dirname(file), { recursive: true })
           yield* fs.writeFileString(file, json)

@@ -1,6 +1,7 @@
 import * as Array from "effect/Array"
 import * as Function from "effect/Function"
 import * as Option from "effect/Option"
+import * as String from "effect/String"
 
 import type { TestRendererSetup } from "@opentui/core/testing"
 
@@ -16,24 +17,23 @@ export const framedRowsIn: {
 } = Function.dual(2, (frame: string, title: string): ReadonlyArray<string> => {
   const rows = frame.split("\n")
 
-  return Option.match(
-    Array.findFirstIndex(rows, (row) => row.includes(`─ ${title} ─`)),
-    {
+  const namesFrame = String.includes(`─ ${title} ─`)
+
+  return Array.findFirstIndex(rows, namesFrame).pipe(
+    Option.match({
       onNone: () => [],
       onSome: (top) => {
-        const column = Option.getOrElse(
-          Array.findFirstIndex(rows[top]?.split("┐┌") ?? [], (part) => part.includes(`─ ${title} ─`)),
-          () => 0,
-        )
+        const column = Array.findFirstIndex(rows[top]?.split("┐┌") ?? [], namesFrame).pipe(Option.getOrElse(() => 0))
 
-        return withoutPadding(
-          Array.map(
-            Array.takeWhile(Array.drop(rows, top + 1), (row) => row.startsWith("│")),
-            (row) => insideFrames(row)[column] ?? "",
-          ),
+        return Function.pipe(
+          rows,
+          Array.drop(top + 1),
+          Array.takeWhile(String.startsWith("│")),
+          Array.map((row) => insideFrames(row)[column] ?? ""),
+          withoutPadding,
         )
       },
-    },
+    }),
   )
 })
 

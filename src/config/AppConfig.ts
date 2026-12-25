@@ -10,8 +10,7 @@ import { BunFileSystem, BunPath } from "@effect/platform-bun"
 import { KeybindOverrides } from "@efftui/keymap/keybind.ts"
 import { defaultThemeId, ThemeId } from "@efftui/theme/catalog.ts"
 
-import { SessionConfig, SessionConfigFile } from "./SessionConfig.ts"
-import type { TuiKey } from "./SessionConfig.ts"
+import * as SessionConfig from "./SessionConfig.ts"
 import { readConfigFile } from "./config-file.ts"
 import type { Configured } from "./config-file.ts"
 
@@ -30,12 +29,12 @@ const tuiSettings = {
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
   editor: Schema.OptionFromOptionalKey(EditorCommand),
-} satisfies { readonly [Key in TuiKey]: Schema.Top }
-
-/** The config file's contents. Every key is optional and takes its default when absent. */
-export const Settings = Schema.Struct({ ...SessionConfigFile.fields, ...tuiSettings })
+} satisfies { readonly [Key in SessionConfig.TuiKey]: Schema.Top }
 
 export type Settings = typeof Settings.Type
+
+/** The config file's contents. Every key is optional and takes its default when absent. */
+export const Settings = Schema.Struct({ ...SessionConfig.SessionConfigFile.fields, ...tuiSettings })
 
 export const DefaultSettings: Settings = Function.pipe({}, Schema.decodeResult(Settings), Result.getOrThrow)
 
@@ -53,4 +52,7 @@ export const appConfigLayer = Layer.effect(
 ).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))
 
 /** The session's settings as the TUI read them, so a file the TUI ignores leaves the session on the defaults too. */
-export const sessionConfigFromAppConfigLayer = Layer.effect(SessionConfig, AppConfig.useSync(SessionConfig.from))
+export const sessionConfigFromAppConfigLayer = Layer.effect(
+  SessionConfig.SessionConfig,
+  AppConfig.useSync(SessionConfig.SessionConfig.from),
+)

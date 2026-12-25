@@ -2,9 +2,9 @@ import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Schema from "effect/Schema"
 
-export const Viewport = Schema.Struct({ columns: Schema.Int, rows: Schema.Int })
-
 export type Viewport = typeof Viewport.Type
+
+export const Viewport = Schema.Struct({ columns: Schema.Int, rows: Schema.Int })
 
 /**
  * The first row to show so the row at `selectedIndex` stays in a viewport of

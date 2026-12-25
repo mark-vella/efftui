@@ -6,6 +6,8 @@ import { legible } from "./legible.ts"
 import { fromOmarchyColors, OmarchyColors } from "./omarchy.ts"
 import { Theme } from "./palette.ts"
 
+export type BuiltInThemeId = typeof BuiltInThemeId.Type
+
 export const BuiltInThemeId = Schema.Literals([
   "catppuccin",
   "catppuccin-latte",
@@ -36,8 +38,6 @@ export const BuiltInThemeId = Schema.Literals([
   "white",
 ])
 
-export type BuiltInThemeId = typeof BuiltInThemeId.Type
-
 /** The themes Omarchy ships under the same id. */
 export const OmarchyThemeId = BuiltInThemeId.pick([
   "catppuccin",
@@ -64,10 +64,10 @@ export const OmarchyThemeId = BuiltInThemeId.pick([
   "white",
 ])
 
+export type ThemeId = typeof ThemeId.Type
+
 /** A built-in theme, or `omarchy`: the theme Omarchy currently shows. */
 export const ThemeId = Schema.Literals([...BuiltInThemeId.literals, "omarchy"])
-
-export type ThemeId = typeof ThemeId.Type
 
 export const defaultThemeId: BuiltInThemeId = "tokyo-night"
 

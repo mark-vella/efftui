@@ -5,12 +5,11 @@ import * as Schema from "effect/Schema"
 
 import { it } from "@efftui/testing/effect-test.ts"
 
-import { Definitions, KeybindOverrides, resolveKeybinds } from "./keybind.ts"
-import type { Keybinds } from "./keybind.ts"
+import * as Keybind from "./keybind.ts"
 
-const keysOf = (keybinds: Keybinds, command: string) => keybinds.get(command).map((binding) => binding.key)
+const keysOf = (keybinds: Keybind.Keybinds, command: string) => keybinds.get(command).map((binding) => binding.key)
 
-const decodeOverrides = Schema.decodeUnknownEffect(KeybindOverrides)
+const decodeOverrides = Schema.decodeUnknownEffect(Keybind.KeybindOverrides)
 
 const overridesIssue = (overrides: Schema.Json) =>
   decodeOverrides(overrides).pipe(
@@ -22,7 +21,7 @@ const leaderIssue = (leader: Schema.Json) => overridesIssue({ leader })
 
 describe("resolveKeybinds", () => {
   test("no overrides yields the default keys", () => {
-    const keybinds = resolveKeybinds({})
+    const keybinds = Keybind.resolveKeybinds({})
 
     expect(keysOf(keybinds, "leader")).toEqual(["ctrl+x"])
     expect(keysOf(keybinds, "app.quit")).toEqual(["q"])
@@ -39,21 +38,21 @@ describe("resolveKeybinds", () => {
   })
 
   test("the leader key can be overridden like any command key", () => {
-    const keybinds = resolveKeybinds({ leader: "space" })
+    const keybinds = Keybind.resolveKeybinds({ leader: "space" })
 
     expect(keysOf(keybinds, "leader")).toEqual(["space"])
     expect(keysOf(keybinds, "go.metrics")).toEqual(["<leader>pm"])
   })
 
   test("an override replaces the default key", () => {
-    const keybinds = resolveKeybinds({ pane_next: "n" })
+    const keybinds = Keybind.resolveKeybinds({ pane_next: "n" })
 
     expect(keysOf(keybinds, "pane.next")).toEqual(["n"])
     expect(keysOf(keybinds, "pane.prev")).toEqual(["shift+tab"])
   })
 
   test("none unbinds the command", () => {
-    const keybinds = resolveKeybinds({ details_down: "none" })
+    const keybinds = Keybind.resolveKeybinds({ details_down: "none" })
 
     expect(keysOf(keybinds, "details.down")).toEqual([])
     expect(keysOf(keybinds, "details.up")).toEqual(["k", "up"])
@@ -110,9 +109,9 @@ describe("KeybindOverrides", () => {
   }
 
   test("every default binding is accepted as an override", () => {
-    const defaults = Record.map(Definitions, (definition) => definition.default)
+    const defaults = Record.map(Keybind.Definitions, (definition) => definition.default)
 
-    expect(Schema.is(KeybindOverrides)(defaults)).toBe(true)
+    expect(Schema.is(Keybind.KeybindOverrides)(defaults)).toBe(true)
   })
 
   for (const [kind, leader] of [

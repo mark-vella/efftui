@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema"
 
+export type SurfaceId = typeof SurfaceId.Type
+
 export const SurfaceId = Schema.Literals([
   "clients",
   "tracer",
@@ -9,8 +11,6 @@ export const SurfaceId = Schema.Literals([
   "fibers",
   "breakpoints",
 ])
-
-export type SurfaceId = typeof SurfaceId.Type
 
 export type Surface = {
   readonly sectionLabel: string

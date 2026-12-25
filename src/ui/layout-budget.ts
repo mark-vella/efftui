@@ -218,6 +218,6 @@ export const metricRows = (layout: Split) =>
   Number.max(inside(layout.main, layout.roomy).rows - listChromeRows(layout.roomy), 0)
 
 export const chartListRows = ChartsSplit.$match({
-  Beside: ({ roomy, list }) => Number.max(inside(list, roomy).rows - listChromeRows(roomy) - legendRows, 0),
-  Stacked: ({ list }) => inside(list, false).rows,
+  Beside: (charts) => Number.max(inside(charts.list, charts.roomy).rows - listChromeRows(charts.roomy) - legendRows, 0),
+  Stacked: (charts) => inside(charts.list, false).rows,
 })

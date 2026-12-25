@@ -20,6 +20,7 @@ import * as String from "effect/String"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
+import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
@@ -33,9 +34,8 @@ import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-import { appConfigTestLayer, appLayerWith, remoteAppLayerWith } from "./app-layer.ts"
-import { closeSession, mountSession, nextFrame, press } from "./app-session.ts"
-import type { Key } from "./app-session.ts"
+import * as AppLayers from "./app-layer.ts"
+import * as AppSession from "./app-session.ts"
 
 /**
  * The remote TUI performance budget (decision trail `phase-5`, B1-B5), measured against a session in another process
@@ -84,7 +84,7 @@ const eachRun = <E>(measure: (sample: number) => Effect.Effect<void, E>) =>
 
 const measureEachRun = <E>(measure: (sample: number) => Effect.Effect<void, E>) => Effect.runPromise(eachRun(measure))
 
-const contentLength = (value: string | undefined) => Option.getOrElse(Number.parse(value ?? "0"), () => 0)
+const numberIn = (text: string) => Number.parse(text).pipe(Option.getOrElse(() => 0))
 
 const countingClient = (fetched: Ref.Ref<ReadonlyArray<Fetched>>) =>
   Layer.effect(
@@ -96,7 +96,7 @@ const countingClient = (fetched: Ref.Ref<ReadonlyArray<Fetched>>) =>
             fetched,
             Array.append({
               path: new URL(response.request.url).pathname,
-              bytes: contentLength(response.headers["content-length"]),
+              bytes: numberIn(response.headers["content-length"] ?? "0"),
             }),
           ),
         ),
@@ -105,17 +105,18 @@ const countingClient = (fetched: Ref.Ref<ReadonlyArray<Fetched>>) =>
   ).pipe(Layer.provide(FetchHttpClient.layer))
 
 const remoteApp = (fetched: Ref.Ref<ReadonlyArray<Fetched>>): AppLayer =>
-  remoteAppLayerWith(
+  AppLayers.remoteAppLayerWith(
     remoteServices({ apiUrl: settings.apiUrl, password: Redacted.make(settings.password) }).pipe(
       Layer.provide(countingClient(fetched)),
     ),
-    appConfigTestLayer({}),
+    AppLayers.appConfigTestLayer({}),
   ).pipe(Layer.orDie)
 
 const treeFetchesOf = (fetched: ReadonlyArray<Fetched>) =>
-  Array.map(
-    Array.filter(fetched, ({ path }) => path === "/api/span-tree"),
-    ({ bytes }) => bytes,
+  Function.pipe(
+    fetched,
+    Array.filter((request) => request.path === "/api/span-tree"),
+    Array.map((request) => request.bytes),
   )
 
 const frameWhere = (setup: TestRendererSetup, found: (frame: string) => boolean, budgetMillis = 20_000) => {
@@ -130,7 +131,7 @@ const frameWhere = (setup: TestRendererSetup, found: (frame: string) => boolean,
       return Option.some(now())
     }
 
-    yield* Effect.promise(() => nextFrame(setup))
+    yield* Effect.promise(() => AppSession.nextFrame(setup))
 
     return Option.none<number>()
   })
@@ -142,12 +143,12 @@ const occurrences = (frame: string, text: string) => String.split(frame, text).l
 
 const size = { width: 160, height: 40 }
 
-const mounting = (layer: AppLayer, options: Parameters<typeof mountSession>[1]) =>
-  Effect.promise(() => mountSession(layer, options)).pipe(Effect.map(({ setup }) => setup))
+const mounting = (layer: AppLayer, options: Parameters<typeof AppSession.mountSession>[1]) =>
+  Effect.promise(() => AppSession.mountSession(layer, options)).pipe(Effect.map((mounted) => mounted.setup))
 
-const pressing = (setup: TestRendererSetup, key: Key) => Effect.promise(() => press(setup, key))
+const pressing = (setup: TestRendererSetup, key: AppSession.Key) => Effect.promise(() => AppSession.press(setup, key))
 
-const closing = Effect.promise(() => closeSession())
+const closing = Effect.promise(() => AppSession.closeSession())
 
 const attachedFrame = Effect.fnUntraced(function* (layer: AppLayer, scope?: Scope.Closeable) {
   const start = now()
@@ -181,6 +182,8 @@ const spawned = (script: string, env: Record<string, string> = {}) =>
 
 const Marker = Schema.fromJsonString(Schema.Struct({ marker: Schema.Int, endedAt: Schema.Finite }))
 
+const decodeMarker = Schema.decodeEffect(Marker)
+
 const sessionRequest = (method: "GET" | "POST", path: string) =>
   HttpClient.HttpClient.use((client) =>
     client.execute(
@@ -189,6 +192,7 @@ const sessionRequest = (method: "GET" | "POST", path: string) =>
       ),
     ),
   ).pipe(
+    Effect.flatMap(HttpClientResponse.filterStatusOk),
     Effect.flatMap((response) => response.json),
     Effect.provide(FetchHttpClient.layer),
     Effect.orDie,
@@ -205,7 +209,7 @@ const spansMeta = sessionRequest("GET", "/api/spans?limit=1").pipe(
 )
 
 const newestRootReported = spansMeta.pipe(
-  Effect.map(({ roots }) => Option.map(Array.head(roots), (root) => root.trace.reported)),
+  Effect.map((tree) => Array.head(tree.roots).pipe(Option.map((root) => root.trace.reported))),
 )
 
 const resetSpans = sessionRequest("POST", "/api/spans/reset")
@@ -214,7 +218,7 @@ const NewestRoots = Schema.Struct({ roots: Schema.Array(Schema.Struct({ name: Sc
 
 const newestRootNames = sessionRequest("GET", "/api/spans?limit=5").pipe(
   Effect.flatMap(Schema.decodeUnknownEffect(NewestRoots)),
-  Effect.map(({ roots }) => Array.map(roots, ({ name }) => name)),
+  Effect.map((tree) => Array.map(tree.roots, (root) => root.name)),
   Effect.orDie,
 )
 
@@ -230,28 +234,31 @@ const largeTraceHeld = spawned(largeTrace).pipe(Effect.andThen(until(newestRootR
 const statTicks = (stat: string) => {
   const fields = String.split(stat.slice(stat.lastIndexOf(")") + 2), " ")
 
-  return Number.sumAll(
-    Array.map(Array.take(Array.drop(fields, 11), 2), (field) => Option.getOrElse(Number.parse(field), () => 0)),
-  )
+  return Function.pipe(fields, Array.drop(11), Array.take(2), Array.map(numberIn), Number.sumAll)
 }
 
 const cpuTicks = (pid: number) =>
   FileSystem.FileSystem.use((fs) => fs.readFileString(`/proc/${pid}/stat`)).pipe(Effect.map(statTicks), Effect.orDie)
 
 const percentile = (values: ReadonlyArray<number>, fraction: number) =>
-  Option.getOrElse(Array.get(Array.sort(values, Number.Order), Math.ceil(fraction * values.length) - 1), () => 0)
+  Function.pipe(
+    Array.sort(values, Number.Order),
+    Array.get(Math.ceil(fraction * values.length) - 1),
+    Option.getOrElse(() => 0),
+  )
 
 const markersSeen = (frame: string, at: number, seen: ReadonlyMap<number, number>) =>
   new Map([
-    ...Array.map(
-      Array.fromIterable(frame.matchAll(/marker-(\d+)\b/g)),
-      (match) => [Option.getOrElse(Number.parse(match[1] ?? ""), () => 0), at] as const,
+    ...Function.pipe(
+      frame.matchAll(/marker-(\d+)\b/g),
+      Array.fromIterable,
+      Array.map((match) => [numberIn(match[1] ?? ""), at] as const),
     ),
     ...seen,
   ])
 
 const embeddedListening = Effect.gen(function* () {
-  const layer = appLayerWith(appConfigTestLayer({ server: { port: settings.port } }))
+  const layer = AppLayers.appLayerWith(AppLayers.appConfigTestLayer({ server: { port: settings.port } }))
   const built = yield* Layer.build(layer)
 
   yield* DevToolsClients.use((clients) => clients.start(settings.port)).pipe(Effect.provideContext(built))
@@ -267,7 +274,7 @@ const latenciesTo = (seen: ReadonlyMap<number, number>, ended: ReadonlyMap<numbe
   Function.pipe(
     Array.fromIterable(ended),
     Array.map(([marker, endedAt]) =>
-      Option.map(Option.fromUndefinedOr(seen.get(marker)), (reachedAt) => reachedAt - endedAt),
+      Option.fromUndefinedOr(seen.get(marker)).pipe(Option.map((reachedAt) => reachedAt - endedAt)),
     ),
     Array.getSomes,
   )
@@ -369,11 +376,11 @@ describe("remote TUI performance budget", () => {
               yield* markers.stdout.pipe(
                 Stream.decodeText(),
                 Stream.splitLines,
-                Stream.mapEffect((line) => Schema.decodeEffect(Marker)(line)),
-                Stream.runForEach(({ marker, endedAt }) =>
-                  Ref.update(ended, (map) => new Map([...map, [marker, endedAt]])),
+                Stream.mapEffect((line) => decodeMarker(line)),
+                Stream.runForEach((arrival) =>
+                  Ref.update(ended, (map) => new Map([...map, [arrival.marker, arrival.endedAt]])),
                 ),
-                Effect.ignore,
+                Effect.ignore({ log: "Debug" }),
                 Effect.forkScoped,
               )
 
@@ -400,7 +407,7 @@ describe("remote TUI performance budget", () => {
               const at = yield* Clock.currentTimeMillis
 
               yield* Ref.update(seenAt, (seen) => markersSeen(setup.captureCharFrame(), at, seen))
-              yield* Effect.promise(() => nextFrame(setup))
+              yield* Effect.promise(() => AppSession.nextFrame(setup))
             }).pipe(Effect.repeat({ while: () => now() - start < 8000 }))
 
             const seen = yield* Ref.get(seenAt)
@@ -495,7 +502,7 @@ describe("remote TUI performance budget", () => {
             yield* resetSpans
             yield* largeTraceHeld
             yield* spawned(markerProgram, { DEVTOOLS_URL: devtoolsUrl, MARKERS: "499", SPACING_MILLIS: "1" })
-            yield* until(spansMeta, ({ meta }) => meta.total === SpanTree.maxRetainedRoots)
+            yield* until(spansMeta, (listed) => listed.meta.total === SpanTree.maxRetainedRoots)
           }).pipe(heldIn(scope))
 
           const setup = yield* mounting(remoteApp(fetched), { ...size, scope })

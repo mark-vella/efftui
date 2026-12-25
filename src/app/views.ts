@@ -12,9 +12,9 @@ import { tracerRoutes } from "@efftui/tracer/routes.ts"
 
 import { SurfaceId } from "./surfaces.ts"
 
-export const ViewId = Schema.Literals(["list", "tree", "operations", "heatmap", "waterfall", "flame", "charts"])
-
 export type ViewId = typeof ViewId.Type
+
+export const ViewId = Schema.Literals(["list", "tree", "operations", "heatmap", "waterfall", "flame", "charts"])
 
 export type View = {
   readonly title: string

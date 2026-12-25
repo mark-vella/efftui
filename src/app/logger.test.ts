@@ -1,4 +1,4 @@
-import { describe, expect, spyOn } from "bun:test"
+import { expect, spyOn } from "bun:test"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
@@ -60,75 +60,73 @@ const logLinesWith = Effect.fnUntraced(function* (
   return contents.trim().split("\n")
 }, Effect.scoped)
 
-describe("withStateFileLogs", () => {
-  it.live("appends each log line to $XDG_STATE_HOME/efftui/log/tui.log and nothing to the terminal", () =>
+it.live("appends each log line to $XDG_STATE_HOME/efftui/log/tui.log and nothing to the terminal", () =>
+  Effect.gen(function* () {
+    const { result: lines, writes } = yield* terminalWritesDuring(
+      logLinesWith((directory) => ({ XDG_STATE_HOME: directory }), ["efftui", "log", "tui.log"]),
+    )
+
+    expect(lines).toEqual([expect.stringMatching(/ level=INFO fiber=#\d+ message="server started"$/)])
+    expect(writes).toEqual([])
+  }),
+)
+
+it.live("falls back to ~/.local/state when XDG_STATE_HOME is unset", () =>
+  Effect.gen(function* () {
+    const lines = yield* logLinesWith(
+      (directory) => ({ HOME: directory }),
+      [".local", "state", "efftui", "log", "tui.log"],
+    )
+
+    expect(lines).toEqual([expect.stringMatching(/ message="server started"$/)])
+  }),
+)
+
+it.live("when the log file cannot be created, logs are dropped instead of written to the terminal", () =>
+  Effect.gen(function* () {
+    const { result, writes } = yield* terminalWritesDuring(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = yield* fs.makeTempDirectoryScoped()
+        const regularFile = path.join(directory, "state")
+
+        yield* fs.writeFileString(regularFile, "")
+        yield* logServerStarted({ XDG_STATE_HOME: regularFile })
+
+        return "logged"
+      }).pipe(Effect.scoped),
+    )
+
+    expect(result).toBe("logged")
+    expect(writes).toEqual([])
+  }),
+)
+
+it.live(
+  "a service that logs while it is built, and from a fiber it forks then, logs to the file and not the terminal",
+  () =>
     Effect.gen(function* () {
       const { result: lines, writes } = yield* terminalWritesDuring(
-        logLinesWith((directory) => ({ XDG_STATE_HOME: directory }), ["efftui", "log", "tui.log"]),
-      )
-
-      expect(lines).toEqual([expect.stringMatching(/ level=INFO fiber=#\d+ message="server started"$/)])
-      expect(writes).toEqual([])
-    }),
-  )
-
-  it.live("falls back to ~/.local/state when XDG_STATE_HOME is unset", () =>
-    Effect.gen(function* () {
-      const lines = yield* logLinesWith(
-        (directory) => ({ HOME: directory }),
-        [".local", "state", "efftui", "log", "tui.log"],
-      )
-
-      expect(lines).toEqual([expect.stringMatching(/ message="server started"$/)])
-    }),
-  )
-
-  it.live("when the log file cannot be created, logs are dropped instead of written to the terminal", () =>
-    Effect.gen(function* () {
-      const { result, writes } = yield* terminalWritesDuring(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const directory = yield* fs.makeTempDirectoryScoped()
-          const regularFile = path.join(directory, "state")
 
-          yield* fs.writeFileString(regularFile, "")
-          yield* logServerStarted({ XDG_STATE_HOME: regularFile })
+          yield* Layer.build(
+            serviceLoggingWhileBuilt.pipe(withStateFileLogs, withEnvironment({ XDG_STATE_HOME: directory })),
+          ).pipe(Effect.scoped)
 
-          return "logged"
+          const contents = yield* fs.readFileString(path.join(directory, "efftui", "log", "tui.log"))
+
+          return contents.trim().split("\n")
         }).pipe(Effect.scoped),
       )
 
-      expect(result).toBe("logged")
+      expect(lines).toEqual([
+        expect.stringMatching(/ message="collector starting"$/),
+        expect.stringMatching(/ message="collector running"$/),
+      ])
       expect(writes).toEqual([])
     }),
-  )
-
-  it.live(
-    "a service that logs while it is built, and from a fiber it forks then, logs to the file and not the terminal",
-    () =>
-      Effect.gen(function* () {
-        const { result: lines, writes } = yield* terminalWritesDuring(
-          Effect.gen(function* () {
-            const fs = yield* FileSystem.FileSystem
-            const path = yield* Path.Path
-            const directory = yield* fs.makeTempDirectoryScoped()
-
-            yield* Layer.build(
-              serviceLoggingWhileBuilt.pipe(withStateFileLogs, withEnvironment({ XDG_STATE_HOME: directory })),
-            ).pipe(Effect.scoped)
-
-            const contents = yield* fs.readFileString(path.join(directory, "efftui", "log", "tui.log"))
-
-            return contents.trim().split("\n")
-          }).pipe(Effect.scoped),
-        )
-
-        expect(lines).toEqual([
-          expect.stringMatching(/ message="collector starting"$/),
-          expect.stringMatching(/ message="collector running"$/),
-        ])
-        expect(writes).toEqual([])
-      }),
-  )
-})
+)

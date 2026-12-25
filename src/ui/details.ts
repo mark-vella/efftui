@@ -12,8 +12,7 @@ import { scrollTopFor } from "@efftui/app/scroll.ts"
 import type { Copyable } from "@efftui/commands/selection.ts"
 import type { CommandId } from "@efftui/keymap/keybind.ts"
 
-import { cellWidth, displayText, endEllipsis, padEndToCells, tokenEllipsis } from "./display-text.ts"
-import type { DisplayText } from "./display-text.ts"
+import * as DisplayText from "./display-text.ts"
 import { numberLines } from "./numbered-lines.ts"
 import type { NumberedLine } from "./numbered-lines.ts"
 
@@ -53,31 +52,35 @@ export const blank = DetailLine.Blank()
 
 export const mostFactLabelCells = (columns: number) => Number.max(Math.floor(columns / 3), 8)
 
-const factLabels = (lines: ReadonlyArray<DetailLine>) =>
-  Array.flatMap(lines, (line) => (DetailLine.$is("Fact")(line) ? [cellWidth(displayText(line.label))] : []))
+const factLabelWidths = (lines: ReadonlyArray<DetailLine>) =>
+  Function.pipe(
+    lines,
+    Array.filter(DetailLine.$is("Fact")),
+    Array.map((line) => DisplayText.cellWidth(DisplayText.displayText(line.label))),
+  )
 
 export const factLabelCells: {
   (columns: number): (lines: ReadonlyArray<DetailLine>) => number
   (lines: ReadonlyArray<DetailLine>, columns: number): number
 } = Function.dual(2, (lines: ReadonlyArray<DetailLine>, columns: number): number =>
   Number.min(
-    Array.reduce(factLabels(lines), 0, (widest, cells) => Number.max(widest, cells)) + 2,
+    Array.reduce(factLabelWidths(lines), 0, (widest, cells) => Number.max(widest, cells)) + 2,
     mostFactLabelCells(columns),
   ),
 )
 
-type FittedFact = { readonly label: string; readonly value: DisplayText }
+type FittedFact = { readonly label: string; readonly value: DisplayText.DisplayText }
 
 export const fittedFact: {
   (value: string, labelWidth: number, columns: number): (label: string) => FittedFact
   (label: string, value: string, labelWidth: number, columns: number): FittedFact
 } = Function.dual(4, (label: string, value: string, labelWidth: number, columns: number): FittedFact => {
-  const ownLabel = Number.min(cellWidth(displayText(label)) + 2, labelWidth)
-  const width = cellWidth(displayText(value)) <= columns - labelWidth ? labelWidth : ownLabel
+  const ownLabel = Number.min(DisplayText.cellWidth(DisplayText.displayText(label)) + 2, labelWidth)
+  const width = DisplayText.cellWidth(DisplayText.displayText(value)) <= columns - labelWidth ? labelWidth : ownLabel
 
   return {
-    label: padEndToCells(endEllipsis(displayText(label), width - 2), width),
-    value: tokenEllipsis(value, columns - width),
+    label: DisplayText.padEndToCells(DisplayText.endEllipsis(DisplayText.displayText(label), width - 2), width),
+    value: DisplayText.tokenEllipsis(value, columns - width),
   }
 })
 
@@ -89,10 +92,10 @@ export const group: {
 )
 
 export const copyOf = DetailLine.$match({
-  Title: ({ copy }) => copy,
+  Title: (line) => line.copy,
   Heading: () => Option.none<Copyable>(),
-  Text: ({ copy }) => copy,
-  Fact: ({ copy }) => copy,
+  Text: (line) => line.copy,
+  Fact: (line) => line.copy,
   Hint: () => Option.none<Copyable>(),
   Blank: () => Option.none<Copyable>(),
 })
@@ -107,9 +110,9 @@ export const shownOffset: {
   Number.clamp(offset, { minimum: 0, maximum: Number.max(lineCount - rows, 0) }),
 )
 
-export const LineCursor = Schema.Struct({ line: Schema.Int, top: Schema.Int })
-
 export type LineCursor = typeof LineCursor.Type
+
+export const LineCursor = Schema.Struct({ line: Schema.Int, top: Schema.Int })
 
 export const cursorAtTop: LineCursor = { line: 0, top: 0 }
 
@@ -133,7 +136,7 @@ export const movedCursor: {
   (cursor: LineCursor, lines: ReadonlyArray<DetailLine>, rows: number, offset: number): LineCursor => {
     const stops = cursorStops(lines)
     const line = stopIndex(stops, cursor.line + offset)
-    const at = Option.getOrElse(Array.get(stops, line), () => 0)
+    const at = Array.get(stops, line).pipe(Option.getOrElse(() => 0))
 
     return { line, top: scrollTopFor(cursor.top, at, lines.length, rows) }
   },
@@ -155,12 +158,11 @@ export type Ranked = {
 }
 
 const fittedLines = (ranked: ReadonlyArray<Ranked>, rows: number): ReadonlyArray<NumberedLine<DetailLine>> => {
-  const kept = Array.take(
-    Array.sort(
-      Array.map(ranked, ({ rank }) => rank),
-      Order.Number,
-    ),
-    rows,
+  const kept = Function.pipe(
+    ranked,
+    Array.map((line) => line.rank),
+    (ranks) => Array.sort(ranks, Order.Number),
+    Array.take(rows),
   )
 
   return Array.filterMap(numberLines(ranked), (numbered) =>

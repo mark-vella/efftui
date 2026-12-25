@@ -30,12 +30,12 @@ const ignored = (file: string) => (error: PlatformError.PlatformError | Schema.S
 const configFile = Effect.gen(function* () {
   const path = yield* Path.Path
 
-  const configHome = yield* Config.String("XDG_CONFIG_HOME").pipe(
+  const maybeConfigHome = yield* Config.String("XDG_CONFIG_HOME").pipe(
     Config.orElse(() => Config.String("HOME").pipe(Config.map((home) => path.join(home, ".config")))),
     Config.option,
   )
 
-  return Option.map(configHome, (home) => path.join(home, "efftui", "config.json"))
+  return Option.map(maybeConfigHome, (home) => path.join(home, "efftui", "config.json"))
 }).pipe(Effect.orDie)
 
 const settingsIn = Effect.fn("ConfigFile.settingsIn")(function* <Settings>(
@@ -45,16 +45,18 @@ const settingsIn = Effect.fn("ConfigFile.settingsIn")(function* <Settings>(
 ): Effect.fn.Return<Settings, ConfigFileIgnored, FileSystem.FileSystem> {
   const fs = yield* FileSystem.FileSystem
 
-  const contents = yield* fs.readFileString(file).pipe(
+  const maybeContents = yield* fs.readFileString(file).pipe(
     Effect.asSome,
     Effect.catchIf(isNotFound, () => Effect.succeedNone),
     Effect.mapError(ignored(file)),
   )
 
-  return yield* Option.match(contents, {
+  return yield* Option.match(maybeContents, {
     onNone: () => Effect.succeed(defaults),
-    onSome: (json) =>
-      Schema.decodeEffect(Schema.fromJsonString(schema), { onExcessProperty: "error" })(json).pipe(
+    onSome: (contents) =>
+      Function.pipe(
+        contents,
+        Schema.decodeEffect(Schema.fromJsonString(schema), { onExcessProperty: "error" }),
         Effect.mapError(ignored(file)),
       ),
   })
@@ -71,9 +73,9 @@ export const readConfigFile = Effect.fnUntraced(function* <Settings>(
   schema: Schema.ConstraintDecoder<Settings>,
   defaults: Settings,
 ): Effect.fn.Return<Configured<Settings>, never, FileSystem.FileSystem | Path.Path> {
-  const location = yield* configFile
+  const maybeFile = yield* configFile
 
-  const read = yield* location.pipe(
+  const read = yield* maybeFile.pipe(
     Option.match({
       onNone: () => Effect.succeed(defaults),
       onSome: (file) => settingsIn(file, schema, defaults),

@@ -2,43 +2,31 @@ import { describe, expect, test } from "bun:test"
 import * as Array from "effect/Array"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Record from "effect/Record"
 import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
-import { initialPanel } from "@efftui/debug/panel.ts"
-import type { PanelContext, PanelPhase } from "@efftui/debug/panel.ts"
-import { CurrentFiber, PauseNotice } from "@efftui/debug/pause.ts"
-import type { DebugFacts } from "@efftui/debug/pause.ts"
+import * as Panel from "@efftui/debug/panel.ts"
+import * as PauseNotices from "@efftui/debug/pause.ts"
 import * as DebugTree from "@efftui/debug/tree.ts"
 import { breakpointsDetails } from "@efftui/debug/views/breakpoints/pane.ts"
 import { contextDetails } from "@efftui/debug/views/context/pane.ts"
 import { fibersDetails } from "@efftui/debug/views/fibers/pane.ts"
 import { spanStackDetails } from "@efftui/debug/views/stack/pane.ts"
-import { FiberId, RemoteObjectId } from "@efftui/debugger/EffectDebugger.ts"
-import type { FiberRecord } from "@efftui/debugger/EffectDebugger.ts"
+import * as EffectDebugger from "@efftui/debugger/EffectDebugger.ts"
 import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { noHistory, recordSnapshot } from "@efftui/metrics/history.ts"
 import { toMetricViews } from "@efftui/metrics/metric-view.ts"
 import { metricDetails, noMetricDetails } from "@efftui/metrics/views/tree/pane.ts"
-import { counter, frequency, gauge, observedHistogram, summary } from "@efftui/testing/metrics-app.ts"
+import * as MetricsApp from "@efftui/testing/metrics-app.ts"
 import { operations } from "@efftui/tracer/OperationStats.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
-import { noSpanDetails, Origin, spanDetails } from "@efftui/tracer/details.ts"
-import {
-  externalSpanJson,
-  failedWith,
-  failReason,
-  fixtureClient,
-  someParent,
-  span,
-  spanJson,
-  startedAt,
-  succeededBetween,
-  ingestReported,
-} from "@efftui/tracer/fixtures.ts"
+import * as SpanDetails from "@efftui/tracer/details.ts"
+import * as TracerFixtures from "@efftui/tracer/fixtures.ts"
 import { flameGraph } from "@efftui/tracer/views/flame/FlameGraph.ts"
 import { flameDetails } from "@efftui/tracer/views/flame/details.ts"
 import * as LatencyGrid from "@efftui/tracer/views/heatmap/LatencyGrid.ts"
@@ -47,63 +35,72 @@ import { noOperationDetails, operationDetails } from "@efftui/tracer/views/opera
 
 import * as Details from "./details.ts"
 import { cellWidth, displayText } from "./display-text.ts"
-import { detailsArea, split } from "./layout-budget.ts"
-import type { DetailsKind } from "./layout-budget.ts"
+import * as LayoutBudget from "./layout-budget.ts"
 
-const treeOf = (messages: ReadonlyArray<SpanTree.Telemetry>) => Array.reduce(messages, SpanTree.empty, ingestReported)
+const treeOf = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
+  Array.reduce(messages, SpanTree.empty, TracerFixtures.ingestReported)
 
 const ended = (name: string, durations: ReadonlyArray<number>, end = 0) =>
   treeOf(
     Array.map(durations, (nanos, index) =>
-      span({
+      TracerFixtures.span({
         spanId: `${name}-${index}`,
         name,
-        status: succeededBetween(`${end + index * 1_000_000_000}`, `${end + index * 1_000_000_000 + nanos}`),
+        status: TracerFixtures.succeededBetween(
+          `${end + index * 1_000_000_000}`,
+          `${end + index * 1_000_000_000 + nanos}`,
+        ),
       }),
     ),
   )
 
 const running = (name: string, count: number) =>
-  treeOf(Array.makeBy(count, (index) => span({ spanId: `${name}-${index}`, name, status: startedAt(`${index}`) })))
+  treeOf(
+    Array.makeBy(count, (index) =>
+      TracerFixtures.span({ spanId: `${name}-${index}`, name, status: TracerFixtures.startedAt(`${index}`) }),
+    ),
+  )
 
-const lastSeen = (name: string, count: number) => SpanTree.departed(running(name, count), fixtureClient, 5_000_000n)
+const lastSeen = (name: string, count: number) =>
+  SpanTree.departed(running(name, count), TracerFixtures.fixtureClient, 5_000_000n)
 
 const firstOperation = (tree: SpanTree.SpanTree) => operationDetails(Array.getUnsafe(operations(tree), 0))
 
-const spanOf = (tree: SpanTree.SpanTree, spanId: string, now = 0n) => Option.getOrThrow(spanDetails(tree, spanId, now))
+const spanOf = (tree: SpanTree.SpanTree, spanId: string, now = 0n) =>
+  Option.getOrThrow(SpanDetails.spanDetails(tree, spanId, now))
 
 const waterfallSpanOf = (tree: SpanTree.SpanTree, spanId: string, now = 0n) =>
-  Option.getOrThrow(spanDetails(tree, spanId, now, Option.some(Origin.TraceRoot({ at: 0n }))))
+  Option.getOrThrow(SpanDetails.spanDetails(tree, spanId, now, Option.some(SpanDetails.Origin.TraceRoot({ at: 0n }))))
 
 const nested = (name: string, child: string, overlapping: boolean, millis = 10) =>
   treeOf([
-    span({ spanId: name, name, status: succeededBetween("0", `${millis * 1_000_000}`) }),
+    TracerFixtures.span({ spanId: name, name, status: TracerFixtures.succeededBetween("0", `${millis * 1_000_000}`) }),
     ...Array.map([0, 1], (index) =>
-      span({
+      TracerFixtures.span({
         spanId: `${child}-${index}`,
         name: child,
         status: overlapping
-          ? succeededBetween(`${index * 1_000_000}`, "9000000")
-          : succeededBetween(`${index * 3_000_000}`, `${index * 3_000_000 + 2_000_000}`),
-        parent: someParent(spanJson({ spanId: name, name })),
+          ? TracerFixtures.succeededBetween(`${index * 1_000_000}`, "9000000")
+          : TracerFixtures.succeededBetween(`${index * 3_000_000}`, `${index * 3_000_000 + 2_000_000}`),
+        parent: TracerFixtures.someParent(TracerFixtures.spanJson({ spanId: name, name })),
       }),
     ),
   ])
 
 const halfRunning = (name: string, child: string, millis: number) =>
   treeOf([
-    span({ spanId: name, name, status: succeededBetween("0", `${millis * 1_000_000}`) }),
-    span({
+    TracerFixtures.span({ spanId: name, name, status: TracerFixtures.succeededBetween("0", `${millis * 1_000_000}`) }),
+    TracerFixtures.span({
       spanId: `${child}-ended`,
       name: child,
-      status: succeededBetween("1000000", "2000000"),
-      parent: someParent(spanJson({ spanId: name, name })),
+      status: TracerFixtures.succeededBetween("1000000", "2000000"),
+      parent: TracerFixtures.someParent(TracerFixtures.spanJson({ spanId: name, name })),
     }),
-    span({
+    TracerFixtures.span({
       spanId: `${child}-running`,
       name: child,
-      status: startedAt("3000000"),
-      parent: someParent(spanJson({ spanId: name, name })),
+      status: TracerFixtures.startedAt("3000000"),
+      parent: TracerFixtures.someParent(TracerFixtures.spanJson({ spanId: name, name })),
     }),
   ])
 
@@ -130,10 +127,22 @@ const emptyCell = (tree: SpanTree.SpanTree) => {
 }
 
 const failed = (name: string, error: string, message: string) =>
-  treeOf([span({ spanId: name, name, status: failedWith("0", "2000000", [failReason(error, message)]) })])
+  treeOf([
+    TracerFixtures.span({
+      spanId: name,
+      name,
+      status: TracerFixtures.failedWith("0", "2000000", [TracerFixtures.failReason(error, message)]),
+    }),
+  ])
 
 const external = (spanId: string) =>
-  treeOf([span({ spanId: `${spanId}-child`, name: "child", parent: someParent(externalSpanJson(spanId)) })])
+  treeOf([
+    TracerFixtures.span({
+      spanId: `${spanId}-child`,
+      name: "child",
+      parent: TracerFixtures.someParent(TracerFixtures.externalSpanJson(spanId)),
+    }),
+  ])
 
 const metricOf = (metric: DevToolsSchema.Metric) => {
   const snapshot = DevToolsSchema.MetricsSnapshot.make({ metrics: [metric] })
@@ -148,42 +157,39 @@ const metricOf = (metric: DevToolsSchema.Metric) => {
   )
 }
 
-const narrowestBesideColumns = Array.reduce(
-  Array.flatMap(Array.range(1, 400), (columns) =>
-    Array.flatMap(["row", "cell", "debug"] satisfies ReadonlyArray<DetailsKind>, (kind) =>
-      Array.flatMap([12, 40], (rows) => {
-        const layout = split({ columns, rows }, kind)
+const bodies = Array.flatMap(Array.range(1, 400), (columns) => [
+  { columns, rows: 12 },
+  { columns, rows: 40 },
+])
 
-        return layout.beside ? [detailsArea(layout).columns] : []
-      }),
+const narrowestBesideColumns = Function.pipe(
+  bodies,
+  Array.flatMap((body) =>
+    Array.map(["row", "cell", "debug"] satisfies ReadonlyArray<LayoutBudget.DetailsKind>, (kind) =>
+      LayoutBudget.split(body, kind),
     ),
   ),
-  Infinity,
-  Number.min,
+  Array.filter((layout) => layout.beside),
+  Array.map((layout) => LayoutBudget.detailsArea(layout).columns),
+  Array.reduce(Infinity, Number.min),
 )
 
 const debugBody = Option.getOrThrow(
-  Array.findFirst(
-    Array.flatMap(Array.range(1, 400), (columns) => [
-      { columns, rows: 12 },
-      { columns, rows: 40 },
-    ]),
-    (body) => {
-      const layout = split(body, "debug")
+  Array.findFirst(bodies, (body) => {
+    const layout = LayoutBudget.split(body, "debug")
 
-      return layout.beside && detailsArea(layout).columns === narrowestBesideColumns
-    },
-  ),
+    return layout.beside && LayoutBudget.detailsArea(layout).columns === narrowestBesideColumns
+  }),
 )
 
 const at = { path: "/home/someone/projects/shop/src/payment/authorize.ts", line: 84, column: 12 }
 
-const fiberRecord = (id: number, current: boolean): FiberRecord => ({
-  id: FiberId.make(id),
+const fiberRecord = (id: number, current: boolean): EffectDebugger.FiberRecord => ({
+  id: EffectDebugger.FiberId.make(id),
   current,
   interruptible: id % 2 === 0,
   interrupted: id > 10,
-  children: [FiberId.make(id + 1)],
+  children: [EffectDebugger.FiberId.make(id + 1)],
   firstSeenAt: DateTime.makeUnsafe(id * 1000),
   seenFor: Duration.millis(id * 37),
   span: Option.some(`span.${id}`),
@@ -191,36 +197,41 @@ const fiberRecord = (id: number, current: boolean): FiberRecord => ({
 })
 
 const facts = (
-  notice: PauseNotice,
-  current: CurrentFiber = CurrentFiber.cases.Current.make({ fiber: fiberRecord(14, true) }),
-) => ({ notice, current, heldElsewhere: false }) satisfies DebugFacts
+  notice: PauseNotices.PauseNotice,
+  current: PauseNotices.CurrentFiber = PauseNotices.CurrentFiber.cases.Current.make({ fiber: fiberRecord(14, true) }),
+) => ({ notice, current, heldElsewhere: false }) satisfies PauseNotices.DebugFacts
 
-const defect = facts(PauseNotice.cases.Defect.make({ location: Option.some(at) }))
+const defect = facts(PauseNotices.PauseNotice.cases.Defect.make({ location: Option.some(at) }))
 
-const stopped = facts(PauseNotice.cases.Stopped.make({ reason: "other", location: Option.some(at), transpiled: false }))
+const stopped = facts(
+  PauseNotices.PauseNotice.cases.Stopped.make({ reason: "other", location: Option.some(at), transpiled: false }),
+)
 
 const debugContext = (
   roots: ReadonlyArray<DebugTree.TreeNode>,
-  shown: DebugFacts,
+  shown: PauseNotices.DebugFacts,
   expanded: ReadonlyArray<string> = [],
 ) =>
   ({
-    ...initialPanel,
+    ...Panel.initialPanel,
     tree: { ...DebugTree.treeOf(roots), expanded },
     body: debugBody,
     facts: shown,
-  }) satisfies PanelContext
+  }) satisfies Panel.PanelContext
 
 const service = (name: string, value: string) =>
   DebugTree.node({
     key: `context/${name}`,
     label: name,
     detail: value,
-    children: DebugTree.NodeChildren.cases.Remote.make({ objectId: RemoteObjectId.make(name) }),
+    children: DebugTree.NodeChildren.cases.Remote.make({ objectId: EffectDebugger.RemoteObjectId.make(name) }),
   })
 
-const contextOf = (roots: ReadonlyArray<DebugTree.TreeNode>, shown: DebugFacts, phase: PanelPhase = "captured") =>
-  contextDetails({ context: debugContext(roots, shown), phase })
+const contextOf = (
+  roots: ReadonlyArray<DebugTree.TreeNode>,
+  shown: PauseNotices.DebugFacts,
+  phase: Panel.PanelPhase = "captured",
+) => contextDetails({ context: debugContext(roots, shown), phase })
 
 const spanFrame = (name: string, index: number) =>
   DebugTree.node({
@@ -240,7 +251,7 @@ const spanFrame = (name: string, index: number) =>
 const stackOf = (
   frames: ReadonlyArray<DebugTree.TreeNode>,
   roots: ReadonlyArray<DebugTree.TreeNode>,
-  shown: DebugFacts,
+  shown: PauseNotices.DebugFacts,
 ) =>
   spanStackDetails({
     context: {
@@ -252,7 +263,7 @@ const stackOf = (
     phase: "captured",
   })
 
-const fiberRow = (record: FiberRecord) =>
+const fiberRow = (record: EffectDebugger.FiberRecord) =>
   DebugTree.node({
     key: `fibers/fiber/${record.id}`,
     label: `Fiber#${record.id}`,
@@ -261,7 +272,7 @@ const fiberRow = (record: FiberRecord) =>
     subject: DebugTree.NodeSubject.cases.Fiber.make({ fiber: record }),
   })
 
-const fibersOf = (record: FiberRecord, shown: DebugFacts) =>
+const fibersOf = (record: EffectDebugger.FiberRecord, shown: PauseNotices.DebugFacts) =>
   fibersDetails({ context: debugContext([fiberRow(record)], shown), phase: "captured" })
 
 const toggleRow = DebugTree.node({
@@ -272,7 +283,7 @@ const toggleRow = DebugTree.node({
   subject: DebugTree.NodeSubject.cases.PauseOnDefects.make({}),
 })
 
-const breakpointsOf = (roots: ReadonlyArray<DebugTree.TreeNode>, shown: DebugFacts, cursor = 0) =>
+const breakpointsOf = (roots: ReadonlyArray<DebugTree.TreeNode>, shown: PauseNotices.DebugFacts, cursor = 0) =>
   breakpointsDetails({
     context: {
       ...debugContext(roots, shown),
@@ -307,10 +318,13 @@ const debugCases: ReadonlyArray<Case> = [
   {
     name: "a debug pane with no session, running or failed",
     views: [
-      contextOf([], facts(PauseNotice.cases.Detached.make({ agentEnded: Option.none() })), "waiting"),
+      contextOf([], facts(PauseNotices.PauseNotice.cases.Detached.make({ agentEnded: Option.none() })), "waiting"),
       contextOf(
         [],
-        facts(PauseNotice.cases.Detached.make({ agentEnded: Option.none() }), CurrentFiber.cases.Unread.make({})),
+        facts(
+          PauseNotices.PauseNotice.cases.Detached.make({ agentEnded: Option.none() }),
+          PauseNotices.CurrentFiber.cases.Unread.make({}),
+        ),
         "waiting",
       ),
     ],
@@ -318,10 +332,13 @@ const debugCases: ReadonlyArray<Case> = [
   {
     name: "a running program",
     views: [
-      contextOf([], facts(PauseNotice.cases.Running.make({ dialect: Option.some("WebKit") })), "waiting"),
+      contextOf([], facts(PauseNotices.PauseNotice.cases.Running.make({ dialect: Option.some("WebKit") })), "waiting"),
       contextOf(
         [],
-        facts(PauseNotice.cases.Running.make({ dialect: Option.some("WebKit") }), CurrentFiber.cases.Unread.make({})),
+        facts(
+          PauseNotices.PauseNotice.cases.Running.make({ dialect: Option.some("WebKit") }),
+          PauseNotices.CurrentFiber.cases.Unread.make({}),
+        ),
         "waiting",
       ),
     ],
@@ -331,12 +348,17 @@ const debugCases: ReadonlyArray<Case> = [
     views: [
       contextOf(
         [],
-        facts(PauseNotice.cases.Failed.make({ problem: Option.some("socket closed"), remedy: "StartDebuggee" })),
+        facts(
+          PauseNotices.PauseNotice.cases.Failed.make({
+            problem: Option.some("socket closed"),
+            remedy: "StartDebuggee",
+          }),
+        ),
         "waiting",
       ),
       contextOf(
         [],
-        facts(PauseNotice.cases.Failed.make({ problem: Option.some("bad URL"), remedy: "StartDebuggee" })),
+        facts(PauseNotices.PauseNotice.cases.Failed.make({ problem: Option.some("bad URL"), remedy: "StartDebuggee" })),
         "waiting",
       ),
     ],
@@ -465,7 +487,7 @@ const cases: ReadonlyArray<Case> = [
     views: [flameOf(lastSeen("busy", 1), everyTrace, []), flameOf(lastSeen("idle", 3), everyTrace, [])],
   },
   { name: "an external span", views: [spanOf(external("remote"), "remote"), spanOf(external("away"), "away")] },
-  { name: "no span", views: [noSpanDetails, noSpanDetails] },
+  { name: "no span", views: [SpanDetails.noSpanDetails, SpanDetails.noSpanDetails] },
   {
     name: "a waterfall span with its timing",
     views: [
@@ -500,14 +522,17 @@ const cases: ReadonlyArray<Case> = [
   },
   {
     name: "a counter and a gauge metric",
-    views: [metricOf(counter("http.requests", 3, { route: "/a" })), metricOf(gauge("pool.size", 9))],
+    views: [
+      metricOf(MetricsApp.counter("http.requests", 3, { route: "/a" })),
+      metricOf(MetricsApp.gauge("pool.size", 9)),
+    ],
   },
   {
     name: "a histogram metric",
     views: [
-      metricOf(observedHistogram("latency", [[10, 2]], { count: 3, sum: 40 }, { unit: "ms" })),
+      metricOf(MetricsApp.observedHistogram("latency", [[10, 2]], { count: 3, sum: 40 }, { unit: "ms" })),
       metricOf(
-        observedHistogram(
+        MetricsApp.observedHistogram(
           "db.time",
           [
             [5, 1],
@@ -522,7 +547,7 @@ const cases: ReadonlyArray<Case> = [
     name: "a summary metric",
     views: [
       metricOf(
-        summary(
+        MetricsApp.summary(
           "query",
           [
             [0.5, 3],
@@ -531,12 +556,15 @@ const cases: ReadonlyArray<Case> = [
           { count: 4, sum: 20 },
         ),
       ),
-      metricOf(summary("render", [[0.9, undefined]])),
+      metricOf(MetricsApp.summary("render", [[0.9, undefined]])),
     ],
   },
   {
     name: "a frequency metric",
-    views: [metricOf(frequency("status", { "200": 3 })), metricOf(frequency("route", { "/a": 1, "/b": 2 }))],
+    views: [
+      metricOf(MetricsApp.frequency("status", { "200": 3 })),
+      metricOf(MetricsApp.frequency("route", { "/a": 1, "/b": 2 })),
+    ],
   },
   { name: "no metric", views: [noMetricDetails, noMetricDetails] },
   {
@@ -549,25 +577,31 @@ const cases: ReadonlyArray<Case> = [
 ]
 
 const proseOf = (view: Details.DetailsView) =>
-  Array.flatMap(view.full, (line) =>
-    Details.DetailLine.$is("Text")(line) || Details.DetailLine.$is("Heading")(line) ? [line.text] : [],
+  Function.pipe(
+    view.full,
+    Array.filter(Predicate.or(Details.DetailLine.$is("Text"), Details.DetailLine.$is("Heading"))),
+    Array.map((line) => line.text),
   )
 
-const staticLines = ({ views: [first, second] }: Case) =>
-  Array.dedupe(Array.intersection(proseOf(first), proseOf(second)))
+const staticLines = (shown: Case) => {
+  const [first, second] = shown.views
+
+  return Function.pipe(proseOf(first), Array.intersection(proseOf(second)), Array.dedupe)
+}
 
 const allCases = [...cases, ...debugCases]
 
 describe("the static prose of the tracer, operations, heatmap, waterfall, flame, metric and debug details", () => {
   test("every case has prose that stays the same when its data changes", () => {
-    expect(Array.filter(allCases, (shown) => staticLines(shown).length === 0).map(({ name }) => name)).toEqual([])
+    expect(Array.filter(allCases, (shown) => staticLines(shown).length === 0).map((shown) => shown.name)).toEqual([])
   })
 
   test("every static line fits the narrowest details pane beside the data, so no part of it is cut", () => {
     const tooWide = Array.flatMap(allCases, (shown) =>
-      Array.map(
-        Array.filter(staticLines(shown), (line) => cellWidth(displayText(line)) > narrowestBesideColumns),
-        (line) => `${shown.name}: ${line}`,
+      Function.pipe(
+        staticLines(shown),
+        Array.filter((line) => cellWidth(displayText(line)) > narrowestBesideColumns),
+        Array.map((line) => `${shown.name}: ${line}`),
       ),
     )
 
@@ -577,19 +611,27 @@ describe("the static prose of the tracer, operations, heatmap, waterfall, flame,
   test("every debug fact label shows whole in the narrowest details pane beside the data", () => {
     const labelRoom = Details.mostFactLabelCells(narrowestBesideColumns) - 2
 
-    const cutLabels = Array.dedupe(
-      Array.flatMap(debugCases, ({ views }) =>
-        Array.flatMap(views, (view) =>
-          Array.flatMap(view.full, (line) =>
-            Details.DetailLine.$is("Fact")(line) && cellWidth(line.label) > labelRoom ? [line.label] : [],
-          ),
-        ),
-      ),
+    const cutLabels = Function.pipe(
+      debugCases,
+      Array.flatMap((shown) => shown.views),
+      Array.flatMap((view) => view.full),
+      Array.filter(Details.DetailLine.$is("Fact")),
+      Array.map((line) => line.label),
+      Array.filter((label) => cellWidth(label) > labelRoom),
+      Array.dedupe,
     )
 
     expect(cutLabels).toEqual([])
   })
 })
+
+const isSoundFact = (value: string, shown: ReturnType<typeof Details.fittedFact>, columns: number) => {
+  const kept = shown.value.replace(/ ?…$/u, "")
+  const whole = shown.value === value
+  const atBoundary = value.startsWith(kept) && (kept === "" || /^[\s·]/u.test(value.slice(kept.length)))
+
+  return cellWidth(`${shown.label}${shown.value}`) <= columns && (whole || atBoundary)
+}
 
 describe("a dynamic details fact", () => {
   const traceId = "a3ce929d0e0e47364bf92f3577b34da6"
@@ -620,16 +662,15 @@ describe("a dynamic details fact", () => {
     ] as const
 
     const broken = Array.flatMap(factPairs, ([label, value]) =>
-      Array.flatMap(Array.range(8, 80), (columns) => {
-        const shown = Details.fittedFact(label, value, Details.mostFactLabelCells(columns), columns)
-        const kept = shown.value.replace(/ ?…$/u, "")
-        const whole = shown.value === value
-        const atBoundary = value.startsWith(kept) && (kept === "" || /^[\s·]/u.test(value.slice(kept.length)))
-
-        return cellWidth(`${shown.label}${shown.value}`) <= columns && (whole || atBoundary)
-          ? []
-          : [`${label} at ${columns}: ${jsonLiteral(shown)}`]
-      }),
+      Function.pipe(
+        Array.range(8, 80),
+        Array.map((columns) => ({
+          columns,
+          shown: Details.fittedFact(label, value, Details.mostFactLabelCells(columns), columns),
+        })),
+        Array.filter((fitted) => !isSoundFact(value, fitted.shown, fitted.columns)),
+        Array.map((fitted) => `${label} at ${fitted.columns}: ${jsonLiteral(fitted.shown)}`),
+      ),
     )
 
     expect(broken).toEqual([])

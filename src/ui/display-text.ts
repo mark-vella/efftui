@@ -10,6 +10,8 @@ const maxLength = 512
 
 const unprintable = /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu
 
+export type DisplayText = typeof DisplayText.Type
+
 /**
  * Text that is safe to write to the terminal: one line, no control characters or bidirectional formatting characters,
  * at most 512 characters.
@@ -18,8 +20,6 @@ export const DisplayText = Schema.String.check(
   Schema.isMaxLength(maxLength),
   Schema.isPattern(/^[^\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]*$/u),
 ).pipe(Schema.brand("DisplayText"))
-
-export type DisplayText = typeof DisplayText.Type
 
 const printable = String.replaceAll(unprintable, " ")
 
@@ -41,18 +41,24 @@ const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" })
 
 export const cellWidth = (text: string) => Bun.stringWidth(text)
 
-const charactersOf = (text: string) => Array.map(Array.fromIterable(graphemes.segment(text)), ({ segment }) => segment)
+const charactersOf = (text: string) =>
+  Function.pipe(
+    graphemes.segment(text),
+    Array.fromIterable,
+    Array.map((grapheme) => grapheme.segment),
+  )
 
 const joined = (characters: ReadonlyArray<string>) => Array.join(characters, "")
 
-const fittingCount = (characters: ReadonlyArray<string>, cells: number) =>
-  Array.filter(
-    Array.drop(
-      Array.scan(characters, 0, (sum, character) => sum + cellWidth(character)),
-      1,
-    ),
-    (used) => used <= cells,
-  ).length
+const countWithin = (characters: ReadonlyArray<string>, limit: number, sizeOf: (character: string) => number) =>
+  Function.pipe(
+    characters,
+    Array.scan(0, (sum, character) => sum + sizeOf(character)),
+    Array.drop(1),
+    Array.countBy((used) => used <= limit),
+  )
+
+const fittingCount = (characters: ReadonlyArray<string>, cells: number) => countWithin(characters, cells, cellWidth)
 
 const fittingStart = (characters: ReadonlyArray<string>, cells: number) =>
   joined(Array.take(characters, fittingCount(characters, cells)))
@@ -67,15 +73,6 @@ export const takeCells: {
 
 const labelLength = 128
 
-const fittingLength = (characters: ReadonlyArray<string>, length: number) =>
-  Array.filter(
-    Array.drop(
-      Array.scan(characters, 0, (sum, character) => sum + character.length),
-      1,
-    ),
-    (used) => used <= length,
-  ).length
-
 /**
  * `label` as `displayText` shows it, but at most 128 characters: a longer label keeps the whole characters that fit
  * before an ellipsis.
@@ -88,8 +85,9 @@ export const labelText = (label: string): DisplayText => {
   }
 
   const characters = Array.dropRight(charactersOf(shown), 1)
+  const kept = countWithin(characters, labelLength - 1, String.length)
 
-  return DisplayText.make(`${joined(Array.take(characters, fittingLength(characters, labelLength - 1)))}${ellipsis}`)
+  return DisplayText.make(`${joined(Array.take(characters, kept))}${ellipsis}`)
 }
 
 const cut = (text: string, cells: number, kept: (characters: ReadonlyArray<string>, room: number) => string) => {
@@ -131,7 +129,7 @@ const dots = /^·+$/u
 
 const fits = (text: string, cells: number) => text.length <= maxLength && cellWidth(text) <= cells
 
-const segmentFollows = (text: string) => String.startsWith("·")(String.trimStart(text))
+const segmentFollows = (text: string) => Function.pipe(text, String.trimStart, String.startsWith("·"))
 
 type Cut = { readonly kept: string; readonly beforeSegment: boolean }
 
@@ -159,7 +157,7 @@ const cutsOf = (text: string): ReadonlyArray<Cut> => {
     1,
   )
 
-  const segmentBeyond = segmentFollows(String.slice(joined(characters).length)(text))
+  const segmentBeyond = Function.pipe(text, String.slice(joined(characters).length), segmentFollows)
 
   return Array.filterMap(Array.zip(runs, prefixes), ([run, kept], index) =>
     blank.test(run) || dots.test(run) || index + 1 >= runs.length
@@ -175,7 +173,7 @@ const cutsOf = (text: string): ReadonlyArray<Cut> => {
 }
 
 const longestFitting = (cuts: ReadonlyArray<Cut>, cells: number) =>
-  Array.findLast(cuts, ({ kept }) => fits(`${kept} ${ellipsis}`, cells))
+  Array.findLast(cuts, (candidate) => fits(`${candidate.kept} ${ellipsis}`, cells))
 
 export const tokenEllipsis: {
   (cells: number): (text: string) => DisplayText
@@ -193,15 +191,10 @@ export const tokenEllipsis: {
 
   const cuts = cutsOf(shown)
 
-  const kept = Option.orElse(
-    longestFitting(
-      Array.filter(cuts, ({ beforeSegment }) => beforeSegment),
-      cells,
-    ),
-    () => longestFitting(cuts, cells),
-  )
+  const cutsBeforeSegment = Array.filter(cuts, (candidate) => candidate.beforeSegment)
 
-  return kept.pipe(
+  return longestFitting(cutsBeforeSegment, cells).pipe(
+    Option.orElse(() => longestFitting(cuts, cells)),
     Option.match({ onNone: () => ellipsis, onSome: (fitted) => `${fitted.kept} ${ellipsis}` }),
     displayText,
   )
@@ -242,8 +235,10 @@ const packed = (pieces: ReadonlyArray<string>, cells: number, joiner: string): R
 type Row = { readonly characters: ReadonlyArray<string>; readonly cells: number }
 
 const cellRows = (line: string, cells: number): ReadonlyArray<string> =>
-  Array.map(
-    Array.reduce(charactersOf(printable(line)), Array.of<Row>({ characters: [], cells: 0 }), (rows, character) => {
+  Function.pipe(
+    printable(line),
+    charactersOf,
+    Array.reduce(Array.of<Row>({ characters: [], cells: 0 }), (rows, character) => {
       const last = Array.lastNonEmpty(rows)
       const width = cellWidth(character)
 
@@ -254,16 +249,18 @@ const cellRows = (line: string, cells: number): ReadonlyArray<string> =>
           })
         : Array.append(rows, { characters: [character], cells: width })
     }),
-    (row) => joined(row.characters),
+    Array.map((row) => joined(row.characters)),
   )
 
 export const wrapCells: {
   (cells: number): (text: string) => ReadonlyArray<DisplayText>
   (text: string, cells: number): ReadonlyArray<DisplayText>
 } = Function.dual(2, (text: string, cells: number): ReadonlyArray<DisplayText> =>
-  Array.map(
-    Array.flatMap(text.split(lineBreak), (line) => cellRows(line, Number.max(cells, 1))),
-    displayText,
+  Function.pipe(
+    text,
+    String.split(lineBreak),
+    Array.flatMap((line) => cellRows(line, Number.max(cells, 1))),
+    Array.map(displayText),
   ),
 )
 

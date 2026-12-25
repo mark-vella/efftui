@@ -29,6 +29,6 @@ export const withLogLines = Effect.fnUntraced(
 export const renderedError = (error: Error) =>
   Effect.logError("failed", Cause.fail(error)).pipe(
     withLogLines,
-    Effect.map(({ lines }) => lines.join("\n")),
+    Effect.map((logged) => logged.lines.join("\n")),
     Effect.runPromise,
   )

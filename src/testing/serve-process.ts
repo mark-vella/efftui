@@ -56,6 +56,7 @@ const collected = (output: Stream.Stream<Uint8Array, unknown>) =>
   output.pipe(
     Stream.decodeText(),
     Stream.mkString,
+    Effect.tapCause((cause) => Effect.logDebug("Could not read the output of the process", cause)),
     Effect.orElseSucceed(() => ""),
     Effect.forkScoped,
   )
@@ -107,8 +108,8 @@ export const awaitRecord = Effect.fnUntraced(function* (home: string, port: numb
 export const clientOf = (record: SessionRecord) =>
   HttpApiClient.make(Api, { baseUrl: record.apiUrl }).pipe(
     Effect.provide([
-      HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
-        next(HttpClientRequest.basicAuth(request, Username, Redacted.value(record.password))),
+      HttpApiMiddleware.layerClient(Authorization, (options) =>
+        options.next(HttpClientRequest.basicAuth(options.request, Username, Redacted.value(record.password))),
       ),
       FetchHttpClient.layer,
     ]),
@@ -157,7 +158,7 @@ const lsofNames = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
     ChildProcess.make("lsof", ["-nP", ...args, "-Fn"], { forceKillAfter: "5 seconds" }),
   )
 
-  return lines.filter((line) => line.startsWith("n")).map((line) => line.slice(1))
+  return Function.pipe(lines, Array.filter(String.startsWith("n")), Array.map(String.slice(1)))
 })
 
 const portOf = (address: string) => Number(String.split(address, ":").at(-1))
@@ -166,9 +167,12 @@ const ssListening = Effect.fnUntraced(function* (pid: number) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const table = yield* spawner.string(ChildProcess.make("ss", ["-Hltnp"], { forceKillAfter: "5 seconds" }))
 
-  const owned = String.split(table, "\n").filter((line) => line.includes(`pid=${pid},`))
-
-  return owned.map((line) => portOf(String.split(line.trim(), /\s+/)[3] ?? ""))
+  return Function.pipe(
+    table,
+    String.split("\n"),
+    Array.filter(String.includes(`pid=${pid},`)),
+    Array.map((line) => portOf(String.split(line.trim(), /\s+/)[3] ?? "")),
+  )
 })
 
 const procFiles = Effect.fnUntraced(function* (pid: number) {
@@ -190,7 +194,7 @@ export const listeningPorts = (pid: number) =>
   Match.value(process.platform).pipe(
     Match.when("linux", () => ssListening(pid)),
     Match.when("darwin", () =>
-      lsofNames(["-a", "-p", `${pid}`, "-iTCP", "-sTCP:LISTEN"]).pipe(Effect.map((names) => names.map(portOf))),
+      lsofNames(["-a", "-p", `${pid}`, "-iTCP", "-sTCP:LISTEN"]).pipe(Effect.map(Array.map(portOf))),
     ),
     Match.orElse(unsupported("listeningPorts")),
     Effect.map((ports) => Array.sort(ports, Order.Number)),
@@ -216,5 +220,5 @@ export const filesIn = Effect.fnUntraced(function* (directory: string) {
     .readDirectory(directory)
     .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])))
 
-  return names.map((name) => path.join(directory, name)).toSorted()
+  return Array.map(names, (name) => path.join(directory, name)).toSorted()
 })

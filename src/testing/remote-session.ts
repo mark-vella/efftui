@@ -18,14 +18,14 @@ import { DebugAuthority, debugAuthorityLayer } from "@efftui/debugger/DebugAutho
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import type { Telemetry } from "@efftui/devtools/domain.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
-import { RemoteConnection, RemoteSession, RemoteTimings } from "@efftui/remote/RemoteSession.ts"
+import * as RemoteSession from "@efftui/remote/RemoteSession.ts"
 import { remoteServices } from "@efftui/remote/layer.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import { EventSubscriberCapacity, HeartbeatInterval } from "@efftui/server/events.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { SpanStore, spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 
-import { appConfigTestLayer, appLayerOn, remoteAppLayerWith } from "./app-layer.ts"
+import * as AppLayers from "./app-layer.ts"
 import { sessionApi } from "./session-api.ts"
 
 /** The services of the session a remote layer reads, as they are inside the session process. */
@@ -43,11 +43,11 @@ export class InSession extends Context.Service<
 
 type Tuning = {
   /** How far an event reader may fall behind in the session; its default when absent. */
-  readonly capacity?: number
+  readonly capacity?: number | undefined
   /** The session's heartbeat interval; its default when absent. */
-  readonly heartbeat?: Duration.Duration
+  readonly heartbeat?: Duration.Duration | undefined
   /** The remote layer's timings; the defaults when absent. */
-  readonly timings?: RemoteTimings
+  readonly timings?: RemoteSession.RemoteTimings | undefined
 }
 
 /**
@@ -89,7 +89,7 @@ export const remoteOverSession = (
 
       return remoteServices({ apiUrl: endpoint.apiUrl, password: endpoint.password }).pipe(
         Layer.provideMerge(Layer.succeed(InSession, session)),
-        Layer.provide(timings === undefined ? Layer.empty : Layer.succeed(RemoteTimings, timings)),
+        Layer.provide(timings === undefined ? Layer.empty : Layer.succeed(RemoteSession.RemoteTimings, timings)),
         Layer.provide(FetchHttpClient.layer),
       )
     }),
@@ -117,7 +117,12 @@ export const replaceableSession = Effect.fnUntraced(function* (authority: Layer.
 
   const remote = yield* Layer.build(
     remoteServices(endpoint, Ref.get(located).pipe(Effect.asSome)).pipe(
-      Layer.provide(Layer.succeed(RemoteTimings, { ...RemoteTimings.defaultValue(), reconnect: Duration.millis(50) })),
+      Layer.provide(
+        Layer.succeed(RemoteSession.RemoteTimings, {
+          ...RemoteSession.RemoteTimings.defaultValue(),
+          reconnect: Duration.millis(50),
+        }),
+      ),
       Layer.provide(FetchHttpClient.layer),
     ),
   )
@@ -131,9 +136,10 @@ export const replaceableSession = Effect.fnUntraced(function* (authority: Layer.
 
     yield* Ref.set(located, { apiUrl: moved.apiUrl, password: moved.password })
     yield* Scope.close(firstScope, Exit.void)
-    yield* SubscriptionRef.changes(Context.get(remote, RemoteSession).connection).pipe(
+    yield* SubscriptionRef.changes(Context.get(remote, RemoteSession.RemoteSession).connection).pipe(
       Stream.filter(
-        (connection) => RemoteConnection.$is("Connected")(connection) && connection.instanceId === moved.id,
+        (connection) =>
+          RemoteSession.RemoteConnection.$is("Connected")(connection) && connection.instanceId === moved.id,
       ),
       Stream.runHead,
       Effect.timeout("5 seconds"),
@@ -172,7 +178,7 @@ export const remoteSpanStore = Layer.mergeAll(
     Effect.gen(function* () {
       const remote = yield* SpanStore
       const session = yield* InSession
-      const { syncSpans } = yield* RemoteSession
+      const { syncSpans } = yield* RemoteSession.RemoteSession
 
       return SpanStore.of({
         ...remote,
@@ -186,7 +192,7 @@ export const remoteSpanStore = Layer.mergeAll(
     SpanFeed,
     Effect.gen(function* () {
       const session = yield* InSession
-      const { syncSpans } = yield* RemoteSession
+      const { syncSpans } = yield* RemoteSession.RemoteSession
 
       return SpanFeed.of({
         ingestAll: Effect.fn("SpanFeed.ingestAll")((telemetry) =>
@@ -207,10 +213,13 @@ export const spanStores = [
 
 /** `appLayerOn(port)`, with its collection services read from a session through HTTP in the same test process on `port`. */
 export const remoteAppLayerOn = (port: number) =>
-  remoteAppLayerWith(remoteOverSession({ server: { port } }), appConfigTestLayer({ server: { port } }))
+  AppLayers.remoteAppLayerWith(
+    remoteOverSession({ server: { port } }),
+    AppLayers.appConfigTestLayer({ server: { port } }),
+  )
 
 export const appLayers = [
-  { where: "in-process", layer: appLayerOn(0) },
+  { where: "in-process", layer: AppLayers.appLayerOn(0) },
   { where: "remote", layer: remoteAppLayerOn(0) },
 ] as const
 
@@ -219,6 +228,6 @@ export const appLayers = [
  * one collecting, so its logs and the listener's own error text are the test's to read.
  */
 export const appLayersOn = [
-  { where: "in-process", on: appLayerOn, collectsHere: true },
+  { where: "in-process", on: AppLayers.appLayerOn, collectsHere: true },
   { where: "remote", on: remoteAppLayerOn, collectsHere: false },
 ] as const

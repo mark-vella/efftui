@@ -1,13 +1,13 @@
-import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import { expect, setDefaultTimeout, test } from "bun:test"
 import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
+import * as Function from "effect/Function"
 
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import type { ViewId } from "@efftui/app/views.ts"
 import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
-import { frameShowing, pressEach, startSession } from "@efftui/testing/app-session.ts"
-import type { Key } from "@efftui/testing/app-session.ts"
-import { attachToPausedSession, populatedApp, showFocused } from "@efftui/testing/populated-app.ts"
+import * as AppSession from "@efftui/testing/app-session.ts"
+import * as PopulatedApp from "@efftui/testing/populated-app.ts"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
 Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
@@ -19,15 +19,18 @@ const shown = "evil ]52;c;aGk=     name"
 const unprintable = /[\p{Cc}\p{Zl}\p{Zp}]/u
 
 const unprintableIn = (setup: TestRendererSetup) =>
-  Array.flatMap(setup.captureCharFrame().split("\n"), (row, index) =>
-    unprintable.test(row) ? [`row ${index}: ${jsonLiteral(row)}`] : [],
+  Function.pipe(
+    setup.captureCharFrame().split("\n"),
+    Array.map((text, index) => ({ text, index })),
+    Array.filter((row) => unprintable.test(row.text)),
+    Array.map((row) => `row ${row.index}: ${jsonLiteral(row.text)}`),
   )
 
 type PaneCase = {
   readonly surface: SurfaceId
   readonly view: ViewId
   readonly debug: boolean
-  readonly keys: ReadonlyArray<Key>
+  readonly keys: ReadonlyArray<AppSession.Key>
   readonly row: string
 }
 
@@ -46,33 +49,34 @@ const panes: ReadonlyArray<PaneCase> = [
   { surface: "tracer", view: "flame", debug: false, keys: ["v", "v", "v", "v", "j"], row: shown },
 ]
 
-describe("text from apps and debuggees reaches the terminal only as printable text", () => {
-  test.each([...panes])(
-    "the $surface pane's $view view shows control characters and line separators as spaces",
-    async (pane) => {
-      const setup = await startSession(populatedApp(hostile), { width: 160, height: 30 })
+test.each([...panes])(
+  "the $surface pane's $view view shows control characters and line separators as spaces",
+  async (pane) => {
+    const setup = await AppSession.startSession(PopulatedApp.populatedApp(hostile), { width: 160, height: 30 })
 
-      if (pane.debug) {
-        await attachToPausedSession(setup)
-      }
+    if (pane.debug) {
+      await PopulatedApp.attachToPausedSession(setup)
+    }
 
-      await showFocused(setup, pane.surface)
+    await PopulatedApp.showFocused(setup, pane.surface)
 
-      await pressEach(setup, pane.keys)
+    await AppSession.pressEach(setup, pane.keys)
 
-      await frameShowing(setup, pane.row)
-
-      expect(unprintableIn(setup)).toEqual([])
-    },
-  )
-
-  test("a debug pane shows the reason the debuggee paused for as printable text", async () => {
-    const setup = await startSession(populatedApp(hostile, { defect: false }), { width: 160, height: 30 })
-
-    await attachToPausedSession(setup)
-    await showFocused(setup, "context")
-    await frameShowing(setup, `Paused (${shown}).`)
+    await AppSession.frameShowing(setup, pane.row)
 
     expect(unprintableIn(setup)).toEqual([])
+  },
+)
+
+test("a debug pane shows the reason the debuggee paused for as printable text", async () => {
+  const setup = await AppSession.startSession(PopulatedApp.populatedApp(hostile, { defect: false }), {
+    width: 160,
+    height: 30,
   })
+
+  await PopulatedApp.attachToPausedSession(setup)
+  await PopulatedApp.showFocused(setup, "context")
+  await AppSession.frameShowing(setup, `Paused (${shown}).`)
+
+  expect(unprintableIn(setup)).toEqual([])
 })

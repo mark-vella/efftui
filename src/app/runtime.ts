@@ -6,8 +6,7 @@ import * as Atom from "effect/reactivity/Atom"
 import { BunCrypto, BunFileSystem, BunPath } from "@effect/platform-bun"
 import type { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
-import type { AppConfig } from "@efftui/config/AppConfig.ts"
-import { sessionConfigFromAppConfigLayer, appConfigLayer } from "@efftui/config/AppConfig.ts"
+import * as AppConfig from "@efftui/config/AppConfig.ts"
 import type { SessionConfig } from "@efftui/config/SessionConfig.ts"
 import type { DebugControl } from "@efftui/debug/control.ts"
 import { debugControlLayer } from "@efftui/debug/control.ts"
@@ -18,7 +17,7 @@ import { watchedBySelf } from "@efftui/devtools/self-watch.ts"
 import type { Editor } from "@efftui/editor/Editor.ts"
 import { editorLayer } from "@efftui/editor/Editor.ts"
 import type { MetricsPoller } from "@efftui/metrics/poller.ts"
-import type { RemoteAccess, Relocate, RemoteEndpoint, RemoteSessionUnavailable } from "@efftui/remote/RemoteSession.ts"
+import type * as RemoteSession from "@efftui/remote/RemoteSession.ts"
 import type { RemoteSessionIncompatible } from "@efftui/remote/errors.ts"
 import { remoteServices } from "@efftui/remote/layer.ts"
 import { configuredReferences, sessionServices } from "@efftui/serve/session.ts"
@@ -35,7 +34,7 @@ import type { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { tuiLogFile, withStateFileLogs } from "./logger.ts"
 
 export type AppServices =
-  | AppConfig
+  | AppConfig.AppConfig
   | SessionConfig
   | DevToolsClients
   | SpanStore
@@ -73,13 +72,13 @@ const withSessionApi = (services: typeof appServices) =>
 
 export const servicesConfiguredBy = <A, E>(options: {
   readonly services: Layer.Layer<A, E, Layer.Services<typeof appServices> | SessionConfig>
-  readonly config: Layer.Layer<AppConfig>
+  readonly config: Layer.Layer<AppConfig.AppConfig>
   readonly terminal: Layer.Layer<Terminal>
 }) =>
   options.services.pipe(
     Layer.provideMerge(options.terminal),
     Layer.provideMerge(configuredReferences),
-    Layer.provideMerge(sessionConfigFromAppConfigLayer),
+    Layer.provideMerge(AppConfig.sessionConfigFromAppConfigLayer),
     Layer.provideMerge(options.config),
   )
 
@@ -89,7 +88,7 @@ export const servicesConfiguredBy = <A, E>(options: {
  * why.
  */
 export const appLayer = (terminal: Layer.Layer<Terminal>): Layer.Layer<AppServices> =>
-  servicesConfiguredBy({ services: withSessionApi(appServices), config: appConfigLayer, terminal }).pipe(
+  servicesConfiguredBy({ services: withSessionApi(appServices), config: AppConfig.appConfigLayer, terminal }).pipe(
     withStateFileLogs,
   )
 
@@ -98,9 +97,11 @@ export const appLayer = (terminal: Layer.Layer<Terminal>): Layer.Layer<AppServic
  * started at launch.
  */
 export const selfWatchedAppLayer = (terminal: Layer.Layer<Terminal>): Layer.Layer<AppServices> =>
-  servicesConfiguredBy({ services: withSessionApi(selfWatchedServices), config: appConfigLayer, terminal }).pipe(
-    withStateFileLogs,
-  )
+  servicesConfiguredBy({
+    services: withSessionApi(selfWatchedServices),
+    config: AppConfig.appConfigLayer,
+    terminal,
+  }).pipe(withStateFileLogs)
 
 export type RemoteServices = Layer.Success<ReturnType<typeof remoteServices>>
 
@@ -113,17 +114,19 @@ export const remoteAppServices = <A extends RemoteServices, E>(remote: Layer.Lay
  * after a lost connection. Fails with `RemoteSessionUnavailable` when the session sends no snapshot in time.
  */
 export const remoteAppLayer = (options: {
-  readonly endpoint: RemoteEndpoint
-  readonly relocate: Relocate
-  readonly access: RemoteAccess
+  readonly endpoint: RemoteSession.RemoteEndpoint
+  readonly relocate: RemoteSession.Relocate
+  readonly access: RemoteSession.RemoteAccess
   readonly terminal: Layer.Layer<Terminal>
-}): Layer.Layer<AppServices, RemoteSessionUnavailable | RemoteSessionIncompatible> => {
+}): Layer.Layer<AppServices, RemoteSession.RemoteSessionUnavailable | RemoteSessionIncompatible> => {
   const services = remoteServices(options.endpoint, options.relocate, options.access).pipe(
     Layer.provide(FetchHttpClient.layer),
     remoteAppServices,
   )
 
-  return servicesConfiguredBy({ services, config: appConfigLayer, terminal: options.terminal }).pipe(withStateFileLogs)
+  return servicesConfiguredBy({ services, config: AppConfig.appConfigLayer, terminal: options.terminal }).pipe(
+    withStateFileLogs,
+  )
 }
 
 const unsetAppLayer: AppLayer = Layer.effectContext<AppServices, never, never>(

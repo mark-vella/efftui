@@ -22,8 +22,7 @@ import * as TestConsole from "effect/testing/TestConsole"
 import { tuiLogFile } from "@efftui/app/logger.ts"
 import { SessionConfig, SessionSettings } from "@efftui/config/SessionConfig.ts"
 import { DebugAuthority, debugAuthorityLayer } from "@efftui/debugger/DebugAuthority.ts"
-import type { DevToolsClients } from "@efftui/devtools/clients.ts"
-import { ServerPort, devToolsClientsLayer } from "@efftui/devtools/clients.ts"
+import * as DevToolsClients from "@efftui/devtools/clients.ts"
 import type { MetricsPoller } from "@efftui/metrics/poller.ts"
 import { metricsPollerLayer } from "@efftui/metrics/poller.ts"
 import { Api, Authorization } from "@efftui/server/Api.ts"
@@ -35,20 +34,26 @@ import { sessionWritesLayer } from "@efftui/session/SessionWrites.ts"
 import type { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 
-const collection = Layer.mergeAll(spanStoreLayer, metricsPollerLayer).pipe(Layer.provideMerge(devToolsClientsLayer))
+const collection = Layer.mergeAll(spanStoreLayer, metricsPollerLayer).pipe(
+  Layer.provideMerge(DevToolsClients.devToolsClientsLayer),
+)
 
-type Collection = Layer.Layer<DevToolsClients | SpanStore | MetricsPoller>
+type Collection = Layer.Layer<DevToolsClients.DevToolsClients | SpanStore | MetricsPoller>
 
 const writesOver = (services: Collection) =>
   sessionWritesLayer.pipe(
     Layer.provideMerge(sessionExportLayer),
     Layer.provideMerge(services),
     Layer.provideMerge(
-      Layer.effectContext(SessionConfig.useSync(({ settings }) => Context.make(ServerPort, settings.server.port))),
+      Layer.effectContext(
+        SessionConfig.useSync((config) => Context.make(DevToolsClients.ServerPort, config.settings.server.port)),
+      ),
     ),
   )
 
 type Settings = typeof SessionSettings.Encoded
+
+const decodeSettings = Schema.decodeEffect(SessionSettings)
 
 const servedSession = (
   settings: Settings,
@@ -61,7 +66,7 @@ const servedSession = (
     Layer.provideMerge(
       Layer.effect(
         SessionConfig,
-        Schema.decodeEffect(SessionSettings)(settings).pipe(
+        decodeSettings(settings).pipe(
           Effect.map((decoded) => SessionConfig.of({ settings: decoded, problem: Option.none() })),
           Effect.orDie,
         ),
@@ -92,10 +97,10 @@ export const sessionApi: {
 } = Function.dual((args) => Predicate.isNotUndefined(args[1]) && !Layer.isLayer(args[1]), servedSession)
 
 type Session = {
-  readonly settings?: Settings
-  readonly environment?: Record<string, string>
-  readonly services?: Collection
-  readonly authority?: Layer.Layer<DebugAuthority>
+  readonly settings?: Settings | undefined
+  readonly environment?: Record<string, string> | undefined
+  readonly services?: Collection | undefined
+  readonly authority?: Layer.Layer<DebugAuthority> | undefined
 }
 
 const runInSession = <A, E, R>(body: Effect.Effect<A, E, R>, session: Session = {}) =>
@@ -127,22 +132,22 @@ export const apiClientWith = Effect.fnUntraced(function* (password: string) {
 
   return yield* HttpApiClient.make(Api, { baseUrl: session.apiUrl }).pipe(
     Effect.provide(
-      HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
-        next(HttpClientRequest.basicAuth(request, Username, password)),
+      HttpApiMiddleware.layerClient(Authorization, (options) =>
+        options.next(HttpClientRequest.basicAuth(options.request, Username, password)),
       ),
     ),
   )
 }, Effect.provide(FetchHttpClient.layer))
 
-export const apiClient = SessionEndpoint.use(({ password }) => password.pipe(Redacted.value, apiClientWith))
+export const apiClient = SessionEndpoint.use((endpoint) => endpoint.password.pipe(Redacted.value, apiClientWith))
 
 export const basic: {
   (password: string): (username: string) => string
   (username: string, password: string): string
 } = Function.dual(2, (username: string, password: string) => `Basic ${btoa(`${username}:${password}`)}`)
 
-export const sessionCredentials = SessionEndpoint.useSync(({ password }) => ({
-  authorization: basic(Username, Redacted.value(password)),
+export const sessionCredentials = SessionEndpoint.useSync((endpoint) => ({
+  authorization: basic(Username, Redacted.value(endpoint.password)),
 }))
 
 /** Sends `json`, when given, as the raw JSON body. */
@@ -186,7 +191,7 @@ export const lastSeenSettles = (millis: number) =>
   Effect.yieldNow.pipe(
     Effect.andThen(DebugAuthority.use((authority) => authority.status)),
     Effect.repeat({
-      until: ({ controller }) => Option.exists(controller, ({ lastSeen }) => lastSeen.epochMilliseconds === millis),
+      until: (status) => Option.exists(status.controller, (lease) => lease.lastSeen.epochMilliseconds === millis),
     }),
   )
 
@@ -198,5 +203,5 @@ const claimWarningIn = (line: string) =>
   Option.fromNullOr(claimWarning.exec(line)).pipe(Option.map(([matched]) => matched.replace(/fiber=#\d+ /, "")))
 
 export const claimWarnings = TestConsole.logLines.pipe(
-  Effect.map((lines) => Array.getSomes(Array.map(Array.filter(lines, Predicate.isString), claimWarningIn))),
+  Effect.map(Function.flow(Array.filter(Predicate.isString), Array.map(claimWarningIn), Array.getSomes)),
 )
