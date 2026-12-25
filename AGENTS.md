@@ -526,6 +526,8 @@ parts of `release.yml` that gate publishing, so any change to them fails the tes
 - `check`, `smoke` and `verify-publish` each have exactly one step whose `run` mentions `release check`,
   `release smoke` or `release publish`. That step is exactly `run: <the command in release.yml>`, with no other key.
 - No step of any job sets `continue-on-error`, to any value.
+- `verify-publish` and `publish-npm` set up the Node that `package.json` names. npm refuses to publish from a checkout
+  whose `devEngines` names another one.
 
 The test reads only those fields. A deliberately evasive edit elsewhere passes it, such as a setup step that rewrites
 the `package.json` scripts a gate runs, a job or workflow `env` that changes what a gate command does, a different
