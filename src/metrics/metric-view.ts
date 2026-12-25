@@ -172,7 +172,12 @@ const formatCompactMean: Format = (value) => {
 
 /** A format for every one of `values` in the one notation `formatCompactNumber` gives the largest in magnitude. */
 export const compactFormatFor = (values: ReadonlyArray<number>): ((value: number) => string) =>
-  zeroOr(notationOf(Array.reduce(values, 0, (largest, value) => Number.max(largest, Math.abs(value)))))
+  Function.pipe(
+    values,
+    Array.reduce(0, (largest, value) => Number.max(largest, Math.abs(value))),
+    notationOf,
+    zeroOr,
+  )
 
 const withUnit = (maybeUnit: Unit, text: string) =>
   Option.match(maybeUnit, { onNone: () => text, onSome: (suffix) => `${text} ${suffix}` })
@@ -243,10 +248,7 @@ const isShownExactly = (bound: number, notation: Notation) =>
 
 const boundsRounded = (buckets: ReadonlyArray<Bucket>, notation: Notation) =>
   Array.some(buckets, (bucket) =>
-    Array.some(
-      [...Option.toArray(bucket.lower), ...Option.toArray(bucket.upper)],
-      (bound) => !isShownExactly(bound, notation),
-    ),
+    Array.some(Array.getSomes([bucket.lower, bucket.upper]), (bound) => !isShownExactly(bound, notation)),
   )
 
 export const roundedBoundsNote: {
@@ -360,10 +362,11 @@ const detailsOf = (maybeUnit: Unit, metric: DevToolsSchema.Metric) =>
     Match.discriminatorsExhaustive("type")({
       Counter: () => [],
       Gauge: () => [],
-      Frequency: (frequency) =>
-        Array.map(Array.sort(Array.fromIterable(frequency.state.occurrences), byLabel), ([label, count]) =>
-          valueRow(label, maybeUnit, count),
-        ),
+      Frequency: (frequency) => {
+        const inLabelOrder = Array.sort(Array.fromIterable(frequency.state.occurrences), byLabel)
+
+        return Array.map(inLabelOrder, ([label, count]) => valueRow(label, maybeUnit, count))
+      },
       Histogram: (histogram) => [
         ...observationRows(maybeUnit, histogram.state),
         ...bucketRows(maybeUnit, histogram.state),
@@ -434,7 +437,8 @@ const toMetricView = (metric: DevToolsSchema.Metric): MetricView => {
     description: Option.fromNullishOr(metric.description),
     unit: maybeUnit,
     tags: Function.pipe(
-      Record.toEntries(attributes),
+      attributes,
+      Record.toEntries,
       Array.filter(([name]) => !Array.contains(UnitAttributes, name)),
       Array.map(([name, value]) => row(name, value)),
     ),
@@ -457,7 +461,8 @@ const byIdThenKey = Order.combine(
  */
 export const toMetricViews = (snapshot: DevToolsSchema.MetricsSnapshot): ReadonlyArray<MetricView> =>
   Function.pipe(
-    Array.map(snapshot.metrics, toMetricView),
+    snapshot.metrics,
+    Array.map(toMetricView),
     (views) => Array.sort(views, byIdThenKey),
     Array.dedupeWith((self, that) => self.key === that.key),
   )
@@ -475,7 +480,12 @@ export const rankBucket: {
   (quantile: number): (buckets: ReadonlyArray<Bucket>) => RankBucket
   (buckets: ReadonlyArray<Bucket>, quantile: number): RankBucket
 } = Function.dual(2, (buckets: ReadonlyArray<Bucket>, quantile: number): RankBucket => {
-  const observations = Number.sumAll(Array.map(buckets, (bucket) => bucket.count))
+  const observations = Function.pipe(
+    buckets,
+    Array.map((bucket) => bucket.count),
+    Number.sumAll,
+  )
+
   const rank = Math.max(Math.ceil(quantile * observations), 1)
 
   const runningTotals = Array.scan(buckets, 0, (below, bucket) => below + bucket.count)

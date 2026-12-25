@@ -6,7 +6,7 @@ import * as Option from "effect/Option"
 import { run } from "@efftui/metrics/Run.ts"
 import type { Row } from "@efftui/metrics/Run.ts"
 import { typeGlyphs } from "@efftui/metrics/metric-view.ts"
-import type { MetricView } from "@efftui/metrics/metric-view.ts"
+import type { MetricRow, MetricView } from "@efftui/metrics/metric-view.ts"
 import { tagText } from "@efftui/metrics/text.ts"
 import { padEndToCells, padStartToCells } from "@efftui/ui/display-text.ts"
 
@@ -35,12 +35,10 @@ export const listLayout = (columns: number): ListLayout => {
   }
 }
 
-const tagsText = (view: MetricView) =>
-  Function.pipe(
-    view.tags,
-    Array.map((tag) => ` ${tagText(tag)}`),
-    Array.join(""),
-  )
+const tagsText = Function.flow(
+  Array.map((tag: MetricRow) => ` ${tagText(tag)}`),
+  Array.join(""),
+)
 
 export const listRow: {
   (drawn: {
@@ -60,15 +58,18 @@ export const listRow: {
   ): Row => [
     run(`${typeGlyphs[view.type]} `, "kind"),
     run(
-      padEndToCells(
-        Option.getOrElse(drawn.name, () => fitted(`${view.id}${tagsText(view)}`, drawn.layout.nameWidth)),
-        drawn.layout.nameWidth,
+      drawn.name.pipe(
+        Option.getOrElse(() => fitted(`${view.id}${tagsText(view.tags)}`, drawn.layout.nameWidth)),
+        padEndToCells(drawn.layout.nameWidth),
       ),
       "text",
     ),
     run(gap, "muted"),
     run(sparkline(drawn.trend, drawn.layout.sparklineWidth), "line"),
     run(gap, "muted"),
-    run(padStartToCells(fitted(view.compactHeadline, drawn.layout.valueWidth), drawn.layout.valueWidth), "text"),
+    run(
+      Function.pipe(view.compactHeadline, fitted(drawn.layout.valueWidth), padStartToCells(drawn.layout.valueWidth)),
+      "text",
+    ),
   ],
 )

@@ -88,7 +88,7 @@ const paneRow = (row: TimelineLayout.TimelineRow, chart: Bars.Cells, now: bigint
   outcome: SpanText.outcomeOf(row.status),
   tone: row.tone,
   runs: Option.match(row.bar, {
-    onNone: (): ReadonlyArray<Bars.BarRun> => [{ text: " ".repeat(chart), fg: "row", bg: "row" }],
+    onNone: () => [{ text: " ".repeat(chart), fg: "row", bg: "row" }],
     onSome: (bar) => Bars.paint(bar, chart),
   }),
   isSelected: row.isSelected,
@@ -217,7 +217,7 @@ export const timelinePane = (state: State.TimelineState): TimelinePane => {
   const rows = Option.match(state.framing, {
     onNone: () => [],
     onSome: (framing) =>
-      Array.map(
+      Function.pipe(
         TimelineLayout.rows(
           {
             tree: state.tree,
@@ -231,7 +231,7 @@ export const timelinePane = (state: State.TimelineState): TimelinePane => {
           },
           { start: state.scrollTop, count: LayoutBudget.tableRows(layout) },
         ),
-        (row) => paneRow(row, columns.chart, state.now),
+        Array.map((row) => paneRow(row, columns.chart, state.now)),
       ),
   })
 

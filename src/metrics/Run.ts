@@ -15,27 +15,16 @@ export const run: {
   (text: string, ink: Ink): Run
 } = Function.dual(2, (text: string, ink: Ink): Run => ({ text, ink }))
 
+export const rowText: (row: Row) => string = Function.flow(
+  Array.map((cell) => cell.text),
+  Array.join(""),
+)
+
 export const runsOf = (cells: ReadonlyArray<Run>): Row =>
   Array.isReadonlyArrayNonEmpty(cells)
     ? Function.pipe(
         cells,
         Array.groupWith((self, that) => self.ink === that.ink),
-        Array.map((group) =>
-          run(
-            Function.pipe(
-              group,
-              Array.map((cell) => cell.text),
-              Array.join(""),
-            ),
-            Array.headNonEmpty(group).ink,
-          ),
-        ),
+        Array.map((group) => run(rowText(group), Array.headNonEmpty(group).ink)),
       )
     : []
-
-export const rowText = (row: Row) =>
-  Function.pipe(
-    row,
-    Array.map((cell) => cell.text),
-    Array.join(""),
-  )

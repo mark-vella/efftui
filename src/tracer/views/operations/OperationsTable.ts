@@ -94,7 +94,7 @@ export const longestName = (operations: ReadonlyArray<OperationStats.Operation>)
 
 export const tableLayout = (room: { readonly width: number; readonly widestName: number }): TableLayout => {
   const slots = fittingSlots(room.width - fewestNameCells)
-  const fixedCells = Number.sumAll(Array.map(slots, slotWidth))
+  const fixedCells = Function.pipe(slots, Array.map(slotWidth), Number.sumAll)
   const fittedName = Number.clamp(room.widestName + 1, { minimum: fewestNameCells, maximum: mostNameCells })
   const nameWidth = Number.min(fittedName, Number.max(room.width - fixedCells, 0))
 
@@ -137,20 +137,19 @@ const estimateTerm = DurationBuckets.QuantileEstimate.$match({
   Longest: () => exactTerm,
 })
 
+const errorsNote = "err% of ended"
+
 export const columnNotes = (operations: ReadonlyArray<OperationStats.Operation>) => {
-  const shown = Array.flatMap(operations, (operation) =>
-    Option.match(operation.latency, {
-      onNone: () => [],
-      onSome: (latency) => [estimateTerm(latency.p50), estimateTerm(latency.p95)],
-    }),
+  const shown = Function.pipe(
+    operations,
+    Array.map((operation) => operation.latency),
+    Array.getSomes,
+    Array.flatMap((latency) => [estimateTerm(latency.p50), estimateTerm(latency.p95)]),
   )
 
   const terms = Array.filter([boundedTerm, openTerm, exactTerm], (term) => Array.contains(shown, term))
 
-  return Array.join(
-    [...(Array.isReadonlyArrayNonEmpty(terms) ? [`p50/p95 ${Array.join(terms, ", ")}`] : []), "err% of ended"],
-    ", ",
-  )
+  return Array.isReadonlyArrayNonEmpty(terms) ? `p50/p95 ${Array.join(terms, ", ")}, ${errorsNote}` : errorsNote
 }
 
 const latencyText = (operation: OperationStats.Operation, format: (latency: OperationStats.Latency) => string) =>
@@ -171,11 +170,12 @@ const valueText = (operation: OperationStats.Operation, column: NumberColumn) =>
     Match.exhaustive,
   )
 
-const valueInk = (operation: OperationStats.Operation, column: NumberColumn): Ink =>
+const valueInk = (operation: OperationStats.Operation, column: NumberColumn) =>
   Match.value(column).pipe(
-    Match.when("errors", (): Ink => (operation.failed > 0 ? "error" : "text")),
-    Match.when("running", (): Ink => (operation.running > 0 ? "running" : "muted")),
-    Match.orElse((): Ink => "text"),
+    Match.withReturnType<Ink>(),
+    Match.when("errors", () => (operation.failed > 0 ? "error" : "text")),
+    Match.when("running", () => (operation.running > 0 ? "running" : "muted")),
+    Match.orElse(() => "text"),
   )
 
 const latencyValue = (operation: OperationStats.Operation, value: (latency: OperationStats.Latency) => number) =>
@@ -239,7 +239,8 @@ export const reversed = (sort: Sort): Sort => ({
 
 const segment = (text: string, fg: Ink): Segment => ({ text: DisplayText.displayText(text), fg, bg: "row" })
 
-const fitted = (text: string, width: number) => DisplayText.padEndToCells(DisplayText.endEllipsis(text, width), width)
+const fitted = (text: string, width: number) =>
+  Function.pipe(text, DisplayText.endEllipsis(width), DisplayText.padEndToCells(width))
 
 const rightAligned = (text: string, column: NumberColumn) => ` ${Function.pipe(text, String.padStart(widths[column]))}`
 
@@ -293,17 +294,11 @@ const barRuns = (
 }
 
 const drawnTotal = (operation: OperationStats.Operation) =>
-  Option.filter(
-    latencyValue(operation, (latency) => latency.total),
-    globalThis.Number.isFinite,
-  )
+  latencyValue(operation, (latency) => latency.total).pipe(Option.filter(globalThis.Number.isFinite))
 
 export const longestTotal = (operations: ReadonlyArray<OperationStats.Operation>) =>
   Array.reduce(operations, 0, (longest, operation) =>
-    Number.max(
-      longest,
-      Option.getOrElse(drawnTotal(operation), () => 0),
-    ),
+    Number.max(longest, drawnTotal(operation).pipe(Option.getOrElse(() => 0))),
   )
 
 export const tableRow: {

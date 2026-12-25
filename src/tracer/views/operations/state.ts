@@ -59,7 +59,7 @@ export const layoutOf = (state: OperationsState) => {
   })
 }
 
-export const visibleRows = (state: OperationsState) => LayoutBudget.tableRows(splitOf(state))
+export const visibleRows = Function.flow(splitOf, LayoutBudget.tableRows)
 
 export const detailsRows = (state: OperationsState) => LayoutBudget.detailsArea(splitOf(state)).rows
 

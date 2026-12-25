@@ -41,8 +41,8 @@ export const initialState: HeatmapState = {
   detailsScroll: 0,
 }
 
-export const chartAreaOf: (body: Viewport) => Viewport = Function.memoize((body) =>
-  LayoutBudget.chartArea(LayoutBudget.split(body, "cell")),
+export const chartAreaOf: (body: Viewport) => Viewport = Function.memoize(
+  Function.flow(LayoutBudget.split("cell"), LayoutBudget.chartArea),
 )
 
 const gridFor: (
@@ -58,7 +58,12 @@ const spansOf = (state: HeatmapState) => LatencyGrid.endedSpans(state.tree)
 
 export const filterOf = (state: HeatmapState) => LatencyGrid.shownFilter(spansOf(state), state.filter)
 
-export const gridOf = (state: HeatmapState) => gridFor(spansOf(state))(chartAreaOf(state.body))(filterOf(state))
+export const gridOf = (state: HeatmapState) => {
+  const gridOfSpans = gridFor(spansOf(state))
+  const gridInArea = gridOfSpans(chartAreaOf(state.body))
+
+  return gridInArea(filterOf(state))
+}
 
 export const cursorCell: {
   (cursor: Cursor): (grid: LatencyGrid.Grid) => LatencyGrid.Cell
@@ -99,7 +104,7 @@ const cursorForFilter = (state: HeatmapState, filter: LatencyGrid.NameFilter): C
 }
 
 const summaryOf = (state: HeatmapState) =>
-  Option.map(gridOf(state), (grid) => LatencyGrid.summary(grid, cursorCell(grid, state.cursor)))
+  gridOf(state).pipe(Option.map((grid) => LatencyGrid.summary(grid, cursorCell(grid, state.cursor))))
 
 const selectedPopulation = (state: HeatmapState) =>
   Option.map(summaryOf(state), (summary) => ({
@@ -169,7 +174,7 @@ export const detailsOf = (state: HeatmapState) =>
   })
 
 export const detailsRows = (state: HeatmapState) =>
-  LayoutBudget.detailsArea(LayoutBudget.split(state.body, "cell")).rows
+  Function.pipe(state.body, LayoutBudget.split("cell"), LayoutBudget.detailsArea).rows
 
 export const detailsScrolled: {
   (by: number): (state: HeatmapState) => HeatmapState

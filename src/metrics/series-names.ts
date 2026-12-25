@@ -3,6 +3,7 @@ import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
+import * as String from "effect/String"
 
 import * as DisplayText from "@efftui/ui/display-text.ts"
 
@@ -16,7 +17,7 @@ const gap = "  "
 
 const fewestNameCells = 6
 
-const tagsRun = (texts: ReadonlyArray<string>) => `${gap}${DisplayText.displayText(Array.join(texts, " "))}`
+const tagsRun = Function.flow(Array.join(" "), DisplayText.displayText, (text) => `${gap}${text}`)
 
 const tagValue = (view: MetricView, label: string) =>
   Function.pipe(
@@ -45,7 +46,7 @@ export const plainName: {
   (view: MetricView, room: number): Run.Row
 } = Function.dual(2, (view: MetricView, room: number): Run.Row => {
   const id = DisplayText.displayText(view.id)
-  const tags = tagsRun(Array.map(view.tags, tagText))
+  const tags = Function.pipe(view.tags, Array.map(tagText), tagsRun)
 
   return Array.isReadonlyArrayNonEmpty(view.tags) && DisplayText.cellWidth(id) + DisplayText.cellWidth(tags) <= room
     ? [Run.run(id, "text"), Run.run(tags, "muted")]
@@ -61,7 +62,7 @@ const memberName = (
   },
 ): Run.Row => {
   const id = DisplayText.displayText(view.id)
-  const all = tagsRun(Array.map(view.tags, tagText))
+  const all = Function.pipe(view.tags, Array.map(tagText), tagsRun)
 
   if (Option.isNone(within.ordinal) && DisplayText.cellWidth(id) + DisplayText.cellWidth(all) <= within.room) {
     return Array.isReadonlyArrayNonEmpty(view.tags)
@@ -101,7 +102,7 @@ const memberName = (
   ]
 }
 
-const shownName = (name: Run.Row) => Run.rowText(name).trimEnd()
+const shownName = Function.flow(Run.rowText, String.trimEnd)
 
 const groupNames = (group: ReadonlyArray<MetricView>, roomOf: (view: MetricView) => number) => {
   const distinguishing = distinguishingOf(group)
@@ -146,22 +147,21 @@ export const sharedIdNames: {
       Record.filter((group) => group.length > 1),
     )
 
-    return Record.fromEntries(
-      Function.pipe(
-        names.shown,
-        Array.map((view) => DisplayText.displayText(view.id)),
-        Array.dedupe,
-        Array.flatMap((id) =>
-          Function.pipe(
-            groups,
-            Record.get(id),
-            Option.match({
-              onNone: () => [],
-              onSome: (group) => groupNames(group, names.roomOf),
-            }),
-          ),
+    return Function.pipe(
+      names.shown,
+      Array.map((view) => DisplayText.displayText(view.id)),
+      Array.dedupe,
+      Array.flatMap((id) =>
+        Function.pipe(
+          groups,
+          Record.get(id),
+          Option.match({
+            onNone: () => [],
+            onSome: (group) => groupNames(group, names.roomOf),
+          }),
         ),
       ),
+      Record.fromEntries,
     )
   },
 )

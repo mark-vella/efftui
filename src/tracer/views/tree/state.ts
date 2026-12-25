@@ -59,11 +59,14 @@ export const rowsOf = (state: TracerState) => Function.pipe(state.expanded, visi
 
 export const layoutOf = (state: TracerState) => LayoutBudget.split(state.body, "row")
 
-export const visibleRows = (state: TracerState) => LayoutBudget.tableRows(layoutOf(state))
+export const visibleRows = Function.flow(layoutOf, LayoutBudget.tableRows)
 
 const selectedRow = (state: TracerState) => Array.get(rowsOf(state), cursorIndex(state.cursor))
 
-export const selectedSpanId = (state: TracerState) => Option.map(selectedRow(state), (row) => row.node.spanId)
+export const selectedSpanId = Function.flow(
+  selectedRow,
+  Option.map((row) => row.node.spanId),
+)
 
 const cursorAt = (rows: Rows, index: number): Cursor => {
   const clamped = Number.clamp(index, { minimum: 0, maximum: Number.max(rows.length - 1, 0) })
@@ -216,9 +219,10 @@ export const tracerDetailsSelected = (state: TracerState): Option.Option<Selecte
 const isRunning = SpanTree.SpanStatus.$is("Running")
 
 /** Whether a row on screen shows a running span, whose time grows with the clock. */
-export const isTicking = (state: TracerState) => {
-  const below = Array.drop(rowsOf(state), state.scrollTop)
-  const shown = Array.take(below, visibleRows(state))
-
-  return Array.some(shown, (row) => isRunning(SpanTree.status(row.node)))
-}
+export const isTicking = (state: TracerState) =>
+  Function.pipe(
+    rowsOf(state),
+    Array.drop(state.scrollTop),
+    Array.take(visibleRows(state)),
+    Array.some((row) => isRunning(SpanTree.status(row.node))),
+  )

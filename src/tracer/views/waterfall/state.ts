@@ -58,7 +58,7 @@ export const TimelineState = Schema.Struct({
 
 export const layoutOf = (state: TimelineState) => LayoutBudget.split(state.body, "row")
 
-const visibleRows = (state: TimelineState) => LayoutBudget.tableRows(layoutOf(state))
+const visibleRows = Function.flow(layoutOf, LayoutBudget.tableRows)
 
 const allTraces = TraceScope.cases.AllTraces.make({})
 
@@ -79,31 +79,27 @@ export const initialState: TimelineState = {
 
 const orderOf = (state: TimelineState) => TimelineLayout.rowOrder(state.tree, state.scope, state.expanded)
 
-const sameRange = (a: ViewWindow.TimeWindow, b: ViewWindow.TimeWindow) => a.start === b.start && a.end === b.end
+const showsWholeTrace = (framing: Framing) =>
+  framing.window.start === framing.bounds.start && framing.window.end === framing.bounds.end
 
-const windowAtEnd = (window: ViewWindow.TimeWindow, bounds: ViewWindow.TimeWindow): ViewWindow.TimeRange => ({
-  start: bounds.end - ViewWindow.length(window),
-  end: bounds.end,
-})
+const followedWindow = (previous: Framing, bounds: ViewWindow.TimeWindow): ViewWindow.TimeRange =>
+  showsWholeTrace(previous) ? bounds : { start: bounds.end - ViewWindow.length(previous.window), end: bounds.end }
 
-const followedWindow = (previous: Framing, bounds: ViewWindow.TimeWindow) =>
-  sameRange(previous.window, previous.bounds) ? bounds : windowAtEnd(previous.window, bounds)
-
-const frame = (bounds: ViewWindow.TimeWindow, window: ViewWindow.TimeRange): Framing => ({
-  bounds,
-  window: ViewWindow.clamp(window, bounds),
+const frame = (asked: { readonly bounds: ViewWindow.TimeWindow; readonly window: ViewWindow.TimeRange }): Framing => ({
+  bounds: asked.bounds,
+  window: ViewWindow.clamp(asked.window, asked.bounds),
 })
 
 const reframed = (state: TimelineState, bounds: ViewWindow.TimeWindow): Framing =>
-  frame(
+  frame({
     bounds,
-    Option.match(state.framing, {
+    window: Option.match(state.framing, {
       onNone: () => bounds,
       onSome: (previous) => (state.following ? followedWindow(previous, bounds) : previous.window),
     }),
-  )
+  })
 
-const fitted = (bounds: ViewWindow.TimeWindow): Framing => frame(bounds, bounds)
+const fitted = (bounds: ViewWindow.TimeWindow): Framing => frame({ bounds, window: bounds })
 
 const earliestOriginSinceClear = (maybeOrigin: Option.Option<bigint>, maybeFraming: Option.Option<Framing>) =>
   Option.match(maybeFraming, {
@@ -118,7 +114,7 @@ const earliestOriginSinceClear = (maybeOrigin: Option.Option<bigint>, maybeFrami
 const selectionAt = (order: ReadonlyArray<TimelineLayout.RowEntry>, index: number): Option.Option<Selection> => {
   const clamped = Number.clamp(index, { minimum: 0, maximum: Number.max(order.length - 1, 0) })
 
-  return Option.map(Array.get(order, clamped), (entry) => ({ spanId: entry.node.spanId, index: clamped }))
+  return Array.get(order, clamped).pipe(Option.map((entry) => ({ spanId: entry.node.spanId, index: clamped })))
 }
 
 const followSelection = (order: ReadonlyArray<TimelineLayout.RowEntry>, maybeSelection: Option.Option<Selection>) =>
@@ -164,12 +160,10 @@ const scopeIn = (tree: SpanTree.SpanTree, scope: TraceScope) =>
 const traceOf = (rootId: string) => TraceScope.cases.Trace.make({ rootId })
 
 const ancestorsOf = (tree: SpanTree.SpanTree, spanId: string): ReadonlyArray<string> =>
-  Option.match(
-    SpanTree.find(tree, spanId).pipe(
-      Option.flatMap(SpanTree.parentId),
-      Option.filter((parent) => HashMap.has(tree.nodes, parent)),
-    ),
-    { onNone: () => [], onSome: (parent) => [parent, ...ancestorsOf(tree, parent)] },
+  SpanTree.find(tree, spanId).pipe(
+    Option.flatMap(SpanTree.parentId),
+    Option.filter((parent) => HashMap.has(tree.nodes, parent)),
+    Option.match({ onNone: () => [], onSome: (parent) => [parent, ...ancestorsOf(tree, parent)] }),
   )
 
 /** What the pane is told: the store's tree, and the span the Tree view has under its cursor. */
@@ -178,7 +172,11 @@ type Told = { readonly tree: SpanTree.SpanTree; readonly treeSpan: Option.Option
 const treeSpanIn = (told: Told) => Option.filter(told.treeSpan, (spanId) => HashMap.has(told.tree.nodes, spanId))
 
 const rootOf = (tree: SpanTree.SpanTree, spanId: string) =>
-  Option.getOrElse(Array.last(ancestorsOf(tree, spanId)), () => spanId)
+  Function.pipe(
+    ancestorsOf(tree, spanId),
+    Array.last,
+    Option.getOrElse(() => spanId),
+  )
 
 const automaticScope = (told: Told): TraceScope =>
   treeSpanIn(told).pipe(
@@ -198,7 +196,7 @@ const shownScope = (state: TimelineState, told: Told) =>
 
 const automaticSpan = (told: Told, scope: TraceScope) =>
   TraceScope.match(scope, {
-    AllTraces: () => Option.orElse(treeSpanIn(told), () => Array.head(told.tree.roots)),
+    AllTraces: () => treeSpanIn(told).pipe(Option.orElse(() => Array.head(told.tree.roots))),
     Trace: (trace) =>
       treeSpanIn(told).pipe(
         Option.filter((spanId) => rootOf(told.tree, spanId) === trace.rootId),
@@ -219,9 +217,8 @@ const automaticallySelected = (state: TimelineState, told: Told, scope: TraceSco
 
       return {
         expanded,
-        selection: Option.map(
-          Array.findFirstIndex(order, (entry) => entry.node.spanId === spanId),
-          (index) => ({ spanId, index }),
+        selection: Array.findFirstIndex(order, (entry) => entry.node.spanId === spanId).pipe(
+          Option.map((index) => ({ spanId, index })),
         ),
       }
     },
@@ -359,10 +356,7 @@ export const cursorMoved: {
 )
 
 const newestRootIndex = (order: ReadonlyArray<TimelineLayout.RowEntry>) =>
-  Option.getOrElse(
-    Array.findLastIndex(order, (entry) => entry.depth === 0),
-    () => 0,
-  )
+  Array.findLastIndex(order, (entry) => entry.depth === 0).pipe(Option.getOrElse(() => 0))
 
 export const wentToNewest = (state: TimelineState) => select(state, newestRootIndex)
 
@@ -389,8 +383,14 @@ export const rowExpanded = (state: TimelineState) =>
     }),
   )
 
-const parentIndex = (order: ReadonlyArray<TimelineLayout.RowEntry>, index: number, depth: number) =>
-  Array.findLastIndex(Array.take(order, index), (entry) => entry.depth < depth)
+const parentIndex = (
+  order: ReadonlyArray<TimelineLayout.RowEntry>,
+  child: { readonly index: number; readonly depth: number },
+) => {
+  const above = Array.take(order, child.index)
+
+  return Array.findLastIndex(above, (entry) => entry.depth < child.depth)
+}
 
 export const rowCollapsed = (state: TimelineState) =>
   Option.match(selectedEntry(state), {
@@ -398,7 +398,7 @@ export const rowCollapsed = (state: TimelineState) =>
     onSome: (entry) =>
       entry.isExpanded
         ? withExpanded(state, HashSet.remove(state.expanded, entry.node.spanId))
-        : Option.match(parentIndex(orderOf(state), selectedIndex(state.selection), entry.depth), {
+        : Option.match(parentIndex(orderOf(state), { index: selectedIndex(state.selection), depth: entry.depth }), {
             onNone: () => state,
             onSome: (index) => select(state, () => index),
           }),
@@ -418,12 +418,12 @@ const zoomFocus = (state: TimelineState, window: ViewWindow.TimeWindow) =>
     Option.getOrElse(() => window.start + ViewWindow.length(window) / 2n),
   )
 
-const windowMoved = (state: TimelineState, move: (framing: Framing) => ViewWindow.TimeWindow) =>
+const windowMoved = (state: TimelineState, move: (framing: Framing) => ViewWindow.TimeWindow): TimelineState =>
   Option.match(state.framing, {
     onNone: () => state,
-    onSome: (framing): TimelineState => ({
+    onSome: (framing) => ({
       ...state,
-      framing: Option.some(frame(framing.bounds, move(framing))),
+      framing: Option.some(frame({ bounds: framing.bounds, window: move(framing) })),
       following: false,
     }),
   })
@@ -456,7 +456,7 @@ export const followToggled = (state: TimelineState): TimelineState =>
         ...state,
         following: true,
         framing: Option.map(state.framing, (previous) =>
-          frame(previous.bounds, followedWindow(previous, previous.bounds)),
+          frame({ bounds: previous.bounds, window: followedWindow(previous, previous.bounds) }),
         ),
       }
 
@@ -466,10 +466,17 @@ export const windowFitted = (state: TimelineState): TimelineState => ({
   following: true,
 })
 
+const rootEntryAtOrAbove = (order: ReadonlyArray<TimelineLayout.RowEntry>, index: number) =>
+  Function.pipe(
+    order,
+    Array.take(index + 1),
+    Array.findLast((entry) => entry.depth === 0),
+  )
+
 const rootOfSelection = (state: TimelineState) => {
   const order = orderOf(state)
 
-  return Array.findLast(Array.take(order, selectedIndex(state.selection) + 1), (entry) => entry.depth === 0).pipe(
+  return rootEntryAtOrAbove(order, selectedIndex(state.selection)).pipe(
     Option.orElse(() => Array.findLast(order, (entry) => entry.depth === 0)),
     Option.map((entry) => entry.node.spanId),
   )
@@ -480,7 +487,7 @@ const narrowedScope = (state: TimelineState): TraceScope =>
     AllTraces: () =>
       Option.match(rootOfSelection(state), {
         onNone: () => allTraces,
-        onSome: (rootId) => TraceScope.cases.Trace.make({ rootId }),
+        onSome: traceOf,
       }),
     Trace: () => allTraces,
   })
@@ -504,19 +511,19 @@ export const scopeToggled = (state: TimelineState): TimelineState => {
 export const selectedTraceRoot = (state: TimelineState): Option.Option<string> =>
   TraceScope.match(state.scope, {
     AllTraces: () =>
-      Option.flatMap(state.selection, (selected) =>
-        Array.findLast(Array.take(orderOf(state), selected.index + 1), (entry) => entry.depth === 0).pipe(
-          Option.map((entry) => entry.node.spanId),
-        ),
+      state.selection.pipe(
+        Option.flatMap((selected) => rootEntryAtOrAbove(orderOf(state), selected.index)),
+        Option.map((entry) => entry.node.spanId),
       ),
     Trace: (trace) => Option.some(trace.rootId),
   })
 
 /** The selected span: it copies its span ID and reveals the source location its trace attribute names. */
 export const timelineSelected = (state: TimelineState): Option.Option<Selected> =>
-  Option.flatMap(state.selection, (selected) =>
-    Option.map(SpanTree.find(state.tree, selected.spanId), (node) => ({
-      copy: Option.some({ name: `the span ID of ${SpanTree.label(node)}`, text: selected.spanId }),
+  state.selection.pipe(
+    Option.flatMap((selected) => SpanTree.find(state.tree, selected.spanId)),
+    Option.map((node) => ({
+      copy: Option.some({ name: `the span ID of ${SpanTree.label(node)}`, text: node.spanId }),
       location: SpanTree.revealedLocation(node),
     })),
   )
@@ -531,8 +538,8 @@ export const originOf: {
       SpanTree.find(state.tree, trace.rootId).pipe(
         Option.flatMap(startOf),
         Option.match({
-          onNone: (): SpanDetails.Origin => SpanDetails.Origin.FirstTimedSpan({ at: bounds.start }),
-          onSome: (at): SpanDetails.Origin => SpanDetails.Origin.TraceRoot({ at }),
+          onNone: () => SpanDetails.Origin.FirstTimedSpan({ at: bounds.start }),
+          onSome: (at) => SpanDetails.Origin.TraceRoot({ at }),
         }),
       ),
   }),
