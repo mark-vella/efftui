@@ -68,5 +68,7 @@ export const boundNotes = (latency: Latency): ReadonlyArray<BoundNote> => [
   ...(someQuantile(latency, isAbove) ? [lowerBoundOnly] : []),
 ]
 
-export const estimateNote = (latency: Latency): ReadonlyArray<string> =>
-  Array.map(boundNotes(latency), (boundNote) => boundNote.full)
+export const estimateNote: (latency: Latency) => ReadonlyArray<string> = Function.flow(
+  boundNotes,
+  Array.map((boundNote) => boundNote.full),
+)

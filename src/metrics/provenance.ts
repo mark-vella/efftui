@@ -47,11 +47,10 @@ export const stalledText = (maybeSinceLastReply: Option.Option<Duration.Duration
     onSome: (span) => `no reply for ${spanText(span)}`,
   })
 
-export const lastPollText = (maybeLastPoll: Option.Option<DateTime.Utc>) =>
-  maybeLastPoll.pipe(
-    Option.map((at) => `last poll ${clockTime(at)}`),
-    Option.toArray,
-  )
+export const lastPollText = Function.flow(
+  Option.map((at: DateTime.Utc) => `last poll ${clockTime(at)}`),
+  Option.toArray,
+)
 
 export const intervalText = (interval: Duration.Duration) => `every ${Duration.format(interval)}`
 

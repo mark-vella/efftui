@@ -58,7 +58,11 @@ const strokesOf = (levels: ReadonlyArray<number>, plotColumns: number): Readonly
 }
 
 const labelWidth = (labels: ReadonlyMap<number, string>) =>
-  Array.reduce(Array.fromIterable(labels.values()), 0, (widest, text) => Number.max(widest, text.length))
+  Function.pipe(
+    labels.values(),
+    Array.fromIterable,
+    Array.reduce(0, (widest, text) => Number.max(widest, text.length)),
+  )
 
 const strokeKey = (column: number, level: number) => `${column}:${level}`
 
@@ -122,33 +126,38 @@ export const lineChart: {
       Number.max(size.columns - labelWidth(labels) - 1, 1)
 
     const axisOf = (someLines: ReadonlyArray<Line>) =>
-      Scale.roundAxis(Scale.rangeFromZero(Array.flatMap(someLines, (line) => line.values)), topLevel)
+      Function.pipe(
+        someLines,
+        Array.flatMap((line) => line.values),
+        Scale.rangeFromZero,
+        Scale.roundAxis(topLevel),
+      )
 
-    const plotColumnsFor = (someLines: ReadonlyArray<Line>) => plotColumnsBeside(labelsOf(axisOf(someLines)))
+    const plotColumnsFor = Function.flow(axisOf, labelsOf, plotColumnsBeside)
 
     const newest = (columns: number) =>
       Array.map(lines, (line) => ({ ...line, values: Array.takeRight(line.values, columns + 1) }))
 
-    const shown = newest(plotColumnsFor(newest(plotColumnsFor(lines))))
+    const shown = Function.pipe(lines, plotColumnsFor, newest, plotColumnsFor, newest)
     const axis = axisOf(shown)
     const labels = labelsOf(axis)
     const width = labelWidth(labels)
     const plotColumns = plotColumnsBeside(labels)
 
     const drawn = new Map(
-      Array.flatMap(shown, (line) =>
-        Array.map(
-          strokesOf(
-            Array.map(line.values, (value) => Scale.stepOf({ range: axis.range, value, steps: topLevel })),
-            plotColumns,
-          ),
+      Array.flatMap(shown, (line) => {
+        const levels = Array.map(line.values, (value) => Scale.stepOf({ range: axis.range, value, steps: topLevel }))
+        const strokes = strokesOf(levels, plotColumns)
+
+        return Array.map(
+          strokes,
           (stroke) => [strokeKey(stroke.column, stroke.level), Run.run(stroke.glyph, line.ink)] as const,
-        ),
-      ),
+        )
+      }),
     )
 
     const cellAt = (column: number, level: number) =>
-      Option.getOrElse(Option.fromUndefinedOr(drawn.get(strokeKey(column, level))), () => Run.run(" ", "muted"))
+      Option.fromUndefinedOr(drawn.get(strokeKey(column, level))).pipe(Option.getOrElse(() => Run.run(" ", "muted")))
 
     const rows = Array.map(Array.range(0, topLevel), (row): Run.Row => {
       const level = topLevel - row

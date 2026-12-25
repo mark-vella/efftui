@@ -6,14 +6,14 @@ import * as Option from "effect/Option"
 import * as TestHost from "effect/ui/testing/TestHost"
 
 import type { Viewport } from "@efftui/app/scroll.ts"
-import { CommandRequest, CommandRequests, commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
+import * as CommandRequests from "@efftui/commands/CommandRequests.ts"
 import type { CommandId } from "@efftui/keymap/keybind.ts"
-import { componentHost, modelOf, press, reach } from "@efftui/testing/component.ts"
+import * as TestComponent from "@efftui/testing/component.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { spanStores } from "@efftui/testing/remote-session.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
-import { reported, someParent, span, spanJson, startedAt, succeededBetween } from "@efftui/tracer/fixtures.ts"
+import * as Fixtures from "@efftui/tracer/fixtures.ts"
 import * as Details from "@efftui/ui/details.ts"
 
 import { HeatmapMessage, HeatmapPane } from "./HeatmapPane.ts"
@@ -21,19 +21,29 @@ import { heatmapPane } from "./pane.ts"
 
 const ms = (millis: number) => `${millis * 1_000_000}`
 
-const requestParent = someParent(spanJson({ spanId: "request", name: "request" }))
+const requestParent = Fixtures.someParent(Fixtures.spanJson({ spanId: "request", name: "request" }))
 
 const spans = [
-  span({ spanId: "request", name: "db.query", status: succeededBetween(ms(0), ms(10)) }),
-  span({ spanId: "hit-1", name: "cache.hit", status: succeededBetween(ms(0), ms(1)), parent: requestParent }),
-  span({ spanId: "hit-2", name: "cache.hit", status: succeededBetween(ms(1), ms(2)), parent: requestParent }),
-  span({ spanId: "hit-3", name: "cache.hit", status: succeededBetween(ms(9), ms(10)) }),
-  span({ spanId: "render", name: "render", status: startedAt(ms(3)) }),
+  Fixtures.span({ spanId: "request", name: "db.query", status: Fixtures.succeededBetween(ms(0), ms(10)) }),
+  Fixtures.span({
+    spanId: "hit-1",
+    name: "cache.hit",
+    status: Fixtures.succeededBetween(ms(0), ms(1)),
+    parent: requestParent,
+  }),
+  Fixtures.span({
+    spanId: "hit-2",
+    name: "cache.hit",
+    status: Fixtures.succeededBetween(ms(1), ms(2)),
+    parent: requestParent,
+  }),
+  Fixtures.span({ spanId: "hit-3", name: "cache.hit", status: Fixtures.succeededBetween(ms(9), ms(10)) }),
+  Fixtures.span({ spanId: "render", name: "render", status: Fixtures.startedAt(ms(3)) }),
 ]
 
 const ingest = (telemetry: ReadonlyArray<SpanTree.Telemetry>) =>
   SpanStore.use((store) =>
-    Effect.forEach(telemetry, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
+    Effect.forEach(telemetry, (message) => store.ingest(Fixtures.reported(message)), { concurrency: 1, discard: true }),
   )
 
 const mountPane = (active: boolean) => TestHost.mount(HeatmapPane, { focus: "main", active })
@@ -41,33 +51,37 @@ const mountPane = (active: boolean) => TestHost.mount(HeatmapPane, { focus: "mai
 type MountedPane = Effect.Success<ReturnType<typeof mountPane>>
 
 const setActive = (pane: MountedPane, active: boolean) =>
-  Effect.sync(() => pane.setProps({ focus: "main", active })).pipe(Effect.andThen(reach(pane, () => true)))
+  Effect.sync(() => pane.setProps({ focus: "main", active })).pipe(
+    Effect.andThen(TestComponent.reach(pane, () => true)),
+  )
 
 const resize = (pane: MountedPane, body: Viewport) =>
   Effect.sync(() => pane.send(HeatmapMessage.ResizedBody({ body }))).pipe(
-    Effect.andThen(reach(pane, (state) => state.body.columns === body.columns)),
+    Effect.andThen(TestComponent.reach(pane, (state) => state.body.columns === body.columns)),
   )
 
-const rootsReach = (pane: MountedPane, count: number) => reach(pane, ({ tree }) => tree.roots.length === count)
+const rootsReach = (pane: MountedPane, count: number) =>
+  TestComponent.reach(pane, (state) => state.tree.roots.length === count)
 
-const holdsRoot = (pane: MountedPane, rootId: string) => reach(pane, ({ tree }) => tree.roots.includes(rootId))
+const holdsRoot = (pane: MountedPane, rootId: string) =>
+  TestComponent.reach(pane, (state) => state.tree.roots.includes(rootId))
 
-const drawn = (pane: MountedPane) => heatmapPane(modelOf(pane))
+const drawn = (pane: MountedPane) => heatmapPane(TestComponent.modelOf(pane))
 
 const footerOf = (pane: MountedPane) => drawn(pane).footer
 
 const scopeOf = (pane: MountedPane) => drawn(pane).scope
 
-/** Presses the keys of `commands`, and reads the footer once the pane has handled them. */
 const settle = (pane: MountedPane, commands: ReadonlyArray<CommandId>) =>
-  press(...commands).pipe(
-    Effect.andThen(reach(pane, () => true)),
+  TestComponent.press(...commands).pipe(
+    Effect.andThen(TestComponent.reach(pane, () => true)),
     Effect.map(() => footerOf(pane)),
   )
 
-const copiedText = (request: CommandRequest) =>
-  CommandRequest.match(request, {
-    Copy: ({ selected }) => Option.flatMap(selected, ({ copy }) => Option.map(copy, ({ text }) => text)),
+const copiedText = (request: CommandRequests.CommandRequest) =>
+  CommandRequests.CommandRequest.match(request, {
+    Copy: (state) =>
+      Option.flatMap(state.selected, (selection) => Option.map(selection.copy, (copyable) => copyable.text)),
     Reveal: () => Option.none(),
     Export: () => Option.none(),
     SaveTheme: () => Option.none(),
@@ -98,12 +112,14 @@ const arrive = (telemetry: ReadonlyArray<SpanTree.Telemetry>, roots: number) => 
 
 const endingAt = (name: string, count: number, end: number) =>
   Array.makeBy(count, (index) =>
-    span({ spanId: `${name}-${end}-${index}`, name, status: succeededBetween(ms(end - 1), ms(end)) }),
+    Fixtures.span({ spanId: `${name}-${end}-${index}`, name, status: Fixtures.succeededBetween(ms(end - 1), ms(end)) }),
   )
 
 const laterInterval = endingAt("beta", 4, 100)
 
-const sameInterval = [span({ spanId: "alpha-again", name: "alpha", status: succeededBetween(ms(0), ms(1)) })]
+const sameInterval = [
+  Fixtures.span({ spanId: "alpha-again", name: "alpha", status: Fixtures.succeededBetween(ms(0), ms(1)) }),
+]
 
 const arriveWhileHidden = (telemetry: ReadonlyArray<SpanTree.Telemetry>, roots: number) => (pane: MountedPane) =>
   setActive(pane, false).pipe(
@@ -162,7 +178,9 @@ const scrollCases = [
 
 for (const { where, layer } of spanStores) {
   describe(where, () => {
-    const it = testEffect(Layer.mergeAll(layer, commandRequestsLayer).pipe(Layer.provideMerge(componentHost)))
+    const it = testEffect(
+      Layer.mergeAll(layer, CommandRequests.commandRequestsLayer).pipe(Layer.provideMerge(TestComponent.componentHost)),
+    )
 
     describe("heatmap pane", () => {
       it.live("the cursor starts on the busiest cell, and the footer names its range, time and spans", () =>
@@ -253,14 +271,17 @@ for (const { where, layer } of spanStores) {
             const moved = yield* settle(pane, presses(1, "heatmap.right"))
 
             const later = [
-              span({ spanId: "late-1", name: "late", status: succeededBetween(ms(999), ms(1000)) }),
-              span({ spanId: "late-2", name: "late", status: succeededBetween(ms(1009), ms(1010)) }),
-              span({ spanId: "late-3", name: "late", status: succeededBetween(ms(1009), ms(1010)) }),
+              Fixtures.span({ spanId: "late-1", name: "late", status: Fixtures.succeededBetween(ms(999), ms(1000)) }),
+              Fixtures.span({ spanId: "late-2", name: "late", status: Fixtures.succeededBetween(ms(1009), ms(1010)) }),
+              Fixtures.span({ spanId: "late-3", name: "late", status: Fixtures.succeededBetween(ms(1009), ms(1010)) }),
             ]
 
             yield* SpanStore.use((store) => store.reset)
             yield* ingest(later)
-            yield* reach(pane, ({ tree }) => tree.roots.length === 3 && tree.roots.includes("late-3"))
+            yield* TestComponent.reach(
+              pane,
+              (state) => state.tree.roots.length === 3 && state.tree.roots.includes("late-3"),
+            )
 
             expect([moved, footerOf(pane)]).toEqual([
               ["> 316µs and ≤ 1.00ms  ended 7.50ms to 5.00ms before the newest span  0 spans", ""],
@@ -287,7 +308,9 @@ for (const { where, layer } of spanStores) {
           const pane = yield* showHeatmap
           const empty = yield* settle(pane, presses(1, "heatmap.right"))
 
-          yield* ingest([span({ spanId: "hit-4", name: "cache.hit", status: succeededBetween(ms(0), ms(1)) })])
+          yield* ingest([
+            Fixtures.span({ spanId: "hit-4", name: "cache.hit", status: Fixtures.succeededBetween(ms(0), ms(1)) }),
+          ])
           yield* holdsRoot(pane, "hit-4")
 
           expect([empty, footerOf(pane)]).toEqual([
@@ -303,13 +326,13 @@ for (const { where, layer } of spanStores) {
           const onTheQuery = yield* settle(pane, [...presses(4, "heatmap.up"), ...presses(4, "heatmap.right")])
 
           const sameWindow = [
-            succeededBetween(ms(0), ms(1)),
-            succeededBetween(ms(9), ms(10)),
-            succeededBetween(ms(1), ms(6)),
+            Fixtures.succeededBetween(ms(0), ms(1)),
+            Fixtures.succeededBetween(ms(9), ms(10)),
+            Fixtures.succeededBetween(ms(1), ms(6)),
           ]
 
           const newer = Array.makeBy(SpanTree.maxRetainedRoots, (index) =>
-            span({ spanId: `newer-${index}`, name: "newer", status: Array.getUnsafe(sameWindow, index % 3) }),
+            Fixtures.span({ spanId: `newer-${index}`, name: "newer", status: Array.getUnsafe(sameWindow, index % 3) }),
           )
 
           yield* ingest(newer)
@@ -326,10 +349,10 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           const farFuture = 10n ** 25n
 
-          const far = span({
+          const far = Fixtures.span({
             spanId: "far",
             name: "far.future",
-            status: succeededBetween(`${farFuture - 1_000_000n}`, `${farFuture}`),
+            status: Fixtures.succeededBetween(`${farFuture - 1_000_000n}`, `${farFuture}`),
           })
 
           const pane = yield* showSpans([far], 1)
@@ -337,10 +360,13 @@ for (const { where, layer } of spanStores) {
 
           yield* settle(pane, ["selection.copy"])
 
-          const copied = yield* CommandRequests.use((requests) => requests.next).pipe(Effect.timeoutOption("1 second"))
+          const maybeCopied = yield* CommandRequests.CommandRequests.use((requests) => requests.next).pipe(
+            Effect.timeoutOption("1 second"),
+          )
+
           const oneLeft = yield* settle(pane, presses(1, "heatmap.left"))
 
-          expect([before, Option.flatMap(copied, copiedText), oneLeft]).toEqual([
+          expect([before, Option.flatMap(maybeCopied, copiedText), oneLeft]).toEqual([
             ["> 944µs and ≤ 1.00ms  ended with the newest span  1 span", "far.future 1"],
             Option.some("> 944µs and ≤ 1.00ms, ended with the newest span, 1 span: far.future 1"),
             ["> 944µs and ≤ 1.00ms  ended 10ns to 0ns before the newest span  0 spans", ""],
@@ -361,12 +387,14 @@ for (const { where, layer } of spanStores) {
             const hidden = drawn(pane).chart.length
 
             yield* setActive(pane, true)
-            yield* reach(pane, (state) => heatmapPane(state).chart.length > 0)
+            yield* TestComponent.reach(pane, (state) => heatmapPane(state).chart.length > 0)
 
             const shown = drawn(pane).chart.length
 
             yield* setActive(pane, false)
-            yield* ingest([span({ spanId: "hit-4", name: "cache.hit", status: succeededBetween(ms(0), ms(1)) })])
+            yield* ingest([
+              Fixtures.span({ spanId: "hit-4", name: "cache.hit", status: Fixtures.succeededBetween(ms(0), ms(1)) }),
+            ])
             yield* holdsRoot(shownThroughout, "hit-4")
 
             const hiddenAgain = scopeOf(pane)
@@ -395,8 +423,8 @@ for (const { where, layer } of spanStores) {
                 rows: 20,
               })
 
-              yield* press("details.down", "details.down")
-              yield* reach(pane, (state) => heatmapPane(state).detailsTop === 2)
+              yield* TestComponent.press("details.down", "details.down")
+              yield* TestComponent.reach(pane, (state) => heatmapPane(state).detailsTop === 2)
               yield* apply(pane)
 
               const { details, detailsTop } = drawn(pane)

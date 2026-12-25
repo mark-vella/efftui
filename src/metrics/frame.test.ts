@@ -19,8 +19,10 @@ import { PolledMetrics, PollingStatus } from "./polling.ts"
 
 const PolledMetricsJson = PolledMetrics.pipe(Schema.toCodecJson, Schema.fromJsonString)
 
-const roundTrip = (polled: PolledMetrics) =>
-  Function.pipe(polled, Schema.encodeEffect(PolledMetricsJson), Effect.flatMap(Schema.decodeEffect(PolledMetricsJson)))
+const roundTrip = Function.flow(
+  Schema.encodeEffect(PolledMetricsJson),
+  Effect.flatMap(Schema.decodeEffect(PolledMetricsJson)),
+)
 
 const client = ClientId.make(3)
 

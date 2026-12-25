@@ -11,7 +11,7 @@ import type { Selected } from "@efftui/commands/selection.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { noSpanDetails, spanDetails } from "@efftui/tracer/details.ts"
 import * as Details from "@efftui/ui/details.ts"
-import { detailsArea, split, tableRows } from "@efftui/ui/layout-budget.ts"
+import * as LayoutBudget from "@efftui/ui/layout-budget.ts"
 
 type Cursor = typeof Cursor.Type
 
@@ -57,13 +57,16 @@ const visibleRowsIn = Function.memoize((tree: SpanTree.SpanTree) =>
 /** Every row, on screen or not. The same tree and expanded spans return the same array. */
 export const rowsOf = (state: TracerState) => Function.pipe(state.expanded, visibleRowsIn(state.tree))
 
-export const layoutOf = (state: TracerState) => split(state.body, "row")
+export const layoutOf = (state: TracerState) => LayoutBudget.split(state.body, "row")
 
-export const visibleRows = (state: TracerState) => tableRows(layoutOf(state))
+export const visibleRows = Function.flow(layoutOf, LayoutBudget.tableRows)
 
 const selectedRow = (state: TracerState) => Array.get(rowsOf(state), cursorIndex(state.cursor))
 
-export const selectedSpanId = (state: TracerState) => Option.map(selectedRow(state), (row) => row.node.spanId)
+export const selectedSpanId = Function.flow(
+  selectedRow,
+  Option.map((row) => row.node.spanId),
+)
 
 const cursorAt = (rows: Rows, index: number): Cursor => {
   const clamped = Number.clamp(index, { minimum: 0, maximum: Number.max(rows.length - 1, 0) })
@@ -183,7 +186,7 @@ export const detailsOf = (state: TracerState) =>
     Option.getOrElse(() => noSpanDetails),
   )
 
-export const detailsRows = (state: TracerState) => detailsArea(layoutOf(state)).rows
+export const detailsRows = (state: TracerState) => LayoutBudget.detailsArea(layoutOf(state)).rows
 
 export const detailsMoved: {
   (by: number): (state: TracerState) => TracerState
@@ -202,9 +205,9 @@ export const startedAfresh = (state: TracerState): TracerState => ({
 })
 
 export const tracerSelected = (state: TracerState): Option.Option<Selected> =>
-  Option.map(selectedRow(state), ({ node }) => ({
-    copy: Option.some({ name: `the span ID of ${SpanTree.label(node)}`, text: node.spanId }),
-    location: SpanTree.revealedLocation(node),
+  Option.map(selectedRow(state), (row) => ({
+    copy: Option.some({ name: `the span ID of ${SpanTree.label(row.node)}`, text: row.node.spanId }),
+    location: SpanTree.revealedLocation(row.node),
   }))
 
 export const tracerDetailsSelected = (state: TracerState): Option.Option<Selected> =>
@@ -216,9 +219,10 @@ export const tracerDetailsSelected = (state: TracerState): Option.Option<Selecte
 const isRunning = SpanTree.SpanStatus.$is("Running")
 
 /** Whether a row on screen shows a running span, whose time grows with the clock. */
-export const isTicking = (state: TracerState) => {
-  const below = Array.drop(rowsOf(state), state.scrollTop)
-  const shown = Array.take(below, visibleRows(state))
-
-  return Array.some(shown, (row) => isRunning(SpanTree.status(row.node)))
-}
+export const isTicking = (state: TracerState) =>
+  Function.pipe(
+    rowsOf(state),
+    Array.drop(state.scrollTop),
+    Array.take(visibleRows(state)),
+    Array.some((row) => isRunning(SpanTree.status(row.node))),
+  )

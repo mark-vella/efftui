@@ -18,8 +18,10 @@ const clippedTo = (within: Interval) => (interval: Interval) =>
     (overlap) => overlap.start < overlap.end,
   )
 
-export const unionLength = (intervals: ReadonlyArray<Interval>) =>
-  Array.match(Array.sort(intervals, byStart), {
+export const unionLength = (intervals: ReadonlyArray<Interval>) => {
+  const inOrder = Array.sort(intervals, byStart)
+
+  return Array.match(inOrder, {
     onEmpty: () => 0n,
     onNonEmpty: (sorted) =>
       Array.reduce(sorted, { covered: 0n, reach: Array.headNonEmpty(sorted).start }, (swept, interval) => ({
@@ -30,6 +32,7 @@ export const unionLength = (intervals: ReadonlyArray<Interval>) =>
         reach: BigInt.max(swept.reach, interval.end),
       })).covered,
   })
+}
 
 export const uncovered: {
   (children: ReadonlyArray<Interval>): (span: Interval) => bigint

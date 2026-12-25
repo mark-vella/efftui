@@ -43,7 +43,11 @@ const figures = (operation: OperationStats.Operation) => ({
 
 const byName = Order.mapInput(String.Order, (operation: OperationStats.Operation) => operation.name)
 
-const figuresOf = (tree: SpanTree.SpanTree) => Array.map(Array.sort(OperationStats.operations(tree), byName), figures)
+const figuresOf = (tree: SpanTree.SpanTree) => {
+  const inNameOrder = Array.sort(OperationStats.operations(tree), byName)
+
+  return Array.map(inNameOrder, figures)
+}
 
 const request = [
   Fixtures.span({ spanId: "request", name: "request", status: Fixtures.succeededBetween("0", "10000000") }),

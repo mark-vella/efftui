@@ -1,4 +1,7 @@
 import * as Array from "effect/Array"
+import type * as DateTime from "effect/DateTime"
+import type * as Duration from "effect/Duration"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
@@ -25,11 +28,11 @@ export const MetricsFacts = Schema.Struct({
   history: MetricHistory,
   status: PollingStatus,
   interval: Schema.Duration,
-  lastPoll: Schema.Option(Schema.DateTimeUtc),
-  now: Schema.Option(Schema.DateTimeUtc),
+  lastPoll: Schema.DateTimeUtc.pipe(Schema.Option),
+  now: Schema.DateTimeUtc.pipe(Schema.Option),
   clients: Schema.Array(ClientInfo),
   expansion: MetricsTree.Expansion,
-  cursor: Schema.Option(MetricsTree.RowId),
+  cursor: MetricsTree.RowId.pipe(Schema.Option),
   body: Viewport,
 })
 
@@ -61,7 +64,7 @@ const keyOf = MetricsTree.TreeRow.$match({
   Detail: (detail) => detail.key,
 })
 
-export const selectedKey = (facts: MetricsFacts): Option.Option<string> => Option.map(rowAtCursor(facts), keyOf)
+export const selectedKey = Function.flow(rowAtCursor, Option.map(keyOf))
 
 export const selectedIndex = (facts: MetricsFacts) =>
   selectedKey(facts).pipe(
@@ -92,8 +95,8 @@ export type PollingSummary = {
   readonly status: PollingStatus
   readonly client: Option.Option<string>
   readonly series: number
-  readonly interval: MetricsFacts["interval"]
-  readonly lastPoll: MetricsFacts["lastPoll"]
+  readonly interval: Duration.Duration
+  readonly lastPoll: Option.Option<DateTime.Utc>
 }
 
 export const pollingSummary = (facts: MetricsFacts): PollingSummary => ({

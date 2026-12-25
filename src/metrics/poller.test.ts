@@ -587,14 +587,14 @@ const requestSamples = (history: MetricHistory) =>
     }),
   )
 
-const answered = (millis: number, requests: number) =>
+const answered = (expected: { readonly millis: number; readonly requests: number }) =>
   Poller.MetricsPoller.use((poller) =>
     TestClock.withLive(
       firstWhere(poller.changes, (polled) =>
         Function.pipe(
           requestSamples(Frame.frameHistory(polled.frame)),
           Array.last,
-          Option.exists((sample) => Equal.equals(sample, [millis, requests])),
+          Option.exists((sample) => Equal.equals(sample, [expected.millis, expected.requests])),
         ),
       ),
     ).pipe(Effect.map((polled) => Frame.frameHistory(polled.frame))),
@@ -608,12 +608,15 @@ describe("MetricsPoller cadence", () => {
       Effect.gen(function* () {
         const poller = yield* Poller.MetricsPoller
 
-        const askedAfter = Effect.fnUntraced(function* (interval: Duration.Input, wait: Duration.Input) {
-          yield* poller.setPollInterval(Duration.fromInputUnsafe(interval))
+        const askedAfter = Effect.fnUntraced(function* (asked: {
+          readonly interval: Duration.Input
+          readonly wait: Duration.Input
+        }) {
+          yield* poller.setPollInterval(Duration.fromInputUnsafe(asked.interval))
           yield* apps.asked
           yield* firstAskTimesOut
           yield* apps.askedSince
-          yield* TestClock.adjust(wait)
+          yield* TestClock.adjust(asked.wait)
 
           return yield* apps.askedSince
         })
@@ -622,8 +625,8 @@ describe("MetricsPoller cadence", () => {
         yield* apps.asked
         yield* firstAskTimesOut
 
-        const slow = yield* askedAfter("30 seconds", "29 seconds")
-        const fast = yield* askedAfter("25 millis", "10 seconds")
+        const slow = yield* askedAfter({ interval: "30 seconds", wait: "29 seconds" })
+        const fast = yield* askedAfter({ interval: "25 millis", wait: "10 seconds" })
 
         expect([slow.length, fast.length]).toEqual([0, 5])
       }),
@@ -681,17 +684,17 @@ describe("MetricsPoller history", () => {
           yield* apps.activate(1)
           yield* apps.asked
           yield* apps.send(1, [counter("requests", 1)])
-          yield* answered(0, 1)
+          yield* answered({ millis: 0, requests: 1 })
           yield* TestClock.adjust("500 millis")
           yield* apps.send(1, [counter("requests", 4)])
-          yield* answered(500, 4)
+          yield* answered({ millis: 500, requests: 4 })
           yield* TestClock.adjust("500 millis")
           yield* apps.send(1, [counter("requests", 4)])
-          yield* answered(1000, 4)
+          yield* answered({ millis: 1000, requests: 4 })
           yield* TestClock.adjust("500 millis")
           yield* apps.send(1, [counter("requests", 9)])
 
-          const samples = yield* answered(1500, 9).pipe(Effect.map(requestSamples))
+          const samples = yield* answered({ millis: 1500, requests: 9 }).pipe(Effect.map(requestSamples))
 
           expect(samples).toEqual([
             [0, 1],
@@ -712,7 +715,7 @@ describe("MetricsPoller history", () => {
         yield* apps.asked
         yield* TestClock.adjust("500 millis")
         yield* apps.send(1, [counter("requests", 1)])
-        yield* answered(500, 1)
+        yield* answered({ millis: 500, requests: 1 })
         yield* poller.reset
 
         const cleared = yield* currentHistory
@@ -726,7 +729,7 @@ describe("MetricsPoller history", () => {
         yield* apps.asked
         yield* apps.send(1, [counter("requests", 3)])
 
-        const resumed = yield* answered(1500, 3).pipe(Effect.map(requestSamples))
+        const resumed = yield* answered({ millis: 1500, requests: 3 }).pipe(Effect.map(requestSamples))
 
         expect({ cleared, whilePaused, resumed }).toEqual({ cleared: {}, whilePaused: {}, resumed: [[1500, 3]] })
       }),
@@ -739,17 +742,17 @@ describe("MetricsPoller history", () => {
         yield* apps.activate(1)
         yield* apps.asked
         yield* apps.send(1, [counter("requests", 1)])
-        yield* answered(0, 1)
+        yield* answered({ millis: 0, requests: 1 })
         yield* TestClock.adjust("500 millis")
         yield* apps.send(1, [counter("requests", 1)])
 
-        const first = yield* answered(500, 1).pipe(Effect.map(requestSamples))
+        const first = yield* answered({ millis: 500, requests: 1 }).pipe(Effect.map(requestSamples))
 
         yield* apps.activate(2)
         yield* apps.asked
         yield* apps.send(2, [counter("requests", 50)])
 
-        const second = yield* answered(500, 50).pipe(Effect.map(requestSamples))
+        const second = yield* answered({ millis: 500, requests: 50 }).pipe(Effect.map(requestSamples))
 
         expect({ first, second }).toEqual({
           first: [
@@ -774,10 +777,10 @@ describe("MetricsPoller history", () => {
         yield* apps.activate(1)
         yield* apps.asked
         yield* apps.send(1, [counter("requests", 1)])
-        yield* answered(0, 1)
+        yield* answered({ millis: 0, requests: 1 })
         yield* TestClock.adjust("500 millis")
         yield* apps.send(1, [counter("requests", 1)])
-        yield* answered(500, 1)
+        yield* answered({ millis: 500, requests: 1 })
 
         const maybeAfterTwoPolls = yield* lastPollMillis
 
@@ -788,14 +791,14 @@ describe("MetricsPoller history", () => {
         yield* poller.resume
         yield* apps.asked
         yield* apps.send(1, [counter("requests", 1)])
-        yield* answered(500, 1)
+        yield* answered({ millis: 500, requests: 1 })
         yield* apps.activate(2)
         yield* apps.asked
 
         const maybeAfterSelecting = yield* lastPollMillis
 
         yield* apps.send(2, [counter("requests", 50)])
-        yield* answered(500, 50)
+        yield* answered({ millis: 500, requests: 50 })
 
         const maybeAfterAnotherClient = yield* lastPollMillis
 
@@ -818,7 +821,7 @@ describe("MetricsPoller history", () => {
         yield* apps.asked
         yield* TestClock.adjust("1999 millis")
         yield* apps.send(1, [counter("requests", 1)])
-        yield* answered(1999, 1)
+        yield* answered({ millis: 1999, requests: 1 })
         yield* TestClock.adjust("1 millis")
         yield* TestClock.adjust("500 millis")
         yield* apps.asked

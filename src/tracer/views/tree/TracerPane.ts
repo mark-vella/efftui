@@ -53,7 +53,7 @@ export const TracerMessage = UiSchema.TaggedEnum({
 })
 
 export const TracerEvents = UiSchema.TaggedEnum({
-  SelectedSpan: { spanId: Schema.Option(Schema.String) },
+  SelectedSpan: { spanId: Schema.String.pipe(Schema.Option) },
 })
 
 export type TracerModel = typeof TracerModel.Type

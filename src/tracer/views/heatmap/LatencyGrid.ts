@@ -12,14 +12,13 @@ import * as String from "effect/String"
 import * as Struct from "effect/Struct"
 
 import * as DurationBuckets from "@efftui/tracer/DurationBuckets.ts"
-import type { Bucket } from "@efftui/tracer/DurationBuckets.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 
 /** `end` is in nanoseconds, like the span's start time. */
 export type EndedSpan = {
   readonly name: string
   readonly end: bigint
-  readonly bucket: Bucket
+  readonly bucket: DurationBuckets.Bucket
 }
 
 const endedSpanOf = (node: SpanTree.SpanNode): ReadonlyArray<EndedSpan> =>
@@ -173,8 +172,8 @@ export type TimeAxis = {
 
 /** The duration buckets `first` to `last`, both included. */
 export type Band = {
-  readonly first: Bucket
-  readonly last: Bucket
+  readonly first: DurationBuckets.Bucket
+  readonly last: DurationBuckets.Bucket
 }
 
 export type Cell = {
@@ -199,8 +198,8 @@ export type Grid = {
 type Extent = {
   readonly firstEnd: bigint
   readonly lastEnd: bigint
-  readonly fastest: Bucket
-  readonly slowest: Bucket
+  readonly fastest: DurationBuckets.Bucket
+  readonly slowest: DurationBuckets.Bucket
 }
 
 const ExtentCombiner = Struct.makeCombiner<Extent>({
@@ -262,10 +261,13 @@ const bandSizes = Function.pipe(
   Array.dedupe,
 )
 
-const groupOf = (bucket: Bucket, size: number) => Math.ceil(bucket / size)
+const groupOf = (bucket: DurationBuckets.Bucket, size: number) => Math.ceil(bucket / size)
 
-const groupsBetween = (groups: { readonly fastest: Bucket; readonly slowest: Bucket; readonly size: number }) =>
-  groupOf(groups.slowest, groups.size) - groupOf(groups.fastest, groups.size) + 1
+const groupsBetween = (groups: {
+  readonly fastest: DurationBuckets.Bucket
+  readonly slowest: DurationBuckets.Bucket
+  readonly size: number
+}) => groupOf(groups.slowest, groups.size) - groupOf(groups.fastest, groups.size) + 1
 
 const bandHeight = (rows: number, bands: number) =>
   Math.floor(rows / Number.clamp(bands, { minimum: 1, maximum: rows }))
@@ -296,7 +298,7 @@ const durationAxis = (extent: Extent, rows: number) => {
   return { size, bands }
 }
 
-const bandOf = (grid: Pick<Grid, "bands" | "bandSize">, bucket: Bucket) =>
+const bandOf = (grid: Pick<Grid, "bands" | "bandSize">, bucket: DurationBuckets.Bucket) =>
   Number.clamp(groupOf(bucket, grid.bandSize) - groupOf(Array.headNonEmpty(grid.bands).last, grid.bandSize), {
     minimum: 0,
     maximum: grid.bands.length - 1,
@@ -393,7 +395,7 @@ export const clampedCell: {
 
 export type Point = {
   readonly end: bigint
-  readonly bucket: Bucket
+  readonly bucket: DurationBuckets.Bucket
 }
 
 const columnStart = (time: TimeAxis, column: number) => time.end - BigInt.BigInt(time.columns - column) * time.step

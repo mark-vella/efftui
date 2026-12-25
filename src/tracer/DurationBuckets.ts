@@ -31,13 +31,15 @@ export const single = (bucket: Bucket): Histogram => Histogram([{ bucket, count:
 
 const byBucket = Order.mapInput(Number.Order, (bucketCount: BucketCount) => bucketCount.bucket)
 
-export const histogramOf = (counts: ReadonlyMap<Bucket, number>): Histogram =>
-  Histogram(
-    Array.sort(
-      Array.map(Array.fromIterable(counts), ([bucket, count]) => ({ bucket, count })),
-      byBucket,
-    ),
+export const histogramOf = (counts: ReadonlyMap<Bucket, number>): Histogram => {
+  const bucketCounts = Function.pipe(
+    counts,
+    Array.fromIterable,
+    Array.map(([bucket, count]) => ({ bucket, count })),
   )
+
+  return Histogram(Array.sort(bucketCounts, byBucket))
+}
 
 const sumAll = (histograms: Iterable<Histogram>) => {
   const counts = new Map<Bucket, number>()
@@ -73,7 +75,12 @@ export const quantile = (wanted: {
   readonly fraction: number
   readonly max: number
 }): Option.Option<QuantileEstimate> => {
-  const total = Number.sumAll(Array.map(wanted.histogram, (bucket) => bucket.count))
+  const total = Function.pipe(
+    wanted.histogram,
+    Array.map((bucket) => bucket.count),
+    Number.sumAll,
+  )
+
   const rank = Number.max(Math.ceil(wanted.fraction * total), 1)
 
   const runningTotals = Array.scan(wanted.histogram, 0, (seen, bucket) => seen + bucket.count)
@@ -82,14 +89,14 @@ export const quantile = (wanted: {
     wanted.histogram,
     Array.zip(Array.drop(runningTotals, 1)),
     Array.findFirst(([, seen]) => seen >= rank),
-    Option.map(([{ bucket }]) => {
+    Option.map(([reached]) => {
       if (rank === total) {
         return QuantileEstimate.Longest({ nanos: wanted.max })
       }
 
-      return bucket === lastBucket
+      return reached.bucket === lastBucket
         ? QuantileEstimate.Above({ nanos: upperBound(lastBucket - 1) })
-        : QuantileEstimate.AtMost({ nanos: Number.min(upperBound(bucket), wanted.max) })
+        : QuantileEstimate.AtMost({ nanos: Number.min(upperBound(reached.bucket), wanted.max) })
     }),
   )
 }

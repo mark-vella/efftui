@@ -29,14 +29,11 @@ const readableContrast = 4.5
 const tintSteps = 50
 
 const readableTint = (theme: Theme, color: string, preferred: number) =>
-  Option.getOrElse(
-    Array.findFirst(
-      Array.map(Array.range(0, Math.round(preferred * tintSteps)), (step) =>
-        tint(color, theme.background, preferred - step / tintSteps),
-      ),
-      (fill) => contrast(theme.text, fill) >= readableContrast,
-    ),
-    () => theme.background,
+  Function.pipe(
+    Array.range(0, Math.round(preferred * tintSteps)),
+    Array.map((step) => tint(color, theme.background, preferred - step / tintSteps)),
+    Array.findFirst((fill) => contrast(theme.text, fill) >= readableContrast),
+    Option.getOrElse(() => theme.background),
   )
 
 const markContrast = 3
@@ -44,12 +41,11 @@ const markContrast = 3
 const plain = TextAttributes.NONE
 
 const readableMark = (theme: Theme, ink: Omit<Ink, "mark">) =>
-  Option.getOrElse(
-    Array.findFirst(
-      Array.map(Array.range(0, tintSteps), (step) => tint(theme.error, ink.fg, 1 - step / tintSteps)),
-      (mark) => contrast(mark, ink.bg) >= markContrast,
-    ),
-    () => ink.fg,
+  Function.pipe(
+    Array.range(0, tintSteps),
+    Array.map((step) => tint(theme.error, ink.fg, 1 - step / tintSteps)),
+    Array.findFirst((mark) => contrast(mark, ink.bg) >= markContrast),
+    Option.getOrElse(() => ink.fg),
   )
 
 export const flameInks: (theme: Theme) => Record<BoxFill, Ink> = Function.memoize((theme: Theme) => {

@@ -9,15 +9,14 @@ import type { Split } from "@efftui/ui/layout-budget.ts"
 import type { RowWindow } from "@efftui/ui/overflow.ts"
 
 import * as OperationsTable from "./OperationsTable.ts"
-import type { Segment } from "./OperationsTable.ts"
 import * as State from "./state.ts"
 
 export type OperationsPane = {
   readonly layout: Split
   readonly sortLabel: string
   readonly columnNotes: string
-  readonly header: ReadonlyArray<Segment>
-  readonly rows: ReadonlyArray<{ readonly name: string; readonly segments: ReadonlyArray<Segment> }>
+  readonly header: ReadonlyArray<OperationsTable.Segment>
+  readonly rows: ReadonlyArray<{ readonly name: string; readonly segments: ReadonlyArray<OperationsTable.Segment> }>
   readonly cursor: number
   readonly window: RowWindow
   readonly operationCount: number

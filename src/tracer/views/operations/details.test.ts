@@ -11,18 +11,16 @@ import * as Details from "@efftui/ui/details.ts"
 
 import { operationDetails } from "./details.ts"
 
-const treeOf = (durations: ReadonlyArray<number>) =>
-  Function.pipe(
-    durations,
-    Array.map((nanos, index) =>
-      Fixtures.span({
-        spanId: `step-${index}`,
-        name: "step",
-        status: Fixtures.succeededBetween("1000", `${1000 + nanos}`),
-      }),
-    ),
-    Array.reduce(SpanTree.empty, Fixtures.ingestReported),
-  )
+const treeOf = Function.flow(
+  Array.map((nanos: number, index: number) =>
+    Fixtures.span({
+      spanId: `step-${index}`,
+      name: "step",
+      status: Fixtures.succeededBetween("1000", `${1000 + nanos}`),
+    }),
+  ),
+  Array.reduce(SpanTree.empty, Fixtures.ingestReported),
+)
 
 const lineText = Details.DetailLine.$match({
   Title: (title) => title.text,
@@ -37,12 +35,10 @@ const claims = (durations: ReadonlyArray<number>) => {
   const tree = treeOf(durations)
   const view = operationDetails(Array.getUnsafe(operations(tree), 0))
 
-  const notes = (lines: ReadonlyArray<Details.DetailLine>) =>
-    Function.pipe(
-      lines,
-      Array.map(lineText),
-      Array.filter((line) => line.startsWith("p50 ") || line.startsWith("≤ ")),
-    )
+  const notes = Function.flow(
+    Array.map(lineText),
+    Array.filter((line) => line.startsWith("p50 ") || line.startsWith("≤ ")),
+  )
 
   return {
     operation: notes(view.full),

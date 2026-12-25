@@ -78,30 +78,32 @@ const isFiniteNumber = (value: number) => globalThis.Number.isFinite(value)
 const finiteValue = (value: number | bigint) => Option.liftPredicate(globalThis.Number(value), isFiniteNumber)
 
 const valueSample = (at: DateTime.Utc, value: number | bigint) =>
-  Option.map(finiteValue(value), (finite): Sample => ({ at, value: finite }))
+  finiteValue(value).pipe(Option.map((finite): Sample => ({ at, value: finite })))
 
 const observationsSample = (at: DateTime.Utc, histogram: DevToolsSchema.Histogram["state"]) =>
-  Option.map(Option.liftPredicate(histogram.sum, isFiniteNumber), (finiteSum): ObservationsSample => ({
-    at,
-    count: histogram.count,
-    sum: finiteSum,
-  }))
+  Option.liftPredicate(histogram.sum, isFiniteNumber).pipe(
+    Option.map((finiteSum): ObservationsSample => ({ at, count: histogram.count, sum: finiteSum })),
+  )
 
 const byCountDescending = Order.mapInput(
   Order.flip(Order.Number),
   (occurrence: typeof Occurrence.Type) => occurrence.count,
 )
 
-const occurrencesOf = (occurrences: ReadonlyMap<string, number>) =>
-  Array.sort(
-    Array.map(Array.fromIterable(occurrences), ([label, count]) => ({ label, count })),
-    byCountDescending,
+const occurrencesOf = (occurrences: ReadonlyMap<string, number>) => {
+  const labelled = Function.pipe(
+    occurrences,
+    Array.fromIterable,
+    Array.map(([label, count]) => ({ label, count })),
   )
+
+  return Array.sort(labelled, byCountDescending)
+}
 
 const quantilesOf = (quantiles: DevToolsSchema.Summary["state"]["quantiles"]) =>
   Array.map(quantiles, ([quantile, value]) => ({
     quantile,
-    value: Option.filter(Option.fromUndefinedOr(value), isFiniteNumber),
+    value: Option.fromUndefinedOr(value).pipe(Option.filter(isFiniteNumber)),
   }))
 
 const nextSeries = (maybePrevious: Option.Option<SeriesHistory>, at: DateTime.Utc, metric: DevToolsSchema.Metric) =>
@@ -132,11 +134,17 @@ const nextSeries = (maybePrevious: Option.Option<SeriesHistory>, at: DateTime.Ut
       Frequency: (frequency) => {
         const occurrences = occurrencesOf(frequency.state.occurrences)
 
+        const total = Function.pipe(
+          occurrences,
+          Array.map((occurrence) => occurrence.count),
+          Number.sumAll,
+        )
+
         return Series.Frequency({
           occurrences,
           samples: appended(
             earlierSamples(maybePrevious, SeriesHistory.isAnyOf(["Frequency"])),
-            Option.some({ at, value: Number.sumAll(Array.map(occurrences, (occurrence) => occurrence.count)) }),
+            Option.some({ at, value: total }),
           ),
         })
       },
@@ -160,15 +168,14 @@ export const recordSnapshot: {
 } = Function.dual(
   3,
   (history: MetricHistory, snapshot: DevToolsSchema.MetricsSnapshot, at: DateTime.Utc): MetricHistory =>
-    Record.fromEntries(
-      Function.pipe(
-        snapshot.metrics,
-        Array.map((metric) => {
-          const key = MetricView.seriesKey(metric)
+    Function.pipe(
+      snapshot.metrics,
+      Array.map((metric) => {
+        const key = MetricView.seriesKey(metric)
 
-          return [key, nextSeries(Record.get(history, key), at, metric)] as const
-        }),
-        Array.reverse,
-      ),
+        return [key, nextSeries(Record.get(history, key), at, metric)] as const
+      }),
+      Array.reverse,
+      Record.fromEntries,
     ),
 )

@@ -15,6 +15,7 @@ import { wrapSegments } from "@efftui/metrics/text.ts"
 import * as MetricsApp from "@efftui/testing/metrics-app.ts"
 import { chartsSplit, ChartsSplit } from "@efftui/ui/layout-budget.ts"
 
+import type { ChartSize } from "./LineChart.ts"
 import * as MetricChart from "./MetricChart.ts"
 
 const latency = (
@@ -74,7 +75,9 @@ const history: MetricsHistory.MetricHistory = Array.reduce(polls, MetricsHistory
 
 const viewOf = (id: string): MetricView =>
   Function.pipe(
-    toMetricViews(snapshotOf(latestPoll)),
+    latestPoll,
+    snapshotOf,
+    toMetricViews,
     Array.findFirst((view) => view.id === id),
     Option.getOrThrow,
   )
@@ -98,15 +101,14 @@ const samplesOf = (series: MetricsHistory.SeriesHistory): ReadonlyArray<{ readon
 const plotted = (
   view: MetricView,
   series: MetricsHistory.SeriesHistory,
-  columns: number,
-  rows: number,
+  area: ChartSize,
   maybeLastPoll = Option.none<DateTime.Utc>(),
 ) => {
   const seriesHistory = MetricChart.historyOf(view, series)
 
   return [
     rowText(seriesHistory.caption),
-    ...Array.map(MetricChart.plotHistory(seriesHistory, { columns, rows }, maybeLastPoll).rows, rowText),
+    ...Array.map(MetricChart.plotHistory(seriesHistory, area, maybeLastPoll).rows, rowText),
   ]
 }
 
@@ -117,15 +119,15 @@ const distributed = (view: MetricView, series: MetricsHistory.SeriesHistory, col
     Bars: (bars) => [bars.caption, ...Array.map(MetricChart.distributionLines(bars, columns, wrapSegments), rowText)],
   })
 
-const drawn = (id: string, area: { readonly columns: number; readonly rows: number }) =>
-  plotted(viewOf(id), Option.getOrThrow(seriesOf(id)), area.columns, area.rows, lastPollAt(history))
+const drawn = (id: string, area: ChartSize) =>
+  plotted(viewOf(id), Option.getOrThrow(seriesOf(id)), area, lastPollAt(history))
 
 const at = (millis: number) => DateTime.makeUnsafe(millis)
 
 const recordedAfter = (metrics: ReadonlyArray<DevToolsSchema.Metric>, pollMillis = 500) => {
   const snapshots = Array.map(metrics, (metric) => snapshotOf([metric]))
   const latest = Function.pipe(snapshots, Array.last, Option.getOrThrow)
-  const view = Function.pipe(toMetricViews(latest), Array.head, Option.getOrThrow)
+  const view = Function.pipe(latest, toMetricViews, Array.head, Option.getOrThrow)
 
   const recorded = Array.reduce(snapshots, MetricsHistory.noHistory, (earlier, snapshot, poll) =>
     MetricsHistory.recordSnapshot(earlier, snapshot, at(poll * pollMillis)),
@@ -262,9 +264,9 @@ describe("History", () => {
     const series = Function.pipe(recorded, Record.values, Array.head, Option.getOrThrow)
 
     expect([
-      plotted(depth, series, 30, 6, Option.some(at(6000))).at(-1),
-      plotted(depth, series, 5, 6, Option.some(at(6000))).at(-1),
-      plotted(depth, series, 30, 6, Option.some(at(8000))).at(-1),
+      plotted(depth, series, { columns: 30, rows: 6 }, Option.some(at(6000))).at(-1),
+      plotted(depth, series, { columns: 5, rows: 6 }, Option.some(at(6000))).at(-1),
+      plotted(depth, series, { columns: 30, rows: 6 }, Option.some(at(8000))).at(-1),
     ]).toEqual(["                 −6s last poll", "  −5s", "                       −8s −2s"])
   })
 

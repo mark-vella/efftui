@@ -12,7 +12,6 @@ import * as Option from "effect/Option"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import * as ViewWindow from "@efftui/tracer/ViewWindow.ts"
-import type { TimeRange, TimeWindow } from "@efftui/tracer/ViewWindow.ts"
 import * as Bars from "@efftui/tracer/bars.ts"
 
 export type BarTone = "external" | "running" | "lastSeen" | "succeeded" | "failed"
@@ -35,8 +34,8 @@ export type TimelineView = {
   readonly scope: TraceScope
   readonly expanded: HashSet.HashSet<string>
   readonly selected: Option.Option<string>
-  readonly bounds: TimeWindow
-  readonly window: TimeWindow
+  readonly bounds: ViewWindow.TimeWindow
+  readonly window: ViewWindow.TimeWindow
   readonly width: Bars.Cells
   readonly now: bigint
 }
@@ -46,8 +45,8 @@ type EndedTone = Extract<BarTone, "succeeded" | "failed">
 type SpanExtent = Data.TaggedEnum<{
   External: {}
   Running: { readonly start: bigint }
-  LastSeen: { readonly range: TimeRange }
-  Ended: { readonly range: TimeRange; readonly tone: EndedTone }
+  LastSeen: { readonly range: ViewWindow.TimeRange }
+  Ended: { readonly range: ViewWindow.TimeRange; readonly tone: EndedTone }
 }>
 
 const SpanExtent = Data.taggedEnum<SpanExtent>()
@@ -64,13 +63,13 @@ type Subtree = {
   readonly node: SpanTree.SpanNode
   readonly facts: SpanFacts
   readonly children: ReadonlyArray<Subtree>
-  readonly covered: Option.Option<TimeRange>
+  readonly covered: Option.Option<ViewWindow.TimeRange>
   readonly isRunning: boolean
 }
 
 type ScopeSpans = {
   readonly roots: ReadonlyArray<Subtree>
-  readonly covered: Option.Option<TimeRange>
+  readonly covered: Option.Option<ViewWindow.TimeRange>
   readonly isRunning: boolean
 }
 
@@ -97,7 +96,7 @@ const toneOf = Match.type<SpanExtent>().pipe(
   }),
 )
 
-const drawnUntil = (start: bigint, end: bigint): TimeRange => ({ start, end: BigInt.max(end, start + 1n) })
+const drawnUntil = (start: bigint, end: bigint): ViewWindow.TimeRange => ({ start, end: BigInt.max(end, start + 1n) })
 
 const extentOf = (status: SpanTree.SpanStatus): SpanExtent =>
   SpanTree.SpanStatus.$match(status, {
@@ -111,7 +110,7 @@ const extentOf = (status: SpanTree.SpanStatus): SpanExtent =>
       }),
   })
 
-const rangeAt = (extent: SpanExtent, now: bigint): Option.Option<TimeRange> =>
+const rangeAt = (extent: SpanExtent, now: bigint): Option.Option<ViewWindow.TimeRange> =>
   SpanExtent.$match(extent, {
     External: () => Option.none(),
     Running: (running) => Option.some(drawnUntil(running.start, now)),
@@ -119,7 +118,7 @@ const rangeAt = (extent: SpanExtent, now: bigint): Option.Option<TimeRange> =>
     Ended: (ended) => Option.some(ended.range),
   })
 
-const ownRange = (extent: SpanExtent): Option.Option<TimeRange> =>
+const ownRange = (extent: SpanExtent): Option.Option<ViewWindow.TimeRange> =>
   SpanExtent.$match(extent, {
     External: () => Option.none(),
     Running: (running) => Option.some(drawnUntil(running.start, running.start)),
@@ -139,7 +138,7 @@ const scopeRoots = (tree: SpanTree.SpanTree, scope: TraceScope): ReadonlyArray<s
     Trace: (trace) => Array.filter(tree.roots, (id) => id === trace.rootId),
   })
 
-const coveredBy = (ranges: ReadonlyArray<TimeRange>): Option.Option<TimeRange> =>
+const coveredBy = (ranges: ReadonlyArray<ViewWindow.TimeRange>): Option.Option<ViewWindow.TimeRange> =>
   Array.match(ranges, {
     onEmpty: () => Option.none(),
     onNonEmpty: (timed) => {
@@ -240,15 +239,18 @@ export const layOutAhead = (tree: SpanTree.SpanTree): void => {
  * None while the scope holds no timed span.
  */
 export const traceBounds: {
-  (scope: TraceScope, now: bigint): (tree: SpanTree.SpanTree) => Option.Option<TimeWindow>
-  (tree: SpanTree.SpanTree, scope: TraceScope, now: bigint): Option.Option<TimeWindow>
-} = Function.dual(3, (tree: SpanTree.SpanTree, scope: TraceScope, now: bigint): Option.Option<TimeWindow> => {
-  const { covered: maybeCovered, isRunning } = Function.pipe(scope, spansOf(tree))
+  (scope: TraceScope, now: bigint): (tree: SpanTree.SpanTree) => Option.Option<ViewWindow.TimeWindow>
+  (tree: SpanTree.SpanTree, scope: TraceScope, now: bigint): Option.Option<ViewWindow.TimeWindow>
+} = Function.dual(
+  3,
+  (tree: SpanTree.SpanTree, scope: TraceScope, now: bigint): Option.Option<ViewWindow.TimeWindow> => {
+    const { covered: maybeCovered, isRunning } = Function.pipe(scope, spansOf(tree))
 
-  return Option.flatMap(maybeCovered, (range) =>
-    ViewWindow.make({ start: range.start, end: isRunning ? BigInt.max(range.end, now) : range.end }),
-  )
-})
+    return Option.flatMap(maybeCovered, (range) =>
+      ViewWindow.make({ start: range.start, end: isRunning ? BigInt.max(range.end, now) : range.end }),
+    )
+  },
+)
 
 /** True while a span in scope is still running, so its bar and the bounds grow with `now`. */
 export const isRunning: {
@@ -276,7 +278,7 @@ export const rowOrder: {
   },
 )
 
-const rangeOf = (facts: SpanFacts, bounds: TimeWindow, now: bigint): TimeRange =>
+const rangeOf = (facts: SpanFacts, bounds: ViewWindow.TimeWindow, now: bigint): ViewWindow.TimeRange =>
   Option.getOrElse(rangeAt(facts.extent, now), () => bounds)
 
 type Eighths = {
@@ -303,7 +305,11 @@ const eighthsWithin = (within: {
   })
 }
 
-const eighthsOf = (range: TimeRange, window: TimeWindow, width: Bars.Cells): Option.Option<Eighths> =>
+const eighthsOf = (
+  range: ViewWindow.TimeRange,
+  window: ViewWindow.TimeWindow,
+  width: Bars.Cells,
+): Option.Option<Eighths> =>
   eighthsWithin({
     start: Number.Number(range.start - window.start),
     end: Number.Number(range.end - window.start),
@@ -316,7 +322,11 @@ const offsetOf = (eighths: number): Bars.CellOffset => ({
   eighths: eighths % Bars.eighthsPerCell,
 })
 
-const barOf = (range: TimeRange, window: TimeWindow, width: Bars.Cells): Option.Option<Bars.Bar> =>
+const barOf = (
+  range: ViewWindow.TimeRange,
+  window: ViewWindow.TimeWindow,
+  width: Bars.Cells,
+): Option.Option<Bars.Bar> =>
   Option.map(eighthsOf(range, window, width), (eighths) => ({
     start: offsetOf(eighths.start),
     end: offsetOf(eighths.end),

@@ -8,7 +8,6 @@ import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import * as Fixtures from "@efftui/tracer/fixtures.ts"
 
 import * as HeatmapChart from "./HeatmapChart.ts"
-import type { Segment } from "./HeatmapChart.ts"
 import * as LatencyGrid from "./LatencyGrid.ts"
 
 const ms = (millis: number) => `${millis * 1_000_000}`
@@ -41,7 +40,7 @@ const ended = LatencyGrid.endedSpans(
 const gridOf = (columns: number, rows: number) =>
   Option.getOrThrow(LatencyGrid.grid(ended, { columns, rows }, LatencyGrid.allNames))
 
-const drawn = (row: ReadonlyArray<Segment>) =>
+const drawn = (row: ReadonlyArray<HeatmapChart.Segment>) =>
   Function.pipe(
     row,
     Array.map((segment) => (segment.bg === "accent" ? `[${segment.text}]` : segment.text)),

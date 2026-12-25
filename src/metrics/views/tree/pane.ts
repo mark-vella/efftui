@@ -1,4 +1,6 @@
 import * as Array from "effect/Array"
+import type * as DateTime from "effect/DateTime"
+import type * as Duration from "effect/Duration"
 import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
@@ -153,8 +155,8 @@ export const treeLine: {
 
 export type Source = {
   readonly client: Option.Option<ClientInfo>
-  readonly interval: Facts.MetricsFacts["interval"]
-  readonly lastPoll: Facts.MetricsFacts["lastPoll"]
+  readonly interval: Duration.Duration
+  readonly lastPoll: Option.Option<DateTime.Utc>
 }
 
 const kindNames = {

@@ -22,7 +22,7 @@ import { safeText, textLine } from "@efftui/ui/text.ts"
 
 import type { Ink } from "./HeatmapChart.ts"
 import { heatmapPane } from "./pane.ts"
-import type { HeatmapPane as HeatmapPaneView } from "./pane.ts"
+import type { ChartRow } from "./pane.ts"
 import * as State from "./state.ts"
 
 type Message = typeof HeatmapMessage.Type
@@ -54,7 +54,7 @@ const inks = (theme: Theme): Record<Ink, HexColor> => ({
   row: theme.background,
 })
 
-const chartRow = (h: H, theme: Theme, row: HeatmapPaneView["chart"][number]) => {
+const chartRow = (h: H, theme: Theme, row: ChartRow) => {
   const colors = inks(theme)
   const drawn = Array.filter(row.value, (segment) => segment.text.length > 0)
 
@@ -119,7 +119,7 @@ export const HeatmapPane = OpenTui.component({
       return HeatmapMessage.match(message, {
         ChangedTree: (change) => State.treeChanged(model, change.tree),
         ResizedBody: (resize) => State.bodyResized(model, resize.body),
-        MovedCursor: ({ columns, bands }) => State.cursorMoved(model, { columns, bands }),
+        MovedCursor: (move) => State.cursorMoved(model, { columns: move.columns, bands: move.bands }),
         WentToBusiest: () => State.wentToBusiest(model),
         PressedNextFilter: () => State.filteredByNext(model),
         PressedPreviousFilter: () => State.filteredByPrevious(model),

@@ -1,6 +1,7 @@
 import * as Array from "effect/Array"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -19,8 +20,7 @@ import { ServerView, toServerView } from "@efftui/clients/server-view.ts"
 import * as CommandRequests from "@efftui/commands/CommandRequests.ts"
 import { RequestCommand, requestCommandLayer } from "@efftui/commands/RequestCommand.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
-import { ClientId, ClientsView } from "@efftui/devtools/domain.ts"
-import type { ClientInfo } from "@efftui/devtools/domain.ts"
+import * as DevToolsDomain from "@efftui/devtools/domain.ts"
 import { onCommands, readEnd } from "@efftui/keymap/KeyCommands.ts"
 import type { CommandKeys } from "@efftui/keymap/command-keys.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
@@ -44,7 +44,7 @@ type Message = typeof ClientsMessage.Type
 
 export const ClientsMessage = UiSchema.TaggedEnum({
   ChangedServer: { server: ServerView, at: Schema.DateTimeUtc },
-  ChangedClients: { view: ClientsView, at: Schema.DateTimeUtc },
+  ChangedClients: { view: DevToolsDomain.ClientsView, at: Schema.DateTimeUtc },
   PassedSecond: { now: Schema.DateTimeUtc },
   PressedStartServer: {},
   PressedStopServer: {},
@@ -62,7 +62,7 @@ export const ClientsMessage = UiSchema.TaggedEnum({
 /** What the pane read of the server and its clients, for the header, which shows it in the same frame. */
 export const ClientsEvents = UiSchema.TaggedEnum({
   ChangedServer: { server: ServerView },
-  ChangedClients: { view: ClientsView },
+  ChangedClients: { view: DevToolsDomain.ClientsView },
 })
 
 export type ClientsModel = typeof ClientsModel.Type
@@ -77,7 +77,7 @@ const SessionWrite = Schema.TaggedUnion({
   StartServer: {},
   StopServer: {},
   ToggleServer: {},
-  SelectClient: { id: ClientId },
+  SelectClient: { id: DevToolsDomain.ClientId },
 })
 
 /**
@@ -209,7 +209,7 @@ const clientRow = (
   h: H,
   theme: Theme,
   row: {
-    readonly client: ClientInfo
+    readonly client: DevToolsDomain.ClientInfo
     readonly active: boolean
     readonly underCursor: boolean
     readonly now: DateTime.Utc
@@ -247,7 +247,7 @@ const clientList = (h: H, theme: Theme, model: ClientsModel) => {
   )
 }
 
-const clientName = (client: ClientInfo) => `${client.name} #${client.id}`
+const clientName = (client: DevToolsDomain.ClientInfo) => `${client.name} #${client.id}`
 
 type LogLine = {
   readonly subject: string
@@ -255,22 +255,25 @@ type LogLine = {
   readonly tone: "muted" | "warning" | "error"
 }
 
-const logLine = State.ConnectionEvent.match({
-  ServerListening: (event): LogLine => ({ subject: "server", text: `listening on port ${event.port}`, tone: "muted" }),
-  ServerStopped: (): LogLine => ({ subject: "server", text: "stopped", tone: "warning" }),
-  ServerFailed: (event): LogLine => ({
-    subject: "server",
-    text: `failed to start on port ${event.port}: ${event.reason}`,
-    tone: "error",
+const logLine = Match.type<State.ConnectionEvent>().pipe(
+  Match.withReturnType<LogLine>(),
+  Match.tagsExhaustive({
+    ServerListening: (event) => ({ subject: "server", text: `listening on port ${event.port}`, tone: "muted" }),
+    ServerStopped: () => ({ subject: "server", text: "stopped", tone: "warning" }),
+    ServerFailed: (event) => ({
+      subject: "server",
+      text: `failed to start on port ${event.port}: ${event.reason}`,
+      tone: "error",
+    }),
+    ClientConnected: (event) => ({ subject: clientName(event.client), text: "connected", tone: "muted" }),
+    ClientDisconnected: (event) => ({
+      subject: clientName(event.client),
+      text: "disconnected",
+      tone: "warning",
+    }),
+    ClientActivated: (event) => ({ subject: clientName(event.client), text: "made active", tone: "muted" }),
   }),
-  ClientConnected: (event): LogLine => ({ subject: clientName(event.client), text: "connected", tone: "muted" }),
-  ClientDisconnected: (event): LogLine => ({
-    subject: clientName(event.client),
-    text: "disconnected",
-    tone: "warning",
-  }),
-  ClientActivated: (event): LogLine => ({ subject: clientName(event.client), text: "made active", tone: "muted" }),
-})
+)
 
 const logRow = (h: H, theme: Theme, entry: State.LogEntry) => {
   const { subject, text, tone } = logLine(entry.event)
