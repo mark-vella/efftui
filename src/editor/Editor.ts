@@ -116,7 +116,7 @@ export class Editor extends Context.Service<
   {
     readonly open: (location: SourceLocation) => Effect.Effect<string, NoEditor | EditorFailed>
   }
->()("efftui/editor/Editor") {}
+>()("@markvella/efftui/editor/Editor") {}
 
 export const editorLayer = Layer.effect(
   Editor,
@@ -133,9 +133,9 @@ export const editorLayer = Layer.effect(
       const configured = Option.flatMap(settings.editor, (template) => configuredLaunch(template, location))
       const fromEnvironment = Option.map(environmentEditor, environmentLaunch(location))
 
-      return yield* Effect.fromOption(Option.orElse(configured, () => fromEnvironment)).pipe(
-        Effect.mapError(() => NoEditor.make({})),
-      )
+      const chosen = Option.orElse(configured, () => fromEnvironment)
+
+      return yield* Effect.fromOption(chosen, () => NoEditor.make({}))
     })
 
     const startDetached = Effect.fnUntraced(
@@ -143,7 +143,13 @@ export const editorLayer = Layer.effect(
         const [program, ...args] = command
 
         const handle = yield* spawner.spawn(
-          ChildProcess.make(program, args, { detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore" }),
+          ChildProcess.make(program, args, {
+            detached: true,
+            stdin: "ignore",
+            stdout: "ignore",
+            stderr: "ignore",
+            forceKillAfter: "5 seconds",
+          }),
         )
 
         yield* Effect.asVoid(handle.unref)
@@ -163,6 +169,7 @@ export const editorLayer = Layer.effect(
               stdin: "inherit",
               stdout: "inherit",
               stderr: "inherit",
+              forceKillAfter: "5 seconds",
             }),
           ),
         )

@@ -1,4 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
@@ -52,7 +53,7 @@ import type { TestRendererSetup } from "@opentui/core/testing"
 
 import { DebugControl } from "./control.ts"
 
-setDefaultTimeout(Duration.toMillis(Duration.seconds(20)))
+Duration.seconds(20).pipe(Duration.toMillis, setDefaultTimeout)
 
 const otherTui: Consumer = { kind: "tui", name: "efftui@1" }
 
@@ -63,22 +64,25 @@ const sizes = [
 
 type Size = (typeof sizes)[number]
 
-const framesDirectory = Option.fromNullishOr(process.env["EFFTUI_CLAIM_FRAMES_DIR"])
+const framesDirectory = Config.String("EFFTUI_CLAIM_FRAMES_DIR").pipe(Config.option)
 
 const kept = async (setup: TestRendererSetup, name: string, { width, height }: Size) => {
   const frame = await nextFrame(setup)
 
-  await Option.match(framesDirectory, {
-    onNone: async () => undefined,
-    onSome: (directory) =>
-      onDisk(
-        FileSystem.FileSystem.use((fs) =>
-          fs
-            .makeDirectory(directory, { recursive: true })
-            .pipe(Effect.andThen(fs.writeFileString(`${directory}/${name}-${width}x${height}.txt`, frame))),
-        ),
-      ),
-  })
+  await onDisk(
+    Effect.gen(function* () {
+      const directory = yield* framesDirectory
+
+      if (Option.isNone(directory)) {
+        return
+      }
+
+      const fs = yield* FileSystem.FileSystem
+
+      yield* fs.makeDirectory(directory.value, { recursive: true })
+      yield* fs.writeFileString(`${directory.value}/${name}-${width}x${height}.txt`, frame)
+    }),
+  )
 
   return frame
 }
@@ -104,7 +108,10 @@ const remoteAuthority = debugAuthorityWithoutDependenciesLayer.pipe(
   Layer.provide([
     Layer.succeed(
       CurrentSession,
-      CurrentSession.of({ attach: () => Effect.succeed(pausedCheckout), detach: Effect.void }),
+      CurrentSession.of({
+        attach: Effect.fn("CurrentSession.attach")(() => Effect.succeed(pausedCheckout)),
+        detach: Effect.void,
+      }),
     ),
     BunCrypto.layer,
   ]),

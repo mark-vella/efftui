@@ -12,8 +12,8 @@ const text = <E>(stream: Stream.Stream<Uint8Array, E>) => stream.pipe(Stream.dec
 const tail = (output: string) => Array.join(Array.takeRight(String.split(output.trimEnd(), "\n"), 20), "\n")
 
 /** Runs `command` to completion and returns its stdout, failing as `label` unless it exits 0. */
-export const run = (command: ChildProcess.Command, label: string) =>
-  Effect.gen(function* () {
+export const run = Effect.fnUntraced(
+  function* (command: ChildProcess.Command, label: string) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const handle = yield* spawner.spawn(command)
 
@@ -26,10 +26,13 @@ export const run = (command: ChildProcess.Command, label: string) =>
     }
 
     return stdout
-  }).pipe(
-    Effect.scoped,
-    Effect.catchTag("PlatformError", (cause) =>
-      Effect.fail(CommandFailed.make({ command: label, detail: cause.message, cause })),
+  },
+  (effect, _command, label) =>
+    effect.pipe(
+      Effect.scoped,
+      Effect.catchTag("PlatformError", (cause) =>
+        Effect.fail(CommandFailed.make({ command: label, detail: cause.message, cause })),
+      ),
+      Effect.withSpan(`Readme.run ${label}`),
     ),
-    Effect.withSpan(`Readme.run ${label}`),
-  )
+)

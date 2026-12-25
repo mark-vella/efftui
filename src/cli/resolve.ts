@@ -56,9 +56,9 @@ export type ApiClient = Effect.Success<ReturnType<typeof apiClientFor>>
 export const targetPort = Effect.fnUntraced(function* (target: SessionTarget) {
   const { settings } = yield* SessionConfig
 
-  return Option.getOrElse(
-    Option.orElse(target.session, () => target.port),
-    () => settings.server.port,
+  return target.session.pipe(
+    Option.orElse(() => target.port),
+    Option.getOrElse(() => settings.server.port),
   )
 })
 

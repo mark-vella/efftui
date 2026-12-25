@@ -9,7 +9,7 @@ import { CurrentSession, currentSessionLayer } from "./CurrentSession.ts"
 import { DebuggeeState } from "./EffectDebugger.ts"
 import type { DebugSession } from "./EffectDebugger.ts"
 import { InspectorConnectFailed, InspectorUrl } from "./InspectorClient.ts"
-import { debuggeeTestTimeout, spawnInspectable } from "./fixtures/inspectable-process.ts"
+import { debuggeeTestTimeout, greeterKeyIn, spawnInspectable } from "./fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "./fixtures/inspectable-process.ts"
 
 const it = testEffect(currentSessionLayer)
@@ -50,7 +50,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("CurrentSession with a %s debug
         const after = yield* lastState(session)
 
         expect(session.dialect).toBe(runtime === "node" ? "Cdp" : "WebKit")
-        expect(services).toContain("fixture/Greeter")
+        expect(services).toContain(greeterKeyIn("pausing-program"))
         expect(after).toBe("Detached")
       }),
     debuggeeTestTimeout,
@@ -68,8 +68,10 @@ describe.each<InspectorRuntime>(["node", "bun"])("CurrentSession with a %s debug
         const second = yield* current.attach(debuggee.url)
         yield* nextPause(second)
 
-        expect(yield* lastState(first)).toBe("Detached")
-        expect(yield* servedServices(second)).toContain("fixture/Greeter")
+        const firstState = yield* lastState(first)
+        expect(firstState).toBe("Detached")
+        const services = yield* servedServices(second)
+        expect(services).toContain(greeterKeyIn("pausing-program"))
       }),
     debuggeeTestTimeout,
   )

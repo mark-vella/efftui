@@ -14,9 +14,7 @@ const sleeper = (index: number) =>
   Effect.never.pipe(Effect.withSpan(`fixture.sleeper.${index}`, { attributes: { "fixture.index": index } }))
 
 const nested = (index: number) =>
-  Effect.forkChild(Effect.forkChild(sleeper(index)).pipe(Effect.andThen(Effect.never))).pipe(
-    Effect.andThen(Effect.never),
-  )
+  sleeper(index).pipe(Effect.forkChild, Effect.andThen(Effect.never), Effect.forkChild, Effect.andThen(Effect.never))
 
 const forked = (index: number) => {
   if (index % 10 === 0) {
@@ -24,14 +22,14 @@ const forked = (index: number) => {
   }
 
   if (index % 7 === 0) {
-    return Effect.forkChild(Effect.uninterruptible(sleeper(index)))
+    return sleeper(index).pipe(Effect.uninterruptible, Effect.forkChild)
   }
 
   return Effect.forkChild(sleeper(index))
 }
 
 const program = Effect.gen(function* () {
-  yield* Effect.forEach(Array.range(1, fiberCount), forked, { discard: true })
+  yield* Effect.forEach(Array.range(1, fiberCount), forked, { concurrency: 1, discard: true })
   yield* pauseHere.pipe(Effect.withSpan("fixture.pause"), Effect.repeat(Schedule.spaced("250 millis")))
 })
 

@@ -7,7 +7,7 @@ import { node, treeOf } from "./tree.ts"
 
 const tenRows: PanelContext = {
   ...initialPanel,
-  tree: treeOf(Array.makeBy(10, (index) => node(`row/${index}`, `row ${index}`, ""))),
+  tree: treeOf(Array.makeBy(10, (index) => node({ key: `row/${index}`, label: `row ${index}`, detail: "" }))),
   viewport: 4,
 }
 

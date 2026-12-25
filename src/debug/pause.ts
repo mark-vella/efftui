@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
@@ -53,7 +54,10 @@ const pausedNotice = (pause: Pause, dialect: Option.Option<Dialect>, check: Defe
       PauseNotice.cases.Unchecked.make({ reason: pause.reason, location: pause.location, problem }),
   })
 
-export const pauseNotice = (session: SessionView, check: DefectCheck): PauseNotice =>
+export const pauseNotice: {
+  (check: DefectCheck): (session: SessionView) => PauseNotice
+  (session: SessionView, check: DefectCheck): PauseNotice
+} = Function.dual(2, (session: SessionView, check: DefectCheck): PauseNotice =>
   SessionView.match(session, {
     Detached: ({ agentEnded }): PauseNotice => PauseNotice.cases.Detached.make({ agentEnded }),
     Attaching: ({ url }) => PauseNotice.cases.Attaching.make({ url }),
@@ -64,7 +68,8 @@ export const pauseNotice = (session: SessionView, check: DefectCheck): PauseNoti
       }),
     Detaching: () => PauseNotice.cases.Detaching.make({}),
     Failed: ({ problem, remedy }) => PauseNotice.cases.Failed.make({ problem, remedy }),
-  })
+  }),
+)
 
 export const isPaused = PauseNotice.isAnyOf(["Reading", "Defect", "Stopped", "Unchecked"])
 

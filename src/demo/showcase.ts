@@ -137,7 +137,7 @@ const loadProduct = Effect.fn("catalog.product")(function* (sku: string) {
   yield* Effect.annotateCurrentSpan({ "product.sku": sku })
 
   if (yield* chance(0.02)) {
-    yield* Effect.logWarning(`product ${sku} is missing`)
+    yield* Effect.logWarning("product is missing").pipe(Effect.annotateLogs({ sku }))
 
     return yield* ProductNotFound.make({ sku })
   }
@@ -148,7 +148,11 @@ const loadProduct = Effect.fn("catalog.product")(function* (sku: string) {
 
 const listCatalog = Effect.fn("catalog.list")(function* (userId: string) {
   const itemCount = yield* Random.nextIntBetween(3, 8)
-  const skus = yield* Effect.all(Array.makeBy(itemCount, () => randomSku))
+
+  const skus = yield* Effect.all(
+    Array.makeBy(itemCount, () => randomSku),
+    { concurrency: 1 },
+  )
 
   yield* Effect.annotateCurrentSpan({ "user.id": userId, "catalog.items": itemCount })
   yield* Effect.forEach(skus, loadProduct, { concurrency: 4, discard: true })
@@ -156,7 +160,7 @@ const listCatalog = Effect.fn("catalog.list")(function* (userId: string) {
 
 const reserveInventory = Effect.fn("inventory.reserve")(function* (skus: ReadonlyArray<string>) {
   yield* Effect.annotateCurrentSpan({ "inventory.items": skus.length })
-  yield* Effect.forEach(skus, (sku) => dbQuery("inventory", sku), { concurrency: "unbounded", discard: true })
+  yield* Effect.forEach(skus, (sku) => dbQuery("inventory", sku), { concurrency: 2, discard: true })
 })
 
 const attemptCharge = Effect.fn("payment.attempt")(function* (orderId: string) {
@@ -180,7 +184,11 @@ const chargePayment = Effect.fn("payment.charge")(function* (orderId: string) {
 const placeOrder = Effect.fn("checkout.place")(function* (userId: string) {
   const orderNumber = yield* Random.nextIntBetween(10_000, 99_999)
   const orderId = `order-${orderNumber}`
-  const skus = yield* Effect.all(Array.makeBy(2, () => randomSku))
+
+  const skus = yield* Effect.all(
+    Array.makeBy(2, () => randomSku),
+    { concurrency: 1 },
+  )
 
   yield* Effect.annotateCurrentSpan({ "order.id": orderId, "user.id": userId })
   yield* reserveInventory(skus)
@@ -189,10 +197,13 @@ const placeOrder = Effect.fn("checkout.place")(function* (userId: string) {
 })
 
 const fetchRecommendations = Effect.fn("recommendations.fetch")(function* (userId: string) {
-  const skus = yield* Effect.all(Array.makeBy(3, () => randomSku))
+  const skus = yield* Effect.all(
+    Array.makeBy(3, () => randomSku),
+    { concurrency: 1 },
+  )
 
   yield* Effect.annotateCurrentSpan({ "user.id": userId, "recommendations.count": skus.length })
-  yield* Effect.forEach(skus, (sku) => cacheGet("products", sku), { concurrency: "unbounded", discard: true })
+  yield* Effect.forEach(skus, (sku) => cacheGet("products", sku), { concurrency: 3, discard: true })
 })
 
 const loadProfile = Effect.fn("profile.load")(function* (userId: string) {
@@ -232,7 +243,9 @@ const handleRequest = Effect.fn("http.request")(function* (requestId: number) {
   const userId = `user-${userNumber}`
 
   yield* Effect.annotateCurrentSpan({ "request.id": requestId, "http.method": route.method, "http.route": route.path })
-  yield* Effect.logInfo(`${route.method} ${route.path}`)
+  yield* Effect.logInfo("request routed").pipe(
+    Effect.annotateLogs({ "http.method": route.method, "http.route": route.path }),
+  )
   yield* authenticate(userId)
   yield* route.handle(userId)
   yield* renderPage(route.template)

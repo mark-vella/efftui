@@ -51,7 +51,7 @@ import {
   InspectorUrl,
   inspectorClientLayer,
 } from "./InspectorClient.ts"
-import { debuggeeTestTimeout, spawnInspectable } from "./fixtures/inspectable-process.ts"
+import { debuggeeTestTimeout, greeterKeyIn, spawnInspectable } from "./fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "./fixtures/inspectable-process.ts"
 import { instrumentationApi, instrumentationSource } from "./instrumentation.ts"
 
@@ -81,9 +81,9 @@ const controllerOf = (update: {
 
 const variable = (name: string, display: string): Variable => ({ name, value: RemoteValue.Primitive({ display }) })
 
-const fakeUrl = Schema.decodeSync(InspectorUrl)("ws://127.0.0.1:9229/fake")
+const fakeUrl = InspectorUrl.make(new URL("ws://127.0.0.1:9229/fake"))
 
-const unreachable = Schema.decodeSync(InspectorUrl)("ws://127.0.0.1:1/nobody")
+const unreachable = InspectorUrl.make(new URL("ws://127.0.0.1:1/nobody"))
 
 const pausedAtStatement = DebuggeeState.Paused({ reason: "other", location: Option.none() })
 
@@ -115,7 +115,12 @@ const fakeSession = Effect.fnUntraced(function* (overrides: Partial<DebugSession
 
 const over = (session: DebugSession, detach: Effect.Effect<void> = Effect.void) =>
   debugAuthorityWithoutDependenciesLayer.pipe(
-    Layer.provide(Layer.succeed(CurrentSession, CurrentSession.of({ attach: () => Effect.succeed(session), detach }))),
+    Layer.provide(
+      Layer.succeed(
+        CurrentSession,
+        CurrentSession.of({ attach: Effect.fn("CurrentSession.attach")(() => Effect.succeed(session)), detach }),
+      ),
+    ),
     Layer.provide(BunCrypto.layer),
   )
 
@@ -165,7 +170,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("DebugAuthority over a %s debug
           })
           .pipe(Effect.flip)
 
-        yield* Effect.sleep("300 millis")
+        const afterRefusals = yield* authority.fibers(Option.none())
         const later = yield* authority.status
 
         expect(refusedLease).toBeInstanceOf(LeaseHeld)
@@ -173,6 +178,8 @@ describe.each<InspectorRuntime>(["node", "bun"])("DebugAuthority over a %s debug
         expect(refusedInterrupt).toMatchObject({ holder: tui })
         expect(DebuggerState.guards.Paused(later.state)).toBe(true)
         expect(later.pauseGeneration).toBe(paused.status.pauseGeneration)
+        expect(afterRefusals.pauseGeneration).toBe(paused.status.pauseGeneration)
+        expect(Array.map(afterRefusals.value, ({ id }) => id)).toContain(target.id)
       }),
     debuggeeTestTimeout,
   )
@@ -203,7 +210,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("DebugAuthority over a %s debug
           paused.status.pauseGeneration,
         ])
         expect(controllerOf({ status: after })).toEqual(Option.some(tui))
-        expect(services.value.map(({ name }) => name)).toContain("fixture/Greeter")
+        expect(services.value.map(({ name }) => name)).toContain(greeterKeyIn("pausing-program"))
       }),
     debuggeeTestTimeout,
   )
@@ -350,7 +357,8 @@ describe("the controller lease", () => {
       expect(outcome.next).toMatchObject({
         lease: Option.some({ holder: agent, reason: DetachReason.cases.AgentControlRevoked.make({}) }),
       })
-      expect(yield* Ref.get(calls)).toEqual([])
+      const made = yield* Ref.get(calls)
+      expect(made).toEqual([])
     }),
   )
 })
@@ -479,9 +487,9 @@ describe("an idle agent holder", () => {
         const authority = yield* DebugAuthority
         yield* authority.setAgentControl({ enabled: true, by: tui })
 
-        const renewing = yield* Effect.sleep(Duration.seconds(180)).pipe(
-          Effect.andThen(Deferred.await(token)),
+        const renewing = yield* Deferred.await(token).pipe(
           Effect.flatMap((lease) => authority.renew(Option.some(lease))),
+          Effect.delay(Duration.seconds(180)),
           Effect.forkChild,
         )
 
@@ -571,7 +579,9 @@ describe("an idle agent holder", () => {
         yield* attachAs(tui)
         yield* TestClock.adjust(Duration.hours(1))
 
-        return controllerOf({ status: yield* authority.status })
+        const status = yield* authority.status
+
+        return controllerOf({ status })
       }).pipe(Effect.provide(over(session)))
 
       expect(outcome).toEqual(Option.some(tui))
@@ -605,7 +615,8 @@ describe("debugger commands", () => {
       expect(outcome.second.lease).toBe(outcome.first.lease)
       expect(outcome.stale).toEqual(StaleState.make({ generation: "attachment", requested: 1, current: 2 }))
       expect(outcome.callsAfterStale).toEqual([])
-      expect(yield* Ref.get(calls)).toEqual(["pause"])
+      const made = yield* Ref.get(calls)
+      expect(made).toEqual(["pause"])
     }),
   )
 
@@ -634,7 +645,8 @@ describe("debugger commands", () => {
       }).pipe(Effect.provide(over(session)))
 
       expect(stale).toEqual(StaleState.make({ generation: "pause", requested: 1, current: 2 }))
-      expect(Array.filter(yield* Ref.get(calls), (call) => call.startsWith("interrupt"))).toEqual([])
+      const made = yield* Ref.get(calls)
+      expect(Array.filter(made, (call) => call.startsWith("interrupt"))).toEqual([])
     }),
   )
 
@@ -662,7 +674,8 @@ describe("debugger commands", () => {
       }).pipe(Effect.provide(over(session)))
 
       expect(busy).toEqual(CommandBusy.make({}))
-      expect(yield* Ref.get(calls)).toEqual([])
+      const made = yield* Ref.get(calls)
+      expect(made).toEqual([])
     }),
   )
 
@@ -690,7 +703,8 @@ describe("debugger commands", () => {
       }).pipe(Effect.provide(over(session)))
 
       expect(unknown).toEqual(OutcomeUnknown.make({ command: "pause", timeout: Duration.seconds(10) }))
-      expect(yield* Ref.get(attempts)).toBe(1)
+      const attempted = yield* Ref.get(attempts)
+      expect(attempted).toBe(1)
     }),
   )
 
@@ -800,7 +814,8 @@ describe("ending an attachment", () => {
 
           expect(detachedBecause(detached)).toEqual(Option.some(reason))
           expect(detached.status.state).toEqual(DebuggerState.cases.Detached.make({}))
-          expect(yield* Ref.get(detaches.count)).toBe(1)
+          const detachCount = yield* Ref.get(detaches.count)
+          expect(detachCount).toBe(1)
         }),
     )
   }
@@ -863,7 +878,8 @@ describe("ending an attachment", () => {
 
       expect(outcome.state).toEqual(DebuggerState.cases.Detached.make({}))
       expect(controllerOf({ status: outcome })).toEqual(Option.some(tui))
-      expect(yield* Ref.get(detaches.count)).toBe(1)
+      const detachCount = yield* Ref.get(detaches.count)
+      expect(detachCount).toBe(1)
     }),
   )
 
@@ -874,12 +890,15 @@ describe("ending an attachment", () => {
         const { session } = yield* fakeSession()
 
         const current = CurrentSession.of({
-          attach: (url) =>
-            url.href === unreachable.href
-              ? Effect.fail(
-                  InspectorError.make({ reason: InspectorConnectFailed.make({ url: url.href, cause: Option.none() }) }),
-                )
-              : Effect.succeed(session),
+          attach: Effect.fn("CurrentSession.attach")(function* (url) {
+            if (url.href === unreachable.href) {
+              return yield* InspectorError.make({
+                reason: InspectorConnectFailed.make({ url: url.href, cause: Option.none() }),
+              })
+            }
+
+            return session
+          }),
           detach: Effect.void,
         })
 
@@ -916,8 +935,9 @@ describe("ending an attachment", () => {
       const { session } = yield* fakeSession()
 
       const current = CurrentSession.of({
-        attach: () =>
+        attach: Effect.fn("CurrentSession.attach")(() =>
           Deferred.succeed(connecting, undefined).pipe(Effect.andThen(Deferred.await(connected)), Effect.as(session)),
+        ),
         detach: Ref.update(detaches, (count) => count + 1),
       })
 
@@ -944,7 +964,8 @@ describe("ending an attachment", () => {
       expect(outcome.refused).toEqual(AgentControlDisabled.make({}))
       expect(outcome.status.state).toEqual(DebuggerState.cases.Detached.make({}))
       expect(controllerOf({ status: outcome.status })).toEqual(Option.none())
-      expect(yield* Ref.get(detaches)).toBe(1)
+      const detachCount = yield* Ref.get(detaches)
+      expect(detachCount).toBe(1)
     }),
   )
 })
@@ -961,7 +982,7 @@ const interruptedAfter = <A, E, R>(yields: number, call: Effect.Effect<A, E, R>)
 const agentHolds = (status: DebuggerStatus) => Option.exists(controllerOf({ status }), ({ kind }) => kind === "agent")
 
 const sweep = <E>(outcomeAfter: (yields: number) => Effect.Effect<string, E, Scope.Scope>) =>
-  Effect.forEach(interruptPoints, (yields) => Effect.scoped(outcomeAfter(yields))).pipe(
+  Effect.forEach(interruptPoints, (yields) => Effect.scoped(outcomeAfter(yields)), { concurrency: 1 }).pipe(
     Effect.map(Array.dedupeAdjacent),
   )
 
@@ -999,7 +1020,9 @@ describe("a call interrupted at each step", () => {
             yield* authority.setAgentControl({ enabled: true, by: tui })
             yield* interruptedAfter(yields, authority.acquire(agent))
 
-            if (!agentHolds(yield* authority.status)) {
+            const current = yield* authority.status
+
+            if (!agentHolds(current)) {
               return "untouched"
             }
 
@@ -1064,7 +1087,10 @@ describe("a call interrupted at each step", () => {
                 yield* Deferred.succeed(held, undefined)
                 yield* Fiber.join(pausing)
 
-                return endingOutcome(yield* settled, yield* Ref.get(detaches.count))
+                const settledStatus = yield* settled
+                const detachCount = yield* Ref.get(detaches.count)
+
+                return endingOutcome(settledStatus, detachCount)
               }).pipe(Effect.provide(over(session, detaches.increment)))
             }),
           )
@@ -1114,7 +1140,8 @@ describe("the pause capture", () => {
       expect(reveals.map(({ value }) => value.values.map(({ name }) => name))).toEqual(
         Array.makeBy(8, () => ["Fiber Defect"]),
       )
-      expect(yield* Ref.get(calls)).toEqual(["takePauseReveal", "takePauseReveal"])
+      const made = yield* Ref.get(calls)
+      expect(made).toEqual(["takePauseReveal", "takePauseReveal"])
     }),
   )
 
@@ -1297,11 +1324,12 @@ for (const acquiredFirst of [false, true]) {
           Layer.provide([
             BunCrypto.layer,
             Layer.succeed(CurrentSession, {
-              attach: () =>
+              attach: Effect.fn("CurrentSession.attach")(() =>
                 Deferred.succeed(started, undefined).pipe(
                   Effect.andThen(Effect.never),
                   Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined)),
                 ),
+              ),
               detach: Effect.void,
             }),
           ]),
@@ -1309,14 +1337,19 @@ for (const acquiredFirst of [false, true]) {
 
         yield* Effect.gen(function* () {
           const authority = yield* DebugAuthority
-          const lease = acquiredFirst ? Option.some((yield* authority.acquire(tui)).lease) : Option.none<LeaseToken>()
+
+          const lease = acquiredFirst
+            ? yield* authority.acquire(tui).pipe(Effect.map((granted) => Option.some(granted.lease)))
+            : Option.none<LeaseToken>()
+
           const attaching = yield* authority.attach({ consumer: tui, lease, url: fakeUrl }).pipe(Effect.forkScoped)
 
           yield* Deferred.await(started)
           yield* TestClock.adjust("10 seconds")
           yield* Deferred.await(interrupted)
           yield* Fiber.await(attaching)
-          expect((yield* authority.status).controller).toEqual(Option.none())
+          const afterExpiry = yield* authority.status
+          expect(afterExpiry.controller).toEqual(Option.none())
           const update = yield* updateWhere(({ change }) => DebuggerChange.guards.LeaseEnded(change))
 
           expect(update.change).toEqual(
@@ -1340,8 +1373,9 @@ it.effect("binding during connect preserves the HTTP TUI lease beyond its initia
       Layer.provide([
         BunCrypto.layer,
         Layer.succeed(CurrentSession, {
-          attach: () =>
+          attach: Effect.fn("CurrentSession.attach")(() =>
             Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(finish)), Effect.as(session)),
+          ),
           detach: Effect.void,
         }),
       ]),
@@ -1349,19 +1383,22 @@ it.effect("binding during connect preserves the HTTP TUI lease beyond its initia
 
     yield* Effect.gen(function* () {
       const authority = yield* DebugAuthority
-      const lease = Option.some((yield* authority.acquire(tui)).lease)
+      const acquired = yield* authority.acquire(tui)
+      const lease = Option.some(acquired.lease)
       const attaching = yield* authority.attach({ consumer: tui, lease, url: fakeUrl }).pipe(Effect.forkScoped)
 
       yield* Deferred.await(started)
       yield* TestClock.adjust("9 seconds")
       yield* authority.bindStream(lease)
       yield* TestClock.adjust("1 hour")
-      expect(Option.map((yield* authority.status).controller, ({ consumer }) => consumer)).toEqual(Option.some(tui))
+      const held = yield* authority.status
+      expect(Option.map(held.controller, ({ consumer }) => consumer)).toEqual(Option.some(tui))
       yield* Deferred.succeed(finish, undefined)
       const attached = yield* Fiber.join(attaching)
 
       expect(lease).toEqual(Option.some(attached.lease))
-      expect(DebuggerState.guards.Running((yield* authority.status).state)).toBe(true)
+      const connected = yield* authority.status
+      expect(DebuggerState.guards.Running(connected.state)).toBe(true)
     }).pipe(Effect.provide(authorityLayer), Effect.provideService(RemoteLeaseAdmission, true))
   }),
 )

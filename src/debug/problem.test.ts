@@ -42,7 +42,7 @@ import { testEffect } from "@efftui/testing/effect-test.ts"
 import { asDebugProblem, DebugProblem } from "./problem.ts"
 import type { DebugFailure, Remedy } from "./problem.ts"
 
-const it = testEffect(Layer.merge(commandRequestsLayer, Logger.layer([])))
+const it = commandRequestsLayer.pipe(Layer.merge(Logger.layer([])), testEffect)
 
 const claude: Consumer = { kind: "agent", name: "claude" }
 
@@ -206,7 +206,7 @@ describe("debug problems", () => {
     it.effect(`'${problem}' with ${remedy}`, () =>
       Effect.gen(function* () {
         yield* TestClock.adjust("12 seconds")
-        const debugProblem = yield* asDebugProblem(Effect.fail(failure)).pipe(Effect.flip)
+        const debugProblem = yield* failure.pipe(Effect.fail, asDebugProblem, Effect.flip)
 
         expect(debugProblem).toEqual(
           DebugProblem.make({ problem: { text: problem, heldBy: Option.fromUndefinedOr(heldBy) }, remedy }),

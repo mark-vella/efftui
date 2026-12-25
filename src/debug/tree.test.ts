@@ -11,12 +11,12 @@ const variable = (name: string): Variable => ({ name, value: RemoteValue.Primiti
 const hostileNames = ["\ud800", "\udc00", "\ud83d", "\ude00", "😀", "�", "a/b", "a#2", "1:a/1:b", "a", "a", "b"]
 
 const keyOf = (names: ReadonlyArray<string>, at: number) =>
-  variableNodes("context", Array.map(names, variable))[at]?.key
+  variableNodes(Array.map(names, variable), "context")[at]?.key
 
 describe("variable identity", () => {
   test("keeps every inspector name whole and tells each variable apart, nested ones included", () => {
-    const roots = variableNodes("context", Array.map(hostileNames, variable))
-    const children = Array.flatMap(roots, (root) => variableNodes(root.key, [variable("b"), variable("\ud800")]))
+    const roots = variableNodes(Array.map(hostileNames, variable), "context")
+    const children = Array.flatMap(roots, (root) => variableNodes([variable("b"), variable("\ud800")], root.key))
     const keys = Array.map([...roots, ...children], ({ key }) => key)
 
     expect(Array.map(roots, ({ label, detail }) => [label, detail])).toEqual([

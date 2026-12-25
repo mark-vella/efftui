@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import * as Option from "effect/Option"
 import * as References from "effect/References"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { fileURLToPath } from "node:url"
@@ -30,9 +31,10 @@ import {
 import type { DebugSession, FiberInfo, Variable } from "./EffectDebugger.ts"
 import { InspectorClient, InspectorError, InspectorUnresponsive, inspectorClientLayer } from "./InspectorClient.ts"
 import type { InspectorUrl } from "./InspectorClient.ts"
-import { debuggeeTestTimeout, spawnInspectable } from "./fixtures/inspectable-process.ts"
+import { debuggeeTestTimeout, greeterKeyIn, spawnInspectable } from "./fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "./fixtures/inspectable-process.ts"
 import { instrumentationApi, instrumentationOwner, instrumentationVersion } from "./instrumentation.ts"
+import { jsonLiteral } from "./json-literal.ts"
 
 const it = testEffect(Layer.mergeAll(effectDebuggerLayer, inspectorClientLayer))
 
@@ -61,12 +63,12 @@ const NumberReply = Schema.Struct({ result: Schema.Struct({ value: Schema.Int })
 const plantInstrumentation = (url: InspectorUrl, api: string) =>
   evaluateIn(url, `${instrumentationApi} = ${api}`, Schema.Json)
 
-const foreignWritesKey = JSON.stringify("fixture/foreignWrites")
+const foreignWritesKey = jsonLiteral("fixture/foreignWrites")
 
-const attributeReadsKey = JSON.stringify("fixture/attributeReads")
+const attributeReadsKey = jsonLiteral("fixture/attributeReads")
 
 const fiberEntry = (id: number, span: string | null) =>
-  JSON.stringify({
+  jsonLiteral({
     id,
     current: id === 3,
     interruptible: true,
@@ -101,8 +103,14 @@ const plantForeignFiberHook = (url: InspectorUrl, configurable: boolean) =>
 
 const foreignWritesAfterDetach = Effect.fnUntraced(function* (url: InspectorUrl) {
   const before = yield* evaluateIn(url, `globalThis[${foreignWritesKey}]`, NumberReply)
-  yield* Effect.sleep("300 millis")
-  const after = yield* evaluateIn(url, `globalThis[${foreignWritesKey}]`, NumberReply)
+
+  const after = yield* evaluateIn(url, `globalThis[${foreignWritesKey}]`, NumberReply).pipe(
+    Effect.repeat({
+      until: ({ result }) => result.value > before.result.value,
+      schedule: Schedule.spaced("20 millis"),
+    }),
+    Effect.timeout("5 seconds"),
+  )
 
   return after.result.value - before.result.value
 })
@@ -179,7 +187,7 @@ const pauseReasons: Array<{
   debuggerStatementLine: number
   pauseRequest: string
 }> = [
-  { runtime: "node", debuggerStatement: "other", debuggerStatementLine: 10, pauseRequest: "other" },
+  { runtime: "node", debuggerStatement: "other", debuggerStatementLine: 12, pauseRequest: "other" },
   {
     runtime: "bun",
     debuggerStatement: "DebuggerStatement",
@@ -197,10 +205,10 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         yield* awaitPause(session)
 
         const context = yield* session.context
-        const greeter = context.find((variable) => variable.name === "fixture/Greeter")
+        const greeter = context.find((variable) => variable.name === greeterKeyIn("pausing-program"))
         const greeterFields = greeter === undefined ? [] : yield* expand(session, greeter)
 
-        expect(context.map((variable) => variable.name)).toContain("fixture/Greeter")
+        expect(context.map((variable) => variable.name)).toContain(greeterKeyIn("pausing-program"))
         expect(rows(greeterFields)).toEqual([["greeting", '"hello"']])
       }),
     debuggeeTestTimeout,
@@ -218,12 +226,12 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         expect(spans.map(spanSummary)).toEqual([
           {
             name: "fixture.inner",
-            location: { path: fixturePath("pausing-program.ts"), line: 14, column: 10 },
+            location: { path: fixturePath("pausing-program.ts"), line: 16, column: 10 },
             attributes: [["fixture.attempt", "1"]],
           },
           {
             name: "fixture.outer",
-            location: { path: fixturePath("pausing-program.ts"), line: 15, column: 10 },
+            location: { path: fixturePath("pausing-program.ts"), line: 17, column: 10 },
             attributes: [],
           },
         ])
@@ -243,7 +251,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         const now = yield* DateTime.now
 
         expect(paused.span).toEqual(Option.some("fixture.inner"))
-        expect(paused.location).toEqual(Option.some({ path: fixturePath("pausing-program.ts"), line: 14, column: 10 }))
+        expect(paused.location).toEqual(Option.some({ path: fixturePath("pausing-program.ts"), line: 16, column: 10 }))
         expect(rows(paused.attributes)).toEqual([["fixture.attempt", "1"]])
         expect(paused.interruptible).toBe(true)
         expect(paused.interrupted).toBe(false)
@@ -350,7 +358,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         expect(paused.reason).toBe(reasons.debuggerStatement)
         expect(Option.getOrNull(reveal.location)).toEqual({
           path: fixturePath("defect-program.ts"),
-          line: 8,
+          line: 10,
           column: 73,
         })
         expect(reveal.values.map((variable) => variable.name)).toEqual(["Fiber Defect"])
@@ -375,7 +383,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         const fibers = yield* session.fibers
         const dying = currentFiber(fibers)
 
-        expect(context.map((variable) => variable.name)).toContain("fixture/Greeter")
+        expect(context.map((variable) => variable.name)).toContain(greeterKeyIn("defect-program"))
         expect(spans.map(spanSummary).map(({ name }) => name)).toEqual(["fixture.worker"])
         expect(dying?.span).toEqual(Option.some("fixture.worker"))
       }),
@@ -389,7 +397,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         const session = yield* attach(runtime, "joined-defect-program.ts")
 
         yield* session.setPauseOnDefects(true)
-        const defects = yield* Effect.forEach([1, 2, 3], () => revealedDefectThenResume(session))
+        const defects = yield* Effect.forEach([1, 2, 3], () => revealedDefectThenResume(session), { concurrency: 1 })
         const attempts = defects.flat().map((defect) => Number(/fixture defect (\d+)/.exec(defect ?? "")?.[1]))
 
         expect(attempts.map((attempt) => attempt - (attempts[0] ?? 0))).toEqual([0, 1, 2])
@@ -514,7 +522,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
         const foreignWrites = yield* foreignWritesAfterDetach(debuggee.url)
 
         expect(foreignWrites).toBeGreaterThan(0)
-        expect(services).toContain("fixture/Greeter")
+        expect(services).toContain(greeterKeyIn("defect-program"))
       }),
     debuggeeTestTimeout,
   )
@@ -532,7 +540,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
         const foreignWrites = yield* foreignWritesAfterDetach(debuggee.url)
 
         expect(foreignWrites).toBeGreaterThan(0)
-        expect(services).toContain("fixture/Greeter")
+        expect(services).toContain(greeterKeyIn("defect-program"))
       }),
     debuggeeTestTimeout,
   )
@@ -560,7 +568,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
         yield* plantInstrumentation(
           debuggee.url,
           `{
-          owner: ${JSON.stringify(instrumentationOwner)},
+          owner: ${jsonLiteral(instrumentationOwner)},
           version: ${instrumentationVersion},
           context: () => { throw new Error("broken context") },
           fibers: () => "not a list of fibers"
@@ -591,7 +599,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
         yield* plantInstrumentation(
           debuggee.url,
           `{
-          owner: ${JSON.stringify(instrumentationOwner)},
+          owner: ${jsonLiteral(instrumentationOwner)},
           version: ${instrumentationVersion},
           fibers: () => [${fiberEntry(3, "demo.order")}, ${fiberEntry(4, "demo.restock")}, ${fiberEntry(5, null)}],
           fiberSpanAttributes: () => {
@@ -629,13 +637,15 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
     "skips a span frame or fiber it cannot read, logs a warning naming its index, and keeps the rest",
     () =>
       Effect.gen(function* () {
-        const warnings: Array<{ readonly message: string; readonly entryIndex: unknown }> = []
+        const warnings: Array<{ readonly message: string; readonly operation: unknown; readonly entryIndex: unknown }> =
+          []
 
         const collectWarnings = Logger.layer([
           Logger.make(({ logLevel, message, fiber }) => {
             if (logLevel === "Warn") {
               warnings.push({
                 message: String(Array.ensure(message)[0]),
+                operation: fiber.getRef(References.CurrentLogAnnotations)["debugger.operation"],
                 entryIndex: fiber.getRef(References.CurrentLogAnnotations)["debugger.entryIndex"],
               })
             }
@@ -646,7 +656,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
         yield* plantInstrumentation(
           debuggee.url,
           `{
-          owner: ${JSON.stringify(instrumentationOwner)},
+          owner: ${jsonLiteral(instrumentationOwner)},
           version: ${instrumentationVersion},
           spanStack: () => [
             { _tag: "Span", spanId: 7, traceId: "trace", name: "unreadable", location: null },
@@ -681,8 +691,8 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
         ])
         expect(fibers.map((fiber) => fiber.id)).toEqual([FiberId.make(3)])
         expect(warnings).toEqual([
-          { message: "EffectDebugger skipped an unreadable spanStack entry", entryIndex: 0 },
-          { message: "EffectDebugger skipped an unreadable fibers entry", entryIndex: 1 },
+          { message: "EffectDebugger skipped an unreadable entry", operation: "spanStack", entryIndex: 0 },
+          { message: "EffectDebugger skipped an unreadable entry", operation: "fibers", entryIndex: 1 },
         ])
       }),
     debuggeeTestTimeout,
@@ -714,7 +724,7 @@ it.live(
       const services = (yield* session.context).map((variable) => variable.name)
 
       expect(second).toEqual(DebuggerAlreadyAttached.make({}))
-      expect(services).toContain("fixture/Greeter")
+      expect(services).toContain(greeterKeyIn("defect-program"))
     }),
   debuggeeTestTimeout,
 )

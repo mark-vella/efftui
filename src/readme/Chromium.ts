@@ -17,6 +17,7 @@ import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { InspectorClient, InspectorUrl, inspectorClientLayer } from "@efftui/debugger/InspectorClient.ts"
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 
 import { BrowserFailed } from "./error.ts"
 
@@ -37,7 +38,7 @@ const Ready = Schema.Struct({ result: Schema.Struct({ value: Schema.Boolean }) }
 
 const Ignored = Schema.Unknown
 
-const isLoaded = (url: string) => `location.href === ${JSON.stringify(url)} && document.readyState === "complete"`
+const isLoaded = (url: string) => `location.href === ${jsonLiteral(url)} && document.readyState === "complete"`
 
 const frameBox = `document.fonts.ready.then(() => {
   const { x, y, width, height } = document.querySelector(".frame").getBoundingClientRect()
@@ -60,7 +61,7 @@ const failedTo = (step: string) => (cause: unknown) => BrowserFailed.make({ step
 export class Chromium extends Context.Service<
   Chromium,
   { readonly open: Effect.Effect<ChromiumPage, BrowserFailed, Scope.Scope> }
->()("efftui/readme/Chromium") {}
+>()("@markvella/efftui/readme/Chromium") {}
 
 export const chromiumLayer = Layer.effect(
   Chromium,
@@ -99,7 +100,14 @@ export const chromiumLayer = Layer.effect(
         .pipe(Effect.mapError(failedTo("create its profile")))
 
       yield* spawner
-        .spawn(ChildProcess.make("chromium", flags(profile), { stdin: "ignore", stdout: "ignore", stderr: "ignore" }))
+        .spawn(
+          ChildProcess.make("chromium", flags(profile), {
+            stdin: "ignore",
+            stdout: "ignore",
+            stderr: "ignore",
+            forceKillAfter: "5 seconds",
+          }),
+        )
         .pipe(Effect.mapError(failedTo("start")))
 
       const port = yield* debuggingPort(profile)

@@ -66,6 +66,7 @@ it.live(
           const handle = yield* spawner.spawn(
             ChildProcess.make(process.execPath, [path.join(import.meta.dirname, "fixtures", "lease-writer.ts")], {
               stdin: "ignore",
+              forceKillAfter: "5 seconds",
               env: {
                 HOME: home,
                 XDG_CONFIG_HOME: path.join(home, "config"),
@@ -122,7 +123,8 @@ it.live(
         expect(kept.instanceId).toBe("instance")
         expect(kept.consumer).toEqual(consumer)
         expect(kept.leaseToken).toMatch(/^writer-[0-7]-[0-9]+$/)
-        expect((yield* fs.stat(file)).mode & 0o777).toBe(0o600)
+        const stat = yield* fs.stat(file)
+        expect(stat.mode & 0o777).toBe(0o600)
       }
     }),
   30_000,
@@ -154,18 +156,28 @@ it.live("retiring an old token preserves newer tokens and another consumer, and 
     yield* Effect.gen(function* () {
       yield* storeLease(record, consumer, old)
       yield* storeLease(record, beta, fresh)
+
       const beforeNames = yield* fs.glob("**/*.json", { root })
-      const before = yield* Effect.forEach(beforeNames, (name) => fs.readFileString(path.join(root, name)))
+
+      const before = yield* Effect.forEach(beforeNames, (name) => fs.readFileString(path.join(root, name)), {
+        concurrency: 1,
+      })
 
       yield* storeLease(record, beta, fresh)
       const afterNames = yield* fs.glob("**/*.json", { root })
-      const after = yield* Effect.forEach(afterNames, (name) => fs.readFileString(path.join(root, name)))
+
+      const after = yield* Effect.forEach(afterNames, (name) => fs.readFileString(path.join(root, name)), {
+        concurrency: 1,
+      })
+
       expect(after).toEqual(before)
 
       yield* forgetLease(record, consumer, old)
       yield* sweepLeases(record)
-      expect(yield* storedLease(record, beta)).toEqual(Option.some(fresh))
-      expect(yield* storedLease(record, consumer)).toEqual(Option.none())
+      const betaLease = yield* storedLease(record, beta)
+      expect(betaLease).toEqual(Option.some(fresh))
+      const writerLease = yield* storedLease(record, consumer)
+      expect(writerLease).toEqual(Option.none())
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_STATE_HOME: home }))))
   }),
 )

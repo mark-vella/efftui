@@ -42,7 +42,8 @@ it.live(
 
       expect(status.exitCode).toBe(ChildProcessSpawner.ExitCode(1))
       expect(status.stdout).toBe(`{"_tag":"NoSession","port":${port},"record":"Missing"}\n`)
-      expect(yield* within(readSessionRecord(port))).toEqual(Option.none())
+      const unregistered = yield* within(readSessionRecord(port))
+      expect(unregistered).toEqual(Option.none())
 
       const bare = yield* runAgentCli(["session", "--port", `${port}`], { home, cwd })
       const view = yield* decode(SessionView)(bare.stdout)
@@ -77,8 +78,10 @@ for (const command of ["stop", "restart"] as const) {
 
         expect(result.exitCode).toBe(ChildProcessSpawner.ExitCode(1))
         expect(failure.sessionCwd).toBe(session.record.cwd)
-        expect(yield* isAlive(session.record.pid)).toBe(true)
-        expect(yield* within(readSessionRecord(port))).toEqual(Option.some(session.record))
+        const alive = yield* isAlive(session.record.pid)
+        expect(alive).toBe(true)
+        const registered = yield* within(readSessionRecord(port))
+        expect(registered).toEqual(Option.some(session.record))
       }),
     60_000,
   )
@@ -103,7 +106,8 @@ for (const command of ["stop", "restart"] as const) {
           const result = yield* runAgentCli(["session", command, ...flags], { home, cwd: home })
 
           expect(result.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
-          expect(yield* isAlive(session.record.pid)).toBe(false)
+          const alive = yield* isAlive(session.record.pid)
+          expect(alive).toBe(false)
 
           if (command === "restart") {
             const replacement = yield* decode(SessionInfo)(result.stdout)
@@ -112,7 +116,8 @@ for (const command of ["stop", "restart"] as const) {
             expect(replacement.port).toBe(port)
           } else {
             expect(result.stdout).toContain('"forced":true')
-            expect(yield* within(readSessionRecord(port))).toEqual(Option.none())
+            const registered = yield* within(readSessionRecord(port))
+            expect(registered).toEqual(Option.none())
           }
         }),
       60_000,
@@ -147,9 +152,12 @@ for (const command of ["stop", "restart"] as const) {
         expect(result.stdout).toContain('"kind":"WriteFailed"')
         expect(result.stderr).toContain("could not export its spans on stop")
         expect(Array.filter(String.split(result.stdout, "\n"), String.isNonEmpty)).toHaveLength(1)
-        expect(yield* isAlive(session.record.pid)).toBe(false)
-        expect(yield* fs.exists(recordFile(home, port))).toBe(false)
-        expect(yield* within(readSessionRecord(port))).toEqual(Option.none())
+        const alive = yield* isAlive(session.record.pid)
+        expect(alive).toBe(false)
+        const recordExists = yield* fs.exists(recordFile(home, port))
+        expect(recordExists).toBe(false)
+        const registered = yield* within(readSessionRecord(port))
+        expect(registered).toEqual(Option.none())
       }),
     60_000,
   )
@@ -182,10 +190,10 @@ it.live(
       expect(result.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
       expect(result.stdout).toContain('"forced":false')
       expect(exports).toHaveLength(1)
-      expect(yield* fs.readFileString(exports[0]!)).toContain("fixture.request")
-      expect(Array.filter(yield* fs.readDirectory(stateFile(home, "sessions")), String.endsWith(".stop.json"))).toEqual(
-        [],
-      )
+      const exported = yield* fs.readFileString(exports[0]!)
+      expect(exported).toContain("fixture.request")
+      const sessionFiles = yield* fs.readDirectory(stateFile(home, "sessions"))
+      expect(Array.filter(sessionFiles, String.endsWith(".stop.json"))).toEqual([])
     }),
   60_000,
 )

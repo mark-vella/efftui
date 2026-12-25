@@ -1,14 +1,16 @@
+import { jsonLiteral } from "./json-literal.ts"
+
 const instrumentationKey = "efftui/instrumentation"
 
 export const instrumentationOwner = "@markvella/efftui"
 
 export const instrumentationVersion = 4
 
-export const instrumentationApi = `globalThis[${JSON.stringify(instrumentationKey)}]`
+export const instrumentationApi = `globalThis[${jsonLiteral(instrumentationKey)}]`
 
 export const instrumentationSource = String.raw`(() => {
-  const key = ${JSON.stringify(instrumentationKey)}
-  const owner = ${JSON.stringify(instrumentationOwner)}
+  const key = ${jsonLiteral(instrumentationKey)}
+  const owner = ${jsonLiteral(instrumentationOwner)}
   const version = ${instrumentationVersion}
 
   const existing = globalThis[key]

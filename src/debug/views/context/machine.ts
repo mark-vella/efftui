@@ -26,7 +26,7 @@ import { contextDetails, noSourceLocation } from "./pane.ts"
 
 const captureContext = createEffectLogic(
   capturedRead((authority) => authority.context(Option.none())).pipe(
-    Effect.map(({ pause, value }) => ({ pause, nodes: variableNodes("context", value) })),
+    Effect.map(({ pause, value }) => ({ pause, nodes: variableNodes(value, "context") })),
   ),
 )
 
@@ -62,10 +62,10 @@ export const contextPanelMachine = setupEffect({
     "TREE.RESIZED": ({ event }) => ({ context: { viewport: event.rows } }),
     "VIEWPORT.RESIZED": ({ event }) => ({ context: { body: event } }),
     "FACTS.CHANGED": ({ event }) => ({ context: { facts: event.facts } }),
-    "DETAILS.SCROLL_DOWN": (args) => ({ context: detailsMoved(args, contextDetails, 1) }),
-    "DETAILS.SCROLL_UP": (args) => ({ context: detailsMoved(args, contextDetails, -1) }),
+    "DETAILS.SCROLL_DOWN": (args) => ({ context: detailsMoved({ ...args, detailsOf: contextDetails, offset: 1 }) }),
+    "DETAILS.SCROLL_UP": (args) => ({ context: detailsMoved({ ...args, detailsOf: contextDetails, offset: -1 }) }),
     "DETAILS.COPY": (args, enq) =>
-      enq(args.actions.requestDetailsCopy, { ...args, params: detailsCopy(args, contextDetails) }),
+      enq(args.actions.requestDetailsCopy, { ...args, params: detailsCopy({ ...args, detailsOf: contextDetails }) }),
     "VALUE.COPY": (args, enq) => enq(args.actions.requestCopy, args),
     "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args),
   },

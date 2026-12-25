@@ -1,3 +1,4 @@
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 
@@ -35,14 +36,17 @@ const indentOf = (depth: number, cells: number) => {
   return `${"  ".repeat(Number.max(most - Math.ceil(marker.length / 2), 0))}${marker}`
 }
 
-export const labelColumn = (row: TreeRow, cells: number) => {
+export const labelColumn: {
+  (cells: number): (row: TreeRow) => string
+  (row: TreeRow, cells: number): string
+} = Function.dual(2, (row: TreeRow, cells: number): string => {
   const lead = `${indentOf(row.depth, cells)}${glyph(row)} `
 
   return padEndToCells(
     `${lead}${endEllipsis(displayText(row.node.label), Number.max(cells - lead.length - 1, 0))}`,
     cells,
   )
-}
+})
 
 const isInterrupting = (row: TreeRow) =>
   Option.exists(Option.liftPredicate(row.node.subject, NodeSubject.guards.Fiber), ({ fiber }) => fiber.interrupted)

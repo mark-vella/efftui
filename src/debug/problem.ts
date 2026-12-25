@@ -81,7 +81,10 @@ const restartDebuggee = (text: string) => DebugProblem.make({ problem: plainProb
 const followMessage = (text: string) => DebugProblem.make({ problem: plainProblem(text), remedy: "FollowMessage" })
 
 export const failedProblem = (failure: EffectFailure<DebugProblem>) =>
-  Option.getOrElse(Cause.findErrorOption(failure.cause), () => followMessage(failure.message))
+  failure.cause.pipe(
+    Cause.findErrorOption,
+    Option.getOrElse(() => followMessage(failure.message)),
+  )
 
 const inspectorProblem = ({ reason }: InspectorError) =>
   Match.valueTags(reason, {
@@ -100,7 +103,7 @@ const inspectorProblem = ({ reason }: InspectorError) =>
   })
 
 const seenAgo = (lastSeen: DateTime.Utc, now: DateTime.Utc) => {
-  const seconds = Math.round(Duration.toSeconds(DateTime.distance(lastSeen, now)))
+  const seconds = lastSeen.pipe(DateTime.distance(now), Duration.toSeconds, Math.round)
 
   return seconds > 0 ? Duration.format(Duration.seconds(seconds)) : "0s"
 }
@@ -134,7 +137,7 @@ const problemOf = (failure: DebugFailure, now: DateTime.Utc) =>
         remedy: "TakeControl",
       }),
     AgentControlDisabled: () => followMessage("agent control is off; enable it in the TUI before requesting control"),
-    StaleState: (stale) => followMessage(staleProblem(stale)),
+    StaleState: (stale) => stale.pipe(staleProblem, followMessage),
     CommandBusy: () =>
       followMessage("another debugger command is still running; wait for it to finish before trying again"),
     OutcomeUnknown: ({ command, timeout }) =>

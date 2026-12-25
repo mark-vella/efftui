@@ -10,7 +10,7 @@ import type { AnyActorRef } from "xstate"
 import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import type { AppConfig } from "@efftui/config/AppConfig.ts"
 import { DebugAuthority, debugAuthorityLayer } from "@efftui/debugger/DebugAuthority.ts"
-import { debuggeeTestTimeout, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
+import { debuggeeTestTimeout, greeterKeyIn, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import { appConfigTestLayer } from "@efftui/testing/app-layer.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -34,11 +34,11 @@ const panelServices = (config: Layer.Layer<AppConfig>) =>
     Logger.layer([]),
   )
 
-const it = testEffect(panelServices(appConfigTestLayer()))
+const it = appConfigTestLayer().pipe(panelServices, testEffect)
 
-const itIgnoringInnerSpans = testEffect(
-  panelServices(appConfigTestLayer({ debug: { spanStackIgnoreList: ["fixture.unused", "fixture.in*"] } })),
-)
+const itIgnoringInnerSpans = appConfigTestLayer({
+  debug: { spanStackIgnoreList: ["fixture.unused", "fixture.in*"] },
+}).pipe(panelServices, testEffect)
 
 const fixturePath = (fixture: string) => fileURLToPath(new URL(`../debugger/fixtures/${fixture}`, import.meta.url))
 
@@ -86,6 +86,7 @@ const moveTo = Effect.fnUntraced(function* (actor: AnyActorRef, label: (row: str
       (step) => step !== 0,
     ),
     (step) => send(actor, { type: step > 0 ? "CURSOR.NEXT" : "CURSOR.PREV" }),
+    { concurrency: 1 },
   )
 })
 
@@ -97,13 +98,13 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
         yield* attachTo(runtime, "pausing-program.ts")
         const actor = yield* createEffectActor(contextPanelMachine)
 
-        yield* reach(actor, showing("fixture/Greeter: Object"))
-        yield* moveTo(actor, (row) => row.startsWith("fixture/Greeter"))
+        yield* reach(actor, showing(`${greeterKeyIn("pausing-program")}: Object`))
+        yield* moveTo(actor, (row) => row.startsWith(greeterKeyIn("pausing-program")))
         yield* send(actor, { type: "NODE.TOGGLE" })
         const expanded = yield* reach(actor, showing('  greeting: "hello"'))
 
         expect(rowsOf(expanded).filter((row) => row.includes("reet"))).toEqual([
-          "fixture/Greeter: Object",
+          `${greeterKeyIn("pausing-program")}: Object`,
           '  greeting: "hello"',
         ])
       }),
@@ -138,13 +139,13 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
         const expanded = yield* reach(actor, (view) => view.rows.length === 3)
 
         expect(rowsOf(captured)).toEqual([
-          "fixture.inner: pausing-program.ts:14:10",
-          "fixture.outer: pausing-program.ts:15:10",
+          "fixture.inner: pausing-program.ts:16:10",
+          "fixture.outer: pausing-program.ts:17:10",
         ])
         expect(rowsOf(expanded)).toEqual([
-          "fixture.inner: pausing-program.ts:14:10",
+          "fixture.inner: pausing-program.ts:16:10",
           "  fixture.attempt: 1",
-          "fixture.outer: pausing-program.ts:15:10",
+          "fixture.outer: pausing-program.ts:17:10",
         ])
       }),
     debuggeeTestTimeout,
@@ -202,7 +203,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
           "☑ Pause debug on defects",
           "Fiber Defect: Error: fixture defect",
         ])
-        expect(location).toEqual(Option.some({ path: fixturePath("defect-program.ts"), line: 8, column: 73 }))
+        expect(location).toEqual(Option.some({ path: fixturePath("defect-program.ts"), line: 10, column: 73 }))
       }),
     debuggeeTestTimeout,
   )
@@ -244,7 +245,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("debug panels on a %s program",
 
         expect(defectFields).toContain('  message: "fixture defect"')
         expect(stack).toStartWith('  stack: "Error')
-        expect(stack).toContain("defect-program.ts:8:")
+        expect(stack).toContain("defect-program.ts:10:")
       }),
     debuggeeTestTimeout,
   )
@@ -281,10 +282,10 @@ itIgnoringInnerSpans.live(
       yield* send(actor, { type: "IGNORE_LIST.TOGGLE" })
       const everything = yield* reach(actor, (view) => view.rows.length === 2 && !showing("…ignored…")(view))
 
-      expect(rowsOf(ignoring)).toEqual(["…ignored…", "fixture.outer: pausing-program.ts:15:10"])
+      expect(rowsOf(ignoring)).toEqual(["…ignored…", "fixture.outer: pausing-program.ts:17:10"])
       expect(rowsOf(everything)).toEqual([
-        "fixture.inner: pausing-program.ts:14:10",
-        "fixture.outer: pausing-program.ts:15:10",
+        "fixture.inner: pausing-program.ts:16:10",
+        "fixture.outer: pausing-program.ts:17:10",
       ])
     }),
   debuggeeTestTimeout,

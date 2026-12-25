@@ -76,7 +76,7 @@ const pauses: Array<{
   line: number
   pauseRequest: string
 }> = [
-  { runtime: "node", dialect: "Cdp", reason: "other", line: 10, pauseRequest: "other" },
+  { runtime: "node", dialect: "Cdp", reason: "other", line: 12, pauseRequest: "other" },
   { runtime: "bun", dialect: "WebKit", reason: "DebuggerStatement", line: 9, pauseRequest: "PauseOnNextStatement" },
 ]
 
@@ -413,7 +413,7 @@ it.effect("ATTACH.SUBMIT while agent control is turning off behind an agent's co
     }
 
     const current = CurrentSession.of({
-      attach: () => Effect.succeed(session),
+      attach: Effect.fn("CurrentSession.attach")(() => Effect.succeed(session)),
       detach: Ref.update(detaches, (count) => count + 1),
     })
 
@@ -455,7 +455,8 @@ it.effect("ATTACH.SUBMIT while agent control is turning off behind an agent's co
         DebuggerChange.cases.Detached.make({ holder: agent, reason: DetachReason.cases.AgentControlRevoked.make({}) }),
       ),
     )
-    expect(yield* Ref.get(detaches)).toBe(1)
+    const detachCount = yield* Ref.get(detaches)
+    expect(detachCount).toBe(1)
   }),
 )
 
@@ -464,12 +465,15 @@ it.effect("DETACH after a failed re-attach releases the TUI's lease, so an agent
     const unreachable = "ws://127.0.0.1:1/nobody"
 
     const current = CurrentSession.of({
-      attach: (url) =>
-        url.href === unreachable
-          ? Effect.fail(
-              InspectorError.make({ reason: InspectorConnectFailed.make({ url: url.href, cause: Option.none() }) }),
-            )
-          : Effect.succeed(runningCheckout),
+      attach: Effect.fn("CurrentSession.attach")(function* (url) {
+        if (url.href === unreachable) {
+          return yield* InspectorError.make({
+            reason: InspectorConnectFailed.make({ url: url.href, cause: Option.none() }),
+          })
+        }
+
+        return runningCheckout
+      }),
       detach: Effect.void,
     })
 

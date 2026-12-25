@@ -59,7 +59,9 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
 
                 const forwarded =
                   request.method === "PUT"
-                    ? HttpClientRequest.bodyText(incoming, yield* request.text, "application/json")
+                    ? yield* request.text.pipe(
+                        Effect.map((text) => HttpClientRequest.bodyText(incoming, text, "application/json")),
+                      )
                     : incoming
 
                 const response = yield* http.execute(forwarded)
@@ -73,7 +75,7 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
 
                 const written = yield* Function.pipe(
                   original,
-                  Schema.decodeEffect(Schema.fromJsonString(Schema.toCodecJson(PollingWritten))),
+                  Schema.decodeEffect(PollingWritten.pipe(Schema.toCodecJson, Schema.fromJsonString)),
                 )
 
                 const encoded = yield* Schema.encodeEffect(PollingWritten)(written)
@@ -116,7 +118,7 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
 
             const outcome = yield* Function.pipe(
               result.stdout,
-              Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({ _tag: Schema.String }))),
+              Schema.decodeEffect(Schema.fromJsonString(Schema.JsonObject)),
             )
 
             const client = yield* apiClient
@@ -127,7 +129,8 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
             expect(result.stderr).toContain("response this efftui cannot read")
             expect(result.stderr).toContain("write may have been applied")
             expect(current.polling.intervalMillis).toBe(750)
-            expect(yield* Ref.get(writes)).toBe(1)
+            const writeCount = yield* Ref.get(writes)
+            expect(writeCount).toBe(1)
           }).pipe(Effect.provide(FetchHttpClient.layer)),
           { settings: { server: { port } }, environment: { XDG_STATE_HOME: serverHome } },
         )

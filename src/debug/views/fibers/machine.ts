@@ -51,10 +51,10 @@ const fiberLabel = (fiber: FiberInfo) =>
   ].join("")
 
 const metadataNodes = (key: string, fiber: FiberInfo) => [
-  node(`${key}/first-seen`, "First Seen", firstSeen(fiber)),
-  node(`${key}/seen-for`, "Seen For", Duration.format(fiber.seenFor)),
-  node(`${key}/interruptible`, "Interruptible", String(fiber.interruptible)),
-  node(`${key}/interrupted`, "Interrupted", String(fiber.interrupted)),
+  node({ key: `${key}/first-seen`, label: "First Seen", detail: firstSeen(fiber) }),
+  node({ key: `${key}/seen-for`, label: "Seen For", detail: Duration.format(fiber.seenFor) }),
+  node({ key: `${key}/interruptible`, label: "Interruptible", detail: String(fiber.interruptible) }),
+  node({ key: `${key}/interrupted`, label: "Interrupted", detail: String(fiber.interrupted) }),
 ]
 
 const fiberNode =
@@ -63,17 +63,17 @@ const fiberNode =
     const key = `${parentKey}/fiber/${fiber.id}`
     const children = Array.filter(fibers, (candidate) => Array.contains(fiber.children, candidate.id))
 
-    return node(
+    return node({
       key,
-      fiberLabel(fiber),
-      Option.getOrElse(fiber.span, () => ""),
-      nested([
+      label: fiberLabel(fiber),
+      detail: Option.getOrElse(fiber.span, () => ""),
+      children: nested([
         ...metadataNodes(key, fiber),
-        ...variableNodes(`${key}/attributes`, fiber.attributes),
+        ...variableNodes(fiber.attributes, `${key}/attributes`),
         ...children.map(fiberNode(fibers, key)),
       ]),
-      NodeSubject.cases.Fiber.make({ fiber: Struct.omit(fiber, ["attributes"]) }),
-    )
+      subject: NodeSubject.cases.Fiber.make({ fiber: Struct.omit(fiber, ["attributes"]) }),
+    })
   }
 
 export const fiberNodes = (fibers: ReadonlyArray<FiberInfo>) => fibers.map(fiberNode(fibers, "fibers"))
@@ -153,10 +153,10 @@ export const fibersPanelMachine = setupEffect({
     "TREE.RESIZED": ({ event }) => ({ context: { viewport: event.rows } }),
     "VIEWPORT.RESIZED": ({ event }) => ({ context: { body: event } }),
     "FACTS.CHANGED": ({ event }) => ({ context: { facts: event.facts } }),
-    "DETAILS.SCROLL_DOWN": (args) => ({ context: detailsMoved(args, fibersDetails, 1) }),
-    "DETAILS.SCROLL_UP": (args) => ({ context: detailsMoved(args, fibersDetails, -1) }),
+    "DETAILS.SCROLL_DOWN": (args) => ({ context: detailsMoved({ ...args, detailsOf: fibersDetails, offset: 1 }) }),
+    "DETAILS.SCROLL_UP": (args) => ({ context: detailsMoved({ ...args, detailsOf: fibersDetails, offset: -1 }) }),
     "DETAILS.COPY": (args, enq) =>
-      enq(args.actions.requestDetailsCopy, { ...args, params: detailsCopy(args, fibersDetails) }),
+      enq(args.actions.requestDetailsCopy, { ...args, params: detailsCopy({ ...args, detailsOf: fibersDetails }) }),
     "VALUE.COPY": (args, enq) => enq(args.actions.requestCopy, args),
     "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args),
   },

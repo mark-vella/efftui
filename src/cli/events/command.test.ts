@@ -1,5 +1,7 @@
 import { describe, expect } from "bun:test"
 import type * as Cause from "effect/Cause"
+import * as Config from "effect/Config"
+import * as ConfigProvider from "effect/ConfigProvider"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
@@ -14,6 +16,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { DebugAuthority, DebuggerChange } from "@efftui/debugger/DebugAuthority.ts"
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { SessionEvent } from "@efftui/server/Api.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
@@ -49,11 +52,16 @@ const efftui = Effect.fnUntraced(function* (
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 
+  const searchPath = yield* Config.String("PATH").pipe(
+    Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv()),
+  )
+
   return yield* spawner.spawn(
     ChildProcess.make(process.execPath, [path.resolve(import.meta.dirname, "..", "..", "index.tsx"), ...args], {
       cwd,
       stdin: "ignore",
-      env: { ...environment, PATH: process.env["PATH"] },
+      env: { ...environment, PATH: searchPath },
+      forceKillAfter: "5 seconds",
     }),
   )
 })
@@ -144,7 +152,7 @@ describe("efftui events", () => {
   for (const topics of ["", "bogus", ",,", "metrics,bogus"]) {
     for (const live of [false, true]) {
       it.live(
-        `rejects invalid topics ${JSON.stringify(topics)} with typed JSON stdout and a stderr notice ${live ? "with a live session" : "without a session"}`,
+        `rejects invalid topics ${jsonLiteral(topics)} with typed JSON stdout and a stderr notice ${live ? "with a live session" : "without a session"}`,
         () =>
           Effect.gen(function* () {
             const environment = yield* throwawayHome
@@ -158,7 +166,7 @@ describe("efftui events", () => {
 
               expect(printed).toEqual({
                 exitCode: ChildProcessSpawner.ExitCode(1),
-                stdout: `{"_tag":"InvalidEventTopics","topics":${JSON.stringify(topics)}}\n`,
+                stdout: `{"_tag":"InvalidEventTopics","topics":${jsonLiteral(topics)}}\n`,
                 stderr:
                   "efftui: Event topics must be a nonempty comma-separated list of clients, metrics, polling, debugger, spans or ingest\n",
               })

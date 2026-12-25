@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Match from "effect/Match"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
@@ -42,22 +43,37 @@ export type PaneText = {
 
 type Empty = { readonly title: string; readonly reason: string }
 
-export const emptyText = (text: PaneText, notice: PauseNotice) => {
+export const emptyText: {
+  (notice: PauseNotice): (text: PaneText) => string
+  (text: PaneText, notice: PauseNotice): string
+} = Function.dual(2, (text: PaneText, notice: PauseNotice): string => {
   const { title, reason } = text.empty(notice)
 
   return `${title}: ${reason}.`
-}
+})
 
 const sentence = (reason: string) => `${String.capitalize(reason)}.`
 
-export const prose = (text: string, columns: number, tone: Details.Tone = "muted") =>
-  Array.map(wrapWords(text, columns), (row) => Details.text(row, tone))
+export const prose: {
+  (columns: number): (text: string) => ReadonlyArray<DetailLine>
+  (text: string, columns: number): ReadonlyArray<DetailLine>
+} = Function.dual(2, (text: string, columns: number): ReadonlyArray<DetailLine> =>
+  Array.map(wrapWords(text, columns), (row) => Details.text(row, "muted")),
+)
+
+const errorProse = (text: string, columns: number) =>
+  Array.map(wrapWords(text, columns), (row) => Details.text(row, "error"))
 
 const longestValue = 20_000
 
 const mostValueRows = 200
 
-export const valueLines = (name: string, text: string, columns: number): ReadonlyArray<DetailLine> => {
+export const valueLines = (value: {
+  readonly name: string
+  readonly text: string
+  readonly columns: number
+}): ReadonlyArray<DetailLine> => {
+  const { name, text, columns } = value
   const copy = Option.some<Copyable>({ name, text })
   const rows = wrapCells(String.takeLeft(text, longestValue), columns)
   const shown = Array.take(rows, mostValueRows)
@@ -69,7 +85,8 @@ export const valueLines = (name: string, text: string, columns: number): Readonl
   ]
 }
 
-export const hint = (text: string, command: CommandId) => Details.DetailLine.Hint({ text, command, action: "" })
+export const hint = (shown: { readonly text: string; readonly command: CommandId }) =>
+  Details.DetailLine.Hint({ ...shown, action: "" })
 
 const factLabelCells = (labels: ReadonlyArray<string>, columns: number) =>
   Number.min(
@@ -77,7 +94,20 @@ const factLabelCells = (labels: ReadonlyArray<string>, columns: number) =>
     Details.mostFactLabelCells(columns),
   )
 
-export const factsFor = (labels: ReadonlyArray<string>, columns: number) => {
+type Facts = {
+  readonly location: (label: string, location: SourceLocation) => DetailLine
+  readonly whole: (
+    label: string,
+    value: string,
+    copy?: Option.Option<Copyable>,
+    tone?: Details.Tone,
+  ) => ReadonlyArray<DetailLine>
+}
+
+export const factsFor: {
+  (columns: number): (labels: ReadonlyArray<string>) => Facts
+  (labels: ReadonlyArray<string>, columns: number): Facts
+} = Function.dual(2, (labels: ReadonlyArray<string>, columns: number): Facts => {
   const labelCells = factLabelCells(labels, columns)
   const valueCells = Number.max(columns - labelCells, 1)
 
@@ -101,17 +131,24 @@ export const factsFor = (labels: ReadonlyArray<string>, columns: number) => {
       ]
     },
   }
-}
+})
 
-export const fittedSegments = (segments: ReadonlyArray<string>, columns: number) =>
-  Array.join(
-    Array.reduce(segments, Array.empty<string>(), (kept, segment) =>
-      cellWidth(Array.join([...kept, segment], " · ")) <= columns || kept.length === 0 ? [...kept, segment] : kept,
-    ),
-    " · ",
-  )
+export const fittedSegments: {
+  (columns: number): (segments: ReadonlyArray<string>) => string
+  (segments: ReadonlyArray<string>, columns: number): string
+} = Function.dual(2, (segments: ReadonlyArray<string>, columns: number): string =>
+  Function.pipe(
+    segments,
+    Array.reduce(Array.empty<string>(), (kept, segment) => {
+      const longer = Array.append(kept, segment)
 
-export const copied = (name: string, text: string) => Option.some<Copyable>({ name, text })
+      return cellWidth(Array.join(longer, " · ")) <= columns || kept.length === 0 ? longer : kept
+    }),
+    Array.join(" · "),
+  ),
+)
+
+export const copied = (copy: Copyable) => Option.some(copy)
 
 export const currentFiberText = CurrentFiber.match({
   Unread: () => "not read",
@@ -125,7 +162,8 @@ export const fiberFact = (current: CurrentFiber) =>
     Unread: () => Details.fact("Fiber", currentFiberText(current), Option.none(), "muted"),
     Reading: () => Details.fact("Fiber", currentFiberText(current), Option.none(), "muted"),
     Outside: () => Details.fact("Fiber", currentFiberText(current), Option.none(), "muted"),
-    Current: ({ fiber }) => Details.fact("Fiber", currentFiberText(current), copied("the fiber", fiberName(fiber))),
+    Current: ({ fiber }) =>
+      Details.fact("Fiber", currentFiberText(current), copied({ name: "the fiber", text: fiberName(fiber) })),
   })
 
 export const isDefect = PauseNotice.guards.Defect
@@ -154,15 +192,19 @@ const remedyLines = (remedy: Remedy, columns: number) =>
 const bunNote =
   "Bun stops reporting pauses after another debugger connects and leaves; detach and attach again if that happens."
 
-const attachHint = ({ heldElsewhere }: DebugFacts) => (heldElsewhere ? [] : [hint("Attach", CommandMap.debug_attach)])
+const attachHint = ({ heldElsewhere }: DebugFacts) =>
+  heldElsewhere ? [] : [hint({ text: "Attach", command: CommandMap.debug_attach })]
 
 const pauseHint = ({ heldElsewhere }: DebugFacts) =>
-  heldElsewhere ? [] : [hint("Pause", CommandMap.debug_pause_resume)]
+  heldElsewhere ? [] : [hint({ text: "Pause", command: CommandMap.debug_pause_resume })]
 
 const sessionLines = (text: PaneText, facts: DebugFacts, columns: number): ReadonlyArray<DetailLine> =>
   PauseNotice.match(facts.notice, {
     Detached: () => [Details.title("No debug session"), ...remedyLines("StartDebuggee", columns), ...attachHint(facts)],
-    Attaching: ({ url }) => [Details.title("Attaching", "info"), ...valueLines("the address", url, columns)],
+    Attaching: ({ url }) => [
+      Details.title("Attaching", "info"),
+      ...valueLines({ name: "the address", text: url, columns }),
+    ],
     Running: ({ dialect }) => [
       Details.title("Running", "success"),
       ...prose(text.running, columns),
@@ -176,7 +218,7 @@ const sessionLines = (text: PaneText, facts: DebugFacts, columns: number): Reado
     Detaching: () => [Details.title("Detaching…", "muted")],
     Failed: ({ problem, remedy }) => [
       Details.title("Debug session failed", "error"),
-      ...Option.match(problem, { onNone: () => [], onSome: (reason) => prose(reason, columns, "error") }),
+      ...Option.match(problem, { onNone: () => [], onSome: (reason) => errorProse(reason, columns) }),
       ...remedyLines(remedy, columns),
       ...(remedy === "FollowMessage" ? [] : attachHint(facts)),
     ],
@@ -187,7 +229,13 @@ const ranked = (lines: ReadonlyArray<DetailLine>): RowDetails => ({
   summary: Array.map(lines, (line, rank) => ({ line, rank })),
 })
 
-const stateDetails = (text: PaneText, context: PanelContext, phase: PanelPhase, columns: number) =>
+type Pane = {
+  readonly text: PaneText
+  readonly context: PanelContext
+  readonly phase: PanelPhase
+}
+
+const stateDetails = ({ text, context, phase }: Pane, columns: number) =>
   Match.value(phase).pipe(
     Match.when("waiting", () => ranked(sessionLines(text, context.facts, columns))),
     Match.when("capturing", () => ranked([Details.title(`Reading the ${text.things}…`, "muted")])),
@@ -196,7 +244,7 @@ const stateDetails = (text: PaneText, context: PanelContext, phase: PanelPhase, 
         Details.title(`Could not read the ${text.things}`, "error"),
         ...Option.match(context.problem, {
           onNone: () => [],
-          onSome: (problem) => prose(problem.text, columns, "error"),
+          onSome: (problem) => errorProse(problem.text, columns),
         }),
       ]),
     ),
@@ -209,52 +257,60 @@ const stateDetails = (text: PaneText, context: PanelContext, phase: PanelPhase, 
   )
 
 const selectedPath = (context: PanelContext): Option.Option<SelectedPath> =>
-  Option.map(Array.match(cursorPath(context.tree), { onEmpty: Option.none, onNonEmpty: Option.some }), (rows) => ({
-    rows,
-    selected: Array.lastNonEmpty(rows),
-    root: Array.headNonEmpty(rows),
-  }))
+  Function.pipe(
+    cursorPath(context.tree),
+    Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
+    Option.map((rows) => ({
+      rows,
+      selected: Array.lastNonEmpty(rows),
+      root: Array.headNonEmpty(rows),
+    })),
+  )
 
 export const paneDetails = (
-  text: PaneText,
-  context: PanelContext,
-  phase: PanelPhase,
-  rowDetails: (path: SelectedPath, columns: number) => RowDetails,
+  pane: Pane & { readonly rowDetails: (path: SelectedPath, columns: number) => RowDetails },
 ): Details.DetailsView => {
+  const { text, context, phase, rowDetails } = pane
   const columns = detailsColumns(context)
 
   const details = isSessionless(context.facts.notice)
     ? ranked(sessionLines(text, context.facts, columns))
-    : Option.match(
-        Option.filter(selectedPath(context), () => phase === "captured"),
-        {
-          onNone: () => stateDetails(text, context, phase, columns),
+    : selectedPath(context).pipe(
+        Option.filter(() => phase === "captured"),
+        Option.match({
+          onNone: () => stateDetails(pane, columns),
           onSome: (path) => rowDetails(path, columns),
-        },
+        }),
       )
 
   return { title: text.title, ...details }
 }
 
-export const valueDetails = ({ selected }: SelectedPath, columns: number): RowDetails => ({
+export const valueDetails: {
+  (columns: number): (path: SelectedPath) => RowDetails
+  (path: SelectedPath, columns: number): RowDetails
+} = Function.dual(2, ({ selected }: SelectedPath, columns: number): RowDetails => ({
   full: [
-    Details.title(selected.node.label, "text", copied("the name", selected.node.label)),
-    ...Details.group("Value", valueLines(selected.node.label, selected.node.detail, columns)),
+    Details.title(selected.node.label, "text", copied({ name: "the name", text: selected.node.label })),
+    ...Details.group("Value", valueLines({ name: selected.node.label, text: selected.node.detail, columns })),
   ],
   summary: [
     { line: Details.title(fittedSegments([selected.node.label, firstLine(selected.node.detail)], columns)), rank: 0 },
   ],
-})
+}))
 
-export const nestedDetails = (path: SelectedPath, holder: string, columns: number): RowDetails => {
+export const nestedDetails: {
+  (holder: string, columns: number): (path: SelectedPath) => RowDetails
+  (path: SelectedPath, holder: string, columns: number): RowDetails
+} = Function.dual(3, (path: SelectedPath, holder: string, columns: number): RowDetails => {
   const { selected } = path
   const parent = Option.getOrElse(Array.get(path.rows, path.rows.length - 2), () => path.root)
 
   return {
     full: [
-      Details.title(selected.node.label, "text", copied("the name", selected.node.label)),
+      Details.title(selected.node.label, "text", copied({ name: "the name", text: selected.node.label })),
       ...prose(`${holder} of ${parent.node.label}.`, columns),
-      ...Details.group("Value", valueLines(selected.node.label, selected.node.detail, columns)),
+      ...Details.group("Value", valueLines({ name: selected.node.label, text: selected.node.detail, columns })),
     ],
     summary: [
       {
@@ -264,7 +320,7 @@ export const nestedDetails = (path: SelectedPath, holder: string, columns: numbe
       { line: Details.text(`${holder} of ${parent.node.label}`, "muted"), rank: 1 },
     ],
   }
-}
+})
 
 export const countedNames = (names: ReadonlyArray<string>) =>
   Array.match(names, {

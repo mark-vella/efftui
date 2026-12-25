@@ -42,7 +42,14 @@ const leasesDirectory = Effect.gen(function* () {
 const failsAs =
   (operation: LeaseFileFailed["operation"]) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.mapError(effect, () => LeaseFileFailed.make({ operation }))
+    effect.pipe(
+      Effect.tapError((error) =>
+        Effect.logDebug("A lease file operation failed", error).pipe(
+          Effect.annotateLogs({ "lease.operation": operation }),
+        ),
+      ),
+      Effect.mapError(() => LeaseFileFailed.make({ operation })),
+    )
 
 const consumerDirectory = Effect.fnUntraced(function* (record: SessionRecord, consumer: Consumer) {
   const path = yield* Path.Path
@@ -81,8 +88,10 @@ const recordsIn = Effect.fnUntraced(function* (directory: string) {
   const path = yield* Path.Path
   const names = yield* namesIn(directory)
 
-  const records = yield* Effect.forEach(Array.filter(names, String.endsWith(".json")), (name) =>
-    readLeaseFile(path.join(directory, name)),
+  const records = yield* Effect.forEach(
+    Array.filter(names, String.endsWith(".json")),
+    (name) => readLeaseFile(path.join(directory, name)),
+    { concurrency: 1 },
   )
 
   return Array.getSomes(records)
@@ -178,7 +187,11 @@ export const sweepLeases = Effect.fn("LeaseFile.sweep")(function* (live: Session
       }
 
       const consumers = yield* namesIn(instance)
-      const records = yield* Effect.forEach(consumers, (consumer) => recordsIn(path.join(instance, consumer)))
+
+      const records = yield* Effect.forEach(consumers, (consumer) => recordsIn(path.join(instance, consumer)), {
+        concurrency: 1,
+      })
+
       const stored = Array.head(Array.flatten(records))
 
       if (Option.isNone(stored)) {
@@ -191,6 +204,6 @@ export const sweepLeases = Effect.fn("LeaseFile.sweep")(function* (live: Session
         yield* fs.remove(instance, { force: true, recursive: true })
       }
     }),
-    { discard: true },
+    { concurrency: 1, discard: true },
   )
 }, failsAs("sweep"))

@@ -2,13 +2,13 @@ import * as Array from "effect/Array"
 import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as String from "effect/String"
+import * as Hex from "effect/encoding/Hex"
 
 import { TextAttributes } from "@opentui/core"
 import type { CapturedFrame, CapturedSpan, RGBA } from "@opentui/core"
 
 /** `color` as `#rrggbb`, ignoring its alpha. */
-export const hexOf = (color: RGBA) =>
-  `#${Array.map(Array.take(color.toInts(), 3), (channel) => channel.toString(16).padStart(2, "0")).join("")}`
+export const hexOf = (color: RGBA) => `#${Hex.encode(Uint8Array.from(Array.take(color.toInts(), 3)))}`
 
 const escapeHtml = (text: string) =>
   Function.pipe(text, String.replaceAll("&", "&amp;"), String.replaceAll("<", "&lt;"), String.replaceAll(">", "&gt;"))
@@ -35,12 +35,12 @@ const spanHtml = (span: CapturedSpan) => {
 
 /** The colour behind the frame's top-left cell, which the app paints with its theme's background. */
 export const frameBackground = (frame: CapturedFrame) =>
-  Option.match(
-    Option.flatMap(Array.head(frame.lines), (line) => Array.head(line.spans)),
-    {
+  Array.head(frame.lines).pipe(
+    Option.flatMap((line) => Array.head(line.spans)),
+    Option.match({
       onNone: () => "#000000",
       onSome: (span) => hexOf(span.bg),
-    },
+    }),
   )
 
 /** The frame's text, row by row. */

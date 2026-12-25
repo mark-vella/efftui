@@ -23,7 +23,7 @@ const showcaseStartBound = Duration.seconds(10)
 
 const startDemoApp = Effect.gen(function* () {
   const port = yield* freePort
-  const setup = yield* Effect.promise(() => startSession(withShowcase(appLayerOn(port))))
+  const setup = yield* Effect.promise(() => appLayerOn(port).pipe(withShowcase, startSession))
 
   return { setup, port }
 })
@@ -34,7 +34,9 @@ const untilShowcaseListedAs = (setup: TestRendererSetup, client: number) =>
   Effect.promise(() => frameShowing(setup, `● showcase  #${client}`, showcaseStartBound))
 
 const showcaseProcessCount = (port: number) =>
-  ChildProcessSpawner.ChildProcessSpawner.use((spawner) => spawner.lines(ChildProcess.make("ps", ["axeww"]))).pipe(
+  ChildProcessSpawner.ChildProcessSpawner.use((spawner) =>
+    spawner.lines(ChildProcess.make("ps", ["axeww"], { forceKillAfter: "5 seconds" })),
+  ).pipe(
     Effect.map(
       (processes) => processes.filter(String.includes(`DEVTOOLS_URL=ws://127.0.0.1:${port}/?name=showcase`)).length,
     ),

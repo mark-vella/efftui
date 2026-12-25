@@ -41,9 +41,12 @@ const quick: FollowTimings = {
   reconnect: Duration.millis(100),
 }
 
-const defaultSettings = Layer.succeed(
+const defaultSettings = Layer.effect(
   SessionConfig,
-  SessionConfig.of({ settings: Schema.decodeSync(SessionSettings)({}), problem: Option.none() }),
+  Schema.decodeEffect(SessionSettings)({}).pipe(
+    Effect.map((settings) => SessionConfig.of({ settings, problem: Option.none() })),
+    Effect.orDie,
+  ),
 )
 
 const resolvedIn = (environment: Record<string, string>) =>
@@ -57,7 +60,7 @@ const following = Effect.fnUntraced(function* <R>(
 ) {
   const queue = yield* Queue.unbounded<Followed, NoSession | Cause.Done>()
 
-  yield* followEvents(session, Option.none()).pipe(
+  yield* followEvents({ session, topics: Option.none() }).pipe(
     Stream.provideService(Timings, timings),
     Stream.provide(FetchHttpClient.layer),
     Stream.runIntoQueue(queue),
@@ -101,11 +104,13 @@ describe("followEvents", () => {
           const writes = yield* SessionWrites
           const { nextEvent } = yield* following(resolvedIn(environment))
 
-          expect(yield* nextEvent).toMatchObject({ type: "session.snapshot", seq: 0 })
+          const snapshot = yield* nextEvent
+          expect(snapshot).toMatchObject({ type: "session.snapshot", seq: 0 })
 
           yield* writes.setPolling(tuiConsumer, { interval: Option.some(Duration.millis(250)), paused: Option.none() })
 
-          expect(yield* nextEvent).toMatchObject({ type: "polling.updated", seq: 1, polling: { intervalMillis: 250 } })
+          const updated = yield* nextEvent
+          expect(updated).toMatchObject({ type: "polling.updated", seq: 1, polling: { intervalMillis: 250 } })
         }),
         { environment },
       )
@@ -147,10 +152,10 @@ describe("followEvents", () => {
 
           yield* nextEvent
 
-          expect(yield* nextReconnect).toEqual(
-            Followed.Reconnecting({ reason: Disconnect.Stalled(), delay: quick.reconnect }),
-          )
-          expect(yield* nextEvent).toMatchObject({ type: "session.snapshot", seq: 0 })
+          const reconnecting = yield* nextReconnect
+          expect(reconnecting).toEqual(Followed.Reconnecting({ reason: Disconnect.Stalled(), delay: quick.reconnect }))
+          const snapshot = yield* nextEvent
+          expect(snapshot).toMatchObject({ type: "session.snapshot", seq: 0 })
         }),
         { environment },
       ).pipe(Effect.provideService(HeartbeatInterval, Duration.hours(1)))
@@ -184,7 +189,7 @@ describe("followEvents", () => {
         pid: Pid.make(process.pid),
         cwd: ".",
         port,
-        apiUrl: `http://127.0.0.1:${peer.port}`,
+        apiUrl: `http://127.0.0.1:${String(peer.port)}`,
         devtoolsUrl: `ws://localhost:${port}`,
         password: Redacted.make("unused"),
         log: "unused",
@@ -193,7 +198,8 @@ describe("followEvents", () => {
       const { nextEvent, nextReconnect } = yield* following(Effect.succeed(record))
 
       yield* send('data: {"type":"heartbeat","instanceId":"peer","seq":0}\n\n')
-      expect(yield* nextEvent).toMatchObject({ type: "heartbeat", seq: 0 })
+      const first = yield* nextEvent
+      expect(first).toMatchObject({ type: "heartbeat", seq: 0 })
 
       for (const text of [
         ": comment\n\n",
@@ -207,14 +213,13 @@ describe("followEvents", () => {
         '"seq":1}',
         "\n\n",
       ]) {
-        yield* Effect.sleep("100 millis")
-        yield* send(text)
+        yield* send(text).pipe(Effect.delay("100 millis"))
       }
 
-      expect(yield* nextEvent).toMatchObject({ type: "heartbeat", seq: 1 })
-      expect(yield* nextReconnect).toEqual(
-        Followed.Reconnecting({ reason: Disconnect.Stalled(), delay: quick.reconnect }),
-      )
+      const second = yield* nextEvent
+      expect(second).toMatchObject({ type: "heartbeat", seq: 1 })
+      const reconnecting = yield* nextReconnect
+      expect(reconnecting).toEqual(Followed.Reconnecting({ reason: Disconnect.Stalled(), delay: quick.reconnect }))
     }),
   )
 
@@ -239,7 +244,7 @@ describe("followEvents", () => {
             Array.range(1, 200),
             (millis) =>
               writes.setPolling(tuiConsumer, { interval: Option.some(Duration.millis(millis)), paused: Option.none() }),
-            { discard: true },
+            { concurrency: 1, discard: true },
           )
 
           yield* reconnectsAfterWrites.open
@@ -247,10 +252,12 @@ describe("followEvents", () => {
           const resync = yield* nextEvent.pipe(Effect.repeat({ until: (event) => event.type === "resync.required" }))
 
           expect(resync).toMatchObject({ type: "resync.required", capacity: 2 })
-          expect(yield* nextReconnect).toEqual(
+          const reconnecting = yield* nextReconnect
+          expect(reconnecting).toEqual(
             Followed.Reconnecting({ reason: Disconnect.ResyncRequired(), delay: Duration.zero }),
           )
-          expect(yield* nextEvent).toMatchObject({ type: "session.snapshot", seq: 0, polling: { intervalMillis: 200 } })
+          const snapshot = yield* nextEvent
+          expect(snapshot).toMatchObject({ type: "session.snapshot", seq: 0, polling: { intervalMillis: 200 } })
         }),
         { environment },
       ).pipe(Effect.provideService(EventSubscriberCapacity, 2))
@@ -275,16 +282,17 @@ describe("followEvents", () => {
         { environment },
       )
 
-      expect(yield* nextReconnect).toEqual(
-        Followed.Reconnecting({ reason: Disconnect.Ended(), delay: quick.reconnect }),
-      )
-      expect(yield* nextReconnect).toEqual(
+      const ended = yield* nextReconnect
+      expect(ended).toEqual(Followed.Reconnecting({ reason: Disconnect.Ended(), delay: quick.reconnect }))
+      const unregistered = yield* nextReconnect
+      expect(unregistered).toEqual(
         Followed.Reconnecting({ reason: Disconnect.NoSession({ port, record: "Missing" }), delay: quick.reconnect }),
       )
 
       yield* inSession(
         Effect.gen(function* () {
-          expect(yield* nextEvent).toMatchObject({ type: "session.snapshot", seq: 0 })
+          const snapshot = yield* nextEvent
+          expect(snapshot).toMatchObject({ type: "session.snapshot", seq: 0 })
         }),
         { environment },
       )
@@ -329,7 +337,8 @@ describe("followEvents", () => {
         ),
       )
 
-      expect(yield* nextReconnect).toEqual(
+      const reconnecting = yield* nextReconnect
+      expect(reconnecting).toEqual(
         Followed.Reconnecting({ reason: Disconnect.ConnectTimedOut(), delay: quick.reconnect }),
       )
     }),

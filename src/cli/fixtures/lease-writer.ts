@@ -9,9 +9,11 @@ import { forgetLease, storeLease } from "@efftui/cli/lease-file.ts"
 import { LeaseToken } from "@efftui/debugger/domain.ts"
 import { SessionRecord } from "@efftui/server/record.ts"
 
+const decodeRecord = Schema.decodeEffect(Schema.fromJsonString(SessionRecord))
+
 const program = Effect.gen(function* () {
   const encoded = yield* Config.String("EFFTUI_TEST_RECORD")
-  const record = yield* Schema.decodeEffect(Schema.fromJsonString(SessionRecord))(encoded)
+  const record = yield* decodeRecord(encoded)
   const prefix = yield* Config.String("EFFTUI_TEST_PREFIX")
   const mode = yield* Config.String("EFFTUI_TEST_MODE")
   const consumer = { kind: "agent", name: "writer" } as const
@@ -27,7 +29,7 @@ const program = Effect.gen(function* () {
 
       yield* Console.log(index)
     }),
-    { discard: true },
+    { concurrency: 1, discard: true },
   )
 }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]))
 

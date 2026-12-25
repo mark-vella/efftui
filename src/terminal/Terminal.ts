@@ -1,6 +1,7 @@
 import * as Array from "effect/Array"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Ref from "effect/Ref"
 
@@ -46,7 +47,7 @@ export class Terminal extends Context.Service<
     readonly copy: (text: string) => Effect.Effect<void, ClipboardUnavailable>
     readonly handOver: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
   }
->()("efftui/terminal/Terminal") {}
+>()("@markvella/efftui/terminal/Terminal") {}
 
 export const terminalLayer = (renderer: CliRenderer) =>
   Layer.succeed(
@@ -57,7 +58,7 @@ export const terminalLayer = (renderer: CliRenderer) =>
           return yield* ClipboardUnavailable.make({})
         }
       }),
-      handOver: (effect) =>
+      handOver: Effect.fn("Terminal.handOver")(<A, E, R>(effect: Effect.Effect<A, E, R>) =>
         Effect.acquireUseRelease(
           setAsideSignalListeners,
           () =>
@@ -70,7 +71,8 @@ export const terminalLayer = (renderer: CliRenderer) =>
                 ),
             ),
           restoreSignalListeners,
-        ).pipe(Effect.withSpan("Terminal.handOver")),
+        ),
+      ),
     }),
   )
 
@@ -79,7 +81,7 @@ export const terminalRecordingLayer = (copies: Ref.Ref<ReadonlyArray<string>>) =
   Layer.succeed(
     Terminal,
     Terminal.of({
-      copy: (text) => Ref.update(copies, Array.append(text)),
-      handOver: (effect) => effect,
+      copy: Effect.fn("Terminal.copy")((text: string) => Ref.update(copies, Array.append(text))),
+      handOver: Function.identity,
     }),
   )

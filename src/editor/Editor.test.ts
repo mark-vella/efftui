@@ -10,6 +10,7 @@ import * as Schedule from "effect/Schedule"
 import * as String from "effect/String"
 
 import { BunServices } from "@effect/platform-bun"
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { Terminal, terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import { appConfigTestLayer } from "@efftui/testing/app-layer.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -59,7 +60,7 @@ const handOverRecording = (argsFile: string, handOvers: Ref.Ref<ReadonlyArray<st
   Layer.succeed(
     Terminal,
     Terminal.of({
-      copy: () => Effect.void,
+      copy: Effect.fn("Terminal.copy")(() => Effect.void),
       handOver: Effect.fnUntraced(function* <A, E, R>(effect: Effect.Effect<A, E, R>) {
         const before = yield* argsWritten(argsFile)
         const result = yield* effect
@@ -164,7 +165,7 @@ describe("Editor", () => {
     ["subl", "", "/srv/app/src/main.ts:12:3\n", "detached"],
     ["my-editor", "", "/srv/app/src/main.ts\n", "in the terminal"],
   ] as const) {
-    it.live(`$EDITOR ${name}${flags} opens with the arguments ${JSON.stringify(args)}, ${launch}`, () =>
+    it.live(`$EDITOR ${name}${flags} opens with the arguments ${jsonLiteral(args)}, ${launch}`, () =>
       Effect.gen(function* () {
         const { script, argsFile } = yield* editorScript({ name })
         const recorded = Ref.makeUnsafe<ReadonlyArray<string>>([])
@@ -176,7 +177,8 @@ describe("Editor", () => {
           }),
         )
 
-        expect({ program, args: yield* argsOnceWritten(argsFile), handOvers: Ref.getUnsafe(recorded) }).toEqual({
+        const written = yield* argsOnceWritten(argsFile)
+        expect({ program, args: written, handOvers: Ref.getUnsafe(recorded) }).toEqual({
           program: expect.stringMatching(new RegExp(`/${name}$`)),
           args,
           handOvers: handOversWhen[launch],

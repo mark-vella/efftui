@@ -145,32 +145,30 @@ export type ScriptPosition = typeof ScriptPosition.Type
 const CallFrame = Schema.Struct({ functionName: Schema.String, location: ScriptPosition })
 
 const DebuggerPaused = Schema.Struct({
-  _tag: Schema.tagDefaultOmit("DebuggerPaused"),
   method: Schema.Literal("Debugger.paused"),
   params: Schema.Struct({ reason: Schema.String, callFrames: Schema.Array(CallFrame) }),
 })
 
 const DebuggerResumed = Schema.Struct({
-  _tag: Schema.tagDefaultOmit("DebuggerResumed"),
   method: Schema.Literal("Debugger.resumed"),
 })
 
 const ScriptParsed = Schema.Struct({
-  _tag: Schema.tagDefaultOmit("ScriptParsed"),
   method: Schema.Literal("Debugger.scriptParsed"),
   params: Schema.Struct({ scriptId: Schema.String, url: Schema.String }),
 })
 
-export type InspectorEvent = typeof DebuggerPaused.Type | typeof DebuggerResumed.Type | typeof ScriptParsed.Type
+export const InspectorEvent = Schema.Union([DebuggerPaused, DebuggerResumed, ScriptParsed]).pipe(
+  Schema.toTaggedUnion("method"),
+)
 
-const handledEvents: ReadonlyArray<string> = [
-  DebuggerPaused.fields.method.literal,
-  DebuggerResumed.fields.method.literal,
-  ScriptParsed.fields.method.literal,
-]
+export type InspectorEvent = typeof InspectorEvent.Type
+
+const handledEvents: ReadonlyArray<string> = InspectorEvent.discriminants
+
+const isInspectorEvent = Schema.is(InspectorEvent)
 
 const UnhandledEvent = Schema.Struct({
-  _tag: Schema.tagDefaultOmit("UnhandledEvent"),
   method: Schema.String.pipe(
     Schema.check(
       Schema.makeFilter((method: string) => !Array.contains(handledEvents, method) || "expected an unhandled event"),
@@ -179,23 +177,21 @@ const UnhandledEvent = Schema.Struct({
 })
 
 const CommandSucceeded = Schema.Struct({
-  _tag: Schema.tagDefaultOmit("CommandSucceeded"),
   id: Schema.Int,
   result: Schema.optionalKey(Schema.Json),
   error: Schema.optionalKey(Schema.Never),
 })
 
 const CommandRejected = Schema.Struct({
-  _tag: Schema.tagDefaultOmit("CommandRejected"),
   id: Schema.Int,
   error: Schema.Struct({ code: Schema.optionalKey(Schema.Int), message: Schema.optionalKey(Schema.String) }),
 })
 
-type Reply = typeof CommandSucceeded.Type | typeof CommandRejected.Type
+const Reply = Schema.Union([CommandRejected, CommandSucceeded])
 
-const Incoming = Schema.fromJsonString(
-  Schema.Union([CommandRejected, CommandSucceeded, DebuggerPaused, DebuggerResumed, ScriptParsed, UnhandledEvent]),
-)
+type Reply = typeof Reply.Type
+
+const Incoming = Schema.fromJsonString(Schema.Union([Reply, InspectorEvent, UnhandledEvent]))
 
 const Outgoing = Schema.fromJsonString(Schema.Struct({ id: Schema.Int, method: Schema.String, params: Schema.Json }))
 
@@ -234,7 +230,7 @@ export class InspectorClient extends Context.Service<
       options?: ConnectOptions,
     ) => Effect.Effect<InspectorConnection, InspectorError, Scope.Scope>
   }
->()("efftui/debugger/InspectorClient") {}
+>()("@markvella/efftui/debugger/InspectorClient") {}
 
 export const inspectorClientLayer = Layer.effect(
   InspectorClient,
@@ -264,23 +260,23 @@ export const inspectorClientLayer = Layer.effect(
       const lastId = yield* Ref.make(firstId - 1)
 
       const settle = (reply: Reply) =>
-        Option.match(MutableHashMap.get(pending, reply.id), {
-          onNone: () => Effect.logWarning("InspectorClient received a reply to an unknown request", reply.id),
-          onSome: (deferred) => Deferred.succeed(deferred, reply),
-        })
+        pending.pipe(
+          MutableHashMap.get(reply.id),
+          Option.match({
+            onNone: () => Effect.logWarning("InspectorClient received a reply to an unknown request", reply.id),
+            onSome: (deferred) => Deferred.succeed(deferred, reply),
+          }),
+        )
 
       const dispatch = (frame: string) =>
         Schema.decodeEffect(Incoming)(frame).pipe(
-          Effect.flatMap((message) =>
-            Match.valueTags(message, {
-              DebuggerPaused: (event) => PubSub.publish(events, event),
-              DebuggerResumed: (event) => PubSub.publish(events, event),
-              ScriptParsed: (event) => PubSub.publish(events, event),
-              UnhandledEvent: () => Effect.void,
-              CommandSucceeded: settle,
-              CommandRejected: settle,
-            }),
-          ),
+          Effect.flatMap((message) => {
+            if ("id" in message) {
+              return settle(message)
+            }
+
+            return isInspectorEvent(message) ? PubSub.publish(events, message) : Effect.void
+          }),
           Effect.catchTag("SchemaError", (error) =>
             Effect.logWarning("InspectorClient dropped an unreadable frame", error),
           ),
@@ -332,24 +328,19 @@ export const inspectorClientLayer = Layer.effect(
           () => Effect.sync(() => MutableHashMap.remove(pending, id)),
         )
 
-        return yield* Match.valueTags(reply, {
-          CommandSucceeded: (succeeded) =>
-            Schema.decodeEffect(result)(succeeded.result ?? {}).pipe(
-              Effect.mapError((cause) =>
-                InspectorError.make({ reason: InspectorResponseInvalid.make({ method, cause }) }),
-              ),
-            ),
-          CommandRejected: ({ error }) =>
-            Effect.fail(
-              InspectorError.make({
-                reason: InspectorCommandFailed.make({
-                  method,
-                  code: Option.fromUndefinedOr(error.code),
-                  detail: Option.fromUndefinedOr(error.message),
-                }),
-              }),
-            ),
-        })
+        if (reply.error !== undefined) {
+          return yield* InspectorError.make({
+            reason: InspectorCommandFailed.make({
+              method,
+              code: Option.fromUndefinedOr(reply.error.code),
+              detail: Option.fromUndefinedOr(reply.error.message),
+            }),
+          })
+        }
+
+        return yield* Schema.decodeEffect(result)(reply.result ?? {}).pipe(
+          Effect.mapError((cause) => InspectorError.make({ reason: InspectorResponseInvalid.make({ method, cause }) })),
+        )
       })
 
       const send = <A>(method: string, params: Schema.JsonObject, result: Schema.Decoder<A>) =>

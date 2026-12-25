@@ -1,5 +1,6 @@
 import * as Array from "effect/Array"
 import * as Data from "effect/Data"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
@@ -34,10 +35,11 @@ type TreeNodeEncoded = {
   readonly label: string
   readonly detail: string
   readonly subject: typeof NodeSubject.Encoded
-  readonly children:
-    | { readonly _tag: "Leaf" }
-    | { readonly _tag: "Nested"; readonly nodes: ReadonlyArray<TreeNodeEncoded> }
-    | { readonly _tag: "Remote"; readonly objectId: string }
+  readonly children: Data.TaggedEnum<{
+    Leaf: {}
+    Nested: { readonly nodes: ReadonlyArray<TreeNodeEncoded> }
+    Remote: { readonly objectId: string }
+  }>
 }
 
 const TreeNodeRef = Schema.suspend((): Schema.Codec<TreeNode, TreeNodeEncoded> => TreeNode)
@@ -86,13 +88,19 @@ export const treeOf = (roots: ReadonlyArray<TreeNode>): Tree => ({ ...emptyTree,
 
 export const leaf = NodeChildren.cases.Leaf.make({})
 
-export const node = (
-  key: string,
-  label: string,
-  detail: string,
-  children: NodeChildren = leaf,
-  subject: NodeSubject = NodeSubject.cases.Value.make({}),
-): TreeNode => ({ key, label, detail, subject, children })
+type NodeParts = {
+  readonly key: string
+  readonly label: string
+  readonly detail: string
+  readonly children?: NodeChildren
+  readonly subject?: NodeSubject
+}
+
+export const node = (parts: NodeParts): TreeNode => ({
+  children: leaf,
+  subject: NodeSubject.cases.Value.make({}),
+  ...parts,
+})
 
 export const nested = (nodes: ReadonlyArray<TreeNode>) =>
   Array.match(nodes, {
@@ -102,12 +110,15 @@ export const nested = (nodes: ReadonlyArray<TreeNode>) =>
 
 const variableNode = (key: string, variable: Variable) =>
   RemoteValue.$match(variable.value, {
-    Primitive: ({ display }) => node(key, variable.name, display),
+    Primitive: ({ display }) => node({ key, label: variable.name, detail: display }),
     Reference: ({ display, objectId }) =>
-      node(key, variable.name, display, NodeChildren.cases.Remote.make({ objectId })),
+      node({ key, label: variable.name, detail: display, children: NodeChildren.cases.Remote.make({ objectId }) }),
   })
 
-export const variableNodes = (parentKey: string, variables: ReadonlyArray<Variable>): ReadonlyArray<TreeNode> => {
+export const variableNodes: {
+  (parentKey: string): (variables: ReadonlyArray<Variable>) => ReadonlyArray<TreeNode>
+  (variables: ReadonlyArray<Variable>, parentKey: string): ReadonlyArray<TreeNode>
+} = Function.dual(2, (variables: ReadonlyArray<Variable>, parentKey: string): ReadonlyArray<TreeNode> => {
   const [, nodes] = Array.mapAccum(variables, Record.empty<string, number>(), (seen, variable) => {
     const occurrence = Option.getOrElse(Record.get(seen, variable.name), () => 0) + 1
     const suffix = occurrence === 1 ? "" : `#${occurrence}`
@@ -119,14 +130,18 @@ export const variableNodes = (parentKey: string, variables: ReadonlyArray<Variab
   })
 
   return nodes
-}
+})
 
-export const knownChildren = (tree: Tree, parent: TreeNode): Option.Option<ReadonlyArray<TreeNode>> =>
+export const knownChildren: {
+  (parent: TreeNode): (tree: Tree) => Option.Option<ReadonlyArray<TreeNode>>
+  (tree: Tree, parent: TreeNode): Option.Option<ReadonlyArray<TreeNode>>
+} = Function.dual(2, (tree: Tree, parent: TreeNode): Option.Option<ReadonlyArray<TreeNode>> =>
   NodeChildren.match(parent.children, {
     Leaf: () => Option.some([]),
     Nested: ({ nodes }) => Option.some(nodes),
     Remote: () => Record.get(tree.loaded, parent.key),
-  })
+  }),
+)
 
 const childrenOf = (tree: Tree, parent: TreeNode): ReadonlyArray<TreeNode> =>
   Option.getOrElse(knownChildren(tree, parent), () => [])
@@ -157,25 +172,31 @@ export const cursorPath = (tree: Tree): ReadonlyArray<TreeRow> => {
   })
 }
 
-export const moveCursor = (tree: Tree, offset: number): Tree => ({
+export const moveCursor: {
+  (offset: number): (tree: Tree) => Tree
+  (tree: Tree, offset: number): Tree
+} = Function.dual(2, (tree: Tree, offset: number): Tree => ({
   ...tree,
   cursor: Number.clamp(tree.cursor + offset, { minimum: 0, maximum: Number.max(visibleRows(tree).length - 1, 0) }),
-})
+}))
 
-export const withCursorOn = (tree: Tree, key: Option.Option<string>, fallback: number): Tree => {
+export const withCursorOn: {
+  (key: Option.Option<string>, fallback: number): (tree: Tree) => Tree
+  (tree: Tree, key: Option.Option<string>, fallback: number): Tree
+} = Function.dual(3, (tree: Tree, key: Option.Option<string>, fallback: number): Tree => {
   const rows = visibleRows(tree)
 
   return moveCursor(
     {
       ...tree,
-      cursor: Option.getOrElse(
-        Option.flatMap(key, (wanted) => Array.findFirstIndex(rows, (row) => row.node.key === wanted)),
-        () => fallback,
+      cursor: key.pipe(
+        Option.flatMap((wanted) => Array.findFirstIndex(rows, (row) => row.node.key === wanted)),
+        Option.getOrElse(() => fallback),
       ),
     },
     0,
   )
-}
+})
 
 export type Toggle = Data.TaggedEnum<{
   Collapse: { readonly tree: Tree }
@@ -204,5 +225,9 @@ export const toggleAtCursor = (tree: Tree): Toggle =>
           }),
   })
 
-export const withLoaded = (tree: Tree, key: string, children: ReadonlyArray<TreeNode>): Tree =>
-  withExpanded({ ...tree, loaded: Record.set(tree.loaded, key, children) }, key)
+export const withLoaded: {
+  (key: string, children: ReadonlyArray<TreeNode>): (tree: Tree) => Tree
+  (tree: Tree, key: string, children: ReadonlyArray<TreeNode>): Tree
+} = Function.dual(3, (tree: Tree, key: string, children: ReadonlyArray<TreeNode>): Tree =>
+  withExpanded({ ...tree, loaded: Record.set(tree.loaded, key, children) }, key),
+)

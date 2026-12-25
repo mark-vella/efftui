@@ -73,10 +73,14 @@ const describeDisconnect = Disconnect.$match({
 })
 
 const firstMessage = (cause: Cause.Cause<unknown>) =>
-  Option.match(Array.head(Cause.prettyErrors(cause)), {
-    onNone: () => "the connection failed",
-    onSome: ({ message }) => message,
-  })
+  cause.pipe(
+    Cause.prettyErrors,
+    Array.head,
+    Option.match({
+      onNone: () => "the connection failed",
+      onSome: ({ message }) => message,
+    }),
+  )
 
 type ConnectionFailure =
   | HttpClientError.HttpClientError
@@ -92,7 +96,7 @@ const failed = (error: ConnectionFailure) =>
   Predicate.isTagged("DecodeError")(error.reason) &&
   Predicate.isTagged("Stalled")(error.reason.cause)
     ? Disconnect.Stalled()
-    : Disconnect.Failed({ message: firstMessage(Cause.fail(error)) })
+    : Disconnect.Failed({ message: error.pipe(Cause.fail, firstMessage) })
 
 const connection = Effect.fnUntraced(function* (
   session: SessionRecord,
@@ -150,10 +154,13 @@ const connection = Effect.fnUntraced(function* (
  * When one ends or fails, a `Reconnecting` names why and the next connection follows after the reconnect delay, or at
  * once after `resync.required`. Only a missing session before the first event fails the stream.
  */
-export const followEvents = <R>(
-  session: Effect.Effect<SessionRecord, NoSession, R>,
-  topics: Option.Option<ReadonlyArray<EventTopic>>,
-) =>
+export const followEvents = <R>({
+  session,
+  topics,
+}: {
+  readonly session: Effect.Effect<SessionRecord, NoSession, R>
+  readonly topics: Option.Option<ReadonlyArray<EventTopic>>
+}) =>
   Stream.unwrap(
     Effect.gen(function* () {
       const timings = yield* FollowTimings
@@ -178,7 +185,7 @@ export const followEvents = <R>(
                   ),
                 ),
                 Stream.map((event) => Followed.Received({ event })),
-                Stream.concat(Stream.fromEffect(Ref.get(ending).pipe(Effect.map(reconnecting)))),
+                Stream.concat(ending.pipe(Ref.get, Effect.map(reconnecting), Stream.fromEffect)),
                 Stream.catch((error) => Stream.succeed(reconnecting(error))),
                 Stream.catchDefect((defect) =>
                   Stream.succeed(reconnecting(Disconnect.Failed({ message: firstMessage(Cause.die(defect)) }))),
@@ -212,7 +219,7 @@ export const followEvents = <R>(
           Followed.$match(followed, {
             Received: () => Stream.succeed(followed),
             Reconnecting: ({ delay }) =>
-              Stream.succeed(followed).pipe(Stream.concat(Stream.fromEffectDrain(Effect.sleep(delay)))),
+              Stream.succeed(followed).pipe(Stream.concat(delay.pipe(Effect.sleep, Stream.fromEffectDrain))),
           }),
         ),
         Stream.forever,
@@ -228,6 +235,8 @@ export const followedSession = (target: SessionTarget) =>
     Effect.map(({ record }) => record),
     Effect.catchTag("SessionNotAdopted", (refused) => Effect.die(refused)),
   )
+
+const decodeTopics = Schema.decodeOption(EventTopics)
 
 const printFollowed = Followed.$match({
   Received: ({ event }) => encodeEvent(event).pipe(Effect.orDie, Effect.flatMap(Console.log)),
@@ -246,12 +255,9 @@ export const printEvents = Effect.fn("Cli.events")(function* (target: SessionTar
   const wanted = yield* Option.match(topics, {
     onNone: () => Effect.succeedNone,
     onSome: (list) =>
-      Schema.decodeEffect(EventTopics)(list).pipe(
-        Effect.mapError(() => InvalidEventTopics.make({ topics: list })),
-        Effect.asSome,
-      ),
+      Effect.fromOption(decodeTopics(list), () => InvalidEventTopics.make({ topics: list })).pipe(Effect.asSome),
   })
 
   yield* ensureTarget(target)
-  yield* followEvents(followedSession(target), wanted).pipe(Stream.runForEach(printFollowed))
+  yield* followEvents({ session: followedSession(target), topics: wanted }).pipe(Stream.runForEach(printFollowed))
 }, printingNothing)

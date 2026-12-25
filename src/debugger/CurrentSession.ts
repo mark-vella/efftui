@@ -26,7 +26,7 @@ export class CurrentSession extends Context.Service<
     /** Completes once the attached session's finalizers have run. */
     readonly detach: Effect.Effect<void>
   }
->()("efftui/debugger/CurrentSession") {}
+>()("@markvella/efftui/debugger/CurrentSession") {}
 
 export const currentSessionLayer = Layer.effect(
   CurrentSession,

@@ -162,10 +162,8 @@ for (const { where, through } of debugLayers) {
             (snapshot) => snapshot.matches("captured") && Option.contains(snapshot.context.pauseOnDefects, true),
           )
 
-          expect([settingRow(settled), yield* Ref.get(session.sets)]).toEqual([
-            Option.some("☑ Pause debug on defects"),
-            [true],
-          ])
+          const sets = yield* Ref.get(session.sets)
+          expect([settingRow(settled), sets]).toEqual([Option.some("☑ Pause debug on defects"), [true]])
         }),
       )
 
@@ -182,7 +180,8 @@ for (const { where, through } of debugLayers) {
 
           const settled = yield* waitFor(session.actor, (snapshot) => snapshot.matches("captured"))
 
-          expect([settingRow(settled), yield* Ref.get(session.sets), settled.context.toggleRequested]).toEqual([
+          const sets = yield* Ref.get(session.sets)
+          expect([settingRow(settled), sets, settled.context.toggleRequested]).toEqual([
             Option.some("☐ Pause debug on defects"),
             [],
             false,
@@ -203,10 +202,8 @@ for (const { where, through } of debugLayers) {
             (snapshot) => snapshot.matches("captured") && Option.isSome(snapshot.context.pauseOnDefects),
           )
 
-          expect([settingRow(running), yield* Ref.get(session.sets)]).toEqual([
-            Option.some("☐ Pause debug on defects"),
-            [],
-          ])
+          const sets = yield* Ref.get(session.sets)
+          expect([settingRow(running), sets]).toEqual([Option.some("☐ Pause debug on defects"), []])
         }),
       )
 
@@ -223,10 +220,8 @@ for (const { where, through } of debugLayers) {
             Option.contains(snapshot.context.pauseOnDefects, true),
           )
 
-          expect([settingRow(shown), yield* Ref.get(session.sets)]).toEqual([
-            Option.some("☑ Pause debug on defects"),
-            [true],
-          ])
+          const sets = yield* Ref.get(session.sets)
+          expect([settingRow(shown), sets]).toEqual([Option.some("☑ Pause debug on defects"), [true]])
         }),
       )
     })
@@ -279,7 +274,7 @@ for (const { where, through } of debugLayers) {
                       waitFor(session.actor, (snapshot) => snapshot.context.toggleRequested === (press % 2 === 1)),
                     ),
                   ),
-                { discard: true },
+                { concurrency: 1, discard: true },
               )
               yield* Deferred.succeed(session.held, undefined)
 
@@ -304,7 +299,8 @@ for (const { where, through } of debugLayers) {
 
               expect([phaseName(failed), setsAfterFailure, settingRow(failed)]).toEqual([...settles])
               expect(failed.context.toggleRequested).toBe(false)
-              expect([yield* Ref.get(session.sets), settingRow(later)]).toEqual([
+              const sets = yield* Ref.get(session.sets)
+              expect([sets, settingRow(later)]).toEqual([
                 [...settles[1], !enabledAfterFailure],
                 Option.some(enabledAfterFailure ? "☐ Pause debug on defects" : "☑ Pause debug on defects"),
               ])

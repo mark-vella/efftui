@@ -10,6 +10,10 @@ export type InspectorRuntime = "node" | "bun"
 
 export const debuggeeTestTimeout = 10_000
 
+/** The key of the `Greeter` service that `fixture` provides, which the debuggee lists its context by. */
+export const greeterKeyIn = (fixture: "pausing-program" | "defect-program") =>
+  `@markvella/efftui/debugger/fixtures/${fixture}/Greeter`
+
 const inspectFlags: Record<InspectorRuntime, ReadonlyArray<string>> = {
   node: ["node", "--inspect=127.0.0.1:0"],
   bun: ["bun", "--inspect=127.0.0.1:0/efftui"],

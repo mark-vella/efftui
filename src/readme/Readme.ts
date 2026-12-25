@@ -38,7 +38,7 @@ const make = Effect.fnUntraced(function* (root: string) {
   const path = yield* Path.Path
   const chromium = yield* Chromium
 
-  const services = Context.pick(...capabilities)(yield* Effect.context<Capabilities>())
+  const services = yield* Effect.context<Capabilities>().pipe(Effect.map(Context.pick(...capabilities)))
 
   const assets = path.join(root, "docs", "assets")
 
@@ -55,6 +55,7 @@ const make = Effect.fnUntraced(function* (root: string) {
 
         return fs.writeFileString(file, wordmarkSvg(palette)).pipe(Effect.as(file))
       },
+      { concurrency: 1 },
     )
   }).pipe(Effect.withSpan("Readme.wordmark"))
 
@@ -64,15 +65,18 @@ const make = Effect.fnUntraced(function* (root: string) {
   const shoot = Effect.fn("Readme.shoot")(function* (shots: ReadonlyArray<Shot>, work: string) {
     const page = yield* chromium.open
 
-    return yield* Effect.forEach(shots, (shot, index) =>
-      Effect.gen(function* () {
-        const png = path.join(work, framePng(index))
-        const bytes = yield* page.screenshot(framePage(shot.frame))
+    return yield* Effect.forEach(
+      shots,
+      (shot, index) =>
+        Effect.gen(function* () {
+          const png = path.join(work, framePng(index))
+          const bytes = yield* page.screenshot(framePage(shot.frame))
 
-        yield* fs.writeFile(png, bytes)
+          yield* fs.writeFile(png, bytes)
 
-        return { png, millis: shot.millis }
-      }),
+          return { png, millis: shot.millis }
+        }),
+      { concurrency: 1 },
     )
   }, Effect.scoped)
 
@@ -94,40 +98,48 @@ const make = Effect.fnUntraced(function* (root: string) {
       yield* fs.makeDirectory(assets, { recursive: true })
 
       yield* run(
-        ChildProcess.make("ffmpeg", [
-          "-y",
-          "-loglevel",
-          "error",
-          "-f",
-          "concat",
-          "-safe",
-          "0",
-          "-i",
-          list,
-          "-vf",
-          "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv444p",
-          "-r",
-          "30",
-          "-c:v",
-          "libx264",
-          "-crf",
-          "12",
-          video,
-        ]),
+        ChildProcess.make(
+          "ffmpeg",
+          [
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            list,
+            "-vf",
+            "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv444p",
+            "-r",
+            "30",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "12",
+            video,
+          ],
+          { forceKillAfter: "5 seconds" },
+        ),
         "ffmpeg video",
       )
 
       yield* run(
-        ChildProcess.make("ffmpeg", [
-          "-y",
-          "-loglevel",
-          "error",
-          "-i",
-          video,
-          "-vf",
-          `fps=10,scale=${gifWidth}:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none`,
-          gif,
-        ]),
+        ChildProcess.make(
+          "ffmpeg",
+          [
+            "-y",
+            "-loglevel",
+            "error",
+            "-i",
+            video,
+            "-vf",
+            `fps=10,scale=${gifWidth}:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none`,
+            gif,
+          ],
+          { forceKillAfter: "5 seconds" },
+        ),
         "ffmpeg gif",
       )
 
@@ -147,21 +159,26 @@ const make = Effect.fnUntraced(function* (root: string) {
       const scene = yield* themeScene(stage)
       const page = yield* chromium.open
 
-      return yield* Effect.forEach(BuiltInThemeId.literals, (theme) =>
-        Effect.gen(function* () {
-          const frame = yield* themeStill(stage, scene, theme)
-          const bytes = yield* page.screenshot(framePage(frame))
-          const shot = path.join(work, `${theme}.png`)
-          const still = path.join(directory, `${theme}.png`)
+      return yield* Effect.forEach(
+        BuiltInThemeId.literals,
+        (theme) =>
+          Effect.gen(function* () {
+            const frame = yield* themeStill(stage, scene, theme)
+            const bytes = yield* page.screenshot(framePage(frame))
+            const shot = path.join(work, `${theme}.png`)
+            const still = path.join(directory, `${theme}.png`)
 
-          yield* fs.writeFile(shot, bytes)
-          yield* run(
-            ChildProcess.make("magick", [shot, "-dither", "None", "-colors", "256", `PNG8:${still}`]),
-            "magick",
-          )
+            yield* fs.writeFile(shot, bytes)
+            yield* run(
+              ChildProcess.make("magick", [shot, "-dither", "None", "-colors", "256", `PNG8:${still}`], {
+                forceKillAfter: "5 seconds",
+              }),
+              "magick",
+            )
 
-          return still
-        }),
+            return still
+          }),
+        { concurrency: 1 },
       )
     },
     Effect.scoped,
@@ -184,7 +201,7 @@ export class Readme extends Context.Service<
     /** Draws one still of the same Tracer scene in every built-in theme, returning the files. */
     readonly themes: (port: number) => Effect.Effect<ReadonlyArray<string>, Failure | ThemeNotShown>
   }
->()("efftui/readme/Readme") {}
+>()("@markvella/efftui/readme/Readme") {}
 
 /** The README images of the checkout at `root`. Requires Chromium and the Bun platform services. */
 export const readmeLayer = (root: string) => Layer.effect(Readme, make(root))

@@ -11,6 +11,7 @@ import type { AppLayer } from "@efftui/app/runtime.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import { DebuggeeState, FiberNotFound, InstrumentationFailed, RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
 import type { FiberId, Variable } from "@efftui/debugger/EffectDebugger.ts"
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import { appConfigTestLayer, appLayerOn, appLayerWith } from "@efftui/testing/app-layer.ts"
 import {
@@ -37,22 +38,19 @@ import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 import { contrast } from "@efftui/theme/contrast.ts"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-setDefaultTimeout(Duration.toMillis(Duration.seconds(20)))
+Duration.seconds(20).pipe(Duration.toMillis, setDefaultTimeout)
 
 const squeezed = (row: string) => row.replaceAll(/(\S) {2,}/g, "$1  ").trimEnd()
 
 const rowsOf = (setup: TestRendererSetup, title: string) => Array.map(framedRows(setup, title), squeezed)
 
 const titleOf = (setup: TestRendererSetup, prefix: string) =>
-  Option.getOrElse(
-    Option.map(
-      Array.findFirst(
-        Array.flatMap(setup.captureCharFrame().split("\n"), (row) => row.split("┐┌")),
-        (part) => part.replace(/^┌/, "").startsWith(`─ ${prefix}`),
-      ),
-      (part) => part.replace(/^┌/, "").slice(2).split(" ─")[0] ?? "",
-    ),
-    () => "no such pane",
+  Array.findFirst(
+    Array.flatMap(setup.captureCharFrame().split("\n"), (row) => row.split("┐┌")),
+    (part) => part.replace(/^┌/, "").startsWith(`─ ${prefix}`),
+  ).pipe(
+    Option.map((part) => part.replace(/^┌/, "").slice(2).split(" ─")[0] ?? ""),
+    Option.getOrElse(() => "no such pane"),
   )
 
 const openPaused = async (
@@ -312,7 +310,7 @@ const illegibleText = (setup: TestRendererSetup) =>
   Array.filter(
     setup.captureSpans().lines.flatMap((line) => line.spans),
     (drawn) => /[\p{L}\p{N}]/u.test(drawn.text) && contrast(drawn.fg, drawn.bg) < 4.5,
-  ).map((drawn) => `${JSON.stringify(drawn.text)}: ${contrast(drawn.fg, drawn.bg).toFixed(2)}`)
+  ).map((drawn) => `${jsonLiteral(drawn.text)}: ${contrast(drawn.fg, drawn.bg).toFixed(2)}`)
 
 describe("the debug sections in contrasting themes", () => {
   test.each(["tokyo-night", "flexoki-light", "github-light"] satisfies ReadonlyArray<BuiltInThemeId>)(

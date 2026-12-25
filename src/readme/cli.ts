@@ -38,7 +38,7 @@ const report = Effect.fn("Readme.report")(function* (files: ReadonlyArray<string
 
       yield* Console.log(`${path.relative(".", file)}  ${info.size} bytes`)
     }),
-    { discard: true },
+    { concurrency: 1, discard: true },
   )
 })
 

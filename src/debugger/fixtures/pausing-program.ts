@@ -4,7 +4,9 @@ import * as Schedule from "effect/Schedule"
 
 import { runFixture } from "../../testing/run-fixture.ts"
 
-class Greeter extends Context.Service<Greeter, { readonly greeting: string }>()("fixture/Greeter") {}
+class Greeter extends Context.Service<Greeter, { readonly greeting: string }>()(
+  "@markvella/efftui/debugger/fixtures/pausing-program/Greeter",
+) {}
 
 const pauseHere = Effect.sync(() => {
   debugger

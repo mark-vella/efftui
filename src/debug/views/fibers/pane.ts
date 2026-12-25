@@ -89,7 +89,7 @@ const recordDetails = (context: PanelContext, path: SelectedPath, fiber: FiberRe
 
   return {
     full: [
-      Details.title(label, "text", copied("the fiber", `Fiber#${fiber.id}`)),
+      Details.title(label, "text", copied({ name: "the fiber", text: `Fiber#${fiber.id}` })),
       ...prose(fiberIntro(context, fiber), columns),
       Details.blank,
       ...facts.whole(
@@ -101,15 +101,19 @@ const recordDetails = (context: PanelContext, path: SelectedPath, fiber: FiberRe
         onNone: () => Details.fact("Location", "none", Option.none(), "muted"),
         onSome: (location) => facts.location("Location", location),
       }),
-      ...facts.whole("Children", countedNames(children), copied("the children", Array.join(children, ", "))),
+      ...facts.whole(
+        "Children",
+        countedNames(children),
+        copied({ name: "the children", text: Array.join(children, ", ") }),
+      ),
       Details.fact("Seen for", seenFor),
       ...facts.whole("Seen at", firstSeen(fiber)),
       ...prose(interruptionProse(fiber), columns),
       ...prose("Seen for is wall-clock time since the debugger first saw the fiber run, pauses included.", columns),
       ...Details.group("Actions", [
-        hint("Interrupt", CommandMap.fiber_interrupt),
-        ...(Option.isSome(fiber.location) ? [hint("Open source", CommandMap.location_reveal)] : []),
-        hint("Expand", CommandMap.tree_toggle),
+        hint({ text: "Interrupt", command: CommandMap.fiber_interrupt }),
+        ...(Option.isSome(fiber.location) ? [hint({ text: "Open source", command: CommandMap.location_reveal })] : []),
+        hint({ text: "Expand", command: CommandMap.tree_toggle }),
       ]),
     ],
     summary: [
@@ -136,7 +140,7 @@ const fiberDetails =
       onSome: (fiber) => recordDetails(context, path, fiber, columns),
     })
 
-export const fibersDetails: DetailsOf<PanelContext> = (context, phase) =>
-  paneDetails(fibersText, context, phase, fiberDetails(context))
+export const fibersDetails: DetailsOf<PanelContext> = (at) =>
+  paneDetails({ text: fibersText, ...at, rowDetails: fiberDetails(at.context) })
 
 export const fibersPane = panelPane(fibersDetails)

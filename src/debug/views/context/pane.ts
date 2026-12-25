@@ -61,20 +61,23 @@ const serviceDetails = (context: PanelContext) => (path: SelectedPath, columns: 
 
   return {
     full: [
-      Details.title(selected.node.label, "text", copied("the name", selected.node.label)),
+      Details.title(selected.node.label, "text", copied({ name: "the name", text: selected.node.label })),
       ...prose(intro, columns),
       Details.blank,
-      ...facts.whole("Key", key, copied("the key", key)),
+      ...facts.whole("Key", key, copied({ name: "the key", text: key })),
       ...Option.match(properties, {
         onNone: () => [Details.fact("Props", "not loaded", Option.none(), "muted")],
-        onSome: (names) => facts.whole("Props", countedNames(names), copied("the properties", Array.join(names, ", "))),
+        onSome: (names) =>
+          facts.whole("Props", countedNames(names), copied({ name: "the properties", text: Array.join(names, ", ") })),
       }),
       fiberFact(context.facts.current),
       ...prose(`${noSourceLocation}.`, columns),
-      ...Details.group("Value", valueLines(selected.node.label, selected.node.detail, columns)),
+      ...Details.group("Value", valueLines({ name: selected.node.label, text: selected.node.detail, columns })),
       ...Details.group("Actions", [
-        ...(NodeChildren.guards.Leaf(selected.node.children) ? [] : [hint("Expand", CommandMap.tree_toggle)]),
-        hint("Copy value", CommandMap.value_copy),
+        ...(NodeChildren.guards.Leaf(selected.node.children)
+          ? []
+          : [hint({ text: "Expand", command: CommandMap.tree_toggle })]),
+        hint({ text: "Copy value", command: CommandMap.value_copy }),
       ]),
     ],
     summary: [
@@ -93,7 +96,7 @@ const serviceDetails = (context: PanelContext) => (path: SelectedPath, columns: 
   }
 }
 
-export const contextDetails: DetailsOf<PanelContext> = (context, phase) =>
-  paneDetails(contextText, context, phase, serviceDetails(context))
+export const contextDetails: DetailsOf<PanelContext> = (at) =>
+  paneDetails({ text: contextText, ...at, rowDetails: serviceDetails(at.context) })
 
 export const contextPane = panelPane(contextDetails)

@@ -82,14 +82,14 @@ const settingDetails = (context: BreakpointsContext, columns: number): RowDetail
         onSome: (where) => [facts.location("Location", where)],
       }),
       ...Details.group("Actions", [
-        hint("Toggle", CommandMap.tree_toggle),
-        hint("Toggle anywhere", CommandMap.debug_pause_on_defects),
+        hint({ text: "Toggle", command: CommandMap.tree_toggle }),
+        hint({ text: "Toggle anywhere", command: CommandMap.debug_pause_on_defects }),
       ]),
     ],
     summary: [
       { line: Details.title(`Pause on defects · ${setting}`), rank: 0 },
       { line: Details.text(fittedSegments([`this pause: ${pause}`], columns)), rank: 1 },
-      { line: hint("Toggle anywhere", CommandMap.debug_pause_on_defects), rank: 2 },
+      { line: hint({ text: "Toggle anywhere", command: CommandMap.debug_pause_on_defects }), rank: 2 },
     ],
   }
 }
@@ -104,7 +104,7 @@ const revealedDetails = (context: BreakpointsContext, path: SelectedPath, column
 
   return {
     full: [
-      Details.title(value.label, "text", copied("the name", value.label)),
+      Details.title(value.label, "text", copied({ name: "the name", text: value.label })),
       ...prose("The value the defect carried, revealed where it was raised.", columns),
       Details.blank,
       Option.match(location, {
@@ -113,11 +113,13 @@ const revealedDetails = (context: BreakpointsContext, path: SelectedPath, column
       }),
       fiberFact(context.facts.current),
       Details.fact("Pause on", `defects ${setting}`),
-      ...Details.group("Value", valueLines(value.label, value.detail, columns)),
+      ...Details.group("Value", valueLines({ name: value.label, text: value.detail, columns })),
       ...Details.group("Actions", [
-        ...(NodeChildren.guards.Leaf(value.children) ? [] : [hint("Expand", CommandMap.tree_toggle)]),
-        ...(Option.isSome(location) ? [hint("Open source", CommandMap.location_reveal)] : []),
-        hint("Copy value", CommandMap.value_copy),
+        ...(NodeChildren.guards.Leaf(value.children)
+          ? []
+          : [hint({ text: "Expand", command: CommandMap.tree_toggle })]),
+        ...(Option.isSome(location) ? [hint({ text: "Open source", command: CommandMap.location_reveal })] : []),
+        hint({ text: "Copy value", command: CommandMap.value_copy }),
       ]),
     ],
     summary: [
@@ -145,7 +147,7 @@ const valueDetails =
       : revealedDetails(context, path, columns)
   }
 
-export const breakpointsDetails: DetailsOf<BreakpointsContext> = (context, phase) =>
-  paneDetails(breakpointsText, context, phase, valueDetails(context))
+export const breakpointsDetails: DetailsOf<BreakpointsContext> = (at) =>
+  paneDetails({ text: breakpointsText, ...at, rowDetails: valueDetails(at.context) })
 
 export const breakpointsPane = panelPane(breakpointsDetails)

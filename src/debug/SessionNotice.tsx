@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
@@ -73,7 +74,10 @@ const defectStatements = (location: Option.Option<SourceLocation>): Statements =
 
 const checkFailed = "; defect check failed"
 
-export const noticeForms = (notice: PauseNotice, keys: Keys): Forms =>
+export const noticeForms: {
+  (keys: Keys): (notice: PauseNotice) => Forms
+  (notice: PauseNotice, keys: Keys): Forms
+} = Function.dual(2, (notice: PauseNotice, keys: Keys): Forms =>
   PauseNotice.match(notice, {
     Detached: ({ agentEnded }): Forms => {
       const attach = withKeys(keys.attach, " Attach with ", ".")
@@ -105,17 +109,22 @@ export const noticeForms = (notice: PauseNotice, keys: Keys): Forms =>
         onNone: (): Forms => [form("The debug session failed.")],
         onSome: (reason): Forms => [form(`The debug session failed: ${reason}.`), form("The debug session failed.")],
       }),
-  })
+  }),
+)
 
 const formCells = ({ text, hint }: NoticeForm) =>
   cellWidth(displayText(text)) +
   Option.match(hint, { onNone: () => 0, onSome: ({ before, keys, after }) => cellWidth(`${before}${keys}${after}`) })
 
-export const fittedForm = (forms: Forms, columns: number) =>
+export const fittedForm: {
+  (columns: number): (forms: Forms) => NoticeForm
+  (forms: Forms, columns: number): NoticeForm
+} = Function.dual(2, (forms: Forms, columns: number): NoticeForm =>
   Option.getOrElse(
     Array.findFirst(forms, (candidate) => formCells(candidate) <= columns),
     () => Array.lastNonEmpty(forms),
-  )
+  ),
+)
 
 const tone = (theme: Theme, notice: PauseNotice) =>
   PauseNotice.match(notice, {
@@ -131,9 +140,9 @@ const tone = (theme: Theme, notice: PauseNotice) =>
   })
 
 const agentHolder = ({ controller }: DebuggerStatus) =>
-  Option.filter(
-    Option.map(controller, ({ consumer }) => consumer),
-    ({ kind }) => kind === "agent",
+  controller.pipe(
+    Option.map(({ consumer }) => consumer),
+    Option.filter(({ kind }) => kind === "agent"),
   )
 
 const foreignLease = (claims: ReadonlyArray<ForeignClaim>) => Array.findFirst(claims, ForeignClaim.$is("Lease"))
@@ -252,17 +261,22 @@ const controlTexts = (
 }
 
 const holderOf = (status: DebuggerStatus, claims: ReadonlyArray<ForeignClaim>) =>
-  Option.orElse(
-    Option.map(agentHolder(status), (holder) => ({ holder, ownLabel: false })),
-    () => Option.map(foreignLease(claims), ({ claimant, ownLabel }) => ({ holder: claimant, ownLabel })),
+  agentHolder(status).pipe(
+    Option.map((holder) => ({ holder, ownLabel: false })),
+    Option.orElse(() => Option.map(foreignLease(claims), ({ claimant, ownLabel }) => ({ holder: claimant, ownLabel }))),
   )
 
-export const controlForms = (
-  status: DebuggerStatus,
-  claims: ReadonlyArray<ForeignClaim>,
-  key: Option.Option<string>,
-  columns: number,
-): Forms => {
+export const controlForms = ({
+  status,
+  claims,
+  key,
+  columns,
+}: {
+  readonly status: DebuggerStatus
+  readonly claims: ReadonlyArray<ForeignClaim>
+  readonly key: Option.Option<string>
+  readonly columns: number
+}): Forms => {
   const verb = status.agentControl ? "Block" : "Allow"
   const hints = [withKeys(key, ` ${verb} with `, "."), withKeys(key, ` ${verb}: `, "")]
   const unhinted = Option.none<KeyHint>()
@@ -292,7 +306,7 @@ export const ControlNotice = ({
 }) => {
   const theme = useTheme()
   const key = useCommandKeys(CommandMap.debug_agent_control)
-  const { text, hint } = fittedForm(controlForms(status, claims, key, columns), columns)
+  const { text, hint } = fittedForm(controlForms({ status, claims, key, columns }), columns)
 
   return (
     <SafeText

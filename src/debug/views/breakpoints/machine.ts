@@ -45,13 +45,13 @@ import type { EffectFailure } from "@xstate/effect"
 import { breakpointsDetails, defectLocation } from "./pane.ts"
 
 const pauseOnDefectsNode = (enabled: boolean) =>
-  node(
-    "pause-on-defects",
-    `${enabled ? "☑" : "☐"} Pause debug on defects`,
-    "",
-    leaf,
-    NodeSubject.cases.PauseOnDefects.make({}),
-  )
+  node({
+    key: "pause-on-defects",
+    label: `${enabled ? "☑" : "☐"} Pause debug on defects`,
+    detail: "",
+    children: leaf,
+    subject: NodeSubject.cases.PauseOnDefects.make({}),
+  })
 
 const PauseOnDefectsRequest = Schema.Struct({ attachmentGeneration: AttachmentGeneration, enabled: Schema.Boolean })
 
@@ -64,7 +64,7 @@ const captureReveal = createEffectLogic(
   capturedRead((authority) => authority.reveal(Option.none())).pipe(
     Effect.map(({ pause, value }) => ({
       pause,
-      reveal: { location: value.location, values: variableNodes("reveal", value.values) },
+      reveal: { location: value.location, values: variableNodes(value.values, "reveal") },
     })),
   ),
 )
@@ -103,7 +103,7 @@ const rebuilt = (
   reveal: Option.Option<Reveal>,
 ) => {
   const values = Option.match(reveal, { onNone: () => [], onSome: ({ values: revealed }) => revealed })
-  const roots = [...Option.toArray(Option.map(pauseOnDefects, pauseOnDefectsNode)), ...values]
+  const roots = [...pauseOnDefects.pipe(Option.map(pauseOnDefectsNode), Option.toArray), ...values]
 
   return {
     pauseOnDefects,
@@ -236,10 +236,13 @@ export const breakpointsPanelMachine = setupEffect({
     "TREE.RESIZED": ({ event }) => ({ context: { viewport: event.rows } }),
     "VIEWPORT.RESIZED": ({ event }) => ({ context: { body: event } }),
     "FACTS.CHANGED": ({ event }) => ({ context: { facts: event.facts } }),
-    "DETAILS.SCROLL_DOWN": (args) => ({ context: detailsMoved(args, breakpointsDetails, 1) }),
-    "DETAILS.SCROLL_UP": (args) => ({ context: detailsMoved(args, breakpointsDetails, -1) }),
+    "DETAILS.SCROLL_DOWN": (args) => ({ context: detailsMoved({ ...args, detailsOf: breakpointsDetails, offset: 1 }) }),
+    "DETAILS.SCROLL_UP": (args) => ({ context: detailsMoved({ ...args, detailsOf: breakpointsDetails, offset: -1 }) }),
     "DETAILS.COPY": (args, enq) =>
-      enq(args.actions.requestDetailsCopy, { ...args, params: detailsCopy(args, breakpointsDetails) }),
+      enq(args.actions.requestDetailsCopy, {
+        ...args,
+        params: detailsCopy({ ...args, detailsOf: breakpointsDetails }),
+      }),
     "VALUE.COPY": (args, enq) => enq(args.actions.requestCopy, args),
     "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args),
   },

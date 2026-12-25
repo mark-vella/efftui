@@ -57,6 +57,7 @@ export const heroTour = Effect.fn("Readme.heroTour")(function* (stage: Stage) {
 
   const typed = (text: string) =>
     Effect.forEach(String.split(text, ""), (char) => stage.key(char).pipe(Effect.andThen(snap(typingPause))), {
+      concurrency: 1,
       discard: true,
     })
 

@@ -27,6 +27,7 @@ const showcaseWhileListening = Layer.effectDiscard(
             stdin: "ignore",
             stdout: "ignore",
             stderr: "ignore",
+            forceKillAfter: "5 seconds",
           }),
         )
 

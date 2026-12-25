@@ -216,7 +216,8 @@ describe("efftui agent commands against a live session", () => {
               exitCode: succeeded,
               stderr: `efftui: the session on port ${where.port} was started in ${sessionCwd}, which does not contain ${cwd} (cwdMatch: false)\n`,
             })
-            expect(yield* decodeLine(ClientsPage)(printed.stdout)).toEqual({
+            const page = yield* decodeLine(ClientsPage)(printed.stdout)
+            expect(page).toEqual({
               clients: [],
               active: Option.none(),
               meta: { limit: 0, total: 0, returned: 0, truncated: false, byteBudgetReached: false, clippedValues: 0 },
@@ -321,7 +322,8 @@ describe("efftui agent commands against a live session", () => {
           stdout: `{"_tag":"NotRunning","port":${where.port}}\n`,
           stderr: "",
         })
-        expect(yield* fs.exists(record)).toBe(false)
+        const recordExists = yield* fs.exists(record)
+        expect(recordExists).toBe(false)
       }),
     processBudget,
   )
@@ -341,7 +343,8 @@ describe("efftui agent commands against a live session", () => {
 
         expect(refused.exitCode).toBe(failed)
         expect(refused.stdout).toStartWith(`{"_tag":"SessionNotAdopted","port":${where.port},`)
-        expect(yield* serving.handle.isRunning).toBe(true)
+        const stillRunning = yield* serving.handle.isRunning
+        expect(stillRunning).toBe(true)
       }),
     processBudget,
   )
@@ -417,7 +420,8 @@ describe("the debugger lease between agent commands", () => {
               runAgentCli(["debugger", ...args, "--port", `${where.port}`, "--agent", agent], { home: where.home, cwd })
 
             yield* authority.setAgentControl({ enabled: true, by: tuiConsumer })
-            expect((yield* as("alpha", "attach", debuggee.url.href)).exitCode).toBe(succeeded)
+            const alphaAttached = yield* as("alpha", "attach", debuggee.url.href)
+            expect(alphaAttached.exitCode).toBe(succeeded)
             const oldDetach = yield* as("alpha", "detach").pipe(Effect.forkScoped)
             yield* proxy.detached
 
@@ -426,12 +430,17 @@ describe("the debugger lease between agent commands", () => {
             const beta = yield* decodeLine(AttachView)(attached.stdout)
             yield* updateWhere(isPaused)
             yield* proxy.release
-            expect((yield* Fiber.join(oldDetach)).exitCode).toBe(succeeded)
+            const lateDetach = yield* Fiber.join(oldDetach)
+            expect(lateDetach.exitCode).toBe(succeeded)
 
-            expect(yield* storedLease(record, { kind: "agent", name: "beta" })).toEqual(Option.some(beta.leaseToken))
-            expect(yield* as("beta", "resume")).toEqual({ exitCode: succeeded, stdout: "", stderr: "" })
-            expect(yield* as("beta", "detach")).toEqual({ exitCode: succeeded, stdout: "", stderr: "" })
-            expect(Option.isNone((yield* authority.status).controller)).toBe(true)
+            const betaLease = yield* storedLease(record, { kind: "agent", name: "beta" })
+            expect(betaLease).toEqual(Option.some(beta.leaseToken))
+            const betaResumed = yield* as("beta", "resume")
+            expect(betaResumed).toEqual({ exitCode: succeeded, stdout: "", stderr: "" })
+            const betaDetached = yield* as("beta", "detach")
+            expect(betaDetached).toEqual({ exitCode: succeeded, stdout: "", stderr: "" })
+            const afterDetach = yield* authority.status
+            expect(Option.isNone(afterDetach.controller)).toBe(true)
           }),
         )
       }),
@@ -439,9 +448,9 @@ describe("the debugger lease between agent commands", () => {
   )
 
   for (const ending of ["revoked", "idle"] as const) {
-    for (const verb of [["context"], ["object", "unused"]]) {
+    for (const [name, ...operands] of [["context"], ["object", "unused"]] as const) {
       it.live(
-        `a ${verb[0]} read retires its token after ${ending}`,
+        `a ${name} read retires its token after ${ending}`,
         () =>
           Effect.gen(function* () {
             const fs = yield* FileSystem.FileSystem
@@ -464,8 +473,10 @@ describe("the debugger lease between agent commands", () => {
                   })
 
                 yield* authority.setAgentControl({ enabled: true, by: tuiConsumer })
-                expect((yield* as("attach", debuggee.url.href)).exitCode).toBe(succeeded)
-                expect(Option.isSome(yield* storedLease({ ...session, log: "unused" }, consumer))).toBe(true)
+                const attached = yield* as("attach", debuggee.url.href)
+                expect(attached.exitCode).toBe(succeeded)
+                const kept = yield* storedLease({ ...session, log: "unused" }, consumer)
+                expect(Option.isSome(kept)).toBe(true)
 
                 if (ending === "revoked") {
                   yield* authority.setAgentControl({ enabled: false, by: tuiConsumer })
@@ -473,7 +484,7 @@ describe("the debugger lease between agent commands", () => {
                   yield* updateWhere((update) => DebuggerState.guards.Detached(update.status.state))
                 }
 
-                const printed = yield* as(...verb)
+                const printed = yield* as(name, ...operands)
                 const failure = yield* decodeLine(NotAttached)(printed.stdout)
 
                 expect(printed.exitCode).toBe(failed)
@@ -484,10 +495,10 @@ describe("the debugger lease between agent commands", () => {
                       : DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(1) }),
                   ),
                 )
-                expect(yield* storedLease({ ...session, log: "unused" }, consumer)).toEqual(Option.none())
-                expect(yield* fs.glob("**/*.json", { root: path.join(where.stateHome, "efftui", "leases") })).toEqual(
-                  [],
-                )
+                const retired = yield* storedLease({ ...session, log: "unused" }, consumer)
+                expect(retired).toEqual(Option.none())
+                const leaseFiles = yield* fs.glob("**/*.json", { root: path.join(where.stateHome, "efftui", "leases") })
+                expect(leaseFiles).toEqual([])
               }),
             ).pipe(Effect.provideService(AgentIdleTimeout, Duration.seconds(1)))
           }),
@@ -531,12 +542,15 @@ describe("the debugger lease between agent commands", () => {
 
             expect(persistenceFailure.save).toEqual(LeaseFileFailed.make({ operation: "write" }))
             expect(persistenceFailure.release).toEqual(LeaseReleaseOutcome.cases.Released.make({}))
-            expect(DebuggerState.guards.Detached((yield* authority.status).state)).toBe(true)
-            expect(Option.isNone((yield* authority.status).controller)).toBe(true)
+            const released = yield* authority.status
+            expect(DebuggerState.guards.Detached(released.state)).toBe(true)
+            expect(Option.isNone(released.controller)).toBe(true)
 
             yield* fs.chmod(directory, 0o700)
-            expect((yield* as("attach", debuggee.url.href)).exitCode).toBe(succeeded)
-            expect((yield* as("detach")).exitCode).toBe(succeeded)
+            const attached = yield* as("attach", debuggee.url.href)
+            expect(attached.exitCode).toBe(succeeded)
+            const detached = yield* as("detach")
+            expect(detached.exitCode).toBe(succeeded)
           }),
         )
       }),
@@ -559,8 +573,9 @@ describe("the debugger lease between agent commands", () => {
 
           const heldWrite = FileSystem.FileSystem.of({
             ...fs,
-            link: (from, to) =>
+            link: Effect.fn("FileSystem.FileSystem.link")((from, to) =>
               Deferred.succeed(entered, from).pipe(Effect.andThen(Effect.never), Effect.andThen(fs.link(from, to))),
+            ),
           })
 
           yield* inSessionAt(
@@ -589,7 +604,8 @@ describe("the debugger lease between agent commands", () => {
               )
 
               const temporary = yield* Deferred.await(entered)
-              expect((yield* fs.stat(temporary)).mode & 0o777).toBe(0o600)
+              const saved = yield* fs.stat(temporary)
+              expect(saved.mode & 0o777).toBe(0o600)
 
               yield* Fiber.interrupt(running)
 
@@ -598,8 +614,10 @@ describe("the debugger lease between agent commands", () => {
               const status = yield* authority.status
               expect(Option.isSome(status.controller)).toBe(retained)
               expect(DebuggerState.guards.Detached(status.state)).toBe(!retained)
-              expect(yield* storedLease(record, consumer)).toEqual(previous)
-              expect(yield* fs.exists(temporary)).toBe(false)
+              const current = yield* storedLease(record, consumer)
+              expect(current).toEqual(previous)
+              const temporaryExists = yield* fs.exists(temporary)
+              expect(temporaryExists).toBe(false)
             }),
           ).pipe(
             Effect.provide(
@@ -643,7 +661,8 @@ describe("the debugger lease between agent commands", () => {
             const attachView = yield* decodeLine(AttachView)(attached.stdout)
             const names = yield* fs.glob("**/*.json", { root: leaseRoot })
             expect(names).toHaveLength(1)
-            const leaseFile = path.join(leaseRoot, yield* Effect.fromOption(Array.head(names)))
+            const name = yield* Effect.fromOption(Array.head(names))
+            const leaseFile = path.join(leaseRoot, name)
             const kept = yield* fs.readFileString(leaseFile).pipe(Effect.flatMap(decodeLine(LeaseFile)))
             const mode = (yield* fs.stat(leaseFile)).mode & 0o777
 
@@ -664,7 +683,8 @@ describe("the debugger lease between agent commands", () => {
             })
             expect(mode).toBe(0o600)
             expect(stranger.exitCode).toBe(failed)
-            expect(yield* decodeLine(LeaseHeld)(stranger.stdout)).toMatchObject({
+            const refusal = yield* decodeLine(LeaseHeld)(stranger.stdout)
+            expect(refusal).toMatchObject({
               holder: { kind: "agent", name: "claude" },
             })
             expect(resumed).toEqual({ exitCode: succeeded, stdout: "", stderr: "" })
@@ -715,7 +735,8 @@ describe("the debugger lease between agent commands", () => {
             const printed = yield* runAgentCli(["debugger", "--port", `${where.port}`], { home: where.home, cwd })
 
             expect(printed.exitCode).toBe(succeeded)
-            expect((yield* fs.readDirectory(leases)).toSorted()).toEqual([session.id, "other-live"].toSorted())
+            const instances = yield* fs.readDirectory(leases)
+            expect(instances.toSorted()).toEqual([session.id, "other-live"].toSorted())
           }),
         )
       }),

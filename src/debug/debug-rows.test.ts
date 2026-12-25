@@ -10,7 +10,12 @@ import { PauseNotice } from "./pause.ts"
 import { leaf, nested, node } from "./tree.ts"
 
 const rowAt = (depth: number, label: string, expandable: boolean) => ({
-  node: node(`row/${depth}`, label, "detail", expandable ? nested([node("child", "child", "")]) : leaf),
+  node: node({
+    key: `row/${depth}`,
+    label,
+    detail: "detail",
+    children: expandable ? nested([node({ key: "child", label: "child", detail: "" })]) : leaf,
+  }),
   depth,
   expandable,
   expanded: false,

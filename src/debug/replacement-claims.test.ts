@@ -28,7 +28,7 @@ import type { EffectActor } from "@xstate/effect"
 import { DebugControl } from "./control.ts"
 import { ForeignClaim, foreignClaims, heldElsewhere, sessionMachine } from "./session.ts"
 
-const it = testEffect(Layer.merge(BunServices.layer, commandRequestsLayer))
+const it = BunServices.layer.pipe(Layer.merge(commandRequestsLayer), testEffect)
 
 type SessionActor = EffectActor<typeof sessionMachine>
 
@@ -37,7 +37,13 @@ const running = { ...checkoutSession, state: Stream.make(DebuggeeState.Running()
 const authority = debugAuthorityWithoutDependenciesLayer.pipe(
   Layer.provide([
     BunCrypto.layer,
-    Layer.succeed(CurrentSession, CurrentSession.of({ attach: () => Effect.succeed(running), detach: Effect.void })),
+    Layer.succeed(
+      CurrentSession,
+      CurrentSession.of({
+        attach: Effect.fn("CurrentSession.attach")(() => Effect.succeed(running)),
+        detach: Effect.void,
+      }),
+    ),
   ]),
 )
 
@@ -99,7 +105,9 @@ describe("foreign debugger claims, after the session is replaced by another unde
 
         const answersLate = DebugControl.of({
           ...control,
-          attach: (url) => control.attach(url).pipe(Effect.tap(() => Deferred.await(answer))),
+          attach: Effect.fn("DebugControl.attach")((url) =>
+            control.attach(url).pipe(Effect.tap(() => Deferred.await(answer))),
+          ),
         })
 
         const actor = yield* createEffectActor(sessionMachine).pipe(

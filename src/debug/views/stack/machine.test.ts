@@ -5,7 +5,7 @@ import { node } from "@efftui/debug/tree.ts"
 import { visibleSpans } from "./machine.ts"
 
 const spans = ["fixture.inner", "fixture.inner.retry", "fixture.outer", "fixture.inner.last"].map((name, index) =>
-  node(`span/${index}`, name, ""),
+  node({ key: `span/${index}`, label: name, detail: "" }),
 )
 
 describe("visibleSpans", () => {

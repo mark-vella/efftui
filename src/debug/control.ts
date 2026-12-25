@@ -35,7 +35,7 @@ export class DebugControl extends Context.Service<
     }) => ReturnType<Authority["setPauseOnDefects"]>
     readonly setAgentControl: (enabled: boolean) => Effect.Effect<void, SessionRequestFailed>
   }
->()("efftui/debug/DebugControl") {}
+>()("@markvella/efftui/debug/control/DebugControl") {}
 
 export const debugControlLayer = Layer.effect(
   DebugControl,
@@ -54,17 +54,28 @@ export const debugControlLayer = Layer.effect(
       Ref.get(held).pipe(Effect.flatMap(f))
 
     return DebugControl.of({
-      attach: (url) =>
+      attach: Effect.fn("DebugControl.attach")((url) =>
         withLease((lease) => authority.attach({ consumer: tuiConsumer, lease, url })).pipe(
           Effect.tap(({ lease }) => Ref.set(held, Option.some(lease))),
           Effect.uninterruptible,
         ),
-      detach: withLease(authority.detach),
-      pause: (attachmentGeneration) => withLease((lease) => authority.pause({ lease, attachmentGeneration })),
-      resume: (attachmentGeneration) => withLease((lease) => authority.resume({ lease, attachmentGeneration })),
-      interrupt: (request) => withLease((lease) => authority.interrupt({ ...request, lease })),
-      setPauseOnDefects: (request) => withLease((lease) => authority.setPauseOnDefects({ ...request, lease })),
-      setAgentControl: (enabled) => authority.setAgentControl({ enabled, by: tuiConsumer }),
+      ),
+      detach: withLease(authority.detach).pipe(Effect.withSpan("DebugControl.detach")),
+      pause: Effect.fn("DebugControl.pause")((attachmentGeneration) =>
+        withLease((lease) => authority.pause({ lease, attachmentGeneration })),
+      ),
+      resume: Effect.fn("DebugControl.resume")((attachmentGeneration) =>
+        withLease((lease) => authority.resume({ lease, attachmentGeneration })),
+      ),
+      interrupt: Effect.fn("DebugControl.interrupt")((request) =>
+        withLease((lease) => authority.interrupt({ ...request, lease })),
+      ),
+      setPauseOnDefects: Effect.fn("DebugControl.setPauseOnDefects")((request) =>
+        withLease((lease) => authority.setPauseOnDefects({ ...request, lease })),
+      ),
+      setAgentControl: Effect.fn("DebugControl.setAgentControl")((enabled) =>
+        authority.setAgentControl({ enabled, by: tuiConsumer }),
+      ),
     })
   }),
 )
