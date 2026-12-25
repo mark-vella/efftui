@@ -170,3 +170,11 @@ test("j and v four times in one read open the Flame, and t shows the trace of th
 
   expect(await AppSession.frameShowing(setup, "Flame · trace")).toContain("Flame · trace poll")
 })
+
+test("a stop in the read after a start stops the server, however close the two reads are", async () => {
+  const setup = await AppSession.startSession(appLayerOn(0))
+
+  await AppSession.pressInReads(setup, ["s", `${ctrlX}sx`])
+
+  expect(await AppSession.frameShowing(setup, "Connection log · 2 newest first")).toContain("Server stopped")
+})
