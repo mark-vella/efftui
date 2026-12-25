@@ -14,6 +14,7 @@ import * as Queue from "effect/Queue"
 import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
+import * as Struct from "effect/Struct"
 import * as TestClock from "effect/testing/TestClock"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
@@ -60,7 +61,7 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json))
 const send = Effect.fnUntraced(function* (
   method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
-  options: { readonly lease?: DebuggerDomain.LeaseToken; readonly json?: Schema.Json } = {},
+  options: { readonly lease?: DebuggerDomain.LeaseToken | undefined; readonly json?: Schema.Json | undefined } = {},
 ) {
   const credentials = yield* SessionApi.sessionCredentials
 
@@ -69,10 +70,9 @@ const send = Effect.fnUntraced(function* (
     onSome: (lease) => ({ ...credentials, ...holding(lease) }),
   })
 
-  const payload = options.json === undefined ? undefined : yield* encodeJson(options.json)
-  const { status, body } = yield* SessionApi.request(method, path, headers, payload)
+  const payload = yield* options.json === undefined ? Effect.undefined : encodeJson(options.json)
 
-  return { status, body }
+  return yield* SessionApi.request(method, path, headers, payload).pipe(Effect.map(Struct.pick(["status", "body"])))
 })
 
 const at = String.raw`"at":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"`
@@ -132,10 +132,15 @@ const authorityId = DebugAuthority.use((authority) => authority.status).pipe(
 
 const detachedStatus = (
   authority: DebuggerDomain.AuthorityId,
-  generations: number,
-  agentControl: boolean,
-  maybeAgentControlSetBy: Option.Option<DebuggerDomain.Consumer> = Option.none(),
-  leases = generations,
+  {
+    generations,
+    leases,
+    agentControlSetBy: maybeAgentControlSetBy = Option.none(),
+  }: {
+    readonly generations: number
+    readonly leases: number
+    readonly agentControlSetBy?: Option.Option<DebuggerDomain.Consumer> | undefined
+  },
 ) => ({
   state: DebuggerDomain.DebuggerState.cases.Detached.make({}),
   attachmentGeneration: DebuggerDomain.AttachmentGeneration.make(generations),
@@ -143,7 +148,7 @@ const detachedStatus = (
   leaseGeneration: Option.some(DebuggerDomain.LeaseGeneration.make(leases)),
   authorityId: Option.some(authority),
   controller: Option.none(),
-  agentControl,
+  agentControl: Option.isSome(maybeAgentControlSetBy),
   agentControlSetBy: maybeAgentControlSetBy,
 })
 
@@ -163,7 +168,7 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
             yield* client.debugger.attach({ headers: holding(leaseToken), payload: { url: debuggee.url.href } })
             const paused = yield* updateWhere(isPaused)
             const { fibers } = yield* client.debugger.fibers({ query: {}, headers: {} })
-            const target = yield* Effect.fromOption(Array.head(fibers))
+            const target = yield* Array.head(fibers).pipe(Effect.fromOption)
             const before = yield* client.debugger.status({ headers: {} })
 
             const lastSeen = yield* before.controller.pipe(
@@ -281,7 +286,9 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
             const authority = yield* authorityId
             expect(next.status).toBe(409)
             expect(next.body).toMatch(leaseEnd(agent, "DebuggeeExited"))
-            expect(status).toEqual(detachedStatus(authority, 1, true, Option.some(tui)))
+            expect(status).toEqual(
+              detachedStatus(authority, { generations: 1, leases: 1, agentControlSetBy: Option.some(tui) }),
+            )
           }),
         )
       }),
@@ -307,7 +314,7 @@ describe("the debugger lease over HTTP", () => {
           { status: 403, body: '{"_tag":"AgentControlDisabled"}' },
           { status: 403, body: '{"_tag":"AgentControlDisabled"}' },
         ])
-        expect(status).toEqual(detachedStatus(authority, 0, false))
+        expect(status).toEqual(detachedStatus(authority, { generations: 0, leases: 0 }))
       }),
     ),
   )
@@ -422,7 +429,7 @@ describe("debugger failures over HTTP", () => {
           status: 502,
           body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorConnectFailed","url":"ws://127.0.0.1:1/nobody"}}',
         })
-        expect(status).toEqual(detachedStatus(authority, 0, false, Option.none(), 1))
+        expect(status).toEqual(detachedStatus(authority, { generations: 0, leases: 1 }))
       }),
     ),
   )
@@ -836,7 +843,7 @@ describe("GET /api/session", () => {
 
         const authority = yield* authorityId
 
-        expect(view.debugger).toEqual(detachedStatus(authority, 0, false))
+        expect(view.debugger).toEqual(detachedStatus(authority, { generations: 0, leases: 0 }))
         expect(status).toEqual(view.debugger)
         expect(raw.body).toContain(
           `"debugger":{"state":{"_tag":"Detached"},"attachmentGeneration":0,"pauseGeneration":0,"leaseGeneration":0,"authorityId":"${authority}","controller":null,"agentControl":false}`,

@@ -90,13 +90,13 @@ describe("the remote span store", () => {
     Effect.gen(function* () {
       yield* ingestAll([root("a"), child("a1", "a")])
       const maybeSettledTree = yield* settled
-      expect(maybeSettledTree).toBeTruthy()
+      expect(Option.isSome(maybeSettledTree)).toBe(true)
 
       yield* ingestAll([root("b"), child("b1", "b"), TracerFixtures.spanEvent("a1", "retry", "4")])
       const maybeTree = yield* settled
       const held = yield* SpanStore.use((store) => store.tree)
 
-      expect(maybeTree).toBeTruthy()
+      expect(Option.isSome(maybeTree)).toBe(true)
       expect(spanIds(held)).toEqual(["a", "a1", "b", "b1"])
     }),
   )
@@ -112,7 +112,8 @@ describe("the remote span store", () => {
 
       expect(tree.roots).toEqual([])
       expect(tree.clears).toBe(1)
-      expect((yield* InSession.use((session) => session.spans.tree)).clears).toBe(1)
+      const { clears } = yield* InSession.use((session) => session.spans.tree)
+      expect(clears).toBe(1)
     }),
   )
 })

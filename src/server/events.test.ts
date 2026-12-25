@@ -258,12 +258,12 @@ describe("GET /api/events", () => {
         yield* authority.setAgentControl({ enabled: true, by: tuiConsumer })
         yield* authority.acquire(agent)
 
-        expect((yield* nextOf("debugger.updated")).change).toEqual(
+        const { change } = yield* nextOf("debugger.updated")
+        expect(change).toEqual(
           DebugAuthority.DebuggerChange.cases.AgentControlSet.make({ by: tuiConsumer, enabled: true }),
         )
-        expect((yield* nextOf("debugger.updated")).change).toEqual(
-          DebugAuthority.DebuggerChange.cases.LeaseAcquired.make({ holder: agent }),
-        )
+        const { change: currentChange } = yield* nextOf("debugger.updated")
+        expect(currentChange).toEqual(DebugAuthority.DebuggerChange.cases.LeaseAcquired.make({ holder: agent }))
 
         yield* TestClock.adjust("180 seconds")
 
@@ -321,9 +321,10 @@ describe("GET /api/events", () => {
         yield* TestClock.adjust("100 millis")
 
         const changed = yield* next
+        const { id } = yield* SessionEndpoint
         expect(changed).toEqual({
           type: "spans.changed",
-          instanceId: (yield* SessionEndpoint).id,
+          instanceId: id,
           seq: 1,
           spans: { treeRevision: 1, evicted: { roots: 0, children: 0, events: 0 } },
         })
@@ -340,8 +341,10 @@ describe("GET /api/events", () => {
 
         const port = yield* startListening
 
-        expect((yield* nextOf("ingest.status")).ingestStatus).toEqual(Api.IngestStatus.cases.Starting.make({ port: 0 }))
-        expect((yield* nextOf("ingest.status")).ingestStatus).toEqual(Api.IngestStatus.cases.Listening.make({ port }))
+        const { ingestStatus } = yield* nextOf("ingest.status")
+        expect(ingestStatus).toEqual(Api.IngestStatus.cases.Starting.make({ port: 0 }))
+        const { ingestStatus: currentIngestStatus } = yield* nextOf("ingest.status")
+        expect(currentIngestStatus).toEqual(Api.IngestStatus.cases.Listening.make({ port }))
 
         yield* connectMetricsApp(port, [counter("requests", 1)], { name: "checkout" })
 
@@ -438,15 +441,16 @@ describe("the session event feed", () => {
 
           const snapshot = yield* next
 
-          const maybeSnapshot =
-            snapshot.type === "session.snapshot" && snapshot.polling.intervalMillis === 250
-              ? Option.some(snapshot)
-              : yield* next.pipe(
-                  Effect.repeat({
-                    until: (event) => event.type === "polling.updated" && event.polling.intervalMillis === 250,
-                  }),
-                  Effect.timeoutOption("2 seconds"),
-                )
+          const changedPolling = next.pipe(
+            Effect.repeat({
+              until: (event) => event.type === "polling.updated" && event.polling.intervalMillis === 250,
+            }),
+            Effect.timeoutOption("2 seconds"),
+          )
+
+          const maybeSnapshot = yield* snapshot.type === "session.snapshot" && snapshot.polling.intervalMillis === 250
+            ? Effect.succeedSome(snapshot)
+            : changedPolling
 
           expect(snapshot.type).toBe("session.snapshot")
           expect(Option.isSome(maybeSnapshot)).toBe(true)
@@ -569,9 +573,9 @@ describe("the count of event streams per consumer", () => {
 
       const consumers = yield* SessionEvents.EventStreamConsumers
 
-      const streaming = yield* Effect.scoped(
-        consumers.opened(tuiConsumer).pipe(Effect.andThen(consumers.streaming(tuiConsumer))),
-      ).pipe(Effect.withTracer(tracer))
+      const streaming = yield* consumers
+        .opened(tuiConsumer)
+        .pipe(Effect.andThen(consumers.streaming(tuiConsumer)), Effect.scoped, Effect.withTracer(tracer))
 
       expect(streaming).toBe(true)
       expect(Array.map(spans, (recorded) => [recorded.name, Record.fromEntries(recorded.attributes)])).toEqual([

@@ -1,6 +1,7 @@
 import { describe, expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as String from "effect/String"
@@ -31,7 +32,11 @@ const roots = (count: number, name = "root") =>
 const ids = (summaries: ReadonlyArray<{ readonly spanId: string }>) => Array.map(summaries, (summary) => summary.spanId)
 
 const rootIds = (from: number, to: number) =>
-  Array.reverse(Array.map(Array.range(to, from), (index) => `root-${index}`))
+  Function.pipe(
+    Array.range(to, from),
+    Array.map((index) => `root-${index}`),
+    Array.reverse,
+  )
 
 const noEvictions = { roots: 0, children: 0, events: 0 }
 

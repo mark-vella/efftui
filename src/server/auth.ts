@@ -25,9 +25,11 @@ const Challenge = 'Basic realm="efftui"'
  * `EFFTUI_PASSWORD` when it is set and not empty, otherwise 32 random bytes in base64url. The variable is then removed
  * from this process's environment, so the processes it starts (the editor) do not inherit it.
  */
-export const sessionPassword = Effect.gen(function* () {
-  const maybeGiven = yield* Config.option(Config.String(PasswordVariable))
-  const maybePassword = Option.filter(maybeGiven, String.isNonEmpty)
+export const takeSessionPassword = Effect.gen(function* () {
+  const maybePassword = yield* Config.String(PasswordVariable).pipe(
+    Config.option,
+    Config.map(Option.filter(String.isNonEmpty)),
+  )
 
   yield* Effect.sync(() => {
     delete process.env[PasswordVariable]
@@ -37,7 +39,7 @@ export const sessionPassword = Effect.gen(function* () {
     onSome: (password) => Effect.succeed(Redacted.make(password)),
     onNone: () =>
       SecureRandom.SecureRandom.use((random) => random.randomBytes(32)).pipe(
-        Effect.map((bytes) => Base64Url.encode(bytes)),
+        Effect.map(Base64Url.encode),
         Effect.map((password) => Redacted.make(password)),
       ),
   })

@@ -91,9 +91,8 @@ it.live("a committed selection whose client departs fails with its revision and 
         ])
 
         yield* Deferred.succeed(gate.release, undefined)
-        expect((yield* clients.clients.pipe(Stream.runHead, Effect.flatMap(Effect.fromOption))).active).toEqual(
-          Option.none(),
-        )
+        const { active: maybeActive } = yield* clients.clients.pipe(Stream.runHead, Effect.flatMap(Effect.fromOption))
+        expect(maybeActive).toEqual(Option.none())
       }),
     )
 
@@ -178,7 +177,8 @@ it.live("a selection cancelled before admission never applies or stamps a write"
     const reset = yield* writes.resetMetrics(agent)
     const state = yield* writes.current
 
-    expect([reset.revision, state.revision, reset.result.status, (yield* poller.current).status]).toEqual([
+    const { status } = yield* poller.current
+    expect([reset.revision, state.revision, reset.result.status, status]).toEqual([
       SessionRevision.make(2),
       SessionRevision.make(2),
       PollingStatus.cases.Paused.make({ clientId: ClientId.make(2) }),
@@ -208,10 +208,10 @@ it.live("closing the write service's scope interrupts an admitted follow even af
     yield* Fiber.interrupt(selecting)
     yield* Scope.close(owner, Exit.void)
 
-    expect((yield* writes.current).revision).toBe(SessionRevision.make(1))
-    expect(MetricsFrame.frameClient((yield* MetricsPoller.use((poller) => poller.current)).frame)).toEqual(
-      Option.some(ClientId.make(1)),
-    )
+    const { revision } = yield* writes.current
+    expect(revision).toBe(SessionRevision.make(1))
+    const { frame } = yield* MetricsPoller.use((poller) => poller.current)
+    expect(MetricsFrame.frameClient(frame)).toEqual(Option.some(ClientId.make(1)))
 
     yield* Deferred.succeed(gate.release, undefined)
   }),

@@ -2,6 +2,7 @@ import { expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
@@ -104,7 +105,7 @@ it.effect("of interval writes made at once, each answers its own interval and th
 
     const byRevision = Array.sort(
       written,
-      Order.mapInput(Order.Number, (write: (typeof written)[number]) => write.revision),
+      Order.mapInput(Order.Number, (write: { readonly revision: SessionRevision }) => write.revision),
     )
 
     expect(Array.map(written, (write) => Duration.toMillis(write.result.interval))).toEqual(
@@ -113,6 +114,12 @@ it.effect("of interval writes made at once, each answers its own interval and th
     expect(Array.map(byRevision, (write) => write.revision)).toEqual(
       Array.map(Array.range(1, 20), (revision) => SessionRevision.make(revision)),
     )
-    expect(Option.map(Array.last(byRevision), (write) => write.result.interval)).toEqual(maybeCurrent)
+    expect(
+      Function.pipe(
+        byRevision,
+        Array.last,
+        Option.map((write) => write.result.interval),
+      ),
+    ).toEqual(maybeCurrent)
   }),
 )

@@ -117,7 +117,8 @@ it.live("a selected socket departing before follow answers typed 404 and keeps t
 
         expect([response.status, response.body]).toEqual([404, '{"_tag":"ClientNotConnected","clientId":2}'])
         expect(registry.active).toEqual(Option.none())
-        expect(MetricsFrame.frameClient((yield* poller.current).frame)).toEqual(Option.some(ClientId.make(1)))
+        const { frame } = yield* poller.current
+        expect(MetricsFrame.frameClient(frame)).toEqual(Option.some(ClientId.make(1)))
         expect([
           state.revision,
           Option.map(state.last, (last) => ({ consumer: last.consumer, write: last.write })),

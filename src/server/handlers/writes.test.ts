@@ -244,12 +244,9 @@ describe("shared writes over HTTP", () => {
           const maybeLast = Array.findFirst(writes, (write) => write.revision === revision(3))
           const maybeLastActive = Option.map(maybeLast, (write) => write.active)
 
-          expect(
-            Array.sort(
-              Array.map(writes, (write) => write.revision),
-              Order.Number,
-            ),
-          ).toEqual([revision(2), revision(3)])
+          const revisions = Array.map(writes, (write) => write.revision)
+
+          expect(Array.sort(revisions, Order.Number)).toEqual([revision(2), revision(3)])
           expect([clients.active, Option.some(metrics.frame.selectionGeneration)]).toEqual([
             maybeLastActive,
             Option.some(SelectionGeneration.make(3)),

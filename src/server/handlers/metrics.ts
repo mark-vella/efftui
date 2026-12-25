@@ -108,11 +108,10 @@ export const MetricsHandlers = HttpApiBuilder.group(
             }),
           )
 
-          return Option.match(maybeRefreshed, {
-            onNone: (): Api.RefreshedMetrics | Api.RefreshStalled =>
-              Api.RefreshStalled.make({ clientId: maybeTarget.value }),
-            onSome: refreshedMetrics(complete),
-          })
+          return maybeRefreshed.pipe(
+            Option.map(refreshedMetrics(complete)),
+            Option.getOrElse(() => Api.RefreshStalled.make({ clientId: maybeTarget.value })),
+          )
         }),
       )
   }),

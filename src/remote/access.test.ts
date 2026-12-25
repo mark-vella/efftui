@@ -66,7 +66,7 @@ it.live(
           ? Option.none()
           : Option.some(SessionNotAdopted.make({ port: located.port, cwd, sessionCwd: located.cwd }))
 
-      const remote = yield* Layer.build(remoteServices({ endpoint, access }).pipe(Layer.provide(http)))
+      const remote = yield* remoteServices({ endpoint, access }).pipe(Layer.provide(http), Layer.build)
       const writes = Context.get(remote, SessionWrites)
       const spans = Context.get(remote, SpanStore)
       const poller = Context.get(remote, MetricsPoller)
@@ -118,7 +118,7 @@ it.live(
       expect(currentWrites).toEqual(before)
       expect(after).toEqual(before)
 
-      const adopted = yield* Layer.build(remoteServices({ endpoint }).pipe(Layer.provide(FetchHttpClient.layer)))
+      const adopted = yield* remoteServices({ endpoint }).pipe(Layer.provide(FetchHttpClient.layer), Layer.build)
 
       yield* Context.get(adopted, SessionWrites).setPolling(tuiConsumer, {
         interval: Option.some(Duration.seconds(7)),
@@ -138,13 +138,11 @@ it.live("foreign-directory metrics refresh is an allowed read through the same t
 
     const endpoint = Context.get(session, SessionEndpoint)
 
-    const remote = yield* Layer.build(
-      remoteServices({
-        endpoint,
-        access: (located) =>
-          Option.some(SessionNotAdopted.make({ port: located.port, cwd: "/elsewhere", sessionCwd: located.cwd })),
-      }).pipe(Layer.provide(FetchHttpClient.layer)),
-    )
+    const remote = yield* remoteServices({
+      endpoint,
+      access: (located) =>
+        Option.some(SessionNotAdopted.make({ port: located.port, cwd: "/elsewhere", sessionCwd: located.cwd })),
+    }).pipe(Layer.provide(FetchHttpClient.layer), Layer.build)
 
     const localClients = Context.get(session, DevToolsClients)
     yield* localClients.start(0)

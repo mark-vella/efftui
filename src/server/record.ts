@@ -161,15 +161,17 @@ export const published = Effect.fn("SessionRecord.publish")(
     const isLeftover = Predicate.and(String.startsWith(`${record.port}.json.`), String.endsWith(".tmp"))
 
     const sweepLeftovers = Effect.gen(function* () {
-      const names = yield* fs.readDirectory(directory)
+      const leftovers = yield* fs.readDirectory(directory).pipe(Effect.map(Array.filter(isLeftover)))
 
       yield* Effect.forEach(
-        Array.filter(names, isLeftover),
+        leftovers,
         (name) => {
           const leftover = path.join(directory, name)
 
+          const abandoned = fs.stat(leftover).pipe(Effect.flatMap(isAbandoned))
+
           return fs.remove(leftover).pipe(
-            Effect.when(fs.stat(leftover).pipe(Effect.flatMap(isAbandoned))),
+            Effect.when(abandoned),
             Effect.catchReason("PlatformError", "NotFound", () => Effect.void),
           )
         },

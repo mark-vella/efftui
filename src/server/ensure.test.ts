@@ -5,6 +5,7 @@ import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
 import * as Redacted from "effect/Redacted"
@@ -326,15 +327,20 @@ describe("ensureSession", () => {
 
           const environ = yield* fs.readFileString(`/proc/${session.record.pid}/environ`)
 
-          const names = Array.sort(
-            Array.map(
-              Array.filter(String.split(environ, "\0"), String.isNonEmpty),
-              (entry) => String.split(entry, "=")[0],
-            ),
-            Order.String,
+          const names = Function.pipe(
+            environ,
+            String.split("\0"),
+            Array.filter(String.isNonEmpty),
+            Array.map((entry) => String.split(entry, "=")[0]),
           )
 
-          expect(names).toEqual(["HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME"])
+          expect(Array.sort(names, Order.String)).toEqual([
+            "HOME",
+            "PATH",
+            "TMPDIR",
+            "XDG_CONFIG_HOME",
+            "XDG_STATE_HOME",
+          ])
           expect(Redacted.value(session.record.password)).not.toBe("from-the-caller")
         }),
       processBudget,
@@ -352,7 +358,11 @@ describe("ensureSession", () => {
           Effect.all(Array.replicate(Ensure.ensureSession(port), 64), { concurrency: "unbounded" }),
         ).pipe(Effect.timed)
 
-        const ids = Array.dedupe(Array.map(sessions, (session) => session.record.id))
+        const ids = Function.pipe(
+          sessions,
+          Array.map((session) => session.record.id),
+          Array.dedupe,
+        )
 
         const spawnedPids = yield* spawned
         expect(ids).toHaveLength(1)
@@ -577,7 +587,7 @@ describe("stopSession", () => {
         expect(recordExists).toBe(false)
         expect(alive).toBe(false)
         expect(exports).toHaveLength(1)
-        const exportFile = yield* Effect.fromOption(Array.head(exports))
+        const exportFile = yield* Array.head(exports).pipe(Effect.fromOption)
         const exported = yield* fs.readFileString(exportFile)
         expect(exported).toContain("fixture.request")
       }),

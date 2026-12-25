@@ -11,6 +11,7 @@ import * as FileSystem from "effect/FileSystem"
 import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
+import type * as PlatformError from "effect/PlatformError"
 import * as Predicate from "effect/Predicate"
 import * as Record from "effect/Record"
 import * as Ref from "effect/Ref"
@@ -162,13 +163,13 @@ const whileAlive = (maybePid: Option.Option<Pid>) =>
   Option.match(maybePid, {
     onNone: () => Effect.succeedNone,
     onSome: (found) =>
-      Effect.map(SessionRecord.isAlive(found), (alive) => (alive ? Option.some(found) : Option.none())),
+      SessionRecord.isAlive(found).pipe(Effect.map((alive) => (alive ? Option.some(found) : Option.none()))),
   })
 
-const signal = (pid: Pid, name: "SIGTERM" | "SIGKILL") =>
+const sendSignal = (pid: Pid, name: "SIGTERM" | "SIGKILL") =>
   Effect.try({ try: () => process.kill(pid, name), catch: () => "gone" as const }).pipe(Effect.ignore)
 
-const exited = Effect.fnUntraced(function* (pid: Pid, within: Duration.Duration) {
+const waitForExit = Effect.fnUntraced(function* (pid: Pid, within: Duration.Duration) {
   const { poll } = yield* SessionTimings
 
   return yield* SessionRecord.isAlive(pid).pipe(
@@ -184,16 +185,14 @@ const removeMatchingSessionRecord = Effect.fn("Session.forgetRecord")(function* 
   const directory = yield* stateDirectory(path, "sessions")
   const file = path.join(directory, `${record.port}.json`)
 
-  yield* acquireStartLock(record.port).pipe(
-    Effect.andThen(SessionRecord.readSessionRecord(record.port)),
-    Effect.flatMap((maybeRecord) =>
-      Option.exists(maybeRecord, SessionRecord.namesSession(record))
-        ? fs.remove(file).pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.void))
-        : Effect.void,
-    ),
-    Effect.scoped,
-  )
-})
+  yield* acquireStartLock(record.port)
+
+  const maybeRecord = yield* SessionRecord.readSessionRecord(record.port)
+
+  if (Option.exists(maybeRecord, SessionRecord.namesSession(record))) {
+    yield* fs.remove(file).pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.void))
+  }
+}, Effect.scoped)
 
 const terminate = Effect.fn("Session.terminate")(function* (record: SessionRecord.SessionRecord) {
   const { stopGrace, killWait } = yield* SessionTimings
@@ -208,19 +207,19 @@ const terminate = Effect.fn("Session.terminate")(function* (record: SessionRecor
       ),
     )
 
-    yield* signal(record.pid, name)
+    yield* sendSignal(record.pid, name)
   }, Effect.scoped)
 
   yield* Effect.annotateCurrentSpan({ pid: record.pid, port: record.port })
   yield* signalMatchingSession("SIGTERM")
 
-  const stoppedGracefully = yield* exited(record.pid, stopGrace)
+  const stoppedGracefully = yield* waitForExit(record.pid, stopGrace)
   const forced = !stoppedGracefully
 
   if (forced) {
     yield* signalMatchingSession("SIGKILL")
 
-    yield* exited(record.pid, killWait).pipe(
+    yield* waitForExit(record.pid, killWait).pipe(
       Effect.filterOrFail(
         (gone) => gone,
         () => SessionStillRunning.make({ port: record.port, pid: record.pid }),
@@ -303,12 +302,20 @@ const spawnServe = Effect.fn("Session.spawnServe")(function* (port: number, log:
   return serving
 })
 
+type Timeouts = { readonly record: SessionRecord.SessionRecord; readonly count: number }
+
 type Progress = {
   readonly deadline: number
   readonly spawned: Option.Option<Serving>
   readonly starting: Option.Option<Pid>
-  readonly timeouts: Option.Option<{ readonly record: SessionRecord.SessionRecord; readonly count: number }>
+  readonly timeouts: Option.Option<Timeouts>
 }
+
+const countOf = (maybeTimeouts: Option.Option<Timeouts>) =>
+  maybeTimeouts.pipe(
+    Option.map((timeouts) => timeouts.count),
+    Option.getOrElse(() => 0),
+  )
 
 /** The live session on `port`: its record, and the API answering `GET /api/info` as that record's session. */
 export const liveSession = Effect.fn("Session.live")(function* (port: number) {
@@ -344,7 +351,9 @@ export const ensureSession = Effect.fn("Session.ensure")(
     const timings = yield* SessionTimings
     const log = yield* serveLogFile(path)
     const marker = yield* startingFile(port)
-    const deadlineFrom = Effect.map(Clock.currentTimeMillis, (now) => now + Duration.toMillis(timings.ready))
+
+    const deadlineFrom = Clock.currentTimeMillis.pipe(Effect.map((now) => now + Duration.toMillis(timings.ready)))
+
     const firstDeadline = yield* deadlineFrom
 
     const progress = yield* Ref.make<Progress>({
@@ -363,28 +372,25 @@ export const ensureSession = Effect.fn("Session.ensure")(
       }>,
     ) =>
       Ref.modify(progress, (state) => {
-        const maybeTimeouts = Option.flatMap(maybeObservation, (seen) => {
-          if (!SessionRecord.SessionProbe.$is("TimedOut")(seen.probe)) {
-            return Option.none()
-          }
+        const maybeTimeouts = maybeObservation.pipe(
+          Option.filter((seen) => SessionRecord.SessionProbe.$is("TimedOut")(seen.probe)),
+          Option.map((seen) => {
+            const maybePrevious = Option.filter(state.timeouts, (timeout) =>
+              Function.pipe(seen.record, SessionRecord.namesSession(timeout.record)),
+            )
 
-          const maybePrevious = Option.filter(state.timeouts, (timeout) =>
-            Function.pipe(seen.record, SessionRecord.namesSession(timeout.record)),
-          )
+            return { record: seen.record, count: countOf(maybePrevious) + 1 }
+          }),
+        )
 
-          const count = Option.match(maybePrevious, { onNone: () => 1, onSome: (timeout) => timeout.count + 1 })
-
-          return Option.some({ record: seen.record, count })
-        })
-
-        return [
-          Option.match(maybeTimeouts, { onNone: () => 0, onSome: (repeated) => repeated.count }),
-          { ...state, timeouts: maybeTimeouts },
-        ]
+        return [countOf(maybeTimeouts), { ...state, timeouts: maybeTimeouts }]
       })
 
+    const logUnreadableMarker = (error: PlatformError.PlatformError) =>
+      Effect.logDebug("Starting marker not readable", error).pipe(Effect.annotateLogs({ port }))
+
     const otherStarter = Effect.gen(function* () {
-      const maybeInfo = yield* fs.stat(marker).pipe(Effect.option)
+      const maybeInfo = yield* fs.stat(marker).pipe(Effect.tapError(logUnreadableMarker), Effect.option)
       const now = yield* DateTime.now
 
       const fresh = maybeInfo.pipe(
@@ -398,7 +404,9 @@ export const ensureSession = Effect.fn("Session.ensure")(
         return Option.none<Pid>()
       }
 
-      const maybePid = yield* fs.readFileString(marker).pipe(Effect.map(decodePid), Effect.orElseSucceed(Option.none))
+      const maybePid = yield* fs
+        .readFileString(marker)
+        .pipe(Effect.map(decodePid), Effect.tapError(logUnreadableMarker), Effect.orElseSucceed(Option.none))
 
       return yield* whileAlive(maybePid)
     })
@@ -534,11 +542,12 @@ export const ensureSession = Effect.fn("Session.ensure")(
 
       const { deadline } = yield* Ref.get(progress)
 
-      const now = yield* Clock.currentTimeMillis
-
-      if (now > deadline) {
-        return yield* EnsureTimedOut.make({ port, timeout: timings.ready, log })
-      }
+      yield* Clock.currentTimeMillis.pipe(
+        Effect.filterOrFail(
+          (now) => now <= deadline,
+          () => EnsureTimedOut.make({ port, timeout: timings.ready, log }),
+        ),
+      )
 
       return maybeLive
     })
@@ -560,7 +569,7 @@ export const ensureSession = Effect.fn("Session.ensure")(
 
     return live
   },
-  (effect, port) => Effect.catchTags(effect, stateFailures(port)),
+  (effect, port) => effect.pipe(Effect.catchTags(stateFailures(port))),
 )
 
 /**
@@ -591,7 +600,8 @@ export const stopSession = Effect.fn("Session.stop")(function* <E = never, R = n
     yield* authorize(record)
   }
 
-  const forced = yield* terminate(record).pipe(Effect.catchTags(stateFailures(port)))
-
-  return SessionStopped.cases.Stopped.make({ port, id: record.id, pid: record.pid, forced })
+  return yield* terminate(record).pipe(
+    Effect.catchTags(stateFailures(port)),
+    Effect.map((forced) => SessionStopped.cases.Stopped.make({ port, id: record.id, pid: record.pid, forced })),
+  )
 })

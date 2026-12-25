@@ -96,7 +96,7 @@ export const spanTreeVersionsLayer = Layer.effect(
           tree,
         }
 
-        const next = Array.takeRight(Array.append(trees, current), retained)
+        const next = Function.pipe(trees, Array.append(current), Array.takeRight(retained))
 
         return [{ current, trees: next }, next]
       })

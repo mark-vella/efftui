@@ -43,14 +43,15 @@ const incompatibleWire = Effect.fnUntraced(function* (fault: "snapshot" | "event
         effect.pipe(
           Effect.flatMap((response) => {
             if (request.url.endsWith("/api/info")) {
-              return response.text.pipe(
-                Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.toCodecJson(SessionInfo)))),
-                Effect.flatMap((info) => encode({ ...info, version })),
-                Effect.map((body) =>
-                  HttpClientResponse.fromWeb(request, new Response(body, { headers: response.headers })),
-                ),
-                Effect.orDie,
-              )
+              return Effect.gen(function* () {
+                const info = yield* response.text.pipe(
+                  Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.toCodecJson(SessionInfo)))),
+                )
+
+                const body = yield* encode({ ...info, version })
+
+                return HttpClientResponse.fromWeb(request, new Response(body, { headers: response.headers }))
+              }).pipe(Effect.orDie)
             }
 
             if (!request.url.endsWith("/api/events")) {
@@ -115,12 +116,13 @@ it.live("an undecodable snapshot fails promptly with versions, endpoint and an e
       request: Duration.millis(500),
     }
 
-    const error = yield* Layer.build(
-      RemoteSession.remoteSessionLayer({ endpoint }).pipe(
-        Layer.provide(wire.http),
-        Layer.provide(Layer.succeed(RemoteSession.RemoteTimings, timings)),
-      ),
-    ).pipe(Effect.flip, Effect.timeout("500 millis"))
+    const error = yield* RemoteSession.remoteSessionLayer({ endpoint }).pipe(
+      Layer.provide(wire.http),
+      Layer.provide(Layer.succeed(RemoteSession.RemoteTimings, timings)),
+      Layer.build,
+      Effect.flip,
+      Effect.timeout("500 millis"),
+    )
 
     const subscriptions = yield* Ref.get(wire.subscriptions)
     expect(error).toHaveProperty("_tag", "Remote.SessionIncompatible")
@@ -146,7 +148,7 @@ it.live("an undecodable event after attachment ends the remote lifetime without 
     yield* writes.startServer(tuiConsumer)
 
     const wire = yield* incompatibleWire("event")
-    const context = yield* Layer.build(RemoteSession.remoteSessionLayer({ endpoint }).pipe(Layer.provide(wire.http)))
+    const context = yield* RemoteSession.remoteSessionLayer({ endpoint }).pipe(Layer.provide(wire.http), Layer.build)
     const remote = Context.get(context, RemoteSession.RemoteSession)
 
     yield* writes.setPolling(tuiConsumer, { interval: Option.some(Duration.millis(750)), paused: Option.none() })
@@ -161,6 +163,7 @@ it.live("an undecodable event after attachment ends the remote lifetime without 
       apiUrl: endpoint.apiUrl,
     })
     expect(subscriptions).toBe(1)
-    expect((yield* writes.current).last).toMatchObject({ value: { write: "SetPolling" } })
+    const { last: maybeLast } = yield* writes.current
+    expect(maybeLast).toMatchObject({ value: { write: "SetPolling" } })
   }),
 )

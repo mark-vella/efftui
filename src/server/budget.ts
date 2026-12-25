@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
@@ -30,7 +31,11 @@ export const clipText = (text: string): Clipped<string> => {
 }
 
 export const clippedCount = <A>(values: ReadonlyArray<Clipped<A>>) =>
-  Number.sumAll(Array.map(values, (item) => item.clipped))
+  Function.pipe(
+    values,
+    Array.map((item) => item.clipped),
+    Number.sumAll,
+  )
 
 export const encodedSize = <S extends Schema.Top & { readonly EncodingServices: never }>(schema: S) => {
   const encode = Schema.encodeResult(Schema.fromJsonString(Schema.toCodecJson(schema)))
@@ -58,9 +63,10 @@ export const fit = <A>(list: {
 
   const candidates = Array.take(items, limit)
 
-  const totals = Array.drop(
-    Array.scan(candidates, 0, (total, item) => total + size(item.value)),
-    1,
+  const totals = Function.pipe(
+    candidates,
+    Array.scan(0, (total, item) => total + size(item.value)),
+    Array.drop(1),
   )
 
   const fitting = Array.takeWhile(totals, (total) => total <= budget).length

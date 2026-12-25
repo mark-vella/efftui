@@ -61,10 +61,10 @@ const compiledEfftui = Effect.gen(function* () {
 })
 
 const alterAtPublication = Effect.fnUntraced(function* (
-  home: string,
-  port: number,
+  record: { readonly home: string; readonly port: number },
   change: "removed" | "id" | "pid" | "apiUrl",
 ) {
+  const { home, port } = record
   const fs = yield* FileSystem.FileSystem
   const directory = ServeProcess.stateFile(home, "sessions")
   const file = ServeProcess.recordFile(home, port)
@@ -79,7 +79,7 @@ const alterAtPublication = Effect.fnUntraced(function* (
     Stream.take(1),
     Stream.mapEffect(
       Effect.fnUntraced(function* () {
-        const record = yield* fs
+        const published = yield* fs
           .readFileString(file)
           .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(SessionRecord))))
 
@@ -90,9 +90,9 @@ const alterAtPublication = Effect.fnUntraced(function* (
         }
 
         const replacement = Match.value(change).pipe(
-          Match.when("id", () => ({ ...record, id: Api.InstanceId.make("other-session") })),
-          Match.when("pid", () => ({ ...record, pid: Pid.make(process.pid) })),
-          Match.when("apiUrl", () => ({ ...record, apiUrl: "http://127.0.0.1:1" })),
+          Match.when("id", () => ({ ...published, id: Api.InstanceId.make("other-session") })),
+          Match.when("pid", () => ({ ...published, pid: Pid.make(process.pid) })),
+          Match.when("apiUrl", () => ({ ...published, apiUrl: "http://127.0.0.1:1" })),
           Match.exhaustive,
         )
 
@@ -207,12 +207,16 @@ it.live(
 
       const log = yield* fs.readFileString(ServeProcess.stateFile(home, "log", "serve.log"))
 
-      const starting = Array.filter(String.split(log, "\n"), (line) =>
-        line.includes('message="DevTools server starting"'),
+      const starting = Function.pipe(
+        log,
+        String.split("\n"),
+        Array.filter((line) => line.includes('message="DevTools server starting"')),
       )
 
-      const listening = Array.filter(String.split(log, "\n"), (line) =>
-        line.includes('message="DevTools server listening"'),
+      const listening = Function.pipe(
+        log,
+        String.split("\n"),
+        Array.filter((line) => line.includes('message="DevTools server listening"')),
       )
 
       expect(starting).toHaveLength(2)
@@ -240,7 +244,9 @@ for (const change of ["replaced", "removed"] as const) {
 
         yield* ServeProcess.awaitListening(record)
 
-        const replacement = (yield* fs.readFileString(file)).replace(record.id, "another-session")
+        const replacement = yield* fs
+          .readFileString(file)
+          .pipe(Effect.map(String.replace(record.id, "another-session")))
 
         if (change === "replaced") {
           yield* fs.writeFileString(`${file}.next`, replacement)
@@ -272,7 +278,7 @@ for (const change of ["removed", "id", "pid", "apiUrl"] as const) {
         const home = yield* ServeProcess.throwawayHome
         const environment = yield* ServeProcess.environmentIn(home)
         const port = yield* freePort
-        const changed = yield* alterAtPublication(home, port, change)
+        const changed = yield* alterAtPublication({ home, port }, change)
         const { handle, printed } = yield* ServeProcess.startServe(environment, ["--port", `${port}`])
         const maybeReplacement = yield* Fiber.join(changed)
 
@@ -322,21 +328,24 @@ it.live(
       )
 
       const recordExists = yield* fs.exists(ServeProcess.recordFile(home, port))
-      expect({ exitCode, printed: yield* printed }).toEqual({ exitCode: exited, printed: { stdout: "", stderr: "" } })
+      const output = yield* printed
+      expect({ exitCode, printed: output }).toEqual({ exitCode: exited, printed: { stdout: "", stderr: "" } })
       expect(Array.map(exported, (file) => Array.map(file.spans, (entry) => entry.span.spanId))).toEqual([
         [span.spanId],
       ])
       expect(recordExists).toBe(false)
       const log = yield* fs.readFileString(ServeProcess.stateFile(home, "log", "serve.log"))
-      const exportFile = yield* Effect.fromOption(Array.head(exports))
+      const exportFile = yield* Array.head(exports).pipe(Effect.fromOption)
 
       expect(log).toContain(
         `session.write=ExportSession session.consumer=tui:serve session.revision=2 file=${exportFile} spans=1`,
       )
 
       for (const status of ["starting", "listening"]) {
-        const maybeLine = Array.findFirst(String.split(log, "\n"), (candidate) =>
-          candidate.includes(`message="DevTools server ${status}"`),
+        const maybeLine = Function.pipe(
+          log,
+          String.split("\n"),
+          Array.findFirst((candidate) => candidate.includes(`message="DevTools server ${status}"`)),
         )
 
         expect(Option.getOrNull(maybeLine)).toContain("session.consumer=tui:serve")
@@ -368,7 +377,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
 
         const exitCode = yield* handle.exitCode
         expect(exitCode).toBe(ChildProcessSpawner.ExitCode(1))
-        const stderr = (yield* printed).stderr
+        const { stderr } = yield* printed
 
         const exportFiles = yield* ServeProcess.filesIn(exports)
         const recordExists = yield* fs.exists(ServeProcess.recordFile(home, port))
@@ -439,7 +448,8 @@ it.live(
       const recorded = yield* fs.readFileString(ServeProcess.recordFile(home, port))
       const firstRunning = yield* first.handle.isRunning
       const log = yield* fs.readFileString(ServeProcess.stateFile(home, "log", "serve.log"))
-      expect({ exitCode, printed: yield* second.printed }).toEqual({
+      const output = yield* second.printed
+      expect({ exitCode, printed: output }).toEqual({
         exitCode: exited,
         printed: { stdout: "", stderr: "" },
       })
@@ -561,9 +571,8 @@ it.live(
         fs
           .readFileString(ServeProcess.stateFile(home, "log", "serve.log"))
           .pipe(
-            Effect.map((log) =>
-              Array.findFirst(String.split(log, "\n"), (line) => line.includes("Agent debugger control turned on")),
-            ),
+            Effect.map(String.split("\n")),
+            Effect.map(Array.findFirst((line) => line.includes("Agent debugger control turned on"))),
           ),
       )
 
@@ -595,7 +604,7 @@ it.live(
       const warning = yield* ServeProcess.eventually(
         fs
           .readFileString(ServeProcess.stateFile(home, "log", "serve.log"))
-          .pipe(Effect.map((log) => Array.findFirst(String.split(log, "\n"), (line) => line.includes("A TUI claim")))),
+          .pipe(Effect.map(String.split("\n")), Effect.map(Array.findFirst((line) => line.includes("A TUI claim")))),
       )
 
       expect(warning).toMatch(

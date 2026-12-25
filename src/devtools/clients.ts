@@ -150,9 +150,8 @@ const activate = (registry: Registry, id: DevToolsDomain.ClientId): Registry => 
 })
 
 const requireConnection = (registry: Registry, id: DevToolsDomain.ClientId) =>
-  Effect.fromOption(
-    Array.findFirst(registry.connections, (connection) => connection.info.id === id),
-    () => ClientNotConnected.make({ clientId: id }),
+  Array.findFirst(registry.connections, (connection) => connection.info.id === id).pipe(
+    Effect.fromOption(() => ClientNotConnected.make({ clientId: id })),
   )
 
 const toView = (registry: Registry): DevToolsDomain.ClientsView => ({
@@ -244,10 +243,12 @@ export const devToolsClientsLayer = Layer.effect(
 
       const metrics = yield* makeMetricsLine(id, client.send)
 
-      const depart = Clock.currentTimeNanos.pipe(
-        Effect.flatMap((at) => PubSub.publish(departures, DevToolsDomain.Telemetry.Departed({ clientId: id, at }))),
-        Effect.andThen(Projection.update(registry, disconnect(id))),
-      )
+      const depart = Effect.gen(function* () {
+        const at = yield* Clock.currentTimeNanos
+
+        yield* PubSub.publish(departures, DevToolsDomain.Telemetry.Departed({ clientId: id, at }))
+        yield* Projection.update(registry, disconnect(id))
+      })
 
       yield* Effect.acquireRelease(
         Projection.update(registry, connect({ info: { id, name, connectedAt }, metrics })),

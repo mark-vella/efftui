@@ -2,6 +2,7 @@ import { expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Stream from "effect/Stream"
@@ -75,11 +76,15 @@ const variables = Array.makeBy(300, (n) => ({
   value: EffectDebugger.RemoteValue.Primitive({ display }),
 }))
 
-const longFibers = Array.map(Array.take(DebugSessions.checkoutFibers, 1), (fiber) => ({
-  ...fiber,
-  attributes: variables,
-  span: Option.some(display),
-}))
+const longFibers = Function.pipe(
+  DebugSessions.checkoutFibers,
+  Array.take(1),
+  Array.map((fiber) => ({
+    ...fiber,
+    attributes: variables,
+    span: Option.some(display),
+  })),
+)
 
 for (const { where, through } of DebugSessions.debugLayers) {
   const captures = testEffect(
@@ -163,7 +168,7 @@ it.live("refresh of a non-active client returns its original unrecorded snapshot
       Effect.flatMap(Effect.fromOption),
     )
 
-    const target = yield* Effect.fromOption(Array.get(clients.clients, 1))
+    const target = yield* Array.get(clients.clients, 1).pipe(Effect.fromOption)
     const remote = yield* poller.refresh(target.id)
     const original = yield* local.poller.refresh(target.id)
 

@@ -20,7 +20,7 @@ import packageJson from "#package.json" with { type: "json" }
 
 import { Api, InstanceId } from "./Api.ts"
 import { SessionEndpoint } from "./SessionEndpoint.ts"
-import { authorizationLayer, sessionPassword } from "./auth.ts"
+import { authorizationLayer, takeSessionPassword } from "./auth.ts"
 import * as SessionEvents from "./events.ts"
 import { DebuggerHandlers } from "./handlers/debugger.ts"
 import { DocsHandlers } from "./handlers/docs.ts"
@@ -55,7 +55,7 @@ const endpoint = Layer.effect(
     const { settings } = yield* SessionConfig
     const random = yield* SecureRandom.SecureRandom
     const fs = yield* FileSystem.FileSystem
-    const password = yield* sessionPassword
+    const password = yield* takeSessionPassword
     const uuid = yield* random.uuidV4()
     const cwd = yield* fs.realPath(process.cwd())
 

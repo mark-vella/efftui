@@ -140,8 +140,8 @@ const Feed = Data.taggedEnum<Feed>()
 
 const spansRevision = (tree: SpanTree): Api.SpansRevision => ({ treeRevision: tree.clears, evicted: tree.evicted })
 
-const recorded = Observed.$match({
-  Ingest: (ingest): Partial<Current> => ({ ingest: ingest.status }),
+const recorded: (observed: Observed) => Partial<Current> = Observed.$match({
+  Ingest: (ingest) => ({ ingest: ingest.status }),
   Clients: (clients) => ({ clients: clients.view }),
   Poller: (polled) => ({ poller: polled.poller }),
   Debugger: (published) => ({ debugStatus: published.update }),
@@ -165,11 +165,13 @@ const framed = (detail: Api.MetricsDetail) => (polled: PolledMetrics) =>
     ? Views.completeMetricsView(polled)
     : Function.pipe(polled, Views.metricsView({ limit: Views.DefaultSeriesLimit }))
 
-const pollingChanges = (
-  before: Current,
-  after: Current,
-  frame: (polled: PolledMetrics) => Api.MetricsView,
-): ReadonlyArray<Change> => {
+type Step = {
+  readonly before: Current
+  readonly after: Current
+  readonly frame: (polled: PolledMetrics) => Api.MetricsView
+}
+
+const pollingChanges = ({ before, after, frame }: Step): ReadonlyArray<Change> => {
   const {
     revision,
     value: { polled, interval },
@@ -201,12 +203,7 @@ const pollingChanges = (
   return [...updated, ...stalled, ...frames]
 }
 
-const changesOf = (
-  before: Current,
-  after: Current,
-  observed: Observed,
-  frame: (polled: PolledMetrics) => Api.MetricsView,
-): ReadonlyArray<Change> =>
+const changesOf = (observed: Observed, step: Step): ReadonlyArray<Change> =>
   Observed.$match(observed, {
     Ingest: (ingest): ReadonlyArray<Change> => [
       { type: "ingest.status", revision: ingest.status.revision, ingestStatus: ingestStatusOf(ingest.status.value) },
@@ -214,7 +211,7 @@ const changesOf = (
     Clients: (clients): ReadonlyArray<Change> => [
       { type: "clients.updated", revision: clients.view.revision, clients: Views.clientsPage(clients.view.value) },
     ],
-    Poller: () => pollingChanges(before, after, frame),
+    Poller: () => pollingChanges(step),
     Debugger: (published): ReadonlyArray<Change> => [
       {
         type: "debugger.updated",
@@ -294,15 +291,14 @@ export const subscribe = Effect.fn("SessionEvents.subscribe")(function* (
 
         return Option.match(complete(updated), {
           onNone: () => Effect.succeed([Feed.Collecting({ seen: updated }), []] as const),
-          onSome: (current) => Effect.map(snapshot(current), (body) => [Feed.Live({ current }), [body]] as const),
+          onSome: (current) => snapshot(current).pipe(Effect.map((body) => [Feed.Live({ current }), [body]] as const)),
         })
       },
       Live: (live) => {
         const after = { ...live.current, ...recorded(next) }
 
-        const changes = Array.filter(
-          changesOf(live.current, after, next, frame),
-          (change) => Option.isNone(maybeTopics) || Array.contains(maybeTopics.value, topicOf[change.type]),
+        const changes = Array.filter(changesOf(next, { before: live.current, after, frame }), (change) =>
+          Option.match(maybeTopics, { onNone: () => true, onSome: Array.contains(topicOf[change.type]) }),
         )
 
         return Effect.succeed([Feed.Live({ current: after }), changes] as const)

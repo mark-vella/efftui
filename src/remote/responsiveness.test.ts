@@ -127,13 +127,13 @@ const probed = Layer.effect(
     const fs = yield* FileSystem.FileSystem
     const stateHome = yield* fs.makeTempDirectoryScoped({ prefix: "efftui-responsiveness-" })
 
-    return Probe.of({
-      session: yield* Layer.build(sessionApi({}, { XDG_STATE_HOME: stateHome })),
-      requested: yield* Ref.make<ReadonlyArray<string>>([]),
-      answered: yield* Ref.make<ReadonlyArray<Answered>>([]),
-      announced: yield* Ref.make(0),
-      held: yield* Latch.make(true),
-    })
+    const session = yield* Layer.build(sessionApi({}, { XDG_STATE_HOME: stateHome }))
+    const requested = yield* Ref.make<ReadonlyArray<string>>([])
+    const answered = yield* Ref.make<ReadonlyArray<Answered>>([])
+    const announced = yield* Ref.make(0)
+    const held = yield* Latch.make(true)
+
+    return Probe.of({ session, requested, answered, announced, held })
   }),
 ).pipe(Layer.provide([BunServices.layer, BunCrypto.layer]))
 
@@ -337,9 +337,11 @@ const fullTreeBytes = Effect.gen(function* () {
   const { apiUrl } = yield* SessionEndpoint
   const headers = yield* sessionCredentials
   const response = yield* HttpClient.get(`${apiUrl}${treePath}`, { headers })
-  const body = yield* HttpClientResponse.filterStatusOk(response).pipe(Effect.flatMap((ok) => ok.arrayBuffer))
 
-  return body.byteLength
+  return yield* HttpClientResponse.filterStatusOk(response).pipe(
+    Effect.flatMap((ok) => ok.arrayBuffer),
+    Effect.map((body) => body.byteLength),
+  )
 }).pipe(
   Effect.provide(FetchHttpClient.layer),
   Effect.provideServiceEffect(
@@ -352,9 +354,10 @@ const treeAnswersSince = (count: number) =>
   Probe.use((probe) =>
     Ref.get(probe.answered).pipe(
       Effect.map((all) =>
-        Array.drop(
-          Array.filter(all, (answer) => answer.path === treePath),
-          count,
+        Function.pipe(
+          all,
+          Array.filter((answer) => answer.path === treePath),
+          Array.drop(count),
         ),
       ),
     ),
@@ -363,7 +366,7 @@ const treeAnswersSince = (count: number) =>
 const invalidationBytes = Effect.fnUntraced(function* (trace: ReadonlyArray<SpanTree.Telemetry>, leaf: string) {
   yield* ingestAsOneChange(trace, `before-${leaf}`)
 
-  const before = (yield* treeAnswersSince(0)).length
+  const before = yield* treeAnswersSince(0).pipe(Effect.map(Array.length))
 
   yield* ingest([lateLeaf(leaf)])
 
@@ -373,7 +376,11 @@ const invalidationBytes = Effect.fnUntraced(function* (trace: ReadonlyArray<Span
 
   const answers = yield* treeAnswersSince(before)
 
-  return Number.sumAll(Array.map(answers, (answer) => answer.bytes))
+  return Function.pipe(
+    answers,
+    Array.map((answer) => answer.bytes),
+    Number.sumAll,
+  )
 })
 
 const byteGrowth = 1.25
@@ -406,9 +413,10 @@ const busyDelays = Effect.fnUntraced(function* (shown: (spanId: string) => Effec
 
   for (const millis of Array.map(Array.range(0, (busyWindowMillis + ceiling) / stepMillis), (i) => i * stepMillis)) {
     yield* ingest(
-      Array.map(
-        Array.filter(busyStream, (arrival) => arrival.at === millis),
-        (arrival) => root(arrival.spanId),
+      Function.pipe(
+        busyStream,
+        Array.filter((arrival) => arrival.at === millis),
+        Array.map((arrival) => root(arrival.spanId)),
       ),
     )
 
@@ -417,13 +425,11 @@ const busyDelays = Effect.fnUntraced(function* (shown: (spanId: string) => Effec
       (arrival) => arrival.at <= millis && !Array.some(seen, (done) => done.spanId === arrival.spanId),
     )
 
-    yield* withinReal(
-      Effect.map(
-        Effect.forEach(pending, (arrival) => shown(arrival.spanId), { concurrency: 1 }),
-        Array.every(Boolean),
-      ),
-      realWaitPerBusyStep,
+    const allShown = Effect.forEach(pending, (arrival) => shown(arrival.spanId), { concurrency: 1 }).pipe(
+      Effect.map(Array.every(Boolean)),
     )
+
+    yield* withinReal(allShown, realWaitPerBusyStep)
 
     for (const { spanId, at } of pending) {
       if (yield* shown(spanId)) {
@@ -530,9 +536,10 @@ it.effect(
 
       for (const millis of Array.map(Array.range(0, busyWindowMillis / stepMillis), (i) => i * stepMillis)) {
         yield* ingest(
-          Array.map(
-            Array.filter(busyStream, (arrival) => arrival.at === millis),
-            (arrival) => root(arrival.spanId),
+          Function.pipe(
+            busyStream,
+            Array.filter((arrival) => arrival.at === millis),
+            Array.map((arrival) => root(arrival.spanId)),
           ),
         )
 
@@ -559,7 +566,7 @@ it.effect(
     attachedAndReady(
       Effect.gen(function* () {
         const { requested } = yield* Probe
-        const before = (yield* Ref.get(requested)).length
+        const before = yield* Ref.get(requested).pipe(Effect.map(Array.length))
         const asked = Ref.get(requested).pipe(Effect.map((paths) => paths.length > before))
 
         for (const _ of Array.range(1, 30)) {

@@ -1,5 +1,6 @@
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
@@ -68,7 +69,7 @@ const remoteWrites = Layer.effect(
     const setPolling = Effect.fn("SessionWrites.setPolling")(function* (consumer: Consumer, change: PollingChange) {
       const maybeIntervalMillis = yield* Option.match(change.interval, {
         onNone: () => Effect.succeed(Option.none<number>()),
-        onSome: (interval) => interval.pipe(validInterval, Effect.asSome),
+        onSome: Function.flow(validInterval, Effect.asSome),
       })
 
       const written = yield* client.writes

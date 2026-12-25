@@ -71,7 +71,7 @@ it.live("fails naming the holder process while another process holds the lock, a
     const holder = yield* holderProcess(stateHome)
     const before = yield* fs.stat(lockFile)
 
-    const error = yield* Effect.scoped(lockIn(stateHome)).pipe(Effect.flip)
+    const error = yield* lockIn(stateHome).pipe(Effect.scoped, Effect.flip)
 
     const entries = yield* fs.readDirectory(directory)
     const contents = yield* fs.readFileString(lockFile)
@@ -81,7 +81,8 @@ it.live("fails naming the holder process while another process holds the lock, a
     expect(error.message).toBe(`The start lock ${lockFile} is held by process ${holder.pid}`)
     expect(Array.sort(entries, Order.String)).toEqual([`${port}.lock`])
     expect(contents).toBe(`${holder.pid}`)
-    expect((yield* fs.stat(lockFile)).ino).toEqual(before.ino)
+    const { ino: maybeIno } = yield* fs.stat(lockFile)
+    expect(maybeIno).toEqual(before.ino)
   }),
 )
 
@@ -146,9 +147,12 @@ it.live("a waiting starter takes the lock once its holder releases it", () =>
 
     yield* lockIn(stateHome).pipe(Scope.provide(holding))
 
-    const waiter = yield* Effect.scoped(
-      lockIn(stateHome, Duration.seconds(5)).pipe(Effect.andThen(record("waiter took the lock"))),
-    ).pipe(Effect.provideService(FileSystem.FileSystem, observed), Effect.forkChild)
+    const waiter = yield* lockIn(stateHome, Duration.seconds(5)).pipe(
+      Effect.andThen(record("waiter took the lock")),
+      Effect.scoped,
+      Effect.provideService(FileSystem.FileSystem, observed),
+      Effect.forkChild,
+    )
 
     yield* Deferred.await(waiting)
     yield* record("holder released").pipe(Effect.andThen(Scope.close(holding, Exit.void)))
@@ -179,21 +183,21 @@ it.live("starts again on the file at the path when the file it locked was extern
 
     const releasedAndRetakenBeforeTheCheck = FileSystem.FileSystem.of({
       ...fs,
-      stat: Effect.fn("FileSystem.stat")((file: string) =>
-        Ref.getAndUpdate(checks, (count) => count + 1).pipe(
-          Effect.flatMap((count) =>
-            count === 0 && file === lockFile
-              ? fs
-                  .remove(lockFile)
-                  .pipe(Effect.andThen(takeNext), Effect.andThen(Deferred.succeed(nextHolderTookTheLock, undefined)))
-              : Effect.void,
-          ),
-          Effect.andThen(fs.stat(file)),
-        ),
-      ),
+      stat: Effect.fn("FileSystem.stat")(function* (file: string) {
+        const count = yield* Ref.getAndUpdate(checks, (total) => total + 1)
+
+        if (count === 0 && file === lockFile) {
+          yield* fs.remove(lockFile)
+          yield* takeNext
+          yield* Deferred.succeed(nextHolderTookTheLock, undefined)
+        }
+
+        return yield* fs.stat(file)
+      }),
     })
 
-    const error = yield* Effect.scoped(lockIn(stateHome)).pipe(
+    const error = yield* lockIn(stateHome).pipe(
+      Effect.scoped,
       Effect.provideService(FileSystem.FileSystem, releasedAndRetakenBeforeTheCheck),
       Effect.flip,
     )
@@ -229,7 +233,7 @@ it.live("a holder whose file was replaced at the path leaves the new file and it
     yield* Scope.close(first, Exit.void)
 
     const contents = yield* fs.readFileString(lockFile)
-    const refused = yield* Effect.scoped(lockIn(stateHome)).pipe(Effect.flip)
+    const refused = yield* lockIn(stateHome).pipe(Effect.scoped, Effect.flip)
     expect(contents).toBe(`${process.pid}`)
     expect(refused).toBeInstanceOf(StartLock.StartLockHeld)
 
@@ -258,7 +262,11 @@ it.live("release cannot remove a replacement acquired while its finalization is 
         const finalizing = yield* Ref.get(closing)
         const maybeSaved = yield* Ref.get(before)
 
-        return finalizing && file === lockFile && Option.isSome(maybeSaved) ? maybeSaved.value : yield* fs.stat(file)
+        if (finalizing && file === lockFile && Option.isSome(maybeSaved)) {
+          return maybeSaved.value
+        }
+
+        return yield* fs.stat(file)
       }),
     })
 
@@ -284,7 +292,7 @@ it.live("release cannot remove a replacement acquired while its finalization is 
     }).pipe(Effect.ensuring(Deferred.succeed(resume, undefined)))
 
     const lockExists = yield* fs.exists(lockFile)
-    const refused = yield* Effect.scoped(lockIn(stateHome)).pipe(Effect.flip)
+    const refused = yield* lockIn(stateHome).pipe(Effect.scoped, Effect.flip)
     expect(lockExists).toBe(true)
     expect(refused).toBeInstanceOf(StartLock.StartLockHeld)
 
@@ -308,7 +316,8 @@ it.live("a stat failure stays typed and closes its acquired descriptor", () =>
 
     const faulty = FileSystem.FileSystem.of({ ...fs, stat: Effect.fn("FileSystem.stat")(() => cause) })
 
-    const error = yield* Effect.scoped(lockIn(stateHome)).pipe(
+    const error = yield* lockIn(stateHome).pipe(
+      Effect.scoped,
       Effect.provideService(FileSystem.FileSystem, faulty),
       Effect.flip,
       Effect.timeout("500 millis"),
@@ -342,7 +351,8 @@ it.live("missing inode metadata is unavailable and does not leave the lock held"
       ),
     })
 
-    const error = yield* Effect.scoped(lockIn(stateHome)).pipe(
+    const error = yield* lockIn(stateHome).pipe(
+      Effect.scoped,
       Effect.provideService(FileSystem.FileSystem, faulty),
       Effect.flip,
       Effect.timeout("500 millis"),
@@ -368,7 +378,8 @@ it.live("pathname disappearance reaches the configured retry bound and closes ea
       stat: Effect.fn("FileSystem.stat")((file: string) => fs.remove(file).pipe(Effect.andThen(fs.stat(file)))),
     })
 
-    const error = yield* Effect.scoped(lockIn(stateHome, Duration.millis(30))).pipe(
+    const error = yield* lockIn(stateHome, Duration.millis(30)).pipe(
+      Effect.scoped,
       Effect.provideService(FileSystem.FileSystem, missing),
       Effect.flip,
       Effect.timeout("500 millis"),
@@ -397,7 +408,8 @@ it.live("pathname disappearance is cancellable after a failed attempt", () =>
       ),
     })
 
-    const waiter = yield* Effect.scoped(lockIn(stateHome, Duration.seconds(5))).pipe(
+    const waiter = yield* lockIn(stateHome, Duration.seconds(5)).pipe(
+      Effect.scoped,
       Effect.provideService(FileSystem.FileSystem, missing),
       Effect.forkChild,
     )
@@ -420,16 +432,14 @@ it.live("a failed body closes a child holding scope before another starter takes
     const fs = yield* FileSystem.FileSystem
     const { stateHome, lockFile } = yield* sessionsIn
 
-    const failed = yield* Effect.scoped(
-      Effect.gen(function* () {
-        const parent = yield* Effect.scope
-        const holding = yield* Scope.fork(parent)
+    const failed = yield* Effect.gen(function* () {
+      const parent = yield* Effect.scope
+      const holding = yield* Scope.fork(parent)
 
-        yield* lockIn(stateHome).pipe(Scope.provide(holding))
+      yield* lockIn(stateHome).pipe(Scope.provide(holding))
 
-        return yield* Effect.fail("failed before explicit close")
-      }),
-    ).pipe(Effect.flip)
+      return yield* Effect.fail("failed before explicit close")
+    }).pipe(Effect.scoped, Effect.flip)
 
     expect(failed).toBe("failed before explicit close")
 

@@ -130,8 +130,9 @@ const controlledWith = Effect.fnUntraced(function* (
 
   const located = yield* Ref.make(endpoint)
 
-  const remote = yield* Layer.build(
-    remoteServices({ endpoint, relocate: Ref.get(located).pipe(Effect.asSome) }).pipe(Layer.provide(http)),
+  const remote = yield* remoteServices({ endpoint, relocate: Ref.get(located).pipe(Effect.asSome) }).pipe(
+    Layer.provide(http),
+    Layer.build,
   )
 
   return {
@@ -178,7 +179,8 @@ it.live("an older polling event cannot undo the acknowledged interval or pause s
     )
 
     expect(Array.map(intervals, Duration.toMillis)).toEqual([500, 750])
-    expect(PollingStatus.guards.Paused((yield* SubscriptionRef.get(peer.projection.polled)).status)).toBe(true)
+    const { status: currentStatus } = yield* SubscriptionRef.get(peer.projection.polled)
+    expect(PollingStatus.guards.Paused(currentStatus)).toBe(true)
   }),
 )
 
@@ -267,7 +269,7 @@ it.live(
 
       expect(Array.map(frames, (shown) => shown.rows)).toEqual([0, 0])
       yield* peer.writes.setPolling(tuiConsumer, { interval: Option.none(), paused: Option.some(false) })
-      const revision = (yield* peer.source.current).revision
+      const { revision } = yield* peer.source.current
 
       const next = yield* first(
         SubscriptionRef.changes(peer.projection.polled),
@@ -284,7 +286,8 @@ it.live(
       )
 
       expect(frameViews(later.frame)[0]?.headline).toBe("42")
-      expect((yield* peer.source.current).revision).toBe(revision)
+      const { revision: currentRevision } = yield* peer.source.current
+      expect(currentRevision).toBe(revision)
     }),
 )
 
@@ -412,7 +415,7 @@ for (const generation of ["pause", "attachment"] as const) {
         Stream.runCollect,
       )
 
-      const earliest = yield* Effect.fromOption(Array.head(updates))
+      const earliest = yield* Array.head(updates).pipe(Effect.fromOption)
 
       expect(Array.map(updates, numberOf)).toEqual([2, 2])
       expect(DebuggerDomain.DebuggerState.guards.Detached(earliest.status.state)).toBe(false)
@@ -443,8 +446,10 @@ it.live("a replacement instance resets all projection ordering and ignores the o
     )
     const interval = yield* SubscriptionRef.get(peer.projection.interval)
     expect(interval).toEqual(Duration.millis(500))
-    expect((yield* SubscriptionRef.get(peer.projection.clients)).active).toEqual(Option.none())
-    expect(frameViews((yield* SubscriptionRef.get(peer.projection.polled)).frame)).toEqual([])
+    const { active: maybeCurrentActive } = yield* SubscriptionRef.get(peer.projection.clients)
+    expect(maybeCurrentActive).toEqual(Option.none())
+    const { frame } = yield* SubscriptionRef.get(peer.projection.polled)
+    expect(frameViews(frame)).toEqual([])
 
     const seen = yield* Queue.unbounded<Duration.Duration>()
 

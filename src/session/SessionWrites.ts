@@ -234,12 +234,10 @@ export const sessionWritesLayer = Layer.effect(
 
         const result = yield* polling
 
-        const revision = yield* commit(consumer, "SetPolling", {
+        return yield* commit(consumer, "SetPolling", {
           intervalMillis: Duration.toMillis(result.interval),
           paused: Option.getOrNull(change.paused),
-        })
-
-        return { result, revision }
+        }).pipe(Effect.map((revision) => ({ result, revision })))
       },
       Effect.uninterruptible,
       (effect, consumer) => effect.pipe(serialized(consumer, "SetPolling")),
@@ -250,9 +248,8 @@ export const sessionWritesLayer = Layer.effect(
         yield* poller.reset
 
         const result = yield* polling
-        const revision = yield* commit(consumer, "ResetMetrics", {})
 
-        return { result, revision }
+        return yield* commit(consumer, "ResetMetrics", {}).pipe(Effect.map((revision) => ({ result, revision })))
       },
       Effect.uninterruptible,
       (effect, consumer) => effect.pipe(serialized(consumer, "ResetMetrics")),
@@ -263,9 +260,8 @@ export const sessionWritesLayer = Layer.effect(
 
       const result = yield* serverStatus
       const write = isRunning(result) ? "StartServer" : "StopServer"
-      const revision = yield* commit(consumer, write, { port })
 
-      return { result, revision }
+      return yield* commit(consumer, write, { port }).pipe(Effect.map((revision) => ({ result, revision })))
     }, Effect.uninterruptible)
 
     const startServer = Effect.fn("SessionWrites.startServer")((consumer: Consumer) =>
@@ -284,13 +280,11 @@ export const sessionWritesLayer = Layer.effect(
       function* (consumer: Consumer) {
         const result = yield* exporter.write
 
-        const revision = yield* commit(consumer, "ExportSession", {
+        return yield* commit(consumer, "ExportSession", {
           file: result.file,
           spans: result.spans,
           metrics: result.metrics,
-        })
-
-        return { result, revision }
+        }).pipe(Effect.map((revision) => ({ result, revision })))
       },
       Effect.uninterruptible,
       (effect, consumer) => effect.pipe(serialized(consumer, "ExportSession")),

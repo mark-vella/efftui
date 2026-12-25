@@ -147,9 +147,13 @@ it.live("reports carry the demo's spans and log events, tagged with the sending 
       "event request handled",
       "span demo.request ended",
     ])
-    expect(Array.dedupe(Array.map(received, (telemetry) => telemetry.clientId))).toEqual([
-      DevToolsDomain.ClientId.make(1),
-    ])
+    expect(
+      Function.pipe(
+        received,
+        Array.map((telemetry) => telemetry.clientId),
+        Array.dedupe,
+      ),
+    ).toEqual([DevToolsDomain.ClientId.make(1)])
   }),
 )
 
@@ -164,9 +168,10 @@ it.live("requestMetrics returns the demo's counter, gauge and histogram", () =>
 
     const { snapshot } = yield* clients.requestMetrics(DevToolsDomain.ClientId.make(1))
 
-    const demoMetrics = Array.map(
-      Array.filter(snapshot.metrics, (metric) => metric.id.startsWith("demo.")),
-      (metric) => `${metric.id} ${metric.type}`,
+    const demoMetrics = Function.pipe(
+      snapshot.metrics,
+      Array.filter((metric) => metric.id.startsWith("demo.")),
+      Array.map((metric) => `${metric.id} ${metric.type}`),
     )
 
     expect(Array.sort(demoMetrics, Order.String)).toEqual([

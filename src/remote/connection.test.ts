@@ -31,11 +31,14 @@ const recordedStates = Effect.gen(function* () {
   const seen = yield* Queue.unbounded<RemoteSession.RemoteConnection>()
 
   yield* SubscriptionRef.changes(connection).pipe(
-    Stream.runForEach((state) =>
-      Clock.currentTimeMillis.pipe(
-        Effect.tap((at) => Effect.sync(() => seenAt.set(state, at))),
-        Effect.andThen(Queue.offer(seen, state)),
-      ),
+    Stream.runForEach(
+      Effect.fnUntraced(function* (state) {
+        const at = yield* Clock.currentTimeMillis
+
+        seenAt.set(state, at)
+
+        yield* Queue.offer(seen, state)
+      }),
     ),
     Effect.forkScoped,
   )

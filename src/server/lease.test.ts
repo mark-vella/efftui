@@ -70,7 +70,8 @@ for (const { method, path, field } of routes) {
 
             yield* TestClock.adjust("2 seconds")
 
-            expect(Option.map((yield* authority.status).controller, (controller) => controller.consumer)).toEqual(
+            const { controller: maybeController } = yield* authority.status
+            expect(Option.map(maybeController, (controller) => controller.consumer)).toEqual(
               header === "valid" ? Option.some(agent) : Option.none(),
             )
           }),
@@ -101,7 +102,8 @@ it.effect("an ended lease token remains readable and cannot renew the replacemen
 
       yield* TestClock.adjust("2 seconds")
 
-      expect((yield* authority.status).controller).toEqual(Option.none())
+      const { controller: maybeController } = yield* authority.status
+      expect(maybeController).toEqual(Option.none())
     }),
   ),
 )
@@ -146,9 +148,8 @@ it.effect("a valid lease survives an open response and expires only after a fres
         yield* Deferred.await(entered)
         yield* TestClock.adjust("181 seconds")
 
-        expect(Option.map((yield* authority.status).controller, (controller) => controller.consumer)).toEqual(
-          Option.some(agent),
-        )
+        const { controller: maybeController } = yield* authority.status
+        expect(Option.map(maybeController, (controller) => controller.consumer)).toEqual(Option.some(agent))
 
         yield* Deferred.succeed(release, undefined)
 
@@ -166,13 +167,13 @@ it.effect("a valid lease survives an open response and expires only after a fres
 
         yield* TestClock.adjust("179 seconds")
 
-        expect(Option.map((yield* authority.status).controller, (controller) => controller.consumer)).toEqual(
-          Option.some(agent),
-        )
+        const { controller: maybeCurrentController } = yield* authority.status
+        expect(Option.map(maybeCurrentController, (controller) => controller.consumer)).toEqual(Option.some(agent))
 
         yield* TestClock.adjust("1 second")
 
-        expect((yield* authority.status).controller).toEqual(Option.none())
+        const { controller: maybeLatestController } = yield* authority.status
+        expect(maybeLatestController).toEqual(Option.none())
       }).pipe(Effect.ensuring(Deferred.succeed(release, undefined))),
       { services },
     )
@@ -331,7 +332,8 @@ describe("a TUI lease bound to its event stream", () => {
         expect(change).toEqual(
           DebugAuthority.DebuggerChange.cases.LeaseEnded.make({ holder: tuiConsumer, reason: disconnected }),
         )
-        expect((yield* authority.renew(Option.some(lease)).pipe(Effect.flip)).message).toBe(
+        const { message } = yield* authority.renew(Option.some(lease)).pipe(Effect.flip)
+        expect(message).toBe(
           "no debugger lease is currently held: the lease ended because its holder's event stream stayed closed for 10s; acquire a lease before sending control commands",
         )
       }),
@@ -343,7 +345,8 @@ describe("a TUI lease bound to its event stream", () => {
       Effect.gen(function* () {
         const authority = yield* DebugAuthority.DebugAuthority
         const credentials = yield* SessionApi.sessionCredentials
-        const headers = { ...credentials, [LeaseHeader]: (yield* authority.acquire(tuiConsumer)).lease }
+        const { lease: currentLease } = yield* authority.acquire(tuiConsumer)
+        const headers = { ...credentials, [LeaseHeader]: currentLease }
 
         const first = yield* SessionApi.openEvents(headers)
 
@@ -372,7 +375,8 @@ describe("a TUI lease bound to its event stream", () => {
       Effect.gen(function* () {
         const authority = yield* DebugAuthority.DebugAuthority
         const credentials = yield* SessionApi.sessionCredentials
-        const headers = { ...credentials, [LeaseHeader]: (yield* authority.acquire(tuiConsumer)).lease }
+        const { lease: currentLease } = yield* authority.acquire(tuiConsumer)
+        const headers = { ...credentials, [LeaseHeader]: currentLease }
 
         const first = yield* SessionApi.openEvents(headers)
 
@@ -446,19 +450,17 @@ it.live(
       const debuggee = yield* spawnInspectable("node", "defect-program.ts")
       const inspector = yield* InspectorClient
 
-      const armed = Effect.scoped(
-        inspector
-          .connect(debuggee.url)
-          .pipe(
-            Effect.flatMap((connection) =>
-              connection.send(
-                "Runtime.evaluate",
-                { expression: `${instrumentationApi}.pauseOnDefects()`, returnByValue: true },
-                Schema.Struct({ result: Schema.Struct({ value: Schema.Boolean }) }),
-              ),
-            ),
+      const armed = inspector.connect(debuggee.url).pipe(
+        Effect.flatMap((connection) =>
+          connection.send(
+            "Runtime.evaluate",
+            { expression: `${instrumentationApi}.pauseOnDefects()`, returnByValue: true },
+            Schema.Struct({ result: Schema.Struct({ value: Schema.Boolean }) }),
           ),
-      ).pipe(Effect.map((written) => written.result.value))
+        ),
+        Effect.scoped,
+        Effect.map((written) => written.result.value),
+      )
 
       const detached = yield* SessionApi.inSession(
         Effect.gen(function* () {
@@ -486,7 +488,9 @@ it.live(
             Effect.orDie,
           )
 
-          return { armedWhileHeld, update, armedAfterDetach: yield* armed }
+          const armedAfterDetach = yield* armed
+
+          return { armedWhileHeld, update, armedAfterDetach }
         }),
         {
           authority: DebugAuthority.debugAuthorityLayer.pipe(
@@ -520,20 +524,23 @@ for (const binds of [false, true]) {
           const { leaseToken } = yield* client.debugger.acquire({ payload: { consumer: tuiConsumer } })
 
           yield* TestClock.adjust("9 seconds")
-          expect((yield* authority.status).controller).toMatchObject({ value: { consumer: tuiConsumer } })
+          const { controller: maybeController } = yield* authority.status
+          expect(maybeController).toMatchObject({ value: { consumer: tuiConsumer } })
 
           if (binds) {
             yield* SessionApi.openEvents({ ...credentials, [LeaseHeader]: leaseToken })
           }
 
           yield* TestClock.adjust("1 second")
-          expect(Option.map((yield* authority.status).controller, (controller) => controller.consumer)).toEqual(
+          const { controller: maybeCurrentController } = yield* authority.status
+          expect(Option.map(maybeCurrentController, (controller) => controller.consumer)).toEqual(
             binds ? Option.some(tuiConsumer) : Option.none(),
           )
 
           if (binds) {
             yield* TestClock.adjust("1 hour")
-            expect(Option.map((yield* authority.status).controller, (controller) => controller.consumer)).toEqual(
+            const { controller: maybeLatestController } = yield* authority.status
+            expect(Option.map(maybeLatestController, (controller) => controller.consumer)).toEqual(
               Option.some(tuiConsumer),
             )
           }
@@ -549,19 +556,17 @@ it.live(
       const debuggee = yield* spawnInspectable("node", "defect-program.ts")
       const inspector = yield* InspectorClient
 
-      const armed = Effect.scoped(
-        inspector
-          .connect(debuggee.url)
-          .pipe(
-            Effect.flatMap((connection) =>
-              connection.send(
-                "Runtime.evaluate",
-                { expression: `${instrumentationApi}.pauseOnDefects()`, returnByValue: true },
-                Schema.Struct({ result: Schema.Struct({ value: Schema.Boolean }) }),
-              ),
-            ),
+      const armed = inspector.connect(debuggee.url).pipe(
+        Effect.flatMap((connection) =>
+          connection.send(
+            "Runtime.evaluate",
+            { expression: `${instrumentationApi}.pauseOnDefects()`, returnByValue: true },
+            Schema.Struct({ result: Schema.Struct({ value: Schema.Boolean }) }),
           ),
-      ).pipe(Effect.map((written) => written.result.value))
+        ),
+        Effect.scoped,
+        Effect.map((written) => written.result.value),
+      )
 
       const detached = yield* SessionApi.inSession(
         Effect.gen(function* () {
@@ -586,7 +591,9 @@ it.live(
             Effect.orDie,
           )
 
-          return { armedWhileHeld, update, armedAfterDetach: yield* armed }
+          const armedAfterDetach = yield* armed
+
+          return { armedWhileHeld, update, armedAfterDetach }
         }),
         {
           authority: DebugAuthority.debugAuthorityLayer.pipe(

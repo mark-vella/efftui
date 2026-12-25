@@ -25,11 +25,14 @@ it.live("a client that writes 1 MiB without pausing delivers every frame", () =>
       .run((socket) =>
         Socket.readerString(socket).pipe(
           Effect.flatMap((pull) =>
-            pull.pipe(
-              Effect.flatMap((batch) => Ref.updateAndGet(received, (count) => count + batch.length)),
-              Effect.flatMap((count) => (count === frames ? Deferred.succeed(delivered, undefined) : Effect.void)),
-              Effect.forever,
-            ),
+            Effect.gen(function* () {
+              const batch = yield* pull
+              const count = yield* Ref.updateAndGet(received, (total) => total + batch.length)
+
+              if (count === frames) {
+                yield* Deferred.succeed(delivered, undefined)
+              }
+            }).pipe(Effect.forever),
           ),
           Effect.scoped,
           Effect.ignore,

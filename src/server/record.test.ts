@@ -171,8 +171,9 @@ describe("published", () => {
 
       const ownRecord = yield* encodeRecord(record)
 
-      const whilePublished = yield* Effect.scoped(
-        publishIn(stateHome).pipe(Effect.andThen(fs.readFileString(recordFile))),
+      const whilePublished = yield* publishIn(stateHome).pipe(
+        Effect.andThen(fs.readFileString(recordFile)),
+        Effect.scoped,
       )
 
       const recordExists = yield* fs.exists(recordFile)
@@ -234,7 +235,7 @@ describe("published", () => {
         apiUrl: "http://127.0.0.1:42000",
       })
 
-      yield* Effect.scoped(publishIn(stateHome).pipe(Effect.andThen(fs.writeFileString(recordFile, replacement))))
+      yield* publishIn(stateHome).pipe(Effect.andThen(fs.writeFileString(recordFile, replacement)), Effect.scoped)
 
       const contents = yield* fs.readFileString(recordFile)
       expect(contents).toBe(replacement)

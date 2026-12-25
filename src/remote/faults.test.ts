@@ -172,8 +172,9 @@ it.live("a closed session fails reads and writes with a typed outcome and leaves
   Effect.gen(function* () {
     const session = yield* server
 
-    const context = yield* Layer.build(
-      remote(session.endpoint).pipe(Layer.provideMerge(CommandRequests.commandRequestsLayer)),
+    const context = yield* remote(session.endpoint).pipe(
+      Layer.provideMerge(CommandRequests.commandRequestsLayer),
+      Layer.build,
     )
 
     const writes = Context.get(context, SessionWrites)

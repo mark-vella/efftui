@@ -68,14 +68,17 @@ const frameSize = Budget.encodedSize(DebuggerApi.SpanFrameView)
 
 const fiberSize = Budget.encodedSize(DebuggerApi.FiberView)
 
-const fitted = <A>(items: ReadonlyArray<Budget.Clipped<A>>, size: (item: A) => number) =>
-  Budget.fit({ items, limit: items.length, budget: Budget.ResponseByteBudget, size })
-
 const captureList = <A>(
   items: ReadonlyArray<A>,
-  detail: typeof DebuggerApi.CaptureDetail.Type | undefined,
-  clip: (item: A) => Budget.Clipped<A>,
-  size: (item: A) => number,
+  {
+    detail,
+    clip,
+    size,
+  }: {
+    readonly detail: typeof DebuggerApi.CaptureDetail.Type | undefined
+    readonly clip: (item: A) => Budget.Clipped<A>
+    readonly size: (item: A) => number
+  },
 ) =>
   detail === "complete"
     ? {
@@ -89,7 +92,7 @@ const captureList = <A>(
           clippedValues: 0,
         },
       }
-    : fitted(Array.map(items, clip), size)
+    : Budget.fit({ items: Array.map(items, clip), limit: items.length, budget: Budget.ResponseByteBudget, size })
 
 const unstreamedClaim = {
   lease: Effect.logWarning("A TUI claim from a consumer with no open event stream: lease"),
@@ -105,7 +108,10 @@ export const DebuggerHandlers = HttpApiBuilder.group(
     const authority = yield* DebugAuthority
     const consumers = yield* EventStreamConsumers
 
-    const claimedBy = (consumer: DebuggerDomain.Consumer | undefined, claim: keyof typeof unstreamedClaim) =>
+    const warnOnUnstreamedClaim = (
+      consumer: DebuggerDomain.Consumer | undefined,
+      claim: keyof typeof unstreamedClaim,
+    ) =>
       consumer === undefined || consumer.kind !== "tui"
         ? Effect.void
         : consumers
@@ -148,7 +154,11 @@ export const DebuggerHandlers = HttpApiBuilder.group(
         authority.context(leaseOf(request.headers)).pipe(
           Effect.catchTags(DebuggerErrors.debuggerFailures),
           Effect.map((read) => {
-            const { items, meta } = captureList(read.value, request.query.detail, clippedVariable, variableSize)
+            const { items, meta } = captureList(read.value, {
+              detail: request.query.detail,
+              clip: clippedVariable,
+              size: variableSize,
+            })
 
             return {
               attachmentGeneration: read.attachmentGeneration,
@@ -163,7 +173,11 @@ export const DebuggerHandlers = HttpApiBuilder.group(
         authority.spanStack(leaseOf(request.headers)).pipe(
           Effect.catchTags(DebuggerErrors.debuggerFailures),
           Effect.map((read) => {
-            const { items, meta } = captureList(read.value, request.query.detail, clippedFrame, frameSize)
+            const { items, meta } = captureList(read.value, {
+              detail: request.query.detail,
+              clip: clippedFrame,
+              size: frameSize,
+            })
 
             return {
               attachmentGeneration: read.attachmentGeneration,
@@ -178,7 +192,11 @@ export const DebuggerHandlers = HttpApiBuilder.group(
         authority.fibers(leaseOf(request.headers)).pipe(
           Effect.catchTags(DebuggerErrors.debuggerFailures),
           Effect.map((read) => {
-            const { items, meta } = captureList(read.value, request.query.detail, clippedFiber, fiberSize)
+            const { items, meta } = captureList(read.value, {
+              detail: request.query.detail,
+              clip: clippedFiber,
+              size: fiberSize,
+            })
 
             return {
               attachmentGeneration: read.attachmentGeneration,
@@ -193,7 +211,11 @@ export const DebuggerHandlers = HttpApiBuilder.group(
         authority.reveal(leaseOf(request.headers)).pipe(
           Effect.catchTags(DebuggerErrors.debuggerFailures),
           Effect.map((read) => {
-            const { items, meta } = captureList(read.value.values, request.query.detail, clippedVariable, variableSize)
+            const { items, meta } = captureList(read.value.values, {
+              detail: request.query.detail,
+              clip: clippedVariable,
+              size: variableSize,
+            })
 
             return {
               attachmentGeneration: read.attachmentGeneration,
@@ -215,14 +237,18 @@ export const DebuggerHandlers = HttpApiBuilder.group(
           .pipe(
             Effect.catchTags(DebuggerErrors.inspectorFailures),
             Effect.map((variables) => {
-              const { items, meta } = captureList(variables, request.query.detail, clippedVariable, variableSize)
+              const { items, meta } = captureList(variables, {
+                detail: request.query.detail,
+                clip: clippedVariable,
+                size: variableSize,
+              })
 
               return { pauseGeneration: request.query.pauseGeneration, variables: items, meta }
             }),
           ),
       )
       .handle("acquire", (request) =>
-        claimedBy(request.payload.consumer, "lease").pipe(
+        warnOnUnstreamedClaim(request.payload.consumer, "lease").pipe(
           Effect.andThen(authority.acquire(request.payload.consumer)),
           Effect.provideService(RemoteLeaseAdmission, true),
           Effect.map((leased) => ({
@@ -249,7 +275,7 @@ export const DebuggerHandlers = HttpApiBuilder.group(
 
           const consumer = yield* consumerOf(maybeLease, request.payload.consumer)
 
-          yield* claimedBy(request.payload.consumer, "attach")
+          yield* warnOnUnstreamedClaim(request.payload.consumer, "attach")
 
           const attached = yield* authority
             .attach({ consumer, lease: maybeLease, url })
@@ -299,7 +325,7 @@ export const DebuggerHandlers = HttpApiBuilder.group(
         const consumer = request.headers[DebuggerApi.ConsumerHeader] ?? unnamedAgent
 
         return consumer.kind === "tui"
-          ? claimedBy(consumer, request.payload.enabled ? "agentControlOn" : "agentControlOff").pipe(
+          ? warnOnUnstreamedClaim(consumer, request.payload.enabled ? "agentControlOn" : "agentControlOff").pipe(
               Effect.andThen(authority.setAgentControl({ enabled: request.payload.enabled, by: consumer })),
             )
           : DebuggerApi.AgentControlReserved.make({ consumer })
