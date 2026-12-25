@@ -2,6 +2,10 @@
 // into a standalone HTML page sized to the terminal grid.
 // Usage: bun tools/evidence/ansi-to-html.ts <in.ansi> <out.html> [title]
 
+import * as Array from "effect/Array"
+import * as Function from "effect/Function"
+import * as String from "effect/String"
+
 const [input, output, title = "efftui"] = process.argv.slice(2)
 if (!input || !output) {
   console.error("usage: ansi-to-html.ts <in.ansi> <out.html> [title]")
@@ -16,7 +20,7 @@ const BASE16 = [
 ]
 
 const xterm256 = (n: number): string => {
-  if (n < 16) return BASE16[n]!
+  if (n < 16) return BASE16[n] ?? DEFAULT_FG
   if (n >= 232) {
     const v = 8 + (n - 232) * 10
     return `rgb(${v},${v},${v})`
@@ -26,13 +30,21 @@ const xterm256 = (n: number): string => {
   return `rgb(${steps[Math.floor(i / 36)]},${steps[Math.floor(i / 6) % 6]},${steps[i % 6]})`
 }
 
-type Style = { fg?: string; bg?: string; bold?: boolean; dim?: boolean; italic?: boolean; underline?: boolean; inverse?: boolean }
+type Style = {
+  fg?: string | undefined
+  bg?: string | undefined
+  bold?: boolean | undefined
+  dim?: boolean | undefined
+  italic?: boolean | undefined
+  underline?: boolean | undefined
+  inverse?: boolean | undefined
+}
 
-const applySgr = (style: Style, params: number[]): Style => {
-  const s = { ...style }
+const applySgr = (style: Style, params: ReadonlyArray<number>): Style => {
+  let s = { ...style }
   for (let i = 0; i < params.length; i++) {
-    const p = params[i]!
-    if (p === 0) Object.keys(s).forEach((k) => delete s[k as keyof Style])
+    const p = params[i] ?? 0
+    if (p === 0) s = {}
     else if (p === 1) s.bold = true
     else if (p === 2) s.dim = true
     else if (p === 3) s.italic = true
@@ -62,7 +74,11 @@ const applySgr = (style: Style, params: number[]): Style => {
   return s
 }
 
-const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+const escapeHtml = Function.flow(
+  String.replaceAll("&", "&amp;"),
+  String.replaceAll("<", "&lt;"),
+  String.replaceAll(">", "&gt;"),
+)
 
 const css = (style: Style): string => {
   let fg = style.fg ?? DEFAULT_FG
@@ -74,19 +90,19 @@ const css = (style: Style): string => {
   if (style.dim) parts.push("opacity:0.6")
   if (style.italic) parts.push("font-style:italic")
   if (style.underline) parts.push("text-decoration:underline")
-  return parts.join(";")
+  return Array.join(parts, ";")
 }
 
-const raw = (await Bun.file(input).text()).replace(/\r/g, "").replace(/\n+$/, "")
-const lines = raw.split("\n")
+const raw = await Bun.file(input).text()
+const lines = Function.pipe(raw, String.replaceAll("\r", ""), String.replace(/\n+$/, ""), String.split("\n"))
 let style: Style = {}
 let cols = 0
-const html = lines.map((line) => {
+const html = Array.map(lines, (line) => {
   let out = ""
   let visible = 0
   const re = /\x1b\[([0-9;]*)m|\x1b\[[0-9;?]*[A-Za-z]|([^\x1b]+)/g
   for (const m of line.matchAll(re)) {
-    if (m[1] !== undefined) style = applySgr(style, m[1] === "" ? [0] : m[1].split(";").map(Number))
+    if (m[1] !== undefined) style = applySgr(style, m[1] === "" ? [0] : Function.pipe(m[1], String.split(";"), Array.map(Number)))
     else if (m[2] !== undefined) {
       visible += [...m[2]].length
       out += `<span style="${css(style)}">${escapeHtml(m[2])}</span>`
@@ -96,13 +112,13 @@ const html = lines.map((line) => {
   return `<div class="row">${out}</div>`
 })
 
-const page = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>
-html,body{margin:0;background:#ffffff}
-.frame{display:inline-block;margin:0;padding:14px 16px;background:${DEFAULT_BG};border-radius:8px}
-pre{margin:0;font-family:"CaskaydiaMono Nerd Font Mono","CaskaydiaMono NFM","Adwaita Mono",monospace;font-size:15px;line-height:17px;color:${DEFAULT_FG};white-space:pre}
-.row{height:17px}
-.row span{display:inline-block;height:17px;vertical-align:top}
-</style></head><body><div class="frame"><pre>${html.join("")}</pre></div></body></html>`
+const page = String.stripMargin(`|<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>
+|html,body{margin:0;background:#ffffff}
+|.frame{display:inline-block;margin:0;padding:14px 16px;background:${DEFAULT_BG};border-radius:8px}
+|pre{margin:0;font-family:"CaskaydiaMono Nerd Font Mono","CaskaydiaMono NFM","Adwaita Mono",monospace;font-size:15px;line-height:17px;color:${DEFAULT_FG};white-space:pre}
+|.row{height:17px}
+|.row span{display:inline-block;height:17px;vertical-align:top}
+|</style></head><body><div class="frame"><pre>${Array.join(html, "")}</pre></div></body></html>`)
 
 await Bun.write(output, page)
 console.log(JSON.stringify({ output, cols, rows: lines.length }))

@@ -200,7 +200,7 @@ export const followEvents = <R>(options: {
                       reconnecting(Disconnect.NoSession({ port: noSession.port, record: noSession.record })),
                     ),
                   )
-                : Effect.fail(noSession),
+                : noSession,
             ),
           ),
         onSuccess: (record) => Effect.succeed(connected(record)),

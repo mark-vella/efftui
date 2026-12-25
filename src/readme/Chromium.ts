@@ -157,7 +157,7 @@ export const chromiumLayer = Layer.effect(
           Effect.repeat({ until: (ready) => ready, schedule: Schedule.spaced(Duration.millis(5)) }),
           Effect.timeoutOrElse({
             duration: Duration.seconds(10),
-            orElse: () => Effect.fail(BrowserFailed.make({ step: "load a page", cause: target })),
+            orElse: () => BrowserFailed.make({ step: "load a page", cause: target }),
           }),
         )
 

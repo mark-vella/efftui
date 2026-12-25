@@ -16,13 +16,13 @@ import { BunHttpServer } from "@effect/platform-bun"
 
 import { packedManifest } from "./npm.ts"
 
-const Manifest = Schema.fromJsonString(
-  Schema.StructWithRest(Schema.Struct({ name: Schema.String, version: Schema.String }), [
-    Schema.Record(Schema.String, Schema.Json),
-  ]),
+const decodeManifest = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.StructWithRest(Schema.Struct({ name: Schema.String, version: Schema.String }), [
+      Schema.Record(Schema.String, Schema.Json),
+    ]),
+  ),
 )
-
-const decodeManifest = Schema.decodeEffect(Manifest)
 
 const notFound = HttpServerResponse.jsonUnsafe({ error: "Not found" }, { status: 404 })
 
@@ -71,7 +71,7 @@ export const serveStaged = Effect.fn("Release.serveStaged")(function* (
   const files = Record.fromIterableWith(packages, (served) => [served.file, served.bytes])
 
   const respond = Effect.map(HttpServerRequest.HttpServerRequest, (request) => {
-    const [requested] = String.split(request.url.replaceAll(/%2f/gi, "/"), "?")
+    const [requested] = Function.pipe(request.url, String.replaceAll(/%2f/gi, "/"), String.split("?"))
 
     const maybeTarball = Option.flatMap(Option.fromNullishOr(tarballPath.exec(requested)?.[1]), (file) =>
       Record.get(files, file),

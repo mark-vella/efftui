@@ -100,7 +100,7 @@ export const stubCheckout = Effect.fnUntraced(function* (version: string) {
     bugs: { url: "https://github.com/mark-vella/efftui/issues" },
   }
 
-  const packageJson = yield* encodePackageJson(pkg)
+  const packageJson = yield* encodePackageJson(pkg).pipe(Effect.orDie)
 
   yield* fs.makeDirectory(path.dirname(layout.launcherSource), { recursive: true })
   yield* fs.writeFileString(layout.packageJson, `${packageJson}\n`)

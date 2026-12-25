@@ -13,7 +13,7 @@ import * as Manifest from "./manifest.ts"
 import type { RootPackage } from "./model.ts"
 import { readMetafile, thirdPartyInputs } from "./notices/notices.ts"
 import { pack } from "./npm.ts"
-import { run } from "./process.ts"
+import { runForStdout } from "./process.ts"
 import { hostTarget } from "./targets.ts"
 import type { Target } from "./targets.ts"
 
@@ -86,7 +86,10 @@ const expectContents = Effect.fnUntraced(function* (
   const path = yield* Path.Path
   const extracted = yield* fs.makeTempDirectoryScoped({ prefix: "efftui-stage-check-" })
 
-  yield* run(ChildProcess.make("tar", ["-xzf", archive, "-C", extracted], { forceKillAfter: "5 seconds" }), "tar -xzf")
+  yield* runForStdout(
+    ChildProcess.make("tar", ["-xzf", archive, "-C", extracted], { forceKillAfter: "5 seconds" }),
+    "tar -xzf",
+  )
 
   yield* Effect.forEach(
     expected,
@@ -161,7 +164,7 @@ export const stage = Effect.fn("Release.stage")(function* (input: {
   yield* fs.writeFileString(path.join(platformDirectory, "package.json"), platformPackageJson)
   yield* fs.writeFileString(path.join(launcherDirectory, "package.json"), launcherPackageJson)
 
-  yield* run(
+  yield* runForStdout(
     ChildProcess.make(
       process.execPath,
       [
@@ -202,7 +205,7 @@ export const stage = Effect.fn("Release.stage")(function* (input: {
 
   const archive = layout.archive(target)
 
-  yield* run(
+  yield* runForStdout(
     ChildProcess.make(
       "tar",
       [

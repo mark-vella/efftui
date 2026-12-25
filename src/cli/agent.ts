@@ -144,11 +144,14 @@ type Request<A, E extends CliFailure, R> = Effect.Effect<A, E | HttpClientError.
 
 const call = Effect.fnUntraced(function* <A, E extends CliFailure, R>(
   session: Resolve.ResolvedSession,
-  timeout: Context.Reference<Duration.Duration>,
-  request: Request<A, E, R>,
-  access: Resolve.Access = "read",
+  options: {
+    readonly timeout: Context.Reference<Duration.Duration>
+    readonly access: Resolve.Access
+    readonly request: Request<A, E, R>
+  },
 ) {
-  const duration = yield* timeout
+  const { access, request } = options
+  const duration = yield* options.timeout
 
   return yield* request.pipe(
     Effect.catchIf(HttpClientError.isHttpClientError, (error) => error.pipe(unreadable(session, access), Effect.fail)),
@@ -161,16 +164,16 @@ const call = Effect.fnUntraced(function* <A, E extends CliFailure, R>(
     ),
     Effect.timeoutOrElse({
       duration,
-      orElse: () => Effect.fail(CliErrors.RequestTimedOut.make({ port: session.record.port, timeout: duration })),
+      orElse: () => CliErrors.RequestTimedOut.make({ port: session.record.port, timeout: duration }),
     }),
   )
 })
 
 const read = <A, E extends CliFailure, R>(session: Resolve.ResolvedSession, request: Request<A, E, R>) =>
-  call(session, ReadTimeout, request)
+  call(session, { timeout: ReadTimeout, access: "read", request })
 
 const write = <A, E extends CliFailure, R>(session: Resolve.ResolvedSession, request: Request<A, E, R>) =>
-  call(session, ReadTimeout, request, "write")
+  call(session, { timeout: ReadTimeout, access: "write", request })
 
 const agentOf = (target: AgentTarget): DebuggerDomain.Consumer => ({ kind: "agent", name: target.agent })
 
@@ -179,11 +182,9 @@ const attributedTo = (target: AgentTarget) => ({ [Api.ConsumerHeader]: agentOf(t
 const holding = (maybeLease: Option.Option<DebuggerDomain.LeaseToken>) =>
   Option.match(maybeLease, { onNone: () => ({}), onSome: (token) => ({ [DebuggerApi.LeaseHeader]: token }) })
 
-const resolved = (target: AgentTarget, access: Resolve.Access) => Resolve.resolveSession(target, access)
-
 export const url = Effect.fnUntraced(
   function* (target: AgentTarget) {
-    const { record } = yield* resolved(target, "read")
+    const { record } = yield* Resolve.findOrStartSession(target, "read")
     const file = yield* Resolve.recordFile(record.port).pipe(Effect.orDie)
 
     return { port: record.port, apiUrl: record.apiUrl, devtoolsUrl: record.devtoolsUrl, record: file, log: record.log }
@@ -200,7 +201,7 @@ export const url = Effect.fnUntraced(
 )
 
 export const info = Effect.fnUntraced(function* (target: AgentTarget) {
-  const session = yield* resolved(target, "read")
+  const session = yield* Resolve.findOrStartSession(target, "read")
 
   return yield* read(session, session.client.session.info())
 }, printing(Api.SessionInfo))
@@ -212,7 +213,7 @@ export const status = Effect.fnUntraced(function* (target: AgentTarget) {
 }, printing(Api.SessionView))
 
 export const session = Effect.fnUntraced(function* (target: AgentTarget) {
-  const resolvedSession = yield* resolved(target, "read")
+  const resolvedSession = yield* Resolve.findOrStartSession(target, "read")
 
   return yield* read(resolvedSession, resolvedSession.client.session.session({ query: { cwd: resolvedSession.cwd } }))
 }, printing(Api.SessionView))
@@ -238,13 +239,13 @@ export const restart = Effect.fnUntraced(function* (target: AgentTarget) {
 }, printing(Api.SessionInfo))
 
 export const clients = Effect.fnUntraced(function* (target: AgentTarget) {
-  const resolvedSession = yield* resolved(target, "read")
+  const resolvedSession = yield* Resolve.findOrStartSession(target, "read")
 
   return yield* read(resolvedSession, resolvedSession.client.session.clients())
 }, printing(Api.ClientsPage))
 
 export const selectClient = Effect.fnUntraced(function* (target: AgentTarget, clientId: number) {
-  const resolvedSession = yield* resolved(target, "write")
+  const resolvedSession = yield* Resolve.findOrStartSession(target, "write")
 
   return yield* write(
     resolvedSession,
@@ -272,7 +273,7 @@ export type SpansOptions = {
 }
 
 const spanList = Effect.fnUntraced(function* (target: AgentTarget, options: SpansOptions) {
-  const resolvedSession = yield* resolved(target, "read")
+  const resolvedSession = yield* Resolve.findOrStartSession(target, "read")
 
   const query = yield* Function.pipe(
     {
@@ -291,7 +292,7 @@ const spanDetail = Effect.fnUntraced(function* (target: AgentTarget, spanId: str
     return yield* CliErrors.ConflictingFlags.make({ flags: ["<spanId>", "--client"] })
   }
 
-  const resolvedSession = yield* resolved(target, "read")
+  const resolvedSession = yield* Resolve.findOrStartSession(target, "read")
 
   const query = yield* Function.pipe(
     { childLimit: options.limit, eventLimit: options.limit },
@@ -322,14 +323,14 @@ const seriesHistory = Effect.fnUntraced(function* (target: AgentTarget, key: str
     return yield* CliErrors.ConflictingFlags.make({ flags: ["--history", options.refresh ? "--refresh" : "--client"] })
   }
 
-  const resolvedSession = yield* resolved(target, "read")
+  const resolvedSession = yield* Resolve.findOrStartSession(target, "read")
 
   return yield* read(resolvedSession, resolvedSession.client.metrics.history({ query: { key } }))
 }, printing(Api.SeriesView))
 
 const refreshMetrics = Effect.fnUntraced(
   function* (target: AgentTarget, maybeClient: Option.Option<number>) {
-    const resolvedSession = yield* resolved(target, "read")
+    const resolvedSession = yield* Resolve.findOrStartSession(target, "read")
 
     const payload = yield* Function.pipe(
       {
@@ -345,7 +346,7 @@ const refreshMetrics = Effect.fnUntraced(
 )
 
 const currentMetrics = Effect.fnUntraced(function* (target: AgentTarget) {
-  const resolvedSession = yield* resolved(target, "read")
+  const resolvedSession = yield* Resolve.findOrStartSession(target, "read")
 
   return yield* read(resolvedSession, resolvedSession.client.metrics.current({ query: {} }))
 }, printing(Api.MetricsView))
@@ -376,7 +377,7 @@ const setPolling = Effect.fnUntraced(function* (target: AgentTarget, options: Po
     return yield* CliErrors.ConflictingFlags.make({ flags: ["--pause", "--resume"] })
   }
 
-  const resolvedSession = yield* resolved(target, "write")
+  const resolvedSession = yield* Resolve.findOrStartSession(target, "write")
 
   const payload = yield* Function.pipe(
     {
@@ -394,7 +395,7 @@ const setPolling = Effect.fnUntraced(function* (target: AgentTarget, options: Po
 }, printing(Api.PollingWritten))
 
 const currentPolling = Effect.fnUntraced(function* (target: AgentTarget) {
-  const resolvedSession = yield* resolved(target, "read")
+  const resolvedSession = yield* Resolve.findOrStartSession(target, "read")
 
   return yield* read(resolvedSession, resolvedSession.client.session.session({ query: {} })).pipe(
     Effect.map((view) => view.polling),
@@ -408,13 +409,13 @@ export const polling = Effect.fnUntraced(function* (target: AgentTarget, options
 })
 
 export const exportSession = Effect.fnUntraced(function* (target: AgentTarget) {
-  const resolvedSession = yield* resolved(target, "write")
+  const resolvedSession = yield* Resolve.findOrStartSession(target, "write")
 
   return yield* write(resolvedSession, resolvedSession.client.writes.exportSession({ headers: attributedTo(target) }))
 }, printing(Api.ExportWritten))
 
 const debuggerSession = Effect.fnUntraced(function* (target: AgentTarget, access: Resolve.Access) {
-  const resolvedSession = yield* resolved(target, access)
+  const resolvedSession = yield* Resolve.findOrStartSession(target, access)
 
   yield* LeaseFile.sweepLeases(resolvedSession.record)
 
@@ -444,7 +445,7 @@ const forgettingEndedLease =
     })
 
 const command = <A, E extends CliFailure, R>(agentSession: DebuggerSession, request: Request<A, E, R>) =>
-  call(agentSession, CommandTimeout, request, "write").pipe(forgettingEndedLease(agentSession))
+  call(agentSession, { timeout: CommandTimeout, access: "write", request }).pipe(forgettingEndedLease(agentSession))
 
 const debuggerRead = <A, I, E extends CliFailure, R>(
   schema: Schema.Codec<A, I>,
@@ -523,12 +524,14 @@ export const attach = Effect.fnUntraced(function* (target: AgentTarget, inspecto
   const consumer = agentOf(target)
 
   const attachHolding = (maybeLease: Option.Option<DebuggerDomain.LeaseToken>) =>
-    call(
-      agentSession,
-      CommandTimeout,
-      agentSession.client.debugger.attach({ headers: holding(maybeLease), payload: { url: inspectorUrl, consumer } }),
-      "write",
-    )
+    call(agentSession, {
+      timeout: CommandTimeout,
+      access: "write",
+      request: agentSession.client.debugger.attach({
+        headers: holding(maybeLease),
+        payload: { url: inspectorUrl, consumer },
+      }),
+    })
 
   const release = yield* Ref.make<typeof CliErrors.LeaseReleaseOutcome.Type>(
     CliErrors.LeaseReleaseOutcome.cases.Retained.make({}),
@@ -539,7 +542,7 @@ export const attach = Effect.fnUntraced(function* (target: AgentTarget, inspecto
       Effect.catchTags({
         LeaseNotHeld: (ended) =>
           Option.match(agentSession.lease, {
-            onNone: () => Effect.fail(ended),
+            onNone: () => ended,
             onSome: (token) =>
               LeaseFile.forgetLease(agentSession.record, agentSession.consumer, token).pipe(
                 Effect.andThen(attachHolding(Option.none())),
@@ -553,12 +556,13 @@ export const attach = Effect.fnUntraced(function* (target: AgentTarget, inspecto
         return Effect.void
       }
 
-      return call(
-        agentSession,
-        CommandTimeout,
-        agentSession.client.debugger.release({ headers: { [DebuggerApi.LeaseHeader]: attached.leaseToken } }),
-        "write",
-      ).pipe(
+      return call(agentSession, {
+        timeout: CommandTimeout,
+        access: "write",
+        request: agentSession.client.debugger.release({
+          headers: { [DebuggerApi.LeaseHeader]: attached.leaseToken },
+        }),
+      }).pipe(
         Effect.andThen(LeaseFile.forgetLease(agentSession.record, consumer, attached.leaseToken)),
         Effect.match({
           onSuccess: () => CliErrors.LeaseReleaseOutcome.cases.Released.make({}),
@@ -571,7 +575,7 @@ export const attach = Effect.fnUntraced(function* (target: AgentTarget, inspecto
     Effect.catchTags({
       LeaseFileFailed: (save) =>
         Ref.get(release).pipe(
-          Effect.flatMap((outcome) => Effect.fail(CliErrors.LeasePersistenceFailed.make({ save, release: outcome }))),
+          Effect.flatMap((outcome) => CliErrors.LeasePersistenceFailed.make({ save, release: outcome })),
         ),
     }),
   )
@@ -619,13 +623,15 @@ export const resume = generationCommand((agentSession, generations) =>
 )
 
 export const interrupt = Effect.fnUntraced(function* (target: AgentTarget, fiberId: number, generations: Generations) {
-  yield* generationCommand((agentSession, current) =>
+  const interruptFiber = generationCommand((agentSession, current) =>
     agentSession.client.debugger.interrupt({
       params: { fiberId: DebuggerApi.FiberId.make(fiberId) },
       headers: holding(agentSession.lease),
       payload: current,
     }),
-  )(target, generations)
+  )
+
+  yield* interruptFiber(target, generations)
 })
 
 export const pauseOnDefects = Effect.fnUntraced(function* (
@@ -633,10 +639,12 @@ export const pauseOnDefects = Effect.fnUntraced(function* (
   enabled: boolean,
   generations: Generations,
 ) {
-  yield* generationCommand((agentSession, current) =>
+  const setPauseOnDefects = generationCommand((agentSession, current) =>
     agentSession.client.debugger.pauseOnDefects({
       headers: holding(agentSession.lease),
       payload: { enabled, attachmentGeneration: current.attachmentGeneration },
     }),
-  )(target, generations)
+  )
+
+  yield* setPauseOnDefects(target, generations)
 })

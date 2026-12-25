@@ -196,31 +196,31 @@ export class TagNotCreated extends Schema.TaggedError<TagNotCreated, { readonly 
 export type NoticeProblem = typeof NoticeProblem.Type
 
 export const NoticeProblem = Schema.TaggedUnion({
-  Unlisted: { name: Schema.String, version: Schema.String },
-  VersionMismatch: { name: Schema.String, installed: Schema.String, recorded: Schema.String },
-  NotShipped: { name: Schema.String },
-  ClaimNotShipped: { name: Schema.String, file: Schema.String },
-  UnclaimedAsset: { name: Schema.String, file: Schema.String },
-  UnrecordedInline: { name: Schema.String, file: Schema.String, inlined: Schema.String },
-  UnaccountedNotice: { name: Schema.String, file: Schema.String },
+  Unlisted: { packageName: Schema.String, version: Schema.String },
+  VersionMismatch: { packageName: Schema.String, installed: Schema.String, recorded: Schema.String },
+  NotShipped: { packageName: Schema.String },
+  ClaimNotShipped: { entryName: Schema.String, file: Schema.String },
+  UnclaimedAsset: { packageName: Schema.String, file: Schema.String },
+  UnrecordedInline: { packageName: Schema.String, file: Schema.String, inlined: Schema.String },
+  UnaccountedNotice: { packageName: Schema.String, file: Schema.String },
   UnclaimedOwnNotice: { file: Schema.String },
-  MissingText: { name: Schema.String, file: Schema.String },
+  MissingText: { entryName: Schema.String, file: Schema.String },
 })
 
 const describeProblem = NoticeProblem.match({
-  Unlisted: (problem) => `${problem.name}@${problem.version} ships but has no inventory entry for this target`,
+  Unlisted: (problem) => `${problem.packageName}@${problem.version} ships but has no inventory entry for this target`,
   VersionMismatch: (problem) =>
-    `${problem.name} ships at ${problem.installed} but the inventory records ${problem.recorded}`,
-  NotShipped: (problem) => `${problem.name} has an inventory entry for this target but does not ship`,
-  ClaimNotShipped: (problem) => `${problem.name} claims ${problem.file}, which does not ship`,
-  UnclaimedAsset: (problem) => `${problem.name}/${problem.file} is embedded but no inventory entry claims it`,
+    `${problem.packageName} ships at ${problem.installed} but the inventory records ${problem.recorded}`,
+  NotShipped: (problem) => `${problem.packageName} has an inventory entry for this target but does not ship`,
+  ClaimNotShipped: (problem) => `${problem.entryName} claims ${problem.file}, which does not ship`,
+  UnclaimedAsset: (problem) => `${problem.packageName}/${problem.file} is embedded but no inventory entry claims it`,
   UnrecordedInline: (problem) =>
-    `${problem.name}/${problem.file} inlines ${problem.inlined}, which is not a recorded nested component at that version`,
+    `${problem.packageName}/${problem.file} inlines ${problem.inlined}, which is not a recorded nested component at that version`,
   UnaccountedNotice: (problem) =>
-    `${problem.name}/${problem.file} carries a copyright or license notice the inventory does not account for`,
+    `${problem.packageName}/${problem.file} carries a copyright or license notice the inventory does not account for`,
   UnclaimedOwnNotice: (problem) =>
     `efftui's own ${problem.file} carries a copyright or license notice that no adaptation in the inventory claims`,
-  MissingText: (problem) => `${problem.name} names license text ${problem.file}, which does not exist`,
+  MissingText: (problem) => `${problem.entryName} names license text ${problem.file}, which does not exist`,
 })
 
 export class NoticeInventoryMismatch extends Schema.TaggedError<

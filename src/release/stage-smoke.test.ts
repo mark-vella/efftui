@@ -23,7 +23,7 @@ import { testEffect } from "@efftui/testing/effect-test.ts"
 
 import { Release, releaseLayer } from "./Release.ts"
 import * as ReleaseError from "./error.ts"
-import { output, run } from "./process.ts"
+import { output, runForStdout } from "./process.ts"
 import { currentHost } from "./stage.ts"
 import { platformPackageName, targets } from "./targets.ts"
 
@@ -120,7 +120,7 @@ const launcherManifest = Function.pipe(
 )
 
 const listing = (archive: string) =>
-  run(ChildProcess.make("tar", ["-tvzf", archive], { forceKillAfter: "5 seconds" }), "tar -tvzf").pipe(
+  runForStdout(ChildProcess.make("tar", ["-tvzf", archive], { forceKillAfter: "5 seconds" }), "tar -tvzf").pipe(
     Effect.map((printed) => {
       const entries = Function.pipe(
         printed,
@@ -138,7 +138,7 @@ const listing = (archive: string) =>
   )
 
 const extracted = (archive: string, entry: string) =>
-  run(ChildProcess.make("tar", ["-xzOf", archive, entry], { forceKillAfter: "5 seconds" }), "tar -xzOf")
+  runForStdout(ChildProcess.make("tar", ["-xzOf", archive, entry], { forceKillAfter: "5 seconds" }), "tar -xzOf")
 
 const muslLinux =
   "data:text/javascript,process.report.getReport = () => ({ header: {} }); Object.defineProperty(process, 'platform', { value: 'linux' })"
@@ -413,7 +413,7 @@ describe("release smoke", () => {
 
         yield* StubBinary.stageStub(layout, { target: host })
         yield* fs.makeDirectory(unpacked)
-        yield* run(
+        yield* runForStdout(
           ChildProcess.make("tar", ["-xzf", platformTarball, "-C", unpacked], { forceKillAfter: "5 seconds" }),
           "tar -xzf",
         )
@@ -422,7 +422,7 @@ describe("release smoke", () => {
         const anyPlatform = yield* encodePackageJson(Struct.omit(staged, ["os", "cpu", "libc"]))
 
         yield* fs.writeFileString(manifest, anyPlatform)
-        yield* run(
+        yield* runForStdout(
           ChildProcess.make("tar", ["-czf", platformTarball, "-C", unpacked, "package"], {
             forceKillAfter: "5 seconds",
           }),
@@ -674,7 +674,10 @@ describe("release launcher", () => {
         yield* Effect.addFinalizer(() =>
           ChildProcess.make("kill", ["-KILL", binary], { forceKillAfter: "5 seconds" }).pipe(output, Effect.ignore),
         )
-        yield* run(ChildProcess.make("kill", ["-TERM", `${handle.pid}`], { forceKillAfter: "5 seconds" }), "kill -TERM")
+        yield* runForStdout(
+          ChildProcess.make("kill", ["-TERM", `${handle.pid}`], { forceKillAfter: "5 seconds" }),
+          "kill -TERM",
+        )
 
         const exit = yield* Effect.exit(handle.exitCode)
 

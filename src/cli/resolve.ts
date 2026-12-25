@@ -126,7 +126,7 @@ const resolving = <E, R>(find: (port: number) => Effect.Effect<Ensure.LiveSessio
 export const findSession = resolving(live)
 
 /** `findSession`, except that with no live session on the port, one is started (`ensureSession`). */
-export const resolveSession = resolving((port) =>
+export const findOrStartSession = resolving((port) =>
   live(port).pipe(Effect.catchTags({ NoSession: () => Ensure.ensureSession(port) })),
 )
 
@@ -140,4 +140,4 @@ export const ensureTarget = Effect.fn("Cli.ensureSession")(function* (target: Se
   }
 })
 
-export type ResolvedSession = Effect.Success<ReturnType<typeof resolveSession>>
+export type ResolvedSession = Effect.Success<ReturnType<typeof findOrStartSession>>

@@ -184,7 +184,14 @@ it.live(
       expect(result.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
       expect(result.stdout).toContain('"forced":false')
       expect(exports).toHaveLength(1)
-      const exported = yield* fs.readFileString(exports[0]!)
+
+      const exported = yield* Function.pipe(
+        exports,
+        Array.head,
+        Effect.fromOption,
+        Effect.flatMap((file) => fs.readFileString(file)),
+      )
+
       expect(exported).toContain("fixture.request")
       const sessionFiles = yield* fs.readDirectory(ServeProcess.stateFile(home, "sessions"))
       expect(Array.filter(sessionFiles, String.endsWith(".stop.json"))).toEqual([])

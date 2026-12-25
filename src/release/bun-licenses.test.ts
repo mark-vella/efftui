@@ -8,7 +8,6 @@ import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
 import * as Path from "effect/Path"
-import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as String from "effect/String"
 import * as Digest from "effect/crypto/Digest"
@@ -107,12 +106,18 @@ const fetchLineOf = (component: typeof BuildSource.Type) =>
   )
 
 const heredoc = (script: string, tag: string) =>
-  String.match(new RegExp(`<<'${tag}'\\n([^]*?)\\n${tag}\\n`))(script).pipe(
+  Function.pipe(
+    script,
+    String.match(new RegExp(`<<'${tag}'\\n([^]*?)\\n${tag}\\n`)),
     Option.map((match) => String.split(match[1] ?? "", "\n")),
     Option.getOrElse(() => []),
   )
 
-const sorted = (lines: ReadonlyArray<string>) => Array.sort(Array.dedupe(lines), Order.String)
+const sorted = (lines: ReadonlyArray<string>) => {
+  const distinct = Array.dedupe(lines)
+
+  return Array.sort(distinct, Order.String)
+}
 
 const licensedUnder = (components: ReadonlyArray<typeof Component.Type>, family: string) =>
   Array.filter(components, (component) => Array.some(component.licenses, (license) => license.startsWith(family)))
@@ -293,7 +298,9 @@ it.live("record every fetched archive in SHA256SUMS", () =>
     const { root } = yield* bunLicenses
     const fetch = yield* fs.readFileString(path.join(root, "rebuild", "fetch-sources.sh"))
 
-    const globs = String.match(/^sha256 -- (.*) >SHA256SUMS$/m)(fetch).pipe(
+    const globs = Function.pipe(
+      fetch,
+      String.match(/^sha256 -- (.*) >SHA256SUMS$/m),
       Option.map((match) => String.split(match[1] ?? "", " ")),
       Option.getOrElse(() => []),
     )
@@ -361,24 +368,26 @@ it.live("list every copyleft component and its licenses in the notice's license 
     const readme = yield* fs.readFileString(path.join(root, "README.md"))
     const table = licenceTable(readme)
 
-    const missing = Array.flatMap(sources.components, (component) => {
-      const families = familiesOfLicence(Array.join(component.licenses, " AND "))
-      const maybeRow = Array.findFirst(table, ([library]) => library === component.notice)
-
-      if (Array.isReadonlyArrayEmpty(families)) {
-        return []
-      }
-
-      return Option.match(maybeRow, {
-        onNone: () => [`${component.name}: no row named ${component.notice ?? "(no notice)"}`],
-        onSome: ([, licence = ""]) =>
-          Array.filterMap(families, (family) =>
-            licence.includes(familyWording[family])
-              ? Result.failVoid
-              : Result.succeed(`${component.name}: row does not name ${familyWording[family]}`),
-          ),
-      })
-    })
+    const missing = Function.pipe(
+      sources.components,
+      Array.map((component) => ({
+        component,
+        families: familiesOfLicence(Array.join(component.licenses, " AND ")),
+        row: Array.findFirst(table, ([library]) => library === component.notice),
+      })),
+      Array.filter((listed) => Array.isReadonlyArrayNonEmpty(listed.families)),
+      Array.flatMap((listed) =>
+        Option.match(listed.row, {
+          onNone: () => [`${listed.component.name}: no row named ${listed.component.notice ?? "(no notice)"}`],
+          onSome: ([, licence = ""]) =>
+            Function.pipe(
+              listed.families,
+              Array.filter((family) => !licence.includes(familyWording[family])),
+              Array.map((family) => `${listed.component.name}: row does not name ${familyWording[family]}`),
+            ),
+        }),
+      ),
+    )
 
     expect(missing).toEqual([])
   }),
