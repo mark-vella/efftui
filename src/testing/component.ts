@@ -20,6 +20,14 @@ type Mounted<Model> = { readonly model: () => Model | undefined }
 
 export const modelOf = <Model>(root: Mounted<Model>) => Option.getOrThrow(Option.fromUndefinedOr(root.model()))
 
+/**
+ * Leaves the drain that may be running this fiber. `TestHost.settle` never returns when a drain runs it, and
+ * `Effect.yieldNow` queues the fiber where the next drain finds it.
+ */
+const nextTurn = Effect.callback<void>((resume) => {
+  setImmediate(() => resume(Effect.void))
+})
+
 /** The first Model that satisfies `reached`, once everything the panes have to do for it is done. */
 export const reach: {
   <Model>(
@@ -30,8 +38,7 @@ export const reach: {
     reached: (model: Model) => boolean,
   ): Effect.Effect<Model, Effect.Error<typeof TestHost.settle>, TestHost.TestHost>
 } = Function.dual(2, <Model>(root: Mounted<Model>, reached: (model: Model) => boolean) =>
-  // Yields before it settles: `settle` can return at once, and then nothing else, the test timeout included, would run.
-  Effect.yieldNow.pipe(
+  nextTurn.pipe(
     Effect.andThen(TestHost.settle),
     Effect.andThen(Effect.sync(() => modelOf(root))),
     Effect.repeat({ until: reached }),
