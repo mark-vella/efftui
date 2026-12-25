@@ -57,7 +57,13 @@ const hintTargets = Function.pipe(
   Array.getSomes,
 )
 
-const statusHints = Function.pipe(
+type HintGroup = {
+  readonly label: string
+  readonly pinned: boolean
+  readonly targets: ReadonlyArray<{ readonly command: HintTarget; readonly rank: number }>
+}
+
+const statusHints: ReadonlyArray<HintGroup> = Function.pipe(
   hintTargets,
   Array.groupBy((hinted) => hinted.label),
   Record.toEntries,
@@ -80,10 +86,7 @@ type RankedHint = StatusHint & { readonly rank: number }
 
 const byRank = Order.mapInput(Number.Order, (hint: RankedHint) => (hint.pinned ? 0 : hint.rank))
 
-const boundHint = (
-  activeKeys: ReadonlyArray<ActiveKey>,
-  hint: (typeof statusHints)[number],
-): Option.Option<RankedHint> => {
+const boundHint = (activeKeys: ReadonlyArray<ActiveKey>, hint: HintGroup): Option.Option<RankedHint> => {
   const bound = Function.pipe(
     hint.targets,
     Array.map((target) =>
