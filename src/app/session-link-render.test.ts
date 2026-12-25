@@ -216,13 +216,13 @@ for (const size of sizes) {
 
         await AppSession.inScope(scope, clients.start(0))
 
-        const listening = await AppSession.inScope(scope, Stream.runHead(clients.status))
+        const maybeListening = await AppSession.inScope(scope, Stream.runHead(clients.status))
 
-        if (Option.isNone(listening) || !("port" in listening.value)) {
+        if (Option.isNone(maybeListening) || !("port" in maybeListening.value)) {
           throw new Error("fixture did not listen")
         }
 
-        await AppSession.inScope(scope, session.clients.start(listening.value.port).pipe(Effect.flip))
+        await AppSession.inScope(scope, session.clients.start(maybeListening.value.port).pipe(Effect.flip))
       }
 
       const remote = await AppSession.inScope(scope, remoteOver(session.endpoint, Ref.makeUnsafe(Option.none())))

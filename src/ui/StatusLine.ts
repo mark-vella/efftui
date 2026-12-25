@@ -45,8 +45,8 @@ const debugSummary = (theme: Theme) =>
     Failed: () => Option.some(summary(theme.error, "debug failed")),
   })
 
-const versionSummary = (theme: Theme, link: Option.Option<RemoteConnection>) =>
-  Option.flatMap(link, (connection): Option.Option<Summary> =>
+const versionSummary = (theme: Theme, maybeLink: Option.Option<RemoteConnection>) =>
+  Option.flatMap(maybeLink, (connection): Option.Option<Summary> =>
     RemoteConnection.$is("Connected")(connection) && connection.version !== packageJson.version
       ? Option.some(
           summary(
@@ -58,8 +58,8 @@ const versionSummary = (theme: Theme, link: Option.Option<RemoteConnection>) =>
       : Option.none(),
   )
 
-const accessSummary = (theme: Theme, link: Option.Option<RemoteConnection>) =>
-  Option.flatMap(link, (connection): Option.Option<Summary> =>
+const accessSummary = (theme: Theme, maybeLink: Option.Option<RemoteConnection>) =>
+  Option.flatMap(maybeLink, (connection): Option.Option<Summary> =>
     RemoteConnection.$is("Connected")(connection) && connection.readOnly !== undefined
       ? Option.some(
           summary(theme.warning, `read-only · efftui --adopt · from ${connection.readOnly.sessionCwd}`, "read-only"),

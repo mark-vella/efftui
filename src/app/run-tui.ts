@@ -73,11 +73,11 @@ export const tuiProgram = <E>(layerFor: LayerFor<E>) =>
       const renderer = yield* startRenderer
       const services = yield* Layer.build(layerFor(terminalLayer(renderer)))
       const app = yield* mountApp(renderer, Layer.succeedContext(services))
-      const remote = Context.getOption(services, RemoteSession)
+      const maybeRemote = Context.getOption(services, RemoteSession)
 
       yield* Deferred.await(app.quit).pipe(
         Effect.raceFirst(
-          Option.match(remote, { onNone: () => Effect.never, onSome: (session) => session.incompatible }),
+          Option.match(maybeRemote, { onNone: () => Effect.never, onSome: (session) => session.incompatible }),
         ),
         // Before the scope closes: that waits for a debugger command that cannot be interrupted, such as an attach.
         Effect.ensuring(restoreTerminal(renderer)),

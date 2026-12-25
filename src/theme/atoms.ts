@@ -18,9 +18,9 @@ const omarchyNow = Atom.map(omarchyAtom, (result) => result.pipe(AsyncResult.val
 /** Every theme the picker lists, the Omarchy entry included while Omarchy has a theme. */
 export const themeEntriesAtom = Atom.map(omarchyNow, Picker.themeEntries)
 
-const paletteOf = (id: Catalog.ThemeId, omarchy: Option.Option<OmarchyCurrent>) =>
+const paletteOf = (id: Catalog.ThemeId, maybeOmarchy: Option.Option<OmarchyCurrent>) =>
   id === "omarchy"
-    ? omarchy.pipe(
+    ? maybeOmarchy.pipe(
         Option.map((current) => current.palette),
         Option.getOrElse(() => Catalog.builtInThemes[Catalog.defaultThemeId].palette),
       )

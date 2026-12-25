@@ -990,13 +990,13 @@ describe("clients pane", () => {
     await press(setup, "j")
 
     const scrolled = (await detailsRows(setup))[0]
-    const cursorWhileDetails = await paneRow(setup, "second")
+    const maybeCursorWhileDetails = await paneRow(setup, "second")
 
     await press(setup, "TAB", { shift: true })
     await press(setup, "RETURN")
     await frameWhere(setup, showing("▸ ● second "))
 
-    expect([beforeScroll, scrolled, cursorWhileDetails, await isHighlighted(setup, "#2  connected")]).toEqual([
+    expect([beforeScroll, scrolled, maybeCursorWhileDetails, await isHighlighted(setup, "#2  connected")]).toEqual([
       "second · #2",
       `URL       ws://localhost:${port}/?name=second`,
       Option.some(expect.stringMatching(/^▸ ○ second /)),
@@ -1798,7 +1798,7 @@ describe("tracer pane", () => {
     const shown = nanosNow()
     const tree = await AppSession.inScope(scope, Deferred.await(store).pipe(Effect.flatMap((shared) => shared.tree)))
 
-    const lastSeenAt = SpanTree.find(tree, "gone").pipe(
+    const maybeLastSeenAt = SpanTree.find(tree, "gone").pipe(
       Option.map(SpanTree.status),
       Option.flatMap(Option.liftPredicate(SpanTree.SpanStatus.$is("LastSeen"))),
       Option.map((status) => status.lastSeenAt),
@@ -1806,7 +1806,7 @@ describe("tracer pane", () => {
 
     expect(await spanRows(setup)).toContainEqual(expect.stringMatching(/^· gone\.job {2}\S+ {2}LAST SEEN$/))
     expect(await spanRows(setup)).toContainEqual(expect.stringMatching(/^▸ busy\.job {2}\S+\+ {2}RUNNING$/))
-    expect(Option.map(lastSeenAt, (at) => at >= beforeDrop && at <= shown)).toEqual(Option.some(true))
+    expect(Option.map(maybeLastSeenAt, (at) => at >= beforeDrop && at <= shown)).toEqual(Option.some(true))
   })
 
   test("the Tracer shows every span in the store as a collapsed tree, newest root first, with its duration and outcome", async () => {
@@ -3351,11 +3351,11 @@ describe("tracer waterfall view", () => {
     await press(setup, "t")
     await press(setup, "k")
 
-    const edge = Option.flatMap(await spansOnLineWith(setup, "poll"), (spans) =>
+    const maybeEdge = Option.flatMap(await spansOnLineWith(setup, "poll"), (spans) =>
       Array.findFirst(spans, (textSpan) => textSpan.text === "▎"),
     )
 
-    expect(Option.map(edge, (textSpan) => [textSpan.fg.toInts(), textSpan.bg.toInts()])).toEqual(
+    expect(Option.map(maybeEdge, (textSpan) => [textSpan.fg.toInts(), textSpan.bg.toInts()])).toEqual(
       Option.some([selectedBackground, succeededBar]),
     )
     expect(await isHighlighted(setup, "poll")).toBe(true)

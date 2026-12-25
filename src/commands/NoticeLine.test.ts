@@ -94,23 +94,23 @@ const noticeAfter = Effect.fnUntraced(function* (
   line: MountedLine,
   command: Effect.Effect<void, never, CommandRequests.CommandRequests | KeyCommands>,
 ) {
-  const before = TestComponent.modelOf(line).notice
+  const maybeBefore = TestComponent.modelOf(line).notice
 
   yield* command
 
-  const shown = yield* TestComponent.reach(line, (model) => model.notice !== before && Option.isSome(model.notice))
+  const shown = yield* TestComponent.reach(line, (model) => model.notice !== maybeBefore && Option.isSome(model.notice))
 
   return Option.getOrUndefined(shown.notice)
 })
 
-const selected = (copy: Selected["copy"], at: Selected["location"] = Result.fail("no location")) =>
-  Option.some({ copy, location: at })
+const selected = (maybeCopy: Selected["copy"], at: Selected["location"] = Result.fail("no location")) =>
+  Option.some({ copy: maybeCopy, location: at })
 
 const requested = (request: CommandRequests.CommandRequest) =>
   CommandRequests.CommandRequests.use((requests) => requests.request(request))
 
-const copying = (copy: Selected["copy"]) =>
-  requested(CommandRequests.CommandRequest.cases.Copy.make({ selected: selected(copy) }))
+const copying = (maybeCopy: Selected["copy"]) =>
+  requested(CommandRequests.CommandRequest.cases.Copy.make({ selected: selected(maybeCopy) }))
 
 const revealing = (at: Selected["location"]) =>
   requested(CommandRequests.CommandRequest.cases.Reveal.make({ selected: selected(Option.none(), at) }))
@@ -439,17 +439,17 @@ it.effect("a notice goes away five seconds after it appears, and a newer notice 
     yield* noticeAfter(line, copyingNothingSelected)
     yield* TestClock.adjust("4 seconds")
 
-    const afterFour = notice()
+    const maybeAfterFour = notice()
 
     yield* noticeAfter(line, TestComponent.press("session.export"))
     yield* TestClock.adjust("4 seconds")
 
-    const fourIntoTheNewer = notice()
+    const maybeFourIntoTheNewer = notice()
 
     yield* TestClock.adjust("1 second")
     yield* TestComponent.reach(line, (model) => Option.isNone(model.notice))
 
-    expect([afterFour, fourIntoTheNewer, notice()]).toEqual([
+    expect([maybeAfterFour, maybeFourIntoTheNewer, notice()]).toEqual([
       Option.some("Nothing to copy here"),
       Option.some("Exported 6 spans and 2 metrics to /state/exports/now.json"),
       Option.none(),
@@ -468,13 +468,13 @@ it.effect("a notice stays past its five seconds while a newer command runs", () 
     yield* TestComponent.reach(line, (model) => model.running === 1)
     yield* TestClock.adjust("6 seconds")
 
-    const whileRunning = TestComponent.modelOf(line).notice
+    const maybeWhileRunning = TestComponent.modelOf(line).notice
 
     yield* Deferred.succeed(exportMayFinish, undefined)
 
     const exported = yield* TestComponent.reach(line, exportNoticeShown)
 
-    expect([whileRunning, exported.notice]).toEqual([
+    expect([maybeWhileRunning, exported.notice]).toEqual([
       Option.some(failed("Nothing to copy here")),
       Option.some(done("Exported 1 span and 1 metric to /late.json")),
     ])

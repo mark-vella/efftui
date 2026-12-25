@@ -46,7 +46,7 @@ const answerRequestLayer = AnswerRequest.toLayer(
       (services: Context.Context<Effect.Services<ReturnType<typeof answer>>>) => (args) =>
         answer(args.request).pipe(
           Effect.catchCauseIf(Cause.hasInterruptsOnly, () => Effect.succeedNone),
-          Effect.map((notice) => NoticeLineMessage.CompletedAnswerRequest({ notice })),
+          Effect.map((maybeNotice) => NoticeLineMessage.CompletedAnswerRequest({ notice: maybeNotice })),
           Effect.provideContext(services),
         ),
     ),
@@ -94,11 +94,11 @@ export const NoticeLine = OpenTui.component({
             AnswerRequest.make({ request: received.request }),
           ),
         CompletedAnswerRequest: (completed) => {
-          const notice = Option.orElse(completed.notice, () => model.notice)
+          const maybeNotice = Option.orElse(completed.notice, () => model.notice)
           const running = model.running - 1
-          const answered = $.evolve({ notice, running })
+          const answered = $.evolve({ notice: maybeNotice, running })
 
-          return running === 0 && Option.isSome(notice) ? answered.run(ExpireNotice.make()) : answered
+          return running === 0 && Option.isSome(maybeNotice) ? answered.run(ExpireNotice.make()) : answered
         },
         ExpiredNotice: () => $.evolve({ notice: Option.none() }),
       })

@@ -74,11 +74,11 @@ it.live("a theme Omarchy ships takes the built-in title and palette of the same 
 
     yield* switchTo(home, "kanagawa", `background = "#000000"`)
 
-    const current = yield* currentIn(home)
+    const maybeCurrent = yield* currentIn(home)
 
-    expect(Option.map(current, (theme) => theme.title)).toEqual(Option.some("Kanagawa"))
-    expect(Option.map(current, (theme): string => theme.palette.background)).toEqual(Option.some("#1f1f28"))
-    expect(Option.map(current, (theme) => theme.palette)).toEqual(Option.some(builtInThemes.kanagawa.palette))
+    expect(Option.map(maybeCurrent, (theme) => theme.title)).toEqual(Option.some("Kanagawa"))
+    expect(Option.map(maybeCurrent, (theme): string => theme.palette.background)).toEqual(Option.some("#1f1f28"))
+    expect(Option.map(maybeCurrent, (theme) => theme.palette)).toEqual(Option.some(builtInThemes.kanagawa.palette))
   }),
 )
 
@@ -88,9 +88,9 @@ it.live("a theme of the user's own takes its palette from its colors.toml and it
 
     yield* switchTo(home, "midnight-city", midnightColors)
 
-    const current = yield* currentIn(home)
+    const maybeCurrent = yield* currentIn(home)
 
-    expect<Option.Option<{ readonly title: string; readonly palette: Record<string, string> }>>(current).toEqual(
+    expect<Option.Option<{ readonly title: string; readonly palette: Record<string, string> }>>(maybeCurrent).toEqual(
       Option.some({
         title: "Midnight City",
         palette: {
@@ -185,7 +185,7 @@ it.live("when Omarchy switches theme while it is followed, the new theme follows
     const seen = yield* Queue.unbounded<string>()
 
     yield* OmarchyTheme.OmarchyTheme.use((omarchy) =>
-      Stream.runForEach(omarchy.current, (theme) => Queue.offer(seen, titleOf(theme))),
+      Stream.runForEach(omarchy.current, (maybeTheme) => Queue.offer(seen, titleOf(maybeTheme))),
     ).pipe(Effect.provide(omarchyIn(home)), Effect.forkScoped)
 
     const first = yield* Queue.take(seen)

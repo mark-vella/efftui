@@ -7,8 +7,8 @@ import type { Theme } from "@efftui/theme/palette.ts"
 import { headerRows } from "./layout-budget.ts"
 import { textLine } from "./text.ts"
 
-const lostConnection = (link: Option.Option<RemoteSession.RemoteConnection>) =>
-  Option.flatMap(link, (connection) =>
+const lostConnection = (maybeLink: Option.Option<RemoteSession.RemoteConnection>) =>
+  Option.flatMap(maybeLink, (connection) =>
     RemoteSession.RemoteConnection.$is("Reconnecting")(connection) &&
     !RemoteSession.Disconnect.$is("ResyncRequired")(connection.reason)
       ? Option.some(connection)

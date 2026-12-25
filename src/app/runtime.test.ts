@@ -169,7 +169,7 @@ it.live("the DevTools server binds the host and port from the config, and only t
       yield* clients.start(configuredPort)
       yield* connectApp(`ws://127.0.0.2:${port}/`)
 
-      const connected = yield* clients.clients.pipe(
+      const maybeConnected = yield* clients.clients.pipe(
         Stream.filter((view) => view.clients.length === 1),
         Stream.runHead,
         Effect.timeout("5 seconds"),
@@ -177,7 +177,7 @@ it.live("the DevTools server binds the host and port from the config, and only t
 
       const refused = yield* Effect.flip(connectApp(`ws://127.0.0.1:${port}/`))
 
-      return { connectedClients: Option.map(connected, (view) => view.clients.length), refused: refused.message }
+      return { connectedClients: Option.map(maybeConnected, (view) => view.clients.length), refused: refused.message }
     }).pipe(Effect.scoped, Effect.provide(appLayerWith(appConfigTestLayer({ server: { host: "127.0.0.2", port } }))))
 
     expect(outcome).toEqual({ connectedClients: Option.some(1), refused: "An error occurred during Open" })
@@ -194,13 +194,13 @@ it.effect("an agent holding the debugger is detached after the config file's deb
     const beforeBound = yield* authority.status
     yield* TestClock.adjust(Duration.seconds(1))
 
-    const ended = yield* authority.changes.pipe(
+    const maybeEnded = yield* authority.changes.pipe(
       Stream.filter((event) => DebugAuthority.DebuggerChange.guards.LeaseEnded(event.change)),
       Stream.runHead,
     )
 
     expect(Option.isSome(beforeBound.controller)).toBe(true)
-    expect(Option.map(ended, (event) => event.change)).toEqual(
+    expect(Option.map(maybeEnded, (event) => event.change)).toEqual(
       Option.some(
         DebugAuthority.DebuggerChange.cases.LeaseEnded.make({
           holder: { kind: "agent", name: "claude" },
@@ -389,10 +389,10 @@ describe("spansFromEveryClient", () => {
         yield* Fiber.join(departed)
         yield* sendRawSpans(port, "staying-app", [running("staying")])
 
-        const stopped = yield* clients.stop.pipe(Effect.timeoutOption("2 seconds"))
+        const maybeStopped = yield* clients.stop.pipe(Effect.timeoutOption("2 seconds"))
         const view = yield* firstWhere(clients.clients, Function.constTrue)
 
-        expect(stopped).toEqual(Option.some(undefined))
+        expect(maybeStopped).toEqual(Option.some(undefined))
         expect(view.clients).toEqual([])
       }).pipe(Effect.provide(spansFromClientsHeldAt(hold)))
     }),
