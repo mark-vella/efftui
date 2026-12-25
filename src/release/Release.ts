@@ -72,7 +72,7 @@ const SmokeConfig = Schema.fromJsonString(Schema.Struct({ server: Schema.Struct(
 const encodeSmokeConfig = Schema.encodeEffect(SmokeConfig)
 
 const nodeOnPath = Effect.gen(function* () {
-  const printed = yield* Process.run(
+  const printed = yield* Process.runForStdout(
     ChildProcess.make("node", ["-p", "JSON.stringify({ execPath: process.execPath, bun: process.versions.bun })"], {
       forceKillAfter: "5 seconds",
     }),
@@ -247,7 +247,7 @@ const make = Effect.fnUntraced(function* (root: string) {
 
     yield* fs.remove(layout.binaryDirectory(target), { recursive: true, force: true })
 
-    yield* Process.run(
+    yield* Process.runForStdout(
       compileCommand({
         cwd: layout.root,
         entry: layout.entry,

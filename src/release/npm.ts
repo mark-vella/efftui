@@ -8,7 +8,7 @@ import * as ChildProcess from "effect/process/ChildProcess"
 
 import { CommandFailed, RegistryUnavailable } from "./error.ts"
 import type { Version } from "./model.ts"
-import { run } from "./process.ts"
+import { runForStdout } from "./process.ts"
 
 /** The registry npm publishes to and installs from, with a trailing slash. */
 export const registry = Config.String("EFFTUI_NPM_REGISTRY").pipe(
@@ -27,7 +27,7 @@ const PackOutput = Schema.fromJsonString(
 const decodePackOutput = Schema.decodeEffect(PackOutput)
 
 export const pack = Effect.fn("npm.pack")(function* (directory: string, destination: string) {
-  const stdout = yield* run(
+  const stdout = yield* runForStdout(
     ChildProcess.make("npm", ["pack", "--json", "--pack-destination", destination], {
       cwd: directory,
       forceKillAfter: "5 seconds",
@@ -46,7 +46,10 @@ export const pack = Effect.fn("npm.pack")(function* (directory: string, destinat
 
 /** The text of the package.json packed in `tarball`. */
 export const packedManifest = (tarball: string) =>
-  run(ChildProcess.make("tar", ["-xzOf", tarball, "package/package.json"], { forceKillAfter: "5 seconds" }), "tar")
+  runForStdout(
+    ChildProcess.make("tar", ["-xzOf", tarball, "package/package.json"], { forceKillAfter: "5 seconds" }),
+    "tar",
+  )
 
 export const isPublished = Effect.fn("npm.isPublished")(function* (name: string, version: Version) {
   const client = yield* HttpClient.HttpClient
@@ -94,7 +97,7 @@ export const publishTarball = Effect.fn("npm.publish")(function* (input: {
     ...(input.dryRun ? ["--dry-run"] : []),
   ]
 
-  return yield* run(
+  return yield* runForStdout(
     ChildProcess.make("npm", args, { cwd: input.cwd, forceKillAfter: "30 seconds" }),
     "npm publish",
   ).pipe(

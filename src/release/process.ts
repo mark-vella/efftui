@@ -30,7 +30,7 @@ export const output = Effect.fnUntraced(function* (command: ChildProcess.Command
 }, Effect.scoped)
 
 /** Runs `command` to completion and returns its stdout, failing as `label` unless it exits 0. */
-export const run: {
+export const runForStdout: {
   (
     label: string,
   ): (command: ChildProcess.Command) => Effect.Effect<string, CommandFailed, ChildProcessSpawner.ChildProcessSpawner>

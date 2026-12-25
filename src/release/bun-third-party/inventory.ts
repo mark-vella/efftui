@@ -20,7 +20,7 @@ import * as Toml from "effect/encoding/Toml"
 import * as ChildProcess from "effect/process/ChildProcess"
 
 import { sha256 } from "@efftui/release/digest.ts"
-import { run } from "@efftui/release/process.ts"
+import { runForStdout } from "@efftui/release/process.ts"
 import { targets } from "@efftui/release/targets.ts"
 
 import { rulesFor } from "./copyleft.ts"
@@ -621,7 +621,7 @@ const bunDependencies = Effect.fn("BunThirdParty.bunDependencies")(function* (in
     })),
   )
 
-  const output = yield* run(
+  const output = yield* runForStdout(
     ChildProcess.make(
       "docker",
       [
@@ -1067,7 +1067,7 @@ const crateComponents = Effect.fn("BunThirdParty.crateComponents")(function* (in
     targets,
     (target) =>
       Effect.gen(function* () {
-        const output = yield* run(
+        const output = yield* runForStdout(
           ChildProcess.make(
             "docker",
             [
@@ -1348,7 +1348,7 @@ const sourcesOutside = Effect.fnUntraced(function* (
   const { crates, scanned } = input
   const path = yield* Path.Path
 
-  const found = yield* run(
+  const found = yield* runForStdout(
     ChildProcess.make(
       "git",
       [
@@ -1415,7 +1415,7 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
     image,
   ]
 
-  const version = yield* run(
+  const version = yield* runForStdout(
     ChildProcess.make("docker", [...rustup, "rustc", "-vV"], { forceKillAfter: dockerStopGrace }),
     "rustc -vV",
   )
@@ -1446,7 +1446,7 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
       Effect.gen(function* () {
         const triple = rustTriple[target.id]
 
-        const output = yield* run(
+        const output = yield* runForStdout(
           ChildProcess.make("docker", [...rustup, "sh", "-c", rustLibraryMetadata, "sh", triple], {
             forceKillAfter: dockerStopGrace,
           }),
@@ -2134,7 +2134,7 @@ export const inventory = Effect.fn("BunThirdParty.inventory")(function* (cache: 
 
   const image = `efftui-bun-rebuild:${sources.bun.version}`
 
-  yield* run(
+  yield* runForStdout(
     ChildProcess.make("docker", ["image", "inspect", image], { forceKillAfter: dockerStopGrace }),
     `docker image inspect ${image}`,
   )

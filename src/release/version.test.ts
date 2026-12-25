@@ -20,7 +20,7 @@ import { testEffect } from "@efftui/testing/effect-test.ts"
 import { Release, releaseLayer } from "./Release.ts"
 import * as ReleaseError from "./error.ts"
 import { Version } from "./model.ts"
-import { run } from "./process.ts"
+import { runForStdout } from "./process.ts"
 
 const it = testEffect(releaseServices)
 
@@ -66,7 +66,7 @@ const gitIn = Effect.fnUntraced(function* (directory: string, args: ReadonlyArra
     GIT_COMMITTER_EMAIL: "test@efftui.invalid",
   }
 
-  const stdout = yield* run(
+  const stdout = yield* runForStdout(
     ChildProcess.make("git", args, { cwd: directory, env, extendEnv: false, forceKillAfter: "5 seconds" }),
     "git",
   )

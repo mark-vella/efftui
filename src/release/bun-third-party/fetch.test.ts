@@ -16,7 +16,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BunServices } from "@effect/platform-bun"
 import type { CommandFailed } from "@efftui/release/error.ts"
-import { run } from "@efftui/release/process.ts"
+import { runForStdout } from "@efftui/release/process.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
 import { ChecksumMismatch } from "./error.ts"
@@ -26,7 +26,7 @@ import { scanTree } from "./scan.ts"
 const it = testEffect(BunServices.layer)
 
 const git = (args: ReadonlyArray<string>) =>
-  run(
+  runForStdout(
     ChildProcess.make("git", ["-c", "user.name=efftui", "-c", "user.email=efftui@example.com", ...args], {
       forceKillAfter: "5 seconds",
     }),

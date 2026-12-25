@@ -261,10 +261,10 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
 
     return [
       ...Array.map(unrecorded, (marker) =>
-        ReleaseError.NoticeProblem.cases.UnrecordedInline.make({ name: pkg.name, file, inlined: marker.label }),
+        ReleaseError.NoticeProblem.cases.UnrecordedInline.make({ packageName: pkg.name, file, inlined: marker.label }),
       ),
       ...(noticeMarker.test(source) && !Array.contains(entry.accounts, file)
-        ? [ReleaseError.NoticeProblem.cases.UnaccountedNotice.make({ name: pkg.name, file })]
+        ? [ReleaseError.NoticeProblem.cases.UnaccountedNotice.make({ packageName: pkg.name, file })]
         : []),
     ]
   })
@@ -286,14 +286,16 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
 
     if (entry === undefined) {
       return {
-        problems: [ReleaseError.NoticeProblem.cases.Unlisted.make({ name: pkg.name, version: installed.version })],
+        problems: [
+          ReleaseError.NoticeProblem.cases.Unlisted.make({ packageName: pkg.name, version: installed.version }),
+        ],
         listings: [],
       }
     }
 
     if (entry.version !== installed.version) {
       const mismatch = ReleaseError.NoticeProblem.cases.VersionMismatch.make({
-        name: pkg.name,
+        packageName: pkg.name,
         installed: installed.version,
         recorded: entry.version,
       })
@@ -312,11 +314,11 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
     const problems: ReadonlyArray<ReleaseError.NoticeProblem> = [
       ...Array.map(
         Array.filter(pkg.assets, (file) => !Array.contains(claimed, file)),
-        (file) => ReleaseError.NoticeProblem.cases.UnclaimedAsset.make({ name: pkg.name, file }),
+        (file) => ReleaseError.NoticeProblem.cases.UnclaimedAsset.make({ packageName: pkg.name, file }),
       ),
       ...Array.map(
         Array.filter([...claimed, ...entry.accounts], (file) => !Array.contains(pkg.files, file)),
-        (file) => ReleaseError.NoticeProblem.cases.ClaimNotShipped.make({ name: pkg.name, file }),
+        (file) => ReleaseError.NoticeProblem.cases.ClaimNotShipped.make({ entryName: pkg.name, file }),
       ),
       ...Array.flatten(scanned),
     ]
@@ -338,7 +340,7 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
       Effect.map(Result.succeed),
       Effect.catchReason("PlatformError", "NotFound", () =>
         Effect.succeed(
-          Result.fail(ReleaseError.NoticeProblem.cases.MissingText.make({ name: text.name, file: text.file })),
+          Result.fail(ReleaseError.NoticeProblem.cases.MissingText.make({ entryName: text.name, file: text.file })),
         ),
       ),
     )
@@ -442,13 +444,15 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
     ...Array.flatMap(checked, (result) => result.problems),
     ...Array.map(
       Array.filter(applicable, (entry) => !Array.some(shipped, (pkg) => pkg.name === entry.name)),
-      (entry) => ReleaseError.NoticeProblem.cases.NotShipped.make({ name: entry.name }),
+      (entry) => ReleaseError.NoticeProblem.cases.NotShipped.make({ packageName: entry.name }),
     ),
     ...Array.flatMap(input.adaptations, (adaptation) =>
       Function.pipe(
         adaptation.files,
         Array.filter((file) => !Array.contains(own, file)),
-        Array.map((file) => ReleaseError.NoticeProblem.cases.ClaimNotShipped.make({ name: adaptation.name, file })),
+        Array.map((file) =>
+          ReleaseError.NoticeProblem.cases.ClaimNotShipped.make({ entryName: adaptation.name, file }),
+        ),
       ),
     ),
     ...Array.map(unclaimedOwnNotices, (file) => ReleaseError.NoticeProblem.cases.UnclaimedOwnNotice.make({ file })),

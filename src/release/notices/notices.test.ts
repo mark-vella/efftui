@@ -12,7 +12,7 @@ import * as String from "effect/String"
 import { compileCommand } from "@efftui/release/compile.ts"
 import { NoticeInventoryMismatch, NoticeProblem } from "@efftui/release/error.ts"
 import { layoutOf } from "@efftui/release/layout.ts"
-import { run } from "@efftui/release/process.ts"
+import { runForStdout } from "@efftui/release/process.ts"
 import { currentHost } from "@efftui/release/stage.ts"
 import { targets } from "@efftui/release/targets.ts"
 import type { Target } from "@efftui/release/targets.ts"
@@ -221,61 +221,65 @@ it.live("names every disagreement between the shipped graph and the inventory", 
     }> = [
       {
         packages: [alpha, darwinOnly],
-        problems: [NoticeProblem.cases.Unlisted.make({ name: "@scope/beta", version: "3.1.0" })],
+        problems: [NoticeProblem.cases.Unlisted.make({ packageName: "@scope/beta", version: "3.1.0" })],
       },
       {
         packages: [alpha, { ...beta, version: "3.0.0" }],
         problems: [
-          NoticeProblem.cases.VersionMismatch.make({ name: "@scope/beta", installed: "3.1.0", recorded: "3.0.0" }),
+          NoticeProblem.cases.VersionMismatch.make({
+            packageName: "@scope/beta",
+            installed: "3.1.0",
+            recorded: "3.0.0",
+          }),
         ],
       },
       {
         packages: [...fixtureInventory, { ...darwinOnly, targets: Option.none() }],
-        problems: [NoticeProblem.cases.NotShipped.make({ name: "gamma" })],
+        problems: [NoticeProblem.cases.NotShipped.make({ packageName: "gamma" })],
       },
       {
         packages: [alpha, { ...beta, assets: [] }],
-        problems: [NoticeProblem.cases.UnclaimedAsset.make({ name: "@scope/beta", file: "data.wasm" })],
+        problems: [NoticeProblem.cases.UnclaimedAsset.make({ packageName: "@scope/beta", file: "data.wasm" })],
       },
       {
         packages: [alpha, { ...beta, assets: ["data.wasm", "gone.wasm"] }],
-        problems: [NoticeProblem.cases.ClaimNotShipped.make({ name: "@scope/beta", file: "gone.wasm" })],
+        problems: [NoticeProblem.cases.ClaimNotShipped.make({ entryName: "@scope/beta", file: "gone.wasm" })],
       },
       {
         packages: [{ ...alpha, components: [] }, beta],
         problems: [
-          NoticeProblem.cases.UnrecordedInline.make({ name: "alpha", file: "index.js", inlined: "inner@2.0.0" }),
+          NoticeProblem.cases.UnrecordedInline.make({ packageName: "alpha", file: "index.js", inlined: "inner@2.0.0" }),
         ],
       },
       {
         packages: [{ ...alpha, components: [{ ...inner, version: Option.some("1.9.0") }] }, beta],
         problems: [
-          NoticeProblem.cases.UnrecordedInline.make({ name: "alpha", file: "index.js", inlined: "inner@2.0.0" }),
+          NoticeProblem.cases.UnrecordedInline.make({ packageName: "alpha", file: "index.js", inlined: "inner@2.0.0" }),
         ],
       },
       {
         packages: [{ ...alpha, accounts: [] }, beta],
-        problems: [NoticeProblem.cases.UnaccountedNotice.make({ name: "alpha", file: "notice.js" })],
+        problems: [NoticeProblem.cases.UnaccountedNotice.make({ packageName: "alpha", file: "notice.js" })],
       },
       {
         packages: [
           { ...alpha, components: [{ ...inner, texts: [Notices.Text.Committed({ file: "inner/COPYING" })] }] },
           beta,
         ],
-        problems: [NoticeProblem.cases.MissingText.make({ name: "alpha", file: "inner/COPYING" })],
+        problems: [NoticeProblem.cases.MissingText.make({ entryName: "alpha", file: "inner/COPYING" })],
       },
       {
         packages: fixtureInventory,
         adapted: [{ ...upstream, files: ["src/renamed.ts"] }],
         problems: [
-          NoticeProblem.cases.ClaimNotShipped.make({ name: "upstream", file: "src/renamed.ts" }),
+          NoticeProblem.cases.ClaimNotShipped.make({ entryName: "upstream", file: "src/renamed.ts" }),
           NoticeProblem.cases.UnclaimedOwnNotice.make({ file: "src/adapted.ts" }),
         ],
       },
       {
         packages: fixtureInventory,
         adapted: [{ ...upstream, texts: ["upstream/COPYING"] }],
-        problems: [NoticeProblem.cases.MissingText.make({ name: "upstream", file: "upstream/COPYING" })],
+        problems: [NoticeProblem.cases.MissingText.make({ entryName: "upstream", file: "upstream/COPYING" })],
       },
     ]
 
@@ -334,7 +338,7 @@ it.live(
       const target = yield* currentHost
       const compiledMetafile = path.join(output, "metafile.json")
 
-      yield* run(
+      yield* runForStdout(
         compileCommand({
           cwd: layout.root,
           entry: layout.entry,
