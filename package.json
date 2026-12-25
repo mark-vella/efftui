@@ -20,17 +20,12 @@
     ],
     "catalogs": {
       "runtime": {
-        "@effect/atom-react": "4.2.2",
         "@effect/platform-bun": "4.2.2",
         "@effect/ui-opentui": "4.2.2",
         "@opentui/core": "0.9.19",
         "@opentui/keymap": "0.9.19",
-        "@opentui/react": "0.9.19",
         "@types/node": "26.6.12",
-        "@xstate/effect": "1.0.0-beta.7",
-        "effect": "4.2.2",
-        "react": "19.3.1",
-        "xstate": "6.0.0-beta.15"
+        "effect": "4.2.2"
       },
       "development": {
         "@alchemy.run/cloudflare": "2.0.0-beta.88",
@@ -41,7 +36,6 @@
         "@effect/tsgo": "0.80.0",
         "@oxlint/plugins": "1.99.0",
         "@types/bun": "1.5.0",
-        "@types/react": "19.3.4",
         "alchemy": "2.0.0-beta.88",
         "oxfmt": "0.84.0",
         "oxlint": "1.99.0",
@@ -83,16 +77,11 @@
     "infra:state:bootstrap": "bun run --cwd infra/github state:bootstrap"
   },
   "dependencies": {
-    "@effect/atom-react": "catalog:runtime",
     "@effect/platform-bun": "catalog:runtime",
     "@effect/ui-opentui": "catalog:runtime",
     "@opentui/core": "catalog:runtime",
     "@opentui/keymap": "catalog:runtime",
-    "@opentui/react": "catalog:runtime",
-    "@xstate/effect": "catalog:runtime",
-    "effect": "catalog:runtime",
-    "react": "catalog:runtime",
-    "xstate": "catalog:runtime"
+    "effect": "catalog:runtime"
   },
   "devDependencies": {
     "@effect/ai-openrouter": "catalog:development",
@@ -101,7 +90,6 @@
     "@oxlint/plugins": "catalog:development",
     "@types/bun": "catalog:development",
     "@types/node": "catalog:runtime",
-    "@types/react": "catalog:development",
     "oxfmt": "catalog:development",
     "oxlint": "catalog:development",
     "oxlint-tsgolint": "catalog:development",
