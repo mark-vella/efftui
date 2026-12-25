@@ -140,6 +140,7 @@ const round = Effect.fnUntraced(function* (load: Workload) {
 
   const [, calibration] = yield* measured(() => CpuCalibration.calibrate(stream))
   const [records, bulkDecode] = yield* measured(() => CpuCalibration.decodeBulk(reference))
+  // The encode baseline is JSON.stringify itself, so tsconfig.json turns globalJson off for this file.
   const [, bulkEncode] = yield* measured(() => JSON.stringify(CpuCalibration.encodeBulk(records)))
   const [tree, ingest] = yield* measured(() => Array.reduce(lines, SpanTree.empty, ingestLine))
   const [body, encode] = yield* measured(() => served(tree))
