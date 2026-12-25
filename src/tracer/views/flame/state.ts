@@ -10,10 +10,9 @@ import type { Selected } from "@efftui/commands/selection.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { scopeRoot, TraceScope } from "@efftui/tracer/TraceScope.ts"
 import * as Details from "@efftui/ui/details.ts"
-import { detailsArea, flameRows, inside, split } from "@efftui/ui/layout-budget.ts"
+import * as LayoutBudget from "@efftui/ui/layout-budget.ts"
 
 import * as FlameGraph from "./FlameGraph.ts"
-import type { NamePath } from "./FlameGraph.ts"
 import * as FlameLayout from "./FlameLayout.ts"
 import { flameDetails } from "./details.ts"
 
@@ -47,23 +46,23 @@ export const initialState: FlameState = {
 
 export const graphOf = (state: FlameState) => FlameGraph.flameGraph(state.tree, state.scope, state.now)
 
-export const layoutOf = (state: FlameState) => split(state.body, "flame")
+export const layoutOf = (state: FlameState) => LayoutBudget.split(state.body, "flame")
 
 export const frameOf = (state: FlameState): FlameLayout.FlameFrame => {
   const layout = layoutOf(state)
 
-  return { root: graphOf(state).root, zoom: state.zoom, width: inside(layout.main, layout.roomy).columns }
+  return { root: graphOf(state).root, zoom: state.zoom, width: LayoutBudget.inside(layout.main, layout.roomy).columns }
 }
 
-const onZoomPath = (selected: NamePath, zoom: NamePath) =>
+const onZoomPath = (selected: FlameGraph.NamePath, zoom: FlameGraph.NamePath) =>
   FlameGraph.startsWith(zoom, selected) || FlameGraph.startsWith(selected, zoom)
 
 export const rowCount: {
-  (zoom: NamePath): (root: FlameGraph.FlameNode) => number
-  (root: FlameGraph.FlameNode, zoom: NamePath): number
+  (zoom: FlameGraph.NamePath): (root: FlameGraph.FlameNode) => number
+  (root: FlameGraph.FlameNode, zoom: FlameGraph.NamePath): number
 } = Function.dual(
   2,
-  (root: FlameGraph.FlameNode, zoom: NamePath): number =>
+  (root: FlameGraph.FlameNode, zoom: FlameGraph.NamePath): number =>
     zoom.length +
     Option.match(FlameGraph.nodeAt(root, zoom), {
       onNone: () => 1,
@@ -71,7 +70,8 @@ export const rowCount: {
     }),
 )
 
-export const graphRows = (state: FlameState) => flameRows(layoutOf(state), rowCount(graphOf(state).root, state.zoom))
+export const graphRows = (state: FlameState) =>
+  LayoutBudget.flameRows(layoutOf(state), rowCount(graphOf(state).root, state.zoom))
 
 const detailsSubject = (state: FlameState) => ({ scope: state.scope, path: state.selected })
 
@@ -110,7 +110,7 @@ export const bodyResized: {
   (state: FlameState, body: Viewport): FlameState
 } = Function.dual(2, (state: FlameState, body: Viewport): FlameState => fittedToGraph({ ...state, body }))
 
-const selecting = (state: FlameState, target: (frame: FlameLayout.FlameFrame) => Option.Option<NamePath>) =>
+const selecting = (state: FlameState, target: (frame: FlameLayout.FlameFrame) => Option.Option<FlameGraph.NamePath>) =>
   Option.match(target(frameOf(state)), {
     onNone: () => state,
     onSome: (selected) => fittedToGraph({ ...state, selected }),
@@ -147,7 +147,7 @@ const traceToShow = (state: FlameState, waterfallTrace: Option.Option<string>) =
     Option.orElse(() => Array.head(state.tree.roots)),
   )
 
-const intoTrace = (path: NamePath, rootName: string) =>
+const intoTrace = (path: FlameGraph.NamePath, rootName: string) =>
   Option.match(Array.head(path), {
     onNone: () => [],
     onSome: (first) => (first === rootName ? Array.drop(path, 1) : []),
@@ -231,9 +231,15 @@ export const flameSelected = (state: FlameState): Option.Option<Selected> =>
   })
 
 export const detailsOf = (state: FlameState) =>
-  flameDetails(state.tree, state.scope, graphOf(state).root, state.selected, detailsArea(layoutOf(state)).columns)
+  flameDetails(
+    state.tree,
+    state.scope,
+    graphOf(state).root,
+    state.selected,
+    LayoutBudget.detailsArea(layoutOf(state)).columns,
+  )
 
-export const detailsRows = (state: FlameState) => detailsArea(layoutOf(state)).rows
+export const detailsRows = (state: FlameState) => LayoutBudget.detailsArea(layoutOf(state)).rows
 
 export const detailsScrolled: {
   (by: number): (state: FlameState) => FlameState

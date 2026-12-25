@@ -10,32 +10,22 @@ import * as TestClock from "effect/testing/TestClock"
 import * as TestHost from "effect/ui/testing/TestHost"
 
 import type { Viewport } from "@efftui/app/scroll.ts"
-import { CommandRequest, CommandRequests, commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
+import * as CommandRequests from "@efftui/commands/CommandRequests.ts"
 import type { CommandId } from "@efftui/keymap/keybind.ts"
-import { componentHost, modelOf, press, reach } from "@efftui/testing/component.ts"
+import * as TestComponent from "@efftui/testing/component.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { spanStores } from "@efftui/testing/remote-session.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
-import {
-  externalSpanJson,
-  failedBetween,
-  reported,
-  someParent,
-  span,
-  spanJson,
-  startedAt,
-  succeededBetween,
-} from "@efftui/tracer/fixtures.ts"
+import * as Fixtures from "@efftui/tracer/fixtures.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { overflowHint } from "@efftui/ui/overflow.ts"
 
 import * as TimelineLayout from "./TimelineLayout.ts"
-import { WaterfallEvents, WaterfallMessage, WaterfallPane } from "./WaterfallPane.ts"
+import * as WaterfallPane from "./WaterfallPane.ts"
 import { timelinePane } from "./pane.ts"
-import { timelineDetailsSelected, timelineSelected } from "./state.ts"
-import type { TimelineState } from "./state.ts"
+import * as State from "./state.ts"
 
 const nanosPerMilli = 1_000_000
 
@@ -43,38 +33,57 @@ const at = (millis: number) => `${BigInt(Math.round(millis * 1000)) * 1000n}`
 
 const millisOf = (nanos: bigint) => Number(nanos) / nanosPerMilli
 
-const requestJson = spanJson({ spanId: "request", name: "request", status: succeededBetween(at(0), at(8)) })
+const requestJson = Fixtures.spanJson({
+  spanId: "request",
+  name: "request",
+  status: Fixtures.succeededBetween(at(0), at(8)),
+})
 
-const underRequest = someParent(requestJson)
+const underRequest = Fixtures.someParent(requestJson)
 
 const request = [
-  span({ spanId: "request", name: "request", status: succeededBetween(at(0), at(8)) }),
-  span({ spanId: "auth", name: "auth", status: succeededBetween(at(1), at(2)), parent: underRequest }),
-  span({ spanId: "query", name: "db.query", status: failedBetween(at(2), at(6), "timeout"), parent: underRequest }),
-  span({ spanId: "render", name: "render", status: succeededBetween(at(6), at(8)), parent: underRequest }),
+  Fixtures.span({ spanId: "request", name: "request", status: Fixtures.succeededBetween(at(0), at(8)) }),
+  Fixtures.span({
+    spanId: "auth",
+    name: "auth",
+    status: Fixtures.succeededBetween(at(1), at(2)),
+    parent: underRequest,
+  }),
+  Fixtures.span({
+    spanId: "query",
+    name: "db.query",
+    status: Fixtures.failedBetween(at(2), at(6), "timeout"),
+    parent: underRequest,
+  }),
+  Fixtures.span({
+    spanId: "render",
+    name: "render",
+    status: Fixtures.succeededBetween(at(6), at(8)),
+    parent: underRequest,
+  }),
 ]
 
-const poll = span({ spanId: "poll", name: "poll", status: startedAt(at(10)) })
+const poll = Fixtures.span({ spanId: "poll", name: "poll", status: Fixtures.startedAt(at(10)) })
 
 const laterRoots = Array.makeBy(SpanTree.maxRetainedRoots, (index) =>
-  span({ spanId: `later-${index}`, name: "later", status: succeededBetween(at(20), at(30)) }),
+  Fixtures.span({ spanId: `later-${index}`, name: "later", status: Fixtures.succeededBetween(at(20), at(30)) }),
 )
 
 const ingestAll = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
   SpanStore.use((store) =>
-    Effect.forEach(messages, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
+    Effect.forEach(messages, (message) => store.ingest(Fixtures.reported(message)), { concurrency: 1, discard: true }),
   )
 
-const windowOf = (state: TimelineState) =>
+const windowOf = (state: State.TimelineState) =>
   Option.map(state.framing, ({ window }) => [millisOf(window.start), millisOf(window.end)])
 
-const boundsOf = (state: TimelineState) =>
+const boundsOf = (state: State.TimelineState) =>
   Option.map(state.framing, ({ bounds }) => [millisOf(bounds.start), millisOf(bounds.end)])
 
-const rowTexts = (state: TimelineState) =>
+const rowTexts = (state: State.TimelineState) =>
   Array.map(timelinePane(state).rows, (row) => `${row.isSelected ? ">" : " "}${row.name}`)
 
-const headerOf = (state: TimelineState): string => timelinePane(state).summary.full
+const headerOf = (state: State.TimelineState): string => timelinePane(state).summary.full
 
 const lineText = Details.DetailLine.$match({
   Title: ({ text }) => text,
@@ -85,19 +94,24 @@ const lineText = Details.DetailLine.$match({
   Blank: () => "",
 })
 
-const infoLines = (state: TimelineState) =>
+const infoLines = (state: State.TimelineState) =>
   Array.filter(Array.map(timelinePane(state).details.full, lineText), (line) => line !== "")
 
-const shownDetails = (state: TimelineState) => {
+const shownDetails = (state: State.TimelineState) => {
   const view = timelinePane(state)
 
   return Array.map(Array.drop(view.details.full, view.detailsTop), lineText)
 }
 
 const startPane = Effect.fnUntraced(function* (props: { readonly active: boolean }) {
-  const initial: typeof WaterfallPane.props.Type = { focus: "main", active: props.active, treeSpan: Option.none() }
+  const initial: typeof WaterfallPane.WaterfallPane.props.Type = {
+    focus: "main",
+    active: props.active,
+    treeSpan: Option.none(),
+  }
+
   const given = yield* Ref.make(initial)
-  const mounted = yield* TestHost.mount(WaterfallPane, initial)
+  const mounted = yield* TestHost.mount(WaterfallPane.WaterfallPane, initial)
 
   return {
     mounted,
@@ -111,34 +125,38 @@ const startPane = Effect.fnUntraced(function* (props: { readonly active: boolean
 type StartedPane = Effect.Success<ReturnType<typeof startPane>>
 
 /** Presses the keys of `commands`, then waits until the pane satisfies `settled`. */
-const after = (pane: StartedPane, commands: ReadonlyArray<CommandId>, settled: (state: TimelineState) => boolean) =>
-  press(...commands).pipe(Effect.andThen(reach(pane.mounted, settled)))
+const after = (
+  pane: StartedPane,
+  commands: ReadonlyArray<CommandId>,
+  settled: (state: State.TimelineState) => boolean,
+) => TestComponent.press(...commands).pipe(Effect.andThen(TestComponent.reach(pane.mounted, settled)))
 
-const show = (pane: StartedPane, settled: (state: TimelineState) => boolean) =>
-  pane.change({ active: true }).pipe(Effect.andThen(reach(pane.mounted, settled)))
+const show = (pane: StartedPane, settled: (state: State.TimelineState) => boolean) =>
+  pane.change({ active: true }).pipe(Effect.andThen(TestComponent.reach(pane.mounted, settled)))
 
-const hide = (pane: StartedPane) => pane.change({ active: false }).pipe(Effect.andThen(reach(pane.mounted, () => true)))
+const hide = (pane: StartedPane) =>
+  pane.change({ active: false }).pipe(Effect.andThen(TestComponent.reach(pane.mounted, () => true)))
 
 const treeSelects = (pane: StartedPane, spanId: string) => pane.change({ treeSpan: Option.some(spanId) })
 
-const resize = (pane: StartedPane, body: Viewport, settled: (state: TimelineState) => boolean) =>
-  Effect.sync(() => pane.mounted.send(WaterfallMessage.ResizedBody({ body }))).pipe(
-    Effect.andThen(reach(pane.mounted, (state) => state.body.rows === body.rows && settled(state))),
+const resize = (pane: StartedPane, body: Viewport, settled: (state: State.TimelineState) => boolean) =>
+  Effect.sync(() => pane.mounted.send(WaterfallPane.WaterfallMessage.ResizedBody({ body }))).pipe(
+    Effect.andThen(TestComponent.reach(pane.mounted, (state) => state.body.rows === body.rows && settled(state))),
   )
 
 const presses = (count: number, command: CommandId) => Array.makeBy(count, () => command)
 
-const isFramed = (state: TimelineState) => Option.isSome(state.framing)
+const isFramed = (state: State.TimelineState) => Option.isSome(state.framing)
 
-const showsAllTraces = (state: TimelineState) => TraceScope.guards.AllTraces(state.scope)
+const showsAllTraces = (state: State.TimelineState) => TraceScope.guards.AllTraces(state.scope)
 
-const scopedTo = (rootId: string) => (state: TimelineState) =>
+const scopedTo = (rootId: string) => (state: State.TimelineState) =>
   TraceScope.guards.Trace(state.scope) && state.scope.rootId === rootId
 
-const selected = (spanId: string) => (state: TimelineState) =>
+const selected = (spanId: string) => (state: State.TimelineState) =>
   Option.exists(state.selection, (selection) => selection.spanId === spanId)
 
-const windowIs = (start: number, end: number) => (state: TimelineState) =>
+const windowIs = (start: number, end: number) => (state: State.TimelineState) =>
   Option.exists(windowOf(state), ([shownStart, shownEnd]) => shownStart === start && shownEnd === end)
 
 const startTimeline = Effect.fnUntraced(function* (
@@ -157,23 +175,26 @@ const startTimeline = Effect.fnUntraced(function* (
   return { pane, state }
 })
 
-const finalFrame = (state: TimelineState) =>
+const finalFrame = (state: State.TimelineState) =>
   isFramed(state) &&
   selected("request")(state) &&
   Option.exists(SpanTree.find(state.tree, "request"), (node) => node.children.length === 3)
 
-const timingOf = (state: TimelineState) => Array.filter(infoLines(state), (line) => /^(start|end):/.test(line))
+const timingOf = (state: State.TimelineState) => Array.filter(infoLines(state), (line) => /^(start|end):/.test(line))
 
-const underCursor = (state: TimelineState) =>
+const underCursor = (state: State.TimelineState) =>
   Option.flatMap(timelinePane(state).detailsCursor, (line) =>
     Array.get(Array.map(timelinePane(state).details.full, lineText), line),
   )
 
-const facts = (state: TimelineState) => Array.map(timelinePane(state).rows, (row) => `${row.duration} ${row.outcome}`)
+const facts = (state: State.TimelineState) =>
+  Array.map(timelinePane(state).rows, (row) => `${row.duration} ${row.outcome}`)
 
 for (const { where, layer } of spanStores) {
   describe(where, () => {
-    const it = testEffect(Layer.mergeAll(layer, commandRequestsLayer).pipe(Layer.provideMerge(componentHost)))
+    const it = testEffect(
+      Layer.mergeAll(layer, CommandRequests.commandRequestsLayer).pipe(Layer.provideMerge(TestComponent.componentHost)),
+    )
 
     describe("waterfall pane", () => {
       it.effect(
@@ -301,11 +322,11 @@ for (const { where, layer } of spanStores) {
           Effect.gen(function* () {
             const { pane, state } = yield* startTimeline([
               ...request,
-              span({
+              Fixtures.span({
                 spanId: "local",
                 name: "local",
-                status: succeededBetween(at(9), at(12)),
-                parent: someParent(externalSpanJson("remote")),
+                status: Fixtures.succeededBetween(at(9), at(12)),
+                parent: Fixtures.someParent(Fixtures.externalSpanJson("remote")),
               }),
             ])
 
@@ -409,7 +430,9 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           const { pane } = yield* startTimeline()
 
-          yield* ingestAll([span({ spanId: "poll", name: "poll", status: succeededBetween(at(10), at(12)) })])
+          yield* ingestAll([
+            Fixtures.span({ spanId: "poll", name: "poll", status: Fixtures.succeededBetween(at(10), at(12)) }),
+          ])
           yield* TestClock.adjust("100 millis")
           yield* after(pane, [], (state) => !TimelineLayout.isRunning(state.tree, state.scope))
           yield* TestClock.adjust("1 second")
@@ -550,10 +573,10 @@ for (const { where, layer } of spanStores) {
         "the selected span copies its span ID and reveals the place its trace attribute names, or says it has none",
         () =>
           Effect.gen(function* () {
-            const located = span({
+            const located = Fixtures.span({
               spanId: "located",
               name: "located",
-              status: succeededBetween(at(9), at(11)),
+              status: Fixtures.succeededBetween(at(9), at(11)),
               attributes: `[["@effect/devtools/trace","located (/app/src/db.ts:12:5)"]]`,
             })
 
@@ -562,7 +585,7 @@ for (const { where, layer } of spanStores) {
             const missing = yield* after(pane, ["timeline.prev"], selected("request"))
             const found = yield* after(pane, ["timeline.next"], selected("located"))
 
-            expect([timelineSelected(missing), timelineSelected(found)]).toEqual([
+            expect([State.timelineSelected(missing), State.timelineSelected(found)]).toEqual([
               Option.some({
                 copy: Option.some({ name: "the span ID of request", text: "request" }),
                 location: Result.fail("request has no usable source location in its reported attributes"),
@@ -589,7 +612,9 @@ for (const { where, layer } of spanStores) {
           yield* after(pane, ["timeline.next"], () => true)
           yield* ingestAll(request)
 
-          yield* TestClock.adjust("100 millis").pipe(Effect.repeat({ until: () => finalFrame(modelOf(pane.mounted)) }))
+          yield* TestClock.adjust("100 millis").pipe(
+            Effect.repeat({ until: () => finalFrame(TestComponent.modelOf(pane.mounted)) }),
+          )
           const state = yield* after(pane, [], finalFrame)
 
           expect(rowTexts(state)).toEqual([">▸ request"])
@@ -601,7 +626,7 @@ for (const { where, layer } of spanStores) {
           const pane = yield* startPane({ active: true })
           const state = yield* resize(pane, { columns: 57, rows: 20 }, () => true)
 
-          expect([timelineSelected(state), infoLines(state)]).toEqual([Option.none(), ["No span selected."]])
+          expect([State.timelineSelected(state), infoLines(state)]).toEqual([Option.none(), ["No span selected."]])
         }),
       )
 
@@ -609,11 +634,11 @@ for (const { where, layer } of spanStores) {
         "copy and reveal sent right after a selection move request the span the selection moved to, in order",
         () =>
           Effect.gen(function* () {
-            const requests = yield* CommandRequests
+            const requests = yield* CommandRequests.CommandRequests
 
             yield* startTimeline()
 
-            yield* press("timeline.prev", "timeline.next", "selection.copy", "selection.reveal")
+            yield* TestComponent.press("timeline.prev", "timeline.next", "selection.copy", "selection.reveal")
 
             const selectedPoll = Option.some({
               copy: Option.some({ name: "the span ID of poll", text: "poll" }),
@@ -621,8 +646,8 @@ for (const { where, layer } of spanStores) {
             })
 
             expect([yield* requests.next, yield* requests.next]).toEqual([
-              CommandRequest.cases.Copy.make({ selected: selectedPoll }),
-              CommandRequest.cases.Reveal.make({ selected: selectedPoll }),
+              CommandRequests.CommandRequest.cases.Copy.make({ selected: selectedPoll }),
+              CommandRequests.CommandRequest.cases.Reveal.make({ selected: selectedPoll }),
             ])
           }),
       )
@@ -633,12 +658,18 @@ for (const { where, layer } of spanStores) {
 
           const alreadyReported = pane.mounted.emitted.length
 
-          yield* press("timeline.prev", "timeline.zoom-in", "timeline.expand", "timeline.next", "details.down")
-          yield* press("timeline.newest")
+          yield* TestComponent.press(
+            "timeline.prev",
+            "timeline.zoom-in",
+            "timeline.expand",
+            "timeline.next",
+            "details.down",
+          )
+          yield* TestComponent.press("timeline.newest")
 
           expect(Array.drop(pane.mounted.emitted, alreadyReported)).toEqual([
-            WaterfallEvents.SelectedTrace({ rootId: Option.some("request") }),
-            WaterfallEvents.SelectedTrace({ rootId: Option.some("poll") }),
+            WaterfallPane.WaterfallEvents.SelectedTrace({ rootId: Option.some("request") }),
+            WaterfallPane.WaterfallEvents.SelectedTrace({ rootId: Option.some("poll") }),
           ])
         }),
       )
@@ -653,7 +684,12 @@ for (const { where, layer } of spanStores) {
             (state) => selected("poll")(state) && rowTexts(state).length === 5,
           )
           yield* ingestAll([
-            span({ spanId: "audit", name: "audit", status: succeededBetween(at(8), at(9)), parent: underRequest }),
+            Fixtures.span({
+              spanId: "audit",
+              name: "audit",
+              status: Fixtures.succeededBetween(at(8), at(9)),
+              parent: underRequest,
+            }),
           ])
           yield* TestClock.adjust("100 millis")
 
@@ -675,7 +711,9 @@ for (const { where, layer } of spanStores) {
           const { pane } = yield* startTimeline()
 
           yield* after(pane, ["timeline.newest", "timeline.scope"], scopedTo("poll"))
-          yield* ingestAll([span({ spanId: "poll", name: "poll", status: startedAt(at(10)), parent: underRequest })])
+          yield* ingestAll([
+            Fixtures.span({ spanId: "poll", name: "poll", status: Fixtures.startedAt(at(10)), parent: underRequest }),
+          ])
           yield* TestClock.adjust("100 millis")
 
           const state = yield* after(pane, [], (current) => current.tree.roots.length === 1)
@@ -690,7 +728,11 @@ for (const { where, layer } of spanStores) {
       it.effect("a span name holding a terminal escape and a line break shows them as spaces in its row", () =>
         Effect.gen(function* () {
           const { state } = yield* startTimeline([
-            span({ spanId: "evil", name: String.raw`evil\u001b[41mRED\nname`, status: succeededBetween(at(1), at(2)) }),
+            Fixtures.span({
+              spanId: "evil",
+              name: String.raw`evil\u001b[41mRED\nname`,
+              status: Fixtures.succeededBetween(at(1), at(2)),
+            }),
           ])
 
           expect(rowTexts(state)).toEqual([">· evil [41mRED name"])
@@ -721,7 +763,9 @@ for (const { where, layer } of spanStores) {
           yield* store.reset
           yield* TestClock.adjust("100 millis")
           yield* after(pane, [], (state) => !isFramed(state))
-          yield* ingestAll([span({ spanId: "late", name: "late", status: succeededBetween(at(20), at(25)) })])
+          yield* ingestAll([
+            Fixtures.span({ spanId: "late", name: "late", status: Fixtures.succeededBetween(at(20), at(25)) }),
+          ])
           yield* TestClock.adjust("100 millis")
 
           const state = yield* after(pane, ["timeline.next"], selected("late"))
@@ -739,12 +783,14 @@ for (const { where, layer } of spanStores) {
         {
           name: "a child that starts before its root counts back from the root's start",
           messages: [
-            span({ spanId: "late", name: "late", status: succeededBetween(at(10), at(20)) }),
-            span({
+            Fixtures.span({ spanId: "late", name: "late", status: Fixtures.succeededBetween(at(10), at(20)) }),
+            Fixtures.span({
               spanId: "early",
               name: "early",
-              status: succeededBetween(at(5), at(15)),
-              parent: someParent(spanJson({ spanId: "late", name: "late", status: succeededBetween(at(10), at(20)) })),
+              status: Fixtures.succeededBetween(at(5), at(15)),
+              parent: Fixtures.someParent(
+                Fixtures.spanJson({ spanId: "late", name: "late", status: Fixtures.succeededBetween(at(10), at(20)) }),
+              ),
             }),
           ],
           root: "late",
@@ -759,17 +805,17 @@ for (const { where, layer } of spanStores) {
         {
           name: "a trace under an external root counts from its first timed span and says so",
           messages: [
-            span({
+            Fixtures.span({
               spanId: "local",
               name: "local",
-              status: succeededBetween(at(10), at(15)),
-              parent: someParent(externalSpanJson("remote")),
+              status: Fixtures.succeededBetween(at(10), at(15)),
+              parent: Fixtures.someParent(Fixtures.externalSpanJson("remote")),
             }),
-            span({
+            Fixtures.span({
               spanId: "after",
               name: "after",
-              status: succeededBetween(at(12), at(20)),
-              parent: someParent(externalSpanJson("remote")),
+              status: Fixtures.succeededBetween(at(12), at(20)),
+              parent: Fixtures.someParent(Fixtures.externalSpanJson("remote")),
             }),
           ],
           root: "remote",
@@ -823,7 +869,9 @@ for (const { where, layer } of spanStores) {
               )
               yield* pane.change({ active })
               yield* store.reset
-              yield* ingestAll([span({ spanId: "late", name: "late", status: succeededBetween(at(20), at(25)) })])
+              yield* ingestAll([
+                Fixtures.span({ spanId: "late", name: "late", status: Fixtures.succeededBetween(at(20), at(25)) }),
+              ])
               yield* TestClock.adjust("100 millis")
               yield* after(pane, [], (state) => Array.contains(state.tree.roots, "late"))
 
@@ -846,7 +894,9 @@ for (const { where, layer } of spanStores) {
               ])
               expect(Option.some(timelinePane(state).ruler.trimStart().slice(0, 4))).toEqual(Option.some("▏0ms"))
 
-              yield* ingestAll([span({ spanId: "later", name: "later", status: succeededBetween(at(30), at(40)) })])
+              yield* ingestAll([
+                Fixtures.span({ spanId: "later", name: "later", status: Fixtures.succeededBetween(at(30), at(40)) }),
+              ])
               yield* TestClock.adjust("100 millis")
 
               const followed = yield* after(pane, [], (current) => Array.contains(current.tree.roots, "later"))
@@ -913,9 +963,9 @@ for (const { where, layer } of spanStores) {
             const atEnd = yield* after(pane, presses(40, "details.down"), (state) => state.details.line === 18)
 
             yield* pane.change({ focus: "details" })
-            yield* press("selection.copy")
+            yield* TestComponent.press("selection.copy")
 
-            const copied = yield* CommandRequests.use((requests) => requests.next)
+            const copied = yield* CommandRequests.CommandRequests.use((requests) => requests.next)
 
             const backUp = yield* after(pane, ["details.up"], (state) => state.details.line === 17)
             const other = yield* after(pane, ["timeline.next"], selected("render"))
@@ -925,10 +975,12 @@ for (const { where, layer } of spanStores) {
               Option.some("parent: request"),
               Option.some("span: query"),
             ])
-            expect(Option.flatMap(timelineDetailsSelected(atEnd), (shown) => shown.copy)).toEqual(
+            expect(Option.flatMap(State.timelineDetailsSelected(atEnd), (shown) => shown.copy)).toEqual(
               Option.some({ name: "the parent span ID of db.query", text: "request" }),
             )
-            expect(copied).toEqual(CommandRequest.cases.Copy.make({ selected: timelineDetailsSelected(atEnd) }))
+            expect(copied).toEqual(
+              CommandRequests.CommandRequest.cases.Copy.make({ selected: State.timelineDetailsSelected(atEnd) }),
+            )
             expect([other.details, Array.take(shownDetails(other), 2)]).toEqual([
               { line: 0, top: 0 },
               ["render", "OK · 2.00ms"],
@@ -968,7 +1020,7 @@ for (const { where, layer } of spanStores) {
 
             const pane = yield* startPane({ active: false })
 
-            const framedOn = (scoped: (state: TimelineState) => boolean) =>
+            const framedOn = (scoped: (state: State.TimelineState) => boolean) =>
               show(pane, (shown) => isFramed(shown) && scoped(shown))
 
             yield* resize(pane, { columns: 57, rows: 20 }, (state) => state.tree.roots.length === 2)
@@ -1069,7 +1121,12 @@ for (const { where, layer } of spanStores) {
 
             yield* after(pane, ["timeline.prev", ...presses(3, "details.down")], (state) => state.details.line === 3)
             yield* ingestAll([
-              span({ spanId: "audit", name: "audit", status: succeededBetween(at(8), at(9)), parent: underRequest }),
+              Fixtures.span({
+                spanId: "audit",
+                name: "audit",
+                status: Fixtures.succeededBetween(at(8), at(9)),
+                parent: underRequest,
+              }),
             ])
             yield* TestClock.adjust("100 millis")
 
@@ -1080,11 +1137,11 @@ for (const { where, layer } of spanStores) {
             const hidden = yield* show(pane, isFramed)
 
             yield* ingestAll([
-              span({
+              Fixtures.span({
                 spanId: "request",
                 name: "request",
-                status: succeededBetween(at(0), at(8)),
-                parent: someParent(spanJson({ spanId: "edge", name: "edge" })),
+                status: Fixtures.succeededBetween(at(0), at(8)),
+                parent: Fixtures.someParent(Fixtures.spanJson({ spanId: "edge", name: "edge" })),
               }),
             ])
             yield* TestClock.adjust("100 millis")
@@ -1105,24 +1162,29 @@ for (const { where, layer } of spanStores) {
         () =>
           Effect.gen(function* () {
             const crowd = [
-              span({ spanId: "crowd", traceId: "crowd", name: "crowd", status: succeededBetween(at(0), at(5)) }),
+              Fixtures.span({
+                spanId: "crowd",
+                traceId: "crowd",
+                name: "crowd",
+                status: Fixtures.succeededBetween(at(0), at(5)),
+              }),
               ...Array.makeBy(1001, (index) =>
-                span({
+                Fixtures.span({
                   spanId: `child-${index}`,
                   traceId: "crowd",
                   name: "child",
-                  status: succeededBetween(at(1), at(2)),
-                  parent: someParent(spanJson({ spanId: "crowd", traceId: "crowd", name: "crowd" })),
+                  status: Fixtures.succeededBetween(at(1), at(2)),
+                  parent: Fixtures.someParent(Fixtures.spanJson({ spanId: "crowd", traceId: "crowd", name: "crowd" })),
                 }),
               ),
             ]
 
             const others = Array.makeBy(599, (index) =>
-              span({
+              Fixtures.span({
                 spanId: `other-${index}`,
                 traceId: `other-${index}`,
                 name: "other",
-                status: succeededBetween(at(0), at(1)),
+                status: Fixtures.succeededBetween(at(0), at(1)),
               }),
             )
 

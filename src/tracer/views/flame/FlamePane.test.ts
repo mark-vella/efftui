@@ -9,12 +9,12 @@ import * as TestHost from "effect/ui/testing/TestHost"
 import type { Viewport } from "@efftui/app/scroll.ts"
 import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import type { CommandId } from "@efftui/keymap/keybind.ts"
-import { componentHost, press, reach } from "@efftui/testing/component.ts"
+import * as TestComponent from "@efftui/testing/component.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { SpanFeed, spanStores } from "@efftui/testing/remote-session.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
-import { noParent, someParent, span, spanJson, startedAt, succeededBetween, reported } from "@efftui/tracer/fixtures.ts"
+import * as Fixtures from "@efftui/tracer/fixtures.ts"
 import * as Details from "@efftui/ui/details.ts"
 
 import { FlameMessage, FlamePane } from "./FlamePane.ts"
@@ -27,26 +27,29 @@ const at = (millis: number) => `${BigInt(millis) * 1_000_000n}`
 const millisOf = (nanos: bigint) => Number(nanos) / 1_000_000
 
 const ingestAll = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
-  SpanFeed.use((feed) => feed.ingestAll(Array.map(messages, (message) => reported(message))))
+  SpanFeed.use((feed) => feed.ingestAll(Array.map(messages, (message) => Fixtures.reported(message))))
 
 const request = (rootId: string, start: number) => [
-  span({ spanId: rootId, name: "request", status: succeededBetween(at(start), at(start + 10)) }),
-  span({
+  Fixtures.span({ spanId: rootId, name: "request", status: Fixtures.succeededBetween(at(start), at(start + 10)) }),
+  Fixtures.span({
     spanId: `${rootId}-query`,
     name: "db.query",
-    status: succeededBetween(at(start + 2), at(start + 6)),
-    parent: someParent(spanJson({ spanId: rootId, name: "request" })),
+    status: Fixtures.succeededBetween(at(start + 2), at(start + 6)),
+    parent: Fixtures.someParent(Fixtures.spanJson({ spanId: rootId, name: "request" })),
   }),
 ]
 
 const laterRequests = Array.flatMap(Array.range(1, SpanTree.maxRetainedRoots), (index) => request(`later-${index}`, 20))
 
 const chain = Array.map(Array.range(0, 7), (depth) =>
-  span({
+  Fixtures.span({
     spanId: `d${depth}`,
     name: `d${depth}`,
-    status: succeededBetween(at(0), at(10)),
-    parent: depth === 0 ? noParent : someParent(spanJson({ spanId: `d${depth - 1}`, name: `d${depth - 1}` })),
+    status: Fixtures.succeededBetween(at(0), at(10)),
+    parent:
+      depth === 0
+        ? Fixtures.noParent
+        : Fixtures.someParent(Fixtures.spanJson({ spanId: `d${depth - 1}`, name: `d${depth - 1}` })),
   }),
 )
 
@@ -60,13 +63,13 @@ const setActive = (pane: MountedPane, active: boolean) =>
 
 /** Presses the keys of `commands`, then waits until the pane satisfies `settled`. */
 const after = (pane: MountedPane, commands: ReadonlyArray<CommandId>, settled: (state: FlameState) => boolean) =>
-  press(...commands).pipe(Effect.andThen(reach(pane, settled)))
+  TestComponent.press(...commands).pipe(Effect.andThen(TestComponent.reach(pane, settled)))
 
 const presses = (count: number, command: CommandId) => Array.makeBy(count, () => command)
 
 const resize = (pane: MountedPane, body: Viewport) =>
   Effect.sync(() => pane.send(FlameMessage.ResizedBody({ body }))).pipe(
-    Effect.andThen(reach(pane, (state) => state.body.columns === body.columns)),
+    Effect.andThen(TestComponent.reach(pane, (state) => state.body.columns === body.columns)),
   )
 
 const startFlame = Effect.fnUntraced(function* (messages: ReadonlyArray<SpanTree.Telemetry>, rows = 10) {
@@ -115,7 +118,9 @@ const scrolled = (top: number) => (state: FlameState) => state.detailsTop === to
 
 for (const { where, layer } of spanStores) {
   describe(where, () => {
-    const it = testEffect(Layer.mergeAll(layer, commandRequestsLayer).pipe(Layer.provideMerge(componentHost)))
+    const it = testEffect(
+      Layer.mergeAll(layer, commandRequestsLayer).pipe(Layer.provideMerge(TestComponent.componentHost)),
+    )
 
     describe("flame pane", () => {
       it.effect(
@@ -163,7 +168,7 @@ for (const { where, layer } of spanStores) {
         () =>
           Effect.gen(function* () {
             yield* TestClock.adjust("12 millis")
-            yield* ingestAll([span({ spanId: "job", name: "job", status: startedAt(at(0)) })])
+            yield* ingestAll([Fixtures.span({ spanId: "job", name: "job", status: Fixtures.startedAt(at(0)) })])
 
             const pane = yield* mountPane(false)
 
@@ -193,7 +198,9 @@ for (const { where, layer } of spanStores) {
 
             yield* setActive(pane, true)
             yield* after(pane, [], ({ now }) => millisOf(now) === 2112)
-            yield* ingestAll([span({ spanId: "job", name: "job", status: succeededBetween(at(0), at(1150)) })])
+            yield* ingestAll([
+              Fixtures.span({ spanId: "job", name: "job", status: Fixtures.succeededBetween(at(0), at(1150)) }),
+            ])
 
             const ended = yield* after(pane, [], (state) => !State.isLive(state)).pipe(Effect.map(reading))
 

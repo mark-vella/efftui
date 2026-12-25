@@ -15,7 +15,6 @@ import * as LayoutBudget from "@efftui/ui/layout-budget.ts"
 import type { RowWindow } from "@efftui/ui/overflow.ts"
 
 import * as TimelineLayout from "./TimelineLayout.ts"
-import type { BarTone, TimelineRow } from "./TimelineLayout.ts"
 import * as State from "./state.ts"
 
 export const durationCells = 10
@@ -32,7 +31,7 @@ export type PaneRow = {
   readonly name: DisplayText.DisplayText
   readonly duration: string
   readonly outcome: SpanText.Outcome
-  readonly tone: BarTone
+  readonly tone: TimelineLayout.BarTone
   readonly runs: ReadonlyArray<Bars.BarRun>
   readonly isSelected: boolean
 }
@@ -74,7 +73,7 @@ export const columnsFor = (inner: number): Columns => {
   return { name: Number.max(inner - fixedCells - chart, 0), chart: Bars.cells(chart) }
 }
 
-const expansionOf = (row: TimelineRow): SpanText.Expansion => {
+const expansionOf = (row: TimelineLayout.TimelineRow): SpanText.Expansion => {
   if (!row.hasChildren) {
     return "leaf"
   }
@@ -82,7 +81,7 @@ const expansionOf = (row: TimelineRow): SpanText.Expansion => {
   return row.isExpanded ? "expanded" : "collapsed"
 }
 
-const paneRow = (row: TimelineRow, chart: Bars.Cells, now: bigint): PaneRow => ({
+const paneRow = (row: TimelineLayout.TimelineRow, chart: Bars.Cells, now: bigint): PaneRow => ({
   spanId: row.spanId,
   name: DisplayText.displayText(`${"  ".repeat(row.depth)}${SpanText.expansionMarkers[expansionOf(row)]} ${row.label}`),
   duration: SpanText.durationText(row.status, now),

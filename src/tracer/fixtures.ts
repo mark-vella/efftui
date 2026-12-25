@@ -9,7 +9,6 @@ import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 import { ClientId, Telemetry as ClientTelemetry } from "@efftui/devtools/domain.ts"
 
 import * as SpanTree from "./SpanTree.ts"
-import type { Telemetry } from "./SpanTree.ts"
 
 const decodeSpan = Function.flow(
   Schema.decodeUnknownResult(DevToolsSchema.Span.pipe(Schema.toCodecJson, Schema.fromJsonString)),
@@ -24,18 +23,18 @@ const decodeSpanEvent = Function.flow(
 export const fixtureClient = ClientId.make(1)
 
 export const reported: {
-  (clientId?: ClientId): (message: Telemetry) => ClientTelemetry
-  (message: Telemetry, clientId?: ClientId): ClientTelemetry
+  (clientId?: ClientId): (message: SpanTree.Telemetry) => ClientTelemetry
+  (message: SpanTree.Telemetry, clientId?: ClientId): ClientTelemetry
 } = Function.dual(
   (args) => Predicate.isObject(args[0]),
-  (message: Telemetry, clientId: ClientId = fixtureClient): ClientTelemetry =>
+  (message: SpanTree.Telemetry, clientId: ClientId = fixtureClient): ClientTelemetry =>
     ClientTelemetry.Reported({ clientId, message }),
 )
 
 export const ingestReported: {
-  (message: Telemetry): (tree: SpanTree.SpanTree) => SpanTree.SpanTree
-  (tree: SpanTree.SpanTree, message: Telemetry): SpanTree.SpanTree
-} = Function.dual(2, (tree: SpanTree.SpanTree, message: Telemetry): SpanTree.SpanTree =>
+  (message: SpanTree.Telemetry): (tree: SpanTree.SpanTree) => SpanTree.SpanTree
+  (tree: SpanTree.SpanTree, message: SpanTree.Telemetry): SpanTree.SpanTree
+} = Function.dual(2, (tree: SpanTree.SpanTree, message: SpanTree.Telemetry): SpanTree.SpanTree =>
   SpanTree.ingest(tree, message, fixtureClient),
 )
 
@@ -148,8 +147,8 @@ const at = (millis: number) => `${checkoutBase + BigInt.BigInt(millis) * 1_000_0
 
 const childOf = (spanId: string, name: string) => someParent(spanJson({ spanId, name }))
 
-export const checkoutTraces = (count: number): ReadonlyArray<Telemetry> =>
-  Array.flatMap(Array.range(1, count), (n): ReadonlyArray<Telemetry> => {
+export const checkoutTraces = (count: number): ReadonlyArray<SpanTree.Telemetry> =>
+  Array.flatMap(Array.range(1, count), (n): ReadonlyArray<SpanTree.Telemetry> => {
     const start = n * 1000
     const trace = `trace-${n}`
     const root = `checkout-${n}`

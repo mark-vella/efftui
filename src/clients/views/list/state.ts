@@ -10,8 +10,7 @@ import * as Schema from "effect/Schema"
 import { scrollTopFor, Viewport } from "@efftui/app/scroll.ts"
 import { ServerView } from "@efftui/clients/server-view.ts"
 import type { Selected } from "@efftui/commands/selection.ts"
-import { ClientId, ClientInfo } from "@efftui/devtools/domain.ts"
-import type { ClientsView } from "@efftui/devtools/domain.ts"
+import * as DevToolsDomain from "@efftui/devtools/domain.ts"
 import { numberLines } from "@efftui/ui/numbered-lines.ts"
 
 import { clientListRows } from "./layout.ts"
@@ -22,9 +21,9 @@ export const ConnectionEvent = Schema.TaggedUnion({
   ServerListening: { port: Schema.Int },
   ServerStopped: {},
   ServerFailed: { port: Schema.Int, reason: Schema.String },
-  ClientConnected: { client: ClientInfo },
-  ClientDisconnected: { client: ClientInfo },
-  ClientActivated: { client: ClientInfo },
+  ClientConnected: { client: DevToolsDomain.ClientInfo },
+  ClientDisconnected: { client: DevToolsDomain.ClientInfo },
+  ClientActivated: { client: DevToolsDomain.ClientInfo },
 })
 
 export type LogEntry = typeof LogEntry.Type
@@ -51,12 +50,17 @@ const serverEvents = (before: ServerView, after: ServerView) =>
         Option.toArray,
       )
 
-const withoutClients = (clients: ReadonlyArray<ClientInfo>, others: ReadonlyArray<ClientInfo>) =>
-  Array.filter(clients, (client) => !Array.some(others, (other) => other.id === client.id))
+const withoutClients = (
+  clients: ReadonlyArray<DevToolsDomain.ClientInfo>,
+  others: ReadonlyArray<DevToolsDomain.ClientInfo>,
+) => Array.filter(clients, (client) => !Array.some(others, (other) => other.id === client.id))
 
 const clientEvents = (
-  before: { readonly clients: ReadonlyArray<ClientInfo>; readonly active: Option.Option<ClientId> },
-  after: ClientsView,
+  before: {
+    readonly clients: ReadonlyArray<DevToolsDomain.ClientInfo>
+    readonly active: Option.Option<DevToolsDomain.ClientId>
+  },
+  after: DevToolsDomain.ClientsView,
 ): ReadonlyArray<ConnectionEvent> => {
   const maybeActivated = Option.filter(after.active, (id) => !Option.contains(before.active, id)).pipe(
     Option.flatMap((id) => Array.findFirst(after.clients, (client) => client.id === id)),
@@ -85,15 +89,15 @@ const logged = (log: ReadonlyArray<LogEntry>, at: DateTime.Utc, events: Readonly
   return Array.take([...Array.map(events, (event, index) => ({ id: newest - index, at, event })), ...log], logCapacity)
 }
 
-const clampCursor = (cursor: number, clients: ReadonlyArray<ClientInfo>) =>
+const clampCursor = (cursor: number, clients: ReadonlyArray<DevToolsDomain.ClientInfo>) =>
   Number.clamp(cursor, { minimum: 0, maximum: Number.max(clients.length - 1, 0) })
 
 export type ClientsState = typeof ClientsState.Type
 
 export const ClientsState = Schema.Struct({
   server: ServerView,
-  clients: Schema.Array(ClientInfo),
-  active: Schema.Option(ClientId),
+  clients: Schema.Array(DevToolsDomain.ClientInfo),
+  active: Schema.Option(DevToolsDomain.ClientId),
   cursor: Schema.Int,
   log: Schema.Array(LogEntry),
   detailsScroll: Schema.Int,
@@ -143,7 +147,7 @@ const fact = (label: string, text: string) =>
 
 const blank = DetailLine.cases.Blank.make({})
 
-const clientUrl = (server: ServerView, client: ClientInfo) =>
+const clientUrl = (server: ServerView, client: DevToolsDomain.ClientInfo) =>
   ServerView.match(server, {
     Initializing: () => "unavailable until server status is known",
     Stopped: () => "unavailable while the server is stopped",
@@ -152,7 +156,7 @@ const clientUrl = (server: ServerView, client: ClientInfo) =>
     Failed: () => "unavailable: the server failed to start",
   })
 
-const clientLines = (state: ClientsState, client: ClientInfo): ReadonlyArray<DetailLine> => {
+const clientLines = (state: ClientsState, client: DevToolsDomain.ClientInfo): ReadonlyArray<DetailLine> => {
   const active = Option.contains(state.active, client.id)
 
   return [
@@ -231,9 +235,9 @@ export const serverChanged: {
 }))
 
 export const clientsChanged: {
-  (view: ClientsView, at: DateTime.Utc): (state: ClientsState) => Partial<ClientsState>
-  (state: ClientsState, view: ClientsView, at: DateTime.Utc): Partial<ClientsState>
-} = Function.dual(3, (state: ClientsState, view: ClientsView, at: DateTime.Utc): Partial<ClientsState> =>
+  (view: DevToolsDomain.ClientsView, at: DateTime.Utc): (state: ClientsState) => Partial<ClientsState>
+  (state: ClientsState, view: DevToolsDomain.ClientsView, at: DateTime.Utc): Partial<ClientsState>
+} = Function.dual(3, (state: ClientsState, view: DevToolsDomain.ClientsView, at: DateTime.Utc): Partial<ClientsState> =>
   reselected(state, {
     clients: view.clients,
     active: view.active,

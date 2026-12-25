@@ -11,7 +11,7 @@ import type { Selected } from "@efftui/commands/selection.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { noSpanDetails, spanDetails } from "@efftui/tracer/details.ts"
 import * as Details from "@efftui/ui/details.ts"
-import { detailsArea, split, tableRows } from "@efftui/ui/layout-budget.ts"
+import * as LayoutBudget from "@efftui/ui/layout-budget.ts"
 
 type Cursor = typeof Cursor.Type
 
@@ -57,9 +57,9 @@ const visibleRowsIn = Function.memoize((tree: SpanTree.SpanTree) =>
 /** Every row, on screen or not. The same tree and expanded spans return the same array. */
 export const rowsOf = (state: TracerState) => Function.pipe(state.expanded, visibleRowsIn(state.tree))
 
-export const layoutOf = (state: TracerState) => split(state.body, "row")
+export const layoutOf = (state: TracerState) => LayoutBudget.split(state.body, "row")
 
-export const visibleRows = (state: TracerState) => tableRows(layoutOf(state))
+export const visibleRows = (state: TracerState) => LayoutBudget.tableRows(layoutOf(state))
 
 const selectedRow = (state: TracerState) => Array.get(rowsOf(state), cursorIndex(state.cursor))
 
@@ -183,7 +183,7 @@ export const detailsOf = (state: TracerState) =>
     Option.getOrElse(() => noSpanDetails),
   )
 
-export const detailsRows = (state: TracerState) => detailsArea(layoutOf(state)).rows
+export const detailsRows = (state: TracerState) => LayoutBudget.detailsArea(layoutOf(state)).rows
 
 export const detailsMoved: {
   (by: number): (state: TracerState) => TracerState

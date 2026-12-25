@@ -9,7 +9,6 @@ import { endEllipsis, plural } from "@efftui/ui/display-text.ts"
 import type { FlameRows, Split } from "@efftui/ui/layout-budget.ts"
 
 import * as FlameLayout from "./FlameLayout.ts"
-import type { FlameRun } from "./FlameLayout.ts"
 import * as State from "./state.ts"
 
 export type FlamePane = {
@@ -19,7 +18,7 @@ export type FlamePane = {
   readonly summary: string
   readonly depth: string
   readonly storeIsEmpty: boolean
-  readonly rows: ReadonlyArray<{ readonly depth: number; readonly runs: ReadonlyArray<FlameRun> }>
+  readonly rows: ReadonlyArray<{ readonly depth: number; readonly runs: ReadonlyArray<FlameLayout.FlameRun> }>
   readonly details: Details.DetailsView
   readonly detailsTop: number
 }

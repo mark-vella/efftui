@@ -8,11 +8,10 @@ import { Viewport } from "@efftui/app/scroll.ts"
 import type { Selected } from "@efftui/commands/selection.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import * as Details from "@efftui/ui/details.ts"
-import { chartArea, detailsArea, split } from "@efftui/ui/layout-budget.ts"
+import * as LayoutBudget from "@efftui/ui/layout-budget.ts"
 
 import * as HeatmapChart from "./HeatmapChart.ts"
 import * as LatencyGrid from "./LatencyGrid.ts"
-import type { Cell, EndedSpan, Grid, NameFilter } from "./LatencyGrid.ts"
 import { cellDetails, noCellDetails } from "./details.ts"
 
 const Cursor = Schema.TaggedUnion({
@@ -42,14 +41,18 @@ export const initialState: HeatmapState = {
   detailsScroll: 0,
 }
 
-export const chartAreaOf: (body: Viewport) => Viewport = Function.memoize((body) => chartArea(split(body, "cell")))
+export const chartAreaOf: (body: Viewport) => Viewport = Function.memoize((body) =>
+  LayoutBudget.chartArea(LayoutBudget.split(body, "cell")),
+)
 
-const gridFor: (spans: ReadonlyArray<EndedSpan>) => (area: Viewport) => (filter: NameFilter) => Option.Option<Grid> =
-  Function.memoize((spans) =>
+const gridFor: (
+  spans: ReadonlyArray<LatencyGrid.EndedSpan>,
+) => (area: Viewport) => (filter: LatencyGrid.NameFilter) => Option.Option<LatencyGrid.Grid> = Function.memoize(
+  (spans) =>
     Function.memoize((area) =>
       Function.memoize((filter) => LatencyGrid.grid(spans, HeatmapChart.gridSize(area), filter)),
     ),
-  )
+)
 
 const spansOf = (state: HeatmapState) => LatencyGrid.endedSpans(state.tree)
 
@@ -58,9 +61,9 @@ export const filterOf = (state: HeatmapState) => LatencyGrid.shownFilter(spansOf
 export const gridOf = (state: HeatmapState) => gridFor(spansOf(state))(chartAreaOf(state.body))(filterOf(state))
 
 export const cursorCell: {
-  (cursor: Cursor): (grid: Grid) => Cell
-  (grid: Grid, cursor: Cursor): Cell
-} = Function.dual(2, (grid: Grid, cursor: Cursor): Cell =>
+  (cursor: Cursor): (grid: LatencyGrid.Grid) => LatencyGrid.Cell
+  (grid: LatencyGrid.Grid, cursor: Cursor): LatencyGrid.Cell
+} = Function.dual(2, (grid: LatencyGrid.Grid, cursor: Cursor): LatencyGrid.Cell =>
   Cursor.match(cursor, {
     OnBusiest: () => grid.busiest,
     OnPoint: (point) => LatencyGrid.cellOfPoint(grid, point),
@@ -86,7 +89,7 @@ const cursorAfterNewSpans = (before: HeatmapState, after: HeatmapState): Cursor 
     },
   })
 
-const cursorForFilter = (state: HeatmapState, filter: NameFilter): Cursor => {
+const cursorForFilter = (state: HeatmapState, filter: LatencyGrid.NameFilter): Cursor => {
   const withFilter = { ...state, filter }
 
   return Cursor.match(state.cursor, {
@@ -146,7 +149,7 @@ export const cursorMoved: {
 export const wentToBusiest = (state: HeatmapState): HeatmapState =>
   withDetailsFor(state, { ...state, cursor: onBusiest })
 
-const filteredBy = (state: HeatmapState, filter: NameFilter): HeatmapState =>
+const filteredBy = (state: HeatmapState, filter: LatencyGrid.NameFilter): HeatmapState =>
   withDetailsFor(state, { ...state, filter, cursor: cursorForFilter(state, filter) })
 
 export const filteredByNext = (state: HeatmapState) =>
@@ -161,7 +164,8 @@ export const detailsOf = (state: HeatmapState) =>
     onSome: (grid) => cellDetails(grid, LatencyGrid.summary(grid, cursorCell(grid, state.cursor))),
   })
 
-export const detailsRows = (state: HeatmapState) => detailsArea(split(state.body, "cell")).rows
+export const detailsRows = (state: HeatmapState) =>
+  LayoutBudget.detailsArea(LayoutBudget.split(state.body, "cell")).rows
 
 export const detailsScrolled: {
   (by: number): (state: HeatmapState) => HeatmapState

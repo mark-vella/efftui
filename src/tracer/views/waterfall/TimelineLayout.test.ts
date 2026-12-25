@@ -13,7 +13,6 @@ import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import * as ViewWindow from "@efftui/tracer/ViewWindow.ts"
 import * as Bars from "@efftui/tracer/bars.ts"
-import { cells } from "@efftui/tracer/bars.ts"
 import * as Fixtures from "@efftui/tracer/fixtures.ts"
 
 import * as TimelineLayout from "./TimelineLayout.ts"
@@ -57,7 +56,7 @@ const view: TimelineLayout.TimelineView = {
   selected: Option.some("fetch"),
   bounds: wholeTrace,
   window: wholeTrace,
-  width: cells(10),
+  width: Bars.cells(10),
   now: 1900n,
 }
 
@@ -183,7 +182,7 @@ describe("TimelineLayout.rows", () => {
       expanded: HashSet.make("remote"),
       bounds: windowOf(1200n, 1300n),
       window: windowOf(1200n, 1300n),
-      width: cells(4),
+      width: Bars.cells(4),
     })
 
     expect(Array.map(rows, (row) => [row.label, row.tone, Option.getOrNull(row.bar)])).toEqual([
@@ -285,7 +284,7 @@ const viewOver = (
   selected: Option.none(),
   bounds: window,
   window,
-  width: cells(width),
+  width: Bars.cells(width),
 })
 
 const staysWithin = ([length, width, childPermille]: [bigint, number, number]) => {
@@ -315,7 +314,7 @@ const staysWithin = ([length, width, childPermille]: [bigint, number, number]) =
     Array.getSomes,
   )
 
-  return bars.length === 2 && Array.every(bars, (bar) => paintedWidth(bar, cells(width)) === width)
+  return bars.length === 2 && Array.every(bars, (bar) => paintedWidth(bar, Bars.cells(width)) === width)
 }
 
 describe("TimelineLayout long windows", () => {
@@ -329,7 +328,7 @@ describe("TimelineLayout long windows", () => {
     )
 
     expect(barsOf(rowsOf(longView))).toEqual([["root", { start: at(0, 0), end: at(201, 0) }]])
-    expect(paintedWidth({ start: at(0, 0), end: at(201, 0) }, cells(201))).toBe(201)
+    expect(paintedWidth({ start: at(0, 0), end: at(201, 0) }, Bars.cells(201))).toBe(201)
   })
 
   it.effect("bars stay within the width for any window from 90 minutes to 12 days", () =>
@@ -351,11 +350,11 @@ describe("TimelineLayout long windows", () => {
 
 describe("TimelineLayout cell widths", () => {
   test("a fractional pane width lays out like its whole cells", () => {
-    expect(rowsOf({ ...view, width: cells(10.3) })).toEqual(rowsOf(view))
+    expect(rowsOf({ ...view, width: Bars.cells(10.3) })).toEqual(rowsOf(view))
   })
 
   test("no width draws no bars", () => {
-    expect(Array.map(rowsOf({ ...view, width: cells(0) }), (row) => row.bar)).toEqual([
+    expect(Array.map(rowsOf({ ...view, width: Bars.cells(0) }), (row) => row.bar)).toEqual([
       Option.none(),
       Option.none(),
       Option.none(),
