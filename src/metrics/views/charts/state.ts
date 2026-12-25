@@ -24,12 +24,11 @@ export const factsChanged: {
   (change: FactsChange): (state: ChartsState) => ChartsState
   (state: ChartsState, change: FactsChange): ChartsState
 } = Function.dual(2, (state: ChartsState, change: FactsChange): ChartsState => ({
-  chartsScroll: scrollTopFor(
-    state.chartsScroll,
-    Facts.selectedIndex(change.after),
-    change.after.views.length,
-    chartListRows(Facts.chartsSplitOf(change.after)),
-  ),
+  chartsScroll: scrollTopFor(state.chartsScroll, {
+    selectedIndex: Facts.selectedIndex(change.after),
+    rowCount: change.after.views.length,
+    viewportRows: chartListRows(Facts.chartsSplitOf(change.after)),
+  }),
   details: Equal.equals(Facts.selectedKey(change.before), Facts.selectedKey(change.after)) ? state.details : 0,
 }))
 

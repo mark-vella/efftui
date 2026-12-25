@@ -134,7 +134,12 @@ const scrolled = (
   state: TimelineState,
   order: ReadonlyArray<TimelineLayout.RowEntry>,
   maybeSelection: Option.Option<Selection>,
-) => scrollTopFor(state.scrollTop, selectedIndex(maybeSelection), order.length, visibleRows(state))
+) =>
+  scrollTopFor(state.scrollTop, {
+    selectedIndex: selectedIndex(maybeSelection),
+    rowCount: order.length,
+    viewportRows: visibleRows(state),
+  })
 
 const detailsSubject = (maybeSelection: Option.Option<Selection>) =>
   Option.map(maybeSelection, (selected) => selected.spanId)
@@ -563,7 +568,7 @@ export const detailsMoved: {
   (state: TimelineState, by: number): TimelineState
 } = Function.dual(2, (state: TimelineState, by: number): TimelineState => ({
   ...state,
-  details: Details.movedCursor(state.details, detailsOf(state).full, detailsRows(state), by),
+  details: Details.movedCursor(state.details, { lines: detailsOf(state).full, rows: detailsRows(state), offset: by }),
 }))
 
 export const timelineDetailsSelected = (state: TimelineState): Option.Option<Selected> =>

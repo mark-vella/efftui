@@ -95,7 +95,11 @@ const settled = (before: TracerState, after: TracerState): TracerState => {
 
   return {
     ...after,
-    scrollTop: scrollTopFor(after.scrollTop, cursorIndex(after.cursor), rows.length, visibleRows(after)),
+    scrollTop: scrollTopFor(after.scrollTop, {
+      selectedIndex: cursorIndex(after.cursor),
+      rowCount: rows.length,
+      viewportRows: visibleRows(after),
+    }),
     details: sameSpan ? after.details : Details.cursorAtTop,
   }
 }
@@ -193,7 +197,7 @@ export const detailsMoved: {
   (state: TracerState, by: number): TracerState
 } = Function.dual(2, (state: TracerState, by: number): TracerState => ({
   ...state,
-  details: Details.movedCursor(state.details, detailsOf(state).full, detailsRows(state), by),
+  details: Details.movedCursor(state.details, { lines: detailsOf(state).full, rows: detailsRows(state), offset: by }),
 }))
 
 /** The state a reset starts from: the tree empties once the store says so. */

@@ -102,7 +102,11 @@ const keptDetailsScroll = (before: OperationsState, after: OperationsState) =>
 
 const settled = (before: OperationsState, after: OperationsState): OperationsState => ({
   ...after,
-  scrollTop: scrollTopFor(after.scrollTop, cursorIndex(after.cursor), rowsOf(after).length, visibleRows(after)),
+  scrollTop: scrollTopFor(after.scrollTop, {
+    selectedIndex: cursorIndex(after.cursor),
+    rowCount: rowsOf(after).length,
+    viewportRows: visibleRows(after),
+  }),
   detailsScroll: keptDetailsScroll(before, after),
 })
 

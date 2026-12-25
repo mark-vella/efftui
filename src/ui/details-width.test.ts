@@ -669,10 +669,10 @@ describe("a dynamic details fact", () => {
 
   test("keeps the shared label column while its value fits, and takes its own label's room when not", () => {
     const shown: ReadonlyArray<{ readonly label: string; readonly value: string }> = [
-      Details.fittedFact("span", "4bf92f3577b34da6", 13, 39),
-      Details.fittedFact("trace", traceId, 13, 39),
-      Details.fittedFact("trace", `${traceId} · ${traceId}`, 13, 41),
-      Details.fittedFact("trace", `${traceId} · ${traceId}`, 13, 39),
+      Details.fittedFact({ label: "span", value: "4bf92f3577b34da6" }, { labelWidth: 13, columns: 39 }),
+      Details.fittedFact({ label: "trace", value: traceId }, { labelWidth: 13, columns: 39 }),
+      Details.fittedFact({ label: "trace", value: `${traceId} · ${traceId}` }, { labelWidth: 13, columns: 41 }),
+      Details.fittedFact({ label: "trace", value: `${traceId} · ${traceId}` }, { labelWidth: 13, columns: 39 }),
     ]
 
     expect(shown).toEqual([
@@ -697,7 +697,7 @@ describe("a dynamic details fact", () => {
         Array.range(8, 80),
         Array.map((columns) => ({
           columns,
-          shown: Details.fittedFact(label, value, Details.mostFactLabelCells(columns), columns),
+          shown: Details.fittedFact({ label, value }, { labelWidth: Details.mostFactLabelCells(columns), columns }),
         })),
         Array.filter((fitted) => !isSoundFact(value, fitted.shown, fitted.columns)),
         Array.map((fitted) => `${label} at ${fitted.columns}: ${jsonLiteral(fitted.shown)}`),

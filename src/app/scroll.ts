@@ -6,14 +6,17 @@ export type Viewport = typeof Viewport.Type
 
 export const Viewport = Schema.Struct({ columns: Schema.Int, rows: Schema.Int })
 
+type ListView = { readonly selectedIndex: number; readonly rowCount: number; readonly viewportRows: number }
+
 /**
  * The first row to show so the row at `selectedIndex` stays in a viewport of
  * `viewportRows`, moving `scrollTop` only as far as that needs.
  */
 export const scrollTopFor: {
-  (selectedIndex: number, rowCount: number, viewportRows: number): (scrollTop: number) => number
-  (scrollTop: number, selectedIndex: number, rowCount: number, viewportRows: number): number
-} = Function.dual(4, (scrollTop: number, selectedIndex: number, rowCount: number, viewportRows: number) => {
+  (list: ListView): (scrollTop: number) => number
+  (scrollTop: number, list: ListView): number
+} = Function.dual(2, (scrollTop: number, list: ListView) => {
+  const { selectedIndex, rowCount, viewportRows } = list
   const visible = Number.max(viewportRows, 1)
   const withinRows = Number.clamp(scrollTop, { minimum: 0, maximum: Number.max(rowCount - visible, 0) })
 

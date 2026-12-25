@@ -62,7 +62,12 @@ const themeRows = (
 ) => {
   const { theme, view, rows } = shown
   const cursor = Option.getOrElse(view.cursor, () => 0)
-  const top = scrollTopFor(cursor - Math.floor(rows / 2), cursor, view.entries.length, rows)
+
+  const top = scrollTopFor(cursor - Math.floor(rows / 2), {
+    selectedIndex: cursor,
+    rowCount: view.entries.length,
+    viewportRows: rows,
+  })
 
   return Array.match(view.entries, {
     onEmpty: () => [safeText(h, { fg: theme.textMuted }, "  No themes match")],

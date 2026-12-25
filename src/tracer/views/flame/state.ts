@@ -92,7 +92,11 @@ const fittedToGraph = (state: FlameState): FlameState => {
 
   return {
     ...fitted,
-    rowOffset: scrollTopFor(state.rowOffset, selected.length, rowCount(root, zoom), graphRows(fitted).depths),
+    rowOffset: scrollTopFor(state.rowOffset, {
+      selectedIndex: selected.length,
+      rowCount: rowCount(root, zoom),
+      viewportRows: graphRows(fitted).depths,
+    }),
     detailsFor: subject,
     detailsTop: sameSubject(state.detailsFor, subject) ? state.detailsTop : 0,
   }

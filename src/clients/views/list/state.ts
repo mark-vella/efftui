@@ -215,12 +215,11 @@ const reselected = (state: ClientsState, change: Reselection) => {
     listScroll: Option.match(next.viewport, {
       onNone: () => 0,
       onSome: (viewport) =>
-        scrollTopFor(
-          next.listScroll,
-          next.cursor,
-          next.clients.length,
-          clientListRows(viewport, { clients: next.clients.length, logEntries: next.log.length }),
-        ),
+        scrollTopFor(next.listScroll, {
+          selectedIndex: next.cursor,
+          rowCount: next.clients.length,
+          viewportRows: clientListRows(viewport, { clients: next.clients.length, logEntries: next.log.length }),
+        }),
     }),
     detailsScroll: Equal.equals(selectedId(state), selectedId(next)) ? next.detailsScroll : 0,
   }

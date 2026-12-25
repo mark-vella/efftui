@@ -28,12 +28,11 @@ export const factsChanged: {
   const rows = Facts.rowsOf(change.after)
 
   return {
-    treeScroll: scrollTopFor(
-      state.treeScroll,
-      cursorIndex(rows, change.after.cursor),
-      rows.length,
-      metricRows(Facts.treeSplit(change.after)),
-    ),
+    treeScroll: scrollTopFor(state.treeScroll, {
+      selectedIndex: cursorIndex(rows, change.after.cursor),
+      rowCount: rows.length,
+      viewportRows: metricRows(Facts.treeSplit(change.after)),
+    }),
     details: Equal.equals(Facts.selectedKey(change.before), Facts.selectedKey(change.after))
       ? state.details
       : Details.cursorAtTop,
@@ -44,7 +43,11 @@ export const detailsMoved: {
   (facts: Facts.MetricsFacts, by: number): (state: TreeState) => Partial<TreeState>
   (state: TreeState, facts: Facts.MetricsFacts, by: number): Partial<TreeState>
 } = Function.dual(3, (state: TreeState, facts: Facts.MetricsFacts, by: number): Partial<TreeState> => ({
-  details: Details.movedCursor(state.details, treeDetails(facts).full, treeDetailsRows(facts), by),
+  details: Details.movedCursor(state.details, {
+    lines: treeDetails(facts).full,
+    rows: treeDetailsRows(facts),
+    offset: by,
+  }),
 }))
 
 const copyOfRow = TreeRow.$match({

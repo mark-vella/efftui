@@ -69,7 +69,7 @@ const detailsLine = <Msg>(h: OpenTui.H<Msg>, numbered: NumberedLine<Details.Deta
       lit.children(Text.safeText(h, { ...cut, fg: theme.primary, attributes: TextAttributes.BOLD }, heading.text)),
     Text: (text) => lit.children(Text.safeText(h, { ...cut, fg: tones[text.tone] }, tokenEllipsis(text.text, columns))),
     Fact: (fact) => {
-      const shown = Details.fittedFact(fact.label, fact.value, look.labelWidth, columns)
+      const shown = Details.fittedFact(fact, { labelWidth: look.labelWidth, columns })
 
       return lit.children(
         Text.safeText(h, { ...cut, fg: tones[fact.tone] }, { text: shown.label, fg: theme.textMuted }, shown.value),

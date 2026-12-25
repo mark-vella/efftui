@@ -95,7 +95,11 @@ export const withTree: {
 }))
 
 const shownScroll = (context: PanelContext) =>
-  scrollTopFor(context.scroll, context.tree.cursor, DebugTree.visibleRows(context.tree).length, context.viewport)
+  scrollTopFor(context.scroll, {
+    selectedIndex: context.tree.cursor,
+    rowCount: DebugTree.visibleRows(context.tree).length,
+    viewportRows: context.viewport,
+  })
 
 type MovedCursor = Pick<PanelContext, "tree" | "details" | "scroll">
 
@@ -107,7 +111,11 @@ export const cursorMoved: {
 
   return {
     ...withTree(context, tree),
-    scroll: scrollTopFor(shownScroll(context), tree.cursor, DebugTree.visibleRows(tree).length, context.viewport),
+    scroll: scrollTopFor(shownScroll(context), {
+      selectedIndex: tree.cursor,
+      rowCount: DebugTree.visibleRows(tree).length,
+      viewportRows: context.viewport,
+    }),
   }
 })
 
@@ -202,12 +210,11 @@ export const detailsMoved = <Context extends PanelContext>(
   const { context, value, detailsOf, offset } = moved
 
   return {
-    details: Details.movedCursor(
-      context.details,
-      detailsOf({ context, phase: phaseOf(value) }).full,
-      LayoutBudget.detailsArea(panelLayout(context)).rows,
+    details: Details.movedCursor(context.details, {
+      lines: detailsOf({ context, phase: phaseOf(value) }).full,
+      rows: LayoutBudget.detailsArea(panelLayout(context)).rows,
       offset,
-    ),
+    }),
   }
 }
 
