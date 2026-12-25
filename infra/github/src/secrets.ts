@@ -7,7 +7,7 @@ import * as GitHub from "@alchemy.run/github"
 
 import { GITHUB_CONFIG } from "./config.ts"
 
-export interface SyncGitHubConfigParams {
+export interface ActionsConfigParams {
   readonly accountId: string
   readonly apiTokenValue: Output.Output<Redacted.Redacted>
   readonly demoBaseUrl: Output.Output<string>
@@ -15,7 +15,9 @@ export interface SyncGitHubConfigParams {
 }
 
 // GitHub Rulesets and BranchProtection return HTTP 403 on private repos without GitHub Pro; add them opt-in per repo.
-export const syncGitHubConfig = Effect.fn("infra.github.syncGitHubConfig")(function* (params: SyncGitHubConfigParams) {
+export const provisionActionsConfig = Effect.fn("infra.github.syncGitHubConfig")(function* (
+  params: ActionsConfigParams,
+) {
   const target = {
     owner: GITHUB_CONFIG.owner,
     repository: GITHUB_CONFIG.repository,
