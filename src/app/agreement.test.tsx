@@ -31,7 +31,7 @@ Duration.seconds(30).pipe(Duration.toMillis, setDefaultTimeout)
 
 const size = { width: 120, height: 34 }
 
-/** Every frame the renderer can draw while `change` runs: one after each turn of the event loop. */
+/** The frames the app draws while `change` runs, one every few turns of the event loop. */
 const framesDuring = async <E,>(setup: TestRendererSetup, scope: Scope.Scope, change: Effect.Effect<unknown, E>) => {
   const fiber = await AppSession.inScope(scope, change.pipe(Effect.orDie, Effect.forkIn(scope)))
   const frames = Array.empty<string>()
