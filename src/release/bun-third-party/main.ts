@@ -2,6 +2,7 @@ import * as Array from "effect/Array"
 import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 import * as Argument from "effect/cli/Argument"
@@ -16,10 +17,6 @@ import { copyleftPattern } from "./copyleft.ts"
 import { inventory } from "./inventory.ts"
 import { CopyleftScanJson, ThirdPartyJson } from "./schema.ts"
 
-const encodeThirdParty = Schema.encodeEffect(ThirdPartyJson)
-
-const encodeCopyleftScan = Schema.encodeEffect(CopyleftScanJson)
-
 const command = Command.make(
   "bun-third-party",
   {
@@ -32,14 +29,21 @@ const command = Command.make(
     const path = yield* Path.Path
     const licenses = path.resolve("licenses", "bun")
     const result = yield* inventory(path.resolve(input.cache), licenses)
-    const index = yield* encodeThirdParty({ bun: result.bun, components: result.components })
 
-    const scan = yield* encodeCopyleftScan({
-      bun: result.bun,
-      pattern: copyleftPattern,
-      identifiers: result.identifiers,
-      trees: result.scan,
-    })
+    const index = yield* Function.pipe(
+      { bun: result.bun, components: result.components },
+      Schema.encodeEffect(ThirdPartyJson),
+    )
+
+    const scan = yield* Function.pipe(
+      {
+        bun: result.bun,
+        pattern: copyleftPattern,
+        identifiers: result.identifiers,
+        trees: result.scan,
+      },
+      Schema.encodeEffect(CopyleftScanJson),
+    )
 
     yield* fs.remove(path.join(licenses, "third-party"), { recursive: true, force: true })
 
