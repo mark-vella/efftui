@@ -28,3 +28,16 @@ test("a pane that crashes says so in its place, and the other sections keep work
   expect(tracer).toContain("Tracer")
   expect(tracer).not.toContain("This pane crashed")
 })
+
+test("the Metrics section says so when it crashes", async () => {
+  const setup = await startSession(copyDies, { width: 120, height: 34 })
+
+  await press(setup, "]")
+  await press(setup, "]")
+  await frameShowing(setup, "Metrics · Tree")
+  await press(setup, "y")
+
+  await frameShowing(setup, "This pane crashed. Restart efftui to get it back.")
+
+  expect(await settledFrame(setup)).toContain("the copy broke")
+})

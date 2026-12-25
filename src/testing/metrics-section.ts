@@ -116,3 +116,20 @@ export const chartsAfter = Effect.fnUntraced(function* (section: MountedSection,
     childModel(section, "ChartsPane").pipe(Option.flatMap(chartsState), Option.getOrThrow),
   )
 })
+
+/** Sends the Tree a message that its update cannot read, so that it crashes. */
+export const crashTree = Effect.fnUntraced(function* (section: MountedSection) {
+  const tree = Array.findFirst(section.log(), (entry) =>
+    Match.value(entry).pipe(
+      Match.tag("Mounted", (mounted) =>
+        mounted.path === `${section.path}/MetricsPane[]` ? Option.some(mounted.instance) : Option.none(),
+      ),
+      Match.orElse(() => Option.none()),
+    ),
+  ).pipe(
+    Option.flatMap((id) => Option.fromUndefinedOr(section.instance(id))),
+    Option.getOrThrow,
+  )
+
+  yield* tree.dispatch({})
+})

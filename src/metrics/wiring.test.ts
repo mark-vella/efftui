@@ -7,6 +7,7 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import * as DevTools from "effect/devtools/DevTools"
+import * as TestHost from "effect/ui/testing/TestHost"
 
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { demo } from "@efftui/demo/program.ts"
@@ -396,6 +397,49 @@ for (const { where, layer } of appLayers) {
           expect(Array.filter(afterChartNext, (line) => line.startsWith(">"))).toEqual(["> c.depth"])
           expect(Array.filter(afterChartPrev, (line) => line.startsWith(">"))).toEqual(["> b.latency"])
         }),
+    )
+
+    for (const view of ["tree", "charts"] as const) {
+      it.live(`the ${view} view stops answering copies while the section is hidden, and goes on when it shows`, () =>
+        Effect.gen(function* () {
+          const { section } = yield* MetricsSection.startMetricsApp([
+            MetricsApp.counter("a.first", 1),
+            MetricsApp.counter("b.second", 2),
+          ])
+
+          const requests = yield* CommandRequests
+
+          section.setProps({ view, focus: "main", active: false })
+          yield* TestHost.settle
+          yield* press("selection.copy", "metric.next")
+          section.setProps({ view, focus: "main", active: true })
+          yield* press("selection.copy")
+
+          const copied = yield* requests.next.pipe(Effect.map(copiedName))
+
+          expect(copied).toEqual(Option.some("b.second"))
+        }),
+      )
+    }
+
+    it.effect("a view that crashes says so in its place, and the other view keeps working", () =>
+      Effect.gen(function* () {
+        const section = yield* MetricsSection.mountMetricsSection
+
+        yield* MetricsSection.crashTree(section)
+        yield* TestHost.settle
+
+        const crashed = section.text()
+
+        yield* MetricsSection.showView(section, "charts")
+        yield* TestHost.settle
+
+        const charts = section.text()
+
+        expect(crashed).toContain("This pane crashed. Restart efftui to get it back.")
+        expect(charts).toContain("sparkline")
+        expect(charts).not.toContain("This pane crashed")
+      }),
     )
 
     it.effect("the requests of its views reach the command queue in the order the views made them", () =>
