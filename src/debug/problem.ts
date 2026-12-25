@@ -1,3 +1,4 @@
+import * as Array from "effect/Array"
 import * as Cause from "effect/Cause"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
@@ -148,10 +149,18 @@ export const asDebugProblem = <A, R>(effect: Effect.Effect<A, DebugFailure, R>) 
     Effect.catch((error) => DateTime.now.pipe(Effect.flatMap((now) => Effect.fail(problemOf(error, now))))),
   )
 
+/** What died, without the stack trace: the notice has one line for it. */
+const defectText = (cause: Cause.Cause<DebugProblem>) =>
+  Function.pipe(
+    Cause.prettyErrors(cause),
+    Array.map((error) => `${error.name}: ${error.message}`),
+    Array.join("; "),
+  )
+
 const problemIn = (cause: Cause.Cause<DebugProblem>) =>
   cause.pipe(
     Cause.findErrorOption,
-    Option.getOrElse(() => cause.pipe(Cause.pretty, followMessage)),
+    Option.getOrElse(() => cause.pipe(defectText, followMessage)),
   )
 
 /** Answers a component with `onProblem`'s message when a debugger call fails or dies. */
