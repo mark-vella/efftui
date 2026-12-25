@@ -51,8 +51,6 @@ const shownPane = (state: State.AppState) =>
     Match.exhaustive,
   )
 
-type ShellMessage = typeof ShellMessage.Type
-
 const CrashedReaders = UiSchema.TaggedEnum({ CrashedClients: {}, CrashedDebug: {} })
 
 const Offset = Schema.Literals([1, -1])
@@ -67,6 +65,8 @@ const ShellKeys = UiSchema.TaggedEnum({
   OpenedOverlay: { overlay: State.Overlay },
   ClosedOverlay: {},
 })
+
+type ShellMessage = typeof ShellMessage.Type
 
 const ShellMessage = Schema.Union([
   TracerEvents,
@@ -93,12 +93,12 @@ const closeOverlaysAtEnd = Subscription.make(
  */
 const ShellModel = Schema.Struct({
   at: State.AppState,
-  server: Schema.Option(ServerView),
+  server: ServerView.pipe(Schema.Option),
   clients: ClientsView,
-  session: Schema.Option(Session.SessionView),
+  session: Session.SessionView.pipe(Schema.Option),
   claims: Schema.Array(Session.ForeignClaim),
-  treeSpan: Schema.Option(Schema.String),
-  waterfallTrace: Schema.Option(Schema.String),
+  treeSpan: Schema.String.pipe(Schema.Option),
+  waterfallTrace: Schema.String.pipe(Schema.Option),
 })
 
 const noClients: ClientsView = { clients: [], active: Option.none() }
@@ -106,7 +106,7 @@ const noClients: ClientsView = { clients: [], active: Option.none() }
 /** The whole screen: the header, the current view, the lines below it and the overlay on top. */
 export const Shell = OpenTui.component({
   name: "Shell",
-  props: Schema.Struct({ problem: Schema.Option(Schema.String) }),
+  props: Schema.Struct({ problem: Schema.String.pipe(Schema.Option) }),
   model: ShellModel,
   message: ShellMessage,
   reads: { theme: Shared.Palette, link: SessionLink, whichKey: Shared.WhichKey },

@@ -30,7 +30,7 @@ export const themeEntries = (maybeOmarchy: Option.Option<OmarchyCurrent>): Reado
 export type Picking = typeof Picking.Type
 
 /** An open picker: the filter typed so far and the highlighted theme, none when nothing matched the filter. */
-export const Picking = Schema.Struct({ query: Schema.String, highlighted: Schema.Option(Catalog.ThemeId) })
+export const Picking = Schema.Struct({ query: Schema.String, highlighted: Catalog.ThemeId.pipe(Schema.Option) })
 
 const matching = (entries: ReadonlyArray<ThemeEntry>, query: string) => {
   const needle = String.toLowerCase(query)
@@ -89,7 +89,7 @@ export const moving: {
 export type ThemeChoice = typeof ThemeChoice.Type
 
 /** The theme in use, and the picker while it is open. */
-export const ThemeChoice = Schema.Struct({ selected: Catalog.ThemeId, picking: Schema.Option(Picking) })
+export const ThemeChoice = Schema.Struct({ selected: Catalog.ThemeId, picking: Picking.pipe(Schema.Option) })
 
 export const choiceOf = (selected: Catalog.ThemeId): ThemeChoice => ({ selected, picking: Option.none() })
 

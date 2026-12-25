@@ -23,9 +23,9 @@ const borderRows = 2
 
 const Distance = Schema.Struct({ by: Schema.Finite, unit: Schema.Literals(["viewport", "content"]) })
 
-const HelpPanelMessage = UiSchema.TaggedEnum({ PressedScroll: { distance: Distance } })
-
 type Message = typeof HelpPanelMessage.Type
+
+const HelpPanelMessage = UiSchema.TaggedEnum({ PressedScroll: { distance: Distance } })
 
 const sectionList = OpenTui.ref("HelpPanel.sections", "scrollbox")
 

@@ -16,8 +16,8 @@ export type CommandRequest = typeof CommandRequest.Type
  * cursor. Export acts on the whole session. SaveTheme keeps the theme chosen in the picker for the next run.
  */
 export const CommandRequest = Schema.TaggedUnion({
-  Copy: { selected: Schema.Option(Selected) },
-  Reveal: { selected: Schema.Option(Selected) },
+  Copy: { selected: Selected.pipe(Schema.Option) },
+  Reveal: { selected: Selected.pipe(Schema.Option) },
   Export: {},
   SaveTheme: { theme: ThemeId },
   Failed: { text: Schema.String },

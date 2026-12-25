@@ -27,12 +27,12 @@ type Message = typeof NoticeLineMessage.Type
 export const NoticeLineMessage = UiSchema.TaggedEnum({
   PressedExport: {},
   ReceivedRequest: { request: CommandRequest },
-  CompletedAnswerRequest: { notice: Schema.Option(Notice) },
+  CompletedAnswerRequest: { notice: Notice.pipe(Schema.Option) },
   ExpiredNotice: {},
 })
 
 /** `running` counts the requests that are being answered or wait for their turn. */
-export const NoticeLineModel = Schema.Struct({ notice: Schema.Option(Notice), running: Schema.Int })
+export const NoticeLineModel = Schema.Struct({ notice: Notice.pipe(Schema.Option), running: Schema.Int })
 
 class AnswerRequest extends Command.Service<AnswerRequest>()("commands/AnswerRequest", {
   args: { request: CommandRequest },

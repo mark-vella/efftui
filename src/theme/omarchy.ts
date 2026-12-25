@@ -81,7 +81,7 @@ const ResolvedColors = Schema.Struct({
   light_foreground: HexColor,
   muted: HexColor,
   selection: HexColor,
-  accent: Schema.Option(HexColor),
+  accent: HexColor.pipe(Schema.Option),
   red: HexColor,
   green: HexColor,
   yellow: HexColor,

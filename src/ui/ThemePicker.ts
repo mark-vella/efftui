@@ -22,6 +22,8 @@ const frameRows = 4
 
 const rowsAroundFrame = 3
 
+type Message = typeof ThemePickerMessage.Type
+
 export const ThemePickerMessage = UiSchema.TaggedEnum({
   PressedOpen: {},
   EditedFilter: { query: Schema.String },
@@ -29,8 +31,6 @@ export const ThemePickerMessage = UiSchema.TaggedEnum({
   PressedKeep: {},
   PressedCancel: {},
 })
-
-type Message = typeof ThemePickerMessage.Type
 
 const themeRow = (
   h: OpenTui.H<Message>,

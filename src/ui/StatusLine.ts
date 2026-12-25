@@ -212,7 +212,7 @@ const segmentText = (h: H, theme: Theme, shown: Shown) =>
 /** The bottom row: the session link, the debug session and who else holds it, then the keys that work now. */
 export const StatusLine = OpenTui.component({
   name: "StatusLine",
-  props: Schema.Struct({ session: Schema.Option(SessionView), claims: Schema.Array(ForeignClaim) }),
+  props: Schema.Struct({ session: SessionView.pipe(Schema.Option), claims: Schema.Array(ForeignClaim) }),
   model: Schema.Null,
   message: Schema.Never,
   reads: { theme: Shared.Palette, keys: Shared.StatusKeys, terminal: Shared.TerminalSize, link: SessionLink },

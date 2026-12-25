@@ -23,18 +23,18 @@ import { TextAttributes } from "@opentui/core"
 import * as Surfaces from "./surfaces.ts"
 import * as Views from "./views.ts"
 
+type HeaderProps = typeof HeaderProps.Type
+
 const HeaderProps = Schema.Struct({
   surface: Surfaces.SurfaceId,
   views: Views.CurrentViews,
-  server: Schema.Option(ServerView),
+  server: ServerView.pipe(Schema.Option),
   clients: ClientsView,
 })
 
-type HeaderProps = typeof HeaderProps.Type
+type Message = typeof HeaderMessage.Type
 
 const HeaderMessage = UiSchema.TaggedEnum({ ChangedSpans: { traces: Schema.Int, reported: Schema.Int } })
-
-type Message = typeof HeaderMessage.Type
 
 type HeaderModel = typeof HeaderModel.Type
 

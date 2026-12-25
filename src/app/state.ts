@@ -5,17 +5,17 @@ import * as Schema from "effect/Schema"
 import { SurfaceId, surfaceOrder } from "./surfaces.ts"
 import * as Views from "./views.ts"
 
-export const Pane = Schema.Literals(["main", "details"])
-
 export type Pane = typeof Pane.Type
 
-export const Overlay = Schema.Literals(["help", "attach", "themes"])
+export const Pane = Schema.Literals(["main", "details"])
 
 type Overlay = typeof Overlay.Type
 
-const ModeStack = Schema.TupleWithRest(Schema.Tuple([Schema.Literal("base")]), [Overlay])
+export const Overlay = Schema.Literals(["help", "attach", "themes"])
 
 type ModeStack = typeof ModeStack.Type
+
+const ModeStack = Schema.TupleWithRest(Schema.Tuple([Schema.Literal("base")]), [Overlay])
 
 export type Mode = ModeStack[number]
 
