@@ -1879,11 +1879,13 @@ const icuComponent = Effect.fn("BunThirdParty.icuComponent")(function* (
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
 
-  const { source: icu } = yield* componentNamed(sources, "icu")
-
-  if (icu.kind !== "archive") {
-    return yield* ThirdPartyError.UnreadableInput.make({ input: "sources.json", detail: "icu is not an archive" })
-  }
+  const icu = yield* componentNamed(sources, "icu").pipe(
+    Effect.map((component) => component.source),
+    Effect.filterOrFail(
+      (source) => source.kind === "archive",
+      () => ThirdPartyError.UnreadableInput.make({ input: "sources.json", detail: "icu is not an archive" }),
+    ),
+  )
 
   const file = Function.pipe(icu.url, String.split("/"), Array.lastNonEmpty)
 
@@ -2072,11 +2074,11 @@ const finish = Effect.fnUntraced(function* (input: {
                 ),
             }),
           { concurrency: 1 },
+        ).pipe(
+          Effect.filterOrFail(Array.isReadonlyArrayNonEmpty, () =>
+            ThirdPartyError.LicenseTextMissing.make({ component: draft.name, detail: "no license text" }),
+          ),
         )
-
-        if (Array.isReadonlyArrayEmpty(files)) {
-          return yield* ThirdPartyError.LicenseTextMissing.make({ component: draft.name, detail: "no license text" })
-        }
 
         return { draft, files }
       }),
@@ -2150,11 +2152,14 @@ export const inventory = Effect.fn("BunThirdParty.inventory")(function* (cache: 
   yield* Fetch.fetchCommit(cache, { url: spdx.repository, ref: spdx.commit })
 
   const evaluated = yield* bunDependencies({ cache, bun, image })
-  const { source: webkit } = yield* componentNamed(sources, "webkit")
 
-  if (webkit.kind !== "git") {
-    return yield* ThirdPartyError.UnreadableInput.make({ input: "sources.json", detail: "webkit is not a git source" })
-  }
+  const webkit = yield* componentNamed(sources, "webkit").pipe(
+    Effect.map((component) => component.source),
+    Effect.filterOrFail(
+      (source) => source.kind === "git",
+      () => ThirdPartyError.UnreadableInput.make({ input: "sources.json", detail: "webkit is not a git source" }),
+    ),
+  )
 
   const dependencies = yield* dependencyComponents({ cache, sources, bun, evaluated })
   const library = yield* rustLibraryComponents({ cache, bun, image })

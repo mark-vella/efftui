@@ -63,9 +63,7 @@ export const isPublished = Effect.fn("npm.isPublished")(function* (name: string,
     200: () => Effect.succeed(true),
     404: () => Effect.succeed(false),
     orElse: (unexpected) =>
-      Effect.fail(
-        RegistryUnavailable.make({ packageName: name, status: unexpected.status, cause: `HTTP ${unexpected.status}` }),
-      ),
+      RegistryUnavailable.make({ packageName: name, status: unexpected.status, cause: `HTTP ${unexpected.status}` }),
   })
 })
 

@@ -427,7 +427,8 @@ const make = Effect.fnUntraced(function* (root: string) {
         })
 
       const tui = Effect.fnUntraced(
-        function* (manager: string, efftui: string) {
+        function* (installed: { readonly manager: string; readonly efftui: string }) {
+          const { manager, efftui } = installed
           const name = `tui (${manager})`
           const failed = (detail: string) => ReleaseError.SmokeFailed.make({ step: name, detail })
           const port = yield* freePort(portCandidate).pipe(Effect.mapError((cause) => failed(cause.message)))
@@ -444,25 +445,24 @@ const make = Effect.fnUntraced(function* (root: string) {
 
             const shown = terminal.output.pipe(Effect.map(Process.tail))
 
-            const maybeExitedEarly = yield* Effect.raceFirst(
+            const earlyExitCode = yield* Effect.raceFirst(
               terminal.printed(listening).pipe(Effect.as(Option.none<number>())),
               terminal.exitCode.pipe(Effect.asSome),
             ).pipe(
               Effect.timeoutOrElse({
                 duration: processBound,
                 orElse: () =>
-                  Effect.flatMap(shown, (printed) =>
-                    Effect.fail(failed(`did not show ${listening} within 30 seconds\n${printed}`)),
-                  ),
+                  Effect.flatMap(shown, (printed) => failed(`did not show ${listening} within 30 seconds\n${printed}`)),
               }),
+              Effect.map(Option.getOrUndefined),
             )
 
-            if (Option.isSome(maybeExitedEarly)) {
+            if (earlyExitCode !== undefined) {
               yield* terminal.closed.pipe(Effect.timeoutOption(settleBound))
 
               const printed = yield* shown
 
-              return yield* failed(`exited with ${maybeExitedEarly.value} before it rendered\n${printed}`)
+              return yield* failed(`exited with ${earlyExitCode} before it rendered\n${printed}`)
             }
 
             yield* terminal.write("q")
@@ -471,9 +471,7 @@ const make = Effect.fnUntraced(function* (root: string) {
               Effect.timeoutOrElse({
                 duration: processBound,
                 orElse: () =>
-                  Effect.flatMap(shown, (printed) =>
-                    Effect.fail(failed(`did not exit within 30 seconds of q\n${printed}`)),
-                  ),
+                  Effect.flatMap(shown, (printed) => failed(`did not exit within 30 seconds of q\n${printed}`)),
               }),
             )
 
@@ -495,12 +493,16 @@ const make = Effect.fnUntraced(function* (root: string) {
             check: (result) => exitsZero(result) && Option.isSome(decodeStopped(result.stdout)),
           })
         },
-        (effect, manager, efftui) =>
+        (effect, installed) =>
           effect.pipe(
             Effect.onError(() =>
-              Process.output(stopSession(efftui)).pipe(Effect.timeoutOption(processBound), Effect.ignore),
+              Process.output(stopSession(installed.efftui)).pipe(
+                Effect.timeoutOption(processBound),
+                Effect.tapError((error) => Effect.logDebug("The smoke test could not stop its session", error)),
+                Effect.ignore,
+              ),
             ),
-            Effect.withSpan(`Release.smoke tui (${manager})`),
+            Effect.withSpan(`Release.smoke tui (${installed.manager})`),
           ),
       )
 
@@ -511,26 +513,27 @@ const make = Effect.fnUntraced(function* (root: string) {
 
           yield* step(`install (${manager})`, { command: install(installation.root), check: exitsZero })
 
-          const platforms = yield* installedPlatforms(installation.root).pipe(
+          yield* installedPlatforms(installation.root).pipe(
             Effect.mapError((cause) =>
               ReleaseError.SmokeFailed.make({ step: `platform (${manager})`, detail: cause.message }),
             ),
+            Effect.filterOrFail(
+              (platforms) => platforms.length === 1 && platforms[0] === host.id,
+              (platforms) =>
+                ReleaseError.SmokeFailed.make({
+                  step: `platform (${manager})`,
+                  detail: `installed ${Array.match(platforms, {
+                    onEmpty: () => "no platform package",
+                    onNonEmpty: (installed) =>
+                      Function.pipe(
+                        installed,
+                        Array.map((id) => `${pkg.name}-${id}`),
+                        Array.join(", "),
+                      ),
+                  })}, expected only ${platformPackageName(host)}`,
+                }),
+            ),
           )
-
-          if (platforms.length !== 1 || platforms[0] !== host.id) {
-            return yield* ReleaseError.SmokeFailed.make({
-              step: `platform (${manager})`,
-              detail: `installed ${Array.match(platforms, {
-                onEmpty: () => "no platform package",
-                onNonEmpty: (installed) =>
-                  Function.pipe(
-                    installed,
-                    Array.map((id) => `${pkg.name}-${id}`),
-                    Array.join(", "),
-                  ),
-              })}, expected only ${platformPackageName(host)}`,
-            })
-          }
 
           const efftui = path.join(installation.root, "bin", "efftui")
 
@@ -553,7 +556,7 @@ const make = Effect.fnUntraced(function* (root: string) {
               exitsZero(result) && Function.pipe(result.stdout, String.split("\n"), Array.contains("renderer: loaded")),
           })
 
-          yield* tui(manager, efftui)
+          yield* tui({ manager, efftui })
         }),
         { concurrency: 1, discard: true },
       )

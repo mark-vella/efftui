@@ -80,8 +80,7 @@ const createCache = Effect.fnUntraced(function* (repository: string, url: string
   yield* bare(staging, ["remote", "add", "origin", url])
   yield* fs.rename(staging, repository).pipe(
     Effect.catchTags({
-      PlatformError: (error) =>
-        Effect.flatMap(isCacheOf(repository, url), (ready) => (ready ? Effect.void : Effect.fail(error))),
+      PlatformError: (error) => Effect.flatMap(isCacheOf(repository, url), (ready) => (ready ? Effect.void : error)),
     }),
   )
 }, Effect.scoped)

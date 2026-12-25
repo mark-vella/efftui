@@ -113,16 +113,17 @@ const decodeRelease = (operation: Operation) =>
 const compare = (remote: RemoteAsset, local: LocalAsset): Effect.Effect<AssetOutcome, AssetConflict> =>
   Option.contains(remote.digest, local.sha256)
     ? Effect.succeed(AssetOutcome.AlreadyPresent({ name: local.name }))
-    : Effect.fail(
-        AssetConflict.make({ asset: local.name, local: local.sha256, remote: Option.getOrUndefined(remote.digest) }),
-      )
+    : AssetConflict.make({ asset: local.name, local: local.sha256, remote: Option.getOrUndefined(remote.digest) })
 
 const assetNamed = (release: GitHubRelease, name: string) =>
   Array.findFirst(release.assets, (asset) => asset.name === name)
 
 const unexpected = (operation: Operation) =>
   Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
-    const body = yield* response.text.pipe(Effect.orElseSucceed(() => ""))
+    const body = yield* response.text.pipe(
+      Effect.tapError((error) => Effect.logDebug("The body of an unexpected GitHub reply could not be read", error)),
+      Effect.orElseSucceed(() => ""),
+    )
 
     return yield* RequestFailed.make({ operation, status: response.status, cause: body })
   })
