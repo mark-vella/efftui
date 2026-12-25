@@ -135,7 +135,6 @@ export const ThemePicker = OpenTui.component({
       return dialog(
         { h, theme, title: "Themes", width: 48, height: rows + frameRows, gap: 1 },
         dialogInput({ h, theme, placeholder: "Filter by name" })
-          .value(filterOf(choice))
           .onMount(FollowFilter())
           .on("input", ({ value }) => ThemePickerMessage.EditedFilter({ query: value })),
         h.box.style({ height: rows, flexDirection: "column", overflow: "hidden" }).children(
