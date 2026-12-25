@@ -1,5 +1,4 @@
 import * as Array from "effect/Array"
-import * as Data from "effect/Data"
 import * as Equivalence from "effect/Equivalence"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
@@ -157,12 +156,12 @@ export const sessionView = (session: SessionState): SessionView =>
   )
 
 /** A debugger claim by a `tui` consumer that is not this TUI: another label, or this label but not this TUI's act. */
-export type ForeignClaim = Data.TaggedEnum<{
-  Lease: { readonly claimant: Authority.Consumer; readonly ownLabel: boolean }
-  AgentControl: { readonly claimant: Authority.Consumer; readonly ownLabel: boolean; readonly enabled: boolean }
-}>
+export const ForeignClaim = Schema.TaggedUnion({
+  Lease: { claimant: Authority.Consumer, ownLabel: Schema.Boolean },
+  AgentControl: { claimant: Authority.Consumer, ownLabel: Schema.Boolean, enabled: Schema.Boolean },
+})
 
-export const ForeignClaim = Data.taggedEnum<ForeignClaim>()
+export type ForeignClaim = typeof ForeignClaim.Type
 
 const holdsCurrentLease = (
   ownLease: Option.Option<typeof LeaseReceipt.Type>,
@@ -191,7 +190,7 @@ const foreignLease = (session: SessionState) =>
     const settling = session.phase === "attaching" || session.phase === "detaching"
 
     return consumer.kind === "tui" && !own && !settling
-      ? Option.some(ForeignClaim.Lease({ claimant: consumer, ownLabel }))
+      ? Option.some(ForeignClaim.cases.Lease.make({ claimant: consumer, ownLabel }))
       : Option.none()
   })
 
@@ -201,7 +200,9 @@ const foreignAgentControl = (session: SessionState) =>
     const own = ownLabel && setCurrentAgentControl(session.ownAgentControl, session.status)
 
     return setter.kind === "tui" && !own && session.phase !== "settingAgentControl"
-      ? Option.some(ForeignClaim.AgentControl({ claimant: setter, ownLabel, enabled: session.status.agentControl }))
+      ? Option.some(
+          ForeignClaim.cases.AgentControl.make({ claimant: setter, ownLabel, enabled: session.status.agentControl }),
+        )
       : Option.none()
   })
 

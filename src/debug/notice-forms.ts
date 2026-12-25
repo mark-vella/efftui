@@ -8,12 +8,7 @@ import { consumerLabel } from "@efftui/debugger/DebugAuthority.ts"
 import type { DebuggerStatus } from "@efftui/debugger/DebugAuthority.ts"
 import { shortLocationLabel } from "@efftui/editor/SourceLocation.ts"
 import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
-import { useCommandKeys } from "@efftui/keymap/hooks.ts"
-import { CommandMap } from "@efftui/keymap/keybind.ts"
-import type { Theme } from "@efftui/theme/palette.ts"
-import { SafeSpan, SafeText } from "@efftui/ui/SafeText.tsx"
 import { cellWidth, displayText, endEllipsis, labelText } from "@efftui/ui/display-text.ts"
-import { useTheme } from "@efftui/ui/use-theme.ts"
 
 import { PauseNotice } from "./pause.ts"
 import { ForeignClaim } from "./session.ts"
@@ -126,65 +121,15 @@ export const fittedForm: {
   ),
 )
 
-const tone = (theme: Theme, notice: PauseNotice) =>
-  PauseNotice.match(notice, {
-    Detached: () => theme.text,
-    Attaching: () => theme.info,
-    Running: () => theme.success,
-    Reading: () => theme.warning,
-    Defect: () => theme.warning,
-    Stopped: () => theme.warning,
-    Unchecked: () => theme.error,
-    Detaching: () => theme.textMuted,
-    Failed: () => theme.error,
-  })
-
 const agentHolder = ({ controller }: DebuggerStatus) =>
   controller.pipe(
     Option.map(({ consumer }) => consumer),
     Option.filter(({ kind }) => kind === "agent"),
   )
 
-const foreignLease = (claims: ReadonlyArray<ForeignClaim>) => Array.findFirst(claims, ForeignClaim.$is("Lease"))
+const foreignLease = (claims: ReadonlyArray<ForeignClaim>) => Array.findFirst(claims, ForeignClaim.guards.Lease)
 
-const foreignSetter = (claims: ReadonlyArray<ForeignClaim>) => Array.findFirst(claims, ForeignClaim.$is("AgentControl"))
-
-const unlessHeld = (held: boolean, keys: Option.Option<string>) => (held ? Option.none<string>() : keys)
-
-export const SessionNotice = ({
-  notice,
-  held,
-  columns,
-}: {
-  readonly notice: PauseNotice
-  readonly held: boolean
-  readonly columns: number
-}) => {
-  const theme = useTheme()
-
-  const keys = {
-    pause: unlessHeld(held, useCommandKeys(CommandMap.debug_pause_resume)),
-    attach: unlessHeld(held, useCommandKeys(CommandMap.debug_attach)),
-  }
-
-  const { text, hint } = fittedForm(noticeForms(notice, keys), columns)
-
-  return (
-    <SafeText height={1} flexShrink={0} wrapMode="none" truncate fg={tone(theme, notice)}>
-      {text}
-      {Option.match(hint, {
-        onNone: () => null,
-        onSome: ({ before, keys: bound, after }) => (
-          <>
-            {before}
-            <SafeSpan fg={theme.accent}>{bound}</SafeSpan>
-            {after}
-          </>
-        ),
-      })}
-    </SafeText>
-  )
-}
+const foreignSetter = (claims: ReadonlyArray<ForeignClaim>) => Array.findFirst(claims, ForeignClaim.guards.AgentControl)
 
 const notThisTui = (ownLabel: boolean) => (ownLabel ? ", not this TUI" : "")
 
@@ -292,41 +237,5 @@ export const controlForms = ({
       ...Array.flatMap(texts, shortenedForms(columns, SHORTEST_LABEL, [unhinted])),
     ],
     form(last.text(endEllipsis(last.label, SHORTEST_LABEL))),
-  )
-}
-
-export const ControlNotice = ({
-  status,
-  claims,
-  columns,
-}: {
-  readonly status: DebuggerStatus
-  readonly claims: ReadonlyArray<ForeignClaim>
-  readonly columns: number
-}) => {
-  const theme = useTheme()
-  const key = useCommandKeys(CommandMap.debug_agent_control)
-  const { text, hint } = fittedForm(controlForms({ status, claims, key, columns }), columns)
-
-  return (
-    <SafeText
-      height={1}
-      flexShrink={0}
-      wrapMode="none"
-      truncate
-      fg={Option.isSome(agentHolder(status)) || claims.length > 0 ? theme.warning : theme.textMuted}
-    >
-      {text}
-      {Option.match(hint, {
-        onNone: () => null,
-        onSome: ({ before, keys: bound, after }) => (
-          <>
-            {before}
-            <SafeSpan fg={theme.accent}>{bound}</SafeSpan>
-            {after}
-          </>
-        ),
-      })}
-    </SafeText>
   )
 }

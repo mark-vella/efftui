@@ -8,7 +8,7 @@ import { CommandMap } from "@efftui/keymap/keybind.ts"
 import type { HexColor, Theme } from "@efftui/theme/palette.ts"
 import { textLine } from "@efftui/ui/text.ts"
 
-import { controlForms, fittedForm, noticeForms } from "./SessionNotice.tsx"
+import { controlForms, fittedForm, noticeForms } from "./notice-forms.ts"
 import { PauseNotice } from "./pause.ts"
 import type { SharedSession } from "./shared-session.ts"
 

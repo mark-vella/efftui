@@ -66,7 +66,7 @@ const accessSummary = (theme: Theme, link: Option.Option<RemoteConnection>) =>
 
 const onOff = (enabled: boolean) => (enabled ? "on" : "off")
 
-const claimed = ForeignClaim.$match({
+const claimed = ForeignClaim.match({
   Lease: () => "debugger held",
   AgentControl: ({ enabled }) => `agent control ${onOff(enabled)}`,
 })

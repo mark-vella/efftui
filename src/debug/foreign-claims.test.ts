@@ -57,7 +57,9 @@ for (const { where, through } of debugLayers) {
         yield* authority.setAgentControl({ enabled: true, by: otherTui })
 
         const claims = yield* claimsWhen(tui, Array.isReadonlyArrayNonEmpty)
-        expect(claims).toEqual([ForeignClaim.AgentControl({ claimant: otherTui, ownLabel: false, enabled: true })])
+        expect(claims).toEqual([
+          ForeignClaim.cases.AgentControl.make({ claimant: otherTui, ownLabel: false, enabled: true }),
+        ])
       }).pipe(Effect.provide(debugOver(running, through))),
     )
 
@@ -69,7 +71,7 @@ for (const { where, through } of debugLayers) {
         yield* authority.acquire(otherTui)
 
         const claims = yield* claimsWhen(tui, Array.isReadonlyArrayNonEmpty)
-        expect(claims).toEqual([ForeignClaim.Lease({ claimant: otherTui, ownLabel: false })])
+        expect(claims).toEqual([ForeignClaim.cases.Lease.make({ claimant: otherTui, ownLabel: false })])
       }).pipe(Effect.provide(debugOver(running, through))),
     )
 
@@ -83,8 +85,8 @@ for (const { where, through } of debugLayers) {
 
         const claims = yield* claimsWhen(tui, (found) => found.length === 2)
         expect(claims).toEqual([
-          ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true }),
-          ForeignClaim.AgentControl({ claimant: tuiConsumer, ownLabel: true, enabled: true }),
+          ForeignClaim.cases.Lease.make({ claimant: tuiConsumer, ownLabel: true }),
+          ForeignClaim.cases.AgentControl.make({ claimant: tuiConsumer, ownLabel: true, enabled: true }),
         ])
       }).pipe(Effect.provide(debugOver(running, through))),
     )
@@ -262,7 +264,7 @@ describe("foreign debugger claims, with changes arriving after this TUI's own ca
         ])
 
         const claims = yield* withStatus(tui, (status) => Option.isSome(status.controller))
-        expect(claims).toEqual([ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })])
+        expect(claims).toEqual([ForeignClaim.cases.Lease.make({ claimant: tuiConsumer, ownLabel: true })])
       }).pipe(Effect.provide(layer))
     }),
   )
@@ -388,7 +390,7 @@ describe("foreign debugger claims, after this TUI's lease ended where it could n
         yield* Queue.offer(changes, leaseTakenAt(2, 3))
 
         const claims = yield* leasedWithoutAttaching(tui)
-        expect(claims).toEqual([ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })])
+        expect(claims).toEqual([ForeignClaim.cases.Lease.make({ claimant: tuiConsumer, ownLabel: true })])
       }).pipe(Effect.provide(layer))
     }),
   )
@@ -409,7 +411,7 @@ describe("foreign debugger claims, after this TUI's lease ended where it could n
         ])
 
         const claims = yield* leasedWithoutAttaching(tui)
-        expect(claims).toEqual([ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })])
+        expect(claims).toEqual([ForeignClaim.cases.Lease.make({ claimant: tuiConsumer, ownLabel: true })])
       }).pipe(Effect.provide(layer))
     }),
   )
@@ -466,7 +468,7 @@ describe("foreign debugger claims, in a session that reports no lease generation
           Option.exists(status.controller, ({ consumer }) => consumer.name === otherTui.name),
         )
 
-        expect([own, other]).toEqual([[], [ForeignClaim.Lease({ claimant: otherTui, ownLabel: false })]])
+        expect([own, other]).toEqual([[], [ForeignClaim.cases.Lease.make({ claimant: otherTui, ownLabel: false })]])
       }).pipe(Effect.provide(layer))
     }),
   )
@@ -497,7 +499,7 @@ for (const { where, through } of debugLayers) {
         yield* authority.acquire(tuiConsumer)
 
         const claims = yield* leasedWithoutAttaching(tui)
-        expect(claims).toEqual([ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })])
+        expect(claims).toEqual([ForeignClaim.cases.Lease.make({ claimant: tuiConsumer, ownLabel: true })])
       }).pipe(Effect.provide(debugOver({ ...checkoutSession, state: Stream.empty }, through))),
   )
 }
@@ -530,7 +532,7 @@ for (const { where, through } of debugLayers) {
         yield* Deferred.succeed(answer, undefined)
 
         const claims = yield* claimsWhen(tui, () => true)
-        expect(claims).toEqual([ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })])
+        expect(claims).toEqual([ForeignClaim.cases.Lease.make({ claimant: tuiConsumer, ownLabel: true })])
       }).pipe(Effect.provide(debugOver({ ...checkoutSession, state: Stream.empty }, through))),
   )
 }
