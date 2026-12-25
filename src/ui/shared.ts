@@ -4,6 +4,7 @@ import * as UiAtom from "effect/ui/UiAtom"
 
 import type { Viewport } from "@efftui/app/scroll.ts"
 import { commandKeysAtom } from "@efftui/keymap/command-keys.ts"
+import { statusKeysAtom } from "@efftui/keymap/status-keys.ts"
 import { themeAtom } from "@efftui/theme/atoms.ts"
 import { builtInThemes, defaultThemeId } from "@efftui/theme/catalog.ts"
 
@@ -16,6 +17,9 @@ export const Palette = UiAtom.share(paletteAtom, { name: "Palette" })
 
 /** The keys bound to each command. */
 export const CommandKeys = UiAtom.share(commandKeysAtom, { name: "CommandKeys" })
+
+/** The keys that work now and the keys of an unfinished sequence, for the status line. */
+export const StatusKeys = UiAtom.share(statusKeysAtom, { name: "StatusKeys" })
 
 export const terminalSizeAtom = Atom.make<Viewport>({ columns: 0, rows: 0 }).pipe(Atom.keepAlive)
 

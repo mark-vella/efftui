@@ -8,6 +8,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as Atom from "effect/reactivity/Atom"
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
+import * as UiAtom from "effect/ui/UiAtom"
 
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
@@ -43,6 +44,12 @@ export const sessionLinkAtom = appRuntime.atom(
     ),
     Stream.unwrap,
   ),
+)
+
+/** `sessionLinkAtom` for components, with no session until the first value is there. */
+export const SessionLink = UiAtom.share(
+  Atom.map(sessionLinkAtom, (result) => result.pipe(AsyncResult.value, Option.flatten)),
+  { name: "SessionLink" },
 )
 
 export type PaneVisibility = { readonly type: "PANE.SHOWN" } | { readonly type: "PANE.HIDDEN" }

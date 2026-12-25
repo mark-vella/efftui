@@ -1,0 +1,252 @@
+import * as Array from "effect/Array"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+
+import * as OpenTui from "@effect/ui-opentui/OpenTui"
+import { SessionLink } from "@efftui/app/atoms.ts"
+import { ForeignClaim, SessionView } from "@efftui/debug/session.ts"
+import { consumerLabel } from "@efftui/debugger/domain.ts"
+import type { KeyHint, StatusHint } from "@efftui/keymap/status-keys.ts"
+import { RemoteConnection } from "@efftui/remote/RemoteSession.ts"
+import type { Theme } from "@efftui/theme/palette.ts"
+
+import packageJson from "#package.json" with { type: "json" }
+
+import { cellWidth, endEllipsis, labelText } from "./display-text.ts"
+import * as Shared from "./shared.ts"
+import { safeText } from "./text.ts"
+
+type Summary = {
+  readonly color: string
+  readonly text: string
+  readonly compact: string
+  readonly within: (cells: number) => string
+}
+
+const summary = (color: string, text: string, compact: string = text): Summary => ({
+  color,
+  text,
+  compact,
+  within: (cells) => (cells <= cellWidth(compact) ? compact : endEllipsis(text, cells)),
+})
+
+const debugSummary = (theme: Theme, session: SessionView): Option.Option<Summary> =>
+  SessionView.match(session, {
+    Detached: () => Option.none(),
+    Attaching: () => Option.some(summary(theme.info, "debug attaching")),
+    Attached: ({ pause }) =>
+      Option.some(
+        Option.isSome(pause) ? summary(theme.warning, "debug paused") : summary(theme.success, "debug running"),
+      ),
+    Detaching: () => Option.some(summary(theme.textMuted, "debug detaching")),
+    Failed: () => Option.some(summary(theme.error, "debug failed")),
+  })
+
+const versionSummary = (theme: Theme, link: Option.Option<RemoteConnection>) =>
+  Option.flatMap(link, (connection): Option.Option<Summary> =>
+    RemoteConnection.$is("Connected")(connection) && connection.version !== packageJson.version
+      ? Option.some(
+          summary(
+            theme.warning,
+            `session runs efftui ${connection.version}, this is ${packageJson.version}`,
+            `session runs efftui ${connection.version}`,
+          ),
+        )
+      : Option.none(),
+  )
+
+const accessSummary = (theme: Theme, link: Option.Option<RemoteConnection>) =>
+  Option.flatMap(link, (connection): Option.Option<Summary> =>
+    RemoteConnection.$is("Connected")(connection) && connection.readOnly !== undefined
+      ? Option.some(
+          summary(theme.warning, `read-only · efftui --adopt · from ${connection.readOnly.sessionCwd}`, "read-only"),
+        )
+      : Option.none(),
+  )
+
+const onOff = (enabled: boolean) => (enabled ? "on" : "off")
+
+const claimed = ForeignClaim.match({
+  Lease: () => "debugger held",
+  AgentControl: ({ enabled }) => `agent control ${onOff(enabled)}`,
+})
+
+const NOT_THIS_TUI = ", not this TUI"
+
+const LABEL_MINIMUM = 8
+
+const claimSummary =
+  (theme: Theme) =>
+  (claim: ForeignClaim): Summary => {
+    const label = labelText(consumerLabel(claim.claimant))
+    const named = (shown: string) => `${claimed(claim)} by ${shown}${claim.ownLabel ? NOT_THIS_TUI : ""}`
+    const compact = claim.ownLabel ? `${claimed(claim)}${NOT_THIS_TUI}` : named(endEllipsis(label, LABEL_MINIMUM))
+    const labelCells = (cells: number) => cells - cellWidth(named(""))
+
+    return {
+      color: theme.warning,
+      text: named(label),
+      compact,
+      within: (cells) =>
+        labelCells(cells) >= Number.min(cellWidth(label), LABEL_MINIMUM)
+          ? named(endEllipsis(label, labelCells(cells)))
+          : compact,
+    }
+  }
+
+const LEFT_PADDING = 1
+
+const BULLET = "● "
+
+const SEPARATOR = " │ "
+
+const HINT_GAP = 2
+
+const PENDING_SUFFIX = " …"
+
+const hintsWidth = (hints: ReadonlyArray<KeyHint>) =>
+  Number.sumAll(hints.map((hint) => cellWidth(hint.keys) + 1 + cellWidth(hint.label))) +
+  HINT_GAP * Number.max(hints.length - 1, 0)
+
+const segmentWidth = (text: string) => cellWidth(BULLET) + cellWidth(text) + cellWidth(SEPARATOR)
+
+const compactWidth = (summaries: ReadonlyArray<Summary>) =>
+  Number.sumAll(summaries.map((entry) => segmentWidth(entry.compact)))
+
+type Shown = { readonly color: string; readonly text: string }
+
+const grown = (summaries: ReadonlyArray<Summary>, room: number): ReadonlyArray<Shown> =>
+  Array.reduce(
+    Array.reverse(summaries),
+    { kept: Array.empty<Shown>(), left: Number.max(0, room - compactWidth(summaries)) },
+    ({ kept, left }, entry) => {
+      const growth = Number.min(left, cellWidth(entry.text) - cellWidth(entry.compact))
+      const text = entry.within(cellWidth(entry.compact) + growth)
+
+      return {
+        kept: [{ color: entry.color, text }, ...kept],
+        left: left - cellWidth(text) + cellWidth(entry.compact),
+      }
+    },
+  ).kept
+
+const cut = (summaries: ReadonlyArray<Summary>, room: number): ReadonlyArray<Shown> =>
+  Array.reduce(summaries, { kept: Array.empty<Shown>(), left: room }, ({ kept, left }, entry) => {
+    const text = endEllipsis(entry.compact, left - segmentWidth(""))
+
+    return text === ""
+      ? { kept, left: 0 }
+      : { kept: [...kept, { color: entry.color, text }], left: left - segmentWidth(text) }
+  }).kept
+
+const fittedSummaries = (
+  others: ReadonlyArray<Summary>,
+  claims: ReadonlyArray<Summary>,
+  { room, row }: { readonly room: number; readonly row: number },
+) => {
+  const limit = Array.isReadonlyArrayEmpty(claims) ? row : Number.max(room, Number.min(compactWidth(claims), row))
+
+  const kept = Array.reduce(
+    others,
+    { kept: Array.empty<Summary>(), left: limit - compactWidth(claims) },
+    (fitting, other) =>
+      segmentWidth(other.compact) <= fitting.left
+        ? { kept: [...fitting.kept, other], left: fitting.left - segmentWidth(other.compact) }
+        : fitting,
+  ).kept
+
+  const shown = [...kept, ...claims]
+
+  return compactWidth(shown) <= limit ? grown(shown, room) : cut(shown, limit)
+}
+
+type H = OpenTui.H<never>
+
+const hintText = (h: H, theme: Theme, hint: KeyHint) =>
+  safeText(
+    h,
+    { wrapMode: "none", flexShrink: 0 },
+    { text: hint.keys, fg: theme.accent },
+    { text: ` ${hint.label}`, fg: theme.textMuted },
+  )
+
+const hintRow = (h: H, theme: Theme, hints: ReadonlyArray<StatusHint>) =>
+  h.box
+    .style({
+      flexGrow: 1,
+      flexBasis: 0,
+      height: 1,
+      flexDirection: "row",
+      flexWrap: "wrap",
+      columnGap: HINT_GAP,
+      overflow: "hidden",
+    })
+    .children(Array.map(hints, (hint) => hintText(h, theme, hint)))
+
+const pendingText = (h: H, theme: Theme, keys: string) =>
+  safeText(
+    h,
+    { wrapMode: "none", truncate: true },
+    { text: keys, fg: theme.accent },
+    { text: PENDING_SUFFIX, fg: theme.textMuted },
+  )
+
+const segmentText = (h: H, theme: Theme, shown: Shown) =>
+  safeText(
+    h,
+    { wrapMode: "none", flexShrink: 0, fg: theme.text },
+    { text: `${BULLET}${shown.text}`, fg: shown.color },
+    { text: SEPARATOR, fg: theme.border },
+  )
+
+/** The bottom row: the session link, the debug session and who else holds it, then the keys that work now. */
+export const StatusLine = OpenTui.component({
+  name: "StatusLine",
+  props: Schema.Struct({ session: SessionView, claims: Schema.Array(ForeignClaim) }),
+  model: Schema.Null,
+  message: Schema.Never,
+  reads: { theme: Shared.Palette, keys: Shared.StatusKeys, terminal: Shared.TerminalSize, link: SessionLink },
+}).make({
+  init: () => null,
+  update: ($) => $.model,
+  view: (h) => {
+    const { theme, keys, terminal, link } = h.reads
+    const { session, claims } = h.props
+
+    const others = Array.getSomes([
+      accessSummary(theme, link),
+      versionSummary(theme, link),
+      debugSummary(theme, session),
+    ])
+
+    const pinned = Array.filter(keys.hints, (hint) => hint.pinned)
+    const unpinned = Array.filter(keys.hints, (hint) => !hint.pinned)
+
+    const reserved = Option.match(keys.pending, {
+      onNone: () => hintsWidth(pinned),
+      onSome: (pending) => cellWidth(pending) + cellWidth(PENDING_SUFFIX),
+    })
+
+    const summaries = fittedSummaries(others, Array.map(claims, claimSummary(theme)), {
+      room: terminal.columns - LEFT_PADDING - reserved,
+      row: terminal.columns - LEFT_PADDING,
+    })
+
+    return h.box
+      .style({
+        height: 1,
+        flexShrink: 0,
+        flexDirection: "row",
+        paddingLeft: LEFT_PADDING,
+        backgroundColor: theme.backgroundPanel,
+      })
+      .children(
+        Array.map(summaries, (shown) => segmentText(h, theme, shown)),
+        Option.match(keys.pending, {
+          onNone: () => hintRow(h, theme, [...pinned, ...unpinned]),
+          onSome: (pending) => pendingText(h, theme, pending),
+        }),
+      )
+  },
+})
