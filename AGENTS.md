@@ -164,9 +164,11 @@ section moves, the React and XState rules above hold for it. Read `repos/effect/
 - Shared parts: `src/ui/text.ts` (the only file that may use `h.text`, `h.span` and the other text elements),
   `src/ui/measured.ts`, `src/ui/split-pane.ts`, `src/ui/shared.ts` and `src/keymap/KeyCommands.ts`. Add to one of them
   only what the view you are writing needs.
-- `src/app/panes.ts` and `src/app/PanesSlot.tsx` draw the components inside the React shell. The header, status line and
-  notices stay React until slice 7, and the shell, dialogs and keymap registration until slice 8, which deletes both
-  files. Slice 9 removes React, XState, their lint rules and the rules above that name them.
+- `src/app/panes.ts` is the root component: it draws everything from the header to the status line. A fact that a pane and
+  one of those lines both show goes up from the pane as an event and back down as a prop, so every frame shows one value.
+  `src/app/agreement.test.tsx` checks this while the session changes.
+- `src/app/Shell.tsx` is the React that is left: the overlays. Slice 8 moves them and the keymap registration and deletes
+  it. Slice 9 removes React, XState, their lint rules and the rules above that name them.
 - Test a component with `src/testing/component.ts`: mount it with `TestHost.mount`, send keys with `press`, wait with
   `reach`.
 

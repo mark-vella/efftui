@@ -12,7 +12,7 @@ import { Selected } from "./selection.ts"
 export type CommandRequest = typeof CommandRequest.Type
 
 /**
- * A command for the commands machine. Copy and reveal carry what the pane that owns the selection had under its
+ * A command for the notice line. Copy and reveal carry what the pane that owns the selection had under its
  * cursor. Export acts on the whole session. SaveTheme keeps the theme chosen in the picker for the next run.
  */
 export const CommandRequest = Schema.TaggedUnion({
@@ -24,7 +24,7 @@ export const CommandRequest = Schema.TaggedUnion({
 })
 
 /**
- * Carries commands to the commands machine, oldest first, and a command made while another runs waits its turn. A
+ * Carries commands to the notice line, oldest first, and a command made while another runs waits its turn. A
  * pane's copy and reveal arrive in the order that pane handled them, after the cursor moves before them. Commands from
  * different machines, such as a copy and an export pressed in one burst, arrive in the order those machines got to
  * them, so they can interleave. `next` waits for the oldest one.

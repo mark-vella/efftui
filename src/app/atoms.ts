@@ -2,7 +2,9 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
+import * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as Atom from "effect/reactivity/Atom"
+import * as UiAtom from "effect/ui/UiAtom"
 
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
@@ -16,16 +18,12 @@ const app = createActorAtoms(appRuntime, appMachine)
 
 export const appActor = app.actor
 
-export const surfaceAtom = app.select((snapshot) => snapshot.context.surface)
-
-export const viewsAtom = app.select((snapshot) => snapshot.context.views)
-
 export const modeAtom = app.select((snapshot) => topMode(snapshot.context.modes))
 
 export const appConfigAtom = Atom.keepAlive(appRuntime.atom(Effect.service(AppConfig)))
 
 /** The connection to the session the app reads through its API, or `None` while the session runs in the app. */
-export const sessionLinkAtom = appRuntime.atom(
+const sessionLinkAtom = appRuntime.atom(
   Effect.serviceOption(RemoteSession).pipe(
     Effect.map(
       Option.match({
@@ -35,4 +33,10 @@ export const sessionLinkAtom = appRuntime.atom(
     ),
     Stream.unwrap,
   ),
+)
+
+/** `sessionLinkAtom` for components, with no session until the first value is there. */
+export const SessionLink = UiAtom.share(
+  Atom.map(sessionLinkAtom, (result) => result.pipe(AsyncResult.value, Option.flatten)),
+  { name: "SessionLink" },
 )

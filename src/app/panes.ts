@@ -11,8 +11,12 @@ import * as Renderer from "effect/ui/Renderer"
 
 import * as OpenTui from "@effect/ui-opentui/OpenTui"
 import * as OpenTuiHost from "@effect/ui-opentui/OpenTuiHost"
-import { ClientsPane } from "@efftui/clients/views/list/ClientsPane.ts"
-import { DebugSection } from "@efftui/debug/wiring.ts"
+import { ServerView } from "@efftui/clients/server-view.ts"
+import { ClientsEvents, ClientsPane } from "@efftui/clients/views/list/ClientsPane.ts"
+import { NoticeLine } from "@efftui/commands/NoticeLine.ts"
+import { ForeignClaim, initialSession, sessionView, SessionView } from "@efftui/debug/session.ts"
+import { DebugSection, DebugSectionEvents } from "@efftui/debug/wiring.ts"
+import { ClientsView } from "@efftui/devtools/domain.ts"
 import { KeyCommands, keyCommandsLayer } from "@efftui/keymap/KeyCommands.ts"
 import { MetricsSection } from "@efftui/metrics/wiring.ts"
 import { FlamePane } from "@efftui/tracer/views/flame/FlamePane.ts"
@@ -20,26 +24,39 @@ import { HeatmapPane } from "@efftui/tracer/views/heatmap/HeatmapPane.ts"
 import { OperationsPane } from "@efftui/tracer/views/operations/OperationsPane.ts"
 import { TracerEvents, TracerPane } from "@efftui/tracer/views/tree/TracerPane.ts"
 import { WaterfallEvents, WaterfallPane } from "@efftui/tracer/views/waterfall/WaterfallPane.ts"
-import { crashedPane } from "@efftui/ui/crashed-pane.ts"
+import { StatusLine } from "@efftui/ui/StatusLine.ts"
+import { crashedLine, crashedPane } from "@efftui/ui/crashed-pane.ts"
+import { headerRows } from "@efftui/ui/layout-budget.ts"
+import { reconnectBanner } from "@efftui/ui/reconnect-banner.ts"
 import * as Shared from "@efftui/ui/shared.ts"
+import { safeText } from "@efftui/ui/text.ts"
 import { BoxRenderable, CliRenderEvents } from "@opentui/core"
 import type { CliRenderer } from "@opentui/core"
 
+import { Header } from "./Header.ts"
+import { SessionLink } from "./atoms.ts"
 import { Pane } from "./machine.ts"
 import type { AppServices } from "./runtime.ts"
 import { SurfaceId } from "./surfaces.ts"
 import { CurrentViews } from "./views.ts"
 
 /*
- * The bridge between the React shell and the panes that are Effect UI components: one Effect UI root, drawing into a box
- * that PanesSlot.tsx places in the shell. Slice 8 of the move to Effect UI makes the shell a component and deletes both
- * files.
+ * The app from the header to the status line, as one Effect UI root. Shell.tsx puts it on the screen and
+ * draws the overlays above it. Slice 8 of the move to Effect UI makes the overlays components too, and deletes
+ * Shell.tsx.
  */
 
-const PanesProps = Schema.Struct({ surface: SurfaceId, views: CurrentViews, focus: Pane })
+const PanesProps = Schema.Struct({
+  surface: SurfaceId,
+  views: CurrentViews,
+  focus: Pane,
+  problem: Schema.Option(Schema.String),
+})
+
+type Shown = Pick<typeof PanesProps.Type, "surface" | "views" | "focus">
 
 /** The component that draws the current view. */
-const shownPane = (shown: Pick<typeof PanesProps.Type, "surface" | "views">) =>
+const shownPane = (shown: Pick<Shown, "surface" | "views">) =>
   Match.value(shown.surface).pipe(
     Match.when("clients", () => "clients" as const),
     Match.when("metrics", () => "metrics" as const),
@@ -48,27 +65,40 @@ const shownPane = (shown: Pick<typeof PanesProps.Type, "surface" | "views">) =>
     Match.exhaustive,
   )
 
-/** What one pane shows of another: the span under the Tree's cursor, and the trace the Waterfall has selected. */
+const PanesMessage = Schema.Union([TracerEvents, WaterfallEvents, ClientsEvents, DebugSectionEvents])
+
+/**
+ * What more than one part of the screen shows: the server, the clients and the debug session, the span under the
+ * Tree's cursor, and the trace the Waterfall has selected. The pane that reads a fact sends it up, and the others get
+ * it as props, so they show it in the same frame.
+ */
 const PanesModel = Schema.Struct({
+  server: ServerView,
+  clients: ClientsView,
+  session: SessionView,
+  claims: Schema.Array(ForeignClaim),
   treeSpan: Schema.Option(Schema.String),
   waterfallTrace: Schema.Option(Schema.String),
 })
-
-const PanesMessage = Schema.Union([TracerEvents, WaterfallEvents])
 
 const Panes = OpenTui.component({
   name: "Panes",
   props: PanesProps,
   model: PanesModel,
   message: PanesMessage,
-  reads: { theme: Shared.Palette },
+  reads: { theme: Shared.Palette, link: SessionLink },
   // Bound children, so a pane keeps its state and its subscriptions while another view shows.
   children: (panes) => {
-    const { focus } = panes.props
+    const { surface, views, focus } = panes.props
+    const { server, clients, session, claims, treeSpan, waterfallTrace } = panes.model
     const shown = shownPane(panes.props)
 
     return {
-      clients: Component.child(ClientsPane, { props: { focus, active: shown === "clients" } }),
+      header: Component.child(Header, { props: { surface, views, server, clients } }),
+      clients: Component.child(ClientsPane, {
+        props: { focus, active: shown === "clients" },
+        onEmit: (event) => event,
+      }),
       tree: Component.child(TracerPane, {
         props: { focus, active: shown === "tree" },
         onEmit: (event) => event,
@@ -78,42 +108,73 @@ const Panes = OpenTui.component({
       }),
       heatmap: Component.child(HeatmapPane, { props: { focus, active: shown === "heatmap" } }),
       metrics: Component.child(MetricsSection, {
-        props: { view: panes.props.views.metrics, focus, active: shown === "metrics" },
+        props: { view: views.metrics, focus, active: shown === "metrics" },
       }),
-      debug: Component.child(DebugSection, { props: panes.props }),
+      debug: Component.child(DebugSection, { props: { surface, focus }, onEmit: (event) => event }),
       waterfall: Component.child(WaterfallPane, {
-        props: { focus, active: shown === "waterfall", treeSpan: panes.model.treeSpan },
+        props: { focus, active: shown === "waterfall", treeSpan },
         onEmit: (event) => event,
       }),
-      flame: Component.child(FlamePane, {
-        props: { focus, active: shown === "flame", waterfallTrace: panes.model.waterfallTrace },
-      }),
+      flame: Component.child(FlamePane, { props: { focus, active: shown === "flame", waterfallTrace } }),
+      notice: Component.child(NoticeLine),
+      status: Component.child(StatusLine, { props: { session, claims } }),
     }
   },
 }).make({
-  init: () => ({ treeSpan: Option.none(), waterfallTrace: Option.none() }),
+  init: () => ({
+    server: ServerView.cases.Initializing.make({}),
+    clients: { clients: [], active: Option.none() },
+    session: sessionView(initialSession),
+    claims: [],
+    treeSpan: Option.none(),
+    waterfallTrace: Option.none(),
+  }),
   update: ($, message) =>
     Match.valueTags(message, {
       SelectedSpan: ({ spanId }) => $.evolve({ treeSpan: spanId }),
       SelectedTrace: ({ rootId }) => $.evolve({ waterfallTrace: rootId }),
+      ChangedServer: (change) => $.evolve({ server: change.server }),
+      ChangedClients: (change) => $.evolve({ clients: change.view }),
+      ChangedSession: (change) => $.evolve({ session: change.view, claims: change.claims }),
     }),
   view: (h) => {
-    const fallback = (crash: AsyncResult.Failure<never, unknown>) => crashedPane({ h, theme: h.reads.theme, crash })
+    const { theme, link } = h.reads
+    const pane = (crash: AsyncResult.Failure<never, unknown>) => crashedPane({ h, theme, crash })
 
-    return h.box.style({ flexGrow: 1, flexDirection: "row" }).children(h.children[shownPane(h.props)]({ fallback }))
+    const line = (rows: number) => (crash: AsyncResult.Failure<never, unknown>) =>
+      crashedLine({ h, theme, crash, rows })
+
+    return h.box
+      .style({ width: "100%", height: "100%", flexDirection: "column", backgroundColor: theme.background })
+      .children(
+        h.children.header({ fallback: line(headerRows) }),
+        h.box.style({ flexGrow: 1, flexDirection: "row" }).children(h.children[shownPane(h.props)]({ fallback: pane })),
+        h.children.notice({ fallback: line(1) }),
+        Option.match(h.props.problem, {
+          onNone: () => null,
+          onSome: (problem) =>
+            h.box
+              .style({ flexShrink: 0, paddingLeft: 1, backgroundColor: theme.backgroundPanel })
+              .children(safeText(h, { fg: theme.error }, problem)),
+        }),
+        h.children.status({ fallback: line(1) }),
+        reconnectBanner({ h, theme, link }),
+      )
   },
 })
 
-/** Mounts the panes for as long as the current scope is open. They are drawn once `attach` gets the shell's box. */
+/** Mounts the app for as long as the current scope is open. It is drawn once `attach` gets the shell's box. */
 export const mountPanes = Effect.fn("mountPanes")(function* (options: {
   readonly renderer: CliRenderer
   readonly registry: AtomRegistry.AtomRegistry
   readonly services: Context.Context<AppServices>
-  readonly shown: typeof PanesProps.Type
+  readonly shown: Shown
+  readonly problem: Option.Option<string>
 }) {
-  const { renderer, registry } = options
-  const container = new BoxRenderable(renderer.root.ctx, { id: "panes", flexGrow: 1, flexDirection: "row" })
+  const { renderer, registry, problem } = options
+  const container = new BoxRenderable(renderer.root.ctx, { id: "panes", width: "100%", height: "100%" })
   const resize = () => registry.set(Shared.terminalSizeAtom, { columns: renderer.width, rows: renderer.height })
+  const propsOf = ({ surface, views, focus }: Shown) => ({ surface, views, focus, problem })
 
   resize()
   yield* Effect.acquireRelease(
@@ -124,7 +185,7 @@ export const mountPanes = Effect.fn("mountPanes")(function* (options: {
   // Built in the app's scope: provided to the mount as layers, they would close as soon as it returned.
   const host = yield* Layer.build(Layer.mergeAll(OpenTuiHost.layerFromRenderer(renderer), keyCommandsLayer))
 
-  const root = yield* Renderer.mount(Panes, options.shown, container, { head: false }).pipe(
+  const root = yield* Renderer.mount(Panes, propsOf(options.shown), container, { head: false }).pipe(
     Effect.provideService(AtomRegistry.AtomRegistry, registry),
     Effect.provideContext(Context.merge(options.services, host)),
   )
@@ -133,7 +194,7 @@ export const mountPanes = Effect.fn("mountPanes")(function* (options: {
     attach: (slot: BoxRenderable | null) => {
       slot?.add(container)
     },
-    show: root.setProps,
+    show: (shown: Shown) => root.setProps(propsOf(shown)),
     publish: Context.get(host, KeyCommands).publish,
   }
 })

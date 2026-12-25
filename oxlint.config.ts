@@ -128,7 +128,7 @@ export default defineConfig(
           ],
           // A DOM attribute list: OpenTUI's intrinsic elements take renderable props such as flexDirection and fg.
           "react/no-unknown-property": "off",
-          // Option.match and Array.match take JSX-returning callbacks under onSome, onEmpty and the like, run them during render and return elements, not component types, so they define no component (src/ui/StatusLine.tsx).
+          // Option.match and Array.match take JSX-returning callbacks under onSome, onEmpty and the like, run them during render and return elements, not component types, so they define no component (src/ui/WhichKey.tsx).
           "react/no-unstable-nested-components": ["error", { propNamePattern: "on*" }],
           // tsconfig.json compiles JSX with the automatic runtime (jsx: react-jsx, jsxImportSource: @opentui/react), so React need not be in scope.
           "react/react-in-jsx-scope": "off",
@@ -139,7 +139,6 @@ export default defineConfig(
         files: [
           "src/**/*.test.{ts,tsx}",
           "src/testing/**",
-          "src/commands/machine.ts",
           "src/config/AppConfig.ts",
           "src/release/git/Git.ts",
           "src/remote/layer.ts",

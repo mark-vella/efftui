@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Stream from "effect/Stream"
 
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { appLayerOn } from "@efftui/testing/app-layer.ts"
 import { frameShowing, press, settledFrame, startSession } from "@efftui/testing/app-session.ts"
+import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { headerRows } from "@efftui/ui/layout-budget.ts"
 
 const copyDies = Layer.succeed(CommandRequests, {
   request: Effect.fn("CommandRequests.request")(() => Effect.die(new Error("the copy broke"))),
@@ -40,4 +43,18 @@ test("the Metrics section says so when it crashes", async () => {
   await frameShowing(setup, "This pane crashed. Restart efftui to get it back.")
 
   expect(await settledFrame(setup)).toContain("the copy broke")
+})
+
+test("a header and a notice line that crash say so in their rows, and the panes keep working", async () => {
+  const brokenLines = Layer.mergeAll(
+    Layer.mock(SpanStore)({ trees: Stream.die(new Error("the spans broke")) }),
+    Layer.mock(CommandRequests)({ next: Effect.die(new Error("the commands broke")) }),
+  ).pipe(Layer.provideMerge(appLayerOn(0)))
+
+  const setup = await startSession(brokenLines, { width: 120, height: 34 })
+  const frame = await frameShowing(setup, "the commands broke")
+
+  expect(frame.split("\n")[0]).toStartWith(" This line crashed. Restart efftui to get it back. Error: the spans broke")
+  expect(frame.split("\n")[headerRows]).toContain("Clients")
+  expect(frame.trimEnd().split("\n").at(-1)).toContain("? help")
 })
