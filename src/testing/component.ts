@@ -14,7 +14,7 @@ export const componentHost = Layer.mergeAll(TestHost.layer(), keyCommandsLayer, 
 
 /** Sends commands to the mounted panes in one go, as the keymap does for keys that arrive in one read. */
 export const press = (...commands: ReadonlyArray<CommandId>) =>
-  KeyCommands.use(({ publish }) => Effect.sync(() => Array.forEach(commands, publish)))
+  KeyCommands.use((keyCommands) => Effect.sync(() => Array.forEach(commands, keyCommands.publish)))
 
 type Mounted<Model> = { readonly model: () => Model | undefined }
 

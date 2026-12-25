@@ -32,8 +32,10 @@ const Panes = OpenTui.component({
   model: Schema.Null,
   message: Schema.Never,
   // Bound children, so a pane keeps its state and its subscriptions while another surface shows.
-  children: ({ props }) => ({
-    clients: Component.child(ClientsPane, { props: { focus: props.focus, active: props.surface === "clients" } }),
+  children: (panes) => ({
+    clients: Component.child(ClientsPane, {
+      props: { focus: panes.props.focus, active: panes.props.surface === "clients" },
+    }),
   }),
 }).make({
   init: () => null,

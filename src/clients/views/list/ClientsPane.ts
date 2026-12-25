@@ -1,7 +1,6 @@
 import * as Array from "effect/Array"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
-import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -17,13 +16,13 @@ import { Pane } from "@efftui/app/machine.ts"
 import { Viewport } from "@efftui/app/scroll.ts"
 import { surfaces } from "@efftui/app/surfaces.ts"
 import { ServerView, toServerView } from "@efftui/clients/server-view.ts"
-import { CommandRequest, CommandRequests, reportSessionFailure } from "@efftui/commands/CommandRequests.ts"
+import * as CommandRequests from "@efftui/commands/CommandRequests.ts"
 import { RequestCommand, requestCommandLayer } from "@efftui/commands/RequestCommand.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ClientsView } from "@efftui/devtools/domain.ts"
 import type { ClientInfo } from "@efftui/devtools/domain.ts"
 import { onCommands } from "@efftui/keymap/KeyCommands.ts"
-import type { CommandKeys as BoundKeys } from "@efftui/keymap/command-keys.ts"
+import type { CommandKeys } from "@efftui/keymap/command-keys.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
@@ -31,7 +30,7 @@ import type { Theme } from "@efftui/theme/palette.ts"
 import { padEndToCells } from "@efftui/ui/display-text.ts"
 import { paneFrame } from "@efftui/ui/frame.ts"
 import { Measure } from "@efftui/ui/measured.ts"
-import { CommandKeys, Palette, TerminalSize } from "@efftui/ui/shared.ts"
+import * as Shared from "@efftui/ui/shared.ts"
 import { shownLayout } from "@efftui/ui/split-pane.ts"
 import { safeText, textLine } from "@efftui/ui/text.ts"
 import { TextAttributes } from "@opentui/core"
@@ -85,19 +84,19 @@ class WriteSession extends Command.Service<WriteSession>()("clients/WriteSession
 const writeSessionLayer = WriteSession.toLayer(
   Effect.gen(function* () {
     const writes = yield* SessionWrites
-    const requests = yield* CommandRequests
+    const requests = yield* CommandRequests.CommandRequests
 
     const written = SessionWrite.match({
       StartServer: () => Effect.asVoid(writes.startServer(tuiConsumer)),
       StopServer: () => Effect.asVoid(writes.stopServer(tuiConsumer)),
       ToggleServer: () => Effect.asVoid(writes.toggleServer(tuiConsumer)),
-      SelectClient: ({ id }) => Effect.asVoid(writes.selectClient(tuiConsumer, id)),
+      SelectClient: (client) => Effect.asVoid(writes.selectClient(tuiConsumer, client.id)),
     })
 
-    return ({ write }) =>
-      written(write).pipe(
-        reportSessionFailure,
-        Effect.provideService(CommandRequests, requests),
+    return (args) =>
+      written(args.write).pipe(
+        CommandRequests.reportSessionFailure,
+        Effect.provideService(CommandRequests.CommandRequests, requests),
         Effect.exit,
         Effect.as(ClientsMessage.CompletedWriteSession()),
       )
@@ -107,8 +106,8 @@ const writeSessionLayer = WriteSession.toLayer(
 const serverChanges = Subscription.make(
   "DevToolsClients.status",
   DevToolsClients.pipe(
-    Effect.map(({ status }) =>
-      Stream.mapEffect(status, (current) =>
+    Effect.map((clients) =>
+      Stream.mapEffect(clients.status, (current) =>
         Effect.map(DateTime.now, (at) => ClientsMessage.ChangedServer({ server: toServerView(current), at })),
       ),
     ),
@@ -119,8 +118,8 @@ const serverChanges = Subscription.make(
 const clientChanges = Subscription.make(
   "DevToolsClients.clients",
   DevToolsClients.pipe(
-    Effect.map(({ clients }) =>
-      Stream.mapEffect(clients, (view) =>
+    Effect.map((devToolsClients) =>
+      Stream.mapEffect(devToolsClients.clients, (view) =>
         Effect.map(DateTime.now, (at) => ClientsMessage.ChangedClients({ view, at })),
       ),
     ),
@@ -151,18 +150,18 @@ const serverLine = (h: H, theme: Theme, server: ServerView) =>
   ServerView.match(server, {
     Initializing: () => safeText(h, { fg: theme.textMuted }, "Initializing server status"),
     Stopped: () => safeText(h, { fg: theme.warning }, "Server stopped"),
-    Starting: ({ port }) => safeText(h, { fg: theme.info }, `Starting server on port ${port}`),
-    Listening: ({ port }) => safeText(h, { fg: theme.success }, `Server listening on port ${port}`),
-    Failed: ({ port, reason }) =>
+    Starting: (starting) => safeText(h, { fg: theme.info }, `Starting server on port ${starting.port}`),
+    Listening: (listening) => safeText(h, { fg: theme.success }, `Server listening on port ${listening.port}`),
+    Failed: (failed) =>
       h.box
         .style({ flexDirection: "column", flexShrink: 0 })
         .children(
-          safeText(h, { fg: theme.error }, `Error starting server on port ${port}`),
-          safeText(h, { fg: theme.textMuted }, reason),
+          safeText(h, { fg: theme.error }, `Error starting server on port ${failed.port}`),
+          safeText(h, { fg: theme.textMuted }, failed.reason),
         ),
   })
 
-const startHint = (h: H, theme: Theme, keys: BoundKeys) => {
+const startHint = (h: H, theme: Theme, keys: CommandKeys) => {
   const startKeys = keys[CommandMap.server_start]
 
   return (
@@ -187,17 +186,13 @@ const connectHelp = (h: H, theme: Theme, port: number) =>
       safeText(h, { fg: theme.accent }, "  )"),
     )
 
-const withoutClients = (
-  h: H,
-  theme: Theme,
-  { server, keys }: { readonly server: ServerView; readonly keys: BoundKeys },
-) =>
-  ServerView.match(server, {
+const withoutClients = (h: H, theme: Theme, shown: { readonly server: ServerView; readonly keys: CommandKeys }) =>
+  ServerView.match(shown.server, {
     Initializing: () => null,
-    Stopped: () => startHint(h, theme, keys),
+    Stopped: () => startHint(h, theme, shown.keys),
     Starting: () => null,
-    Listening: ({ port }) => connectHelp(h, theme, port),
-    Failed: () => startHint(h, theme, keys),
+    Listening: (listening) => connectHelp(h, theme, listening.port),
+    Failed: () => startHint(h, theme, shown.keys),
   })
 
 const clientRow = (
@@ -251,16 +246,20 @@ type LogLine = {
 }
 
 const logLine = State.ConnectionEvent.match({
-  ServerListening: ({ port }): LogLine => ({ subject: "server", text: `listening on port ${port}`, tone: "muted" }),
+  ServerListening: (event): LogLine => ({ subject: "server", text: `listening on port ${event.port}`, tone: "muted" }),
   ServerStopped: (): LogLine => ({ subject: "server", text: "stopped", tone: "warning" }),
-  ServerFailed: ({ port, reason }): LogLine => ({
+  ServerFailed: (event): LogLine => ({
     subject: "server",
-    text: `failed to start on port ${port}: ${reason}`,
+    text: `failed to start on port ${event.port}: ${event.reason}`,
     tone: "error",
   }),
-  ClientConnected: ({ client }): LogLine => ({ subject: clientName(client), text: "connected", tone: "muted" }),
-  ClientDisconnected: ({ client }): LogLine => ({ subject: clientName(client), text: "disconnected", tone: "warning" }),
-  ClientActivated: ({ client }): LogLine => ({ subject: clientName(client), text: "made active", tone: "muted" }),
+  ClientConnected: (event): LogLine => ({ subject: clientName(event.client), text: "connected", tone: "muted" }),
+  ClientDisconnected: (event): LogLine => ({
+    subject: clientName(event.client),
+    text: "disconnected",
+    tone: "warning",
+  }),
+  ClientActivated: (event): LogLine => ({ subject: clientName(event.client), text: "made active", tone: "muted" }),
 })
 
 const logRow = (h: H, theme: Theme, entry: State.LogEntry) => {
@@ -284,7 +283,7 @@ const connectionLog = (h: H, theme: Theme, model: ClientsModel) => {
 
   return h.box
     .style({ flexDirection: "column", flexGrow: 1, flexBasis: 0, overflow: "hidden" })
-    .onMount(Measure().pipe(Mount.map(({ rows }) => ClientsMessage.ResizedLog({ rows }))))
+    .onMount(Measure().pipe(Mount.map((size) => ClientsMessage.ResizedLog({ rows: size.rows }))))
     .children(
       textLine(h, { fg: theme.primary, attributes: TextAttributes.BOLD }, logHeading(entries.length, model.log.length)),
       Array.map(entries, (entry) => logRow(h, theme, entry)),
@@ -293,24 +292,20 @@ const connectionLog = (h: H, theme: Theme, model: ClientsModel) => {
 
 const factValue = (value: State.DetailValue, now: DateTime.Utc) =>
   State.DetailValue.match(value, {
-    Text: ({ text }) => text,
-    Since: ({ at }) => `${clockTime(at)} · ${elapsedSince(at, now)} ago`,
+    Text: (written) => written.text,
+    Since: (since) => `${clockTime(since.at)} · ${elapsedSince(since.at, now)} ago`,
   })
 
-const detailRow = (
-  h: H,
-  theme: Theme,
-  { line, now }: { readonly line: State.DetailLine; readonly now: DateTime.Utc },
-) =>
-  State.DetailLine.match(line, {
-    Heading: ({ text }) => textLine(h, { fg: theme.primary, attributes: TextAttributes.BOLD }, text),
-    Note: ({ text }) => textLine(h, { fg: theme.textMuted }, text),
-    Fact: ({ label, value }) =>
+const detailRow = (h: H, theme: Theme, row: { readonly line: State.DetailLine; readonly now: DateTime.Utc }) =>
+  State.DetailLine.match(row.line, {
+    Heading: (heading) => textLine(h, { fg: theme.primary, attributes: TextAttributes.BOLD }, heading.text),
+    Note: (note) => textLine(h, { fg: theme.textMuted }, note.text),
+    Fact: (fact) =>
       textLine(
         h,
         { fg: theme.text },
-        { text: padEndToCells(label, FACT_LABEL_CELLS), fg: theme.textMuted },
-        factValue(value, now),
+        { text: padEndToCells(fact.label, FACT_LABEL_CELLS), fg: theme.textMuted },
+        factValue(fact.value, row.now),
       ),
     Blank: () => h.box.style({ height: 1, flexShrink: 0 }),
   })
@@ -320,14 +315,14 @@ export const ClientsPane = OpenTui.component({
   props: Schema.Struct({ focus: Pane, active: Schema.Boolean }),
   model: ClientsModel,
   message: ClientsMessage,
-  reads: { theme: Palette, keys: CommandKeys, terminal: TerminalSize },
+  reads: { theme: Shared.Palette, keys: Shared.CommandKeys, terminal: Shared.TerminalSize },
 })
   .make({
     init: () => ({ ...State.initialState, now: epoch, writes: 0 }),
-    subscriptions: ({ props }) => [
+    subscriptions: (pane) => [
       serverChanges,
       clientChanges,
-      ...(props.active ? [seconds] : []),
+      ...(pane.props.active ? [seconds] : []),
       onCommands<Message>({
         [CommandMap.server_start]: ClientsMessage.PressedStartServer(),
         [CommandMap.server_stop]: ClientsMessage.PressedStopServer(),
@@ -335,7 +330,7 @@ export const ClientsPane = OpenTui.component({
         [CommandMap.client_next]: ClientsMessage.MovedCursor({ by: 1 }),
         [CommandMap.client_prev]: ClientsMessage.MovedCursor({ by: -1 }),
         [CommandMap.client_select]: ClientsMessage.PressedActivate(),
-        ...(props.active && {
+        ...(pane.props.active && {
           [CommandMap.details_down]: ClientsMessage.ScrolledDetails({ by: 1 }),
           [CommandMap.details_up]: ClientsMessage.ScrolledDetails({ by: -1 }),
           [CommandMap.value_copy]: ClientsMessage.PressedCopy(),
@@ -351,26 +346,30 @@ export const ClientsPane = OpenTui.component({
 
       const writeWhenIdle = (requested: typeof SessionWrite.Type) => (model.writes === 0 ? write(requested) : model)
 
-      const request = (requested: CommandRequest) => $.run(RequestCommand.make({ request: requested }))
+      const request = (requested: CommandRequests.CommandRequest) => $.run(RequestCommand.make({ request: requested }))
 
       return ClientsMessage.match(message, {
-        ChangedServer: ({ server, at }) => $.evolve({ ...State.serverChanged(model, server, at), now: at }),
-        ChangedClients: ({ view, at }) => $.evolve({ ...State.clientsChanged(model, view, at), now: at }),
-        PassedSecond: ({ now }) => $.evolve({ now }),
+        ChangedServer: (change) =>
+          $.evolve({ ...State.serverChanged(model, change.server, change.at), now: change.at }),
+        ChangedClients: (change) =>
+          $.evolve({ ...State.clientsChanged(model, change.view, change.at), now: change.at }),
+        PassedSecond: (second) => $.evolve({ now: second.now }),
         PressedStartServer: () => writeWhenIdle(SessionWrite.cases.StartServer.make({})),
         PressedStopServer: () => writeWhenIdle(SessionWrite.cases.StopServer.make({})),
         PressedToggleServer: () => write(SessionWrite.cases.ToggleServer.make({})),
         PressedActivate: () =>
           Option.match(State.selectedClient(model), {
             onNone: () => model,
-            onSome: ({ id }) => writeWhenIdle(SessionWrite.cases.SelectClient.make({ id })),
+            onSome: (client) => writeWhenIdle(SessionWrite.cases.SelectClient.make({ id: client.id })),
           }),
-        PressedCopy: () => request(CommandRequest.cases.Copy.make({ selected: State.clientsSelected(model) })),
-        PressedReveal: () => request(CommandRequest.cases.Reveal.make({ selected: State.clientsSelected(model) })),
-        MovedCursor: ({ by }) => $.evolve(State.cursorMoved(model, by)),
-        ScrolledDetails: ({ by }) => $.evolve(State.detailsScrolled(model, by)),
-        ResizedBody: ({ body }) => $.evolve(State.bodyResized(model, body)),
-        ResizedLog: ({ rows }) => $.evolve({ logRows: Option.some(rows) }),
+        PressedCopy: () =>
+          request(CommandRequests.CommandRequest.cases.Copy.make({ selected: State.clientsSelected(model) })),
+        PressedReveal: () =>
+          request(CommandRequests.CommandRequest.cases.Reveal.make({ selected: State.clientsSelected(model) })),
+        MovedCursor: (move) => $.evolve(State.cursorMoved(model, move.by)),
+        ScrolledDetails: (scroll) => $.evolve(State.detailsScrolled(model, scroll.by)),
+        ResizedBody: (resize) => $.evolve(State.bodyResized(model, resize.body)),
+        ResizedLog: (resize) => $.evolve({ logRows: Option.some(resize.rows) }),
         CompletedWriteSession: () => $.evolve({ writes: model.writes - 1 }),
       })
     },
@@ -378,8 +377,8 @@ export const ClientsPane = OpenTui.component({
       const { theme, keys, terminal } = h.reads
       const { focus } = h.props
 
-      const layout = Function.pipe(
-        Option.getOrElse(model.viewport, () => unmeasured),
+      const layout = model.viewport.pipe(
+        Option.getOrElse(() => unmeasured),
         clientsLayout,
         shownLayout("clients", terminal),
       )

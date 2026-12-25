@@ -38,8 +38,9 @@ const serverEvent = (server: ServerView): Option.Option<ConnectionEvent> =>
     Initializing: () => Option.none(),
     Stopped: () => Option.some(ConnectionEvent.cases.ServerStopped.make({})),
     Starting: () => Option.none(),
-    Listening: ({ port }) => Option.some(ConnectionEvent.cases.ServerListening.make({ port })),
-    Failed: ({ port, reason }) => Option.some(ConnectionEvent.cases.ServerFailed.make({ port, reason })),
+    Listening: (listening) => Option.some(ConnectionEvent.cases.ServerListening.make({ port: listening.port })),
+    Failed: (failed) =>
+      Option.some(ConnectionEvent.cases.ServerFailed.make({ port: failed.port, reason: failed.reason })),
   })
 
 const serverEvents = (before: ServerView, after: ServerView) =>
@@ -57,12 +58,12 @@ const clientEvents = (
   before: { readonly clients: ReadonlyArray<ClientInfo>; readonly active: Option.Option<ClientId> },
   after: ClientsView,
 ): ReadonlyArray<ConnectionEvent> => {
-  const activated = Option.filter(after.active, (id) => !Option.contains(before.active, id)).pipe(
+  const maybeActivated = Option.filter(after.active, (id) => !Option.contains(before.active, id)).pipe(
     Option.flatMap((id) => Array.findFirst(after.clients, (client) => client.id === id)),
   )
 
   return [
-    ...activated.pipe(
+    ...maybeActivated.pipe(
       Option.map((client) => ConnectionEvent.cases.ClientActivated.make({ client })),
       Option.toArray,
     ),
@@ -147,7 +148,7 @@ const clientUrl = (server: ServerView, client: ClientInfo) =>
     Initializing: () => "unavailable until server status is known",
     Stopped: () => "unavailable while the server is stopped",
     Starting: () => "unavailable until the server listens",
-    Listening: ({ port }) => `ws://localhost:${port}/?name=${encodeURIComponent(client.name)}`,
+    Listening: (listening) => `ws://localhost:${listening.port}/?name=${encodeURIComponent(client.name)}`,
     Failed: () => "unavailable: the server failed to start",
   })
 
@@ -168,9 +169,9 @@ const clientLines = (state: ClientsState, client: ClientInfo): ReadonlyArray<Det
 const serverStatus = ServerView.match({
   Initializing: () => "initializing",
   Stopped: () => "stopped",
-  Starting: ({ port }) => `starting on port ${port}`,
-  Listening: ({ port }) => `listening on port ${port}`,
-  Failed: ({ port }) => `failed to start on port ${port}`,
+  Starting: (server) => `starting on port ${server.port}`,
+  Listening: (server) => `listening on port ${server.port}`,
+  Failed: (server) => `failed to start on port ${server.port}`,
 })
 
 const serverLines = (state: ClientsState): ReadonlyArray<DetailLine> => [
@@ -181,7 +182,7 @@ const serverLines = (state: ClientsState): ReadonlyArray<DetailLine> => [
     Stopped: () => [],
     Starting: () => [],
     Listening: () => [],
-    Failed: ({ reason }) => [fact("Reason", reason)],
+    Failed: (server) => [fact("Reason", server.reason)],
   }),
   fact("Clients", `${state.clients.length} connected`),
 ]

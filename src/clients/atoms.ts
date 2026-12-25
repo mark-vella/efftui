@@ -15,7 +15,7 @@ const noClients: ClientsView = { clients: [], active: Option.none() }
 
 export const serverAtom = appRuntime.atom(
   DevToolsClients.pipe(
-    Effect.map(({ status }) => Stream.map(status, toServerView)),
+    Effect.map((clients) => Stream.map(clients.status, toServerView)),
     Stream.unwrap,
   ),
   { initialValue: ServerView.cases.Initializing.make({}) },
@@ -23,7 +23,7 @@ export const serverAtom = appRuntime.atom(
 
 const clientsAtom = appRuntime.atom(
   DevToolsClients.pipe(
-    Effect.map(({ clients }) => clients),
+    Effect.map((devToolsClients) => devToolsClients.clients),
     Stream.unwrap,
   ),
   { initialValue: noClients },
@@ -31,12 +31,12 @@ const clientsAtom = appRuntime.atom(
 
 export const clientCountAtom = Atom.map(
   clientsAtom,
-  AsyncResult.map(({ clients }) => clients.length),
+  AsyncResult.map((view) => view.clients.length),
 )
 
 export const activeClientAtom = Atom.map(
   clientsAtom,
-  AsyncResult.map(({ clients, active }) =>
-    Option.flatMap(active, (id) => Array.findFirst(clients, (client) => client.id === id)),
+  AsyncResult.map((view) =>
+    Option.flatMap(view.active, (id) => Array.findFirst(view.clients, (client) => client.id === id)),
   ),
 )

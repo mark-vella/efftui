@@ -32,7 +32,7 @@ const failureReason = (cause: Cause.Cause<SocketServer.SocketServerError>) =>
 
 export const toServerView: (status: ServerStatus) => ServerView = ServerStatus.$match({
   Stopped: () => ServerView.cases.Stopped.make({}),
-  Starting: ({ port }) => ServerView.cases.Starting.make({ port }),
-  Listening: ({ port }) => ServerView.cases.Listening.make({ port }),
-  Failed: ({ port, cause }) => ServerView.cases.Failed.make({ port, reason: failureReason(cause) }),
+  Starting: (server) => ServerView.cases.Starting.make({ port: server.port }),
+  Listening: (server) => ServerView.cases.Listening.make({ port: server.port }),
+  Failed: (server) => ServerView.cases.Failed.make({ port: server.port, reason: failureReason(server.cause) }),
 })
