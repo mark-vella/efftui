@@ -11,9 +11,7 @@ import { SpanStackPane } from "@efftui/debug/views/stack/SpanStackPane.tsx"
 import type { HelpScroll } from "@efftui/keymap/register.ts"
 import { ChartsPane } from "@efftui/metrics/views/charts/ChartsPane.tsx"
 import { MetricsPane } from "@efftui/metrics/views/tree/MetricsPane.tsx"
-import { FlamePane } from "@efftui/tracer/views/flame/FlamePane.tsx"
 import { HeatmapPane } from "@efftui/tracer/views/heatmap/HeatmapPane.tsx"
-import { TimelinePane } from "@efftui/tracer/views/waterfall/TimelinePane.tsx"
 import { AttachDialog } from "@efftui/ui/AttachDialog.tsx"
 import { ConfigProblem } from "@efftui/ui/ConfigProblem.tsx"
 import { HelpPanel } from "@efftui/ui/HelpPanel.tsx"
@@ -36,10 +34,8 @@ import type { CurrentViews } from "./views.ts"
 
 const TracerViews = ({ view, focus }: { readonly view: CurrentViews["tracer"]; readonly focus: Pane }) =>
   Match.value(view).pipe(
-    Match.whenOr("tree", "operations", () => null),
+    Match.whenOr("tree", "operations", "waterfall", "flame", () => null),
     Match.when("heatmap", () => <HeatmapPane focus={focus} />),
-    Match.when("waterfall", () => <TimelinePane focus={focus} />),
-    Match.when("flame", () => <FlamePane focus={focus} />),
     Match.exhaustive,
   )
 

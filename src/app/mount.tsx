@@ -17,9 +17,7 @@ import { metricsCharts } from "@efftui/metrics/views/charts/atoms.ts"
 import { metricsTree } from "@efftui/metrics/views/tree/atoms.ts"
 import { metricsViewActors, syncMetricsChannels } from "@efftui/metrics/wiring.ts"
 import { omarchyAtom, themes } from "@efftui/theme/atoms.ts"
-import { flame } from "@efftui/tracer/views/flame/atoms.ts"
 import { heatmap } from "@efftui/tracer/views/heatmap/atoms.ts"
-import { timeline } from "@efftui/tracer/views/waterfall/atoms.ts"
 import { syncTracerChannels, tracerViewActors } from "@efftui/tracer/wiring.ts"
 import type { CliRenderer, ScrollBoxRenderable } from "@opentui/core"
 import { createDefaultOpenTuiKeymap } from "@opentui/keymap/opentui"
@@ -72,9 +70,7 @@ const mountOn = Effect.fn("mountApp")(function* (
   yield* waitFor(themeActor, (snapshot) => snapshot.matches("ready"))
   yield* AtomRegistry.getResult(registry, omarchyAtom).pipe(Effect.orDie)
 
-  yield* AtomRegistry.getResult(registry, timeline.actor)
   yield* AtomRegistry.getResult(registry, heatmap.actor)
-  yield* AtomRegistry.getResult(registry, flame.actor)
   yield* AtomRegistry.getResult(registry, metricsSection.actor)
   yield* AtomRegistry.getResult(registry, metricsTree.actor)
   yield* AtomRegistry.getResult(registry, metricsCharts.actor)
