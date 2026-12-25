@@ -2,11 +2,13 @@ import * as Array from "effect/Array"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as HashMap from "effect/HashMap"
 import * as Match from "effect/Match"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
+import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -185,10 +187,13 @@ export const factsOf = (context: MetricsContext): MetricsFacts => Struct.omit(co
 
 const releasable = ({ submitted, pending }: OrderedRequests) =>
   Array.unfold(submitted, (seq) =>
-    Option.map(HashMap.get(pending, seq), (request) => [{ seq, request }, seq + 1] as const),
+    pending.pipe(
+      HashMap.get(seq),
+      Option.map((request) => [{ seq, request }, seq + 1] as const),
+    ),
   )
 
-const decodeRequest = Schema.decodeUnknownSync(CommandRequest)
+const decodeRequest = Function.flow(Schema.decodeUnknownResult(CommandRequest), Result.getOrThrow)
 
 const NoPayload = Schema.Struct({})
 
@@ -298,8 +303,8 @@ export const metricsMachine = setupEffect({
       on: {
         "METRICS.RESET": { target: "resetting" },
         "POLLING.RESUME": { target: "resuming" },
-        "INTERVAL.SLOWER": ({ context }) => pollAt(slowerPreset(context.interval)),
-        "INTERVAL.FASTER": ({ context }) => pollAt(fasterPreset(context.interval)),
+        "INTERVAL.SLOWER": ({ context }) => context.interval.pipe(slowerPreset, pollAt),
+        "INTERVAL.FASTER": ({ context }) => context.interval.pipe(fasterPreset, pollAt),
       },
     },
     resetting: {

@@ -1,29 +1,18 @@
 import { describe, expect, test } from "bun:test"
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 
 import { QuantileEstimate } from "@efftui/tracer/DurationBuckets.ts"
-import { operations } from "@efftui/tracer/OperationStats.ts"
-import type { Latency, Operation } from "@efftui/tracer/OperationStats.ts"
+import * as OperationStats from "@efftui/tracer/OperationStats.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
-import { ingestReported, span, spansBeyondAnyNumber, succeededBetween } from "@efftui/tracer/fixtures.ts"
+import * as Fixtures from "@efftui/tracer/fixtures.ts"
 
-import {
-  defaultSort,
-  headerRow,
-  longestTotal,
-  nextSort,
-  reversed,
-  rowText,
-  sorted,
-  tableLayout,
-  tableRow,
-} from "./OperationsTable.ts"
-import type { Segment } from "./OperationsTable.ts"
+import * as OperationsTable from "./OperationsTable.ts"
 
 const bound = (nanos: number) => QuantileEstimate.AtMost({ nanos })
 
-const latency = (figures: Partial<Latency> = {}): Option.Option<Latency> =>
+const latency = (figures: Partial<OperationStats.Latency> = {}): Option.Option<OperationStats.Latency> =>
   Option.some({
     ended: 1,
     min: 1_000_000,
@@ -36,7 +25,7 @@ const latency = (figures: Partial<Latency> = {}): Option.Option<Latency> =>
     ...figures,
   })
 
-const operation = (name: string, figures: Partial<Operation> = {}): Operation => ({
+const operation = (name: string, figures: Partial<OperationStats.Operation> = {}): OperationStats.Operation => ({
   name,
   count: 1,
   running: 0,
@@ -66,30 +55,34 @@ const render = operation("render", { latency: latency({ total: 91_375_000 }) })
 
 const busy = operation("busy", { running: 1, latency: Option.none() })
 
-const textOf = (segments: ReadonlyArray<Segment>) =>
-  Array.join(
-    Array.map(segments, ({ text }) => text),
-    "",
+const textOf = (segments: ReadonlyArray<OperationsTable.Segment>) =>
+  Function.pipe(
+    segments,
+    Array.map((segment) => segment.text),
+    Array.join(""),
   )
 
 describe("OperationsTable.tableLayout", () => {
   test("at 50 cells the name, count, err%, p50, p95 and total fit with a 2 cell bar", () => {
-    expect([tableLayout(50, 8), tableLayout(50, 21)]).toEqual([
+    expect([
+      OperationsTable.tableLayout({ width: 50, widestName: 8 }),
+      OperationsTable.tableLayout({ width: 50, widestName: 21 }),
+    ]).toEqual([
       { nameWidth: 13, columns: ["count", "errors", "p50", "p95", "total"], barWidth: 2 },
       { nameWidth: 13, columns: ["count", "errors", "p50", "p95", "total"], barWidth: 2 },
     ])
   })
 
   test("columns drop from the right as the width shrinks, and the name keeps 13 cells", () => {
-    expect([tableLayout(46, 8).columns, tableLayout(29, 8).columns, tableLayout(10, 8)]).toEqual([
-      ["count", "errors", "p50", "p95"],
-      ["count", "errors"],
-      { nameWidth: 10, columns: [], barWidth: 0 },
-    ])
+    expect([
+      OperationsTable.tableLayout({ width: 46, widestName: 8 }).columns,
+      OperationsTable.tableLayout({ width: 29, widestName: 8 }).columns,
+      OperationsTable.tableLayout({ width: 10, widestName: 8 }),
+    ]).toEqual([["count", "errors", "p50", "p95"], ["count", "errors"], { nameWidth: 10, columns: [], barWidth: 0 }])
   })
 
   test("a wide pane fits the name to the longest one and gives the bar the rest", () => {
-    expect(tableLayout(108, 21)).toEqual({
+    expect(OperationsTable.tableLayout({ width: 108, widestName: 21 })).toEqual({
       nameWidth: 22,
       columns: ["count", "errors", "p50", "p95", "total", "self", "max", "running"],
       barWidth: 29,
@@ -97,7 +90,11 @@ describe("OperationsTable.tableLayout", () => {
   })
 
   test("the name takes 13 to 32 cells and the bar at most 40", () => {
-    expect([tableLayout(108, 4), tableLayout(108, 60), tableLayout(160, 60)]).toEqual([
+    expect([
+      OperationsTable.tableLayout({ width: 108, widestName: 4 }),
+      OperationsTable.tableLayout({ width: 108, widestName: 60 }),
+      OperationsTable.tableLayout({ width: 160, widestName: 60 }),
+    ]).toEqual([
       { nameWidth: 13, columns: ["count", "errors", "p50", "p95", "total", "self", "max", "running"], barWidth: 38 },
       { nameWidth: 32, columns: ["count", "errors", "p50", "p95", "total", "self", "max", "running"], barWidth: 19 },
       { nameWidth: 32, columns: ["count", "errors", "p50", "p95", "total", "self", "max", "running"], barWidth: 40 },
@@ -107,13 +104,13 @@ describe("OperationsTable.tableLayout", () => {
 
 describe("OperationsTable rows", () => {
   test("a row right-aligns each value under its title, marks a bucket bound with ≤ and draws the total as a bar", () => {
-    const layout = tableLayout(50, 8)
+    const layout = OperationsTable.tableLayout({ width: 50, widestName: 8 })
 
     expect([
-      textOf(headerRow(layout, defaultSort)),
-      textOf(tableRow(query, layout, 731_000_000)),
-      textOf(tableRow(render, layout, 731_000_000)),
-      textOf(tableRow(busy, layout, 731_000_000)),
+      textOf(OperationsTable.headerRow(layout, OperationsTable.defaultSort)),
+      textOf(OperationsTable.tableRow(query, layout, 731_000_000)),
+      textOf(OperationsTable.tableRow(render, layout, 731_000_000)),
+      textOf(OperationsTable.tableRow(busy, layout, 731_000_000)),
     ]).toEqual([
       "name          count err%     p50     p95  total   ",
       "db.query         24  14% ≤12.3ms  58.2ms  731ms ██",
@@ -125,16 +122,31 @@ describe("OperationsTable rows", () => {
   test("durations no number holds read —, a span ending before it starts reads negative, and neither draws a bar", () => {
     const tree = Array.reduce(
       [
-        ...spansBeyondAnyNumber,
-        span({ spanId: "neg", traceId: "trace-4", name: "neg", status: succeededBetween("5000000000", "0") }),
+        ...Fixtures.spansBeyondAnyNumber,
+        Fixtures.span({
+          spanId: "neg",
+          traceId: "trace-4",
+          name: "neg",
+          status: Fixtures.succeededBetween("5000000000", "0"),
+        }),
       ],
       SpanTree.empty,
-      ingestReported,
+      Fixtures.ingestReported,
     )
 
-    const rows = sorted(operations(tree))(defaultSort)
+    const rows = Function.pipe(OperationsTable.defaultSort, OperationsTable.sorted(OperationStats.operations(tree)))
 
-    expect(Array.map(rows, (row) => textOf(tableRow(row, tableLayout(78, 8), longestTotal(rows))))).toEqual([
+    expect(
+      Array.map(rows, (row) =>
+        textOf(
+          OperationsTable.tableRow(
+            row,
+            OperationsTable.tableLayout({ width: 78, widestName: 8 }),
+            OperationsTable.longestTotal(rows),
+          ),
+        ),
+      ),
+    ).toEqual([
       "endless           1   0%       —       —      —      —      —       0         ",
       "neg               1   0%  -5.00s  -5.00s -5.00s -5.00s -5.00s       0         ",
       "skewed            2   0%    ≤1ns       —      —      —      —       0         ",
@@ -143,23 +155,50 @@ describe("OperationsTable rows", () => {
   })
 
   test("a name longer than its column ends in an ellipsis", () => {
-    expect(textOf(tableRow(operation("demo.db.query.slow"), tableLayout(24, 18), 1_000_000))).toBe(
-      "demo.db.quer…     1   0%",
-    )
+    expect(
+      textOf(
+        OperationsTable.tableRow(
+          operation("demo.db.query.slow"),
+          OperationsTable.tableLayout({ width: 24, widestName: 18 }),
+          1_000_000,
+        ),
+      ),
+    ).toBe("demo.db.quer…     1   0%")
   })
 
   test("a name cut at an emoji keeps it whole or drops it, and the columns after it stay in place", () => {
     expect([
-      textOf(tableRow(operation(`${"a".repeat(10)}😀${"b".repeat(40)}`), tableLayout(24, 52), 1_000_000)),
-      textOf(tableRow(operation(`${"a".repeat(11)}😀${"b".repeat(40)}`), tableLayout(24, 53), 1_000_000)),
-      textOf(tableRow(operation("a😀"), tableLayout(24, 3), 1_000_000)),
+      textOf(
+        OperationsTable.tableRow(
+          operation(`${"a".repeat(10)}😀${"b".repeat(40)}`),
+          OperationsTable.tableLayout({ width: 24, widestName: 52 }),
+          1_000_000,
+        ),
+      ),
+      textOf(
+        OperationsTable.tableRow(
+          operation(`${"a".repeat(11)}😀${"b".repeat(40)}`),
+          OperationsTable.tableLayout({ width: 24, widestName: 53 }),
+          1_000_000,
+        ),
+      ),
+      textOf(
+        OperationsTable.tableRow(
+          operation("a😀"),
+          OperationsTable.tableLayout({ width: 24, widestName: 3 }),
+          1_000_000,
+        ),
+      ),
     ]).toEqual(["aaaaaaaaaa😀…     1   0%", "aaaaaaaaaaa…      1   0%", "a😀               1   0%"])
   })
 
   test("the sorted column's title is in the accent colour and the rest are muted", () => {
-    const header = headerRow(tableLayout(50, 8), { column: "p95", direction: "descending" })
+    const header = OperationsTable.headerRow(OperationsTable.tableLayout({ width: 50, widestName: 8 }), {
+      column: "p95",
+      direction: "descending",
+    })
 
-    expect(Array.map(header, ({ text, fg }) => [text.trim(), fg])).toEqual([
+    expect(Array.map(header, (segment) => [segment.text.trim(), segment.fg])).toEqual([
       ["name", "muted"],
       ["count", "muted"],
       ["err%", "muted"],
@@ -171,7 +210,10 @@ describe("OperationsTable rows", () => {
   })
 
   test("a failing operation's error rate is drawn in the error colour and a running count in the running colour", () => {
-    const inks = Array.map(tableRow(query, tableLayout(108, 8), 731_000_000), ({ text, fg }) => [text.trim(), fg])
+    const inks = Array.map(
+      OperationsTable.tableRow(query, OperationsTable.tableLayout({ width: 108, widestName: 8 }), 731_000_000),
+      (segment) => [segment.text.trim(), segment.fg],
+    )
 
     expect([inks[2], inks[8]]).toEqual([
       ["14%", "error"],
@@ -180,7 +222,7 @@ describe("OperationsTable rows", () => {
   })
 
   test("the copied text names every figure of the row, with ended, failed, p99 and min beside the columns", () => {
-    expect(rowText(query)).toBe(
+    expect(OperationsTable.rowText(query)).toBe(
       "db.query  count 24  ended 22  failed 3  err% 14%  p50 ≤12.3ms  p95 58.2ms  p99 58.2ms  min 2.10ms  max 58.2ms  total 731ms  self 700ms  running 2",
     )
   })
@@ -188,20 +230,21 @@ describe("OperationsTable rows", () => {
 
 describe("OperationsTable sorting", () => {
   test("the default sort puts the longest total first and an operation with no total last", () => {
-    expect(Array.map(sorted([busy, render, query])(defaultSort), ({ name }) => name)).toEqual([
-      "db.query",
-      "render",
-      "busy",
-    ])
+    expect(
+      Array.map(
+        Function.pipe(OperationsTable.defaultSort, OperationsTable.sorted([busy, render, query])),
+        (row) => row.name,
+      ),
+    ).toEqual(["db.query", "render", "busy"])
   })
 
   test("s steps through the shown columns, each in its own direction, and wraps from the last to the name", () => {
-    const layout = tableLayout(48, 8)
+    const layout = OperationsTable.tableLayout({ width: 48, widestName: 8 })
 
     expect([
-      nextSort(defaultSort, layout),
-      nextSort({ column: "name", direction: "ascending" }, layout),
-      nextSort({ column: "max", direction: "descending" }, layout),
+      OperationsTable.nextSort(OperationsTable.defaultSort, layout),
+      OperationsTable.nextSort({ column: "name", direction: "ascending" }, layout),
+      OperationsTable.nextSort({ column: "max", direction: "descending" }, layout),
     ]).toEqual([
       { column: "name", direction: "ascending" },
       { column: "count", direction: "descending" },
@@ -210,10 +253,14 @@ describe("OperationsTable sorting", () => {
   })
 
   test("reversing the sort turns the order around", () => {
-    expect(Array.map(sorted([busy, render, query])(reversed(defaultSort)), ({ name }) => name)).toEqual([
-      "busy",
-      "render",
-      "db.query",
-    ])
+    expect(
+      Array.map(
+        Function.pipe(
+          OperationsTable.reversed(OperationsTable.defaultSort),
+          OperationsTable.sorted([busy, render, query]),
+        ),
+        (row) => row.name,
+      ),
+    ).toEqual(["busy", "render", "db.query"])
   })
 })

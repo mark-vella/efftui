@@ -2,6 +2,8 @@ import * as Array from "effect/Array"
 import * as BigInt from "effect/BigInt"
 import * as Duration from "effect/Duration"
 import * as Exit from "effect/Exit"
+import * as Function from "effect/Function"
+import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 
 import * as DurationBuckets from "./DurationBuckets.ts"
@@ -36,16 +38,17 @@ const showsAtLeastOne = (amount: number) => amount >= 0.9995
 const showsFourDigits = (amount: number) => amount >= 999.5
 
 const shortMagnitude = (nanos: number): string =>
-  Option.match(
-    Array.findFirst(durationUnits, ([size]) => showsAtLeastOne(nanos / size)),
-    {
+  Function.pipe(
+    durationUnits,
+    Array.findFirst(([size]) => showsAtLeastOne(nanos / size)),
+    Option.match({
       onNone: () => `${Math.round(nanos)}ns`,
       onSome: ([size, unit]) => {
         const amount = nanos / size
 
         return `${showsFourDigits(amount) ? Math.round(amount) : amount.toPrecision(3)}${unit}`
       },
-    },
+    }),
   )
 
 export const shortDuration = (nanos: number): string => {
@@ -66,25 +69,32 @@ export const shortUpperBound = (wholeNanos: number) => shortDuration(onShortGrid
 
 export const shortLowerBound = (nanos: number) => shortDuration(onShortGrid(nanos, Math.floor))
 
-export const outcomeOf = SpanTree.SpanStatus.$match({
-  External: (): Outcome => "external",
-  Running: (): Outcome => "running",
-  LastSeen: (): Outcome => "lastSeen",
-  Ended: ({ exit }): Outcome => (Exit.isSuccess(exit) ? "succeeded" : "failed"),
-})
+export const outcomeOf = Match.type<SpanTree.SpanStatus>().pipe(
+  Match.withReturnType<Outcome>(),
+  Match.tagsExhaustive({
+    External: () => "external",
+    Running: () => "running",
+    LastSeen: () => "lastSeen",
+    Ended: (ended) => (Exit.isSuccess(ended.exit) ? "succeeded" : "failed"),
+  }),
+)
 
 const unendedFor = (startTime: bigint, until: bigint) => `${formatNanos(Number(BigInt.max(until - startTime, 0n)))}+`
 
-export const durationText = (status: SpanTree.SpanStatus, now: bigint) =>
+export const durationText: {
+  (now: bigint): (status: SpanTree.SpanStatus) => string
+  (status: SpanTree.SpanStatus, now: bigint): string
+} = Function.dual(2, (status: SpanTree.SpanStatus, now: bigint): string =>
   SpanTree.SpanStatus.$match(status, {
     External: () => "",
-    Running: ({ startTime }) => unendedFor(startTime, now),
-    LastSeen: ({ startTime, lastSeenAt }) => unendedFor(startTime, lastSeenAt),
-    Ended: ({ duration }) => formatDuration(duration),
-  })
+    Running: (running) => unendedFor(running.startTime, now),
+    LastSeen: (lastSeen) => unendedFor(lastSeen.startTime, lastSeen.lastSeenAt),
+    Ended: (ended) => formatDuration(ended.duration),
+  }),
+)
 
 export const estimateText = DurationBuckets.QuantileEstimate.$match({
-  AtMost: ({ nanos }) => `≤${shortUpperBound(nanos)}`,
-  Longest: ({ nanos }) => shortDuration(nanos),
-  Above: ({ nanos }) => `>${shortLowerBound(nanos)}`,
+  AtMost: (atMost) => `≤${shortUpperBound(atMost.nanos)}`,
+  Longest: (longest) => shortDuration(longest.nanos),
+  Above: (above) => `>${shortLowerBound(above.nanos)}`,
 })

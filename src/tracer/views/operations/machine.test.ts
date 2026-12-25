@@ -21,7 +21,7 @@ const spans = [
 
 const showOperations = Effect.gen(function* () {
   yield* SpanStore.use((store) =>
-    Effect.forEach(spans, (message) => store.ingest(reported(message)), { discard: true }),
+    Effect.forEach(spans, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
   )
 
   const actor = yield* createEffectActor(operationsMachine)

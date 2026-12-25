@@ -127,14 +127,17 @@ const SubtreeStatsReducer = Reducer.make<SubtreeStats>(
 const intervalWithin = (within: Interval) => (node: SpanTree.SpanNode) =>
   SpanTree.SpanStatus.$match(SpanTree.status(node), {
     External: () => Option.none<Interval>(),
-    Running: ({ startTime }) => Option.some({ start: startTime, end: within.end }),
-    LastSeen: ({ startTime, lastSeenAt }) => Option.some({ start: startTime, end: lastSeenAt }),
-    Ended: ({ startTime, duration }) =>
-      Option.some({ start: startTime, end: startTime + Duration.toNanosUnsafe(duration) }),
+    Running: (running) => Option.some({ start: running.startTime, end: within.end }),
+    LastSeen: (lastSeen) => Option.some({ start: lastSeen.startTime, end: lastSeen.lastSeenAt }),
+    Ended: (ended) =>
+      Option.some({ start: ended.startTime, end: ended.startTime + Duration.toNanosUnsafe(ended.duration) }),
   })
 
-const selfTime = (span: Interval, children: ReadonlyArray<SpanTree.SpanNode>) =>
-  Number.Number(uncovered(span, Array.getSomes(Array.map(children, intervalWithin(span)))))
+const selfTime = (span: Interval, children: ReadonlyArray<SpanTree.SpanNode>) => {
+  const intervals = Array.map(children, intervalWithin(span))
+
+  return Number.Number(uncovered(span, Array.getSomes(intervals)))
+}
 
 const runningSpan: NameStats = { ...NameStatsReducer.initialValue, count: 1, running: 1 }
 
@@ -145,9 +148,9 @@ const withSpan = (merged: SubtreeStats, node: SpanTree.SpanNode, children: Reado
     External: () => merged,
     Running: () => SubtreeStatsReducer.combine(merged, new Map([[SpanTree.label(node), runningSpan]])),
     LastSeen: () => SubtreeStatsReducer.combine(merged, new Map([[SpanTree.label(node), lastSeenSpan]])),
-    Ended: ({ startTime, duration, exit }) => {
+    Ended: (ended) => {
       const name = SpanTree.label(node)
-      const nanos = Duration.toNanosUnsafe(duration)
+      const nanos = Duration.toNanosUnsafe(ended.duration)
       const length = Number.Number(nanos)
 
       const own: NameStats = {
@@ -155,12 +158,12 @@ const withSpan = (merged: SubtreeStats, node: SpanTree.SpanNode, children: Reado
         running: 0,
         lastSeen: 0,
         ended: 1,
-        failed: Exit.isFailure(exit) ? 1 : 0,
+        failed: Exit.isFailure(ended.exit) ? 1 : 0,
         histogram: DurationBuckets.single(DurationBuckets.bucketOf(length)),
         min: length,
         max: length,
         total: length,
-        self: selfTime({ start: startTime, end: startTime + nanos }, children),
+        self: selfTime({ start: ended.startTime, end: ended.startTime + nanos }, children),
       }
 
       return new Map([...merged, [name, { ...NameStatsReducer.combine(statsNamed(merged, name), own), total: length }]])
@@ -169,7 +172,10 @@ const withSpan = (merged: SubtreeStats, node: SpanTree.SpanNode, children: Reado
 
 const subtrees = new WeakMap<SpanTree.SpanNode, SubtreeStats>()
 
-export const subtreeStats = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode): SubtreeStats => {
+export const subtreeStats: {
+  (node: SpanTree.SpanNode): (tree: SpanTree.SpanTree) => SubtreeStats
+  (tree: SpanTree.SpanTree, node: SpanTree.SpanNode): SubtreeStats
+} = Function.dual(2, (tree: SpanTree.SpanTree, node: SpanTree.SpanNode): SubtreeStats => {
   const known = subtrees.get(node)
 
   if (known !== undefined) {
@@ -183,7 +189,7 @@ export const subtreeStats = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode): 
   subtrees.set(node, stats)
 
   return stats
-}
+})
 
 export const warmSubtreeStats = (tree: SpanTree.SpanTree): void => {
   for (const root of SpanTree.nodes(tree, tree.roots)) {
@@ -194,9 +200,9 @@ export const warmSubtreeStats = (tree: SpanTree.SpanTree): void => {
 const latencyOf = (stats: NameStats): Option.Option<Latency> =>
   Option.map(
     Option.all({
-      p50: DurationBuckets.quantile(stats.histogram, 0.5, stats.max),
-      p95: DurationBuckets.quantile(stats.histogram, 0.95, stats.max),
-      p99: DurationBuckets.quantile(stats.histogram, 0.99, stats.max),
+      p50: DurationBuckets.quantile({ histogram: stats.histogram, fraction: 0.5, max: stats.max }),
+      p95: DurationBuckets.quantile({ histogram: stats.histogram, fraction: 0.95, max: stats.max }),
+      p99: DurationBuckets.quantile({ histogram: stats.histogram, fraction: 0.99, max: stats.max }),
     }),
     (quantiles) => ({
       ended: stats.ended,

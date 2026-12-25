@@ -4,15 +4,13 @@ import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as String from "effect/String"
 
-import { run, runsOf } from "@efftui/metrics/Run.ts"
-import type { Ink, Row } from "@efftui/metrics/Run.ts"
+import * as Run from "@efftui/metrics/Run.ts"
 
-import { rangeFromZero, roundAxis, stepOf } from "./Scale.ts"
-import type { Axis } from "./Scale.ts"
+import * as Scale from "./Scale.ts"
 
 export type Line = {
   readonly values: ReadonlyArray<number>
-  readonly ink: Ink
+  readonly ink: Run.Ink
 }
 
 export type ChartSize = {
@@ -29,17 +27,20 @@ type Stroke = {
 const between = (from: number, to: number) =>
   Array.filter(Array.range(Number.min(from, to), Number.max(from, to)), (level) => level !== from && level !== to)
 
-const strokesBetween = (column: number, from: number, to: number): ReadonlyArray<Stroke> => {
-  if (from === to) {
-    return [{ column, level: from, glyph: "─" }]
+const strokesBetween = (
+  column: number,
+  levels: { readonly from: number; readonly to: number },
+): ReadonlyArray<Stroke> => {
+  if (levels.from === levels.to) {
+    return [{ column, level: levels.from, glyph: "─" }]
   }
 
-  const [leaving, arriving] = to > from ? ["╯", "╭"] : ["╮", "╰"]
+  const [leaving, arriving] = levels.to > levels.from ? ["╯", "╭"] : ["╮", "╰"]
 
   return [
-    { column, level: from, glyph: leaving },
-    ...Array.map(between(from, to), (level) => ({ column, level, glyph: "│" })),
-    { column, level: to, glyph: arriving },
+    { column, level: levels.from, glyph: leaving },
+    ...Array.map(between(levels.from, levels.to), (level) => ({ column, level, glyph: "│" })),
+    { column, level: levels.to, glyph: arriving },
   ]
 }
 
@@ -52,7 +53,7 @@ const strokesOf = (levels: ReadonlyArray<number>, plotColumns: number): Readonly
 
   return Function.pipe(
     Array.window(levels, 2),
-    Array.flatMap(([from, to], index) => strokesBetween(firstColumn + index, from, to)),
+    Array.flatMap(([from, to], index) => strokesBetween(firstColumn + index, { from, to })),
   )
 }
 
@@ -62,7 +63,7 @@ const labelWidth = (labels: ReadonlyMap<number, string>) =>
 const strokeKey = (column: number, level: number) => `${column}:${level}`
 
 export type Plot = {
-  readonly rows: ReadonlyArray<Row>
+  readonly rows: ReadonlyArray<Run.Row>
   readonly labelColumns: number
   readonly plotColumns: number
   readonly drawnPerLine: ReadonlyArray<number>
@@ -82,71 +83,95 @@ const noPlot = (lines: ReadonlyArray<Line>): Plot => ({
  * The y-axis runs from zero (or the lowest value below it) to the highest value, widened to a round step (see
  * `roundAxis`). Where two lines cross, the later one is drawn. A chart under two rows, or with no values, has no rows.
  */
-export const lineChart = (
-  lines: ReadonlyArray<Line>,
-  size: ChartSize,
-  formatFor: (ticks: ReadonlyArray<number>) => (tick: number) => string,
-): Plot => {
-  const topLevel = size.rows - 1
-  const allValues = Array.flatMap(lines, (line) => line.values)
+export const lineChart: {
+  (
+    size: ChartSize,
+    formatFor: (ticks: ReadonlyArray<number>) => (tick: number) => string,
+  ): (lines: ReadonlyArray<Line>) => Plot
+  (
+    lines: ReadonlyArray<Line>,
+    size: ChartSize,
+    formatFor: (ticks: ReadonlyArray<number>) => (tick: number) => string,
+  ): Plot
+} = Function.dual(
+  3,
+  (
+    lines: ReadonlyArray<Line>,
+    size: ChartSize,
+    formatFor: (ticks: ReadonlyArray<number>) => (tick: number) => string,
+  ): Plot => {
+    const topLevel = size.rows - 1
+    const allValues = Array.flatMap(lines, (line) => line.values)
 
-  if (topLevel < 1 || Array.isReadonlyArrayEmpty(allValues)) {
-    return noPlot(lines)
-  }
+    if (topLevel < 1 || Array.isReadonlyArrayEmpty(allValues)) {
+      return noPlot(lines)
+    }
 
-  const labelsOf = (axis: Axis) => {
-    const format = formatFor(axis.ticks)
+    const labelsOf = (axis: Scale.Axis) => {
+      const format = formatFor(axis.ticks)
 
-    return new Map(Array.map(axis.ticks, (tick) => [stepOf(axis.range, tick, topLevel), format(tick)]))
-  }
+      return new Map(
+        Array.map(axis.ticks, (tick) => [
+          Scale.stepOf({ range: axis.range, value: tick, steps: topLevel }),
+          format(tick),
+        ]),
+      )
+    }
 
-  const plotColumnsBeside = (labels: ReadonlyMap<number, string>) =>
-    Number.max(size.columns - labelWidth(labels) - 1, 1)
+    const plotColumnsBeside = (labels: ReadonlyMap<number, string>) =>
+      Number.max(size.columns - labelWidth(labels) - 1, 1)
 
-  const axisOf = (someLines: ReadonlyArray<Line>) =>
-    roundAxis(rangeFromZero(Array.flatMap(someLines, (line) => line.values)), topLevel)
+    const axisOf = (someLines: ReadonlyArray<Line>) =>
+      Scale.roundAxis(Scale.rangeFromZero(Array.flatMap(someLines, (line) => line.values)), topLevel)
 
-  const plotColumnsFor = (someLines: ReadonlyArray<Line>) => plotColumnsBeside(labelsOf(axisOf(someLines)))
+    const plotColumnsFor = (someLines: ReadonlyArray<Line>) => plotColumnsBeside(labelsOf(axisOf(someLines)))
 
-  const newest = (columns: number) =>
-    Array.map(lines, (line) => ({ ...line, values: Array.takeRight(line.values, columns + 1) }))
+    const newest = (columns: number) =>
+      Array.map(lines, (line) => ({ ...line, values: Array.takeRight(line.values, columns + 1) }))
 
-  const shown = newest(plotColumnsFor(newest(plotColumnsFor(lines))))
-  const axis = axisOf(shown)
-  const labels = labelsOf(axis)
-  const width = labelWidth(labels)
-  const plotColumns = plotColumnsBeside(labels)
+    const shown = newest(plotColumnsFor(newest(plotColumnsFor(lines))))
+    const axis = axisOf(shown)
+    const labels = labelsOf(axis)
+    const width = labelWidth(labels)
+    const plotColumns = plotColumnsBeside(labels)
 
-  const drawn = new Map(
-    Array.flatMap(shown, (line) =>
-      Array.map(
-        strokesOf(
-          Array.map(line.values, (value) => stepOf(axis.range, value, topLevel)),
-          plotColumns,
+    const drawn = new Map(
+      Array.flatMap(shown, (line) =>
+        Array.map(
+          strokesOf(
+            Array.map(line.values, (value) => Scale.stepOf({ range: axis.range, value, steps: topLevel })),
+            plotColumns,
+          ),
+          (stroke) => [strokeKey(stroke.column, stroke.level), Run.run(stroke.glyph, line.ink)] as const,
         ),
-        (stroke) => [strokeKey(stroke.column, stroke.level), run(stroke.glyph, line.ink)] as const,
       ),
-    ),
-  )
+    )
 
-  const cellAt = (column: number, level: number) =>
-    Option.getOrElse(Option.fromUndefinedOr(drawn.get(strokeKey(column, level))), () => run(" ", "muted"))
+    const cellAt = (column: number, level: number) =>
+      Option.getOrElse(Option.fromUndefinedOr(drawn.get(strokeKey(column, level))), () => Run.run(" ", "muted"))
 
-  const rows = Array.map(Array.range(0, topLevel), (row): Row => {
-    const level = topLevel - row
-    const axisLabel = Option.fromUndefinedOr(labels.get(level))
+    const rows = Array.map(Array.range(0, topLevel), (row): Run.Row => {
+      const level = topLevel - row
+      const maybeAxisLabel = Option.fromUndefinedOr(labels.get(level))
 
-    return [
-      run(String.padStart(width)(Option.getOrElse(axisLabel, () => "")), "muted"),
-      run(Option.isSome(axisLabel) ? "┤" : "│", "muted"),
-      ...runsOf(Array.makeBy(plotColumns, (column) => cellAt(column, level))),
-    ]
-  })
+      return [
+        Run.run(
+          maybeAxisLabel.pipe(
+            Option.getOrElse(() => ""),
+            String.padStart(width),
+          ),
+          "muted",
+        ),
+        Run.run(Option.isSome(maybeAxisLabel) ? "┤" : "│", "muted"),
+        ...Run.runsOf(Array.makeBy(plotColumns, (column) => cellAt(column, level))),
+      ]
+    })
 
-  return {
-    rows,
-    labelColumns: width,
-    plotColumns,
-    drawnPerLine: Array.map(shown, (line) => Number.min(line.values.length, plotColumns + 1)),
-  }
-}
+    return {
+      rows,
+      labelColumns: width,
+      plotColumns,
+      drawnPerLine: Array.map(shown, (line) => Number.min(line.values.length, plotColumns + 1)),
+    }
+  },
+)

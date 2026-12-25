@@ -1,30 +1,35 @@
 import { describe, expect, test } from "bun:test"
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 
 import { operations } from "@efftui/tracer/OperationStats.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { spanDetails } from "@efftui/tracer/details.ts"
-import { span, succeededBetween, ingestReported } from "@efftui/tracer/fixtures.ts"
+import * as Fixtures from "@efftui/tracer/fixtures.ts"
 import * as Details from "@efftui/ui/details.ts"
 
 import { operationDetails } from "./details.ts"
 
 const treeOf = (durations: ReadonlyArray<number>) =>
-  Array.reduce(
-    Array.map(durations, (nanos, index) =>
-      span({ spanId: `step-${index}`, name: "step", status: succeededBetween("1000", `${1000 + nanos}`) }),
+  Function.pipe(
+    durations,
+    Array.map((nanos, index) =>
+      Fixtures.span({
+        spanId: `step-${index}`,
+        name: "step",
+        status: Fixtures.succeededBetween("1000", `${1000 + nanos}`),
+      }),
     ),
-    SpanTree.empty,
-    ingestReported,
+    Array.reduce(SpanTree.empty, Fixtures.ingestReported),
   )
 
 const lineText = Details.DetailLine.$match({
-  Title: ({ text }) => text,
-  Heading: ({ text }) => text,
-  Text: ({ text }) => text,
-  Fact: ({ label, value }) => `${label} ${value}`,
-  Hint: ({ text }) => text,
+  Title: (title) => title.text,
+  Heading: (heading) => heading.text,
+  Text: (line) => line.text,
+  Fact: (fact) => `${fact.label} ${fact.value}`,
+  Hint: (hint) => hint.text,
   Blank: () => "",
 })
 
@@ -33,12 +38,16 @@ const claims = (durations: ReadonlyArray<number>) => {
   const view = operationDetails(Array.getUnsafe(operations(tree), 0))
 
   const notes = (lines: ReadonlyArray<Details.DetailLine>) =>
-    Array.filter(Array.map(lines, lineText), (line) => line.startsWith("p50 ") || line.startsWith("≤ "))
+    Function.pipe(
+      lines,
+      Array.map(lineText),
+      Array.filter((line) => line.startsWith("p50 ") || line.startsWith("≤ ")),
+    )
 
   return {
     operation: notes(view.full),
     summary: lineText(Array.getUnsafe(view.summary, 4).line),
-    span: Option.map(spanDetails(tree, "step-0", 0n), ({ full }) => notes(full)),
+    span: Option.map(spanDetails(tree, "step-0", 0n), (shown) => notes(shown.full)),
   }
 }
 

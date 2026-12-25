@@ -11,11 +11,14 @@ import { MetricView } from "./metric-view.ts"
 import { DefaultPollInterval } from "./poller.ts"
 import { PollingStatus } from "./polling.ts"
 import { freshness } from "./provenance.ts"
-import { cursorIndex, Expansion, RowId, TreeRow, treeRows } from "./tree.ts"
+import type { Freshness } from "./provenance.ts"
+import * as MetricsTree from "./tree.ts"
+
+export type MetricsView = typeof MetricsView.Type
 
 export const MetricsView = Schema.Literals(["tree", "charts"])
 
-export type MetricsView = typeof MetricsView.Type
+export type MetricsFacts = typeof MetricsFacts.Type
 
 export const MetricsFacts = Schema.Struct({
   views: Schema.Array(MetricView),
@@ -25,13 +28,11 @@ export const MetricsFacts = Schema.Struct({
   lastPoll: Schema.Option(Schema.DateTimeUtc),
   now: Schema.Option(Schema.DateTimeUtc),
   clients: Schema.Array(ClientInfo),
-  expansion: Expansion,
-  cursor: Schema.Option(RowId),
+  expansion: MetricsTree.Expansion,
+  cursor: Schema.Option(MetricsTree.RowId),
   shown: MetricsView,
   body: Viewport,
 })
-
-export type MetricsFacts = typeof MetricsFacts.Type
 
 export const noFacts: MetricsFacts = {
   views: [],
@@ -49,17 +50,17 @@ export const noFacts: MetricsFacts = {
 
 export const noSourceLocation = "Metrics have no source location"
 
-export const rowsOf = (facts: MetricsFacts) => treeRows(facts.views, facts.expansion)
+export const rowsOf = (facts: MetricsFacts) => MetricsTree.treeRows(facts.views, facts.expansion)
 
 export const rowAtCursor = (facts: MetricsFacts) => {
   const rows = rowsOf(facts)
 
-  return Array.get(rows, cursorIndex(rows, facts.cursor))
+  return Array.get(rows, MetricsTree.cursorIndex(rows, facts.cursor))
 }
 
-const keyOf = TreeRow.$match({
-  Metric: ({ view }) => view.key,
-  Detail: ({ key }) => key,
+const keyOf = MetricsTree.TreeRow.$match({
+  Metric: (metric) => metric.view.key,
+  Detail: (detail) => detail.key,
 })
 
 export const selectedKey = (facts: MetricsFacts): Option.Option<string> => Option.map(rowAtCursor(facts), keyOf)
@@ -80,15 +81,16 @@ export const chartsSplitOf = (facts: MetricsFacts) => chartsSplit(facts.body)
 export const polledClient = (facts: MetricsFacts): Option.Option<ClientInfo> =>
   PollingStatus.match(facts.status, {
     Idle: () => Option.none(),
-    Polling: ({ clientId }) => Array.findFirst(facts.clients, (client) => client.id === clientId),
-    Stalled: ({ clientId }) => Array.findFirst(facts.clients, (client) => client.id === clientId),
-    Paused: ({ clientId }) => Array.findFirst(facts.clients, (client) => client.id === clientId),
+    Polling: (polling) => Array.findFirst(facts.clients, (client) => client.id === polling.clientId),
+    Stalled: (stalled) => Array.findFirst(facts.clients, (client) => client.id === stalled.clientId),
+    Paused: (paused) => Array.findFirst(facts.clients, (client) => client.id === paused.clientId),
   })
 
-export const freshnessOf = (facts: MetricsFacts) => freshness(facts.status, facts.lastPoll, facts.now)
+export const freshnessOf = (facts: MetricsFacts) =>
+  freshness(facts.status, { lastPoll: facts.lastPoll, now: facts.now })
 
 export type PollingSummary = {
-  readonly freshness: ReturnType<typeof freshness>
+  readonly freshness: Freshness
   readonly status: PollingStatus
   readonly client: Option.Option<string>
   readonly series: number

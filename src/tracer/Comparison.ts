@@ -18,7 +18,11 @@ const endedNanos = (node: SpanTree.SpanNode): Option.Option<bigint> =>
     External: () => Option.none(),
     Running: () => Option.none(),
     LastSeen: () => Option.none(),
-    Ended: ({ duration }) => Option.some(Duration.toNanosUnsafe(duration)),
+    Ended: (ended) => {
+      const nanos = Duration.toNanosUnsafe(ended.duration)
+
+      return Option.some(nanos)
+    },
   })
 
 const endedByName: (tree: SpanTree.SpanTree) => ReadonlyMap<string, ReadonlyArray<EndedSpan>> = Function.memoize(
@@ -62,12 +66,9 @@ const compared = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode, nanos: bigin
   const name = SpanTree.label(node)
   const others = Array.filter(endedByName(tree).get(name) ?? [], (other) => other.spanId !== node.spanId)
 
-  return Option.map(
-    Option.flatMap(
-      Array.findFirst(operations(tree), (operation) => operation.name === name),
-      (operation) => operation.latency,
-    ),
-    (latency) =>
+  return Array.findFirst(operations(tree), (operation) => operation.name === name).pipe(
+    Option.flatMap((operation) => operation.latency),
+    Option.map((latency) =>
       Comparison.Compared({
         name,
         nanos,
@@ -77,13 +78,20 @@ const compared = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode, nanos: bigin
         slower: Array.filter(others, (other) => other.nanos > nanos).length,
         latency,
       }),
+    ),
   )
 }
 
-export const sameNameComparison = (tree: SpanTree.SpanTree, spanId: string): Option.Option<Comparison> =>
-  Option.flatMap(SpanTree.find(tree, spanId), (node) =>
-    Option.match(endedNanos(node), {
+export const sameNameComparison: {
+  (spanId: string): (tree: SpanTree.SpanTree) => Option.Option<Comparison>
+  (tree: SpanTree.SpanTree, spanId: string): Option.Option<Comparison>
+} = Function.dual(2, (tree: SpanTree.SpanTree, spanId: string): Option.Option<Comparison> =>
+  Option.gen(function* () {
+    const node = yield* SpanTree.find(tree, spanId)
+
+    return yield* Option.match(endedNanos(node), {
       onNone: () => Option.some(Comparison.NotEnded()),
       onSome: (nanos) => compared(tree, node, nanos),
-    }),
-  )
+    })
+  }),
+)

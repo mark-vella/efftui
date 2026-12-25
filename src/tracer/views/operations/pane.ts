@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 
@@ -9,17 +10,7 @@ import type { RowWindow } from "@efftui/ui/overflow.ts"
 
 import * as OperationsTable from "./OperationsTable.ts"
 import type { Segment } from "./OperationsTable.ts"
-import {
-  cursorIndex,
-  detailsOf,
-  detailsRows,
-  layoutOf,
-  rowsOf,
-  selectedOperation,
-  splitOf,
-  visibleRows,
-} from "./machine.ts"
-import type { OperationsContext } from "./machine.ts"
+import * as Machine from "./machine.ts"
 
 export type OperationsPane = {
   readonly layout: Split
@@ -35,16 +26,16 @@ export type OperationsPane = {
   readonly detailsTop: number
 }
 
-export const operationsPane = (context: OperationsContext): OperationsPane => {
+export const operationsPane = (context: Machine.OperationsContext): OperationsPane => {
   const operations = OperationStats.operations(context.tree)
-  const rows = rowsOf(context)
-  const layout = layoutOf(context)
+  const rows = Machine.rowsOf(context)
+  const layout = Machine.layoutOf(context)
   const longest = OperationsTable.longestTotal(operations)
-  const shown = Array.take(Array.drop(rows, context.scrollTop), visibleRows(context))
-  const details = detailsOf(context)
+  const shown = Function.pipe(rows, Array.drop(context.scrollTop), Array.take(Machine.visibleRows(context)))
+  const details = Machine.detailsOf(context)
 
   return {
-    layout: splitOf(context),
+    layout: Machine.splitOf(context),
     sortLabel: OperationsTable.sortLabel(context.sort),
     columnNotes: OperationsTable.columnNotes(operations),
     header: OperationsTable.headerRow(layout, context.sort),
@@ -52,16 +43,16 @@ export const operationsPane = (context: OperationsContext): OperationsPane => {
       name: operation.name,
       segments: OperationsTable.tableRow(operation, layout, longest),
     })),
-    cursor: cursorIndex(context.cursor) - context.scrollTop,
+    cursor: Machine.cursorIndex(context.cursor) - context.scrollTop,
     window: {
       first: context.scrollTop,
       shown: shown.length,
       total: rows.length,
-      selected: Option.map(selectedOperation(context), () => cursorIndex(context.cursor)),
+      selected: Option.map(Machine.selectedOperation(context), () => Machine.cursorIndex(context.cursor)),
     },
     operationCount: operations.length,
     spanCount: Number.sumAll(Array.map(operations, (operation) => operation.count)),
     details,
-    detailsTop: Details.shownOffset(context.detailsScroll, details.full.length, detailsRows(context)),
+    detailsTop: Details.shownOffset(context.detailsScroll, details.full.length, Machine.detailsRows(context)),
   }
 }

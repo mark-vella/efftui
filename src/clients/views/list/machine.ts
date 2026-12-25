@@ -39,7 +39,13 @@ export type ServerView = typeof ServerView.Type
 const failureReason = (cause: Cause.Cause<SocketServer.SocketServerError>) =>
   Cause.findErrorOption(cause).pipe(
     Option.map(serverFailureReason),
-    Option.orElse(() => Option.map(Array.head(Cause.prettyErrors(cause)), (error) => error.message)),
+    Option.orElse(() =>
+      cause.pipe(
+        Cause.prettyErrors,
+        Array.head,
+        Option.map((error) => error.message),
+      ),
+    ),
     Option.getOrElse(() => "No failure details were reported."),
   )
 
@@ -102,8 +108,9 @@ const serverEvent = (server: ServerView): Option.Option<ConnectionEvent> =>
 const serverEvents = (before: ServerView, after: ServerView) =>
   ServerView.guards.Initializing(before) && ServerView.guards.Stopped(after)
     ? []
-    : Option.toArray(
-        Option.filter(serverEvent(after), (event) => !Equal.equals(serverEvent(before), Option.some(event))),
+    : serverEvent(after).pipe(
+        Option.filter((event) => !Equal.equals(serverEvent(before), Option.some(event))),
+        Option.toArray,
       )
 
 const withoutClients = (clients: ReadonlyArray<ClientInfo>, others: ReadonlyArray<ClientInfo>) =>
@@ -118,7 +125,10 @@ const clientEvents = (
   )
 
   return [
-    ...Option.toArray(Option.map(activated, (client) => ConnectionEvent.cases.ClientActivated.make({ client }))),
+    ...activated.pipe(
+      Option.map((client) => ConnectionEvent.cases.ClientActivated.make({ client })),
+      Option.toArray,
+    ),
     ...Array.map(withoutClients(after.clients, before.clients), (client) =>
       ConnectionEvent.cases.ClientConnected.make({ client }),
     ),

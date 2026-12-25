@@ -5,6 +5,7 @@ import * as Duration from "effect/Duration"
 import * as Exit from "effect/Exit"
 import * as Function from "effect/Function"
 import * as HashSet from "effect/HashSet"
+import * as Match from "effect/Match"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 
@@ -12,8 +13,7 @@ import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import * as ViewWindow from "@efftui/tracer/ViewWindow.ts"
 import type { TimeRange, TimeWindow } from "@efftui/tracer/ViewWindow.ts"
-import { eighthsPerCell } from "@efftui/tracer/bars.ts"
-import type { Bar, CellOffset, Cells } from "@efftui/tracer/bars.ts"
+import * as Bars from "@efftui/tracer/bars.ts"
 
 export type BarTone = "external" | "running" | "lastSeen" | "succeeded" | "failed"
 
@@ -26,7 +26,7 @@ export type TimelineRow = {
   readonly isSelected: boolean
   readonly status: SpanTree.SpanStatus
   readonly tone: BarTone
-  readonly bar: Option.Option<Bar>
+  readonly bar: Option.Option<Bars.Bar>
 }
 
 /** `bounds` is `traceBounds(tree, scope, now)`, and `window` lies inside it. */
@@ -37,7 +37,7 @@ export type TimelineView = {
   readonly selected: Option.Option<string>
   readonly bounds: TimeWindow
   readonly window: TimeWindow
-  readonly width: Cells
+  readonly width: Bars.Cells
   readonly now: bigint
 }
 
@@ -51,6 +51,8 @@ type SpanExtent = Data.TaggedEnum<{
 }>
 
 const SpanExtent = Data.taggedEnum<SpanExtent>()
+
+const isRunningExtent = SpanExtent.$is("Running")
 
 type SpanFacts = {
   readonly label: string
@@ -85,41 +87,44 @@ export type RowRange = {
   readonly count: number
 }
 
-const toneOf = SpanExtent.$match({
-  External: (): BarTone => "external",
-  Running: (): BarTone => "running",
-  LastSeen: (): BarTone => "lastSeen",
-  Ended: ({ tone }): BarTone => tone,
-})
+const toneOf = Match.type<SpanExtent>().pipe(
+  Match.withReturnType<BarTone>(),
+  Match.tagsExhaustive({
+    External: () => "external",
+    Running: () => "running",
+    LastSeen: () => "lastSeen",
+    Ended: (ended) => ended.tone,
+  }),
+)
 
 const drawnUntil = (start: bigint, end: bigint): TimeRange => ({ start, end: BigInt.max(end, start + 1n) })
 
 const extentOf = (status: SpanTree.SpanStatus): SpanExtent =>
   SpanTree.SpanStatus.$match(status, {
     External: () => SpanExtent.External(),
-    Running: ({ startTime }) => SpanExtent.Running({ start: startTime }),
-    LastSeen: ({ startTime, lastSeenAt }) => SpanExtent.LastSeen({ range: drawnUntil(startTime, lastSeenAt) }),
-    Ended: ({ startTime, duration, exit }) =>
+    Running: (running) => SpanExtent.Running({ start: running.startTime }),
+    LastSeen: (lastSeen) => SpanExtent.LastSeen({ range: drawnUntil(lastSeen.startTime, lastSeen.lastSeenAt) }),
+    Ended: (ended) =>
       SpanExtent.Ended({
-        range: drawnUntil(startTime, startTime + Duration.toNanosUnsafe(duration)),
-        tone: Exit.match(exit, { onSuccess: (): EndedTone => "succeeded", onFailure: (): EndedTone => "failed" }),
+        range: drawnUntil(ended.startTime, ended.startTime + Duration.toNanosUnsafe(ended.duration)),
+        tone: Exit.match(ended.exit, { onSuccess: (): EndedTone => "succeeded", onFailure: (): EndedTone => "failed" }),
       }),
   })
 
 const rangeAt = (extent: SpanExtent, now: bigint): Option.Option<TimeRange> =>
   SpanExtent.$match(extent, {
     External: () => Option.none(),
-    Running: ({ start }) => Option.some(drawnUntil(start, now)),
-    LastSeen: ({ range }) => Option.some(range),
-    Ended: ({ range }) => Option.some(range),
+    Running: (running) => Option.some(drawnUntil(running.start, now)),
+    LastSeen: (lastSeen) => Option.some(lastSeen.range),
+    Ended: (ended) => Option.some(ended.range),
   })
 
 const ownRange = (extent: SpanExtent): Option.Option<TimeRange> =>
   SpanExtent.$match(extent, {
     External: () => Option.none(),
-    Running: ({ start }) => Option.some(drawnUntil(start, start)),
-    LastSeen: ({ range }) => Option.some(range),
-    Ended: ({ range }) => Option.some(range),
+    Running: (running) => Option.some(drawnUntil(running.start, running.start)),
+    LastSeen: (lastSeen) => Option.some(lastSeen.range),
+    Ended: (ended) => Option.some(ended.range),
   })
 
 const factsOf = Function.memoize((node: SpanTree.SpanNode): SpanFacts => {
@@ -131,23 +136,18 @@ const factsOf = Function.memoize((node: SpanTree.SpanNode): SpanFacts => {
 const scopeRoots = (tree: SpanTree.SpanTree, scope: TraceScope): ReadonlyArray<string> =>
   TraceScope.match(scope, {
     AllTraces: () => tree.roots,
-    Trace: ({ rootId }) => Array.filter(tree.roots, (id) => id === rootId),
+    Trace: (trace) => Array.filter(tree.roots, (id) => id === trace.rootId),
   })
 
 const coveredBy = (ranges: ReadonlyArray<TimeRange>): Option.Option<TimeRange> =>
   Array.match(ranges, {
     onEmpty: () => Option.none(),
-    onNonEmpty: (timed) =>
-      Option.some({
-        start: Array.min(
-          Array.map(timed, (range) => range.start),
-          BigInt.Order,
-        ),
-        end: Array.max(
-          Array.map(timed, (range) => range.end),
-          BigInt.Order,
-        ),
-      }),
+    onNonEmpty: (timed) => {
+      const starts = Array.map(timed, (range) => range.start)
+      const ends = Array.map(timed, (range) => range.end)
+
+      return Option.some({ start: Array.min(starts, BigInt.Order), end: Array.max(ends, BigInt.Order) })
+    },
   })
 
 const subtrees = new WeakMap<SpanTree.SpanNode, Subtree>()
@@ -161,14 +161,17 @@ const subtreeOf = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode): Subtree =>
 
   const facts = factsOf(node)
   const children = subtreesOf(tree, node.children)
-  const covered = coveredBy(Array.getSomes([ownRange(facts.extent), ...Array.map(children, (child) => child.covered)]))
+
+  const maybeCovered = coveredBy(
+    Array.getSomes([ownRange(facts.extent), ...Array.map(children, (child) => child.covered)]),
+  )
 
   const subtree: Subtree = {
     node,
     facts,
     children,
-    covered,
-    isRunning: SpanExtent.$is("Running")(facts.extent) || Array.some(children, ({ isRunning }) => isRunning),
+    covered: maybeCovered,
+    isRunning: isRunningExtent(facts.extent) || Array.some(children, (child) => child.isRunning),
   }
 
   subtrees.set(node, subtree)
@@ -176,12 +179,15 @@ const subtreeOf = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode): Subtree =>
   return subtree
 }
 
-const subtreesOf = (tree: SpanTree.SpanTree, spanIds: ReadonlyArray<string>): ReadonlyArray<Subtree> =>
-  Array.getSomes(
-    Array.map(Array.reverse(spanIds), (spanId) =>
-      Option.map(SpanTree.find(tree, spanId), (node) => subtreeOf(tree, node)),
-    ),
+const subtreesOf = (tree: SpanTree.SpanTree, spanIds: ReadonlyArray<string>): ReadonlyArray<Subtree> => {
+  const oldestFirst = Array.reverse(spanIds)
+
+  const found = Array.map(oldestFirst, (spanId) =>
+    Option.map(SpanTree.find(tree, spanId), (node) => subtreeOf(tree, node)),
   )
+
+  return Array.getSomes(found)
+}
 
 const spansOf = Function.memoize((tree: SpanTree.SpanTree) =>
   Function.memoize((scope: TraceScope): ScopeSpans => {
@@ -189,8 +195,14 @@ const spansOf = Function.memoize((tree: SpanTree.SpanTree) =>
 
     return {
       roots,
-      covered: coveredBy(Array.getSomes(Array.map(roots, ({ covered }) => covered))),
-      isRunning: Array.some(roots, ({ isRunning }) => isRunning),
+      covered: coveredBy(
+        Function.pipe(
+          roots,
+          Array.map((child) => child.covered),
+          Array.getSomes,
+        ),
+      ),
+      isRunning: Array.some(roots, (child) => child.isRunning),
     }
   }),
 )
@@ -200,17 +212,17 @@ const orderOf = Function.memoize((tree: SpanTree.SpanTree) =>
     Function.memoize((expanded: HashSet.HashSet<string>) => {
       const order: Array<RowEntry> = []
 
-      const visit = ({ node, children }: Subtree, depth: number): void => {
-        const isExpanded = Array.isReadonlyArrayNonEmpty(children) && HashSet.has(expanded, node.spanId)
+      const visit = (subtree: Subtree, depth: number): void => {
+        const isExpanded = Array.isReadonlyArrayNonEmpty(subtree.children) && HashSet.has(expanded, subtree.node.spanId)
 
-        order.push({ node, depth, isExpanded })
+        order.push({ node: subtree.node, depth, isExpanded })
 
         if (isExpanded) {
-          children.forEach((child) => visit(child, depth + 1))
+          Array.forEach(subtree.children, (child) => visit(child, depth + 1))
         }
       }
 
-      spansOf(tree)(scope).roots.forEach((root) => visit(root, 0))
+      Array.forEach(Function.pipe(scope, spansOf(tree)).roots, (root) => visit(root, 0))
 
       return order
     }),
@@ -227,81 +239,107 @@ export const layOutAhead = (tree: SpanTree.SpanTree): void => {
  * running span ends at `now`, and every span lasts at least a nanosecond.
  * None while the scope holds no timed span.
  */
-export const traceBounds = (tree: SpanTree.SpanTree, scope: TraceScope, now: bigint): Option.Option<TimeWindow> => {
-  const { covered, isRunning } = spansOf(tree)(scope)
+export const traceBounds: {
+  (scope: TraceScope, now: bigint): (tree: SpanTree.SpanTree) => Option.Option<TimeWindow>
+  (tree: SpanTree.SpanTree, scope: TraceScope, now: bigint): Option.Option<TimeWindow>
+} = Function.dual(3, (tree: SpanTree.SpanTree, scope: TraceScope, now: bigint): Option.Option<TimeWindow> => {
+  const { covered: maybeCovered, isRunning } = Function.pipe(scope, spansOf(tree))
 
-  return Option.flatMap(covered, ({ start, end }) => ViewWindow.make(start, isRunning ? BigInt.max(end, now) : end))
-}
+  return Option.flatMap(maybeCovered, (range) =>
+    ViewWindow.make({ start: range.start, end: isRunning ? BigInt.max(range.end, now) : range.end }),
+  )
+})
 
 /** True while a span in scope is still running, so its bar and the bounds grow with `now`. */
-export const isRunning = (tree: SpanTree.SpanTree, scope: TraceScope): boolean => spansOf(tree)(scope).isRunning
+export const isRunning: {
+  (scope: TraceScope): (tree: SpanTree.SpanTree) => boolean
+  (tree: SpanTree.SpanTree, scope: TraceScope): boolean
+} = Function.dual(
+  2,
+  (tree: SpanTree.SpanTree, scope: TraceScope): boolean => Function.pipe(scope, spansOf(tree)).isRunning,
+)
 
 /**
  * The visible spans of the scope, oldest trace and oldest child first, as the
  * extension's waterfall reads; the same tree, scope and expansion return the
  * same array.
  */
-export const rowOrder = (
-  tree: SpanTree.SpanTree,
-  scope: TraceScope,
-  expanded: HashSet.HashSet<string>,
-): ReadonlyArray<RowEntry> => orderOf(tree)(scope)(expanded)
+export const rowOrder: {
+  (scope: TraceScope, expanded: HashSet.HashSet<string>): (tree: SpanTree.SpanTree) => ReadonlyArray<RowEntry>
+  (tree: SpanTree.SpanTree, scope: TraceScope, expanded: HashSet.HashSet<string>): ReadonlyArray<RowEntry>
+} = Function.dual(
+  3,
+  (tree: SpanTree.SpanTree, scope: TraceScope, expanded: HashSet.HashSet<string>): ReadonlyArray<RowEntry> => {
+    const orderIn = Function.pipe(scope, orderOf(tree))
 
-const rangeOf = ({ extent }: SpanFacts, bounds: TimeWindow, now: bigint): TimeRange =>
-  Option.getOrElse(rangeAt(extent, now), () => bounds)
+    return orderIn(expanded)
+  },
+)
+
+const rangeOf = (facts: SpanFacts, bounds: TimeWindow, now: bigint): TimeRange =>
+  Option.getOrElse(rangeAt(facts.extent, now), () => bounds)
 
 type Eighths = {
   readonly start: number
   readonly end: number
 }
 
-const eighthsWithin = (start: number, end: number, span: number, width: Cells): Option.Option<Eighths> => {
-  if (width < 1 || end <= 0 || start >= span) {
+const eighthsWithin = (within: {
+  readonly start: number
+  readonly end: number
+  readonly span: number
+  readonly width: Bars.Cells
+}): Option.Option<Eighths> => {
+  if (within.width < 1 || within.end <= 0 || within.start >= within.span) {
     return Option.none()
   }
 
-  const last = width * eighthsPerCell
-  const first = Math.min(Math.floor((Math.max(start, 0) * last) / span), last - 1)
+  const last = within.width * Bars.eighthsPerCell
+  const first = Math.min(Math.floor((Math.max(within.start, 0) * last) / within.span), last - 1)
 
   return Option.some({
     start: first,
-    end: Math.min(Math.max(Math.ceil((Math.min(end, span) * last) / span), first + 1), last),
+    end: Math.min(Math.max(Math.ceil((Math.min(within.end, within.span) * last) / within.span), first + 1), last),
   })
 }
 
-const eighthsOf = (range: TimeRange, window: TimeWindow, width: Cells): Option.Option<Eighths> =>
-  eighthsWithin(
-    Number.Number(range.start - window.start),
-    Number.Number(range.end - window.start),
-    Number.Number(ViewWindow.length(window)),
+const eighthsOf = (range: TimeRange, window: TimeWindow, width: Bars.Cells): Option.Option<Eighths> =>
+  eighthsWithin({
+    start: Number.Number(range.start - window.start),
+    end: Number.Number(range.end - window.start),
+    span: Number.Number(ViewWindow.length(window)),
     width,
-  )
+  })
 
-const offsetOf = (eighths: number): CellOffset => ({
-  cell: Math.floor(eighths / eighthsPerCell),
-  eighths: eighths % eighthsPerCell,
+const offsetOf = (eighths: number): Bars.CellOffset => ({
+  cell: Math.floor(eighths / Bars.eighthsPerCell),
+  eighths: eighths % Bars.eighthsPerCell,
 })
 
-const barOf = (range: TimeRange, window: TimeWindow, width: Cells): Option.Option<Bar> =>
-  Option.map(eighthsOf(range, window, width), ({ start, end }) => ({ start: offsetOf(start), end: offsetOf(end) }))
+const barOf = (range: TimeRange, window: TimeWindow, width: Bars.Cells): Option.Option<Bars.Bar> =>
+  Option.map(eighthsOf(range, window, width), (eighths) => ({
+    start: offsetOf(eighths.start),
+    end: offsetOf(eighths.end),
+  }))
 
 /** The rows of `range` in row order, each with its bar measured in the view's window. */
-export const rows = (view: TimelineView, range: RowRange): ReadonlyArray<TimelineRow> =>
-  Array.map(
-    rowOrder(view.tree, view.scope, view.expanded).slice(range.start, range.start + range.count),
-    ({ node, depth, isExpanded }) => {
-      const facts = factsOf(node)
+export const rows: {
+  (range: RowRange): (view: TimelineView) => ReadonlyArray<TimelineRow>
+  (view: TimelineView, range: RowRange): ReadonlyArray<TimelineRow>
+} = Function.dual(2, (view: TimelineView, range: RowRange): ReadonlyArray<TimelineRow> =>
+  Array.map(rowOrder(view.tree, view.scope, view.expanded).slice(range.start, range.start + range.count), (row) => {
+    const facts = factsOf(row.node)
 
-      return {
-        spanId: node.spanId,
-        depth,
-        label: facts.label,
-        hasChildren: Array.isReadonlyArrayNonEmpty(node.children),
-        isExpanded,
-        isSelected: Option.contains(view.selected, node.spanId),
-        status: SpanTree.status(node),
-        tone: facts.tone,
-        bar: barOf(rangeOf(facts, view.bounds, view.now), view.window, view.width),
-      }
-    },
-  )
+    return {
+      spanId: row.node.spanId,
+      depth: row.depth,
+      label: facts.label,
+      hasChildren: Array.isReadonlyArrayNonEmpty(row.node.children),
+      isExpanded: row.isExpanded,
+      isSelected: Option.contains(view.selected, row.node.spanId),
+      status: SpanTree.status(row.node),
+      tone: facts.tone,
+      bar: barOf(rangeOf(facts, view.bounds, view.now), view.window, view.width),
+    }
+  }),
+)

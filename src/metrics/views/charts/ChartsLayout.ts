@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 
@@ -35,27 +36,39 @@ export const listLayout = (columns: number): ListLayout => {
 }
 
 const tagsText = (view: MetricView) =>
-  Array.join(
-    Array.map(view.tags, (tag) => ` ${tagText(tag)}`),
-    "",
+  Function.pipe(
+    view.tags,
+    Array.map((tag) => ` ${tagText(tag)}`),
+    Array.join(""),
   )
 
-export const listRow = (
-  view: MetricView,
-  trend: ReadonlyArray<number>,
-  layout: ListLayout,
-  name: Option.Option<string>,
-): Row => [
-  run(`${typeGlyphs[view.type]} `, "kind"),
-  run(
-    padEndToCells(
-      Option.getOrElse(name, () => fitted(`${view.id}${tagsText(view)}`, layout.nameWidth)),
-      layout.nameWidth,
+export const listRow: {
+  (drawn: {
+    readonly trend: ReadonlyArray<number>
+    readonly layout: ListLayout
+    readonly name: Option.Option<string>
+  }): (view: MetricView) => Row
+  (
+    view: MetricView,
+    drawn: { readonly trend: ReadonlyArray<number>; readonly layout: ListLayout; readonly name: Option.Option<string> },
+  ): Row
+} = Function.dual(
+  2,
+  (
+    view: MetricView,
+    drawn: { readonly trend: ReadonlyArray<number>; readonly layout: ListLayout; readonly name: Option.Option<string> },
+  ): Row => [
+    run(`${typeGlyphs[view.type]} `, "kind"),
+    run(
+      padEndToCells(
+        Option.getOrElse(drawn.name, () => fitted(`${view.id}${tagsText(view)}`, drawn.layout.nameWidth)),
+        drawn.layout.nameWidth,
+      ),
+      "text",
     ),
-    "text",
-  ),
-  run(gap, "muted"),
-  run(sparkline(trend, layout.sparklineWidth), "line"),
-  run(gap, "muted"),
-  run(padStartToCells(fitted(view.compactHeadline, layout.valueWidth), layout.valueWidth), "text"),
-]
+    run(gap, "muted"),
+    run(sparkline(drawn.trend, drawn.layout.sparklineWidth), "line"),
+    run(gap, "muted"),
+    run(padStartToCells(fitted(view.compactHeadline, drawn.layout.valueWidth), drawn.layout.valueWidth), "text"),
+  ],
+)

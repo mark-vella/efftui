@@ -4,6 +4,7 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Equal from "effect/Equal"
 import * as FiberHandle from "effect/FiberHandle"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schedule from "effect/Schedule"
@@ -18,7 +19,7 @@ import type { SessionRequestFailed } from "@efftui/session/error.ts"
 import * as Projection from "@efftui/session/projection.ts"
 
 import { InvalidPollInterval } from "./error.ts"
-import { emptyFrame, frameClient, frameViews, MetricsFrame, observedFrame, SelectionGeneration } from "./frame.ts"
+import * as Frame from "./frame.ts"
 import type { MetricView } from "./metric-view.ts"
 import type { PolledMetrics } from "./polling.ts"
 import { PollingStatus } from "./polling.ts"
@@ -42,37 +43,41 @@ const idle: PollingStatus = PollingStatus.cases.Idle.make({})
 const polledBy = (clientId: ClientId): PollingStatus => PollingStatus.cases.Polling.make({ clientId })
 
 const stallIfUnchanged =
-  (before: MetricsFrame) =>
-  ({ status, frame }: PolledMetrics): readonly [boolean, Option.Option<PolledMetrics>] =>
-    frame === before && PollingStatus.guards.Polling(status)
-      ? [true, Option.some({ status: PollingStatus.cases.Stalled.make({ clientId: status.clientId }), frame })]
+  (before: Frame.MetricsFrame) =>
+  (polled: PolledMetrics): readonly [boolean, Option.Option<PolledMetrics>] =>
+    polled.frame === before && PollingStatus.guards.Polling(polled.status)
+      ? [
+          true,
+          Option.some({
+            status: PollingStatus.cases.Stalled.make({ clientId: polled.status.clientId }),
+            frame: polled.frame,
+          }),
+        ]
       : [false, Option.none()]
 
-const pausedStatus = PollingStatus.match({
-  Idle: (status): PollingStatus => status,
-  Polling: ({ clientId }): PollingStatus => PollingStatus.cases.Paused.make({ clientId }),
-  Stalled: ({ clientId }): PollingStatus => PollingStatus.cases.Paused.make({ clientId }),
-  Paused: (status): PollingStatus => status,
+const pausedStatus: (status: PollingStatus) => PollingStatus = PollingStatus.match({
+  Idle: (status) => status,
+  Polling: (polling) => PollingStatus.cases.Paused.make({ clientId: polling.clientId }),
+  Stalled: (stalled) => PollingStatus.cases.Paused.make({ clientId: stalled.clientId }),
+  Paused: (status) => status,
 })
 
 const recordingClient = PollingStatus.match({
   Idle: () => Option.none<ClientId>(),
-  Polling: ({ clientId }) => Option.some(clientId),
-  Stalled: ({ clientId }) => Option.some(clientId),
+  Polling: (polling) => Option.some(polling.clientId),
+  Stalled: (stalled) => Option.some(stalled.clientId),
   Paused: () => Option.none<ClientId>(),
 })
 
-const records =
-  (generation: SelectionGeneration, observed: ObservedSnapshot) =>
-  ({ frame }: PolledMetrics) =>
-    frame.selectionGeneration === generation &&
-    MetricsFrame.match(frame, {
-      Empty: () => false,
-      Observed: ({ sampleId }) => sampleId >= observed.sampleId,
-    })
+const records = (generation: Frame.SelectionGeneration, observed: ObservedSnapshot) => (polled: PolledMetrics) =>
+  polled.frame.selectionGeneration === generation &&
+  Frame.MetricsFrame.match(polled.frame, {
+    Empty: () => false,
+    Observed: (held) => held.sampleId >= observed.sampleId,
+  })
 
-const settlesRefresh = (generation: SelectionGeneration, observed: ObservedSnapshot) => (polled: PolledMetrics) =>
-  records(generation, observed)(polled) ||
+const settlesRefresh = (generation: Frame.SelectionGeneration, observed: ObservedSnapshot) => (polled: PolledMetrics) =>
+  Function.pipe(polled, records(generation, observed)) ||
   polled.frame.selectionGeneration !== generation ||
   Option.isNone(recordingClient(polled.status))
 
@@ -127,7 +132,7 @@ export class MetricsPoller extends Context.Service<
     readonly reset: Effect.Effect<void, SessionRequestFailed>
     readonly resume: Effect.Effect<void, SessionRequestFailed>
   }
->()("efftui/metrics/MetricsPoller") {}
+>()("@markvella/efftui/metrics/poller/MetricsPoller") {}
 
 export const metricsPollerLayer = Layer.effect(
   MetricsPoller,
@@ -141,18 +146,18 @@ export const metricsPollerLayer = Layer.effect(
 
     const state = yield* Projection.make<{ readonly interval: Duration.Duration; readonly polled: PolledMetrics }>({
       interval: initialInterval,
-      polled: { status: idle, frame: emptyFrame(Option.none(), SelectionGeneration.make(0)) },
+      polled: { status: idle, frame: Frame.emptyFrame(Option.none(), Frame.SelectionGeneration.make(0)) },
     })
 
-    const getPolled = Projection.get(state).pipe(Effect.map(({ polled }) => polled))
+    const getPolled = Projection.get(state).pipe(Effect.map((current) => current.polled))
 
     const polledChanges = Projection.changes(state).pipe(
-      Stream.map(({ polled }) => polled),
+      Stream.map((current) => current.polled),
       Stream.changes,
     )
 
     const intervalChanges = Projection.changes(state).pipe(
-      Stream.map(({ interval }) => interval),
+      Stream.map((current) => current.interval),
       Stream.changes,
     )
 
@@ -163,22 +168,22 @@ export const metricsPollerLayer = Layer.effect(
 
     const modifyPolledSome = (f: (current: PolledMetrics) => readonly [boolean, Option.Option<PolledMetrics>]) =>
       Projection.modifySome(state, (current) => {
-        const [result, next] = f(current.polled)
+        const [result, maybeNext] = f(current.polled)
 
-        return [result, Option.map(next, (polled) => ({ ...current, polled }))] as const
+        return [result, Option.map(maybeNext, (polled) => ({ ...current, polled }))] as const
       })
 
     const record = (observed: ObservedSnapshot) =>
-      updatePolled(({ frame }) => ({
+      updatePolled((current) => ({
         status: polledBy(observed.clientId),
-        frame: observedFrame(frame, observed),
+        frame: Frame.observedFrame(current.frame, observed),
       }))
 
     const requestSnapshot = Effect.fnUntraced(function* (id: ClientId) {
       const { frame } = yield* getPolled
-      const reply = yield* clients.requestMetrics(id).pipe(Effect.timeoutOption(requestTimeout))
+      const maybeReply = yield* clients.requestMetrics(id).pipe(Effect.timeoutOption(requestTimeout))
 
-      if (Option.isSome(reply)) {
+      if (Option.isSome(maybeReply)) {
         return
       }
 
@@ -201,26 +206,26 @@ export const metricsPollerLayer = Layer.effect(
         yield* Effect.all([Stream.runForEach(snapshots, record), requests], { concurrency: 2, discard: true })
       },
       Effect.scoped,
-      Effect.catchTag("DevToolsClients.ClientNotConnected", () => Effect.void),
+      Effect.catchTags({ "DevToolsClients.ClientNotConnected": () => Effect.void }),
     )
 
     const startPolling = (id: ClientId) => FiberHandle.run(polling, poll(id)).pipe(Effect.asVoid)
 
-    const follow = Effect.fnUntraced(function* (active: Option.Option<ClientId>) {
+    const follow = Effect.fnUntraced(function* (maybeActive: Option.Option<ClientId>) {
       const { frame } = yield* getPolled
 
-      if (Equal.equals(active, frameClient(frame))) {
+      if (Equal.equals(maybeActive, Frame.frameClient(frame))) {
         return
       }
 
       yield* FiberHandle.clear(polling)
       yield* setPolled({
-        status: Option.match(active, { onNone: () => idle, onSome: polledBy }),
-        frame: emptyFrame(active, SelectionGeneration.make(frame.selectionGeneration + 1)),
+        status: Option.match(maybeActive, { onNone: () => idle, onSome: polledBy }),
+        frame: Frame.emptyFrame(maybeActive, Frame.SelectionGeneration.make(frame.selectionGeneration + 1)),
       })
-      yield* Option.match(active, { onNone: () => Effect.void, onSome: startPolling })
+      yield* Option.match(maybeActive, { onNone: () => Effect.void, onSome: startPolling })
       yield* Effect.logDebug("Metrics poller follows the active client").pipe(
-        Effect.annotateLogs({ clientId: Option.getOrNull(active) }),
+        Effect.annotateLogs({ clientId: Option.getOrNull(maybeActive) }),
       )
     }, Semaphore.withPermit(transitions))
 
@@ -247,7 +252,7 @@ export const metricsPollerLayer = Layer.effect(
         Effect.orDie,
       )
 
-      return records(generation, observed)(settled)
+      return Function.pipe(settled, records(generation, observed))
         ? Refreshed.Recorded({ polled: settled })
         : Refreshed.Unrecorded({ snapshot: observed })
     })
@@ -260,34 +265,34 @@ export const metricsPollerLayer = Layer.effect(
       yield* Projection.update(state, (current) => ({ ...current, interval: every }))
     })
 
-    const pause = FiberHandle.clear(polling).pipe(
-      Effect.andThen(getPolled),
-      Effect.flatMap(({ status, frame }) => setPolled({ status: pausedStatus(status), frame })),
-      Semaphore.withPermit(transitions),
-      Effect.withSpan("MetricsPoller.pause"),
-    )
+    const pause = Effect.gen(function* () {
+      yield* FiberHandle.clear(polling)
 
-    const reset = FiberHandle.clear(polling).pipe(
-      Effect.andThen(getPolled),
-      Effect.flatMap(({ status, frame }) =>
-        setPolled({
-          status: pausedStatus(status),
-          frame: emptyFrame(frameClient(frame), frame.selectionGeneration),
-        }),
-      ),
-      Semaphore.withPermit(transitions),
-      Effect.withSpan("MetricsPoller.reset"),
-    )
+      const polled = yield* getPolled
+
+      yield* setPolled({ status: pausedStatus(polled.status), frame: polled.frame })
+    }).pipe(Semaphore.withPermit(transitions), Effect.withSpan("MetricsPoller.pause"))
+
+    const reset = Effect.gen(function* () {
+      yield* FiberHandle.clear(polling)
+
+      const polled = yield* getPolled
+
+      yield* setPolled({
+        status: pausedStatus(polled.status),
+        frame: Frame.emptyFrame(Frame.frameClient(polled.frame), polled.frame.selectionGeneration),
+      })
+    }).pipe(Semaphore.withPermit(transitions), Effect.withSpan("MetricsPoller.reset"))
 
     const resume = getPolled.pipe(
-      Effect.flatMap(({ status }) =>
-        PollingStatus.match(status, {
+      Effect.flatMap((polled) =>
+        PollingStatus.match(polled.status, {
           Idle: () => Effect.void,
           Polling: () => Effect.void,
           Stalled: () => Effect.void,
-          Paused: ({ clientId }) =>
-            updatePolled((current) => ({ ...current, status: polledBy(clientId) })).pipe(
-              Effect.andThen(startPolling(clientId)),
+          Paused: (paused) =>
+            updatePolled((current) => ({ ...current, status: polledBy(paused.clientId) })).pipe(
+              Effect.andThen(startPolling(paused.clientId)),
             ),
         }),
       ),
@@ -299,7 +304,7 @@ export const metricsPollerLayer = Layer.effect(
       observations: Projection.observations(state),
       changes: polledChanges,
       current: getPolled,
-      latest: getPolled.pipe(Effect.map(({ frame }) => frameViews(frame))),
+      latest: getPolled.pipe(Effect.map((polled) => Frame.frameViews(polled.frame))),
       pollInterval: intervalChanges,
       refresh,
       setPollInterval,

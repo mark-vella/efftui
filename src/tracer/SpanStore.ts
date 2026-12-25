@@ -23,7 +23,7 @@ export class SpanStore extends Context.Service<
     readonly ingest: (telemetry: Telemetry) => Effect.Effect<void>
     readonly reset: Effect.Effect<void, SessionRequestFailed>
   }
->()("efftui/tracer/SpanStore") {}
+>()("@markvella/efftui/tracer/SpanStore") {}
 
 export const spanStoreLayer = Layer.effect(
   SpanStore,
@@ -54,7 +54,7 @@ export const throttledTrees = (changes: Stream.Stream<SpanTree.SpanTree>) =>
   changes.pipe(
     Stream.buffer({ capacity: 1, strategy: "sliding" }),
     Stream.flatMap((tree) =>
-      Stream.make(tree).pipe(Stream.concat(Stream.fromEffectDrain(Effect.sleep(treeUpdateInterval)))),
+      Stream.make(tree).pipe(Stream.concat(treeUpdateInterval.pipe(Effect.sleep, Stream.fromEffectDrain))),
     ),
   )
 
