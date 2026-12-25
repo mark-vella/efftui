@@ -385,7 +385,7 @@ itWithClients.live("a new poll interval takes effect immediately", () =>
     yield* secondOnlyAppears
     yield* poller.setPollInterval(Duration.seconds(30))
     yield* poller.setPollInterval(Duration.millis(25))
-    yield* client.requested(12)
+    yield* client.requested(12).pipe(Effect.timeout("2 seconds"))
 
     const interval = yield* current(poller.pollInterval)
 
