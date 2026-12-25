@@ -5,8 +5,11 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as TestClock from "effect/testing/TestClock"
+import * as TestHost from "effect/ui/testing/TestHost"
 
 import { CommandRequest, CommandRequests, commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
+import type { CommandId } from "@efftui/keymap/keybind.ts"
+import { componentHost, modelOf, press, reach } from "@efftui/testing/component.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { spanStores } from "@efftui/testing/remote-session.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
@@ -21,54 +24,55 @@ import {
   succeededBetween,
 } from "@efftui/tracer/fixtures.ts"
 import { durationText } from "@efftui/tracer/span-text.ts"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
 
-import { tracerMachine, tracerSelected } from "./machine.ts"
-import type { TracerEvent } from "./machine.ts"
+import { TracerEvents, TracerMessage, TracerPane } from "./TracerPane.ts"
 import { tracerPane } from "./pane.ts"
-import type { TracerPane } from "./pane.ts"
+import type { TracerPane as TracerPaneView } from "./pane.ts"
+import { tracerSelected } from "./state.ts"
 
-type TracerActor = EffectActor<typeof tracerMachine>
+const mountPane = TestHost.mount(TracerPane, { focus: "main", active: true })
 
-const shown = (pane: TracerPane) => Array.map(pane.rows, (row) => `${"  ".repeat(row.depth)}${row.label}`)
+type MountedPane = Effect.Success<typeof mountPane>
 
-const selected = (pane: TracerPane) =>
+const shown = (pane: TracerPaneView) => Array.map(pane.rows, (row) => `${"  ".repeat(row.depth)}${row.label}`)
+
+const selected = (pane: TracerPaneView) =>
   Array.get(pane.rows, pane.cursor).pipe(
     Option.map((row) => row.label),
     Option.getOrElse(() => "nothing"),
   )
 
-const selectionOf = (actor: TracerActor) => tracerSelected(actor.getSnapshot().context)
+const selectionOf = (mounted: MountedPane) => tracerSelected(modelOf(mounted))
 
 const ingestAll = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
   SpanStore.use((store) =>
     Effect.forEach(messages, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
   )
 
-/** Sends `events`, then waits until the pane satisfies `settled`, since the actor handles events asynchronously. */
-const after = (actor: TracerActor, events: ReadonlyArray<TracerEvent>, settled: (pane: TracerPane) => boolean) =>
-  Effect.forEach(events, (event) => send(actor, event), { concurrency: 1, discard: true }).pipe(
-    Effect.andThen(waitFor(actor, (snapshot) => settled(tracerPane(snapshot.context)), { timeout: "3 seconds" })),
-    Effect.map((snapshot) => tracerPane(snapshot.context)),
-  )
+/** Presses the keys of `commands`, then waits until the pane satisfies `settled`. */
+const after = (mounted: MountedPane, commands: ReadonlyArray<CommandId>, settled: (pane: TracerPaneView) => boolean) =>
+  press(...commands).pipe(Effect.andThen(reach(mounted, (model) => settled(tracerPane(model)))), Effect.map(tracerPane))
 
-const presses = (count: number, type: "CURSOR.NEXT" | "CURSOR.PREV") =>
-  Array.makeBy(count, (): TracerEvent => ({ type }))
+const presses = (count: number, command: CommandId) => Array.makeBy(count, () => command)
 
-const bodyFor = (rows: number): TracerEvent => ({ type: "VIEWPORT.RESIZED", columns: 80, rows: rows + 13 })
+const resizeBody = (mounted: MountedPane, rows: number) =>
+  Effect.sync(() => mounted.send(TracerMessage.ResizedBody({ body: { columns: 80, rows: rows + 13 } })))
 
-const startTracer = Effect.fnUntraced(function* (viewportRows: number, settled: (pane: TracerPane) => boolean) {
-  const actor = yield* createEffectActor(tracerMachine)
-  const pane = yield* after(actor, [bodyFor(viewportRows)], settled)
+const startTracer = Effect.fnUntraced(function* (viewportRows: number, settled: (pane: TracerPaneView) => boolean) {
+  const mounted = yield* mountPane
 
-  return { actor, pane }
+  yield* resizeBody(mounted, viewportRows)
+
+  const pane = yield* after(mounted, [], settled)
+
+  return { mounted, pane }
 })
 
-const rowCount = (count: number) => (pane: TracerPane) => pane.window.total === count
+const rowCount = (count: number) => (pane: TracerPaneView) => pane.window.total === count
 
-const detailsCopy = Effect.fnUntraced(function* (actor: TracerActor) {
-  actor.send({ type: "DETAILS.COPY" })
+const detailsCopy = Effect.fnUntraced(function* (mounted: MountedPane) {
+  mounted.setProps({ focus: "details", active: true })
+  yield* press("selection.copy")
 
   const request = yield* CommandRequests.use((requests) => requests.next)
 
@@ -92,22 +96,25 @@ const request = [
   spanEvent("root", "request received", "1500"),
 ]
 
-const showsRows = (count: number) => (pane: TracerPane) => pane.rows.length === count
+const showsRows = (count: number) => (pane: TracerPaneView) => pane.rows.length === count
 
-const pinned = (actor: TracerActor) => after(actor, presses(1, "CURSOR.NEXT"), (pane) => selected(pane) === "span-1")
+const pinned = (mounted: MountedPane) =>
+  after(mounted, presses(1, "tracer.next"), (pane) => selected(pane) === "span-1")
 
-const newerRoot = (actor: TracerActor) => ingestAll(roots(1, 3)).pipe(Effect.andThen(after(actor, [], rowCount(3))))
+const newerRoot = (mounted: MountedPane) => ingestAll(roots(1, 3)).pipe(Effect.andThen(after(mounted, [], rowCount(3))))
 
-const whileHidden = <E>(actor: TracerActor, change: Effect.Effect<unknown, E, SpanStore>) =>
-  after(actor, [{ type: "PANE.HIDDEN" }], () => actor.getSnapshot().matches({ pane: "hidden" })).pipe(
+const whileHidden = <E, R>(mounted: MountedPane, change: Effect.Effect<unknown, E, R>) =>
+  Effect.sync(() => mounted.setProps({ focus: "main", active: false })).pipe(
+    Effect.andThen(reach(mounted, () => true)),
     Effect.andThen(change),
-    Effect.andThen(after(actor, [{ type: "PANE.SHOWN" }], () => actor.getSnapshot().matches({ pane: "shown" }))),
+    Effect.andThen(Effect.sync(() => mounted.setProps({ focus: "main", active: true }))),
+    Effect.andThen(reach(mounted, () => true)),
   )
 
-const newestEnds = (actor: TracerActor) =>
+const newestEnds = (mounted: MountedPane) =>
   ingestAll([span({ spanId: "span-2", name: "span-2", status: succeededBetween("1000", "9000") })]).pipe(
     Effect.andThen(
-      after(actor, [], (pane) =>
+      after(mounted, [], (pane) =>
         Array.some(pane.rows, (row) => row.spanId === "span-2" && SpanTree.SpanStatus.$is("Ended")(row.status)),
       ),
     ),
@@ -115,9 +122,9 @@ const newestEnds = (actor: TracerActor) =>
 
 for (const { where, layer } of spanStores) {
   describe(where, () => {
-    const it = testEffect(Layer.mergeAll(layer, commandRequestsLayer))
+    const it = testEffect(Layer.mergeAll(layer, commandRequestsLayer).pipe(Layer.provideMerge(componentHost)))
 
-    describe("tracerMachine", () => {
+    describe("tracer pane", () => {
       it.live("spans already in the store show as collapsed roots, newest first, with the cursor on the first", () =>
         Effect.gen(function* () {
           yield* ingestAll(roots(3))
@@ -133,11 +140,11 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           yield* ingestAll(roots(3))
 
-          const { actor } = yield* startTracer(20, showsRows(3))
+          const { mounted } = yield* startTracer(20, showsRows(3))
 
           yield* ingestAll(roots(2, 4))
 
-          const pane = yield* after(actor, [], showsRows(5))
+          const pane = yield* after(mounted, [], showsRows(5))
 
           expect(shown(pane)).toEqual(["span-5", "span-4", "span-3", "span-2", "span-1"])
           expect(selected(pane)).toBe("span-5")
@@ -148,11 +155,11 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           yield* ingestAll(roots(10))
 
-          const { actor } = yield* startTracer(4, rowCount(10))
+          const { mounted } = yield* startTracer(4, rowCount(10))
 
           yield* ingestAll(roots(5, 11))
 
-          const pane = yield* after(actor, [], rowCount(15))
+          const pane = yield* after(mounted, [], rowCount(15))
 
           expect(shown(pane)).toEqual(["span-15", "span-14", "span-13", "span-12"])
           expect(selected(pane)).toBe("span-15")
@@ -164,13 +171,13 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           yield* ingestAll(roots(3))
 
-          const { actor } = yield* startTracer(20, showsRows(3))
+          const { mounted } = yield* startTracer(20, showsRows(3))
 
-          yield* after(actor, presses(1, "CURSOR.NEXT"), (pane) => selected(pane) === "span-2")
-          yield* after(actor, presses(1, "CURSOR.PREV"), (pane) => selected(pane) === "span-3")
+          yield* after(mounted, presses(1, "tracer.next"), (pane) => selected(pane) === "span-2")
+          yield* after(mounted, presses(1, "tracer.prev"), (pane) => selected(pane) === "span-3")
           yield* ingestAll(roots(2, 4))
 
-          const pane = yield* after(actor, [], showsRows(5))
+          const pane = yield* after(mounted, [], showsRows(5))
 
           expect(shown(pane)).toEqual(["span-5", "span-4", "span-3", "span-2", "span-1"])
           expect(selected(pane)).toBe("span-5")
@@ -181,35 +188,35 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           yield* ingestAll(roots(10))
 
-          const { actor } = yield* startTracer(4, rowCount(10))
-          const deep = yield* after(actor, presses(8, "CURSOR.NEXT"), (pane) => selected(pane) === "span-2")
+          const { mounted } = yield* startTracer(4, rowCount(10))
+          const deep = yield* after(mounted, presses(8, "tracer.next"), (pane) => selected(pane) === "span-2")
 
           expect(deep.window).toEqual({ first: 5, shown: 4, total: 10, selected: Option.some(8) })
 
-          const newest = yield* after(actor, [{ type: "CURSOR.NEWEST" }], (pane) => selected(pane) === "span-10")
+          const newest = yield* after(mounted, ["tracer.newest"], (pane) => selected(pane) === "span-10")
 
           expect(shown(newest)).toEqual(["span-10", "span-9", "span-8", "span-7"])
 
           yield* ingestAll(roots(5, 11))
 
-          const pane = yield* after(actor, [], rowCount(15))
+          const pane = yield* after(mounted, [], rowCount(15))
 
           expect(shown(pane)).toEqual(["span-15", "span-14", "span-13", "span-12"])
           expect(selected(pane)).toBe("span-15")
         }),
       )
 
-      for (const opening of ["ROW.EXPAND", "ROW.TOGGLE"] as const) {
+      for (const opening of ["tracer.expand", "tracer.toggle"] as const) {
         it.live(`${opening} on the newest root keeps the cursor on that span while newer roots arrive above it`, () =>
           Effect.gen(function* () {
             yield* ingestAll(request)
 
-            const { actor } = yield* startTracer(20, showsRows(1))
+            const { mounted } = yield* startTracer(20, showsRows(1))
 
-            yield* after(actor, [{ type: opening }], showsRows(2))
+            yield* after(mounted, [opening], showsRows(2))
             yield* ingestAll([span({ spanId: "later", name: "later" })])
 
-            const pane = yield* after(actor, [], showsRows(3))
+            const pane = yield* after(mounted, [], showsRows(3))
 
             expect(shown(pane)).toEqual(["later", "request", "  db.query"])
             expect(selected(pane)).toBe("request")
@@ -221,22 +228,22 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           yield* ingestAll(request)
 
-          const { actor } = yield* startTracer(20, showsRows(1))
+          const { mounted } = yield* startTracer(20, showsRows(1))
 
-          yield* after(actor, [{ type: "ROW.EXPAND" }], showsRows(2))
-          yield* after(actor, presses(1, "CURSOR.NEXT"), (pane) => selected(pane) === "db.query")
-          yield* after(actor, presses(1, "CURSOR.PREV"), (pane) => selected(pane) === "request")
+          yield* after(mounted, ["tracer.expand"], showsRows(2))
+          yield* after(mounted, presses(1, "tracer.next"), (pane) => selected(pane) === "db.query")
+          yield* after(mounted, presses(1, "tracer.prev"), (pane) => selected(pane) === "request")
           yield* ingestAll([span({ spanId: "later", name: "later" })])
 
-          const kept = yield* after(actor, [], showsRows(3))
+          const kept = yield* after(mounted, [], showsRows(3))
 
           expect(shown(kept)).toEqual(["later", "request", "  db.query"])
           expect(selected(kept)).toBe("request")
 
-          yield* after(actor, presses(1, "CURSOR.PREV"), (pane) => selected(pane) === "later")
+          yield* after(mounted, presses(1, "tracer.prev"), (pane) => selected(pane) === "later")
           yield* ingestAll([span({ spanId: "newest", name: "newest" })])
 
-          const following = yield* after(actor, [], showsRows(4))
+          const following = yield* after(mounted, [], showsRows(4))
 
           expect(selected(following)).toBe("newest")
         }),
@@ -246,12 +253,12 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           yield* ingestAll(request)
 
-          const { actor } = yield* startTracer(20, showsRows(1))
+          const { mounted } = yield* startTracer(20, showsRows(1))
 
-          yield* after(actor, [{ type: "ROW.EXPAND" }, ...presses(1, "CURSOR.PREV")], showsRows(2))
+          yield* after(mounted, ["tracer.expand", ...presses(1, "tracer.prev")], showsRows(2))
           yield* ingestAll([span({ spanId: "later", name: "later" })])
 
-          const pane = yield* after(actor, [], showsRows(3))
+          const pane = yield* after(mounted, [], showsRows(3))
 
           expect(shown(pane)).toEqual(["later", "request", "  db.query"])
           expect(selected(pane)).toBe("later")
@@ -264,14 +271,14 @@ for (const { where, layer } of spanStores) {
           Effect.gen(function* () {
             yield* ingestAll(request)
 
-            const { actor } = yield* startTracer(20, showsRows(1))
+            const { mounted } = yield* startTracer(20, showsRows(1))
 
-            yield* after(actor, [{ type: "ROW.EXPAND" }], showsRows(2))
-            yield* after(actor, presses(1, "CURSOR.NEXT"), (pane) => selected(pane) === "db.query")
-            yield* after(actor, [{ type: "ROW.COLLAPSE" }], (pane) => selected(pane) === "request")
+            yield* after(mounted, ["tracer.expand"], showsRows(2))
+            yield* after(mounted, presses(1, "tracer.next"), (pane) => selected(pane) === "db.query")
+            yield* after(mounted, ["tracer.collapse"], (pane) => selected(pane) === "request")
             yield* ingestAll([span({ spanId: "later", name: "later" })])
 
-            const pane = yield* after(actor, [], showsRows(3))
+            const pane = yield* after(mounted, [], showsRows(3))
 
             expect(shown(pane)).toEqual(["later", "request", "  db.query"])
             expect(selected(pane)).toBe("request")
@@ -282,12 +289,12 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           yield* ingestAll(request)
 
-          const { actor } = yield* startTracer(20, showsRows(1))
-          const expanded = yield* after(actor, [{ type: "ROW.EXPAND" }], showsRows(2))
+          const { mounted } = yield* startTracer(20, showsRows(1))
+          const expanded = yield* after(mounted, ["tracer.expand"], showsRows(2))
 
           expect(shown(expanded)).toEqual(["request", "  db.query"])
 
-          const collapsed = yield* after(actor, [{ type: "ROW.COLLAPSE" }], showsRows(1))
+          const collapsed = yield* after(mounted, ["tracer.collapse"], showsRows(1))
 
           expect(shown(collapsed)).toEqual(["request"])
         }),
@@ -297,16 +304,16 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           yield* ingestAll(request)
 
-          const { actor } = yield* startTracer(20, showsRows(1))
-          const opened = yield* after(actor, [{ type: "ROW.TOGGLE" }], showsRows(2))
+          const { mounted } = yield* startTracer(20, showsRows(1))
+          const opened = yield* after(mounted, ["tracer.toggle"], showsRows(2))
 
           const onLeaf = yield* after(
-            actor,
-            [...presses(1, "CURSOR.NEXT"), { type: "ROW.TOGGLE" }],
+            mounted,
+            [...presses(1, "tracer.next"), "tracer.toggle"],
             (pane) => pane.cursor === 1,
           )
 
-          const closed = yield* after(actor, [...presses(1, "CURSOR.PREV"), { type: "ROW.TOGGLE" }], showsRows(1))
+          const closed = yield* after(mounted, [...presses(1, "tracer.prev"), "tracer.toggle"], showsRows(1))
 
           expect([shown(opened), shown(onLeaf), shown(closed)]).toEqual([
             ["request", "  db.query"],
@@ -320,17 +327,17 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           yield* ingestAll(request)
 
-          const { actor } = yield* startTracer(20, showsRows(1))
+          const { mounted } = yield* startTracer(20, showsRows(1))
 
           const onChild = yield* after(
-            actor,
-            [{ type: "ROW.EXPAND" }, ...presses(1, "CURSOR.NEXT")],
+            mounted,
+            ["tracer.expand", ...presses(1, "tracer.next")],
             (pane) => pane.cursor === 1,
           )
 
           expect(selected(onChild)).toBe("db.query")
 
-          const onParent = yield* after(actor, [{ type: "ROW.COLLAPSE" }], (pane) => pane.cursor === 0)
+          const onParent = yield* after(mounted, ["tracer.collapse"], (pane) => pane.cursor === 0)
 
           expect(selected(onParent)).toBe("request")
           expect(onParent.window.total).toBe(2)
@@ -341,12 +348,12 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           yield* ingestAll(roots(3))
 
-          const { actor } = yield* startTracer(20, showsRows(3))
+          const { mounted } = yield* startTracer(20, showsRows(3))
 
-          yield* after(actor, presses(1, "CURSOR.NEXT"), (pane) => pane.cursor === 1)
+          yield* after(mounted, presses(1, "tracer.next"), (pane) => pane.cursor === 1)
           yield* ingestAll([span({ spanId: "span-4", name: "span-4" }), span({ spanId: "span-5", name: "span-5" })])
 
-          const pane = yield* after(actor, [], showsRows(5))
+          const pane = yield* after(mounted, [], showsRows(5))
 
           expect(shown(pane)).toEqual(["span-5", "span-4", "span-3", "span-2", "span-1"])
           expect(selected(pane)).toBe("span-2")
@@ -359,12 +366,12 @@ for (const { where, layer } of spanStores) {
           Effect.gen(function* () {
             yield* ingestAll(roots(10))
 
-            const { actor } = yield* startTracer(4, rowCount(10))
-            const scrolledDown = yield* after(actor, presses(5, "CURSOR.NEXT"), (pane) => selected(pane) === "span-5")
+            const { mounted } = yield* startTracer(4, rowCount(10))
+            const scrolledDown = yield* after(mounted, presses(5, "tracer.next"), (pane) => selected(pane) === "span-5")
 
             expect(shown(scrolledDown)).toEqual(["span-8", "span-7", "span-6", "span-5"])
 
-            const scrolledUp = yield* after(actor, presses(4, "CURSOR.PREV"), (pane) => selected(pane) === "span-9")
+            const scrolledUp = yield* after(mounted, presses(4, "tracer.prev"), (pane) => selected(pane) === "span-9")
 
             expect(shown(scrolledUp)).toEqual(["span-9", "span-8", "span-7", "span-6"])
           }),
@@ -374,12 +381,12 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           yield* ingestAll(roots(10))
 
-          const { actor } = yield* startTracer(4, rowCount(10))
-          const onBottomRow = yield* after(actor, presses(3, "CURSOR.NEXT"), (pane) => selected(pane) === "span-7")
+          const { mounted } = yield* startTracer(4, rowCount(10))
+          const onBottomRow = yield* after(mounted, presses(3, "tracer.next"), (pane) => selected(pane) === "span-7")
 
           expect(shown(onBottomRow)).toEqual(["span-10", "span-9", "span-8", "span-7"])
 
-          const shrunk = yield* after(actor, [bodyFor(3)], showsRows(3))
+          const shrunk = yield* resizeBody(mounted, 3).pipe(Effect.andThen(after(mounted, [], showsRows(3))))
 
           expect(shown(shrunk)).toEqual(["span-9", "span-8", "span-7"])
           expect(selected(shrunk)).toBe("span-7")
@@ -390,13 +397,13 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           yield* ingestAll(request)
 
-          const { actor } = yield* startTracer(20, showsRows(1))
+          const { mounted } = yield* startTracer(20, showsRows(1))
 
-          yield* after(actor, [{ type: "ROW.EXPAND" }], showsRows(2))
-          yield* after(actor, [{ type: "TRACER.RESET" }], rowCount(0))
+          yield* after(mounted, ["tracer.expand"], showsRows(2))
+          yield* after(mounted, ["tracer.reset"], rowCount(0))
           yield* ingestAll(request)
 
-          const pane = yield* after(actor, [], (current) => current.window.total > 0)
+          const pane = yield* after(mounted, [], (current) => current.window.total > 0)
 
           expect(shown(pane)).toEqual(["request"])
         }),
@@ -406,16 +413,16 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           yield* ingestAll(roots(3))
 
-          const { actor } = yield* startTracer(20, showsRows(3))
+          const { mounted } = yield* startTracer(20, showsRows(3))
           const store = yield* SpanStore
 
-          yield* after(actor, [{ type: "TRACER.RESET" }], rowCount(0))
+          yield* after(mounted, ["tracer.reset"], rowCount(0))
 
           const cleared = yield* store.tree
 
           yield* ingestAll([span({ spanId: "after", name: "after" })])
 
-          const refilled = yield* after(actor, [], showsRows(1))
+          const refilled = yield* after(mounted, [], showsRows(1))
 
           expect(cleared.roots).toEqual([])
           expect(shown(refilled)).toEqual(["after"])
@@ -426,9 +433,9 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           yield* ingestAll(request)
 
-          const { actor } = yield* startTracer(20, showsRows(1))
+          const { mounted } = yield* startTracer(20, showsRows(1))
 
-          expect(selectionOf(actor)).toEqual(
+          expect(selectionOf(mounted)).toEqual(
             Option.some({
               copy: Option.some({ name: "the span ID of request", text: "root" }),
               location: Result.fail("request has no usable source location in its reported attributes"),
@@ -441,12 +448,10 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           yield* ingestAll(roots(2))
 
-          const { actor } = yield* startTracer(20, showsRows(2))
+          yield* startTracer(20, showsRows(2))
           const selection = yield* CommandRequests
 
-          actor.send({ type: "CURSOR.NEXT" })
-          actor.send({ type: "VALUE.COPY" })
-          actor.send({ type: "LOCATION.REVEAL" })
+          yield* press("tracer.next", "selection.copy", "selection.reveal")
 
           const span1 = Option.some({
             copy: Option.some({ name: "the span ID of span-1", text: "span-1" }),
@@ -469,17 +474,17 @@ for (const { where, layer } of spanStores) {
               spanEvent("root", "request received", "1500"),
             ])
 
-            const { actor } = yield* startTracer(20, showsRows(1))
+            const { mounted } = yield* startTracer(20, showsRows(1))
             const copies = []
 
             for (const _ of Array.range(1, 16)) {
-              const copy = yield* detailsCopy(actor)
+              const copy = yield* detailsCopy(mounted)
 
               copies.push(copy)
-              yield* after(actor, [{ type: "DETAILS.SCROLL_DOWN" }], () => true)
+              yield* after(mounted, ["details.down"], () => true)
             }
 
-            const lastCopy = yield* detailsCopy(actor)
+            const lastCopy = yield* detailsCopy(mounted)
 
             copies.push(lastCopy)
 
@@ -501,13 +506,11 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           yield* ingestAll(roots(2))
 
-          const { actor } = yield* startTracer(20, showsRows(2))
+          const { mounted } = yield* startTracer(20, showsRows(2))
 
-          const moved = yield* after(actor, [{ type: "DETAILS.SCROLL_DOWN" }], (pane) =>
-            Option.contains(pane.detailsCursor, 1),
-          )
+          const moved = yield* after(mounted, ["details.down"], (pane) => Option.contains(pane.detailsCursor, 1))
 
-          const otherSpan = yield* after(actor, presses(1, "CURSOR.NEXT"), (pane) => selected(pane) === "span-1")
+          const otherSpan = yield* after(mounted, presses(1, "tracer.next"), (pane) => selected(pane) === "span-1")
 
           expect([selected(moved), moved.detailsCursor, otherSpan.detailsCursor]).toEqual([
             "span-2",
@@ -527,9 +530,9 @@ for (const { where, layer } of spanStores) {
             }),
           ])
 
-          const { actor } = yield* startTracer(20, showsRows(1))
+          const { mounted } = yield* startTracer(20, showsRows(1))
 
-          expect(Option.map(selectionOf(actor), (row) => row.location)).toEqual(
+          expect(Option.map(selectionOf(mounted), (row) => row.location)).toEqual(
             Option.some(Result.succeed({ path: "/srv/app/src/main.ts", line: 12, column: 3 })),
           )
         }),
@@ -546,20 +549,36 @@ for (const { where, layer } of spanStores) {
               span({ spanId: "vague", name: "vague", attributes: `[["@effect/devtools/trace","${trace}"]]` }),
             ])
 
-            const { actor } = yield* startTracer(20, showsRows(1))
+            const { mounted } = yield* startTracer(20, showsRows(1))
 
-            expect(Option.map(selectionOf(actor), (row) => row.location)).toEqual(
+            expect(Option.map(selectionOf(mounted), (row) => row.location)).toEqual(
               Option.some(Result.fail("vague has no usable source location in its reported attributes")),
             )
           }),
         )
       }
 
+      it.live("the selected span is reported inside the key press, and only when it changes", () =>
+        Effect.gen(function* () {
+          yield* ingestAll(roots(2))
+
+          const { mounted } = yield* startTracer(20, showsRows(2))
+
+          yield* press("tracer.next", "tracer.next", "details.down", "tracer.prev")
+
+          expect(mounted.emitted).toEqual([
+            TracerEvents.SelectedSpan({ spanId: Option.some("span-2") }),
+            TracerEvents.SelectedSpan({ spanId: Option.some("span-1") }),
+            TracerEvents.SelectedSpan({ spanId: Option.some("span-2") }),
+          ])
+        }),
+      )
+
       it.live("an empty tracer has nothing selected", () =>
         Effect.gen(function* () {
-          const { actor } = yield* startTracer(20, showsRows(0))
+          const { mounted } = yield* startTracer(20, showsRows(0))
 
-          expect(selectionOf(actor)).toEqual(Option.none())
+          expect(selectionOf(mounted)).toEqual(Option.none())
         }),
       )
 
@@ -567,35 +586,35 @@ for (const { where, layer } of spanStores) {
         Effect.gen(function* () {
           yield* ingestAll([span({ spanId: "busy", name: "busy", status: startedAt("0") })])
 
-          const actor = yield* createEffectActor(tracerMachine)
+          const mounted = yield* mountPane
 
-          yield* send(actor, bodyFor(5))
-          yield* send(actor, { type: "PANE.SHOWN" })
+          yield* resizeBody(mounted, 5)
           yield* TestClock.adjust("150 millis")
-          yield* waitFor(actor, ({ context }) => tracerPane(context).window.total === 1)
+          yield* reach(mounted, (model) => tracerPane(model).window.total === 1)
           yield* TestClock.adjust("2 seconds")
 
-          const ticking = yield* waitFor(actor, ({ context }) => context.now >= 2_000_000_000n)
+          const ticking = yield* reach(mounted, (model) => model.now >= 2_000_000_000n)
 
-          const runningFor = Option.map(Array.head(tracerPane(ticking.context).rows), (row) =>
-            durationText(row.status, ticking.context.now),
+          const runningFor = Option.map(Array.head(tracerPane(ticking).rows), (row) =>
+            durationText(row.status, ticking.now),
           )
 
-          yield* send(actor, { type: "PANE.HIDDEN" })
+          mounted.setProps({ focus: "main", active: false })
+          yield* reach(mounted, () => true)
 
-          const hidden = yield* waitFor(actor, (snapshot) => snapshot.matches({ pane: "hidden" }))
+          const hidden = modelOf(mounted)
 
           yield* TestClock.adjust("2 seconds")
 
-          expect([Option.map(runningFor, (text) => text.endsWith("s+")), actor.getSnapshot().context.now]).toEqual([
+          expect([Option.map(runningFor, (text) => text.endsWith("s+")), modelOf(mounted).now]).toEqual([
             Option.some(true),
-            hidden.context.now,
+            hidden.now,
           ])
         }),
       )
     })
 
-    const detailsPresses = Array.makeBy(8, (): TracerEvent => ({ type: "DETAILS.SCROLL_DOWN" }))
+    const scrolledLines = 8
 
     const scrollCases = [
       {
@@ -634,7 +653,7 @@ for (const { where, layer } of spanStores) {
         change: "a newer root arrives while the newest is followed and the pane is hidden",
         subject: "changes",
         pin: false,
-        apply: (actor: TracerActor) => whileHidden(actor, newerRoot(actor)),
+        apply: (mounted: MountedPane) => whileHidden(mounted, newerRoot(mounted)),
         selects: "span-3",
         cursorLine: 0,
       },
@@ -642,35 +661,33 @@ for (const { where, layer } of spanStores) {
         change: "a newer root arrives above the selected span while the pane is hidden",
         subject: "stays",
         pin: true,
-        apply: (actor: TracerActor) => whileHidden(actor, newerRoot(actor)),
+        apply: (mounted: MountedPane) => whileHidden(mounted, newerRoot(mounted)),
         selects: "span-1",
         cursorLine: 11,
       },
     ]
 
-    describe("tracerMachine details", () => {
+    describe("tracer pane details", () => {
       for (const { change, subject, pin, apply, selects, cursorLine } of scrollCases) {
         it.live(`the details cursor ${subject === "changes" ? "starts over" : "stays put"} when ${change}`, () =>
           Effect.gen(function* () {
             yield* ingestAll(roots(2))
 
-            const { actor } = yield* startTracer(8, showsRows(2))
-
-            yield* after(actor, [{ type: "PANE.SHOWN" }], () => actor.getSnapshot().matches({ pane: "shown" }))
+            const { mounted } = yield* startTracer(8, showsRows(2))
 
             if (pin) {
-              yield* pinned(actor)
+              yield* pinned(mounted)
             }
 
-            yield* Effect.forEach(detailsPresses, (event) => send(actor, event), { concurrency: 1, discard: true })
-
-            const scrolled = tracerPane(
-              (yield* waitFor(actor, ({ context }) => context.details.line === detailsPresses.length)).context,
+            const scrolled = yield* after(
+              mounted,
+              presses(scrolledLines, "details.down"),
+              () => modelOf(mounted).details.line === scrolledLines,
             )
 
-            yield* apply(actor)
+            yield* apply(mounted)
 
-            const pane = tracerPane(actor.getSnapshot().context)
+            const pane = tracerPane(modelOf(mounted))
 
             expect([scrolled.detailsTop, selected(pane), pane.detailsCursor, pane.detailsTop]).toEqual([
               6,

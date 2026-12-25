@@ -141,3 +141,32 @@ test("v and j in one read move the cursor of the Operations view v showed, not t
     "request",
   ])
 })
+
+for (const { keys, jump } of [
+  { keys: "jvvv", jump: "v three times" },
+  { keys: `j${ctrlX}pe`, jump: "ctrl+x p e" },
+]) {
+  test(`j and ${jump} in one read open the Waterfall on the trace of the span j selected`, async () => {
+    const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
+    const setup = await copies.pipe(tracerWithTwoRoots, AppSession.startSession())
+
+    await AppSession.press(setup, "]")
+    await AppSession.frameShowing(setup, "2 spans")
+    await AppSession.pressInOneRead(setup, keys)
+
+    expect(await AppSession.frameShowing(setup, "Waterfall · poll")).toContain("trace 2 of 2")
+  })
+}
+
+test("j and v four times in one read open the Flame, and t shows the trace of the span j selected", async () => {
+  const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
+  const setup = await copies.pipe(tracerWithTwoRoots, AppSession.startSession())
+
+  await AppSession.press(setup, "]")
+  await AppSession.frameShowing(setup, "2 spans")
+  await AppSession.pressInOneRead(setup, "jvvvv")
+  await AppSession.frameShowing(setup, "Flame · all 2 traces")
+  await AppSession.press(setup, "t")
+
+  expect(await AppSession.frameShowing(setup, "Flame · trace")).toContain("Flame · trace poll")
+})

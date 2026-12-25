@@ -1,4 +1,5 @@
 import * as Match from "effect/Match"
+import * as Option from "effect/Option"
 
 import { useAtomSuspense } from "@effect/atom-react"
 import { activeClientAtom, clientCountAtom, serverAtom } from "@efftui/clients/atoms.ts"
@@ -12,8 +13,6 @@ import { ChartsPane } from "@efftui/metrics/views/charts/ChartsPane.tsx"
 import { MetricsPane } from "@efftui/metrics/views/tree/MetricsPane.tsx"
 import { FlamePane } from "@efftui/tracer/views/flame/FlamePane.tsx"
 import { HeatmapPane } from "@efftui/tracer/views/heatmap/HeatmapPane.tsx"
-import { OperationsPane } from "@efftui/tracer/views/operations/OperationsPane.tsx"
-import { TracerPane } from "@efftui/tracer/views/tree/TracerPane.tsx"
 import { TimelinePane } from "@efftui/tracer/views/waterfall/TimelinePane.tsx"
 import { AttachDialog } from "@efftui/ui/AttachDialog.tsx"
 import { ConfigProblem } from "@efftui/ui/ConfigProblem.tsx"
@@ -29,6 +28,7 @@ import { Header } from "./Header.tsx"
 import { PanesSlot } from "./PanesSlot.tsx"
 import { focusAtom, modeAtom, sessionLinkAtom, surfaceAtom, viewsAtom } from "./atoms.ts"
 import type { Mode, Pane } from "./machine.ts"
+import { shownPane } from "./panes.ts"
 import type { MountedPanes } from "./panes.ts"
 import { surfaces } from "./surfaces.ts"
 import type { SurfaceId } from "./surfaces.ts"
@@ -36,8 +36,7 @@ import type { CurrentViews } from "./views.ts"
 
 const TracerViews = ({ view, focus }: { readonly view: CurrentViews["tracer"]; readonly focus: Pane }) =>
   Match.value(view).pipe(
-    Match.when("tree", () => <TracerPane focus={focus} />),
-    Match.when("operations", () => <OperationsPane focus={focus} />),
+    Match.whenOr("tree", "operations", () => null),
     Match.when("heatmap", () => <HeatmapPane focus={focus} />),
     Match.when("waterfall", () => <TimelinePane focus={focus} />),
     Match.when("flame", () => <FlamePane focus={focus} />),
@@ -104,7 +103,7 @@ export const Shell = ({
     <box width="100%" height="100%" flexDirection="column" backgroundColor={theme.background}>
       <Header surface={surface} views={views} server={server} active={activeClient} clientCount={clientCount} />
       <box flexGrow={1} flexDirection="row">
-        <PanesSlot attach={attachPanes} visible={surface === "clients"} />
+        <PanesSlot attach={attachPanes} visible={Option.isSome(shownPane({ surface, views }))} />
         <SurfacePane surface={surface} views={views} focus={focus} />
       </box>
       <NoticeLine />

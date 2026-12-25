@@ -158,7 +158,6 @@ export default defineConfig(
           "src/theme/atoms.ts",
           "src/theme/machine.ts",
           "src/tracer/SpanStore.ts",
-          "src/tracer/views/tree/machine.ts",
         ],
         rules: { "react/rules-of-hooks": "off" },
       },
