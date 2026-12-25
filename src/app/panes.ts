@@ -57,7 +57,7 @@ const Panes = OpenTui.component({
   reads: { theme: Shared.Palette },
   // Bound children, so a pane keeps its state and its subscriptions while another view shows.
   children: (panes) => {
-    const { focus } = panes.props
+    const { surface, focus } = panes.props
     const maybeShown = shownPane(panes.props)
 
     return {
@@ -72,7 +72,7 @@ const Panes = OpenTui.component({
       metrics: Component.child(MetricsSection, {
         props: { view: panes.props.views.metrics, focus, active: Option.contains(maybeShown, "metrics") },
       }),
-      debug: Component.child(DebugSection, { props: panes.props }),
+      debug: Component.child(DebugSection, { props: { surface, focus } }),
     }
   },
 }).make({
