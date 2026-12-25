@@ -11,8 +11,8 @@ import * as Details from "@efftui/ui/details.ts"
 import { createEffectActor, send, waitFor } from "@xstate/effect"
 
 import { operationsMachine } from "./machine.ts"
-import type { OperationsContext } from "./machine.ts"
 import { operationsPane } from "./pane.ts"
+import type { OperationsState } from "./state.ts"
 
 const spans = [
   span({ spanId: "slow", name: "slow", status: succeededBetween("0", "9000000") }),
@@ -33,7 +33,7 @@ const showOperations = Effect.gen(function* () {
   return actor
 })
 
-const selectedFacts = (context: OperationsContext) => {
+const selectedFacts = (context: OperationsState) => {
   const pane = operationsPane(context)
 
   return { selected: pane.details.full[0], cursor: pane.cursor, detailsTop: pane.detailsTop }
