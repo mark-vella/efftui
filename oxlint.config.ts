@@ -147,7 +147,6 @@ export default defineConfig(
           "src/debug/views/breakpoints/machine.ts",
           "src/debug/views/fibers/machine.ts",
           "src/debug/views/stack/machine.ts",
-          "src/metrics/machine.ts",
           "src/release/git/Git.ts",
           "src/remote/layer.ts",
           "src/serve/serve.ts",

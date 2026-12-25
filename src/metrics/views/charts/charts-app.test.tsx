@@ -977,6 +977,17 @@ describe("the Metrics' Tree acts on the keys of one read in the order they arriv
 
     expect(Ref.getUnsafe(copies)).toEqual(["3", "http.in_flight"])
   })
+
+  test("], ], j and y in one read copy the metric j moved to in the Metrics that ] shows", async () => {
+    const { setup, copies } = await showTree({ width: 120, height: 35 })
+
+    await AppSession.pressEach(setup, ["[", "["])
+    await AppSession.frameShowing(setup, "┌─ Clients ─")
+    await AppSession.pressInOneRead(setup, "]]jy")
+    await copiesReach(setup, copies, 1)
+
+    expect(Ref.getUnsafe(copies)).toEqual(["3"])
+  })
 })
 
 const detailsFooter = (setup: TestRendererSetup) => Array.last(panel(setup, "db.latency"))

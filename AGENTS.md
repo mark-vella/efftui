@@ -156,6 +156,9 @@ section moves, the React and XState rules above hold for it. Read `repos/effect/
 
 - Write a new view as an `OpenTui.component` in `<section>/views/<view>/<Name>.ts`, with its pure state changes in
   `state.ts` beside it. `src/clients/views/list/` is the example. Do not add a React view or a machine.
+- When the views of a section share facts, such as a selection, the section has a component of its own in
+  `<section>/wiring.ts`. It subscribes to the services, gives the facts to its views as props and handles what they emit.
+  `src/metrics/wiring.ts` is the example.
 - A component's Model holds UI state only. Facts stay in Effect services and reach it through subscriptions. A side
   effect is a `Command` or a `Mount`.
 - Shared parts: `src/ui/text.ts` (the only file that may use `h.text`, `h.span` and the other text elements),

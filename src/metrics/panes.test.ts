@@ -45,7 +45,6 @@ const contextOf = (
     clients: [],
     expansion: {},
     cursor: Option.none(),
-    shown: "charts",
     body,
   }
 }

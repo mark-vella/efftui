@@ -13,6 +13,7 @@ import * as OpenTui from "@effect/ui-opentui/OpenTui"
 import * as OpenTuiHost from "@effect/ui-opentui/OpenTuiHost"
 import { ClientsPane } from "@efftui/clients/views/list/ClientsPane.ts"
 import { KeyCommands, keyCommandsLayer } from "@efftui/keymap/KeyCommands.ts"
+import { MetricsSection } from "@efftui/metrics/wiring.ts"
 import { OperationsPane } from "@efftui/tracer/views/operations/OperationsPane.ts"
 import { TracerEvents, TracerPane } from "@efftui/tracer/views/tree/TracerPane.ts"
 import { forwardSelectedSpan } from "@efftui/tracer/wiring.ts"
@@ -40,6 +41,7 @@ const TracerPaneName = Schema.Literals(["tree", "operations"])
 export const shownPane = (shown: Pick<typeof PanesProps.Type, "surface" | "views">) =>
   Match.value(shown.surface).pipe(
     Match.when("clients", () => Option.some("clients" as const)),
+    Match.when("metrics", () => Option.some("metrics" as const)),
     Match.when("tracer", () => Option.liftPredicate(shown.views.tracer, Schema.is(TracerPaneName))),
     Match.orElse(() => Option.none()),
   )
@@ -64,6 +66,9 @@ const Panes = OpenTui.component({
       }),
       operations: Component.child(OperationsPane, {
         props: { focus, active: Option.contains(maybeShown, "operations") },
+      }),
+      metrics: Component.child(MetricsSection, {
+        props: { view: panes.props.views.metrics, focus, active: Option.contains(maybeShown, "metrics") },
       }),
     }
   },
