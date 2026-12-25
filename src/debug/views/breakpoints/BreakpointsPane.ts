@@ -23,7 +23,7 @@ import * as Panel from "@efftui/debug/panel.ts"
 import { asDebugProblem, orProblem, Problem } from "@efftui/debug/problem.ts"
 import * as DebugTree from "@efftui/debug/tree.ts"
 import { AttachmentGeneration } from "@efftui/debugger/DebugAuthority.ts"
-import { onCommands } from "@efftui/keymap/KeyCommands.ts"
+import { onCommands, readEnd } from "@efftui/keymap/KeyCommands.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 
 import { breakpointsDetails, breakpointsPane, breakpointsText } from "./pane.ts"
@@ -76,6 +76,7 @@ const setPauseOnDefectsLayer = SetPauseOnDefects.toLayer(
         asDebugProblem,
         Effect.as(BreakpointsMessage.CompletedSetPauseOnDefects()),
         orProblem((failure) => BreakpointsMessage.FailedSetPauseOnDefects({ problem: failure.problem })),
+        Effect.tap(() => readEnd),
         Effect.provideContext(services),
       )
   }),
