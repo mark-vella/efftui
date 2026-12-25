@@ -9,14 +9,13 @@ import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
 
 import type { KeyEvent, Renderable } from "@opentui/core"
 import { stringifyKeyStroke } from "@opentui/keymap"
-import type { ActiveKey, CommandEntry, Keymap, KeyStringifyInput } from "@opentui/keymap"
+import type { ActiveKey, CommandEntry, KeyStringifyInput } from "@opentui/keymap"
 import { formatCommandBindings, formatKeySequence } from "@opentui/keymap/extras"
 
+import type { AppKeymap } from "./KeyLayers.ts"
 import { keyFormat } from "./command-keys.ts"
 import * as Keybind from "./keybind.ts"
 import type { KeyHint } from "./status-keys.ts"
-
-type AppKeymap = Keymap<Renderable, KeyEvent>
 
 export type MenuEntry = {
   readonly keys: string

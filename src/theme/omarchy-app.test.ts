@@ -1,19 +1,26 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as DateTime from "effect/DateTime"
+import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Ref from "effect/Ref"
-import type * as Scope from "effect/Scope"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
 
+import { mountApp } from "@efftui/app/mount.ts"
 import { appLayer } from "@efftui/app/runtime.ts"
 import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
+import { appConfigTestLayer, appLayerWith } from "@efftui/testing/app-layer.ts"
 import {
+  closeScope,
   colorsOf,
   frameShowing,
+  inScope,
   letTimePass,
+  nextFrame,
   press,
   pressEach,
   pressLeader,
@@ -21,8 +28,11 @@ import {
 } from "@efftui/testing/app-session.ts"
 import { onDisk, temporaryDirectory } from "@efftui/testing/disk.ts"
 import { rgbToHex, RGBA } from "@opentui/core"
+import { createTestRenderer } from "@opentui/core/testing"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
+import { OmarchyTheme } from "./OmarchyTheme.ts"
+import type { OmarchyCurrent } from "./OmarchyTheme.ts"
 import { builtInThemes } from "./catalog.ts"
 
 Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
@@ -134,6 +144,41 @@ describe("Follow Omarchy", () => {
 
     expect(listedRows(frame).slice(0, 2)).toEqual(["Catppuccin", "Catppuccin Latte"])
     expect(frame).not.toContain("Omarchy")
+  })
+
+  test("nothing is drawn until Omarchy has named its theme, and the first frame has that theme", async () => {
+    const scope = Scope.makeUnsafe()
+    const asked = Deferred.makeUnsafe<void>()
+    const named = Deferred.makeUnsafe<OmarchyCurrent>()
+
+    const current = Deferred.succeed(asked, undefined).pipe(
+      Effect.andThen(Deferred.await(named)),
+      Effect.asSome,
+      Stream.fromEffect,
+    )
+
+    const app = Layer.succeed(OmarchyTheme, OmarchyTheme.of({ current })).pipe(
+      Layer.provideMerge(appLayerWith(appConfigTestLayer({ server: { port: 0 }, theme: "omarchy" }))),
+    )
+
+    const setup = await createTestRenderer({ width: 140, height: 24 })
+
+    try {
+      const mounting = inScope(scope, mountApp(setup.renderer, app))
+
+      await inScope(scope, Deferred.await(asked))
+
+      const before = await nextFrame(setup)
+
+      await inScope(scope, Deferred.succeed(named, { title: "Nord", palette: builtInThemes.nord.palette }))
+      await mounting
+      await frameShowing(setup, "Server stopped")
+
+      expect([before.trim(), appBackground(setup)]).toEqual(["", builtInThemes.nord.palette.background])
+    } finally {
+      await closeScope(scope)
+      setup.renderer.destroy()
+    }
   })
 
   test("when Omarchy switches theme while the app runs, the app repaints and the picker names the new theme", async () => {

@@ -152,16 +152,15 @@ export const Shell = OpenTui.component({
     }
   },
 }).make({
-  init: ($) =>
-    $.set({
-      at: State.initialState,
-      server: Option.some(ServerView.cases.Initializing.make({})),
-      clients: noClients,
-      session: Option.some(sessionView(initialSession)),
-      claims: [],
-      treeSpan: Option.none(),
-      waterfallTrace: Option.none(),
-    }).run(SwitchKeyLayers.make({ at: State.initialState })),
+  init: () => ({
+    at: State.initialState,
+    server: Option.some(ServerView.cases.Initializing.make({})),
+    clients: noClients,
+    session: Option.some(sessionView(initialSession)),
+    claims: [],
+    treeSpan: Option.none(),
+    waterfallTrace: Option.none(),
+  }),
   subscriptions: () => [
     closeOverlaysAtEnd,
     onCommands<ShellMessage>({

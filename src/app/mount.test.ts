@@ -749,6 +749,10 @@ describe("leader menu", () => {
   })
 })
 
+const pageDown = "\u001b[6~"
+
+const pageUp = "\u001b[5~"
+
 describe("help panel", () => {
   test("? opens help listing each command with its keys, grouped by category, and the scroll and close keys", async () => {
     const { setup } = await startApp()
@@ -811,6 +815,22 @@ describe("help panel", () => {
     await press(setup, "HOME")
 
     expect(await settledFrame(setup)).toContain("│ General ")
+  })
+
+  test("page down scrolls the help down and page up scrolls it back up", async () => {
+    const { setup } = await startApp()
+
+    await press(setup, "?")
+    await press(setup, pageDown)
+
+    const below = await settledFrame(setup)
+
+    await press(setup, pageUp)
+
+    const above = await settledFrame(setup)
+
+    expect([below.includes("│ q             Quit "), below.includes("│ ctrl+x p f    Fibers ")]).toEqual([false, true])
+    expect([above.includes("│ q             Quit "), above.includes("│ ctrl+x p f    Fibers ")]).toEqual([true, false])
   })
 
   test("help scrolled to its end and closed opens on its first row again", async () => {

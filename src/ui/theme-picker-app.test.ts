@@ -64,6 +64,22 @@ test("ctrl+x t opens the Themes dialog with the current theme highlighted and it
   expect(AppSession.statusRow(setup)).toBe(" esc cancel  enter choose  down/up select")
 })
 
+test("the open picker lists more themes when the terminal gets taller and fewer when it gets shorter", async () => {
+  const setup = await startTokyoNight(140, 12)
+
+  await openPicker(setup)
+
+  const listed = await AppSession.inOrder([12, 16, 12], async (height) => {
+    setup.resize(140, height)
+    await AppSession.nextFrame(setup)
+    await AppSession.nextFrame(setup)
+
+    return listedTitles(setup).length
+  })
+
+  expect(listed).toEqual([5, 9, 5])
+})
+
 test("down and up, and ctrl+n and ctrl+p, repaint the whole app in the highlighted theme", async () => {
   const setup = await startTokyoNight()
 
