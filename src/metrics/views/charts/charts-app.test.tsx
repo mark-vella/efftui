@@ -1,5 +1,6 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import * as Array from "effect/Array"
+import * as Config from "effect/Config"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Function from "effect/Function"
@@ -15,6 +16,7 @@ import { ClientId } from "@efftui/devtools/domain.ts"
 import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import { appLayerOn } from "@efftui/testing/app-layer.ts"
 import * as AppSession from "@efftui/testing/app-session.ts"
+import { onDisk } from "@efftui/testing/disk.ts"
 import * as MetricsApp from "@efftui/testing/metrics-app.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as Fixtures from "@efftui/tracer/fixtures.ts"
@@ -1232,7 +1234,7 @@ describe("the Metrics' copies and reveals of one large read reach the terminal i
   }, 8000)
 })
 
-const maybeStress = Option.fromNullishOr(process.env["EFFTUI_STRESS"])
+const maybeStress = await onDisk(Config.String("EFFTUI_STRESS").pipe(Config.option))
 
 const talliedStress = appOf([
   Array.map(Array.range(1, 180), (index) =>
