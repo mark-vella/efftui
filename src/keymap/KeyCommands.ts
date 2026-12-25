@@ -37,8 +37,11 @@ export const keyCommandsLayer = Layer.sync(KeyCommands, () => {
   })
 })
 
-/** Waits for the last key of the current terminal read: the keymap matches them all before any other fiber runs. */
-export const readEnd = Effect.yieldNow
+/**
+ * Waits for the last key of the current terminal read. The keymap matches a read's keys in one call, so the next
+ * microtask comes after them all. `Effect.yieldNow` waits for a turn of the event loop, and the next read can come first.
+ */
+export const readEnd = Effect.promise(() => Promise.resolve())
 
 type CommandTable<Msg> = { readonly [Id in CommandId]?: Msg | undefined }
 
