@@ -13,11 +13,11 @@ import { CommandMap } from "@efftui/keymap/keybind.ts"
 import { run } from "@efftui/metrics/Run.ts"
 import type { Row } from "@efftui/metrics/Run.ts"
 import { MetricsFacts } from "@efftui/metrics/facts.ts"
-import { metricsSummary, noMetrics, runsLine } from "@efftui/metrics/parts.ts"
+import * as Parts from "@efftui/metrics/parts.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
 import { cellWidth } from "@efftui/ui/display-text.ts"
 import { paneFrame } from "@efftui/ui/frame.ts"
-import { chartsSplit, ChartsSplit, inside, isMeasured } from "@efftui/ui/layout-budget.ts"
+import * as LayoutBudget from "@efftui/ui/layout-budget.ts"
 import { numberLines } from "@efftui/ui/numbered-lines.ts"
 import { overflowHint } from "@efftui/ui/overflow.ts"
 import * as Shared from "@efftui/ui/shared.ts"
@@ -62,7 +62,7 @@ const legendFor = (columns: number) =>
 
 const lines = (h: H, theme: Theme, rows: ReadonlyArray<Row>) =>
   Array.map(numberLines(rows), (numbered) =>
-    runsLine({ h, theme, row: numbered.value, selected: false }).key(`${numbered.line}`),
+    Parts.runsLine({ h, theme, row: numbered.value, selected: false }).key(`${numbered.line}`),
   )
 
 const listRows = (h: H, drawn: Drawn) => {
@@ -70,7 +70,7 @@ const listRows = (h: H, drawn: Drawn) => {
 
   return pane.window.total === 0
     ? [
-        noMetrics({
+        Parts.noMetrics({
           h,
           theme,
           status: pane.summary.status,
@@ -78,14 +78,14 @@ const listRows = (h: H, drawn: Drawn) => {
         }),
       ]
     : Array.map(pane.list, (listed, index) =>
-        runsLine({ h, theme, row: listed.row, selected: index === pane.cursor }).key(listed.key),
+        Parts.runsLine({ h, theme, row: listed.row, selected: index === pane.cursor }).key(listed.key),
       )
 }
 
-const beside = (h: H, drawn: Drawn, layout: Data.TaggedEnum.Value<ChartsSplit, "Beside">) => {
+const beside = (h: H, drawn: Drawn, layout: Data.TaggedEnum.Value<LayoutBudget.ChartsSplit, "Beside">) => {
   const { theme, pane, focus } = drawn
   const padding = layout.roomy ? 1 : 0
-  const { columns } = inside(layout.list, layout.roomy)
+  const { columns } = LayoutBudget.inside(layout.list, layout.roomy)
 
   return [
     h.box
@@ -100,7 +100,7 @@ const beside = (h: H, drawn: Drawn, layout: Data.TaggedEnum.Value<ChartsSplit, "
         ...paneFrame(theme, "Metrics · sparkline per series", focus === "main"),
       })
       .children(
-        metricsSummary({ h, theme, keys: drawn.keys, summary: pane.summary, columns }),
+        Parts.metricsSummary({ h, theme, keys: drawn.keys, summary: pane.summary, columns }),
         layout.roomy && h.box.style({ height: 1, flexShrink: 0 }),
         listRows(h, drawn),
         h.box.style({ flexGrow: 1 }),
@@ -133,7 +133,7 @@ const beside = (h: H, drawn: Drawn, layout: Data.TaggedEnum.Value<ChartsSplit, "
   ]
 }
 
-const stacked = (h: H, drawn: Drawn, layout: Data.TaggedEnum.Value<ChartsSplit, "Stacked">) => {
+const stacked = (h: H, drawn: Drawn, layout: Data.TaggedEnum.Value<LayoutBudget.ChartsSplit, "Stacked">) => {
   const { theme, pane, focus } = drawn
 
   const panel = (title: string, width: number, rows: ReadonlyArray<Row>) =>
@@ -172,12 +172,12 @@ const stacked = (h: H, drawn: Drawn, layout: Data.TaggedEnum.Value<ChartsSplit, 
       })
       .children(
         pane.window.total === 0 &&
-          metricsSummary({
+          Parts.metricsSummary({
             h,
             theme,
             keys: drawn.keys,
             summary: pane.summary,
-            columns: inside(layout.list, false).columns,
+            columns: LayoutBudget.inside(layout.list, false).columns,
           }),
         listRows(h, drawn),
       ),
@@ -224,13 +224,21 @@ export const ChartsPane = OpenTui.component({
   view: (h, model) => {
     const { theme, keys, terminal } = h.reads
     const pane = chartsPane(h.props, model)
-    const layout = isMeasured(pane.layout.list) ? pane.layout : chartsSplit(terminalBody(terminal))
+
+    const layout = LayoutBudget.isMeasured(pane.layout.list)
+      ? pane.layout
+      : LayoutBudget.chartsSplit(terminalBody(terminal))
+
     const drawn = { theme, keys, pane, focus: h.props.focus }
 
     return h.box
-      .style({ flexGrow: 1, flexDirection: ChartsSplit.$is("Beside")(layout) ? "row" : "column", overflow: "hidden" })
+      .style({
+        flexGrow: 1,
+        flexDirection: LayoutBudget.ChartsSplit.$is("Beside")(layout) ? "row" : "column",
+        overflow: "hidden",
+      })
       .children(
-        ChartsSplit.$match(layout, {
+        LayoutBudget.ChartsSplit.$match(layout, {
           Beside: (split) => beside(h, drawn, split),
           Stacked: (split) => stacked(h, drawn, split),
         }),

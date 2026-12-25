@@ -10,7 +10,7 @@ import type { Selected } from "@efftui/commands/selection.ts"
 import { onCommands } from "@efftui/keymap/KeyCommands.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 import { MetricsFacts } from "@efftui/metrics/facts.ts"
-import { metricsSummary, noMetrics, runsLine } from "@efftui/metrics/parts.ts"
+import * as Parts from "@efftui/metrics/parts.ts"
 import { TreeRow } from "@efftui/metrics/tree.ts"
 import { inside } from "@efftui/ui/layout-budget.ts"
 import { overflowHint } from "@efftui/ui/overflow.ts"
@@ -95,11 +95,11 @@ export const MetricsPane = OpenTui.component({
       detailsTop: pane.detailsTop,
       detailsCursor: pane.detailsCursor,
       main: [
-        metricsSummary({ h, theme, keys, summary: pane.summary, columns }),
+        Parts.metricsSummary({ h, theme, keys, summary: pane.summary, columns }),
         pane.layout.roomy && h.box.style({ height: 1, flexShrink: 0 }),
         ...(pane.window.total === 0
           ? [
-              noMetrics({
+              Parts.noMetrics({
                 h,
                 theme,
                 status: pane.summary.status,
@@ -108,7 +108,7 @@ export const MetricsPane = OpenTui.component({
             ]
           : [
               ...Array.map(pane.rows, (row, index) =>
-                runsLine({
+                Parts.runsLine({
                   h,
                   theme,
                   row: treeLine(row, columns, pane.names),
