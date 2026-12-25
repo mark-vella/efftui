@@ -1,32 +1,33 @@
-import { describe, expect, test } from "bun:test"
+import { expect, test } from "bun:test"
 import * as Duration from "effect/Duration"
 
-import { closeSession, frameShowing, startSession } from "./app-session.ts"
-import { emptyCensusApp, freezeSystemTime, thawSystemTime } from "./census-app.ts"
+import * as AppSession from "./app-session.ts"
+import * as CensusApp from "./census-app.ts"
 
 const clocks = [
-  { name: "with Date pinned", pin: freezeSystemTime },
+  { name: "with Date pinned", pin: CensusApp.freezeSystemTime },
   { name: "with Date running", pin: () => undefined },
 ]
 
-describe("frameShowing", () => {
-  for (const { name, pin } of clocks) {
-    test(`${name}, fails once its budget has passed when the text never shows, and the session closes`, async () => {
-      pin()
+for (const { name, pin } of clocks) {
+  test(`${name}, fails once its budget has passed when the text never shows, and the session closes`, async () => {
+    pin()
 
-      try {
-        const setup = await startSession(emptyCensusApp)
+    try {
+      const setup = await AppSession.startSession(CensusApp.emptyCensusApp)
 
-        const failure = await frameShowing(setup, "never drawn", Duration.millis(300)).then(() => "shown", String)
+      const failure = await AppSession.frameShowing(setup, "never drawn", Duration.millis(300)).then(
+        () => "shown",
+        String,
+      )
 
-        expect(failure).toContain('Expected to contain: "never drawn"')
+      expect(failure).toContain('Expected to contain: "never drawn"')
 
-        await closeSession()
+      await AppSession.closeSession()
 
-        expect(setup.renderer.isDestroyed).toBe(true)
-      } finally {
-        thawSystemTime()
-      }
-    }, 2500)
-  }
-})
+      expect(setup.renderer.isDestroyed).toBe(true)
+    } finally {
+      CensusApp.thawSystemTime()
+    }
+  }, 2500)
+}

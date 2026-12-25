@@ -80,9 +80,9 @@ const StatusRow = ({
   const shown = fittingSegments(segments, width - cellWidth(BRAND) - 1 - cellWidth(state.text))
   const clientRoom = shown.left - cellWidth(SEPARATOR)
 
-  const client = Option.filter(
-    Option.map(active, (activeClient) => endEllipsis(activeClient.name, clientRoom)),
-    () => clientRoom >= fewestClientCells,
+  const client = active.pipe(
+    Option.map((activeClient) => endEllipsis(activeClient.name, clientRoom)),
+    Option.filter(() => clientRoom >= fewestClientCells),
   )
 
   return (

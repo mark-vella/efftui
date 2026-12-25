@@ -2,8 +2,10 @@ import * as Array from "effect/Array"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { act } from "react"
@@ -12,6 +14,7 @@ import type { AppLayer } from "@efftui/app/runtime.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import { DebuggeeState, FiberId, RemoteValue, SpanFrame } from "@efftui/debugger/EffectDebugger.ts"
 import type { DebugSession } from "@efftui/debugger/EffectDebugger.ts"
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ClientNameFromUrl, ServerStatus } from "@efftui/devtools/domain.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
@@ -63,7 +66,7 @@ const debugging = (text: string, defect: boolean) =>
     ),
   })
 
-const jsonText = (text: string) => JSON.stringify(text).slice(1, -1)
+const jsonText = (text: string) => jsonLiteral(text).slice(1, -1)
 
 const tracing = (text: string) =>
   Layer.effectDiscard(
@@ -74,7 +77,7 @@ const tracing = (text: string) =>
             spanId: "request",
             name: jsonText(text),
             status: succeededBetween("1000", "3501000"),
-            attributes: JSON.stringify([[text, text]]),
+            attributes: jsonLiteral([[text, text]]),
           }),
         ),
       ),
@@ -92,11 +95,14 @@ export const serving = (names: ReadonlyArray<string>) =>
       const clients = yield* DevToolsClients
       const connectedAt = yield* DateTime.now
 
-      const apps = yield* Effect.forEach(names, (text, index) =>
-        Schema.decodeEffect(ClientNameFromUrl)(text).pipe(
-          Effect.orDie,
-          Effect.map((name) => ({ id: ClientId.make(index + 1), name, connectedAt })),
-        ),
+      const apps = yield* Effect.forEach(
+        names,
+        (text, index) =>
+          Schema.decodeEffect(ClientNameFromUrl)(text).pipe(
+            Effect.orDie,
+            Effect.map((name) => ({ id: ClientId.make(index + 1), name, connectedAt })),
+          ),
+        { concurrency: 1 },
       )
 
       return DevToolsClients.of({
@@ -109,13 +115,18 @@ export const serving = (names: ReadonlyArray<string>) =>
     }),
   )
 
-export const populatedApp = (
-  text: string,
-  { defect = true, base = appLayerOn(0) }: { readonly defect?: boolean; readonly base?: AppLayer } = {},
-): AppLayer =>
-  Layer.mergeAll(debugging(text, defect), tracing(text)).pipe(
-    Layer.provideMerge(serving([text]).pipe(Layer.provideMerge(polling(text).pipe(Layer.provideMerge(base))))),
-  )
+type Population = { readonly defect?: boolean; readonly base?: AppLayer }
+
+export const populatedApp: {
+  (population?: Population): (text: string) => AppLayer
+  (text: string, population?: Population): AppLayer
+} = Function.dual(
+  (args) => Predicate.isString(args[0]),
+  (text: string, { defect = true, base = appLayerOn(0) }: Population = {}): AppLayer =>
+    Layer.mergeAll(debugging(text, defect), tracing(text)).pipe(
+      Layer.provideMerge(serving([text]).pipe(Layer.provideMerge(polling(text).pipe(Layer.provideMerge(base))))),
+    ),
+)
 
 const surfaceKeys: Record<SurfaceId, string> = {
   clients: "c",
@@ -147,11 +158,14 @@ export const awaitPausedSession = async (setup: TestRendererSetup) => {
   await frameShowing(setup, "debug paused")
 }
 
-export const showFocused = async (setup: TestRendererSetup, surface: SurfaceId) => {
+export const showFocused: {
+  (surface: SurfaceId): (setup: TestRendererSetup) => Promise<void>
+  (setup: TestRendererSetup, surface: SurfaceId): Promise<void>
+} = Function.dual(2, async (setup: TestRendererSetup, surface: SurfaceId) => {
   await pressLeader(setup)
   await press(setup, "p")
   await press(setup, surfaceKeys[surface])
-}
+})
 
 export const showWaterfall = async (setup: TestRendererSetup) => {
   await pressLeader(setup)

@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
@@ -8,7 +9,7 @@ import * as Struct from "effect/Struct"
 
 import { RGBA, rgbToHex } from "@opentui/core"
 
-import { contrast, luminance, luminanceContrast } from "./contrast.ts"
+import * as Contrast from "./contrast.ts"
 import { HexColor } from "./palette.ts"
 import type { Theme } from "./palette.ts"
 
@@ -75,12 +76,12 @@ const fromHsl = ([hue, saturation, lightness]: Hsl): RGBA => {
 }
 
 const standsOut = (minimum: number, backgrounds: ReadonlyArray<HexColor>) => {
-  const under = Array.map(backgrounds, luminance)
+  const under = Array.map(backgrounds, Contrast.luminance)
 
   return (color: RGBA | string) => {
-    const over = luminance(color)
+    const over = Contrast.luminance(color)
 
-    return Array.every(under, (background) => luminanceContrast(over, background) >= minimum)
+    return Array.every(under, (background) => Contrast.luminanceContrast(over, background) >= minimum)
   }
 }
 
@@ -107,9 +108,10 @@ const white = HexColor.make("#ffffff")
 const black = HexColor.make("#000000")
 
 const worstContrastOn = (backgrounds: Array.NonEmptyReadonlyArray<HexColor>) => (color: HexColor) =>
-  Array.min(
-    Array.map(backgrounds, (background) => contrast(color, background)),
-    Order.Number,
+  Function.pipe(
+    backgrounds,
+    Array.map((background) => Contrast.contrast(color, background)),
+    Array.min(Order.Number),
   )
 
 /**
@@ -123,7 +125,9 @@ const worstContrastOn = (backgrounds: Array.NonEmptyReadonlyArray<HexColor>) => 
  * smallest step that keeps its 1.5:1 and reaches 2:1.
  */
 export const legible = (theme: Theme): Theme => {
-  const awayFromBackground = contrast(theme.background, white) > contrast(theme.background, black) ? 1 : 0
+  const awayFromBackground =
+    Contrast.contrast(theme.background, white) > Contrast.contrast(theme.background, black) ? 1 : 0
+
   const towardsBackground = 1 - awayFromBackground
 
   const nudge = (color: HexColor, minimum: number, backgrounds: Array.NonEmptyReadonlyArray<HexColor>) => {
@@ -147,9 +151,8 @@ export const legible = (theme: Theme): Theme => {
   const framedBorder = nudge(theme.border, minimumBorderContrast, panels)
   const apartFromFocused = standsOut(minimumFocusContrast, [text.borderActive])
 
-  const border = Option.getOrElse(
-    shiftLightness(framedBorder, towardsBackground, Predicate.and(framed, apartFromFocused)),
-    () => framedBorder,
+  const border = shiftLightness(framedBorder, towardsBackground, Predicate.and(framed, apartFromFocused)).pipe(
+    Option.getOrElse(() => framedBorder),
   )
 
   return { ...theme, selection, border, ...text }
@@ -157,8 +160,10 @@ export const legible = (theme: Theme): Theme => {
 
 /** How many pairs of a text colour and a background read under 4.5:1. */
 export const illegiblePairCount = (theme: Theme) =>
-  Number.sumAll(
-    Array.map(textSlots, (slot) =>
-      Array.countBy(backgroundsOf(theme), (background) => contrast(theme[slot], background) < minimumContrast),
+  Function.pipe(
+    textSlots,
+    Array.map((slot) =>
+      Array.countBy(backgroundsOf(theme), (background) => Contrast.contrast(theme[slot], background) < minimumContrast),
     ),
+    Number.sumAll,
   )

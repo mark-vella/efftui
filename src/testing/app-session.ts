@@ -1,9 +1,12 @@
 import { expect } from "bun:test"
 import * as Clock from "effect/Clock"
-import * as Data from "effect/Data"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Function from "effect/Function"
+import * as Layer from "effect/Layer"
+import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import { act } from "react"
 
@@ -11,6 +14,7 @@ import type { appMachine } from "@efftui/app/machine.ts"
 import { mountApp } from "@efftui/app/mount.tsx"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { NativeError, NativeStatus } from "@opentui/core"
+import type { RGBA } from "@opentui/core"
 import { createTestRenderer } from "@opentui/core/testing"
 import type { TestRendererSetup } from "@opentui/core/testing"
 import { waitFor } from "@xstate/effect"
@@ -35,16 +39,22 @@ export const letTimePass = (duration: Duration.Input) => act(() => Effect.runPro
 
 export const closeScope = (scope: Scope.Closeable) => act(() => Effect.runPromise(Scope.close(scope, Exit.void)))
 
-export const inScope = <A, E>(scope: Scope.Scope, effect: Effect.Effect<A, E, Scope.Scope>) =>
-  act(() => Effect.runPromise(effect.pipe(Scope.provide(scope))))
+export const inScope: {
+  <A, E>(effect: Effect.Effect<A, E, Scope.Scope>): (scope: Scope.Scope) => Promise<A>
+  <A, E>(scope: Scope.Scope, effect: Effect.Effect<A, E, Scope.Scope>): Promise<A>
+} = Function.dual(2, <A, E>(scope: Scope.Scope, effect: Effect.Effect<A, E, Scope.Scope>) =>
+  act(() => Effect.runPromise(effect.pipe(Scope.provide(scope)))),
+)
 
 export const exited = (actor: EffectActor<typeof appMachine>) =>
   Effect.runPromise(waitFor(actor, (snapshot) => snapshot.status === "done"))
 
-class CaptureRefused extends Data.TaggedError("AppSession.CaptureRefused")<{
-  readonly outputBusy: boolean
-  readonly cause: unknown
-}> {
+const isNativeError = Schema.is(Schema.instanceOf(NativeError))
+
+class CaptureRefused extends Schema.TaggedError<CaptureRefused, { readonly brand: unique symbol }>()(
+  "AppSession.CaptureRefused",
+  { outputBusy: Schema.Boolean, cause: Schema.Unknown },
+) {
   override get message() {
     return "the frame could not be read"
   }
@@ -56,8 +66,8 @@ const settled = <A>(setup: TestRendererSetup, capture: () => A) =>
       Effect.try({
         try: capture,
         catch: (cause) =>
-          new CaptureRefused({
-            outputBusy: cause instanceof NativeError && cause.status === NativeStatus.OutputBusy,
+          CaptureRefused.make({
+            outputBusy: isNativeError(cause) && cause.status === NativeStatus.OutputBusy,
             cause,
           }),
       }),
@@ -120,13 +130,26 @@ const frameWithoutWithin = async (
   return frameWithoutWithin(setup, text, budget, start)
 }
 
+const startsWithSetup = (args: IArguments) => Predicate.hasProperty(args[0], "renderer")
+
+type AwaitFrame = {
+  (text: string, budget?: Duration.Input): (setup: TestRendererSetup) => Promise<string>
+  (setup: TestRendererSetup, text: string, budget?: Duration.Input): Promise<string>
+}
+
 /** Renders frames until one no longer shows `text`, failing with the last frame once `budget` has passed. */
-export const frameWithout = (setup: TestRendererSetup, text: string, budget: Duration.Input = Duration.seconds(3)) =>
-  frameWithoutWithin(setup, text, Duration.fromInputUnsafe(budget), Effect.runSync(Clock.monotonicTimeNanos))
+export const frameWithout: AwaitFrame = Function.dual(
+  startsWithSetup,
+  (setup: TestRendererSetup, text: string, budget: Duration.Input = Duration.seconds(3)) =>
+    frameWithoutWithin(setup, text, Duration.fromInputUnsafe(budget), Effect.runSync(Clock.monotonicTimeNanos)),
+)
 
 /** Renders frames until one shows `text`, failing with the last frame once `budget` of monotonic time has passed. */
-export const frameShowing = (setup: TestRendererSetup, text: string, budget: Duration.Input = Duration.seconds(3)) =>
-  frameShowingWithin(setup, text, Duration.fromInputUnsafe(budget), Effect.runSync(Clock.monotonicTimeNanos))
+export const frameShowing: AwaitFrame = Function.dual(
+  startsWithSetup,
+  (setup: TestRendererSetup, text: string, budget: Duration.Input = Duration.seconds(3)) =>
+    frameShowingWithin(setup, text, Duration.fromInputUnsafe(budget), Effect.runSync(Clock.monotonicTimeNanos)),
+)
 
 type SessionOptions = {
   readonly width?: number
@@ -134,14 +157,16 @@ type SessionOptions = {
   readonly scope?: Scope.Closeable
 }
 
-/**
- * Mounts the app on `layer` in a test renderer and closes it after the test, then closes `scope`. `scope` outlives the
- * app, so what a test holds in it, before or after mounting, stays until the app is gone. Nothing is drawn yet.
- */
-export const mountSession = async (
+type MountedSession = {
+  readonly setup: TestRendererSetup
+  readonly actor: EffectActor<typeof appMachine>
+  readonly scope: Scope.Closeable
+}
+
+const mounted = async (
   layer: AppLayer,
   { width = 140, height = 24, scope = Scope.makeUnsafe() }: SessionOptions = {},
-) => {
+): Promise<MountedSession> => {
   if (closeOpenSession !== closeNothing) {
     throw new Error(
       "Cannot mount a test session while another session is open. Await closeSession() before mounting again.",
@@ -168,34 +193,67 @@ export const mountSession = async (
   return { setup, actor, scope }
 }
 
+const startsWithLayer = (args: IArguments) => Layer.isLayer(args[0])
+
+/**
+ * Mounts the app on `layer` in a test renderer and closes it after the test, then closes `scope`. `scope` outlives the
+ * app, so what a test holds in it, before or after mounting, stays until the app is gone. Nothing is drawn yet.
+ */
+export const mountSession: {
+  (options?: SessionOptions): (layer: AppLayer) => Promise<MountedSession>
+  (layer: AppLayer, options?: SessionOptions): Promise<MountedSession>
+} = Function.dual(startsWithLayer, mounted)
+
 /** `mountSession`, then draws frames until the status line shows. */
-export const startSession = async (layer: AppLayer, options: SessionOptions = {}) => {
+export const startSession: {
+  (options?: SessionOptions): (layer: AppLayer) => Promise<TestRendererSetup>
+  (layer: AppLayer, options?: SessionOptions): Promise<TestRendererSetup>
+} = Function.dual(startsWithLayer, async (layer: AppLayer, options: SessionOptions = {}) => {
   const { setup } = await mountSession(layer, options)
 
   await frameShowing(setup, "? help")
 
   return setup
-}
+})
 
-export const press = async (
-  setup: TestRendererSetup,
-  key: Key,
-  modifiers: { readonly ctrl?: boolean; readonly shift?: boolean } = {},
-) => {
+type Modifiers = { readonly ctrl?: boolean; readonly shift?: boolean }
+
+export const press: {
+  (key: Key, modifiers?: Modifiers): (setup: TestRendererSetup) => Promise<void>
+  (setup: TestRendererSetup, key: Key, modifiers?: Modifiers): Promise<void>
+} = Function.dual(startsWithSetup, async (setup: TestRendererSetup, key: Key, modifiers: Modifiers = {}) => {
   await act(async () => setup.mockInput.pressKey(key, modifiers))
   await nextFrame(setup)
-}
+})
 
 /** Sends `keys` to the app as one read from the terminal, as a paste or a burst of typing arrives. */
-export const pressInOneRead = async (setup: TestRendererSetup, keys: string) => {
+export const pressInOneRead: {
+  (keys: string): (setup: TestRendererSetup) => Promise<void>
+  (setup: TestRendererSetup, keys: string): Promise<void>
+} = Function.dual(2, async (setup: TestRendererSetup, keys: string) => {
   await act(async () => setup.renderer.stdin.emit("data", Buffer.from(keys)))
   await nextFrame(setup)
-}
+})
 
-export const inOrder = <A, B>(items: Iterable<A>, step: (item: A, index: number) => Promise<B>) =>
-  Effect.forEach(items, (item, index) => Effect.promise(() => step(item, index))).pipe(Effect.runPromise)
+export const inOrder: {
+  <A, B>(step: (item: A, index: number) => Promise<B>): (items: Iterable<A>) => Promise<Array<B>>
+  <A, B>(items: Iterable<A>, step: (item: A, index: number) => Promise<B>): Promise<Array<B>>
+} = Function.dual(2, <A, B>(items: Iterable<A>, step: (item: A, index: number) => Promise<B>) =>
+  Effect.forEach(items, (item, index) => Effect.promise(() => step(item, index)), { concurrency: 1 }).pipe(
+    Effect.runPromise,
+  ),
+)
 
-export const stepWhile = <A>(more: () => boolean | Promise<boolean>, step: () => Promise<A>, maxSteps = Infinity) =>
+/** Runs `step` for as long as `more` says so, at most `maxSteps` times. */
+export const stepWhile = <A>({
+  more,
+  step,
+  maxSteps = Infinity,
+}: {
+  readonly more: () => boolean | Promise<boolean>
+  readonly step: () => Promise<A>
+  readonly maxSteps?: number
+}) =>
   Effect.gen(function* () {
     const wanted = Effect.promise(async () => more())
     let taken = 0
@@ -208,13 +266,12 @@ export const stepWhile = <A>(more: () => boolean | Promise<boolean>, step: () =>
     }
   }).pipe(Effect.runPromise)
 
-export const pressEach = async (
-  setup: TestRendererSetup,
-  keys: Iterable<Key>,
-  modifiers: { readonly ctrl?: boolean; readonly shift?: boolean } = {},
-) => {
+export const pressEach: {
+  (keys: Iterable<Key>, modifiers?: Modifiers): (setup: TestRendererSetup) => Promise<void>
+  (setup: TestRendererSetup, keys: Iterable<Key>, modifiers?: Modifiers): Promise<void>
+} = Function.dual(startsWithSetup, async (setup: TestRendererSetup, keys: Iterable<Key>, modifiers: Modifiers = {}) => {
   await inOrder(keys, (key) => press(setup, key, modifiers))
-}
+})
 
 export const pressLeader = (setup: TestRendererSetup) => press(setup, "x", { ctrl: true })
 
@@ -225,11 +282,17 @@ export const statusRow = (setup: TestRendererSetup) => lastRows(setup).at(-1)
 /** The row above the status line, where notices show. */
 export const noticeRow = (setup: TestRendererSetup) => lastRows(setup).at(-2)?.trimEnd()
 
+type Colors = { readonly fg: ReturnType<RGBA["toInts"]>; readonly bg: ReturnType<RGBA["toInts"]> }
+
 /** The colours of the first span of the frame whose text contains `text`. */
-export const colorsOf = (setup: TestRendererSetup, text: string) =>
+export const colorsOf: {
+  (text: string): (setup: TestRendererSetup) => Colors | undefined
+  (setup: TestRendererSetup, text: string): Colors | undefined
+} = Function.dual(2, (setup: TestRendererSetup, text: string) =>
   setup
     .captureSpans()
     .lines.flatMap((line) => line.spans)
     .filter((span) => span.text.includes(text))
     .map((span) => ({ fg: span.fg.toInts(), bg: span.bg.toInts() }))
-    .at(0)
+    .at(0),
+)

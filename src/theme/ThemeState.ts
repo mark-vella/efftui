@@ -44,30 +44,31 @@ export class ThemeState extends Context.Service<
     readonly initial: ThemeId
     readonly save: (theme: ThemeId) => Effect.Effect<void, ThemeNotSaved>
   }
->()("efftui/theme/ThemeState") {}
+>()("@markvella/efftui/theme/ThemeState") {}
 
 export const themeStateLayer = Layer.effect(
   ThemeState,
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const configured = yield* AppConfig.useSync(({ settings }) => settings.theme)
+    const configured = yield* AppConfig.useSync((config) => config.settings.theme)
     const stateFile = yield* Effect.result(stateDirectory(path, "state.json"))
 
     const savedIn = Effect.fn("ThemeState.savedIn")(
       function* (file: string) {
-        const { theme } = yield* fs.readFileString(file).pipe(Effect.flatMap(decodeStateFile))
+        const contents = yield* fs.readFileString(file)
+        const state = yield* decodeStateFile(contents)
 
-        return theme
+        return state.theme
       },
       (read, file) =>
         read.pipe(
           Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(configured)),
           Effect.catch((error) =>
             Effect.logWarning(
-              `Could not load the saved theme from ${file}; using the configured theme. Check that the file is readable and contains a supported theme ID.`,
+              "Could not load the saved theme; using the configured theme. Check that the file is readable and contains a supported theme ID.",
               Cause.fail(error),
-            ).pipe(Effect.as(configured)),
+            ).pipe(Effect.annotateLogs({ "theme.file": file }), Effect.as(configured)),
           ),
         ),
     )
@@ -75,7 +76,7 @@ export const themeStateLayer = Layer.effect(
     const saveIn = (file: string) =>
       Effect.fn("ThemeState.save")(
         function* (theme: ThemeId) {
-          const json = yield* encodeStateFile({ theme })
+          const json = yield* encodeStateFile({ theme }).pipe(Effect.orDie)
 
           yield* fs.makeDirectory(path.dirname(file), { recursive: true })
           yield* fs.writeFileString(file, json)

@@ -24,10 +24,10 @@ import * as TestClock from "effect/testing/TestClock"
 import * as TestConsole from "effect/testing/TestConsole"
 
 import { BunServices } from "@effect/platform-bun"
-import { DebugAuthority, DebuggerChange, DetachReason } from "@efftui/debugger/DebugAuthority.ts"
+import * as DebugAuthority from "@efftui/debugger/DebugAuthority.ts"
 import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
 import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
-import { DevToolsClients, ServerPort, devToolsClientsLayer } from "@efftui/devtools/clients.ts"
+import * as DevToolsClients from "@efftui/devtools/clients.ts"
 import { ServerStatus, Telemetry } from "@efftui/devtools/domain.ts"
 import { spansFromEveryClient } from "@efftui/serve/session.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
@@ -38,7 +38,7 @@ import { freePort } from "@efftui/testing/free-port.ts"
 import { sendRawSpans } from "@efftui/testing/raw-client.ts"
 import { SpanStore, spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
-import { someParent, spanJson, startedAt } from "@efftui/tracer/fixtures.ts"
+import * as TracerFixtures from "@efftui/tracer/fixtures.ts"
 
 import { appLayer } from "./runtime.ts"
 
@@ -47,7 +47,7 @@ const itWithFiles = testEffect(BunServices.layer)
 const recordingTerminal = terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([]))
 
 const onAppLayer = Effect.fnUntraced(function* <A, E>(
-  program: (logFile: string) => Effect.Effect<A, E, DevToolsClients>,
+  program: (logFile: string) => Effect.Effect<A, E, DevToolsClients.DevToolsClients>,
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -76,140 +76,140 @@ const logFileOnceItHas = (logFile: string, message: string) =>
     Effect.provide(BunServices.layer),
   )
 
-describe("appLayer", () => {
-  itWithFiles.live("services running on the app layer log to the state file", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const stateHome = yield* fs.makeTempDirectoryScoped()
-      const environment = ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_STATE_HOME: stateHome }))
+itWithFiles.live("services running on the app layer log to the state file", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const stateHome = yield* fs.makeTempDirectoryScoped()
+    const environment = ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_STATE_HOME: stateHome }))
 
-      yield* Effect.logWarning("client went away").pipe(
-        Effect.provide(appLayer(recordingTerminal).pipe(Layer.provideMerge(environment))),
+    yield* Effect.logWarning("client went away").pipe(
+      Effect.provide(appLayer(recordingTerminal).pipe(Layer.provideMerge(environment))),
+    )
+
+    const contents = yield* fs.readFileString(path.join(stateHome, "efftui", "log", "tui.log"))
+    const lines = contents.trim().split("\n")
+
+    expect(lines).toEqual(
+      expect.arrayContaining([expect.stringMatching(/ level=WARN fiber=#\d+ message="client went away"$/)]),
+    )
+  }),
+)
+
+itWithFiles.live(
+  "the DevTools server logs its status from a fiber it starts while built, to the state file and not the terminal",
+  () =>
+    Effect.gen(function* () {
+      const consoleSpies = yield* Effect.acquireRelease(
+        Effect.sync(() => [spyOn(console, "log"), spyOn(console, "error"), spyOn(console, "warn")]),
+        (spies) => Effect.sync(() => spies.forEach((spy) => spy.mockRestore())),
       )
 
-      const contents = yield* fs.readFileString(path.join(stateHome, "efftui", "log", "tui.log"))
-      const lines = contents.trim().split("\n")
-
-      expect(lines).toEqual(
-        expect.arrayContaining([expect.stringMatching(/ level=WARN fiber=#\d+ message="client went away"$/)]),
-      )
-    }),
-  )
-
-  itWithFiles.live(
-    "the DevTools server logs its status from a fiber it starts while built, to the state file and not the terminal",
-    () =>
-      Effect.gen(function* () {
-        const consoleSpies = yield* Effect.acquireRelease(
-          Effect.sync(() => [spyOn(console, "log"), spyOn(console, "error"), spyOn(console, "warn")]),
-          (spies) => Effect.sync(() => spies.forEach((spy) => spy.mockRestore())),
-        )
-
-        const contents = yield* onAppLayer((logFile) =>
-          Effect.gen(function* () {
-            const clients = yield* DevToolsClients
-
-            yield* clients.start(0)
-
-            return yield* logFileOnceItHas(logFile, "DevTools server listening")
-          }),
-        )
-
-        const logLines = yield* TestConsole.logLines
-        const errorLines = yield* TestConsole.errorLines
-        const terminalWrites = [...consoleSpies.flatMap((spy) => spy.mock.calls), ...logLines, ...errorLines]
-
-        expect(contents).toMatch(/ level=INFO fiber=#\d+ message="DevTools server listening" port=\d+\n/)
-        expect(terminalWrites).toEqual([])
-      }),
-  )
-
-  itWithFiles.live("a failed start is logged at ERROR with Bun's reason for the port", () =>
-    Effect.gen(function* () {
-      const outcome = yield* onAppLayer((logFile) =>
+      const contents = yield* onAppLayer((logFile) =>
         Effect.gen(function* () {
-          const clients = yield* DevToolsClients
-          const occupied = yield* BunWebSocketServer.make(0)
-          const port = occupied.address.port
+          const clients = yield* DevToolsClients.DevToolsClients
 
-          yield* Effect.flip(clients.start(port))
+          yield* clients.start(0)
 
-          return { port, contents: yield* logFileOnceItHas(logFile, "DevTools server failed") }
-        }).pipe(Effect.scoped),
+          return yield* logFileOnceItHas(logFile, "DevTools server listening")
+        }),
       )
 
-      const failedLine = outcome.contents.split("\n").find((line) => line.includes("DevTools server failed"))
+      const logLines = yield* TestConsole.logLines
+      const errorLines = yield* TestConsole.errorLines
+      const terminalWrites = [...consoleSpies.flatMap((spy) => spy.mock.calls), ...logLines, ...errorLines]
 
-      expect(failedLine).toMatch(
-        / level=ERROR fiber=#\d+ message="DevTools server failed" cause="SocketServerError: Open/,
-      )
-      expect(failedLine).toContain(`Failed to start server. Is port ${outcome.port} in use?`)
-      expect(failedLine).toEndWith(` port=${outcome.port}`)
+      expect(contents).toMatch(/ level=INFO fiber=#\d+ message="DevTools server listening" port=\d+\n/)
+      expect(terminalWrites).toEqual([])
     }),
-  )
+)
 
-  itWithFiles.live("the app serves on 34437, the VS Code extension's default port", () =>
-    Effect.gen(function* () {
-      const port = yield* onAppLayer(() => Effect.service(ServerPort))
+itWithFiles.live("a failed start is logged at ERROR with Bun's reason for the port", () =>
+  Effect.gen(function* () {
+    const outcome = yield* onAppLayer((logFile) =>
+      Effect.gen(function* () {
+        const clients = yield* DevToolsClients.DevToolsClients
+        const occupied = yield* BunWebSocketServer.make(0)
+        const port = occupied.address.port
 
-      expect(port).toBe(34_437)
-    }),
-  )
+        yield* Effect.flip(clients.start(port))
 
-  it.live("the DevTools server binds the host and port from the config, and only that host", () =>
-    Effect.gen(function* () {
-      const port = yield* freePort
+        const contents = yield* logFileOnceItHas(logFile, "DevTools server failed")
 
-      const outcome = yield* Effect.gen(function* () {
-        const clients = yield* DevToolsClients
-        const configuredPort = yield* ServerPort
+        return { port, contents }
+      }).pipe(Effect.scoped),
+    )
 
-        yield* clients.start(configuredPort)
-        yield* connectApp(`ws://127.0.0.2:${port}/`)
+    const failedLine = outcome.contents.split("\n").find((line) => line.includes("DevTools server failed"))
 
-        const connected = yield* clients.clients.pipe(
-          Stream.filter((view) => view.clients.length === 1),
-          Stream.runHead,
-          Effect.timeout("5 seconds"),
-        )
+    expect(failedLine).toMatch(
+      / level=ERROR fiber=#\d+ message="DevTools server failed" cause="SocketServerError: Open/,
+    )
+    expect(failedLine).toContain(`Failed to start server. Is port ${outcome.port} in use?`)
+    expect(failedLine).toEndWith(` port=${outcome.port}`)
+  }),
+)
 
-        const refused = yield* Effect.flip(connectApp(`ws://127.0.0.1:${port}/`))
+itWithFiles.live("the app serves on 34437, the VS Code extension's default port", () =>
+  Effect.gen(function* () {
+    const port = yield* onAppLayer(() => Effect.service(DevToolsClients.ServerPort))
 
-        return { connectedClients: Option.map(connected, (view) => view.clients.length), refused: refused.message }
-      }).pipe(Effect.scoped, Effect.provide(appLayerWith(appConfigTestLayer({ server: { host: "127.0.0.2", port } }))))
+    expect(port).toBe(34_437)
+  }),
+)
 
-      expect(outcome).toEqual({ connectedClients: Option.some(1), refused: "An error occurred during Open" })
-    }),
-  )
+it.live("the DevTools server binds the host and port from the config, and only that host", () =>
+  Effect.gen(function* () {
+    const port = yield* freePort
 
-  it.effect("an agent holding the debugger is detached after the config file's debugger.agentIdleTimeout", () =>
-    Effect.gen(function* () {
-      const authority = yield* DebugAuthority
-      yield* authority.setAgentControl({ enabled: true, by: tuiConsumer })
-      yield* authority.acquire({ kind: "agent", name: "claude" })
+    const outcome = yield* Effect.gen(function* () {
+      const clients = yield* DevToolsClients.DevToolsClients
+      const configuredPort = yield* DevToolsClients.ServerPort
 
-      yield* TestClock.adjust(Duration.seconds(59))
-      const beforeBound = yield* authority.status
-      yield* TestClock.adjust(Duration.seconds(1))
+      yield* clients.start(configuredPort)
+      yield* connectApp(`ws://127.0.0.2:${port}/`)
 
-      const ended = yield* authority.changes.pipe(
-        Stream.filter(({ change }) => DebuggerChange.guards.LeaseEnded(change)),
+      const connected = yield* clients.clients.pipe(
+        Stream.filter((view) => view.clients.length === 1),
         Stream.runHead,
+        Effect.timeout("5 seconds"),
       )
 
-      expect(Option.isSome(beforeBound.controller)).toBe(true)
-      expect(Option.map(ended, ({ change }) => change)).toEqual(
-        Option.some(
-          DebuggerChange.cases.LeaseEnded.make({
-            holder: { kind: "agent", name: "claude" },
-            reason: DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(60) }),
-          }),
-        ),
-      )
-    }).pipe(Effect.provide(appLayerWith(appConfigTestLayer({ debugger: { agentIdleTimeout: 60 } })))),
-  )
-})
+      const refused = yield* Effect.flip(connectApp(`ws://127.0.0.1:${port}/`))
+
+      return { connectedClients: Option.map(connected, (view) => view.clients.length), refused: refused.message }
+    }).pipe(Effect.scoped, Effect.provide(appLayerWith(appConfigTestLayer({ server: { host: "127.0.0.2", port } }))))
+
+    expect(outcome).toEqual({ connectedClients: Option.some(1), refused: "An error occurred during Open" })
+  }),
+)
+
+it.effect("an agent holding the debugger is detached after the config file's debugger.agentIdleTimeout", () =>
+  Effect.gen(function* () {
+    const authority = yield* DebugAuthority.DebugAuthority
+    yield* authority.setAgentControl({ enabled: true, by: tuiConsumer })
+    yield* authority.acquire({ kind: "agent", name: "claude" })
+
+    yield* TestClock.adjust(Duration.seconds(59))
+    const beforeBound = yield* authority.status
+    yield* TestClock.adjust(Duration.seconds(1))
+
+    const ended = yield* authority.changes.pipe(
+      Stream.filter((event) => DebugAuthority.DebuggerChange.guards.LeaseEnded(event.change)),
+      Stream.runHead,
+    )
+
+    expect(Option.isSome(beforeBound.controller)).toBe(true)
+    expect(Option.map(ended, (event) => event.change)).toEqual(
+      Option.some(
+        DebugAuthority.DebuggerChange.cases.LeaseEnded.make({
+          holder: { kind: "agent", name: "claude" },
+          reason: DebugAuthority.DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(60) }),
+        }),
+      ),
+    )
+  }).pipe(Effect.provide(appLayerWith(appConfigTestLayer({ debugger: { agentIdleTimeout: 60 } })))),
+)
 
 type Hold = {
   readonly at: Predicate.Predicate<Telemetry>
@@ -218,12 +218,12 @@ type Hold = {
 }
 
 const holdAt = (at: Predicate.Predicate<Telemetry>) =>
-  Effect.all({ reached: Deferred.make<void>(), release: Deferred.make<void>() }).pipe(
-    Effect.map(({ reached, release }): Hold => ({ at, reached, release })),
+  Effect.all({ reached: Deferred.make<void>(), release: Deferred.make<void>() }, { concurrency: 1 }).pipe(
+    Effect.map((signals): Hold => ({ at, reached: signals.reached, release: signals.release })),
   )
 
 const reportOf = (spanId: string) =>
-  Telemetry.$match({ Reported: ({ message }) => message.spanId === spanId, Departed: () => false })
+  Telemetry.$match({ Reported: (report) => report.message.spanId === spanId, Departed: () => false })
 
 const storeHeldAt = (hold: Hold) =>
   Layer.effect(
@@ -231,18 +231,19 @@ const storeHeldAt = (hold: Hold) =>
     SpanStore.useSync((store) =>
       SpanStore.of({
         ...store,
-        ingest: (telemetry) =>
+        ingest: Effect.fn("SpanStore.ingest")((telemetry: Telemetry) =>
           Effect.when(
             Deferred.succeed(hold.reached, undefined).pipe(Effect.andThen(Deferred.await(hold.release))),
             Effect.sync(() => hold.at(telemetry)),
           ).pipe(Effect.andThen(store.ingest(telemetry))),
+        ),
       }),
     ),
   ).pipe(Layer.provide(spanStoreLayer))
 
 const spansFromClientsHeldAt = (hold: Hold) =>
   spansFromEveryClient.pipe(
-    Layer.provideMerge(Layer.mergeAll(storeHeldAt(hold), devToolsClientsLayer)),
+    Layer.provideMerge(Layer.mergeAll(storeHeldAt(hold), DevToolsClients.devToolsClientsLayer)),
     Layer.provideMerge(Logger.layer([])),
   )
 
@@ -272,17 +273,23 @@ const lastSeenAt = (tree: SpanTree.SpanTree, spanId: string) =>
 const treeWhere = (predicate: Predicate.Predicate<SpanTree.SpanTree>) =>
   SpanStore.use((store) => firstWhere(store.changes, predicate))
 
-const listeningPort = DevToolsClients.use((clients) =>
+const listeningPort = DevToolsClients.DevToolsClients.use((clients) =>
   clients.start(0).pipe(
     Effect.andThen(firstWhere(clients.status, ServerStatus.$is("Listening"))),
     Effect.map((listening) => listening.port),
   ),
 )
 
-const running = (spanId: string) => spanJson({ spanId, name: spanId, status: startedAt("1000") })
+const running = (spanId: string) =>
+  TracerFixtures.spanJson({ spanId, name: spanId, status: TracerFixtures.startedAt("1000") })
 
 const runningUnder = (parentId: string, spanId: string) =>
-  spanJson({ spanId, name: spanId, status: startedAt("1000"), parent: someParent(running(parentId)) })
+  TracerFixtures.spanJson({
+    spanId,
+    name: spanId,
+    status: TracerFixtures.startedAt("1000"),
+    parent: TracerFixtures.someParent(running(parentId)),
+  })
 
 describe("spansFromEveryClient", () => {
   it.live(
@@ -292,7 +299,7 @@ describe("spansFromEveryClient", () => {
         const hold = yield* holdAt(reportOf("hold"))
 
         yield* Effect.gen(function* () {
-          const clients = yield* DevToolsClients
+          const clients = yield* DevToolsClients.DevToolsClients
           const port = yield* listeningPort
           const testScope = yield* Effect.scope
           const goneScope = yield* Scope.fork(testScope)
@@ -332,7 +339,7 @@ describe("spansFromEveryClient", () => {
       const hold = yield* holdAt(Telemetry.$is("Departed"))
 
       yield* Effect.gen(function* () {
-        const clients = yield* DevToolsClients
+        const clients = yield* DevToolsClients.DevToolsClients
         const port = yield* listeningPort
         const testScope = yield* Effect.scope
         const goneScope = yield* Scope.fork(testScope)
@@ -346,9 +353,13 @@ describe("spansFromEveryClient", () => {
         const departure = yield* Fiber.join(published)
 
         yield* Deferred.await(hold.reached)
-        yield* Effect.sleep("100 millis")
 
-        const releasedAt = yield* Clock.currentTimeNanos
+        const releasedAt = yield* Clock.currentTimeNanos.pipe(
+          Effect.repeat({
+            until: (now) => now - departure.at >= 100_000_000n,
+            schedule: Schedule.spaced("5 millis"),
+          }),
+        )
 
         yield* Deferred.succeed(hold.release, undefined)
 
@@ -365,7 +376,7 @@ describe("spansFromEveryClient", () => {
       const hold = yield* holdAt(Function.constTrue)
 
       yield* Effect.gen(function* () {
-        const clients = yield* DevToolsClients
+        const clients = yield* DevToolsClients.DevToolsClients
         const port = yield* listeningPort
         const testScope = yield* Effect.scope
         const goneScope = yield* Scope.fork(testScope)

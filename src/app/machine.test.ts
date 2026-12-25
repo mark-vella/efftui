@@ -35,7 +35,7 @@ const trailAfter = Effect.fnUntraced(function* <A>(
   read: (snapshot: AppSnapshot) => A,
 ) {
   const initial = read(actor.getSnapshot())
-  const settled = yield* Effect.forEach(events, (event) => settle(actor, event))
+  const settled = yield* Effect.forEach(events, (event) => settle(actor, event), { concurrency: 1 })
 
   return [initial, ...settled.map(read)]
 })
@@ -78,18 +78,21 @@ describe("app machine", () => {
     Effect.gen(function* () {
       const shown = Array.flatMap(surfaceOrder, (surface) => Array.map(viewsOf(surface), (view) => ({ surface, view })))
 
-      const focusAfterTab = yield* Effect.forEach(shown, ({ surface, view }) =>
-        Effect.gen(function* () {
-          const actor = yield* startApp
+      const focusAfterTab = yield* Effect.forEach(
+        shown,
+        ({ surface, view }) =>
+          Effect.gen(function* () {
+            const actor = yield* startApp
 
-          yield* send(actor, { type: "VIEW.SHOW", surface, view })
-          yield* send(actor, { type: "PANE.NEXT" })
-          yield* send(actor, { type: "HELP.TOGGLE" })
+            yield* send(actor, { type: "VIEW.SHOW", surface, view })
+            yield* send(actor, { type: "PANE.NEXT" })
+            yield* send(actor, { type: "HELP.TOGGLE" })
 
-          const settled = yield* waitFor(actor, (snapshot) => snapshot.context.modes.length === 2)
+            const settled = yield* waitFor(actor, (snapshot) => snapshot.context.modes.length === 2)
 
-          return `${surface}.${view}: ${settled.context.focus}`
-        }).pipe(Effect.scoped),
+            return `${surface}.${view}: ${settled.context.focus}`
+          }).pipe(Effect.scoped),
+        { concurrency: 1 },
       )
 
       expect(focusAfterTab).toEqual([

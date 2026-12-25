@@ -141,11 +141,7 @@
             }
           },
           {
-            "include": [
-              "src/app/remote-render.test.tsx",
-              "src/app/session-link-render.test.tsx",
-              "src/testing/remote-budget.measure.ts"
-            ],
+            "include": ["src/app/remote-render.test.tsx", "src/app/session-link-render.test.tsx"],
             "options": {
               "diagnosticSeverity": {
                 "globalConsole": "off"
@@ -196,6 +192,14 @@
             "options": {
               "diagnosticSeverity": {
                 "nodeBuiltinImport": "off"
+              }
+            }
+          },
+          {
+            "include": ["src/testing/cpu-guard.measure.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalJson": "off"
               }
             }
           }

@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect"
 import { testEffect } from "./effect-test.ts"
 import { environmentIn } from "./serve-process.ts"
 
-const it = testEffect(ConfigProvider.layer(ConfigProvider.fromUnknown({ PATH: "/controlled/bin" })))
+const it = ConfigProvider.fromUnknown({ PATH: "/controlled/bin" }).pipe(ConfigProvider.layer, testEffect)
 
 it.effect("the isolated child environment reads PATH from its ConfigProvider", () =>
   Effect.gen(function* () {

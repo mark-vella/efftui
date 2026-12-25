@@ -10,5 +10,5 @@ export const sendRawSpans = Effect.fnUntraced(function* (port: number, name: str
 
   const writer = yield* socket.writer
 
-  yield* Effect.forEach(lines, (line) => writer.write(`${line}\n`), { discard: true })
+  yield* Effect.forEach(lines, (line) => writer.write(`${line}\n`), { concurrency: 1, discard: true })
 }, Effect.provide(layerWebSocketConstructor))

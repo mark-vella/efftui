@@ -2,6 +2,7 @@ import { describe, expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Path from "effect/Path"
 import * as Record from "effect/Record"
 
@@ -25,15 +26,13 @@ const staticImportGraph = Effect.fnUntraced(function* (entry: string) {
 
   const metafile = yield* Effect.fromNullishOr(build.metafile)
 
-  return Record.mapEntries(metafile.inputs, ({ imports }, module): [string, ReadonlyArray<string>] => [
+  return Record.mapEntries(metafile.inputs, (input, module): [string, ReadonlyArray<string>] => [
     fromRoot(module),
-    imports.flatMap((imported) => {
-      if (imported.kind === "dynamic-import") {
-        return []
-      }
-
-      return [imported.external === true ? imported.path : fromRoot(imported.path)]
-    }),
+    Function.pipe(
+      input.imports,
+      Array.filter((imported) => imported.kind !== "dynamic-import"),
+      Array.map((imported) => (imported.external === true ? imported.path : fromRoot(imported.path))),
+    ),
   ])
 })
 

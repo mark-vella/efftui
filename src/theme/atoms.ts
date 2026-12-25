@@ -18,16 +18,16 @@ export const themes = createActorAtoms(appRuntime, themeMachine)
 /** The theme Omarchy shows now, following each switch; none without Omarchy. */
 export const omarchyAtom = appRuntime.atom(Stream.unwrap(OmarchyTheme.useSync(({ current }) => current)))
 
-const omarchyNow = Atom.map(omarchyAtom, (result) => Option.flatten(AsyncResult.value(result)))
+const omarchyNow = Atom.map(omarchyAtom, (result) => result.pipe(AsyncResult.value, Option.flatten))
 
 /** Every theme the picker lists, the Omarchy entry included while Omarchy has a theme. */
 export const themeEntriesAtom = Atom.map(omarchyNow, themeEntries)
 
 const paletteOf = (id: ThemeId, omarchy: Option.Option<OmarchyCurrent>) =>
   id === "omarchy"
-    ? Option.getOrElse(
-        Option.map(omarchy, ({ palette }) => palette),
-        () => builtInThemes[defaultThemeId].palette,
+    ? omarchy.pipe(
+        Option.map(({ palette }) => palette),
+        Option.getOrElse(() => builtInThemes[defaultThemeId].palette),
       )
     : builtInThemes[id].palette
 

@@ -19,7 +19,7 @@ import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { span, succeededBetween, reported } from "@efftui/tracer/fixtures.ts"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-setDefaultTimeout(Duration.toMillis(Duration.seconds(30)))
+Duration.seconds(30).pipe(Duration.toMillis, setDefaultTimeout)
 
 const headerRows = 4
 
@@ -46,8 +46,8 @@ const brokenBorders = (setup: TestRendererSetup, width: number) => {
 
   return [
     ...Array.flatMap(header, (row, index) => (/[┌┐└┘╭╮╰╯│]/.test(row) ? [`header ${index}: ${row}`] : [])),
-    ...(rows[0]?.startsWith("┌") === true ? [] : [`top: ${rows[0]}`]),
-    ...(rows.at(-1)?.startsWith("└") === true ? [] : [`bottom: ${rows.at(-1)}`]),
+    ...(rows[0]?.startsWith("┌") === true ? [] : [`top: ${rows[0] ?? "no row"}`]),
+    ...(rows.at(-1)?.startsWith("└") === true ? [] : [`bottom: ${rows.at(-1) ?? "no row"}`]),
     ...Array.flatMap(rows, (row, index) => (whole(row) ? [] : [`row ${index}: ${row}`])),
   ]
 }
@@ -169,12 +169,9 @@ const resize = async (setup: TestRendererSetup, height: number) => {
 }
 
 const rowsShown = (setup: TestRendererSetup) => {
-  const title = Option.getOrElse(
-    Option.map(
-      Array.findFirst(setup.captureCharFrame().split("\n"), (row) => row.startsWith("┌─ Waterfall · ")),
-      (row) => row.slice(3).split(" ─")[0] ?? "",
-    ),
-    () => "",
+  const title = Array.findFirst(setup.captureCharFrame().split("\n"), (row) => row.startsWith("┌─ Waterfall · ")).pipe(
+    Option.map((row) => row.slice(3).split(" ─")[0] ?? ""),
+    Option.getOrElse(() => ""),
   )
 
   return {
@@ -186,12 +183,20 @@ const rowsShown = (setup: TestRendererSetup) => {
 describe("the Waterfall on a short terminal", () => {
   const twentyTraces = Layer.effectDiscard(
     SpanStore.use((store) =>
-      Effect.forEach(Array.range(1, 20), (n) =>
-        store.ingest(
-          reported(
-            span({ spanId: `s${n}`, traceId: `t${n}`, name: `span-${n}`, status: succeededBetween("1000", "3501000") }),
+      Effect.forEach(
+        Array.range(1, 20),
+        (n) =>
+          store.ingest(
+            reported(
+              span({
+                spanId: `s${n}`,
+                traceId: `t${n}`,
+                name: `span-${n}`,
+                status: succeededBetween("1000", "3501000"),
+              }),
+            ),
           ),
-        ),
+        { concurrency: 1 },
       ),
     ),
   ).pipe(Layer.provideMerge(appLayerOn(0)))

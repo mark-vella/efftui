@@ -27,7 +27,7 @@ const readClock = createEffectLogic(
       const nanos = yield* clock.currentTimeNanos
       const before = clock.monotonicTimeNanosUnsafe()
 
-      yield* Effect.sleep(sleptFor)
+      yield* clock.sleep(sleptFor)
 
       const after = yield* clock.monotonicTimeNanos
 
@@ -68,7 +68,9 @@ const nowOn = Effect.fnUntraced(function* (layer: AppLayer) {
 
   yield* AtomRegistry.mount(registry, nowAtom)
 
-  return DateTime.toEpochMillis(yield* AtomRegistry.getResult(registry, nowAtom))
+  const now = yield* AtomRegistry.getResult(registry, nowAtom)
+
+  return DateTime.toEpochMillis(now)
 })
 
 const readingOn = Effect.fnUntraced(function* (layer: AppLayer) {
@@ -90,7 +92,9 @@ describe("the census clock", () => {
     "an actor on the app runtime reads the frozen instant from every wall-clock accessor, and its timers run",
     () =>
       Effect.gen(function* () {
-        expect(yield* readingOn(emptyCensusApp)).toEqual([
+        const reading = yield* readingOn(emptyCensusApp)
+
+        expect(reading).toEqual([
           "1789999200000",
           "1789999200000",
           "1789999200000",
@@ -113,13 +117,17 @@ describe("the census clock", () => {
     Effect.gen(function* () {
       yield* Effect.acquireRelease(Effect.sync(freezeSystemTime), () => Effect.sync(thawSystemTime))
 
-      expect(yield* nowOn(emptyCensusApp)).toBe(1_789_999_200_000)
+      const now = yield* nowOn(emptyCensusApp)
+
+      expect(now).toBe(1_789_999_200_000)
     }),
   )
 
   it.live("the Clients' time runs outside the app runtime, so the census clock alone leaves it on the live time", () =>
     Effect.gen(function* () {
-      expect(yield* nowOn(emptyCensusApp)).toBeGreaterThan(1_789_999_200_000)
+      const now = yield* nowOn(emptyCensusApp)
+
+      expect(now).toBeGreaterThan(1_789_999_200_000)
     }),
   )
 })

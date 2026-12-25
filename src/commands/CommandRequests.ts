@@ -10,6 +10,8 @@ import { ThemeId } from "@efftui/theme/catalog.ts"
 
 import { Selected } from "./selection.ts"
 
+export type CommandRequest = typeof CommandRequest.Type
+
 /**
  * A command for the commands machine. Copy and reveal carry what the pane that owns the selection had under its
  * cursor. Export acts on the whole session. SaveTheme keeps the theme chosen in the picker for the next run.
@@ -21,8 +23,6 @@ export const CommandRequest = Schema.TaggedUnion({
   SaveTheme: { theme: ThemeId },
   Failed: { text: Schema.String },
 })
-
-export type CommandRequest = typeof CommandRequest.Type
 
 /**
  * Carries commands to the commands machine, oldest first, and a command made while another runs waits its turn. A
@@ -36,7 +36,7 @@ export class CommandRequests extends Context.Service<
     readonly request: (request: CommandRequest) => Effect.Effect<void>
     readonly next: Effect.Effect<CommandRequest>
   }
->()("efftui/commands/CommandRequests") {}
+>()("@markvella/efftui/commands/CommandRequests") {}
 
 export const commandRequestsLayer = Layer.effect(
   CommandRequests,
@@ -44,9 +44,9 @@ export const commandRequestsLayer = Layer.effect(
     const queue = yield* Queue.unbounded<CommandRequest>()
 
     return CommandRequests.of({
-      request: Effect.fn("CommandRequests.request")(function* (request: CommandRequest) {
-        yield* Queue.offer(queue, request)
-      }),
+      request: Effect.fn("CommandRequests.request")((request: CommandRequest) =>
+        Queue.offer(queue, request).pipe(Effect.asVoid),
+      ),
       next: Queue.take(queue),
     })
   }),
@@ -63,13 +63,13 @@ export const selectionEvents = { "VALUE.COPY": NoPayload, "LOCATION.REVEAL": NoP
  */
 export const selectionActions = <PaneContext>(selected: (context: PaneContext) => Option.Option<Selected>) => {
   const requesting =
-    (request: (selected: Option.Option<Selected>) => CommandRequest) =>
-    ({ context }: { readonly context: PaneContext }) =>
-      CommandRequests.use((requests) => requests.request(request(selected(context))))
+    (request: (maybeSelected: Option.Option<Selected>) => CommandRequest) =>
+    (args: { readonly context: PaneContext }) =>
+      CommandRequests.use((requests) => requests.request(request(selected(args.context))))
 
   return {
-    requestCopy: requesting((selection) => CommandRequest.cases.Copy.make({ selected: selection })),
-    requestReveal: requesting((selection) => CommandRequest.cases.Reveal.make({ selected: selection })),
+    requestCopy: requesting((maybeSelected) => CommandRequest.cases.Copy.make({ selected: maybeSelected })),
+    requestReveal: requesting((maybeSelected) => CommandRequest.cases.Reveal.make({ selected: maybeSelected })),
   }
 }
 
@@ -78,7 +78,7 @@ export const reportSessionFailure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     Effect.tapError((error) =>
       isSessionRequestFailed(error)
-        ? Effect.logWarning(error.message, error).pipe(
+        ? Effect.logWarning("Session request failed", error).pipe(
             Effect.andThen(
               CommandRequests.use((requests) =>
                 requests.request(CommandRequest.cases.Failed.make({ text: error.message })),
