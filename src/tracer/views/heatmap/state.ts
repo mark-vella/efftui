@@ -121,25 +121,26 @@ export const bodyResized: {
   (state: HeatmapState, body: Viewport): HeatmapState
 } = Function.dual(2, (state: HeatmapState, body: Viewport): HeatmapState => withDetailsFor(state, { ...state, body }))
 
-/** Moves the cursor by cells, later and slower for positive numbers, and stops at the edge of the grid. */
-export const cursorMoved: {
-  (by: { readonly columns: number; readonly bands: number }): (state: HeatmapState) => HeatmapState
-  (state: HeatmapState, by: { readonly columns: number; readonly bands: number }): HeatmapState
-} = Function.dual(
-  2,
-  (state: HeatmapState, by: { readonly columns: number; readonly bands: number }): HeatmapState =>
-    Option.match(gridOf(state), {
-      onNone: () => state,
-      onSome: (grid) => {
-        const { column, band } = cursorCell(grid, state.cursor)
-        const cell = LatencyGrid.clampedCell(grid, { column: column + by.columns, band: band + by.bands })
+/** How far the cursor moves: positive columns are later, positive bands slower. */
+type CellStep = { readonly columns: number; readonly bands: number }
 
-        return withDetailsFor(state, {
-          ...state,
-          cursor: Cursor.cases.OnPoint.make(LatencyGrid.pointOfCell(grid, cell)),
-        })
-      },
-    }),
+/** Moves the cursor, which stops at the edge of the grid. */
+export const cursorMoved: {
+  (by: CellStep): (state: HeatmapState) => HeatmapState
+  (state: HeatmapState, by: CellStep): HeatmapState
+} = Function.dual(2, (state: HeatmapState, by: CellStep): HeatmapState =>
+  Option.match(gridOf(state), {
+    onNone: () => state,
+    onSome: (grid) => {
+      const { column, band } = cursorCell(grid, state.cursor)
+      const cell = LatencyGrid.clampedCell(grid, { column: column + by.columns, band: band + by.bands })
+
+      return withDetailsFor(state, {
+        ...state,
+        cursor: Cursor.cases.OnPoint.make(LatencyGrid.pointOfCell(grid, cell)),
+      })
+    },
+  }),
 )
 
 export const wentToBusiest = (state: HeatmapState): HeatmapState =>
