@@ -23,27 +23,26 @@ export const reconnectBanner = <Msg>(shown: {
 
   return link.pipe(
     lostConnection,
-    Option.match({
-      onNone: () => null,
-      onSome: (lost) =>
-        h.box
-          .style({
-            position: "absolute",
-            left: 0,
-            right: 0,
-            top: headerRows,
-            height: 1,
-            zIndex: 50,
-            paddingLeft: 1,
-            backgroundColor: theme.warning,
-          })
-          .children(
-            textLine(
-              h,
-              { fg: theme.background },
-              `session connection lost: ${RemoteSession.describeDisconnect(lost.reason)} · reconnecting, attempt ${lost.attempt}`,
-            ),
+    Option.map((lost) =>
+      h.box
+        .style({
+          position: "absolute",
+          left: 0,
+          right: 0,
+          top: headerRows,
+          height: 1,
+          zIndex: 50,
+          paddingLeft: 1,
+          backgroundColor: theme.warning,
+        })
+        .children(
+          textLine(
+            h,
+            { fg: theme.background },
+            `session connection lost: ${RemoteSession.describeDisconnect(lost.reason)} · reconnecting, attempt ${lost.attempt}`,
           ),
-    }),
+        ),
+    ),
+    Option.getOrNull,
   )
 }

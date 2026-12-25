@@ -151,11 +151,12 @@ export const ThemePicker = OpenTui.component({
           .onMount(FollowFilter())
           .on("input", (event) => ThemePickerMessage.EditedFilter({ query: event.value })),
         h.box.style({ height: rows, flexDirection: "column", overflow: "hidden" }).children(
-          Option.match(choice.picking, {
-            onNone: () => [],
-            onSome: (picking) =>
+          choice.picking.pipe(
+            Option.map((picking) =>
               themeRows(h, { theme, view: Picker.pickerView(entries, choice.selected, picking), rows }),
-          }),
+            ),
+            Option.getOrElse(() => []),
+          ),
         ),
       )
     },

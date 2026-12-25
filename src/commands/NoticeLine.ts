@@ -107,13 +107,14 @@ export const NoticeLine = OpenTui.component({
       const { theme } = h.reads
 
       return h.box.style({ flexShrink: 0 }).children(
-        Option.match(model.notice, {
-          onNone: () => null,
-          onSome: (notice) =>
+        model.notice.pipe(
+          Option.map((notice) =>
             h.box
               .style({ height: 1, flexShrink: 0, paddingLeft: 1, backgroundColor: theme.backgroundPanel })
               .children(textLine(h, { fg: notice.tone === "done" ? theme.success : theme.error }, notice.text)),
-        }),
+          ),
+          Option.getOrNull,
+        ),
       )
     },
   })

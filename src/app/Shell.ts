@@ -227,13 +227,14 @@ export const Shell = OpenTui.component({
           .style({ flexGrow: 1, flexDirection: "row" })
           .children(h.children[shownPane(model.at)]({ fallback: pane })),
         h.children.notice({ fallback: line(1) }),
-        Option.match(h.props.problem, {
-          onNone: () => null,
-          onSome: (problem) =>
+        h.props.problem.pipe(
+          Option.map((problem) =>
             h.box
               .style({ flexShrink: 0, paddingLeft: 1, backgroundColor: theme.backgroundPanel })
               .children(safeText(h, { fg: theme.error }, problem)),
-        }),
+          ),
+          Option.getOrNull,
+        ),
         h.children.status({ fallback: line(1) }),
         reconnectBanner({ h, theme, link }),
         Match.value(State.topMode(model.at)).pipe(
@@ -243,7 +244,10 @@ export const Shell = OpenTui.component({
           Match.when("themes", () => h.children.themes({ fallback: pane })),
           Match.exhaustive,
         ),
-        Option.match(whichKey, { onNone: () => null, onSome: (menu) => whichKeyPanel({ h, theme, menu }) }),
+        whichKey.pipe(
+          Option.map((menu) => whichKeyPanel({ h, theme, menu })),
+          Option.getOrNull,
+        ),
       )
   },
 })
