@@ -207,14 +207,14 @@ describe.each<Inspectable.InspectorRuntime>(["node", "bun"])("debug panels on a 
         const unarmed = yield* reachView(pane, showing("☐ Pause debug on defects"))
         yield* TestComponent.press("debug.pause-on-defects")
         const revealed = yield* reachView(pane, (view) => view.rows.length === 2)
-        const location = Option.flatMap(TestComponent.modelOf(pane).reveal, (reveal) => reveal.location)
+        const maybeLocation = Option.flatMap(TestComponent.modelOf(pane).reveal, (reveal) => reveal.location)
 
         expect(rowsOf(unarmed)).toEqual(["☐ Pause debug on defects"])
         expect(rowsOf(revealed).map((row) => row.split("\n")[0])).toEqual([
           "☑ Pause debug on defects",
           "Fiber Defect: Error: fixture defect",
         ])
-        expect(location).toEqual(Option.some({ path: fixturePath("defect-program.ts"), line: 10, column: 73 }))
+        expect(maybeLocation).toEqual(Option.some({ path: fixturePath("defect-program.ts"), line: 10, column: 73 }))
       }),
     Inspectable.debuggeeTestTimeout,
   )

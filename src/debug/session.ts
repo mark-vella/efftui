@@ -164,22 +164,22 @@ export const ForeignClaim = Schema.TaggedUnion({
   AgentControl: { claimant: Authority.Consumer, ownLabel: Schema.Boolean, enabled: Schema.Boolean },
 })
 
-const holdsCurrentLease = (ownLease: Option.Option<typeof LeaseReceipt.Type>, status: Authority.DebuggerStatus) =>
+const holdsCurrentLease = (maybeOwnLease: Option.Option<typeof LeaseReceipt.Type>, status: Authority.DebuggerStatus) =>
   Option.match(status.leaseGeneration, {
     onNone: () => true,
     onSome: (generation) =>
       Option.exists(
-        ownLease,
+        maybeOwnLease,
         (own) => own.leaseGeneration === generation && sameAuthority(own.authorityId, status.authorityId),
       ),
   })
 
 const setCurrentAgentControl = (
-  ownAgentControl: Option.Option<typeof AgentControlReceipt.Type>,
+  maybeOwnAgentControl: Option.Option<typeof AgentControlReceipt.Type>,
   status: Authority.DebuggerStatus,
 ) =>
   Option.exists(
-    ownAgentControl,
+    maybeOwnAgentControl,
     (own) => own.enabled === status.agentControl && sameAuthority(own.authorityId, status.authorityId),
   )
 

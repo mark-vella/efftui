@@ -103,10 +103,10 @@ for (const { where, through } of DebugSessions.debugLayers) {
             rows: shown,
             keys: 9,
           })
-          const high = yield* copiedAfter(0)
-          expect(high).toEqual(Option.some({ name: "\ud800", text: "high" }))
-          const second = yield* copiedAfter(7)
-          expect(second).toEqual(Option.some({ name: "a", text: "second a" }))
+          const maybeHigh = yield* copiedAfter(0)
+          expect(maybeHigh).toEqual(Option.some({ name: "\ud800", text: "high" }))
+          const maybeSecond = yield* copiedAfter(7)
+          expect(maybeSecond).toEqual(Option.some({ name: "a", text: "second a" }))
         }).pipe(Effect.provide(pausedOn({ ...DebugSessions.checkoutSession, context: Effect.succeed(hostile) }))),
       )
 
@@ -128,10 +128,10 @@ for (const { where, through } of DebugSessions.debugLayers) {
             keys: 11,
             problem: Option.none(),
           })
-          const high = yield* copiedAfter(1)
-          expect(high).toEqual(Option.some({ name: "\ud800", text: "high" }))
-          const first = yield* copiedAfter(6)
-          expect(first).toEqual(Option.some({ name: "a", text: "first a" }))
+          const maybeHigh = yield* copiedAfter(1)
+          expect(maybeHigh).toEqual(Option.some({ name: "\ud800", text: "high" }))
+          const maybeFirst = yield* copiedAfter(6)
+          expect(maybeFirst).toEqual(Option.some({ name: "a", text: "first a" }))
         }).pipe(
           Effect.provide(
             pausedOn({

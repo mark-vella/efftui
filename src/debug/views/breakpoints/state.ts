@@ -61,13 +61,13 @@ export const defectCheck = (model: BreakpointsModel) => {
 
 /** The rows that `context`'s setting and reveal lead to, with the cursor on the row it was on. */
 export const rebuilt = (context: BreakpointsContext) => {
-  const { pauseOnDefects, reveal } = context
-  const values = Option.match(reveal, { onNone: () => [], onSome: (revealed) => revealed.values })
-  const roots = [...pauseOnDefects.pipe(Option.map(pauseOnDefectsNode), Option.toArray), ...values]
+  const { pauseOnDefects: maybePauseOnDefects, reveal: maybeReveal } = context
+  const values = Option.match(maybeReveal, { onNone: () => [], onSome: (revealed) => revealed.values })
+  const roots = [...maybePauseOnDefects.pipe(Option.map(pauseOnDefectsNode), Option.toArray), ...values]
 
   return {
-    pauseOnDefects,
-    reveal,
+    pauseOnDefects: maybePauseOnDefects,
+    reveal: maybeReveal,
     ...Panel.withTree(
       context,
       DebugTree.withCursorOn({ ...context.tree, roots }, Panel.detailsIdentity(context.tree), context.tree.cursor),

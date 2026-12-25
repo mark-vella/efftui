@@ -48,16 +48,16 @@ const kept = async (setup: TestRendererSetup, name: string, size: Size) => {
 
   await onDisk(
     Effect.gen(function* () {
-      const directory = yield* framesDirectory
+      const maybeDirectory = yield* framesDirectory
 
-      if (Option.isNone(directory)) {
+      if (Option.isNone(maybeDirectory)) {
         return
       }
 
       const fs = yield* FileSystem.FileSystem
 
-      yield* fs.makeDirectory(directory.value, { recursive: true })
-      yield* fs.writeFileString(`${directory.value}/${name}-${size.width}x${size.height}.txt`, frame)
+      yield* fs.makeDirectory(maybeDirectory.value, { recursive: true })
+      yield* fs.writeFileString(`${maybeDirectory.value}/${name}-${size.width}x${size.height}.txt`, frame)
     }),
   )
 

@@ -19,31 +19,34 @@ type NoticeForm = { readonly text: string; readonly hint: Option.Option<KeyHint>
 
 type Keys = { readonly pause: Option.Option<string>; readonly attach: Option.Option<string> }
 
-const form = (text: string, hint: Option.Option<KeyHint> = Option.none()): NoticeForm => ({ text, hint })
+const form = (text: string, maybeHint: Option.Option<KeyHint> = Option.none()): NoticeForm => ({
+  text,
+  hint: maybeHint,
+})
 
-const withKeys = (keys: Option.Option<string>, before: string, after: string) =>
-  Option.map(keys, (bound) => ({ before, keys: bound, after }))
+const withKeys = (maybeKeys: Option.Option<string>, before: string, after: string) =>
+  Option.map(maybeKeys, (bound) => ({ before, keys: bound, after }))
 
 type Forms = Array.NonEmptyReadonlyArray<NoticeForm>
 
 type Statements = Array.NonEmptyReadonlyArray<string>
 
 const pausedForms = (keys: Keys, statements: Statements, extra: string): Forms => {
-  const resume = withKeys(keys.pause, " Resume with ", ".")
-  const short = withKeys(keys.pause, " Resume: ", "")
+  const maybeResume = withKeys(keys.pause, " Resume with ", ".")
+  const maybeShort = withKeys(keys.pause, " Resume: ", "")
 
   return [
-    form(`${Array.headNonEmpty(statements)}${extra}.`, resume),
+    form(`${Array.headNonEmpty(statements)}${extra}.`, maybeResume),
     ...Array.flatMap(statements, (statement) => [
-      form(`${statement}.`, resume),
-      form(`${statement}.`, short),
+      form(`${statement}.`, maybeResume),
+      form(`${statement}.`, maybeShort),
       form(`${statement}.`),
     ]),
   ]
 }
 
-const pauseStatements = (reason: string, location: Option.Option<SourceLocation>, verdict: string): Statements =>
-  Option.match(location, {
+const pauseStatements = (reason: string, maybeLocation: Option.Option<SourceLocation>, verdict: string): Statements =>
+  Option.match(maybeLocation, {
     onNone: (): Statements => [`Paused (${reason})${verdict}`, `Paused${verdict}`],
     onSome: (where) => {
       const at = ` at ${shortLocationLabel(where)}`
@@ -57,8 +60,8 @@ const pauseStatements = (reason: string, location: Option.Option<SourceLocation>
     },
   })
 
-const defectStatements = (location: Option.Option<SourceLocation>): Statements =>
-  Option.match(location, {
+const defectStatements = (maybeLocation: Option.Option<SourceLocation>): Statements =>
+  Option.match(maybeLocation, {
     onNone: (): Statements => ["Paused on a defect"],
     onSome: (where) => [
       `Paused on a defect raised at ${shortLocationLabel(where)}`,
@@ -75,12 +78,12 @@ export const noticeForms: {
 } = Function.dual(2, (notice: PauseNotice, keys: Keys): Forms =>
   PauseNotice.match(notice, {
     Detached: (ended): Forms => {
-      const attach = withKeys(keys.attach, " Attach with ", ".")
-      const detached: Forms = [form("No debug session.", attach), form("No debug session.")]
+      const maybeAttach = withKeys(keys.attach, " Attach with ", ".")
+      const detached: Forms = [form("No debug session.", maybeAttach), form("No debug session.")]
 
       return Option.match(ended.agentEnded, {
         onNone: () => detached,
-        onSome: (why): Forms => [form(`${why}.`, attach), form(`${why}.`), ...detached],
+        onSome: (why): Forms => [form(`${why}.`, maybeAttach), form(`${why}.`), ...detached],
       })
     },
     Attaching: (attaching): Forms => [form(`Attaching to ${attaching.url}`), form("Attaching…")],
@@ -153,18 +156,18 @@ const READABLE_LABEL = 8
 
 const SHORTEST_LABEL = 4
 
-const whole = (entry: Labelled) => (hint: Option.Option<KeyHint>) => form(entry.text(entry.label), hint)
+const whole = (entry: Labelled) => (maybeHint: Option.Option<KeyHint>) => form(entry.text(entry.label), maybeHint)
 
 type Shortened = { readonly form: NoticeForm; readonly shown: number }
 
 const shortened =
   (columns: number, shortest: number, entry: Labelled) =>
-  (hint: Option.Option<KeyHint>): Option.Option<Shortened> => {
-    const cells = columns - formCells(form(entry.text(""), hint))
+  (maybeHint: Option.Option<KeyHint>): Option.Option<Shortened> => {
+    const cells = columns - formCells(form(entry.text(""), maybeHint))
     const shown = DisplayText.endEllipsis(entry.label, cells)
 
     return cells >= Number.min(DisplayText.cellWidth(entry.label), shortest)
-      ? Option.some({ form: form(entry.text(shown), hint), shown: DisplayText.cellWidth(shown) })
+      ? Option.some({ form: form(entry.text(shown), maybeHint), shown: DisplayText.cellWidth(shown) })
       : Option.none()
   }
 
@@ -182,12 +185,12 @@ const controlTexts = (
   claims: ReadonlyArray<ForeignClaim>,
 ): Array.NonEmptyReadonlyArray<Labelled> => {
   const setting = `Agent control ${status.agentControl ? "on" : "off"}`
-  const setter = foreignSetter(claims)
+  const maybeSetter = foreignSetter(claims)
   const notBySetter = `${setting}, not by this TUI.`
 
   return Option.match(holderOf(status, claims), {
     onNone: () =>
-      Option.match(setter, {
+      Option.match(maybeSetter, {
         onNone: (): Array.NonEmptyReadonlyArray<Labelled> => [unlabelled(`${setting}.`)],
         onSome: (claim) => [
           labelled(
@@ -202,7 +205,7 @@ const controlTexts = (
       const holding = (settled: string) =>
         labelled(consumerLabel(controller.holder), (label) => `${held(label)} ${settled}`)
 
-      return Option.match(setter, {
+      return Option.match(maybeSetter, {
         onNone: (): Array.NonEmptyReadonlyArray<Labelled> => [
           holding(`${setting}.`),
           labelled(consumerLabel(controller.holder), held),
@@ -234,7 +237,7 @@ export const controlForms = (control: {
 }): Forms => {
   const verb = control.status.agentControl ? "Block" : "Allow"
   const hints = [withKeys(control.key, ` ${verb} with `, "."), withKeys(control.key, ` ${verb}: `, "")]
-  const unhinted = Option.none<KeyHint>()
+  const maybeUnhinted = Option.none<KeyHint>()
   const texts = controlTexts(control.status, control.claims)
   const last = Array.lastNonEmpty(texts)
 
@@ -242,9 +245,9 @@ export const controlForms = (control: {
     [
       ...Array.flatMap(texts, (text) => Array.map(hints, whole(text))),
       ...Array.flatMap(texts, shortenedForms(control.columns, READABLE_LABEL, hints)),
-      ...Array.map(texts, (text) => whole(text)(unhinted)),
+      ...Array.map(texts, (text) => whole(text)(maybeUnhinted)),
       ...Array.flatMap(texts, shortenedForms(control.columns, SHORTEST_LABEL, hints)),
-      ...Array.flatMap(texts, shortenedForms(control.columns, SHORTEST_LABEL, [unhinted])),
+      ...Array.flatMap(texts, shortenedForms(control.columns, SHORTEST_LABEL, [maybeUnhinted])),
     ],
     form(last.text(DisplayText.endEllipsis(last.label, SHORTEST_LABEL))),
   )

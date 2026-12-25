@@ -109,14 +109,14 @@ for (const { where, through } of DebugSessions.debugLayers) {
   })
 }
 
-const authorityId = Option.some(DebugAuthority.AuthorityId.make("authority"))
+const maybeAuthorityId = Option.some(DebugAuthority.AuthorityId.make("authority"))
 
 const statusOf = (overrides: Partial<DebugAuthority.DebuggerStatus>): DebugAuthority.DebuggerStatus => ({
   state: DebugAuthority.DebuggerState.cases.Detached.make({}),
   attachmentGeneration: DebugAuthority.AttachmentGeneration.make(0),
   pauseGeneration: DebugAuthority.PauseGeneration.make(0),
   leaseGeneration: Option.some(DebugAuthority.LeaseGeneration.make(0)),
-  authorityId,
+  authorityId: maybeAuthorityId,
   controller: Option.none(),
   agentControl: false,
   agentControlSetBy: Option.none(),
@@ -142,7 +142,7 @@ const runningAt = (generation: number, holder: DebugAuthority.Consumer) =>
 const attachedUnder = (generation: number) => ({
   lease: DebugAuthority.LeaseToken.make("lease"),
   leaseGeneration: Option.some(DebugAuthority.LeaseGeneration.make(generation)),
-  authorityId,
+  authorityId: maybeAuthorityId,
   attachmentGeneration: DebugAuthority.AttachmentGeneration.make(generation),
   dialect: "Cdp" as const,
   foundPauseOnDefects: false,

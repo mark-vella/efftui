@@ -84,7 +84,9 @@ const setPauseOnDefectsLayer = SetPauseOnDefects.toLayer(
 
 const pauseOnDefectsChanges = Subscription.make(
   "debug/pauseOnDefects",
-  Stream.map(Debuggees.pauseOnDefectsSettings, (enabled) => BreakpointsMessage.ChangedPauseOnDefects({ enabled })),
+  Stream.map(Debuggees.pauseOnDefectsSettings, (maybeEnabled) =>
+    BreakpointsMessage.ChangedPauseOnDefects({ enabled: maybeEnabled }),
+  ),
 )
 
 type Step = Component.Step<State.BreakpointsModel, Message, never>

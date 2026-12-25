@@ -417,7 +417,7 @@ it.effect(
         detach: Ref.update(detaches, (count) => count + 1),
       })
 
-      const revoked = yield* Effect.gen(function* () {
+      const maybeRevoked = yield* Effect.gen(function* () {
         const authority = yield* DebugAuthority.DebugAuthority
         const tui = yield* DebugPanes.mountSession
 
@@ -452,7 +452,7 @@ it.effect(
         )
       }).pipe(Effect.provide(DebugSessions.debugThrough(current)))
 
-      expect(Option.map(revoked, (update) => update.change)).toEqual(
+      expect(Option.map(maybeRevoked, (update) => update.change)).toEqual(
         Option.some(
           DebugAuthority.DebuggerChange.cases.Detached.make({
             holder: agent,

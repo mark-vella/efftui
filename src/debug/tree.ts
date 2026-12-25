@@ -193,8 +193,8 @@ export const moveCursor: {
 }))
 
 export const withCursorOn: {
-  (key: Option.Option<string>, fallback: number): (tree: Tree) => Tree
-  (tree: Tree, key: Option.Option<string>, fallback: number): Tree
+  (maybeKey: Option.Option<string>, fallback: number): (tree: Tree) => Tree
+  (tree: Tree, maybeKey: Option.Option<string>, fallback: number): Tree
 } = Function.dual(3, (tree: Tree, maybeKey: Option.Option<string>, fallback: number): Tree => {
   const rows = visibleRows(tree)
 

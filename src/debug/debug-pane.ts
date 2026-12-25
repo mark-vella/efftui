@@ -103,16 +103,16 @@ const paneBody = <Msg>(
     readonly problem: Option.Option<string>
   },
 ) => {
-  const { pane, columns, text, notice, problem } = body
+  const { pane, columns, text, notice, problem: maybeProblem } = body
 
   return Match.value(pane.phase).pipe(
     Match.when("waiting", () => [
       PauseNotices.PauseNotice.guards.Running(notice) && safeText(h, { fg: theme.textMuted }, text.running),
     ]),
     Match.when("capturing", () => [safeText(h, { fg: theme.textMuted }, "Capturing…")]),
-    Match.when("unavailable", () => [problemLine(h, theme, problem)]),
+    Match.when("unavailable", () => [problemLine(h, theme, maybeProblem)]),
     Match.when("captured", () => [
-      problemLine(h, theme, problem),
+      problemLine(h, theme, maybeProblem),
       ...capturedRows(h, theme, { pane, columns, empty: emptyText(text, notice) }),
     ]),
     Match.exhaustive,
@@ -129,7 +129,7 @@ export const debugPane = <Msg>(shown: {
   /** A line of this pane's own below the session. */
   readonly note: Option.Option<string>
 }) => {
-  const { h, title, text, focus, pane, note } = shown
+  const { h, title, text, focus, pane, note: maybeNote } = shown
   const { theme, keys, terminal, session } = shown.reads
   const { notice } = session.facts
 
@@ -157,7 +157,7 @@ export const debugPane = <Msg>(shown: {
       theme,
       Option.filter(checkProblem(notice), (problem) => !Option.contains(problemText(pane.problem), problem)),
     ),
-    ...note.pipe(
+    ...maybeNote.pipe(
       Option.map((written) => textLine(h, { fg: theme.textMuted }, written)),
       Option.toArray,
     ),

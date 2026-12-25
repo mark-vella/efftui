@@ -65,7 +65,7 @@ export const sessionRows = <Msg>(shown: {
     attach: usable(keys[CommandMap.debug_attach]),
   })
 
-  const key = Option.fromUndefinedOr(keys[CommandMap.debug_agent_control])
+  const maybeKey = Option.fromUndefinedOr(keys[CommandMap.debug_agent_control])
 
   return [
     formLine(h, {
@@ -74,7 +74,7 @@ export const sessionRows = <Msg>(shown: {
       accent: theme.accent,
     }),
     formLine(h, {
-      form: NoticeForms.fittedForm(NoticeForms.controlForms({ status, claims, key, columns }), columns),
+      form: NoticeForms.fittedForm(NoticeForms.controlForms({ status, claims, key: maybeKey, columns }), columns),
       fg: heldByAgent(status) || Array.isReadonlyArrayNonEmpty(claims) ? theme.warning : theme.textMuted,
       accent: theme.accent,
     }),

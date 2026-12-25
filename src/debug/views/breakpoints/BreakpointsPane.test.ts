@@ -97,7 +97,7 @@ for (const { where, through } of DebugSessions.debugLayers) {
 
     type Step = "capture" | "expand"
 
-    const heldSession = Effect.fnUntraced(function* (failing: Option.Option<Step> = Option.none()) {
+    const heldSession = Effect.fnUntraced(function* (maybeFailing: Option.Option<Step> = Option.none()) {
       const states = yield* Queue.unbounded<DebuggeeState>()
       const sets = yield* Ref.make<ReadonlyArray<boolean>>([])
       const held = yield* Deferred.make<void>()
@@ -107,13 +107,13 @@ for (const { where, through } of DebugSessions.debugLayers) {
           Effect.andThen(Effect.fail(InstrumentationFailed.make({ operation, detail: "held rejection" }))),
         )
 
-      const fails = (step: Step) => Option.contains(failing, step)
+      const fails = (step: Step) => Option.contains(maybeFailing, step)
 
       const session = debugOver({
         ...DebugSessions.checkoutSession,
         state: Stream.fromQueue(states),
         setPauseOnDefects: (enabled) => Ref.update(sets, (made) => [...made, enabled]).pipe(Effect.as(enabled)),
-        takePauseReveal: Match.value(failing).pipe(
+        takePauseReveal: Match.value(maybeFailing).pipe(
           Match.when(Option.isNone, () =>
             Deferred.await(held).pipe(Effect.andThen(DebugSessions.checkoutSession.takePauseReveal)),
           ),

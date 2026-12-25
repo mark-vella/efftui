@@ -47,7 +47,7 @@ const settledOnRemote = Effect.fnUntraced(function* (tui: DebugPanes.MountedSess
   return yield* TestComponent.reach(tui, (session) => session.phase === "ready" && Equal.equals(session.status, status))
 })
 
-const ownLease = Option.some(DebugAuthority.LeaseGeneration.make(1))
+const maybeOwnLease = Option.some(DebugAuthority.LeaseGeneration.make(1))
 
 describe("foreign debugger claims, after the session is replaced by another under this TUI", () => {
   it.live(
@@ -67,7 +67,7 @@ describe("foreign debugger claims, after the session is replaced by another unde
         const copied = yield* replace((next) => next.acquire(tuiConsumer))
         const replaced = yield* settledOnRemote(tui, Context.get(remote, RemoteSession))
 
-        expect([own.status.leaseGeneration, copied.leaseGeneration]).toEqual([ownLease, ownLease])
+        expect([own.status.leaseGeneration, copied.leaseGeneration]).toEqual([maybeOwnLease, maybeOwnLease])
         expect(Session.foreignClaims(own)).toEqual([])
         expect([Session.foreignClaims(replaced), Session.heldElsewhere(replaced)]).toEqual([
           [Session.ForeignClaim.cases.Lease.make({ claimant: tuiConsumer, ownLabel: true })],
@@ -112,7 +112,7 @@ describe("foreign debugger claims, after the session is replaced by another unde
 
         const answered = yield* TestComponent.reach(tui, (session) => session.phase === "ready")
 
-        expect(copied.leaseGeneration).toEqual(ownLease)
+        expect(copied.leaseGeneration).toEqual(maybeOwnLease)
         expect(Session.foreignClaims(answered)).toEqual([
           Session.ForeignClaim.cases.Lease.make({ claimant: tuiConsumer, ownLabel: true }),
         ])
