@@ -11,7 +11,7 @@ import * as UiSchema from "effect/ui/UiSchema"
 import type { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { AttachmentGeneration, DebugAuthority, DebuggerState, DebuggerUpdate } from "@efftui/debugger/DebugAuthority.ts"
 import { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
-import { onCommands } from "@efftui/keymap/KeyCommands.ts"
+import { onCommands, readEnd } from "@efftui/keymap/KeyCommands.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 
 import { AttachDraft } from "./atoms.ts"
@@ -73,6 +73,7 @@ const attachLayer = Attach.toLayer(
             }),
           ),
           failedCommand,
+          Effect.tap(() => readEnd),
           Effect.provideContext(services),
         ),
     ),
@@ -115,7 +116,11 @@ const controlDebuggerLayer = ControlDebugger.toLayer(
           ),
     })
 
-    return (args) => answer(args.control).pipe(Effect.provideContext(services))
+    return (args) =>
+      answer(args.control).pipe(
+        Effect.tap(() => readEnd),
+        Effect.provideContext(services),
+      )
   }),
 )
 
