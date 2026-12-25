@@ -1,6 +1,5 @@
 import * as Array from "effect/Array"
 import * as Function from "effect/Function"
-import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Mount from "effect/ui/Mount"
@@ -21,8 +20,6 @@ import type { NumberedLine } from "./numbered-lines.ts"
 import { safeText, textLine } from "./text.ts"
 import type { Run } from "./text.ts"
 
-const statusRows = 1
-
 /** `measured`, or the split the terminal's size leads to while the pane has no size yet. */
 export const shownLayout: {
   (kind: LayoutBudget.DetailsKind, terminal: Viewport): (measured: LayoutBudget.Split) => LayoutBudget.Split
@@ -30,12 +27,7 @@ export const shownLayout: {
 } = Function.dual(
   3,
   (measured: LayoutBudget.Split, kind: LayoutBudget.DetailsKind, terminal: Viewport): LayoutBudget.Split =>
-    LayoutBudget.isMeasured(measured.main)
-      ? measured
-      : LayoutBudget.split(
-          { columns: terminal.columns, rows: Number.max(terminal.rows - LayoutBudget.headerRows - statusRows, 0) },
-          kind,
-        ),
+    LayoutBudget.isMeasured(measured.main) ? measured : LayoutBudget.split(LayoutBudget.terminalBody(terminal), kind),
 )
 
 const toneColors = (theme: Theme): Record<Details.Tone, HexColor> => ({

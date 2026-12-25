@@ -1,6 +1,5 @@
 import * as Array from "effect/Array"
 import type * as Data from "effect/Data"
-import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Mount from "effect/ui/Mount"
@@ -44,14 +43,6 @@ export const ChartsPaneMessage = UiSchema.TaggedEnum({
 export const ChartsPaneEvents = UiSchema.TaggedEnum({
   Requested: { request: CommandRequest },
   Resized: { body: Viewport },
-})
-
-const statusRows = 1
-
-/** The room the pane gets once it is measured. */
-const terminalBody = (terminal: Viewport): Viewport => ({
-  columns: terminal.columns,
-  rows: Number.max(terminal.rows - LayoutBudget.headerRows - statusRows, 0),
 })
 
 type H = OpenTui.H<Message>
@@ -243,7 +234,7 @@ export const ChartsPane = OpenTui.component({
 
     const layout = LayoutBudget.isMeasured(pane.layout.list)
       ? pane.layout
-      : LayoutBudget.chartsSplit(terminalBody(terminal))
+      : LayoutBudget.chartsSplit(LayoutBudget.terminalBody(terminal))
 
     const drawn = { theme, keys, pane, focus: h.props.focus }
 

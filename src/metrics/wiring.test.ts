@@ -1,10 +1,11 @@
 import { describe, expect } from "bun:test"
 import * as Array from "effect/Array"
+import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import * as Result from "effect/Result"
+import * as Ref from "effect/Ref"
 import * as Stream from "effect/Stream"
 import * as DevTools from "effect/devtools/DevTools"
 
@@ -22,7 +23,6 @@ import { MetricsPoller } from "./poller.ts"
 import { PollingStatus } from "./polling.ts"
 import { TreeRow } from "./tree.ts"
 import type { MetricsTreePane } from "./views/tree/pane.ts"
-import { MetricsMessage } from "./wiring.ts"
 import type { MetricsModel } from "./wiring.ts"
 
 const times = (count: number, command: CommandId) => Array.replicate(command, count)
@@ -41,9 +41,10 @@ const paneLines = (pane: MetricsTreePane) =>
 const linesAfter = (metrics: MetricsSection.MountedSection, commands: ReadonlyArray<CommandId>) =>
   Effect.map(MetricsSection.treeAfter(metrics, commands), paneLines)
 
-const detailCount = (model: MetricsModel) => Array.reduce(model.views, 0, (count, view) => count + view.details.length)
+const detailCount = (model: MetricsModel) =>
+  Array.reduce(model.facts.views, 0, (count, view) => count + view.details.length)
 
-const showsDemoMetrics = (model: MetricsModel) => model.views.length === 3
+const showsDemoMetrics = (model: MetricsModel) => model.facts.views.length === 3
 
 const LatencyExpanded = [
   "> demo.latency",
@@ -73,24 +74,50 @@ const startDemoApp = Effect.gen(function* () {
   return metrics
 })
 
-const copyNamed = (name: string) =>
-  CommandRequest.cases.Copy.make({
-    selected: Option.some({ copy: Option.some({ name, text: name }), location: Result.fail("none") }),
-  })
-
-const copiedName = CommandRequest.match({
-  Copy: ({ selected }) => Option.flatMap(selected, ({ copy }) => Option.map(copy, ({ name }) => name)),
-  Reveal: () => Option.none(),
-  Export: () => Option.none(),
-  SaveTheme: () => Option.none(),
-  Failed: () => Option.none(),
+const requestLabel = CommandRequest.match({
+  Copy: (request) =>
+    request.selected.pipe(
+      Option.flatMap((selected) => selected.copy),
+      Option.match({ onNone: () => "copy nothing", onSome: (copied) => `copy ${copied.name}` }),
+    ),
+  Reveal: () => "reveal",
+  Export: () => "export",
+  SaveTheme: () => "save theme",
+  Failed: () => "failed",
 })
+
+const firstRequestHeldUntil = (gate: Deferred.Deferred<void>) =>
+  Layer.effect(
+    CommandRequests,
+    Effect.gen(function* () {
+      const requests = yield* CommandRequests
+      const made = yield* Ref.make(0)
+
+      return CommandRequests.of({
+        ...requests,
+        request: Effect.fn("CommandRequests.request")(function* (request) {
+          const before = yield* Ref.getAndUpdate(made, (count) => count + 1)
+
+          if (before === 0) {
+            yield* Deferred.await(gate)
+          }
+
+          yield* requests.request(request)
+        }),
+      })
+    }),
+  )
+
+const polledInterval = MetricsPoller.use((poller) =>
+  poller.pollInterval.pipe(Stream.runHead, Effect.flatMap(Effect.fromOption), Effect.orDie),
+)
 
 const Collapsed = ["> demo.latency", "  demo.queue_depth", "  demo.requests"]
 
 for (const { where, layer } of appLayers) {
   describe(where, () => {
-    const it = testEffect(componentHost.pipe(Layer.provideMerge(layer)))
+    const layerWithHost = componentHost.pipe(Layer.provideMerge(layer))
+    const it = testEffect(layerWithHost)
 
     it.live(
       "shows the active client's metrics collapsed, sorted by id, with the cursor on the first, named by client",
@@ -162,7 +189,7 @@ for (const { where, layer } of appLayers) {
         const poller = yield* MetricsPoller
 
         yield* press("metrics.reset")
-        yield* reach(metrics, (model) => PollingStatus.guards.Paused(model.status))
+        yield* reach(metrics, (model) => PollingStatus.guards.Paused(model.facts.status))
 
         const paused = yield* MetricsSection.treeAfter(metrics, [])
 
@@ -186,19 +213,14 @@ for (const { where, layer } of appLayers) {
     it.effect("slower and faster step the poll interval through 250ms, 500ms, 1s, 2s and 5s and stop at the ends", () =>
       Effect.gen(function* () {
         const metrics = yield* MetricsSection.mountMetricsSection
-        const poller = yield* MetricsPoller
 
         const intervalAfter = Effect.fnUntraced(function* (command: CommandId) {
           yield* press(command)
           yield* reach(metrics, (model) => !model.writing)
 
-          const polled = yield* poller.pollInterval.pipe(
-            Stream.runHead,
-            Effect.flatMap(Effect.fromOption),
-            Effect.orDie,
-          )
+          const polled = yield* polledInterval
 
-          yield* reach(metrics, (model) => Duration.equals(model.interval, polled))
+          yield* reach(metrics, (model) => Duration.equals(model.facts.interval, polled))
 
           return Duration.format(polled)
         })
@@ -210,6 +232,33 @@ for (const { where, layer } of appLayers) {
         )
 
         expect(intervals).toEqual(["1s", "2s", "5s", "5s", "2s", "1s", "500ms", "250ms", "250ms"])
+      }),
+    )
+
+    it.live("resume in the same read as a reset is ignored, and polling stays paused", () =>
+      Effect.gen(function* () {
+        const metrics = yield* startDemoApp
+        const poller = yield* MetricsPoller
+
+        yield* press("metrics.reset", "metrics.resume")
+        yield* reach(metrics, (model) => !model.writing)
+
+        const polled = yield* poller.current
+
+        expect(polled.status).toEqual(PollingStatus.cases.Paused.make({ clientId: ClientId.make(1) }))
+      }),
+    )
+
+    it.effect("faster in the same read as slower is ignored, and the interval is the slower one", () =>
+      Effect.gen(function* () {
+        const metrics = yield* MetricsSection.mountMetricsSection
+
+        yield* press("metrics.slower", "metrics.faster")
+        yield* reach(metrics, (model) => !model.writing)
+
+        const interval = yield* polledInterval
+
+        expect(Duration.format(interval)).toBe("1s")
       }),
     )
 
@@ -229,7 +278,7 @@ for (const { where, layer } of appLayers) {
           MetricsApp.counter("b.second", 1),
           MetricsApp.counter("c.third", 1),
         ])
-        yield* reach(metrics, (model) => model.views.length === 3)
+        yield* reach(metrics, (model) => model.facts.views.length === 3)
 
         const after = yield* linesAfter(metrics, [])
 
@@ -282,7 +331,7 @@ for (const { where, layer } of appLayers) {
         const before = yield* linesAfter(metrics, ["metric.expand"])
 
         yield* app.report([MetricsApp.counter("a.first", 1), MetricsApp.histogram("s.latency", [10])])
-        yield* reach(metrics, (model) => model.views.length === 2)
+        yield* reach(metrics, (model) => model.facts.views.length === 2)
 
         const after = yield* linesAfter(metrics, [])
 
@@ -412,9 +461,9 @@ for (const { where, layer } of appLayers) {
           section.setProps({ view, focus: "main", active: true })
           yield* press("selection.copy")
 
-          const copied = yield* requests.next.pipe(Effect.map(copiedName))
+          const copied = yield* requests.next.pipe(Effect.map(requestLabel))
 
-          expect(copied).toEqual(Option.some("b.second"))
+          expect(copied).toBe("copy b.second")
         }),
       )
     }
@@ -439,22 +488,26 @@ for (const { where, layer } of appLayers) {
       }),
     )
 
-    it.effect("the requests of its views reach the command queue in the order the views made them", () =>
+    it.live("a copy that takes long holds back the copy and the reveal its view asked for after it", () =>
       Effect.gen(function* () {
-        const metrics = yield* MetricsSection.mountMetricsSection
-        const requests = yield* CommandRequests
+        const gate = yield* Deferred.make<void>()
 
-        yield* Effect.sync(() =>
-          Array.forEach(Array.range(0, 1000), (seq) =>
-            metrics.send(MetricsMessage.RequestedCommand({ request: copyNamed(`${seq}`) })),
-          ),
-        )
+        const requested = yield* Effect.gen(function* () {
+          const { section } = yield* MetricsSection.startMetricsApp([
+            MetricsApp.counter("a.first", 1),
+            MetricsApp.counter("b.second", 2),
+          ])
 
-        const submitted = yield* Effect.replicateEffect(requests.next, 1001)
+          const requests = yield* CommandRequests
 
-        expect(Array.getSomes(Array.map(submitted, copiedName))).toEqual(
-          Array.map(Array.range(0, 1000), (seq) => `${seq}`),
-        )
+          yield* press("selection.copy", "metric.next", "selection.copy", "selection.reveal")
+          yield* reach(section, () => true)
+          yield* Deferred.succeed(gate, undefined)
+
+          return yield* Effect.replicateEffect(requests.next, 3)
+        }).pipe(Effect.scoped, Effect.provide(firstRequestHeldUntil(gate).pipe(Layer.provideMerge(layerWithHost))))
+
+        expect(Array.map(requested, requestLabel)).toEqual(["copy a.first", "copy b.second", "reveal"])
       }),
     )
   })
