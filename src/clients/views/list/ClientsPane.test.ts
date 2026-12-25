@@ -538,6 +538,28 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
           }),
       )
 
+      itWithHost.effect("pure projection: the clock stops while the pane is hidden and goes on when it shows", () =>
+        Effect.gen(function* () {
+          const feed = yield* scriptedClients
+          const pane = yield* mountPane.pipe(Effect.provide(feed.layer))
+          const seconds = Effect.sync(() => DateTime.toEpochMillis(modelOf(pane).now) / 1000)
+
+          pane.setProps({ focus: "main", active: false })
+          yield* TestClock.adjust("5 seconds")
+          yield* TestHost.settle
+
+          const hidden = yield* seconds
+
+          pane.setProps({ focus: "main", active: true })
+          yield* TestClock.adjust("5 seconds")
+          yield* TestHost.settle
+
+          const shown = yield* seconds
+
+          expect([hidden, shown]).toEqual([0, 10])
+        }),
+      )
+
       itWithHost.effect(
         "pure projection: j in the details scrolls them for the selected client, and a new selection starts at the top",
         () =>

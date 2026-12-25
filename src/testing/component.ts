@@ -30,9 +30,9 @@ export const reach: {
     reached: (model: Model) => boolean,
   ): Effect.Effect<Model, Effect.Error<typeof TestHost.settle>, TestHost.TestHost>
 } = Function.dual(2, <Model>(root: Mounted<Model>, reached: (model: Model) => boolean) =>
-  TestHost.settle.pipe(
-    // `settle` returns at once when nothing is left to run, so this lets sockets and files make progress.
-    Effect.andThen(Effect.yieldNow),
+  // Yields before it settles: `settle` can return at once, and then nothing else, the test timeout included, would run.
+  Effect.yieldNow.pipe(
+    Effect.andThen(TestHost.settle),
     Effect.andThen(Effect.sync(() => modelOf(root))),
     Effect.repeat({ until: reached }),
   ),
