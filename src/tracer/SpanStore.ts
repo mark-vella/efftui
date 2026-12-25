@@ -58,19 +58,20 @@ export const throttledTrees = (changes: Stream.Stream<SpanTree.SpanTree>) =>
     ),
   )
 
-const warmedTrees = (warm: (tree: SpanTree.SpanTree) => void) =>
+/** The store's `throttledTrees`, each handed to `warm` first, for work done ahead of the frame that shows it. */
+export const storeTrees = (warm: (tree: SpanTree.SpanTree) => void = Function.constVoid) =>
   Stream.unwrap(
     SpanStore.useSync((store) =>
       throttledTrees(store.changes).pipe(Stream.tap((tree) => Effect.sync(() => warm(tree)))),
     ),
   )
 
-export const treeChanges = (warm: (tree: SpanTree.SpanTree) => void = Function.constVoid) =>
-  createEffectEventStreamLogic(warmedTrees(warm).pipe(Stream.map((tree) => ({ type: "TREE.CHANGED" as const, tree }))))
+export const treeChanges = (warm?: (tree: SpanTree.SpanTree) => void) =>
+  createEffectEventStreamLogic(storeTrees(warm).pipe(Stream.map((tree) => ({ type: "TREE.CHANGED" as const, tree }))))
 
-export const stampedTreeChanges = (warm: (tree: SpanTree.SpanTree) => void = Function.constVoid) =>
+export const stampedTreeChanges = (warm?: (tree: SpanTree.SpanTree) => void) =>
   createEffectEventStreamLogic(
-    warmedTrees(warm).pipe(
+    storeTrees(warm).pipe(
       Stream.mapEffect((tree) =>
         Effect.map(Clock.currentTimeNanos, (now) => ({ type: "TREE.CHANGED" as const, tree, now })),
       ),
@@ -79,8 +80,9 @@ export const stampedTreeChanges = (warm: (tree: SpanTree.SpanTree) => void = Fun
 
 const tickInterval = Duration.millis(100)
 
+/** The time in nanoseconds, now and then every 100 ms, for a view that shows how long a span has run. */
+export const spanClock = Stream.fromEffectSchedule(Clock.currentTimeNanos, Schedule.spaced(tickInterval))
+
 export const clockTicks = createEffectEventStreamLogic(
-  Stream.fromEffectSchedule(Clock.currentTimeNanos, Schedule.spaced(tickInterval)).pipe(
-    Stream.map((now) => ({ type: "CLOCK.TICKED" as const, now })),
-  ),
+  spanClock.pipe(Stream.map((now) => ({ type: "CLOCK.TICKED" as const, now }))),
 )

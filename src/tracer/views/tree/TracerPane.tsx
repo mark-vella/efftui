@@ -1,6 +1,7 @@
 import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
 import type { Pane } from "@efftui/app/machine.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
+import { spanCountsAtom } from "@efftui/tracer/atoms.ts"
 import { durationText, outcomeOf } from "@efftui/tracer/span-text.ts"
 import type { Expansion, Outcome } from "@efftui/tracer/span-text.ts"
 import { SafeText } from "@efftui/ui/SafeText.tsx"
@@ -10,7 +11,7 @@ import { inside } from "@efftui/ui/layout-budget.ts"
 import { overflowHint } from "@efftui/ui/overflow.ts"
 import { useTheme } from "@efftui/ui/use-theme.ts"
 
-import { spanCountsAtom, tracer, tracerPaneAtom } from "./atoms.ts"
+import { tracer, tracerPaneAtom } from "./atoms.ts"
 import { summaryLine } from "./rows.ts"
 import type { TracerRow } from "./rows.ts"
 
