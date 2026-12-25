@@ -31,9 +31,9 @@ const summary = (color: string, text: string, compact: string = text): Summary =
   within: (cells) => (cells <= cellWidth(compact) ? compact : endEllipsis(text, cells)),
 })
 
-const debugSummary = (theme: Theme, session: SessionView): Option.Option<Summary> =>
-  SessionView.match(session, {
-    Detached: () => Option.none(),
+const debugSummary = (theme: Theme) =>
+  SessionView.match({
+    Detached: () => Option.none<Summary>(),
     Attaching: () => Option.some(summary(theme.info, "debug attaching")),
     Attached: (attached) =>
       Option.some(
@@ -207,7 +207,7 @@ const segmentText = (h: H, theme: Theme, shown: Shown) =>
 /** The bottom row: the session link, the debug session and who else holds it, then the keys that work now. */
 export const StatusLine = OpenTui.component({
   name: "StatusLine",
-  props: Schema.Struct({ session: SessionView, claims: Schema.Array(ForeignClaim) }),
+  props: Schema.Struct({ session: Schema.Option(SessionView), claims: Schema.Array(ForeignClaim) }),
   model: Schema.Null,
   message: Schema.Never,
   reads: { theme: Shared.Palette, keys: Shared.StatusKeys, terminal: Shared.TerminalSize, link: SessionLink },
@@ -221,7 +221,10 @@ export const StatusLine = OpenTui.component({
     const others = Array.getSomes([
       accessSummary(theme, link),
       versionSummary(theme, link),
-      debugSummary(theme, session),
+      Option.match(session, {
+        onNone: () => Option.some(summary(theme.warning, "debug state unknown")),
+        onSome: debugSummary(theme),
+      }),
     ])
 
     const pinned = Array.filter(keys.hints, (hint) => hint.pinned)

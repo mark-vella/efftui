@@ -144,7 +144,7 @@ const lintPolicy = (source: string, file = "src/policy.ts") =>
 const boundaryMessages = {
   otherView: "A view reads another view's fact through its section",
   wiringFromView: "Every `<section>/wiring.ts` imports its section's views",
-  viewFromDomain: "Only `<section>/wiring.ts`, `src/app`",
+  viewFromDomain: "Only `<section>/wiring.ts` and `src/app` import views",
   foreignViews: "A section's wiring connects its own views only",
 }
 
@@ -1185,7 +1185,7 @@ it.live(
 )
 
 it.live(
-  "only a section's wiring, src/app, commands/atoms.ts and keymap/register.ts import views, and a wiring imports its own section's views only",
+  "only a section's wiring and src/app import views, and a wiring imports its own section's views only",
   () =>
     Effect.gen(function* () {
       const result = yield* lintBoundaries({
@@ -1195,7 +1195,6 @@ it.live(
         "src/commands/selection.ts": importsTreeViewAtoms,
         "src/app/Header.tsx": importsTreeViewAtoms,
         "src/app/mount.tsx": importsTreeViewAtoms,
-        "src/commands/atoms.ts": importsTreeViewAtoms,
         "src/keymap/register.ts": importsTreeViewAtoms,
         "src/testing/tracer-app.ts": importsTreeViewAtoms,
         "src/ui/layout.test.tsx": importsTreeViewAtoms,
@@ -1206,6 +1205,7 @@ it.live(
       expect(result.reported).toEqual([
         "src/commands/selection.ts:1 viewFromDomain",
         "src/keymap/keybind.ts:1 viewFromDomain",
+        "src/keymap/register.ts:1 viewFromDomain",
         "src/metrics/machine.ts:1 viewFromDomain",
         "src/tracer/wiring.ts:2 foreignViews",
         "src/ui/Header.tsx:1 viewFromDomain",

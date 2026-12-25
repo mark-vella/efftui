@@ -11,8 +11,6 @@ const testFile = /\.test\.tsx?$/u
 
 const wiringFile = /^wiring(?:\.(?:[jt]sx?|[cm][jt]s))?$/u
 
-const freeFiles = new Set(["commands/atoms.ts", "keymap/register.ts"])
-
 const freeDirectories = new Set(["app", "testing"])
 
 const fromSrc = (filename: string) => {
@@ -57,7 +55,7 @@ const importerPlace = (path: string): Place => {
 
   if (place.kind === "view") return place
 
-  if (testFile.test(path) || freeFiles.has(path) || freeDirectories.has(segments[0] ?? "")) return { kind: "free" }
+  if (testFile.test(path) || freeDirectories.has(segments[0] ?? "")) return { kind: "free" }
 
   return segments[0] === "ui" ? { kind: "domain" } : place
 }
@@ -99,7 +97,7 @@ export const viewBoundariesRule = defineRule({
       wiringFromView:
         "Every `<section>/wiring.ts` imports its section's views, so a view importing one forms a cycle or reaches another view. Read the channel from `<section>/atoms.ts`.",
       viewFromDomain:
-        "Only `<section>/wiring.ts`, `src/app`, `src/commands/atoms.ts` and `src/keymap/register.ts` import views. Move the shared code to the section root, or connect it in wiring.",
+        "Only `<section>/wiring.ts` and `src/app` import views. Move the shared code to the section root, or connect it in wiring.",
       foreignViews: "A section's wiring connects its own views only."
     }
   },
