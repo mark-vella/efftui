@@ -230,7 +230,7 @@ export const acquireStartLock = Effect.fn("StartLock.acquire")(function* (port: 
   yield* Effect.acquireRelease(take, release).pipe(
     Effect.retry({
       while: Predicate.or(Predicate.isTagged("StartLock.Held"), Predicate.isTagged("StartLock.Changed")),
-      schedule: Schedule.max([Schedule.jittered(Schedule.spaced(StartLockPoll)), Schedule.during(timeout)]),
+      schedule: Schedule.max([Schedule.spaced(StartLockPoll).pipe(Schedule.jittered), Schedule.during(timeout)]),
     }),
     Effect.catchTag("StartLock.Changed", (cause) =>
       Effect.fail(

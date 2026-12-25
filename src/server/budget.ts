@@ -1,6 +1,7 @@
 import * as Array from "effect/Array"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 
 import type { ListMeta } from "./ListMeta.ts"
@@ -33,9 +34,9 @@ export const clippedCount = <A>(values: ReadonlyArray<Clipped<A>>) =>
 const utf8 = new TextEncoder()
 
 export const encodedSize = <S extends Schema.Top & { readonly EncodingServices: never }>(schema: S) => {
-  const encode = Schema.encodeSync(Schema.toCodecJson(schema))
+  const encode = Schema.encodeResult(Schema.fromJsonString(Schema.toCodecJson(schema)))
 
-  return (value: S["Type"]) => utf8.encode(JSON.stringify(encode(value))).length
+  return (value: S["Type"]) => utf8.encode(Result.getOrThrow(encode(value))).length
 }
 
 type Fitted<A> = {
@@ -48,12 +49,17 @@ type Fitted<A> = {
  * The leading `items`, at most `limit`, whose encoded sizes add up to no more than `budget` bytes, with the meta that
  * says how the list was cut.
  */
-export const fit = <A>(
-  items: ReadonlyArray<Clipped<A>>,
-  limit: number,
-  budget: number,
-  size: (item: A) => number,
-): Fitted<A> => {
+export const fit = <A>({
+  items,
+  limit,
+  budget,
+  size,
+}: {
+  readonly items: ReadonlyArray<Clipped<A>>
+  readonly limit: number
+  readonly budget: number
+  readonly size: (item: A) => number
+}): Fitted<A> => {
   const candidates = Array.take(items, limit)
 
   const totals = Array.drop(

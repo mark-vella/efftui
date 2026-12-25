@@ -1,5 +1,6 @@
 import { expect } from "bun:test"
 import * as Array from "effect/Array"
+import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -107,8 +108,10 @@ const controlledWith = Effect.fnUntraced(function* (authority: Layer.Layer<Debug
   const parent = yield* Effect.scope
   const scope = yield* Scope.fork(parent)
 
+  const stateHome = yield* Config.String("XDG_STATE_HOME")
+
   const session = yield* Layer.build(
-    sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! }, undefined, authority),
+    sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: stateHome }, undefined, authority),
   ).pipe(Scope.provide(scope))
 
   const endpoint = Context.get(session, SessionEndpoint)
@@ -131,7 +134,7 @@ const controlledWith = Effect.fnUntraced(function* (authority: Layer.Layer<Debug
   const located = yield* Ref.make(endpoint)
 
   const remote = yield* Layer.build(
-    remoteServices(endpoint, Ref.get(located).pipe(Effect.asSome)).pipe(Layer.provide(http)),
+    remoteServices({ endpoint, relocate: Ref.get(located).pipe(Effect.asSome) }).pipe(Layer.provide(http)),
   )
 
   return {
@@ -228,8 +231,9 @@ it.live("a polling acknowledgement does not discard an unseen earlier client sel
       Option.contains(view.active, ClientId.make(2)),
     )
 
+    const interval = yield* SubscriptionRef.get(peer.projection.interval)
     expect(selected.active).toEqual(Option.some(ClientId.make(2)))
-    expect(yield* SubscriptionRef.get(peer.projection.interval)).toEqual(Duration.millis(750))
+    expect(interval).toEqual(Duration.millis(750))
   }),
 )
 
@@ -354,7 +358,9 @@ for (const generation of ["pause", "attachment"] as const) {
         Layer.provide([
           BunCrypto.layer,
           Layer.succeed(CurrentSession, {
-            attach: () => Effect.succeed({ ...checkoutSession, state: SubscriptionRef.changes(backend) }),
+            attach: Effect.fn("CurrentSession.attach")(() =>
+              Effect.succeed({ ...checkoutSession, state: SubscriptionRef.changes(backend) }),
+            ),
             detach: Effect.void,
           }),
         ]),
@@ -421,9 +427,9 @@ it.live("a replacement instance resets all projection ordering and ignores the o
     yield* peer.source.setPolling(tuiConsumer, polling(9000))
     const old = yield* peer.captured
 
-    const next = yield* Layer.build(
-      sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! }),
-    )
+    const stateHome = yield* Config.String("XDG_STATE_HOME")
+
+    const next = yield* Layer.build(sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: stateHome }))
 
     const endpoint = Context.get(next, SessionEndpoint)
 
@@ -433,7 +439,8 @@ it.live("a replacement instance resets all projection ordering and ignores the o
       SubscriptionRef.changes(peer.projection.connection),
       (connection) => RemoteConnection.$is("Connected")(connection) && connection.instanceId === endpoint.id,
     )
-    expect(yield* SubscriptionRef.get(peer.projection.interval)).toEqual(Duration.millis(500))
+    const interval = yield* SubscriptionRef.get(peer.projection.interval)
+    expect(interval).toEqual(Duration.millis(500))
     expect((yield* SubscriptionRef.get(peer.projection.clients)).active).toEqual(Option.none())
     expect(frameViews((yield* SubscriptionRef.get(peer.projection.polled)).frame)).toEqual([])
 

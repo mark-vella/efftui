@@ -63,9 +63,9 @@ const polledNonFinite = Layer.mergeAll(
   ),
 )
 
-const requestsKey = JSON.stringify(["Counter", "requests", null, []])
+const requestsKey = '["Counter","requests",null,[]]'
 
-const errorsKey = JSON.stringify(["Counter", "errors", null, []])
+const errorsKey = '["Counter","errors",null,[]]'
 
 const counterValues = (frame: MetricsFrame, key: string) =>
   Record.get(frameHistory(frame), key).pipe(

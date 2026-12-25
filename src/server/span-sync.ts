@@ -7,6 +7,7 @@ import * as HashMap from "effect/HashMap"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Ref from "effect/Ref"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 
@@ -25,22 +26,37 @@ const Sync = Data.taggedEnum<SpanTreeSync>()
 type Served = { readonly version: SpanTreeVersion; readonly tree: SpanTree.SpanTree }
 
 const changedSince = (base: SpanTree.SpanTree, tree: SpanTree.SpanTree) => ({
-  nodes: HashMap.filter(tree.nodes, (node, spanId) => Option.getOrUndefined(HashMap.get(base.nodes, spanId)) !== node),
-  removed: Array.filter(Array.fromIterable(HashMap.keys(base.nodes)), (spanId) => !HashMap.has(tree.nodes, spanId)),
+  nodes: HashMap.filter(tree.nodes, (node, spanId) => {
+    const before = HashMap.get(base.nodes, spanId)
+
+    return Option.isNone(before) || before.value !== node
+  }),
+  removed: base.nodes.pipe(
+    HashMap.keys,
+    Array.fromIterable,
+    Array.filter((spanId) => !HashMap.has(tree.nodes, spanId)),
+  ),
 })
 
-const encodeEntry = Schema.encodeSync(Schema.toCodecJson(SpanTree.SpanNodeEntry))
+const encodeEntry = Schema.encodeResult(Schema.fromJsonString(Schema.toCodecJson(SpanTree.SpanNodeEntry)))
 
-const encodeSync = Schema.encodeSync(Schema.toCodecJson(SpanTreeSync))
+const encodeSync = Schema.encodeResult(Schema.fromJsonString(Schema.toCodecJson(SpanTreeSync)))
 
-const encodedEntry = Function.memoize((node: SpanTree.SpanNode) => JSON.stringify(encodeEntry([node.spanId, node])))
+const encodedEntry = Function.memoize((node: SpanTree.SpanNode) =>
+  encodeEntry([node.spanId, node]).pipe(Result.getOrThrow),
+)
 
 /** `sync` as the JSON its schema encodes it to. */
 export const encodedSpanTreeSync = (sync: SpanTreeSync) => {
-  const envelope = JSON.stringify(encodeSync({ ...sync, tree: { ...sync.tree, nodes: HashMap.empty() } }))
-  const entries = Array.map(HashMap.toEntries(sync.tree.nodes), ([, node]) => encodedEntry(node))
+  const envelope = encodeSync({ ...sync, tree: { ...sync.tree, nodes: HashMap.empty() } }).pipe(Result.getOrThrow)
 
-  return envelope.replace(`"nodes":[]`, () => `"nodes":[${Array.join(entries, ",")}]`)
+  const entries = sync.tree.nodes.pipe(
+    HashMap.toEntries,
+    Array.map(([, node]) => encodedEntry(node)),
+    Array.join(","),
+  )
+
+  return envelope.replace(`"nodes":[]`, () => `"nodes":[${entries}]`)
 }
 
 /**
@@ -51,7 +67,7 @@ export const encodedSpanTreeSync = (sync: SpanTreeSync) => {
 export class SpanTreeVersions extends Context.Service<
   SpanTreeVersions,
   { readonly since: (version: Option.Option<SpanTreeVersion>) => Effect.Effect<SpanTreeSync> }
->()("efftui/server/SpanTreeVersions") {}
+>()("@markvella/efftui/server/span-sync/SpanTreeVersions") {}
 
 export const spanTreeVersionsLayer = Layer.effect(
   SpanTreeVersions,

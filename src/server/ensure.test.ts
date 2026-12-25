@@ -103,11 +103,13 @@ describe("ensureSession", () => {
 
           const log = yield* fs.realPath(stateFile(home, "log", "serve.log"))
 
-          expect(yield* openFiles(process.pid)).not.toContain(log)
+          const openAfterFailure = yield* openFiles(process.pid)
+          expect(openAfterFailure).not.toContain(log)
 
           yield* fs.open(log)
 
-          expect(yield* openFiles(process.pid)).toContain(log)
+          const openAfterReopening = yield* openFiles(process.pid)
+          expect(openAfterReopening).toContain(log)
         }),
       processBudget,
     )
@@ -127,6 +129,7 @@ describe("ensureSession", () => {
             ChildProcess.make(process.execPath, ["--eval", "setInterval(() => {}, 1000)"], {
               stdout: "ignore",
               stderr: "ignore",
+              forceKillAfter: "5 seconds",
             }),
           )
 
@@ -174,7 +177,7 @@ describe("ensureSession", () => {
           const record = SessionRecord.make({
             ...info,
             pid: Pid.make(child.pid),
-            apiUrl: `http://127.0.0.1:${api.port}`,
+            apiUrl: api.url.origin,
             password: Redacted.make("test"),
             log: stateFile(home, "log", "serve.log"),
           })
@@ -190,10 +193,12 @@ describe("ensureSession", () => {
             Effect.provideService(SessionTimings, quick),
           )
 
-          expect(yield* child.isRunning).toBe(true)
+          const running = yield* child.isRunning
+          const spawnedPids = yield* spawned
+          expect(running).toBe(true)
           expect(found.record.id).toBe(id)
           expect(found.record.pid).toBe(Pid.make(child.pid))
-          expect(yield* spawned).toEqual([])
+          expect(spawnedPids).toEqual([])
         }),
       processBudget,
     )
@@ -212,6 +217,7 @@ describe("ensureSession", () => {
           ChildProcess.make(process.execPath, ["--eval", "setInterval(() => {}, 1000)"], {
             stdout: "ignore",
             stderr: "ignore",
+            forceKillAfter: "5 seconds",
           }),
         )
 
@@ -263,12 +269,12 @@ describe("ensureSession", () => {
         const record = SessionRecord.make({
           ...info,
           pid: Pid.make(child.pid),
-          apiUrl: `http://127.0.0.1:${oldApi.port}`,
+          apiUrl: oldApi.url.origin,
           password: Redacted.make("test"),
           log: stateFile(home, "log", "serve.log"),
         })
 
-        const replacement = { ...record, apiUrl: `http://127.0.0.1:${newApi.port}` }
+        const replacement = { ...record, apiUrl: newApi.url.origin }
         const encoded = yield* encodeRecord(record)
         const encodedReplacement = yield* encodeRecord(replacement)
 
@@ -285,9 +291,11 @@ describe("ensureSession", () => {
           Effect.provideService(SessionTimings, quick),
         )
 
-        expect(yield* child.isRunning).toBe(true)
+        const running = yield* child.isRunning
+        const spawnedPids = yield* spawned
+        expect(running).toBe(true)
         expect(found.record).toEqual(replacement)
-        expect(yield* spawned).toEqual([])
+        expect(spawnedPids).toEqual([])
       }),
     processBudget,
   )
@@ -303,10 +311,12 @@ describe("ensureSession", () => {
           Effect.all([ensureSession(port), ensureSession(port)], { concurrency: "unbounded" }),
         )
 
-        expect(yield* spawned).toEqual([first.record.pid])
+        const spawnedPids = yield* spawned
+        const ports = yield* listeningPorts(first.record.pid)
+        expect(spawnedPids).toEqual([first.record.pid])
         expect(second.record).toEqual(first.record)
         expect(first.info.ingestStatus).toEqual(IngestStatus.cases.Listening.make({ port }))
-        expect(yield* listeningPorts(first.record.pid)).toContain(port)
+        expect(ports).toContain(port)
       }),
     processBudget,
   )
@@ -355,8 +365,9 @@ describe("ensureSession", () => {
 
         const ids = Array.dedupe(Array.map(sessions, ({ record }) => record.id))
 
+        const spawnedPids = yield* spawned
         expect(ids).toHaveLength(1)
-        expect(yield* spawned).toEqual([sessions[0].record.pid])
+        expect(spawnedPids).toEqual([sessions[0].record.pid])
         expect(Duration.isLessThan(elapsed, quick.ready)).toBe(true)
       }),
     processBudget,
@@ -380,9 +391,11 @@ describe("ensureSession", () => {
 
         const apiPort = Number(new URL(record.apiUrl).port)
 
+        const alive = yield* isAlive(record.pid)
+        const ports = yield* listeningPorts(record.pid)
         expect(failure).toEqual(IngestUnavailable.make({ port, reason: "AddressInUse" }))
-        expect(yield* isAlive(record.pid)).toBe(true)
-        expect(yield* listeningPorts(record.pid)).toEqual([apiPort])
+        expect(alive).toBe(true)
+        expect(ports).toEqual([apiPort])
       }),
     processBudget,
   )
@@ -423,7 +436,7 @@ describe("ensureSession", () => {
           pid: Pid.make(process.pid),
           cwd: home,
           port,
-          apiUrl: `http://127.0.0.1:${older.port}`,
+          apiUrl: older.url.origin,
           devtoolsUrl: `ws://localhost:${port}`,
           password: Redacted.make("older"),
           log: stateFile(home, "log", "serve.log"),
@@ -436,10 +449,12 @@ describe("ensureSession", () => {
 
         const found = yield* within(ensureSession(port))
 
+        const spawnedPids = yield* spawned
+        const warnings = yield* TestConsole.errorLines
         expect(found.record).toEqual(record)
         expect(found.info.version).toBe("0.0.1-older")
-        expect(yield* spawned).toEqual([])
-        expect(yield* TestConsole.errorLines).toEqual([
+        expect(spawnedPids).toEqual([])
+        expect(warnings).toEqual([
           `efftui: session ${process.pid} runs efftui 0.0.1-older; efftui session restart replaces it`,
         ])
 
@@ -463,10 +478,12 @@ describe("ensureSession", () => {
           Effect.provideService(SessionTimings, quick),
         )
 
+        const hungAlive = yield* isAlive(hung.record.pid)
+        const spawnedPids = yield* spawned
         expect(fresh.record.id).not.toBe(hung.record.id)
         expect(fresh.info.ingestStatus).toEqual(IngestStatus.cases.Listening.make({ port }))
-        expect(yield* isAlive(hung.record.pid)).toBe(false)
-        expect(yield* spawned).toEqual([hung.record.pid, fresh.record.pid])
+        expect(hungAlive).toBe(false)
+        expect(spawnedPids).toEqual([hung.record.pid, fresh.record.pid])
       }),
     processBudget,
   )
@@ -527,10 +544,13 @@ describe("stopSession", () => {
           )
           .pipe(Effect.flip)
 
+        const firstAlive = yield* isAlive(first.record.pid)
+        const secondAlive = yield* isAlive(second.record.pid)
+        const recorded = yield* firstHome.within(readSessionRecord(port))
         expect(failure).toEqual(SessionChanged.make({ port, id: first.record.id, pid: first.record.pid }))
-        expect(yield* isAlive(first.record.pid)).toBe(true)
-        expect(yield* isAlive(second.record.pid)).toBe(true)
-        expect(yield* firstHome.within(readSessionRecord(port))).toEqual(Option.some(replacement))
+        expect(firstAlive).toBe(true)
+        expect(secondAlive).toBe(true)
+        expect(recorded).toEqual(Option.some(replacement))
       }),
     processBudget,
   )
@@ -555,13 +575,16 @@ describe("stopSession", () => {
         const stopped = yield* within(stopSession(port))
         const exports = yield* filesIn(stateFile(home, "exports"))
 
+        const recordExists = yield* fs.exists(recordFile(home, port))
+        const alive = yield* isAlive(session.record.pid)
         expect(stopped).toEqual(
           SessionStopped.cases.Stopped.make({ port, id: session.record.id, pid: session.record.pid, forced: false }),
         )
-        expect(yield* fs.exists(recordFile(home, port))).toBe(false)
-        expect(yield* isAlive(session.record.pid)).toBe(false)
+        expect(recordExists).toBe(false)
+        expect(alive).toBe(false)
         expect(exports).toHaveLength(1)
-        expect(yield* fs.readFileString(exports[0]!)).toContain("fixture.request")
+        const exported = yield* fs.readFileString(exports[0]!)
+        expect(exported).toContain("fixture.request")
       }),
     processBudget,
   )
@@ -582,11 +605,13 @@ describe("stopSession", () => {
           Effect.provideService(SessionTimings, quick),
         )
 
+        const alive = yield* isAlive(session.record.pid)
+        const recordExists = yield* fs.exists(recordFile(home, port))
         expect(stopped).toEqual(
           SessionStopped.cases.Stopped.make({ port, id: session.record.id, pid: session.record.pid, forced: true }),
         )
-        expect(yield* isAlive(session.record.pid)).toBe(false)
-        expect(yield* fs.exists(recordFile(home, port))).toBe(false)
+        expect(alive).toBe(false)
+        expect(recordExists).toBe(false)
       }),
     processBudget,
   )
@@ -618,9 +643,11 @@ describe("stopSession", () => {
 
         const stopped = yield* within(stopSession(port))
 
+        const recordExists = yield* fs.exists(recordFile(home, port))
+        const alive = yield* isAlive(Pid.make(process.pid))
         expect(stopped).toEqual(SessionStopped.cases.NotRunning.make({ port }))
-        expect(yield* fs.exists(recordFile(home, port))).toBe(false)
-        expect(yield* isAlive(Pid.make(process.pid))).toBe(true)
+        expect(recordExists).toBe(false)
+        expect(alive).toBe(true)
       }),
     processBudget,
   )

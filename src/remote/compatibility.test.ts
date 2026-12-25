@@ -1,4 +1,5 @@
 import { expect } from "bun:test"
+import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -97,9 +98,9 @@ const incompatibleWire = Effect.fnUntraced(function* (fault: "snapshot" | "event
 
 it.live("an undecodable snapshot fails promptly with versions, endpoint and an explicit restart remedy", () =>
   Effect.gen(function* () {
-    const session = yield* Layer.build(
-      sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! }),
-    )
+    const stateHome = yield* Config.String("XDG_STATE_HOME")
+
+    const session = yield* Layer.build(sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: stateHome }))
 
     const endpoint = Context.get(session, SessionEndpoint)
     yield* Context.get(session, SessionWrites).startServer(tuiConsumer)
@@ -107,9 +108,13 @@ it.live("an undecodable snapshot fails promptly with versions, endpoint and an e
     const timings = { ...RemoteTimings.defaultValue(), connect: Duration.millis(200), request: Duration.millis(500) }
 
     const error = yield* Layer.build(
-      remoteSessionLayer(endpoint).pipe(Layer.provide(wire.http), Layer.provide(Layer.succeed(RemoteTimings, timings))),
+      remoteSessionLayer({ endpoint }).pipe(
+        Layer.provide(wire.http),
+        Layer.provide(Layer.succeed(RemoteTimings, timings)),
+      ),
     ).pipe(Effect.flip, Effect.timeout("500 millis"))
 
+    const subscriptions = yield* Ref.get(wire.subscriptions)
     expect(error).toHaveProperty("_tag", "Remote.SessionIncompatible")
     expect(error).toMatchObject({
       sessionVersion: version,
@@ -117,15 +122,15 @@ it.live("an undecodable snapshot fails promptly with versions, endpoint and an e
       apiUrl: endpoint.apiUrl,
     })
     expect(error.message).toContain("efftui session restart")
-    expect(yield* Ref.get(wire.subscriptions)).toBe(1)
+    expect(subscriptions).toBe(1)
   }),
 )
 
 it.live("an undecodable event after attachment ends the remote lifetime without retrying or changing the session", () =>
   Effect.gen(function* () {
-    const session = yield* Layer.build(
-      sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! }),
-    )
+    const stateHome = yield* Config.String("XDG_STATE_HOME")
+
+    const session = yield* Layer.build(sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: stateHome }))
 
     const endpoint = Context.get(session, SessionEndpoint)
     const writes = Context.get(session, SessionWrites)
@@ -133,20 +138,21 @@ it.live("an undecodable event after attachment ends the remote lifetime without 
     yield* writes.startServer(tuiConsumer)
 
     const wire = yield* incompatibleWire("event")
-    const context = yield* Layer.build(remoteSessionLayer(endpoint).pipe(Layer.provide(wire.http)))
+    const context = yield* Layer.build(remoteSessionLayer({ endpoint }).pipe(Layer.provide(wire.http)))
     const remote = Context.get(context, RemoteSession)
 
     yield* writes.setPolling(tuiConsumer, { interval: Option.some(Duration.millis(750)), paused: Option.none() })
 
     const error = yield* remote.incompatible.pipe(Effect.flip, Effect.timeout("500 millis"))
 
+    const subscriptions = yield* Ref.get(wire.subscriptions)
     expect(error).toHaveProperty("_tag", "Remote.SessionIncompatible")
     expect(error).toMatchObject({
       sessionVersion: version,
       clientVersion: packageJson.version,
       apiUrl: endpoint.apiUrl,
     })
-    expect(yield* Ref.get(wire.subscriptions)).toBe(1)
+    expect(subscriptions).toBe(1)
     expect((yield* writes.current).last).toMatchObject({ value: { write: "SetPolling" } })
   }),
 )

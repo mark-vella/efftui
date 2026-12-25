@@ -134,7 +134,8 @@ const isAbandoned = (info: FileSystem.File.Info) =>
   Effect.map(DateTime.now, (now) =>
     Option.match(info.mtime, {
       onNone: () => true,
-      onSome: (mtime) => Duration.isGreaterThan(DateTime.distance(DateTime.fromDateUnsafe(mtime), now), AbandonedAfter),
+      onSome: (mtime) =>
+        DateTime.fromDateUnsafe(mtime).pipe(DateTime.distance(now), Duration.isGreaterThan(AbandonedAfter)),
     }),
   )
 
@@ -166,7 +167,7 @@ export const published = Effect.fn("SessionRecord.publish")(
             Effect.catchReason("PlatformError", "NotFound", () => Effect.void),
           )
         },
-        { discard: true },
+        { concurrency: 1, discard: true },
       )
     })
 
@@ -200,8 +201,14 @@ export const published = Effect.fn("SessionRecord.publish")(
           Effect.annotateLogs({
             file,
             port: record.port,
-            holderPid: Option.getOrUndefined(Option.map(holder, (found) => found.pid)),
-            holderApiUrl: Option.getOrUndefined(Option.map(holder, (found) => found.apiUrl)),
+            holderPid: holder.pipe(
+              Option.map((found) => found.pid),
+              Option.getOrUndefined,
+            ),
+            holderApiUrl: holder.pipe(
+              Option.map((found) => found.apiUrl),
+              Option.getOrUndefined,
+            ),
           }),
         )
 

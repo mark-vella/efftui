@@ -98,8 +98,8 @@ const makeMetricsLine = Effect.fnUntraced(function* (clientId: ClientId, send: D
 
   const receive = Effect.fnUntraced(function* (snapshot: DevToolsSchema.MetricsSnapshot) {
     const polledAt = yield* DateTime.now
-    const sampleId = SampleId.make(yield* Ref.updateAndGet(snapshotCount, (count) => count + 1))
-    const observation = { clientId, sampleId, polledAt, snapshot }
+    const count = yield* Ref.updateAndGet(snapshotCount, (previous) => previous + 1)
+    const observation = { clientId, sampleId: SampleId.make(count), polledAt, snapshot }
 
     yield* SynchronizedRef.updateEffect(flight, (current) =>
       PubSub.publish(observed, observation).pipe(Effect.andThen(settle(observation)(current))),
@@ -147,9 +147,9 @@ const activate =
   (registry: Registry): Registry => ({ ...registry, active: Option.some(id) })
 
 const requireConnection = (registry: Registry, id: ClientId) =>
-  Array.findFirst(registry.connections, (connection) => connection.info.id === id).pipe(
-    Effect.fromOption,
-    Effect.mapError(() => ClientNotConnected.make({ clientId: id })),
+  Effect.fromOption(
+    Array.findFirst(registry.connections, (connection) => connection.info.id === id),
+    () => ClientNotConnected.make({ clientId: id }),
   )
 
 const toView = (registry: Registry): ClientsView => ({
@@ -208,7 +208,7 @@ export class DevToolsClients extends Context.Service<
       id: ClientId,
     ) => Effect.Effect<Stream.Stream<ObservedSnapshot>, ClientNotConnected, Scope.Scope>
   }
->()("efftui/devtools/DevToolsClients") {}
+>()("@markvella/efftui/devtools/clients/DevToolsClients") {}
 
 export const devToolsClientsLayer = Layer.effect(
   DevToolsClients,

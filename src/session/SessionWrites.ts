@@ -90,7 +90,7 @@ export class SessionWrites extends Context.Service<
       consumer: Consumer,
     ) => Effect.Effect<Written<ExportedSession>, SessionExportFailed | SessionRequestFailed>
   }
->()("efftui/session/SessionWrites") {}
+>()("@markvella/efftui/session/SessionWrites") {}
 
 export const sessionWritesLayer = Layer.effect(
   SessionWrites,
@@ -137,9 +137,10 @@ export const sessionWritesLayer = Layer.effect(
           Semaphore.withPermit(permit),
         )
 
-    const polling = Effect.all({ polled: poller.current, interval: currentOf(poller.pollInterval) }).pipe(
-      Effect.map(({ polled, interval }): Polling => ({ status: polled.status, interval })),
-    )
+    const polling = Effect.all(
+      { polled: poller.current, interval: currentOf(poller.pollInterval) },
+      { concurrency: 1 },
+    ).pipe(Effect.map(({ polled, interval }): Polling => ({ status: polled.status, interval })))
 
     const serverStatus = currentOf(clients.status)
 

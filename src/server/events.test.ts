@@ -206,11 +206,14 @@ describe("GET /api/events", () => {
           yield* Deferred.succeed(release, undefined)
           const { next } = yield* Fiber.join(reader)
 
-          expect(yield* next).toMatchObject({ type: "session.snapshot", seq: 0, polling: { intervalMillis: 500 } })
-          expect(yield* next).toMatchObject({ type: "polling.updated", seq: 1, polling: { intervalMillis: 250 } })
+          const first = yield* next
+          const second = yield* next
+          expect(first).toMatchObject({ type: "session.snapshot", seq: 0, polling: { intervalMillis: 500 } })
+          expect(second).toMatchObject({ type: "polling.updated", seq: 1, polling: { intervalMillis: 250 } })
 
           yield* TestClock.adjust("10 seconds")
-          expect(yield* next).toMatchObject({ type: "heartbeat", seq: 2 })
+          const third = yield* next
+          expect(third).toMatchObject({ type: "heartbeat", seq: 2 })
         }),
         { services },
       )
@@ -225,11 +228,13 @@ describe("GET /api/events", () => {
         yield* next
         yield* TestClock.adjust("10 seconds")
 
-        expect(yield* next).toMatchObject({ type: "heartbeat", seq: 1 })
+        const firstBeat = yield* next
+        expect(firstBeat).toMatchObject({ type: "heartbeat", seq: 1 })
 
         yield* TestClock.adjust("10 seconds")
 
-        expect(yield* next).toMatchObject({ type: "heartbeat", seq: 2 })
+        const secondBeat = yield* next
+        expect(secondBeat).toMatchObject({ type: "heartbeat", seq: 2 })
       }),
     ),
   )
@@ -243,7 +248,8 @@ describe("GET /api/events", () => {
         yield* next
         yield* writes.setPolling(tuiConsumer, { interval: Option.some(Duration.millis(250)), paused: Option.none() })
 
-        expect(yield* next).toMatchObject({
+        const updated = yield* next
+        expect(updated).toMatchObject({
           type: "polling.updated",
           seq: 1,
           polling: { status: PollingStatus.cases.Idle.make({}), intervalMillis: 250 },
@@ -324,7 +330,8 @@ describe("GET /api/events", () => {
         yield* spans.reset
         yield* TestClock.adjust("100 millis")
 
-        expect(yield* next).toEqual({
+        const changed = yield* next
+        expect(changed).toEqual({
           type: "spans.changed",
           instanceId: (yield* SessionEndpoint).id,
           seq: 1,
@@ -402,7 +409,8 @@ describe("GET /api/events metrics", () => {
 
         yield* connectMetricsApp(port, [counter("requests", 7)], { unanswered: [1] })
 
-        expect(yield* nextOf("metrics.stalled")).toMatchObject({ clientId: ClientId.make(1) })
+        const stalled = yield* nextOf("metrics.stalled")
+        expect(stalled).toMatchObject({ clientId: ClientId.make(1) })
       }),
       { services: promptPoller },
     ),
@@ -486,13 +494,14 @@ describe("the session event feed", () => {
             Array.range(1, writeCount),
             (millis) =>
               writes.setPolling(tuiConsumer, { interval: Option.some(Duration.millis(millis)), paused: Option.none() }),
-            { discard: true },
+            { concurrency: 1, discard: true },
           )
 
           const fresh = yield* subscribe(Option.none())
           const { next } = yield* reading(fresh)
 
-          expect(yield* next).toMatchObject({
+          const snapshot = yield* next
+          expect(snapshot).toMatchObject({
             type: "session.snapshot",
             seq: 0,
             polling: { intervalMillis: writeCount },
@@ -521,8 +530,10 @@ describe("the session API listener", () => {
 
           yield* next
 
-          expect(yield* next).toMatchObject({ type: "heartbeat", seq: 1 })
-          expect(yield* next).toMatchObject({ type: "heartbeat", seq: 2 })
+          const firstBeat = yield* next
+          const secondBeat = yield* next
+          expect(firstBeat).toMatchObject({ type: "heartbeat", seq: 1 })
+          expect(secondBeat).toMatchObject({ type: "heartbeat", seq: 2 })
         }),
       ).pipe(Effect.provideService(HeartbeatInterval, Duration.seconds(16))),
     40_000,

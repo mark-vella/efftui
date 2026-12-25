@@ -192,7 +192,7 @@ it.live("closing the write service's scope interrupts an admitted follow even af
 
     yield* Effect.addFinalizer(() => Scope.close(owner, Exit.void))
 
-    const context = yield* Layer.buildWithScope(Layer.fresh(sessionWritesLayer), owner)
+    const context = yield* sessionWritesLayer.pipe(Layer.fresh, Layer.buildWithScope(owner))
     const writes = Context.get(context, SessionWrites)
 
     yield* connectFirst(port)

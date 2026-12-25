@@ -31,15 +31,15 @@ export const SessionHandlers = HttpApiBuilder.group(
     const path = yield* Path.Path
 
     const info = currentOf(clients.status, ServerStatus.Stopped()).pipe(
-      Effect.map((status) => sessionInfo(endpoint, status)),
+      Effect.map((status) => sessionInfo({ endpoint, status })),
     )
 
     const page = currentOf(clients.clients, { clients: [], active: Option.none() }).pipe(Effect.map(clientsPage))
 
-    const polling = Effect.all({
-      polled: poller.current,
-      interval: currentOf(poller.pollInterval, Duration.zero),
-    }).pipe(Effect.map(({ polled, interval }) => pollingView(polled.status, interval)))
+    const polling = Effect.all(
+      { polled: poller.current, interval: currentOf(poller.pollInterval, Duration.zero) },
+      { concurrency: 1 },
+    ).pipe(Effect.map(({ polled, interval }) => pollingView({ status: polled.status, interval })))
 
     return handlers
       .handle("info", () =>
@@ -51,9 +51,16 @@ export const SessionHandlers = HttpApiBuilder.group(
         ),
       )
       .handle("session", ({ query }) =>
-        Effect.all({ info, clients: page, polling, debugger: authority.status, writes: writes.current }).pipe(
+        Effect.all(
+          { info, clients: page, polling, debugger: authority.status, writes: writes.current },
+          { concurrency: 1 },
+        ).pipe(
           Effect.map((view) =>
-            query.cwd === undefined ? view : Struct.assign(view, { cwdMatch: isWithin(path, endpoint.cwd, query.cwd) }),
+            query.cwd === undefined
+              ? view
+              : Struct.assign(view, {
+                  cwdMatch: isWithin({ path, sessionCwd: endpoint.cwd, directory: query.cwd }),
+                }),
           ),
         ),
       )

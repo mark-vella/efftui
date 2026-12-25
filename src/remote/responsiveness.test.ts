@@ -56,7 +56,7 @@ class Probe extends Context.Service<
     readonly announced: Ref.Ref<number>
     readonly held: Latch.Latch
   }
->()("efftui/remote/responsiveness/Probe") {}
+>()("@markvella/efftui/remote/responsiveness.test/Probe") {}
 
 const treePath = "/api/span-tree"
 
@@ -64,19 +64,23 @@ const eventsPath = "/api/events"
 
 const pathOf = (url: string) => new URL(url, "http://remote").pathname
 
+const SessionEventJson = Schema.toCodecJson(SessionEvent)
+
 const announcements = (announced: Ref.Ref<number>) =>
-  Sink.fromTransform((upstream: Pull.Pull<Array.NonEmptyReadonlyArray<Uint8Array>>) =>
-    Stream.fromPull(Effect.succeed(upstream)).pipe(
+  Sink.fromTransform((upstream: Pull.Pull<Array.NonEmptyReadonlyArray<Uint8Array>>) => {
+    const pull = Effect.succeed(upstream)
+
+    return Stream.fromPull(pull).pipe(
       Stream.decodeText,
-      Stream.pipeThroughChannel(Sse.decodeDataSchema(Schema.toCodecJson(SessionEvent))),
+      Stream.pipeThroughChannel(Sse.decodeDataSchema(SessionEventJson)),
       Stream.runForEach(({ data }) =>
         Function.pipe(data, SessionEvent.isAnyOf(["spans.changed"]))
           ? Ref.update(announced, Number.increment)
           : Effect.void,
       ),
       Effect.as([undefined] as const),
-    ),
-  )
+    )
+  })
 
 const counted = (announced: Ref.Ref<number>) => (response: HttpClientResponse.HttpClientResponse) =>
   response.stream.pipe(
@@ -179,14 +183,15 @@ const reached = Effect.fnUntraced(function* <R>(
   condition: Effect.Effect<boolean, never, R>,
   what: string,
 ): Effect.fn.Return<void, never, R> {
-  expect(Option.isSome(yield* virtualDelay(condition, 2000, setupStep)), `${what} within 2 virtual s`).toBe(true)
+  const delay = yield* virtualDelay(condition, 2000, setupStep)
+  expect(Option.isSome(delay), `${what} within 2 virtual s`).toBe(true)
 })
 
 const sessionSpans = Probe.useSync(({ session }) => Context.get(session, SpanStore))
 
 const ingest = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
   Effect.flatMap(sessionSpans, (spans) =>
-    Effect.forEach(messages, (message) => spans.ingest(reported(message)), { discard: true }),
+    Effect.forEach(messages, (message) => spans.ingest(reported(message)), { concurrency: 1, discard: true }),
   )
 
 const holds = (tree: SpanTree.SpanTree, spanId: string) => HashMap.has(tree.nodes, spanId)
@@ -197,11 +202,11 @@ const remoteHolds = (trace: ReadonlyArray<SpanTree.Telemetry>) =>
   SpanStore.use((store) => Effect.map(store.tree, (tree) => Array.every(trace, ({ spanId }) => holds(tree, spanId))))
 
 const treeRequests = Probe.use(({ requested }) =>
-  Effect.map(Ref.get(requested), (paths) => Array.filter(paths, (path) => path === treePath).length),
+  Ref.get(requested).pipe(Effect.map((paths) => Array.filter(paths, (path) => path === treePath).length)),
 )
 
 const treeAnswers = Probe.use(({ answered }) =>
-  Effect.map(Ref.get(answered), (all) => Array.filter(all, ({ path }) => path === treePath).length),
+  Ref.get(answered).pipe(Effect.map((all) => Array.filter(all, ({ path }) => path === treePath).length)),
 )
 
 const settled = Effect.gen(function* () {
@@ -218,11 +223,9 @@ const attached = Effect.fnUntraced(function* <A, E, R>(
   const probe = yield* Probe
   const endpoint = Context.get(probe.session, SessionEndpoint)
 
-  const building = yield* remoteServices({ apiUrl: endpoint.apiUrl, password: endpoint.password }).pipe(
-    Layer.provide(probedClient(probe)),
-    Layer.build,
-    Effect.forkScoped,
-  )
+  const building = yield* remoteServices({
+    endpoint: { apiUrl: endpoint.apiUrl, password: endpoint.password },
+  }).pipe(Layer.provide(probedClient(probe)), Layer.build, Effect.forkScoped)
 
   yield* reached(
     Effect.sync(() => building.pollUnsafe() !== undefined),
@@ -334,10 +337,12 @@ const fullTreeBytes = Effect.gen(function* () {
 
 const treeAnswersSince = (count: number) =>
   Probe.use(({ answered }) =>
-    Effect.map(Ref.get(answered), (all) =>
-      Array.drop(
-        Array.filter(all, ({ path }) => path === treePath),
-        count,
+    Ref.get(answered).pipe(
+      Effect.map((all) =>
+        Array.drop(
+          Array.filter(all, ({ path }) => path === treePath),
+          count,
+        ),
       ),
     ),
   )
@@ -353,7 +358,9 @@ const invalidationBytes = Effect.fnUntraced(function* (trace: ReadonlyArray<Span
 
   yield* settled
 
-  return Number.sumAll(Array.map(yield* treeAnswersSince(before), ({ bytes }) => bytes))
+  const answers = yield* treeAnswersSince(before)
+
+  return Number.sumAll(Array.map(answers, ({ bytes }) => bytes))
 })
 
 const byteGrowth = 1.25
@@ -399,7 +406,7 @@ const busyDelays = Effect.fnUntraced(function* (shown: (spanId: string) => Effec
 
     yield* withinReal(
       Effect.map(
-        Effect.forEach(pending, ({ spanId }) => shown(spanId)),
+        Effect.forEach(pending, ({ spanId }) => shown(spanId), { concurrency: 1 }),
         Array.every(Boolean),
       ),
       realWaitPerBusyStep,
@@ -526,7 +533,8 @@ describe("remote TUI responsiveness gate", () => {
         yield* TestClock.adjust(Duration.millis(2 * throttleMillis))
         yield* Deferred.await(cleared)
 
-        const sent = Array.filter(yield* Ref.get(changes), ({ treeRevision }) => treeRevision === 0).length
+        const allChanges = yield* Ref.get(changes)
+        const sent = Array.filter(allChanges, ({ treeRevision }) => treeRevision === 0).length
 
         expect(sent).toBeLessThanOrEqual(Math.floor(busyWindowMillis / throttleMillis) + 1)
       }),
@@ -540,15 +548,17 @@ describe("remote TUI responsiveness gate", () => {
         Effect.gen(function* () {
           const { requested } = yield* Probe
           const before = (yield* Ref.get(requested)).length
+          const asked = Ref.get(requested).pipe(Effect.map((paths) => paths.length > before))
 
           for (const _ of Array.range(1, 30)) {
             yield* TestClock.adjust(Duration.seconds(1))
-            yield* TestClock.withLive(Effect.sleep(Duration.millis(20)))
+            yield* withinReal(asked, Duration.millis(20))
           }
 
-          yield* TestClock.withLive(Effect.sleep(idleRealWindow))
+          yield* withinReal(asked, idleRealWindow)
 
-          const idle = Array.drop(yield* Ref.get(requested), before)
+          const allRequests = yield* Ref.get(requested)
+          const idle = Array.drop(allRequests, before)
 
           expect(idle).toEqual([])
         }),
@@ -573,7 +583,7 @@ describe("remote TUI responsiveness gate", () => {
               yield* ingest([root(`held-${changes}-${index}`)])
 
               const heardAll = yield* withinReal(
-                Effect.map(Ref.get(announced), (count) => count >= heard + index),
+                Ref.get(announced).pipe(Effect.map((count) => count >= heard + index)),
                 Duration.seconds(2),
               )
 

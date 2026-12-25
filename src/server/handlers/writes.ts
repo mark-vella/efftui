@@ -5,7 +5,6 @@ import * as Stream from "effect/Stream"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
-import { frameViews } from "@efftui/metrics/frame.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import {
   Api,
@@ -18,15 +17,12 @@ import {
 } from "@efftui/server/Api.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import { ingestStatusOf } from "@efftui/server/ingest.ts"
-import { clientsPage, metricsView } from "@efftui/server/views.ts"
+import { clientsPage, completeMetricsView, pollingView } from "@efftui/server/views.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
-import type { Polling } from "@efftui/session/SessionWrites.ts"
 import { unnamedAgent } from "@efftui/session/consumer.ts"
 import type { Consumer } from "@efftui/session/consumer.ts"
 
 const consumerOf = (headers: { readonly [ConsumerHeader]?: Consumer }) => headers[ConsumerHeader] ?? unnamedAgent
-
-const pollingView = ({ status, interval }: Polling) => ({ status, intervalMillis: Duration.toMillis(interval) })
 
 const currentOf = <A>(source: Stream.Stream<A>) =>
   source.pipe(Stream.runHead, Effect.flatMap(Effect.fromOption), Effect.orDie)
@@ -51,8 +47,8 @@ export const WritesHandlers = HttpApiBuilder.group(
     const pollerProjection = currentOf(poller.observations).pipe(
       Effect.map(({ revision, value: { polled, interval } }) => ({
         revision,
-        polling: { status: polled.status, intervalMillis: Duration.toMillis(interval) },
-        metrics: metricsView(polled, frameViews(polled.frame).length, Number.POSITIVE_INFINITY),
+        polling: pollingView({ status: polled.status, interval }),
+        metrics: completeMetricsView(polled),
       })),
     )
 

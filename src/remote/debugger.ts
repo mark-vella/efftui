@@ -36,7 +36,8 @@ export const remoteDebugAuthority = Layer.effect(
     const { client, timings } = session
     const debuggerClient = client.debugger
 
-    const read = (operation: string) => requested(`DebugAuthority.${operation}`, timings.request)
+    const read = (operation: string) =>
+      requested({ operation: `DebugAuthority.${operation}`, timeout: timings.request })
 
     const held = (token: LeaseToken) =>
       SubscriptionRef.updateSome(session.lease, (current) =>
@@ -51,7 +52,7 @@ export const remoteDebugAuthority = Layer.effect(
             duration: timings.command,
             orElse: () => Effect.fail(OutcomeUnknown.make({ command: name, timeout: timings.command })),
           }),
-          requested(`DebugAuthority.${name}`, timings.command),
+          requested({ operation: `DebugAuthority.${name}`, timeout: timings.command }),
           Effect.catchIf(
             isSessionRequestFailed,
             (failure): Effect.Effect<never, SessionRequestFailed | OutcomeUnknown> =>
@@ -72,11 +73,7 @@ export const remoteDebugAuthority = Layer.effect(
       ),
     )
 
-    const capturedErrors = {
-      InspectorError: (error: Parameters<typeof inspectorError>[0]) => Effect.fail(inspectorError(error)),
-      InstrumentationFailed: (error: Parameters<typeof instrumentationFailed>[0]) =>
-        Effect.fail(instrumentationFailed(error)),
-    }
+    const capturedErrors = { InspectorError: inspectorError, InstrumentationFailed: instrumentationFailed }
 
     return DebugAuthority.of({
       observations: session.observations.debugger,
@@ -91,8 +88,8 @@ export const remoteDebugAuthority = Layer.effect(
 
         return { lease: leaseToken, leaseGeneration, authorityId }
       }),
-      leaseActivity: () => Effect.void,
-      bindStream: () => Effect.void,
+      leaseActivity: Effect.fn("DebugAuthority.leaseActivity")(() => Effect.void),
+      bindStream: Effect.fn("DebugAuthority.bindStream")(() => Effect.void),
       renew: Effect.fn("DebugAuthority.renew")((lease) =>
         Option.match(lease, {
           onNone: () => withoutLease,
@@ -109,11 +106,11 @@ export const remoteDebugAuthority = Layer.effect(
         const attached = yield* debuggerClient
           .attach({ headers: leaseHeaders(lease), payload: { url: url.href, consumer } })
           .pipe(
-            requested("DebugAuthority.attach", timings.command),
+            requested({ operation: "DebugAuthority.attach", timeout: timings.command }),
             Effect.catchTags({
               ...capturedErrors,
-              InstrumentationConflict: (error) => Effect.fail(instrumentationConflict(error)),
-              DebuggerAlreadyAttached: () => Effect.fail(debuggerAlreadyAttached()),
+              InstrumentationConflict: instrumentationConflict,
+              DebuggerAlreadyAttached: debuggerAlreadyAttached,
               ConsumerRequired: Effect.die,
               InvalidInspectorUrl: Effect.die,
               LeaseNotHeld: Effect.die,
@@ -156,10 +153,7 @@ export const remoteDebugAuthority = Layer.effect(
             params: { fiberId },
             payload: { attachmentGeneration, pauseGeneration },
           })
-          .pipe(
-            command("interrupt"),
-            Effect.catchTags({ ...capturedErrors, FiberNotFound: (error) => Effect.fail(fiberNotFound(error)) }),
-          )
+          .pipe(command("interrupt"), Effect.catchTags({ ...capturedErrors, FiberNotFound: fiberNotFound }))
       }),
       setPauseOnDefects: Effect.fn("DebugAuthority.setPauseOnDefects")(function* ({
         lease,

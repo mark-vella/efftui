@@ -201,8 +201,9 @@ delayed.live("a late metrics reply completes both refresh callers without anothe
       concurrency: "unbounded",
     })
 
+    const requests = yield* app.requests
     expect(remote).toEqual(original)
     expect(Refreshed.$is("Recorded")(remote)).toBe(true)
-    expect(yield* app.requests).toBe(1)
+    expect(requests).toBe(1)
   }),
 )

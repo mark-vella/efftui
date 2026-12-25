@@ -18,7 +18,11 @@ const loopbackOrigins = ["http://localhost:", "http://127.0.0.1:"]
 
 const isLoopbackOrigin = (origin: string) => Array.some(loopbackOrigins, (prefix) => String.startsWith(prefix)(origin))
 
-const hostOf = (origin: string) => Option.map(Result.getSuccess(Url.fromString(origin)), (url) => url.host)
+const hostOf = (origin: string) =>
+  Url.fromString(origin).pipe(
+    Result.getSuccess,
+    Option.map(({ host }) => host),
+  )
 
 const isSameHost = (origin: string, host: Option.Option<string>) =>
   Option.exists(host, (expected) => Option.contains(hostOf(origin), expected))
@@ -30,11 +34,15 @@ const isSameHost = (origin: string, host: Option.Option<string>) =>
 const isAcceptedCorsOrigin = (cors: ReadonlyArray<string>) => (origin: string | undefined) =>
   origin !== undefined && (isLoopbackOrigin(origin) || Array.contains(cors, origin))
 
-export const isAcceptedOrigin = (
-  origin: Option.Option<string>,
-  host: Option.Option<string>,
-  cors: ReadonlyArray<string>,
-) =>
+export const isAcceptedOrigin = ({
+  origin,
+  host,
+  cors,
+}: {
+  readonly origin: Option.Option<string>
+  readonly host: Option.Option<string>
+  readonly cors: ReadonlyArray<string>
+}) =>
   Option.match(origin, {
     onNone: () => true,
     onSome: (value) => isSameHost(value, host) || isAcceptedCorsOrigin(cors)(value),
@@ -47,8 +55,9 @@ export const originGuardLayer = Layer.effect(
       Effect.fnUntraced(function* (handler) {
         const request = yield* HttpServerRequest.HttpServerRequest
         const origin = Headers.get(request.headers, "origin")
+        const host = Headers.get(request.headers, "host")
 
-        if (isAcceptedOrigin(origin, Headers.get(request.headers, "host"), settings.server.cors)) {
+        if (isAcceptedOrigin({ origin, host, cors: settings.server.cors })) {
           return yield* handler
         }
 

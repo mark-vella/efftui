@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect"
 import * as Equal from "effect/Equal"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -25,23 +26,36 @@ export const observations = <A>(ref: ProjectionRef<A>) => SubscriptionRef.change
 
 export const changes = <A>(ref: ProjectionRef<A>) => observations(ref).pipe(Stream.map(({ value }) => value))
 
-export const set = <A>(ref: ProjectionRef<A>, value: A) =>
-  SubscriptionRef.update(ref, (current) => advanced(current, value))
+export const set: {
+  <A>(value: A): (ref: ProjectionRef<A>) => Effect.Effect<void>
+  <A>(ref: ProjectionRef<A>, value: A): Effect.Effect<void>
+} = Function.dual(2, <A>(ref: ProjectionRef<A>, value: A) =>
+  SubscriptionRef.update(ref, (current) => advanced(current, value)),
+)
 
-export const update = <A>(ref: ProjectionRef<A>, f: (value: A) => A) =>
-  SubscriptionRef.update(ref, (current) => advanced(current, f(current.value)))
+export const update: {
+  <A>(f: (value: A) => A): (ref: ProjectionRef<A>) => Effect.Effect<void>
+  <A>(ref: ProjectionRef<A>, f: (value: A) => A): Effect.Effect<void>
+} = Function.dual(2, <A>(ref: ProjectionRef<A>, f: (value: A) => A) =>
+  SubscriptionRef.update(ref, (current) => advanced(current, f(current.value))),
+)
 
-export const modifySome = <A, B>(ref: ProjectionRef<A>, f: (value: A) => readonly [B, Option.Option<A>]) =>
+export const modifySome: {
+  <A, B>(f: (value: A) => readonly [B, Option.Option<A>]): (ref: ProjectionRef<A>) => Effect.Effect<B>
+  <A, B>(ref: ProjectionRef<A>, f: (value: A) => readonly [B, Option.Option<A>]): Effect.Effect<B>
+} = Function.dual(2, <A, B>(ref: ProjectionRef<A>, f: (value: A) => readonly [B, Option.Option<A>]) =>
   SubscriptionRef.modifySome(ref, (current) => {
     const [result, value] = f(current.value)
 
     return [result, Option.map(value, (next) => advanced(current, next))]
-  })
+  }),
+)
 
-export const modifyEffect = <A, B, E, R>(
-  ref: ProjectionRef<A>,
-  f: (value: A) => Effect.Effect<readonly [B, A], E, R>,
-) =>
+export const modifyEffect: {
+  <A, B, E, R>(f: (value: A) => Effect.Effect<readonly [B, A], E, R>): (ref: ProjectionRef<A>) => Effect.Effect<B, E, R>
+  <A, B, E, R>(ref: ProjectionRef<A>, f: (value: A) => Effect.Effect<readonly [B, A], E, R>): Effect.Effect<B, E, R>
+} = Function.dual(2, <A, B, E, R>(ref: ProjectionRef<A>, f: (value: A) => Effect.Effect<readonly [B, A], E, R>) =>
   SubscriptionRef.modifyEffect(ref, (current) =>
     f(current.value).pipe(Effect.map(([result, value]) => [result, advanced(current, value)] as const)),
-  )
+  ),
+)

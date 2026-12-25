@@ -4,7 +4,9 @@ import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Match from "effect/Match"
+import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
 
 import { BunRuntime, BunServices } from "@effect/platform-bun"
 
@@ -16,56 +18,47 @@ const originalDlopen = ffi.dlopen
 
 const nativeFs = await import("node:fs")
 
-const originalOpen = nativeFs.openSync
-
 const originalWrite = nativeFs.writeSync
 
 const cause = new Error("injected native failure")
 
 const errno = new Int32Array([37])
 
-if (mode === "load" || mode === "errno" || mode === "doctor") {
-  await mock.module("bun:ffi", () => ({
-    ...ffi,
-    dlopen: (...args: Parameters<typeof ffi.dlopen>) => {
-      if (mode === "doctor") {
-        if (args[0] === "libc.so.6" || args[0] === "/usr/lib/libSystem.B.dylib") {
-          throw cause
-        }
+const encodeReport = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
-        return originalDlopen(...args)
-      }
-
-      if (mode === "load") {
-        throw cause
-      }
-
-      return {
-        symbols: { flock: () => -1, __errno_location: () => ffi.ptr(errno), __error: () => ffi.ptr(errno) },
-        close: () => {},
-      }
-    },
-  }))
+const fail = () => {
+  throw cause
 }
 
-if (mode === "open" || mode === "write") {
-  await mock.module("node:fs", () => ({
-    ...nativeFs,
-    openSync: (...args: Parameters<typeof nativeFs.openSync>) => {
-      if (mode === "open") {
-        throw cause
-      }
+const faultyFfi = Match.value(mode).pipe(
+  Match.when("load", () => ({ dlopen: fail })),
+  Match.when("errno", () => ({
+    dlopen: () => ({
+      symbols: { flock: () => -1, __errno_location: () => ffi.ptr(errno), __error: () => ffi.ptr(errno) },
+      close: () => {},
+    }),
+  })),
+  Match.when("doctor", () => ({
+    dlopen: (...args: Parameters<typeof ffi.dlopen>) =>
+      args[0] === "libc.so.6" || args[0] === "/usr/lib/libSystem.B.dylib" ? fail() : originalDlopen(...args),
+  })),
+  Match.option,
+)
 
-      return originalOpen(...args)
-    },
-    writeSync: (...args: Parameters<typeof nativeFs.writeSync>) => {
-      if (args[0] > 2) {
-        throw cause
-      }
+if (Option.isSome(faultyFfi)) {
+  await mock.module("bun:ffi", () => ({ ...ffi, ...faultyFfi.value }))
+}
 
-      return originalWrite(...args)
-    },
-  }))
+const faultyFs = Match.value(mode).pipe(
+  Match.when("open", () => ({ openSync: fail })),
+  Match.when("write", () => ({
+    writeSync: (...args: Parameters<typeof nativeFs.writeSync>) => (args[0] > 2 ? fail() : originalWrite(...args)),
+  })),
+  Match.option,
+)
+
+if (Option.isSome(faultyFs)) {
+  await mock.module("node:fs", () => ({ ...nativeFs, ...faultyFs.value }))
 }
 
 const { acquireStartLock } = await import("@efftui/server/lock.ts")
@@ -94,6 +87,8 @@ if (mode === "doctor") {
       Match.orElse((failure) => ({ unexpected: Predicate.isError(failure) ? failure.message : "unknown" })),
     )
 
-    yield* Console.log(JSON.stringify(observed))
+    const report = yield* encodeReport(observed)
+
+    yield* Console.log(report)
   }).pipe(Effect.scoped, Effect.provide(BunServices.layer), BunRuntime.runMain)
 }

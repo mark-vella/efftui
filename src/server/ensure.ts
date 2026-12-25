@@ -152,8 +152,10 @@ const decodePid = Schema.decodeUnknownOption(Schema.FiniteFromString.pipe(Schema
 
 const passedToServe = ["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "PATH", "TMPDIR"] as const
 
-const serveEnvironment = Effect.forEach(passedToServe, (name) =>
-  Config.option(Config.String(name)).pipe(Effect.map(Option.map((value) => [name, value] as const))),
+const serveEnvironment = Effect.forEach(
+  passedToServe,
+  (name) => Config.option(Config.String(name)).pipe(Effect.map(Option.map((value) => [name, value] as const))),
+  { concurrency: 1 },
 ).pipe(Effect.map((entries) => Record.fromEntries(Array.getSomes(entries))))
 
 const whileAlive = (pid: Option.Option<Pid>) =>
@@ -371,9 +373,11 @@ export const ensureSession = Effect.fn("Session.ensure")(
       const stat = yield* fs.stat(marker).pipe(Effect.option)
       const now = yield* DateTime.now
 
-      const fresh = Option.exists(
-        Option.flatMap(stat, ({ mtime }) => mtime),
-        (mtime) => Duration.isLessThan(DateTime.distance(DateTime.fromDateUnsafe(mtime), now), timings.ready),
+      const fresh = stat.pipe(
+        Option.flatMap(({ mtime }) => mtime),
+        Option.exists((mtime) =>
+          DateTime.fromDateUnsafe(mtime).pipe(DateTime.distance(now), Duration.isLessThan(timings.ready)),
+        ),
       )
 
       if (!fresh) {
@@ -441,7 +445,7 @@ export const ensureSession = Effect.fn("Session.ensure")(
       )
       yield* terminate(record).pipe(
         Effect.catchTag(["SessionStopUnconfirmed", "SessionStopFailed"], (failure) =>
-          Effect.logWarning(failure.message).pipe(
+          Effect.logWarning("Replacing a session that did not confirm a clean stop", failure).pipe(
             Effect.annotateLogs({ port, pid: record.pid, id: record.id }),
             Effect.andThen(
               Console.error(

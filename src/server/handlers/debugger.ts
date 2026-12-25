@@ -68,7 +68,7 @@ const frameSize = encodedSize(DebuggerApi.SpanFrameView)
 const fiberSize = encodedSize(DebuggerApi.FiberView)
 
 const fitted = <A>(items: ReadonlyArray<Clipped<A>>, size: (item: A) => number) =>
-  fit(items, items.length, ResponseByteBudget, size)
+  fit({ items, limit: items.length, budget: ResponseByteBudget, size })
 
 const captureList = <A>(
   items: ReadonlyArray<A>,
@@ -90,6 +90,13 @@ const captureList = <A>(
       }
     : fitted(Array.map(items, clip), size)
 
+const unstreamedClaim = {
+  lease: Effect.logWarning("A TUI claim from a consumer with no open event stream: lease"),
+  attach: Effect.logWarning("A TUI claim from a consumer with no open event stream: attach"),
+  agentControlOn: Effect.logWarning("A TUI claim from a consumer with no open event stream: agent control on"),
+  agentControlOff: Effect.logWarning("A TUI claim from a consumer with no open event stream: agent control off"),
+}
+
 export const DebuggerHandlers = HttpApiBuilder.group(
   Api,
   "debugger",
@@ -97,7 +104,7 @@ export const DebuggerHandlers = HttpApiBuilder.group(
     const authority = yield* DebugAuthority
     const consumers = yield* EventStreamConsumers
 
-    const claimedBy = (consumer: Consumer | undefined, claim: string) =>
+    const claimedBy = (consumer: Consumer | undefined, claim: keyof typeof unstreamedClaim) =>
       consumer === undefined || consumer.kind !== "tui"
         ? Effect.void
         : consumers
@@ -106,9 +113,7 @@ export const DebuggerHandlers = HttpApiBuilder.group(
               Effect.flatMap((streaming) =>
                 streaming
                   ? Effect.void
-                  : Effect.logWarning(`A TUI claim from a consumer with no open event stream: ${claim}`).pipe(
-                      Effect.annotateLogs({ "debugger.consumer": consumerLabel(consumer) }),
-                    ),
+                  : unstreamedClaim[claim].pipe(Effect.annotateLogs({ "debugger.consumer": consumerLabel(consumer) })),
               ),
             )
 
@@ -116,8 +121,9 @@ export const DebuggerHandlers = HttpApiBuilder.group(
       authority.renew(lease).pipe(
         Effect.andThen(authority.status),
         Effect.flatMap(({ controller }) =>
-          Effect.fromOption(Option.map(controller, ({ consumer }) => consumer)).pipe(
-            Effect.mapError(() => LeaseNotHeld.make({ lease: Option.none() })),
+          controller.pipe(
+            Option.map(({ consumer }) => consumer),
+            Effect.fromOption(() => LeaseNotHeld.make({ lease: Option.none() })),
           ),
         ),
       )
@@ -260,7 +266,7 @@ export const DebuggerHandlers = HttpApiBuilder.group(
         const consumer = headers[DebuggerApi.ConsumerHeader] ?? unnamedAgent
 
         return consumer.kind === "tui"
-          ? claimedBy(consumer, `agent control ${payload.enabled ? "on" : "off"}`).pipe(
+          ? claimedBy(consumer, payload.enabled ? "agentControlOn" : "agentControlOff").pipe(
               Effect.andThen(authority.setAgentControl({ enabled: payload.enabled, by: consumer })),
             )
           : Effect.fail(DebuggerApi.AgentControlReserved.make({ consumer }))

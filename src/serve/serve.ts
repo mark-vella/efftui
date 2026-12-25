@@ -135,8 +135,14 @@ const recordLost = Effect.fn("Serve.watchRecord")(function* (session: SessionEnd
     Effect.annotateLogs({
       port: session.port,
       id: session.id,
-      observedId: Option.getOrNull(Option.map(found, (record) => record.id)),
-      observedPid: Option.getOrNull(Option.map(found, (record) => record.pid)),
+      observedId: found.pipe(
+        Option.map((record) => record.id),
+        Option.getOrNull,
+      ),
+      observedPid: found.pipe(
+        Option.map((record) => record.pid),
+        Option.getOrNull,
+      ),
     }),
   )
 })

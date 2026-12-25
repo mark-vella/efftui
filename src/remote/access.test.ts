@@ -1,4 +1,5 @@
 import { expect } from "bun:test"
+import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -37,9 +38,9 @@ it.live(
     Effect.gen(function* () {
       const path = yield* Path.Path
 
-      const session = yield* Layer.build(
-        sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! }),
-      )
+      const stateHome = yield* Config.String("XDG_STATE_HOME")
+
+      const session = yield* Layer.build(sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: stateHome }))
 
       const endpoint = Context.get(session, SessionEndpoint)
       const sent = yield* Ref.make<ReadonlyArray<string>>([])
@@ -58,9 +59,11 @@ it.live(
       const cwd = path.resolve("/outside-the-session")
 
       const access = ({ port, cwd: sessionCwd }: { readonly port: number; readonly cwd: string }) =>
-        isWithin(path, sessionCwd, cwd) ? Option.none() : Option.some(SessionNotAdopted.make({ port, cwd, sessionCwd }))
+        isWithin({ path, sessionCwd, directory: cwd })
+          ? Option.none()
+          : Option.some(SessionNotAdopted.make({ port, cwd, sessionCwd }))
 
-      const remote = yield* Layer.build(remoteServices(endpoint, undefined, access).pipe(Layer.provide(http)))
+      const remote = yield* Layer.build(remoteServices({ endpoint, access }).pipe(Layer.provide(http)))
       const writes = Context.get(remote, SessionWrites)
       const spans = Context.get(remote, SpanStore)
       const poller = Context.get(remote, MetricsPoller)
@@ -97,8 +100,9 @@ it.live(
       yield* Ref.set(sent, [])
 
       for (const attempt of attempts) {
-        const failure = yield* Effect.flip(
-          Effect.asVoid<unknown, Effect.Error<(typeof attempts)[number]>, never>(attempt),
+        const failure = yield* attempt.pipe(
+          Effect.asVoid<unknown, Effect.Error<(typeof attempts)[number]>, never>,
+          Effect.flip,
         )
 
         expect(failure).toBeInstanceOf(SessionRequestFailed)
@@ -107,35 +111,38 @@ it.live(
         })
       }
 
-      expect(yield* Ref.get(sent)).toEqual([])
-      expect(yield* Context.get(session, SessionWrites).current).toEqual(before)
-      expect(yield* writes.current).toEqual(before)
+      const sentRequests = yield* Ref.get(sent)
+      const currentWrites = yield* Context.get(session, SessionWrites).current
+      const after = yield* writes.current
+      expect(sentRequests).toEqual([])
+      expect(currentWrites).toEqual(before)
+      expect(after).toEqual(before)
 
-      const adopted = yield* Layer.build(remoteServices(endpoint).pipe(Layer.provide(FetchHttpClient.layer)))
+      const adopted = yield* Layer.build(remoteServices({ endpoint }).pipe(Layer.provide(FetchHttpClient.layer)))
 
       yield* Context.get(adopted, SessionWrites).setPolling(tuiConsumer, {
         interval: Option.some(Duration.seconds(7)),
         paused: Option.none(),
       })
 
-      expect(yield* Stream.runHead(Context.get(session, MetricsPoller).pollInterval)).toEqual(
-        Option.some(Duration.seconds(7)),
-      )
+      const pollInterval = yield* Stream.runHead(Context.get(session, MetricsPoller).pollInterval)
+      expect(pollInterval).toEqual(Option.some(Duration.seconds(7)))
     }),
 )
 
 it.live("foreign-directory metrics refresh is an allowed read through the same tag", () =>
   Effect.gen(function* () {
-    const session = yield* Layer.build(
-      sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! }),
-    )
+    const stateHome = yield* Config.String("XDG_STATE_HOME")
+
+    const session = yield* Layer.build(sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: stateHome }))
 
     const endpoint = Context.get(session, SessionEndpoint)
 
     const remote = yield* Layer.build(
-      remoteServices(endpoint, undefined, ({ port, cwd }) =>
-        Option.some(SessionNotAdopted.make({ port, cwd: "/elsewhere", sessionCwd: cwd })),
-      ).pipe(Layer.provide(FetchHttpClient.layer)),
+      remoteServices({
+        endpoint,
+        access: ({ port, cwd }) => Option.some(SessionNotAdopted.make({ port, cwd: "/elsewhere", sessionCwd: cwd })),
+      }).pipe(Layer.provide(FetchHttpClient.layer)),
     )
 
     const localClients = Context.get(session, DevToolsClients)

@@ -97,7 +97,7 @@ const countingClient = (fetched: Ref.Ref<ReadonlyArray<Fetched>>) =>
 
 const remoteApp = (fetched: Ref.Ref<ReadonlyArray<Fetched>>): AppLayer =>
   remoteAppLayerWith(
-    remoteServices({ apiUrl: settings.apiUrl, password: Redacted.make(settings.password) }).pipe(
+    remoteServices({ endpoint: { apiUrl: settings.apiUrl, password: Redacted.make(settings.password) } }).pipe(
       Layer.provide(countingClient(fetched)),
     ),
     appConfigTestLayer({}),

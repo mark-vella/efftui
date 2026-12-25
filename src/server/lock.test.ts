@@ -49,6 +49,7 @@ const holderProcess = Effect.fnUntraced(function* (stateHome: string) {
     ChildProcess.make(process.execPath, ["./src/server/fixtures/hold-start-lock.ts", `${port}`], {
       env: { XDG_STATE_HOME: stateHome },
       extendEnv: true,
+      forceKillAfter: "5 seconds",
     }),
   )
 
@@ -72,10 +73,12 @@ describe("acquireStartLock", () => {
 
       const error = yield* Effect.scoped(lockIn(stateHome)).pipe(Effect.flip)
 
+      const entries = yield* fs.readDirectory(directory)
+      const contents = yield* fs.readFileString(lockFile)
       expect(error).toEqual(StartLockHeld.make({ lock: lockFile, holderPid: Option.some(Pid.make(holder.pid)) }))
       expect(error.message).toBe(`The start lock ${lockFile} is held by process ${holder.pid}`)
-      expect(Array.sort(yield* fs.readDirectory(directory), Order.String)).toEqual([`${port}.lock`])
-      expect(yield* fs.readFileString(lockFile)).toBe(`${holder.pid}`)
+      expect(Array.sort(entries, Order.String)).toEqual([`${port}.lock`])
+      expect(contents).toBe(`${holder.pid}`)
       expect((yield* fs.stat(lockFile)).ino).toEqual(before.ino)
     }),
   )
@@ -90,17 +93,18 @@ describe("acquireStartLock", () => {
       yield* holder.exitCode.pipe(Effect.ignore)
 
       const { result, lines } = yield* withLogLines(
-        Effect.scoped(lockIn(stateHome).pipe(Effect.andThen(fs.readFileString(lockFile)))),
+        lockIn(stateHome).pipe(Effect.andThen(fs.readFileString(lockFile)), Effect.scoped),
       )
 
+      const entries = yield* fs.readDirectory(directory)
       expect(result).toBe(`${process.pid}`)
       expect(lines).toEqual([])
-      expect(Array.sort(yield* fs.readDirectory(directory), Order.String)).toEqual([`${port}.lock`])
+      expect(Array.sort(entries, Order.String)).toEqual([`${port}.lock`])
     }),
   )
 
   for (const contents of ["", "0", "-1", "not a pid"]) {
-    it.live(`takes a lock file holding ${JSON.stringify(contents)} that nobody holds at once`, () =>
+    it.live(`takes a lock file holding "${contents}" that nobody holds at once`, () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const { stateHome, directory, lockFile } = yield* sessionsIn
@@ -109,12 +113,13 @@ describe("acquireStartLock", () => {
         yield* fs.writeFileString(lockFile, contents)
 
         const { result, lines } = yield* withLogLines(
-          Effect.scoped(lockIn(stateHome).pipe(Effect.andThen(fs.readFileString(lockFile)))),
+          lockIn(stateHome).pipe(Effect.andThen(fs.readFileString(lockFile)), Effect.scoped),
         )
 
+        const entries = yield* fs.readDirectory(directory)
         expect(result).toBe(`${process.pid}`)
         expect(lines).toEqual([])
-        expect(Array.sort(yield* fs.readDirectory(directory), Order.String)).toEqual([`${port}.lock`])
+        expect(Array.sort(entries, Order.String)).toEqual([`${port}.lock`])
       }),
     )
   }
@@ -127,7 +132,9 @@ describe("acquireStartLock", () => {
 
       const observed = FileSystem.FileSystem.of({
         ...fs,
-        readFileString: (file) => fs.readFileString(file).pipe(Effect.tap(() => Deferred.succeed(waiting, undefined))),
+        readFileString: Effect.fn("FileSystem.readFileString")((file: string) =>
+          fs.readFileString(file).pipe(Effect.tap(() => Deferred.succeed(waiting, undefined))),
+        ),
       })
 
       const events = yield* Ref.make<ReadonlyArray<string>>([])
@@ -145,7 +152,8 @@ describe("acquireStartLock", () => {
       yield* record("holder released").pipe(Effect.andThen(Scope.close(holding, Exit.void)))
       yield* Fiber.join(waiter)
 
-      expect(yield* Ref.get(events)).toEqual(["holder released", "waiter took the lock"])
+      const order = yield* Ref.get(events)
+      expect(order).toEqual(["holder released", "waiter took the lock"])
     }),
   )
 
@@ -158,16 +166,18 @@ describe("acquireStartLock", () => {
       const nextHolder = yield* Scope.fork(parent)
       const checks = yield* Ref.make(0)
 
+      const path = yield* Path.Path
+
       const takeNext = lockIn(stateHome).pipe(
         Scope.provide(nextHolder),
         Effect.provideService(FileSystem.FileSystem, fs),
-        Effect.provideService(Path.Path, yield* Path.Path),
+        Effect.provideService(Path.Path, path),
         Effect.orDie,
       )
 
       const releasedAndRetakenBeforeTheCheck = FileSystem.FileSystem.of({
         ...fs,
-        stat: (file) =>
+        stat: Effect.fn("FileSystem.stat")((file: string) =>
           Ref.getAndUpdate(checks, (count) => count + 1).pipe(
             Effect.flatMap((count) =>
               count === 0 && file === lockFile
@@ -178,6 +188,7 @@ describe("acquireStartLock", () => {
             ),
             Effect.andThen(fs.stat(file)),
           ),
+        ),
       })
 
       const error = yield* Effect.scoped(lockIn(stateHome)).pipe(
@@ -185,13 +196,16 @@ describe("acquireStartLock", () => {
         Effect.flip,
       )
 
-      expect(yield* Deferred.isDone(nextHolderTookTheLock)).toBe(true)
+      const taken = yield* Deferred.isDone(nextHolderTookTheLock)
+      const contents = yield* fs.readFileString(lockFile)
+      expect(taken).toBe(true)
       expect(error).toEqual(StartLockHeld.make({ lock: lockFile, holderPid: Option.some(Pid.make(process.pid)) }))
-      expect(yield* fs.readFileString(lockFile)).toBe(`${process.pid}`)
+      expect(contents).toBe(`${process.pid}`)
 
       yield* Scope.close(nextHolder, Exit.void)
 
-      expect(yield* fs.exists(lockFile)).toBe(true)
+      const lockExists = yield* fs.exists(lockFile)
+      expect(lockExists).toBe(true)
     }),
   )
 
@@ -210,12 +224,15 @@ describe("acquireStartLock", () => {
       yield* lockIn(stateHome).pipe(Scope.provide(second))
       yield* Scope.close(first, Exit.void)
 
-      expect(yield* fs.readFileString(lockFile)).toBe(`${process.pid}`)
-      expect(yield* Effect.scoped(lockIn(stateHome)).pipe(Effect.flip)).toBeInstanceOf(StartLockHeld)
+      const contents = yield* fs.readFileString(lockFile)
+      const refused = yield* Effect.scoped(lockIn(stateHome)).pipe(Effect.flip)
+      expect(contents).toBe(`${process.pid}`)
+      expect(refused).toBeInstanceOf(StartLockHeld)
 
       yield* Scope.close(second, Exit.void)
 
-      expect(yield* fs.exists(lockFile)).toBe(true)
+      const lockExists = yield* fs.exists(lockFile)
+      expect(lockExists).toBe(true)
     }),
   )
 
@@ -262,13 +279,16 @@ describe("acquireStartLock", () => {
         yield* Fiber.join(release)
       }).pipe(Effect.ensuring(Deferred.succeed(resume, undefined)))
 
-      expect(yield* fs.exists(lockFile)).toBe(true)
-      expect(yield* Effect.scoped(lockIn(stateHome)).pipe(Effect.flip)).toBeInstanceOf(StartLockHeld)
+      const lockExists = yield* fs.exists(lockFile)
+      const refused = yield* Effect.scoped(lockIn(stateHome)).pipe(Effect.flip)
+      expect(lockExists).toBe(true)
+      expect(refused).toBeInstanceOf(StartLockHeld)
 
       yield* Scope.close(second, Exit.void)
       yield* Effect.scoped(lockIn(stateHome))
 
-      expect(yield* fs.readFileString(lockFile)).toBe(`${process.pid}`)
+      const contents = yield* fs.readFileString(lockFile)
+      expect(contents).toBe(`${process.pid}`)
     }),
   )
 
@@ -282,7 +302,7 @@ describe("acquireStartLock", () => {
 
       const cause = yield* fs.stat(`${lockFile}/child`).pipe(Effect.flip)
 
-      const faulty = FileSystem.FileSystem.of({ ...fs, stat: () => Effect.fail(cause) })
+      const faulty = FileSystem.FileSystem.of({ ...fs, stat: Effect.fn("FileSystem.stat")(() => Effect.fail(cause)) })
 
       const error = yield* Effect.scoped(lockIn(stateHome)).pipe(
         Effect.provideService(FileSystem.FileSystem, faulty),
@@ -301,7 +321,8 @@ describe("acquireStartLock", () => {
 
       yield* Effect.scoped(lockIn(stateHome))
 
-      expect(yield* fs.readFileString(lockFile)).toBe(`${process.pid}`)
+      const contents = yield* fs.readFileString(lockFile)
+      expect(contents).toBe(`${process.pid}`)
     }),
   )
 
@@ -312,7 +333,9 @@ describe("acquireStartLock", () => {
 
       const faulty = FileSystem.FileSystem.of({
         ...fs,
-        stat: (file) => fs.stat(file).pipe(Effect.map((info) => ({ ...info, ino: Option.none() }))),
+        stat: Effect.fn("FileSystem.stat")((file: string) =>
+          fs.stat(file).pipe(Effect.map((info) => ({ ...info, ino: Option.none() }))),
+        ),
       })
 
       const error = yield* Effect.scoped(lockIn(stateHome)).pipe(
@@ -326,7 +349,8 @@ describe("acquireStartLock", () => {
 
       yield* Effect.scoped(lockIn(stateHome))
 
-      expect(yield* fs.readFileString(lockFile)).toBe(`${process.pid}`)
+      const contents = yield* fs.readFileString(lockFile)
+      expect(contents).toBe(`${process.pid}`)
     }),
   )
 
@@ -337,7 +361,7 @@ describe("acquireStartLock", () => {
 
       const missing = FileSystem.FileSystem.of({
         ...fs,
-        stat: (file) => fs.remove(file).pipe(Effect.andThen(fs.stat(file))),
+        stat: Effect.fn("FileSystem.stat")((file: string) => fs.remove(file).pipe(Effect.andThen(fs.stat(file)))),
       })
 
       const error = yield* Effect.scoped(lockIn(stateHome, Duration.millis(30))).pipe(
@@ -351,7 +375,8 @@ describe("acquireStartLock", () => {
 
       yield* Effect.scoped(lockIn(stateHome))
 
-      expect(yield* fs.readFileString(lockFile)).toBe(`${process.pid}`)
+      const contents = yield* fs.readFileString(lockFile)
+      expect(contents).toBe(`${process.pid}`)
     }),
   )
 
@@ -363,8 +388,9 @@ describe("acquireStartLock", () => {
 
       const missing = FileSystem.FileSystem.of({
         ...fs,
-        stat: (file) =>
+        stat: Effect.fn("FileSystem.stat")((file: string) =>
           fs.remove(file).pipe(Effect.andThen(Deferred.succeed(disappeared, undefined)), Effect.andThen(fs.stat(file))),
+        ),
       })
 
       const waiter = yield* Effect.scoped(lockIn(stateHome, Duration.seconds(5))).pipe(
@@ -375,11 +401,13 @@ describe("acquireStartLock", () => {
       yield* Deferred.await(disappeared)
       yield* Fiber.interrupt(waiter).pipe(Effect.timeout("500 millis"))
 
-      expect(Exit.isFailure(yield* Fiber.await(waiter))).toBe(true)
+      const exit = yield* Fiber.await(waiter)
+      expect(Exit.isFailure(exit)).toBe(true)
 
       yield* Effect.scoped(lockIn(stateHome))
 
-      expect(yield* fs.readFileString(lockFile)).toBe(`${process.pid}`)
+      const contents = yield* fs.readFileString(lockFile)
+      expect(contents).toBe(`${process.pid}`)
     }),
   )
 
@@ -403,7 +431,8 @@ describe("acquireStartLock", () => {
 
       yield* Effect.scoped(lockIn(stateHome))
 
-      expect(yield* fs.readFileString(lockFile)).toBe(`${process.pid}`)
+      const contents = yield* fs.readFileString(lockFile)
+      expect(contents).toBe(`${process.pid}`)
     }),
   )
 
@@ -413,12 +442,16 @@ describe("acquireStartLock", () => {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 
         const handle = yield* spawner.spawn(
-          ChildProcess.make(process.execPath, ["./src/server/fixtures/start-lock-fault.ts", mode], { stdin: "ignore" }),
+          ChildProcess.make(process.execPath, ["./src/server/fixtures/start-lock-fault.ts", mode], {
+            stdin: "ignore",
+            forceKillAfter: "5 seconds",
+          }),
         )
 
         const printed = yield* handle.stdout.pipe(Stream.decodeText(), Stream.mkString)
 
-        expect(yield* handle.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
+        const exitCode = yield* handle.exitCode
+        expect(exitCode).toBe(ChildProcessSpawner.ExitCode(0))
         expect(printed.trim()).toBe(
           mode === "errno"
             ? '{"operation":"lock","errno":37,"sameCause":false,"detail":"flock failed with errno 37"}'

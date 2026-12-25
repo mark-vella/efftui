@@ -18,12 +18,13 @@ const reasonOf = (code: string) =>
   )
 
 const failureReason = (cause: Cause.Cause<SocketServer.SocketServerError>) =>
-  Option.match(
-    Option.flatMap(Cause.findErrorOption(cause), (error) => decodeSystemError(error.reason.cause)),
-    {
+  cause.pipe(
+    Cause.findErrorOption,
+    Option.flatMap((error) => decodeSystemError(error.reason.cause)),
+    Option.match({
       onNone: () => "OpenFailed" as const,
       onSome: ({ code }) => reasonOf(code),
-    },
+    }),
   )
 
 export const ingestStatusOf = ServerStatus.$match({

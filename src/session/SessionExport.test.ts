@@ -56,7 +56,7 @@ const inStateHome = Effect.fnUntraced(function* <A, E>(
   const temporary = yield* fs.makeTempDirectoryScoped()
   const stateHome = yield* stateHomeOf(temporary)
 
-  yield* TestClock.setTime(DateTime.toEpochMillis(exportedAt))
+  yield* exportedAt.pipe(DateTime.toEpochMillis, TestClock.setTime)
 
   return yield* program(stateHome).pipe(Effect.provide(sessionExportWith(stateHome)))
 })
@@ -71,7 +71,10 @@ describe("SessionExport", () => {
           const store = yield* SpanStore
           const session = yield* SessionExport
 
-          yield* Effect.forEach(telemetry, (message) => store.ingest(reported(message)), { discard: true })
+          yield* Effect.forEach(telemetry, (message) => store.ingest(reported(message)), {
+            concurrency: 1,
+            discard: true,
+          })
 
           const written = yield* session.write
           const raw = yield* fs.readFileString(written.file)
@@ -115,14 +118,17 @@ describe("SessionExport", () => {
         const second = yield* session.write
         const third = yield* session.write
         const files = Array.map([first, second, third], (written) => written.file.replace(exports, "exports"))
-        const contents = yield* Effect.forEach([first, second, third], (written) => fs.readFileString(written.file))
+
+        const contents = yield* Effect.forEach([first, second, third], (written) => fs.readFileString(written.file), {
+          concurrency: 1,
+        })
 
         expect(files).toEqual([
           "exports/2026-10-01T09:30:00.000Z.json",
           "exports/2026-10-01T09:30:00.000Z-2.json",
           "exports/2026-10-01T09:30:00.000Z-3.json",
         ])
-        const decoded = yield* Effect.forEach(contents, (raw) => decodeSessionFile(raw))
+        const decoded = yield* Effect.forEach(contents, (raw) => decodeSessionFile(raw), { concurrency: 1 })
 
         expect(Array.map(decoded, (file) => file.spans.length)).toEqual([0, 1, 1])
       }),
@@ -138,7 +144,7 @@ describe("SessionExport", () => {
           const session = yield* SessionExport
           const exports = `${stateHome}/efftui/exports`
 
-          yield* Effect.forEach(Array.range(1, 100), () => session.write, { discard: true })
+          yield* Effect.forEach(Array.range(1, 100), () => session.write, { concurrency: 1, discard: true })
 
           const error = yield* Effect.flip(session.write)
           const files = yield* fs.readDirectory(exports)

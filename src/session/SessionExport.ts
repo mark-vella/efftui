@@ -71,7 +71,7 @@ export class SessionExport extends Context.Service<
   {
     readonly write: Effect.Effect<ExportedSession, SessionExportFailed | SessionRequestFailed>
   }
->()("efftui/session/SessionExport") {}
+>()("@markvella/efftui/session/SessionExport") {}
 
 export const sessionExportLayer = Layer.effect(
   SessionExport,

@@ -40,9 +40,13 @@ it.live("a client that writes 1 MiB without pausing delivers every frame", () =>
     yield* client.reader
     const writer = yield* client.writer
 
-    yield* Effect.forEach(Array.replicate(frame, frames), (data) => writer.write(data), { discard: true })
+    yield* Effect.forEach(Array.replicate(frame, frames), (data) => writer.write(data), {
+      concurrency: 1,
+      discard: true,
+    })
     yield* Deferred.await(delivered)
 
-    expect(yield* Ref.get(received)).toBe(frames)
+    const receivedFrames = yield* Ref.get(received)
+    expect(receivedFrames).toBe(frames)
   }).pipe(Effect.provide(layerWebSocketConstructor)),
 )

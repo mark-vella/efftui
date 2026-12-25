@@ -93,12 +93,15 @@ const errorsOf = (node: SpanTree.SpanNode): ReadonlyArray<Clipped<SpanError>> =>
       Exit.match(exit, {
         onSuccess: () => [],
         onFailure: (cause) =>
-          Array.map(Cause.prettyErrors(cause), (error) => {
-            const name = clipText(error.name)
-            const message = clipText(error.message)
+          cause.pipe(
+            Cause.prettyErrors,
+            Array.map((error) => {
+              const name = clipText(error.name)
+              const message = clipText(error.message)
 
-            return { value: { name: name.value, message: message.value }, clipped: name.clipped + message.clipped }
-          }),
+              return { value: { name: name.value, message: message.value }, clipped: name.clipped + message.clipped }
+            }),
+          ),
       }),
   })
 
@@ -176,12 +179,12 @@ export const SpansHandlers = HttpApiBuilder.group(
 
           const roots = Array.filter(SpanTree.nodes(tree, Array.drop(tree.roots, start)), fromClient)
 
-          const fitted = fit(
-            Array.map(roots, rootSummaryOf(tree)),
-            query.limit ?? DefaultRootsLimit,
-            ResponseByteBudget,
-            rootSize,
-          )
+          const fitted = fit({
+            items: Array.map(roots, rootSummaryOf(tree)),
+            limit: query.limit ?? DefaultRootsLimit,
+            budget: ResponseByteBudget,
+            size: rootSize,
+          })
 
           const nextCursor = fitted.meta.truncated
             ? Option.map(Array.last(fitted.items), (last) => cursorAfter(tree, last.spanId))
@@ -204,29 +207,42 @@ export const SpansHandlers = HttpApiBuilder.group(
         Effect.fnUntraced(function* ({ params, query }) {
           const tree = yield* store.tree
 
-          const node = yield* Effect.fromOption(SpanTree.find(tree, params.spanId)).pipe(
-            Effect.mapError(() => SpanNotRetained.make({ spanId: params.spanId, treeRevision: tree.clears })),
+          const node = yield* Effect.fromOption(SpanTree.find(tree, params.spanId), () =>
+            SpanNotRetained.make({ spanId: params.spanId, treeRevision: tree.clears }),
           )
 
           const summary = summaryOf(node)
           const attributeItems = Array.map(Array.fromIterable(SpanTree.attributes(node)), attributeOf)
-          const attributes = fit(attributeItems, attributeItems.length, ResponseByteBudget, attributeSize)
+
+          const attributes = fit({
+            items: attributeItems,
+            limit: attributeItems.length,
+            budget: ResponseByteBudget,
+            size: attributeSize,
+          })
+
           const errorItems = errorsOf(node)
-          const errors = fit(errorItems, errorItems.length, ResponseByteBudget - attributes.bytes, errorSize)
 
-          const children = fit(
-            Array.map(SpanTree.nodes(tree, node.children), summaryOf),
-            query.childLimit ?? DefaultChildLimit,
-            ResponseByteBudget - attributes.bytes - errors.bytes,
-            summarySize,
-          )
+          const errors = fit({
+            items: errorItems,
+            limit: errorItems.length,
+            budget: ResponseByteBudget - attributes.bytes,
+            size: errorSize,
+          })
 
-          const newestEvents = fit(
-            Array.reverse(Array.map(node.events, eventOf)),
-            query.eventLimit ?? DefaultEventLimit,
-            ResponseByteBudget - attributes.bytes - errors.bytes - children.bytes,
-            eventSize,
-          )
+          const children = fit({
+            items: Array.map(SpanTree.nodes(tree, node.children), summaryOf),
+            limit: query.childLimit ?? DefaultChildLimit,
+            budget: ResponseByteBudget - attributes.bytes - errors.bytes,
+            size: summarySize,
+          })
+
+          const newestEvents = fit({
+            items: Array.reverse(Array.map(node.events, eventOf)),
+            limit: query.eventLimit ?? DefaultEventLimit,
+            budget: ResponseByteBudget - attributes.bytes - errors.bytes - children.bytes,
+            size: eventSize,
+          })
 
           return {
             span: { ...summary.value, parentId: SpanTree.parentId(node) },

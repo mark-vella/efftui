@@ -68,6 +68,9 @@ const updateWhere = (predicate: (update: DebuggerUpdate) => boolean) =>
 
 const isPaused = (update: DebuggerUpdate) => DebuggerState.guards.Paused(update.status.state)
 
+const leavesPauseWithin = (window: Duration.Input) =>
+  updateWhere((update) => !isPaused(update)).pipe(Effect.timeoutOption(window), Effect.map(Option.isSome))
+
 const isDetached = (update: DebuggerUpdate) => DebuggerChange.guards.Detached(update.change)
 
 const isLeaseEnded = (update: DebuggerUpdate) => DebuggerChange.guards.LeaseEnded(update.change)
@@ -75,6 +78,8 @@ const isLeaseEnded = (update: DebuggerUpdate) => DebuggerChange.guards.LeaseEnde
 const allowAgents = DebugAuthority.use((authority) => authority.setAgentControl({ enabled: true, by: tui }))
 
 const holding = (lease: LeaseToken) => ({ [LeaseHeader]: lease })
+
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json))
 
 const send = Effect.fnUntraced(function* (
   method: "GET" | "POST" | "PUT" | "DELETE",
@@ -88,8 +93,8 @@ const send = Effect.fnUntraced(function* (
     onSome: (lease) => ({ ...credentials, ...holding(lease) }),
   })
 
-  const payload = Option.map(Option.fromUndefinedOr(options.json), (json) => JSON.stringify(json))
-  const { status, body } = yield* request(method, path, headers, Option.getOrUndefined(payload))
+  const payload = options.json === undefined ? undefined : yield* encodeJson(options.json)
+  const { status, body } = yield* request(method, path, headers, payload)
 
   return { status, body }
 })
@@ -133,7 +138,12 @@ const fakeSession = Effect.fnUntraced(function* (overrides: Partial<DebugSession
 
 const authorityOver = (attach: ReturnType<CurrentSession["Service"]["attach"]>) =>
   debugAuthorityWithoutDependenciesLayer.pipe(
-    Layer.provide(Layer.succeed(CurrentSession, CurrentSession.of({ attach: () => attach, detach: Effect.void }))),
+    Layer.provide(
+      Layer.succeed(
+        CurrentSession,
+        CurrentSession.of({ attach: Effect.fn("CurrentSession.attach")(() => attach), detach: Effect.void }),
+      ),
+    ),
     Layer.provide(BunCrypto.layer),
   )
 
@@ -180,8 +190,9 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
             const target = yield* Effect.fromOption(Array.head(fibers))
             const before = yield* client.debugger.status({ headers: {} })
 
-            const lastSeen = yield* Effect.fromOption(
-              Option.map(before.controller, (controller) => controller.lastSeen),
+            const lastSeen = yield* before.controller.pipe(
+              Option.map((controller) => controller.lastSeen),
+              Effect.fromOption,
             )
 
             const generations = {
@@ -195,7 +206,7 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
               .interrupt({ params: { fiberId: target.id }, headers: {}, payload: generations })
               .pipe(Effect.flip)
 
-            yield* Effect.sleep("300 millis")
+            const leftPause = yield* leavesPauseWithin("300 millis")
             const later = yield* client.debugger.status({ headers: {} })
 
             expect(refused).toEqual({
@@ -203,6 +214,7 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
               body: `{"_tag":"LeaseHeld","holder":{"kind":"tui","name":"efftui"},"lastSeen":"${DateTime.formatIso(lastSeen)}","lease":null}`,
             })
             expect(typed).toEqual(LeaseHeld.make({ holder: tui, lastSeen, lease: Option.none() }))
+            expect(leftPause).toBe(false)
             expect(DebuggerState.guards.Paused(later.state)).toBe(true)
             expect(later.pauseGeneration).toBe(paused.status.pauseGeneration)
           }),
@@ -243,7 +255,7 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
               json: { attachmentGeneration: first.attachmentGeneration },
             })
 
-            yield* Effect.sleep("300 millis")
+            const leftPause = yield* leavesPauseWithin("300 millis")
             const later = yield* client.debugger.status({ headers: {} })
 
             expect([first.attachmentGeneration, second.attachmentGeneration]).toEqual([
@@ -254,6 +266,7 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
               status: 409,
               body: '{"_tag":"StaleState","generation":"attachment","requested":1,"current":2}',
             })
+            expect(leftPause).toBe(false)
             expect(DebuggerState.guards.Paused(later.state)).toBe(true)
             expect(later.pauseGeneration).toBe(paused.status.pauseGeneration)
           }),
@@ -289,9 +302,10 @@ describe("the debugger over HTTP against a node debuggee, with no debug view mac
 
             const status = yield* client.debugger.status({ headers: {} })
 
+            const authority = yield* authorityId
             expect(next.status).toBe(409)
             expect(next.body).toMatch(leaseEnd(agent, "DebuggeeExited"))
-            expect(status).toEqual(detachedStatus(yield* authorityId, 1, true, Option.some(tui)))
+            expect(status).toEqual(detachedStatus(authority, 1, true, Option.some(tui)))
           }),
         )
       }),
@@ -312,11 +326,12 @@ describe("the debugger lease over HTTP", () => {
 
         const status = yield* client.debugger.status({ headers: {} })
 
+        const authority = yield* authorityId
         expect([acquire, attach]).toEqual([
           { status: 403, body: '{"_tag":"AgentControlDisabled"}' },
           { status: 403, body: '{"_tag":"AgentControlDisabled"}' },
         ])
-        expect(status).toEqual(detachedStatus(yield* authorityId, 0, false))
+        expect(status).toEqual(detachedStatus(authority, 0, false))
       }),
     ),
   )
@@ -426,11 +441,12 @@ describe("debugger failures over HTTP", () => {
 
         const status = yield* client.debugger.status({ headers: {} })
 
+        const authority = yield* authorityId
         expect(refused).toEqual({
           status: 502,
           body: '{"_tag":"InspectorError","reason":{"_tag":"InspectorConnectFailed","url":"ws://127.0.0.1:1/nobody"}}',
         })
-        expect(status).toEqual(detachedStatus(yield* authorityId, 0, false, Option.none(), 1))
+        expect(status).toEqual(detachedStatus(authority, 0, false, Option.none(), 1))
       }),
     ),
   )
@@ -493,6 +509,9 @@ describe("debugger failures over HTTP", () => {
 
 const inspectorFailure = (reason: InspectorClient.InspectorError["reason"]) =>
   InspectorClient.InspectorError.make({ reason })
+
+const inspectorRefuses = (reason: InspectorClient.InspectorError["reason"]) =>
+  reason.pipe(inspectorFailure, Effect.fail)
 
 const refusedAttaches = [
   {
@@ -612,10 +631,8 @@ const refusedReads = [
   {
     name: "a span stack read the inspector never answers",
     session: {
-      spanStack: Effect.fail(
-        inspectorFailure(
-          InspectorClient.InspectorTimedOut.make({ method: "Runtime.callFunctionOn", timeout: Duration.seconds(10) }),
-        ),
+      spanStack: inspectorRefuses(
+        InspectorClient.InspectorTimedOut.make({ method: "Runtime.callFunctionOn", timeout: Duration.seconds(10) }),
       ),
     },
     path: () => "/api/debugger/span-stack",
@@ -625,14 +642,12 @@ const refusedReads = [
   {
     name: "a fibers read the inspector refuses",
     session: {
-      fibers: Effect.fail(
-        inspectorFailure(
-          InspectorClient.InspectorCommandFailed.make({
-            method: "Runtime.callFunctionOn",
-            code: Option.some(-32_000),
-            detail: Option.none(),
-          }),
-        ),
+      fibers: inspectorRefuses(
+        InspectorClient.InspectorCommandFailed.make({
+          method: "Runtime.callFunctionOn",
+          code: Option.some(-32_000),
+          detail: Option.none(),
+        }),
       ),
     },
     path: () => "/api/debugger/fibers",
@@ -652,10 +667,8 @@ const refusedReads = [
     name: "an object read whose reply cannot be read",
     session: {
       children: () =>
-        Effect.fail(
-          inspectorFailure(
-            InspectorClient.InspectorResponseInvalid.make({ method: "Runtime.getProperties", cause: "bad" }),
-          ),
+        inspectorRefuses(
+          InspectorClient.InspectorResponseInvalid.make({ method: "Runtime.getProperties", cause: "bad" }),
         ),
     },
     path: (pauseGeneration: PauseGeneration) => `/api/debugger/objects/object-1?pauseGeneration=${pauseGeneration}`,
@@ -701,10 +714,8 @@ const refusedCommands = [
   {
     name: "a resume to a debuggee that never answers",
     session: {
-      resume: Effect.fail(
-        inspectorFailure(
-          InspectorClient.InspectorUnresponsive.make({ url: "ws://127.0.0.1:9229/fake", timeout: Duration.seconds(5) }),
-        ),
+      resume: inspectorRefuses(
+        InspectorClient.InspectorUnresponsive.make({ url: "ws://127.0.0.1:9229/fake", timeout: Duration.seconds(5) }),
       ),
     },
     method: "POST",
@@ -740,14 +751,12 @@ const refusedCommands = [
     name: "a pause-on-defects change the inspector refuses",
     session: {
       setPauseOnDefects: () =>
-        Effect.fail(
-          inspectorFailure(
-            InspectorClient.InspectorCommandFailed.make({
-              method: "Runtime.evaluate",
-              code: Option.none(),
-              detail: Option.some("no"),
-            }),
-          ),
+        inspectorRefuses(
+          InspectorClient.InspectorCommandFailed.make({
+            method: "Runtime.evaluate",
+            code: Option.none(),
+            detail: Option.some("no"),
+          }),
         ),
     },
     method: "PUT",
@@ -769,7 +778,7 @@ describe("debugger failures over HTTP, as typed bodies", () => {
 
           expect(refused).toEqual({ status: refusal.status, body: refusal.body })
         }),
-        { authority: authorityOver(Effect.fail(refusal.failure)) },
+        { authority: refusal.failure.pipe(Effect.fail, authorityOver) },
       ),
     )
   }
@@ -868,7 +877,7 @@ describe("agent control's setter over HTTP", () => {
           "PUT",
           "/api/debugger/agent-control",
           { ...credentials, [ConsumerHeader]: "tui:efftui@7" },
-          JSON.stringify({ enabled: true }),
+          '{"enabled":true}',
         )
 
         const after = yield* send("GET", "/api/debugger")
@@ -998,18 +1007,13 @@ const efftuiClaims = [
   {
     claim: "agent control on",
     send: (headers: Record<string, string>) =>
-      request(
-        "PUT",
-        "/api/debugger/agent-control",
-        { ...headers, [ConsumerHeader]: "tui:efftui" },
-        JSON.stringify({ enabled: true }),
-      ),
+      request("PUT", "/api/debugger/agent-control", { ...headers, [ConsumerHeader]: "tui:efftui" }, '{"enabled":true}'),
     status: 204,
   },
   {
     claim: "lease",
     send: (headers: Record<string, string>) =>
-      request("POST", "/api/debugger/lease", headers, JSON.stringify({ consumer: { kind: "tui", name: "efftui" } })),
+      request("POST", "/api/debugger/lease", headers, '{"consumer":{"kind":"tui","name":"efftui"}}'),
     status: 200,
   },
   {
@@ -1019,7 +1023,7 @@ const efftuiClaims = [
         "POST",
         "/api/debugger/attach",
         headers,
-        JSON.stringify({ url: "ws://127.0.0.1:1/nobody", consumer: { kind: "tui", name: "efftui" } }),
+        '{"url":"ws://127.0.0.1:1/nobody","consumer":{"kind":"tui","name":"efftui"}}',
       ),
     status: 502,
   },
@@ -1036,8 +1040,9 @@ describe("a TUI claim over HTTP, in the session log", () => {
 
           const response = yield* claiming(credentials)
 
+          const warnings = yield* claimWarnings
           expect(response.status).toBe(status)
-          expect(yield* claimWarnings).toEqual([
+          expect(warnings).toEqual([
             `level=WARN message="A TUI claim from a consumer with no open event stream: ${claim}" debugger.consumer=tui:efftui`,
           ])
         }),
@@ -1053,8 +1058,9 @@ describe("a TUI claim over HTTP, in the session log", () => {
 
           const response = yield* claiming(credentials)
 
+          const warnings = yield* claimWarnings
           expect(response.status).toBe(status)
-          expect(yield* claimWarnings).toEqual([])
+          expect(warnings).toEqual([])
         }),
       ),
     )
@@ -1100,15 +1106,21 @@ describe("a TUI claim over HTTP, in the session log", () => {
           "PUT",
           "/api/debugger/agent-control",
           { ...credentials, [ConsumerHeader]: "agent:claude" },
-          JSON.stringify({ enabled: true }),
+          '{"enabled":true}',
         )
 
         yield* allowAgents
 
-        const leased = yield* request("POST", "/api/debugger/lease", credentials, JSON.stringify({ consumer: agent }))
+        const leased = yield* request(
+          "POST",
+          "/api/debugger/lease",
+          credentials,
+          '{"consumer":{"kind":"agent","name":"claude"}}',
+        )
 
+        const warnings = yield* claimWarnings
         expect([refused.status, leased.status]).toEqual([403, 200])
-        expect(yield* claimWarnings).toEqual([])
+        expect(warnings).toEqual([])
       }),
     ),
   )

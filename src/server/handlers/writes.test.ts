@@ -8,6 +8,7 @@ import * as Option from "effect/Option"
 import * as Order from "effect/Order"
 import * as Path from "effect/Path"
 import * as Queue from "effect/Queue"
+import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
@@ -26,6 +27,8 @@ import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import { apiClient, inSession, request, sessionCredentials } from "@efftui/testing/session-api.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
+
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
 
 const claude: Consumer = { kind: "agent", name: "claude" }
 
@@ -156,15 +159,18 @@ describe("shared writes over HTTP", () => {
           "x-efftui-consumer": "agent:codex:review",
         })
 
+        const unnamedWrite = yield* decodeJson(unnamed.body)
+        const namedWrite = yield* decodeJson(named.body)
+
         expect(unnamed.status).toBe(200)
-        expect(JSON.parse(unnamed.body)).toMatchObject({
+        expect(unnamedWrite).toMatchObject({
           status: PollingStatus.cases.Idle.make({}),
           intervalMillis: 500,
           revision: 1,
           consumer: { kind: "agent", name: "unnamed" },
         })
         expect(malformed.status).toBe(400)
-        expect(JSON.parse(named.body).consumer).toEqual({ kind: "agent", name: "codex:review" })
+        expect(namedWrite).toHaveProperty("consumer", { kind: "agent", name: "codex:review" })
       }),
     ),
   )
@@ -275,10 +281,13 @@ describe("shared writes over HTTP", () => {
       Effect.gen(function* () {
         const credentials = yield* sessionCredentials
 
-        const statuses = yield* Effect.forEach(["0.5", "0", "-250", '"fast"', "1e400"], (intervalMillis) =>
-          request("PUT", "/api/metrics/polling", credentials, `{"intervalMillis":${intervalMillis}}`).pipe(
-            Effect.map(({ status }) => status),
-          ),
+        const statuses = yield* Effect.forEach(
+          ["0.5", "0", "-250", '"fast"', "1e400"],
+          (intervalMillis) =>
+            request("PUT", "/api/metrics/polling", credentials, `{"intervalMillis":${intervalMillis}}`).pipe(
+              Effect.map(({ status }) => status),
+            ),
+          { concurrency: 1 },
         )
 
         expect(statuses).toEqual([200, 400, 400, 400, 400])

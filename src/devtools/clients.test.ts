@@ -254,12 +254,12 @@ describe("DevToolsClients", () => {
 
         yield* clientsWhere(withClientCount(1))
 
-        const pending = yield* Effect.forkScoped(Effect.flip(clients.requestMetrics(ClientId.make(1))))
+        const pending = yield* clients.requestMetrics(ClientId.make(1)).pipe(Effect.flip, Effect.forkScoped)
         const received = yield* app.pull
 
-        const joined = yield* Effect.forkScoped(Effect.flip(clients.requestMetrics(ClientId.make(1))), {
-          startImmediately: true,
-        })
+        const joined = yield* clients
+          .requestMetrics(ClientId.make(1))
+          .pipe(Effect.flip, Effect.forkScoped({ startImmediately: true }))
 
         yield* Scope.close(appScope, Exit.void)
 
@@ -283,7 +283,7 @@ describe("DevToolsClients", () => {
       const testScope = yield* Effect.scope
       const appScope = yield* Scope.fork(testScope)
 
-      const departed = yield* Effect.forkScoped(current(clients.departures))
+      const departed = yield* clients.departures.pipe(current, Effect.forkScoped)
       const spanArrived = yield* Effect.forkScoped(firstWhere(clients.reports, isDescribedAs("span job started")))
 
       yield* sendRawSpans(port, "job-app", [spanJson({ spanId: "job", name: "job", status: startedAt("1000") })]).pipe(
@@ -332,7 +332,7 @@ describe("DevToolsClients", () => {
         yield* Effect.forEach(
           queries,
           (query, index) => connectRaw(port, query).pipe(Effect.andThen(clientsWhere(withClientCount(index + 1)))),
-          { discard: true },
+          { concurrency: 1, discard: true },
         )
 
         const view = yield* clientsWhere(withClientCount(queries.length))

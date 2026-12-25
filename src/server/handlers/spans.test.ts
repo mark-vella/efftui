@@ -26,7 +26,7 @@ const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const ingest = (messages: ReadonlyArray<Telemetry>, clientId?: ClientId) =>
   SpanStore.use((store) =>
-    Effect.forEach(messages, (message) => store.ingest(reported(message, clientId)), { discard: true }),
+    Effect.forEach(messages, (message) => store.ingest(reported(message, clientId)), { concurrency: 1, discard: true }),
   )
 
 const roots = (count: number, name = "root") =>

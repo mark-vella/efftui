@@ -1,5 +1,6 @@
 import { expect } from "bun:test"
 import * as Cause from "effect/Cause"
+import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
@@ -7,6 +8,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Queue from "effect/Queue"
 import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
@@ -49,15 +51,18 @@ const server = Effect.gen(function* () {
   const parentScope = yield* Effect.scope
   const scope = yield* Scope.fork(parentScope)
 
-  const context = yield* Layer.build(
-    sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! }),
-  ).pipe(Scope.provide(scope), Effect.provideService(HeartbeatInterval, Duration.millis(25)))
+  const stateHome = yield* Config.String("XDG_STATE_HOME")
+
+  const context = yield* Layer.build(sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: stateHome })).pipe(
+    Scope.provide(scope),
+    Effect.provideService(HeartbeatInterval, Duration.millis(25)),
+  )
 
   return { scope, context, endpoint: Context.get(context, SessionEndpoint), spans: Context.get(context, SpanStore) }
 })
 
 const remote = (endpoint: SessionEndpoint["Service"], http = FetchHttpClient.layer) =>
-  remoteServices(endpoint).pipe(Layer.provide(http), Layer.provide(Layer.succeed(RemoteTimings, quick)))
+  remoteServices({ endpoint }).pipe(Layer.provide(http), Layer.provide(Layer.succeed(RemoteTimings, quick)))
 
 const lost = (request: HttpClientRequest.HttpClientRequest) =>
   Effect.fail(
@@ -109,11 +114,11 @@ it.live("a failed span fetch retains its obligation while heartbeats continue", 
       ),
     ).pipe(Effect.provideContext(context))
 
+    const requestCount = yield* Ref.get(requests)
+    const connection = yield* SubscriptionRef.get(Context.get(context, RemoteSession).connection)
     expect(Option.isSome(tree)).toBe(true)
-    expect(yield* Ref.get(requests)).toBe(3)
-    expect(
-      RemoteConnection.$is("Connected")(yield* SubscriptionRef.get(Context.get(context, RemoteSession).connection)),
-    ).toBe(true)
+    expect(requestCount).toBe(3)
+    expect(RemoteConnection.$is("Connected")(connection)).toBe(true)
   }),
 )
 
@@ -121,7 +126,7 @@ it.live("closing the remote scope interrupts its pending span retry", () =>
   Effect.gen(function* () {
     const session = yield* server
     const requests = yield* Ref.make(0)
-    const failed = yield* Deferred.make<void>()
+    const fetches = yield* Queue.unbounded<number>()
 
     const http = Layer.effect(
       HttpClient.HttpClient,
@@ -130,9 +135,8 @@ it.live("closing the remote scope interrupts its pending span retry", () =>
           HttpClient.transform((effect, request) =>
             request.url.endsWith("/api/span-tree")
               ? Ref.updateAndGet(requests, (n) => n + 1).pipe(
-                  Effect.flatMap((n) =>
-                    n > 1 ? Deferred.succeed(failed, undefined).pipe(Effect.andThen(lost(request))) : effect,
-                  ),
+                  Effect.tap((n) => Queue.offer(fetches, n)),
+                  Effect.flatMap((n) => (n > 1 ? lost(request) : effect)),
                 )
               : effect,
           ),
@@ -146,12 +150,12 @@ it.live("closing the remote scope interrupts its pending span retry", () =>
     yield* session.spans.ingest(
       reported(span({ spanId: "only", traceId: "only", name: "only", status: startedAt("1") })),
     )
-    yield* Deferred.await(failed)
+    yield* Queue.takeN(fetches, 2)
     yield* Scope.close(scope, Exit.void)
-    const before = yield* Ref.get(requests)
-    yield* Effect.sleep("300 millis")
+    yield* Queue.clear(fetches)
 
-    expect(yield* Ref.get(requests)).toBe(before)
+    const retried = yield* Queue.take(fetches).pipe(Effect.timeoutOption("300 millis"))
+    expect(Option.isNone(retried)).toBe(true)
   }),
 )
 
@@ -163,7 +167,8 @@ it.live("a closed session fails reads and writes with a typed outcome and leaves
     yield* Scope.close(session.scope, Exit.void)
 
     for (const operation of [Effect.asVoid(writes.current), Effect.asVoid(writes.toggleServer(tuiConsumer))]) {
-      const result = failure(yield* Effect.exit(operation))
+      const exit = yield* Effect.exit(operation)
+      const result = failure(exit)
       expect(Option.isSome(result) && isSessionRequestFailed(result.value)).toBe(true)
     }
 
@@ -207,28 +212,32 @@ for (const fault of ["Refused", "TimedOut"] as const) {
       ).pipe(Layer.provide(FetchHttpClient.layer))
 
       const context = yield* Layer.build(remote(session.endpoint, http))
-      const result = failure(yield* Effect.exit(Context.get(context, SessionWrites).current))
+      const exit = yield* Effect.exit(Context.get(context, SessionWrites).current)
+      const result = failure(exit)
 
       expect(Option.isSome(result) && isSessionRequestFailed(result.value) && result.value.reason).toBe(fault)
     }),
   )
 }
 
-class CommandCount extends Context.Service<CommandCount, Ref.Ref<number>>()("efftui/testing/CommandCount") {}
+class PauseCommands extends Context.Service<PauseCommands, Queue.Queue<void>>()(
+  "@markvella/efftui/remote/faults.test/PauseCommands",
+) {}
 
 const current = Layer.effectContext(
   Effect.gen(function* () {
-    const count = yield* Ref.make(0)
+    const pauses = yield* Queue.unbounded<void>()
 
-    return Context.make(CommandCount, count).pipe(
+    return Context.make(PauseCommands, pauses).pipe(
       Context.add(
         CurrentSession,
         CurrentSession.of({
-          attach: () =>
+          attach: Effect.fn("CurrentSession.attach")(() =>
             Effect.succeed({
               ...checkoutSession,
-              pause: Ref.update(count, (n) => n + 1).pipe(Effect.andThen(Effect.never)),
+              pause: Queue.offer(pauses, undefined).pipe(Effect.andThen(Effect.never)),
             }),
+          ),
           detach: Effect.void,
         }),
       ),
@@ -247,12 +256,15 @@ const commands = testEffect(
 commands.live("an unanswered debugger mutation is OutcomeUnknown and is never retried", () =>
   Effect.gen(function* () {
     const control = yield* DebugControl
-    const count = yield* CommandCount
+    const pauses = yield* PauseCommands
     const attached = yield* control.attach(checkoutUrl)
-    const result = failure(yield* Effect.exit(control.pause(attached.attachmentGeneration)))
+    const exit = yield* Effect.exit(control.pause(attached.attachmentGeneration))
+    const result = failure(exit)
 
     expect(Option.isSome(result) && isOutcomeUnknown(result.value)).toBe(true)
-    yield* Effect.sleep("200 millis")
-    expect(yield* Ref.get(count)).toBe(1)
+
+    yield* Queue.take(pauses)
+    const retried = yield* Queue.take(pauses).pipe(Effect.timeoutOption("200 millis"))
+    expect(Option.isNone(retried)).toBe(true)
   }),
 )

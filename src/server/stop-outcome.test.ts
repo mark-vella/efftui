@@ -44,8 +44,9 @@ for (const variant of ["Completed", "Failed"] as const) {
         const encoded = yield* fs.readFileString(file)
         const error = yield* within(takeStopOutcome(session)).pipe(Effect.flip)
 
+        const retained = yield* fs.readFileString(file)
         expect(error).toBeInstanceOf(StateUnavailable)
-        expect(yield* fs.readFileString(file)).toBe(encoded)
+        expect(retained).toBe(encoded)
       }),
     )
   }
@@ -73,8 +74,9 @@ it.live("a Failed outcome cannot carry an export failure from another session", 
     const encoded = yield* fs.readFileString(file)
     const error = yield* within(takeStopOutcome(session)).pipe(Effect.flip)
 
+    const retained = yield* fs.readFileString(file)
     expect(error).toBeInstanceOf(StateUnavailable)
-    expect(yield* fs.readFileString(file)).toBe(encoded)
+    expect(retained).toBe(encoded)
   }),
 )
 
@@ -91,8 +93,9 @@ it.live("a corrupt outcome is a typed state failure and stays on disk", () =>
 
     const error = yield* within(takeStopOutcome(session)).pipe(Effect.flip)
 
+    const retained = yield* fs.readFileString(file)
     expect(error).toBeInstanceOf(StateUnavailable)
-    expect(yield* fs.readFileString(file)).toBe("corrupt")
+    expect(retained).toBe("corrupt")
   }),
 )
 
@@ -112,23 +115,29 @@ it.live("matching outcomes are private, atomic, consumed once and leave another 
 
     const encoded = yield* fs.readFileString(file)
 
+    const written = yield* fs.stat(file)
+    const temporaryExists = yield* fs.exists(`${file}.tmp`)
+    const completed = yield* within(takeStopOutcome(session))
+    const existsOnceTaken = yield* fs.exists(file)
+    const foreignExists = yield* fs.exists(foreign)
+    const takenAgain = yield* within(takeStopOutcome(session))
     expect(encoded).toContain(`"port":${port}`)
     expect(encoded).toContain('"id":"current"')
     expect(encoded).toContain('"pid":12345')
-    expect((yield* fs.stat(file)).mode & 0o777).toBe(0o600)
-    expect(yield* fs.exists(`${file}.tmp`)).toBe(false)
-    expect(yield* within(takeStopOutcome(session))).toEqual(Option.some(StopOutcome.cases.Completed.make(session)))
-    expect(yield* fs.exists(file)).toBe(false)
-    expect(yield* fs.exists(foreign)).toBe(true)
-    expect(yield* within(takeStopOutcome(session))).toEqual(Option.none())
+    expect(written.mode & 0o777).toBe(0o600)
+    expect(temporaryExists).toBe(false)
+    expect(completed).toEqual(Option.some(StopOutcome.cases.Completed.make(session)))
+    expect(existsOnceTaken).toBe(false)
+    expect(foreignExists).toBe(true)
+    expect(takenAgain).toEqual(Option.none())
 
     const failure = SessionStopFailed.make({ ...session, kind: "WriteFailed", reason: "denied export" })
 
     yield* within(writeStopOutcome(session, StopOutcome.cases.Failed.make({ ...session, failure })))
 
-    expect(yield* within(takeStopOutcome(session))).toEqual(
-      Option.some(StopOutcome.cases.Failed.make({ ...session, failure })),
-    )
-    expect(yield* fs.exists(file)).toBe(false)
+    const failed = yield* within(takeStopOutcome(session))
+    const existsOnceFailedTaken = yield* fs.exists(file)
+    expect(failed).toEqual(Option.some(StopOutcome.cases.Failed.make({ ...session, failure })))
+    expect(existsOnceFailedTaken).toBe(false)
   }),
 )

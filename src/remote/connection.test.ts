@@ -64,9 +64,8 @@ describe("the remote connection", () => {
       const { connection } = yield* RemoteSession
       const { endpoint } = yield* InSession
 
-      expect(yield* SubscriptionRef.get(connection)).toEqual(
-        RemoteConnection.Connected({ instanceId: endpoint.id, version: endpoint.version }),
-      )
+      const state = yield* SubscriptionRef.get(connection)
+      expect(state).toEqual(RemoteConnection.Connected({ instanceId: endpoint.id, version: endpoint.version }))
     }),
   )
 
@@ -81,7 +80,7 @@ describe("the remote connection", () => {
           Array.range(1, 200),
           (millis) =>
             writes.setPolling(tuiConsumer, { interval: Option.some(Duration.millis(millis)), paused: Option.none() }),
-          { discard: true },
+          { concurrency: 1, discard: true },
         )
 
         const before = yield* statesUntil(seen, reconnecting)

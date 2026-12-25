@@ -10,6 +10,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Queue from "effect/Queue"
 import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
 import type * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 import * as Struct from "effect/Struct"
@@ -18,7 +19,6 @@ import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import type { DebuggerUpdate } from "@efftui/debugger/DebugAuthority.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import type { ClientsView, ServerStatus } from "@efftui/devtools/domain.ts"
-import { frameViews } from "@efftui/metrics/frame.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import { PollingStatus } from "@efftui/metrics/polling.ts"
 import type { PolledMetrics } from "@efftui/metrics/polling.ts"
@@ -32,7 +32,7 @@ import type { SpanTree } from "@efftui/tracer/SpanTree.ts"
 import type { EventTopic, MetricsDetail, MetricsView, SessionEvent, SpansRevision } from "./Api.ts"
 import { SessionEndpoint } from "./SessionEndpoint.ts"
 import { ingestStatusOf } from "./ingest.ts"
-import { clientsPage, DefaultSeriesLimit, metricsView, pollingView, sessionInfo } from "./views.ts"
+import { clientsPage, completeMetricsView, DefaultSeriesLimit, metricsView, pollingView, sessionInfo } from "./views.ts"
 
 /** How many events a subscriber may fall behind before it gets `resync.required` and its stream closes. */
 export const EventSubscriberCapacity = Context.Reference<number>("efftui/server/EventSubscriberCapacity", {
@@ -45,7 +45,7 @@ export const HeartbeatInterval = Context.Reference<Duration.Duration>("efftui/se
 
 /** Completes when the session API starts to close, so open event streams end instead of holding up its shutdown. */
 export class EventStreamsClosing extends Context.Service<EventStreamsClosing, Deferred.Deferred<void>>()(
-  "efftui/server/EventStreamsClosing",
+  "@markvella/efftui/server/events/EventStreamsClosing",
 ) {}
 
 export const eventStreamsClosingLayer = Layer.effect(EventStreamsClosing, Deferred.make<void>())
@@ -63,7 +63,7 @@ export class EventStreamConsumers extends Context.Service<
     readonly opened: (consumer: Consumer) => Effect.Effect<void, never, Scope.Scope>
     readonly streaming: (consumer: Consumer) => Effect.Effect<boolean>
   }
->()("efftui/server/EventStreamConsumers") {}
+>()("@markvella/efftui/server/events/EventStreamConsumers") {}
 
 export const eventStreamConsumersLayer = Layer.effect(
   EventStreamConsumers,
@@ -85,7 +85,9 @@ export const eventStreamConsumersLayer = Layer.effect(
     const streaming = Effect.fn("EventStreamConsumers.streaming")(function* (consumer: Consumer) {
       yield* Effect.annotateCurrentSpan("session.consumer", consumerLabel(consumer))
 
-      return HashMap.has(yield* Ref.get(open), consumerLabel(consumer))
+      const counts = yield* Ref.get(open)
+
+      return HashMap.has(counts, consumerLabel(consumer))
     })
 
     return EventStreamConsumers.of({ opened, streaming })
@@ -156,9 +158,7 @@ const complete = (seen: Partial<Current>): Option.Option<Current> => {
 }
 
 const framed = (detail: MetricsDetail) => (polled: PolledMetrics) =>
-  detail === "complete"
-    ? metricsView(polled, frameViews(polled.frame).length, Number.POSITIVE_INFINITY)
-    : metricsView(polled, DefaultSeriesLimit)
+  detail === "complete" ? completeMetricsView(polled) : metricsView({ limit: DefaultSeriesLimit })(polled)
 
 const pollingChanges = (
   before: Current,
@@ -170,12 +170,12 @@ const pollingChanges = (
     value: { polled, interval },
   } = after.poller
 
-  const projection = { revision, polling: pollingView(polled.status, interval), metrics: frame(polled) }
+  const projection = { revision, polling: pollingView({ status: polled.status, interval }), metrics: frame(polled) }
   const prior = before.poller.value
 
   const updated: ReadonlyArray<Change> = Equal.equals(
     projection.polling,
-    pollingView(prior.polled.status, prior.interval),
+    pollingView({ status: prior.polled.status, interval: prior.interval }),
   )
     ? []
     : [{ type: "polling.updated", ...projection }]
@@ -216,7 +216,10 @@ const changesOf = (
     Spans: ({ tree }): ReadonlyArray<Change> => [{ type: "spans.changed", spans: spansRevision(tree) }],
   })
 
-class Overflowed extends Data.TaggedError("SessionEvents.Overflowed")<{ readonly capacity: number }> {
+class Overflowed extends Schema.TaggedError<Overflowed, { readonly brand: unique symbol }>()(
+  "SessionEvents.Overflowed",
+  { capacity: Schema.Int },
+) {
   override get message() {
     return `The subscriber fell ${this.capacity} events behind`
   }
@@ -255,9 +258,12 @@ export const subscribe = Effect.fn("SessionEvents.subscribe")(function* (
       Effect.catchTag("Session.RequestFailed", Effect.die),
       Effect.map((state): Body => ({
         type: "session.snapshot",
-        info: sessionInfo(endpoint, current.ingest.value),
+        info: sessionInfo({ endpoint, status: current.ingest.value }),
         clients: clientsPage(current.clients.value),
-        polling: pollingView(current.poller.value.polled.status, current.poller.value.interval),
+        polling: pollingView({
+          status: current.poller.value.polled.status,
+          interval: current.poller.value.interval,
+        }),
         metrics: frame(current.poller.value.polled),
         debugger: current.debugStatus.value.status,
         revisions: {
@@ -302,7 +308,7 @@ export const subscribe = Effect.fn("SessionEvents.subscribe")(function* (
         Stream.mapAccumEffect((): Feed => Feed.Collecting({ seen: {} }), step),
         Stream.runForEach((body) =>
           Queue.offer(queue, body).pipe(
-            Effect.flatMap((offered) => (offered ? Effect.void : Effect.fail(new Overflowed({ capacity })))),
+            Effect.flatMap((offered) => (offered ? Effect.void : Overflowed.make({ capacity }))),
           ),
         ),
         Effect.catchTag("SessionEvents.Overflowed", (overflowed) =>
@@ -322,7 +328,9 @@ export const subscribe = Effect.fn("SessionEvents.subscribe")(function* (
         ),
       )
 
-      const heartbeats = Stream.fromEffect(Deferred.await(snapshotEmitted)).pipe(
+      const heartbeats = snapshotEmitted.pipe(
+        Deferred.await,
+        Stream.fromEffect,
         Stream.flatMap(() => Stream.tick(heartbeat).pipe(Stream.drop(1))),
         Stream.map((): Body => ({ type: "heartbeat" })),
       )

@@ -177,7 +177,7 @@ const transportReason = (cause: Transport): SessionRequestFailed["reason"] => {
  * or answered with a body this client cannot read, fails with `SessionRequestFailed`.
  */
 export const requested =
-  (operation: string, timeout: Duration.Duration) =>
+  ({ operation, timeout }: { readonly operation: string; readonly timeout: Duration.Duration }) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
       Effect.timeout(timeout),
@@ -193,10 +193,16 @@ export const requested =
     )
 
 const firstMessage = (cause: Cause.Cause<unknown>) =>
-  Option.match(Array.head(Cause.prettyErrors(cause)), {
-    onNone: () => "the session connection failed",
-    onSome: ({ message }) => message,
-  })
+  cause.pipe(
+    Cause.prettyErrors,
+    Array.head,
+    Option.match({
+      onNone: () => "the session connection failed",
+      onSome: ({ message }) => message,
+    }),
+  )
+
+const failedWith = (cause: Cause.Cause<unknown>) => Disconnect.Failed({ message: firstMessage(cause) })
 
 export const serverStatusOf = IngestStatus.match({
   Stopped: (): ServerStatus => ServerStatus.Stopped(),
@@ -302,13 +308,19 @@ export class RemoteSession extends Context.Service<
       }) => Effect.Effect<void>
     }
   }
->()("efftui/remote/RemoteSession") {}
+>()("@markvella/efftui/remote/RemoteSession") {}
 
-export const remoteSessionLayer = (
-  endpoint: RemoteEndpoint,
-  relocate: Relocate = Effect.succeedNone,
-  access: RemoteAccess = () => Option.none(),
-) =>
+export type RemoteSessionOptions = {
+  readonly endpoint: RemoteEndpoint
+  readonly relocate?: Relocate | undefined
+  readonly access?: RemoteAccess | undefined
+}
+
+export const remoteSessionLayer = ({
+  endpoint,
+  relocate = Effect.succeedNone,
+  access = () => Option.none(),
+}: RemoteSessionOptions) =>
   Layer.effect(
     RemoteSession,
     Effect.gen(function* () {
@@ -385,16 +397,16 @@ export const remoteSessionLayer = (
 
         const info = yield* client.session.info().pipe(
           Effect.catchTag("SessionNotReady", (notReady) => Effect.succeed(notReady.info)),
-          requested("session.info", timings.connect),
+          requested({ operation: "session.info", timeout: timings.connect }),
           Effect.option,
         )
 
-        const sessionVersion = Option.match(
-          Option.orElse(info, () => location.snapshot),
-          {
+        const sessionVersion = info.pipe(
+          Option.orElse(() => location.snapshot),
+          Option.match({
             onNone: () => "unknown",
             onSome: ({ version }) => version,
-          },
+          }),
         )
 
         yield* Deferred.fail(
@@ -443,7 +455,9 @@ export const remoteSessionLayer = (
       })
 
       const syncSpans = Effect.fnUntraced(function* (from: InstanceId) {
-        if (!Option.contains(yield* Ref.get(instance), from)) {
+        const instanceBefore = yield* Ref.get(instance)
+
+        if (!Option.contains(instanceBefore, from)) {
           return
         }
 
@@ -457,10 +471,12 @@ export const remoteSessionLayer = (
           .tree({ query: Option.match(since, { onNone: () => ({}), onSome: (version) => ({ since: version }) }) })
           .pipe(
             Effect.catchIf(Schema.isSchemaError, () => rejectIncompatible),
-            requested("SpanStore.sync", timings.request),
+            requested({ operation: "SpanStore.sync", timeout: timings.request }),
           )
 
-        if (!Option.contains(yield* Ref.get(instance), from)) {
+        const instanceAfter = yield* Ref.get(instance)
+
+        if (!Option.contains(instanceAfter, from)) {
           return
         }
 
@@ -611,21 +627,20 @@ export const remoteSessionLayer = (
         const ending = yield* Ref.make<Disconnect>(Disconnect.Ended())
 
         const streamClient = yield* clientWith((plain) =>
-          HttpClient.withScope(
-            Option.match(token, {
+          token.pipe(
+            Option.match({
               onNone: () => plain,
               onSome: (leaseToken) =>
                 HttpClient.mapRequest(plain, HttpClientRequest.setHeader(LeaseHeader, leaseToken)),
             }),
+            HttpClient.withScope,
           ),
         )
 
         const events = yield* streamClient.events
           .subscribe({ headers: { [ConsumerHeader]: tuiConsumer }, query: { metrics: "complete" } })
           .pipe(
-            Effect.mapError((error) =>
-              Schema.isSchemaError(error) ? error : Disconnect.Failed({ message: firstMessage(Cause.fail(error)) }),
-            ),
+            Effect.mapError((error) => (Schema.isSchemaError(error) ? error : Cause.fail(error).pipe(failedWith))),
             Effect.timeoutOrElse({
               duration: timings.connect,
               orElse: () => Effect.fail(Disconnect.ConnectTimedOut()),
@@ -639,9 +654,7 @@ export const remoteSessionLayer = (
         )
 
         const followedEvents = events.pipe(
-          Stream.mapError((error) =>
-            Schema.isSchemaError(error) ? error : Disconnect.Failed({ message: firstMessage(Cause.fail(error)) }),
-          ),
+          Stream.mapError((error) => (Schema.isSchemaError(error) ? error : Cause.fail(error).pipe(failedWith))),
           Stream.timeoutOrElse({ duration: timings.stall, orElse: () => Stream.fail(Disconnect.Stalled()) }),
           Stream.runForEach((event) =>
             received(event).pipe(
@@ -659,9 +672,7 @@ export const remoteSessionLayer = (
         Effect.scoped,
         Effect.catchIf(Schema.isSchemaError, () => rejectIncompatible),
         Effect.catch((error) => Effect.succeedSome(error)),
-        Effect.catchDefect((defect) =>
-          Effect.succeedSome(Disconnect.Failed({ message: firstMessage(Cause.die(defect)) })),
-        ),
+        Effect.catchDefect((defect) => Cause.die(defect).pipe(failedWith, Effect.succeedSome)),
       )
 
       const reconnecting = (reason: Disconnect) =>

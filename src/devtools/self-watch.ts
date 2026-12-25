@@ -13,7 +13,7 @@ const SelfName = "efftui"
 
 const tracerConnectingTo = (url: Deferred.Deferred<string>) =>
   DevTools.layerSocket.pipe(
-    Layer.provide(Socket.layerWebSocket(Deferred.await(url))),
+    Layer.provide(url.pipe(Deferred.await, Socket.layerWebSocket)),
     Layer.provide(layerWebSocketConstructor),
   )
 

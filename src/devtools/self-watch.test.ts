@@ -51,11 +51,8 @@ const startSelfWatchedApp = Effect.gen(function* () {
   return { setup, services: shared }
 })
 
-const telemetryCountWhile = <E>({ clients }: Services, running: Effect.Effect<void, E>) =>
-  clients.reports.pipe(Stream.interruptWhen(running), Stream.runCount)
-
-const telemetryCountWithin = (services: Services, window: Duration.Duration) =>
-  telemetryCountWhile(services, Effect.sleep(window))
+const telemetryCountWithin = ({ clients }: Services, window: Duration.Duration) =>
+  clients.reports.pipe(Stream.interruptWhen(Effect.sleep(window)), Stream.runCount)
 
 const untilTelemetryPauses = (services: Services) =>
   telemetryCountWithin(services, Duration.millis(500)).pipe(
@@ -83,11 +80,11 @@ describe("the self-watched app", () => {
       Effect.gen(function* () {
         const { services } = yield* startSelfWatchedApp
 
-        const pausingPolling = Effect.sleep(Duration.seconds(1)).pipe(Effect.andThen(services.poller.reset))
-        const whilePolling = yield* telemetryCountWhile(services, pausingPolling)
+        const whilePolling = yield* services.clients.reports.pipe(Stream.runHead)
 
-        expect(whilePolling).toBeGreaterThan(0)
+        expect(Option.isSome(whilePolling)).toBe(true)
 
+        yield* services.poller.reset
         yield* untilTelemetryPauses(services)
 
         const afterPausing = yield* telemetryCountWithin(services, Duration.seconds(2))

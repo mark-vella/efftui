@@ -95,7 +95,7 @@ export const checkSessionAccess = Effect.fnUntraced(function* (
   yield* Effect.annotateCurrentSpan({ "session.port": port, "session.access": access })
 
   const cwd = yield* fs.realPath(".").pipe(Effect.orElseSucceed(() => path.resolve(".")))
-  const cwdMatch = isWithin(path, record.cwd, cwd)
+  const cwdMatch = isWithin({ path, sessionCwd: record.cwd, directory: cwd })
 
   if (!cwdMatch && access === "write" && !adopted) {
     return yield* SessionNotAdopted.make({ port, cwd, sessionCwd: record.cwd })

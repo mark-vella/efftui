@@ -18,23 +18,22 @@ const viewSize = encodedSize(MetricView)
 
 const recorded = (polled: PolledMetrics, complete: boolean) =>
   RefreshedMetrics.cases.Recorded.make(
-    metricsView(
-      polled,
-      complete ? Number.MAX_SAFE_INTEGER : DefaultSeriesLimit,
-      complete ? Infinity : ResponseByteBudget,
-    ),
+    metricsView({
+      limit: complete ? Number.MAX_SAFE_INTEGER : DefaultSeriesLimit,
+      budget: complete ? Infinity : ResponseByteBudget,
+    })(polled),
   )
 
 const unrecorded = (observed: ObservedSnapshot, complete: boolean) => {
   const { clientId, sampleId, polledAt, snapshot } = observed
   const views = toMetricViews(snapshot)
 
-  const fitted = fit(
-    Array.map(views, (view) => ({ value: view, clipped: 0 })),
-    complete ? views.length : DefaultSeriesLimit,
-    complete ? Infinity : ResponseByteBudget,
-    viewSize,
-  )
+  const fitted = fit({
+    items: Array.map(views, (view) => ({ value: view, clipped: 0 })),
+    limit: complete ? views.length : DefaultSeriesLimit,
+    budget: complete ? Infinity : ResponseByteBudget,
+    size: viewSize,
+  })
 
   const result = {
     clientId,
@@ -62,7 +61,7 @@ export const MetricsHandlers = HttpApiBuilder.group(
 
     return handlers
       .handle("current", ({ query }) =>
-        poller.current.pipe(Effect.map((polled) => metricsView(polled, query.seriesLimit ?? DefaultSeriesLimit))),
+        poller.current.pipe(Effect.map(metricsView({ limit: query.seriesLimit ?? DefaultSeriesLimit }))),
       )
       .handle("history", ({ query }) =>
         poller.current.pipe(
@@ -70,9 +69,8 @@ export const MetricsHandlers = HttpApiBuilder.group(
             MetricsFrame.match(frame, {
               Empty: () => Effect.fail(UnknownSeries.make({ key: query.key })),
               Observed: ({ clientId, selectionGeneration, history }) =>
-                Effect.fromOption(Record.get(history, query.key)).pipe(
+                Effect.fromOption(Record.get(history, query.key), () => UnknownSeries.make({ key: query.key })).pipe(
                   Effect.map((series) => ({ clientId, selectionGeneration, key: query.key, series })),
-                  Effect.mapError(() => UnknownSeries.make({ key: query.key })),
                 ),
             }),
           ),

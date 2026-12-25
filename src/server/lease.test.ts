@@ -44,6 +44,8 @@ import { LeaseHeader } from "./DebuggerApi.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
+
 const agent = { kind: "agent", name: "lease-reader" } as const
 
 const routes = [
@@ -78,9 +80,10 @@ for (const { method, path, field } of routes) {
                   }
 
             const response = yield* request(method, path, headers)
+            const body = yield* decodeJson(response.body)
 
             expect(response.status).toBe(200)
-            expect(JSON.parse(response.body)).toHaveProperty(field)
+            expect(body).toHaveProperty(field)
 
             yield* TestClock.adjust("2 seconds")
 
@@ -108,9 +111,10 @@ it.effect("an ended lease token remains readable and cannot renew the replacemen
       yield* TestClock.adjust("179 seconds")
 
       const response = yield* request("GET", "/api/session", { ...credentials, [LeaseHeader]: ended })
+      const body = yield* decodeJson(response.body)
 
       expect(response.status).toBe(200)
-      expect(JSON.parse(response.body).debugger.controller.consumer.name).toBe("replacement")
+      expect(body).toHaveProperty("debugger.controller.consumer.name", "replacement")
 
       yield* TestClock.adjust("2 seconds")
 
@@ -164,8 +168,10 @@ it.effect("a valid lease survives an open response and expires only after a fres
         yield* Deferred.succeed(release, undefined)
 
         const response = yield* Fiber.join(reading)
+        const body = yield* decodeJson(response.body)
 
-        expect([response.status, JSON.parse(response.body).status]).toEqual([200, PollingStatus.cases.Idle.make({})])
+        expect(response.status).toBe(200)
+        expect(body).toHaveProperty("status", PollingStatus.cases.Idle.make({}))
 
         const completedAt = yield* authority.status
 
@@ -206,17 +212,20 @@ describe("an event stream", () => {
 
           yield* TestClock.adjust("400 seconds")
 
-          expect(yield* holder).toEqual(Option.some(agent))
+          const holderPastIdle = yield* holder
+          expect(holderPastIdle).toEqual(Option.some(agent))
 
           yield* Fiber.interrupt(reading)
           yield* lastSeenSettles(400_000)
           yield* TestClock.adjust("179 seconds")
 
-          expect(yield* holder).toEqual(Option.some(agent))
+          const holderAfterClose = yield* holder
+          expect(holderAfterClose).toEqual(Option.some(agent))
 
           yield* TestClock.adjust("1 second")
 
-          expect(yield* holder).toEqual(Option.none())
+          const holderAtTheEnd = yield* holder
+          expect(holderAtTheEnd).toEqual(Option.none())
         }),
       ),
   )
@@ -232,11 +241,13 @@ describe("an event stream", () => {
         yield* openEvents(credentials)
         yield* TestClock.adjust("179 seconds")
 
-        expect(yield* holder).toEqual(Option.some(agent))
+        const holderBefore = yield* holder
+        expect(holderBefore).toEqual(Option.some(agent))
 
         yield* TestClock.adjust("1 second")
 
-        expect(yield* holder).toEqual(Option.none())
+        const holderAfter = yield* holder
+        expect(holderAfter).toEqual(Option.none())
       }),
     ),
   )
@@ -275,11 +286,13 @@ describe("an event stream", () => {
         yield* lastSeenSettles(100_000)
         yield* TestClock.adjust("179 seconds")
 
-        expect(yield* holder).toEqual(Option.some(agent))
+        const holderBefore = yield* holder
+        expect(holderBefore).toEqual(Option.some(agent))
 
         yield* TestClock.adjust("1 second")
 
-        expect(yield* holder).toEqual(Option.none())
+        const holderAfter = yield* holder
+        expect(holderAfter).toEqual(Option.none())
       }),
       { services },
     )
@@ -314,19 +327,21 @@ describe("a TUI lease bound to its event stream", () => {
 
         yield* TestClock.adjust("1 hour")
 
-        expect(yield* holder).toEqual(Option.some(tuiConsumer))
+        const holderWhileOpen = yield* holder
+        expect(holderWhileOpen).toEqual(Option.some(tuiConsumer))
 
         yield* closeStream(reading, 3_600_000)
         yield* TestClock.adjust("9999 millis")
 
-        expect(yield* holder).toEqual(Option.some(tuiConsumer))
+        const holderInGrace = yield* holder
+        expect(holderInGrace).toEqual(Option.some(tuiConsumer))
 
         yield* TestClock.adjust("1 milli")
 
-        expect(yield* holder).toEqual(Option.none())
-        expect(yield* latestChange).toEqual(
-          DebuggerChange.cases.LeaseEnded.make({ holder: tuiConsumer, reason: disconnected }),
-        )
+        const holderAfterGrace = yield* holder
+        const change = yield* latestChange
+        expect(holderAfterGrace).toEqual(Option.none())
+        expect(change).toEqual(DebuggerChange.cases.LeaseEnded.make({ holder: tuiConsumer, reason: disconnected }))
         expect((yield* authority.renew(Option.some(lease)).pipe(Effect.flip)).message).toBe(
           "no debugger lease is currently held: the lease ended because its holder's event stream stayed closed for 10s; acquire a lease before sending control commands",
         )
@@ -351,12 +366,14 @@ describe("a TUI lease bound to its event stream", () => {
 
         yield* TestClock.adjust("1 hour")
 
-        expect(yield* holder).toEqual(Option.some(tuiConsumer))
+        const holderReconnected = yield* holder
+        expect(holderReconnected).toEqual(Option.some(tuiConsumer))
 
         yield* closeStream(reconnected, 3_669_000)
         yield* TestClock.adjust("10 seconds")
 
-        expect(yield* holder).toEqual(Option.none())
+        const holderAfterGrace = yield* holder
+        expect(holderAfterGrace).toEqual(Option.none())
       }),
     ),
   )
@@ -375,7 +392,8 @@ describe("a TUI lease bound to its event stream", () => {
         yield* closeStream(first, 60_000)
         yield* TestClock.adjust("1 hour")
 
-        expect(yield* holder).toEqual(Option.some(tuiConsumer))
+        const holderNow = yield* holder
+        expect(holderNow).toEqual(Option.some(tuiConsumer))
       }),
     ),
   )
@@ -401,8 +419,9 @@ describe("a TUI lease bound to its event stream", () => {
         yield* TestClock.adjust("1 second")
         yield* authority.acquire(agent)
 
+        const holderNow = yield* holder
         expect(refused).toBeInstanceOf(LeaseHeld)
-        expect(yield* holder).toEqual(Option.some(agent))
+        expect(holderNow).toEqual(Option.some(agent))
       }),
     ),
   )
@@ -423,8 +442,9 @@ describe("a TUI lease bound to its event stream", () => {
 
         yield* TestClock.adjust("1 hour")
 
+        const holderNow = yield* holder
         expect(response.status).toBe(200)
-        expect(yield* holder).toEqual(Option.some(tuiConsumer))
+        expect(holderNow).toEqual(Option.some(tuiConsumer))
       }),
     ),
   )

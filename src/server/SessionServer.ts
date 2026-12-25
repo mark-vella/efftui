@@ -56,11 +56,11 @@ const endpoint = Layer.effect(
     const random = yield* SecureRandom.SecureRandom
     const fs = yield* FileSystem.FileSystem
     const password = yield* sessionPassword
-    const id = InstanceId.make(yield* random.uuidV4())
+    const uuid = yield* random.uuidV4()
     const cwd = yield* fs.realPath(process.cwd())
 
     return SessionEndpoint.of({
-      id,
+      id: InstanceId.make(uuid),
       version: packageJson.version,
       pid: Pid.make(process.pid),
       cwd,

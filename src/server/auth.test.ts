@@ -150,10 +150,18 @@ describe("session API origins", () => {
   ]
 
   for (const [origin, host, accepted] of cases) {
-    it.effect(`Origin ${origin ?? "(none)"} for host ${host} is ${accepted ? "accepted" : "rejected"}`, () =>
-      Effect.sync(() => {
-        expect(isAcceptedOrigin(Option.fromUndefinedOr(origin), Option.fromUndefinedOr(host), [])).toBe(accepted)
-      }),
+    it.effect(
+      `Origin ${origin ?? "(none)"} for host ${host ?? "(none)"} is ${accepted ? "accepted" : "rejected"}`,
+      () =>
+        Effect.sync(() => {
+          expect(
+            isAcceptedOrigin({
+              origin: Option.fromUndefinedOr(origin),
+              host: Option.fromUndefinedOr(host),
+              cors: [],
+            }),
+          ).toBe(accepted)
+        }),
     )
   }
 })
