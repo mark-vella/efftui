@@ -2627,6 +2627,7 @@ describe("debug surfaces", () => {
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
     await showSurface(setup, "f")
     await frameWhere(setup, showing("the debuggee disconnected during Runtime.evaluate"))
+    await frameWhere(setup, showing("defect check failed"))
 
     expect([
       ...(await debugRows(setup)).slice(0, 4),
