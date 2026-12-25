@@ -43,13 +43,18 @@ const startTui = Effect.gen(function* () {
   )
 
   const written = yield* Ref.make("")
+  const errors = yield* Ref.make("")
 
   yield* handle.stdout.pipe(
     Stream.decodeText(),
     Stream.runForEach((text) => Ref.update(written, String.concat(text))),
     Effect.forkScoped,
   )
-  yield* handle.stderr.pipe(Stream.runDrain, Effect.forkScoped)
+  yield* handle.stderr.pipe(
+    Stream.decodeText(),
+    Stream.runForEach((text) => Ref.update(errors, String.concat(text))),
+    Effect.forkScoped,
+  )
 
   const printed = (text: string) =>
     Ref.get(written).pipe(Effect.map(Option.liftPredicate(String.includes(text))), ServeProcess.eventually())
@@ -62,6 +67,7 @@ const startTui = Effect.gen(function* () {
   return {
     handle,
     written: Ref.get(written),
+    errors: Ref.get(errors),
     printed,
     reached,
     typed: (keys: string) => Stream.make(keys).pipe(Stream.encodeText, Stream.run(handle.stdin)),
@@ -116,6 +122,48 @@ it.live(
       const ended = yield* tui.ended("export")
 
       expect({ ended, code }).toEqual({ ended: true, code: exitCode(130) })
+    }),
+  processBudget,
+)
+
+it.live(
+  "ctrl+c with the help open ends with 0 and prints no error",
+  () =>
+    Effect.gen(function* () {
+      const tui = yield* startTui
+
+      yield* tui.typed("?")
+      yield* tui.printed("Open the leader menu")
+      yield* tui.typed("\u0003")
+
+      const code = yield* tui.handle.exitCode
+      const errors = yield* tui.errors
+
+      expect({ code, errors }).toEqual({ code: exitCode(0), errors: "" })
+    }),
+  processBudget,
+)
+
+it.live(
+  "after the shell crashed with the help open, its cause is on the screen, and q restores the terminal and ends with 0",
+  () =>
+    Effect.gen(function* () {
+      const tui = yield* startTui
+
+      yield* tui.typed("?")
+      yield* tui.printed("Open the leader menu")
+      yield* tui.mayEnd("theme")
+      yield* tui.printed("the background broke")
+
+      const crashed = yield* tui.written
+
+      yield* tui.typed("q")
+
+      const code = yield* tui.handle.exitCode
+      const all = yield* tui.written
+
+      expect([holdsTerminal(crashed), holdsTerminal(all)]).toEqual([true, false])
+      expect(code).toBe(exitCode(0))
     }),
   processBudget,
 )

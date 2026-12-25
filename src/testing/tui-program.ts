@@ -1,9 +1,12 @@
 import * as Config from "effect/Config"
+import * as Data from "effect/Data"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Schedule from "effect/Schedule"
+import * as Stream from "effect/Stream"
 
 import { BunFileSystem } from "@effect/platform-bun"
 import { runTui } from "@efftui/app/run-tui.ts"
@@ -11,15 +14,19 @@ import { Editor } from "@efftui/editor/Editor.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { SessionRevision } from "@efftui/session/writes.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { OmarchyTheme } from "@efftui/theme/OmarchyTheme.ts"
+import type { OmarchyCurrent } from "@efftui/theme/OmarchyTheme.ts"
+import { builtInThemes } from "@efftui/theme/catalog.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as TracerFixtures from "@efftui/tracer/fixtures.ts"
 
-import { appLayerOn } from "./app-layer.ts"
+import { appConfigTestLayer, appLayerWith } from "./app-layer.ts"
 
 /*
  * The TUI in this process's terminal, with an export and an editor that last until the test has written
  * `<name>-may-end` in `$TUI_PROGRAM_DIRECTORY`, also when they are interrupted. They write `<name>-started`,
- * `<name>-interrupted` and `<name>-ended` there.
+ * `<name>-interrupted` and `<name>-ended` there. Once the test has written `theme-may-end`, the theme has a colour that
+ * cannot be read, which crashes the shell.
  */
 
 const located = TracerFixtures.span({
@@ -28,15 +35,24 @@ const located = TracerFixtures.span({
   attributes: `[["@effect/devtools/trace","handler (/srv/app/src/orders.ts:42:7)"]]`,
 })
 
+const allowed = Effect.fnUntraced(
+  function* (directory: string, name: string) {
+    const fs = yield* FileSystem.FileSystem
+
+    yield* fs
+      .exists(`${directory}/${name}-may-end`)
+      .pipe(Effect.repeat({ schedule: Schedule.spaced(Duration.millis(10)), until: (exists) => exists }))
+  },
+  Effect.orDie,
+  Effect.provide(BunFileSystem.layer),
+)
+
 const workIn = (directory: string) =>
   Effect.fnUntraced(
     function* (name: string) {
       const fs = yield* FileSystem.FileSystem
       const reached = (step: string) => fs.writeFileString(`${directory}/${name}-${step}`, "")
-
-      const mayEnd = fs
-        .exists(`${directory}/${name}-may-end`)
-        .pipe(Effect.repeat({ schedule: Schedule.spaced(Duration.millis(10)), until: (exists) => exists }))
+      const mayEnd = allowed(directory, name)
 
       yield* reached("started")
       yield* mayEnd.pipe(
@@ -73,6 +89,32 @@ const slowEditor = (work: Work) =>
     ),
   )
 
+const { background, ...readableColors } = builtInThemes.nord.palette
+
+const readableTheme: OmarchyCurrent = { title: "Nord", palette: { background, ...readableColors } }
+
+/** Its background is no field of its own, so comparing it with another palette does not read it. */
+class UnreadablePalette extends Data.Class<typeof readableColors> {
+  get background(): typeof background {
+    throw new Error("the background broke")
+  }
+}
+
+const unreadableTheme: OmarchyCurrent = { title: "Unreadable", palette: new UnreadablePalette(readableColors) }
+
+const breakingTheme = (directory: string) =>
+  Layer.succeed(
+    OmarchyTheme,
+    OmarchyTheme.of({
+      current: Stream.concat(
+        Stream.make(Option.some(readableTheme)),
+        allowed(directory, "theme").pipe(Effect.as(Option.some(unreadableTheme)), Stream.fromEffect),
+      ),
+    }),
+  )
+
+const onOmarchy = appConfigTestLayer({ server: { port: 0 }, theme: "omarchy" })
+
 const oneSpan = Layer.effectDiscard(SpanStore.use((store) => store.ingest(TracerFixtures.reported(located))))
 
 runTui((terminal) =>
@@ -81,9 +123,12 @@ runTui((terminal) =>
     Effect.map((directory) => {
       const work = workIn(directory)
 
-      return Layer.mergeAll(oneSpan, slowExport(work), slowEditor(work).pipe(Layer.provide(terminal))).pipe(
-        Layer.provideMerge(appLayerOn(0, terminal)),
-      )
+      return Layer.mergeAll(
+        oneSpan,
+        breakingTheme(directory),
+        slowExport(work),
+        slowEditor(work).pipe(Layer.provide(terminal)),
+      ).pipe(Layer.provideMerge(appLayerWith(onOmarchy, terminal)))
     }),
     Layer.unwrap,
   ),

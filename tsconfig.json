@@ -172,14 +172,6 @@
             }
           },
           {
-            "include": ["src/app/run-tui.ts", "src/app/machine.test.ts"],
-            "options": {
-              "diagnosticSeverity": {
-                "anyUnknownInErrorContext": "off"
-              }
-            }
-          },
-          {
             "include": ["src/metrics/metric-view.ts"],
             "options": {
               "diagnosticSeverity": {

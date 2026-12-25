@@ -54,9 +54,10 @@ const effectRunners = [
     "Run an Effect only at an edge: BunRuntime.runMain in an entrypoint, a test, or a helper under src/testing. Elsewhere return the Effect to the caller.",
 }))
 
-const safeText = (element: string, styled = true) => ({
+const safeText = (element: string) => ({
   element,
-  message: `Use ${element === "text" ? "SafeText" : "SafeSpan"} from src/ui/SafeText.tsx${styled ? ", styled with attributes" : ""}: it writes every string through displayText, so app text cannot put control characters on the terminal.`,
+  message:
+    "Write the view as an Effect UI component and its text with safeText or textLine from src/ui/text.ts: they write every string through displayText, so app text cannot put control characters on the terminal.",
 })
 
 /**
@@ -72,7 +73,6 @@ export default defineConfig(
         jsPlugins: [{ name: "efftui", specifier: efftuiPlugin }],
         rules: {
           "efftui/no-aliased-service-constructor-imports": "error",
-          "efftui/no-app-actor-import": "error",
           "efftui/no-manual-effect-run-in-tests": "error",
           "efftui/no-nested-yield": "error",
           "efftui/no-non-ascii-string-raw": "error",
@@ -119,16 +119,12 @@ export default defineConfig(
           "react/forbid-elements": [
             "error",
             {
-              forbid: [
-                safeText("text", false),
-                safeText("span", false),
-                ...["b", "strong", "i", "em", "u", "a"].map((element) => safeText(element)),
-              ],
+              forbid: ["text", "span", "b", "strong", "i", "em", "u", "a"].map(safeText),
             },
           ],
           // A DOM attribute list: OpenTUI's intrinsic elements take renderable props such as flexDirection and fg.
           "react/no-unknown-property": "off",
-          // Option.match and Array.match take JSX-returning callbacks under onSome, onEmpty and the like, run them during render and return elements, not component types, so they define no component (src/ui/WhichKey.tsx).
+          // Option.match and Array.match take JSX-returning callbacks under onSome, onEmpty and the like, run them during render and return elements, not component types, so they define no component.
           "react/no-unstable-nested-components": ["error", { propNamePattern: "on*" }],
           // tsconfig.json compiles JSX with the automatic runtime (jsx: react-jsx, jsxImportSource: @opentui/react), so React need not be in scope.
           "react/react-in-jsx-scope": "off",

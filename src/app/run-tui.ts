@@ -1,4 +1,5 @@
 import * as Context from "effect/Context"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
@@ -10,9 +11,8 @@ import type { Terminal } from "@efftui/terminal/Terminal.ts"
 import { terminalLayer } from "@efftui/terminal/Terminal.ts"
 import { createCliRenderer, RendererControlState } from "@opentui/core"
 import type { CliRenderer } from "@opentui/core"
-import { join } from "@xstate/effect"
 
-import { mountApp } from "./mount.tsx"
+import { mountApp } from "./mount.ts"
 import type { AppLayer } from "./runtime.ts"
 
 class RendererStartError extends Schema.TaggedError<RendererStartError, { readonly brand: unique symbol }>()(
@@ -71,12 +71,10 @@ export const tuiProgram = <E>(layerFor: LayerFor<E>) =>
     Effect.gen(function* () {
       const renderer = yield* startRenderer
       const services = yield* Layer.build(layerFor(terminalLayer(renderer)))
-      const actor = yield* mountApp(renderer, Layer.succeedContext(services))
+      const app = yield* mountApp(renderer, Layer.succeedContext(services))
       const remote = Context.getOption(services, RemoteSession)
 
-      // @xstate/effect types the failure of `join` as unknown; the next step makes it a defect.
-      yield* join(actor).pipe(
-        Effect.orDie,
+      yield* Deferred.await(app.quit).pipe(
         Effect.raceFirst(
           Option.match(remote, { onNone: () => Effect.never, onSome: (session) => session.incompatible }),
         ),

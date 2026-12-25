@@ -10,7 +10,7 @@ import * as Scope from "effect/Scope"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
-import { mountApp } from "@efftui/app/mount.tsx"
+import { mountApp } from "@efftui/app/mount.ts"
 import { appLayer } from "@efftui/app/runtime.ts"
 import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"

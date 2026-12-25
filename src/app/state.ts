@@ -10,7 +10,7 @@ export const Pane = Schema.Literals(["main", "details"])
 
 export type Pane = typeof Pane.Type
 
-const Overlay = Schema.Literals(["help", "attach", "themes"])
+export const Overlay = Schema.Literals(["help", "attach", "themes"])
 
 type Overlay = typeof Overlay.Type
 
@@ -32,7 +32,7 @@ export const AppState = Schema.Struct({
 
 export const initialState: AppState = { focus: "main", surface: "clients", views: defaultViews, modes: ["base"] }
 
-type Step = (state: AppState) => AppState
+export type Step = (state: AppState) => AppState
 
 export const topMode = ({ modes }: Pick<AppState, "modes">): Mode => Array.lastNonEmpty(modes)
 

@@ -413,29 +413,6 @@ export const impossible = (n: number) => n > 10 && n < 5
 export const copied = [...[1, 2, 3]]
 `
 
-const appActorImports = `import { appActor, focusAtom } from "@efftui/app/atoms.ts"
-import { appActor as compiled } from "@efftui/app/atoms.js"
-import { appActor as fromRoot } from "@efftui/atoms.ts"
-import { appActor as sibling } from "./atoms"
-import * as Atoms from "@efftui/app/atoms.ts"
-import { modeAtom } from "@efftui/app/atoms.ts"
-import { clientsAtom } from "@efftui/clients/atoms.ts"
-
-export { appActor as actor } from "@efftui/app/atoms.ts"
-
-export * from "@efftui/app/atoms.ts"
-
-export const lazyAtoms = () => import("@efftui/app/atoms.ts")
-
-export const lazyRegister = () => import("@efftui/keymap/register.ts")
-
-export const requiredAtoms = () => require("@efftui/app/atoms.ts")
-
-export const requiredRegister = () => require("@efftui/keymap/register.ts")
-
-export const atoms = [appActor, focusAtom, compiled, fromRoot, sibling, Atoms, modeAtom, clientsAtom]
-`
-
 const viewText = `import type * as OpenTui from "@effect/ui-opentui/OpenTui"
 import { safeText } from "@efftui/ui/text.ts"
 
@@ -452,11 +429,6 @@ export const destructured = (h: H, name: string) => {
 }
 
 export const safe = (h: H, row: { readonly text: string }) => h.box.children(safeText(h, {}, row.text))
-`
-
-const appActorInMount = `import { appActor } from "./atoms.ts"
-
-export const actor = appActor
 `
 
 const viewImportsAnotherView = `import { waterfall } from "@efftui/tracer/views/waterfall/machine.ts"
@@ -1077,45 +1049,6 @@ it.live(
 )
 
 it.live(
-  "importing, re-exporting, lazily loading or requiring the app actor from an atoms module is reported, so the keymap stays the only sender of app events, and the app's selectors are not",
-  () =>
-    Effect.gen(function* () {
-      const result = yield* lintPolicy(appActorImports, "src/keymap/policy.ts")
-
-      expect(result.exitCode).toBe(rejected)
-      expect(result.reported).toEqual([
-        "efftui(no-app-actor-import):1",
-        "efftui(no-app-actor-import):11",
-        "efftui(no-app-actor-import):13",
-        "efftui(no-app-actor-import):17",
-        "efftui(no-app-actor-import):2",
-        "efftui(no-app-actor-import):3",
-        "efftui(no-app-actor-import):4",
-        "efftui(no-app-actor-import):5",
-        "efftui(no-app-actor-import):9",
-      ])
-    }),
-  30_000,
-)
-
-it.live(
-  "src/app/mount.tsx and test files may import the app actor, and a mount.tsx elsewhere may not",
-  () =>
-    Effect.gen(function* () {
-      const inMount = yield* lintPolicy(appActorInMount, "src/app/mount.tsx")
-      const inATest = yield* lintPolicy(appActorInMount, "src/app/policy.test.ts")
-      const atTheRoot = yield* lintPolicy(appActorInMount, "src/mount.tsx")
-      const elsewhere = yield* lintPolicy(appActorInMount, "src/keymap/mount.tsx")
-
-      expect(inMount.reported).toEqual([])
-      expect(inATest.reported).toEqual([])
-      expect(atTheRoot.reported).toEqual(["efftui(no-app-actor-import):1"])
-      expect(elsewhere.reported).toEqual(["efftui(no-app-actor-import):1"])
-    }),
-  30_000,
-)
-
-it.live(
   "a view importing, re-exporting, lazily loading or requiring another view is reported, in its own section or another, and its own folder and app/views.ts are not",
   () =>
     Effect.gen(function* () {
@@ -1147,7 +1080,7 @@ it.live(
       const result = yield* lintBoundaries({
         "src/metrics/views/tree/machine.ts": viewImportsItsSection,
         "src/metrics/atoms.ts": importsWirings,
-        "src/app/mount.tsx": importsWirings,
+        "src/app/mount.ts": importsWirings,
       })
 
       expect(result.exitCode).toBe(rejected)
@@ -1168,7 +1101,7 @@ it.live(
         "src/tracer/views/flame/machine.ts": viewImportsViewSpellings,
         "src/metrics/atoms.ts": importsWiringSpellings,
         "src/tracer/atoms.ts": sectionImportsItsWiringSpellings,
-        "src/app/mount.tsx": importsWiringSpellings,
+        "src/app/mount.ts": importsWiringSpellings,
       })
 
       expect(result.exitCode).toBe(rejected)
@@ -1194,7 +1127,7 @@ it.live(
         "src/keymap/keybind.ts": importsTreeViewAtoms,
         "src/commands/selection.ts": importsTreeViewAtoms,
         "src/app/Header.tsx": importsTreeViewAtoms,
-        "src/app/mount.tsx": importsTreeViewAtoms,
+        "src/app/mount.ts": importsTreeViewAtoms,
         "src/keymap/register.ts": importsTreeViewAtoms,
         "src/testing/tracer-app.ts": importsTreeViewAtoms,
         "src/ui/layout.test.tsx": importsTreeViewAtoms,
@@ -1233,7 +1166,7 @@ it.live(
 )
 
 it.live(
-  "a raw <text>, <span> or styled text element is reported outside src/ui/SafeText.tsx, and SafeText with SafeSpan is not",
+  "a raw <text>, <span> or styled text element is reported, and a component is not",
   () =>
     Effect.gen(function* () {
       const result = yield* lintPolicy(rawText, "src/policy.tsx")

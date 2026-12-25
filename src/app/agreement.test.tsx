@@ -247,9 +247,10 @@ test("the first frame after v shows the view the header names", async () => {
   await showFocused(setup, "tracer")
   await AppSession.frameShowing(setup, "view 1/5")
 
-  // Outside act(), as in a terminal: act() would also finish the React work that a frame can come before.
+  // A timer draws the frames, so the microtasks of the key come first. act() would also finish later work.
   const frames = await AppSession.inOrder(Array.makeBy(10, Function.identity), async () => {
     setup.mockInput.pressKey("v")
+    await Promise.resolve()
     await setup.renderOnce()
 
     return setup.captureCharFrame()

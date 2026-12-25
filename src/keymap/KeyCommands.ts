@@ -11,8 +11,8 @@ import type { CommandId } from "./keybind.ts"
 type Listener = (command: CommandId) => void
 
 /**
- * Carries each command the keymap matches to the components that listen for it, inside the key press. `EffectActor.send`
- * only queues, so a component is ahead of the machines: it has the new state before the next key of the same read.
+ * Carries each command the keymap matches to the components that listen for it, inside the key press, so they all have
+ * their new state before the next key of the same terminal read.
  */
 export class KeyCommands extends Context.Service<
   KeyCommands,
