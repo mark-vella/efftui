@@ -129,7 +129,7 @@ const showFocused = async (setup: TestRendererSetup, key: AppSession.Key, viewKe
 const colorKey = (color: RGBA) => color.toInts().join(",")
 
 const lightColors = new Set(
-  Array.map(Record.values(builtInThemes["github-light"].palette), (hex) => colorKey(RGBA.fromHex(hex))),
+  Array.map(Record.values(builtInThemes["github-light"].palette), Function.flow(RGBA.fromHex, colorKey)),
 )
 
 const drawnSpans = (setup: TestRendererSetup) => Array.flatMap(setup.captureSpans().lines, (line) => line.spans)

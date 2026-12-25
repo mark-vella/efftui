@@ -276,8 +276,9 @@ it.live("fetch exactly the recorded sources", () =>
       ["ARCHIVES", 1],
       ["MPL", 0],
     ] as const) {
-      const fetched = Array.map(heredoc(fetch, list), (line) =>
-        Function.pipe(line, String.split(" "), Array.drop(leadingFields), Array.join(" ")),
+      const fetched = Array.map(
+        heredoc(fetch, list),
+        Function.flow(String.split(" "), Array.drop(leadingFields), Array.join(" ")),
       )
 
       const expected = Function.pipe(
@@ -329,7 +330,7 @@ it.live("pin the recorded Bun release in the rebuild image and script", () =>
 
     const verifiedZips = Array.map(
       Array.fromIterable(dockerfile.matchAll(/asset=(\S+) sum=([0-9a-f]{64})/g)),
-      (match) => Function.pipe(match, Array.drop(1), Array.join(" ")),
+      Function.flow(Array.drop(1), Array.join(" ")),
     )
 
     const releasedZips = Array.map(

@@ -99,13 +99,11 @@ const openPicker = async (setup: TestRendererSetup) => {
   return AppSession.frameShowing(setup, "╭─ Themes ")
 }
 
-const listedRows = (frame: string) =>
-  Function.pipe(
-    frame,
-    String.split("\n"),
-    Array.map((line) => Option.fromNullishOr(/ │ [▸ ] (\S.*?)(?: {2}current)? +│/.exec(line)?.[1])),
-    Array.getSomes,
-  )
+const listedRows = Function.flow(
+  String.split("\n"),
+  Array.map((line) => Option.fromNullishOr(/ │ [▸ ] (\S.*?)(?: {2}current)? +│/.exec(line)?.[1])),
+  Array.getSomes,
+)
 
 test("with Omarchy, the picker lists Omarchy's current theme first, and choosing it paints that theme", async () => {
   const home = await homeConfiguredFor("tokyo-night")

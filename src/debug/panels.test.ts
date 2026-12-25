@@ -85,7 +85,7 @@ const rowsOf = (view: PanelView) =>
   )
 
 const reachView = (pane: MountedPanel, predicate: (view: PanelView) => boolean) =>
-  TestComponent.reach(pane, (model) => predicate(panelView(model))).pipe(Effect.map(panelView))
+  TestComponent.reach(pane, Function.flow(panelView, predicate)).pipe(Effect.map(panelView))
 
 const isCaptured = (view: PanelView) => view.phase === "captured"
 

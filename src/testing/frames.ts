@@ -5,12 +5,10 @@ import * as String from "effect/String"
 
 import type { TestRendererSetup } from "@opentui/core/testing"
 
-const insideFrames = (row: string) =>
-  Function.pipe(
-    row,
-    String.split("││"),
-    Array.map((part) => part.replace(/^│/, "").replace(/ *│?$/, "")),
-  )
+const insideFrames = Function.flow(
+  String.split("││"),
+  Array.map((part) => part.replace(/^│/, "").replace(/ *│?$/, "")),
+)
 
 const isPadded = (rows: ReadonlyArray<string>) => Array.every(rows, (row) => row === "" || row.startsWith(" "))
 

@@ -145,12 +145,10 @@ const values = [
 
 const keptPart = (shown: string) => shown.replace(/ ?…$/u, "")
 
-const tokensOf = (text: string) =>
-  Function.pipe(
-    text,
-    String.split(/\s+/u),
-    Array.filter((token) => token !== ""),
-  )
+const tokensOf = Function.flow(
+  String.split(/\s+/u),
+  Array.filter((token) => token !== ""),
+)
 
 const isSoundCut = (value: string, shown: string, cells: number) => {
   const kept = keptPart(shown)

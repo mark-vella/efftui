@@ -71,10 +71,7 @@ const crash = Effect.fnUntraced(function* (section: MountedSection, pane: PaneNa
       ),
       Match.orElse(() => Option.none()),
     ),
-  ).pipe(
-    Option.flatMap((id) => Option.fromUndefinedOr(section.instance(id))),
-    Option.getOrThrow,
-  )
+  ).pipe(Option.flatMap(Function.flow(section.instance, Option.fromUndefinedOr)), Option.getOrThrow)
 
   yield* instance.dispatch({})
 })
@@ -152,10 +149,10 @@ it.effect("the section tells its parent the session's latest view after each com
 
     yield* TestComponent.reach(session, () => true)
     yield* DebugPanes.submitAttach(DebugSessions.checkoutUrl.href)
-    const attached = yield* TestComponent.reach(session, (shown) => SessionView.guards.Attached(sessionView(shown)))
+    const attached = yield* TestComponent.reach(session, Function.flow(sessionView, SessionView.guards.Attached))
     const afterAttach = lastTold(section)
     yield* TestComponent.press("debug.detach")
-    yield* TestComponent.reach(session, (shown) => SessionView.guards.Detached(sessionView(shown)))
+    yield* TestComponent.reach(session, Function.flow(sessionView, SessionView.guards.Detached))
     const afterDetach = lastTold(section)
     yield* DebugPanes.submitAttach(DebugSessions.checkoutUrl.href)
     yield* TestComponent.press("debug.detach")

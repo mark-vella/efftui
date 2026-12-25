@@ -2,6 +2,7 @@ import * as Array from "effect/Array"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Ref from "effect/Ref"
@@ -152,7 +153,7 @@ export const fakeGitHubWithTokenLayer = (maybeToken: Option.Option<string>) =>
 
       return Option.match(maybeRelease, {
         onNone: () => notFound,
-        onSome: (found) => HttpServerResponse.jsonUnsafe(releaseJson(found)),
+        onSome: Function.flow(releaseJson, HttpServerResponse.jsonUnsafe),
       })
     })
 

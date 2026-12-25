@@ -9,8 +9,9 @@ import * as TestConsole from "effect/testing/TestConsole"
 
 import { appLogFormat } from "@efftui/app/logger.ts"
 
-const withoutTimestampAndFiber = Logger.map(appLogFormat, (line) =>
-  Function.pipe(line, String.replace(/^timestamp=\S+ /, ""), String.replace(/ fiber=#\d+/, "")),
+const withoutTimestampAndFiber = Logger.map(
+  appLogFormat,
+  Function.flow(String.replace(/^timestamp=\S+ /, ""), String.replace(/ fiber=#\d+/, "")),
 )
 
 const decodeLines = Schema.decodeUnknownEffect(Schema.Array(Schema.String))

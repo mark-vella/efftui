@@ -249,4 +249,4 @@ const aetherPalette = (colors: OmarchyColors): Theme => {
  * The palette for an Omarchy theme without its own Neovim colourscheme, from the colours aether.nvim v3 derives from
  * the theme's colours, made {@link legible}.
  */
-export const fromOmarchyColors = (colors: OmarchyColors): Theme => Legible.legible(aetherPalette(colors))
+export const fromOmarchyColors = Function.flow(aetherPalette, Legible.legible)

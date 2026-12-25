@@ -71,20 +71,18 @@ const themeRows = (
 
   return Array.match(view.entries, {
     onEmpty: () => [safeText(h, { fg: theme.textMuted }, "  No themes match")],
-    onNonEmpty: (entries) =>
-      Function.pipe(
-        entries,
-        Array.drop(top),
-        Array.take(rows),
-        Array.map((entry, index) =>
-          themeRow(h, {
-            theme,
-            entry,
-            highlighted: Option.contains(view.cursor, top + index),
-            chosen: entry.id === view.selected,
-          }),
-        ),
+    onNonEmpty: Function.flow(
+      Array.drop(top),
+      Array.take(rows),
+      Array.map((entry, index) =>
+        themeRow(h, {
+          theme,
+          entry,
+          highlighted: Option.contains(view.cursor, top + index),
+          chosen: entry.id === view.selected,
+        }),
       ),
+    ),
   })
 }
 

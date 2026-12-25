@@ -2335,9 +2335,8 @@ const debuggeeFrameWhere = (setup: TestRendererSetup, predicate: (frame: string)
 
 const squeezed = (row: string) => row.replaceAll(/(\S) {2,}/g, "$1  ").trimEnd()
 
-const showingRow = (text: string) => (frame: string) =>
-  Function.pipe(
-    frame,
+const showingRow = (text: string) =>
+  Function.flow(
     String.split("\n"),
     Array.some((row) => squeezed(row).includes(text)),
   )

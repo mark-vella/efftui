@@ -220,7 +220,7 @@ export const padStartToCells: {
 
 const lineBreak = /\r\n|[\n\r\u2028\u2029]/
 
-export const firstLine = (text: string) => Function.pipe(text, String.split(lineBreak), Array.headNonEmpty)
+export const firstLine = Function.flow(String.split(lineBreak), Array.headNonEmpty)
 
 const packed = (pieces: ReadonlyArray<string>, cells: number, joiner: string): ReadonlyArray<string> =>
   Array.reduce(pieces, Array.empty<string>(), (rows, piece) =>

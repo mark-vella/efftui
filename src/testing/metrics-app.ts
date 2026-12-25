@@ -64,7 +64,7 @@ export const connectMetricsApp = Effect.fnUntraced(function* (
   const current = yield* Ref.make(metrics)
   const requests = yield* SubscriptionRef.make(0)
 
-  const send = Ref.get(current).pipe(Effect.flatMap((latest) => writer.write(snapshotLine(latest))))
+  const send = Ref.get(current).pipe(Effect.flatMap(Function.flow(snapshotLine, writer.write)))
 
   const answer = SubscriptionRef.updateAndGet(requests, (count) => count + 1).pipe(
     Effect.flatMap((request) => (Array.contains(unanswered, request) ? Effect.void : send)),

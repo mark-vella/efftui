@@ -118,7 +118,7 @@ const problemOf = (failure: DebugFailure, now: DateTime.Utc) =>
         remedy: "TakeControl",
       }),
     AgentControlDisabled: () => followMessage("agent control is off; enable it in the TUI before requesting control"),
-    StaleState: (stale) => stale.pipe(staleProblem, followMessage),
+    StaleState: Function.flow(staleProblem, followMessage),
     CommandBusy: () =>
       followMessage("another debugger command is still running; wait for it to finish before trying again"),
     OutcomeUnknown: (failed) =>

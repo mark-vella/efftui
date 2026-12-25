@@ -242,12 +242,11 @@ const histogramQuantiles = (view: MetricView.MetricView, columns: number) => {
   ]
 }
 
-const reportedQuantiles = (maybeSeries: Option.Option<SeriesHistory>) =>
-  maybeSeries.pipe(
-    Option.filter(SeriesHistory.isAnyOf(["Summary"])),
-    Option.flatMap((summary) => Array.last(summary.samples)),
-    Option.match({ onNone: () => [], onSome: (sample) => sample.quantiles }),
-  )
+const reportedQuantiles = Function.flow(
+  Option.filter(SeriesHistory.isAnyOf(["Summary"])),
+  Option.flatMap((summary) => Array.last(summary.samples)),
+  Option.match({ onNone: () => [], onSome: (sample) => sample.quantiles }),
+)
 
 const summaryQuantiles = (view: MetricView.MetricView, maybeSeries: Option.Option<SeriesHistory>, columns: number) => [
   ...maybeSeries.pipe(

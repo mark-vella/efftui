@@ -35,7 +35,7 @@ export const closeSession = async () => {
   await close()
 }
 
-export const letTimePass = (duration: Duration.Input) => Effect.runPromise(Effect.sleep(duration))
+export const letTimePass = Function.flow(Effect.sleep, Effect.runPromise)
 
 /** Lets what waits for this turn of the event loop run. */
 export const nextTurn = () => Effect.runPromise(Effect.yieldNow)

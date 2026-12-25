@@ -52,12 +52,10 @@ export const blank = DetailLine.Blank()
 
 export const mostFactLabelCells = (columns: number) => Number.max(Math.floor(columns / 3), 8)
 
-const factLabelWidths = (lines: ReadonlyArray<DetailLine>) =>
-  Function.pipe(
-    lines,
-    Array.filter(DetailLine.$is("Fact")),
-    Array.map((line) => DisplayText.cellWidth(DisplayText.displayText(line.label))),
-  )
+const factLabelWidths = Function.flow(
+  Array.filter(DetailLine.$is("Fact")),
+  Array.map((line) => DisplayText.cellWidth(DisplayText.displayText(line.label))),
+)
 
 export const factLabelCells: {
   (columns: number): (lines: ReadonlyArray<DetailLine>) => number
