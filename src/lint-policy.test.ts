@@ -530,26 +530,6 @@ import { wiring } from "./wiring.ts"
 export const used = [tracer, waterfall, wiring]
 `
 
-const rawText = `import { SafeSpan, SafeText } from "./SafeText.tsx"
-
-export const Raw = ({ name }: { readonly name: string }) => <text>{name}</text>
-
-export const RawSpan = ({ name }: { readonly name: string }) => <SafeText><span>{name}</span></SafeText>
-
-export const Safe = ({ name }: { readonly name: string }) => <SafeText><SafeSpan>{name}</SafeSpan></SafeText>
-
-export const Styled = ({ name }: { readonly name: string }) => (
-  <SafeText>
-    <b>{name}</b>
-    <strong>{name}</strong>
-    <i>{name}</i>
-    <em>{name}</em>
-    <u>{name}</u>
-    <a href="https://effect.website">{name}</a>
-  </SafeText>
-)
-`
-
 const effectRunners = [
   "runCallback",
   "runCallbackWith",
@@ -1160,27 +1140,6 @@ it.live(
       expect(result.reported).toEqual([
         "src/tracer/views/tree/tracer-app.test.ts:2 otherView",
         "src/tracer/views/tree/tracer-app.test.ts:3 wiringFromView",
-      ])
-    }),
-  30_000,
-)
-
-it.live(
-  "a raw <text>, <span> or styled text element is reported, and a component is not",
-  () =>
-    Effect.gen(function* () {
-      const result = yield* lintPolicy(rawText, "src/policy.tsx")
-
-      expect(result.exitCode).toBe(rejected)
-      expect(result.reported).toEqual([
-        "react(forbid-elements):11",
-        "react(forbid-elements):12",
-        "react(forbid-elements):13",
-        "react(forbid-elements):14",
-        "react(forbid-elements):15",
-        "react(forbid-elements):16",
-        "react(forbid-elements):3",
-        "react(forbid-elements):5",
       ])
     }),
   30_000,

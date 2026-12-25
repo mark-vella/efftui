@@ -24,8 +24,6 @@
     "allowUnusedLabels": false,
     "noErrorTruncation": true,
     "skipLibCheck": true,
-    "jsx": "react-jsx",
-    "jsxImportSource": "@opentui/react",
     "paths": {
       "@efftui/*": ["./src/*"]
     },
@@ -51,7 +49,6 @@
           "effect/process",
           "effect/schema/VariantSchema",
           "effect/schema/Model",
-          "@effect/atom-react",
           "@effect/platform-bun",
           "@effect/platform-node-shared/NodeCrypto",
           "effect/Logger",
@@ -111,7 +108,6 @@
                 "@effect/vitest",
                 "effect/Arbitrary",
                 "effect/testing/TestSchema",
-                "@effect/atom-react",
                 "@effect/platform-bun",
                 "@effect/platform-node-shared/NodeCrypto",
                 "effect/Logger",

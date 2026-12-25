@@ -54,12 +54,6 @@ const effectRunners = [
     "Run an Effect only at an edge: BunRuntime.runMain in an entrypoint, a test, or a helper under src/testing. Elsewhere return the Effect to the caller.",
 }))
 
-const safeText = (element: string) => ({
-  element,
-  message:
-    "Write the view as an Effect UI component and its text with safeText or textLine from src/ui/text.ts: they write every string through displayText, so app text cannot put control characters on the terminal.",
-})
-
 /**
  * The project's own lint entries. The reference rules are in `tools/oxlint/config.ts`, which an update replaces.
  * Every rule named here needs a fixture in `tools/fence/`, or `bun run fence` fails.
@@ -114,24 +108,7 @@ export default defineConfig(
         },
       },
       {
-        files: ["src/**/*.tsx"],
-        rules: {
-          "react/forbid-elements": [
-            "error",
-            {
-              forbid: ["text", "span", "b", "strong", "i", "em", "u", "a"].map(safeText),
-            },
-          ],
-          // A DOM attribute list: OpenTUI's intrinsic elements take renderable props such as flexDirection and fg.
-          "react/no-unknown-property": "off",
-          // Option.match and Array.match take JSX-returning callbacks under onSome, onEmpty and the like, run them during render and return elements, not component types, so they define no component.
-          "react/no-unstable-nested-components": ["error", { propNamePattern: "on*" }],
-          // tsconfig.json compiles JSX with the automatic runtime (jsx: react-jsx, jsxImportSource: @opentui/react), so React need not be in scope.
-          "react/react-in-jsx-scope": "off",
-        },
-      },
-      {
-        // Effect's Context.Service statics use and useSync read as React hooks. These files hold no component.
+        // This project has no React: the reference rule reads the statics use and useSync of Effect's Context.Service as hooks.
         files: [
           "src/**/*.test.{ts,tsx}",
           "src/testing/**",
