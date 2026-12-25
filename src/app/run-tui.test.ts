@@ -209,7 +209,7 @@ it.live(
 )
 
 it.live(
-  "SIGTERM while the editor has the terminal writes nothing over the editor, waits for it and ends with 130",
+  "SIGTERM while the editor has the terminal writes nothing over the editor, waits for it, ends with 130 and prints no error",
   () =>
     Effect.gen(function* () {
       const tui = yield* startTui
@@ -229,11 +229,13 @@ it.live(
       const code = yield* tui.handle.exitCode
       const ended = yield* tui.ended("editor")
       const all = yield* tui.written
+      const errors = yield* tui.errors
 
       expect(whileEditing.length).toBe(handedOver.length)
-      expect({ ended, code, heldAtTheEnd: holdsTerminal(all) }).toEqual({
+      expect({ ended, code, errors, heldAtTheEnd: holdsTerminal(all) }).toEqual({
         ended: true,
         code: exitCode(130),
+        errors: "",
         heldAtTheEnd: false,
       })
     }),

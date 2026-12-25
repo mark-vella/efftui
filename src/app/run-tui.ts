@@ -46,8 +46,9 @@ const closeRenderer = (renderer: CliRenderer) =>
   )
 
 /**
- * Gives the terminal back as soon as the app has ended, while its last work may still run. A program that has the
- * terminal, such as the editor, keeps it until it ends.
+ * Gives the terminal back as soon as the app has ended, while its last work may still run. While another program, such as
+ * the editor, has the terminal, the renderer stays open: `Terminal.handOver` resumes it when that program ends, and dies
+ * on a closed one.
  */
 const restoreTerminal = (renderer: CliRenderer) =>
   Effect.suspend(() =>
