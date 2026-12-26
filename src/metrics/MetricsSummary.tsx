@@ -3,7 +3,8 @@ import { Array, Option } from "effect"
 import { useCommandKeys } from "@efftui/keymap/hooks.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
-import { SafeSpan, SafeText } from "@efftui/ui/SafeText.tsx"
+import { Runs } from "@efftui/ui/Runs.tsx"
+import { SafeText } from "@efftui/ui/SafeText.tsx"
 import { useTheme } from "@efftui/ui/use-theme.ts"
 import type { PollingSummary } from "./facts.ts"
 import { Freshness, intervalText, lastPollText, stalledText } from "./provenance.ts"
@@ -54,11 +55,14 @@ export const MetricsSummary = ({
     ...Array.map(lastPollText(summary.lastPoll), (text) => ({ text, color: theme.textMuted, priority: 1 }))
   ]
 
+  const shown = Array.map(fittingByPriority(segments, columns), (segment, index) => ({
+    text: `${index === 0 ? "" : separator}${segment.text}`,
+    color: segment.color
+  }))
+
   return (
     <SafeText height={1} flexShrink={0} wrapMode="none" truncate fg={theme.textMuted}>
-      {fittingByPriority(segments, columns).map((segment, index) => (
-        <SafeSpan key={index} fg={segment.color}>{`${index === 0 ? "" : separator}${segment.text}`}</SafeSpan>
-      ))}
+      <Runs runs={shown} style={(segment) => ({ fg: segment.color })} />
     </SafeText>
   )
 }

@@ -7,7 +7,7 @@ import { appLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
-import { frameShowing, noticeRow, press, startSession, statusRow } from "@efftui/testing/app-session.ts"
+import { frameShowing, noticeRow, press, pressEach, startSession, statusRow } from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
 import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
@@ -200,15 +200,11 @@ describe("the Tracer's Heatmap view", () => {
   test("l and k move the cursor to later and slower cells, and the details follow", async () => {
     const { setup } = await showNarrowHeatmap()
 
-    for (const _ of Array.range(1, 20)) {
-      await press(setup, "l")
-    }
+    await pressEach(setup, Array.replicate("l", 20))
 
     const later = detailsRows(setup)
 
-    for (const _ of Array.range(1, 4)) {
-      await press(setup, "k")
-    }
+    await pressEach(setup, Array.replicate("k", 4))
 
     await press(setup, "l")
 

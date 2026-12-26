@@ -1,5 +1,5 @@
 import { BunRuntime } from "@effect/platform-bun"
-import { Array, Config, Duration, Effect } from "effect"
+import { Array, Config, Duration, Effect, Layer } from "effect"
 import { DevTools } from "effect/devtools"
 
 import { maxRetainedChildren } from "@efftui/tracer/SpanTree.ts"
@@ -23,8 +23,10 @@ const largeTrace = Effect.gen(function* () {
   return yield* Effect.never
 }).pipe(Effect.withSpan("large.root"))
 
-Config.String("DEVTOOLS_URL").pipe(
+const devTools = Config.String("DEVTOOLS_URL").pipe(
   Config.withDefault("ws://localhost:34437/?name=large-trace"),
-  Effect.flatMap((url) => largeTrace.pipe(Effect.provide(DevTools.layer(url)))),
-  BunRuntime.runMain
+  Effect.map((url) => DevTools.layer(url)),
+  Layer.unwrap
 )
+
+largeTrace.pipe(Effect.provide(devTools), BunRuntime.runMain)

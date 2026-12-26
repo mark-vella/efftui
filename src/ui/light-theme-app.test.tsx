@@ -10,7 +10,7 @@ import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { FiberId, RemoteValue, SpanFrame } from "@efftui/debugger/EffectDebugger.ts"
 import type { DebugSession } from "@efftui/debugger/EffectDebugger.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
-import { frameShowing, press, pressLeader, startSession } from "@efftui/testing/app-session.ts"
+import { frameShowing, press, pressEach, pressLeader, startSession } from "@efftui/testing/app-session.ts"
 import type { Key } from "@efftui/testing/app-session.ts"
 import { attachedTo } from "@efftui/testing/debug-session.ts"
 import { counter, frequency, polledMetrics, summary } from "@efftui/testing/metrics-app.ts"
@@ -101,9 +101,7 @@ const showFocused = async (setup: TestRendererSetup, key: Key, viewKeys: Readonl
   await press(setup, "p")
   await press(setup, key)
 
-  for (const viewKey of viewKeys) {
-    await press(setup, viewKey)
-  }
+  await pressEach(setup, viewKeys)
 }
 
 const colorKey = (color: RGBA) => color.toInts().join(",")

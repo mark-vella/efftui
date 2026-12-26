@@ -138,7 +138,7 @@ const startTimeline = Effect.fnUntraced(function* (
   const context = yield* after(
     actor,
     [press("SCOPE.TOGGLE")],
-    (context) => isFramed(context) && showsAllTraces(context)
+    (current) => isFramed(current) && showsAllTraces(current)
   )
 
   return { actor, context }
@@ -618,7 +618,7 @@ for (const { where, layer } of spanStores) {
           const context = yield* after(
             actor,
             [{ type: "PANE.SHOWN" }, { type: "VIEWPORT.RESIZED", columns: 57, rows: 20 }],
-            (context) => context.body.rows === 20 && actor.getSnapshot().matches("shown")
+            (current) => current.body.rows === 20 && actor.getSnapshot().matches("shown")
           )
 
           expect([timelineSelected(context), infoLines(context)]).toEqual([Option.none(), ["No span selected."]])
@@ -637,14 +637,14 @@ for (const { where, layer } of spanStores) {
             actor.send(press("VALUE.COPY"))
             actor.send(press("LOCATION.REVEAL"))
 
-            const poll = Option.some({
+            const selectedPoll = Option.some({
               copy: Option.some({ name: "the span ID of poll", text: "poll" }),
               location: Result.fail("poll has no usable source location in its reported attributes")
             })
 
             expect([yield* requests.next, yield* requests.next]).toEqual([
-              CommandRequest.cases.Copy.make({ selected: poll }),
-              CommandRequest.cases.Reveal.make({ selected: poll })
+              CommandRequest.cases.Copy.make({ selected: selectedPoll }),
+              CommandRequest.cases.Reveal.make({ selected: selectedPoll })
             ])
           })
       )
@@ -663,7 +663,7 @@ for (const { where, layer } of spanStores) {
           ])
           yield* TestClock.adjust("100 millis")
 
-          const context = yield* after(actor, [], (context) => rowTexts(context).length === 6)
+          const context = yield* after(actor, [], (current) => rowTexts(current).length === 6)
 
           expect(rowTexts(context)).toEqual([
             " ▾ request",
@@ -684,7 +684,7 @@ for (const { where, layer } of spanStores) {
           yield* ingestAll([span({ spanId: "poll", name: "poll", status: startedAt(at(10)), parent: underRequest })])
           yield* TestClock.adjust("100 millis")
 
-          const context = yield* after(actor, [], (context) => context.tree.roots.length === 1)
+          const context = yield* after(actor, [], (current) => current.tree.roots.length === 1)
 
           expect([headerOf(context), rowTexts(context)]).toEqual([
             "1 trace · 5 spans · 0–112ms · following",
@@ -716,7 +716,7 @@ for (const { where, layer } of spanStores) {
           const context = yield* after(
             actor,
             [{ type: "VIEWPORT.RESIZED", columns: 57, rows: 14 }],
-            (context) => context.body.rows === 14
+            (current) => current.body.rows === 14
           )
 
           expect(rowTexts(context)).toEqual(["   · db.query", "   · render", ">· poll"])
@@ -862,7 +862,7 @@ for (const { where, layer } of spanStores) {
               yield* ingestAll([span({ spanId: "later", name: "later", status: succeededBetween(at(30), at(40)) })])
               yield* TestClock.adjust("100 millis")
 
-              const followed = yield* after(actor, [], (context) => Array.contains(context.tree.roots, "later"))
+              const followed = yield* after(actor, [], (current) => Array.contains(current.tree.roots, "later"))
 
               expect([windowOf(followed), boundsOf(followed)]).toEqual([Option.some([20, 40]), Option.some([20, 40])])
             })
@@ -903,7 +903,7 @@ for (const { where, layer } of spanStores) {
             yield* ingestAll(laterRoots)
             yield* TestClock.adjust("100 millis")
 
-            const context = yield* after(actor, [], (context) => !Array.contains(context.tree.roots, "request"))
+            const context = yield* after(actor, [], (current) => !Array.contains(current.tree.roots, "request"))
 
             expect([headerOf(context), boundsOf(context), windowOf(context)]).toEqual([
               "500 traces · 500 spans · 20.0ms–21.0ms of 20.0ms–30.0ms · zoomed · not following",

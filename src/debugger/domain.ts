@@ -115,7 +115,7 @@ export const DebuggerUpdate = Schema.Struct({ status: DebuggerStatus, change: De
 
 export type DebuggerUpdate = typeof DebuggerUpdate.Type
 
-export class NotAttached extends Schema.TaggedError<NotAttached>()("NotAttached", {
+export class NotAttached extends Schema.TaggedError<NotAttached, { readonly brand: unique symbol }>()("NotAttached", {
   lease: Schema.OptionFromNullOr(LeaseEnd)
 }) {
   override get message() {
@@ -123,13 +123,13 @@ export class NotAttached extends Schema.TaggedError<NotAttached>()("NotAttached"
   }
 }
 
-export class NotPaused extends Schema.TaggedError<NotPaused>()("NotPaused", {}) {
+export class NotPaused extends Schema.TaggedError<NotPaused, { readonly brand: unique symbol }>()("NotPaused", {}) {
   override get message() {
     return "the debuggee is not paused; pause it before inspecting values or interrupting a fiber"
   }
 }
 
-export class LeaseHeld extends Schema.TaggedError<LeaseHeld>()("LeaseHeld", {
+export class LeaseHeld extends Schema.TaggedError<LeaseHeld, { readonly brand: unique symbol }>()("LeaseHeld", {
   holder: Consumer,
   lastSeen: Schema.DateTimeUtc,
   lease: Schema.OptionFromNullOr(LeaseEnd)
@@ -139,21 +139,27 @@ export class LeaseHeld extends Schema.TaggedError<LeaseHeld>()("LeaseHeld", {
   }
 }
 
-export class LeaseNotHeld extends Schema.TaggedError<LeaseNotHeld>()("LeaseNotHeld", {
-  lease: Schema.OptionFromNullOr(LeaseEnd)
-}) {
+export class LeaseNotHeld extends Schema.TaggedError<LeaseNotHeld, { readonly brand: unique symbol }>()(
+  "LeaseNotHeld",
+  {
+    lease: Schema.OptionFromNullOr(LeaseEnd)
+  }
+) {
   override get message() {
     return `no debugger lease is currently held${endedBecause(this.lease)}; acquire a lease before sending control commands`
   }
 }
 
-export class AgentControlDisabled extends Schema.TaggedError<AgentControlDisabled>()("AgentControlDisabled", {}) {
+export class AgentControlDisabled extends Schema.TaggedError<AgentControlDisabled, { readonly brand: unique symbol }>()(
+  "AgentControlDisabled",
+  {}
+) {
   override get message() {
     return "agent control of the debugger is off; enable it in the TUI before requesting control"
   }
 }
 
-export class StaleState extends Schema.TaggedError<StaleState>()("StaleState", {
+export class StaleState extends Schema.TaggedError<StaleState, { readonly brand: unique symbol }>()("StaleState", {
   generation: Schema.Literals(["attachment", "pause"]),
   requested: Schema.Int,
   current: Schema.Int
@@ -163,7 +169,10 @@ export class StaleState extends Schema.TaggedError<StaleState>()("StaleState", {
   }
 }
 
-export class CommandBusy extends Schema.TaggedError<CommandBusy>()("CommandBusy", {}) {
+export class CommandBusy extends Schema.TaggedError<CommandBusy, { readonly brand: unique symbol }>()(
+  "CommandBusy",
+  {}
+) {
   override get message() {
     return "another debugger command is still running; wait for it to finish before sending a new request"
   }
@@ -173,10 +182,13 @@ export const DebuggerCommand = Schema.Literals(["pause", "resume", "interrupt", 
 
 export type DebuggerCommand = typeof DebuggerCommand.Type
 
-export class OutcomeUnknown extends Schema.TaggedError<OutcomeUnknown>()("OutcomeUnknown", {
-  command: DebuggerCommand,
-  timeout: Schema.Duration
-}) {
+export class OutcomeUnknown extends Schema.TaggedError<OutcomeUnknown, { readonly brand: unique symbol }>()(
+  "OutcomeUnknown",
+  {
+    command: DebuggerCommand,
+    timeout: Schema.Duration
+  }
+) {
   override get message() {
     return `${this.command} got no answer within ${Duration.format(this.timeout)}, so whether the debuggee acted on it is unknown; inspect the current debugger state before issuing another command`
   }

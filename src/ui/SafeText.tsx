@@ -26,9 +26,11 @@ const printable = (children: ReactNode): ReactNode =>
  * renders its own text.
  */
 export const SafeText = ({ children, ...props }: Omit<TextProps, "content">) => (
+  // oxlint-disable-next-line react/forbid-elements -- SafeText is the sanitising wrapper the rule points to, so it renders the <text> forbidden elsewhere
   <text {...props}>{printable(children)}</text>
 )
 
 export const SafeSpan = ({ children, ...props }: Omit<SpanProps, "content">) => (
+  // oxlint-disable-next-line react/forbid-elements -- SafeSpan is the sanitising wrapper the rule points to, so it renders the <span> forbidden elsewhere
   <span {...props}>{printable(children)}</span>
 )

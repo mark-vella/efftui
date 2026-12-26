@@ -22,13 +22,18 @@ const OxlintReport = Schema.fromJsonString(
 
 const presetRulesTheFixturesBreak = Array.flatMap(
   [
+    "effecttsgo/schema-class-missing-brand",
+    "eslint/no-underscore-dangle",
     "import/consistent-type-specifier-style",
+    "import/namespace",
+    "import/no-unassigned-import",
     "typescript/consistent-type-imports",
     "typescript/no-import-type-side-effects",
     "typescript/no-require-imports",
     "typescript/no-unsafe-assignment",
     "typescript/no-unsafe-call",
     "typescript/no-unsafe-return",
+    "unicorn/no-array-sort",
     "unicorn/prefer-native-coercion-functions",
     "unicorn/prefer-node-protocol"
   ],
@@ -178,7 +183,7 @@ const entriesOf = (setting: typeof RuleSetting.Type): ReadonlyArray<RestrictedEn
 
     const { paths, patterns, ...entry } = option
 
-    return paths === undefined && patterns === undefined ? [entry] : [...(paths ?? []), ...(patterns ?? [])]
+    return paths === undefined && patterns === undefined ? [entry] : Array.appendAll(paths ?? [], patterns ?? [])
   })
 }
 
@@ -252,6 +257,15 @@ export const inlineCallback = Effect.forEach([1, 2], (n) =>
 )
 
 export const ClientsStub = Layer.succeed(Clients, Clients.of({ add: () => Effect.void }))
+`
+
+const nonAsciiRaw = `export const middleDot = String.raw\`· C bell\`
+
+export const throughGlobalThis = globalThis.String.raw\`route=/a ·\`
+
+export const asciiOnly = String.raw\`#\\[path\\]\`
+
+export const plainTemplate = \`· C bell\`
 `
 
 const nestedYields = `import { Context, Effect } from "effect"
@@ -759,6 +773,13 @@ export const takeThree = (queue: Queue.Queue<number>) => Queue.takeN(queue, 3)
 export const takeUpToThree = (queue: Queue.Queue<number>) => takeBetween(queue, 1, 3)
 `
 
+const reposImports = `import { Effect } from "repos/effect/packages/effect/src/Effect.ts"
+import { renderer } from "../../repos/opentui/packages/core/src/index.ts"
+import { repositories } from "./repos.ts"
+
+export const used = [Effect, renderer, repositories]
+`
+
 const parentImports = `import { AppConfig } from "../config/AppConfig.ts"
 import type { Theme } from "../../theme.ts"
 import "../testing/session-cleanup.ts"
@@ -986,6 +1007,18 @@ describe("lint policy", () => {
 
         expect(result.exitCode).toBe(rejected)
         expect(result.reported).toEqual(["efftui(no-nested-yield):10", "efftui(no-nested-yield):6"])
+      }),
+    30_000
+  )
+
+  it.live(
+    "no-non-ascii-string-raw reports a String.raw template holding non-ASCII text and skips ASCII ones and untagged templates",
+    () =>
+      Effect.gen(function* () {
+        const result = yield* lintPolicy(nonAsciiRaw)
+
+        expect(result.exitCode).toBe(rejected)
+        expect(result.reported).toEqual(["efftui(no-non-ascii-string-raw):1", "efftui(no-non-ascii-string-raw):3"])
       }),
     30_000
   )
@@ -1474,6 +1507,31 @@ describe("lint policy", () => {
             .flatMap((file) => [1, 11, 2, 3, 7].map((line) => `${file} eslint(no-restricted-imports):${line}`))
             .toSorted()
         )
+      }),
+    30_000
+  )
+
+  it.live(
+    "an import from the vendored repos/ is reported, in a test and in a program node runs directly too, and a sibling named repos is not",
+    () =>
+      Effect.gen(function* () {
+        const result = yield* lintFiles({
+          "src/app/policy.ts": reposImports,
+          "src/app/policy.test.ts": reposImports,
+          "src/demo/debuggee.ts": reposImports
+        })
+
+        expect(result.exitCode).toBe(rejected)
+        expect(result.reported).toEqual([
+          "src/app/policy.test.ts eslint(no-restricted-imports):1",
+          "src/app/policy.test.ts eslint(no-restricted-imports):2",
+          "src/app/policy.test.ts eslint(no-restricted-imports):2",
+          "src/app/policy.ts eslint(no-restricted-imports):1",
+          "src/app/policy.ts eslint(no-restricted-imports):2",
+          "src/app/policy.ts eslint(no-restricted-imports):2",
+          "src/demo/debuggee.ts eslint(no-restricted-imports):1",
+          "src/demo/debuggee.ts eslint(no-restricted-imports):2"
+        ])
       }),
     30_000
   )

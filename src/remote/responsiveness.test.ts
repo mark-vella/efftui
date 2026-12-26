@@ -17,6 +17,7 @@ import {
   Match,
   Number,
   Option,
+  pipe,
   Ref,
   Schedule,
   Schema,
@@ -63,12 +64,12 @@ const eventsPath = "/api/events"
 const pathOf = (url: string) => new URL(url, "http://remote").pathname
 
 const announcements = (announced: Ref.Ref<number>) =>
-  Sink.fromTransform((upstream: Pull.Pull<Array.NonEmptyReadonlyArray<Uint8Array>, never, void>) =>
+  Sink.fromTransform((upstream: Pull.Pull<Array.NonEmptyReadonlyArray<Uint8Array>>) =>
     Stream.fromPull(Effect.succeed(upstream)).pipe(
       Stream.decodeText,
       Stream.pipeThroughChannel(Sse.decodeDataSchema(Schema.toCodecJson(SessionEvent))),
       Stream.runForEach(({ data }) =>
-        SessionEvent.guards["spans.changed"](data) ? Ref.update(announced, Number.increment) : Effect.void
+        pipe(data, SessionEvent.isAnyOf(["spans.changed"])) ? Ref.update(announced, Number.increment) : Effect.void
       ),
       Effect.as([undefined] as const)
     )

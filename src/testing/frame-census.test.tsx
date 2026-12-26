@@ -5,7 +5,17 @@ import { Array, Effect, FileSystem, Option } from "effect"
 import { act } from "react"
 
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { colorsOf, frameShowing, nextFrame, press, pressInOneRead, pressLeader, startSession } from "./app-session.ts"
+import {
+  colorsOf,
+  frameShowing,
+  inOrder,
+  nextFrame,
+  press,
+  pressEach,
+  pressInOneRead,
+  pressLeader,
+  startSession
+} from "./app-session.ts"
 import type { Key } from "./app-session.ts"
 import { censusApp, emptyCensusApp, freezeSystemTime, thawSystemTime } from "./census-app.ts"
 import { onDisk } from "./disk.ts"
@@ -146,9 +156,7 @@ const notice = (name: string, run: Act, text: string): Step => ({
 const keys =
   (...pressed: ReadonlyArray<Key>): Act =>
   async (setup) => {
-    for (const key of pressed) {
-      await press(setup, key)
-    }
+    await pressEach(setup, pressed)
   }
 
 const shifted =
@@ -344,20 +352,20 @@ describe.skipIf(Option.isNone(censusDirectory))("frame census", () => {
         const directory = `${Option.getOrElse(censusDirectory, () => "")}/${width}x${height}`
         const setup = await startSession(session.layer, { width, height })
 
-        for (const [index, { name, run, outcome, expires }] of session.walk.entries()) {
-          const reached = outcome(setup)
+        await inOrder(session.walk, async (walked, index) => {
+          const reached = walked.outcome(setup)
 
-          await run(setup)
+          await walked.run(setup)
           await reached()
 
           const number = `${firstNumberOf(session) + index}`.padStart(3, "0")
 
-          await writeFrame(directory, `${number}-${name}`, await settled(setup))
+          await writeFrame(directory, `${number}-${walked.name}`, await settled(setup))
 
-          if (Option.isSome(expires)) {
-            await frameWithout(setup, expires.value)
+          if (Option.isSome(walked.expires)) {
+            await frameWithout(setup, walked.expires.value)
           }
-        }
+        })
       }, 120_000)
     }
   }

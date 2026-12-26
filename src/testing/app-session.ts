@@ -171,6 +171,29 @@ export const pressInOneRead = async (setup: TestRendererSetup, keys: string) => 
   await nextFrame(setup)
 }
 
+export const inOrder = <A, B>(items: Iterable<A>, step: (item: A, index: number) => Promise<B>) =>
+  Effect.forEach(items, (item, index) => Effect.promise(() => step(item, index))).pipe(Effect.runPromise)
+
+export const stepWhile = <A>(more: () => boolean, step: () => Promise<A>, maxSteps = Infinity) => {
+  let taken = 0
+
+  return Effect.whileLoop({
+    while: () => taken < maxSteps && more(),
+    body: () => Effect.promise(step),
+    step: () => {
+      taken += 1
+    }
+  }).pipe(Effect.runPromise)
+}
+
+export const pressEach = async (
+  setup: TestRendererSetup,
+  keys: Iterable<Key>,
+  modifiers: { readonly ctrl?: boolean; readonly shift?: boolean } = {}
+) => {
+  await inOrder(keys, (key) => press(setup, key, modifiers))
+}
+
 export const pressLeader = (setup: TestRendererSetup) => press(setup, "x", { ctrl: true })
 
 const lastRows = (setup: TestRendererSetup) => setup.captureCharFrame().trimEnd().split("\n")

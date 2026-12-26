@@ -9,6 +9,7 @@ import type { Ink } from "@efftui/tracer/bars.ts"
 import type { Outcome } from "@efftui/tracer/span-text.ts"
 import { padEndToCells } from "@efftui/ui/display-text.ts"
 import { overflowHint } from "@efftui/ui/overflow.ts"
+import { Runs } from "@efftui/ui/Runs.tsx"
 import { SafeSpan, SafeText } from "@efftui/ui/SafeText.tsx"
 import { SplitPane } from "@efftui/ui/SplitPane.tsx"
 import { useTheme } from "@efftui/ui/use-theme.ts"
@@ -59,11 +60,7 @@ const SpanRow = ({ row, nameCells }: { readonly row: PaneRow; readonly nameCells
         {outcomeText[row.outcome]}
       </SafeText>
       <SafeText flexShrink={0} wrapMode="none">
-        {row.runs.map((run, index) => (
-          <SafeSpan key={index} fg={inks[run.fg]} bg={inks[run.bg]}>
-            {run.text}
-          </SafeSpan>
-        ))}
+        <Runs runs={row.runs} style={(run) => ({ fg: inks[run.fg], bg: inks[run.bg] })} />
       </SafeText>
     </box>
   )

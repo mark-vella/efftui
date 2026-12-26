@@ -64,11 +64,13 @@ export const WritesHandlers = HttpApiBuilder.group(
         const consumer = consumerOf(headers)
 
         return writes.selectClient(consumer, payload.clientId).pipe(
-          Effect.flatMap(({ result, revision }) =>
-            clientsProjection.pipe(
-              Effect.map((projection) => ({ ...result, revision, consumer, instanceId, projection }))
-            )
-          ),
+          Effect.zipWith(clientsProjection, (written, projection) => ({
+            ...written.result,
+            revision: written.revision,
+            consumer,
+            instanceId,
+            projection
+          })),
           Effect.catchTag("DevToolsClients.ClientNotConnected", ({ clientId }) =>
             Effect.fail(new ClientNotConnected({ clientId }))
           )
@@ -83,11 +85,13 @@ export const WritesHandlers = HttpApiBuilder.group(
             paused: Option.fromUndefinedOr(payload.paused)
           })
           .pipe(
-            Effect.flatMap(({ result, revision }) =>
-              pollerProjection.pipe(
-                Effect.map((projection) => ({ ...pollingView(result), revision, consumer, instanceId, projection }))
-              )
-            ),
+            Effect.zipWith(pollerProjection, (written, projection) => ({
+              ...pollingView(written.result),
+              revision: written.revision,
+              consumer,
+              instanceId,
+              projection
+            })),
             Effect.catchTag("MetricsPoller.InvalidPollInterval", () =>
               Option.match(Option.fromUndefinedOr(payload.intervalMillis), {
                 onNone: () => Effect.die("Invalid polling interval without a requested interval"),
@@ -99,31 +103,27 @@ export const WritesHandlers = HttpApiBuilder.group(
       .handle("resetMetrics", ({ headers }) => {
         const consumer = consumerOf(headers)
 
-        return writes
-          .resetMetrics(consumer)
-          .pipe(
-            Effect.flatMap(({ result, revision }) =>
-              pollerProjection.pipe(
-                Effect.map((projection) => ({ ...pollingView(result), revision, consumer, instanceId, projection }))
-              )
-            )
-          )
+        return writes.resetMetrics(consumer).pipe(
+          Effect.zipWith(pollerProjection, (written, projection) => ({
+            ...pollingView(written.result),
+            revision: written.revision,
+            consumer,
+            instanceId,
+            projection
+          }))
+        )
       })
       .handle("startServer", ({ headers }) => {
         const consumer = consumerOf(headers)
 
         return writes.startServer(consumer).pipe(
-          Effect.flatMap(({ result, revision }) =>
-            ingestProjection.pipe(
-              Effect.map((projection) => ({
-                ingestStatus: ingestStatusOf(result),
-                revision,
-                consumer,
-                instanceId,
-                projection
-              }))
-            )
-          ),
+          Effect.zipWith(ingestProjection, (written, projection) => ({
+            ingestStatus: ingestStatusOf(written.result),
+            revision: written.revision,
+            consumer,
+            instanceId,
+            projection
+          })),
           Effect.catchTag("DevToolsClients.ServerStartFailed", ({ port }) =>
             ingestStatus.pipe(
               Effect.flatMap((status) =>
@@ -142,17 +142,13 @@ export const WritesHandlers = HttpApiBuilder.group(
         const consumer = consumerOf(headers)
 
         return writes.toggleServer(consumer).pipe(
-          Effect.flatMap(({ result, revision }) =>
-            ingestProjection.pipe(
-              Effect.map((projection) => ({
-                ingestStatus: ingestStatusOf(result),
-                revision,
-                consumer,
-                instanceId,
-                projection
-              }))
-            )
-          ),
+          Effect.zipWith(ingestProjection, (written, projection) => ({
+            ingestStatus: ingestStatusOf(written.result),
+            revision: written.revision,
+            consumer,
+            instanceId,
+            projection
+          })),
           Effect.catchTag("DevToolsClients.ServerStartFailed", ({ port }) =>
             ingestStatus.pipe(
               Effect.flatMap((status) =>
@@ -171,17 +167,13 @@ export const WritesHandlers = HttpApiBuilder.group(
         const consumer = consumerOf(headers)
 
         return writes.stopServer(consumer).pipe(
-          Effect.flatMap(({ result, revision }) =>
-            ingestProjection.pipe(
-              Effect.map((projection) => ({
-                ingestStatus: ingestStatusOf(result),
-                revision,
-                consumer,
-                instanceId,
-                projection
-              }))
-            )
-          )
+          Effect.zipWith(ingestProjection, (written, projection) => ({
+            ingestStatus: ingestStatusOf(written.result),
+            revision: written.revision,
+            consumer,
+            instanceId,
+            projection
+          }))
         )
       })
       .handle("exportSession", ({ headers }) => {

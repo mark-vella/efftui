@@ -1,9 +1,10 @@
 import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
-import { Option } from "effect"
+import { Array, Option } from "effect"
 
 import type { Pane } from "@efftui/app/machine.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
-import { SafeSpan, SafeText } from "@efftui/ui/SafeText.tsx"
+import { Runs } from "@efftui/ui/Runs.tsx"
+import { SafeText } from "@efftui/ui/SafeText.tsx"
 import { SplitPane } from "@efftui/ui/SplitPane.tsx"
 import { useTheme } from "@efftui/ui/use-theme.ts"
 import { heatmap, heatmapPaneAtom } from "./atoms.ts"
@@ -23,11 +24,7 @@ const ChartRow = ({ segments }: { readonly segments: ReadonlyArray<Segment> }) =
   return (
     <box height={1} flexShrink={0}>
       <SafeText wrapMode="none" truncate>
-        {segments.map((segment, index) => (
-          <SafeSpan key={index} fg={colors[segment.fg]} bg={colors[segment.bg]}>
-            {segment.text}
-          </SafeSpan>
-        ))}
+        <Runs runs={segments} style={(segment) => ({ fg: colors[segment.fg], bg: colors[segment.bg] })} />
       </SafeText>
     </box>
   )
@@ -67,23 +64,17 @@ export const HeatmapPane = ({ focus }: { readonly focus: Pane }) => {
       {pane.chart.length === 0 ? (
         <NoSpans />
       ) : (
-        pane.chart.map((segments, index) => <ChartRow key={index} segments={segments} />)
+        Array.map(pane.chart, (numbered) => <ChartRow key={numbered.line} segments={numbered.value} />)
       )}
-      {pane.layout.roomy && pane.chart.length > 0 ? (
+      {pane.layout.roomy && pane.footer.length === 2 ? (
         <>
           <box flexGrow={1} />
-          {pane.footer.map((line, index) => (
-            <SafeText
-              key={index}
-              height={1}
-              flexShrink={0}
-              wrapMode="none"
-              truncate
-              fg={index === 0 ? theme.text : theme.textMuted}
-            >
-              {line}
-            </SafeText>
-          ))}
+          <SafeText height={1} flexShrink={0} wrapMode="none" truncate fg={theme.text}>
+            {pane.footer[0]}
+          </SafeText>
+          <SafeText height={1} flexShrink={0} wrapMode="none" truncate fg={theme.textMuted}>
+            {pane.footer[1]}
+          </SafeText>
         </>
       ) : null}
     </SplitPane>

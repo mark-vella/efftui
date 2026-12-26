@@ -1,5 +1,5 @@
 import { BunRuntime } from "@effect/platform-bun"
-import { Array, Clock, Config, Console, Duration, Effect } from "effect"
+import { Array, Clock, Config, Console, Duration, Effect, Layer } from "effect"
 import { DevTools } from "effect/devtools"
 
 /**
@@ -25,6 +25,6 @@ const program = Effect.gen(function* () {
   return yield* Effect.never
 })
 
-const url = Config.String("DEVTOOLS_URL")
+const devTools = Config.String("DEVTOOLS_URL").pipe(Effect.map(DevTools.layer), Layer.unwrap)
 
-BunRuntime.runMain(Effect.flatMap(url, (devtools) => program.pipe(Effect.provide(DevTools.layer(devtools)))))
+program.pipe(Effect.provide(devTools), BunRuntime.runMain)

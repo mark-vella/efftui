@@ -72,10 +72,10 @@ export const fittingByPriority = <S extends { readonly text: string; readonly pr
       Order.mapInput(Number.Order, (segment: S) => segment.priority)
     ),
     { kept: Array.empty<S>(), used: -cellWidth(separator) },
-    ({ kept, used }, segment) => {
-      const next = used + cellWidth(separator) + cellWidth(segment.text)
+    (fitting, segment) => {
+      const next = fitting.used + cellWidth(separator) + cellWidth(segment.text)
 
-      return next <= columns ? { kept: [...kept, segment], used: next } : { kept, used }
+      return next <= columns ? { kept: [...fitting.kept, segment], used: next } : fitting
     }
   ).kept
 

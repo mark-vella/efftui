@@ -218,7 +218,7 @@ export const SeriesView = Schema.Struct({
 
 export type SeriesView = typeof SeriesView.Type
 
-export class UnauthorizedError extends Schema.TaggedError<UnauthorizedError>()(
+export class UnauthorizedError extends Schema.TaggedError<UnauthorizedError, { readonly brand: unique symbol }>()(
   "UnauthorizedError",
   {},
   { httpApiStatus: 401 }
@@ -228,7 +228,7 @@ export class UnauthorizedError extends Schema.TaggedError<UnauthorizedError>()(
   }
 }
 
-export class OriginForbidden extends Schema.TaggedError<OriginForbidden>()(
+export class OriginForbidden extends Schema.TaggedError<OriginForbidden, { readonly brand: unique symbol }>()(
   "OriginForbidden",
   { origin: Schema.String },
   { httpApiStatus: 403 }
@@ -239,7 +239,10 @@ export class OriginForbidden extends Schema.TaggedError<OriginForbidden>()(
 }
 
 /** The info of a session whose DevTools listener is not `Listening`. */
-export class SessionNotReady extends Schema.TaggedError<SessionNotReady>()("SessionNotReady", { info: SessionInfo }) {
+export class SessionNotReady extends Schema.TaggedError<SessionNotReady, { readonly brand: unique symbol }>()(
+  "SessionNotReady",
+  { info: SessionInfo }
+) {
   override get message() {
     return `The session on port ${this.info.port} is not listening for DevTools clients`
   }
@@ -259,7 +262,7 @@ const SessionNotReadyResponse = SessionNotReady.pipe(
 )
 
 /** `treeRevision` is the tree's current revision; list again without a cursor to start over. */
-export class CursorExpired extends Schema.TaggedError<CursorExpired>()(
+export class CursorExpired extends Schema.TaggedError<CursorExpired, { readonly brand: unique symbol }>()(
   "CursorExpired",
   { treeRevision: Schema.Int, reason: Schema.Literals(["TreeCleared", "RootsChanged"]) },
   { httpApiStatus: 410 }
@@ -275,7 +278,7 @@ export class CursorExpired extends Schema.TaggedError<CursorExpired>()(
   }
 }
 
-export class SpanNotRetained extends Schema.TaggedError<SpanNotRetained>()(
+export class SpanNotRetained extends Schema.TaggedError<SpanNotRetained, { readonly brand: unique symbol }>()(
   "SpanNotRetained",
   { spanId: Schema.String, treeRevision: Schema.Int },
   { httpApiStatus: 404 }
@@ -285,7 +288,7 @@ export class SpanNotRetained extends Schema.TaggedError<SpanNotRetained>()(
   }
 }
 
-export class UnknownSeries extends Schema.TaggedError<UnknownSeries>()(
+export class UnknownSeries extends Schema.TaggedError<UnknownSeries, { readonly brand: unique symbol }>()(
   "UnknownSeries",
   { key: Schema.String },
   { httpApiStatus: 404 }
@@ -295,7 +298,7 @@ export class UnknownSeries extends Schema.TaggedError<UnknownSeries>()(
   }
 }
 
-export class ClientNotConnected extends Schema.TaggedError<ClientNotConnected>()(
+export class ClientNotConnected extends Schema.TaggedError<ClientNotConnected, { readonly brand: unique symbol }>()(
   "ClientNotConnected",
   { clientId: ClientId },
   { httpApiStatus: 404 }
@@ -305,7 +308,7 @@ export class ClientNotConnected extends Schema.TaggedError<ClientNotConnected>()
   }
 }
 
-export class InvalidPollInterval extends Schema.TaggedError<InvalidPollInterval>()(
+export class InvalidPollInterval extends Schema.TaggedError<InvalidPollInterval, { readonly brand: unique symbol }>()(
   "InvalidPollInterval",
   { intervalMillis: Schema.Finite },
   { httpApiStatus: 400 }
@@ -316,7 +319,7 @@ export class InvalidPollInterval extends Schema.TaggedError<InvalidPollInterval>
 }
 
 /** The DevTools listener could not open its port; the session binds no other. */
-export class IngestUnavailable extends Schema.TaggedError<IngestUnavailable>()(
+export class IngestUnavailable extends Schema.TaggedError<IngestUnavailable, { readonly brand: unique symbol }>()(
   "IngestUnavailable",
   { port: Port, reason: IngestFailure },
   { httpApiStatus: 409 }
@@ -342,7 +345,7 @@ export class IngestUnavailable extends Schema.TaggedError<IngestUnavailable>()(
   }
 }
 
-export class SessionExportFailed extends Schema.TaggedError<SessionExportFailed>()(
+export class SessionExportFailed extends Schema.TaggedError<SessionExportFailed, { readonly brand: unique symbol }>()(
   "SessionExportFailed",
   { kind: Schema.Literals(["NoStateDirectory", "EncodeFailed", "WriteFailed"]) },
   { httpApiStatus: 500 }

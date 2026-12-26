@@ -2,46 +2,61 @@ import { Schema } from "effect"
 
 import { CommitSha } from "./git/Git.ts"
 
-export class TagMismatch extends Schema.TaggedError<TagMismatch>()("Release.TagMismatch", {
-  tag: Schema.String,
-  version: Schema.String
-}) {
+export class TagMismatch extends Schema.TaggedError<TagMismatch, { readonly brand: unique symbol }>()(
+  "Release.TagMismatch",
+  {
+    tag: Schema.String,
+    version: Schema.String
+  }
+) {
   override get message() {
     return `Tag ${this.tag} does not match package.json version ${this.version}; expected v${this.version}`
   }
 }
 
-export class InvalidTag extends Schema.TaggedError<InvalidTag>()("Release.InvalidTag", {
-  tag: Schema.String
-}) {
+export class InvalidTag extends Schema.TaggedError<InvalidTag, { readonly brand: unique symbol }>()(
+  "Release.InvalidTag",
+  {
+    tag: Schema.String
+  }
+) {
   override get message() {
     return `Tag ${this.tag} is not a release tag; expected v<version>`
   }
 }
 
-export class InvalidPackageJson extends Schema.TaggedError<InvalidPackageJson>()("Release.InvalidPackageJson", {
-  file: Schema.String,
-  issue: Schema.String
-}) {
+export class InvalidPackageJson extends Schema.TaggedError<InvalidPackageJson, { readonly brand: unique symbol }>()(
+  "Release.InvalidPackageJson",
+  {
+    file: Schema.String,
+    issue: Schema.String
+  }
+) {
   override get message() {
     return `Invalid ${this.file}: ${this.issue}`
   }
 }
 
-export class UnsupportedHost extends Schema.TaggedError<UnsupportedHost>()("Release.UnsupportedHost", {
-  platform: Schema.String,
-  arch: Schema.String
-}) {
+export class UnsupportedHost extends Schema.TaggedError<UnsupportedHost, { readonly brand: unique symbol }>()(
+  "Release.UnsupportedHost",
+  {
+    platform: Schema.String,
+    arch: Schema.String
+  }
+) {
   override get message() {
     return `efftui is not built for ${this.platform}-${this.arch}`
   }
 }
 
-export class CommandFailed extends Schema.TaggedError<CommandFailed>()("Release.CommandFailed", {
-  command: Schema.String,
-  detail: Schema.String,
-  cause: Schema.optional(Schema.Defect())
-}) {
+export class CommandFailed extends Schema.TaggedError<CommandFailed, { readonly brand: unique symbol }>()(
+  "Release.CommandFailed",
+  {
+    command: Schema.String,
+    detail: Schema.String,
+    cause: Schema.optional(Schema.Defect())
+  }
+) {
   override get message() {
     const recovery =
       this.command === "npm publish"
@@ -52,70 +67,91 @@ export class CommandFailed extends Schema.TaggedError<CommandFailed>()("Release.
   }
 }
 
-export class StagedFileMissing extends Schema.TaggedError<StagedFileMissing>()("Release.StagedFileMissing", {
-  names: Schema.Array(Schema.String)
-}) {
+export class StagedFileMissing extends Schema.TaggedError<StagedFileMissing, { readonly brand: unique symbol }>()(
+  "Release.StagedFileMissing",
+  {
+    names: Schema.Array(Schema.String)
+  }
+) {
   override get message() {
     return `Staged files are missing for ${this.names.join(", ")}; build and download every target first`
   }
 }
 
-export class TarballMismatch extends Schema.TaggedError<TarballMismatch>()("Release.TarballMismatch", {
-  file: Schema.String,
-  expected: Schema.String,
-  actual: Schema.String
-}) {
+export class TarballMismatch extends Schema.TaggedError<TarballMismatch, { readonly brand: unique symbol }>()(
+  "Release.TarballMismatch",
+  {
+    file: Schema.String,
+    expected: Schema.String,
+    actual: Schema.String
+  }
+) {
   override get message() {
     return `Publication stopped before uploading packages: ${this.file} holds ${this.actual}, expected ${this.expected}. Stage the tarballs for the intended release version again.`
   }
 }
 
-export class RegistryUnavailable extends Schema.TaggedError<RegistryUnavailable>()("Release.RegistryUnavailable", {
-  name: Schema.String,
-  status: Schema.optional(Schema.Int),
-  cause: Schema.Defect()
-}) {
+export class RegistryUnavailable extends Schema.TaggedError<RegistryUnavailable, { readonly brand: unique symbol }>()(
+  "Release.RegistryUnavailable",
+  {
+    packageName: Schema.String,
+    status: Schema.optional(Schema.Int),
+    cause: Schema.Defect()
+  }
+) {
   override get message() {
-    return `The npm registry did not say whether ${this.name} is published${
+    return `The npm registry did not say whether ${this.packageName} is published${
       this.status === undefined ? "" : ` (HTTP ${this.status})`
     }. Check registry access, then rerun the same release publish command with the same staged tarballs; publishing skips versions already present.`
   }
 }
 
-export class SmokeFailed extends Schema.TaggedError<SmokeFailed>()("Release.SmokeFailed", {
-  step: Schema.String,
-  detail: Schema.String
-}) {
+export class SmokeFailed extends Schema.TaggedError<SmokeFailed, { readonly brand: unique symbol }>()(
+  "Release.SmokeFailed",
+  {
+    step: Schema.String,
+    detail: Schema.String
+  }
+) {
   override get message() {
     return `Smoke step ${this.step} failed: ${this.detail}`
   }
 }
 
-export class PortUnavailable extends Schema.TaggedError<PortUnavailable>()("Release.PortUnavailable", {
-  port: Schema.Int,
-  cause: Schema.Defect()
-}) {
+export class PortUnavailable extends Schema.TaggedError<PortUnavailable, { readonly brand: unique symbol }>()(
+  "Release.PortUnavailable",
+  {
+    port: Schema.Int,
+    cause: Schema.Defect()
+  }
+) {
   override get message() {
     return `Port ${this.port} on 127.0.0.1 could not be bound; another process may hold it`
   }
 }
 
-export class CheckFailed extends Schema.TaggedError<CheckFailed>()("Release.CheckFailed", {
-  check: Schema.String,
-  exitCode: Schema.Int
-}) {
+export class CheckFailed extends Schema.TaggedError<CheckFailed, { readonly brand: unique symbol }>()(
+  "Release.CheckFailed",
+  {
+    check: Schema.String,
+    exitCode: Schema.Int
+  }
+) {
   override get message() {
     return `Release check ${this.check} exited with ${this.exitCode}; its output is above. Fix it and run release check again`
   }
 }
 
-export class DirtyWorktree extends Schema.TaggedError<DirtyWorktree>()("Release.DirtyWorktree", {}) {
+export class DirtyWorktree extends Schema.TaggedError<DirtyWorktree, { readonly brand: unique symbol }>()(
+  "Release.DirtyWorktree",
+  {}
+) {
   override get message() {
     return "The worktree has uncommitted changes; commit or stash them before versioning"
   }
 }
 
-export class NotOnMain extends Schema.TaggedError<NotOnMain>()("Release.NotOnMain", {
+export class NotOnMain extends Schema.TaggedError<NotOnMain, { readonly brand: unique symbol }>()("Release.NotOnMain", {
   branch: Schema.String
 }) {
   override get message() {
@@ -123,7 +159,7 @@ export class NotOnMain extends Schema.TaggedError<NotOnMain>()("Release.NotOnMai
   }
 }
 
-export class TagExists extends Schema.TaggedError<TagExists>()("Release.TagExists", {
+export class TagExists extends Schema.TaggedError<TagExists, { readonly brand: unique symbol }>()("Release.TagExists", {
   tag: Schema.String
 }) {
   override get message() {
@@ -131,19 +167,25 @@ export class TagExists extends Schema.TaggedError<TagExists>()("Release.TagExist
   }
 }
 
-export class VersionUnchanged extends Schema.TaggedError<VersionUnchanged>()("Release.VersionUnchanged", {
-  version: Schema.String
-}) {
+export class VersionUnchanged extends Schema.TaggedError<VersionUnchanged, { readonly brand: unique symbol }>()(
+  "Release.VersionUnchanged",
+  {
+    version: Schema.String
+  }
+) {
   override get message() {
     return `package.json is already at ${this.version} but no tag v${this.version} exists at HEAD`
   }
 }
 
-export class TagNotCreated extends Schema.TaggedError<TagNotCreated>()("Release.TagNotCreated", {
-  tag: Schema.String,
-  commit: CommitSha,
-  cause: Schema.Defect()
-}) {
+export class TagNotCreated extends Schema.TaggedError<TagNotCreated, { readonly brand: unique symbol }>()(
+  "Release.TagNotCreated",
+  {
+    tag: Schema.String,
+    commit: CommitSha,
+    cause: Schema.Defect()
+  }
+) {
   override get message() {
     return `Could not tag release commit ${this.commit} as ${this.tag}; fix the cause and run release version again, which tags that commit`
   }
@@ -179,10 +221,10 @@ const describeProblem = NoticeProblem.match({
   MissingText: (problem) => `${problem.name} names license text ${problem.file}, which does not exist`
 })
 
-export class NoticeInventoryMismatch extends Schema.TaggedError<NoticeInventoryMismatch>()(
-  "Release.NoticeInventoryMismatch",
-  { target: Schema.String, problems: Schema.Array(NoticeProblem) }
-) {
+export class NoticeInventoryMismatch extends Schema.TaggedError<
+  NoticeInventoryMismatch,
+  { readonly brand: unique symbol }
+>()("Release.NoticeInventoryMismatch", { target: Schema.String, problems: Schema.Array(NoticeProblem) }) {
   override get message() {
     return `Third-party notices for ${this.target} are incomplete:\n${this.problems
       .map((problem) => `- ${describeProblem(problem)}`)
@@ -192,19 +234,19 @@ export class NoticeInventoryMismatch extends Schema.TaggedError<NoticeInventoryM
   }
 }
 
-export class LauncherNotSelfContained extends Schema.TaggedError<LauncherNotSelfContained>()(
-  "Release.LauncherNotSelfContained",
-  { inputs: Schema.Array(Schema.String) }
-) {
+export class LauncherNotSelfContained extends Schema.TaggedError<
+  LauncherNotSelfContained,
+  { readonly brand: unique symbol }
+>()("Release.LauncherNotSelfContained", { inputs: Schema.Array(Schema.String) }) {
   override get message() {
     return `The launcher bundles third-party code from ${this.inputs.join(", ")}; it must import only node: built-ins, because its package carries no third-party notices`
   }
 }
 
-export class StagedContentMismatch extends Schema.TaggedError<StagedContentMismatch>()(
-  "Release.StagedContentMismatch",
-  { artifact: Schema.String, entry: Schema.String }
-) {
+export class StagedContentMismatch extends Schema.TaggedError<
+  StagedContentMismatch,
+  { readonly brand: unique symbol }
+>()("Release.StagedContentMismatch", { artifact: Schema.String, entry: Schema.String }) {
   override get message() {
     return `${this.artifact} does not hold ${this.entry} as staged; npm pack or tar left it out, so rename or remove that file under licenses/`
   }

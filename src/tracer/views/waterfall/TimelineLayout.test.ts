@@ -224,9 +224,9 @@ describe("TimelineLayout traces and scope", () => {
 
   test("a span arriving under a child already laid out moves the bounds and joins the rows of the new tree only", () => {
     const expanded = HashSet.make("a", "a1")
-    const labels = (tree: SpanTree.SpanTree) => Array.map(rowsOf({ ...view, tree, expanded }), (row) => row.label)
+    const treeLabels = (tree: SpanTree.SpanTree) => Array.map(rowsOf({ ...view, tree, expanded }), (row) => row.label)
 
-    const before = [TimelineLayout.traceBounds(twoTraces, allTraces, 3500n), labels(twoTraces)]
+    const before = [TimelineLayout.traceBounds(twoTraces, allTraces, 3500n), treeLabels(twoTraces)]
 
     const deeper = ingestReported(
       twoTraces,
@@ -242,8 +242,8 @@ describe("TimelineLayout traces and scope", () => {
 
     expect(before).toEqual([Option.some(windowOf(1000n, 3500n)), ["first", "first child", "second"]])
     expect(TimelineLayout.traceBounds(deeper, allTraces, 3500n)).toEqual(Option.some(windowOf(900n, 3500n)))
-    expect(labels(deeper)).toEqual(["first", "first child", "grandchild", "second"])
-    expect(labels(twoTraces)).toEqual(["first", "first child", "second"])
+    expect(treeLabels(deeper)).toEqual(["first", "first child", "grandchild", "second"])
+    expect(treeLabels(twoTraces)).toEqual(["first", "first child", "second"])
   })
 
   test("a lone zero-length span bounds a one-nanosecond trace", () => {

@@ -3,6 +3,7 @@ import { eslintCompatPlugin } from "@oxlint/plugins"
 import { noAppActorImportRule } from "./rules/no-app-actor-import.ts"
 import { noManualEffectRunInTestsRule } from "./rules/no-manual-effect-run-in-tests.ts"
 import { noNestedYieldRule } from "./rules/no-nested-yield.ts"
+import { noNonAsciiStringRawRule } from "./rules/no-non-ascii-string-raw.ts"
 import { noPrivateConfigProviderInTestsRule } from "./rules/no-private-config-provider-in-tests.ts"
 import { noRawTimersRule } from "./rules/no-raw-timers.ts"
 import { taggedErrorMessageRule } from "./rules/tagged-error-message.ts"
@@ -14,6 +15,7 @@ const efftuiPlugin = eslintCompatPlugin({
     "no-app-actor-import": noAppActorImportRule,
     "no-manual-effect-run-in-tests": noManualEffectRunInTestsRule,
     "no-nested-yield": noNestedYieldRule,
+    "no-non-ascii-string-raw": noNonAsciiStringRawRule,
     "no-private-config-provider-in-tests": noPrivateConfigProviderInTestsRule,
     "no-raw-timers": noRawTimersRule,
     "tagged-error-message": taggedErrorMessageRule,

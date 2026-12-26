@@ -47,13 +47,15 @@ export const isPublished = Effect.fn("npm.isPublished")(function* (name: string,
 
   const response = yield* client
     .get(`${base}${name.replace("/", "%2f")}/${version}`)
-    .pipe(Effect.mapError((cause) => new RegistryUnavailable({ name, cause })))
+    .pipe(Effect.mapError((cause) => new RegistryUnavailable({ packageName: name, cause })))
 
   return yield* HttpClientResponse.matchStatus(response, {
     200: () => Effect.succeed(true),
     404: () => Effect.succeed(false),
     orElse: (unexpected) =>
-      Effect.fail(new RegistryUnavailable({ name, status: unexpected.status, cause: `HTTP ${unexpected.status}` }))
+      Effect.fail(
+        new RegistryUnavailable({ packageName: name, status: unexpected.status, cause: `HTTP ${unexpected.status}` })
+      )
   })
 })
 

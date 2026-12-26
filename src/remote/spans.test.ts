@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test"
-import { Array, Effect, HashMap, Match, Option, Schema, Stream } from "effect"
+import { Array, Effect, HashMap, Match, Option, Order, Schema, Stream } from "effect"
 
 import { ClientId, Telemetry } from "@efftui/devtools/domain.ts"
 import { SpanTreeSync, SpanTreeVersion } from "@efftui/server/Api.ts"
@@ -79,7 +79,7 @@ describe("the remote span store", () => {
       const tree = yield* settled
 
       expect(tree).toBeTruthy()
-      expect(Array.fromIterable(HashMap.keys((yield* SpanStore.use((store) => store.tree)).nodes)).sort()).toEqual([
+      expect(Array.sort(HashMap.keys((yield* SpanStore.use((store) => store.tree)).nodes), Order.String)).toEqual([
         "a",
         "a1",
         "b",
@@ -135,7 +135,7 @@ describe("GET /api/span-tree", () => {
 
       expect(SpanTreeSync.guards.Full(first)).toBe(true)
       expect(SpanTreeSync.guards.Changed(next)).toBe(true)
-      expect(Array.fromIterable(HashMap.keys(next.tree.nodes)).sort()).toEqual(["a", "a1"])
+      expect(Array.sort(HashMap.keys(next.tree.nodes), Order.String)).toEqual(["a", "a1"])
       expect(next.tree.roots).toEqual(["b", "a"])
     })
   )
@@ -214,9 +214,9 @@ it.live("lean entries encode escaped and Unicode values exactly and restore pare
     const leanChild = yield* Effect.fromOption(SpanTree.find(route.tree, "child"))
     expect(
       SpanTree.SpanSource.$match(leanChild.source, {
-        Reported: ({ span }) =>
-          Option.map(span.parent, (parent) =>
-            Match.valueTags(parent, { Span: () => "full", ExternalSpan: () => "reference" })
+        Reported: ({ span: reportedSpan }) =>
+          Option.map(reportedSpan.parent, (parentSpan) =>
+            Match.valueTags(parentSpan, { Span: () => "full", ExternalSpan: () => "reference" })
           ),
         Placeholder: () => Option.none()
       })
@@ -226,9 +226,9 @@ it.live("lean entries encode escaped and Unicode values exactly and restore pare
     const rebuilt = yield* Effect.fromOption(SpanTree.find(held, "child"))
     expect(
       SpanTree.SpanSource.$match(rebuilt.source, {
-        Reported: ({ span }) =>
-          Option.map(span.parent, (parent) =>
-            Match.valueTags(parent, { Span: ({ name }) => name, ExternalSpan: () => "external" })
+        Reported: ({ span: reportedSpan }) =>
+          Option.map(reportedSpan.parent, (parentSpan) =>
+            Match.valueTags(parentSpan, { Span: ({ name }) => name, ExternalSpan: () => "external" })
           ),
         Placeholder: () => Option.none()
       })
@@ -240,9 +240,9 @@ it.live("lean entries encode escaped and Unicode values exactly and restore pare
     const updated = yield* Effect.fromOption(SpanTree.find(updatedTree, "child"))
     expect(
       SpanTree.SpanSource.$match(updated.source, {
-        Reported: ({ span }) =>
-          Option.map(span.parent, (parent) =>
-            Match.valueTags(parent, { Span: ({ name }) => name, ExternalSpan: () => "external" })
+        Reported: ({ span: reportedSpan }) =>
+          Option.map(reportedSpan.parent, (parentSpan) =>
+            Match.valueTags(parentSpan, { Span: ({ name }) => name, ExternalSpan: () => "external" })
           ),
         Placeholder: () => Option.none()
       })

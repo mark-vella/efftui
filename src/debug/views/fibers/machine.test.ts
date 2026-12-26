@@ -91,12 +91,12 @@ for (const { where, through } of debugLayers) {
     describe("a Fibers recapture during a held interrupt", () => {
       it.effect("keeps the selection and the details line on a variable it only reorders", () =>
         Effect.gen(function* () {
-          const seen = yield* recaptureWhileOn(
+          const recaptured = yield* recaptureWhileOn(
             [variable("alpha"), variable("beta")],
             [variable("beta"), variable("alpha")]
           )
 
-          expect(seen).toEqual(
+          expect(recaptured).toEqual(
             Array.makeBy(2, () => ({ selected: "alpha", copy: Option.some({ name: "alpha", text: "VALUE-alpha" }) }))
           )
         })
@@ -104,12 +104,12 @@ for (const { where, through } of debugLayers) {
 
       it.effect("starts the details over on the variable that replaced the selected one", () =>
         Effect.gen(function* () {
-          const seen = yield* recaptureWhileOn(
+          const recaptured = yield* recaptureWhileOn(
             [variable("alpha"), variable("beta")],
             [variable("gamma"), variable("beta")]
           )
 
-          expect(seen).toEqual([
+          expect(recaptured).toEqual([
             { selected: "alpha", copy: Option.some({ name: "alpha", text: "VALUE-alpha" }) },
             { selected: "gamma", copy: Option.some({ name: "the name", text: "gamma" }) }
           ])
@@ -118,12 +118,12 @@ for (const { where, through } of debugLayers) {
 
       it.effect("tells apart variables that share a name and keeps the one it was on", () =>
         Effect.gen(function* () {
-          const seen = yield* recaptureWhileOn(
+          const recaptured = yield* recaptureWhileOn(
             [variable("alpha"), { name: "alpha", value: RemoteValue.Primitive({ display: "SECOND" }) }],
             [variable("alpha"), { name: "alpha", value: RemoteValue.Primitive({ display: "SECOND" }) }]
           )
 
-          expect(Array.map(seen, ({ copy }) => copy)).toEqual(
+          expect(Array.map(recaptured, ({ copy }) => copy)).toEqual(
             Array.makeBy(2, () => Option.some({ name: "alpha", text: "VALUE-alpha" }))
           )
         })
@@ -133,12 +133,12 @@ for (const { where, through } of debugLayers) {
     describe("a Fibers recapture of variables with names the inspector allows", () => {
       it.effect("keeps the selection on a lone surrogate it only reorders", () =>
         Effect.gen(function* () {
-          const seen = yield* recaptureWhileOn(
+          const recaptured = yield* recaptureWhileOn(
             [variable("\ud800"), variable("\udc00"), variable("𐀀")],
             [variable("𐀀"), variable("\udc00"), variable("\ud800")]
           )
 
-          expect(seen).toEqual(
+          expect(recaptured).toEqual(
             Array.makeBy(2, () => ({ selected: "\ud800", copy: Option.some({ name: "\ud800", text: "VALUE-\ud800" }) }))
           )
         })
@@ -148,12 +148,12 @@ for (const { where, through } of debugLayers) {
         Effect.gen(function* () {
           const second = { name: "a/b#2", value: RemoteValue.Primitive({ display: "SECOND" }) }
 
-          const seen = yield* recaptureWhileOn(
+          const recaptured = yield* recaptureWhileOn(
             [variable("a/b#2"), second, variable("b")],
             [variable("b"), variable("a/b#2"), second]
           )
 
-          expect(Array.map(seen, ({ copy }) => copy)).toEqual(
+          expect(Array.map(recaptured, ({ copy }) => copy)).toEqual(
             Array.makeBy(2, () => Option.some({ name: "a/b#2", text: "VALUE-a/b#2" }))
           )
         })
@@ -161,9 +161,12 @@ for (const { where, through } of debugLayers) {
 
       it.effect("starts the details over when a replacement character replaces the selected name", () =>
         Effect.gen(function* () {
-          const seen = yield* recaptureWhileOn([variable("\ud800"), variable("b")], [variable("�"), variable("b")])
+          const recaptured = yield* recaptureWhileOn(
+            [variable("\ud800"), variable("b")],
+            [variable("�"), variable("b")]
+          )
 
-          expect(seen).toEqual([
+          expect(recaptured).toEqual([
             { selected: "\ud800", copy: Option.some({ name: "\ud800", text: "VALUE-\ud800" }) },
             { selected: "�", copy: Option.some({ name: "the name", text: "�" }) }
           ])

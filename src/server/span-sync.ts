@@ -78,7 +78,10 @@ export class SpanTreeVersions extends Context.Service<
         const { current, trees } = yield* serve(tree)
 
         const base = Option.flatMap(version, (wanted) =>
-          Array.findFirst(trees, (tree) => tree.version === wanted && tree.tree.clears === current.tree.clears)
+          Array.findFirst(
+            trees,
+            (candidate) => candidate.version === wanted && candidate.tree.clears === current.tree.clears
+          )
         )
 
         yield* Effect.annotateCurrentSpan({ version: current.version, since: Option.getOrNull(version) })

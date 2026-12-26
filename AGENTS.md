@@ -182,9 +182,11 @@ Rules:
   local plugins live under `tools/oxlint/`) instead of fixing it by hand again.
 - `oxlint.config.ts` layers `@cloudflare/oxlint-config`, the Effect preset,
   the vendored anti-slop rules (`tools/oxlint/anti-slop/UPSTREAM.md`) and the
-  `efftui` rules. A preset rule stays on unless it cannot apply to a terminal
-  UI, contradicts this file or a trait, or reports a false positive; turn it
-  off beside a one-line reason, scoped to the files that need it.
+  `efftui` rules, and runs oxlint's `correctness`, `perf` and `suspicious`
+  categories at error. A preset or category rule stays on unless it cannot
+  apply to a terminal UI, contradicts this file or a trait, or reports a false
+  positive; turn it off beside a one-line reason, scoped to the files that need
+  it. A single false report gets an `oxlint-disable-next-line <rule> -- <reason>`.
 
 ## Dependency Management
 

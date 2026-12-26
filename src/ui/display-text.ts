@@ -174,7 +174,7 @@ export const tokenEllipsis = (text: string, cells: number): DisplayText => {
     () => longestFitting(cuts, cells)
   )
 
-  return displayText(Option.match(kept, { onNone: () => ellipsis, onSome: (cut) => `${cut.kept} ${ellipsis}` }))
+  return displayText(Option.match(kept, { onNone: () => ellipsis, onSome: (fitted) => `${fitted.kept} ${ellipsis}` }))
 }
 
 export const padEndToCells = (text: string, cells: number) =>
@@ -192,9 +192,9 @@ const packed = (pieces: ReadonlyArray<string>, cells: number, joiner: string): R
     Array.match(rows, {
       onEmpty: () => [piece],
       onNonEmpty: (some) => {
-        const joined = `${Array.lastNonEmpty(some)}${joiner}${piece}`
+        const extended = `${Array.lastNonEmpty(some)}${joiner}${piece}`
 
-        return cellWidth(joined) <= cells ? [...Array.initNonEmpty(some), joined] : [...some, piece]
+        return cellWidth(extended) <= cells ? [...Array.initNonEmpty(some), extended] : [...some, piece]
       }
     })
   )

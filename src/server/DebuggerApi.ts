@@ -131,7 +131,7 @@ export const AttachView = Schema.Struct({
 
 export type AttachView = typeof AttachView.Type
 
-export class ConsumerRequired extends Schema.TaggedError<ConsumerRequired>()(
+export class ConsumerRequired extends Schema.TaggedError<ConsumerRequired, { readonly brand: unique symbol }>()(
   "ConsumerRequired",
   {},
   { httpApiStatus: 400 }
@@ -141,7 +141,7 @@ export class ConsumerRequired extends Schema.TaggedError<ConsumerRequired>()(
   }
 }
 
-export class AgentControlReserved extends Schema.TaggedError<AgentControlReserved>()(
+export class AgentControlReserved extends Schema.TaggedError<AgentControlReserved, { readonly brand: unique symbol }>()(
   "AgentControlReserved",
   { consumer: Consumer },
   { httpApiStatus: 403 }
@@ -151,7 +151,7 @@ export class AgentControlReserved extends Schema.TaggedError<AgentControlReserve
   }
 }
 
-export class InvalidInspectorUrl extends Schema.TaggedError<InvalidInspectorUrl>()(
+export class InvalidInspectorUrl extends Schema.TaggedError<InvalidInspectorUrl, { readonly brand: unique symbol }>()(
   "InvalidInspectorUrl",
   { url: Schema.String },
   { httpApiStatus: 400 }
@@ -161,7 +161,7 @@ export class InvalidInspectorUrl extends Schema.TaggedError<InvalidInspectorUrl>
   }
 }
 
-export class FiberNotFound extends Schema.TaggedError<FiberNotFound>()(
+export class FiberNotFound extends Schema.TaggedError<FiberNotFound, { readonly brand: unique symbol }>()(
   "FiberNotFound",
   { fiberId: FiberId },
   { httpApiStatus: 404 }
@@ -171,11 +171,10 @@ export class FiberNotFound extends Schema.TaggedError<FiberNotFound>()(
   }
 }
 
-export class DebuggerAlreadyAttached extends Schema.TaggedError<DebuggerAlreadyAttached>()(
-  "DebuggerAlreadyAttached",
-  {},
-  { httpApiStatus: 409 }
-) {
+export class DebuggerAlreadyAttached extends Schema.TaggedError<
+  DebuggerAlreadyAttached,
+  { readonly brand: unique symbol }
+>()("DebuggerAlreadyAttached", {}, { httpApiStatus: 409 }) {
   override get message() {
     return "Another debugger is attached to the debuggee. Disconnect it before attaching efftui"
   }
@@ -189,11 +188,10 @@ const InstrumentationOwner = Schema.TaggedUnion({
   CurrentFiberHookTaken: {}
 })
 
-export class InstrumentationConflict extends Schema.TaggedError<InstrumentationConflict>()(
-  "InstrumentationConflict",
-  { reason: InstrumentationOwner },
-  { httpApiStatus: 409 }
-) {
+export class InstrumentationConflict extends Schema.TaggedError<
+  InstrumentationConflict,
+  { readonly brand: unique symbol }
+>()("InstrumentationConflict", { reason: InstrumentationOwner }, { httpApiStatus: 409 }) {
   override get message() {
     return InstrumentationOwner.match(this.reason, {
       ForeignInstrumentation: ({ owner }) =>
@@ -203,11 +201,10 @@ export class InstrumentationConflict extends Schema.TaggedError<InstrumentationC
   }
 }
 
-export class InstrumentationFailed extends Schema.TaggedError<InstrumentationFailed>()(
-  "InstrumentationFailed",
-  { operation: Schema.String, detail: Schema.String },
-  { httpApiStatus: 502 }
-) {
+export class InstrumentationFailed extends Schema.TaggedError<
+  InstrumentationFailed,
+  { readonly brand: unique symbol }
+>()("InstrumentationFailed", { operation: Schema.String, detail: Schema.String }, { httpApiStatus: 502 }) {
   override get message() {
     return `the Effect instrumentation failed in ${this.operation}: ${this.detail}`
   }
@@ -226,7 +223,7 @@ const InspectorFailure = Schema.TaggedUnion({
   InspectorResponseInvalid: { method: Schema.String }
 })
 
-export class InspectorError extends Schema.TaggedError<InspectorError>()(
+export class InspectorError extends Schema.TaggedError<InspectorError, { readonly brand: unique symbol }>()(
   "InspectorError",
   { reason: InspectorFailure },
   { httpApiStatus: 502 }
@@ -237,7 +234,7 @@ export class InspectorError extends Schema.TaggedError<InspectorError>()(
         `could not connect to the inspector at ${url}; check that the program is running and that this is its current inspector URL`,
       InspectorDisconnected: ({ method }) => `the debuggee disconnected during ${method}`,
       InspectorCommandFailed: ({ method, code, detail }) => {
-        const reportedCode = Option.match(code, { onNone: () => "", onSome: (code) => ` (code ${code})` })
+        const reportedCode = Option.match(code, { onNone: () => "", onSome: (value) => ` (code ${value})` })
 
         return `${method} was refused${reportedCode}: ${Option.getOrElse(detail, () => "no reason given")}`
       },

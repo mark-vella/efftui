@@ -271,19 +271,19 @@ type Reason = Extract<Classification, { kind: "excluded" }>["reason"]
 
 const covered = (
   tree: string,
-  families: Array.NonEmptyReadonlyArray<CopyleftFamily>,
+  ruleFamilies: Array.NonEmptyReadonlyArray<CopyleftFamily>,
   paths: Array.NonEmptyReadonlyArray<string>,
   component: string,
   except: ReadonlyArray<string> = []
-): Rule => ({ trees: [tree], families, paths, except, classification: { kind: "component", component } })
+): Rule => ({ trees: [tree], families: ruleFamilies, paths, except, classification: { kind: "component", component } })
 
 const excluded = (
   trees: Array.NonEmptyReadonlyArray<string>,
-  families: Array.NonEmptyReadonlyArray<CopyleftFamily>,
+  ruleFamilies: Array.NonEmptyReadonlyArray<CopyleftFamily>,
   paths: Array.NonEmptyReadonlyArray<string>,
   reason: Reason,
   detail: string
-): Rule => ({ trees, families, paths, except: [], classification: { kind: "excluded", reason, detail } })
+): Rule => ({ trees, families: ruleFamilies, paths, except: [], classification: { kind: "excluded", reason, detail } })
 
 const dateMath = [
   "Source/JavaScriptCore/runtime/JSDateMath.cpp",

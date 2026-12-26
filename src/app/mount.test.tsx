@@ -54,11 +54,13 @@ import {
   closeScope,
   closeSession,
   exited,
+  inOrder,
   inScope,
   letTimePass,
   mountSession,
   pressInOneRead,
-  settledFrame
+  settledFrame,
+  stepWhile
 } from "@efftui/testing/app-session.ts"
 import { framedRows as framedPaneRows } from "@efftui/testing/frames.ts"
 import { attachedTo, debugThrough } from "@efftui/testing/debug-session.ts"
@@ -157,6 +159,12 @@ const press = async (
   await settle(setup)
 }
 
+const pressEach = (
+  setup: TestRendererSetup,
+  keys: Iterable<Key>,
+  modifiers: { readonly ctrl?: boolean; readonly shift?: boolean } = {}
+) => inOrder(keys, (key) => press(setup, key, modifiers))
+
 const pressLeader = (setup: TestRendererSetup) => press(setup, "x", { ctrl: true })
 
 const pressEscape = (setup: TestRendererSetup) => press(setup, "ESCAPE")
@@ -239,10 +247,10 @@ const connectAppsInTurn = async (
   port: number,
   names: ReadonlyArray<string>
 ) => {
-  for (const [index, name] of names.entries()) {
+  await inOrder(names, async (name, index) => {
     await connectApp(scope, port, name)
     await frameWhere(setup, () => new RegExp(` · ${index + 1} clients?( ·|$)`).test(appStatusRow(setup) ?? ""))
-  }
+  })
 }
 
 const failToStartOnHeldPort = async (width: number) => {
@@ -442,24 +450,24 @@ const isHighlighted = (setup: TestRendererSetup, text: string) =>
   setup
     .captureSpans()
     .lines.flatMap((line) => line.spans)
-    .some((span) => span.text.includes(text) && Equal.equals(span.bg.toInts(), selectedBackground))
+    .some((textSpan) => textSpan.text.includes(text) && Equal.equals(textSpan.bg.toInts(), selectedBackground))
 
 const paneBorderColors = (setup: TestRendererSetup) =>
   (setup.captureSpans().lines[headerRows]?.spans ?? [])
-    .filter((span) => span.text.startsWith("┌"))
-    .map((span) => span.fg.toInts())
+    .filter((textSpan) => textSpan.text.startsWith("┌"))
+    .map((textSpan) => textSpan.fg.toInts())
 
 const highlightedOn = (setup: TestRendererSetup, row: number) =>
   (setup.captureSpans().lines[row]?.spans ?? [])
-    .filter((span) => Equal.equals(span.bg.toInts(), selectedBackground) && span.text.trim() !== "")
-    .map((span) => span.text.trim())
+    .filter((textSpan) => Equal.equals(textSpan.bg.toInts(), selectedBackground) && textSpan.text.trim() !== "")
+    .map((textSpan) => textSpan.text.trim())
 
 const sectionShown = (setup: TestRendererSetup) => highlightedOn(setup, 1).join(" ")
 
 const viewShown = (setup: TestRendererSetup) =>
   (setup.captureSpans().lines[2]?.spans ?? [])
-    .filter((span) => (span.attributes & TextAttributes.UNDERLINE) !== 0)
-    .map((span) => span.text.trim())
+    .filter((textSpan) => (textSpan.attributes & TextAttributes.UNDERLINE) !== 0)
+    .map((textSpan) => textSpan.text.trim())
     .join(" ")
 
 describe("app shell", () => {
@@ -498,12 +506,14 @@ describe("app shell", () => {
 
     await press(setup, "[")
 
-    const trail = [sectionShown(setup)]
+    const trail = [
+      sectionShown(setup),
+      ...(await inOrder(Array.range(1, 7), async () => {
+        await press(setup, "]")
 
-    for (const _ of Array.range(1, 7)) {
-      await press(setup, "]")
-      trail.push(`${sectionShown(setup)}: ${titleRow(setup)?.split("─")[1]?.trim()}`)
-    }
+        return `${sectionShown(setup)}: ${titleRow(setup)?.split("─")[1]?.trim()}`
+      }))
+    ]
 
     expect(trail).toEqual([
       "Breakpoints",
@@ -522,12 +532,14 @@ describe("app shell", () => {
 
     await press(setup, "]")
 
-    const trail = [viewShown(setup)]
+    const trail = [
+      viewShown(setup),
+      ...(await inOrder(Array.range(1, 5), async () => {
+        await press(setup, "v")
 
-    for (const _ of Array.range(1, 5)) {
-      await press(setup, "v")
-      trail.push(viewShown(setup))
-    }
+        return viewShown(setup)
+      }))
+    ]
 
     await press(setup, "v", { shift: true })
 
@@ -999,9 +1011,7 @@ describe("clients pane", () => {
 
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 3)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 3))
 
     expect(stackedDetailsRows(setup)).toEqual([
       `Status    failed to start on port ${port}`,
@@ -1064,9 +1074,7 @@ describe("clients pane", () => {
 
     await connectAppsInTurn(scope, setup, port, twelveApps)
 
-    for (const _ of Array.range(1, 11)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 11))
 
     const twelve = [appStatusRow(setup), statusRow(setup), stackedClientsRows(setup), stackedDetailsRows(setup)[0]]
 
@@ -1123,9 +1131,7 @@ describe("clients pane", () => {
 
       const background = colorsOfBackground(setup)
 
-      for (const [index, key] of open.entries()) {
-        await press(setup, key, { ctrl: index === 0 && overlay !== "help" })
-      }
+      await inOrder(open, (key, index) => press(setup, key, { ctrl: index === 0 && overlay !== "help" }))
 
       await press(setup, close)
       await press(setup, "j")
@@ -1516,9 +1522,7 @@ describe("clients pane", () => {
 
       await openSurface[surface](setup)
 
-      for (const key of keys) {
-        await press(setup, key)
-      }
+      await pressEach(setup, keys)
 
       expect([titleRow(setup), statusRow(setup)]).toEqual([expect.stringContaining(`┌─ ${paneTitleOf(view)} `), row])
     }
@@ -1777,9 +1781,7 @@ describe("tracer pane", () => {
 
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 30)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 30))
 
     expect([facts, Array.map(detailsRows(setup), (row) => row.replaceAll(/(\S) {2,}/g, "$1  "))]).toEqual([
       ["request", "OK · 3.50ms"],
@@ -1819,9 +1821,7 @@ describe("tracer pane", () => {
     await openTracer(setup)
     await frameWhere(setup, showing("root-40"))
 
-    for (const _ of Array.range(1, 25)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 25))
 
     await press(setup, "g")
     await press(setup, "o")
@@ -1851,7 +1851,11 @@ describe("tracer pane", () => {
   })
 
   test("a span name holding terminal escapes shows them as spaces in its row and in the reveal notice", async () => {
-    const { setup } = await startApp(140, 24, withSpans([span({ spanId: "bad", name: "app\\u001b[31mRED\\u0007" })]))
+    const { setup } = await startApp(
+      140,
+      24,
+      withSpans([span({ spanId: "bad", name: globalThis.String.raw`app\u001b[31mRED\u0007` })])
+    )
 
     await openTracer(setup)
     await frameWhere(setup, showing("[31mRED"))
@@ -1899,9 +1903,7 @@ describe("tracer pane", () => {
 
     const before = [spanRows(setup).length, overflowRow(setup)]
 
-    for (const _ of Array.range(1, 25)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 25))
 
     expect([
       ...before,
@@ -1927,13 +1929,11 @@ describe("tracer pane", () => {
     await press(setup, "j")
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 30)) {
-      if (/http\.route +\/orders/.test(setup.captureCharFrame())) {
-        break
-      }
-
-      await press(setup, "j")
-    }
+    await stepWhile(
+      () => !/http\.route +\/orders/.test(setup.captureCharFrame()),
+      () => press(setup, "j"),
+      30
+    )
 
     await frameWhere(setup, (frame) => /http\.route +\/orders/.test(frame))
 
@@ -1946,12 +1946,12 @@ const metricRowBackground = (setup: TestRendererSetup, kind: string, id: string)
     .captureSpans()
     .lines.filter((line) =>
       line.spans
-        .map((span) => span.text)
+        .map((textSpan) => textSpan.text)
         .join("")
         .includes(`${kind} ${id}`)
     )
-    .flatMap((line) => line.spans.filter((span) => span.text.includes(id)))
-    .map((span) => span.bg.toInts().join(","))
+    .flatMap((line) => line.spans.filter((textSpan) => textSpan.text.includes(id)))
+    .map((textSpan) => textSpan.bg.toInts().join(","))
     .at(0)
 
 const openMetricsPane = async (setup: TestRendererSetup) => {
@@ -2198,9 +2198,7 @@ const spawnDebuggee = async (scope: Scope.Scope) => {
 const pressSequence = async (setup: TestRendererSetup, keys: ReadonlyArray<Key>) => {
   await pressLeader(setup)
 
-  for (const key of keys) {
-    await press(setup, key)
-  }
+  await pressEach(setup, keys)
 }
 
 const attachTo = async (setup: TestRendererSetup, url: string) => {
@@ -2239,7 +2237,9 @@ const selectedPaneRow = (setup: TestRendererSetup) => {
       setup
         .captureSpans()
         .lines.map((line, index) =>
-          line.spans.some((span) => Equal.equals(span.bg.toInts(), selectedBackground) && span.text.trim() !== "")
+          line.spans.some(
+            (textSpan) => Equal.equals(textSpan.bg.toInts(), selectedBackground) && textSpan.text.trim() !== ""
+          )
             ? paneContent(rows[index] ?? "")
             : Option.none()
         )
@@ -2520,9 +2520,7 @@ describe("debug surfaces", () => {
     await press(setup, "RETURN")
     await debuggeeFrameWhere(setup, showingRow('name  "demo.restock"'))
 
-    for (const _ of Array.range(1, 40)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 40))
 
     expect(frameRows(setup)[17]).toMatch(/^└─+┘$/)
     expect(frameRows(setup)[16]).toMatch(/^│rows \d+–\d+ of \d+ · ↑ \d+ above · selected \d+ +│$/)
@@ -2931,7 +2929,7 @@ const spaced = (rows: ReadonlyArray<string>) => Array.map(rows, (row) => row.rep
 
 const spansOnLineWith = (setup: TestRendererSetup, text: string) =>
   Option.fromNullishOr(
-    setup.captureSpans().lines.find((line) => line.spans.some((span) => span.text.includes(text)))?.spans
+    setup.captureSpans().lines.find((line) => line.spans.some((textSpan) => textSpan.text.includes(text)))?.spans
   )
 
 const succeededBar: Rgba = [158, 206, 106, 255]
@@ -3046,16 +3044,16 @@ describe("tracer waterfall view", () => {
     ])
   })
 
-  for (const { width, height, summary } of [
+  for (const { width, height, expectedSummary } of [
     {
       width: 120,
       height: 35,
-      summary: "trace 143/500 · 1 span · zoomed 0–121ms of 0–242ms · follow off"
+      expectedSummary: "trace 143/500 · 1 span · zoomed 0–121ms of 0–242ms · follow off"
     },
     {
       width: 80,
       height: 24,
-      summary: "trace 143/500 · 1 span · zoomed 0–121ms of 0–242ms · follow off · t all traces"
+      expectedSummary: "trace 143/500 · 1 span · zoomed 0–121ms of 0–242ms · follow off · t all traces"
     }
   ]) {
     test(`at ${width} x ${height} a zoomed trace far down 500 keeps its whole window, bounds and follow state in the summary`, async () => {
@@ -3078,7 +3076,7 @@ describe("tracer waterfall view", () => {
       await press(setup, "+")
       await frameWhere(setup, showing("zoomed"))
 
-      expect(waterfall(setup)[0]).toBe(summary)
+      expect(waterfall(setup)[0]).toBe(expectedSummary)
     })
   }
 
@@ -3172,15 +3170,11 @@ describe("tracer waterfall view", () => {
     await press(setup, "+")
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 3)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 3))
 
     const chosen = [waterfall(setup)[0], isHighlighted(setup, "· auth"), isHighlighted(setup, "succeeded")]
 
-    for (const _ of Array.range(1, 3)) {
-      await press(setup, "v", { shift: true })
-    }
+    await pressEach(setup, Array.replicate("v", 3), { shift: true })
 
     await press(setup, "TAB", { shift: true })
     await press(setup, "j")
@@ -3189,9 +3183,7 @@ describe("tracer waterfall view", () => {
 
     const inTree = selectedSpan(setup)[0]
 
-    for (const _ of Array.range(1, 3)) {
-      await press(setup, "v")
-    }
+    await pressEach(setup, Array.replicate("v", 3))
 
     await frameWhere(setup, showing("┌─ Waterfall"))
     await press(setup, "TAB")
@@ -3237,10 +3229,10 @@ describe("tracer waterfall view", () => {
     await press(setup, "k")
 
     const edge = Option.flatMap(spansOnLineWith(setup, "poll"), (spans) =>
-      Array.findFirst(spans, (span) => span.text === "▎")
+      Array.findFirst(spans, (textSpan) => textSpan.text === "▎")
     )
 
-    expect(Option.map(edge, (span) => [span.fg.toInts(), span.bg.toInts()])).toEqual(
+    expect(Option.map(edge, (textSpan) => [textSpan.fg.toInts(), textSpan.bg.toInts()])).toEqual(
       Option.some([selectedBackground, succeededBar])
     )
     expect(isHighlighted(setup, "poll")).toBe(true)
@@ -3254,21 +3246,17 @@ describe("tracer waterfall view", () => {
     await press(setup, "j")
     await press(setup, "j")
 
-    const summary = spaced(selectedSpan(setup))
+    const selectedSummary = spaced(selectedSpan(setup))
 
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 18)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 18))
 
     const identity = spaced(selectedSpan(setup))
 
-    for (const _ of Array.range(1, 30)) {
-      await press(setup, "k")
-    }
+    await pressEach(setup, Array.replicate("k", 30))
 
-    expect([waterfallTitle(setup), summary, identity, spaced(selectedSpan(setup))[0]]).toEqual([
+    expect([waterfallTitle(setup), selectedSummary, identity, spaced(selectedSpan(setup))[0]]).toEqual([
       "Waterfall · checkout · trace-1",
       [
         "charge",
@@ -3341,9 +3329,7 @@ describe("tracer waterfall view", () => {
     await press(setup, "j")
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 30)) {
-      await press(setup, "j")
-    }
+    await pressEach(setup, Array.replicate("j", 30))
 
     expect(Array.filter(spaced(selectedSpan(setup)), (row) => row.includes("plain"))).toEqual(["evil [41mRED…  plain"])
   })

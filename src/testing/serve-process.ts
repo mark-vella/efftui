@@ -171,6 +171,7 @@ export const listeningPorts = (pid: number) =>
       lsofNames(["-a", "-p", `${pid}`, "-iTCP", "-sTCP:LISTEN"]).pipe(Effect.map((names) => names.map(portOf)))
     ),
     Match.orElse(unsupported("listeningPorts")),
+    // oxlint-disable-next-line unicorn/no-array-sort -- this is Effect's Array.sort, which returns a new array
     Effect.map(Array.sort(Order.Number))
   )
 

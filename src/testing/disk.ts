@@ -11,12 +11,12 @@ export const temporaryDirectory = async (files: Record.ReadonlyRecord<string, st
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const directory = yield* fs.makeTempDirectoryScoped()
+      const tempDirectory = yield* fs.makeTempDirectoryScoped()
 
       yield* Effect.forEach(
         Record.toEntries(files),
         ([file, contents]) => {
-          const target = path.join(directory, file)
+          const target = path.join(tempDirectory, file)
 
           return fs
             .makeDirectory(path.dirname(target), { recursive: true })
@@ -25,7 +25,7 @@ export const temporaryDirectory = async (files: Record.ReadonlyRecord<string, st
         { discard: true }
       )
 
-      return directory
+      return tempDirectory
     }).pipe(
       Scope.provide(scope),
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause)))

@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import { Command, Flag } from "effect/cli"
 
-import { sessionFlags } from "@efftui/cli/commands.ts"
+import { cliServices, sessionFlags } from "@efftui/cli/commands.ts"
 
 export const eventsCommand = Command.make(
   "events",
@@ -16,4 +16,7 @@ export const eventsCommand = Command.make(
   },
   ({ topics, ...target }) =>
     Effect.promise(() => import("./follow.ts")).pipe(Effect.flatMap(({ printEvents }) => printEvents(target, topics)))
-).pipe(Command.withDescription("Print the session's events as JSON lines, reconnecting until interrupted"))
+).pipe(
+  Command.withDescription("Print the session's events as JSON lines, reconnecting until interrupted"),
+  Command.provide(cliServices)
+)

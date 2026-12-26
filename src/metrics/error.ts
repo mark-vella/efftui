@@ -1,6 +1,6 @@
 import { Duration, Schema } from "effect"
 
-export class InvalidPollInterval extends Schema.TaggedError<InvalidPollInterval>()(
+export class InvalidPollInterval extends Schema.TaggedError<InvalidPollInterval, { readonly brand: unique symbol }>()(
   "MetricsPoller.InvalidPollInterval",
   {
     interval: Schema.Duration

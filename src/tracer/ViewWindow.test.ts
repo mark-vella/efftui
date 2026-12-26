@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, expectTypeOf, test } from "bun:test"
 import { Option, Schema } from "effect"
 
 import * as ViewWindow from "./ViewWindow.ts"
@@ -24,7 +24,7 @@ describe("ViewWindow.make", () => {
     const plain = { start: 1_500_000n, end: 1_500_000n }
 
     // @ts-expect-error -- a plain range is not a TimeWindow
-    void (() => ViewWindow.zoom(plain, bounds, zoomIn, 1_500_000n))
+    expectTypeOf(ViewWindow.zoom).toBeCallableWith(plain, bounds, zoomIn, 1_500_000n)
 
     expect(ViewWindow.clamp(plain, bounds)).toEqual(windowOf(1_500_000n, 1_501_000n))
   })

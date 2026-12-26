@@ -34,6 +34,7 @@ export const recordFile = Effect.fnUntraced(function* (port: number) {
 
 export const apiClientFor = Effect.fnUntraced(function* (record: SessionRecord) {
   return yield* HttpApiClient.make(Api, { baseUrl: record.apiUrl }).pipe(
+    // oxlint-disable-next-line effecttsgo/strict-effect-provide -- the layer only hands this record's password to the client middleware and holds no resource
     Effect.provide(
       HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
         next(HttpClientRequest.basicAuth(request, Username, Redacted.value(record.password)))

@@ -122,8 +122,8 @@ const awaitState = <S extends DebuggeeState>(session: DebugSession, predicate: (
 const awaitPause = (session: DebugSession) => awaitState(session, DebuggeeState.$is("Paused"))
 
 const display = RemoteValue.$match({
-  Primitive: ({ display }) => display,
-  Reference: ({ display }) => display
+  Primitive: (value) => value.display,
+  Reference: (value) => value.display
 })
 
 const rows = (variables: ReadonlyArray<Variable>) =>
@@ -145,8 +145,8 @@ const spanSummary = SpanFrame.$match({
 })
 
 const spanId = SpanFrame.$match({
-  Span: ({ spanId }) => spanId,
-  ExternalSpan: ({ spanId }) => spanId
+  Span: (frame) => frame.spanId,
+  ExternalSpan: (frame) => frame.spanId
 })
 
 const currentFiber = (fibers: ReadonlyArray<FiberInfo>) => fibers.find((fiber) => fiber.current)

@@ -36,25 +36,34 @@ const signalTeardown = Context.Reference<Ref.Ref<Runtime.Teardown>>("efftui/cli/
   defaultValue: () => Ref.makeUnsafe(Runtime.defaultTeardown)
 })
 
-export class RendererUnavailable extends Schema.TaggedError<RendererUnavailable>()("Doctor.RendererUnavailable", {
-  cause: Schema.Defect()
-}) {
+export class RendererUnavailable extends Schema.TaggedError<RendererUnavailable, { readonly brand: unique symbol }>()(
+  "Doctor.RendererUnavailable",
+  {
+    cause: Schema.Defect()
+  }
+) {
   override get message() {
     return "The OpenTUI native library failed to load"
   }
 }
 
-export class TuiUnavailable extends Schema.TaggedError<TuiUnavailable>()("Cli.TuiUnavailable", {
-  cause: Schema.Defect()
-}) {
+export class TuiUnavailable extends Schema.TaggedError<TuiUnavailable, { readonly brand: unique symbol }>()(
+  "Cli.TuiUnavailable",
+  {
+    cause: Schema.Defect()
+  }
+) {
   override get message() {
     return "The efftui TUI program failed to load"
   }
 }
 
-export class ServeUnavailable extends Schema.TaggedError<ServeUnavailable>()("Cli.ServeUnavailable", {
-  cause: Schema.Defect()
-}) {
+export class ServeUnavailable extends Schema.TaggedError<ServeUnavailable, { readonly brand: unique symbol }>()(
+  "Cli.ServeUnavailable",
+  {
+    cause: Schema.Defect()
+  }
+) {
   override get message() {
     return "The efftui serve program failed to load"
   }
@@ -78,8 +87,8 @@ const loadTui = Effect.gen(function* () {
 const checkStartLock = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const directory = yield* fs.makeTempDirectoryScoped()
-  const config = ConfigProvider.fromUnknown({ HOME: directory, XDG_CONFIG_HOME: directory, XDG_STATE_HOME: directory })
-  const take = acquireStartLock(4100).pipe(Effect.provideService(ConfigProvider.ConfigProvider, config))
+  const inTemp = ConfigProvider.fromUnknown({ HOME: directory, XDG_CONFIG_HOME: directory, XDG_STATE_HOME: directory })
+  const take = acquireStartLock(4100).pipe(Effect.provideService(ConfigProvider.ConfigProvider, inTemp))
 
   yield* Effect.scoped(take)
   yield* Effect.scoped(take)
@@ -166,6 +175,7 @@ const tui = Effect.fnUntraced(function* (target: SessionTarget & { readonly embe
     return yield* tuiProgram(appLayer)
   }
 
+  // oxlint-disable-next-line effecttsgo/strict-effect-provide -- SessionConfig.layer holds no resource and only this attach branch reads it; --embedded gets its settings from appLayer, so a provide on the root handler would read the file twice there
   const port = yield* targetPort(target).pipe(Effect.provide(SessionConfig.layer))
   const { record } = yield* sessionToAttach(port)
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
@@ -174,10 +184,10 @@ const tui = Effect.fnUntraced(function* (target: SessionTarget & { readonly embe
   const cwd = yield* fs.realPath(".").pipe(Effect.orElseSucceed(() => path.resolve(".")))
   const adopted = target.adopt || Option.isSome(target.session)
 
-  const access = ({ port, cwd: sessionCwd }: { readonly port: number; readonly cwd: string }) =>
-    adopted || isWithin(path, sessionCwd, cwd)
+  const access = (info: { readonly port: number; readonly cwd: string }) =>
+    adopted || isWithin(path, info.cwd, cwd)
       ? Option.none<SessionNotAdopted>()
-      : Option.some(new SessionNotAdopted({ port, cwd, sessionCwd }))
+      : Option.some(new SessionNotAdopted({ port: info.port, cwd, sessionCwd: info.cwd }))
 
   const relocate = readSessionRecord(port).pipe(
     Effect.map(Option.map(endpointOf)),

@@ -91,8 +91,8 @@ const launcherManifest = `{
 
 const listing = (archive: string) =>
   run(ChildProcess.make("tar", ["-tvzf", archive]), "tar -tvzf").pipe(
-    Effect.map((output) =>
-      output
+    Effect.map((printed) =>
+      printed
         .trimEnd()
         .split("\n")
         .map((line) => {

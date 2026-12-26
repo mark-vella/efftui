@@ -538,7 +538,7 @@ describe("an idle agent holder", () => {
     Effect.gen(function* () {
       const { session } = yield* fakeSession()
 
-      const ended = yield* Effect.gen(function* () {
+      const leaseEnded = yield* Effect.gen(function* () {
         const authority = yield* DebugAuthority
         yield* authority.setAgentControl({ enabled: true, by: tui })
 
@@ -550,7 +550,7 @@ describe("an idle agent holder", () => {
         return yield* updateWhere((update) => DebuggerChange.guards.LeaseEnded(update.change))
       }).pipe(Effect.provide(over(session)))
 
-      expect(ended.change).toEqual(
+      expect(leaseEnded.change).toEqual(
         DebuggerChange.cases.LeaseEnded.make({
           holder: agent,
           reason: DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(180) })

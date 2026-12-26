@@ -4,7 +4,7 @@ import { runFixture } from "../../testing/run-fixture.ts"
 class Greeter extends Context.Service<Greeter, { readonly greeting: string }>()("fixture/Greeter") {}
 
 const pauseHere = Effect.sync(() => {
-  // oxlint-disable-next-line no-debugger
+  // oxlint-disable-next-line no-debugger -- the debugger tests attach the inspector, which pauses the program at this statement
   debugger
 })
 

@@ -60,9 +60,9 @@ export const QuantileEstimate = Data.taggedEnum<QuantileEstimate>()
 
 export const boundRatio = 10 ** (1 / bucketsPerDecade)
 
-export const quantile = (histogram: Histogram, quantile: number, max: number): Option.Option<QuantileEstimate> => {
+export const quantile = (histogram: Histogram, fraction: number, max: number): Option.Option<QuantileEstimate> => {
   const total = Number.sumAll(Array.map(histogram, ({ count }) => count))
-  const rank = Number.max(Math.ceil(quantile * total), 1)
+  const rank = Number.max(Math.ceil(fraction * total), 1)
 
   return Array.findFirst(
     Array.zip(histogram, Array.scan(histogram, 0, (seen, { count }) => seen + count).slice(1)),
@@ -80,7 +80,7 @@ export const quantile = (histogram: Histogram, quantile: number, max: number): O
   )
 }
 
-export const fewestBelowLongest = (quantile: number) => Math.round(1 / (1 - quantile))
+export const fewestBelowLongest = (fraction: number) => Math.round(1 / (1 - fraction))
 
 export const estimateNanos = QuantileEstimate.$match({
   AtMost: ({ nanos }) => nanos,

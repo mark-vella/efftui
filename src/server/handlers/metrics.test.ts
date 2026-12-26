@@ -11,7 +11,7 @@ import { PollingStatus } from "@efftui/metrics/polling.ts"
 import type { PolledMetrics } from "@efftui/metrics/polling.ts"
 import { ClientNotConnected, RefreshedMetrics, RefreshStalled, UnknownSeries } from "@efftui/server/Api.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
-import { connectMetricsApp, counter, gauge, polledMetrics } from "@efftui/testing/metrics-app.ts"
+import { connectMetricsApp, counter, gauge, observedHistogram, polledMetrics } from "@efftui/testing/metrics-app.ts"
 import type { MetricsApp } from "@efftui/testing/metrics-app.ts"
 import { apiClient, inSession, request, sessionCredentials } from "@efftui/testing/session-api.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
@@ -35,6 +35,18 @@ const polledTwice = Layer.mergeAll(
       [counter("requests", 3), gauge("queue", 2), counter("errors", 1)]
     ],
     { client: ClientId.make(1), every: Duration.millis(500) }
+  )
+)
+
+const polledNonFinite = Layer.mergeAll(
+  SpanStore.layer,
+  DevToolsClients.layer,
+  polledMetrics(
+    [[observedHistogram("latency", [[10, 2]], { count: 2, sum: Infinity, min: -Infinity, max: Number.NaN })]],
+    {
+      client: ClientId.make(1),
+      every: Duration.millis(500)
+    }
   )
 )
 
@@ -146,6 +158,23 @@ describe("GET /api/metrics", () => {
         })
       }),
       { services: polledTwice }
+    )
+  )
+
+  it.live("a histogram's non-finite sum, min and max reach the client unchanged, sent as strings", () =>
+    inSession(
+      Effect.gen(function* () {
+        const client = yield* apiClient
+        const credentials = yield* sessionCredentials
+        const served = yield* client.metrics.current({ query: {} })
+        const raw = yield* request("GET", "/api/metrics", credentials)
+
+        expect(Array.map(frameViews(served.frame), (view) => view.observations)).toEqual([
+          Option.some({ count: 2, sum: Infinity, min: -Infinity, max: Number.NaN })
+        ])
+        expect(raw.body).toContain('"observations":{"count":2,"sum":"Infinity","min":"-Infinity","max":"NaN"}')
+      }),
+      { services: polledNonFinite }
     )
   )
 })

@@ -30,10 +30,12 @@ export const Bucket = Schema.Struct({
 export type Bucket = typeof Bucket.Type
 
 export const Observations = Schema.Struct({
-  count: Schema.Number,
+  count: Schema.Finite,
+  /* oxlint-disable effecttsgo/schema-number -- the Dev Tools protocol sends sum, min and max as Schema.Number, and a user's histogram or summary can observe a non-finite value, which these fields carry over the session HTTP API as "Infinity", "-Infinity" or "NaN" */
   sum: Schema.Number,
   min: Schema.Number,
   max: Schema.Number
+  /* oxlint-enable effecttsgo/schema-number */
 })
 
 export type Observations = typeof Observations.Type
@@ -400,6 +402,7 @@ const byIdThenKey = Order.combine(
 export const toMetricViews = (snapshot: DevToolsSchema.MetricsSnapshot): ReadonlyArray<MetricView> =>
   pipe(
     Array.map(snapshot.metrics, toMetricView),
+    // oxlint-disable-next-line unicorn/no-array-sort -- this is Effect's Array.sort, which returns a new array
     Array.sort(byIdThenKey),
     Array.dedupeWith((self, that) => self.key === that.key)
   )

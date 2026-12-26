@@ -189,7 +189,10 @@ const stateDetails = (text: PaneText, context: PanelContext, phase: PanelPhase, 
     Match.when("unavailable", () =>
       ranked([
         Details.title(`Could not read the ${text.things}`, "error"),
-        ...Option.match(context.problem, { onNone: () => [], onSome: ({ text }) => prose(text, columns, "error") })
+        ...Option.match(context.problem, {
+          onNone: () => [],
+          onSome: (problem) => prose(problem.text, columns, "error")
+        })
       ])
     ),
     Match.when("captured", () => {

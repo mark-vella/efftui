@@ -66,7 +66,7 @@ const detailsCopy = Effect.fnUntraced(function* (actor: TracerActor) {
   const request = yield* CommandRequests.use((requests) => requests.next)
 
   return CommandRequest.match(request, {
-    Copy: ({ selected }) => Option.flatMap(selected, ({ copy }) => copy),
+    Copy: (copyRequest) => Option.flatMap(copyRequest.selected, (selection) => selection.copy),
     Reveal: () => Option.none(),
     Export: () => Option.none(),
     SaveTheme: () => Option.none(),
@@ -389,7 +389,7 @@ for (const { where, layer } of spanStores) {
           yield* after(actor, [{ type: "TRACER.RESET" }], rowCount(0))
           yield* ingestAll(request)
 
-          const pane = yield* after(actor, [], (pane) => pane.window.total > 0)
+          const pane = yield* after(actor, [], (current) => current.window.total > 0)
 
           expect(shown(pane)).toEqual(["request"])
         })

@@ -81,7 +81,9 @@ const controlledWith = Effect.fnUntraced(function* (authority: Layer.Layer<Debug
             const bytes = incoming.pipe(
               Stream.merge(Stream.fromQueue(replay), { haltStrategy: "left" }),
               Stream.mapEffect((data) =>
-                encode(data).pipe(Effect.map((data) => Sse.Event.make({ event: "message", id: undefined, data })))
+                encode(data).pipe(
+                  Effect.map((encoded) => Sse.Event.make({ event: "message", id: undefined, data: encoded }))
+                )
               ),
               Stream.pipeThroughChannel(Sse.encode()),
               Stream.encodeText
@@ -129,7 +131,7 @@ const controlledWith = Effect.fnUntraced(function* (authority: Layer.Layer<Debug
 
   return {
     scope,
-    move: (endpoint: SessionEndpoint["Service"]) => Ref.set(located, endpoint),
+    move: (moved: SessionEndpoint["Service"]) => Ref.set(located, moved),
     session,
     remote,
     endpoint,

@@ -68,7 +68,7 @@ describe("Bun runtime third-party inventory", () => {
       )
 
       expect(error).toBeInstanceOf(AmbiguousSource)
-      expect([error.name, error.sources]).toEqual([
+      expect([error.dependencyOrRepository, error.sources]).toEqual([
         "brotli",
         ["brotli google/brotli@v1.1.0", "brotli google/brotli@ed738e84"]
       ])
@@ -89,7 +89,7 @@ describe("Bun runtime third-party inventory", () => {
         ])
       )
 
-      expect([error.name, error.sources]).toEqual([
+      expect([error.dependencyOrRepository, error.sources]).toEqual([
         "oven-sh/lol-html",
         ["lolhtml oven-sh/lol-html@725ce499", "lol-html oven-sh/lol-html@0000beef"]
       ])
@@ -111,7 +111,7 @@ describe("Bun runtime third-party inventory", () => {
       )
 
       expect(error).toBeInstanceOf(AmbiguousSource)
-      expect([error.name, error.sources]).toEqual([
+      expect([error.dependencyOrRepository, error.sources]).toEqual([
         "oven-sh/lol-html",
         ["lolhtml oven-sh/lol-html@725ce499", "lol-html oven-sh/lol-html@725ce499"]
       ])

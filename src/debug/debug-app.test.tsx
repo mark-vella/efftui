@@ -17,6 +17,7 @@ import {
   nextFrame,
   noticeRow,
   press,
+  pressEach,
   pressLeader,
   startSession
 } from "@efftui/testing/app-session.ts"
@@ -69,12 +70,6 @@ const inOrder = async <A, B>(items: ReadonlyArray<A>, f: (item: A) => Promise<B>
     onEmpty: async () => [],
     onNonEmpty: async ([first, ...rest]) => [await f(first), ...(await inOrder(rest, f))]
   })
-
-const pressAll = async (setup: TestRendererSetup, keys: ReadonlyArray<Key>) => {
-  for (const key of keys) {
-    await press(setup, key)
-  }
-}
 
 const panes = [
   { surface: "context", main: "Effect Context · paused fiber", details: "Selected service" },
@@ -188,13 +183,13 @@ describe("the debug details region", () => {
   test("tab focuses it, j moves its line cursor, and y copies the raw line while the main selection stays", async () => {
     const setup = await openPaused("span-stack", { width: 160, height: 40 })
 
-    await pressAll(setup, ["TAB", "j", "j", "j", "j"])
+    await pressEach(setup, ["TAB", "j", "j", "j", "j"])
     await press(setup, "y")
 
     const copiedId = noticeRow(setup)
 
-    await pressAll(setup, ["j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "k", "k", "k", "k"])
-    await pressAll(
+    await pressEach(setup, ["j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "k", "k", "k", "k"])
+    await pressEach(
       setup,
       Array.makeBy(20, (): Key => "k")
     )
@@ -216,7 +211,7 @@ describe("the debug details region", () => {
       appLayerOn(0, Terminal.layerRecording(copies))
     )
 
-    await pressAll(setup, ["TAB", ...Array.makeBy(10, (): Key => "j")])
+    await pressEach(setup, ["TAB", ...Array.makeBy(10, (): Key => "j")])
     await press(setup, "y")
 
     expect(Ref.getUnsafe(copies)).toEqual([gatewayValue])
@@ -225,7 +220,7 @@ describe("the debug details region", () => {
   test("the details cursor starts over at the top when the main selection moves to another row", async () => {
     const setup = await openPaused("span-stack", { width: 160, height: 40 })
 
-    await pressAll(setup, ["TAB", "j", "j", "j", "j", "TAB", "j", "TAB", "y"])
+    await pressEach(setup, ["TAB", "j", "j", "j", "j", "TAB", "j", "TAB", "y"])
 
     expect(noticeRow(setup)).toBe(" Copied the span name: Payment.authorize")
   })
@@ -330,11 +325,11 @@ describe("the debug sections in contrasting themes", () => {
       const illegible = await inOrder(panes, async ({ surface }) => {
         await showFocused(setup, surface)
         await frameShowing(setup, "Paused on a defect")
-        await pressAll(setup, surface === "fibers" ? ["j", "j"] : [])
+        await pressEach(setup, surface === "fibers" ? ["j", "j"] : [])
 
         const onMain = illegibleText(setup)
 
-        await pressAll(setup, ["TAB", "j"])
+        await pressEach(setup, ["TAB", "j"])
 
         const onDetails = illegibleText(setup)
 
@@ -429,7 +424,7 @@ describe("the debug notice over a long file name and pause reason", () => {
 
       await showFocused(setup, "breakpoints")
       await frameShowing(setup, "Pause on defects")
-      await pressAll(setup, ["TAB", ...Array.makeBy(40, (): Key => "j"), "k", "k", "k"])
+      await pressEach(setup, ["TAB", ...Array.makeBy(40, (): Key => "j"), "k", "k", "k"])
       await press(setup, "y")
 
       expect([shown, ...Ref.getUnsafe(copies)]).toEqual([notice, location])
@@ -506,7 +501,7 @@ describe("the Fibers details over a recapture while Fibers is hidden", () => {
     await attachArmed(setup)
     await showFocused(setup, "fibers")
     await frameShowing(setup, "rows 1–4 of 4 · selected 2")
-    await pressAll(setup, ["RETURN", "x", "j", "j", "j", "j", "j", "TAB", "j", "j", "j", "y"])
+    await pressEach(setup, ["RETURN", "x", "j", "j", "j", "j", "j", "TAB", "j", "j", "j", "y"])
     await showFocused(setup, "context")
     await frameShowing(setup, "rows 1–")
 

@@ -56,7 +56,7 @@ const sentinel = createActorAtoms(appRuntime, clockSentinel)
 const nowOn = Effect.fnUntraced(function* (layer: AppLayer) {
   const registry = yield* Effect.acquireRelease(
     Effect.sync(() => AtomRegistry.make({ initialValues: [runAppOn(layer)] })),
-    (registry) => Effect.sync(() => registry.dispose())
+    (created) => Effect.sync(() => created.dispose())
   )
 
   yield* AtomRegistry.mount(registry, nowAtom)
@@ -67,7 +67,7 @@ const nowOn = Effect.fnUntraced(function* (layer: AppLayer) {
 const readingOn = Effect.fnUntraced(function* (layer: AppLayer) {
   const registry = yield* Effect.acquireRelease(
     Effect.sync(() => AtomRegistry.make({ initialValues: [runAppOn(layer)] })),
-    (registry) => Effect.sync(() => registry.dispose())
+    (created) => Effect.sync(() => created.dispose())
   )
 
   yield* AtomRegistry.mount(registry, sentinel.actor)

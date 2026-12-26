@@ -5,7 +5,8 @@ import type { Pane } from "@efftui/app/machine.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
 import { plural } from "@efftui/ui/display-text.ts"
 import { overflowHint } from "@efftui/ui/overflow.ts"
-import { SafeSpan, SafeText } from "@efftui/ui/SafeText.tsx"
+import { Runs } from "@efftui/ui/Runs.tsx"
+import { SafeText } from "@efftui/ui/SafeText.tsx"
 import { SplitPane } from "@efftui/ui/SplitPane.tsx"
 import { useTheme } from "@efftui/ui/use-theme.ts"
 import { operations, operationsPaneAtom } from "./atoms.ts"
@@ -34,11 +35,7 @@ const Segments = ({
   return (
     <box height={1} flexShrink={0} backgroundColor={background}>
       <SafeText wrapMode="none" truncate>
-        {segments.map((segment, index) => (
-          <SafeSpan key={index} fg={colors[segment.fg]} bg={colors[segment.bg]}>
-            {segment.text}
-          </SafeSpan>
-        ))}
+        <Runs runs={segments} style={(segment) => ({ fg: colors[segment.fg], bg: colors[segment.bg] })} />
       </SafeText>
     </box>
   )
@@ -86,10 +83,10 @@ export const OperationsPane = ({ focus }: { readonly focus: Pane }) => {
       ) : (
         <>
           <Segments segments={pane.header} background={theme.background} />
-          {pane.rows.map((row, index) => (
+          {Array.map(pane.rows, (row, index) => (
             <Segments
-              key={index}
-              segments={row}
+              key={row.name}
+              segments={row.segments}
               background={index === pane.cursor ? theme.selection : theme.background}
             />
           ))}

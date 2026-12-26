@@ -25,18 +25,24 @@ export const serverFailureReason = (cause: unknown): string => {
   )
 }
 
-export class ClientNotConnected extends Schema.TaggedError<ClientNotConnected>()("DevToolsClients.ClientNotConnected", {
-  clientId: ClientId
-}) {
+export class ClientNotConnected extends Schema.TaggedError<ClientNotConnected, { readonly brand: unique symbol }>()(
+  "DevToolsClients.ClientNotConnected",
+  {
+    clientId: ClientId
+  }
+) {
   override get message() {
     return `Client #${this.clientId} is not connected. Select a connected client in the Clients pane`
   }
 }
 
-export class ServerStartFailed extends Schema.TaggedError<ServerStartFailed>()("DevToolsClients.ServerStartFailed", {
-  port: Schema.Int,
-  cause: Schema.Defect()
-}) {
+export class ServerStartFailed extends Schema.TaggedError<ServerStartFailed, { readonly brand: unique symbol }>()(
+  "DevToolsClients.ServerStartFailed",
+  {
+    port: Schema.Int,
+    cause: Schema.Defect()
+  }
+) {
   override get message() {
     return `DevTools listener could not start on port ${this.port}: ${serverFailureReason(this.cause)}`
   }

@@ -2,11 +2,14 @@ import { Match, Schema } from "effect"
 
 import { Port } from "@efftui/config/Port.ts"
 
-export class SessionNotAdopted extends Schema.TaggedError<SessionNotAdopted>()("SessionNotAdopted", {
-  port: Port,
-  cwd: Schema.String,
-  sessionCwd: Schema.String
-}) {
+export class SessionNotAdopted extends Schema.TaggedError<SessionNotAdopted, { readonly brand: unique symbol }>()(
+  "SessionNotAdopted",
+  {
+    port: Port,
+    cwd: Schema.String,
+    sessionCwd: Schema.String
+  }
+) {
   override get message() {
     return `The session on port ${this.port} was started in ${this.sessionCwd}; pass --adopt or --session ${this.port} to change it from ${this.cwd}`
   }
@@ -18,18 +21,21 @@ export const isSessionNotAdopted = Schema.is(SessionNotAdopted)
  * `kind` says which step failed: resolving the state directory, encoding the session, or writing the file. `reason`
  * describes the failure for a person.
  */
-export class SessionExportFailed extends Schema.TaggedError<SessionExportFailed>()("SessionExport.ExportFailed", {
-  kind: Schema.Literals(["NoStateDirectory", "EncodeFailed", "WriteFailed"]),
-  reason: Schema.String,
-  cause: Schema.Defect()
-}) {
+export class SessionExportFailed extends Schema.TaggedError<SessionExportFailed, { readonly brand: unique symbol }>()(
+  "SessionExport.ExportFailed",
+  {
+    kind: Schema.Literals(["NoStateDirectory", "EncodeFailed", "WriteFailed"]),
+    reason: Schema.String,
+    cause: Schema.Defect()
+  }
+) {
   override get message() {
     return `Could not export the session: ${this.reason}`
   }
 }
 
 /** An operation could not obtain an acknowledged result from the session. Writes are never retried automatically. */
-export class SessionRequestFailed extends Schema.TaggedError<SessionRequestFailed>()(
+export class SessionRequestFailed extends Schema.TaggedError<SessionRequestFailed, { readonly brand: unique symbol }>()(
   "Session.RequestFailed",
   {
     operation: Schema.String,

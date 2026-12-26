@@ -598,7 +598,7 @@ describe("a dynamic details fact", () => {
   })
 
   test("never shows a value cut inside a token at any width, and never runs past its line", () => {
-    const facts = [
+    const factPairs = [
       ["trace", traceId],
       ["effect.logLevel", "INFO"],
       ["http.url", "https://pay.example.test/v1/charges?amount=1250&currency=EUR"],
@@ -606,7 +606,7 @@ describe("a dynamic details fact", () => {
       ["count", "1,234 ended · 12 failed · 3 running · 2 last seen running"]
     ] as const
 
-    const broken = Array.flatMap(facts, ([label, value]) =>
+    const broken = Array.flatMap(factPairs, ([label, value]) =>
       Array.flatMap(Array.range(8, 80), (columns) => {
         const shown = Details.fittedFact(label, value, Details.mostFactLabelCells(columns), columns)
         const kept = shown.value.replace(/ ?…$/u, "")

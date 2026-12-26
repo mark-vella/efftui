@@ -39,14 +39,14 @@ export type CurrentViews = { readonly [S in SurfaceId]: ViewOf<S> }
 
 export const viewsOf = (surface: SurfaceId): Array.NonEmptyReadonlyArray<ViewId> => surfaceViews[surface]
 
-const isCurrentViews = (views: Record.ReadonlyRecord<SurfaceId, ViewId>): views is CurrentViews =>
-  Record.every(views, (view, surface) => Array.contains(viewsOf(surface), view))
+const isCurrentViews = (current: Record.ReadonlyRecord<SurfaceId, ViewId>): current is CurrentViews =>
+  Record.every(current, (view, surface) => Array.contains(viewsOf(surface), view))
 
 export const CurrentViews = Schema.Record(SurfaceId, ViewId).pipe(Schema.refine(isCurrentViews))
 
 export const defaultViews = Schema.decodeSync(CurrentViews)(Record.map(surfaceViews, Array.headNonEmpty))
 
-export const withView = (views: CurrentViews, surface: SurfaceId, view: ViewId): Option.Option<CurrentViews> =>
-  Option.liftPredicate(Record.set(views, surface, view), isCurrentViews)
+export const withView = (current: CurrentViews, surface: SurfaceId, view: ViewId): Option.Option<CurrentViews> =>
+  Option.liftPredicate(Record.set(current, surface, view), isCurrentViews)
 
 export const switchesViews = (surface: SurfaceId) => viewsOf(surface).length > 1

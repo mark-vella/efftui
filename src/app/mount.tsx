@@ -41,7 +41,7 @@ const mountOn = Effect.fn("mountApp")(function* (
         initialValues: [runAppOn(Layer.succeedContext(services))]
       })
     ),
-    (registry) => Effect.sync(() => registry.dispose())
+    (created) => Effect.sync(() => created.dispose())
   )
 
   yield* AtomRegistry.mount(registry, appActor)

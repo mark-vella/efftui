@@ -245,10 +245,12 @@ export const published = Effect.fn("SessionRecord.publish")(
     )
   },
   (effect, record) =>
-    Effect.catch(effect, (error) =>
-      Effect.logWarning("Session record not published", error).pipe(
-        Effect.annotateLogs({ port: record.port }),
-        Effect.as(false)
+    effect.pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Session record not published", error).pipe(
+          Effect.annotateLogs({ port: record.port }),
+          Effect.as(false)
+        )
       )
     )
 )

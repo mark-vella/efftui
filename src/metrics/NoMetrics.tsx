@@ -1,3 +1,5 @@
+import { pipe } from "effect"
+
 import { SafeText } from "@efftui/ui/SafeText.tsx"
 import { useTheme } from "@efftui/ui/use-theme.ts"
 import { PollingStatus } from "./polling.ts"
@@ -16,7 +18,9 @@ export const NoMetrics = ({ status, note }: { readonly status: PollingStatus; re
     <box flexDirection="column" flexShrink={0}>
       <SafeText fg={theme.text}>{noMetricsText(status)}</SafeText>
       <SafeText fg={theme.textMuted}>
-        {PollingStatus.guards.Stalled(status) ? "Waiting for that reply. Check that your app is still running." : note}
+        {pipe(status, PollingStatus.isAnyOf(["Stalled"]))
+          ? "Waiting for that reply. Check that your app is still running."
+          : note}
       </SafeText>
     </box>
   )

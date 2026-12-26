@@ -25,17 +25,23 @@ const queryLatency = Metric.summary("db.query_latency", {
   attributes: { unit: "ms" }
 })
 
-class ProductNotFound extends Schema.TaggedError<ProductNotFound>()("Showcase.ProductNotFound", {
-  sku: Schema.String
-}) {
+class ProductNotFound extends Schema.TaggedError<ProductNotFound, { readonly brand: unique symbol }>()(
+  "Showcase.ProductNotFound",
+  {
+    sku: Schema.String
+  }
+) {
   override get message() {
     return `Product ${this.sku} is not in the catalog`
   }
 }
 
-class GatewayTimeout extends Schema.TaggedError<GatewayTimeout>()("Showcase.GatewayTimeout", {
-  orderId: Schema.String
-}) {
+class GatewayTimeout extends Schema.TaggedError<GatewayTimeout, { readonly brand: unique symbol }>()(
+  "Showcase.GatewayTimeout",
+  {
+    orderId: Schema.String
+  }
+) {
   override get message() {
     return `Payment gateway timed out charging order ${this.orderId}`
   }

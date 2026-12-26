@@ -89,13 +89,13 @@ describe("the heatmap chart", () => {
       )
     )
 
-    const chartOf = (rows: number) => {
+    const chartWithRows = (rows: number) => {
       const grid = Option.getOrThrow(LatencyGrid.grid(hits, { columns: 5, rows }, LatencyGrid.allNames))
 
       return Array.map(HeatmapChart.chartRows(grid, grid.busiest, rows), drawn)
     }
 
-    expect([chartOf(7), chartOf(8)]).toEqual([
+    expect([chartWithRows(7), chartWithRows(8)]).toEqual([
       [
         "      │",
         "1.06ms┤     ",

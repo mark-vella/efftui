@@ -19,7 +19,7 @@ export class SessionEndpoint extends Context.Service<
     readonly port: number
     readonly apiUrl: string
     readonly devtoolsUrl: string
-    readonly password: Redacted.Redacted<string>
+    readonly password: Redacted.Redacted
     readonly published: boolean
   }
 >()("efftui/server/SessionEndpoint") {}

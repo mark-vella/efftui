@@ -1,5 +1,6 @@
 import type { Theme } from "@efftui/theme/palette.ts"
-import { SafeSpan, SafeText } from "@efftui/ui/SafeText.tsx"
+import { Runs } from "@efftui/ui/Runs.tsx"
+import { SafeText } from "@efftui/ui/SafeText.tsx"
 import { useTheme } from "@efftui/ui/use-theme.ts"
 import type { Ink, Row } from "./Run.ts"
 
@@ -20,11 +21,7 @@ export const RunsLine = ({ row, background }: { readonly row: Row; readonly back
   return (
     <box height={1} flexShrink={0} backgroundColor={background ?? theme.background}>
       <SafeText wrapMode="none" truncate>
-        {row.map((run, index) => (
-          <SafeSpan key={index} fg={colors[run.ink]}>
-            {run.text}
-          </SafeSpan>
-        ))}
+        <Runs runs={row} style={(run) => ({ fg: colors[run.ink] })} />
       </SafeText>
     </box>
   )

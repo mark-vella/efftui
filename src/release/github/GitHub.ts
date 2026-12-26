@@ -114,7 +114,7 @@ const compare = (remote: RemoteAsset, local: LocalAsset): Effect.Effect<AssetOut
   Option.contains(remote.digest, local.sha256)
     ? Effect.succeed(AssetOutcome.AlreadyPresent({ name: local.name }))
     : Effect.fail(
-        new AssetConflict({ name: local.name, local: local.sha256, remote: Option.getOrUndefined(remote.digest) })
+        new AssetConflict({ asset: local.name, local: local.sha256, remote: Option.getOrUndefined(remote.digest) })
       )
 
 const assetNamed = (release: GitHubRelease, name: string) =>

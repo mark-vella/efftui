@@ -12,6 +12,7 @@ import { clippedCount, clipText, encodedSize, fit, ResponseByteBudget } from "@e
 import type { Clipped } from "@efftui/server/budget.ts"
 import * as DebuggerApi from "@efftui/server/DebuggerApi.ts"
 import { EventStreamConsumers } from "@efftui/server/events.ts"
+import * as DebuggerErrors from "@efftui/server/handlers/debugger-errors.ts"
 import { unnamedAgent } from "@efftui/session/consumer.ts"
 
 const leaseOf = (headers: { readonly [DebuggerApi.LeaseHeader]?: LeaseToken | undefined }) =>
@@ -130,6 +131,7 @@ export const DebuggerHandlers = HttpApiBuilder.group(
       .handle("status", () => authority.status)
       .handle("context", ({ headers, query }) =>
         authority.context(leaseOf(headers)).pipe(
+          Effect.catchTags(DebuggerErrors.debuggerFailures),
           Effect.map(({ attachmentGeneration, pauseGeneration, value }) => {
             const { items, meta } = captureList(value, query.detail, clippedVariable, variableSize)
 
@@ -139,6 +141,7 @@ export const DebuggerHandlers = HttpApiBuilder.group(
       )
       .handle("spanStack", ({ headers, query }) =>
         authority.spanStack(leaseOf(headers)).pipe(
+          Effect.catchTags(DebuggerErrors.debuggerFailures),
           Effect.map(({ attachmentGeneration, pauseGeneration, value }) => {
             const { items, meta } = captureList(value, query.detail, clippedFrame, frameSize)
 
@@ -148,6 +151,7 @@ export const DebuggerHandlers = HttpApiBuilder.group(
       )
       .handle("fibers", ({ headers, query }) =>
         authority.fibers(leaseOf(headers)).pipe(
+          Effect.catchTags(DebuggerErrors.debuggerFailures),
           Effect.map(({ attachmentGeneration, pauseGeneration, value }) => {
             const { items, meta } = captureList(value, query.detail, clippedFiber, fiberSize)
 
@@ -157,6 +161,7 @@ export const DebuggerHandlers = HttpApiBuilder.group(
       )
       .handle("reveal", ({ headers, query }) =>
         authority.reveal(leaseOf(headers)).pipe(
+          Effect.catchTags(DebuggerErrors.debuggerFailures),
           Effect.map(({ attachmentGeneration, pauseGeneration, value }) => {
             const { items, meta } = captureList(value.values, query.detail, clippedVariable, variableSize)
 
@@ -168,6 +173,7 @@ export const DebuggerHandlers = HttpApiBuilder.group(
         authority
           .children({ lease: leaseOf(headers), pauseGeneration: query.pauseGeneration, objectId: params.objectId })
           .pipe(
+            Effect.catchTags(DebuggerErrors.inspectorFailures),
             Effect.map((variables) => {
               const { items, meta } = captureList(variables, query.detail, clippedVariable, variableSize)
 
@@ -199,7 +205,7 @@ export const DebuggerHandlers = HttpApiBuilder.group(
 
           const attached = yield* authority
             .attach({ consumer, lease, url })
-            .pipe(Effect.provideService(RemoteLeaseAdmission, true))
+            .pipe(Effect.provideService(RemoteLeaseAdmission, true), Effect.catchTags(DebuggerErrors.attachFailures))
 
           return {
             leaseToken: attached.lease,
@@ -213,25 +219,33 @@ export const DebuggerHandlers = HttpApiBuilder.group(
       )
       .handle("detach", ({ headers }) => authority.detach(leaseOf(headers)))
       .handle("pause", ({ headers, payload }) =>
-        authority.pause({ lease: leaseOf(headers), attachmentGeneration: payload.attachmentGeneration })
+        authority
+          .pause({ lease: leaseOf(headers), attachmentGeneration: payload.attachmentGeneration })
+          .pipe(Effect.catchTags(DebuggerErrors.inspectorFailures))
       )
       .handle("resume", ({ headers, payload }) =>
-        authority.resume({ lease: leaseOf(headers), attachmentGeneration: payload.attachmentGeneration })
+        authority
+          .resume({ lease: leaseOf(headers), attachmentGeneration: payload.attachmentGeneration })
+          .pipe(Effect.catchTags(DebuggerErrors.inspectorFailures))
       )
       .handle("interrupt", ({ headers, params, payload }) =>
-        authority.interrupt({
-          lease: leaseOf(headers),
-          attachmentGeneration: payload.attachmentGeneration,
-          pauseGeneration: payload.pauseGeneration,
-          fiberId: params.fiberId
-        })
+        authority
+          .interrupt({
+            lease: leaseOf(headers),
+            attachmentGeneration: payload.attachmentGeneration,
+            pauseGeneration: payload.pauseGeneration,
+            fiberId: params.fiberId
+          })
+          .pipe(Effect.catchTags(DebuggerErrors.interruptFailures))
       )
       .handle("pauseOnDefects", ({ headers, payload }) =>
-        authority.setPauseOnDefects({
-          lease: leaseOf(headers),
-          attachmentGeneration: payload.attachmentGeneration,
-          enabled: payload.enabled
-        })
+        authority
+          .setPauseOnDefects({
+            lease: leaseOf(headers),
+            attachmentGeneration: payload.attachmentGeneration,
+            enabled: payload.enabled
+          })
+          .pipe(Effect.catchTags(DebuggerErrors.debuggerFailures))
       )
       .handle("agentControl", ({ headers, payload }) => {
         const consumer = headers[DebuggerApi.ConsumerHeader] ?? unnamedAgent

@@ -153,7 +153,7 @@ const subtreeOf = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode): Subtree =>
 
   const facts = factsOf(node)
   const children = subtreesOf(tree, node.children)
-  const covered = coveredBy(Array.getSomes([ownRange(facts.extent), ...Array.map(children, ({ covered }) => covered)]))
+  const covered = coveredBy(Array.getSomes([ownRange(facts.extent), ...Array.map(children, (child) => child.covered)]))
 
   const subtree: Subtree = {
     node,

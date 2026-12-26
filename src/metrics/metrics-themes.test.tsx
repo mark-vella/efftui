@@ -6,7 +6,7 @@ import { Array, Duration, Layer, Option } from "effect"
 import { appLayerWith } from "@efftui/app/runtime.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
-import { frameShowing, press, startSession } from "@efftui/testing/app-session.ts"
+import { frameShowing, inOrder, press, startSession } from "@efftui/testing/app-session.ts"
 import type { Key } from "@efftui/testing/app-session.ts"
 import { counter, frequency, gauge, observedHistogram, polledMetrics, summary } from "@efftui/testing/metrics-app.ts"
 import { builtInThemes } from "@efftui/theme/catalog.ts"
@@ -84,7 +84,7 @@ describe("Metrics focus in each theme at 80x24", () => {
       await press(setup, "]")
       await frameShowing(setup, "a.requests")
 
-      for (const [index, id] of ids.entries()) {
+      await inOrder(ids, async (id, index) => {
         await check(`tree ${id} main`, undefined)
         await check(`tree ${id} details`, "TAB")
 
@@ -113,7 +113,7 @@ describe("Metrics focus in each theme at 80x24", () => {
         await press(setup, "j")
         await press(setup, "v", { shift: true })
         await frameShowing(setup, "Metrics · Tree")
-      }
+      })
 
       expect(problems).toEqual([])
     }

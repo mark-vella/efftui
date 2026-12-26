@@ -1,11 +1,16 @@
-import { Config, Effect, Schema } from "effect"
+import { Config, Effect, Layer, Schema } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
+import { FetchHttpClient } from "effect/http"
 
 import { Port } from "@efftui/config/Port.ts"
+import { SessionConfig } from "@efftui/config/SessionConfig.ts"
 
 const agent = Effect.promise(() => import("./agent.ts"))
 
 type Agent = Effect.Success<typeof agent>
+
+/** The services every agent command reads, built when one runs, so `--version`, `--help` and `doctor` never read the config file. */
+export const cliServices = Layer.merge(SessionConfig.layer, FetchHttpClient.layer)
 
 const withAgent = <A, E, R>(run: (implementation: Agent) => Effect.Effect<A, E, R>) => Effect.flatMap(agent, run)
 
@@ -90,7 +95,8 @@ const selectClient = Command.make("select", { id: Argument.Int("id") }, ({ id })
 const spans = Command.make(
   "spans",
   { ...sessionFlags, spanId: Argument.String("spanId").pipe(Argument.optional), limit, client },
-  ({ spanId, limit, client, ...target }) => withAgent((cli) => cli.spans(target, { spanId, limit, client }))
+  ({ spanId, limit: spanLimit, client: clientId, ...target }) =>
+    withAgent((cli) => cli.spans(target, { spanId, limit: spanLimit, client: clientId }))
 ).pipe(Command.withDescription("Print the newest root spans, or one span (GET /api/spans[/<spanId>])"))
 
 const metrics = Command.make(
@@ -107,7 +113,8 @@ const metrics = Command.make(
       Flag.optional
     )
   },
-  ({ refresh, client, history, ...target }) => withAgent((cli) => cli.metrics(target, { refresh, client, history }))
+  ({ refresh, client: clientId, history, ...target }) =>
+    withAgent((cli) => cli.metrics(target, { refresh, client: clientId, history }))
 ).pipe(Command.withDescription("Print the active client's metrics (GET /api/metrics); --client refreshes that client"))
 
 const polling = Command.make(
@@ -172,8 +179,8 @@ const object = Command.make(
     Effect.flatMap(debuggerGroup, (target) => withAgent((cli) => cli.object(target, objectId, generations)))
 ).pipe(Command.withDescription("Print the properties of a value from the pause (GET /api/debugger/objects/<id>)"))
 
-const attach = Command.make("attach", { url: Argument.String("url") }, ({ url }) =>
-  Effect.flatMap(debuggerGroup, (target) => withAgent((cli) => cli.attach(target, url)))
+const attach = Command.make("attach", { url: Argument.String("url") }, (args) =>
+  Effect.flatMap(debuggerGroup, (target) => withAgent((cli) => cli.attach(target, args.url)))
 ).pipe(Command.withDescription("Attach to a debuggee's inspector URL and keep the lease (POST /api/debugger/attach)"))
 
 const detach = Command.make("detach", {}, () =>
@@ -208,14 +215,17 @@ const pauseOnDefects = Command.make(
  * The agent commands exit 1 on a typed failure, which they print as JSON on stdout with its message on stderr.
  */
 export const agentCommands = [
-  url,
-  info,
-  sessionGroup.pipe(Command.withSubcommands([sessionStatus, sessionStop, sessionRestart])),
-  clientsGroup.pipe(Command.withSubcommands([selectClient])),
-  spans,
-  metrics,
-  polling,
-  exportSession,
+  url.pipe(Command.provide(cliServices)),
+  info.pipe(Command.provide(cliServices)),
+  sessionGroup.pipe(
+    Command.withSubcommands([sessionStatus, sessionStop, sessionRestart]),
+    Command.provide(cliServices)
+  ),
+  clientsGroup.pipe(Command.withSubcommands([selectClient]), Command.provide(cliServices)),
+  spans.pipe(Command.provide(cliServices)),
+  metrics.pipe(Command.provide(cliServices)),
+  polling.pipe(Command.provide(cliServices)),
+  exportSession.pipe(Command.provide(cliServices)),
   debuggerGroup.pipe(
     Command.withSubcommands([
       debuggerState,
@@ -230,6 +240,7 @@ export const agentCommands = [
       resume,
       interrupt,
       pauseOnDefects
-    ])
+    ]),
+    Command.provide(cliServices)
   )
 ] as const

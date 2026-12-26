@@ -25,9 +25,12 @@ import type * as DebuggerApi from "@efftui/server/DebuggerApi.ts"
 import { SessionExportFailed } from "@efftui/session/error.ts"
 
 /** A capability that stays inside the session process: its raw DevTools telemetry and metrics snapshots. */
-export class RemoteUnsupported extends Schema.TaggedError<RemoteUnsupported>()("Remote.Unsupported", {
-  operation: Schema.String
-}) {
+export class RemoteUnsupported extends Schema.TaggedError<RemoteUnsupported, { readonly brand: unique symbol }>()(
+  "Remote.Unsupported",
+  {
+    operation: Schema.String
+  }
+) {
   override get message() {
     return `Cannot run ${this.operation} from a remote client; it is available only inside the session process`
   }
@@ -95,10 +98,14 @@ export const serverStartFailed = ({ port, reason }: Api.IngestUnavailable) =>
 export const sessionExportFailed = (error: Api.SessionExportFailed) =>
   new SessionExportFailed({ kind: error.kind, reason: error.message, cause: reportedBySession })
 
-export class RemoteSessionIncompatible extends Schema.TaggedError<RemoteSessionIncompatible>()(
-  "Remote.SessionIncompatible",
-  { apiUrl: Schema.String, sessionVersion: Schema.String, clientVersion: Schema.String }
-) {
+export class RemoteSessionIncompatible extends Schema.TaggedError<
+  RemoteSessionIncompatible,
+  { readonly brand: unique symbol }
+>()("Remote.SessionIncompatible", {
+  apiUrl: Schema.String,
+  sessionVersion: Schema.String,
+  clientVersion: Schema.String
+}) {
   override get message() {
     return `The session at ${this.apiUrl} runs efftui ${this.sessionVersion}; this efftui ${this.clientVersion} cannot read its protocol. Run efftui session restart to replace it`
   }

@@ -63,8 +63,8 @@ export const selectionActions = <PaneContext>(selected: (context: PaneContext) =
       CommandRequests.use((requests) => requests.request(request(selected(context))))
 
   return {
-    requestCopy: requesting((selected) => CommandRequest.cases.Copy.make({ selected })),
-    requestReveal: requesting((selected) => CommandRequest.cases.Reveal.make({ selected }))
+    requestCopy: requesting((selection) => CommandRequest.cases.Copy.make({ selected: selection })),
+    requestReveal: requesting((selection) => CommandRequest.cases.Reveal.make({ selected: selection }))
   }
 }
 

@@ -232,7 +232,7 @@ describe("app machine", () => {
       const actor = yield* startApp
 
       yield* send(actor, { type: "QUIT" })
-      // @effect-diagnostics-next-line anyUnknownInErrorContext:off
+      // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- @xstate/effect types join's failure as unknown, and the next step turns it into a defect
       yield* join(actor).pipe(Effect.orDie)
 
       expect(actor.getSnapshot().value).toBe("exited")

@@ -8,7 +8,7 @@ import { surfaceOrder } from "@efftui/app/surfaces.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import { AppConfig, DefaultSettings } from "@efftui/config/AppConfig.ts"
 import { ConfigFileIgnored } from "@efftui/config/error.ts"
-import { frameShowing, press, pressLeader, startSession } from "@efftui/testing/app-session.ts"
+import { frameShowing, inOrder, press, pressLeader, startSession } from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
 import { attachToPausedSession, populatedApp, showFocused } from "@efftui/testing/populated-app.ts"
 import { span, succeededBetween, reported } from "@efftui/tracer/fixtures.ts"
@@ -159,9 +159,8 @@ describe("the header above a config problem", () => {
 const resize = async (setup: TestRendererSetup, height: number) => {
   await act(async () => setup.resize(80, height))
 
-  for (const _ of Array.range(1, 2)) {
-    await act(() => setup.renderOnce())
-  }
+  await act(() => setup.renderOnce())
+  await act(() => setup.renderOnce())
 }
 
 const rowsShown = (setup: TestRendererSetup) => {
@@ -201,12 +200,11 @@ describe("the Waterfall on a short terminal", () => {
     await press(setup, "t")
     await press(setup, "j")
 
-    const shown = []
-
-    for (const height of Array.range(12, 28)) {
+    const shown = await inOrder(Array.range(12, 28), async (height) => {
       await resize(setup, height)
-      shown.push({ height, ...rowsShown(setup) })
-    }
+
+      return { height, ...rowsShown(setup) }
+    })
 
     expect(brokenBorders(setup, 80)).toEqual([])
     expect(shown).toEqual([

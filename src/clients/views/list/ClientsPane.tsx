@@ -15,7 +15,7 @@ import { useTheme } from "@efftui/ui/use-theme.ts"
 import { clients, clientsPaneAtom, nowAtom } from "./atoms.ts"
 import { elapsedSince } from "./elapsed.ts"
 import { clientsLayout } from "./layout.ts"
-import { clientDetails, ConnectionEvent, DetailLine, DetailValue, detailsOffset, ServerView } from "./machine.ts"
+import { ConnectionEvent, DetailLine, DetailValue, ServerView, shownDetails } from "./machine.ts"
 import type { ClientsContext, LogEntry } from "./machine.ts"
 import { clientWindow, shownLog } from "./pane.ts"
 
@@ -99,11 +99,7 @@ const ClientRow = ({ client, active, underCursor, now }: ClientRowProps) => {
   )
 }
 
-const ClientList = ({
-  clients,
-  active,
-  cursor
-}: {
+const ClientList = (props: {
   readonly clients: ReadonlyArray<ClientInfo>
   readonly active: Option.Option<ClientId>
   readonly cursor: number
@@ -112,12 +108,12 @@ const ClientList = ({
 
   return (
     <box flexDirection="column" flexShrink={0}>
-      {clients.map((client, index) => (
+      {props.clients.map((client, index) => (
         <ClientRow
           key={client.id}
           client={client}
-          active={Option.contains(active, client.id)}
-          underCursor={index === cursor}
+          active={Option.contains(props.active, client.id)}
+          underCursor={index === props.cursor}
           now={now}
         />
       ))}
@@ -199,8 +195,8 @@ const ConnectionLog = ({ pane }: { readonly pane: ClientsContext }) => {
         >
           {logHeading(entries.length, pane.log.length)}
         </SafeText>
-        {entries.map((entry, index) => (
-          <LogRow key={index} entry={entry} />
+        {Array.map(entries, (entry) => (
+          <LogRow key={entry.id} entry={entry} />
         ))}
       </box>
     )
@@ -278,8 +274,8 @@ export const ClientsPane = ({ title, focus }: { readonly title: string; readonly
         overflow="hidden"
         {...paneFrame(theme, "Selected client", focus === "details")}
       >
-        {Array.drop(clientDetails(pane), detailsOffset(pane)).map((line, index) => (
-          <DetailRow key={index} line={line} now={now} />
+        {Array.map(shownDetails(pane), (numbered) => (
+          <DetailRow key={numbered.line} line={numbered.value} now={now} />
         ))}
       </box>
     </box>

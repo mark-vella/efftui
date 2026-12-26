@@ -15,7 +15,9 @@ import {
   mountSession,
   nextFrame,
   noticeRow,
+  inOrder,
   press,
+  pressEach,
   pressInOneRead,
   startSession,
   statusRow
@@ -154,12 +156,6 @@ const titleOf = (setup: TestRendererSetup, start: string) =>
     () => ""
   )
 
-const pressAll = async (setup: TestRendererSetup, keys: ReadonlyArray<Key>) => {
-  for (const key of keys) {
-    await press(setup, key)
-  }
-}
-
 const copiesReach = async (
   setup: TestRendererSetup,
   copies: Ref.Ref<ReadonlyArray<string>>,
@@ -215,7 +211,7 @@ describe("the Metrics' Charts view at 160x40", () => {
   test("a histogram names its rank buckets, the estimator and the population, and its lifetime figures", async () => {
     const { setup } = await showCharts({ width: 160, height: 40, ready: "History · p50" })
 
-    await pressAll(setup, ["j", "j"])
+    await pressEach(setup, ["j", "j"])
     await frameShowing(setup, "http.latency · Histogram")
 
     expect(Array.take(panel(setup, "http.latency · Histogram"), 11)).toEqual([
@@ -275,13 +271,13 @@ describe("the Metrics' Charts view at 80x24", () => {
           setup
             .captureSpans()
             .lines.flatMap((line) => line.spans)
-            .find((span) => span.text.includes(` ${title}`))
-        ).pipe(Option.map((span) => span.fg.toInts().join(","))),
+            .find((textSpan) => textSpan.text.includes(` ${title}`))
+        ).pipe(Option.map((textSpan) => textSpan.fg.toInts().join(","))),
         () => ""
       )
     )
 
-    await pressAll(setup, ["j", "j"])
+    await pressEach(setup, ["j", "j"])
 
     const scrolled = panel(setup, "db.latency")
 
@@ -322,7 +318,7 @@ describe("the Metrics' Charts view at 80x24", () => {
 
     const first = titleOf(setup, "Metrics")
 
-    await pressAll(setup, ["j", "j", "j", "j", "j"])
+    await pressEach(setup, ["j", "j", "j", "j", "j"])
 
     expect([first, titleOf(setup, "Metrics")]).toEqual([
       "Metrics · rows 1–3 of 500 · ↓ 497 below · selected 1",
@@ -335,7 +331,7 @@ describe("the Metrics' Charts view", () => {
   test("Tree and Charts share one selection: moving in either shows the same metric in the other", async () => {
     const { setup } = await showCharts({ width: 120, height: 35, ready: "History · p50" })
 
-    await pressAll(setup, ["j", "j"])
+    await pressEach(setup, ["j", "j"])
     await frameShowing(setup, "http.latency · Histogram")
     await press(setup, "v", { shift: true })
     await frameShowing(setup, "Metrics · Tree")
@@ -352,7 +348,7 @@ describe("the Metrics' Charts view", () => {
   test("the Tree's details cursor stays on its line through a switch to Charts and back", async () => {
     const { setup, copies } = await showTree({ width: 120, height: 35 })
 
-    await pressAll(setup, ["TAB", "j", "j", "y"])
+    await pressEach(setup, ["TAB", "j", "j", "y"])
     await frameShowing(setup, "Copied")
     await press(setup, "v")
     await frameShowing(setup, "History")
@@ -372,7 +368,7 @@ describe("the Metrics' Charts view", () => {
 
     await press(setup, "y")
     await copiesReach(setup, copies, 1)
-    await pressAll(setup, ["j", "j"])
+    await pressEach(setup, ["j", "j"])
     await press(setup, "y")
     await frameShowing(setup, "Copied http.latency")
 
@@ -453,12 +449,16 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
 
     await press(setup, "TAB")
 
-    const seen = [...tagsShown(first)]
+    const seen = [
+      ...tagsShown(first),
+      ...Array.flatten(
+        await inOrder(Array.range(1, 40), async () => {
+          await press(setup, "j")
 
-    for (const _ of Array.range(1, 40)) {
-      await press(setup, "j")
-      seen.push(...tagsShown(panel(setup, "requests · Counter")))
-    }
+          return tagsShown(panel(setup, "requests · Counter"))
+        })
+      )
+    ]
 
     expect([
       Array.some(first, (line) => line.startsWith(" History · ")),
@@ -571,7 +571,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
     const first = panel(setup, "pool")
 
     await press(setup, "TAB")
-    await pressAll(setup, Array.replicate("j", 30))
+    await pressEach(setup, Array.replicate("j", 30))
 
     expect([
       first.some((line) => line.includes("A gauge has no distribution.")),
@@ -614,13 +614,13 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
     })
 
     await press(setup, "TAB")
-    await pressAll(setup, ["j", "j", "j", "j"])
+    await pressEach(setup, ["j", "j", "j", "j"])
     await press(setup, "y")
     await copiesReach(setup, copies, 1)
     await press(setup, "TAB", { shift: true })
     await press(setup, "j")
     await press(setup, "TAB")
-    await pressAll(setup, ["j", "j", "j", "j"])
+    await pressEach(setup, ["j", "j", "j", "j"])
     await press(setup, "y")
     await copiesReach(setup, copies, 2)
 
@@ -809,7 +809,9 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
           (line) => line.trim().replace(/ {2,}1$/, "")
         )
       ).toEqual([
+        // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun 1.4 escapes non-ASCII text inside a String.raw template (· reads \u00B7), so String.raw would change this row
         '· C bell  route="/a\\u{9}"',
+        // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun 1.4 escapes non-ASCII text inside a String.raw template (· reads \u00B7), so String.raw would change this row
         '· C bell  route="/a\\u{7}"',
         "· C same  route=/a common=foo",
         '· C same  route="/a common=foo"'
@@ -846,7 +848,7 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
       })
 
       await press(setup, "TAB")
-      await pressAll(setup, Array.replicate("j", 6))
+      await pressEach(setup, Array.replicate("j", 6))
       await press(setup, "y")
       await copiesReach(setup, copies, 1)
 
@@ -918,7 +920,7 @@ describe("the Metrics' Tree acts on the keys of one read in the order they arriv
   test("l and j in one read on a collapsed histogram select its first detail", async () => {
     const { setup, copies } = await showTree({ width: 120, height: 35 })
 
-    await pressAll(setup, ["j", "j"])
+    await pressEach(setup, ["j", "j"])
     await pressInOneRead(setup, "lj")
     await press(setup, "y")
     await copiesReach(setup, copies, 1)
@@ -1034,7 +1036,7 @@ const onLatencyCount = async ({ reach, shown }: CopyCase) => {
 
   await pressInOneRead(shownTree.setup, "lj")
   await frameShowing(shownTree.setup, "Count")
-  await pressAll(shownTree.setup, reach)
+  await pressEach(shownTree.setup, reach)
   await frameShowing(shownTree.setup, shown)
 
   return shownTree
@@ -1076,7 +1078,7 @@ describe("j in the same read as v scrolls the details of the Metrics view v leav
   test("v and j with the Tree details focused scroll the Tree's details, not the Charts'", async () => {
     const { setup, copies } = await showTree({ width: 80, height: 24, layer: appOf(busyTail) })
 
-    await pressAll(setup, ["l", "j", "TAB"])
+    await pressEach(setup, ["l", "j", "TAB"])
     await pressInOneRead(setup, "vj")
     await frameShowing(setup, "History")
 
@@ -1093,7 +1095,7 @@ describe("j in the same read as v scrolls the details of the Metrics view v leav
   test("v and j with the Charts details focused scroll the Charts' details, not the Tree's", async () => {
     const { setup, copies } = await showTree({ width: 80, height: 24, layer: appOf(busyTail) })
 
-    await pressAll(setup, ["l", "j", "v"])
+    await pressEach(setup, ["l", "j", "v"])
     await frameShowing(setup, "History")
     await press(setup, "TAB")
     await pressInOneRead(setup, "vj")
@@ -1114,8 +1116,8 @@ describe("the Metrics' Charts list", () => {
   test("first shown after the Tree went down past its height and back, keeps the window the Tree's moves left it at", async () => {
     const { setup } = await showTree({ width: 80, height: 24, layer: appOf(manySeries), ready: "series.001" })
 
-    await pressAll(setup, Array.replicate("j", 8))
-    await pressAll(setup, ["k", "k"])
+    await pressEach(setup, Array.replicate("j", 8))
+    await pressEach(setup, ["k", "k"])
     await press(setup, "v")
     await frameShowing(setup, "┌─ series.007 ─")
 
