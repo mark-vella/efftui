@@ -22,18 +22,13 @@ export type TimelineRow = {
   readonly label: string
   readonly hasChildren: boolean
   readonly isExpanded: boolean
-  readonly isSelected: boolean
   readonly status: SpanTree.SpanStatus
   readonly tone: BarTone
   readonly bar: Option.Option<Bars.Bar>
 }
 
-/** `bounds` is `traceBounds(tree, scope, now)`, and `window` lies inside it. */
-export type TimelineView = {
-  readonly tree: SpanTree.SpanTree
-  readonly scope: TraceScope
-  readonly expanded: HashSet.HashSet<string>
-  readonly selected: Option.Option<string>
+/** What bars are measured in: `bounds` is `traceBounds(tree, scope, now)`, and `window` lies inside it. */
+export type BarScale = {
   readonly bounds: ViewWindow.TimeWindow
   readonly window: ViewWindow.TimeWindow
   readonly width: Bars.Cells
@@ -78,12 +73,6 @@ export type RowEntry = {
   readonly node: SpanTree.SpanNode
   readonly depth: number
   readonly isExpanded: boolean
-}
-
-/** `count` rows from `start`, in row order. */
-export type RowRange = {
-  readonly start: number
-  readonly count: number
 }
 
 const toneOf = Match.type<SpanExtent>().pipe(
@@ -332,24 +321,22 @@ const barOf = (
     end: offsetOf(eighths.end),
   }))
 
-/** The rows of `range` in row order, each with its bar measured in the view's window. */
-export const rows: {
-  (range: RowRange): (view: TimelineView) => ReadonlyArray<TimelineRow>
-  (view: TimelineView, range: RowRange): ReadonlyArray<TimelineRow>
-} = Function.dual(2, (view: TimelineView, range: RowRange): ReadonlyArray<TimelineRow> =>
-  Array.map(rowOrder(view.tree, view.scope, view.expanded).slice(range.start, range.start + range.count), (row) => {
-    const facts = factsOf(row.node)
+/** The row of a visible span, with its bar measured in `scale`. */
+export const row: {
+  (scale: BarScale): (entry: RowEntry) => TimelineRow
+  (entry: RowEntry, scale: BarScale): TimelineRow
+} = Function.dual(2, (entry: RowEntry, scale: BarScale): TimelineRow => {
+  const { node, depth, isExpanded } = entry
+  const facts = factsOf(node)
 
-    return {
-      spanId: row.node.spanId,
-      depth: row.depth,
-      label: facts.label,
-      hasChildren: Array.isReadonlyArrayNonEmpty(row.node.children),
-      isExpanded: row.isExpanded,
-      isSelected: Option.contains(view.selected, row.node.spanId),
-      status: SpanTree.status(row.node),
-      tone: facts.tone,
-      bar: barOf(rangeOf(facts, view.bounds, view.now), view.window, view.width),
-    }
-  }),
-)
+  return {
+    spanId: node.spanId,
+    depth,
+    label: facts.label,
+    hasChildren: Array.isReadonlyArrayNonEmpty(node.children),
+    isExpanded,
+    status: SpanTree.status(node),
+    tone: facts.tone,
+    bar: barOf(rangeOf(facts, scale.bounds, scale.now), scale.window, scale.width),
+  }
+})

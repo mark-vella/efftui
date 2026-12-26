@@ -23,7 +23,7 @@ type Selection = typeof Selection.Type
 
 const Selection = Schema.Struct({ spanId: Schema.String, index: Schema.Int })
 
-type Framing = typeof Framing.Type
+export type Framing = typeof Framing.Type
 
 const Framing = Schema.Struct({ bounds: ViewWindow.TimeWindowSchema, window: ViewWindow.TimeWindowSchema })
 

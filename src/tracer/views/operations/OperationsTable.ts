@@ -89,8 +89,10 @@ const fittingSlots = (room: number) => {
   return Array.take(slotsInFitOrder, Array.filter(used, (width) => width <= room).length)
 }
 
-export const longestName = (operations: ReadonlyArray<OperationStats.Operation>) =>
-  Array.reduce(operations, 0, (longest, operation) => Number.max(longest, DisplayText.cellWidth(operation.name)))
+export const longestName: (operations: ReadonlyArray<OperationStats.Operation>) => number = Function.memoize(
+  (operations) =>
+    Array.reduce(operations, 0, (longest, operation) => Number.max(longest, DisplayText.cellWidth(operation.name))),
+)
 
 export const tableLayout = (room: { readonly width: number; readonly widestName: number }): TableLayout => {
   const slots = fittingSlots(room.width - fewestNameCells)
@@ -139,18 +141,20 @@ const estimateTerm = DurationBuckets.QuantileEstimate.$match({
 
 const errorsNote = "err% of ended"
 
-export const columnNotes = (operations: ReadonlyArray<OperationStats.Operation>) => {
-  const shown = Function.pipe(
-    operations,
-    Array.map((operation) => operation.latency),
-    Array.getSomes,
-    Array.flatMap((latency) => [estimateTerm(latency.p50), estimateTerm(latency.p95)]),
-  )
+export const columnNotes: (operations: ReadonlyArray<OperationStats.Operation>) => string = Function.memoize(
+  (operations) => {
+    const shown = Function.pipe(
+      operations,
+      Array.map((operation) => operation.latency),
+      Array.getSomes,
+      Array.flatMap((latency) => [estimateTerm(latency.p50), estimateTerm(latency.p95)]),
+    )
 
-  const terms = Array.filter([boundedTerm, openTerm, exactTerm], (term) => Array.contains(shown, term))
+    const terms = Array.filter([boundedTerm, openTerm, exactTerm], (term) => Array.contains(shown, term))
 
-  return Array.isReadonlyArrayNonEmpty(terms) ? `p50/p95 ${Array.join(terms, ", ")}, ${errorsNote}` : errorsNote
-}
+    return Array.isReadonlyArrayNonEmpty(terms) ? `p50/p95 ${Array.join(terms, ", ")}, ${errorsNote}` : errorsNote
+  },
+)
 
 const latencyText = (operation: OperationStats.Operation, format: (latency: OperationStats.Latency) => string) =>
   Option.match(operation.latency, { onNone: () => absent, onSome: format })
@@ -296,10 +300,16 @@ const barRuns = (
 const drawnTotal = (operation: OperationStats.Operation) =>
   latencyValue(operation, (latency) => latency.total).pipe(Option.filter(globalThis.Number.isFinite))
 
-export const longestTotal = (operations: ReadonlyArray<OperationStats.Operation>) =>
-  Array.reduce(operations, 0, (longest, operation) =>
-    Number.max(longest, drawnTotal(operation).pipe(Option.getOrElse(() => 0))),
-  )
+export const longestTotal: (operations: ReadonlyArray<OperationStats.Operation>) => number = Function.memoize(
+  (operations) =>
+    Array.reduce(operations, 0, (longest, operation) =>
+      Number.max(longest, drawnTotal(operation).pipe(Option.getOrElse(() => 0))),
+    ),
+)
+
+export const spanCount: (operations: ReadonlyArray<OperationStats.Operation>) => number = Function.memoize(
+  (operations) => Number.sumAll(Array.map(operations, (operation) => operation.count)),
+)
 
 export const tableRow: {
   (layout: TableLayout, longest: number): (operation: OperationStats.Operation) => ReadonlyArray<Segment>

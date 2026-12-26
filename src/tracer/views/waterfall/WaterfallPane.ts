@@ -23,6 +23,7 @@ import { SpanTreeSchema } from "@efftui/tracer/SpanTree.ts"
 import type { Ink } from "@efftui/tracer/bars.ts"
 import * as SpanText from "@efftui/tracer/span-text.ts"
 import { padEndToCells } from "@efftui/ui/display-text.ts"
+import { lazyElement } from "@efftui/ui/lazy-element.ts"
 import { overflowHint } from "@efftui/ui/overflow.ts"
 import * as Shared from "@efftui/ui/shared.ts"
 import { shownLayout, splitPane } from "@efftui/ui/split-pane.ts"
@@ -77,15 +78,16 @@ type H = OpenTui.H<Message>
 
 const spanRow = (
   h: H,
+  entry: TimelineLayout.RowEntry,
+  framing: State.Framing,
+  columns: TimelinePane.Columns,
+  now: bigint,
+  isSelected: boolean,
   theme: Theme,
-  shown: {
-    readonly row: TimelinePane.PaneRow
-    readonly nameCells: number
-    readonly colors: Record<SpanText.Outcome, HexColor>
-  },
 ) => {
-  const { row, colors } = shown
-  const background = row.isSelected ? theme.selection : theme.background
+  const row = TimelinePane.paneRow(entry, { framing, columns, now })
+  const colors = SpanText.outcomeColors(theme)
+  const background = isSelected ? theme.selection : theme.background
   const inks: Record<Ink, HexColor> = { bar: colors[row.tone], row: background }
   const cell = { flexShrink: 0, wrapMode: "none" } as const
   const drawn = Array.filter(row.runs, (run) => run.text.length > 0)
@@ -94,7 +96,7 @@ const spanRow = (
     .key(row.spanId)
     .style({ height: 1, flexShrink: 0, flexDirection: "row", backgroundColor: background })
     .children(
-      safeText(h, { ...cell, width: shown.nameCells, truncate: true, fg: theme.text }, row.name),
+      safeText(h, { ...cell, width: columns.name, truncate: true, fg: theme.text }, row.name),
       safeText(h, { ...cell, width: TimelinePane.durationCells, truncate: true, fg: theme.text }, row.duration),
       safeText(
         h,
@@ -135,8 +137,15 @@ const summaryLine = (
   return textLine(h, { fg: theme.textMuted }, fitted.text, ...(fitted.withHint ? hint : []))
 }
 
+const spanRows = (h: H, theme: Theme, shown: TimelinePane.ShownRows) => {
+  const { framing, columns, now } = shown.scale
+
+  return Array.map(shown.entries, (entry) =>
+    lazyElement(h, spanRow, entry, framing, columns, now, Option.contains(shown.selected, entry.node.spanId), theme),
+  )
+}
+
 const spanTable = (h: H, theme: Theme, pane: TimelinePane.TimelinePane) => {
-  const colors = SpanText.outcomeColors(theme)
   const nameCells = pane.columns.name
 
   return [
@@ -145,7 +154,7 @@ const spanTable = (h: H, theme: Theme, pane: TimelinePane.TimelinePane) => {
       { fg: theme.textMuted },
       `${padEndToCells("Operation", nameCells)}${padEndToCells("Duration", TimelinePane.durationCells)}${padEndToCells("Outcome", TimelinePane.outcomeCells)}${pane.ruler}`,
     ),
-    ...Array.map(pane.rows, (row) => spanRow(h, theme, { row, nameCells, colors })),
+    ...Option.match(pane.rows, { onNone: () => [], onSome: (shown) => spanRows(h, theme, shown) }),
     h.box.style({ flexGrow: 1 }),
     textLine(h, { fg: theme.textMuted }, overflowHint(pane.window)),
   ]

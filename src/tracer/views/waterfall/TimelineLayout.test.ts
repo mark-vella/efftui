@@ -49,20 +49,26 @@ const allTraces = TraceScope.cases.AllTraces.make({})
 
 const traceOf = (rootId: string) => TraceScope.cases.Trace.make({ rootId })
 
-const view: TimelineLayout.TimelineView = {
+type View = TimelineLayout.BarScale & {
+  readonly tree: SpanTree.SpanTree
+  readonly scope: TraceScope
+  readonly expanded: HashSet.HashSet<string>
+}
+
+const view: View = {
   tree: trace,
   scope: allTraces,
   expanded: HashSet.make("root"),
-  selected: Option.some("fetch"),
   bounds: wholeTrace,
   window: wholeTrace,
   width: Bars.cells(10),
   now: 1900n,
 }
 
-const everyRow: TimelineLayout.RowRange = { start: 0, count: 100 }
-
-const rowsOf = (shown: TimelineLayout.TimelineView) => TimelineLayout.rows(shown, everyRow)
+const rowsOf = (shown: View) =>
+  Array.map(TimelineLayout.rowOrder(shown.tree, shown.scope, shown.expanded), (entry) =>
+    TimelineLayout.row(entry, shown),
+  )
 
 const at = (cell: number, eighths: number): Bars.CellOffset => ({ cell, eighths })
 
@@ -71,7 +77,7 @@ const barsOf = (rows: ReadonlyArray<TimelineLayout.TimelineRow>) =>
 
 const pollBar = (now: bigint) => Array.findFirst(barsOf(rowsOf({ ...view, now })), ([spanId]) => spanId === "poll")
 
-describe("TimelineLayout.rows", () => {
+describe("TimelineLayout.row", () => {
   test("bars land on literal cells and eighths for a known window and width", () => {
     expect(rowsOf(view)).toEqual([
       {
@@ -80,7 +86,6 @@ describe("TimelineLayout.rows", () => {
         label: "root",
         hasChildren: true,
         isExpanded: true,
-        isSelected: false,
         status: SpanTree.find(trace, "root").pipe(Option.getOrThrow, SpanTree.status),
         tone: "succeeded",
         bar: Option.some({ start: at(0, 0), end: at(10, 0) }),
@@ -91,7 +96,6 @@ describe("TimelineLayout.rows", () => {
         label: "fetch",
         hasChildren: false,
         isExpanded: false,
-        isSelected: true,
         status: SpanTree.find(trace, "fetch").pipe(Option.getOrThrow, SpanTree.status),
         tone: "succeeded",
         bar: Option.some({ start: at(1, 4), end: at(5, 3) }),
@@ -102,7 +106,6 @@ describe("TimelineLayout.rows", () => {
         label: "parse",
         hasChildren: false,
         isExpanded: false,
-        isSelected: false,
         status: SpanTree.find(trace, "parse").pipe(Option.getOrThrow, SpanTree.status),
         tone: "failed",
         bar: Option.some({ start: at(5, 0), end: at(6, 0) }),
@@ -113,20 +116,11 @@ describe("TimelineLayout.rows", () => {
         label: "poll",
         hasChildren: false,
         isExpanded: false,
-        isSelected: false,
         status: SpanTree.find(trace, "poll").pipe(Option.getOrThrow, SpanTree.status),
         tone: "running",
         bar: Option.some({ start: at(7, 0), end: at(9, 0) }),
       },
     ])
-  })
-
-  test("a row range holds only its rows, each measured in the view's window", () => {
-    expect(barsOf(TimelineLayout.rows(view, { start: 1, count: 2 }))).toEqual([
-      ["fetch", { start: at(1, 4), end: at(5, 3) }],
-      ["parse", { start: at(5, 0), end: at(6, 0) }],
-    ])
-    expect(TimelineLayout.rows(view, { start: 4, count: 3 })).toEqual([])
   })
 
   test("a collapsed span hides its children", () => {
@@ -273,15 +267,10 @@ describe("TimelineLayout traces and scope", () => {
 const paintedWidth = (bar: Bars.Bar, width: Bars.Cells) =>
   Array.reduce(Bars.paint(bar, width), 0, (total, run) => total + run.text.length)
 
-const viewOver = (
-  tree: SpanTree.SpanTree,
-  window: ViewWindow.TimeWindow,
-  width: number,
-): TimelineLayout.TimelineView => ({
+const viewOver = (tree: SpanTree.SpanTree, window: ViewWindow.TimeWindow, width: number): View => ({
   ...view,
   tree,
   expanded: HashSet.make("root"),
-  selected: Option.none(),
   bounds: window,
   window,
   width: Bars.cells(width),

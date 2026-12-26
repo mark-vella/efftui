@@ -173,6 +173,22 @@ for (const { where, layer } of spanStores) {
         )
       }
 
+      it.live("moving the cursor keeps the values every row is drawn from, so the view reuses the rows", () =>
+        Effect.gen(function* () {
+          const mounted = yield* showing(tenOperations)
+          const before = operationsPane(TestComponent.modelOf(mounted))
+
+          yield* nextOperation(mounted)
+
+          const after = operationsPane(TestComponent.modelOf(mounted))
+
+          expect(after.columns).toBe(before.columns)
+          expect(after.longestTotal).toBe(before.longestTotal)
+          expect(after.rows).toHaveLength(6)
+          expect(Array.every(after.rows, (row, index) => row === before.rows[index])).toBe(true)
+        }),
+      )
+
       it.live("moving the cursor past the last visible row scrolls the rows with it, and back up past the first", () =>
         Effect.gen(function* () {
           const mounted = yield* showing(tenOperations)
