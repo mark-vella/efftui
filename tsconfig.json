@@ -1,93 +1,330 @@
 {
-  "$schema": "./node_modules/@effect/tsgo/schema.json",
   "compilerOptions": {
-    // ---------------------------------------------------------------------------
-    // Language & environment
-    // ---------------------------------------------------------------------------
-    // Bun runs modern ECMAScript directly, so target the newest stable language
-    // version. TypeScript 7 already defaults `target` to the current stable ES
-    // version; set it explicitly so the runtime contract is obvious.
-    "target": "ES2025",
-    // Pin the library to the runtime - no DOM globals leak into a terminal app.
-    // React's own `.d.ts` files are exempt via `skipLibCheck` below.
-    "lib": ["ES2025"],
-    // TS7 defaults `types` to `[]` and no longer auto-includes every `@types/*`
-    // package. Opt back in to the Node and Bun (bun:test) globals we actually use.
+    "target": "esnext",
+    "lib": ["ESNext"],
     "types": ["node", "bun"],
-
-    // ---------------------------------------------------------------------------
-    // Modules
-    // ---------------------------------------------------------------------------
-    // ESM under Node-compatible resolution (the package is `"type": "module"`);
-    // Bun loads the same module graph.
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
-    // Treat every non-declaration file as a module (Effect & OpenTUI both do).
+    "module": "preserve",
+    "moduleResolution": "bundler",
     "moduleDetection": "force",
-    // Only transform/eliminate type-only import/export statements.
     "verbatimModuleSyntax": true,
-    // Each file must be independently transpilable - required for Bun's direct
-    // execution and for any future bundler.
-    "isolatedModules": true,
-    // Ban runtime constructs that are not valid ECMAScript, so Bun keeps running
-    // the sources directly without a build step.
     "erasableSyntaxOnly": true,
-    "resolveJsonModule": true,
-    "noEmit": true,
     "allowImportingTsExtensions": true,
-    "paths": {
-      "@efftui/*": ["./src/*"]
-    },
-
-    // ---------------------------------------------------------------------------
-    // JSX (React 19 rendered by OpenTUI)
-    // ---------------------------------------------------------------------------
-    // Use the automatic React runtime, but resolve `jsx`/`jsxs` and the JSX
-    // namespace through OpenTUI so intrinsic elements (`<box>`, `<text>`) are
-    // the terminal components rather than DOM elements.
-    "jsx": "react-jsx",
-    "jsxImportSource": "@opentui/react",
-
-    // ---------------------------------------------------------------------------
-    // Type checking
-    // ---------------------------------------------------------------------------
-    // `strict` is `true` by default in TS7; kept explicit to document intent.
+    "noEmit": true,
     "strict": true,
-    // The stricter checks `strict` still does not enable.
     "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noUncheckedSideEffectImports": true,
     "noImplicitOverride": true,
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    // Make unreachable code and unused labels hard errors instead of editor hints.
     "allowUnreachableCode": false,
     "allowUnusedLabels": false,
-
-    // ---------------------------------------------------------------------------
-    // Diagnostics
-    // ---------------------------------------------------------------------------
-    // Do not truncate error messages, and skip type checking of third-party
-    // `.d.ts` files for speed.
     "noErrorTruncation": true,
     "skipLibCheck": true,
-
+    "jsx": "react-jsx",
+    "jsxImportSource": "@opentui/react",
+    "paths": {
+      "@efftui/*": ["./src/*"]
+    },
     "plugins": [
       {
         "name": "@effect/language-service",
-        // Effect diagnostics are reported by Oxlint (see oxlint.config.ts) to
-        // avoid duplicate errors between the LSP and the linter.
-        "diagnostics": false,
-        // effectFnOpportunity only reports when an enabled quickfix variant
-        // applies. "untraced" applies to functions whose body is Effect.gen,
-        // "span" to those piped through Effect.withSpan; either Effect.fn or
-        // Effect.fnUntraced clears the report. The rule names object-literal
-        // callbacks (catchTags, Match handlers, fromEffect configs) after their
-        // key and reports them too; it has no option to skip them.
-        "effectFn": ["untraced", "span"]
+        "diagnostics": true,
+        "refactors": true,
+        "quickinfo": true,
+        "completions": true,
+        "goto": true,
+        "renames": true,
+        "includeSuggestionsInTsc": false,
+        "ignoreEffectSuggestionsInTscExitCode": true,
+        "ignoreEffectWarningsInTscExitCode": false,
+        "ignoreEffectErrorsInTscExitCode": false,
+        "namespaceImportPackages": ["effect", "@effect/*"],
+        "effectFn": ["inferred-span", "untraced"],
+        "allowedUnstableApis": [
+          "@effect/platform-node",
+          "effect/FileSystem",
+          "effect/Path",
+          "effect/process",
+          "effect/schema/VariantSchema",
+          "effect/schema/Model",
+          "@effect/atom-react",
+          "@effect/platform-bun",
+          "@effect/platform-node-shared/NodeCrypto",
+          "effect/Logger",
+          "effect/PlatformError",
+          "effect/cli",
+          "effect/crypto",
+          "effect/devtools",
+          "effect/encoding",
+          "effect/http",
+          "effect/http-api",
+          "effect/net",
+          "effect/reactivity",
+          "effect/socket"
+        ],
+        "allowedExperimentalApis": [],
+        "overrides": [
+          {
+            "include": ["**/vite.config.ts", "**/vitest.config.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "asyncFunction": "off"
+              }
+            }
+          },
+          {
+            "include": ["traits.ts"],
+            "options": {
+              "allowedUnstableApis": ["@effect/ai-openrouter"]
+            }
+          },
+          {
+            "include": ["**/*.test.ts", "**/*.test.tsx", "**/test/**/*.ts", "**/test/**/*.tsx"],
+            "options": {
+              "allowedUnstableApis": [
+                "@effect/platform-node",
+                "effect/FileSystem",
+                "effect/Path",
+                "effect/process",
+                "effect/schema/VariantSchema",
+                "effect/schema/Model",
+                "@effect/vitest",
+                "effect/Arbitrary",
+                "effect/testing/TestSchema"
+              ]
+            }
+          },
+          {
+            "include": ["**/*.test.ts", "**/*.test.tsx", "src/testing/**/*.ts", "src/testing/**/*.tsx"],
+            "options": {
+              "allowedUnstableApis": [
+                "@effect/platform-node",
+                "effect/FileSystem",
+                "effect/Path",
+                "effect/process",
+                "effect/schema/VariantSchema",
+                "effect/schema/Model",
+                "@effect/vitest",
+                "effect/Arbitrary",
+                "effect/testing/TestSchema",
+                "@effect/atom-react",
+                "@effect/platform-bun",
+                "@effect/platform-node-shared/NodeCrypto",
+                "effect/Logger",
+                "effect/PlatformError",
+                "effect/cli",
+                "effect/crypto",
+                "effect/devtools",
+                "effect/encoding",
+                "effect/http",
+                "effect/http-api",
+                "effect/net",
+                "effect/reactivity",
+                "effect/socket",
+                "effect/testing/TestConsole"
+              ],
+              "diagnosticSeverity": {
+                "strictEffectProvide": "off"
+              }
+            }
+          },
+          {
+            "include": ["**/*.test.tsx", "src/testing/app-session.ts", "src/testing/populated-app.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "asyncFunction": "off"
+              }
+            }
+          },
+          {
+            "include": [
+              "src/app/remote-render.test.tsx",
+              "src/app/session-link-render.test.tsx",
+              "src/testing/remote-budget.measure.ts"
+            ],
+            "options": {
+              "diagnosticSeverity": {
+                "globalConsole": "off"
+              }
+            }
+          },
+          {
+            "include": ["src/release/launcher/efftui.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "nodeBuiltinImport": "off"
+              }
+            }
+          }
+        ],
+        "diagnosticSeverity": {
+          "abortControllerInEffect": "error",
+          "acquireReleaseDisposable": "error",
+          "allOfMapToForEach": "error",
+          "anyUnknownInErrorContext": "error",
+          "apiStabilityLeak": "off",
+          "asyncFunction": "error",
+          "catchAllTagDispatchToCatchTag": "off",
+          "catchAllToMapError": "error",
+          "catchChainToFirstSuccessOf": "error",
+          "catchConditionalRefailToCatchIf": "error",
+          "catchDieToOrDie": "error",
+          "catchIfTagToCatchTag": "error",
+          "catchRefailToTapError": "error",
+          "catchTagToCatchReason": "error",
+          "catchToIgnore": "error",
+          "catchToOrElseSucceed": "error",
+          "catchUnfailableEffect": "error",
+          "classSelfMismatch": "error",
+          "cryptoRandomUUID": "error",
+          "cryptoRandomUUIDInEffect": "error",
+          "deterministicKeys": "error",
+          "duplicatePackage": "error",
+          "effectDoNotation": "error",
+          "effectFnIife": "error",
+          "effectFnImplicitAny": "error",
+          "effectFnOpportunity": "error",
+          "effectGenUsesAdapter": "error",
+          "effectInFailure": "error",
+          "effectInVoidSuccess": "error",
+          "effectMapFlatten": "error",
+          "effectMapVoid": "error",
+          "effectSleepZeroToYieldNow": "error",
+          "effectSucceedWithUndefined": "error",
+          "effectSucceedWithVoid": "error",
+          "effectTryWithoutCatch": "error",
+          "emptySchemaStructInTool": "error",
+          "errorPayloadShadowsName": "error",
+          "experimentalApiUsage": "error",
+          "extendsNativeError": "error",
+          "failCauseToConstructor": "error",
+          "flatMapConditionalToFilterOrFail": "error",
+          "flatMapIdentityToFlatten": "error",
+          "flatMapIgnoredParamToAndThen": "error",
+          "flatMapMapToZipWith": "error",
+          "flatMapProvideServiceToProvideServiceEffect": "error",
+          "flatMapToMap": "error",
+          "flatMapToTap": "error",
+          "floatingEffect": "error",
+          "floatingEffectInVitest": "error",
+          "forLoopPushToForEach": "error",
+          "genericEffectServices": "error",
+          "globalConsole": "error",
+          "globalConsoleInEffect": "error",
+          "globalDate": "error",
+          "globalDateInEffect": "error",
+          "globalErrorInEffectCatch": "error",
+          "globalErrorInEffectFailure": "error",
+          "globalFetch": "error",
+          "globalFetchInEffect": "error",
+          "globalJson": "error",
+          "globalJsonInEffect": "error",
+          "globalRandom": "error",
+          "globalRandomInEffect": "error",
+          "globalTimers": "error",
+          "globalTimersInEffect": "error",
+          "instanceOfSchema": "error",
+          "layerMergeAllWithDependencies": "error",
+          "lazyEffect": "error",
+          "lazyPromiseInEffectSync": "error",
+          "leakingRequirements": "error",
+          "manualMetricTapToTrack": "error",
+          "mapConstToAs": "error",
+          "mapMapErrorToMapBoth": "error",
+          "mapSomeCatchNoSuchElement": "error",
+          "mapSomeToAsSome": "error",
+          "matchBooleanToIsSuccess": "error",
+          "matchEffectToMapBoth": "error",
+          "matchEffectToMatch": "error",
+          "matchToResultOrOption": "error",
+          "missedPipeableOpportunity": "error",
+          "missingConcurrencyOption": "error",
+          "missingEffectContext": "error",
+          "missingEffectError": "error",
+          "missingEffectServiceDependency": "error",
+          "missingLayerContext": "error",
+          "missingPipeableSignature": "error",
+          "missingReturnYieldStar": "error",
+          "missingStarInYieldEffectGen": "error",
+          "multipleCatchTag": "error",
+          "multipleEffectProvide": "error",
+          "nestedEffectGenYield": "error",
+          "newPromise": "error",
+          "newSchemaClass": "error",
+          "nodeBuiltinImport": "error",
+          "nonObjectEffectServiceType": "error",
+          "noStaticLayerOnService": "error",
+          "obsoleteMatchImport": "error",
+          "obsoleteSchemaImport": "error",
+          "onExitFailureToOnError": "error",
+          "optionMatchBooleanToPredicate": "error",
+          "optionMatchToCombinator": "error",
+          "optionMatchToFromOption": "error",
+          "outdatedApi": "error",
+          "overriddenSchemaConstructor": "error",
+          "preferBarrelImport": "off",
+          "preferEffectArray": "suggestion",
+          "preferEffectNumber": "suggestion",
+          "preferEffectRecord": "suggestion",
+          "preferEffectString": "suggestion",
+          "preferNamespaceImport": "error",
+          "preferSchemaTaggedError": "error",
+          "preferSchemaTypeProperty": "error",
+          "preferSucceedSomeOrNone": "error",
+          "preferTypedSchemaDecoder": "error",
+          "preferUnsafeConstructor": "error",
+          "processEnv": "error",
+          "processEnvInEffect": "error",
+          "promiseAllInEffect": "error",
+          "promiseInEffectSuccess": "error",
+          "promiseRaceInEffect": "error",
+          "provideLayerSucceedToProvideService": "error",
+          "provideMergeAllToArray": "error",
+          "raceFirstWithSleepToTimeout": "error",
+          "redundantMapError": "error",
+          "redundantOrDie": "error",
+          "redundantSchemaTagIdentifier": "error",
+          "resultMatchToFromResult": "error",
+          "returnEffectInGen": "error",
+          "runEffectInsideEffect": "error",
+          "runOfExitToRunExit": "error",
+          "schemaClassMissingBrand": "error",
+          "schemaClassObjectLiteral": "error",
+          "schemaLiteralNonFinite": "error",
+          "schemaNumber": "error",
+          "schemaOpaqueInstanceMember": "error",
+          "schemaStructWithTag": "error",
+          "schemaSync": "error",
+          "schemaSyncInEffect": "error",
+          "schemaUnionOfLiterals": "error",
+          "scopeInLayerEffect": "error",
+          "serviceNotAsClass": "error",
+          "sqlTaggedRowTypeToSqlSchema": "error",
+          "strictBooleanExpressions": "suggestion",
+          "strictEffectProvide": "error",
+          "suspendFailToFailSync": "error",
+          "syncToSucceed": "error",
+          "timeoutCatchTagToTimeoutOrElse": "error",
+          "tryCatchInEffectGen": "error",
+          "typeUnionToSchemaUnion": "error",
+          "unknownInEffectCatch": "error",
+          "unnecessaryArrowBlock": "off",
+          "unnecessaryEffectGen": "error",
+          "unnecessaryFailYieldableError": "error",
+          "unnecessaryPipe": "error",
+          "unnecessaryPipeChain": "error",
+          "unnecessaryTypeofType": "error",
+          "unsafeEffectTypeAssertion": "error",
+          "unstableApiUsage": "error",
+          "yieldInCallArgument": "error"
+        }
       }
     ]
   },
-  "include": ["oxlint.config.ts", "src/**/*.ts", "src/**/*.tsx", "traits.ts"]
+  "include": ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
+  "exclude": [".alchemy", "repos", "tools", "node_modules", "dist"]
 }

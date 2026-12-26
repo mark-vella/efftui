@@ -12,7 +12,7 @@ export const ListMeta = Schema.Struct({
   returned: Schema.Int,
   truncated: Schema.Boolean,
   byteBudgetReached: Schema.Boolean,
-  clippedValues: Schema.Int
+  clippedValues: Schema.Int,
 })
 
 export type ListMeta = typeof ListMeta.Type

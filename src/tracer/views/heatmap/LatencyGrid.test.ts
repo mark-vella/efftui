@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { Array, BigInt, Option } from "effect"
 
-import { ingestReported, someParent, span, spanJson, startedAt, succeededBetween } from "@efftui/tracer/fixtures.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { ingestReported, someParent, span, spanJson, startedAt, succeededBetween } from "@efftui/tracer/fixtures.ts"
+
 import { bandLabel, bandRange } from "./HeatmapChart.ts"
 import * as LatencyGrid from "./LatencyGrid.ts"
 import type { Grid } from "./LatencyGrid.ts"
@@ -18,12 +19,12 @@ const spans = treeOf([
   span({ spanId: "hit-1", name: "cache.hit", status: succeededBetween(ms(0), ms(1)), parent: requestParent }),
   span({ spanId: "hit-2", name: "cache.hit", status: succeededBetween(ms(1), ms(2)), parent: requestParent }),
   span({ spanId: "hit-3", name: "cache.hit", status: succeededBetween(ms(9), ms(10)) }),
-  span({ spanId: "render", name: "render", status: startedAt(ms(3)) })
+  span({ spanId: "render", name: "render", status: startedAt(ms(3)) }),
 ])
 
 const countsOf = (grid: Grid) =>
   Array.map(grid.bands, (_, band) =>
-    Array.makeBy(grid.time.columns, (column) => LatencyGrid.countAt(grid, { column, band }))
+    Array.makeBy(grid.time.columns, (column) => LatencyGrid.countAt(grid, { column, band })),
   )
 
 const gridOf = (tree: SpanTree.SpanTree, columns: number, rows: number, filter = LatencyGrid.allNames) =>
@@ -37,12 +38,12 @@ describe("the latency grid", () => {
     expect(Array.map(grid.bands, bandRange)).toEqual([
       "> 316µs and ≤ 1.00ms",
       "> 1.00ms and ≤ 3.17ms",
-      "> 3.16ms and ≤ 10.0ms"
+      "> 3.16ms and ≤ 10.0ms",
     ])
     expect(countsOf(grid)).toEqual([
       [2, 0, 0, 0, 1],
       [0, 0, 0, 0, 0],
-      [0, 0, 0, 0, 1]
+      [0, 0, 0, 0, 1],
     ])
     expect([grid.busiest, grid.mostSpans]).toEqual([{ column: 0, band: 0 }, 2])
   })
@@ -52,8 +53,8 @@ describe("the latency grid", () => {
 
     expect(
       Array.map([gridOf(spans, 5, 3), gridOf(spans, 5, 3, only)], (grid) =>
-        Option.map(grid, ({ counted, total }) => [counted, total])
-      )
+        Option.map(grid, ({ counted, total }) => [counted, total]),
+      ),
     ).toEqual([Option.some([4, 4]), Option.some([3, 4])])
   })
 
@@ -68,19 +69,19 @@ describe("the latency grid", () => {
         Array.map(countsOf(grid), (row) =>
           Array.join(
             Array.map(row, (count) => `${count}`),
-            ","
-          )
+            ",",
+          ),
         ),
-        (row) => row !== "0,0,0,0,0"
-      )
+        (row) => row !== "0,0,0,0,0",
+      ),
     ]).toEqual([20, "> 251µs and ≤ 317µs", "> 19.9ms and ≤ 25.2ms", ["2,0,0,0,1", "0,0,0,0,1"]])
   })
 
   test("the columns cover about the time the spans ended over, in tidy steps", () => {
     const spread = treeOf(
       Array.map([2000, 9000, 20_000], (end) =>
-        span({ spanId: `ended-${end}`, name: "request", status: succeededBetween(ms(end - 5), ms(end)) })
-      )
+        span({ spanId: `ended-${end}`, name: "request", status: succeededBetween(ms(end - 5), ms(end)) }),
+      ),
     )
 
     const { time } = Option.getOrThrow(gridOf(spread, 82, 3))
@@ -88,7 +89,7 @@ describe("the latency grid", () => {
     expect([time.step, time.end - BigInt.BigInt(time.columns) * time.step, time.end]).toEqual([
       250_000_000n,
       -250_000_000n,
-      20_250_000_000n
+      20_250_000_000n,
     ])
   })
 
@@ -100,8 +101,8 @@ describe("the latency grid", () => {
       ["> 100µs and ≤ 1.00ms", "> 1.00ms and ≤ 10.0ms"],
       [
         [2, 1],
-        [0, 1]
-      ]
+        [0, 1],
+      ],
     ])
   })
 
@@ -113,9 +114,9 @@ describe("the latency grid", () => {
       [
         [0, 0, 0, 0, 0],
         [0, 0, 0, 0, 0],
-        [0, 0, 0, 0, 1]
+        [0, 0, 0, 0, 1],
       ],
-      { column: 4, band: 2 }
+      { column: 4, band: 2 },
     ])
   })
 
@@ -126,8 +127,8 @@ describe("the latency grid", () => {
 
     expect(
       Array.map(trail, (filter) =>
-        LatencyGrid.NameFilter.match(filter, { AllNames: () => "all", OneName: ({ name }) => name })
-      )
+        LatencyGrid.NameFilter.match(filter, { AllNames: () => "all", OneName: ({ name }) => name }),
+      ),
     ).toEqual(["all", "cache.hit", "db.query", "all"])
   })
 
@@ -138,8 +139,8 @@ describe("the latency grid", () => {
 
     expect(
       Array.map(trail, (filter) =>
-        LatencyGrid.NameFilter.match(filter, { AllNames: () => "all", OneName: ({ name }) => name })
-      )
+        LatencyGrid.NameFilter.match(filter, { AllNames: () => "all", OneName: ({ name }) => name }),
+      ),
     ).toEqual(["all", "db.query", "cache.hit", "all"])
   })
 
@@ -150,7 +151,7 @@ describe("the latency grid", () => {
 
     expect([LatencyGrid.shownFilter(ended, gone), LatencyGrid.shownFilter(ended, kept)]).toEqual([
       LatencyGrid.allNames,
-      kept
+      kept,
     ])
   })
 
@@ -162,7 +163,7 @@ describe("the latency grid", () => {
       nanosBeforeNewest: { from: 10_000_000n, to: 7_500_000n },
       endedBetween: { from: 0n, to: 2_500_000n },
       count: 2,
-      names: [{ name: "cache.hit", count: 2 }]
+      names: [{ name: "cache.hit", count: 2 }],
     })
   })
 
@@ -180,7 +181,7 @@ describe("the latency grid", () => {
       LatencyGrid.holdsPoint(grid, point),
       LatencyGrid.holdsPoint(grid, { ...point, end: -1n }),
       LatencyGrid.holdsPoint(grid, { ...point, end: 12_500_000n }),
-      LatencyGrid.holdsPoint(grid, { ...point, bucket: 0 })
+      LatencyGrid.holdsPoint(grid, { ...point, bucket: 0 }),
     ]).toEqual([true, false, false, false])
   })
 
@@ -193,7 +194,7 @@ describe("the latency grid", () => {
     expect([grid.time.step, cell, LatencyGrid.summary(grid, cell).names]).toEqual([
       10_000_000n,
       { column: 0, band: 0 },
-      [{ name: "cache.hit", count: 2 }]
+      [{ name: "cache.hit", count: 2 }],
     ])
   })
 

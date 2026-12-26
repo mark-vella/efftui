@@ -3,6 +3,7 @@ import { Array, Deferred, Effect, Ref, String } from "effect"
 import { Socket } from "effect/socket"
 
 import { it } from "@efftui/testing/effect-test.ts"
+
 import { layerWebSocketConstructor } from "./bun-websocket-client.ts"
 import * as BunWebSocketServer from "./bun-websocket-server.ts"
 
@@ -22,12 +23,12 @@ it.live("a client that writes 1 MiB without pausing delivers every frame", () =>
             pull.pipe(
               Effect.flatMap((batch) => Ref.updateAndGet(received, (count) => count + batch.length)),
               Effect.flatMap((count) => (count === frames ? Deferred.succeed(delivered, undefined) : Effect.void)),
-              Effect.forever
-            )
+              Effect.forever,
+            ),
           ),
           Effect.scoped,
-          Effect.ignore
-        )
+          Effect.ignore,
+        ),
       )
       .pipe(Effect.forkScoped)
 
@@ -39,5 +40,5 @@ it.live("a client that writes 1 MiB without pausing delivers every frame", () =>
     yield* Deferred.await(delivered)
 
     expect(yield* Ref.get(received)).toBe(frames)
-  }).pipe(Effect.provide(layerWebSocketConstructor))
+  }).pipe(Effect.provide(layerWebSocketConstructor)),
 )

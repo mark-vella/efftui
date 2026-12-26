@@ -70,6 +70,6 @@ export const paint = (bar: Bar, width: Cells): ReadonlyArray<BarRun> => {
     ...leading,
     ...solidRun(end.cell - fillStart, "bar"),
     ...trailing,
-    ...solidRun(width - end.cell - trailing.length, "row")
+    ...solidRun(width - end.cell - trailing.length, "row"),
   ]
 }

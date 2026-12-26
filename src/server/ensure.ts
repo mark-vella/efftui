@@ -1,7 +1,3 @@
-import { spawn } from "node:child_process"
-import type { ChildProcess } from "node:child_process"
-import { closeSync, openSync } from "node:fs"
-
 import {
   Array,
   Clock,
@@ -19,12 +15,17 @@ import {
   Record,
   Ref,
   Schedule,
-  Schema
+  Schema,
 } from "effect"
+import { spawn } from "node:child_process"
+import type { ChildProcess } from "node:child_process"
+import { closeSync, openSync } from "node:fs"
 
-import packageJson from "#package.json" with { type: "json" }
 import { stateDirectory } from "@efftui/app/state-directory.ts"
 import { Port } from "@efftui/config/Port.ts"
+
+import packageJson from "#package.json" with { type: "json" }
+
 import { IngestStatus, IngestUnavailable, InstanceId } from "./Api.ts"
 import type { SessionInfo } from "./Api.ts"
 import { acquireStartLock, Pid } from "./lock.ts"
@@ -54,13 +55,13 @@ export const SessionTimings = Context.Reference<SessionTimings>("efftui/server/S
     ready: Duration.seconds(15),
     hungAfter: 3,
     stopGrace: Duration.seconds(10),
-    killWait: Duration.seconds(5)
-  })
+    killWait: Duration.seconds(5),
+  }),
 })
 
 /** The command that runs efftui: the compiled binary itself, or the runtime with its entry script. */
 export const EfftuiCommand = Context.Reference<readonly [string, ...Array<string>]>("efftui/server/EfftuiCommand", {
-  defaultValue: () => (Bun.main.startsWith("/$bunfs/") ? [process.execPath] : [process.execPath, Bun.main])
+  defaultValue: () => (Bun.main.startsWith("/$bunfs/") ? [process.execPath] : [process.execPath, Bun.main]),
 })
 
 export class EnsureTimedOut extends Schema.TaggedError<EnsureTimedOut, { readonly brand: unique symbol }>()(
@@ -68,8 +69,8 @@ export class EnsureTimedOut extends Schema.TaggedError<EnsureTimedOut, { readonl
   {
     port: Port,
     timeout: Schema.Duration,
-    log: Schema.String
-  }
+    log: Schema.String,
+  },
 ) {
   override get message() {
     return `No efftui session on port ${this.port} was ready within ${Duration.format(this.timeout)}. Check ${this.log} for startup details`
@@ -82,13 +83,13 @@ export class ServeFailed extends Schema.TaggedError<ServeFailed, { readonly bran
   signal: Schema.OptionFromNullOr(Schema.String),
   log: Schema.String,
   command: Schema.optionalKey(Schema.String),
-  cause: Schema.optionalKey(Schema.Defect())
+  cause: Schema.optionalKey(Schema.Defect()),
 }) {
   override get message() {
     const how = Option.match(this.exitCode, {
       onSome: (code) => `exited with code ${code}`,
       onNone: () =>
-        Option.match(this.signal, { onSome: (signal) => `ended on ${signal}`, onNone: () => "could not start" })
+        Option.match(this.signal, { onSome: (signal) => `ended on ${signal}`, onNone: () => "could not start" }),
     })
 
     return `efftui serve for port ${this.port} ${how} before its session was ready. Check ${this.log} for startup details`
@@ -99,8 +100,8 @@ export class SessionStillRunning extends Schema.TaggedError<SessionStillRunning,
   "SessionStillRunning",
   {
     port: Port,
-    pid: Pid
-  }
+    pid: Pid,
+  },
 ) {
   override get message() {
     return `The session on port ${this.port} (process ${this.pid}) is still running after SIGKILL`
@@ -112,8 +113,8 @@ export class SessionChanged extends Schema.TaggedError<SessionChanged, { readonl
   {
     port: Port,
     id: InstanceId,
-    pid: Pid
-  }
+    pid: Pid,
+  },
 ) {
   override get message() {
     return `The session record on port ${this.port} changed before process ${this.pid} could be signalled; retry the command`
@@ -125,13 +126,13 @@ const stateUnavailable = (port: number) => (error: { readonly message: string })
 
 const stateFailures = (port: number) => ({
   ConfigError: stateUnavailable(port),
-  PlatformError: stateUnavailable(port)
+  PlatformError: stateUnavailable(port),
 })
 
 /** What `efftui session stop` did. `forced`: the session outlived SIGTERM and was killed. */
 export const SessionStopped = Schema.TaggedUnion({
   Stopped: { port: Port, id: InstanceId, pid: Pid, forced: Schema.Boolean },
-  NotRunning: { port: Port }
+  NotRunning: { port: Port },
 })
 
 export type SessionStopped = typeof SessionStopped.Type
@@ -154,13 +155,13 @@ const decodePid = Schema.decodeUnknownOption(Schema.FiniteFromString.pipe(Schema
 const passedToServe = ["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "PATH", "TMPDIR"] as const
 
 const serveEnvironment = Effect.forEach(passedToServe, (name) =>
-  Config.option(Config.String(name)).pipe(Effect.map(Option.map((value) => [name, value] as const)))
+  Config.option(Config.String(name)).pipe(Effect.map(Option.map((value) => [name, value] as const))),
 ).pipe(Effect.map((entries) => Record.fromEntries(Array.getSomes(entries))))
 
 const whileAlive = (pid: Option.Option<Pid>) =>
   Option.match(pid, {
     onNone: () => Effect.succeedNone,
-    onSome: (found) => Effect.map(isAlive(found), (alive) => (alive ? Option.some(found) : Option.none()))
+    onSome: (found) => Effect.map(isAlive(found), (alive) => (alive ? Option.some(found) : Option.none())),
   })
 
 const signal = (pid: Pid, name: "SIGTERM" | "SIGKILL") =>
@@ -171,7 +172,7 @@ const exited = Effect.fnUntraced(function* (pid: Pid, within: Duration.Duration)
 
   const gone = yield* isAlive(pid).pipe(
     Effect.repeat({ schedule: Schedule.spaced(poll), until: (alive) => !alive }),
-    Effect.timeoutOption(within)
+    Effect.timeoutOption(within),
   )
 
   return Option.isSome(gone)
@@ -189,9 +190,9 @@ const removeMatchingSessionRecord = Effect.fn("Session.forgetRecord")(function* 
       Effect.flatMap((current) =>
         Option.exists(current, namesSession(record))
           ? fs.remove(file).pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.void))
-          : Effect.void
-      )
-    )
+          : Effect.void,
+      ),
+    ),
   )
 })
 
@@ -233,7 +234,7 @@ const terminate = Effect.fn("Session.terminate")(function* (record: SessionRecor
   if (Option.isSome(outcome)) {
     yield* StopOutcome.match(outcome.value, {
       Completed: () => Effect.void,
-      Failed: ({ failure }) => Effect.fail(failure)
+      Failed: ({ failure }) => Effect.fail(failure),
     })
   } else if (!forced) {
     return yield* new SessionStopUnconfirmed({ port: record.port, id: record.id, pid: record.pid })
@@ -262,7 +263,7 @@ const spawnServe = Effect.fn("Session.spawnServe")(function* (port: number, log:
   const child: ChildProcess = yield* Effect.acquireUseRelease(
     Effect.try({
       try: () => openSync(log, "a", 0o600),
-      catch: (cause) => new StateUnavailable({ port, detail: `open ${log} for append failed`, cause })
+      catch: (cause) => new StateUnavailable({ port, detail: `open ${log} for append failed`, cause }),
     }),
     (output) =>
       Effect.try({
@@ -270,11 +271,11 @@ const spawnServe = Effect.fn("Session.spawnServe")(function* (port: number, log:
           spawn(command, [...prefix, "serve", "--port", `${port}`], {
             detached: true,
             stdio: ["ignore", output, output],
-            env
+            env,
           }),
-        catch: spawnFailure
+        catch: spawnFailure,
       }),
-    (output) => Effect.sync(() => closeSync(output))
+    (output) => Effect.sync(() => closeSync(output)),
   )
 
   yield* Effect.sync(() => {
@@ -290,7 +291,7 @@ const spawnServe = Effect.fn("Session.spawnServe")(function* (port: number, log:
       port,
       exitCode: Option.fromNullOr(ended.code),
       signal: Option.fromNullOr(ended.signal),
-      log
+      log,
     })
   }
 
@@ -347,7 +348,7 @@ export const ensureSession = Effect.fn("Session.ensure")(
       deadline: firstDeadline,
       spawned: Option.none(),
       starting: Option.none(),
-      timeouts: Option.none()
+      timeouts: Option.none(),
     })
 
     yield* Effect.annotateCurrentSpan({ port })
@@ -374,7 +375,7 @@ export const ensureSession = Effect.fn("Session.ensure")(
 
       const fresh = Option.exists(
         Option.flatMap(stat, ({ mtime }) => mtime),
-        (mtime) => Duration.isLessThan(DateTime.distance(DateTime.fromDateUnsafe(mtime), now), timings.ready)
+        (mtime) => Duration.isLessThan(DateTime.distance(DateTime.fromDateUnsafe(mtime), now), timings.ready),
       )
 
       if (!fresh) {
@@ -419,7 +420,7 @@ export const ensureSession = Effect.fn("Session.ensure")(
         ...state,
         deadline,
         spawned: Option.some(serving),
-        starting: Option.some(serving.pid)
+        starting: Option.some(serving.pid),
       }))
     }).pipe(Effect.scoped)
 
@@ -438,7 +439,7 @@ export const ensureSession = Effect.fn("Session.ensure")(
       }
 
       yield* Effect.logWarning("Session does not answer; terminating it").pipe(
-        Effect.annotateLogs({ port, pid: record.pid, timeouts: count })
+        Effect.annotateLogs({ port, pid: record.pid, timeouts: count }),
       )
       yield* terminate(record).pipe(
         Effect.catchTag(["SessionStopUnconfirmed", "SessionStopFailed"], (failure) =>
@@ -446,11 +447,11 @@ export const ensureSession = Effect.fn("Session.ensure")(
             Effect.annotateLogs({ port, pid: record.pid, id: record.id }),
             Effect.andThen(
               Console.error(
-                `efftui: replacing session ${record.pid} (${record.id}) on port ${port}; ${failure.message}`
-              )
-            )
-          )
-        )
+                `efftui: replacing session ${record.pid} (${record.id}) on port ${port}; ${failure.message}`,
+              ),
+            ),
+          ),
+        ),
       )
       yield* observe(Option.none())
       yield* start
@@ -479,7 +480,7 @@ export const ensureSession = Effect.fn("Session.ensure")(
         port,
         exitCode: Option.fromNullOr(ended.code),
         signal: Option.fromNullOr(ended.signal),
-        log
+        log,
       })
     })
 
@@ -488,7 +489,7 @@ export const ensureSession = Effect.fn("Session.ensure")(
         Listening: () => Effect.succeedSome(live),
         Failed: ({ reason }) => Effect.fail(new IngestUnavailable({ port, reason })),
         Starting: () => Effect.succeedNone,
-        Stopped: () => Effect.succeedNone
+        Stopped: () => Effect.succeedNone,
       })
 
     const step = Effect.gen(function* () {
@@ -506,9 +507,9 @@ export const ensureSession = Effect.fn("Session.ensure")(
           return yield* SessionProbe.$match(probe, {
             Answers: ({ info }) => ready({ record, info }),
             TimedOut: () => replaceIfHung(record, count).pipe(Effect.as(Option.none<LiveSession>())),
-            Silent: () => startUnlessStarting.pipe(Effect.as(Option.none<LiveSession>()))
+            Silent: () => startUnlessStarting.pipe(Effect.as(Option.none<LiveSession>())),
           })
-        })
+        }),
       })
 
       if (Option.isSome(live)) {
@@ -529,8 +530,8 @@ export const ensureSession = Effect.fn("Session.ensure")(
     const live = yield* step.pipe(
       Effect.repeat({ schedule: Schedule.spaced(timings.poll), until: Option.isSome }),
       Effect.flatMap(
-        Option.match({ onNone: () => Effect.die("Ensure stopped without a session"), onSome: Effect.succeed })
-      )
+        Option.match({ onNone: () => Effect.die("Ensure stopped without a session"), onSome: Effect.succeed }),
+      ),
     )
 
     const { spawned } = yield* Ref.get(progress)
@@ -543,7 +544,7 @@ export const ensureSession = Effect.fn("Session.ensure")(
 
     return live
   },
-  (effect, port) => Effect.catchTags(effect, stateFailures(port))
+  (effect, port) => Effect.catchTags(effect, stateFailures(port)),
 )
 
 /**
@@ -553,7 +554,7 @@ export const ensureSession = Effect.fn("Session.ensure")(
  */
 export const stopSession = Effect.fn("Session.stop")(function* <E = never, R = never>(
   port: number,
-  authorize?: (record: SessionRecord) => Effect.Effect<void, E, R>
+  authorize?: (record: SessionRecord) => Effect.Effect<void, E, R>,
 ) {
   const found = yield* readSessionRecord(port).pipe(Effect.catchTags(stateFailures(port)))
 

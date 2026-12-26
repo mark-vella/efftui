@@ -4,6 +4,7 @@ import { clientsRoutes } from "@efftui/clients/routes.ts"
 import { debugRoutes } from "@efftui/debug/routes.ts"
 import { metricsRoutes } from "@efftui/metrics/routes.ts"
 import { tracerRoutes } from "@efftui/tracer/routes.ts"
+
 import { SurfaceId } from "./surfaces.ts"
 
 export const ViewId = Schema.Literals(["list", "tree", "operations", "heatmap", "waterfall", "flame", "charts"])
@@ -21,14 +22,14 @@ export const views = {
   heatmap: { title: "Heatmap" },
   waterfall: { title: "Waterfall" },
   flame: { title: "Flame" },
-  charts: { title: "Charts" }
+  charts: { title: "Charts" },
 } as const satisfies Record.ReadonlyRecord<ViewId, View>
 
 export const surfaceViews = {
   ...clientsRoutes,
   ...tracerRoutes,
   ...metricsRoutes,
-  ...debugRoutes
+  ...debugRoutes,
 } as const satisfies Record.ReadonlyRecord<SurfaceId, Array.NonEmptyReadonlyArray<ViewId>>
 
 export type ViewOf<S extends SurfaceId> = (typeof surfaceViews)[S][number]

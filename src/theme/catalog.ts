@@ -31,7 +31,7 @@ export const BuiltInThemeId = Schema.Literals([
   "tokyo-night",
   "vantablack",
   "vscode-dark-plus",
-  "white"
+  "white",
 ])
 
 export type BuiltInThemeId = typeof BuiltInThemeId.Type
@@ -59,7 +59,7 @@ export const OmarchyThemeId = BuiltInThemeId.pick([
   "solitude",
   "tokyo-night",
   "vantablack",
-  "white"
+  "white",
 ])
 
 /** A built-in theme, or `omarchy`: the theme Omarchy currently shows. */
@@ -76,12 +76,12 @@ export type BuiltInTheme = {
 
 const upstream = (title: string, palette: typeof Theme.Encoded): BuiltInTheme => ({
   title,
-  palette: legible(Schema.decodeSync(Theme)(palette))
+  palette: legible(Schema.decodeSync(Theme)(palette)),
 })
 
 const fromOmarchy = (title: string, colors: typeof OmarchyColors.Encoded): BuiltInTheme => ({
   title,
-  palette: fromOmarchyColors(Schema.decodeSync(OmarchyColors)(colors))
+  palette: fromOmarchyColors(Schema.decodeSync(OmarchyColors)(colors)),
 })
 
 /** Every theme the app ships, with its upstream colours made {@link legible}. */
@@ -99,7 +99,7 @@ export const builtInThemes = {
     info: "#89dceb",
     success: "#a6e3a1",
     warning: "#f9e2af",
-    error: "#f38ba8"
+    error: "#f38ba8",
   }),
 
   "catppuccin-latte": upstream("Catppuccin Latte", {
@@ -115,7 +115,7 @@ export const builtInThemes = {
     info: "#209fb5",
     success: "#40a02b",
     warning: "#df8e1d",
-    error: "#d20f39"
+    error: "#d20f39",
   }),
 
   ethereal: fromOmarchy("Ethereal", {
@@ -136,7 +136,7 @@ export const builtInThemes = {
     bright_red: "#faaaa9",
     bright_green: "#c4cfc4",
     bright_yellow: "#f7dc9c",
-    bright_blue: "#c2c4f0"
+    bright_blue: "#c2c4f0",
   }),
 
   everforest: upstream("Everforest", {
@@ -152,7 +152,7 @@ export const builtInThemes = {
     info: "#7fbbb3",
     success: "#a7c080",
     warning: "#dbbc7f",
-    error: "#e67e80"
+    error: "#e67e80",
   }),
 
   "flexoki-light": upstream("Flexoki Light", {
@@ -168,7 +168,7 @@ export const builtInThemes = {
     info: "#24837b",
     success: "#66800b",
     warning: "#ad8301",
-    error: "#af3029"
+    error: "#af3029",
   }),
 
   "github-dark": upstream("GitHub Dark", {
@@ -184,7 +184,7 @@ export const builtInThemes = {
     info: "#58a6ff",
     success: "#3fb950",
     warning: "#d29922",
-    error: "#f85149"
+    error: "#f85149",
   }),
 
   "github-light": upstream("GitHub Light", {
@@ -200,7 +200,7 @@ export const builtInThemes = {
     info: "#0969da",
     success: "#1a7f37",
     warning: "#9a6700",
-    error: "#cf222e"
+    error: "#cf222e",
   }),
 
   gruvbox: upstream("Gruvbox", {
@@ -216,7 +216,7 @@ export const builtInThemes = {
     info: "#83a598",
     success: "#b8bb26",
     warning: "#fabd2f",
-    error: "#fb4934"
+    error: "#fb4934",
   }),
 
   hackerman: upstream("Hackerman", {
@@ -232,7 +232,7 @@ export const builtInThemes = {
     info: "#5ec8d4",
     success: "#4fe88f",
     warning: "#7cf8d4",
-    error: "#7cff9b"
+    error: "#7cff9b",
   }),
 
   "jetbrains-darcula": upstream("JetBrains Darcula", {
@@ -248,7 +248,7 @@ export const builtInThemes = {
     info: "#1fb0ff",
     success: "#4fc414",
     warning: "#e5bf00",
-    error: "#ff6b68"
+    error: "#ff6b68",
   }),
 
   kanagawa: upstream("Kanagawa", {
@@ -264,7 +264,7 @@ export const builtInThemes = {
     info: "#7fb4ca",
     success: "#98bb6c",
     warning: "#ff9e3b",
-    error: "#ff5d62"
+    error: "#ff5d62",
   }),
 
   "last-horizon": fromOmarchy("Last Horizon", {
@@ -284,7 +284,7 @@ export const builtInThemes = {
     bright_red: "#c38b7b",
     bright_green: "#87a9b0",
     bright_yellow: "#6B5E73",
-    bright_blue: "#b59790"
+    bright_blue: "#b59790",
   }),
 
   lumon: upstream("Lumon", {
@@ -300,7 +300,7 @@ export const builtInThemes = {
     info: "#92c7e7",
     success: "#79abd2",
     warning: "#86b6da",
-    error: "#6e9fca"
+    error: "#6e9fca",
   }),
 
   lupine: fromOmarchy("Lupine", {
@@ -321,7 +321,7 @@ export const builtInThemes = {
     bright_red: "#f930fb",
     bright_green: "#9f85e0",
     bright_yellow: "#358fff",
-    bright_blue: "#5482ff"
+    bright_blue: "#5482ff",
   }),
 
   "matte-black": upstream("Matte Black", {
@@ -337,7 +337,7 @@ export const builtInThemes = {
     info: "#efbf04",
     success: "#10b981",
     warning: "#f59e0b",
-    error: "#f87171"
+    error: "#f87171",
   }),
 
   miasma: fromOmarchy("Miasma", {
@@ -358,7 +358,7 @@ export const builtInThemes = {
     bright_red: "#685742",
     bright_green: "#5f875f",
     bright_yellow: "#b36d43",
-    bright_blue: "#78824b"
+    bright_blue: "#78824b",
   }),
 
   nord: upstream("Nord", {
@@ -374,7 +374,7 @@ export const builtInThemes = {
     info: "#8cafd2",
     success: "#b1d196",
     warning: "#ebcb8b",
-    error: "#d06f79"
+    error: "#d06f79",
   }),
 
   opencode: upstream("opencode", {
@@ -390,7 +390,7 @@ export const builtInThemes = {
     info: "#56b6c2",
     success: "#7fd88f",
     warning: "#f5a742",
-    error: "#e06c75"
+    error: "#e06c75",
   }),
 
   "osaka-jade": upstream("Osaka Jade", {
@@ -406,7 +406,7 @@ export const builtInThemes = {
     info: "#70c2be",
     success: "#8fb573",
     warning: "#dbb651",
-    error: "#f08080"
+    error: "#f08080",
   }),
 
   "retro-82": upstream("Retro 82", {
@@ -422,7 +422,7 @@ export const builtInThemes = {
     info: "#39b5d4",
     success: "#63c6be",
     warning: "#ffbe7a",
-    error: "#ff6b3d"
+    error: "#ff6b3d",
   }),
 
   ristretto: fromOmarchy("Ristretto", {
@@ -443,7 +443,7 @@ export const builtInThemes = {
     bright_red: "#ff8297",
     bright_green: "#c8e292",
     bright_yellow: "#fcd675",
-    bright_blue: "#f8a788"
+    bright_blue: "#f8a788",
   }),
 
   "rose-pine": upstream("Rose Pine", {
@@ -459,7 +459,7 @@ export const builtInThemes = {
     info: "#286983",
     success: "#6d8f89",
     warning: "#ea9d34",
-    error: "#b4637a"
+    error: "#b4637a",
   }),
 
   solitude: upstream("Solitude", {
@@ -475,7 +475,7 @@ export const builtInThemes = {
     info: "#d5d5d5",
     success: "#d5d5d5",
     warning: "#e5a72a",
-    error: "#df6464"
+    error: "#df6464",
   }),
 
   "tokyo-night": upstream("Tokyo Night", {
@@ -491,7 +491,7 @@ export const builtInThemes = {
     info: "#0db9d7",
     success: "#9ece6a",
     warning: "#e0af68",
-    error: "#f7768e"
+    error: "#f7768e",
   }),
 
   vantablack: fromOmarchy("Vantablack", {
@@ -512,7 +512,7 @@ export const builtInThemes = {
     bright_red: "#a4a4a4",
     bright_green: "#b6b6b6",
     bright_yellow: "#cecece",
-    bright_blue: "#8d8d8d"
+    bright_blue: "#8d8d8d",
   }),
 
   "vscode-dark-plus": upstream("VS Code Dark+", {
@@ -528,7 +528,7 @@ export const builtInThemes = {
     info: "#59a4f9",
     success: "#0dbc79",
     warning: "#cca700",
-    error: "#f48771"
+    error: "#f48771",
   }),
 
   white: fromOmarchy("White", {
@@ -548,6 +548,6 @@ export const builtInThemes = {
     bright_red: "#2a2a2a",
     bright_green: "#3a3a3a",
     bright_yellow: "#4a4a4a",
-    bright_blue: "#1a1a1a"
-  })
+    bright_blue: "#1a1a1a",
+  }),
 } satisfies { readonly [Id in BuiltInThemeId]: BuiltInTheme }

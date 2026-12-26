@@ -1,12 +1,13 @@
-import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Cause, Config, Effect, FileSystem, Option, Path, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
-import { testEffect } from "@efftui/testing/effect-test.ts"
+import { BunServices } from "@effect/platform-bun"
 import { gitRepository } from "@efftui/release/testing/git-repository.ts"
-import { CommandFailed } from "./error.ts"
+import { testEffect } from "@efftui/testing/effect-test.ts"
+
 import { BranchName, Git, TagName } from "./Git.ts"
+import { CommandFailed } from "./error.ts"
 
 const it = testEffect(BunServices.layer)
 
@@ -28,7 +29,7 @@ describe("Git", () => {
       yield* fs.writeFileString(path.join(repository.directory, "notes.txt"), "draft\n")
 
       expect(yield* status).toEqual({ branch: Option.some(BranchName.make("main")), clean: false })
-    })
+    }),
   )
 
   it.live("status reports no branch on a detached HEAD", () =>
@@ -47,7 +48,7 @@ describe("Git", () => {
 
         expect(yield* git.status).toEqual({ branch: Option.none(), clean: true })
       }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
-    })
+    }),
   )
 
   it.live("commitFile on a detached HEAD commits the file and returns the new HEAD", () =>
@@ -71,7 +72,7 @@ describe("Git", () => {
         expect(committed).not.toBe(start)
         expect(yield* git.headCommit).toBe(committed)
       }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
-    })
+    }),
   )
 
   it.live("headSubject is the subject line of the last commit", () =>
@@ -95,23 +96,23 @@ describe("Git", () => {
 
         expect(yield* git.headSubject).toBe("chore(release): v9.9.10")
       }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
-    })
+    }),
   )
 
   for (const { redirects, push } of [
     {
       redirects: "remote.origin.push sends main elsewhere",
-      push: [["remote.origin.push", "refs/heads/main:refs/heads/elsewhere"]]
+      push: [["remote.origin.push", "refs/heads/main:refs/heads/elsewhere"]],
     },
     {
       redirects: "push.default=upstream sends main to another merge branch",
       push: [
         ["push.default", "upstream"],
         ["branch.main.remote", "origin"],
-        ["branch.main.merge", "refs/heads/elsewhere"]
-      ]
+        ["branch.main.merge", "refs/heads/elsewhere"],
+      ],
     },
-    { redirects: "remote.origin.push moves tags", push: [["remote.origin.push", "refs/tags/*:refs/tags/moved/*"]] }
+    { redirects: "remote.origin.push moves tags", push: [["remote.origin.push", "refs/tags/*:refs/tags/moved/*"]] },
   ] as const) {
     it.live(
       `every operation gives the same results when the repository config changes git's output and ${redirects}`,
@@ -130,8 +131,8 @@ describe("Git", () => {
             ChildProcess.make("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "efftui-test", "-f", key], {
               stdin: "ignore",
               stdout: "ignore",
-              stderr: "inherit"
-            })
+              stderr: "inherit",
+            }),
           )
 
           expect(keygen).toBe(ChildProcessSpawner.ExitCode(0))
@@ -142,7 +143,7 @@ describe("Git", () => {
 
           for (const config of [
             path.join(repository.directory, ".git", "config"),
-            path.join(repository.origin, "config")
+            path.join(repository.origin, "config"),
           ]) {
             for (const [name, value] of [
               ["user.name", "efftui-test"],
@@ -155,7 +156,7 @@ describe("Git", () => {
               ["color.ui", "always"],
               ["i18n.logOutputEncoding", "UTF-16"],
               ["push.followTags", "true"],
-              ...push
+              ...push,
             ]) {
               yield* repository.git(["config", "--file", config, name, value])
             }
@@ -172,7 +173,7 @@ describe("Git", () => {
               main: yield* git.headCommit,
               v998: yield* git.tagCommit(TagName.make("v9.9.8")),
               v999: yield* git.tagCommit(TagName.make("v9.9.9")),
-              v9910: yield* git.tagCommit(TagName.make("v9.9.10"))
+              v9910: yield* git.tagCommit(TagName.make("v9.9.10")),
             }
           }).pipe(Effect.provide(Git.layerIsolated(repository.origin)))
 
@@ -212,7 +213,7 @@ describe("Git", () => {
               main: signed,
               v998: Option.none(),
               v999: Option.some(signed),
-              v9910: Option.none()
+              v9910: Option.none(),
             })
 
             yield* git.push({ branch: BranchName.make("main"), tag: TagName.make("v9.9.10") })
@@ -221,10 +222,10 @@ describe("Git", () => {
               main: next,
               v998: Option.none(),
               v999: Option.some(signed),
-              v9910: Option.some(next)
+              v9910: Option.some(next),
             })
           }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
-        })
+        }),
     )
   }
 
@@ -253,7 +254,7 @@ describe("Git", () => {
 
         expect(yield* git.status).toEqual({ branch: Option.some(BranchName.make("main")), clean: true })
       }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
-    })
+    }),
   )
 
   it.live("an annotated tag points at the commit it was created on, and an absent tag at nothing", () =>
@@ -284,7 +285,7 @@ describe("Git", () => {
         expect(yield* git.headCommit).toBe(next)
         expect(yield* git.tagCommit(TagName.make("v9.9.9"))).toEqual(Option.some(tagged))
       }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
-    })
+    }),
   )
 
   it.live("commitFile on an unchanged file fails as a commitFile command failure and leaves HEAD alone", () =>
@@ -308,12 +309,12 @@ describe("Git", () => {
         expect(Cause.pretty(Cause.fail(error))).toContain("nothing to commit, working tree clean")
         expect(yield* git.headCommit).toBe(committed)
       }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
-    })
+    }),
   )
 
   for (const { hook, says } of [
     { hook: "echo blocked by hook\nexit 1", says: "blocked by hook" },
-    { hook: "exit 1", says: "git exited with code 1" }
+    { hook: "exit 1", says: "git exited with code 1" },
   ]) {
     it.live(`commitFile rejected by a pre-commit hook fails with a cause that says ${says}`, () =>
       Effect.gen(function* () {
@@ -342,7 +343,7 @@ describe("Git", () => {
           expect(Cause.pretty(Cause.fail(error))).toContain(says)
           expect(yield* git.headCommit).toBe(committed)
         }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
-      })
+      }),
     )
   }
 
@@ -366,7 +367,7 @@ describe("Git", () => {
           GIT_AUTHOR_EMAIL: "ada@efftui.invalid",
           GIT_COMMITTER_NAME: "Cy Committer",
           GIT_COMMITTER_EMAIL: "cy@efftui.invalid",
-          GIT_SSH_COMMAND: ssh
+          GIT_SSH_COMMAND: ssh,
         }
 
         const git = (cwd: string, args: ReadonlyArray<string>) =>
@@ -382,32 +383,32 @@ describe("Git", () => {
           ChildProcess.make(
             process.execPath,
             [path.join(import.meta.dirname, "..", "testing", "release-version-program.ts")],
-            { cwd: repository.directory, env, extendEnv: false, stdin: "ignore" }
-          )
+            { cwd: repository.directory, env, extendEnv: false, stdin: "ignore" },
+          ),
         )
 
         const printed = yield* Effect.all(
           {
             stdout: Stream.mkString(Stream.decodeText(handle.stdout)),
-            stderr: Stream.mkString(Stream.decodeText(handle.stderr))
+            stderr: Stream.mkString(Stream.decodeText(handle.stderr)),
           },
-          { concurrency: "unbounded" }
+          { concurrency: "unbounded" },
         )
 
         expect({ ...printed, exitCode: yield* handle.exitCode }).toMatchObject({
           stderr: "",
-          exitCode: ChildProcessSpawner.ExitCode(0)
+          exitCode: ChildProcessSpawner.ExitCode(0),
         })
 
         const committed = printed.stdout.trim()
 
         expect(yield* git(repository.directory, ["log", "-1", "--format=%an <%ae>%n%cn <%ce>"])).toBe(
-          "Ada Author <ada@efftui.invalid>\nCy Committer <cy@efftui.invalid>\n"
+          "Ada Author <ada@efftui.invalid>\nCy Committer <cy@efftui.invalid>\n",
         )
         expect(yield* git(repository.origin, ["rev-parse", "main", "v9.9.9^{commit}"])).toBe(
-          `${committed}\n${committed}\n`
+          `${committed}\n${committed}\n`,
         )
-      })
+      }),
   )
 
   it.live("push puts the branch and the tag on origin at the pushed commit, and pushing again changes nothing", () =>
@@ -439,7 +440,7 @@ describe("Git", () => {
           const git = yield* Git
 
           return yield* git.tagCommit(tag)
-        }).pipe(Effect.provide(Git.layerIsolated(repository.origin)))
+        }).pipe(Effect.provide(Git.layerIsolated(repository.origin))),
       ).toEqual(Option.none())
 
       yield* push
@@ -449,7 +450,7 @@ describe("Git", () => {
       yield* push
 
       expect(yield* origin).toEqual({ main: committed, tag: Option.some(committed) })
-    })
+    }),
   )
 
   it.live("commitFile outside a repository fails as a commitFile command failure, even inside an enclosing one", () =>
@@ -484,9 +485,9 @@ describe("Git", () => {
       expect(error).toBeInstanceOf(CommandFailed)
       expect(error.operation).toBe("commitFile")
       expect(error.message).toBe(
-        "Git could not complete the release commit; check git status before running release version again"
+        "Git could not complete the release commit; check git status before running release version again",
       )
       expect(yield* enclosing).toBe(before)
-    })
+    }),
   )
 })

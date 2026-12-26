@@ -10,15 +10,15 @@ export const consumerLabel = ({ kind, name }: Consumer) => `${kind}:${name}`
 export const ConsumerFromLabel = Schema.TemplateLiteralParser([
   Schema.Literals(["tui", "agent"]),
   ":",
-  Schema.NonEmptyString
+  Schema.NonEmptyString,
 ]).pipe(
   Schema.decodeTo(
     Consumer,
     SchemaTransformation.transform({
       decode: ([kind, , name]) => ({ kind, name }),
-      encode: ({ kind, name }) => [kind, ":", name] as const
-    })
-  )
+      encode: ({ kind, name }) => [kind, ":", name] as const,
+    }),
+  ),
 )
 
 export const tuiConsumer: Consumer = { kind: "tui", name: `efftui@${process.pid}` }

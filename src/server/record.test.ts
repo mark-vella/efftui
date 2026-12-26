@@ -1,4 +1,3 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import {
   Array,
@@ -13,13 +12,15 @@ import {
   Path,
   Redacted,
   Schema,
-  Scope
+  Scope,
 } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
-import { inSession } from "@efftui/testing/session-api.ts"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
+import { inSession } from "@efftui/testing/session-api.ts"
+
 import { InstanceId } from "./Api.ts"
 import { acquireStartLock, StartLockTimeout } from "./lock.ts"
 import { isAlive, Pid, published, SessionRecord } from "./record.ts"
@@ -35,7 +36,7 @@ const record: SessionRecord = {
   apiUrl: "http://127.0.0.1:41000",
   devtoolsUrl: "ws://localhost:4100",
   password: Redacted.make("secret"),
-  log: "/state/efftui/log/tui.log"
+  log: "/state/efftui/log/tui.log",
 }
 
 const encodeRecord = Schema.encodeSync(Schema.fromJsonString(SessionRecord))
@@ -61,7 +62,7 @@ const sessionsIn = Effect.gen(function* () {
     stateHome,
     directory,
     recordFile: path.join(directory, "4100.json"),
-    lockFile: path.join(directory, "4100.lock")
+    lockFile: path.join(directory, "4100.lock"),
   }
 })
 
@@ -70,7 +71,7 @@ const inState =
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
       Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({ XDG_STATE_HOME: stateHome })),
-      Effect.provideService(StartLockTimeout, Duration.millis(300))
+      Effect.provideService(StartLockTimeout, Duration.millis(300)),
     )
 
 const publishIn = (stateHome: string) => published(record).pipe(inState(stateHome))
@@ -85,13 +86,13 @@ describe("published", () => {
       yield* fs.writeFileString(lockFile, `${dead}`)
 
       const { result, lines } = yield* withLogLines(
-        Effect.scoped(Effect.all({ published: publishIn(stateHome), recorded: fs.exists(recordFile) }))
+        Effect.scoped(Effect.all({ published: publishIn(stateHome), recorded: fs.exists(recordFile) })),
       )
 
       expect(result).toEqual({ published: true, recorded: true })
       expect(yield* fs.exists(lockFile)).toBe(true)
       expect(lines).toContainEqual(expect.stringContaining('message="Session record written"'))
-    })
+    }),
   )
 
   it.live("respects a start lock another starter holds: it waits, then publishes nothing and leaves the lock", () =>
@@ -110,14 +111,14 @@ describe("published", () => {
       expect(yield* fs.exists(recordFile)).toBe(false)
       expect(lines).toContainEqual(
         expect.stringContaining(
-          `message="Session record not published" message="StartLock.Held: The start lock ${lockFile} is held by process ${process.pid}"`
-        )
+          `message="Session record not published" message="StartLock.Held: The start lock ${lockFile} is held by process ${process.pid}"`,
+        ),
       )
 
       yield* Scope.close(holding, Exit.void)
 
       expect(yield* fs.exists(lockFile)).toBe(true)
-    })
+    }),
   )
 
   it.live("sweeps this port's crash leftovers older than a second once it holds the lock, and keeps the rest", () =>
@@ -132,13 +133,13 @@ describe("published", () => {
         [
           ["4100.json.crashed.tmp", unfinishedRecord, minuteAgo],
           ["4100.json.starting.tmp", unfinishedRecord, DateTime.toDate(now)],
-          ["4101.json.crashed.tmp", unfinishedRecord, minuteAgo]
+          ["4101.json.crashed.tmp", unfinishedRecord, minuteAgo],
         ] as const,
         ([name, contents, modified]) =>
           fs
             .writeFileString(`${directory}/${name}`, contents, { mode: 0o600 })
             .pipe(Effect.andThen(fs.utimes(`${directory}/${name}`, modified, modified))),
-        { discard: true }
+        { discard: true },
       )
 
       const result = yield* Effect.scoped(publishIn(stateHome))
@@ -147,9 +148,9 @@ describe("published", () => {
       expect(Array.sort(yield* fs.readDirectory(directory), Order.String)).toEqual([
         "4100.json.starting.tmp",
         "4100.lock",
-        "4101.json.crashed.tmp"
+        "4101.json.crashed.tmp",
       ])
-    })
+    }),
   )
 
   it.live("replaces a record whose process is dead, and removes its own record when its scope closes", () =>
@@ -161,13 +162,13 @@ describe("published", () => {
       yield* fs.writeFileString(recordFile, encodeRecord({ ...record, id: InstanceId.make("gone"), pid: dead }))
 
       const whilePublished = yield* Effect.scoped(
-        publishIn(stateHome).pipe(Effect.andThen(fs.readFileString(recordFile)))
+        publishIn(stateHome).pipe(Effect.andThen(fs.readFileString(recordFile))),
       )
 
       expect(whilePublished).toBe(encodeRecord(record))
       expect(yield* fs.exists(recordFile)).toBe(false)
       expect(yield* fs.exists(lockFile)).toBe(true)
-    })
+    }),
   )
 
   it.live("keeps an authenticated answering incumbent even when it shares this pid and ingest is stopped", () =>
@@ -183,9 +184,9 @@ describe("published", () => {
           expect(written).toBe(false)
           expect(yield* fs.readFileString(recordFile)).toBe(before)
         }),
-        { settings: { server: { port: 4100 } }, environment: { XDG_STATE_HOME: stateHome } }
+        { settings: { server: { port: 4100 } }, environment: { XDG_STATE_HOME: stateHome } },
       )
-    })
+    }),
   )
 
   it.live("leaves a record it cannot read in place and publishes nothing", () =>
@@ -204,7 +205,7 @@ describe("published", () => {
       expect(result).toBe(false)
       expect(yield* fs.readFileString(recordFile)).toBe(unreadable)
       expect(lines).toContainEqual(expect.stringContaining('message="Session record not published"'))
-    })
+    }),
   )
 
   it.live("leaves a record another process wrote over its own when its scope closes", () =>
@@ -216,13 +217,13 @@ describe("published", () => {
         ...record,
         id: InstanceId.make("newer"),
         pid: Pid.make(1),
-        apiUrl: "http://127.0.0.1:42000"
+        apiUrl: "http://127.0.0.1:42000",
       })
 
       yield* Effect.scoped(publishIn(stateHome).pipe(Effect.andThen(fs.writeFileString(recordFile, replacement))))
 
       expect(yield* fs.readFileString(recordFile)).toBe(replacement)
-    })
+    }),
   )
 })
 
@@ -233,6 +234,6 @@ describe("isAlive", () => {
       const alive = yield* Effect.all([isAlive(Pid.make(process.pid)), isAlive(Pid.make(1)), isAlive(dead)])
 
       expect(alive).toEqual([true, true, false])
-    })
+    }),
   )
 })

@@ -1,7 +1,7 @@
 import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
-
 import type { Pane } from "@efftui/app/machine.ts"
 import { DebugPane } from "@efftui/debug/DebugPane.tsx"
+
 import { breakpointsPaneAtom, breakpointsPanel } from "./atoms.ts"
 import { breakpointsText } from "./pane.ts"
 

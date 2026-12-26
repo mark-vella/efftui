@@ -16,7 +16,7 @@ import {
   Ref,
   Schema,
   Stream,
-  SubscriptionRef
+  SubscriptionRef,
 } from "effect"
 import { constTrue } from "effect/Function"
 import { DevTools, DevToolsSchema } from "effect/devtools"
@@ -28,6 +28,7 @@ import { ClientId, SampleId, ServerStatus } from "@efftui/devtools/domain.ts"
 import type { ClientsView, ObservedSnapshot } from "@efftui/devtools/domain.ts"
 import { it, testEffect } from "@efftui/testing/effect-test.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
+
 import { InvalidPollInterval } from "./error.ts"
 import { frameHistory, framePolledAt, frameViews, MetricsFrame, SelectionGeneration } from "./frame.ts"
 import { SeriesHistory } from "./history.ts"
@@ -42,15 +43,15 @@ const isInvalidPollInterval = Schema.is(InvalidPollInterval)
 const tracerLogs = Logger.layer([Logger.tracerLogger])
 
 const itWithClients = testEffect(
-  MetricsPoller.layer.pipe(Layer.provideMerge(DevToolsClients.layer), Layer.provideMerge(tracerLogs))
+  MetricsPoller.layer.pipe(Layer.provideMerge(DevToolsClients.layer), Layer.provideMerge(tracerLogs)),
 )
 
 const itWithRequestTimeout = testEffect(
   MetricsPoller.layer.pipe(
     Layer.provide(Layer.succeed(MetricsRequestTimeout, Duration.millis(200))),
     Layer.provideMerge(DevToolsClients.layer),
-    Layer.provideMerge(tracerLogs)
-  )
+    Layer.provideMerge(tracerLogs),
+  ),
 )
 
 const itPollingOnce = testEffect(
@@ -58,8 +59,8 @@ const itPollingOnce = testEffect(
     Layer.provide(Layer.succeed(MetricsRequestTimeout, Duration.millis(100))),
     Layer.provide(Layer.succeed(InitialPollInterval, Duration.hours(1))),
     Layer.provideMerge(DevToolsClients.layer),
-    Layer.provideMerge(tracerLogs)
-  )
+    Layer.provideMerge(tracerLogs),
+  ),
 )
 
 function firstWhere<A, B extends A>(stream: Stream.Stream<A>, refinement: Predicate.Refinement<A, B>): Effect.Effect<B>
@@ -70,7 +71,7 @@ function firstWhere<A>(stream: Stream.Stream<A>, predicate: Predicate.Predicate<
     Stream.runHead,
     Effect.flatMap(Effect.fromOption),
     Effect.timeout("5 seconds"),
-    Effect.orDie
+    Effect.orDie,
   )
 }
 
@@ -79,8 +80,8 @@ const current = <A>(stream: Stream.Stream<A>) => firstWhere(stream, constTrue)
 const startListening = DevToolsClients.use((clients) =>
   clients.start(0).pipe(
     Effect.andThen(firstWhere(clients.status, ServerStatus.$is("Listening"))),
-    Effect.map((listening) => listening.port)
-  )
+    Effect.map((listening) => listening.port),
+  ),
 )
 
 const connectDemo = (port: number, name: string) =>
@@ -130,8 +131,8 @@ const sampledSeries = (history: MetricHistory, key: string) =>
     Option.filter(SeriesHistory.guards.Counter),
     Option.match({
       onNone: () => [],
-      onSome: ({ samples }) => Array.map(samples, (sample) => sample.value)
-    })
+      onSome: ({ samples }) => Array.map(samples, (sample) => sample.value),
+    }),
   )
 
 const requestValues = (frame: MetricsFrame) => sampledSeries(frameHistory(frame), requestsKey)
@@ -140,7 +141,7 @@ const observed = (frame: MetricsFrame) =>
   MetricsFrame.match(frame, {
     Empty: () => Option.none<readonly [ClientId, SampleId, SelectionGeneration]>(),
     Observed: ({ clientId, sampleId, selectionGeneration }) =>
-      Option.some([clientId, sampleId, selectionGeneration] as const)
+      Option.some([clientId, sampleId, selectionGeneration] as const),
   })
 
 describe("MetricsPoller", () => {
@@ -160,7 +161,7 @@ describe("MetricsPoller", () => {
       expect(Array.map(views, describeView)).toEqual([
         "demo.latency Histogram ms",
         "demo.queue_depth Gauge no unit",
-        "demo.requests Counter req"
+        "demo.requests Counter req",
       ])
       expect(Array.map(latest, describeView)).toEqual(Array.map(views, describeView))
       expect(requests?.headline).toMatch(/^\d+ req$/)
@@ -177,9 +178,9 @@ describe("MetricsPoller", () => {
         "(75, 100] ms",
         "(100, 125] ms",
         "(125, 150] ms",
-        "> 150 ms"
+        "> 150 ms",
       ])
-    })
+    }),
   )
 
   itPollingOnce.live(
@@ -211,11 +212,11 @@ describe("MetricsPoller", () => {
         expect(requests).toBe(2)
         expect(read.status).toEqual(PollingStatus.cases.Polling.make({ clientId: ClientId.make(1) }))
         expect(observed(read.frame)).toEqual(
-          Option.some([ClientId.make(1), SampleId.make(1), SelectionGeneration.make(1)] as const)
+          Option.some([ClientId.make(1), SampleId.make(1), SelectionGeneration.make(1)] as const),
         )
         expect(requestValues(read.frame)).toEqual([8])
         expect(refreshed).toEqual(Refreshed.Recorded({ polled: read }))
-      })
+      }),
   )
 
   itPollingOnce.live("a snapshot the client sends unasked while Stalled clears Stalled and becomes one frame", () =>
@@ -230,7 +231,7 @@ describe("MetricsPoller", () => {
         Stream.filter(isObserved),
         Stream.take(2),
         Stream.runCollect,
-        Effect.forkScoped
+        Effect.forkScoped,
       )
 
       yield* app.send
@@ -243,15 +244,15 @@ describe("MetricsPoller", () => {
 
       expect(Array.map(published, ({ status }) => status)).toEqual([
         PollingStatus.cases.Polling.make({ clientId: ClientId.make(1) }),
-        PollingStatus.cases.Polling.make({ clientId: ClientId.make(1) })
+        PollingStatus.cases.Polling.make({ clientId: ClientId.make(1) }),
       ])
       expect(Array.map(published, ({ frame }) => requestValues(frame))).toEqual([[7], [7, 9]])
       expect(Array.map(published, ({ frame }) => observed(frame))).toEqual([
         Option.some([ClientId.make(1), SampleId.make(1), SelectionGeneration.make(1)] as const),
-        Option.some([ClientId.make(1), SampleId.make(2), SelectionGeneration.make(1)] as const)
+        Option.some([ClientId.make(1), SampleId.make(2), SelectionGeneration.make(1)] as const),
       ])
       expect(requests).toBe(1)
-    })
+    }),
   )
 
   itPollingOnce.live("a snapshot from the client that was active before never enters the new client's frame", () =>
@@ -277,10 +278,10 @@ describe("MetricsPoller", () => {
       const { frame } = yield* polledWhere(isObserved)
 
       expect(observed(frame)).toEqual(
-        Option.some([ClientId.make(2), SampleId.make(1), SelectionGeneration.make(2)] as const)
+        Option.some([ClientId.make(2), SampleId.make(1), SelectionGeneration.make(2)] as const),
       )
       expect(requestValues(frame)).toEqual([5])
-    })
+    }),
   )
 
   itPollingOnce.live("reading the frame asks no client for metrics", () =>
@@ -298,7 +299,7 @@ describe("MetricsPoller", () => {
       const requests = yield* app.requests
 
       expect(requests).toBe(2)
-    })
+    }),
   )
 
   itWithRequestTimeout.live(
@@ -340,7 +341,7 @@ describe("MetricsPoller", () => {
         expect(status).toEqual(PollingStatus.cases.Polling.make({ clientId: ClientId.make(2) }))
         expect(firstRequestsLater - firstRequestsAtSwitch).toBe(0)
         expect(secondRequests).toBeGreaterThanOrEqual(2)
-      })
+      }),
   )
 
   itWithClients.live("selecting another client while paused polls it without resume", () =>
@@ -373,7 +374,7 @@ describe("MetricsPoller", () => {
       expect(viewsAfterConnect).toEqual([])
       expect(viewIds(views)).toEqual(["second.only"])
       expect(status).toEqual(PollingStatus.cases.Polling.make({ clientId: ClientId.make(2) }))
-    })
+    }),
   )
 
   itWithClients.live(
@@ -403,7 +404,7 @@ describe("MetricsPoller", () => {
         expect(afterFast - afterSlow).toBeGreaterThanOrEqual(10)
         expect(Duration.toMillis(interval)).toBe(25)
       }),
-    10_000
+    10_000,
   )
 
   itWithRequestTimeout.live(
@@ -432,7 +433,7 @@ describe("MetricsPoller", () => {
         expect(requestsWhileStalled).toBe(1)
         expect(answered.status).toEqual(PollingStatus.cases.Polling.make({ clientId: ClientId.make(1) }))
         expect(viewIds(frameViews(answered.frame))).toEqual(["second.only"])
-      })
+      }),
   )
 
   itWithClients.effect("setPollInterval rejects intervals that are not positive and finite", () =>
@@ -455,7 +456,7 @@ describe("MetricsPoller", () => {
       }
 
       expect(Duration.toMillis(interval)).toBe(500)
-    })
+    }),
   )
 
   itWithClients.live("disconnecting the active client clears the metrics, they stay clear, and polling goes idle", () =>
@@ -478,7 +479,7 @@ describe("MetricsPoller", () => {
       expect(cleared).toEqual([])
       expect(later).toEqual([])
       expect(status).toEqual(PollingStatus.cases.Idle.make({}))
-    })
+    }),
   )
 
   itWithClients.live("reset clears the metrics and pauses polling until resume restarts it for the active client", () =>
@@ -514,7 +515,7 @@ describe("MetricsPoller", () => {
       expect(afterPause).toEqual([])
       expect(viewIds(resumed)).toEqual(["second.only"])
       expect(status).toEqual(PollingStatus.cases.Polling.make({ clientId: ClientId.make(1) }))
-    })
+    }),
   )
 
   itWithClients.live("a second reset publishes nothing", () =>
@@ -529,7 +530,7 @@ describe("MetricsPoller", () => {
       const collecting = yield* poller.changes.pipe(
         Stream.interruptWhen(Effect.sleep("300 millis")),
         Stream.runCollect,
-        Effect.forkScoped
+        Effect.forkScoped,
       )
 
       yield* Effect.sleep("50 millis")
@@ -538,9 +539,9 @@ describe("MetricsPoller", () => {
       const published = yield* Fiber.join(collecting)
 
       expect(Array.map(published, ({ status }) => status)).toEqual([
-        PollingStatus.cases.Paused.make({ clientId: ClientId.make(1) })
+        PollingStatus.cases.Paused.make({ clientId: ClientId.make(1) }),
       ])
-    })
+    }),
   )
 })
 
@@ -551,7 +552,7 @@ type FakeApps = {
 }
 
 const withFakeApps = Effect.fnUntraced(function* <A, E>(
-  body: (apps: FakeApps) => Effect.Effect<A, E, MetricsPoller | Scope.Scope>
+  body: (apps: FakeApps) => Effect.Effect<A, E, MetricsPoller | Scope.Scope>,
 ) {
   const active = yield* SubscriptionRef.make<ClientsView>({ clients: [], active: Option.none() })
   const snapshots = yield* PubSub.unbounded<ObservedSnapshot>()
@@ -564,10 +565,10 @@ const withFakeApps = Effect.fnUntraced(function* <A, E>(
     observeMetrics: (id) =>
       PubSub.subscribe(snapshots).pipe(
         Effect.map((subscription) =>
-          Stream.fromSubscription(subscription).pipe(Stream.filter((snapshot) => snapshot.clientId === id))
-        )
+          Stream.fromSubscription(subscription).pipe(Stream.filter((snapshot) => snapshot.clientId === id)),
+        ),
       ),
-    requestMetrics: (id) => Queue.offer(asks, id).pipe(Effect.andThen(Effect.never))
+    requestMetrics: (id) => Queue.offer(asks, id).pipe(Effect.andThen(Effect.never)),
   })
 
   const apps: FakeApps = {
@@ -579,7 +580,7 @@ const withFakeApps = Effect.fnUntraced(function* <A, E>(
       yield* PubSub.publish(snapshots, { clientId: ClientId.make(id), sampleId, polledAt, snapshot })
     }),
     activate: (id) => SubscriptionRef.set(active, { clients: [], active: Option.some(ClientId.make(id)) }),
-    asked: Queue.take(asks)
+    asked: Queue.take(asks),
   }
 
   return yield* body(apps).pipe(Effect.provide(MetricsPoller.layer.pipe(Layer.provide(clients))))
@@ -592,8 +593,8 @@ const requestSamples = (history: MetricHistory) =>
     Option.filter(SeriesHistory.guards.Counter),
     Option.match({
       onNone: () => [],
-      onSome: ({ samples }) => Array.map(samples, (sample) => [DateTime.toEpochMillis(sample.at), sample.value])
-    })
+      onSome: ({ samples }) => Array.map(samples, (sample) => [DateTime.toEpochMillis(sample.at), sample.value]),
+    }),
   )
 
 const answered = (millis: number, requests: number) =>
@@ -601,10 +602,10 @@ const answered = (millis: number, requests: number) =>
     TestClock.withLive(
       firstWhere(poller.changes, ({ frame }) =>
         Option.exists(Array.last(requestSamples(frameHistory(frame))), (sample) =>
-          Equal.equals(sample, [millis, requests])
-        )
-      )
-    ).pipe(Effect.map(({ frame }) => frameHistory(frame)))
+          Equal.equals(sample, [millis, requests]),
+        ),
+      ),
+    ).pipe(Effect.map(({ frame }) => frameHistory(frame))),
   )
 
 describe("MetricsPoller history", () => {
@@ -632,10 +633,10 @@ describe("MetricsPoller history", () => {
             [0, 1],
             [500, 4],
             [1000, 4],
-            [1500, 9]
+            [1500, 9],
           ])
-        })
-      )
+        }),
+      ),
   )
 
   it.effect("reset clears the history, a snapshot sent while paused is not recorded, and resume records again", () =>
@@ -664,8 +665,8 @@ describe("MetricsPoller history", () => {
         const resumed = requestSamples(yield* answered(1500, 3))
 
         expect({ cleared, whilePaused, resumed }).toEqual({ cleared: {}, whilePaused: {}, resumed: [[1500, 3]] })
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("another active client starts with an empty history", () =>
@@ -689,12 +690,12 @@ describe("MetricsPoller history", () => {
         expect({ first, second }).toEqual({
           first: [
             [0, 1],
-            [500, 1]
+            [500, 1],
           ],
-          second: [[500, 50]]
+          second: [[500, 50]],
         })
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("the last poll is when the latest snapshot arrived, and a reset or a new client forgets it", () =>
@@ -703,7 +704,7 @@ describe("MetricsPoller history", () => {
         const poller = yield* MetricsPoller
 
         const lastPollMillis = poller.current.pipe(
-          Effect.map(({ frame }) => Option.map(framePolledAt(frame), DateTime.toEpochMillis))
+          Effect.map(({ frame }) => Option.map(framePolledAt(frame), DateTime.toEpochMillis)),
         )
 
         yield* apps.activate(1)
@@ -738,10 +739,10 @@ describe("MetricsPoller history", () => {
           Option.some(500),
           Option.none(),
           Option.none(),
-          Option.some(500)
+          Option.some(500),
         ])
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("a snapshot that arrives just before a request times out leaves polling Polling", () =>
@@ -761,7 +762,7 @@ describe("MetricsPoller history", () => {
         const { status } = yield* poller.current
 
         expect(status).toEqual(PollingStatus.cases.Polling.make({ clientId: ClientId.make(1) }))
-      })
-    )
+      }),
+    ),
   )
 })

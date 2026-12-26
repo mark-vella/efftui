@@ -1,4 +1,3 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import {
   Array,
@@ -13,18 +12,19 @@ import {
   Ref,
   Scope,
   Stream,
-  Tracer
+  Tracer,
 } from "effect"
 import { TestClock } from "effect/testing"
 
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { DebugAuthority, DebuggerChange, DebuggerState, DetachReason } from "@efftui/debugger/DebugAuthority.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ServerStatus } from "@efftui/devtools/domain.ts"
 import { MetricsFrame, SelectionGeneration } from "@efftui/metrics/frame.ts"
 import { InitialPollInterval, MetricsPoller, MetricsRequestTimeout } from "@efftui/metrics/poller.ts"
 import { PollingStatus } from "@efftui/metrics/polling.ts"
-import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import {
@@ -33,14 +33,15 @@ import {
   lastSeenSettles,
   openEvents,
   request,
-  sessionCredentials
+  sessionCredentials,
 } from "@efftui/testing/session-api.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+
 import { IngestStatus } from "./Api.ts"
 import type { EventTopic, SessionEvent } from "./Api.ts"
 import { LeaseHeader } from "./DebuggerApi.ts"
-import { EventStreamConsumers, HeartbeatInterval, subscribe } from "./events.ts"
 import { SessionEndpoint } from "./SessionEndpoint.ts"
+import { EventStreamConsumers, HeartbeatInterval, subscribe } from "./events.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
@@ -83,11 +84,11 @@ const startListening = DevToolsClients.use((clients) =>
       clients.status.pipe(
         Stream.filter(ServerStatus.$is("Listening")),
         Stream.runHead,
-        Effect.flatMap(Effect.fromOption)
-      )
+        Effect.flatMap(Effect.fromOption),
+      ),
     ),
-    Effect.map(({ port }) => port)
-  )
+    Effect.map(({ port }) => port),
+  ),
 )
 
 describe("GET /api/events", () => {
@@ -101,10 +102,10 @@ describe("GET /api/events", () => {
 
         expect([snapshot.debugger.agentControl, snapshot.debugger.agentControlSetBy]).toEqual([
           true,
-          Option.some(tuiConsumer)
+          Option.some(tuiConsumer),
         ])
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("starts with the session snapshot, stamped with the session's instance id and seq 0", () =>
@@ -125,19 +126,19 @@ describe("GET /api/events", () => {
           metrics: {
             frame: MetricsFrame.cases.Empty.make({
               clientId: Option.none(),
-              selectionGeneration: SelectionGeneration.make(0)
-            })
+              selectionGeneration: SelectionGeneration.make(0),
+            }),
           },
           debugger: {
             state: DebuggerState.cases.Detached.make({}),
             agentControl: false,
-            agentControlSetBy: Option.none()
+            agentControlSetBy: Option.none(),
           },
           spans: { treeRevision: 0, evicted: { roots: 0, children: 0, events: 0 } },
-          writes: { revision: 0, last: Option.none() }
+          writes: { revision: 0, last: Option.none() },
         })
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("refuses a reader without the session password", () =>
@@ -147,8 +148,8 @@ describe("GET /api/events", () => {
 
         expect(response.status).toBe(401)
         expect(response.body).toBe('{"_tag":"UnauthorizedError"}')
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("refuses an explicitly empty topic query with a decoding failure", () =>
@@ -159,8 +160,8 @@ describe("GET /api/events", () => {
 
         expect(response.status).toBe(400)
         expect(response.body).toBe("")
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("a slow initial source keeps snapshot first and retains changes before heartbeats begin", () =>
@@ -179,14 +180,14 @@ describe("GET /api/events", () => {
                   index === 0
                     ? Deferred.succeed(entered, undefined).pipe(
                         Effect.andThen(Deferred.await(release)),
-                        Effect.as(interval)
+                        Effect.as(interval),
                       )
-                    : Effect.succeed(interval)
-                )
-              )
-            })
-          )
-        )
+                    : Effect.succeed(interval),
+                ),
+              ),
+            }),
+          ),
+        ),
       ).pipe(Layer.provideMerge(MetricsPoller.layer))
 
       const services = Layer.merge(SpanStore.layer, gated).pipe(Layer.provideMerge(DevToolsClients.layer))
@@ -208,9 +209,9 @@ describe("GET /api/events", () => {
           yield* TestClock.adjust("10 seconds")
           expect(yield* next).toMatchObject({ type: "heartbeat", seq: 2 })
         }),
-        { services }
+        { services },
       )
-    })
+    }),
   )
 
   it.effect("sends a heartbeat every 10 seconds", () =>
@@ -226,8 +227,8 @@ describe("GET /api/events", () => {
         yield* TestClock.adjust("10 seconds")
 
         expect(yield* next).toMatchObject({ type: "heartbeat", seq: 2 })
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("sends polling.updated for a shared polling write", () =>
@@ -242,10 +243,10 @@ describe("GET /api/events", () => {
         expect(yield* next).toMatchObject({
           type: "polling.updated",
           seq: 1,
-          polling: { status: PollingStatus.cases.Idle.make({}), intervalMillis: 250 }
+          polling: { status: PollingStatus.cases.Idle.make({}), intervalMillis: 250 },
         })
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("sends debugger.updated with the detach reason when an idle agent loses the lease", () =>
@@ -259,10 +260,10 @@ describe("GET /api/events", () => {
         yield* authority.acquire(agent)
 
         expect((yield* nextOf("debugger.updated")).change).toEqual(
-          DebuggerChange.cases.AgentControlSet.make({ by: tuiConsumer, enabled: true })
+          DebuggerChange.cases.AgentControlSet.make({ by: tuiConsumer, enabled: true }),
         )
         expect((yield* nextOf("debugger.updated")).change).toEqual(
-          DebuggerChange.cases.LeaseAcquired.make({ holder: agent })
+          DebuggerChange.cases.LeaseAcquired.make({ holder: agent }),
         )
 
         yield* TestClock.adjust("180 seconds")
@@ -273,11 +274,11 @@ describe("GET /api/events", () => {
         expect(ended.change).toEqual(
           DebuggerChange.cases.LeaseEnded.make({
             holder: agent,
-            reason: DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(180) })
-          })
+            reason: DetachReason.cases.HolderIdle.make({ idleTimeout: Duration.seconds(180) }),
+          }),
         )
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("sends debugger.updated with HolderDisconnected when a bound TUI stream stays closed for the grace", () =>
@@ -303,11 +304,11 @@ describe("GET /api/events", () => {
         expect(ended.change).toEqual(
           DebuggerChange.cases.LeaseEnded.make({
             holder: tuiConsumer,
-            reason: DetachReason.cases.HolderDisconnected.make({ grace: Duration.seconds(10) })
-          })
+            reason: DetachReason.cases.HolderDisconnected.make({ grace: Duration.seconds(10) }),
+          }),
         )
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("sends spans.changed with the new tree revision when the tree is cleared", () =>
@@ -324,10 +325,10 @@ describe("GET /api/events", () => {
           type: "spans.changed",
           instanceId: (yield* SessionEndpoint).id,
           seq: 1,
-          spans: { treeRevision: 1, evicted: { roots: 0, children: 0, events: 0 } }
+          spans: { treeRevision: 1, evicted: { roots: 0, children: 0, events: 0 } },
         })
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("sends ingest.status and clients.updated as the DevTools listener opens and a client connects", () =>
@@ -347,8 +348,8 @@ describe("GET /api/events", () => {
         const updated = yield* nextOf("clients.updated")
 
         expect(updated.clients).toMatchObject({ clients: [{ id: 1, name: "checkout" }], active: Option.some(1) })
-      })
-    )
+      }),
+    ),
   )
 })
 
@@ -356,8 +357,8 @@ const promptPoller = Layer.mergeAll(
   SpanStore.layer,
   MetricsPoller.layer.pipe(
     Layer.provide(Layer.succeed(MetricsRequestTimeout, Duration.millis(100))),
-    Layer.provide(Layer.succeed(InitialPollInterval, Duration.hours(1)))
-  )
+    Layer.provide(Layer.succeed(InitialPollInterval, Duration.hours(1))),
+  ),
 ).pipe(Layer.provideMerge(DevToolsClients.layer))
 
 describe("GET /api/events metrics", () => {
@@ -373,18 +374,18 @@ describe("GET /api/events metrics", () => {
         yield* connectMetricsApp(port, [counter("requests", 7)])
 
         const { metrics } = yield* nextOf("metrics.frame").pipe(
-          Effect.repeat({ until: (event) => MetricsFrame.guards.Observed(event.metrics.frame) })
+          Effect.repeat({ until: (event) => MetricsFrame.guards.Observed(event.metrics.frame) }),
         )
 
         expect(metrics.status).toEqual(PollingStatus.cases.Polling.make({ clientId: ClientId.make(1) }))
         expect(metrics.frame).toMatchObject({
           clientId: 1,
           sampleId: 1,
-          views: [{ key: '["Counter","requests",null,[]]' }]
+          views: [{ key: '["Counter","requests",null,[]]' }],
         })
       }),
-      { services: promptPoller }
-    )
+      { services: promptPoller },
+    ),
   )
 
   it.live("sends metrics.stalled when the active client leaves a request unanswered", () =>
@@ -400,8 +401,8 @@ describe("GET /api/events metrics", () => {
 
         expect(yield* nextOf("metrics.stalled")).toMatchObject({ clientId: ClientId.make(1) })
       }),
-      { services: promptPoller }
-    )
+      { services: promptPoller },
+    ),
   )
 })
 
@@ -417,14 +418,14 @@ describe("the session event feed", () => {
 
           const changeOnce = Ref.getAndSet(changed, true).pipe(
             Effect.flatMap((done) => (done ? Effect.void : poller.setPollInterval(Duration.millis(250)))),
-            Effect.orDie
+            Effect.orDie,
           )
 
           return MetricsPoller.of({
             ...poller,
-            observations: poller.observations.pipe(Stream.tap(() => changeOnce))
+            observations: poller.observations.pipe(Stream.tap(() => changeOnce)),
           })
-        })
+        }),
       ).pipe(Layer.provideMerge(MetricsPoller.layer))
 
       const services = Layer.merge(SpanStore.layer, changedOnSubscribe).pipe(Layer.provideMerge(DevToolsClients.layer))
@@ -441,17 +442,17 @@ describe("the session event feed", () => {
               ? Option.some(snapshot)
               : yield* next.pipe(
                   Effect.repeat({
-                    until: (event) => event.type === "polling.updated" && event.polling.intervalMillis === 250
+                    until: (event) => event.type === "polling.updated" && event.polling.intervalMillis === 250,
                   }),
-                  Effect.timeoutOption("2 seconds")
+                  Effect.timeoutOption("2 seconds"),
                 )
 
           expect(snapshot.type).toBe("session.snapshot")
           expect(Option.isSome(known)).toBe(true)
         }),
-        { services }
+        { services },
       )
-    })
+    }),
   )
 
   it.live(
@@ -470,10 +471,10 @@ describe("the session event feed", () => {
             Stream.tap((event) =>
               event.seq === 0
                 ? Deferred.succeed(snapshotRead, undefined).pipe(Effect.andThen(Deferred.await(resume)))
-                : Effect.void
+                : Effect.void,
             ),
             Stream.runCollect,
-            Effect.forkScoped
+            Effect.forkScoped,
           )
 
           yield* Deferred.await(snapshotRead)
@@ -482,7 +483,7 @@ describe("the session event feed", () => {
             Array.range(1, writeCount),
             (millis) =>
               writes.setPolling(tuiConsumer, { interval: Option.some(Duration.millis(millis)), paused: Option.none() }),
-            { discard: true }
+            { discard: true },
           )
 
           const fresh = yield* subscribe(Option.none())
@@ -492,7 +493,7 @@ describe("the session event feed", () => {
             type: "session.snapshot",
             seq: 0,
             polling: { intervalMillis: writeCount },
-            writes: { revision: writeCount }
+            writes: { revision: writeCount },
           })
 
           yield* Deferred.succeed(resume, undefined)
@@ -501,9 +502,9 @@ describe("the session event feed", () => {
 
           expect(Array.last(received)).toMatchObject(Option.some({ type: "resync.required", capacity: 4096 }))
           expect(received.length).toBeLessThan(writeCount)
-        })
+        }),
       ),
-    30_000
+    30_000,
   )
 })
 
@@ -519,9 +520,9 @@ describe("the session API listener", () => {
 
           expect(yield* next).toMatchObject({ type: "heartbeat", seq: 1 })
           expect(yield* next).toMatchObject({ type: "heartbeat", seq: 2 })
-        })
+        }),
       ).pipe(Effect.provideService(HeartbeatInterval, Duration.seconds(16))),
-    40_000
+    40_000,
   )
 })
 
@@ -537,13 +538,13 @@ describe("closing the session", () => {
           yield* reader.next
 
           return reader
-        })
+        }),
       )
 
       const ended = yield* Effect.flip(next)
 
       expect(Cause.isDone(ended)).toBe(true)
-    })
+    }),
   )
 })
 
@@ -559,20 +560,20 @@ describe("the count of event streams per consumer", () => {
           spans.push(span)
 
           return span
-        }
+        },
       })
 
       const consumers = yield* EventStreamConsumers
 
       const streaming = yield* Effect.scoped(
-        consumers.opened(tuiConsumer).pipe(Effect.andThen(consumers.streaming(tuiConsumer)))
+        consumers.opened(tuiConsumer).pipe(Effect.andThen(consumers.streaming(tuiConsumer))),
       ).pipe(Effect.withTracer(tracer))
 
       expect(streaming).toBe(true)
       expect(spans.map(({ name, attributes }) => [name, Object.fromEntries(attributes)])).toEqual([
         ["EventStreamConsumers.opened", { "session.consumer": `tui:efftui@${process.pid}` }],
-        ["EventStreamConsumers.streaming", { "session.consumer": `tui:efftui@${process.pid}` }]
+        ["EventStreamConsumers.streaming", { "session.consumer": `tui:efftui@${process.pid}` }],
       ])
-    }).pipe(Effect.provide(EventStreamConsumers.layer))
+    }).pipe(Effect.provide(EventStreamConsumers.layer)),
   )
 })

@@ -31,12 +31,12 @@ const isCacheOf = Effect.fnUntraced(
   function* (repository: string, url: string) {
     const [isBare, origin] = yield* Effect.all([
       bare(repository, ["rev-parse", "--is-bare-repository"]),
-      bare(repository, ["config", "--get", "remote.origin.url"])
+      bare(repository, ["config", "--get", "remote.origin.url"]),
     ])
 
     return String.trim(isBare) === "true" && String.trim(origin) === url
   },
-  Effect.catchTag("Release.CommandFailed", () => Effect.succeed(false))
+  Effect.catchTag("Release.CommandFailed", () => Effect.succeed(false)),
 )
 
 const createCache = Effect.fnUntraced(function* (repository: string, url: string) {
@@ -56,8 +56,8 @@ const createCache = Effect.fnUntraced(function* (repository: string, url: string
     .rename(staging, repository)
     .pipe(
       Effect.catchTag("PlatformError", (error) =>
-        Effect.flatMap(isCacheOf(repository, url), (ready) => (ready ? Effect.void : Effect.fail(error)))
-      )
+        Effect.flatMap(isCacheOf(repository, url), (ready) => (ready ? Effect.void : Effect.fail(error))),
+      ),
     )
 }, Effect.scoped)
 
@@ -108,7 +108,7 @@ export const listTree = Effect.fn("BunThirdParty.listTree")(function* (
   cache: string,
   url: string,
   commit: string,
-  directory: string
+  directory: string,
 ) {
   const repository = yield* repositoryOf(cache, url)
   const listing = yield* bare(repository, ["ls-tree", directory === "" ? commit : `${commit}:${directory}`])
@@ -133,7 +133,7 @@ const blob = Effect.fnUntraced(function* (repository: string, object: string) {
 
   const [bytes, stderr, exitCode] = yield* Effect.all(
     [Stream.mkUint8Array(handle.stdout), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
-    { concurrency: "unbounded" }
+    { concurrency: "unbounded" },
   ).pipe(Effect.mapError(catFileFailed))
 
   return exitCode === 0
@@ -146,12 +146,12 @@ export const readTree = Effect.fn("BunThirdParty.readTree")(function* (
   cache: string,
   url: string,
   commit: string,
-  paths: ReadonlyArray<string>
+  paths: ReadonlyArray<string>,
 ) {
   const repository = yield* repositoryOf(cache, url)
 
   return yield* Effect.forEach(paths, (file) =>
-    Effect.map(blob(repository, `${commit}:${file}`), (bytes): FileBytes => ({ path: file, bytes }))
+    Effect.map(blob(repository, `${commit}:${file}`), (bytes): FileBytes => ({ path: file, bytes })),
   )
 })
 
@@ -164,7 +164,7 @@ export const checkout = Effect.fn("BunThirdParty.checkout")(function* (
   cache: string,
   url: string,
   commit: string,
-  sparse: ReadonlyArray<string> = []
+  sparse: ReadonlyArray<string> = [],
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -175,7 +175,7 @@ export const checkout = Effect.fn("BunThirdParty.checkout")(function* (
 
   const head = yield* git(directory, ["rev-parse", "HEAD"]).pipe(
     Effect.map(String.trim),
-    Effect.catchTag("Release.CommandFailed", () => Effect.succeed(""))
+    Effect.catchTag("Release.CommandFailed", () => Effect.succeed("")),
   )
 
   const clean =
@@ -237,7 +237,7 @@ export const download = Effect.fn("BunThirdParty.download")(function* (url: stri
     Effect.flatMap(HttpClientResponse.filterStatusOk),
     Effect.flatMap((response) => response.arrayBuffer),
     Effect.map((buffer) => new Uint8Array(buffer)),
-    Effect.mapError((cause) => new DownloadFailed({ source: url, cause }))
+    Effect.mapError((cause) => new DownloadFailed({ source: url, cause })),
   )
 
   yield* check(bytes)

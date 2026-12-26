@@ -30,8 +30,8 @@ export const overflowHint = (window: RowWindow): string => {
       `rows ${window.first + 1}–${last} of ${window.total}`,
       ...(above > 0 ? [`↑ ${above} above`] : []),
       ...(below > 0 ? [`↓ ${below} below`] : []),
-      ...selectedText(window)
+      ...selectedText(window),
     ],
-    " · "
+    " · ",
   )
 }

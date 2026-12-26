@@ -1,11 +1,12 @@
-import * as Projection from "@efftui/session/projection.ts"
-import type { SessionRequestFailed } from "@efftui/session/error.ts"
 import { Context, Data, Duration, Effect, Equal, FiberHandle, Layer, Option, Schedule, Semaphore, Stream } from "effect"
 
 import { DefaultPollIntervalMillis } from "@efftui/config/defaults.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import type { ClientId, ObservedSnapshot } from "@efftui/devtools/domain.ts"
 import type { ClientNotConnected } from "@efftui/devtools/error.ts"
+import type { SessionRequestFailed } from "@efftui/session/error.ts"
+import * as Projection from "@efftui/session/projection.ts"
+
 import { InvalidPollInterval } from "./error.ts"
 import { emptyFrame, frameClient, frameViews, MetricsFrame, observedFrame, SelectionGeneration } from "./frame.ts"
 import type { MetricView } from "./metric-view.ts"
@@ -18,12 +19,12 @@ export const DefaultPollInterval = Duration.millis(DefaultPollIntervalMillis)
 
 /** The interval `MetricsPoller` starts polling at (default 500 ms). */
 export const InitialPollInterval = Context.Reference<Duration.Duration>("efftui/metrics/InitialPollInterval", {
-  defaultValue: () => DefaultPollInterval
+  defaultValue: () => DefaultPollInterval,
 })
 
 /** How long a metrics request may go unanswered before polling is `Stalled` (default 2 s). */
 export const MetricsRequestTimeout = Context.Reference<Duration.Duration>("efftui/metrics/MetricsRequestTimeout", {
-  defaultValue: () => Duration.seconds(2)
+  defaultValue: () => Duration.seconds(2),
 })
 
 const idle: PollingStatus = PollingStatus.cases.Idle.make({})
@@ -41,14 +42,14 @@ const pausedStatus = PollingStatus.match({
   Idle: (status): PollingStatus => status,
   Polling: ({ clientId }): PollingStatus => PollingStatus.cases.Paused.make({ clientId }),
   Stalled: ({ clientId }): PollingStatus => PollingStatus.cases.Paused.make({ clientId }),
-  Paused: (status): PollingStatus => status
+  Paused: (status): PollingStatus => status,
 })
 
 const recordingClient = PollingStatus.match({
   Idle: () => Option.none<ClientId>(),
   Polling: ({ clientId }) => Option.some(clientId),
   Stalled: ({ clientId }) => Option.some(clientId),
-  Paused: () => Option.none<ClientId>()
+  Paused: () => Option.none<ClientId>(),
 })
 
 const records =
@@ -57,7 +58,7 @@ const records =
     frame.selectionGeneration === generation &&
     MetricsFrame.match(frame, {
       Empty: () => false,
-      Observed: ({ sampleId }) => sampleId >= observed.sampleId
+      Observed: ({ sampleId }) => sampleId >= observed.sampleId,
     })
 
 const settlesRefresh = (generation: SelectionGeneration, observed: ObservedSnapshot) => (polled: PolledMetrics) =>
@@ -110,7 +111,7 @@ export class MetricsPoller extends Context.Service<
     readonly pollInterval: Stream.Stream<Duration.Duration>
     readonly refresh: (id: ClientId) => Effect.Effect<Refreshed, ClientNotConnected | SessionRequestFailed>
     readonly setPollInterval: (
-      interval: Duration.Duration
+      interval: Duration.Duration,
     ) => Effect.Effect<void, InvalidPollInterval | SessionRequestFailed>
     readonly pause: Effect.Effect<void, SessionRequestFailed>
     readonly reset: Effect.Effect<void, SessionRequestFailed>
@@ -129,19 +130,19 @@ export class MetricsPoller extends Context.Service<
 
       const state = yield* Projection.make<{ readonly interval: Duration.Duration; readonly polled: PolledMetrics }>({
         interval: initialInterval,
-        polled: { status: idle, frame: emptyFrame(Option.none(), SelectionGeneration.make(0)) }
+        polled: { status: idle, frame: emptyFrame(Option.none(), SelectionGeneration.make(0)) },
       })
 
       const getPolled = Projection.get(state).pipe(Effect.map(({ polled }) => polled))
 
       const polledChanges = Projection.changes(state).pipe(
         Stream.map(({ polled }) => polled),
-        Stream.changes
+        Stream.changes,
       )
 
       const intervalChanges = Projection.changes(state).pipe(
         Stream.map(({ interval }) => interval),
-        Stream.changes
+        Stream.changes,
       )
 
       const updatePolled = (f: (current: PolledMetrics) => PolledMetrics) =>
@@ -159,7 +160,7 @@ export class MetricsPoller extends Context.Service<
       const record = (observed: ObservedSnapshot) =>
         updatePolled(({ frame }) => ({
           status: polledBy(observed.clientId),
-          frame: observedFrame(frame, observed)
+          frame: observedFrame(frame, observed),
         }))
 
       const requestSnapshot = Effect.fnUntraced(function* (id: ClientId) {
@@ -183,13 +184,13 @@ export class MetricsPoller extends Context.Service<
 
           const requests = intervalChanges.pipe(
             Stream.switchMap((every) => Stream.fromEffectSchedule(requestSnapshot(id), Schedule.spaced(every))),
-            Stream.runDrain
+            Stream.runDrain,
           )
 
           yield* Effect.all([Stream.runForEach(snapshots, record), requests], { concurrency: 2, discard: true })
         },
         Effect.scoped,
-        Effect.catchTag("DevToolsClients.ClientNotConnected", () => Effect.void)
+        Effect.catchTag("DevToolsClients.ClientNotConnected", () => Effect.void),
       )
 
       const startPolling = (id: ClientId) => FiberHandle.run(polling, poll(id)).pipe(Effect.asVoid)
@@ -204,11 +205,11 @@ export class MetricsPoller extends Context.Service<
         yield* FiberHandle.clear(polling)
         yield* setPolled({
           status: Option.match(active, { onNone: () => idle, onSome: polledBy }),
-          frame: emptyFrame(active, SelectionGeneration.make(frame.selectionGeneration + 1))
+          frame: emptyFrame(active, SelectionGeneration.make(frame.selectionGeneration + 1)),
         })
         yield* Option.match(active, { onNone: () => Effect.void, onSome: startPolling })
         yield* Effect.logDebug("Metrics poller follows the active client").pipe(
-          Effect.annotateLogs({ clientId: Option.getOrNull(active) })
+          Effect.annotateLogs({ clientId: Option.getOrNull(active) }),
         )
       }, Semaphore.withPermit(transitions))
 
@@ -216,7 +217,7 @@ export class MetricsPoller extends Context.Service<
         Stream.map((view) => view.active),
         Stream.changes,
         Stream.runForEach(follow),
-        Effect.forkScoped
+        Effect.forkScoped,
       )
 
       const refresh = Effect.fn("MetricsPoller.refresh")(function* (id: ClientId) {
@@ -232,7 +233,7 @@ export class MetricsPoller extends Context.Service<
           Stream.filter(settlesRefresh(generation, observed)),
           Stream.runHead,
           Effect.flatMap(Effect.fromOption),
-          Effect.orDie
+          Effect.orDie,
         )
 
         return records(generation, observed)(settled)
@@ -252,7 +253,7 @@ export class MetricsPoller extends Context.Service<
         Effect.andThen(getPolled),
         Effect.flatMap(({ status, frame }) => setPolled({ status: pausedStatus(status), frame })),
         Semaphore.withPermit(transitions),
-        Effect.withSpan("MetricsPoller.pause")
+        Effect.withSpan("MetricsPoller.pause"),
       )
 
       const reset = FiberHandle.clear(polling).pipe(
@@ -260,11 +261,11 @@ export class MetricsPoller extends Context.Service<
         Effect.flatMap(({ status, frame }) =>
           setPolled({
             status: pausedStatus(status),
-            frame: emptyFrame(frameClient(frame), frame.selectionGeneration)
-          })
+            frame: emptyFrame(frameClient(frame), frame.selectionGeneration),
+          }),
         ),
         Semaphore.withPermit(transitions),
-        Effect.withSpan("MetricsPoller.reset")
+        Effect.withSpan("MetricsPoller.reset"),
       )
 
       const resume = getPolled.pipe(
@@ -275,12 +276,12 @@ export class MetricsPoller extends Context.Service<
             Stalled: () => Effect.void,
             Paused: ({ clientId }) =>
               updatePolled((current) => ({ ...current, status: polledBy(clientId) })).pipe(
-                Effect.andThen(startPolling(clientId))
-              )
-          })
+                Effect.andThen(startPolling(clientId)),
+              ),
+          }),
         ),
         Semaphore.withPermit(transitions),
-        Effect.withSpan("MetricsPoller.resume")
+        Effect.withSpan("MetricsPoller.resume"),
       )
 
       return MetricsPoller.of({
@@ -293,8 +294,8 @@ export class MetricsPoller extends Context.Service<
         setPollInterval,
         pause,
         reset,
-        resume
+        resume,
       })
-    })
+    }),
   )
 }

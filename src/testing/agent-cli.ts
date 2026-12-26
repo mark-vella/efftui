@@ -10,7 +10,7 @@ const decodeText = <E>(output: Stream.Stream<Uint8Array, E>) => output.pipe(Stre
  */
 export const runAgentCli = Effect.fnUntraced(function* (
   args: ReadonlyArray<string>,
-  where: { readonly home: string; readonly cwd: string; readonly environment?: Record.ReadonlyRecord<string, string> }
+  where: { readonly home: string; readonly cwd: string; readonly environment?: Record.ReadonlyRecord<string, string> },
 ) {
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -25,14 +25,14 @@ export const runAgentCli = Effect.fnUntraced(function* (
         HOME: where.home,
         XDG_CONFIG_HOME: path.join(where.home, "config"),
         XDG_STATE_HOME: path.join(where.home, "state"),
-        ...where.environment
-      }
-    })
+        ...where.environment,
+      },
+    }),
   )
 
   const printed = yield* Effect.all(
     { stdout: decodeText(handle.stdout), stderr: decodeText(handle.stderr) },
-    { concurrency: "unbounded" }
+    { concurrency: "unbounded" },
   )
 
   return { ...printed, exitCode: yield* handle.exitCode }

@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test"
 
 import { node } from "@efftui/debug/tree.ts"
+
 import { visibleSpans } from "./machine.ts"
 
 const spans = ["fixture.inner", "fixture.inner.retry", "fixture.outer", "fixture.inner.last"].map((name, index) =>
-  node(`span/${index}`, name, "")
+  node(`span/${index}`, name, ""),
 )
 
 describe("visibleSpans", () => {

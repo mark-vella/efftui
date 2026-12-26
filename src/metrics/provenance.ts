@@ -16,19 +16,19 @@ export const Freshness = Data.taggedEnum<Freshness>()
 export const freshness = (
   status: PollingStatus,
   lastPoll: Option.Option<DateTime.Utc>,
-  now: Option.Option<DateTime.Utc>
+  now: Option.Option<DateTime.Utc>,
 ): Freshness =>
   PollingStatus.match(status, {
     Idle: (): Freshness => Freshness.Idle(),
     Paused: (): Freshness => Freshness.Paused(),
     Polling: (): Freshness => (Option.isSome(lastPoll) ? Freshness.Live() : Freshness.Waiting()),
-    Stalled: (): Freshness => Freshness.Stalled({ sinceLastReply: Option.zipWith(lastPoll, now, DateTime.distance) })
+    Stalled: (): Freshness => Freshness.Stalled({ sinceLastReply: Option.zipWith(lastPoll, now, DateTime.distance) }),
   })
 
 export const stalledText = (sinceLastReply: Option.Option<Duration.Duration>) =>
   Option.match(sinceLastReply, {
     onNone: () => "no reply yet",
-    onSome: (span) => `no reply for ${spanText(span)}`
+    onSome: (span) => `no reply for ${spanText(span)}`,
   })
 
 export const lastPollText = (lastPoll: Option.Option<DateTime.Utc>) =>
@@ -41,5 +41,5 @@ export const freshnessText = Freshness.$match({
   Paused: () => Option.none<string>(),
   Waiting: () => Option.some("waiting for the first reply"),
   Live: () => Option.none<string>(),
-  Stalled: ({ sinceLastReply }) => Option.some(`stalled - ${stalledText(sinceLastReply)}`)
+  Stalled: ({ sinceLastReply }) => Option.some(`stalled - ${stalledText(sinceLastReply)}`),
 })

@@ -1,17 +1,18 @@
-import { createEffectLogic, createEffectEventStreamLogic, setupEffect } from "@xstate/effect"
 import { Array, Cause, DateTime, Effect, Equal, Number, Option, pipe, Result, Schema, Stream, Struct } from "effect"
 import type { SocketServer } from "effect/socket"
 import type { EventFromLogic } from "xstate"
 
-import type { Selected } from "@efftui/commands/selection.ts"
 import { scrollTopFor, Viewport } from "@efftui/app/scroll.ts"
 import { reportSessionFailure, selectionActions, selectionEvents } from "@efftui/commands/CommandRequests.ts"
+import type { Selected } from "@efftui/commands/selection.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ClientInfo, ClientsView, ServerStatus } from "@efftui/devtools/domain.ts"
 import { serverFailureReason } from "@efftui/devtools/error.ts"
-import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { numberLines } from "@efftui/ui/numbered-lines.ts"
+import { createEffectLogic, createEffectEventStreamLogic, setupEffect } from "@xstate/effect"
+
 import { clientListRows } from "./layout.ts"
 
 export const ServerView = Schema.TaggedUnion({
@@ -19,7 +20,7 @@ export const ServerView = Schema.TaggedUnion({
   Stopped: {},
   Starting: { port: Schema.Int },
   Listening: { port: Schema.Int },
-  Failed: { port: Schema.Int, reason: Schema.String }
+  Failed: { port: Schema.Int, reason: Schema.String },
 })
 
 export type ServerView = typeof ServerView.Type
@@ -28,14 +29,14 @@ const failureReason = (cause: Cause.Cause<SocketServer.SocketServerError>) =>
   Cause.findErrorOption(cause).pipe(
     Option.map(serverFailureReason),
     Option.orElse(() => Option.map(Array.head(Cause.prettyErrors(cause)), (error) => error.message)),
-    Option.getOrElse(() => "No failure details were reported.")
+    Option.getOrElse(() => "No failure details were reported."),
   )
 
 const toServerView = ServerStatus.$match({
   Stopped: () => ServerView.cases.Stopped.make({}),
   Starting: ({ port }) => ServerView.cases.Starting.make({ port }),
   Listening: ({ port }) => ServerView.cases.Listening.make({ port }),
-  Failed: ({ port, cause }) => ServerView.cases.Failed.make({ port, reason: failureReason(cause) })
+  Failed: ({ port, cause }) => ServerView.cases.Failed.make({ port, reason: failureReason(cause) }),
 })
 
 const stamped = <A>(stream: Stream.Stream<A>) =>
@@ -45,18 +46,20 @@ const serverChanges = createEffectEventStreamLogic(
   Stream.unwrap(
     DevToolsClients.useSync((clients) =>
       stamped(
-        clients.status.pipe(Stream.map((status) => ({ type: "SERVER.CHANGED" as const, server: toServerView(status) })))
-      )
-    )
-  )
+        clients.status.pipe(
+          Stream.map((status) => ({ type: "SERVER.CHANGED" as const, server: toServerView(status) })),
+        ),
+      ),
+    ),
+  ),
 )
 
 const clientChanges = createEffectEventStreamLogic(
   Stream.unwrap(
     DevToolsClients.useSync((clients) =>
-      stamped(clients.clients.pipe(Stream.map((view) => Struct.assign({ type: "CLIENTS.CHANGED" as const }, view))))
-    )
-  )
+      stamped(clients.clients.pipe(Stream.map((view) => Struct.assign({ type: "CLIENTS.CHANGED" as const }, view)))),
+    ),
+  ),
 )
 
 export const ConnectionEvent = Schema.TaggedUnion({
@@ -65,7 +68,7 @@ export const ConnectionEvent = Schema.TaggedUnion({
   ServerFailed: { port: Schema.Int, reason: Schema.String },
   ClientConnected: { client: ClientInfo },
   ClientDisconnected: { client: ClientInfo },
-  ClientActivated: { client: ClientInfo }
+  ClientActivated: { client: ClientInfo },
 })
 
 export type ConnectionEvent = typeof ConnectionEvent.Type
@@ -82,14 +85,14 @@ const serverEvent = (server: ServerView): Option.Option<ConnectionEvent> =>
     Stopped: () => Option.some(ConnectionEvent.cases.ServerStopped.make({})),
     Starting: () => Option.none(),
     Listening: ({ port }) => Option.some(ConnectionEvent.cases.ServerListening.make({ port })),
-    Failed: ({ port, reason }) => Option.some(ConnectionEvent.cases.ServerFailed.make({ port, reason }))
+    Failed: ({ port, reason }) => Option.some(ConnectionEvent.cases.ServerFailed.make({ port, reason })),
   })
 
 const serverEvents = (before: ServerView, after: ServerView) =>
   ServerView.guards.Initializing(before) && ServerView.guards.Stopped(after)
     ? []
     : Option.toArray(
-        Option.filter(serverEvent(after), (event) => !Equal.equals(serverEvent(before), Option.some(event)))
+        Option.filter(serverEvent(after), (event) => !Equal.equals(serverEvent(before), Option.some(event))),
       )
 
 const withoutClients = (clients: ReadonlyArray<ClientInfo>, others: ReadonlyArray<ClientInfo>) =>
@@ -97,42 +100,42 @@ const withoutClients = (clients: ReadonlyArray<ClientInfo>, others: ReadonlyArra
 
 const clientEvents = (
   before: { readonly clients: ReadonlyArray<ClientInfo>; readonly active: Option.Option<ClientId> },
-  after: ClientsView
+  after: ClientsView,
 ): ReadonlyArray<ConnectionEvent> => {
   const activated = Option.filter(after.active, (id) => !Option.contains(before.active, id)).pipe(
-    Option.flatMap((id) => Array.findFirst(after.clients, (client) => client.id === id))
+    Option.flatMap((id) => Array.findFirst(after.clients, (client) => client.id === id)),
   )
 
   return [
     ...Option.toArray(Option.map(activated, (client) => ConnectionEvent.cases.ClientActivated.make({ client }))),
     ...Array.map(withoutClients(after.clients, before.clients), (client) =>
-      ConnectionEvent.cases.ClientConnected.make({ client })
+      ConnectionEvent.cases.ClientConnected.make({ client }),
     ),
     ...Array.map(withoutClients(before.clients, after.clients), (client) =>
-      ConnectionEvent.cases.ClientDisconnected.make({ client })
-    )
+      ConnectionEvent.cases.ClientDisconnected.make({ client }),
+    ),
   ]
 }
 
 const logged = (log: ReadonlyArray<LogEntry>, at: DateTime.Utc, events: ReadonlyArray<ConnectionEvent>) => {
   const newest = Option.match(Array.head(log), {
     onNone: () => events.length,
-    onSome: (latest) => latest.id + events.length
+    onSome: (latest) => latest.id + events.length,
   })
 
   return Array.take([...Array.map(events, (event, index) => ({ id: newest - index, at, event })), ...log], logCapacity)
 }
 
 const startServer = createEffectLogic(
-  SessionWrites.use((writes) => writes.startServer(tuiConsumer)).pipe(reportSessionFailure)
+  SessionWrites.use((writes) => writes.startServer(tuiConsumer)).pipe(reportSessionFailure),
 )
 
 const stopServer = createEffectLogic(
-  SessionWrites.use((writes) => writes.stopServer(tuiConsumer)).pipe(reportSessionFailure)
+  SessionWrites.use((writes) => writes.stopServer(tuiConsumer)).pipe(reportSessionFailure),
 )
 
 const toggleServer = createEffectLogic(
-  SessionWrites.use((writes) => writes.toggleServer(tuiConsumer)).pipe(reportSessionFailure)
+  SessionWrites.use((writes) => writes.toggleServer(tuiConsumer)).pipe(reportSessionFailure),
 )
 
 const SelectedClient = Schema.Struct({ id: ClientId })
@@ -140,7 +143,7 @@ const SelectedClient = Schema.Struct({ id: ClientId })
 const selectClient = createEffectLogic({
   schemas: { input: SelectedClient },
   effect: ({ input }) =>
-    SessionWrites.use((writes) => writes.selectClient(tuiConsumer, input.id)).pipe(reportSessionFailure)
+    SessionWrites.use((writes) => writes.selectClient(tuiConsumer, input.id)).pipe(reportSessionFailure),
 })
 
 const clampCursor = (cursor: number, clients: ReadonlyArray<ClientInfo>) =>
@@ -158,7 +161,7 @@ const ClientsContext = Schema.Struct({
   detailsScroll: Schema.Int,
   listScroll: Schema.Int,
   viewport: Schema.Option(Viewport),
-  logRows: Schema.Option(Schema.Int)
+  logRows: Schema.Option(Schema.Int),
 })
 
 export type ClientsContext = typeof ClientsContext.Type
@@ -171,7 +174,7 @@ const selectedId = (context: Pick<ClientsContext, "clients" | "cursor">) =>
 
 export const DetailValue = Schema.TaggedUnion({
   Text: { text: Schema.String },
-  Since: { at: Schema.DateTimeUtc }
+  Since: { at: Schema.DateTimeUtc },
 })
 
 export type DetailValue = typeof DetailValue.Type
@@ -180,7 +183,7 @@ export const DetailLine = Schema.TaggedUnion({
   Heading: { text: Schema.String },
   Note: { text: Schema.String },
   Fact: { label: Schema.String, value: DetailValue },
-  Blank: {}
+  Blank: {},
 })
 
 export type DetailLine = typeof DetailLine.Type
@@ -198,7 +201,7 @@ const clientUrl = (server: ServerView, client: ClientInfo) =>
     Stopped: () => "unavailable while the server is stopped",
     Starting: () => "unavailable until the server listens",
     Listening: ({ port }) => `ws://localhost:${port}/?name=${encodeURIComponent(client.name)}`,
-    Failed: () => "unavailable: the server failed to start"
+    Failed: () => "unavailable: the server failed to start",
   })
 
 const clientLines = (context: ClientsContext, client: ClientInfo): ReadonlyArray<DetailLine> => {
@@ -211,7 +214,7 @@ const clientLines = (context: ClientsContext, client: ClientInfo): ReadonlyArray
     blank,
     DetailLine.cases.Note.make({ text: "Metrics poll the active client." }),
     DetailLine.cases.Note.make({ text: "The Tracer shows spans from every client." }),
-    blank
+    blank,
   ]
 }
 
@@ -220,7 +223,7 @@ const serverStatus = ServerView.match({
   Stopped: () => "stopped",
   Starting: ({ port }) => `starting on port ${port}`,
   Listening: ({ port }) => `listening on port ${port}`,
-  Failed: ({ port }) => `failed to start on port ${port}`
+  Failed: ({ port }) => `failed to start on port ${port}`,
 })
 
 const serverLines = (context: ClientsContext): ReadonlyArray<DetailLine> => [
@@ -231,17 +234,17 @@ const serverLines = (context: ClientsContext): ReadonlyArray<DetailLine> => [
     Stopped: () => [],
     Starting: () => [],
     Listening: () => [],
-    Failed: ({ reason }) => [fact("Reason", reason)]
+    Failed: ({ reason }) => [fact("Reason", reason)],
   }),
-  fact("Clients", `${context.clients.length} connected`)
+  fact("Clients", `${context.clients.length} connected`),
 ]
 
 export const clientDetails = (context: ClientsContext): ReadonlyArray<DetailLine> => [
   ...Option.match(selectedClient(context), {
     onNone: () => [DetailLine.cases.Note.make({ text: "No client selected." }), blank],
-    onSome: (client) => clientLines(context, client)
+    onSome: (client) => clientLines(context, client),
   }),
-  ...serverLines(context)
+  ...serverLines(context),
 ]
 
 export const detailsOffset = (context: ClientsContext) =>
@@ -267,17 +270,17 @@ const reselected = (context: ClientsContext, change: Reselection) => {
           next.listScroll,
           next.cursor,
           next.clients.length,
-          clientListRows(viewport, next.clients.length, next.log.length)
-        )
+          clientListRows(viewport, next.clients.length, next.log.length),
+        ),
     }),
-    detailsScroll: Equal.equals(selectedId(context), selectedId(next)) ? next.detailsScroll : 0
+    detailsScroll: Equal.equals(selectedId(context), selectedId(next)) ? next.detailsScroll : 0,
   }
 }
 
 const clientsSelected = (context: Pick<ClientsContext, "clients" | "cursor">): Option.Option<Selected> =>
   Option.map(selectedClient(context), (client) => ({
     copy: Option.some({ name: "the client name", text: client.name }),
-    location: Result.fail("Clients have no source location")
+    location: Result.fail("Clients have no source location"),
   }))
 
 export const clientsMachine = setupEffect({
@@ -296,14 +299,14 @@ export const clientsMachine = setupEffect({
       "DETAILS.SCROLL_UP": NoPayload,
       "VIEWPORT.RESIZED": Viewport,
       "LOG.RESIZED": Schema.Struct({ rows: Schema.Int }),
-      ...selectionEvents
-    }
+      ...selectionEvents,
+    },
   },
   actions: selectionActions(clientsSelected),
   actors: { serverChanges, clientChanges, startServer, stopServer, toggleServer, selectClient },
   states: {
-    selectingClient: { schemas: { input: SelectedClient } }
-  }
+    selectingClient: { schemas: { input: SelectedClient } },
+  },
 }).createMachine({
   id: "clients",
   context: {
@@ -316,39 +319,39 @@ export const clientsMachine = setupEffect({
     detailsScroll: 0,
     listScroll: 0,
     viewport: Option.none(),
-    logRows: Option.none()
+    logRows: Option.none(),
   },
   invoke: [{ src: "serverChanges" }, { src: "clientChanges" }],
   on: {
     "SERVER.CHANGED": ({ context, event }) => ({
       context: {
         server: event.server,
-        ...reselected(context, { log: logged(context.log, event.at, serverEvents(context.server, event.server)) })
-      }
+        ...reselected(context, { log: logged(context.log, event.at, serverEvents(context.server, event.server)) }),
+      },
     }),
     "CLIENTS.CHANGED": ({ context, event }) => ({
       context: reselected(context, {
         clients: event.clients,
         active: event.active,
         cursor: clampCursor(context.cursor, event.clients),
-        log: logged(context.log, event.at, clientEvents(context, event))
-      })
+        log: logged(context.log, event.at, clientEvents(context, event)),
+      }),
     }),
     "DETAILS.SCROLL_DOWN": ({ context }) => ({ context: { detailsScroll: scrollDetails(context, 1) } }),
     "DETAILS.SCROLL_UP": ({ context }) => ({ context: { detailsScroll: scrollDetails(context, -1) } }),
     "VIEWPORT.RESIZED": ({ context, event }) => ({
-      context: reselected(context, { viewport: Option.some({ columns: event.columns, rows: event.rows }) })
+      context: reselected(context, { viewport: Option.some({ columns: event.columns, rows: event.rows }) }),
     }),
     "LOG.RESIZED": ({ event }) => ({ context: { logRows: Option.some(event.rows) } }),
     "CURSOR.NEXT": ({ context }) => ({
-      context: reselected(context, { cursor: clampCursor(context.cursor + 1, context.clients) })
+      context: reselected(context, { cursor: clampCursor(context.cursor + 1, context.clients) }),
     }),
     "CURSOR.PREV": ({ context }) => ({
-      context: reselected(context, { cursor: clampCursor(context.cursor - 1, context.clients) })
+      context: reselected(context, { cursor: clampCursor(context.cursor - 1, context.clients) }),
     }),
     "SERVER.TOGGLE": ({ context }) => ({ context: { queuedToggles: context.queuedToggles + 1 } }),
     "VALUE.COPY": (args, enq) => enq(args.actions.requestCopy, args),
-    "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args)
+    "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args),
   },
   initial: "idle",
   states: {
@@ -363,28 +366,28 @@ export const clientsMachine = setupEffect({
         "CLIENT.ACTIVATE": ({ context }) =>
           Option.match(selectedClient(context), {
             onNone: () => undefined,
-            onSome: (client) => ({ target: "selectingClient", input: { id: client.id } })
-          })
-      }
+            onSome: (client) => ({ target: "selectingClient", input: { id: client.id } }),
+          }),
+      },
     },
     startingServer: {
-      invoke: { src: "startServer", onDone: { target: "idle" }, onError: { target: "idle" } }
+      invoke: { src: "startServer", onDone: { target: "idle" }, onError: { target: "idle" } },
     },
     stoppingServer: {
-      invoke: { src: "stopServer", onDone: { target: "idle" }, onError: { target: "idle" } }
+      invoke: { src: "stopServer", onDone: { target: "idle" }, onError: { target: "idle" } },
     },
     togglingServer: {
-      invoke: { src: "toggleServer", onDone: { target: "idle" }, onError: { target: "idle" } }
+      invoke: { src: "toggleServer", onDone: { target: "idle" }, onError: { target: "idle" } },
     },
     selectingClient: {
       invoke: {
         src: "selectClient",
         input: ({ input }) => input,
         onDone: { target: "idle" },
-        onError: { target: "idle" }
-      }
-    }
-  }
+        onError: { target: "idle" },
+      },
+    },
+  },
 })
 
 export type ClientsEvent = EventFromLogic<typeof clientsMachine>

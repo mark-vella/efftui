@@ -28,8 +28,8 @@ export const histogramOf = (counts: ReadonlyMap<Bucket, number>): Histogram =>
   Histogram(
     Array.sort(
       Array.map(Array.fromIterable(counts), ([bucket, count]) => ({ bucket, count })),
-      byBucket
-    )
+      byBucket,
+    ),
   )
 
 const sumAll = (histograms: Iterable<Histogram>) => {
@@ -47,7 +47,7 @@ const sumAll = (histograms: Iterable<Histogram>) => {
 export const ReducerSum: Reducer.Reducer<Histogram> = Reducer.make(
   (self, that) => sumAll([self, that]),
   Histogram([]),
-  sumAll
+  sumAll,
 )
 
 export type QuantileEstimate = Data.TaggedEnum<{
@@ -66,7 +66,7 @@ export const quantile = (histogram: Histogram, fraction: number, max: number): O
 
   return Array.findFirst(
     Array.zip(histogram, Array.scan(histogram, 0, (seen, { count }) => seen + count).slice(1)),
-    ([, seen]) => seen >= rank
+    ([, seen]) => seen >= rank,
   ).pipe(
     Option.map(([{ bucket }]) => {
       if (rank === total) {
@@ -76,7 +76,7 @@ export const quantile = (histogram: Histogram, fraction: number, max: number): O
       return bucket === lastBucket
         ? QuantileEstimate.Above({ nanos: upperBound(lastBucket - 1) })
         : QuantileEstimate.AtMost({ nanos: Number.min(upperBound(bucket), max) })
-    })
+    }),
   )
 }
 
@@ -85,5 +85,5 @@ export const fewestBelowLongest = (fraction: number) => Math.round(1 / (1 - frac
 export const estimateNanos = QuantileEstimate.$match({
   AtMost: ({ nanos }) => nanos,
   Longest: ({ nanos }) => nanos,
-  Above: ({ nanos }) => nanos
+  Above: ({ nanos }) => nanos,
 })

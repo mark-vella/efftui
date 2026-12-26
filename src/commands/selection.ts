@@ -13,7 +13,7 @@ export type Copyable = typeof Copyable.Type
  */
 export const Selected = Schema.Struct({
   copy: Schema.Option(Copyable),
-  location: Schema.Result(SourceLocation, Schema.String)
+  location: Schema.Result(SourceLocation, Schema.String),
 })
 
 export type Selected = typeof Selected.Type

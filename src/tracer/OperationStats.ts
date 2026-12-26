@@ -52,7 +52,7 @@ const nameStatsFields: NameStatsReducers = {
   min: Number.ReducerMin,
   max: Number.ReducerMax,
   total: Number.ReducerSum,
-  self: Number.ReducerSum
+  self: Number.ReducerSum,
 }
 
 const fieldwise = Struct.makeReducer<NameStats>(nameStatsFields)
@@ -73,7 +73,7 @@ const NameStatsReducer = Reducer.make(fieldwise.combine, fieldwise.initialValue,
     min: combinedField(all, "min"),
     max: combinedField(all, "max"),
     total: combinedField(all, "total"),
-    self: combinedField(all, "self")
+    self: combinedField(all, "self"),
   }
 })
 
@@ -104,17 +104,17 @@ const SubtreeStatsReducer = Reducer.make<SubtreeStats>(
       ...self,
       ...Array.map(Array.fromIterable(that), ([name, stats]): [string, NameStats] => [
         name,
-        NameStatsReducer.combine(statsNamed(self, name), stats)
-      ])
+        NameStatsReducer.combine(statsNamed(self, name), stats),
+      ]),
     ]),
   new Map(),
   (collection) =>
     new Map(
       Array.map(Array.fromIterable(groupedByName(collection)), ([name, group]): [string, NameStats] => [
         name,
-        NameStatsReducer.combineAll(group)
-      ])
-    )
+        NameStatsReducer.combineAll(group),
+      ]),
+    ),
 )
 
 const intervalWithin = (within: Interval) => (node: SpanTree.SpanNode) =>
@@ -123,7 +123,7 @@ const intervalWithin = (within: Interval) => (node: SpanTree.SpanNode) =>
     Running: ({ startTime }) => Option.some({ start: startTime, end: within.end }),
     LastSeen: ({ startTime, lastSeenAt }) => Option.some({ start: startTime, end: lastSeenAt }),
     Ended: ({ startTime, duration }) =>
-      Option.some({ start: startTime, end: startTime + Duration.toNanosUnsafe(duration) })
+      Option.some({ start: startTime, end: startTime + Duration.toNanosUnsafe(duration) }),
   })
 
 const selfTime = (span: Interval, children: ReadonlyArray<SpanTree.SpanNode>) =>
@@ -153,11 +153,11 @@ const withSpan = (merged: SubtreeStats, node: SpanTree.SpanNode, children: Reado
         min: length,
         max: length,
         total: length,
-        self: selfTime({ start: startTime, end: startTime + nanos }, children)
+        self: selfTime({ start: startTime, end: startTime + nanos }, children),
       }
 
       return new Map([...merged, [name, { ...NameStatsReducer.combine(statsNamed(merged, name), own), total: length }]])
-    }
+    },
   })
 
 const subtrees = new WeakMap<SpanTree.SpanNode, SubtreeStats>()
@@ -189,7 +189,7 @@ const latencyOf = (stats: NameStats): Option.Option<Latency> =>
     Option.all({
       p50: DurationBuckets.quantile(stats.histogram, 0.5, stats.max),
       p95: DurationBuckets.quantile(stats.histogram, 0.95, stats.max),
-      p99: DurationBuckets.quantile(stats.histogram, 0.99, stats.max)
+      p99: DurationBuckets.quantile(stats.histogram, 0.99, stats.max),
     }),
     (quantiles) => ({
       ended: stats.ended,
@@ -197,8 +197,8 @@ const latencyOf = (stats: NameStats): Option.Option<Latency> =>
       max: stats.max,
       total: stats.total,
       self: stats.self,
-      ...quantiles
-    })
+      ...quantiles,
+    }),
   )
 
 const operationOf = (name: string, stats: NameStats): Operation => ({
@@ -207,7 +207,7 @@ const operationOf = (name: string, stats: NameStats): Operation => ({
   running: stats.running,
   lastSeen: stats.lastSeen,
   failed: stats.failed,
-  latency: latencyOf(stats)
+  latency: latencyOf(stats),
 })
 
 export const errorRate = (operation: Operation): Option.Option<number> =>
@@ -217,8 +217,8 @@ export const errorRate = (operation: Operation): Option.Option<number> =>
 export const operations: (tree: SpanTree.SpanTree) => ReadonlyArray<Operation> = Function.memoize((tree) =>
   Array.map(
     Array.fromIterable(
-      SubtreeStatsReducer.combineAll(Array.map(SpanTree.nodes(tree, tree.roots), (root) => subtreeStats(tree, root)))
+      SubtreeStatsReducer.combineAll(Array.map(SpanTree.nodes(tree, tree.roots), (root) => subtreeStats(tree, root))),
     ),
-    ([name, stats]) => operationOf(name, stats)
-  )
+    ([name, stats]) => operationOf(name, stats),
+  ),
 )

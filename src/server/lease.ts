@@ -3,6 +3,7 @@ import { Headers, HttpServerRequest } from "effect/http"
 
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { LeaseToken } from "@efftui/debugger/domain.ts"
+
 import { LeaseActivity } from "./Api.ts"
 import { LeaseHeader } from "./DebuggerApi.ts"
 
@@ -24,7 +25,7 @@ export const leaseActivityLayer = Layer.effect(
         yield* authority.leaseActivity(lease)
 
         return yield* handler
-      })
+      }),
     )
-  })
+  }),
 )

@@ -11,8 +11,8 @@ describe("spanText", () => {
         Duration.millis(16_540),
         Duration.seconds(41.4),
         Duration.seconds(125),
-        Duration.minutes(64)
-      ].map(spanText)
+        Duration.minutes(64),
+      ].map(spanText),
     ).toEqual(["0.5s", "17s", "41s", "2m 5s", "1h 4m"])
   })
 })
@@ -21,10 +21,10 @@ describe("wrapSegments", () => {
   test("joins segments with · while they fit, starts a line for the next, and breaks a wider one between words", () => {
     expect([
       wrapSegments(["p50 (25, 50] ms", "p95 (100, 250] ms", "p99 > 250 ms"], 34),
-      wrapSegments(["a segment wider than the line", "b"], 10)
+      wrapSegments(["a segment wider than the line", "b"], 10),
     ]).toEqual([
       ["p50 (25, 50] ms", "p95 (100, 250] ms · p99 > 250 ms"],
-      ["a segment", "wider than", "the line", "b"]
+      ["a segment", "wider than", "the line", "b"],
     ])
   })
 })
@@ -35,14 +35,14 @@ describe("fittingByPriority", () => {
       { text: "Polling", priority: 0 },
       { text: "checkout-api", priority: 4 },
       { text: "13 series", priority: 3 },
-      { text: "every 500ms", priority: 2 }
+      { text: "every 500ms", priority: 2 },
     ]
 
     expect(
-      [fittingByPriority(segments, 80), fittingByPriority(segments, 34)].map((kept) => kept.map((s) => s.text))
+      [fittingByPriority(segments, 80), fittingByPriority(segments, 34)].map((kept) => kept.map((s) => s.text)),
     ).toEqual([
       ["Polling", "checkout-api", "13 series", "every 500ms"],
-      ["Polling", "13 series", "every 500ms"]
+      ["Polling", "13 series", "every 500ms"],
     ])
   })
 })

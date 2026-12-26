@@ -1,7 +1,8 @@
-import { BunServices } from "@effect/platform-bun"
 import { Array, Console, Effect, FileSystem, Layer, Path } from "effect"
 import { Command, Flag } from "effect/cli"
 import { FetchHttpClient } from "effect/http"
+
+import { BunServices } from "@effect/platform-bun"
 
 import { Chromium } from "./Chromium.ts"
 import { Readme } from "./Readme.ts"
@@ -12,12 +13,12 @@ export const layer = Layer.unwrap(
     const path = yield* Path.Path
 
     return Readme.layer(path.resolve(".")).pipe(Layer.provide(Chromium.layer), Layer.provide(FetchHttpClient.layer))
-  })
+  }),
 ).pipe(Layer.provideMerge(BunServices.layer))
 
 const port = Flag.Int("port").pipe(
   Flag.withDescription("The app's DevTools server port; the debuggee's inspector takes the next one"),
-  Flag.withDefault(34_581)
+  Flag.withDefault(34_581),
 )
 
 const report = Effect.fn("Readme.report")(function* (files: ReadonlyArray<string>) {
@@ -31,7 +32,7 @@ const report = Effect.fn("Readme.report")(function* (files: ReadonlyArray<string
 
       yield* Console.log(`${path.relative(".", file)}  ${info.size} bytes`)
     }),
-    { discard: true }
+    { discard: true },
   )
 })
 
@@ -60,15 +61,15 @@ const themes = Effect.fn(function* (input: { readonly port: number }) {
 })
 
 const wordmarkCommand = Command.make("wordmark", {}, () => wordmark).pipe(
-  Command.withDescription("Draw docs/assets/wordmark-dark.svg and docs/assets/wordmark-light.svg")
+  Command.withDescription("Draw docs/assets/wordmark-dark.svg and docs/assets/wordmark-light.svg"),
 )
 
 const heroCommand = Command.make("hero", { port }, hero).pipe(
-  Command.withDescription("Record the app touring the demo programs into docs/assets/hero.gif")
+  Command.withDescription("Record the app touring the demo programs into docs/assets/hero.gif"),
 )
 
 const themesCommand = Command.make("themes", { port }, themes).pipe(
-  Command.withDescription("Draw one still per built-in theme into docs/assets/themes/<id>.png")
+  Command.withDescription("Draw one still per built-in theme into docs/assets/themes/<id>.png"),
 )
 
 const allCommand = Command.make(
@@ -78,10 +79,10 @@ const allCommand = Command.make(
     yield* wordmark
     yield* hero(input)
     yield* themes(input)
-  })
+  }),
 ).pipe(Command.withDescription("Draw the wordmark, the hero and the theme stills"))
 
 export const readme = Command.make("readme").pipe(
   Command.withDescription("Draw the README's images from the real app"),
-  Command.withSubcommands([wordmarkCommand, heroCommand, themesCommand, allCommand])
+  Command.withSubcommands([wordmarkCommand, heroCommand, themesCommand, allCommand]),
 )

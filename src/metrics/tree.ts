@@ -44,7 +44,7 @@ const detailRows = (view: MetricView) => {
 
     return [
       Record.set(seen, detail.label, ordinal + 1),
-      TreeRow.Detail({ key: view.key, metricId: view.id, detail, ordinal, labelWidth })
+      TreeRow.Detail({ key: view.key, metricId: view.id, detail, ordinal, labelWidth }),
     ]
   })[1]
 }
@@ -63,7 +63,7 @@ export const treeRows = (views: ReadonlyArray<MetricView>, expansion: Expansion)
 
 const rowIdOf = TreeRow.$match({
   Metric: ({ view }): RowId => ({ key: view.key, detail: Option.none() }),
-  Detail: ({ key, detail, ordinal }): RowId => ({ key, detail: Option.some({ label: detail.label, ordinal }) })
+  Detail: ({ key, detail, ordinal }): RowId => ({ key, detail: Option.some({ label: detail.label, ordinal }) }),
 })
 
 const indexOf = (rows: ReadonlyArray<TreeRow>, id: RowId) =>
@@ -76,13 +76,13 @@ const indexOf = (rows: ReadonlyArray<TreeRow>, id: RowId) =>
 export const cursorIndex = (rows: ReadonlyArray<TreeRow>, cursor: Option.Option<RowId>) =>
   cursor.pipe(
     Option.flatMap((id) =>
-      indexOf(rows, id).pipe(Option.orElse(() => indexOf(rows, { key: id.key, detail: Option.none() })))
+      indexOf(rows, id).pipe(Option.orElse(() => indexOf(rows, { key: id.key, detail: Option.none() }))),
     ),
-    Option.getOrElse(() => 0)
+    Option.getOrElse(() => 0),
   )
 
 export const moveCursor = (rows: ReadonlyArray<TreeRow>, cursor: Option.Option<RowId>, offset: number) =>
   Array.get(rows, Number.clamp(cursorIndex(rows, cursor) + offset, { minimum: 0, maximum: rows.length - 1 })).pipe(
     Option.map(rowIdOf),
-    Option.orElse(() => cursor)
+    Option.orElse(() => cursor),
   )

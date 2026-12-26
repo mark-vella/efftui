@@ -26,9 +26,9 @@ export const EventsHandlers = HttpApiBuilder.group(
         }
 
         return yield* subscribe(Option.fromUndefinedOr(query.topics), query.metrics ?? "budgeted").pipe(
-          Effect.map(Stream.interruptWhen(Deferred.await(closing)))
+          Effect.map(Stream.interruptWhen(Deferred.await(closing))),
         )
-      })
+      }),
     )
-  })
+  }),
 )

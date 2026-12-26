@@ -5,9 +5,9 @@ Bun.plugin({
   setup(build) {
     build.onLoad({ filter: /\/src\/serve\/serve\.ts$/ }, () => ({
       contents: 'throw new Error("the serve program cannot load")',
-      loader: "ts"
+      loader: "ts",
     }))
-  }
+  },
 })
 
 runCli()

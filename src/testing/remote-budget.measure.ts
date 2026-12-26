@@ -1,5 +1,3 @@
-import { BunServices } from "@effect/platform-bun"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { describe, test } from "bun:test"
 import {
   Array,
@@ -17,11 +15,12 @@ import {
   Schedule,
   Scope,
   Stream,
-  String
+  String,
 } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
+import { BunServices } from "@effect/platform-bun"
 import { appLayerWith, remoteAppLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
@@ -30,6 +29,8 @@ import { remoteServices } from "@efftui/remote/layer.ts"
 import { Username } from "@efftui/server/auth.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import type { TestRendererSetup } from "@opentui/core/testing"
+
 import { closeSession, inOrder, mountSession, nextFrame, press, stepWhile } from "./app-session.ts"
 
 /**
@@ -57,8 +58,8 @@ const settings = Effect.runSync(
     apiUrl: Config.String("EFFTUI_API_URL").pipe(Config.withDefault("")),
     password: Config.String("EFFTUI_API_PASSWORD").pipe(Config.withDefault("")),
     sessionPid: Config.Int("EFFTUI_SESSION_PID").pipe(Config.withDefault(0)),
-    runs: Config.Int("EFFTUI_BUDGET_RUNS").pipe(Config.withDefault(5))
-  })
+    runs: Config.Int("EFFTUI_BUDGET_RUNS").pipe(Config.withDefault(5)),
+  }),
 )
 
 const devtoolsUrl = `ws://localhost:${settings.port}/?name=markers`
@@ -71,7 +72,7 @@ const now = () => Duration.toMillis(Duration.nanos(Effect.runSync(Clock.monotoni
 
 const runScoped = <A, E>(
   effect: Effect.Effect<A, E, Scope.Scope | ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem>,
-  scope: Scope.Scope
+  scope: Scope.Scope,
 ) => Effect.runPromise(effect.pipe(Scope.provide(scope), Effect.provide(BunServices.layer)))
 
 const contentLength = (value: string | undefined) => Option.getOrElse(Number.parse(value ?? "0"), () => 0)
@@ -86,26 +87,26 @@ const countingClient = (fetched: Ref.Ref<ReadonlyArray<Fetched>>) =>
             fetched,
             Array.append({
               path: new URL(response.request.url).pathname,
-              bytes: contentLength(response.headers["content-length"])
-            })
-          )
-        )
-      )
-    )
+              bytes: contentLength(response.headers["content-length"]),
+            }),
+          ),
+        ),
+      ),
+    ),
   ).pipe(Layer.provide(FetchHttpClient.layer))
 
 const remoteApp = (fetched: Ref.Ref<ReadonlyArray<Fetched>>): AppLayer =>
   remoteAppLayerWith(
     remoteServices({ apiUrl: settings.apiUrl, password: Redacted.make(settings.password) }).pipe(
-      Layer.provide(countingClient(fetched))
+      Layer.provide(countingClient(fetched)),
     ),
-    AppConfig.layerTest({})
+    AppConfig.layerTest({}),
   ).pipe(Layer.orDie)
 
 const treeFetchesOf = (fetched: ReadonlyArray<Fetched>) =>
   Array.map(
     Array.filter(fetched, ({ path }) => path === "/api/span-tree"),
-    ({ bytes }) => bytes
+    ({ bytes }) => bytes,
   )
 
 const frameWhere = (setup: TestRendererSetup, found: (frame: string) => boolean, budgetMillis = 20_000) => {
@@ -156,9 +157,9 @@ const spawned = (script: string, env: Record<string, string> = {}) =>
         env: { DEVTOOLS_URL: `ws://localhost:${settings.port}/?name=large-trace`, ...env },
         extendEnv: true,
         stdin: "ignore",
-        stderr: "ignore"
-      })
-    )
+        stderr: "ignore",
+      }),
+    ),
   )
 
 const Marker = Schema.fromJsonString(Schema.Struct({ marker: Schema.Int, endedAt: Schema.Finite }))
@@ -167,27 +168,27 @@ const sessionRequest = (method: "GET" | "POST", path: string) =>
   HttpClient.HttpClient.use((client) =>
     client.execute(
       HttpClientRequest.make(method)(`${settings.apiUrl}${path}`).pipe(
-        HttpClientRequest.basicAuth(Username, settings.password)
-      )
-    )
+        HttpClientRequest.basicAuth(Username, settings.password),
+      ),
+    ),
   ).pipe(
     Effect.flatMap((response) => response.json),
     Effect.provide(FetchHttpClient.layer),
-    Effect.orDie
+    Effect.orDie,
   )
 
 const SpansMeta = Schema.Struct({
   roots: Schema.Array(Schema.Struct({ trace: Schema.Struct({ reported: Schema.Int }) })),
-  meta: Schema.Struct({ total: Schema.Int })
+  meta: Schema.Struct({ total: Schema.Int }),
 })
 
 const spansMeta = sessionRequest("GET", "/api/spans?limit=1").pipe(
   Effect.flatMap(Schema.decodeUnknownEffect(SpansMeta)),
-  Effect.orDie
+  Effect.orDie,
 )
 
 const newestRootReported = spansMeta.pipe(
-  Effect.map(({ roots }) => Option.map(Array.head(roots), (root) => root.trace.reported))
+  Effect.map(({ roots }) => Option.map(Array.head(roots), (root) => root.trace.reported)),
 )
 
 const resetSpans = sessionRequest("POST", "/api/spans/reset")
@@ -197,14 +198,14 @@ const NewestRoots = Schema.Struct({ roots: Schema.Array(Schema.Struct({ name: Sc
 const newestRootNames = sessionRequest("GET", "/api/spans?limit=5").pipe(
   Effect.flatMap(Schema.decodeUnknownEffect(NewestRoots)),
   Effect.map(({ roots }) => Array.map(roots, ({ name }) => name)),
-  Effect.orDie
+  Effect.orDie,
 )
 
 const until = <A>(read: Effect.Effect<A>, done: (value: A) => boolean) =>
   read.pipe(
     Effect.repeat({ until: done, schedule: Schedule.spaced(Duration.millis(100)) }),
     Effect.timeout(Duration.seconds(60)),
-    Effect.orDie
+    Effect.orDie,
   )
 
 const largeTraceHeld = spawned(largeTrace).pipe(Effect.andThen(until(newestRootReported, Option.contains(10_011))))
@@ -213,7 +214,7 @@ const statTicks = (stat: string) => {
   const fields = String.split(stat.slice(stat.lastIndexOf(")") + 2), " ")
 
   return Number.sumAll(
-    Array.map(Array.take(Array.drop(fields, 11), 2), (field) => Option.getOrElse(Number.parse(field), () => 0))
+    Array.map(Array.take(Array.drop(fields, 11), 2), (field) => Option.getOrElse(Number.parse(field), () => 0)),
   )
 }
 
@@ -227,9 +228,9 @@ const markersSeen = (frame: string, at: number, seen: ReadonlyMap<number, number
   new Map([
     ...Array.map(
       Array.fromIterable(frame.matchAll(/marker-(\d+)\b/g)),
-      (match) => [Option.getOrElse(Number.parse(match[1] ?? ""), () => 0), at] as const
+      (match) => [Option.getOrElse(Number.parse(match[1] ?? ""), () => 0), at] as const,
     ),
-    ...seen
+    ...seen,
   ])
 
 const embeddedListening = Effect.gen(function* () {
@@ -251,7 +252,7 @@ describe("remote TUI performance budget", () => {
         report({ budget: "B1", sample, rootMillis, frameMillis, treeBytes: treeFetchesOf(Ref.getUnsafe(fetched)) })
       })
     },
-    300_000
+    300_000,
   )
 
   test.skipIf(settings.budget !== "frames")(
@@ -271,7 +272,7 @@ describe("remote TUI performance budget", () => {
         await closeSession()
       })
     },
-    60_000
+    60_000,
   )
 
   test.skipIf(settings.budget !== "embedded")(
@@ -290,7 +291,7 @@ describe("remote TUI performance budget", () => {
 
             return built
           }),
-          scope
+          scope,
         )
 
         const { rootMillis, frameMillis } = await attachedFrame(Layer.succeedContext(context), scope)
@@ -298,7 +299,7 @@ describe("remote TUI performance budget", () => {
         report({ budget: "B4", sample, rootMillis, frameMillis })
       })
     },
-    300_000
+    300_000,
   )
 
   test.skipIf(!Array.contains(["live", "live-profile", "live-embedded", "live-steady"], settings.budget))(
@@ -329,7 +330,7 @@ describe("remote TUI performance budget", () => {
             const markers = yield* spawned(markerProgram, {
               DEVTOOLS_URL: devtoolsUrl,
               MARKERS: "60",
-              SPACING_MILLIS: "50"
+              SPACING_MILLIS: "50",
             })
 
             yield* markers.stdout.pipe(
@@ -337,17 +338,17 @@ describe("remote TUI performance budget", () => {
               Stream.splitLines,
               Stream.mapEffect((line) => Schema.decodeEffect(Marker)(line)),
               Stream.runForEach(({ marker, endedAt }) =>
-                Ref.update(ended, (map) => new Map([...map, [marker, endedAt]]))
+                Ref.update(ended, (map) => new Map([...map, [marker, endedAt]])),
               ),
               Effect.ignore,
-              Effect.forkScoped
+              Effect.forkScoped,
             )
 
             if (settings.budget !== "live-steady") {
               yield* spawned(largeTrace)
             }
           }),
-          scope
+          scope,
         )
 
         const inSession = Ref.makeUnsafe<ReadonlyMap<number, number>>(new Map())
@@ -357,13 +358,13 @@ describe("remote TUI performance budget", () => {
             newestRootNames.pipe(
               Effect.flatMap((names) =>
                 Clock.currentTimeMillis.pipe(
-                  Effect.flatMap((at) => Ref.update(inSession, (map) => markersSeen(Array.join(names, " "), at, map)))
-                )
+                  Effect.flatMap((at) => Ref.update(inSession, (map) => markersSeen(Array.join(names, " "), at, map))),
+                ),
               ),
               Effect.repeat(Schedule.spaced(Duration.millis(10))),
-              Effect.forkScoped
+              Effect.forkScoped,
             ),
-            scope
+            scope,
           )
         }
 
@@ -374,11 +375,11 @@ describe("remote TUI performance budget", () => {
           () => now() - start < 8000,
           async () => {
             Ref.update(seenAt, (seen) =>
-              markersSeen(setup.captureCharFrame(), Effect.runSync(Clock.currentTimeMillis), seen)
+              markersSeen(setup.captureCharFrame(), Effect.runSync(Clock.currentTimeMillis), seen),
             ).pipe(Effect.runSync)
 
             await nextFrame(setup)
-          }
+          },
         )
 
         const seen = Ref.getUnsafe(seenAt)
@@ -387,8 +388,8 @@ describe("remote TUI performance budget", () => {
 
         const sampled = Array.getSomes(
           Array.map(Array.fromIterable(Ref.getUnsafe(ended)), ([marker, endedAt]) =>
-            Option.map(Option.fromUndefinedOr(seen.get(marker)), (shownAt) => shownAt - endedAt)
-          )
+            Option.map(Option.fromUndefinedOr(seen.get(marker)), (shownAt) => shownAt - endedAt),
+          ),
         )
 
         Ref.update(latencies, Array.appendAll(sampled)).pipe(Effect.runSync)
@@ -398,8 +399,8 @@ describe("remote TUI performance budget", () => {
         if (settings.budget === "live-profile") {
           const reached = Array.getSomes(
             Array.map(Array.fromIterable(Ref.getUnsafe(ended)), ([marker, endedAt]) =>
-              Option.map(Option.fromUndefinedOr(Ref.getUnsafe(inSession).get(marker)), (at) => at - endedAt)
-            )
+              Option.map(Option.fromUndefinedOr(Ref.getUnsafe(inSession).get(marker)), (at) => at - endedAt),
+            ),
           )
 
           report({ budget: "B2-profile", sample, sessionLatencies: reached })
@@ -412,7 +413,7 @@ describe("remote TUI performance budget", () => {
           median: percentile(sampled, 0.5),
           p95: percentile(sampled, 0.95),
           maxTreeBytes: percentile(treeFetchesOf(Ref.getUnsafe(fetched)), 1),
-          treeFetches: treeFetchesOf(Ref.getUnsafe(fetched)).length
+          treeFetches: treeFetchesOf(Ref.getUnsafe(fetched)).length,
         })
       })
 
@@ -423,10 +424,10 @@ describe("remote TUI performance budget", () => {
         sample: "all",
         markers: all.length,
         median: percentile(all, 0.5),
-        p95: percentile(all, 0.95)
+        p95: percentile(all, 0.95),
       })
     },
-    300_000
+    300_000,
   )
 
   test.skipIf(settings.budget !== "idle")(
@@ -456,11 +457,11 @@ describe("remote TUI performance budget", () => {
           sample,
           treeFetches: treeFetchesOf(during).length,
           requests: during.length,
-          sessionCpuPercent: (ticksAfter - ticksBefore) / 30
+          sessionCpuPercent: (ticksAfter - ticksBefore) / 30,
         })
       })
     },
-    600_000
+    600_000,
   )
 
   test.skipIf(settings.budget !== "cap")(
@@ -477,7 +478,7 @@ describe("remote TUI performance budget", () => {
             yield* spawned(markerProgram, { DEVTOOLS_URL: devtoolsUrl, MARKERS: "499", SPACING_MILLIS: "1" })
             yield* until(spansMeta, ({ meta }) => meta.total === SpanTree.maxRetainedRoots)
           }),
-          scope
+          scope,
         )
 
         const { setup } = await mountSession(remoteApp(fetched), { ...size, scope })
@@ -488,9 +489,9 @@ describe("remote TUI performance budget", () => {
 
         await runScoped(
           spawned(markerProgram, { DEVTOOLS_URL: devtoolsUrl, MARKERS: "20", SPACING_MILLIS: "300" }).pipe(
-            Effect.andThen(Effect.sleep(Duration.seconds(8)))
+            Effect.andThen(Effect.sleep(Duration.seconds(8))),
           ),
-          scope
+          scope,
         )
 
         const invalidations = treeFetchesOf(Array.drop(Ref.getUnsafe(fetched), before))
@@ -503,10 +504,10 @@ describe("remote TUI performance budget", () => {
           invalidations: invalidations.length,
           maxBytes: percentile(invalidations, 1),
           medianBytes: percentile(invalidations, 0.5),
-          bytes: invalidations
+          bytes: invalidations,
         })
       })
     },
-    600_000
+    600_000,
   )
 })

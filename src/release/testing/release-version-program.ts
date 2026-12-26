@@ -1,6 +1,6 @@
-import { BunRuntime } from "@effect/platform-bun"
 import { Console, Effect } from "effect"
 
+import { BunRuntime } from "@effect/platform-bun"
 import { BranchName, Git, TagName } from "@efftui/release/git/Git.ts"
 
 const program = Effect.gen(function* () {

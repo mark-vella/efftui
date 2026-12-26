@@ -1,8 +1,8 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Deferred, Duration, Effect, Fiber, Layer, Option, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import {
   DebugAuthority,
   DebuggerChange,
@@ -11,15 +11,15 @@ import {
   LeaseHeld,
   TuiReconnectGrace,
   TuiInitialBindingTimeout,
-  RemoteLeaseAdmission
+  RemoteLeaseAdmission,
 } from "@efftui/debugger/DebugAuthority.ts"
+import { InspectorClient } from "@efftui/debugger/InspectorClient.ts"
 import { LeaseToken } from "@efftui/debugger/domain.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
-import { InspectorClient } from "@efftui/debugger/InspectorClient.ts"
 import { instrumentationApi } from "@efftui/debugger/instrumentation.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
-import { PollingStatus } from "@efftui/metrics/polling.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
+import { PollingStatus } from "@efftui/metrics/polling.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import {
@@ -28,9 +28,10 @@ import {
   lastSeenSettles,
   openEvents,
   request,
-  sessionCredentials
+  sessionCredentials,
 } from "@efftui/testing/session-api.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+
 import { LeaseHeader } from "./DebuggerApi.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
@@ -41,7 +42,7 @@ const routes = [
   { method: "GET", path: "/api/session", field: "debugger" },
   { method: "GET", path: "/api/metrics", field: "frame" },
   { method: "POST", path: "/api/metrics/reset", field: "revision" },
-  { method: "GET", path: "/api/debugger", field: "controller" }
+  { method: "GET", path: "/api/debugger", field: "controller" },
 ] as const
 
 for (const { method, path, field } of routes) {
@@ -65,7 +66,7 @@ for (const { method, path, field } of routes) {
                 ? credentials
                 : {
                     ...credentials,
-                    [LeaseHeader]: header === "valid" ? lease : LeaseToken.make("wrong")
+                    [LeaseHeader]: header === "valid" ? lease : LeaseToken.make("wrong"),
                   }
 
             const response = yield* request(method, path, headers)
@@ -76,10 +77,10 @@ for (const { method, path, field } of routes) {
             yield* TestClock.adjust("2 seconds")
 
             expect(Option.map((yield* authority.status).controller, ({ consumer }) => consumer)).toEqual(
-              header === "valid" ? Option.some(agent) : Option.none()
+              header === "valid" ? Option.some(agent) : Option.none(),
             )
-          })
-        )
+          }),
+        ),
     )
   }
 }
@@ -106,8 +107,8 @@ it.effect("an ended lease token remains readable and cannot renew the replacemen
       yield* TestClock.adjust("2 seconds")
 
       expect((yield* authority.status).controller).toEqual(Option.none())
-    })
-  )
+    }),
+  ),
 )
 
 it.effect("a valid lease survives an open response and expires only after a fresh full idle period", () =>
@@ -124,10 +125,10 @@ it.effect("a valid lease survives an open response and expires only after a fres
           ...poller,
           current: Deferred.succeed(entered, undefined).pipe(
             Effect.andThen(Deferred.await(release)),
-            Effect.andThen(poller.current)
-          )
+            Effect.andThen(poller.current),
+          ),
         })
-      })
+      }),
     ).pipe(Layer.provide(MetricsPoller.layer))
 
     const services = Layer.merge(SpanStore.layer, heldPoller).pipe(Layer.provideMerge(DevToolsClients.layer))
@@ -144,7 +145,7 @@ it.effect("a valid lease survives an open response and expires only after a fres
         yield* TestClock.adjust("179 seconds")
 
         const reading = yield* request("GET", "/api/metrics", { ...credentials, [LeaseHeader]: lease }).pipe(
-          Effect.forkScoped
+          Effect.forkScoped,
         )
 
         yield* Deferred.await(entered)
@@ -161,7 +162,7 @@ it.effect("a valid lease survives an open response and expires only after a fres
         const completedAt = yield* authority.status
 
         expect(Option.map(completedAt.controller, ({ lastSeen }) => lastSeen.epochMilliseconds)).toEqual(
-          Option.some(360_000)
+          Option.some(360_000),
         )
 
         yield* TestClock.adjust("179 seconds")
@@ -172,13 +173,13 @@ it.effect("a valid lease survives an open response and expires only after a fres
 
         expect((yield* authority.status).controller).toEqual(Option.none())
       }).pipe(Effect.ensuring(Deferred.succeed(release, undefined))),
-      { services }
+      { services },
     )
-  })
+  }),
 )
 
 const holder = DebugAuthority.use((authority) =>
-  authority.status.pipe(Effect.map(({ controller }) => Option.map(controller, ({ consumer }) => consumer)))
+  authority.status.pipe(Effect.map(({ controller }) => Option.map(controller, ({ consumer }) => consumer))),
 )
 
 describe("an event stream", () => {
@@ -208,8 +209,8 @@ describe("an event stream", () => {
           yield* TestClock.adjust("1 second")
 
           expect(yield* holder).toEqual(Option.none())
-        })
-      )
+        }),
+      ),
   )
 
   it.effect("without a lease leaves the holder's idle clock running", () =>
@@ -228,8 +229,8 @@ describe("an event stream", () => {
         yield* TestClock.adjust("1 second")
 
         expect(yield* holder).toEqual(Option.none())
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("with the holder's lease starts the idle period when the stream fails", () => {
@@ -240,11 +241,11 @@ describe("an event stream", () => {
           SpanStore.of({
             ...store,
             changes: store.changes.pipe(
-              Stream.mapEffect((tree, index) => (index === 0 ? Effect.succeed(tree) : Effect.die("broken")))
-            )
-          })
-        )
-      )
+              Stream.mapEffect((tree, index) => (index === 0 ? Effect.succeed(tree) : Effect.die("broken"))),
+            ),
+          }),
+        ),
+      ),
     ).pipe(Layer.provideMerge(SpanStore.layer))
 
     const services = Layer.merge(failingTrees, MetricsPoller.layer).pipe(Layer.provideMerge(DevToolsClients.layer))
@@ -272,7 +273,7 @@ describe("an event stream", () => {
 
         expect(yield* holder).toEqual(Option.none())
       }),
-      { services }
+      { services },
     )
   })
 })
@@ -284,8 +285,8 @@ const latestChange = DebugAuthority.use((authority) =>
     Stream.runHead,
     Effect.flatMap(Effect.fromOption),
     Effect.orDie,
-    Effect.map(({ change }) => change)
-  )
+    Effect.map(({ change }) => change),
+  ),
 )
 
 const closeStream = Effect.fnUntraced(function* (reading: Fiber.Fiber<unknown, unknown>, at: number) {
@@ -316,13 +317,13 @@ describe("a TUI lease bound to its event stream", () => {
 
         expect(yield* holder).toEqual(Option.none())
         expect(yield* latestChange).toEqual(
-          DebuggerChange.cases.LeaseEnded.make({ holder: tuiConsumer, reason: disconnected })
+          DebuggerChange.cases.LeaseEnded.make({ holder: tuiConsumer, reason: disconnected }),
         )
         expect((yield* authority.renew(Option.some(lease)).pipe(Effect.flip)).message).toBe(
-          "no debugger lease is currently held: the lease ended because its holder's event stream stayed closed for 10s; acquire a lease before sending control commands"
+          "no debugger lease is currently held: the lease ended because its holder's event stream stayed closed for 10s; acquire a lease before sending control commands",
         )
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("is kept when the TUI reconnects 9 s after its stream closed", () =>
@@ -348,8 +349,8 @@ describe("a TUI lease bound to its event stream", () => {
         yield* TestClock.adjust("10 seconds")
 
         expect(yield* holder).toEqual(Option.none())
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("is kept while a second bound stream stays open after the first closes", () =>
@@ -367,8 +368,8 @@ describe("a TUI lease bound to its event stream", () => {
         yield* TestClock.adjust("1 hour")
 
         expect(yield* holder).toEqual(Option.some(tuiConsumer))
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("lets an agent acquire the debugger once the grace has passed, and not before", () =>
@@ -394,8 +395,8 @@ describe("a TUI lease bound to its event stream", () => {
 
         expect(refused).toBeInstanceOf(LeaseHeld)
         expect(yield* holder).toEqual(Option.some(agent))
-      })
-    )
+      }),
+    ),
   )
 
   it.effect("is never ended when no event stream carried it, even after lease-bearing requests", () =>
@@ -416,8 +417,8 @@ describe("a TUI lease bound to its event stream", () => {
 
         expect(response.status).toBe(200)
         expect(yield* holder).toEqual(Option.some(tuiConsumer))
-      })
-    )
+      }),
+    ),
   )
 })
 
@@ -436,10 +437,10 @@ it.live(
               connection.send(
                 "Runtime.evaluate",
                 { expression: `${instrumentationApi}.pauseOnDefects()`, returnByValue: true },
-                Schema.Struct({ result: Schema.Struct({ value: Schema.Boolean }) })
-              )
-            )
-          )
+                Schema.Struct({ result: Schema.Struct({ value: Schema.Boolean }) }),
+              ),
+            ),
+          ),
       ).pipe(Effect.map(({ result }) => result.value))
 
       const detached = yield* inSession(
@@ -450,7 +451,7 @@ it.live(
           const { lease, attachmentGeneration } = yield* authority.attach({
             consumer: tuiConsumer,
             lease: Option.none(),
-            url: debuggee.url
+            url: debuggee.url,
           })
 
           const reading = yield* openEvents({ ...credentials, [LeaseHeader]: lease })
@@ -465,27 +466,27 @@ it.live(
             Stream.filter(({ change }) => DebuggerChange.guards.Detached(change)),
             Stream.runHead,
             Effect.flatMap(Effect.fromOption),
-            Effect.orDie
+            Effect.orDie,
           )
 
           return { armedWhileHeld, update, armedAfterDetach: yield* armed }
         }),
         {
-          authority: DebugAuthority.layer.pipe(Layer.provide(Layer.succeed(TuiReconnectGrace, Duration.millis(200))))
-        }
+          authority: DebugAuthority.layer.pipe(Layer.provide(Layer.succeed(TuiReconnectGrace, Duration.millis(200)))),
+        },
       )
 
       expect(detached.armedWhileHeld).toBe(true)
       expect(detached.update.change).toEqual(
         DebuggerChange.cases.Detached.make({
           holder: tuiConsumer,
-          reason: DetachReason.cases.HolderDisconnected.make({ grace: Duration.millis(200) })
-        })
+          reason: DetachReason.cases.HolderDisconnected.make({ grace: Duration.millis(200) }),
+        }),
       )
       expect(detached.update.status.state).toEqual(DebuggerState.cases.Detached.make({}))
       expect(detached.armedAfterDetach).toBe(false)
     }).pipe(Effect.provide(InspectorClient.layer)),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 for (const binds of [false, true]) {
@@ -508,17 +509,17 @@ for (const binds of [false, true]) {
 
           yield* TestClock.adjust("1 second")
           expect(Option.map((yield* authority.status).controller, ({ consumer }) => consumer)).toEqual(
-            binds ? Option.some(tuiConsumer) : Option.none()
+            binds ? Option.some(tuiConsumer) : Option.none(),
           )
 
           if (binds) {
             yield* TestClock.adjust("1 hour")
             expect(Option.map((yield* authority.status).controller, ({ consumer }) => consumer)).toEqual(
-              Option.some(tuiConsumer)
+              Option.some(tuiConsumer),
             )
           }
-        })
-      )
+        }),
+      ),
   )
 }
 
@@ -537,10 +538,10 @@ it.live(
               connection.send(
                 "Runtime.evaluate",
                 { expression: `${instrumentationApi}.pauseOnDefects()`, returnByValue: true },
-                Schema.Struct({ result: Schema.Struct({ value: Schema.Boolean }) })
-              )
-            )
-          )
+                Schema.Struct({ result: Schema.Struct({ value: Schema.Boolean }) }),
+              ),
+            ),
+          ),
       ).pipe(Effect.map(({ result }) => result.value))
 
       const detached = yield* inSession(
@@ -551,7 +552,7 @@ it.live(
             .attach({
               consumer: tuiConsumer,
               lease: Option.none(),
-              url: debuggee.url
+              url: debuggee.url,
             })
             .pipe(Effect.provideService(RemoteLeaseAdmission, true))
 
@@ -563,27 +564,27 @@ it.live(
             Stream.filter(({ change }) => DebuggerChange.guards.Detached(change)),
             Stream.runHead,
             Effect.flatMap(Effect.fromOption),
-            Effect.orDie
+            Effect.orDie,
           )
 
           return { armedWhileHeld, update, armedAfterDetach: yield* armed }
         }),
         {
           authority: DebugAuthority.layer.pipe(
-            Layer.provide(Layer.succeed(TuiInitialBindingTimeout, Duration.seconds(1)))
-          )
-        }
+            Layer.provide(Layer.succeed(TuiInitialBindingTimeout, Duration.seconds(1))),
+          ),
+        },
       )
 
       expect(detached.armedWhileHeld).toBe(true)
       expect(detached.update.change).toEqual(
         DebuggerChange.cases.Detached.make({
           holder: tuiConsumer,
-          reason: DetachReason.cases.HolderDisconnected.make({ grace: Duration.seconds(1) })
-        })
+          reason: DetachReason.cases.HolderDisconnected.make({ grace: Duration.seconds(1) }),
+        }),
       )
       expect(detached.update.status.state).toEqual(DebuggerState.cases.Detached.make({}))
       expect(detached.armedAfterDetach).toBe(false)
     }).pipe(Effect.provide(InspectorClient.layer)),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )

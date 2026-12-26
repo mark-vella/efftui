@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test"
 import { Array, Duration, Effect, Option } from "effect"
 
 import { it } from "@efftui/testing/effect-test.ts"
+
+import * as SpanInfo from "./SpanInfo.ts"
+import * as SpanTree from "./SpanTree.ts"
 import {
   externalSpanJson,
   failedBetween,
@@ -11,10 +14,8 @@ import {
   spanEvent,
   spanJson,
   startedAt,
-  succeededBetween
+  succeededBetween,
 } from "./fixtures.ts"
-import * as SpanTree from "./SpanTree.ts"
-import * as SpanInfo from "./SpanInfo.ts"
 
 const build = (messages: ReadonlyArray<SpanTree.Telemetry>) => Array.reduce(messages, SpanTree.empty, ingestReported)
 
@@ -31,7 +32,7 @@ const tree = build([
     name: "query",
     status: succeededBetween("1200", "1450"),
     parent: underRoot,
-    attributes: withLocation(`"query (/app/src/db.ts:12:5)"`)
+    attributes: withLocation(`"query (/app/src/db.ts:12:5)"`),
   }),
   spanEvent("query", "cache miss", "1250"),
   spanEvent("query", "retry", "1300"),
@@ -41,9 +42,9 @@ const tree = build([
     name: "insert",
     status: failedBetween("1500", "1600", String.raw`boom\n  at insert`),
     parent: underRoot,
-    attributes: statement
+    attributes: statement,
   }),
-  span({ spanId: "local", name: "local", parent: someParent(externalSpanJson("remote")) })
+  span({ spanId: "local", name: "local", parent: someParent(externalSpanJson("remote")) }),
 ])
 
 const infoOf = (spanId: string) => Option.getOrThrow(SpanInfo.spanInfo(tree, spanId, 1000n, 1900n))
@@ -54,12 +55,12 @@ const timingOf = (info: SpanInfo.SpanInfo) =>
     Running: ({ startOffset, elapsed }) => [
       "running",
       Duration.toNanosUnsafe(startOffset),
-      Duration.toNanosUnsafe(elapsed)
+      Duration.toNanosUnsafe(elapsed),
     ],
     LastSeen: ({ startOffset, elapsed }) => [
       "last seen",
       Duration.toNanosUnsafe(startOffset),
-      Duration.toNanosUnsafe(elapsed)
+      Duration.toNanosUnsafe(elapsed),
     ],
     Ended: ({ startOffset, duration, outcome }) => [
       "ended",
@@ -67,15 +68,15 @@ const timingOf = (info: SpanInfo.SpanInfo) =>
       Duration.toNanosUnsafe(duration),
       SpanInfo.SpanOutcome.$match(outcome, {
         Succeeded: () => ["succeeded"],
-        Failed: ({ errors }) => ["failed", errors]
-      })
-    ]
+        Failed: ({ errors }) => ["failed", errors],
+      }),
+    ],
   })
 
 const valueOf = (json: string) =>
   Option.map(
     SpanInfo.spanInfo(build([span({ spanId: "s", name: "s", attributes: `[["v",${json}]]` })]), "s", 0n, 0n),
-    ({ attributes }) => Array.map(attributes, ({ value }) => value)
+    ({ attributes }) => Array.map(attributes, ({ value }) => value),
   )
 
 const timingAt = (spanId: string, origin: bigint, now: bigint) =>
@@ -84,7 +85,7 @@ const timingAt = (spanId: string, origin: bigint, now: bigint) =>
 const locationOf = (location: string) =>
   Option.flatMap(
     SpanInfo.spanInfo(build([span({ spanId: "s", name: "s", attributes: withLocation(location) })]), "s", 0n, 0n),
-    (info) => info.location
+    (info) => info.location,
   )
 
 describe("SpanInfo.spanInfo", () => {
@@ -96,17 +97,17 @@ describe("SpanInfo.spanInfo", () => {
     expect(info.attributes).toEqual([
       { key: "db.system", value: "postgres" },
       { key: "rows", value: "3" },
-      { key: "@effect/devtools/trace", value: "query (/app/src/db.ts:12:5)" }
+      { key: "@effect/devtools/trace", value: "query (/app/src/db.ts:12:5)" },
     ])
     expect(
       Array.map(info.events, ({ name, offset, attributes }) => [
         name,
         Option.map(offset, Duration.toNanosUnsafe),
-        attributes
-      ])
+        attributes,
+      ]),
     ).toEqual([
       ["cache miss", Option.some(50n), [{ key: "effect.logLevel", value: "INFO" }]],
-      ["retry", Option.some(100n), [{ key: "effect.logLevel", value: "INFO" }]]
+      ["retry", Option.some(100n), [{ key: "effect.logLevel", value: "INFO" }]],
     ])
     expect(info.location).toEqual(Option.some({ path: "/app/src/db.ts", line: 12, column: 5 }))
   })
@@ -123,7 +124,7 @@ describe("SpanInfo.spanInfo", () => {
       const bodies = [
         { body: String.raw`ab\n`.repeat(2_500_000), value: "ab ".repeat(2_500_000) },
         { body: `a${" ".repeat(5_000_000)}\\n${" ".repeat(5_000_000)}b`, value: "a b" },
-        { body: `a${" ".repeat(10_000_000)}b`, value: `a${" ".repeat(10_000_000)}b` }
+        { body: `a${" ".repeat(10_000_000)}b`, value: `a${" ".repeat(10_000_000)}b` },
       ]
 
       const timed = yield* Effect.forEach(bodies, ({ body }) =>
@@ -133,19 +134,19 @@ describe("SpanInfo.spanInfo", () => {
               build([span({ spanId: "body", name: "body", attributes: `[["http.response.body","${body}"]]` })]),
               "body",
               0n,
-              0n
-            )
-          )
-        )
+              0n,
+            ),
+          ),
+        ),
       )
 
       expect(Array.map(timed, ([, info]) => Option.map(info, ({ attributes }) => attributes))).toEqual(
-        Array.map(bodies, ({ value }) => Option.some([{ key: "http.response.body", value }]))
+        Array.map(bodies, ({ value }) => Option.some([{ key: "http.response.body", value }])),
       )
       expect(
-        Array.filter(timed, ([elapsed]) => Duration.isGreaterThanOrEqualTo(elapsed, Duration.millis(500)))
+        Array.filter(timed, ([elapsed]) => Duration.isGreaterThanOrEqualTo(elapsed, Duration.millis(500))),
       ).toEqual([])
-    })
+    }),
   )
 
   test("whitespace around line breaks collapses to one space, keeping the value's own outer spacing", () => {

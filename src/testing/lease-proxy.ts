@@ -1,4 +1,3 @@
-import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
 import { Context, Deferred, Effect, Layer } from "effect"
 import {
   FetchHttpClient,
@@ -7,8 +6,10 @@ import {
   HttpMethod,
   HttpRouter,
   HttpServer,
-  HttpServerResponse
+  HttpServerResponse,
 } from "effect/http"
+
+import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
 
 export const holdDetachReply = Effect.fn("Testing.holdDetachReply")(function* (apiUrl: string) {
   const http = yield* HttpClient.HttpClient
@@ -41,13 +42,13 @@ export const holdDetachReply = Effect.fn("Testing.holdDetachReply")(function* (a
       return response.status === 204
         ? HttpServerResponse.empty({ status: 204, headers: response.headers })
         : HttpServerResponse.text(body, { status: response.status, headers: response.headers })
-    })
+    }),
   )
 
   const context = yield* Layer.build(
     HttpRouter.serve(route, { disableLogger: true, disableListenLog: true }).pipe(
-      Layer.provideMerge(BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 }))
-    )
+      Layer.provideMerge(BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 })),
+    ),
   )
 
   const server = Context.get(context, HttpServer.HttpServer)
@@ -57,6 +58,6 @@ export const holdDetachReply = Effect.fn("Testing.holdDetachReply")(function* (a
   return {
     apiUrl: HttpServer.formatAddress(server.address),
     detached: Deferred.await(detached),
-    release: Deferred.succeed(release, undefined)
+    release: Deferred.succeed(release, undefined),
   }
 }, Effect.provide(FetchHttpClient.layer))

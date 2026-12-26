@@ -1,22 +1,22 @@
 import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
-
 import type { Pane } from "@efftui/app/machine.ts"
-import { metricsSection } from "@efftui/metrics/atoms.ts"
 import { MetricsSummary } from "@efftui/metrics/MetricsSummary.tsx"
 import { NoMetrics } from "@efftui/metrics/NoMetrics.tsx"
 import { RunsLine } from "@efftui/metrics/RunsLine.tsx"
+import { metricsSection } from "@efftui/metrics/atoms.ts"
 import { TreeRow } from "@efftui/metrics/tree.ts"
-import { inside } from "@efftui/ui/layout-budget.ts"
-import { overflowHint } from "@efftui/ui/overflow.ts"
 import { SafeText } from "@efftui/ui/SafeText.tsx"
 import { SplitPane } from "@efftui/ui/SplitPane.tsx"
+import { inside } from "@efftui/ui/layout-budget.ts"
+import { overflowHint } from "@efftui/ui/overflow.ts"
 import { useTheme } from "@efftui/ui/use-theme.ts"
+
 import { metricsTreePaneAtom } from "./atoms.ts"
 import { treeLine } from "./pane.ts"
 
 const rowKey = TreeRow.$match({
   Metric: ({ view }) => view.key,
-  Detail: ({ key, detail, ordinal }) => `${key}/${detail.label}/${ordinal}`
+  Detail: ({ key, detail, ordinal }) => `${key}/${detail.label}/${ordinal}`,
 })
 
 export const MetricsPane = ({ focus }: { readonly focus: Pane }) => {

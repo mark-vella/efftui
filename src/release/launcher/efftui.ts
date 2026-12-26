@@ -23,7 +23,7 @@ const readManifest = (manifest: unknown) =>
     ? { name: manifest.name, packages: Object.keys(manifest.optionalDependencies) }
     : fail([
         "efftui could not read its package.json, which needs a name and optionalDependencies.",
-        "Reinstall efftui."
+        "Reinstall efftui.",
       ])
 
 const manifest = readManifest(require("../package.json"))
@@ -64,12 +64,12 @@ if (platformDirectory === undefined) {
     isMuslLinux()
       ? [
           "efftui does not run on musl Linux. Its Linux builds need glibc.",
-          `Supported platforms: ${supported.join(", ")}.`
+          `Supported platforms: ${supported.join(", ")}.`,
         ]
       : [
           `efftui could not find ${platformPackage}, which holds the efftui binary for ${key}.`,
-          `Reinstall ${manifest.name} without --omit=optional (or --no-optional) so npm installs it.`
-        ]
+          `Reinstall ${manifest.name} without --omit=optional (or --no-optional) so npm installs it.`,
+        ],
   )
 } else {
   const binary = join(platformDirectory, "bin", "efftui")
@@ -82,8 +82,8 @@ if (platformDirectory === undefined) {
   child.on("error", (error) =>
     fail([
       `efftui could not start ${binary}: ${error.message}`,
-      `Check that the binary exists and is executable. Reinstall ${manifest.name} if the installation is incomplete.`
-    ])
+      `Check that the binary exists and is executable. Reinstall ${manifest.name} if the installation is incomplete.`,
+    ]),
   )
 
   child.on("exit", (code, signal) => {

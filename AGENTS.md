@@ -150,13 +150,17 @@ Rules:
 
 ## Project Conventions
 
-- Application code lives in `src/`. Lint and formatting are scoped to `src/`
-  only (see the `lint`, `lint:fix`, `fmt`, and `fmt:check` scripts).
+- Application code lives in `src/`. `bun run lint`, `bun run fmt` and
+  `bun run typecheck` cover the whole repository except `repos/`, the tooling
+  directories below, `licenses/` and the other paths their configs ignore. The
+  project's own lint entries in `oxlint.config.ts` are scoped to `src/`.
 - Git tracks `.agents/traits/`, `.grok/config.toml` and `.pi/mcp.json`. Everything
   else under `.agents/skills/`, `.claude/`, `.grok/` and `.pi/` is ignored and local
   to each machine.
 - Tooling directories (`.agents/`, `.claude/`, `.grok/`, `.pi/`, `.vscode/`) and
-  the vendored repos under `repos/` are never linted or formatted.
+  the vendored repos under `repos/` are never linted or formatted. `/repos/` is
+  in `.prettierignore` too, because oxfmt would otherwise follow the
+  `.oxfmtrc.json` files vendored under it.
 - The package published from this repository is `@markvella/efftui`.
 - Private workspace packages and path aliases use the `@efftui/` prefix (for
   example `@efftui/ui`, `@efftui/testing`) and are never published.
@@ -180,14 +184,17 @@ Rules:
   keep related variables together, write few comments, and test behaviour, not
   implementation.
 - When a review finding comes up more than once, add a lint rule for it (the
-  local plugins live under `tools/oxlint/`) instead of fixing it by hand again.
-- `oxlint.config.ts` layers `@cloudflare/oxlint-config`, the Effect preset,
-  the vendored anti-slop rules (`tools/oxlint/anti-slop/UPSTREAM.md`) and the
-  `efftui` rules, and runs oxlint's `correctness`, `perf` and `suspicious`
-  categories at error. A preset or category rule stays on unless it cannot
-  apply to a terminal UI, contradicts this file or a trait, or reports a false
-  positive; turn it off beside a one-line reason, scoped to the files that need
-  it. A single false report gets an `oxlint-disable-next-line <rule> -- <reason>`.
+  project's plugin lives under `tools/lint/efftui/`) instead of fixing it by hand
+  again. Add a fixture for it under `tools/fence/`; the fence fails without one.
+- `oxlint.config.ts` adds the `efftui` rules and this project's entries to the
+  reference config under `tools/oxlint/` (see [Tooling rules](#tooling-rules)).
+  A reference rule stays on unless it cannot apply to a terminal UI, contradicts
+  this file or a trait, or reports a false positive; turn it off beside a
+  one-line reason, scoped to the files that need it. An `oxlint-disable` comment
+  is refused, so a single false report gets an entry for that one file.
+- `oxlint-suppressions.json` is a baseline for the React and XState views only,
+  which are being replaced. It may shrink (`bun run lint --prune-suppressions`)
+  and never grow, and it goes when those views go.
 
 ## Dependency Management
 
@@ -206,8 +213,11 @@ package and any future workspace packages.
   truth for versions.
 
 Bun is the runtime and package manager for this repository, and the toolchain is
-TypeScript 7. Run the app with `bun run start` and the checks with `bun run
-typecheck`, `bun run lint`, and `bun run fmt:check`.
+TypeScript 7, run as `tsrs` with the Effect diagnostics patched in by
+`effect-tsgo` at install. Node runs the gate scripts; `package.json#engines`
+names its version. Run the app with `bun run start`, the quick checks with
+`bun run check` (typecheck, lint and formatting) and everything with
+`bun run gate`.
 
 ## Learning Effect, XState, React, and OpenTUI
 
@@ -259,14 +269,14 @@ Use Effect's own APIs instead of JavaScript built-ins. This is our house style.
 - **Define a service operation that takes arguments with
   `Effect.fn("<Service>.<operation>")`.** Define a zero-argument operation as
   a value, `Effect.gen(...)` piped to `Effect.withSpan("<Service>.<operation>")`
-  (`effecttsgo/lazy-effect` rejects zero-argument functions and
-  `effecttsgo/effect-fn-iife` rejects `Effect.fn(...)(...)()`). Pipe a single
+  (the type checker's `lazyEffect` rejects zero-argument functions and
+  `effectFnIife` rejects `Effect.fn(...)(...)()`). Pipe a single
   effect to `Effect.withSpan` without a generator. Use generator bodies and
   set span attributes with `Effect.annotateCurrentSpan`. A private step that
   does its own I/O, such as one HTTP request, gets a span the same way; thin
   wrappers and pure helpers stay untraced.
 
-The linter backstops some of this. Write it correctly the first time instead of
+The linter and the type checker backstop some of this. Write it correctly the first time instead of
 generating code that has to be refactored later.
 
 ## Skills
@@ -289,8 +299,6 @@ starting the matching task:
 - `opentui` - building terminal UIs with OpenTUI (Core, React, components,
   testing).
 - `herdr` - controlling the Herdr terminal multiplexer.
-- `install-anti-slop` (Dillon Mulroy) - updating the vendored anti-slop plugin
-  under `tools/oxlint/anti-slop/`.
 - `traits` - capturing Mark's coding preferences and checking work against them
   (see [Traits](#traits)). Its source is the installed `traits` package, so run
   `bun install` before `npx skills experimental_install`.
@@ -410,7 +418,7 @@ why.
 A raw timer escapes `TestClock`, so the virtual checks cannot see its delay or poll. `efftui/no-raw-timers` rejects one
 in `src/` outside tests and `src/testing`: `setTimeout` or `setInterval` bare or through `globalThis` or `global`, any
 value import of `timers`, `node:timers` or their `/promises` modules, and `Bun.sleep` or `sleep` imported from `bun`.
-`tools/oxlint/raw-timers.json` enables the rule, `oxlint.config.ts` spreads its rules, and the perf job runs it alone
+`oxlint.config.ts` enables the rule with the rest, and the perf job runs it alone from `tools/lint/raw-timers.json`
 with `bun run lint:timers`, so unrelated lint findings never fail that job. The rule rejects the forms a contributor
 would plausibly write and never rejects erased TypeScript (types, type-only imports and exports, `declare` and
 declaration files), though a `declare` never hides a runtime call. Aliases such as `const g = globalThis`, computed
@@ -477,8 +485,8 @@ bun run release version 0.1.0 --push                 # atomic push of main and v
 
 The tag push runs `release.yml`:
 
-1. `check`, on `ubuntu-24.04`: `release check --tag` runs typecheck, lint, fmt:check, the full test suite and
-   `perf:cpu` on the tagged commit.
+1. `check`, on `ubuntu-24.04`: `release check --tag` runs `gate` (typecheck, lint, the format check, the full test
+   suite, models and the fence) and `perf:cpu` on the tagged commit.
 2. `build`, on native `ubuntu-24.04`, `ubuntu-24.04-arm` and `macos-15` runners: `release build --tag`, then upload
    the staged tarballs and archives.
 3. `smoke`, on the same three runners after every `build`: download all staged tarballs and run `release smoke --tag`.
@@ -547,7 +555,7 @@ within that window. Artifacts count against the account's Actions storage quota.
 | Command                                        | Does                                                                                                  |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `release version <x.y.z> [--push]`             | Bump package.json on clean `main`, commit, annotated tag; `--push` pushes both                        |
-| `release check [--tag v<x.y.z>]`               | Run typecheck, lint, fmt:check, test and perf:cpu in a temporary HOME; stop at the first failure      |
+| `release check [--tag v<x.y.z>]`               | Run gate and perf:cpu in a temporary HOME; stop at the first failure                                  |
 | `release build [--tag v<x.y.z>]`               | Compile for this machine, stage its npm tarball, the launcher tarball and archive                     |
 | `release smoke [--tag v<x.y.z>]`               | Install the launcher globally with npm and Bun from a local registry; run `--version`, `doctor`, TUI  |
 | `release publish [--tag v<x.y.z>] [--dry-run]` | Publish all staged tarballs to npm, platforms first; skips published versions; `--dry-run` checks all |
@@ -577,7 +585,69 @@ Do this once, before the first real tag:
 5. Create the GitHub environment `release`, with a deployment rule that allows tags matching `v*` only. A required
    reviewer is optional and gives a manual gate before publishing.
 6. Create a fine-grained PAT: resource owner `mark-vella`, repository `efftui` only, `Contents: Read and
-write`, expiry at most one year (set a rotation reminder). Store it as the `release` environment secret
+   write`, expiry at most one year (set a rotation reminder). Store it as the `release` environment secret
    `EFFTUI_GITHUB_TOKEN`.
 7. Leave "immutable releases" off: `github-release` uploads assets after the release exists. The workflow's own
    `GITHUB_TOKEN` stays read-only; the PAT does the writing.
+
+# Tooling rules
+
+Run `bun run gate` before you finish a change. It runs typecheck, lint, the format check, tests, models and any `gate:*` script, then the fence, which plants bad code and fails if a tool accepts it. `bun run check` is the quick part without tests. Use only Bun, the manager that `package.json#packageManager` names. The gate scripts run on Node, so a bare `node` must be the version in `package.json#engines`.
+
+This section and the ones below it come from the reference setup. Where one of them contradicts a rule above, the rule above wins.
+
+When a check fails, fix the code. Do not weaken a compiler flag, a rule or a severity, and do not add an `oxlint-disable` comment or run `oxlint --suppress-all`.
+
+The root config files, `tools/oxlint/`, `tools/gate/` and the bundled files in `.agents/` came from a reference setup. `oxlint.config.ts` holds only this project's entries. In the other root files, add local entries after the reference entries. Do not change a reference entry. Reason: an update applies the reference diff file by file, and an edited line turns that into a hand merge.
+
+## Read before you start
+
+| When you are about to…                                                            | Read                               |
+| --------------------------------------------------------------------------------- | ---------------------------------- |
+| write the first service, port or adapter, or handle an error from another package | `.agents/guides/settle-errors.md`  |
+| build something with phases, or code that reads state, waits, then writes         | `.agents/guides/state-machines.md` |
+| add a package or an app, or import one package from another                       | `.agents/guides/packages.md`       |
+| test a rule that says always or never, write a fake with state, or fix a bug      | `.agents/guides/tests.md`          |
+| write or change a `*.tla.ts` model                                                | `.agents/guides/tla.md`            |
+| need a real-world Effect v4 reference codebase when in doubt                      | `.agents/effect-references.md`     |
+| touch `infra/` or run an `infra:*` script                                         | `infra/github/README.md`           |
+
+## Running tests
+
+`bun test <path>` while you edit, `bun test` for the whole suite. Tests run on `bun:test`, not Vitest, and follow [Testing Effects](#testing-effects): `testEffect(layer)` provides the services. Where a guide in `.agents/guides/` shows `@effect/vitest`, use that helper instead.
+
+## Effect gates
+
+Read Effect from `repos/effect/`, as [Learning Effect](#learning-effect-xstate-react-and-opentui) says: `LLMS.md`, `ai-docs/src` and `packages/effect/src`. Prefer a pattern from there over memory: Effect 4 differs from what you know. Its tests show real use, and its v3 migration notes help with old code. Search tools skip `repos/`, so name the path: `rg <term> repos/effect/packages`. When still in doubt about real-world Effect v4 architecture or patterns, check the curated repositories in `.agents/effect-references.md`.
+
+Our gates are stricter than those examples. Write these forms:
+
+- `import * as Effect from "effect/Effect"`, not `import { Effect } from "effect"`.
+- `Schema.TaggedError<NotFound, { readonly brand: unique symbol }>()(...)`. `Schema.Class` takes the same brand.
+- `NotFound.make({ ... })`, not `new NotFound({ ... })`.
+- `Effect.logError("failed", cause)` or `Effect.annotateLogs({ ... })`, with no values inside the message.
+
+## Exceptions
+
+An exception is a new entry in `overrides`, scoped to the files that need it: in `oxlint.config.ts` with a one-line reason and a fixture in `tools/fence/`, or at the end of the Effect plugin block in `tsconfig.json`. The fence fails when a lint entry has no fixture. Know these traps:
+
+- In `tsconfig.json` a glob needs a file part. `**/test/**` matches nothing and gives no warning. Write `**/test/**/*.ts`, then plant an error to see it work.
+- A later entry replaces an earlier entry's options for the same rule. It does not merge them. Repeat what you still need.
+- A type assertion is refused everywhere in `src/`. Outside it, one needs a `// SAFETY:` comment on the line above, and `as unknown as T` is refused even with one.
+- `effectrc/no-manual-tagged-type` also hits wire types you do not own and generic `_tag` constraints. Those files get an override.
+- Some messages point to the wrong fix. With `effect/Array` in scope, write `Array.sort(items, order)`, because the curried form trips `unicorn/no-array-sort`. With `effect/String` in scope, write `globalThis.String.raw`.
+
+Order for a clean run: `bun run lint --fix`, `bun run fmt`, `bun run lint`.
+
+## Adding a dependency
+
+Versions are exact and live in a named catalog: `runtime` for what the shipped program imports, `development` for the rest. Always name the catalog:
+
+```sh
+bun add <name> --catalog=runtime
+bun add -d <name> --catalog=development
+```
+
+## Checking traits
+
+Call `check_traits` with the changed paths before you finish, when the traits MCP server is connected. Omit `traitNames`. A project trait is another file in `.agents/traits/`.

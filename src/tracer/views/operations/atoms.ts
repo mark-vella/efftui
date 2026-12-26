@@ -1,6 +1,6 @@
+import { appRuntime } from "@efftui/app/runtime.ts"
 import { createActorAtoms } from "@xstate/effect/atom"
 
-import { appRuntime } from "@efftui/app/runtime.ts"
 import { operationsMachine } from "./machine.ts"
 import { operationsPane } from "./pane.ts"
 

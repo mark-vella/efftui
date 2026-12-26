@@ -1,19 +1,20 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
 import { Array, Effect, Layer, Option } from "effect"
 import { TestClock } from "effect/testing"
 
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
-import { noParent, someParent, span, spanJson, startedAt, succeededBetween, reported } from "@efftui/tracer/fixtures.ts"
-import { TraceScope } from "@efftui/tracer/TraceScope.ts"
+import { SpanFeed, spanStores } from "@efftui/testing/remote-session.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { TraceScope } from "@efftui/tracer/TraceScope.ts"
+import { noParent, someParent, span, spanJson, startedAt, succeededBetween, reported } from "@efftui/tracer/fixtures.ts"
 import * as Details from "@efftui/ui/details.ts"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
+
 import { flameMachine } from "./machine.ts"
 import type { FlameContext, FlameEvent } from "./machine.ts"
 import { flamePane } from "./pane.ts"
-import { SpanFeed, spanStores } from "@efftui/testing/remote-session.ts"
 
 type FlameActor = EffectActor<typeof flameMachine>
 
@@ -30,8 +31,8 @@ const request = (rootId: string, start: number) => [
     spanId: `${rootId}-query`,
     name: "db.query",
     status: succeededBetween(at(start + 2), at(start + 6)),
-    parent: someParent(spanJson({ spanId: rootId, name: "request" }))
-  })
+    parent: someParent(spanJson({ spanId: rootId, name: "request" })),
+  }),
 ]
 
 const laterRequests = Array.flatMap(Array.range(1, SpanTree.maxRetainedRoots), (index) => request(`later-${index}`, 20))
@@ -41,14 +42,14 @@ const chain = Array.map(Array.range(0, 7), (depth) =>
     spanId: `d${depth}`,
     name: `d${depth}`,
     status: succeededBetween(at(0), at(10)),
-    parent: depth === 0 ? noParent : someParent(spanJson({ spanId: `d${depth - 1}`, name: `d${depth - 1}` }))
-  })
+    parent: depth === 0 ? noParent : someParent(spanJson({ spanId: `d${depth - 1}`, name: `d${depth - 1}` })),
+  }),
 )
 
 const after = (actor: FlameActor, events: ReadonlyArray<FlameEvent>, settled: (context: FlameContext) => boolean) =>
   Effect.forEach(events, (event) => send(actor, event), { discard: true }).pipe(
     Effect.andThen(waitFor(actor, (snapshot) => settled(snapshot.context))),
-    Effect.map((snapshot) => snapshot.context)
+    Effect.map((snapshot) => snapshot.context),
   )
 
 const presses = (count: number, type: "BOX.CHILD" | "BOX.PARENT"): ReadonlyArray<FlameEvent> =>
@@ -63,7 +64,7 @@ const startFlame = Effect.fnUntraced(function* (messages: ReadonlyArray<SpanTree
   yield* after(
     actor,
     [{ type: "PANE.SHOWN" }, { type: "VIEWPORT.RESIZED", columns: 40, rows }],
-    ({ tree, body }) => tree.roots.length > 0 && body.columns === 40
+    ({ tree, body }) => tree.roots.length > 0 && body.columns === 40,
   )
 
   return actor
@@ -80,8 +81,8 @@ const lineText = (context: FlameContext, index: number) =>
       Text: ({ text }) => text,
       Fact: ({ label, value }) => `${label}: ${value}`,
       Hint: ({ text }) => text,
-      Blank: () => ""
-    })
+      Blank: () => "",
+    }),
   })
 
 const pathOf = (context: FlameContext): string => lineText(context, 0)
@@ -90,8 +91,8 @@ const rowTexts = (context: FlameContext) =>
   Array.map(flamePane(context).rows, (row) =>
     Array.join(
       Array.map(row.runs, ({ text, fill }) => (fill === "selected" ? `[${text.trimEnd()}]` : text)),
-      ""
-    ).trimEnd()
+      "",
+    ).trimEnd(),
   )
 
 const totalFigure = (context: FlameContext): ReadonlyArray<string> =>
@@ -113,7 +114,7 @@ for (const { where, layer } of spanStores) {
             const zoomed = yield* after(
               actor,
               [{ type: "SCOPE.TOGGLE" }, { type: "BOX.CHILD" }, { type: "ZOOM.IN" }],
-              ({ zoom }) => zoom.length === 1
+              ({ zoom }) => zoom.length === 1,
             )
 
             yield* ingestAll(laterRequests)
@@ -125,9 +126,9 @@ for (const { where, layer } of spanStores) {
             expect([headerOf(evicted), pathOf(evicted), evicted.zoom]).toEqual([
               "Flame · all 500 traces · zoomed",
               "request / db.query",
-              ["request", "db.query"]
+              ["request", "db.query"],
             ])
-          })
+          }),
       )
 
       it.effect("rows scroll to keep the selection on screen when the icicle is deeper than the pane", () =>
@@ -139,9 +140,9 @@ for (const { where, layer } of spanStores) {
 
           expect([rowTexts(deepest), rowTexts(top)]).toEqual([
             ["d4 · 10.0ms", "d5 · 10.0ms", "d6 · 10.0ms", "[d7 · 10.0ms]"],
-            ["[all traces · 10.0ms]", "d0 · 10.0ms", "d1 · 10.0ms", "d2 · 10.0ms"]
+            ["[all traces · 10.0ms]", "d0 · 10.0ms", "d1 · 10.0ms", "d2 · 10.0ms"],
           ])
-        })
+        }),
       )
 
       it.effect(
@@ -157,13 +158,13 @@ for (const { where, layer } of spanStores) {
               after(
                 actor,
                 [{ type: "VIEWPORT.RESIZED", columns, rows: 10 }],
-                (context) => context.body.columns === columns
+                (context) => context.body.columns === columns,
               )
 
             const reading = (context: FlameContext) => [
               actor.getSnapshot().value,
               millisOf(context.now),
-              totalFigure(context)
+              totalFigure(context),
             ]
 
             yield* after(actor, [], ({ tree }) => tree.roots.length > 0)
@@ -176,8 +177,8 @@ for (const { where, layer } of spanStores) {
               yield* after(
                 actor,
                 [{ type: "PANE.SHOWN" }, { type: "BOX.CHILD" }],
-                ({ selected, now }) => selected.length === 1 && millisOf(now) === 1012
-              )
+                ({ selected, now }) => selected.length === 1 && millisOf(now) === 1012,
+              ),
             )
 
             yield* TestClock.adjust("100 millis")
@@ -195,9 +196,9 @@ for (const { where, layer } of spanStores) {
               [{ shown: "ticking" }, 1012, ["total 1.01s+"]],
               [{ shown: "ticking" }, 1112, ["total 1.11s+"]],
               [{ shown: "still" }, 1112, ["total 1.15s"]],
-              [{ shown: "still" }, 1112, ["total 1.15s"]]
+              [{ shown: "still" }, 1112, ["total 1.15s"]],
             ])
-          })
+          }),
       )
 
       it.effect(
@@ -208,7 +209,7 @@ for (const { where, layer } of spanStores) {
             yield* after(
               actor,
               [{ type: "BOX.CHILD" }, ...Array.makeBy(3, () => ({ type: "DETAILS.SCROLL_DOWN" as const }))],
-              scrolled(3)
+              scrolled(3),
             )
             yield* ingestAll(request("third", 40))
             yield* TestClock.adjust("100 millis")
@@ -216,7 +217,7 @@ for (const { where, layer } of spanStores) {
             const changed = yield* after(actor, [], ({ tree }) => tree.roots.length === 3)
 
             const reshown = yield* after(actor, [{ type: "PANE.HIDDEN" }, { type: "PANE.SHOWN" }], () =>
-              actor.getSnapshot().matches("shown")
+              actor.getSnapshot().matches("shown"),
             )
 
             const moved = yield* after(actor, [{ type: "BOX.CHILD" }], ({ selected }) => selected.length === 2)
@@ -224,17 +225,17 @@ for (const { where, layer } of spanStores) {
             yield* after(
               actor,
               [{ type: "BOX.PARENT" }, ...Array.makeBy(2, () => ({ type: "DETAILS.SCROLL_DOWN" as const }))],
-              scrolled(2)
+              scrolled(2),
             )
 
             const rescoped = yield* after(actor, [{ type: "SCOPE.TOGGLE" }], ({ scope }) =>
-              TraceScope.guards.Trace(scope)
+              TraceScope.guards.Trace(scope),
             )
 
             expect([changed.detailsTop, reshown.detailsTop, moved.detailsTop, rescoped.detailsTop]).toEqual([
-              3, 3, 0, 0
+              3, 3, 0, 0,
             ])
-          })
+          }),
       )
     })
   })

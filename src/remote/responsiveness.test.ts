@@ -1,6 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
-import { createEffectActor, setupEffect } from "@xstate/effect"
 import type { Pull, Scope } from "effect"
 import {
   Array,
@@ -22,21 +20,24 @@ import {
   Schedule,
   Schema,
   Sink,
-  Stream
+  Stream,
 } from "effect"
 import { Sse } from "effect/encoding"
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
 import { TestClock } from "effect/testing"
 
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { SessionEvent } from "@efftui/server/Api.ts"
 import type { SpansRevision } from "@efftui/server/Api.ts"
-import { subscribe } from "@efftui/server/events.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
+import { subscribe } from "@efftui/server/events.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { sessionApi, sessionCredentials } from "@efftui/testing/session-api.ts"
-import { reported, someParent, span, spanJson, startedAt, succeededBetween } from "@efftui/tracer/fixtures.ts"
 import { SpanStore, treeChanges } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { reported, someParent, span, spanJson, startedAt, succeededBetween } from "@efftui/tracer/fixtures.ts"
+import { createEffectActor, setupEffect } from "@xstate/effect"
+
 import { remoteServices } from "./layer.ts"
 
 type SessionServices = Layer.Success<ReturnType<typeof sessionApi>>
@@ -68,10 +69,10 @@ const announcements = (announced: Ref.Ref<number>) =>
       Stream.decodeText,
       Stream.pipeThroughChannel(Sse.decodeDataSchema(Schema.toCodecJson(SessionEvent))),
       Stream.runForEach(({ data }) =>
-        pipe(data, SessionEvent.isAnyOf(["spans.changed"])) ? Ref.update(announced, Number.increment) : Effect.void
+        pipe(data, SessionEvent.isAnyOf(["spans.changed"])) ? Ref.update(announced, Number.increment) : Effect.void,
       ),
-      Effect.as([undefined] as const)
-    )
+      Effect.as([undefined] as const),
+    ),
   )
 
 const counted = (announced: Ref.Ref<number>) => (response: HttpClientResponse.HttpClientResponse) =>
@@ -81,14 +82,14 @@ const counted = (announced: Ref.Ref<number>) => (response: HttpClientResponse.Ht
     Effect.map((body) =>
       HttpClientResponse.fromWeb(
         response.request,
-        new Response(body, { status: response.status, headers: response.headers })
-      )
-    )
+        new Response(body, { status: response.status, headers: response.headers }),
+      ),
+    ),
   )
 
 const measured = (answered: Ref.Ref<ReadonlyArray<Answered>>) => (response: HttpClientResponse.HttpClientResponse) =>
   Effect.flatMap(response.arrayBuffer, (body) =>
-    Ref.update(answered, Array.append({ path: pathOf(response.request.url), bytes: body.byteLength }))
+    Ref.update(answered, Array.append({ path: pathOf(response.request.url), bytes: body.byteLength })),
   ).pipe(Effect.as(response))
 
 const probedClient = ({ requested, answered, announced, held }: Probe["Service"]) =>
@@ -99,16 +100,16 @@ const probedClient = ({ requested, answered, announced, held }: Probe["Service"]
         HttpClient.mapRequestEffect((request) =>
           Ref.update(requested, Array.append(pathOf(request.url))).pipe(
             Effect.andThen(pathOf(request.url) === treePath ? held.await : Effect.void),
-            Effect.as(request)
-          )
+            Effect.as(request),
+          ),
         ),
         HttpClient.transformResponse((responded) =>
           Effect.flatMap(responded, (response) =>
-            pathOf(response.request.url) === eventsPath ? counted(announced)(response) : measured(answered)(response)
-          )
-        )
-      )
-    )
+            pathOf(response.request.url) === eventsPath ? counted(announced)(response) : measured(answered)(response),
+          ),
+        ),
+      ),
+    ),
   ).pipe(Layer.provide(FetchHttpClient.layer))
 
 const probed = Layer.effect(
@@ -122,9 +123,9 @@ const probed = Layer.effect(
       requested: yield* Ref.make<ReadonlyArray<string>>([]),
       answered: yield* Ref.make<ReadonlyArray<Answered>>([]),
       announced: yield* Ref.make(0),
-      held: yield* Latch.make(true)
+      held: yield* Latch.make(true),
     })
-  })
+  }),
 ).pipe(Layer.provide([BunServices.layer, BunCrypto.layer]))
 
 const it = testEffect(probed)
@@ -148,13 +149,13 @@ const withinReal = <R>(condition: Effect.Effect<boolean, never, R>, real: Durati
     Effect.repeat({ until: (done: boolean) => done, schedule: Schedule.spaced(Duration.millis(5)) }),
     Effect.timeoutOption(real),
     Effect.map(Option.isSome),
-    TestClock.withLive
+    TestClock.withLive,
   )
 
 const virtualDelay = Effect.fnUntraced(function* <R>(
   condition: Effect.Effect<boolean, never, R>,
   limitMillis: number,
-  stepBy: Duration.Duration = step
+  stepBy: Duration.Duration = step,
 ): Effect.fn.Return<Option.Option<number>, never, R> {
   const by = Duration.toMillis(stepBy)
 
@@ -173,7 +174,7 @@ const setupStep = Duration.millis(100)
 
 const reached = Effect.fnUntraced(function* <R>(
   condition: Effect.Effect<boolean, never, R>,
-  what: string
+  what: string,
 ): Effect.fn.Return<void, never, R> {
   expect(Option.isSome(yield* virtualDelay(condition, 2000, setupStep)), `${what} within 2 virtual s`).toBe(true)
 })
@@ -182,7 +183,7 @@ const sessionSpans = Probe.useSync(({ session }) => Context.get(session, SpanSto
 
 const ingest = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
   Effect.flatMap(sessionSpans, (spans) =>
-    Effect.forEach(messages, (message) => spans.ingest(reported(message)), { discard: true })
+    Effect.forEach(messages, (message) => spans.ingest(reported(message)), { discard: true }),
   )
 
 const holds = (tree: SpanTree.SpanTree, spanId: string) => HashMap.has(tree.nodes, spanId)
@@ -193,11 +194,11 @@ const remoteHolds = (trace: ReadonlyArray<SpanTree.Telemetry>) =>
   SpanStore.use((store) => Effect.map(store.tree, (tree) => Array.every(trace, ({ spanId }) => holds(tree, spanId))))
 
 const treeRequests = Probe.use(({ requested }) =>
-  Effect.map(Ref.get(requested), (paths) => Array.filter(paths, (path) => path === treePath).length)
+  Effect.map(Ref.get(requested), (paths) => Array.filter(paths, (path) => path === treePath).length),
 )
 
 const treeAnswers = Probe.use(({ answered }) =>
-  Effect.map(Ref.get(answered), (all) => Array.filter(all, ({ path }) => path === treePath).length)
+  Effect.map(Ref.get(answered), (all) => Array.filter(all, ({ path }) => path === treePath).length),
 )
 
 const settled = Effect.gen(function* () {
@@ -209,7 +210,7 @@ const settled = Effect.gen(function* () {
 })
 
 const attached = Effect.fnUntraced(function* <A, E, R>(
-  body: Effect.Effect<A, E, R>
+  body: Effect.Effect<A, E, R>,
 ): Effect.fn.Return<A, E | Layer.Error<Remote>, Exclude<R, Layer.Success<Remote>> | Probe | Scope.Scope> {
   const probe = yield* Probe
   const endpoint = Context.get(probe.session, SessionEndpoint)
@@ -217,12 +218,12 @@ const attached = Effect.fnUntraced(function* <A, E, R>(
   const building = yield* remoteServices({ apiUrl: endpoint.apiUrl, password: endpoint.password }).pipe(
     Layer.provide(probedClient(probe)),
     Layer.build,
-    Effect.forkScoped
+    Effect.forkScoped,
   )
 
   yield* reached(
     Effect.sync(() => building.pollUnsafe() !== undefined),
-    "the remote layer was built"
+    "the remote layer was built",
   )
 
   const context = yield* Fiber.join(building)
@@ -232,7 +233,7 @@ const attached = Effect.fnUntraced(function* <A, E, R>(
 
 const ingestAsOneChange = Effect.fnUntraced(function* (
   trace: ReadonlyArray<SpanTree.Telemetry>,
-  leadingSpanId: string
+  leadingSpanId: string,
 ) {
   yield* ingest([root(leadingSpanId)])
   yield* reached(remoteShows(leadingSpanId), `${leadingSpanId} reached the remote store`)
@@ -253,7 +254,7 @@ const attachedAndReady = <A, E, R>(body: Effect.Effect<A, E, R>) =>
       yield* settled
 
       return yield* body
-    })
+    }),
   )
 
 const root = (spanId: string) => span({ spanId, traceId: spanId, name: spanId, status: startedAt("1") })
@@ -267,7 +268,7 @@ const childJson = (index: number) =>
     name: "large.child",
     status: succeededBetween("2", "3"),
     parent: someParent(rootJson),
-    attributes: `[["child.index",${index}]]`
+    attributes: `[["child.index",${index}]]`,
   })
 
 const traceOf = (leaves: number): ReadonlyArray<SpanTree.Telemetry> => [
@@ -279,7 +280,7 @@ const traceOf = (leaves: number): ReadonlyArray<SpanTree.Telemetry> => [
       name: "large.child",
       status: succeededBetween("2", "3"),
       parent: someParent(rootJson),
-      attributes: `[["child.index",${index}]]`
+      attributes: `[["child.index",${index}]]`,
     }),
     ...Array.map(Array.range(1, leaves), (leaf) =>
       span({
@@ -288,10 +289,10 @@ const traceOf = (leaves: number): ReadonlyArray<SpanTree.Telemetry> => [
         name: "large.leaf",
         status: succeededBetween("2", "3"),
         parent: someParent(childJson(index)),
-        attributes: `[["leaf.index",${leaf}]]`
-      })
-    )
-  ])
+        attributes: `[["leaf.index",${leaf}]]`,
+      }),
+    ),
+  ]),
 ]
 
 const largeTrace = traceOf(100)
@@ -299,7 +300,7 @@ const largeTrace = traceOf(100)
 const branchIds = [
   "large.root",
   ...Array.map(Array.range(1, 10), (index) => `child-${index}`),
-  ...Array.map(Array.range(1, 100), (leaf) => `leaf-10-${leaf}`)
+  ...Array.map(Array.range(1, 100), (leaf) => `leaf-10-${leaf}`),
 ]
 
 const largeBranch = Array.filter(largeTrace, (telemetry) => Array.contains(branchIds, telemetry.spanId))
@@ -310,7 +311,7 @@ const lateLeaf = (spanId: string) =>
     traceId: "large",
     name: "large.leaf",
     status: succeededBetween("4", "5"),
-    parent: someParent(childJson(10))
+    parent: someParent(childJson(10)),
   })
 
 const fullTreeBytes = Effect.gen(function* () {
@@ -324,8 +325,8 @@ const fullTreeBytes = Effect.gen(function* () {
   Effect.provide(FetchHttpClient.layer),
   Effect.provideServiceEffect(
     SessionEndpoint,
-    Probe.useSync(({ session }) => Context.get(session, SessionEndpoint))
-  )
+    Probe.useSync(({ session }) => Context.get(session, SessionEndpoint)),
+  ),
 )
 
 const treeAnswersSince = (count: number) =>
@@ -333,9 +334,9 @@ const treeAnswersSince = (count: number) =>
     Effect.map(Ref.get(answered), (all) =>
       Array.drop(
         Array.filter(all, ({ path }) => path === treePath),
-        count
-      )
-    )
+        count,
+      ),
+    ),
   )
 
 const invalidationBytes = Effect.fnUntraced(function* (trace: ReadonlyArray<SpanTree.Telemetry>, leaf: string) {
@@ -364,11 +365,11 @@ const Viewed = Schema.Struct({ tree: SpanTree.SpanTreeSchema })
 
 const viewMachine = setupEffect({
   schemas: { context: Viewed, events: { "TREE.CHANGED": Viewed } },
-  actors: { treeChanges: treeChanges() }
+  actors: { treeChanges: treeChanges() },
 }).createMachine({
   context: { tree: SpanTree.empty },
   invoke: { src: "treeChanges" },
-  on: { "TREE.CHANGED": ({ event }) => ({ context: { tree: event.tree } }) }
+  on: { "TREE.CHANGED": ({ event }) => ({ context: { tree: event.tree } }) },
 })
 
 const busyStream = Array.map(Array.range(0, 20), (index) => ({ spanId: `busy-${index}`, at: index * 50 }))
@@ -384,21 +385,21 @@ const busyDelays = Effect.fnUntraced(function* (shown: (spanId: string) => Effec
     yield* ingest(
       Array.map(
         Array.filter(busyStream, ({ at }) => at === millis),
-        ({ spanId }) => root(spanId)
-      )
+        ({ spanId }) => root(spanId),
+      ),
     )
 
     const pending = Array.filter(
       busyStream,
-      ({ spanId, at }) => at <= millis && !Array.some(seen, (done) => done.spanId === spanId)
+      ({ spanId, at }) => at <= millis && !Array.some(seen, (done) => done.spanId === spanId),
     )
 
     yield* withinReal(
       Effect.map(
         Effect.forEach(pending, ({ spanId }) => shown(spanId)),
-        Array.every(Boolean)
+        Array.every(Boolean),
       ),
-      realWaitPerBusyStep
+      realWaitPerBusyStep,
     )
 
     for (const { spanId, at } of pending) {
@@ -426,7 +427,7 @@ const delayText = Option.match({ onNone: () => "never", onSome: (millis: number)
 describe("remote TUI responsiveness gate", () => {
   for (const { held, trace, arriving } of [
     { held: "an empty session", trace: [], arriving: root("quiet") },
-    { held: "a 1,011-span trace", trace: largeTrace, arriving: lateLeaf("late-leaf") }
+    { held: "a 1,011-span trace", trace: largeTrace, arriving: lateLeaf("late-leaf") },
   ]) {
     it.effect(
       `a span reaching ${held} shows in the remote store with no scheduled delay`,
@@ -441,11 +442,11 @@ describe("remote TUI responsiveness gate", () => {
 
             expect(
               Option.isSome(delay),
-              `${arriving.spanId} took more than ${quietCeilingMillis} virtual ms to reach the remote store`
+              `${arriving.spanId} took more than ${quietCeilingMillis} virtual ms to reach the remote store`,
             ).toBe(true)
-          })
+          }),
         ),
-      30_000
+      30_000,
     )
   }
 
@@ -466,13 +467,13 @@ describe("remote TUI responsiveness gate", () => {
 
           expect(
             Array.map(late, ({ spanId, delay }) => `${spanId}: ${delayText(delay)}`),
-            `spans that took more than ${viewCeilingMillis} virtual ms to reach the Tracer views`
+            `spans that took more than ${viewCeilingMillis} virtual ms to reach the Tracer views`,
           ).toEqual([])
 
           expect(seen.length).toBe(busyStream.length)
-        })
+        }),
       ),
-    60_000
+    60_000,
   )
 
   it.effect(
@@ -493,13 +494,13 @@ describe("remote TUI responsiveness gate", () => {
                 "session.snapshot": () => Deferred.succeed(snapshot, undefined),
                 "spans.changed": ({ spans }) =>
                   Ref.update(changes, Array.append(spans)).pipe(
-                    Effect.andThen(spans.treeRevision > 0 ? Deferred.succeed(cleared, undefined) : Effect.void)
-                  )
+                    Effect.andThen(spans.treeRevision > 0 ? Deferred.succeed(cleared, undefined) : Effect.void),
+                  ),
               }),
-              Match.orElse(() => Effect.void)
-            )
+              Match.orElse(() => Effect.void),
+            ),
           ),
-          Effect.forkScoped
+          Effect.forkScoped,
         )
 
         yield* Deferred.await(snapshot)
@@ -509,8 +510,8 @@ describe("remote TUI responsiveness gate", () => {
           yield* ingest(
             Array.map(
               Array.filter(busyStream, ({ at }) => at === millis),
-              ({ spanId }) => root(spanId)
-            )
+              ({ spanId }) => root(spanId),
+            ),
           )
 
           if (millis < busyWindowMillis) {
@@ -526,7 +527,7 @@ describe("remote TUI responsiveness gate", () => {
 
         expect(sent).toBeLessThanOrEqual(Math.floor(busyWindowMillis / throttleMillis) + 1)
       }),
-    30_000
+    30_000,
   )
 
   it.effect(
@@ -547,9 +548,9 @@ describe("remote TUI responsiveness gate", () => {
           const idle = Array.drop(yield* Ref.get(requested), before)
 
           expect(idle).toEqual([])
-        })
+        }),
       ),
-    30_000
+    30_000,
   )
 
   it.effect(
@@ -570,7 +571,7 @@ describe("remote TUI responsiveness gate", () => {
 
               const heardAll = yield* withinReal(
                 Effect.map(Ref.get(announced), (count) => count >= heard + index),
-                Duration.seconds(2)
+                Duration.seconds(2),
               )
 
               expect(heardAll, `the client heard spans.changed ${index} of ${changes} within 2 s`).toBe(true)
@@ -592,9 +593,9 @@ describe("remote TUI responsiveness gate", () => {
 
           expect(five).toBeLessThanOrEqual(2)
           expect(twenty).toBe(five)
-        })
+        }),
       ),
-    30_000
+    30_000,
   )
 
   it.effect(
@@ -607,9 +608,9 @@ describe("remote TUI responsiveness gate", () => {
 
           expect(many).toBeLessThanOrEqual(Math.floor(invalidationCleanBytes * byteGrowth))
           expect(many - few).toBeLessThanOrEqual(invalidationTreeSlackBytes)
-        })
+        }),
       ),
-    30_000
+    30_000,
   )
 
   it.effect(
@@ -622,6 +623,6 @@ describe("remote TUI responsiveness gate", () => {
 
         expect(bytes).toBeLessThanOrEqual(Math.floor(fullTreeCleanBytes * byteGrowth))
       }),
-    30_000
+    30_000,
   )
 })

@@ -1,9 +1,9 @@
-import { BunCrypto, BunHttpServer } from "@effect/platform-bun"
 import { Array, ConfigProvider, Context, Effect, Layer, Option, Ref, Schema } from "effect"
 import { Digest } from "effect/crypto"
 import { Hex } from "effect/encoding"
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http"
 
+import { BunCrypto, BunHttpServer } from "@effect/platform-bun"
 import { GitHub } from "@efftui/release/github/GitHub.ts"
 
 export const fakeToken = "github_pat_fake_0123456789abcdef"
@@ -54,7 +54,7 @@ const CreateReleaseBody = Schema.Struct({ tag_name: Schema.String, prerelease: S
 const alreadyExists = (resource: string, field: string) =>
   HttpServerResponse.jsonUnsafe(
     { message: "Validation Failed", errors: [{ resource, code: "already_exists", field }] },
-    { status: 422 }
+    { status: 422 },
   )
 
 const notFound = HttpServerResponse.jsonUnsafe({ message: "Not Found" }, { status: 404 })
@@ -93,13 +93,13 @@ export class FakeGitHub extends Context.Service<
           requests: [],
           everyRequestStatus: Option.none(),
           nextCreateStatus: Option.none(),
-          nextUpload: Option.none()
+          nextUpload: Option.none(),
         })
 
         const digestOf = (bytes: Uint8Array) =>
           crypto.digest(Digest.sha256, bytes).pipe(
             Effect.map((digest) => `sha256:${Hex.encode(digest)}`),
-            Effect.orDie
+            Effect.orDie,
           )
 
         const releaseJson = (release: StoredRelease) => ({
@@ -108,7 +108,7 @@ export class FakeGitHub extends Context.Service<
           html_url: `https://github.com/${fakeRepository}/releases/tag/${release.tag}`,
           upload_url: `${baseUrl}/uploads/repos/${fakeRepository}/releases/${release.id}/assets{?name,label}`,
           prerelease: release.prerelease,
-          assets: release.assets
+          assets: release.assets,
         })
 
         const insertRelease = (tag: string, prerelease: boolean, assets: ReadonlyArray<Omit<StoredAsset, "id">>) =>
@@ -117,18 +117,18 @@ export class FakeGitHub extends Context.Service<
               id: current.nextId,
               tag,
               prerelease,
-              assets: Array.map(assets, (asset, index) => ({ ...asset, id: current.nextId + index + 1 }))
+              assets: Array.map(assets, (asset, index) => ({ ...asset, id: current.nextId + index + 1 })),
             }
 
             return [
               release,
-              { ...current, nextId: current.nextId + assets.length + 1, releases: [...current.releases, release] }
+              { ...current, nextId: current.nextId + assets.length + 1, releases: [...current.releases, release] },
             ]
           })
 
         const releaseByTag = (tag: string) =>
           Ref.get(state).pipe(
-            Effect.map((current) => Array.findFirst(current.releases, (release) => release.tag === tag))
+            Effect.map((current) => Array.findFirst(current.releases, (release) => release.tag === tag)),
           )
 
         const findRelease = Effect.gen(function* () {
@@ -137,7 +137,7 @@ export class FakeGitHub extends Context.Service<
 
           return Option.match(release, {
             onNone: () => notFound,
-            onSome: (found) => HttpServerResponse.jsonUnsafe(releaseJson(found))
+            onSome: (found) => HttpServerResponse.jsonUnsafe(releaseJson(found)),
           })
         })
 
@@ -153,12 +153,12 @@ export class FakeGitHub extends Context.Service<
 
           const answer = yield* Ref.modify(state, (current): [Option.Option<number>, State] => [
             current.nextCreateStatus,
-            { ...current, nextCreateStatus: Option.none() }
+            { ...current, nextCreateStatus: Option.none() },
           ])
 
           return Option.match(answer, {
             onNone: () => HttpServerResponse.jsonUnsafe(releaseJson(release), { status: 201 }),
-            onSome: (status) => (status === 422 ? alreadyExists("Release", "tag_name") : serverError(status))
+            onSome: (status) => (status === 422 ? alreadyExists("Release", "tag_name") : serverError(status)),
           })
         })
 
@@ -168,7 +168,7 @@ export class FakeGitHub extends Context.Service<
           const deleted = yield* Ref.modify(state, (current): [boolean, State] => {
             const releases = Array.map(current.releases, (release) => ({
               ...release,
-              assets: Array.filter(release.assets, (asset) => `${asset.id}` !== id)
+              assets: Array.filter(release.assets, (asset) => `${asset.id}` !== id),
             }))
 
             const before = Array.flatMap(current.releases, (release) => release.assets).length
@@ -210,35 +210,35 @@ export class FakeGitHub extends Context.Service<
             (latest): [readonly [StoredAsset, Option.Option<number>], State] => {
               const assetState = Option.match(latest.nextUpload, {
                 onNone: (): AssetState => "uploaded",
-                onSome: (next) => next.state
+                onSome: (next) => next.state,
               })
 
               const stored: StoredAsset = {
                 id: latest.nextId,
                 name,
                 state: assetState,
-                digest: assetState === "uploaded" ? digest : null
+                digest: assetState === "uploaded" ? digest : null,
               }
 
               const releases = Array.map(latest.releases, (candidate) =>
-                candidate.id === release.value.id ? { ...candidate, assets: [...candidate.assets, stored] } : candidate
+                candidate.id === release.value.id ? { ...candidate, assets: [...candidate.assets, stored] } : candidate,
               )
 
               return [
                 [stored, Option.map(latest.nextUpload, (next) => next.status)],
-                { ...latest, nextId: latest.nextId + 1, releases, nextUpload: Option.none() }
+                { ...latest, nextId: latest.nextId + 1, releases, nextUpload: Option.none() },
               ]
-            }
+            },
           )
 
           return Option.match(answer, {
             onNone: () => HttpServerResponse.jsonUnsafe(asset, { status: 201 }),
-            onSome: serverError
+            onSome: serverError,
           })
         })
 
         const record = Effect.fnUntraced(function* <E, R>(
-          app: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+          app: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
         ) {
           const request = yield* HttpServerRequest.HttpServerRequest
           const body = yield* request.arrayBuffer.pipe(Effect.orDie)
@@ -248,7 +248,7 @@ export class FakeGitHub extends Context.Service<
           const response = yield* Option.match(forced, {
             onNone: () => app,
             onSome: (code) =>
-              Effect.succeed(HttpServerResponse.jsonUnsafe({ message: "Bad credentials" }, { status: code }))
+              Effect.succeed(HttpServerResponse.jsonUnsafe({ message: "Bad credentials" }, { status: code })),
           })
 
           const recorded: RecordedRequest = {
@@ -260,7 +260,7 @@ export class FakeGitHub extends Context.Service<
             contentType: request.headers["content-type"],
             contentLength: request.headers["content-length"],
             body: decoder.decode(body),
-            status: response.status
+            status: response.status,
           }
 
           yield* Ref.update(state, (current) => ({ ...current, requests: [...current.requests, recorded] }))
@@ -272,7 +272,7 @@ export class FakeGitHub extends Context.Service<
           HttpRouter.route("GET", "/repos/:owner/:repo/releases/tags/:tag", findRelease),
           HttpRouter.route("POST", "/repos/:owner/:repo/releases", createRelease),
           HttpRouter.route("DELETE", "/repos/:owner/:repo/releases/assets/:id", deleteAsset),
-          HttpRouter.route("POST", "/uploads/repos/:owner/:repo/releases/:id/assets", uploadAsset)
+          HttpRouter.route("POST", "/uploads/repos/:owner/:repo/releases/:id/assets", uploadAsset),
         ])
 
         const fake = FakeGitHub.of({
@@ -281,35 +281,35 @@ export class FakeGitHub extends Context.Service<
             Effect.forEach(assets, (asset): Effect.Effect<Omit<StoredAsset, "id">> =>
               asset.state === "uploaded"
                 ? digestOf(new TextEncoder().encode(asset.content)).pipe(
-                    Effect.map((digest) => ({ name: asset.name, state: asset.state, digest }))
+                    Effect.map((digest) => ({ name: asset.name, state: asset.state, digest })),
                   )
-                : Effect.succeed({ name: asset.name, state: asset.state, digest: null })
+                : Effect.succeed({ name: asset.name, state: asset.state, digest: null }),
             ).pipe(
               Effect.flatMap((stored) => insertRelease(tag, false, stored)),
-              Effect.asVoid
+              Effect.asVoid,
             ),
           answerEveryRequestWith: (status) =>
             Ref.update(state, (current) => ({ ...current, everyRequestStatus: Option.some(status) })),
           storeNextReleaseThenAnswer: (status) =>
             Ref.update(state, (current) => ({ ...current, nextCreateStatus: Option.some(status) })),
           storeNextAssetThenAnswer: (assetState, status) =>
-            Ref.update(state, (current) => ({ ...current, nextUpload: Option.some({ state: assetState, status }) }))
+            Ref.update(state, (current) => ({ ...current, nextUpload: Option.some({ state: assetState, status }) })),
         })
 
         const configuration = ConfigProvider.layer(
           ConfigProvider.fromUnknown({
             EFFTUI_GITHUB_TOKEN: Option.getOrUndefined(token),
             GITHUB_REPOSITORY: fakeRepository,
-            GITHUB_API_URL: baseUrl
-          })
+            GITHUB_API_URL: baseUrl,
+          }),
         )
 
         return Layer.mergeAll(
           Layer.succeed(FakeGitHub, fake),
           GitHub.layer.pipe(Layer.provide(configuration)),
-          HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true, middleware: record })
+          HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true, middleware: record }),
         )
-      })
+      }),
     ).pipe(Layer.provideMerge([BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 }), BunCrypto.layer]))
 
   static readonly layer = FakeGitHub.layerWithToken(Option.some(fakeToken))

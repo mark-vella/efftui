@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { Array } from "effect"
 
 import { rowText } from "@efftui/metrics/Run.ts"
+
 import { lineChart } from "./LineChart.ts"
 
 const asText = () => (value: number) => `${value}`
@@ -15,7 +16,7 @@ describe("lineChart", () => {
       "3┤       ╭", //
       "2┤      ╭╯",
       "1┤     ╭╯ ",
-      "0┤     ╯  "
+      "0┤     ╯  ",
     ])
   })
 
@@ -24,7 +25,7 @@ describe("lineChart", () => {
       "6┤   ╭╮ ", //
       "4┤   ││╭",
       "2┤   │││",
-      "0┤   ╯╰╯"
+      "0┤   ╯╰╯",
     ])
   })
 
@@ -42,7 +43,7 @@ describe("lineChart", () => {
       "   │   │  ",
       "   │   │  ",
       "   │   │  ",
-      "  0┤   ╯  "
+      "  0┤   ╯  ",
     ])
   })
 
@@ -54,7 +55,7 @@ describe("lineChart", () => {
       "  1┤ ╯╰╯",
       "0.5┤    ",
       "   │    ",
-      "  0┤    "
+      "  0┤    ",
     ])
   })
 
@@ -62,7 +63,7 @@ describe("lineChart", () => {
     expect(chartText([5, 5, 5], 10, 3)).toEqual([
       "5┤      ──", //
       " │        ",
-      "0┤        "
+      "0┤        ",
     ])
   })
 
@@ -70,7 +71,7 @@ describe("lineChart", () => {
     expect(chartText([4], 6, 3)).toEqual([
       "4┤   ─", //
       "2┤    ",
-      "0┤    "
+      "0┤    ",
     ])
   })
 
@@ -78,7 +79,7 @@ describe("lineChart", () => {
     expect(chartText([0, 0, 0], 6, 3)).toEqual([
       " │    ", //
       " │    ",
-      "0┤  ──"
+      "0┤  ──",
     ])
   })
 
@@ -86,7 +87,7 @@ describe("lineChart", () => {
     expect(chartText([100, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 6, 3)).toEqual([
       "10┤╭──", //
       " 5┤╯  ",
-      " 0┤   "
+      " 0┤   ",
     ])
   })
 
@@ -94,10 +95,10 @@ describe("lineChart", () => {
     const plot = lineChart(
       [
         { values: [100, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], ink: "line" },
-        { values: [3, 4], ink: "secondLine" }
+        { values: [3, 4], ink: "secondLine" },
       ],
       { columns: 6, rows: 3 },
-      asText
+      asText,
     )
 
     expect([plot.labelColumns, plot.plotColumns, plot.drawnPerLine]).toEqual([2, 3, [4, 2]])
@@ -107,10 +108,10 @@ describe("lineChart", () => {
     const { rows } = lineChart(
       [
         { values: [1, 1], ink: "line" },
-        { values: [0, 2], ink: "secondLine" }
+        { values: [0, 2], ink: "secondLine" },
       ],
       { columns: 4, rows: 3 },
-      asText
+      asText,
     )
 
     expect(rows).toEqual([
@@ -118,20 +119,20 @@ describe("lineChart", () => {
         { text: "2", ink: "muted" },
         { text: "┤", ink: "muted" },
         { text: " ", ink: "muted" },
-        { text: "╭", ink: "secondLine" }
+        { text: "╭", ink: "secondLine" },
       ],
       [
         { text: "1", ink: "muted" },
         { text: "┤", ink: "muted" },
         { text: " ", ink: "muted" },
-        { text: "│", ink: "secondLine" }
+        { text: "│", ink: "secondLine" },
       ],
       [
         { text: "0", ink: "muted" },
         { text: "┤", ink: "muted" },
         { text: " ", ink: "muted" },
-        { text: "╯", ink: "secondLine" }
-      ]
+        { text: "╯", ink: "secondLine" },
+      ],
     ])
   })
 
@@ -139,7 +140,7 @@ describe("lineChart", () => {
     expect(chartText([1, 1.7e308], 14, 3)).toEqual([
       "1.7e+308┤    ╭", //
       "        │    │",
-      "       0┤    ╯"
+      "       0┤    ╯",
     ])
   })
 

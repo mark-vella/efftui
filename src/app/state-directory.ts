@@ -5,5 +5,5 @@ import type { Path } from "effect"
 export const stateDirectory = (path: Path.Path, name: string) =>
   Config.String("XDG_STATE_HOME").pipe(
     Config.orElse(() => Config.String("HOME").pipe(Config.map((home) => path.join(home, ".local", "state")))),
-    Config.map((stateHome) => path.join(stateHome, "efftui", name))
+    Config.map((stateHome) => path.join(stateHome, "efftui", name)),
   )

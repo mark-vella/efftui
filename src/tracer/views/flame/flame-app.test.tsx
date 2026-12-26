@@ -1,17 +1,17 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { RGBA } from "@opentui/core"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, Deferred, Duration, Effect, Layer, Option, Ref } from "effect"
 
 import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
-import { builtInThemes } from "@efftui/theme/catalog.ts"
-import { contrast } from "@efftui/theme/contrast.ts"
 import { frameShowing, noticeRow, press, pressEach, startSession, statusRow } from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
 import { showWaterfall } from "@efftui/testing/populated-app.ts"
+import { builtInThemes } from "@efftui/theme/catalog.ts"
+import { contrast } from "@efftui/theme/contrast.ts"
+import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import type * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import {
   failedBetween,
   noParent,
@@ -21,10 +21,10 @@ import {
   spanJson,
   spansBeyondAnyNumber,
   startedAt,
-  succeededBetween
+  succeededBetween,
 } from "@efftui/tracer/fixtures.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
-import type * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { RGBA } from "@opentui/core"
+import type { TestRendererSetup } from "@opentui/core/testing"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
 
@@ -36,31 +36,31 @@ const spans = [
     spanId: "first-query",
     name: "db.query",
     status: succeededBetween("1000000", "4000000"),
-    parent: childOf("first")
+    parent: childOf("first"),
   }),
   span({
     spanId: "first-render",
     name: "render",
     status: succeededBetween("5000000", "9000000"),
-    parent: childOf("first")
+    parent: childOf("first"),
   }),
   span({ spanId: "second", name: "request", status: succeededBetween("20000000", "26000000") }),
   span({
     spanId: "second-query",
     name: "db.query",
     status: failedBetween("21000000", "23000000", "timeout"),
-    parent: childOf("second")
+    parent: childOf("second"),
   }),
-  span({ spanId: "poll", name: "poll", status: succeededBetween("30000000", "32000000") })
+  span({ spanId: "poll", name: "poll", status: succeededBetween("30000000", "32000000") }),
 ]
 
 const tracing = (
   copies: Ref.Ref<ReadonlyArray<string>>,
   ingested: ReadonlyArray<SpanTree.Telemetry> = spans,
-  app: AppLayer = appLayerOn(0, Terminal.layerRecording(copies))
+  app: AppLayer = appLayerOn(0, Terminal.layerRecording(copies)),
 ): AppLayer =>
   Layer.effectDiscard(
-    SpanStore.use((store) => Effect.forEach(ingested, (message) => store.ingest(reported(message)), { discard: true }))
+    SpanStore.use((store) => Effect.forEach(ingested, (message) => store.ingest(reported(message)), { discard: true })),
   ).pipe(Layer.provideMerge(app))
 
 const thirdRequest = [
@@ -69,8 +69,8 @@ const thirdRequest = [
     spanId: "third-render",
     name: "render",
     status: succeededBetween("41000000", "59000000"),
-    parent: childOf("third")
-  })
+    parent: childOf("third"),
+  }),
 ]
 
 const tracingThen = (arrives: Deferred.Deferred<void>, later: ReadonlyArray<SpanTree.Telemetry>): AppLayer =>
@@ -78,10 +78,10 @@ const tracingThen = (arrives: Deferred.Deferred<void>, later: ReadonlyArray<Span
     SpanStore.use((store) =>
       Effect.forkScoped(
         Deferred.await(arrives).pipe(
-          Effect.andThen(Effect.forEach(later, (message) => store.ingest(reported(message)), { discard: true }))
-        )
-      )
-    )
+          Effect.andThen(Effect.forEach(later, (message) => store.ingest(reported(message)), { discard: true })),
+        ),
+      ),
+    ),
   ).pipe(Layer.provideMerge(tracing(Ref.makeUnsafe<ReadonlyArray<string>>([]))))
 
 const graph = (setup: TestRendererSetup) => Array.filter(framedRows(setup, title(setup)), (row) => row !== "")
@@ -90,9 +90,9 @@ const title = (setup: TestRendererSetup) =>
   Option.getOrElse(
     Option.map(
       Array.findFirst(setup.captureCharFrame().split("\n"), (row) => row.startsWith("┌─ Flame · ")),
-      (row) => row.slice(3).replace(/ ─+┐$/, "")
+      (row) => row.slice(3).replace(/ ─+┐$/, ""),
     ),
-    () => "Flame"
+    () => "Flame",
   )
 
 const details = (setup: TestRendererSetup) => framedRows(setup, "Selected path · aggregate")
@@ -101,7 +101,7 @@ const compact = (rows: ReadonlyArray<string>) => Array.map(rows, (row) => row.re
 
 const borderColors = (setup: TestRendererSetup) =>
   Array.flatMap(setup.captureSpans().lines, (line) =>
-    Array.flatMap(line.spans, (drawn) => (drawn.text.startsWith("┌") ? [drawn.fg.toInts()] : []))
+    Array.flatMap(line.spans, (drawn) => (drawn.text.startsWith("┌") ? [drawn.fg.toInts()] : [])),
   )
 
 type Rgba = ReturnType<RGBA["toInts"]>
@@ -131,7 +131,7 @@ describe("the Tracer's Flame view", () => {
       "all traces · 18.0ms",
       "request · 16.0ms  poll · 2.00ms",
       "db.query · 5.00ms  render · 4.00ms",
-      "depth 1–3 of 3 · red tint or ▌ = some failed · + not ended · enter zooms the selected box"
+      "depth 1–3 of 3 · red tint or ▌ = some failed · + not ended · enter zooms the selected box",
     ])
     expect(framedRows(setup, title(setup))).toHaveLength(20)
     expect(compact(details(setup))).toEqual([
@@ -145,7 +145,7 @@ describe("the Tracer's Flame view", () => {
       "Inside this path  Calls  Total  Average Failed Running",
       "request  2  16.0ms  8.00ms  0  0",
       "poll  1  2.00ms  2.00ms  0  0",
-      "(self) time not covered by a child  0ns"
+      "(self) time not covered by a child  0ns",
     ])
   })
 
@@ -160,7 +160,7 @@ describe("the Tracer's Flame view", () => {
         "all traces · 18.0ms",
         "request · 16.0ms  poll",
         "db.query · 5.00ms  render · 4.00ms",
-        "depth 1–3 of 3 · red tint or ▌ = some failed · + not ended"
+        "depth 1–3 of 3 · red tint or ▌ = some failed · + not ended",
       ],
       10,
       [
@@ -168,8 +168,8 @@ describe("the Tracer's Flame view", () => {
         "2 calls · 0 failed · 0 running · total 16.0ms",
         "self 7.00ms · average 8.00ms · 88.9% of parent",
         "inside: db.query 2 · render 1 · self 7.00ms",
-        "2 child paths · tab details"
-      ]
+        "2 child paths · tab details",
+      ],
     ])
   })
 
@@ -189,7 +189,7 @@ describe("the Tracer's Flame view", () => {
       "Inside this path  Calls  Total  Average Failed Running",
       "db.query  2  5.00ms  2.50ms  1  0",
       "render  1  4.00ms  4.00ms  0  0",
-      "(self) time not covered by a child  7.00ms"
+      "(self) time not covered by a child  7.00ms",
     ])
   })
 
@@ -201,7 +201,7 @@ describe("the Tracer's Flame view", () => {
         traceId: "one",
         name: "child",
         status: succeededBetween("10000000", "20000000"),
-        parent: someParent(spanJson({ spanId: "one", traceId: "one", name: "root" }))
+        parent: someParent(spanJson({ spanId: "one", traceId: "one", name: "root" })),
       }),
       span({ spanId: "two", traceId: "two", name: "root", status: succeededBetween("200000000", "300000000") }),
       span({
@@ -209,8 +209,8 @@ describe("the Tracer's Flame view", () => {
         traceId: "two",
         name: "child",
         status: startedAt("250000000"),
-        parent: someParent(spanJson({ spanId: "two", traceId: "two", name: "root" }))
-      })
+        parent: someParent(spanJson({ spanId: "two", traceId: "two", name: "root" })),
+      }),
     ]
 
     const { setup } = await showFlame(160, 40, tracing(Ref.makeUnsafe<ReadonlyArray<string>>([]), halfRunning))
@@ -221,19 +221,19 @@ describe("the Tracer's Flame view", () => {
     expect(
       Array.filter(
         compact(details(setup)),
-        (row) => row.startsWith("Inside") || row.startsWith("child") || row.startsWith("average")
-      )
+        (row) => row.startsWith("Inside") || row.startsWith("child") || row.startsWith("average"),
+      ),
     ).toEqual([
       "Inside this path  Calls  Total  Average Failed Running",
       expect.stringMatching(/^child +2 +\S+\+ +10\.0ms +0 +1$/),
-      "average counts ended calls only"
+      "average counts ended calls only",
     ])
   })
 
   test("in Flexoki Light the ▌ of a selected failed trace stays readable on the selection", async () => {
     const failedRoots = [
       span({ spanId: "checkout", name: "checkout", status: failedBetween("0", "8000000", "declined") }),
-      span({ spanId: "poll", name: "poll", status: succeededBetween("10000000", "12000000") })
+      span({ spanId: "poll", name: "poll", status: succeededBetween("10000000", "12000000") }),
     ]
 
     const { setup } = await showFlame(
@@ -242,19 +242,19 @@ describe("the Tracer's Flame view", () => {
       tracing(
         Ref.makeUnsafe<ReadonlyArray<string>>([]),
         failedRoots,
-        appLayerWith(AppConfig.layerTest({ theme: "flexoki-light", server: { port: 0 } }))
-      )
+        appLayerWith(AppConfig.layerTest({ theme: "flexoki-light", server: { port: 0 } })),
+      ),
     )
 
     await press(setup, "j")
     await frameShowing(setup, "1 failed")
 
     const mark = Array.findFirst(setup.captureSpans().lines, (line) =>
-      Array.some(line.spans, (drawn) => drawn.text.startsWith("checkout"))
+      Array.some(line.spans, (drawn) => drawn.text.startsWith("checkout")),
     ).pipe(Option.flatMap((line) => Array.findFirst(line.spans, (drawn) => drawn.text === "▌")))
 
     expect(Option.map(mark, (drawn) => [drawn.bg.toInts(), contrast(drawn.fg, drawn.bg) >= 3])).toEqual(
-      Option.some([RGBA.fromHex(builtInThemes["flexoki-light"].palette.accent).toInts(), true])
+      Option.some([RGBA.fromHex(builtInThemes["flexoki-light"].palette.accent).toInts(), true]),
     )
   })
 
@@ -287,23 +287,23 @@ describe("the Tracer's Flame view", () => {
         "2 calls · 0 failed · 0 running · total 16.0ms",
         "self 7.00ms · average 8.00ms · 88.9% of parent",
         "aggregated by span-name path",
-        "over 3 traces"
+        "over 3 traces",
       ],
       [
         "",
         "Inside this path  Calls  Total  Average Failed Running",
         "db.query  2  5.00ms  2.50ms  1  0",
         "render  1  4.00ms  4.00ms  0  0",
-        "(self) time not covered by a child  7.00ms"
+        "(self) time not covered by a child  7.00ms",
       ],
       [
         "request",
         "2 calls · 0 failed · 0 running · total 16.0ms",
         "self 7.00ms · average 8.00ms · 88.9% of parent",
         "aggregated by span-name path",
-        "over 3 traces"
+        "over 3 traces",
       ],
-      [accent, idle]
+      [accent, idle],
     ])
   })
 
@@ -332,9 +332,9 @@ describe("the Tracer's Flame view", () => {
           "all traces · 18.0ms",
           "request · 16.0ms",
           "db.query · 5.00ms",
-          "depth 1–3 of 3 · red tint or ▌ = some failed · + not ended"
+          "depth 1–3 of 3 · red tint or ▌ = some failed · + not ended",
         ],
-        "request / db.query"
+        "request / db.query",
       ],
       "Flame · all 3 traces",
       [
@@ -342,8 +342,8 @@ describe("the Tracer's Flame view", () => {
         "all traces · 18.0ms",
         "request · 16.0ms  poll",
         "db.query · 5.00ms  render · 4.00ms",
-        "depth 1–3 of 3 · red tint or ▌ = some failed · + not ended"
-      ]
+        "depth 1–3 of 3 · red tint or ▌ = some failed · + not ended",
+      ],
     ])
   })
 
@@ -371,7 +371,7 @@ describe("the Tracer's Flame view", () => {
     expect([beforeArrival, afterArrival, details(setup)[0]]).toEqual([
       [Option.some("db.query · 5.00ms  render · 4.00ms"), "1 call · 0 failed · 0 running · total 4.00ms"],
       [Option.some("render · 22.0ms  db.query"), "2 calls · 0 failed · 0 running · total 22.0ms"],
-      "request / db.query"
+      "request / db.query",
     ])
   })
 
@@ -389,7 +389,7 @@ describe("the Tracer's Flame view", () => {
     expect([...copied, noticeRow(setup)]).toEqual([
       ["all traces › request"],
       " Copied the name path of request: all traces › request",
-      " request stands for every span on its name path, so it has no one source location"
+      " request stands for every span on its name path, so it has no one source location",
     ])
   })
 
@@ -413,11 +413,11 @@ describe("the Tracer's Flame view", () => {
         [
           "aggregate by span-name path · 3 spans · settled · width = total time, not a timeline",
           "request · 10.0ms",
-          "render · 4.00ms  db.query · 3.00ms"
+          "render · 4.00ms  db.query · 3.00ms",
         ],
-        "in trace request"
+        "in trace request",
       ],
-      "Flame · all 3 traces"
+      "Flame · all 3 traces",
     ])
   })
 
@@ -428,7 +428,7 @@ describe("the Tracer's Flame view", () => {
 
     expect([title(setup), Array.get(compact(graph(setup)), 1)]).toEqual([
       "Flame · trace poll",
-      Option.some("poll · 2.00ms")
+      Option.some("poll · 2.00ms"),
     ])
   })
 
@@ -470,15 +470,15 @@ describe("the Tracer's Flame view", () => {
         [
           "10 spans · live · width = total time, not a timeline",
           "all traces · 27021598s+",
-          "ancient · 9007199s+  endless · 9007199s  skewed · 9007199s"
+          "ancient · 9007199s+  endless · 9007199s  skewed · 9007199s",
         ],
-        ["all traces", "7 traces · 0 failed · 1 running · total 27021598s+", "self 0ns · mean of 6 ended 3002400s"]
+        ["all traces", "7 traces · 0 failed · 1 running · total 27021598s+", "self 0ns · mean of 6 ended 3002400s"],
       ],
       [
         "skewed",
         "2 calls · 0 failed · 0 running · total 9007199s",
-        "self 9007199s · average 4503600s · 33.3% of parent"
-      ]
+        "self 9007199s · average 4503600s · 33.3% of parent",
+      ],
     ])
   })
 
@@ -488,8 +488,8 @@ describe("the Tracer's Flame view", () => {
         spanId: `d${depth}`,
         name: `d${depth}`,
         status: succeededBetween("0", "10000000"),
-        parent: depth === 0 ? noParent : someParent(spanJson({ spanId: `d${depth - 1}`, name: `d${depth - 1}` }))
-      })
+        parent: depth === 0 ? noParent : someParent(spanJson({ spanId: `d${depth - 1}`, name: `d${depth - 1}` })),
+      }),
     )
 
     const { setup } = await showFlame(80, 24, tracing(Ref.makeUnsafe<ReadonlyArray<string>>([]), chain))
@@ -501,7 +501,7 @@ describe("the Tracer's Flame view", () => {
     expect([top, Array.takeRight(graph(setup), 1), details(setup)[0]]).toEqual([
       ["depth 1–8 of 13 · red tint or ▌ = some failed · + not ended"],
       ["depth 6–13 of 13 · red tint or ▌ = some failed · + not ended"],
-      "d0 / d1 / d2 / d3 / d4 / d5 / d6 / d7 / d8 / d9 / d10 / d11"
+      "d0 / d1 / d2 / d3 / d4 / d5 / d6 / d7 / d8 / d9 / d10 / d11",
     ])
   })
 
@@ -509,7 +509,7 @@ describe("the Tracer's Flame view", () => {
     const { setup } = await showFlame(160, 40)
 
     expect(statusRow(setup)).toBe(
-      " q quit  ? help  ctrl+x menu  v view  j/k/h/l select  enter zoom  t trace  0 reset zoom  y copy  o location  tab/shift+tab pane  [/] section"
+      " q quit  ? help  ctrl+x menu  v view  j/k/h/l select  enter zoom  t trace  0 reset zoom  y copy  o location  tab/shift+tab pane  [/] section",
     )
   })
 
@@ -517,7 +517,7 @@ describe("the Tracer's Flame view", () => {
     const remapped = tracing(
       Ref.makeUnsafe<ReadonlyArray<string>>([]),
       spans,
-      appLayerWith(AppConfig.layerTest({ keybinds: { flame_zoom: "z", timeline_scope: "a" } }))
+      appLayerWith(AppConfig.layerTest({ keybinds: { flame_zoom: "z", timeline_scope: "a" } })),
     )
 
     const setup = await startSession(remapped, { width: 160, height: 40 })
@@ -532,7 +532,7 @@ describe("the Tracer's Flame view", () => {
           .replace(/^│ /, "")
           .replace(/ +│.*$/, "")
           .split(" · ")
-          .slice(-2)
+          .slice(-2),
     )
 
     await press(setup, "a")
@@ -545,7 +545,7 @@ describe("the Tracer's Flame view", () => {
     expect([scopeHint, title(setup), graph(setup).at(-1)]).toEqual([
       Option.some(["following", "a all traces"]),
       "Flame · all 3 traces · zoomed",
-      "depth 1–3 of 3 · red tint or ▌ = some failed · + not ended · z zooms the selected box"
+      "depth 1–3 of 3 · red tint or ▌ = some failed · + not ended · z zooms the selected box",
     ])
   })
 })

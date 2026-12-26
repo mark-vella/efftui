@@ -1,7 +1,8 @@
-import type { SpanProps, TextProps } from "@opentui/react"
 import { Predicate } from "effect"
 import { Children, Fragment, isValidElement } from "react"
 import type { ReactElement, ReactNode } from "react"
+
+import type { SpanProps, TextProps } from "@opentui/react"
 
 import { displayText } from "./display-text.ts"
 

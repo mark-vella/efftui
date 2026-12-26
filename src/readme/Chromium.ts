@@ -10,13 +10,14 @@ import {
   Ref,
   Schedule,
   Schema,
-  String
+  String,
 } from "effect"
 import type { Scope } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
 import { InspectorClient, InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
+
 import { BrowserFailed } from "./error.ts"
 
 export type ChromiumPage = {
@@ -50,7 +51,7 @@ const flags = (profile: string) => [
   "--disable-gpu",
   "--hide-scrollbars",
   "--remote-debugging-port=0",
-  "about:blank"
+  "about:blank",
 ]
 
 const failedTo = (step: string) => (cause: unknown) => new BrowserFailed({ step, cause })
@@ -74,7 +75,7 @@ export class Chromium extends Context.Service<
           .readFileString(path.join(profile, "DevToolsActivePort"))
           .pipe(
             Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 150 }),
-            Effect.mapError(failedTo("start"))
+            Effect.mapError(failedTo("start")),
           )
 
         return Option.getOrElse(Array.head(String.split(activePort, "\n")), () => "")
@@ -86,11 +87,11 @@ export class Chromium extends Context.Service<
           .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Targets)), Effect.mapError(failedTo("list its pages")))
 
         const page = yield* Effect.fromOption(Array.findFirst(targets, (target) => target.type === "page")).pipe(
-          Effect.mapError(failedTo("find its page"))
+          Effect.mapError(failedTo("find its page")),
         )
 
         return yield* Schema.decodeEffect(InspectorUrl)(page.webSocketDebuggerUrl).pipe(
-          Effect.mapError(failedTo("open a page"))
+          Effect.mapError(failedTo("open a page")),
         )
       })
 
@@ -114,7 +115,7 @@ export class Chromium extends Context.Service<
         yield* send(
           "Emulation.setDeviceMetricsOverride",
           { width: 1400, height: 900, deviceScaleFactor: 2, mobile: false },
-          Ignored
+          Ignored,
         )
 
         const pages = yield* fs
@@ -132,8 +133,8 @@ export class Chromium extends Context.Service<
             Effect.repeat({ until: (ready) => ready, schedule: Schedule.spaced(Duration.millis(5)) }),
             Effect.timeoutOrElse({
               duration: Duration.seconds(10),
-              orElse: () => Effect.fail(new BrowserFailed({ step: "load a page", cause: target }))
-            })
+              orElse: () => Effect.fail(new BrowserFailed({ step: "load a page", cause: target })),
+            }),
           )
 
         const screenshot = Effect.fn("Chromium.screenshot")(function* (html: string) {
@@ -147,13 +148,13 @@ export class Chromium extends Context.Service<
           const { result } = yield* send(
             "Runtime.evaluate",
             { expression: frameBox, awaitPromise: true, returnByValue: true },
-            Evaluated
+            Evaluated,
           )
 
           const { data } = yield* send(
             "Page.captureScreenshot",
             { format: "png", clip: { ...result.value, scale: 1 } },
-            Screenshot
+            Screenshot,
           )
 
           return data
@@ -163,6 +164,6 @@ export class Chromium extends Context.Service<
       }).pipe(Effect.withSpan("Chromium.open"))
 
       return Chromium.of({ open })
-    })
+    }),
   ).pipe(Layer.provide(InspectorClient.layer))
 }

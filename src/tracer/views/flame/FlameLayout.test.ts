@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { Array, Option } from "effect"
 
 import { midEllipsis } from "@efftui/ui/display-text.ts"
+
 import type { FlameNode } from "./FlameGraph.ts"
 import { rowNeighbor, boxLabel, boxRows, paintRow, parentOf, widestChild } from "./FlameLayout.ts"
 import type { FlameBox, FlameFrame } from "./FlameLayout.ts"
@@ -11,7 +12,7 @@ const node = (
   total: number,
   children: ReadonlyArray<FlameNode> = [],
   failed = 0,
-  running = 0
+  running = 0,
 ): FlameNode => ({
   name,
   total,
@@ -22,14 +23,14 @@ const node = (
   failed,
   lastSeen: 0,
   running,
-  children
+  children,
 })
 
 const root = node("root", 100, [
   node("alpha.service.method", 60, [node("a-one", 40), node("a-two", 20)]),
   node("beta", 30, [node("b-one", 30, [], 1)], 2),
   node("gamma", 9.9, [], 1),
-  node("delta", 0.1)
+  node("delta", 0.1),
 ])
 
 const frame: FlameFrame = { root, zoom: [], width: 20 }
@@ -43,13 +44,13 @@ describe("FlameLayout.boxRows", () => {
       [
         { path: ["alpha.service.method"], column: 0, width: 12 },
         { path: ["beta"], column: 12, width: 6 },
-        { path: ["gamma"], column: 18, width: 2 }
+        { path: ["gamma"], column: 18, width: 2 },
       ],
       [
         { path: ["alpha.service.method", "a-one"], column: 0, width: 8 },
         { path: ["alpha.service.method", "a-two"], column: 8, width: 4 },
-        { path: ["beta", "b-one"], column: 12, width: 6 }
-      ]
+        { path: ["beta", "b-one"], column: 12, width: 6 },
+      ],
     ])
   })
 
@@ -60,12 +61,12 @@ describe("FlameLayout.boxRows", () => {
   test("a zoomed box fills the width under its ancestors, and its siblings are gone", () => {
     expect(
       Array.map(boxRows({ ...frame, zoom: ["beta"] }, { first: 0, count: 3 }), (row) =>
-        Array.map(row, (box) => ({ ...placement(box), aboveZoom: box.aboveZoom }))
-      )
+        Array.map(row, (box) => ({ ...placement(box), aboveZoom: box.aboveZoom })),
+      ),
     ).toEqual([
       [{ path: [], column: 0, width: 20, aboveZoom: true }],
       [{ path: ["beta"], column: 0, width: 20, aboveZoom: false }],
-      [{ path: ["beta", "b-one"], column: 0, width: 20, aboveZoom: false }]
+      [{ path: ["beta", "b-one"], column: 0, width: 20, aboveZoom: false }],
     ])
   })
 })
@@ -75,7 +76,7 @@ describe("FlameLayout labels", () => {
     expect([
       midEllipsis("alpha.service.method", 11),
       midEllipsis("alpha.service.method", 8),
-      midEllipsis("beta", 8)
+      midEllipsis("beta", 8),
     ]).toEqual(["alpha…ethod", "alph…hod", "beta"])
   })
 
@@ -85,7 +86,7 @@ describe("FlameLayout labels", () => {
       boxLabel(node("Products.fetch", 2_500_000, [], 0, 1), 24),
       boxLabel(node("Products.fetch", 2_500_000, [], 0, 1), 10),
       boxLabel(node("Inventory.reserve", 1_000_000), 12),
-      boxLabel(node("beta", 1), 2)
+      boxLabel(node("beta", 1), 2),
     ]).toEqual(["Payment.authorize · 4.22s     ", "Products.fetch · 2.50ms+", "Prod…etch+", "Invent…serve", "be"])
   })
 
@@ -95,11 +96,11 @@ describe("FlameLayout labels", () => {
     expect([
       paintRow(top ?? [], 20, ["gamma"]),
       paintRow(middle ?? [], 20, ["alpha.service.method"]),
-      paintRow(bottom ?? [], 20, [])
+      paintRow(bottom ?? [], 20, []),
     ]).toEqual([
       [
         { text: "root · 100ns       ", fill: "frame", ink: "text" },
-        { text: " ", fill: "gap", ink: "text" }
+        { text: " ", fill: "gap", ink: "text" },
       ],
       [
         { text: "alpha…ethod", fill: "selected", ink: "text" },
@@ -108,7 +109,7 @@ describe("FlameLayout labels", () => {
         { text: "beta", fill: "frame", ink: "text" },
         { text: " ", fill: "gap", ink: "text" },
         { text: "▌", fill: "frame", ink: "error" },
-        { text: " ", fill: "gap", ink: "text" }
+        { text: " ", fill: "gap", ink: "text" },
       ],
       [
         { text: "a-one  ", fill: "box", ink: "text" },
@@ -117,8 +118,8 @@ describe("FlameLayout labels", () => {
         { text: " ", fill: "gap", ink: "text" },
         { text: "b-one", fill: "failed", ink: "text" },
         { text: " ", fill: "gap", ink: "text" },
-        { text: "  ", fill: "gap", ink: "text" }
-      ]
+        { text: "  ", fill: "gap", ink: "text" },
+      ],
     ])
   })
 
@@ -134,7 +135,7 @@ describe("FlameLayout labels", () => {
         { text: "▌", fill: "frame", ink: "error" },
         { text: " ", fill: "gap", ink: "text" },
         { text: "▌", fill: "frame", ink: "error" },
-        { text: " ", fill: "frame", ink: "text" }
+        { text: " ", fill: "frame", ink: "text" },
       ],
       [
         { text: "ok   ", fill: "frame", ink: "text" },
@@ -142,8 +143,8 @@ describe("FlameLayout labels", () => {
         { text: "▌", fill: "frame", ink: "error" },
         { text: " ", fill: "gap", ink: "text" },
         { text: "▌", fill: "selected", ink: "error" },
-        { text: " ", fill: "frame", ink: "text" }
-      ]
+        { text: " ", fill: "frame", ink: "text" },
+      ],
     ])
   })
 
@@ -151,7 +152,7 @@ describe("FlameLayout labels", () => {
     const narrow = node("root", 4, [
       node("a", 2, [node("leaf", 2)]),
       node("b", 1, [node("leaf", 1)]),
-      node("c", 1, [node("leaf", 1)])
+      node("c", 1, [node("leaf", 1)]),
     ])
 
     const [, , leaves] = boxRows({ root: narrow, zoom: [], width: 4 }, { first: 0, count: 3 })
@@ -160,7 +161,7 @@ describe("FlameLayout labels", () => {
       { text: "l", fill: "box", ink: "text" },
       { text: " ", fill: "gap", ink: "text" },
       { text: " ", fill: "box", ink: "text" },
-      { text: " ", fill: "box", ink: "text" }
+      { text: " ", fill: "box", ink: "text" },
     ])
   })
 })
@@ -170,7 +171,7 @@ describe("FlameLayout navigation", () => {
     expect([
       widestChild(frame, []),
       widestChild(frame, ["alpha.service.method"]),
-      widestChild(frame, ["gamma"])
+      widestChild(frame, ["gamma"]),
     ]).toEqual([Option.some(["alpha.service.method"]), Option.some(["alpha.service.method", "a-one"]), Option.none()])
     expect([parentOf(["beta", "b-one"]), parentOf([])]).toEqual([Option.some(["beta"]), Option.none()])
   })
@@ -180,12 +181,12 @@ describe("FlameLayout navigation", () => {
       rowNeighbor(frame, ["alpha.service.method", "a-two"], 1),
       rowNeighbor(frame, ["beta", "b-one"], -1),
       rowNeighbor(frame, ["gamma"], 1),
-      rowNeighbor(frame, ["alpha.service.method"], -1)
+      rowNeighbor(frame, ["alpha.service.method"], -1),
     ]).toEqual([
       Option.some(["beta", "b-one"]),
       Option.some(["alpha.service.method", "a-two"]),
       Option.none(),
-      Option.none()
+      Option.none(),
     ])
   })
 })

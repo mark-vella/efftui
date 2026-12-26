@@ -1,6 +1,7 @@
 import { Array, BigInt, Cause, Data, Duration, Exit, Inspectable, Option, Record, String } from "effect"
 
 import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
+
 import * as SpanTree from "./SpanTree.ts"
 
 export type Attribute = {
@@ -56,8 +57,8 @@ const outcomeOf = (exit: Exit.Exit<unknown, unknown>): SpanOutcome =>
     onSuccess: () => SpanOutcome.Succeeded(),
     onFailure: (cause) =>
       SpanOutcome.Failed({
-        errors: Array.map(Cause.prettyErrors(cause), (error) => `${error.name}: ${oneLine(error.message)}`)
-      })
+        errors: Array.map(Cause.prettyErrors(cause), (error) => `${error.name}: ${oneLine(error.message)}`),
+      }),
   })
 
 const timingOf = (status: SpanTree.SpanStatus, origin: bigint, now: bigint): SpanTiming =>
@@ -68,16 +69,16 @@ const timingOf = (status: SpanTree.SpanStatus, origin: bigint, now: bigint): Spa
     LastSeen: ({ startTime, lastSeenAt }) =>
       SpanTiming.LastSeen({
         startOffset: Duration.nanos(startTime - origin),
-        elapsed: sinceNanos(startTime, lastSeenAt)
+        elapsed: sinceNanos(startTime, lastSeenAt),
       }),
     Ended: ({ startTime, duration, exit }) =>
-      SpanTiming.Ended({ startOffset: Duration.nanos(startTime - origin), duration, outcome: outcomeOf(exit) })
+      SpanTiming.Ended({ startOffset: Duration.nanos(startTime - origin), duration, outcome: outcomeOf(exit) }),
   })
 
 const traceIdOf = (node: SpanTree.SpanNode): string =>
   SpanTree.SpanSource.$match(node.source, {
     Reported: ({ span }) => span.traceId,
-    Placeholder: ({ parent }) => parent.traceId
+    Placeholder: ({ parent }) => parent.traceId,
   })
 
 /**
@@ -89,7 +90,7 @@ export const spanInfo = (
   tree: SpanTree.SpanTree,
   spanId: string,
   origin: bigint,
-  now: bigint
+  now: bigint,
 ): Option.Option<SpanInfo> =>
   Option.map(SpanTree.find(tree, spanId), (node) => {
     const attributes = SpanTree.attributes(node)
@@ -101,16 +102,16 @@ export const spanInfo = (
       timing: timingOf(SpanTree.status(node), origin, now),
       attributes: Array.map(Array.fromIterable(attributes), ([key, value]) => ({
         key,
-        value: oneLine(Inspectable.toStringUnknown(value, 0))
+        value: oneLine(Inspectable.toStringUnknown(value, 0)),
       })),
       events: Array.map(node.events, (event) => ({
         name: event.name,
         offset: SpanTree.eventOffset(node, event),
         attributes: Array.map(Record.toEntries(event.attributes ?? {}), ([key, value]) => ({
           key,
-          value: oneLine(Inspectable.toStringUnknown(value, 0))
-        }))
+          value: oneLine(Inspectable.toStringUnknown(value, 0)),
+        })),
       })),
-      location: SpanTree.sourceLocation(node)
+      location: SpanTree.sourceLocation(node),
     }
   })

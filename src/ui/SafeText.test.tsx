@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { testRender } from "@opentui/react/test-utils"
 import { act } from "react"
+
+import { testRender } from "@opentui/react/test-utils"
 
 import { SafeSpan, SafeText } from "./SafeText.tsx"
 
@@ -30,8 +31,8 @@ describe("SafeText", () => {
       await firstRow(
         <SafeText>
           <>{hostile}</>
-        </SafeText>
-      )
+        </SafeText>,
+      ),
     ).toBe(shown)
   })
 
@@ -44,8 +45,8 @@ describe("SafeText", () => {
               <>{hostile}</>
             </>
           </SafeSpan>
-        </SafeText>
-      )
+        </SafeText>,
+      ),
     ).toBe(shown)
   })
 })

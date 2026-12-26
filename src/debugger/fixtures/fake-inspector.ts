@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from "effect"
+
 import { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
 
 const InspectorRequest = Schema.fromJsonString(Schema.Struct({ id: Schema.Int, method: Schema.String }))
@@ -22,13 +23,13 @@ export const serveFakeInspector = (reply: (request: InspectorRequest) => Readonl
               onSome: (request) =>
                 reply(request).forEach((frame) => {
                   socket.send(JSON.stringify(frame))
-                })
-            })
-        }
-      })
+                }),
+            }),
+        },
+      }),
     ),
-    (server) => Effect.promise(() => server.stop(true))
+    (server) => Effect.promise(() => server.stop(true)),
   ).pipe(
     Effect.flatMap((server) => Schema.decodeEffect(InspectorUrl)(`ws://127.0.0.1:${server.port}/fake`)),
-    Effect.orDie
+    Effect.orDie,
   )

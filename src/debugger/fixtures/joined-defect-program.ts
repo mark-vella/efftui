@@ -1,4 +1,5 @@
 import { Effect, Fiber, Ref, Schedule } from "effect"
+
 import { runFixture } from "../../testing/run-fixture.ts"
 
 const failingTask = (attempt: number) => Effect.die(new Error(`fixture defect ${attempt}`))
@@ -10,7 +11,7 @@ const program = Effect.gen(function* () {
 
   yield* Ref.updateAndGet(attempts, (attempt) => attempt + 1).pipe(
     Effect.flatMap((attempt) => Effect.forkChild(supervise(attempt))),
-    Effect.repeat(Schedule.spaced("50 millis"))
+    Effect.repeat(Schedule.spaced("50 millis")),
   )
 })
 

@@ -13,7 +13,7 @@ describe("views", () => {
       ["context", ["tree"]],
       ["span-stack", ["list"]],
       ["fibers", ["tree"]],
-      ["breakpoints", ["list"]]
+      ["breakpoints", ["list"]],
     ])
   })
 
@@ -25,14 +25,14 @@ describe("views", () => {
       context: "tree",
       "span-stack": "list",
       fibers: "tree",
-      breakpoints: "list"
+      breakpoints: "list",
     })
   })
 
   test("a surface switches only to one of its own views", () => {
     expect([withView(defaultViews, "tracer", "flame"), withView(defaultViews, "metrics", "flame")]).toEqual([
       Option.some({ ...defaultViews, tracer: "flame" }),
-      Option.none()
+      Option.none(),
     ])
   })
 })

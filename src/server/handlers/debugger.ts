@@ -2,15 +2,15 @@ import { Array, Effect, Option, Schema } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 
 import { DebugAuthority, RemoteLeaseAdmission } from "@efftui/debugger/DebugAuthority.ts"
-import { consumerLabel, LeaseNotHeld } from "@efftui/debugger/domain.ts"
-import type { Consumer, LeaseToken } from "@efftui/debugger/domain.ts"
 import { SpanFrame } from "@efftui/debugger/EffectDebugger.ts"
 import type { FiberInfo, Variable } from "@efftui/debugger/EffectDebugger.ts"
 import { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
+import { consumerLabel, LeaseNotHeld } from "@efftui/debugger/domain.ts"
+import type { Consumer, LeaseToken } from "@efftui/debugger/domain.ts"
 import { Api } from "@efftui/server/Api.ts"
+import * as DebuggerApi from "@efftui/server/DebuggerApi.ts"
 import { clippedCount, clipText, encodedSize, fit, ResponseByteBudget } from "@efftui/server/budget.ts"
 import type { Clipped } from "@efftui/server/budget.ts"
-import * as DebuggerApi from "@efftui/server/DebuggerApi.ts"
 import { EventStreamConsumers } from "@efftui/server/events.ts"
 import * as DebuggerErrors from "@efftui/server/handlers/debugger-errors.ts"
 import { unnamedAgent } from "@efftui/session/consumer.ts"
@@ -24,7 +24,7 @@ const clippedVariable = ({ name, value }: Variable): Clipped<DebuggerApi.Variabl
 
   return {
     value: { name: clippedName.value, value: { ...value, display: display.value } },
-    clipped: clippedName.clipped + display.clipped
+    clipped: clippedName.clipped + display.clipped,
   }
 }
 
@@ -41,15 +41,15 @@ const clippedFrame = SpanFrame.$match({
         traceId,
         name: clippedName.value,
         location,
-        attributes: valuesOf(clippedAttributes)
+        attributes: valuesOf(clippedAttributes),
       }),
-      clipped: clippedName.clipped + clippedCount(clippedAttributes)
+      clipped: clippedName.clipped + clippedCount(clippedAttributes),
     }
   },
   ExternalSpan: ({ spanId, traceId }): Clipped<DebuggerApi.SpanFrameView> => ({
     value: DebuggerApi.SpanFrameView.cases.ExternalSpan.make({ spanId, traceId }),
-    clipped: 0
-  })
+    clipped: 0,
+  }),
 })
 
 const clippedFiber = (fiber: FiberInfo): Clipped<DebuggerApi.FiberView> => {
@@ -71,7 +71,7 @@ const captureList = <A>(
   items: ReadonlyArray<A>,
   detail: typeof DebuggerApi.CaptureDetail.Type | undefined,
   clip: (item: A) => Clipped<A>,
-  size: (item: A) => number
+  size: (item: A) => number,
 ) =>
   detail === "complete"
     ? {
@@ -82,8 +82,8 @@ const captureList = <A>(
           returned: items.length,
           truncated: false,
           byteBudgetReached: false,
-          clippedValues: 0
-        }
+          clippedValues: 0,
+        },
       }
     : fitted(Array.map(items, clip), size)
 
@@ -104,9 +104,9 @@ export const DebuggerHandlers = HttpApiBuilder.group(
                 streaming
                   ? Effect.void
                   : Effect.logWarning(`A TUI claim from a consumer with no open event stream: ${claim}`).pipe(
-                      Effect.annotateLogs({ "debugger.consumer": consumerLabel(consumer) })
-                    )
-              )
+                      Effect.annotateLogs({ "debugger.consumer": consumerLabel(consumer) }),
+                    ),
+              ),
             )
 
     const holderOf = (lease: Option.Option<LeaseToken>) =>
@@ -114,9 +114,9 @@ export const DebuggerHandlers = HttpApiBuilder.group(
         Effect.andThen(authority.status),
         Effect.flatMap(({ controller }) =>
           Effect.fromOption(Option.map(controller, ({ consumer }) => consumer)).pipe(
-            Effect.mapError(() => new LeaseNotHeld({ lease: Option.none() }))
-          )
-        )
+            Effect.mapError(() => new LeaseNotHeld({ lease: Option.none() })),
+          ),
+        ),
       )
 
     const consumerOf = (lease: Option.Option<LeaseToken>, named: Consumer | undefined) => {
@@ -136,8 +136,8 @@ export const DebuggerHandlers = HttpApiBuilder.group(
             const { items, meta } = captureList(value, query.detail, clippedVariable, variableSize)
 
             return { attachmentGeneration, pauseGeneration, variables: items, meta }
-          })
-        )
+          }),
+        ),
       )
       .handle("spanStack", ({ headers, query }) =>
         authority.spanStack(leaseOf(headers)).pipe(
@@ -146,8 +146,8 @@ export const DebuggerHandlers = HttpApiBuilder.group(
             const { items, meta } = captureList(value, query.detail, clippedFrame, frameSize)
 
             return { attachmentGeneration, pauseGeneration, frames: items, meta }
-          })
-        )
+          }),
+        ),
       )
       .handle("fibers", ({ headers, query }) =>
         authority.fibers(leaseOf(headers)).pipe(
@@ -156,8 +156,8 @@ export const DebuggerHandlers = HttpApiBuilder.group(
             const { items, meta } = captureList(value, query.detail, clippedFiber, fiberSize)
 
             return { attachmentGeneration, pauseGeneration, fibers: items, meta }
-          })
-        )
+          }),
+        ),
       )
       .handle("reveal", ({ headers, query }) =>
         authority.reveal(leaseOf(headers)).pipe(
@@ -166,8 +166,8 @@ export const DebuggerHandlers = HttpApiBuilder.group(
             const { items, meta } = captureList(value.values, query.detail, clippedVariable, variableSize)
 
             return { attachmentGeneration, pauseGeneration, location: value.location, values: items, meta }
-          })
-        )
+          }),
+        ),
       )
       .handle("object", ({ headers, params, query }) =>
         authority
@@ -178,15 +178,19 @@ export const DebuggerHandlers = HttpApiBuilder.group(
               const { items, meta } = captureList(variables, query.detail, clippedVariable, variableSize)
 
               return { pauseGeneration: query.pauseGeneration, variables: items, meta }
-            })
-          )
+            }),
+          ),
       )
       .handle("acquire", ({ payload }) =>
         claimedBy(payload.consumer, "lease").pipe(
           Effect.andThen(authority.acquire(payload.consumer)),
           Effect.provideService(RemoteLeaseAdmission, true),
-          Effect.map(({ lease, leaseGeneration, authorityId }) => ({ leaseToken: lease, leaseGeneration, authorityId }))
-        )
+          Effect.map(({ lease, leaseGeneration, authorityId }) => ({
+            leaseToken: lease,
+            leaseGeneration,
+            authorityId,
+          })),
+        ),
       )
       .handle("renew", ({ headers }) => authority.renew(Option.some(headers[DebuggerApi.LeaseHeader])))
       .handle("release", ({ headers }) => authority.release(Option.some(headers[DebuggerApi.LeaseHeader])))
@@ -196,7 +200,9 @@ export const DebuggerHandlers = HttpApiBuilder.group(
           const lease = leaseOf(headers)
 
           const url = yield* Schema.decodeEffect(InspectorUrl)(payload.url).pipe(
-            Effect.catchTag("SchemaError", () => Effect.fail(new DebuggerApi.InvalidInspectorUrl({ url: payload.url })))
+            Effect.catchTag("SchemaError", () =>
+              Effect.fail(new DebuggerApi.InvalidInspectorUrl({ url: payload.url })),
+            ),
           )
 
           const consumer = yield* consumerOf(lease, payload.consumer)
@@ -213,20 +219,20 @@ export const DebuggerHandlers = HttpApiBuilder.group(
             authorityId: attached.authorityId,
             attachmentGeneration: attached.attachmentGeneration,
             dialect: attached.dialect,
-            foundPauseOnDefects: attached.foundPauseOnDefects
+            foundPauseOnDefects: attached.foundPauseOnDefects,
           } satisfies DebuggerApi.AttachView
-        })
+        }),
       )
       .handle("detach", ({ headers }) => authority.detach(leaseOf(headers)))
       .handle("pause", ({ headers, payload }) =>
         authority
           .pause({ lease: leaseOf(headers), attachmentGeneration: payload.attachmentGeneration })
-          .pipe(Effect.catchTags(DebuggerErrors.inspectorFailures))
+          .pipe(Effect.catchTags(DebuggerErrors.inspectorFailures)),
       )
       .handle("resume", ({ headers, payload }) =>
         authority
           .resume({ lease: leaseOf(headers), attachmentGeneration: payload.attachmentGeneration })
-          .pipe(Effect.catchTags(DebuggerErrors.inspectorFailures))
+          .pipe(Effect.catchTags(DebuggerErrors.inspectorFailures)),
       )
       .handle("interrupt", ({ headers, params, payload }) =>
         authority
@@ -234,27 +240,27 @@ export const DebuggerHandlers = HttpApiBuilder.group(
             lease: leaseOf(headers),
             attachmentGeneration: payload.attachmentGeneration,
             pauseGeneration: payload.pauseGeneration,
-            fiberId: params.fiberId
+            fiberId: params.fiberId,
           })
-          .pipe(Effect.catchTags(DebuggerErrors.interruptFailures))
+          .pipe(Effect.catchTags(DebuggerErrors.interruptFailures)),
       )
       .handle("pauseOnDefects", ({ headers, payload }) =>
         authority
           .setPauseOnDefects({
             lease: leaseOf(headers),
             attachmentGeneration: payload.attachmentGeneration,
-            enabled: payload.enabled
+            enabled: payload.enabled,
           })
-          .pipe(Effect.catchTags(DebuggerErrors.debuggerFailures))
+          .pipe(Effect.catchTags(DebuggerErrors.debuggerFailures)),
       )
       .handle("agentControl", ({ headers, payload }) => {
         const consumer = headers[DebuggerApi.ConsumerHeader] ?? unnamedAgent
 
         return consumer.kind === "tui"
           ? claimedBy(consumer, `agent control ${payload.enabled ? "on" : "off"}`).pipe(
-              Effect.andThen(authority.setAgentControl({ enabled: payload.enabled, by: consumer }))
+              Effect.andThen(authority.setAgentControl({ enabled: payload.enabled, by: consumer })),
             )
           : Effect.fail(new DebuggerApi.AgentControlReserved({ consumer }))
       })
-  })
+  }),
 )

@@ -1,22 +1,23 @@
-import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { ConfigProvider, Effect, FileSystem, Layer } from "effect"
 
+import { BunServices } from "@effect/platform-bun"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
+
+import { ThemeState } from "./ThemeState.ts"
 import type { ThemeId } from "./catalog.ts"
 import { ThemeNotSaved } from "./error.ts"
-import { ThemeState } from "./ThemeState.ts"
 
 const themeStateIn = (environment: Record<string, string>, configured: ThemeId) =>
   ThemeState.pipe(
     Effect.provide(
       ThemeState.layer.pipe(
         Layer.provide(AppConfig.layerTest({ theme: configured })),
-        Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown(environment)))
-      )
-    )
+        Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown(environment))),
+      ),
+    ),
   )
 
 const it = testEffect(BunServices.layer)
@@ -45,7 +46,7 @@ describe("ThemeState", () => {
       const state = yield* themeStateIn({ XDG_STATE_HOME: stateHome }, "github-light")
 
       expect(state.initial).toBe("nord")
-    })
+    }),
   )
 
   it.live("with no state file, the initial theme is the config file's and nothing is logged", () =>
@@ -55,7 +56,7 @@ describe("ThemeState", () => {
 
       expect(result.initial).toBe("github-light")
       expect(lines).toEqual([])
-    })
+    }),
   )
 
   it.live("a state file naming a theme this version does not know is ignored with a warning", () =>
@@ -70,11 +71,11 @@ describe("ThemeState", () => {
       expect(lines).toEqual([
         expect.stringMatching(
           new RegExp(
-            `^level=WARN message="Could not load the saved theme from ${stateFile}; using the configured theme. Check that the file is readable and contains a supported theme ID." cause=`
-          )
-        )
+            `^level=WARN message="Could not load the saved theme from ${stateFile}; using the configured theme. Check that the file is readable and contains a supported theme ID." cause=`,
+          ),
+        ),
       ])
-    })
+    }),
   )
 
   it.live("a saved theme is the next run's initial theme, and saving it twice leaves the same file", () =>
@@ -91,7 +92,7 @@ describe("ThemeState", () => {
 
       expect(contents).toBe(`{"theme":"gruvbox"}`)
       expect(next.initial).toBe("gruvbox")
-    })
+    }),
   )
 
   it.live("a saved omarchy is the next run's initial theme", () =>
@@ -103,7 +104,7 @@ describe("ThemeState", () => {
       const state = yield* themeStateIn({ XDG_STATE_HOME: stateHome }, "github-light")
 
       expect(state.initial).toBe("omarchy")
-    })
+    }),
   )
 
   it.effect("with no state directory, the initial theme is the config file's and saving fails with ThemeNotSaved", () =>
@@ -114,8 +115,8 @@ describe("ThemeState", () => {
       expect(state.initial).toBe("kanagawa")
       expect(error).toBeInstanceOf(ThemeNotSaved)
       expect(error.reason).toBe(
-        "neither XDG_STATE_HOME nor HOME is set. Set one before starting efftui to save theme choices"
+        "neither XDG_STATE_HOME nor HOME is set. Set one before starting efftui to save theme choices",
       )
-    })
+    }),
   )
 })

@@ -3,6 +3,7 @@ import { Context, Effect, Layer, Queue, Schema } from "effect"
 
 import { isSessionRequestFailed } from "@efftui/session/error.ts"
 import { ThemeId } from "@efftui/theme/catalog.ts"
+
 import { Selected } from "./selection.ts"
 
 /**
@@ -14,7 +15,7 @@ export const CommandRequest = Schema.TaggedUnion({
   Reveal: { selected: Schema.Option(Selected) },
   Export: {},
   SaveTheme: { theme: ThemeId },
-  Failed: { text: Schema.String }
+  Failed: { text: Schema.String },
 })
 
 export type CommandRequest = typeof CommandRequest.Type
@@ -41,9 +42,9 @@ export class CommandRequests extends Context.Service<
         request: Effect.fn("CommandRequests.request")(function* (request: CommandRequest) {
           yield* Queue.offer(queue, request)
         }),
-        next: Queue.take(queue)
+        next: Queue.take(queue),
       })
-    })
+    }),
   )
 }
 
@@ -64,7 +65,7 @@ export const selectionActions = <PaneContext>(selected: (context: PaneContext) =
 
   return {
     requestCopy: requesting((selection) => CommandRequest.cases.Copy.make({ selected: selection })),
-    requestReveal: requesting((selection) => CommandRequest.cases.Reveal.make({ selected: selection }))
+    requestReveal: requesting((selection) => CommandRequest.cases.Reveal.make({ selected: selection })),
   }
 }
 
@@ -76,10 +77,10 @@ export const reportSessionFailure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         ? Effect.logWarning(error.message, error).pipe(
             Effect.andThen(
               CommandRequests.use((requests) =>
-                requests.request(CommandRequest.cases.Failed.make({ text: error.message }))
-              )
-            )
+                requests.request(CommandRequest.cases.Failed.make({ text: error.message })),
+              ),
+            ),
           )
-        : Effect.void
-    )
+        : Effect.void,
+    ),
   )

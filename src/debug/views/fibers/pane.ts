@@ -10,7 +10,7 @@ import {
   nestedDetails,
   paneDetails,
   prose,
-  shortLocation
+  shortLocation,
 } from "@efftui/debug/details.ts"
 import type { PaneText, RowDetails, SelectedPath } from "@efftui/debug/details.ts"
 import { panelPane } from "@efftui/debug/panel.ts"
@@ -31,14 +31,14 @@ export const fiberOf = (target: TreeNode) =>
     Span: () => Option.none(),
     ExternalSpan: () => Option.none(),
     Ignored: () => Option.none(),
-    PauseOnDefects: () => Option.none()
+    PauseOnDefects: () => Option.none(),
   })
 
 export const fibersText: PaneText = {
   title: "Selected fiber",
   things: "fibers",
   running: "Pause to inspect the fibers the debugger tracks.",
-  empty: () => ({ title: "No tracked fibers", reason: "the debugger tracks the fibers it sees run after it attaches" })
+  empty: () => ({ title: "No tracked fibers", reason: "the debugger tracks the fibers it sees run after it attaches" }),
 }
 
 const fiberLabels = ["Span", "Location", "Children", "Seen for", "Seen at"]
@@ -92,11 +92,11 @@ const recordDetails = (context: PanelContext, path: SelectedPath, fiber: FiberRe
       ...facts.whole(
         "Span",
         span,
-        Option.map(fiber.span, (name) => ({ name: "the span name", text: name }))
+        Option.map(fiber.span, (name) => ({ name: "the span name", text: name })),
       ),
       Option.match(fiber.location, {
         onNone: () => Details.fact("Location", "none", Option.none(), "muted"),
-        onSome: (location) => facts.location("Location", location)
+        onSome: (location) => facts.location("Location", location),
       }),
       ...facts.whole("Children", countedNames(children), copied("the children", Array.join(children, ", "))),
       Details.fact("Seen for", seenFor),
@@ -106,22 +106,22 @@ const recordDetails = (context: PanelContext, path: SelectedPath, fiber: FiberRe
       ...Details.group("Actions", [
         hint("Interrupt", CommandMap.fiber_interrupt),
         ...(Option.isSome(fiber.location) ? [hint("Open source", CommandMap.location_reveal)] : []),
-        hint("Expand", CommandMap.tree_toggle)
-      ])
+        hint("Expand", CommandMap.tree_toggle),
+      ]),
     ],
     summary: [
       { line: Details.title(fittedSegments([label, Option.getOrElse(fiber.span, () => "no span")], columns)), rank: 0 },
       {
         line: Details.text(
-          fittedSegments([shortLocation(fiber.location), `seen for ${seenFor}`, childCount(children.length)], columns)
+          fittedSegments([shortLocation(fiber.location), `seen for ${seenFor}`, childCount(children.length)], columns),
         ),
-        rank: 1
+        rank: 1,
       },
       {
         line: Details.text(interruptionText(fiber), "muted"),
-        rank: 2
-      }
-    ]
+        rank: 2,
+      },
+    ],
   }
 }
 
@@ -130,7 +130,7 @@ const fiberDetails =
   (path: SelectedPath, columns: number): RowDetails =>
     Option.match(fiberOf(path.selected.node), {
       onNone: () => nestedDetails(path, "Listed under", columns),
-      onSome: (fiber) => recordDetails(context, path, fiber, columns)
+      onSome: (fiber) => recordDetails(context, path, fiber, columns),
     })
 
 export const fibersDetails: DetailsOf<PanelContext> = (context, phase) =>

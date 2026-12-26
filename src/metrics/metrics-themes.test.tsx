@@ -1,6 +1,4 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { RGBA } from "@opentui/core"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, Duration, Layer, Option } from "effect"
 
 import { appLayerWith } from "@efftui/app/runtime.ts"
@@ -12,6 +10,8 @@ import { counter, frequency, gauge, observedHistogram, polledMetrics, summary } 
 import { builtInThemes } from "@efftui/theme/catalog.ts"
 import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 import { contrast } from "@efftui/theme/contrast.ts"
+import { RGBA } from "@opentui/core"
+import type { TestRendererSetup } from "@opentui/core/testing"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(30)))
 
@@ -23,39 +23,39 @@ const poll = (n: number) => [
     "d.latency",
     [
       [10, 2 * n],
-      [50, 5 * n]
+      [50, 5 * n],
     ],
     { count: 6 * n, sum: 90 * n, min: 2, max: 70 },
     {
-      unit: "ms"
-    }
+      unit: "ms",
+    },
   ),
   summary(
     "e.query",
     [
       [0.5, 3 + n],
-      [0.99, 9 + n]
+      [0.99, 9 + n],
     ],
-    { count: 4 * n, sum: 20 * n, min: 1, max: 30 }
-  )
+    { count: 4 * n, sum: 20 * n, min: 1, max: 30 },
+  ),
 ]
 
 const layerFor = (theme: BuiltInThemeId) =>
   polledMetrics([poll(1), poll(2), poll(3)], { client: ClientId.make(1), every: Duration.millis(500) }).pipe(
-    Layer.provideMerge(appLayerWith(AppConfig.layerTest({ theme, server: { port: 0 } })))
+    Layer.provideMerge(appLayerWith(AppConfig.layerTest({ theme, server: { port: 0 } }))),
   )
 
 const spans = (setup: TestRendererSetup) => setup.captureSpans().lines.flatMap((line) => line.spans)
 
 const illegible = (setup: TestRendererSetup) =>
   Array.filter(spans(setup), (drawn) => /[\p{L}\p{N}]/u.test(drawn.text) && contrast(drawn.fg, drawn.bg) < 4.5).map(
-    (drawn) => `${JSON.stringify(drawn.text)}: ${contrast(drawn.fg, drawn.bg).toFixed(2)}`
+    (drawn) => `${JSON.stringify(drawn.text)}: ${contrast(drawn.fg, drawn.bg).toFixed(2)}`,
   )
 
 const inkOfTitle = (setup: TestRendererSetup, title: string) =>
   Option.match(
     Array.findFirst(spans(setup), (drawn) => drawn.text.includes(` ${title} `)),
-    { onNone: () => "", onSome: (drawn) => drawn.fg.toInts().join(",") }
+    { onNone: () => "", onSome: (drawn) => drawn.fg.toInts().join(",") },
   )
 
 const hex = (color: string) => RGBA.fromHex(color).toInts().join(",")
@@ -116,6 +116,6 @@ describe("Metrics focus in each theme at 80x24", () => {
       })
 
       expect(problems).toEqual([])
-    }
+    },
   )
 })

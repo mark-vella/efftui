@@ -18,8 +18,8 @@ const recorded = (polled: PolledMetrics, complete: boolean) =>
     metricsView(
       polled,
       complete ? Number.MAX_SAFE_INTEGER : DefaultSeriesLimit,
-      complete ? Infinity : ResponseByteBudget
-    )
+      complete ? Infinity : ResponseByteBudget,
+    ),
   )
 
 const unrecorded = (observed: ObservedSnapshot, complete: boolean) => {
@@ -30,7 +30,7 @@ const unrecorded = (observed: ObservedSnapshot, complete: boolean) => {
     Array.map(views, (view) => ({ value: view, clipped: 0 })),
     complete ? views.length : DefaultSeriesLimit,
     complete ? Infinity : ResponseByteBudget,
-    viewSize
+    viewSize,
   )
 
   const result = {
@@ -38,7 +38,7 @@ const unrecorded = (observed: ObservedSnapshot, complete: boolean) => {
     sampleId,
     polledAt,
     views: fitted.items,
-    meta: fitted.meta
+    meta: fitted.meta,
   }
 
   return RefreshedMetrics.cases.Unrecorded.make(complete ? { ...result, snapshot: observed } : result)
@@ -47,7 +47,7 @@ const unrecorded = (observed: ObservedSnapshot, complete: boolean) => {
 const refreshedMetrics = (complete: boolean) =>
   Refreshed.$match({
     Recorded: ({ polled }) => recorded(polled, complete),
-    Unrecorded: ({ snapshot }) => unrecorded(snapshot, complete)
+    Unrecorded: ({ snapshot }) => unrecorded(snapshot, complete),
   })
 
 export const MetricsHandlers = HttpApiBuilder.group(
@@ -59,7 +59,7 @@ export const MetricsHandlers = HttpApiBuilder.group(
 
     return handlers
       .handle("current", ({ query }) =>
-        poller.current.pipe(Effect.map((polled) => metricsView(polled, query.seriesLimit ?? DefaultSeriesLimit)))
+        poller.current.pipe(Effect.map((polled) => metricsView(polled, query.seriesLimit ?? DefaultSeriesLimit))),
       )
       .handle("history", ({ query }) =>
         poller.current.pipe(
@@ -69,11 +69,11 @@ export const MetricsHandlers = HttpApiBuilder.group(
               Observed: ({ clientId, selectionGeneration, history }) =>
                 Effect.fromOption(Record.get(history, query.key)).pipe(
                   Effect.map((series) => ({ clientId, selectionGeneration, key: query.key, series })),
-                  Effect.mapError(() => new UnknownSeries({ key: query.key }))
-                )
-            })
-          )
-        )
+                  Effect.mapError(() => new UnknownSeries({ key: query.key })),
+                ),
+            }),
+          ),
+        ),
       )
       .handle("refresh", ({ payload, query }) =>
         Effect.gen(function* () {
@@ -89,15 +89,15 @@ export const MetricsHandlers = HttpApiBuilder.group(
           const refreshed = yield* poller.refresh(target.value).pipe(
             complete ? Effect.asSome : Effect.timeoutOption(requestTimeout),
             Effect.catchTag("DevToolsClients.ClientNotConnected", ({ clientId }) =>
-              Effect.fail(new ClientNotConnected({ clientId }))
-            )
+              Effect.fail(new ClientNotConnected({ clientId })),
+            ),
           )
 
           return Option.match(refreshed, {
             onNone: (): RefreshedMetrics | RefreshStalled => RefreshStalled.make({ clientId: target.value }),
-            onSome: refreshedMetrics(complete)
+            onSome: refreshedMetrics(complete),
           })
-        })
+        }),
       )
-  })
+  }),
 )

@@ -6,9 +6,9 @@ Bun.plugin({
     build.onLoad({ filter: /\/src\/cli\/agent\.ts$/ }, () => ({
       contents:
         'import { Effect } from "effect"; export const info = () => Effect.die(new Error("CLI_DEFECT_SENTINEL"))',
-      loader: "ts"
+      loader: "ts",
     }))
-  }
+  },
 })
 
 runCli()

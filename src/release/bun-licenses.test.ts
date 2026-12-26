@@ -1,11 +1,12 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, Effect, FileSystem, Layer, Match, Option, Order, Path, Result, Schema, String } from "effect"
 import { Digest } from "effect/crypto"
 import { Hex } from "effect/encoding"
 
-import packageJson from "#package.json" with { type: "json" }
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+
+import packageJson from "#package.json" with { type: "json" }
 
 import { familiesOfLicence } from "./bun-third-party/copyleft.ts"
 import type { CopyleftFamily } from "./bun-third-party/schema.ts"
@@ -19,7 +20,7 @@ const Commit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/))
 const Source = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("git"), repository: Schema.String, commit: Commit }),
   Schema.Struct({ kind: Schema.Literal("archive"), url: Schema.String, sha256: Sha256 }),
-  Schema.Struct({ kind: Schema.Literal("crate"), name: Schema.String, version: Schema.String, sha256: Sha256 })
+  Schema.Struct({ kind: Schema.Literal("crate"), name: Schema.String, version: Schema.String, sha256: Sha256 }),
 ])
 
 const BuildSource = Schema.Struct({ name: Schema.String, source: Source, pinnedBy: Schema.String })
@@ -33,7 +34,7 @@ const Component = Schema.Struct({
   source: Source,
   pinnedBy: Schema.String,
   patches: Schema.Array(Schema.String),
-  texts: Schema.Array(Schema.String)
+  texts: Schema.Array(Schema.String),
 })
 
 const Sources = Schema.fromJsonString(
@@ -43,7 +44,7 @@ const Sources = Schema.fromJsonString(
       tag: Schema.String,
       commit: Commit,
       revision: Schema.String,
-      repository: Schema.String
+      repository: Schema.String,
     }),
     executables: Schema.Array(
       Schema.Struct({
@@ -52,13 +53,13 @@ const Sources = Schema.fromJsonString(
         npm: Schema.String,
         release: Schema.String,
         releaseSha256: Sha256,
-        sha256: Sha256
-      })
+        sha256: Sha256,
+      }),
     ),
     components: Schema.Array(Component),
     buildSources: Schema.Array(BuildSource),
-    texts: Schema.Array(Schema.Struct({ path: Schema.String, url: Schema.String, sha256: Sha256 }))
-  })
+    texts: Schema.Array(Schema.Struct({ path: Schema.String, url: Schema.String, sha256: Sha256 })),
+  }),
 )
 
 const bunLicenses = Effect.gen(function* () {
@@ -78,8 +79,8 @@ const pinOf = (component: typeof BuildSource.Type) =>
     Match.discriminatorsExhaustive("kind")({
       git: (source) => source.commit,
       archive: (source) => source.sha256,
-      crate: (source) => source.sha256
-    })
+      crate: (source) => source.sha256,
+    }),
   )
 
 const fetchLineOf = (component: typeof BuildSource.Type) =>
@@ -87,14 +88,14 @@ const fetchLineOf = (component: typeof BuildSource.Type) =>
     Match.discriminatorsExhaustive("kind")({
       git: (source) => ({ list: "GIT", line: `${source.repository}.git ${source.commit}` }),
       archive: (source) => ({ list: "ARCHIVES", line: `${source.url} ${source.sha256}` }),
-      crate: (source) => ({ list: "MPL", line: `${source.name} ${source.version} ${source.sha256}` })
-    })
+      crate: (source) => ({ list: "MPL", line: `${source.name} ${source.version} ${source.sha256}` }),
+    }),
   )
 
 const heredoc = (script: string, tag: string) =>
   String.match(new RegExp(`<<'${tag}'\\n([^]*?)\\n${tag}\\n`))(script).pipe(
     Option.map((match) => String.split(match[1] ?? "", "\n")),
-    Option.getOrElse(() => [])
+    Option.getOrElse(() => []),
   )
 
 const sorted = (lines: ReadonlyArray<string>) => Array.sort(Array.dedupe(lines), Order.String)
@@ -133,7 +134,7 @@ const familyWording = {
   CAL: "Cryptographic Autonomy License",
   Parity: "Parity Public License",
   "BSD-Protection": "BSD Protection License",
-  "copyleft-next": "copyleft-next"
+  "copyleft-next": "copyleft-next",
 } as const satisfies { readonly [F in CopyleftFamily]: string }
 
 const licenceTable = (readme: string) => {
@@ -152,7 +153,7 @@ describe("Bun runtime license materials", () => {
       expect(`bun@${sources.bun.version}`).toBe(packageJson.packageManager)
       expect(sources.bun.tag).toBe(`bun-v${sources.bun.version}`)
       expect(sources.bun.revision).toBe(`${sources.bun.version}+${sources.bun.commit.slice(0, 9)}`)
-    })
+    }),
   )
 
   it.live("record a base executable for every release target", () =>
@@ -160,9 +161,9 @@ describe("Bun runtime license materials", () => {
       const { sources } = yield* bunLicenses
 
       expect(Array.map(sources.executables, (executable) => [executable.target, executable.bunTarget])).toEqual(
-        Array.map(targets, (target) => [target.id, target.bunTarget])
+        Array.map(targets, (target) => [target.id, target.bunTarget]),
       )
-    })
+    }),
   )
 
   it.live("ship every license text byte-for-byte as recorded, and nothing unrecorded", () =>
@@ -176,7 +177,7 @@ describe("Bun runtime license materials", () => {
       const entries = yield* fs.readDirectory(texts, { recursive: true })
 
       const files = yield* Effect.filter(entries, (entry) =>
-        Effect.map(fs.stat(path.join(texts, entry)), (info) => info.type === "File")
+        Effect.map(fs.stat(path.join(texts, entry)), (info) => info.type === "File"),
       )
 
       const shipped = Array.map(files, (file) => `texts/${file}`)
@@ -187,12 +188,12 @@ describe("Bun runtime license materials", () => {
       const digests = yield* Effect.forEach(sources.texts, (text) =>
         fs.readFile(path.join(root, text.path)).pipe(
           Effect.flatMap((bytes) => crypto.digest(Digest.sha256, bytes)),
-          Effect.map((digest) => ({ path: text.path, sha256: Hex.encode(digest) }))
-        )
+          Effect.map((digest) => ({ path: text.path, sha256: Hex.encode(digest) })),
+        ),
       )
 
       expect(digests).toEqual(Array.map(sources.texts, (text) => ({ path: text.path, sha256: text.sha256 })))
-    })
+    }),
   )
 
   it.live("name every copyleft component with a shipped license text", () =>
@@ -207,7 +208,7 @@ describe("Bun runtime license materials", () => {
 
       const copyleft = Array.filter(
         sources.components,
-        (component) => !Array.isReadonlyArrayEmpty(familiesOfLicence(Array.join(component.licenses, " AND ")))
+        (component) => !Array.isReadonlyArrayEmpty(familiesOfLicence(Array.join(component.licenses, " AND "))),
       )
 
       expect(names(lgpl)).toEqual(["bun", "webkit", "tinycc", "elfutils-dwarf-h", "glibc-startup"])
@@ -220,7 +221,7 @@ describe("Bun runtime license materials", () => {
         "cssparser-macros",
         "selectors",
         "dtoa-short",
-        "mozilla-root-certificates"
+        "mozilla-root-certificates",
       ])
 
       expect(names(artistic)).toEqual(["domain-browser"])
@@ -229,10 +230,10 @@ describe("Bun runtime license materials", () => {
       expect(
         Array.filter(
           Array.flatMap(sources.components, (component) => component.texts),
-          (text) => !Array.contains(recorded, text)
-        )
+          (text) => !Array.contains(recorded, text),
+        ),
       ).toEqual([])
-    })
+    }),
   )
 
   it.live("fetch exactly the recorded sources", () =>
@@ -246,20 +247,20 @@ describe("Bun runtime license materials", () => {
       for (const [list, leadingFields] of [
         ["GIT", 1],
         ["ARCHIVES", 1],
-        ["MPL", 0]
+        ["MPL", 0],
       ] as const) {
         const fetched = Array.map(heredoc(fetch, list), (line) =>
-          Array.join(Array.drop(String.split(line, " "), leadingFields), " ")
+          Array.join(Array.drop(String.split(line, " "), leadingFields), " "),
         )
 
         const expected = Array.map(
           Array.filter(recorded, (entry) => entry.list === list),
-          (entry) => entry.line
+          (entry) => entry.line,
         )
 
         expect({ list, fetched: sorted(fetched) }).toEqual({ list, fetched: sorted(expected) })
       }
-    })
+    }),
   )
 
   it.live("record every fetched archive in SHA256SUMS", () =>
@@ -271,13 +272,13 @@ describe("Bun runtime license materials", () => {
 
       const globs = String.match(/^sha256 -- (.*) >SHA256SUMS$/m)(fetch).pipe(
         Option.map((match) => String.split(match[1] ?? "", " ")),
-        Option.getOrElse(() => [])
+        Option.getOrElse(() => []),
       )
 
       const files = Array.map(heredoc(fetch, "ARCHIVES"), (line) => String.split(line, " ")[0] ?? "")
 
       expect(Array.filter(files, (file) => !Array.some(globs, (glob) => new Bun.Glob(glob).match(file)))).toEqual([])
-    })
+    }),
   )
 
   it.live("pin the recorded Bun release in the rebuild image and script", () =>
@@ -293,7 +294,7 @@ describe("Bun runtime license materials", () => {
       for (const pin of [
         sources.bun.commit,
         `efftui-bun-rebuild:${sources.bun.version}`,
-        ...Array.map(webkit, pinOf)
+        ...Array.map(webkit, pinOf),
       ]) {
         expect(build).toContain(pin)
       }
@@ -302,17 +303,17 @@ describe("Bun runtime license materials", () => {
 
       const verifiedZips = Array.map(
         Array.fromIterable(dockerfile.matchAll(/asset=(\S+) sum=([0-9a-f]{64})/g)),
-        (match) => `${match[1]} ${match[2]}`
+        (match) => `${match[1]} ${match[2]}`,
       )
 
       const releasedZips = Array.map(
         linux,
-        (executable) => `${path.basename(executable.release, ".zip")} ${executable.releaseSha256}`
+        (executable) => `${path.basename(executable.release, ".zip")} ${executable.releaseSha256}`,
       )
 
       expect(dockerfile).toContain(`/bun-v${sources.bun.version}/`)
       expect(sorted(verifiedZips)).toEqual(sorted(releasedZips))
-    })
+    }),
   )
 
   it.live("name the recorded release, executables and source pins in the notice", () =>
@@ -326,11 +327,11 @@ describe("Bun runtime license materials", () => {
         sources.bun.tag,
         sources.bun.commit,
         ...Array.map(sources.executables, (executable) => executable.sha256),
-        ...Array.map(sources.components, pinOf)
+        ...Array.map(sources.components, pinOf),
       ]
 
       expect(Array.filter(pins, (pin) => !readme.includes(pin))).toEqual([])
-    })
+    }),
   )
 
   it.live("list every copyleft component and its licenses in the notice's license table", () =>
@@ -354,12 +355,12 @@ describe("Bun runtime license materials", () => {
             Array.filterMap(families, (family) =>
               licence.includes(familyWording[family])
                 ? Result.failVoid
-                : Result.succeed(`${component.name}: row does not name ${familyWording[family]}`)
-            )
+                : Result.succeed(`${component.name}: row does not name ${familyWording[family]}`),
+            ),
         })
       })
 
       expect(missing).toEqual([])
-    })
+    }),
   )
 })

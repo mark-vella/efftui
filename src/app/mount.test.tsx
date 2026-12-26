@@ -1,7 +1,4 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { TextAttributes } from "@opentui/core"
-import type { RGBA } from "@opentui/core"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import {
   Array,
   Cause,
@@ -18,14 +15,12 @@ import {
   Option,
   Scope,
   Stream,
-  String
+  String,
 } from "effect"
 import { DevTools } from "effect/devtools"
 import { Socket, SocketServer } from "effect/socket"
 import { act } from "react"
 
-import { appLayerOn } from "./runtime.ts"
-import type { AppLayer } from "./runtime.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import {
   DebuggeeState,
@@ -36,14 +31,14 @@ import {
   InstrumentationConflict,
   RemoteObjectId,
   RemoteValue,
-  SpanFrame
+  SpanFrame,
 } from "@efftui/debugger/EffectDebugger.ts"
 import type { DebugSession } from "@efftui/debugger/EffectDebugger.ts"
 import {
   InspectorCommandFailed,
   InspectorDisconnected,
   InspectorError,
-  InspectorTimedOut
+  InspectorTimedOut,
 } from "@efftui/debugger/InspectorClient.ts"
 import { spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import { demo } from "@efftui/demo/program.ts"
@@ -62,13 +57,16 @@ import {
   pressInOneRead,
   settledFrame,
   settledSpans,
-  stepWhile
+  stepWhile,
 } from "@efftui/testing/app-session.ts"
-import { framedRowsIn } from "@efftui/testing/frames.ts"
 import { attachedTo, debugThrough } from "@efftui/testing/debug-session.ts"
+import { framedRowsIn } from "@efftui/testing/frames.ts"
 import { pickFreePort } from "@efftui/testing/free-port.ts"
-import { sendRawSpans } from "@efftui/testing/raw-client.ts"
 import { connectMetricsApp, counter, summary } from "@efftui/testing/metrics-app.ts"
+import { sendRawSpans } from "@efftui/testing/raw-client.ts"
+import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import type { Telemetry } from "@efftui/tracer/SpanTree.ts"
 import {
   externalSpanJson,
   failedBetween,
@@ -78,11 +76,14 @@ import {
   spanEvent,
   spanJson,
   startedAt,
-  succeededBetween
+  succeededBetween,
 } from "@efftui/tracer/fixtures.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
-import * as SpanTree from "@efftui/tracer/SpanTree.ts"
-import type { Telemetry } from "@efftui/tracer/SpanTree.ts"
+import { TextAttributes } from "@opentui/core"
+import type { RGBA } from "@opentui/core"
+import type { TestRendererSetup } from "@opentui/core/testing"
+
+import { appLayerOn } from "./runtime.ts"
+import type { AppLayer } from "./runtime.ts"
 
 type Rgba = ReturnType<RGBA["toInts"]>
 
@@ -112,7 +113,7 @@ const nextFrame = async (setup: TestRendererSetup) => {
 const frameWhere = async (
   setup: TestRendererSetup,
   predicate: (frame: string) => boolean,
-  deadline = pollDeadline()
+  deadline = pollDeadline(),
 ): Promise<string> => {
   const frame = await settledFrame(setup)
 
@@ -143,7 +144,7 @@ const startApp = async (
   width = 140,
   height = 24,
   layer: AppLayer = appLayerOn(0),
-  scope: Scope.Closeable = Scope.makeUnsafe()
+  scope: Scope.Closeable = Scope.makeUnsafe(),
 ) => {
   const session = await mountSession(layer, { width, height, scope })
 
@@ -155,7 +156,7 @@ const startApp = async (
 const press = async (
   setup: TestRendererSetup,
   key: Key,
-  modifiers: { readonly ctrl?: boolean; readonly shift?: boolean } = {}
+  modifiers: { readonly ctrl?: boolean; readonly shift?: boolean } = {},
 ) => {
   await act(async () => setup.mockInput.pressKey(key, modifiers))
   await settle(setup)
@@ -164,7 +165,7 @@ const press = async (
 const pressEach = (
   setup: TestRendererSetup,
   keys: Iterable<Key>,
-  modifiers: { readonly ctrl?: boolean; readonly shift?: boolean } = {}
+  modifiers: { readonly ctrl?: boolean; readonly shift?: boolean } = {},
 ) => inOrder(keys, (key) => press(setup, key, modifiers))
 
 const pressLeader = (setup: TestRendererSetup) => press(setup, "x", { ctrl: true })
@@ -181,7 +182,7 @@ const titleRow = async (setup: TestRendererSetup) => (await frameRows(setup))[he
 
 const paneContent = (row: string) =>
   Option.liftPredicate(row, (candidate) => candidate.startsWith("│")).pipe(
-    Option.map((inside) => (inside.split("││")[0] ?? "").slice(2).replace(/\s*│?$/, ""))
+    Option.map((inside) => (inside.split("││")[0] ?? "").slice(2).replace(/\s*│?$/, "")),
   )
 
 const statusRow = async (setup: TestRendererSetup) => (await settledFrame(setup)).trimEnd().split("\n").at(-1)
@@ -209,8 +210,8 @@ const connectApp = (scope: Scope.Scope, port: number, name: string, program: Eff
     scope,
     program.pipe(
       Effect.provide([DevTools.layer(`ws://localhost:${port}/?name=${name}`), Logger.layer([])]),
-      Effect.forkScoped
-    )
+      Effect.forkScoped,
+    ),
   )
 
 const oneSpanThenIdle = Effect.void.pipe(Effect.withSpan("checkout"), Effect.andThen(Effect.never))
@@ -220,13 +221,13 @@ const nanosNow = () => BigInt(DateTime.toEpochMillis(DateTime.nowUnsafe())) * 1_
 const connectRawApp = (port: number, name: string) =>
   Socket.makeWebSocket(`ws://localhost:${port}/?name=${name}`).pipe(
     Effect.flatMap((socket) => socket.reader),
-    Effect.provide(layerWebSocketConstructor)
+    Effect.provide(layerWebSocketConstructor),
   )
 
 const closeCodeOf = (error: Socket.SocketError) =>
   Match.value(error.reason).pipe(
     Match.tag("SocketCloseError", (reason) => Option.some(reason.code)),
-    Match.orElse(() => Option.none<number>())
+    Match.orElse(() => Option.none<number>()),
   )
 
 const startServerFromPane = async (setup: TestRendererSetup) => {
@@ -240,7 +241,7 @@ const framedRows = async (setup: TestRendererSetup, title: string) => {
   const top = rows.findIndex((row) => row.startsWith(`┌─ ${title} `))
 
   return Array.takeWhile(rows.slice(top + 1), (row) => row.startsWith("│")).map((row) =>
-    row.slice(2).replace(/ *│$/, "")
+    row.slice(2).replace(/ *│$/, ""),
   )
 }
 
@@ -252,7 +253,7 @@ const connectAppsInTurn = async (
   scope: Scope.Scope,
   setup: TestRendererSetup,
   port: number,
-  names: ReadonlyArray<string>
+  names: ReadonlyArray<string>,
 ) => {
   await inOrder(names, async (name, index) => {
     await connectApp(scope, port, name)
@@ -282,9 +283,9 @@ const portInUse = (port: number) =>
   Cause.fail(
     new SocketServer.SocketServerError({
       reason: new SocketServer.SocketServerOpenError({
-        cause: new Error(`Failed to start server. Is port ${port} in use?`)
-      })
-    })
+        cause: new Error(`Failed to start server. Is port ${port} in use?`),
+      }),
+    }),
   )
 
 const serving = (status: ServerStatus, appNames: ReadonlyArray<string> = []): AppLayer =>
@@ -297,22 +298,22 @@ const serving = (status: ServerStatus, appNames: ReadonlyArray<string> = []): Ap
       const apps = appNames.map((name, index) => ({
         id: ClientId.make(index + 1),
         name: ClientName.make(name),
-        connectedAt
+        connectedAt,
       }))
 
       return DevToolsClients.of({
         ...clients,
         status: Stream.make(status).pipe(Stream.concat(Stream.never)),
         clients: Stream.make({ clients: apps, active: Option.map(Array.head(apps), (app) => app.id) }).pipe(
-          Stream.concat(Stream.never)
-        )
+          Stream.concat(Stream.never),
+        ),
       })
-    })
+    }),
   ).pipe(Layer.provideMerge(appLayerOn(0)))
 
 const withSpans = (messages: ReadonlyArray<Telemetry>): AppLayer =>
   Layer.effectDiscard(
-    SpanStore.use((store) => Effect.forEach(messages, (message) => store.ingest(reported(message)), { discard: true }))
+    SpanStore.use((store) => Effect.forEach(messages, (message) => store.ingest(reported(message)), { discard: true })),
   ).pipe(Layer.provideMerge(appLayerOn(0)))
 
 const openTracer = (setup: TestRendererSetup) => press(setup, "]")
@@ -336,14 +337,14 @@ const checkoutIn = (traceId: string) => [
     spanId: "poll",
     traceId,
     name: "poll",
-    status: succeededBetween(afterCheckoutStart(1000), afterCheckoutStart(1500))
+    status: succeededBetween(afterCheckoutStart(1000), afterCheckoutStart(1500)),
   }),
   span({
     spanId: "auth",
     traceId,
     name: "auth",
     status: succeededBetween(afterCheckoutStart(200), afterCheckoutStart(1000)),
-    parent: someParent(checkoutJson)
+    parent: someParent(checkoutJson),
   }),
   span({
     spanId: "charge",
@@ -351,15 +352,15 @@ const checkoutIn = (traceId: string) => [
     name: "charge",
     status: failedBetween(afterCheckoutStart(1000), afterCheckoutStart(2500), "card declined"),
     parent: someParent(checkoutJson),
-    attributes: `[["payment.provider","stripe"]]`
+    attributes: `[["payment.provider","stripe"]]`,
   }),
   span({
     spanId: "render",
     traceId,
     name: "render",
     status: startedAt(afterCheckoutStart(2600)),
-    parent: someParent(checkoutJson)
-  })
+    parent: someParent(checkoutJson),
+  }),
 ]
 
 const checkout = checkoutIn("trace-1")
@@ -375,19 +376,19 @@ const wallClockAt = (nanos: bigint) =>
         currentTimeNanos: Effect.succeed(nanos),
         currentTimeNanosUnsafe: () => nanos,
         currentTimeMillis: Effect.succeed(Number(nanos / 1_000_000n)),
-        currentTimeMillisUnsafe: () => Number(nanos / 1_000_000n)
-      })
-    )
+        currentTimeMillisUnsafe: () => Number(nanos / 1_000_000n),
+      }),
+    ),
   )
 
 const checkoutAtFourMillis: AppLayer = withSpans(checkout).pipe(
-  Layer.provideMerge(wallClockAt(checkoutStart + 4_000_000n))
+  Layer.provideMerge(wallClockAt(checkoutStart + 4_000_000n)),
 )
 
 const longTraceId = "4bf92f3577b34da6a3ce929d0e0e4736"
 
 const withLongTraceId: AppLayer = withSpans(checkoutIn(longTraceId)).pipe(
-  Layer.provideMerge(wallClockAt(checkoutStart + 4_000_000n))
+  Layer.provideMerge(wallClockAt(checkoutStart + 4_000_000n)),
 )
 
 const paneRows = async (setup: TestRendererSetup) => Array.getSomes((await frameRows(setup)).map(paneContent))
@@ -395,8 +396,8 @@ const paneRows = async (setup: TestRendererSetup) => Array.getSomes((await frame
 const detailsRows = async (setup: TestRendererSetup) =>
   Array.getSomes(
     (await frameRows(setup)).map((row) =>
-      Option.fromNullishOr(/││ (.*?) *│$/.exec(row)?.[1]).pipe(Option.map((inside) => inside.trimEnd()))
-    )
+      Option.fromNullishOr(/││ (.*?) *│$/.exec(row)?.[1]).pipe(Option.map((inside) => inside.trimEnd())),
+    ),
   )
 
 const colorsOfBackground = async (setup: TestRendererSetup) =>
@@ -412,19 +413,19 @@ const paneTitleOf = (view: string) =>
     Match.when("Tracer · Waterfall", () => "Waterfall · all traces"),
     Match.when("Tracer · Flame", () => "Flame · all traces"),
     Match.when("Metrics · Charts", () => "Metrics"),
-    Match.orElse(() => view)
+    Match.orElse(() => view),
   )
 
 const spanRows = async (setup: TestRendererSetup) =>
   Array.map(
     Array.filter(await treeRows(setup), (row) => /^ *[▸▾·] /.test(row)),
-    (row) => row.replaceAll(/(\S) {2,}/g, "$1  ").trimEnd()
+    (row) => row.replaceAll(/(\S) {2,}/g, "$1  ").trimEnd(),
   )
 
 const overflowRow = async (setup: TestRendererSetup) =>
   Option.getOrElse(
     Array.findFirst(await treeRows(setup), (row) => row.startsWith("rows ")),
-    () => ""
+    () => "",
   )
 
 const requestJson = spanJson({ spanId: "request", name: "request" })
@@ -437,16 +438,16 @@ const traces = [
     spanId: "query",
     name: "db.query",
     status: failedBetween("2000", "12000", "boom"),
-    parent: someParent(requestJson)
+    parent: someParent(requestJson),
   }),
   span({ spanId: "render", name: "render", status: startedAt("3000"), parent: someParent(requestJson) }),
   span({
     spanId: "request",
     name: "request",
     status: succeededBetween("1000", "3501000"),
-    attributes: `[["http.route","/orders"]]`
+    attributes: `[["http.route","/orders"]]`,
   }),
-  spanEvent("request", "request received", "1500")
+  spanEvent("request", "request received", "1500"),
 ]
 
 const numberedRoots = (count: number) =>
@@ -486,10 +487,10 @@ describe("app shell", () => {
     expect(rows.slice(0, 4).map((row) => row.trimEnd())).toEqual([
       " efftui  server stopped",
       expect.stringMatching(
-        /^ {2}Clients {2}Tracer {2}Metrics {2}Context {2}Stack {2}Fibers {2}Breakpoints +\[ \] section$/
+        /^ {2}Clients {2}Tracer {2}Metrics {2}Context {2}Stack {2}Fibers {2}Breakpoints +\[ \] section$/,
       ),
       expect.stringMatching(/^ {3}List +only view$/),
-      ""
+      "",
     ])
     expect(await sectionShown(setup)).toBe("Clients")
     expect(frame).not.toContain("Surfaces")
@@ -498,7 +499,7 @@ describe("app shell", () => {
     expect(frame).toContain("│ Server stopped ")
     expect(frame).toContain("│ Start it with ctrl+x s s ")
     expect(await statusRow(setup)).toBe(
-      " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy  o location  tab/shift+tab pane  [/] section"
+      " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy  o location  tab/shift+tab pane  [/] section",
     )
   })
 
@@ -506,7 +507,7 @@ describe("app shell", () => {
     const { setup } = await startApp(80)
 
     expect(await statusRow(setup)).toBe(
-      " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy"
+      " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy",
     )
   })
 
@@ -521,7 +522,7 @@ describe("app shell", () => {
         await press(setup, "]")
 
         return `${await sectionShown(setup)}: ${(await titleRow(setup))?.split("─")[1]?.trim()}`
-      }))
+      })),
     ]
 
     expect(trail).toEqual([
@@ -532,7 +533,7 @@ describe("app shell", () => {
       "Context: Effect Context",
       "Stack: Span Stack",
       "Fibers: Fibers",
-      "Breakpoints: Breakpoints"
+      "Breakpoints: Breakpoints",
     ])
   })
 
@@ -547,7 +548,7 @@ describe("app shell", () => {
         await press(setup, "v")
 
         return await viewShown(setup)
-      }))
+      })),
     ]
 
     await press(setup, "v", { shift: true })
@@ -560,7 +561,7 @@ describe("app shell", () => {
       "Flame",
       "Tree",
       "Flame",
-      "5/5"
+      "5/5",
     ])
   })
 
@@ -579,7 +580,7 @@ describe("app shell", () => {
 
     expect([tracer, await titleRow(setup)]).toEqual([
       expect.stringMatching(/^┌─ Flame · all traces ─/),
-      expect.stringMatching(/^┌─ Metrics · sparkline per series ─/)
+      expect.stringMatching(/^┌─ Metrics · sparkline per series ─/),
     ])
   })
 
@@ -593,7 +594,7 @@ describe("app shell", () => {
     expect([await titleRow(setup), await sectionShown(setup), await viewShown(setup)]).toEqual([
       expect.stringMatching(/^┌─ Waterfall · all traces ─/),
       "Tracer",
-      "Waterfall"
+      "Waterfall",
     ])
   })
 
@@ -610,7 +611,7 @@ describe("app shell", () => {
     expect(borders).toEqual([
       [activeBorder, idleBorder],
       [idleBorder, activeBorder],
-      [activeBorder, idleBorder]
+      [activeBorder, idleBorder],
     ])
   })
 
@@ -632,7 +633,7 @@ describe("app shell", () => {
     expect([onMain, onDetails, await paneBorderColors(setup)]).toEqual([
       [activeBorder, idleBorder],
       [idleBorder, activeBorder],
-      [activeBorder, idleBorder]
+      [activeBorder, idleBorder],
     ])
     expect(await titleRow(setup)).toContain("┌─ Selected service ─")
   })
@@ -712,7 +713,7 @@ describe("leader menu", () => {
     expect(await sectionShown(setup)).toBe("Metrics")
     expect(frame).not.toContain("╭─ ctrl+x")
     expect(await statusRow(setup)).toBe(
-      " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r clear and pause  p resume  +/- interval  y copy  o location"
+      " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r clear and pause  p resume  +/- interval  y copy  o location",
     )
   })
 
@@ -828,7 +829,7 @@ describe("help panel", () => {
     expect(rows.filter((row) => row.includes("│ Selection ") || row.includes("│ y ") || row.includes("│ o "))).toEqual([
       expect.stringContaining("│ Selection "),
       expect.stringContaining("│ y             Copy the selected row's value "),
-      expect.stringContaining("│ o             Open the selected row's location in an editor ")
+      expect.stringContaining("│ o             Open the selected row's location in an editor "),
     ])
   })
 
@@ -846,7 +847,7 @@ describe("help panel", () => {
       expect.stringContaining("│ enter         Waterfall: open the selected span in an editor "),
       expect.stringContaining("│ enter         Flame: zoom so the selected box fills the width "),
       expect.stringContaining("│ 0             Flame: reset the zoom "),
-      expect.stringContaining("│ t             Flame: all traces or the waterfall's trace ")
+      expect.stringContaining("│ t             Flame: all traces or the waterfall's trace "),
     ])
   })
 
@@ -916,7 +917,7 @@ describe("clients pane", () => {
 
     expect(Option.getOrThrow(await paneRow(setup, "demo-app"))).toMatch(/^▸ ● demo-app {2}#1 {2}connected \d+s ago$/)
     expect(await appStatusRow(setup)).toMatch(
-      new RegExp(`^ efftui  demo-app · server listening on :${port} · 1 client( · \\d+ traces? · \\d+ spans?)?$`)
+      new RegExp(`^ efftui  demo-app · server listening on :${port} · 1 client( · \\d+ traces? · \\d+ spans?)?$`),
     )
     expect(await settledFrame(setup)).not.toContain("No clients connected.")
 
@@ -936,8 +937,8 @@ describe("clients pane", () => {
     expect([
       (await detailsRows(setup)).slice(0, 6),
       Array.filter(await paneRows(setup), (row) => / {2}\d\d:\d\d:\d\d /.test(row)).map((row) =>
-        row.slice(11).trimEnd()
-      )
+        row.slice(11).trimEnd(),
+      ),
     ]).toEqual([
       [
         "demo-app · #1 · active",
@@ -945,13 +946,13 @@ describe("clients pane", () => {
         `URL       ws://localhost:${port}/?name=demo-app`,
         "",
         "Metrics poll the active client.",
-        "The Tracer shows spans from every client."
+        "The Tracer shows spans from every client.",
       ],
       [
         "demo-app #1                made active",
         "demo-app #1                connected",
-        `server                     listening on port ${port}`
-      ]
+        `server                     listening on port ${port}`,
+      ],
     ])
   })
 
@@ -982,7 +983,7 @@ describe("clients pane", () => {
       "second · #2",
       `URL       ws://localhost:${port}/?name=second`,
       Option.some(expect.stringMatching(/^▸ ○ second /)),
-      true
+      true,
     ])
   })
 
@@ -1009,7 +1010,7 @@ describe("clients pane", () => {
 
     expect([beforeAnyClient, await stackedDetailsRows(setup)]).toEqual([
       ["Server", "Status    stopped", "Clients   0 connected"],
-      ["Server", "Status    stopped", "Clients   0 connected"]
+      ["Server", "Status    stopped", "Clients   0 connected"],
     ])
   })
 
@@ -1017,7 +1018,7 @@ describe("clients pane", () => {
     const { setup, port } = await failToStartOnHeldPort(80)
 
     expect(await settledFrame(setup)).toContain(
-      "The port is already in use. Free it before starting the listener again."
+      "The port is already in use. Free it before starting the listener again.",
     )
 
     await press(setup, "TAB")
@@ -1027,7 +1028,7 @@ describe("clients pane", () => {
     expect(await stackedDetailsRows(setup)).toEqual([
       `Status    failed to start on port ${port}`,
       "Reason    The port is already in use...t before starting the listener again.",
-      "Clients   0 connected"
+      "Clients   0 connected",
     ])
   })
 
@@ -1041,7 +1042,7 @@ describe("clients pane", () => {
     expect(await stackedDetailsRows(setup)).toEqual([
       "demo-app · #1 · active",
       expect.stringMatching(/^Connected \d\d:\d\d:\d\d · \d+s ago$/),
-      `URL       ws://localhost:${port}/?name=demo-app`
+      `URL       ws://localhost:${port}/?name=demo-app`,
     ])
   })
 
@@ -1075,7 +1076,7 @@ describe("clients pane", () => {
     expect([scrolled, returned, (await stackedDetailsRows(setup))[0]]).toEqual([
       `URL       ws://localhost:${port}/?name=first`,
       "first · #1 · active",
-      "first · #1 · active"
+      "first · #1 · active",
     ])
   })
 
@@ -1091,7 +1092,7 @@ describe("clients pane", () => {
       await appStatusRow(setup),
       await statusRow(setup),
       await stackedClientsRows(setup),
-      (await stackedDetailsRows(setup))[0]
+      (await stackedDetailsRows(setup))[0],
     ]
 
     await press(setup, "s")
@@ -1105,7 +1106,7 @@ describe("clients pane", () => {
 
     expect([...twelve, (await stackedClientsRows(setup)).slice(2, 7)]).toEqual([
       expect.stringMatching(
-        new RegExp(`^ efftui  (app-1 · )?server listening on :${port} · 12 clients( · \\d+ traces? · \\d+ spans?)?$`)
+        new RegExp(`^ efftui  (app-1 · )?server listening on :${port} · 12 clients( · \\d+ traces? · \\d+ spans?)?$`),
       ),
       " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy",
       [
@@ -1120,7 +1121,7 @@ describe("clients pane", () => {
         "Connection log · newest 3 of 14",
         expect.stringMatching(/^ {2}\d\d:\d\d:\d\d app-12 #12 +connected$/),
         expect.stringMatching(/^ {2}\d\d:\d\d:\d\d app-11 #11 +connected$/),
-        expect.stringMatching(/^ {2}\d\d:\d\d:\d\d app-10 #10 +connected$/)
+        expect.stringMatching(/^ {2}\d\d:\d\d:\d\d app-10 #10 +connected$/),
       ],
       "app-12 · #12",
       [
@@ -1128,15 +1129,15 @@ describe("clients pane", () => {
         "",
         "Connection log · newest 7 of 50",
         expect.stringMatching(/^ {2}\d\d:\d\d:\d\d server +stopped$/),
-        expect.stringMatching(/^ {2}\d\d:\d\d:\d\d app-1 #13 +disconnected$/)
-      ]
+        expect.stringMatching(/^ {2}\d\d:\d\d:\d\d app-1 #13 +disconnected$/),
+      ],
     ])
   })
 
   test.each([
     { overlay: "help", open: ["?"], close: "ESCAPE" },
     { overlay: "theme picker", open: ["x", "t"], close: "ESCAPE" },
-    { overlay: "leader menu", open: ["x"], close: "ESCAPE" }
+    { overlay: "leader menu", open: ["x"], close: "ESCAPE" },
   ] as const)(
     "closing the $overlay over the focused details leaves them focused, so j still scrolls them",
     async ({ overlay, open, close }) => {
@@ -1155,9 +1156,9 @@ describe("clients pane", () => {
       expect([await paneBorderColors(setup), (await detailsRows(setup))[0], await colorsOfBackground(setup)]).toEqual([
         [idleBorder, activeBorder],
         expect.stringMatching(/^Connected \d\d:\d\d:\d\d · \d+s ago$/),
-        background
+        background,
       ])
-    }
+    },
   )
 
   test("a theme previewed and cancelled over the focused details restores the theme and leaves the details focused", async () => {
@@ -1179,7 +1180,7 @@ describe("clients pane", () => {
     expect([
       Equal.equals(previewed, configured),
       await colorsOfBackground(setup),
-      await paneBorderColors(setup)
+      await paneBorderColors(setup),
     ]).toEqual([false, configured, [idleBorder, activeBorder]])
   })
 
@@ -1223,14 +1224,14 @@ describe("clients pane", () => {
     expect(frame).not.toContain("● demo-app")
     expect(
       Array.filter(await paneRows(setup), (row) => row.includes("demo-app") || row.includes("server ")).map((row) =>
-        row.slice(11)
-      )
+        row.slice(11),
+      ),
     ).toEqual([
       "server                     stopped",
       "demo-app #1                disconnected",
       "demo-app #1                made active",
       "demo-app #1                connected",
-      `server                     listening on port ${port}`
+      `server                     listening on port ${port}`,
     ])
   })
 
@@ -1268,7 +1269,7 @@ describe("clients pane", () => {
 
     expect([await appStatusRow(setup), await statusRow(setup)]).toEqual([
       ` efftui  server failed on :${port}`,
-      " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy"
+      " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy",
     ])
   })
 
@@ -1278,84 +1279,84 @@ describe("clients pane", () => {
       status: ServerStatus.Stopped(),
       apps: [],
       focus: "details",
-      row: " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane"
+      row: " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane",
     },
     {
       server: "stopped",
       status: ServerStatus.Stopped(),
       apps: [],
       focus: "main",
-      row: " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy"
+      row: " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy",
     },
     {
       server: "starting",
       status: ServerStatus.Starting({ port: 34_437 }),
       apps: [],
       focus: "details",
-      row: " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane"
+      row: " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane",
     },
     {
       server: "starting",
       status: ServerStatus.Starting({ port: 34_437 }),
       apps: [],
       focus: "main",
-      row: " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy"
+      row: " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy",
     },
     {
       server: "listening with no apps",
       status: ServerStatus.Listening({ port: 34_437 }),
       apps: [],
       focus: "details",
-      row: " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane"
+      row: " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane",
     },
     {
       server: "listening with no apps",
       status: ServerStatus.Listening({ port: 34_437 }),
       apps: [],
       focus: "main",
-      row: " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy"
+      row: " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy",
     },
     {
       server: "listening with one app",
       status: ServerStatus.Listening({ port: 34_437 }),
       apps: ["app-1"],
       focus: "details",
-      row: " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane"
+      row: " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane",
     },
     {
       server: "listening with one app",
       status: ServerStatus.Listening({ port: 34_437 }),
       apps: ["app-1"],
       focus: "main",
-      row: " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy"
+      row: " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy",
     },
     {
       server: "listening with twelve apps",
       status: ServerStatus.Listening({ port: 34_437 }),
       apps: twelveApps,
       focus: "details",
-      row: " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane"
+      row: " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane",
     },
     {
       server: "listening with twelve apps",
       status: ServerStatus.Listening({ port: 34_437 }),
       apps: twelveApps,
       focus: "main",
-      row: " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy"
+      row: " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy",
     },
     {
       server: "failed",
       status: ServerStatus.Failed({ port: 34_437, cause: portInUse(34_437) }),
       apps: [],
       focus: "details",
-      row: " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane"
+      row: " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane",
     },
     {
       server: "failed",
       status: ServerStatus.Failed({ port: 34_437, cause: portInUse(34_437) }),
       apps: [],
       focus: "main",
-      row: " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy"
+      row: " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy",
     },
     {
       server: "stopped, showing the Tracer,",
@@ -1363,7 +1364,7 @@ describe("clients pane", () => {
       apps: [],
       surface: "tracer",
       focus: "main",
-      row: " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r reset"
+      row: " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r reset",
     },
     {
       server: "listening with one app, showing the Tracer,",
@@ -1371,7 +1372,7 @@ describe("clients pane", () => {
       apps: ["app-1"],
       surface: "tracer",
       focus: "main",
-      row: " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r reset"
+      row: " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r reset",
     },
     {
       server: "stopped, showing the Tracer's Waterfall,",
@@ -1379,7 +1380,7 @@ describe("clients pane", () => {
       apps: [],
       surface: "waterfall",
       focus: "main",
-      row: " q quit  ? help  ctrl+x menu  v view  j/k select  +/- zoom  </> pan  0 fit"
+      row: " q quit  ? help  ctrl+x menu  v view  j/k select  +/- zoom  </> pan  0 fit",
     },
     {
       server: "listening with twelve apps, showing the Tracer's Waterfall,",
@@ -1387,7 +1388,7 @@ describe("clients pane", () => {
       apps: twelveApps,
       surface: "waterfall",
       focus: "main",
-      row: " q quit  ? help  ctrl+x menu  v view  j/k select  +/- zoom  </> pan  0 fit"
+      row: " q quit  ? help  ctrl+x menu  v view  j/k select  +/- zoom  </> pan  0 fit",
     },
     {
       server: "listening with a hundred apps, showing the Tracer's Waterfall,",
@@ -1395,8 +1396,8 @@ describe("clients pane", () => {
       apps: hundredApps,
       surface: "waterfall",
       focus: "main",
-      row: " q quit  ? help  ctrl+x menu  v view  j/k select  +/- zoom  </> pan  0 fit"
-    }
+      row: " q quit  ? help  ctrl+x menu  v view  j/k select  +/- zoom  </> pan  0 fit",
+    },
   ])(
     "at 80 columns with the server $server and the $focus focused, the status line keeps quit, help and the leader",
     async ({ status, apps, surface, focus, row }) => {
@@ -1415,7 +1416,7 @@ describe("clients pane", () => {
       }
 
       expect(await statusRow(setup)).toBe(row)
-    }
+    },
   )
 
   const openSurface = {
@@ -1425,7 +1426,7 @@ describe("clients pane", () => {
       await pressLeader(setup)
       await press(setup, "p")
       await press(setup, "m")
-    }
+    },
   }
 
   test.each([
@@ -1434,106 +1435,106 @@ describe("clients pane", () => {
       surface: "tracer",
       keys: [],
       width: 80,
-      row: " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r reset"
+      row: " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r reset",
     },
     {
       view: "Tracer · Tree",
       surface: "tracer",
       keys: [],
       width: 120,
-      row: " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r reset  y copy  o location  tab/shift+tab pane"
+      row: " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r reset  y copy  o location  tab/shift+tab pane",
     },
     {
       view: "Tracer · Operations",
       surface: "tracer",
       keys: ["v"],
       width: 80,
-      row: " q quit  ? help  ctrl+x menu  v view  j/k select  s/shift+s sort  r reset"
+      row: " q quit  ? help  ctrl+x menu  v view  j/k select  s/shift+s sort  r reset",
     },
     {
       view: "Tracer · Operations",
       surface: "tracer",
       keys: ["v"],
       width: 120,
-      row: " q quit  ? help  ctrl+x menu  v view  j/k select  s/shift+s sort  r reset  y copy  o location  tab/shift+tab pane"
+      row: " q quit  ? help  ctrl+x menu  v view  j/k select  s/shift+s sort  r reset  y copy  o location  tab/shift+tab pane",
     },
     {
       view: "Tracer · Heatmap",
       surface: "tracer",
       keys: ["v", "v"],
       width: 80,
-      row: " q quit  ? help  ctrl+x menu  v view  h/j/k/l select  n/shift+n name  r reset"
+      row: " q quit  ? help  ctrl+x menu  v view  h/j/k/l select  n/shift+n name  r reset",
     },
     {
       view: "Tracer · Heatmap",
       surface: "tracer",
       keys: ["v", "v"],
       width: 120,
-      row: " q quit  ? help  ctrl+x menu  v view  h/j/k/l select  n/shift+n name  r reset  y copy  o location  tab/shift+tab pane"
+      row: " q quit  ? help  ctrl+x menu  v view  h/j/k/l select  n/shift+n name  r reset  y copy  o location  tab/shift+tab pane",
     },
     {
       view: "Tracer · Waterfall",
       surface: "waterfall",
       keys: [],
       width: 80,
-      row: " q quit  ? help  ctrl+x menu  v view  j/k select  +/- zoom  </> pan  0 fit"
+      row: " q quit  ? help  ctrl+x menu  v view  j/k select  +/- zoom  </> pan  0 fit",
     },
     {
       view: "Tracer · Waterfall",
       surface: "waterfall",
       keys: [],
       width: 120,
-      row: " q quit  ? help  ctrl+x menu  v view  j/k select  +/- zoom  </> pan  0 fit  f follow  t trace  y copy  o location"
+      row: " q quit  ? help  ctrl+x menu  v view  j/k select  +/- zoom  </> pan  0 fit  f follow  t trace  y copy  o location",
     },
     {
       view: "Tracer · Flame",
       surface: "waterfall",
       keys: ["v"],
       width: 80,
-      row: " q quit  ? help  ctrl+x menu  v view  j/k/h/l select  enter zoom  t trace"
+      row: " q quit  ? help  ctrl+x menu  v view  j/k/h/l select  enter zoom  t trace",
     },
     {
       view: "Tracer · Flame",
       surface: "waterfall",
       keys: ["v"],
       width: 120,
-      row: " q quit  ? help  ctrl+x menu  v view  j/k/h/l select  enter zoom  t trace  0 reset zoom  y copy  o location"
+      row: " q quit  ? help  ctrl+x menu  v view  j/k/h/l select  enter zoom  t trace  0 reset zoom  y copy  o location",
     },
     {
       view: "Metrics · Tree",
       surface: "metrics",
       keys: [],
       width: 80,
-      row: " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse"
+      row: " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse",
     },
     {
       view: "Metrics · Tree",
       surface: "metrics",
       keys: [],
       width: 120,
-      row: " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r clear and pause  p resume  +/- interval"
+      row: " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r clear and pause  p resume  +/- interval",
     },
     {
       view: "Metrics · Charts",
       surface: "metrics",
       keys: ["v"],
       width: 80,
-      row: " q quit  ? help  ctrl+x menu  v view  j/k select  r clear and pause  p resume"
+      row: " q quit  ? help  ctrl+x menu  v view  j/k select  r clear and pause  p resume",
     },
     {
       view: "Metrics · Charts",
       surface: "metrics",
       keys: ["v"],
       width: 120,
-      row: " q quit  ? help  ctrl+x menu  v view  j/k select  r clear and pause  p resume  +/- interval  y copy  o location"
-    }
+      row: " q quit  ? help  ctrl+x menu  v view  j/k select  r clear and pause  p resume  +/- interval  y copy  o location",
+    },
   ] as const)(
     "with an app connected, $view at $width columns shows v and then its own keys",
     async ({ view, surface, keys, width, row }) => {
       const { setup } = await startApp(
         width,
         width === 80 ? 24 : 35,
-        serving(ServerStatus.Listening({ port: 34_437 }), ["app-1"])
+        serving(ServerStatus.Listening({ port: 34_437 }), ["app-1"]),
       )
 
       await openSurface[surface](setup)
@@ -1542,9 +1543,9 @@ describe("clients pane", () => {
 
       expect([await titleRow(setup), await statusRow(setup)]).toEqual([
         expect.stringContaining(`┌─ ${paneTitleOf(view)} `),
-        row
+        row,
       ])
-    }
+    },
   )
 
   test("while the server is starting, the header and the pane say so with the port", async () => {
@@ -1552,7 +1553,7 @@ describe("clients pane", () => {
 
     expect(await appStatusRow(setup)).toBe(" efftui  server starting on :34437")
     expect(await statusRow(setup)).toBe(
-      " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy  o location  tab/shift+tab pane  [/] section"
+      " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy  o location  tab/shift+tab pane  [/] section",
     )
     expect(await settledFrame(setup)).toContain("│ Starting server on port 34437 ")
   })
@@ -1575,7 +1576,7 @@ describe("clients pane", () => {
     expect(await titleRow(setup)).toContain("┌─ Tree · newest first ─")
     expect(await appStatusRow(setup)).toBe(" efftui  server stopped")
     expect(await statusRow(setup)).toBe(
-      " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r reset  y copy  o location  tab/shift+tab pane  [/] section"
+      " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r reset  y copy  o location  tab/shift+tab pane  [/] section",
     )
   })
 
@@ -1591,7 +1592,7 @@ describe("clients pane", () => {
 
       const closing = await inScope(
         appScope,
-        Effect.forever(app.pull).pipe(Effect.flip, Effect.map(closeCodeOf), Effect.forkScoped)
+        Effect.forever(app.pull).pipe(Effect.flip, Effect.map(closeCodeOf), Effect.forkScoped),
       )
 
       await press(setup, "q")
@@ -1602,8 +1603,8 @@ describe("clients pane", () => {
         appScope,
         BunWebSocketServer.make(port).pipe(
           Effect.map((server) => server.address.port),
-          Effect.scoped
-        )
+          Effect.scoped,
+        ),
       )
 
       expect(await inScope(appScope, Fiber.join(closing))).toEqual(Option.some(1001))
@@ -1620,8 +1621,8 @@ describe("closing the app", () => {
 
     const slowRelease = Layer.effectDiscard(
       Effect.addFinalizer(() =>
-        Effect.sleep(Duration.seconds(1)).pipe(Effect.andThen(Deferred.succeed(released, undefined)))
-      )
+        Effect.sleep(Duration.seconds(1)).pipe(Effect.andThen(Deferred.succeed(released, undefined))),
+      ),
     )
 
     await mountSession(appLayerOn(0).pipe(Layer.provideMerge(slowRelease)))
@@ -1641,14 +1642,14 @@ describe("tracer pane", () => {
     await inScope(
       goneScope,
       sendRawSpans(port, "gone-app", [
-        spanJson({ spanId: "gone", traceId: "trace-gone", name: "gone.job", status: startedAt(startedNanos) })
-      ])
+        spanJson({ spanId: "gone", traceId: "trace-gone", name: "gone.job", status: startedAt(startedNanos) }),
+      ]),
     )
     await inScope(
       scope,
       sendRawSpans(port, "live-app", [
-        spanJson({ spanId: "live", traceId: "trace-live", name: "live.job", status: startedAt(startedNanos) })
-      ])
+        spanJson({ spanId: "live", traceId: "trace-live", name: "live.job", status: startedAt(startedNanos) }),
+      ]),
     )
     await openTracer(setup)
     await frameWhere(setup, (frame) => frame.includes("gone.job") && frame.includes("live.job"))
@@ -1681,7 +1682,7 @@ describe("tracer pane", () => {
 
     const bars = Array.sort(
       spaced(withoutBars(Array.filter(await waterfall(setup), (row) => row.includes(".job")))),
-      String.Order
+      String.Order,
     )
 
     await press(setup, "v")
@@ -1689,11 +1690,11 @@ describe("tracer pane", () => {
 
     expect(whileConnected).toEqual([
       expect.stringMatching(/^· live\.job {2}\S+\+ {2}RUNNING$/),
-      expect.stringMatching(/^· gone\.job {2}\S+\+ {2}RUNNING$/)
+      expect.stringMatching(/^· gone\.job {2}\S+\+ {2}RUNNING$/),
     ])
     expect(tree).toEqual([
       expect.stringMatching(/^· live\.job {2}\S+\+ {2}RUNNING$/),
-      `· gone.job  ${frozen[0]}  LAST SEEN`
+      `· gone.job  ${frozen[0]}  LAST SEEN`,
     ])
     expect(later[0]).toBe(frozen[0])
     expect(later[1]).not.toBe(frozen[1])
@@ -1701,14 +1702,14 @@ describe("tracer pane", () => {
     expect(Array.take(selectedOperation, 3)).toEqual([
       "gone.job",
       "0 ended · 0 failed · 0 running",
-      "1 last seen running"
+      "1 last seen running",
     ])
     expect(bars).toEqual([
       `· gone.job  ${frozen[0]}  LAST SEEN`,
-      expect.stringMatching(/^· live\.job {2}\S+\+ {2}RUNNING$/)
+      expect.stringMatching(/^· live\.job {2}\S+\+ {2}RUNNING$/),
     ])
     expect((await framedPaneRows(setup, "Selected path · aggregate")).join("\n")).toContain(
-      "1 running · 1 last seen running"
+      "1 running · 1 last seen running",
     )
   })
 
@@ -1724,7 +1725,7 @@ describe("tracer pane", () => {
       spanId: "busy",
       traceId: "trace-busy",
       name: "busy.job",
-      status: startedAt(startedNanos)
+      status: startedAt(startedNanos),
     })
 
     const flood = Array.makeBy(20_000, (index) =>
@@ -1733,15 +1734,15 @@ describe("tracer pane", () => {
         traceId: "trace-busy",
         name: "flood",
         status: startedAt(startedNanos),
-        parent: someParent(busyJson)
-      })
+        parent: someParent(busyJson),
+      }),
     )
 
     await inScope(
       goneScope,
       sendRawSpans(port, "gone-app", [
-        spanJson({ spanId: "gone", traceId: "trace-gone", name: "gone.job", status: startedAt(startedNanos) })
-      ])
+        spanJson({ spanId: "gone", traceId: "trace-gone", name: "gone.job", status: startedAt(startedNanos) }),
+      ]),
     )
     await inScope(scope, sendRawSpans(port, "busy-app", [busyJson]))
     await openTracer(setup)
@@ -1753,7 +1754,7 @@ describe("tracer pane", () => {
     await closeScope(goneScope)
     await frameWhere(
       setup,
-      (frame) => / · 2 clients · /.test(appStatusRowIn(frame) ?? "") && frame.includes("LAST SEEN")
+      (frame) => / · 2 clients · /.test(appStatusRowIn(frame) ?? "") && frame.includes("LAST SEEN"),
     )
 
     const shown = nanosNow()
@@ -1762,7 +1763,7 @@ describe("tracer pane", () => {
     const lastSeenAt = SpanTree.find(tree, "gone").pipe(
       Option.map(SpanTree.status),
       Option.flatMap(Option.liftPredicate(SpanTree.SpanStatus.$is("LastSeen"))),
-      Option.map((status) => status.lastSeenAt)
+      Option.map((status) => status.lastSeenAt),
     )
 
     expect(await spanRows(setup)).toContainEqual(expect.stringMatching(/^· gone\.job {2}\S+ {2}LAST SEEN$/))
@@ -1781,10 +1782,10 @@ describe("tracer pane", () => {
       "▸ request  3.50ms  OK",
       "· broken  2.00s  FAILED",
       expect.stringMatching(/^· busy {2}\S+ +RUNNING$/),
-      "▸ External Span  EXTERNAL"
+      "▸ External Span  EXTERNAL",
     ])
     expect(await statusRow(setup)).toBe(
-      " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r reset  y copy  o location  tab/shift+tab pane  [/] section"
+      " q quit  ? help  ctrl+x menu  v view  j/k select  l expand  h collapse  r reset  y copy  o location  tab/shift+tab pane  [/] section",
     )
   })
 
@@ -1799,7 +1800,7 @@ describe("tracer pane", () => {
       "▾ request  3.50ms  OK",
       expect.stringMatching(/^ {2}· render {2}\S+ +RUNNING$/),
       "  · db.query  10.00µs  FAILED",
-      "· broken  2.00s  FAILED"
+      "· broken  2.00s  FAILED",
     ])
     const facts = Array.take(await detailsRows(setup), 2)
 
@@ -1816,8 +1817,8 @@ describe("tracer pane", () => {
         "http.route  /orders",
         "Events · 1",
         "+500ns  request received",
-        "effect.logLe…  INFO"
-      ])
+        "effect.logLe…  INFO",
+      ]),
     ])
 
     await press(setup, "TAB", { shift: true })
@@ -1852,7 +1853,7 @@ describe("tracer pane", () => {
 
     expect(Array.take(await spanRows(setup), 2)).toEqual([
       expect.stringMatching(/^· root-40 /),
-      expect.stringMatching(/^· root-39 /)
+      expect.stringMatching(/^· root-39 /),
     ])
     expect(await noticeRow(setup)).toBe(" root-40 has no usable source location in its reported attributes")
   })
@@ -1870,7 +1871,7 @@ describe("tracer pane", () => {
     expect([onMain, await isHighlighted(setup, "request"), await paneBorderColors(setup)]).toEqual([
       true,
       true,
-      [idleBorder, activeBorder]
+      [idleBorder, activeBorder],
     ])
   })
 
@@ -1878,7 +1879,7 @@ describe("tracer pane", () => {
     const { setup } = await startApp(
       140,
       24,
-      withSpans([span({ spanId: "bad", name: globalThis.String.raw`app\u001b[31mRED\u0007` })])
+      withSpans([span({ spanId: "bad", name: globalThis.String.raw`app\u001b[31mRED\u0007` })]),
     )
 
     await openTracer(setup)
@@ -1913,9 +1914,9 @@ describe("tracer pane", () => {
         "all clients · 0 traces · 0 spans · 0 failed · 0 running",
         "",
         "No spans yet.",
-        "Spans from every connected app appear here as they start and end."
+        "Spans from every connected app appear here as they start and end.",
       ],
-      "No span selected."
+      "No span selected.",
     ])
   })
 
@@ -1933,13 +1934,13 @@ describe("tracer pane", () => {
       ...before,
       (await spanRows(setup)).at(0)?.split(" ")[1],
       (await spanRows(setup)).at(-1)?.split(" ")[1],
-      await overflowRow(setup)
+      await overflowRow(setup),
     ]).toEqual([
       13,
       "rows 1–13 of 40 · ↓ 27 below · selected 1",
       "root-27",
       "root-15",
-      "rows 14–26 of 40 · ↑ 13 above · ↓ 14 below · selected 26"
+      "rows 14–26 of 40 · ↑ 13 above · ↓ 14 below · selected 26",
     ])
   })
 
@@ -1956,7 +1957,7 @@ describe("tracer pane", () => {
     await stepWhile(
       async () => !/http\.route +\/orders/.test(await settledFrame(setup)),
       () => press(setup, "j"),
-      30
+      30,
     )
 
     await frameWhere(setup, (frame) => /http\.route +\/orders/.test(frame))
@@ -1971,7 +1972,7 @@ const metricRowBackground = async (setup: TestRendererSetup, kind: string, id: s
       line.spans
         .map((textSpan) => textSpan.text)
         .join("")
-        .includes(`${kind} ${id}`)
+        .includes(`${kind} ${id}`),
     )
     .flatMap((line) => line.spans.filter((textSpan) => textSpan.text.includes(id)))
     .map((textSpan) => textSpan.bg.toInts().join(","))
@@ -2013,7 +2014,7 @@ describe("metrics pane", () => {
     const { setup } = await startWithDemoMetrics()
 
     expect(await paneRow(setup, "Polling")).toEqual(
-      Option.some(expect.stringMatching(/^Polling · demo-app · 3 series · every 500ms · last poll \d\d:\d\d:\d\d$/))
+      Option.some(expect.stringMatching(/^Polling · demo-app · 3 series · every 500ms · last poll \d\d:\d\d:\d\d$/)),
     )
     expect(await metricRow(setup, "demo.latency")).toMatch(/^▸ H demo\.latency +[\d.]+ ms \(mean\)$/)
     expect(await metricRow(setup, "demo.queue_depth")).toMatch(/^· G demo\.queue_depth +\d+$/)
@@ -2061,7 +2062,7 @@ describe("metrics pane", () => {
 
     expect([await metricRow(setup, "demo.latency"), await metricRow(setup, "rows 1")]).toEqual([
       expect.stringMatching(/^▾ H demo\.latency /),
-      expect.stringMatching(/ · selected 2$/)
+      expect.stringMatching(/ · selected 2$/),
     ])
   })
 
@@ -2075,7 +2076,7 @@ describe("metrics pane", () => {
     expect([
       await metricRowBackground(setup, "H", "demo.latency"),
       selected === other,
-      (await detailsRows(setup)).slice(0, 2)
+      (await detailsRows(setup)).slice(0, 2),
     ]).toEqual([selected, false, ["demo.latency", expect.stringMatching(/^Histogram · unit ms · [\d.]+ ms \(mean\)$/)]])
   })
 
@@ -2093,7 +2094,7 @@ describe("metrics pane", () => {
     await frameWhere(setup, showing("demo.latency"))
 
     expect(await paneRow(setup, "Polling")).toEqual(
-      Option.some(expect.stringMatching(/^Polling · demo-app · 3 series/))
+      Option.some(expect.stringMatching(/^Polling · demo-app · 3 series/)),
     )
   })
 
@@ -2120,7 +2121,7 @@ describe("metrics pane", () => {
 
     expect([await paneRow(setup, "(75, 100] ms"), await paneRow(setup, "demo.latency")]).toEqual([
       Option.some(expect.stringMatching(/^ {5}\(75, 100\] ms /)),
-      Option.none()
+      Option.none(),
     ])
     expect(await settledFrame(setup)).toContain("│rows 7–9 of 14 · ↑ 6 above · ↓ 5 below · selected 9 ")
   })
@@ -2135,9 +2136,9 @@ describe("metrics pane", () => {
         summary("s.latency", [
           [0.5, 11],
           [0.99999, 22],
-          [1, 33]
-        ])
-      ])
+          [1, 33],
+        ]),
+      ]),
     )
 
     await openMetricsPane(setup)
@@ -2153,9 +2154,9 @@ describe("metrics pane", () => {
         summary("s.latency", [
           [0.5, 77],
           [0.99999, 88],
-          [1, 99]
-        ])
-      ])
+          [1, 99],
+        ]),
+      ]),
     )
     await frameWhere(setup, showing("a.first"))
 
@@ -2169,7 +2170,7 @@ describe("metrics pane", () => {
       " Sum 0",
       " Min n/a",
       " Max n/a",
-      "rows 1–9 of 9 · selected 5"
+      "rows 1–9 of 9 · selected 5",
     ])
   })
 
@@ -2263,13 +2264,13 @@ const selectedPaneRow = async (setup: TestRendererSetup) => {
     Array.getSomes(
       (await settledSpans(setup)).lines.map((line, index) =>
         line.spans.some(
-          (textSpan) => Equal.equals(textSpan.bg.toInts(), selectedBackground) && textSpan.text.trim() !== ""
+          (textSpan) => Equal.equals(textSpan.bg.toInts(), selectedBackground) && textSpan.text.trim() !== "",
         )
           ? paneContent(rows[index] ?? "")
-          : Option.none()
-      )
+          : Option.none(),
+      ),
     ),
-    () => true
+    () => true,
   )
 }
 
@@ -2307,36 +2308,36 @@ const disconnectedSession: DebugSession = {
   interruptFiber: () => disconnected("Runtime.evaluate"),
   pauseOnDefects: Effect.succeed(false),
   setPauseOnDefects: (enabled) => Effect.succeed(enabled),
-  takePauseReveal: disconnected("Runtime.evaluate")
+  takePauseReveal: disconnected("Runtime.evaluate"),
 }
 
 const debugging = (
   attach: Effect.Effect<"Cdp", DebuggerAlreadyAttached | InstrumentationConflict>,
   state: DebuggeeState = DebuggeeState.Running(),
   detach: Effect.Effect<void> = Effect.void,
-  session: DebugSession = disconnectedSession
+  session: DebugSession = disconnectedSession,
 ): AppLayer =>
   debugThrough(
     CurrentSession.of({
       attach: () => attach.pipe(Effect.as({ ...session, state: Stream.make(state).pipe(Stream.concat(Stream.never)) })),
-      detach
-    })
+      detach,
+    }),
   ).pipe(Layer.provideMerge(appLayerOn(0)))
 
 const refusingSession: DebugSession = {
   dialect: "Cdp",
   state: Stream.never,
   pause: Effect.fail(
-    new InspectorError({ reason: new InspectorTimedOut({ method: "Debugger.pause", timeout: Duration.seconds(5) }) })
+    new InspectorError({ reason: new InspectorTimedOut({ method: "Debugger.pause", timeout: Duration.seconds(5) }) }),
   ),
   resume: Effect.fail(
     new InspectorError({
       reason: new InspectorCommandFailed({
         method: "Debugger.resume",
         code: Option.some(-32_000),
-        detail: Option.some("Can only perform operation while paused")
-      })
-    })
+        detail: Option.some("Can only perform operation while paused"),
+      }),
+    }),
   ),
   context: Effect.succeed([]),
   spanStack: Effect.succeed([]),
@@ -2351,14 +2352,14 @@ const refusingSession: DebugSession = {
       seenFor: Duration.seconds(1),
       span: Option.some("demo.order"),
       location: Option.some({ path: "/app/src/order.ts", line: 12, column: 5 }),
-      attributes: [{ name: "order.id", value: RemoteValue.Primitive({ display: "42" }) }]
-    }
+      attributes: [{ name: "order.id", value: RemoteValue.Primitive({ display: "42" }) }],
+    },
   ]),
   children: () => Effect.succeed([]),
   interruptFiber: (fiberId) => Effect.fail(new FiberNotFound({ fiberId })),
   pauseOnDefects: Effect.succeed(false),
   setPauseOnDefects: (enabled) => Effect.succeed(enabled),
-  takePauseReveal: Effect.succeed({ location: Option.none(), values: [] })
+  takePauseReveal: Effect.succeed({ location: Option.none(), values: [] }),
 }
 
 const failingPanes = (state: DebuggeeState) => debugging(Effect.succeed("Cdp"), state, Effect.void, refusingSession)
@@ -2388,7 +2389,7 @@ describe("debug surfaces", () => {
       "No debug session",
       "Start your program with node --inspect or",
       "bun --inspect, then attach.",
-      "Attach · ctrl+x d a"
+      "Attach · ctrl+x d a",
     ])
   })
 
@@ -2407,7 +2408,7 @@ describe("debug surfaces", () => {
     expect((await debugRows(setup))[0]).toBe("Paused (other) at debuggee.ts:11:3. Resume with ctrl+x d p.")
     expect((await detailsOf(setup, "Selected service")).slice(0, 2)).toEqual([
       "demo/Inventory",
-      "A service in the paused fiber's context."
+      "A service in the paused fiber's context.",
     ])
     expect((await detailsOf(setup, "Selected service"))[5]).toMatch(/^Fiber {2}Fiber#\d+ \(current\)$/)
 
@@ -2455,7 +2456,7 @@ describe("debug surfaces", () => {
           await debuggeeFrameWhere(setup, showing("Paused on a defect"))
 
           return [...before, (await debugRows(setup))[0] ?? ""]
-        }
+        },
       )
 
       await showSurface(setup, "s")
@@ -2465,11 +2466,11 @@ describe("debug surfaces", () => {
       await showSurface(setup, "f")
 
       expect(Array.dedupe(notices)).toEqual([
-        expect.stringMatching(/^Paused on a defect raised at debuggee\.ts:19:\d+\. Resume with ctrl\+x d p\.$/)
+        expect.stringMatching(/^Paused on a defect raised at debuggee\.ts:19:\d+\. Resume with ctrl\+x d p\.$/),
       ])
       expect(stack.slice(3, 5)).toEqual(["", "No open spans: the spans the dying fiber opened have ended."])
       expect((await detailsOf(setup, "Selected fiber"))[1]).toBe("The fiber that raised the defect.")
-    }
+    },
   )
 
   debuggeeTest("hundreds of fibers scroll in the Fibers pane with an honest row window", async () => {
@@ -2483,7 +2484,7 @@ describe("debug surfaces", () => {
     await pressTimes(setup, "j", 12)
 
     expect((await frameRows(setup))[16]).toMatch(
-      /^│rows \d+–\d+ of \d{3} · ↑ \d+ above · ↓ \d+ below · selected \d+ +│$/
+      /^│rows \d+–\d+ of \d{3} · ↑ \d+ above · ↓ \d+ below · selected \d+ +│$/,
     )
     expect(await titleRow(setup)).toMatch(/^┌─ Fibers · \d{3} tracked ─/)
     expect(await selectedPaneRow(setup)).not.toEqual(Option.none())
@@ -2498,24 +2499,24 @@ describe("debug surfaces", () => {
     await debuggeeFrameWhere(setup, showingRow("(current)  demo.restock"))
 
     expect((await selectedPaneRow(setup)).pipe(Option.map(squeezed))).toEqual(
-      await debugRow(setup, "(current)  demo.restock")
+      await debugRow(setup, "(current)  demo.restock"),
     )
 
     await press(setup, "RETURN")
     await debuggeeFrameWhere(setup, showingRow("Interrupted  false"))
 
     const heartbeat = Array.findFirst(await debugRows(setup), (row) =>
-      /^ {2}▸ Fiber#\d+ {2}demo\.heartbeat$/.test(row)
+      /^ {2}▸ Fiber#\d+ {2}demo\.heartbeat$/.test(row),
     ).pipe(
       Option.map((row) => row.trim().replace("▸ ", "").replace("  demo.heartbeat", "")),
-      Option.getOrElse(() => "no child fiber")
+      Option.getOrElse(() => "no child fiber"),
     )
 
     await moveCursorTo(setup, (row) => squeezed(row) === `  ▸ ${heartbeat}  demo.heartbeat`)
     await press(setup, "x")
     await debuggeeFrameWhere(
       setup,
-      (frame) => showingRow("(current)  demo.restock")(frame) && lacking(`${heartbeat} `)(frame)
+      (frame) => showingRow("(current)  demo.restock")(frame) && lacking(`${heartbeat} `)(frame),
     )
 
     expect((await debugRows(setup)).filter((row) => row.includes(`${heartbeat} `))).toEqual([])
@@ -2573,7 +2574,7 @@ describe("debug surfaces", () => {
       "by node --inspect or bun --inspect",
       "Start your program with node --inspect or",
       "bun --inspect, then attach.",
-      "Attach · ctrl+x d a"
+      "Attach · ctrl+x d a",
     ])
     expect(await statusRow(setup)).toStartWith(" ● debug failed │ ")
   })
@@ -2591,13 +2592,13 @@ describe("debug surfaces", () => {
       "another debugger is attached to the debuggee",
       "Close the other debugger",
       "attached to your program, then attach again.",
-      "Attach · ctrl+x d a"
+      "Attach · ctrl+x d a",
     ])
   })
 
   test("an instrumentation conflict asks to restart the program instead of closing another debugger", async () => {
     const conflict = new InstrumentationConflict({
-      reason: new ForeignInstrumentation({ owner: Option.some("legacy-tool"), version: Option.some(0) })
+      reason: new ForeignInstrumentation({ owner: Option.some("legacy-tool"), version: Option.some(0) }),
     })
 
     const { setup } = await startApp(160, 24, debugging(Effect.fail(conflict)))
@@ -2613,7 +2614,7 @@ describe("debug surfaces", () => {
       "debuggee (owner legacy-tool, version 0)",
       "Restart your program without the other Effect tool,",
       "then attach again.",
-      "Attach · ctrl+x d a"
+      "Attach · ctrl+x d a",
     ])
   })
 
@@ -2626,7 +2627,7 @@ describe("debug surfaces", () => {
 
     expect([
       ...(await debugRows(setup)).slice(0, 4),
-      ...(await detailsOf(setup, "Selected fiber")).slice(0, 3)
+      ...(await detailsOf(setup, "Selected fiber")).slice(0, 3),
     ]).toEqual([
       "Paused (other); defect check failed. Resume with ctrl+x d p.",
       "Agent control off. Allow with ctrl+x d g.",
@@ -2634,7 +2635,7 @@ describe("debug surfaces", () => {
       "the debuggee disconnected during Runtime.evaluate",
       "Could not read the fibers",
       "the debuggee disconnected during",
-      "Runtime.evaluate"
+      "Runtime.evaluate",
     ])
   })
 
@@ -2643,7 +2644,7 @@ describe("debug surfaces", () => {
       action: "resume",
       state: pausedSession,
       notice: "Paused (other). Resume with ctrl+x d p.",
-      problem: ["Debugger.resume was refused (code -32000): Can only perform operation while paused"]
+      problem: ["Debugger.resume was refused (code -32000): Can only perform operation while paused"],
     },
     {
       action: "pause",
@@ -2651,9 +2652,9 @@ describe("debug surfaces", () => {
       notice: "Running. Pause with ctrl+x d p, or wait for a debugger statement.",
       problem: [
         "pause got no answer within 5s; whether it acted is unknown. Check debugger state and",
-        "the fiber list before another command"
-      ]
-    }
+        "the fiber list before another command",
+      ],
+    },
   ])("a refused $action shows the failure under the session notice", async ({ state, notice, problem }) => {
     const { setup } = await startApp(140, 24, failingPanes(state))
 
@@ -2666,7 +2667,7 @@ describe("debug surfaces", () => {
     expect((await paneRows(setup)).slice(0, 2 + problem.length)).toEqual([
       notice,
       "Agent control off. Allow with ctrl+x d g.",
-      ...problem
+      ...problem,
     ])
   })
 
@@ -2685,7 +2686,7 @@ describe("debug surfaces", () => {
       "",
       "fiber #7 is not tracked; check the current fiber list before choosing a fiber to",
       "interrupt",
-      "▸ Fiber#7 (current)  demo.order"
+      "▸ Fiber#7 (current)  demo.order",
     ])
   })
 
@@ -2703,14 +2704,14 @@ describe("debug surfaces", () => {
 
     expect([copied, await noticeRow(setup)]).toEqual([
       " Copied Fiber#7 (current): demo.order",
-      " No editor: set $VISUAL or $EDITOR before starting efftui"
+      " No editor: set $VISUAL or $EDITOR before starting efftui",
     ])
   })
 
   test("enter on a fiber's span attribute that holds an object opens its fields", async () => {
     const order = {
       name: "order",
-      value: RemoteValue.Reference({ display: "Object", objectId: RemoteObjectId.make("order-1") })
+      value: RemoteValue.Reference({ display: "Object", objectId: RemoteObjectId.make("order-1") }),
     }
 
     const { setup } = await startApp(
@@ -2721,9 +2722,9 @@ describe("debug surfaces", () => {
         fibers: refusingSession.fibers.pipe(Effect.map(Array.map((fiber) => ({ ...fiber, attributes: [order] })))),
         children: (objectId) =>
           Effect.succeed(
-            objectId === "order-1" ? [{ name: "id", value: RemoteValue.Primitive({ display: "42" }) }] : []
-          )
-      })
+            objectId === "order-1" ? [{ name: "id", value: RemoteValue.Primitive({ display: "42" }) }] : [],
+          ),
+      }),
     )
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
@@ -2742,14 +2743,14 @@ describe("debug surfaces", () => {
       pane: "Effect Context",
       key: "x" as const,
       row: "demo/Inventory  Object",
-      notices: [" Copied demo/Inventory: Object", " Services have no source location"]
+      notices: [" Copied demo/Inventory: Object", " Services have no source location"],
     },
     {
       pane: "Breakpoints",
       key: "b" as const,
       row: "Pause debug on defects",
-      notices: [" Nothing to copy here", " No editor: set $VISUAL or $EDITOR before starting efftui"]
-    }
+      notices: [" Nothing to copy here", " No editor: set $VISUAL or $EDITOR before starting efftui"],
+    },
   ])("y and o on the $pane pane copy the row and reveal what the pane can locate", async ({ key, row, notices }) => {
     const { setup } = await startApp(
       140,
@@ -2759,9 +2760,9 @@ describe("debug surfaces", () => {
         context: Effect.succeed([{ name: "demo/Inventory", value: RemoteValue.Primitive({ display: "Object" }) }]),
         takePauseReveal: Effect.succeed({
           location: Option.some({ path: "/app/src/order.ts", line: 20, column: 3 }),
-          values: []
-        })
-      })
+          values: [],
+        }),
+      }),
     )
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
@@ -2782,7 +2783,7 @@ describe("debug surfaces", () => {
       traceId: "trace",
       name: "demo.order",
       location: Option.some({ path: "/app/src/order.ts", line: 16, column: 10 }),
-      attributes: []
+      attributes: [],
     })
 
     const { setup } = await startApp(
@@ -2790,8 +2791,8 @@ describe("debug surfaces", () => {
       24,
       debugging(Effect.succeed("Cdp"), pausedSession, Effect.void, {
         ...refusingSession,
-        spanStack: Effect.succeed([locatedSpan])
-      })
+        spanStack: Effect.succeed([locatedSpan]),
+      }),
     )
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
@@ -2805,7 +2806,7 @@ describe("debug surfaces", () => {
 
     expect([copied, await noticeRow(setup)]).toEqual([
       " Copied the location of demo.order: /app/src/order.ts:16:10",
-      " No editor: set $VISUAL or $EDITOR before starting efftui"
+      " No editor: set $VISUAL or $EDITOR before starting efftui",
     ])
   })
 
@@ -2832,7 +2833,7 @@ describe("debug surfaces", () => {
       detach: false,
       focus: "main",
       segment: "debug attaching",
-      row: " ● debug attaching │ q quit  ? help  ctrl+x menu  j/k select  s start/stop"
+      row: " ● debug attaching │ q quit  ? help  ctrl+x menu  j/k select  s start/stop",
     },
     {
       debug: "attaching",
@@ -2840,7 +2841,7 @@ describe("debug surfaces", () => {
       detach: false,
       focus: "details",
       segment: "debug attaching",
-      row: " ● debug attaching │ q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location"
+      row: " ● debug attaching │ q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location",
     },
     {
       debug: "running",
@@ -2848,7 +2849,7 @@ describe("debug surfaces", () => {
       detach: false,
       focus: "main",
       segment: "debug running",
-      row: " ● debug running │ q quit  ? help  ctrl+x menu  j/k select  s start/stop"
+      row: " ● debug running │ q quit  ? help  ctrl+x menu  j/k select  s start/stop",
     },
     {
       debug: "running",
@@ -2856,7 +2857,7 @@ describe("debug surfaces", () => {
       detach: false,
       focus: "details",
       segment: "debug running",
-      row: " ● debug running │ q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location"
+      row: " ● debug running │ q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location",
     },
     {
       debug: "paused",
@@ -2864,7 +2865,7 @@ describe("debug surfaces", () => {
       detach: false,
       focus: "main",
       segment: "debug paused",
-      row: " ● debug paused │ q quit  ? help  ctrl+x menu  j/k select  s start/stop"
+      row: " ● debug paused │ q quit  ? help  ctrl+x menu  j/k select  s start/stop",
     },
     {
       debug: "paused",
@@ -2872,7 +2873,7 @@ describe("debug surfaces", () => {
       detach: false,
       focus: "details",
       segment: "debug paused",
-      row: " ● debug paused │ q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location"
+      row: " ● debug paused │ q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location",
     },
     {
       debug: "detaching",
@@ -2880,7 +2881,7 @@ describe("debug surfaces", () => {
       detach: true,
       focus: "main",
       segment: "debug detaching",
-      row: " ● debug detaching │ q quit  ? help  ctrl+x menu  j/k select  s start/stop"
+      row: " ● debug detaching │ q quit  ? help  ctrl+x menu  j/k select  s start/stop",
     },
     {
       debug: "detaching",
@@ -2888,7 +2889,7 @@ describe("debug surfaces", () => {
       detach: true,
       focus: "details",
       segment: "debug detaching",
-      row: " ● debug detaching │ q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location"
+      row: " ● debug detaching │ q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location",
     },
     {
       debug: "failed",
@@ -2896,7 +2897,7 @@ describe("debug surfaces", () => {
       detach: false,
       focus: "main",
       segment: "debug failed",
-      row: " ● debug failed │ q quit  ? help  ctrl+x menu  j/k select  s start/stop"
+      row: " ● debug failed │ q quit  ? help  ctrl+x menu  j/k select  s start/stop",
     },
     {
       debug: "failed",
@@ -2904,8 +2905,8 @@ describe("debug surfaces", () => {
       detach: false,
       focus: "details",
       segment: "debug failed",
-      row: " ● debug failed │ q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location"
-    }
+      row: " ● debug failed │ q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location",
+    },
   ])(
     "at 80 columns with the debug session $debug and the $focus focused, the status line keeps quit, help and the leader",
     async ({ layer, detach, focus, segment, row }) => {
@@ -2924,12 +2925,12 @@ describe("debug surfaces", () => {
       await frameWhere(setup, showing(segment))
 
       expect(await statusRow(setup)).toBe(row)
-    }
+    },
   )
 
   test("at 76 columns with twelve apps and a paused session, the header alone carries the server and client summary", async () => {
     const layer = attachedTo(disconnectedSession, { state: pausedSession, pauseOnDefects: false }).pipe(
-      Layer.provideMerge(serving(ServerStatus.Listening({ port: 34_437 }), twelveApps))
+      Layer.provideMerge(serving(ServerStatus.Listening({ port: 34_437 }), twelveApps)),
     )
 
     const { setup } = await startApp(76, 24, layer)
@@ -2939,7 +2940,7 @@ describe("debug surfaces", () => {
 
     expect([await appStatusRow(setup), await statusRow(setup)]).toEqual([
       " efftui  app-1 · server listening on :34437 · 12 clients",
-      " ● debug paused │ q quit  ? help  ctrl+x menu  j/k select  s start/stop"
+      " ● debug paused │ q quit  ? help  ctrl+x menu  j/k select  s start/stop",
     ])
   })
 })
@@ -2948,9 +2949,9 @@ const waterfallTitle = async (setup: TestRendererSetup) =>
   Option.getOrElse(
     Option.map(
       Array.findFirst(await frameRows(setup), (row) => row.startsWith("┌─ Waterfall · ")),
-      (row) => row.slice(3).split(" ─")[0] ?? ""
+      (row) => row.slice(3).split(" ─")[0] ?? "",
     ),
-    () => ""
+    () => "",
   )
 
 const waterfall = async (setup: TestRendererSetup) => framedPaneRows(setup, await waterfallTitle(setup))
@@ -2963,7 +2964,8 @@ const spaced = (rows: ReadonlyArray<string>) => Array.map(rows, (row) => row.rep
 
 const spansOnLineWith = async (setup: TestRendererSetup, text: string) =>
   Option.fromNullishOr(
-    (await settledSpans(setup)).lines.find((line) => line.spans.some((textSpan) => textSpan.text.includes(text)))?.spans
+    (await settledSpans(setup)).lines.find((line) => line.spans.some((textSpan) => textSpan.text.includes(text)))
+      ?.spans,
   )
 
 const succeededBar: Rgba = [158, 206, 106, 255]
@@ -2988,8 +2990,8 @@ describe("tracer waterfall view", () => {
       [
         "0 traces · 0 spans · following · t one trace",
         "No spans yet.",
-        "Each trace's spans appear here as bars on its own time axis."
-      ]
+        "Each trace's spans appear here as bars on its own time axis.",
+      ],
     ])
   })
 
@@ -2999,20 +3001,20 @@ describe("tracer waterfall view", () => {
     expect([
       await waterfallTitle(setup),
       spaced(Array.take(await waterfall(setup), 4)),
-      (await waterfall(setup)).at(-1)
+      (await waterfall(setup)).at(-1),
     ]).toEqual([
       "Waterfall · checkout · trace-1",
       [
         "trace 1 of 2 · 3 spans · 0–4.00ms · following · t all traces",
         "",
         "Operation  Duration  Outcome  ▏0ms  ▏1ms  ▏2ms  ▏3ms",
-        `▸ checkout  4.00ms+  RUNNING  ${"█".repeat(37)}`
+        `▸ checkout  4.00ms+  RUNNING  ${"█".repeat(37)}`,
       ],
-      "rows 1–1 of 1 · selected 1"
+      "rows 1–1 of 1 · selected 1",
     ])
     expect(spaced(Array.take(await selectedSpan(setup), 2))).toEqual(["checkout", "RUNNING · 4.00ms+"])
     expect(await statusRow(setup)).toBe(
-      " q quit  ? help  ctrl+x menu  v view  j/k select  +/- zoom  </> pan  0 fit  f follow  t trace  y copy  o location  tab/shift+tab pane  [/] section"
+      " q quit  ? help  ctrl+x menu  v view  j/k select  +/- zoom  </> pan  0 fit  f follow  t trace  y copy  o location  tab/shift+tab pane  [/] section",
     )
   })
 
@@ -3037,7 +3039,7 @@ describe("tracer waterfall view", () => {
         "▾ checkout  4.00ms+  RUNNING",
         "  · auth  800.00µs  OK",
         "  · charge  1.50ms  FAILED",
-        "  · render  1.40ms+  RUNNING"
+        "  · render  1.40ms+  RUNNING",
       ],
       [
         "charge",
@@ -3049,13 +3051,13 @@ describe("tracer waterfall view", () => {
         "Timing",
         "start  +1.00ms from trace root",
         "end  +2.50ms from trace root",
-        ""
+        "",
       ],
-      ["parent  checkout", "Attributes · 1", "payment.provid…  stripe"]
+      ["parent  checkout", "Attributes · 1", "payment.provid…  stripe"],
     ])
     expect(spaced(Array.take(Array.drop(await waterfall(setup), 3), 2))).toEqual([
       `▸ checkout  4.00ms+  RUNNING  ${"█".repeat(37)}`,
-      ""
+      "",
     ])
   })
 
@@ -3073,12 +3075,12 @@ describe("tracer waterfall view", () => {
     expect([zoomed, [(await waterfall(setup))[0], spaced(await waterfall(setup)).at(2)]]).toEqual([
       [
         "trace 1 of 2 · 3 spans · 0–2.00ms of 0–4.00ms · zoomed · not following · t all traces",
-        "Operation  Duration  Outcome  ▏0ms  ▏0.5ms  ▏1ms  ▏1.5ms"
+        "Operation  Duration  Outcome  ▏0ms  ▏0.5ms  ▏1ms  ▏1.5ms",
       ],
       [
         "trace 1 of 2 · 3 spans · 0–4.00ms · following · t all traces",
-        "Operation  Duration  Outcome  ▏0ms  ▏1ms  ▏2ms  ▏3ms"
-      ]
+        "Operation  Duration  Outcome  ▏0ms  ▏1ms  ▏2ms  ▏3ms",
+      ],
     ])
   })
 
@@ -3086,13 +3088,13 @@ describe("tracer waterfall view", () => {
     {
       width: 120,
       height: 35,
-      expectedSummary: "trace 143/500 · 1 span · zoomed 0–121ms of 0–242ms · follow off"
+      expectedSummary: "trace 143/500 · 1 span · zoomed 0–121ms of 0–242ms · follow off",
     },
     {
       width: 80,
       height: 24,
-      expectedSummary: "trace 143/500 · 1 span · zoomed 0–121ms of 0–242ms · follow off · t all traces"
-    }
+      expectedSummary: "trace 143/500 · 1 span · zoomed 0–121ms of 0–242ms · follow off · t all traces",
+    },
   ]) {
     test(`at ${width} x ${height} a zoomed trace far down 500 keeps its whole window, bounds and follow state in the summary`, async () => {
       const roots = Array.makeBy(500, (index) =>
@@ -3100,8 +3102,8 @@ describe("tracer waterfall view", () => {
           spanId: `root-${index}`,
           traceId: `trace-${index}`,
           name: `root-${index}`,
-          status: succeededBetween(afterCheckoutStart(index * 1000), afterCheckoutStart(index * 1000 + 241_800))
-        })
+          status: succeededBetween(afterCheckoutStart(index * 1000), afterCheckoutStart(index * 1000 + 241_800)),
+        }),
       )
 
       const { setup } = await startApp(width, height, withSpans(roots))
@@ -3137,12 +3139,12 @@ describe("tracer waterfall view", () => {
           "",
           "Operation  Duration  Outcome  ▏0ms  ▏1ms  ▏2ms  ▏3ms",
           "· poll  500.00µs  OK  ▎███▉",
-          `▸ checkout  4.00ms+  RUNNING  ${"█".repeat(37)}`
-        ]
+          `▸ checkout  4.00ms+  RUNNING  ${"█".repeat(37)}`,
+        ],
       ],
       "Waterfall · poll · trace-1",
       "trace 2 of 2 · 1 span · 0–500µs · following · t all traces",
-      " poll has no usable source location in its reported attributes"
+      " poll has no usable source location in its reported attributes",
     ])
   })
 
@@ -3182,7 +3184,7 @@ describe("tracer waterfall view", () => {
     const fromTree = [
       await waterfallTitle(setup),
       (await selectedSpan(setup))[0],
-      await isHighlighted(setup, "· charge")
+      await isHighlighted(setup, "· charge"),
     ]
 
     await press(setup, "k")
@@ -3193,7 +3195,7 @@ describe("tracer waterfall view", () => {
     expect([inTree, fromTree, [(await selectedSpan(setup))[0], await isHighlighted(setup, "· auth")]]).toEqual([
       "charge",
       ["Waterfall · checkout · trace-1", "charge", true],
-      ["auth", true]
+      ["auth", true],
     ])
   })
 
@@ -3217,7 +3219,7 @@ describe("tracer waterfall view", () => {
     const chosen = [
       (await waterfall(setup))[0],
       await isHighlighted(setup, "· auth"),
-      await isHighlighted(setup, "succeeded")
+      await isHighlighted(setup, "succeeded"),
     ]
 
     await pressEach(setup, Array.replicate("v", 3), { shift: true })
@@ -3236,20 +3238,20 @@ describe("tracer waterfall view", () => {
 
     expect([inTree, chosen]).toEqual([
       "poll",
-      ["trace 1 of 2 · 3 spans · 100µs–2.10ms of 0–4.00ms · zoomed · not following · t all traces", true, true]
+      ["trace 1 of 2 · 3 spans · 100µs–2.10ms of 0–4.00ms · zoomed · not following · t all traces", true, true],
     ])
     expect([
       await waterfallTitle(setup),
       (await waterfall(setup))[0],
       (await selectedSpan(setup))[0],
       await isHighlighted(setup, "· auth"),
-      await isHighlighted(setup, "succeeded")
+      await isHighlighted(setup, "succeeded"),
     ]).toEqual([
       "Waterfall · checkout · trace-1",
       "trace 1 of 2 · 3 spans · 100µs–2.10ms of 0–4.00ms · zoomed · not following · t all traces",
       "auth",
       true,
-      true
+      true,
     ])
   })
 
@@ -3264,7 +3266,7 @@ describe("tracer waterfall view", () => {
 
     expect([(await waterfall(setup))[0], (await selectedSpan(setup))[0]]).toEqual([
       "trace 1 of 2 · 3 spans · 0–2.00ms of 0–4.00ms · zoomed · not following · t all traces",
-      "checkout"
+      "checkout",
     ])
   })
 
@@ -3275,11 +3277,11 @@ describe("tracer waterfall view", () => {
     await press(setup, "k")
 
     const edge = Option.flatMap(await spansOnLineWith(setup, "poll"), (spans) =>
-      Array.findFirst(spans, (textSpan) => textSpan.text === "▎")
+      Array.findFirst(spans, (textSpan) => textSpan.text === "▎"),
     )
 
     expect(Option.map(edge, (textSpan) => [textSpan.fg.toInts(), textSpan.bg.toInts()])).toEqual(
-      Option.some([selectedBackground, succeededBar])
+      Option.some([selectedBackground, succeededBar]),
     )
     expect(await isHighlighted(setup, "poll")).toBe(true)
   })
@@ -3310,7 +3312,7 @@ describe("tracer waterfall view", () => {
         "the only ended charge · p50 = max 1.50ms (n < 2)",
         "location not sent · trace 4bf92f3577b34da6a3ce929d0e0e4736 · span charge",
         "1 attribute · 0 events · tab details",
-        ""
+        "",
       ],
       [
         "",
@@ -3318,9 +3320,9 @@ describe("tracer waterfall view", () => {
         "location  not sent",
         "trace  4bf92f3577b34da6a3ce929d0e0e4736",
         "span  charge",
-        "parent  checkout"
+        "parent  checkout",
       ],
-      "charge"
+      "charge",
     ])
   })
 
@@ -3333,10 +3335,10 @@ describe("tracer waterfall view", () => {
           spanId: "located",
           name: "located",
           status: succeededBetween("1000", "3501000"),
-          attributes: `[["@effect/devtools/trace","located (/app/src/db.ts:12:5)"]]`
+          attributes: `[["@effect/devtools/trace","located (/app/src/db.ts:12:5)"]]`,
         }),
-        span({ spanId: "newer", name: "newer", status: succeededBetween("4000000", "5000000") })
-      ])
+        span({ spanId: "newer", name: "newer", status: succeededBetween("4000000", "5000000") }),
+      ]),
     )
 
     await openEffectTracer(setup)
@@ -3352,7 +3354,7 @@ describe("tracer waterfall view", () => {
 
     expect([copied, await noticeRow(setup)]).toEqual([
       " Copied the span ID of located: located",
-      " No editor: set $VISUAL or $EDITOR before starting efftui"
+      " No editor: set $VISUAL or $EDITOR before starting efftui",
     ])
   })
 
@@ -3365,9 +3367,9 @@ describe("tracer waterfall view", () => {
           spanId: "probe",
           name: "probe",
           status: succeededBetween(afterCheckoutStart(0), afterCheckoutStart(500)),
-          attributes: `[["evil\\u001b[41mRED\\nkey","plain"]]`
-        })
-      ]).pipe(Layer.provideMerge(wallClockAt(checkoutStart + 4_000_000n)))
+          attributes: `[["evil\\u001b[41mRED\\nkey","plain"]]`,
+        }),
+      ]).pipe(Layer.provideMerge(wallClockAt(checkoutStart + 4_000_000n))),
     )
 
     await openEffectTracer(setup)
@@ -3378,7 +3380,7 @@ describe("tracer waterfall view", () => {
     await pressEach(setup, Array.replicate("j", 30))
 
     expect(Array.filter(spaced(await selectedSpan(setup)), (row) => row.includes("plain"))).toEqual([
-      "evil [41mRED…  plain"
+      "evil [41mRED…  plain",
     ])
   })
 

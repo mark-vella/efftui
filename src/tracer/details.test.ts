@@ -4,6 +4,8 @@ import { Array, Effect, Option, Random } from "effect"
 import { it } from "@efftui/testing/effect-test.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { cellWidth } from "@efftui/ui/display-text.ts"
+
+import * as SpanTree from "./SpanTree.ts"
 import { spanDetails } from "./details.ts"
 import {
   dieReason,
@@ -13,9 +15,8 @@ import {
   someParent,
   span,
   startedAt,
-  ingestReported
+  ingestReported,
 } from "./fixtures.ts"
-import * as SpanTree from "./SpanTree.ts"
 
 const treeOf = (messages: ReadonlyArray<SpanTree.Telemetry>) => Array.reduce(messages, SpanTree.empty, ingestReported)
 
@@ -25,7 +26,7 @@ const lineText = Details.DetailLine.$match({
   Text: ({ text }) => text,
   Fact: ({ label, value }) => `${label}: ${value}`,
   Hint: ({ text, action }) => `${text} · <key> ${action}`,
-  Blank: () => ""
+  Blank: () => "",
 })
 
 const fullOf = (tree: SpanTree.SpanTree, spanId: string, now = 0n) =>
@@ -40,9 +41,9 @@ describe("spanDetails", () => {
         status: failedWith("0", "2000000", [
           failReason("PaymentDeclined", "insufficient funds"),
           failReason("PaymentDeclined", "card expired"),
-          dieReason("TypeError", "amount is undefined")
-        ])
-      })
+          dieReason("TypeError", "amount is undefined"),
+        ]),
+      }),
     ])
 
     expect(Option.map(fullOf(tree, "pay"), (lines) => Array.take(lines, 7))).toEqual(
@@ -53,8 +54,8 @@ describe("spanDetails", () => {
         "# Outcome",
         "PaymentDeclined: insufficient funds",
         "PaymentDeclined: card expired",
-        "TypeError: amount is undefined"
-      ])
+        "TypeError: amount is undefined",
+      ]),
     )
   })
 
@@ -71,8 +72,8 @@ describe("spanDetails", () => {
         "",
         "# Compared with the same name",
         "running, no comparison yet",
-        ""
-      ])
+        "",
+      ]),
     )
   })
 
@@ -91,8 +92,8 @@ describe("spanDetails", () => {
         "location: not sent",
         "trace: trace-1",
         "span: remote",
-        "parent: none, a root span"
-      ])
+        "parent: none, a root span",
+      ]),
     )
   })
 
@@ -107,7 +108,7 @@ describe("spanDetails", () => {
         const values = yield* Effect.forEach(Array.range(1, 1500), () => generatedValue).pipe(Random.withSeed("U6-fit"))
 
         const columns = yield* Effect.forEach(values, () => Random.nextIntBetween(0, 600)).pipe(
-          Random.withSeed("U6-cols")
+          Random.withSeed("U6-cols"),
         )
 
         const broken = Array.flatMap(Array.zip(values, columns), ([value, width]) => {
@@ -118,7 +119,7 @@ describe("spanDetails", () => {
 
         expect(Array.filter(values, (value) => value.length > 512).length).toBeGreaterThan(300)
         expect(broken).toEqual([])
-      })
+      }),
   )
 })
 
@@ -146,7 +147,7 @@ const atoms = [
   "\u{1F600}",
   "\u0007",
   "\u001b",
-  "\u007f"
+  "\u007f",
 ]
 
 const runs = ["\u0301", " ", "x", "\u0001"]
@@ -176,7 +177,7 @@ const isNote = (line: Details.DetailLine): line is Extract<Details.DetailLine, {
 
 const fittedNote = (value: string, columns: number) => {
   const view = Option.getOrThrow(
-    spanDetails(treeOf([span({ spanId: "s", name: "s", attributes: JSON.stringify([["note", value]]) })]), "s", 0n)
+    spanDetails(treeOf([span({ spanId: "s", name: "s", attributes: JSON.stringify([["note", value]]) })]), "s", 0n),
   )
 
   const note = Option.getOrThrow(Array.findFirst(view.full, isNote))
@@ -195,7 +196,7 @@ const lawHolds = (value: string, columns: number, shown: { readonly label: strin
 
   const characters = Array.map(Array.fromIterable(graphemes.segment(printable)), ({ segment, index }) => ({
     segment,
-    index
+    index,
   }))
 
   const kept = shown.value.endsWith(" …") ? shown.value.slice(0, -2) : ""

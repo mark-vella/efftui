@@ -11,20 +11,20 @@ import {
   Redacted,
   Ref,
   Schema,
-  Stream
+  Stream,
 } from "effect"
 import type { Sse } from "effect/encoding"
 import { HttpClient, HttpClientError, HttpClientRequest } from "effect/http"
 import { HttpApiClient, HttpApiMiddleware } from "effect/http-api"
 
-import { Api, Authorization, EventTopics, SessionEvent } from "@efftui/server/Api.ts"
-import type { EventTopic, OriginForbidden, UnauthorizedError } from "@efftui/server/Api.ts"
-import { Username } from "@efftui/server/auth.ts"
 import { printingNothing } from "@efftui/cli/agent.ts"
 import { InvalidEventTopics } from "@efftui/cli/errors.ts"
 import type { NoSession } from "@efftui/cli/errors.ts"
 import { ensureTarget, findSession } from "@efftui/cli/resolve.ts"
 import type { SessionTarget } from "@efftui/cli/resolve.ts"
+import { Api, Authorization, EventTopics, SessionEvent } from "@efftui/server/Api.ts"
+import type { EventTopic, OriginForbidden, UnauthorizedError } from "@efftui/server/Api.ts"
+import { Username } from "@efftui/server/auth.ts"
 import type { SessionRecord } from "@efftui/server/record.ts"
 import type { SessionRequestFailed } from "@efftui/session/error.ts"
 
@@ -38,7 +38,7 @@ export type FollowTimings = {
 }
 
 export const FollowTimings = Context.Reference<FollowTimings>("efftui/cli/FollowTimings", {
-  defaultValue: () => ({ connect: Duration.seconds(2), stall: Duration.seconds(30), reconnect: Duration.seconds(1) })
+  defaultValue: () => ({ connect: Duration.seconds(2), stall: Duration.seconds(30), reconnect: Duration.seconds(1) }),
 })
 
 export type Disconnect = Data.TaggedEnum<{
@@ -68,13 +68,13 @@ const describeDisconnect = Disconnect.$match({
     record === "Missing"
       ? `no session is registered on port ${port}`
       : `the session registered on port ${port} no longer answers`,
-  Failed: ({ message }) => message
+  Failed: ({ message }) => message,
 })
 
 const firstMessage = (cause: Cause.Cause<unknown>) =>
   Option.match(Array.head(Cause.prettyErrors(cause)), {
     onNone: () => "the connection failed",
-    onSome: ({ message }) => message
+    onSome: ({ message }) => message,
   })
 
 type ConnectionFailure =
@@ -95,7 +95,7 @@ const failed = (error: ConnectionFailure) =>
 
 const connection = Effect.fnUntraced(function* (
   session: SessionRecord,
-  topics: Option.Option<ReadonlyArray<EventTopic>>
+  topics: Option.Option<ReadonlyArray<EventTopic>>,
 ) {
   const timings = yield* FollowTimings
   const password = Redacted.value(session.password)
@@ -113,23 +113,22 @@ const connection = Effect.fnUntraced(function* (
                   reason: new HttpClientError.DecodeError({
                     request: response.request,
                     response,
-                    cause: Disconnect.Stalled()
-                  })
-                })
-              )
-          })
+                    cause: Disconnect.Stalled(),
+                  }),
+                }),
+              ),
+          }),
         )
 
         return Object.defineProperty(response, "stream", { value: bytes })
-      })
-    )
+      }),
+    ),
   }).pipe(
-    // oxlint-disable-next-line effecttsgo/strict-effect-provide -- the layer only hands this record's password to the client middleware and holds no resource
     Effect.provide(
       HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
-        next(HttpClientRequest.basicAuth(request, Username, password))
-      )
-    )
+        next(HttpClientRequest.basicAuth(request, Username, password)),
+      ),
+    ),
   )
 
   const query = Option.match(topics, { onNone: () => ({}), onSome: (wanted) => ({ topics: wanted }) })
@@ -138,7 +137,7 @@ const connection = Effect.fnUntraced(function* (
     .subscribe({ headers: {}, query })
     .pipe(
       Effect.mapError(failed),
-      Effect.timeoutOrElse({ duration: timings.connect, orElse: () => Effect.fail(Disconnect.ConnectTimedOut()) })
+      Effect.timeoutOrElse({ duration: timings.connect, orElse: () => Effect.fail(Disconnect.ConnectTimedOut()) }),
     )
 
   return events.pipe(Stream.mapError(failed))
@@ -151,7 +150,7 @@ const connection = Effect.fnUntraced(function* (
  */
 export const followEvents = <R>(
   session: Effect.Effect<SessionRecord, NoSession, R>,
-  topics: Option.Option<ReadonlyArray<EventTopic>>
+  topics: Option.Option<ReadonlyArray<EventTopic>>,
 ) =>
   Stream.unwrap(
     Effect.gen(function* () {
@@ -161,7 +160,7 @@ export const followEvents = <R>(
       const reconnecting = (reason: Disconnect) =>
         Followed.Reconnecting({
           reason,
-          delay: Disconnect.$is("ResyncRequired")(reason) ? Duration.zero : timings.reconnect
+          delay: Disconnect.$is("ResyncRequired")(reason) ? Duration.zero : timings.reconnect,
         })
 
       const connected = (record: SessionRecord) =>
@@ -172,19 +171,19 @@ export const followEvents = <R>(
                 Stream.tap((event) =>
                   Ref.set(received, true).pipe(
                     Effect.andThen(
-                      event.type === "resync.required" ? Ref.set(ending, Disconnect.ResyncRequired()) : Effect.void
-                    )
-                  )
+                      event.type === "resync.required" ? Ref.set(ending, Disconnect.ResyncRequired()) : Effect.void,
+                    ),
+                  ),
                 ),
                 Stream.map((event) => Followed.Received({ event })),
                 Stream.concat(Stream.fromEffect(Ref.get(ending).pipe(Effect.map(reconnecting)))),
                 Stream.catch((error) => Stream.succeed(reconnecting(error))),
                 Stream.catchDefect((defect) =>
-                  Stream.succeed(reconnecting(Disconnect.Failed({ message: firstMessage(Cause.die(defect)) })))
-                )
-              )
-            )
-          )
+                  Stream.succeed(reconnecting(Disconnect.Failed({ message: firstMessage(Cause.die(defect)) }))),
+                ),
+              ),
+            ),
+          ),
         )
 
       const attempt = session.pipe(
@@ -195,15 +194,15 @@ export const followEvents = <R>(
                 wasConnected
                   ? Effect.succeed(
                       Stream.succeed(
-                        reconnecting(Disconnect.NoSession({ port: noSession.port, record: noSession.record }))
-                      )
+                        reconnecting(Disconnect.NoSession({ port: noSession.port, record: noSession.record })),
+                      ),
                     )
-                  : Effect.fail(noSession)
-              )
+                  : Effect.fail(noSession),
+              ),
             ),
-          onSuccess: (record) => Effect.succeed(connected(record))
+          onSuccess: (record) => Effect.succeed(connected(record)),
         }),
-        Stream.unwrap
+        Stream.unwrap,
       )
 
       return attempt.pipe(
@@ -211,12 +210,12 @@ export const followEvents = <R>(
           Followed.$match(followed, {
             Received: () => Stream.succeed(followed),
             Reconnecting: ({ delay }) =>
-              Stream.succeed(followed).pipe(Stream.concat(Stream.fromEffectDrain(Effect.sleep(delay))))
-          })
+              Stream.succeed(followed).pipe(Stream.concat(Stream.fromEffectDrain(Effect.sleep(delay)))),
+          }),
         ),
-        Stream.forever
+        Stream.forever,
       )
-    })
+    }),
   )
 
 const encodeEvent = Schema.encodeEffect(Schema.fromJsonString(Schema.toCodecJson(SessionEvent)))
@@ -225,15 +224,15 @@ const encodeEvent = Schema.encodeEffect(Schema.fromJsonString(Schema.toCodecJson
 export const followedSession = (target: SessionTarget) =>
   findSession(target, "read").pipe(
     Effect.map(({ record }) => record),
-    Effect.catchTag("SessionNotAdopted", (refused) => Effect.die(refused))
+    Effect.catchTag("SessionNotAdopted", (refused) => Effect.die(refused)),
   )
 
 const printFollowed = Followed.$match({
   Received: ({ event }) => encodeEvent(event).pipe(Effect.orDie, Effect.flatMap(Console.log)),
   Reconnecting: ({ reason, delay }) =>
     Console.error(
-      `efftui events: ${describeDisconnect(reason)}; reconnecting ${Duration.isZero(delay) ? "now" : `in ${Duration.format(delay)}`}. Press Ctrl+C to stop following events`
-    )
+      `efftui events: ${describeDisconnect(reason)}; reconnecting ${Duration.isZero(delay) ? "now" : `in ${Duration.format(delay)}`}. Press Ctrl+C to stop following events`,
+    ),
 })
 
 /**
@@ -247,8 +246,8 @@ export const printEvents = Effect.fn("Cli.events")(function* (target: SessionTar
     onSome: (list) =>
       Schema.decodeEffect(EventTopics)(list).pipe(
         Effect.mapError(() => new InvalidEventTopics({ topics: list })),
-        Effect.asSome
-      )
+        Effect.asSome,
+      ),
   })
 
   yield* ensureTarget(target)

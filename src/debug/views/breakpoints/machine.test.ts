@@ -1,22 +1,23 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
 import { Array, Deferred, Effect, Layer, Logger, Match, Option, Queue, Ref, Stream } from "effect"
 
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { fittedForm, noticeForms } from "@efftui/debug/SessionNotice.tsx"
 import { DebugControl } from "@efftui/debug/control.ts"
-import { DebuggeeState, InstrumentationFailed } from "@efftui/debugger/EffectDebugger.ts"
-import { InspectorCommandFailed, InspectorError } from "@efftui/debugger/InspectorClient.ts"
 import { DefectCheck, PauseNotice, pauseNotice } from "@efftui/debug/pause.ts"
 import { SessionView } from "@efftui/debug/session.ts"
-import { fittedForm, noticeForms } from "@efftui/debug/SessionNotice.tsx"
+import { DebuggeeState, InstrumentationFailed } from "@efftui/debugger/EffectDebugger.ts"
+import { InspectorCommandFailed, InspectorError } from "@efftui/debugger/InspectorClient.ts"
 import {
   attachedTo as attachedThrough,
   checkoutSession,
   checkoutUrl,
   debugOver as debugOverThrough,
-  debugLayers
+  debugLayers,
 } from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+
 import { breakpointsPanelMachine, defectCheck } from "./machine.ts"
 
 const it = testEffect(Layer.mergeAll(CommandRequests.layer, Logger.layer([])))
@@ -28,7 +29,7 @@ const paused = DebuggeeState.Paused({ reason: "other", location: Option.some(pau
 const attached = SessionView.cases.Attached.make({
   dialect: Option.some("Cdp"),
   pause: Option.some({ reason: "other", location: Option.some(pausedAt) }),
-  problem: Option.none()
+  problem: Option.none(),
 })
 
 const keys = { pause: Option.some("ctrl+x d p"), attach: Option.some("ctrl+x d a") }
@@ -40,13 +41,13 @@ const settingRow = (snapshot: {
 const phaseName = (snapshot: { readonly matches: (state: "captured" | "unavailable") => boolean }) =>
   Option.getOrElse(
     Array.findFirst(["captured", "unavailable"] as const, (state) => snapshot.matches(state)),
-    (): string => "busy"
+    (): string => "busy",
   )
 
 for (const { where, through } of debugLayers) {
   const attachedTo = (
     session: Parameters<typeof attachedThrough>[0],
-    debugging?: Parameters<typeof attachedThrough>[1]
+    debugging?: Parameters<typeof attachedThrough>[1],
   ) => attachedThrough(session, debugging, through)
 
   const debugOver = (session: Parameters<typeof debugOverThrough>[0]) => debugOverThrough(session, through)
@@ -56,10 +57,10 @@ for (const { where, through } of debugLayers) {
       {
         ...checkoutSession,
         takePauseReveal: Effect.fail(
-          new InstrumentationFailed({ operation: "takePauseReveal", detail: "injected evaluate rejection" })
-        )
+          new InstrumentationFailed({ operation: "takePauseReveal", detail: "injected evaluate rejection" }),
+        ),
       },
-      { state: paused }
+      { state: paused },
     )
 
     describe("a pause whose defect read fails", () => {
@@ -74,15 +75,15 @@ for (const { where, through } of debugLayers) {
             PauseNotice.cases.Unchecked.make({
               reason: "other",
               location: Option.some(pausedAt),
-              problem: Option.some("the Effect instrumentation failed in takePauseReveal: injected evaluate rejection")
-            })
+              problem: Option.some("the Effect instrumentation failed in takePauseReveal: injected evaluate rejection"),
+            }),
           )
           expect(shown).toEqual([
             "Paused (other) at order.ts:3:1; defect check failed.",
             "Paused (other); defect check failed.",
-            "Paused; defect check failed."
+            "Paused; defect check failed.",
           ])
-        }).pipe(Effect.provide(revealFails))
+        }).pipe(Effect.provide(revealFails)),
       )
     })
 
@@ -95,7 +96,7 @@ for (const { where, through } of debugLayers) {
 
       const rejected = (operation: string) =>
         Deferred.await(held).pipe(
-          Effect.andThen(Effect.fail(new InstrumentationFailed({ operation, detail: "held rejection" })))
+          Effect.andThen(Effect.fail(new InstrumentationFailed({ operation, detail: "held rejection" }))),
         )
 
       const fails = (step: Step) => Option.contains(failing, step)
@@ -106,7 +107,7 @@ for (const { where, through } of debugLayers) {
         setPauseOnDefects: (enabled) => Ref.update(sets, (made) => [...made, enabled]).pipe(Effect.as(enabled)),
         takePauseReveal: Match.value(failing).pipe(
           Match.when(Option.isNone, () => Deferred.await(held).pipe(Effect.andThen(checkoutSession.takePauseReveal))),
-          Match.orElse(() => (fails("capture") ? rejected("takePauseReveal") : checkoutSession.takePauseReveal))
+          Match.orElse(() => (fails("capture") ? rejected("takePauseReveal") : checkoutSession.takePauseReveal)),
         ),
         children: (objectId) =>
           fails("expand")
@@ -117,13 +118,13 @@ for (const { where, through } of debugLayers) {
                       reason: new InspectorCommandFailed({
                         method: "Runtime.getProperties",
                         code: Option.none(),
-                        detail: Option.some("held rejection")
-                      })
-                    })
-                  )
-                )
+                        detail: Option.some("held rejection"),
+                      }),
+                    }),
+                  ),
+                ),
               )
-            : checkoutSession.children(objectId)
+            : checkoutSession.children(objectId),
       })
 
       const context = yield* Layer.build(session)
@@ -149,14 +150,14 @@ for (const { where, through } of debugLayers) {
 
           const settled = yield* waitFor(
             session.actor,
-            (snapshot) => snapshot.matches("captured") && Option.contains(snapshot.context.pauseOnDefects, true)
+            (snapshot) => snapshot.matches("captured") && Option.contains(snapshot.context.pauseOnDefects, true),
           )
 
           expect([settingRow(settled), yield* Ref.get(session.sets)]).toEqual([
             Option.some("☑ Pause debug on defects"),
-            [true]
+            [true],
           ])
-        })
+        }),
       )
 
       it.effect("two toggles pressed during the read cancel out", () =>
@@ -175,9 +176,9 @@ for (const { where, through } of debugLayers) {
           expect([settingRow(settled), yield* Ref.get(session.sets), settled.context.toggleRequested]).toEqual([
             Option.some("☐ Pause debug on defects"),
             [],
-            false
+            false,
           ])
-        })
+        }),
       )
 
       it.effect("a toggle while nothing is attached does nothing", () =>
@@ -190,14 +191,14 @@ for (const { where, through } of debugLayers) {
 
           const running = yield* waitFor(
             session.actor,
-            (snapshot) => snapshot.matches("captured") && Option.isSome(snapshot.context.pauseOnDefects)
+            (snapshot) => snapshot.matches("captured") && Option.isSome(snapshot.context.pauseOnDefects),
           )
 
           expect([settingRow(running), yield* Ref.get(session.sets)]).toEqual([
             Option.some("☐ Pause debug on defects"),
-            []
+            [],
           ])
-        })
+        }),
       )
 
       it.effect("shows the setting the debugger holds, whoever changed it", () =>
@@ -210,14 +211,14 @@ for (const { where, through } of debugLayers) {
           yield* session.setPauseOnDefects({ attachmentGeneration, enabled: true })
 
           const shown = yield* waitFor(session.actor, (snapshot) =>
-            Option.contains(snapshot.context.pauseOnDefects, true)
+            Option.contains(snapshot.context.pauseOnDefects, true),
           )
 
           expect([settingRow(shown), yield* Ref.get(session.sets)]).toEqual([
             Option.some("☑ Pause debug on defects"),
-            [true]
+            [true],
           ])
-        })
+        }),
       )
     })
 
@@ -225,30 +226,30 @@ for (const { where, through } of debugLayers) {
       Match.value(step).pipe(
         Match.when("capture", () =>
           Queue.offer(session.states, paused).pipe(
-            Effect.andThen(waitFor(session.actor, (snapshot) => snapshot.matches("capturing")))
-          )
+            Effect.andThen(waitFor(session.actor, (snapshot) => snapshot.matches("capturing"))),
+          ),
         ),
         Match.when("expand", () =>
           Queue.offer(session.states, paused).pipe(
             Effect.andThen(
               waitFor(
                 session.actor,
-                (snapshot) => snapshot.matches("captured") && Option.isSome(snapshot.context.reveal)
-              )
+                (snapshot) => snapshot.matches("captured") && Option.isSome(snapshot.context.reveal),
+              ),
             ),
             Effect.andThen(send(session.actor, { type: "CURSOR.NEXT" })),
             Effect.andThen(send(session.actor, { type: "NODE.TOGGLE" })),
-            Effect.andThen(waitFor(session.actor, (snapshot) => snapshot.matches("expanding")))
-          )
+            Effect.andThen(waitFor(session.actor, (snapshot) => snapshot.matches("expanding"))),
+          ),
         ),
-        Match.exhaustive
+        Match.exhaustive,
       )
 
     const toggleCases = [
       { step: "capture", presses: 1, settles: ["captured", [true], Option.some("☑ Pause debug on defects")] },
       { step: "capture", presses: 2, settles: ["unavailable", [], Option.some("☐ Pause debug on defects")] },
       { step: "expand", presses: 1, settles: ["captured", [true], Option.some("☑ Pause debug on defects")] },
-      { step: "expand", presses: 2, settles: ["captured", [], Option.some("☐ Pause debug on defects")] }
+      { step: "expand", presses: 2, settles: ["captured", [], Option.some("☐ Pause debug on defects")] },
     ] as const
 
     describe("pause on defects pressed while a read fails", () => {
@@ -266,10 +267,10 @@ for (const { where, through } of debugLayers) {
                 (press) =>
                   send(session.actor, { type: "PAUSE_ON_DEFECTS.TOGGLE" }).pipe(
                     Effect.andThen(
-                      waitFor(session.actor, (snapshot) => snapshot.context.toggleRequested === (press % 2 === 1))
-                    )
+                      waitFor(session.actor, (snapshot) => snapshot.context.toggleRequested === (press % 2 === 1)),
+                    ),
                   ),
-                { discard: true }
+                { discard: true },
               )
               yield* Deferred.succeed(session.held, undefined)
 
@@ -277,7 +278,7 @@ for (const { where, through } of debugLayers) {
                 session.actor,
                 (snapshot) =>
                   phaseName(snapshot) !== "busy" &&
-                  Option.contains(snapshot.context.pauseOnDefects, settles[1].length === 1)
+                  Option.contains(snapshot.context.pauseOnDefects, settles[1].length === 1),
               )
 
               const setsAfterFailure = yield* Ref.get(session.sets)
@@ -288,16 +289,17 @@ for (const { where, through } of debugLayers) {
               const later = yield* waitFor(
                 session.actor,
                 (snapshot) =>
-                  snapshot.matches("captured") && Option.contains(snapshot.context.pauseOnDefects, !enabledAfterFailure)
+                  snapshot.matches("captured") &&
+                  Option.contains(snapshot.context.pauseOnDefects, !enabledAfterFailure),
               )
 
               expect([phaseName(failed), setsAfterFailure, settingRow(failed)]).toEqual([...settles])
               expect(failed.context.toggleRequested).toBe(false)
               expect([yield* Ref.get(session.sets), settingRow(later)]).toEqual([
                 [...settles[1], !enabledAfterFailure],
-                Option.some(enabledAfterFailure ? "☐ Pause debug on defects" : "☑ Pause debug on defects")
+                Option.some(enabledAfterFailure ? "☐ Pause debug on defects" : "☑ Pause debug on defects"),
               ])
-            })
+            }),
         )
       }
 
@@ -313,15 +315,15 @@ for (const { where, through } of debugLayers) {
 
           const toggled = yield* waitFor(
             session.actor,
-            (snapshot) => snapshot.matches("captured") && Option.contains(snapshot.context.pauseOnDefects, true)
+            (snapshot) => snapshot.matches("captured") && Option.contains(snapshot.context.pauseOnDefects, true),
           )
 
           expect(defectCheck(toggled)).toEqual(
             DefectCheck.cases.Failed.make({
-              problem: Option.some("the Effect instrumentation failed in takePauseReveal: held rejection")
-            })
+              problem: Option.some("the Effect instrumentation failed in takePauseReveal: held rejection"),
+            }),
           )
-        })
+        }),
       )
     })
   })

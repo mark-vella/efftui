@@ -6,8 +6,8 @@ export class ConfigFileIgnored extends Schema.TaggedError<ConfigFileIgnored, { r
   {
     file: Schema.String,
     issue: Schema.String,
-    cause: Schema.Defect()
-  }
+    cause: Schema.Defect(),
+  },
 ) {
   override get message() {
     return `Could not load ${this.file}; using the default settings. ${this.issue}. Check the file and restart efftui after correcting it.`

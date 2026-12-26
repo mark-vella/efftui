@@ -1,21 +1,22 @@
-import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
 import { Array, Option } from "effect"
 
+import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
 import type { Pane } from "@efftui/app/machine.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
 import { Runs } from "@efftui/ui/Runs.tsx"
 import { SafeText } from "@efftui/ui/SafeText.tsx"
 import { SplitPane } from "@efftui/ui/SplitPane.tsx"
 import { useTheme } from "@efftui/ui/use-theme.ts"
-import { heatmap, heatmapPaneAtom } from "./atoms.ts"
+
 import type { Ink, Segment } from "./HeatmapChart.ts"
+import { heatmap, heatmapPaneAtom } from "./atoms.ts"
 
 const inks = (theme: Theme): Record<Ink, string> => ({
   label: theme.textMuted,
   accent: theme.accent,
   axis: theme.border,
   density: theme.primary,
-  row: theme.background
+  row: theme.background,
 })
 
 const ChartRow = ({ segments }: { readonly segments: ReadonlyArray<Segment> }) => {

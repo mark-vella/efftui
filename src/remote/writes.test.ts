@@ -19,7 +19,7 @@ const tui = { kind: "tui", name: "efftui" } as const
 const agent = { kind: "agent", name: "claude" } as const
 
 const listeningPort = DevToolsClients.use((clients) =>
-  clients.status.pipe(Stream.filter(ServerStatus.$is("Listening")), Stream.runHead, Effect.flatMap(Effect.fromOption))
+  clients.status.pipe(Stream.filter(ServerStatus.$is("Listening")), Stream.runHead, Effect.flatMap(Effect.fromOption)),
 ).pipe(Effect.map(({ port }) => port))
 
 const sessionStatusLabel = InSession.use(({ clients }) =>
@@ -31,10 +31,10 @@ const sessionStatusLabel = InSession.use(({ clients }) =>
         Stopped: () => "stopped",
         Starting: () => "starting",
         Listening: () => "listening",
-        Failed: () => "failed"
-      })
-    )
-  )
+        Failed: () => "failed",
+      }),
+    ),
+  ),
 )
 
 describe("the remote collection services", () => {
@@ -46,7 +46,7 @@ describe("the remote collection services", () => {
 
       yield* connectMetricsApp(
         port,
-        Array.map(Array.range(1, 150), (n) => counter(`requests.${n}`, n))
+        Array.map(Array.range(1, 150), (n) => counter(`requests.${n}`, n)),
       )
 
       const views = yield* MetricsPoller.use((poller) =>
@@ -54,12 +54,12 @@ describe("the remote collection services", () => {
           Stream.map(({ frame }) => frameViews(frame).length),
           Stream.filter((count) => count > 0),
           Stream.runHead,
-          Effect.timeout("5 seconds")
-        )
+          Effect.timeout("5 seconds"),
+        ),
       )
 
       expect(views).toEqual(Option.some(150))
-    })
+    }),
   )
 
   it.live("stop and toggle the session's DevTools listener as the session's writes do", () =>
@@ -74,7 +74,7 @@ describe("the remote collection services", () => {
       expect([ServerStatus.$is("Listening")(started.result), afterStart]).toEqual([true, "listening"])
       expect([stopped.result, afterStop]).toEqual([ServerStatus.Stopped(), "stopped"])
       expect(stopped.revision).toBe(SessionRevision.make(started.revision + 1))
-    })
+    }),
   )
 
   it.live("let the TUI turn agent control on in the session, and refuse an agent", () =>
@@ -90,6 +90,6 @@ describe("the remote collection services", () => {
       expect(turnedOn.agentControl).toBe(true)
       expect(Exit.isFailure(refused)).toBe(true)
       expect(afterRefusal.agentControl).toBe(true)
-    })
+    }),
   )
 })

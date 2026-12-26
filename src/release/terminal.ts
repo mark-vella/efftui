@@ -25,7 +25,7 @@ const stopGrace = Duration.seconds(5)
  */
 export const spawnInTerminal = Effect.fn("Release.spawnInTerminal")(function* (
   command: ReadonlyArray<string>,
-  options: { readonly cwd: string; readonly env: Readonly<Record<string, string>> }
+  options: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
 ) {
   const chunks = yield* Queue.unbounded<Uint8Array, Cause.Done>()
   const screen = yield* SubscriptionRef.make("")
@@ -40,10 +40,10 @@ export const spawnInTerminal = Effect.fn("Release.spawnInTerminal")(function* (
             cols: 120,
             rows: 35,
             data: (_terminal, bytes) => Queue.offerUnsafe(chunks, bytes),
-            exit: () => Queue.endUnsafe(chunks)
-          }
+            exit: () => Queue.endUnsafe(chunks),
+          },
         }),
-      catch: (cause) => new CommandFailed({ command: command.join(" "), detail: "could not start it", cause })
+      catch: (cause) => new CommandFailed({ command: command.join(" "), detail: "could not start it", cause }),
     }),
     (spawned) =>
       Effect.gen(function* () {
@@ -52,12 +52,12 @@ export const spawnInTerminal = Effect.fn("Release.spawnInTerminal")(function* (
         yield* Effect.promise(() => spawned.exited).pipe(
           Effect.timeoutOrElse({
             duration: stopGrace,
-            orElse: () => Effect.sync(() => spawned.kill("SIGKILL"))
-          })
+            orElse: () => Effect.sync(() => spawned.kill("SIGKILL")),
+          }),
         )
 
         spawned.terminal?.close()
-      })
+      }),
   )
 
   const terminal = yield* Effect.fromNullishOr(child.terminal).pipe(Effect.orDie)
@@ -65,7 +65,7 @@ export const spawnInTerminal = Effect.fn("Release.spawnInTerminal")(function* (
   const drain = yield* Stream.fromQueue(chunks).pipe(
     Stream.decodeText(),
     Stream.runForEach((text) => SubscriptionRef.update(screen, (shown) => shown + text)),
-    Effect.forkScoped
+    Effect.forkScoped,
   )
 
   const process: TerminalProcess = {
@@ -73,12 +73,12 @@ export const spawnInTerminal = Effect.fn("Release.spawnInTerminal")(function* (
       SubscriptionRef.changes(screen).pipe(
         Stream.filter((shown) => readable(shown).includes(text)),
         Stream.runHead,
-        Effect.asVoid
+        Effect.asVoid,
       ),
     output: SubscriptionRef.get(screen).pipe(Effect.map(readable)),
     write: (input) => Effect.sync(() => terminal.write(input)),
     exitCode: Effect.promise(() => child.exited),
-    closed: Fiber.join(drain)
+    closed: Fiber.join(drain),
   }
 
   return process

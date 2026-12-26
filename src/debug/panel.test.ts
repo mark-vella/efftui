@@ -8,7 +8,7 @@ import { node, treeOf } from "./tree.ts"
 const tenRows: PanelContext = {
   ...initialPanel,
   tree: treeOf(Array.makeBy(10, (index) => node(`row/${index}`, `row ${index}`, ""))),
-  viewport: 4
+  viewport: 4,
 }
 
 const moved = (context: PanelContext, offsets: ReadonlyArray<number>) =>
@@ -24,13 +24,13 @@ describe("panel scrolling", () => {
   test("moving up from the bottom row keeps the window still and moves the cursor inside it", () => {
     const atBottom = moved(
       tenRows,
-      Array.makeBy(9, () => 1)
+      Array.makeBy(9, () => 1),
     )
 
     expect(shown(atBottom)).toEqual({ window: ["row 6", "row 7", "row 8", "row 9"], cursorInWindow: 3 })
     expect(shown(moved(atBottom, [-1]))).toEqual({
       window: ["row 6", "row 7", "row 8", "row 9"],
-      cursorInWindow: 2
+      cursorInWindow: 2,
     })
   })
 })
@@ -40,7 +40,7 @@ const deepAt = (line: number) => ({ line, top: 0 })
 const cursorOn = (context: PanelContext, cursor: number): PanelContext => ({
   ...context,
   tree: { ...context.tree, cursor },
-  details: deepAt(5)
+  details: deepAt(5),
 })
 
 describe("the details cursor of a debug pane", () => {
@@ -52,13 +52,13 @@ describe("the details cursor of a debug pane", () => {
         const selectionMoved = after.tree.cursor !== from
 
         return after.details.line === (selectionMoved ? 0 : 5)
-      })
+      }),
     )
 
     expect(Array.every(outcomes, (kept) => kept)).toBe(true)
     expect([cursorMoved(cursorOn(tenRows, 0), -1).details, cursorMoved(cursorOn(tenRows, 3), 1).details]).toEqual([
       deepAt(5),
-      { line: 0, top: 0 }
+      { line: 0, top: 0 },
     ])
   })
 
@@ -69,7 +69,7 @@ describe("the details cursor of a debug pane", () => {
     expect([
       withTree(selected, { ...reordered, cursor: 5 }).details,
       withTree(selected, { ...reordered, cursor: 4 }).details,
-      withTree(selected, treeOf([])).details
+      withTree(selected, treeOf([])).details,
     ]).toEqual([deepAt(5), { line: 0, top: 0 }, { line: 0, top: 0 }])
   })
 })

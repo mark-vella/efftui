@@ -1,0 +1,23 @@
+The Apache License 2.0 in LICENSE covers the trait Markdown taken from the crosshatch/traits repository.
+
+Copyright 2026 Crosshatch Labs Inc.
+
+Most copies are unmodified. The following files were modified locally in `.agents/traits/` to add exceptions or align examples with this setup's Effect 4.2, tsconfig, and Oxlint gates:
+
+- `centralize-workspace-dependency-constraints.md`
+- `colocate-small-domain-errors.md`
+- `direct-effect-promise-adapters.md`
+- `direct-property-access-in-parameters.md`
+- `effect-based-exception-handling.md`
+- `effect-retry-and-schedules.md`
+- `namespace-imports-for-local-modules.md`
+- `native-inline-checks-and-direct-effect-predicates.md`
+- `pass-compatible-callbacks-directly.md`
+- `pipe-immediate-curried-applications.md`
+- `prefer-public-barrel-imports.md`
+- `resource-aware-bulk-concurrency.md`
+- `schema-validated-configuration.md`
+- `separate-validation-from-test-scripts.md`
+- `static-imports-first.md`
+
+This license does not cover the other files in this project.

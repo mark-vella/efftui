@@ -1,0 +1,2 @@
+# repos/opentui and repos/xstate carry their own oxfmt configs, which override the ignore list in oxfmt.config.ts.
+/repos/

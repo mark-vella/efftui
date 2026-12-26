@@ -1,23 +1,24 @@
-import { DevToolsClients } from "@efftui/devtools/clients.ts"
-import { ClientId, ServerStatus } from "@efftui/devtools/domain.ts"
-import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { expect } from "bun:test"
 import { Context, Duration, Effect, Layer, Option, Path, Ref, Stream } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { DebugAuthority, LeaseToken, AttachmentGeneration, PauseGeneration } from "@efftui/debugger/DebugAuthority.ts"
 import { FiberId } from "@efftui/debugger/EffectDebugger.ts"
-import { checkoutUrl } from "@efftui/testing/debug-session.ts"
+import { DevToolsClients } from "@efftui/devtools/clients.ts"
+import { ClientId, ServerStatus } from "@efftui/devtools/domain.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
+import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { SessionNotAdopted, SessionRequestFailed } from "@efftui/session/error.ts"
 import { isWithin } from "@efftui/session/path.ts"
-import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+import { checkoutUrl } from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import { sessionApi } from "@efftui/testing/session-api.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+
 import { remoteServices } from "./layer.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
@@ -29,7 +30,7 @@ it.live(
       const path = yield* Path.Path
 
       const session = yield* Layer.build(
-        sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! })
+        sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! }),
       )
 
       const endpoint = Context.get(session, SessionEndpoint)
@@ -40,10 +41,10 @@ it.live(
         HttpClient.HttpClient.useSync((client) =>
           HttpClient.transform(client, (effect, request) =>
             effect.pipe(
-              Effect.tap(() => Ref.update(sent, (requests) => [...requests, `${request.method} ${request.url}`]))
-            )
-          )
-        )
+              Effect.tap(() => Ref.update(sent, (requests) => [...requests, `${request.method} ${request.url}`])),
+            ),
+          ),
+        ),
       ).pipe(Layer.provide(FetchHttpClient.layer))
 
       const cwd = path.resolve("/outside-the-session")
@@ -82,19 +83,19 @@ it.live(
         authority.resume({ lease, attachmentGeneration }),
         authority.interrupt({ lease, attachmentGeneration, pauseGeneration, fiberId: FiberId.make(1) }),
         authority.setPauseOnDefects({ lease, attachmentGeneration, enabled: true }),
-        authority.setAgentControl({ enabled: true, by: tuiConsumer })
+        authority.setAgentControl({ enabled: true, by: tuiConsumer }),
       ]
 
       yield* Ref.set(sent, [])
 
       for (const attempt of attempts) {
         const failure = yield* Effect.flip(
-          Effect.asVoid<unknown, Effect.Error<(typeof attempts)[number]>, never>(attempt)
+          Effect.asVoid<unknown, Effect.Error<(typeof attempts)[number]>, never>(attempt),
         )
 
         expect(failure).toBeInstanceOf(SessionRequestFailed)
         expect(failure).toMatchObject({
-          reason: new SessionNotAdopted({ port: endpoint.port, cwd, sessionCwd: endpoint.cwd })
+          reason: new SessionNotAdopted({ port: endpoint.port, cwd, sessionCwd: endpoint.cwd }),
         })
       }
 
@@ -106,27 +107,27 @@ it.live(
 
       yield* Context.get(adopted, SessionWrites).setPolling(tuiConsumer, {
         interval: Option.some(Duration.seconds(7)),
-        paused: Option.none()
+        paused: Option.none(),
       })
 
       expect(yield* Stream.runHead(Context.get(session, MetricsPoller).pollInterval)).toEqual(
-        Option.some(Duration.seconds(7))
+        Option.some(Duration.seconds(7)),
       )
-    })
+    }),
 )
 
 it.live("foreign-directory metrics refresh is an allowed read through the same tag", () =>
   Effect.gen(function* () {
     const session = yield* Layer.build(
-      sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! })
+      sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! }),
     )
 
     const endpoint = Context.get(session, SessionEndpoint)
 
     const remote = yield* Layer.build(
       remoteServices(endpoint, undefined, ({ port, cwd }) =>
-        Option.some(new SessionNotAdopted({ port, cwd: "/elsewhere", sessionCwd: cwd }))
-      ).pipe(Layer.provide(FetchHttpClient.layer))
+        Option.some(new SessionNotAdopted({ port, cwd: "/elsewhere", sessionCwd: cwd })),
+      ).pipe(Layer.provide(FetchHttpClient.layer)),
     )
 
     const localClients = Context.get(session, DevToolsClients)
@@ -135,7 +136,7 @@ it.live("foreign-directory metrics refresh is an allowed read through the same t
     const listening = yield* localClients.status.pipe(
       Stream.filter(ServerStatus.$is("Listening")),
       Stream.runHead,
-      Effect.flatMap(Effect.fromOption)
+      Effect.flatMap(Effect.fromOption),
     )
 
     yield* connectMetricsApp(listening.port, [counter("read.allowed", 42)])
@@ -144,12 +145,12 @@ it.live("foreign-directory metrics refresh is an allowed read through the same t
       Stream.filter(({ active }) => Option.isSome(active)),
       Stream.runHead,
       Effect.flatMap(Effect.fromOption),
-      Effect.flatMap(({ active }) => Effect.fromOption(active))
+      Effect.flatMap(({ active }) => Effect.fromOption(active)),
     )
 
     const local = yield* Context.get(session, MetricsPoller).refresh(id)
     expect(local).toMatchObject({ polled: { frame: { views: [{ id: "read.allowed", headline: "42" }] } } })
     const actual = yield* Context.get(remote, MetricsPoller).refresh(id)
     expect(actual).toMatchObject({ polled: { frame: { views: [{ id: "read.allowed", headline: "42" }] } } })
-  })
+  }),
 )

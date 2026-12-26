@@ -12,7 +12,7 @@ const rootPackage: RootPackage = {
   license: "MIT",
   repository: { type: "git", url: "git+https://github.com/mark-vella/efftui.git" },
   homepage: "https://github.com/mark-vella/efftui#readme",
-  bugs: { url: "https://github.com/mark-vella/efftui/issues" }
+  bugs: { url: "https://github.com/mark-vella/efftui/issues" },
 }
 
 describe("release manifests", () => {
@@ -61,7 +61,7 @@ describe("release manifests", () => {
       os: ["darwin"],
       cpu: ["arm64"],
       files: ["bin", "LICENSE", "THIRD-PARTY-NOTICES.txt", "licenses"],
-      publishConfig: { access: "public" }
+      publishConfig: { access: "public" },
     })
   })
 

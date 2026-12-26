@@ -1,7 +1,7 @@
-import { BunRuntime } from "@effect/platform-bun"
 import { Array, Clock, Config, Console, Duration, Effect, Layer } from "effect"
 import { DevTools } from "effect/devtools"
 
+import { BunRuntime } from "@effect/platform-bun"
 import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
 
 /**
@@ -19,9 +19,9 @@ const program = Effect.gen(function* () {
         Effect.withSpan(`marker-${marker}`),
         Effect.andThen(Clock.currentTimeMillis),
         Effect.flatMap((endedAt) => Console.log(JSON.stringify({ marker, endedAt }))),
-        Effect.andThen(Effect.sleep(Duration.millis(spacing)))
+        Effect.andThen(Effect.sleep(Duration.millis(spacing))),
       ),
-    { discard: true }
+    { discard: true },
   )
 
   return yield* Effect.never
@@ -29,7 +29,7 @@ const program = Effect.gen(function* () {
 
 const devTools = Config.String("DEVTOOLS_URL").pipe(
   Effect.map((url) => DevTools.layerWebSocket(url).pipe(Layer.provide(layerWebSocketConstructor))),
-  Layer.unwrap
+  Layer.unwrap,
 )
 
 program.pipe(Effect.provide(devTools), BunRuntime.runMain)

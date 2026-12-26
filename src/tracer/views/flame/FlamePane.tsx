@@ -1,19 +1,20 @@
-import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
-import { RGBA, rgbToHex, TextAttributes } from "@opentui/core"
 import { Array, Function, Option, Record } from "effect"
 
+import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
 import type { Pane } from "@efftui/app/machine.ts"
 import { useCommandKeys } from "@efftui/keymap/hooks.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 import { contrast, luminance } from "@efftui/theme/contrast.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
-import { cellWidth } from "@efftui/ui/display-text.ts"
 import { Runs } from "@efftui/ui/Runs.tsx"
 import { SafeSpan, SafeText } from "@efftui/ui/SafeText.tsx"
 import { SplitPane } from "@efftui/ui/SplitPane.tsx"
+import { cellWidth } from "@efftui/ui/display-text.ts"
 import { useTheme } from "@efftui/ui/use-theme.ts"
-import { flame, flamePaneAtom } from "./atoms.ts"
+import { RGBA, rgbToHex, TextAttributes } from "@opentui/core"
+
 import type { BoxFill, FlameRun } from "./FlameLayout.ts"
+import { flame, flamePaneAtom } from "./atoms.ts"
 
 type Ink = {
   readonly fg: string
@@ -38,11 +39,11 @@ const readableTint = (theme: Theme, color: string, preferred: number) =>
   Option.getOrElse(
     Array.findFirst(
       Array.map(Array.range(0, Math.round(preferred * tintSteps)), (step) =>
-        tint(color, theme.background, preferred - step / tintSteps)
+        tint(color, theme.background, preferred - step / tintSteps),
       ),
-      (fill) => contrast(theme.text, fill) >= readableContrast
+      (fill) => contrast(theme.text, fill) >= readableContrast,
     ),
-    () => theme.background
+    () => theme.background,
   )
 
 const markContrast = 3
@@ -53,9 +54,9 @@ const readableMark = (theme: Theme, ink: Omit<Ink, "mark">) =>
   Option.getOrElse(
     Array.findFirst(
       Array.map(Array.range(0, tintSteps), (step) => tint(theme.error, ink.fg, 1 - step / tintSteps)),
-      (mark) => contrast(mark, ink.bg) >= markContrast
+      (mark) => contrast(mark, ink.bg) >= markContrast,
     ),
-    () => ink.fg
+    () => ink.fg,
   )
 
 export const flameInks: (theme: Theme) => Record<BoxFill, Ink> = Function.memoize((theme: Theme) => {
@@ -68,10 +69,10 @@ export const flameInks: (theme: Theme) => Record<BoxFill, Ink> = Function.memoiz
     selected: {
       fg: light ? theme.background : theme.text,
       bg: light ? theme.accent : theme.selection,
-      attributes: TextAttributes.BOLD
+      attributes: TextAttributes.BOLD,
     },
     aboveZoom: { fg: theme.textMuted, bg: theme.backgroundPanel, attributes: plain },
-    gap: { fg: theme.text, bg: theme.background, attributes: plain }
+    gap: { fg: theme.text, bg: theme.background, attributes: plain },
   }
 
   return Record.map(inks, (ink) => ({ ...ink, mark: readableMark(theme, ink) }))
@@ -134,8 +135,8 @@ const Footer = ({ depth, roomy }: { readonly depth: string; readonly roomy: bool
               <SafeSpan fg={theme.accent}>{keys}</SafeSpan>
               {" zooms the selected box"}
             </>
-          )
-        }
+          ),
+        },
       )}
     </SafeText>
   )

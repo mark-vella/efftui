@@ -14,7 +14,7 @@ it.effect("the isolated child environment reads PATH from its ConfigProvider", (
       HOME: "/isolated/home",
       XDG_CONFIG_HOME: "/isolated/home/config",
       XDG_STATE_HOME: "/isolated/home/state",
-      PATH: "/controlled/bin"
+      PATH: "/controlled/bin",
     })
-  })
+  }),
 )

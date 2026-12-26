@@ -1,5 +1,6 @@
-import type { CliRenderer } from "@opentui/core"
 import { Array, Context, Effect, Layer, Ref } from "effect"
+
+import type { CliRenderer } from "@opentui/core"
 
 import { ClipboardUnavailable } from "./error.ts"
 
@@ -15,7 +16,7 @@ const setAsideSignalListeners = Effect.sync(() =>
     process.on(signal, ignoreSignal)
 
     return { signal, listeners }
-  })
+  }),
 )
 
 const restoreSignalListeners = (setAside: Effect.Success<typeof setAsideSignalListeners>) =>
@@ -23,7 +24,7 @@ const restoreSignalListeners = (setAside: Effect.Success<typeof setAsideSignalLi
     Array.forEach(setAside, ({ signal, listeners }) => {
       process.removeAllListeners(signal)
       Array.forEach(listeners, (listener) => process.on(signal, listener))
-    })
+    }),
   )
 
 /**
@@ -60,12 +61,12 @@ export class Terminal extends Context.Service<
                 () => effect,
                 () =>
                   Effect.promise(() => renderer.resume()).pipe(
-                    Effect.andThen(Effect.sync(() => renderer.requestRender()))
-                  )
+                    Effect.andThen(Effect.sync(() => renderer.requestRender())),
+                  ),
               ),
-            restoreSignalListeners
-          ).pipe(Effect.withSpan("Terminal.handOver"))
-      })
+            restoreSignalListeners,
+          ).pipe(Effect.withSpan("Terminal.handOver")),
+      }),
     )
 
   /** Records each copied text in `copies` instead of writing it, and runs handed-over effects as they are. */
@@ -74,7 +75,7 @@ export class Terminal extends Context.Service<
       Terminal,
       Terminal.of({
         copy: (text) => Ref.update(copies, Array.append(text)),
-        handOver: (effect) => effect
-      })
+        handOver: (effect) => effect,
+      }),
     )
 }

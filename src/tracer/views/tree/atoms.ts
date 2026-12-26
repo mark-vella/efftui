@@ -1,7 +1,7 @@
-import { createActorAtoms } from "@xstate/effect/atom"
-
 import { appRuntime } from "@efftui/app/runtime.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { createActorAtoms } from "@xstate/effect/atom"
+
 import { tracerMachine } from "./machine.ts"
 import { tracerPane } from "./pane.ts"
 

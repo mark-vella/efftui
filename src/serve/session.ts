@@ -15,11 +15,11 @@ export const spansFromEveryClient = Layer.effectDiscard(
 
     yield* clients.reports.pipe(Stream.runForEach(store.ingest), Effect.forkScoped)
     yield* clients.departures.pipe(Stream.runForEach(store.ingest), Effect.forkScoped)
-  })
+  }),
 )
 
 const collection = Layer.mergeAll(SpanStore.layer, MetricsPoller.layer, DebugAuthority.layer).pipe(
-  Layer.provideMerge(DevToolsClients.layer)
+  Layer.provideMerge(DevToolsClients.layer),
 )
 
 /**
@@ -28,7 +28,7 @@ const collection = Layer.mergeAll(SpanStore.layer, MetricsPoller.layer, DebugAut
  */
 export const sessionServices = SessionWrites.layer.pipe(
   Layer.provideMerge(SessionExport.layer),
-  Layer.provideMerge(spansFromEveryClient.pipe(Layer.provideMerge(collection)))
+  Layer.provideMerge(spansFromEveryClient.pipe(Layer.provideMerge(collection))),
 )
 
 /** The DevTools address, the first poll interval and the agent idle bound, as `SessionConfig` sets them. */
@@ -37,7 +37,7 @@ export const configuredReferences = Layer.effectContext(
     Context.make(ServerHost, settings.server.host).pipe(
       Context.add(ServerPort, settings.server.port),
       Context.add(InitialPollInterval, Duration.millis(settings.metrics.pollInterval)),
-      Context.add(AgentIdleTimeout, Duration.seconds(settings.debugger.agentIdleTimeout))
-    )
-  )
+      Context.add(AgentIdleTimeout, Duration.seconds(settings.debugger.agentIdleTimeout)),
+    ),
+  ),
 )

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { Array, Option } from "effect"
 
-import { ingestReported, someParent, span, spanJson, startedAt, succeededBetween } from "./fixtures.ts"
-import * as SpanTree from "./SpanTree.ts"
 import { Comparison, sameNameComparison } from "./Comparison.ts"
+import * as SpanTree from "./SpanTree.ts"
+import { ingestReported, someParent, span, spanJson, startedAt, succeededBetween } from "./fixtures.ts"
 
 const treeOf = (messages: ReadonlyArray<SpanTree.Telemetry>) => Array.reduce(messages, SpanTree.empty, ingestReported)
 
@@ -22,8 +22,8 @@ const counts = (comparison: Option.Option<Comparison>) =>
   Option.map(comparison, (found): Counts | "not ended" =>
     Comparison.$match(found, {
       NotEnded: () => "not ended" as const,
-      Compared: ({ others, faster, tied, slower, latency }) => ({ others, faster, tied, slower, ended: latency.ended })
-    })
+      Compared: ({ others, faster, tied, slower, latency }) => ({ others, faster, tied, slower, ended: latency.ended }),
+    }),
   )
 
 describe("Comparison.sameNameComparison", () => {
@@ -35,11 +35,11 @@ describe("Comparison.sameNameComparison", () => {
       lasting("c", 3000, "trace-4"),
       lasting("d", 9000, "trace-5"),
       span({ spanId: "running", traceId: "trace-6", name: "db.query", status: startedAt("0") }),
-      span({ spanId: "other", traceId: "trace-7", name: "render", status: succeededBetween("0", "3000") })
+      span({ spanId: "other", traceId: "trace-7", name: "render", status: succeededBetween("0", "3000") }),
     ])
 
     expect(counts(sameNameComparison(tree, "selected"))).toEqual(
-      Option.some({ others: 4, faster: 1, tied: 2, slower: 1, ended: 5 })
+      Option.some({ others: 4, faster: 1, tied: 2, slower: 1, ended: 5 }),
     )
   })
 
@@ -50,13 +50,13 @@ describe("Comparison.sameNameComparison", () => {
         spanId: "nested",
         name: "db.query",
         status: succeededBetween("0", "5000"),
-        parent: someParent(spanJson({ spanId: "root", name: "request" }))
+        parent: someParent(spanJson({ spanId: "root", name: "request" })),
       }),
-      lasting("selected", 2000, "trace-2")
+      lasting("selected", 2000, "trace-2"),
     ])
 
     expect(counts(sameNameComparison(tree, "selected"))).toEqual(
-      Option.some({ others: 1, faster: 0, tied: 0, slower: 1, ended: 2 })
+      Option.some({ others: 1, faster: 0, tied: 0, slower: 1, ended: 2 }),
     )
   })
 

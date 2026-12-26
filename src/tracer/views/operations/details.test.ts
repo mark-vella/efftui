@@ -1,20 +1,21 @@
 import { describe, expect, test } from "bun:test"
 import { Array, Option } from "effect"
 
-import { spanDetails } from "@efftui/tracer/details.ts"
-import { span, succeededBetween, ingestReported } from "@efftui/tracer/fixtures.ts"
 import { operations } from "@efftui/tracer/OperationStats.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { spanDetails } from "@efftui/tracer/details.ts"
+import { span, succeededBetween, ingestReported } from "@efftui/tracer/fixtures.ts"
 import * as Details from "@efftui/ui/details.ts"
+
 import { operationDetails } from "./details.ts"
 
 const treeOf = (durations: ReadonlyArray<number>) =>
   Array.reduce(
     Array.map(durations, (nanos, index) =>
-      span({ spanId: `step-${index}`, name: "step", status: succeededBetween("1000", `${1000 + nanos}`) })
+      span({ spanId: `step-${index}`, name: "step", status: succeededBetween("1000", `${1000 + nanos}`) }),
     ),
     SpanTree.empty,
-    ingestReported
+    ingestReported,
   )
 
 const lineText = Details.DetailLine.$match({
@@ -23,7 +24,7 @@ const lineText = Details.DetailLine.$match({
   Text: ({ text }) => text,
   Fact: ({ label, value }) => `${label} ${value}`,
   Hint: ({ text }) => text,
-  Blank: () => ""
+  Blank: () => "",
 })
 
 const claims = (durations: ReadonlyArray<number>) => {
@@ -36,7 +37,7 @@ const claims = (durations: ReadonlyArray<number>) => {
   return {
     operation: notes(view.full),
     summary: lineText(Array.getUnsafe(view.summary, 4).line),
-    span: Option.map(spanDetails(tree, "step-0", 0n), ({ full }) => notes(full))
+    span: Option.map(spanDetails(tree, "step-0", 0n), ({ full }) => notes(full)),
   }
 }
 
@@ -47,7 +48,7 @@ describe("the estimate note", () => {
     expect(claims([0, 0, 100])).toEqual({
       operation: upperBoundOnly,
       summary: "ended spans, all retained traces · ≤: upper bound only",
-      span: Option.some(upperBoundOnly)
+      span: Option.some(upperBoundOnly),
     })
   })
 
@@ -57,7 +58,7 @@ describe("the estimate note", () => {
     expect(claims([-10, -10, 100])).toEqual({
       operation: upperBoundOnly,
       summary: "ended spans, all retained traces · ≤: upper bound only",
-      span: Option.some(upperBoundOnly)
+      span: Option.some(upperBoundOnly),
     })
   })
 
@@ -67,7 +68,7 @@ describe("the estimate note", () => {
     expect(claims([10, 10, 100])).toEqual({
       operation: withinSevenPercent,
       summary: "ended spans, all retained traces · ≤: at most 7% high",
-      span: Option.some(withinSevenPercent)
+      span: Option.some(withinSevenPercent),
     })
   })
 })

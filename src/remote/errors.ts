@@ -7,7 +7,7 @@ import {
   FiberNotFound,
   ForeignInstrumentation,
   InstrumentationConflict,
-  InstrumentationFailed
+  InstrumentationFailed,
 } from "@efftui/debugger/EffectDebugger.ts"
 import {
   InspectorCommandFailed,
@@ -16,7 +16,7 @@ import {
   InspectorError,
   InspectorResponseInvalid,
   InspectorTimedOut,
-  InspectorUnresponsive
+  InspectorUnresponsive,
 } from "@efftui/debugger/InspectorClient.ts"
 import { ClientNotConnected, ServerStartFailed } from "@efftui/devtools/error.ts"
 import { InvalidPollInterval } from "@efftui/metrics/error.ts"
@@ -28,8 +28,8 @@ import { SessionExportFailed } from "@efftui/session/error.ts"
 export class RemoteUnsupported extends Schema.TaggedError<RemoteUnsupported, { readonly brand: unique symbol }>()(
   "Remote.Unsupported",
   {
-    operation: Schema.String
-  }
+    operation: Schema.String,
+  },
 ) {
   override get message() {
     return `Cannot run ${this.operation} from a remote client; it is available only inside the session process`
@@ -46,8 +46,8 @@ export const inspectorError = ({ reason }: DebuggerApi.InspectorError) =>
       InspectorCommandFailed: ({ method, code, detail }) => new InspectorCommandFailed({ method, code, detail }),
       InspectorTimedOut: ({ method, timeout }) => new InspectorTimedOut({ method, timeout }),
       InspectorUnresponsive: ({ url, timeout }) => new InspectorUnresponsive({ url, timeout }),
-      InspectorResponseInvalid: ({ method }) => new InspectorResponseInvalid({ method, cause: reportedBySession })
-    })
+      InspectorResponseInvalid: ({ method }) => new InspectorResponseInvalid({ method, cause: reportedBySession }),
+    }),
   })
 
 export const instrumentationFailed = ({ operation, detail }: DebuggerApi.InstrumentationFailed) =>
@@ -57,8 +57,8 @@ export const instrumentationConflict = ({ reason }: DebuggerApi.InstrumentationC
   new InstrumentationConflict({
     reason: Match.valueTags(reason, {
       ForeignInstrumentation: ({ owner, version }) => new ForeignInstrumentation({ owner, version }),
-      CurrentFiberHookTaken: () => new CurrentFiberHookTaken()
-    })
+      CurrentFiberHookTaken: () => new CurrentFiberHookTaken(),
+    }),
   })
 
 export const debuggerAlreadyAttached = () => new DebuggerAlreadyAttached()
@@ -75,21 +75,21 @@ type IngestFailure = typeof Api.IngestFailure.Type
 const systemCode = {
   AddressInUse: "EADDRINUSE",
   PermissionDenied: "EACCES",
-  OpenFailed: "EIO"
+  OpenFailed: "EIO",
 } as const satisfies { readonly [Reason in IngestFailure]: string }
 
 const describedFailure = {
   AddressInUse: "another process is listening on the port",
   PermissionDenied: "permission to listen on the port was denied",
-  OpenFailed: "the DevTools listener could not start"
+  OpenFailed: "the DevTools listener could not start",
 } as const satisfies { readonly [Reason in IngestFailure]: string }
 
 /** The listener failure the session reported, as a socket error whose cause carries the matching system code. */
 export const socketServerError = (reason: IngestFailure) =>
   new SocketServer.SocketServerError({
     reason: new SocketServer.SocketServerOpenError({
-      cause: Object.assign(new Error(describedFailure[reason]), { code: systemCode[reason] })
-    })
+      cause: Object.assign(new Error(describedFailure[reason]), { code: systemCode[reason] }),
+    }),
   })
 
 export const serverStartFailed = ({ port, reason }: Api.IngestUnavailable) =>
@@ -104,7 +104,7 @@ export class RemoteSessionIncompatible extends Schema.TaggedError<
 >()("Remote.SessionIncompatible", {
   apiUrl: Schema.String,
   sessionVersion: Schema.String,
-  clientVersion: Schema.String
+  clientVersion: Schema.String,
 }) {
   override get message() {
     return `The session at ${this.apiUrl} runs efftui ${this.sessionVersion}; this efftui ${this.clientVersion} cannot read its protocol. Run efftui session restart to replace it`

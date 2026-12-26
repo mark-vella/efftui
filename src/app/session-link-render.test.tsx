@@ -1,25 +1,24 @@
+import { expect, test } from "bun:test"
+import { Context, Deferred, Duration, Effect, Exit, Layer, Option, Ref, Scope, Stream, SubscriptionRef } from "effect"
+import { FetchHttpClient } from "effect/http"
+
+import { BunCrypto, BunServices } from "@effect/platform-bun"
+import { AppConfig } from "@efftui/config/AppConfig.ts"
 import {
   AttachmentGeneration,
   DebuggerChange,
   DebuggerState,
   LeaseGeneration,
-  PauseGeneration
+  PauseGeneration,
 } from "@efftui/debugger/domain.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
-import { SessionWrites } from "@efftui/session/SessionWrites.ts"
-import { tuiConsumer } from "@efftui/session/consumer.ts"
-import { BunCrypto, BunServices } from "@effect/platform-bun"
-import { expect, test } from "bun:test"
-import { Context, Deferred, Duration, Effect, Exit, Layer, Option, Ref, Scope, Stream, SubscriptionRef } from "effect"
-import { FetchHttpClient } from "effect/http"
-
-import packageJson from "#package.json" with { type: "json" }
-import { AppConfig } from "@efftui/config/AppConfig.ts"
-import { SessionNotAdopted } from "@efftui/session/error.ts"
-import { remoteServices } from "@efftui/remote/layer.ts"
 import { RemoteConnection, RemoteSession, RemoteTimings } from "@efftui/remote/RemoteSession.ts"
 import type { RemoteAccess, RemoteEndpoint } from "@efftui/remote/RemoteSession.ts"
+import { remoteServices } from "@efftui/remote/layer.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
+import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+import { tuiConsumer } from "@efftui/session/consumer.ts"
+import { SessionNotAdopted } from "@efftui/session/error.ts"
 import {
   closeSession,
   frameShowing,
@@ -28,15 +27,18 @@ import {
   mountSession,
   pressLeader,
   press,
-  statusRow
+  statusRow,
 } from "@efftui/testing/app-session.ts"
 import { sessionApi } from "@efftui/testing/session-api.ts"
 import { headerRows } from "@efftui/ui/layout-budget.ts"
+
+import packageJson from "#package.json" with { type: "json" }
+
 import { remoteAppLayerWith } from "./runtime.ts"
 
 const sizes = [
   { width: 160, height: 40 },
-  { width: 80, height: 24 }
+  { width: 80, height: 24 },
 ]
 
 const timings = { ...RemoteTimings.defaultValue(), reconnect: Duration.millis(100) }
@@ -46,8 +48,8 @@ const startedSession = Effect.fnUntraced(function* (scope: Scope.Scope) {
 
   const context = yield* Layer.build(
     sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! }).pipe(
-      Layer.provide([BunServices.layer, BunCrypto.layer])
-    )
+      Layer.provide([BunServices.layer, BunCrypto.layer]),
+    ),
   ).pipe(Scope.provide(sessionScope))
 
   const { id, apiUrl, password } = Context.get(context, SessionEndpoint)
@@ -57,7 +59,7 @@ const startedSession = Effect.fnUntraced(function* (scope: Scope.Scope) {
     clients: Context.get(context, DevToolsClients),
     id,
     endpoint: { apiUrl, password } satisfies RemoteEndpoint,
-    scope: sessionScope
+    scope: sessionScope,
   }
 })
 
@@ -65,8 +67,8 @@ const remoteOver = (endpoint: RemoteEndpoint, moved: Ref.Ref<Option.Option<Remot
   Layer.build(
     remoteServices(endpoint, Ref.get(moved), access).pipe(
       Layer.provide(FetchHttpClient.layer),
-      Layer.provide(Layer.succeed(RemoteTimings, timings))
-    )
+      Layer.provide(Layer.succeed(RemoteTimings, timings)),
+    ),
   )
 
 const appOver = (remote: Context.Context<Layer.Success<ReturnType<typeof remoteServices>>>) =>
@@ -86,8 +88,8 @@ for (const size of sizes) {
     const remote = await inScope(
       scope,
       remoteOver(session.endpoint, Ref.makeUnsafe(Option.none()), ({ port, cwd: sessionCwd }) =>
-        Option.some(new SessionNotAdopted({ port, cwd: "/elsewhere", sessionCwd }))
-      )
+        Option.some(new SessionNotAdopted({ port, cwd: "/elsewhere", sessionCwd })),
+      ),
     )
 
     const { setup } = await mountSession(appOver(remote), { ...size, scope })
@@ -139,7 +141,7 @@ for (const size of sizes) {
 
       console.log(`RECONNECTED ${size.width}x${size.height}\n${found}`)
       expect(await inScope(scope, SubscriptionRef.get(connectionOf(remote)))).toEqual(
-        RemoteConnection.Connected({ instanceId: second.id, version: packageJson.version })
+        RemoteConnection.Connected({ instanceId: second.id, version: packageJson.version }),
       )
     } finally {
       await closeSession()
@@ -160,15 +162,15 @@ for (const size of sizes) {
         scope,
         SubscriptionRef.set(
           connectionOf(remote),
-          RemoteConnection.Connected({ instanceId: session.id, version: "0.0.1" })
-        )
+          RemoteConnection.Connected({ instanceId: session.id, version: "0.0.1" }),
+        ),
       )
 
       const warned = await frameShowing(setup, "session runs efftui 0.0.1")
 
       console.log(`VERSION WARNING ${size.width}x${size.height}\n${warned}`)
       expect(statusRow(setup)).toStartWith(
-        ` ● session runs efftui 0.0.1, this is ${packageJson.version}`.slice(0, size.width)
+        ` ● session runs efftui 0.0.1, this is ${packageJson.version}`.slice(0, size.width),
       )
     } finally {
       await closeSession()
@@ -209,8 +211,8 @@ for (const size of sizes) {
         DevToolsClients,
         DevToolsClients.of({
           ...remoteClients,
-          status: Stream.fromEffect(Deferred.await(barrier)).pipe(Stream.flatMap(() => remoteClients.status))
-        })
+          status: Stream.fromEffect(Deferred.await(barrier)).pipe(Stream.flatMap(() => remoteClients.status)),
+        }),
       )
 
       const layer = remoteAppLayerWith(Layer.merge(Layer.succeedContext(remote), delayed), AppConfig.layerTest({}))
@@ -228,7 +230,7 @@ for (const size of sizes) {
         const label = {
           Listening: "Server listening on port",
           Stopped: "Server stopped",
-          Failed: "Error starting server on port"
+          Failed: "Error starting server on port",
         }[state]
 
         const loaded = await frameShowing(setup, label)
@@ -243,7 +245,7 @@ for (const size of sizes) {
 
   for (const directory of [
     "/home/someone/project-with-a-long-but-normal-name",
-    "/projects/" + "long-directory/".repeat(24)
+    "/projects/" + "long-directory/".repeat(24),
   ]) {
     test(`all status labels survive a ${directory.length}-cell path at ${size.width}x${size.height}`, async () => {
       const scope = Scope.makeUnsafe()
@@ -260,9 +262,9 @@ for (const size of sizes) {
             RemoteConnection.Connected({
               instanceId: session.id,
               version: "0.0.1",
-              readOnly: new SessionNotAdopted({ port: 41_000, cwd: "/foreign", sessionCwd: directory })
-            })
-          )
+              readOnly: new SessionNotAdopted({ port: 41_000, cwd: "/foreign", sessionCwd: directory }),
+            }),
+          ),
         )
         await inScope(
           scope,
@@ -271,7 +273,7 @@ for (const size of sizes) {
               state: DebuggerState.cases.Running.make({
                 url: "ws://localhost:9229",
                 dialect: "Cdp",
-                pauseOnDefects: false
+                pauseOnDefects: false,
               }),
               attachmentGeneration: AttachmentGeneration.make(1),
               pauseGeneration: PauseGeneration.make(0),
@@ -279,10 +281,10 @@ for (const size of sizes) {
               authorityId: Option.none(),
               controller: Option.none(),
               agentControl: false,
-              agentControlSetBy: Option.none()
+              agentControlSetBy: Option.none(),
             },
-            change: DebuggerChange.cases.Started.make({})
-          })
+            change: DebuggerChange.cases.Started.make({}),
+          }),
         )
         await frameShowing(setup, "debug running")
         await press(setup, "?")

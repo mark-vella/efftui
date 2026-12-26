@@ -1,15 +1,16 @@
-import { TextAttributes } from "@opentui/core"
 import { Array, Option } from "effect"
 
 import { useCommandKeys } from "@efftui/keymap/hooks.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
+import { TextAttributes } from "@opentui/core"
+
+import { SafeSpan, SafeText } from "./SafeText.tsx"
 import { DetailLine, factLabelCells, fittedFact, shownLines } from "./details.ts"
 import type { DetailsView, Tone } from "./details.ts"
 import { tokenEllipsis } from "./display-text.ts"
 import { paneFrame } from "./frame.ts"
 import { inside } from "./layout-budget.ts"
 import type { Split } from "./layout-budget.ts"
-import { SafeSpan, SafeText } from "./SafeText.tsx"
 import { useTheme } from "./use-theme.ts"
 
 const toneColor = (theme: Theme, tone: Tone) =>
@@ -19,7 +20,7 @@ const toneColor = (theme: Theme, tone: Tone) =>
     success: theme.success,
     warning: theme.warning,
     error: theme.error,
-    info: theme.info
+    info: theme.info,
   })[tone]
 
 const HintLine = ({ line }: { readonly line: Extract<DetailLine, { readonly _tag: "Hint" }> }) => {
@@ -36,7 +37,7 @@ const HintLine = ({ line }: { readonly line: Extract<DetailLine, { readonly _tag
             <SafeSpan fg={theme.accent}>{keys}</SafeSpan>
             {` ${line.action}`}
           </>
-        )
+        ),
       })}
     </SafeText>
   )
@@ -46,7 +47,7 @@ const Line = ({
   line,
   labelWidth,
   columns,
-  underCursor
+  underCursor,
 }: {
   readonly line: DetailLine
   readonly labelWidth: number
@@ -91,7 +92,7 @@ const Line = ({
       )
     },
     Hint: (hint) => <HintLine line={hint} />,
-    Blank: () => <box height={1} flexShrink={0} />
+    Blank: () => <box height={1} flexShrink={0} />,
   })
 }
 
@@ -100,7 +101,7 @@ export const DetailsRegion = ({
   layout,
   focused,
   top,
-  cursor
+  cursor,
 }: {
   readonly view: DetailsView
   readonly layout: Split

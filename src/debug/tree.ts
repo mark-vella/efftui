@@ -11,7 +11,7 @@ export const NodeSubject = Schema.TaggedUnion({
   Span: { spanId: Schema.String, traceId: Schema.String, location: Schema.Option(SourceLocation) },
   ExternalSpan: { spanId: Schema.String, traceId: Schema.String },
   Ignored: { first: Schema.Int, count: Schema.Int },
-  PauseOnDefects: {}
+  PauseOnDefects: {},
 })
 
 export type NodeSubject = typeof NodeSubject.Type
@@ -40,7 +40,7 @@ const TreeNodeRef = Schema.suspend((): Schema.Codec<TreeNode, TreeNodeEncoded> =
 export const NodeChildren = Schema.TaggedUnion({
   Leaf: {},
   Nested: { nodes: Schema.Array(TreeNodeRef) },
-  Remote: { objectId: RemoteObjectId }
+  Remote: { objectId: RemoteObjectId },
 })
 
 export type NodeChildren = typeof NodeChildren.Type
@@ -50,14 +50,14 @@ export const TreeNode: Schema.Codec<TreeNode, TreeNodeEncoded> = Schema.Struct({
   label: Schema.String,
   detail: Schema.String,
   subject: NodeSubject,
-  children: NodeChildren
+  children: NodeChildren,
 })
 
 export const Tree = Schema.Struct({
   roots: Schema.Array(TreeNodeRef),
   expanded: Schema.Array(Schema.String),
   loaded: Schema.Record(Schema.String, Schema.Array(TreeNodeRef)),
-  cursor: Schema.Int
+  cursor: Schema.Int,
 })
 
 export type Tree = typeof Tree.Type
@@ -65,7 +65,7 @@ export type Tree = typeof Tree.Type
 export const RemoteNodeRequest = Schema.Struct({
   key: Schema.String,
   objectId: RemoteObjectId,
-  pauseGeneration: PauseGeneration
+  pauseGeneration: PauseGeneration,
 })
 
 export type TreeRow = {
@@ -86,20 +86,20 @@ export const node = (
   label: string,
   detail: string,
   children: NodeChildren = leaf,
-  subject: NodeSubject = NodeSubject.cases.Value.make({})
+  subject: NodeSubject = NodeSubject.cases.Value.make({}),
 ): TreeNode => ({ key, label, detail, subject, children })
 
 export const nested = (nodes: ReadonlyArray<TreeNode>) =>
   Array.match(nodes, {
     onEmpty: () => leaf,
-    onNonEmpty: (children) => NodeChildren.cases.Nested.make({ nodes: children })
+    onNonEmpty: (children) => NodeChildren.cases.Nested.make({ nodes: children }),
   })
 
 const variableNode = (key: string, variable: Variable) =>
   RemoteValue.$match(variable.value, {
     Primitive: ({ display }) => node(key, variable.name, display),
     Reference: ({ display, objectId }) =>
-      node(key, variable.name, display, NodeChildren.cases.Remote.make({ objectId }))
+      node(key, variable.name, display, NodeChildren.cases.Remote.make({ objectId })),
   })
 
 export const variableNodes = (parentKey: string, variables: ReadonlyArray<Variable>): ReadonlyArray<TreeNode> => {
@@ -109,7 +109,7 @@ export const variableNodes = (parentKey: string, variables: ReadonlyArray<Variab
 
     return [
       Record.set(seen, variable.name, occurrence),
-      variableNode(`${parentKey}/${variable.name.length}:${variable.name}${suffix}`, variable)
+      variableNode(`${parentKey}/${variable.name.length}:${variable.name}${suffix}`, variable),
     ] as const
   })
 
@@ -120,7 +120,7 @@ export const knownChildren = (tree: Tree, parent: TreeNode): Option.Option<Reado
   NodeChildren.match(parent.children, {
     Leaf: () => Option.some([]),
     Nested: ({ nodes }) => Option.some(nodes),
-    Remote: () => Record.get(tree.loaded, parent.key)
+    Remote: () => Record.get(tree.loaded, parent.key),
   })
 
 const childrenOf = (tree: Tree, parent: TreeNode): ReadonlyArray<TreeNode> =>
@@ -147,14 +147,14 @@ export const cursorPath = (tree: Tree): ReadonlyArray<TreeRow> => {
     onNone: () => [],
     onSome: (selected) =>
       Array.reduce(Array.reverse(Array.take(rows, tree.cursor)), Array.of(selected), (path, row) =>
-        row.depth < Array.headNonEmpty(path).depth ? Array.prepend(path, row) : path
-      )
+        row.depth < Array.headNonEmpty(path).depth ? Array.prepend(path, row) : path,
+      ),
   })
 }
 
 export const moveCursor = (tree: Tree, offset: number): Tree => ({
   ...tree,
-  cursor: Number.clamp(tree.cursor + offset, { minimum: 0, maximum: Number.max(visibleRows(tree).length - 1, 0) })
+  cursor: Number.clamp(tree.cursor + offset, { minimum: 0, maximum: Number.max(visibleRows(tree).length - 1, 0) }),
 })
 
 export const withCursorOn = (tree: Tree, key: Option.Option<string>, fallback: number): Tree => {
@@ -165,10 +165,10 @@ export const withCursorOn = (tree: Tree, key: Option.Option<string>, fallback: n
       ...tree,
       cursor: Option.getOrElse(
         Option.flatMap(key, (wanted) => Array.findFirstIndex(rows, (row) => row.node.key === wanted)),
-        () => fallback
-      )
+        () => fallback,
+      ),
     },
-    0
+    0,
   )
 }
 
@@ -195,8 +195,8 @@ export const toggleAtCursor = (tree: Tree): Toggle =>
             Remote: ({ objectId }): Toggle =>
               Record.has(tree.loaded, target.key)
                 ? Toggle.Expand({ tree: withExpanded(tree, target.key) })
-                : Toggle.Load({ key: target.key, objectId })
-          })
+                : Toggle.Load({ key: target.key, objectId }),
+          }),
   })
 
 export const withLoaded = (tree: Tree, key: string, children: ReadonlyArray<TreeNode>): Tree =>

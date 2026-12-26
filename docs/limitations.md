@@ -16,7 +16,7 @@
   import { WebSocket } from "ws"
 
   const devTools = DevTools.layerWebSocket("ws://localhost:34437?name=my-app").pipe(
-    Layer.provide(Layer.succeed(Socket.WebSocketConstructor, (url) => new WebSocket(url)))
+    Layer.provide(Layer.succeed(Socket.WebSocketConstructor, (url) => new WebSocket(url))),
   )
   ```
 

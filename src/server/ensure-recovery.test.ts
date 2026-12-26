@@ -1,13 +1,14 @@
-import { BunServices } from "@effect/platform-bun"
 import { expect } from "bun:test"
 import { Duration, Effect, FileSystem, Option, Redacted, Ref, Schema } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { TestConsole } from "effect/testing"
 
+import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { ensureHome } from "@efftui/testing/ensure-session.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
 import { recordFile, stateFile } from "@efftui/testing/serve-process.ts"
+
 import { IngestStatus, InstanceId } from "./Api.ts"
 import { ensureSession, SessionTimings, StateUnavailable, stopSession } from "./ensure.ts"
 import { isAlive, Pid, ProbeTimeout, readSessionRecord, SessionRecord } from "./record.ts"
@@ -20,7 +21,7 @@ const quick = {
   ready: Duration.seconds(15),
   hungAfter: 3,
   stopGrace: Duration.millis(500),
-  killWait: Duration.seconds(5)
+  killWait: Duration.seconds(5),
 }
 
 const hungIncumbent = Effect.gen(function* () {
@@ -34,8 +35,8 @@ const hungIncumbent = Effect.gen(function* () {
       env: home.environment,
       extendEnv: false,
       stdout: "ignore",
-      stderr: "ignore"
-    })
+      stderr: "ignore",
+    }),
   )
 
   const calls = yield* Ref.make(0)
@@ -49,10 +50,10 @@ const hungIncumbent = Effect.gen(function* () {
           calls.ref.current++
 
           return new Response(new ReadableStream())
-        }
-      })
+        },
+      }),
     ),
-    (server) => Effect.promise(() => server.stop(true))
+    (server) => Effect.promise(() => server.stop(true)),
   )
 
   const record = SessionRecord.make({
@@ -64,7 +65,7 @@ const hungIncumbent = Effect.gen(function* () {
     apiUrl: `http://127.0.0.1:${api.port}`,
     devtoolsUrl: `ws://localhost:${port}`,
     password: Redacted.make("probe"),
-    log: stateFile(home.home, "log", "serve.log")
+    log: stateFile(home.home, "log", "serve.log"),
   })
 
   const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(SessionRecord))(record)
@@ -105,7 +106,7 @@ for (const outcome of ["missing", "failed"] as const) {
         expect(printed.join("\n")).toContain(`session ${record.pid} (${record.id}) on port ${port}`)
         expect(printed.join("\n")).toContain(outcome === "missing" ? "export is unconfirmed" : "denied export")
       }),
-    60_000
+    60_000,
   )
 }
 
@@ -120,7 +121,7 @@ it.live(
       expect(yield* isAlive(record.pid)).toBe(false)
       expect(yield* spawned).toEqual([])
     }),
-  60_000
+  60_000,
 )
 
 it.live(
@@ -140,5 +141,5 @@ it.live(
       expect(yield* spawned).toEqual([])
       expect(yield* fs.readFileString(file)).toBe("corrupt")
     }),
-  60_000
+  60_000,
 )

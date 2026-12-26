@@ -3,6 +3,7 @@ import { Array, Data, Number, Option, Order, pipe, Result, Schema } from "effect
 import { scrollTopFor } from "@efftui/app/scroll.ts"
 import type { Copyable } from "@efftui/commands/selection.ts"
 import type { CommandId } from "@efftui/keymap/keybind.ts"
+
 import { cellWidth, displayText, endEllipsis, padEndToCells, tokenEllipsis } from "./display-text.ts"
 import { numberLines } from "./numbered-lines.ts"
 import type { NumberedLine } from "./numbered-lines.ts"
@@ -32,7 +33,7 @@ export const fact = (
   label: string,
   value: string,
   copy: Option.Option<Copyable> = Option.none(),
-  tone: Tone = "text"
+  tone: Tone = "text",
 ) => DetailLine.Fact({ label, value, tone, copy })
 
 export const blank = DetailLine.Blank()
@@ -45,7 +46,7 @@ const factLabels = (lines: ReadonlyArray<DetailLine>) =>
 export const factLabelCells = (lines: ReadonlyArray<DetailLine>, columns: number) =>
   Number.min(
     Array.reduce(factLabels(lines), 0, (widest, cells) => Number.max(widest, cells)) + 2,
-    mostFactLabelCells(columns)
+    mostFactLabelCells(columns),
   )
 
 export const fittedFact = (label: string, value: string, labelWidth: number, columns: number) => {
@@ -54,7 +55,7 @@ export const fittedFact = (label: string, value: string, labelWidth: number, col
 
   return {
     label: padEndToCells(endEllipsis(displayText(label), width - 2), width),
-    value: tokenEllipsis(value, columns - width)
+    value: tokenEllipsis(value, columns - width),
   }
 }
 
@@ -67,7 +68,7 @@ export const copyOf = DetailLine.$match({
   Text: ({ copy }) => copy,
   Fact: ({ copy }) => copy,
   Hint: () => Option.none<Copyable>(),
-  Blank: () => Option.none<Copyable>()
+  Blank: () => Option.none<Copyable>(),
 })
 
 export const cursorStops = (lines: ReadonlyArray<DetailLine>): ReadonlyArray<number> =>
@@ -95,7 +96,7 @@ export const movedCursor = (
   cursor: LineCursor,
   lines: ReadonlyArray<DetailLine>,
   rows: number,
-  offset: number
+  offset: number,
 ): LineCursor => {
   const stops = cursorStops(lines)
   const line = stopIndex(stops, cursor.line + offset)
@@ -107,7 +108,7 @@ export const movedCursor = (
 export const copyAtCursor = (cursor: LineCursor, lines: ReadonlyArray<DetailLine>): Option.Option<Copyable> =>
   Option.flatMap(
     Option.flatMap(cursorLine(cursor, lines), (index) => Array.get(lines, index)),
-    copyOf
+    copyOf,
   )
 
 export type Ranked = {
@@ -119,15 +120,15 @@ const fittedLines = (ranked: ReadonlyArray<Ranked>, rows: number): ReadonlyArray
   const kept = Array.take(
     Array.sort(
       Array.map(ranked, ({ rank }) => rank),
-      Order.Number
+      Order.Number,
     ),
-    rows
+    rows,
   )
 
   return Array.filterMap(numberLines(ranked), (numbered) =>
     Array.contains(kept, numbered.value.rank)
       ? Result.succeed({ line: numbered.line, value: numbered.value.line })
-      : Result.failVoid
+      : Result.failVoid,
   )
 }
 
@@ -139,7 +140,7 @@ export type DetailsView = {
 
 export const shownLines = (
   view: DetailsView,
-  shown: { readonly full: boolean; readonly top: number; readonly rows: number }
+  shown: { readonly full: boolean; readonly top: number; readonly rows: number },
 ): ReadonlyArray<NumberedLine<DetailLine>> =>
   shown.full
     ? pipe(numberLines(view.full), Array.drop(shown.top), Array.take(shown.rows))

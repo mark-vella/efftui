@@ -1,4 +1,3 @@
-import { createEffectLogic, createEffectEventStreamLogic, setupEffect } from "@xstate/effect"
 import {
   Array,
   DateTime,
@@ -12,7 +11,7 @@ import {
   Schedule,
   Schema,
   Stream,
-  Struct
+  Struct,
 } from "effect"
 import type { EventFromLogic } from "xstate"
 
@@ -20,8 +19,10 @@ import { Viewport } from "@efftui/app/scroll.ts"
 import { CommandRequest, CommandRequests, reportSessionFailure } from "@efftui/commands/CommandRequests.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientInfo } from "@efftui/devtools/domain.ts"
-import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+import { tuiConsumer } from "@efftui/session/consumer.ts"
+import { createEffectLogic, createEffectEventStreamLogic, setupEffect } from "@xstate/effect"
+
 import { MetricsFacts, MetricsView, noFacts, rowAtCursor, rowsOf, selectedIndex } from "./facts.ts"
 import { frameHistory, framePolledAt, frameViews } from "./frame.ts"
 import { MetricsPoller, PollIntervalMillis } from "./poller.ts"
@@ -37,18 +38,18 @@ const fasterPreset = (interval: Duration.Duration) =>
   Array.findLast(IntervalPresets, (preset) => Duration.isLessThan(preset, interval))
 
 const moveTreeBy = (facts: MetricsFacts, offset: number) => ({
-  cursor: moveCursor(rowsOf(facts), facts.cursor, offset)
+  cursor: moveCursor(rowsOf(facts), facts.cursor, offset),
 })
 
 const moveChartBy = (facts: MetricsFacts, offset: number) => {
   const index = Number.clamp(selectedIndex(facts) + offset, {
     minimum: 0,
-    maximum: Number.max(facts.views.length - 1, 0)
+    maximum: Number.max(facts.views.length - 1, 0),
   })
 
   return Option.match(Array.get(facts.views, index), {
     onNone: () => undefined,
-    onSome: (view) => ({ context: { cursor: Option.some({ key: view.key, detail: Option.none() }) } })
+    onSome: (view) => ({ context: { cursor: Option.some({ key: view.key, detail: Option.none() }) } }),
   })
 }
 
@@ -57,9 +58,9 @@ const expandableAtCursor = (facts: MetricsFacts) =>
     Option.flatMap(
       TreeRow.$match({
         Metric: ({ view, expandable }) => (expandable ? Option.some(view.key) : Option.none()),
-        Detail: () => Option.none()
-      })
-    )
+        Detail: () => Option.none(),
+      }),
+    ),
   )
 
 const collapsibleAtCursor = (facts: MetricsFacts) =>
@@ -67,72 +68,72 @@ const collapsibleAtCursor = (facts: MetricsFacts) =>
     Option.flatMap(
       TreeRow.$match({
         Metric: ({ view, expanded }) => (expanded ? Option.some(view.key) : Option.none()),
-        Detail: ({ key }) => Option.some(key)
-      })
-    )
+        Detail: ({ key }) => Option.some(key),
+      }),
+    ),
   )
 
 const folded = (facts: MetricsFacts, key: string, expanded: boolean) => ({
   expansion: Record.set(facts.expansion, key, expanded),
-  cursor: Option.some({ key, detail: Option.none() })
+  cursor: Option.some({ key, detail: Option.none() }),
 })
 
 const expand = (facts: MetricsFacts) =>
   Option.match(expandableAtCursor(facts), {
     onNone: () => undefined,
-    onSome: (key) => ({ context: folded(facts, key, true) })
+    onSome: (key) => ({ context: folded(facts, key, true) }),
   })
 
 const collapse = (facts: MetricsFacts) =>
   Option.match(collapsibleAtCursor(facts), {
     onNone: () => undefined,
-    onSome: (key) => ({ context: folded(facts, key, false) })
+    onSome: (key) => ({ context: folded(facts, key, false) }),
   })
 
 const pollAt = (preset: Option.Option<Duration.Duration>) =>
   Option.match(preset, {
     onNone: () => undefined,
-    onSome: (interval) => ({ target: "settingInterval" as const, input: { interval } })
+    onSome: (interval) => ({ target: "settingInterval" as const, input: { interval } }),
   })
 
 const polledChanges = createEffectEventStreamLogic(
   Stream.unwrap(
     MetricsPoller.useSync((poller) =>
-      poller.changes.pipe(Stream.map((polled) => ({ type: "POLLED.CHANGED" as const, ...polled })))
-    )
-  )
+      poller.changes.pipe(Stream.map((polled) => ({ type: "POLLED.CHANGED" as const, ...polled }))),
+    ),
+  ),
 )
 
 const intervalChanges = createEffectEventStreamLogic(
   Stream.unwrap(
     MetricsPoller.useSync((poller) =>
-      poller.pollInterval.pipe(Stream.map((interval) => ({ type: "INTERVAL.CHANGED" as const, interval })))
-    )
-  )
+      poller.pollInterval.pipe(Stream.map((interval) => ({ type: "INTERVAL.CHANGED" as const, interval }))),
+    ),
+  ),
 )
 
 const clientsChanges = createEffectEventStreamLogic(
   Stream.unwrap(
     DevToolsClients.useSync((clients) =>
-      clients.clients.pipe(Stream.map((view) => ({ type: "CLIENTS.CHANGED" as const, clients: view.clients })))
-    )
-  )
+      clients.clients.pipe(Stream.map((view) => ({ type: "CLIENTS.CHANGED" as const, clients: view.clients }))),
+    ),
+  ),
 )
 
 const clockTicks = createEffectEventStreamLogic(
   Stream.fromEffectSchedule(DateTime.now, Schedule.spaced(Duration.seconds(1))).pipe(
-    Stream.map((now) => ({ type: "CLOCK.TICKED" as const, now }))
-  )
+    Stream.map((now) => ({ type: "CLOCK.TICKED" as const, now })),
+  ),
 )
 
 const resetMetrics = createEffectLogic(
-  SessionWrites.use((writes) => writes.resetMetrics(tuiConsumer)).pipe(reportSessionFailure)
+  SessionWrites.use((writes) => writes.resetMetrics(tuiConsumer)).pipe(reportSessionFailure),
 )
 
 const resumePolling = createEffectLogic(
   SessionWrites.use((writes) =>
-    writes.setPolling(tuiConsumer, { interval: Option.none(), paused: Option.some(false) })
-  ).pipe(Effect.catchTag("MetricsPoller.InvalidPollInterval", Effect.die), reportSessionFailure)
+    writes.setPolling(tuiConsumer, { interval: Option.none(), paused: Option.some(false) }),
+  ).pipe(Effect.catchTag("MetricsPoller.InvalidPollInterval", Effect.die), reportSessionFailure),
 )
 
 const ChosenInterval = Schema.Struct({ interval: Schema.Duration })
@@ -141,8 +142,8 @@ const setPollInterval = createEffectLogic({
   schemas: { input: ChosenInterval },
   effect: ({ input }) =>
     SessionWrites.use((writes) =>
-      writes.setPolling(tuiConsumer, { interval: Option.some(input.interval), paused: Option.none() })
-    ).pipe(Effect.catchTag("MetricsPoller.InvalidPollInterval", Effect.die), reportSessionFailure)
+      writes.setPolling(tuiConsumer, { interval: Option.some(input.interval), paused: Option.none() }),
+    ).pipe(Effect.catchTag("MetricsPoller.InvalidPollInterval", Effect.die), reportSessionFailure),
 })
 
 const DetailsScroll = Schema.Literals(["DETAILS.SCROLL_DOWN", "DETAILS.SCROLL_UP"])
@@ -157,15 +158,15 @@ export const RelayedCommand = Schema.Struct({
   view: MetricsView,
   command: Schema.Union([
     Schema.Struct({ type: DetailsScroll }),
-    Schema.Struct({ type: RequestCommand, seq: Schema.Int })
-  ])
+    Schema.Struct({ type: RequestCommand, seq: Schema.Int }),
+  ]),
 })
 
 type RelayedCommand = typeof RelayedCommand.Type
 
 const relayed = (
   view: MetricsView,
-  command: RelayedCommand["command"]
+  command: RelayedCommand["command"],
 ): RelayedCommand & { readonly type: "VIEW.COMMAND" } => ({ type: "VIEW.COMMAND", view, command })
 
 const RequestReady = Schema.Struct({ seq: Schema.Int, request: CommandRequest })
@@ -173,7 +174,7 @@ const RequestReady = Schema.Struct({ seq: Schema.Int, request: CommandRequest })
 const OrderedRequests = Schema.Struct({
   next: Schema.Int,
   submitted: Schema.Int,
-  pending: Schema.HashMap(Schema.Int, CommandRequest)
+  pending: Schema.HashMap(Schema.Int, CommandRequest),
 })
 
 type OrderedRequests = typeof OrderedRequests.Type
@@ -186,7 +187,7 @@ export const factsOf = (context: MetricsContext): MetricsFacts => Struct.omit(co
 
 const releasable = ({ submitted, pending }: OrderedRequests) =>
   Array.unfold(submitted, (seq) =>
-    Option.map(HashMap.get(pending, seq), (request) => [{ seq, request }, seq + 1] as const)
+    Option.map(HashMap.get(pending, seq), (request) => [{ seq, request }, seq + 1] as const),
   )
 
 const decodeRequest = Schema.decodeUnknownSync(CommandRequest)
@@ -214,13 +215,13 @@ export const metricsMachine = setupEffect({
       "INTERVAL.SLOWER": NoPayload,
       "INTERVAL.FASTER": NoPayload,
       "VIEW.COMMAND": Schema.Struct({ command: ViewCommand }),
-      "REQUEST.READY": RequestReady
+      "REQUEST.READY": RequestReady,
     },
-    emitted: { "VIEW.COMMAND": RelayedCommand }
+    emitted: { "VIEW.COMMAND": RelayedCommand },
   },
   actions: {
     submitRequest: ({ params }: { readonly params?: unknown }) =>
-      CommandRequests.use((requests) => requests.request(decodeRequest(params)))
+      CommandRequests.use((requests) => requests.request(decodeRequest(params))),
   },
   actors: {
     polledChanges,
@@ -229,18 +230,18 @@ export const metricsMachine = setupEffect({
     clockTicks,
     resetMetrics,
     resumePolling,
-    setPollInterval
+    setPollInterval,
   },
   states: {
-    settingInterval: { schemas: { input: ChosenInterval } }
-  }
+    settingInterval: { schemas: { input: ChosenInterval } },
+  },
 }).createMachine({
   id: "metrics",
   context: { ...noFacts, requests: { next: 0, submitted: 0, pending: HashMap.empty() } },
   invoke: [{ src: "polledChanges" }, { src: "intervalChanges" }, { src: "clientsChanges" }, { src: "clockTicks" }],
   on: {
     "POLLED.CHANGED": ({ event: { status, frame } }) => ({
-      context: { status, views: frameViews(frame), history: frameHistory(frame), lastPoll: framePolledAt(frame) }
+      context: { status, views: frameViews(frame), history: frameHistory(frame), lastPoll: framePolledAt(frame) },
     }),
     "INTERVAL.CHANGED": ({ event }) => ({ context: { interval: event.interval } }),
     "CLIENTS.CHANGED": ({ event }) => ({ context: { clients: event.clients } }),
@@ -263,7 +264,7 @@ export const metricsMachine = setupEffect({
 
           return { context: { requests: { ...context.requests, next: context.requests.next + 1 } } }
         }),
-        Match.exhaustive
+        Match.exhaustive,
       ),
     "REQUEST.READY": (args, enq) => {
       const { requests } = args.context
@@ -286,12 +287,12 @@ export const metricsMachine = setupEffect({
             submitted: stored.submitted + run.length,
             pending: HashMap.removeMany(
               stored.pending,
-              Array.map(run, ({ seq }) => seq)
-            )
-          }
-        }
+              Array.map(run, ({ seq }) => seq),
+            ),
+          },
+        },
       }
-    }
+    },
   },
   initial: "idle",
   states: {
@@ -300,24 +301,24 @@ export const metricsMachine = setupEffect({
         "METRICS.RESET": { target: "resetting" },
         "POLLING.RESUME": { target: "resuming" },
         "INTERVAL.SLOWER": ({ context }) => pollAt(slowerPreset(context.interval)),
-        "INTERVAL.FASTER": ({ context }) => pollAt(fasterPreset(context.interval))
-      }
+        "INTERVAL.FASTER": ({ context }) => pollAt(fasterPreset(context.interval)),
+      },
     },
     resetting: {
-      invoke: { src: "resetMetrics", onDone: { target: "idle" }, onError: { target: "idle" } }
+      invoke: { src: "resetMetrics", onDone: { target: "idle" }, onError: { target: "idle" } },
     },
     resuming: {
-      invoke: { src: "resumePolling", onDone: { target: "idle" }, onError: { target: "idle" } }
+      invoke: { src: "resumePolling", onDone: { target: "idle" }, onError: { target: "idle" } },
     },
     settingInterval: {
       invoke: {
         src: "setPollInterval",
         input: ({ input }) => input,
         onDone: { target: "idle" },
-        onError: { target: "idle" }
-      }
-    }
-  }
+        onError: { target: "idle" },
+      },
+    },
+  },
 })
 
 export type MetricsEvent = EventFromLogic<typeof metricsMachine>

@@ -1,12 +1,13 @@
-import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { ConfigProvider, Duration, Effect, FileSystem, Layer, Option, PlatformError, Queue, Stream } from "effect"
 
+import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
-import { builtInThemes } from "./catalog.ts"
+
 import { OmarchyTheme } from "./OmarchyTheme.ts"
 import type { OmarchyCurrent } from "./OmarchyTheme.ts"
+import { builtInThemes } from "./catalog.ts"
 
 const midnightColors = `
 # A theme of the user's own, as \`omarchy theme install\` leaves it.
@@ -43,7 +44,7 @@ const switchTo = Effect.fnUntraced(function* (home: string, name: string, colors
 const currentIn = (home: string) =>
   OmarchyTheme.use(({ current }) => Stream.runHead(current)).pipe(
     Effect.map(Option.flatten),
-    Effect.provide(omarchyIn(home))
+    Effect.provide(omarchyIn(home)),
   )
 
 const titleOf = Option.match({ onNone: () => "none", onSome: ({ title }: OmarchyCurrent) => title })
@@ -52,15 +53,14 @@ const titles = OmarchyTheme.use(({ current }) => Stream.runCollect(Stream.map(cu
 
 const watcherFailed = (path: string) =>
   PlatformError.systemError({
-    // oxlint-disable-next-line anti-slop-effect/no-manual-tagged-construction -- _tag is the SystemErrorTag argument PlatformError.systemError takes, not a hand-built tagged value
     _tag: "Unknown",
     module: "FileSystem",
     method: "watch",
-    pathOrDescriptor: path
+    pathOrDescriptor: path,
   })
 
 const watchFailing = Layer.succeed(FileSystem.WatchBackend, {
-  register: (path) => Option.some(Stream.fail(watcherFailed(path)))
+  register: (path) => Option.some(Stream.fail(watcherFailed(path))),
 })
 
 describe("OmarchyTheme", () => {
@@ -75,7 +75,7 @@ describe("OmarchyTheme", () => {
       expect(Option.map(current, ({ title }) => title)).toEqual(Option.some("Kanagawa"))
       expect(Option.map(current, ({ palette }): string => palette.background)).toEqual(Option.some("#1f1f28"))
       expect(Option.map(current, ({ palette }) => palette)).toEqual(Option.some(builtInThemes.kanagawa.palette))
-    })
+    }),
   )
 
   it.live("a theme of the user's own takes its palette from its colors.toml and its name title-cased", () =>
@@ -102,11 +102,11 @@ describe("OmarchyTheme", () => {
             info: "#95b5f9",
             success: "#9ece6a",
             warning: "#e0af68",
-            error: "#f991a5"
-          }
-        })
+            error: "#f991a5",
+          },
+        }),
       )
-    })
+    }),
   )
 
   it.live("with no Omarchy state directory there is no current theme, and nothing is logged", () =>
@@ -116,7 +116,7 @@ describe("OmarchyTheme", () => {
 
       expect(result).toEqual(["none"])
       expect(lines).toEqual([])
-    })
+    }),
   )
 
   it.live("when watching for switches fails, the theme stays as it was and a warning names the directory", () =>
@@ -126,16 +126,16 @@ describe("OmarchyTheme", () => {
       yield* switchTo(home, "kanagawa", midnightColors)
 
       const { result, lines } = yield* withLogLines(
-        titles.pipe(Effect.provide(omarchyIn(home).pipe(Layer.provide(watchFailing)), { local: true }))
+        titles.pipe(Effect.provide(omarchyIn(home).pipe(Layer.provide(watchFailing)), { local: true })),
       )
 
       expect(result).toEqual(["Kanagawa"])
       expect(lines).toEqual([
         expect.stringMatching(
-          /^level=WARN message="Could not watch Omarchy theme changes in \/.+\/current; automatic theme updates have stopped\. Check access to the directory and restart efftui\." cause=/
-        )
+          /^level=WARN message="Could not watch Omarchy theme changes in \/.+\/current; automatic theme updates have stopped\. Check access to the directory and restart efftui\." cause=/,
+        ),
       ])
-    })
+    }),
   )
 
   it.live("a colors.toml that is not TOML gives no current theme and a warning naming the file", () =>
@@ -149,10 +149,10 @@ describe("OmarchyTheme", () => {
       expect(result).toEqual(Option.none())
       expect(lines).toEqual([
         expect.stringMatching(
-          /^level=WARN message="Could not load the Omarchy theme from \/.+\/current\/theme\/colors\.toml\. Check that the file is readable and valid\." cause=/
-        )
+          /^level=WARN message="Could not load the Omarchy theme from \/.+\/current\/theme\/colors\.toml\. Check that the file is readable and valid\." cause=/,
+        ),
       ])
-    })
+    }),
   )
 
   it.live("a colors.toml with no blue gives no current theme and a warning naming the file", () =>
@@ -166,10 +166,10 @@ describe("OmarchyTheme", () => {
       expect(result).toEqual(Option.none())
       expect(lines).toEqual([
         expect.stringMatching(
-          /^level=WARN message="Could not load the Omarchy theme from \/.+\/current\/theme\/colors\.toml\. Check that the file is readable and valid\." cause=/
-        )
+          /^level=WARN message="Could not load the Omarchy theme from \/.+\/current\/theme\/colors\.toml\. Check that the file is readable and valid\." cause=/,
+        ),
       ])
-    })
+    }),
   )
 
   it.live("when Omarchy switches theme while it is followed, the new theme follows", () =>
@@ -181,7 +181,7 @@ describe("OmarchyTheme", () => {
       const seen = yield* Queue.unbounded<string>()
 
       yield* OmarchyTheme.use(({ current }) =>
-        Stream.runForEach(current, (theme) => Queue.offer(seen, titleOf(theme)))
+        Stream.runForEach(current, (theme) => Queue.offer(seen, titleOf(theme))),
       ).pipe(Effect.provide(omarchyIn(home)), Effect.forkScoped)
 
       const first = yield* Queue.take(seen)
@@ -195,6 +195,6 @@ describe("OmarchyTheme", () => {
       const third = yield* Queue.take(seen).pipe(Effect.timeout(Duration.seconds(2)))
 
       expect([first, second, third]).toEqual(["Kanagawa", "Midnight City", "Nord"])
-    })
+    }),
   )
 })

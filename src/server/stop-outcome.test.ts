@@ -1,11 +1,12 @@
-import { BunServices } from "@effect/platform-bun"
 import { expect } from "bun:test"
 import { Effect, FileSystem, Option } from "effect"
 
+import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { ensureHome } from "@efftui/testing/ensure-session.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
 import { stateFile } from "@efftui/testing/serve-process.ts"
+
 import { InstanceId } from "./Api.ts"
 import { StateUnavailable } from "./ensure.ts"
 import { Pid } from "./record.ts"
@@ -17,7 +18,7 @@ for (const variant of ["Completed", "Failed"] as const) {
   for (const { field, other } of [
     { field: "port", other: { port: 1 } },
     { field: "id", other: { id: InstanceId.make("foreign") } },
-    { field: "pid", other: { pid: Pid.make(12_346) } }
+    { field: "pid", other: { pid: Pid.make(12_346) } },
   ]) {
     it.live(`a ${variant} outcome with another ${field} is refused and retained`, () =>
       Effect.gen(function* () {
@@ -43,7 +44,7 @@ for (const variant of ["Completed", "Failed"] as const) {
 
         expect(error).toBeInstanceOf(StateUnavailable)
         expect(yield* fs.readFileString(file)).toBe(encoded)
-      })
+      }),
     )
   }
 }
@@ -59,7 +60,7 @@ it.live("a Failed outcome cannot carry an export failure from another session", 
       ...session,
       id: InstanceId.make("foreign"),
       kind: "WriteFailed",
-      reason: "foreign export"
+      reason: "foreign export",
     })
 
     const file = stateFile(home, "sessions", `${port}.current.stop.json`)
@@ -72,7 +73,7 @@ it.live("a Failed outcome cannot carry an export failure from another session", 
 
     expect(error).toBeInstanceOf(StateUnavailable)
     expect(yield* fs.readFileString(file)).toBe(encoded)
-  })
+  }),
 )
 
 it.live("a corrupt outcome is a typed state failure and stays on disk", () =>
@@ -90,7 +91,7 @@ it.live("a corrupt outcome is a typed state failure and stays on disk", () =>
 
     expect(error).toBeInstanceOf(StateUnavailable)
     expect(yield* fs.readFileString(file)).toBe("corrupt")
-  })
+  }),
 )
 
 it.live("matching outcomes are private, atomic, consumed once and leave another instance intact", () =>
@@ -124,8 +125,8 @@ it.live("matching outcomes are private, atomic, consumed once and leave another 
     yield* within(writeStopOutcome(session, StopOutcome.cases.Failed.make({ ...session, failure })))
 
     expect(yield* within(takeStopOutcome(session))).toEqual(
-      Option.some(StopOutcome.cases.Failed.make({ ...session, failure }))
+      Option.some(StopOutcome.cases.Failed.make({ ...session, failure })),
     )
     expect(yield* fs.exists(file)).toBe(false)
-  })
+  }),
 )

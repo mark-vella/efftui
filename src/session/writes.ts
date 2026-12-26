@@ -13,7 +13,7 @@ export const SharedWrite = Schema.Literals([
   "ResetMetrics",
   "StartServer",
   "StopServer",
-  "ExportSession"
+  "ExportSession",
 ])
 
 export type SharedWrite = typeof SharedWrite.Type
@@ -22,7 +22,7 @@ export const LastWrite = Schema.Struct({
   revision: SessionRevision,
   consumer: Consumer,
   write: SharedWrite,
-  at: Schema.DateTimeUtc
+  at: Schema.DateTimeUtc,
 })
 
 export type LastWrite = typeof LastWrite.Type

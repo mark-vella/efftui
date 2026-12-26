@@ -1,9 +1,9 @@
 import { Array, Function, Match, Number, Option, Order, Schema, String } from "effect"
 
-import * as Bars from "@efftui/tracer/bars.ts"
 import * as DurationBuckets from "@efftui/tracer/DurationBuckets.ts"
 import { errorRate } from "@efftui/tracer/OperationStats.ts"
 import type { Latency, Operation } from "@efftui/tracer/OperationStats.ts"
+import * as Bars from "@efftui/tracer/bars.ts"
 import { estimateText, shortDuration } from "@efftui/tracer/span-text.ts"
 import { cellWidth, displayText, endEllipsis, padEndToCells } from "@efftui/ui/display-text.ts"
 import type { DisplayText } from "@efftui/ui/display-text.ts"
@@ -47,7 +47,7 @@ const titles: Record<Column, string> = {
   total: "total",
   self: "self",
   max: "max",
-  running: "running"
+  running: "running",
 }
 
 const widths: Record<NumberColumn, number> = {
@@ -58,7 +58,7 @@ const widths: Record<NumberColumn, number> = {
   total: 6,
   self: 6,
   max: 6,
-  running: 7
+  running: 7,
 }
 
 type Slot = NumberColumn | "bar"
@@ -97,7 +97,7 @@ export const tableLayout = (width: number, widestName: number): TableLayout => {
     columns: Array.filter(slots, (slot): slot is NumberColumn => slot !== "bar"),
     barWidth: Array.contains(slots, "bar")
       ? Number.min(fewestBarCells + width - nameWidth - fixedCells, mostBarCells)
-      : 0
+      : 0,
   }
 }
 
@@ -128,22 +128,22 @@ const exactTerm = "= max"
 const estimateTerm = DurationBuckets.QuantileEstimate.$match({
   AtMost: () => boundedTerm,
   Above: () => openTerm,
-  Longest: () => exactTerm
+  Longest: () => exactTerm,
 })
 
 export const columnNotes = (operations: ReadonlyArray<Operation>) => {
   const shown = Array.flatMap(operations, (operation) =>
     Option.match(operation.latency, {
       onNone: () => [],
-      onSome: ({ p50, p95 }) => [estimateTerm(p50), estimateTerm(p95)]
-    })
+      onSome: ({ p50, p95 }) => [estimateTerm(p50), estimateTerm(p95)],
+    }),
   )
 
   const terms = Array.filter([boundedTerm, openTerm, exactTerm], (term) => Array.contains(shown, term))
 
   return Array.join(
     [...(Array.isReadonlyArrayNonEmpty(terms) ? [`p50/p95 ${Array.join(terms, ", ")}`] : []), "err% of ended"],
-    ", "
+    ", ",
   )
 }
 
@@ -160,14 +160,14 @@ const valueText = (operation: Operation, column: NumberColumn) =>
     Match.when("self", () => latencyText(operation, ({ self }) => shortDuration(self))),
     Match.when("max", () => latencyText(operation, ({ max }) => shortDuration(max))),
     Match.when("running", () => `${operation.running}`),
-    Match.exhaustive
+    Match.exhaustive,
   )
 
 const valueInk = (operation: Operation, column: NumberColumn): Ink =>
   Match.value(column).pipe(
     Match.when("errors", (): Ink => (operation.failed > 0 ? "error" : "text")),
     Match.when("running", (): Ink => (operation.running > 0 ? "running" : "muted")),
-    Match.orElse((): Ink => "text")
+    Match.orElse((): Ink => "text"),
   )
 
 const latencyValue = (operation: Operation, value: (latency: Latency) => number) => Option.map(operation.latency, value)
@@ -182,7 +182,7 @@ const sortValue = (operation: Operation, column: NumberColumn) =>
     Match.when("self", () => latencyValue(operation, ({ self }) => self)),
     Match.when("max", () => latencyValue(operation, ({ max }) => max)),
     Match.when("running", () => Option.some(operation.running)),
-    Match.exhaustive
+    Match.exhaustive,
   )
 
 const bySortValue = Option.makeOrder(Number.Order)
@@ -209,7 +209,7 @@ export const nextSort = (sort: Sort, layout: TableLayout): Sort => {
 
   const next = Array.findFirstIndex(shownColumns, (column) => column === sort.column).pipe(
     Option.flatMap((index) => Array.get(shownColumns, index + 1)),
-    Option.getOrElse(() => Array.headNonEmpty(shownColumns))
+    Option.getOrElse(() => Array.headNonEmpty(shownColumns)),
   )
 
   return { column: next, direction: defaultDirection(next) }
@@ -217,7 +217,7 @@ export const nextSort = (sort: Sort, layout: TableLayout): Sort => {
 
 export const reversed = (sort: Sort): Sort => ({
   column: sort.column,
-  direction: sort.direction === "ascending" ? "descending" : "ascending"
+  direction: sort.direction === "ascending" ? "descending" : "ascending",
 })
 
 const segment = (text: string, fg: Ink): Segment => ({ text: displayText(text), fg, bg: "row" })
@@ -234,7 +234,7 @@ export const headerRow = (layout: TableLayout, sort: Sort): ReadonlyArray<Segmen
   return [
     segment(fitted(titles.name, layout.nameWidth), inkOf("name")),
     ...Array.map(layout.columns, (column) => segment(rightAligned(titles[column], column), inkOf(column))),
-    ...(layout.barWidth > 0 ? [segment(" ".repeat(gap + layout.barWidth), "muted")] : [])
+    ...(layout.barWidth > 0 ? [segment(" ".repeat(gap + layout.barWidth), "muted")] : []),
   ]
 }
 
@@ -246,7 +246,7 @@ const barRuns = (total: Option.Option<number>, longest: number, width: number): 
   const eighths = Option.match(total, {
     onNone: () => 0,
     onSome: (nanos) =>
-      nanos > 0 && longest > 0 ? Number.max(Math.round((nanos / longest) * width * eighthsPerCell), 1) : 0
+      nanos > 0 && longest > 0 ? Number.max(Math.round((nanos / longest) * width * eighthsPerCell), 1) : 0,
   })
 
   if (eighths === 0) {
@@ -256,9 +256,9 @@ const barRuns = (total: Option.Option<number>, longest: number, width: number): 
   const runs = Bars.paint(
     {
       start: { cell: 0, eighths: 0 },
-      end: { cell: Math.floor(eighths / eighthsPerCell), eighths: eighths % eighthsPerCell }
+      end: { cell: Math.floor(eighths / eighthsPerCell), eighths: eighths % eighthsPerCell },
     },
-    Bars.cells(width)
+    Bars.cells(width),
   )
 
   return [segment(" ".repeat(gap), "row"), ...Array.map(runs, (run) => ({ ...run, text: displayText(run.text) }))]
@@ -267,23 +267,23 @@ const barRuns = (total: Option.Option<number>, longest: number, width: number): 
 const drawnTotal = (operation: Operation) =>
   Option.filter(
     latencyValue(operation, ({ total }) => total),
-    globalThis.Number.isFinite
+    globalThis.Number.isFinite,
   )
 
 export const longestTotal = (operations: ReadonlyArray<Operation>) =>
   Array.reduce(operations, 0, (longest, operation) =>
     Number.max(
       longest,
-      Option.getOrElse(drawnTotal(operation), () => 0)
-    )
+      Option.getOrElse(drawnTotal(operation), () => 0),
+    ),
   )
 
 export const tableRow = (operation: Operation, layout: TableLayout, longest: number): ReadonlyArray<Segment> => [
   segment(fitted(operation.name, layout.nameWidth), "text"),
   ...Array.map(layout.columns, (column) =>
-    segment(rightAligned(valueText(operation, column), column), valueInk(operation, column))
+    segment(rightAligned(valueText(operation, column), column), valueInk(operation, column)),
   ),
-  ...(layout.barWidth > 0 ? barRuns(drawnTotal(operation), longest, layout.barWidth) : [])
+  ...(layout.barWidth > 0 ? barRuns(drawnTotal(operation), longest, layout.barWidth) : []),
 ]
 
 const field = (title: string, text: string) => `${title} ${text}`
@@ -295,7 +295,7 @@ export const rowText = (operation: Operation) =>
       field("count", valueText(operation, "count")),
       field(
         "ended",
-        latencyText(operation, ({ ended }) => `${ended}`)
+        latencyText(operation, ({ ended }) => `${ended}`),
       ),
       field("failed", `${operation.failed}`),
       field("err%", valueText(operation, "errors")),
@@ -303,16 +303,16 @@ export const rowText = (operation: Operation) =>
       field("p95", valueText(operation, "p95")),
       field(
         "p99",
-        latencyText(operation, ({ p99 }) => estimateText(p99))
+        latencyText(operation, ({ p99 }) => estimateText(p99)),
       ),
       field(
         "min",
-        latencyText(operation, ({ min }) => shortDuration(min))
+        latencyText(operation, ({ min }) => shortDuration(min)),
       ),
       field("max", valueText(operation, "max")),
       field("total", valueText(operation, "total")),
       field("self", valueText(operation, "self")),
-      field("running", valueText(operation, "running"))
+      field("running", valueText(operation, "running")),
     ],
-    "  "
+    "  ",
   )

@@ -2,11 +2,12 @@ import { Array, Context, Data, Effect, Function, HashMap, Layer, Option, Ref, Sc
 
 import { SpanStore, throttledTrees } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+
 import { SpanTreeSync, SpanTreeVersion } from "./Api.ts"
 
 /** How many served trees the session keeps for readers asking what changed since one of them. */
 export const RetainedSpanTrees = Context.Reference<number>("efftui/server/RetainedSpanTrees", {
-  defaultValue: () => 64
+  defaultValue: () => 64,
 })
 
 const Sync = Data.taggedEnum<SpanTreeSync>()
@@ -15,7 +16,7 @@ type Served = { readonly version: SpanTreeVersion; readonly tree: SpanTree.SpanT
 
 const changedSince = (base: SpanTree.SpanTree, tree: SpanTree.SpanTree) => ({
   nodes: HashMap.filter(tree.nodes, (node, spanId) => Option.getOrUndefined(HashMap.get(base.nodes, spanId)) !== node),
-  removed: Array.filter(Array.fromIterable(HashMap.keys(base.nodes)), (spanId) => !HashMap.has(tree.nodes, spanId))
+  removed: Array.filter(Array.fromIterable(HashMap.keys(base.nodes)), (spanId) => !HashMap.has(tree.nodes, spanId)),
 })
 
 const encodeEntry = Schema.encodeSync(Schema.toCodecJson(SpanTree.SpanNodeEntry))
@@ -50,7 +51,7 @@ export class SpanTreeVersions extends Context.Service<
 
       yield* throttledTrees(store.changes).pipe(
         Stream.runForEach((tree) => Effect.sync(() => HashMap.forEach(tree.nodes, encodedEntry))),
-        Effect.forkScoped
+        Effect.forkScoped,
       )
 
       const serve = (tree: SpanTree.SpanTree) =>
@@ -63,9 +64,9 @@ export class SpanTreeVersions extends Context.Service<
 
           const current = {
             version: SpanTreeVersion.make(
-              Option.match(latest, { onNone: () => 1, onSome: (last) => last.version + 1 })
+              Option.match(latest, { onNone: () => 1, onSome: (last) => last.version + 1 }),
             ),
-            tree
+            tree,
           }
 
           const next = Array.takeRight(Array.append(trees, current), retained)
@@ -80,8 +81,8 @@ export class SpanTreeVersions extends Context.Service<
         const base = Option.flatMap(version, (wanted) =>
           Array.findFirst(
             trees,
-            (candidate) => candidate.version === wanted && candidate.tree.clears === current.tree.clears
-          )
+            (candidate) => candidate.version === wanted && candidate.tree.clears === current.tree.clears,
+          ),
         )
 
         yield* Effect.annotateCurrentSpan({ version: current.version, since: Option.getOrNull(version) })
@@ -95,13 +96,13 @@ export class SpanTreeVersions extends Context.Service<
               since: from.version,
               version: current.version,
               tree: { ...current.tree, nodes },
-              removed
+              removed,
             })
-          }
+          },
         })
       })
 
       return SpanTreeVersions.of({ since })
-    })
+    }),
   )
 }

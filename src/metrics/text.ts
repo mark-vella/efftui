@@ -1,6 +1,7 @@
 import { Array, DateTime, Duration, Number, Option, Order } from "effect"
 
 import { cellWidth } from "@efftui/ui/display-text.ts"
+
 import { formatCompactNumber, formatNumber } from "./metric-view.ts"
 import type { Format, MetricRow } from "./metric-view.ts"
 
@@ -8,7 +9,7 @@ export const clockTime = DateTime.formatLocal({
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
-  hourCycle: "h23"
+  hourCycle: "h23",
 })
 
 const tenths = (seconds: number) => `${Math.round(seconds * 10) / 10}`
@@ -44,7 +45,7 @@ const piecesOf = (segments: ReadonlyArray<string>, columns: number): ReadonlyArr
   Array.flatMap(segments, (segment) =>
     cellWidth(segment) <= columns
       ? [{ text: segment, joiner: separator }]
-      : Array.map(segment.split(" "), (word, index) => ({ text: word, joiner: index === 0 ? separator : " " }))
+      : Array.map(segment.split(" "), (word, index) => ({ text: word, joiner: index === 0 ? separator : " " })),
   )
 
 export const wrapSegments = (segments: ReadonlyArray<string>, columns: number): ReadonlyArray<string> =>
@@ -58,25 +59,25 @@ export const wrapSegments = (segments: ReadonlyArray<string>, columns: number): 
         return cellWidth(joined) <= Number.max(columns, 0)
           ? [...Array.initNonEmpty(some), joined]
           : [...some, piece.text]
-      }
-    })
+      },
+    }),
   )
 
 export const fittingByPriority = <S extends { readonly text: string; readonly priority: number }>(
   segments: ReadonlyArray<S>,
-  columns: number
+  columns: number,
 ): ReadonlyArray<S> => {
   const kept = Array.reduce(
     Array.sort(
       segments,
-      Order.mapInput(Number.Order, (segment: S) => segment.priority)
+      Order.mapInput(Number.Order, (segment: S) => segment.priority),
     ),
     { kept: Array.empty<S>(), used: -cellWidth(separator) },
     (fitting, segment) => {
       const next = fitting.used + cellWidth(separator) + cellWidth(segment.text)
 
       return next <= columns ? { kept: [...fitting.kept, segment], used: next } : fitting
-    }
+    },
   ).kept
 
   return Array.filter(segments, (segment) => Array.contains(kept, segment))
@@ -98,7 +99,7 @@ export const segmentsFit = (segments: ReadonlyArray<string>, columns: number) =>
 export const wrappedInForms = (
   columns: number,
   whole: ReadonlyArray<string>,
-  compact: ReadonlyArray<string>
+  compact: ReadonlyArray<string>,
 ): ReadonlyArray<string> => wrapSegments(segmentsFit(whole, columns) ? whole : compact, columns)
 
 export const lineWholeOr = wholeWhen(cellWidth)
@@ -119,9 +120,9 @@ export const wordsWithin = (text: string, cells: number) => {
   return Option.getOrElse(
     Array.findFirst(
       Array.map(counts, (count) => `${Array.join(Array.take(words, count), " ")} ${ellipsis}`),
-      (shortened) => cellWidth(shortened) <= cells
+      (shortened) => cellWidth(shortened) <= cells,
     ),
-    () => (cells >= 1 ? ellipsis : "")
+    () => (cells >= 1 ? ellipsis : ""),
   )
 }
 
@@ -134,7 +135,7 @@ const quotedIfNeeded = (text: string) =>
     ? `"${text.replaceAll(escaped, (character) =>
         character === '"' || character === "\\"
           ? `\\${character}`
-          : `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`
+          : `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`,
       )}"`
     : text
 

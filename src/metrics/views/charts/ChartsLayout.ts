@@ -1,11 +1,12 @@
 import { Array, Number, Option } from "effect"
 
-import { padEndToCells, padStartToCells } from "@efftui/ui/display-text.ts"
+import { run } from "@efftui/metrics/Run.ts"
+import type { Row } from "@efftui/metrics/Run.ts"
 import { typeGlyphs } from "@efftui/metrics/metric-view.ts"
 import type { MetricView } from "@efftui/metrics/metric-view.ts"
 import { tagText } from "@efftui/metrics/text.ts"
-import { run } from "@efftui/metrics/Run.ts"
-import type { Row } from "@efftui/metrics/Run.ts"
+import { padEndToCells, padStartToCells } from "@efftui/ui/display-text.ts"
+
 import { fitted } from "./BarChart.ts"
 import { sparkline } from "./Sparkline.ts"
 
@@ -27,32 +28,32 @@ export const listLayout = (columns: number): ListLayout => {
   return {
     sparklineWidth,
     valueWidth,
-    nameWidth: Number.max(columns - glyphCells - sparklineWidth - valueWidth - 2 * gap.length, 1)
+    nameWidth: Number.max(columns - glyphCells - sparklineWidth - valueWidth - 2 * gap.length, 1),
   }
 }
 
 const tagsText = (view: MetricView) =>
   Array.join(
     Array.map(view.tags, (tag) => ` ${tagText(tag)}`),
-    ""
+    "",
   )
 
 export const listRow = (
   view: MetricView,
   trend: ReadonlyArray<number>,
   layout: ListLayout,
-  name: Option.Option<string>
+  name: Option.Option<string>,
 ): Row => [
   run(`${typeGlyphs[view.type]} `, "kind"),
   run(
     padEndToCells(
       Option.getOrElse(name, () => fitted(`${view.id}${tagsText(view)}`, layout.nameWidth)),
-      layout.nameWidth
+      layout.nameWidth,
     ),
-    "text"
+    "text",
   ),
   run(gap, "muted"),
   run(sparkline(trend, layout.sparklineWidth), "line"),
   run(gap, "muted"),
-  run(padStartToCells(fitted(view.compactHeadline, layout.valueWidth), layout.valueWidth), "text")
+  run(padStartToCells(fitted(view.compactHeadline, layout.valueWidth), layout.valueWidth), "text"),
 ]

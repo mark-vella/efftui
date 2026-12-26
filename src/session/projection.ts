@@ -35,8 +35,8 @@ export const modifySome = <A, B>(ref: ProjectionRef<A>, f: (value: A) => readonl
 
 export const modifyEffect = <A, B, E, R>(
   ref: ProjectionRef<A>,
-  f: (value: A) => Effect.Effect<readonly [B, A], E, R>
+  f: (value: A) => Effect.Effect<readonly [B, A], E, R>,
 ) =>
   SubscriptionRef.modifyEffect(ref, (current) =>
-    f(current.value).pipe(Effect.map(([result, value]) => [result, advanced(current, value)] as const))
+    f(current.value).pipe(Effect.map(([result, value]) => [result, advanced(current, value)] as const)),
   )

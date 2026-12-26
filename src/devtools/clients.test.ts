@@ -13,25 +13,26 @@ import {
   Predicate,
   Schema,
   Scope,
-  Stream
+  Stream,
 } from "effect"
 import { constTrue } from "effect/Function"
 import { DevTools } from "effect/devtools"
 import type { DevToolsSchema } from "effect/devtools"
 import { Socket } from "effect/socket"
 
-import { layerWebSocketConstructor } from "./bun-websocket-client.ts"
 import { demo } from "@efftui/demo/program.ts"
+import { testEffect } from "@efftui/testing/effect-test.ts"
+import { freePort } from "@efftui/testing/free-port.ts"
+import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
+import { sendRawSpans } from "@efftui/testing/raw-client.ts"
+import { spanJson, startedAt } from "@efftui/tracer/fixtures.ts"
+
+import { layerWebSocketConstructor } from "./bun-websocket-client.ts"
 import * as BunWebSocketServer from "./bun-websocket-server.ts"
 import { DevToolsClients } from "./clients.ts"
 import { ClientId, SampleId, ServerStatus, Telemetry } from "./domain.ts"
 import type { ClientsView } from "./domain.ts"
 import { ClientNotConnected, ServerStartFailed } from "./error.ts"
-import { testEffect } from "@efftui/testing/effect-test.ts"
-import { spanJson, startedAt } from "@efftui/tracer/fixtures.ts"
-import { freePort } from "@efftui/testing/free-port.ts"
-import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
-import { sendRawSpans } from "@efftui/testing/raw-client.ts"
 
 const isClientNotConnected = Schema.is(ClientNotConnected)
 
@@ -47,7 +48,7 @@ function firstWhere<A>(stream: Stream.Stream<A>, predicate: Predicate.Predicate<
     Stream.runHead,
     Effect.flatMap(Effect.fromOption),
     Effect.timeout("5 seconds"),
-    Effect.orDie
+    Effect.orDie,
   )
 }
 
@@ -67,7 +68,7 @@ const failedPort = ServerStatus.$match({
   Stopped: () => Option.none<number>(),
   Starting: () => Option.none<number>(),
   Listening: () => Option.none<number>(),
-  Failed: ({ port }) => Option.some(port)
+  Failed: ({ port }) => Option.some(port),
 })
 
 const connectDemo = (port: number, name: string) =>
@@ -76,7 +77,7 @@ const connectDemo = (port: number, name: string) =>
 const connectRaw = (port: number, query: string = "") =>
   Socket.makeWebSocket(`ws://localhost:${port}/${query}`).pipe(
     Effect.flatMap((socket) => socket.reader),
-    Effect.provide(layerWebSocketConstructor)
+    Effect.provide(layerWebSocketConstructor),
   )
 
 const clientsWhere = (predicate: Predicate.Predicate<ClientsView>) =>
@@ -93,9 +94,9 @@ const describeTelemetry = Telemetry.$match({
   Reported: ({ message }) =>
     Match.valueTags(message, {
       Span: (span) => `span ${span.name} ${spanPhase(span.status)}`,
-      SpanEvent: (event) => `event ${event.name}`
+      SpanEvent: (event) => `event ${event.name}`,
     }),
-  Departed: ({ clientId }) => `client ${clientId} departed`
+  Departed: ({ clientId }) => `client ${clientId} departed`,
 })
 
 const isDescribedAs = (description: string) => (telemetry: Telemetry) => describeTelemetry(telemetry) === description
@@ -106,8 +107,8 @@ const oneRequest = DevToolsClients.use((clients) =>
     Stream.takeUntil(isDescribedAs("span demo.request ended")),
     Stream.runCollect,
     Effect.timeout("5 seconds"),
-    Effect.orDie
-  )
+    Effect.orDie,
+  ),
 )
 
 describe("DevToolsClients", () => {
@@ -122,7 +123,7 @@ describe("DevToolsClients", () => {
       expect(namesOf(view)).toEqual(["demo-app"])
       expect(Array.map(view.clients, (client) => client.id)).toEqual([ClientId.make(1)])
       expect(view.active).toEqual(Option.some(ClientId.make(1)))
-    })
+    }),
   )
 
   it.live("reports carry the demo's spans and log events, tagged with the sending client", () =>
@@ -146,10 +147,10 @@ describe("DevToolsClients", () => {
         "span demo.render started",
         "span demo.render ended",
         "event request handled",
-        "span demo.request ended"
+        "span demo.request ended",
       ])
       expect(Array.dedupe(Array.map(received, (telemetry) => telemetry.clientId))).toEqual([ClientId.make(1)])
-    })
+    }),
   )
 
   it.live("requestMetrics returns the demo's counter, gauge and histogram", () =>
@@ -165,15 +166,15 @@ describe("DevToolsClients", () => {
 
       const demoMetrics = Array.map(
         Array.filter(snapshot.metrics, (metric) => metric.id.startsWith("demo.")),
-        (metric) => `${metric.id} ${metric.type}`
+        (metric) => `${metric.id} ${metric.type}`,
       )
 
       expect(Array.sort(demoMetrics, Order.String)).toEqual([
         "demo.latency Histogram",
         "demo.queue_depth Gauge",
-        "demo.requests Counter"
+        "demo.requests Counter",
       ])
-    })
+    }),
   )
 
   it.live(
@@ -209,7 +210,7 @@ describe("DevToolsClients", () => {
         expect(reply.sampleId).toBe(SampleId.make(1))
         expect(reply.snapshot.metrics).toEqual([counter("requests", 8)])
         expect(next.sampleId).toBe(SampleId.make(2))
-      })
+      }),
   )
 
   it.live("a snapshot the client sends unasked answers the outstanding request, and is delivered once", () =>
@@ -237,10 +238,10 @@ describe("DevToolsClients", () => {
       expect(Array.map(snapshots, (snapshot) => snapshot.sampleId)).toEqual([SampleId.make(1), SampleId.make(2)])
       expect(Array.map(snapshots, (snapshot) => snapshot.snapshot.metrics)).toEqual([
         [counter("requests", 7)],
-        [counter("requests", 9)]
+        [counter("requests", 9)],
       ])
       expect(Array.head(snapshots)).toEqual(Option.some(reply))
-    })
+    }),
   )
 
   it.live(
@@ -259,7 +260,7 @@ describe("DevToolsClients", () => {
         const received = yield* app.pull
 
         const joined = yield* Effect.forkScoped(Effect.flip(clients.requestMetrics(ClientId.make(1))), {
-          startImmediately: true
+          startImmediately: true,
         })
 
         yield* Scope.close(appScope, Exit.void)
@@ -270,11 +271,11 @@ describe("DevToolsClients", () => {
         expect(received).toEqual(['{"_tag":"MetricsRequest"}\n'])
         expect(errors).toEqual([
           new ClientNotConnected({ clientId: ClientId.make(1) }),
-          new ClientNotConnected({ clientId: ClientId.make(1) })
+          new ClientNotConnected({ clientId: ClientId.make(1) }),
         ])
         expect(laterError).toBeInstanceOf(ClientNotConnected)
         expect(laterError.clientId).toBe(ClientId.make(1))
-      })
+      }),
   )
 
   it.live("a client that disconnects departs at the time it left the client list, after the last span it sent", () =>
@@ -288,7 +289,7 @@ describe("DevToolsClients", () => {
       const spanArrived = yield* Effect.forkScoped(firstWhere(clients.reports, isDescribedAs("span job started")))
 
       yield* sendRawSpans(port, "job-app", [spanJson({ spanId: "job", name: "job", status: startedAt("1000") })]).pipe(
-        Scope.provide(appScope)
+        Scope.provide(appScope),
       )
       yield* Fiber.join(spanArrived)
 
@@ -302,7 +303,7 @@ describe("DevToolsClients", () => {
 
       expect(describeTelemetry(departure)).toBe("client 1 departed")
       expect(departure.at >= beforeClose && departure.at <= afterLeaving).toBe(true)
-    })
+    }),
   )
 
   it.live("disconnecting the active client removes it and clears the selection instead of moving it", () =>
@@ -320,7 +321,7 @@ describe("DevToolsClients", () => {
       expect(namesOf(view)).toEqual(["second"])
       expect(Array.map(view.clients, (client) => client.id)).toEqual([ClientId.make(2)])
       expect(view.active).toEqual(Option.none())
-    })
+    }),
   )
 
   it.live(
@@ -333,13 +334,13 @@ describe("DevToolsClients", () => {
         yield* Effect.forEach(
           queries,
           (query, index) => connectRaw(port, query).pipe(Effect.andThen(clientsWhere(withClientCount(index + 1)))),
-          { discard: true }
+          { discard: true },
         )
 
         const view = yield* clientsWhere(withClientCount(queries.length))
 
         expect(namesOf(view)).toEqual(["Client #1", "[31mRED[0m", "Client #3", "a".repeat(64)])
-      })
+      }),
   )
 
   it.live("select makes another connected client active and rejects unknown ids", () =>
@@ -366,7 +367,7 @@ describe("DevToolsClients", () => {
       if (isClientNotConnected(unknown)) {
         expect(unknown.clientId).toBe(ClientId.make(99))
       }
-    })
+    }),
   )
 
   it.live("start while listening keeps the running server", () =>
@@ -379,7 +380,7 @@ describe("DevToolsClients", () => {
       const status = yield* current(clients.status)
 
       expect(status).toEqual(ServerStatus.Listening({ port }))
-    })
+    }),
   )
 
   it.live("stop disconnects every client, returns status to Stopped, and frees the port", () =>
@@ -402,7 +403,7 @@ describe("DevToolsClients", () => {
       expect(stopped).toEqual(ServerStatus.Stopped())
       expect(view).toEqual({ clients: [], active: Option.none() })
       expect(restarted).toEqual(ServerStatus.Listening({ port }))
-    })
+    }),
   )
 
   it.live("toggles called together run one at a time, each flipping the status the previous one left", () =>
@@ -414,7 +415,7 @@ describe("DevToolsClients", () => {
       const togglesTogether = (count: number) =>
         Effect.forEach(Array.range(1, count), () => clients.toggle(port), {
           concurrency: "unbounded",
-          discard: true
+          discard: true,
         }).pipe(Effect.andThen(current(clients.status)))
 
       const afterTwo = yield* togglesTogether(2)
@@ -424,7 +425,7 @@ describe("DevToolsClients", () => {
       expect(afterTwo).toEqual(ServerStatus.Stopped())
       expect(afterThree).toEqual(ServerStatus.Listening({ port }))
       expect(afterFour).toEqual(ServerStatus.Listening({ port }))
-    })
+    }),
   )
 
   it.live("starting on a port already in use fails with that port and reports Failed", () =>
@@ -442,6 +443,6 @@ describe("DevToolsClients", () => {
       }
 
       expect(failedPort(status)).toEqual(Option.some(port))
-    })
+    }),
   )
 })

@@ -1,7 +1,7 @@
 import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
-
 import type { Pane } from "@efftui/app/machine.ts"
 import { DebugPane } from "@efftui/debug/DebugPane.tsx"
+
 import { fibersPaneAtom, fibersPanel, trackedFibersAtom } from "./atoms.ts"
 import { fibersText } from "./pane.ts"
 

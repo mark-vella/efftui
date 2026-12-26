@@ -1,7 +1,9 @@
 import { describe, expect } from "bun:test"
-import { fileURLToPath } from "node:url"
 import { Array, DateTime, Duration, Effect, Layer, Logger, Option, References, Schema, Stream } from "effect"
+import { fileURLToPath } from "node:url"
+
 import { testEffect } from "@efftui/testing/effect-test.ts"
+
 import {
   CurrentFiberHookTaken,
   DebuggeeState,
@@ -13,14 +15,14 @@ import {
   InstrumentationConflict,
   InstrumentationFailed,
   RemoteValue,
-  SpanFrame
+  SpanFrame,
 } from "./EffectDebugger.ts"
 import type { DebugSession, FiberInfo, Variable } from "./EffectDebugger.ts"
 import { InspectorClient, InspectorError, InspectorUnresponsive } from "./InspectorClient.ts"
 import type { InspectorUrl } from "./InspectorClient.ts"
-import { instrumentationApi, instrumentationOwner, instrumentationVersion } from "./instrumentation.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "./fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "./fixtures/inspectable-process.ts"
+import { instrumentationApi, instrumentationOwner, instrumentationVersion } from "./instrumentation.ts"
 
 const it = testEffect(Layer.mergeAll(EffectDebugger.layer, InspectorClient.layer))
 
@@ -41,7 +43,7 @@ const evaluateIn = <A>(url: InspectorUrl, expression: string, reply: Schema.Deco
       const connection = yield* inspector.connect(url)
 
       return yield* connection.send("Runtime.evaluate", { expression, returnByValue: true }, reply)
-    })
+    }),
   )
 
 const NumberReply = Schema.Struct({ result: Schema.Struct({ value: Schema.Int }) })
@@ -63,7 +65,7 @@ const fiberEntry = (id: number, span: string | null) =>
     firstSeenAt: 0,
     seenFor: 5,
     span,
-    location: null
+    location: null,
   })
 
 const plantForeignFiberHook = (url: InspectorUrl, configurable: boolean) =>
@@ -84,7 +86,7 @@ const plantForeignFiberHook = (url: InspectorUrl, configurable: boolean) =>
         }
       })
     })()`,
-    Schema.Json
+    Schema.Json,
   )
 
 const foreignWritesAfterDetach = Effect.fnUntraced(function* (url: InspectorUrl) {
@@ -104,7 +106,7 @@ const servicesAtDefectPause = (url: InspectorUrl) =>
       yield* awaitPause(session)
 
       return (yield* session.context).map((variable) => variable.name)
-    })
+    }),
   )
 
 const attach = (runtime: InspectorRuntime, fixture: string) =>
@@ -116,14 +118,14 @@ const awaitState = <S extends DebuggeeState>(session: DebugSession, predicate: (
     Stream.runHead,
     Effect.flatMap(Effect.fromOption),
     Effect.timeout("5 seconds"),
-    Effect.orDie
+    Effect.orDie,
   )
 
 const awaitPause = (session: DebugSession) => awaitState(session, DebuggeeState.$is("Paused"))
 
 const display = RemoteValue.$match({
   Primitive: (value) => value.display,
-  Reference: (value) => value.display
+  Reference: (value) => value.display,
 })
 
 const rows = (variables: ReadonlyArray<Variable>) =>
@@ -132,21 +134,21 @@ const rows = (variables: ReadonlyArray<Variable>) =>
 const expand = (session: DebugSession, variable: Variable) =>
   RemoteValue.$match(variable.value, {
     Primitive: () => Effect.succeed(Array.empty<Variable>()),
-    Reference: ({ objectId }) => session.children(objectId)
+    Reference: ({ objectId }) => session.children(objectId),
   })
 
 const spanSummary = SpanFrame.$match({
   Span: ({ name, location, attributes }) => ({
     name,
     location: Option.getOrNull(location),
-    attributes: rows(attributes)
+    attributes: rows(attributes),
   }),
-  ExternalSpan: ({ spanId }) => ({ name: `external ${spanId}`, location: null, attributes: [] })
+  ExternalSpan: ({ spanId }) => ({ name: `external ${spanId}`, location: null, attributes: [] }),
 })
 
 const spanId = SpanFrame.$match({
   Span: (frame) => frame.spanId,
-  ExternalSpan: (frame) => frame.spanId
+  ExternalSpan: (frame) => frame.spanId,
 })
 
 const currentFiber = (fibers: ReadonlyArray<FiberInfo>) => fibers.find((fiber) => fiber.current)
@@ -167,13 +169,13 @@ const pauseReasons: Array<{
   debuggerStatementLine: number
   pauseRequest: string
 }> = [
-  { runtime: "node", debuggerStatement: "other", debuggerStatementLine: 8, pauseRequest: "other" },
+  { runtime: "node", debuggerStatement: "other", debuggerStatementLine: 9, pauseRequest: "other" },
   {
     runtime: "bun",
     debuggerStatement: "DebuggerStatement",
     debuggerStatementLine: 7,
-    pauseRequest: "PauseOnNextStatement"
-  }
+    pauseRequest: "PauseOnNextStatement",
+  },
 ]
 
 describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ runtime, ...reasons }) => {
@@ -191,7 +193,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         expect(context.map((variable) => variable.name)).toContain("fixture/Greeter")
         expect(rows(greeterFields)).toEqual([["greeting", '"hello"']])
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -206,17 +208,17 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         expect(spans.map(spanSummary)).toEqual([
           {
             name: "fixture.inner",
-            location: { path: fixturePath("pausing-program.ts"), line: 12, column: 10 },
-            attributes: [["fixture.attempt", "1"]]
+            location: { path: fixturePath("pausing-program.ts"), line: 13, column: 10 },
+            attributes: [["fixture.attempt", "1"]],
           },
           {
             name: "fixture.outer",
-            location: { path: fixturePath("pausing-program.ts"), line: 13, column: 10 },
-            attributes: []
-          }
+            location: { path: fixturePath("pausing-program.ts"), line: 14, column: 10 },
+            attributes: [],
+          },
         ])
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -231,7 +233,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         const now = yield* DateTime.now
 
         expect(paused.span).toEqual(Option.some("fixture.inner"))
-        expect(paused.location).toEqual(Option.some({ path: fixturePath("pausing-program.ts"), line: 12, column: 10 }))
+        expect(paused.location).toEqual(Option.some({ path: fixturePath("pausing-program.ts"), line: 13, column: 10 }))
         expect(rows(paused.attributes)).toEqual([["fixture.attempt", "1"]])
         expect(paused.interruptible).toBe(true)
         expect(paused.interrupted).toBe(false)
@@ -240,10 +242,10 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         expect(Duration.toMillis(paused.seenFor)).toBeLessThan(Duration.toMillis(Duration.seconds(8)))
         expect(paused.children).toHaveLength(1)
         expect(fibers.filter((fiber) => paused.children.includes(fiber.id)).map((fiber) => fiber.current)).toEqual([
-          false
+          false,
         ])
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -265,14 +267,14 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
             location: Option.some({
               path: fixturePath("pausing-program.ts"),
               line: reasons.debuggerStatementLine,
-              column: 3
-            })
-          })
+              column: 3,
+            }),
+          }),
         )
         expect(after.map(spanSummary).map(({ name }) => name)).toEqual(["fixture.inner", "fixture.outer"])
         expect(after.map(spanId)).not.toEqual(before.map(spanId))
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -286,7 +288,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
 
         expect(paused.reason).toBe(reasons.pauseRequest)
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -300,7 +302,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
 
         expect(Array.last(states)).toEqual(Option.some(DebuggeeState.Detached()))
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -319,7 +321,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         expect(remaining).not.toContain(child)
         expect(unknownFiber).toEqual(new FiberNotFound({ fiberId: FiberId.make(9999) }))
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -338,16 +340,16 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         expect(paused.reason).toBe(reasons.debuggerStatement)
         expect(Option.getOrNull(reveal.location)).toEqual({
           path: fixturePath("defect-program.ts"),
-          line: 6,
-          column: 73
+          line: 7,
+          column: 73,
         })
         expect(reveal.values.map((variable) => variable.name)).toEqual(["Fiber Defect"])
         expect(reveal.values.map((variable) => display(variable.value).split("\n")[0])).toEqual([
-          "Error: fixture defect"
+          "Error: fixture defect",
         ])
         expect(revealAgain).toEqual({ location: Option.none(), values: [] })
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -367,7 +369,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         expect(spans.map(spanSummary).map(({ name }) => name)).toEqual(["fixture.worker"])
         expect(dying?.span).toEqual(Option.some("fixture.worker"))
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -382,7 +384,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
 
         expect(attempts.map((attempt) => attempt - (attempts[0] ?? 0))).toEqual([0, 1, 2])
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -400,7 +402,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         expect([disarmed, rearmed]).toEqual([false, true])
         expect([first, second]).toEqual([["Error: constant defect"], ["Error: constant defect"]])
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -411,7 +413,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         const effectDebugger = yield* EffectDebugger
 
         const enabled = yield* Effect.scoped(
-          effectDebugger.attach(debuggee.url).pipe(Effect.flatMap((session) => session.setPauseOnDefects(true)))
+          effectDebugger.attach(debuggee.url).pipe(Effect.flatMap((session) => session.setPauseOnDefects(true))),
         )
 
         const later = yield* effectDebugger.attach(debuggee.url)
@@ -420,7 +422,7 @@ describe.each(pauseReasons)("EffectDebugger attached to a $runtime program", ({ 
         expect(enabled).toBe(true)
         expect(laterPauseOnDefects).toBe(false)
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 })
 
@@ -437,11 +439,11 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
 
         expect(error).toEqual(
           new InstrumentationConflict({
-            reason: new ForeignInstrumentation({ owner: Option.none(), version: Option.none() })
-          })
+            reason: new ForeignInstrumentation({ owner: Option.none(), version: Option.none() }),
+          }),
         )
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -458,12 +460,12 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
           new InstrumentationConflict({
             reason: new ForeignInstrumentation({
               owner: Option.some("@markvella/efftui"),
-              version: Option.some(0)
-            })
-          })
+              version: Option.some(0),
+            }),
+          }),
         )
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -473,7 +475,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
         const debuggee = yield* spawnInspectable(runtime, "pausing-program.ts")
         yield* plantInstrumentation(
           debuggee.url,
-          `{ owner: "@markvella/efftui", version: 3, togglePauseOnDefects: () => true }`
+          `{ owner: "@markvella/efftui", version: 3, togglePauseOnDefects: () => true }`,
         )
 
         const effectDebugger = yield* EffectDebugger
@@ -483,12 +485,12 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
           new InstrumentationConflict({
             reason: new ForeignInstrumentation({
               owner: Option.some("@markvella/efftui"),
-              version: Option.some(3)
-            })
-          })
+              version: Option.some(3),
+            }),
+          }),
         )
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -504,7 +506,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
         expect(foreignWrites).toBeGreaterThan(0)
         expect(services).toContain("fixture/Greeter")
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -522,7 +524,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
         expect(foreignWrites).toBeGreaterThan(0)
         expect(services).toContain("fixture/Greeter")
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -537,7 +539,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
 
         expect(error).toEqual(new InstrumentationConflict({ reason: new CurrentFiberHookTaken() }))
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -552,7 +554,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
           version: ${instrumentationVersion},
           context: () => { throw new Error("broken context") },
           fibers: () => "not a list of fibers"
-        }`
+        }`,
         )
         const effectDebugger = yield* EffectDebugger
         const session = yield* effectDebugger.attach(debuggee.url)
@@ -563,12 +565,12 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
         expect(contextFailure).toBeInstanceOf(InstrumentationFailed)
         expect(contextFailure).toMatchObject({ operation: "context" })
         expect(contextFailure.message.split("\n")[0]).toBe(
-          "the Effect instrumentation failed in context: Error: broken context"
+          "the Effect instrumentation failed in context: Error: broken context",
         )
         expect(fibersFailure).toBeInstanceOf(InstrumentationFailed)
         expect(fibersFailure).toMatchObject({ operation: "fibers" })
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -586,13 +588,13 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
             globalThis[${attributeReadsKey}] = (globalThis[${attributeReadsKey}] ?? 0) + 1
             return { 3: { "order.id": 42 }, 4: { "restock.sku": "kettle-01", "restock.quantity": 12 } }
           }
-        }`
+        }`,
         )
 
         const fibers = yield* Effect.scoped(
           EffectDebugger.use((effectDebugger) => effectDebugger.attach(debuggee.url)).pipe(
-            Effect.flatMap((session) => session.fibers)
-          )
+            Effect.flatMap((session) => session.fibers),
+          ),
         )
 
         const reads = yield* evaluateIn(debuggee.url, `globalThis[${attributeReadsKey}]`, NumberReply)
@@ -603,14 +605,14 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
             id: FiberId.make(4),
             attributes: [
               ["restock.sku", '"kettle-01"'],
-              ["restock.quantity", "12"]
-            ]
+              ["restock.quantity", "12"],
+            ],
           },
-          { id: FiberId.make(5), attributes: [] }
+          { id: FiberId.make(5), attributes: [] },
         ])
         expect(reads.result.value).toBe(1)
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -624,10 +626,10 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
             if (logLevel === "Warn") {
               warnings.push({
                 message: String(Array.ensure(message)[0]),
-                entryIndex: fiber.getRef(References.CurrentLogAnnotations)["debugger.entryIndex"]
+                entryIndex: fiber.getRef(References.CurrentLogAnnotations)["debugger.entryIndex"],
               })
             }
-          })
+          }),
         ])
 
         const debuggee = yield* spawnInspectable(runtime, "pausing-program.ts")
@@ -656,7 +658,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
             { id: "not a fiber id" }
           ],
           fiberSpanAttributes: () => ({})
-        }`
+        }`,
         )
         const effectDebugger = yield* EffectDebugger
         const session = yield* effectDebugger.attach(debuggee.url)
@@ -665,15 +667,15 @@ describe.each<InspectorRuntime>(["node", "bun"])("EffectDebugger meeting existin
         const fibers = yield* session.fibers.pipe(Effect.provide(collectWarnings))
 
         expect(spans.map(spanSummary)).toEqual([
-          { name: "demo.order", location: null, attributes: [["order.id", "42"]] }
+          { name: "demo.order", location: null, attributes: [["order.id", "42"]] },
         ])
         expect(fibers.map((fiber) => fiber.id)).toEqual([FiberId.make(3)])
         expect(warnings).toEqual([
           { message: "EffectDebugger skipped an unreadable spanStack entry", entryIndex: 0 },
-          { message: "EffectDebugger skipped an unreadable fibers entry", entryIndex: 1 }
+          { message: "EffectDebugger skipped an unreadable fibers entry", entryIndex: 1 },
         ])
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 })
 
@@ -686,7 +688,7 @@ it.live(
 
       expect([node.dialect, bun.dialect]).toEqual(["Cdp", "WebKit"])
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 it.live(
@@ -704,7 +706,7 @@ it.live(
       expect(second).toEqual(new DebuggerAlreadyAttached())
       expect(services).toContain("fixture/Greeter")
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 it.live(
@@ -722,9 +724,9 @@ it.live(
 
       expect(second).toEqual(
         new InspectorError({
-          reason: new InspectorUnresponsive({ url: debuggee.url.href, timeout: Duration.seconds(3) })
-        })
+          reason: new InspectorUnresponsive({ url: debuggee.url.href, timeout: Duration.seconds(3) }),
+        }),
       )
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )

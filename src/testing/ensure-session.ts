@@ -2,6 +2,7 @@ import { Array, Config, ConfigProvider, Effect, FileSystem, Path, Schema, String
 
 import { EfftuiCommand, stopSession } from "@efftui/server/ensure.ts"
 import { isAlive, Pid } from "@efftui/server/record.ts"
+
 import { environmentIn } from "./serve-process.ts"
 
 const countedProgram = new URL("fixtures/counted-efftui.ts", import.meta.url).pathname
@@ -36,21 +37,21 @@ export const ensureHome = Effect.fnUntraced(function* (port: number) {
             Effect.flatMap((alive) =>
               alive
                 ? Effect.try({ try: () => process.kill(pid, "SIGKILL"), catch: () => "gone" as const })
-                : Effect.void
-            )
-          )
-        )
+                : Effect.void,
+            ),
+          ),
+        ),
       ),
       Effect.provideService(ConfigProvider.ConfigProvider, provider),
       Effect.provideService(EfftuiCommand, [process.execPath, countedProgram, counter]),
-      Effect.ignore
-    )
+      Effect.ignore,
+    ),
   )
 
   const within = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
       Effect.provideService(ConfigProvider.ConfigProvider, provider),
-      Effect.provideService(EfftuiCommand, [process.execPath, countedProgram, counter])
+      Effect.provideService(EfftuiCommand, [process.execPath, countedProgram, counter]),
     )
 
   return { home, environment, spawned, within }

@@ -23,7 +23,7 @@ export const RootPackage = Schema.Struct({
   license: Schema.Literal("MIT"),
   repository: Schema.Struct({ type: Schema.Literal("git"), url: Schema.String }),
   homepage: Schema.String,
-  bugs: Schema.Struct({ url: Schema.String })
+  bugs: Schema.Struct({ url: Schema.String }),
 })
 
 export type RootPackage = typeof RootPackage.Type
@@ -52,7 +52,7 @@ export const readRootPackage = Effect.fnUntraced(function* (file: string) {
  */
 export const releaseOf = (
   pkg: RootPackage,
-  tag: Option.Option<string>
+  tag: Option.Option<string>,
 ): Effect.Effect<Release, TagMismatch | InvalidTag> => {
   const release: Release = { version: pkg.version, channel: pkg.version.includes("-") ? "prerelease" : "stable" }
 
@@ -64,8 +64,8 @@ export const releaseOf = (
         onSome: (parsed) =>
           parsed === releaseTag(pkg.version)
             ? Effect.succeed(release)
-            : Effect.fail(new TagMismatch({ tag: given, version: pkg.version }))
-      })
+            : Effect.fail(new TagMismatch({ tag: given, version: pkg.version })),
+      }),
   })
 }
 
@@ -73,5 +73,5 @@ export const distTag = (channel: Channel): "latest" | "next" =>
   Match.value(channel).pipe(
     Match.when("stable", () => "latest" as const),
     Match.when("prerelease", () => "next" as const),
-    Match.exhaustive
+    Match.exhaustive,
   )

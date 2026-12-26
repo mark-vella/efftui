@@ -19,15 +19,15 @@ export const runsOf = (cells: ReadonlyArray<Run>): Row =>
           run(
             Array.join(
               Array.map(group, (cell) => cell.text),
-              ""
+              "",
             ),
-            Array.headNonEmpty(group).ink
-          )
+            Array.headNonEmpty(group).ink,
+          ),
       )
     : []
 
 export const rowText = (row: Row) =>
   Array.join(
     Array.map(row, (cell) => cell.text),
-    ""
+    "",
   )

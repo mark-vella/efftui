@@ -1,4 +1,3 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import {
   Clock,
   Context,
@@ -11,10 +10,11 @@ import {
   Ref,
   Scope,
   Stream,
-  SubscriptionRef
+  SubscriptionRef,
 } from "effect"
 import { FetchHttpClient } from "effect/http"
 
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { appLayerOn, remoteAppLayerWith } from "@efftui/app/runtime.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import type { SessionSettings } from "@efftui/config/SessionConfig.ts"
@@ -22,12 +22,13 @@ import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import type { Telemetry } from "@efftui/devtools/domain.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
-import { remoteServices } from "@efftui/remote/layer.ts"
 import { RemoteConnection, RemoteSession, RemoteTimings } from "@efftui/remote/RemoteSession.ts"
-import { EventSubscriberCapacity, HeartbeatInterval } from "@efftui/server/events.ts"
+import { remoteServices } from "@efftui/remote/layer.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
+import { EventSubscriberCapacity, HeartbeatInterval } from "@efftui/server/events.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+
 import { sessionApi } from "./session-api.ts"
 
 /** The services of the session a remote layer reads, as they are inside the session process. */
@@ -61,7 +62,7 @@ type Tuning = {
 export const remoteOverSession = (
   settings: typeof SessionSettings.Encoded = {},
   authority: Layer.Layer<DebugAuthority> = DebugAuthority.layer,
-  { capacity, heartbeat, timings }: Tuning = {}
+  { capacity, heartbeat, timings }: Tuning = {},
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
@@ -69,11 +70,11 @@ export const remoteOverSession = (
       const stateHome = yield* fs.makeTempDirectoryScoped({ prefix: "efftui-remote-" })
 
       const context = yield* Layer.build(
-        sessionApi(settings, { XDG_STATE_HOME: stateHome }, undefined, authority)
+        sessionApi(settings, { XDG_STATE_HOME: stateHome }, undefined, authority),
       ).pipe(
         Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
         capacity === undefined ? Function.identity : Effect.provideService(EventSubscriberCapacity, capacity),
-        heartbeat === undefined ? Function.identity : Effect.provideService(HeartbeatInterval, heartbeat)
+        heartbeat === undefined ? Function.identity : Effect.provideService(HeartbeatInterval, heartbeat),
       )
 
       const endpoint = Context.get(context, SessionEndpoint)
@@ -84,15 +85,15 @@ export const remoteOverSession = (
         spans: Context.get(context, SpanStore),
         poller: Context.get(context, MetricsPoller),
         authority: Context.get(context, DebugAuthority),
-        writes: Context.get(context, SessionWrites)
+        writes: Context.get(context, SessionWrites),
       })
 
       return remoteServices({ apiUrl: endpoint.apiUrl, password: endpoint.password }).pipe(
         Layer.provideMerge(Layer.succeed(InSession, session)),
         Layer.provide(timings === undefined ? Layer.empty : Layer.succeed(RemoteTimings, timings)),
-        Layer.provide(FetchHttpClient.layer)
+        Layer.provide(FetchHttpClient.layer),
       )
-    })
+    }),
   ).pipe(Layer.provide([BunServices.layer, BunCrypto.layer]))
 
 /**
@@ -118,12 +119,12 @@ export const replaceableSession = Effect.fnUntraced(function* (authority: Layer.
   const remote = yield* Layer.build(
     remoteServices(endpoint, Ref.get(located).pipe(Effect.asSome)).pipe(
       Layer.provide(Layer.succeed(RemoteTimings, { ...RemoteTimings.defaultValue(), reconnect: Duration.millis(50) })),
-      Layer.provide(FetchHttpClient.layer)
-    )
+      Layer.provide(FetchHttpClient.layer),
+    ),
   )
 
   const replace = Effect.fnUntraced(function* <A, E>(
-    prepare: (authority: DebugAuthority["Service"]) => Effect.Effect<A, E>
+    prepare: (authority: DebugAuthority["Service"]) => Effect.Effect<A, E>,
   ) {
     const next = yield* started.pipe(Scope.provide(outer))
     const moved = Context.get(next, SessionEndpoint)
@@ -133,10 +134,10 @@ export const replaceableSession = Effect.fnUntraced(function* (authority: Layer.
     yield* Scope.close(firstScope, Exit.void)
     yield* SubscriptionRef.changes(Context.get(remote, RemoteSession).connection).pipe(
       Stream.filter(
-        (connection) => RemoteConnection.$is("Connected")(connection) && connection.instanceId === moved.id
+        (connection) => RemoteConnection.$is("Connected")(connection) && connection.instanceId === moved.id,
       ),
       Stream.runHead,
-      Effect.timeout("5 seconds")
+      Effect.timeout("5 seconds"),
     )
 
     return prepared
@@ -152,7 +153,7 @@ export class SpanFeed extends Context.Service<
 >()("efftui/testing/SpanFeed") {}
 
 const inProcessSpanFeed = SpanStore.use((store) =>
-  Effect.succeed(SpanFeed.of({ ingestAll: (telemetry) => Effect.forEach(telemetry, store.ingest, { discard: true }) }))
+  Effect.succeed(SpanFeed.of({ ingestAll: (telemetry) => Effect.forEach(telemetry, store.ingest, { discard: true }) })),
 ).pipe(Layer.effect(SpanFeed), Layer.provideMerge(SpanStore.layer))
 
 /**
@@ -170,9 +171,9 @@ export const remoteSpanStore = Layer.mergeAll(
 
       return SpanStore.of({
         ...remote,
-        ingest: (telemetry) => session.spans.ingest(telemetry).pipe(Effect.andThen(syncSpans), Effect.orDie)
+        ingest: (telemetry) => session.spans.ingest(telemetry).pipe(Effect.andThen(syncSpans), Effect.orDie),
       })
-    })
+    }),
   ),
   Layer.effect(
     SpanFeed,
@@ -184,16 +185,16 @@ export const remoteSpanStore = Layer.mergeAll(
         ingestAll: (telemetry) =>
           Effect.forEach(telemetry, session.spans.ingest, { discard: true }).pipe(
             Effect.andThen(syncSpans),
-            Effect.orDie
-          )
+            Effect.orDie,
+          ),
       })
-    })
-  )
+    }),
+  ),
 ).pipe(Layer.provide(remoteOverSession()))
 
 export const spanStores = [
   { where: "in-process", layer: inProcessSpanFeed },
-  { where: "remote", layer: remoteSpanStore }
+  { where: "remote", layer: remoteSpanStore },
 ] as const
 
 /** `appLayerOn(port)`, with its collection services read from a session through HTTP in the same test process on `port`. */
@@ -202,7 +203,7 @@ export const remoteAppLayerOn = (port: number) =>
 
 export const appLayers = [
   { where: "in-process", layer: appLayerOn(0) },
-  { where: "remote", layer: remoteAppLayerOn(0) }
+  { where: "remote", layer: remoteAppLayerOn(0) },
 ] as const
 
 /**
@@ -211,5 +212,5 @@ export const appLayers = [
  */
 export const appLayersOn = [
   { where: "in-process", on: appLayerOn, collectsHere: true },
-  { where: "remote", on: remoteAppLayerOn, collectsHere: false }
+  { where: "remote", on: remoteAppLayerOn, collectsHere: false },
 ] as const

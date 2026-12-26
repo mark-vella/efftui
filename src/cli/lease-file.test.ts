@@ -1,12 +1,13 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { expect } from "bun:test"
 import { Array, ConfigProvider, Effect, FileSystem, Layer, Option, Path, Redacted, Schema, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { LeaseToken } from "@efftui/debugger/domain.ts"
 import { InstanceId } from "@efftui/server/Api.ts"
 import { Pid, SessionRecord } from "@efftui/server/record.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+
 import { forgetLease, storedLease, storeLease, sweepLeases } from "./lease-file.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
@@ -17,8 +18,8 @@ const LeaseRecord = Schema.fromJsonString(
   Schema.Struct({
     instanceId: Schema.String,
     consumer: Schema.Struct({ kind: Schema.String, name: Schema.String }),
-    leaseToken: Schema.String
-  })
+    leaseToken: Schema.String,
+  }),
 )
 
 it.live(
@@ -41,7 +42,7 @@ it.live(
         apiUrl: "http://127.0.0.1:1",
         devtoolsUrl: "ws://localhost:34437",
         password: Redacted.make("unused"),
-        log: "unused"
+        log: "unused",
       })
 
       const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(SessionRecord))(record)
@@ -61,9 +62,9 @@ it.live(
                 XDG_STATE_HOME: stateHome,
                 EFFTUI_TEST_RECORD: encoded,
                 EFFTUI_TEST_PREFIX: `writer-${index}`,
-                EFFTUI_TEST_MODE: index < 8 ? "write" : "cleanup"
-              }
-            })
+                EFFTUI_TEST_MODE: index < 8 ? "write" : "cleanup",
+              },
+            }),
           )
 
           const printed = yield* Effect.all(
@@ -79,20 +80,20 @@ it.live(
                           expect(Option.isSome(token)).toBe(true)
 
                           return Effect.void
-                        })
+                        }),
                       )
-                    : Effect.void
+                    : Effect.void,
                 ),
-                Stream.runCollect
+                Stream.runCollect,
               ),
-              stderr: handle.stderr.pipe(Stream.decodeText(), Stream.mkString)
+              stderr: handle.stderr.pipe(Stream.decodeText(), Stream.mkString),
             },
-            { concurrency: "unbounded" }
+            { concurrency: "unbounded" },
           )
 
           return { ...printed, exitCode: yield* handle.exitCode }
         }),
-        { concurrency: "unbounded" }
+        { concurrency: "unbounded" },
       )
 
       for (const outcome of outcomes) {
@@ -114,7 +115,7 @@ it.live(
         expect((yield* fs.stat(file)).mode & 0o777).toBe(0o600)
       }
     }),
-  30_000
+  30_000,
 )
 
 it.live("retiring an old token preserves newer tokens and another consumer, and repeated saves never overwrite", () =>
@@ -132,7 +133,7 @@ it.live("retiring an old token preserves newer tokens and another consumer, and 
       apiUrl: "http://127.0.0.1:1",
       devtoolsUrl: "ws://localhost:34437",
       password: Redacted.make("unused"),
-      log: "unused"
+      log: "unused",
     })
 
     const beta = { kind: "agent", name: "beta" } as const
@@ -156,5 +157,5 @@ it.live("retiring an old token preserves newer tokens and another consumer, and 
       expect(yield* storedLease(record, beta)).toEqual(Option.some(fresh))
       expect(yield* storedLease(record, consumer)).toEqual(Option.none())
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_STATE_HOME: home }))))
-  })
+  }),
 )

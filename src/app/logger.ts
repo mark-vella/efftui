@@ -1,5 +1,6 @@
-import { BunFileSystem, BunPath } from "@effect/platform-bun"
 import { Config, Effect, FileSystem, Layer, Logger, Path } from "effect"
+
+import { BunFileSystem, BunPath } from "@effect/platform-bun"
 
 import { stateDirectory } from "./state-directory.ts"
 
@@ -21,7 +22,7 @@ const stateFileLogger = Effect.gen(function* () {
 
 const logToStateFile = Logger.layer([stateFileLogger, Logger.tracerLogger]).pipe(
   Layer.catchCause(() => Logger.layer([Logger.tracerLogger])),
-  Layer.provide([BunFileSystem.layer, BunPath.layer])
+  Layer.provide([BunFileSystem.layer, BunPath.layer]),
 )
 
 /**

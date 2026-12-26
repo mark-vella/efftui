@@ -1,27 +1,28 @@
 import { describe, expect } from "bun:test"
-import { waitFor } from "@xstate/effect"
 import { Effect, Layer, MutableRef, Option } from "effect"
 import { AtomRegistry } from "effect/reactivity"
 
 import { appActor, surfaceAtom } from "@efftui/app/atoms.ts"
 import { appLayerOn, runAppOn } from "@efftui/app/runtime.ts"
 import { it } from "@efftui/testing/effect-test.ts"
-import { span, succeededBetween, reported } from "./fixtures.ts"
+import { waitFor } from "@xstate/effect"
+
 import { SpanStore } from "./SpanStore.ts"
-import { timeline } from "./views/waterfall/atoms.ts"
-import { operations } from "./views/operations/atoms.ts"
+import { span, succeededBetween, reported } from "./fixtures.ts"
 import { flame } from "./views/flame/atoms.ts"
+import { operations } from "./views/operations/atoms.ts"
+import { timeline } from "./views/waterfall/atoms.ts"
 import { syncTracerChannels } from "./wiring.ts"
 
 const withOneTrace = Layer.effectDiscard(
   SpanStore.use((store) =>
-    store.ingest(reported(span({ spanId: "request", name: "request", status: succeededBetween("1000", "9000") })))
-  )
+    store.ingest(reported(span({ spanId: "request", name: "request", status: succeededBetween("1000", "9000") }))),
+  ),
 ).pipe(Layer.provideMerge(appLayerOn(0)))
 
 const registryWithOneTrace = Effect.acquireRelease(
   Effect.sync(() => AtomRegistry.make({ initialValues: [runAppOn(withOneTrace)] })),
-  (registry) => Effect.sync(() => registry.dispose())
+  (registry) => Effect.sync(() => registry.dispose()),
 )
 
 describe("syncTracerChannels: the Waterfall's pane visibility", () => {
@@ -43,20 +44,20 @@ describe("syncTracerChannels: the Waterfall's pane visibility", () => {
 
         const onClients = yield* waitFor(
           actor,
-          ({ context }) => context.tree.roots.length === 1 && context.body.columns === 57
+          ({ context }) => context.tree.roots.length === 1 && context.body.columns === 57,
         )
 
         app.send({ type: "VIEW.SHOW", surface: "tracer", view: "waterfall" })
 
         const onWaterfall = yield* waitFor(actor, (snapshot) => Option.isSome(snapshot.context.framing), {
-          timeout: "3 seconds"
+          timeout: "3 seconds",
         })
 
         expect(Option.isNone(onClients.context.framing)).toBe(true)
         expect(Option.map(onWaterfall.context.framing, ({ window }) => [window.start, window.end])).toEqual(
-          Option.some([1000n, 9000n])
+          Option.some([1000n, 9000n]),
         )
-      })
+      }),
   )
 
   it.live("the timeline stays hidden on the Waterfall once the scope that tied it to its view closes", () =>
@@ -81,7 +82,7 @@ describe("syncTracerChannels: the Waterfall's pane visibility", () => {
       const afterSurfaceChange = yield* waitFor(actor, ({ context }) => context.body.columns === 57)
 
       expect([surface, afterSurfaceChange.value]).toEqual(["tracer", "hidden"])
-    })
+    }),
   )
 })
 
@@ -108,7 +109,7 @@ describe("syncTracerChannels: the Operations pane visibility", () => {
 
         const onTree = yield* waitFor(
           actor,
-          ({ context }) => context.tree.roots.length === 1 && context.body.columns === 33
+          ({ context }) => context.tree.roots.length === 1 && context.body.columns === 33,
         )
 
         app.send({ type: "VIEW.NEXT" })
@@ -120,7 +121,7 @@ describe("syncTracerChannels: the Operations pane visibility", () => {
         const onMetrics = yield* waitFor(actor, (snapshot) => snapshot.matches("hidden"), { timeout: "3 seconds" })
 
         expect([onTree.value, onOperations.value, onMetrics.value]).toEqual(["hidden", "shown", "hidden"])
-      })
+      }),
   )
 })
 
@@ -147,7 +148,7 @@ describe("syncTracerChannels: the Flame's pane visibility", () => {
 
         const onWaterfall = yield* waitFor(
           actor,
-          ({ context }) => context.tree.roots.length === 1 && context.body.columns === 33
+          ({ context }) => context.tree.roots.length === 1 && context.body.columns === 33,
         )
 
         app.send({ type: "VIEW.NEXT" })
@@ -157,11 +158,11 @@ describe("syncTracerChannels: the Flame's pane visibility", () => {
         app.send({ type: "SURFACE.PREV" })
 
         const onClients = yield* waitFor(actor, (snapshot) => snapshot.matches("hidden"), {
-          timeout: "3 seconds"
+          timeout: "3 seconds",
         })
 
         expect([onWaterfall.value, onFlame.value, onClients.value]).toEqual(["hidden", { shown: "still" }, "hidden"])
-      })
+      }),
   )
 })
 
@@ -192,7 +193,7 @@ describe("syncTracerChannels: the Waterfall's trace", () => {
             if (context.waterfallTrace !== onRequest.context.waterfallTrace) {
               MutableRef.increment(retold)
             }
-          }
+          },
         })
         waterfall.send({ type: "VIEWPORT.RESIZED", columns: 80, rows: 20 })
         waterfall.send({ type: "VIEWPORT.RESIZED", columns: 100, rows: 30 })
@@ -201,6 +202,6 @@ describe("syncTracerChannels: the Waterfall's trace", () => {
         yield* waitFor(actor, ({ context }) => context.body.columns === 60)
 
         expect([onRequest.context.waterfallTrace, MutableRef.get(retold)]).toEqual([Option.some("request"), 0])
-      })
+      }),
   )
 })

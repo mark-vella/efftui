@@ -1,4 +1,3 @@
-import { BunHttpServer, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import {
   Array as EffectArray,
@@ -11,18 +10,21 @@ import {
   Redacted,
   Ref,
   Schedule,
-  Schema
+  Schema,
 } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 
-import packageJson from "#package.json" with { type: "json" }
+import { BunHttpServer, BunServices } from "@effect/platform-bun"
+import { ApiListenPort } from "@efftui/server/SessionServer.ts"
 import { Username } from "@efftui/server/auth.ts"
 import { SessionRecord } from "@efftui/server/record.ts"
-import { ApiListenPort } from "@efftui/server/SessionServer.ts"
+import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+
+import packageJson from "#package.json" with { type: "json" }
+
 import { appLayer } from "./runtime.ts"
 
 const it = testEffect(BunServices.layer)
@@ -41,8 +43,8 @@ const stateHomeWithApp = Effect.gen(function* () {
     recordFile: path.join(stateHome, "efftui", "sessions", "34437.json"),
     logFile: path.join(stateHome, "efftui", "log", "tui.log"),
     app: appLayer(recordingTerminal).pipe(
-      Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_STATE_HOME: stateHome })))
-    )
+      Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_STATE_HOME: stateHome }))),
+    ),
   }
 })
 
@@ -52,16 +54,16 @@ const logOnceItHas = (logFile: string, message: string) =>
     Effect.repeat({
       until: (contents) => contents.includes(message),
       schedule: Schedule.spaced("50 millis"),
-      times: 60
-    })
+      times: 60,
+    }),
   )
 
 const infoStatus = (record: SessionRecord) =>
   HttpClient.execute(
-    HttpClientRequest.get(`${record.apiUrl}/api/info`).pipe(HttpClientRequest.basicAuth(Username, record.password))
+    HttpClientRequest.get(`${record.apiUrl}/api/info`).pipe(HttpClientRequest.basicAuth(Username, record.password)),
   ).pipe(
     Effect.map((response) => response.status),
-    Effect.provide(FetchHttpClient.layer)
+    Effect.provide(FetchHttpClient.layer),
   )
 
 describe("the session record of the running app", () => {
@@ -85,7 +87,7 @@ describe("the session record of the running app", () => {
         pid: process.pid,
         port: 34_437,
         devtoolsUrl: "ws://localhost:34437",
-        log: logFile
+        log: logFile,
       })
       expect(running.record.apiUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
       expect(JSON.parse(running.contents).password).toMatch(/^[A-Za-z0-9_-]{43}$/)
@@ -94,16 +96,16 @@ describe("the session record of the running app", () => {
       expect(running.status).toBe(503)
       expect(yield* fs.exists(recordFile)).toBe(false)
       expect(EffectArray.sort(yield* fs.readDirectory(`${stateHome}/efftui/sessions`), Order.String)).toEqual([
-        "34437.lock"
+        "34437.lock",
       ])
 
       const log = yield* logOnceItHas(logFile, "Session record removed")
 
       expect(log).toMatch(/message="Session record written" file=\S+34437\.json port=34437 pid=\d+ id=\S+ apiUrl=http:/)
       expect(
-        Array.from(log.matchAll(/Listening on http|Session record written|Session record removed/g), ([line]) => line)
+        Array.from(log.matchAll(/Listening on http|Session record written|Session record removed/g), ([line]) => line),
       ).toEqual(["Listening on http", "Session record written", "Session record removed"])
-    })
+    }),
   )
 
   it.live("when the session API cannot listen, the app runs without it and logs why", () =>
@@ -116,7 +118,7 @@ describe("the session record of the running app", () => {
 
       const roots = yield* SpanStore.use((store) => store.tree).pipe(
         Effect.map((tree) => tree.roots),
-        Effect.provide(app.pipe(Layer.provide(Layer.succeed(ApiListenPort, port))))
+        Effect.provide(app.pipe(Layer.provide(Layer.succeed(ApiListenPort, port)))),
       )
 
       const log = yield* logOnceItHas(logFile, "The session API did not start")
@@ -124,9 +126,9 @@ describe("the session record of the running app", () => {
       expect(roots).toEqual([])
       expect(yield* fs.exists(recordFile)).toBe(false)
       expect(log).toMatch(
-        /level=ERROR .*message="The session API did not start; API access is unavailable" message="ServeError \(cause: Error: Failed to start server/
+        /level=ERROR .*message="The session API did not start; API access is unavailable" message="ServeError \(cause: Error: Failed to start server/,
       )
-    })
+    }),
   )
 
   it.live("a record naming a live unrelated pid and a closed API is stale and replaced", () =>
@@ -144,7 +146,7 @@ describe("the session record of the running app", () => {
         apiUrl: "http://127.0.0.1:1",
         devtoolsUrl: "ws://localhost:34437",
         password: "holder-password",
-        log: "/holder.log"
+        log: "/holder.log",
       })
 
       yield* fs.makeDirectory(path.dirname(recordFile), { recursive: true })
@@ -157,6 +159,6 @@ describe("the session record of the running app", () => {
       expect(whileRunning).toMatchObject({ pid: process.pid, port: 34_437, log: logFile })
       expect(yield* fs.exists(recordFile)).toBe(false)
       expect(log).toContain('message="Session record written"')
-    })
+    }),
   )
 })

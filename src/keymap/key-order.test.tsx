@@ -8,8 +8,8 @@ import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { frameShowing, noticeRow, press, pressInOneRead, startSession, statusRow } from "@efftui/testing/app-session.ts"
 import { populatedApp } from "@efftui/testing/populated-app.ts"
-import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
 
@@ -18,17 +18,17 @@ const ctrlX = "\u0018"
 const located = span({
   spanId: "request",
   name: "request",
-  attributes: `[["@effect/devtools/trace","handler (/srv/app/src/orders.ts:42:7)"]]`
+  attributes: `[["@effect/devtools/trace","handler (/srv/app/src/orders.ts:42:7)"]]`,
 })
 
 const twoRoots = [
   span({ spanId: "poll", name: "poll", status: succeededBetween("0", "1000000") }),
-  span({ spanId: "request", name: "request", status: succeededBetween("0", "3000000") })
+  span({ spanId: "request", name: "request", status: succeededBetween("0", "3000000") }),
 ]
 
 const tracerWithOneSpan = (copies: Ref.Ref<ReadonlyArray<string>>): AppLayer =>
   Layer.effectDiscard(SpanStore.use((store) => store.ingest(reported(located)))).pipe(
-    Layer.provideMerge(appLayerOn(0, Terminal.layerRecording(copies)))
+    Layer.provideMerge(appLayerOn(0, Terminal.layerRecording(copies))),
   )
 
 const startOnClientsPane = async () => {
@@ -48,7 +48,7 @@ describe("keys that change focus, surface or mode act before the keys after them
 
     expect([setup.captureCharFrame().includes("checkout · #1 · active"), statusRow(setup)]).toEqual([
       false,
-      " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane  [/] section"
+      " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane  [/] section",
     ])
   })
 
@@ -60,7 +60,7 @@ describe("keys that change focus, surface or mode act before the keys after them
 
     expect({ copies: Ref.getUnsafe(copies), notice: noticeRow(setup) }).toEqual({
       copies: ["request"],
-      notice: " Copied the span ID of request: request"
+      notice: " Copied the span ID of request: request",
     })
   })
 
@@ -69,7 +69,7 @@ describe("keys that change focus, surface or mode act before the keys after them
     const opened = Ref.makeUnsafe<ReadonlyArray<SourceLocation>>([])
 
     const editor = Layer.mock(Editor)({
-      open: (location) => Ref.update(opened, Array.append(location)).pipe(Effect.as("code"))
+      open: (location) => Ref.update(opened, Array.append(location)).pipe(Effect.as("code")),
     })
 
     const setup = await startSession(Layer.merge(tracerWithOneSpan(copies), editor))
@@ -106,9 +106,9 @@ describe("keys that change focus, surface or mode act before the keys after them
     const setup = await startSession(
       Layer.effectDiscard(
         SpanStore.use((store) =>
-          Effect.forEach(twoRoots, (message) => store.ingest(reported(message)), { discard: true })
-        )
-      ).pipe(Layer.provideMerge(appLayerOn(0, Terminal.layerRecording(copies))))
+          Effect.forEach(twoRoots, (message) => store.ingest(reported(message)), { discard: true }),
+        ),
+      ).pipe(Layer.provideMerge(appLayerOn(0, Terminal.layerRecording(copies)))),
     )
 
     await pressInOneRead(setup, "\t]\t")
@@ -125,9 +125,9 @@ describe("keys that change focus, surface or mode act before the keys after them
     const setup = await startSession(
       Layer.effectDiscard(
         SpanStore.use((store) =>
-          Effect.forEach(twoRoots, (message) => store.ingest(reported(message)), { discard: true })
-        )
-      ).pipe(Layer.provideMerge(appLayerOn(0, Terminal.layerRecording(copies))))
+          Effect.forEach(twoRoots, (message) => store.ingest(reported(message)), { discard: true }),
+        ),
+      ).pipe(Layer.provideMerge(appLayerOn(0, Terminal.layerRecording(copies)))),
     )
 
     await press(setup, "]")
@@ -139,7 +139,7 @@ describe("keys that change focus, surface or mode act before the keys after them
 
     expect(Ref.getUnsafe(copies)).toEqual([
       "poll  count 1  ended 1  failed 0  err% 0%  p50 1.00ms  p95 1.00ms  p99 1.00ms  min 1.00ms  max 1.00ms  total 1.00ms  self 1.00ms  running 0",
-      "request"
+      "request",
     ])
   })
 })

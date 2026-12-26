@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { Array, Duration, Effect, Exit, Logger, Option, Result, Schema, Scope, Stream } from "effect"
 
 import { testEffect } from "@efftui/testing/effect-test.ts"
+
 import {
   InspectorClient,
   InspectorCommandFailed,
@@ -11,7 +12,7 @@ import {
   InspectorResponseInvalid,
   InspectorTimedOut,
   InspectorUnresponsive,
-  InspectorUrl
+  InspectorUrl,
 } from "./InspectorClient.ts"
 import { serveFakeInspector } from "./fixtures/fake-inspector.ts"
 import type { InspectorRequest } from "./fixtures/fake-inspector.ts"
@@ -43,11 +44,11 @@ it.live(
       expect(error.reason).toBeInstanceOf(InspectorConnectFailed)
       expect(error.reason).toMatchObject({ url: "ws://127.0.0.1:1/nobody" })
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 const answerAsNode = ({ id, method }: InspectorRequest): ReadonlyArray<Schema.JsonObject> => [
-  method === "Runtime.evaluate" ? { id, result: { result: { type: "boolean", value: false } } } : { id }
+  method === "Runtime.evaluate" ? { id, result: { result: { type: "boolean", value: false } } } : { id },
 ]
 
 it.live(
@@ -61,7 +62,7 @@ it.live(
 
       expect(error.reason).toEqual(new InspectorUnresponsive({ url: url.href, timeout: Duration.millis(200) }))
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 it.live(
@@ -69,7 +70,7 @@ it.live(
   () =>
     Effect.gen(function* () {
       const url = yield* serveFakeInspector((request) =>
-        request.method === "Runtime.evaluate" ? answerAsNode(request) : []
+        request.method === "Runtime.evaluate" ? answerAsNode(request) : [],
       )
 
       const inspector = yield* InspectorClient
@@ -79,7 +80,7 @@ it.live(
 
       expect(error.reason).toEqual(new InspectorTimedOut({ method: "Debugger.enable", timeout: Duration.millis(200) }))
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 it.live(
@@ -95,7 +96,7 @@ it.live(
       expect(connection.dialect).toBe("Cdp")
       expect(acknowledged).toEqual({})
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 it.live(
@@ -119,7 +120,7 @@ it.live(
       expect(firstIds).toHaveLength(2)
       expect(firstIds[0]).not.toBe(firstIds[1])
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 it.live(
@@ -129,7 +130,7 @@ it.live(
       const url = yield* serveFakeInspector((request) =>
         request.method === "Debugger.resume"
           ? [{ id: request.id, error: { message: "Debugger agent is not enabled" } }]
-          : answerAsNode(request)
+          : answerAsNode(request),
       )
 
       const inspector = yield* InspectorClient
@@ -141,11 +142,11 @@ it.live(
         new InspectorCommandFailed({
           method: "Debugger.resume",
           code: Option.none(),
-          detail: Option.some("Debugger agent is not enabled")
-        })
+          detail: Option.some("Debugger agent is not enabled"),
+        }),
       )
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 it.live(
@@ -159,7 +160,7 @@ it.live(
           if (logLevel === "Warn") {
             warnings.push(String(Array.ensure(message)[0]))
           }
-        })
+        }),
       ])
 
       const url = yield* serveFakeInspector((request) =>
@@ -167,12 +168,12 @@ it.live(
           ? [
               {
                 method: "Debugger.paused",
-                params: { reason: "other", callFrames: [{ location: { scriptId: "1", lineNumber: 0 } }] }
+                params: { reason: "other", callFrames: [{ location: { scriptId: "1", lineNumber: 0 } }] },
               },
               { method: "Debugger.resumed" },
-              { id: request.id }
+              { id: request.id },
             ]
-          : answerAsNode(request)
+          : answerAsNode(request),
       )
 
       const inspector = yield* InspectorClient
@@ -185,7 +186,7 @@ it.live(
       expect(first).toEqual(Option.some(expect.objectContaining({ method: "Debugger.resumed" })))
       expect(warnings).toEqual(["InspectorClient dropped an unreadable frame"])
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 it.live(
@@ -200,12 +201,12 @@ it.live(
       expect(error.reason).toBeInstanceOf(InspectorResponseInvalid)
       expect(error.reason).toMatchObject({ method: "Runtime.evaluate" })
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 describe.each<[InspectorRuntime, string]>([
   ["node", "'Nope.missing' wasn't found"],
-  ["bun", "'Nope' domain was not found"]
+  ["bun", "'Nope' domain was not found"],
 ])("InspectorClient connected to a %s inspector", (runtime, missingMethodMessage) => {
   it.live(
     "surfaces a rejected command with the inspector's error code and message",
@@ -221,11 +222,11 @@ describe.each<[InspectorRuntime, string]>([
           new InspectorCommandFailed({
             method: "Nope.missing",
             code: Option.some(-32_601),
-            detail: Option.some(missingMethodMessage)
-          })
+            detail: Option.some(missingMethodMessage),
+          }),
         )
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -248,11 +249,11 @@ describe.each<[InspectorRuntime, string]>([
 
         expect(error).toEqual(
           new InspectorError({
-            reason: new InspectorDisconnected({ method: "Runtime.evaluate", cause: Option.none() })
-          })
+            reason: new InspectorDisconnected({ method: "Runtime.evaluate", cause: Option.none() }),
+          }),
         )
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -272,9 +273,9 @@ describe.each<[InspectorRuntime, string]>([
         expect(error.reason).toBeInstanceOf(InspectorDisconnected)
         expect(error.reason).toMatchObject({
           method: "Runtime.evaluate",
-          cause: Option.some({ reason: { code: 1006 } })
+          cause: Option.some({ reason: { code: 1006 } }),
         })
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 })

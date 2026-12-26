@@ -7,16 +7,17 @@ import { FakeNpmRegistry } from "@efftui/release/testing/fake-npm-registry.ts"
 import { releaseServices } from "@efftui/release/testing/release-services.ts"
 import { stageStub, stubCheckout } from "@efftui/release/testing/stub-binary.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+
+import { PublishOutcome, Release } from "./Release.ts"
 import { CommandFailed, StagedFileMissing, TagMismatch, TarballMismatch } from "./error.ts"
 import { Version } from "./model.ts"
-import { PublishOutcome, Release } from "./Release.ts"
 import { targets } from "./targets.ts"
 
 const it = testEffect(Layer.mergeAll(releaseServices, FakeNpmRegistry.layer))
 
 const publishIn = (root: string, input: { readonly tag: Option.Option<string>; readonly dryRun: boolean }) =>
   Release.use((release) => release.publish(input)).pipe(
-    Effect.provide(Release.layer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})])))
+    Effect.provide(Release.layer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
   )
 
 const [, linuxArm64, linuxX64] = targets
@@ -27,7 +28,7 @@ const names = [
   "@markvella/efftui-darwin-arm64",
   "@markvella/efftui-linux-arm64",
   "@markvella/efftui-linux-x64",
-  "@markvella/efftui"
+  "@markvella/efftui",
 ]
 
 const stagedRelease = Effect.gen(function* () {
@@ -62,7 +63,7 @@ describe("release publish", () => {
         expect(error).toEqual(new TagMismatch({ tag: "v9.9.8", version: "9.9.9" }))
         expect(yield* registry.requests).toEqual([])
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -79,7 +80,7 @@ describe("release publish", () => {
         expect(error).toEqual(new StagedFileMissing({ names: ["@markvella/efftui-linux-arm64"] }))
         expect(yield* putNames).toEqual([])
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -99,12 +100,12 @@ describe("release publish", () => {
           new TarballMismatch({
             file: "markvella-efftui-linux-x64-9.9.9.tgz",
             expected: "@markvella/efftui-linux-x64@9.9.9",
-            actual: "@markvella/efftui-linux-x64@9.9.8"
-          })
+            actual: "@markvella/efftui-linux-x64@9.9.8",
+          }),
         )
         expect(yield* putNames).toEqual([])
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -127,10 +128,10 @@ describe("release publish", () => {
           "GET /@markvella%2fefftui-darwin-arm64/9.9.9",
           "GET /@markvella%2fefftui-linux-arm64/9.9.9",
           "GET /@markvella%2fefftui-linux-x64/9.9.9",
-          "GET /@markvella%2fefftui/9.9.9"
+          "GET /@markvella%2fefftui/9.9.9",
         ])
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -153,14 +154,14 @@ describe("release publish", () => {
           PublishOutcome.AlreadyPublished({ name: "@markvella/efftui-darwin-arm64" }),
           PublishOutcome.AlreadyPublished({ name: "@markvella/efftui-linux-arm64" }),
           PublishOutcome.Published({ name: "@markvella/efftui-linux-x64" }),
-          PublishOutcome.Published({ name: "@markvella/efftui" })
+          PublishOutcome.Published({ name: "@markvella/efftui" }),
         ])
         expect(Array.map(Array.drop(yield* putNames, 3), ([name]) => name)).toEqual([
           "@markvella/efftui-linux-x64",
-          "@markvella/efftui"
+          "@markvella/efftui",
         ])
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -174,7 +175,7 @@ describe("release publish", () => {
         expect(outcomes).toEqual(Array.map(names, (name) => PublishOutcome.DryRun({ name, alreadyPublished: false })))
         expect(yield* putNames).toEqual([])
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -198,11 +199,11 @@ describe("release publish", () => {
           "GET /@markvella%2fefftui-linux-x64/9.9.9",
           "GET /@markvella%2fefftui-linux-x64",
           "GET /@markvella%2fefftui/9.9.9",
-          "GET /@markvella%2fefftui"
+          "GET /@markvella%2fefftui",
         ])
         expect(yield* putNames).toEqual(Array.map(names, (name) => [name, "9.9.9", ["latest"]]))
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -220,7 +221,7 @@ describe("release publish", () => {
         expect(outcomes).toEqual(Array.map(names, (name) => PublishOutcome.DryRun({ name, alreadyPublished: true })))
         expect(yield* putNames).toEqual(Array.map(names, (name) => [name, "9.9.9", ["latest"]]))
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -234,17 +235,17 @@ describe("release publish", () => {
             Layer.mock(Git)({}),
             Layer.mock(GitHub)({}),
             // oxlint-disable-next-line efftui/no-private-config-provider-in-tests -- the provider stays private: the test proves publish reads the caller's config, not this one
-            ConfigProvider.layer(ConfigProvider.fromUnknown({ EFFTUI_NPM_REGISTRY: "http://127.0.0.1:9/" }))
-          ])
+            ConfigProvider.layer(ConfigProvider.fromUnknown({ EFFTUI_NPM_REGISTRY: "http://127.0.0.1:9/" })),
+          ]),
         )
 
         const outcomes = yield* Release.use((release) => release.publish({ tag: Option.none(), dryRun: false })).pipe(
-          Effect.provide(builtElsewhere)
+          Effect.provide(builtElsewhere),
         )
 
         expect(outcomes).toEqual(Array.map(names, (name) => PublishOutcome.Published({ name })))
         expect(yield* putNames).toEqual(Array.map(names, (name) => [name, "9.9.9", ["latest"]]))
       }),
-    60_000
+    60_000,
   )
 })

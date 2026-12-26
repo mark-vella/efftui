@@ -1,11 +1,12 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from "effect"
 
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { FakeGitHub, fakeToken } from "@efftui/release/testing/fake-github.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
-import { AssetConflict, RequestFailed } from "./error.ts"
+
 import { AssetOutcome, GitHub } from "./GitHub.ts"
+import { AssetConflict, RequestFailed } from "./error.ts"
 import { ReleaseId, Sha256 } from "./schema.ts"
 
 const it = testEffect(FakeGitHub.layer)
@@ -15,8 +16,8 @@ const itWithoutToken = testEffect(FakeGitHub.layerWithToken(Option.none()))
 const itUnconfigured = testEffect(
   GitHub.layer.pipe(
     Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
-    Layer.provide([BunServices.layer, BunCrypto.layer])
-  )
+    Layer.provide([BunServices.layer, BunCrypto.layer]),
+  ),
 )
 
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
@@ -56,15 +57,15 @@ describe("GitHub.ensureRelease", () => {
       expect(Array.map(requests, requestLine)).toEqual([
         "GET /repos/mark-vella/efftui/releases/tags/v1.0.0",
         "POST /repos/mark-vella/efftui/releases",
-        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0"
+        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0",
       ])
       expect(yield* Effect.forEach(posts, (request) => decodeJson(request.body))).toEqual([
-        { tag_name: "v1.0.0", name: "v1.0.0", generate_release_notes: true, prerelease: false, make_latest: "true" }
+        { tag_name: "v1.0.0", name: "v1.0.0", generate_release_notes: true, prerelease: false, make_latest: "true" },
       ])
       expect(created.tag).toBe("v1.0.0")
       expect(again.id).toBe(created.id)
       expect(again.assets).toEqual([])
-    })
+    }),
   )
 
   it.live("returns the release a lost create response already made", () =>
@@ -81,9 +82,9 @@ describe("GitHub.ensureRelease", () => {
       expect(Array.map(yield* fake.requests, requestLine)).toEqual([
         "GET /repos/mark-vella/efftui/releases/tags/v1.0.0",
         "POST /repos/mark-vella/efftui/releases",
-        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0"
+        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0",
       ])
-    })
+    }),
   )
 
   it.live("retries a create that failed after GitHub stored the release and returns that one release", () =>
@@ -101,11 +102,11 @@ describe("GitHub.ensureRelease", () => {
         "POST /repos/mark-vella/efftui/releases 502",
         "POST /repos/mark-vella/efftui/releases 422",
         "GET /repos/mark-vella/efftui/releases/tags/v1.0.0 200",
-        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0 200"
+        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0 200",
       ])
       expect([release.id, release.tag]).toEqual([ReleaseId.make(1), "v1.0.0"])
       expect(again.id).toBe(release.id)
-    })
+    }),
   )
 })
 
@@ -128,20 +129,20 @@ describe("GitHub.ensureAsset", () => {
           requestLine(request),
           request.contentType,
           request.contentLength,
-          request.body
-        ])
+          request.body,
+        ]),
       ).toEqual([
         [
           "POST /uploads/repos/mark-vella/efftui/releases/1/assets?name=efftui-linux-x64.tar.gz",
           "application/octet-stream",
           "1",
-          "a"
-        ]
+          "a",
+        ],
       ])
       expect(Array.map(reread.assets, (asset) => [asset.name, asset.uploaded, asset.digest])).toEqual([
-        [archive, true, Option.some(sha256OfA)]
+        [archive, true, Option.some(sha256OfA)],
       ])
-    })
+    }),
   )
 
   it.live("leaves an uploaded asset with the same digest alone", () =>
@@ -158,9 +159,9 @@ describe("GitHub.ensureAsset", () => {
 
       expect(outcome).toEqual(AssetOutcome.AlreadyPresent({ name: archive }))
       expect(Array.map(yield* fake.requests, requestLine)).toEqual([
-        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0"
+        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0",
       ])
-    })
+    }),
   )
 
   it.live("refuses to replace an uploaded asset with different content", () =>
@@ -179,15 +180,15 @@ describe("GitHub.ensureAsset", () => {
 
       expect(error).toEqual(new AssetConflict({ asset: archive, local: sha256OfB, remote: sha256OfA }))
       expect(Cause.pretty(Cause.fail(error))).toStartWith(
-        "GitHub.AssetConflict: Release asset efftui-linux-x64.tar.gz was not replaced because its content differs"
+        "GitHub.AssetConflict: Release asset efftui-linux-x64.tar.gz was not replaced because its content differs",
       )
       expect(error.message).toBe(
-        "Release asset efftui-linux-x64.tar.gz was not replaced because its content differs (local sha256:3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d, remote sha256:ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb). Ask the release owner to compare the local and published assets and decide which content to keep before continuing."
+        "Release asset efftui-linux-x64.tar.gz was not replaced because its content differs (local sha256:3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d, remote sha256:ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb). Ask the release owner to compare the local and published assets and decide which content to keep before continuing.",
       )
       expect(Array.map(yield* fake.requests, requestLine)).toEqual([
-        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0"
+        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0",
       ])
-    })
+    }),
   )
 
   it.live("deletes an unfinished upload and uploads the asset again", () =>
@@ -208,12 +209,12 @@ describe("GitHub.ensureAsset", () => {
         "GET /repos/mark-vella/efftui/releases/tags/v1.0.0",
         "DELETE /repos/mark-vella/efftui/releases/assets/2",
         "POST /uploads/repos/mark-vella/efftui/releases/1/assets?name=efftui-linux-x64.tar.gz",
-        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0"
+        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0",
       ])
       expect(Array.map(reread.assets, (asset) => [asset.name, asset.uploaded, asset.digest])).toEqual([
-        [archive, true, Option.some(sha256OfB)]
+        [archive, true, Option.some(sha256OfB)],
       ])
-    })
+    }),
   )
 
   it.live("reconciles an upload that a stale release snapshot did not show", () =>
@@ -229,9 +230,9 @@ describe("GitHub.ensureAsset", () => {
 
       expect([first, retried]).toEqual([
         AssetOutcome.Uploaded({ name: archive }),
-        AssetOutcome.AlreadyPresent({ name: archive })
+        AssetOutcome.AlreadyPresent({ name: archive }),
       ])
-    })
+    }),
   )
   it.live("reports an upload whose response was lost as already present", () =>
     Effect.gen(function* () {
@@ -250,12 +251,12 @@ describe("GitHub.ensureAsset", () => {
         "POST /uploads/repos/mark-vella/efftui/releases/1/assets?name=efftui-linux-x64.tar.gz 502",
         "POST /uploads/repos/mark-vella/efftui/releases/1/assets?name=efftui-linux-x64.tar.gz 422",
         "GET /repos/mark-vella/efftui/releases/tags/v1.0.0 200",
-        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0 200"
+        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0 200",
       ])
       expect(Array.map(reread.assets, (asset) => [asset.name, asset.uploaded, asset.digest])).toEqual([
-        [archive, true, Option.some(sha256OfA)]
+        [archive, true, Option.some(sha256OfA)],
       ])
-    })
+    }),
   )
 
   it.live("replaces an upload that a transient failure left open within the same call", () =>
@@ -277,12 +278,12 @@ describe("GitHub.ensureAsset", () => {
         "GET /repos/mark-vella/efftui/releases/tags/v1.0.0 200",
         "DELETE /repos/mark-vella/efftui/releases/assets/2 204",
         "POST /uploads/repos/mark-vella/efftui/releases/1/assets?name=efftui-linux-x64.tar.gz 201",
-        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0 200"
+        "GET /repos/mark-vella/efftui/releases/tags/v1.0.0 200",
       ])
       expect(Array.map(reread.assets, (asset) => [asset.name, asset.uploaded, asset.digest])).toEqual([
-        [archive, true, Option.some(sha256OfA)]
+        [archive, true, Option.some(sha256OfA)],
       ])
-    })
+    }),
   )
 })
 
@@ -303,10 +304,10 @@ describe("GitHub requests", () => {
       expect(error).toBeInstanceOf(RequestFailed)
       expect([error.operation, error.status]).toEqual(["findRelease", 401])
       expect(error.message).toBe(
-        "Could not read the GitHub release with HTTP 401: check EFFTUI_GITHUB_TOKEN has Contents write on the repository. Fix the reported cause, then rerun the same release github command with the same staged archives; existing releases and matching assets are reused."
+        "Could not read the GitHub release with HTTP 401: check EFFTUI_GITHUB_TOKEN has Contents write on the repository. Fix the reported cause, then rerun the same release github command with the same staged archives; existing releases and matching assets are reused.",
       )
       expect(printed).not.toContain(fakeToken)
-    })
+    }),
   )
 
   it.live("reports an undecodable success body without an HTTP status", () =>
@@ -324,9 +325,9 @@ describe("GitHub requests", () => {
       expect([error.operation, error.status, error.message]).toEqual([
         "findRelease",
         undefined,
-        "Could not read the GitHub release. Fix the reported cause, then rerun the same release github command with the same staged archives; existing releases and matching assets are reused."
+        "Could not read the GitHub release. Fix the reported cause, then rerun the same release github command with the same staged archives; existing releases and matching assets are reused.",
       ])
-    })
+    }),
   )
 
   it.live("sends the token, API version and media type on every request", () =>
@@ -349,12 +350,12 @@ describe("GitHub requests", () => {
         "DELETE /repos/mark-vella/efftui/releases/assets/2",
         "POST /uploads/repos/mark-vella/efftui/releases/1/assets?name=efftui-linux-x64.tar.gz",
         "GET /repos/mark-vella/efftui/releases/tags/v1.1.0-rc.1",
-        "POST /repos/mark-vella/efftui/releases"
+        "POST /repos/mark-vella/efftui/releases",
       ])
       expect(Array.map(requests, (request) => [request.authorization, request.apiVersion, request.accept])).toEqual(
-        Array.replicate(["Bearer github_pat_fake_0123456789abcdef", "2026-03-10", "application/vnd.github+json"], 5)
+        Array.replicate(["Bearer github_pat_fake_0123456789abcdef", "2026-03-10", "application/vnd.github+json"], 5),
       )
-    })
+    }),
   )
 })
 
@@ -369,7 +370,7 @@ describe("GitHub configuration", () => {
       expect(error).toBeInstanceOf(Config.ConfigError)
       expect(error.message).toContain("EFFTUI_GITHUB_TOKEN")
       expect(yield* fake.requests).toEqual([])
-    })
+    }),
   )
 
   itUnconfigured.live("builds with no GitHub settings and fails the operation that needs them", () =>
@@ -379,6 +380,6 @@ describe("GitHub configuration", () => {
       const error = yield* github.ensureRelease({ tag: "v1.0.0", prerelease: false }).pipe(Effect.flip)
 
       expect(error).toBeInstanceOf(Config.ConfigError)
-    })
+    }),
   )
 })

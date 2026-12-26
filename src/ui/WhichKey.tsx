@@ -2,8 +2,9 @@ import { Option } from "effect"
 
 import { useWhichKeyMenu } from "@efftui/keymap/hooks.ts"
 import type { WhichKeyMenu } from "@efftui/keymap/hooks.ts"
-import { frameTitle } from "./frame.ts"
+
 import { KeyRow, keyColumnWidth } from "./KeyRow.tsx"
+import { frameTitle } from "./frame.ts"
 import { useTheme } from "./use-theme.ts"
 
 const MenuPanel = ({ menu }: { readonly menu: WhichKeyMenu }) => {
@@ -42,5 +43,5 @@ const MenuPanel = ({ menu }: { readonly menu: WhichKeyMenu }) => {
 export const WhichKey = () =>
   Option.match(useWhichKeyMenu(), {
     onNone: () => null,
-    onSome: (menu) => <MenuPanel menu={menu} />
+    onSome: (menu) => <MenuPanel menu={menu} />,
   })

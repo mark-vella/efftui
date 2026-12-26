@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import { Array, Option, Order, String } from "effect"
 
-import { failedBetween, someParent, span, spanJson, startedAt, succeededBetween, ingestReported } from "./fixtures.ts"
-import * as SpanTree from "./SpanTree.ts"
 import * as DurationBuckets from "./DurationBuckets.ts"
 import { errorRate, operations, subtreeStats } from "./OperationStats.ts"
 import type { Operation } from "./OperationStats.ts"
+import * as SpanTree from "./SpanTree.ts"
+import { failedBetween, someParent, span, spanJson, startedAt, succeededBetween, ingestReported } from "./fixtures.ts"
 
 const treeOf = (messages: ReadonlyArray<SpanTree.Telemetry>) => Array.reduce(messages, SpanTree.empty, ingestReported)
 
@@ -14,7 +14,7 @@ const childOf = (parentId: string, name: string) => someParent(spanJson({ spanId
 const estimate = DurationBuckets.QuantileEstimate.$match({
   AtMost: ({ nanos }) => `AtMost ${Math.round(nanos)}`,
   Longest: ({ nanos }) => `Longest ${Math.round(nanos)}`,
-  Above: ({ nanos }) => `Above ${Math.round(nanos)}`
+  Above: ({ nanos }) => `Above ${Math.round(nanos)}`,
 })
 
 const figures = (operation: Operation) => ({
@@ -32,9 +32,9 @@ const figures = (operation: Operation) => ({
       self: latency.self,
       p50: estimate(latency.p50),
       p95: estimate(latency.p95),
-      p99: estimate(latency.p99)
-    }))
-  )
+      p99: estimate(latency.p99),
+    })),
+  ),
 })
 
 const byName = Order.mapInput(String.Order, (operation: Operation) => operation.name)
@@ -47,16 +47,16 @@ const request = [
     spanId: "query-a",
     name: "db.query",
     status: succeededBetween("1000000", "4000000"),
-    parent: childOf("request", "request")
+    parent: childOf("request", "request"),
   }),
   span({
     spanId: "query-b",
     name: "db.query",
     status: failedBetween("2000000", "6000000", "timeout"),
-    parent: childOf("request", "request")
+    parent: childOf("request", "request"),
   }),
   span({ spanId: "query-c", name: "db.query", status: startedAt("8000000"), parent: childOf("request", "request") }),
-  span({ spanId: "render", name: "render", status: startedAt("7000000"), parent: childOf("request", "request") })
+  span({ spanId: "render", name: "render", status: startedAt("7000000"), parent: childOf("request", "request") }),
 ]
 
 const retries = [
@@ -65,8 +65,8 @@ const retries = [
     spanId: "inner",
     name: "retry",
     status: succeededBetween("21000000", "25000000"),
-    parent: childOf("outer", "retry")
-  })
+    parent: childOf("outer", "retry"),
+  }),
 ]
 
 describe("OperationStats.operations", () => {
@@ -86,8 +86,8 @@ describe("OperationStats.operations", () => {
           self: 7_000_000,
           p50: "AtMost 3162278",
           p95: "Longest 4000000",
-          p99: "Longest 4000000"
-        }
+          p99: "Longest 4000000",
+        },
       },
       { name: "render", count: 1, running: 1, failed: 0, errorRate: null, latency: null },
       {
@@ -104,9 +104,9 @@ describe("OperationStats.operations", () => {
           self: 2_000_000,
           p50: "Longest 10000000",
           p95: "Longest 10000000",
-          p99: "Longest 10000000"
-        }
-      }
+          p99: "Longest 10000000",
+        },
+      },
     ])
   })
 
@@ -126,9 +126,9 @@ describe("OperationStats.operations", () => {
           self: 10_000_000,
           p50: "AtMost 4216965",
           p95: "Longest 10000000",
-          p99: "Longest 10000000"
-        }
-      }
+          p99: "Longest 10000000",
+        },
+      },
     ])
   })
 
@@ -139,13 +139,13 @@ describe("OperationStats.operations", () => {
         spanId: "forked",
         name: "forked",
         status: succeededBetween("3000", "9000"),
-        parent: childOf("handler", "handler")
-      })
+        parent: childOf("handler", "handler"),
+      }),
     ])
 
     expect(Array.map(figuresOf(tree), ({ name, latency }) => [name, latency?.self])).toEqual([
       ["forked", 6000],
-      ["handler", 3000]
+      ["handler", 3000],
     ])
   })
 
@@ -161,18 +161,18 @@ const leafUnder = (parentId: string, index: number) =>
     spanId: `${parentId}-leaf-${index}`,
     name: "leaf",
     status: succeededBetween(`${index * 1000}`, `${index * 1000 + 500}`),
-    parent: childOf(parentId, "child")
+    parent: childOf(parentId, "child"),
   })
 
 const wideTrace = [
   span({ spanId: "root", name: "root", status: startedAt("0") }),
   ...Array.makeBy(10, (child) =>
-    span({ spanId: `child-${child}`, name: "child", status: startedAt("0"), parent: childOf("root", "root") })
+    span({ spanId: `child-${child}`, name: "child", status: startedAt("0"), parent: childOf("root", "root") }),
   ),
   ...Array.flatMap(
     Array.makeBy(10, (child) => `child-${child}`),
-    (parentId) => Array.makeBy(100, (index) => leafUnder(parentId, index))
-  )
+    (parentId) => Array.makeBy(100, (index) => leafUnder(parentId, index)),
+  ),
 ]
 
 describe("OperationStats.subtreeStats", () => {
@@ -191,7 +191,7 @@ describe("OperationStats.subtreeStats", () => {
       leaves: Option.map(leavesAfter, (operation) => operation.count),
       untouchedKept: subtreeStats(after, Option.getOrThrow(SpanTree.find(after, "child-7"))) === untouchedStats,
       rootRenewed: subtreeStats(after, Option.getOrThrow(SpanTree.find(after, "root"))) !== rootStats,
-      rootLeavesBefore: rootStats.get("leaf")?.count
+      rootLeavesBefore: rootStats.get("leaf")?.count,
     }).toEqual({ leaves: Option.some(1001), untouchedKept: true, rootRenewed: true, rootLeavesBefore: 1000 })
   })
 })

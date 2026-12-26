@@ -11,7 +11,7 @@ const byStart = Order.mapInput(BigInt.Order, (interval: Interval) => interval.st
 const clippedTo = (within: Interval) => (interval: Interval) =>
   Option.liftPredicate(
     { start: BigInt.max(interval.start, within.start), end: BigInt.min(interval.end, within.end) },
-    ({ start, end }) => start < end
+    ({ start, end }) => start < end,
   )
 
 export const unionLength = (intervals: ReadonlyArray<Interval>) =>
@@ -23,9 +23,9 @@ export const unionLength = (intervals: ReadonlyArray<Interval>) =>
         { covered: 0n, reach: Array.headNonEmpty(sorted).start },
         ({ covered, reach }, { start, end }) => ({
           covered: end > reach ? covered + end - BigInt.max(start, reach) : covered,
-          reach: BigInt.max(reach, end)
-        })
-      ).covered
+          reach: BigInt.max(reach, end),
+        }),
+      ).covered,
   })
 
 export const uncovered = (span: Interval, children: ReadonlyArray<Interval>) =>

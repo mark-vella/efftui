@@ -1,11 +1,12 @@
 import { Array, Option } from "effect"
 
 import * as DurationBuckets from "@efftui/tracer/DurationBuckets.ts"
-import { boundNotes, estimateNote, isAbove, quantileFacts, quantiles, someQuantile } from "@efftui/tracer/quantiles.ts"
 import { errorRate } from "@efftui/tracer/OperationStats.ts"
 import type { Latency, Operation } from "@efftui/tracer/OperationStats.ts"
+import { boundNotes, estimateNote, isAbove, quantileFacts, quantiles, someQuantile } from "@efftui/tracer/quantiles.ts"
 import { estimateText, shortDuration } from "@efftui/tracer/span-text.ts"
 import * as Details from "@efftui/ui/details.ts"
+
 import { shortRate } from "./OperationsTable.ts"
 
 const shortValue = (estimate: DurationBuckets.QuantileEstimate) =>
@@ -14,7 +15,7 @@ const shortValue = (estimate: DurationBuckets.QuantileEstimate) =>
 const quantilesText = (latency: Latency, separator: string) =>
   Array.join(
     Array.map(quantiles, (shown) => `${shown.label} ${shortValue(shown.of(latency))}`),
-    separator
+    separator,
   )
 
 const countsText = (operation: Operation) =>
@@ -22,9 +23,9 @@ const countsText = (operation: Operation) =>
     [
       `${Option.match(operation.latency, { onNone: () => 0, onSome: ({ ended }) => ended })} ended`,
       `${operation.failed} failed${Option.match(errorRate(operation), { onNone: () => "", onSome: (rate) => ` (${shortRate(rate)} of ended)` })}`,
-      `${operation.running} running`
+      `${operation.running} running`,
     ],
-    " · "
+    " · ",
   )
 
 const lastSeenLines = (operation: Operation) =>
@@ -34,14 +35,14 @@ const latencyLines = (latency: Latency) => [
   ...quantileFacts(latency),
   Details.fact("min", shortDuration(latency.min)),
   Details.fact("max", shortDuration(latency.max)),
-  ...Array.map(estimateNote(latency), (note) => Details.text(note, "muted"))
+  ...Array.map(estimateNote(latency), (note) => Details.text(note, "muted")),
 ]
 
 const timeLines = (latency: Latency) => [
   Details.fact("total", shortDuration(latency.total)),
   Details.fact("self", shortDuration(latency.self)),
   Details.text("total merges same-name nesting", "muted"),
-  Details.text("self leaves out child span time", "muted")
+  Details.text("self leaves out child span time", "muted"),
 ]
 
 const openBucketLines = [Details.text("A > bound is the lower edge"), Details.text("of the open last bucket.")]
@@ -52,7 +53,7 @@ const estimatorLines = (latency: Latency) => [
   Details.text("A ≤ bound is a bucket's top,"),
   Details.text("cut to max and rounded up."),
   ...(someQuantile(latency, isAbove) ? openBucketLines : []),
-  Details.text("Spans count once they end.")
+  Details.text("Spans count once they end."),
 ]
 
 const noLatency = [Details.text("No span of this name ended yet.", "muted")]
@@ -68,9 +69,9 @@ export const operationDetails = (operation: Operation): Details.DetailsView => (
       onSome: (latency) => [
         ...Details.group("Latency · retained ended spans", latencyLines(latency)),
         ...Details.group("Time", timeLines(latency)),
-        ...Details.group("How these are estimated", estimatorLines(latency))
-      ]
-    })
+        ...Details.group("How these are estimated", estimatorLines(latency)),
+      ],
+    }),
   ],
   summary: [
     { line: Details.title(operation.name), rank: 0 },
@@ -82,27 +83,27 @@ export const operationDetails = (operation: Operation): Details.DetailsView => (
         { line: Details.text(quantilesText(latency, " · ")), rank: 2 },
         {
           line: Details.text(
-            `min ${shortDuration(latency.min)} · max ${shortDuration(latency.max)} · total ${shortDuration(latency.total)}`
+            `min ${shortDuration(latency.min)} · max ${shortDuration(latency.max)} · total ${shortDuration(latency.total)}`,
           ),
-          rank: 3
+          rank: 3,
         },
         {
           line: Details.text(
             Array.join(
               ["ended spans, all retained traces", ...Array.map(boundNotes(latency), ({ short }) => short)],
-              " · "
+              " · ",
             ),
-            "muted"
+            "muted",
           ),
-          rank: 4
-        }
-      ]
-    })
-  ]
+          rank: 4,
+        },
+      ],
+    }),
+  ],
 })
 
 export const noOperationDetails: Details.DetailsView = {
   title: "Selected operation",
   full: [Details.text("No span names yet.", "muted")],
-  summary: [{ line: Details.text("No span names yet.", "muted"), rank: 0 }]
+  summary: [{ line: Details.text("No span names yet.", "muted"), rank: 0 }],
 }

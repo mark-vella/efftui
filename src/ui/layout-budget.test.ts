@@ -10,7 +10,7 @@ describe("the layout budget", () => {
     expect([wide, tableRows(wide), detailsArea(wide)]).toEqual([
       { beside: true, roomy: true, main: { columns: 103, rows: 35 }, details: { columns: 57, rows: 35 } },
       29,
-      { columns: 53, rows: 33 }
+      { columns: 53, rows: 33 },
     ])
   })
 
@@ -24,7 +24,7 @@ describe("the layout budget", () => {
       false,
       6,
       { columns: 80, rows: 5 },
-      { columns: 78, rows: 11 }
+      { columns: 78, rows: 11 },
     ])
   })
 
@@ -32,7 +32,7 @@ describe("the layout budget", () => {
     expect([
       split({ columns: 80, rows: 13 }, "row").details.rows,
       split({ columns: 80, rows: 7 }, "row").details.rows,
-      split({ columns: 80, rows: 2 }, "row").details.rows
+      split({ columns: 80, rows: 2 }, "row").details.rows,
     ]).toEqual([5, 3, 2])
   })
 
@@ -40,7 +40,7 @@ describe("the layout budget", () => {
     expect([
       split({ columns: 100, rows: 30 }, "row").details.columns,
       split({ columns: 200, rows: 30 }, "row").details.columns,
-      split({ columns: 120, rows: 15 }, "row").roomy
+      split({ columns: 120, rows: 15 }, "row").roomy,
     ]).toEqual([36, 60, false])
   })
 
@@ -50,13 +50,13 @@ describe("the layout budget", () => {
         const layout = split({ columns: 80, rows }, "flame")
 
         return [layout.main.rows, layout.details.rows]
-      })
+      }),
     ).toEqual([
       [22, 12],
       [12, 6],
       [5, 3],
       [4, 1],
-      [2, 0]
+      [2, 0],
     ])
   })
 
@@ -65,12 +65,12 @@ describe("the layout budget", () => {
       split({ columns: 80, rows: 19 }, "clients"),
       split({ columns: 80, rows: 9 }, "clients").beside,
       split({ columns: 80, rows: 8 }, "clients"),
-      split({ columns: 120, rows: 30 }, "clients").details
+      split({ columns: 120, rows: 30 }, "clients").details,
     ]).toEqual([
       { beside: false, roomy: false, main: { columns: 80, rows: 14 }, details: { columns: 80, rows: 5 } },
       false,
       { beside: true, roomy: false, main: { columns: 46, rows: 8 }, details: { columns: 34, rows: 8 } },
-      { columns: 43, rows: 30 }
+      { columns: 43, rows: 30 },
     ])
   })
 })
@@ -80,11 +80,11 @@ describe("the Metrics Charts budget", () => {
     expect([
       chartsSplit({ columns: 160, rows: 35 }),
       chartsSplit({ columns: 120, rows: 30 }),
-      chartsSplit({ columns: 100, rows: 12 })
+      chartsSplit({ columns: 100, rows: 12 }),
     ]).toEqual([
       ChartsSplit.Beside({ roomy: true, list: { columns: 70, rows: 35 }, details: { columns: 90, rows: 35 } }),
       ChartsSplit.Beside({ roomy: true, list: { columns: 52, rows: 30 }, details: { columns: 68, rows: 30 } }),
-      ChartsSplit.Beside({ roomy: false, list: { columns: 48, rows: 12 }, details: { columns: 52, rows: 12 } })
+      ChartsSplit.Beside({ roomy: false, list: { columns: 48, rows: 12 }, details: { columns: 52, rows: 12 } }),
     ])
   })
 
@@ -93,13 +93,13 @@ describe("the Metrics Charts budget", () => {
       ChartsSplit.Stacked({
         list: { columns: 80, rows: 5 },
         distribution: { columns: 40, rows: 14 },
-        history: { columns: 40, rows: 14 }
+        history: { columns: 40, rows: 14 },
       }),
       ChartsSplit.Stacked({
         list: { columns: 81, rows: 3 },
         distribution: { columns: 40, rows: 5 },
-        history: { columns: 41, rows: 5 }
-      })
+        history: { columns: 41, rows: 5 },
+      }),
     ])
   })
 })

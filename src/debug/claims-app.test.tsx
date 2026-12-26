@@ -1,7 +1,4 @@
-import { BunCrypto } from "@effect/platform-bun"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { act } from "react"
 import {
   Context,
   DateTime,
@@ -13,9 +10,11 @@ import {
   PubSub,
   Scope,
   Stream,
-  SubscriptionRef
+  SubscriptionRef,
 } from "effect"
+import { act } from "react"
 
+import { BunCrypto } from "@effect/platform-bun"
 import { appLayerOn, remoteAppLayerWith } from "@efftui/app/runtime.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
@@ -28,14 +27,13 @@ import {
   DetachReason,
   LeaseGeneration,
   LeaseToken,
-  PauseGeneration
+  PauseGeneration,
 } from "@efftui/debugger/DebugAuthority.ts"
 import type { Consumer, DebuggerUpdate } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
 import { RemoteConnection, RemoteSession } from "@efftui/remote/RemoteSession.ts"
-import { SessionNotAdopted } from "@efftui/session/error.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
-import { DebugControl } from "./control.ts"
+import { SessionNotAdopted } from "@efftui/session/error.ts"
 import {
   closeSession,
   frameShowing,
@@ -45,13 +43,16 @@ import {
   nextFrame,
   press,
   pressLeader,
-  statusRow
+  statusRow,
 } from "@efftui/testing/app-session.ts"
 import { checkoutSession, checkoutUrl, attachableTo } from "@efftui/testing/debug-session.ts"
 import { onDisk } from "@efftui/testing/disk.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
 import { attachToPausedSession, showFocused } from "@efftui/testing/populated-app.ts"
 import { InSession, remoteOverSession, replaceableSession } from "@efftui/testing/remote-session.ts"
+import type { TestRendererSetup } from "@opentui/core/testing"
+
+import { DebugControl } from "./control.ts"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(20)))
 
@@ -59,7 +60,7 @@ const otherTui: Consumer = { kind: "tui", name: "efftui@1" }
 
 const sizes = [
   { width: 160, height: 40 },
-  { width: 80, height: 24 }
+  { width: 80, height: 24 },
 ] as const
 
 type Size = (typeof sizes)[number]
@@ -76,9 +77,9 @@ const kept = async (setup: TestRendererSetup, name: string, { width, height }: S
         FileSystem.FileSystem.use((fs) =>
           fs
             .makeDirectory(directory, { recursive: true })
-            .pipe(Effect.andThen(fs.writeFileString(`${directory}/${name}-${width}x${height}.txt`, frame)))
-        )
-      )
+            .pipe(Effect.andThen(fs.writeFileString(`${directory}/${name}-${width}x${height}.txt`, frame))),
+        ),
+      ),
   })
 
   return frame
@@ -97,18 +98,18 @@ const embedded = async (size: Size, app = attachableTo(checkoutSession)) => {
 const pausedCheckout = {
   ...checkoutSession,
   state: Stream.make(DebuggeeState.Paused({ reason: "other", location: Option.none() })).pipe(
-    Stream.concat(Stream.never)
-  )
+    Stream.concat(Stream.never),
+  ),
 }
 
 const remoteAuthority = DebugAuthority.layerWithoutDependencies.pipe(
   Layer.provide([
     Layer.succeed(
       CurrentSession,
-      CurrentSession.of({ attach: () => Effect.succeed(pausedCheckout), detach: Effect.void })
+      CurrentSession.of({ attach: () => Effect.succeed(pausedCheckout), detach: Effect.void }),
     ),
-    BunCrypto.layer
-  ])
+    BunCrypto.layer,
+  ]),
 )
 
 const remote = async (size: Size) => {
@@ -123,13 +124,13 @@ const remote = async (size: Size) => {
     setup,
     scope,
     authority: Context.get(context, InSession).authority,
-    remote: Context.get(context, RemoteSession)
+    remote: Context.get(context, RemoteSession),
   }
 }
 
 const modes = [
   { mode: "embedded", start: embedded },
-  { mode: "client", start: remote }
+  { mode: "client", start: remote },
 ] as const
 
 const claimed = <E,>(scope: Scope.Scope, claim: Effect.Effect<unknown, E>) => inScope(scope, Effect.orDie(claim))
@@ -181,7 +182,7 @@ const running = (generation: number) => ({
   authorityId: Option.some(AuthorityId.make("authority")),
   controller: Option.some({ consumer: tuiConsumer, lastSeen: DateTime.makeUnsafe(0) }),
   agentControl: false,
-  agentControlSetBy: Option.none()
+  agentControlSetBy: Option.none(),
 })
 
 describe("foreign TUI claims in the rendered TUI", () => {
@@ -200,16 +201,16 @@ describe("foreign TUI claims in the rendered TUI", () => {
             setup,
             `${mode}-other-agent-control`,
             size,
-            "agent control on"
+            "agent control on",
           )
 
           expect([clientsStatus, debugStatus].map((row) => row.split(" │ ")[0])).toEqual([
             " ● agent control on by tui:efftui@1",
-            " ● agent control on by tui:efftui@1"
+            " ● agent control on by tui:efftui@1",
           ])
           expect(debug).toEqual([
             "No debug session. Attach with ctrl+x d a.",
-            "Agent control on, set by tui:efftui@1. Block with ctrl+x d g."
+            "Agent control on, set by tui:efftui@1. Block with ctrl+x d g.",
           ])
         } finally {
           await closeSession()
@@ -227,7 +228,7 @@ describe("foreign TUI claims in the rendered TUI", () => {
           expect(clientsStatus).toStartWith(" ● debug paused │ ● debugger held by tui:efftui@1 │")
           expect(debug).toEqual([
             "Paused on a defect raised at payment.ts:84:12.",
-            "tui:efftui@1 holds the debugger. Agent control off. Allow with ctrl+x d g."
+            "tui:efftui@1 holds the debugger. Agent control off. Allow with ctrl+x d g.",
           ])
         } finally {
           await closeSession()
@@ -269,7 +270,7 @@ describe("foreign TUI claims in the rendered TUI", () => {
           const { clientsStatus, debug } = await seen(setup, `${mode}-own-label-agent-control`, size, "not this TUI")
 
           expect(clientsStatus).toStartWith(
-            wide ? ` ● agent control on by ${thisTui}, not this TUI │` : " ● agent control on by tui:"
+            wide ? ` ● agent control on by ${thisTui}, not this TUI │` : " ● agent control on by tui:",
           )
           expect(clientsStatus).toContain(`, not this TUI │ ${pinnedHints}`)
           expect(debug[1]).toStartWith(`Agent control on, set by ${thisTui}, not this TUI.`)
@@ -288,14 +289,14 @@ describe("foreign TUI claims in the rendered TUI", () => {
           const { clientsStatus, debug } = await seen(setup, `${mode}-own-label-lease`, size, "not this TUI")
 
           expect(clientsStatus).toStartWith(
-            wide ? ` ● debugger held by ${thisTui}, not this TUI │` : " ● debugger held by tui:"
+            wide ? ` ● debugger held by ${thisTui}, not this TUI │` : " ● debugger held by tui:",
           )
           expect(clientsStatus).toContain(`, not this TUI │ ${pinnedHints}`)
           expect(debug[1]).toStartWith("tui:")
           expect(debug[1]).toContain(
             wide
               ? " holds the debugger, not this TUI. Agent control off. Allow with ctrl+x d g."
-              : " holds the debugger, not this TUI. Allow with ctrl+x d g."
+              : " holds the debugger, not this TUI. Allow with ctrl+x d g.",
           )
         } finally {
           await closeSession()
@@ -325,7 +326,7 @@ describe("foreign TUI claims in the rendered TUI", () => {
           expect(on.clientsStatus).toStartWith(" ● debug paused │ q quit")
           expect(on.debug).toEqual([
             "Paused on a defect raised at payment.ts:84:12. Resume with ctrl+x d p.",
-            "Agent control on. Block with ctrl+x d g."
+            "Agent control on. Block with ctrl+x d g.",
           ])
           expect(off).toBe("Agent control off. Allow with ctrl+x d g.")
           expect(statusRow(setup)).toStartWith(" ● debug paused │ q quit")
@@ -348,7 +349,7 @@ describe("foreign TUI claims in the rendered TUI", () => {
       expect(details).toEqual([
         "No debug session",
         "Start your program with node --inspect or bun --inspect, then attach.",
-        ""
+        "",
       ])
     } finally {
       await closeSession()
@@ -360,7 +361,7 @@ describe("foreign TUI claims in the rendered TUI", () => {
 
     const { setup, scope, authority } = await embedded(
       size,
-      attachableTo(checkoutSession, { state: DebuggeeState.Running() })
+      attachableTo(checkoutSession, { state: DebuggeeState.Running() }),
     )
 
     try {
@@ -391,13 +392,16 @@ describe("foreign TUI claims in the rendered TUI", () => {
 
         await inScope(
           scope,
-          SubscriptionRef.set(link.connection, RemoteConnection.Connected({ ...connected, version: "0.0.1", readOnly }))
+          SubscriptionRef.set(
+            link.connection,
+            RemoteConnection.Connected({ ...connected, version: "0.0.1", readOnly }),
+          ),
         )
         await frameShowing(setup, "read-only")
         await claimed(scope, authority.setAgentControl({ enabled: true, by: { kind: "tui", name: "setter" } }))
         await claimed(
           scope,
-          authority.attach({ consumer: { kind: "tui", name: "holder" }, lease: Option.none(), url: checkoutUrl })
+          authority.attach({ consumer: { kind: "tui", name: "holder" }, lease: Option.none(), url: checkoutUrl }),
         )
         await frameShowing(setup, wide ? "debug paused │ ● debugger held" : "debugger held")
         await kept(setup, "client-combined-clients", size)
@@ -415,7 +419,7 @@ describe("foreign TUI claims in the rendered TUI", () => {
         expect(clientsStatus).toStartWith(shown)
         expect(statusRow(setup)).toStartWith(shown)
         expect(controlRows(setup)[1]).toBe(
-          `tui:holder holds the debugger. Agent control on, set by tui:setter.${wide ? " Block with ctrl+x d g." : ""}`
+          `tui:holder holds the debugger. Agent control on, set by tui:setter.${wide ? " Block with ctrl+x d g." : ""}`,
         )
       } finally {
         await closeSession()
@@ -424,7 +428,7 @@ describe("foreign TUI claims in the rendered TUI", () => {
 
     for (const { name, holder, short } of [
       { name: "long", holder: `LONG${"x".repeat(800)}`, short: "tui:LON…" },
-      { name: "hostile", holder: "malicious\n\u001b[2J\u202ereversed👩‍💻", short: "tui:mal…" }
+      { name: "hostile", holder: "malicious\n\u001b[2J\u202ereversed👩‍💻", short: "tui:mal…" },
     ]) {
       test(`a ${name} claimant label leaves the claims, their fixed words and the toggle key whole, ${size.width}x${size.height}`, async () => {
         const { setup, scope, authority } = await embedded(size)
@@ -439,7 +443,7 @@ describe("foreign TUI claims in the rendered TUI", () => {
           expect(segments(clientsStatus)).toEqual(
             wide
               ? [expect.stringMatching(/^● debugger held by tui:\S/), "● agent control on by tui:setter"]
-              : [`● debugger held by ${short}`, "● agent control on by tui:set…"]
+              : [`● debugger held by ${short}`, "● agent control on by tui:set…"],
           )
           expect(clientsStatus).toContain(wide ? `│ ${pinnedHints}` : "│ q quit  ? help")
           expect(debug[1]).toStartWith("tui:")
@@ -460,7 +464,7 @@ describe("foreign TUI claims in the rendered TUI", () => {
         setter: { kind: "tui", name: "setter" },
         shown: wide
           ? ["● debugger held by tui:holder", "● agent control on by tui:setter"]
-          : ["● debugger held by tui:hol…", "● agent control on by tui:set…"]
+          : ["● debugger held by tui:hol…", "● agent control on by tui:set…"],
       },
       {
         name: "a lease under this TUI's label and another label's agent control",
@@ -469,7 +473,7 @@ describe("foreign TUI claims in the rendered TUI", () => {
         setter: { kind: "tui", name: "setter" },
         shown: wide
           ? [`● debugger held by ${thisTui}, not this TUI`, "● agent control on by tui:setter"]
-          : ["● debugger held, not this TUI", "● agent control on by tui:set…"]
+          : ["● debugger held, not this TUI", "● agent control on by tui:set…"],
       },
       {
         name: "another label's lease and agent control under this TUI's label",
@@ -478,8 +482,8 @@ describe("foreign TUI claims in the rendered TUI", () => {
         setter: tuiConsumer,
         shown: wide
           ? ["● debugger held by tui:holder", `● agent control on by ${thisTui}, not this TUI`]
-          : ["● debugger held by tui:hol…", "● agent control on, not this TUI"]
-      }
+          : ["● debugger held by tui:hol…", "● agent control on, not this TUI"],
+      },
     ] as const) {
       test(`${name} keep a status segment each, naming who did what, on every surface, ${size.width}x${size.height}`, async () => {
         const { setup, scope, authority } = await embedded(size)
@@ -509,12 +513,12 @@ describe("foreign TUI claims in the rendered TUI", () => {
 
         expect(segments(clientsStatus)).toEqual([
           "● debugger held by tui:…",
-          wide ? "● agent control on by tui:setter" : "● agent control on by tui:set…"
+          wide ? "● agent control on by tui:setter" : "● agent control on by tui:set…",
         ])
         expect(debug[1]).toBe(
           wide
             ? "tui:… holds the debugger. Agent control on, set by tui:setter. Block with ctrl+x d g."
-            : "tui:… holds the debugger. Agent control on, not by this TUI. Block: ctrl+x d g"
+            : "tui:… holds the debugger. Agent control on, not by this TUI. Block: ctrl+x d g",
         )
       } finally {
         await closeSession()
@@ -535,9 +539,9 @@ describe("foreign TUI claims in the rendered TUI", () => {
               authorityId: Option.some(AuthorityId.make("authority")),
               attachmentGeneration: AttachmentGeneration.make(2),
               dialect: "Cdp" as const,
-              foundPauseOnDefects: false
-            })
-        })
+              foundPauseOnDefects: false,
+            }),
+        }),
       )
 
       const { setup } = await mountSession(debugServices.pipe(Layer.provideMerge(appLayerOn(0))), { ...size, scope })
@@ -553,8 +557,8 @@ describe("foreign TUI claims in the rendered TUI", () => {
           scope,
           PubSub.publish(changes, {
             status: running(2),
-            change: DebuggerChange.cases.Attached.make({ holder: tuiConsumer, foundPauseOnDefects: false })
-          })
+            change: DebuggerChange.cases.Attached.make({ holder: tuiConsumer, foundPauseOnDefects: false }),
+          }),
         )
         await frameShowing(setup, "debug running")
         await inScope(
@@ -563,18 +567,18 @@ describe("foreign TUI claims in the rendered TUI", () => {
             status: {
               ...running(1),
               state: DebuggerState.cases.Detached.make({}),
-              controller: Option.none()
+              controller: Option.none(),
             },
             change: DebuggerChange.cases.LeaseEnded.make({
               holder: tuiConsumer,
-              reason: DetachReason.cases.HolderReleased.make({})
-            })
-          })
+              reason: DetachReason.cases.HolderReleased.make({}),
+            }),
+          }),
         )
         await frameWithout(setup, "debug running")
         await inScope(
           scope,
-          PubSub.publish(changes, { status: running(2), change: DebuggerChange.cases.Resumed.make({}) })
+          PubSub.publish(changes, { status: running(2), change: DebuggerChange.cases.Resumed.make({}) }),
         )
         await showFocused(setup, "context")
         await frameShowing(setup, "debug running")
@@ -583,7 +587,7 @@ describe("foreign TUI claims in the rendered TUI", () => {
         expect(statusRow(setup)).toStartWith(" ● debug running │ q quit")
         expect(controlRows(setup)).toEqual([
           "Running. Pause with ctrl+x d p, or wait for a debugger statement.",
-          "Agent control off. Allow with ctrl+x d g."
+          "Agent control off. Allow with ctrl+x d g.",
         ])
       } finally {
         await closeSession()
@@ -612,18 +616,18 @@ describe("a lease under this TUI's label in a session that replaced the one it a
         await frameShowing(setup, "debug paused")
         await claimed(
           scope,
-          replaceable.replace((next) => next.acquire(tuiConsumer))
+          replaceable.replace((next) => next.acquire(tuiConsumer)),
         )
 
         const { clientsStatus, debug, details } = await seen(
           setup,
           "client-replacement-own-label-lease",
           size,
-          "not this TUI"
+          "not this TUI",
         )
 
         expect(clientsStatus).toStartWith(
-          wide ? ` ● debugger held by ${thisTui}, not this TUI │` : " ● debugger held by tui:"
+          wide ? ` ● debugger held by ${thisTui}, not this TUI │` : " ● debugger held by tui:",
         )
         expect(clientsStatus).toContain(`, not this TUI │ ${pinnedHints}`)
         expect(debug[0]).toBe("No debug session.")

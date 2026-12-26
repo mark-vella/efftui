@@ -9,7 +9,7 @@ import { run } from "./process.ts"
 /** The registry npm publishes to and installs from, with a trailing slash. */
 export const registry = Config.String("EFFTUI_NPM_REGISTRY").pipe(
   Config.withDefault("https://registry.npmjs.org/"),
-  Config.map(String.replace(/\/*$/, "/"))
+  Config.map(String.replace(/\/*$/, "/")),
 )
 
 const provenance = Config.Boolean("EFFTUI_NPM_PROVENANCE").pipe(Config.withDefault(true))
@@ -17,7 +17,7 @@ const provenance = Config.Boolean("EFFTUI_NPM_PROVENANCE").pipe(Config.withDefau
 const PackFile = Schema.Struct({ path: Schema.String, mode: Schema.Int })
 
 const PackOutput = Schema.fromJsonString(
-  Schema.Tuple([Schema.Struct({ filename: Schema.String, files: Schema.Array(PackFile) })])
+  Schema.Tuple([Schema.Struct({ filename: Schema.String, files: Schema.Array(PackFile) })]),
 )
 
 const decodePackOutput = Schema.decodeEffect(PackOutput)
@@ -25,13 +25,14 @@ const decodePackOutput = Schema.decodeEffect(PackOutput)
 export const pack = Effect.fn("npm.pack")(function* (directory: string, destination: string) {
   const stdout = yield* run(
     ChildProcess.make("npm", ["pack", "--json", "--pack-destination", destination], { cwd: directory }),
-    "npm pack"
+    "npm pack",
   )
 
   const [packed] = yield* decodePackOutput(stdout).pipe(
     Effect.mapError(
-      (cause) => new CommandFailed({ command: "npm pack", detail: `unreadable --json output: ${cause.message}`, cause })
-    )
+      (cause) =>
+        new CommandFailed({ command: "npm pack", detail: `unreadable --json output: ${cause.message}`, cause }),
+    ),
   )
 
   return packed
@@ -54,8 +55,8 @@ export const isPublished = Effect.fn("npm.isPublished")(function* (name: string,
     404: () => Effect.succeed(false),
     orElse: (unexpected) =>
       Effect.fail(
-        new RegistryUnavailable({ packageName: name, status: unexpected.status, cause: `HTTP ${unexpected.status}` })
-      )
+        new RegistryUnavailable({ packageName: name, status: unexpected.status, cause: `HTTP ${unexpected.status}` }),
+      ),
   })
 })
 
@@ -84,14 +85,14 @@ export const publishTarball = Effect.fn("npm.publish")(function* (input: {
     "--registry",
     base,
     ...(withProvenance ? ["--provenance"] : []),
-    ...(input.dryRun ? ["--dry-run"] : [])
+    ...(input.dryRun ? ["--dry-run"] : []),
   ]
 
   return yield* run(ChildProcess.make("npm", args, { cwd: input.cwd }), "npm publish").pipe(
     Effect.as(true),
     Effect.catchIf(
       (error) => alreadyPublished.test(error.detail),
-      () => Effect.succeed(false)
-    )
+      () => Effect.succeed(false),
+    ),
   )
 })

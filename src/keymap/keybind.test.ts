@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { Effect, Record, Schema } from "effect"
 
 import { it } from "@efftui/testing/effect-test.ts"
+
 import { Definitions, KeybindOverrides, resolveKeybinds } from "./keybind.ts"
 import type { Keybinds } from "./keybind.ts"
 
@@ -63,7 +64,7 @@ describe("KeybindOverrides", () => {
         decodeOverrides({ leader: "+" }),
         decodeOverrides({ leader: { name: "a", ctrl: true } }),
         decodeOverrides({ leader: "ctrl+X" }),
-        decodeOverrides({ leader: { name: "X", ctrl: true } })
+        decodeOverrides({ leader: { name: "X", ctrl: true } }),
       ])
 
       expect(overrides).toEqual([
@@ -72,9 +73,9 @@ describe("KeybindOverrides", () => {
         { leader: "+" },
         { leader: { name: "a", ctrl: true } },
         { leader: "ctrl+X" },
-        { leader: { name: "X", ctrl: true } }
+        { leader: { name: "X", ctrl: true } },
       ])
-    })
+    }),
   )
 
   it.effect("a command binding accepts an upper-case letter written with a modifier", () =>
@@ -83,11 +84,11 @@ describe("KeybindOverrides", () => {
         pane_next: "ctrl+A",
         tracer_reset: "shift+R",
         tracer_toggle: "hyper+R",
-        details_down: [{ name: "J", shift: true }, "down"]
+        details_down: [{ name: "J", shift: true }, "down"],
       }
 
       expect(yield* decodeOverrides(overrides)).toEqual(overrides)
-    })
+    }),
   )
 
   for (const [where, overrides, issue] of [
@@ -95,12 +96,12 @@ describe("KeybindOverrides", () => {
     ["a key in a sequence", { go_metrics: "<leader>pM" }, 'write "M" as "shift+m"\n  at ["go_metrics"]'],
     ["one key of a list", { details_down: ["J", "down"] }, 'write "J" as "shift+j"\n  at ["details_down"][0]'],
     ["the leader", { leader: "X" }, 'write "X" as "shift+x"\n  at ["leader"]'],
-    ["the leader's key stroke", { leader: { name: "X" } }, 'write "X" as "shift+x"\n  at ["leader"]']
+    ["the leader's key stroke", { leader: { name: "X" } }, 'write "X" as "shift+x"\n  at ["leader"]'],
   ] as const) {
     it.effect(`an upper-case letter without shift as ${where} is rejected with a message naming its shift form`, () =>
       Effect.gen(function* () {
         expect(yield* overridesIssue(overrides)).toBe(`Expected lower-case key names; ${issue}`)
-      })
+      }),
     )
   }
 
@@ -120,26 +121,26 @@ describe("KeybindOverrides", () => {
     ["an empty string", ""],
     ["an unfinished modifier", "ctrl+"],
     ["a modified key followed by another key", "ctrl+x a"],
-    ["a control character", "\u0000"]
+    ["a control character", "\u0000"],
   ] as const) {
     it.effect(`the leader rejects ${kind} with a message asking for exactly one key`, () =>
       Effect.gen(function* () {
         expect(yield* leaderIssue(leader)).toBe(
-          'Expected exactly one key for the leader, such as "ctrl+x" or "space"\n  at ["leader"]'
+          'Expected exactly one key for the leader, such as "ctrl+x" or "space"\n  at ["leader"]',
         )
-      })
+      }),
     )
   }
 
   for (const [kind, leader] of [
     ["an empty name", { name: "" }],
     ["two keys in one name", { name: "ab" }],
-    ["a modifier written into the name", { name: "ctrl+x", ctrl: true }]
+    ["a modifier written into the name", { name: "ctrl+x", ctrl: true }],
   ] as const) {
     it.effect(`the leader rejects a key stroke with ${kind} with a message asking for one key name`, () =>
       Effect.gen(function* () {
         expect(yield* leaderIssue(leader)).toBe('Expected one key name, such as "x" or "tab"\n  at ["leader"]["name"]')
-      })
+      }),
     )
   }
 
@@ -147,22 +148,22 @@ describe("KeybindOverrides", () => {
     ["an unfinished modifier", "ctrl+"],
     ["an empty string", ""],
     ["an unknown token", "<lead>pn"],
-    ["a key name with a space in it", "ctrl+x a"]
+    ["a key name with a space in it", "ctrl+x a"],
   ] as const) {
     it.effect(`a command binding rejects ${kind} with a message naming the command`, () =>
       Effect.gen(function* () {
         expect(yield* overridesIssue({ pane_next: binding })).toBe(
-          'Use a key or key sequence, such as "ctrl+x", "tab" or "<leader>pm"\n  at ["pane_next"]'
+          'Use a key or key sequence, such as "ctrl+x", "tab" or "<leader>pm"\n  at ["pane_next"]',
         )
-      })
+      }),
     )
   }
 
   it.effect("a command binding list rejects the one entry the keymap cannot bind", () =>
     Effect.gen(function* () {
       expect(yield* overridesIssue({ pane_next: ["n", "ctrl+"] })).toBe(
-        'Use a key or key sequence, such as "ctrl+x", "tab" or "<leader>pm"\n  at ["pane_next"][1]'
+        'Use a key or key sequence, such as "ctrl+x", "tab" or "<leader>pm"\n  at ["pane_next"][1]',
       )
-    })
+    }),
   )
 })

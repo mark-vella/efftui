@@ -4,8 +4,8 @@ export class ThemeNotSaved extends Schema.TaggedError<ThemeNotSaved, { readonly 
   "ThemeState.ThemeNotSaved",
   {
     reason: Schema.String,
-    cause: Schema.Defect()
-  }
+    cause: Schema.Defect(),
+  },
 ) {
   override get message() {
     return `Could not save the theme for future runs: ${this.reason}`

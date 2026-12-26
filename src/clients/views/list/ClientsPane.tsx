@@ -1,17 +1,18 @@
-import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
-import { TextAttributes } from "@opentui/core"
-import type { BoxRenderable } from "@opentui/core"
 import { Array, DateTime, Option } from "effect"
 
+import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
 import type { Pane } from "@efftui/app/machine.ts"
 import type { ClientId, ClientInfo } from "@efftui/devtools/domain.ts"
 import { useCommandKeys } from "@efftui/keymap/hooks.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
-import { padEndToCells } from "@efftui/ui/display-text.ts"
-import { paneFrame } from "@efftui/ui/frame.ts"
 import { SafeSpan, SafeText } from "@efftui/ui/SafeText.tsx"
 import { useShownLayout } from "@efftui/ui/SplitPane.tsx"
+import { padEndToCells } from "@efftui/ui/display-text.ts"
+import { paneFrame } from "@efftui/ui/frame.ts"
 import { useTheme } from "@efftui/ui/use-theme.ts"
+import { TextAttributes } from "@opentui/core"
+import type { BoxRenderable } from "@opentui/core"
+
 import { clients, clientsPaneAtom, nowAtom } from "./atoms.ts"
 import { elapsedSince } from "./elapsed.ts"
 import { clientsLayout } from "./layout.ts"
@@ -40,7 +41,7 @@ const ServerLine = ({ server }: { readonly server: ServerView }) => {
         <SafeText fg={theme.error}>{`Error starting server on port ${port}`}</SafeText>
         <SafeText fg={theme.textMuted}>{reason}</SafeText>
       </box>
-    )
+    ),
   })
 }
 
@@ -54,7 +55,7 @@ const StartHint = () => {
         {"Start it with "}
         <SafeSpan fg={theme.accent}>{keys}</SafeSpan>
       </SafeText>
-    )
+    ),
   })
 }
 
@@ -127,7 +128,7 @@ const WithoutClients = ({ server }: { readonly server: ServerView }) =>
     Stopped: () => <StartHint />,
     Starting: () => null,
     Listening: ({ port }) => <NoClients port={port} />,
-    Failed: () => <StartHint />
+    Failed: () => <StartHint />,
   })
 
 const clientName = (client: ClientInfo) => `${client.name} #${client.id}`
@@ -144,11 +145,11 @@ const logLine = ConnectionEvent.match({
   ServerFailed: ({ port, reason }): LogLine => ({
     subject: "server",
     text: `failed to start on port ${port}: ${reason}`,
-    tone: "error"
+    tone: "error",
   }),
   ClientConnected: ({ client }): LogLine => ({ subject: clientName(client), text: "connected", tone: "muted" }),
   ClientDisconnected: ({ client }): LogLine => ({ subject: clientName(client), text: "disconnected", tone: "warning" }),
-  ClientActivated: ({ client }): LogLine => ({ subject: clientName(client), text: "made active", tone: "muted" })
+  ClientActivated: ({ client }): LogLine => ({ subject: clientName(client), text: "made active", tone: "muted" }),
 })
 
 const LogRow = ({ entry }: { readonly entry: LogEntry }) => {
@@ -199,14 +200,14 @@ const ConnectionLog = ({ pane }: { readonly pane: ClientsContext }) => {
           <LogRow key={entry.id} entry={entry} />
         ))}
       </box>
-    )
+    ),
   })
 }
 
 const factValue = (value: DetailValue, now: DateTime.Utc) =>
   DetailValue.match(value, {
     Text: ({ text }) => text,
-    Since: ({ at }) => `${clockTime(at)} · ${elapsedSince(at, now)} ago`
+    Since: ({ at }) => `${clockTime(at)} · ${elapsedSince(at, now)} ago`,
   })
 
 const DetailRow = ({ line, now }: { readonly line: DetailLine; readonly now: DateTime.Utc }) => {
@@ -229,7 +230,7 @@ const DetailRow = ({ line, now }: { readonly line: DetailLine; readonly now: Dat
         {factValue(value, now)}
       </SafeText>
     ),
-    Blank: () => <box height={1} flexShrink={0} />
+    Blank: () => <box height={1} flexShrink={0} />,
   })
 }
 
@@ -261,7 +262,7 @@ export const ClientsPane = ({ title, focus }: { readonly title: string; readonly
         <ServerLine server={pane.server} />
         {Array.match(pane.clients, {
           onEmpty: () => <WithoutClients server={pane.server} />,
-          onNonEmpty: () => <ClientList clients={window.clients} active={pane.active} cursor={window.cursor} />
+          onNonEmpty: () => <ClientList clients={window.clients} active={pane.active} cursor={window.cursor} />,
         })}
         <ConnectionLog pane={pane} />
       </box>

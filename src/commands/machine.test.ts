@@ -1,27 +1,28 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
 import { Array, Deferred, Effect, Layer, Logger, Option, Ref, Result, String } from "effect"
 import { TestClock } from "effect/testing"
 
 import { Editor } from "@efftui/editor/Editor.ts"
-import { EditorFailed, NoEditor } from "@efftui/editor/error.ts"
 import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
-import { SessionExportFailed } from "@efftui/session/error.ts"
+import { EditorFailed, NoEditor } from "@efftui/editor/error.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+import { SessionExportFailed } from "@efftui/session/error.ts"
 import { SessionRevision } from "@efftui/session/writes.ts"
-import { ClipboardUnavailable } from "@efftui/terminal/error.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
-import type { ThemeId } from "@efftui/theme/catalog.ts"
-import { ThemeNotSaved } from "@efftui/theme/error.ts"
-import { ThemeState } from "@efftui/theme/ThemeState.ts"
+import { ClipboardUnavailable } from "@efftui/terminal/error.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
+import { ThemeState } from "@efftui/theme/ThemeState.ts"
+import type { ThemeId } from "@efftui/theme/catalog.ts"
+import { ThemeNotSaved } from "@efftui/theme/error.ts"
 import { displayText } from "@efftui/ui/display-text.ts"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
+
+import { CommandRequest, CommandRequests } from "./CommandRequests.ts"
 import { commandsMachine } from "./machine.ts"
 import type { Notice } from "./machine.ts"
 import type { Selected } from "./selection.ts"
-import { CommandRequest, CommandRequests } from "./CommandRequests.ts"
 
 type CommandsActor = EffectActor<typeof commandsMachine>
 
@@ -32,7 +33,7 @@ const editorOpening = (program: string, opened = Ref.makeUnsafe<ReadonlyArray<So
 
 const exportedTo = (file: string, { spans, metrics } = { spans: 6, metrics: 2 }) =>
   Layer.mock(SessionWrites)({
-    exportSession: () => Effect.succeed({ result: { file, spans, metrics }, revision: SessionRevision.make(1) })
+    exportSession: () => Effect.succeed({ result: { file, spans, metrics }, revision: SessionRevision.make(1) }),
   })
 
 const themeSaving = (save: ThemeState["Service"]["save"]) =>
@@ -51,12 +52,12 @@ const withServices = ({
   terminal = Terminal.layerRecording(Ref.makeUnsafe<ReadonlyArray<string>>([])),
   editor = editorOpening("code"),
   session = exportedTo("/state/exports/now.json"),
-  theme = themeSaving(() => Effect.void)
+  theme = themeSaving(() => Effect.void),
 }: Services = {}) => Effect.provide(Layer.mergeAll(terminal, editor, session, theme))
 
 const noticeAfter = Effect.fnUntraced(function* (
   actor: CommandsActor,
-  command: Effect.Effect<void, never, CommandRequests>
+  command: Effect.Effect<void, never, CommandRequests>,
 ) {
   const before = actor.getSnapshot().context.notice
 
@@ -64,7 +65,7 @@ const noticeAfter = Effect.fnUntraced(function* (
 
   const shown = yield* waitFor(
     actor,
-    (snapshot) => snapshot.context.notice !== before && Option.isSome(snapshot.context.notice)
+    (snapshot) => snapshot.context.notice !== before && Option.isSome(snapshot.context.notice),
   )
 
   return Option.getOrUndefined(shown.context.notice)
@@ -128,7 +129,7 @@ describe("commandsMachine", () => {
         expect(Ref.getUnsafe(copies)).toEqual([])
         expect(notice).toEqual(done("Exported 6 spans and 2 metrics to /state/exports/now.json"))
       }).pipe(withServices({ terminal: Terminal.layerRecording(copies) }))
-    }
+    },
   )
 
   it.effect("a clipboard send failure gets a cause-neutral notice with recovery", () =>
@@ -138,23 +139,23 @@ describe("commandsMachine", () => {
           const actor = yield* createEffectActor(commandsMachine)
 
           return yield* noticeAfter(actor, copying(Option.some({ name: "http.route", text: "/orders" })))
-        })
+        }),
       )
 
       expect(notice).toEqual(failed("Could not copy http.route; try again or use an OSC 52 terminal"))
       expect(lines).toEqual([
         expect.stringMatching(
-          /^level=WARN message="Could not copy http\.route; try again or use an OSC 52 terminal" cause="Terminal\.ClipboardUnavailable: Clipboard unavailable/
-        )
+          /^level=WARN message="Could not copy http\.route; try again or use an OSC 52 terminal" cause="Terminal\.ClipboardUnavailable: Clipboard unavailable/,
+        ),
       ])
     }).pipe(
       withServices({
         terminal: Layer.succeed(
           Terminal,
-          Terminal.of({ copy: () => Effect.fail(new ClipboardUnavailable()), handOver: (effect) => effect })
-        )
-      })
-    )
+          Terminal.of({ copy: () => Effect.fail(new ClipboardUnavailable()), handOver: (effect) => effect }),
+        ),
+      }),
+    ),
   )
 
   it.effect("copy with nothing selected, or on a row with nothing to copy, copies nothing and says so", () => {
@@ -211,8 +212,8 @@ describe("commandsMachine", () => {
     [
       "the editor exits unsuccessfully",
       new EditorFailed({ command: "vim +12 /srv/app/src/main.ts", reason: "exited with code 1", cause: 1 }),
-      "Editor failed: exited with code 1; check outside efftui: vim +12 /srv/app/src/main.ts"
-    ]
+      "Editor failed: exited with code 1; check outside efftui: vim +12 /srv/app/src/main.ts",
+    ],
   ] as const) {
     it.effect(`reveal when ${reason} says why nothing opened`, () =>
       Effect.gen(function* () {
@@ -220,7 +221,7 @@ describe("commandsMachine", () => {
         const notice = yield* noticeAfter(actor, revealing(Result.succeed(location)))
 
         expect(notice).toEqual(failed(text))
-      }).pipe(withServices({ editor: Layer.succeed(Editor, Editor.of({ open: () => Effect.fail(error) })) }))
+      }).pipe(withServices({ editor: Layer.succeed(Editor, Editor.of({ open: () => Effect.fail(error) })) })),
     )
   }
 
@@ -230,7 +231,7 @@ describe("commandsMachine", () => {
       const notice = yield* noticeAfter(actor, send(actor, { type: "SESSION.EXPORT" }))
 
       expect(notice).toEqual(done("Exported 6 spans and 2 metrics to /state/exports/now.json"))
-    }).pipe(withServices())
+    }).pipe(withServices()),
   )
 
   it.effect("export of one span and one metric names each in the singular", () =>
@@ -239,7 +240,7 @@ describe("commandsMachine", () => {
       const notice = yield* noticeAfter(actor, send(actor, { type: "SESSION.EXPORT" }))
 
       expect(notice).toEqual(done("Exported 1 span and 1 metric to /state/exports/now.json"))
-    }).pipe(withServices({ session: exportedTo("/state/exports/now.json", { spans: 1, metrics: 1 }) }))
+    }).pipe(withServices({ session: exportedTo("/state/exports/now.json", { spans: 1, metrics: 1 }) })),
   )
 
   it.live(
@@ -258,10 +259,10 @@ describe("commandsMachine", () => {
 
         expect({ copies: Ref.getUnsafe(copies), notice: Option.getOrUndefined(exported.context.notice) }).toEqual({
           copies: ["/orders"],
-          notice: done("Exported 6 spans and 2 metrics to /state/exports/now.json")
+          notice: done("Exported 6 spans and 2 metrics to /state/exports/now.json"),
         })
       }).pipe(withServices({ terminal: Terminal.layerRecording(copies) }))
-    }
+    },
   )
 
   it.live("export sent while a copy runs waits for the copy, then runs", () => {
@@ -275,10 +276,10 @@ describe("commandsMachine", () => {
         copy: (text) =>
           Deferred.succeed(copyStarted, undefined).pipe(
             Effect.andThen(Deferred.await(copyMayFinish)),
-            Effect.andThen(Ref.update(copies, Array.append(text)))
+            Effect.andThen(Ref.update(copies, Array.append(text))),
           ),
-        handOver: (effect) => effect
-      })
+        handOver: (effect) => effect,
+      }),
     )
 
     return Effect.gen(function* () {
@@ -294,7 +295,7 @@ describe("commandsMachine", () => {
 
       expect({ copies: Ref.getUnsafe(copies), notice: Option.getOrUndefined(exported.context.notice) }).toEqual({
         copies: ["/orders"],
-        notice: done("Exported 6 spans and 2 metrics to /state/exports/now.json")
+        notice: done("Exported 6 spans and 2 metrics to /state/exports/now.json"),
       })
     }).pipe(withServices({ terminal: slowCopy }))
   })
@@ -310,11 +311,11 @@ describe("commandsMachine", () => {
         session: Layer.mock(SessionWrites)({
           exportSession: () =>
             Effect.fail(
-              new SessionExportFailed({ kind: "WriteFailed", reason: "EACCES: permission denied", cause: "EACCES" })
-            )
-        })
-      })
-    )
+              new SessionExportFailed({ kind: "WriteFailed", reason: "EACCES: permission denied", cause: "EACCES" }),
+            ),
+        }),
+      }),
+    ),
   )
 
   it.effect(
@@ -337,10 +338,10 @@ describe("commandsMachine", () => {
         expect(Ref.getUnsafe(saved)).toEqual(["nord"])
         expect([afterSaving.context.notice, expired.context.notice]).toEqual([
           Option.some(failed("Nothing to copy here")),
-          Option.none()
+          Option.none(),
         ])
       }).pipe(withServices({ theme: themeSaving((theme) => Ref.update(saved, Array.append(theme))) }))
-    }
+    },
   )
 
   it.effect("saving a theme with no notice on show writes it and shows no notice", () => {
@@ -365,22 +366,22 @@ describe("commandsMachine", () => {
           const actor = yield* createEffectActor(commandsMachine)
 
           return yield* noticeAfter(actor, savingTheme("nord"))
-        })
+        }),
       )
 
       expect(notice).toEqual(failed("Theme active; not saved: EACCES: permission denied"))
       expect(lines).toEqual([
         expect.stringMatching(
-          /^level=WARN message="Theme active; not saved: EACCES: permission denied" cause="ThemeState\.ThemeNotSaved: Could not save the theme for future runs: EACCES: permission denied/
-        )
+          /^level=WARN message="Theme active; not saved: EACCES: permission denied" cause="ThemeState\.ThemeNotSaved: Could not save the theme for future runs: EACCES: permission denied/,
+        ),
       ])
     }).pipe(
       withServices({
         theme: themeSaving(() =>
-          Effect.fail(new ThemeNotSaved({ reason: "EACCES: permission denied", cause: "EACCES" }))
-        )
-      })
-    )
+          Effect.fail(new ThemeNotSaved({ reason: "EACCES: permission denied", cause: "EACCES" })),
+        ),
+      }),
+    ),
   )
 
   it.effect("a notice goes away five seconds after it appears, and a newer notice starts its own five seconds", () =>
@@ -404,8 +405,8 @@ describe("commandsMachine", () => {
       expect([afterFour, fourIntoTheNewer, notice()]).toEqual([
         Option.some("Nothing to copy here"),
         Option.some("Exported 6 spans and 2 metrics to /state/exports/now.json"),
-        Option.none()
+        Option.none(),
       ])
-    }).pipe(withServices())
+    }).pipe(withServices()),
   )
 })

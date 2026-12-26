@@ -2,7 +2,7 @@ import { Duration, Effect, Metric, Random, Schema, Stream } from "effect"
 
 const requestsHandled = Metric.counter("demo.requests", {
   description: "Requests handled",
-  attributes: { unit: "req" }
+  attributes: { unit: "req" },
 })
 
 const queueDepth = Metric.gauge("demo.queue_depth", { description: "Requests waiting in the queue" })
@@ -10,14 +10,14 @@ const queueDepth = Metric.gauge("demo.queue_depth", { description: "Requests wai
 const requestLatency = Metric.histogram("demo.latency", {
   description: "Request latency",
   boundaries: Metric.linearBoundaries({ start: 0, width: 25, count: 8 }),
-  attributes: { unit: "ms" }
+  attributes: { unit: "ms" },
 })
 
 class InvalidRequest extends Schema.TaggedError<InvalidRequest, { readonly brand: unique symbol }>()(
   "Demo.InvalidRequest",
   {
-    requestId: Schema.Int
-  }
+    requestId: Schema.Int,
+  },
 ) {
   override get message() {
     return `Invalid request #${this.requestId}`
@@ -59,5 +59,5 @@ const handleRequest = Effect.fn("demo.request")(function* (requestId: number) {
 
 /** Handles a request every second, forever: nested spans with attributes, log events, and demo metrics. */
 export const demo = Stream.iterate(1, (requestId) => requestId + 1).pipe(
-  Stream.runForEach((requestId) => handleRequest(requestId).pipe(Effect.andThen(Effect.sleep(Duration.seconds(1)))))
+  Stream.runForEach((requestId) => handleRequest(requestId).pipe(Effect.andThen(Effect.sleep(Duration.seconds(1))))),
 )

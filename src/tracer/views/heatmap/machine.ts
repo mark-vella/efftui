@@ -1,4 +1,3 @@
-import { setupEffect } from "@xstate/effect"
 import { Equal, Function, Option, Result, Schema } from "effect"
 import type { EventFromLogic } from "xstate"
 
@@ -9,14 +8,16 @@ import { treeChanges } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { chartArea, detailsArea, split } from "@efftui/ui/layout-budget.ts"
-import { cellDetails, noCellDetails } from "./details.ts"
+import { setupEffect } from "@xstate/effect"
+
 import * as HeatmapChart from "./HeatmapChart.ts"
 import * as LatencyGrid from "./LatencyGrid.ts"
 import type { Cell, EndedSpan, Grid, NameFilter } from "./LatencyGrid.ts"
+import { cellDetails, noCellDetails } from "./details.ts"
 
 const Cursor = Schema.TaggedUnion({
   OnBusiest: {},
-  OnPoint: { end: Schema.BigInt, bucket: Schema.Int }
+  OnPoint: { end: Schema.BigInt, bucket: Schema.Int },
 })
 
 type Cursor = typeof Cursor.Type
@@ -28,7 +29,7 @@ const HeatmapContext = Schema.Struct({
   filter: LatencyGrid.NameFilter,
   cursor: Cursor,
   body: Viewport,
-  detailsScroll: Schema.Int
+  detailsScroll: Schema.Int,
 })
 
 export type HeatmapContext = typeof HeatmapContext.Type
@@ -38,8 +39,8 @@ export const chartAreaOf: (body: Viewport) => Viewport = Function.memoize((body)
 const gridFor: (spans: ReadonlyArray<EndedSpan>) => (area: Viewport) => (filter: NameFilter) => Option.Option<Grid> =
   Function.memoize((spans) =>
     Function.memoize((area) =>
-      Function.memoize((filter) => LatencyGrid.grid(spans, HeatmapChart.gridSize(area), filter))
-    )
+      Function.memoize((filter) => LatencyGrid.grid(spans, HeatmapChart.gridSize(area), filter)),
+    ),
   )
 
 const spansOf = (context: HeatmapContext) => LatencyGrid.endedSpans(context.tree)
@@ -52,7 +53,7 @@ export const gridOf = (context: HeatmapContext) =>
 export const cursorCell = (grid: Grid, cursor: Cursor): Cell =>
   Cursor.match(cursor, {
     OnBusiest: () => grid.busiest,
-    OnPoint: (point) => LatencyGrid.cellOfPoint(grid, point)
+    OnPoint: (point) => LatencyGrid.cellOfPoint(grid, point),
   })
 
 const moveBy =
@@ -67,17 +68,17 @@ const moveBy =
           cursor: Cursor.cases.OnPoint.make(
             LatencyGrid.pointOfCell(
               grid,
-              LatencyGrid.clampedCell(grid, { column: column + columns, band: band + bands })
-            )
-          )
+              LatencyGrid.clampedCell(grid, { column: column + columns, band: band + bands }),
+            ),
+          ),
         }
-      }
+      },
     })
 
 const spansAtPoint = (context: HeatmapContext, point: LatencyGrid.Point) =>
   gridOf(context).pipe(
     Option.filter((grid) => LatencyGrid.holdsPoint(grid, point)),
-    Option.map((grid) => LatencyGrid.countAt(grid, LatencyGrid.cellOfPoint(grid, point)))
+    Option.map((grid) => LatencyGrid.countAt(grid, LatencyGrid.cellOfPoint(grid, point))),
   )
 
 const hasSpans = (count: Option.Option<number>) => Option.exists(count, (spans) => spans > 0)
@@ -90,7 +91,7 @@ const cursorAfterNewSpans = (before: HeatmapContext, after: HeatmapContext): Cur
       const emptied = hasSpans(spansAtPoint(before, point)) && !hasSpans(now)
 
       return Option.isSome(now) && !emptied ? before.cursor : onBusiest
-    }
+    },
   })
 
 const cursorForFilter = (context: HeatmapContext, filter: NameFilter): Cursor => {
@@ -98,13 +99,13 @@ const cursorForFilter = (context: HeatmapContext, filter: NameFilter): Cursor =>
 
   return Cursor.match(context.cursor, {
     OnBusiest: () => context.cursor,
-    OnPoint: (point) => (hasSpans(spansAtPoint(withFilter, point)) ? context.cursor : onBusiest)
+    OnPoint: (point) => (hasSpans(spansAtPoint(withFilter, point)) ? context.cursor : onBusiest),
   })
 }
 
 const filteredBy = (context: HeatmapContext, filter: NameFilter) => ({
   filter,
-  cursor: cursorForFilter(context, filter)
+  cursor: cursorForFilter(context, filter),
 })
 
 const summaryOf = (context: HeatmapContext) =>
@@ -118,14 +119,14 @@ const withCell = (context: HeatmapContext, change: Partial<HeatmapContext>) => {
 
   return {
     ...change,
-    detailsScroll: Equal.equals(selectedPopulation(context), selectedPopulation(next)) ? next.detailsScroll : 0
+    detailsScroll: Equal.equals(selectedPopulation(context), selectedPopulation(next)) ? next.detailsScroll : 0,
   }
 }
 
 export const detailsOf = (context: HeatmapContext) =>
   Option.match(gridOf(context), {
     onNone: () => noCellDetails,
-    onSome: (grid) => cellDetails(grid, LatencyGrid.summary(grid, cursorCell(grid, context.cursor)))
+    onSome: (grid) => cellDetails(grid, LatencyGrid.summary(grid, cursorCell(grid, context.cursor))),
   })
 
 export const detailsRows = (context: HeatmapContext) => detailsArea(split(context.body, "cell")).rows
@@ -136,7 +137,7 @@ const scrollDetails = (context: HeatmapContext, by: number) =>
 export const heatmapSelected = (context: HeatmapContext): Option.Option<Selected> =>
   Option.map(summaryOf(context), (summary) => ({
     copy: Option.some({ name: "the heatmap cell", text: HeatmapChart.copiedText(summary) }),
-    location: Result.fail("A heatmap cell stands for every span that ended in it, so it has no one source location")
+    location: Result.fail("A heatmap cell stands for every span that ended in it, so it has no one source location"),
   }))
 
 const NoPayload = Schema.Struct({})
@@ -158,11 +159,11 @@ export const heatmapMachine = setupEffect({
       "DETAILS.SCROLL_UP": NoPayload,
       "PANE.SHOWN": NoPayload,
       "PANE.HIDDEN": NoPayload,
-      ...selectionEvents
-    }
+      ...selectionEvents,
+    },
   },
   actions: selectionActions(heatmapSelected),
-  actors: { treeChanges: treeChanges() }
+  actors: { treeChanges: treeChanges() },
 }).createMachine({
   id: "heatmap",
   context: {
@@ -170,7 +171,7 @@ export const heatmapMachine = setupEffect({
     filter: LatencyGrid.allNames,
     cursor: onBusiest,
     body: { columns: 0, rows: 0 },
-    detailsScroll: 0
+    detailsScroll: 0,
   },
   on: {
     "VIEWPORT.RESIZED": ({ context, event }) => ({ context: withCell(context, { body: event }) }),
@@ -180,22 +181,22 @@ export const heatmapMachine = setupEffect({
     "CURSOR.DOWN": ({ context }) => ({ context: withCell(context, moveBy(0, -1)(context)) }),
     "CURSOR.BUSIEST": ({ context }) => ({ context: withCell(context, { cursor: onBusiest }) }),
     "FILTER.NEXT": ({ context }) => ({
-      context: withCell(context, filteredBy(context, LatencyGrid.nextFilter(spansOf(context), filterOf(context))))
+      context: withCell(context, filteredBy(context, LatencyGrid.nextFilter(spansOf(context), filterOf(context)))),
     }),
     "FILTER.PREVIOUS": ({ context }) => ({
-      context: withCell(context, filteredBy(context, LatencyGrid.previousFilter(spansOf(context), filterOf(context))))
+      context: withCell(context, filteredBy(context, LatencyGrid.previousFilter(spansOf(context), filterOf(context)))),
     }),
     "DETAILS.SCROLL_DOWN": ({ context }) => ({ context: { detailsScroll: scrollDetails(context, 1) } }),
     "DETAILS.SCROLL_UP": ({ context }) => ({ context: { detailsScroll: scrollDetails(context, -1) } }),
     "VALUE.COPY": (args, enq) => enq(args.actions.requestCopy, args),
-    "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args)
+    "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args),
   },
   initial: "hidden",
   states: {
     hidden: {
       on: {
-        "PANE.SHOWN": { target: "shown" }
-      }
+        "PANE.SHOWN": { target: "shown" },
+      },
     },
     shown: {
       invoke: { src: "treeChanges" },
@@ -203,13 +204,13 @@ export const heatmapMachine = setupEffect({
         "TREE.CHANGED": ({ context, event }) => ({
           context: withCell(context, {
             tree: event.tree,
-            cursor: cursorAfterNewSpans(context, { ...context, tree: event.tree })
-          })
+            cursor: cursorAfterNewSpans(context, { ...context, tree: event.tree }),
+          }),
         }),
-        "PANE.HIDDEN": { target: "hidden" }
-      }
-    }
-  }
+        "PANE.HIDDEN": { target: "hidden" },
+      },
+    },
+  },
 })
 
 export type HeatmapEvent = EventFromLogic<typeof heatmapMachine>

@@ -1,4 +1,3 @@
-import { fileURLToPath } from "node:url"
 import {
   Array,
   Context,
@@ -11,11 +10,13 @@ import {
   Ref,
   Schema,
   Stream,
-  SubscriptionRef
+  SubscriptionRef,
 } from "effect"
 import type { Scope } from "effect"
+import { fileURLToPath } from "node:url"
 
 import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
+
 import { InspectorClient } from "./InspectorClient.ts"
 import type { Dialect, InspectorConnection, InspectorError, InspectorUrl, ScriptPosition } from "./InspectorClient.ts"
 import { instrumentationApi, instrumentationSource } from "./instrumentation.ts"
@@ -25,7 +26,7 @@ export class InstrumentationFailed extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("InstrumentationFailed", {
   operation: Schema.String,
-  detail: Schema.String
+  detail: Schema.String,
 }) {
   override get message() {
     return `the Effect instrumentation failed in ${this.operation}: ${this.detail}`
@@ -39,7 +40,7 @@ export class ForeignInstrumentation extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("ForeignInstrumentation", {
   owner: Schema.Option(Schema.String),
-  version: Schema.Option(Schema.Finite)
+  version: Schema.Option(Schema.Finite),
 }) {
   override get message() {
     const owner = Option.getOrElse(this.owner, () => "unknown")
@@ -62,7 +63,7 @@ export class InstrumentationConflict extends Schema.TaggedError<
   InstrumentationConflict,
   { readonly brand: unique symbol }
 >()("InstrumentationConflict", {
-  reason: Schema.Union([ForeignInstrumentation, CurrentFiberHookTaken])
+  reason: Schema.Union([ForeignInstrumentation, CurrentFiberHookTaken]),
 }) {
   override get message() {
     return this.reason.message
@@ -85,7 +86,7 @@ export type FiberId = typeof FiberId.Type
 
 export class FiberNotFound extends Schema.TaggedError<FiberNotFound, { readonly brand: unique symbol }>()(
   "FiberNotFound",
-  { fiberId: FiberId }
+  { fiberId: FiberId },
 ) {
   override get message() {
     return `fiber #${this.fiberId} is not in the debugger's tracked fibers; refresh the fiber list before choosing a fiber to interrupt`
@@ -105,7 +106,7 @@ export const FiberRecord = Schema.Struct({
   firstSeenAt: Schema.DateTimeUtcFromMillis,
   seenFor: Schema.DurationFromMillis,
   span: Schema.OptionFromNullOr(Schema.String),
-  location: Schema.OptionFromNullOr(SourceLocation)
+  location: Schema.OptionFromNullOr(SourceLocation),
 })
 
 export type FiberRecord = typeof FiberRecord.Type
@@ -186,7 +187,7 @@ const RemoteObject = Schema.Struct({
   description: Schema.optionalKey(Schema.String),
   value: Schema.optionalKey(Schema.Json),
   unserializableValue: Schema.optionalKey(Schema.String),
-  objectId: Schema.optionalKey(RemoteObjectId)
+  objectId: Schema.optionalKey(RemoteObjectId),
 })
 
 type RemoteObject = typeof RemoteObject.Type
@@ -195,15 +196,15 @@ const EvaluateReply = Schema.Struct({
   result: RemoteObject,
   wasThrown: Schema.optionalKey(Schema.Boolean),
   exceptionDetails: Schema.optionalKey(
-    Schema.Struct({ text: Schema.String, exception: Schema.optionalKey(RemoteObject) })
-  )
+    Schema.Struct({ text: Schema.String, exception: Schema.optionalKey(RemoteObject) }),
+  ),
 })
 
 type EvaluateReply = typeof EvaluateReply.Type
 
 const PropertyDescriptor = Schema.Struct({
   name: Schema.String,
-  value: Schema.optionalKey(RemoteObject)
+  value: Schema.optionalKey(RemoteObject),
 })
 
 type PropertyDescriptor = typeof PropertyDescriptor.Type
@@ -219,9 +220,9 @@ const InstallOutcome = Schema.Union([
   Schema.TaggedStruct("AlreadyInstalled", {}),
   Schema.TaggedStruct("Incompatible", {
     owner: Schema.OptionFromNullOr(Schema.String),
-    version: Schema.OptionFromNullOr(Schema.Finite)
+    version: Schema.OptionFromNullOr(Schema.Finite),
   }),
-  Schema.TaggedStruct("FiberHookTaken", {})
+  Schema.TaggedStruct("FiberHookTaken", {}),
 ])
 
 const SpanRecord = Schema.Union([
@@ -229,9 +230,9 @@ const SpanRecord = Schema.Union([
     spanId: Schema.String,
     traceId: Schema.String,
     name: Schema.String,
-    location: Schema.OptionFromNullOr(SourceLocation)
+    location: Schema.OptionFromNullOr(SourceLocation),
   }),
-  Schema.TaggedStruct("ExternalSpan", { spanId: Schema.String, traceId: Schema.String })
+  Schema.TaggedStruct("ExternalSpan", { spanId: Schema.String, traceId: Schema.String }),
 ])
 
 const RevealLocation = Schema.fromJsonString(Schema.OptionFromNullOr(SourceLocation))
@@ -247,16 +248,16 @@ const pathOfScriptUrl = (url: string): Option.Option<string> =>
     Match.when("", () => Option.none<string>()),
     Match.when(
       (candidate) => candidate.startsWith("file://"),
-      (fileUrl) => Option.some(fileURLToPath(fileUrl))
+      (fileUrl) => Option.some(fileURLToPath(fileUrl)),
     ),
-    Match.orElse((path) => Option.some(path))
+    Match.orElse((path) => Option.some(path)),
   )
 
 const display = (remote: RemoteObject): string =>
   Match.value(remote.type).pipe(
     Match.when("string", () => JSON.stringify(remote.value ?? "")),
     Match.when("undefined", () => "undefined"),
-    Match.orElse(() => remote.description ?? remote.unserializableValue ?? JSON.stringify(remote.value ?? null))
+    Match.orElse(() => remote.description ?? remote.unserializableValue ?? JSON.stringify(remote.value ?? null)),
   )
 
 const toRemoteValue = (remote: RemoteObject): RemoteValue =>
@@ -268,7 +269,7 @@ const toVariables = (descriptors: ReadonlyArray<PropertyDescriptor>): ReadonlyAr
   Array.flatMap(descriptors, (descriptor) =>
     descriptor.name !== webKitPrototypeProperty && descriptor.value !== undefined
       ? [{ name: descriptor.name, value: toRemoteValue(descriptor.value) }]
-      : []
+      : [],
   )
 
 const cdpThrown = (reply: EvaluateReply): Option.Option<string> =>
@@ -289,12 +290,12 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
     const reply = yield* connection.send(
       "Runtime.evaluate",
       { expression, returnByValue, objectGroup, silent: true },
-      EvaluateReply
+      EvaluateReply,
     )
 
     return yield* Option.match(thrownMessage(reply), {
       onNone: () => Effect.succeed(reply.result),
-      onSome: (detail) => Effect.fail(new InstrumentationFailed({ operation, detail }))
+      onSome: (detail) => Effect.fail(new InstrumentationFailed({ operation, detail })),
     })
   })
 
@@ -302,9 +303,9 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
     evaluate(operation, expression, true).pipe(
       Effect.flatMap((remote) =>
         Schema.decodeEffect(schema)(remote.value).pipe(
-          Effect.mapError((error) => new InstrumentationFailed({ operation, detail: error.message }))
-        )
-      )
+          Effect.mapError((error) => new InstrumentationFailed({ operation, detail: error.message })),
+        ),
+      ),
     )
 
   const properties = (objectId: RemoteObjectId) => {
@@ -312,12 +313,14 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
 
     return Match.value(connection.dialect).pipe(
       Match.when("Cdp", () =>
-        connection.send("Runtime.getProperties", params, CdpProperties).pipe(Effect.map((reply) => reply.result))
+        connection.send("Runtime.getProperties", params, CdpProperties).pipe(Effect.map((reply) => reply.result)),
       ),
       Match.when("WebKit", () =>
-        connection.send("Runtime.getProperties", params, WebKitProperties).pipe(Effect.map((reply) => reply.properties))
+        connection
+          .send("Runtime.getProperties", params, WebKitProperties)
+          .pipe(Effect.map((reply) => reply.properties)),
       ),
-      Match.exhaustive
+      Match.exhaustive,
     )
   }
 
@@ -325,7 +328,7 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
 
   const evaluateObject = Effect.fnUntraced(function* (
     operation: string,
-    expression: string
+    expression: string,
   ): Effect.fn.Return<RemoteObjectId, DebuggerError> {
     const remote = yield* evaluate(operation, expression, false)
 
@@ -349,8 +352,8 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
       (failure, error): Effect.Effect<never, DebuggerAlreadyAttached | InspectorError> =>
         Option.contains(failure.detail, webKitDebuggerTaken)
           ? Effect.fail(new DebuggerAlreadyAttached())
-          : Effect.fail(error)
-    )
+          : Effect.fail(error),
+    ),
   )
 
   const topFrameLocation = (callFrames: ReadonlyArray<{ readonly location: ScriptPosition }>) =>
@@ -359,11 +362,11 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
         Array.head(callFrames).pipe(
           Option.flatMap(({ location }) =>
             HashMap.get(known, location.scriptId).pipe(
-              Option.map((path) => ({ path, line: location.lineNumber + 1, column: (location.columnNumber ?? 0) + 1 }))
-            )
-          )
-        )
-      )
+              Option.map((path) => ({ path, line: location.lineNumber + 1, column: (location.columnNumber ?? 0) + 1 })),
+            ),
+          ),
+        ),
+      ),
     )
 
   yield* events.pipe(
@@ -372,22 +375,22 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
         DebuggerPaused: ({ params }) =>
           topFrameLocation(params.callFrames).pipe(
             Effect.flatMap((location) =>
-              SubscriptionRef.set(state, DebuggeeState.Paused({ reason: params.reason, location }))
-            )
+              SubscriptionRef.set(state, DebuggeeState.Paused({ reason: params.reason, location })),
+            ),
           ),
         DebuggerResumed: () =>
           SubscriptionRef.set(state, DebuggeeState.Running()).pipe(
-            Effect.andThen(call("Runtime.releaseObjectGroup", { objectGroup }))
+            Effect.andThen(call("Runtime.releaseObjectGroup", { objectGroup })),
           ),
         ScriptParsed: ({ params }) =>
           Option.match(pathOfScriptUrl(params.url), {
             onNone: () => Effect.void,
-            onSome: (path) => Ref.update(scriptPaths, HashMap.set(params.scriptId, path))
-          })
-      }).pipe(Effect.catch((error) => Effect.logWarning("EffectDebugger could not track a debugger event", error)))
+            onSome: (path) => Ref.update(scriptPaths, HashMap.set(params.scriptId, path)),
+          }),
+      }).pipe(Effect.catch((error) => Effect.logWarning("EffectDebugger could not track a debugger event", error))),
     ),
     Effect.ensuring(SubscriptionRef.set(state, DebuggeeState.Detached())),
-    Effect.forkScoped
+    Effect.forkScoped,
   )
 
   const installed = yield* evaluateValue("install", instrumentationSource, InstallOutcome)
@@ -397,12 +400,12 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
     AlreadyInstalled: () => Effect.void,
     Incompatible: ({ owner, version }) =>
       Effect.fail(new InstrumentationConflict({ reason: new ForeignInstrumentation({ owner, version }) })),
-    FiberHookTaken: () => Effect.fail(new InstrumentationConflict({ reason: new CurrentFiberHookTaken() }))
+    FiberHookTaken: () => Effect.fail(new InstrumentationConflict({ reason: new CurrentFiberHookTaken() })),
   })
 
   yield* Match.value(connection.dialect).pipe(
     Match.when("Cdp", () =>
-      Effect.all([call("Debugger.enable"), call("Runtime.runIfWaitingForDebugger")], { discard: true })
+      Effect.all([call("Debugger.enable"), call("Runtime.runIfWaitingForDebugger")], { discard: true }),
     ),
     Match.when("WebKit", () =>
       Effect.all(
@@ -411,12 +414,12 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
           enableWebKitDebugger,
           call("Debugger.setBreakpointsActive", { active: true }),
           call("Debugger.setPauseOnDebuggerStatements", { enabled: true }),
-          call("Inspector.initialized")
+          call("Inspector.initialized"),
         ],
-        { discard: true }
-      )
+        { discard: true },
+      ),
     ),
-    Match.exhaustive
+    Match.exhaustive,
   )
 
   const setPauseOnDefects = (enabled: boolean) =>
@@ -427,7 +430,7 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
   const evaluateEach = Effect.fnUntraced(function* <A>(
     operation: string,
     expression: string,
-    record: Schema.Decoder<A>
+    record: Schema.Decoder<A>,
   ) {
     const values = yield* evaluateValue(operation, expression, Schema.Array(Schema.Json))
 
@@ -437,10 +440,10 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
         Effect.catchTag("SchemaError", (error) =>
           Effect.logWarning(`EffectDebugger skipped an unreadable ${operation} entry`, error).pipe(
             Effect.annotateLogs({ "debugger.entryIndex": index }),
-            Effect.as(Option.none())
-          )
-        )
-      )
+            Effect.as(Option.none()),
+          ),
+        ),
+      ),
     )
 
     return Array.getSomes(decoded)
@@ -460,11 +463,11 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
                 traceId: span.traceId,
                 name: span.name,
                 location: span.location,
-                attributes
-              })
-            )
-          )
-      })
+                attributes,
+              }),
+            ),
+          ),
+      }),
     )
   })
 
@@ -473,7 +476,7 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
 
     const spanAttributes = yield* evaluateVariables(
       "fiberSpanAttributes",
-      `${instrumentationApi}.fiberSpanAttributes()`
+      `${instrumentationApi}.fiberSpanAttributes()`,
     )
 
     const attributesOf = (fiberId: FiberId): Effect.Effect<ReadonlyArray<Variable>, DebuggerError> =>
@@ -484,15 +487,15 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
           onSome: ({ value }) =>
             RemoteValue.$match(value, {
               Primitive: () => Effect.succeed([]),
-              Reference: ({ objectId }) => children(objectId)
-            })
-        }
+              Reference: ({ objectId }) => children(objectId),
+            }),
+        },
       )
 
     return yield* Effect.forEach(
       records,
       ({ decoded: fiber }) => attributesOf(fiber.id).pipe(Effect.map((attributes) => ({ ...fiber, attributes }))),
-      { concurrency: "unbounded" }
+      { concurrency: "unbounded" },
     )
   })
 
@@ -502,7 +505,7 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
     const interrupted = yield* evaluateValue(
       "interruptFiber",
       `${instrumentationApi}.interruptFiber(${fiberId})`,
-      Schema.Boolean
+      Schema.Boolean,
     )
 
     if (!interrupted) {
@@ -518,18 +521,18 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
 
   const takePauseReveal = Effect.gen(function* () {
     const reveal = yield* evaluateObject("takePauseReveal", `${instrumentationApi}.takeReveal()`).pipe(
-      Effect.flatMap(properties)
+      Effect.flatMap(properties),
     )
 
     const field = (name: string) =>
       Array.findFirst(reveal, (descriptor) => descriptor.name === name).pipe(
-        Option.flatMapNullishOr((descriptor) => descriptor.value)
+        Option.flatMapNullishOr((descriptor) => descriptor.value),
       )
 
     const location = yield* Schema.decodeUnknownEffect(RevealLocation)(
-      Option.getOrUndefined(Option.flatMapNullishOr(field("location"), (remote) => remote.value))
+      Option.getOrUndefined(Option.flatMapNullishOr(field("location"), (remote) => remote.value)),
     ).pipe(
-      Effect.mapError((error) => new InstrumentationFailed({ operation: "takePauseReveal", detail: error.message }))
+      Effect.mapError((error) => new InstrumentationFailed({ operation: "takePauseReveal", detail: error.message })),
     )
 
     const values = yield* Option.match(
@@ -537,8 +540,8 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
       {
         onNone: () =>
           Effect.fail(new InstrumentationFailed({ operation: "takePauseReveal", detail: "the reveal has no values" })),
-        onSome: children
-      }
+        onSome: children,
+      },
     )
 
     return { location, values } satisfies PauseReveal
@@ -550,20 +553,20 @@ const makeSession = Effect.fnUntraced(function* (connection: InspectorConnection
     pause: call("Debugger.pause").pipe(Effect.withSpan("EffectDebugger.pause")),
     resume: call("Debugger.resume").pipe(Effect.withSpan("EffectDebugger.resume")),
     context: evaluateVariables("context", `${instrumentationApi}.context()`).pipe(
-      Effect.withSpan("EffectDebugger.context")
+      Effect.withSpan("EffectDebugger.context"),
     ),
     spanStack: spanStack.pipe(Effect.withSpan("EffectDebugger.spanStack")),
     fibers: fibers.pipe(Effect.withSpan("EffectDebugger.fibers")),
     children: expand,
     interruptFiber,
     pauseOnDefects: evaluateValue("pauseOnDefects", `${instrumentationApi}.pauseOnDefects()`, Schema.Boolean).pipe(
-      Effect.withSpan("EffectDebugger.pauseOnDefects")
+      Effect.withSpan("EffectDebugger.pauseOnDefects"),
     ),
     setPauseOnDefects: (enabled) =>
       setPauseOnDefects(enabled).pipe(
-        Effect.withSpan("EffectDebugger.setPauseOnDefects", { attributes: { "debugger.enabled": enabled } })
+        Effect.withSpan("EffectDebugger.setPauseOnDefects", { attributes: { "debugger.enabled": enabled } }),
       ),
-    takePauseReveal: takePauseReveal.pipe(Effect.withSpan("EffectDebugger.takePauseReveal"))
+    takePauseReveal: takePauseReveal.pipe(Effect.withSpan("EffectDebugger.takePauseReveal")),
   } satisfies DebugSession
 })
 
@@ -576,7 +579,7 @@ export class EffectDebugger extends Context.Service<
      * process after this debugger has, because its interceptor rejects an existing accessor.
      */
     readonly attach: (
-      url: InspectorUrl
+      url: InspectorUrl,
     ) => Effect.Effect<DebugSession, DebuggerError | InstrumentationConflict | DebuggerAlreadyAttached, Scope.Scope>
   }
 >()("efftui/debugger/EffectDebugger") {
@@ -592,6 +595,6 @@ export class EffectDebugger extends Context.Service<
       })
 
       return EffectDebugger.of({ attach })
-    })
+    }),
   ).pipe(Layer.provide(InspectorClient.layer))
 }

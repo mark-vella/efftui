@@ -7,9 +7,10 @@ import { GitHub } from "@efftui/release/github/GitHub.ts"
 import { releaseServices } from "@efftui/release/testing/release-services.ts"
 import { invocationLog, stageStub, stubCheckout } from "@efftui/release/testing/stub-binary.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+
+import { Release } from "./Release.ts"
 import { LauncherNotSelfContained, SmokeFailed, StagedContentMismatch, StagedFileMissing } from "./error.ts"
 import { output, run } from "./process.ts"
-import { Release } from "./Release.ts"
 import { currentHost } from "./stage.ts"
 import { platformPackageName, targets } from "./targets.ts"
 
@@ -17,7 +18,7 @@ const it = testEffect(releaseServices)
 
 const smokeIn = (root: string, tag: Option.Option<string>) =>
   Release.use((release) => release.smoke({ tag })).pipe(
-    Effect.provide(Release.layer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})])))
+    Effect.provide(Release.layer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
   )
 
 const [, , linuxX64] = targets
@@ -100,8 +101,8 @@ const listing = (archive: string) =>
 
           return `${fields[0]} ${fields.at(-1)}`
         })
-        .toSorted()
-    )
+        .toSorted(),
+    ),
   )
 
 const extracted = (archive: string, entry: string) =>
@@ -150,14 +151,14 @@ describe("release stage", () => {
           "-rw-r--r-- package/licenses/bun/LICENSE",
           "-rw-r--r-- package/licenses/bun/vendor/zlib/LICENSE",
           "-rw-r--r-- package/package.json",
-          "-rwxr-xr-x package/bin/efftui"
+          "-rwxr-xr-x package/bin/efftui",
         ])
         expect(yield* listing(staged.launcherTarball)).toEqual([
           "-rw-r--r-- package/LICENSE",
           "-rw-r--r-- package/README.md",
           "-rw-r--r-- package/package.json",
           "-rw-r--r-- package/skills/efftui/SKILL.md",
-          "-rwxr-xr-x package/bin/efftui.js"
+          "-rwxr-xr-x package/bin/efftui.js",
         ])
         expect(yield* listing(staged.archive)).toEqual([
           "-rw-r--r-- LICENSE",
@@ -168,15 +169,15 @@ describe("release stage", () => {
           "drwxr-xr-x licenses/",
           "drwxr-xr-x licenses/bun/",
           "drwxr-xr-x licenses/bun/vendor/",
-          "drwxr-xr-x licenses/bun/vendor/zlib/"
+          "drwxr-xr-x licenses/bun/vendor/zlib/",
         ])
 
         for (const [archive, prefix] of [
           [staged.platformTarball, "package/"],
-          [staged.archive, ""]
+          [staged.archive, ""],
         ] as const) {
           expect(yield* extracted(archive, `${prefix}THIRD-PARTY-NOTICES.txt`)).toBe(
-            "THIRD-PARTY NOTICES for the stub\n"
+            "THIRD-PARTY NOTICES for the stub\n",
           )
           expect(yield* extracted(archive, `${prefix}licenses/bun/LICENSE`)).toBe("the stub Bun license\n")
           expect(yield* extracted(archive, `${prefix}licenses/bun/vendor/zlib/LICENSE`)).toBe("the stub zlib license\n")
@@ -186,7 +187,7 @@ describe("release stage", () => {
 
         expect(launcherScript.split("\n")[0]).toBe("#!/usr/bin/env node")
 
-        yield* fs.remove(layout.licenses, { recursive: true })
+        yield* fs.remove(layout.bunLicenses, { recursive: true })
 
         const restaged = yield* stageStub(layout, linuxX64)
 
@@ -196,15 +197,15 @@ describe("release stage", () => {
           "-rw-r--r-- package/LICENSE",
           "-rw-r--r-- package/THIRD-PARTY-NOTICES.txt",
           "-rw-r--r-- package/package.json",
-          "-rwxr-xr-x package/bin/efftui"
+          "-rwxr-xr-x package/bin/efftui",
         ])
         expect(yield* listing(restaged.archive)).toEqual([
           "-rw-r--r-- LICENSE",
           "-rw-r--r-- THIRD-PARTY-NOTICES.txt",
-          "-rwxr-xr-x efftui"
+          "-rwxr-xr-x efftui",
         ])
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -223,14 +224,14 @@ describe("release stage", () => {
 
         yield* fs.writeFileString(
           layout.launcherSource,
-          `${launcher}\nimport leftPad from "left-pad"\nconsole.log(leftPad(""))\n`
+          `${launcher}\nimport leftPad from "left-pad"\nconsole.log(leftPad(""))\n`,
         )
 
         const error = yield* stageStub(layout, linuxX64).pipe(Effect.flip)
 
         expect(error).toEqual(new LauncherNotSelfContained({ inputs: ["node_modules/left-pad/index.js"] }))
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -241,28 +242,28 @@ describe("release stage", () => {
         const path = yield* Path.Path
         const layout = yield* stubCheckout("9.9.9")
 
-        yield* fs.writeFileString(path.join(layout.licenses, "bun", "LICENSE.orig"), "dropped by npm pack\n")
+        yield* fs.writeFileString(path.join(layout.bunLicenses, "LICENSE.orig"), "dropped by npm pack\n")
 
         const error = yield* stageStub(layout, linuxX64).pipe(Effect.flip)
 
         expect(error).toEqual(
           new StagedContentMismatch({
             artifact: "markvella-efftui-linux-x64-9.9.9.tgz",
-            entry: "licenses/bun/LICENSE.orig"
-          })
+            entry: "licenses/bun/LICENSE.orig",
+          }),
         )
         expect(error.message).toBe(
-          "markvella-efftui-linux-x64-9.9.9.tgz does not hold licenses/bun/LICENSE.orig as staged; npm pack or tar left it out, so rename or remove that file under licenses/"
+          "markvella-efftui-linux-x64-9.9.9.tgz does not hold licenses/bun/LICENSE.orig as staged; npm pack or tar left it out, so rename or remove that file under licenses/",
         )
       }),
-    60_000
+    60_000,
   )
 })
 
 describe("release smoke", () => {
   const passing = [
     { version: "9.9.9", tag: "v9.9.9" },
-    { version: "9.9.9-rc.1", tag: "v9.9.9-rc.1" }
+    { version: "9.9.9-rc.1", tag: "v9.9.9-rc.1" },
   ]
 
   for (const { version, tag } of passing) {
@@ -285,7 +286,7 @@ describe("release smoke", () => {
 
           expect(invocations).toEqual([...perManager, ...perManager])
         }),
-      90_000
+      90_000,
     )
   }
 
@@ -302,16 +303,16 @@ describe("release smoke", () => {
         const error = yield* smokeIn(layout.root, Option.none()).pipe(Effect.flip)
 
         expect(error).toEqual(
-          new SmokeFailed({ step: "tui (npm)", detail: "exited with 1 before it rendered\nrenderer: failed to load" })
+          new SmokeFailed({ step: "tui (npm)", detail: "exited with 1 before it rendered\nrenderer: failed to load" }),
         )
         expect((yield* fs.readFileString(invocationLog(layout))).trimEnd().split("\n")).toEqual([
           "[--version]",
           "[doctor]",
           "[]",
-          "[session stop]"
+          "[session stop]",
         ])
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -327,7 +328,7 @@ describe("release smoke", () => {
         const error = yield* smokeIn(layout.root, Option.none()).pipe(Effect.flip)
 
         expect(error).toEqual(
-          new SmokeFailed({ step: "session stop (npm)", detail: "exited with 1\n\nno session answered" })
+          new SmokeFailed({ step: "session stop (npm)", detail: "exited with 1\n\nno session answered" }),
         )
         expect((yield* fs.readFileString(invocationLog(layout))).trimEnd().split("\n")).toEqual([
           "[--version]",
@@ -335,10 +336,10 @@ describe("release smoke", () => {
           "[]",
           "[tui read q]",
           "[session stop]",
-          "[session stop]"
+          "[session stop]",
         ])
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -370,11 +371,11 @@ describe("release smoke", () => {
         expect(error).toEqual(
           new SmokeFailed({
             step: "platform (npm)",
-            detail: `installed ${installed.join(", ")}, expected only ${platformPackageName(host)}`
-          })
+            detail: `installed ${installed.join(", ")}, expected only ${platformPackageName(host)}`,
+          }),
         )
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -391,11 +392,11 @@ describe("release smoke", () => {
         expect(error).toEqual(
           new SmokeFailed({
             step: "doctor (npm)",
-            detail: "exited with 1\nefftui v9.9.9\nplatform: stub\n\nrenderer: failed"
-          })
+            detail: "exited with 1\nefftui v9.9.9\nplatform: stub\n\nrenderer: failed",
+          }),
         )
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -416,16 +417,16 @@ describe("release smoke", () => {
           ChildProcess.make(process.execPath, [path.join(import.meta.dirname, "main.ts"), "smoke"], {
             cwd: layout.root,
             env: { PATH: bunAsNode },
-            extendEnv: true
-          })
+            extendEnv: true,
+          }),
         )
 
         expect(result.exitCode).toBe(1)
         expect(result.stdout.split("\n")[0]).toEndWith(
-          "Release.SmokeFailed: Smoke step node failed: the node on PATH is Bun; put Node on PATH"
+          "Release.SmokeFailed: Smoke step node failed: the node on PATH is Bun; put Node on PATH",
         )
       }),
-    60_000
+    60_000,
   )
 
   it.live("names the host packages that were not staged", () =>
@@ -436,7 +437,7 @@ describe("release smoke", () => {
       const error = yield* smokeIn(layout.root, Option.none()).pipe(Effect.flip)
 
       expect(error).toEqual(new StagedFileMissing({ names: [`@markvella/efftui-${host.id}`, "@markvella/efftui"] }))
-    })
+    }),
   )
 })
 
@@ -453,7 +454,7 @@ describe("release launcher", () => {
 
         const launcher = ChildProcess.make("node", [
           path.join(layout.launcherDirectory, "bin", "efftui.js"),
-          "--version"
+          "--version",
         ])
 
         yield* stageStub(layout, host)
@@ -463,7 +464,7 @@ describe("release launcher", () => {
         expect(unresolved).toEqual({
           exitCode: 1,
           stdout: "",
-          stderr: `efftui could not find @markvella/efftui-${host.id}, which holds the efftui binary for ${host.id}.\nReinstall @markvella/efftui without --omit=optional (or --no-optional) so npm installs it.\n`
+          stderr: `efftui could not find @markvella/efftui-${host.id}, which holds the efftui binary for ${host.id}.\nReinstall @markvella/efftui without --omit=optional (or --no-optional) so npm installs it.\n`,
         })
 
         yield* fs.writeFileString(
@@ -471,8 +472,8 @@ describe("release launcher", () => {
           JSON.stringify({
             name: "@markvella/efftui",
             type: "module",
-            optionalDependencies: { "@markvella/efftui-plan9-mips": "9.9.9" }
-          })
+            optionalDependencies: { "@markvella/efftui-plan9-mips": "9.9.9" },
+          }),
         )
 
         const unsupported = yield* output(launcher)
@@ -480,10 +481,10 @@ describe("release launcher", () => {
         expect(unsupported).toEqual({
           exitCode: 1,
           stdout: "",
-          stderr: `efftui does not run on ${host.id}.\nSupported platforms: plan9-mips.\n`
+          stderr: `efftui does not run on ${host.id}.\nSupported platforms: plan9-mips.\n`,
         })
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -498,7 +499,7 @@ describe("release launcher", () => {
 
         const launcher = ChildProcess.make("node", [
           path.join(layout.launcherDirectory, "bin", "efftui.js"),
-          "--version"
+          "--version",
         ])
 
         yield* stageStub(layout, host)
@@ -507,7 +508,7 @@ describe("release launcher", () => {
           { type: "module", optionalDependencies: { "@markvella/efftui-plan9-mips": "9.9.9" } },
           { name: "@markvella/efftui", type: "module" },
           { name: "@markvella/efftui", type: "module", optionalDependencies: null },
-          { name: "@markvella/efftui", type: "module", optionalDependencies: "@markvella/efftui-plan9-mips" }
+          { name: "@markvella/efftui", type: "module", optionalDependencies: "@markvella/efftui-plan9-mips" },
         ]
 
         for (const fields of malformed) {
@@ -517,11 +518,11 @@ describe("release launcher", () => {
             exitCode: 1,
             stdout: "",
             stderr:
-              "efftui could not read its package.json, which needs a name and optionalDependencies.\nReinstall efftui.\n"
+              "efftui could not read its package.json, which needs a name and optionalDependencies.\nReinstall efftui.\n",
           })
         }
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -539,18 +540,18 @@ describe("release launcher", () => {
             "--import",
             muslLinux,
             path.join(layout.launcherDirectory, "bin", "efftui.js"),
-            "--version"
-          ])
+            "--version",
+          ]),
         )
 
         expect(result).toEqual({
           exitCode: 1,
           stdout: "",
           stderr:
-            "efftui does not run on musl Linux. Its Linux builds need glibc.\nSupported platforms: darwin-arm64, linux-arm64, linux-x64.\n"
+            "efftui does not run on musl Linux. Its Linux builds need glibc.\nSupported platforms: darwin-arm64, linux-arm64, linux-x64.\n",
         })
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -563,7 +564,7 @@ describe("release launcher", () => {
 
         expect(result).toEqual({ exitCode: 0, stdout: "[doctor]\n[--a]\n[b c]\n[]\n", stderr: "" })
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -574,7 +575,7 @@ describe("release launcher", () => {
 
         expect(yield* output(ChildProcess.make("node", [launcher]))).toEqual({ exitCode: 3, stdout: "", stderr: "" })
       }),
-    60_000
+    60_000,
   )
 
   it.live(
@@ -589,7 +590,7 @@ describe("release launcher", () => {
           Stream.decodeText(),
           Stream.splitLines,
           Stream.runHead,
-          Effect.flatMap(Effect.fromOption)
+          Effect.flatMap(Effect.fromOption),
         )
 
         yield* Effect.addFinalizer(() => Effect.ignore(output(ChildProcess.make("kill", ["-KILL", binary]))))
@@ -600,6 +601,6 @@ describe("release launcher", () => {
         expect((yield* output(ChildProcess.make("kill", ["-0", binary]))).exitCode).toBe(1)
         expect(exit).toEqual(Exit.succeed(ChildProcessSpawner.ExitCode(143)))
       }),
-    60_000
+    60_000,
   )
 })

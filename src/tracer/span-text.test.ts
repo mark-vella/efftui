@@ -7,7 +7,7 @@ import { estimateText, shortDuration, shortLowerBound, shortUpperBound } from ".
 describe("span-text.shortDuration", () => {
   test("durations keep three significant digits in at most six characters", () => {
     expect(
-      Array.map([999, 999.6, 1234, 12_340, 123_400, 999_400, 999_600, 2_000_000_000, 4_000_000_000_000], shortDuration)
+      Array.map([999, 999.6, 1234, 12_340, 123_400, 999_400, 999_600, 2_000_000_000, 4_000_000_000_000], shortDuration),
     ).toEqual(["999ns", "1.00µs", "1.23µs", "12.3µs", "123µs", "999µs", "1.00ms", "2.00s", "4000s"])
   })
 
@@ -17,7 +17,7 @@ describe("span-text.shortDuration", () => {
       "-1.23µs",
       "—",
       "—",
-      "—"
+      "—",
     ])
   })
 })
@@ -27,8 +27,8 @@ describe("span-text.shortUpperBound and span-text.shortLowerBound", () => {
     expect(
       Array.map(
         [999, 999.9, 1000, 1001, 999_400, 999_999, 1_000_000, 1_000_001, 3_162_277, 999_500_000_000, -3_162_277],
-        shortUpperBound
-      )
+        shortUpperBound,
+      ),
     ).toEqual([
       "999ns",
       "999ns",
@@ -40,7 +40,7 @@ describe("span-text.shortUpperBound and span-text.shortLowerBound", () => {
       "1.01ms",
       "3.17ms",
       "1000s",
-      "-3.16ms"
+      "-3.16ms",
     ])
   })
 
@@ -50,7 +50,7 @@ describe("span-text.shortUpperBound and span-text.shortLowerBound", () => {
       "316µs",
       "19.9ms",
       "944s",
-      "1.00ms"
+      "1.00ms",
     ])
   })
 })
@@ -59,7 +59,7 @@ const unitSizes = [
   ["ns", 1],
   ["µs", 1000],
   ["ms", 1_000_000],
-  ["s", 1_000_000_000]
+  ["s", 1_000_000_000],
 ] as const
 
 const shownNanos = (text: string) =>
@@ -67,19 +67,19 @@ const shownNanos = (text: string) =>
     Array.findFirst(unitSizes, ([unit]) => text.endsWith(unit)),
     {
       onNone: () => Number.NaN,
-      onSome: ([unit, size]) => Number(text.slice("≤".length, -unit.length)) * size
-    }
+      onSome: ([unit, size]) => Number(text.slice("≤".length, -unit.length)) * size,
+    },
   )
 
 const estimatesOf = (durations: ReadonlyArray<number>, quantiles: ReadonlyArray<number>) => {
   const histogram = DurationBuckets.ReducerSum.combineAll(
-    Array.map(durations, (nanos) => DurationBuckets.single(DurationBuckets.bucketOf(nanos)))
+    Array.map(durations, (nanos) => DurationBuckets.single(DurationBuckets.bucketOf(nanos))),
   )
 
   return Array.map(quantiles, (q) =>
     estimateText(
-      Option.getOrThrow(DurationBuckets.quantile(histogram, q, Array.reduce(durations, -Infinity, Math.max)))
-    )
+      Option.getOrThrow(DurationBuckets.quantile(histogram, q, Array.reduce(durations, -Infinity, Math.max))),
+    ),
   )
 }
 
@@ -89,15 +89,15 @@ describe("span-text.estimateText", () => {
 
     expect([shown, Array.every(shown, (text) => shownNanos(text) >= 3_162_277)]).toEqual([
       ["≤3.17ms", "≤3.17ms", "≤3.17ms"],
-      true
+      true,
     ])
   })
 
   test("a bound clamped to the longest span just past a unit boundary reads the next shown value up", () => {
     expect(
       Array.map([999_999, 1_000_001, 999_999_999], (nanos) =>
-        Array.getUnsafe(estimatesOf(Array.replicate(nanos, 120), [0.5]), 0)
-      )
+        Array.getUnsafe(estimatesOf(Array.replicate(nanos, 120), [0.5]), 0),
+      ),
     ).toEqual(["≤1.00ms", "≤1.01ms", "≤1.00s"])
   })
 

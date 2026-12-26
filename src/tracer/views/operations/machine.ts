@@ -1,4 +1,3 @@
-import { setupEffect } from "@xstate/effect"
 import { Array, Equal, Number, Option, Result, Schema } from "effect"
 import type { EventFromLogic } from "xstate"
 
@@ -11,13 +10,15 @@ import { treeChanges } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { detailsArea, inside, split, tableRows } from "@efftui/ui/layout-budget.ts"
-import { noOperationDetails, operationDetails } from "./details.ts"
+import { setupEffect } from "@xstate/effect"
+
 import * as OperationsTable from "./OperationsTable.ts"
 import { Sort } from "./OperationsTable.ts"
+import { noOperationDetails, operationDetails } from "./details.ts"
 
 const Cursor = Schema.TaggedUnion({
   AtTop: {},
-  OnOperation: { name: Schema.String, index: Schema.Int }
+  OnOperation: { name: Schema.String, index: Schema.Int },
 })
 
 type Cursor = typeof Cursor.Type
@@ -30,7 +31,7 @@ const OperationsContext = Schema.Struct({
   cursor: Cursor,
   scrollTop: Schema.Int,
   body: Viewport,
-  detailsScroll: Schema.Int
+  detailsScroll: Schema.Int,
 })
 
 export type OperationsContext = typeof OperationsContext.Type
@@ -45,7 +46,7 @@ export const layoutOf = (context: OperationsContext) => {
 
   return OperationsTable.tableLayout(
     inside(layout.main, layout.roomy).columns,
-    OperationsTable.longestName(OperationStats.operations(context.tree))
+    OperationsTable.longestName(OperationStats.operations(context.tree)),
   )
 }
 
@@ -55,7 +56,7 @@ export const detailsRows = (context: OperationsContext) => detailsArea(splitOf(c
 
 export const cursorIndex = Cursor.match({
   AtTop: () => 0,
-  OnOperation: ({ index }) => index
+  OnOperation: ({ index }) => index,
 })
 
 const cursorAt = (rows: ReadonlyArray<Operation>, index: number): Cursor => {
@@ -63,7 +64,7 @@ const cursorAt = (rows: ReadonlyArray<Operation>, index: number): Cursor => {
 
   return Option.match(Array.get(rows, clamped), {
     onNone: () => cursorAtTop,
-    onSome: ({ name }) => Cursor.cases.OnOperation.make({ name, index: clamped })
+    onSome: ({ name }) => Cursor.cases.OnOperation.make({ name, index: clamped }),
   })
 }
 
@@ -74,9 +75,9 @@ const followCursor = (rows: ReadonlyArray<Operation>, cursor: Cursor) =>
       Array.findFirstIndex(rows, (row) => row.name === name).pipe(
         Option.match({
           onNone: () => cursorAt(rows, index),
-          onSome: (found) => Cursor.cases.OnOperation.make({ name, index: found })
-        })
-      )
+          onSome: (found) => Cursor.cases.OnOperation.make({ name, index: found }),
+        }),
+      ),
   })
 
 export const selectedOperation = (context: OperationsContext) => Array.get(rowsOf(context), cursorIndex(context.cursor))
@@ -84,7 +85,7 @@ export const selectedOperation = (context: OperationsContext) => Array.get(rowsO
 const selectedName = (context: OperationsContext) =>
   Cursor.match(context.cursor, {
     AtTop: () => Option.map(selectedOperation(context), ({ name }) => name),
-    OnOperation: ({ name }) => Option.some(name)
+    OnOperation: ({ name }) => Option.some(name),
   })
 
 const keptDetailsScroll = (before: OperationsContext, after: OperationsContext) =>
@@ -93,7 +94,7 @@ const keptDetailsScroll = (before: OperationsContext, after: OperationsContext) 
 const placed = (before: OperationsContext, after: OperationsContext, cursor: Cursor) => ({
   cursor,
   scrollTop: scrollTopFor(after.scrollTop, cursorIndex(cursor), rowsOf(after).length, visibleRows(after)),
-  detailsScroll: keptDetailsScroll(before, { ...after, cursor })
+  detailsScroll: keptDetailsScroll(before, { ...after, cursor }),
 })
 
 const followed = (before: OperationsContext, after: OperationsContext) =>
@@ -113,7 +114,7 @@ const scrollDetails = (context: OperationsContext, by: number) =>
 export const operationsSelected = (context: OperationsContext): Option.Option<Selected> =>
   Option.map(selectedOperation(context), (operation) => ({
     copy: Option.some({ name: `the ${operation.name} row`, text: OperationsTable.rowText(operation) }),
-    location: Result.fail(`${operation.name} stands for every span of that name, so it has no one source location`)
+    location: Result.fail(`${operation.name} stands for every span of that name, so it has no one source location`),
   }))
 
 const NoPayload = Schema.Struct({})
@@ -133,11 +134,11 @@ export const operationsMachine = setupEffect({
       "DETAILS.SCROLL_UP": NoPayload,
       "PANE.SHOWN": NoPayload,
       "PANE.HIDDEN": NoPayload,
-      ...selectionEvents
-    }
+      ...selectionEvents,
+    },
   },
   actions: selectionActions(operationsSelected),
-  actors: { treeChanges: treeChanges(OperationStats.warmSubtreeStats) }
+  actors: { treeChanges: treeChanges(OperationStats.warmSubtreeStats) },
 }).createMachine({
   id: "operations",
   context: {
@@ -146,12 +147,12 @@ export const operationsMachine = setupEffect({
     cursor: cursorAtTop,
     scrollTop: 0,
     body: { columns: 0, rows: 0 },
-    detailsScroll: 0
+    detailsScroll: 0,
   },
   invoke: { src: "treeChanges" },
   on: {
     "VIEWPORT.RESIZED": ({ context, event }) => ({
-      context: { body: event, ...followed(context, { ...context, body: event }) }
+      context: { body: event, ...followed(context, { ...context, body: event }) },
     }),
     "CURSOR.NEXT": ({ context }) => ({ context: moveBy(1)(context) }),
     "CURSOR.PREV": ({ context }) => ({ context: moveBy(-1)(context) }),
@@ -159,31 +160,31 @@ export const operationsMachine = setupEffect({
     "DETAILS.SCROLL_DOWN": ({ context }) => ({ context: { detailsScroll: scrollDetails(context, 1) } }),
     "DETAILS.SCROLL_UP": ({ context }) => ({ context: { detailsScroll: scrollDetails(context, -1) } }),
     "SORT.NEXT": ({ context }) => ({
-      context: sortedBy(context, OperationsTable.nextSort(context.sort, layoutOf(context)))
+      context: sortedBy(context, OperationsTable.nextSort(context.sort, layoutOf(context))),
     }),
     "SORT.REVERSE": ({ context }) => ({ context: sortedBy(context, OperationsTable.reversed(context.sort)) }),
     "VALUE.COPY": (args, enq) => enq(args.actions.requestCopy, args),
-    "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args)
+    "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args),
   },
   initial: "hidden",
   states: {
     hidden: {
       on: {
         "TREE.CHANGED": ({ context, event }) => ({
-          context: { tree: event.tree, detailsScroll: keptDetailsScroll(context, { ...context, tree: event.tree }) }
+          context: { tree: event.tree, detailsScroll: keptDetailsScroll(context, { ...context, tree: event.tree }) },
         }),
-        "PANE.SHOWN": ({ context }) => ({ target: "shown", context: followed(context, context) })
-      }
+        "PANE.SHOWN": ({ context }) => ({ target: "shown", context: followed(context, context) }),
+      },
     },
     shown: {
       on: {
         "TREE.CHANGED": ({ context, event }) => ({
-          context: { tree: event.tree, ...followed(context, { ...context, tree: event.tree }) }
+          context: { tree: event.tree, ...followed(context, { ...context, tree: event.tree }) },
         }),
-        "PANE.HIDDEN": { target: "hidden" }
-      }
-    }
-  }
+        "PANE.HIDDEN": { target: "hidden" },
+      },
+    },
+  },
 })
 
 export type OperationsEvent = EventFromLogic<typeof operationsMachine>

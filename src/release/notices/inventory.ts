@@ -4,18 +4,18 @@ import type { Adaptation, Component, Package } from "./notices.ts"
 import { Text } from "./notices.ts"
 
 const npm = (
-  fields: Pick<Package, "name" | "version" | "license" | "copyright" | "source"> & Partial<Package>
+  fields: Pick<Package, "name" | "version" | "license" | "copyright" | "source"> & Partial<Package>,
 ): Package => ({
   texts: [Text.Installed({ file: "LICENSE" })],
   targets: Option.none(),
   assets: [],
   accounts: [],
   components: [],
-  ...fields
+  ...fields,
 })
 
 const nested = (
-  fields: Pick<Component, "name" | "version" | "license" | "copyright" | "source" | "texts"> & Partial<Component>
+  fields: Pick<Component, "name" | "version" | "license" | "copyright" | "source" | "texts"> & Partial<Component>,
 ): Component => ({ assets: [], inlines: [], ...fields })
 
 const committed = (file: string) => [Text.Committed({ file })] as const
@@ -37,7 +37,7 @@ const nativeComponents = (llvm: ReadonlyArray<Component>) => [
     license: "LGPL-2.1-or-later",
     copyright: ["The FFmpeg developers"],
     source: "https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz",
-    texts: [Text.Installed({ file: "LICENSE-FFMPEG" }), Text.Installed({ file: "FFMPEG-SOURCE.md" })]
+    texts: [Text.Installed({ file: "LICENSE-FFMPEG" }), Text.Installed({ file: "FFMPEG-SOURCE.md" })],
   }),
   nested({
     name: "Ghostty (ghostty-vt) and uucode",
@@ -47,10 +47,10 @@ const nativeComponents = (llvm: ReadonlyArray<Component>) => [
       "Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors",
       "Copyright (c) 2026 Jacob Sandlund",
       "Copyright (c) 2008-2009 Bjoern Hoehrmann <bjoern@hoehrmann.de>",
-      "Copyright (c) 1991-2025 Unicode, Inc."
+      "Copyright (c) 1991-2025 Unicode, Inc.",
     ],
     source: "https://github.com/ghostty-org/ghostty",
-    texts: [Text.Installed({ file: "LICENSE-GHOSTTY" })]
+    texts: [Text.Installed({ file: "LICENSE-GHOSTTY" })],
   }),
   nested({
     name: "Little CMS",
@@ -58,7 +58,7 @@ const nativeComponents = (llvm: ReadonlyArray<Component>) => [
     license: "MIT",
     copyright: ["Copyright (c) 2023 Marti Maria Saguer"],
     source: "https://github.com/mm2/Little-CMS",
-    texts: [Text.Installed({ file: "LICENSE-LCMS2" })]
+    texts: [Text.Installed({ file: "LICENSE-LCMS2" })],
   }),
   nested({
     name: "Wuffs",
@@ -66,7 +66,7 @@ const nativeComponents = (llvm: ReadonlyArray<Component>) => [
     license: "Apache-2.0",
     copyright: ["Copyright 2017 The Wuffs Authors."],
     source: "https://github.com/google/wuffs",
-    texts: [Text.Installed({ file: "LICENSE-WUFFS" })]
+    texts: [Text.Installed({ file: "LICENSE-WUFFS" })],
   }),
   nested({
     name: "Yoga",
@@ -74,7 +74,7 @@ const nativeComponents = (llvm: ReadonlyArray<Component>) => [
     license: "MIT",
     copyright: ["Copyright (c) Facebook, Inc. and its affiliates."],
     source: "https://github.com/facebook/yoga",
-    texts: [Text.Installed({ file: "LICENSE-YOGA" })]
+    texts: [Text.Installed({ file: "LICENSE-YOGA" })],
   }),
   nested({
     name: "Zig standard library and compiler-rt",
@@ -82,7 +82,7 @@ const nativeComponents = (llvm: ReadonlyArray<Component>) => [
     license: "MIT",
     copyright: ["Copyright (c) Zig contributors"],
     source: "https://codeberg.org/ziglang/zig",
-    texts: [Text.Installed({ file: "LICENSE-ZIG" })]
+    texts: [Text.Installed({ file: "LICENSE-ZIG" })],
   }),
   nested({
     name: "zlib",
@@ -90,7 +90,7 @@ const nativeComponents = (llvm: ReadonlyArray<Component>) => [
     license: "Zlib",
     copyright: ["Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler"],
     source: "https://zlib.net",
-    texts: [Text.Installed({ file: "LICENSE-ZLIB" })]
+    texts: [Text.Installed({ file: "LICENSE-ZLIB" })],
   }),
   nested({
     name: "libwebp",
@@ -101,8 +101,8 @@ const nativeComponents = (llvm: ReadonlyArray<Component>) => [
     texts: [
       Text.Installed({ file: "LICENSE-LIBWEBP" }),
       Text.Installed({ file: "PATENTS-LIBWEBP" }),
-      Text.Installed({ file: "AUTHORS-LIBWEBP" })
-    ]
+      Text.Installed({ file: "AUTHORS-LIBWEBP" }),
+    ],
   }),
   nested({
     name: "miniaudio",
@@ -110,7 +110,7 @@ const nativeComponents = (llvm: ReadonlyArray<Component>) => [
     license: "Unlicense OR MIT-0",
     copyright: ["Copyright 2025 David Reid"],
     source: "https://github.com/mackron/miniaudio",
-    texts: committed("miniaudio/LICENSE")
+    texts: committed("miniaudio/LICENSE"),
   }),
   nested({
     name: "stb_image",
@@ -118,7 +118,7 @@ const nativeComponents = (llvm: ReadonlyArray<Component>) => [
     license: "MIT OR Unlicense",
     copyright: ["Copyright (c) 2017 Sean Barrett"],
     source: "https://github.com/nothings/stb",
-    texts: [Text.Installed({ file: "LICENSE-STB" })]
+    texts: [Text.Installed({ file: "LICENSE-STB" })],
   }),
   nested({
     name: "stb_image_resize2",
@@ -126,9 +126,9 @@ const nativeComponents = (llvm: ReadonlyArray<Component>) => [
     license: "MIT OR Unlicense",
     copyright: ["Copyright (c) 2017 Sean Barrett"],
     source: "https://github.com/nothings/stb",
-    texts: [Text.Installed({ file: "LICENSE-STB" })]
+    texts: [Text.Installed({ file: "LICENSE-STB" })],
   }),
-  ...llvm
+  ...llvm,
 ]
 
 const llvmLibrary = (name: string, text: string) =>
@@ -138,7 +138,7 @@ const llvmLibrary = (name: string, text: string) =>
     license: "Apache-2.0 WITH LLVM-exception",
     copyright: ["Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT"],
     source: "https://github.com/llvm/llvm-project",
-    texts: committed(text)
+    texts: committed(text),
   })
 
 const libcxx = [llvmLibrary("libc++", "llvm-libcxx/LICENSE"), llvmLibrary("libc++abi", "llvm-libcxxabi/LICENSE")]
@@ -149,7 +149,7 @@ const nativePackage = (
   name: string,
   target: Package["targets"],
   library: string,
-  components: ReadonlyArray<Component>
+  components: ReadonlyArray<Component>,
 ) =>
   npm({
     name,
@@ -159,7 +159,7 @@ const nativePackage = (
     source: "https://github.com/anomalyco/opentui",
     targets: target,
     assets: [library],
-    components
+    components,
   })
 
 const treeSitterGrammar = (
@@ -167,7 +167,7 @@ const treeSitterGrammar = (
   version: string,
   copyright: string,
   source: string,
-  assets: ReadonlyArray<string>
+  assets: ReadonlyArray<string>,
 ) =>
   nested({
     name,
@@ -176,7 +176,7 @@ const treeSitterGrammar = (
     copyright: [copyright],
     source,
     texts: committed(`${name}/LICENSE`),
-    assets
+    assets,
   })
 
 const inlinedPackage = (
@@ -184,7 +184,7 @@ const inlinedPackage = (
   version: string,
   license: string,
   copyright: ReadonlyArray<string>,
-  source: string
+  source: string,
 ) =>
   nested({
     name,
@@ -193,7 +193,7 @@ const inlinedPackage = (
     copyright,
     source,
     texts: committed(`${name}/LICENSE`),
-    inlines: [name]
+    inlines: [name],
   })
 
 const emscripten = nested({
@@ -202,7 +202,7 @@ const emscripten = nested({
   license: "MIT OR NCSA",
   copyright: ["Copyright (c) 2010-2014 Emscripten authors, see AUTHORS file."],
   source: "https://github.com/emscripten-core/emscripten",
-  texts: committed("emscripten/LICENSE")
+  texts: committed("emscripten/LICENSE"),
 })
 
 const emscriptenMusl = nested({
@@ -211,7 +211,7 @@ const emscriptenMusl = nested({
   license: "MIT",
   copyright: ["Copyright © 2005-2020 Rich Felker, et al."],
   source: "https://musl.libc.org",
-  texts: committed("musl/COPYRIGHT")
+  texts: committed("musl/COPYRIGHT"),
 })
 
 const treeSitterIcu = nested({
@@ -220,7 +220,7 @@ const treeSitterIcu = nested({
   license: "Unicode-DFS-2016",
   copyright: ["Copyright © 1991-2019 Unicode, Inc. All rights reserved."],
   source: "https://github.com/unicode-org/icu",
-  texts: committed("icu/LICENSE")
+  texts: committed("icu/LICENSE"),
 })
 
 export const inventory: ReadonlyArray<Package> = [
@@ -229,21 +229,21 @@ export const inventory: ReadonlyArray<Package> = [
     version: "4.2.2",
     license: "MIT",
     copyright: ["Copyright (c) 2023-present The Contributors"],
-    source: "https://github.com/Effect-TS/effect"
+    source: "https://github.com/Effect-TS/effect",
   }),
   npm({
     name: "@effect/platform-bun",
     version: "4.2.2",
     license: "MIT",
     copyright: effectful,
-    source: "https://github.com/Effect-TS/effect"
+    source: "https://github.com/Effect-TS/effect",
   }),
   npm({
     name: "@effect/platform-node-shared",
     version: "4.2.2",
     license: "MIT",
     copyright: effectful,
-    source: "https://github.com/Effect-TS/effect"
+    source: "https://github.com/Effect-TS/effect",
   }),
   npm({
     name: "@opentui/core",
@@ -263,9 +263,9 @@ export const inventory: ReadonlyArray<Package> = [
         texts: [
           Text.Committed({ file: "helix/LICENSE" }),
           Text.Committed({ file: "helix/SOURCE" }),
-          Text.Installed({ file: "assets/markdown/highlights.scm" })
+          Text.Installed({ file: "assets/markdown/highlights.scm" }),
         ],
-        assets: ["assets/markdown/highlights.scm"]
+        assets: ["assets/markdown/highlights.scm"],
       }),
       inlinedPackage("ansi-regex", "6.2.2", "MIT", sindreSorhus, "https://github.com/chalk/ansi-regex"),
       inlinedPackage(
@@ -273,7 +273,7 @@ export const inventory: ReadonlyArray<Package> = [
         "0.3.1",
         "MIT",
         ["Copyright 2025 Anomaly"],
-        "https://github.com/anomalyco/bun-ffi-structs"
+        "https://github.com/anomalyco/bun-ffi-structs",
       ),
       nested({
         name: "cfonts font definitions",
@@ -281,28 +281,28 @@ export const inventory: ReadonlyArray<Package> = [
         license: "GPL-3.0-or-later",
         copyright: ["Copyright (c) Dominik Wilkowski."],
         source: "https://github.com/dominikwilkowski/cfonts",
-        texts: committed("cfonts/LICENSE")
+        texts: committed("cfonts/LICENSE"),
       }),
       inlinedPackage(
         "diff",
         "9.0.0",
         "BSD-3-Clause",
         ["Copyright (c) 2009-2015, Kevin Decker <kpdecker@gmail.com>"],
-        "https://github.com/kpdecker/jsdiff"
+        "https://github.com/kpdecker/jsdiff",
       ),
       inlinedPackage(
         "emoji-regex",
         "10.6.0",
         "MIT",
         ["Copyright Mathias Bynens <https://mathiasbynens.be/>"],
-        "https://github.com/mathiasbynens/emoji-regex"
+        "https://github.com/mathiasbynens/emoji-regex",
       ),
       inlinedPackage(
         "get-east-asian-width",
         "1.4.0",
         "MIT",
         sindreSorhus,
-        "https://github.com/sindresorhus/get-east-asian-width"
+        "https://github.com/sindresorhus/get-east-asian-width",
       ),
       nested({
         name: "nvim-treesitter queries",
@@ -317,8 +317,8 @@ export const inventory: ReadonlyArray<Package> = [
           "assets/markdown_inline/highlights.scm",
           "assets/typescript/highlights.scm",
           "assets/typescriptreact/highlights.scm",
-          "assets/zig/highlights.scm"
-        ]
+          "assets/zig/highlights.scm",
+        ],
       }),
       inlinedPackage("string-width", "7.2.0", "MIT", sindreSorhus, "https://github.com/sindresorhus/string-width"),
       inlinedPackage("strip-ansi", "7.1.2", "MIT", sindreSorhus, "https://github.com/chalk/strip-ansi"),
@@ -327,7 +327,7 @@ export const inventory: ReadonlyArray<Package> = [
         "0.25.0",
         "Copyright (c) 2014 Max Brunsfeld",
         "https://github.com/tree-sitter/tree-sitter-javascript",
-        ["assets/javascript/tree-sitter-javascript.wasm", "assets/javascript/highlights.scm"]
+        ["assets/javascript/tree-sitter-javascript.wasm", "assets/javascript/highlights.scm"],
       ),
       treeSitterGrammar(
         "tree-sitter-markdown",
@@ -337,37 +337,37 @@ export const inventory: ReadonlyArray<Package> = [
         [
           "assets/markdown/tree-sitter-markdown.wasm",
           "assets/markdown_inline/tree-sitter-markdown_inline.wasm",
-          "assets/markdown/highlights.scm"
-        ]
+          "assets/markdown/highlights.scm",
+        ],
       ),
       treeSitterGrammar(
         "tree-sitter-typescript",
         "0.23.2",
         "Copyright (c) 2017 Max Brunsfeld",
         "https://github.com/tree-sitter/tree-sitter-typescript",
-        ["assets/typescript/tree-sitter-typescript.wasm", "assets/typescriptreact/tree-sitter-tsx.wasm"]
+        ["assets/typescript/tree-sitter-typescript.wasm", "assets/typescriptreact/tree-sitter-tsx.wasm"],
       ),
       treeSitterGrammar(
         "tree-sitter-zig",
         "1.1.2",
         "Copyright (c) 2024 Amaan Qureshi <amaanq12@gmail.com>",
         "https://github.com/tree-sitter-grammars/tree-sitter-zig",
-        ["assets/zig/tree-sitter-zig.wasm"]
+        ["assets/zig/tree-sitter-zig.wasm"],
       ),
       inlinedPackage(
         "web-tree-sitter",
         "0.25.10",
         "MIT",
         ["Copyright (c) 2018-2024 Max Brunsfeld"],
-        "https://github.com/tree-sitter/tree-sitter"
-      )
-    ]
+        "https://github.com/tree-sitter/tree-sitter",
+      ),
+    ],
   }),
   nativePackage(
     "@opentui/core-darwin-arm64",
     Option.some(["darwin-arm64"]),
     "libopentui.dylib",
-    nativeComponents(libcxx)
+    nativeComponents(libcxx),
   ),
   nativePackage("@opentui/core-linux-arm64", Option.some(["linux-arm64"]), "libopentui.so", linuxNative),
   nativePackage("@opentui/core-linux-x64", Option.some(["linux-x64"]), "libopentui.so", linuxNative),
@@ -376,21 +376,21 @@ export const inventory: ReadonlyArray<Package> = [
     version: "0.9.19",
     license: "MIT",
     copyright: opentui,
-    source: "https://github.com/anomalyco/opentui"
+    source: "https://github.com/anomalyco/opentui",
   }),
   npm({
     name: "@opentui/react",
     version: "0.9.19",
     license: "MIT",
     copyright: opentui,
-    source: "https://github.com/anomalyco/opentui"
+    source: "https://github.com/anomalyco/opentui",
   }),
   npm({
     name: "@xstate/effect",
     version: "1.0.0-beta.7",
     license: "MIT",
     copyright: xstate,
-    source: "https://github.com/statelyai/xstate"
+    source: "https://github.com/statelyai/xstate",
   }),
   npm({
     name: "effect",
@@ -410,7 +410,7 @@ export const inventory: ReadonlyArray<Package> = [
       "dist/http/FindMyWay/internal/queryString.js",
       "dist/http/FindMyWay/internal/router.js",
       "dist/http/MultipartParser/internal/contentType.js",
-      "dist/http/internal/mimeTypes.js"
+      "dist/http/internal/mimeTypes.js",
     ],
     components: [
       nested({
@@ -419,7 +419,7 @@ export const inventory: ReadonlyArray<Package> = [
         license: "MIT",
         copyright: ["Copyright (c) 2017-present The Fastify team <https://github.com/fastify/fastify#team>"],
         source: "https://github.com/fastify/fastify-cookie",
-        texts: committed("fastify-cookie/LICENSE")
+        texts: committed("fastify-cookie/LICENSE"),
       }),
       nested({
         name: "Node.js",
@@ -427,10 +427,10 @@ export const inventory: ReadonlyArray<Package> = [
         license: "MIT",
         copyright: [
           "Copyright Node.js contributors. All rights reserved.",
-          "Copyright Joyent, Inc. and other Node contributors. All rights reserved."
+          "Copyright Joyent, Inc. and other Node contributors. All rights reserved.",
         ],
         source: "https://github.com/nodejs/node",
-        texts: committed("nodejs/LICENSE")
+        texts: committed("nodejs/LICENSE"),
       }),
       nested({
         name: "dotenv",
@@ -438,7 +438,7 @@ export const inventory: ReadonlyArray<Package> = [
         license: "BSD-2-Clause",
         copyright: ["Copyright (c) 2015, Scott Motte"],
         source: "https://github.com/motdotla/dotenv",
-        texts: committed("dotenv/LICENSE")
+        texts: committed("dotenv/LICENSE"),
       }),
       nested({
         name: "dotenv-expand",
@@ -446,7 +446,7 @@ export const inventory: ReadonlyArray<Package> = [
         license: "BSD-2-Clause",
         copyright: ["Copyright (c) 2016, Scott Motte"],
         source: "https://github.com/motdotla/dotenv-expand",
-        texts: committed("dotenv-expand/LICENSE")
+        texts: committed("dotenv-expand/LICENSE"),
       }),
       nested({
         name: "fast-content-type-parse",
@@ -454,7 +454,7 @@ export const inventory: ReadonlyArray<Package> = [
         license: "MIT",
         copyright: ["Copyright (c) 2023-present The Fastify team <https://github.com/fastify/fastify#team>"],
         source: "https://github.com/fastify/fast-content-type-parse",
-        texts: committed("fast-content-type-parse/LICENSE")
+        texts: committed("fast-content-type-parse/LICENSE"),
       }),
       nested({
         name: "fast-querystring",
@@ -462,7 +462,7 @@ export const inventory: ReadonlyArray<Package> = [
         license: "MIT",
         copyright: ["Copyright (c) 2022 Yagiz Nizipli"],
         source: "https://github.com/anonrig/fast-querystring",
-        texts: committed("fast-querystring/LICENSE")
+        texts: committed("fast-querystring/LICENSE"),
       }),
       nested({
         name: "find-my-way",
@@ -470,7 +470,7 @@ export const inventory: ReadonlyArray<Package> = [
         license: "MIT",
         copyright: ["Copyright (c) 2017-2019 Tomas Della Vedova"],
         source: "https://github.com/delvedor/find-my-way",
-        texts: committed("find-my-way/LICENSE")
+        texts: committed("find-my-way/LICENSE"),
       }),
       nested({
         name: "ini",
@@ -478,7 +478,7 @@ export const inventory: ReadonlyArray<Package> = [
         license: "ISC",
         copyright: ["Copyright (c) Isaac Z. Schlueter and Contributors"],
         source: "https://github.com/npm/ini",
-        texts: committed("ini/LICENSE")
+        texts: committed("ini/LICENSE"),
       }),
       nested({
         name: "isaac.js",
@@ -486,7 +486,7 @@ export const inventory: ReadonlyArray<Package> = [
         license: "MIT",
         copyright: ["Copyright (c) 2012 Yves-Marie K. Rinquin"],
         source: "https://github.com/rubycon/isaac.js",
-        texts: committed("isaac/LICENSE")
+        texts: committed("isaac/LICENSE"),
       }),
       nested({
         name: "isaacCSPRNG",
@@ -494,7 +494,7 @@ export const inventory: ReadonlyArray<Package> = [
         license: "BSD-3-Clause",
         copyright: ['Copyright (c) 2018, William P. "Mac" McMeans'],
         source: "https://github.com/macmcmeans/isaacCSPRNG",
-        texts: committed("isaac-csprng/LICENSE")
+        texts: committed("isaac-csprng/LICENSE"),
       }),
       nested({
         name: "mime",
@@ -502,7 +502,7 @@ export const inventory: ReadonlyArray<Package> = [
         license: "MIT",
         copyright: ["Copyright (c) 2023 Robert Kieffer"],
         source: "https://github.com/broofa/mime",
-        texts: committed("mime/LICENSE")
+        texts: committed("mime/LICENSE"),
       }),
       nested({
         name: "noble-ciphers",
@@ -510,10 +510,10 @@ export const inventory: ReadonlyArray<Package> = [
         license: "MIT",
         copyright: [
           "Copyright (c) 2022 Paul Miller (https://paulmillr.com)",
-          "Copyright (c) 2016 Thomas Pornin <pornin@bolet.org>"
+          "Copyright (c) 2016 Thomas Pornin <pornin@bolet.org>",
         ],
         source: "https://github.com/paulmillr/noble-ciphers",
-        texts: committed("noble-ciphers/LICENSE")
+        texts: committed("noble-ciphers/LICENSE"),
       }),
       nested({
         name: "toml",
@@ -521,7 +521,7 @@ export const inventory: ReadonlyArray<Package> = [
         license: "MIT",
         copyright: ["Copyright (c) 2012 Michelle Tilley"],
         source: "https://github.com/BinaryMuse/toml-node",
-        texts: committed("toml/LICENSE")
+        texts: committed("toml/LICENSE"),
       }),
       nested({
         name: "yaml",
@@ -529,9 +529,9 @@ export const inventory: ReadonlyArray<Package> = [
         license: "ISC",
         copyright: ["Copyright Eemeli Aro <eemeli@gmail.com>"],
         source: "https://github.com/eemeli/yaml",
-        texts: committed("yaml/LICENSE")
-      })
-    ]
+        texts: committed("yaml/LICENSE"),
+      }),
+    ],
   }),
   npm({
     name: "react",
@@ -539,7 +539,7 @@ export const inventory: ReadonlyArray<Package> = [
     license: "MIT",
     copyright: meta,
     source: "https://github.com/facebook/react",
-    accounts: ["cjs/react-jsx-runtime.production.js", "cjs/react.production.js"]
+    accounts: ["cjs/react-jsx-runtime.production.js", "cjs/react.production.js"],
   }),
   npm({
     name: "react-devtools-core",
@@ -556,14 +556,14 @@ export const inventory: ReadonlyArray<Package> = [
         license: "MIT",
         copyright: ["Copyright (c) 2014-present Sebastian McKenzie and other contributors"],
         source: "https://github.com/babel/babel",
-        texts: committed("babel-helpers/LICENSE")
+        texts: committed("babel-helpers/LICENSE"),
       }),
       inlinedPackage(
         "compare-versions",
         "5.0.3",
         "MIT",
         ["Copyright (c) 2015-2021 Ole Michelsen"],
-        "https://github.com/omichelsen/compare-versions"
+        "https://github.com/omichelsen/compare-versions",
       ),
       nested({
         name: "error-stack-parser",
@@ -571,14 +571,14 @@ export const inventory: ReadonlyArray<Package> = [
         license: "MIT",
         copyright: ["Copyright (c) 2017 Eric Wendelin and other contributors"],
         source: "https://github.com/stacktracejs/error-stack-parser",
-        texts: committed("error-stack-parser/LICENSE")
+        texts: committed("error-stack-parser/LICENSE"),
       }),
       inlinedPackage(
         "lru-cache",
         "5.1.1",
         "ISC",
         ["Copyright (c) Isaac Z. Schlueter and Contributors"],
-        "https://github.com/isaacs/node-lru-cache"
+        "https://github.com/isaacs/node-lru-cache",
       ),
       nested({
         name: "process",
@@ -586,7 +586,7 @@ export const inventory: ReadonlyArray<Package> = [
         license: "MIT",
         copyright: ["Copyright (c) 2013 Roman Shtylman <shtylman@gmail.com>"],
         source: "https://github.com/defunctzombie/node-process",
-        texts: committed("process/LICENSE")
+        texts: committed("process/LICENSE"),
       }),
       nested({
         name: "regenerator-runtime",
@@ -594,7 +594,7 @@ export const inventory: ReadonlyArray<Package> = [
         license: "MIT",
         copyright: ["Copyright (c) 2014-present, Facebook, Inc."],
         source: "https://github.com/facebook/regenerator",
-        texts: committed("regenerator-runtime/LICENSE")
+        texts: committed("regenerator-runtime/LICENSE"),
       }),
       nested({
         name: "stackframe",
@@ -602,7 +602,7 @@ export const inventory: ReadonlyArray<Package> = [
         license: "MIT",
         copyright: ["Copyright (c) 2017 Eric Wendelin and other contributors"],
         source: "https://github.com/stacktracejs/stackframe",
-        texts: committed("stackframe/LICENSE")
+        texts: committed("stackframe/LICENSE"),
       }),
       nested({
         name: "yallist",
@@ -610,9 +610,9 @@ export const inventory: ReadonlyArray<Package> = [
         license: "ISC",
         copyright: ["Copyright (c) Isaac Z. Schlueter and Contributors"],
         source: "https://github.com/isaacs/yallist",
-        texts: committed("yallist/LICENSE")
-      })
-    ]
+        texts: committed("yallist/LICENSE"),
+      }),
+    ],
   }),
   npm({
     name: "react-reconciler",
@@ -620,7 +620,7 @@ export const inventory: ReadonlyArray<Package> = [
     license: "MIT",
     copyright: meta,
     source: "https://github.com/facebook/react",
-    accounts: ["cjs/react-reconciler-constants.production.js", "cjs/react-reconciler.production.js"]
+    accounts: ["cjs/react-reconciler-constants.production.js", "cjs/react-reconciler.production.js"],
   }),
   npm({
     name: "scheduler",
@@ -628,7 +628,7 @@ export const inventory: ReadonlyArray<Package> = [
     license: "MIT",
     copyright: meta,
     source: "https://github.com/facebook/react",
-    accounts: ["cjs/scheduler.production.js"]
+    accounts: ["cjs/scheduler.production.js"],
   }),
   npm({
     name: "web-tree-sitter",
@@ -637,15 +637,15 @@ export const inventory: ReadonlyArray<Package> = [
     copyright: ["Copyright (c) 2018-2024 Max Brunsfeld"],
     source: "https://github.com/tree-sitter/tree-sitter",
     assets: ["tree-sitter.wasm"],
-    components: [emscripten, emscriptenMusl, treeSitterIcu]
+    components: [emscripten, emscriptenMusl, treeSitterIcu],
   }),
   npm({
     name: "xstate",
     version: "6.0.0-beta.15",
     license: "MIT",
     copyright: xstate,
-    source: "https://github.com/statelyai/xstate"
-  })
+    source: "https://github.com/statelyai/xstate",
+  }),
 ]
 
 export const adaptations: ReadonlyArray<Adaptation> = [
@@ -657,6 +657,6 @@ export const adaptations: ReadonlyArray<Adaptation> = [
     source:
       "https://github.com/anomalyco/opencode/blob/e7a34f09bfd9134dfade5a8ddb843f7030bc9a69/packages/tui/src/config/keybind.ts",
     texts: ["opencode/LICENSE"],
-    files: ["src/keymap/keybind.ts"]
-  }
+    files: ["src/keymap/keybind.ts"],
+  },
 ]

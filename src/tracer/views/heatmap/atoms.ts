@@ -1,6 +1,6 @@
+import { appRuntime } from "@efftui/app/runtime.ts"
 import { createActorAtoms } from "@xstate/effect/atom"
 
-import { appRuntime } from "@efftui/app/runtime.ts"
 import { heatmapMachine } from "./machine.ts"
 import { heatmapPane } from "./pane.ts"
 

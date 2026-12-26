@@ -1,4 +1,3 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { expect } from "bun:test"
 import {
   Cause,
@@ -13,29 +12,31 @@ import {
   Schema,
   Scope,
   Stream,
-  SubscriptionRef
+  SubscriptionRef,
 } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http"
 
+import { BunCrypto, BunServices } from "@effect/platform-bun"
+import { clientsMachine } from "@efftui/clients/views/list/machine.ts"
+import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { DebugControl } from "@efftui/debug/control.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import { DebugAuthority, OutcomeUnknown } from "@efftui/debugger/DebugAuthority.ts"
-import { DebugControl } from "@efftui/debug/control.ts"
-import { checkoutSession, checkoutUrl } from "@efftui/testing/debug-session.ts"
-import { remoteOverSession } from "@efftui/testing/remote-session.ts"
-import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
-import { clientsMachine } from "@efftui/clients/views/list/machine.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import { HeartbeatInterval } from "@efftui/server/events.ts"
-import { isSessionRequestFailed } from "@efftui/session/error.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
+import { isSessionRequestFailed } from "@efftui/session/error.ts"
+import { checkoutSession, checkoutUrl } from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+import { remoteOverSession } from "@efftui/testing/remote-session.ts"
 import { sessionApi } from "@efftui/testing/session-api.ts"
-import { reported, span, startedAt } from "@efftui/tracer/fixtures.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
-import { remoteServices } from "./layer.ts"
+import { reported, span, startedAt } from "@efftui/tracer/fixtures.ts"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+
 import { RemoteConnection, RemoteSession, RemoteTimings } from "./RemoteSession.ts"
+import { remoteServices } from "./layer.ts"
 
 const isOutcomeUnknown = Schema.is(OutcomeUnknown)
 
@@ -48,7 +49,7 @@ const server = Effect.gen(function* () {
   const scope = yield* Scope.fork(parentScope)
 
   const context = yield* Layer.build(
-    sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! })
+    sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! }),
   ).pipe(Scope.provide(scope), Effect.provideService(HeartbeatInterval, Duration.millis(25)))
 
   return { scope, context, endpoint: Context.get(context, SessionEndpoint), spans: Context.get(context, SpanStore) }
@@ -60,14 +61,14 @@ const remote = (endpoint: SessionEndpoint["Service"], http = FetchHttpClient.lay
 const lost = (request: HttpClientRequest.HttpClientRequest) =>
   Effect.fail(
     new HttpClientError.HttpClientError({
-      reason: new HttpClientError.TransportError({ request, description: "lost response" })
-    })
+      reason: new HttpClientError.TransportError({ request, description: "lost response" }),
+    }),
   )
 
 const failure = <A, E>(exit: Exit.Exit<A, E>) =>
   Exit.match(exit, {
     onSuccess: () => Option.none<E>(),
-    onFailure: Cause.findErrorOption
+    onFailure: Cause.findErrorOption,
   })
 
 it.live("a failed span fetch retains its obligation while heartbeats continue", () =>
@@ -84,35 +85,35 @@ it.live("a failed span fetch retains its obligation while heartbeats continue", 
             request.url.endsWith("/api/span-tree")
               ? Ref.updateAndGet(requests, (n) => n + 1).pipe(
                   Effect.flatMap((n) =>
-                    n === 2 ? Deferred.succeed(failed, undefined).pipe(Effect.andThen(lost(request))) : effect
-                  )
+                    n === 2 ? Deferred.succeed(failed, undefined).pipe(Effect.andThen(lost(request))) : effect,
+                  ),
                 )
-              : effect
-          )
-        )
-      )
+              : effect,
+          ),
+        ),
+      ),
     ).pipe(Layer.provide(FetchHttpClient.layer))
 
     const context = yield* Layer.build(remote(session.endpoint, http))
 
     yield* session.spans.ingest(
-      reported(span({ spanId: "only", traceId: "only", name: "only", status: startedAt("1") }))
+      reported(span({ spanId: "only", traceId: "only", name: "only", status: startedAt("1") })),
     )
     yield* Deferred.await(failed)
 
     const tree = yield* SpanStore.use((store) =>
       store.changes.pipe(
         Stream.filter((current) => current.roots.includes("only")),
-        Stream.runHead
-      )
+        Stream.runHead,
+      ),
     ).pipe(Effect.provideContext(context))
 
     expect(Option.isSome(tree)).toBe(true)
     expect(yield* Ref.get(requests)).toBe(3)
     expect(
-      RemoteConnection.$is("Connected")(yield* SubscriptionRef.get(Context.get(context, RemoteSession).connection))
+      RemoteConnection.$is("Connected")(yield* SubscriptionRef.get(Context.get(context, RemoteSession).connection)),
     ).toBe(true)
-  })
+  }),
 )
 
 it.live("closing the remote scope interrupts its pending span retry", () =>
@@ -129,20 +130,20 @@ it.live("closing the remote scope interrupts its pending span retry", () =>
             request.url.endsWith("/api/span-tree")
               ? Ref.updateAndGet(requests, (n) => n + 1).pipe(
                   Effect.flatMap((n) =>
-                    n > 1 ? Deferred.succeed(failed, undefined).pipe(Effect.andThen(lost(request))) : effect
-                  )
+                    n > 1 ? Deferred.succeed(failed, undefined).pipe(Effect.andThen(lost(request))) : effect,
+                  ),
                 )
-              : effect
-          )
-        )
-      )
+              : effect,
+          ),
+        ),
+      ),
     ).pipe(Layer.provide(FetchHttpClient.layer))
 
     const parentScope = yield* Effect.scope
     const scope = yield* Scope.fork(parentScope)
     yield* Layer.build(remote(session.endpoint, http)).pipe(Scope.provide(scope))
     yield* session.spans.ingest(
-      reported(span({ spanId: "only", traceId: "only", name: "only", status: startedAt("1") }))
+      reported(span({ spanId: "only", traceId: "only", name: "only", status: startedAt("1") })),
     )
     yield* Deferred.await(failed)
     yield* Scope.close(scope, Exit.void)
@@ -150,7 +151,7 @@ it.live("closing the remote scope interrupts its pending span retry", () =>
     yield* Effect.sleep("300 millis")
 
     expect(yield* Ref.get(requests)).toBe(before)
-  })
+  }),
 )
 
 it.live("a closed session fails reads and writes with a typed outcome and leaves reconnect observable", () =>
@@ -167,7 +168,7 @@ it.live("a closed session fails reads and writes with a typed outcome and leaves
 
     const state = yield* SubscriptionRef.changes(Context.get(context, RemoteSession).connection).pipe(
       Stream.filter(RemoteConnection.$is("Reconnecting")),
-      Stream.runHead
+      Stream.runHead,
     )
 
     expect(Option.isSome(state)).toBe(true)
@@ -177,7 +178,7 @@ it.live("a closed session fails reads and writes with a typed outcome and leaves
     const notice = yield* Context.get(context, CommandRequests).next
     expect(CommandRequest.guards.Failed(notice)).toBe(true)
     yield* waitFor(actor, (snapshot) => snapshot.matches("idle"))
-  })
+  }),
 )
 
 for (const fault of ["Refused", "TimedOut"] as const) {
@@ -199,16 +200,16 @@ for (const fault of ["Refused", "TimedOut"] as const) {
               }
 
               return client.execute(HttpClientRequest.basicAuth(request, "efftui", "wrong"))
-            })
-          )
-        )
+            }),
+          ),
+        ),
       ).pipe(Layer.provide(FetchHttpClient.layer))
 
       const context = yield* Layer.build(remote(session.endpoint, http))
       const result = failure(yield* Effect.exit(Context.get(context, SessionWrites).current))
 
       expect(Option.isSome(result) && isSessionRequestFailed(result.value) && result.value.reason).toBe(fault)
-    })
+    }),
   )
 }
 
@@ -225,21 +226,21 @@ const current = Layer.effectContext(
           attach: () =>
             Effect.succeed({
               ...checkoutSession,
-              pause: Ref.update(count, (n) => n + 1).pipe(Effect.andThen(Effect.never))
+              pause: Ref.update(count, (n) => n + 1).pipe(Effect.andThen(Effect.never)),
             }),
-          detach: Effect.void
-        })
-      )
+          detach: Effect.void,
+        }),
+      ),
     )
-  })
+  }),
 )
 
 const hangingAuthority = DebugAuthority.layerWithoutDependencies.pipe(Layer.provide([current, BunCrypto.layer]))
 
 const commands = testEffect(
   remoteOverSession({}, hangingAuthority, { timings: { ...quick, command: Duration.millis(50) } }).pipe(
-    Layer.provideMerge(current)
-  )
+    Layer.provideMerge(current),
+  ),
 )
 
 commands.live("an unanswered debugger mutation is OutcomeUnknown and is never retried", () =>
@@ -252,5 +253,5 @@ commands.live("an unanswered debugger mutation is OutcomeUnknown and is never re
     expect(Option.isSome(result) && isOutcomeUnknown(result.value)).toBe(true)
     yield* Effect.sleep("200 millis")
     expect(yield* Ref.get(count)).toBe(1)
-  })
+  }),
 )

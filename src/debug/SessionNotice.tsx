@@ -7,9 +7,10 @@ import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { useCommandKeys } from "@efftui/keymap/hooks.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
-import { cellWidth, displayText, endEllipsis, labelText } from "@efftui/ui/display-text.ts"
 import { SafeSpan, SafeText } from "@efftui/ui/SafeText.tsx"
+import { cellWidth, displayText, endEllipsis, labelText } from "@efftui/ui/display-text.ts"
 import { useTheme } from "@efftui/ui/use-theme.ts"
+
 import { PauseNotice } from "./pause.ts"
 import { ForeignClaim } from "./session.ts"
 
@@ -37,8 +38,8 @@ const pausedForms = (keys: Keys, statements: Statements, extra: string): Forms =
     ...Array.flatMap(statements, (statement) => [
       form(`${statement}.`, resume),
       form(`${statement}.`, short),
-      form(`${statement}.`)
-    ])
+      form(`${statement}.`),
+    ]),
   ]
 }
 
@@ -52,9 +53,9 @@ const pauseStatements = (reason: string, location: Option.Option<SourceLocation>
         `Paused (${reason})${at}${verdict}`,
         `Paused${at}${verdict}`,
         `Paused (${reason})${verdict}`,
-        `Paused${verdict}`
+        `Paused${verdict}`,
       ]
-    }
+    },
   })
 
 const defectStatements = (location: Option.Option<SourceLocation>): Statements =>
@@ -63,8 +64,8 @@ const defectStatements = (location: Option.Option<SourceLocation>): Statements =
     onSome: (where) => [
       `Paused on a defect raised at ${shortLocationLabel(where)}`,
       `Paused on a defect at ${shortLocationLabel(where)}`,
-      "Paused on a defect"
-    ]
+      "Paused on a defect",
+    ],
   })
 
 const checkFailed = "; defect check failed"
@@ -77,19 +78,19 @@ export const noticeForms = (notice: PauseNotice, keys: Keys): Forms =>
 
       return Option.match(agentEnded, {
         onNone: () => detached,
-        onSome: (why): Forms => [form(`${why}.`, attach), form(`${why}.`), ...detached]
+        onSome: (why): Forms => [form(`${why}.`, attach), form(`${why}.`), ...detached],
       })
     },
     Attaching: ({ url }): Forms => [form(`Attaching to ${url}`), form("Attaching…")],
     Running: (): Forms => [
       form("Running.", withKeys(keys.pause, " Pause with ", ", or wait for a debugger statement.")),
       form("Running.", withKeys(keys.pause, " Pause with ", ".")),
-      form("Running.")
+      form("Running."),
     ],
     Reading: ({ reason }): Forms => [
       form(`Paused (${reason}). Reading the pause…`),
       form(`Paused (${reason}).`),
-      form("Paused. Reading the pause…")
+      form("Paused. Reading the pause…"),
     ],
     Defect: ({ location }) => pausedForms(keys, defectStatements(location), ""),
     Stopped: ({ reason, location, transpiled }) =>
@@ -99,8 +100,8 @@ export const noticeForms = (notice: PauseNotice, keys: Keys): Forms =>
     Failed: ({ problem }) =>
       Option.match(problem, {
         onNone: (): Forms => [form("The debug session failed.")],
-        onSome: (reason): Forms => [form(`The debug session failed: ${reason}.`), form("The debug session failed.")]
-      })
+        onSome: (reason): Forms => [form(`The debug session failed: ${reason}.`), form("The debug session failed.")],
+      }),
   })
 
 const formCells = ({ text, hint }: NoticeForm) =>
@@ -110,7 +111,7 @@ const formCells = ({ text, hint }: NoticeForm) =>
 export const fittedForm = (forms: Forms, columns: number) =>
   Option.getOrElse(
     Array.findFirst(forms, (candidate) => formCells(candidate) <= columns),
-    () => Array.lastNonEmpty(forms)
+    () => Array.lastNonEmpty(forms),
   )
 
 const tone = (theme: Theme, notice: PauseNotice) =>
@@ -123,13 +124,13 @@ const tone = (theme: Theme, notice: PauseNotice) =>
     Stopped: () => theme.warning,
     Unchecked: () => theme.error,
     Detaching: () => theme.textMuted,
-    Failed: () => theme.error
+    Failed: () => theme.error,
   })
 
 const agentHolder = ({ controller }: DebuggerStatus) =>
   Option.filter(
     Option.map(controller, ({ consumer }) => consumer),
-    ({ kind }) => kind === "agent"
+    ({ kind }) => kind === "agent",
   )
 
 const foreignLease = (claims: ReadonlyArray<ForeignClaim>) => Array.findFirst(claims, ForeignClaim.$is("Lease"))
@@ -141,7 +142,7 @@ const unlessHeld = (held: boolean, keys: Option.Option<string>) => (held ? Optio
 export const SessionNotice = ({
   notice,
   held,
-  columns
+  columns,
 }: {
   readonly notice: PauseNotice
   readonly held: boolean
@@ -151,7 +152,7 @@ export const SessionNotice = ({
 
   const keys = {
     pause: unlessHeld(held, useCommandKeys(CommandMap.debug_pause_resume)),
-    attach: unlessHeld(held, useCommandKeys(CommandMap.debug_attach))
+    attach: unlessHeld(held, useCommandKeys(CommandMap.debug_attach)),
   }
 
   const { text, hint } = fittedForm(noticeForms(notice, keys), columns)
@@ -167,7 +168,7 @@ export const SessionNotice = ({
             <SafeSpan fg={theme.accent}>{bound}</SafeSpan>
             {after}
           </>
-        )
+        ),
       })}
     </SafeText>
   )
@@ -209,12 +210,12 @@ const shortenedForms =
   (columns: number, shortest: number, hints: ReadonlyArray<Option.Option<KeyHint>>) => (entry: Labelled) =>
     Array.map(
       Array.sort(Array.getSomes(Array.map(hints, shortened(columns, shortest, entry))), mostShown),
-      (shortenedForm) => shortenedForm.form
+      (shortenedForm) => shortenedForm.form,
     )
 
 const controlTexts = (
   status: DebuggerStatus,
-  claims: ReadonlyArray<ForeignClaim>
+  claims: ReadonlyArray<ForeignClaim>,
 ): Array.NonEmptyReadonlyArray<Labelled> => {
   const setting = `Agent control ${status.agentControl ? "on" : "off"}`
   const setter = foreignSetter(claims)
@@ -226,8 +227,8 @@ const controlTexts = (
         onNone: (): Array.NonEmptyReadonlyArray<Labelled> => [unlabelled(`${setting}.`)],
         onSome: ({ claimant, ownLabel }) => [
           labelled(consumerLabel(claimant), (label) => `${setting}, set by ${label}${notThisTui(ownLabel)}.`),
-          unlabelled(notBySetter)
-        ]
+          unlabelled(notBySetter),
+        ],
       }),
     onSome: ({ holder, ownLabel }) => {
       const held = (label: string) => `${label} holds the debugger${notThisTui(ownLabel)}.`
@@ -236,28 +237,28 @@ const controlTexts = (
       return Option.match(setter, {
         onNone: (): Array.NonEmptyReadonlyArray<Labelled> => [
           holding(`${setting}.`),
-          labelled(consumerLabel(holder), held)
+          labelled(consumerLabel(holder), held),
         ],
         onSome: (claim) => [
           holding(`${setting}, set by ${labelText(consumerLabel(claim.claimant))}${notThisTui(claim.ownLabel)}.`),
-          holding(notBySetter)
-        ]
+          holding(notBySetter),
+        ],
       })
-    }
+    },
   })
 }
 
 const holderOf = (status: DebuggerStatus, claims: ReadonlyArray<ForeignClaim>) =>
   Option.orElse(
     Option.map(agentHolder(status), (holder) => ({ holder, ownLabel: false })),
-    () => Option.map(foreignLease(claims), ({ claimant, ownLabel }) => ({ holder: claimant, ownLabel }))
+    () => Option.map(foreignLease(claims), ({ claimant, ownLabel }) => ({ holder: claimant, ownLabel })),
   )
 
 export const controlForms = (
   status: DebuggerStatus,
   claims: ReadonlyArray<ForeignClaim>,
   key: Option.Option<string>,
-  columns: number
+  columns: number,
 ): Forms => {
   const verb = status.agentControl ? "Block" : "Allow"
   const hints = [withKeys(key, ` ${verb} with `, "."), withKeys(key, ` ${verb}: `, "")]
@@ -271,16 +272,16 @@ export const controlForms = (
       ...Array.flatMap(texts, shortenedForms(columns, READABLE_LABEL, hints)),
       ...Array.map(texts, (text) => whole(text)(unhinted)),
       ...Array.flatMap(texts, shortenedForms(columns, SHORTEST_LABEL, hints)),
-      ...Array.flatMap(texts, shortenedForms(columns, SHORTEST_LABEL, [unhinted]))
+      ...Array.flatMap(texts, shortenedForms(columns, SHORTEST_LABEL, [unhinted])),
     ],
-    form(last.text(endEllipsis(last.label, SHORTEST_LABEL)))
+    form(last.text(endEllipsis(last.label, SHORTEST_LABEL))),
   )
 }
 
 export const ControlNotice = ({
   status,
   claims,
-  columns
+  columns,
 }: {
   readonly status: DebuggerStatus
   readonly claims: ReadonlyArray<ForeignClaim>
@@ -307,7 +308,7 @@ export const ControlNotice = ({
             <SafeSpan fg={theme.accent}>{bound}</SafeSpan>
             {after}
           </>
-        )
+        ),
       })}
     </SafeText>
   )

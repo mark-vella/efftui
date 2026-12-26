@@ -1,9 +1,10 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, join, send, waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
 import { Array, Effect } from "effect"
 
 import { it } from "@efftui/testing/effect-test.ts"
+import { createEffectActor, join, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
+
 import { appMachine } from "./machine.ts"
 import type { AppEvent } from "./machine.ts"
 import { surfaceOrder } from "./surfaces.ts"
@@ -30,7 +31,7 @@ const settle = Effect.fnUntraced(function* (actor: AppActor, event: AppEvent) {
 const trailAfter = Effect.fnUntraced(function* <A>(
   actor: AppActor,
   events: ReadonlyArray<AppEvent>,
-  read: (snapshot: AppSnapshot) => A
+  read: (snapshot: AppSnapshot) => A,
 ) {
   const initial = read(actor.getSnapshot())
   const settled = yield* Effect.forEach(events, (event) => settle(actor, event))
@@ -46,11 +47,11 @@ describe("app machine", () => {
       const focusTrail = yield* trailAfter(
         actor,
         [{ type: "PANE.NEXT" }, { type: "PANE.NEXT" }, { type: "PANE.PREV" }],
-        (snapshot) => snapshot.context.focus
+        (snapshot) => snapshot.context.focus,
       )
 
       expect(focusTrail).toEqual(["main", "details", "main", "details"])
-    })
+    }),
   )
 
   it.effect("next and previous walk all seven sections in order and wrap at both ends", () =>
@@ -60,16 +61,16 @@ describe("app machine", () => {
       const forward = yield* trailAfter(
         actor,
         Array.replicate({ type: "SURFACE.NEXT" } as const, 7),
-        (snapshot) => snapshot.context.surface
+        (snapshot) => snapshot.context.surface,
       )
 
       const backward = yield* trailAfter(actor, [{ type: "SURFACE.PREV" }], (snapshot) => snapshot.context.surface)
 
       expect([forward, backward]).toEqual([
         ["clients", "tracer", "metrics", "context", "span-stack", "fibers", "breakpoints", "clients"],
-        ["clients", "breakpoints"]
+        ["clients", "breakpoints"],
       ])
-    })
+    }),
   )
 
   it.effect("on every view, tab focuses the details region", () =>
@@ -87,7 +88,7 @@ describe("app machine", () => {
           const settled = yield* waitFor(actor, (snapshot) => snapshot.context.modes.length === 2)
 
           return `${surface}.${view}: ${settled.context.focus}`
-        }).pipe(Effect.scoped)
+        }).pipe(Effect.scoped),
       )
 
       expect(focusAfterTab).toEqual([
@@ -102,9 +103,9 @@ describe("app machine", () => {
         "context.tree: details",
         "span-stack.list: details",
         "fibers.tree: details",
-        "breakpoints.list: details"
+        "breakpoints.list: details",
       ])
-    })
+    }),
   )
 
   it.effect("focused details stay focused from route to route, since every view has details", () =>
@@ -119,9 +120,9 @@ describe("app machine", () => {
           { type: "VIEW.SHOW", surface: "tracer", view: "waterfall" },
           { type: "SURFACE.NEXT" },
           { type: "SURFACE.NEXT" },
-          { type: "SURFACE.PREV" }
+          { type: "SURFACE.PREV" },
         ],
-        ({ context }) => `${context.surface} ${context.focus}`
+        ({ context }) => `${context.surface} ${context.focus}`,
       )
 
       expect(trail).toEqual([
@@ -131,9 +132,9 @@ describe("app machine", () => {
         "tracer details",
         "metrics details",
         "context details",
-        "metrics details"
+        "metrics details",
       ])
-    })
+    }),
   )
 
   it.effect("an overlay opened and closed over the details keeps details focused", () =>
@@ -147,13 +148,13 @@ describe("app machine", () => {
           { type: "THEMES.OPEN" },
           { type: "MODE.POP" },
           { type: "HELP.TOGGLE" },
-          { type: "MODE.POP" }
+          { type: "MODE.POP" },
         ],
-        ({ context }) => `${context.focus} ${context.modes.length}`
+        ({ context }) => `${context.focus} ${context.modes.length}`,
       )
 
       expect(trail).toEqual(["main 1", "details 1", "details 2", "details 1", "details 2", "details 1"])
-    })
+    }),
   )
 
   it.effect("showing a view of another section moves there with that view, and an unknown pair changes nothing", () =>
@@ -167,9 +168,9 @@ describe("app machine", () => {
       expect([shown.context.surface, shown.context.views.tracer, shown.context.views.metrics]).toEqual([
         "tracer",
         "waterfall",
-        "tree"
+        "tree",
       ])
-    })
+    }),
   )
 
   it.effect("help toggles onto the base mode and mode pop returns to base", () =>
@@ -179,11 +180,11 @@ describe("app machine", () => {
       const modeTrail = yield* trailAfter(
         actor,
         [{ type: "HELP.TOGGLE" }, { type: "HELP.TOGGLE" }, { type: "HELP.TOGGLE" }, { type: "MODE.POP" }],
-        (snapshot) => snapshot.context.modes
+        (snapshot) => snapshot.context.modes,
       )
 
       expect(modeTrail).toEqual([["base"], ["base", "help"], ["base"], ["base", "help"], ["base"]])
-    })
+    }),
   )
 
   it.effect("the attach prompt opens over the base mode only and mode pop closes it", () =>
@@ -193,11 +194,11 @@ describe("app machine", () => {
       const modeTrail = yield* trailAfter(
         actor,
         [{ type: "ATTACH.OPEN" }, { type: "MODE.POP" }, { type: "HELP.TOGGLE" }, { type: "ATTACH.OPEN" }],
-        (snapshot) => snapshot.context.modes
+        (snapshot) => snapshot.context.modes,
       )
 
       expect(modeTrail).toEqual([["base"], ["base", "attach"], ["base"], ["base", "help"], ["base", "help"]])
-    })
+    }),
   )
 
   it.effect("the theme picker opens over the base mode only and mode pop closes it", () =>
@@ -207,11 +208,11 @@ describe("app machine", () => {
       const modeTrail = yield* trailAfter(
         actor,
         [{ type: "THEMES.OPEN" }, { type: "MODE.POP" }, { type: "HELP.TOGGLE" }, { type: "THEMES.OPEN" }],
-        (snapshot) => snapshot.context.modes
+        (snapshot) => snapshot.context.modes,
       )
 
       expect(modeTrail).toEqual([["base"], ["base", "themes"], ["base"], ["base", "help"], ["base", "help"]])
-    })
+    }),
   )
 
   it.effect("mode pop at base publishes no snapshot, so the next change is the help toggle", () =>
@@ -224,7 +225,7 @@ describe("app machine", () => {
       const opened = yield* settle(actor, { type: "HELP.TOGGLE" })
 
       expect(opened.context.modes).toEqual(["base", "help"])
-    })
+    }),
   )
 
   it.effect("quit reaches the final state and join resolves", () =>
@@ -232,11 +233,10 @@ describe("app machine", () => {
       const actor = yield* startApp
 
       yield* send(actor, { type: "QUIT" })
-      // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- @xstate/effect types join's failure as unknown, and the next step turns it into a defect
       yield* join(actor).pipe(Effect.orDie)
 
       expect(actor.getSnapshot().value).toBe("exited")
-    })
+    }),
   )
 
   it.effect("v on the Tracer steps through its views and wraps, and shift+v steps back", () =>
@@ -248,11 +248,11 @@ describe("app machine", () => {
       const viewTrail = yield* trailAfter(
         actor,
         [...Array.replicate({ type: "VIEW.NEXT" } as const, 5), { type: "VIEW.PREV" }],
-        (snapshot) => snapshot.context.views.tracer
+        (snapshot) => snapshot.context.views.tracer,
       )
 
       expect(viewTrail).toEqual(["tree", "operations", "heatmap", "waterfall", "flame", "tree", "flame"])
-    })
+    }),
   )
 
   it.effect(
@@ -267,7 +267,7 @@ describe("app machine", () => {
         const next = yield* settle(actor, { type: "SURFACE.NEXT" })
 
         expect([next.context.surface, next.context.views.clients]).toEqual(["tracer", "list"])
-      })
+      }),
   )
 
   it.effect("each surface keeps its own view while another surface shows", () =>
@@ -280,9 +280,9 @@ describe("app machine", () => {
           { type: "SURFACE.SELECT", surface: "tracer" },
           { type: "VIEW.NEXT" },
           { type: "SURFACE.NEXT" },
-          { type: "SURFACE.PREV" }
+          { type: "SURFACE.PREV" },
         ],
-        ({ context }) => [context.surface, context.views[context.surface]]
+        ({ context }) => [context.surface, context.views[context.surface]],
       )
 
       expect(shownTrail).toEqual([
@@ -290,8 +290,8 @@ describe("app machine", () => {
         ["tracer", "tree"],
         ["tracer", "operations"],
         ["metrics", "tree"],
-        ["tracer", "operations"]
+        ["tracer", "operations"],
       ])
-    })
+    }),
   )
 })

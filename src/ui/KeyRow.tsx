@@ -10,7 +10,7 @@ export const KeyRow = ({
   keys,
   label,
   keyWidth,
-  opensMenu = false
+  opensMenu = false,
 }: {
   readonly keys: string
   readonly label: string

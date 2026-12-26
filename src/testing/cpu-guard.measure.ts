@@ -1,13 +1,14 @@
 import { describe, expect } from "bun:test"
-import { cpus } from "node:os"
 import { Array, Console, Data, Effect, HashMap, Match, Number, Option, Order, Schema } from "effect"
 import { DevToolsSchema } from "effect/devtools"
+import { cpus } from "node:os"
 
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { SpanTreeSync, SpanTreeVersion } from "@efftui/server/Api.ts"
 import { encodedSpanTreeSync } from "@efftui/server/span-sync.ts"
-import { someParent, spanJson, startedAt, succeededBetween } from "@efftui/tracer/fixtures.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { someParent, spanJson, startedAt, succeededBetween } from "@efftui/tracer/fixtures.ts"
+
 import { calibrate, calibrationBody, calibrationLines, decodeBulk, encodeBulk } from "./cpu-calibration.ts"
 import { it } from "./effect-test.ts"
 
@@ -40,7 +41,7 @@ const childJson = (index: number, status: string) =>
     name: "large.child",
     status,
     parent: someParent(rootJson),
-    attributes: `[["child.index",${index}]]`
+    attributes: `[["child.index",${index}]]`,
   })
 
 const leafJson = (index: number, leaf: number, status: string) =>
@@ -50,7 +51,7 @@ const leafJson = (index: number, leaf: number, status: string) =>
     name: "large.leaf",
     status,
     parent: someParent(childJson(index, startedAt(at(index)))),
-    attributes: `[["leaf.index",${leaf}]]`
+    attributes: `[["leaf.index",${leaf}]]`,
   })
 
 const largeTraceLines = (count: number): ReadonlyArray<string> => [
@@ -62,11 +63,11 @@ const largeTraceLines = (count: number): ReadonlyArray<string> => [
       childJson(index, startedAt(at(offset))),
       ...Array.flatMap(Array.range(1, count), (leaf) => [
         leafJson(index, leaf, startedAt(at(offset + leaf))),
-        leafJson(index, leaf, succeededBetween(at(offset + leaf), at(offset + leaf + 1)))
+        leafJson(index, leaf, succeededBetween(at(offset + leaf), at(offset + leaf + 1))),
       ]),
-      childJson(index, succeededBetween(at(offset), at(offset + count + 2)))
+      childJson(index, succeededBetween(at(offset), at(offset + count + 2))),
     ]
-  })
+  }),
 ]
 
 const decodeRequest = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.Request)))
@@ -76,7 +77,7 @@ const ingestLine = (tree: SpanTree.SpanTree, line: string) =>
     Ping: () => tree,
     MetricsSnapshot: () => tree,
     Span: (span) => SpanTree.ingest(tree, span, client),
-    SpanEvent: (event) => SpanTree.ingest(tree, event, client)
+    SpanEvent: (event) => SpanTree.ingest(tree, event, client),
   })
 
 const Sync = Data.taggedEnum<SpanTreeSync>()
@@ -96,7 +97,7 @@ type Workload = {
 const workload = (count: number): Workload => ({
   lines: largeTraceLines(count),
   stream: calibrationLines(count),
-  body: calibrationBody(count)
+  body: calibrationBody(count),
 })
 
 const threadMillis = () => {
@@ -129,7 +130,7 @@ const round = Effect.fnUntraced(function* ({ lines, stream, body: reference }: W
     ingest: ingest / calibration,
     decode: decode / bulkDecode,
     encode: encode / bulkEncode,
-    total: (ingest + encode + decode) / (calibration + bulkDecode + bulkEncode)
+    total: (ingest + encode + decode) / (calibration + bulkDecode + bulkEncode),
   }
 })
 
@@ -145,7 +146,7 @@ const rounded = (value: number) => Number.round(value, 3)
 const shown = (ratios: ReadonlyArray<number>) =>
   Array.join(
     Array.map(ratios, (ratio) => `${rounded(ratio)}`),
-    ", "
+    ", ",
   )
 
 describe("cpu guard", () => {
@@ -160,7 +161,7 @@ describe("cpu guard", () => {
 
         const samples = yield* Effect.forEach(
           Array.makeBy(rounds, () => full),
-          round
+          round,
         )
 
         const ingestRounds = Array.map(samples, (sample) => sample.ingest)
@@ -179,8 +180,8 @@ describe("cpu guard", () => {
             decodeCeiling,
             decodeRounds: Array.map(decodeRounds, rounded),
             encode: rounded(median(Array.map(samples, (sample) => sample.encode))),
-            total: rounded(median(Array.map(samples, (sample) => sample.total)))
-          })
+            total: rounded(median(Array.map(samples, (sample) => sample.total))),
+          }),
         ).pipe(Effect.provideService(Console.Console, globalThis.console))
 
         for (const sample of samples) {
@@ -190,13 +191,13 @@ describe("cpu guard", () => {
 
         expect(
           ingest,
-          `ingest CPU ratio ${rounded(ingest)} is over its ceiling ${ingestCeiling} (rounds ${shown(ingestRounds)})`
+          `ingest CPU ratio ${rounded(ingest)} is over its ceiling ${ingestCeiling} (rounds ${shown(ingestRounds)})`,
         ).toBeLessThanOrEqual(ingestCeiling)
         expect(
           decode,
-          `client decode CPU ratio ${rounded(decode)} is over its ceiling ${decodeCeiling} (rounds ${shown(decodeRounds)})`
+          `client decode CPU ratio ${rounded(decode)} is over its ceiling ${decodeCeiling} (rounds ${shown(decodeRounds)})`,
         ).toBeLessThanOrEqual(decodeCeiling)
       }),
-    60_000
+    60_000,
   )
 })

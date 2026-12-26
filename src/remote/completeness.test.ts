@@ -4,11 +4,11 @@ import { Array, Duration, Effect, Layer, Option, Stream } from "effect"
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { RemoteObjectId, RemoteValue, SpanFrame } from "@efftui/debugger/EffectDebugger.ts"
 import { ServerStatus } from "@efftui/devtools/domain.ts"
-import { PollingStatus } from "@efftui/metrics/polling.ts"
 import { frameViews } from "@efftui/metrics/frame.ts"
 import { MetricsPoller, MetricsRequestTimeout, Refreshed } from "@efftui/metrics/poller.ts"
-import { tuiConsumer } from "@efftui/session/consumer.ts"
+import { PollingStatus } from "@efftui/metrics/polling.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { attachedTo, checkoutFibers, checkoutSession, debugLayers } from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
@@ -30,13 +30,13 @@ it.live("refresh returns every series and the paused client's original snapshot"
 
     yield* connectMetricsApp(
       started.result.port,
-      Array.map(Array.range(1, 150), (n) => counter(`requests.${n}`, n))
+      Array.map(Array.range(1, 150), (n) => counter(`requests.${n}`, n)),
     )
 
     const clients = yield* local.clients.clients.pipe(
       Stream.filter(({ active }) => Option.isSome(active)),
       Stream.runHead,
-      Effect.flatMap(Effect.fromOption)
+      Effect.flatMap(Effect.fromOption),
     )
 
     const id = yield* Effect.fromOption(clients.active)
@@ -59,7 +59,7 @@ it.live("refresh returns every series and the paused client's original snapshot"
       expect(paused.snapshot.snapshot).toEqual(inProcess.snapshot.snapshot)
       expect(paused.snapshot.snapshot.metrics).toHaveLength(150)
     }
-  })
+  }),
 )
 
 const display = `${"x".repeat(2048)}\n"雪\\TAIL`
@@ -78,16 +78,16 @@ for (const { where, through } of debugLayers) {
             traceId: "complete",
             name: display,
             location: Option.none(),
-            attributes: variables
-          })
+            attributes: variables,
+          }),
         ]),
         fibers: Effect.succeed([{ ...checkoutFibers[0]!, attributes: variables, span: Option.some(display) }]),
         takePauseReveal: Effect.succeed({ location: Option.none(), values: variables }),
-        children: () => Effect.succeed(variables)
+        children: () => Effect.succeed(variables),
       },
       {},
-      through
-    )
+      through,
+    ),
   )
 
   captures.live(`${where} captures preserve long values and lists beyond the response byte budget`, () =>
@@ -95,7 +95,7 @@ for (const { where, through } of debugLayers) {
       const authority = yield* DebugAuthority
       yield* authority.changes.pipe(
         Stream.filter(({ status }) => status.pauseGeneration > 0),
-        Stream.runHead
+        Stream.runHead,
       )
       const context = yield* authority.context(Option.none())
       const reveal = yield* authority.reveal(Option.none())
@@ -105,7 +105,7 @@ for (const { where, through } of debugLayers) {
       const children = yield* authority.children({
         lease: Option.none(),
         objectId: RemoteObjectId.make("complete"),
-        pauseGeneration: context.pauseGeneration
+        pauseGeneration: context.pauseGeneration,
       })
 
       expect(context.value).toEqual(variables)
@@ -117,11 +117,11 @@ for (const { where, through } of debugLayers) {
           traceId: "complete",
           name: display,
           location: Option.none(),
-          attributes: variables
-        })
+          attributes: variables,
+        }),
       ])
       expect(fibers.value).toEqual([{ ...checkoutFibers[0]!, attributes: variables, span: Option.some(display) }])
-    })
+    }),
   )
 }
 
@@ -138,14 +138,14 @@ it.live("refresh of a non-active client returns its original unrecorded snapshot
     yield* connectMetricsApp(started.result.port, [counter("active", 1)], { name: "first" })
     yield* local.clients.clients.pipe(
       Stream.filter(({ clients }) => clients.length === 1),
-      Stream.runHead
+      Stream.runHead,
     )
     yield* connectMetricsApp(started.result.port, [counter("other", 7)], { name: "other" })
 
     const clients = yield* local.clients.clients.pipe(
       Stream.filter((view) => view.clients.length === 2),
       Stream.runHead,
-      Effect.flatMap(Effect.fromOption)
+      Effect.flatMap(Effect.fromOption),
     )
 
     const target = clients.clients[1]!.id
@@ -157,13 +157,13 @@ it.live("refresh of a non-active client returns its original unrecorded snapshot
     if (Refreshed.$is("Unrecorded")(remote) && Refreshed.$is("Unrecorded")(original)) {
       expect(remote.snapshot.snapshot).toEqual(original.snapshot.snapshot)
     }
-  })
+  }),
 )
 
 const delayed = testEffect(
   remoteOverSession({ server: { port: 0 } }).pipe(
-    Layer.provide(Layer.succeed(MetricsRequestTimeout, Duration.millis(50)))
-  )
+    Layer.provide(Layer.succeed(MetricsRequestTimeout, Duration.millis(50))),
+  ),
 )
 
 delayed.live("a late metrics reply completes both refresh callers without another MetricsRequest", () =>
@@ -181,23 +181,23 @@ delayed.live("a late metrics reply completes both refresh callers without anothe
     const clients = yield* local.clients.clients.pipe(
       Stream.filter(({ active }) => Option.isSome(active)),
       Stream.runHead,
-      Effect.flatMap(Effect.fromOption)
+      Effect.flatMap(Effect.fromOption),
     )
 
     const target = yield* Effect.fromOption(clients.active)
     yield* app.requested(1)
     yield* local.poller.changes.pipe(
       Stream.filter(({ status }) => PollingStatus.guards.Stalled(status)),
-      Stream.runHead
+      Stream.runHead,
     )
     yield* app.send.pipe(Effect.delay("100 millis"), Effect.forkScoped)
 
     const [remote, original] = yield* Effect.all([poller.refresh(target), local.poller.refresh(target)], {
-      concurrency: "unbounded"
+      concurrency: "unbounded",
     })
 
     expect(remote).toEqual(original)
     expect(Refreshed.$is("Recorded")(remote)).toBe(true)
     expect(yield* app.requests).toBe(1)
-  })
+  }),
 )

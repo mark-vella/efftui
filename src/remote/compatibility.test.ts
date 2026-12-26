@@ -1,16 +1,18 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { expect } from "bun:test"
 import { Context, Duration, Effect, Layer, Option, Ref, Schema, Stream, Struct } from "effect"
 import { Sse } from "effect/encoding"
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
 
-import packageJson from "#package.json" with { type: "json" }
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { SessionEvent, SessionInfo } from "@efftui/server/Api.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
-import { testEffect } from "@efftui/testing/effect-test.ts"
-import { sessionApi } from "@efftui/testing/session-api.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
+import { testEffect } from "@efftui/testing/effect-test.ts"
+import { sessionApi } from "@efftui/testing/session-api.ts"
+
+import packageJson from "#package.json" with { type: "json" }
+
 import { RemoteSession, RemoteTimings } from "./RemoteSession.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
@@ -33,9 +35,9 @@ const incompatibleWire = Effect.fnUntraced(function* (fault: "snapshot" | "event
                 Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.toCodecJson(SessionInfo)))),
                 Effect.flatMap((info) => encode({ ...info, version })),
                 Effect.map((body) =>
-                  HttpClientResponse.fromWeb(request, new Response(body, { headers: response.headers }))
+                  HttpClientResponse.fromWeb(request, new Response(body, { headers: response.headers })),
                 ),
-                Effect.orDie
+                Effect.orDie,
               )
             }
 
@@ -59,25 +61,25 @@ const incompatibleWire = Effect.fnUntraced(function* (fault: "snapshot" | "event
 
                     return encode(event)
                   }),
-                  Effect.map((encoded) => Sse.Event.make({ event: "message", id: undefined, data: encoded }))
-                )
+                  Effect.map((encoded) => Sse.Event.make({ event: "message", id: undefined, data: encoded })),
+                ),
               ),
               Stream.pipeThroughChannel(Sse.encode()),
-              Stream.encodeText
+              Stream.encodeText,
             )
 
             return Ref.update(subscriptions, (count) => count + 1).pipe(
               Effect.as(
                 HttpClientResponse.fromWeb(
                   request,
-                  new Response(Stream.toReadableStream(bytes), { headers: response.headers })
-                )
-              )
+                  new Response(Stream.toReadableStream(bytes), { headers: response.headers }),
+                ),
+              ),
             )
-          })
-        )
-      )
-    )
+          }),
+        ),
+      ),
+    ),
   ).pipe(Layer.provide(FetchHttpClient.layer))
 
   return { http, subscriptions }
@@ -86,7 +88,7 @@ const incompatibleWire = Effect.fnUntraced(function* (fault: "snapshot" | "event
 it.live("an undecodable snapshot fails promptly with versions, endpoint and an explicit restart remedy", () =>
   Effect.gen(function* () {
     const session = yield* Layer.build(
-      sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! })
+      sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! }),
     )
 
     const endpoint = Context.get(session, SessionEndpoint)
@@ -95,24 +97,27 @@ it.live("an undecodable snapshot fails promptly with versions, endpoint and an e
     const timings = { ...RemoteTimings.defaultValue(), connect: Duration.millis(200), request: Duration.millis(500) }
 
     const error = yield* Layer.build(
-      RemoteSession.layer(endpoint).pipe(Layer.provide(wire.http), Layer.provide(Layer.succeed(RemoteTimings, timings)))
+      RemoteSession.layer(endpoint).pipe(
+        Layer.provide(wire.http),
+        Layer.provide(Layer.succeed(RemoteTimings, timings)),
+      ),
     ).pipe(Effect.flip, Effect.timeout("500 millis"))
 
     expect(error).toHaveProperty("_tag", "Remote.SessionIncompatible")
     expect(error).toMatchObject({
       sessionVersion: version,
       clientVersion: packageJson.version,
-      apiUrl: endpoint.apiUrl
+      apiUrl: endpoint.apiUrl,
     })
     expect(error.message).toContain("efftui session restart")
     expect(yield* Ref.get(wire.subscriptions)).toBe(1)
-  })
+  }),
 )
 
 it.live("an undecodable event after attachment ends the remote lifetime without retrying or changing the session", () =>
   Effect.gen(function* () {
     const session = yield* Layer.build(
-      sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! })
+      sessionApi({ server: { port: 0 } }, { XDG_STATE_HOME: process.env.XDG_STATE_HOME! }),
     )
 
     const endpoint = Context.get(session, SessionEndpoint)
@@ -132,9 +137,9 @@ it.live("an undecodable event after attachment ends the remote lifetime without 
     expect(error).toMatchObject({
       sessionVersion: version,
       clientVersion: packageJson.version,
-      apiUrl: endpoint.apiUrl
+      apiUrl: endpoint.apiUrl,
     })
     expect(yield* Ref.get(wire.subscriptions)).toBe(1)
     expect((yield* writes.current).last).toMatchObject({ value: { write: "SetPolling" } })
-  })
+  }),
 )

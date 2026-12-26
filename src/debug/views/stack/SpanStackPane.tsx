@@ -1,11 +1,12 @@
-import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
 import { Array } from "effect"
 
+import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
 import type { Pane } from "@efftui/app/machine.ts"
-import { pauseNoticeAtom } from "@efftui/debug/atoms.ts"
 import { DebugPane, pausedTitle } from "@efftui/debug/DebugPane.tsx"
+import { pauseNoticeAtom } from "@efftui/debug/atoms.ts"
 import { SafeText } from "@efftui/ui/SafeText.tsx"
 import { useTheme } from "@efftui/ui/use-theme.ts"
+
 import { ignoreListAtom, spanStackPaneAtom, spanStackPanel } from "./atoms.ts"
 import { spanStackText } from "./pane.ts"
 
@@ -17,7 +18,7 @@ const IgnoreListLine = () => {
     <SafeText height={1} flexShrink={0} wrapMode="none" truncate fg={theme.textMuted}>
       {Array.match(ignoreList.patterns, {
         onEmpty: () => "No ignore list: set debug.spanStackIgnoreList in config.json.",
-        onNonEmpty: (patterns) => `Ignore list ${ignoreList.enabled ? "on" : "off"}: ${Array.join(patterns, ", ")}`
+        onNonEmpty: (patterns) => `Ignore list ${ignoreList.enabled ? "on" : "off"}: ${Array.join(patterns, ", ")}`,
       })}
     </SafeText>
   )

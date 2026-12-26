@@ -1,5 +1,3 @@
-import { watch } from "node:fs"
-import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import {
   Array,
@@ -15,10 +13,12 @@ import {
   Queue,
   Schema,
   Stream,
-  String
+  String,
 } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import { watch } from "node:fs"
 
+import { BunServices } from "@effect/platform-bun"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { compileCommand } from "@efftui/release/compile.ts"
 import { hostTarget } from "@efftui/release/targets.ts"
@@ -40,7 +40,7 @@ import {
   startServe,
   startStockClient,
   stateFile,
-  throwawayHome
+  throwawayHome,
 } from "@efftui/testing/serve-process.ts"
 
 const it = testEffect(BunServices.layer)
@@ -55,7 +55,7 @@ const endedSpanNamed = (client: Effect.Success<ReturnType<typeof clientOf>>, nam
   eventually(
     client.spans
       .list({ query: {} })
-      .pipe(Effect.map(({ roots }) => Array.findFirst(roots, (root) => root.name === name && root.trace.ended > 0)))
+      .pipe(Effect.map(({ roots }) => Array.findFirst(roots, (root) => root.name === name && root.trace.ended > 0))),
   )
 
 const compiledEfftui = Effect.gen(function* () {
@@ -68,7 +68,7 @@ const compiledEfftui = Effect.gen(function* () {
   const target = yield* Effect.fromOption(hostTarget(process.platform, process.arch))
 
   const exitCode = yield* spawner.exitCode(
-    compileCommand({ cwd: process.cwd(), entry, target, outfile: binary, metafile: `${directory}/metafile.json` })
+    compileCommand({ cwd: process.cwd(), entry, target, outfile: binary, metafile: `${directory}/metafile.json` }),
   )
 
   expect(exitCode).toBe(exited)
@@ -79,7 +79,7 @@ const compiledEfftui = Effect.gen(function* () {
 const alterAtPublication = Effect.fnUntraced(function* (
   home: string,
   port: number,
-  change: "removed" | "id" | "pid" | "apiUrl"
+  change: "removed" | "id" | "pid" | "apiUrl",
 ) {
   const fs = yield* FileSystem.FileSystem
   const directory = stateFile(home, "sessions")
@@ -95,10 +95,10 @@ const alterAtPublication = Effect.fnUntraced(function* (
           if (event === "rename" && name !== null) {
             Queue.offerUnsafe(queue, name)
           }
-        })
+        }),
       ),
-      (watcher) => Effect.sync(() => watcher.close())
-    ).pipe(Effect.andThen(Deferred.succeed(armed, undefined)))
+      (watcher) => Effect.sync(() => watcher.close()),
+    ).pipe(Effect.andThen(Deferred.succeed(armed, undefined))),
   )
 
   const changed = yield* renamed.pipe(
@@ -120,7 +120,7 @@ const alterAtPublication = Effect.fnUntraced(function* (
           Match.when("id", () => ({ ...record, id: InstanceId.make("other-session") })),
           Match.when("pid", () => ({ ...record, pid: Pid.make(process.pid) })),
           Match.when("apiUrl", () => ({ ...record, apiUrl: "http://127.0.0.1:1" })),
-          Match.exhaustive
+          Match.exhaustive,
         )
 
         const json = yield* Schema.encodeEffect(Schema.fromJsonString(SessionRecord))(replacement)
@@ -129,11 +129,11 @@ const alterAtPublication = Effect.fnUntraced(function* (
         yield* fs.rename(`${file}.next`, file)
 
         return Option.some(json)
-      })
+      }),
     ),
     Stream.runHead,
     Effect.flatMap(Effect.fromOption),
-    Effect.forkScoped({ startImmediately: true })
+    Effect.forkScoped({ startImmediately: true }),
   )
 
   yield* Deferred.await(armed)
@@ -165,24 +165,24 @@ describe("efftui serve", () => {
             .current({ query: {} })
             .pipe(
               Effect.map(({ frame }) =>
-                Array.findFirst("views" in frame ? frame.views : [], (view) => view.id === "fixture.requests")
-              )
-            )
+                Array.findFirst("views" in frame ? frame.views : [], (view) => view.id === "fixture.requests"),
+              ),
+            ),
         )
 
         expect({ name: span.name, clientId: span.clientId, trace: span.trace }).toEqual({
           name: "fixture.request",
           clientId: ClientId.make(1),
-          trace: { reported: 1, running: 0, lastSeen: 0, ended: 1, failed: 0 }
+          trace: { reported: 1, running: 0, lastSeen: 0, ended: 1, failed: 0 },
         })
         expect({ type: counter.type, headline: counter.headline }).toEqual({ type: "Counter", headline: "3" })
         expect(yield* client.session.info()).toMatchObject({
           pid: record.pid,
           port,
-          ingestStatus: IngestStatus.cases.Listening.make({ port })
+          ingestStatus: IngestStatus.cases.Listening.make({ port }),
         })
       }),
-    processBudget
+    processBudget,
   )
 
   it.live(
@@ -196,7 +196,7 @@ describe("efftui serve", () => {
 
         const foreign = yield* Effect.acquireRelease(
           Effect.sync(() => Bun.serve({ port, hostname: "127.0.0.1", fetch: () => new Response("not efftui") })),
-          (server) => Effect.promise(() => server.stop(true))
+          (server) => Effect.promise(() => server.stop(true)),
         )
 
         const { handle } = yield* startServe(environment, ["--port", `${port}`])
@@ -208,7 +208,7 @@ describe("efftui serve", () => {
 
         expect(notReady).toBeInstanceOf(SessionNotReady)
         expect(notReady).toMatchObject({
-          info: { pid: record.pid, ingestStatus: IngestStatus.cases.Failed.make({ port, reason: "AddressInUse" }) }
+          info: { pid: record.pid, ingestStatus: IngestStatus.cases.Failed.make({ port, reason: "AddressInUse" }) },
         })
         expect(yield* handle.isRunning).toBe(true)
         expect(yield* listeningPorts(handle.pid)).toEqual([apiPort])
@@ -216,7 +216,7 @@ describe("efftui serve", () => {
         yield* Effect.promise(() => foreign.stop(true))
 
         const started = yield* client.writes.startServer({
-          headers: { [ConsumerHeader]: { kind: "agent", name: "retry" } }
+          headers: { [ConsumerHeader]: { kind: "agent", name: "retry" } },
         })
 
         expect(started.ingestStatus).toEqual(IngestStatus.cases.Listening.make({ port }))
@@ -228,11 +228,11 @@ describe("efftui serve", () => {
         const log = yield* fs.readFileString(stateFile(home, "log", "serve.log"))
 
         const starting = Array.filter(String.split(log, "\n"), (line) =>
-          line.includes('message="DevTools server starting"')
+          line.includes('message="DevTools server starting"'),
         )
 
         const listening = Array.filter(String.split(log, "\n"), (line) =>
-          line.includes('message="DevTools server listening"')
+          line.includes('message="DevTools server listening"'),
         )
 
         expect(starting).toHaveLength(2)
@@ -241,7 +241,7 @@ describe("efftui serve", () => {
         expect(listening).toHaveLength(1)
         expect(listening[0]).toContain("session.consumer=agent:retry")
       }),
-    processBudget
+    processBudget,
   )
 
   for (const change of ["replaced", "removed"] as const) {
@@ -275,10 +275,10 @@ describe("efftui serve", () => {
           expect(exitCode).toBe(exited)
           expect(left).toEqual(change === "replaced" ? Option.some(replacement) : Option.none())
           expect(yield* fs.readFileString(stateFile(home, "log", "serve.log"))).toContain(
-            'message="efftui serve is stopping because its session record could not be read or no longer names this session"'
+            'message="efftui serve is stopping because its session record could not be read or no longer names this session"',
           )
         }),
-      processBudget
+      processBudget,
     )
   }
 
@@ -302,10 +302,10 @@ describe("efftui serve", () => {
 
           expect(log).toContain('message="Session record written"')
           expect(log).toContain(
-            'message="efftui serve is stopping because its session record could not be read or no longer names this session"'
+            'message="efftui serve is stopping because its session record could not be read or no longer names this session"',
           )
         }),
-      processBudget
+      processBudget,
     )
   }
 
@@ -332,29 +332,29 @@ describe("efftui serve", () => {
         const exports = yield* filesIn(stateFile(home, "exports"))
 
         const exported = yield* Effect.forEach(exports, (file) =>
-          fs.readFileString(file).pipe(Effect.flatMap(decodeExport))
+          fs.readFileString(file).pipe(Effect.flatMap(decodeExport)),
         )
 
         expect({ exitCode, printed: yield* printed }).toEqual({ exitCode: exited, printed: { stdout: "", stderr: "" } })
         expect(Array.map(exported, ({ spans }) => Array.map(spans, (entry) => entry.span.spanId))).toEqual([
-          [span.spanId]
+          [span.spanId],
         ])
         expect(yield* fs.exists(recordFile(home, port))).toBe(false)
         const log = yield* fs.readFileString(stateFile(home, "log", "serve.log"))
 
         expect(log).toContain(
-          `session.write=ExportSession session.consumer=tui:serve session.revision=2 file=${exports[0]} spans=1`
+          `session.write=ExportSession session.consumer=tui:serve session.revision=2 file=${exports[0]} spans=1`,
         )
 
         for (const status of ["starting", "listening"]) {
           const line = Array.findFirst(String.split(log, "\n"), (candidate) =>
-            candidate.includes(`message="DevTools server ${status}"`)
+            candidate.includes(`message="DevTools server ${status}"`),
           )
 
           expect(Option.getOrNull(line)).toContain("session.consumer=tui:serve")
         }
       }),
-    processBudget
+    processBudget,
   )
 
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
@@ -383,14 +383,14 @@ describe("efftui serve", () => {
 
           expect(stderr).toContain("Serve.StopFailed: efftui serve could not export its spans on stop:")
           expect(stderr).toContain(
-            "Earlier exports are unchanged. Check $XDG_STATE_HOME/efftui/exports (default ~/.local/state/efftui/exports) for retained data"
+            "Earlier exports are unchanged. Check $XDG_STATE_HOME/efftui/exports (default ~/.local/state/efftui/exports) for retained data",
           )
           expect(yield* filesIn(exports)).toEqual([])
           expect(yield* fs.exists(recordFile(home, port))).toBe(false)
           expect(yield* listeningPorts(handle.pid)).toEqual([])
           expect(yield* client.session.info().pipe(Effect.isFailure)).toBe(true)
         }),
-      processBudget
+      processBudget,
     )
   }
 
@@ -415,7 +415,7 @@ describe("efftui serve", () => {
           expect(yield* filesIn(stateFile(home, "exports"))).toEqual([])
           expect(yield* fs.exists(recordFile(home, port))).toBe(false)
         }),
-      processBudget
+      processBudget,
     )
   }
 
@@ -442,16 +442,16 @@ describe("efftui serve", () => {
 
         expect({ exitCode, printed: yield* second.printed }).toEqual({
           exitCode: exited,
-          printed: { stdout: "", stderr: "" }
+          printed: { stdout: "", stderr: "" },
         })
         expect(yield* fs.readFileString(recordFile(home, port))).toBe(published)
         expect(yield* first.handle.isRunning).toBe(true)
         expect({ id: info.id, pid: info.pid }).toEqual({ id: record.id, pid: record.pid })
         expect(yield* fs.readFileString(stateFile(home, "log", "serve.log"))).toContain(
-          `message="Another efftui session serves this port; exiting as its guest" port=${port} holderPid=${record.pid}`
+          `message="Another efftui session serves this port; exiting as its guest" port=${port} holderPid=${record.pid}`,
         )
       }),
-    processBudget
+    processBudget,
   )
 
   for (const stale of [
@@ -459,7 +459,7 @@ describe("efftui serve", () => {
     "live pid with closed API",
     "live pid with 401",
     "mismatched id",
-    "mismatched pid"
+    "mismatched pid",
   ] as const) {
     it.live(
       `takes over a stale record with ${stale}`,
@@ -493,11 +493,11 @@ describe("efftui serve", () => {
                         port,
                         apiUrl: "http://127.0.0.1:1",
                         devtoolsUrl: `ws://localhost:${port}`,
-                        ingestStatus: IngestStatus.cases.Listening.make({ port })
-                      })
-              })
+                        ingestStatus: IngestStatus.cases.Listening.make({ port }),
+                      }),
+              }),
             ),
-            (server) => Effect.promise(() => server.stop(true))
+            (server) => Effect.promise(() => server.stop(true)),
           )
 
           const apiUrl =
@@ -517,16 +517,18 @@ describe("efftui serve", () => {
               apiUrl,
               devtoolsUrl: `ws://localhost:${port}`,
               password: "unknown",
-              log: "/nowhere"
-            })
+              log: "/nowhere",
+            }),
           )
 
           const { handle } = yield* startServe(environment, ["--port", `${port}`])
 
           const record = yield* eventually(
             awaitRecord(home, port).pipe(
-              Effect.map((candidate) => (candidate.pid === Number(handle.pid) ? Option.some(candidate) : Option.none()))
-            )
+              Effect.map((candidate) =>
+                candidate.pid === Number(handle.pid) ? Option.some(candidate) : Option.none(),
+              ),
+            ),
           )
 
           yield* awaitListening(record)
@@ -535,7 +537,7 @@ describe("efftui serve", () => {
           expect(yield* handle.exitCode).toBe(exited)
           expect(yield* fs.exists(recordFile(home, port))).toBe(false)
         }),
-      processBudget
+      processBudget,
     )
   }
 
@@ -561,13 +563,13 @@ describe("efftui serve", () => {
               .readFileString(stateFile(home, "log", "serve.log"))
               .pipe(
                 Effect.map((log) =>
-                  Array.findFirst(String.split(log, "\n"), (line) => line.includes("Agent debugger control turned on"))
-                )
-              )
-          )
+                  Array.findFirst(String.split(log, "\n"), (line) => line.includes("Agent debugger control turned on")),
+                ),
+              ),
+          ),
         ).toContain("debugger.consumer=tui:serve")
       }),
-    processBudget
+    processBudget,
   )
 
   it.live(
@@ -586,7 +588,7 @@ describe("efftui serve", () => {
 
         yield* client.debugger.agentControl({
           headers: { [ConsumerHeader]: { kind: "tui", name: "efftui" } },
-          payload: { enabled: true }
+          payload: { enabled: true },
         })
 
         expect(
@@ -594,13 +596,13 @@ describe("efftui serve", () => {
             fs
               .readFileString(stateFile(home, "log", "serve.log"))
               .pipe(
-                Effect.map((log) => Array.findFirst(String.split(log, "\n"), (line) => line.includes("A TUI claim")))
-              )
-          )
+                Effect.map((log) => Array.findFirst(String.split(log, "\n"), (line) => line.includes("A TUI claim"))),
+              ),
+          ),
         ).toMatch(
-          /level=WARN .*message="A TUI claim from a consumer with no open event stream: agent control on" debugger\.consumer=tui:efftui$/
+          /level=WARN .*message="A TUI claim from a consumer with no open event stream: agent control on" debugger\.consumer=tui:efftui$/,
         )
       }),
-    processBudget
+    processBudget,
   )
 })

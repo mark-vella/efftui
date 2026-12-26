@@ -1,4 +1,5 @@
 import { Array, Effect, Schedule } from "effect"
+
 import { runFixture } from "../../testing/run-fixture.ts"
 
 const fiberCount = 300
@@ -13,7 +14,7 @@ const sleeper = (index: number) =>
 
 const nested = (index: number) =>
   Effect.forkChild(Effect.forkChild(sleeper(index)).pipe(Effect.andThen(Effect.never))).pipe(
-    Effect.andThen(Effect.never)
+    Effect.andThen(Effect.never),
   )
 
 const forked = (index: number) => {

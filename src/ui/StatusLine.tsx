@@ -1,15 +1,17 @@
-import { useTerminalDimensions } from "@opentui/react"
 import { Array, Number, Option } from "effect"
 
-import packageJson from "#package.json" with { type: "json" }
-import { consumerLabel } from "@efftui/debugger/domain.ts"
 import { ForeignClaim, SessionView } from "@efftui/debug/session.ts"
-import { RemoteConnection } from "@efftui/remote/RemoteSession.ts"
+import { consumerLabel } from "@efftui/debugger/domain.ts"
 import { useKeyHints, usePendingKeys } from "@efftui/keymap/hooks.ts"
 import type { KeyHint, StatusHint } from "@efftui/keymap/hooks.ts"
-import { cellWidth, endEllipsis, labelText } from "./display-text.ts"
-import { SafeSpan, SafeText } from "./SafeText.tsx"
+import { RemoteConnection } from "@efftui/remote/RemoteSession.ts"
 import type { Theme } from "@efftui/theme/palette.ts"
+import { useTerminalDimensions } from "@opentui/react"
+
+import packageJson from "#package.json" with { type: "json" }
+
+import { SafeSpan, SafeText } from "./SafeText.tsx"
+import { cellWidth, endEllipsis, labelText } from "./display-text.ts"
 import { useTheme } from "./use-theme.ts"
 
 type Summary = {
@@ -23,7 +25,7 @@ const summary = (color: string, text: string, compact: string = text): Summary =
   color,
   text,
   compact,
-  within: (cells) => (cells <= cellWidth(compact) ? compact : endEllipsis(text, cells))
+  within: (cells) => (cells <= cellWidth(compact) ? compact : endEllipsis(text, cells)),
 })
 
 const debugSummary = (theme: Theme, session: SessionView): Option.Option<Summary> =>
@@ -32,10 +34,10 @@ const debugSummary = (theme: Theme, session: SessionView): Option.Option<Summary
     Attaching: () => Option.some(summary(theme.info, "debug attaching")),
     Attached: ({ pause }) =>
       Option.some(
-        Option.isSome(pause) ? summary(theme.warning, "debug paused") : summary(theme.success, "debug running")
+        Option.isSome(pause) ? summary(theme.warning, "debug paused") : summary(theme.success, "debug running"),
       ),
     Detaching: () => Option.some(summary(theme.textMuted, "debug detaching")),
-    Failed: () => Option.some(summary(theme.error, "debug failed"))
+    Failed: () => Option.some(summary(theme.error, "debug failed")),
   })
 
 const versionSummary = (theme: Theme, link: Option.Option<RemoteConnection>) =>
@@ -45,26 +47,26 @@ const versionSummary = (theme: Theme, link: Option.Option<RemoteConnection>) =>
           summary(
             theme.warning,
             `session runs efftui ${connection.version}, this is ${packageJson.version}`,
-            `session runs efftui ${connection.version}`
-          )
+            `session runs efftui ${connection.version}`,
+          ),
         )
-      : Option.none()
+      : Option.none(),
   )
 
 const accessSummary = (theme: Theme, link: Option.Option<RemoteConnection>) =>
   Option.flatMap(link, (connection): Option.Option<Summary> =>
     RemoteConnection.$is("Connected")(connection) && connection.readOnly !== undefined
       ? Option.some(
-          summary(theme.warning, `read-only · efftui --adopt · from ${connection.readOnly.sessionCwd}`, "read-only")
+          summary(theme.warning, `read-only · efftui --adopt · from ${connection.readOnly.sessionCwd}`, "read-only"),
         )
-      : Option.none()
+      : Option.none(),
   )
 
 const onOff = (enabled: boolean) => (enabled ? "on" : "off")
 
 const claimed = ForeignClaim.$match({
   Lease: () => "debugger held",
-  AgentControl: ({ enabled }) => `agent control ${onOff(enabled)}`
+  AgentControl: ({ enabled }) => `agent control ${onOff(enabled)}`,
 })
 
 const NOT_THIS_TUI = ", not this TUI"
@@ -86,7 +88,7 @@ const claimSummary =
       within: (cells) =>
         labelCells(cells) >= Number.min(cellWidth(label), LABEL_MINIMUM)
           ? named(endEllipsis(label, labelCells(cells)))
-          : compact
+          : compact,
     }
   }
 
@@ -151,9 +153,9 @@ const grown = (summaries: ReadonlyArray<Summary>, room: number): ReadonlyArray<S
 
       return {
         kept: [{ color: entry.color, text }, ...kept],
-        left: left - cellWidth(text) + cellWidth(entry.compact)
+        left: left - cellWidth(text) + cellWidth(entry.compact),
       }
-    }
+    },
   ).kept
 
 const cut = (summaries: ReadonlyArray<Summary>, room: number): ReadonlyArray<Shown> =>
@@ -168,7 +170,7 @@ const cut = (summaries: ReadonlyArray<Summary>, room: number): ReadonlyArray<Sho
 const fittedSummaries = (
   others: ReadonlyArray<Summary>,
   claims: ReadonlyArray<Summary>,
-  { room, row }: { readonly room: number; readonly row: number }
+  { room, row }: { readonly room: number; readonly row: number },
 ) => {
   const limit = Array.isReadonlyArrayEmpty(claims) ? row : Number.max(room, Number.min(compactWidth(claims), row))
 
@@ -178,7 +180,7 @@ const fittedSummaries = (
     (fitting, other) =>
       segmentWidth(other.compact) <= fitting.left
         ? { kept: [...fitting.kept, other], left: fitting.left - segmentWidth(other.compact) }
-        : fitting
+        : fitting,
   ).kept
 
   const shown = [...kept, ...claims]
@@ -200,7 +202,7 @@ const Segment = (props: { readonly summary: Shown }) => {
 export const StatusLine = ({
   session,
   link,
-  claims
+  claims,
 }: {
   readonly session: SessionView
   readonly link: Option.Option<RemoteConnection>
@@ -220,7 +222,7 @@ export const StatusLine = ({
 
   const reserved = Option.match(pendingKeys, {
     onNone: () => hintsWidth(pinned),
-    onSome: (keys) => cellWidth(keys) + cellWidth(PENDING_SUFFIX)
+    onSome: (keys) => cellWidth(keys) + cellWidth(PENDING_SUFFIX),
   })
 
   return (
@@ -233,13 +235,13 @@ export const StatusLine = ({
     >
       {fittedSummaries(others, Array.map(claims, claimSummary(theme)), {
         room: width - LEFT_PADDING - reserved,
-        row: width - LEFT_PADDING
+        row: width - LEFT_PADDING,
       }).map((shown) => (
         <Segment key={shown.text} summary={shown} />
       ))}
       {Option.match(pendingKeys, {
         onNone: () => <Hints hints={[...pinned, ...unpinned]} />,
-        onSome: (keys) => <PendingKeys keys={keys} />
+        onSome: (keys) => <PendingKeys keys={keys} />,
       })}
     </box>
   )

@@ -1,11 +1,12 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
 import { Array, Effect, Layer, Option, Result } from "effect"
 import { TestClock } from "effect/testing"
 
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+import { spanStores } from "@efftui/testing/remote-session.ts"
+import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import {
   reported,
   someParent,
@@ -13,16 +14,16 @@ import {
   spanEvent,
   spanJson,
   startedAt,
-  succeededBetween
+  succeededBetween,
 } from "@efftui/tracer/fixtures.ts"
 import { durationText } from "@efftui/tracer/span-text.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
-import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
+
 import { tracerMachine, tracerSelected } from "./machine.ts"
 import type { TracerEvent } from "./machine.ts"
 import { tracerPane } from "./pane.ts"
 import type { TracerPane } from "./pane.ts"
-import { spanStores } from "@efftui/testing/remote-session.ts"
 
 type TracerActor = EffectActor<typeof tracerMachine>
 
@@ -31,7 +32,7 @@ const shown = (pane: TracerPane) => Array.map(pane.rows, (row) => `${"  ".repeat
 const selected = (pane: TracerPane) =>
   Option.getOrElse(
     Option.map(Array.get(pane.rows, pane.cursor), (row) => row.label),
-    () => "nothing"
+    () => "nothing",
   )
 
 const selectionOf = (actor: TracerActor) => tracerSelected(actor.getSnapshot().context)
@@ -43,7 +44,7 @@ const ingestAll = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
 const after = (actor: TracerActor, events: ReadonlyArray<TracerEvent>, settled: (pane: TracerPane) => boolean) =>
   Effect.forEach(events, (event) => send(actor, event), { discard: true }).pipe(
     Effect.andThen(waitFor(actor, (snapshot) => settled(tracerPane(snapshot.context)), { timeout: "3 seconds" })),
-    Effect.map((snapshot) => tracerPane(snapshot.context))
+    Effect.map((snapshot) => tracerPane(snapshot.context)),
   )
 
 const presses = (count: number, type: "CURSOR.NEXT" | "CURSOR.PREV") =>
@@ -70,7 +71,7 @@ const detailsCopy = Effect.fnUntraced(function* (actor: TracerActor) {
     Reveal: () => Option.none(),
     Export: () => Option.none(),
     SaveTheme: () => Option.none(),
-    Failed: () => Option.none()
+    Failed: () => Option.none(),
   })
 })
 
@@ -82,7 +83,7 @@ const rootJson = spanJson({ spanId: "root", name: "request" })
 const request = [
   span({ spanId: "root", name: "request", status: succeededBetween("1000", "9000") }),
   span({ spanId: "query", name: "db.query", parent: someParent(rootJson) }),
-  spanEvent("root", "request received", "1500")
+  spanEvent("root", "request received", "1500"),
 ]
 
 const showsRows = (count: number) => (pane: TracerPane) => pane.rows.length === count
@@ -94,16 +95,16 @@ const newerRoot = (actor: TracerActor) => ingestAll(roots(1, 3)).pipe(Effect.and
 const whileHidden = <E>(actor: TracerActor, change: Effect.Effect<unknown, E, SpanStore>) =>
   after(actor, [{ type: "PANE.HIDDEN" }], () => actor.getSnapshot().matches({ pane: "hidden" })).pipe(
     Effect.andThen(change),
-    Effect.andThen(after(actor, [{ type: "PANE.SHOWN" }], () => actor.getSnapshot().matches({ pane: "shown" })))
+    Effect.andThen(after(actor, [{ type: "PANE.SHOWN" }], () => actor.getSnapshot().matches({ pane: "shown" }))),
   )
 
 const newestEnds = (actor: TracerActor) =>
   ingestAll([span({ spanId: "span-2", name: "span-2", status: succeededBetween("1000", "9000") })]).pipe(
     Effect.andThen(
       after(actor, [], (pane) =>
-        Array.some(pane.rows, (row) => row.spanId === "span-2" && SpanTree.SpanStatus.$is("Ended")(row.status))
-      )
-    )
+        Array.some(pane.rows, (row) => row.spanId === "span-2" && SpanTree.SpanStatus.$is("Ended")(row.status)),
+      ),
+    ),
   )
 
 for (const { where, layer } of spanStores) {
@@ -119,7 +120,7 @@ for (const { where, layer } of spanStores) {
 
           expect(shown(pane)).toEqual(["span-3", "span-2", "span-1"])
           expect(selected(pane)).toBe("span-3")
-        })
+        }),
       )
 
       it.live("before any key is pressed, newer roots arrive at the top with the cursor on the newest", () =>
@@ -134,7 +135,7 @@ for (const { where, layer } of spanStores) {
 
           expect(shown(pane)).toEqual(["span-5", "span-4", "span-3", "span-2", "span-1"])
           expect(selected(pane)).toBe("span-5")
-        })
+        }),
       )
 
       it.live("before any key is pressed, a full pane keeps showing the newest roots as more arrive", () =>
@@ -150,7 +151,7 @@ for (const { where, layer } of spanStores) {
           expect(shown(pane)).toEqual(["span-15", "span-14", "span-13", "span-12"])
           expect(selected(pane)).toBe("span-15")
           expect(pane.window).toEqual({ first: 0, shown: 4, total: 15, selected: Option.some(0) })
-        })
+        }),
       )
 
       it.live("j then k back to the top row follows the newest root again as newer roots arrive", () =>
@@ -167,7 +168,7 @@ for (const { where, layer } of spanStores) {
 
           expect(shown(pane)).toEqual(["span-5", "span-4", "span-3", "span-2", "span-1"])
           expect(selected(pane)).toBe("span-5")
-        })
+        }),
       )
 
       it.live("go to newest from deep in the list shows the newest roots and follows them as more arrive", () =>
@@ -189,7 +190,7 @@ for (const { where, layer } of spanStores) {
 
           expect(shown(pane)).toEqual(["span-15", "span-14", "span-13", "span-12"])
           expect(selected(pane)).toBe("span-15")
-        })
+        }),
       )
 
       for (const opening of ["ROW.EXPAND", "ROW.TOGGLE"] as const) {
@@ -206,7 +207,7 @@ for (const { where, layer } of spanStores) {
 
             expect(shown(pane)).toEqual(["later", "request", "  db.query"])
             expect(selected(pane)).toBe("request")
-          })
+          }),
         )
       }
 
@@ -232,7 +233,7 @@ for (const { where, layer } of spanStores) {
           const following = yield* after(actor, [], showsRows(4))
 
           expect(selected(following)).toBe("newest")
-        })
+        }),
       )
 
       it.live("k on the expanded newest root follows the newest root as newer roots arrive", () =>
@@ -248,7 +249,7 @@ for (const { where, layer } of spanStores) {
 
           expect(shown(pane)).toEqual(["later", "request", "  db.query"])
           expect(selected(pane)).toBe("later")
-        })
+        }),
       )
 
       it.live(
@@ -268,7 +269,7 @@ for (const { where, layer } of spanStores) {
 
             expect(shown(pane)).toEqual(["later", "request", "  db.query"])
             expect(selected(pane)).toBe("request")
-          })
+          }),
       )
 
       it.live("expand on the selected span shows its child spans, and collapse hides them again", () =>
@@ -283,7 +284,7 @@ for (const { where, layer } of spanStores) {
           const collapsed = yield* after(actor, [{ type: "ROW.COLLAPSE" }], showsRows(1))
 
           expect(shown(collapsed)).toEqual(["request"])
-        })
+        }),
       )
 
       it.live("toggle expands a collapsed row and collapses an expanded one, and does nothing on a leaf", () =>
@@ -296,7 +297,7 @@ for (const { where, layer } of spanStores) {
           const onLeaf = yield* after(
             actor,
             [...presses(1, "CURSOR.NEXT"), { type: "ROW.TOGGLE" }],
-            (pane) => pane.cursor === 1
+            (pane) => pane.cursor === 1,
           )
 
           const closed = yield* after(actor, [...presses(1, "CURSOR.PREV"), { type: "ROW.TOGGLE" }], showsRows(1))
@@ -304,9 +305,9 @@ for (const { where, layer } of spanStores) {
           expect([shown(opened), shown(onLeaf), shown(closed)]).toEqual([
             ["request", "  db.query"],
             ["request", "  db.query"],
-            ["request"]
+            ["request"],
           ])
-        })
+        }),
       )
 
       it.live("collapse on a row that is not expanded moves the cursor to its parent", () =>
@@ -318,7 +319,7 @@ for (const { where, layer } of spanStores) {
           const onChild = yield* after(
             actor,
             [{ type: "ROW.EXPAND" }, ...presses(1, "CURSOR.NEXT")],
-            (pane) => pane.cursor === 1
+            (pane) => pane.cursor === 1,
           )
 
           expect(selected(onChild)).toBe("db.query")
@@ -327,7 +328,7 @@ for (const { where, layer } of spanStores) {
 
           expect(selected(onParent)).toBe("request")
           expect(onParent.window.total).toBe(2)
-        })
+        }),
       )
 
       it.live("the cursor stays on its span while newer roots arrive above it", () =>
@@ -343,7 +344,7 @@ for (const { where, layer } of spanStores) {
 
           expect(shown(pane)).toEqual(["span-5", "span-4", "span-3", "span-2", "span-1"])
           expect(selected(pane)).toBe("span-2")
-        })
+        }),
       )
 
       it.live(
@@ -360,7 +361,7 @@ for (const { where, layer } of spanStores) {
             const scrolledUp = yield* after(actor, presses(4, "CURSOR.PREV"), (pane) => selected(pane) === "span-9")
 
             expect(shown(scrolledUp)).toEqual(["span-9", "span-8", "span-7", "span-6"])
-          })
+          }),
       )
 
       it.live("shrinking the pane under a cursor on its bottom row scrolls the rows so the cursor stays visible", () =>
@@ -376,7 +377,7 @@ for (const { where, layer } of spanStores) {
 
           expect(shown(shrunk)).toEqual(["span-9", "span-8", "span-7"])
           expect(selected(shrunk)).toBe("span-7")
-        })
+        }),
       )
 
       it.live("reset also forgets expanded rows, so a span arriving again after it shows collapsed", () =>
@@ -392,7 +393,7 @@ for (const { where, layer } of spanStores) {
           const pane = yield* after(actor, [], (current) => current.window.total > 0)
 
           expect(shown(pane)).toEqual(["request"])
-        })
+        }),
       )
 
       it.live("reset empties the store and the pane, and spans arriving afterwards start a fresh tree", () =>
@@ -412,7 +413,7 @@ for (const { where, layer } of spanStores) {
 
           expect(cleared.roots).toEqual([])
           expect(shown(refilled)).toEqual(["after"])
-        })
+        }),
       )
 
       it.live("the selected span offers its span ID to copy and says Effect v4 sends no location to reveal", () =>
@@ -424,10 +425,10 @@ for (const { where, layer } of spanStores) {
           expect(selectionOf(actor)).toEqual(
             Option.some({
               copy: Option.some({ name: "the span ID of request", text: "root" }),
-              location: Result.fail("request has no usable source location in its reported attributes")
-            })
+              location: Result.fail("request has no usable source location in its reported attributes"),
+            }),
           )
-        })
+        }),
       )
 
       it.live("copy and reveal sent right after a cursor move request the row the cursor moved to, in order", () =>
@@ -443,14 +444,14 @@ for (const { where, layer } of spanStores) {
 
           const span1 = Option.some({
             copy: Option.some({ name: "the span ID of span-1", text: "span-1" }),
-            location: Result.fail("span-1 has no usable source location in its reported attributes")
+            location: Result.fail("span-1 has no usable source location in its reported attributes"),
           })
 
           expect([yield* selection.next, yield* selection.next]).toEqual([
             CommandRequest.cases.Copy.make({ selected: span1 }),
-            CommandRequest.cases.Reveal.make({ selected: span1 })
+            CommandRequest.cases.Reveal.make({ selected: span1 }),
           ])
-        })
+        }),
       )
 
       it.live(
@@ -459,7 +460,7 @@ for (const { where, layer } of spanStores) {
           Effect.gen(function* () {
             yield* ingestAll([
               span({ spanId: "root", name: "request", attributes: `[["http.query","a\\nb"]]` }),
-              spanEvent("root", "request received", "1500")
+              spanEvent("root", "request received", "1500"),
             ])
 
             const { actor } = yield* startTracer(20, showsRows(1))
@@ -480,10 +481,10 @@ for (const { where, layer } of spanStores) {
                 { name: "http.query", text: "a\nb" },
                 { name: "the event request received", text: "request received  effect.logLevel=INFO" },
                 { name: "effect.logLevel", text: "INFO" },
-                { name: "effect.logLevel", text: "INFO" }
-              ]
+                { name: "effect.logLevel", text: "INFO" },
+              ],
             ])
-          })
+          }),
       )
 
       it.live("the details cursor moves without moving the span cursor, and starts over on another span", () =>
@@ -493,7 +494,7 @@ for (const { where, layer } of spanStores) {
           const { actor } = yield* startTracer(20, showsRows(2))
 
           const moved = yield* after(actor, [{ type: "DETAILS.SCROLL_DOWN" }], (pane) =>
-            Option.contains(pane.detailsCursor, 1)
+            Option.contains(pane.detailsCursor, 1),
           )
 
           const otherSpan = yield* after(actor, presses(1, "CURSOR.NEXT"), (pane) => selected(pane) === "span-1")
@@ -501,9 +502,9 @@ for (const { where, layer } of spanStores) {
           expect([selected(moved), moved.detailsCursor, otherSpan.detailsCursor]).toEqual([
             "span-2",
             Option.some(1),
-            Option.some(0)
+            Option.some(0),
           ])
-        })
+        }),
       )
 
       it.live("a span whose trace attribute reads name (path:line:column) offers that source location", () =>
@@ -512,35 +513,35 @@ for (const { where, layer } of spanStores) {
             span({
               spanId: "located",
               name: "located",
-              attributes: `[["@effect/devtools/trace","main (/srv/app/src/main.ts:12:3)"]]`
-            })
+              attributes: `[["@effect/devtools/trace","main (/srv/app/src/main.ts:12:3)"]]`,
+            }),
           ])
 
           const { actor } = yield* startTracer(20, showsRows(1))
 
           expect(Option.map(selectionOf(actor), (row) => row.location)).toEqual(
-            Option.some(Result.succeed({ path: "/srv/app/src/main.ts", line: 12, column: 3 }))
+            Option.some(Result.succeed({ path: "/srv/app/src/main.ts", line: 12, column: 3 })),
           )
-        })
+        }),
       )
 
       for (const [form, trace] of [
         ["without the name and parentheses", "src/app.ts:12:3"],
         ["with line 0", "main (src/app.ts:0:3)"],
-        ["with no column", "main (src/app.ts:12)"]
+        ["with no column", "main (src/app.ts:12)"],
       ]) {
         it.live(`a trace attribute ${form} counts as no source location`, () =>
           Effect.gen(function* () {
             yield* ingestAll([
-              span({ spanId: "vague", name: "vague", attributes: `[["@effect/devtools/trace","${trace}"]]` })
+              span({ spanId: "vague", name: "vague", attributes: `[["@effect/devtools/trace","${trace}"]]` }),
             ])
 
             const { actor } = yield* startTracer(20, showsRows(1))
 
             expect(Option.map(selectionOf(actor), (row) => row.location)).toEqual(
-              Option.some(Result.fail("vague has no usable source location in its reported attributes"))
+              Option.some(Result.fail("vague has no usable source location in its reported attributes")),
             )
-          })
+          }),
         )
       }
 
@@ -549,7 +550,7 @@ for (const { where, layer } of spanStores) {
           const { actor } = yield* startTracer(20, showsRows(0))
 
           expect(selectionOf(actor)).toEqual(Option.none())
-        })
+        }),
       )
 
       it.effect("while shown, a visible running span's time ticks with the clock, and once hidden it stops", () =>
@@ -567,7 +568,7 @@ for (const { where, layer } of spanStores) {
           const ticking = yield* waitFor(actor, ({ context }) => context.now >= 2_000_000_000n)
 
           const runningFor = Option.map(Array.head(tracerPane(ticking.context).rows), (row) =>
-            durationText(row.status, ticking.context.now)
+            durationText(row.status, ticking.context.now),
           )
 
           yield* send(actor, { type: "PANE.HIDDEN" })
@@ -578,9 +579,9 @@ for (const { where, layer } of spanStores) {
 
           expect([Option.map(runningFor, (text) => text.endsWith("s+")), actor.getSnapshot().context.now]).toEqual([
             Option.some(true),
-            hidden.context.now
+            hidden.context.now,
           ])
-        })
+        }),
       )
     })
 
@@ -593,7 +594,7 @@ for (const { where, layer } of spanStores) {
         pin: false,
         apply: pinned,
         selects: "span-1",
-        cursorLine: 0
+        cursorLine: 0,
       },
       {
         change: "a newer root arrives while the newest is followed",
@@ -601,7 +602,7 @@ for (const { where, layer } of spanStores) {
         pin: false,
         apply: newerRoot,
         selects: "span-3",
-        cursorLine: 0
+        cursorLine: 0,
       },
       {
         change: "a newer root arrives above the selected span",
@@ -609,7 +610,7 @@ for (const { where, layer } of spanStores) {
         pin: true,
         apply: newerRoot,
         selects: "span-1",
-        cursorLine: 11
+        cursorLine: 11,
       },
       {
         change: "the followed newest span ends",
@@ -617,7 +618,7 @@ for (const { where, layer } of spanStores) {
         pin: false,
         apply: newestEnds,
         selects: "span-2",
-        cursorLine: 10
+        cursorLine: 10,
       },
       {
         change: "a newer root arrives while the newest is followed and the pane is hidden",
@@ -625,7 +626,7 @@ for (const { where, layer } of spanStores) {
         pin: false,
         apply: (actor: TracerActor) => whileHidden(actor, newerRoot(actor)),
         selects: "span-3",
-        cursorLine: 0
+        cursorLine: 0,
       },
       {
         change: "a newer root arrives above the selected span while the pane is hidden",
@@ -633,8 +634,8 @@ for (const { where, layer } of spanStores) {
         pin: true,
         apply: (actor: TracerActor) => whileHidden(actor, newerRoot(actor)),
         selects: "span-1",
-        cursorLine: 11
-      }
+        cursorLine: 11,
+      },
     ]
 
     describe("tracerMachine details", () => {
@@ -654,7 +655,7 @@ for (const { where, layer } of spanStores) {
             yield* Effect.forEach(detailsPresses, (event) => send(actor, event), { discard: true })
 
             const scrolled = tracerPane(
-              (yield* waitFor(actor, ({ context }) => context.details.line === detailsPresses.length)).context
+              (yield* waitFor(actor, ({ context }) => context.details.line === detailsPresses.length)).context,
             )
 
             yield* apply(actor)
@@ -665,9 +666,9 @@ for (const { where, layer } of spanStores) {
               6,
               selects,
               Option.some(cursorLine),
-              subject === "changes" ? 0 : 6
+              subject === "changes" ? 0 : 6,
             ])
-          })
+          }),
         )
       }
     })

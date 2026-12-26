@@ -1,7 +1,4 @@
-import { RemoteSession, serverStatusOf } from "@efftui/remote/RemoteSession.ts"
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
 import {
   Array,
   Cause,
@@ -15,24 +12,28 @@ import {
   Option,
   Queue,
   Scope,
-  Stream
+  Stream,
 } from "effect"
+import { DevTools } from "effect/devtools"
 import { SocketServer } from "effect/socket"
 import { TestClock } from "effect/testing"
-import { DevTools } from "effect/devtools"
 
-import { appLayersOn } from "@efftui/testing/remote-session.ts"
+import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { demo } from "@efftui/demo/program.ts"
 import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { ClientId, ClientName, ServerStatus } from "@efftui/devtools/domain.ts"
 import type { ClientInfo, ClientsView } from "@efftui/devtools/domain.ts"
+import { RemoteSession, serverStatusOf } from "@efftui/remote/RemoteSession.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { SessionRevision } from "@efftui/session/writes.ts"
 import { it, testEffect } from "@efftui/testing/effect-test.ts"
-import { withLogLines } from "@efftui/testing/log-lines.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
+import { withLogLines } from "@efftui/testing/log-lines.ts"
+import { appLayersOn } from "@efftui/testing/remote-session.ts"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
+
 import {
   clientDetails,
   clientsMachine,
@@ -40,7 +41,7 @@ import {
   DetailLine,
   DetailValue,
   detailsOffset,
-  ServerView
+  ServerView,
 } from "./machine.ts"
 import type { ClientsEvent, LogEntry } from "./machine.ts"
 
@@ -57,7 +58,7 @@ const listeningPort = (snapshot: ClientsSnapshot) =>
     Stopped: () => Option.none<number>(),
     Starting: () => Option.none<number>(),
     Listening: ({ port }) => Option.some(port),
-    Failed: () => Option.none<number>()
+    Failed: () => Option.none<number>(),
   })
 
 const isListening = (snapshot: ClientsSnapshot) => Option.isSome(listeningPort(snapshot))
@@ -88,14 +89,14 @@ const portIsBound = (port: number) =>
   BunWebSocketServer.make(port).pipe(
     Effect.scoped,
     Effect.as(false),
-    Effect.orElseSucceed(() => true)
+    Effect.orElseSucceed(() => true),
   )
 
 const statusLabel = ServerStatus.$match({
   Stopped: () => "stopped",
   Starting: ({ port }) => `starting on ${port}`,
   Listening: ({ port }) => `listening on ${port}`,
-  Failed: ({ port }) => `failed on ${port}`
+  Failed: ({ port }) => `failed on ${port}`,
 })
 
 const recordStatusChanges = Effect.gen(function* () {
@@ -109,15 +110,15 @@ const recordStatusChanges = Effect.gen(function* () {
       Stream.unwrap(client.events.subscribe({ headers: {}, query: {} })).pipe(
         Stream.filter((event) => event.type === "session.snapshot" || event.type === "ingest.status"),
         Stream.map((event) =>
-          serverStatusOf(event.type === "session.snapshot" ? event.info.ingestStatus : event.ingestStatus)
+          serverStatusOf(event.type === "session.snapshot" ? event.info.ingestStatus : event.ingestStatus),
         ),
-        Stream.orDie
-      )
+        Stream.orDie,
+      ),
   })
 
   yield* statuses.pipe(
     Stream.runForEach((status) => Queue.offer(recorded, statusLabel(status))),
-    Effect.forkScoped
+    Effect.forkScoped,
   )
   yield* Queue.take(recorded)
 
@@ -143,12 +144,12 @@ const expectedBurstOutcomes = (port: number) =>
       return {
         toggles,
         statusChanges: Array.flatMap(Array.range(sentBefore, sentBefore + toggles - 1), (sent) =>
-          sent % 2 === 1 ? ["stopped"] : [`starting on ${port}`, `listening on ${port}`]
+          sent % 2 === 1 ? ["stopped"] : [`starting on ${port}`, `listening on ${port}`],
         ),
         server: running ? ServerView.cases.Listening.make({ port }) : ServerView.cases.Stopped.make({}),
-        portBound: running
+        portBound: running,
       }
-    }
+    },
   )
 
 const pauseAfterToggle = (round: number, toggle: number) =>
@@ -161,24 +162,24 @@ const playBurst =
       yield* Effect.forEach(
         Array.range(1, expected.toggles),
         (toggle) => send(actor, { type: "SERVER.TOGGLE" }).pipe(Effect.andThen(pauseAfterToggle(round, toggle))),
-        { discard: true }
+        { discard: true },
       )
 
       const changes = yield* statusChanges(expected.statusChanges.length).pipe(
-        Effect.orElseSucceed((): ReadonlyArray<string> => [])
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
       )
 
       const settled = yield* waitFor(
         actor,
         (snapshot) => isIdle(snapshot) && Equal.equals(snapshot.context.server, expected.server),
-        { timeout: "1 second" }
+        { timeout: "1 second" },
       ).pipe(Effect.orElseSucceed(() => actor.getSnapshot()))
 
       const outcome: BurstOutcome = {
         toggles: expected.toggles,
         statusChanges: changes,
         server: settled.context.server,
-        portBound: yield* portIsBound(port)
+        portBound: yield* portIsBound(port),
       }
 
       return { expected, outcome }
@@ -190,16 +191,16 @@ const arrived = (second: number) => (snapshot: ClientsSnapshot) =>
 const client = (id: number, name: string, connectedAtSecond: number): ClientInfo => ({
   id: ClientId.make(id),
   name: ClientName.make(name),
-  connectedAt: DateTime.makeUnsafe(connectedAtSecond * 1000)
+  connectedAt: DateTime.makeUnsafe(connectedAtSecond * 1000),
 })
 
 const portInUse = (port: number) =>
   Cause.fail(
     new SocketServer.SocketServerError({
       reason: new SocketServer.SocketServerOpenError({
-        cause: new Error(`Failed to start server. Is port ${port} in use?`)
-      })
-    })
+        cause: new Error(`Failed to start server. Is port ${port} in use?`),
+      }),
+    }),
   )
 
 const logLine = ({ at, event }: LogEntry) =>
@@ -209,13 +210,13 @@ const logLine = ({ at, event }: LogEntry) =>
     ServerFailed: ({ port }) => `server failed on ${port}`,
     ClientConnected: (connected) => `${connected.client.name} connected`,
     ClientDisconnected: (disconnected) => `${disconnected.client.name} disconnected`,
-    ClientActivated: (activated) => `${activated.client.name} made active`
+    ClientActivated: (activated) => `${activated.client.name} made active`,
   })}`
 
 const logLength = (actor: Option.Option<ClientsActor>, entries: number) =>
   Option.match(actor, {
     onNone: () => Effect.void,
-    onSome: (running) => reach(running, (snapshot) => snapshot.context.log.length === entries).pipe(Effect.asVoid)
+    onSome: (running) => reach(running, (snapshot) => snapshot.context.log.length === entries).pipe(Effect.asVoid),
   })
 
 for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
@@ -230,9 +231,9 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
 
           return SessionWrites.of({
             ...writes,
-            toggleServer: (consumer) => Deferred.await(gate).pipe(Effect.andThen(writes.toggleServer(consumer)))
+            toggleServer: (consumer) => Deferred.await(gate).pipe(Effect.andThen(writes.toggleServer(consumer))),
           })
-        })
+        }),
       ).pipe(Layer.provideMerge(appLayerOn(port)))
 
     const toggleTwiceOverlapping = Effect.fnUntraced(function* (port: number, statusChangeCount: number) {
@@ -271,7 +272,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
           expect(port).toBeGreaterThan(0)
           expect(listening).toEqual(ServerView.cases.Listening.make({ port }))
           expect(stopped.context.server).toEqual(ServerView.cases.Stopped.make({}))
-        })
+        }),
       )
 
       itWithApp.live("a demo app appears under its URL name and becomes active, and disconnecting it clears both", () =>
@@ -289,7 +290,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
           expect(connected.context.active).toEqual(Option.some(ClientId.make(1)))
           expect(disconnected.context.clients).toEqual([])
           expect(disconnected.context.active).toEqual(Option.none())
-        })
+        }),
       )
 
       itWithApp.live("activate selects the client under the cursor", () =>
@@ -311,7 +312,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
           expect(before.context.active).toEqual(Option.some(ClientId.make(1)))
           expect(after.context.cursor).toBe(1)
           expect(after.context.active).toEqual(Option.some(ClientId.make(2)))
-        })
+        }),
       )
 
       if (collectsHere) {
@@ -329,27 +330,27 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
                 yield* sendAll(actor, [{ type: "CURSOR.NEXT" }, { type: "CLIENT.ACTIVATE" }])
                 yield* reach(
                   actor,
-                  (snapshot) => Option.contains(snapshot.context.active, ClientId.make(2)) && isIdle(snapshot)
+                  (snapshot) => Option.contains(snapshot.context.active, ClientId.make(2)) && isIdle(snapshot),
                 )
 
                 const writes = yield* SessionWrites.use((sessionWrites) => sessionWrites.current)
 
                 return { port, writes }
-              }).pipe(Effect.scoped)
+              }).pipe(Effect.scoped),
             )
 
             expect([
               result.writes.revision,
-              Option.map(result.writes.last, ({ consumer, write }) => ({ consumer, write }))
+              Option.map(result.writes.last, ({ consumer, write }) => ({ consumer, write })),
             ]).toEqual([
               SessionRevision.make(2),
-              Option.some({ consumer: { kind: "tui", name: `efftui@${process.pid}` }, write: "SelectClient" })
+              Option.some({ consumer: { kind: "tui", name: `efftui@${process.pid}` }, write: "SelectClient" }),
             ])
             expect(Array.filter(lines, (line) => line.includes('message="Shared write"'))).toEqual([
               `level=INFO message="Shared write" session.write=StartServer session.consumer=tui:efftui@${process.pid} session.revision=1 port=0`,
-              `level=INFO message="Shared write" session.write=SelectClient session.consumer=tui:efftui@${process.pid} session.revision=2 clientId=2 previousClientId=1`
+              `level=INFO message="Shared write" session.write=SelectClient session.consumer=tui:efftui@${process.pid} session.revision=2 clientId=2 previousClientId=1`,
             ])
-          })
+          }),
         )
       }
 
@@ -370,14 +371,14 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
           yield* sendAll(actor, [{ type: "CURSOR.PREV" }, { type: "CURSOR.PREV" }, { type: "CLIENT.ACTIVATE" }])
 
           const pastFirst = yield* reach(actor, (snapshot) =>
-            Option.contains(snapshot.context.active, ClientId.make(1))
+            Option.contains(snapshot.context.active, ClientId.make(1)),
           )
 
           expect({ pastLast: pastLast.context.cursor, pastFirst: pastFirst.context.cursor }).toEqual({
             pastLast: 1,
-            pastFirst: 0
+            pastFirst: 0,
           })
-        })
+        }),
       )
 
       itWithApp.live(
@@ -400,7 +401,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
             const remaining = yield* reach(actor, withClients(1))
 
             expect(remaining.context.cursor).toBe(0)
-          })
+          }),
       )
 
       if (collectsHere) {
@@ -422,10 +423,10 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
             expect(server).toEqual(
               ServerView.cases.Failed.make({
                 port,
-                reason: "The port is already in use. Free it before starting the listener again."
-              })
+                reason: "The port is already in use. Free it before starting the listener again.",
+              }),
             )
-          })
+          }),
         )
       }
 
@@ -444,7 +445,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
 
             const failed = yield* reach(
               actor,
-              (snapshot) => ServerView.guards.Failed(snapshot.context.server) && isIdle(snapshot)
+              (snapshot) => ServerView.guards.Failed(snapshot.context.server) && isIdle(snapshot),
             )
 
             yield* Scope.close(held, Exit.void)
@@ -462,13 +463,13 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
 
             if (collectsHere) {
               expect(servers.failed.reason).toBe(
-                "The port is already in use. Free it before starting the listener again."
+                "The port is already in use. Free it before starting the listener again.",
               )
             }
           }
 
           expect(servers.listening).toEqual(ServerView.cases.Listening.make({ port }))
-        })
+        }),
       )
 
       it.live(
@@ -485,13 +486,13 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
                 Stream.mapEffect(playBurst(actor, port, statusChanges)),
                 Stream.takeUntil(({ expected, outcome }) => !Equal.equals(expected, outcome)),
                 Stream.map(({ outcome }) => outcome),
-                Stream.runCollect
+                Stream.runCollect,
               )
             }).pipe(Effect.scoped, Effect.provide(appLayerOn(port)))
 
             expect(outcomes).toEqual(expectedBurstOutcomes(port))
           }),
-        15_000
+        15_000,
       )
 
       it.live("a toggle sent while a toggle is running is kept, and stops the server once it listens", () =>
@@ -501,7 +502,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
 
           expect(changes).toEqual([`starting on ${port}`, `listening on ${port}`, "stopped"])
           expect(portBound).toBe(false)
-        })
+        }),
       )
 
       it.live("a toggle queued behind a start on a held port is kept, and retries the start once that one fails", () =>
@@ -514,9 +515,9 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
             `starting on ${port}`,
             `failed on ${port}`,
             `starting on ${port}`,
-            `failed on ${port}`
+            `failed on ${port}`,
           ])
-        })
+        }),
       )
 
       it.effect(
@@ -544,9 +545,9 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
               "5s catalog-worker connected",
               "0s checkout-api made active",
               "0s checkout-api connected",
-              "0s server listening on 34437"
+              "0s server listening on 34437",
             ])
-          })
+          }),
       )
 
       it.effect(
@@ -571,7 +572,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
               scrolled.context.cursor,
               Array.map(Array.drop(clientDetails(scrolled.context), 2), detailText),
               detailsOffset(moved.context),
-              Array.map(clientDetails(moved.context), detailText)[0]
+              Array.map(clientDetails(moved.context), detailText)[0],
             ]).toEqual([
               0,
               [
@@ -582,12 +583,12 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
                 "",
                 "Server",
                 "Status initializing",
-                "Clients 2 connected"
+                "Clients 2 connected",
               ],
               0,
-              "catalog-worker · #2"
+              "catalog-worker · #2",
             ])
-          })
+          }),
       )
 
       it.effect(
@@ -611,7 +612,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
             yield* sendAll(actor, [
               { type: "DETAILS.SCROLL_DOWN" },
               { type: "DETAILS.SCROLL_DOWN" },
-              { type: "CURSOR.NEXT" }
+              { type: "CURSOR.NEXT" },
             ])
             yield* reach(actor, (snapshot) => snapshot.context.cursor === 1)
             yield* feed.clients({ clients: [checkout], active: Option.some(checkout.id) }, 4, actor)
@@ -621,9 +622,9 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
             expect([headingShown(returned), clamped.context.cursor, headingShown(clamped)]).toEqual([
               "checkout-api · #1 · active",
               0,
-              "checkout-api · #1 · active"
+              "checkout-api · #1 · active",
             ])
-          })
+          }),
       )
 
       it.effect(
@@ -641,9 +642,9 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
             expect(Array.map(Array.drop(clientDetails(scrolled.context), 3), detailText)).toEqual([
               "Status failed to start on port 34437",
               "Reason Failed to start server. Is port 34437 in use?",
-              "Clients 0 connected"
+              "Clients 0 connected",
             ])
-          })
+          }),
       )
 
       it.effect(
@@ -660,7 +661,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
                 feed
                   .clients({ clients: second % 2 === 0 ? [checkout] : [], active: Option.none() }, 0)
                   .pipe(Effect.andThen(reach(actor, arrived(second))), Effect.andThen(TestClock.adjust("1 second"))),
-              { discard: true }
+              { discard: true },
             )
 
             const log = actor.getSnapshot().context.log
@@ -669,9 +670,9 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
               50,
               "59s checkout-api disconnected",
               "58s checkout-api connected",
-              "10s checkout-api connected"
+              "10s checkout-api connected",
             ])
-          })
+          }),
       )
 
       it.effect("pure projection: details scrolling stops at the last line", () =>
@@ -690,7 +691,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
           const back = yield* reach(actor, (snapshot) => detailsOffset(snapshot.context) < 9)
 
           expect([detailsOffset(back.context), clientDetails(bottom.context).length]).toEqual([8, 10])
-        })
+        }),
       )
     })
 
@@ -700,15 +701,15 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
       Fact: ({ label, value }) =>
         DetailValue.match(value, {
           Text: ({ text }) => `${label} ${text}`,
-          Since: () => label
+          Since: () => label,
         }),
-      Blank: () => ""
+      Blank: () => "",
     })
 
     const headingShown = (snapshot: ClientsSnapshot) =>
       detailText(
         Array.drop(clientDetails(snapshot.context), detailsOffset(snapshot.context))[0] ??
-          DetailLine.cases.Blank.make({})
+          DetailLine.cases.Blank.make({}),
       )
 
     const scriptedClients = Effect.gen(function* () {
@@ -719,10 +720,10 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
         Layer.mock(DevToolsClients)({
           observations: { status: Stream.never, clients: Stream.never },
           status: Stream.fromQueue(statuses),
-          clients: Stream.fromQueue(views)
+          clients: Stream.fromQueue(views),
         }),
         Layer.mock(SessionWrites)({}),
-        CommandRequests.layer
+        CommandRequests.layer,
       )
 
       return {
@@ -730,7 +731,7 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
         server: (status: ServerStatus, entries: number, actor?: ClientsActor) =>
           Queue.offer(statuses, status).pipe(Effect.andThen(logLength(Option.fromNullishOr(actor), entries))),
         clients: (view: ClientsView, entries: number, actor?: ClientsActor) =>
-          Queue.offer(views, view).pipe(Effect.andThen(logLength(Option.fromNullishOr(actor), entries)))
+          Queue.offer(views, view).pipe(Effect.andThen(logLength(Option.fromNullishOr(actor), entries))),
       }
     })
   })

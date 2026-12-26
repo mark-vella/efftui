@@ -1,6 +1,4 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { RGBA } from "@opentui/core"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, Deferred, Duration, Effect, Equal, Layer, Option, Ref } from "effect"
 
 import { appLayerWith } from "@efftui/app/runtime.ts"
@@ -9,11 +7,13 @@ import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { frameShowing, noticeRow, press, pressEach, startSession, statusRow } from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
-import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
-import type * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { builtInThemes } from "@efftui/theme/catalog.ts"
 import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
+import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import type * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
+import { RGBA } from "@opentui/core"
+import type { TestRendererSetup } from "@opentui/core/testing"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
 
@@ -21,7 +21,7 @@ const ms = (millis: number) => `${millis * 1_000_000}`
 
 const endingAt = (name: string, count: number, end: number, took: number) =>
   Array.makeBy(count, (index) =>
-    span({ spanId: `${name}-${end}-${index}`, name, status: succeededBetween(ms(end - took), ms(end)) })
+    span({ spanId: `${name}-${end}-${index}`, name, status: succeededBetween(ms(end - took), ms(end)) }),
   )
 
 const spans = [
@@ -30,20 +30,20 @@ const spans = [
   ...endingAt("cache.hit", 1, 201, 1),
   ...endingAt("db.query", 3, 205, 40),
   ...endingAt("db.query", 2, 305, 40),
-  ...endingAt("render", 1, 405, 300)
+  ...endingAt("render", 1, 405, 300),
 ]
 
 const tracing = (
   copies: Ref.Ref<ReadonlyArray<string>>,
   theme: BuiltInThemeId,
-  traced: ReadonlyArray<SpanTree.Telemetry>
+  traced: ReadonlyArray<SpanTree.Telemetry>,
 ): AppLayer =>
   Layer.effectDiscard(
-    SpanStore.use((store) => Effect.forEach(traced, (message) => store.ingest(reported(message)), { discard: true }))
+    SpanStore.use((store) => Effect.forEach(traced, (message) => store.ingest(reported(message)), { discard: true })),
   ).pipe(
     Layer.provideMerge(
-      appLayerWith(AppConfig.layerTest({ theme, server: { port: 0 } }), Terminal.layerRecording(copies))
-    )
+      appLayerWith(AppConfig.layerTest({ theme, server: { port: 0 } }), Terminal.layerRecording(copies)),
+    ),
   )
 
 const frameRows = (setup: TestRendererSetup) => setup.captureCharFrame().split("\n")
@@ -55,19 +55,19 @@ const detailsRows = (setup: TestRendererSetup) => framedRows(setup, "Selected ce
 const textOf = (cells: ReadonlyArray<{ readonly char: string }>) =>
   Array.join(
     Array.map(cells, ({ char }) => char),
-    ""
+    "",
   )
 
 const cellRightOf = (setup: TestRendererSetup, label: string, column: number) => {
   const rows = Array.map(setup.captureSpans().lines, (line) =>
     Array.flatMap(line.spans, (drawn) =>
-      Array.map(drawn.text.split(""), (char) => ({ char, fg: drawn.fg.toInts(), bg: drawn.bg.toInts() }))
-    )
+      Array.map(drawn.text.split(""), (char) => ({ char, fg: drawn.fg.toInts(), bg: drawn.bg.toInts() })),
+    ),
   )
 
   return Option.flatMap(
     Array.findFirst(rows, (cells) => textOf(cells).includes(`${label}┤`)),
-    (cells) => Array.get(cells, textOf(cells).indexOf(`${label}┤`) + label.length + 1 + column)
+    (cells) => Array.get(cells, textOf(cells).indexOf(`${label}┤`) + label.length + 1 + column),
   )
 }
 
@@ -75,7 +75,7 @@ const accentCells = (setup: TestRendererSetup, accent: ReturnType<typeof rgbaOf>
   Array.flatMap(setup.captureSpans().lines, (line) => {
     const text = Array.join(
       Array.map(line.spans, (drawn) => drawn.text),
-      ""
+      "",
     )
 
     const band = /([^\s│]+)┤/.exec(text)?.[1] ?? ""
@@ -83,7 +83,7 @@ const accentCells = (setup: TestRendererSetup, accent: ReturnType<typeof rgbaOf>
     return Array.flatMap(line.spans, (drawn) =>
       Equal.equals(drawn.bg.toInts(), accent) && text.includes("┤")
         ? [{ band, char: drawn.text, fg: drawn.fg.toInts() }]
-        : []
+        : [],
     )
   })
 
@@ -93,7 +93,7 @@ const showHeatmap = async (
   width: number,
   height: number,
   theme: BuiltInThemeId = "tokyo-night",
-  traced: ReadonlyArray<SpanTree.Telemetry> = spans
+  traced: ReadonlyArray<SpanTree.Telemetry> = spans,
 ) => {
   const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
   const setup = await startSession(tracing(copies, theme, traced), { width, height })
@@ -137,9 +137,9 @@ describe("the Tracer's Heatmap view", () => {
         "1.00ms┤                             ▒",
         " 317µs┤",
         " 100µs┤",
-        "      └▏-350ms   ▏-300ms   ▏-250ms   ▏-200ms   ▏-150ms   ▏-100ms   ▏-50ms    ▏"
+        "      └▏-350ms   ▏-300ms   ▏-250ms   ▏-200ms   ▏-150ms   ▏-100ms   ▏-50ms    ▏",
       ],
-      ["> 316µs and ≤ 1.00ms · 5 spans", "ended 305ms to 300ms before the newest span", "cache.hit 4  cache.miss 1"]
+      ["> 316µs and ≤ 1.00ms · 5 spans", "ended 305ms to 300ms before the newest span", "cache.hit 4  cache.miss 1"],
     ])
   })
 
@@ -149,7 +149,7 @@ describe("the Tracer's Heatmap view", () => {
     expect([
       Array.take(chartRows(setup), 2),
       Array.takeRight(chartRows(setup), 3),
-      detailsRows(setup).slice(0, 13)
+      detailsRows(setup).slice(0, 13),
     ]).toEqual([
       ["all spans · 12 ended spans · rows are duration bands (lower, upper]", ""],
       ["", "> 794µs and ≤ 1.00ms  ended 305ms to 301ms before the newest span  5 spans", "cache.hit 4  cache.miss 1"],
@@ -166,8 +166,8 @@ describe("the Tracer's Heatmap view", () => {
         "Rows: duration, slowest at top",
         "░▒▓█ log density; █ = busiest",
         "busiest cell holds 5 spans · g, home jumps to it",
-        ""
-      ]
+        "",
+      ],
     ])
   })
 
@@ -180,7 +180,7 @@ describe("the Tracer's Heatmap view", () => {
     expect(rows.slice(reading + 1, reading + 4)).toEqual([
       "Columns: end time, newest right",
       "Rows: duration, slowest at top",
-      "░▒▓█ log density; █ = busiest"
+      "░▒▓█ log density; █ = busiest",
     ])
   })
 
@@ -192,9 +192,9 @@ describe("the Tracer's Heatmap view", () => {
 
       expect([accentCells(setup, rgbaOf(accent)), cellRightOf(setup, "50.2ms", 41)]).toEqual([
         [{ band: "1.00ms", char: " ", fg: rgbaOf(background) }],
-        Option.some({ char: "█", fg: rgbaOf(primary), bg: rgbaOf(background) })
+        Option.some({ char: "█", fg: rgbaOf(primary), bg: rgbaOf(background) }),
       ])
-    }
+    },
   )
 
   test("l and k move the cursor to later and slower cells, and the details follow", async () => {
@@ -210,7 +210,7 @@ describe("the Tracer's Heatmap view", () => {
 
     expect([later, detailsRows(setup)]).toEqual([
       ["> 316µs and ≤ 1.00ms · 1 span", "ended 205ms to 200ms before the newest span", "cache.hit 1"],
-      ["> 31.6ms and ≤ 100ms · 3 spans", "ended 200ms to 195ms before the newest span", "db.query 3"]
+      ["> 31.6ms and ≤ 100ms · 3 spans", "ended 200ms to 195ms before the newest span", "db.query 3"],
     ])
   })
 
@@ -226,7 +226,7 @@ describe("the Tracer's Heatmap view", () => {
 
     expect([focused[0], detailsRows(setup)]).toEqual([
       "> 316µs and ≤ 1.00ms · 5 spans",
-      ["", "Span names in this cell", "cache.hit   4"]
+      ["", "Span names in this cell", "cache.hit   4"],
     ])
   })
 
@@ -240,25 +240,25 @@ describe("the Tracer's Heatmap view", () => {
           Deferred.await(later).pipe(
             Effect.andThen(
               Effect.forEach(endingAt("beta", 2, 100, 1), (message) => store.ingest(reported(message)), {
-                discard: true
-              })
+                discard: true,
+              }),
             ),
             Effect.andThen(Deferred.await(more)),
             Effect.andThen(
               store.ingest(
-                reported(span({ spanId: "beta-last", name: "beta", status: succeededBetween(ms(99), ms(100)) }))
-              )
-            )
-          )
-        )
-      )
+                reported(span({ spanId: "beta-last", name: "beta", status: succeededBetween(ms(99), ms(100)) })),
+              ),
+            ),
+          ),
+        ),
+      ),
     )
 
     const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
 
     const setup = await startSession(
       arriving.pipe(Layer.provideMerge(tracing(copies, "tokyo-night", endingAt("alpha", 1, 1, 1)))),
-      { width: 80, height: 24 }
+      { width: 80, height: 24 },
     )
 
     await press(setup, "]")
@@ -284,7 +284,7 @@ describe("the Tracer's Heatmap view", () => {
     expect([scrolled, replaced, detailsRows(setup)]).toEqual([
       ["", "Span names in this cell", "alpha  1"],
       ["> 944µs and ≤ 1.00ms · 2 spans", "ended 1.00ms to 0ns before the newest span", ""],
-      ["", "Span names in this cell", "beta  3"]
+      ["", "Span names in this cell", "beta  3"],
     ])
   })
 
@@ -300,9 +300,9 @@ describe("the Tracer's Heatmap view", () => {
 
     expect([copied, noticeRow(setup)]).toEqual([
       [
-        "> 794µs and ≤ 1.00ms, ended 1970-01-01T00:00:00.100Z to 1970-01-01T00:00:00.104Z, 5 spans: cache.hit 4, cache.miss 1"
+        "> 794µs and ≤ 1.00ms, ended 1970-01-01T00:00:00.100Z to 1970-01-01T00:00:00.104Z, 5 spans: cache.hit 4, cache.miss 1",
       ],
-      " A heatmap cell stands for every span that ended in it, so it has no one source location"
+      " A heatmap cell stands for every span that ended in it, so it has no one source location",
     ])
   })
 
@@ -324,13 +324,13 @@ describe("the Tracer's Heatmap view", () => {
     expect([cacheHits, queries, filterRows()]).toEqual([
       [
         "only cache.hit · 5 of 12 ended spans · rows are duration bands (lower, upper]",
-        "> 316µs and ≤ 1.00ms · 4 spans"
+        "> 316µs and ≤ 1.00ms · 4 spans",
       ],
       [
         "only db.query · 5 of 12 ended spans · rows are duration bands (lower, upper]",
-        "> 31.6ms and ≤ 100ms · 3 spans"
+        "> 31.6ms and ≤ 100ms · 3 spans",
       ],
-      ["all spans · 12 ended spans · rows are duration bands (lower, upper]", "> 316µs and ≤ 1.00ms · 5 spans"]
+      ["all spans · 12 ended spans · rows are duration bands (lower, upper]", "> 316µs and ≤ 1.00ms · 5 spans"],
     ])
   })
 
@@ -349,7 +349,7 @@ describe("the Tracer's Heatmap view", () => {
       "name-4      1",
       "name-5      1",
       "+4 more",
-      ""
+      "",
     ])
   })
 
@@ -358,16 +358,18 @@ describe("the Tracer's Heatmap view", () => {
 
     const setup = await startSession(
       Layer.effectDiscard(
-        SpanStore.use((store) => Effect.forEach(spans, (message) => store.ingest(reported(message)), { discard: true }))
+        SpanStore.use((store) =>
+          Effect.forEach(spans, (message) => store.ingest(reported(message)), { discard: true }),
+        ),
       ).pipe(
         Layer.provideMerge(
           appLayerWith(
             AppConfig.layerTest({ theme: "tokyo-night", server: { port: 0 }, keybinds: { heatmap_busiest: "b" } }),
-            Terminal.layerRecording(copies)
-          )
-        )
+            Terminal.layerRecording(copies),
+          ),
+        ),
       ),
-      { width: 160, height: 40 }
+      { width: 160, height: 40 },
     )
 
     await press(setup, "]")
@@ -388,7 +390,7 @@ describe("the Tracer's Heatmap view", () => {
 
     expect([heatmapHints, frameRows(setup)[4]]).toEqual([
       " q quit  ? help  ctrl+x menu  v view  h/j/k/l select  n/shift+n name  r reset  y copy  o location  tab/shift+tab pane  [/] section",
-      expect.stringContaining("┌─ Tree · newest first ─")
+      expect.stringContaining("┌─ Tree · newest first ─"),
     ])
   })
 })

@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import type { CapturedFrame } from "@opentui/core"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, Effect, FileSystem, Option } from "effect"
 import { act } from "react"
 
 import type { AppLayer } from "@efftui/app/runtime.ts"
+import type { CapturedFrame } from "@opentui/core"
+import type { TestRendererSetup } from "@opentui/core/testing"
+
 import {
   colorsOf,
   frameShowing,
@@ -14,7 +15,7 @@ import {
   pressEach,
   pressInOneRead,
   pressLeader,
-  startSession
+  startSession,
 } from "./app-session.ts"
 import type { Key } from "./app-session.ts"
 import { censusApp, emptyCensusApp, freezeSystemTime, thawSystemTime } from "./census-app.ts"
@@ -30,9 +31,9 @@ const cellsOf = ({ cursor, cols, rows, lines }: CapturedFrame, setup: TestRender
       Array.map(
         line.spans,
         (span, index) =>
-          `${row} ${Array.reduce(Array.take(line.spans, index), 0, (column, before) => column + before.width)} width ${span.width} fg ${span.fg.toInts().join(",")} bg ${span.bg.toInts().join(",")} attr ${span.attributes} ${JSON.stringify(span.text)}`
-      )
-    )
+          `${row} ${Array.reduce(Array.take(line.spans, index), 0, (column, before) => column + before.width)} width ${span.width} fg ${span.fg.toInts().join(",")} bg ${span.bg.toInts().join(",")} attr ${span.attributes} ${JSON.stringify(span.text)}`,
+      ),
+    ),
   ].join("\n")
 }
 
@@ -40,7 +41,7 @@ type Frame = { readonly text: string; readonly spans: string }
 
 const frameOf = (setup: TestRendererSetup): Frame => ({
   text: setup.captureCharFrame(),
-  spans: cellsOf(setup.captureSpans(), setup)
+  spans: cellsOf(setup.captureSpans(), setup),
 })
 
 const sameFrame = (a: Frame, b: Frame) => a.text === b.text && a.spans === b.spans
@@ -65,7 +66,7 @@ const recoloured = async (
   setup: TestRendererSetup,
   text: string,
   before: ReturnType<typeof colorsOf>,
-  pass = 0
+  pass = 0,
 ): Promise<void> => {
   if (JSON.stringify(colorsOf(setup, text)) !== JSON.stringify(before)) {
     return
@@ -141,7 +142,7 @@ const opening = (name: string, text: string): Step => ({
   name,
   run: () => Promise.resolve(),
   outcome: ready(text),
-  expires: Option.none()
+  expires: Option.none(),
 })
 
 const step = (name: string, run: Act, outcome: Outcome): Step => ({ name, run, outcome, expires: Option.none() })
@@ -150,7 +151,7 @@ const notice = (name: string, run: Act, text: string): Step => ({
   name,
   run,
   outcome: shows(text),
-  expires: Option.some(text)
+  expires: Option.some(text),
 })
 
 const keys =
@@ -266,7 +267,7 @@ const populatedWalk: ReadonlyArray<Step> = [
   step("context-expand", keys("RETURN"), shows("▾ app/PaymentGateway")),
   step("context-details", keys("TAB"), shows("j/k scroll")),
   step("context-details-down", keys("j"), recolours("A service in the paused")),
-  step("context-tree", shifted("TAB"), shows("enter expand"))
+  step("context-tree", shifted("TAB"), shows("enter expand")),
 ]
 
 const emptyWalk: ReadonlyArray<Step> = [
@@ -281,7 +282,7 @@ const emptyWalk: ReadonlyArray<Step> = [
   step("empty-context", keys("]"), shows("Effect Context")),
   step("empty-stack", keys("]"), shows("Span Stack")),
   step("empty-fibers", keys("]"), shows("Selected fiber")),
-  step("empty-breakpoints", keys("]"), shows("Selected value"))
+  step("empty-breakpoints", keys("]"), shows("Selected value")),
 ]
 
 const remappedKeys = { leader: "ctrl+a", surface_next: "n", view_next: "w", pane_next: "ctrl+o", value_copy: "c" }
@@ -297,7 +298,7 @@ const remappedWalk: ReadonlyArray<Step> = [
   step("remapped-tracer", keys("n"), shows("· Report.export")),
   step("remapped-operations", keys("w"), shows("Operations · by span name")),
   step("remapped-details", ctrl("o"), shows("j/k scroll")),
-  notice("remapped-copy", keys("c"), "Copied the Checkout.submit row")
+  notice("remapped-copy", keys("c"), "Copied the Checkout.submit row"),
 ]
 
 type Session = { readonly name: string; readonly layer: AppLayer; readonly walk: ReadonlyArray<Step> }
@@ -305,13 +306,13 @@ type Session = { readonly name: string; readonly layer: AppLayer; readonly walk:
 const sessions: ReadonlyArray<Session> = [
   { name: "populated", layer: censusApp(), walk: populatedWalk },
   { name: "empty", layer: emptyCensusApp, walk: emptyWalk },
-  { name: "remapped", layer: censusApp({ keybinds: remappedKeys }), walk: remappedWalk }
+  { name: "remapped", layer: censusApp({ keybinds: remappedKeys }), walk: remappedWalk },
 ]
 
 const sizes = [
   [160, 40],
   [120, 35],
-  [80, 24]
+  [80, 24],
 ] as const
 
 const writeFrame = (directory: string, file: string, frame: Frame) =>
@@ -321,9 +322,9 @@ const writeFrame = (directory: string, file: string, frame: Frame) =>
         .makeDirectory(directory, { recursive: true })
         .pipe(
           Effect.andThen(fs.writeFileString(`${directory}/${file}.txt`, frame.text)),
-          Effect.andThen(fs.writeFileString(`${directory}/${file}.spans.txt`, `${frame.spans}\n`))
-        )
-    )
+          Effect.andThen(fs.writeFileString(`${directory}/${file}.spans.txt`, `${frame.spans}\n`)),
+        ),
+    ),
   )
 
 const censusDirectory = Option.fromNullishOr(process.env["EFFTUI_FRAME_CENSUS_DIR"])
@@ -332,7 +333,7 @@ const firstNumberOf = (session: Session) =>
   Array.reduce(
     Array.takeWhile(sessions, (other) => other !== session),
     0,
-    (count, other) => count + other.walk.length
+    (count, other) => count + other.walk.length,
   )
 
 describe.skipIf(Option.isNone(censusDirectory))("frame census", () => {

@@ -1,19 +1,20 @@
-import { BunFileSystem, BunPath } from "@effect/platform-bun"
 import type { Config, PlatformError } from "effect"
 import { Array, Context, DateTime, Effect, FileSystem, Layer, Match, Path, Schema } from "effect"
 import { DevToolsSchema } from "effect/devtools"
 
+import { BunFileSystem, BunPath } from "@effect/platform-bun"
 import { stateDirectory } from "@efftui/app/state-directory.ts"
 import { MetricView } from "@efftui/metrics/metric-view.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+
 import { SessionExportFailed } from "./error.ts"
 import type { SessionRequestFailed } from "./error.ts"
 
 const ExportedSpan = Schema.Struct({
   span: DevToolsSchema.ParentSpan,
-  events: Schema.Array(DevToolsSchema.SpanEvent)
+  events: Schema.Array(DevToolsSchema.SpanEvent),
 })
 
 /**
@@ -23,7 +24,7 @@ const ExportedSpan = Schema.Struct({
 export const SessionFile = Schema.Struct({
   exportedAt: Schema.DateTimeUtc,
   spans: Schema.Array(ExportedSpan),
-  metrics: Schema.Array(MetricView)
+  metrics: Schema.Array(MetricView),
 })
 
 export type SessionFile = typeof SessionFile.Type
@@ -44,8 +45,8 @@ const failedStep = Match.type<Config.ConfigError | Schema.SchemaError | Platform
   Match.tagsExhaustive({
     ConfigError: () => "NoStateDirectory" as const,
     SchemaError: () => "EncodeFailed" as const,
-    PlatformError: () => "WriteFailed" as const
-  })
+    PlatformError: () => "WriteFailed" as const,
+  }),
 )
 
 const fileName = (exportedAt: DateTime.Utc, attempt: number) =>
@@ -74,15 +75,15 @@ export class SessionExport extends Context.Service<
         directory: string,
         exportedAt: DateTime.Utc,
         json: string,
-        attempt = 1
+        attempt = 1,
       ): Effect.Effect<string, PlatformError.PlatformError> => {
         const file = path.join(directory, fileName(exportedAt, attempt))
 
         return fs.writeFileString(file, json, { flag: "wx" }).pipe(
           Effect.as(file),
           Effect.catchReason("PlatformError", "AlreadyExists", (_, error) =>
-            attempt < maxAttempts ? writeNewFile(directory, exportedAt, json, attempt + 1) : Effect.fail(error)
-          )
+            attempt < maxAttempts ? writeNewFile(directory, exportedAt, json, attempt + 1) : Effect.fail(error),
+          ),
         )
       }
 
@@ -110,16 +111,16 @@ export class SessionExport extends Context.Service<
                   ConfigError: (error) =>
                     `the export location is not configured; set XDG_STATE_HOME or HOME for the session process. ${error.message}`,
                   SchemaError: (error) => `the spans and metrics could not be prepared for export. ${error.message}`,
-                  PlatformError: (error) => error.message
-                })
+                  PlatformError: (error) => error.message,
+                }),
               ),
-              cause
-            })
+              cause,
+            }),
         ),
-        Effect.withSpan("SessionExport.write")
+        Effect.withSpan("SessionExport.write"),
       )
 
       return SessionExport.of({ write })
-    })
+    }),
   ).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))
 }

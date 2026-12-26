@@ -1,9 +1,10 @@
-import { BunFileSystem, BunPath } from "@effect/platform-bun"
 import { Cause, Context, Effect, FileSystem, Layer, Path, Result, Schema } from "effect"
 import type { Config } from "effect"
 
+import { BunFileSystem, BunPath } from "@effect/platform-bun"
 import { stateDirectory } from "@efftui/app/state-directory.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
+
 import { ThemeId } from "./catalog.ts"
 import { ThemeNotSaved } from "./error.ts"
 
@@ -17,8 +18,8 @@ const cannotSave = (cause: Config.ConfigError) => (_theme: ThemeId) =>
   Effect.fail(
     new ThemeNotSaved({
       reason: "neither XDG_STATE_HOME nor HOME is set. Set one before starting efftui to save theme choices",
-      cause
-    })
+      cause,
+    }),
   ).pipe(Effect.withSpan("ThemeState.save"))
 
 /**
@@ -57,10 +58,10 @@ export class ThemeState extends Context.Service<
             Effect.catch((error) =>
               Effect.logWarning(
                 `Could not load the saved theme from ${file}; using the configured theme. Check that the file is readable and contains a supported theme ID.`,
-                Cause.fail(error)
-              ).pipe(Effect.as(configured))
-            )
-          )
+                Cause.fail(error),
+              ).pipe(Effect.as(configured)),
+            ),
+          ),
       )
 
       const saveIn = (file: string) =>
@@ -75,17 +76,17 @@ export class ThemeState extends Context.Service<
             (cause) =>
               new ThemeNotSaved({
                 reason: `could not write ${file}. Check file and directory access.`,
-                cause
-              })
-          )
+                cause,
+              }),
+          ),
         )
 
       const initial = yield* Result.match(stateFile, {
         onFailure: () => Effect.succeed(configured),
-        onSuccess: savedIn
+        onSuccess: savedIn,
       })
 
       return ThemeState.of({ initial, save: Result.match(stateFile, { onFailure: cannotSave, onSuccess: saveIn }) })
-    })
+    }),
   ).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))
 }

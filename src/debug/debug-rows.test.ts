@@ -2,16 +2,17 @@ import { describe, expect, test } from "bun:test"
 import { Array, Option } from "effect"
 
 import { cellWidth } from "@efftui/ui/display-text.ts"
-import { PauseNotice } from "./pause.ts"
+
 import { fittedForm, noticeForms } from "./SessionNotice.tsx"
-import { leaf, nested, node } from "./tree.ts"
 import { labelCells, labelColumn } from "./TreeRows.tsx"
+import { PauseNotice } from "./pause.ts"
+import { leaf, nested, node } from "./tree.ts"
 
 const rowAt = (depth: number, label: string, expandable: boolean) => ({
   node: node(`row/${depth}`, label, "detail", expandable ? nested([node("child", "child", "")]) : leaf),
   depth,
   expandable,
-  expanded: false
+  expanded: false,
 })
 
 const labels = ["a", "effect/References/CurrentStackFrame", "数据库查询😀", "x".repeat(200)]
@@ -26,8 +27,8 @@ describe("a debug tree row's label column", () => {
           const lead = shown.length - shown.trimStart().length
 
           return cellWidth(shown) === cells && cells - lead >= 10 ? [] : [`${columns} ${depth} ${label}: ${shown}`]
-        })
-      )
+        }),
+      ),
     )
 
     expect(misfits).toEqual([])
@@ -37,7 +38,7 @@ describe("a debug tree row's label column", () => {
     expect([
       labelColumn(rowAt(0, "demo/Inventory", true), 20),
       labelColumn(rowAt(2, "warehouse", false), 20),
-      labelColumn(rowAt(9, "deep", true), 20)
+      labelColumn(rowAt(9, "deep", true), 20),
     ]).toEqual(["▸ demo/Inventory    ", "      warehouse     ", "    ›9 ▸ deep       "])
   })
 })
@@ -54,23 +55,23 @@ const notices = [
   PauseNotice.cases.Stopped.make({
     reason: "DebuggerStatement",
     location: Option.some({ path: "/a/debuggee.ts", line: 7, column: 3 }),
-    transpiled: true
+    transpiled: true,
   }),
   PauseNotice.cases.Stopped.make({
     reason: longReason,
     location: Option.some({ path: longPath, line: 7, column: 3 }),
-    transpiled: true
+    transpiled: true,
   }),
   PauseNotice.cases.Unchecked.make({
     reason: longReason,
     location: Option.some({ path: longPath, line: 7, column: 3 }),
-    problem: Option.some("the Effect instrumentation failed in takePauseReveal: injected evaluate rejection")
+    problem: Option.some("the Effect instrumentation failed in takePauseReveal: injected evaluate rejection"),
   }),
   PauseNotice.cases.Reading.make({ reason: longReason }),
   PauseNotice.cases.Attaching.make({ url: `ws://127.0.0.1:9229/${"a".repeat(200)}` }),
   PauseNotice.cases.Running.make({ dialect: Option.none() }),
   PauseNotice.cases.Detached.make({ agentEnded: Option.none() }),
-  PauseNotice.cases.Failed.make({ problem: Option.some(longReason), remedy: "FreeDebuggee" })
+  PauseNotice.cases.Failed.make({ problem: Option.some(longReason), remedy: "FreeDebuggee" }),
 ]
 
 const cellsOf = ({ text, hint }: ReturnType<typeof fittedForm>) =>
@@ -84,7 +85,7 @@ describe("the debug notice row", () => {
         const chosen = fittedForm(noticeForms(notice, keys), columns)
 
         return cellsOf(chosen) <= columns ? [] : [`${columns} ${chosen.text}`]
-      })
+      }),
     )
 
     expect(overflowing).toEqual([])
@@ -95,9 +96,9 @@ describe("the debug notice row", () => {
       PauseNotice.cases.Stopped.make({
         reason: "DebuggerStatement",
         location: Option.some({ path: "/a/debuggee.ts", line: 7, column: 3 }),
-        transpiled: true
+        transpiled: true,
       }),
-      keys
+      keys,
     )
 
     expect(Array.map([90, 70, 66, 60], (columns) => cellsOf(fittedForm(stopped, columns)))).toEqual([88, 70, 65, 46])
@@ -106,15 +107,15 @@ describe("the debug notice row", () => {
   test("shortens the wording, then leaves out a location too long to show whole", () => {
     const defect = noticeForms(
       PauseNotice.cases.Defect.make({
-        location: Option.some({ path: "/a/long-payment-gateway.ts", line: 84, column: 12 })
+        location: Option.some({ path: "/a/long-payment-gateway.ts", line: 84, column: 12 }),
       }),
-      keys
+      keys,
     )
 
     expect(Array.map([60, 55, 40], (columns) => fittedForm(defect, columns).text)).toEqual([
       "Paused on a defect raised at long-payment-gateway.ts:84:12.",
       "Paused on a defect at long-payment-gateway.ts:84:12.",
-      "Paused on a defect."
+      "Paused on a defect.",
     ])
   })
 })

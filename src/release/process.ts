@@ -16,7 +16,7 @@ export const output = Effect.fnUntraced(function* (command: ChildProcess.Command
   const handle = yield* spawner.spawn(command)
 
   const [stdout, stderr, exitCode] = yield* Effect.all([text(handle.stdout), text(handle.stderr), handle.exitCode], {
-    concurrency: "unbounded"
+    concurrency: "unbounded",
   })
 
   const result: Output = { exitCode, stdout, stderr }
@@ -34,9 +34,9 @@ export const run = (command: ChildProcess.Command, label: string) =>
         : Effect.fail(
             new CommandFailed({
               command: label,
-              detail: `exited with ${result.exitCode}\n${tail(`${result.stdout}\n${result.stderr}`)}`
-            })
-          )
+              detail: `exited with ${result.exitCode}\n${tail(`${result.stdout}\n${result.stderr}`)}`,
+            }),
+          ),
     ),
-    Effect.withSpan(`Release.run ${label}`)
+    Effect.withSpan(`Release.run ${label}`),
   )

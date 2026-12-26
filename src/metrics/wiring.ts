@@ -4,11 +4,12 @@ import { AtomRegistry } from "effect/reactivity"
 import type { Subscription } from "xstate"
 
 import { forwardValues, viewsAtom } from "@efftui/app/atoms.ts"
+
 import { metricsFactsAtom, metricsSection } from "./atoms.ts"
 import type { MetricsFacts } from "./facts.ts"
 import { RelayedCommand } from "./machine.ts"
-import { metricsTree } from "./views/tree/atoms.ts"
 import { metricsCharts } from "./views/charts/atoms.ts"
+import { metricsTree } from "./views/tree/atoms.ts"
 
 export const metricsViewActors: ReadonlyArray<Atom.Atom<unknown>> = [metricsTree.actor, metricsCharts.actor]
 
@@ -22,7 +23,7 @@ const listening = (subscribe: () => Subscription) =>
 export const syncMetricsChannels = Effect.fn("syncMetricsChannels")(function* (registry: AtomRegistry.AtomRegistry) {
   yield* forwardValues(registry, viewsAtom, metricsSection.send, (views) => ({
     type: "VIEW.SHOWN" as const,
-    view: views.metrics
+    view: views.metrics,
   }))
   yield* forwardValues(registry, metricsFactsAtom, metricsTree.send, factsChanged)
   yield* forwardValues(registry, metricsFactsAtom, metricsCharts.send, factsChanged)
@@ -38,9 +39,9 @@ export const syncMetricsChannels = Effect.fn("syncMetricsChannels")(function* (r
       Match.value(view).pipe(
         Match.when("tree", () => registry.set(metricsTree.send, command)),
         Match.when("charts", () => registry.set(metricsCharts.send, command)),
-        Match.exhaustive
+        Match.exhaustive,
       )
-    })
+    }),
   )
   yield* listening(() => tree.on("REQUEST.READY", (ready) => registry.set(metricsSection.send, ready)))
   yield* listening(() => charts.on("REQUEST.READY", (ready) => registry.set(metricsSection.send, ready)))

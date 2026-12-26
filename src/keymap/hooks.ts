@@ -1,10 +1,11 @@
+import { Array, Number, Option, Order, Record, Schema, String, Struct } from "effect"
+
 import type { KeyEvent, Renderable } from "@opentui/core"
 import { stringifyKeyStroke } from "@opentui/keymap"
 import type { ActiveKey, CommandEntry, Keymap, KeyStringifyInput } from "@opentui/keymap"
 import { formatCommandBindings, formatKeySequence } from "@opentui/keymap/extras"
 import type { FormatKeySequenceOptions } from "@opentui/keymap/extras"
 import { useActiveKeys, useKeymap, usePendingSequence } from "@opentui/keymap/react"
-import { Array, Number, Option, Order, Record, Schema, String, Struct } from "effect"
 
 import { Category, COMMAND_NAMESPACE, CommandMap, Definitions, LEADER } from "./keybind.ts"
 import type { CommandId, LayerName } from "./keybind.ts"
@@ -43,7 +44,7 @@ const decodeCommandText = Schema.decodeUnknownOption(CommandText)
 
 const keyFormat: FormatKeySequenceOptions = {
   tokenDisplay: (_token, part) => stringifyKeyStroke(part),
-  keyNameAliases: { escape: "esc" }
+  keyNameAliases: { escape: "esc" },
 }
 
 const withMetadata = { includeMetadata: true } as const
@@ -64,15 +65,15 @@ const hintTargets = Array.getSomes(
     Option.map(definition.hint, (label) => ({
       label,
       pinned: definition.pinned,
-      target: { command: hintTargetOf(name), rank: rankOf(layersOf(name)) }
-    }))
-  )
+      target: { command: hintTargetOf(name), rank: rankOf(layersOf(name)) },
+    })),
+  ),
 )
 
 const statusHints = Record.toEntries(Array.groupBy(hintTargets, (hinted) => hinted.label)).map(([label, group]) => ({
   label,
   pinned: group.some((hinted) => hinted.pinned),
-  targets: group.map((hinted) => hinted.target)
+  targets: group.map((hinted) => hinted.target),
 }))
 
 const opensTarget = (key: ActiveKey, target: HintTarget) =>
@@ -80,7 +81,7 @@ const opensTarget = (key: ActiveKey, target: HintTarget) =>
 
 const firstKeyFor = (activeKeys: ReadonlyArray<ActiveKey>, target: HintTarget) =>
   Array.findFirst(activeKeys, (key) => opensTarget(key, target)).pipe(
-    Option.map((key) => formatKeySequence([key], keyFormat))
+    Option.map((key) => formatKeySequence([key], keyFormat)),
   )
 
 type RankedHint = StatusHint & { readonly rank: number }
@@ -91,7 +92,7 @@ const keyHints = (activeKeys: ReadonlyArray<ActiveKey>): ReadonlyArray<StatusHin
   Array.sort(
     Array.flatMap(statusHints, ({ label, pinned, targets }): ReadonlyArray<RankedHint> => {
       const bound = Array.getSomes(
-        targets.map(({ command, rank }) => Option.map(firstKeyFor(activeKeys, command), (keys) => ({ keys, rank })))
+        targets.map(({ command, rank }) => Option.map(firstKeyFor(activeKeys, command), (keys) => ({ keys, rank }))),
       )
 
       return Array.match(bound, {
@@ -102,17 +103,17 @@ const keyHints = (activeKeys: ReadonlyArray<ActiveKey>): ReadonlyArray<StatusHin
             pinned,
             keys: Array.join(
               Array.map(all, ({ keys }) => keys),
-              "/"
+              "/",
             ),
             rank: Array.min(
               Array.map(all, ({ rank }) => rank),
-              Number.Order
-            )
-          }
-        ]
+              Number.Order,
+            ),
+          },
+        ],
       })
     }),
-    byRank
+    byRank,
   ).map((hint) => Struct.omit(hint, ["rank"]))
 
 const strokesOf = (parts: ReadonlyArray<KeyStringifyInput>) => parts.map((part) => stringifyKeyStroke(part))
@@ -122,10 +123,10 @@ const startsWith = (sequence: ReadonlyArray<string>, prefix: ReadonlyArray<strin
 
 const menuCategory = (keymap: AppKeymap, prefix: ReadonlyArray<KeyStringifyInput>) =>
   Array.findFirst(keymap.getCommandEntries({ visibility: "active", namespace: COMMAND_NAMESPACE }), (entry) =>
-    entry.bindings.some((binding) => startsWith(strokesOf(binding.sequence), strokesOf(prefix)))
+    entry.bindings.some((binding) => startsWith(strokesOf(binding.sequence), strokesOf(prefix))),
   ).pipe(
     Option.flatMap((entry) => decodeCommandText(entry.command)),
-    Option.map((text) => text.category)
+    Option.map((text) => text.category),
   )
 
 const menuEntry = (keymap: AppKeymap, pending: ReadonlyArray<KeyStringifyInput>, key: ActiveKey): MenuEntry => {
@@ -136,7 +137,7 @@ const menuEntry = (keymap: AppKeymap, pending: ReadonlyArray<KeyStringifyInput>,
   return {
     keys: formatKeySequence([key], keyFormat),
     label: Option.getOrElse(label, () => key.display),
-    opensMenu: key.continues
+    opensMenu: key.continues,
   }
 }
 
@@ -145,13 +146,13 @@ export const useKeyHints = () => keyHints(useActiveKeys())
 export const useCommandKeys = (command: CommandId) =>
   Array.findFirst(
     useKeymap().getCommandEntries({ visibility: "registered", namespace: COMMAND_NAMESPACE }),
-    (entry) => entry.command.name === command
+    (entry) => entry.command.name === command,
   ).pipe(Option.flatMap((entry) => Option.fromNullishOr(formatCommandBindings(entry.bindings, keyFormat))))
 
 export const usePendingKeys = () =>
   Array.match(usePendingSequence(), {
     onEmpty: () => Option.none<string>(),
-    onNonEmpty: (pending) => Option.some(formatKeySequence(pending, keyFormat))
+    onNonEmpty: (pending) => Option.some(formatKeySequence(pending, keyFormat)),
   })
 
 export const useWhichKeyMenu = (): Option.Option<WhichKeyMenu> => {
@@ -164,21 +165,21 @@ export const useWhichKeyMenu = (): Option.Option<WhichKeyMenu> => {
     onNonEmpty: (sequence) =>
       Option.some({
         pendingKeys: formatKeySequence(sequence, keyFormat),
-        entries: activeKeys.map((key) => menuEntry(keymap, sequence, key))
-      })
+        entries: activeKeys.map((key) => menuEntry(keymap, sequence, key)),
+      }),
   })
 }
 
 const leaderRow = (entries: ReadonlyArray<CommandEntry<Renderable, KeyEvent>>) =>
   Array.findFirst(entries, (entry) =>
     Array.findFirst(entry.bindings, (binding) =>
-      Array.head(binding.sequence).pipe(Option.filter((first) => first.tokenName === LEADER))
-    )
+      Array.head(binding.sequence).pipe(Option.filter((first) => first.tokenName === LEADER)),
+    ),
   ).pipe(
     Option.map((leader) => ({
       text: { title: Definitions[LEADER].title, category: Definitions[LEADER].category },
-      keys: formatKeySequence([leader], keyFormat)
-    }))
+      keys: formatKeySequence([leader], keyFormat),
+    })),
   )
 
 export const useHelpSections = (): ReadonlyArray<HelpSection> => {
@@ -189,9 +190,9 @@ export const useHelpSections = (): ReadonlyArray<HelpSection> => {
     entries.map((entry) =>
       Option.all({
         text: decodeCommandText(entry.command),
-        keys: Option.fromNullishOr(formatCommandBindings(entry.bindings, keyFormat))
-      })
-    )
+        keys: Option.fromNullishOr(formatCommandBindings(entry.bindings, keyFormat)),
+      }),
+    ),
   )
 
   const rows = Array.appendAll(commandRows, Option.toArray(leaderRow(entries)))
@@ -202,9 +203,9 @@ export const useHelpSections = (): ReadonlyArray<HelpSection> => {
       {
         onEmpty: () => [],
         onNonEmpty: (inCategory) => [
-          { category, rows: inCategory.map((row) => ({ keys: row.keys, label: row.text.title })) }
-        ]
-      }
-    )
+          { category, rows: inCategory.map((row) => ({ keys: row.keys, label: row.text.title })) },
+        ],
+      },
+    ),
   )
 }

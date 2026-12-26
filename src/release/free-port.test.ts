@@ -1,8 +1,9 @@
-import { BunHttpServer, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Effect, Queue, Random, Ref } from "effect"
 
+import { BunHttpServer, BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+
 import { PortUnavailable } from "./error.ts"
 import { freePort } from "./free-port.ts"
 
@@ -27,7 +28,7 @@ describe("release free port", () => {
 
       expect(yield* freePort(Queue.take(candidates))).toBe(free)
       expect(yield* Queue.size(candidates)).toBe(0)
-    })
+    }),
   )
 
   it.live("fails with the held port after 21 draws that are all in use", () =>
@@ -40,6 +41,6 @@ describe("release free port", () => {
       expect(error).toBeInstanceOf(PortUnavailable)
       expect(error).toMatchObject({ port: held, cause: { code: "EADDRINUSE" } })
       expect(yield* Ref.get(draws)).toBe(21)
-    })
+    }),
   )
 })

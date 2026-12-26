@@ -3,6 +3,7 @@ import { Array, DateTime, Option, Record } from "effect"
 import { DevToolsSchema } from "effect/devtools"
 
 import { counter, frequency, gauge, summary } from "@efftui/testing/metrics-app.ts"
+
 import { noHistory, recordSnapshot, SamplesPerSeries, SeriesHistory } from "./history.ts"
 import type { MetricHistory } from "./history.ts"
 import { seriesKey } from "./metric-view.ts"
@@ -26,17 +27,17 @@ const plotted = (series: SeriesHistory): Plot =>
     Gauge: ({ samples }) => Array.map(samples, (sample) => [millisOf(sample), sample.value]),
     Histogram: ({ buckets, samples }) => ({
       buckets: Array.map(buckets, ({ upper, count }) => [Option.getOrNull(upper), count]),
-      samples: Array.map(samples, (sample) => [millisOf(sample), sample.count, sample.sum])
+      samples: Array.map(samples, (sample) => [millisOf(sample), sample.count, sample.sum]),
     }),
     Frequency: ({ occurrences, samples }) => ({
       occurrences: Array.map(occurrences, ({ label, count }) => [label, count]),
-      samples: Array.map(samples, (sample) => [millisOf(sample), sample.value])
+      samples: Array.map(samples, (sample) => [millisOf(sample), sample.value]),
     }),
     Summary: ({ samples }) =>
       Array.map(samples, (sample) => [
         millisOf(sample),
-        Array.map(sample.quantiles, ({ quantile, value }) => [quantile, Option.getOrNull(value)])
-      ])
+        Array.map(sample.quantiles, ({ quantile, value }) => [quantile, Option.getOrNull(value)]),
+      ]),
   })
 
 const seriesOf = (history: MetricHistory, metric: DevToolsSchema.Metric) =>
@@ -45,13 +46,13 @@ const seriesOf = (history: MetricHistory, metric: DevToolsSchema.Metric) =>
 const histogram = (
   id: string,
   buckets: ReadonlyArray<readonly [number, number]>,
-  observed: { readonly count: number; readonly sum: number }
+  observed: { readonly count: number; readonly sum: number },
 ): DevToolsSchema.Metric => ({
   id,
   type: "Histogram",
   description: undefined,
   attributes: undefined,
-  state: { buckets, count: observed.count, min: 0, max: 0, sum: observed.sum }
+  state: { buckets, count: observed.count, min: 0, max: 0, sum: observed.sum },
 })
 
 describe("recordSnapshot", () => {
@@ -59,20 +60,20 @@ describe("recordSnapshot", () => {
     const history = polled([
       [0, snapshot(counter("requests", 1), gauge("in_flight", 3))],
       [500, snapshot(counter("requests", 4), gauge("in_flight", 1))],
-      [1000, snapshot(counter("requests", 9), gauge("in_flight", 2n))]
+      [1000, snapshot(counter("requests", 9), gauge("in_flight", 2n))],
     ])
 
     expect([seriesOf(history, counter("requests", 0)), seriesOf(history, gauge("in_flight", 0))]).toEqual([
       Option.some([
         [0, 1],
         [500, 4],
-        [1000, 9]
+        [1000, 9],
       ]),
       Option.some([
         [0, 3],
         [500, 1],
-        [1000, 2]
-      ])
+        [1000, 2],
+      ]),
     ])
   })
 
@@ -85,11 +86,11 @@ describe("recordSnapshot", () => {
             "latency",
             [
               [10, 1],
-              [20, 1]
+              [20, 1],
             ],
-            { count: 1, sum: 5 }
-          )
-        )
+            { count: 1, sum: 5 },
+          ),
+        ),
       ],
       [
         500,
@@ -98,12 +99,12 @@ describe("recordSnapshot", () => {
             "latency",
             [
               [10, 2],
-              [20, 4]
+              [20, 4],
             ],
-            { count: 5, sum: 65 }
-          )
-        )
-      ]
+            { count: 5, sum: 65 },
+          ),
+        ),
+      ],
     ])
 
     expect(seriesOf(history, histogram("latency", [], { count: 0, sum: 0 }))).toEqual(
@@ -111,20 +112,20 @@ describe("recordSnapshot", () => {
         buckets: [
           [10, 2],
           [20, 2],
-          [null, 1]
+          [null, 1],
         ],
         samples: [
           [0, 1, 5],
-          [500, 5, 65]
-        ]
-      })
+          [500, 5, 65],
+        ],
+      }),
     )
   })
 
   test("a frequency keeps its latest occurrences, most frequent first, and its total per poll", () => {
     const history = polled([
       [0, snapshot(frequency("status", { "200": 3, "500": 1 }))],
-      [250, snapshot(frequency("status", { "200": 4, "404": 0, "500": 6 }))]
+      [250, snapshot(frequency("status", { "200": 4, "404": 0, "500": 6 }))],
     ])
 
     expect(seriesOf(history, frequency("status", {}))).toEqual(
@@ -132,13 +133,13 @@ describe("recordSnapshot", () => {
         occurrences: [
           ["500", 6],
           ["200", 4],
-          ["404", 0]
+          ["404", 0],
         ],
         samples: [
           [0, 4],
-          [250, 10]
-        ]
-      })
+          [250, 10],
+        ],
+      }),
     )
   })
 
@@ -149,19 +150,19 @@ describe("recordSnapshot", () => {
         snapshot(
           summary("query", [
             [0.5, undefined],
-            [0.99, undefined]
-          ])
-        )
+            [0.99, undefined],
+          ]),
+        ),
       ],
       [
         500,
         snapshot(
           summary("query", [
             [0.5, 12],
-            [0.99, 40]
-          ])
-        )
-      ]
+            [0.99, 40],
+          ]),
+        ),
+      ],
     ])
 
     expect(seriesOf(history, summary("query", []))).toEqual(
@@ -170,17 +171,17 @@ describe("recordSnapshot", () => {
           0,
           [
             [0.5, null],
-            [0.99, null]
-          ]
+            [0.99, null],
+          ],
         ],
         [
           500,
           [
             [0.5, 12],
-            [0.99, 40]
-          ]
-        ]
-      ])
+            [0.99, 40],
+          ],
+        ],
+      ]),
     )
   })
 
@@ -188,15 +189,15 @@ describe("recordSnapshot", () => {
     const history = polled([
       [0, snapshot(gauge("ratio", 1), counter("huge", 10n ** 400n))],
       [500, snapshot(gauge("ratio", Number.NaN), counter("huge", 10n ** 400n))],
-      [1000, snapshot(gauge("ratio", 3), counter("huge", 10n ** 400n))]
+      [1000, snapshot(gauge("ratio", 3), counter("huge", 10n ** 400n))],
     ])
 
     expect([seriesOf(history, gauge("ratio", 0)), seriesOf(history, counter("huge", 0))]).toEqual([
       Option.some([
         [0, 1],
-        [1000, 3]
+        [1000, 3],
       ]),
-      Option.some([])
+      Option.some([]),
     ])
   })
 
@@ -209,22 +210,22 @@ describe("recordSnapshot", () => {
           histogram("latency", [[10, 2]], { count: 2, sum: Infinity }),
           summary("query", [
             [0.5, Number.NaN],
-            [0.99, -Infinity]
-          ])
-        )
-      ]
+            [0.99, -Infinity],
+          ]),
+        ),
+      ],
     ])
 
     expect([
       seriesOf(history, histogram("latency", [], { count: 0, sum: 0 })),
-      seriesOf(history, summary("query", []))
+      seriesOf(history, summary("query", [])),
     ]).toEqual([
       Option.some({
         buckets: [
           [10, 2],
-          [null, 0]
+          [null, 0],
         ],
-        samples: [[0, 1, 4]]
+        samples: [[0, 1, 4]],
       }),
       Option.some([
         [0, [[0.5, 12]]],
@@ -232,30 +233,30 @@ describe("recordSnapshot", () => {
           500,
           [
             [0.5, null],
-            [0.99, null]
-          ]
-        ]
-      ])
+            [0.99, null],
+          ],
+        ],
+      ]),
     ])
   })
 
   test(`each series keeps its last ${SamplesPerSeries} samples, dropping the oldest`, () => {
     const history = polled(
-      Array.makeBy(SamplesPerSeries + 1, (poll) => [poll * 500, snapshot(counter("requests", poll))] as const)
+      Array.makeBy(SamplesPerSeries + 1, (poll) => [poll * 500, snapshot(counter("requests", poll))] as const),
     )
 
     const samples = Record.get(history, seriesKey(counter("requests", 0))).pipe(
       Option.filter(SeriesHistory.guards.Counter),
       Option.match({
         onNone: () => [],
-        onSome: (series) => Array.map(series.samples, (sample) => [millisOf(sample), sample.value])
-      })
+        onSome: (series) => Array.map(series.samples, (sample) => [millisOf(sample), sample.value]),
+      }),
     )
 
     expect([samples.length, Array.head(samples), Array.last(samples)]).toEqual([
       120,
       Option.some([500, 1]),
-      Option.some([60_000, 120])
+      Option.some([60_000, 120]),
     ])
   })
 
@@ -263,16 +264,16 @@ describe("recordSnapshot", () => {
     const history = polled([
       [0, snapshot(counter("requests", 1), counter("retries", 1))],
       [500, snapshot(counter("requests", 2))],
-      [1000, snapshot(counter("requests", 3), counter("retries", 5))]
+      [1000, snapshot(counter("requests", 3), counter("retries", 5))],
     ])
 
     expect([seriesOf(history, counter("requests", 0)), seriesOf(history, counter("retries", 0))]).toEqual([
       Option.some([
         [0, 1],
         [500, 2],
-        [1000, 3]
+        [1000, 3],
       ]),
-      Option.some([[1000, 5]])
+      Option.some([[1000, 5]]),
     ])
   })
 

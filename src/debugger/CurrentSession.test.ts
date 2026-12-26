@@ -2,6 +2,7 @@ import { describe, expect } from "bun:test"
 import { Effect, Schema, Stream } from "effect"
 
 import { testEffect } from "@efftui/testing/effect-test.ts"
+
 import { CurrentSession } from "./CurrentSession.ts"
 import { DebuggeeState } from "./EffectDebugger.ts"
 import type { DebugSession } from "./EffectDebugger.ts"
@@ -14,7 +15,7 @@ const it = testEffect(CurrentSession.layer)
 const stateTag = DebuggeeState.$match({
   Running: () => "Running",
   Paused: () => "Paused",
-  Detached: () => "Detached"
+  Detached: () => "Detached",
 })
 
 const nextPause = (session: DebugSession) =>
@@ -23,7 +24,7 @@ const nextPause = (session: DebugSession) =>
     Stream.runHead,
     Effect.flatMap(Effect.fromOption),
     Effect.timeout("5 seconds"),
-    Effect.orDie
+    Effect.orDie,
   )
 
 const lastState = (session: DebugSession) =>
@@ -50,7 +51,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("CurrentSession with a %s debug
         expect(services).toContain("fixture/Greeter")
         expect(after).toBe("Detached")
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 
   it.live(
@@ -68,7 +69,7 @@ describe.each<InspectorRuntime>(["node", "bun"])("CurrentSession with a %s debug
         expect(yield* lastState(first)).toBe("Detached")
         expect(yield* servedServices(second)).toContain("fixture/Greeter")
       }),
-    debuggeeTestTimeout
+    debuggeeTestTimeout,
   )
 })
 
@@ -83,5 +84,5 @@ it.live(
 
       expect(error).toMatchObject({ reason: new InspectorConnectFailed({ url: url.href, cause: expect.anything() }) })
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )

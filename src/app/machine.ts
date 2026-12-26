@@ -1,6 +1,7 @@
-import { setupEffect } from "@xstate/effect"
 import { Array, Option, Schema } from "effect"
 import type { EventFrom } from "xstate"
+
+import { setupEffect } from "@xstate/effect"
 
 import { SurfaceId, surfaceOrder } from "./surfaces.ts"
 import { CurrentViews, defaultViews, switchesViews, ViewId, viewsOf, withView } from "./views.ts"
@@ -38,7 +39,7 @@ const AppContext = Schema.Struct({
   focus: Pane,
   surface: SurfaceId,
   views: CurrentViews,
-  modes: ModeStack
+  modes: ModeStack,
 })
 
 type AppContext = typeof AppContext.Type
@@ -46,22 +47,22 @@ type AppContext = typeof AppContext.Type
 const routed = (surface: SurfaceId, views: CurrentViews) => ({ context: { surface, views } })
 
 const stepPane = (context: AppContext, offset: number) => ({
-  context: { focus: cycle(Pane.literals, context.focus, offset) }
+  context: { focus: cycle(Pane.literals, context.focus, offset) },
 })
 
 const stepView = (context: AppContext, offset: number) =>
   Option.liftPredicate(context.surface, switchesViews).pipe(
     Option.flatMap((surface) =>
-      withView(context.views, surface, cycle(viewsOf(surface), context.views[surface], offset))
+      withView(context.views, surface, cycle(viewsOf(surface), context.views[surface], offset)),
     ),
     Option.map((stepped) => routed(context.surface, stepped)),
-    Option.getOrUndefined
+    Option.getOrUndefined,
   )
 
 const showView = (context: AppContext, surface: SurfaceId, view: ViewId) =>
   Option.match(withView(context.views, surface, view), {
     onNone: () => undefined,
-    onSome: (views) => routed(surface, views)
+    onSome: (views) => routed(surface, views),
   })
 
 const NoPayload = Schema.Struct({})
@@ -82,9 +83,9 @@ export const appMachine = setupEffect({
       "ATTACH.OPEN": NoPayload,
       "THEMES.OPEN": NoPayload,
       "MODE.POP": NoPayload,
-      QUIT: NoPayload
-    }
-  }
+      QUIT: NoPayload,
+    },
+  },
 }).createMachine({
   id: "app",
   context: { focus: "main", surface: "clients", views: defaultViews, modes: ["base"] },
@@ -105,11 +106,11 @@ export const appMachine = setupEffect({
         "THEMES.OPEN": ({ context }) => ({ context: { modes: openFromBase(context.modes, "themes") } }),
         "MODE.POP": ({ context }) =>
           atBase(context.modes) ? undefined : { context: { modes: popMode(context.modes) } },
-        QUIT: { target: "exited" }
-      }
+        QUIT: { target: "exited" },
+      },
     },
-    exited: { type: "final" }
-  }
+    exited: { type: "final" },
+  },
 })
 
 export type AppEvent = EventFrom<typeof appMachine>

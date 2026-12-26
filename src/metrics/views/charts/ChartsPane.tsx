@@ -1,23 +1,24 @@
-import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
-import type { BoxRenderable } from "@opentui/core"
-import { useTerminalDimensions } from "@opentui/react"
 import { Array, Option } from "effect"
 import type { Data } from "effect"
 
+import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
 import type { Pane } from "@efftui/app/machine.ts"
-import { metricsSection } from "@efftui/metrics/atoms.ts"
 import { MetricsSummary } from "@efftui/metrics/MetricsSummary.tsx"
 import { NoMetrics } from "@efftui/metrics/NoMetrics.tsx"
 import { run } from "@efftui/metrics/Run.ts"
 import type { Row } from "@efftui/metrics/Run.ts"
 import { RunsLine } from "@efftui/metrics/RunsLine.tsx"
+import { metricsSection } from "@efftui/metrics/atoms.ts"
+import { SafeText } from "@efftui/ui/SafeText.tsx"
 import { cellWidth } from "@efftui/ui/display-text.ts"
 import { paneFrame } from "@efftui/ui/frame.ts"
-import { numberLines } from "@efftui/ui/numbered-lines.ts"
 import { chartsSplit, ChartsSplit, headerRows, inside } from "@efftui/ui/layout-budget.ts"
+import { numberLines } from "@efftui/ui/numbered-lines.ts"
 import { overflowHint } from "@efftui/ui/overflow.ts"
-import { SafeText } from "@efftui/ui/SafeText.tsx"
 import { useTheme } from "@efftui/ui/use-theme.ts"
+import type { BoxRenderable } from "@opentui/core"
+import { useTerminalDimensions } from "@opentui/react"
+
 import { chartsPaneAtom } from "./atoms.ts"
 import type { ChartDetails, ChartsPane as ChartsPaneView } from "./pane.ts"
 
@@ -26,13 +27,13 @@ const statusRows = 1
 const legends = [
   "C counter · G gauge · H histogram · S summary · F frequency",
   "C counter G gauge H histogram S summary F frequency",
-  "C count · G gauge · H hist · S summary · F freq"
+  "C count · G gauge · H hist · S summary · F freq",
 ] as const
 
 const legendFor = (columns: number) =>
   Option.getOrElse(
     Array.findFirst(legends, (legend) => cellWidth(legend) <= columns),
-    () => legends[2]
+    () => legends[2],
   )
 
 const noMetricNote = "Each metric gets a sparkline here, and the selected one its charts."
@@ -72,7 +73,7 @@ const NoSelection = () => {
 const Beside = ({
   pane,
   layout,
-  focus
+  focus,
 }: {
   readonly pane: ChartsPaneView
   readonly layout: Data.TaggedEnum.Value<ChartsSplit, "Beside">
@@ -118,12 +119,12 @@ const Beside = ({
         {...paneFrame(
           theme,
           Option.match(pane.details, { onNone: () => "Selected metric", onSome: (details) => details.title }),
-          focus === "details"
+          focus === "details",
         )}
       >
         {Option.match(pane.details, {
           onNone: () => <NoSelection />,
-          onSome: (details) => <Lines rows={[...details.header, ...details.distribution, ...details.history]} />
+          onSome: (details) => <Lines rows={[...details.header, ...details.distribution, ...details.history]} />,
         })}
       </box>
     </>
@@ -136,7 +137,7 @@ const stackedTitle = (pane: ChartsPaneView) =>
 const Stacked = ({
   pane,
   layout,
-  focus
+  focus,
 }: {
   readonly pane: ChartsPaneView
   readonly layout: Data.TaggedEnum.Value<ChartsSplit, "Stacked">
@@ -188,7 +189,7 @@ const Stacked = ({
               {panel("History", layout.history.columns, [])}
             </>
           ),
-          onSome: details
+          onSome: details,
         })}
       </box>
     </>
@@ -198,7 +199,7 @@ const Stacked = ({
 const splitPanels = (pane: ChartsPaneView, layout: ChartsSplit, focus: Pane) =>
   ChartsSplit.$match(layout, {
     Beside: (beside) => <Beside pane={pane} layout={beside} focus={focus} />,
-    Stacked: (stacked) => <Stacked pane={pane} layout={stacked} focus={focus} />
+    Stacked: (stacked) => <Stacked pane={pane} layout={stacked} focus={focus} />,
   })
 
 export const ChartsPane = ({ focus }: { readonly focus: Pane }) => {
@@ -208,7 +209,7 @@ export const ChartsPane = ({ focus }: { readonly focus: Pane }) => {
 
   const layout = ChartsSplit.$match(pane.layout, {
     Beside: ({ list }) => list.columns > 0,
-    Stacked: ({ list }) => list.columns > 0
+    Stacked: ({ list }) => list.columns > 0,
   })
     ? pane.layout
     : chartsSplit({ columns: terminal.width, rows: Math.max(terminal.height - headerRows - statusRows, 0) })

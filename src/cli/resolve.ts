@@ -2,7 +2,6 @@ import { Console, Effect, FileSystem, Option, Path, Redacted } from "effect"
 import { HttpClientRequest } from "effect/http"
 import { HttpApiClient, HttpApiMiddleware } from "effect/http-api"
 
-import { isWithin } from "@efftui/session/path.ts"
 import { stateDirectory } from "@efftui/app/state-directory.ts"
 import { SessionConfig } from "@efftui/config/SessionConfig.ts"
 import { Api, Authorization } from "@efftui/server/Api.ts"
@@ -11,6 +10,8 @@ import { ensureSession, liveSession, warnOnOtherVersion } from "@efftui/server/e
 import type { LiveSession } from "@efftui/server/ensure.ts"
 import { probeSession, readSessionRecord, SessionProbe } from "@efftui/server/record.ts"
 import type { SessionRecord } from "@efftui/server/record.ts"
+import { isWithin } from "@efftui/session/path.ts"
+
 import { NoSession, SessionNotAdopted } from "./errors.ts"
 
 /**
@@ -34,12 +35,11 @@ export const recordFile = Effect.fnUntraced(function* (port: number) {
 
 export const apiClientFor = Effect.fnUntraced(function* (record: SessionRecord) {
   return yield* HttpApiClient.make(Api, { baseUrl: record.apiUrl }).pipe(
-    // oxlint-disable-next-line effecttsgo/strict-effect-provide -- the layer only hands this record's password to the client middleware and holds no resource
     Effect.provide(
       HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
-        next(HttpClientRequest.basicAuth(request, Username, Redacted.value(record.password)))
-      )
-    )
+        next(HttpClientRequest.basicAuth(request, Username, Redacted.value(record.password))),
+      ),
+    ),
   )
 })
 
@@ -51,7 +51,7 @@ export const targetPort = Effect.fnUntraced(function* (target: SessionTarget) {
 
   return Option.getOrElse(
     Option.orElse(target.session, () => target.port),
-    () => settings.server.port
+    () => settings.server.port,
   )
 })
 
@@ -78,7 +78,7 @@ const live = Effect.fnUntraced(function* (port: number) {
 export const checkSessionAccess = Effect.fnUntraced(function* (
   target: SessionTarget,
   access: Access,
-  record: SessionRecord
+  record: SessionRecord,
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -96,7 +96,7 @@ export const checkSessionAccess = Effect.fnUntraced(function* (
 
   if (!cwdMatch) {
     yield* Console.error(
-      `efftui: the session on port ${port} was started in ${record.cwd}, which does not contain ${cwd} (cwdMatch: false)`
+      `efftui: the session on port ${port} was started in ${record.cwd}, which does not contain ${cwd} (cwdMatch: false)`,
     )
   }
 
@@ -123,7 +123,7 @@ export const findSession = resolving(live)
 
 /** `findSession`, except that with no live session on the port, one is started (`ensureSession`). */
 export const resolveSession = resolving((port) =>
-  live(port).pipe(Effect.catchTag("NoSession", () => ensureSession(port)))
+  live(port).pipe(Effect.catchTag("NoSession", () => ensureSession(port))),
 )
 
 /** Starts a session on the port `target` addresses when none is live there. */

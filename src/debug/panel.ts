@@ -11,6 +11,7 @@ import * as Details from "@efftui/ui/details.ts"
 import { detailsArea, isMeasured, split } from "@efftui/ui/layout-budget.ts"
 import type { Split } from "@efftui/ui/layout-budget.ts"
 import type { RowWindow } from "@efftui/ui/overflow.ts"
+
 import { DebuggeeEvents, DebuggeePause } from "./debuggee.ts"
 import { DebugFacts, unknownFacts } from "./pause.ts"
 import { Problem } from "./problem.ts"
@@ -29,7 +30,7 @@ export const PanelEvents = {
   "DETAILS.SCROLL_DOWN": NoPayload,
   "DETAILS.SCROLL_UP": NoPayload,
   "DETAILS.COPY": NoPayload,
-  "FACTS.CHANGED": Schema.Struct({ facts: DebugFacts })
+  "FACTS.CHANGED": Schema.Struct({ facts: DebugFacts }),
 }
 
 export const PanelFields = {
@@ -40,7 +41,7 @@ export const PanelFields = {
   viewport: Schema.Int,
   body: Viewport,
   details: Details.LineCursor,
-  facts: DebugFacts
+  facts: DebugFacts,
 }
 
 export type PanelContext = {
@@ -59,7 +60,7 @@ export const clearedPanel = {
   pause: Option.none<DebuggeePause>(),
   problem: Option.none<Problem>(),
   scroll: 0,
-  details: Details.cursorAtTop
+  details: Details.cursorAtTop,
 }
 
 export const initialPanel = { ...clearedPanel, viewport: 0, body: { columns: 0, rows: 0 }, facts: unknownFacts }
@@ -69,7 +70,7 @@ export const detailsIdentity = (tree: Tree): Option.Option<string> =>
 
 export const withTree = (context: PanelContext, tree: Tree) => ({
   tree,
-  details: Equal.equals(detailsIdentity(context.tree), detailsIdentity(tree)) ? context.details : Details.cursorAtTop
+  details: Equal.equals(detailsIdentity(context.tree), detailsIdentity(tree)) ? context.details : Details.cursorAtTop,
 })
 
 const shownScroll = ({ tree, scroll, viewport }: PanelContext) =>
@@ -80,7 +81,7 @@ export const cursorMoved = (context: PanelContext, offset: number) => {
 
   return {
     ...withTree(context, tree),
-    scroll: scrollTopFor(shownScroll(context), tree.cursor, visibleRows(tree).length, context.viewport)
+    scroll: scrollTopFor(shownScroll(context), tree.cursor, visibleRows(tree).length, context.viewport),
   }
 }
 
@@ -93,10 +94,10 @@ export const toggledNode = (context: PanelContext) =>
         onNone: () => undefined,
         onSome: ({ pauseGeneration }) => ({
           target: "expanding" as const,
-          input: { key, objectId, pauseGeneration }
-        })
+          input: { key, objectId, pauseGeneration },
+        }),
       }),
-    Nothing: () => undefined
+    Nothing: () => undefined,
   })
 
 const shownValue = (node: TreeNode): Option.Option<Copyable> =>
@@ -107,13 +108,13 @@ const copyOf = (node: TreeNode) =>
     Span: ({ location }) =>
       Option.match(location, {
         onNone: () => shownValue(node),
-        onSome: (located) => Option.some({ name: `the location of ${node.label}`, text: locationLabel(located) })
+        onSome: (located) => Option.some({ name: `the location of ${node.label}`, text: locationLabel(located) }),
       }),
     Value: () => shownValue(node),
     Fiber: () => shownValue(node),
     ExternalSpan: () => shownValue(node),
     Ignored: () => Option.none<Copyable>(),
-    PauseOnDefects: () => shownValue(node)
+    PauseOnDefects: () => shownValue(node),
   })
 
 type Locate<Context> = (context: Context, node: TreeNode) => Result.Result<SourceLocation, string>
@@ -139,7 +140,7 @@ export const PanelState = Schema.Literals([
   "toggling",
   "expanding",
   "interrupting",
-  "unavailable"
+  "unavailable",
 ])
 
 export type PanelState = typeof PanelState.Type
@@ -151,7 +152,7 @@ const statePhases = {
   toggling: "captured",
   expanding: "captured",
   interrupting: "captured",
-  unavailable: "unavailable"
+  unavailable: "unavailable",
 } as const satisfies { readonly [State in PanelState]: PanelPhase }
 
 export const phaseOf = (value: PanelState): PanelPhase => statePhases[value]
@@ -170,19 +171,19 @@ type DetailsArgs<Context> = { readonly context: Context; readonly value: StateVa
 export const detailsMoved = <Context extends PanelContext>(
   { context, value }: DetailsArgs<Context>,
   detailsOf: DetailsOf<Context>,
-  offset: number
+  offset: number,
 ) => ({
   details: Details.movedCursor(
     context.details,
     detailsOf(context, phaseOf(decodeState(value))).full,
     detailsArea(panelLayout(context)).rows,
-    offset
-  )
+    offset,
+  ),
 })
 
 export const detailsCopy = <Context extends PanelContext>(
   { context, value }: DetailsArgs<Context>,
-  detailsOf: DetailsOf<Context>
+  detailsOf: DetailsOf<Context>,
 ): Option.Option<Copyable> =>
   Details.copyAtCursor(context.details, detailsOf(context, phaseOf(decodeState(value))).full)
 
@@ -196,11 +197,11 @@ export const panelActions = <Context extends PanelContext>(locate: Locate<Contex
         CommandRequest.cases.Copy.make({
           selected: Option.some({
             copy: Option.flatten(decodeCopy(params)),
-            location: Result.fail("details lines have no source location")
-          })
-        })
-      )
-    )
+            location: Result.fail("details lines have no source location"),
+          }),
+        }),
+      ),
+    ),
 })
 
 export type PanelPane = {
@@ -235,11 +236,11 @@ export const panelPane =
         first: top,
         shown: window.length,
         total: rows.length,
-        selected: Option.map(cursorRow(context.tree), () => context.tree.cursor)
+        selected: Option.map(cursorRow(context.tree), () => context.tree.cursor),
       },
       problem: context.problem,
       details,
       detailsTop: Details.shownOffset(context.details.top, details.full.length, detailsArea(panelLayout(context)).rows),
-      detailsCursor: Details.cursorLine(context.details, details.full)
+      detailsCursor: Details.cursorLine(context.details, details.full),
     }
   }

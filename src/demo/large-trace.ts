@@ -1,7 +1,7 @@
-import { BunRuntime } from "@effect/platform-bun"
 import { Array, Config, Duration, Effect, Layer } from "effect"
 import { DevTools } from "effect/devtools"
 
+import { BunRuntime } from "@effect/platform-bun"
 import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
 import { maxRetainedChildren } from "@efftui/tracer/SpanTree.ts"
 
@@ -27,7 +27,7 @@ const largeTrace = Effect.gen(function* () {
 const devTools = Config.String("DEVTOOLS_URL").pipe(
   Config.withDefault("ws://localhost:34437/?name=large-trace"),
   Effect.map((url) => DevTools.layerWebSocket(url).pipe(Layer.provide(layerWebSocketConstructor))),
-  Layer.unwrap
+  Layer.unwrap,
 )
 
 largeTrace.pipe(Effect.provide(devTools), BunRuntime.runMain)

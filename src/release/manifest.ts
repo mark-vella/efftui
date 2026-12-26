@@ -13,14 +13,14 @@ export const platformManifest = (pkg: RootPackage, target: Target) => {
     license: pkg.license,
     repository: pkg.repository,
     os: [target.os],
-    cpu: [target.cpu]
+    cpu: [target.cpu],
   }
 
   const tail = { files: ["bin", "LICENSE", "THIRD-PARTY-NOTICES.txt", "licenses"], publishConfig: { access: "public" } }
 
   return Option.match(target.libc, {
     onNone: () => ({ ...head, ...tail }),
-    onSome: (libc) => ({ ...head, libc: [libc], ...tail })
+    onSome: (libc) => ({ ...head, libc: [libc], ...tail }),
   })
 }
 
@@ -38,5 +38,5 @@ export const launcherManifest = (pkg: RootPackage) => ({
   files: ["bin", "skills", "README.md", "LICENSE"],
   engines: { node: ">=18" },
   optionalDependencies: Record.fromEntries(Array.map(targets, (target) => [platformPackageName(target), pkg.version])),
-  publishConfig: { access: "public" }
+  publishConfig: { access: "public" },
 })

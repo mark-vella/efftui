@@ -1,5 +1,4 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, Duration, Effect, Layer, Number, Option, Record, Ref } from "effect"
 import type { DevToolsSchema } from "effect/devtools"
 
@@ -7,8 +6,6 @@ import { appLayerOn } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
-import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import {
   frameShowing,
   inScope,
@@ -20,7 +17,7 @@ import {
   pressEach,
   pressInOneRead,
   startSession,
-  statusRow
+  statusRow,
 } from "@efftui/testing/app-session.ts"
 import type { Key } from "@efftui/testing/app-session.ts"
 import {
@@ -30,8 +27,11 @@ import {
   gauge,
   observedHistogram,
   summary,
-  writablePolledMetrics
+  writablePolledMetrics,
 } from "@efftui/testing/metrics-app.ts"
+import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
+import type { TestRendererSetup } from "@opentui/core/testing"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
 
@@ -40,30 +40,30 @@ const poll = (
   inFlight: number,
   latency: readonly [atMost10: number, atMost20: number, count: number, sum: number],
   statuses: Readonly<Record<string, number>>,
-  query: readonly [p50: number | undefined, p99: number | undefined]
+  query: readonly [p50: number | undefined, p99: number | undefined],
 ) => [
   summary(
     "db.query",
     [
       [0.5, query[0]],
-      [0.99, query[1]]
+      [0.99, query[1]],
     ],
     { count: latency[2] * 2, sum: latency[3] * 2, min: 1, max: 60 },
-    { description: "Query time", attributes: { unit: "ms" } }
+    { description: "Query time", attributes: { unit: "ms" } },
   ),
   gauge("http.in_flight", inFlight),
   observedHistogram(
     "http.latency",
     [
       [10, latency[0]],
-      [20, latency[1]]
+      [20, latency[1]],
     ],
     { count: latency[2], sum: latency[3], min: 4, max: 31 },
     { unit: "ms", route: "/checkout" },
-    { description: "Request time" }
+    { description: "Request time" },
   ),
   counter("http.requests", requests),
-  frequency("http.status", statuses)
+  frequency("http.status", statuses),
 ]
 
 const polls = [
@@ -71,7 +71,7 @@ const polls = [
   poll(2, 3, [1, 2, 3, 45], { "200": 2, "500": 0 }, [10, 30]),
   poll(6, 2, [2, 4, 5, 75], { "200": 5, "500": 1 }, [12, 20]),
   poll(12, 4, [2, 5, 7, 125], { "200": 10, "500": 2 }, [11, 40]),
-  poll(20, 3, [3, 6, 8, 140], { "200": 17, "500": 3 }, [14, 35])
+  poll(20, 3, [3, 6, 8, 140], { "200": 17, "500": 3 }, [14, 35]),
 ] as const
 
 const polling = { client: ClientId.make(1), every: Duration.millis(500) }
@@ -90,18 +90,18 @@ const latencyIn = (counts: ReadonlyArray<number>, sum: number) =>
     "db.latency",
     Array.zip(
       latencyBounds,
-      Array.map(latencyBounds, (_, index) => Number.sumAll(Array.take(counts, index + 1)))
+      Array.map(latencyBounds, (_, index) => Number.sumAll(Array.take(counts, index + 1))),
     ),
-    { count: Number.sumAll(counts), sum }
+    { count: Number.sumAll(counts), sum },
   )
 
 const busyTail = [
   [latencyIn([0, 0, 0, 1, 1, 2, 4, 8, 14, 6, 2], 7000)],
-  [latencyIn([0, 0, 1, 2, 3, 5, 9, 17, 28, 12, 4], 14_000)]
+  [latencyIn([0, 0, 1, 2, 3, 5, 9, 17, 28, 12, 4], 14_000)],
 ] as const
 
 const manySeries = [
-  Array.map(Array.range(1, 500), (index) => counter(`series.${`${index}`.padStart(3, "0")}`, index))
+  Array.map(Array.range(1, 500), (index) => counter(`series.${`${index}`.padStart(3, "0")}`, index)),
 ] as const
 
 type Showing = {
@@ -140,27 +140,27 @@ const panel = (setup: TestRendererSetup, title: string) => {
 
       const height = Option.getOrElse(
         Array.findFirstIndex(below, (line) => line.charAt(left) === "└"),
-        () => below.length
+        () => below.length,
       )
 
       return Array.map(Array.take(below, height), (line) => line.slice(left + 1, right).trimEnd())
-    }
+    },
   })
 }
 
 const titleOf = (setup: TestRendererSetup, start: string) =>
   Option.getOrElse(
     Array.findFirst(framed(setup), (line) => line.includes(`┌─ ${start}`)).pipe(
-      Option.map((line) => line.slice(line.indexOf(`┌─ ${start}`) + 3).split(" ─")[0] ?? "")
+      Option.map((line) => line.slice(line.indexOf(`┌─ ${start}`) + 3).split(" ─")[0] ?? ""),
     ),
-    () => ""
+    () => "",
   )
 
 const copiesReach = async (
   setup: TestRendererSetup,
   copies: Ref.Ref<ReadonlyArray<string>>,
   count: number,
-  pass = 0
+  pass = 0,
 ) => {
   if (Ref.getUnsafe(copies).length >= count) {
     return
@@ -184,11 +184,11 @@ describe("the Metrics' Charts view at 160x40", () => {
       " G http.in_flight                           ▁▆▃█▆                 3",
       " H http.latency route=/checkout              ▁▁█▁   17.50 ms (mean)",
       " C http.requests                             ▁▃▆█                20",
-      " F http.status                               ▁▃▆█                20"
+      " F http.status                               ▁▃▆█                20",
     ])
     expect(Array.takeRight(list, 2)).toEqual([
       " C counter · G gauge · H histogram · S summary · F frequency",
-      " rows 1–5 of 5 · selected 1"
+      " rows 1–5 of 5 · selected 1",
     ])
     expect(Array.take(details, 9)).toEqual([
       " db.query · Summary · ms · 14 ms (p50)",
@@ -199,12 +199,12 @@ describe("the Metrics' Charts view at 160x40", () => {
       " p50 ███████████████████████████████▋                                                14",
       " p99 ███████████████████████████████████████████████████████████████████████████████ 35",
       " client-reported quantiles · over the client's own window · its size is not reported",
-      ""
+      "",
     ])
     expect(details[9]).toBe(" History · p50 ─  p99 ─  at each poll (ms)")
     expect(Array.filter(details, (line) => /last poll( \d|$)/.test(line))).toEqual([
       expect.stringMatching(/^ {70,}−1\.5s last poll$/),
-      expect.stringMatching(/^ newest 4 of 4 points · 5 polls kept · .*every 500ms · last poll \d\d:\d\d:\d\d$/)
+      expect.stringMatching(/^ newest 4 of 4 points · 5 polls kept · .*every 500ms · last poll \d\d:\d\d:\d\d$/),
     ])
   })
 
@@ -225,7 +225,7 @@ describe("the Metrics' Charts view at 160x40", () => {
       " > 20     ██████████████████████████████████████████████████                          2",
       " p50 (10, 20] ms · p95 > 20 ms · p99 > 20 ms",
       " nearest-rank buckets, not values · of 8 observations · since client start",
-      ""
+      "",
     ])
   })
 })
@@ -247,7 +247,7 @@ describe("the Metrics' Charts view at 80x24", () => {
       "",
       "",
       "",
-      ""
+      "",
     ])
     expect(panel(setup, "History")[0]).toBe("p50 ─  p99 ─  at each poll (ms)")
   })
@@ -257,7 +257,7 @@ describe("the Metrics' Charts view at 80x24", () => {
       width: 80,
       height: 24,
       layer: appOf(busyTail),
-      ready: "History"
+      ready: "History",
     })
 
     const before = panel(setup, "db.latency")
@@ -271,10 +271,10 @@ describe("the Metrics' Charts view at 80x24", () => {
           setup
             .captureSpans()
             .lines.flatMap((line) => line.spans)
-            .find((textSpan) => textSpan.text.includes(` ${title}`))
+            .find((textSpan) => textSpan.text.includes(` ${title}`)),
         ).pipe(Option.map((textSpan) => textSpan.fg.toInts().join(","))),
-        () => ""
-      )
+        () => "",
+      ),
     )
 
     await pressEach(setup, ["j", "j"])
@@ -284,7 +284,7 @@ describe("the Metrics' Charts view at 80x24", () => {
     expect([accents[1] === accents[2], accents[0] === accents[1]]).toEqual([true, false])
     expect([Array.last(before), Array.last(scrolled)]).toEqual([
       Option.some("↑ 4 above · ↓ 3 below"),
-      Option.some("↑ 6 above · ↓ 1 below")
+      Option.some("↑ 6 above · ↓ 1 below"),
     ])
     expect(titleOf(setup, "Metrics")).toBe("Metrics · rows 1–1 of 1 · selected 1")
   })
@@ -309,7 +309,7 @@ describe("the Metrics' Charts view at 80x24", () => {
     expect(cleared).toEqual([
       "Paused - press p to resume · 0 series · every 1s",
       "Metrics cleared.",
-      "Each metric gets a sparkline here, and the selected one its charts."
+      "Each metric gets a sparkline here, and the selected one its charts.",
     ])
   })
 
@@ -322,7 +322,7 @@ describe("the Metrics' Charts view at 80x24", () => {
 
     expect([first, titleOf(setup, "Metrics")]).toEqual([
       "Metrics · rows 1–3 of 500 · ↓ 497 below · selected 1",
-      "Metrics · rows 4–6 of 500 · ↑ 3 above · ↓ 494 below · selected 6"
+      "Metrics · rows 4–6 of 500 · ↑ 3 above · ↓ 494 below · selected 6",
     ])
   })
 })
@@ -359,7 +359,7 @@ describe("the Metrics' Charts view", () => {
 
     expect([Ref.getUnsafe(copies), noticeRow(setup)]).toEqual([
       ["Query time", "Query time"],
-      " Copied the description of db.query: Query time"
+      " Copied the description of db.query: Query time",
     ])
   })
 
@@ -374,7 +374,7 @@ describe("the Metrics' Charts view", () => {
 
     expect([Ref.getUnsafe(copies), noticeRow(setup)]).toEqual([
       ["14 ms (p50)", "17.50 ms (mean)"],
-      " Copied http.latency: 17.50 ms (mean)"
+      " Copied http.latency: 17.50 ms (mean)",
     ])
   })
 
@@ -388,7 +388,7 @@ describe("the Metrics' Charts view", () => {
 
     expect([charts, details]).toEqual([
       " q quit  ? help  ctrl+x menu  v view  j/k select  r clear and pause  p resume  +/- interval  y copy  o location  tab/shift+tab pane  [/] section",
-      " q quit  ? help  ctrl+x menu  v view  j/k scroll  r clear and pause  p resume  +/- interval  y copy  o location  tab/shift+tab pane  [/] section"
+      " q quit  ? help  ctrl+x menu  v view  j/k scroll  r clear and pause  p resume  +/- interval  y copy  o location  tab/shift+tab pane  [/] section",
     ])
   })
 })
@@ -406,7 +406,7 @@ const showTree = async ({ width, height, layer = charting, ready = "Selected met
 }
 
 const manyTags = Record.fromEntries(
-  Array.map(Array.range(0, 29), (index) => [`tag${index}`, `${index}`.padStart(35, "v")] as const)
+  Array.map(Array.range(0, 29), (index) => [`tag${index}`, `${index}`.padStart(35, "v")] as const),
 )
 
 const tagsShown = (lines: ReadonlyArray<string>) =>
@@ -419,11 +419,11 @@ const twoRoutes = [[counter(sharedLongId, 1, { route: "/a" }), counter(sharedLon
 const largeGauge = [[gauge("pool.bytes", 123_456_789_012_345)], [gauge("pool.bytes", 987_654_321_098_765)]] as const
 
 const largeSummary = [
-  [summary("db.query", [[0.5, 123_456_789_012.12]], { count: 1, sum: 1 }, { attributes: { unit: "ms" } })]
+  [summary("db.query", [[0.5, 123_456_789_012.12]], { count: 1, sum: 1 }, { attributes: { unit: "ms" } })],
 ] as const
 
 const sharedCommonTag = Array.map(["/a", "/b"], (route) =>
-  counter(sharedLongId, 1, { common: `common-${"X".repeat(75)}`, route })
+  counter(sharedLongId, 1, { common: `common-${"X".repeat(75)}`, route }),
 )
 
 const hugeGauge = [[gauge("huge", 1e30)], [gauge("huge", 2e30)]] as const
@@ -442,7 +442,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
       width: 120,
       height: 35,
       layer: appOf([[counter("requests", 1, manyTags)], [counter("requests", 2, manyTags)]]),
-      ready: "requests · Counter"
+      ready: "requests · Counter",
     })
 
     const first = panel(setup, "requests · Counter")
@@ -456,13 +456,13 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
           await press(setup, "j")
 
           return tagsShown(panel(setup, "requests · Counter"))
-        })
-      )
+        }),
+      ),
     ]
 
     expect([
       Array.some(first, (line) => line.startsWith(" History · ")),
-      Array.dedupe(seen).toSorted((a, b) => globalThis.Number(a) - globalThis.Number(b))
+      Array.dedupe(seen).toSorted((a, b) => globalThis.Number(a) - globalThis.Number(b)),
     ]).toEqual([true, Array.map(Array.range(0, 29), (index) => `${index}`)])
   })
 
@@ -471,7 +471,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
       width: 80,
       height: 24,
       layer: appOf([[summary("render", [[0.5, undefined]])], [summary("render", [[0.5, undefined]])]]),
-      ready: "No quantile values yet."
+      ready: "No quantile values yet.",
     })
 
     expect(panel(setup, "History").join("\n")).toMatch(/every 500ms[\s\S]*last poll \d\d:\d\d:\d\d/)
@@ -484,12 +484,12 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
     await press(setup, "s")
 
     const port = globalThis.Number(
-      /server listening on :(\d+)/.exec(await frameShowing(setup, "server listening on :"))?.[1]
+      /server listening on :(\d+)/.exec(await frameShowing(setup, "server listening on :"))?.[1],
     )
 
     await inScope(
       scope,
-      connectMetricsApp(port, [counter("requests", 123)], { unanswered: Array.range(1, 101) }).pipe(Effect.asVoid)
+      connectMetricsApp(port, [counter("requests", 123)], { unanswered: Array.range(1, 101) }).pipe(Effect.asVoid),
     )
     await press(setup, "]")
     await press(setup, "]")
@@ -507,7 +507,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
 
   for (const [width, height] of [
     [120, 35],
-    [80, 24]
+    [80, 24],
   ] as const) {
     test(`at ${width}x${height} a gauge's polled range keeps its values whole in Charts`, async () => {
       const { setup } = await showCharts({ width, height, layer: appOf(largeGauge), ready: "pool.bytes" })
@@ -528,7 +528,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
       const { setup } = await showTree({
         width,
         height,
-        layer: appOf([[counter("big", 123_456_789_012_345_678_901_234n, { unit: "bytes" })]])
+        layer: appOf([[counter("big", 123_456_789_012_345_678_901_234n, { unit: "bytes" })]]),
       })
 
       await press(setup, "TAB")
@@ -542,7 +542,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
 
       expect([
         Array.some(tree, (line) => line.includes("route=/a")),
-        Array.some(tree, (line) => line.includes("route=/b"))
+        Array.some(tree, (line) => line.includes("route=/b")),
       ]).toEqual([true, true])
     })
   }
@@ -562,7 +562,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
       "",
       "",
       "",
-      ""
+      "",
     ])
   })
 
@@ -575,7 +575,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
 
     expect([
       first.some((line) => line.includes("A gauge has no distribution.")),
-      panel(setup, "pool").some((line) => line.includes("A gauge has no distribution."))
+      panel(setup, "pool").some((line) => line.includes("A gauge has no distribution.")),
     ]).toEqual([false, true])
   })
 
@@ -584,7 +584,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
       width: 80,
       height: 24,
       layer: appOf([[gauge("finite", 1e308)], [gauge("finite", 1e308)]]),
-      ready: "finite"
+      ready: "finite",
     })
 
     expect(panel(setup, "finite").join("\n")).toContain("mean 1E308 of 2 polls")
@@ -592,7 +592,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
 
   for (const [width, height] of [
     [120, 35],
-    [80, 24]
+    [80, 24],
   ] as const) {
     test(`at ${width}x${height} a long tag both series share gives way to the route that tells them apart`, async () => {
       const { setup } = await showTree({ width, height, layer: appOf([sharedCommonTag]), ready: "rows 1–2 of 2" })
@@ -600,7 +600,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
 
       expect([
         Array.some(tree, (line) => line.includes("route=/a common=")),
-        Array.some(tree, (line) => line.includes("route=/b common="))
+        Array.some(tree, (line) => line.includes("route=/b common=")),
       ]).toEqual([true, true])
     })
   }
@@ -610,7 +610,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
       width: 120,
       height: 35,
       layer: appOf([[counter("requests", 123, { route: longRoute }), counter("sessions", 7, { route: hostileRoute })]]),
-      ready: "Selected metric"
+      ready: "Selected metric",
     })
 
     await press(setup, "TAB")
@@ -629,7 +629,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
 
   for (const [width, height] of [
     [160, 40],
-    [80, 24]
+    [80, 24],
   ] as const) {
     test(`at ${width}x${height} a request left unanswered shows the Tree's summary stalled`, async () => {
       const { setup, scope } = await mountSession(appLayerOn(0), { width, height })
@@ -638,12 +638,12 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
       await press(setup, "s")
 
       const port = globalThis.Number(
-        /server listening on :(\d+)/.exec(await frameShowing(setup, "server listening on :"))?.[1]
+        /server listening on :(\d+)/.exec(await frameShowing(setup, "server listening on :"))?.[1],
       )
 
       await inScope(
         scope,
-        connectMetricsApp(port, [counter("requests", 123)], { unanswered: Array.range(2, 101) }).pipe(Effect.asVoid)
+        connectMetricsApp(port, [counter("requests", 123)], { unanswered: Array.range(2, 101) }).pipe(Effect.asVoid),
       )
       await press(setup, "]")
       await press(setup, "]")
@@ -662,12 +662,12 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
     await press(setup, "s")
 
     const port = globalThis.Number(
-      /server listening on :(\d+)/.exec(await frameShowing(setup, "server listening on :"))?.[1]
+      /server listening on :(\d+)/.exec(await frameShowing(setup, "server listening on :"))?.[1],
     )
 
     await inScope(
       scope,
-      connectMetricsApp(port, [counter("requests", 123)], { unanswered: Array.range(2, 101) }).pipe(Effect.asVoid)
+      connectMetricsApp(port, [counter("requests", 123)], { unanswered: Array.range(2, 101) }).pipe(Effect.asVoid),
     )
     await press(setup, "]")
     await press(setup, "]")
@@ -677,7 +677,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
     await frameShowing(setup, "stalled - no reply for", Duration.seconds(8))
 
     expect(panel(setup, "History").join("\n")).toMatch(
-      /stalled - no reply for [\d.]+s[\s\S]*every 500ms[\s\S]*last poll \d\d:\d\d:\d\d/
+      /stalled - no reply for [\d.]+s[\s\S]*every 500ms[\s\S]*last poll \d\d:\d\d:\d\d/,
     )
   })
 })
@@ -686,17 +686,17 @@ const boundHistogram = observedHistogram(
   "bound",
   [
     [1e30, 1],
-    [1e31, 1]
+    [1e31, 1],
   ],
   { count: 1, sum: 1e30, min: 1e30, max: 1e30 },
-  { unit: "bytes" }
+  { unit: "bytes" },
 )
 
 const separatedTags = [
   counter("same", 1, { route: "/a common=foo" }),
   counter("same", 1, { route: "/a", common: "foo" }),
   counter("bell", 1, { route: "/a\u0007" }),
-  counter("bell", 1, { route: "/a\t" })
+  counter("bell", 1, { route: "/a\t" }),
 ]
 
 const preciseQuantile = 1.2345678901234568e30
@@ -705,7 +705,7 @@ const preciseSummary = summary(
   "query",
   [[0.5, preciseQuantile]],
   { count: 1, sum: preciseQuantile, min: preciseQuantile, max: preciseQuantile },
-  { attributes: { unit: "ms" } }
+  { attributes: { unit: "ms" } },
 )
 
 const crowdedHeader = Layer.effectDiscard(
@@ -719,13 +719,13 @@ const crowdedHeader = Layer.effectDiscard(
               spanId: `span-${index}`,
               traceId: `trace-${index}`,
               name: "work",
-              status: succeededBetween("0", "1000")
-            })
-          )
+              status: succeededBetween("0", "1000"),
+            }),
+          ),
         ),
-      { discard: true }
-    )
-  )
+      { discard: true },
+    ),
+  ),
 ).pipe(Layer.provideMerge(appLayerOn(0)))
 
 const digitCut = /[\d.,]…|…[\d.,]|\d\.\.\.|\.\.\.\d/
@@ -739,9 +739,9 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
     expect([
       Array.filter(
         Array.map(panel(setup, "Selected metric"), (line) => line.trim()),
-        (line) => /^p\d\d /.test(line)
+        (line) => /^p\d\d /.test(line),
       ),
-      digitCut.test(setup.captureCharFrame())
+      digitCut.test(setup.captureCharFrame()),
     ]).toEqual([["p50  ≤ 1E30 bytes", "p95  ≤ 1E30 bytes", "p99  ≤ 1E30 bytes"], false])
   })
 
@@ -750,32 +750,32 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
       width: 80,
       height: 24,
       layer: appOf([[boundHistogram], [boundHistogram]]),
-      ready: "rows 1–1 of 1"
+      ready: "rows 1–1 of 1",
     })
 
     expect([
       Array.filter(panel(setup, "Selected metric"), (line) => /^p\d\d /.test(line)),
-      digitCut.test(setup.captureCharFrame())
+      digitCut.test(setup.captureCharFrame()),
     ]).toEqual([
       [
         "p50 ≤ 1,000,000,000,000,000,000,000,000,000,000 bytes",
         "p95 ≤ 1,000,000,000,000,000,000,000,000,000,000 bytes",
-        "p99 ≤ 1,000,000,000,000,000,000,000,000,000,000 bytes"
+        "p99 ≤ 1,000,000,000,000,000,000,000,000,000,000 bytes",
       ],
-      false
+      false,
     ])
   })
 
   for (const [width, height, title] of [
     [120, 35, "bound · Histogram"],
-    [80, 24, "bound"]
+    [80, 24, "bound"],
   ] as const) {
     test(`at ${width}x${height} Charts reads a histogram's buckets and ranks whole or compact`, async () => {
       const { setup } = await showCharts({
         width,
         height,
         layer: appOf([[boundHistogram], [boundHistogram]]),
-        ready: title
+        ready: title,
       })
 
       const lines = panel(setup, title)
@@ -783,14 +783,14 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
       expect([
         Array.map(
           Array.filter(lines, (line) => /^(≤ |\(|> |p\d\d )/.test(line.trim())),
-          (line) => line.trim().replace(/ +[█▏▎▍▌▋▊▉]* *(\d+)$/, " $1")
+          (line) => line.trim().replace(/ +[█▏▎▍▌▋▊▉]* *(\d+)$/, " $1"),
         ),
-        digitCut.test(setup.captureCharFrame())
+        digitCut.test(setup.captureCharFrame()),
       ]).toEqual([
         width === 80
           ? ["≤ 1E30 1", "(1E30, 1E31] 0", "> 1E31 0", "p50 ≤ 1E30 bytes · p95 ≤ 1E30 bytes", "p99 ≤ 1E30 bytes"]
           : ["≤ 1E30 1", "(1E30, 1E31] 0", "> 1E31 0", "p50 ≤ 1E30 bytes · p95 ≤ 1E30 bytes · p99 ≤ 1E30 bytes"],
-        false
+        false,
       ])
     })
   }
@@ -798,7 +798,7 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
   for (const [width, height] of [
     [160, 40],
     [120, 35],
-    [80, 24]
+    [80, 24],
   ] as const) {
     test(`at ${width}x${height} series whose tags hold separators or control characters read apart in the Tree`, async () => {
       const { setup } = await showTree({ width, height, layer: appOf([separatedTags]), ready: "rows 1–4 of 4" })
@@ -806,15 +806,15 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
       expect(
         Array.map(
           Array.filter(panel(setup, "Metrics · Tree"), (line) => line.includes("· C ")),
-          (line) => line.trim().replace(/ {2,}1$/, "")
-        )
+          (line) => line.trim().replace(/ {2,}1$/, ""),
+        ),
       ).toEqual([
         // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun 1.4 escapes non-ASCII text inside a String.raw template (· reads \u00B7), so String.raw would change this row
         '· C bell  route="/a\\u{9}"',
         // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun 1.4 escapes non-ASCII text inside a String.raw template (· reads \u00B7), so String.raw would change this row
         '· C bell  route="/a\\u{7}"',
         "· C same  route=/a common=foo",
-        '· C same  route="/a common=foo"'
+        '· C same  route="/a common=foo"',
       ])
     })
   }
@@ -825,26 +825,26 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
     expect(
       Array.map(
         Array.filter(panel(setup, "Metrics · sparkline per series"), (line) => line.includes("route")),
-        (line) => line.trim().replace(/ {2,}1$/, "")
-      )
+        (line) => line.trim().replace(/ {2,}1$/, ""),
+      ),
     ).toEqual([
       String.raw`C bell  route="/a\u{9}"`,
       String.raw`C bell  route="/a\u{7}"`,
       "C same  route=/a common=foo",
-      'C same  route="/a common=foo"'
+      'C same  route="/a common=foo"',
     ])
   })
 
   for (const [width, height] of [
     [120, 35],
-    [80, 24]
+    [80, 24],
   ] as const) {
     test(`at ${width}x${height} y on a summary quantile copies its value in full, however narrow the column`, async () => {
       const { setup, copies } = await showTree({
         width,
         height,
         layer: appOf([[preciseSummary]]),
-        ready: "rows 1–1 of 1"
+        ready: "rows 1–1 of 1",
       })
 
       await press(setup, "TAB")
@@ -863,12 +863,12 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
     await press(setup, "s")
 
     const port = globalThis.Number(
-      /server listening on :(\d+)/.exec(await frameShowing(setup, "server listening on :"))?.[1]
+      /server listening on :(\d+)/.exec(await frameShowing(setup, "server listening on :"))?.[1],
     )
 
     await inScope(
       scope,
-      connectMetricsApp(port, [counter("alpha.requests", 1), counter("alpha.errors", 2)], { name: "alpha-app" })
+      connectMetricsApp(port, [counter("alpha.requests", 1), counter("alpha.errors", 2)], { name: "alpha-app" }),
     )
     await frameShowing(setup, "alpha-app · #1 · active")
     await inScope(scope, connectMetricsApp(port, [gauge("beta.pool", 3)], { name: "beta-app" }))
@@ -901,7 +901,7 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
       moved.includes("client alpha-app"),
       framed(setup)[0]?.includes("beta-app"),
       panel(setup, "History").join("\n").includes("client beta-app"),
-      framed(setup)[0]
+      framed(setup)[0],
     ]).toEqual([false, true, true, false, true, expect.stringMatching(/ · 2 clients · 500 traces · 500 spans/)])
   })
 })
@@ -959,11 +959,11 @@ const latency = appOf([
       "latency",
       [
         [10, 2],
-        [20, 7]
+        [20, 7],
       ],
-      { count: 7, sum: 35, min: 2, max: 14 }
-    )
-  ]
+      { count: 7, sum: 35, min: 2, max: 14 },
+    ),
+  ],
 ])
 
 const countCopied = " Copied Count of latency: 7"
@@ -989,8 +989,8 @@ const treeRow: CopyCase = {
   settled: ["7", countCopied],
   switching: [
     ["7", "5.00 (mean)"],
-    [countCopied, meanCopied]
-  ]
+    [countCopied, meanCopied],
+  ],
 }
 
 const treeDetails: CopyCase = {
@@ -1001,8 +1001,8 @@ const treeDetails: CopyCase = {
   settled: ["latency", idCopied],
   switching: [
     ["7", "5.00 (mean)"],
-    [countCopied, meanCopied]
-  ]
+    [countCopied, meanCopied],
+  ],
 }
 
 const chartsList: CopyCase = {
@@ -1013,8 +1013,8 @@ const chartsList: CopyCase = {
   settled: ["5.00 (mean)", meanCopied],
   switching: [
     ["5.00 (mean)", "7"],
-    [meanCopied, countCopied]
-  ]
+    [meanCopied, countCopied],
+  ],
 }
 
 const chartsDetails: CopyCase = {
@@ -1025,8 +1025,8 @@ const chartsDetails: CopyCase = {
   settled: ["5.00 (mean)", meanCopied],
   switching: [
     ["5.00 (mean)", "latency"],
-    [meanCopied, idCopied]
-  ]
+    [meanCopied, idCopied],
+  ],
 }
 
 const copyCases = [treeRow, treeDetails, chartsList, chartsDetails]
@@ -1068,7 +1068,7 @@ describe("y on the Metrics with a histogram's Count row selected", () => {
 
       expect([Ref.getUnsafe(copies), [...notices, noticeRow(setup)]]).toEqual([
         copyCase.switching[0],
-        copyCase.switching[1]
+        copyCase.switching[1],
       ])
     })
   }
@@ -1107,7 +1107,7 @@ describe("j in the same read as v scrolls the details of the Metrics view v leav
 
     expect([Ref.getUnsafe(copies), detailsFooter(setup)]).toEqual([
       ["db.latency"],
-      Option.some("↑ 6 above · ↓ 2 below")
+      Option.some("↑ 6 above · ↓ 2 below"),
     ])
   })
 })
@@ -1142,16 +1142,16 @@ const orderCases: ReadonlyArray<OrderCase> = [
     keys: "yvy",
     copies: ["5.00 (mean)", "5.00 (mean)"],
     notice: meanCopied,
-    shown: "Metrics · Tree"
+    shown: "Metrics · Tree",
   },
   {
     from: treeRow,
     keys: "yo",
     copies: ["7"],
     notice: " Metrics have no source location",
-    shown: "Metrics · Tree"
+    shown: "Metrics · Tree",
   },
-  { from: treeRow, keys: "oy", copies: ["7"], notice: countCopied, shown: "Metrics · Tree" }
+  { from: treeRow, keys: "oy", copies: ["7"], notice: countCopied, shown: "Metrics · Tree" },
 ]
 
 describe("the Metrics' copies and reveals of one read reach the terminal in key order behind a backlog", () => {
@@ -1170,7 +1170,9 @@ describe("the Metrics' copies and reveals of one read reach the terminal in key 
 })
 
 const tallied = appOf([
-  Array.map(Array.range(1, 50), (index) => frequency(`f.${`${index}`.padStart(3, "0")}`, { a: index, b: index + 1000 }))
+  Array.map(Array.range(1, 50), (index) =>
+    frequency(`f.${`${index}`.padStart(3, "0")}`, { a: index, b: index + 1000 }),
+  ),
 ])
 
 const burstRound = "jy\tyjjy\u001b[ZovojyV"
@@ -1187,7 +1189,7 @@ describe("the Metrics' copies and reveals of one large read reach the terminal i
     expect([
       Ref.getUnsafe(copies).length,
       Array.map(Array.chunksOf(Ref.getUnsafe(copies), 18), Array.join(" ")),
-      noticeRow(setup)
+      noticeRow(setup),
     ]).toEqual([
       119,
       [
@@ -1197,9 +1199,9 @@ describe("the Metrics' copies and reveals of one large read reach the terminal i
         "f.019 1,040 20 f.020 1,042 21 f.021 1,044 22 f.022 1,046 23 f.023 1,048 24 f.024 1,050 25",
         "f.025 1,052 26 f.026 1,054 27 f.027 1,056 28 f.028 1,058 29 f.029 1,060 30 f.030 1,062 31",
         "f.031 1,064 32 f.032 1,066 33 f.033 1,068 34 f.034 1,070 35 f.035 1,072 36 f.036 1,074 37",
-        "f.037 1,076 38 f.038 1,078 39 f.039 1,080 40 f.040 1,082"
+        "f.037 1,076 38 f.038 1,078 39 f.039 1,080 40 f.040 1,082",
       ],
-      " Copied f.041: 1,082"
+      " Copied f.041: 1,082",
     ])
   }, 8000)
 })
@@ -1208,8 +1210,8 @@ const stress = Option.fromNullishOr(process.env["EFFTUI_STRESS"])
 
 const talliedStress = appOf([
   Array.map(Array.range(1, 180), (index) =>
-    frequency(`f.${`${index}`.padStart(3, "0")}`, { a: index, b: index + 1000 })
-  )
+    frequency(`f.${`${index}`.padStart(3, "0")}`, { a: index, b: index + 1000 }),
+  ),
 ])
 
 describe.skipIf(Option.isNone(stress))(
@@ -1226,7 +1228,7 @@ describe.skipIf(Option.isNone(stress))(
       expect([
         Ref.getUnsafe(copies).length,
         Array.map(Array.chunksOf(Ref.getUnsafe(copies), 18), Array.join(" ")),
-        noticeRow(setup)
+        noticeRow(setup),
       ]).toEqual([
         509,
         [
@@ -1258,10 +1260,10 @@ describe.skipIf(Option.isNone(stress))(
           "f.151 1,304 152 f.152 1,306 153 f.153 1,308 154 f.154 1,310 155 f.155 1,312 156 f.156 1,314 157",
           "f.157 1,316 158 f.158 1,318 159 f.159 1,320 160 f.160 1,322 161 f.161 1,324 162 f.162 1,326 163",
           "f.163 1,328 164 f.164 1,330 165 f.165 1,332 166 f.166 1,334 167 f.167 1,336 168 f.168 1,338 169",
-          "f.169 1,340 170 f.170 1,342"
+          "f.169 1,340 170 f.170 1,342",
         ],
-        " Copied f.171: 1,342"
+        " Copied f.171: 1,342",
       ])
     }, 90_000)
-  }
+  },
 )

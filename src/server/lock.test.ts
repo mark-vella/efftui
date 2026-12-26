@@ -1,4 +1,3 @@
-import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import {
   Array,
@@ -15,12 +14,14 @@ import {
   Ref,
   Scope,
   Stream,
-  Match
+  Match,
 } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
+import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
+
 import { acquireStartLock, Pid, StartLockHeld, StartLockTimeout, StartLockUnavailable } from "./lock.ts"
 
 const it = testEffect(BunServices.layer)
@@ -39,7 +40,7 @@ const sessionsIn = Effect.gen(function* () {
 const lockIn = (stateHome: string, timeout = Duration.millis(300)) =>
   acquireStartLock(port).pipe(
     Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({ XDG_STATE_HOME: stateHome })),
-    Effect.provideService(StartLockTimeout, timeout)
+    Effect.provideService(StartLockTimeout, timeout),
   )
 
 const holderProcess = Effect.fnUntraced(function* (stateHome: string) {
@@ -48,15 +49,15 @@ const holderProcess = Effect.fnUntraced(function* (stateHome: string) {
   const handle = yield* spawner.spawn(
     ChildProcess.make(process.execPath, ["./src/server/fixtures/hold-start-lock.ts", `${port}`], {
       env: { XDG_STATE_HOME: stateHome },
-      extendEnv: true
-    })
+      extendEnv: true,
+    }),
   )
 
   yield* handle.stdout.pipe(
     Stream.decodeText(),
     Stream.splitLines,
     Stream.filter((line) => line === "held"),
-    Stream.runHead
+    Stream.runHead,
   )
 
   return handle
@@ -77,7 +78,7 @@ describe("acquireStartLock", () => {
       expect(Array.sort(yield* fs.readDirectory(directory), Order.String)).toEqual([`${port}.lock`])
       expect(yield* fs.readFileString(lockFile)).toBe(`${holder.pid}`)
       expect((yield* fs.stat(lockFile)).ino).toEqual(before.ino)
-    })
+    }),
   )
 
   it.live("takes over the lock of a holder process that was killed, and retains its file on release", () =>
@@ -90,13 +91,13 @@ describe("acquireStartLock", () => {
       yield* holder.exitCode.pipe(Effect.ignore)
 
       const { result, lines } = yield* withLogLines(
-        Effect.scoped(lockIn(stateHome).pipe(Effect.andThen(fs.readFileString(lockFile))))
+        Effect.scoped(lockIn(stateHome).pipe(Effect.andThen(fs.readFileString(lockFile)))),
       )
 
       expect(result).toBe(`${process.pid}`)
       expect(lines).toEqual([])
       expect(Array.sort(yield* fs.readDirectory(directory), Order.String)).toEqual([`${port}.lock`])
-    })
+    }),
   )
 
   for (const contents of ["", "0", "-1", "not a pid"]) {
@@ -109,13 +110,13 @@ describe("acquireStartLock", () => {
         yield* fs.writeFileString(lockFile, contents)
 
         const { result, lines } = yield* withLogLines(
-          Effect.scoped(lockIn(stateHome).pipe(Effect.andThen(fs.readFileString(lockFile))))
+          Effect.scoped(lockIn(stateHome).pipe(Effect.andThen(fs.readFileString(lockFile)))),
         )
 
         expect(result).toBe(`${process.pid}`)
         expect(lines).toEqual([])
         expect(Array.sort(yield* fs.readDirectory(directory), Order.String)).toEqual([`${port}.lock`])
-      })
+      }),
     )
   }
 
@@ -127,7 +128,7 @@ describe("acquireStartLock", () => {
 
       const observed = FileSystem.FileSystem.of({
         ...fs,
-        readFileString: (file) => fs.readFileString(file).pipe(Effect.tap(() => Deferred.succeed(waiting, undefined)))
+        readFileString: (file) => fs.readFileString(file).pipe(Effect.tap(() => Deferred.succeed(waiting, undefined))),
       })
 
       const events = yield* Ref.make<ReadonlyArray<string>>([])
@@ -138,7 +139,7 @@ describe("acquireStartLock", () => {
       yield* lockIn(stateHome).pipe(Scope.provide(holding))
 
       const waiter = yield* Effect.scoped(
-        lockIn(stateHome, Duration.seconds(5)).pipe(Effect.andThen(record("waiter took the lock")))
+        lockIn(stateHome, Duration.seconds(5)).pipe(Effect.andThen(record("waiter took the lock"))),
       ).pipe(Effect.provideService(FileSystem.FileSystem, observed), Effect.forkChild)
 
       yield* Deferred.await(waiting)
@@ -146,7 +147,7 @@ describe("acquireStartLock", () => {
       yield* Fiber.join(waiter)
 
       expect(yield* Ref.get(events)).toEqual(["holder released", "waiter took the lock"])
-    })
+    }),
   )
 
   it.live("starts again on the file at the path when the file it locked was externally removed before it", () =>
@@ -162,7 +163,7 @@ describe("acquireStartLock", () => {
         Scope.provide(nextHolder),
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, yield* Path.Path),
-        Effect.orDie
+        Effect.orDie,
       )
 
       const releasedAndRetakenBeforeTheCheck = FileSystem.FileSystem.of({
@@ -174,15 +175,15 @@ describe("acquireStartLock", () => {
                 ? fs
                     .remove(lockFile)
                     .pipe(Effect.andThen(takeNext), Effect.andThen(Deferred.succeed(nextHolderTookTheLock, undefined)))
-                : Effect.void
+                : Effect.void,
             ),
-            Effect.andThen(fs.stat(file))
-          )
+            Effect.andThen(fs.stat(file)),
+          ),
       })
 
       const error = yield* Effect.scoped(lockIn(stateHome)).pipe(
         Effect.provideService(FileSystem.FileSystem, releasedAndRetakenBeforeTheCheck),
-        Effect.flip
+        Effect.flip,
       )
 
       expect(yield* Deferred.isDone(nextHolderTookTheLock)).toBe(true)
@@ -192,7 +193,7 @@ describe("acquireStartLock", () => {
       yield* Scope.close(nextHolder, Exit.void)
 
       expect(yield* fs.exists(lockFile)).toBe(true)
-    })
+    }),
   )
 
   it.live("a holder whose file was replaced at the path leaves the new file and its holder alone on release", () =>
@@ -216,7 +217,7 @@ describe("acquireStartLock", () => {
       yield* Scope.close(second, Exit.void)
 
       expect(yield* fs.exists(lockFile)).toBe(true)
-    })
+    }),
   )
 
   it.live("release cannot remove a replacement acquired while its finalization is paused", () =>
@@ -238,7 +239,7 @@ describe("acquireStartLock", () => {
           const saved = yield* Ref.get(before)
 
           return finalizing && file === lockFile && Option.isSome(saved) ? saved.value : yield* fs.stat(file)
-        })
+        }),
       })
 
       yield* lockIn(stateHome).pipe(Scope.provide(first), Effect.provideService(FileSystem.FileSystem, pausedIdentity))
@@ -249,7 +250,7 @@ describe("acquireStartLock", () => {
       yield* Effect.gen(function* () {
         yield* Scope.addFinalizer(
           first,
-          Deferred.succeed(releasing, undefined).pipe(Effect.andThen(Deferred.await(resume)))
+          Deferred.succeed(releasing, undefined).pipe(Effect.andThen(Deferred.await(resume))),
         )
         yield* Ref.set(closing, true)
 
@@ -269,7 +270,7 @@ describe("acquireStartLock", () => {
       yield* Effect.scoped(lockIn(stateHome))
 
       expect(yield* fs.readFileString(lockFile)).toBe(`${process.pid}`)
-    })
+    }),
   )
 
   it.live("a stat failure stays typed and closes its acquired descriptor", () =>
@@ -287,7 +288,7 @@ describe("acquireStartLock", () => {
       const error = yield* Effect.scoped(lockIn(stateHome)).pipe(
         Effect.provideService(FileSystem.FileSystem, faulty),
         Effect.flip,
-        Effect.timeout("500 millis")
+        Effect.timeout("500 millis"),
       )
 
       expect(error).toBeInstanceOf(StartLockUnavailable)
@@ -296,13 +297,13 @@ describe("acquireStartLock", () => {
           expect(failure.operation).toBe("stat")
           expect(failure.cause).toBe(cause)
         }),
-        Match.orElse(() => expect.unreachable())
+        Match.orElse(() => expect.unreachable()),
       )
 
       yield* Effect.scoped(lockIn(stateHome))
 
       expect(yield* fs.readFileString(lockFile)).toBe(`${process.pid}`)
-    })
+    }),
   )
 
   it.live("missing inode metadata is unavailable and does not leave the lock held", () =>
@@ -312,13 +313,13 @@ describe("acquireStartLock", () => {
 
       const faulty = FileSystem.FileSystem.of({
         ...fs,
-        stat: (file) => fs.stat(file).pipe(Effect.map((info) => ({ ...info, ino: Option.none() })))
+        stat: (file) => fs.stat(file).pipe(Effect.map((info) => ({ ...info, ino: Option.none() }))),
       })
 
       const error = yield* Effect.scoped(lockIn(stateHome)).pipe(
         Effect.provideService(FileSystem.FileSystem, faulty),
         Effect.flip,
-        Effect.timeout("500 millis")
+        Effect.timeout("500 millis"),
       )
 
       expect(error).toBeInstanceOf(StartLockUnavailable)
@@ -327,7 +328,7 @@ describe("acquireStartLock", () => {
       yield* Effect.scoped(lockIn(stateHome))
 
       expect(yield* fs.readFileString(lockFile)).toBe(`${process.pid}`)
-    })
+    }),
   )
 
   it.live("pathname disappearance reaches the configured retry bound and closes each descriptor", () =>
@@ -337,13 +338,13 @@ describe("acquireStartLock", () => {
 
       const missing = FileSystem.FileSystem.of({
         ...fs,
-        stat: (file) => fs.remove(file).pipe(Effect.andThen(fs.stat(file)))
+        stat: (file) => fs.remove(file).pipe(Effect.andThen(fs.stat(file))),
       })
 
       const error = yield* Effect.scoped(lockIn(stateHome, Duration.millis(30))).pipe(
         Effect.provideService(FileSystem.FileSystem, missing),
         Effect.flip,
-        Effect.timeout("500 millis")
+        Effect.timeout("500 millis"),
       )
 
       expect(error).toBeInstanceOf(StartLockUnavailable)
@@ -352,7 +353,7 @@ describe("acquireStartLock", () => {
       yield* Effect.scoped(lockIn(stateHome))
 
       expect(yield* fs.readFileString(lockFile)).toBe(`${process.pid}`)
-    })
+    }),
   )
 
   it.live("pathname disappearance is cancellable after a failed attempt", () =>
@@ -364,12 +365,12 @@ describe("acquireStartLock", () => {
       const missing = FileSystem.FileSystem.of({
         ...fs,
         stat: (file) =>
-          fs.remove(file).pipe(Effect.andThen(Deferred.succeed(disappeared, undefined)), Effect.andThen(fs.stat(file)))
+          fs.remove(file).pipe(Effect.andThen(Deferred.succeed(disappeared, undefined)), Effect.andThen(fs.stat(file))),
       })
 
       const waiter = yield* Effect.scoped(lockIn(stateHome, Duration.seconds(5))).pipe(
         Effect.provideService(FileSystem.FileSystem, missing),
-        Effect.forkChild
+        Effect.forkChild,
       )
 
       yield* Deferred.await(disappeared)
@@ -380,7 +381,7 @@ describe("acquireStartLock", () => {
       yield* Effect.scoped(lockIn(stateHome))
 
       expect(yield* fs.readFileString(lockFile)).toBe(`${process.pid}`)
-    })
+    }),
   )
 
   it.live("a failed body closes a child holding scope before another starter takes the lock", () =>
@@ -396,7 +397,7 @@ describe("acquireStartLock", () => {
           yield* lockIn(stateHome).pipe(Scope.provide(holding))
 
           return yield* Effect.fail("failed before explicit close")
-        })
+        }),
       ).pipe(Effect.flip)
 
       expect(failed).toBe("failed before explicit close")
@@ -404,7 +405,7 @@ describe("acquireStartLock", () => {
       yield* Effect.scoped(lockIn(stateHome))
 
       expect(yield* fs.readFileString(lockFile)).toBe(`${process.pid}`)
-    })
+    }),
   )
 
   for (const mode of ["errno", "load", "open", "write"]) {
@@ -413,7 +414,7 @@ describe("acquireStartLock", () => {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 
         const handle = yield* spawner.spawn(
-          ChildProcess.make(process.execPath, ["./src/server/fixtures/start-lock-fault.ts", mode], { stdin: "ignore" })
+          ChildProcess.make(process.execPath, ["./src/server/fixtures/start-lock-fault.ts", mode], { stdin: "ignore" }),
         )
 
         const printed = yield* handle.stdout.pipe(Stream.decodeText(), Stream.mkString)
@@ -422,9 +423,9 @@ describe("acquireStartLock", () => {
         expect(printed.trim()).toBe(
           mode === "errno"
             ? '{"operation":"lock","errno":37,"sameCause":false,"detail":"flock failed with errno 37"}'
-            : `{"operation":"${mode}","errno":null,"sameCause":true,"detail":"injected native failure"}`
+            : `{"operation":"${mode}","errno":null,"sameCause":true,"detail":"injected native failure"}`,
         )
-      })
+      }),
     )
   }
 })

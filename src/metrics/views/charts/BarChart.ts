@@ -1,8 +1,8 @@
 import { Array, Number } from "effect"
 
-import { cellWidth, displayText, endEllipsis, padEndToCells, padStartToCells } from "@efftui/ui/display-text.ts"
 import { run } from "@efftui/metrics/Run.ts"
 import type { Row } from "@efftui/metrics/Run.ts"
+import { cellWidth, displayText, endEllipsis, padEndToCells, padStartToCells } from "@efftui/ui/display-text.ts"
 
 export type Bar = {
   readonly label: string
@@ -56,7 +56,7 @@ export const barChart = (bars: ReadonlyArray<Bar>, columns: number, labels: BarL
       run(`${padEndToCells(fitted(bar.label, labelWidth), labelWidth)} `, "text"),
       run(drawn, "bar"),
       run(" ".repeat(barCells - drawn.length + 1), "muted"),
-      run(padStartToCells(fitted(bar.valueText, valueWidth), valueWidth), "text")
+      run(padStartToCells(fitted(bar.valueText, valueWidth), valueWidth), "text"),
     ]
   })
 }

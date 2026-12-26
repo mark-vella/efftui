@@ -2,6 +2,7 @@ import { Array, Number, Option, pipe, String } from "effect"
 
 import { run, runsOf } from "@efftui/metrics/Run.ts"
 import type { Ink, Row } from "@efftui/metrics/Run.ts"
+
 import { rangeFromZero, roundAxis, stepOf } from "./Scale.ts"
 import type { Axis } from "./Scale.ts"
 
@@ -34,7 +35,7 @@ const strokesBetween = (column: number, from: number, to: number): ReadonlyArray
   return [
     { column, level: from, glyph: leaving },
     ...Array.map(between(from, to), (level) => ({ column, level, glyph: "│" })),
-    { column, level: to, glyph: arriving }
+    { column, level: to, glyph: arriving },
   ]
 }
 
@@ -47,7 +48,7 @@ const strokesOf = (levels: ReadonlyArray<number>, plotColumns: number): Readonly
 
   return pipe(
     Array.window(levels, 2),
-    Array.flatMap(([from, to], index) => strokesBetween(firstColumn + index, from, to))
+    Array.flatMap(([from, to], index) => strokesBetween(firstColumn + index, from, to)),
   )
 }
 
@@ -67,7 +68,7 @@ const noPlot = (lines: ReadonlyArray<Line>): Plot => ({
   rows: [],
   labelColumns: 0,
   plotColumns: 0,
-  drawnPerLine: Array.map(lines, () => 0)
+  drawnPerLine: Array.map(lines, () => 0),
 })
 
 /**
@@ -80,7 +81,7 @@ const noPlot = (lines: ReadonlyArray<Line>): Plot => ({
 export const lineChart = (
   lines: ReadonlyArray<Line>,
   size: ChartSize,
-  formatFor: (ticks: ReadonlyArray<number>) => (tick: number) => string
+  formatFor: (ticks: ReadonlyArray<number>) => (tick: number) => string,
 ): Plot => {
   const topLevel = size.rows - 1
   const allValues = Array.flatMap(lines, (line) => line.values)
@@ -117,11 +118,11 @@ export const lineChart = (
       Array.map(
         strokesOf(
           Array.map(line.values, (value) => stepOf(axis.range, value, topLevel)),
-          plotColumns
+          plotColumns,
         ),
-        (stroke) => [strokeKey(stroke.column, stroke.level), run(stroke.glyph, line.ink)] as const
-      )
-    )
+        (stroke) => [strokeKey(stroke.column, stroke.level), run(stroke.glyph, line.ink)] as const,
+      ),
+    ),
   )
 
   const cellAt = (column: number, level: number) =>
@@ -134,7 +135,7 @@ export const lineChart = (
     return [
       run(String.padStart(width)(Option.getOrElse(axisLabel, () => "")), "muted"),
       run(Option.isSome(axisLabel) ? "┤" : "│", "muted"),
-      ...runsOf(Array.makeBy(plotColumns, (column) => cellAt(column, level)))
+      ...runsOf(Array.makeBy(plotColumns, (column) => cellAt(column, level))),
     ]
   })
 
@@ -142,6 +143,6 @@ export const lineChart = (
     rows,
     labelColumns: width,
     plotColumns,
-    drawnPerLine: Array.map(shown, (line) => Number.min(line.values.length, plotColumns + 1))
+    drawnPerLine: Array.map(shown, (line) => Number.min(line.values.length, plotColumns + 1)),
   }
 }

@@ -1,5 +1,4 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, Duration, Effect, Layer, Option, Record } from "effect"
 import { act } from "react"
 
@@ -11,8 +10,9 @@ import { ConfigFileIgnored } from "@efftui/config/error.ts"
 import { frameShowing, inOrder, press, pressLeader, startSession } from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
 import { attachToPausedSession, populatedApp, showFocused } from "@efftui/testing/populated-app.ts"
-import { span, succeededBetween, reported } from "@efftui/tracer/fixtures.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { span, succeededBetween, reported } from "@efftui/tracer/fixtures.ts"
+import type { TestRendererSetup } from "@opentui/core/testing"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(30)))
 
@@ -21,7 +21,7 @@ const headerRows = 4
 const sizes = [
   { width: 80, height: 12 },
   { width: 80, height: 24 },
-  { width: 60, height: 20 }
+  { width: 60, height: 20 },
 ] as const
 
 const debugSurfaces: ReadonlyArray<SurfaceId> = ["context", "span-stack", "fibers", "breakpoints"]
@@ -43,7 +43,7 @@ const brokenBorders = (setup: TestRendererSetup, width: number) => {
     ...Array.flatMap(header, (row, index) => (/[┌┐└┘╭╮╰╯│]/.test(row) ? [`header ${index}: ${row}`] : [])),
     ...(rows[0]?.startsWith("┌") === true ? [] : [`top: ${rows[0]}`]),
     ...(rows.at(-1)?.startsWith("└") === true ? [] : [`bottom: ${rows.at(-1)}`]),
-    ...Array.flatMap(rows, (row, index) => (whole(row) ? [] : [`row ${index}: ${row}`]))
+    ...Array.flatMap(rows, (row, index) => (whole(row) ? [] : [`row ${index}: ${row}`])),
   ]
 }
 
@@ -115,11 +115,11 @@ describe("the header above a config problem", () => {
   const ignoredConfig = new ConfigFileIgnored({
     file: "/home/me/.config/efftui/config.json",
     issue: 'Expected lower-case key names; write "R" as "shift+r" at ["keybinds"]["tracer_reset"]',
-    cause: null
+    cause: null,
   })
 
   const withConfigProblem = appLayerWith(
-    Layer.succeed(AppConfig, AppConfig.of({ settings: DefaultSettings, problem: Option.some(ignoredConfig) }))
+    Layer.succeed(AppConfig, AppConfig.of({ settings: DefaultSettings, problem: Option.some(ignoredConfig) })),
   )
 
   test.each([10, 12, 15])(
@@ -131,10 +131,10 @@ describe("the header above a config problem", () => {
 
       expect(brokenBorders(setup, 80)).toEqual([])
       expect(setup.captureCharFrame().split("\n")[1]).toStartWith(
-        "  Clients  Tracer  Metrics  Context  Stack  Fibers  Breakpoints"
+        "  Clients  Tracer  Metrics  Context  Stack  Fibers  Breakpoints",
       )
       expect(paneRows(setup)[0]).toMatch(/^┌─ Clients ─+┐┌─ Selected client ─+┐$/)
-    }
+    },
   )
 
   test("at 80 x 24 stacks the Clients details five rows high under the list", async () => {
@@ -147,11 +147,11 @@ describe("the header above a config problem", () => {
     expect(brokenBorders(setup, 80)).toEqual([])
     expect(tops).toEqual([
       expect.stringMatching(/^0 ┌─ Clients ─+┐$/),
-      expect.stringMatching(/^11 ┌─ Selected client ─+┐$/)
+      expect.stringMatching(/^11 ┌─ Selected client ─+┐$/),
     ])
     expect(paneRows(setup)).toHaveLength(16)
     expect(setup.captureCharFrame().replaceAll(/\s+/g, " ")).toContain(
-      "Check the file and restart efftui after correcting it."
+      "Check the file and restart efftui after correcting it.",
     )
   })
 })
@@ -167,14 +167,14 @@ const rowsShown = (setup: TestRendererSetup) => {
   const title = Option.getOrElse(
     Option.map(
       Array.findFirst(setup.captureCharFrame().split("\n"), (row) => row.startsWith("┌─ Waterfall · ")),
-      (row) => row.slice(3).split(" ─")[0] ?? ""
+      (row) => row.slice(3).split(" ─")[0] ?? "",
     ),
-    () => ""
+    () => "",
   )
 
   return {
     spans: Array.filter(framedRows(setup, title), (line) => /^· span-\d+ /.test(line)).length,
-    details: framedRows(setup, "Selected span").length
+    details: framedRows(setup, "Selected span").length,
   }
 }
 
@@ -184,11 +184,11 @@ describe("the Waterfall on a short terminal", () => {
       Effect.forEach(Array.range(1, 20), (n) =>
         store.ingest(
           reported(
-            span({ spanId: `s${n}`, traceId: `t${n}`, name: `span-${n}`, status: succeededBetween("1000", "3501000") })
-          )
-        )
-      )
-    )
+            span({ spanId: `s${n}`, traceId: `t${n}`, name: `span-${n}`, status: succeededBetween("1000", "3501000") }),
+          ),
+        ),
+      ),
+    ),
   ).pipe(Layer.provideMerge(appLayerOn(0)))
 
   test("from 12 to 28 rows the selected span keeps a line under the rows, growing to six lines before the rows grow", async () => {
@@ -224,7 +224,7 @@ describe("the Waterfall on a short terminal", () => {
       { height: 25, spans: 7, details: 6 },
       { height: 26, spans: 8, details: 6 },
       { height: 27, spans: 9, details: 6 },
-      { height: 28, spans: 10, details: 6 }
+      { height: 28, spans: 10, details: 6 },
     ])
   })
 })
@@ -243,13 +243,13 @@ describe("the Clients pane", () => {
           row
             .slice(2, -1)
             .trimEnd()
-            .replace(/(?<=localhost:)\d+/, (port) => "#".repeat(port.length))
-        )
+            .replace(/(?<=localhost:)\d+/, (port) => "#".repeat(port.length)),
+        ),
     ).toEqual([
       "Name your app with a name parameter on its DevTools URL:",
       "  DevTools.layer(",
       '    "ws://localhost:#####/?name=my-app"',
-      "  )"
+      "  )",
     ])
   })
 })
@@ -265,7 +265,7 @@ describe("the debug start hint", () => {
       "No debug session. Attach with ctrl+x d a.",
       "No debug session",
       "Start your program with node --inspect or bun --inspect, then attach.",
-      "Attach · ctrl+x d a"
+      "Attach · ctrl+x d a",
     ])
   })
 })

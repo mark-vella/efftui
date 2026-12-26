@@ -10,7 +10,7 @@ const unprintable = /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u
  */
 export const DisplayText = Schema.String.check(
   Schema.isMaxLength(maxLength),
-  Schema.isPattern(/^[^\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]*$/u)
+  Schema.isPattern(/^[^\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]*$/u),
 ).pipe(Schema.brand("DisplayText"))
 
 export type DisplayText = typeof DisplayText.Type
@@ -40,9 +40,9 @@ const fittingCount = (characters: ReadonlyArray<string>, cells: number) =>
   Array.filter(
     Array.drop(
       Array.scan(characters, 0, (sum, character) => sum + cellWidth(character)),
-      1
+      1,
     ),
-    (used) => used <= cells
+    (used) => used <= cells,
   ).length
 
 const fittingStart = (characters: ReadonlyArray<string>, cells: number) =>
@@ -59,9 +59,9 @@ const fittingLength = (characters: ReadonlyArray<string>, length: number) =>
   Array.filter(
     Array.drop(
       Array.scan(characters, 0, (sum, character) => sum + character.length),
-      1
+      1,
     ),
-    (used) => used <= length
+    (used) => used <= length,
   ).length
 
 /**
@@ -127,12 +127,12 @@ const cutsOf = (text: string): ReadonlyArray<Cut> => {
 
   const runs = Array.map(
     Array.groupWith(characters, (one, other) => blank.test(one) === blank.test(other)),
-    joined
+    joined,
   )
 
   const prefixes = Array.drop(
     Array.scan(runs, "", (prefix, run) => `${prefix}${run}`),
-    1
+    1,
   )
 
   const segmentBeyond = segmentFollows(String.slice(joined(characters).length)(text))
@@ -144,9 +144,9 @@ const cutsOf = (text: string): ReadonlyArray<Cut> => {
           kept,
           beforeSegment: Option.match(Array.get(runs, index + 2), {
             onNone: () => segmentBeyond,
-            onSome: String.startsWith("·")
-          })
-        })
+            onSome: String.startsWith("·"),
+          }),
+        }),
   )
 }
 
@@ -169,9 +169,9 @@ export const tokenEllipsis = (text: string, cells: number): DisplayText => {
   const kept = Option.orElse(
     longestFitting(
       Array.filter(cuts, ({ beforeSegment }) => beforeSegment),
-      cells
+      cells,
     ),
-    () => longestFitting(cuts, cells)
+    () => longestFitting(cuts, cells),
   )
 
   return displayText(Option.match(kept, { onNone: () => ellipsis, onSome: (fitted) => `${fitted.kept} ${ellipsis}` }))
@@ -195,8 +195,8 @@ const packed = (pieces: ReadonlyArray<string>, cells: number, joiner: string): R
         const extended = `${Array.lastNonEmpty(some)}${joiner}${piece}`
 
         return cellWidth(extended) <= cells ? [...Array.initNonEmpty(some), extended] : [...some, piece]
-      }
-    })
+      },
+    }),
   )
 
 type Row = { readonly characters: ReadonlyArray<string>; readonly cells: number }
@@ -210,17 +210,17 @@ const cellRows = (line: string, cells: number): ReadonlyArray<string> =>
       return last.cells + width <= cells || last.characters.length === 0
         ? Array.append(Array.initNonEmpty(rows), {
             characters: [...last.characters, character],
-            cells: last.cells + width
+            cells: last.cells + width,
           })
         : Array.append(rows, { characters: [character], cells: width })
     }),
-    (row) => joined(row.characters)
+    (row) => joined(row.characters),
   )
 
 export const wrapCells = (text: string, cells: number): ReadonlyArray<DisplayText> =>
   Array.map(
     Array.flatMap(text.split(lineBreak), (line) => cellRows(line, Number.max(cells, 1))),
-    displayText
+    displayText,
   )
 
 export const wrapPhrases = (phrases: ReadonlyArray<string>, cells: number): ReadonlyArray<DisplayText> => {

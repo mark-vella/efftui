@@ -6,8 +6,8 @@ export class TagMismatch extends Schema.TaggedError<TagMismatch, { readonly bran
   "Release.TagMismatch",
   {
     tag: Schema.String,
-    version: Schema.String
-  }
+    version: Schema.String,
+  },
 ) {
   override get message() {
     return `Tag ${this.tag} does not match package.json version ${this.version}; expected v${this.version}`
@@ -17,8 +17,8 @@ export class TagMismatch extends Schema.TaggedError<TagMismatch, { readonly bran
 export class InvalidTag extends Schema.TaggedError<InvalidTag, { readonly brand: unique symbol }>()(
   "Release.InvalidTag",
   {
-    tag: Schema.String
-  }
+    tag: Schema.String,
+  },
 ) {
   override get message() {
     return `Tag ${this.tag} is not a release tag; expected v<version>`
@@ -29,8 +29,8 @@ export class InvalidPackageJson extends Schema.TaggedError<InvalidPackageJson, {
   "Release.InvalidPackageJson",
   {
     file: Schema.String,
-    issue: Schema.String
-  }
+    issue: Schema.String,
+  },
 ) {
   override get message() {
     return `Invalid ${this.file}: ${this.issue}`
@@ -41,8 +41,8 @@ export class UnsupportedHost extends Schema.TaggedError<UnsupportedHost, { reado
   "Release.UnsupportedHost",
   {
     platform: Schema.String,
-    arch: Schema.String
-  }
+    arch: Schema.String,
+  },
 ) {
   override get message() {
     return `efftui is not built for ${this.platform}-${this.arch}`
@@ -54,8 +54,8 @@ export class CommandFailed extends Schema.TaggedError<CommandFailed, { readonly 
   {
     command: Schema.String,
     detail: Schema.String,
-    cause: Schema.optional(Schema.Defect())
-  }
+    cause: Schema.optional(Schema.Defect()),
+  },
 ) {
   override get message() {
     const recovery =
@@ -70,8 +70,8 @@ export class CommandFailed extends Schema.TaggedError<CommandFailed, { readonly 
 export class StagedFileMissing extends Schema.TaggedError<StagedFileMissing, { readonly brand: unique symbol }>()(
   "Release.StagedFileMissing",
   {
-    names: Schema.Array(Schema.String)
-  }
+    names: Schema.Array(Schema.String),
+  },
 ) {
   override get message() {
     return `Staged files are missing for ${this.names.join(", ")}; build and download every target first`
@@ -83,8 +83,8 @@ export class TarballMismatch extends Schema.TaggedError<TarballMismatch, { reado
   {
     file: Schema.String,
     expected: Schema.String,
-    actual: Schema.String
-  }
+    actual: Schema.String,
+  },
 ) {
   override get message() {
     return `Publication stopped before uploading packages: ${this.file} holds ${this.actual}, expected ${this.expected}. Stage the tarballs for the intended release version again.`
@@ -96,8 +96,8 @@ export class RegistryUnavailable extends Schema.TaggedError<RegistryUnavailable,
   {
     packageName: Schema.String,
     status: Schema.optional(Schema.Int),
-    cause: Schema.Defect()
-  }
+    cause: Schema.Defect(),
+  },
 ) {
   override get message() {
     return `The npm registry did not say whether ${this.packageName} is published${
@@ -110,8 +110,8 @@ export class SmokeFailed extends Schema.TaggedError<SmokeFailed, { readonly bran
   "Release.SmokeFailed",
   {
     step: Schema.String,
-    detail: Schema.String
-  }
+    detail: Schema.String,
+  },
 ) {
   override get message() {
     return `Smoke step ${this.step} failed: ${this.detail}`
@@ -122,8 +122,8 @@ export class PortUnavailable extends Schema.TaggedError<PortUnavailable, { reado
   "Release.PortUnavailable",
   {
     port: Schema.Int,
-    cause: Schema.Defect()
-  }
+    cause: Schema.Defect(),
+  },
 ) {
   override get message() {
     return `Port ${this.port} on 127.0.0.1 could not be bound; another process may hold it`
@@ -134,8 +134,8 @@ export class CheckFailed extends Schema.TaggedError<CheckFailed, { readonly bran
   "Release.CheckFailed",
   {
     check: Schema.String,
-    exitCode: Schema.Int
-  }
+    exitCode: Schema.Int,
+  },
 ) {
   override get message() {
     return `Release check ${this.check} exited with ${this.exitCode}; its output is above. Fix it and run release check again`
@@ -144,7 +144,7 @@ export class CheckFailed extends Schema.TaggedError<CheckFailed, { readonly bran
 
 export class DirtyWorktree extends Schema.TaggedError<DirtyWorktree, { readonly brand: unique symbol }>()(
   "Release.DirtyWorktree",
-  {}
+  {},
 ) {
   override get message() {
     return "The worktree has uncommitted changes; commit or stash them before versioning"
@@ -152,7 +152,7 @@ export class DirtyWorktree extends Schema.TaggedError<DirtyWorktree, { readonly 
 }
 
 export class NotOnMain extends Schema.TaggedError<NotOnMain, { readonly brand: unique symbol }>()("Release.NotOnMain", {
-  branch: Schema.String
+  branch: Schema.String,
 }) {
   override get message() {
     return `Release versions are cut on main, not ${this.branch}`
@@ -160,7 +160,7 @@ export class NotOnMain extends Schema.TaggedError<NotOnMain, { readonly brand: u
 }
 
 export class TagExists extends Schema.TaggedError<TagExists, { readonly brand: unique symbol }>()("Release.TagExists", {
-  tag: Schema.String
+  tag: Schema.String,
 }) {
   override get message() {
     return `Tag ${this.tag} already exists; the requested version and tag do not match the current release state. Check package.json and the tag's commit before choosing a release version.`
@@ -170,8 +170,8 @@ export class TagExists extends Schema.TaggedError<TagExists, { readonly brand: u
 export class VersionUnchanged extends Schema.TaggedError<VersionUnchanged, { readonly brand: unique symbol }>()(
   "Release.VersionUnchanged",
   {
-    version: Schema.String
-  }
+    version: Schema.String,
+  },
 ) {
   override get message() {
     return `package.json is already at ${this.version} but no tag v${this.version} exists at HEAD`
@@ -183,8 +183,8 @@ export class TagNotCreated extends Schema.TaggedError<TagNotCreated, { readonly 
   {
     tag: Schema.String,
     commit: CommitSha,
-    cause: Schema.Defect()
-  }
+    cause: Schema.Defect(),
+  },
 ) {
   override get message() {
     return `Could not tag release commit ${this.commit} as ${this.tag}; fix the cause and run release version again, which tags that commit`
@@ -200,7 +200,7 @@ export const NoticeProblem = Schema.TaggedUnion({
   UnrecordedInline: { name: Schema.String, file: Schema.String, inlined: Schema.String },
   UnaccountedNotice: { name: Schema.String, file: Schema.String },
   UnclaimedOwnNotice: { file: Schema.String },
-  MissingText: { name: Schema.String, file: Schema.String }
+  MissingText: { name: Schema.String, file: Schema.String },
 })
 
 export type NoticeProblem = typeof NoticeProblem.Type
@@ -218,7 +218,7 @@ const describeProblem = NoticeProblem.match({
     `${problem.name}/${problem.file} carries a copyright or license notice the inventory does not account for`,
   UnclaimedOwnNotice: (problem) =>
     `efftui's own ${problem.file} carries a copyright or license notice that no adaptation in the inventory claims`,
-  MissingText: (problem) => `${problem.name} names license text ${problem.file}, which does not exist`
+  MissingText: (problem) => `${problem.name} names license text ${problem.file}, which does not exist`,
 })
 
 export class NoticeInventoryMismatch extends Schema.TaggedError<
@@ -229,7 +229,7 @@ export class NoticeInventoryMismatch extends Schema.TaggedError<
     return `Third-party notices for ${this.target} are incomplete:\n${this.problems
       .map((problem) => `- ${describeProblem(problem)}`)
       .join(
-        "\n"
+        "\n",
       )}\nUpdate src/release/notices/inventory.ts and its texts; docs/third-party-notices.md explains each entry.`
   }
 }

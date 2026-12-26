@@ -10,6 +10,7 @@ import { targets } from "@efftui/release/targets.ts"
 import type { Target } from "@efftui/release/targets.ts"
 import { releaseServices } from "@efftui/release/testing/release-services.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+
 import { adaptations, inventory } from "./inventory.ts"
 import { notices, Text } from "./notices.ts"
 import type { Adaptation, Component, Package } from "./notices.ts"
@@ -33,7 +34,7 @@ const fixtureFiles = {
   "texts/inner/LICENSE": "inner license\n",
   "texts/upstream/LICENSE": "upstream license\n",
   "src/index.ts": 'import "alpha"\n',
-  "src/adapted.ts": "/* Copyright (c) 2022 Upstream Authors */\nexport const adapted = 1\n"
+  "src/adapted.ts": "/* Copyright (c) 2022 Upstream Authors */\nexport const adapted = 1\n",
 }
 
 const metafile = {
@@ -43,9 +44,9 @@ const metafile = {
     "node_modules/alpha/index.js": { bytes: 80, imports: [], format: "esm" },
     "node_modules/alpha/notice.js": { bytes: 60, imports: [], format: "esm" },
     "node_modules/@scope/beta/index.js": { bytes: 22, imports: [], format: "esm" },
-    "node_modules/@scope/beta/data.wasm": { bytes: 0, imports: [] }
+    "node_modules/@scope/beta/data.wasm": { bytes: 0, imports: [] },
   },
-  outputs: {}
+  outputs: {},
 }
 
 const inner: Component = {
@@ -56,7 +57,7 @@ const inner: Component = {
   source: "https://example.com/inner",
   texts: [Text.Committed({ file: "inner/LICENSE" })],
   assets: [],
-  inlines: ["inner"]
+  inlines: ["inner"],
 }
 
 const alpha: Package = {
@@ -69,7 +70,7 @@ const alpha: Package = {
   targets: Option.none(),
   assets: [],
   accounts: ["notice.js"],
-  components: [inner]
+  components: [inner],
 }
 
 const beta: Package = {
@@ -82,7 +83,7 @@ const beta: Package = {
   targets: Option.none(),
   assets: ["data.wasm"],
   accounts: [],
-  components: []
+  components: [],
 }
 
 const darwinOnly: Package = {
@@ -90,7 +91,7 @@ const darwinOnly: Package = {
   name: "gamma",
   version: "5.0.0",
   targets: Option.some(["darwin-arm64"]),
-  assets: []
+  assets: [],
 }
 
 const fixtureInventory = [alpha, beta, darwinOnly]
@@ -102,19 +103,19 @@ const upstream: Adaptation = {
   copyright: ["Copyright (c) 2022 Upstream Authors"],
   source: "https://example.com/upstream",
   texts: ["upstream/LICENSE"],
-  files: ["src/adapted.ts"]
+  files: ["src/adapted.ts"],
 }
 
 const nativeEmbedding: Record.ReadonlyRecord<Target["id"], string> = {
   "darwin-arm64": "Embedded in: @opentui/core-darwin-arm64",
   "linux-arm64": "Embedded in: @opentui/core-linux-arm64",
-  "linux-x64": "Embedded in: @opentui/core-linux-x64"
+  "linux-x64": "Embedded in: @opentui/core-linux-x64",
 }
 
 const noticesIn = Effect.fnUntraced(function* (
   packages: ReadonlyArray<Package>,
   adapted: ReadonlyArray<Adaptation> = [upstream],
-  extraInputs: Record.ReadonlyRecord<string, object> = {}
+  extraInputs: Record.ReadonlyRecord<string, object> = {},
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -126,11 +127,11 @@ const noticesIn = Effect.fnUntraced(function* (
       fs
         .makeDirectory(path.dirname(path.join(root, file)), { recursive: true })
         .pipe(Effect.andThen(fs.writeFileString(path.join(root, file), text))),
-    { discard: true }
+    { discard: true },
   )
   yield* fs.writeFileString(
     path.join(root, "metafile.json"),
-    JSON.stringify({ ...metafile, inputs: { ...metafile.inputs, ...extraInputs } })
+    JSON.stringify({ ...metafile, inputs: { ...metafile.inputs, ...extraInputs } }),
   )
 
   return yield* notices({
@@ -139,7 +140,7 @@ const noticesIn = Effect.fnUntraced(function* (
     target: linuxX64,
     inventory: packages,
     adaptations: adapted,
-    texts: path.join(root, "texts")
+    texts: path.join(root, "texts"),
   })
 })
 
@@ -187,7 +188,7 @@ Adapted in efftui: src/adapted.ts
 
 upstream license
 `)
-    })
+    }),
   )
 
   it.live("names every disagreement between the shipped graph and the inventory", () =>
@@ -199,70 +200,70 @@ upstream license
       }> = [
         {
           packages: [alpha, darwinOnly],
-          problems: [NoticeProblem.cases.Unlisted.make({ name: "@scope/beta", version: "3.1.0" })]
+          problems: [NoticeProblem.cases.Unlisted.make({ name: "@scope/beta", version: "3.1.0" })],
         },
         {
           packages: [alpha, { ...beta, version: "3.0.0" }],
           problems: [
-            NoticeProblem.cases.VersionMismatch.make({ name: "@scope/beta", installed: "3.1.0", recorded: "3.0.0" })
-          ]
+            NoticeProblem.cases.VersionMismatch.make({ name: "@scope/beta", installed: "3.1.0", recorded: "3.0.0" }),
+          ],
         },
         {
           packages: [...fixtureInventory, { ...darwinOnly, targets: Option.none() }],
-          problems: [NoticeProblem.cases.NotShipped.make({ name: "gamma" })]
+          problems: [NoticeProblem.cases.NotShipped.make({ name: "gamma" })],
         },
         {
           packages: [alpha, { ...beta, assets: [] }],
-          problems: [NoticeProblem.cases.UnclaimedAsset.make({ name: "@scope/beta", file: "data.wasm" })]
+          problems: [NoticeProblem.cases.UnclaimedAsset.make({ name: "@scope/beta", file: "data.wasm" })],
         },
         {
           packages: [alpha, { ...beta, assets: ["data.wasm", "gone.wasm"] }],
-          problems: [NoticeProblem.cases.ClaimNotShipped.make({ name: "@scope/beta", file: "gone.wasm" })]
+          problems: [NoticeProblem.cases.ClaimNotShipped.make({ name: "@scope/beta", file: "gone.wasm" })],
         },
         {
           packages: [{ ...alpha, components: [] }, beta],
           problems: [
-            NoticeProblem.cases.UnrecordedInline.make({ name: "alpha", file: "index.js", inlined: "inner@2.0.0" })
-          ]
+            NoticeProblem.cases.UnrecordedInline.make({ name: "alpha", file: "index.js", inlined: "inner@2.0.0" }),
+          ],
         },
         {
           packages: [{ ...alpha, components: [{ ...inner, version: Option.some("1.9.0") }] }, beta],
           problems: [
-            NoticeProblem.cases.UnrecordedInline.make({ name: "alpha", file: "index.js", inlined: "inner@2.0.0" })
-          ]
+            NoticeProblem.cases.UnrecordedInline.make({ name: "alpha", file: "index.js", inlined: "inner@2.0.0" }),
+          ],
         },
         {
           packages: [{ ...alpha, accounts: [] }, beta],
-          problems: [NoticeProblem.cases.UnaccountedNotice.make({ name: "alpha", file: "notice.js" })]
+          problems: [NoticeProblem.cases.UnaccountedNotice.make({ name: "alpha", file: "notice.js" })],
         },
         {
           packages: [
             { ...alpha, components: [{ ...inner, texts: [Text.Committed({ file: "inner/COPYING" })] }] },
-            beta
+            beta,
           ],
-          problems: [NoticeProblem.cases.MissingText.make({ name: "alpha", file: "inner/COPYING" })]
+          problems: [NoticeProblem.cases.MissingText.make({ name: "alpha", file: "inner/COPYING" })],
         },
         {
           packages: fixtureInventory,
           adapted: [{ ...upstream, files: ["src/renamed.ts"] }],
           problems: [
             NoticeProblem.cases.ClaimNotShipped.make({ name: "upstream", file: "src/renamed.ts" }),
-            NoticeProblem.cases.UnclaimedOwnNotice.make({ file: "src/adapted.ts" })
-          ]
+            NoticeProblem.cases.UnclaimedOwnNotice.make({ file: "src/adapted.ts" }),
+          ],
         },
         {
           packages: fixtureInventory,
           adapted: [{ ...upstream, texts: ["upstream/COPYING"] }],
-          problems: [NoticeProblem.cases.MissingText.make({ name: "upstream", file: "upstream/COPYING" })]
-        }
+          problems: [NoticeProblem.cases.MissingText.make({ name: "upstream", file: "upstream/COPYING" })],
+        },
       ]
 
       for (const { packages, adapted, problems } of cases) {
         expect(yield* Effect.flip(noticesIn(packages, adapted))).toEqual(
-          new NoticeInventoryMismatch({ target: "linux-x64", problems })
+          new NoticeInventoryMismatch({ target: "linux-x64", problems }),
         )
       }
-    })
+    }),
   )
 
   it.live("reports every problem at once, and says how to fix them", () =>
@@ -274,22 +275,22 @@ upstream license
 - alpha/notice.js carries a copyright or license notice the inventory does not account for
 - efftui's own src/adapted.ts carries a copyright or license notice that no adaptation in the inventory claims
 Update src/release/notices/inventory.ts and its texts; docs/third-party-notices.md explains each entry.`)
-    })
+    }),
   )
 
   it.live("keeps a shipped package without a package.json a read failure rather than an invalid manifest", () =>
     Effect.gen(function* () {
       const outcome = yield* noticesIn(fixtureInventory, [upstream], {
-        "node_modules/ghost/index.js": { bytes: 1, imports: [], format: "esm" }
+        "node_modules/ghost/index.js": { bytes: 1, imports: [], format: "esm" },
       }).pipe(
         Effect.as("rendered"),
         Effect.catchReason("PlatformError", "NotFound", (reason) =>
-          Effect.succeed(`NotFound ${reason.pathOrDescriptor}`)
-        )
+          Effect.succeed(`NotFound ${reason.pathOrDescriptor}`),
+        ),
       )
 
       expect(outcome).toMatch(/^NotFound \S*\/node_modules\/ghost\/package\.json$/)
-    })
+    }),
   )
 
   it.live(
@@ -309,9 +310,9 @@ Update src/release/notices/inventory.ts and its texts; docs/third-party-notices.
             entry: layout.entry,
             target,
             outfile: path.join(output, "efftui"),
-            metafile: compiledMetafile
+            metafile: compiledMetafile,
           }),
-          "bun build --compile"
+          "bun build --compile",
         )
 
         const text = yield* notices({
@@ -320,7 +321,7 @@ Update src/release/notices/inventory.ts and its texts; docs/third-party-notices.
           target,
           inventory,
           adaptations,
-          texts: layout.noticeTexts
+          texts: layout.noticeTexts,
         })
 
         const lines = Array.map(text.split("\n"), String.trim)
@@ -337,7 +338,7 @@ Update src/release/notices/inventory.ts and its texts; docs/third-party-notices.
           "Copyright (c) 2017-2019 Tomas Della Vedova",
           "Copyright © 2005-2020 Rich Felker, et al.",
           "Copyright © 1991-2019 Unicode, Inc. All rights reserved.",
-          "Copyright (c) 2025 opencode"
+          "Copyright (c) 2025 opencode",
         ]) {
           expect(Array.filter(lines, (candidate) => candidate === line).length).toBeGreaterThanOrEqual(2)
         }
@@ -356,7 +357,7 @@ Update src/release/notices/inventory.ts and its texts; docs/third-party-notices.
           "Mozilla Public License Version 2.0",
           "Files: @opentui/core/assets/markdown/highlights.scm",
           ";From MDeiml/tree-sitter-markdown & Helix",
-          nativeEmbedding[target.id]
+          nativeEmbedding[target.id],
         ]) {
           expect(lines).toContain(line)
         }
@@ -367,7 +368,7 @@ Update src/release/notices/inventory.ts and its texts; docs/third-party-notices.
 
         const helix = Array.map(
           Array.filter(text.split("=".repeat(80)), (entry) => entry.startsWith("\nHelix markdown highlights query ")),
-          (entry) => Array.map(entry.split("\n"), String.trim)
+          (entry) => Array.map(entry.split("\n"), String.trim),
         )
 
         expect(helix).toHaveLength(1)
@@ -377,11 +378,11 @@ Update src/release/notices/inventory.ts and its texts; docs/third-party-notices.
           `(https://registry.npmjs.org/@opentui/core/-/core-${opentui}.tgz) and`,
           `(https://github.com/anomalyco/opentui/tree/v${opentui}).`,
           "(info_string) @label",
-          "(setext_h1_underline) @markup.heading.1)"
+          "(setext_h1_underline) @markup.heading.1)",
         ]) {
           expect(helix[0]).toContain(line)
         }
       }),
-    120_000
+    120_000,
   )
 })

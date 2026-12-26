@@ -2,11 +2,12 @@ import { describe, expect } from "bun:test"
 import { Array, Deferred, Effect, Fiber, HashSet, Option, Ref, Stream } from "effect"
 import { TestClock } from "effect/testing"
 
-import { testEffect } from "@efftui/testing/effect-test.ts"
 import { Telemetry } from "@efftui/devtools/domain.ts"
-import { fixtureClient, someParent, span, spanEvent, spanJson, reported, startedAt } from "./fixtures.ts"
+import { testEffect } from "@efftui/testing/effect-test.ts"
+
 import { SpanStore, throttledTrees } from "./SpanStore.ts"
 import * as SpanTree from "./SpanTree.ts"
+import { fixtureClient, someParent, span, spanEvent, spanJson, reported, startedAt } from "./fixtures.ts"
 
 const it = testEffect(SpanStore.layer)
 
@@ -24,8 +25,8 @@ describe("SpanStore", () => {
       yield* store.ingest(reported(span({ spanId: "root", name: "root" })))
       yield* store.ingest(
         reported(
-          span({ spanId: "child", name: "child", parent: someParent(spanJson({ spanId: "root", name: "root" })) })
-        )
+          span({ spanId: "child", name: "child", parent: someParent(spanJson({ spanId: "root", name: "root" })) }),
+        ),
       )
       yield* store.ingest(reported(spanEvent("child", "hello", "1500")))
 
@@ -34,7 +35,7 @@ describe("SpanStore", () => {
 
       expect(labels(tree, ["root"])).toEqual(["root", "child"])
       expect(Array.map(child.events, (event) => event.name)).toEqual(["hello"])
-    })
+    }),
   )
 
   it.effect("subscribers observe the current tree and each ingest", () =>
@@ -49,7 +50,7 @@ describe("SpanStore", () => {
         Stream.tap(() => Deferred.succeed(subscribed, undefined)),
         Stream.take(2),
         Stream.runCollect,
-        Effect.forkChild
+        Effect.forkChild,
       )
 
       yield* Deferred.await(subscribed)
@@ -58,7 +59,7 @@ describe("SpanStore", () => {
       const trees = yield* Fiber.join(observed)
 
       expect(Array.map(trees, (tree) => labels(tree, []))).toEqual([["first"], ["second", "first"]])
-    })
+    }),
   )
 
   it.effect("an event for an unknown span publishes no change", () =>
@@ -73,7 +74,7 @@ describe("SpanStore", () => {
         Stream.tap(() => Deferred.succeed(subscribed, undefined)),
         Stream.take(2),
         Stream.runCollect,
-        Effect.forkChild
+        Effect.forkChild,
       )
 
       yield* Deferred.await(subscribed)
@@ -83,7 +84,7 @@ describe("SpanStore", () => {
       const trees = yield* Fiber.join(observed)
 
       expect(Array.map(trees, (tree) => labels(tree, []))).toEqual([["first"], ["second", "first"]])
-    })
+    }),
   )
 
   it.effect("reset empties the store and later spans start a fresh tree", () =>
@@ -102,7 +103,7 @@ describe("SpanStore", () => {
       expect(cleared.roots).toEqual([])
       expect(SpanTree.find(cleared, "before")).toEqual(Option.none())
       expect(labels(refilled, [])).toEqual(["after"])
-    })
+    }),
   )
 
   it.effect("a departure stops its client's running spans at the time it carries, not when the store takes it", () =>
@@ -116,9 +117,9 @@ describe("SpanStore", () => {
       const tree = yield* store.tree
 
       expect(Option.map(SpanTree.find(tree, "job"), SpanTree.status)).toEqual(
-        Option.some(SpanTree.SpanStatus.LastSeen({ startTime: 1000n, lastSeenAt: 5000n }))
+        Option.some(SpanTree.SpanStatus.LastSeen({ startTime: 1000n, lastSeenAt: 5000n })),
       )
-    })
+    }),
   )
 })
 
@@ -129,9 +130,9 @@ const receivedTrees = Effect.gen(function* () {
 
   yield* throttledTrees(store.changes).pipe(
     Stream.runForEach((tree) =>
-      Ref.update(received, Array.append(tree)).pipe(Effect.andThen(Deferred.succeed(subscribed, undefined)))
+      Ref.update(received, Array.append(tree)).pipe(Effect.andThen(Deferred.succeed(subscribed, undefined))),
     ),
-    Effect.forkScoped
+    Effect.forkScoped,
   )
   yield* Deferred.await(subscribed)
 
@@ -147,7 +148,7 @@ describe("throttledTrees", () => {
       yield* Effect.forEach(
         roots(300),
         (root) => store.ingest(reported(root)).pipe(Effect.andThen(TestClock.adjust("1 millis"))),
-        { discard: true }
+        { discard: true },
       )
       yield* TestClock.adjust("1 second")
 
@@ -155,7 +156,7 @@ describe("throttledTrees", () => {
 
       expect(trees.length).toBeLessThanOrEqual(5)
       expect(Option.map(Array.last(trees), (tree) => tree.roots.length)).toEqual(Option.some(300))
-    })
+    }),
   )
 
   it.effect("a burst of changes reaches the tracer as its newest tree one interval after the previous tree", () =>
@@ -166,13 +167,13 @@ describe("throttledTrees", () => {
       yield* Effect.forEach(
         roots(10),
         (root) => store.ingest(reported(root)).pipe(Effect.andThen(TestClock.adjust("1 millis"))),
-        { discard: true }
+        { discard: true },
       )
       yield* TestClock.adjust("90 millis")
 
       const trees = yield* Ref.get(received)
 
       expect(Array.map(trees, (tree) => tree.roots.length)).toEqual([0, 10])
-    })
+    }),
   )
 })

@@ -13,7 +13,7 @@ import {
   tokenEllipsis,
   wrapCells,
   wrapPhrases,
-  wrapWords
+  wrapWords,
 } from "./display-text.ts"
 
 const emojiAtTheCut = `${"a".repeat(11)}😀${"b".repeat(40)}`
@@ -30,7 +30,7 @@ describe("display-text ellipses", () => {
       startEllipsis(`${"b".repeat(40)}😀${"a".repeat(11)}`, 14),
       midEllipsis(`aaaaa😀bbbb${"c".repeat(20)}`, 14),
       endEllipsis("ab👩‍👩‍👧cdefgh", 5),
-      endEllipsis("数据库查询", 5)
+      endEllipsis("数据库查询", 5),
     ]).toEqual(["aaaaaaaaaaa😀…", "aaaaaaaaaaa…", "…😀aaaaaaaaaaa", "aaaaa😀…cccccc", "ab👩‍👩‍👧…", "数据…"])
   })
 
@@ -41,7 +41,7 @@ describe("display-text ellipses", () => {
       midEllipsis("db.query", 8),
       endEllipsis("db.query", 0),
       startEllipsis("db.query", 0),
-      midEllipsis("db.query", 1)
+      midEllipsis("db.query", 1),
     ]).toEqual(["db.query", "db.query", "db.query", "", "", "…"])
   })
 
@@ -49,7 +49,7 @@ describe("display-text ellipses", () => {
     expect([padEndToCells("a😀", 5), padStartToCells("数", 4), padEndToCells("too wide", 3)]).toEqual([
       "a😀  ",
       "  数",
-      "too wide"
+      "too wide",
     ])
   })
 })
@@ -62,7 +62,7 @@ const texts = [
   "Error: demo defect: stock went negative\n    at restock (debuggee.ts:15:10)",
   "数据库查询😀👩‍👩‍👧 mixed widths and a verylongwordthatcannotfitanywhere",
   "tab\tand\u0007bell and line\u2028separator",
-  "x".repeat(300)
+  "x".repeat(300),
 ]
 
 const plain = (rows: ReadonlyArray<string>): ReadonlyArray<string> => rows
@@ -78,9 +78,9 @@ describe("display-text wrapping", () => {
     const tooWide = texts.flatMap((text) =>
       lengths.flatMap((cells) =>
         [...wrapCells(text, cells), ...wrapWords(text, cells)].flatMap((row) =>
-          cellWidth(row) > Math.max(cells, 2) ? [`${cells}: ${row}`] : []
-        )
-      )
+          cellWidth(row) > Math.max(cells, 2) ? [`${cells}: ${row}`] : [],
+        ),
+      ),
     )
 
     expect(tooWide).toEqual([])
@@ -93,7 +93,7 @@ describe("display-text wrapping", () => {
 
   test("wrapPhrases keeps a phrase whole where it fits, so bun --inspect never splits", () => {
     expect(
-      plain(wrapPhrases(["Start your program with", "node --inspect", "or", "bun --inspect,", "then attach."], 30))
+      plain(wrapPhrases(["Start your program with", "node --inspect", "or", "bun --inspect,", "then attach."], 30)),
     ).toEqual(["Start your program with", "node --inspect or", "bun --inspect, then attach."])
   })
 
@@ -105,7 +105,7 @@ describe("display-text wrapping", () => {
 const hexId = (length: number, seed: number) =>
   Array.join(
     Array.makeBy(length, (index) => "0123456789abcdef"[(seed * 7 + index * 13) % 16] ?? "0"),
-    ""
+    "",
   )
 
 const family = "👨\u200d👩\u200d👧\u200d👦"
@@ -115,7 +115,7 @@ const accented = (base: string, marks: number, mark = "\u0301") => `${base}${mar
 const beyondMaxLength = {
   oneToken: `${accented("a", 511)}TAIL`,
   crossing: `trace ${accented("x", 300)} span ${accented("y", 300, "\u0300")} end`,
-  joined: `${accented("a", 100)} ${family.repeat(38)}`
+  joined: `${accented("a", 100)} ${family.repeat(38)}`,
 }
 
 const values = [
@@ -129,7 +129,7 @@ const values = [
   "-1.50ms+  LAST SEEN",
   "注文 を 処理 しました 😀 order 12345 handled",
   "  leading and   repeated   spaces  ",
-  "word"
+  "word",
 ]
 
 const keptPart = (shown: string) => shown.replace(/ ?…$/u, "")
@@ -145,7 +145,7 @@ describe("tokenEllipsis", () => {
       tokenEllipsis(`trace ${hexId(32, 2)}`, 30),
       tokenEllipsis(hexId(32, 1), 31),
       tokenEllipsis("word", 4),
-      tokenEllipsis("word", 0)
+      tokenEllipsis("word", 0),
     ]
 
     expect(shown).toEqual(["0 ended · 12 failed …", "0 ended …", "0 …", "trace …", "…", "word", ""])
@@ -155,13 +155,13 @@ describe("tokenEllipsis", () => {
     const shown: ReadonlyArray<string> = [
       tokenEllipsis(beyondMaxLength.oneToken, 76),
       tokenEllipsis(beyondMaxLength.crossing, 76),
-      tokenEllipsis(beyondMaxLength.joined, 80)
+      tokenEllipsis(beyondMaxLength.joined, 80),
     ]
 
     expect(Array.map(Object.values(beyondMaxLength), (value) => [value.length, cellWidth(value)])).toEqual([
       [516, 5],
       [618, 18],
-      [520, 78]
+      [520, 78],
     ])
     expect(shown).toEqual(["…", `trace ${accented("x", 300)} span …`, `${accented("a", 100)} …`])
   })
@@ -171,7 +171,7 @@ describe("tokenEllipsis", () => {
       tokenEllipsis("abc\u0600 \u0301xyz", 6),
       tokenEllipsis("safe abc\u0600 \u0301xyz", 10),
       tokenEllipsis("abc\u0600\u00a0\u0301xyz", 6),
-      tokenEllipsis("abc\u0600 \u200dxyz", 6)
+      tokenEllipsis("abc\u0600 \u200dxyz", 6),
     ]
 
     expect(shown).toEqual(["…", "safe …", "…", "…"])
@@ -192,7 +192,7 @@ describe("tokenEllipsis", () => {
       spaces: `head${" ".repeat(units)}tail`,
       controls: `head${"\u0001".repeat(units)}tail`,
       beforeADot: `head${" ".repeat(units)}· tail`,
-      mixed: `head${" \t\u00a0\u2003\n".repeat(units / 5)}tail`
+      mixed: `head${" \t\u00a0\u2003\n".repeat(units / 5)}tail`,
     }
 
     const timed = Array.map(Object.entries(runs), ([name, value]) => {
@@ -206,7 +206,7 @@ describe("tokenEllipsis", () => {
       { name: "spaces", shown: "head …", slow: false },
       { name: "controls", shown: "head …", slow: false },
       { name: "beforeADot", shown: "head …", slow: false },
-      { name: "mixed", shown: "head …", slow: false }
+      { name: "mixed", shown: "head …", slow: false },
     ])
   })
 
@@ -222,7 +222,7 @@ describe("tokenEllipsis", () => {
         const marked = shown.endsWith("…") && atBoundary
 
         return fits && (whole || marked || (cells === 0 && shown === "")) ? [] : [`${cells}: ${JSON.stringify(shown)}`]
-      })
+      }),
     )
 
     expect(broken).toEqual([])
@@ -231,8 +231,8 @@ describe("tokenEllipsis", () => {
   test("every token it keeps is a whole token of the text, so no number or id is ever cut", () => {
     const cut = Array.flatMap(values, (value) =>
       Array.flatMap(Array.range(0, 80), (cells) =>
-        Array.filter(tokensOf(keptPart(tokenEllipsis(value, cells))), (token) => !tokensOf(value).includes(token))
-      )
+        Array.filter(tokensOf(keptPart(tokenEllipsis(value, cells))), (token) => !tokensOf(value).includes(token)),
+      ),
     )
 
     expect(cut).toEqual([])
@@ -249,7 +249,7 @@ describe("labelText", () => {
   test("cuts a longer label to the whole characters that fit in 127 and marks the cut", () => {
     const shown: ReadonlyArray<string> = [
       labelText(`tui:${"x".repeat(200)}`),
-      labelText(`tui:e${"\u0301".repeat(800)}`)
+      labelText(`tui:e${"\u0301".repeat(800)}`),
     ]
 
     expect(shown).toEqual([`tui:${"x".repeat(123)}…`, "tui:…"])

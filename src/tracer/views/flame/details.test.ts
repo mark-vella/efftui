@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { Array } from "effect"
 
+import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import {
   externalSpanJson,
@@ -10,12 +11,12 @@ import {
   span,
   spanJson,
   startedAt,
-  succeededBetween
+  succeededBetween,
 } from "@efftui/tracer/fixtures.ts"
-import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import * as Details from "@efftui/ui/details.ts"
-import { flameDetails } from "./details.ts"
+
 import { flameGraph } from "./FlameGraph.ts"
+import { flameDetails } from "./details.ts"
 
 const ms = (millis: number) => `${millis * 1_000_000}`
 
@@ -29,14 +30,14 @@ const mixed = Array.reduce(
       traceId: "a",
       name: "pay",
       status: failedBetween(ms(10), ms(60), "declined"),
-      parent: under("a", "checkout")
+      parent: under("a", "checkout"),
     }),
     span({
       spanId: "a-pay-2",
       traceId: "a",
       name: "pay",
       status: succeededBetween(ms(20), ms(90)),
-      parent: under("a", "checkout")
+      parent: under("a", "checkout"),
     }),
     span({ spanId: "a-audit", traceId: "a", name: "audit", status: startedAt(ms(30)), parent: under("a", "checkout") }),
     span({ spanId: "b", traceId: "b", name: "checkout", status: failedBetween(ms(200), ms(260), "timeout") }),
@@ -45,18 +46,18 @@ const mixed = Array.reduce(
       traceId: "b",
       name: "pay",
       status: succeededBetween(ms(210), ms(250)),
-      parent: under("b", "checkout")
+      parent: under("b", "checkout"),
     }),
     span({
       spanId: "handler",
       traceId: "c",
       name: "handler",
       status: succeededBetween(ms(300), ms(320)),
-      parent: someParent(externalSpanJson("remote"))
-    })
+      parent: someParent(externalSpanJson("remote")),
+    }),
   ],
   SpanTree.empty,
-  ingestReported
+  ingestReported,
 )
 
 const now = BigInt(ms(95))
@@ -69,14 +70,14 @@ const lineText = Details.DetailLine.$match({
   Text: ({ text }) => text,
   Fact: ({ label, value }) => `${label}: ${value}`,
   Hint: ({ text }) => text,
-  Blank: () => ""
+  Blank: () => "",
 })
 
 const compact = (text: string) => text.replaceAll(/(\S) {2,}/g, "$1  ").trimEnd()
 
 const shown = (path: ReadonlyArray<string>, columns = 78) =>
   Array.map(flameDetails(mixed, allTraces, flameGraph(mixed, allTraces, now).root, path, columns).full, (line) =>
-    compact(lineText(line))
+    compact(lineText(line)),
   )
 
 describe("the Flame's selected path details", () => {
@@ -84,7 +85,7 @@ describe("the Flame's selected path details", () => {
     expect(Array.take(shown([]), 3)).toEqual([
       "all traces",
       "3 traces · 1 failed · 0 running · 1 external · total 180ms",
-      "self 0ns · mean of 2 ended 80.0ms"
+      "self 0ns · mean of 2 ended 80.0ms",
     ])
   })
 
@@ -102,7 +103,7 @@ describe("the Flame's selected path details", () => {
       "audit  1  65.0ms+  –  0  1",
       "(self) time not covered by a child  35.0ms",
       "average counts ended calls only",
-      "child calls overlap in time"
+      "child calls overlap in time",
     ])
   })
 
@@ -115,7 +116,7 @@ describe("the Flame's selected path details", () => {
           traceId: "one",
           name: "child",
           status: succeededBetween(ms(10), ms(20)),
-          parent: under("one", "root")
+          parent: under("one", "root"),
         }),
         span({ spanId: "two", traceId: "two", name: "root", status: succeededBetween(ms(200), ms(300)) }),
         span({
@@ -123,23 +124,23 @@ describe("the Flame's selected path details", () => {
           traceId: "two",
           name: "child",
           status: startedAt(ms(250)),
-          parent: under("two", "root")
-        })
+          parent: under("two", "root"),
+        }),
       ],
       SpanTree.empty,
-      ingestReported
+      ingestReported,
     )
 
     const lines = Array.map(
       flameDetails(halfRunning, allTraces, flameGraph(halfRunning, allTraces, BigInt(ms(300))).root, ["root"], 78).full,
-      (line) => compact(lineText(line))
+      (line) => compact(lineText(line)),
     )
 
     expect(Array.drop(lines, 7)).toEqual([
       "Inside this path  Calls  Total  Average Failed Running",
       "child  2  60.0ms+  10.0ms  0  1",
       "(self) time not covered by a child  140ms",
-      "average counts ended calls only"
+      "average counts ended calls only",
     ])
   })
 
@@ -148,13 +149,13 @@ describe("the Flame's selected path details", () => {
       [
         "checkout / pay",
         "3 calls · 1 failed · 0 running · total 160ms",
-        "self 160ms · average 53.3ms · 71.1% of parent's child time"
+        "self 160ms · average 53.3ms · 71.1% of parent's child time",
       ],
       [
         "checkout / audit",
         "1 call · 0 failed · 1 running · total 65.0ms+",
-        "self 65.0ms · none ended yet · 28.9% of parent's child time"
-      ]
+        "self 65.0ms · none ended yet · 28.9% of parent's child time",
+      ],
     ])
   })
 
@@ -162,7 +163,7 @@ describe("the Flame's selected path details", () => {
     expect(Array.take(shown(["External Span"]), 3)).toEqual([
       "External Span",
       "1 call · 0 failed · 0 running · 1 external · total 20.0ms",
-      "self 0ns · none ended yet · 11.1% of parent"
+      "self 0ns · none ended yet · 11.1% of parent",
     ])
   })
 
@@ -172,7 +173,7 @@ describe("the Flame's selected path details", () => {
       "pay  3  160ms",
       "audit  1  65.0ms+",
       "(self) time not…  35.0ms",
-      "child calls overlap in time"
+      "child calls overlap in time",
     ])
   })
 })

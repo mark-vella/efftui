@@ -11,14 +11,14 @@ describe("roundAxis", () => {
   test("a tall axis gets a tick every few rows", () => {
     expect(roundAxis({ low: 0, high: 92 }, 18)).toEqual({
       range: { low: 0, high: 100 },
-      ticks: [0, 20, 40, 60, 80, 100]
+      ticks: [0, 20, 40, 60, 80, 100],
     })
   })
 
   test("a short axis gets at most one tick per row", () => {
     expect([roundAxis({ low: 0, high: 3 }, 3), roundAxis({ low: 0, high: 3 }, 2)]).toEqual([
       { range: { low: 0, high: 3 }, ticks: [0, 1, 2, 3] },
-      { range: { low: 0, high: 4 }, ticks: [0, 2, 4] }
+      { range: { low: 0, high: 4 }, ticks: [0, 2, 4] },
     ])
   })
 
@@ -33,7 +33,7 @@ describe("roundAxis", () => {
   test("a range too wide to widen keeps its own bounds as its ticks", () => {
     expect([roundAxis({ low: 0, high: 1.7e308 }, 4), roundAxis({ low: -1.7e308, high: 1.7e308 }, 4)]).toEqual([
       { range: { low: 0, high: 1.7e308 }, ticks: [0, 1.7e308] },
-      { range: { low: -1.7e308, high: 1.7e308 }, ticks: [-1.7e308, 1.7e308] }
+      { range: { low: -1.7e308, high: 1.7e308 }, ticks: [-1.7e308, 1.7e308] },
     ])
   })
 
@@ -45,7 +45,7 @@ describe("roundAxis", () => {
 describe("stepOf", () => {
   test("places a value within a range as wide as two finite numbers allow", () => {
     expect(Array.map([-1.7e308, 0, 1.7e308], (value) => stepOf({ low: -1.7e308, high: 1.7e308 }, value, 4))).toEqual([
-      0, 2, 4
+      0, 2, 4,
     ])
   })
 })
@@ -54,7 +54,7 @@ describe("extentOf", () => {
   test("spans the lowest to the highest value, and nothing spans zero to zero", () => {
     expect([extentOf([200, 204, 202]), extentOf([])]).toEqual([
       { low: 200, high: 204 },
-      { low: 0, high: 0 }
+      { low: 0, high: 0 },
     ])
   })
 })

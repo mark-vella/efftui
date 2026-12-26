@@ -1,17 +1,18 @@
-import { BunCrypto, BunHttpServer, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, Effect, FileSystem, Layer, Option, Order, Predicate, Redacted, Schema, Stream } from "effect"
 import { Headers } from "effect/http"
 
+import { BunCrypto, BunHttpServer, BunServices } from "@effect/platform-bun"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ClientName, ServerStatus } from "@efftui/devtools/domain.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
-import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
+import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import { apiClient, inSession, request, sessionApi, sessionCredentials } from "@efftui/testing/session-api.ts"
-import { reported, span } from "@efftui/tracer/fixtures.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { reported, span } from "@efftui/tracer/fixtures.ts"
+
 import { IngestStatus, SessionInfo, SessionNotReady } from "./Api.ts"
 import { SessionEndpoint } from "./SessionEndpoint.ts"
 
@@ -20,11 +21,11 @@ const decodeInfo = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.toCodec
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const listening = DevToolsClients.use((clients) =>
-  clients.status.pipe(Stream.filter(ServerStatus.$is("Listening")), Stream.runHead, Effect.flatMap(Effect.fromOption))
+  clients.status.pipe(Stream.filter(ServerStatus.$is("Listening")), Stream.runHead, Effect.flatMap(Effect.fromOption)),
 )
 
 const failed = DevToolsClients.use((clients) =>
-  clients.status.pipe(Stream.filter(ServerStatus.$is("Failed")), Stream.runHead, Effect.flatMap(Effect.fromOption))
+  clients.status.pipe(Stream.filter(ServerStatus.$is("Failed")), Stream.runHead, Effect.flatMap(Effect.fromOption)),
 )
 
 describe("GET /api/info", () => {
@@ -40,7 +41,7 @@ describe("GET /api/info", () => {
 
           expect([response.status, Option.getOrUndefined(Headers.get(response.headers, "retry-after"))]).toEqual([
             503,
-            "1"
+            "1",
           ])
           expect(decodeInfo(response.body)).toEqual({
             id: session.id,
@@ -50,14 +51,14 @@ describe("GET /api/info", () => {
             apiUrl: session.apiUrl,
             devtoolsUrl: `ws://localhost:${port}`,
             cwd: session.cwd,
-            ingestStatus: IngestStatus.cases.Stopped.make({})
+            ingestStatus: IngestStatus.cases.Stopped.make({}),
           })
           expect(session.apiUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
           expect(session.apiUrl).not.toBe(`http://127.0.0.1:${port}`)
         }),
-        { settings: { server: { port } } }
+        { settings: { server: { port } } },
       )
-    })
+    }),
   )
 
   it.live("answers 200 once the DevTools listener is listening, and the typed client reads it", () =>
@@ -75,9 +76,9 @@ describe("GET /api/info", () => {
 
           expect([info.port, info.ingestStatus]).toEqual([port, IngestStatus.cases.Listening.make({ port })])
         }),
-        { settings: { server: { port } } }
+        { settings: { server: { port } } },
       )
-    })
+    }),
   )
 
   it.live(
@@ -99,12 +100,12 @@ describe("GET /api/info", () => {
 
             expect(error).toBeInstanceOf(SessionNotReady)
             expect(Predicate.isTagged(error, "SessionNotReady") ? error.info.ingestStatus : undefined).toEqual(
-              IngestStatus.cases.Failed.make({ port, reason: "AddressInUse" })
+              IngestStatus.cases.Failed.make({ port, reason: "AddressInUse" }),
             )
           }),
-          { settings: { server: { port } } }
+          { settings: { server: { port } } },
         )
-      })
+      }),
   )
 })
 
@@ -116,15 +117,15 @@ describe("GET /api/session and /api/clients", () => {
         const { cwd } = yield* SessionEndpoint
 
         const matches = yield* Effect.forEach([cwd, `${cwd}/src/server`, `${cwd}-sibling`, `${cwd}/..`], (directory) =>
-          client.session.session({ query: { cwd: directory } }).pipe(Effect.map((view) => view.cwdMatch))
+          client.session.session({ query: { cwd: directory } }).pipe(Effect.map((view) => view.cwdMatch)),
         )
 
         const unasked = yield* client.session.session({ query: {} })
 
         expect(matches).toEqual([true, true, false, false])
         expect("cwdMatch" in unasked).toBe(false)
-      })
-    )
+      }),
+    ),
   )
 
   it.live("the session and clients routes list a connected client, the active one, and polling", () =>
@@ -140,27 +141,27 @@ describe("GET /api/session and /api/clients", () => {
           yield* DevToolsClients.use((clients) =>
             clients.clients.pipe(
               Stream.filter((view) => view.clients.length === 1),
-              Stream.runHead
-            )
+              Stream.runHead,
+            ),
           )
 
           const page = yield* client.session.clients()
           const session = yield* client.session.session({ query: {} })
 
           expect(page.clients.map(({ id, name }) => [id, name])).toEqual([
-            [ClientId.make(1), ClientName.make("checkout")]
+            [ClientId.make(1), ClientName.make("checkout")],
           ])
           expect([page.active, page.meta]).toEqual([
             Option.some(ClientId.make(1)),
-            { limit: 1, total: 1, returned: 1, truncated: false, byteBudgetReached: false, clippedValues: 0 }
+            { limit: 1, total: 1, returned: 1, truncated: false, byteBudgetReached: false, clippedValues: 0 },
           ])
           expect(session.clients).toEqual(page)
           expect(session.polling.intervalMillis).toBe(500)
           expect(session.info.ingestStatus).toEqual(IngestStatus.cases.Listening.make({ port }))
         }),
-        { settings: { server: { port } } }
+        { settings: { server: { port } } },
       )
-    })
+    }),
   )
 })
 
@@ -178,17 +179,17 @@ describe("the wire encoding", () => {
           body("/api/clients"),
           body("/api/spans"),
           body("/api/spans/root"),
-          body("/api/metrics")
+          body("/api/metrics"),
         ])
 
         expect([
           JSON.parse(clients).active,
           JSON.parse(spans).meta.nextCursor,
           JSON.parse(detail).span.parentId,
-          JSON.parse(metrics).frame.clientId
+          JSON.parse(metrics).frame.clientId,
         ]).toEqual([null, null, null, null])
-      })
-    )
+      }),
+    ),
   )
 })
 
@@ -205,13 +206,13 @@ describe("session password", () => {
 
             expect([Redacted.value(password), process.env.EFFTUI_PASSWORD]).toEqual(["from-the-environment", undefined])
           }),
-          { environment: { EFFTUI_PASSWORD: "from-the-environment" } }
+          { environment: { EFFTUI_PASSWORD: "from-the-environment" } },
         ),
       () =>
         Effect.sync(() => {
           delete process.env.EFFTUI_PASSWORD
-        })
-    )
+        }),
+    ),
   )
 
   it.live("without EFFTUI_PASSWORD each session draws its own 32-byte base64url password", () =>
@@ -223,7 +224,7 @@ describe("session password", () => {
       expect(first).toMatch(/^[A-Za-z0-9_-]{43}$/)
       expect(second).toMatch(/^[A-Za-z0-9_-]{43}$/)
       expect(first).not.toBe(second)
-    })
+    }),
   )
 })
 
@@ -269,10 +270,10 @@ describe("GET /openapi.json", () => {
           "/api/server/toggle",
           "/api/export",
           "/api/events",
-          "/openapi.json"
+          "/openapi.json",
         ])
-      })
-    )
+      }),
+    ),
   )
 })
 
@@ -287,9 +288,9 @@ describe("session API listener", () => {
       expect(Array.sort(yield* fs.readDirectory(stateHome, { recursive: true }), Order.String)).toEqual([
         "efftui",
         "efftui/sessions",
-        "efftui/sessions/34437.lock"
+        "efftui/sessions/34437.lock",
       ])
-    })
+    }),
   )
 
   it.live("without a state directory the API still serves, and only the record is skipped with a warning", () =>
@@ -297,12 +298,12 @@ describe("session API listener", () => {
       const { result, lines } = yield* withLogLines(
         apiClient.pipe(
           Effect.flatMap((client) => client.session.clients()),
-          Effect.provide(sessionApi({}, {}))
-        )
+          Effect.provide(sessionApi({}, {})),
+        ),
       )
 
       expect(result.clients).toEqual([])
       expect(lines).toContainEqual(expect.stringContaining('message="Session record not published"'))
-    })
+    }),
   )
 })

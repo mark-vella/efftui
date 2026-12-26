@@ -18,7 +18,7 @@ export const Theme = Schema.Struct({
   info: HexColor,
   success: HexColor,
   warning: HexColor,
-  error: HexColor
+  error: HexColor,
 })
 
 export type Theme = typeof Theme.Type

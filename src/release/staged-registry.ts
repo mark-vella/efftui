@@ -1,15 +1,16 @@
-import { BunHttpServer } from "@effect/platform-bun"
 import { Array, Effect, FileSystem, Option, Path, Record, Schema } from "effect"
 import { Digest } from "effect/crypto"
 import { Base64 } from "effect/encoding"
 import { HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http"
 
+import { BunHttpServer } from "@effect/platform-bun"
+
 import { packedManifest } from "./npm.ts"
 
 const Manifest = Schema.fromJsonString(
   Schema.StructWithRest(Schema.Struct({ name: Schema.String, version: Schema.String }), [
-    Schema.Record(Schema.String, Schema.Json)
-  ])
+    Schema.Record(Schema.String, Schema.Json),
+  ]),
 )
 
 const decodeManifest = Schema.decodeEffect(Manifest)
@@ -25,7 +26,7 @@ const tarballPath = /^\/-\/([^/]+)$/
  */
 export const serveStaged = Effect.fn("Release.serveStaged")(function* (
   tarballs: ReadonlyArray<string>,
-  distTag: string
+  distTag: string,
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -47,13 +48,13 @@ export const serveStaged = Effect.fn("Release.serveStaged")(function* (
         versions: {
           [manifest.version]: {
             ...manifest,
-            dist: { tarball: `${url}/-/${file}`, integrity: `sha512-${Base64.encode(digest)}` }
-          }
-        }
+            dist: { tarball: `${url}/-/${file}`, integrity: `sha512-${Base64.encode(digest)}` },
+          },
+        },
       }
 
       return { file, bytes, packument }
-    })
+    }),
   )
 
   const packuments = Record.fromEntries(Array.map(packages, ({ packument }) => [packument.name, packument]))
@@ -63,7 +64,7 @@ export const serveStaged = Effect.fn("Release.serveStaged")(function* (
     const [requested = ""] = request.url.replaceAll(/%2f/gi, "/").split("?")
 
     const tarball = Option.flatMap(Option.fromNullishOr(tarballPath.exec(requested)?.[1]), (file) =>
-      Record.get(files, file)
+      Record.get(files, file),
     )
 
     return Option.match(tarball, {
@@ -71,8 +72,8 @@ export const serveStaged = Effect.fn("Release.serveStaged")(function* (
       onNone: () =>
         Option.match(Record.get(packuments, requested.slice(1)), {
           onSome: (packument) => HttpServerResponse.jsonUnsafe(packument),
-          onNone: () => notFound
-        })
+          onNone: () => notFound,
+        }),
     })
   })
 

@@ -17,14 +17,14 @@ const inspectorError = (error: InspectorClient.InspectorError) =>
         inspectorFailure.InspectorCommandFailed.make({
           method: reason.method,
           code: reason.code,
-          detail: reason.detail
+          detail: reason.detail,
         }),
       InspectorTimedOut: (reason) =>
         inspectorFailure.InspectorTimedOut.make({ method: reason.method, timeout: reason.timeout }),
       InspectorUnresponsive: (reason) =>
         inspectorFailure.InspectorUnresponsive.make({ url: reason.url, timeout: reason.timeout }),
-      InspectorResponseInvalid: (reason) => inspectorFailure.InspectorResponseInvalid.make({ method: reason.method })
-    })
+      InspectorResponseInvalid: (reason) => inspectorFailure.InspectorResponseInvalid.make({ method: reason.method }),
+    }),
   })
 
 const instrumentationFailed = (error: EffectDebugger.InstrumentationFailed) =>
@@ -35,8 +35,8 @@ const instrumentationConflict = (error: EffectDebugger.InstrumentationConflict) 
     reason: Match.valueTags(error.reason, {
       ForeignInstrumentation: (reason) =>
         instrumentationOwner.ForeignInstrumentation.make({ owner: reason.owner, version: reason.version }),
-      CurrentFiberHookTaken: () => instrumentationOwner.CurrentFiberHookTaken.make({})
-    })
+      CurrentFiberHookTaken: () => instrumentationOwner.CurrentFiberHookTaken.make({}),
+    }),
   })
 
 const fiberNotFound = (error: EffectDebugger.FiberNotFound) => new DebuggerApi.FiberNotFound({ fiberId: error.fiberId })
@@ -50,5 +50,5 @@ export const interruptFailures = { ...debuggerFailures, FiberNotFound: fiberNotF
 export const attachFailures = {
   ...debuggerFailures,
   InstrumentationConflict: instrumentationConflict,
-  DebuggerAlreadyAttached: () => new DebuggerApi.DebuggerAlreadyAttached()
+  DebuggerAlreadyAttached: () => new DebuggerApi.DebuggerAlreadyAttached(),
 }

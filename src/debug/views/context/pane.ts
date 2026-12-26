@@ -1,8 +1,5 @@
 import { Array, Option } from "effect"
 
-import { CommandMap } from "@efftui/keymap/keybind.ts"
-import * as Details from "@efftui/ui/details.ts"
-import { firstLine } from "@efftui/ui/display-text.ts"
 import {
   copied,
   countedNames,
@@ -13,12 +10,15 @@ import {
   hint,
   paneDetails,
   prose,
-  valueLines
+  valueLines,
 } from "@efftui/debug/details.ts"
 import type { PaneText, SelectedPath } from "@efftui/debug/details.ts"
 import { panelPane } from "@efftui/debug/panel.ts"
 import type { DetailsOf, PanelContext } from "@efftui/debug/panel.ts"
 import { knownChildren, NodeChildren } from "@efftui/debug/tree.ts"
+import { CommandMap } from "@efftui/keymap/keybind.ts"
+import * as Details from "@efftui/ui/details.ts"
+import { firstLine } from "@efftui/ui/display-text.ts"
 
 export const noSourceLocation = "Services have no source location"
 
@@ -26,19 +26,19 @@ export const contextText: PaneText = {
   title: "Selected service",
   things: "services",
   running: "Pause to inspect the services of the paused fiber.",
-  empty: () => ({ title: "No services", reason: "the program paused outside any fiber" })
+  empty: () => ({ title: "No services", reason: "the program paused outside any fiber" }),
 }
 
 const propertiesOf = (context: PanelContext, path: SelectedPath) =>
   Option.map(
     knownChildren(context.tree, path.selected.node),
-    Array.map(({ label }) => label)
+    Array.map(({ label }) => label),
   )
 
 const propertiesSummary = (properties: Option.Option<ReadonlyArray<string>>) =>
   Option.match(properties, {
     onNone: () => "properties not loaded",
-    onSome: (names) => `${names.length} ${names.length === 1 ? "property" : "properties"}`
+    onSome: (names) => `${names.length} ${names.length === 1 ? "property" : "properties"}`,
   })
 
 const serviceDetails = (context: PanelContext) => (path: SelectedPath, columns: number) => {
@@ -47,7 +47,7 @@ const serviceDetails = (context: PanelContext) => (path: SelectedPath, columns: 
 
   const key = Array.join(
     Array.map(path.rows, ({ node }) => node.label),
-    " › "
+    " › ",
   )
 
   const parent = Array.get(path.rows, path.rows.length - 2)
@@ -55,7 +55,7 @@ const serviceDetails = (context: PanelContext) => (path: SelectedPath, columns: 
 
   const intro = Option.match(parent, {
     onNone: () => "A service in the paused fiber's context.",
-    onSome: (holder) => `A property of ${holder.node.label}.`
+    onSome: (holder) => `A property of ${holder.node.label}.`,
   })
 
   return {
@@ -66,29 +66,29 @@ const serviceDetails = (context: PanelContext) => (path: SelectedPath, columns: 
       ...facts.whole("Key", key, copied("the key", key)),
       ...Option.match(properties, {
         onNone: () => [Details.fact("Props", "not loaded", Option.none(), "muted")],
-        onSome: (names) => facts.whole("Props", countedNames(names), copied("the properties", Array.join(names, ", ")))
+        onSome: (names) => facts.whole("Props", countedNames(names), copied("the properties", Array.join(names, ", "))),
       }),
       fiberFact(context.facts.current),
       ...prose(`${noSourceLocation}.`, columns),
       ...Details.group("Value", valueLines(selected.node.label, selected.node.detail, columns)),
       ...Details.group("Actions", [
         ...(NodeChildren.guards.Leaf(selected.node.children) ? [] : [hint("Expand", CommandMap.tree_toggle)]),
-        hint("Copy value", CommandMap.value_copy)
-      ])
+        hint("Copy value", CommandMap.value_copy),
+      ]),
     ],
     summary: [
       {
         line: Details.title(fittedSegments([selected.node.label, firstLine(selected.node.detail)], columns)),
-        rank: 0
+        rank: 0,
       },
       {
         line: Details.text(
-          fittedSegments([propertiesSummary(properties), currentFiberText(context.facts.current)], columns)
+          fittedSegments([propertiesSummary(properties), currentFiberText(context.facts.current)], columns),
         ),
-        rank: 1
+        rank: 1,
       },
-      { line: Details.text(`${noSourceLocation}.`, "muted"), rank: 2 }
-    ]
+      { line: Details.text(`${noSourceLocation}.`, "muted"), rank: 2 },
+    ],
   }
 }
 

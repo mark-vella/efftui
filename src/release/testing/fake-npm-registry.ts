@@ -1,6 +1,7 @@
-import { BunHttpServer } from "@effect/platform-bun"
 import { Array, ConfigProvider, Context, Effect, Layer, Option, Record, Ref, Schema } from "effect"
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http"
+
+import { BunHttpServer } from "@effect/platform-bun"
 
 export const fakeNpmToken = "npm_fake_0123456789abcdef"
 
@@ -18,7 +19,7 @@ type State = {
 const PublishBody = Schema.Struct({
   name: Schema.String,
   "dist-tags": Schema.Record(Schema.String, Schema.String),
-  versions: Schema.Record(Schema.String, Schema.Struct({ name: Schema.String, version: Schema.String }))
+  versions: Schema.Record(Schema.String, Schema.Struct({ name: Schema.String, version: Schema.String })),
 })
 
 const notFound = HttpServerResponse.jsonUnsafe({ error: "Not found" }, { status: 404 })
@@ -54,12 +55,12 @@ export class FakeNpmRegistry extends Context.Service<
         published: [],
         puts: [],
         requests: [],
-        failingPut: Option.none()
+        failingPut: Option.none(),
       })
 
       const versionsOf = (name: string) =>
         Ref.get(state).pipe(
-          Effect.map((current) => Array.filter(current.published, (published) => published.name === name))
+          Effect.map((current) => Array.filter(current.published, (published) => published.name === name)),
         )
 
       const packument = Effect.gen(function* () {
@@ -72,8 +73,8 @@ export class FakeNpmRegistry extends Context.Service<
             HttpServerResponse.jsonUnsafe({
               name,
               "dist-tags": { latest: Array.lastNonEmpty(found).version },
-              versions: Record.fromEntries(Array.map(found, (published) => [published.version, published]))
-            })
+              versions: Record.fromEntries(Array.map(found, (published) => [published.version, published])),
+            }),
         })
       })
 
@@ -85,7 +86,7 @@ export class FakeNpmRegistry extends Context.Service<
 
         return Option.match(
           Array.findFirst(versions, (published) => published.version === requestedVersion),
-          { onNone: () => notFound, onSome: (published) => HttpServerResponse.jsonUnsafe(published) }
+          { onNone: () => notFound, onSome: (published) => HttpServerResponse.jsonUnsafe(published) },
         )
       })
 
@@ -96,12 +97,12 @@ export class FakeNpmRegistry extends Context.Service<
         const put: RecordedPut = {
           name: body.name,
           version: Array.join(versions, ","),
-          distTags: Record.keys(body["dist-tags"])
+          distTags: Record.keys(body["dist-tags"]),
         }
 
         const rejected = yield* Ref.modify(state, (current): [boolean, State] => [
           Option.contains(current.failingPut, current.puts.length + 1),
-          { ...current, puts: [...current.puts, put] }
+          { ...current, puts: [...current.puts, put] },
         ])
 
         if (rejected) {
@@ -113,7 +114,7 @@ export class FakeNpmRegistry extends Context.Service<
         if (Array.some(existing, (published) => Array.contains(versions, published.version))) {
           return HttpServerResponse.jsonUnsafe(
             { error: "You cannot publish over the previously published versions" },
-            { status: 403 }
+            { status: 403 },
           )
         }
 
@@ -121,8 +122,8 @@ export class FakeNpmRegistry extends Context.Service<
           ...current,
           published: [
             ...current.published,
-            ...Array.map(versions, (published) => ({ name: body.name, version: published }))
-          ]
+            ...Array.map(versions, (published) => ({ name: body.name, version: published })),
+          ],
         }))
 
         return HttpServerResponse.jsonUnsafe({ ok: true }, { status: 201 })
@@ -131,17 +132,17 @@ export class FakeNpmRegistry extends Context.Service<
       const routes = HttpRouter.addAll([
         HttpRouter.route("GET", "/:name", packument),
         HttpRouter.route("GET", "/:name/:version", version),
-        HttpRouter.route("PUT", "/:name", publish)
+        HttpRouter.route("PUT", "/:name", publish),
       ])
 
       const record = Effect.fnUntraced(function* <E, R>(
-        app: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+        app: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
       ) {
         const request = yield* HttpServerRequest.HttpServerRequest
 
         yield* Ref.update(state, (current) => ({
           ...current,
-          requests: [...current.requests, `${request.method} ${request.url}`]
+          requests: [...current.requests, `${request.method} ${request.url}`],
         }))
 
         return yield* app
@@ -160,10 +161,10 @@ export class FakeNpmRegistry extends Context.Service<
             published: Array.map(current.published, (published) =>
               published.name === name && published.version === deprecatedVersion
                 ? { ...published, deprecated: "deprecated by the fake" }
-                : published
-            )
+                : published,
+            ),
           })),
-        npmrc: `registry=${url}\n@markvella:registry=${url}\n${host}:_authToken=${fakeNpmToken}\n`
+        npmrc: `registry=${url}\n@markvella:registry=${url}\n${host}:_authToken=${fakeNpmToken}\n`,
       })
 
       return Layer.mergeAll(
@@ -171,9 +172,9 @@ export class FakeNpmRegistry extends Context.Service<
         HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true, middleware: record }),
         ConfigProvider.layerAdd(
           ConfigProvider.fromUnknown({ EFFTUI_NPM_REGISTRY: url, EFFTUI_NPM_PROVENANCE: "false" }),
-          { asPrimary: true }
-        )
+          { asPrimary: true },
+        ),
       )
-    })
+    }),
   ).pipe(Layer.provideMerge(BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 })))
 }

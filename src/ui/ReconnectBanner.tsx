@@ -1,15 +1,16 @@
 import { Option } from "effect"
 
 import { describeDisconnect, Disconnect, RemoteConnection } from "@efftui/remote/RemoteSession.ts"
-import { headerRows } from "./layout-budget.ts"
+
 import { SafeText } from "./SafeText.tsx"
+import { headerRows } from "./layout-budget.ts"
 import { useTheme } from "./use-theme.ts"
 
 const lostConnection = (link: Option.Option<RemoteConnection>) =>
   Option.flatMap(link, (connection) =>
     RemoteConnection.$is("Reconnecting")(connection) && !Disconnect.$is("ResyncRequired")(connection.reason)
       ? Option.some(connection)
-      : Option.none()
+      : Option.none(),
   )
 
 /** One row over the top of the body while the connection to the session is lost, until it is back. */
@@ -33,6 +34,6 @@ export const ReconnectBanner = ({ link }: { readonly link: Option.Option<RemoteC
           {`session connection lost: ${describeDisconnect(reason)} · reconnecting, attempt ${attempt}`}
         </SafeText>
       </box>
-    )
+    ),
   })
 }

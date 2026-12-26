@@ -1,9 +1,4 @@
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
-import { fileURLToPath } from "node:url"
-import { BunFileSystem, BunPath } from "@effect/platform-bun"
 import {
   Array,
   ConfigProvider,
@@ -17,10 +12,14 @@ import {
   Option,
   Path,
   Ref,
-  Stream
+  Stream,
 } from "effect"
 import { TestClock } from "effect/testing"
+import { fileURLToPath } from "node:url"
 
+import { BunFileSystem, BunPath } from "@effect/platform-bun"
+import { withStateFileLogs } from "@efftui/app/logger.ts"
+import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import { DebugAuthority, DebuggerChange, DebuggerState, DetachReason } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState, EffectDebugger } from "@efftui/debugger/EffectDebugger.ts"
@@ -28,9 +27,11 @@ import { InspectorConnectFailed, InspectorError, InspectorTimedOut } from "@efft
 import type { Dialect } from "@efftui/debugger/InspectorClient.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "@efftui/debugger/fixtures/inspectable-process.ts"
-import { withStateFileLogs } from "@efftui/app/logger.ts"
 import { attachedTo, checkoutSession, checkoutUrl, debugOver, debugThrough } from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
+
 import { DebugControl } from "./control.ts"
 import { plainProblem } from "./problem.ts"
 import { sessionMachine, SessionView, sessionView } from "./session.ts"
@@ -71,8 +72,8 @@ const pauses: Array<{
   line: number
   pauseRequest: string
 }> = [
-  { runtime: "node", dialect: "Cdp", reason: "other", line: 8, pauseRequest: "other" },
-  { runtime: "bun", dialect: "WebKit", reason: "DebuggerStatement", line: 7, pauseRequest: "PauseOnNextStatement" }
+  { runtime: "node", dialect: "Cdp", reason: "other", line: 9, pauseRequest: "other" },
+  { runtime: "bun", dialect: "WebKit", reason: "DebuggerStatement", line: 7, pauseRequest: "PauseOnNextStatement" },
 ]
 
 describe.each(pauses)(
@@ -94,14 +95,14 @@ describe.each(pauses)(
               dialect: Option.some(dialect),
               pause: Option.some({
                 reason,
-                location: Option.some({ path: fixturePath("pausing-program.ts"), line, column: 3 })
+                location: Option.some({ path: fixturePath("pausing-program.ts"), line, column: 3 }),
               }),
-              problem: Option.none()
-            })
+              problem: Option.none(),
+            }),
           )
           expect(detached).toEqual(SessionView.cases.Detached.make({ agentEnded: Option.none() }))
         }),
-      debuggeeTestTimeout
+      debuggeeTestTimeout,
     )
 
     it.live(
@@ -122,11 +123,11 @@ describe.each(pauses)(
             SessionView.cases.Attached.make({
               dialect: Option.some(dialect),
               pause: Option.none(),
-              problem: Option.none()
-            })
+              problem: Option.none(),
+            }),
           )
         }),
-      debuggeeTestTimeout
+      debuggeeTestTimeout,
     )
 
     it.live(
@@ -143,13 +144,13 @@ describe.each(pauses)(
           expect(failed).toEqual(
             SessionView.cases.Failed.make({
               problem: Option.some("the debuggee disconnected"),
-              remedy: "StartDebuggee"
-            })
+              remedy: "StartDebuggee",
+            }),
           )
         }),
-      debuggeeTestTimeout
+      debuggeeTestTimeout,
     )
-  }
+  },
 )
 
 it.live(
@@ -166,11 +167,11 @@ it.live(
       expect(failed).toEqual(
         SessionView.cases.Failed.make({
           problem: Option.some("another debugger is attached to the debuggee"),
-          remedy: "FreeDebuggee"
-        })
+          remedy: "FreeDebuggee",
+        }),
       )
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 it.live(
@@ -188,13 +189,13 @@ it.live(
       expect(failed).toEqual(
         SessionView.cases.Failed.make({
           problem: Option.some(
-            `the debuggee at ${debuggee.url.href} did not answer within 3s (another debugger may be holding it paused)`
+            `the debuggee at ${debuggee.url.href} did not answer within 3s (another debugger may be holding it paused)`,
           ),
-          remedy: "FreeDebuggee"
-        })
+          remedy: "FreeDebuggee",
+        }),
       )
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 it.effect("an address that is not a ws:// URL fails without connecting", () =>
@@ -205,10 +206,10 @@ it.effect("an address that is not a ws:// URL fails without connecting", () =>
     expect(failed).toEqual(
       SessionView.cases.Failed.make({
         problem: Option.some("Use the ws:// or wss:// inspector URL printed by node --inspect or bun --inspect"),
-        remedy: "StartDebuggee"
-      })
+        remedy: "StartDebuggee",
+      }),
     )
-  })
+  }),
 )
 
 it.live(
@@ -221,13 +222,13 @@ it.live(
       expect(failed).toEqual(
         SessionView.cases.Failed.make({
           problem: Option.some(
-            "could not connect to the inspector at ws://127.0.0.1:1/nobody; check that the program is running and that this is its current inspector URL"
+            "could not connect to the inspector at ws://127.0.0.1:1/nobody; check that the program is running and that this is its current inspector URL",
           ),
-          remedy: "StartDebuggee"
-        })
+          remedy: "StartDebuggee",
+        }),
       )
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 it.live(
@@ -239,12 +240,12 @@ it.live(
       const stateHome = yield* fs.makeTempDirectoryScoped()
 
       const stateFileLogs = withStateFileLogs(Layer.empty).pipe(
-        Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_STATE_HOME: stateHome })))
+        Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_STATE_HOME: stateHome }))),
       )
 
       yield* attachTo("ws://127.0.0.1:1/nobody").pipe(
         Effect.flatMap((actor) => reach(actor, isFailed)),
-        Effect.provide(stateFileLogs)
+        Effect.provide(stateFileLogs),
       )
 
       const log = yield* fs.readFileString(path.join(stateHome, "efftui", "log", "tui.log"))
@@ -252,10 +253,10 @@ it.live(
 
       expect(failures).toHaveLength(1)
       expect(failures[0]).toEndWith(
-        'message="InspectorError: could not connect to the inspector at ws://127.0.0.1:1/nobody; check that the program is running and that this is its current inspector URL (cause: ~effect/socket/Socket/SocketError: An error occurred during Open)"'
+        'message="InspectorError: could not connect to the inspector at ws://127.0.0.1:1/nobody; check that the program is running and that this is its current inspector URL (cause: ~effect/socket/Socket/SocketError: An error occurred during Open)"',
       )
     }).pipe(Effect.provide([BunFileSystem.layer, BunPath.layer])),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 it.live(
@@ -272,7 +273,7 @@ it.live(
 
       expect(reopened.context.draft).toBe("ws://127.0.0.1:1/first")
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 const agent = { kind: "agent", name: "claude" } as const
@@ -285,7 +286,7 @@ const agentAttached = Effect.fnUntraced(function* (runtime: InspectorRuntime) {
   const attached = yield* authority.attach({ consumer: agent, lease: Option.none(), url: debuggee.url })
   yield* authority.changes.pipe(
     Stream.filter(({ status }) => DebuggerState.guards.Paused(status.state)),
-    Stream.runHead
+    Stream.runHead,
   )
 
   return { debuggee, authority, attached }
@@ -306,12 +307,12 @@ it.live(
 
       expect(isPaused(refused)).toBe(true)
       expect(Option.getOrElse(problemOf(refused), () => "")).toMatch(
-        /^agent:claude holds the debugger \(last seen \d+s ago\)$/
+        /^agent:claude holds the debugger \(last seen \d+s ago\)$/,
       )
       expect(status.attachmentGeneration).toBe(attached.attachmentGeneration)
       expect(Option.map(status.controller, ({ consumer }) => consumer)).toEqual(Option.some(agent))
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 it.live(
@@ -329,7 +330,7 @@ it.live(
       expect(Option.getOrElse(problemOf(refused), () => "")).toStartWith("agent:claude holds the debugger")
       expect(status.attachmentGeneration).toBe(attached.attachmentGeneration)
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 it.live(
@@ -348,23 +349,25 @@ it.live(
 
       const blocked = yield* waitFor(
         actor,
-        (snapshot) => !snapshot.context.status.agentControl && SessionView.guards.Detached(sessionView(snapshot))
+        (snapshot) => !snapshot.context.status.agentControl && SessionView.guards.Detached(sessionView(snapshot)),
       )
 
       expect(allowed.context.status.agentControl).toBe(true)
       expect(Option.isNone(blocked.context.status.controller)).toBe(true)
     }),
-  debuggeeTestTimeout
+  debuggeeTestTimeout,
 )
 
 const timingOut = attachedTo(
   {
     ...checkoutSession,
     pause: Effect.fail(
-      new InspectorError({ reason: new InspectorTimedOut({ method: "Debugger.pause", timeout: Duration.seconds(10) }) })
-    )
+      new InspectorError({
+        reason: new InspectorTimedOut({ method: "Debugger.pause", timeout: Duration.seconds(10) }),
+      }),
+    ),
   },
-  { state: DebuggeeState.Running() }
+  { state: DebuggeeState.Running() },
 )
 
 it.effect("a pause the debuggee never answered shows that its outcome is unknown", () =>
@@ -381,17 +384,17 @@ it.effect("a pause the debuggee never answered shows that its outcome is unknown
         pause: Option.none(),
         problem: Option.some(
           plainProblem(
-            "pause got no answer within 10s; whether it acted is unknown. Check debugger state and the fiber list before another command"
-          )
-        )
-      })
+            "pause got no answer within 10s; whether it acted is unknown. Check debugger state and the fiber list before another command",
+          ),
+        ),
+      }),
     )
-  }).pipe(Effect.provide(timingOut))
+  }).pipe(Effect.provide(timingOut)),
 )
 
 const runningCheckout = {
   ...checkoutSession,
-  state: Stream.make(DebuggeeState.Running()).pipe(Stream.concat(Stream.never))
+  state: Stream.make(DebuggeeState.Running()).pipe(Stream.concat(Stream.never)),
 }
 
 it.effect("ATTACH.SUBMIT while agent control is turning off behind an agent's command still detaches the agent", () =>
@@ -402,12 +405,12 @@ it.effect("ATTACH.SUBMIT while agent control is turning off behind an agent's co
 
     const session = {
       ...runningCheckout,
-      pause: Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(held)))
+      pause: Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(held))),
     }
 
     const current = CurrentSession.of({
       attach: () => Effect.succeed(session),
-      detach: Ref.update(detaches, (count) => count + 1)
+      detach: Ref.update(detaches, (count) => count + 1),
     })
 
     const revoked = yield* Effect.gen(function* () {
@@ -420,7 +423,7 @@ it.effect("ATTACH.SUBMIT while agent control is turning off behind an agent's co
       const { lease, attachmentGeneration } = yield* authority.attach({
         consumer: agent,
         lease: Option.none(),
-        url: checkoutUrl
+        url: checkoutUrl,
       })
 
       const pausing = yield* authority.pause({ lease: Option.some(lease), attachmentGeneration }).pipe(Effect.forkChild)
@@ -429,7 +432,7 @@ it.effect("ATTACH.SUBMIT while agent control is turning off behind an agent's co
       yield* send(actor, { type: "AGENT_CONTROL.TOGGLE" })
       yield* Effect.yieldNow.pipe(
         Effect.andThen(authority.status),
-        Effect.repeat({ until: (status) => Option.isNone(status.controller) })
+        Effect.repeat({ until: (status) => Option.isNone(status.controller) }),
       )
       yield* send(actor, { type: "ATTACH.EDIT", draft: checkoutUrl.href })
       yield* send(actor, { type: "ATTACH.SUBMIT" })
@@ -439,17 +442,17 @@ it.effect("ATTACH.SUBMIT while agent control is turning off behind an agent's co
 
       return yield* authority.changes.pipe(
         Stream.filter(({ change }) => DebuggerChange.guards.Detached(change)),
-        Stream.runHead
+        Stream.runHead,
       )
     }).pipe(Effect.provide(debugThrough(current)))
 
     expect(Option.map(revoked, ({ change }) => change)).toEqual(
       Option.some(
-        DebuggerChange.cases.Detached.make({ holder: agent, reason: DetachReason.cases.AgentControlRevoked.make({}) })
-      )
+        DebuggerChange.cases.Detached.make({ holder: agent, reason: DetachReason.cases.AgentControlRevoked.make({}) }),
+      ),
     )
     expect(yield* Ref.get(detaches)).toBe(1)
-  })
+  }),
 )
 
 it.effect("DETACH after a failed re-attach releases the TUI's lease, so an agent can then take the debugger", () =>
@@ -460,10 +463,10 @@ it.effect("DETACH after a failed re-attach releases the TUI's lease, so an agent
       attach: (url) =>
         url.href === unreachable
           ? Effect.fail(
-              new InspectorError({ reason: new InspectorConnectFailed({ url: url.href, cause: Option.none() }) })
+              new InspectorError({ reason: new InspectorConnectFailed({ url: url.href, cause: Option.none() }) }),
             )
           : Effect.succeed(runningCheckout),
-      detach: Effect.void
+      detach: Effect.void,
     })
 
     const outcome = yield* Effect.gen(function* () {
@@ -485,7 +488,7 @@ it.effect("DETACH after a failed re-attach releases the TUI's lease, so an agent
 
     expect(outcome.detached).toEqual(SessionView.cases.Detached.make({ agentEnded: Option.none() }))
     expect(outcome.granted.lease.length).toBeGreaterThan(0)
-  })
+  }),
 )
 
 it.effect("an agent detached for sending nothing within the idle bound leaves the debug section saying so", () =>
@@ -503,7 +506,7 @@ it.effect("an agent detached for sending nothing within the idle bound leaves th
     }).pipe(Effect.provide(debugOver(runningCheckout)))
 
     expect(SessionView.guards.Detached(view) ? view.agentEnded : Option.none()).toEqual(
-      Option.some("agent:claude's debug session ended because its holder sent nothing for 3m")
+      Option.some("agent:claude's debug session ended because its holder sent nothing for 3m"),
     )
-  })
+  }),
 )

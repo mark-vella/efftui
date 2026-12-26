@@ -1,6 +1,4 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { rgbToHex, RGBA } from "@opentui/core"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { ConfigProvider, Duration, FileSystem, Layer, Ref } from "effect"
 import type { Scope } from "effect"
 
@@ -13,9 +11,12 @@ import {
   noticeRow,
   press,
   pressLeader,
-  startSession
+  startSession,
 } from "@efftui/testing/app-session.ts"
 import { onDisk, readOnceWritten, temporaryDirectory } from "@efftui/testing/disk.ts"
+import { rgbToHex, RGBA } from "@opentui/core"
+import type { TestRendererSetup } from "@opentui/core/testing"
+
 import { builtInThemes } from "./catalog.ts"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
@@ -33,13 +34,13 @@ const homeConfiguredFor = async (theme: string, stateHome: "directory" | "file")
   return {
     scope,
     environment: { XDG_CONFIG_HOME: `${home}/config`, XDG_STATE_HOME: `${home}/state` },
-    stateFile: `${home}/state/efftui/state.json`
+    stateFile: `${home}/state/efftui/state.json`,
   }
 }
 
 const appIn = ({ environment }: Home) =>
   appLayer(Terminal.layerRecording(Ref.makeUnsafe<ReadonlyArray<string>>([]))).pipe(
-    Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown(environment)))
+    Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown(environment))),
   )
 
 const chooseTheNextTheme = async (setup: TestRendererSetup) => {
@@ -113,7 +114,7 @@ describe("the theme chosen in the picker", () => {
 
     expect(appBackground(setup)).toBe(builtInThemes.gruvbox.palette.background)
     expect(noticeRow(setup)?.trim()).toMatch(
-      /^Theme active; not saved: could not write \/.+\/state\/efftui\/state\.json\. Check file and directory access\.$/
+      /^Theme active; not saved: could not write \/.+\/state\/efftui\/state\.json\. Check file and directory access\.$/,
     )
   })
 })

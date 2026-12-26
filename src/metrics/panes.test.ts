@@ -8,25 +8,26 @@ import { counter, frequency, gauge, observedHistogram, summary } from "@efftui/t
 import * as Details from "@efftui/ui/details.ts"
 import { cellWidth } from "@efftui/ui/display-text.ts"
 import { ChartsSplit, chartsSplit, inside } from "@efftui/ui/layout-budget.ts"
+
+import { rowText } from "./Run.ts"
 import type { MetricsFacts } from "./facts.ts"
 import { noHistory, recordSnapshot } from "./history.ts"
 import { toMetricViews } from "./metric-view.ts"
 import { PollingStatus } from "./polling.ts"
-import { rowText } from "./Run.ts"
 import { TreeRow, treeRows } from "./tree.ts"
 import { chartDetailsWindow, chartsPane } from "./views/charts/pane.ts"
 import { metricDetails, treeLine, treeNames } from "./views/tree/pane.ts"
 
 const contextOf = (
   polls: Array.NonEmptyReadonlyArray<ReadonlyArray<DevToolsSchema.Metric>>,
-  body: Viewport
+  body: Viewport,
 ): MetricsFacts => {
   const snapshots = Array.map(polls, (metrics) => DevToolsSchema.MetricsSnapshot.make({ metrics }))
 
   return {
     views: toMetricViews(Array.lastNonEmpty(snapshots)),
     history: Array.reduce(snapshots, noHistory, (history, snapshot, index) =>
-      recordSnapshot(history, snapshot, DateTime.makeUnsafe(index * 500))
+      recordSnapshot(history, snapshot, DateTime.makeUnsafe(index * 500)),
     ),
     status: PollingStatus.cases.Polling.make({ clientId: ClientId.make(1) }),
     interval: Duration.millis(500),
@@ -36,7 +37,7 @@ const contextOf = (
     expansion: {},
     cursor: Option.none(),
     shown: "charts",
-    body
+    body,
   }
 }
 
@@ -64,11 +65,11 @@ const numbersFit = (lines: ReadonlyArray<string>, columns: number) =>
 
 const headerColumns = ChartsSplit.$match({
   Beside: ({ roomy, details }) => inside(details, roomy).columns,
-  Stacked: ({ distribution }) => inside(distribution, false).columns
+  Stacked: ({ distribution }) => inside(distribution, false).columns,
 })
 
 const bodies = Array.flatMap(Array.range(16, 40), (step) =>
-  Array.map([12, 22, 33, 38], (rows): Viewport => ({ columns: step * 5, rows }))
+  Array.map([12, 22, 33, 38], (rows): Viewport => ({ columns: step * 5, rows })),
 )
 
 const magnitudes = [3.25, 1234.5, 98_765_432.1, 123_456_789_012_345, 1e30, 3e100, 8e307]
@@ -81,8 +82,8 @@ const headerOf = (context: MetricsFacts) =>
     (offset) =>
       Option.match(chartsPane(context, { ...atTop, details: offset }).details, {
         onNone: () => [],
-        onSome: (details) => Array.map([...details.header, ...details.distribution], rowText)
-      })
+        onSome: (details) => Array.map([...details.header, ...details.distribution], rowText),
+      }),
   )
 
 describe("numbers in the Metrics details", () => {
@@ -99,11 +100,11 @@ describe("numbers in the Metrics details", () => {
           min: readsAfter(text, /polled min (\S+)/, value),
           max: readsAfter(text, /polled max (\S+)/, value * 2),
           mean: readsAfter(text, /mean (\S+) of 2/, value * 1.5),
-          fits: numbersFit(lines, columns)
+          fits: numbersFit(lines, columns),
         }
 
         return Record.every(read, (ok) => ok) ? [] : [{ value, body, read, lines }]
-      })
+      }),
     )
 
     expect(failures).toEqual([])
@@ -133,9 +134,9 @@ describe("numbers in the Metrics details", () => {
               "s",
               [[0.5, value]],
               { count: 2, sum: value * 2, min: value, max: value * 2 },
-              { attributes: { unit: "ms" } }
-            )
-          ]
+              { attributes: { unit: "ms" } },
+            ),
+          ],
         })
 
         const view = Array.getUnsafe(toMetricViews(snapshot), 0)
@@ -147,13 +148,13 @@ describe("numbers in the Metrics details", () => {
 
         const typeLine = Array.join(
           Array.flatMap(lines, (line) =>
-            Details.DetailLine.$is("Text")(line) && line.tone === "text" ? [line.text] : []
+            Details.DetailLine.$is("Text")(line) && line.tone === "text" ? [line.text] : [],
           ),
-          " "
+          " ",
         )
 
         const rows = Array.map(Array.filter(treeRows([view], { [view.key]: true }), TreeRow.$is("Detail")), (row) =>
-          rowText(treeLine(row, columns, treeNames([view], [view], columns)))
+          rowText(treeLine(row, columns, treeNames([view], [view], columns))),
         )
 
         const read = {
@@ -163,19 +164,19 @@ describe("numbers in the Metrics details", () => {
             (fact) =>
               Details.DetailLine.$is("Fact")(fact) &&
               reads(fact.value.split(" ")[0], value) &&
-              cellWidth(fact.value) <= columns - Details.mostFactLabelCells(columns)
+              cellWidth(fact.value) <= columns - Details.mostFactLabelCells(columns),
           ),
           sum: reads(
             /Sum\s+(\S+) ms$/.exec(
-              Array.findFirst(rows, (row) => row.includes("Sum")).pipe(Option.getOrElse(() => ""))
+              Array.findFirst(rows, (row) => row.includes("Sum")).pipe(Option.getOrElse(() => "")),
             )?.[1],
-            value * 2
+            value * 2,
           ),
-          rows: numbersFit(rows, columns)
+          rows: numbersFit(rows, columns),
         }
 
         return Record.every(read, (ok) => ok) ? [] : [{ value, columns, read, rows }]
-      })
+      }),
     )
 
     expect(failures).toEqual([])
@@ -183,7 +184,7 @@ describe("numbers in the Metrics details", () => {
 
   test("two polls of 1e308 read a mean of 1E308", () => {
     expect(
-      Array.get(headerOf(contextOf([[gauge("g", 1e308)], [gauge("g", 1e308)]], { columns: 158, rows: 36 })), 1)
+      Array.get(headerOf(contextOf([[gauge("g", 1e308)], [gauge("g", 1e308)]], { columns: 158, rows: 36 })), 1),
     ).toEqual(Option.some("value 1E308 · polled min 1E308 · polled max 1E308 · mean 1E308 of 2 polls"))
   })
 })
@@ -198,22 +199,22 @@ describe("series that share an id in the Metrics Tree", () => {
       [{ route: "/a common=foo" }, { route: "/a", common: "foo" }],
       [{ route: "/a\u0007" }, { route: "/a\t" }, { route: "/a\u0008" }],
       [{ route: "/a\u2028b" }, { route: "/a b" }, { route: "/a\u00a0b" }],
-      [{ route: 'x"y' }, { route: String.raw`x\"y` }, { route: "x" }]
+      [{ route: 'x"y' }, { route: String.raw`x\"y` }, { route: "x" }],
     ]
 
     const tagged = Array.flatMap([5, 40, 77], (idLength) =>
       Array.flatMap([10, 75, 160], (commonLength) =>
         Array.map(routeSets, (routes) =>
           Array.map(routes, (tags) =>
-            counter(`http.${"x".repeat(idLength)}`, 1, { shared: `c-${"X".repeat(commonLength)}`, ...tags })
-          )
-        )
-      )
+            counter(`http.${"x".repeat(idLength)}`, 1, { shared: `c-${"X".repeat(commonLength)}`, ...tags }),
+          ),
+        ),
+      ),
     )
 
     const untagged = Array.map([1, 77], (idLength) => [
       counter(`${"x".repeat(idLength)}\u0007`, 1),
-      counter(`${"x".repeat(idLength)}\t`, 1)
+      counter(`${"x".repeat(idLength)}\t`, 1),
     ])
 
     const failures = Array.flatMap([...tagged, ...untagged], (metrics) => {
@@ -245,9 +246,9 @@ describe("series that share an id in the Metrics Tree", () => {
           counter("same", 1, { route: "/a common=foo" }),
           counter("same", 1, { route: "/a", common: "foo" }),
           counter("bell", 1, { route: "/a\u0007" }),
-          counter("bell", 1, { route: "/a\t" })
-        ]
-      })
+          counter("bell", 1, { route: "/a\t" }),
+        ],
+      }),
     )
 
     expect(Array.map(treeRows(views, {}), (row) => rowText(treeLine(row, 60, treeNames(views, views, 60))))).toEqual([
@@ -256,7 +257,7 @@ describe("series that share an id in the Metrics Tree", () => {
       // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun 1.4 escapes non-ASCII text inside a String.raw template (· reads \u00B7), so String.raw would change this row
       '· C bell  route="/a\\u{7}"                                  1',
       "· C same  route=/a common=foo                              1",
-      '· C same  route="/a common=foo"                            1'
+      '· C same  route="/a common=foo"                            1',
     ])
   })
 
@@ -265,18 +266,18 @@ describe("series that share an id in the Metrics Tree", () => {
       DevToolsSchema.MetricsSnapshot.make({
         metrics: [
           counter(`http.${"x".repeat(72)}`, 1, { common: `common-${"X".repeat(75)}`, route: "/a" }),
-          counter(`http.${"x".repeat(72)}`, 1, { common: `common-${"X".repeat(75)}`, route: "/b" })
-        ]
-      })
+          counter(`http.${"x".repeat(72)}`, 1, { common: `common-${"X".repeat(75)}`, route: "/b" }),
+        ],
+      }),
     )
 
     const described = toMetricViews(
       DevToolsSchema.MetricsSnapshot.make({
         metrics: [
           counter("jobs", 1, undefined, { description: "queued" }),
-          counter("jobs", 2, undefined, { description: "done" })
-        ]
-      })
+          counter("jobs", 2, undefined, { description: "done" }),
+        ],
+      }),
     )
 
     const lines = (views: typeof routes) =>
@@ -286,7 +287,7 @@ describe("series that share an id in the Metrics Tree", () => {
       "· C http.…  route=/a common=common-XXXXXXXXXXXXXXXXXXXXX…  1",
       "· C http.…  route=/b common=common-XXXXXXXXXXXXXXXXXXXXX…  1",
       "· C jobs  #1                                               2",
-      "· C jobs  #2                                               1"
+      "· C jobs  #2                                               1",
     ])
   })
 })
@@ -307,24 +308,24 @@ const intervalsIn = (text: string): ReadonlyArray<Interval> =>
   Array.map(
     [
       ...text.matchAll(
-        new RegExp(`\\((${shownNumber}), (${shownNumber})\\]|≤ (${shownNumber})|> (${shownNumber})`, "g")
-      )
+        new RegExp(`\\((${shownNumber}), (${shownNumber})\\]|≤ (${shownNumber})|> (${shownNumber})`, "g"),
+      ),
     ],
     ([, lower, upper, atMost, above]): Interval => ({
       lower: Option.map(Option.fromUndefinedOr(lower ?? above), exactly),
-      upper: Option.map(Option.fromUndefinedOr(upper ?? atMost), exactly)
-    })
+      upper: Option.map(Option.fromUndefinedOr(upper ?? atMost), exactly),
+    }),
   )
 
 const sameSide = (
   shown: Option.Option<number>,
   bound: Option.Option<number>,
-  holds: (shown: number, bound: number) => boolean
+  holds: (shown: number, bound: number) => boolean,
 ) =>
   Option.isSome(shown) === Option.isSome(bound) &&
   Option.getOrElse(
     Option.map(Option.all([shown, bound]), ([outer, inner]) => holds(outer, inner)),
-    () => true
+    () => true,
   )
 
 const contains = (shown: Interval, bucket: Interval) =>
@@ -336,7 +337,7 @@ const between = (low: number, high: number): Interval => ({ lower: Option.some(l
 const allIn = (low: number, high: number): ReadonlyArray<Interval> => [
   { lower: Option.none(), upper: Option.some(low) },
   between(low, high),
-  { lower: Option.some(high), upper: Option.none() }
+  { lower: Option.some(high), upper: Option.none() },
 ]
 
 const boundPairs: ReadonlyArray<readonly [number, number]> = [
@@ -347,7 +348,7 @@ const boundPairs: ReadonlyArray<readonly [number, number]> = [
   [-1.7976931348623157e308, 1.7976931348623157e308],
   [-1e30, 1e30],
   [-5.55555555, -5.55555554],
-  [1_234_567.891, 1_234_567.892]
+  [1_234_567.891, 1_234_567.892],
 ]
 
 const histogramIn = ([low, high]: readonly [number, number]) =>
@@ -355,10 +356,10 @@ const histogramIn = ([low, high]: readonly [number, number]) =>
     "bound",
     [
       [low, 0],
-      [high, 10]
+      [high, 10],
     ],
     { count: 10, sum: high, min: high, max: high },
-    { unit: "bytes" }
+    { unit: "bytes" },
   )
 
 const readsTruly = (lines: ReadonlyArray<string>, buckets: ReadonlyArray<Interval>) => {
@@ -379,15 +380,15 @@ const detailTexts = (lines: ReadonlyArray<Details.DetailLine>) =>
       Text: ({ text }) => text,
       Fact: ({ label, value }) => `${label} ${value}`,
       Hint: ({ text }) => text,
-      Blank: () => ""
-    })
+      Blank: () => "",
+    }),
   )
 
 const factsFit = (lines: ReadonlyArray<Details.DetailLine>, columns: number) =>
   Array.every(lines, (line) =>
     Details.DetailLine.$is("Fact")(line)
       ? numbersFit([line.value], columns - Details.mostFactLabelCells(columns))
-      : numbersFit(detailTexts([line]), columns)
+      : numbersFit(detailTexts([line]), columns),
   )
 
 const viewAndSeries = (metrics: ReadonlyArray<DevToolsSchema.Metric>) => {
@@ -407,11 +408,11 @@ describe("histogram bounds in the Metrics details", () => {
 
         const read = {
           fits: numbersFit(lines, headerColumns(chartsSplit(body))),
-          true: readsTruly(lines, allIn(...pair))
+          true: readsTruly(lines, allIn(...pair)),
         }
 
         return Record.every(read, (ok) => ok) ? [] : [{ pair, body, read, lines }]
-      })
+      }),
     )
 
     expect(failures).toEqual([])
@@ -426,7 +427,7 @@ describe("histogram bounds in the Metrics details", () => {
 
         const bucketRows = Array.map(
           Array.drop(Array.filter(treeRows([view], { [view.key]: true }), TreeRow.$is("Detail")), 4),
-          (row) => rowText(treeLine(row, columns, treeNames([view], [view], columns)))
+          (row) => rowText(treeLine(row, columns, treeNames([view], [view], columns))),
         )
 
         const rankText = Array.join(detailTexts(details.full), " ")
@@ -434,16 +435,16 @@ describe("histogram bounds in the Metrics details", () => {
         const read = {
           rows: numbersFit(bucketRows, columns),
           rowsTrue: Array.every(Array.zip(bucketRows, allIn(...pair)), ([row, bucket]) =>
-            Array.every(intervalsIn(row), (interval) => contains(interval, bucket))
+            Array.every(intervalsIn(row), (interval) => contains(interval, bucket)),
           ),
           rowsWhole: columns < 40 || Array.every(bucketRows, (row) => intervalsIn(row).length === 1),
           facts: factsFit(details.full, columns),
           ranks: readsTruly([rankText], [between(...pair)]),
-          summary: factsFit(summaryLines, columns) && readsTruly(detailTexts(summaryLines), [between(...pair)])
+          summary: factsFit(summaryLines, columns) && readsTruly(detailTexts(summaryLines), [between(...pair)]),
         }
 
         return Record.every(read, (ok) => ok) ? [] : [{ pair, columns, read, bucketRows }]
-      })
+      }),
     )
 
     expect(failures).toEqual([])
@@ -456,8 +457,8 @@ const payloadsAt = (metric: DevToolsSchema.Metric, columns: number) => {
   return Array.dedupe(
     Array.map(
       Array.getSomes(Array.map(metricDetails(view, series, noSource, columns).full, Details.copyOf)),
-      (copy) => `${copy.name}: ${copy.text}`
-    )
+      (copy) => `${copy.name}: ${copy.text}`,
+    ),
   )
 }
 
@@ -471,34 +472,34 @@ describe("copying a Metrics details fact", () => {
         "h",
         [
           [1.2345678901234568e30, 0],
-          [2.5e30, 3]
+          [2.5e30, 3],
         ],
         { count: 3, sum: 6e30, min: 1.5e30, max: 2.5e30 },
-        { unit: "bytes" }
+        { unit: "bytes" },
       ),
       summary(
         "s",
         [
           [0.5, 1.2345678901234568e30],
-          [0.99, undefined]
+          [0.99, undefined],
         ],
         { count: 1, sum: 1.2345678901234568e30, min: 1.2345678901234568e30, max: 1.2345678901234568e30 },
-        { attributes: { unit: "ms" } }
-      )
+        { attributes: { unit: "ms" } },
+      ),
     ]
 
     const varying = Array.filter(kinds, (metric) =>
       Array.some(
         Array.range(24, 160),
-        (columns) => payloadsAt(metric, columns).join("\n") !== payloadsAt(metric, 160).join("\n")
-      )
+        (columns) => payloadsAt(metric, columns).join("\n") !== payloadsAt(metric, 160).join("\n"),
+      ),
     )
 
     const histogramRank = "(1,234,560,000,000,000,000,000,000,000,000, 2,500,000,000,000,000,000,000,000,000,000] bytes"
 
     expect([
       Array.map(varying, (metric) => metric.id),
-      Array.flatMap(kinds, (metric) => payloadsAt(metric, 30))
+      Array.flatMap(kinds, (metric) => payloadsAt(metric, 30)),
     ]).toEqual([
       [],
       [
@@ -519,8 +520,8 @@ describe("copying a Metrics details fact", () => {
         "the ID of s: s",
         "s: 1,234,567,890,123,456,800,000,000,000,000 ms (p50)",
         "p50 of s: 1,234,567,890,123,456,800,000,000,000,000 ms",
-        "p99 of s: n/a"
-      ]
+        "p99 of s: n/a",
+      ],
     ])
   })
 })

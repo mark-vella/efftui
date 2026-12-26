@@ -1,9 +1,10 @@
-import { BunServices } from "@effect/platform-bun"
 import { describe, expect, spyOn } from "bun:test"
 import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Path } from "effect"
 import { TestConsole } from "effect/testing"
 
+import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
+
 import { withStateFileLogs } from "./logger.ts"
 
 const it = testEffect(BunServices.layer)
@@ -13,7 +14,7 @@ const withEnvironment = (environment: Record<string, string>) =>
 
 const logServerStarted = (environment: Record<string, string>) =>
   Effect.logInfo("server started").pipe(
-    Effect.provide(withStateFileLogs(Layer.empty).pipe(withEnvironment(environment)))
+    Effect.provide(withStateFileLogs(Layer.empty).pipe(withEnvironment(environment))),
   )
 
 const serviceLoggingWhileBuilt = Layer.effectDiscard(
@@ -23,13 +24,13 @@ const serviceLoggingWhileBuilt = Layer.effectDiscard(
     const collector = yield* Effect.forkScoped(Effect.logInfo("collector running"))
 
     yield* Fiber.join(collector)
-  })
+  }),
 )
 
 const terminalWritesDuring = Effect.fnUntraced(function* <A, E, R>(effect: Effect.Effect<A, E, R>) {
   const consoleSpies = yield* Effect.acquireRelease(
     Effect.sync(() => [spyOn(console, "log"), spyOn(console, "error"), spyOn(console, "warn")]),
-    (spies) => Effect.sync(() => spies.forEach((spy) => spy.mockRestore()))
+    (spies) => Effect.sync(() => spies.forEach((spy) => spy.mockRestore())),
   )
 
   const result = yield* effect
@@ -41,7 +42,7 @@ const terminalWritesDuring = Effect.fnUntraced(function* <A, E, R>(effect: Effec
 
 const logLinesWith = Effect.fnUntraced(function* (
   environment: (directory: string) => Record<string, string>,
-  logFile: ReadonlyArray<string>
+  logFile: ReadonlyArray<string>,
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -58,23 +59,23 @@ describe("withStateFileLogs", () => {
   it.live("appends each log line to $XDG_STATE_HOME/efftui/log/tui.log and nothing to the terminal", () =>
     Effect.gen(function* () {
       const { result: lines, writes } = yield* terminalWritesDuring(
-        logLinesWith((directory) => ({ XDG_STATE_HOME: directory }), ["efftui", "log", "tui.log"])
+        logLinesWith((directory) => ({ XDG_STATE_HOME: directory }), ["efftui", "log", "tui.log"]),
       )
 
       expect(lines).toEqual([expect.stringMatching(/ level=INFO fiber=#\d+ message="server started"$/)])
       expect(writes).toEqual([])
-    })
+    }),
   )
 
   it.live("falls back to ~/.local/state when XDG_STATE_HOME is unset", () =>
     Effect.gen(function* () {
       const lines = yield* logLinesWith(
         (directory) => ({ HOME: directory }),
-        [".local", "state", "efftui", "log", "tui.log"]
+        [".local", "state", "efftui", "log", "tui.log"],
       )
 
       expect(lines).toEqual([expect.stringMatching(/ message="server started"$/)])
-    })
+    }),
   )
 
   it.live("when the log file cannot be created, logs are dropped instead of written to the terminal", () =>
@@ -90,12 +91,12 @@ describe("withStateFileLogs", () => {
           yield* logServerStarted({ XDG_STATE_HOME: regularFile })
 
           return "logged"
-        }).pipe(Effect.scoped)
+        }).pipe(Effect.scoped),
       )
 
       expect(result).toBe("logged")
       expect(writes).toEqual([])
-    })
+    }),
   )
 
   it.live(
@@ -109,20 +110,20 @@ describe("withStateFileLogs", () => {
             const directory = yield* fs.makeTempDirectoryScoped()
 
             yield* Layer.build(
-              withStateFileLogs(serviceLoggingWhileBuilt).pipe(withEnvironment({ XDG_STATE_HOME: directory }))
+              withStateFileLogs(serviceLoggingWhileBuilt).pipe(withEnvironment({ XDG_STATE_HOME: directory })),
             ).pipe(Effect.scoped)
 
             const contents = yield* fs.readFileString(path.join(directory, "efftui", "log", "tui.log"))
 
             return contents.trim().split("\n")
-          }).pipe(Effect.scoped)
+          }).pipe(Effect.scoped),
         )
 
         expect(lines).toEqual([
           expect.stringMatching(/ message="collector starting"$/),
-          expect.stringMatching(/ message="collector running"$/)
+          expect.stringMatching(/ message="collector running"$/),
         ])
         expect(writes).toEqual([])
-      })
+      }),
   )
 })

@@ -1,11 +1,11 @@
 import { Array, BigInt, Data, Duration, Exit, Function, HashSet, Number, Option } from "effect"
 
-import { eighthsPerCell } from "@efftui/tracer/bars.ts"
-import type { Bar, CellOffset, Cells } from "@efftui/tracer/bars.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import * as ViewWindow from "@efftui/tracer/ViewWindow.ts"
 import type { TimeRange, TimeWindow } from "@efftui/tracer/ViewWindow.ts"
+import { eighthsPerCell } from "@efftui/tracer/bars.ts"
+import type { Bar, CellOffset, Cells } from "@efftui/tracer/bars.ts"
 
 export type BarTone = "external" | "running" | "lastSeen" | "succeeded" | "failed"
 
@@ -81,7 +81,7 @@ const toneOf = SpanExtent.$match({
   External: (): BarTone => "external",
   Running: (): BarTone => "running",
   LastSeen: (): BarTone => "lastSeen",
-  Ended: ({ tone }): BarTone => tone
+  Ended: ({ tone }): BarTone => tone,
 })
 
 const drawnUntil = (start: bigint, end: bigint): TimeRange => ({ start, end: BigInt.max(end, start + 1n) })
@@ -94,8 +94,8 @@ const extentOf = (status: SpanTree.SpanStatus): SpanExtent =>
     Ended: ({ startTime, duration, exit }) =>
       SpanExtent.Ended({
         range: drawnUntil(startTime, startTime + Duration.toNanosUnsafe(duration)),
-        tone: Exit.match(exit, { onSuccess: (): EndedTone => "succeeded", onFailure: (): EndedTone => "failed" })
-      })
+        tone: Exit.match(exit, { onSuccess: (): EndedTone => "succeeded", onFailure: (): EndedTone => "failed" }),
+      }),
   })
 
 const rangeAt = (extent: SpanExtent, now: bigint): Option.Option<TimeRange> =>
@@ -103,7 +103,7 @@ const rangeAt = (extent: SpanExtent, now: bigint): Option.Option<TimeRange> =>
     External: () => Option.none(),
     Running: ({ start }) => Option.some(drawnUntil(start, now)),
     LastSeen: ({ range }) => Option.some(range),
-    Ended: ({ range }) => Option.some(range)
+    Ended: ({ range }) => Option.some(range),
   })
 
 const ownRange = (extent: SpanExtent): Option.Option<TimeRange> =>
@@ -111,7 +111,7 @@ const ownRange = (extent: SpanExtent): Option.Option<TimeRange> =>
     External: () => Option.none(),
     Running: ({ start }) => Option.some(drawnUntil(start, start)),
     LastSeen: ({ range }) => Option.some(range),
-    Ended: ({ range }) => Option.some(range)
+    Ended: ({ range }) => Option.some(range),
   })
 
 const factsOf = Function.memoize((node: SpanTree.SpanNode): SpanFacts => {
@@ -123,7 +123,7 @@ const factsOf = Function.memoize((node: SpanTree.SpanNode): SpanFacts => {
 const scopeRoots = (tree: SpanTree.SpanTree, scope: TraceScope): ReadonlyArray<string> =>
   TraceScope.match(scope, {
     AllTraces: () => tree.roots,
-    Trace: ({ rootId }) => Array.filter(tree.roots, (id) => id === rootId)
+    Trace: ({ rootId }) => Array.filter(tree.roots, (id) => id === rootId),
   })
 
 const coveredBy = (ranges: ReadonlyArray<TimeRange>): Option.Option<TimeRange> =>
@@ -133,13 +133,13 @@ const coveredBy = (ranges: ReadonlyArray<TimeRange>): Option.Option<TimeRange> =
       Option.some({
         start: Array.min(
           Array.map(timed, (range) => range.start),
-          BigInt.Order
+          BigInt.Order,
         ),
         end: Array.max(
           Array.map(timed, (range) => range.end),
-          BigInt.Order
-        )
-      })
+          BigInt.Order,
+        ),
+      }),
   })
 
 const subtrees = new WeakMap<SpanTree.SpanNode, Subtree>()
@@ -160,7 +160,7 @@ const subtreeOf = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode): Subtree =>
     facts,
     children,
     covered,
-    isRunning: SpanExtent.$is("Running")(facts.extent) || Array.some(children, ({ isRunning }) => isRunning)
+    isRunning: SpanExtent.$is("Running")(facts.extent) || Array.some(children, ({ isRunning }) => isRunning),
   }
 
   subtrees.set(node, subtree)
@@ -171,8 +171,8 @@ const subtreeOf = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode): Subtree =>
 const subtreesOf = (tree: SpanTree.SpanTree, spanIds: ReadonlyArray<string>): ReadonlyArray<Subtree> =>
   Array.getSomes(
     Array.map(Array.reverse(spanIds), (spanId) =>
-      Option.map(SpanTree.find(tree, spanId), (node) => subtreeOf(tree, node))
-    )
+      Option.map(SpanTree.find(tree, spanId), (node) => subtreeOf(tree, node)),
+    ),
   )
 
 const spansOf = Function.memoize((tree: SpanTree.SpanTree) =>
@@ -182,9 +182,9 @@ const spansOf = Function.memoize((tree: SpanTree.SpanTree) =>
     return {
       roots,
       covered: coveredBy(Array.getSomes(Array.map(roots, ({ covered }) => covered))),
-      isRunning: Array.some(roots, ({ isRunning }) => isRunning)
+      isRunning: Array.some(roots, ({ isRunning }) => isRunning),
     }
-  })
+  }),
 )
 
 const orderOf = Function.memoize((tree: SpanTree.SpanTree) =>
@@ -205,8 +205,8 @@ const orderOf = Function.memoize((tree: SpanTree.SpanTree) =>
       spansOf(tree)(scope).roots.forEach((root) => visit(root, 0))
 
       return order
-    })
-  )
+    }),
+  ),
 )
 
 /** Lays out every span of `tree` ahead of its first frame. */
@@ -236,7 +236,7 @@ export const isRunning = (tree: SpanTree.SpanTree, scope: TraceScope): boolean =
 export const rowOrder = (
   tree: SpanTree.SpanTree,
   scope: TraceScope,
-  expanded: HashSet.HashSet<string>
+  expanded: HashSet.HashSet<string>,
 ): ReadonlyArray<RowEntry> => orderOf(tree)(scope)(expanded)
 
 const rangeOf = ({ extent }: SpanFacts, bounds: TimeWindow, now: bigint): TimeRange =>
@@ -257,7 +257,7 @@ const eighthsWithin = (start: number, end: number, span: number, width: Cells): 
 
   return Option.some({
     start: first,
-    end: Math.min(Math.max(Math.ceil((Math.min(end, span) * last) / span), first + 1), last)
+    end: Math.min(Math.max(Math.ceil((Math.min(end, span) * last) / span), first + 1), last),
   })
 }
 
@@ -266,12 +266,12 @@ const eighthsOf = (range: TimeRange, window: TimeWindow, width: Cells): Option.O
     Number.Number(range.start - window.start),
     Number.Number(range.end - window.start),
     Number.Number(ViewWindow.length(window)),
-    width
+    width,
   )
 
 const offsetOf = (eighths: number): CellOffset => ({
   cell: Math.floor(eighths / eighthsPerCell),
-  eighths: eighths % eighthsPerCell
+  eighths: eighths % eighthsPerCell,
 })
 
 const barOf = (range: TimeRange, window: TimeWindow, width: Cells): Option.Option<Bar> =>
@@ -293,7 +293,7 @@ export const rows = (view: TimelineView, range: RowRange): ReadonlyArray<Timelin
         isSelected: Option.contains(view.selected, node.spanId),
         status: SpanTree.status(node),
         tone: facts.tone,
-        bar: barOf(rangeOf(facts, view.bounds, view.now), view.window, view.width)
+        bar: barOf(rangeOf(facts, view.bounds, view.now), view.window, view.width),
       }
-    }
+    },
   )

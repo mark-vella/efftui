@@ -1,10 +1,8 @@
-import { createEffectLogic, setupEffect } from "@xstate/effect"
 import { Array, Duration, Effect, Option, Result, Schema, Struct } from "effect"
 
 import { selectionEvents } from "@efftui/commands/CommandRequests.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
 import { capturedRead, debuggeeChanges, DebuggeePause, expandRemoteNode } from "@efftui/debug/debuggee.ts"
-import { asDebugProblem, failedProblem } from "@efftui/debug/problem.ts"
 import {
   clearedPanel,
   cursorMoved,
@@ -16,9 +14,10 @@ import {
   PanelEvents,
   PanelFields,
   toggledNode,
-  withTree
+  withTree,
 } from "@efftui/debug/panel.ts"
 import type { PanelContext } from "@efftui/debug/panel.ts"
+import { asDebugProblem, failedProblem } from "@efftui/debug/problem.ts"
 import {
   cursorRow,
   nested,
@@ -28,11 +27,13 @@ import {
   treeOf,
   variableNodes,
   withCursorOn,
-  withLoaded
+  withLoaded,
 } from "@efftui/debug/tree.ts"
 import type { TreeNode } from "@efftui/debug/tree.ts"
 import { FiberId } from "@efftui/debugger/EffectDebugger.ts"
 import type { FiberInfo } from "@efftui/debugger/EffectDebugger.ts"
+import { createEffectLogic, setupEffect } from "@xstate/effect"
+
 import { fiberOf, fibersDetails, firstSeen } from "./pane.ts"
 
 const fiberLabel = (fiber: FiberInfo) =>
@@ -40,14 +41,14 @@ const fiberLabel = (fiber: FiberInfo) =>
     `Fiber#${fiber.id}`,
     fiber.interrupted ? " (interrupting)" : "",
     fiber.interruptible ? "" : " (uninterruptible)",
-    fiber.current ? " (current)" : ""
+    fiber.current ? " (current)" : "",
   ].join("")
 
 const metadataNodes = (key: string, fiber: FiberInfo) => [
   node(`${key}/first-seen`, "First Seen", firstSeen(fiber)),
   node(`${key}/seen-for`, "Seen For", Duration.format(fiber.seenFor)),
   node(`${key}/interruptible`, "Interruptible", String(fiber.interruptible)),
-  node(`${key}/interrupted`, "Interrupted", String(fiber.interrupted))
+  node(`${key}/interrupted`, "Interrupted", String(fiber.interrupted)),
 ]
 
 const fiberNode =
@@ -63,9 +64,9 @@ const fiberNode =
       nested([
         ...metadataNodes(key, fiber),
         ...variableNodes(`${key}/attributes`, fiber.attributes),
-        ...children.map(fiberNode(fibers, key))
+        ...children.map(fiberNode(fibers, key)),
       ]),
-      NodeSubject.cases.Fiber.make({ fiber: Struct.omit(fiber, ["attributes"]) })
+      NodeSubject.cases.Fiber.make({ fiber: Struct.omit(fiber, ["attributes"]) }),
     )
   }
 
@@ -73,8 +74,8 @@ export const fiberNodes = (fibers: ReadonlyArray<FiberInfo>) => fibers.map(fiber
 
 const captureFibers = createEffectLogic(
   capturedRead((authority) => authority.fibers(Option.none())).pipe(
-    Effect.map(({ pause, value }) => ({ pause, nodes: fiberNodes(value) }))
-  )
+    Effect.map(({ pause, value }) => ({ pause, nodes: fiberNodes(value) })),
+  ),
 )
 
 const FiberToInterrupt = Schema.Struct({ id: FiberId, pause: DebuggeePause })
@@ -82,25 +83,25 @@ const FiberToInterrupt = Schema.Struct({ id: FiberId, pause: DebuggeePause })
 const interruptFiber = createEffectLogic({
   schemas: { input: FiberToInterrupt },
   effect: ({ input }) =>
-    DebugControl.use((control) => control.interrupt({ ...input.pause, fiberId: input.id })).pipe(asDebugProblem)
+    DebugControl.use((control) => control.interrupt({ ...input.pause, fiberId: input.id })).pipe(asDebugProblem),
 })
 
 const fiberAtCursor = (context: PanelContext) =>
   Option.all({
     id: cursorRow(context.tree).pipe(Option.flatMap(({ node: target }) => Option.map(fiberOf(target), ({ id }) => id))),
-    pause: context.pause
+    pause: context.pause,
   })
 
 const locateFiber = (_context: PanelContext, selected: TreeNode) =>
   Option.match(fiberOf(selected), {
     onNone: () => Result.fail(`${selected.label} has no source location`),
-    onSome: ({ location }) => Result.fromOption(location, () => `${selected.label} is in no span with a location`)
+    onSome: ({ location }) => Result.fromOption(location, () => `${selected.label} is in no span with a location`),
   })
 
 const currentKey = (roots: ReadonlyArray<TreeNode>) =>
   Option.map(
     Array.findFirst(roots, (root) => Option.exists(fiberOf(root), ({ current }) => current)),
-    ({ key }) => key
+    ({ key }) => key,
   )
 
 const recaptured = (context: PanelContext, roots: ReadonlyArray<TreeNode>) => {
@@ -110,15 +111,15 @@ const recaptured = (context: PanelContext, roots: ReadonlyArray<TreeNode>) => {
     context,
     Option.match(detailsIdentity(context.tree), {
       onNone: () => withCursorOn(tree, currentKey(roots), 0),
-      onSome: (key) => withCursorOn(tree, Option.some(key), context.tree.cursor)
-    })
+      onSome: (key) => withCursorOn(tree, Option.some(key), context.tree.cursor),
+    }),
   )
 }
 
 export const fibersPanelMachine = setupEffect({
   schemas: {
     context: Schema.Struct(PanelFields),
-    events: { ...PanelEvents, ...selectionEvents, "FIBER.INTERRUPT": Schema.Struct({}) }
+    events: { ...PanelEvents, ...selectionEvents, "FIBER.INTERRUPT": Schema.Struct({}) },
   },
   actions: panelActions(locateFiber),
   actors: { debuggeeChanges, capture: captureFibers, interrupt: interruptFiber, expand: expandRemoteNode },
@@ -128,8 +129,8 @@ export const fibersPanelMachine = setupEffect({
     captured: {},
     expanding: { schemas: { input: RemoteNodeRequest } },
     interrupting: { schemas: { input: FiberToInterrupt } },
-    unavailable: {}
-  }
+    unavailable: {},
+  },
 }).createMachine({
   id: "fibersPanel",
   context: initialPanel,
@@ -137,7 +138,7 @@ export const fibersPanelMachine = setupEffect({
   on: {
     "DEBUGGEE.PAUSED": ({ event }) => ({
       target: ".capturing" as const,
-      context: { ...clearedPanel, pause: Option.some(event.pause) }
+      context: { ...clearedPanel, pause: Option.some(event.pause) },
     }),
     "DEBUGGEE.RUNNING": { target: ".idle", context: clearedPanel },
     "DEBUGGEE.DETACHED": { target: ".idle", context: clearedPanel },
@@ -151,7 +152,7 @@ export const fibersPanelMachine = setupEffect({
     "DETAILS.COPY": (args, enq) =>
       enq(args.actions.requestDetailsCopy, { ...args, params: detailsCopy(args, fibersDetails) }),
     "VALUE.COPY": (args, enq) => enq(args.actions.requestCopy, args),
-    "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args)
+    "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args),
   },
   initial: "idle",
   states: {
@@ -161,13 +162,13 @@ export const fibersPanelMachine = setupEffect({
         src: "capture",
         onDone: ({ context, event }) => ({
           target: "captured",
-          context: { ...recaptured(context, event.output.nodes), pause: Option.some(event.output.pause) }
+          context: { ...recaptured(context, event.output.nodes), pause: Option.some(event.output.pause) },
         }),
         onError: ({ event }) => ({
           target: "unavailable",
-          context: { problem: Option.some(failedProblem(event.error).problem) }
-        })
-      }
+          context: { problem: Option.some(failedProblem(event.error).problem) },
+        }),
+      },
     },
     captured: {
       on: {
@@ -175,9 +176,9 @@ export const fibersPanelMachine = setupEffect({
         "FIBER.INTERRUPT": ({ context }) =>
           Option.match(fiberAtCursor(context), {
             onNone: () => undefined,
-            onSome: (input) => ({ target: "interrupting" as const, input })
-          })
-      }
+            onSome: (input) => ({ target: "interrupting" as const, input }),
+          }),
+      },
     },
     expanding: {
       invoke: {
@@ -185,13 +186,13 @@ export const fibersPanelMachine = setupEffect({
         input: ({ input }) => input,
         onDone: ({ context, event }) => ({
           target: "captured",
-          context: { tree: withLoaded(context.tree, event.output.key, event.output.nodes) }
+          context: { tree: withLoaded(context.tree, event.output.key, event.output.nodes) },
         }),
         onError: ({ event }) => ({
           target: "captured",
-          context: { problem: Option.some(failedProblem(event.error).problem) }
-        })
-      }
+          context: { problem: Option.some(failedProblem(event.error).problem) },
+        }),
+      },
     },
     interrupting: {
       invoke: {
@@ -200,10 +201,10 @@ export const fibersPanelMachine = setupEffect({
         onDone: { target: "capturing" },
         onError: ({ event }) => ({
           target: "capturing",
-          context: { problem: Option.some(failedProblem(event.error).problem) }
-        })
-      }
+          context: { problem: Option.some(failedProblem(event.error).problem) },
+        }),
+      },
     },
-    unavailable: {}
-  }
+    unavailable: {},
+  },
 })

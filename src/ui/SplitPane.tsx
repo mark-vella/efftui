@@ -1,12 +1,13 @@
-import type { BoxRenderable } from "@opentui/core"
-import { useTerminalDimensions } from "@opentui/react"
 import type { Option } from "effect"
 import type { ReactNode } from "react"
 
-import type { Viewport } from "@efftui/app/scroll.ts"
 import type { Pane } from "@efftui/app/machine.ts"
-import type { DetailsView } from "./details.ts"
+import type { Viewport } from "@efftui/app/scroll.ts"
+import type { BoxRenderable } from "@opentui/core"
+import { useTerminalDimensions } from "@opentui/react"
+
 import { DetailsRegion } from "./DetailsRegion.tsx"
+import type { DetailsView } from "./details.ts"
 import { paneFrame } from "./frame.ts"
 import { headerRows, isMeasured, split } from "./layout-budget.ts"
 import type { DetailsKind, Split } from "./layout-budget.ts"
@@ -31,7 +32,7 @@ export const SplitPane = ({
   details,
   detailsTop,
   detailsCursor,
-  children
+  children,
 }: {
   readonly title: string
   readonly kind: DetailsKind

@@ -1,8 +1,9 @@
-import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
 import { Effect } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { NetAddress } from "effect/net"
 import { Socket, SocketServer } from "effect/socket"
+
+import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
 
 /**
  * A `SocketServer` bound to a TCP port. `address.port` is the port Bun actually bound, which differs from the
@@ -19,7 +20,7 @@ const close = (socket: Socket.Socket) =>
   socket.writer.pipe(
     Effect.flatMap((writer) => writer.write(new Socket.CloseEvent(1001))),
     Effect.ignore,
-    Effect.scoped
+    Effect.scoped,
   )
 
 export const Loopback = "127.0.0.1"
@@ -45,7 +46,7 @@ export const Loopback = "127.0.0.1"
 export const make = Effect.fn("BunWebSocketServer.make")(function* (port: number, hostname: string = Loopback) {
   const http = yield* BunHttpServer.make({ port, hostname, disablePreemptiveShutdown: true }).pipe(
     Effect.mapError(openFailed),
-    Effect.catchDefect((cause) => Effect.fail(openFailed(cause)))
+    Effect.catchDefect((cause) => Effect.fail(openFailed(cause))),
   )
 
   if (!NetAddress.isInetAddress(http.address)) {
@@ -59,10 +60,10 @@ export const make = Effect.fn("BunWebSocketServer.make")(function* (port: number
         .serve(
           HttpServerRequest.HttpServerRequest.use((request) => request.upgrade).pipe(
             Effect.flatMap((socket) => handler(socket).pipe(Effect.interruptible, Effect.ensuring(close(socket)))),
-            Effect.as(HttpServerResponse.empty())
-          )
+            Effect.as(HttpServerResponse.empty()),
+          ),
         )
-        .pipe(Effect.andThen(Effect.never), Effect.scoped)
+        .pipe(Effect.andThen(Effect.never), Effect.scoped),
   }
 
   return server

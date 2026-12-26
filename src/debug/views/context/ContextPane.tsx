@@ -1,8 +1,8 @@
 import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
-
 import type { Pane } from "@efftui/app/machine.ts"
-import { pauseNoticeAtom } from "@efftui/debug/atoms.ts"
 import { DebugPane, pausedTitle } from "@efftui/debug/DebugPane.tsx"
+import { pauseNoticeAtom } from "@efftui/debug/atoms.ts"
+
 import { contextPaneAtom, contextPanel } from "./atoms.ts"
 import { contextText } from "./pane.ts"
 

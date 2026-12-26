@@ -1,6 +1,3 @@
-import type { CapturedFrame } from "@opentui/core"
-import { createTestRenderer } from "@opentui/core/testing"
-import type { TestRendererSetup } from "@opentui/core/testing"
 import { ConfigProvider, Duration, Effect, FileSystem, Layer, Path, Ref, Schedule, Scope } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
@@ -8,6 +5,10 @@ import { mountApp } from "@efftui/app/mount.tsx"
 import { appLayer } from "@efftui/app/runtime.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
+import type { CapturedFrame } from "@opentui/core"
+import { createTestRenderer } from "@opentui/core/testing"
+import type { TestRendererSetup } from "@opentui/core/testing"
+
 import { CommandFailed, SceneTimedOut } from "./error.ts"
 
 export type Key = Parameters<TestRendererSetup["mockInput"]["pressKey"]>[0]
@@ -59,33 +60,33 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
   const sandbox = {
     HOME: home,
     XDG_CONFIG_HOME: path.join(home, "config"),
-    XDG_STATE_HOME: path.join(home, "state")
+    XDG_STATE_HOME: path.join(home, "state"),
   }
 
   yield* fs.makeDirectory(path.join(sandbox.XDG_CONFIG_HOME, "efftui"), { recursive: true })
   yield* fs.writeFileString(
     path.join(sandbox.XDG_CONFIG_HOME, "efftui", "config.json"),
-    JSON.stringify({ server: { port: options.port }, theme: options.theme })
+    JSON.stringify({ server: { port: options.port }, theme: options.theme }),
   )
 
   const setup = yield* Effect.acquireRelease(
     Effect.promise(() =>
-      createTestRenderer({ width: options.width, height: options.height, kittyKeyboard: true, exitOnCtrlC: false })
+      createTestRenderer({ width: options.width, height: options.height, kittyKeyboard: true, exitOnCtrlC: false }),
     ),
-    (created) => Effect.sync(() => created.renderer.destroy())
+    (created) => Effect.sync(() => created.renderer.destroy()),
   )
 
   const copies = yield* Ref.make<ReadonlyArray<string>>([])
 
   const layer = appLayer(Terminal.layerRecording(copies)).pipe(
-    Layer.provideMerge(ConfigProvider.layerAdd(ConfigProvider.fromUnknown(sandbox), { asPrimary: true }))
+    Layer.provideMerge(ConfigProvider.layerAdd(ConfigProvider.fromUnknown(sandbox), { asPrimary: true })),
   )
 
   yield* mountApp(setup.renderer, layer).pipe(Effect.orDie)
 
   const render = Effect.sleep(Duration.millis(5)).pipe(
     Effect.andThen(Effect.promise(() => setup.renderOnce())),
-    Effect.map(() => setup.captureCharFrame())
+    Effect.map(() => setup.captureCharFrame()),
   )
 
   const capture = render.pipe(Effect.map(() => setup.captureSpans()))
@@ -105,15 +106,15 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
   const frameWhere = (
     shows: (frame: string) => boolean,
     expected: string,
-    budget: Duration.Input = Duration.seconds(15)
+    budget: Duration.Input = Duration.seconds(15),
   ) =>
     render.pipe(
       Effect.repeat({ until: shows, schedule: Schedule.spaced(Duration.millis(50)) }),
       Effect.timeoutOrElse({
         duration: budget,
-        orElse: () => render.pipe(Effect.flatMap((frame) => Effect.fail(new SceneTimedOut({ expected, frame }))))
+        orElse: () => render.pipe(Effect.flatMap((frame) => Effect.fail(new SceneTimedOut({ expected, frame })))),
       }),
-      Effect.withSpan("Readme.frameWhere", { attributes: { expected } })
+      Effect.withSpan("Readme.frameWhere", { attributes: { expected } }),
     )
 
   const until = (text: string, budget?: Duration.Input) =>
@@ -133,17 +134,17 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
           extendEnv: true,
           stdin: "pipe",
           stdout: "ignore",
-          stderr: "ignore"
-        })
+          stderr: "ignore",
+        }),
       )
       .pipe(
         Scope.provide(scope),
         Effect.mapError((cause) => new CommandFailed({ command: label, detail: cause.message, cause })),
-        Effect.withSpan(`Readme.spawn ${label}`)
+        Effect.withSpan(`Readme.spawn ${label}`),
       )
 
   const showcase = spawnBun("showcase", ["src/demo/showcase.ts"], {
-    DEVTOOLS_URL: `ws://localhost:${options.port}/?name=showcase`
+    DEVTOOLS_URL: `ws://localhost:${options.port}/?name=showcase`,
   })
 
   const debuggee = spawnBun("debuggee", [`--inspect=127.0.0.1:${inspectPort}/demo`, "src/demo/debuggee.ts"])
@@ -160,7 +161,7 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
     until,
     untilGone,
     showcase,
-    debuggee
+    debuggee,
   }
 
   return stage

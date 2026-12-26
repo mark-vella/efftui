@@ -1,5 +1,6 @@
-import { RGBA } from "@opentui/core"
 import { Number, Predicate } from "effect"
+
+import { RGBA } from "@opentui/core"
 
 const linear = (channel: number) => {
   const value = channel / 255

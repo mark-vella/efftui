@@ -14,7 +14,7 @@ export class CurrentSession extends Context.Service<
   {
     /** Closes the attached session completely before attaching, because a Bun debuggee accepts one debugger at a time. */
     readonly attach: (
-      url: InspectorUrl
+      url: InspectorUrl,
     ) => Effect.Effect<DebugSession, DebuggerError | InstrumentationConflict | DebuggerAlreadyAttached>
     /** Completes once the attached session's finalizers have run. */
     readonly detach: Effect.Effect<void>
@@ -32,10 +32,10 @@ export class CurrentSession extends Context.Service<
         Effect.flatMap(
           Option.match({
             onNone: () => Effect.void,
-            onSome: ({ scope }) => Scope.close(scope, Exit.void)
-          })
+            onSome: ({ scope }) => Scope.close(scope, Exit.void),
+          }),
         ),
-        Effect.uninterruptible
+        Effect.uninterruptible,
       )
 
       const open = (url: InspectorUrl) =>
@@ -44,9 +44,9 @@ export class CurrentSession extends Context.Service<
             effectDebugger.attach(url).pipe(
               Scope.provide(scope),
               Effect.tap((session) => Ref.set(current, Option.some({ session, scope }))),
-              Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause)))
-            )
-          )
+              Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+            ),
+          ),
         )
 
       const attach = Effect.fn("CurrentSession.attach")(function* (url: InspectorUrl) {
@@ -57,8 +57,8 @@ export class CurrentSession extends Context.Service<
 
       return CurrentSession.of({
         attach,
-        detach: switching.withPermits(1)(close).pipe(Effect.withSpan("CurrentSession.detach"))
+        detach: switching.withPermits(1)(close).pipe(Effect.withSpan("CurrentSession.detach")),
       })
-    })
+    }),
   ).pipe(Layer.provide(EffectDebugger.layer))
 }

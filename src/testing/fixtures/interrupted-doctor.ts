@@ -6,9 +6,9 @@ Bun.plugin({
     build.onLoad({ filter: /\/src\/app\/run-tui\.ts$/ }, () => ({
       contents:
         'import { Console, Effect } from "effect"; await Effect.runPromise(Console.log("doctor held").pipe(Effect.andThen(Effect.never)));',
-      loader: "ts"
+      loader: "ts",
     }))
-  }
+  },
 })
 
 runCli()

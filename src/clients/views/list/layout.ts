@@ -16,6 +16,6 @@ export const clientListRows = (viewport: Viewport, clientCount: number, logLengt
 
   return Number.clamp(inside(clientsLayout(viewport).main, false).rows - SERVER_LINE_AND_GAP_ROWS - logRows, {
     minimum: 1,
-    maximum: Number.max(clientCount, 1)
+    maximum: Number.max(clientCount, 1),
   })
 }
