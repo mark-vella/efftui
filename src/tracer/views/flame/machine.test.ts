@@ -7,14 +7,13 @@ import { TestClock } from "effect/testing"
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { noParent, someParent, span, spanJson, startedAt, succeededBetween, reported } from "@efftui/tracer/fixtures.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { flameMachine } from "./machine.ts"
 import type { FlameContext, FlameEvent } from "./machine.ts"
 import { flamePane } from "./pane.ts"
-import { spanStores } from "@efftui/testing/remote-session.ts"
+import { SpanFeed, spanStores } from "@efftui/testing/remote-session.ts"
 
 type FlameActor = EffectActor<typeof flameMachine>
 
@@ -23,7 +22,7 @@ const at = (millis: number) => `${BigInt(millis) * 1_000_000n}`
 const millisOf = (nanos: bigint) => Number(nanos) / 1_000_000
 
 const ingestAll = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
-  SpanStore.use((store) => Effect.forEach(messages, (message) => store.ingest(reported(message)), { discard: true }))
+  SpanFeed.use((feed) => feed.ingestAll(Array.map(messages, (message) => reported(message))))
 
 const request = (rootId: string, start: number) => [
   span({ spanId: rootId, name: "request", status: succeededBetween(at(start), at(start + 10)) }),

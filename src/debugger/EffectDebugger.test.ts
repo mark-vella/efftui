@@ -715,6 +715,9 @@ it.live(
       const effectDebugger = yield* EffectDebugger
 
       yield* awaitPause(session)
+      // Bun serves a paused program only to the connections it had when the pause began. A reply to the first debugger
+      // during the pause shows that set is fixed, so the second connects after it.
+      yield* session.context
       const second = yield* effectDebugger.attach(debuggee.url).pipe(Effect.flip)
 
       expect(second).toEqual(

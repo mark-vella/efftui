@@ -6,6 +6,7 @@ import {
   Duration,
   Effect,
   FileSystem,
+  Latch,
   Layer,
   Option,
   Path,
@@ -226,13 +227,15 @@ describe("followEvents", () => {
       yield* inSession(
         Effect.gen(function* () {
           const writes = yield* SessionWrites
+          const reconnectsAfterWrites = yield* Latch.make(true)
 
-          const { nextEvent, nextReconnect } = yield* following(resolvedIn(environment), {
-            ...quick,
-            stall: Duration.seconds(5)
-          })
+          const { nextEvent, nextReconnect } = yield* following(
+            reconnectsAfterWrites.whenOpen(resolvedIn(environment)),
+            { ...quick, stall: Duration.seconds(5) }
+          )
 
           yield* nextEvent
+          yield* reconnectsAfterWrites.close
 
           yield* Effect.forEach(
             Array.range(1, 200),
@@ -240,6 +243,8 @@ describe("followEvents", () => {
               writes.setPolling(tuiConsumer, { interval: Option.some(Duration.millis(millis)), paused: Option.none() }),
             { discard: true }
           )
+
+          yield* reconnectsAfterWrites.open
 
           const resync = yield* nextEvent.pipe(Effect.repeat({ until: (event) => event.type === "resync.required" }))
 
