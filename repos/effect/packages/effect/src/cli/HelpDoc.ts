@@ -82,9 +82,26 @@ export interface HelpDoc {
   readonly flags: ReadonlyArray<FlagDoc>
 
   /**
-   * Global flags available to all commands (e.g., --help, --version).
+   * Shared flags inherited from ancestor commands.
+   */
+  readonly inheritedFlags?: ReadonlyArray<FlagDoc>
+
+  /**
+   * Global flags active at this command, including built-ins (e.g., --help).
    */
   readonly globalFlags?: ReadonlyArray<FlagDoc>
+
+  /**
+   * Root-to-command path of the nearest ancestor (or this command) declaring
+   * global flags. Defaults to the root for built-ins.
+   */
+  readonly globalFlagsScope?: ReadonlyArray<string>
+
+  /**
+   * Command names from the root command to this command, e.g.
+   * `["myapp", "deploy"]`.
+   */
+  readonly commandPath?: ReadonlyArray<string>
 
   /**
    * Custom command annotations.
@@ -183,6 +200,14 @@ export interface FlagDoc {
    * Whether this flag is required
    */
   readonly required: boolean
+  /**
+   * Static value used when the flag is omitted, as given to `withDefault`;
+   * for a choice, the key a user types. Present only when `withDefault` is
+   * applied before combinators that may change the value (`map`, `mapEffect`,
+   * `withSchema`) or that compose parameters (`orElse`, `variadic`), and never
+   * for effectful defaults, redacted values or file contents.
+   */
+  readonly defaultValue?: unknown
 }
 
 /**
@@ -335,4 +360,12 @@ export interface ArgDoc {
    * Whether this argument is variadic (accepts multiple values)
    */
   readonly variadic: boolean
+  /**
+   * Static value used when the argument is omitted, as given to `withDefault`;
+   * for a choice, the key a user types. Present only when `withDefault` is
+   * applied before combinators that may change the value (`map`, `mapEffect`,
+   * `withSchema`) or that compose parameters (`orElse`, `variadic`), and never
+   * for effectful defaults, redacted values or file contents.
+   */
+  readonly defaultValue?: unknown
 }

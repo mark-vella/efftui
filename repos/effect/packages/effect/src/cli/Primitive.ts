@@ -20,6 +20,7 @@ import { format } from "../Formatter.ts"
 import { identity } from "../Function.ts"
 import * as Path_ from "../Path.ts"
 import * as Redacted_ from "../Redacted.ts"
+import * as Result from "../Result.ts"
 import * as Schema from "../Schema.ts"
 import type { Formatter } from "../SchemaIssue.ts"
 import type * as Struct from "../Struct.ts"
@@ -45,6 +46,7 @@ const TypeId = "~effect/cli/Primitive"
  *   Layer.succeed(Terminal.Terminal, Terminal.make({
  *     columns: Effect.succeed(80),
  *     rows: Effect.succeed(24),
+ *     size: Effect.die("unused"),
  *     readInput: Effect.die("unused"),
  *     readLine: Effect.die("unused"),
  *     display: () => Effect.void
@@ -157,6 +159,7 @@ const makeSchemaPrimitive = <T>(
  *   Layer.succeed(Terminal.Terminal, Terminal.make({
  *     columns: Effect.succeed(80),
  *     rows: Effect.succeed(24),
+ *     size: Effect.die("unused"),
  *     readInput: Effect.die("unused"),
  *     readLine: Effect.die("unused"),
  *     display: () => Effect.void
@@ -203,6 +206,7 @@ export const Boolean: Primitive<boolean> = makeSchemaPrimitive(
  *   Layer.succeed(Terminal.Terminal, Terminal.make({
  *     columns: Effect.succeed(80),
  *     rows: Effect.succeed(24),
+ *     size: Effect.die("unused"),
  *     readInput: Effect.die("unused"),
  *     readLine: Effect.die("unused"),
  *     display: () => Effect.void
@@ -248,6 +252,7 @@ export const Finite: Primitive<number> = makeSchemaPrimitive(
  *   Layer.succeed(Terminal.Terminal, Terminal.make({
  *     columns: Effect.succeed(80),
  *     rows: Effect.succeed(24),
+ *     size: Effect.die("unused"),
  *     readInput: Effect.die("unused"),
  *     readLine: Effect.die("unused"),
  *     display: () => Effect.void
@@ -293,6 +298,7 @@ export const Int: Primitive<number> = makeSchemaPrimitive(
  *   Layer.succeed(Terminal.Terminal, Terminal.make({
  *     columns: Effect.succeed(80),
  *     rows: Effect.succeed(24),
+ *     size: Effect.die("unused"),
  *     readInput: Effect.die("unused"),
  *     readLine: Effect.die("unused"),
  *     display: () => Effect.void
@@ -337,6 +343,7 @@ export const Date: Primitive<globalThis.Date> = makeSchemaPrimitive(
  *   Layer.succeed(Terminal.Terminal, Terminal.make({
  *     columns: Effect.succeed(80),
  *     rows: Effect.succeed(24),
+ *     size: Effect.die("unused"),
  *     readInput: Effect.die("unused"),
  *     readLine: Effect.die("unused"),
  *     display: () => Effect.void
@@ -379,6 +386,7 @@ export const String: Primitive<string> = makePrimitive("String", (value) => Effe
  *   Layer.succeed(Terminal.Terminal, Terminal.make({
  *     columns: Effect.succeed(80),
  *     rows: Effect.succeed(24),
+ *     size: Effect.die("unused"),
  *     readInput: Effect.die("unused"),
  *     readLine: Effect.die("unused"),
  *     display: () => Effect.void
@@ -421,7 +429,7 @@ export const Choice = <A>(
     }
     return Effect.fail(validChoices)
   })
-  return Object.assign(primitive, { choiceKeys: choices.map(([key]) => key) })
+  return Object.assign(primitive, { choiceMap, choiceKeys: choices.map(([key]) => key) })
 }
 
 /**
@@ -470,6 +478,7 @@ export type PathType = "file" | "directory" | "either"
  *   Layer.succeed(Terminal.Terminal, Terminal.make({
  *     columns: Effect.succeed(80),
  *     rows: Effect.succeed(24),
+ *     size: Effect.die("unused"),
  *     readInput: Effect.die("unused"),
  *     readLine: Effect.die("unused"),
  *     display: () => Effect.void
@@ -560,6 +569,7 @@ export const Path = (
  *   Layer.succeed(Terminal.Terminal, Terminal.make({
  *     columns: Effect.succeed(80),
  *     rows: Effect.succeed(24),
+ *     size: Effect.die("unused"),
  *     readInput: Effect.die("unused"),
  *     readLine: Effect.die("unused"),
  *     display: () => Effect.void
@@ -608,6 +618,7 @@ export const Redacted: Primitive<Redacted_.Redacted<string>> = makePrimitive(
  *   Layer.succeed(Terminal.Terminal, Terminal.make({
  *     columns: Effect.succeed(80),
  *     rows: Effect.succeed(24),
+ *     size: Effect.die("unused"),
  *     readInput: Effect.die("unused"),
  *     readLine: Effect.die("unused"),
  *     display: () => Effect.void
@@ -686,9 +697,9 @@ export type FileParseOptions = {
 const fileParsers: Record<string, (content: string) => unknown> = {
   ini: (content: string) => Ini.parse(content),
   json: (content: string) => JSON.parse(content),
-  toml: (content: string) => Toml.parse(content),
-  yml: (content: string) => Yaml.parse(content),
-  yaml: (content: string) => Yaml.parse(content)
+  toml: (content: string) => Result.getOrThrow(Toml.parse(content)),
+  yml: (content: string) => Result.getOrThrow(Yaml.parse(content)),
+  yaml: (content: string) => Result.getOrThrow(Yaml.parse(content))
 }
 
 /**
@@ -718,6 +729,7 @@ const fileParsers: Record<string, (content: string) => unknown> = {
  *   Layer.succeed(Terminal.Terminal, Terminal.make({
  *     columns: Effect.succeed(80),
  *     rows: Effect.succeed(24),
+ *     size: Effect.die("unused"),
  *     readInput: Effect.die("unused"),
  *     readLine: Effect.die("unused"),
  *     display: () => Effect.void
@@ -795,6 +807,7 @@ export type FileSchemaOptions = Struct.Simplify<
  *   Layer.succeed(Terminal.Terminal, Terminal.make({
  *     columns: Effect.succeed(80),
  *     rows: Effect.succeed(24),
+ *     size: Effect.die("unused"),
  *     readInput: Effect.die("unused"),
  *     readLine: Effect.die("unused"),
  *     display: () => Effect.void
@@ -862,6 +875,7 @@ export const FileSchema = <A>(
  *   Layer.succeed(Terminal.Terminal, Terminal.make({
  *     columns: Effect.succeed(80),
  *     rows: Effect.succeed(24),
+ *     size: Effect.die("unused"),
  *     readInput: Effect.die("unused"),
  *     readLine: Effect.die("unused"),
  *     display: () => Effect.void
@@ -923,6 +937,7 @@ export const KeyValuePair: Primitive<Record<string, string>> = makePrimitive(
  *   Layer.succeed(Terminal.Terminal, Terminal.make({
  *     columns: Effect.succeed(80),
  *     rows: Effect.succeed(24),
+ *     size: Effect.die("unused"),
  *     readInput: Effect.die("unused"),
  *     readLine: Effect.die("unused"),
  *     display: () => Effect.void
@@ -1014,6 +1029,22 @@ export const getTypeName = <A>(primitive: Primitive<A>): string => {
  */
 export const getChoiceKeys = (primitive: Primitive<unknown>): ReadonlyArray<string> | undefined =>
   primitive._tag === "Choice" ? (primitive as any).choiceKeys : undefined
+
+/**
+ * Returns a command-line key that parses to `value`, if any. Uses the
+ * parser's own lookup table, so a key repeated in the choices resolves to the
+ * same value here as when parsing.
+ *
+ * @internal
+ */
+export const getChoiceKey = (primitive: Primitive<unknown>, value: unknown): string | undefined => {
+  const choiceMap: Map<string, unknown> | undefined = (primitive as any).choiceMap
+  if (primitive._tag !== "Choice" || choiceMap === undefined) return undefined
+  for (const [key, choice] of choiceMap) {
+    if (choice === value) return key
+  }
+  return undefined
+}
 
 /**
  * @internal

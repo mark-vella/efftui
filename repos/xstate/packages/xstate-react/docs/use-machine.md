@@ -6,7 +6,7 @@ description: Run XState actor logic in a React component.
 Install XState and the React package.
 
 ```bash
-npm install xstate@alpha @xstate/react@alpha
+npm install xstate@beta @xstate/react@beta
 ```
 
 `useActor(logic, options?)` creates an actor for the component, starts it, and re-renders when it produces a new snapshot.
@@ -27,8 +27,8 @@ export function Player() {
   const [snapshot, send] = useActor(playerMachine);
 
   return (
-    <button onClick={() => send({ type: 'play' })}>
-      {snapshot.matches('playing') ? 'Playing' : 'Play'}
+    <button onClick={() => send({ type: snapshot.matches('playing') ? 'pause' : 'play' })}>
+      {snapshot.matches('playing') ? 'Pause' : 'Play'}
     </button>
   );
 }
@@ -55,7 +55,7 @@ const [snapshot, send] = useActor(uploadMachine, {
 });
 ```
 
-Options are read when the actor is created. Changing `input` on a later render does not restart the actor — see [input and snapshots](input-and-snapshots.md).
+Options are read when the actor is created. Changing `input` on a later render does not restart the actor. See [input and snapshots](input-and-snapshots.md).
 
 ## Re-render semantics
 

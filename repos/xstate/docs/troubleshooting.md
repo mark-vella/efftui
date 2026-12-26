@@ -5,19 +5,29 @@ description: Fix common problems when building with XState.
 
 ## An event does nothing
 
-Check the current snapshot and transitions defined for that state. Events without matching transitions are ignored.
+Read the snapshot immediately before sending the event. Check the payload against the current state.
+
+```ts
+const event = { type: 'submit' } as const;
+const before = actor.getSnapshot();
+console.log(before.status, before.value, before.can(event));
+actor.send(event);
+console.log(actor.getSnapshot().value);
+```
+
+If the actor is active and `can` returns false, inspect the active state, its ancestors, and their guards. An accepted transition can also leave the state value unchanged while it updates context or queues an effect. See [transitions](transitions.md).
 
 ## Context did not update
 
-Return the next context from the transition function. Do not mutate `context` and return nothing.
+Return a patch such as `{ context: { count: context.count + 1 } }`. For a nested field, copy the other fields of the nested object. See [context updates](context.md#update-context).
 
 ## An async request keeps running
 
-Pass the `signal` from `createAsyncLogic(...)` to the async API.
+Check that the transition exits the state that invokes the request. Pass the `signal` from `createAsyncLogic(...)` to the async API. A targetless transition leaves the invocation running. See [cancel async work](cancellation.md).
 
 ## A restored actor starts from the beginning
 
-Pass the persisted snapshot as the `snapshot` option before calling `start()`.
+Create the actor with `restoreActor(logic, persistedSnapshot)` from `xstate/persist` instead of `createActor(logic)`, then call `start()`.
 
 ## A nested state comparison fails
 
@@ -29,7 +39,7 @@ Define event schemas and send event objects. The `actor.trigger` helpers are gen
 
 ## Error: Transition "…" in state "…" uses "cond", which was removed
 
-The config uses a v5 guard. Replace the transition object with an inline transition function that returns `{ target }` when the condition passes and `undefined` otherwise. The same fix applies to `uses an object-form "guard", which was removed`. Named guards are available as `guards.name(...)` in the function's arguments. See [Guards](guards.md).
+The config uses a v5 guard. Replace the transition object with an inline transition function that returns `{ target }` when the condition passes and `undefined` otherwise. Check the condition before any `enq` call: a function that calls `enq` is taken even if it returns `undefined`. The same fix applies to `uses an object-form "guard", which was removed`. Named guards are available as `guards.name(...)` in the function's arguments. See [Guards](guards.md).
 
 ## Error: Transition "…" in state "…" uses "actions", which was removed
 
@@ -41,8 +51,16 @@ Move the effects into an inline transition function `(args, enq) => { ... }`. Ca
 
 ## Error: "types" was replaced by "schemas"
 
-Move the contracts from `types`, `tsTypes`, or `schema` to `schemas`. Use `types<T>()` inside `schemas` for type-only contracts, or run `xstate-codemod migrate --transform types-to-schemas`. See [Migrate from XState v5 to v6](xstate-v5-to-v6.md#leftover-v5-keys).
+Move the contracts from `types`, `tsTypes`, or `schema` to `schemas`. Use `types<T>()` inside `schemas` for type-only contracts, or run `xstate-codemod migrate --transform types-to-schemas`. See [Migrate from XState v5 to v6](xstate-v5-to-v6.md#28-leftover-v5-keys).
+
+## Error: "services" was renamed, "devTools" was removed, or "activities" was removed
+
+`createMachine` throws on these v5 keys in every build. Provide actor logic under `actors` instead of `services`, pass the `inspect` option to `createActor` instead of `devTools`, and replace `activities` with `invoke`. The error names the replacement.
+
+## Error: Unknown actor option "…"
+
+`createActor` throws on an option it does not support, in every build. Removed options name their replacement: `restoreActor(...)` from `xstate/persist` for `state` and `snapshot`, `registryKey` for `systemId`, and `inspect` for `devTools`. The message for any other key lists the supported options.
 
 ## Warning: Machine config "…" was removed
 
-`services`, `activities`, `predictableActionArguments`, `preserveActionOrder`, `strict`, and `devTools` have no effect in v6. The warning names the replacement, if any. Remove the key.
+`predictableActionArguments`, `preserveActionOrder`, and `strict` have no effect in v6. Development builds warn about them. Remove the key.

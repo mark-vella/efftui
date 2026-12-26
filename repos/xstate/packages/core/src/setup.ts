@@ -1,5 +1,14 @@
+import type { WithReplyTo } from './ask.ts';
+import type { TransitionEnsures } from './contracts.ts';
+import type {
+  Reject,
+  RejectionFromLogic,
+  RejectionResult,
+  RejectionsFromConfig
+} from './rejections.ts';
 import isDevelopment from '#is-development';
-import { diagnoseAuthorConfig } from './devDiagnostics.ts';
+import { diagnoseAuthorConfig, diagnoseSetupConfig } from './devDiagnostics.ts';
+import { xstateError } from './xstateError.ts';
 import { SetupStateSchemas, StandardSchemaV1 } from './schema.types.ts';
 import type {
   SetupSchemas,
@@ -7,7 +16,11 @@ import type {
   SetupStateType
 } from './base.types.ts';
 import type { ActorLogicValidator } from './validation.types.ts';
-import { StateMachine } from './StateMachine.ts';
+import {
+  StateMachine,
+  type CompatibleProvidedActorSource,
+  type ProvidedActionContracts
+} from './StateMachine.ts';
 import {
   createActor as createActorFromLogic,
   type Actor,
@@ -16,23 +29,27 @@ import {
 } from './createActor.ts';
 import {
   AnyActorRef,
+  AnyStateMachine,
   AnyActorLogic,
-  ActorRefFromLogic,
+  ActorRefFrom,
+  ActorSelf,
   AnyStateNode,
   EventObject,
   AnyEventObject,
   EventDescriptor,
+  EventPayloadPattern,
+  ReservedMachineEvent,
+  ReservedEventFromDescriptor,
   ExtractEvent,
   MachineContext,
   ProvidedActor,
   RoutableStateId,
+  RouteEvent,
   StateSchema,
   StateValue,
   StateValueFromStateSchema,
   ToChildren,
   MetaObject,
-  Cast,
-  Compute,
   EnqueueObject,
   DoneActorEvent,
   DoneStateEvent,
@@ -45,14 +62,33 @@ import {
   Subscription,
   OutputArg,
   SnapshotEvent,
-  SingleOrArray,
+  RejectionActorEvent,
+  EventFromLogic,
   AfterEvent,
   TimeoutEvent,
   ErrorEvent,
-  CallbackActors
+  CallbackActors,
+  InputFrom,
+  OutputFrom,
+  SnapshotFrom,
+  ActorTimeoutEvent,
+  TransitionTargetString
 } from './types.ts';
+import type {
+  Cast,
+  Compute,
+  SingleOrArray,
+  NonReducibleUnknown
+} from './typeUtils.ts';
 import { AnyActorSystem } from './system.ts';
 import { InspectionEvent } from './inspection.ts';
+import type { MachineSnapshot } from './State.ts';
+import {
+  createAsyncLogic,
+  type AsyncActorLogic,
+  type AsyncSnapshot,
+  type AsyncLogicFunction
+} from './actors/promise.ts';
 import {
   ActionSchemas,
   DelayMapFromNames,
@@ -60,6 +96,7 @@ import {
   GuardSourceMap,
   GuardSchemas,
   InferChildren,
+  InferredInvokeChildren,
   InferActions,
   InferGuards,
   Sources,
@@ -69,8 +106,11 @@ import {
   InferInternalEvents,
   Next_MachineConfig,
   Next_InvokeConfig,
+  Next_InvokeConfigBase,
+  InvokeInputArgs,
   Next_StateNodeConfig,
   Next_TransitionConfigOrTarget,
+  type createdInvokeConfig,
   FinalStateConfigOutput,
   OutputFromConfig,
   ChildCompletionEvents,
@@ -78,6 +118,8 @@ import {
   ValidateDelayNames,
   ValidateEventDescriptors,
   ValidateHistoryDefaults,
+  ValidateInvokeInputs,
+  ValidateVersionedMachineId,
   ValidateStateTargets,
   WithDefault
 } from './types.v6.ts';
@@ -101,7 +143,21 @@ export type SetupConfig<
   actors?: TActorMap;
   guards?: TGuardMap & SetupGuardSources<NoInfer<TSchemas>>;
   delays?: TDelayMap & SetupDelaySources<NoInfer<TSchemas>>;
+  /**
+   * Declared only so that a misplaced `internalEvents` key is rejected instead
+   * of being accepted and silently ignored: private events are declared under
+   * `schemas.internalEvents`.
+   */
+  internalEvents?: MisplacedInternalEventsKey;
 };
+
+/**
+ * `setup()` has no `internalEvents` option. Typing the key as this message
+ * makes the compiler print the replacement rather than accepting dead
+ * configuration.
+ */
+type MisplacedInternalEventsKey =
+  '`internalEvents` is not a setup() option. Declare private events under `schemas.internalEvents`, e.g. `setup({ schemas: { internalEvents: { tick: types<{}>() } } })`.';
 
 /**
  * Contextual types for guard/delay source maps passed to `setup()`, derived
@@ -140,6 +196,8 @@ type MergedSetupSchemas<TBaseSchemas, TExtendSchemas> = {
   [K in keyof TBaseSchemas | keyof TExtendSchemas]: K extends
     | 'events'
     | 'emitted'
+    | 'rejections'
+    | 'replies'
     | 'children'
     | 'actions'
     | 'guards'
@@ -202,6 +260,7 @@ type ValidateSetupSchemas<TSchemas> = TSchemas extends SetupSchemas
         | 'internalEvents'
         | 'emitted'
         | 'children'
+        | 'replies'
         ? ValidateSchemaMap<TSchemas[K]>
         : K extends 'context' | 'input' | 'output'
           ? TSchemas[K] extends StandardSchemaV1
@@ -211,28 +270,31 @@ type ValidateSetupSchemas<TSchemas> = TSchemas extends SetupSchemas
     }
   : TSchemas;
 
-type ValidateSetupStates<TStates> =
-  TStates extends Record<string, SetupStateSchema>
-    ? {
-        [K in keyof TStates]: TStates[K] extends SetupStateSchema
-          ? Omit<TStates[K], 'schemas' | 'states'> & {
-              schemas?: TStates[K]['schemas'] extends SetupStateSchemas
+// Only constrains `schemas`, recursing into `states`, and never returns the
+// state configs themselves: `createMachine` intersects this type with the
+// config it is inferring, so a copy of the config would duplicate every
+// transition type. Each state is checked on its own, so a state without
+// `schemas` (such as `{ on: ... }`) doesn't affect its siblings.
+type ValidateSetupStates<TStates> = TStates extends object
+  ? {
+      [K in keyof TStates]?: TStates[K] extends object
+        ? {
+            schemas?: TStates[K] extends { schemas?: infer TStateSchemas }
+              ? TStateSchemas extends SetupStateSchemas
                 ? {
-                    [P in keyof TStates[K]['schemas']]: TStates[K]['schemas'][P] extends StandardSchemaV1
-                      ? AssertNonTransformingSchema<TStates[K]['schemas'][P]>
-                      : TStates[K]['schemas'][P];
+                    [P in keyof TStateSchemas]: TStateSchemas[P] extends StandardSchemaV1
+                      ? AssertNonTransformingSchema<TStateSchemas[P]>
+                      : TStateSchemas[P];
                   }
-                : TStates[K]['schemas'];
-              states?: TStates[K]['states'] extends Record<
-                string,
-                SetupStateSchema
-              >
-                ? ValidateSetupStates<TStates[K]['states']>
-                : TStates[K]['states'];
-            }
-          : TStates[K];
-      }
-    : TStates;
+                : TStateSchemas
+              : unknown;
+            states?: TStates[K] extends { states?: infer TChildStates }
+              ? ValidateSetupStates<TChildStates>
+              : unknown;
+          }
+        : unknown;
+    }
+  : unknown;
 
 type RuntimeValidationConstraint<TSchemas, TStates, TValidator> = [
   TValidator
@@ -268,10 +330,88 @@ type ExtendValidatorConfig<TExtension> = [TExtension] extends [
   ? { validator?: never }
   : { validator: TExtension };
 
+type SourceName<TKey> = TKey extends number ? `${TKey}` : TKey;
+
+type NormalizeSourceNames<TSources> = {
+  [K in keyof TSources as SourceName<K>]: TSources[K];
+};
+
+type SourceIndexKeys<TKey extends PropertyKey> = TKey extends unknown
+  ? {} extends Record<TKey, unknown>
+    ? TKey
+    : never
+  : never;
+
+// TypeScript checks named properties against each other but does not check
+// index signatures against optional named properties.
+type CheckIndexedSourceOverrides<TOverrides, TContracts> = {
+  [K in keyof TContracts & keyof TOverrides as K extends SourceIndexKeys<
+    keyof TOverrides
+  >
+    ? TOverrides[K] extends TContracts[K]
+      ? never
+      : K
+    : never]: never;
+};
+
+type CheckSourceOverrides<TOverrides, TContracts> = Record<string, unknown> &
+  Partial<TContracts> &
+  CheckIndexedSourceOverrides<TOverrides, TContracts>;
+
+type ActorOverride<TBase, TOverride> = [TBase] extends [AnyActorLogic]
+  ? [TOverride] extends [AnyActorLogic]
+    ? CompatibleProvidedActorSource<TBase, TOverride>
+    : never
+  : never;
+
+type ActorOverrideContracts<
+  TBase,
+  TOverrides,
+  TNormalizedOverrides = NormalizeSourceNames<TOverrides>
+> = {
+  [K in keyof TOverrides]: SourceName<K> extends keyof TBase
+    ? ActorOverride<TBase[SourceName<K>], TOverrides[K]>
+    : TOverrides[K];
+} & CheckIndexedSourceOverrides<
+  TNormalizedOverrides,
+  {
+    [K in keyof TBase & keyof TNormalizedOverrides]: ActorOverride<
+      TBase[K],
+      TNormalizedOverrides[K]
+    >;
+  }
+>;
+
+// A source that reuses a base name replaces it at runtime, so it must
+// satisfy the base contract, the same rule `machine.provide(...)` applies.
+type SourceOverrideContracts<
+  TBaseActionMap,
+  TBaseActorMap,
+  TBaseGuardMap,
+  TOverrideActionMap,
+  TOverrideActorMap,
+  TOverrideGuardMap
+> = {
+  actions?: CheckSourceOverrides<
+    NormalizeSourceNames<NoInfer<TOverrideActionMap>>,
+    ProvidedActionContracts<NormalizeSourceNames<TBaseActionMap>>
+  >;
+  guards?: CheckSourceOverrides<
+    NormalizeSourceNames<NoInfer<TOverrideGuardMap>>,
+    NormalizeSourceNames<TBaseGuardMap>
+  >;
+  actors?: ActorOverrideContracts<
+    NormalizeSourceNames<TBaseActorMap>,
+    NoInfer<TOverrideActorMap>
+  >;
+};
 type SetupExtensionConfig<
   TBaseSchemas,
   TBaseStates,
   TBaseValidator,
+  TBaseActionMap extends Sources['actions'],
+  TBaseActorMap,
+  TBaseGuardMap extends Sources['guards'],
   TExtendSchemas extends SetupSchemas,
   TExtendStates extends Record<string, SetupStateSchema>,
   TExtendActionMap extends Sources['actions'],
@@ -299,6 +439,14 @@ type SetupExtensionConfig<
       NoInfer<MergedSetupSchemas<TBaseSchemas, TExtendSchemas>>
     >;
 } & ExtendValidatorConfig<TExtendValidator> &
+  SourceOverrideContracts<
+    SetupActions<TBaseSchemas, TBaseActionMap>,
+    TBaseActorMap,
+    SetupGuards<TBaseSchemas, TBaseGuardMap>,
+    TExtendActionMap,
+    TExtendActorMap,
+    TExtendGuardMap
+  > &
   RuntimeValidationCompatibility<
     NoInfer<TBaseSchemas>,
     NoInfer<TBaseStates>,
@@ -322,7 +470,8 @@ type InlineMachineSchemas<
   TMetaSchema,
   TTransitionMetaSchema,
   TTagSchema,
-  TChildrenSchemaMap
+  TChildrenSchemaMap,
+  TRejectionSchemaMap
 > = {
   context?: TContextSchema;
   events?: TEventSchemaMap;
@@ -336,6 +485,7 @@ type InlineMachineSchemas<
   transitionMeta?: TTransitionMetaSchema;
   tags?: TTagSchema;
   children?: TChildrenSchemaMap;
+  rejections?: TRejectionSchemaMap;
 };
 
 type MachineConfigStates<TConfig> = TConfig extends {
@@ -353,17 +503,16 @@ type MachineConfigSchemas<TConfig> = TConfig extends {
 /** @public */
 export type SystemConfig<TSystemRegistry extends SystemRegistry> = {
   registry?: TSystemRegistry;
+  onEmitted?: Parameters<AnyActorSystem['onEmitted']>[0];
 };
 
 /** @public */
 export type SystemActorMap<TSystemRegistry extends SystemRegistry> = {
-  [K in keyof TSystemRegistry & string]: ActorRefFromLogic<TSystemRegistry[K]>;
+  [K in keyof TSystemRegistry & string]: ActorRefFrom<TSystemRegistry[K]>;
 };
 
 type MachineIdentity<TConfig> = {
-  readonly id: TConfig extends { id: infer TId extends string }
-    ? TId
-    : '(machine)';
+  readonly id: TConfig extends { id: infer TId extends string } ? TId : '';
   readonly version: TConfig extends { version: infer TVersion extends string }
     ? TVersion
     : undefined;
@@ -387,7 +536,7 @@ type LogicMatchesRegistryKey<TLogic, TSystemLogic> =
         ? true
         : [TSystemLogic] extends [TLogic]
           ? true
-          : ActorRefFromLogic<TLogic> extends ActorRefFromLogic<TSystemLogic>
+          : ActorRefFrom<TLogic> extends ActorRefFrom<TSystemLogic>
             ? true
             : false
       : false
@@ -472,11 +621,20 @@ type SetupSchema<
 
 type SetupSchemaMap<
   TSchemas,
-  TKey extends 'events' | 'internalEvents' | 'emitted' | 'children'
+  TKey extends
+    | 'events'
+    | 'internalEvents'
+    | 'emitted'
+    | 'children'
+    | 'rejections'
 > = TKey extends keyof TSchemas
-  ? TSchemas[TKey] extends Record<string, StandardSchemaV1>
-    ? TSchemas[TKey]
-    : never
+  ? TKey extends 'rejections'
+    ? NonNullable<TSchemas[TKey]> extends Record<string, StandardSchemaV1>
+      ? NonNullable<TSchemas[TKey]>
+      : never
+    : TSchemas[TKey] extends Record<string, StandardSchemaV1>
+      ? TSchemas[TKey]
+      : never
   : never;
 
 type SetupActionSchemaMap<TSchemas> = 'actions' extends keyof TSchemas
@@ -495,7 +653,7 @@ type SetupOrConfigSchema<
   TSchemas,
   TKey extends Exclude<
     keyof SetupSchemas,
-    'events' | 'actions' | 'guards' | 'emitted' | 'children'
+    'events' | 'actions' | 'guards' | 'emitted' | 'children' | 'rejections'
   >,
   TConfigSchema extends StandardSchemaV1
 > = [SetupSchema<TSchemas, TKey>] extends [never]
@@ -504,11 +662,41 @@ type SetupOrConfigSchema<
 
 type SetupOrConfigSchemaMap<
   TSchemas,
-  TKey extends 'events' | 'internalEvents' | 'emitted' | 'children',
+  TKey extends
+    | 'events'
+    | 'internalEvents'
+    | 'emitted'
+    | 'children'
+    | 'rejections',
   TConfigSchemaMap extends Record<string, StandardSchemaV1>
 > = [SetupSchemaMap<TSchemas, TKey>] extends [never]
   ? TConfigSchemaMap
   : SetupSchemaMap<TSchemas, TKey>;
+
+type SetupRejectionSchemas<
+  TSchemas,
+  TConfigSchemaMap extends Record<string, StandardSchemaV1>
+> = [SetupSchemaMap<TSchemas, 'rejections'>] extends [never]
+  ? TConfigSchemaMap
+  : [TConfigSchemaMap] extends [never]
+    ? SetupSchemaMap<TSchemas, 'rejections'>
+    : MergeRecord<TConfigSchemaMap, SetupSchemaMap<TSchemas, 'rejections'>>;
+
+type SetupRejections<
+  TSchemas,
+  TConfigSchemaMap extends Record<string, StandardSchemaV1>
+> = RejectionsFromConfig<{
+  schemas: { rejections: SetupRejectionSchemas<TSchemas, TConfigSchemaMap> };
+}>;
+
+// Callbacks see merged schemas, while the config declares only its own entries.
+type WithInlineRejectionSchemas<TConfig, TRejectionSchemaMap> = {
+  [K in keyof TConfig]: K extends 'schemas'
+    ? Omit<NonNullable<TConfig[K]>, 'rejections'> & {
+        rejections?: TRejectionSchemaMap;
+      }
+    : TConfig[K];
+};
 
 type SetupStateKeys<TStateSchemas extends Record<string, SetupStateSchema>> =
   keyof TStateSchemas & string;
@@ -551,15 +739,15 @@ type SetupRelativeStateTarget<
       : '.' | `.${StatePaths<TStateSchemas> & string}`;
 
 type SetupStateTarget<TStateSchemas extends Record<string, SetupStateSchema>> =
-  TStateSchemas extends StrictSetupStateTargetsFlag
+  TStateSchemas extends StrictSetupStateTargetsMarker
     ?
         | StrictSetupStatePaths<TStateSchemas>
         | SetupRelativeStateTarget<RelativeSetupStateSchemas<TStateSchemas>>
         | `#${string}`
     : string extends SetupStateKeys<TStateSchemas>
-      ? string
+      ? TransitionTargetString
       : [SetupStateKeys<TStateSchemas>] extends [never]
-        ? string
+        ? TransitionTargetString
         : StatePaths<TStateSchemas> | `.${string}` | `#${string}`;
 
 type KnownSetupStateTarget<
@@ -581,36 +769,52 @@ declare const relativeSetupStateSchemas: unique symbol;
 declare const rootSetupStateSchemas: unique symbol;
 declare const currentSetupStateSchema: unique symbol;
 declare const parentSetupStateType: unique symbol;
+declare const ancestorSetupStateContext: unique symbol;
+
+/** @experimental Type-level plumbing for context retained by sibling-relative targets. */
+export type SetupStateAncestorContextMarker<TContext> = {
+  readonly [ancestorSetupStateContext]: TContext;
+};
+
+type SetupStateAncestorContext<TStates> =
+  TStates extends SetupStateAncestorContextMarker<infer TContext>
+    ? TContext
+    : {};
+
+type SetupStateContextWithAncestors<TStates, TContext> =
+  TStates extends SetupStateAncestorContextMarker<infer TAncestorContext>
+    ? TContext & TAncestorContext & RootContextMarker<TContext>
+    : TContext;
 
 // Named, like `RootContextMarker`, so declaration emit can reference these
 // markers instead of expanding their private unique-symbol keys into exported
 // types. They are split one key apiece because the conditional types below
 // match on a single key at a time, and those conditionals are emitted too.
-/** @public Referenced by emitted declarations of strict transition targets. */
-export type StrictSetupStateTargetsFlag = {
+/** @experimental Type-level plumbing referenced by emitted declarations of strict transition targets; not for direct use. */
+export type StrictSetupStateTargetsMarker = {
   readonly [strictSetupStateTargets]: true;
 };
 
-/** @public Referenced by emitted declarations of strict transition targets. */
+/** @experimental Type-level plumbing referenced by emitted declarations of strict transition targets; not for direct use. */
 export type RelativeSetupStateSchemasMarker<
   TRelativeStateSchemas extends Record<string, SetupStateSchema>
 > = {
   readonly [relativeSetupStateSchemas]: TRelativeStateSchemas;
 };
 
-/** @public Referenced by emitted declarations of strict transition targets. */
+/** @experimental Type-level plumbing referenced by emitted declarations of strict transition targets; not for direct use. */
 export type CurrentSetupStateSchemaMarker<
   TCurrentStateSchema extends SetupStateSchema
 > = {
   readonly [currentSetupStateSchema]: TCurrentStateSchema;
 };
 
-/** @public Referenced by emitted declarations of strict transition targets. */
-export type StrictSetupStateTargetsMarker<
+/** @experimental Type-level plumbing referenced by emitted declarations of strict transition targets; not for direct use. */
+export type StrictSetupStateMarkers<
   TRelativeStateSchemas extends Record<string, SetupStateSchema>,
   TRootStateSchemas extends Record<string, SetupStateSchema>,
   TCurrentStateSchema extends SetupStateSchema
-> = StrictSetupStateTargetsFlag &
+> = StrictSetupStateTargetsMarker &
   RelativeSetupStateSchemasMarker<TRelativeStateSchemas> &
   RootSetupStateSchemasMarker<TRootStateSchemas> &
   CurrentSetupStateSchemaMarker<TCurrentStateSchema>;
@@ -626,7 +830,7 @@ export type StrictSetupStateSchemas<
     RootSetupStateSchemas<TStateSchemas>,
   TCurrentStateSchema extends SetupStateSchema = never
 > = TStateSchemas &
-  StrictSetupStateTargetsMarker<
+  StrictSetupStateMarkers<
     TRelativeStateSchemas,
     TRootStateSchemas,
     TCurrentStateSchema
@@ -660,7 +864,7 @@ type SetupStateSelfSchema<TStateSchema extends SetupStateSchema> =
     ? { schemas: TSchemas }
     : {};
 
-/** @public Referenced by emitted declarations of strict transition targets. */
+/** @experimental Type-level plumbing referenced by emitted declarations of strict transition targets; not for direct use. */
 export type SetupStateParentTypeMarker<
   TParentStateType extends SetupStateType | never
 > = {
@@ -703,7 +907,7 @@ type ResolveStateSiblingsForPath<
       : ResolveStateSiblings<TStates, TPath>
     : never;
 
-/** @public Referenced by emitted declarations of strict transition targets. */
+/** @experimental Type-level plumbing referenced by emitted declarations of strict transition targets; not for direct use. */
 export type RootSetupStateSchemasMarker<
   TRootStateSchemas extends Record<string, SetupStateSchema>
 > = {
@@ -733,7 +937,7 @@ type SetupStateTransitionChildSchemas<TStateSchema extends SetupStateSchema> =
     ? TChildStateSchemas
     : {};
 
-type SetupStateTransitionSchemas<
+type SetupStateTransitionSchemasBase<
   TSiblingStateSchemas extends Record<string, SetupStateSchema>,
   TStateSchema extends SetupStateSchema
 > =
@@ -764,6 +968,21 @@ type SetupStateTransitionSchemas<
               SetupStateSelfSchema<TStateSchema>
             >;
 
+type SetupStateContextKeys<TContext> = TContext extends unknown
+  ? keyof TContext
+  : never;
+
+type SetupStateTransitionSchemas<
+  TSiblingStateSchemas extends Record<string, SetupStateSchema>,
+  TStateSchema extends SetupStateSchema,
+  TAncestorContext = SetupStateAncestorContext<TSiblingStateSchemas>
+> = [keyof TAncestorContext | SetupStateContextKeys<TAncestorContext>] extends [
+  never
+]
+  ? SetupStateTransitionSchemasBase<TSiblingStateSchemas, TStateSchema>
+  : SetupStateAncestorContextMarker<TAncestorContext> &
+      SetupStateTransitionSchemasBase<TSiblingStateSchemas, TStateSchema>;
+
 type SetupStateChildSchemas<TStateSchema extends SetupStateSchema> =
   TStateSchema['states'] extends Record<string, SetupStateSchema>
     ? TStateSchema['states']
@@ -787,34 +1006,8 @@ type SetupStateIds<TStateSchemas extends Record<string, SetupStateSchema>> =
         : never;
     }[keyof TStateSchemas & string];
 
-type SetupStateIdTarget<TId extends string> =
-  `#${EscapeSetupStatePathDots<TId>}`;
-
-type SetupStateIdTargets<
-  TStateSchemas extends Record<string, SetupStateSchema>
-> =
-  string extends SetupStateKeys<TStateSchemas>
-    ? never
-    :
-        | {
-            [K in keyof TStateSchemas & string]: TStateSchemas[K] extends {
-              id: infer TId extends string;
-            }
-              ? TStateSchemas[K]['states'] extends infer TChildStateSchemas extends
-                  Record<string, SetupStateSchema>
-                ? string extends SetupStateKeys<TChildStateSchemas>
-                  ? never
-                  : `${SetupStateIdTarget<TId>}.${StatePaths<TChildStateSchemas> & string}`
-                : never
-              : never;
-          }[keyof TStateSchemas & string]
-        | {
-            [K in keyof TStateSchemas &
-              string]: TStateSchemas[K]['states'] extends infer TChildStateSchemas extends
-              Record<string, SetupStateSchema>
-              ? SetupStateIdTargets<TChildStateSchemas>
-              : never;
-          }[keyof TStateSchemas & string];
+// `#id` names a state by its whole id; it is never followed by a path.
+type SetupStateIdTarget<TId extends string> = `#${TId}`;
 
 type RootSetupStateIdTarget<
   TStateSchemas extends Record<string, SetupStateSchema>
@@ -822,7 +1015,7 @@ type RootSetupStateIdTarget<
   SetupStateIds<TStateSchemas> extends infer TIds extends string
     ? [TIds] extends [never]
       ? never
-      : SetupStateIdTarget<TIds> | SetupStateIdTargets<TStateSchemas>
+      : SetupStateIdTarget<TIds>
     : never;
 
 type SetupStateSchemaAtTarget<
@@ -845,6 +1038,71 @@ type SetupStateSchemaAtTarget<
     : never
   : never;
 
+type SetupStateContextRefinement<TState extends SetupStateSchema> =
+  TState['schemas'] extends { context: infer TSchema extends StandardSchemaV1 }
+    ? StandardSchemaV1.InferOutput<TSchema>
+    : {};
+
+type SetupStateContextAtPath<
+  TStates extends Record<string, SetupStateSchema>,
+  TSegments extends readonly string[],
+  TAncestorContext = {}
+> = TSegments extends [
+  infer THead extends keyof TStates,
+  ...infer TRest extends string[]
+]
+  ? TRest extends []
+    ? TAncestorContext & SetupStateContextRefinement<TStates[THead]>
+    : TStates[THead] extends {
+          states: infer TChildren extends Record<string, SetupStateSchema>;
+        }
+      ? SetupStateContextAtPath<
+          TChildren,
+          TRest,
+          TAncestorContext & SetupStateContextRefinement<TStates[THead]>
+        >
+      : never
+  : never;
+
+type SetupStateContextAtId<
+  TStates extends Record<string, SetupStateSchema>,
+  TId extends string,
+  TAncestorContext = {}
+> = {
+  [K in keyof TStates & string]: TStates[K] extends { id: TId }
+    ? TAncestorContext & SetupStateContextRefinement<TStates[K]>
+    : TStates[K] extends {
+          states: infer TChildren extends Record<string, SetupStateSchema>;
+        }
+      ? SetupStateContextAtId<
+          TChildren,
+          TId,
+          TAncestorContext & SetupStateContextRefinement<TStates[K]>
+        >
+      : never;
+}[keyof TStates & string];
+
+type SetupStateContextAtTarget<
+  TStates extends Record<string, SetupStateSchema>,
+  TTarget extends string,
+  TFallbackContext
+> = RootContext<TFallbackContext> &
+  (TTarget extends '.'
+    ? TFallbackContext
+    : TTarget extends `.${infer TPath}`
+      ? SetupStateContextAtPath<
+          RelativeSetupStateSchemas<TStates>,
+          SplitSetupStatePath<TPath>,
+          TFallbackContext
+        >
+      : TTarget extends `#${infer TId}`
+        ? SetupStateContextAtId<RootSetupStateSchemas<TStates>, TId>
+        : SetupStateContextAtPath<
+            TStates,
+            SplitSetupStatePath<TTarget>,
+            SetupStateAncestorContext<TStates>
+          >);
+
 type SetupStateSchemaAtId<
   TStateSchemas extends Record<string, SetupStateSchema>,
   TId extends string
@@ -861,24 +1119,8 @@ type SetupStateSchemaAtId<
 type SetupStateSchemaAtIdTarget<
   TStateSchemas extends Record<string, SetupStateSchema>,
   TTarget extends string
-> = TTarget extends `#${infer TPath}`
-  ? SplitSetupStatePath<TPath> extends [
-      infer TId extends string,
-      ...infer TDescendant extends string[]
-    ]
-    ? SetupStateSchemaAtId<TStateSchemas, TId> extends infer TStateSchema
-      ? TDescendant extends []
-        ? TStateSchema
-        : TStateSchema extends {
-              states: infer TChildStateSchemas extends Record<
-                string,
-                SetupStateSchema
-              >;
-            }
-          ? ResolveStatePathSegments<TChildStateSchemas, TDescendant>
-          : never
-      : never
-    : never
+> = TTarget extends `#${infer TId}`
+  ? SetupStateSchemaAtId<TStateSchemas, TId>
   : never;
 
 type StateSchemasWithKeys<
@@ -888,11 +1130,6 @@ type StateSchemasWithKeys<
   [K in Exclude<TStateKeys, keyof TStateSchemas>]: {};
 };
 
-type EscapeSetupStatePathDots<TValue extends string> =
-  TValue extends `${infer THead}.${infer TTail}`
-    ? `${THead}\\.${EscapeSetupStatePathDots<TTail>}`
-    : TValue;
-
 type ProtectSetupStatePathDots<TValue extends string> =
   TValue extends `${infer THead}\\.${infer TTail}`
     ? `${THead}__XSTATE_ESCAPED_DOT__${ProtectSetupStatePathDots<TTail>}`
@@ -900,7 +1137,7 @@ type ProtectSetupStatePathDots<TValue extends string> =
 
 type RestoreSetupStatePathDots<TValue extends string> =
   TValue extends `${infer THead}__XSTATE_ESCAPED_DOT__${infer TTail}`
-    ? `${THead}.${RestoreSetupStatePathDots<TTail>}`
+    ? `${THead}\\.${RestoreSetupStatePathDots<TTail>}`
     : TValue;
 
 type SplitSetupStatePath<TPath extends string> =
@@ -935,16 +1172,21 @@ type ResolveStatePath<
 
 type ResolveStateSiblingsSegments<
   TStates extends Record<string, SetupStateSchema>,
-  TSegments extends readonly string[]
+  TSegments extends readonly string[],
+  TAncestorContext = {}
 > = TSegments extends [
   infer THead extends string,
   ...infer TRest extends string[]
 ]
   ? TRest extends []
-    ? TStates
+    ? TStates & SetupStateAncestorContextMarker<TAncestorContext>
     : THead extends keyof TStates
       ? TStates[THead]['states'] extends Record<string, SetupStateSchema>
-        ? ResolveStateSiblingsSegments<TStates[THead]['states'], TRest>
+        ? ResolveStateSiblingsSegments<
+            TStates[THead]['states'],
+            TRest,
+            TAncestorContext & SetupStateContextRefinement<TStates[THead]>
+          >
         : never
       : never
   : never;
@@ -984,9 +1226,9 @@ type SetupStateParentAtPath<
 /** Union of every addressable dotted path into a setup states tree */
 type StatePathsInner<TStates extends Record<string, SetupStateSchema>> = {
   [K in SetupStateKeys<TStates>]:
-    | EscapeSetupStatePathDots<K>
+    | K
     | (TStates[K]['states'] extends Record<string, SetupStateSchema>
-        ? `${EscapeSetupStatePathDots<K>}.${StatePathsInner<TStates[K]['states']>}`
+        ? `${K}.${StatePathsInner<TStates[K]['states']>}`
         : never);
 }[SetupStateKeys<TStates>];
 
@@ -1020,17 +1262,8 @@ type SetupResolvedStatePath<
   TRootStateSchemas extends Record<string, SetupStateSchema>,
   TSourcePath extends string,
   TTarget extends string
-> = TTarget extends `#${infer TIdPath}`
-  ? SplitSetupStatePath<TIdPath> extends [
-      infer TId extends string,
-      ...infer TDescendant extends string[]
-    ]
-    ? SetupStatePathAtId<TRootStateSchemas, TId> extends infer TIdStatePath
-      ? TIdStatePath extends SetupStatePath
-        ? [...TIdStatePath, ...TDescendant]
-        : never
-      : never
-    : never
+> = TTarget extends `#${infer TId}`
+  ? SetupStatePathAtId<TRootStateSchemas, TId>
   : TTarget extends '.'
     ? SplitSetupStatePath<TSourcePath>
     : TTarget extends `.${infer TDescendant}`
@@ -1192,53 +1425,70 @@ type SetupInvokeTargetSetLegality<
   TInvoke,
   TRootStateSchemas extends Record<string, SetupStateSchema>,
   TSourcePath extends string
-> = TInvoke extends readonly unknown[]
+> = TInvoke extends {
+  readonly [createdInvokeConfig]: infer TConfig;
+}
   ? {
-      [K in keyof TInvoke]: TInvoke[K] &
-        SetupInvokeTargetSetLegality<
-          TInvoke[K],
-          TRootStateSchemas,
-          TSourcePath
-        >;
+      readonly [createdInvokeConfig]: TConfig &
+        SetupInvokeTargetSetLegality<TConfig, TRootStateSchemas, TSourcePath>;
     }
-  : TInvoke extends Record<string, unknown>
-    ? (TInvoke extends { onDone: infer TOnDone }
-        ? {
-            onDone?: TInvoke['onDone'] &
-              SetupTargetSetLegality<TOnDone, TRootStateSchemas, TSourcePath>;
-          }
-        : unknown) &
-        (TInvoke extends { onError: infer TOnError }
+  : TInvoke extends readonly unknown[]
+    ? {
+        [K in keyof TInvoke]: TInvoke[K] &
+          SetupInvokeTargetSetLegality<
+            TInvoke[K],
+            TRootStateSchemas,
+            TSourcePath
+          >;
+      }
+    : TInvoke extends Record<string, unknown>
+      ? (TInvoke extends { onDone: infer TOnDone }
           ? {
-              onError?: TInvoke['onError'] &
-                SetupTargetSetLegality<
-                  TOnError,
-                  TRootStateSchemas,
-                  TSourcePath
-                >;
+              onDone?: TInvoke['onDone'] &
+                SetupTargetSetLegality<TOnDone, TRootStateSchemas, TSourcePath>;
             }
           : unknown) &
-        (TInvoke extends { onSnapshot: infer TOnSnapshot }
-          ? {
-              onSnapshot?: TInvoke['onSnapshot'] &
-                SetupTargetSetLegality<
-                  TOnSnapshot,
-                  TRootStateSchemas,
-                  TSourcePath
-                >;
-            }
-          : unknown) &
-        (TInvoke extends { onTimeout: infer TOnTimeout }
-          ? {
-              onTimeout?: TInvoke['onTimeout'] &
-                SetupTargetSetLegality<
-                  TOnTimeout,
-                  TRootStateSchemas,
-                  TSourcePath
-                >;
-            }
-          : unknown)
-    : unknown;
+          (TInvoke extends { onError: infer TOnError }
+            ? {
+                onError?: TInvoke['onError'] &
+                  SetupTargetSetLegality<
+                    TOnError,
+                    TRootStateSchemas,
+                    TSourcePath
+                  >;
+              }
+            : unknown) &
+          (TInvoke extends { onSnapshot: infer TOnSnapshot }
+            ? {
+                onSnapshot?: TInvoke['onSnapshot'] &
+                  SetupTargetSetLegality<
+                    TOnSnapshot,
+                    TRootStateSchemas,
+                    TSourcePath
+                  >;
+              }
+            : unknown) &
+          (TInvoke extends { onRejection: infer TOnRejection }
+            ? {
+                onRejection?: TInvoke['onRejection'] &
+                  SetupTargetSetLegality<
+                    TOnRejection,
+                    TRootStateSchemas,
+                    TSourcePath
+                  >;
+              }
+            : unknown) &
+          (TInvoke extends { onTimeout: infer TOnTimeout }
+            ? {
+                onTimeout?: TInvoke['onTimeout'] &
+                  SetupTargetSetLegality<
+                    TOnTimeout,
+                    TRootStateSchemas,
+                    TSourcePath
+                  >;
+              }
+            : unknown)
+      : unknown;
 
 type SetupStateTargetSetLegality<
   TConfig,
@@ -1311,10 +1561,13 @@ type SetupStateNodeConfig<
   TStates,
   TStateSchema,
   SetupContext<TSchemas, StandardSchemaV1>,
-  SetupContextShape<
-    TSchemas,
-    StandardSchemaV1,
-    SetupContext<TSchemas, StandardSchemaV1>
+  SetupStateContextWithAncestors<
+    TStates,
+    SetupContextShape<
+      TSchemas,
+      StandardSchemaV1,
+      SetupContext<TSchemas, StandardSchemaV1>
+    >
   >,
   SetupEvents<TSchemas, Record<string, StandardSchemaV1>>,
   Cast<
@@ -1331,17 +1584,18 @@ type SetupStateNodeConfig<
   TSetupActorMap,
   SetupGuards<TSchemas, TSetupGuardMap>,
   TSetupDelayMap,
-  TSystemRegistry
+  TSystemRegistry,
+  RejectionsFromConfig<{ schemas: TSchemas }>
 >;
 
-type SetupContext<TSchemas, TContextSchema extends StandardSchemaV1> = [
-  SetupSchema<TSchemas, 'context'>
-] extends [never]
-  ? unknown extends StandardSchemaV1.InferOutput<TContextSchema>
-    ? MachineContext
-    : StandardSchemaV1.InferOutput<TContextSchema> & MachineContext
-  : StandardSchemaV1.InferOutput<SetupSchema<TSchemas, 'context'>> &
-      MachineContext;
+type SetupContext<TSchemas, TContextSchema extends StandardSchemaV1> = Cast<
+  [SetupSchema<TSchemas, 'context'>] extends [never]
+    ? unknown extends StandardSchemaV1.InferOutput<TContextSchema>
+      ? MachineContext
+      : StandardSchemaV1.InferOutput<TContextSchema>
+    : StandardSchemaV1.InferOutput<SetupSchema<TSchemas, 'context'>>,
+  MachineContext
+>;
 
 type SetupContextShape<
   TSchemas,
@@ -1361,12 +1615,29 @@ type SetupContextRequired<TSchemas, TContextSchema extends StandardSchemaV1> = [
     : true
   : true;
 
+type SetupReplies<TSchemas> = 'replies' extends keyof TSchemas
+  ? NonNullable<TSchemas['replies']> extends infer TReplies extends Record<
+      string,
+      StandardSchemaV1
+    >
+    ? TReplies
+    : {}
+  : {};
+
 type SetupPublicEvents<
   TSchemas,
-  TEventSchemaMap extends Record<string, StandardSchemaV1>
-> = [SetupSchemaMap<TSchemas, 'events'>] extends [never]
-  ? InferEvents<TEventSchemaMap>
-  : InferEvents<SetupSchemaMap<TSchemas, 'events'>>;
+  TEventSchemaMap extends Record<string, StandardSchemaV1>,
+  TInlineReplies extends Record<string, StandardSchemaV1> = {}
+> = WithReplyTo<
+  [SetupSchemaMap<TSchemas, 'events'>] extends [never]
+    ? InferEvents<TEventSchemaMap>
+    : InferEvents<SetupSchemaMap<TSchemas, 'events'>>,
+  // Kept identical to the setup-only map when there are no inline replies:
+  // a different (even equivalent) type here multiplies config unions.
+  [keyof TInlineReplies] extends [never]
+    ? SetupReplies<TSchemas>
+    : SetupReplies<TSchemas> & TInlineReplies
+>;
 
 type SetupInternalEvents<
   TSchemas,
@@ -1375,13 +1646,22 @@ type SetupInternalEvents<
   ? InferInternalEvents<TInternalEventSchemaMap>
   : InferInternalEvents<SetupSchemaMap<TSchemas, 'internalEvents'>>;
 
+// Without internal events this must be `SetupPublicEvents` itself, not a union
+// with `never`: such a union has the same members but is a different type, so
+// the config types computed from it are not shared with the ones computed from
+// `SetupPublicEvents`. With a validator, `setup().createMachine()` sees both
+// copies of each state's config, and TypeScript multiplies their unions out
+// (invoke sources per registered actor, targets per state contract).
 type SetupEvents<
   TSchemas,
   TEventSchemaMap extends Record<string, StandardSchemaV1>,
-  TInternalEventSchemaMap extends Record<string, StandardSchemaV1> = {}
-> =
-  | SetupPublicEvents<TSchemas, TEventSchemaMap>
-  | SetupInternalEvents<TSchemas, TInternalEventSchemaMap>;
+  TInternalEventSchemaMap extends Record<string, StandardSchemaV1> = {},
+  TInlineReplies extends Record<string, StandardSchemaV1> = {}
+> = [SetupInternalEvents<TSchemas, TInternalEventSchemaMap>] extends [never]
+  ? SetupPublicEvents<TSchemas, TEventSchemaMap, TInlineReplies>
+  :
+      | SetupPublicEvents<TSchemas, TEventSchemaMap, TInlineReplies>
+      | SetupInternalEvents<TSchemas, TInternalEventSchemaMap>;
 
 type SetupTags<TSchemas, TTagSchema extends StandardSchemaV1> = [
   SetupSchema<TSchemas, 'tags'>
@@ -1526,6 +1806,74 @@ type MergeSourceMaps<
   TExtension extends Record<string, unknown>
 > = Compute<TBase & TExtension>;
 
+type MergeSetupExtensionRejections<
+  TBase extends SetupSchemas,
+  TExtension extends SetupSchemas
+> = 'rejections' extends keyof TExtension
+  ? {} extends Pick<TExtension, 'rejections'>
+    ? 'rejections' extends keyof TBase
+      ? {} extends Pick<TBase, 'rejections'>
+        ? {
+            rejections?:
+              | NonNullable<TBase['rejections']>
+              | MergeRecord<
+                  NonNullable<TBase['rejections']>,
+                  NonNullable<TExtension['rejections']>
+                >;
+          }
+        : {
+            rejections:
+              | NonNullable<TBase['rejections']>
+              | MergeRecord<
+                  NonNullable<TBase['rejections']>,
+                  NonNullable<TExtension['rejections']>
+                >;
+          }
+      : { rejections?: NonNullable<TExtension['rejections']> }
+    : 'rejections' extends keyof TBase
+      ? {} extends Pick<TBase, 'rejections'>
+        ? {
+            rejections:
+              | NonNullable<TExtension['rejections']>
+              | MergeRecord<
+                  NonNullable<TBase['rejections']>,
+                  NonNullable<TExtension['rejections']>
+                >;
+          }
+        : {
+            rejections: MergeRecord<
+              NonNullable<TBase['rejections']>,
+              NonNullable<TExtension['rejections']>
+            >;
+          }
+      : { rejections: NonNullable<TExtension['rejections']> }
+  : Pick<TBase, Extract<'rejections', keyof TBase>>;
+
+// Like the runtime merge, an extension's reply schema replaces the base's
+// schema for the same event type.
+type MergeSetupExtensionReplies<
+  TBase extends SetupSchemas,
+  TExtension extends SetupSchemas
+> = 'replies' extends keyof TExtension
+  ? 'replies' extends keyof TBase
+    ? {
+        replies: MergeRecord<
+          NonNullable<TBase['replies']>,
+          NonNullable<TExtension['replies']>
+        >;
+      }
+    : Pick<TExtension, 'replies'>
+  : Pick<TBase, Extract<'replies', keyof TBase>>;
+
+type MergeSetupExtensionSchemas<
+  TBase extends SetupSchemas,
+  TExtension extends SetupSchemas
+> = Compute<
+  Omit<TBase & TExtension, 'rejections' | 'replies'> &
+    MergeSetupExtensionRejections<TBase, TExtension> &
+    MergeSetupExtensionReplies<TBase, TExtension>
+>;
+
 type MergeSetupStateSchemaField<
   TBase extends SetupStateSchema,
   TExtension extends SetupStateSchema,
@@ -1625,7 +1973,6 @@ type StateContext<
   ? TContextSchema extends StandardSchemaV1
     ? StandardSchemaV1.InferOutput<TContextSchema> &
         RootContext<TFallbackContext> &
-        MachineContext &
         RootContextMarker<TFallbackContext>
     : RootContext<TFallbackContext>
   : RootContext<TFallbackContext>;
@@ -1634,7 +1981,7 @@ declare const rootContext: unique symbol;
 
 // Keep this marker named so declaration emit can reference it without expanding
 // the private unique-symbol key into exported machine config types.
-/** @public Referenced by emitted declarations of narrowed state contexts. */
+/** @experimental Type-level plumbing referenced by emitted declarations of narrowed state contexts; not for direct use. */
 export interface RootContextMarker<TContext> {
   readonly [rootContext]?: RootContext<TContext>;
 }
@@ -1662,9 +2009,7 @@ export type ActiveStateContext<
   TStateSchema extends SetupStateSchema,
   TRootContext extends MachineContext,
   TAncestorContext
-> = StateContext<TStateSchema, TRootContext> &
-  TAncestorContext &
-  MachineContext;
+> = StateContext<TStateSchema, TRootContext> & TAncestorContext;
 
 type ActiveStateContextShape<
   TStateSchema extends SetupStateSchema,
@@ -1717,7 +2062,8 @@ type SetupStateInputConfig<
   TInputArgs extends { context: TContext; event: TEvent } = {
     context: TContext;
     event: TEvent;
-  }
+  },
+  TAllowOmittedInput extends boolean = false
 > =
   HasStateInputSchema<TStateSchema> extends true
     ? undefined extends StateInput<TStateSchema>
@@ -1726,21 +2072,55 @@ type SetupStateInputConfig<
             | StateInput<TStateSchema>
             | ((args: TInputArgs) => StateInput<TStateSchema>);
         }
-      : {
-          input:
-            | StateInput<TStateSchema>
-            | ((args: TInputArgs) => StateInput<TStateSchema>);
-        }
+      : TAllowOmittedInput extends true
+        ? {
+            input?:
+              | StateInput<TStateSchema>
+              | ((args: TInputArgs) => StateInput<TStateSchema>);
+          }
+        : {
+            input:
+              | StateInput<TStateSchema>
+              | ((args: TInputArgs) => StateInput<TStateSchema>);
+          }
     : {
         input?:
           | Record<string, unknown>
           | ((args: TInputArgs) => Record<string, unknown>);
       };
 
+type SetupChoiceTargetContextConfig<
+  TStateSchemas extends Record<string, SetupStateSchema>,
+  TTarget extends string,
+  TContext extends MachineContext,
+  TContextShape = TContext,
+  TTargetContextShape = SetupStateContextAtTarget<
+    TStateSchemas,
+    TTarget,
+    TContextShape
+  >,
+  TTargetContext extends MachineContext = SetupStateContextAtTarget<
+    TStateSchemas,
+    TTarget,
+    TContext
+  >
+> = [TContextShape] extends [TTargetContextShape]
+  ? {
+      context?: ContextPatch<
+        TContextShape,
+        TTargetContextShape,
+        TTargetContext
+      >;
+    }
+  : {
+      context: ContextPatch<TContextShape, TTargetContextShape, TTargetContext>;
+    };
+
 type SetupChoiceTargetConfig<
   TStateSchemas extends Record<string, SetupStateSchema>,
   TContext extends MachineContext,
-  TEvent extends EventObject
+  TEvent extends EventObject,
+  TContextShape = TContext
 > =
   | {
       [K in KnownSetupStateTarget<TStateSchemas>]: {
@@ -1749,9 +2129,15 @@ type SetupChoiceTargetConfig<
         SetupStateSchemaAtTarget<TStateSchemas, K>,
         TContext,
         TEvent
-      >;
+      > &
+        SetupChoiceTargetContextConfig<
+          TStateSchemas,
+          K,
+          TContext,
+          TContextShape
+        >;
     }[KnownSetupStateTarget<TStateSchemas>]
-  | (TStateSchemas extends StrictSetupStateTargetsFlag
+  | (TStateSchemas extends StrictSetupStateTargetsMarker
       ? {
           target: KnownSetupStateTarget<TStateSchemas>[];
           input?: Record<string, unknown>;
@@ -1765,14 +2151,20 @@ type SetupChoiceFunction<
   TChoice,
   TStateSchemas extends Record<string, SetupStateSchema>,
   TContext extends MachineContext,
-  TEvent extends EventObject
+  TEvent extends EventObject,
+  TContextShape = TContext
 > = TChoice extends (...args: infer TArgs) => infer TResult
   ? (
       ...args: TArgs
     ) =>
       | (TResult extends { target: unknown }
-          ? Omit<TResult, 'target' | 'input'> &
-              SetupChoiceTargetConfig<TStateSchemas, TContext, TEvent>
+          ? Omit<TResult, 'target' | 'input' | 'context'> &
+              SetupChoiceTargetConfig<
+                TStateSchemas,
+                TContext,
+                TEvent,
+                TContextShape
+              >
           : TResult)
       | void
   : never;
@@ -1781,12 +2173,19 @@ type SetupChoiceTargetArrayInputConstraint<
   TChoice,
   TStateSchemas extends Record<string, SetupStateSchema>,
   TContext extends MachineContext,
-  TEvent extends EventObject
+  TEvent extends EventObject,
+  TContextShape = TContext
 > = TChoice extends (...args: infer TArgs) => infer TResult
   ? (
       ...args: TArgs
-    ) => TResult &
-      SetupTargetArrayInputConstraint<TResult, TStateSchemas, TContext, TEvent>
+    ) => Omit<TResult, 'context'> &
+      SetupTargetArrayInputConstraint<
+        TResult,
+        TStateSchemas,
+        TContext,
+        TEvent,
+        TContextShape
+      >
   : never;
 
 type SetupTargetInput<TStateSchema extends SetupStateSchema> =
@@ -1852,6 +2251,47 @@ type SetupTargetArrayInputConfig<
             }) => SetupTargetArrayInput<TStateSchemas, TTargets>);
       };
 
+type SetupTargetArrayContext<
+  TStates extends Record<string, SetupStateSchema>,
+  TTargets extends readonly string[],
+  TContext
+> = Cast<
+  SetupUnionToIntersection<
+    {
+      [K in TTargets[number]]: {
+        context: SetupStateContextAtTarget<TStates, K, TContext>;
+      };
+    }[TTargets[number]]
+  >,
+  { context: MachineContext }
+>['context'];
+
+type SetupTargetArrayContextConfig<
+  TTransition,
+  TStates extends Record<string, SetupStateSchema>,
+  TTargets extends readonly string[],
+  TContext extends MachineContext,
+  TContextShape = TContext,
+  TTargetContextShape = SetupTargetArrayContext<
+    TStates,
+    TTargets,
+    TContextShape
+  >,
+  TTargetContext extends MachineContext = SetupTargetArrayContext<
+    TStates,
+    TTargets,
+    TContext
+  >,
+  TPatch = ContextPatch<TContextShape, TTargetContextShape, TTargetContext>,
+  TContextValue = TTransition extends {
+    context: (...args: infer TArgs) => unknown;
+  }
+    ? (...args: TArgs) => TPatch
+    : TPatch
+> = [TContextShape] extends [TTargetContextShape]
+  ? { context?: TContextValue }
+  : { context: TContextValue };
+
 /**
  * The runtime applies one transition input to every target in a target set.
  * Keep the array's input correlated to its literal targets by requiring the
@@ -1862,12 +2302,19 @@ type SetupTargetArrayInputConstraint<
   TTransition,
   TStateSchemas extends Record<string, SetupStateSchema>,
   TContext extends MachineContext = MachineContext,
-  TEvent extends EventObject = EventObject
+  TEvent extends EventObject = EventObject,
+  TContextShape = TContext
 > = TTransition extends (...args: infer TArgs) => infer TResult
   ? (
       ...args: TArgs
     ) => TResult &
-      SetupTargetArrayInputConstraint<TResult, TStateSchemas, TContext, TEvent>
+      SetupTargetArrayInputConstraint<
+        TResult,
+        TStateSchemas,
+        TContext,
+        TEvent,
+        TContextShape
+      >
   : [TTransition] extends [{ target: infer TTargets extends readonly string[] }]
     ? string extends TTargets[number]
       ? unknown
@@ -1884,32 +2331,43 @@ type SetupTargetArrayInputConstraint<
                 TTargets,
                 TContext,
                 TEvent
-              >
+              > &
+                SetupTargetArrayContextConfig<
+                  TTransition,
+                  TStateSchemas,
+                  TTargets,
+                  TContext,
+                  TContextShape
+                >
             : never
     : unknown;
 
 type SetupTransitionValueTargetArrayInputConstraint<
   TValue,
-  TStateSchemas extends Record<string, SetupStateSchema>
+  TStateSchemas extends Record<string, SetupStateSchema>,
+  TContext extends MachineContext = MachineContext
 > = [TValue] extends [readonly unknown[]]
   ? {
       [K in keyof TValue]: TValue[K] &
         SetupTransitionValueTargetArrayInputConstraint<
           TValue[K],
-          TStateSchemas
+          TStateSchemas,
+          TContext
         >;
     }
-  : SetupTargetArrayInputConstraint<TValue, TStateSchemas>;
+  : SetupTargetArrayInputConstraint<TValue, TStateSchemas, TContext>;
 
 type SetupTransitionMapTargetArrayInputConstraint<
   TValue,
-  TStateSchemas extends Record<string, SetupStateSchema>
+  TStateSchemas extends Record<string, SetupStateSchema>,
+  TContext extends MachineContext = MachineContext
 > = [TValue] extends [Record<string, unknown>]
   ? {
       [K in keyof TValue]?: TValue[K] &
         SetupTransitionValueTargetArrayInputConstraint<
           TValue[K],
-          TStateSchemas
+          TStateSchemas,
+          TContext
         >;
     }
   : unknown;
@@ -1918,101 +2376,150 @@ type SetupTransitionPropertyTargetArrayInputConstraint<
   TConfig,
   TKey extends PropertyKey,
   TStateSchemas extends Record<string, SetupStateSchema>,
-  TIsMap extends boolean = false
+  TIsMap extends boolean = false,
+  TContext extends MachineContext = MachineContext
 > = TKey extends keyof TConfig
   ? {
       [K in TKey]?: TConfig[K] &
         (TIsMap extends true
           ? SetupTransitionMapTargetArrayInputConstraint<
               TConfig[K],
-              TStateSchemas
+              TStateSchemas,
+              TContext
             >
           : SetupTransitionValueTargetArrayInputConstraint<
               TConfig[K],
-              TStateSchemas
+              TStateSchemas,
+              TContext
             >);
     }
   : unknown;
 
 type SetupInvokeTargetArrayInputConstraint<
   TInvoke,
-  TStateSchemas extends Record<string, SetupStateSchema>
-> = [TInvoke] extends [readonly unknown[]]
+  TStateSchemas extends Record<string, SetupStateSchema>,
+  TContext extends MachineContext = MachineContext
+> = TInvoke extends {
+  readonly [createdInvokeConfig]: infer TConfig;
+}
   ? {
-      [K in keyof TInvoke]: TInvoke[K] &
-        SetupInvokeTargetArrayInputConstraint<TInvoke[K], TStateSchemas>;
+      readonly [createdInvokeConfig]: TConfig &
+        SetupInvokeTargetArrayInputConstraint<TConfig, TStateSchemas, TContext>;
     }
-  : [TInvoke] extends [Record<string, unknown>]
-    ? SetupTransitionPropertyTargetArrayInputConstraint<
-        TInvoke,
-        'onDone',
-        TStateSchemas
-      > &
-        SetupTransitionPropertyTargetArrayInputConstraint<
+  : [TInvoke] extends [readonly unknown[]]
+    ? {
+        [K in keyof TInvoke]: TInvoke[K] &
+          SetupInvokeTargetArrayInputConstraint<
+            TInvoke[K],
+            TStateSchemas,
+            TContext
+          >;
+      }
+    : [TInvoke] extends [Record<string, unknown>]
+      ? SetupTransitionPropertyTargetArrayInputConstraint<
           TInvoke,
-          'onError',
-          TStateSchemas
+          'onDone',
+          TStateSchemas,
+          false,
+          TContext
         > &
-        SetupTransitionPropertyTargetArrayInputConstraint<
-          TInvoke,
-          'onSnapshot',
-          TStateSchemas
-        > &
-        SetupTransitionPropertyTargetArrayInputConstraint<
-          TInvoke,
-          'onTimeout',
-          TStateSchemas
-        >
-    : unknown;
+          SetupTransitionPropertyTargetArrayInputConstraint<
+            TInvoke,
+            'onError',
+            TStateSchemas,
+            false,
+            TContext
+          > &
+          SetupTransitionPropertyTargetArrayInputConstraint<
+            TInvoke,
+            'onSnapshot',
+            TStateSchemas,
+            false,
+            TContext
+          > &
+          SetupTransitionPropertyTargetArrayInputConstraint<
+            TInvoke,
+            'onRejection',
+            TStateSchemas,
+            false,
+            TContext
+          > &
+          SetupTransitionPropertyTargetArrayInputConstraint<
+            TInvoke,
+            'onTimeout',
+            TStateSchemas,
+            false,
+            TContext
+          >
+      : unknown;
 
 type SetupStateNodeTargetArrayInputConstraint<
   TConfig,
   TSiblingStateSchemas extends Record<string, SetupStateSchema>,
   TStateSchema extends SetupStateSchema,
-  TChildStateSchemas extends Record<string, SetupStateSchema>
+  TChildStateSchemas extends Record<string, SetupStateSchema>,
+  TContext extends MachineContext = MachineContext,
+  TActiveContext extends MachineContext = ActiveStateContext<
+    TStateSchema,
+    TContext,
+    TContext
+  >
 > = SetupTransitionPropertyTargetArrayInputConstraint<
   TConfig,
   'on',
   SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>,
-  true
+  true,
+  TActiveContext
 > &
   SetupTransitionPropertyTargetArrayInputConstraint<
     TConfig,
     'always',
-    SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+    SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>,
+    false,
+    TActiveContext
   > &
   SetupTransitionPropertyTargetArrayInputConstraint<
     TConfig,
     'after',
     SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>,
-    true
+    true,
+    TActiveContext
   > &
   SetupTransitionPropertyTargetArrayInputConstraint<
     TConfig,
     'onDone',
-    SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+    SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>,
+    false,
+    TActiveContext
   > &
   SetupTransitionPropertyTargetArrayInputConstraint<
     TConfig,
     'onError',
-    SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+    SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>,
+    false,
+    TActiveContext
   > &
   SetupTransitionPropertyTargetArrayInputConstraint<
     TConfig,
     'onTimeout',
-    SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+    SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>,
+    false,
+    TActiveContext
   > &
   SetupTransitionPropertyTargetArrayInputConstraint<
     TConfig,
     'choice',
-    SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+    SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>,
+    false,
+    TActiveContext
   > &
   (TConfig extends { invoke: infer TInvoke }
     ? {
         invoke?: TConfig['invoke'] &
           SetupInvokeTargetArrayInputConstraint<
             TInvoke,
-            SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+            SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>,
+            TActiveContext
           >;
       }
     : unknown) &
@@ -2024,7 +2531,11 @@ type SetupStateNodeTargetArrayInputConstraint<
           [K in keyof TChildren]?: TChildren[K] &
             SetupStateNodeTargetArrayInputConstraint<
               TChildren[K],
-              TChildStateSchemas,
+              WithRootSetupStateSchemas<
+                TChildStateSchemas &
+                  SetupStateAncestorContextMarker<TActiveContext>,
+                RootSetupStateSchemas<TSiblingStateSchemas>
+              >,
               K extends keyof TChildStateSchemas
                 ? TChildStateSchemas[K]
                 : SetupStateSchema,
@@ -2032,7 +2543,8 @@ type SetupStateNodeTargetArrayInputConstraint<
                 K extends keyof TChildStateSchemas
                   ? TChildStateSchemas[K]
                   : SetupStateSchema
-              >
+              >,
+              TActiveContext
             >;
         };
       }
@@ -2040,24 +2552,28 @@ type SetupStateNodeTargetArrayInputConstraint<
 
 type ValidateSetupTargetArrayInputs<
   TConfig,
-  TRootStateSchemas extends Record<string, SetupStateSchema>
+  TRootStateSchemas extends Record<string, SetupStateSchema>,
+  TContext extends MachineContext = MachineContext
 > = SetupStateNodeTargetArrayInputConstraint<
   TConfig,
   TRootStateSchemas,
   SetupStateSchema,
-  TRootStateSchemas
+  TRootStateSchemas,
+  TContext
 >;
 
 type ValidateSetupStateContracts<
   TConfig,
-  TStateSchemas extends Record<string, SetupStateSchema>
-> =
-  HasExplicitSetupStateContracts<TStateSchemas> extends true
+  TStateSchemas extends Record<string, SetupStateSchema>,
+  TContext extends MachineContext = MachineContext
+> = ValidateStateTargets<MergeSetupConfig<TConfig, TStateSchemas>> &
+  (HasExplicitSetupStateContracts<TStateSchemas> extends true
     ? ValidateSetupHistoryInputs<TConfig, TStateSchemas> &
         ValidateHistoryDefaults<MergeSetupConfig<TConfig, TStateSchemas>> &
-        ValidateStateTargets<MergeSetupConfig<TConfig, TStateSchemas>> &
-        NoInfer<ValidateSetupTargetArrayInputs<TConfig, TStateSchemas>>
-    : unknown;
+        NoInfer<
+          ValidateSetupTargetArrayInputs<TConfig, TStateSchemas, TContext>
+        >
+    : unknown);
 
 type SetupInitialTransitionConfig<
   TStateSchema extends SetupStateSchema,
@@ -2226,7 +2742,8 @@ type SetupStateNodeContract<
   TSiblingStateSchemas extends Record<string, SetupStateSchema> = Record<
     string,
     SetupStateSchema
-  >
+  >,
+  TContextShape = TContext
 > = TStateSchema extends { type: infer TType }
   ? TType extends 'atomic'
     ? Omit<TConfig, 'type' | 'states' | 'initial' | 'history' | 'target'> & {
@@ -2292,6 +2809,7 @@ type SetupStateNodeContract<
               ? Omit<
                   TConfig,
                   | 'type'
+                  | 'choice'
                   | 'states'
                   | 'initial'
                   | 'history'
@@ -2319,7 +2837,8 @@ type SetupStateNodeContract<
                           TStateSchema
                         >,
                         TContext,
-                        TEvent
+                        TEvent,
+                        TContextShape
                       > &
                         SetupChoiceTargetArrayInputConstraint<
                           TChoice,
@@ -2328,7 +2847,8 @@ type SetupStateNodeContract<
                             TStateSchema
                           >,
                           TContext,
-                          TEvent
+                          TEvent,
+                          TContextShape
                         >
                     : (...args: any[]) => any;
                   states?: never;
@@ -2696,6 +3216,7 @@ type SetupMachineConfigBase<
   TTransitionMetaSchema extends StandardSchemaV1,
   TTagSchema extends StandardSchemaV1,
   TChildrenSchemaMap extends Record<string, StandardSchemaV1>,
+  TRejectionSchemaMap extends Record<string, StandardSchemaV1>,
   TContext extends MachineContext,
   TEvent extends EventObject,
   TChildren extends Record<string, AnyActorRef | undefined>,
@@ -2715,28 +3236,36 @@ type SetupMachineConfigBase<
   TRootActorMap extends Sources['actors'] = TActorMap,
   TRootGuardMap extends Sources['guards'] = TGuardMap
 > = Omit<
-  Next_MachineConfig<
-    SetupOrConfigSchema<TSchemas, 'context', TContextSchema>,
-    SetupOrConfigSchemaMap<TSchemas, 'events', TEventSchemaMap>,
-    SetupOrConfigSchemaMap<TSchemas, 'internalEvents', TInternalEventSchemaMap>,
-    SetupOrConfigSchemaMap<TSchemas, 'emitted', TEmittedSchemaMap>,
-    SetupOrConfigSchema<TSchemas, 'input', TInputSchema>,
-    SetupOrConfigSchema<TSchemas, 'output', TOutputSchema>,
-    SetupOrConfigSchema<TSchemas, 'meta', TMetaSchema>,
-    SetupOrConfigSchema<TSchemas, 'transitionMeta', TTransitionMetaSchema>,
-    SetupOrConfigSchema<TSchemas, 'tags', TTagSchema>,
-    SetupOrConfigSchemaMap<TSchemas, 'children', TChildrenSchemaMap>,
-    TContext,
-    TEvent,
-    TChildren,
-    TDelays,
-    TTag,
-    TActionMap,
-    TActorMap,
-    TGuardMap,
-    TDelayMap,
-    TContextRequired,
-    TSystemRegistry
+  WithInlineRejectionSchemas<
+    Next_MachineConfig<
+      SetupOrConfigSchema<TSchemas, 'context', TContextSchema>,
+      SetupOrConfigSchemaMap<TSchemas, 'events', TEventSchemaMap>,
+      SetupOrConfigSchemaMap<
+        TSchemas,
+        'internalEvents',
+        TInternalEventSchemaMap
+      >,
+      SetupOrConfigSchemaMap<TSchemas, 'emitted', TEmittedSchemaMap>,
+      SetupOrConfigSchema<TSchemas, 'input', TInputSchema>,
+      SetupOrConfigSchema<TSchemas, 'output', TOutputSchema>,
+      SetupOrConfigSchema<TSchemas, 'meta', TMetaSchema>,
+      SetupOrConfigSchema<TSchemas, 'transitionMeta', TTransitionMetaSchema>,
+      SetupOrConfigSchema<TSchemas, 'tags', TTagSchema>,
+      SetupOrConfigSchemaMap<TSchemas, 'children', TChildrenSchemaMap>,
+      TContext,
+      TEvent,
+      TChildren,
+      TDelays,
+      TTag,
+      TActionMap,
+      TActorMap,
+      TGuardMap,
+      TDelayMap,
+      TContextRequired,
+      TSystemRegistry,
+      SetupRejectionSchemas<TSchemas, TRejectionSchemaMap>
+    >,
+    TRejectionSchemaMap
   >,
   | 'states'
   | 'initial'
@@ -2785,7 +3314,11 @@ type SetupMachineConfigBase<
     TActorMap,
     TGuardMap,
     TDelayMap,
-    TSystemRegistry
+    TSystemRegistry,
+    undefined,
+    SetupStateTarget<UncheckedSetupStateSchemas>,
+    KnownSetupStateTarget<UncheckedSetupStateSchemas>,
+    SetupRejections<TSchemas, TRejectionSchemaMap>
   >;
   always?: StateTransitionConfigOrTarget<
     UncheckedSetupStateSchemas,
@@ -2800,7 +3333,12 @@ type SetupMachineConfigBase<
     TActorMap,
     TGuardMap,
     TDelayMap,
-    TSystemRegistry
+    TSystemRegistry,
+    undefined,
+    SetupStateTarget<UncheckedSetupStateSchemas>,
+    KnownSetupStateTarget<UncheckedSetupStateSchemas>,
+    OutputArg<TEvent>['output'],
+    SetupRejections<TSchemas, TRejectionSchemaMap>
   >;
   invoke?: SingleOrArray<
     SetupInvokeConfig<
@@ -2816,7 +3354,8 @@ type SetupMachineConfigBase<
       TGuardMap,
       TDelayMap,
       TSystemRegistry,
-      SetupInput<TSchemas, TInputSchema>
+      SetupInput<TSchemas, TInputSchema>,
+      SetupRejections<TSchemas, TRejectionSchemaMap>
     >
   >;
   states?: StatesWithInput<
@@ -2837,7 +3376,8 @@ type SetupMachineConfigBase<
     TGuardMap,
     TDelayMap,
     TSystemRegistry,
-    TStateKeys
+    TStateKeys,
+    SetupRejections<TSchemas, TRejectionSchemaMap>
   >;
 };
 
@@ -2856,6 +3396,7 @@ type SetupMachineConfig<
   TTransitionMetaSchema extends StandardSchemaV1,
   TTagSchema extends StandardSchemaV1,
   TChildrenSchemaMap extends Record<string, StandardSchemaV1>,
+  TRejectionSchemaMap extends Record<string, StandardSchemaV1>,
   TContext extends MachineContext,
   TEvent extends EventObject,
   TChildren extends Record<string, AnyActorRef | undefined>,
@@ -2891,6 +3432,7 @@ type SetupMachineConfig<
           TTransitionMetaSchema,
           TTagSchema,
           TChildrenSchemaMap,
+          TRejectionSchemaMap,
           TContext,
           TEvent,
           TChildren,
@@ -2936,7 +3478,8 @@ type SetupMachineConfig<
           TSystemRegistry,
           undefined,
           RootSetupStateTarget<TStateSchemas>,
-          RootSetupStateTarget<TStateSchemas>
+          RootSetupStateTarget<TStateSchemas>,
+          SetupRejections<TSchemas, TRejectionSchemaMap>
         >;
         always?: StateTransitionConfigOrTarget<
           TStateSchemas,
@@ -2954,7 +3497,9 @@ type SetupMachineConfig<
           TSystemRegistry,
           undefined,
           RootSetupStateTarget<TStateSchemas>,
-          RootSetupStateTarget<TStateSchemas>
+          RootSetupStateTarget<TStateSchemas>,
+          OutputArg<TEvent>['output'],
+          SetupRejections<TSchemas, TRejectionSchemaMap>
         >;
         invoke?: SingleOrArray<
           SetupInvokeConfig<
@@ -2970,7 +3515,8 @@ type SetupMachineConfig<
             TGuardMap,
             TDelayMap,
             TSystemRegistry,
-            SetupInput<TSchemas, TInputSchema>
+            SetupInput<TSchemas, TInputSchema>,
+            SetupRejections<TSchemas, TRejectionSchemaMap>
           >
         >;
         states?: StatesWithInput<
@@ -2991,7 +3537,8 @@ type SetupMachineConfig<
           TGuardMap,
           TDelayMap,
           TSystemRegistry,
-          TStateKeys
+          TStateKeys,
+          SetupRejections<TSchemas, TRejectionSchemaMap>
         >;
       }
     : SetupMachineConfigBase<
@@ -3008,6 +3555,7 @@ type SetupMachineConfig<
         TTransitionMetaSchema,
         TTagSchema,
         TChildrenSchemaMap,
+        TRejectionSchemaMap,
         TContext,
         TEvent,
         TChildren,
@@ -3047,7 +3595,8 @@ type StatesWithInput<
   TGuardMap extends Sources['guards'],
   TDelayMap extends Sources['delays'],
   TSystemRegistry extends SystemRegistry,
-  TStateKeys extends string = SetupStateKey<TStateSchemas>
+  TStateKeys extends string = SetupStateKey<TStateSchemas>,
+  TRejection extends EventObject = EventObject
 > = {
   [K in TStateKeys]?: StateNodeConfigWithNestedInput<
     StateSchemasWithKeys<TRootStateSchemas, TStateKeys>,
@@ -3066,7 +3615,8 @@ type StatesWithInput<
     TActorMap,
     TGuardMap,
     TDelayMap,
-    TSystemRegistry
+    TSystemRegistry,
+    TRejection
   >;
 };
 
@@ -3088,7 +3638,8 @@ type StateNodeConfigWithNestedInputBase<
   TActorMap extends Sources['actors'],
   TGuardMap extends Sources['guards'],
   TDelayMap extends Sources['delays'],
-  TSystemRegistry extends SystemRegistry
+  TSystemRegistry extends SystemRegistry,
+  TRejection extends EventObject = EventObject
 > = WithNestedStates<
   DistributiveOmit<
     Next_StateNodeConfig<
@@ -3108,7 +3659,8 @@ type StateNodeConfigWithNestedInputBase<
       Record<string, unknown>,
       TSystemRegistry,
       StateCompletionOutput<TStateSchema>,
-      TTransitionMeta
+      TTransitionMeta,
+      TRejection
     >,
     | 'on'
     | 'always'
@@ -3152,7 +3704,14 @@ type StateNodeConfigWithNestedInputBase<
       TGuardMap,
       TDelayMap,
       TSystemRegistry,
-      StateInput<TStateSchema>
+      StateInput<TStateSchema>,
+      SetupStateTarget<
+        SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+      >,
+      KnownSetupStateTarget<
+        SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+      >,
+      TRejection
     >;
     always?: StateTransitionConfigOrTarget<
       SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>,
@@ -3168,7 +3727,15 @@ type StateNodeConfigWithNestedInputBase<
       TGuardMap,
       TDelayMap,
       TSystemRegistry,
-      StateInput<TStateSchema>
+      StateInput<TStateSchema>,
+      SetupStateTarget<
+        SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+      >,
+      KnownSetupStateTarget<
+        SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+      >,
+      OutputArg<TEvent>['output'],
+      TRejection
     >;
     invoke?: SingleOrArray<
       SetupInvokeConfig<
@@ -3184,7 +3751,8 @@ type StateNodeConfigWithNestedInputBase<
         TGuardMap,
         TDelayMap,
         TSystemRegistry,
-        StateInput<TStateSchema>
+        StateInput<TStateSchema>,
+        TRejection
       >
     >;
     onDone?: StateTransitionConfigOrTarget<
@@ -3201,7 +3769,15 @@ type StateNodeConfigWithNestedInputBase<
       TGuardMap,
       TDelayMap,
       TSystemRegistry,
-      StateInput<TStateSchema>
+      StateInput<TStateSchema>,
+      SetupStateTarget<
+        SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+      >,
+      KnownSetupStateTarget<
+        SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+      >,
+      OutputArg<DoneStateEvent<StateCompletionOutput<TStateSchema>>>['output'],
+      TRejection
     >;
     onError?: StateTransitionConfigOrTarget<
       SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>,
@@ -3217,7 +3793,15 @@ type StateNodeConfigWithNestedInputBase<
       TGuardMap,
       TDelayMap,
       TSystemRegistry,
-      StateInput<TStateSchema>
+      StateInput<TStateSchema>,
+      SetupStateTarget<
+        SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+      >,
+      KnownSetupStateTarget<
+        SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+      >,
+      OutputArg<ErrorEvent>['output'],
+      TRejection
     >;
     onTimeout?: StateTransitionConfigOrTarget<
       SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>,
@@ -3233,7 +3817,15 @@ type StateNodeConfigWithNestedInputBase<
       TGuardMap,
       TDelayMap,
       TSystemRegistry,
-      StateInput<TStateSchema>
+      StateInput<TStateSchema>,
+      SetupStateTarget<
+        SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+      >,
+      KnownSetupStateTarget<
+        SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+      >,
+      OutputArg<TimeoutEvent>['output'],
+      TRejection
     >;
     after?: {
       [K in
@@ -3253,7 +3845,15 @@ type StateNodeConfigWithNestedInputBase<
         TGuardMap,
         TDelayMap,
         TSystemRegistry,
-        StateInput<TStateSchema>
+        StateInput<TStateSchema>,
+        SetupStateTarget<
+          SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+        >,
+        KnownSetupStateTarget<
+          SetupStateTransitionSchemas<TSiblingStateSchemas, TStateSchema>
+        >,
+        OutputArg<AfterEvent>['output'],
+        TRejection
       >;
     };
   },
@@ -3261,7 +3861,10 @@ type StateNodeConfigWithNestedInputBase<
     ? StatesWithInput<
         SetupStateSchemasWithParentType<
           WithRootSetupStateSchemas<
-            TStateSchema['states'],
+            TStateSchema['states'] &
+              SetupStateAncestorContextMarker<
+                ActiveStateContextShape<TStateSchema, TContextShape>
+              >,
             RootSetupStateSchemas<TSiblingStateSchemas>
           >,
           TStateSchema extends { type: infer TType extends SetupStateType }
@@ -3283,27 +3886,30 @@ type StateNodeConfigWithNestedInputBase<
         TActorMap,
         TGuardMap,
         TDelayMap,
-        TSystemRegistry
+        TSystemRegistry,
+        SetupStateKey<TStateSchema['states']>,
+        TRejection
       >
     : {
-        [K in string]?: Next_StateNodeConfig<
-          ActiveStateContext<TStateSchema, TContext, TContextShape>,
+        [K in string]?: StateNodeConfigWithNestedInput<
+          UncheckedSetupStateSchemas,
+          SetupStateSchema,
+          TContext,
+          ActiveStateContextShape<TStateSchema, TContextShape>,
           TEvent,
+          TChildren,
           TDelays,
           TTag,
           TOutput,
           TEmitted,
           TStateMeta,
-          TChildren,
+          TTransitionMeta,
           TActionMap,
           TActorMap,
           TGuardMap,
           TDelayMap,
-          undefined,
-          Record<string, unknown>,
           TSystemRegistry,
-          unknown,
-          TTransitionMeta
+          TRejection
         >;
       }
 >;
@@ -3325,7 +3931,8 @@ type StateNodeConfigWithNestedInput<
   TActorMap extends Sources['actors'],
   TGuardMap extends Sources['guards'],
   TDelayMap extends Sources['delays'],
-  TSystemRegistry extends SystemRegistry
+  TSystemRegistry extends SystemRegistry,
+  TRejection extends EventObject = EventObject
 > = SetupStateNodeContract<
   TStateSchema,
   StateNodeConfigWithNestedInputBase<
@@ -3345,11 +3952,13 @@ type StateNodeConfigWithNestedInput<
     TActorMap,
     TGuardMap,
     TDelayMap,
-    TSystemRegistry
+    TSystemRegistry,
+    TRejection
   >,
   TContext,
   TEvent,
-  TSiblingStateSchemas
+  TSiblingStateSchemas,
+  ActiveStateContextShape<TStateSchema, TContextShape>
 >;
 
 type StateTransitions<
@@ -3367,7 +3976,8 @@ type StateTransitions<
   TSystemRegistry extends SystemRegistry,
   TInput = undefined,
   TTarget extends string = SetupStateTarget<TStateSchemas>,
-  TKnownTarget extends string = KnownSetupStateTarget<TStateSchemas>
+  TKnownTarget extends string = KnownSetupStateTarget<TStateSchemas>,
+  TRejection extends EventObject = EventObject
 > = {
   [K in EventDescriptor<TEvent>]?: StateTransitionConfigOrTarget<
     TStateSchemas,
@@ -3385,9 +3995,37 @@ type StateTransitions<
     TSystemRegistry,
     TInput,
     TTarget,
-    TKnownTarget
+    TKnownTarget,
+    OutputArg<ExtractEvent<TEvent, K>>['output'],
+    TRejection
   >;
-};
+} & (string extends TEvent['type']
+  ? unknown
+  : {
+      [K in Exclude<
+        EventDescriptor<ReservedMachineEvent>,
+        EventDescriptor<TEvent>
+      >]?: StateTransitionConfigOrTarget<
+        TStateSchemas,
+        TContext,
+        TContextShape,
+        ReservedEventFromDescriptor<K>,
+        TEvent,
+        TEmitted,
+        TChildren,
+        TMeta,
+        TActionMap,
+        TActorMap,
+        TGuardMap,
+        TDelayMap,
+        TSystemRegistry,
+        TInput,
+        TTarget,
+        TKnownTarget,
+        OutputArg<ReservedEventFromDescriptor<K>>['output'],
+        TRejection
+      >;
+    });
 
 type InvokeDoneEvent<TInvoke> = TInvoke extends {
   onDone?: Next_TransitionConfigOrTarget<
@@ -3399,13 +4037,16 @@ type InvokeDoneEvent<TInvoke> = TInvoke extends {
     infer _TActorMap,
     infer _TGuardMap,
     infer _TDelayMap,
-    infer _TMeta
+    infer _TMeta,
+    infer _TInput,
+    infer _TChildren,
+    infer _TRejection
   >;
 }
   ? Cast<TDoneEvent, EventObject>
   : DoneActorEvent;
 
-type SetupInvokeConfig<
+type PlainSetupInvokeConfig<
   TStateSchemas extends Record<string, SetupStateSchema>,
   TContext extends MachineContext,
   TContextShape,
@@ -3418,7 +4059,8 @@ type SetupInvokeConfig<
   TGuardMap extends Sources['guards'],
   TDelayMap extends Sources['delays'],
   TSystemRegistry extends SystemRegistry,
-  TStateInput = undefined
+  TStateInput = undefined,
+  TRejection extends EventObject = EventObject
 > =
   Next_InvokeConfig<
     TContext,
@@ -3431,12 +4073,13 @@ type SetupInvokeConfig<
     TDelayMap,
     TMeta,
     TSystemRegistry,
-    TStateInput
+    TStateInput,
+    TRejection
   > extends infer TInvoke
     ? TInvoke extends any
       ? DistributiveOmit<
           TInvoke,
-          'onDone' | 'onError' | 'onSnapshot' | 'onTimeout'
+          'onDone' | 'onError' | 'onSnapshot' | 'onRejection' | 'onTimeout'
         > & {
           // Inline (unregistered-logic) invoke branches have no function-form
           // `onDone` when actors are registered (see InlineInvokeOnDone), and
@@ -3459,6 +4102,7 @@ type SetupInvokeConfig<
                       TContext,
                       TContextShape,
                       DoneActorEvent,
+                      TEmitted,
                       TChildren,
                       TMeta,
                       TActionMap,
@@ -3481,7 +4125,12 @@ type SetupInvokeConfig<
                   TActorMap,
                   TGuardMap,
                   TDelayMap,
-                  TSystemRegistry
+                  TSystemRegistry,
+                  TStateInput,
+                  SetupStateTarget<TStateSchemas>,
+                  KnownSetupStateTarget<TStateSchemas>,
+                  OutputArg<InvokeDoneEvent<TInvoke>>['output'],
+                  TRejection
                 >
             : never;
           onError?: StateTransitionConfigOrTarget<
@@ -3497,7 +4146,12 @@ type SetupInvokeConfig<
             TActorMap,
             TGuardMap,
             TDelayMap,
-            TSystemRegistry
+            TSystemRegistry,
+            TStateInput,
+            SetupStateTarget<TStateSchemas>,
+            KnownSetupStateTarget<TStateSchemas>,
+            OutputArg<InvokeErrorEvent<TInvoke, TActorMap>>['output'],
+            TRejection
           >;
           onSnapshot?: StateTransitionConfigOrTarget<
             TStateSchemas,
@@ -3512,7 +4166,32 @@ type SetupInvokeConfig<
             TActorMap,
             TGuardMap,
             TDelayMap,
-            TSystemRegistry
+            TSystemRegistry,
+            TStateInput,
+            SetupStateTarget<TStateSchemas>,
+            KnownSetupStateTarget<TStateSchemas>,
+            OutputArg<SnapshotEvent<any>>['output'],
+            TRejection
+          >;
+          onRejection?: StateTransitionConfigOrTarget<
+            TStateSchemas,
+            TContext,
+            TContextShape,
+            InvokeRejectionEvent<TInvoke, TActorMap>,
+            TEvent,
+            TEmitted,
+            TChildren,
+            TMeta,
+            TActionMap,
+            TActorMap,
+            TGuardMap,
+            TDelayMap,
+            TSystemRegistry,
+            TStateInput,
+            SetupStateTarget<TStateSchemas>,
+            KnownSetupStateTarget<TStateSchemas>,
+            OutputArg<InvokeRejectionEvent<TInvoke, TActorMap>>['output'],
+            TRejection
           >;
           onTimeout?: StateTransitionConfigOrTarget<
             TStateSchemas,
@@ -3527,11 +4206,544 @@ type SetupInvokeConfig<
             TActorMap,
             TGuardMap,
             TDelayMap,
-            TSystemRegistry
+            TSystemRegistry,
+            TStateInput,
+            SetupStateTarget<TStateSchemas>,
+            KnownSetupStateTarget<TStateSchemas>,
+            OutputArg<TEvent>['output'],
+            TRejection
           >;
         }
       : never
     : never;
+
+// Lifecycle handlers are checked by createInvoke, then hidden from the outer
+// invoke union so they do not add competing contextual call signatures for raw
+// registered sources. The phantom scope lets an inline call infer its state's
+// context, input and target schemas from its expected result type.
+declare const createdInvoke: unique symbol;
+
+/** @public Type-only scope carried by setup-created invoke configs. */
+export interface CreatedInvoke<
+  TLogic extends AnyActorLogic,
+  TContext extends MachineContext,
+  TContextShape,
+  TStateSchemas extends Record<string, SetupStateSchema>,
+  TStateInput,
+  TConfig = unknown,
+  TSrc = NoInfer<TLogic>
+> {
+  src: TSrc;
+  readonly [createdInvoke]: {
+    context: TContext;
+    contextShape: TContextShape;
+    states: TStateSchemas;
+    input: TStateInput;
+    child: NoInfer<{
+      id: TConfig extends { id: infer TId } ? TId : undefined;
+      ref: ActorRefFrom<TLogic>;
+    }>;
+  };
+  readonly [createdInvokeConfig]: NoInfer<TConfig>;
+}
+
+// Outer validators need authored targets and resolved input/context patches.
+// Retaining callback arguments here can expose private actor-ref markers in
+// consumer declarations, so keep their result data only.
+type CreatedInvokeTransitionData<
+  TTransition,
+  TFallbackTransition = TTransition
+> = TTransition extends (...args: any[]) => infer TResult
+  ? CreatedInvokeTransitionData<TResult, TFallbackTransition>
+  : TTransition extends { to: infer TTo }
+    ? CreatedInvokeTransitionData<TTo, TTransition>
+    : TTransition extends { target: infer TTarget }
+      ? { target: TTarget } & (TTransition extends { input: unknown }
+          ? CreatedInvokeTransitionInput<TTransition>
+          : CreatedInvokeTransitionInput<TFallbackTransition>) &
+          (TTransition extends { context: infer TContext }
+            ? {
+                context: TContext extends (...args: any[]) => infer TResult
+                  ? TResult
+                  : TContext;
+              }
+            : unknown)
+      : {};
+
+type CreatedInvokeTransitionInput<TTransition> = TTransition extends {
+  input: infer TInput;
+}
+  ? {
+      input: TInput extends (...args: any[]) => infer TResult
+        ? TResult
+        : TInput;
+    }
+  : unknown;
+
+type CreatedInvokeValidationConfig<TConfig> = TConfig extends unknown
+  ? {
+      [K in keyof TConfig as K extends
+        | 'id'
+        | 'onDone'
+        | 'onError'
+        | 'onSnapshot'
+        | 'onRejection'
+        | 'onTimeout'
+        ? K
+        : never]: K extends 'id'
+        ? TConfig[K]
+        : CreatedInvokeTransitionData<TConfig[K]>;
+    }
+  : never;
+
+type CreatedInvokeId<
+  TLogic extends AnyActorLogic,
+  TChildren
+> = string extends keyof TChildren
+  ? { id?: string }
+  : [keyof TChildren] extends [never]
+    ? { id?: string }
+    : {
+        id: {
+          [K in keyof TChildren &
+            string]: ActorRefFrom<TLogic> extends NonNullable<TChildren[K]>
+            ? K
+            : never;
+        }[keyof TChildren & string];
+      };
+
+// Check the authored id/ref as well as the contextual scope. This also checks
+// hoisted helper results, whose scope cannot inherit machine-local children.
+type CreatedInvokeChildContract<TChildren> = string extends keyof TChildren
+  ? unknown
+  : [keyof TChildren] extends [never]
+    ? unknown
+    : {
+        [K in keyof TChildren & string]: {
+          id: K;
+          ref: NonNullable<TChildren[K]>;
+        };
+      }[keyof TChildren & string];
+
+type ValidateCreatedInvokeChild<TInvoke, TChildren> = TInvoke extends {
+  readonly [createdInvoke]: unknown;
+}
+  ? {
+      readonly [createdInvoke]: {
+        child: CreatedInvokeChildContract<TChildren>;
+      };
+    }
+  : TInvoke extends readonly unknown[]
+    ? {
+        [K in keyof TInvoke]: ValidateCreatedInvokeChild<TInvoke[K], TChildren>;
+      }
+    : unknown;
+
+type ValidateCreatedInvokeChildren<TConfig, TChildren> = (TConfig extends {
+  invoke: infer TInvoke;
+}
+  ? { invoke?: ValidateCreatedInvokeChild<TInvoke, TChildren> }
+  : unknown) &
+  (TConfig extends { states: infer TStates }
+    ? {
+        states?: {
+          [K in keyof TStates]: ValidateCreatedInvokeChildren<
+            TStates[K],
+            TChildren
+          >;
+        };
+      }
+    : unknown);
+
+type CreatedInvokeInput<
+  TLogic extends AnyActorLogic,
+  TArgs,
+  TInput = InputFrom<NoInfer<TLogic>>,
+  TValue = TInput | ((args: TArgs) => TInput)
+> = undefined extends TInput ? { input?: TValue } : { input: TValue };
+
+/** @public An invoke config whose callbacks are checked against its source logic. */
+export type CreateInvokeConfig<
+  TLogic extends AnyActorLogic,
+  TStateSchemas extends Record<string, SetupStateSchema>,
+  TContext extends MachineContext,
+  TContextShape,
+  TEvent extends EventObject,
+  TEmitted extends EventObject,
+  TChildren extends Record<string, AnyActorRef | undefined>,
+  TMeta extends MetaObject,
+  TActionMap extends Sources['actions'],
+  TActorMap extends Sources['actors'],
+  TGuardMap extends Sources['guards'],
+  TDelayMap extends Sources['delays'],
+  TSystemRegistry extends SystemRegistry,
+  TStateInput = undefined,
+  TRejection extends EventObject = EventObject
+> = CreatedInvokeId<NoInfer<TLogic>, TChildren> &
+  CreatedInvokeInput<
+    TLogic,
+    InvokeInputArgs<TContext, TEvent, TEmitted, TChildren, TStateInput>
+  > &
+  Omit<
+    Next_InvokeConfigBase<
+      TContext,
+      TEvent,
+      TEmitted,
+      TChildren,
+      TActionMap,
+      TActorMap,
+      TGuardMap,
+      TDelayMap,
+      TMeta,
+      TSystemRegistry,
+      DoneActorEvent<OutputFrom<NoInfer<TLogic>>>,
+      ErrorActorEvent<ErrorFrom<NoInfer<TLogic>>>,
+      TRejection
+    >,
+    'id' | 'onDone' | 'onError' | 'onSnapshot' | 'onRejection' | 'onTimeout'
+  > & {
+    src: TLogic;
+    schemas?: never;
+    onDone?: StateTransitionConfigOrTarget<
+      TStateSchemas,
+      TContext,
+      TContextShape,
+      DoneActorEvent<OutputFrom<NoInfer<TLogic>>>,
+      TEvent,
+      TEmitted,
+      TChildren,
+      TMeta,
+      TActionMap,
+      TActorMap,
+      TGuardMap,
+      TDelayMap,
+      TSystemRegistry,
+      undefined,
+      SetupStateTarget<TStateSchemas>,
+      KnownSetupStateTarget<TStateSchemas>,
+      OutputArg<DoneActorEvent<OutputFrom<NoInfer<TLogic>>>>['output'],
+      TRejection
+    >;
+    onError?: StateTransitionConfigOrTarget<
+      TStateSchemas,
+      TContext,
+      TContextShape,
+      ErrorActorEvent<ErrorFrom<NoInfer<TLogic>>>,
+      TEvent,
+      TEmitted,
+      TChildren,
+      TMeta,
+      TActionMap,
+      TActorMap,
+      TGuardMap,
+      TDelayMap,
+      TSystemRegistry,
+      undefined,
+      SetupStateTarget<TStateSchemas>,
+      KnownSetupStateTarget<TStateSchemas>,
+      OutputArg<ErrorActorEvent<ErrorFrom<NoInfer<TLogic>>>>['output'],
+      TRejection
+    >;
+    onSnapshot?: StateTransitionConfigOrTarget<
+      TStateSchemas,
+      TContext,
+      TContextShape,
+      SnapshotEvent<SnapshotFrom<NoInfer<TLogic>>>,
+      TEvent,
+      TEmitted,
+      TChildren,
+      TMeta,
+      TActionMap,
+      TActorMap,
+      TGuardMap,
+      TDelayMap,
+      TSystemRegistry,
+      undefined,
+      SetupStateTarget<TStateSchemas>,
+      KnownSetupStateTarget<TStateSchemas>,
+      OutputArg<SnapshotEvent<SnapshotFrom<NoInfer<TLogic>>>>['output'],
+      TRejection
+    >;
+    onRejection?: StateTransitionConfigOrTarget<
+      TStateSchemas,
+      TContext,
+      TContextShape,
+      RejectionActorEvent<
+        RejectionFromLogic<NoInfer<TLogic>>,
+        EventFromLogic<NoInfer<TLogic>>
+      >,
+      TEvent,
+      TEmitted,
+      TChildren,
+      TMeta,
+      TActionMap,
+      TActorMap,
+      TGuardMap,
+      TDelayMap,
+      TSystemRegistry,
+      undefined,
+      SetupStateTarget<TStateSchemas>,
+      KnownSetupStateTarget<TStateSchemas>,
+      OutputArg<
+        RejectionActorEvent<
+          RejectionFromLogic<NoInfer<TLogic>>,
+          EventFromLogic<NoInfer<TLogic>>
+        >
+      >['output'],
+      TRejection
+    >;
+    onTimeout?: StateTransitionConfigOrTarget<
+      TStateSchemas,
+      TContext,
+      TContextShape,
+      ActorTimeoutEvent,
+      TEvent,
+      TEmitted,
+      TChildren,
+      TMeta,
+      TActionMap,
+      TActorMap,
+      TGuardMap,
+      TDelayMap,
+      TSystemRegistry,
+      undefined,
+      SetupStateTarget<TStateSchemas>,
+      KnownSetupStateTarget<TStateSchemas>,
+      OutputArg<ActorTimeoutEvent>['output'],
+      TRejection
+    >;
+  };
+
+type AsyncInvokeSchemaOutput<
+  TSchema extends StandardSchemaV1,
+  TFallback
+> = StandardSchemaV1 extends TSchema
+  ? TFallback
+  : StandardSchemaV1.InferOutput<TSchema>;
+
+/** @public An inline async invoke whose schemas and function determine its actor types. */
+export type CreateAsyncInvokeConfig<
+  TOutput,
+  TInputSchema extends StandardSchemaV1,
+  TOutputSchema extends StandardSchemaV1,
+  TErrorSchema extends StandardSchemaV1,
+  TStateSchemas extends Record<string, SetupStateSchema>,
+  TContext extends MachineContext,
+  TContextShape,
+  TEvent extends EventObject,
+  TEmitted extends EventObject,
+  TChildren extends Record<string, AnyActorRef | undefined>,
+  TMeta extends MetaObject,
+  TActionMap extends Sources['actions'],
+  TActorMap extends Sources['actors'],
+  TGuardMap extends Sources['guards'],
+  TDelayMap extends Sources['delays'],
+  TSystemRegistry extends SystemRegistry,
+  TStateInput = undefined,
+  TRejection extends EventObject = EventObject
+> = CreatedInvokeId<
+  AsyncActorLogic<
+    NoInfer<TOutput>,
+    AsyncInvokeSchemaOutput<NoInfer<TInputSchema>, NonReducibleUnknown>,
+    EventObject,
+    AsyncInvokeSchemaOutput<NoInfer<TErrorSchema>, unknown>
+  >,
+  TChildren
+> &
+  CreatedInvokeInput<
+    AsyncActorLogic<
+      unknown,
+      AsyncInvokeSchemaOutput<NoInfer<TInputSchema>, NonReducibleUnknown>
+    >,
+    InvokeInputArgs<TContext, TEvent, TEmitted, TChildren, TStateInput>
+  > &
+  Omit<
+    Next_InvokeConfigBase<
+      TContext,
+      TEvent,
+      TEmitted,
+      TChildren,
+      TActionMap,
+      TActorMap,
+      TGuardMap,
+      TDelayMap,
+      TMeta,
+      TSystemRegistry,
+      [keyof TActorMap & string] extends [never]
+        ? DoneActorEvent<any>
+        : DoneActorEvent<OutputFrom<TActorMap[keyof TActorMap & string]>>,
+      [keyof TActorMap & string] extends [never]
+        ? ErrorActorEvent<any>
+        : ErrorActorEvent<ErrorFrom<TActorMap[keyof TActorMap & string]>>,
+      TRejection
+    >,
+    'id' | 'onDone' | 'onError' | 'onSnapshot' | 'onRejection' | 'onTimeout'
+  > & {
+    schemas?: {
+      input?: TInputSchema;
+      output?: StandardSchemaV1 extends TOutputSchema ? never : TOutputSchema;
+      error?: TErrorSchema;
+    };
+    src: (
+      ...args: Parameters<
+        AsyncLogicFunction<
+          AsyncInvokeSchemaOutput<NoInfer<TOutputSchema>, unknown>,
+          AsyncInvokeSchemaOutput<NoInfer<TInputSchema>, NonReducibleUnknown>
+        >
+      >
+    ) => PromiseLike<TOutput>;
+    // Resolving OutputArg's conditional here would lock input-dependent async
+    // output to unknown before src's return value has been inferred.
+    onDone?: StateTransitionConfigOrTarget<
+      TStateSchemas,
+      TContext,
+      TContextShape,
+      DoneActorEvent<NoInfer<TOutput>>,
+      TEvent,
+      TEmitted,
+      TChildren,
+      TMeta,
+      TActionMap,
+      TActorMap,
+      TGuardMap,
+      TDelayMap,
+      TSystemRegistry,
+      undefined,
+      SetupStateTarget<TStateSchemas>,
+      KnownSetupStateTarget<TStateSchemas>,
+      NoInfer<TOutput>,
+      TRejection
+    >;
+    onError?: NoInfer<
+      StateTransitionConfigOrTarget<
+        TStateSchemas,
+        TContext,
+        TContextShape,
+        ErrorActorEvent<
+          NoInfer<AsyncInvokeSchemaOutput<TErrorSchema, unknown>>
+        >,
+        TEvent,
+        TEmitted,
+        TChildren,
+        TMeta,
+        TActionMap,
+        TActorMap,
+        TGuardMap,
+        TDelayMap,
+        TSystemRegistry,
+        undefined,
+        SetupStateTarget<TStateSchemas>,
+        KnownSetupStateTarget<TStateSchemas>,
+        OutputArg<
+          ErrorActorEvent<
+            NoInfer<AsyncInvokeSchemaOutput<TErrorSchema, unknown>>
+          >
+        >['output'],
+        TRejection
+      >
+    >;
+    onSnapshot?: NoInfer<
+      StateTransitionConfigOrTarget<
+        TStateSchemas,
+        TContext,
+        TContextShape,
+        SnapshotEvent<
+          AsyncSnapshot<
+            TOutput,
+            NoInfer<AsyncInvokeSchemaOutput<TInputSchema, NonReducibleUnknown>>,
+            NoInfer<AsyncInvokeSchemaOutput<TErrorSchema, unknown>>
+          >
+        >,
+        TEvent,
+        TEmitted,
+        TChildren,
+        TMeta,
+        TActionMap,
+        TActorMap,
+        TGuardMap,
+        TDelayMap,
+        TSystemRegistry,
+        undefined,
+        SetupStateTarget<TStateSchemas>,
+        KnownSetupStateTarget<TStateSchemas>,
+        OutputArg<
+          SnapshotEvent<
+            AsyncSnapshot<
+              TOutput,
+              NoInfer<
+                AsyncInvokeSchemaOutput<TInputSchema, NonReducibleUnknown>
+              >,
+              NoInfer<AsyncInvokeSchemaOutput<TErrorSchema, unknown>>
+            >
+          >
+        >['output'],
+        TRejection
+      >
+    >;
+    onTimeout?: StateTransitionConfigOrTarget<
+      TStateSchemas,
+      TContext,
+      TContextShape,
+      ActorTimeoutEvent,
+      TEvent,
+      TEmitted,
+      TChildren,
+      TMeta,
+      TActionMap,
+      TActorMap,
+      TGuardMap,
+      TDelayMap,
+      TSystemRegistry,
+      undefined,
+      SetupStateTarget<TStateSchemas>,
+      KnownSetupStateTarget<TStateSchemas>,
+      OutputArg<ActorTimeoutEvent>['output'],
+      TRejection
+    >;
+  };
+
+type SetupInvokeConfig<
+  TStateSchemas extends Record<string, SetupStateSchema>,
+  TContext extends MachineContext,
+  TContextShape,
+  TEvent extends EventObject,
+  TEmitted extends EventObject,
+  TChildren extends Record<string, AnyActorRef | undefined>,
+  TMeta extends MetaObject,
+  TActionMap extends Sources['actions'],
+  TActorMap extends Sources['actors'],
+  TGuardMap extends Sources['guards'],
+  TDelayMap extends Sources['delays'],
+  TSystemRegistry extends SystemRegistry,
+  TStateInput = undefined,
+  TRejection extends EventObject = EventObject
+> =
+  | (PlainSetupInvokeConfig<
+      TStateSchemas,
+      TContext,
+      TContextShape,
+      TEvent,
+      TEmitted,
+      TChildren,
+      TMeta,
+      TActionMap,
+      TActorMap,
+      TGuardMap,
+      TDelayMap,
+      TSystemRegistry,
+      TStateInput,
+      TRejection
+    > & { readonly [createdInvoke]?: never })
+  | {
+      readonly [createdInvoke]: {
+        context: TContext;
+        contextShape: TContextShape;
+        states: TStateSchemas extends UncheckedSetupStateSchemas
+          ? Record<string, SetupStateSchema>
+          : TStateSchemas;
+        input: TStateInput;
+      };
+    };
 
 type InvokeErrorEvent<
   TInvoke,
@@ -3543,6 +4755,20 @@ type InvokeErrorEvent<
       ? ErrorActorEvent<ErrorFrom<TSrc>>
       : ErrorActorEvent
   : ErrorActorEvent;
+
+type InvokeRejectionEvent<
+  TInvoke,
+  TActorMap extends Sources['actors']
+> = TInvoke extends { src: infer TSrc }
+  ? TSrc extends keyof TActorMap & string
+    ? RejectionActorEvent<
+        RejectionFromLogic<TActorMap[TSrc]>,
+        EventFromLogic<TActorMap[TSrc]>
+      >
+    : TSrc extends AnyActorLogic
+      ? RejectionActorEvent<RejectionFromLogic<TSrc>, EventFromLogic<TSrc>>
+      : RejectionActorEvent
+  : RejectionActorEvent;
 
 type StateTransitionConfigOrTarget<
   TStateSchemas extends Record<string, SetupStateSchema>,
@@ -3560,14 +4786,17 @@ type StateTransitionConfigOrTarget<
   TSystemRegistry extends SystemRegistry,
   TInput = undefined,
   TTarget extends string = SetupStateTarget<TStateSchemas>,
-  TKnownTarget extends string = KnownSetupStateTarget<TStateSchemas>
+  TKnownTarget extends string = KnownSetupStateTarget<TStateSchemas>,
+  TOutput = OutputArg<TExpressionEvent>['output'],
+  TRejection extends EventObject = EventObject
 > =
   | undefined
-  | StateTransitionObjectConfig<
+  | (StateTransitionObjectConfig<
       TStateSchemas,
       TContext,
       TContextShape,
       TExpressionEvent,
+      TEmitted,
       TChildren,
       TMeta,
       TActionMap,
@@ -3578,7 +4807,44 @@ type StateTransitionConfigOrTarget<
       true,
       TTarget,
       TKnownTarget
-    >
+    > & { to?: never })
+  | ({
+      matches?: EventPayloadPattern<TExpressionEvent>;
+      to: StateTransitionFunction<
+        TStateSchemas,
+        TContext,
+        TContextShape,
+        TExpressionEvent,
+        TEvent,
+        TEmitted,
+        TChildren,
+        TMeta,
+        TActionMap,
+        TActorMap,
+        TGuardMap,
+        TDelayMap,
+        TSystemRegistry,
+        TInput,
+        TTarget,
+        TKnownTarget,
+        TOutput,
+        TRejection,
+        true
+      >;
+      target?: never;
+      context?: never;
+      reenter?: never;
+      description?: string;
+      meta?: TMeta;
+      input?:
+        | Record<string, unknown>
+        | ((
+            args: {
+              context: TContext;
+              event: TExpressionEvent;
+            } & OutputArg<TExpressionEvent>
+          ) => Record<string, unknown>);
+    } & RemovedTransitionKeys)
   | StateTransitionFunction<
       TStateSchemas,
       TContext,
@@ -3595,7 +4861,9 @@ type StateTransitionConfigOrTarget<
       TSystemRegistry,
       TInput,
       TTarget,
-      TKnownTarget
+      TKnownTarget,
+      TOutput,
+      TRejection
     >;
 
 type StateTransitionObjectConfig<
@@ -3603,6 +4871,7 @@ type StateTransitionObjectConfig<
   TContext extends MachineContext,
   TContextShape,
   TExpressionEvent extends EventObject,
+  TEmitted extends EventObject,
   TChildren extends Record<string, AnyActorRef | undefined>,
   TMeta extends MetaObject,
   TActionMap extends Sources['actions'],
@@ -3620,6 +4889,7 @@ type StateTransitionObjectConfig<
       TContextShape,
       TMeta,
       TExpressionEvent,
+      TEmitted,
       TChildren,
       TActionMap,
       TActorMap,
@@ -3631,17 +4901,20 @@ type StateTransitionObjectConfig<
       TKnownTarget
     > & {
       description?: string;
-    })
-  | {
+    } & RemovedTransitionKeys)
+  | ({
       target: TTarget[];
+      // The inferred target set constrains this patch. Contextual typing uses
+      // root context so transitions can leave a source refinement.
       context?: StateTransitionContext<
         TAllowContextMapper,
         TContext,
         TContextShape,
-        TContextShape,
-        TContext,
+        RootContext<TContextShape>,
+        Cast<RootContext<TContext>, MachineContext>,
         TExpressionEvent,
         TChildren,
+        TEmitted,
         TActionMap,
         TActorMap,
         TGuardMap,
@@ -3659,7 +4932,18 @@ type StateTransitionObjectConfig<
               event: TExpressionEvent;
             } & OutputArg<TExpressionEvent>
           ) => Record<string, unknown>);
-    };
+    } & RemovedTransitionKeys);
+
+/**
+ * v5 keys that transition objects no longer have. Typing each one as a message
+ * makes the compiler print the replacement instead of accepting config that
+ * the runtime rejects.
+ */
+type RemovedTransitionKeys = {
+  cond?: '`cond` was removed from transition objects in v6. Use a transition function that returns { target } when the condition passes, or undefined to reject the event.';
+  guard?: '`guard` was removed from transition objects in v6. Use a transition function that returns { target } when the condition passes; named guards are available as `guards.name(...)` in its arguments.';
+  actions?: '`actions` was removed from transition objects in v6. Use a transition function `(args, enq) => { ... }` and call named actions with `enq(actions.name, params)`.';
+};
 
 type StateTransitionContextMapper<
   TContext extends MachineContext,
@@ -3668,6 +4952,7 @@ type StateTransitionContextMapper<
   TResolvedTargetContext extends MachineContext,
   TExpressionEvent extends EventObject,
   TChildren extends Record<string, AnyActorRef | undefined>,
+  TEmitted extends EventObject,
   TActionMap extends Sources['actions'],
   TActorMap extends Sources['actors'],
   TGuardMap extends Sources['guards'],
@@ -3677,7 +4962,20 @@ type StateTransitionContextMapper<
   args: {
     context: TContext;
     event: TExpressionEvent;
-    self: AnyActorRef;
+    self: ActorSelf<
+      MachineSnapshot<
+        TContext,
+        AnyEventObject,
+        TChildren,
+        StateValue,
+        string,
+        unknown,
+        MetaObject,
+        StateSchema
+      >,
+      AnyEventObject,
+      TEmitted
+    >;
     parent: AnyActorRef | undefined;
     value: StateValue;
     children: TChildren;
@@ -3696,6 +4994,7 @@ type StateTransitionContextOrMapper<
   TResolvedTargetContext extends MachineContext,
   TExpressionEvent extends EventObject,
   TChildren extends Record<string, AnyActorRef | undefined>,
+  TEmitted extends EventObject,
   TActionMap extends Sources['actions'],
   TActorMap extends Sources['actors'],
   TGuardMap extends Sources['guards'],
@@ -3710,6 +5009,7 @@ type StateTransitionContextOrMapper<
       TResolvedTargetContext,
       TExpressionEvent,
       TChildren,
+      TEmitted,
       TActionMap,
       TActorMap,
       TGuardMap,
@@ -3725,6 +5025,7 @@ type StateTransitionContext<
   TResolvedTargetContext extends MachineContext,
   TExpressionEvent extends EventObject,
   TChildren extends Record<string, AnyActorRef | undefined>,
+  TEmitted extends EventObject,
   TActionMap extends Sources['actions'],
   TActorMap extends Sources['actors'],
   TGuardMap extends Sources['guards'],
@@ -3738,6 +5039,7 @@ type StateTransitionContext<
       TResolvedTargetContext,
       TExpressionEvent,
       TChildren,
+      TEmitted,
       TActionMap,
       TActorMap,
       TGuardMap,
@@ -3762,12 +5064,29 @@ type StateTransitionFunction<
   TSystemRegistry extends SystemRegistry,
   TInput = undefined,
   TTarget extends string = SetupStateTarget<TStateSchemas>,
-  TKnownTarget extends string = KnownSetupStateTarget<TStateSchemas>
+  TKnownTarget extends string = KnownSetupStateTarget<TStateSchemas>,
+  TOutput = OutputArg<TExpressionEvent>['output'],
+  TRejection extends EventObject = EventObject,
+  TAllowOmittedInput extends boolean = false
 > = (
   args: {
     context: TContext;
     event: TExpressionEvent;
-    self: AnyActorRef;
+    output: TOutput;
+    self: ActorSelf<
+      MachineSnapshot<
+        TContext,
+        TEvent,
+        TChildren,
+        StateValue,
+        string,
+        unknown,
+        TMeta,
+        StateSchema
+      >,
+      TEvent,
+      TEmitted
+    >;
     parent: AnyActorRef | undefined;
     value: StateValue;
     children: TChildren;
@@ -3777,7 +5096,8 @@ type StateTransitionFunction<
     guards: TGuardMap;
     delays: TDelayMap;
     input: TInput;
-  } & OutputArg<TExpressionEvent>,
+    reject: Reject<TRejection>;
+  },
   enq: EnqueueObject<
     TEvent,
     TEmitted,
@@ -3785,22 +5105,33 @@ type StateTransitionFunction<
     Compute<CallbackActors<TActorMap>>,
     TChildren
   >
-) => StateTransitionResult<
-  TStateSchemas,
-  TContext,
-  TContextShape,
-  TMeta,
-  TExpressionEvent,
-  TChildren,
-  TActionMap,
-  TActorMap,
-  TGuardMap,
-  TDelayMap,
-  TSystemRegistry,
-  false,
-  TTarget,
-  TKnownTarget
-> | void;
+) =>
+  | (StateTransitionResult<
+      TStateSchemas,
+      TContext,
+      TContextShape,
+      TMeta,
+      TExpressionEvent,
+      TEmitted,
+      TChildren,
+      TActionMap,
+      TActorMap,
+      TGuardMap,
+      TDelayMap,
+      TSystemRegistry,
+      false,
+      TTarget,
+      TKnownTarget,
+      TAllowOmittedInput
+    > & {
+      reject?: never;
+      ensures?: TransitionEnsures<
+        Cast<NonNullable<RootContext<TContext>>, MachineContext>,
+        TExpressionEvent
+      >;
+    })
+  | void
+  | RejectionResult<TRejection>;
 
 type StateTransitionResult<
   TStateSchemas extends Record<string, SetupStateSchema>,
@@ -3808,6 +5139,7 @@ type StateTransitionResult<
   TContextShape,
   TMeta extends MetaObject,
   TExpressionEvent extends EventObject,
+  TEmitted extends EventObject,
   TChildren extends Record<string, AnyActorRef | undefined>,
   TActionMap extends Sources['actions'],
   TActorMap extends Sources['actors'],
@@ -3816,7 +5148,8 @@ type StateTransitionResult<
   TSystemRegistry extends SystemRegistry,
   TAllowContextMapper extends boolean,
   TTarget extends string = SetupStateTarget<TStateSchemas>,
-  TKnownTarget extends string = KnownSetupStateTarget<TStateSchemas>
+  TKnownTarget extends string = KnownSetupStateTarget<TStateSchemas>,
+  TAllowOmittedInput extends boolean = false
 > =
   | {
       target?: never;
@@ -3828,6 +5161,7 @@ type StateTransitionResult<
         TContext,
         TExpressionEvent,
         TChildren,
+        TEmitted,
         TActionMap,
         TActorMap,
         TGuardMap,
@@ -3849,29 +5183,22 @@ type StateTransitionResult<
         {
           context: TContext;
           event: TExpressionEvent;
-        } & OutputArg<TExpressionEvent>
+        } & OutputArg<TExpressionEvent>,
+        TAllowOmittedInput
       > &
         ([TContextShape] extends [
-          StateContextShape<
-            SetupStateSchemaAtTarget<TStateSchemas, K>,
-            TContextShape
-          >
+          SetupStateContextAtTarget<TStateSchemas, K, TContextShape>
         ]
           ? {
               context?: StateTransitionContext<
                 TAllowContextMapper,
                 TContext,
                 TContextShape,
-                StateContextShape<
-                  SetupStateSchemaAtTarget<TStateSchemas, K>,
-                  TContextShape
-                >,
-                StateContext<
-                  SetupStateSchemaAtTarget<TStateSchemas, K>,
-                  TContext
-                >,
+                SetupStateContextAtTarget<TStateSchemas, K, TContextShape>,
+                SetupStateContextAtTarget<TStateSchemas, K, TContext>,
                 TExpressionEvent,
                 TChildren,
+                TEmitted,
                 TActionMap,
                 TActorMap,
                 TGuardMap,
@@ -3884,16 +5211,11 @@ type StateTransitionResult<
                 TAllowContextMapper,
                 TContext,
                 TContextShape,
-                StateContextShape<
-                  SetupStateSchemaAtTarget<TStateSchemas, K>,
-                  TContextShape
-                >,
-                StateContext<
-                  SetupStateSchemaAtTarget<TStateSchemas, K>,
-                  TContext
-                >,
+                SetupStateContextAtTarget<TStateSchemas, K, TContextShape>,
+                SetupStateContextAtTarget<TStateSchemas, K, TContext>,
                 TExpressionEvent,
                 TChildren,
+                TEmitted,
                 TActionMap,
                 TActorMap,
                 TGuardMap,
@@ -3903,7 +5225,7 @@ type StateTransitionResult<
             });
     }[TKnownTarget]
   | {
-      target: TStateSchemas extends StrictSetupStateTargetsFlag
+      target: TStateSchemas extends StrictSetupStateTargetsMarker
         ? never
         : Exclude<TTarget, TKnownTarget>;
       context?: StateTransitionContext<
@@ -3914,6 +5236,7 @@ type StateTransitionResult<
         TContext,
         TExpressionEvent,
         TChildren,
+        TEmitted,
         TActionMap,
         TActorMap,
         TGuardMap,
@@ -4030,6 +5353,9 @@ export interface SetupReturn<
       TSchemas,
       TStates,
       TValidator,
+      TSetupActionMap,
+      TSetupActorMap,
+      TSetupGuardMap,
       TExtendSchemas,
       TExtendStates,
       TExtendActionMap,
@@ -4040,7 +5366,7 @@ export interface SetupReturn<
     >
   ): SetupReturn<
     MergeSetupStateSchemas<TStates, TExtendStates>,
-    MergeSourceMaps<TSchemas, TExtendSchemas>,
+    MergeSetupExtensionSchemas<TSchemas, TExtendSchemas>,
     MergeSourceMaps<TSetupActionMap, TExtendActionMap>,
     MergeSourceMaps<TSetupActorMap, TExtendActorMap>,
     MergeSourceMaps<TSetupGuardMap, TExtendGuardMap>,
@@ -4048,6 +5374,326 @@ export interface SetupReturn<
     TSetupDelays | Extract<keyof TExtendDelayMap, string>,
     TSystemRegistry,
     ResolveExtendedValidator<TValidator, TExtendValidator>
+  >;
+
+  /** Infers async output from src when no output schema is declared. */
+  createInvoke<
+    TOutput,
+    TContext extends SetupContext<TSchemas, StandardSchemaV1>,
+    const TInputSchema extends StandardSchemaV1 = StandardSchemaV1,
+    const TErrorSchema extends StandardSchemaV1 = StandardSchemaV1,
+    TContextShape = SetupContextShape<TSchemas, StandardSchemaV1, TContext>,
+    TStateSchemas extends Record<string, SetupStateSchema> = TStates,
+    TStateInput = undefined,
+    const TConfig = unknown
+  >(
+    config: TConfig &
+      CreateAsyncInvokeConfig<
+        TOutput,
+        TInputSchema,
+        StandardSchemaV1,
+        TErrorSchema,
+        TStateSchemas,
+        TContext,
+        TContextShape,
+        SetupEvents<TSchemas, Record<string, StandardSchemaV1>>,
+        SetupEmitted<TSchemas, Record<string, StandardSchemaV1>>,
+        SetupChildren<TSchemas, Record<string, StandardSchemaV1>>,
+        SetupTransitionMeta<TSchemas, StandardSchemaV1, StandardSchemaV1>,
+        SetupActions<TSchemas, TSetupActionMap>,
+        TSetupActorMap,
+        SetupGuards<TSchemas, TSetupGuardMap>,
+        TSetupDelayMap,
+        TSystemRegistry,
+        TStateInput,
+        RejectionsFromConfig<{ schemas: TSchemas }>
+      >,
+    ...check: unknown extends TConfig
+      ? []
+      : [TConfig] extends [
+            NoInfer<
+              CreateAsyncInvokeConfig<
+                TOutput,
+                TInputSchema,
+                StandardSchemaV1,
+                TErrorSchema,
+                TStateSchemas,
+                TContext,
+                TContextShape,
+                SetupEvents<TSchemas, Record<string, StandardSchemaV1>>,
+                SetupEmitted<TSchemas, Record<string, StandardSchemaV1>>,
+                SetupChildren<TSchemas, Record<string, StandardSchemaV1>>,
+                SetupTransitionMeta<
+                  TSchemas,
+                  StandardSchemaV1,
+                  StandardSchemaV1
+                >,
+                SetupActions<TSchemas, TSetupActionMap>,
+                TSetupActorMap,
+                SetupGuards<TSchemas, TSetupGuardMap>,
+                TSetupDelayMap,
+                TSystemRegistry,
+                TStateInput,
+                RejectionsFromConfig<{ schemas: TSchemas }>
+              >
+            > &
+              ValidateSystemInvoke<
+                Omit<TConfig, 'src'> & {
+                  src: AsyncActorLogic<
+                    AsyncInvokeSchemaOutput<StandardSchemaV1, TOutput>,
+                    AsyncInvokeSchemaOutput<TInputSchema, NonReducibleUnknown>,
+                    EventObject,
+                    AsyncInvokeSchemaOutput<TErrorSchema, unknown>
+                  >;
+                },
+                TSystemRegistry,
+                TSetupActorMap
+              >
+          ]
+        ? []
+        : [invalidConfig: never]
+  ): CreatedInvoke<
+    AsyncActorLogic<
+      AsyncInvokeSchemaOutput<StandardSchemaV1, TOutput>,
+      AsyncInvokeSchemaOutput<TInputSchema, NonReducibleUnknown>,
+      EventObject,
+      AsyncInvokeSchemaOutput<TErrorSchema, unknown>
+    >,
+    TContext,
+    TContextShape,
+    TStateSchemas,
+    TStateInput,
+    CreatedInvokeValidationConfig<TConfig>
+  >;
+
+  /** Creates a typed inline invoke. Keep the call inline to infer its state scope. */
+  createInvoke<
+    TContext extends SetupContext<TSchemas, StandardSchemaV1>,
+    const TInputSchema extends StandardSchemaV1 = StandardSchemaV1,
+    const TOutputSchema extends StandardSchemaV1 = StandardSchemaV1,
+    const TErrorSchema extends StandardSchemaV1 = StandardSchemaV1,
+    TContextShape = SetupContextShape<TSchemas, StandardSchemaV1, TContext>,
+    TStateSchemas extends Record<string, SetupStateSchema> = TStates,
+    TStateInput = undefined,
+    const TConfig = unknown
+  >(
+    config: TConfig &
+      CreateAsyncInvokeConfig<
+        StandardSchemaV1.InferOutput<TOutputSchema>,
+        TInputSchema,
+        TOutputSchema,
+        TErrorSchema,
+        TStateSchemas,
+        TContext,
+        TContextShape,
+        SetupEvents<TSchemas, Record<string, StandardSchemaV1>>,
+        SetupEmitted<TSchemas, Record<string, StandardSchemaV1>>,
+        SetupChildren<TSchemas, Record<string, StandardSchemaV1>>,
+        SetupTransitionMeta<TSchemas, StandardSchemaV1, StandardSchemaV1>,
+        SetupActions<TSchemas, TSetupActionMap>,
+        TSetupActorMap,
+        SetupGuards<TSchemas, TSetupGuardMap>,
+        TSetupDelayMap,
+        TSystemRegistry,
+        TStateInput,
+        RejectionsFromConfig<{ schemas: TSchemas }>
+      > & { schemas: { output: TOutputSchema } },
+    ...check: unknown extends TConfig
+      ? []
+      : [TConfig] extends [
+            NoInfer<
+              CreateAsyncInvokeConfig<
+                StandardSchemaV1.InferOutput<TOutputSchema>,
+                TInputSchema,
+                TOutputSchema,
+                TErrorSchema,
+                TStateSchemas,
+                TContext,
+                TContextShape,
+                SetupEvents<TSchemas, Record<string, StandardSchemaV1>>,
+                SetupEmitted<TSchemas, Record<string, StandardSchemaV1>>,
+                SetupChildren<TSchemas, Record<string, StandardSchemaV1>>,
+                SetupTransitionMeta<
+                  TSchemas,
+                  StandardSchemaV1,
+                  StandardSchemaV1
+                >,
+                SetupActions<TSchemas, TSetupActionMap>,
+                TSetupActorMap,
+                SetupGuards<TSchemas, TSetupGuardMap>,
+                TSetupDelayMap,
+                TSystemRegistry,
+                TStateInput,
+                RejectionsFromConfig<{ schemas: TSchemas }>
+              >
+            > &
+              ValidateSystemInvoke<
+                Omit<TConfig, 'src'> & {
+                  src: AsyncActorLogic<
+                    StandardSchemaV1.InferOutput<TOutputSchema>,
+                    AsyncInvokeSchemaOutput<TInputSchema, NonReducibleUnknown>,
+                    EventObject,
+                    AsyncInvokeSchemaOutput<TErrorSchema, unknown>
+                  >;
+                },
+                TSystemRegistry,
+                TSetupActorMap
+              >
+          ]
+        ? []
+        : [invalidConfig: never]
+  ): CreatedInvoke<
+    AsyncActorLogic<
+      StandardSchemaV1.InferOutput<TOutputSchema>,
+      AsyncInvokeSchemaOutput<TInputSchema, NonReducibleUnknown>,
+      EventObject,
+      AsyncInvokeSchemaOutput<TErrorSchema, unknown>
+    >,
+    TContext,
+    TContextShape,
+    TStateSchemas,
+    TStateInput,
+    CreatedInvokeValidationConfig<TConfig>
+  >;
+
+  /** Creates an invoke from a registered actor source. */
+  createInvoke<
+    TSrc extends keyof TSetupActorMap & string,
+    TContext extends SetupContext<TSchemas, StandardSchemaV1> = SetupContext<
+      TSchemas,
+      StandardSchemaV1
+    >,
+    TContextShape = SetupContextShape<TSchemas, StandardSchemaV1, TContext>,
+    TStateSchemas extends Record<string, SetupStateSchema> = TStates,
+    TStateInput = undefined,
+    const TConfig = unknown
+  >(
+    config: TConfig &
+      Omit<
+        CreateInvokeConfig<
+          TSetupActorMap[TSrc],
+          TStateSchemas,
+          TContext,
+          TContextShape,
+          SetupEvents<TSchemas, Record<string, StandardSchemaV1>>,
+          SetupEmitted<TSchemas, Record<string, StandardSchemaV1>>,
+          SetupChildren<TSchemas, Record<string, StandardSchemaV1>>,
+          SetupTransitionMeta<TSchemas, StandardSchemaV1, StandardSchemaV1>,
+          SetupActions<TSchemas, TSetupActionMap>,
+          TSetupActorMap,
+          SetupGuards<TSchemas, TSetupGuardMap>,
+          TSetupDelayMap,
+          TSystemRegistry,
+          TStateInput
+        >,
+        'src'
+      > & { src: TSrc },
+    ...check: unknown extends TConfig
+      ? []
+      : [TConfig] extends [
+            NoInfer<
+              Omit<
+                CreateInvokeConfig<
+                  TSetupActorMap[TSrc],
+                  TStateSchemas,
+                  TContext,
+                  TContextShape,
+                  SetupEvents<TSchemas, Record<string, StandardSchemaV1>>,
+                  SetupEmitted<TSchemas, Record<string, StandardSchemaV1>>,
+                  SetupChildren<TSchemas, Record<string, StandardSchemaV1>>,
+                  SetupTransitionMeta<
+                    TSchemas,
+                    StandardSchemaV1,
+                    StandardSchemaV1
+                  >,
+                  SetupActions<TSchemas, TSetupActionMap>,
+                  TSetupActorMap,
+                  SetupGuards<TSchemas, TSetupGuardMap>,
+                  TSetupDelayMap,
+                  TSystemRegistry,
+                  TStateInput
+                >,
+                'src'
+              > & { src: TSrc }
+            > &
+              ValidateSystemInvoke<TConfig, TSystemRegistry, TSetupActorMap>
+          ]
+        ? []
+        : [invalidConfig: never]
+  ): CreatedInvoke<
+    TSetupActorMap[TSrc],
+    TContext,
+    TContextShape,
+    TStateSchemas,
+    TStateInput,
+    CreatedInvokeValidationConfig<TConfig>,
+    TSrc
+  >;
+
+  /** Creates an invoke from actor logic with its existing source types. */
+  createInvoke<
+    TLogic extends AnyActorLogic,
+    TContext extends SetupContext<TSchemas, StandardSchemaV1>,
+    TContextShape = SetupContextShape<TSchemas, StandardSchemaV1, TContext>,
+    TStateSchemas extends Record<string, SetupStateSchema> = TStates,
+    TStateInput = undefined,
+    const TConfig = unknown
+  >(
+    config: TConfig &
+      CreateInvokeConfig<
+        TLogic,
+        TStateSchemas,
+        TContext,
+        TContextShape,
+        SetupEvents<TSchemas, Record<string, StandardSchemaV1>>,
+        SetupEmitted<TSchemas, Record<string, StandardSchemaV1>>,
+        SetupChildren<TSchemas, Record<string, StandardSchemaV1>>,
+        SetupTransitionMeta<TSchemas, StandardSchemaV1, StandardSchemaV1>,
+        SetupActions<TSchemas, TSetupActionMap>,
+        TSetupActorMap,
+        SetupGuards<TSchemas, TSetupGuardMap>,
+        TSetupDelayMap,
+        TSystemRegistry,
+        TStateInput,
+        RejectionsFromConfig<{ schemas: TSchemas }>
+      >,
+    ...check: unknown extends TConfig
+      ? []
+      : [TConfig] extends [
+            NoInfer<
+              CreateInvokeConfig<
+                TLogic,
+                TStateSchemas,
+                TContext,
+                TContextShape,
+                SetupEvents<TSchemas, Record<string, StandardSchemaV1>>,
+                SetupEmitted<TSchemas, Record<string, StandardSchemaV1>>,
+                SetupChildren<TSchemas, Record<string, StandardSchemaV1>>,
+                SetupTransitionMeta<
+                  TSchemas,
+                  StandardSchemaV1,
+                  StandardSchemaV1
+                >,
+                SetupActions<TSchemas, TSetupActionMap>,
+                TSetupActorMap,
+                SetupGuards<TSchemas, TSetupGuardMap>,
+                TSetupDelayMap,
+                TSystemRegistry,
+                TStateInput,
+                RejectionsFromConfig<{ schemas: TSchemas }>
+              >
+            > &
+              ValidateSystemInvoke<TConfig, TSystemRegistry, TSetupActorMap>
+          ]
+        ? []
+        : [invalidConfig: never]
+  ): CreatedInvoke<
+    TLogic,
+    TContext,
+    TContextShape,
+    TStateSchemas,
+    TStateInput,
+    CreatedInvokeValidationConfig<TConfig>
   >;
 
   /** Creates a state machine with the setup configuration */
@@ -4058,6 +5704,7 @@ export interface SetupReturn<
       StandardSchemaV1
     >,
     const TInternalEventSchemaMap extends Record<string, StandardSchemaV1> = {},
+    const TReplySchemaMap extends Record<string, StandardSchemaV1> = {},
     TEmittedSchemaMap extends Record<string, StandardSchemaV1> = Record<
       string,
       StandardSchemaV1
@@ -4071,6 +5718,7 @@ export interface SetupReturn<
       string,
       StandardSchemaV1
     >,
+    const TInlineSchemas extends SetupSchemas = {},
     const TActionSchemaMap extends ActionSchemas = {},
     const TGuardSchemaMap extends GuardSchemas = {},
     _TEvent extends EventObject = EventObject,
@@ -4100,8 +5748,14 @@ export interface SetupReturn<
       TTransitionMetaSchema,
       TTagSchema,
       TChildrenSchemaMap,
+      SetupSchemaMap<TInlineSchemas, 'rejections'>,
       SetupContext<TSchemas, TContextSchema>,
-      | SetupEvents<TSchemas, TEventSchemaMap, TInternalEventSchemaMap>
+      | SetupEvents<
+          TSchemas,
+          TEventSchemaMap,
+          TInternalEventSchemaMap,
+          TReplySchemaMap
+        >
       | ChildCompletionEvents<
           Cast<
             MergeChildren<SetupChildren<TSchemas, TChildrenSchemaMap>, TActor>,
@@ -4147,8 +5801,14 @@ export interface SetupReturn<
       TTransitionMetaSchema,
       TTagSchema,
       TChildrenSchemaMap,
+      SetupSchemaMap<TInlineSchemas, 'rejections'>,
       SetupContext<TSchemas, TContextSchema>,
-      | SetupEvents<TSchemas, TEventSchemaMap, TInternalEventSchemaMap>
+      | SetupEvents<
+          TSchemas,
+          TEventSchemaMap,
+          TInternalEventSchemaMap,
+          TReplySchemaMap
+        >
       | ChildCompletionEvents<
           Cast<
             MergeChildren<SetupChildren<TSchemas, TChildrenSchemaMap>, TActor>,
@@ -4183,9 +5843,10 @@ export interface SetupReturn<
     >
   >(
     config: {
-      schemas?: {
+      schemas?: TInlineSchemas & {
         events?: TEventSchemaMap;
         internalEvents?: TInternalEventSchemaMap;
+        replies?: TReplySchemaMap;
         context?: TContextSchema;
         emitted?: TEmittedSchemaMap;
         actions?: TActionSchemaMap;
@@ -4197,84 +5858,125 @@ export interface SetupReturn<
         tags?: TTagSchema;
         children?: TChildrenSchemaMap;
       } & ([TValidator] extends [ActorLogicValidator]
-        ? ValidateSetupSchemas<
-            InlineMachineSchemas<
-              TContextSchema,
-              TEventSchemaMap,
-              TInternalEventSchemaMap,
-              TEmittedSchemaMap,
-              TActionSchemaMap,
-              TGuardSchemaMap,
-              TInputSchema,
-              TOutputSchema,
-              TMetaSchema,
-              TTransitionMetaSchema,
-              TTagSchema,
-              TChildrenSchemaMap
+          ? ValidateSetupSchemas<
+              InlineMachineSchemas<
+                TContextSchema,
+                TEventSchemaMap,
+                TInternalEventSchemaMap,
+                TEmittedSchemaMap,
+                TActionSchemaMap,
+                TGuardSchemaMap,
+                TInputSchema,
+                TOutputSchema,
+                TMetaSchema,
+                TTransitionMetaSchema,
+                TTagSchema,
+                TChildrenSchemaMap,
+                SetupSchemaMap<TInlineSchemas, 'rejections'>
+              >
             >
-          >
-        : unknown);
+          : unknown);
       actions?: TActionMap;
       actors?: TActorMap;
       guards?: TGuardMap;
       delays?: TDelayMap;
       states?: Record<TStateKeys, unknown>;
     } & TConfig &
+      SourceOverrideContracts<
+        SetupActions<TSchemas, TSetupActionMap>,
+        TSetupActorMap,
+        SetupGuards<TSchemas, TSetupGuardMap>,
+        TActionMap,
+        TActorMap,
+        TGuardMap
+      > &
       RuntimeValidationConstraint<
         NoInfer<MachineConfigSchemas<TConfig>>,
         NoInfer<MachineConfigStates<TConfig>>,
         TValidator
       > &
       ValidateSetupDelayReferences<TConfig, TSetupDelays> &
-      ValidateSetupStateContracts<TConfig, TStates> &
+      ValidateSetupStateContracts<
+        TConfig,
+        TStates,
+        SetupContext<TSchemas, TContextSchema>
+      > &
+      NoInfer<
+        ValidateCreatedInvokeChildren<
+          TConfig,
+          MergeChildren<SetupChildren<TSchemas, TChildrenSchemaMap>, TActor>
+        >
+      > &
       ValidateEventDescriptors<
         TConfig,
-        NoInfer<SetupEvents<TSchemas, TEventSchemaMap, TInternalEventSchemaMap>>
+        NoInfer<
+          SetupEvents<
+            TSchemas,
+            TEventSchemaMap,
+            TInternalEventSchemaMap,
+            TReplySchemaMap
+          >
+        >
       > &
       ValidateRegistryKeys<
         TConfig,
         TSystemRegistry,
         MergeSourceMaps<TSetupActorMap, TActorMap>
-      >
-  ): StateMachine<
-    SetupContext<TSchemas, TContextSchema>,
-    | SetupEvents<TSchemas, TEventSchemaMap, TInternalEventSchemaMap>
-    | ([RoutableStateId<SetupMachineStateSchema<TConfig, TStates>>] extends [
-        never
-      ]
-        ? never
-        : {
-            type: 'xstate.route';
-            to: RoutableStateId<SetupMachineStateSchema<TConfig, TStates>>;
-          }),
-    Cast<
-      MergeChildren<SetupChildren<TSchemas, TChildrenSchemaMap>, TActor>,
-      Record<string, AnyActorRef | undefined>
-    >,
-    StateValueFromStateSchema<SetupMachineStateSchema<TConfig, TStates>>,
-    TTag & string,
-    SetupInput<TSchemas, TInputSchema>,
-    SetupOrConfigOutput<TSchemas, TOutputSchema, TConfig, TStates>,
-    SetupEmitted<TSchemas, TEmittedSchemaMap>,
-    SetupMeta<TSchemas, TMetaSchema>,
-    PublicStateSchema<SetupMachineStateSchema<TConfig, TStates>>,
-    MergeSourceMaps<
-      SetupActions<TSchemas, TSetupActionMap>,
-      MergeSourceMaps<InferActions<TActionSchemaMap>, TActionMap>
-    >,
-    MergeSourceMaps<TSetupActorMap, TActorMap>,
-    MergeSourceMaps<
-      SetupGuards<TSchemas, TSetupGuardMap>,
-      MergeSourceMaps<InferGuards<TGuardSchemaMap>, TGuardMap>
-    >,
-    DelayMapFromNames<
-      TSetupDelays | TDelays,
-      MergeSourceMaps<TSetupDelayMap, TDelayMap>
-    >,
-    SetupInternalEvents<TSchemas, TInternalEventSchemaMap>,
-    SetupTransitionMeta<TSchemas, TMetaSchema, TTransitionMetaSchema>
-  > &
-    MachineIdentity<TConfig>;
+      > &
+      ValidateInvokeInputs<
+        TConfig,
+        MergeSourceMaps<TSetupActorMap, TActorMap>
+      > &
+      ValidateVersionedMachineId<TConfig>
+  ): [TConfig] extends [never]
+    ? AnyStateMachine
+    : StateMachine<
+        SetupContext<TSchemas, TContextSchema>,
+        | SetupEvents<
+            TSchemas,
+            TEventSchemaMap,
+            TInternalEventSchemaMap,
+            TReplySchemaMap
+          >
+        | ([
+            RoutableStateId<SetupMachineStateSchema<TConfig, TStates>>
+          ] extends [never]
+            ? never
+            : RouteEvent<`${RoutableStateId<SetupMachineStateSchema<TConfig, TStates>>}`>),
+        Cast<
+          MergeChildren<SetupChildren<TSchemas, TChildrenSchemaMap>, TActor> &
+            InferredInvokeChildren<
+              TConfig,
+              MergeSourceMaps<TSetupActorMap, TActorMap>
+            >,
+          Record<string, AnyActorRef | undefined>
+        >,
+        StateValueFromStateSchema<SetupMachineStateSchema<TConfig, TStates>>,
+        TTag & string,
+        SetupInput<TSchemas, TInputSchema>,
+        SetupOrConfigOutput<TSchemas, TOutputSchema, TConfig, TStates>,
+        SetupEmitted<TSchemas, TEmittedSchemaMap>,
+        SetupMeta<TSchemas, TMetaSchema>,
+        PublicStateSchema<SetupMachineStateSchema<TConfig, TStates>> & {
+          schemas: MergedSetupSchemas<SetupConfigSchemas<TConfig>, TSchemas>;
+        },
+        MergeSourceMaps<
+          SetupActions<TSchemas, TSetupActionMap>,
+          MergeSourceMaps<InferActions<TActionSchemaMap>, TActionMap>
+        >,
+        MergeSourceMaps<TSetupActorMap, TActorMap>,
+        MergeSourceMaps<
+          SetupGuards<TSchemas, TSetupGuardMap>,
+          MergeSourceMaps<InferGuards<TGuardSchemaMap>, TGuardMap>
+        >,
+        DelayMapFromNames<
+          TSetupDelays | TDelays,
+          MergeSourceMaps<TSetupDelayMap, TDelayMap>
+        >,
+        SetupInternalEvents<TSchemas, TInternalEventSchemaMap>,
+        SetupTransitionMeta<TSchemas, TMetaSchema, TTransitionMetaSchema>
+      > &
+        MachineIdentity<TConfig>;
 
   /**
    * Creates a state node config bound to a specific setup-declared state,
@@ -4301,6 +6003,10 @@ export interface SetupReturn<
   >(
     path: TPath,
     config: TConfig &
+      ValidateEventDescriptors<
+        TConfig,
+        NoInfer<SetupEvents<TSchemas, Record<string, StandardSchemaV1>>>
+      > &
       NoInfer<
         SetupStateNodeTargetArrayInputConstraint<
           TConfig,
@@ -4311,7 +6017,11 @@ export interface SetupReturn<
             SetupStateSelfSchema<ResolveStatePath<TStates, TPath>>
           >,
           ResolveStatePath<TStates, TPath>,
-          SetupStateChildSchemas<ResolveStatePath<TStates, TPath>>
+          SetupStateChildSchemas<ResolveStatePath<TStates, TPath>>,
+          SetupStateContextWithAncestors<
+            ResolveStateSiblingsForPath<TStates, TPath>,
+            SetupContext<TSchemas, StandardSchemaV1>
+          >
         >
       > &
       NoInfer<SetupStateTargetSetLegality<TConfig, TStates, TPath>> &
@@ -4322,7 +6032,8 @@ export interface SetupReturn<
           ResolveStateSiblingsForPath<TStates, TPath>,
           TStates
         >
-      >
+      > &
+      ValidateInvokeInputs<TConfig, TSetupActorMap>
   ): TConfig;
 
   /** Creates a state node config with the setup configuration */
@@ -4338,7 +6049,12 @@ export interface SetupReturn<
       TSystemRegistry
     >
   >(
-    config: TConfig
+    config: TConfig &
+      ValidateEventDescriptors<
+        TConfig,
+        NoInfer<SetupEvents<TSchemas, Record<string, StandardSchemaV1>>>
+      > &
+      ValidateInvokeInputs<TConfig, TSetupActorMap>
   ): TConfig;
 
   /** State input schemas from setup config */
@@ -4534,6 +6250,7 @@ export const setup = function setupImplementation<
   SystemRegistry,
   TValidator
 > {
+  diagnoseSetupConfig(config);
   const {
     validator,
     states = {} as TStates,
@@ -4561,6 +6278,9 @@ export const setup = function setupImplementation<
         TSchemas,
         TStates,
         TValidator,
+        TActionMap,
+        TActorMap,
+        TGuardMap,
         TExtendSchemas,
         TExtendStates,
         TExtendActionMap,
@@ -4574,7 +6294,7 @@ export const setup = function setupImplementation<
         mergeSetupConfigs(config, extension as AnySetupConfig) as any
       ) as unknown as SetupReturn<
         MergeSetupStateSchemas<TStates, TExtendStates>,
-        MergeSourceMaps<TSchemas, TExtendSchemas>,
+        MergeSetupExtensionSchemas<TSchemas, TExtendSchemas>,
         MergeSourceMaps<TActionMap, TExtendActionMap>,
         MergeSourceMaps<TActorMap, TExtendActorMap>,
         MergeSourceMaps<TGuardMap, TExtendGuardMap>,
@@ -4585,7 +6305,14 @@ export const setup = function setupImplementation<
         ResolveExtendedValidator<TValidator, TExtendValidator>
       >;
     },
-    createMachine(machineConfig) {
+    createMachine(machineConfig, ...rest: unknown[]) {
+      if (rest[0] !== undefined) {
+        throw new Error(
+          isDevelopment
+            ? 'createMachine(config) takes one argument; the second argument (implementations) was removed. Declare implementations in setup({ actions, guards, actors, delays }), or pass them to machine.provide({ ... }).'
+            : xstateError(71)
+        );
+      }
       const configSchemas = machineConfig.schemas;
       const mergedSchemas = mergeSchemas(configSchemas, schemas);
       const mergedStates = mergeStateSchemas(machineConfig.states, states);
@@ -4603,10 +6330,31 @@ export const setup = function setupImplementation<
         ...(mergedGuards ? { guards: mergedGuards } : undefined),
         ...(mergedDelays ? { delays: mergedDelays } : undefined)
       } as any;
-      if (isDevelopment) {
-        diagnoseAuthorConfig(config);
-      }
+      diagnoseAuthorConfig(config);
       return new StateMachine(config, undefined, validator) as any;
+    },
+    createInvoke(
+      invokeConfig: {
+        src: AnyActorLogic | AsyncLogicFunction<unknown, any>;
+        schemas?: {
+          input?: StandardSchemaV1;
+          output?: StandardSchemaV1;
+          error?: StandardSchemaV1;
+        };
+      },
+      ..._check: unknown[]
+    ) {
+      return (
+        typeof invokeConfig.src === 'function'
+          ? {
+              ...invokeConfig,
+              src: createAsyncLogic({
+                schemas: invokeConfig.schemas as any,
+                run: invokeConfig.src
+              })
+            }
+          : invokeConfig
+      ) as any;
     },
     createStateConfig(...args: unknown[]) {
       return args.length > 1 ? args[1] : args[0];
@@ -4641,19 +6389,22 @@ type SystemBuilder<TSystemRegistry extends SystemRegistry> = {
       | ((inspectionEvent: InspectionEvent) => void)
   ): Subscription;
   onRejectedEvent: AnyActorSystem['onRejectedEvent'];
+  onEmitted: AnyActorSystem['onEmitted'];
   setup: SetupFunction<TSystemRegistry>;
 };
 
 /** @public */
 export function createSystem<const TSystemRegistry extends SystemRegistry = {}>(
-  _config: SystemConfig<TSystemRegistry> = {}
+  config: SystemConfig<TSystemRegistry> = {}
 ): SystemBuilder<TSystemRegistry> {
-  const runtimeRef: { current?: AnyActorSystem } = {};
-  const pending: Array<{
+  const runtimeRef: NonNullable<ActorOptions<AnyActorLogic>['_systemRef']> = {
+    initialize: () => flushObservers()
+  };
+  type PendingSubscription = {
     subscribe: (system: AnyActorSystem) => Subscription;
     subscription?: Subscription;
-    active: boolean;
-  }> = [];
+  };
+  const pending = new Set<PendingSubscription>();
 
   const flushObservers = () => {
     const runtime = runtimeRef.current;
@@ -4662,8 +6413,11 @@ export function createSystem<const TSystemRegistry extends SystemRegistry = {}>(
     }
 
     for (const entry of pending) {
-      if (entry.active && !entry.subscription) {
-        entry.subscription = entry.subscribe(runtime);
+      const subscription = entry.subscribe(runtime);
+      if (pending.delete(entry)) {
+        entry.subscription = subscription;
+      } else {
+        subscription.unsubscribe();
       }
     }
   };
@@ -4679,16 +6433,21 @@ export function createSystem<const TSystemRegistry extends SystemRegistry = {}>(
       return subscribe(runtime);
     }
 
-    const entry: (typeof pending)[number] = { subscribe, active: true };
-    pending.push(entry);
+    const entry: PendingSubscription = { subscribe };
+    pending.add(entry);
 
     return {
       unsubscribe() {
-        entry.active = false;
+        pending.delete(entry);
         entry.subscription?.unsubscribe();
       }
     };
   };
+
+  if (config.onEmitted) {
+    const listener = config.onEmitted;
+    subscribeToSystem((system) => system.onEmitted(listener));
+  }
 
   return {
     createActor(logic, ...[options]) {
@@ -4696,7 +6455,6 @@ export function createSystem<const TSystemRegistry extends SystemRegistry = {}>(
         ...options,
         _systemRef: runtimeRef
       } as any);
-      flushObservers();
       return actor as any;
     },
     get(key) {
@@ -4711,6 +6469,9 @@ export function createSystem<const TSystemRegistry extends SystemRegistry = {}>(
       return subscribeToSystem((system) =>
         system.inspect(observer as Parameters<AnyActorSystem['inspect']>[0])
       );
+    },
+    onEmitted(listener) {
+      return subscribeToSystem((system) => system.onEmitted(listener));
     },
     onRejectedEvent(listener) {
       return subscribeToSystem((system) => system.onRejectedEvent(listener));
@@ -4792,6 +6553,8 @@ function mergeSchemas(
     actions: mergeMaps(left?.actions, right?.actions),
     guards: mergeMaps(left?.guards, right?.guards),
     emitted: mergeMaps(left?.emitted, right?.emitted),
+    rejections: mergeMaps(left?.rejections, right?.rejections),
+    replies: mergeMaps(left?.replies, right?.replies),
     children: mergeMaps(left?.children, right?.children)
   };
 }

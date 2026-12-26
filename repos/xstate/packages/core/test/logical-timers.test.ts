@@ -5,7 +5,7 @@ import {
   createMachine,
   getMicrosteps,
   initialTransition,
-  isBuiltInExecutableAction,
+  isBuiltInExecutableEffect,
   transition,
   SimulatedClock,
   type ActorSystemRuntime
@@ -24,18 +24,21 @@ describe('logical snapshot timers', () => {
     const [snapshot, effects] = initialTransition(machine);
     const schedule = effects.find(
       (effect) =>
-        isBuiltInExecutableAction(effect) && effect.type === '@xstate.raise'
+        isBuiltInExecutableEffect(effect) && effect.type === '@xstate.raise'
     )!;
-    const timer = snapshot.timers[schedule.id!];
+    const [timer] = snapshot.timers;
 
+    // Built-in timers have no id; their event identifies them.
+    expect(schedule.id).toBeUndefined();
     expect(timer).toEqual({
-      id: schedule.id,
+      occurrence: 0,
       delay: 100,
       type: '@xstate.raise',
-      event: schedule.event,
+      event: { type: 'xstate.after', delay: 100, stateId: 'red' },
       target: 'self'
     });
-    expect(timer).not.toHaveProperty('startedAt');
+    expect(schedule.event).toEqual(timer.event);
+    expect(timer).not.toHaveProperty('scheduledAt');
     expect(timer).not.toHaveProperty('dueAt');
     expect(timer).not.toHaveProperty('elapsed');
 
@@ -44,7 +47,7 @@ describe('logical snapshot timers', () => {
 
     expect(scheduleTimer).toHaveBeenCalledWith(
       schedule.source,
-      schedule.id,
+      { event: timer.event, occurrence: timer.occurrence },
       100
     );
   });
@@ -63,15 +66,19 @@ describe('logical snapshot timers', () => {
     const [timer] = Object.values(actor.system.getSnapshot()._scheduledTimers);
 
     expect(timer).toMatchObject({
-      id: expect.any(String),
+      key: {
+        event: {
+          type: 'xstate.after',
+          delay: 100,
+          stateId: 'waiting'
+        }
+      },
       delay: 100,
       scheduledAt: expect.any(Number),
       dueAt: expect.any(Number)
     });
-    expect(actor.getSnapshot().timers[timer.id]).not.toHaveProperty(
-      'scheduledAt'
-    );
-    expect(actor.getSnapshot().timers[timer.id]).not.toHaveProperty('dueAt');
+    expect(actor.getSnapshot().timers[0]).not.toHaveProperty('scheduledAt');
+    expect(actor.getSnapshot().timers[0]).not.toHaveProperty('dueAt');
   });
 
   it('consumes a delayed raise in the same macrostep', () => {
@@ -83,21 +90,26 @@ describe('logical snapshot timers', () => {
       }
     });
     const [red] = initialTransition(machine);
-    const [id] = Object.keys(red.timers);
+    const event = {
+      type: 'xstate.after',
+      delay: 100,
+      stateId: 'red'
+    };
 
     const [timerConsumed, effects] = transition(machine, red, {
       type: 'xstate.timer',
-      id
+      event
     } as any);
 
     expect(timerConsumed.value).toBe('green');
-    expect(timerConsumed.timers).toEqual({});
+    expect(timerConsumed.timers).toEqual([]);
     expect(effects).toEqual([
       expect.objectContaining({
         type: '@xstate.cancel',
-        id
+        event
       })
     ]);
+    expect(effects[0]).not.toHaveProperty('id');
   });
 
   it('removes cancelled timers and ignores stale timer inputs', () => {
@@ -113,20 +125,181 @@ describe('logical snapshot timers', () => {
       }
     });
     const [waiting] = initialTransition(machine);
-    const [id] = Object.keys(waiting.timers);
+    const [{ event }] = waiting.timers;
 
     const [done, exitEffects] = transition(machine, waiting, { type: 'EXIT' });
-    expect(done.timers).toEqual({});
+    expect(done.timers).toEqual([]);
     expect(exitEffects.map((effect) => effect.type)).toEqual([
       '@xstate.cancel'
     ]);
 
     const [unchanged, staleEffects] = transition(machine, done, {
       type: 'xstate.timer',
-      id
+      event
     } as any);
     expect(unchanged).toBe(done);
     expect(staleEffects).toEqual([]);
+  });
+
+  it.each(['outside', 'event-dependent'])(
+    'takes an after transition before reevaluating an %s always guard',
+    (guard) => {
+      let ready = false;
+      const machine = createMachine({
+        initial: 'waiting',
+        states: {
+          waiting: {
+            always: ({ event }) =>
+              (guard === 'outside' ? ready : event.type !== 'xstate.init')
+                ? { target: 'early' }
+                : undefined,
+            after: { 10: { target: 'elapsed' } }
+          },
+          early: {},
+          elapsed: {}
+        }
+      });
+      const clock = new SimulatedClock();
+      const actor = createActor(machine, { clock }).start();
+
+      try {
+        expect(actor.getSnapshot().value).toBe('waiting');
+        ready = true;
+        clock.increment(9);
+        expect(actor.getSnapshot().value).toBe('waiting');
+        clock.increment(1);
+        expect(actor.getSnapshot().value).toBe('elapsed');
+      } finally {
+        actor.stop();
+      }
+    }
+  );
+
+  it.each(['raise', 'sendTo'])(
+    'handles a delayed %s before always and settles before raised events',
+    (delivery) => {
+      let ready = false;
+      const machine = createMachine({
+        initial: 'waiting',
+        states: {
+          waiting: {
+            entry: ({ self }, enq) => {
+              if (delivery === 'raise') {
+                enq.raise({ type: 'EXPIRE' }, { delay: 10 });
+              } else {
+                enq.sendTo(self, { type: 'EXPIRE' }, { delay: 10 });
+              }
+            },
+            always: () => (ready ? { target: 'early' } : undefined),
+            on: { EXPIRE: { target: 'elapsed' } }
+          },
+          early: {},
+          elapsed: {
+            entry: (_, enq) => {
+              enq.raise({ type: 'INTERNAL' });
+            },
+            always: ({ event }) =>
+              event.type === 'EXPIRE' ? { target: 'settled' } : undefined,
+            on: { INTERNAL: { target: 'early' } }
+          },
+          settled: {}
+        }
+      });
+      const clock = new SimulatedClock();
+      const actor = createActor(machine, { clock }).start();
+
+      try {
+        ready = true;
+        clock.increment(10);
+        expect(actor.getSnapshot().value).toBe('settled');
+      } finally {
+        actor.stop();
+      }
+    }
+  );
+
+  it('handles a state timeout before reevaluating always', () => {
+    let ready = false;
+    const machine = createMachine({
+      initial: 'waiting',
+      states: {
+        waiting: {
+          always: () => (ready ? { target: 'early' } : undefined),
+          timeout: 10,
+          onTimeout: { target: 'elapsed' }
+        },
+        early: {},
+        elapsed: {}
+      }
+    });
+    const clock = new SimulatedClock();
+    const actor = createActor(machine, { clock }).start();
+
+    try {
+      ready = true;
+      clock.increment(10);
+      expect(actor.getSnapshot().value).toBe('elapsed');
+    } finally {
+      actor.stop();
+    }
+  });
+
+  it('reevaluates always after an unhandled delayed raise', () => {
+    const machine = createMachine({
+      initial: 'waiting',
+      states: {
+        waiting: {
+          entry: (_, enq) => {
+            enq.raise({ type: 'IGNORED' }, { delay: 10 });
+          },
+          always: ({ event }) =>
+            event.type === 'IGNORED' ? { target: 'settled' } : undefined
+        },
+        settled: {}
+      }
+    });
+    const clock = new SimulatedClock();
+    const actor = createActor(machine, { clock }).start();
+
+    try {
+      clock.increment(10);
+      expect(actor.getSnapshot().value).toBe('settled');
+    } finally {
+      actor.stop();
+    }
+  });
+
+  it('does not reevaluate the sender always transitions for a delayed send to a child', () => {
+    let ready = false;
+    const received = vi.fn();
+    const child = createCallbackLogic(({ receive }) => {
+      receive(received);
+    });
+    const machine = createMachine({
+      actors: { child },
+      invoke: { id: 'child', src: 'child' },
+      initial: 'waiting',
+      states: {
+        waiting: {
+          entry: ({ children }, enq) => {
+            enq.sendTo(children.child, { type: 'PING' }, { delay: 10 });
+          },
+          always: () => (ready ? { target: 'early' } : undefined)
+        },
+        early: {}
+      }
+    });
+    const clock = new SimulatedClock();
+    const actor = createActor(machine, { clock }).start();
+
+    try {
+      ready = true;
+      clock.increment(10);
+      expect(actor.getSnapshot().value).toBe('waiting');
+      expect(received).toHaveBeenCalledExactlyOnceWith({ type: 'PING' });
+    } finally {
+      actor.stop();
+    }
   });
 
   it('uses the same timer mechanism for delayed sends to children', () => {
@@ -152,13 +325,16 @@ describe('logical snapshot timers', () => {
     const [scheduled, scheduleEffects] = transition(machine, active, {
       type: 'SCHEDULE'
     });
-    expect(scheduled.timers.ping).toEqual({
-      id: 'ping',
-      delay: 100,
-      type: '@xstate.sendTo',
-      event: { type: 'PING' },
-      target: active.children.child
-    });
+    expect(scheduled.timers).toEqual([
+      {
+        id: 'ping',
+        occurrence: 0,
+        delay: 100,
+        type: '@xstate.sendTo',
+        event: { type: 'PING' },
+        target: active.children.child
+      }
+    ]);
     expect(scheduleEffects).toEqual([
       expect.objectContaining({
         type: '@xstate.sendTo',
@@ -171,7 +347,7 @@ describe('logical snapshot timers', () => {
       type: 'xstate.timer',
       id: 'ping'
     } as any);
-    expect(consumed.timers).toEqual({});
+    expect(consumed.timers).toEqual([]);
     expect(deliveryEffects).toEqual([
       expect.objectContaining({
         type: '@xstate.sendTo',
@@ -183,7 +359,7 @@ describe('logical snapshot timers', () => {
     ]);
   });
 
-  it('allocates deterministic ids for anonymous delayed effects', () => {
+  it('numbers anonymous delayed effects deterministically', () => {
     const machine = createMachine({
       on: {
         SCHEDULE: (_, enq) => {
@@ -201,38 +377,51 @@ describe('logical snapshot timers', () => {
       type: 'SCHEDULE'
     });
 
-    expect(Object.keys(left.timers)).toEqual([
-      'xstate.timer.auto.0',
-      'xstate.timer.auto.1'
+    expect(left.timers).toEqual([
+      expect.objectContaining({ seq: 0, event: { type: 'FIRST' } }),
+      expect.objectContaining({ seq: 1, event: { type: 'SECOND' } })
     ]);
-    expect(Object.keys(right.timers)).toEqual(Object.keys(left.timers));
-    expect(leftEffects.map((effect) => (effect as any).id)).toEqual(
-      rightEffects.map((effect) => (effect as any).id)
-    );
+    expect(left.timers.some((timer) => 'id' in timer)).toBe(false);
+    expect(right.timers).toEqual(left.timers);
+    expect(leftEffects.map((effect) => (effect as any).seq)).toEqual([0, 1]);
+    expect(rightEffects.map((effect) => (effect as any).seq)).toEqual([0, 1]);
+
+    const [fired] = transition(machine, left, {
+      type: 'xstate.timer',
+      seq: 1
+    } as any);
+    expect(fired.timers).toEqual([left.timers[0]]);
   });
 
   it('exposes timer consumption as its own microstep', () => {
+    let ready = false;
     const machine = createMachine({
       initial: 'waiting',
       states: {
-        waiting: { after: { 10: { target: 'done' } } },
+        waiting: {
+          always: () => (ready ? { target: 'early' } : undefined),
+          after: { 10: { target: 'done' } }
+        },
+        early: {},
         done: {}
       }
     });
     const [waiting] = initialTransition(machine);
-    const [id] = Object.keys(waiting.timers);
+    const [{ event }] = waiting.timers;
+    ready = true;
 
     const microsteps = getMicrosteps(machine, waiting, {
       type: 'xstate.timer',
-      id
+      event
     } as any);
 
     expect(microsteps).toHaveLength(2);
-    expect(microsteps[0][0].timers).toEqual({});
+    expect(microsteps[0][0].value).toBe('waiting');
+    expect(microsteps[0][0].timers).toEqual([]);
     expect(microsteps[0][1]).toEqual([]);
     expect(microsteps[1][0].value).toBe('done');
     expect(microsteps[1][1]).toEqual([
-      expect.objectContaining({ type: '@xstate.cancel', id })
+      expect.objectContaining({ type: '@xstate.cancel', event })
     ]);
   });
 
@@ -260,7 +449,7 @@ describe('logical snapshot timers', () => {
 
     expect(done.status).toBe('done');
     expect(done.children).toEqual({});
-    expect(done.timers).toEqual({});
+    expect(done.timers).toEqual([]);
     expect(effects.map(({ type }) => type)).toEqual([
       '@xstate.stop',
       '@xstate.raise',
@@ -283,15 +472,27 @@ describe('logical snapshot timers', () => {
     const [scheduled] = transition(machine, active, { type: 'SCHEDULE' });
 
     const [stopped, effects] = transition(machine, scheduled, {
-      type: '@xstate.stop'
+      type: 'xstate.stop'
     } as any);
 
     expect(stopped.status).toBe('stopped');
     expect(stopped.children).toEqual({});
-    expect(stopped.timers).toEqual({});
+    expect(stopped.timers).toEqual([]);
     expect(effects.map(({ type }) => type)).toEqual([
       '@xstate.stop',
       '@xstate.cancel'
     ]);
   });
+});
+
+it('keeps anonymous timer keys stable when named timers are also scheduled', () => {
+  const machine = createMachine({
+    entry: (_, enq) => {
+      enq.raise({ type: 'FIRST' }, { id: 'named', delay: 100 });
+      enq.raise({ type: 'SECOND' }, { delay: 200 });
+    }
+  });
+  const [snapshot] = initialTransition(machine);
+  expect(snapshot.timers[1].seq).toBe(0);
+  expect(snapshot.timers.map((timer) => timer.occurrence)).toEqual([0, 1]);
 });

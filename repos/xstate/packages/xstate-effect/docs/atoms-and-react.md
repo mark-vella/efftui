@@ -5,11 +5,11 @@ description: Read workflow state and send events from an Effect-powered UI.
 
 Use `@xstate/effect/atom` to expose an actor through Effect's reactive atoms. The runtime owns the actor; components read its state and send events.
 
-`effect/unstable/reactivity` is an unstable Effect module. This entry point follows it and may change independently of the rest of the package.
+`effect/reactivity` is an unstable Effect module. This entry point follows it and may change independently of the rest of the package.
 
 ## Create actor atoms
 
-`createActorAtoms(runtime, logic, options?)` takes an `Atom.runtime` whose Layer provides the logic's services. When the logic requires input, pass `{ input }`; TypeScript rejects missing or mismatched input, just as it does with `createEffectActor`.
+`createActorAtoms(runtime, logic, options?)` takes an `Atom.runtime` whose Layer provides the logic's services. When the logic requires input, pass `{ input }`; TypeScript rejects missing or mismatched input, as it does with `createEffectActor`.
 
 This complete example waits for the runtime, sends an approval and reads a selector:
 
@@ -17,7 +17,7 @@ This complete example waits for the runtime, sends an approval and reads a selec
 
 ```ts
 import { Effect, Layer } from 'effect';
-import { AsyncResult, Atom, AtomRegistry } from 'effect/unstable/reactivity';
+import { AsyncResult, Atom, AtomRegistry } from 'effect/reactivity';
 import { waitFor } from '@xstate/effect';
 import { createActorAtoms } from '@xstate/effect/atom';
 import { createMachine } from 'xstate';
@@ -71,7 +71,7 @@ try {
 | `select(f)` | Derived `AsyncResult<T>` from the snapshot. |
 | `state` | The snapshot as a [tagged union](matching-states.md). |
 
-The runtime Layer's error type is included in the atoms' error channels. `result` also includes the actor's `ErrorFrom<TLogic>`.
+The runtime Layer's error type is included in the atoms' error channels. `result` includes the underlying Effect failure type and preserves its original Cause. Plain XState actor errors keep their ordinary error type. The `state` atom exists only for state machine logic; tasks and streams expose `snapshot`, `result`, `select`, `send` and `actor`.
 
 <details>
 <summary>Sending before the runtime is ready</summary>
@@ -85,7 +85,7 @@ The `send` atom enqueues an event once the actor is ready. Sending while the run
 Install the React bindings that match your Effect version:
 
 ```bash
-npm install @effect/atom-react@rc react react-dom
+npm install @effect/atom-react react react-dom
 ```
 
 The example uses an approval workflow with a demo publishing task. `RegistryProvider` owns the atom registry, and `Suspense` handles startup:
@@ -95,17 +95,17 @@ The example uses an approval workflow with a demo publishing task. `RegistryProv
 ```tsx
 import { Suspense } from 'react';
 import { Effect, Layer } from 'effect';
-import { Atom } from 'effect/unstable/reactivity';
+import { Atom } from 'effect/reactivity';
 import {
   RegistryProvider,
   useAtomSet,
   useAtomSuspense
 } from '@effect/atom-react';
-import { fromEffect, setupEffect } from '@xstate/effect';
+import { createEffectLogic, setupEffect } from '@xstate/effect';
 import { createActorAtoms } from '@xstate/effect/atom';
 
 const reviewMachine = setupEffect({
-  actors: { publish: fromEffect(Effect.sleep('10 millis')) }
+  actors: { publish: createEffectLogic(Effect.sleep('10 millis')) }
 }).createMachine({
   initial: 'pending',
   states: {
@@ -218,11 +218,11 @@ Pass the actor's input when creating its atoms:
 
 ```ts
 import { Effect, Layer, Schema } from 'effect';
-import { Atom, AtomRegistry } from 'effect/unstable/reactivity';
-import { fromEffect, join } from '@xstate/effect';
+import { Atom, AtomRegistry } from 'effect/reactivity';
+import { createEffectLogic, join } from '@xstate/effect';
 import { createActorAtoms } from '@xstate/effect/atom';
 
-const prepare = fromEffect({
+const prepare = createEffectLogic({
   schemas: { input: Schema.Struct({ release: Schema.String }) },
   effect: ({ input }) => Effect.succeed(`Prepared ${input.release}`)
 });

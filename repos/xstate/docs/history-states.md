@@ -5,33 +5,39 @@ description: Return a parent state to the child that was active when it was left
 
 A history state is a pseudostate that remembers which child of its parent was active when the parent was exited. Targeting it re-enters that child instead of the parent's `initial` child.
 
-```ts
-player: {
-  initial: 'stopped',
+```ts stately="Resume playback after reconnecting"
+import { createMachine } from 'xstate';
+
+const connectionMachine = createMachine({
+  initial: 'offline',
   states: {
-    stopped: {},
-    playing: {},
-    paused: {},
-    hist: { type: 'history', target: 'stopped' }
-  },
-  on: { disconnect: { target: 'offline' } }
-},
-offline: {
-  on: { reconnect: { target: 'player.hist' } }
-}
+    offline: { on: { reconnect: { target: 'player.hist' } } },
+    player: {
+      initial: 'stopped',
+      states: {
+        stopped: { on: { play: { target: 'playing' } } },
+        playing: { on: { stop: { target: 'stopped' } } },
+        hist: { type: 'history', target: 'stopped' }
+      },
+      on: { disconnect: { target: 'offline' } }
+    }
+  }
+});
 ```
 
-Disconnecting while `playing` and then reconnecting returns to `playing`. Reconnecting before the player was ever left uses the default `target`.
+Send `reconnect` first. With no recorded history, the player enters `stopped`. Now send `play`, `disconnect`, and `reconnect`. This time the player resumes in `playing`.
 
 ## The default target is required
 
 Every history state must declare a non-empty `target`. A machine with a history state and no target throws when it is created:
 
 ```
-History state "(machine).player.hist" must declare a non-empty `target`.
+History state "player.hist" must declare a non-empty `target`.
 ```
 
 > **Warning:** The default target is used whenever nothing has been recorded, including an internal self-transition to `.hist` before the parent has ever been exited. A history state does not keep the currently active child.
+
+The parent's initial transition runs when the parent is entered by default. For example, if its `initial` target is the history state, the initial transition runs before the history default.
 
 ## Shallow and deep
 
@@ -49,13 +55,13 @@ form: {
 }
 ```
 
-Leaving from `details.address` and returning through `form.hist` lands on `details.name`, because the recorded child is `details`, whose `initial` is `name`. Returning through `form.deepHist` lands on `details.address`, because deep history records the active atomic descendants.
+After leaving `details.address`, targeting `form.hist` restores the direct child, `details`, and enters its initial child, `name`. Targeting `form.deepHist` restores the recorded leaf, `details.address`.
 
 `history: 'deep'`, `history: 'shallow'` and `history: true` (equivalent to shallow) are all accepted. A node with a `history` property is a history state whether or not `type: 'history'` is also written.
 
 ## Targeting a history state
 
-A history state is targeted like any other state: by relative key, by dotted path, by `#id`, or by a leading dot for a transition inside the same parent.
+A history state is targeted like any other state: by relative key, by dotted path, by its whole `#id`, or by a leading dot for a transition inside the same parent.
 
 ```ts
 on: {
@@ -95,10 +101,12 @@ Multi-target defaults must form a legal configuration: the targets must live in 
 `historyValue` is part of the persisted snapshot, serialized as state ids.
 
 ```ts
-const persisted = actor.getPersistedSnapshot();
-// persisted.historyValue === { '(machine).player.hist': [{ id: '(machine).player.playing' }] }
+import { restoreActor } from 'xstate/persist';
 
-const restored = createActor(machine, { snapshot: persisted }).start();
+const persisted = actor.getPersistedSnapshot();
+// persisted.historyValue === { 'player.hist': [{ id: 'player.playing' }] }
+
+const restored = restoreActor(machine, persisted).start();
 restored.send({ type: 'reconnect' }); // back to 'playing'
 ```
 

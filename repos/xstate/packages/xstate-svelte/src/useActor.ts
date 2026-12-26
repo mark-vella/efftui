@@ -1,4 +1,4 @@
-import { Readable, readable } from 'svelte/store';
+import { Readable } from 'svelte/store';
 import {
   Actor,
   ActorOptions,
@@ -10,7 +10,22 @@ import {
   type RequiredActorOptionsFor
 } from 'xstate';
 import { useActorRef } from './useActorRef.ts';
+import { useSelector } from './useSelector.ts';
 
+/**
+ * Creates an actor from `logic`, or uses an already-created actor (e.g. from
+ * `restoreActor`), and subscribes to its snapshot. Create a
+ * passed actor once per component instance.
+ *
+ * @public
+ */
+export function useActor<TLogic extends AnyActorLogic>(
+  actor: Actor<TLogic>
+): {
+  snapshot: Readable<SnapshotFrom<TLogic>>;
+  send: Actor<TLogic>['send'];
+  actorRef: Actor<TLogic>;
+};
 export function useActor<TLogic extends AnyActorLogic>(
   logic: TLogic,
   ...[options]: ConditionalRequired<
@@ -21,21 +36,17 @@ export function useActor<TLogic extends AnyActorLogic>(
   snapshot: Readable<SnapshotFrom<TLogic>>;
   send: Actor<TLogic>['send'];
   actorRef: Actor<TLogic>;
+};
+export function useActor<TLogic extends AnyActorLogic>(
+  logic: TLogic | Actor<TLogic>,
+  options?: ActorOptions<TLogic>
+): {
+  snapshot: Readable<SnapshotFrom<TLogic>>;
+  send: Actor<TLogic>['send'];
+  actorRef: Actor<TLogic>;
 } {
-  const actorRef = useActorRef(logic, options);
-
-  let currentSnapshot = actorRef.getSnapshot();
-
-  const snapshot = readable(currentSnapshot, (set) => {
-    currentSnapshot = actorRef.getSnapshot();
-    set(currentSnapshot);
-    return actorRef.subscribe((nextSnapshot) => {
-      if (currentSnapshot !== nextSnapshot) {
-        currentSnapshot = nextSnapshot;
-        set(currentSnapshot);
-      }
-    }).unsubscribe;
-  });
+  const actorRef = (useActorRef as any)(logic, options) as Actor<TLogic>;
+  const snapshot = useSelector(actorRef, (snapshot) => snapshot);
 
   return { snapshot, send: actorRef.send, actorRef };
 }

@@ -1,7 +1,15 @@
 import { createActor, createMachine, setup, types } from '../src/index.ts';
-import type { OutputFrom } from '../src/index.ts';
+import type { OutputFrom, AnyStateMachine } from '../src/index.ts';
 
 describe('machine output type inference', () => {
+  it('accepts machines created from never configs in generic consumers', () => {
+    const take = <T extends AnyStateMachine>(machine: T): T => machine;
+    if (false) {
+      take(createMachine({} as never));
+      take(setup({}).createMachine({} as never));
+    }
+  });
+
   it('infers the output type from the config output mapper', () => {
     const machine = setup({
       schemas: {
@@ -300,5 +308,29 @@ describe('machine output type inference', () => {
         }
       }
     });
+  });
+});
+
+describe('empty events map', () => {
+  it('keeps context, input and self typed in a final state output mapper', () => {
+    const machine = setup({
+      schemas: { context: types<{ arm: string }>(), events: {} }
+    }).createMachine({
+      context: { arm: 'x' },
+      initial: 'a',
+      states: {
+        a: {},
+        b: {
+          type: 'final',
+          output: ({ context }) => {
+            context satisfies { arm: string };
+            // @ts-expect-error context is not `never`
+            context satisfies { arm: number };
+            return context.arm;
+          }
+        }
+      }
+    });
+    expect(machine.id).toBeDefined();
   });
 });

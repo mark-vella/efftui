@@ -71,16 +71,21 @@ function loadSnapshot() {
 }
 ```
 
-> **Warning:** Validate before restoring. `createActor(...)` does not reject a malformed snapshot with a catchable error; it starts an actor in an unusable state.
+> **Note:** A snapshot that cannot represent a state of the machine (not an object, no valid `value`, a `value` naming states the machine does not have, malformed children or timers, or a local child source that cannot be restored) restores to an actor whose snapshot has `status: 'error'` and an `InvalidSnapshotError` as `error`; `restoreActor(...)` does not throw. Unknown fields are ignored. Validating first lets you fall back to the initial state instead.
 
 ## 3. Restore on startup
 
-Pass the snapshot to `createActor(...)` with the `snapshot` option. When there is nothing to restore, the actor starts from its initial state.
+Pass the snapshot to `restoreActor(...)` from `xstate/persist`. When there is nothing to restore, create the actor with `createActor(...)` so it starts from its initial state.
 
 ```ts
-const checkout = createActor(checkoutMachine, {
-  snapshot: loadSnapshot()
-}).start();
+import { restoreActor } from 'xstate/persist';
+
+const persisted = loadSnapshot();
+const checkout = (
+  persisted
+    ? restoreActor(checkoutMachine, persisted)
+    : createActor(checkoutMachine)
+).start();
 
 const stopSaving = saveOnChange(checkout);
 ```
@@ -97,7 +102,7 @@ checkout.subscribe((snapshot) => {
 
 ## 4. Keep old snapshots working
 
-Discarding an old snapshot is the right default for a cart or a wizard. When users must not lose their place, migrate instead of discarding: register the machine versions you retain and convert stored snapshots to the current one with [`machineVersions(...)`](persistence.md#migrate-machine-versions).
+Discarding an old snapshot is the right default for a cart or a wizard. When users must not lose their place, migrate instead of discarding: give the machine a `version` and convert stored snapshots to the current one. See [version machines and migrate snapshots](machine-versions.md).
 
 Two rules apply to either choice:
 
@@ -108,8 +113,13 @@ Two rules apply to either choice:
 
 The same two calls work outside the browser: read a snapshot from your database instead of `localStorage`, and save it back after handling a request. A server actor usually lives for one request, so save once at the end rather than on every change. See [run backend workflows](backend-workflows.md).
 
-## What next?
+## Timers across shutdown
 
+Save a running actor before calling `stop()`. With the default clock, pending timers preserve their original deadlines, including downtime. An overdue timer is scheduled with zero delay after restoration. To exclude downtime, save an explicit paused state with the remaining duration. To restart a full delay, reenter the timed state after restoration. See [Persist timers](persistence.md#persist-timers) for runnable examples and custom clock limitations.
+
+## Next steps
+
+- [Version machines and migrate snapshots](machine-versions.md) to change a machine without losing stored progress.
 - [Persistence](persistence.md) for the full API, snapshot migration and event adaptation.
 - [Run backend workflows](backend-workflows.md) to resume a workflow per request.
 - [Serialization](serialization.md) for what can be stored in context.

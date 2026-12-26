@@ -62,10 +62,28 @@ export const Persisted = Context.Reference<boolean>("effect/cluster/ClusterSchem
  * The default value is `false`. When `true`, entity handling wraps server
  * writes with the configured storage transaction.
  *
+ * Persisted requests save success replies in the transaction and failure
+ * replies after rollback (retrying while storage is unavailable). A failed
+ * commit recovers a stored success reply if one landed; otherwise begin,
+ * commit, and rollback failures restart the entity and replay the request.
+ * Handlers must tolerate retries.
+ *
+ * Retryable `SqlError` defects (such as deadlocks or lost connections) retry
+ * only the request after `defectRetryPolicy`, letting queued requests run
+ * first. This applies to begin failures and, with `disableFatalDefects`, to
+ * handler defects and failed commits. With `disableFatalDefects`, other
+ * transaction failures settle as a defect (or the handler's own failure when
+ * only rollback fails) instead of restarting the entity.
+ *
  * **Gotchas**
  *
  * This annotation has transactional behavior only when the configured
  * `MessageStorage` implements it.
+ *
+ * Stream chunks are saved and delivered immediately, even if the transaction
+ * later rolls back. A handler returning a `Deferred` commits before its reply
+ * is saved. Non-persisted requests save no reply; successes are delivered when
+ * the handler exits, and failures after the transaction exits.
  *
  * @stability unstable
  * @category services
@@ -92,6 +110,27 @@ export const WithTransaction = Context.Reference<boolean>(
  */
 export const Uninterruptible = Context.Reference<boolean | "client" | "server">(
   "effect/cluster/ClusterSchema/Uninterruptible",
+  { defaultValue: constFalse }
+)
+
+/**
+ * Annotation that interrupts a cluster request when entity termination starts,
+ * rather than waiting for the termination grace period to expire.
+ *
+ * **Details**
+ *
+ * The default value is `false`. Use for long-lived requests that cannot finish
+ * on their own. Persisted requests resume under the next owner without saving
+ * the interruption as a reply. Non-persisted requests receive an interrupt exit.
+ *
+ * Server-side `Uninterruptible` takes precedence over this annotation.
+ *
+ * @stability unstable
+ * @category services
+ * @since 4.0.0
+ */
+export const InterruptOnTermination = Context.Reference<boolean>(
+  "effect/cluster/ClusterSchema/InterruptOnTermination",
   { defaultValue: constFalse }
 )
 

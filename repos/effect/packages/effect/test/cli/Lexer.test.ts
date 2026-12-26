@@ -8,7 +8,7 @@ describe("Lexer", () => {
     assert.deepStrictEqual(result.tokens, [{
       _tag: "LongOption",
       name: "query",
-      raw: "--query=left=right",
+      raw: "--query",
       value: "left=right"
     }])
   })
@@ -25,12 +25,28 @@ describe("Lexer", () => {
     ])
   })
 
+  it("treats --=value as a plain value instead of a flag with an empty name", () => {
+    const result = Lexer.lex(["--=value"])
+
+    assert.deepStrictEqual(result.tokens, [
+      { _tag: "Value", value: "--=value" }
+    ])
+  })
+
+  it("keeps the inline value of short options and clusters", () => {
+    const result = Lexer.lex(["-vn=3", "-n=4"])
+
+    assert.deepStrictEqual(result.tokens, [
+      { _tag: "ShortOption", flag: "vn", raw: "-vn", value: "3" },
+      { _tag: "ShortOption", flag: "n", raw: "-n", value: "4" }
+    ])
+  })
+
   it("still lexes short options that are not negative numbers", () => {
     const result = Lexer.lex(["-1a", "-e"])
 
     assert.deepStrictEqual(result.tokens, [
-      { _tag: "ShortOption", flag: "1", raw: "-1" },
-      { _tag: "ShortOption", flag: "a", raw: "-a" },
+      { _tag: "ShortOption", flag: "1a", raw: "-1a" },
       { _tag: "ShortOption", flag: "e", raw: "-e" }
     ])
   })

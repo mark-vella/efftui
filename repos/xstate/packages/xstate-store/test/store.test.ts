@@ -242,7 +242,7 @@ it('can be inspected', () => {
   expect(evs).toEqual([
     expect.objectContaining({
       type: '@xstate.transition',
-      event: { type: '@xstate.init' },
+      event: { type: 'xstate.init' },
       snapshot: expect.objectContaining({ context: { count: 0 } })
     }),
     expect.objectContaining({
@@ -1552,4 +1552,34 @@ it('emitted events work with store extensions', () => {
   store.trigger.inc();
 
   expect(spy).toHaveBeenCalledWith({ type: 'increased', upBy: 1 });
+});
+
+it('supports spreading the enqueue object in transitions', () => {
+  const emitted: any[] = [];
+  const effectSpy = vi.fn();
+  const store = createStore({
+    context: { count: 0 },
+    schemas: {
+      emitted: {
+        notified: z.object({ value: z.number() })
+      }
+    },
+    on: {
+      inc: (ctx, _, enqueue) => {
+        const copy = { ...enqueue };
+        copy.emit.notified({ value: ctx.count + 1 });
+        copy.effect(effectSpy);
+        copy.trigger.afterInc();
+        return { count: ctx.count + 1 };
+      },
+      afterInc: (ctx) => ({ count: ctx.count + 10 })
+    }
+  });
+
+  store.on('notified', (ev) => emitted.push(ev));
+  store.trigger.inc();
+
+  expect(store.getSnapshot().context.count).toBe(11);
+  expect(emitted).toEqual([{ type: 'notified', value: 1 }]);
+  expect(effectSpy).toHaveBeenCalledTimes(1);
 });

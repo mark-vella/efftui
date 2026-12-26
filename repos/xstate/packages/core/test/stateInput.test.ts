@@ -1,7 +1,7 @@
 import z from 'zod';
 import { createActor, createAsyncLogic, setup, types } from '../src/index.ts';
+import type { IsAny } from '../src/typeUtils.ts';
 import type {
-  IsAny,
   StateFrom,
   StateContextFromStateValue,
   StateSchemaFrom
@@ -1451,7 +1451,7 @@ describe('setup', () => {
     const inputs = snapshot.getInputs();
 
     // Inputs are keyed by state node ID
-    expect(inputs['(machine).loading']).toEqual({ userId: 'snapshot-user' });
+    expect(inputs['loading']).toEqual({ userId: 'snapshot-user' });
   });
 
   it('nested state input should be accessible in snapshot', () => {
@@ -1494,8 +1494,8 @@ describe('setup', () => {
     const snapshot = actor.getSnapshot();
     const inputs = snapshot.getInputs();
 
-    expect(inputs['(machine).parent']).toEqual({ parentId: 'p1' });
-    expect(inputs['(machine).parent.child']).toEqual({ childId: 42 });
+    expect(inputs['parent']).toEqual({ parentId: 'p1' });
+    expect(inputs['parent.child']).toEqual({ childId: 42 });
   });
 
   it('getInputs() should be strongly typed', () => {
@@ -1540,15 +1540,15 @@ describe('setup', () => {
     const inputs = actor.getSnapshot().getInputs();
 
     // Type tests for getInputs() return type
-    inputs['(machine).idle'] satisfies undefined;
-    inputs['(machine).loading'] satisfies { userId: string } | undefined;
-    inputs['(machine).active'] satisfies { sessionId: number } | undefined;
-    inputs['(machine).active.running'] satisfies { taskId: string } | undefined;
+    inputs['idle'] satisfies undefined;
+    inputs['loading'] satisfies { userId: string } | undefined;
+    inputs['active'] satisfies { sessionId: number } | undefined;
+    inputs['active.running'] satisfies { taskId: string } | undefined;
 
     // @ts-expect-error - loading input should have userId string, not number
-    inputs['(machine).loading'] satisfies { userId: number };
+    inputs['loading'] satisfies { userId: number };
     // @ts-expect-error - active input should have sessionId number, not string
-    inputs['(machine).active'] satisfies { sessionId: string };
+    inputs['active'] satisfies { sessionId: string };
 
     expect(true).toBe(true);
   });
@@ -1582,7 +1582,7 @@ describe('setup', () => {
     const actor = createActor(machine).start();
 
     // Input should be set initially
-    expect(actor.getSnapshot().getInputs()['(machine).active']).toEqual({
+    expect(actor.getSnapshot().getInputs()['active']).toEqual({
       count: 1
     });
 
@@ -1590,7 +1590,7 @@ describe('setup', () => {
     actor.send({ type: 'PING' });
 
     // Input should still be there
-    expect(actor.getSnapshot().getInputs()['(machine).active']).toEqual({
+    expect(actor.getSnapshot().getInputs()['active']).toEqual({
       count: 1
     });
   });
@@ -1649,7 +1649,7 @@ describe('setup', () => {
 
     actor.send({ type: 'SET_MULTIPLIER_NO_REENTER' });
     expect(entryInputs).toEqual([{ multiplier: 3 }]);
-    expect(actor.getSnapshot().getInputs()['(machine).active']).toEqual({
+    expect(actor.getSnapshot().getInputs()['active']).toEqual({
       multiplier: 3
     });
     actor.send({ type: 'MULTIPLY' });
@@ -1657,7 +1657,7 @@ describe('setup', () => {
 
     actor.send({ type: 'SET_MULTIPLIER_REENTER' });
     expect(entryInputs).toEqual([{ multiplier: 3 }, { multiplier: 10 }]);
-    expect(actor.getSnapshot().getInputs()['(machine).active']).toEqual({
+    expect(actor.getSnapshot().getInputs()['active']).toEqual({
       multiplier: 10
     });
     actor.send({ type: 'MULTIPLY' });
@@ -1797,14 +1797,14 @@ describe('setup', () => {
 
     actor.send({ type: 'PING' });
     expect(parentInputs).toEqual([{ value: 1 }]);
-    expect(actor.getSnapshot().getInputs()['(machine).parent']).toEqual({
+    expect(actor.getSnapshot().getInputs()['parent']).toEqual({
       value: 1
     });
     expect(childEntries).toEqual(['child', 'child']);
 
     actor.send({ type: 'PING_REENTER' });
     expect(parentInputs).toEqual([{ value: 1 }, { value: 3 }]);
-    expect(actor.getSnapshot().getInputs()['(machine).parent']).toEqual({
+    expect(actor.getSnapshot().getInputs()['parent']).toEqual({
       value: 3
     });
     expect(childEntries).toEqual(['child', 'child', 'child']);
@@ -2529,5 +2529,269 @@ describe('setup', () => {
     });
 
     expect(true).toBe(true);
+  });
+
+  it('types the state input in invoke onDone and onError callbacks', async () => {
+    const lookup = createAsyncLogic({
+      schemas: { input: z.object({ id: z.string() }) },
+      run: async ({ input }) => {
+        if (input.id === 'bad') {
+          throw new Error('not found');
+        }
+        return input.id.length;
+      }
+    });
+    const s = setup({
+      actors: { lookup },
+      schemas: {
+        context: z.object({ log: z.array(z.string()) }),
+        events: { fetch: z.object({ id: z.string() }) }
+      },
+      states: {
+        idle: {},
+        loading: {
+          schemas: { input: z.object({ id: z.string() }) }
+        }
+      }
+    });
+    const machine = s.createMachine({
+      context: { log: [] },
+      initial: 'idle',
+      states: {
+        idle: {
+          on: {
+            fetch: ({ event }) => ({
+              target: 'loading',
+              input: { id: event.id }
+            })
+          }
+        },
+        loading: {
+          invoke: {
+            src: 'lookup',
+            input: ({ input }) => ({ id: input.id }),
+            onDone: ({ context, event, input }) => {
+              input.id satisfies string;
+              // @ts-expect-error - state input is not undefined here
+              input satisfies undefined;
+              return {
+                target: 'idle',
+                context: {
+                  log: [...context.log, `${input.id}:${event.output}`]
+                }
+              };
+            },
+            onError: ({ context, input }) => {
+              input.id satisfies string;
+              return {
+                target: 'idle',
+                context: { log: [...context.log, `${input.id}:error`] }
+              };
+            }
+          }
+        }
+      }
+    });
+
+    const actor = createActor(machine).start();
+    actor.send({ type: 'fetch', id: 'abc' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    actor.send({ type: 'fetch', id: 'bad' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(actor.getSnapshot().context.log).toEqual(['abc:3', 'bad:error']);
+  });
+});
+
+describe('state input lifetime', () => {
+  const s = setup({
+    states: {
+      a: {},
+      b: {
+        schemas: {
+          input: z.object({ n: z.number() })
+        }
+      }
+    }
+  });
+
+  it('removes a state input when the state exits', () => {
+    const machine = s.createMachine({
+      initial: 'a',
+      states: {
+        a: { on: { GO: { target: 'b', input: { n: 1 } } } },
+        b: { on: { BACK: { target: 'a' } } }
+      }
+    });
+
+    const actor = createActor(machine).start();
+    actor.send({ type: 'GO' });
+    expect(actor.getSnapshot().getInputs()).toEqual({
+      b: { n: 1 }
+    });
+
+    actor.send({ type: 'BACK' });
+    expect(actor.getSnapshot().getInputs()).toEqual({});
+  });
+
+  it('omits inputs of exited states from persisted snapshots', () => {
+    const machine = s.createMachine({
+      initial: 'a',
+      states: {
+        a: { on: { GO: { target: 'b', input: { n: 1 } } } },
+        b: { on: { BACK: { target: 'a' } } }
+      }
+    });
+
+    const actor = createActor(machine).start();
+    actor.send({ type: 'GO' });
+    actor.send({ type: 'BACK' });
+
+    expect((actor.getPersistedSnapshot() as any).stateInputs).toBeUndefined();
+  });
+
+  it('does not restore an old input when a state is re-entered without input', () => {
+    const entryInputs: unknown[] = [];
+    const machine = setup({
+      states: {
+        a: {},
+        b: {
+          schemas: {
+            input: z.object({ n: z.number() }).optional()
+          }
+        }
+      }
+    }).createMachine({
+      initial: 'a',
+      states: {
+        a: {
+          on: {
+            GO: { target: 'b', input: { n: 1 } },
+            GO_PLAIN: { target: 'b' }
+          }
+        },
+        b: {
+          entry: ({ input }) => {
+            entryInputs.push(input);
+          },
+          on: { BACK: { target: 'a' } }
+        }
+      }
+    });
+
+    const actor = createActor(machine).start();
+    actor.send({ type: 'GO' });
+    actor.send({ type: 'BACK' });
+    actor.send({ type: 'GO_PLAIN' });
+
+    expect(entryInputs).toEqual([{ n: 1 }, undefined]);
+    expect(actor.getSnapshot().getInputs()).toEqual({});
+  });
+
+  it('removes inputs of exited states inside parallel regions', () => {
+    const machine = setup({
+      states: {
+        p: {
+          states: {
+            left: {
+              states: {
+                one: {
+                  schemas: { input: z.object({ left: z.number() }) }
+                },
+                two: {}
+              }
+            },
+            right: {
+              states: {
+                only: {
+                  schemas: { input: z.object({ right: z.number() }) }
+                }
+              }
+            }
+          }
+        },
+        done: {}
+      }
+    }).createMachine({
+      initial: 'p',
+      states: {
+        p: {
+          type: 'parallel',
+          on: { LEAVE: { target: 'done' } },
+          states: {
+            left: {
+              initial: { target: 'one', input: { left: 1 } },
+              states: {
+                one: { on: { NEXT: { target: 'two' } } },
+                two: {}
+              }
+            },
+            right: {
+              initial: { target: 'only', input: { right: 2 } },
+              states: {
+                only: {}
+              }
+            }
+          }
+        },
+        done: {}
+      }
+    });
+
+    const actor = createActor(machine).start();
+    expect(actor.getSnapshot().getInputs()).toEqual({
+      'p.left.one': { left: 1 },
+      'p.right.only': { right: 2 }
+    });
+
+    actor.send({ type: 'NEXT' });
+    expect(actor.getSnapshot().getInputs()).toEqual({
+      'p.right.only': { right: 2 }
+    });
+
+    actor.send({ type: 'LEAVE' });
+    expect(actor.getSnapshot().getInputs()).toEqual({});
+  });
+
+  it('replaces the input and drops descendant inputs on a reentering self-transition', () => {
+    const machine = setup({
+      states: {
+        parent: {
+          schemas: { input: z.object({ v: z.number() }) },
+          states: {
+            first: {},
+            second: {
+              schemas: { input: z.object({ w: z.number() }) }
+            }
+          }
+        }
+      }
+    }).createMachine({
+      initial: { target: 'parent', input: { v: 1 } },
+      states: {
+        parent: {
+          initial: 'first',
+          on: {
+            RESET: { target: 'parent', reenter: true, input: { v: 2 } }
+          },
+          states: {
+            first: { on: { NEXT: { target: 'second', input: { w: 1 } } } },
+            second: {}
+          }
+        }
+      }
+    });
+
+    const actor = createActor(machine).start();
+    actor.send({ type: 'NEXT' });
+    expect(actor.getSnapshot().getInputs()).toEqual({
+      parent: { v: 1 },
+      'parent.second': { w: 1 }
+    });
+
+    actor.send({ type: 'RESET' });
+    expect(actor.getSnapshot().getInputs()).toEqual({
+      parent: { v: 2 }
+    });
   });
 });

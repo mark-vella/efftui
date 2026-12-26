@@ -33,7 +33,7 @@ Sending `checkout` enters `routing`, and the machine transitions to the target t
 
 ## What the choice function returns
 
-`choice` returns a target config: `{ target }`, plus optional `description`, `reenter`, `meta` and `input`. The target may be a single state key or an array of keys for parallel regions.
+`choice` returns a target config: `{ target }`, plus optional `context`, `description`, `reenter`, `meta` and `input`. The target may be a single state key or an array of keys for parallel regions.
 
 ```ts
 choice: ({ context, event }) => ({
@@ -42,9 +42,9 @@ choice: ({ context, event }) => ({
 })
 ```
 
-The function must resolve to a target. Returning `undefined`, or an object without `target`, throws `Choice state "(machine).routing" must resolve to a target.` at the moment the state is entered, not at machine creation. Always end the function with a fallback branch.
+The function must resolve to a target. Returning `undefined`, or an object without `target`, throws `Choice state "routing" must resolve to a target.` at the moment the state is entered, not at machine creation. Always end the function with a fallback branch.
 
-A choice cannot enqueue effects or update context: `actions` and `to` on the returned object are rejected. Do the context update on the transition that leads into the choice state.
+A choice cannot enqueue effects: `actions` and `to` on the returned object are rejected. A `context` patch on the returned object is applied like on any other transition, which is how a choice enters a state that requires context the machine does not have yet.
 
 ## Named guards
 
@@ -76,9 +76,9 @@ const machine = createMachine({
 
 ## Constraints
 
-A choice state is only a branch point, so it cannot declare anything that would need it to stay resident: `invoke`, `after`, `on`, `entry`, `exit`, `always`, `states`, `initial`, `onDone`, `timeout`, `onTimeout`, `history`, `target` or `output`. Any of these throws <code>Choice state "(machine).routing" cannot declare `invoke`.</code> when the machine is created.
+A choice state is only a branch point, so it cannot declare anything that would need it to stay resident: `invoke`, `after`, `on`, `entry`, `exit`, `always`, `states`, `initial`, `onDone`, `timeout`, `onTimeout`, `history`, `target` or `output`. Any of these throws <code>Choice state "routing" cannot declare `invoke`.</code> when the machine is created.
 
-> **Warning:** `choice` only works with `type: 'choice'`. Putting `choice` on an ordinary state throws <code>State "(machine).a" has `choice`, but `choice` can only be used with `type: 'choice'`.</code>, and a state with `type: 'choice'` and no function throws <code>Choice state "(machine).routing" must declare a `choice` function.</code>
+> **Warning:** `choice` only works with `type: 'choice'`. Putting `choice` on an ordinary state throws <code>State "a" has `choice`, but `choice` can only be used with `type: 'choice'`.</code>, and a state with `type: 'choice'` and no function throws <code>Choice state "routing" must declare a `choice` function.</code>
 
 Use choice states for:
 
@@ -90,7 +90,28 @@ Choice states replace v5 chains of transient `always` transitions, keeping the b
 
 ## TypeScript
 
-`context`, `event` and `guards` in the choice function are inferred from the machine's [schemas](typescript.md) and named guards. Target strings are checked against sibling state keys, so a typo is a type error. The return type accepts only `{ target, description?, reenter?, meta?, input? }`. It does not include `actions` or context updates.
+`context`, `event` and `guards` in the choice function are inferred from the machine's [schemas](typescript.md) and named guards. Target strings are checked against sibling state keys, so a typo is a type error. The return type accepts only `{ target, context?, description?, reenter?, meta?, input? }`. It does not include `actions`. With `setup()` state schemas, a choice target that requires `input` or `context` is a type error until the returned object provides it, like any other transition.
+
+For that checking, declare `type: 'choice'` in the `setup()` state config, not only in `createMachine()`. The machine config then supplies the `choice` function:
+
+```ts
+const s = setup({
+  states: {
+    routing: { type: 'choice' },
+    done: { schemas: { input: types<{ token: string }>() } }
+  }
+});
+
+const machine = s.createMachine({
+  initial: 'routing',
+  states: {
+    routing: {
+      choice: () => ({ target: 'done', input: { token: 'ok' } })
+    },
+    done: {}
+  }
+});
+```
 
 ## Choice states cheatsheet
 
@@ -107,3 +128,9 @@ states: {
   standardFlow: {}
 }
 ```
+
+## Target checking
+
+TypeScript checks literal targets returned by `choice` functions in both
+`createMachine(...)` and `setup(...).createMachine(...)`. Unknown state names
+are type errors. Targets computed as a dynamic `string` are resolved at runtime.

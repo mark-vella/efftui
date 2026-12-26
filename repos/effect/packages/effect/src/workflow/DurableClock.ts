@@ -13,8 +13,8 @@ import * as Context from "../Context.ts"
 import * as Duration from "../Duration.ts"
 import * as Effect from "../Effect.ts"
 import type * as Schema from "../Schema.ts"
-import * as Activity from "./Activity.ts"
 import * as DurableDeferred from "./DurableDeferred.ts"
+import * as Activity from "./internal/activity.ts"
 import type { WorkflowEngine, WorkflowInstance } from "./WorkflowEngine.ts"
 
 const TypeId = "~effect/workflow/DurableClock"
@@ -37,6 +37,11 @@ export interface DurableClock {
 /**
  * Creates a durable clock definition and its associated deferred wake-up
  * signal.
+ *
+ * **Gotchas**
+ *
+ * `name` identifies the stored timer within an execution. Changing it makes
+ * in-flight executions wait for the full duration again.
  *
  * @stability unstable
  * @category constructors
@@ -64,8 +69,32 @@ const InstanceTag = Context.Service<
 )
 
 /**
+ * Context reference containing the default `inMemoryThreshold` used by
+ * {@link sleep} when the option is not passed.
+ *
+ * **Details**
+ *
+ * Workflow engines whose timers are always durable (for example the Cloudflare
+ * Durable Object engine) provide `Duration.zero` so every `sleep` without an
+ * explicit `inMemoryThreshold` schedules a durable clock.
+ *
+ * @stability unstable
+ * @category services
+ * @since 4.1.3
+ */
+export const InMemoryThreshold = Context.Reference<Duration.Duration>(
+  "effect/workflow/DurableClock/InMemoryThreshold",
+  { defaultValue: () => Duration.seconds(60) }
+)
+
+/**
  * Waits inside a workflow, using an in-memory activity for durations at or
  * below the threshold and scheduling a durable clock for longer durations.
+ *
+ * **Gotchas**
+ *
+ * `name` identifies the stored timer within an execution. Changing it makes
+ * in-flight executions wait for the full duration again.
  *
  * @stability unstable
  * @category delays & timeouts
@@ -99,7 +128,7 @@ export const sleep: (
 
   const inMemoryThreshold = options.inMemoryThreshold !== undefined
     ? Duration.fromInputUnsafe(options.inMemoryThreshold)
-    : defaultInMemoryThreshold
+    : yield* InMemoryThreshold
 
   if (Duration.isLessThanOrEqualTo(duration, inMemoryThreshold)) {
     return yield* Activity.make({
@@ -117,5 +146,3 @@ export const sleep: (
   })
   return yield* DurableDeferred.await(clock.deferred)
 })
-
-const defaultInMemoryThreshold = Duration.seconds(60)

@@ -19,7 +19,7 @@ waiting: {
 
 The timer starts when the state is entered and is canceled when the state is exited by any other means. In the example above, an `approve` event before the deadline moves the machine to `approved` and the timeout never fires.
 
-`onTimeout` is required whenever a state declares a `timeout`. A machine with one and not the other throws when it is created.
+`onTimeout` is required whenever a state declares a `timeout`. In development builds, a machine declaring `timeout` without `onTimeout` throws when it is created. An `onTimeout` without a `timeout` does not schedule a timer.
 
 `timeout` and [`after`](delays.md) are independent timers and can be used on the same state. `after` schedules a transition at a point in time; `timeout` expresses a deadline for the work the state represents.
 
@@ -54,7 +54,7 @@ const machine = createMachine({
 
 ## Invocation timeouts
 
-An `invoke` can declare its own `timeout` and `onTimeout`, independent of the state's timeout. When it elapses, the invocation is canceled and the `onTimeout` transition is taken.
+An `invoke` can declare its own `timeout` and `onTimeout`, independent of the state's timeout. When it elapses, the `onTimeout` transition is taken. The child is stopped if that transition exits its owning state. A targetless handler leaves the child running unless it explicitly stops it with `enq.stop(...)`.
 
 ```ts
 uploading: {
@@ -67,19 +67,21 @@ uploading: {
 }
 ```
 
-`onTimeout` is required when an invocation has a `timeout`. The timer is canceled when the invoked actor completes, even if the state stays active. Unlike state timeouts, invocation timeouts are not resolved against named delays.
+`onTimeout` is required when an invocation has a `timeout`; omitting it throws at machine creation in development builds. The timer is canceled when the invoked actor completes, even if the state stays active. Unlike state timeouts, invocation timeouts are not resolved against named delays.
 
 ## Async logic timeouts
 
 `createAsyncLogic(...)` accepts a `timeout`. When it elapses, the run's `AbortSignal` is aborted and the actor errors with a `TimeoutError`.
 
 ```ts
-import { createAsyncLogic, TimeoutError } from 'xstate';
+import { createAsyncLogic, types } from 'xstate';
 
 const uploadFile = createAsyncLogic({
+  schemas: { input: types<{ file: File }>() },
   timeout: '30s',
   run: async ({ input, signal }) => {
-    const response = await fetch('/upload', { body: input.file, signal });
+    const response = await fetch('/upload', { method: 'POST', body: input.file, signal });
+    if (!response.ok) throw new Error(`Upload failed: ${response.status}`);
     return response.json();
   }
 });
@@ -89,15 +91,9 @@ The error reaches the machine through `onError`, where `error instanceof Timeout
 
 ## Duration formats
 
-Every timeout accepts a number of milliseconds or one of these duration strings:
+State and async logic timeouts accept a number of milliseconds or the same [duration strings as delays](delays.md#duration-formats), including `'250ms'`, `'0.5h'`, `'1h10m10s'`, and ISO 8601 forms such as `'PT1M30S'` or `'P1D'`.
 
-| Form | Examples |
-| --- | --- |
-| Milliseconds | `'250ms'` |
-| Seconds | `'5s'`, `'1.5s'` |
-| ISO 8601 duration | `'PT5S'`, `'PT1M30S'`, `'PT2H'`, `'P1D'`, `'P1W'`, `'P1DT12H'` |
-
-Plain `'5m'`, `'1h'`, `'1d'` and `'1w'` are not accepted. Use the ISO 8601 form for anything longer than seconds.
+An async actor with an unparseable timeout errors without starting its work. Omit `timeout` to run without a deadline.
 
 > **Warning:** A state `timeout` that names a delay is looked up in `delays` first. A string such as `'5s'` is parsed as a duration only when no delay of that name exists.
 
@@ -109,7 +105,7 @@ Common uses:
 
 ## TypeScript
 
-`timeout` accepts `number`, an accepted duration string, a named delay key, or a function returning a number. `onTimeout` receives the internal timeout event: `{ type: 'xstate.timeout', stateId }` for a state timeout, and `{ type: 'xstate.timeout.actor', actorId, sessionId }` for an invocation timeout.
+`timeout` accepts `number`, an accepted duration string, a named delay key, or a function returning a number. `onTimeout` receives the internal timeout event: `{ type: 'xstate.timeout.state', stateId }` for a state timeout, and `{ type: 'xstate.timeout.actor', actorId, sessionId }` for an invocation timeout.
 
 ## Timeouts cheatsheet
 

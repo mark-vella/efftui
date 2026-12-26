@@ -11,7 +11,7 @@ loading: { after: { 5_000: { target: 'timedOut' } } }
 
 The timer is scheduled after the state's `entry` function and its queued actions, and is canceled when the state is exited.
 
-Cancellation affects timers already scheduled when it runs. An `enq.cancel(...)` in `entry` runs before that state's `after` timer is scheduled. To cancel an active state timer, enqueue cancellation from a later event handler or exit the state.
+Cancellation affects timers already scheduled when it runs. An `enq.cancel(...)` in `entry` runs before that state's `after` timer is scheduled. To cancel an active state timer, exit the state, or enqueue cancellation from a later event handler with the timer's event: `enq.cancel({ event: { type: 'xstate.after', stateId: 'machine.waiting', delay: 1000 } })`. `after` and `timeout` timers have no `id`.
 
 ## Named delays
 
@@ -41,13 +41,19 @@ The delay above is 300ms. It is computed once on each entry to `waiting`; later 
 
 ## Duration formats
 
-A delay is a number of milliseconds, or a duration string: `'250ms'`, `'5s'`, `'1.5s'`, or an ISO 8601 duration such as `'PT1M30S'`, `'PT2H'` or `'P1D'`. Plain `'5m'` and `'1h'` are not accepted.
+A delay is a number of milliseconds, a shorthand duration such as `'250ms'`, `'60m'`, or `'1h10m10s'`, or an ISO 8601 duration such as `'PT1M30S'`, `'PT2H'`, or `'P1D'`.
+
+Write shorthand as one or more number and unit pairs. Use each unit at most once, in descending order (`h`, `m`, `s`, `ms`), with no whitespace or signs. The final pair may contain a decimal, as in `'0.5h'` or `'1m0.5s'`. Use lowercase units. Single seconds and integer millisecond durations also accept uppercase units and surrounding whitespace.
 
 ```ts
-loading: { after: { '5s': { target: 'timedOut' } } }
+loading: { after: { '1h10m10s': { target: 'timedOut' } } }
 ```
 
 A string is looked up in the configured delays first, and parsed as a duration only when no delay of that name exists.
+
+For named delay values in saved JSON or SCXML configurations, use milliseconds as a number or an ISO 8601 string such as `'PT5M'`. Compound shorthand is supported in `after` keys.
+
+The default clock schedules delays longer than 2,147,483,647 milliseconds (about 24.8 days) in smaller intervals. Exiting a state cancels its built-in `after` and `timeout` timers. Delayed events created with `enq.raise` remain pending across state exit. Cancel them with `enq.cancel`, or stop the actor. A [custom clock](create-actor.md#custom-clocks) receives the full delay.
 
 ## Delayed events
 
@@ -67,6 +73,10 @@ Common examples include:
 - moving a notification from `visible` to `hidden` after five seconds
 - waiting before retrying a failed request
 - debouncing search input by canceling the previous delayed event
+
+## Persistence
+
+With the default clock, saving a running actor and restoring it preserves each timer's original deadline, including downtime. Pause/resume and full-delay restart require explicit application behavior. Clocks exposing `now()`, including `SimulatedClock`, restart the declared delay on ordinary actor restoration. See [Persist timers](persistence.md#persist-timers) for the policies, clock limitations and complete examples.
 
 ## TypeScript
 

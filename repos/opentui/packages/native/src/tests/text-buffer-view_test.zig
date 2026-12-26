@@ -1,26 +1,29 @@
 const std = @import("std");
+const TestPools = @import("test-pools.zig").TestPools;
 const text_buffer = @import("../text-buffer.zig");
 const iter_mod = @import("../text-buffer-iterators.zig");
 const text_buffer_view = @import("../text-buffer-view.zig");
 const seg_mod = @import("../text-buffer-segment.zig");
+const text_work = @import("../text-work.zig");
 const ansi = @import("../ansi.zig");
-const gp = @import("../grapheme.zig");
 const link = @import("../link.zig");
+const utils = @import("../utils.zig");
 
 const TextBuffer = text_buffer.UnifiedTextBuffer;
 const TextBufferView = text_buffer_view.UnifiedTextBufferView;
 const RGBA = text_buffer.RGBA;
 
-test "TextBufferView first layout retains reusable word metadata" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const links = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-    const tb = try TextBuffer.init(std.testing.allocator, pool, links, .unicode);
+test "TextBufferView reuses word metadata across widths and layout capacity across edits" {
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+
+    const text = utils.repeat(u8, "alpha \u{754c}abc e\u{301} words\n", 100);
+    const tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer tb.deinit();
-    const view = try TextBufferView.init(std.testing.allocator, tb);
+    var tracking = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    const view = try TextBufferView.init(tracking.allocator(), tb);
     defer view.deinit();
-    try tb.setText("alpha \u{754c}abc e\u{301} words\n" ** 100);
+    try tb.setText(text);
     view.setWrapMode(.word);
     view.setWrapWidth(80);
     _ = view.getVirtualLines();
@@ -31,14 +34,26 @@ test "TextBufferView first layout retains reusable word metadata" {
     _ = view.getVirtualLines();
     try std.testing.expectEqual(ptr, view.word_layout.layouts.items.ptr);
     try std.testing.expectEqual(capacity, view.word_layout.arena.queryCapacity());
+    // An edit re-lays out its lines; the next width change still reads every other line's metadata.
+    try tb.append("tail \u{754c}\nmore");
+    _ = view.getVirtualLines();
+    _ = text_work.take();
+    view.setWrapWidth(78);
+    _ = view.getVirtualLines();
+    try std.testing.expectEqual(@as(u64, 0), text_work.take().bytes_scanned);
+    try tb.setText(text); // the first edit merges each grown arena into one block
+    _ = view.getVirtualLines();
+    tracking.fail_index = tracking.alloc_index;
+    try tb.setText(text);
+    try std.testing.expectEqual(@as(u32, 101), view.getVirtualLineCount());
+    try std.testing.expectEqual(@as(usize, 100), view.word_layout.layouts.items.len);
 }
 
 test "TextBufferView fragmented ASCII measurement streams complete words without scratch allocation" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const links = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-    const tb = try TextBuffer.init(std.testing.allocator, pool, links, .unicode);
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+
+    const tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer tb.deinit();
     const view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
@@ -63,13 +78,12 @@ test "TextBufferView fragmented ASCII measurement streams complete words without
 }
 
 test "TextBufferView CJK cache survives a failed sibling layout" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const links = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-    const tb = try TextBuffer.init(std.testing.allocator, pool, links, .unicode);
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+
+    const tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer tb.deinit();
-    try tb.setText("x\n" ++ ("\u{65e5}" ** 512));
+    try tb.setText("x\n" ++ utils.repeat(u8, "\u{65e5}", 512));
     const healthy = try TextBufferView.init(std.testing.allocator, tb);
     defer healthy.deinit();
     healthy.setWrapMode(.word);
@@ -103,13 +117,12 @@ test "TextBufferView CJK cache survives a failed sibling layout" {
 }
 
 test "TextBufferView optional metadata failure preserves every streamed piece" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const links = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-    const tb = try TextBuffer.init(std.testing.allocator, pool, links, .unicode);
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+
+    const tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer tb.deinit();
-    try tb.setText(("a\u{754c}e\u{301} \u{0600} xy\tend-" ** 5000) ++ "\n" ++ ("\u{754c}abc e\u{301}\n" ** 100));
+    try tb.setText(utils.repeat(u8, "a\u{754c}e\u{301} \u{0600} xy\tend-", 5000) ++ "\n" ++ utils.repeat(u8, "\u{754c}abc e\u{301}\n", 100));
     const expected = try TextBufferView.init(std.testing.allocator, tb);
     defer expected.deinit();
     expected.setWrapMode(.word);
@@ -145,14 +158,13 @@ test "TextBufferView optional metadata failure preserves every streamed piece" {
 }
 
 test "TextBufferView width reuse does not leave metadata in old buffer roots" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+
     var retained: [2]usize = undefined;
     for (0..2) |side| {
         var tracking = std.testing.FailingAllocator.init(std.testing.allocator, .{});
-        const tb = try TextBuffer.init(tracking.allocator(), pool, link_pool, .unicode);
+        const tb = try TextBuffer.init(tracking.allocator(), &pools.graphemes, &pools.links, .unicode);
         defer tb.deinit();
         const view = try TextBufferView.init(tracking.allocator(), tb);
         view.setWrapMode(.word);
@@ -160,9 +172,9 @@ test "TextBufferView width reuse does not leave metadata in old buffer roots" {
         const mem_id = try tb.registerMemBuffer("", false);
         for (0..20) |edit| {
             const text = if (edit % 2 == 0)
-                "OpenTUI text metrics: \u{754c} e\u{301} abcdefghijklmnop \n" ** 100
+                utils.repeat(u8, "OpenTUI text metrics: \u{754c} e\u{301} abcdefghijklmnop \n", 100)
             else
-                "Changed text metrics: \u{754c} e\u{301} abcdefghijklmnop \n" ** 100;
+                utils.repeat(u8, "Changed text metrics: \u{754c} e\u{301} abcdefghijklmnop \n", 100);
             try tb.replaceMemBuffer(mem_id, text, false);
             try tb.setTextFromMemId(mem_id);
             _ = view.getVirtualLines();
@@ -178,20 +190,19 @@ test "TextBufferView width reuse does not leave metadata in old buffer roots" {
 }
 
 test "TextBufferView live word metadata follows views history and buffer switches" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-    const edit = try @import("../edit-buffer.zig").EditBuffer.init(std.testing.allocator, pool, link_pool, .unicode, null);
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+
+    const edit = try @import("../edit-buffer.zig").EditBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode, null);
     defer edit.deinit();
     const view = try TextBufferView.init(std.testing.allocator, edit.tb);
     defer view.deinit();
     const second = try TextBufferView.init(std.testing.allocator, edit.tb);
     defer second.deinit();
-    const other = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
+    const other = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer other.deinit();
     try other.setText("unrelated\t\u{754c} text");
-    try edit.setText("alpha \u{754c} e\u{301} abcdefghijklmnopqrstuvwxyz\n" ** 10);
+    try edit.setText(utils.repeat(u8, "alpha \u{754c} e\u{301} abcdefghijklmnopqrstuvwxyz\n", 10));
     view.setWrapMode(.word);
     second.setWrapMode(.word);
     view.setWrapWidth(16);
@@ -211,7 +222,7 @@ test "TextBufferView live word metadata follows views history and buffer switche
         try std.testing.expectEqual(ptr, view.word_layout.layouts.items.ptr);
         try std.testing.expectEqual(capacity, view.word_layout.arena.queryCapacity());
     }
-    try edit.replaceText("changed\ttext \u{0600} \u{301} \u{754c} words\n" ** 10);
+    try edit.replaceText(utils.repeat(u8, "changed\ttext \u{0600} \u{301} \u{754c} words\n", 10));
     for (0..3) |step| {
         if (step == 1) _ = try edit.undo();
         if (step == 2) _ = try edit.redo();
@@ -227,7 +238,7 @@ test "TextBufferView live word metadata follows views history and buffer switche
             try std.testing.expect(current.word_layout.layouts.items.len > 0);
             var bytes: [4096]u8 = undefined;
             const len = edit.tb.getPlainTextIntoBuffer(&bytes);
-            const fresh_tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
+            const fresh_tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
             defer fresh_tb.deinit();
             fresh_tb.setTabWidth(edit.tb.tabWidth());
             try fresh_tb.setText(bytes[0..len]);
@@ -254,6 +265,49 @@ test "TextBufferView live word metadata follows views history and buffer switche
             }
         }
     }
+    // A sibling's full layout frees the layouts of a medium chunk that an edit detached, and undo
+    // brings the chunk back while this view's word storage still borrows them.
+    for ([_]bool{ false, true }) |whole_line| {
+        try edit.setText("first line\n" ++ utils.repeat(u8, "\u{754c}\u{754c} ", 200) ++ "\nlast line");
+        try edit.insertText("x");
+        view.setWrapWidth(40);
+        _ = view.getVirtualLines();
+        // A partial layout of line 0 keeps the cached layout of line 1's medium chunk.
+        try edit.insertText("z");
+        _ = view.getVirtualLines();
+        const medium = edit.tb.rope().get(iter_mod.lineStart(edit.tb.rope(), 1).?.leaf_index + 1).?.asText().?;
+        try std.testing.expect(medium.getCachedLayoutInfo(edit.tb.tabWidth(), .unicode) != null);
+        try edit.setCursor(1, 4);
+        if (whole_line) try edit.deleteLine() else try edit.insertText("y");
+        second.setWrapWidth(if (whole_line) 30 else 31);
+        _ = second.getVirtualLines();
+        _ = try edit.undo();
+        _ = view.getVirtualLines();
+        view.setWrapWidth(41);
+        try expectSameWrap(view);
+    }
+    // A switch forgets the old buffer's rope, which a reset of that buffer frees.
+    var buffers: [2]*TextBuffer = undefined;
+    inline for (&buffers, .{ "hello\n", "alpha\n" }) |*buffer, line| {
+        buffer.* = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
+        try buffer.*.setText(utils.repeat(u8, line, 5_000));
+    }
+    defer for (buffers) |buffer| buffer.deinit();
+    const switched = try TextBufferView.init(std.testing.allocator, buffers[0]);
+    defer switched.deinit();
+    switched.setWrapMode(.word);
+    _ = switched.getVirtualLines();
+    _ = try switched.measureForDimensions(40, 24);
+    switched.switchToBuffer(buffers[1]);
+    try buffers[0].reset();
+    try std.testing.expectEqual(@as(usize, 5_001), switched.getVirtualLines().len);
+    try std.testing.expectEqual(@as(u32, 5_001), (try switched.measureForDimensions(40, 24)).line_count);
+    // The switched-to buffer does not track the view, so its later edits are found by the baseline.
+    switched.setWrapWidth(40);
+    _ = switched.getVirtualLines();
+    try buffers[1].reset();
+    for ([_]u32{ 40, 30 }) |width| try std.testing.expectEqual(@as(u32, 1), (try switched.measureForDimensions(width, 24)).line_count);
+    try std.testing.expectEqual(@as(usize, 1), switched.getVirtualLines().len);
     view.switchToBuffer(other);
     try std.testing.expectEqual(@as(usize, 0), view.word_layout.layouts.items.len);
     _ = view.getVirtualLines();
@@ -266,17 +320,16 @@ test "TextBufferView live word metadata follows views history and buffer switche
 }
 
 test "TextBufferView live word metadata discards partial allocation on failure" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+
     for (0..10) |failure| {
         var tracking = std.testing.FailingAllocator.init(std.testing.allocator, .{});
-        const tb = try TextBuffer.init(tracking.allocator(), pool, link_pool, .unicode);
+        const tb = try TextBuffer.init(tracking.allocator(), &pools.graphemes, &pools.links, .unicode);
         defer tb.deinit();
         const view = try TextBufferView.init(tracking.allocator(), tb);
         defer view.deinit();
-        try tb.setText("alpha \u{754c} e\u{301} word word word word\n" ** 100);
+        try tb.setText(utils.repeat(u8, "alpha \u{754c} e\u{301} word word word word\n", 100));
         view.setWrapMode(.word);
         view.setWrapWidth(16);
         tracking.fail_index = tracking.alloc_index + failure;
@@ -292,48 +345,98 @@ test "TextBufferView live word metadata discards partial allocation on failure" 
     }
 }
 
-test "TextBufferView rewrap reuses virtual line allocation without retaining cleared layout" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-    var tracking = std.testing.FailingAllocator.init(std.testing.allocator, .{});
-    const tb = try TextBuffer.init(tracking.allocator(), pool, link_pool, .unicode);
-    defer tb.deinit();
-    const view = try TextBufferView.init(tracking.allocator(), tb);
-    defer view.deinit();
-    try tb.setText("OpenTUI text metrics: \u{754c} e\u{301} abcdefghijklmnop " ** 100);
-    view.setWrapMode(.word);
-    view.setWrapWidth(80);
-    _ = view.getVirtualLines();
-    view.setWrapWidth(79);
-    _ = view.getVirtualLines();
-    view.setWrapWidth(80);
-    _ = view.getVirtualLines();
-    const allocated = tracking.allocated_bytes;
-    const capacity = view.virtual_lines_arena.queryCapacity();
-    for (0..20) |i| {
-        view.setWrapWidth(@intCast(79 + i % 2));
-        _ = view.getVirtualLines();
+test "TextBufferView a partial layout that fails reports it and lays out fully on retry" {
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+
+    // The sweep fails each allocation of the partial layout in turn until the layout succeeds.
+    // With in-place growth refused, the allocations depend only on request sizes, and the 220
+    // appended lines make the splice grow its arrays into a new arena block in both modes. The
+    // sizes follow the build mode: ArrayList holds a safety lock only with runtime safety on.
+    for ([_]bool{ false, true }) |truncate| {
+        var reached_splice = false;
+        var failure: usize = 0;
+        while (true) : (failure += 1) {
+            // Growing an arena block in place depends on the allocator's page size; refuse it, so
+            // every new block is a counted allocation and the sequence is the same everywhere.
+            var tracking = std.testing.FailingAllocator.init(std.testing.allocator, .{ .resize_fail_index = 0 });
+            const tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
+            defer tb.deinit();
+            const view = try TextBufferView.init(tracking.allocator(), tb);
+            defer view.deinit();
+            const full = try TextBufferView.init(std.testing.allocator, tb);
+            defer full.deinit();
+            for ([_]*TextBufferView{ view, full }) |current| {
+                current.setWrapMode(if (truncate) .none else .word);
+                current.setWrapWidth(17);
+                if (truncate) current.setViewport(.{ .x = 0, .y = 0, .width = 17, .height = 1_000 });
+                current.setTruncate(truncate);
+            }
+            full.force_full_layout = true;
+            try tb.setText(utils.repeat(u8, "alpha \u{754c} e\u{301} word word word word\n", 20));
+            _ = view.getVirtualLines();
+            try tb.append(utils.repeat(u8, "\ntail \u{754c} words that wrap", 220));
+            tracking.fail_index = tracking.alloc_index + failure;
+            _ = text_work.take();
+            _ = view.getVirtualLines();
+            const work = text_work.take();
+            errdefer std.debug.print("truncate {} failure {d}\n", .{ truncate, failure });
+            try std.testing.expectEqual(@as(u64, 1), work.layouts);
+            const failed = tracking.has_induced_failure;
+            if (failed) {
+                // A failed layout stays dirty; a failed truncation of the spliced lines stays pending.
+                try std.testing.expect(view.virtual_lines_dirty or !view.truncation_applied);
+                if (view.virtual_lines_dirty and work.splices == 1) reached_splice = true;
+            }
+            tracking.fail_index = std.math.maxInt(usize);
+            try expectSameAsFullLayout(view, full);
+            if (!failed) break;
+        }
+        try std.testing.expect(failure > 0 and reached_splice);
     }
-    try std.testing.expectEqual(allocated, tracking.allocated_bytes);
-    tb.clear();
-    try std.testing.expectEqual(@as(u32, 1), view.getVirtualLineCount());
-    try std.testing.expect(view.virtual_lines_arena.queryCapacity() < capacity);
+}
+
+test "TextBufferView rewrap reuses virtual line allocation without retaining cleared layout" {
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+
+    for ([_]text_buffer_view.WrapMode{ .char, .word }) |mode| {
+        var tracking = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+        const tb = try TextBuffer.init(tracking.allocator(), &pools.graphemes, &pools.links, .unicode);
+        defer tb.deinit();
+        const view = try TextBufferView.init(tracking.allocator(), tb);
+        defer view.deinit();
+        try tb.setText(utils.repeat(u8, "OpenTUI text metrics: \u{754c} e\u{301} abcdefghijklmnop ", 100));
+        view.setWrapMode(mode);
+        for ([_]u32{ 80, 79, 80 }) |width| {
+            view.setWrapWidth(width);
+            _ = view.getVirtualLines();
+        }
+        const allocated = tracking.allocated_bytes;
+        const capacity = view.virtual_lines_arena.queryCapacity();
+        for (0..22) |i| {
+            view.setWrapWidth(if (i == 20) 1 else @intCast(79 + i % 2));
+            _ = view.getVirtualLines();
+            if (i == 19) try std.testing.expectEqual(allocated, tracking.allocated_bytes);
+        }
+        try std.testing.expect(view.virtual_lines_arena.queryCapacity() <= 1024 * tb.getLineCount() + 16 * tb.getByteSize());
+        try tb.clear();
+        try std.testing.expectEqual(@as(u32, 1), view.getVirtualLineCount());
+        try std.testing.expect(view.virtual_lines_arena.queryCapacity() < capacity);
+    }
 }
 
 test "TextBufferView rewrap matches fresh layout after text and tab changes" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+
     const texts = [_][]const u8{
         "",                                                             "one",                                                              "one two three\n\nshort\n",
-        "\talpha \u{754c}abc e\u{301} \u{1f469}\u{200d}\u{1f4bb}\tend", "abcdefg \u{301} hi\n\u{0600} 0123456789abcdef\nword\u{200b}word ", "\u{754c} " ** 600,
-        "\u{754c}abc " ** 10000,
+        "\talpha \u{754c}abc e\u{301} \u{1f469}\u{200d}\u{1f4bb}\tend", "abcdefg \u{301} hi\n\u{0600} 0123456789abcdef\nword\u{200b}word ", utils.repeat(u8, "\u{754c} ", 600),
+        utils.repeat(u8, "\u{754c}abc ", 10000),
     };
     inline for (std.meta.tags(@import("../utf8.zig").WidthMethod)) |method| {
-        const tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, method);
+        const tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, method);
         defer tb.deinit();
         const view = try TextBufferView.init(std.testing.allocator, tb);
         defer view.deinit();
@@ -345,7 +448,7 @@ test "TextBufferView rewrap matches fresh layout after text and tab changes" {
             for ([_]u8{ 2, 4 }) |tab_width| {
                 tb.setTabWidth(tab_width);
                 for ([_]u32{ 7, 16, 79, 16 }) |width| {
-                    const fresh_tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, method);
+                    const fresh_tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, method);
                     defer fresh_tb.deinit();
                     fresh_tb.setTabWidth(tab_width);
                     try fresh_tb.setText(text);
@@ -376,18 +479,16 @@ test "TextBufferView rewrap matches fresh layout after text and tab changes" {
                 }
             }
         }
-        tb.clear();
+        try tb.clear();
         try std.testing.expectEqual(@as(u32, 1), view.getVirtualLineCount());
     }
 }
 
 test "TextBufferView wrapping - no wrap returns same line count" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -404,12 +505,10 @@ test "TextBufferView wrapping - no wrap returns same line count" {
 }
 
 test "TextBufferView wrapping - simple wrap splits line" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -428,12 +527,10 @@ test "TextBufferView wrapping - simple wrap splits line" {
 }
 
 test "TextBufferView wrapping - wrap at exact boundary" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -449,12 +546,10 @@ test "TextBufferView wrapping - wrap at exact boundary" {
 }
 
 test "TextBufferView wrapping - preserves newlines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -473,12 +568,10 @@ test "TextBufferView wrapping - preserves newlines" {
 }
 
 test "TextBufferView selection - basic selection without wrap" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -499,12 +592,10 @@ test "TextBufferView selection - basic selection without wrap" {
 }
 
 test "TextBufferView selection - with wrapped lines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -530,12 +621,10 @@ test "TextBufferView selection - with wrapped lines" {
 }
 
 test "TextBufferView selection - no selection returns all bits set" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -548,12 +637,10 @@ test "TextBufferView selection - no selection returns all bits set" {
 }
 
 test "TextBufferView word wrapping - basic word wrap at space" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -568,13 +655,59 @@ test "TextBufferView word wrapping - basic word wrap at space" {
     try std.testing.expectEqual(@as(u32, 2), wrapped_count);
 }
 
-test "TextBufferView word wrapping - overflowing separator whitespace is consumed" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+test "TextBufferView graphemeAtCell names the grapheme a cell draws, and none for padding" {
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
+    defer tb.deinit();
+    var view = try TextBufferView.init(std.testing.allocator, tb);
+    defer view.deinit();
+    const Viewport = text_buffer_view.Viewport;
+    const Case = struct {
+        text: []const u8,
+        wrap: bool = false,
+        text_align: text_buffer_view.TextAlign = .left,
+        truncate: bool = false,
+        viewport: Viewport,
+        // x, y, then the byte, the grapheme's first column and its width, or a byte of -1 for none.
+        cells: []const [5]i32,
+    };
+    // A wide character that does not fit leaves a gap and both its cells name it, CRLF counts two bytes, alignment
+    // padding, cells past the viewport and a truncation ellipsis draw nothing, a scrolled viewport shifts the text,
+    // and a wide character the viewport's left edge cuts reports where it starts.
+    const cases = [_]Case{
+        .{ .text = "a\u{4e2d}b", .wrap = true, .viewport = .{ .x = 0, .y = 0, .width = 2, .height = 8 }, .cells = &.{ .{ 0, 0, 0, 0, 1 }, .{ 1, 0, -1, 0, 0 }, .{ 0, 1, 1, 0, 2 }, .{ 1, 1, 1, 0, 2 }, .{ 0, 2, 4, 0, 1 }, .{ 1, 2, -1, 0, 0 }, .{ 0, 3, -1, 0, 0 }, .{ -1, 0, -1, 0, 0 } } },
+        .{ .text = "ab\r\ncd", .viewport = .{ .x = 0, .y = 0, .width = 6, .height = 8 }, .cells = &.{ .{ 1, 0, 1, 1, 1 }, .{ 2, 0, -1, 0, 0 }, .{ 0, 1, 4, 0, 1 }, .{ 1, 1, 5, 1, 1 } } },
+        .{ .text = "ab", .text_align = .center, .viewport = .{ .x = 0, .y = 0, .width = 6, .height = 8 }, .cells = &.{ .{ 1, 0, -1, 0, 0 }, .{ 2, 0, 0, 2, 1 }, .{ 3, 0, 1, 3, 1 }, .{ 4, 0, -1, 0, 0 } } },
+        .{ .text = "abcdef\nghijkl\nmnop", .viewport = .{ .x = 2, .y = 1, .width = 3, .height = 1 }, .cells = &.{ .{ 0, 0, 9, 0, 1 }, .{ 2, 0, 11, 2, 1 }, .{ 3, 0, -1, 0, 0 }, .{ 0, 1, -1, 0, 0 } } },
+        .{ .text = "\u{4e2d}a", .viewport = .{ .x = 1, .y = 0, .width = 3, .height = 1 }, .cells = &.{ .{ 0, 0, 0, -1, 2 }, .{ 1, 0, 3, 1, 1 } } },
+        .{ .text = "abcdefghij", .truncate = true, .viewport = .{ .x = 0, .y = 0, .width = 6, .height = 1 }, .cells = &.{ .{ 0, 0, 0, 0, 1 }, .{ 2, 0, -1, 0, 0 }, .{ 5, 0, 9, 5, 1 } } },
+    };
+    for (cases) |case| {
+        try tb.setText(case.text);
+        view.setWrapMode(if (case.wrap) .char else .none);
+        view.setTextAlign(case.text_align);
+        view.setTruncate(case.truncate);
+        view.setViewport(case.viewport);
+        try view.prepare();
+        for (case.cells) |cell| {
+            errdefer std.debug.print("{s}: cell {d}, {d}\n", .{ case.text, cell[0], cell[1] });
+            const expected: ?TextBufferView.CellGrapheme = if (cell[2] < 0) null else .{ .byte = @intCast(cell[2]), .x = cell[3], .width = @intCast(cell[4]) };
+            try std.testing.expectEqual(expected, view.graphemeAtCell(cell[0], cell[1]));
+        }
+    }
+    // A wrap change or an edit the view has not prepared for answers nothing, rather than laying the lines out again.
+    view.setWrapMode(.char);
+    try std.testing.expectEqual(null, view.graphemeAtCell(0, 0));
+    try tb.setText("changed");
+    try std.testing.expectEqual(null, view.graphemeAtCell(0, 0));
+}
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
+test "TextBufferView word wrapping - overflowing separator whitespace is consumed" {
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer tb.deinit();
     var view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
@@ -596,12 +729,10 @@ test "TextBufferView word wrapping - overflowing separator whitespace is consume
 }
 
 test "TextBufferView word wrapping - consumed whitespace cursor positions stay on preceding visual line" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer tb.deinit();
     var view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
@@ -617,12 +748,10 @@ test "TextBufferView word wrapping - consumed whitespace cursor positions stay o
 }
 
 test "TextBufferView word wrapping - full local selection includes consumed trailing whitespace" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer tb.deinit();
     var view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
@@ -639,12 +768,10 @@ test "TextBufferView word wrapping - full local selection includes consumed trai
 }
 
 test "TextBufferView wrapping - large single line retains its full width" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer tb.deinit();
     var view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
@@ -664,44 +791,11 @@ test "TextBufferView wrapping - large single line retains its full width" {
     try std.testing.expectEqual(@as(u32, 80), measured.width_cols_max);
 }
 
-test "TextBufferView word wrapping - fragmented overflowing separator matches contiguous text" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
-    defer tb.deinit();
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-
-    const text = "hello world";
-    const mem_id = try tb.registerMemBuffer(text, false);
-    var segments: std.ArrayListUnmanaged(seg_mod.Segment) = .empty;
-    defer segments.deinit(std.testing.allocator);
-    try segments.append(std.testing.allocator, .{ .linestart = {} });
-    try segments.append(std.testing.allocator, .{ .text = tb.createChunk(mem_id, 0, 5) });
-    try segments.append(std.testing.allocator, .{ .text = tb.createChunk(mem_id, 5, 6) });
-    try segments.append(std.testing.allocator, .{ .text = tb.createChunk(mem_id, 6, 11) });
-    try tb.rope().setSegments(segments.items);
-
-    view.setWrapMode(.word);
-    view.setWrapWidth(5);
-    try std.testing.expectEqualSlices(u32, &.{ 5, 5 }, view.getCachedLineInfo().line_width_cols);
-    try std.testing.expectEqualSlices(u32, &.{ 0, 6 }, view.getCachedLineInfo().line_start_cols);
-
-    const measured = try view.measureForDimensions(5, 24);
-    try std.testing.expectEqual(@as(u32, 2), measured.line_count);
-    try std.testing.expectEqual(@as(u32, 5), measured.width_cols_max);
-}
-
 test "TextBufferView word wrapping - wide separator boundaries do not create whitespace continuations" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer tb.deinit();
     var view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
@@ -719,12 +813,10 @@ test "TextBufferView word wrapping - wide separator boundaries do not create whi
 }
 
 test "TextBufferView word wrapping - logical-line leading whitespace is preserved" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer tb.deinit();
     var view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
@@ -737,12 +829,10 @@ test "TextBufferView word wrapping - logical-line leading whitespace is preserve
 }
 
 test "TextBufferView word wrapping - long word exceeds width" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -758,12 +848,10 @@ test "TextBufferView word wrapping - long word exceeds width" {
 }
 
 test "TextBufferView getSelectedTextIntoBuffer - simple selection" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -780,12 +868,10 @@ test "TextBufferView getSelectedTextIntoBuffer - simple selection" {
 }
 
 test "TextBufferView getSelectedTextIntoBuffer - with newlines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -803,12 +889,10 @@ test "TextBufferView getSelectedTextIntoBuffer - with newlines" {
 }
 
 test "TextBufferView getCachedLineInfo - with wrapping" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -832,12 +916,10 @@ test "TextBufferView getCachedLineInfo - with wrapping" {
 }
 
 test "TextBufferView virtual line spans - with highlights" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -852,8 +934,8 @@ test "TextBufferView virtual line spans - with highlights" {
 
     try std.testing.expectEqual(@as(u32, 2), view.getVirtualLineCount());
 
-    const vline0_info = view.getVirtualLineSpans(0);
-    const vline1_info = view.getVirtualLineSpans(1);
+    const vline0_info = (try view.getVirtualLineSpans(0));
+    const vline1_info = (try view.getVirtualLineSpans(1));
 
     try std.testing.expectEqual(@as(usize, 0), vline0_info.source_line);
     try std.testing.expectEqual(@as(usize, 0), vline1_info.source_line);
@@ -866,12 +948,10 @@ test "TextBufferView virtual line spans - with highlights" {
 }
 
 test "TextBufferView updates after buffer setText" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -890,12 +970,10 @@ test "TextBufferView updates after buffer setText" {
 }
 
 test "TextBufferView wrapping - multiple wrap lines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -911,12 +989,10 @@ test "TextBufferView wrapping - multiple wrap lines" {
 }
 
 test "TextBufferView wrapping - long line with newlines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -935,12 +1011,10 @@ test "TextBufferView wrapping - long line with newlines" {
 }
 
 test "TextBufferView wrapping - change wrap width" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -969,12 +1043,10 @@ test "TextBufferView wrapping - change wrap width" {
 }
 
 test "TextBufferView wrapping - grapheme at exact boundary" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -990,12 +1062,10 @@ test "TextBufferView wrapping - grapheme at exact boundary" {
 }
 
 test "TextBufferView wrapping - grapheme split across boundary" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1011,12 +1081,10 @@ test "TextBufferView wrapping - grapheme split across boundary" {
 }
 
 test "TextBufferView wrapping - CJK characters at boundaries" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1032,12 +1100,10 @@ test "TextBufferView wrapping - CJK characters at boundaries" {
 }
 
 test "TextBufferView wrapping - mixed width characters" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1053,12 +1119,10 @@ test "TextBufferView wrapping - mixed width characters" {
 }
 
 test "TextBufferView wrapping - single wide character exceeds width" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1074,12 +1138,10 @@ test "TextBufferView wrapping - single wide character exceeds width" {
 }
 
 test "TextBufferView wrapping - multiple consecutive wide characters" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1095,12 +1157,10 @@ test "TextBufferView wrapping - multiple consecutive wide characters" {
 }
 
 test "TextBufferView wrapping - zero width characters" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1116,12 +1176,10 @@ test "TextBufferView wrapping - zero width characters" {
 }
 
 test "TextBufferView word wrapping - multiple words" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1137,12 +1195,10 @@ test "TextBufferView word wrapping - multiple words" {
 }
 
 test "TextBufferView word wrapping - hyphenated words" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1158,12 +1214,10 @@ test "TextBufferView word wrapping - hyphenated words" {
 }
 
 test "TextBufferView word wrapping - punctuation boundaries" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1178,13 +1232,32 @@ test "TextBufferView word wrapping - punctuation boundaries" {
     try std.testing.expect(wrapped_count >= 2);
 }
 
-test "TextBufferView word wrapping - tab boundary width" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+// Punctuation before a closing mark wraps like a letter in its place.
+test "TextBufferView word wrapping - no break before closing punctuation" {
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+    const closings = [_][]const u8{ ".", ",", ";", ":", "!", "?", ")", "]", "}", "\u{201d}", "\u{300d}", "\u{3002}" };
+    for ("-/\\.,;:!?()[]{}") |before| for (closings) |closing| {
+        const tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
+        defer tb.deinit();
+        const view = try TextBufferView.init(std.testing.allocator, tb);
+        defer view.deinit();
+        var text: [32]u8 = undefined;
+        try tb.setText(try std.fmt.bufPrint(&text, "aa bb{0c}{1s} cc\naa bbx{1s} cc", .{ before, closing }));
+        view.setWrapMode(.word);
+        for (1..12) |width| {
+            view.setWrapWidth(@intCast(width));
+            const rows = view.getCachedLineInfo().line_width_cols;
+            try std.testing.expectEqualSlices(u32, rows[rows.len / 2 ..], rows[0 .. rows.len / 2]);
+        }
+    };
+}
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+test "TextBufferView word wrapping - tab boundary width" {
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1203,12 +1276,10 @@ test "TextBufferView word wrapping - tab boundary width" {
 }
 
 test "TextBufferView word wrapping - emoji boundary width" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1227,12 +1298,10 @@ test "TextBufferView word wrapping - emoji boundary width" {
 }
 
 test "TextBufferView word wrapping - CJK boundary width" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1251,12 +1320,10 @@ test "TextBufferView word wrapping - CJK boundary width" {
 }
 
 test "TextBufferView word wrapping - compare char vs word mode" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1276,12 +1343,10 @@ test "TextBufferView word wrapping - compare char vs word mode" {
 }
 
 test "TextBufferView word wrapping - empty lines preserved" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1297,12 +1362,10 @@ test "TextBufferView word wrapping - empty lines preserved" {
 }
 
 test "TextBufferView word wrapping - slash as boundary" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1318,12 +1381,10 @@ test "TextBufferView word wrapping - slash as boundary" {
 }
 
 test "TextBufferView word wrapping - brackets as boundaries" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1339,12 +1400,10 @@ test "TextBufferView word wrapping - brackets as boundaries" {
 }
 
 test "TextBufferView word wrapping - single character at boundary" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1359,96 +1418,11 @@ test "TextBufferView word wrapping - single character at boundary" {
     try std.testing.expect(wrapped_count >= 3);
 }
 
-test "TextBufferView word wrapping - fragmented rope with word boundary" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
-    defer tb.deinit();
-
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-
-    const text = "hello my good friend";
-    const mem_id = try tb.registerMemBuffer(text, false);
-
-    const Segment = seg_mod.Segment;
-
-    const chunk1 = tb.createChunk(mem_id, 0, 14); // "hello my good "
-    const chunk2 = tb.createChunk(mem_id, 14, 15); // "f"
-    const chunk3 = tb.createChunk(mem_id, 15, 20); // "riend"
-
-    var segments: std.ArrayListUnmanaged(Segment) = .empty;
-    defer segments.deinit(std.testing.allocator);
-
-    try segments.append(std.testing.allocator, .{ .linestart = {} });
-    try segments.append(std.testing.allocator, .{ .text = chunk1 });
-    try segments.append(std.testing.allocator, .{ .text = chunk2 });
-    try segments.append(std.testing.allocator, .{ .text = chunk3 });
-
-    try tb.rope().setSegments(segments.items);
-
-    view.virtual_lines_dirty = true;
-
-    view.setWrapMode(.word);
-    view.setWrapWidth(18);
-
-    const vlines = view.getVirtualLines();
-
-    try std.testing.expectEqual(@as(usize, 2), vlines.len);
-
-    try std.testing.expectEqual(@as(u32, 14), vlines[0].width_cols);
-
-    try std.testing.expectEqual(@as(u32, 6), vlines[1].width_cols);
-
-    var line_buf: [32]u8 = undefined;
-    const line0_len = tb.getTextRange(vlines[0].document_cell_offset, vlines[0].document_cell_offset + vlines[0].width_cols, &line_buf);
-    try std.testing.expectEqualStrings("hello my good ", line_buf[0..line0_len]);
-
-    const line1_len = tb.getTextRange(vlines[1].document_cell_offset, vlines[1].document_cell_offset + vlines[1].width_cols, &line_buf);
-    try std.testing.expectEqualStrings("friend", line_buf[0..line1_len]);
-}
-
-test "TextBufferView word wrapping - fragmented long word force-breaks by wrap width" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
-    defer tb.deinit();
-
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-
-    const text = "abcdefghijklmnopqrst";
-    const mem_id = try tb.registerMemBuffer(text, false);
-
-    var segments: std.ArrayListUnmanaged(seg_mod.Segment) = .empty;
-    defer segments.deinit(std.testing.allocator);
-    try segments.append(std.testing.allocator, .{ .linestart = {} });
-    try segments.append(std.testing.allocator, .{ .text = tb.createChunk(mem_id, 0, 5) });
-    try segments.append(std.testing.allocator, .{ .text = tb.createChunk(mem_id, 5, 13) });
-    try segments.append(std.testing.allocator, .{ .text = tb.createChunk(mem_id, 13, 20) });
-    try tb.rope().setSegments(segments.items);
-
-    view.setWrapMode(.word);
-    view.setWrapWidth(8);
-
-    const vlines = view.getVirtualLines();
-    try std.testing.expectEqual(@as(usize, 3), vlines.len);
-    try std.testing.expectEqualSlices(u32, &.{ 8, 8, 4 }, view.getCachedLineInfo().line_width_cols);
-}
-
 test "TextBufferView word wrapping - zero width still makes progress" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer tb.deinit();
     var view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
@@ -1461,230 +1435,11 @@ test "TextBufferView word wrapping - zero width still makes progress" {
     try std.testing.expectEqualSlices(u32, &.{ 1, 1, 1, 1 }, view.getCachedLineInfo().line_width_cols);
 }
 
-test "TextBufferView word wrapping - fragmented zero width delimiter ends pending word" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
-    defer tb.deinit();
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-
-    const text = "hello\u{200B}world";
-    const mem_id = try tb.registerMemBuffer(text, false);
-    var segments: std.ArrayListUnmanaged(seg_mod.Segment) = .empty;
-    defer segments.deinit(std.testing.allocator);
-    try segments.append(std.testing.allocator, .{ .linestart = {} });
-    try segments.append(std.testing.allocator, .{ .text = tb.createChunk(mem_id, 0, 5) });
-    try segments.append(std.testing.allocator, .{ .text = tb.createChunk(mem_id, 5, @intCast(text.len)) });
-    try tb.rope().setSegments(segments.items);
-
-    view.setWrapMode(.word);
-    view.setWrapWidth(6);
-
-    try std.testing.expectEqualSlices(u32, &.{ 5, 5 }, view.getCachedLineInfo().line_width_cols);
-}
-
-test "TextBufferView word wrapping - fragmented ASCII CJK transition is a boundary" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
-    defer tb.deinit();
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-
-    const text = "abc日本";
-    const mem_id = try tb.registerMemBuffer(text, false);
-    var segments: std.ArrayListUnmanaged(seg_mod.Segment) = .empty;
-    defer segments.deinit(std.testing.allocator);
-    try segments.append(std.testing.allocator, .{ .linestart = {} });
-    try segments.append(std.testing.allocator, .{ .text = tb.createChunk(mem_id, 0, 3) });
-    try segments.append(std.testing.allocator, .{ .text = tb.createChunk(mem_id, 3, @intCast(text.len)) });
-    try tb.rope().setSegments(segments.items);
-
-    view.setWrapMode(.word);
-    view.setWrapWidth(5);
-
-    // "abc日" fills the first line; the CJK run may break between characters.
-    try std.testing.expectEqualSlices(u32, &.{ 5, 2 }, view.getCachedLineInfo().line_width_cols);
-}
-
-test "TextBufferView word wrapping - combining mark keeps base class across chunks" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
-    defer tb.deinit();
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-
-    const text = "a\u{0301}日本";
-    const mem_id = try tb.registerMemBuffer(text, false);
-    var segments: std.ArrayListUnmanaged(seg_mod.Segment) = .empty;
-    defer segments.deinit(std.testing.allocator);
-    try segments.append(std.testing.allocator, .{ .linestart = {} });
-    try segments.append(std.testing.allocator, .{ .text = tb.createChunk(mem_id, 0, 3) });
-    try segments.append(std.testing.allocator, .{ .text = tb.createChunk(mem_id, 3, @intCast(text.len)) });
-    try tb.rope().setSegments(segments.items);
-
-    view.setWrapMode(.word);
-    view.setWrapWidth(4);
-    // "a\u{0301}日" fills the first line; the CJK run may break between characters.
-    try std.testing.expectEqualSlices(u32, &.{ 3, 2 }, view.getCachedLineInfo().line_width_cols);
-}
-
-test "TextBufferView word wrapping - CJK run wraps between characters" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
-    defer tb.deinit();
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-
-    // "AB" = 2 cols, space = 1 col, each CJK char = 2 cols.
-    try tb.setText("AB 测试文字");
-
-    view.setWrapMode(.word);
-    view.setWrapWidth(6);
-
-    // "AB 测" (5) then "试文字" (6); without intercharacter breaks the CJK run
-    // would drop to its own line and force-break after overflowing.
-    try std.testing.expectEqualSlices(u32, &.{ 5, 6 }, view.getCachedLineInfo().line_width_cols);
-}
-
-test "TextBufferView word wrapping - ideographic punctuation never starts a line" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
-    defer tb.deinit();
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-
-    try tb.setText("测试。文字");
-
-    view.setWrapMode(.word);
-    view.setWrapWidth(4);
-
-    // "试。" stays together: no break opportunity exists before 。.
-    try std.testing.expectEqualSlices(u32, &.{ 2, 4, 4 }, view.getCachedLineInfo().line_width_cols);
-}
-
-test "TextBufferView word wrapping - CJK break spans chunk boundary" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
-    defer tb.deinit();
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-
-    const text = "你好世界";
-    const mem_id = try tb.registerMemBuffer(text, false);
-    var segments: std.ArrayListUnmanaged(seg_mod.Segment) = .empty;
-    defer segments.deinit(std.testing.allocator);
-    try segments.append(std.testing.allocator, .{ .linestart = {} });
-    try segments.append(std.testing.allocator, .{ .text = tb.createChunk(mem_id, 0, 6) });
-    try segments.append(std.testing.allocator, .{ .text = tb.createChunk(mem_id, 6, @intCast(text.len)) });
-    try tb.rope().setSegments(segments.items);
-
-    view.setWrapMode(.word);
-    view.setWrapWidth(4);
-
-    // The 好|世 chunk edge is a break opportunity, so the run fills both lines
-    // instead of carrying "好" into the second chunk as one word.
-    try std.testing.expectEqualSlices(u32, &.{ 4, 4 }, view.getCachedLineInfo().line_width_cols);
-}
-
-test "TextBufferView word wrapping - non-CJK appends keep chunk-local boundaries" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-    for ([_]@import("../utf8.zig").WidthMethod{ .unicode, .unicode_wide, .wcwidth, .no_zwj }) |method| {
-        var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, method);
-        defer tb.deinit();
-        var view = try TextBufferView.init(std.testing.allocator, tb);
-        defer view.deinit();
-        try tb.append("\u{1f1e6}");
-        try tb.append("\u{1f1e7}\u{1f1e8}");
-        try tb.append("\u{1f1e9}\u{1f1ea}\u{1f1eb}");
-        view.setWrapMode(.word);
-        view.setWrapWidth(3);
-        const measured = try view.measureForDimensions(3, 8);
-        try std.testing.expectEqual(@as(u32, 2), measured.line_count);
-        try std.testing.expectEqualSlices(u32, &.{ 3, 3 }, view.getCachedLineInfo().line_width_cols);
-    }
-}
-
-test "TextBufferView word wrapping - CJK policy retains bytes and uses legacy fitting for split chunks" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-    const cases = [_]struct { parts: []const []const u8, width: u32, widths: []const u32 }{
-        .{ .parts = &.{ "\u{65e5}\u{672c}\u{1f1fa}", "\u{1f1f8}\u{1f1fa}\u{1f1f8}\u{8a9e}\u{6587}" }, .width = 4, .widths = &.{ 4, 4, 4 } },
-        .{ .parts = &.{ "\u{65e5}\u{672c}\u{1f44b}", "\u{1f3fb}\u{8a9e}\u{6587}" }, .width = 4, .widths = &.{ 4, 4, 4 } },
-        .{ .parts = &.{ "\u{65e5}\u{672c}\u{1f44b}", "\u{1f3fb}" ++ ("\u{8a9e}\u{6587}" ** 256) ++ "\u{65e5}", "abc" }, .width = 4, .widths = &(([_]u32{4} ** 258) ++ [_]u32{ 2, 3 }) },
-        .{ .parts = &.{ "\u{304b}", "\u{3099}\u{304f}" }, .width = 8, .widths = &.{4} },
-        .{ .parts = &.{ "\u{306f}", "\u{309a}\u{3072}" }, .width = 8, .widths = &.{4} },
-        .{ .parts = &.{"\u{304b}\u{200d}\u{3099}"}, .width = 8, .widths = &.{2} },
-        .{ .parts = &.{"\u{306f}\u{200d}\u{309a}"}, .width = 8, .widths = &.{2} },
-        .{ .parts = &.{"AB \u{30ab}\u{30fb}\u{30ca}"}, .width = 6, .widths = &.{ 3, 6 } },
-        .{ .parts = &.{ "AB \u{30ab}", "\u{30fb}\u{30ca}" }, .width = 6, .widths = &.{ 3, 6 } },
-    };
-    for ([_]@import("../utf8.zig").WidthMethod{ .unicode, .unicode_wide, .wcwidth, .no_zwj }) |method| {
-        for (cases) |case| {
-            var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, method);
-            defer tb.deinit();
-            var view = try TextBufferView.init(std.testing.allocator, tb);
-            defer view.deinit();
-            for (case.parts) |part| try tb.append(part);
-            view.setWrapMode(.word);
-            const expected = try std.mem.concat(std.testing.allocator, u8, case.parts);
-            defer std.testing.allocator.free(expected);
-            var actual: std.ArrayListUnmanaged(u8) = .empty;
-            defer actual.deinit(std.testing.allocator);
-            for ([_]u32{ case.width, case.width + 2, case.width }) |width| {
-                view.setWrapWidth(width);
-                const measured = try view.measureForDimensions(width, 8);
-                const lines = view.getCachedLineInfo();
-                try std.testing.expectEqual(lines.line_width_cols.len, measured.line_count);
-                if (width == case.width) try std.testing.expectEqualSlices(u32, case.widths, lines.line_width_cols);
-                actual.clearRetainingCapacity();
-                for (view.getVirtualLines()) |line| {
-                    for (line.chunks.items) |chunk| {
-                        const bytes = chunk.chunk.getBytes(tb.memRegistry());
-                        try actual.appendSlice(std.testing.allocator, bytes[chunk.byte_start_in_chunk..][0..chunk.byte_len]);
-                    }
-                }
-                try std.testing.expectEqualStrings(expected, actual.items);
-            }
-        }
-    }
-}
-
 test "TextBufferView wrapping - very narrow width (1 char)" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1700,12 +1455,10 @@ test "TextBufferView wrapping - very narrow width (1 char)" {
 }
 
 test "TextBufferView wrapping - very narrow width (2 chars)" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1721,12 +1474,10 @@ test "TextBufferView wrapping - very narrow width (2 chars)" {
 }
 
 test "TextBufferView character wrapping - first line offset only changes initial width" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
     try tb.setText("abcdef");
 
@@ -1747,12 +1498,10 @@ test "TextBufferView character wrapping - first line offset only changes initial
 }
 
 test "TextBufferView character wrapping - virtual chunks grow after exact capacity one" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
     try tb.setText("abcdef");
 
@@ -1779,12 +1528,10 @@ test "TextBufferView character wrapping - virtual chunks grow after exact capaci
 }
 
 test "TextBufferView character wrapping - OOM discards partial layout without retry loop" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer tb.deinit();
     try tb.setText("abcdefghij");
 
@@ -1805,16 +1552,14 @@ test "TextBufferView character wrapping - OOM discards partial layout without re
 }
 
 test "TextBufferView word wrapping - streaming OOM discards partial layout" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
     const text = try std.testing.allocator.alloc(u8, 70_000);
     defer std.testing.allocator.free(text);
     for (text, 0..) |*byte, i| byte.* = if (i % 2 == 0) 'a' else ' ';
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer tb.deinit();
     try tb.setText(text);
 
@@ -1835,23 +1580,21 @@ test "TextBufferView word wrapping - streaming OOM discards partial layout" {
 }
 
 test "TextBufferView word wrapping - layout cache OOM falls back to complete streamed render" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer tb.deinit();
 
-    const text = "a," ** 1023 ++ "\xC3\xA9";
+    const text = utils.repeat(u8, "a,", 1023) ++ "\xC3\xA9";
     try tb.setText(text);
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
     view.setWrapMode(.word);
-    view.setWrapWidth(80);
     const measured = try view.measureForDimensions(80, 24);
     try std.testing.expectEqual(@as(u32, 26), measured.line_count);
+    view.setWrapWidth(80);
 
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 0 });
     const layout_allocator = tb.layout_cache.allocator;
@@ -1870,12 +1613,10 @@ test "TextBufferView word wrapping - layout cache OOM falls back to complete str
 }
 
 test "TextBufferView wrapping - switch between char and word mode" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1897,12 +1638,10 @@ test "TextBufferView wrapping - switch between char and word mode" {
 }
 
 test "TextBufferView wrapping - multiple consecutive newlines with wrapping" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1918,12 +1657,10 @@ test "TextBufferView wrapping - multiple consecutive newlines with wrapping" {
 }
 
 test "TextBufferView wrapping - only spaces should not create extra lines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1939,12 +1676,10 @@ test "TextBufferView wrapping - only spaces should not create extra lines" {
 }
 
 test "TextBufferView wrapping - mixed tabs and spaces" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1960,12 +1695,10 @@ test "TextBufferView wrapping - mixed tabs and spaces" {
 }
 
 test "TextBufferView wrapping - unicode emoji with varying widths" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -1981,12 +1714,10 @@ test "TextBufferView wrapping - unicode emoji with varying widths" {
 }
 
 test "TextBufferView wrapping - getVirtualLines reflects current wrap state" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2013,12 +1744,10 @@ test "TextBufferView wrapping - getVirtualLines reflects current wrap state" {
 }
 
 test "TextBufferView selection - multi-line selection without wrap" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2033,12 +1762,10 @@ test "TextBufferView selection - multi-line selection without wrap" {
 }
 
 test "TextBufferView selection - selection at wrap boundary" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2062,12 +1789,10 @@ test "TextBufferView selection - selection at wrap boundary" {
 }
 
 test "TextBufferView selection - spanning multiple wrapped lines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2092,12 +1817,10 @@ test "TextBufferView selection - spanning multiple wrapped lines" {
 }
 
 test "TextBufferView selection - changes when wrap width changes" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2127,12 +1850,10 @@ test "TextBufferView selection - changes when wrap width changes" {
 }
 
 test "TextBufferView selection - empty selection with wrapping" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2151,12 +1872,10 @@ test "TextBufferView selection - empty selection with wrapping" {
 }
 
 test "TextBufferView selection - with newlines and wrapping" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2177,12 +1896,10 @@ test "TextBufferView selection - with newlines and wrapping" {
 }
 
 test "TextBufferView selection - reset clears selection" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2200,12 +1917,10 @@ test "TextBufferView selection - reset clears selection" {
 }
 
 test "TextBufferView selection - spanning multiple lines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2223,12 +1938,10 @@ test "TextBufferView selection - spanning multiple lines" {
 }
 
 test "TextBufferView line info - empty buffer" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2246,12 +1959,10 @@ test "TextBufferView line info - empty buffer" {
 }
 
 test "TextBufferView line info - simple text without newlines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2268,12 +1979,10 @@ test "TextBufferView line info - simple text without newlines" {
 }
 
 test "TextBufferView line info - text ending with newline" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2291,12 +2000,10 @@ test "TextBufferView line info - text ending with newline" {
 }
 
 test "TextBufferView line info - consecutive newlines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2312,12 +2019,10 @@ test "TextBufferView line info - consecutive newlines" {
 }
 
 test "TextBufferView line info - only newlines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2335,12 +2040,10 @@ test "TextBufferView line info - only newlines" {
 }
 
 test "TextBufferView line info - wide characters (Unicode)" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2356,18 +2059,16 @@ test "TextBufferView line info - wide characters (Unicode)" {
 }
 
 test "TextBufferView line info - very long lines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
 
-    const longText = [_]u8{'A'} ** 1000;
+    const longText: [1000]u8 = @splat('A');
     try tb.setText(&longText);
 
     const line_count = view.getVirtualLineCount();
@@ -2378,12 +2079,10 @@ test "TextBufferView line info - very long lines" {
 }
 
 test "TextBufferView line info - buffer with only whitespace" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2401,12 +2100,10 @@ test "TextBufferView line info - buffer with only whitespace" {
 }
 
 test "TextBufferView line info - single character lines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2424,12 +2121,10 @@ test "TextBufferView line info - single character lines" {
 }
 
 test "TextBufferView line info - complex Unicode combining characters" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2447,18 +2142,16 @@ test "TextBufferView line info - complex Unicode combining characters" {
 }
 
 test "TextBufferView line info - extremely long single line" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
 
-    const extremelyLongText = [_]u8{'A'} ** 10000;
+    const extremelyLongText: [10000]u8 = @splat('A');
     try tb.setText(&extremelyLongText);
 
     const line_count = view.getVirtualLineCount();
@@ -2469,19 +2162,17 @@ test "TextBufferView line info - extremely long single line" {
 }
 
 test "TextBufferView line info - extremely long line with wrapping" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
 
     // Create extremely long text with 10000 'A' characters
-    const extremelyLongText = [_]u8{'A'} ** 10000;
+    const extremelyLongText: [10000]u8 = @splat('A');
     try tb.setText(&extremelyLongText);
 
     view.setWrapMode(.char);
@@ -2492,12 +2183,10 @@ test "TextBufferView line info - extremely long line with wrapping" {
 }
 
 test "TextBufferView getPlainTextIntoBuffer - simple text without newlines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2513,12 +2202,10 @@ test "TextBufferView getPlainTextIntoBuffer - simple text without newlines" {
 }
 
 test "TextBufferView getPlainTextIntoBuffer - text with newlines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2534,12 +2221,10 @@ test "TextBufferView getPlainTextIntoBuffer - text with newlines" {
 }
 
 test "TextBufferView getPlainTextIntoBuffer - text with only newlines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2555,12 +2240,10 @@ test "TextBufferView getPlainTextIntoBuffer - text with only newlines" {
 }
 
 test "TextBufferView getPlainTextIntoBuffer - empty lines between content" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2576,12 +2259,10 @@ test "TextBufferView getPlainTextIntoBuffer - empty lines between content" {
 }
 
 test "TextBufferView line info - text starting with newline" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2599,12 +2280,10 @@ test "TextBufferView line info - text starting with newline" {
 }
 
 test "TextBufferView line info - lines with different widths" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2628,12 +2307,10 @@ test "TextBufferView line info - lines with different widths" {
 }
 
 test "TextBufferView line info - alternating empty and content lines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2651,12 +2328,10 @@ test "TextBufferView line info - alternating empty and content lines" {
 }
 
 test "TextBufferView line info - thousands of lines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2686,12 +2361,10 @@ test "TextBufferView line info - thousands of lines" {
 }
 
 test "TextBufferView highlights - add single highlight to line" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2709,12 +2382,10 @@ test "TextBufferView highlights - add single highlight to line" {
 }
 
 test "TextBufferView highlights - add multiple highlights to same line" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2732,12 +2403,10 @@ test "TextBufferView highlights - add multiple highlights to same line" {
 }
 
 test "TextBufferView highlights - add highlights to multiple lines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2755,12 +2424,10 @@ test "TextBufferView highlights - add highlights to multiple lines" {
 }
 
 test "TextBufferView highlights - remove highlights by reference" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2783,12 +2450,10 @@ test "TextBufferView highlights - remove highlights by reference" {
 }
 
 test "TextBufferView highlights - clear line highlights" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2806,12 +2471,10 @@ test "TextBufferView highlights - clear line highlights" {
 }
 
 test "TextBufferView highlights - clear all highlights" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2831,12 +2494,10 @@ test "TextBufferView highlights - clear all highlights" {
 }
 
 test "TextBufferView highlights - overlapping highlights" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2851,72 +2512,11 @@ test "TextBufferView highlights - overlapping highlights" {
     try std.testing.expectEqual(@as(usize, 2), highlights.len);
 }
 
-test "TextBufferView highlights - style spans computed correctly" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
-    defer tb.deinit();
-
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-
-    try tb.setText("0123456789");
-
-    try tb.addHighlight(0, 0, 3, 1, 1, 0);
-    try tb.addHighlight(0, 5, 8, 2, 1, 0);
-
-    const spans = tb.getLineSpans(0);
-    try std.testing.expect(spans.len > 0);
-
-    var found_style1 = false;
-    var found_style2 = false;
-    for (spans) |span| {
-        if (span.style_id == 1) found_style1 = true;
-        if (span.style_id == 2) found_style2 = true;
-    }
-    try std.testing.expect(found_style1);
-    try std.testing.expect(found_style2);
-}
-
-test "TextBufferView highlights - priority handling in spans" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
-    defer tb.deinit();
-
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-
-    try tb.setText("0123456789");
-
-    try tb.addHighlight(0, 0, 8, 1, 1, 0);
-    try tb.addHighlight(0, 3, 6, 2, 5, 0);
-
-    const spans = tb.getLineSpans(0);
-    try std.testing.expect(spans.len > 0);
-
-    var found_high_priority = false;
-    for (spans) |span| {
-        if (span.col >= 3 and span.col < 6 and span.style_id == 2) {
-            found_high_priority = true;
-        }
-    }
-    try std.testing.expect(found_high_priority);
-}
-
 test "TextBufferView char range highlights - single line highlight" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2934,12 +2534,10 @@ test "TextBufferView char range highlights - single line highlight" {
 }
 
 test "TextBufferView char range highlights - multi-line highlight" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2963,12 +2561,10 @@ test "TextBufferView char range highlights - multi-line highlight" {
 }
 
 test "TextBufferView char range highlights - spanning three lines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -2992,12 +2588,10 @@ test "TextBufferView char range highlights - spanning three lines" {
 }
 
 test "TextBufferView char range highlights - empty range" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3012,12 +2606,10 @@ test "TextBufferView char range highlights - empty range" {
 }
 
 test "TextBufferView char range highlights - multiple non-overlapping ranges" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3037,12 +2629,10 @@ test "TextBufferView char range highlights - multiple non-overlapping ranges" {
 }
 
 test "TextBufferView char range highlights - with reference ID for removal" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3062,47 +2652,50 @@ test "TextBufferView char range highlights - with reference ID for removal" {
     try std.testing.expectEqual(@as(usize, 0), tb.getLineHighlights(1).len);
 }
 
-test "TextBufferView highlights - work correctly with wrapped lines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+test "TextBufferView measureForDimensions - alternating widths reuse completed results after a failed miss" {
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
-
-    var view = try TextBufferView.init(std.testing.allocator, tb);
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var view = try TextBufferView.init(failing.allocator(), tb);
     defer view.deinit();
+    // Separate chunks prevent a chunk summary from hiding a view-cache miss.
+    try tb.setText("word");
+    try tb.append(" tail");
+    view.setWrapMode(.word);
 
-    try tb.setText("ABCDEFGHIJKLMNOPQRST");
-
-    try tb.addHighlight(0, 5, 15, 1, 1, 0);
-
-    view.setWrapMode(.char);
-    view.setWrapWidth(10);
-
-    try std.testing.expectEqual(@as(u32, 2), view.getVirtualLineCount());
-
-    const vline0_info = view.getVirtualLineSpans(0);
-    const vline1_info = view.getVirtualLineSpans(1);
-
-    try std.testing.expectEqual(@as(usize, 0), vline0_info.source_line);
-    try std.testing.expectEqual(@as(usize, 0), vline1_info.source_line);
-
-    try std.testing.expectEqual(@as(u32, 0), vline0_info.source_col_start);
-    try std.testing.expectEqual(@as(u32, 10), vline1_info.source_col_start);
-
-    try std.testing.expect(vline0_info.spans.len > 0);
-    try std.testing.expect(vline1_info.spans.len > 0);
+    const first = try view.measureForDimensions(8, 24);
+    const second = try view.measureForDimensions(7, 24);
+    const third = try view.measureForDimensions(6, 24);
+    _ = view.measure_arena.reset(.free_all);
+    failing.fail_index = failing.alloc_index;
+    try std.testing.expectEqualDeep(first, try view.measureForDimensions(8, 1));
+    try std.testing.expectEqualDeep(second, try view.measureForDimensions(7, 0));
+    try std.testing.expectEqualDeep(third, try view.measureForDimensions(6, 24));
+    try std.testing.expect(!failing.has_induced_failure);
+    try std.testing.expectError(error.OutOfMemory, view.measureForDimensions(5, 24));
+    try std.testing.expect(failing.has_induced_failure);
+    view.setFirstLineOffset(1);
+    try std.testing.expectError(error.OutOfMemory, view.measureForDimensions(8, 24));
+    view.setFirstLineOffset(0);
+    try std.testing.expectEqualDeep(first, try view.measureForDimensions(8, 24));
+    try std.testing.expectEqualDeep(second, try view.measureForDimensions(7, 24));
+    try std.testing.expectEqualDeep(third, try view.measureForDimensions(6, 24));
+    // An intrinsic miss needs no scratch and evicts the least-recent width.
+    try std.testing.expectEqualDeep(first, try view.measureForDimensions(8, 24));
+    try std.testing.expectEqual(@as(u32, 9), (try view.measureForDimensions(0, 24)).width_cols_max);
+    try std.testing.expectEqualDeep(first, try view.measureForDimensions(8, 24));
+    try std.testing.expectEqualDeep(third, try view.measureForDimensions(6, 24));
+    try std.testing.expectError(error.OutOfMemory, view.measureForDimensions(7, 24));
 }
 
 test "TextBufferView measureForDimensions - does not modify cache" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3128,12 +2721,10 @@ test "TextBufferView measureForDimensions - does not modify cache" {
 }
 
 test "TextBufferView measureForDimensions - cache invalidates after updateVirtualLines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3146,6 +2737,8 @@ test "TextBufferView measureForDimensions - cache invalidates after updateVirtua
     const result1 = try view.measureForDimensions(5, 10);
     try std.testing.expectEqual(@as(u32, 1), result1.line_count);
     try std.testing.expectEqual(@as(u32, 5), result1.width_cols_max);
+    try std.testing.expectEqual(@as(u32, 3), (try view.measureForDimensions(2, 10)).line_count);
+    try std.testing.expectEqual(@as(u32, 5), (try view.measureForDimensions(0, 10)).width_cols_max);
 
     try tb.setText("AAAAAAAAAA");
 
@@ -3156,65 +2749,18 @@ test "TextBufferView measureForDimensions - cache invalidates after updateVirtua
     const result2 = try view.measureForDimensions(5, 10);
     try std.testing.expectEqual(@as(u32, 2), result2.line_count);
     try std.testing.expectEqual(@as(u32, 5), result2.width_cols_max);
-}
-
-test "TextBufferView measureForDimensions - width 0 uses intrinsic line widths" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
-    defer tb.deinit();
-
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-
-    try tb.setText("abc\ndefghij");
-    view.setWrapMode(.char);
-
-    const result = try view.measureForDimensions(0, 24);
-    try std.testing.expectEqual(tb.getLineCount(), result.line_count);
-    try std.testing.expectEqual(iter_mod.getMaxLineWidth(tb.rope()), result.width_cols_max);
-}
-
-test "TextBufferView measureForDimensions - no wrap matches multi-segment line widths" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
-    defer tb.deinit();
-
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-
-    try tb.setText("AAAA");
-    try tb.append("BBBB");
-    view.setWrapMode(.none);
-
-    const line_info = view.getCachedLineInfo();
-    var expected_max: u32 = 0;
-    for (line_info.line_width_cols) |w| {
-        expected_max = @max(expected_max, w);
-    }
-
-    const result = try view.measureForDimensions(80, 24);
-    try std.testing.expectEqual(expected_max, result.width_cols_max);
-    try std.testing.expectEqual(@as(u32, @intCast(line_info.line_width_cols.len)), result.line_count);
+    try std.testing.expectEqual(@as(u32, 5), (try view.measureForDimensions(2, 10)).line_count);
+    try std.testing.expectEqual(@as(u32, 10), (try view.measureForDimensions(0, 10)).width_cols_max);
 }
 
 test "TextBufferView measureForDimensions - cache invalidates on switchToBuffer" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
-    var other_tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var other_tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer other_tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3225,6 +2771,8 @@ test "TextBufferView measureForDimensions - cache invalidates on switchToBuffer"
 
     const result1 = try view.measureForDimensions(10, 10);
     try std.testing.expectEqual(@as(u32, 6), result1.width_cols_max);
+    try std.testing.expectEqual(@as(u32, 2), (try view.measureForDimensions(3, 10)).line_count);
+    try std.testing.expectEqual(@as(u32, 6), (try view.measureForDimensions(0, 10)).width_cols_max);
 
     try other_tb.setText("BBBBBBBBBB");
     try std.testing.expectEqual(tb.getContentEpoch(), other_tb.getContentEpoch());
@@ -3234,120 +2782,155 @@ test "TextBufferView measureForDimensions - cache invalidates on switchToBuffer"
     const result2 = try view.measureForDimensions(10, 10);
     try std.testing.expectEqual(@as(u32, 10), result2.width_cols_max);
     try std.testing.expectEqual(@as(u32, 1), result2.line_count);
+    try std.testing.expectEqual(@as(u32, 4), (try view.measureForDimensions(3, 10)).line_count);
+    try std.testing.expectEqual(@as(u32, 10), (try view.measureForDimensions(0, 10)).width_cols_max);
+    view.switchToOriginalBuffer();
+    try std.testing.expectEqualDeep(result1, try view.measureForDimensions(10, 10));
+    try std.testing.expectEqual(@as(u32, 2), (try view.measureForDimensions(3, 10)).line_count);
+    try std.testing.expectEqual(@as(u32, 6), (try view.measureForDimensions(0, 10)).width_cols_max);
 }
 
-test "TextBufferView measureForDimensions - char wrap" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+test "TextBufferView measureForDimensions - buffer switches retire all widths before address reuse" {
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
-
     var view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
-
-    try tb.setText("ABCDEFGHIJKLMNOPQRST");
     view.setWrapMode(.char);
-
-    // Test different widths
-    const result1 = try view.measureForDimensions(10, 10);
-    try std.testing.expectEqual(@as(u32, 2), result1.line_count);
-    try std.testing.expectEqual(@as(u32, 10), result1.width_cols_max);
-
-    const result2 = try view.measureForDimensions(5, 10);
-    try std.testing.expectEqual(@as(u32, 4), result2.line_count);
-    try std.testing.expectEqual(@as(u32, 5), result2.width_cols_max);
-
-    const result3 = try view.measureForDimensions(20, 10);
-    try std.testing.expectEqual(@as(u32, 1), result3.line_count);
-    try std.testing.expectEqual(@as(u32, 20), result3.width_cols_max);
+    var storage: [128 * 1024]u8 = undefined;
+    var fixed = std.heap.FixedBufferAllocator.init(&storage);
+    const retired = blk: {
+        const other = try TextBuffer.init(fixed.allocator(), &pools.graphemes, &pools.links, .wcwidth);
+        defer other.deinit();
+        try other.setText("AAAAAA");
+        view.switchToBuffer(other);
+        defer view.switchToOriginalBuffer();
+        _ = try view.measureForDimensions(8, 24);
+        _ = try view.measureForDimensions(7, 24);
+        break :blk .{ .address = @intFromPtr(other), .epoch = other.getContentEpoch() };
+    };
+    fixed.reset();
+    const replacement = try TextBuffer.init(fixed.allocator(), &pools.graphemes, &pools.links, .wcwidth);
+    defer replacement.deinit();
+    try replacement.setText("BBBBBBBBBB");
+    try std.testing.expectEqual(retired.address, @intFromPtr(replacement));
+    try std.testing.expectEqual(retired.epoch, replacement.getContentEpoch());
+    view.switchToBuffer(replacement);
+    defer view.switchToOriginalBuffer();
+    const measured = try view.measureForDimensions(8, 24);
+    try std.testing.expectEqual(@as(u32, 2), measured.line_count);
+    try std.testing.expectEqual(@as(u32, 8), measured.width_cols_max);
 }
 
-test "TextBufferView measureForDimensions - no wrap mode" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+test "TextBufferView measureForDimensions - warmed widths follow wrapping offset and tab changes" {
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer tb.deinit();
-
     var view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
+    try tb.setText("one\ttwo \u{4e16}\u{754c} e\u{301}\ntail words");
 
-    try tb.setText("Hello\nWorld\nTest");
-    view.setWrapMode(.none);
-
-    // With no wrap, width shouldn't matter
-    const result = try view.measureForDimensions(3, 10);
-    try std.testing.expectEqual(@as(u32, 3), result.line_count);
-    // width_cols_max should be the longest line
-    try std.testing.expect(result.width_cols_max >= 4);
+    for ([_]text_buffer_view.WrapMode{ .word, .char, .none, .word }) |mode| {
+        view.setWrapMode(mode);
+        for ([_]u32{ 0, 3, 8, 9, 0 }) |offset| {
+            view.setFirstLineOffset(offset);
+            for ([_]u8{ 4, 8, 4 }) |tab_width| {
+                tb.setTabWidth(tab_width);
+                for ([_]u32{ 8, 9, 0, 9, 8 }) |width| {
+                    view.setWrapWidth(if (width == 0) null else width);
+                    const lines = view.getVirtualLines();
+                    var width_max: u32 = 0;
+                    for (lines) |line| width_max = @max(width_max, line.width_cols);
+                    const measured = try view.measureForDimensions(width, 24);
+                    try std.testing.expectEqual(@as(u32, @intCast(lines.len)), measured.line_count);
+                    try std.testing.expectEqual(width_max, measured.width_cols_max);
+                }
+            }
+        }
+    }
 }
 
-test "TextBufferView measureForDimensions - word wrap" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
-    defer tb.deinit();
-
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-
-    try tb.setText("Hello wonderful world");
-    view.setWrapMode(.word);
-
-    const result = try view.measureForDimensions(10, 10);
-    // Should wrap at word boundaries
-    try std.testing.expect(result.line_count >= 2);
-    try std.testing.expect(result.width_cols_max <= 10);
+test "TextBufferView measureForDimensions - matches the rendered layout" {
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+    const tokens = [_][]const u8{ "a", "word ", " ", "\t", "\n", "\u{4e16}", "\u{1f44d}", "e\u{301}", "-", "abcdefghij" };
+    const methods = std.enums.values(@import("../utf8.zig").WidthMethod);
+    var prng = std.Random.DefaultPrng.init(0x3ea5);
+    const random = prng.random();
+    for (0..200) |iteration| {
+        var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, methods[iteration % methods.len]);
+        defer tb.deinit();
+        var view = try TextBufferView.init(std.testing.allocator, tb);
+        defer view.deinit();
+        // Appended tokens are separate chunks; one replacement is a single chunk per line.
+        var text: [160]u8 = undefined;
+        var len: usize = 0;
+        for (0..random.uintAtMost(usize, 12)) |_| {
+            const token = tokens[random.uintLessThan(usize, tokens.len)];
+            @memcpy(text[len..][0..token.len], token);
+            len += token.len;
+            if (iteration % 2 == 0) try tb.append(token);
+        }
+        if (iteration % 2 == 1) try tb.setText(text[0..len]);
+        for ([_]text_buffer_view.WrapMode{ .none, .char, .word }) |mode| {
+            view.setWrapMode(mode);
+            for ([_]u32{ 0, 1, 3, 7, 12, 80 }) |width| {
+                const measured = try view.measureForDimensions(width, 24);
+                // Width 0 measures intrinsic lines, like rendering without a wrap width.
+                view.setWrapWidth(if (width == 0) null else width);
+                var width_cols_max: u32 = 0;
+                for (view.getVirtualLines()) |line| width_cols_max = @max(width_cols_max, line.width_cols);
+                errdefer std.debug.print("text \"{f}\" mode {s} width {d}\n", .{ std.zig.fmtString(text[0..len]), @tagName(mode), width });
+                try std.testing.expectEqual(view.getVirtualLineCount(), measured.line_count);
+                try std.testing.expectEqual(width_cols_max, measured.width_cols_max);
+            }
+        }
+    }
 }
 
-test "TextBufferView measureForDimensions - word summary OOM returns computed result" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+test "TextBufferView measureForDimensions - a ledger that cannot be kept still returns the measurement" {
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
-    defer tb.deinit();
-
-    const text = try std.testing.allocator.alloc(u8, 512);
-    defer std.testing.allocator.free(text);
-    @memset(text, 'a');
-    try tb.setText(text);
-
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-    view.setWrapMode(.word);
-
-    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 0 });
-    const internal_allocator = tb.allocator;
-    tb.allocator = failing.allocator();
-    defer tb.allocator = internal_allocator;
-    const result = try view.measureForDimensions(80, 24);
-
-    try std.testing.expect(failing.has_induced_failure);
-    try std.testing.expectEqual(@as(u32, 7), result.line_count);
-    try std.testing.expectEqual(@as(u32, 80), result.width_cols_max);
-
-    const recomputed = try view.measureForDimensions(79, 24);
-    try std.testing.expectEqual(@as(u32, 7), recomputed.line_count);
-    try std.testing.expectEqual(@as(u32, 79), recomputed.width_cols_max);
+    // Fail each allocation of a measure, an edit, and a measure of the changed lines in turn. A
+    // builder failure fails its measure; a ledger failure drops the ledger, never the measurement,
+    // and never costs a second pass.
+    var dropped_after_edit = false;
+    var failure: usize = 0;
+    while (true) : (failure += 1) {
+        const tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
+        defer tb.deinit();
+        try tb.setText(utils.repeat(u8, "word ", 40) ++ "\nshort line");
+        var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+        const view = try TextBufferView.init(failing.allocator(), tb);
+        defer view.deinit();
+        const full = try TextBufferView.init(std.testing.allocator, tb);
+        defer full.deinit();
+        for ([_]*TextBufferView{ view, full }) |current| current.setWrapMode(.word);
+        full.force_full_layout = true;
+        failing.fail_index = failing.alloc_index + failure;
+        const warm = view.measureForDimensions(30, 24) catch continue;
+        try std.testing.expectEqual(try full.measureForDimensions(30, 24), warm);
+        try tb.append(" and a tail of words");
+        _ = text_work.take();
+        const result = view.measureForDimensions(30, 24) catch continue;
+        try std.testing.expect(text_work.take().measure_passes <= 1);
+        try std.testing.expectEqual(try full.measureForDimensions(30, 24), result);
+        if (!failing.has_induced_failure) break;
+        if (view.measure_ledger.baseline == null) dropped_after_edit = true;
+    }
+    try std.testing.expect(dropped_after_edit);
 }
 
 test "TextBufferView word wrap - first line offset reduces initial line width" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3366,12 +2949,10 @@ test "TextBufferView word wrap - first line offset reduces initial line width" {
 }
 
 test "TextBufferView measureForDimensions - fragmented word wrap matches render with first line offset" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3401,33 +2982,11 @@ test "TextBufferView measureForDimensions - fragmented word wrap matches render 
     try std.testing.expectEqual(rendered_width_max, measured.width_cols_max);
 }
 
-test "TextBufferView measureForDimensions - empty buffer" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
-    defer tb.deinit();
-
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-
-    try tb.setText("");
-    view.setWrapMode(.char);
-
-    const result = try view.measureForDimensions(10, 10);
-    try std.testing.expectEqual(@as(u32, 1), result.line_count);
-    try std.testing.expectEqual(@as(u32, 0), result.width_cols_max);
-}
-
 test "TextBufferView truncation - basic truncate single line" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3448,12 +3007,10 @@ test "TextBufferView truncation - basic truncate single line" {
 }
 
 test "TextBufferView truncation - allocation failure is atomic and retryable" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
     var view = try TextBufferView.init(failing.allocator(), tb);
@@ -3485,12 +3042,10 @@ test "TextBufferView truncation - allocation failure is atomic and retryable" {
 }
 
 test "TextBufferView truncation - fitting prebuilt lines do not allocate" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
     var view = try TextBufferView.init(failing.allocator(), tb);
@@ -3514,12 +3069,10 @@ test "TextBufferView truncation - fitting prebuilt lines do not allocate" {
 }
 
 test "TextBufferView truncation - replacement staging is proportional to overflow" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
     var tracking = std.testing.FailingAllocator.init(std.testing.allocator, .{});
     var view = try TextBufferView.init(tracking.allocator(), tb);
@@ -3552,12 +3105,10 @@ test "TextBufferView truncation - replacement staging is proportional to overflo
 }
 
 test "TextBufferView truncation - multiline with truncate" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3582,12 +3133,10 @@ test "TextBufferView truncation - multiline with truncate" {
 }
 
 test "TextBufferView truncation - with wrapping disabled" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3607,12 +3156,10 @@ test "TextBufferView truncation - with wrapping disabled" {
 }
 
 test "TextBufferView truncation - toggle truncate on and off" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3638,12 +3185,10 @@ test "TextBufferView truncation - toggle truncate on and off" {
 }
 
 test "TextBufferView truncation - very small viewport" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3662,12 +3207,10 @@ test "TextBufferView truncation - very small viewport" {
 }
 
 test "TextBufferView truncation - empty suffix retains the source end" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer tb.deinit();
     var view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
@@ -3685,12 +3228,10 @@ test "TextBufferView truncation - empty suffix retains the source end" {
 }
 
 test "TextBufferView truncation - verify ellipsis chunk injection" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3719,13 +3260,65 @@ test "TextBufferView truncation - verify ellipsis chunk injection" {
     try std.testing.expectEqualStrings("...", ellipsis_text);
 }
 
-test "TextBufferView truncation - works with wrapping" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+test "TextBufferView ellipsis preserves full caller registry on rejected reset" {
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var tb = try TextBuffer.init(failing.allocator(), &pools.graphemes, &pools.links, .wcwidth);
+    defer tb.deinit();
+    var view = try TextBufferView.init(std.testing.allocator, tb);
+    defer view.deinit();
+    try std.testing.expectEqual(@as(usize, 0), tb.memRegistry().getUsedSlots());
+    for (0..255) |slot| {
+        try std.testing.expectEqual(@as(u8, @intCast(slot)), try tb.registerMemBuffer("0123456789ABCDEFGHIJ", false));
+    }
+    try tb.setTextFromMemId(0);
+    view.setTruncate(true);
+    view.setViewport(.{ .x = 0, .y = 0, .width = 10, .height = 1 });
+    const epoch = tb.getContentEpoch();
+    const registrations = tb.memRegistry().buffers.items[0..255].*;
+
+    for (0..3) |_| {
+        var peer = try TextBufferView.init(std.testing.allocator, tb);
+        defer peer.deinit();
+        peer.setTruncate(true);
+        peer.setViewport(.{ .x = 0, .y = 0, .width = 10, .height = 1 });
+        for ([_]bool{ false, true }) |after_rejection| {
+            if (after_rejection) {
+                failing.fail_index = failing.alloc_index;
+                try std.testing.expectError(error.OutOfMemory, tb.reset());
+                try std.testing.expect(failing.has_induced_failure);
+                failing.fail_index = std.math.maxInt(usize);
+            }
+            try std.testing.expectEqual(epoch, tb.getContentEpoch());
+            try std.testing.expectEqualDeep(registrations, tb.memRegistry().buffers.items[0..255].*);
+            for ([_]*TextBufferView{ view, peer }) |current| {
+                const chunks = current.getVirtualLines()[0].chunks.items;
+                try std.testing.expectEqual(@as(usize, 3), chunks.len);
+                for (chunks, [_][]const u8{ "012", "...", "GHIJ" }) |chunk, expected| {
+                    const bytes = chunk.chunk.getBytes(tb.memRegistry());
+                    const window = bytes[chunk.byte_start_in_chunk .. chunk.byte_start_in_chunk + chunk.byte_len];
+                    try std.testing.expectEqualStrings(expected, window);
+                }
+            }
+            try std.testing.expectEqual(@as(usize, 255), tb.memRegistry().getUsedSlots());
+            try std.testing.expectEqual(@as(usize, 0), tb.memRegistry().getFreeSlots());
+        }
+    }
+    try std.testing.expectEqual(@as(usize, 255), tb.memRegistry().getUsedSlots());
+    try std.testing.expectEqualStrings("...", view.ellipsis_chunk.getBytes(tb.memRegistry()));
+    try tb.reset();
+    try std.testing.expectEqual(@as(usize, 0), tb.memRegistry().getUsedSlots());
+    try std.testing.expectEqual(@as(usize, 255), tb.memRegistry().getFreeSlots());
+    try std.testing.expectEqualStrings("...", view.ellipsis_chunk.getBytes(tb.memRegistry()));
+}
+
+test "TextBufferView truncation - works with wrapping" {
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3746,12 +3339,10 @@ test "TextBufferView truncation - works with wrapping" {
 }
 
 test "TextBufferView truncation - verify prefix and suffix content" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3780,12 +3371,10 @@ test "TextBufferView truncation - verify prefix and suffix content" {
 }
 
 test "TextBufferView truncation - byte windows snap around wide graphemes" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .unicode);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode);
     defer tb.deinit();
     var view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
@@ -3813,12 +3402,10 @@ test "TextBufferView truncation - byte windows snap around wide graphemes" {
 }
 
 test "TextBufferView wcwidth wrapping keeps grapheme byte windows atomic" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
     var view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
@@ -3843,12 +3430,10 @@ test "TextBufferView wcwidth wrapping keeps grapheme byte windows atomic" {
 }
 
 test "TextBufferView wcwidth truncation does not start suffix inside grapheme" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
     var view = try TextBufferView.init(std.testing.allocator, tb);
     defer view.deinit();
@@ -3867,34 +3452,11 @@ test "TextBufferView wcwidth truncation does not start suffix inside grapheme" {
     try std.testing.expectEqualStrings("Z", window);
 }
 
-test "TextBufferView measureForDimensions - multiple lines with different widths" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
-    defer tb.deinit();
-
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-
-    try tb.setText("Short\nAVeryLongLineHere\nMedium");
-    view.setWrapMode(.char);
-
-    const result = try view.measureForDimensions(10, 10);
-    // "Short" (1 line), "AVeryLongLineHere" (2 lines), "Medium" (1 line) = 4 lines
-    try std.testing.expectEqual(@as(u32, 4), result.line_count);
-    try std.testing.expectEqual(@as(u32, 10), result.width_cols_max);
-}
-
 test "TextBufferView highlights - multiple highlights on wrapped line" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3913,19 +3475,17 @@ test "TextBufferView highlights - multiple highlights on wrapped line" {
     try std.testing.expect(vline_count >= 3);
 
     for (0..vline_count) |i| {
-        const vline_info = view.getVirtualLineSpans(i);
+        const vline_info = (try view.getVirtualLineSpans(i));
         try std.testing.expectEqual(@as(usize, 0), vline_info.source_line);
         try std.testing.expectEqual(@as(u32, @intCast(i * 10)), vline_info.source_col_start);
     }
 }
 
 test "TextBufferView highlights - with emojis and wrapping" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3941,8 +3501,8 @@ test "TextBufferView highlights - with emojis and wrapping" {
     const vline_count = view.getVirtualLineCount();
     try std.testing.expect(vline_count >= 2);
 
-    const vline0_info = view.getVirtualLineSpans(0);
-    const vline1_info = view.getVirtualLineSpans(1);
+    const vline0_info = (try view.getVirtualLineSpans(0));
+    const vline1_info = (try view.getVirtualLineSpans(1));
 
     try std.testing.expectEqual(@as(usize, 0), vline0_info.source_line);
     try std.testing.expectEqual(@as(usize, 0), vline1_info.source_line);
@@ -3954,12 +3514,10 @@ test "TextBufferView highlights - with emojis and wrapping" {
 }
 
 test "TextBufferView highlights - with CJK characters and wrapping" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -3976,7 +3534,7 @@ test "TextBufferView highlights - with CJK characters and wrapping" {
     try std.testing.expect(vline_count >= 2);
 
     for (0..vline_count) |i| {
-        const vline_info = view.getVirtualLineSpans(i);
+        const vline_info = (try view.getVirtualLineSpans(i));
         try std.testing.expectEqual(@as(usize, 0), vline_info.source_line);
 
         if (i == 0) {
@@ -3988,12 +3546,10 @@ test "TextBufferView highlights - with CJK characters and wrapping" {
 }
 
 test "TextBufferView highlights - mixed ASCII and wide chars with wrapping" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4009,8 +3565,8 @@ test "TextBufferView highlights - mixed ASCII and wide chars with wrapping" {
     const vline_count = view.getVirtualLineCount();
     try std.testing.expect(vline_count >= 2);
 
-    const vline0_info = view.getVirtualLineSpans(0);
-    const vline1_info = view.getVirtualLineSpans(1);
+    const vline0_info = (try view.getVirtualLineSpans(0));
+    const vline1_info = (try view.getVirtualLineSpans(1));
 
     try std.testing.expectEqual(@as(usize, 0), vline0_info.source_line);
     try std.testing.expectEqual(@as(usize, 0), vline1_info.source_line);
@@ -4023,12 +3579,10 @@ test "TextBufferView highlights - mixed ASCII and wide chars with wrapping" {
 }
 
 test "TextBufferView highlights - emoji at wrap boundary" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4044,20 +3598,18 @@ test "TextBufferView highlights - emoji at wrap boundary" {
     const vline_count = view.getVirtualLineCount();
     try std.testing.expect(vline_count >= 2);
 
-    const vline0_info = view.getVirtualLineSpans(0);
-    const vline1_info = view.getVirtualLineSpans(1);
+    const vline0_info = (try view.getVirtualLineSpans(0));
+    const vline1_info = (try view.getVirtualLineSpans(1));
 
     try std.testing.expectEqual(@as(u32, 0), vline0_info.source_col_start);
     try std.testing.expect(vline1_info.source_col_start >= 4);
 }
 
 test "TextBufferView highlights - emojis without wrapping" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4070,7 +3622,7 @@ test "TextBufferView highlights - emojis without wrapping" {
     const vline_count = view.getVirtualLineCount();
     try std.testing.expectEqual(@as(u32, 1), vline_count);
 
-    const spans = tb.getLineSpans(0);
+    const spans = (try tb.getLineSpans(0));
     try std.testing.expect(spans.len > 0);
 
     const highlights = tb.getLineHighlights(0);
@@ -4080,12 +3632,10 @@ test "TextBufferView highlights - emojis without wrapping" {
 }
 
 test "TextBufferView highlights - CJK without wrapping" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4103,17 +3653,15 @@ test "TextBufferView highlights - CJK without wrapping" {
     try std.testing.expectEqual(@as(u32, 2), highlights[0].col_start);
     try std.testing.expectEqual(@as(u32, 6), highlights[0].col_end);
 
-    const spans = tb.getLineSpans(0);
+    const spans = (try tb.getLineSpans(0));
     try std.testing.expect(spans.len > 0);
 }
 
 test "TextBufferView highlights - mixed width graphemes without wrapping" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4134,17 +3682,15 @@ test "TextBufferView highlights - mixed width graphemes without wrapping" {
     try std.testing.expectEqual(@as(u32, 4), highlights[1].col_start);
     try std.testing.expectEqual(@as(u32, 7), highlights[1].col_end);
 
-    const spans = tb.getLineSpans(0);
+    const spans = (try tb.getLineSpans(0));
     try std.testing.expect(spans.len > 0);
 }
 
 test "TextBufferView highlights - emoji at start without wrapping" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4164,12 +3710,10 @@ test "TextBufferView highlights - emoji at start without wrapping" {
 }
 
 test "TextBufferView highlights - emoji at end without wrapping" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4189,12 +3733,10 @@ test "TextBufferView highlights - emoji at end without wrapping" {
 }
 
 test "TextBufferView highlights - consecutive emojis without wrapping" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4214,12 +3756,10 @@ test "TextBufferView highlights - consecutive emojis without wrapping" {
 }
 
 test "TextBufferView accessor methods - getVirtualLines and getLines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4236,12 +3776,10 @@ test "TextBufferView accessor methods - getVirtualLines and getLines" {
 }
 
 test "TextBufferView accessor methods - with wrapping" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4259,12 +3797,10 @@ test "TextBufferView accessor methods - with wrapping" {
 }
 
 test "TextBufferView virtual lines - match real lines when no wrap" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4281,12 +3817,10 @@ test "TextBufferView virtual lines - match real lines when no wrap" {
 }
 
 test "TextBufferView virtual lines - updated when wrap width set" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4302,12 +3836,10 @@ test "TextBufferView virtual lines - updated when wrap width set" {
 }
 
 test "TextBufferView virtual lines - reset to match real lines when wrap removed" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4329,12 +3861,10 @@ test "TextBufferView virtual lines - reset to match real lines when wrap removed
 }
 
 test "TextBufferView virtual lines - multi-line text without wrap" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4355,42 +3885,11 @@ test "TextBufferView virtual lines - multi-line text without wrap" {
     try std.testing.expect(line_info.line_start_cols[3] >= line_info.line_start_cols[2]);
 }
 
-test "TextBufferView line info - line starts and widths consistency" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
-
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
-    defer tb.deinit();
-
-    var view = try TextBufferView.init(std.testing.allocator, tb);
-    defer view.deinit();
-
-    try tb.setText("ABCDEFGHIJKLMNOPQRST");
-
-    view.setWrapMode(.char);
-    view.setWrapWidth(7);
-    const line_count = view.getVirtualLineCount();
-    const line_info = view.getCachedLineInfo();
-
-    try std.testing.expectEqual(@as(usize, line_count), line_info.line_start_cols.len);
-    try std.testing.expectEqual(@as(usize, line_count), line_info.line_width_cols.len);
-
-    for (line_info.line_width_cols, 0..) |width, i| {
-        if (i < line_info.line_width_cols.len - 1) {
-            try std.testing.expect(width <= 7);
-        }
-    }
-}
-
 test "TextBufferView line info - line starts monotonically increasing" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4420,12 +3919,10 @@ test "TextBufferView line info - line starts monotonically increasing" {
 }
 
 test "TextBufferView - highlights preserved after wrap width change" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4443,12 +3940,10 @@ test "TextBufferView - highlights preserved after wrap width change" {
 }
 
 test "TextBufferView - get highlights from non-existent line" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4461,12 +3956,10 @@ test "TextBufferView - get highlights from non-existent line" {
 }
 
 test "TextBufferView - char range highlights out of bounds" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4482,12 +3975,10 @@ test "TextBufferView - char range highlights out of bounds" {
 }
 
 test "TextBufferView - char range highlights invalid range" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4502,12 +3993,10 @@ test "TextBufferView - char range highlights invalid range" {
 }
 
 test "TextBufferView - char range highlights exact line boundaries" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4527,12 +4016,10 @@ test "TextBufferView - char range highlights exact line boundaries" {
 }
 
 test "TextBufferView - char range highlights unicode text" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4548,12 +4035,10 @@ test "TextBufferView - char range highlights unicode text" {
 }
 
 test "TextBufferView automatic updates - view reflects buffer changes immediately" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4574,12 +4059,10 @@ test "TextBufferView automatic updates - view reflects buffer changes immediatel
 }
 
 test "TextBufferView automatic updates - multiple views update independently" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view1 = try TextBufferView.init(std.testing.allocator, tb);
@@ -4608,12 +4091,10 @@ test "TextBufferView automatic updates - multiple views update independently" {
 }
 
 test "TextBufferView automatic updates - view destroyed doesn't affect others" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view1 = try TextBufferView.init(std.testing.allocator, tb);
@@ -4632,12 +4113,10 @@ test "TextBufferView automatic updates - view destroyed doesn't affect others" {
 }
 
 test "TextBufferView automatic updates - with wrapping across buffer changes" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4667,12 +4146,10 @@ test "TextBufferView automatic updates - with wrapping across buffer changes" {
 }
 
 test "TextBufferView automatic updates - reset clears content and marks views dirty" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4681,7 +4158,7 @@ test "TextBufferView automatic updates - reset clears content and marks views di
     try tb.setText("Hello World");
     try std.testing.expectEqual(@as(u32, 1), view.getVirtualLineCount());
 
-    tb.reset();
+    try tb.reset();
     try std.testing.expectEqual(@as(u32, 1), view.getVirtualLineCount());
 
     try tb.setText("");
@@ -4693,12 +4170,10 @@ test "TextBufferView automatic updates - reset clears content and marks views di
 }
 
 test "TextBufferView automatic updates - view updates work with selection" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4718,12 +4193,10 @@ test "TextBufferView automatic updates - view updates work with selection" {
 }
 
 test "TextBufferView automatic updates - multiple views with different wrap settings" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view_nowrap = try TextBufferView.init(std.testing.allocator, tb);
@@ -4758,12 +4231,10 @@ test "TextBufferView automatic updates - multiple views with different wrap sett
 }
 
 test "TextBufferView - tab indicator set and get" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4780,12 +4251,10 @@ test "TextBufferView - tab indicator set and get" {
 }
 
 test "TextBufferView findVisualLineIndex - finds correct line for wrapped text" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4820,12 +4289,10 @@ test "TextBufferView findVisualLineIndex - finds correct line for wrapped text" 
 }
 
 test "TextBufferView word wrapping - chunk at exact wrap boundary" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4861,12 +4328,10 @@ test "TextBufferView word wrapping - chunk at exact wrap boundary" {
 }
 
 test "TextBufferView word wrapping - does not split 'uses' across lines" {
-    const pool = gp.initGlobalPool(std.testing.allocator);
-    defer gp.deinitGlobalPool();
-    const link_pool = link.initGlobalLinkPool(std.testing.allocator);
-    defer link.deinitGlobalLinkPool();
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
 
-    var tb = try TextBuffer.init(std.testing.allocator, pool, link_pool, .wcwidth);
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
     defer tb.deinit();
 
     var view = try TextBufferView.init(std.testing.allocator, tb);
@@ -4918,4 +4383,251 @@ test "TextBufferView word wrapping - does not split 'uses' across lines" {
     }
 
     try std.testing.expect(!split_found);
+}
+
+/// Every chunk boundary inside a line is a grapheme boundary of the line's text (E4).
+pub fn expectGraphemeBoundaries(tb: *TextBuffer) !void {
+    const utf8 = @import("../utf8.zig");
+    var state: @import("uucode").grapheme.BreakState = .default;
+    var prev: ?u21 = null;
+    var index: u32 = 0;
+    while (index < tb.rope().count()) : (index += 1) {
+        const chunk = tb.rope().get(index).?.asText() orelse {
+            prev = null;
+            continue;
+        };
+        const bytes = chunk.getBytes(tb.memRegistry());
+        if (bytes.len == 0) return error.TestUnexpectedResult;
+        var pos: usize = 0;
+        while (pos < bytes.len) : (pos += utf8.decodeUtf8Unchecked(bytes, pos).len) {
+            const cp = utf8.decodeUtf8Unchecked(bytes, pos).cp;
+            const is_break = utf8.isGraphemeBreak(prev, cp, &state, tb.widthMethod());
+            if (pos == 0 and !is_break) {
+                std.debug.print("chunk {d} \"{f}\" continues a grapheme\n", .{ index, std.zig.fmtString(bytes) });
+                return error.TestUnexpectedResult;
+            }
+            prev = cp;
+        }
+    }
+}
+
+fn lineBytes(line: text_buffer_view.VirtualLine, tb: *TextBuffer, out: []u8) []const u8 {
+    var len: usize = 0;
+    for (line.chunks.items) |chunk| {
+        const piece = chunk.chunk.getBytes(tb.memRegistry())[chunk.byte_start_in_chunk..][0..chunk.byte_len];
+        @memcpy(out[len..][0..piece.len], piece);
+        len += piece.len;
+    }
+    return out[0..len];
+}
+
+fn expectSameWrap(edited: *TextBufferView) !void {
+    var bytes: [4096]u8 = undefined;
+    const tb = edited.getTextBuffer();
+    const len = tb.getPlainTextIntoBuffer(&bytes);
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+    const fresh_tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, tb.widthMethod());
+    defer fresh_tb.deinit();
+    fresh_tb.setTabWidth(tb.tabWidth());
+    try fresh_tb.setText(bytes[0..len]);
+    const fresh = try TextBufferView.init(std.testing.allocator, fresh_tb);
+    defer fresh.deinit();
+    fresh.setWrapMode(edited.wrap_mode);
+    fresh.setWrapWidth(edited.wrap_width);
+    fresh.setFirstLineOffset(edited.first_line_offset);
+    fresh.setPreserveWrappedWhitespace(edited.preserve_wrapped_whitespace);
+    const expected = fresh.getVirtualLines();
+    const actual = edited.getVirtualLines();
+    errdefer std.debug.print("text \"{f}\" width {?d} mode {s} method {s}\n", .{ std.zig.fmtString(bytes[0..len]), edited.wrap_width, @tagName(edited.wrap_mode), @tagName(tb.widthMethod()) });
+    try std.testing.expectEqual(expected.len, actual.len);
+    for (expected, actual) |want, got| {
+        try std.testing.expectEqual(want.width_cols, got.width_cols);
+        try std.testing.expectEqual(want.source_line, got.source_line);
+        try std.testing.expectEqual(want.source_col_start, got.source_col_start);
+        try std.testing.expectEqual(want.document_cell_offset, got.document_cell_offset);
+        var want_bytes: [256]u8 = undefined;
+        var got_bytes: [256]u8 = undefined;
+        try std.testing.expectEqualStrings(lineBytes(want, fresh_tb, &want_bytes), lineBytes(got, tb, &got_bytes));
+    }
+}
+
+/// A layout that re-laid out only changed lines equals a full layout of the same rope: the same
+/// chunks, windows, offsets, and line queries.
+fn expectSameAsFullLayout(edited: *TextBufferView, full: *TextBufferView) !void {
+    const expected = full.getVirtualLines();
+    const actual = edited.getVirtualLines();
+    try std.testing.expectEqual(expected.len, actual.len);
+    for (expected, actual) |want, got| {
+        try std.testing.expectEqual(want.chunks.items.len, got.chunks.items.len);
+        for (want.chunks.items, got.chunks.items) |want_chunk, got_chunk| {
+            // Each view owns its truncation ellipsis.
+            var expected_chunk = want_chunk;
+            if (want_chunk.chunk == &full.ellipsis_chunk) expected_chunk.chunk = &edited.ellipsis_chunk;
+            try std.testing.expectEqual(expected_chunk, got_chunk);
+        }
+        var want_fields = want;
+        var got_fields = got;
+        want_fields.chunks = .empty;
+        got_fields.chunks = .empty;
+        try std.testing.expectEqualDeep(want_fields, got_fields);
+    }
+    const want_info = full.getLogicalLineInfo();
+    const got_info = edited.getLogicalLineInfo();
+    inline for (.{ "line_start_cols", "line_width_cols", "line_sources", "line_wraps" }) |field| {
+        try std.testing.expectEqualSlices(u32, @field(want_info, field), @field(got_info, field));
+    }
+    const want_wrap = full.getWrapInfo();
+    const got_wrap = edited.getWrapInfo();
+    try std.testing.expectEqualSlices(u32, want_wrap.line_first_vline, got_wrap.line_first_vline);
+    try std.testing.expectEqualSlices(u32, want_wrap.line_vline_counts, got_wrap.line_vline_counts);
+    const tb = edited.getTextBuffer();
+    for (0..tb.getLineCount()) |row| for (0..tb.lineWidthAt(@intCast(row)) + 2) |col| {
+        try std.testing.expectEqual(full.findVisualLineIndex(@intCast(row), @intCast(col)), edited.findVisualLineIndex(@intCast(row), @intCast(col)));
+    };
+}
+
+/// Measures at the render width and at another width equal those of a view that lays out and
+/// measures every line each time.
+fn expectSameMeasure(edited: *TextBufferView, full: *TextBufferView) !void {
+    for ([_]u32{ edited.wrap_width.?, edited.wrap_width.? + 3 }) |width| {
+        try std.testing.expectEqual(try full.measureForDimensions(width, 24), try edited.measureForDimensions(width, 24));
+    }
+}
+
+// With a first-line offset, line 0's first row is narrower: a line that moves to or from row 0
+// (delete line 0, its undo and redo, a prepended line) is laid out again in both ropes.
+test "TextBufferView a line that moves to or from line 0 wraps for its new row" {
+    const EditBuffer = @import("../edit-buffer.zig").EditBuffer;
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+    for ([_]text_buffer_view.WrapMode{ .char, .word }) |mode| {
+        const edit = try EditBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .unicode, null);
+        defer edit.deinit();
+        var views: [2]*TextBufferView = undefined;
+        for (&views, [_]bool{ false, true }) |*view, full| {
+            view.* = try TextBufferView.init(std.testing.allocator, edit.tb);
+            view.*.force_full_layout = full;
+            view.*.setWrapMode(mode);
+            view.*.setWrapWidth(10);
+            view.*.setFirstLineOffset(5);
+        }
+        defer for (views) |view| view.deinit();
+        try edit.setText("hello\nworld long line");
+        try edit.setCursor(1, 0);
+        try edit.insertText("x");
+        for (0..5) |step| {
+            errdefer std.debug.print("mode {s} step {d}\n", .{ @tagName(mode), step });
+            switch (step) {
+                0 => {},
+                1 => {
+                    try edit.setCursor(0, 0);
+                    try edit.deleteLine();
+                },
+                2 => _ = try edit.undo(),
+                3 => _ = try edit.redo(),
+                4 => {
+                    try edit.setCursor(0, 0);
+                    try edit.insertText("new\n");
+                },
+                else => unreachable,
+            }
+            try expectSameAsFullLayout(views[0], views[1]);
+            try expectSameMeasure(views[0], views[1]);
+        }
+    }
+}
+
+// Each view keeps its layout across the edits of an iteration, as an editor does, and re-lays out
+// only the lines that changed. A twin with `force_full_layout` on the same buffer checks that
+// exactly, and a fresh buffer with the same text checks the edited chunks.
+test "TextBufferView edited text wraps like freshly loaded text" {
+    const EditBuffer = @import("../edit-buffer.zig").EditBuffer;
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+    const tokens = [_][]const u8{
+        "a",              "b",        " ",                  "\t",        "\n",        "\u{65e5}",  "e\u{301}", "\u{1f44d}\u{1f3fd}", "\u{1f468}\u{200d}\u{1f469}",
+        "-",              "\u{200b}", "\u{1f1fa}\u{1f1f8}", "x",         "\u{ac00}",  "\u{301}",   "\u{304b}", "\r\n",               "\r",
+        "word ",          "\u{fe0f}", "\u{200d}",           "\u{1f3fd}", "\u{1f1fa}", "\u{1f1f8}", "\u{1100}", "\u{1161}",           "\u{e33}",
+        "\u{915}\u{94d}", "\u{937}",  ")",                  ",",         "\u{3002}",  "\u{300d}",  "   ",      "\u{3000}",           "\u{00a0}",
+    };
+    const modes = [_]text_buffer_view.WrapMode{ .none, .char, .word };
+    const widths = [_]u32{ 1, 2, 3, 4, 7, 80 };
+    const methods = std.enums.values(@import("../utf8.zig").WidthMethod);
+    var prng = std.Random.DefaultPrng.init(0x0508);
+    const random = prng.random();
+    for (0..300) |iteration| {
+        const edit = try EditBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, methods[iteration % methods.len], null);
+        defer edit.deinit();
+        // One edited view and one full-layout twin per mode and width, all on the same buffer.
+        var views: [modes.len * widths.len][2]*TextBufferView = undefined;
+        for (&views, 0..) |*pair, index| {
+            for (pair, [_]bool{ false, true }) |*view, full| {
+                view.* = try TextBufferView.init(std.testing.allocator, edit.tb);
+                view.*.force_full_layout = full;
+                view.*.setWrapMode(modes[index / widths.len]);
+                view.*.setWrapWidth(widths[index % widths.len]);
+                if (iteration % 3 == 0) view.*.setFirstLineOffset(2);
+                if (iteration % 2 == 1) view.*.setPreserveWrappedWhitespace(true);
+                // A viewport as wide as the wrap width truncates the lines wider than it.
+                if (iteration % 4 == 1) {
+                    view.*.setViewport(.{ .x = 0, .y = 0, .width = widths[index % widths.len], .height = 1_000 });
+                    view.*.setTruncate(true);
+                }
+            }
+        }
+        defer for (views) |pair| for (pair) |view| view.deinit();
+        for (0..14) |step| {
+            errdefer std.debug.print("iteration {d} step {d}\n", .{ iteration, step });
+            const total = edit.tb.rope().totalWeight();
+            switch (random.uintLessThan(u8, 10)) {
+                0, 1 => if (total > 0) {
+                    var start = random.uintAtMost(u32, total);
+                    var end = @min(total, start + random.uintAtMost(u32, 3));
+                    if (edit.tb.cursorUnitBoundsAtOffset(start)) |bounds| start = bounds.start;
+                    if (edit.tb.cursorUnitBoundsAtOffset(end)) |bounds| end = if (bounds.start == end) end else bounds.end;
+                    const start_coords = iter_mod.offsetToCoords(edit.tb.rope(), start).?;
+                    const end_coords = iter_mod.offsetToCoords(edit.tb.rope(), end).?;
+                    try edit.deleteRange(.{ .row = start_coords.row, .col = start_coords.col }, .{ .row = end_coords.row, .col = end_coords.col });
+                },
+                2, 3, 4 => {
+                    var offset = random.uintAtMost(u32, total);
+                    if (edit.tb.cursorUnitBoundsAtOffset(offset)) |bounds| offset = bounds.start;
+                    try edit.setCursorByOffset(offset);
+                    // Also the editor's own stops, which in wcwidth fall inside a grapheme (record 339).
+                    for (0..random.uintLessThan(u8, 3)) |_| edit.moveRight();
+                    // Up to 6 tokens at once is a paste.
+                    for (0..random.intRangeAtMost(usize, 1, 6)) |_| try edit.insertText(tokens[random.uintLessThan(usize, tokens.len)]);
+                },
+                5 => try edit.backspace(),
+                6 => try edit.deleteForward(),
+                7 => _ = edit.undo() catch |err| if (err != error.Stop) return err,
+                8 => _ = edit.redo() catch |err| if (err != error.Stop) return err,
+                9 => if (random.boolean()) {
+                    edit.setTabWidth(if (random.boolean()) 2 else 4);
+                } else for (&views) |*pair| for (pair) |view| {
+                    // One setting per step, so a measure at an unchanged width meets each one.
+                    if (step % 4 == 0) view.setWrapWidth(view.wrap_width.? % 7 + 1);
+                    if (step % 4 == 1) view.setWrapMode(modes[(@backingInt(view.wrap_mode) + 1) % modes.len]);
+                    if (step % 4 == 2) view.setFirstLineOffset(view.first_line_offset ^ 2);
+                    if (step % 4 == 3) view.setPreserveWrappedWhitespace(!view.preserve_wrapped_whitespace);
+                },
+                else => unreachable,
+            }
+            try expectGraphemeBoundaries(edit.tb);
+            // Views read at different times see different ranges of changed lines. A count read
+            // lays out without truncating.
+            for (views) |pair| switch (random.uintLessThan(u8, 5)) {
+                0 => {},
+                1 => _ = pair[0].getVirtualLineCount(),
+                // A measure at the render width lays out; one at another width keeps a ledger.
+                2 => try expectSameMeasure(pair[0], pair[1]),
+                else => {
+                    try expectSameAsFullLayout(pair[0], pair[1]);
+                    if (!pair[0].truncate) try expectSameWrap(pair[0]);
+                    try expectSameMeasure(pair[0], pair[1]);
+                },
+            };
+        }
+    }
 }

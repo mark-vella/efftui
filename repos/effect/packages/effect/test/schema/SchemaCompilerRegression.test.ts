@@ -15,6 +15,36 @@ import { SchemaCompiler, SchemaJITCompiler } from "effect/schema"
 import { deepStrictEqual, strictEqual } from "../utils/assert.ts"
 
 describe("compiler regression contracts", () => {
+  it("removes an earlier default when a missing optional field uses the same JavaScript key", () => {
+    const defaulted = Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("default")))
+    const schema = Schema.make<Schema.Codec<unknown>>(
+      new SchemaAST.Objects([
+        new SchemaAST.PropertySignature(1, defaulted.ast),
+        new SchemaAST.PropertySignature("1", Schema.optionalKey(Schema.String).ast)
+      ], [])
+    )
+    SchemaJITCompiler.enable(schema.ast)
+    const decode = SchemaParser.decodeUnknownSync(schema)
+    deepStrictEqual(decode({}), {})
+    deepStrictEqual(decode({ 1: "present" }), { 1: "present" })
+  })
+
+  it.effect("re-running a compiled Struct decoder keeps earlier results intact", () =>
+    Effect.gen(function*() {
+      let ids = 0
+      const schema = Schema.Struct({
+        id: Schema.Number.pipe(Schema.decode({
+          decode: SchemaGetter.transformEffect(() => Effect.sync(() => ++ids)),
+          encode: SchemaGetter.passthrough()
+        }))
+      })
+      SchemaJITCompiler.enable(schema.ast)
+      const program = SchemaParser.decodeUnknownEffect(schema)({ id: 0 })
+      const first = yield* program
+      const second = yield* program
+      assert.deepStrictEqual([first, second], [{ id: 1 }, { id: 2 }])
+    }))
+
   it("preserves template literal issues after compilation", () => {
     const schema = Schema.TemplateLiteral(["count:", Schema.Int.check(Schema.isGreaterThan(0))])
     const inputs = ["count:1", "count:0", "count:1.5", "invalid", null]

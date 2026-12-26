@@ -13,10 +13,11 @@ const finishReasonMap: Record<string, Response.FinishReason> = {
 
 /** @internal */
 export const resolveFinishReason = (
-  finishReason: string | null | undefined
+  finishReason: string | null | undefined,
+  hasToolCalls = false
 ): Response.FinishReason => {
   if (Predicate.isNullish(finishReason)) {
-    return "other"
+    return hasToolCalls ? "tool-calls" : "other"
   }
   return Object.hasOwn(finishReasonMap, finishReason) ? finishReasonMap[finishReason] : "unknown"
 }
@@ -92,3 +93,12 @@ export class ReasoningDetailsDuplicateTracker {
     }
   }
 }
+
+/**
+ * Tool call input must be a JSON object. Wraps the raw text of malformed
+ * arguments, returned by deferred tool call validation, to send it back.
+ *
+ * @internal
+ */
+export const toToolCallInput = (params: unknown): unknown =>
+  typeof params === "string" ? { INVALID_JSON: params } : params

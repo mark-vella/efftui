@@ -6,6 +6,7 @@
  * fold iterable values while preserving the input as an iterable instead of
  * forcing an array first.
  *
+ * @stability stable
  * @since 2.0.0
  */
 
@@ -51,6 +52,7 @@ import type { NoInfer } from "./Types.ts"
  * Array.from(first10) // => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
  * ```
  *
+ * @stability stable
  * @category constructors
  * @since 2.0.0
  */
@@ -90,6 +92,7 @@ export const makeBy = <A>(f: (i: number) => A, options?: {
  * Array.from(Iterable.range(1, 3)) // => [1, 2, 3]
  * ```
  *
+ * @stability stable
  * @category constructors
  * @since 2.0.0
  */
@@ -118,6 +121,7 @@ export const range = (start: number, end?: number): Iterable<number> => {
  * Array.from(Iterable.replicate("a", 3)) // => ["a", "a", "a"]
  * ```
  *
+ * @stability stable
  * @category constructors
  * @since 2.0.0
  */
@@ -141,6 +145,7 @@ export const replicate: {
  *
  * @see {@link forever} for repeating without an upper bound
  * @see {@link replicate} for repeating a single value
+ * @stability stable
  * @category constructors
  * @since 4.0.0
  */
@@ -165,6 +170,7 @@ export const repeat: {
  * @see {@link repeat} for repeating an iterable a specific number of times
  * @see {@link take} for bounding the unbounded result before materializing it
  *
+ * @stability stable
  * @category constructors
  * @since 4.0.0
  */
@@ -182,6 +188,7 @@ export const forever = <A>(self: Iterable<A>): Iterable<A> => repeat(self, Infin
  * Array.from(Iterable.fromRecord(x)) // => [["a", 1], ["b", 2], ["c", 3]]
  * ```
  *
+ * @stability stable
  * @category converting
  * @since 2.0.0
  */
@@ -213,6 +220,7 @@ export const fromRecord = <K extends string, A>(self: Readonly<Record<K, A>>): I
  * Array.from(withZ) // => ["z", "a", "b", "c"]
  * ```
  *
+ * @stability stable
  * @category combining
  * @since 2.0.0
  */
@@ -232,6 +240,7 @@ export const prepend: {
  * Array.from(Iterable.prependAll([1, 2], ["a", "b"])) // => ["a", "b", 1, 2]
  * ```
  *
+ * @stability stable
  * @category combining
  * @since 2.0.0
  */
@@ -273,6 +282,7 @@ export const prependAll: {
  * @see {@link prepend} for adding one element before the existing elements
  * @see {@link appendAll} for appending all elements from another iterable
  *
+ * @stability stable
  * @category combining
  * @since 2.0.0
  */
@@ -320,6 +330,7 @@ export const append: {
  * @see {@link append} for appending one value instead of another iterable
  * @see {@link prependAll} for yielding another iterable before `self`
  *
+ * @stability stable
  * @category combining
  * @since 2.0.0
  */
@@ -329,24 +340,9 @@ export const appendAll: {
 } = dual(
   2,
   <A, B>(self: Iterable<A>, that: Iterable<B>): Iterable<A | B> => ({
-    [Symbol.iterator]() {
-      const iterA = self[Symbol.iterator]()
-      let doneA = false
-      let iterB: Iterator<B>
-      return {
-        next() {
-          if (!doneA) {
-            const r = iterA.next()
-            if (r.done) {
-              doneA = true
-              iterB = that[Symbol.iterator]()
-              return iterB.next()
-            }
-            return r
-          }
-          return iterB.next()
-        }
-      }
+    *[Symbol.iterator]() {
+      yield* self
+      yield* that
     }
   })
 )
@@ -375,6 +371,7 @@ export const appendAll: {
  * Array.from(runningMax) // => [-Infinity, 3, 3, 4, 4, 5, 9, 9]
  * ```
  *
+ * @stability stable
  * @category folding
  * @since 2.0.0
  */
@@ -382,22 +379,13 @@ export const scan: {
   <B, A>(b: B, f: (b: B, a: A) => B): (self: Iterable<A>) => Iterable<B>
   <A, B>(self: Iterable<A>, b: B, f: (b: B, a: A) => B): Iterable<B>
 } = dual(3, <A, B>(self: Iterable<A>, b: B, f: (b: B, a: A) => B): Iterable<B> => ({
-  [Symbol.iterator]() {
+  *[Symbol.iterator]() {
     let acc = b
-    let iterator: Iterator<A> | undefined
-    function next() {
-      if (iterator === undefined) {
-        iterator = self[Symbol.iterator]()
-        return { done: false, value: acc }
-      }
-      const result = iterator.next()
-      if (result.done) {
-        return result
-      }
-      acc = f(acc, result.value)
-      return { done: false, value: acc }
+    yield acc
+    for (const a of self) {
+      acc = f(acc, a)
+      yield acc
     }
-    return { next }
   }
 }))
 
@@ -413,12 +401,15 @@ export const scan: {
  * Iterable.isEmpty([1, 2, 3]) // => false
  * ```
  *
+ * @stability stable
  * @category guards
  * @since 2.0.0
  */
 export const isEmpty = <A>(self: Iterable<A>): self is Iterable<never> => {
-  const iterator = self[Symbol.iterator]()
-  return iterator.next().done === true
+  for (const _ of self) {
+    return false
+  }
+  return true
 }
 
 /**
@@ -444,6 +435,7 @@ export const isEmpty = <A>(self: Iterable<A>): self is Iterable<never> => {
  * Iterable.size(range) // => 100
  * ```
  *
+ * @stability stable
  * @category getters
  * @since 2.0.0
  */
@@ -481,13 +473,15 @@ export const size = <A>(self: Iterable<A>): number => {
  * doubled // => Option.some(10)
  * ```
  *
+ * @stability stable
  * @category getters
  * @since 2.0.0
  */
 export const head = <A>(self: Iterable<A>): Option<A> => {
-  const iterator = self[Symbol.iterator]()
-  const result = iterator.next()
-  return result.done ? O.none() : O.some(result.value)
+  for (const a of self) {
+    return O.some(a)
+  }
+  return O.none()
 }
 
 /**
@@ -521,14 +515,15 @@ export const head = <A>(self: Iterable<A>): Option<A> => {
  * Iterable.headUnsafe(nonEmpty) // => 1
  * ```
  *
+ * @stability stable
  * @category getters
  * @since 4.0.0
  */
 export const headUnsafe = <A>(self: Iterable<A>): A => {
-  const iterator = self[Symbol.iterator]()
-  const result = iterator.next()
-  if (result.done) throw new Error("headUnsafe: empty iterable")
-  return result.value
+  for (const a of self) {
+    return a
+  }
+  throw new Error("headUnsafe: empty iterable")
 }
 
 /**
@@ -562,6 +557,7 @@ export const headUnsafe = <A>(self: Iterable<A>): A => {
  * Array.from(firstFive) // => [1, 2, 3, 4, 5]
  * ```
  *
+ * @stability stable
  * @category getters
  * @since 2.0.0
  */
@@ -571,17 +567,12 @@ export const take: {
 } = dual(2, <A>(self: Iterable<A>, n: number): Iterable<A> => {
   const count = Count.normalize(n)
   return {
-    [Symbol.iterator]() {
+    *[Symbol.iterator]() {
+      if (count === 0) return
       let i = 0
-      const iterator = self[Symbol.iterator]()
-      return {
-        next() {
-          if (i < count) {
-            i++
-            return iterator.next()
-          }
-          return { done: true, value: undefined }
-        }
+      for (const a of self) {
+        yield a
+        if (++i >= count) return
       }
     }
   }
@@ -619,6 +610,7 @@ export const take: {
  * Array.from(stringPrefix) // => ["a", "b", "c"]
  * ```
  *
+ * @stability stable
  * @category getters
  * @since 2.0.0
  */
@@ -628,17 +620,11 @@ export const takeWhile: {
   <A, B extends A>(self: Iterable<A>, refinement: (a: A, i: number) => a is B): Iterable<B>
   <A>(self: Iterable<A>, predicate: (a: A, i: number) => boolean): Iterable<A>
 } = dual(2, <A>(self: Iterable<A>, predicate: (a: A, i: number) => boolean): Iterable<A> => ({
-  [Symbol.iterator]() {
-    const iterator = self[Symbol.iterator]()
+  *[Symbol.iterator]() {
     let i = 0
-    return {
-      next() {
-        const result = iterator.next()
-        if (result.done || !predicate(result.value, i++)) {
-          return { done: true, value: undefined }
-        }
-        return result
-      }
+    for (const a of self) {
+      if (!predicate(a, i++)) return
+      yield a
     }
   }
 }))
@@ -673,6 +659,7 @@ export const takeWhile: {
  * Array.from(slice) // => [2, 3, 4]
  * ```
  *
+ * @stability stable
  * @category getters
  * @since 2.0.0
  */
@@ -682,19 +669,13 @@ export const drop: {
 } = dual(2, <A>(self: Iterable<A>, n: number): Iterable<A> => {
   const count = Count.normalize(n)
   return {
-    [Symbol.iterator]() {
-      const iterator = self[Symbol.iterator]()
+    *[Symbol.iterator]() {
       let i = 0
-      return {
-        next() {
-          while (i < count) {
-            const result = iterator.next()
-            if (result.done) {
-              return { done: true, value: undefined }
-            }
-            i++
-          }
-          return iterator.next()
+      for (const a of self) {
+        if (i < count) {
+          i++
+        } else {
+          yield a
         }
       }
     }
@@ -738,6 +719,7 @@ export const drop: {
  * findSquareRoot // => Option.some(1)
  * ```
  *
+ * @stability stable
  * @category searching
  * @since 2.0.0
  */
@@ -798,6 +780,7 @@ export const findFirst: {
  * lastString // => Option.some("world")
  * ```
  *
+ * @stability stable
  * @category searching
  * @since 2.0.0
  */
@@ -862,6 +845,7 @@ export const findLast: {
  * Array.from(indexed) // => [[0, "apple"], [1, "banana"], [2, "cherry"]]
  * ```
  *
+ * @stability stable
  * @category zipping
  * @since 2.0.0
  */
@@ -917,6 +901,7 @@ export const zip: {
  * Array.from(totals) // => [21.98, 25.5, 15]
  * ```
  *
+ * @stability stable
  * @category zipping
  * @since 2.0.0
  */
@@ -924,18 +909,20 @@ export const zipWith: {
   <B, A, C>(that: Iterable<B>, f: (a: A, b: B) => C): (self: Iterable<A>) => Iterable<C>
   <A, B, C>(self: Iterable<A>, that: Iterable<B>, f: (a: A, b: B) => C): Iterable<C>
 } = dual(3, <B, A, C>(self: Iterable<A>, that: Iterable<B>, f: (a: A, b: B) => C): Iterable<C> => ({
-  [Symbol.iterator]() {
-    const selfIterator = self[Symbol.iterator]()
-    const thatIterator = that[Symbol.iterator]()
-    return {
-      next() {
-        const selfResult = selfIterator.next()
-        const thatResult = thatIterator.next()
-        if (selfResult.done || thatResult.done) {
-          return { done: true, value: undefined }
-        }
-        return { done: false, value: f(selfResult.value, thatResult.value) }
+  *[Symbol.iterator]() {
+    const iterator = that[Symbol.iterator]()
+    // Only close `that` while it is suspended, not after it finishes or throws.
+    let suspended = true
+    try {
+      for (const a of self) {
+        suspended = false
+        const result = iterator.next()
+        if (result.done) return
+        suspended = true
+        yield f(a, result.value)
       }
+    } finally {
+      if (suspended) iterator.return?.()
     }
   }
 }))
@@ -982,6 +969,7 @@ export const zipWith: {
  * Array.from(css).join("") // => "color: red; font-size: 14px; margin: 10px"
  * ```
  *
+ * @stability stable
  * @category combining
  * @since 2.0.0
  */
@@ -989,23 +977,15 @@ export const intersperse: {
   <B>(middle: B): <A>(self: Iterable<A>) => Iterable<A | B>
   <A, B>(self: Iterable<A>, middle: B): Iterable<A | B>
 } = dual(2, <A, B>(self: Iterable<A>, middle: B): Iterable<A | B> => ({
-  [Symbol.iterator]() {
-    const iterator = self[Symbol.iterator]()
-    let next = iterator.next()
-    let emitted = false
-    return {
-      next() {
-        if (next.done) {
-          return next
-        } else if (emitted) {
-          emitted = false
-          return { done: false, value: middle }
-        }
-        emitted = true
-        const result = next
-        next = iterator.next()
-        return result
+  *[Symbol.iterator]() {
+    let first = true
+    for (const a of self) {
+      if (first) {
+        first = false
+      } else {
+        yield middle
       }
+      yield a
     }
   }
 }))
@@ -1044,6 +1024,7 @@ export const intersperse: {
  * hasAlmostTwo // => true
  * ```
  *
+ * @stability stable
  * @category predicates
  * @since 2.0.0
  */
@@ -1093,6 +1074,7 @@ export const containsWith = <A>(isEquivalent: (self: A, that: A) => boolean): {
  * containsThree([4, 5, 6]) // => false
  * ```
  *
+ * @stability stable
  * @category predicates
  * @since 2.0.0
  */
@@ -1136,6 +1118,7 @@ export const contains: {
  * Array.from(Iterable.take(batchSums, 3)) // => [55, 155, 255]
  * ```
  *
+ * @stability stable
  * @category splitting
  * @since 2.0.0
  */
@@ -1145,26 +1128,17 @@ export const chunksOf: {
 } = dual(2, <A>(self: Iterable<A>, n: number): Iterable<Array<A>> => {
   const safeN = Count.normalizeNonEmpty(n)
   return ({
-    [Symbol.iterator]() {
-      let iterator: Iterator<A> | undefined = self[Symbol.iterator]()
-      return {
-        next() {
-          if (iterator === undefined) {
-            return { done: true, value: undefined }
-          }
-
-          const chunk: Array<A> = []
-          for (let i = 0; i < safeN; i++) {
-            const result = iterator.next()
-            if (result.done) {
-              iterator = undefined
-              return chunk.length === 0 ? { done: true, value: undefined } : { done: false, value: chunk }
-            }
-            chunk.push(result.value)
-          }
-
-          return { done: false, value: chunk }
+    *[Symbol.iterator]() {
+      let chunk: Array<A> = []
+      for (const a of self) {
+        chunk.push(a)
+        if (chunk.length >= safeN) {
+          yield chunk
+          chunk = []
         }
+      }
+      if (chunk.length > 0) {
+        yield chunk
       }
     }
   })
@@ -1202,6 +1176,7 @@ export const chunksOf: {
  * Array.from(scatteredGroups) // => [[1], [2], [1], [2], [1]]
  * ```
  *
+ * @stability stable
  * @category grouping
  * @since 2.0.0
  */
@@ -1211,35 +1186,20 @@ export const groupWith: {
 } = dual(
   2,
   <A>(self: Iterable<A>, isEquivalent: (self: A, that: A) => boolean): Iterable<NonEmptyArray<A>> => ({
-    [Symbol.iterator]() {
-      const iterator = self[Symbol.iterator]()
-      let nextResult: IteratorResult<A> | undefined
-      return {
-        next() {
-          let result: IteratorResult<A>
-          if (nextResult !== undefined) {
-            if (nextResult.done) {
-              return { done: true, value: undefined }
-            }
-            result = nextResult
-            nextResult = undefined
-          } else {
-            result = iterator.next()
-            if (result.done) {
-              return { done: true, value: undefined }
-            }
-          }
-          const chunk: NonEmptyArray<A> = [result.value]
-
-          while (true) {
-            const next = iterator.next()
-            if (next.done || !isEquivalent(result.value, next.value)) {
-              nextResult = next
-              return { done: false, value: chunk }
-            }
-            chunk.push(next.value)
-          }
+    *[Symbol.iterator]() {
+      let chunk: NonEmptyArray<A> | undefined
+      for (const a of self) {
+        if (chunk === undefined) {
+          chunk = [a]
+        } else if (isEquivalent(chunk[0], a)) {
+          chunk.push(a)
+        } else {
+          yield chunk
+          chunk = [a]
         }
+      }
+      if (chunk !== undefined) {
+        yield chunk
       }
     }
   })
@@ -1273,6 +1233,7 @@ export const groupWith: {
  * // Note: Only consecutive equal objects are grouped together
  * ```
  *
+ * @stability stable
  * @category grouping
  * @since 2.0.0
  */
@@ -1327,6 +1288,7 @@ export const group: <A>(self: Iterable<A>) => Iterable<NonEmptyArray<A>> = group
  * evenOdd // => { odd: [1, 3, 5], even: [2, 4, 6] }
  * ```
  *
+ * @stability stable
  * @category grouping
  * @since 2.0.0
  */
@@ -1381,6 +1343,7 @@ const constEmptyIterator: Iterator<never> = {
  * Array.from(Iterable.empty<string>()) // => []
  * ```
  *
+ * @stability stable
  * @category constructors
  * @since 2.0.0
  */
@@ -1418,6 +1381,7 @@ export const empty = <A = never>(): Iterable<A> => constEmpty
  * Array.from(evensOnly) // => [2, 4]
  * ```
  *
+ * @stability stable
  * @category constructors
  * @since 2.0.0
  */
@@ -1453,6 +1417,7 @@ export const of = <A>(a: A): Iterable<A> => [a]
  * )) // => [3, 5, 7]
  * ```
  *
+ * @stability stable
  * @category mapping
  * @since 2.0.0
  */
@@ -1462,17 +1427,10 @@ export const map: {
   ): (self: Iterable<A>) => Iterable<B>
   <A, B>(self: Iterable<A>, f: (a: NoInfer<A>, i: number) => B): Iterable<B>
 } = dual(2, <A, B>(self: Iterable<A>, f: (a: A, i: number) => B): Iterable<B> => ({
-  [Symbol.iterator]() {
-    const iterator = self[Symbol.iterator]()
+  *[Symbol.iterator]() {
     let i = 0
-    return {
-      next() {
-        const result = iterator.next()
-        if (result.done) {
-          return { done: true, value: undefined }
-        }
-        return { done: false, value: f(result.value, i++) }
-      }
+    for (const a of self) {
+      yield f(a, i++)
     }
   }
 }))
@@ -1512,6 +1470,7 @@ export const map: {
  * Array.from(indexed) // => ["a", "b", "b", "c", "c", "c"]
  * ```
  *
+ * @stability stable
  * @category sequencing
  * @since 2.0.0
  */
@@ -1555,30 +1514,15 @@ export const flatMap: {
  * Array.from(flatWithEmpty) // => [1, 2, 3, 4]
  * ```
  *
+ * @stability stable
  * @category sequencing
  * @since 2.0.0
  */
 export const flatten = <A>(self: Iterable<Iterable<A>>): Iterable<A> => ({
-  [Symbol.iterator]() {
-    const outerIterator = self[Symbol.iterator]()
-    let innerIterator: Iterator<A> | undefined
-    function next() {
-      while (true) {
-        if (innerIterator === undefined) {
-          const next = outerIterator.next()
-          if (next.done) {
-            return next
-          }
-          innerIterator = next.value[Symbol.iterator]()
-        }
-        const result = innerIterator.next()
-        if (!result.done) {
-          return result
-        }
-        innerIterator = undefined
-      }
+  *[Symbol.iterator]() {
+    for (const inner of self) {
+      yield* inner
     }
-    return { next }
   }
 })
 
@@ -1627,6 +1571,7 @@ export const flatten = <A>(self: Iterable<Iterable<A>>): Iterable<A> => ({
  * Array.from(evenIndexItems) // => ["0: a", "2: c", "4: e"]
  * ```
  *
+ * @stability stable
  * @category filtering
  * @since 2.0.0
  */
@@ -1636,20 +1581,12 @@ export const filterMap: {
 } = dual(
   2,
   <A, B, X>(self: Iterable<A>, f: (input: A, i: number) => Result<B, X>): Iterable<B> => ({
-    [Symbol.iterator]() {
-      const iterator = self[Symbol.iterator]()
+    *[Symbol.iterator]() {
       let i = 0
-      return {
-        next() {
-          let result = iterator.next()
-          while (!result.done) {
-            const next = f(result.value, i++)
-            if (R.isSuccess(next)) {
-              return { done: false, value: next.success }
-            }
-            result = iterator.next()
-          }
-          return { done: true, value: undefined }
+      for (const a of self) {
+        const result = f(a, i++)
+        if (R.isSuccess(result)) {
+          yield result.success
         }
       }
     }
@@ -1689,6 +1626,7 @@ export const filterMap: {
  * Array.from(indexedUntilC) // => ["0: a", "1: b"]
  * ```
  *
+ * @stability stable
  * @category filtering
  * @since 2.0.0
  */
@@ -1696,21 +1634,12 @@ export const filterMapWhile: {
   <A, B, X>(f: (input: A, i: number) => Result<B, X>): (self: Iterable<A>) => Iterable<B>
   <A, B, X>(self: Iterable<A>, f: (input: A, i: number) => Result<B, X>): Iterable<B>
 } = dual(2, <A, B, X>(self: Iterable<A>, f: (input: A, i: number) => Result<B, X>) => ({
-  [Symbol.iterator]() {
-    const iterator = self[Symbol.iterator]()
+  *[Symbol.iterator]() {
     let i = 0
-    return {
-      next() {
-        const result = iterator.next()
-        if (result.done) {
-          return { done: true, value: undefined }
-        }
-        const next = f(result.value, i++)
-        if (R.isSuccess(next)) {
-          return { done: false, value: next.success }
-        }
-        return { done: true, value: undefined }
-      }
+    for (const a of self) {
+      const result = f(a, i++)
+      if (R.isFailure(result)) return
+      yield result.success
     }
   }
 }))
@@ -1726,23 +1655,16 @@ export const filterMapWhile: {
  * Array.from(Iterable.getSomes([Option.some(1), Option.none(), Option.some(2)])) // => [1, 2]
  * ```
  *
+ * @stability stable
  * @category filtering
  * @since 2.0.0
  */
 export const getSomes = <A>(self: Iterable<Option<A>>): Iterable<A> => {
   return {
-    [Symbol.iterator]() {
-      const iterator = self[Symbol.iterator]()
-      return {
-        next() {
-          let result = iterator.next()
-          while (!result.done) {
-            if (O.isSome(result.value)) {
-              return { done: false, value: result.value.value }
-            }
-            result = iterator.next()
-          }
-          return { done: true, value: undefined }
+    *[Symbol.iterator]() {
+      for (const a of self) {
+        if (O.isSome(a)) {
+          yield a.value
         }
       }
     }
@@ -1765,23 +1687,16 @@ export const getSomes = <A>(self: Iterable<Option<A>>): Iterable<A> => {
  * ])) // => ["err"]
  * ```
  *
+ * @stability stable
  * @category filtering
  * @since 4.0.0
  */
 export const getFailures = <R0, L>(self: Iterable<Result<R0, L>>): Iterable<L> => {
   return {
-    [Symbol.iterator]() {
-      const iterator = self[Symbol.iterator]()
-      return {
-        next() {
-          let result = iterator.next()
-          while (!result.done) {
-            if (R.isFailure(result.value)) {
-              return { done: false, value: result.value.failure }
-            }
-            result = iterator.next()
-          }
-          return { done: true, value: undefined }
+    *[Symbol.iterator]() {
+      for (const a of self) {
+        if (R.isFailure(a)) {
+          yield a.failure
         }
       }
     }
@@ -1804,23 +1719,16 @@ export const getFailures = <R0, L>(self: Iterable<Result<R0, L>>): Iterable<L> =
  * ])) // => [1, 2]
  * ```
  *
+ * @stability stable
  * @category filtering
  * @since 4.0.0
  */
 export const getSuccesses = <R0, L>(self: Iterable<Result<R0, L>>): Iterable<R0> => {
   return {
-    [Symbol.iterator]() {
-      const iterator = self[Symbol.iterator]()
-      return {
-        next() {
-          let result = iterator.next()
-          while (!result.done) {
-            if (R.isSuccess(result.value)) {
-              return { done: false, value: result.value.success }
-            }
-            result = iterator.next()
-          }
-          return { done: true, value: undefined }
+    *[Symbol.iterator]() {
+      for (const a of self) {
+        if (R.isSuccess(a)) {
+          yield a.success
         }
       }
     }
@@ -1867,6 +1775,7 @@ export const getSuccesses = <R0, L>(self: Iterable<Result<R0, L>>): Iterable<R0>
  * Array.from(processed) // => [30, 40, 50]
  * ```
  *
+ * @stability stable
  * @category filtering
  * @since 2.0.0
  */
@@ -1878,19 +1787,11 @@ export const filter: {
 } = dual(
   2,
   <A>(self: Iterable<A>, predicate: (a: A, i: number) => boolean): Iterable<A> => ({
-    [Symbol.iterator]() {
-      const iterator = self[Symbol.iterator]()
+    *[Symbol.iterator]() {
       let i = 0
-      return {
-        next() {
-          let result = iterator.next()
-          while (!result.done) {
-            if (predicate(result.value, i++)) {
-              return { done: false, value: result.value }
-            }
-            result = iterator.next()
-          }
-          return { done: true, value: undefined }
+      for (const a of self) {
+        if (predicate(a, i++)) {
+          yield a
         }
       }
     }
@@ -1939,6 +1840,7 @@ export const filter: {
  * Array.from(foundValues) // => [1, 2, 3]
  * ```
  *
+ * @stability stable
  * @category sequencing
  * @since 4.0.0
  */
@@ -1992,6 +1894,7 @@ export const flatMapNullishOr: {
  * hasString // => true
  * ```
  *
+ * @stability stable
  * @category predicates
  * @since 2.0.0
  */
@@ -2048,21 +1951,26 @@ export const some: {
  * Array.from(collatz) // => [7, 22, 11, 34, 17, 52, 26, 13, 40, 20, 10, 5, 16, 8, 4, 2]
  * ```
  *
+ * @stability stable
  * @category constructors
  * @since 2.0.0
  */
 export const unfold = <B, A>(b: B, f: (b: B) => Option<readonly [A, B]>): Iterable<A> => ({
   [Symbol.iterator]() {
     let next = b
+    let done = false
     return {
       next() {
-        const ab = f(next)
-        if (O.isNone(ab)) {
-          return { done: true, value: undefined }
+        if (!done) {
+          const ab = f(next)
+          if (O.isSome(ab)) {
+            const [a, b] = ab.value
+            next = b
+            return { done: false, value: a }
+          }
+          done = true
         }
-        const [a, b] = ab.value
-        next = b
-        return { done: false, value: a }
+        return { done: true, value: undefined }
       }
     }
   }
@@ -2106,6 +2014,7 @@ export const unfold = <B, A>(b: B, f: (b: B) => Option<readonly [A, B]>): Iterab
  * processed // => [[1, 2], [3, 4], [5, 6]]
  * ```
  *
+ * @stability stable
  * @category traversing
  * @since 2.0.0
  */
@@ -2166,6 +2075,7 @@ export const forEach: {
  * indexed // => ["0: a", "1: b", "2: c"]
  * ```
  *
+ * @stability stable
  * @category folding
  * @since 2.0.0
  */
@@ -2223,6 +2133,7 @@ export const reduce: {
  * Array.from(dedupedFloats) // => [1, 2, 3]
  * ```
  *
+ * @stability stable
  * @category filtering
  * @since 2.0.0
  */
@@ -2230,28 +2141,16 @@ export const dedupeAdjacentWith: {
   <A>(isEquivalent: (self: A, that: A) => boolean): (self: Iterable<A>) => Iterable<A>
   <A>(self: Iterable<A>, isEquivalent: (self: A, that: A) => boolean): Iterable<A>
 } = dual(2, <A>(self: Iterable<A>, isEquivalent: (self: A, that: A) => boolean): Iterable<A> => ({
-  [Symbol.iterator]() {
-    const iterator = self[Symbol.iterator]()
+  *[Symbol.iterator]() {
     let first = true
     let last: A
-    function next(): IteratorResult<A> {
-      const result = iterator.next()
-      if (result.done) {
-        return { done: true, value: undefined }
-      }
-      if (first) {
+    for (const a of self) {
+      if (first || !isEquivalent(last!, a)) {
         first = false
-        last = result.value
-        return result
+        last = a
+        yield a
       }
-      const current = result.value
-      if (isEquivalent(last, current)) {
-        return next()
-      }
-      last = current
-      return result
     }
-    return { next }
   }
 }))
 
@@ -2290,6 +2189,7 @@ export const dedupeAdjacentWith: {
  * Array.from(cleanedData) // => [100, 101, 102, 100]
  * ```
  *
+ * @stability stable
  * @category filtering
  * @since 2.0.0
  */
@@ -2336,6 +2236,7 @@ export const dedupeAdjacent: <A>(self: Iterable<A>) => Iterable<A> = dedupeAdjac
  * Array.from(testCases) // => ["admin_can_read", "admin_can_write", "admin_can_delete", "user_can_read", "user_can_write", "user_can_delete"]
  * ```
  *
+ * @stability stable
  * @category combining
  * @since 2.0.0
  */
@@ -2345,35 +2246,22 @@ export const cartesianWith: {
 } = dual(
   3,
   <A, B, C>(self: Iterable<A>, that: Iterable<B>, f: (a: A, b: B) => C): Iterable<C> => ({
-    [Symbol.iterator]() {
-      const cache: Array<B> = []
-      let iterator: Iterator<B> | undefined
-      let done = false
-      const replay: Iterable<B> = {
-        [Symbol.iterator]() {
-          let index = 0
-          return {
-            next(): IteratorResult<B> {
-              if (index < cache.length) {
-                return { done: false, value: cache[index++] }
-              }
-              if (done) {
-                return { done: true, value: undefined }
-              }
-              iterator ??= that[Symbol.iterator]()
-              const result = iterator.next()
-              if (result.done) {
-                done = true
-                return { done: true, value: undefined }
-              }
-              cache.push(result.value)
-              index++
-              return result
-            }
+    *[Symbol.iterator]() {
+      // `that` may be single-use, so cache it during the first pass and replay it afterwards.
+      let cache: Array<B> | undefined
+      for (const a of self) {
+        if (cache === undefined) {
+          cache = []
+          for (const b of that) {
+            cache.push(b)
+            yield f(a, b)
+          }
+        } else {
+          for (const b of cache) {
+            yield f(a, b)
           }
         }
       }
-      return flatMap(self, (a) => map(replay, (b) => f(a, b)))[Symbol.iterator]()
     }
   })
 )
@@ -2410,6 +2298,7 @@ export const cartesianWith: {
  * Array.from(withEmpty) // => []
  * ```
  *
+ * @stability stable
  * @category combining
  * @since 2.0.0
  */
@@ -2432,6 +2321,7 @@ export const cartesian: {
  * Iterable.countBy([1, 2, 3, 4, 5], (n) => n % 2 === 0) // => 2
  * ```
  *
+ * @stability stable
  * @category folding
  * @since 3.16.0
  */

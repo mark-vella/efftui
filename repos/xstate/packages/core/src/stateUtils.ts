@@ -1,100 +1,169 @@
+import {
+  assertMachineInvariants,
+  assertTransitionEnsures,
+  type TransitionEnsures
+} from './contracts.ts';
+import { reject, isRejection, assertRejectionResult } from './rejections.ts';
+import type { TransitionRejection } from './rejections.ts';
 import isDevelopment from '#is-development';
-import { MachineSnapshot, cloneMachineSnapshot } from './State.ts';
+import { xstateError } from './xstateError.ts';
+import { cloneMachineSnapshot } from './State.ts';
 import type { StateNode } from './StateNode.ts';
 import {
   createAfterEvent,
-  createAfterEventId,
   createDoneStateEvent,
   createInvokeTimeoutEvent,
-  createInvokeTimeoutEventId,
-  createTimeoutEvent,
-  createTimeoutEventId
+  createTimeoutEvent
 } from './eventUtils.ts';
+import {
+  getBuiltInTimerIdentity,
+  getTimerKey,
+  matchesTimerKey,
+  readTimerKey
+} from './timerKey.ts';
 import {
   XSTATE_INIT,
   STATE_DELIMITER,
   STATE_IDENTIFIER,
+  XSTATE_REJECTION,
   XSTATE_STOP,
   XSTATE_TIMER
 } from './constants.ts';
 import {
+  defineOwnProperty,
+  describeMachine,
+  fail,
   getEventOutput,
   isErrorEvent,
+  isFn,
+  isPromise,
+  isStr,
   matchesEvent,
-  matchesEventDescriptor
+  matchesEventDescriptor,
+  noop,
+  normalizeTarget,
+  resolveOutput,
+  toArray,
+  toStatePath,
+  toTransitionConfigArray
 } from './utils.ts';
 import {
   AnyEventObject,
   AnyMachineSnapshot,
-  AnyStateMachine,
   AnyStateNode,
   AnyTransitionDefinition,
   DelayedTransitionDefinition,
   EventObject,
-  ExecutableActionObject,
+  ExecutableEffect,
   HistoryValue,
   MachineContext,
   StateValue,
   TransitionDefinition,
+  TimerKey,
   AnyAction,
   AnyTransitionConfig,
   AnyActor,
   AnyActorScope,
-  DoneStateEvent
+  DoneStateEvent,
+  EnqueueObject
 } from './types.ts';
 import {
-  resolveOutput,
-  normalizeTarget,
-  toArray,
-  toStatePath,
-  resolveReferencedActor,
-  toTransitionConfigArray
-} from './utils.ts';
-import { builtInActions } from './actions.ts';
-import {
   assertChildIdFree,
+  discardSpawnedActors,
+  createChildActorRef,
+  completeSpawnAllocation
+} from './spawn.ts';
+import {
+  assertRaiseEvent,
   createEnqueueObject,
+  createSpawnEffect,
+  lateEnqueueCall,
   createTerminationEffect,
   closeTransitionEnqueue,
   createTransitionEnqueue,
-  lateEnqueueCall,
+  createEmitEffect,
   createSendToEffect,
   deriveDeferredStarts,
   mergeContextPatch,
   resolveActionsWithContext
 } from './transitionActions.ts';
 import { parseDurationToMilliseconds } from './delay.ts';
-import { transitionEffectSignal, transitionEffectTargets } from './system.ts';
+import {
+  beginTransitionSelection,
+  transitionEffectSignal
+} from './transitionSelection.ts';
 import { isInertActorScope } from './inertActorScope.ts';
 import {
   getActorScopeParent,
-  isLazyActorScope,
   withActorSelfAndParent,
   withActorScope
 } from './actorScope.ts';
 
 type AnyStateNodeIterable = Iterable<AnyStateNode>;
 
-function getConfiguredDelayValue(
-  delay: number | string,
-  delaySource: Record<string, any>
+const EMPTY_RESULT = {
+  targets: undefined,
+  context: undefined,
+  actions: undefined,
+  internalEvents: undefined,
+  input: undefined
+};
+
+function makeBaseArgs(
+  context: MachineContext,
+  event: EventObject,
+  children: AnyMachineSnapshot['children'],
+  sources: AnyMachineSnapshot['machine']['sources'],
+  extra?: Record<string, unknown>
 ) {
-  if (typeof delay !== 'string') {
-    return delay;
-  }
+  return {
+    context,
+    event,
+    output: getEventOutput(event),
+    children,
+    actions: sources.actions,
+    actors: sources.actors,
+    guards: sources.guards,
+    delays: sources.delays,
+    ...extra
+  };
+}
 
-  const referencedDelay = delaySource[delay];
-  if (referencedDelay !== undefined) {
-    return referencedDelay;
-  }
-
-  const parsedDelay = parseDurationToMilliseconds(delay);
-  if (parsedDelay === undefined) {
-    throw new Error(
-      `Invalid delay "${delay}": not a configured delay name or a valid duration string (e.g. "500ms", "1.5s", "PT1M30S").`
+function assertValidRejection(
+  res: any,
+  schemas: any,
+  hasEffects: boolean
+): void {
+  assertRejectionResult(res, schemas);
+  if (hasEffects) {
+    fail(
+      'A rejecting transition cannot enqueue effects. Check rejection conditions before calling enq.'
     );
   }
-  return parsedDelay;
+}
+
+function findDoneEvent(
+  queue: AnyEventObject[],
+  stateId: string
+): DoneStateEvent | undefined {
+  return queue.find(
+    (e) =>
+      e.type === 'xstate.done.state' &&
+      (e as DoneStateEvent).stateId === stateId
+  ) as DoneStateEvent | undefined;
+}
+
+function clonePatch(
+  snapshot: AnyMachineSnapshot,
+  context: MachineContext | undefined,
+  children: AnyMachineSnapshot['children'] | undefined
+): AnyMachineSnapshot {
+  return context !== undefined || children
+    ? cloneMachineSnapshot(snapshot, {
+        ...(context !== undefined && { context }),
+        ...(children && { children })
+      })
+    : snapshot;
 }
 
 function resolveDelay(
@@ -107,16 +176,18 @@ function resolveDelay(
     input?: Record<string, unknown>;
   }
 ) {
-  if (typeof delay === 'function') {
-    return delay(args);
+  let resolved: any = delay;
+  if (isStr(delay)) {
+    resolved = delaySource[delay] ?? parseDurationToMilliseconds(delay);
+    if (resolved === undefined) {
+      fail(
+        isDevelopment
+          ? `Invalid delay "${delay}": not a configured delay name or a valid duration string (e.g. "500ms", "1.5s", "PT1M30S").`
+          : xstateError(9, delay)
+      );
+    }
   }
-
-  const configuredDelay = getConfiguredDelayValue(delay, delaySource);
-  if (typeof configuredDelay === 'function') {
-    return configuredDelay(args);
-  }
-
-  return configuredDelay;
+  return isFn(resolved) ? resolved(args) : resolved;
 }
 
 function getStateInput(snapshot: AnyMachineSnapshot, stateNodeId: string) {
@@ -155,16 +226,19 @@ export function getProperAncestors(
   return ancestors;
 }
 
+function getActiveParents(nodes: AnyStateNodeIterable) {
+  const parents = new Set<AnyStateNode>();
+  for (const node of nodes) {
+    if (node.parent) parents.add(node.parent);
+  }
+  return parents;
+}
+
 export function getAllStateNodes(
   stateNodes: Iterable<AnyStateNode>
 ): Set<AnyStateNode> {
   const nodeSet = new Set(stateNodes);
-  const activeParentSet = new Set<AnyStateNode>();
-  for (const stateNode of nodeSet) {
-    if (stateNode.parent) {
-      activeParentSet.add(stateNode.parent);
-    }
-  }
+  const activeParentSet = getActiveParents(nodeSet);
 
   // add descendants
   for (const s of nodeSet) {
@@ -247,7 +321,11 @@ export function getStateValue(
 
     const stateValue: StateValue = {};
     for (const childStateNode of childStateNodes) {
-      stateValue[childStateNode.key] = getValueFromAdj(childStateNode);
+      defineOwnProperty(
+        stateValue,
+        childStateNode.key,
+        getValueFromAdj(childStateNode)
+      );
     }
 
     return stateValue;
@@ -271,40 +349,10 @@ export function isInFinalState(
     );
   }
 
-  return stateNode.type === 'final';
+  return stateNode.type === 'final' && stateNodeSet.has(stateNode);
 }
 
 export const isStateId = (str: string) => str[0] === STATE_IDENTIFIER;
-
-function getLegacyEventType(event: EventObject): string | undefined {
-  switch (event.type) {
-    case 'xstate.done.actor':
-    case 'xstate.error.actor':
-      return `${event.type}.${(event as any).actorId}`;
-    case 'xstate.snapshot.actor':
-      return `xstate.snapshot.${(event as any).actorId}`;
-    case 'xstate.done.state':
-      return `xstate.done.state.${(event as any).stateId}`;
-    case 'xstate.after':
-      return `xstate.after.${(event as any).delay}.${(event as any).stateId}`;
-    case 'xstate.timeout':
-      return `xstate.timeout.${(event as any).stateId}`;
-    case 'xstate.timeout.actor':
-      return `xstate.timeout.actor.${(event as any).actorId}`;
-    default:
-      return undefined;
-  }
-}
-
-function getEventTypeAliases(event: EventObject): string[] {
-  const legacyType = getLegacyEventType(event);
-  return legacyType ? [event.type, legacyType] : [event.type];
-}
-
-export function getEventDescriptorKey(event: EventObject): string {
-  const legacyType = getLegacyEventType(event);
-  return legacyType ? `${event.type}|${legacyType}` : event.type;
-}
 
 export function matchesActorSession(
   event: EventObject,
@@ -324,86 +372,16 @@ export function matchesActorSession(
   );
 }
 
-function normalizeLegacyInternalEvent(
-  event: EventObject,
-  machine: AnyStateMachine
-): EventObject {
-  if (
-    event.type === 'xstate.done.actor' ||
-    event.type === 'xstate.error.actor' ||
-    event.type === 'xstate.snapshot.actor' ||
-    event.type === 'xstate.done.state' ||
-    event.type === 'xstate.after' ||
-    event.type === 'xstate.timeout' ||
-    event.type === 'xstate.timeout.actor'
-  ) {
-    return event;
-  }
-
-  const normalizeWithId = (
-    prefix: string,
-    type: string,
-    idKey: 'actorId' | 'stateId'
-  ) =>
-    event.type.startsWith(prefix)
-      ? {
-          ...event,
-          type,
-          [idKey]: (event as any)[idKey] ?? event.type.slice(prefix.length)
-        }
-      : undefined;
-
-  const normalized =
-    normalizeWithId('xstate.done.actor.', 'xstate.done.actor', 'actorId') ??
-    normalizeWithId('xstate.error.actor.', 'xstate.error.actor', 'actorId') ??
-    normalizeWithId('xstate.snapshot.', 'xstate.snapshot.actor', 'actorId') ??
-    normalizeWithId('xstate.done.state.', 'xstate.done.state', 'stateId') ??
-    normalizeWithId(
-      'xstate.timeout.actor.',
-      'xstate.timeout.actor',
-      'actorId'
-    ) ??
-    normalizeWithId('xstate.timeout.', 'xstate.timeout', 'stateId');
-
-  if (normalized) {
-    return normalized;
-  }
-
-  const afterPrefix = 'xstate.after.';
-  if (!event.type.startsWith(afterPrefix)) {
-    return event;
-  }
-
-  const stateId = [...machine.idMap.keys()]
-    .sort((a, b) => b.length - a.length)
-    .find((id) => event.type.endsWith(`.${id}`));
-  if (!stateId) {
-    return event;
-  }
-  const delayText = event.type.slice(afterPrefix.length, -stateId.length - 1);
-  return {
-    ...event,
-    type: 'xstate.after',
-    delay: Number.isNaN(+delayText) ? delayText : +delayText,
-    stateId
-  } as AnyEventObject;
-}
-
 export function getCandidates<TEvent extends EventObject>(
   stateNode: StateNode<any, TEvent>,
   event: TEvent
 ): Array<TransitionDefinition<any, TEvent>> {
-  const eventTypes = getEventTypeAliases(event);
-  const exactMatches = eventTypes.flatMap(
-    (eventType) => stateNode.transitions.get(eventType) ?? []
-  );
+  const exactMatches = stateNode.transitions.get(event.type) ?? [];
   const wildcardCandidates = [...stateNode.transitions.keys()]
     .filter(
       (eventDescriptor) =>
-        !eventTypes.includes(eventDescriptor) &&
-        eventTypes.some((eventType) =>
-          matchesEventDescriptor(eventType, eventDescriptor)
-        )
+        eventDescriptor !== event.type &&
+        matchesEventDescriptor(event.type, eventDescriptor)
     )
     .sort((a, b) => b.length - a.length)
     .flatMap((key) => stateNode.transitions.get(key)!);
@@ -415,7 +393,7 @@ export function getCandidates<TEvent extends EventObject>(
 
 function scheduleDelayedEvent(
   stateNode: AnyStateNode,
-  timerId: string,
+  timerEvent: AnyEventObject,
   resolveEvent: (args: any) => AnyEventObject,
   resolveScheduledDelay: (x: {
     context: MachineContext;
@@ -426,15 +404,14 @@ function scheduleDelayedEvent(
 ) {
   const oldEntry = stateNode.entry;
   stateNode.entry = (x: any, enq: any) => {
-    const result =
-      typeof oldEntry === 'function' ? oldEntry(x, enq) : undefined;
+    const result = isFn(oldEntry) ? oldEntry(x, enq) : undefined;
     // The entry context patch is applied by the caller after this wrapper returns.
     const context =
       result?.context !== undefined
         ? mergeContextPatch(x.context, result.context)
         : x.context;
+    // Built-in timers have no id: the event identifies them.
     enq.raise(resolveEvent(x) as any, {
-      id: timerId,
       delay: resolveScheduledDelay({
         context,
         event: x.event,
@@ -446,8 +423,8 @@ function scheduleDelayedEvent(
   };
   const oldExit = stateNode.exit;
   stateNode.exit = (_: any, enq: any) => {
-    enq.cancel(timerId);
-    return typeof oldExit === 'function' ? oldExit(_, enq) : undefined;
+    enq.cancel({ event: getBuiltInTimerIdentity(timerEvent)! });
+    return isFn(oldExit) ? oldExit(_, enq) : undefined;
   };
 }
 
@@ -458,16 +435,14 @@ export function getDelayedTransitions(
   const afterConfig = stateNode.config.after;
   const timeoutConfig = (stateNode.config as any).timeout;
   const onTimeoutConfig = (stateNode.config as any).onTimeout;
-  const invokeDefs = stateNode.invoke.filter(
-    (invokeDef) => invokeDef.timeout !== undefined
-  );
+  const invokeDefs = stateNode.invoke.filter((d) => d.timeout !== undefined);
 
-  if (!afterConfig && timeoutConfig === undefined && invokeDefs.length === 0) {
+  if (!afterConfig && timeoutConfig === undefined && !invokeDefs.length) {
     return [];
   }
 
   if (isDevelopment && timeoutConfig !== undefined && !onTimeoutConfig) {
-    throw new Error(
+    fail(
       `State "${stateNode.id}" has \`timeout\` but no \`onTimeout\` transition.`
     );
   }
@@ -475,138 +450,95 @@ export function getDelayedTransitions(
   if (isDevelopment) {
     for (const invokeDef of invokeDefs) {
       if (!invokeDef.onTimeout) {
-        throw new Error(
+        fail(
           `Invoke on state "${stateNode.id}" has \`timeout\` but no \`onTimeout\` transition.`
         );
       }
     }
   }
 
-  // Every delayed transition — `after`, state-level `timeout`/`onTimeout`, and
-  // invoke-level `timeout`/`onTimeout` — has the same shape: an event raised on
-  // entry (and cancelled on exit) plus a transition that catches it. They
-  // differ only in the event raised, the transition(s) caught, and whether the
-  // delay resolves against the machine's `delays` map (invoke timeouts do not).
-  //
-  // `xstate.timeout` is a dedicated event category so a state-level `timeout`
-  // cannot collide with an explicit `after` entry on the same state. Invoke
-  // timeouts are scheduled on the enclosing state; completion transitions
-  // cancel the timer separately, so it clears even when the parent stays active.
-  const sources: Array<{
-    event: AnyEventObject;
-    timerId: string;
-    resolveEvent?: (args: any) => AnyEventObject;
-    eventMatcher?: (
-      event: EventObject,
-      snapshot: AnyMachineSnapshot
-    ) => boolean;
-    delay: any;
-    transitions: unknown;
-    fromDelaysMap: boolean;
-  }> = [];
+  const result: Array<
+    DelayedTransitionDefinition<MachineContext, EventObject>
+  > = [];
+  const addDelayed = (
+    event: AnyEventObject,
+    delay: any,
+    transitions: unknown,
+    name: string,
+    fromDelaysMap: boolean,
+    resolveEvent?: (args: any) => AnyEventObject,
+    eventMatcher?: (event: EventObject, snapshot: AnyMachineSnapshot) => boolean
+  ) => {
+    scheduleDelayedEvent(stateNode, event, resolveEvent ?? (() => event), (x) =>
+      resolveDelay(delay, fromDelaysMap ? x.delays : {}, {
+        context: x.context,
+        event: x.event,
+        stateNode,
+        input: x.input
+      })
+    );
+    const { type: eventType, ...eventPattern } = event;
+    const definedPattern: Record<string, unknown> = {};
+    for (const k in eventPattern) {
+      if (eventPattern[k] !== undefined) definedPattern[k] = eventPattern[k];
+    }
+    for (const transition of toTransitionConfigArray(
+      transitions as any,
+      name,
+      stateNode.id
+    )) {
+      result.push({
+        ...formatTransition(stateNode, eventType, {
+          ...transition,
+          event: eventType,
+          matches: { ...transition.matches, ...definedPattern },
+          _eventMatcher: eventMatcher
+        } as AnyTransitionConfig),
+        delay
+      });
+    }
+  };
 
   if (afterConfig) {
     for (const key of Object.keys(afterConfig)) {
       const delay = Number.isNaN(+key) ? key : +key;
-      sources.push({
-        event: createAfterEvent(delay, stateNode.id),
-        timerId: createAfterEventId(delay, stateNode.id),
+      addDelayed(
+        createAfterEvent(delay, stateNode.id),
         delay,
-        transitions: afterConfig[key],
-        fromDelaysMap: true
-      });
+        afterConfig[key],
+        `after.${key}`,
+        true
+      );
     }
   }
 
   if (timeoutConfig !== undefined && onTimeoutConfig) {
-    sources.push({
-      event: createTimeoutEvent(stateNode.id),
-      timerId: createTimeoutEventId(stateNode.id),
-      delay: timeoutConfig,
-      transitions: onTimeoutConfig,
-      fromDelaysMap: true
-    });
+    addDelayed(
+      createTimeoutEvent(stateNode.id),
+      timeoutConfig,
+      onTimeoutConfig,
+      'onTimeout',
+      true
+    );
   }
 
   for (const invokeDef of invokeDefs) {
-    sources.push({
-      event: createInvokeTimeoutEvent(invokeDef.id),
-      timerId: createInvokeTimeoutEventId(invokeDef.id),
-      resolveEvent: ({ children }: any) =>
+    addDelayed(
+      createInvokeTimeoutEvent(invokeDef.id),
+      invokeDef.timeout!,
+      invokeDef.onTimeout,
+      'invoke.onTimeout',
+      false,
+      ({ children }: any) =>
         createInvokeTimeoutEvent(
           invokeDef.id,
           children[invokeDef.id]?.sessionId
         ),
-      eventMatcher: (event, snapshot) =>
-        matchesActorSession(event, snapshot, invokeDef.id),
-      delay: invokeDef.timeout!,
-      transitions: invokeDef.onTimeout,
-      fromDelaysMap: false
-    });
-  }
-
-  // `delay` here is the raw config value, retained only as metadata on the
-  // transition definition — the live delay is resolved at runtime in the
-  // scheduled entry action, so no eager resolution is needed.
-  const delayedTransitions: Array<
-    AnyTransitionConfig & {
-      event: string;
-      delay: any;
-      _eventMatcher?: (
-        event: EventObject,
-        snapshot: AnyMachineSnapshot
-      ) => boolean;
-    }
-  > = [];
-
-  for (const {
-    event,
-    timerId,
-    resolveEvent,
-    eventMatcher,
-    delay,
-    transitions,
-    fromDelaysMap
-  } of sources) {
-    scheduleDelayedEvent(
-      stateNode,
-      timerId,
-      resolveEvent ?? (() => event),
-      (x) =>
-        resolveDelay(delay, fromDelaysMap ? x.delays : {}, {
-          context: x.context,
-          event: x.event,
-          stateNode,
-          input: x.input
-        })
+      (event, snapshot) => matchesActorSession(event, snapshot, invokeDef.id)
     );
-    const { type: eventType, ...eventPattern } = event;
-    for (const transition of toTransitionConfigArray(transitions as any)) {
-      delayedTransitions.push({
-        ...transition,
-        matches: {
-          ...transition.matches,
-          ...Object.fromEntries(
-            Object.entries(eventPattern).filter(
-              ([, value]) => value !== undefined
-            )
-          )
-        },
-        event: eventType,
-        delay,
-        _eventMatcher: eventMatcher
-      });
-    }
   }
 
-  return delayedTransitions.map((delayedTransition) => ({
-    ...formatTransition(
-      stateNode,
-      delayedTransition.event,
-      delayedTransition as AnyTransitionConfig
-    ),
-    delay: delayedTransition.delay
-  }));
+  return result;
 }
 
 export function formatTransition(
@@ -614,37 +546,49 @@ export function formatTransition(
   descriptor: string,
   transitionConfig: AnyTransitionConfig
 ): AnyTransitionDefinition {
-  const normalizedTarget = normalizeTarget(transitionConfig.target);
-  const reenter = transitionConfig.reenter ?? false;
-  const target = resolveTarget(stateNode, normalizedTarget);
+  const { cond, actions, guard } = transitionConfig as any;
+  const removedKey =
+    cond !== undefined
+      ? '"cond"'
+      : actions !== undefined
+        ? '"actions"'
+        : guard !== undefined && !isFn(guard)
+          ? 'an object-form "guard"'
+          : undefined;
+  if (removedKey) {
+    fail(
+      isDevelopment
+        ? `Transition "${descriptor || 'always'}" in state "${stateNode.id}" uses ${removedKey}, which was removed in v6. Use a transition function.`
+        : xstateError(10, descriptor || 'always', stateNode.id, removedKey)
+    );
+  }
+  const target = resolveTarget(
+    stateNode,
+    normalizeTarget(transitionConfig.target)
+  );
   assertLegalTargetSet(stateNode, target);
 
   const transition = {
     ...transitionConfig,
     target,
     source: stateNode,
-    reenter,
+    reenter: transitionConfig.reenter ?? false,
     eventType: descriptor,
-    toJSON: () => ({
-      ...transition,
-      source: `#${stateNode.id}`,
-      target: target ? target.map((t) => `#${t.id}`) : undefined
-    })
+    toJSON: () => transitionDefinitionToJSON(transition)
   };
 
   return transition;
 }
 
-function isStateNodeDescendantOf(
-  stateNode: AnyStateNode,
-  ancestor: AnyStateNode
-): boolean {
-  for (let current = stateNode.parent; current; current = current.parent) {
-    if (current === ancestor) {
-      return true;
-    }
-  }
-  return false;
+function transitionDefinitionToJSON(
+  transition: AnyTransitionDefinition
+): Record<string, unknown> {
+  const { definition: _, ...serializableTransition } = transition;
+  return {
+    ...serializableTransition,
+    source: `#${transition.source.id}`,
+    target: transition.target?.map((target) => `#${target.id}`)
+  };
 }
 
 function getLeastCommonStateNodeAncestor(
@@ -652,21 +596,11 @@ function getLeastCommonStateNodeAncestor(
   right: AnyStateNode
 ): AnyStateNode | undefined {
   const leftAncestors = new Set<AnyStateNode>();
-  for (
-    let current: AnyStateNode | undefined = left;
-    current;
-    current = current.parent
-  ) {
-    leftAncestors.add(current);
+  for (let cur: AnyStateNode | undefined = left; cur; cur = cur.parent) {
+    leftAncestors.add(cur);
   }
-  for (
-    let current: AnyStateNode | undefined = right;
-    current;
-    current = current.parent
-  ) {
-    if (leftAncestors.has(current)) {
-      return current;
-    }
+  for (let cur: AnyStateNode | undefined = right; cur; cur = cur.parent) {
+    if (leftAncestors.has(cur)) return cur;
   }
   return undefined;
 }
@@ -678,89 +612,50 @@ function assertLegalTargetSet(
   if (!targets || targets.length < 2) {
     return;
   }
-  for (let leftIndex = 0; leftIndex < targets.length; leftIndex++) {
-    for (
-      let rightIndex = leftIndex + 1;
-      rightIndex < targets.length;
-      rightIndex++
-    ) {
-      const left = targets[leftIndex];
-      const right = targets[rightIndex];
-      const commonAncestor = getLeastCommonStateNodeAncestor(left, right);
+  for (let i = 0; i < targets.length; i++) {
+    for (let j = i + 1; j < targets.length; j++) {
+      const left = targets[i];
+      const right = targets[j];
       if (
         left === right ||
-        isStateNodeDescendantOf(left, right) ||
-        isStateNodeDescendantOf(right, left) ||
-        commonAncestor?.type !== 'parallel'
+        isDescendant(left, right) ||
+        isDescendant(right, left) ||
+        getLeastCommonStateNodeAncestor(left, right)?.type !== 'parallel'
       ) {
-        throw new Error(
+        fail(
           isDevelopment
             ? `Invalid transition definition for state node '${source.id}': target set is not a legal SCXML configuration.`
-            : `Invalid target set for '${source.id}'`
+            : xstateError(11, source.id)
         );
       }
     }
   }
 }
 
-/**
- * Collects route transitions from all descendants with explicit IDs. Called
- * once on the root node to avoid O(N²) repeated traversals.
- */
-export function formatRouteTransitions(rootStateNode: AnyStateNode): void {
+/** The id map already lists descendants in document order. */
+export function formatRouteTransitions(root: AnyStateNode): void {
   const routeTransitions: AnyTransitionDefinition[] = [];
-  const collectRoutes = (states: Record<string, AnyStateNode>) => {
-    Object.values(states).forEach((sn) => {
-      if (sn.config.route && sn.config.id) {
-        const routeId = sn.config.id;
-        const routeConfig = sn.config.route;
-        const routeMatches = ({ event }: { event: any }) =>
-          event.to === `#${routeId}`;
+  for (const node of root.machine.idMap.values()) {
+    const { route, id } = node.config;
+    if (node === root || !route || !id) continue;
 
-        if (typeof routeConfig === 'function') {
-          // Transition-style route: the function is the guard and resolver.
-          // Returning undefined/false blocks the route; returning true or a
-          // config object allows it.
-          routeTransitions.push(
-            formatTransition(rootStateNode, 'xstate.route', {
-              guard: routeMatches,
-              to: (args: any) => {
-                const result = routeConfig(args);
-                if (!result) {
-                  return undefined;
-                }
-                return {
-                  ...(result === true ? {} : result),
-                  target: `#${routeId}`
-                };
-              }
-            } as AnyTransitionConfig)
-          );
-          if (sn.states) {
-            collectRoutes(sn.states);
+    const target = `#${id}`;
+    const guard = ({ event }: { event: any }) => event.to === target;
+    const config: AnyTransitionConfig = isFn(route)
+      ? ({
+          guard,
+          to: (args: any) => {
+            const result = route(args);
+            return result
+              ? { ...(result === true ? {} : result), target }
+              : undefined;
           }
-          return;
-        }
-
-        const { guard: _guard, ...routeOptions } = routeConfig as any;
-        const transition: AnyTransitionConfig = {
-          ...routeOptions,
-          guard: routeMatches,
-          target: `#${routeId}`
-        };
-
-        routeTransitions.push(
-          formatTransition(rootStateNode, 'xstate.route', transition)
-        );
-      }
-      if (sn.states) {
-        collectRoutes(sn.states);
-      }
-    });
-  };
-  collectRoutes(rootStateNode.states);
-  if (routeTransitions.length > 0) {
-    rootStateNode.transitions.set('xstate.route', routeTransitions as any);
+        } as AnyTransitionConfig)
+      : { ...(route as any), guard, target };
+    routeTransitions.push(formatTransition(root, 'xstate.route', config));
+  }
+  if (routeTransitions.length) {
+    root.transitions.set('xstate.route', routeTransitions as any);
   }
 }
 
@@ -769,11 +664,10 @@ function resolveTarget(
   targets: ReadonlyArray<string | AnyStateNode> | undefined
 ): ReadonlyArray<AnyStateNode> | undefined {
   if (targets === undefined) {
-    // an undefined target signals that the state node should not transition from that state when receiving that event
     return undefined;
   }
   return targets.map((target) => {
-    if (typeof target !== 'string') {
+    if (!isStr(target)) {
       return target;
     }
     if (isStateId(target)) {
@@ -781,31 +675,26 @@ function resolveTarget(
     }
 
     const isInternalTarget = target[0] === STATE_DELIMITER;
-    // If internal target is defined on machine,
-    // do not include machine key on target
     if (isInternalTarget && !stateNode.parent) {
       return getStateNodeByPath(stateNode, target.slice(1));
     }
-    const resolvedTarget = isInternalTarget ? stateNode.key + target : target;
-    if (stateNode.parent) {
-      try {
-        const targetStateNode = getStateNodeByPath(
-          stateNode.parent,
-          resolvedTarget
-        );
-        return targetStateNode;
-      } catch (err: any) {
-        throw new Error(
-          isDevelopment
-            ? `Invalid transition definition for state node '${stateNode.id}':\n${err.message}`
-            : `Invalid transition for '${stateNode.id}': ${err.message}`
-        );
-      }
-    } else {
-      throw new Error(
+    if (!stateNode.parent) {
+      fail(
         isDevelopment
           ? `Invalid target: "${target}" is not a valid target from the root node. Did you mean ".${target}"?`
-          : `Invalid target: "${target}"`
+          : xstateError(13, target)
+      );
+    }
+    try {
+      return getStateNodeByPath(
+        stateNode.parent,
+        isInternalTarget ? stateNode.key + target : target
+      );
+    } catch (err: any) {
+      fail(
+        isDevelopment
+          ? `Invalid transition definition for state node '${stateNode.id}':\n${err.message}`
+          : xstateError(12, stateNode.id, err.message)
       );
     }
   });
@@ -816,18 +705,17 @@ function resolveHistoryDefaultTransition(
 ): AnyTransitionDefinition {
   const normalizedTarget = normalizeTarget(stateNode.config.target);
   if (!normalizedTarget) {
-    if (stateNode.parent!.type === 'parallel') {
-      return {
-        target: [stateNode.parent!],
-        source: stateNode,
-        reenter: false,
-        eventType: '' as any
-      };
-    }
-    return stateNode.parent!.initial as AnyTransitionDefinition;
+    return stateNode.parent!.type === 'parallel'
+      ? {
+          target: [stateNode.parent!],
+          source: stateNode,
+          reenter: false,
+          eventType: '' as any
+        }
+      : (stateNode.parent!.initial as AnyTransitionDefinition);
   }
   const target = normalizedTarget.map((t) =>
-    typeof t === 'string' ? getStateNodeByPath(stateNode.parent!, t) : t
+    isStr(t) ? getStateNodeByPath(stateNode.parent!, t) : t
   );
   assertLegalTargetSet(stateNode, target);
   return {
@@ -845,7 +733,20 @@ function isHistoryNode(
   return stateNode.type === 'history';
 }
 
-function getInitialStateNodes(stateNode: AnyStateNode) {
+/**
+ * Returns the state nodes active when `stateNode` is entered by default: the
+ * node, its initial descendants, and their ancestors below it.
+ *
+ * @experimental
+ */
+export function getInitialStateNodes(stateNode: AnyStateNode) {
+  return collectInitialNodes(stateNode);
+}
+
+function collectInitialNodes(
+  stateNode: AnyStateNode,
+  defaults?: AnyStateNode[]
+) {
   const set = new Set<AnyStateNode>();
 
   function iter(descStateNode: AnyStateNode): void {
@@ -854,6 +755,7 @@ function getInitialStateNodes(stateNode: AnyStateNode) {
     }
     set.add(descStateNode);
     if (descStateNode.type === 'compound') {
+      defaults?.push(descStateNode);
       for (const target of descStateNode.initial.target ?? []) {
         iter(target);
       }
@@ -876,15 +778,14 @@ function getInitialStateNodes(stateNode: AnyStateNode) {
 
 /** Returns the child state node from its relative `stateKey`, or throws. */
 function getStateNode(stateNode: AnyStateNode, stateKey: string): AnyStateNode {
-  if (isStateId(stateKey)) {
-    return stateNode.machine.getStateNodeById(stateKey);
-  }
   const result = stateNode.states?.[stateKey];
   if (!result) {
-    throw new Error(
-      isDevelopment && !stateNode.states
-        ? `Unable to retrieve child state '${stateKey}' from '${stateNode.id}'; no child states exist.`
-        : `Child state '${stateKey}' does not exist on '${stateNode.id}'`
+    fail(
+      isDevelopment
+        ? stateNode.states
+          ? `Child state '${stateKey}' does not exist on '${stateNode.id}'`
+          : `Unable to retrieve child state '${stateKey}' from '${stateNode.id}'; no child states exist.`
+        : xstateError(14, stateKey, stateNode.id)
     );
   }
   return result;
@@ -895,28 +796,19 @@ function getStateNode(stateNode: AnyStateNode, stateKey: string): AnyStateNode {
  *
  * @param statePath The string or string array relative path to the state node.
  */
-export function getStateNodeByPath(
+function getStateNodeByPath(
   stateNode: AnyStateNode,
   statePath: string | string[]
 ): AnyStateNode {
-  if (typeof statePath === 'string' && isStateId(statePath)) {
-    try {
-      return stateNode.machine.getStateNodeById(statePath);
-    } catch {
-      // try individual paths
-      // throw e;
-    }
+  if (isStr(statePath) && isStateId(statePath)) {
+    return stateNode.machine.getStateNodeById(statePath);
   }
-  const arrayStatePath = toStatePath(statePath).slice();
-  let currentStateNode: AnyStateNode = stateNode;
-  while (arrayStatePath.length) {
-    const key = arrayStatePath.shift()!;
-    if (!key.length) {
-      break;
-    }
-    currentStateNode = getStateNode(currentStateNode, key);
+  let cur: AnyStateNode = stateNode;
+  for (const key of toStatePath(statePath)) {
+    if (!key.length) break;
+    cur = getStateNode(cur, key);
   }
-  return currentStateNode;
+  return cur;
 }
 
 /**
@@ -929,147 +821,109 @@ export function getStateNodes(
   stateNode: AnyStateNode,
   stateValue: StateValue
 ): Array<AnyStateNode> {
-  if (typeof stateValue === 'string') {
+  if (isStr(stateValue)) {
     const childStateNode = stateNode.states[stateValue];
     if (!childStateNode) {
-      throw new Error(
-        `State '${stateValue}' does not exist on '${stateNode.id}'`
+      fail(
+        isDevelopment
+          ? `State '${stateValue}' does not exist on '${stateNode.id}'`
+          : xstateError(14, stateValue, stateNode.id)
       );
     }
     return [stateNode, childStateNode];
   }
 
-  const childStateKeys = Object.keys(stateValue);
-  const childStateNodes = new Array<AnyStateNode>(childStateKeys.length);
   const allStateNodes: Array<AnyStateNode> = [
     stateNode.machine.root,
     stateNode
   ];
-
-  for (let i = 0; i < childStateKeys.length; i++) {
-    const subStateNode = getStateNode(stateNode, childStateKeys[i]);
-    childStateNodes[i] = subStateNode;
-    allStateNodes.push(subStateNode);
-  }
-
-  for (let i = 0; i < childStateKeys.length; i++) {
-    allStateNodes.push(
-      ...getStateNodes(childStateNodes[i], stateValue[childStateKeys[i]]!)
-    );
+  const childEntries = Object.keys(stateValue).map((key) => {
+    const child = getStateNode(stateNode, key);
+    allStateNodes.push(child);
+    return [child, stateValue[key]!] as const;
+  });
+  for (const [child, subValue] of childEntries) {
+    allStateNodes.push(...getStateNodes(child, subValue));
   }
 
   return allStateNodes;
 }
 
-export type TransitionSelectionResult = {
-  enabled: boolean;
-  result: unknown;
-  reusable: boolean;
-};
+export type TransitionSelectionResult =
+  | {
+      enabled: boolean;
+      result: unknown;
+      reusable: true;
+      operations: ReturnType<typeof createTransitionSelection>['operations'];
+    }
+  | { enabled: true; result: undefined; reusable: false };
 
 export type TransitionSelectionResults = Map<
   AnyTransitionDefinition,
   TransitionSelectionResult
 >;
 
-export function transitionNode<
-  TContext extends MachineContext,
-  TEvent extends EventObject
->(
-  stateNode: AnyStateNode,
-  stateValue: StateValue,
-  snapshot: MachineSnapshot<
-    TContext,
-    TEvent,
-    any,
-    any,
-    any,
-    any,
-    any,
-    any // TStateSchema
-  >,
-  event: TEvent,
+export function selectEventTransitions(
+  root: AnyStateNode,
+  snapshot: AnyMachineSnapshot,
+  event: AnyEventObject,
   actorScope: AnyActorScope,
   selectionResults?: TransitionSelectionResults
-): Array<TransitionDefinition<TContext, TEvent>> | undefined {
-  // leaf node
-  if (typeof stateValue === 'string') {
-    const childStateNode = getStateNode(stateNode, stateValue);
-    const next = childStateNode.next(
-      snapshot,
-      event,
-      actorScope,
-      selectionResults
-    );
+): AnyTransitionDefinition[] {
+  const transitions: AnyTransitionDefinition[] = [];
+  let checked: Set<AnyStateNode> | undefined;
 
-    if (!next || !next.length) {
-      return stateNode.next(snapshot, event, actorScope, selectionResults);
-    }
-
-    return next;
-  }
-
-  const subStateKeys = Object.keys(stateValue);
-  const subStateKey = subStateKeys[0];
-
-  if (subStateKeys.length === 1) {
-    const childStateNode = getStateNode(stateNode, subStateKey);
-    const next = transitionNode(
-      childStateNode,
-      stateValue[subStateKey]!,
-      snapshot,
-      event,
-      actorScope,
-      selectionResults
-    );
-
-    if (!next || !next.length) {
-      return stateNode.next(snapshot, event, actorScope, selectionResults);
-    }
-
-    return next;
-  }
-
-  const allInnerTransitions: Array<TransitionDefinition<TContext, TEvent>> = [];
-
-  for (const subStateKey of subStateKeys) {
-    const subStateValue = stateValue[subStateKey];
-
-    if (!subStateValue) {
-      continue;
-    }
-
-    const subStateNode = getStateNode(stateNode, subStateKey);
-    const innerTransitions = transitionNode(
-      subStateNode,
-      subStateValue,
-      snapshot,
-      event,
-      actorScope,
-      selectionResults
-    );
-    if (innerTransitions) {
-      allInnerTransitions.push(...innerTransitions);
+  function selectFromLeaf(leaf: AnyStateNode) {
+    // A previous leaf already selected at a shared ancestor or searched
+    // above it. In either case, there is no need to evaluate it again.
+    for (
+      let node: AnyStateNode | undefined = leaf;
+      node && !checked?.has(node);
+      node = node.parent
+    ) {
+      checked?.add(node);
+      const selected = node.next(snapshot, event, actorScope, selectionResults);
+      if (selected?.length) {
+        transitions.push(...selected);
+        break;
+      }
     }
   }
 
-  if (!allInnerTransitions.length) {
-    return stateNode.next(snapshot, event, actorScope, selectionResults);
+  function visit(node: AnyStateNode, value: StateValue) {
+    if (typeof value === 'string') {
+      selectFromLeaf(getStateNode(node, value));
+      return;
+    }
+
+    const keys = Object.keys(value);
+    if (keys.length === 0) {
+      selectFromLeaf(node);
+      return;
+    }
+    if (keys.length > 1) {
+      checked ??= new Set();
+      keys.sort(
+        (a, b) => getStateNode(node, a).order - getStateNode(node, b).order
+      );
+    }
+    for (const key of keys) {
+      visit(getStateNode(node, key), value[key]!);
+    }
   }
 
-  return allInnerTransitions;
+  visit(root, snapshot.value);
+  return transitions;
 }
 
 function isDescendant(
   childStateNode: AnyStateNode,
   parentStateNode: AnyStateNode
 ): boolean {
-  let marker = childStateNode;
-  while (marker.parent && marker.parent !== parentStateNode) {
-    marker = marker.parent;
-  }
-
-  return marker.parent === parentStateNode;
+  return (
+    childStateNode.order > parentStateNode.order &&
+    childStateNode.order <= parentStateNode._lastOrder
+  );
 }
 
 function hasDescendantState(
@@ -1085,23 +939,25 @@ function hasDescendantState(
   return false;
 }
 
-function hasIntersection<T>(s1: Iterable<T>, s2: Iterable<T>): boolean {
-  const s1Size =
-    s1 instanceof Set ? s1.size : Array.isArray(s1) ? s1.length : undefined;
-  const s2Size =
-    s2 instanceof Set ? s2.size : Array.isArray(s2) ? s2.length : undefined;
-
-  if (s1Size !== undefined && s2Size !== undefined && s2Size < s1Size) {
-    [s1, s2] = [s2, s1];
-  }
-
-  const set1 = s1 instanceof Set ? s1 : new Set(s1);
-  for (const item of s2) {
-    if (set1.has(item)) {
-      return true;
-    }
-  }
-  return false;
+export function selectNonConflictingTransitions(
+  transitions: AnyTransitionDefinition[],
+  snapshot: AnyMachineSnapshot,
+  event: EventObject,
+  actorScope: AnyActorScope,
+  selectionResults: TransitionSelectionResults
+): AnyTransitionDefinition[] {
+  return removeConflictingTransitions(
+    transitions,
+    new Set(snapshot.nodes),
+    snapshot,
+    createTransitionResultResolver(
+      snapshot,
+      event,
+      actorScope,
+      false,
+      selectionResults
+    )
+  );
 }
 
 function removeConflictingTransitions(
@@ -1111,41 +967,92 @@ function removeConflictingTransitions(
   resolveTransition: TransitionResultResolver
 ): Array<AnyTransitionDefinition> {
   const filteredTransitions = new Set<AnyTransitionDefinition>();
-  const exitSets = new Map<AnyTransitionDefinition, Array<AnyStateNode>>();
+  const conflictSets = new Map<AnyTransitionDefinition, Array<AnyStateNode>>();
+  let activeChildren: Map<AnyStateNode, AnyStateNode[]> | undefined;
 
-  const getExitSet = (transition: AnyTransitionDefinition) => {
-    let exitSet = exitSets.get(transition);
-    if (!exitSet) {
-      exitSet = computeExitSet(
+  const getConflictSet = (transition: AnyTransitionDefinition) => {
+    let conflictSet = conflictSets.get(transition);
+    if (!conflictSet) {
+      activeChildren ??= indexActiveChildren(stateNodeSet);
+      conflictSet = computeExitSet(
         [transition],
         stateNodeSet,
+        activeChildren,
         snapshot,
         resolveTransition
       );
-      exitSets.set(transition, exitSet);
+      if (!conflictSet.length) {
+        const { targets } = resolveTransition(transition);
+        if (targets?.length) {
+          // A non-reentering transition whose domain narrows from an ancestor
+          // to an active leaf (e.g. a parallel state targeting one of its
+          // atomic regions) exits no descendants, but would enter that leaf
+          // if another transition exited it. A plain non-reentering self-target
+          // on an atomic leaf has `domain === transition.source` and neither
+          // exits nor enters any state, so it must not conflict with sibling
+          // transitions.
+          const domain = getTransitionDomain(
+            transition,
+            snapshot.historyValue,
+            resolveTransition
+          );
+          if (domain && domain !== transition.source) {
+            conflictSet.push(domain);
+          }
+        }
+      }
+      conflictSets.set(transition, conflictSet);
     }
 
-    return exitSet;
+    return conflictSet;
   };
 
+  // The conflict sets of the kept transitions are pairwise disjoint, so each
+  // state node is owned by at most one of them and a conflict is a single lookup.
+  const owners = new Map<AnyStateNode, AnyTransitionDefinition>();
+  // The first kept transition has nothing to conflict with, so its conflict set
+  // (which can evaluate a `to` function) is only computed once another
+  // transition needs to be compared with it.
+  let unclaimed: AnyTransitionDefinition | undefined;
+
   for (const t1 of enabledTransitions) {
+    if (!filteredTransitions.size) {
+      filteredTransitions.add(t1);
+      unclaimed = t1;
+      continue;
+    }
+    const conflictSet1 = getConflictSet(t1);
+    if (unclaimed) {
+      for (const stateNode of getConflictSet(unclaimed)) {
+        owners.set(stateNode, unclaimed);
+      }
+      unclaimed = undefined;
+    }
     let t1Preempted = false;
     const transitionsToRemove = new Set<AnyTransitionDefinition>();
-    for (const t2 of filteredTransitions) {
-      if (hasIntersection(getExitSet(t1), getExitSet(t2))) {
-        if (isDescendant(t1.source, t2.source)) {
-          transitionsToRemove.add(t2);
-        } else {
-          t1Preempted = true;
-          break;
-        }
+    for (const stateNode of conflictSet1) {
+      const t2 = owners.get(stateNode);
+      if (!t2 || transitionsToRemove.has(t2)) {
+        continue;
+      }
+      if (isDescendant(t1.source, t2.source)) {
+        transitionsToRemove.add(t2);
+      } else {
+        t1Preempted = true;
+        break;
       }
     }
     if (!t1Preempted) {
       for (const t3 of transitionsToRemove) {
         filteredTransitions.delete(t3);
+        for (const stateNode of getConflictSet(t3)) {
+          owners.delete(stateNode);
+        }
       }
       filteredTransitions.add(t1);
+      for (const stateNode of conflictSet1) {
+        owners.set(stateNode, t1);
+      }
     }
   }
 
@@ -1154,7 +1061,10 @@ function removeConflictingTransitions(
 
 type ResolvableTransition = Parameters<typeof getTransitionResult>[0];
 type TransitionResultResolver = (
-  transition: ResolvableTransition
+  transition: ResolvableTransition,
+  // Whether the caller applies the result's `context` and `input`, rather
+  // than only reading its targets
+  applied?: boolean
 ) => ReturnType<typeof getTransitionResult>;
 
 function createTransitionResultResolver(
@@ -1167,14 +1077,9 @@ function createTransitionResultResolver(
   let cache:
     | Map<ResolvableTransition, ReturnType<typeof getTransitionResult>>
     | undefined;
-  return (transition) => {
-    if (!transition.to) {
-      return getTransitionResult(transition, snapshot, event, actorScope, {
-        resolveActions,
-        selectionResult: selectionResults?.get(
-          transition as AnyTransitionDefinition
-        )
-      });
+  return (transition, applied) => {
+    if (!transition.to && !applied) {
+      return resolveStaticTransition(transition);
     }
     let result = cache?.get(transition);
     if (!result) {
@@ -1192,10 +1097,9 @@ function createTransitionResultResolver(
 
 function getEffectiveTargetStates(
   transition: Pick<AnyTransitionDefinition, 'target' | 'source'>,
-  snapshot: AnyMachineSnapshot,
+  historyValue: HistoryValue,
   resolveTransition: TransitionResultResolver
 ): Array<AnyStateNode> {
-  const historyValue = snapshot.historyValue;
   const { targets } = resolveTransition(transition);
   if (!targets) {
     return [];
@@ -1212,7 +1116,7 @@ function getEffectiveTargetStates(
       } else {
         for (const node of getEffectiveTargetStates(
           resolveHistoryDefaultTransition(targetNode),
-          snapshot,
+          historyValue,
           resolveTransition
         )) {
           targetSet.add(node);
@@ -1252,12 +1156,12 @@ function narrowParallelDomain(
 
 function getTransitionDomain(
   transition: AnyTransitionDefinition,
-  snapshot: AnyMachineSnapshot,
+  historyValue: HistoryValue,
   resolveTransition: TransitionResultResolver
 ): AnyStateNode | undefined {
   const targetStates = getEffectiveTargetStates(
     transition,
-    snapshot,
+    historyValue,
     resolveTransition
   );
 
@@ -1309,13 +1213,21 @@ function getTransitionDomain(
       : narrowParallelDomain(transition.source, targetStates);
   }
 
-  const [head, ...tail] = targetStates.concat(transition.source);
+  const sourceAndTargets = targetStates.concat(transition.source);
+  const [head, ...tail] = sourceAndTargets;
   // Find the least common ancestor (LCA) of the source and effective targets.
   for (const ancestor of getProperAncestors(head, undefined)) {
     if (tail.every((sn) => isDescendant(sn, ancestor))) {
-      // A cross-region transition (source in one parallel region, targets in
-      // another) only exits the region containing its targets; the source
-      // region and other sibling regions stay put unless it reenters.
+      if (
+        ancestor.type === 'parallel' &&
+        narrowParallelDomain(ancestor, sourceAndTargets) === ancestor
+      ) {
+        // SCXML includes the parallel state in the exit set when a transition
+        // crosses its regions.
+        return getProperAncestors(ancestor, undefined).find(
+          (parent) => parent.type === 'compound'
+        );
+      }
       return reenter ? ancestor : narrowParallelDomain(ancestor, targetStates);
     }
   }
@@ -1328,9 +1240,42 @@ function getTransitionDomain(
   return narrowParallelDomain(transition.source.machine.root, targetStates);
 }
 
+/**
+ * Maps each state node to its active children, so that walking the active part
+ * of a subtree never enumerates inactive siblings. Costs O(active nodes).
+ */
+function indexActiveChildren(
+  stateNodeSet: Set<AnyStateNode>
+): Map<AnyStateNode, AnyStateNode[]> {
+  const activeChildren = new Map<AnyStateNode, AnyStateNode[]>();
+  for (const stateNode of stateNodeSet) {
+    const parent = stateNode.parent;
+    if (!parent) continue;
+    const siblings = activeChildren.get(parent);
+    if (siblings) {
+      siblings.push(stateNode);
+    } else {
+      activeChildren.set(parent, [stateNode]);
+    }
+  }
+  return activeChildren;
+}
+
+function addActiveDescendants(
+  stateNode: AnyStateNode,
+  activeChildren: Map<AnyStateNode, AnyStateNode[]>,
+  result: Set<AnyStateNode>
+): void {
+  for (const child of activeChildren.get(stateNode) ?? []) {
+    result.add(child);
+    addActiveDescendants(child, activeChildren, result);
+  }
+}
+
 function computeExitSet(
   transitions: Array<AnyTransitionDefinition>,
   stateNodeSet: Set<AnyStateNode>,
+  activeChildren: Map<AnyStateNode, AnyStateNode[]>,
   snapshot: AnyMachineSnapshot,
   resolveTransition: TransitionResultResolver
 ): Array<AnyStateNode> {
@@ -1341,7 +1286,7 @@ function computeExitSet(
     if (targets?.length) {
       const domain = getTransitionDomain(
         transition,
-        snapshot,
+        snapshot.historyValue,
         resolveTransition
       );
 
@@ -1349,8 +1294,11 @@ function computeExitSet(
         statesToExit.add(domain);
       }
 
-      for (const stateNode of stateNodeSet) {
-        if (isDescendant(stateNode, domain!)) {
+      if (domain) {
+        addActiveDescendants(domain, activeChildren, statesToExit);
+      } else {
+        // A root transition with no domain exits the whole configuration
+        for (const stateNode of stateNodeSet) {
           statesToExit.add(stateNode);
         }
       }
@@ -1360,50 +1308,43 @@ function computeExitSet(
   return [...statesToExit];
 }
 
-type Microstep = readonly [
+export type Microstep = readonly [
   AnyMachineSnapshot,
-  ExecutableActionObject[],
+  ExecutableEffect[],
   // The transitions taken in this microstep, when recorded by `macrostep()`
   transitions?: AnyTransitionDefinition[]
 ];
 
-export function initialMicrostep(
-  root: AnyStateNode,
+/** @internal */
+export function getContextSpawnEffects(snapshot: AnyMachineSnapshot) {
+  return Object.values(snapshot.children)
+    .filter(Boolean)
+    .map((actor) => createSpawnEffect(actor as AnyActor));
+}
+
+/** @internal */
+export function initialMacrostep(
   preInitialState: AnyMachineSnapshot,
   actorScope: AnyActorScope,
   initEvent: AnyEventObject,
-  internalQueue: AnyEventObject[]
-): Microstep {
+  contextEffects = getContextSpawnEffects(preInitialState)
+) {
+  const root = preInitialState.machine.root;
+  const internalQueue: AnyEventObject[] = [];
   root.machine._microstepHooks?.begin(actorScope.self);
-  const initialStateNodes = [...getInitialStateNodes(root)];
-  const statesForDefaultEntry = new Set<AnyStateNode>();
-  const collectDefaultEntryStates = (stateNode: AnyStateNode): void => {
-    if (stateNode.type === 'compound') {
-      statesForDefaultEntry.add(stateNode);
-      for (const target of stateNode.initial.target ?? []) {
-        collectDefaultEntryStates(target);
-      }
-    } else if (stateNode.type === 'parallel') {
-      for (const child of getChildren(stateNode)) {
-        collectDefaultEntryStates(child);
-      }
-    }
-  };
-  collectDefaultEntryStates(root);
-  return microstep(
+  const defaults: AnyStateNode[] = [];
+  const nodes = collectInitialNodes(root, defaults);
+  // Ancestors of deep targets are active but skip their default entry.
+  const parents = getActiveParents(nodes);
+  const [snapshot, effects] = microstep(
     [
       {
-        target: initialStateNodes.filter(
-          (stateNode) =>
-            !initialStateNodes.some(
-              (other) => other !== stateNode && isDescendant(other, stateNode)
-            )
-        ),
+        target: [...nodes].filter((node) => !parents.has(node)),
         source: root,
         reenter: true,
         eventType: null as any,
         toJSON: null as any,
-        _statesForDefaultEntry: [...statesForDefaultEntry]
+        _statesForDefaultEntry: defaults
       } as AnyTransitionDefinition
     ],
     preInitialState,
@@ -1412,6 +1353,218 @@ export function initialMicrostep(
     true,
     internalQueue
   );
+  return macrostep(snapshot, initEvent, actorScope, internalQueue, [
+    [snapshot, [...contextEffects, ...effects], []]
+  ]);
+}
+
+/**
+ * Computes the states that `transitions` enter (SCXML `computeEntrySet`).
+ * `domainHistoryValue` resolves transition domains; `historyValue` resolves
+ * the history targets that are entered.
+ */
+function computeEntrySet(
+  transitions: Array<AnyTransitionDefinition>,
+  domainHistoryValue: HistoryValue,
+  historyValue: HistoryValue,
+  resolveTransition: TransitionResultResolver,
+  isActive: (stateNode: AnyStateNode) => boolean
+) {
+  const statesToEnter = new Set<AnyStateNode>();
+  // those are states that were directly targeted or indirectly targeted by the explicit target
+  // in other words, those are states for which initial actions should be executed
+  // when we target `#deep_child` initial actions of its ancestors shouldn't be executed
+  const statesForDefaultEntry = new Set<AnyStateNode>();
+  const historyDefaultsByParent = new Map<
+    AnyStateNode,
+    AnyTransitionDefinition[]
+  >();
+  const addAncestorStatesToEnter = (
+    ancestors: AnyStateNode[],
+    reentrancyDomain: AnyStateNode | undefined
+  ) => {
+    for (const anc of ancestors) {
+      if (!reentrancyDomain || isDescendant(anc, reentrancyDomain)) {
+        statesToEnter.add(anc);
+      }
+      if (anc.type === 'parallel') {
+        for (const child of getChildren(anc)) {
+          if (!hasDescendantState(statesToEnter, child)) {
+            statesToEnter.add(child);
+            addDescendantStatesToEnter(child);
+          }
+        }
+      }
+    }
+  };
+
+  const addTargetsToEnter = (
+    nodes: readonly AnyStateNode[],
+    ancestorStop: AnyStateNode | undefined,
+    skipHistory?: boolean,
+    defaultEntryNode?: AnyStateNode
+  ) => {
+    for (const s of nodes) {
+      if (!skipHistory || !isHistoryNode(s)) {
+        statesToEnter.add(s);
+      }
+    }
+    if (defaultEntryNode) {
+      statesForDefaultEntry.add(defaultEntryNode);
+    }
+    for (const s of nodes) {
+      addDescendantStatesToEnter(s);
+    }
+    for (const s of nodes) {
+      addAncestorStatesToEnter(getProperAncestors(s, ancestorStop), undefined);
+    }
+  };
+
+  const addDescendantStatesToEnter = (stateNode: AnyStateNode) => {
+    if (isHistoryNode(stateNode)) {
+      if (historyValue[stateNode.id]) {
+        addTargetsToEnter(historyValue[stateNode.id], stateNode.parent);
+      } else {
+        const historyDefaultTransition =
+          resolveHistoryDefaultTransition(stateNode);
+        const historyParent = stateNode.parent!;
+        if (historyDefaultTransition === historyParent.initial) {
+          statesForDefaultEntry.add(historyParent);
+        } else {
+          const defaults = historyDefaultsByParent.get(historyParent) ?? [];
+          defaults.push(historyDefaultTransition);
+          historyDefaultsByParent.set(historyParent, defaults);
+        }
+        addTargetsToEnter(
+          resolveTransition(historyDefaultTransition).targets ?? [],
+          stateNode.parent
+        );
+      }
+      return;
+    }
+
+    if (stateNode.type === 'compound') {
+      addTargetsToEnter(
+        resolveTransition(stateNode.initial).targets ?? [],
+        stateNode,
+        true,
+        stateNode
+      );
+      return;
+    }
+
+    if (stateNode.type === 'parallel') {
+      for (const child of getChildren(stateNode)) {
+        if (!hasDescendantState(statesToEnter, child)) {
+          statesToEnter.add(child);
+          statesForDefaultEntry.add(child);
+          addDescendantStatesToEnter(child);
+        }
+      }
+    }
+  };
+
+  const enteredTargetsByTransition = new Map<
+    AnyTransitionDefinition,
+    Set<AnyStateNode>
+  >();
+  const retainedTargets = new Set<AnyStateNode>();
+  for (const transition of transitions) {
+    const domain = getTransitionDomain(
+      transition,
+      domainHistoryValue,
+      resolveTransition
+    );
+
+    const { targets, reenter } = resolveTransition(transition);
+    const enteredTargets = new Set<AnyStateNode>();
+    enteredTargetsByTransition.set(transition, enteredTargets);
+
+    for (const targetNode of targets ?? []) {
+      if (
+        !isHistoryNode(targetNode) &&
+        (transition.source !== targetNode ||
+          transition.source !== domain ||
+          reenter)
+      ) {
+        if (targetNode === domain && isActive(targetNode)) {
+          // The domain is not exited, so an active target that is the domain
+          // (the machine root or a parallel region) stays active. Only its
+          // descendants are reset.
+          retainedTargets.add(targetNode);
+        } else {
+          enteredTargets.add(targetNode);
+          statesToEnter.add(targetNode);
+          statesForDefaultEntry.add(targetNode);
+        }
+      }
+      addDescendantStatesToEnter(targetNode);
+    }
+    const targetStates = getEffectiveTargetStates(
+      transition,
+      historyValue,
+      resolveTransition
+    );
+    for (const s of targetStates) {
+      const ancestors = getProperAncestors(s, domain);
+      if (domain?.type === 'parallel') {
+        ancestors.push(domain);
+      }
+      addAncestorStatesToEnter(
+        ancestors,
+        !transition.source.parent && reenter ? undefined : domain
+      );
+    }
+    if (targets?.length && reenter && domain === transition.source) {
+      // A reentering transition whose domain is its own source exits and
+      // reenters the source, so the source must be entered explicitly —
+      // it has no ancestor inside the domain to add it.
+      statesToEnter.add(transition.source);
+    }
+  }
+
+  return {
+    statesToEnter,
+    statesForDefaultEntry,
+    historyDefaultsByParent,
+    enteredTargetsByTransition,
+    retainedTargets
+  };
+}
+
+const resolveStaticTransition: TransitionResultResolver = (transition) => ({
+  targets: transition.target as AnyStateNode[] | undefined,
+  context: undefined,
+  reenter: transition.reenter,
+  actions: undefined,
+  internalEvents: undefined,
+  input: undefined
+});
+
+/**
+ * Returns the state nodes that `transition` enters, including the default
+ * descendants and the ancestors it enters, without running it. The
+ * transition's `target` and `reenter` are used as given, so pass a resolved
+ * transition, such as one returned by `getMicrosteps()`, for a function
+ * transition. History targets resolve from `historyValue`, which defaults to
+ * no recorded history.
+ *
+ * @experimental
+ */
+export function getTransitionEntrySet(
+  transition: AnyTransitionDefinition,
+  historyValue: HistoryValue = {}
+): AnyStateNode[] {
+  return [
+    ...computeEntrySet(
+      [transition],
+      historyValue,
+      historyValue,
+      resolveStaticTransition,
+      // A transition runs while the machine, and so its root, is active.
+      () => true
+    ).statesToEnter
+  ];
 }
 
 /** https://www.w3.org/TR/scxml/#microstepProcedure */
@@ -1424,7 +1577,7 @@ function microstep(
   internalQueue: Array<AnyEventObject>,
   selectionResults?: TransitionSelectionResults
 ): Microstep {
-  const executableActions: ExecutableActionObject[] = [];
+  const executableActions: ExecutableEffect[] = [];
   const internalEvents = currentSnapshot.machine._microstepHooks?.drain(
     actorScope.self
   );
@@ -1467,121 +1620,70 @@ function microstep(
       const { targets, reenter } = getCurrentTransitionResult(transition);
       return !!targets?.length || !!reenter;
     });
-    const getStateActionsAndContext = (
+    const sources = currentSnapshot.machine.sources;
+    const runStateFn = (
       transitionFn: any,
-      context: MachineContext,
-      children: AnyMachineSnapshot['children'],
+      stateNode: AnyStateNode,
       input: Record<string, unknown> | undefined,
-      kind: 'entry' | 'exit',
-      stateNode: AnyStateNode
-    ): [
-      actions: any[],
-      context: MachineContext | undefined,
-      internalEvents: EventObject[] | undefined
-    ] => {
-      if (transitionFn.length === 2) {
-        // enqueue action; retrieve
-        const actions: any[] = [];
-        const internalEvents: EventObject[] = [];
-        let updatedContext: MachineContext | undefined;
-
-        const enqueue = createTransitionEnqueue(
-          actorScope,
-          actions,
-          internalEvents,
-          true
-        );
-
-        const args = isLazyActorScope(actorScope)
-          ? withActorScope(
+      kind: 'entry' | 'exit' | 'transition'
+    ): AnyAction[] => {
+      const actions: AnyAction[] = [];
+      const raised: EventObject[] = [];
+      const enqueue = createTransitionEnqueue(actorScope, actions, raised, {
+        registeredActors: sources.actors,
+        actorSubscriptions: true
+      });
+      try {
+        const res = transitionFn(
+          withActorScope(
+            makeBaseArgs(
+              nextState.context,
+              event,
+              nextState.children,
+              sources,
               {
-                context,
-                event,
-                children,
-                actions: currentSnapshot.machine.sources.actions,
-                actors: currentSnapshot.machine.sources.actors,
-                guards: currentSnapshot.machine.sources.guards,
-                delays: currentSnapshot.machine.sources.delays,
                 input,
                 stateNode
-              },
-              actorScope
-            )
-          : {
-              context,
-              event,
-              parent: actorScope.self._parent,
-              self: actorScope.self,
-              children,
-              system: actorScope.system,
-              actions: currentSnapshot.machine.sources.actions,
-              actors: currentSnapshot.machine.sources.actors,
-              guards: currentSnapshot.machine.sources.guards,
-              delays: currentSnapshot.machine.sources.delays,
-              input,
-              stateNode
-            };
-        let res;
-        try {
-          res = transitionFn(args, enqueue);
-        } finally {
-          closeTransitionEnqueue(enqueue);
-        }
-        assertSyncTransitionResult(res, event, stateNode.id, kind);
-
-        if (res?.context !== undefined) {
-          updatedContext = mergeContextPatch(context, res.context);
-        }
-
-        return [actions, updatedContext, internalEvents];
-      }
-
-      // For 1-argument actions, wrap them to include input
-      // Preserve _special flag if present (for entry/exit actions)
-      const wrappedAction = Object.assign(
-        (args: any, enqueue: any) =>
-          transitionFn(
-            isLazyActorScope(actorScope)
-              ? withActorScope(
-                  {
-                    context: args.context,
-                    event: args.event,
-                    output: args.output,
-                    children: args.children,
-                    actions: args.actions,
-                    actors: args.actors,
-                    input,
-                    stateNode
-                  },
-                  actorScope
-                )
-              : { ...args, input, stateNode },
-            enqueue
+              }
+            ),
+            actorScope
           ),
-        '_special' in transitionFn ? { _special: true } : {}
-      );
-      return [[wrappedAction], undefined, undefined];
+          enqueue
+        );
+        assertSyncTransitionResult(res, event, stateNode.id, kind);
+        if (raised.length) internalQueue.push(...raised);
+        nextState = clonePatch(
+          nextState,
+          res?.context !== undefined
+            ? mergeContextPatch(nextState.context, res.context)
+            : undefined,
+          res?.children
+        );
+        return actions;
+      } catch (error) {
+        discardSpawnedActors(actorScope);
+        throw error;
+      } finally {
+        closeTransitionEnqueue(enqueue);
+      }
     };
 
     let nextState = currentSnapshot;
-    const getInvokeStopActions = (
-      stateNode: AnyStateNode,
-      children: AnyMachineSnapshot['children']
-    ): AnyAction[] => {
-      const actions: AnyAction[] = [];
-      const enqueue = createTransitionEnqueue(actorScope, actions, []);
-      for (const invokeDef of stateNode.invoke) {
-        const child = children[invokeDef.id];
-        if (child) {
-          enqueue.stop(child);
-        }
-      }
-      return actions;
+    const resolveEffects = (actions: AnyAction[]) => {
+      if (!actions.length) return;
+      const [resolvedState, resolvedActions] = resolveActionsWithContext(
+        nextState,
+        actorScope,
+        actions
+      );
+      nextState = resolvedState;
+      executableActions.push(...resolvedActions);
     };
     const exitStates = () => {
       const statesToExit = computeExitSet(
         filteredTransitions,
         mutStateNodeSet,
+        indexActiveChildren(mutStateNodeSet),
         currentSnapshot,
         getCurrentTransitionResult
       );
@@ -1589,7 +1691,6 @@ function microstep(
       statesToExit.sort((a, b) => b.order - a.order);
 
       let changedHistory: HistoryValue | undefined;
-      const currentStateNodes = [...mutStateNodeSet];
 
       // From SCXML algorithm: https://www.w3.org/TR/scxml/#exitStates
       for (const exitStateNode of statesToExit) {
@@ -1605,53 +1706,31 @@ function microstep(
               : (sn: AnyStateNode) => sn.parent === exitStateNode;
 
           changedHistory ??= { ...historyValue };
-          changedHistory[historyNode.id] = currentStateNodes.filter(predicate);
+          changedHistory[historyNode.id] =
+            currentSnapshot.nodes.filter(predicate);
         }
       }
 
       for (const exitStateNode of statesToExit) {
-        const stateInput = getStateInput(currentSnapshot, exitStateNode.id);
-
-        const [exitActions, nextContext, internalEvents] = exitStateNode.exit
-          ? getStateActionsAndContext(
+        if (exitStateNode.exit) {
+          resolveEffects(
+            runStateFn(
               exitStateNode.exit,
-              nextState.context,
-              currentSnapshot.children,
-              stateInput,
-              'exit',
-              exitStateNode
+              exitStateNode,
+              getStateInput(currentSnapshot, exitStateNode.id),
+              'exit'
             )
-          : [[], undefined, undefined];
-        if (internalEvents?.length) {
-          internalQueue.push(...internalEvents);
-        }
-        if (nextContext) {
-          nextState = cloneMachineSnapshot(nextState, {
-            context: nextContext
-          });
-        }
-        const [resolvedState, resolvedActions] = resolveActionsWithContext(
-          nextState,
-          event,
-          actorScope,
-          exitActions
-        );
-        nextState = resolvedState;
-        executableActions.push(...resolvedActions);
-
-        const invokeStopActions = getInvokeStopActions(
-          exitStateNode,
-          nextState.children
-        );
-        if (invokeStopActions.length) {
-          const [stoppedState, stopEffects] = resolveActionsWithContext(
-            nextState,
-            event,
-            actorScope,
-            invokeStopActions
           );
-          nextState = stoppedState;
-          executableActions.push(...stopEffects);
+        }
+
+        if (exitStateNode.invoke.length) {
+          const stopActions: AnyAction[] = [];
+          const enqueue = createTransitionEnqueue(actorScope, stopActions, []);
+          for (const invokeDef of exitStateNode.invoke) {
+            const child = nextState.children[invokeDef.id];
+            if (child) enqueue.stop(child);
+          }
+          resolveEffects(stopActions);
         }
 
         mutStateNodeSet.delete(exitStateNode);
@@ -1669,11 +1748,36 @@ function microstep(
     const transitionActions: AnyAction[] = [];
     const internalEvents: EventObject[] = [];
 
+    const resolvedTransitions: AnyTransitionDefinition[] = [];
+    let postconditions:
+      | Array<{
+          sourceId: string;
+          ensures: TransitionEnsures<MachineContext, EventObject>;
+        }>
+      | undefined;
     for (const t of filteredTransitions) {
-      if (t.actions) {
-        transitionActions.push(...toArray(t.actions));
+      const res = getCurrentTransitionResult(t, true);
+      if (res.ensures) {
+        (postconditions ??= []).push({
+          sourceId: t.source.id,
+          ensures: res.ensures
+        });
       }
-      const res = getCurrentTransitionResult(t);
+      if (t.to) {
+        const resolvedTransition = {
+          ...t,
+          target: res.targets,
+          reenter: res.reenter ?? t.reenter,
+          definition: t
+        } as AnyTransitionDefinition & {
+          toJSON: () => Record<string, unknown>;
+        };
+        resolvedTransition.toJSON = () =>
+          transitionDefinitionToJSON(resolvedTransition);
+        resolvedTransitions.push(resolvedTransition);
+      } else {
+        resolvedTransitions.push(t);
+      }
       if (res.context !== undefined) {
         context = mergeContextPatch(context, res.context);
       }
@@ -1690,6 +1794,16 @@ function microstep(
     }
 
     const enterStates = () => {
+      const resolveNodeOutput = (node: AnyStateNode) =>
+        node.output !== undefined
+          ? resolveOutput(
+              node.output,
+              nextState.context,
+              event,
+              actorScope.self,
+              stateInputMap[node.id]
+            )
+          : undefined;
       const getMachineOutput = (rootCompletionNode: AnyStateNode) => {
         const rootNode = nextState.machine.root;
 
@@ -1698,28 +1812,16 @@ function microstep(
           rootCompletionNode.output !== undefined &&
           rootCompletionNode.parent
         ) {
-          const rootDoneEvent = internalQueue.find(
-            (e) =>
-              e.type === 'xstate.done.state' &&
-              (e as DoneStateEvent).stateId === rootNode.id
-          ) as DoneStateEvent | undefined;
+          const rootDoneEvent = findDoneEvent(internalQueue, rootNode.id);
           completionOutput =
             rootDoneEvent && rootCompletionNode.parent === rootNode
               ? rootDoneEvent.output
-              : resolveOutput(
-                  rootCompletionNode.output,
-                  nextState.context,
-                  event,
-                  actorScope.self,
-                  stateInputMap[rootCompletionNode.id]
-                );
+              : resolveNodeOutput(rootCompletionNode);
         } else if (rootCompletionNode.type === 'parallel') {
-          const parallelDoneEvent = internalQueue.find(
-            (e) =>
-              e.type === 'xstate.done.state' &&
-              (e as DoneStateEvent).stateId === rootCompletionNode.id
-          ) as DoneStateEvent | undefined;
-          completionOutput = parallelDoneEvent?.output;
+          completionOutput = findDoneEvent(
+            internalQueue,
+            rootCompletionNode.id
+          )?.output;
         }
 
         if (rootNode.output === undefined) {
@@ -1736,162 +1838,19 @@ function microstep(
         );
       };
 
-      const statesToEnter = new Set<AnyStateNode>();
-      // those are states that were directly targeted or indirectly targeted by the explicit target
-      // in other words, those are states for which initial actions should be executed
-      // when we target `#deep_child` initial actions of its ancestors shouldn't be executed
-      const statesForDefaultEntry = new Set<AnyStateNode>();
-      const historyDefaultsByParent = new Map<
-        AnyStateNode,
-        AnyTransitionDefinition[]
-      >();
-      const addAncestorStatesToEnter = (
-        ancestors: AnyStateNode[],
-        reentrancyDomain: AnyStateNode | undefined
-      ) => {
-        for (const anc of ancestors) {
-          if (!reentrancyDomain || isDescendant(anc, reentrancyDomain)) {
-            statesToEnter.add(anc);
-          }
-          if (anc.type === 'parallel') {
-            for (const child of getChildren(anc)) {
-              if (!hasDescendantState(statesToEnter, child)) {
-                statesToEnter.add(child);
-                addDescendantStatesToEnter(child);
-              }
-            }
-          }
-        }
-      };
-
-      const addDescendantStatesToEnter = (stateNode: AnyStateNode) => {
-        if (isHistoryNode(stateNode)) {
-          if (historyValue[stateNode.id]) {
-            const historyStateNodes = historyValue[stateNode.id];
-            for (const s of historyStateNodes) {
-              statesToEnter.add(s);
-              addDescendantStatesToEnter(s);
-            }
-            for (const s of historyStateNodes) {
-              addAncestorStatesToEnter(
-                getProperAncestors(s, stateNode.parent),
-                undefined
-              );
-            }
-          } else {
-            const historyDefaultTransition =
-              resolveHistoryDefaultTransition(stateNode);
-            const historyParent = stateNode.parent!;
-            statesForDefaultEntry.add(historyParent);
-            const defaults = historyDefaultsByParent.get(historyParent) ?? [];
-            defaults.push(historyDefaultTransition);
-            historyDefaultsByParent.set(historyParent, defaults);
-            const { targets } = getCurrentTransitionResult(
-              historyDefaultTransition
-            );
-            for (const s of targets ?? []) {
-              statesToEnter.add(s);
-
-              if (historyDefaultTransition === stateNode.parent?.initial) {
-                statesForDefaultEntry.add(stateNode.parent);
-              }
-
-              addDescendantStatesToEnter(s);
-            }
-
-            for (const s of targets ?? []) {
-              addAncestorStatesToEnter(
-                getProperAncestors(s, stateNode.parent),
-                undefined
-              );
-            }
-          }
-          return;
-        }
-
-        if (stateNode.type === 'compound') {
-          const initialStates =
-            getCurrentTransitionResult(stateNode.initial).targets ?? [];
-
-          for (const initialState of initialStates) {
-            if (!isHistoryNode(initialState)) {
-              statesToEnter.add(initialState);
-            }
-          }
-          statesForDefaultEntry.add(stateNode);
-          for (const initialState of initialStates) {
-            addDescendantStatesToEnter(initialState);
-          }
-          for (const initialState of initialStates) {
-            addAncestorStatesToEnter(
-              getProperAncestors(initialState, stateNode),
-              undefined
-            );
-          }
-          return;
-        }
-
-        if (stateNode.type === 'parallel') {
-          for (const child of getChildren(stateNode)) {
-            if (!hasDescendantState(statesToEnter, child)) {
-              statesToEnter.add(child);
-              statesForDefaultEntry.add(child);
-              addDescendantStatesToEnter(child);
-            }
-          }
-        }
-      };
-
-      const enteredTargetsByTransition = new Map<
-        AnyTransitionDefinition,
-        Set<AnyStateNode>
-      >();
-      for (const transition of filteredTransitions) {
-        const domain = getTransitionDomain(
-          transition,
-          currentSnapshot,
-          getCurrentTransitionResult
-        );
-
-        const { targets, reenter } = getCurrentTransitionResult(transition);
-        const enteredTargets = new Set<AnyStateNode>();
-        enteredTargetsByTransition.set(transition, enteredTargets);
-
-        for (const targetNode of targets ?? []) {
-          if (
-            !isHistoryNode(targetNode) &&
-            (transition.source !== targetNode ||
-              transition.source !== domain ||
-              reenter)
-          ) {
-            enteredTargets.add(targetNode);
-            statesToEnter.add(targetNode);
-            statesForDefaultEntry.add(targetNode);
-          }
-          addDescendantStatesToEnter(targetNode);
-        }
-        const targetStates = getEffectiveTargetStates(
-          transition,
-          currentSnapshot,
-          getCurrentTransitionResult
-        );
-        for (const s of targetStates) {
-          const ancestors = getProperAncestors(s, domain);
-          if (domain?.type === 'parallel') {
-            ancestors.push(domain);
-          }
-          addAncestorStatesToEnter(
-            ancestors,
-            !transition.source.parent && reenter ? undefined : domain
-          );
-        }
-        if (reenter && domain === transition.source) {
-          // A reentering transition whose domain is its own source exits and
-          // reenters the source, so the source must be entered explicitly —
-          // it has no ancestor inside the domain to add it.
-          statesToEnter.add(transition.source);
-        }
-      }
+      const {
+        statesToEnter,
+        statesForDefaultEntry,
+        historyDefaultsByParent,
+        enteredTargetsByTransition,
+        retainedTargets
+      } = computeEntrySet(
+        filteredTransitions,
+        currentSnapshot.historyValue,
+        historyValue,
+        getCurrentTransitionResult,
+        (stateNode) => mutStateNodeSet.has(stateNode)
+      );
 
       if (isInitial) {
         for (const stateNode of (filteredTransitions[0] as any)
@@ -1900,127 +1859,151 @@ function microstep(
         }
       }
 
-      const stateInputMap: Record<string, Record<string, unknown>> = {
-        ...currentSnapshot._stateInputs
-      };
+      // Keep only the inputs of states still active after exiting, so exited
+      // (and re-entered) states never see a stale input.
+      const stateInputMap: Record<string, Record<string, unknown>> = {};
       let stateInputsChanged = false;
+
+      const inputs = Object.entries(currentSnapshot._stateInputs ?? {});
+      if (inputs.length) {
+        const activeIds = new Set([...mutStateNodeSet].map((node) => node.id));
+        for (const [id, input] of inputs) {
+          if (activeIds.has(id)) stateInputMap[id] = input;
+          else stateInputsChanged = true;
+        }
+      }
       for (const transition of filteredTransitions) {
-        const { targets, input } = getCurrentTransitionResult(transition);
+        const { targets, input } = getCurrentTransitionResult(transition, true);
         if (input && targets) {
-          for (const targetNode of targets.filter((targetNode) =>
-            enteredTargetsByTransition.get(transition)?.has(targetNode)
-          )) {
-            stateInputMap[targetNode.id] = input;
-            stateInputsChanged = true;
+          for (const targetNode of targets) {
+            if (enteredTargetsByTransition.get(transition)?.has(targetNode)) {
+              stateInputMap[targetNode.id] = input;
+              stateInputsChanged = true;
+            }
           }
         }
       }
 
       const completedNodes = new Set<AnyStateNode>();
-      const children = { ...nextState.children };
-      for (const stateNodeToEnter of [...statesToEnter].sort(
-        (a, b) => a.order - b.order
-      )) {
+      const root = currentSnapshot.machine.root;
+      // Retained targets and the root are visited without being entered, so
+      // their initial and history default transitions still run.
+      if (
+        statesForDefaultEntry.has(root) ||
+        historyDefaultsByParent.has(root)
+      ) {
+        retainedTargets.add(root);
+      }
+      const entryOrder = [...statesToEnter];
+      for (const target of retainedTargets) {
+        if (!statesToEnter.has(target)) entryOrder.push(target);
+      }
+      entryOrder.sort((a, b) => a.order - b.order);
+      for (const stateNodeToEnter of entryOrder) {
+        const entering = statesToEnter.has(stateNodeToEnter);
         mutStateNodeSet.add(stateNodeToEnter);
         const actions: AnyAction[] = [];
+        let children = nextState.children;
 
-        // Final states are inert, so (as in SCXML) their invocations never
-        // start.
-        let invoked = false;
-        for (const invokeDef of stateNodeToEnter.type === 'final'
-          ? []
-          : stateNodeToEnter.invoke) {
-          invoked = true;
+        // Final states are inert, so (as in SCXML) their invocations never start.
+        const pendingInvokes: Array<{
+          actor: AnyActor;
+          input: (typeof stateNodeToEnter.invoke)[number]['input'];
+          effect: any;
+        }> = [];
+        const stateInput = stateInputMap[stateNodeToEnter.id];
+        try {
+          for (const invokeDef of !entering || stateNodeToEnter.type === 'final'
+            ? []
+            : stateNodeToEnter.invoke) {
+            let src = invokeDef.logic;
+            if (isFn(src)) {
+              src = src({
+                actors: sources.actors,
+                context: nextState.context,
+                event,
+                self: actorScope.self
+              });
+            }
 
-          let src = invokeDef.logic;
-          if (typeof src === 'function') {
-            src = src({
-              actors: currentSnapshot.machine.sources.actors,
-              context: nextState.context,
-              event,
-              self: actorScope.self
+            const logic = isStr(src) ? sources.actors[src] : src;
+            if (!logic) {
+              fail(
+                isDevelopment
+                  ? `Actor logic '${isStr(src) ? src : 'inline'}' not implemented in ${describeMachine(currentSnapshot.machine.id)}`
+                  : xstateError(15, isStr(src) ? src : 'inline')
+              );
+            }
+
+            assertChildIdFree(actorScope, invokeDef.id);
+            const actor = createChildActorRef(actorScope, logic, {
+              ...invokeDef,
+              src: isStr(src) ? src : undefined,
+              input: undefined,
+              _deferInitialization: true,
+              parent: actorScope.self,
+              syncSnapshot: !!invokeDef.onSnapshot,
+              // The invoke's `onRejection` is a parent transition, not the
+              // child's own callback option.
+              onRejection: undefined,
+              _relayRejections: !!invokeDef.onRejection
             });
+            (actor as { _invoked?: boolean })._invoked = true;
+
+            const spawnEffect = createSpawnEffect(actor);
+            pendingInvokes.push({
+              actor,
+              input: invokeDef.input,
+              effect: spawnEffect
+            });
+
+            actions.push(spawnEffect);
+
+            if (invokeDef.id) {
+              children = { ...children, [invokeDef.id]: actor };
+            }
           }
 
-          const logic =
-            typeof src === 'string'
-              ? resolveReferencedActor(currentSnapshot.machine, src)
-              : src;
+          if (pendingInvokes.length) {
+            nextState = cloneMachineSnapshot(nextState, { children });
+          }
 
-          if (!logic) {
-            throw new Error(
-              isDevelopment
-                ? `Actor logic '${typeof src === 'string' ? src : 'inline'}' not implemented in machine '${currentSnapshot.machine.id}'`
-                : `Actor logic '${typeof src === 'string' ? src : 'inline'}' not implemented`
+          if (entering && stateNodeToEnter.entry) {
+            actions.push(
+              ...runStateFn(
+                stateNodeToEnter.entry,
+                stateNodeToEnter,
+                stateInput,
+                'entry'
+              )
             );
           }
 
-          const input =
-            typeof invokeDef.input === 'function'
-              ? invokeDef.input({
+          // Entry can address reserved refs. Initialize them only after its
+          // context patch, before resolving the queued sends and listeners.
+          for (const { actor, input, effect } of pendingInvokes) {
+            const resolvedInput = isFn(input)
+              ? input({
                   self: actorScope.self,
                   context: nextState.context,
                   event,
-                  input: stateInputMap[stateNodeToEnter.id],
+                  input: stateInput,
                   output: getEventOutput(event)
                 })
-              : invokeDef.input;
-
-          assertChildIdFree(actorScope, invokeDef.id);
-          const actor = actorScope.system.createActorRef(logic, {
-            ...invokeDef,
-            input,
-            parent: actorScope.self,
-            syncSnapshot: !!invokeDef.onSnapshot
-          });
-
-          actions.push({
-            action: builtInActions['@xstate.spawn'],
-            args: [actor]
-          });
-
-          if (invokeDef.id) {
-            children[invokeDef.id] = actor;
+              : input;
+            effect.input = resolvedInput;
+            actorScope.system.initializeActorRef(actor, resolvedInput);
           }
+        } catch (error) {
+          discardSpawnedActors(actorScope);
+          throw error;
         }
 
-        if (invoked) {
-          nextState = cloneMachineSnapshot(nextState, { children });
-        }
-        let context = nextState.context;
-        let contextChangedByEntry = false;
-
-        const stateInput = stateInputMap[stateNodeToEnter.id];
-
-        if (stateNodeToEnter.entry) {
-          const [resultActions, nextContext, nextInternalEvents] =
-            getStateActionsAndContext(
-              stateNodeToEnter.entry,
-              context,
-              children,
-              stateInput,
-              'entry',
-              stateNodeToEnter
-            );
-          actions.push(...resultActions);
-          if (nextInternalEvents?.length) {
-            internalQueue.push(...nextInternalEvents);
-          }
-          if (nextContext) {
-            context = nextContext;
-            contextChangedByEntry = true;
-          }
-        }
-
-        if (contextChangedByEntry) {
-          nextState.context = context;
-        }
-
-        if (statesForDefaultEntry.has(stateNodeToEnter)) {
-          const defaultTransitions = [
-            stateNodeToEnter.initial,
-            ...(historyDefaultsByParent.get(stateNodeToEnter) ?? [])
-          ].filter(Boolean);
+        const historyDefaults = historyDefaultsByParent.get(stateNodeToEnter);
+        const defaultTransitions = statesForDefaultEntry.has(stateNodeToEnter)
+          ? [stateNodeToEnter.initial, ...(historyDefaults ?? [])]
+          : historyDefaults;
+        if (defaultTransitions) {
           for (const defaultTransition of defaultTransitions) {
             const {
               actions: initialActions,
@@ -2033,17 +2016,14 @@ function microstep(
               event,
               actorScope
             );
-            if (initialActions) {
-              actions.push(...initialActions);
-            }
+            if (initialActions) actions.push(...initialActions);
             if (initialInternalEvents?.length) {
               internalQueue.push(...initialInternalEvents);
             }
             if (initialContext !== undefined) {
-              nextState.context = mergeContextPatch(
-                nextState.context,
-                initialContext
-              );
+              nextState = cloneMachineSnapshot(nextState, {
+                context: mergeContextPatch(nextState.context, initialContext)
+              });
             }
             if (initialInput && defaultTransition.target) {
               for (const targetNode of defaultTransition.target) {
@@ -2054,17 +2034,9 @@ function microstep(
           }
         }
 
-        const [resolvedState, resolvedActions] = resolveActionsWithContext(
-          nextState,
-          event,
-          actorScope,
-          actions
-        );
-        nextState = resolvedState;
-        actions.length = 0;
-        executableActions.push(...resolvedActions);
+        resolveEffects(actions);
 
-        if (stateNodeToEnter.type !== 'final') {
+        if (!entering || stateNodeToEnter.type !== 'final') {
           continue;
         }
 
@@ -2075,18 +2047,7 @@ function microstep(
 
         if (parent?.type === 'compound') {
           internalQueue.push(
-            createDoneStateEvent(
-              parent.id,
-              stateNodeToEnter.output !== undefined
-                ? resolveOutput(
-                    stateNodeToEnter.output,
-                    nextState.context,
-                    event,
-                    actorScope.self,
-                    stateInput
-                  )
-                : undefined
-            )
+            createDoneStateEvent(parent.id, resolveNodeOutput(stateNodeToEnter))
           );
         }
 
@@ -2099,42 +2060,20 @@ function microstep(
           const regionOutput: Record<string, unknown> = {};
           for (const region of getChildren(ancestorMarker)) {
             if (region.type === 'final') {
-              regionOutput[region.key] =
-                region.output !== undefined
-                  ? resolveOutput(
-                      region.output,
-                      nextState.context,
-                      event,
-                      actorScope.self,
-                      stateInputMap[region.id]
-                    )
-                  : undefined;
-              continue;
-            }
-
-            if (region.type === 'parallel') {
-              const regionDoneEvent = internalQueue.find(
-                (e) =>
-                  e.type === 'xstate.done.state' &&
-                  (e as DoneStateEvent).stateId === region.id
-              ) as DoneStateEvent | undefined;
-              regionOutput[region.key] = regionDoneEvent?.output;
-              continue;
-            }
-
-            const finalChild = getChildren(region).find(
-              (s) => s.type === 'final' && mutStateNodeSet.has(s)
-            );
-            regionOutput[region.key] =
-              finalChild?.output !== undefined
-                ? resolveOutput(
-                    finalChild.output,
-                    nextState.context,
-                    event,
-                    actorScope.self,
-                    stateInputMap[finalChild.id]
-                  )
+              regionOutput[region.key] = resolveNodeOutput(region);
+            } else if (region.type === 'parallel') {
+              regionOutput[region.key] = findDoneEvent(
+                internalQueue,
+                region.id
+              )?.output;
+            } else {
+              const finalChild = getChildren(region).find(
+                (s) => s.type === 'final' && mutStateNodeSet.has(s)
+              );
+              regionOutput[region.key] = finalChild
+                ? resolveNodeOutput(finalChild)
                 : undefined;
+            }
           }
           internalQueue.push(
             createDoneStateEvent(ancestorMarker.id, regionOutput)
@@ -2160,17 +2099,26 @@ function microstep(
     };
 
     // Execute transition content
-    const [resolvedTransitionState, transitionExecutableActions] =
-      resolveActionsWithContext(
-        nextState,
-        event,
-        actorScope,
-        transitionActions
-      );
-    nextState = resolvedTransitionState;
-    executableActions.push(...transitionExecutableActions);
+    resolveEffects(transitionActions);
     if (context && context !== currentSnapshot.context) {
       nextState = cloneMachineSnapshot(nextState, { context });
+    }
+
+    const transitionContent =
+      nextState.machine._microstepHooks?.transitionContent?.(
+        filteredTransitions,
+        [...mutStateNodeSet]
+      );
+    if (transitionContent) {
+      const source = filteredTransitions[0].source;
+      resolveEffects(
+        runStateFn(
+          transitionContent,
+          source,
+          getStateInput(nextState, source.id),
+          'transition'
+        )
+      );
     }
 
     // Enter states
@@ -2182,81 +2130,68 @@ function microstep(
 
     if (nextState.status === 'done') {
       const allExitActions: AnyAction[] = [];
-      const nextStateNodesToExit = nextStateNodes.sort(
+      for (const stateNode of nextStateNodes.sort(
         (a, b) => b.order - a.order
-      );
-
-      nextStateNodesToExit.forEach((stateNode) => {
+      )) {
         if (stateNode.exit) {
-          const stateInput = getStateInput(nextState, stateNode.id);
-          const [exitActions, , nextInternalEvents] = getStateActionsAndContext(
-            stateNode.exit,
-            nextState.context,
-            nextState.children,
-            stateInput,
-            'exit',
-            stateNode
+          allExitActions.push(
+            ...runStateFn(
+              stateNode.exit,
+              stateNode,
+              getStateInput(nextState, stateNode.id),
+              'exit'
+            )
           );
-          allExitActions.push(...exitActions);
-          if (nextInternalEvents?.length) {
-            internalQueue.push(...nextInternalEvents);
-          }
         }
-      });
+      }
+      resolveEffects(allExitActions);
 
-      const [resolvedState, resolvedActions] = resolveActionsWithContext(
+      const [cleanedState, cleanupEffects] = cleanupResources(
         nextState,
-        event,
-        actorScope,
-        allExitActions
-      );
-      nextState = resolvedState;
-      executableActions.push(...resolvedActions);
-
-      const [stoppedState, stopEffects] = stopChildren(
-        nextState,
-        event,
         actorScope
       );
-      nextState = stoppedState;
-      executableActions.push(...stopEffects);
-
-      const [withoutTimers, cancelEffects] = cancelTimers(
-        nextState,
-        event,
-        actorScope
-      );
-      nextState = withoutTimers;
-      executableActions.push(...cancelEffects);
+      nextState = cleanedState;
+      executableActions.push(...cleanupEffects);
     }
 
     if (
-      historyValue === currentSnapshot.historyValue &&
-      currentSnapshot.nodes.length === mutStateNodeSet.size &&
-      currentSnapshot.nodes.every((node) =>
+      historyValue !== currentSnapshot.historyValue ||
+      currentSnapshot.nodes.length !== mutStateNodeSet.size ||
+      !currentSnapshot.nodes.every((node) =>
         mutStateNodeSet.has(node as StateNode)
       )
     ) {
-      // If context was changed (e.g. by entry actions during self-transition),
-      // clone to ensure reference inequality for eventless transition re-evaluation
-      if (nextState.context !== originalContext) {
-        return [
-          nextState === currentSnapshot
-            ? cloneMachineSnapshot(nextState)
-            : nextState,
-          executableActions
-        ];
-      }
-      return [nextState, executableActions];
-    }
-
-    return [
-      cloneMachineSnapshot(nextState, {
+      nextState = cloneMachineSnapshot(nextState, {
         _nodes: nextStateNodes,
         historyValue
-      }),
-      executableActions
-    ];
+      });
+    } else if (
+      nextState.context !== originalContext &&
+      nextState === currentSnapshot
+    ) {
+      // Preserve reference inequality for eventless transition re-evaluation.
+      nextState = cloneMachineSnapshot(nextState);
+    }
+
+    if (postconditions) {
+      try {
+        for (const { ensures, sourceId } of postconditions) {
+          assertTransitionEnsures(
+            ensures,
+            currentSnapshot,
+            nextState,
+            event,
+            sourceId,
+            actorScope
+          );
+        }
+      } catch (error) {
+        discardSpawnedActors(actorScope, true);
+        throw error;
+      }
+    }
+
+    return [nextState, executableActions, resolvedTransitions];
   }
 }
 
@@ -2282,116 +2217,133 @@ export function getTransitionResult(
   context: MachineContext | undefined;
   actions: AnyAction[] | undefined;
   reenter?: boolean;
+  ensures?: TransitionEnsures<MachineContext, EventObject>;
   internalEvents: EventObject[] | undefined;
   input: Record<string, unknown> | undefined;
 } {
   let transitionArgs: any;
   const getTransitionArgs = () =>
-    (transitionArgs ??= isLazyActorScope(actorScope)
-      ? withActorScope(
-          {
-            context: snapshot.context,
-            event,
-            output: getEventOutput(event),
-            value: snapshot.value,
-            children: snapshot.children,
-            actions: snapshot.machine.sources.actions,
-            actors: snapshot.machine.sources.actors,
-            guards: snapshot.machine.sources.guards,
-            delays: snapshot.machine.sources.delays,
-            input: getStateInput(snapshot, transition.source.id)
-          },
-          actorScope
-        )
-      : {
-          context: snapshot.context,
-          event,
-          output: getEventOutput(event),
+    (transitionArgs ??= withActorScope(
+      makeBaseArgs(
+        snapshot.context,
+        event,
+        snapshot.children,
+        snapshot.machine.sources,
+        {
           value: snapshot.value,
-          children: snapshot.children,
-          system: actorScope.system,
-          parent: actorScope.self._parent,
-          self: actorScope.self,
-          actions: snapshot.machine.sources.actions,
-          actors: snapshot.machine.sources.actors,
-          guards: snapshot.machine.sources.guards,
-          delays: snapshot.machine.sources.delays,
+          reject,
           input: getStateInput(snapshot, transition.source.id)
-        });
-
-  if (transition.to) {
-    const actions: AnyAction[] = [];
-    const internalEvents: EventObject[] = [];
-    let res;
-    if (options?.selectionResult?.reusable) {
-      res = options.selectionResult.result;
-    } else {
-      const enqueue = createTransitionEnqueue(
-        actorScope,
-        actions,
-        internalEvents,
-        true,
-        options?.resolveActions ?? true
-      );
-      res = transition.to(getTransitionArgs(), enqueue);
-      closeTransitionEnqueue(enqueue);
-      assertSyncTransitionResult(res, event, transition.source.id);
-    }
-
-    const targets = res?.target
-      ? resolveTarget(transition.source, toArray(res.target) as string[])
-      : undefined;
-
-    const resolvedInput =
-      res?.input ??
-      (typeof transition.input === 'function'
-        ? transition.input({
-            context: snapshot.context,
-            event,
-            output: getEventOutput(event)
-          })
-        : transition.input);
-
-    return {
-      targets: targets,
-      context: res?.context,
-      reenter: res?.reenter,
-      actions,
-      internalEvents,
-      input: resolvedInput
-    };
-  }
-
-  // Resolve input for regular transitions
-  const resolvedInput =
-    typeof transition.input === 'function'
+        }
+      ),
+      actorScope
+    ));
+  const resolveTransitionInput = () =>
+    isFn(transition.input)
       ? transition.input({
           context: snapshot.context,
           event,
           output: getEventOutput(event)
         })
       : transition.input;
-  const resolvedContext =
-    typeof transition.context === 'function'
-      ? transition.context(getTransitionArgs())
-      : transition.context;
+
+  if (transition.to) {
+    const actions: AnyAction[] = [];
+    const internalEvents: EventObject[] = [];
+    let attemptedRefProducingEffect = false;
+    let res;
+    if (
+      options?.selectionResult?.reusable &&
+      (options.resolveActions === false ||
+        options.selectionResult.operations.length === 0)
+    ) {
+      res = options.selectionResult.result;
+    } else {
+      const enqueue = createTransitionEnqueue(
+        actorScope,
+        actions,
+        internalEvents,
+        {
+          registeredActors: snapshot.machine.sources.actors,
+          actorSubscriptions: true,
+          createActors: options?.resolveActions ?? true,
+          onRefProducingCall: () => {
+            attemptedRefProducingEffect = true;
+          }
+        }
+      );
+      const speculativeSelection =
+        options?.resolveActions === false
+          ? beginTransitionSelection(
+              getActorScopeParent(actorScope),
+              'suppress'
+            )
+          : undefined;
+      try {
+        if (options?.selectionResult?.reusable) {
+          res = options.selectionResult.result;
+          for (const operation of options.selectionResult.operations) {
+            operation(enqueue);
+          }
+        } else {
+          res = transition.to(getTransitionArgs(), enqueue);
+          assertSyncTransitionResult(res, event, transition.source.id);
+        }
+      } finally {
+        speculativeSelection?.close();
+        closeTransitionEnqueue(enqueue);
+      }
+    }
+
+    if (isRejection(res)) {
+      assertValidRejection(
+        res,
+        snapshot.machine.schemas?.rejections,
+        !!(
+          actions.length ||
+          internalEvents.length ||
+          attemptedRefProducingEffect
+        )
+      );
+      return EMPTY_RESULT;
+    }
+
+    return {
+      targets: res?.target
+        ? resolveTarget(transition.source, toArray(res.target) as string[])
+        : undefined,
+      context: res?.context,
+      reenter: res?.reenter,
+      ensures: res?.ensures,
+      actions,
+      internalEvents,
+      input: res?.input ?? resolveTransitionInput()
+    };
+  }
 
   return {
     targets: transition.target as AnyStateNode[] | undefined,
-    context: resolvedContext,
+    context: isFn(transition.context)
+      ? transition.context(getTransitionArgs())
+      : transition.context,
     reenter: transition.reenter,
     actions: undefined,
     internalEvents: undefined,
-    input: resolvedInput
+    input: resolveTransitionInput()
   };
 }
 
-/** The default microstep bound for one macrostep. */
-const DEFAULT_MAX_ITERATIONS = 1000;
+/**
+ * Microsteps one macrostep may take before development builds warn, when the
+ * machine sets no `maxIterations` bound.
+ */
+const LONG_MACROSTEP_WARNING = 1000;
+
+/** Machines that already logged the long-macrostep warning. */
+const warnedLongMacrostep = new WeakSet<object>();
 
 /**
  * Thrown when one macrostep takes more microsteps than the machine's
- * `options.maxIterations` (default `1000`) without reaching a stable state,
+ * `options.maxIterations` (unbounded by default) without reaching a stable state,
  * usually because eventless transitions or raised events form a cycle.
  *
  * @public
@@ -2413,13 +2365,15 @@ export class InfiniteTransitionError extends Error {
     states: StateValue[]
   ) {
     super(
-      `Infinite loop detected in actor "${actorId}" processing event "${
-        event.type
-      }": more than ${maxIterations} microsteps without reaching a stable state. Last states: ${states
-        .map((value) => JSON.stringify(value))
-        .join(
-          ' -> '
-        )}. Check for a cycle of eventless transitions or raised events, or raise the bound with createMachine({ options: { maxIterations } }).`
+      isDevelopment
+        ? `Infinite loop detected in actor "${actorId}" processing event "${
+            event.type
+          }": more than ${maxIterations} microsteps without reaching a stable state. Last states: ${states
+            .map((value) => JSON.stringify(value))
+            .join(
+              ' -> '
+            )}. Check for a cycle of eventless transitions or raised events, or raise the bound with createMachine({ options: { maxIterations } }).`
+        : xstateError(16, actorId, event.type, maxIterations)
     );
     this.name = 'InfiniteTransitionError';
     this.actorId = actorId;
@@ -2427,6 +2381,36 @@ export class InfiniteTransitionError extends Error {
     this.maxIterations = maxIterations;
     this.states = states.slice();
   }
+}
+
+/**
+ * The rejection groups of the selected transitions that refused the event.
+ * They are reported as a built-in `xstate.rejection` emitted effect.
+ */
+function collectRejections(
+  selectionResults: TransitionSelectionResults
+): TransitionRejection<EventObject>[] {
+  const rejections: TransitionRejection<EventObject>[] = [];
+  for (const [transition, selection] of selectionResults) {
+    if (!isRejection(selection.result)) continue;
+    rejections.push({
+      source: transition.source.id,
+      reasons: selection.result.reject
+    });
+  }
+  return rejections;
+}
+
+function createRejectionEffect(
+  actorScope: AnyActorScope,
+  event: EventObject,
+  rejections: TransitionRejection<EventObject>[]
+): ExecutableEffect {
+  return createEmitEffect(actorScope, {
+    type: XSTATE_REJECTION,
+    event,
+    rejections
+  } as EventObject);
 }
 
 export function macrostep(
@@ -2439,12 +2423,34 @@ export function macrostep(
   snapshot: typeof snapshot;
   microsteps: Microstep[];
 } {
+  // A done, error or stopped snapshot processes no events, as in an actor:
+  // every event is unhandled. The initial macrostep passes `initialMicrosteps`
+  // and may start from a snapshot that is already done.
+  if (snapshot.status !== 'active' && !initialMicrosteps.length) {
+    return { snapshot, microsteps: [[snapshot, [], []]] };
+  }
   let nextSnapshot = snapshot;
   const microsteps: Microstep[] = initialMicrosteps.slice();
   // Whether a transition handled the external event. A handled event always
   // yields a new snapshot object, so `result[0] === snapshot` (with no
   // effects) identifies an unhandled event.
   let handled = false;
+
+  const patchLastMicrostep = (
+    snap: AnyMachineSnapshot,
+    extraEffects?: ExecutableEffect[]
+  ) => {
+    if (microsteps.length) {
+      const [lastSnapshot, lastEffects, lastTransitions] = microsteps.at(-1)!;
+      microsteps[microsteps.length - 1] = [
+        extraEffects ? lastSnapshot : snap,
+        extraEffects ? [...lastEffects, ...extraEffects] : lastEffects,
+        lastTransitions
+      ];
+    } else {
+      microsteps.push([snap, extraEffects ?? [], []]);
+    }
+  };
 
   function removeTerminatedChild(terminalEvent: EventObject) {
     if (
@@ -2458,71 +2464,51 @@ export function macrostep(
       actorId?: string;
       sessionId?: string;
     };
-    if (!actorId) {
-      return;
-    }
-    const child = nextSnapshot.children[actorId];
-    if (!child) {
-      return;
-    }
-    // The same staleness rule matchesActorSession applies to transition
-    // selection: a completion from a different incarnation must not remove
-    // the still-running child either.
-    if (child.sessionId !== undefined && child.sessionId !== sessionId) {
+    const child = actorId ? nextSnapshot.children[actorId] : undefined;
+    if (
+      !child ||
+      (child.sessionId !== undefined && child.sessionId !== sessionId)
+    ) {
       return;
     }
 
     const children = { ...nextSnapshot.children };
-    delete children[actorId];
+    delete children[actorId!];
     actorScope.system._unregister(child);
     nextSnapshot = cloneMachineSnapshot(nextSnapshot, { children });
-
-    if (microsteps.length) {
-      const [, lastEffects, lastTransitions] = microsteps.at(-1)!;
-      microsteps[microsteps.length - 1] = [
-        nextSnapshot,
-        lastEffects,
-        lastTransitions
-      ];
-    } else {
-      microsteps.push([nextSnapshot, [], []]);
-    }
+    patchLastMicrostep(nextSnapshot);
   }
 
-  function completeMacrostep() {
+  function completeMacrostep(checkInvariants = true) {
     if (handled && nextSnapshot === snapshot) {
       nextSnapshot = cloneMachineSnapshot(snapshot, {});
       if (microsteps.at(-1)?.[0] === snapshot) {
-        const [, lastEffects, lastTransitions] = microsteps.at(-1)!;
-        microsteps[microsteps.length - 1] = [
-          nextSnapshot,
-          lastEffects,
-          lastTransitions
-        ];
+        patchLastMicrostep(nextSnapshot);
       }
     }
-    const effects = microsteps.flatMap(([, actions]) => actions);
-    const starts = deriveDeferredStarts(effects);
+    if (checkInvariants) {
+      try {
+        assertMachineInvariants(nextSnapshot, actorScope, event);
+      } catch (error) {
+        discardSpawnedActors(actorScope, true);
+        throw error;
+      }
+    }
+    const starts = deriveDeferredStarts(microsteps);
     const shouldTerminate =
       (snapshot.status === 'active' || initialMicrosteps.length > 0) &&
       (nextSnapshot.status === 'done' || nextSnapshot.status === 'error');
 
     if (starts.length || shouldTerminate) {
-      const terminalEffects = shouldTerminate
-        ? [...starts, createTerminationEffect(actorScope, nextSnapshot)]
-        : starts;
-      if (microsteps.length) {
-        const [lastSnapshot, lastEffects, lastTransitions] = microsteps.at(-1)!;
-        microsteps[microsteps.length - 1] = [
-          lastSnapshot,
-          [...lastEffects, ...terminalEffects],
-          lastTransitions
-        ];
-      } else {
-        microsteps.push([nextSnapshot, terminalEffects, []]);
-      }
+      patchLastMicrostep(
+        nextSnapshot,
+        shouldTerminate
+          ? [...starts, createTerminationEffect(actorScope, nextSnapshot)]
+          : starts
+      );
     }
 
+    completeSpawnAllocation(actorScope);
     return { snapshot: nextSnapshot, microsteps };
   }
 
@@ -2530,53 +2516,54 @@ export function macrostep(
     step: Microstep,
     transitions: AnyTransitionDefinition[]
   ) {
-    // collect microsteps; their transitions are surfaced on the enclosing
-    // '@xstate.transition' event via its `microsteps[]` facet (there is no
-    // standalone microstep event) and returned by `getMicrosteps()`
+    transitions = step[2] ?? transitions;
     if (
       !isInertActorScope(actorScope) &&
       (event.type === XSTATE_INIT ||
         (actorScope.system._hasInspectionObservers?.() ?? true))
     ) {
-      const collectedMicrosteps =
-        ((actorScope.self as any)._collectedMicrosteps as any[]) || [];
-      collectedMicrosteps.push(...transitions);
-      (actorScope.self as any)._collectedMicrosteps = collectedMicrosteps;
+      ((actorScope.self as any)._collectedMicrosteps ??= []).push(
+        ...transitions
+      );
     }
     microsteps.push([step[0], step[1], transitions]);
   }
 
   // Handle stop event
   if (event.type === XSTATE_STOP) {
-    const [stoppedChildrenSnapshot, stopEffects] = stopChildren(
+    const [cleaned, cleanupEffects] = cleanupResources(
       nextSnapshot,
-      event,
       actorScope
     );
-    const [withoutTimers, cancelEffects] = cancelTimers(
-      stoppedChildrenSnapshot,
-      event,
-      actorScope
-    );
-    nextSnapshot = cloneMachineSnapshot(withoutTimers, {
-      status: 'stopped'
-    });
-    addMicrostep([nextSnapshot, [...stopEffects, ...cancelEffects]], []);
-    return completeMacrostep();
+    nextSnapshot = cloneMachineSnapshot(cleaned, { status: 'stopped' });
+    addMicrostep([nextSnapshot, cleanupEffects], []);
+    return completeMacrostep(false);
   }
 
-  let nextEvent = normalizeLegacyInternalEvent(event, snapshot.machine);
+  let nextEvent = event;
+  // A delayed raise delivered by this timer. Its rejections are reported
+  // against the delayed event; ordinary raised events are not reported.
+  let delayedEvent: EventObject | undefined;
+  let delayedRejections: TransitionRejection<EventObject>[] | undefined;
 
   if (event.type === XSTATE_TIMER) {
-    const timer = nextSnapshot.timers[(event as any).id];
-    if (!timer) {
+    const key = readTimerKey(event);
+    const index = key
+      ? nextSnapshot.timers.findIndex(
+          (timer) =>
+            matchesTimerKey(timer, key) &&
+            (!('occurrence' in event) || timer.occurrence === event.occurrence)
+        )
+      : -1;
+    if (index === -1) {
       return completeMacrostep();
     }
 
-    const timers = { ...nextSnapshot.timers };
-    delete timers[timer.id];
+    const timer = nextSnapshot.timers[index];
+    const timers = nextSnapshot.timers.filter((_, i) => i !== index);
     nextSnapshot = cloneMachineSnapshot(nextSnapshot, { timers });
     if (timer.type === '@xstate.raise') {
+      delayedEvent = timer.event;
       internalQueue.push(timer.event);
       addMicrostep([nextSnapshot, []], []);
     } else {
@@ -2602,7 +2589,9 @@ export function macrostep(
       selectionResults
     );
 
-    if (isErr && !transitions.length) {
+    const rejections = collectRejections(selectionResults);
+    const rejected = rejections.length > 0;
+    if (isErr && !transitions.length && !rejected) {
       if (
         currentEvent.type === 'xstate.error.actor' &&
         !matchesActorSession(
@@ -2615,7 +2604,6 @@ export function macrostep(
       }
       // TODO: we should likely only allow transitions selected by very explicit descriptors
       // `*` shouldn't be matched, likely `xstate.error.*` shouldn't be either
-      // similarly `xstate.error.actor.*` and `xstate.error.actor.todo.*` have to be considered too
       nextSnapshot = cloneMachineSnapshot<typeof snapshot>(snapshot, {
         status: 'error',
         error: currentEvent.error
@@ -2624,7 +2612,7 @@ export function macrostep(
       removeTerminatedChild(currentEvent);
       return completeMacrostep();
     }
-    handled = transitions.length > 0;
+    handled = transitions.length > 0 || rejected;
     const step = microstep(
       transitions,
       snapshot,
@@ -2636,6 +2624,11 @@ export function macrostep(
     );
     nextSnapshot = step[0];
     addMicrostep(step, transitions);
+    if (rejected) {
+      patchLastMicrostep(nextSnapshot, [
+        createRejectionEffect(actorScope, currentEvent, rejections)
+      ]);
+    }
     removeTerminatedChild(currentEvent);
   }
 
@@ -2646,9 +2639,9 @@ export function macrostep(
     return completeMacrostep();
   }
 
-  let shouldSelectEventlessTransitions = true;
-  const maxIterations =
-    snapshot.machine.options?.maxIterations ?? DEFAULT_MAX_ITERATIONS;
+  // A timer notification must not run eventless transitions before delivery.
+  let shouldSelectEventlessTransitions = event.type !== XSTATE_TIMER;
+  const maxIterations = snapshot.machine.options?.maxIterations ?? Infinity;
   let iterationCount = 0;
   // The last few state values visited, for the infinite-loop error.
   const recentStates: StateValue[] = [];
@@ -2663,16 +2656,40 @@ export function macrostep(
         recentStates
       );
     }
+    if (
+      isDevelopment &&
+      iterationCount === LONG_MACROSTEP_WARNING + 1 &&
+      maxIterations === Infinity &&
+      !warnedLongMacrostep.has(snapshot.machine)
+    ) {
+      warnedLongMacrostep.add(snapshot.machine);
+      console.warn(
+        `Actor "${actorScope.self?.id}" took more than ${LONG_MACROSTEP_WARNING} microsteps processing event "${event.type}" without reaching a stable state. Last states: ${recentStates
+          .map((value) => JSON.stringify(value))
+          .join(
+            ' -> '
+          )}. Check for a cycle of eventless transitions or raised events. To stop a runaway macrostep with an InfiniteTransitionError, set createMachine({ options: { maxIterations } }).`
+      );
+    }
     recentStates.push(nextSnapshot.value);
     if (recentStates.length > 5) {
       recentStates.shift();
     }
 
     let selectionResults: TransitionSelectionResults | undefined;
-    let enabledTransitions: AnyTransitionDefinition[] =
-      shouldSelectEventlessTransitions
-        ? selectEventlessTransitions(nextSnapshot, nextEvent, actorScope)
-        : [];
+    let enabledTransitions: AnyTransitionDefinition[] = [];
+    if (shouldSelectEventlessTransitions) {
+      // Share the selection evaluations with `microstep`, as the event
+      // transition branch does, so a taken eventless transition function is
+      // not evaluated again when its result is applied.
+      selectionResults = new Map();
+      enabledTransitions = selectEventlessTransitions(
+        nextSnapshot,
+        nextEvent,
+        actorScope,
+        selectionResults
+      );
+    }
 
     // eventless transitions should always be selected after selecting *regular* transitions
     // by assigning `undefined` to `previousState` we ensure that `shouldSelectEventlessTransitions` gets always computed to true in such a case
@@ -2697,6 +2714,10 @@ export function macrostep(
         actorScope,
         selectionResults
       );
+      if (nextEvent === delayedEvent) {
+        delayedEvent = undefined;
+        delayedRejections = collectRejections(selectionResults);
+      }
     }
 
     const step = microstep(
@@ -2711,6 +2732,12 @@ export function macrostep(
     nextSnapshot = step[0];
     shouldSelectEventlessTransitions = nextSnapshot !== previousState;
     addMicrostep(step, enabledTransitions);
+    if (delayedRejections?.length) {
+      patchLastMicrostep(nextSnapshot, [
+        createRejectionEffect(actorScope, nextEvent, delayedRejections)
+      ]);
+    }
+    delayedRejections = undefined;
     removeTerminatedChild(nextEvent);
   }
 
@@ -2753,16 +2780,6 @@ export function hasEffect(
   return false;
 }
 
-// Depth of in-flight selection-phase transition function calls; the shared
-// selection enqueue is only valid while one runs.
-let selectionDepth = 0;
-const triggerTransitionEffect = (): any => {
-  if (!selectionDepth) {
-    return lateEnqueueCall();
-  }
-  throw transitionEffectSignal;
-};
-
 /**
  * Throws when a transition, entry, or exit function returned a promise. The promise's
  * rejection is observed so it is never reported as unhandled.
@@ -2771,33 +2788,65 @@ function assertSyncTransitionResult(
   res: unknown,
   event: EventObject,
   sourceId: string,
-  kind?: 'entry' | 'exit'
+  kind?: 'entry' | 'exit' | 'transition'
 ): void {
-  if (res && typeof (res as PromiseLike<unknown>).then === 'function') {
-    void Promise.resolve(res as PromiseLike<unknown>).catch(() => {});
-    throw new Error(
-      kind
-        ? `${kind === 'entry' ? 'Entry' : 'Exit'} functions must be synchronous. The ${kind} function of state "${sourceId}" returned a promise (event "${event.type}"). Move async work into an invoked or spawned actor, or enq.effect.`
-        : `Transition functions must be synchronous. Transition for event "${event.type}" in state "${sourceId}" returned a promise. Move async work into an invoked or spawned actor, or enq.effect.`
+  if (isPromise(res)) {
+    void Promise.resolve(res).catch(noop);
+    fail(
+      !isDevelopment
+        ? xstateError(17, kind ?? 'transition', sourceId, event.type)
+        : kind && kind !== 'transition'
+          ? `${kind === 'entry' ? 'Entry' : 'Exit'} functions must be synchronous. The ${kind} function of state "${sourceId}" returned a promise (event "${event.type}"). Move async work into an invoked or spawned actor, or enq.effect.`
+          : `Transition functions must be synchronous. Transition for event "${event.type}" in state "${sourceId}" returned a promise. Move async work into an invoked or spawned actor, or enq.effect.`
     );
   }
 }
-let transitionEffectEnqueue: ReturnType<typeof createEnqueueObject> | undefined;
-function getTransitionEffectEnqueue() {
-  return (transitionEffectEnqueue ??= createEnqueueObject(
-    {
-      emit: triggerTransitionEffect,
-      cancel: triggerTransitionEffect,
-      log: triggerTransitionEffect,
-      raise: triggerTransitionEffect,
-      spawn: triggerTransitionEffect,
-      sendTo: triggerTransitionEffect,
-      stop: triggerTransitionEffect,
-      listen: triggerTransitionEffect,
-      subscribeTo: triggerTransitionEffect
+
+type RecordedEnqueue = (enqueue: EnqueueObject<any, any>) => void;
+
+const RECORDED_ENQUEUE_METHODS = 'cancel emit log reply sendTo stop'.split(' ');
+
+function createTransitionSelection(parent: AnyActor | undefined) {
+  const selection = beginTransitionSelection(parent);
+  const { frame } = selection;
+  const operations: RecordedEnqueue[] = [];
+  let closed = false;
+  const record = (operation: RecordedEnqueue) => {
+    if (closed) return lateEnqueueCall();
+    operations.push(operation);
+  };
+  const abortRefProducingCall = (): any => {
+    if (closed) return lateEnqueueCall();
+    frame.requiresReevaluation = true;
+    throw transitionEffectSignal;
+  };
+  const methods: Record<string, any> = {
+    raise: (event: any, options: any) => {
+      if (closed) return lateEnqueueCall();
+      assertRaiseEvent(event);
+      record((enq) => enq.raise(event, options));
     },
-    triggerTransitionEffect
-  ));
+    spawn: abortRefProducingCall,
+    listen: abortRefProducingCall,
+    ask: abortRefProducingCall,
+    subscribeTo: abortRefProducingCall
+  };
+  for (const name of RECORDED_ENQUEUE_METHODS) {
+    methods[name] = (...args: any[]) =>
+      record((enq: any) => enq[name](...args));
+  }
+  const enqueue = createEnqueueObject(methods, (...args) =>
+    record((enq) => enq(...args))
+  );
+  return {
+    frame,
+    enqueue,
+    operations,
+    close() {
+      closed = true;
+      selection.close();
+    }
+  };
 }
 
 function evaluateTransitionFunction(
@@ -2810,30 +2859,18 @@ function evaluateTransitionFunction(
   sourceId: string
 ): TransitionSelectionResult {
   let res;
-  const parent = getActorScopeParent(actorScope);
-  if (parent) {
-    transitionEffectTargets.push(parent);
-  }
-
-  selectionDepth++;
+  const selection = createTransitionSelection(getActorScopeParent(actorScope));
   try {
     res = transitionTo(
       withActorScope(
-        {
-          context,
-          event,
-          output: getEventOutput(event),
+        makeBaseArgs(context, event, snapshot.children, sources, {
           value: snapshot.value,
-          children: snapshot.children,
-          actions: sources.actions,
-          actors: sources.actors,
-          guards: sources.guards,
-          delays: sources.delays,
+          reject,
           input: getStateInput(snapshot, sourceId)
-        },
+        }),
         actorScope
       ),
-      getTransitionEffectEnqueue()
+      selection.enqueue
     );
   } catch (err) {
     if (err === transitionEffectSignal) {
@@ -2841,27 +2878,37 @@ function evaluateTransitionFunction(
     }
     throw err;
   } finally {
-    selectionDepth--;
-    if (parent) {
-      transitionEffectTargets.pop();
-    }
+    selection.close();
   }
   assertSyncTransitionResult(res, event, sourceId);
 
-  return { enabled: res !== undefined, result: res, reusable: true };
+  if (isRejection(res)) {
+    assertValidRejection(
+      res,
+      snapshot.machine.schemas?.rejections,
+      !!(selection.operations.length || selection.frame.requiresReevaluation)
+    );
+  }
+
+  if (selection.frame.requiresReevaluation) {
+    return { enabled: true, result: undefined, reusable: false };
+  }
+  return {
+    enabled: res !== undefined || selection.operations.length > 0,
+    result: res,
+    reusable: true,
+    operations: selection.operations
+  };
 }
 
-function stopChildren(
+function cleanupResources(
   snapshot: AnyMachineSnapshot,
-  event: AnyEventObject,
   actorScope: AnyActorScope
-): [AnyMachineSnapshot, ExecutableActionObject[]] {
-  let children: AnyActor[];
-  if (
-    !snapshot.children ||
-    (children = Object.values(snapshot.children).filter(Boolean) as AnyActor[])
-      .length === 0
-  ) {
+): [AnyMachineSnapshot, ExecutableEffect[]] {
+  const children = snapshot.children
+    ? (Object.values(snapshot.children).filter(Boolean) as AnyActor[])
+    : [];
+  if (!children.length && !snapshot.timers.length) {
     return [snapshot, []];
   }
   const actions: AnyAction[] = [];
@@ -2869,34 +2916,24 @@ function stopChildren(
   for (const child of children) {
     enqueue.stop(child);
   }
-  return resolveActionsWithContext(snapshot, event, actorScope, actions);
-}
-
-function cancelTimers(
-  snapshot: AnyMachineSnapshot,
-  event: AnyEventObject,
-  actorScope: AnyActorScope
-): [AnyMachineSnapshot, ExecutableActionObject[]] {
-  const timerIds = Object.keys(snapshot.timers);
-  if (!timerIds.length) {
-    return [snapshot, []];
+  for (const timer of snapshot.timers) {
+    (enqueue.cancel as unknown as (key: TimerKey) => void)(getTimerKey(timer));
   }
-  const actions: AnyAction[] = [];
-  const enqueue = createTransitionEnqueue(actorScope, actions, []);
-  for (const id of timerIds) {
-    enqueue.cancel(id);
-  }
-  return resolveActionsWithContext(snapshot, event, actorScope, actions);
+  return resolveActionsWithContext(snapshot, actorScope, actions);
 }
 
 function selectEventlessTransitions(
   snapshot: AnyMachineSnapshot,
   event: AnyEventObject,
-  actorScope: AnyActorScope
+  actorScope: AnyActorScope,
+  selectionResults?: TransitionSelectionResults
 ) {
   snapshot.machine._microstepHooks?.begin(actorScope.self);
+  selectionResults ??= new Map();
   const enabledTransitionSet: Set<AnyTransitionDefinition> = new Set();
-  const atomicStates = snapshot.nodes.filter(isAtomicStateNode);
+  const atomicStates = snapshot.nodes
+    .filter(isAtomicStateNode)
+    .sort((a, b) => a.order - b.order);
 
   for (const atomicStateNode of atomicStates) {
     loop: for (
@@ -2904,25 +2941,33 @@ function selectEventlessTransitions(
       stateNode;
       stateNode = stateNode.parent
     ) {
-      if (!stateNode.always) {
-        continue;
-      }
+      if (!stateNode.always) continue;
       for (const transition of stateNode.always) {
         if (
-          evaluateCandidate(transition, event, snapshot, stateNode, actorScope)
+          evaluateCandidate(
+            transition,
+            event,
+            snapshot,
+            stateNode,
+            actorScope,
+            selectionResults
+          )
         ) {
-          enabledTransitionSet.add(transition);
+          if (!isRejection(selectionResults.get(transition)?.result)) {
+            enabledTransitionSet.add(transition);
+          }
           break loop;
         }
       }
     }
   }
 
-  return removeConflictingTransitions(
-    Array.from(enabledTransitionSet),
-    new Set(snapshot.nodes),
+  return selectNonConflictingTransitions(
+    [...enabledTransitionSet],
     snapshot,
-    createTransitionResultResolver(snapshot, event, actorScope, false)
+    event,
+    actorScope,
+    selectionResults
   );
 }
 
@@ -2944,17 +2989,13 @@ export function evaluateCandidate(
 
   if (candidate.guard) {
     const guardArgs = withActorSelfAndParent(
-      {
-        context: snapshot.context,
+      makeBaseArgs(
+        snapshot.context,
         event,
-        output: getEventOutput(event),
-        children: snapshot.children,
-        actions: stateNode.machine.sources.actions,
-        actors: stateNode.machine.sources.actors,
-        guards: stateNode.machine.sources.guards,
-        delays: stateNode.machine.sources.delays,
-        _snapshot: snapshot
-      },
+        snapshot.children,
+        stateNode.machine.sources,
+        { _snapshot: snapshot }
+      ),
       actorScope
     );
     if (!(candidate.guard as (args: typeof guardArgs) => boolean)(guardArgs)) {
@@ -2963,6 +3004,12 @@ export function evaluateCandidate(
   }
 
   if (candidate.to) {
+    const cachedEvaluation = selectionResults?.get(candidate);
+    if (cachedEvaluation) {
+      // A shared ancestor is visited once per parallel leaf; reuse the first
+      // evaluation so a later one can't overwrite it in `selectionResults`.
+      return cachedEvaluation.enabled;
+    }
     const evaluation = evaluateTransitionFunction(
       candidate.to,
       snapshot.context,

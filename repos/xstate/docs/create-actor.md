@@ -37,17 +37,23 @@ const actor = createActor(machine, { input: { userId: 'u_1' } });
 | --- | --- | --- |
 | `id` | `string` | Custom identifier for this actor. |
 | `input` | input of the logic | [Input](input-output.md) passed to the logic when it starts. |
-| `snapshot` | persisted snapshot | Starts the actor from a [persisted snapshot](persistence.md). Actions are not re-executed; invocations restart and children are restored. |
-| `inspect` | function or observer | Receives [inspection](inspection.md) events. |
+| `simulate` | `boolean` | Set to `true` to enable [simulated child completion](testing.md#simulate-child-completion). |
+| `inspect` | function or observer | Receives [inspection](inspection.md) events for the whole system. Ignored on child actors. |
 | `onRejectedEvent` | `(rejection) => void` | Dead-letter hook for events rejected at the delivery boundary. Registers a `system.onRejectedEvent` listener; see [dead letters](systems.md#dead-letters). Ignored on child actors. |
-| `onUnhandledEvent` | `(event, snapshot) => void` | Called when this state machine actor receives an event that no transition handles. Internal `xstate.*` events are not reported. See [unhandled events](transitions.md#unhandled-events). |
+| `onUnhandledEvent` | `(event, snapshot) => void` | Called when this state machine actor receives an event that no transition handles. Providing this callback replaces the default development warning. Internal lifecycle and actor stop events are not reported. Unhandled public sends are reported even with `xstate.*` names, except reserved lifecycle events rejected at delivery. Applies to this actor only, including a child actor; children do not inherit it. See [unhandled events](transitions.md#unhandled-events). |
+| `onRejection` | `(event, rejections, snapshot) => void` | Called after this state machine actor processes an event that a transition rejected with `reject(...)`, including a partially accepted event. `rejections` has the same typed `{ source, reasons }` groups as `snapshot.check(event)`. Applies to this actor only, including a child actor. See [rejections](rejections.md#reporting-rejections). |
 | `clock` | `{ setTimeout, clearTimeout, now? }` | Controls [delays](delays.md) and [timeouts](timeouts.md). Use `SimulatedClock` in [tests](testing.md). |
 | `logger` | `(...args) => void` | Used by `log(...)` actions. Defaults to `console.log`. |
 | `registryKey` | `string` | Registers the actor in the [system](systems.md) under this key. |
 | `src` | `string` or actor logic | The source of the logic, used by inspectors and persistence. |
-| `parent` | actor | Parent actor. Set by XState when invoking or spawning; rarely passed by hand. |
+
+`inspect` and `onRejectedEvent` are system-wide: only the options of the root actor (an actor created without `parent`) apply. Passing them to an actor created with `parent` has no effect; the root's inspector and rejection listeners already observe every child. `onUnhandledEvent` and `onRejection` are per actor and work on a child actor.
+
+To start an actor from a [persisted snapshot](persistence.md), use `restoreActor(logic, persistedSnapshot, options?)` from `xstate/persist` instead of `createActor`. It accepts the same options except `input`.
 
 There is no `systemId` option in v6. Use `registryKey`, which is typed against the machine's system registry.
+
+The `parent` option was removed. Passing it to `createActor` throws. Create child actors through `invoke`, `spawn`, or `enq.spawn`.
 
 ## Custom clocks
 
@@ -74,6 +80,7 @@ const actor = createActor(machine, {
 | `start()` | Starts the actor and emits the initial snapshot. Calling it on a running actor is a no-op. Actors are single-use: calling it after `stop()` throws; create a new actor with `createActor()` instead. |
 | `stop()` | Stops the actor, its children and its timers, and completes observers. |
 | `send(event)` | Sends an event to the actor. |
+| `ask(event, options?)` | Sends an event declared in `schemas.replies` and resolves with the actor's reply. See [ask and reply](ask.md). |
 | `trigger` | Typed per-event shorthand for `send(...)`, e.g. `actor.trigger.submit()`. See [TypeScript](typescript.md). |
 | `subscribe(observer)` | Observes [snapshots](snapshots.md). |
 | `on(type, handler)` | Listens for [emitted events](emitted-events.md). Use `'*'` for all of them. |
@@ -103,7 +110,7 @@ const subscription = actor.subscribe({
 subscription.unsubscribe();
 ```
 
-`complete` runs when the actor reaches a final state or is stopped. `error` runs when the actor errors. Subscribing to an already-finished actor calls `complete` or `error` immediately.
+`complete` runs when the actor reaches a final state or is stopped. `error` runs when the actor errors. Subscribing to an actor that has already finished or stopped calls `complete` or `error` immediately.
 
 Every processed event notifies subscribers, including an event that takes no transition. In that case subscribers receive the same snapshot object as before, so a reference check is enough to skip re-rendering.
 
@@ -117,7 +124,7 @@ actor.subscribe({
 });
 ```
 
-If a root actor errors while no observer provides an `error` handler, the error is rethrown in a separate macrotask so global error handlers and error reporting services see it. Child actors report their errors to their parent instead.
+XState schedules a host error report if any non-passive subscriber lacks an `error` handler, if all subscribers are passive, or if a root actor has no subscribers. A child actor also sends its error to its parent. XState defers the host report by one macrotask. Adding a non-passive subscriber with an `error` handler before it runs suppresses it. See [error precedence](lifecycle-and-errors.md#error-precedence).
 
 ## TypeScript
 
@@ -135,7 +142,6 @@ type MachineActor = ActorRefFrom<typeof machine>;
 const actor = createActor(logic, {
   id: 'checkout',
   input: { userId },
-  snapshot: restored,
   inspect: (event) => console.log(event),
   registryKey: 'checkout'
 });

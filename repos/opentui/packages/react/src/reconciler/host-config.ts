@@ -1,8 +1,14 @@
-import { ImageRenderable, TextNodeRenderable, TextRenderable, type Renderable } from "@opentui/core"
+import {
+  ImageRenderable,
+  LineNumberRenderable,
+  TextNodeRenderable,
+  TextRenderable,
+  type Renderable,
+} from "@opentui/core"
 import pkgJson from "../../package.json" with { type: "json" }
 import { createContext } from "react"
 import type { HostConfig, ReactContext } from "react-reconciler"
-import { DefaultEventPriority, NoEventPriority } from "react-reconciler/constants.js"
+import { DefaultEventPriority, DiscreteEventPriority, NoEventPriority } from "react-reconciler/constants.js"
 import { getComponentCatalogue } from "../components/index.js"
 import { textNodeKeys, type TextNodeKey } from "../components/text.js"
 import type { Container, HostContext, Instance, Props, PublicInstance, TextInstance, Type } from "../types/host.js"
@@ -10,6 +16,13 @@ import { getNextId } from "../utils/id.js"
 import { setInitialProperties, updateProperties } from "../utils/index.js"
 
 let currentUpdatePriority = NoEventPriority
+// A key or paste makes the updates of the current task discrete, as a browser's key events do.
+let inInputEvent = false
+
+export function startInputEvent() {
+  if (!inInputEvent) queueMicrotask(() => (inInputEvent = false))
+  inInputEvent = true
+}
 
 function initialInstanceProps(type: Type, props: Props): Props {
   if (type !== "image" || props.source === undefined) return props
@@ -65,6 +78,8 @@ export const hostConfig: HostConfig<
     return new components[type](rootContainerInstance.ctx, {
       id,
       ...initialInstanceProps(type, props),
+      // setInitialProperties assigns crop, so an invalid one reports once.
+      ...("crop" in props && { crop: undefined }),
     })
   },
 
@@ -76,10 +91,12 @@ export const hostConfig: HostConfig<
   // Remove a child from a parent. During coordinated teardown (for example
   // renderer.destroy() triggering root.unmount() via onDestroy) the renderable
   // tree may already be destroyed when React commits its deletion effects, so
-  // an already-detached child is expected and must not be re-removed.
+  // an already-detached child is expected and must not be re-removed. A
+  // line-number's only attached child is its target, which it must release.
   removeChild(parent: Instance, child: Instance) {
     if (!child.parent) return
-    parent.remove(child)
+    if (parent instanceof LineNumberRenderable) parent.clearTarget()
+    else parent.remove(child)
   },
 
   // Insert a child before another child
@@ -87,9 +104,12 @@ export const hostConfig: HostConfig<
     parent.insertBefore(child, beforeChild)
   },
 
-  // Insert a child at a specific index
+  // Insert a child at a specific index. The container is a concrete
+  // RootRenderable; reconciler children go through the wide dynamic
+  // contract (BaseRenderable), which validates at runtime.
   insertInContainerBefore(parent: Container, child: Instance, beforeChild: Instance) {
-    parent.insertBefore(child, beforeChild)
+    const target: Instance = parent
+    target.insertBefore(child, beforeChild)
   },
 
   // Remove a child from container. Skips children that were already detached
@@ -145,7 +165,8 @@ export const hostConfig: HostConfig<
   noTimeout: -1,
 
   shouldAttemptEagerTransition() {
-    return true
+    // Forcing synchronous transitions replaces visible content with the Suspense fallback.
+    return false
   },
 
   // Finalize initial children
@@ -176,9 +197,10 @@ export const hostConfig: HostConfig<
     textInstance.children = [newText]
   },
 
-  // Append child to container
+  // Append child to container through the wide dynamic contract.
   appendChildToContainer(container: Container, child: Instance) {
-    container.add(child)
+    const target: Instance = container
+    target.add(child)
   },
 
   appendInitialChild(parent: Instance, child: Instance) {
@@ -221,7 +243,7 @@ export const hostConfig: HostConfig<
       return currentUpdatePriority
     }
 
-    return DefaultEventPriority
+    return inInputEvent ? DiscreteEventPriority : DefaultEventPriority
   },
 
   maySuspendCommit() {

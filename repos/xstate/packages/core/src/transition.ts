@@ -1,5 +1,5 @@
 import { createInitEvent } from './eventUtils';
-import { hasAmbientInspector } from './system';
+import { isAmbientInspectionActive } from './inspectionAmbient.ts';
 import {
   attachSnapshotActorRef,
   createInertActorScope,
@@ -7,46 +7,37 @@ import {
 } from './inertActorScope';
 import {
   getProperAncestors,
-  initialMicrostep,
+  initialMacrostep,
+  type Microstep,
   isAtomicStateNode,
   macrostep
 } from './stateUtils';
 import {
   AnyActorLogic,
-  AnyEventObject,
   AnyStateMachine,
   EventFromLogic,
   InputFrom,
   SnapshotFrom,
-  ExecutableActionObjectFromLogic,
+  ExecutableEffectFrom,
   AnyTransitionDefinition,
   AnyMachineSnapshot,
   AnyActor,
   AnyActorScope,
-  ExecutableActionObject
+  ExecutableEffect
 } from './types';
-import {
-  beginSpawnAllocation,
-  createSpawnEffect,
-  finalizeTransitionResult
-} from './transitionActions.ts';
+import { beginSpawnAllocation } from './spawn.ts';
+import { finalizeTransitionResult } from './transitionActions.ts';
 
 import type { EventObject } from './types';
 
 type MachineMicrostep = [
   AnyMachineSnapshot,
-  ExecutableActionObject[],
+  ExecutableEffect[],
   AnyTransitionDefinition[]
 ];
 
 function attachMicrostepActorRefs(
-  microsteps: ReadonlyArray<
-    readonly [
-      AnyMachineSnapshot,
-      ExecutableActionObject[],
-      AnyTransitionDefinition[]?
-    ]
-  >,
+  microsteps: readonly Microstep[],
   actorScope: AnyActorScope,
   inputSnapshot?: AnyMachineSnapshot
 ): MachineMicrostep[] {
@@ -61,10 +52,7 @@ function attachMicrostepActorRefs(
     return result;
   }
   const finalSnapshot = result.at(-1)![0];
-  setInertActorScopeSnapshot(actorScope, finalSnapshot, false);
-  if (finalSnapshot !== inputSnapshot) {
-    attachSnapshotActorRef(actorScope, finalSnapshot);
-  }
+  attachSnapshotActorRef(actorScope, finalSnapshot, inputSnapshot);
   for (const [snapshot] of result) {
     if (snapshot !== inputSnapshot && snapshot !== finalSnapshot) {
       const snapshotScope = createInertActorScope(
@@ -91,10 +79,7 @@ export function transition<T extends AnyActorLogic>(
   logic: T,
   snapshot: SnapshotFrom<T>,
   event: EventFromLogic<T>
-): [
-  nextSnapshot: SnapshotFrom<T>,
-  actions: ExecutableActionObjectFromLogic<T>[]
-] {
+): [nextSnapshot: SnapshotFrom<T>, actions: ExecutableEffectFrom<T>[]] {
   const actorScope = createInertActorScope(logic, snapshot);
   setInertActorScopeSnapshot(actorScope, snapshot, false);
   const [nextSnapshot, effects] = finalizeTransitionResult(
@@ -103,13 +88,13 @@ export function transition<T extends AnyActorLogic>(
     logic.transition(snapshot, event, actorScope)
   );
 
-  setInertActorScopeSnapshot(actorScope, nextSnapshot, false);
-  const returnedSnapshot =
-    nextSnapshot === snapshot
-      ? nextSnapshot
-      : attachSnapshotActorRef(actorScope, nextSnapshot);
+  const returnedSnapshot = attachSnapshotActorRef(
+    actorScope,
+    nextSnapshot,
+    snapshot
+  );
   inspectPureTransition(actorScope, returnedSnapshot, event);
-  return [returnedSnapshot, effects as ExecutableActionObjectFromLogic<T>[]];
+  return [returnedSnapshot, effects as ExecutableEffectFrom<T>[]];
 }
 
 /**
@@ -150,7 +135,7 @@ export function initialTransition<T extends AnyActorLogic>(
   ...[input]: undefined extends InputFrom<T>
     ? [input?: InputFrom<T>]
     : [input: InputFrom<T>]
-): [SnapshotFrom<T>, ExecutableActionObjectFromLogic<T>[]] {
+): [SnapshotFrom<T>, ExecutableEffectFrom<T>[]] {
   const actorScope = createInertActorScope(logic);
 
   const [nextSnapshot, executableActions] = finalizeTransitionResult(
@@ -159,13 +144,9 @@ export function initialTransition<T extends AnyActorLogic>(
     logic.initialTransition(input, actorScope)
   );
 
-  setInertActorScopeSnapshot(actorScope, nextSnapshot, false);
   const returnedSnapshot = attachSnapshotActorRef(actorScope, nextSnapshot);
   inspectPureTransition(actorScope, returnedSnapshot, createInitEvent(input));
-  return [
-    returnedSnapshot,
-    executableActions as ExecutableActionObjectFromLogic<T>[]
-  ];
+  return [returnedSnapshot, executableActions as ExecutableEffectFrom<T>[]];
 }
 
 /**
@@ -179,7 +160,7 @@ function inspectPureTransition(
   snapshot: unknown,
   event: EventObject
 ): void {
-  if (!hasAmbientInspector()) {
+  if (!isAmbientInspectionActive()) {
     return;
   }
   const self = (actorScope as { self?: AnyActor }).self;
@@ -205,11 +186,7 @@ export function getMicrosteps<T extends AnyStateMachine>(
   snapshot: SnapshotFrom<T>,
   event: EventFromLogic<T>
 ): Array<
-  [
-    SnapshotFrom<T>,
-    ExecutableActionObjectFromLogic<T>[],
-    AnyTransitionDefinition[]
-  ]
+  [SnapshotFrom<T>, ExecutableEffectFrom<T>[], AnyTransitionDefinition[]]
 > {
   const actorScope = createInertActorScope(machine, snapshot);
   beginSpawnAllocation(actorScope);
@@ -221,11 +198,7 @@ export function getMicrosteps<T extends AnyStateMachine>(
     actorScope,
     snapshot as AnyMachineSnapshot
   ) as Array<
-    [
-      SnapshotFrom<T>,
-      ExecutableActionObjectFromLogic<T>[],
-      AnyTransitionDefinition[]
-    ]
+    [SnapshotFrom<T>, ExecutableEffectFrom<T>[], AnyTransitionDefinition[]]
   >;
 }
 
@@ -246,44 +219,20 @@ export function getInitialMicrosteps<T extends AnyStateMachine>(
     ? [input?: InputFrom<T>]
     : [input: InputFrom<T>]
 ): Array<
-  [
-    SnapshotFrom<T>,
-    ExecutableActionObjectFromLogic<T>[],
-    AnyTransitionDefinition[]
-  ]
+  [SnapshotFrom<T>, ExecutableEffectFrom<T>[], AnyTransitionDefinition[]]
 > {
   const actorScope = createInertActorScope(machine);
   beginSpawnAllocation(actorScope);
   const initEvent = createInitEvent(input);
-  const internalQueue: AnyEventObject[] = [];
-
   const preInitialSnapshot = machine._getPreInitialState(actorScope, initEvent);
-  const contextSpawnEffects = Object.values(preInitialSnapshot.children)
-    .filter(Boolean)
-    .map((actor) => createSpawnEffect(actor as AnyActor));
-
-  const first = initialMicrostep(
-    machine.root,
+  const { microsteps } = initialMacrostep(
     preInitialSnapshot,
     actorScope,
-    initEvent,
-    internalQueue
-  );
-
-  const { microsteps } = macrostep(
-    first[0],
-    initEvent,
-    actorScope,
-    internalQueue,
-    [[first[0], [...contextSpawnEffects, ...first[1]], []]]
+    initEvent
   );
 
   return attachMicrostepActorRefs(microsteps, actorScope) as Array<
-    [
-      SnapshotFrom<T>,
-      ExecutableActionObjectFromLogic<T>[],
-      AnyTransitionDefinition[]
-    ]
+    [SnapshotFrom<T>, ExecutableEffectFrom<T>[], AnyTransitionDefinition[]]
   >;
 }
 

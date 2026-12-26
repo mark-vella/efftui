@@ -40,6 +40,38 @@ declare const nonEmptyABs: Array.NonEmptyReadonlyArray<AB>
 declare const orderA: Order.Order<A>
 
 describe("Array", () => {
+  it("match", () => {
+    expect(Array.match(numbers, {
+      onEmpty: () => "empty" as const,
+      onNonEmpty: (items) => {
+        expect(items).type.toBe<Array.NonEmptyArray<number>>()
+        return items[0]
+      }
+    })).type.toBe<number | "empty">()
+    expect(Array.match(readonlyNumbers, {
+      onEmpty: () => "empty" as const,
+      onNonEmpty: (items) => {
+        expect(items).type.toBe<Array.NonEmptyReadonlyArray<number>>()
+        return items[0]
+      }
+    })).type.toBe<number | "empty">()
+
+    const matchReadonly = Array.match({
+      onEmpty: () => "empty" as const,
+      onNonEmpty: (items: Array.NonEmptyReadonlyArray<number>) => items[0]
+    })
+    expect(matchReadonly).type.toBe<(items: ReadonlyArray<number>) => number | "empty">()
+    expect(pipe(readonlyNumbers, matchReadonly)).type.toBe<number | "empty">()
+
+    const matchMutable = Array.match({
+      onEmpty: () => "empty" as const,
+      onNonEmpty: (items: Array.NonEmptyArray<number>) => items[0]
+    })
+    expect(matchMutable).type.toBe<(items: Array<number>) => number | "empty">()
+    expect(pipe(numbers, matchMutable)).type.toBe<number | "empty">()
+    expect(matchMutable).type.not.toBeCallableWith(readonlyNumbers)
+  })
+
   it("isArray", () => {
     if (Array.isArray(unknownValue)) {
       expect(unknownValue).type.toBe<Array<unknown>>()
@@ -669,6 +701,16 @@ describe("Array", () => {
         })
       )
     ).type.toBe<[number, ...Array<number>]>()
+
+    // Array literal callback result
+    expect(Array.flatMap(nonEmptyReadonlyStrings, (item) => [item.length])).type.toBe<[number, ...Array<number>]>()
+    expect(pipe(nonEmptyReadonlyStrings, Array.flatMap((item) => [item.length]))).type.toBe<
+      [number, ...Array<number>]
+    >()
+    expect(pipe(strings, Array.flatMap((item) => [item.length]))).type.toBe<Array<number>>()
+    expect(pipe(nonEmptyReadonlyStrings, Array.flatMap((item) => item.length > 0 ? [item.length] : []))).type.toBe<
+      Array<number>
+    >()
   })
 
   it("prependAll", () => {
@@ -709,6 +751,14 @@ describe("Array", () => {
     expect(pipe(nonEmptyStrings, Array.prependAll(iterNumbers))).type.toBe<
       [string | number, ...Array<string | number>]
     >()
+
+    // Array + non-empty literal
+    expect(Array.prependAll(numbers, [0])).type.toBe<[number, ...Array<number>]>()
+    expect(pipe(numbers, Array.prependAll([0]))).type.toBe<[number, ...Array<number>]>()
+
+    // Array + empty literal
+    expect(Array.prependAll(numbers, [])).type.toBe<Array<number>>()
+    expect(pipe(numbers, Array.prependAll([]))).type.toBe<Array<number>>()
   })
 
   it("appendAll", () => {
@@ -747,6 +797,20 @@ describe("Array", () => {
     expect(Array.appendAll(nonEmptyStrings, iterNumbers)).type.toBe<[string | number, ...Array<string | number>]>()
     expect(pipe(nonEmptyStrings, Array.appendAll(iterNumbers)))
       .type.toBe<[string | number, ...Array<string | number>]>()
+
+    // Array + non-empty literal
+    expect(Array.appendAll(numbers, [0])).type.toBe<[number, ...Array<number>]>()
+    expect(pipe(numbers, Array.appendAll([0]))).type.toBe<[number, ...Array<number>]>()
+    expect(pipe(hole<Option.Option<number>>(), Option.toArray, Array.appendAll([0]))).type.toBe<
+      [number, ...Array<number>]
+    >()
+
+    // Array + empty literal
+    expect(Array.appendAll(numbers, [])).type.toBe<Array<number>>()
+    expect(pipe(numbers, Array.appendAll([]))).type.toBe<Array<number>>()
+
+    // Array + possibly empty literal
+    expect(pipe(numbers, Array.appendAll(hole<boolean>() ? [0] : []))).type.toBe<Array<number>>()
   })
 
   it("zip", () => {
@@ -806,6 +870,14 @@ describe("Array", () => {
       .type.toBe<[string | number, ...Array<string | number>]>()
 
     expect(Array.union(nonEmptyNumbers)(nonEmptyStrings)).type.toBe<[string | number, ...Array<string | number>]>()
+
+    expect(Array.union(numbers, [0])).type.toBe<[number, ...Array<number>]>()
+    expect(pipe(numbers, Array.union([0]))).type.toBe<[number, ...Array<number>]>()
+    expect(Array.union([0])(numbers)).type.toBe<[number, ...Array<number>]>()
+
+    expect(Array.union(numbers, [])).type.toBe<Array<number>>()
+    expect(pipe(numbers, Array.union([]))).type.toBe<Array<number>>()
+    expect(Array.union([])(numbers)).type.toBe<Array<number>>()
   })
 
   it("unionWith", () => {
@@ -884,6 +956,14 @@ describe("Array", () => {
         })
       )
     ).type.toBe<[string | number, ...Array<string | number>]>()
+
+    // Array + non-empty literal
+    expect(Array.unionWith(numbers, [0], (a, b) => a === b)).type.toBe<[number, ...Array<number>]>()
+    expect(pipe(numbers, Array.unionWith([0], (a, b) => a === b))).type.toBe<[number, ...Array<number>]>()
+
+    // Array + empty literal
+    expect(Array.unionWith(numbers, [], (a, b) => a === b)).type.toBe<Array<number>>()
+    expect(pipe(numbers, Array.unionWith([], (a, b) => a === b))).type.toBe<Array<number>>()
   })
 
   it("dedupe", () => {
@@ -972,6 +1052,19 @@ describe("Array", () => {
         })
       )
     ).type.toBe<[string, ...Array<string>]>()
+  })
+
+  it("chop preserves non-emptiness when the element type changes", () => {
+    const ns: Array.NonEmptyReadonlyArray<number> = [1, 2]
+    const take = ([head, ...tail]: Array.NonEmptyReadonlyArray<number>) => [String(head), tail] as const
+    const piped = pipe(ns, Array.chop(take))
+
+    expect(Array.chop(ns, take)).type.toBe<Array.NonEmptyArray<string>>()
+    expect(piped).type.toBe<Array.NonEmptyArray<string>>()
+    // @ts-expect-error Property 'toFixed' does not exist on type 'string'
+    void piped[0].toFixed(2)
+    // Called outside pipe, S cannot be inferred from `self`, so non-emptiness is lost (as with Array.map)
+    expect(Array.chop(take)(ns)).type.toBe<Array<string>>()
   })
 
   it("chunksOf", () => {

@@ -1,5 +1,13 @@
 import z from 'zod';
-import { createMachine, createActor, StateValue, types } from '../src/index.ts';
+import {
+  createActor,
+  createCallbackLogic,
+  createMachine,
+  initialTransition,
+  StateValue,
+  transition,
+  types
+} from '../src/index.ts';
 
 import { testMultiTransition, trackEntries } from './utils.ts';
 
@@ -500,6 +508,170 @@ const deepFlatParallelMachine = createMachine({
 });
 
 describe('parallel states', () => {
+  it('selects a parallel ancestor transition once for regions without a matching transition', () => {
+    const calls: string[] = [];
+    const record = (name: string) => {
+      calls.push(name);
+    };
+    const machine = createMachine({
+      type: 'parallel',
+      on: {
+        EV: (_, enq) => enq(record, 'parent EV')
+      },
+      always: (_, enq) => enq(record, 'parent always'),
+      states: {
+        first: {},
+        second: {},
+        third: {
+          initial: 'active',
+          states: {
+            active: {
+              on: { EV: (_, enq) => enq(record, 'child EV') },
+              always: (_, enq) => enq(record, 'child always')
+            }
+          }
+        }
+      }
+    });
+    const actor = createActor(machine).start();
+
+    expect(calls.splice(0)).toEqual(['parent always', 'child always']);
+
+    actor.send({ type: 'EV' });
+
+    expect(calls).toEqual([
+      'parent EV',
+      'child EV',
+      'parent always',
+      'child always'
+    ]);
+  });
+
+  it('runs a targetless region handler when a parallel ancestor exits the parallel state', () => {
+    const record = vi.fn();
+    const machine = createMachine({
+      initial: 'active',
+      states: {
+        active: {
+          type: 'parallel',
+          on: { EV: { target: 'finished' } },
+          states: {
+            first: {},
+            second: { on: { EV: (_, enq) => enq(record) } }
+          }
+        },
+        finished: {}
+      }
+    });
+    const actor = createActor(machine).start();
+
+    actor.send({ type: 'EV' });
+
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(actor.getSnapshot().value).toBe('finished');
+  });
+
+  it('limits a forbidden event to its own parallel branch', () => {
+    const machine = createMachine({
+      initial: 'active',
+      states: {
+        active: {
+          type: 'parallel',
+          on: { STOP: { target: 'halted' } },
+          states: {
+            blocked: { on: { STOP: undefined } },
+            other: {}
+          }
+        },
+        halted: {}
+      }
+    });
+    const actor = createActor(machine).start();
+
+    expect(actor.getSnapshot().can({ type: 'STOP' })).toBe(true);
+    actor.send({ type: 'STOP' });
+    expect(actor.getSnapshot().value).toBe('halted');
+  });
+
+  it.each(['event', 'always'] as const)(
+    'uses document order for conflicting %s transitions after a leaf changes',
+    (trigger) => {
+      const machine = createMachine({
+        context: { armed: false },
+        initial: 'active',
+        states: {
+          active: {
+            type: 'parallel',
+            states: {
+              first: {
+                initial: 'idle',
+                states: {
+                  idle: {
+                    on: { ARM: { target: 'armed', context: { armed: true } } }
+                  },
+                  armed: {
+                    on: { GO: { target: '#firstWon' } },
+                    always: ({ context }) =>
+                      trigger === 'always' && context.armed
+                        ? { target: '#firstWon' }
+                        : undefined
+                  }
+                }
+              },
+              second: {
+                on: { GO: { target: '#secondWon' } },
+                always: ({ context }) =>
+                  trigger === 'always' && context.armed
+                    ? { target: '#secondWon' }
+                    : undefined
+              }
+            }
+          },
+          firstWon: { id: 'firstWon' },
+          secondWon: { id: 'secondWon' }
+        }
+      });
+      const actor = createActor(machine).start();
+
+      actor.send({ type: 'ARM' });
+      if (trigger === 'event') {
+        actor.send({ type: 'GO' });
+      }
+
+      expect(actor.getSnapshot().value).toBe('firstWon');
+    }
+  );
+
+  it('prefers a descendant transition when the parallel ancestor would exit its region', () => {
+    const machine = createMachine({
+      initial: 'active',
+      states: {
+        active: {
+          type: 'parallel',
+          on: { EV: { target: 'finished' } },
+          states: {
+            first: {},
+            second: {
+              initial: 'idle',
+              states: {
+                idle: { on: { EV: { target: 'running' } } },
+                running: {}
+              }
+            }
+          }
+        },
+        finished: {}
+      }
+    });
+    const actor = createActor(machine).start();
+
+    actor.send({ type: 'EV' });
+
+    expect(actor.getSnapshot().value).toEqual({
+      active: { first: {}, second: 'running' }
+    });
+  });
+
   it('should have initial parallel states', () => {
     const initialState = createActor(wordMachine).getSnapshot();
 
@@ -882,6 +1054,158 @@ describe('parallel states', () => {
     });
   });
 
+  describe('conflicting transitions', () => {
+    const createConflictMachine = (handledIn: 'a' | 'b') =>
+      createMachine({
+        initial: 'p',
+        states: {
+          p: {
+            type: 'parallel',
+            on: { go: { target: 'elsewhere' } },
+            states: {
+              a: {
+                initial: 'a1',
+                states: {
+                  a1: handledIn === 'a' ? { on: { go: { target: 'a2' } } } : {},
+                  a2: {}
+                }
+              },
+              b: {
+                initial: 'b1',
+                states: {
+                  b1: handledIn === 'b' ? { on: { go: { target: 'b2' } } } : {},
+                  b2: {}
+                }
+              }
+            }
+          },
+          elsewhere: {}
+        }
+      });
+
+    it('prefers a descendant transition found later over its ancestor transition', () => {
+      const actor = createActor(createConflictMachine('b')).start();
+      actor.send({ type: 'go' });
+
+      expect(actor.getSnapshot().value).toEqual({
+        p: { a: 'a1', b: 'b2' }
+      });
+    });
+
+    it('prefers a descendant transition found first over its ancestor transition', () => {
+      const actor = createActor(createConflictMachine('a')).start();
+      actor.send({ type: 'go' });
+
+      expect(actor.getSnapshot().value).toEqual({
+        p: { a: 'a2', b: 'b1' }
+      });
+    });
+
+    it('drops an ancestor transition without blocking unrelated regions', () => {
+      const calls: string[] = [];
+      const go = (name: string, target: string) => ({
+        to: () => (calls.push(name), { target })
+      });
+      const machine = createMachine({
+        type: 'parallel',
+        states: {
+          P: {
+            type: 'parallel',
+            on: { go: go('P', '#out') },
+            states: {
+              a: { initial: 'a1', states: { a1: {} } },
+              b: {
+                initial: 'b1',
+                states: { b1: { on: { go: go('b', 'b2') } }, b2: {} }
+              }
+            }
+          },
+          Q: {
+            initial: 'q1',
+            states: {
+              q1: { on: { go: go('q', 'q2') } },
+              q2: {},
+              out: { id: 'out' }
+            }
+          }
+        }
+      } as any);
+      const actor = createActor(machine).start();
+      actor.send({ type: 'go' });
+
+      expect(actor.getSnapshot().value).toEqual({
+        P: { a: 'a1', b: 'b2' },
+        Q: 'q2'
+      });
+      expect(calls).toEqual(['P', 'b', 'q']);
+    });
+
+    it('takes the transitions of all regions that do not conflict', () => {
+      const machine = createMachine({
+        type: 'parallel',
+        states: Object.fromEntries(
+          ['a', 'b', 'c'].map((key) => [
+            key,
+            {
+              initial: 'one',
+              states: {
+                one: { on: { go: { target: 'two' } } },
+                two: {}
+              }
+            }
+          ])
+        )
+      });
+      const actor = createActor(machine).start();
+      actor.send({ type: 'go' });
+
+      expect(actor.getSnapshot().value).toEqual({
+        a: 'two',
+        b: 'two',
+        c: 'two'
+      });
+    });
+
+    it('should exit and enter only active states among many inactive siblings', () => {
+      const log: string[] = [];
+      const idle = Object.fromEntries(
+        Array.from({ length: 200 }, (_, i) => [`idle${i}`, {}])
+      );
+      const machine = createMachine({
+        type: 'parallel',
+        states: {
+          wide: {
+            initial: 'a',
+            states: {
+              a: {
+                exit: () => void log.push('exit a'),
+                on: { go: { target: 'b' } }
+              },
+              b: {
+                entry: () => void log.push('enter b'),
+                exit: () => void log.push('exit b'),
+                on: { go: { target: 'a' } }
+              },
+              ...idle
+            }
+          },
+          other: {
+            initial: 'x',
+            states: { x: { exit: () => void log.push('exit x') } }
+          }
+        }
+      });
+
+      const actor = createActor(machine);
+      actor.start();
+      actor.send({ type: 'go' });
+      actor.send({ type: 'go' });
+
+      expect(log).toEqual(['exit a', 'enter b', 'exit b']);
+      expect(actor.getSnapshot().value).toEqual({ wide: 'a', other: 'x' });
+    });
+  });
+
   // https://github.com/statelyai/xstate/issues/191
   describe('nested flat parallel states', () => {
     const machine = createMachine({
@@ -1201,7 +1525,7 @@ describe('parallel states', () => {
     expect(service.getSnapshot().value).toBe('finished');
   });
 
-  it('source parallel region should not be exited when a transition within it targets another parallel region (parallel root)', async () => {
+  it('reenters the parallel root when a transition crosses regions', () => {
     const machine = createMachine({
       type: 'parallel',
       states: {
@@ -1238,10 +1562,21 @@ describe('parallel states', () => {
 
     actor.send({ type: 'TOGGLE_MODE' });
 
-    expect(flushTracked()).toEqual(['exit: Mode.Normal', 'enter: Mode.Demo']);
+    expect(flushTracked()).toEqual([
+      'exit: Mode.Normal',
+      'exit: Mode',
+      'exit: Operation.Waiting',
+      'exit: Operation',
+      'exit: __root__',
+      'enter: __root__',
+      'enter: Operation',
+      'enter: Operation.Waiting',
+      'enter: Mode',
+      'enter: Mode.Demo'
+    ]);
   });
 
-  it('source parallel region should not be exited when a transition within it targets another parallel region (nested parallel)', async () => {
+  it('reenters a nested parallel state when a transition crosses regions', () => {
     const machine = createMachine({
       initial: 'a',
       states: {
@@ -1285,8 +1620,315 @@ describe('parallel states', () => {
 
     expect(flushTracked()).toEqual([
       'exit: a.Mode.Normal',
+      'exit: a.Mode',
+      'exit: a.Operation.Waiting',
+      'exit: a.Operation',
+      'exit: a',
+      'enter: a',
+      'enter: a.Operation',
+      'enter: a.Operation.Waiting',
+      'enter: a.Mode',
       'enter: a.Mode.Demo'
     ]);
+  });
+
+  it('preserves sibling regions when targeting the source region root', () => {
+    const machine = createMachine({
+      type: 'parallel',
+      states: {
+        left: {
+          id: 'left',
+          initial: 'a',
+          states: {
+            a: { on: { ADVANCE: { target: 'b' } } },
+            b: { on: { RESET: { target: '#left' } } }
+          }
+        },
+        right: {
+          initial: 'x',
+          states: {
+            x: { on: { ADVANCE: { target: 'y' } } },
+            y: {}
+          }
+        }
+      }
+    });
+    const actor = createActor(machine).start();
+
+    actor.send({ type: 'ADVANCE' });
+    actor.send({ type: 'RESET' });
+
+    expect(actor.getSnapshot().value).toEqual({ left: 'a', right: 'y' });
+  });
+
+  it.each(['RESET', 'RESET_FROM_PARENT'])(
+    'keeps an active region active when %s targets it',
+    (eventType) => {
+      const machine = createMachine({
+        type: 'parallel',
+        on: { RESET_FROM_PARENT: { target: '#left' } },
+        states: {
+          left: {
+            id: 'left',
+            initial: 'a',
+            states: {
+              a: { on: { ADVANCE: { target: 'b' } } },
+              b: { on: { RESET: { target: '#left' } } }
+            }
+          },
+          right: {
+            initial: 'x',
+            states: {
+              x: { on: { ADVANCE: { target: 'y' } } },
+              y: {}
+            }
+          }
+        }
+      });
+
+      const flushTracked = trackEntries(machine);
+      const actor = createActor(machine).start();
+      actor.send({ type: 'ADVANCE' });
+      flushTracked();
+
+      actor.send({ type: eventType });
+
+      expect(actor.getSnapshot().value).toEqual({ left: 'a', right: 'y' });
+      expect(flushTracked()).toEqual(['exit: left.b', 'enter: left.a']);
+    }
+  );
+
+  it.each(['RESET', 'RESET_FROM_PARENT'])(
+    'keeps an active nested region active when %s targets it',
+    (eventType) => {
+      const machine = createMachine({
+        initial: 'work',
+        states: {
+          work: {
+            type: 'parallel',
+            on: { RESET_FROM_PARENT: { target: '#left' } },
+            states: {
+              left: {
+                id: 'left',
+                initial: 'a',
+                states: {
+                  a: { on: { ADVANCE: { target: 'b' } } },
+                  b: { on: { RESET: { target: '#left' } } }
+                }
+              },
+              right: {
+                initial: 'x',
+                states: {
+                  x: { on: { ADVANCE: { target: 'y' } } },
+                  y: {}
+                }
+              }
+            }
+          }
+        }
+      });
+
+      const flushTracked = trackEntries(machine);
+      const actor = createActor(machine).start();
+      actor.send({ type: 'ADVANCE' });
+      flushTracked();
+
+      actor.send({ type: eventType });
+
+      expect(actor.getSnapshot().value).toEqual({
+        work: { left: 'a', right: 'y' }
+      });
+      expect(flushTracked()).toEqual([
+        'exit: work.left.b',
+        'enter: work.left.a'
+      ]);
+    }
+  );
+
+  it('still exits and reenters a region targeted with reenter: true', () => {
+    const machine = createMachine({
+      type: 'parallel',
+      states: {
+        left: {
+          id: 'left',
+          initial: 'a',
+          states: {
+            a: { on: { ADVANCE: { target: 'b' } } },
+            b: { on: { RESET: { target: '#left', reenter: true } } }
+          }
+        },
+        right: {
+          initial: 'x',
+          states: {
+            x: { on: { ADVANCE: { target: 'y' } } },
+            y: {}
+          }
+        }
+      }
+    });
+
+    const flushTracked = trackEntries(machine);
+    const actor = createActor(machine).start();
+    actor.send({ type: 'ADVANCE' });
+    flushTracked();
+
+    actor.send({ type: 'RESET' });
+
+    expect(actor.getSnapshot().value).toEqual({ left: 'a', right: 'x' });
+    expect(flushTracked()).toEqual([
+      'exit: right.y',
+      'exit: right',
+      'exit: left.b',
+      'exit: left',
+      'enter: left',
+      'enter: left.a',
+      'enter: right',
+      'enter: right.x'
+    ]);
+  });
+
+  it.each([false, true])(
+    'only restarts region invocations with explicit reentry, reenter=%s',
+    (reenter) => {
+      let starts = 0;
+      let stops = 0;
+      const machine = createMachine({
+        type: 'parallel',
+        states: {
+          left: {
+            id: 'left',
+            invoke: {
+              id: 'leftSvc',
+              src: createCallbackLogic(() => {
+                starts++;
+                return () => {
+                  stops++;
+                };
+              })
+            },
+            initial: 'a',
+            states: { a: { on: { RESET: { target: '#left', reenter } } } }
+          },
+          right: { initial: 'x', states: { x: {} } }
+        }
+      });
+
+      const [initial] = initialTransition(machine);
+      expect(() =>
+        transition(machine, initial, { type: 'RESET' })
+      ).not.toThrow();
+
+      const actor = createActor(machine).start();
+      try {
+        actor.send({ type: 'RESET' });
+        expect(actor.getSnapshot().status).toBe('active');
+        expect(actor.getSnapshot().children.leftSvc).toBeDefined();
+        expect(starts).toBe(reenter ? 2 : 1);
+        expect(stops).toBe(reenter ? 1 : 0);
+      } finally {
+        actor.stop();
+      }
+      expect(stops).toBe(starts);
+    }
+  );
+
+  it('reapplies region initial input when an active region is targeted', () => {
+    const inputs: unknown[] = [];
+    const machine = createMachine({
+      type: 'parallel',
+      states: {
+        left: {
+          id: 'left',
+          initial: { target: 'a', input: { userId: 'u1' } },
+          states: {
+            a: {
+              entry: ({ input }) => {
+                inputs.push(input);
+              },
+              on: { RESET: { target: '#left' } }
+            }
+          }
+        },
+        right: {}
+      }
+    });
+
+    const actor = createActor(machine).start();
+    try {
+      actor.send({ type: 'RESET' });
+      expect(inputs).toEqual([{ userId: 'u1' }, { userId: 'u1' }]);
+    } finally {
+      actor.stop();
+    }
+  });
+
+  it('does not complete a parallel state again when its active final region is targeted', () => {
+    const onDone = vi.fn();
+    const machine = createMachine({
+      initial: 'work',
+      states: {
+        work: {
+          type: 'parallel',
+          on: { RETARGET: { target: '.done' } },
+          onDone: (_, enq) => {
+            enq(onDone);
+          },
+          states: {
+            done: { type: 'final' },
+            other: {
+              initial: 'x',
+              states: {
+                x: { on: { FINISH: { target: 'y' } } },
+                y: { type: 'final' }
+              }
+            }
+          }
+        }
+      }
+    });
+
+    const actor = createActor(machine).start();
+    actor.send({ type: 'FINISH' });
+    expect(onDone).toHaveBeenCalledTimes(1);
+
+    actor.send({ type: 'RETARGET' });
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('enters only the history recorded by a cross-region transition', () => {
+    const enteredFirst = vi.fn();
+    const machine = createMachine({
+      type: 'parallel',
+      states: {
+        left: { on: { RESTORE: { target: '#rightHistory' } } },
+        right: {
+          initial: 'first',
+          states: {
+            first: {
+              entry: (_, enq) => enq(enteredFirst),
+              initial: 'leaf',
+              states: { leaf: {} },
+              on: { ADVANCE: { target: 'second' } }
+            },
+            second: {},
+            history: {
+              id: 'rightHistory',
+              type: 'history',
+              history: 'deep',
+              target: 'first.leaf'
+            }
+          }
+        }
+      }
+    });
+    const actor = createActor(machine).start();
+    actor.send({ type: 'ADVANCE' });
+    enteredFirst.mockClear();
+
+    actor.send({ type: 'RESTORE' });
+
+    expect(actor.getSnapshot().value).toEqual({ left: {}, right: 'second' });
+    expect(enteredFirst).not.toHaveBeenCalled();
   });
 
   it('targetless transition on a parallel state should not enter nor exit any states', () => {
@@ -1351,6 +1993,295 @@ describe('parallel states', () => {
     actor.send({ type: 'MY_EVENT' });
 
     expect(flushTracked()).toEqual([]);
+  });
+
+  it('preempts a parallel transition targeting an atomic region when a descendant exits the parallel state', () => {
+    const machine = createMachine({
+      id: 'm',
+      initial: 'P',
+      states: {
+        P: {
+          type: 'parallel',
+          on: { E: { target: '#m.P.B' } },
+          states: {
+            A: {
+              initial: 'a1',
+              states: {
+                a1: { on: { E: { target: '#m.X' } } }
+              }
+            },
+            B: {}
+          }
+        },
+        X: {}
+      }
+    });
+
+    const flushTracked = trackEntries(machine);
+    const actor = createActor(machine).start();
+    flushTracked();
+
+    actor.send({ type: 'E' });
+
+    expect(flushTracked()).toEqual([
+      'exit: P.B',
+      'exit: P.A.a1',
+      'exit: P.A',
+      'exit: P',
+      'enter: X'
+    ]);
+    expect(actor.getSnapshot().value).toBe('X');
+    expect(actor.getSnapshot().nodes.map((n) => n.id)).toEqual(['m', 'm.X']);
+  });
+
+  it('preempts a parallel transition targeting an earlier atomic region when a later region descendant exits the parallel state', () => {
+    const machine = createMachine({
+      id: 'm',
+      initial: 'P',
+      states: {
+        P: {
+          type: 'parallel',
+          on: { E: { target: '#m.P.B' } },
+          states: {
+            B: {},
+            A: {
+              initial: 'a1',
+              states: {
+                a1: { on: { E: { target: '#m.X' } } }
+              }
+            }
+          }
+        },
+        X: {}
+      }
+    });
+
+    const flushTracked = trackEntries(machine);
+    const actor = createActor(machine).start();
+    flushTracked();
+
+    actor.send({ type: 'E' });
+
+    expect(flushTracked()).toEqual([
+      'exit: P.A.a1',
+      'exit: P.A',
+      'exit: P.B',
+      'exit: P',
+      'enter: X'
+    ]);
+    expect(actor.getSnapshot().value).toBe('X');
+    expect(actor.getSnapshot().nodes.map((n) => n.id)).toEqual(['m', 'm.X']);
+  });
+
+  it('preempts a nested parallel transition targeting an atomic region when a descendant exits the outer parallel state', () => {
+    const machine = createMachine({
+      id: 'm',
+      initial: 'P1',
+      states: {
+        P1: {
+          type: 'parallel',
+          on: { E: { target: '#m.P1.P2.B' } },
+          states: {
+            P2: {
+              type: 'parallel',
+              states: {
+                B: {},
+                C: {}
+              }
+            },
+            A: {
+              initial: 'a1',
+              states: {
+                a1: { on: { E: { target: '#m.X' } } }
+              }
+            }
+          }
+        },
+        X: {}
+      }
+    });
+
+    const actor = createActor(machine).start();
+    actor.send({ type: 'E' });
+
+    expect(actor.getSnapshot().value).toBe('X');
+    expect(actor.getSnapshot().nodes.map((n) => n.id)).toEqual(['m', 'm.X']);
+  });
+
+  it('still takes a parallel transition targeting an atomic region alongside a sibling region transition', () => {
+    const parallelAction = vi.fn();
+    const machine = createMachine({
+      id: 'm',
+      initial: 'P',
+      states: {
+        P: {
+          type: 'parallel',
+          on: {
+            E: (_, enq) => {
+              enq(parallelAction);
+              return { target: '#m.P.B' };
+            }
+          },
+          states: {
+            A: {
+              initial: 'a1',
+              states: {
+                a1: { on: { E: { target: 'a2' } } },
+                a2: {}
+              }
+            },
+            B: {}
+          }
+        }
+      }
+    });
+
+    const flushTracked = trackEntries(machine);
+    const actor = createActor(machine).start();
+    flushTracked();
+
+    actor.send({ type: 'E' });
+
+    expect(parallelAction).toHaveBeenCalledTimes(1);
+    expect(flushTracked()).toEqual(['exit: P.A.a1', 'enter: P.A.a2']);
+    expect(actor.getSnapshot().value).toEqual({ P: { A: 'a2', B: {} } });
+    expect(
+      actor
+        .getSnapshot()
+        .nodes.map((n) => n.id)
+        .sort()
+    ).toEqual(['m', 'm.P', 'm.P.A', 'm.P.A.a2', 'm.P.B']);
+  });
+
+  it('does not let a non-reentering atomic leaf self-target block a later sibling transition exiting the parallel state', () => {
+    const leafAction = vi.fn();
+    const machine = createMachine({
+      id: 'm',
+      initial: 'P',
+      states: {
+        P: {
+          type: 'parallel',
+          states: {
+            A: {
+              initial: 'a1',
+              states: {
+                a1: {
+                  on: {
+                    CANCEL: (_, enq) => {
+                      enq(leafAction);
+                      return { target: 'a1' };
+                    }
+                  }
+                }
+              }
+            },
+            B: {
+              on: { CANCEL: { target: '#m.X' } }
+            }
+          }
+        },
+        X: {}
+      }
+    });
+
+    const flushTracked = trackEntries(machine);
+    const actor = createActor(machine).start();
+    flushTracked();
+
+    actor.send({ type: 'CANCEL' });
+
+    expect(leafAction).toHaveBeenCalledTimes(1);
+    expect(flushTracked()).toEqual([
+      'exit: P.B',
+      'exit: P.A.a1',
+      'exit: P.A',
+      'exit: P',
+      'enter: X'
+    ]);
+    expect(actor.getSnapshot().value).toBe('X');
+    expect(actor.getSnapshot().nodes.map((n) => n.id)).toEqual(['m', 'm.X']);
+  });
+
+  it('preempts a parallel transition targeting an atomic region when the atomic region reenters itself', () => {
+    const parallelAction = vi.fn();
+    const regionAction = vi.fn();
+    const machine = createMachine({
+      id: 'm',
+      initial: 'P',
+      states: {
+        P: {
+          type: 'parallel',
+          on: {
+            E: (_, enq) => {
+              enq(parallelAction);
+              return { target: '#m.P.B' };
+            }
+          },
+          states: {
+            C: {},
+            B: {
+              on: {
+                E: (_, enq) => {
+                  enq(regionAction);
+                  return { target: '#m.P.B', reenter: true };
+                }
+              }
+            }
+          }
+        }
+      }
+    });
+
+    const flushTracked = trackEntries(machine);
+    const actor = createActor(machine).start();
+    flushTracked();
+
+    actor.send({ type: 'E' });
+
+    expect(regionAction).toHaveBeenCalledTimes(1);
+    expect(parallelAction).not.toHaveBeenCalled();
+    expect(flushTracked()).toEqual(['exit: P.B', 'enter: P.B']);
+    expect(
+      actor
+        .getSnapshot()
+        .nodes.map((n) => n.id)
+        .sort()
+    ).toEqual(['m', 'm.P', 'm.P.B', 'm.P.C']);
+  });
+
+  it('keeps a targetless parallel transition alongside a descendant transition that exits the parallel state', () => {
+    const parallelAction = vi.fn();
+    const machine = createMachine({
+      id: 'm',
+      initial: 'P',
+      states: {
+        P: {
+          type: 'parallel',
+          on: {
+            E: (_, enq) => {
+              enq(parallelAction);
+            }
+          },
+          states: {
+            A: {
+              initial: 'a1',
+              states: {
+                a1: { on: { E: { target: '#m.X' } } }
+              }
+            },
+            B: {}
+          }
+        },
+        X: {}
+      }
+    });
+
+    const actor = createActor(machine).start();
+    actor.send({ type: 'E' });
+
+    expect(parallelAction).toHaveBeenCalledTimes(1);
+    expect(actor.getSnapshot().value).toBe('X');
+    expect(actor.getSnapshot().nodes.map((n) => n.id)).toEqual(['m', 'm.X']);
   });
 });
 

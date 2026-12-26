@@ -12,7 +12,8 @@ import type { FlagDoc, HelpDoc } from "../HelpDoc.ts"
 import * as Param from "../Param.ts"
 import { toFlagDoc, toImpl } from "./command.ts"
 
-const dedupeGlobalFlags = (
+/** @internal */
+export const dedupeGlobalFlags = (
   flags: ReadonlyArray<GlobalFlag.GlobalFlag<any>>
 ): ReadonlyArray<GlobalFlag.GlobalFlag<any>> => {
   const seen = new Set<GlobalFlag.GlobalFlag<any>>()
@@ -96,7 +97,7 @@ const collectDeclaredGlobalFlags = (command: Command.Any): ReadonlyArray<GlobalF
   return dedupeGlobalFlags(collected)
 }
 
-const getSharedFlagsForCommandPath = (
+const getInheritedFlagsForCommandPath = (
   commands: ReadonlyArray<Command.Any>,
   currentFlags: ReadonlyArray<FlagDoc>
 ): ReadonlyArray<FlagDoc> => {
@@ -105,30 +106,26 @@ const getSharedFlagsForCommandPath = (
   }
 
   const seen = new Set(currentFlags.map((flag) => flag.name))
-  const sharedFlags: Array<FlagDoc> = []
+  const inheritedFlags: Array<FlagDoc> = []
 
   for (const ancestor of commands.slice(0, -1)) {
     const ancestorImpl = toImpl(ancestor)
     for (const flag of ancestorImpl.contextConfig.flags) {
-      const singles = Param.extractSingleParams(flag)
-      const metadata = Param.getParamMetadata(flag)
-      for (const single of singles) {
+      for (const entry of Param.collectEntries(flag)) {
+        const { single } = entry
         if (seen.has(single.name)) {
           continue
         }
-        // Hidden ancestor flags are excluded from the shared-flags section
-        // of subcommand help, the same way they're excluded from the owning
-        // command's own help output.
         if (single.hidden) {
           continue
         }
         seen.add(single.name)
-        sharedFlags.push(toFlagDoc(single, metadata))
+        inheritedFlags.push(toFlagDoc(entry))
       }
     }
   }
 
-  return sharedFlags
+  return inheritedFlags
 }
 
 /**
@@ -160,24 +157,38 @@ export const getHelpForCommandPath = <Name extends string, Input, E, R, ContextI
 
     const baseDoc = toImpl(currentCommand).buildHelpDoc(commandPath)
 
-    const sharedFlags = getSharedFlagsForCommandPath(commands, baseDoc.flags)
+    const inheritedFlags = getInheritedFlagsForCommandPath(commands, baseDoc.flags)
 
     const flags = getGlobalFlagsForCommandPath(command, commandPath, builtIns)
     const globalFlagDocs: Array<FlagDoc> = []
     for (const flag of flags) {
-      const singles = Param.extractSingleParams(flag.flag)
-      const metadata = Param.getParamMetadata(flag.flag)
-      for (const single of singles) {
+      for (const entry of Param.collectEntries(flag.flag)) {
         // Same rule as command-local flags: hidden globals are still parsed
         // and still trigger their handlers, they just don't appear under
         // "GLOBAL FLAGS" in --help.
-        if (single.hidden) continue
+        if (entry.single.hidden) continue
         globalFlagDocs.push({
-          ...toFlagDoc(single, metadata),
+          // An Action runs only when present, so its default never applies.
+          ...toFlagDoc(flag._tag === "Action" ? { ...entry, defaultValue: undefined } : entry),
           required: false
         })
       }
     }
 
-    return { ...baseDoc, flags: [...sharedFlags, ...baseDoc.flags], globalFlags: globalFlagDocs }
+    // Globals accumulate along the path, so the deepest declaring scope lists them all.
+    let scopeLength = 1
+    for (let i = commands.length - 1; i > 0; i--) {
+      if (toImpl(commands[i]).globalFlags.length > 0) {
+        scopeLength = i + 1
+        break
+      }
+    }
+
+    return {
+      ...baseDoc,
+      inheritedFlags,
+      globalFlags: globalFlagDocs,
+      globalFlagsScope: commandPath.slice(0, scopeLength),
+      commandPath
+    }
   })

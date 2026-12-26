@@ -9,6 +9,7 @@
  * The provided layer uses strong ETags, unlike the portable `HttpPlatform`
  * layer, which uses weak ETags.
  *
+ * @stability unstable
  * @since 4.0.0
  */
 import * as NodeHttpCompression from "@effect/platform-node-shared/NodeHttpCompression"
@@ -36,6 +37,7 @@ const compression = NodeHttpCompression.make(Platform.makeCompressionWeb({
  * Creates the Deno `HttpPlatform`, serving file responses from resource-backed
  * readable streams and adding content type and content length headers.
  *
+ * @stability unstable
  * @category constructors
  * @since 4.0.0
  */
@@ -73,7 +75,7 @@ export const make = Platform.make({
     const contentLength = options?.bytesToRead === undefined
       ? available
       : Math.min(available, Math.max(0, options.bytesToRead))
-    let body: typeof file | ReadableStream<Uint8Array> = file
+    let body: Blob | ReadableStream<Uint8Array>
     if (contentLength === 0) {
       body = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -84,6 +86,8 @@ export const make = Platform.make({
       body = (file.stream() as ReadableStream<Uint8Array>).pipeThrough(
         new ByteSliceStream(offset, offset + contentLength - 1)
       )
+    } else {
+      body = file instanceof Blob ? file : file.stream() as ReadableStream<Uint8Array>
     }
     return Response.raw(body, {
       headers: {
@@ -102,6 +106,7 @@ export const make = Platform.make({
  * Provides the Deno `HttpPlatform` together with its filesystem and strong ETag
  * services.
  *
+ * @stability unstable
  * @category layers
  * @since 4.0.0
  */

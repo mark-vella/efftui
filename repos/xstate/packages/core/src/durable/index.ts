@@ -1,16 +1,24 @@
+import { restoreLogicSnapshot } from '../persist/index.ts';
+import { isMachineSnapshot } from '../State.ts';
+import { getTimerStart, recordTimerStart } from '../timerClock.ts';
 import {
-  getEffectDescriptor,
-  type EffectDescriptor
+  describeExecutableEffect,
+  type ExecutableEffectDescriptor
 } from '../effectDescriptor.ts';
 import { deliverEvent } from '../runtimeHelpers.ts';
 import {
   attachSnapshotActorRef,
-  createInertActorScope,
-  setInertActorScopeSnapshot
+  createInertActorScope
 } from '../inertActorScope.ts';
 import { isRemoteActorRef } from '../remoteActorRef.ts';
 import { createStartEffect, createTimerEffect } from '../transitionActions.ts';
-import { getSnapshotActorRef } from '../snapshotActorRef.ts';
+import {
+  adoptSystem,
+  getInspectionBaseSystem,
+  getSnapshotActorRef,
+  peekSnapshotActorRef,
+  withExecutionOwner
+} from '../snapshotActorRef.ts';
 import {
   encodeAddressSegment,
   withExecutionIdentity,
@@ -20,21 +28,27 @@ import {
   type ActorSystemRuntime
 } from '../system.ts';
 import type { InspectionEvent } from '../inspection.ts';
+import type { AmbientInspection } from '../inspectionAmbient.ts';
+import { reportUnhandledError } from '../reportUnhandledError.ts';
 import { initialTransition, transition } from '../transition.ts';
 import type {
   AnyActor,
   AnyActorLogic,
   AnyEventObject,
-  CustomExecutableActionObject,
+  CustomExecutableEffect,
   EventFromLogic,
-  ExecutableActionObjectFromLogic,
-  ExecutableActionObject,
+  ExecutableEffectFrom,
+  ExecutableEffect,
   InputFrom,
   LogicalTimer,
   OutputFrom,
+  SerializedActorRef,
   Snapshot,
-  SnapshotFrom
+  SnapshotFrom,
+  Subscription,
+  TimerKey
 } from '../types.ts';
+import { matchesTimerKey } from '../timerKey.ts';
 
 /** @experimental */
 export interface DurableEffectMetadata {
@@ -63,6 +77,63 @@ export interface DurableRootEvent<TEvent> {
   source: AnyActor | undefined;
 }
 
+/**
+ * A root-addressed event that the execution received but has not processed,
+ * stored in a checkpoint. `source` is the sender's logical address.
+ *
+ * @experimental
+ */
+export interface DurableInboxEntry {
+  event: AnyEventObject;
+  source: SerializedActorRef | undefined;
+}
+
+/**
+ * Everything needed to resume an execution: the persisted snapshot, the next
+ * transition index and the events received but not yet processed. Persist
+ * the whole object atomically and pass it to `restore()`.
+ *
+ * @experimental
+ */
+export interface DurableCheckpoint {
+  snapshot: Snapshot<unknown>;
+  nextTransitionIndex: number;
+  inbox: DurableInboxEntry[];
+}
+
+// Lifecycle events that address a child by `actorId`. Snapshot updates are
+// not stored: a restored child reports its current snapshot when it starts.
+const storedLifecycleEvents = new Set([
+  'xstate.done.actor',
+  'xstate.error.actor',
+  'xstate.timeout.actor',
+  'xstate.rejection.actor'
+]);
+
+function isCheckpoint(value: unknown): value is DurableCheckpoint {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    'inbox' in value &&
+    'nextTransitionIndex' in value &&
+    'snapshot' in value
+  );
+}
+
+function isInboxEntry(item: unknown): item is DurableInboxEntry {
+  if (!item || typeof item !== 'object') return false;
+  const { event, source } = item as Partial<DurableInboxEntry>;
+  return (
+    !!event &&
+    typeof event.type === 'string' &&
+    (source === undefined ||
+      (!!source &&
+        typeof source['@actor'] === 'string' &&
+        (source.incarnation === undefined ||
+          typeof source.incarnation === 'string')))
+  );
+}
+
 /** @experimental */
 export interface DurableEffect<TEffect> extends DurableEffectMetadata {
   effect: TEffect;
@@ -71,7 +142,7 @@ export interface DurableEffect<TEffect> extends DurableEffectMetadata {
    * addresses and actor sources by source keys, for journaling and
    * deduplication. Payload fields are only as serializable as their values.
    */
-  descriptor: EffectDescriptor;
+  descriptor: ExecutableEffectDescriptor;
 }
 
 /**
@@ -85,10 +156,9 @@ export interface DurableEffect<TEffect> extends DurableEffectMetadata {
  * timers, terminations) route to them without any per-actor wiring; omitted
  * operations keep their default local behavior.
  *
- * Events addressed to this execution's root actor do not reach `sendEvent`
- * during `executeEffects`: the execution captures and retains them, and the
- * execution's `waitForEvent()` hands them out before deferring to this
- * adapter. While the loop is parked, a root-addressed event reaches
+ * By default, events addressed to this execution's root actor do not reach
+ * `sendEvent` during `executeEffects`: the execution captures and retains
+ * them, and `waitForEvent()` hands them out before deferring to this adapter. While the loop is parked, a root-addressed event reaches
  * `enqueueRootEvent`, or the broader `sendEvent` override when implemented,
  * so the host can place it in its own mailbox.
  *
@@ -98,8 +168,22 @@ export interface DurableExecutionAdapter<
   TLogic extends AnyActorLogic
 > extends Partial<ActorSystemRuntime> {
   /**
+   * Absolute clock in milliseconds, defaulting to Date.now. Checkpoints and
+   * resumed executions must use the same time origin. Replay hosts should
+   * return the recorded scheduling time rather than the replay's wall clock.
+   */
+  now?(): number;
+  /**
+   * Accepts a timer synchronously, or fulfills its promise when registration
+   * accepts the timer and its delay begins. For a new timer, that acceptance
+   * time is read through now() and persisted. Retried/restored timers retain
+   * their original deadline; hosts must honor it during registration.
+   */
+  scheduleTimer?: ActorSystemRuntime['scheduleTimer'];
+  /**
    * Enqueues an event addressed to this execution's root while the durable
-   * loop is parked in `waitForEvent()`. Use this when the host only owns the
+   * loop is parked in `waitForEvent()`, or at any time with
+   * `captureRootEvents: false`. Use this when the host only owns the
    * root mailbox; implementing `sendEvent` instead takes ownership of delivery
    * for every target and must use `deliverEvent` for co-located actors.
    */
@@ -113,7 +197,7 @@ export interface DurableExecutionAdapter<
    * `metadata.id`.
    */
   executeAction(
-    action: CustomExecutableActionObject,
+    action: CustomExecutableEffect,
     metadata: DurableEffectMetadata,
     runtime: Partial<ActorSystemRuntime>
   ): void | PromiseLike<void>;
@@ -126,7 +210,7 @@ export interface DurableExecutionAdapter<
    */
   runtime?(
     metadata: DurableEffectMetadata,
-    effect: ExecutableActionObjectFromLogic<TLogic>
+    effect: ExecutableEffectFrom<TLogic>
   ): Partial<ActorSystemRuntime>;
   /**
    * Waits durably for the next event addressed to this execution. Typed to
@@ -203,17 +287,33 @@ export interface DurableExecution<TLogic extends AnyActorLogic> {
   /** Index assigned to the next transition. Persist this with checkpoints. */
   readonly nextTransitionIndex: number;
   /**
-   * Restores a checkpoint on a fresh execution. Returns effects that start
-   * active embedded children and re-arm pending root timers; execute them
-   * with `executeEffects` before waiting or processing the next event.
-   * Does not send a machine event, replay entry actions, or advance the
-   * transition index. Restoration effect IDs use `restore:<index>:<effect>`.
+   * Returns a checkpoint of `snapshot`: its persisted form, the next
+   * transition index and the inbox of root events captured by settled
+   * `executeEffects` batches but not yet taken by `waitForEvent()`. Call it
+   * after `executeEffects` resolves. Inbox event payloads are stored as they
+   * are, so they must be serializable data, like timer events in persisted
+   * snapshots. Lifecycle events for children no longer in `snapshot` are
+   * dropped, and child snapshot updates are not stored: a restored child
+   * reports its current snapshot when it starts.
+   */
+  checkpoint(
+    snapshot: SnapshotFrom<TLogic>,
+    options?: unknown
+  ): DurableCheckpoint;
+  /**
+   * Restores a checkpoint on a fresh execution. Accepts a `checkpoint()`
+   * result, whose inbox `waitForEvent()` hands out first, or a bare persisted
+   * snapshot. Returns effects that start active embedded children and re-arm
+   * pending root timers; execute them with `executeEffects` before waiting or
+   * processing the next event. Does not send a machine event, replay entry
+   * actions, or advance the transition index. Restoration effect IDs use
+   * `restore:<index>:<effect>`.
    */
   restore(
-    persistedSnapshot: Snapshot<unknown>
+    checkpoint: DurableCheckpoint | Snapshot<unknown>
   ): [
     snapshot: DurableSnapshot<TLogic>,
-    effects: DurableEffect<ExecutableActionObjectFromLogic<TLogic>>[]
+    effects: DurableEffect<ExecutableEffectFrom<TLogic>>[]
   ];
   initialTransition(
     ...[input]: undefined extends InputFrom<TLogic>
@@ -221,15 +321,20 @@ export interface DurableExecution<TLogic extends AnyActorLogic> {
       : [input: InputFrom<TLogic>]
   ): [
     snapshot: DurableSnapshot<TLogic>,
-    effects: DurableEffect<ExecutableActionObjectFromLogic<TLogic>>[]
+    effects: DurableEffect<ExecutableEffectFrom<TLogic>>[]
   ];
   transition(
     snapshot: SnapshotFrom<TLogic>,
     event: EventFromLogic<TLogic>
   ): [
     snapshot: DurableSnapshot<TLogic>,
-    effects: DurableEffect<ExecutableActionObjectFromLogic<TLogic>>[]
+    effects: DurableEffect<ExecutableEffectFrom<TLogic>>[]
   ];
+  /**
+   * Observes subsequent transitions and newly announced actors until
+   * unsubscribed. Subscribing does not replay past actor announcements.
+   */
+  inspect(observer: (inspectionEvent: InspectionEvent) => void): Subscription;
   /**
    * Returns the actor reference behind a snapshot produced by this execution,
    * for addressing and inspection. `undefined` for snapshots this execution
@@ -252,19 +357,20 @@ export interface DurableExecution<TLogic extends AnyActorLogic> {
    * failed operation rejects it. Operations are handed to the runtime one at
    * a time, in initiation order.
    *
-   * Events addressed to this execution's root actor that were produced along
+   * By default, events addressed to this execution's root actor produced along
    * the way are retained, in order, and handed out by `waitForEvent()`
    * before it defers to the adapter — so the drive loop is just
    * `transition(snapshot, await waitForEvent())` + `executeEffects`.
    */
   executeEffects(
-    effects: readonly DurableEffect<ExecutableActionObjectFromLogic<TLogic>>[]
+    effects: readonly DurableEffect<ExecutableEffectFrom<TLogic>>[]
   ): Promise<void>;
   /**
    * Resolves with the next event addressed to this execution's root actor:
    * an event a prior `executeEffects` batch captured (an invoked actor
    * completing, a child reporting up), or — once none are queued — whatever
-   * the adapter's durable wait produces.
+   * the adapter's durable wait produces. With `captureRootEvents: false`,
+   * delegates to the adapter's wait once a restored inbox is empty.
    */
   waitForEvent(): Promise<EventFromLogic<TLogic>>;
   run(
@@ -285,6 +391,14 @@ export interface DurableExecution<TLogic extends AnyActorLogic> {
  */
 export interface DurableExecutionOptions {
   /**
+   * Retains root-addressed events produced during `executeEffects` until the
+   * batch succeeds. Defaults to `true`. Set to `false` for a live host that
+   * owns a single FIFO mailbox: all root events then reach the adapter's
+   * `sendEvent` or `enqueueRootEvent`, including during effect execution.
+   * The host owns their ordering and must handle events from failed batches.
+   */
+  captureRootEvents?: boolean;
+  /**
    * Observes the execution's inspection events — actor lifecycle, event
    * routing, transitions — across the whole live actor tree. The host-side
    * home for operation logs and instrumentation, so adapters stay pure
@@ -302,25 +416,24 @@ export function createDurable<TLogic extends AnyActorLogic>(
   let nextTransitionIndex = adapter.transitionIndex ?? 0;
   const startingTransitionIndex = nextTransitionIndex;
   let restored = false;
+  const now = () => adapter.now?.() ?? Date.now();
+  const observedRoots = new WeakSet<AnyActor>();
   let lastTransitionIndex =
     nextTransitionIndex === 0 ? undefined : nextTransitionIndex - 1;
   interface TimerDeadline {
     deadline: number;
     delay: number;
   }
-  const restoredTimerDeadlines = new WeakMap<
-    ExecutableActionObject,
-    TimerDeadline
-  >();
+  const restoredTimerDeadlines = new WeakMap<ExecutableEffect, TimerDeadline>();
 
   if (!Number.isSafeInteger(nextTransitionIndex) || nextTransitionIndex < 0) {
     throw new RangeError('transitionIndex must be a non-negative safe integer');
   }
 
   const tagEffects = (
-    effects: ExecutableActionObjectFromLogic<TLogic>[],
+    effects: ExecutableEffectFrom<TLogic>[],
     restoring = false
-  ): DurableEffect<ExecutableActionObjectFromLogic<TLogic>>[] => {
+  ): DurableEffect<ExecutableEffectFrom<TLogic>>[] => {
     const transitionIndex = restoring
       ? nextTransitionIndex
       : nextTransitionIndex++;
@@ -336,10 +449,10 @@ export function createDurable<TLogic extends AnyActorLogic>(
       } as DurableEffect<(typeof effects)[number]>;
       // Journaling hosts read the descriptor; executing hosts never do, so
       // compute it (and its address walks) lazily, once.
-      let descriptor: EffectDescriptor | undefined;
+      let descriptor: ExecutableEffectDescriptor | undefined;
       Object.defineProperty(tagged, 'descriptor', {
         enumerable: true,
-        get: () => (descriptor ??= getEffectDescriptor(effect))
+        get: () => (descriptor ??= describeExecutableEffect(effect))
       });
       return tagged;
     });
@@ -354,7 +467,7 @@ export function createDurable<TLogic extends AnyActorLogic>(
   // across this execution's transitions, and a replay (a fresh createDurable
   // with the same executionId) re-numbers identically.
   const executionIdentity = adapter.executionId
-    ? { systemId: adapter.executionId, nextSessionId: 0 }
+    ? { executionId: adapter.executionId, nextSessionId: 0 }
     : undefined;
 
   // The adapter's runtime operations, picked off the flat adapter shape.
@@ -391,6 +504,22 @@ export function createDurable<TLogic extends AnyActorLogic>(
   // Root-addressed events captured by settled batches, waiting for the drive
   // loop to take them through `waitForEvent()`.
   const pendingRootEvents: DurableRootEvent<AnyEventObject>[] = [];
+
+  // For a stored lifecycle event: the child it addresses in `snapshot`, or
+  // `null` when that child is gone. `undefined` for any other event.
+  const lifecycleChild = (
+    snapshot: unknown,
+    event: AnyEventObject
+  ): AnyActor | null | undefined => {
+    if (
+      !isMachineSnapshot(snapshot) ||
+      !storedLifecycleEvents.has(event.type) ||
+      typeof event.actorId !== 'string'
+    ) {
+      return undefined;
+    }
+    return snapshot.children[event.actorId] ?? null;
+  };
 
   // Every inter-actor edge is an async handoff to the runtime, and every
   // handoff queues behind the last one: hosts whose step or activity model
@@ -474,12 +603,35 @@ export function createDurable<TLogic extends AnyActorLogic>(
         ) =>
           dispatch(() => {
             // Runtime operations can queue behind asynchronous child startup.
-            // Calculate the remaining time only when the adapter accepts it.
+            // Calculate the remaining time when dispatching to the adapter.
             if (operation === 'scheduleTimer' && timerDeadline) {
-              args[2] = Math.min(
-                timerDeadline.delay,
-                Math.max(0, timerDeadline.deadline - Date.now())
-              );
+              args[2] = Math.max(0, timerDeadline.deadline - now());
+            }
+            if (operation === 'scheduleTimer') {
+              const source = args[0] as AnyActor;
+              const key = args[1] as TimerKey;
+              const timer = (
+                source.getSnapshot()?.timers as
+                  | readonly LogicalTimer[]
+                  | undefined
+              )?.find((pending) => matchesTimerKey(pending, key));
+              if (timer) {
+                const previousStart = getTimerStart(timer);
+                if (previousStart !== undefined && !timerDeadline) {
+                  args[2] = Math.min(
+                    timer.delay,
+                    Math.max(0, previousStart + timer.delay - now())
+                  );
+                }
+                const result = impl(...args);
+                if (result) {
+                  return Promise.resolve(result).then(() => {
+                    recordTimerStart(timer, previousStart ?? now());
+                  });
+                }
+                recordTimerStart(timer, previousStart ?? now());
+                return;
+              }
             }
             return impl(...args);
           });
@@ -496,8 +648,10 @@ export function createDurable<TLogic extends AnyActorLogic>(
       wrapped.runLogic = runtime.runLogic;
     }
     wrapped.sendEvent = (source, target, event) => {
+      const captureBatch =
+        options?.captureRootEvents !== false ? currentBatch : undefined;
       if (
-        !currentBatch &&
+        !captureBatch &&
         target.address === rootAddress &&
         !runtime.sendEvent &&
         adapter.enqueueRootEvent
@@ -505,21 +659,18 @@ export function createDurable<TLogic extends AnyActorLogic>(
         return dispatch(() => adapter.enqueueRootEvent!(source, event));
       }
       if (
-        !currentBatch &&
+        !captureBatch &&
         target.address === rootAddress &&
         !runtime.sendEvent
       ) {
         // The root actor is inert; delivering locally would enqueue into a
         // mailbox that never runs, silently losing the event.
         throw new Error(
-          `A root-addressed event ("${event.type}") was produced while the durable loop was parked, but the adapter has no enqueueRootEvent or sendEvent to receive it. Implement enqueueRootEvent to place root-addressed events in the host's mailbox.`
+          `A root-addressed event ("${event.type}") was produced outside batch capture (for example, while the durable loop was parked), but the adapter has no enqueueRootEvent or sendEvent to receive it. Implement enqueueRootEvent to place root-addressed events in the host's mailbox.`
         );
       }
-      if (currentBatch && target.address === rootAddress) {
-        // Only the execution's own effects produce captured root events; a
-        // root-addressed send while the loop is parked is an ordinary host
-        // delivery that belongs in the host's mailbox.
-        currentBatch.rootEvents.push({ event, source });
+      if (captureBatch && target.address === rootAddress) {
+        captureBatch.rootEvents.push({ event, source });
         return;
       }
       const impl = runtime.sendEvent;
@@ -564,54 +715,127 @@ export function createDurable<TLogic extends AnyActorLogic>(
     return undefined;
   }
 
-  const inspect = options?.inspect;
+  const inspectionObservers = new Set<
+    (inspectionEvent: InspectionEvent) => void
+  >();
+  if (options?.inspect) {
+    inspectionObservers.add(options.inspect);
+  }
+  const isInspected = () => inspectionObservers.size > 0;
 
-  // Attaches the execution's inspector to a system that does not have it
-  // yet. Systems constructed inside a transition get it at construction (the
-  // ambient inspector); this covers systems materialized outside that window
-  // — a snapshot's system first touched here, or a restored child's foreign
-  // system. Observer presence doubles as the dedup check: this execution is
-  // the only thing attaching observers to its systems.
-  function wireInspection(system: AnyActor['system']): void {
-    if (inspect && !system._hasInspectionObservers?.()) {
-      system.inspect(inspect);
+  function dispatchInspection(inspectionEvent: InspectionEvent): void {
+    for (const observer of Array.from(inspectionObservers)) {
+      try {
+        observer(inspectionEvent);
+      } catch (err) {
+        reportUnhandledError(err);
+      }
     }
+  }
+
+  // The runtime systems that hold this execution's inspection observers,
+  // each with the execution's subscription while it is inspected. Systems
+  // constructed inside a transition are attached at construction (the
+  // ambient inspection); visiting snapshots covers systems materialized
+  // outside that window — a snapshot's system first touched here, or a
+  // restored child's foreign system.
+  // Keep earlier systems eligible for inspection without retaining their snapshots.
+  type InspectionSystem = AnyActor['system'];
+  const executionSystems = new Set<WeakRef<InspectionSystem>>();
+  const subscriptions = new WeakMap<
+    InspectionSystem,
+    Subscription | undefined
+  >();
+  const untrackSystem = new FinalizationRegistry<WeakRef<InspectionSystem>>(
+    (ref) => executionSystems.delete(ref)
+  );
+
+  function wireInspection(system: InspectionSystem): void {
+    const baseSystem = getInspectionBaseSystem(system);
+    if (!subscriptions.has(baseSystem)) {
+      const ref = new WeakRef(baseSystem);
+      subscriptions.set(baseSystem, undefined);
+      executionSystems.add(ref);
+      untrackSystem.register(baseSystem, ref);
+    }
+    if (isInspected() && !subscriptions.get(baseSystem)) {
+      subscriptions.set(baseSystem, baseSystem.inspect(dispatchInspection));
+    }
+  }
+
+  function startInspection(): void {
+    for (const ref of executionSystems) {
+      const system = ref.deref();
+      if (system) wireInspection(system);
+    }
+  }
+
+  function stopInspection(): void {
+    for (const ref of executionSystems) {
+      const system = ref.deref();
+      if (system) {
+        subscriptions.get(system)?.unsubscribe();
+        subscriptions.set(system, undefined);
+      }
+    }
+  }
+
+  const ambientInspection: AmbientInspection = {
+    attach: wireInspection,
+    isActive: isInspected
+  };
+
+  const owner = {
+    runtime: wrappedSystemRuntime,
+    inspection: ambientInspection
+  };
+  function inExecution<T>(fn: () => T): T {
+    return withExecutionOwner(owner, () =>
+      withSystemInspector(ambientInspection, fn)
+    );
+  }
+
+  const seenSnapshots = new WeakSet<object>();
+  function markSnapshotSeen<TSnapshot>(snapshot: TSnapshot): TSnapshot {
+    if (typeof snapshot === 'object' && snapshot !== null) {
+      seenSnapshots.add(snapshot);
+    }
+    return snapshot;
   }
 
   function installSystemRuntime<TSnapshot>(
     snapshot: TSnapshot,
     recursive = false
   ): TSnapshot {
-    if (wrappedSystemRuntime || inspect) {
-      const ref = getSnapshotActorRef(snapshot as Snapshot<unknown>)?.actor;
-      const systems = new Set<AnyActor['system']>();
-      const visit = (actor: AnyActor) => {
-        if (!systems.has(actor.system)) {
-          systems.add(actor.system);
+    if ((snapshot as Snapshot<unknown>).status === 'error') {
+      const root = getSnapshotActorRef(snapshot as Snapshot<unknown>)?.actor;
+      if (root && !observedRoots.has(root)) {
+        // The host consumes error snapshots (run() rejects with their error).
+        // Observe before termination effects execute, without materializing
+        // otherwise lazy roots during successful pure transitions.
+        root.subscribe({ error() {} });
+        observedRoots.add(root);
+      }
+    }
+    const ref = (
+      wrappedSystemRuntime || isInspected()
+        ? getSnapshotActorRef(snapshot as Snapshot<unknown>)
+        : peekSnapshotActorRef(snapshot as Snapshot<unknown>)
+    )?.actor;
+    const systems = new Set<AnyActor['system']>();
+    const visit = (actor: AnyActor) => {
+      if (!systems.has(actor.system)) {
+        systems.add(actor.system);
+        if (adoptSystem(actor.system, owner)) {
           if (wrappedSystemRuntime) {
             actor.system.runtime = wrappedSystemRuntime;
           }
           wireInspection(actor.system);
         }
-        if (recursive) {
-          const children = (
-            actor.getSnapshot() as {
-              children?: Record<string, AnyActor | undefined>;
-            }
-          ).children;
-          for (const child of Object.values(children ?? {})) {
-            if (child) {
-              visit(child);
-            }
-          }
-        }
-      };
-      if (ref) {
-        visit(ref);
       }
-      if (!recursive || !ref) {
+      if (recursive) {
         const children = (
-          snapshot as {
+          actor.getSnapshot() as {
             children?: Record<string, AnyActor | undefined>;
           }
         ).children;
@@ -619,6 +843,21 @@ export function createDurable<TLogic extends AnyActorLogic>(
           if (child) {
             visit(child);
           }
+        }
+      }
+    };
+    if (ref) {
+      visit(ref);
+    }
+    if (!recursive || !ref) {
+      const children = (
+        snapshot as {
+          children?: Record<string, AnyActor | undefined>;
+        }
+      ).children;
+      for (const child of Object.values(children ?? {})) {
+        if (child) {
+          visit(child);
         }
       }
     }
@@ -632,7 +871,43 @@ export function createDurable<TLogic extends AnyActorLogic>(
     get nextTransitionIndex() {
       return nextTransitionIndex;
     },
-    restore(persistedSnapshot) {
+    checkpoint(snapshot, persistOptions) {
+      const inbox: DurableInboxEntry[] = [];
+      for (const { event, source } of pendingRootEvents) {
+        const child = lifecycleChild(snapshot, event);
+        if (
+          event.type === 'xstate.snapshot.actor' ||
+          (child !== undefined &&
+            (!child ||
+              (event.sessionId !== undefined &&
+                child.sessionId !== undefined &&
+                child.sessionId !== event.sessionId)))
+        ) {
+          continue;
+        }
+        inbox.push({
+          event,
+          source: source && {
+            '@actor': source.address,
+            ...(isRemoteActorRef(source) && source.sessionId !== undefined
+              ? { incarnation: source.sessionId }
+              : {})
+          }
+        });
+      }
+      return {
+        snapshot: (logic.getPersistedSnapshot?.(
+          snapshot,
+          persistOptions as any
+        ) ?? snapshot) as Snapshot<unknown>,
+        nextTransitionIndex,
+        inbox
+      };
+    },
+    restore(checkpointOrSnapshot) {
+      const checkpoint = isCheckpoint(checkpointOrSnapshot)
+        ? checkpointOrSnapshot
+        : undefined;
       if (
         restored ||
         nextTransitionIndex !== startingTransitionIndex ||
@@ -640,13 +915,44 @@ export function createDurable<TLogic extends AnyActorLogic>(
       ) {
         throw new Error('restore() requires a fresh durable execution');
       }
-      const { snapshot, scope } = withSystemInspector(inspect, () =>
+      if (checkpoint) {
+        if (
+          !Array.isArray(checkpoint.inbox) ||
+          !checkpoint.inbox.every(isInboxEntry)
+        ) {
+          throw new TypeError('The checkpoint inbox is invalid.');
+        }
+        if (
+          adapter.transitionIndex !== undefined &&
+          adapter.transitionIndex !== checkpoint.nextTransitionIndex
+        ) {
+          throw new RangeError(
+            `The adapter's transitionIndex (${adapter.transitionIndex}) does not match the checkpoint's nextTransitionIndex (${checkpoint.nextTransitionIndex}).`
+          );
+        }
+        if (
+          !Number.isSafeInteger(checkpoint.nextTransitionIndex) ||
+          checkpoint.nextTransitionIndex < 0
+        ) {
+          throw new RangeError(
+            'nextTransitionIndex must be a non-negative safe integer'
+          );
+        }
+        nextTransitionIndex = checkpoint.nextTransitionIndex;
+        lastTransitionIndex =
+          nextTransitionIndex === 0 ? undefined : nextTransitionIndex - 1;
+      }
+      const persistedSnapshot = checkpoint
+        ? checkpoint.snapshot
+        : (checkpointOrSnapshot as Snapshot<unknown>);
+      const { snapshot, scope } = inExecution(() =>
         withExecutionIdentity(executionIdentity, () => {
           const scope = createInertActorScope(logic);
-          const snapshot = logic.restoreSnapshot
-            ? logic.restoreSnapshot(persistedSnapshot, scope)
-            : persistedSnapshot;
-          setInertActorScopeSnapshot(scope, snapshot, false);
+          const snapshot = restoreLogicSnapshot(
+            logic,
+            persistedSnapshot,
+            scope
+          );
           return {
             snapshot: installSystemRuntime(
               attachSnapshotActorRef(scope, snapshot),
@@ -656,11 +962,32 @@ export function createDurable<TLogic extends AnyActorLogic>(
           };
         })
       );
-      const effects: ExecutableActionObject[] = [];
+      markSnapshotSeen(snapshot);
+      for (const { event, source } of checkpoint?.inbox ?? []) {
+        const child = lifecycleChild(snapshot, event);
+        if (child === null) {
+          continue;
+        }
+        pendingRootEvents.push({
+          // A restored child has a new session; its pending lifecycle events
+          // follow it.
+          event:
+            child && child.sessionId !== undefined && 'sessionId' in event
+              ? { ...event, sessionId: child.sessionId }
+              : event,
+          source:
+            source &&
+            execution.getActorRef(
+              snapshot as SnapshotFrom<TLogic>,
+              source['@actor']
+            )
+        });
+      }
+      const effects: ExecutableEffect[] = [];
       if ((snapshot as Snapshot<unknown>).status === 'active') {
         const { children, timers } = snapshot as {
           children?: Record<string, AnyActor | undefined>;
-          timers?: Readonly<Record<string, LogicalTimer>>;
+          timers?: readonly LogicalTimer[];
         };
         for (const child of Object.values(children ?? {})) {
           if (
@@ -671,11 +998,11 @@ export function createDurable<TLogic extends AnyActorLogic>(
             effects.push(createStartEffect(child));
           }
         }
-        for (const timer of Object.values(timers ?? {})) {
+        for (const timer of timers ?? []) {
           const effect = createTimerEffect(scope, timer, timer.delay);
-          if (timer.startedAt !== undefined) {
+          if (timer.scheduledAt !== undefined) {
             restoredTimerDeadlines.set(effect, {
-              deadline: timer.startedAt + timer.delay,
+              deadline: timer.scheduledAt + timer.delay,
               delay: timer.delay
             });
           }
@@ -685,7 +1012,7 @@ export function createDurable<TLogic extends AnyActorLogic>(
       restored = true;
       return [
         snapshot,
-        tagEffects(effects as ExecutableActionObjectFromLogic<TLogic>[], true)
+        tagEffects(effects as ExecutableEffectFrom<TLogic>[], true)
       ];
     },
     initialTransition(...args) {
@@ -694,23 +1021,56 @@ export function createDurable<TLogic extends AnyActorLogic>(
           'initialTransition() cannot initialize a restored execution'
         );
       }
-      const [snapshot, effects] = withSystemInspector(inspect, () =>
+      const [snapshot, effects] = inExecution(() =>
         withExecutionIdentity(executionIdentity, () =>
           initialTransition(logic, ...args)
         )
       );
-      return [installSystemRuntime(snapshot), tagEffects(effects)];
+      return [
+        markSnapshotSeen(installSystemRuntime(snapshot)),
+        tagEffects(effects)
+      ];
     },
     transition(snapshot, event) {
-      const [nextSnapshot, effects] = withSystemInspector(inspect, () =>
+      markSnapshotSeen(snapshot);
+      const [nextSnapshot, effects] = inExecution(() =>
         withExecutionIdentity(executionIdentity, () =>
           transition(logic, snapshot, event)
         )
       );
-      return [installSystemRuntime(nextSnapshot), tagEffects(effects)];
+      return [
+        markSnapshotSeen(installSystemRuntime(nextSnapshot)),
+        tagEffects(effects)
+      ];
+    },
+    inspect(observer) {
+      const entry = (inspectionEvent: InspectionEvent) =>
+        observer(inspectionEvent);
+      const wasInspected = isInspected();
+      inspectionObservers.add(entry);
+      if (!wasInspected) {
+        startInspection();
+      }
+      return {
+        unsubscribe: () => {
+          if (inspectionObservers.delete(entry) && !isInspected()) {
+            stopInspection();
+          }
+        }
+      };
     },
     getActorRef(snapshot, address) {
+      if (
+        typeof snapshot !== 'object' ||
+        snapshot === null ||
+        !seenSnapshots.has(snapshot)
+      ) {
+        return undefined;
+      }
       const root = getSnapshotActorRef(snapshot as Snapshot<unknown>)?.actor;
+      if (root && adoptSystem(root.system, owner)) {
+        wireInspection(root.system);
+      }
       if (!root || address === undefined) {
         return root;
       }

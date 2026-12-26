@@ -1,4 +1,9 @@
+/** Type-only metadata for validating setup-created invoke transitions. */
+export declare const createdInvokeConfig: unique symbol;
+
 import { SetupStateSchemas, StandardSchemaV1 } from './schema.types.ts';
+import type { MachineInvariants } from './contracts.ts';
+import type { RejectionFromLogic, RejectionsFromConfig } from './rejections.ts';
 import type {
   ActionSchemas,
   GuardSchemas,
@@ -14,41 +19,50 @@ import {
   AfterEvent,
   ActorLogic,
   ActorRef,
-  ActorRefFromLogic,
+  ActorRefFrom,
+  ActorFromLogic,
   ActorSelf,
   AnyActorLogic,
   AnyActorRef,
-  Compute,
   DoneActorEvent,
-  DoNotInfer,
   ErrorFrom,
   ErrorActorEvent,
+  EventFromLogic,
   EnqueueObject,
   EventDescriptor,
+  ReservedEventDescriptor,
+  ReservedMachineEvent,
+  ReservedEventFromDescriptor,
   ErrorEvent,
   EventObject,
   EventPayloadPattern,
   ExtractEvent,
   InitialContext,
   InputFrom,
-  IsNever,
   MetaObject,
-  NonReducibleUnknown,
   OutputFrom,
-  SingleOrArray,
   SnapshotEvent,
+  RejectionActorEvent,
   StateValue,
-  TODO,
   TransitionContextMapper,
   TransitionContextPatch,
   TransitionConfigFunction,
+  TransitionTargetString,
   Values,
   AnyStateNode,
   SystemRegistry,
-  TimeoutEvent
+  TimeoutEvent,
+  RequiredLogicInput
 } from './types';
+import type {
+  Compute,
+  DoNotInfer,
+  IsNever,
+  NonReducibleUnknown,
+  SingleOrArray
+} from './typeUtils.ts';
 import { MachineContext, Mapper } from './types';
-import { LowInfer } from './types';
+import type { LowInfer } from './typeUtils.ts';
 import { DoneStateEvent } from './types';
 
 export type InferOutput<T extends StandardSchemaV1, U> = Compute<
@@ -136,6 +150,71 @@ export type InferChildren<
         : never;
     };
 
+type InvokeSourceLogic<TSrc, TActors extends Sources['actors']> = [0] extends [
+  1 & TSrc
+]
+  ? never
+  : TSrc extends keyof TActors
+    ? TActors[TSrc]
+    : TSrc extends AnyActorLogic
+      ? TSrc
+      : TSrc extends (...args: any[]) => infer TResult
+        ? InvokeSourceLogic<TResult, TActors>
+        : never;
+
+type InvokedChild<
+  TInvoke,
+  TActors extends Sources['actors']
+> = TInvoke extends readonly (infer TItem)[]
+  ? InvokedChild<TItem, TActors>
+  : TInvoke extends {
+        readonly [createdInvokeConfig]: infer TConfig;
+        src: infer TLogic;
+      }
+    ? TConfig extends { id: infer TId extends string }
+      ? string extends TId
+        ? never
+        : TLogic extends AnyActorLogic
+          ? { id: TId; ref: ActorFromLogic<TLogic> }
+          : never
+      : never
+    : TInvoke extends { id: infer TId extends string; src: infer TSrc }
+      ? string extends TId
+        ? never
+        : InvokeSourceLogic<TSrc, TActors> extends infer TLogic extends
+              AnyActorLogic
+          ? { id: TId; ref: ActorFromLogic<TLogic> }
+          : never
+      : never;
+
+type InvokedChildren<TConfig, TActors extends Sources['actors']> =
+  | (TConfig extends { invoke: infer TInvoke }
+      ? InvokedChild<TInvoke, TActors>
+      : never)
+  | (TConfig extends { states: infer TStates }
+      ? {
+          [K in keyof TStates]: InvokedChildren<TStates[K], TActors>;
+        }[keyof TStates]
+      : never);
+
+/** Type-level plumbing for children inferred from literal invoke IDs. */
+export type InferredInvokeChildren<
+  TConfig,
+  TActors extends Sources['actors'],
+  TChild extends { id: string; ref: AnyActorRef } = InvokedChildren<
+    TConfig,
+    TActors
+  >
+> = [TChild] extends [never]
+  ? {}
+  : {
+      [K in TChild['id']]?: TChild extends { id: string; ref: AnyActorRef }
+        ? K extends TChild['id']
+          ? TChild['ref']
+          : never
+        : never;
+    };
+
 export type InferActions<TActionSchemaMap extends ActionSchemas> =
   string extends keyof TActionSchemaMap
     ? {}
@@ -158,9 +237,12 @@ type OutputMapper<
   TContext extends MachineContext,
   TEvent extends EventObject,
   TResult,
-  TInput = Record<string, unknown> | undefined
+  TInput = Record<string, unknown> | undefined,
+  TEmitted extends EventObject = EventObject
 > = (
-  args: Parameters<Mapper<TContext, TEvent, TResult, TEvent>>[0] & {
+  args: Parameters<
+    Mapper<TContext, TEvent, TResult, TEvent, TContext, TEmitted>
+  >[0] & {
     input: TInput;
   }
 ) => TResult;
@@ -169,17 +251,19 @@ type OutputConfig<
   TContext extends MachineContext,
   TEvent extends EventObject,
   TOutput,
-  TInput = Record<string, unknown> | undefined
+  TInput = Record<string, unknown> | undefined,
+  TEmitted extends EventObject = EventObject
 > = unknown extends TOutput
   ?
-      | OutputMapper<TContext, TEvent, NonReducibleUnknown, TInput>
+      | OutputMapper<TContext, TEvent, NonReducibleUnknown, TInput, TEmitted>
       | NonReducibleUnknown
-  : OutputMapper<TContext, TEvent, TOutput, TInput> | TOutput;
+  : OutputMapper<TContext, TEvent, TOutput, TInput, TEmitted> | TOutput;
 
 export type ValidateTopLevelFinalOutputs<
   TConfig,
   TContext extends MachineContext,
-  TEvent extends EventObject
+  TEvent extends EventObject,
+  TEmitted extends EventObject = EventObject
 > = TConfig extends {
   schemas: { output: infer TOutputSchema extends StandardSchemaV1 };
   states: infer TStates;
@@ -191,7 +275,9 @@ export type ValidateTopLevelFinalOutputs<
               output?: OutputConfig<
                 TContext,
                 TEvent,
-                StandardSchemaV1.InferOutput<TOutputSchema>
+                StandardSchemaV1.InferOutput<TOutputSchema>,
+                Record<string, unknown> | undefined,
+                TEmitted
               >;
             }
           : TStates[K];
@@ -231,10 +317,12 @@ type DistributiveOmit<T, K extends keyof any> = T extends any
 export interface MachineOptions {
   /**
    * Maximum number of microsteps one macrostep may take before an
-   * `InfiniteTransitionError` is thrown. Raise it for machines that
-   * legitimately take many eventless or raised-event steps per event.
+   * `InfiniteTransitionError` is thrown. Unbounded by default; development
+   * builds warn once per machine when a macrostep passes 1000 microsteps. Set
+   * a bound to turn a runaway cycle of eventless transitions or raised events
+   * into an error instead of a hang.
    *
-   * @default 1000
+   * @default Infinity
    */
   maxIterations?: number;
 }
@@ -249,7 +337,15 @@ type MachineSchemas<
   TMetaSchema extends StandardSchemaV1,
   TTransitionMetaSchema extends StandardSchemaV1,
   TTagSchema extends StandardSchemaV1,
-  TChildrenSchemaMap extends Record<string, StandardSchemaV1>
+  TChildrenSchemaMap extends Record<string, StandardSchemaV1>,
+  TRejectionSchemaMap extends Record<string, StandardSchemaV1> = Record<
+    string,
+    StandardSchemaV1
+  >,
+  TReplySchemaMap extends Record<string, StandardSchemaV1> = Record<
+    string,
+    StandardSchemaV1
+  >
 > = {
   events?: TEventSchemaMap;
   internalEvents?: TInternalEventSchemaMap;
@@ -257,6 +353,13 @@ type MachineSchemas<
   guards?: GuardSchemas;
   context?: TContextSchema;
   emitted?: TEmittedSchemaMap;
+  rejections?: TRejectionSchemaMap;
+  /**
+   * Reply schemas for askable events, keyed by event type. An event listed
+   * here arrives with a `replyTo` token and is answered with
+   * `enq.reply(event.replyTo, value)`; callers use `actor.ask(event)`.
+   */
+  replies?: TReplySchemaMap;
   input?: TInputSchema;
   output?: TOutputSchema;
   meta?: TMetaSchema;
@@ -312,7 +415,15 @@ export type Next_MachineConfig<
   TContextRequired extends boolean = IsNever<TContext> extends true
     ? false
     : true,
-  TSystemRegistry extends SystemRegistry = SystemRegistry
+  TSystemRegistry extends SystemRegistry = SystemRegistry,
+  TRejectionSchemaMap extends Record<string, StandardSchemaV1> = Record<
+    string,
+    StandardSchemaV1
+  >,
+  TReplySchemaMap extends Record<string, StandardSchemaV1> = Record<
+    string,
+    StandardSchemaV1
+  >
 > = (DistributiveOmit<
   Next_StateNodeConfig<
     TContext,
@@ -335,6 +446,11 @@ export type Next_MachineConfig<
       StandardSchemaV1 extends TTransitionMetaSchema
         ? InferOutput<TMetaSchema, MetaObject>
         : InferOutput<TTransitionMetaSchema, MetaObject>
+    >,
+    DoNotInfer<
+      RejectionsFromConfig<{
+        schemas: { rejections: TRejectionSchemaMap };
+      }>
     >
   >,
   'output' | 'schemas'
@@ -344,6 +460,10 @@ export type Next_MachineConfig<
    * being accepted and silently ignored: nothing reads it in v6.
    */
   types?: RemovedTypesKey;
+  /** Named assertions checked on settled machine snapshots. */
+  invariants?: MachineInvariants<DoNotInfer<TContext>>;
+  /** Declared only so that the removed top-level key is rejected. */
+  internalEvents?: '`internalEvents` moved to `schemas.internalEvents` in v6.';
   schemas?: MachineSchemas<
     TContextSchema,
     TEventSchemaMap,
@@ -354,7 +474,9 @@ export type Next_MachineConfig<
     TMetaSchema,
     TTransitionMetaSchema,
     TTagSchema,
-    TChildrenSchemaMap
+    TChildrenSchemaMap,
+    TRejectionSchemaMap,
+    TReplySchemaMap
   >;
   actions?: TActionMap;
   guards?: TGuardMap & GuardSourceMap<TContext, TEvent>;
@@ -378,7 +500,9 @@ export type Next_MachineConfig<
         TContext,
         DoneStateEvent<DoNotInfer<InferOutput<TOutputSchema, unknown>>>,
         DoNotInfer<InferOutput<TOutputSchema, unknown>>,
-        TEvent
+        TEvent,
+        TContext,
+        InferEvents<TEmittedSchemaMap>
       >
     | DoNotInfer<InferOutput<TOutputSchema, unknown>>;
   delays?: {
@@ -402,7 +526,8 @@ export type Next_MachineConfig<
           LowInfer<TContext>,
           TActorMap,
           InferOutput<TInputSchema, unknown>,
-          TEvent
+          TEvent,
+          InferEvents<TEmittedSchemaMap>
         >;
       }
     : {
@@ -410,7 +535,8 @@ export type Next_MachineConfig<
           LowInfer<TContext>,
           TActorMap,
           InferOutput<TInputSchema, unknown>,
-          TEvent
+          TEvent,
+          InferEvents<TEmittedSchemaMap>
         >;
       });
 
@@ -450,7 +576,8 @@ type InvokeSrcArgs<
   self: AnyActorRef;
 };
 
-type InvokeInputArgs<
+/** @public Arguments passed to an invoked actor input mapper. */
+export type InvokeInputArgs<
   TContext extends MachineContext,
   TEvent extends EventObject,
   TEmitted extends EventObject,
@@ -468,8 +595,8 @@ type InvokeInputArgs<
       StateValue,
       string,
       unknown,
-      TODO,
-      TODO
+      MetaObject,
+      any // the machine's state schema is not in scope; `any` keeps every state id indexable
     >,
     TEvent,
     TEmitted
@@ -507,7 +634,7 @@ type ChildIdForLogic<
   HasExplicitChildren<TChildren> extends true
     ? Values<{
         [K in keyof TChildren &
-          string]: ActorRefFromLogic<TLogic> extends NonNullable<TChildren[K]>
+          string]: ActorRefFrom<TLogic> extends NonNullable<TChildren[K]>
           ? K
           : never;
       }>
@@ -547,11 +674,13 @@ type InlineInvokeOnDone<
   TGuardMap extends Sources['guards'],
   TDelayMap extends Sources['delays'],
   TMeta extends MetaObject,
-  TChildren extends Record<string, AnyActorRef | undefined>
+  TChildren extends Record<string, AnyActorRef | undefined>,
+  TRejection extends EventObject = EventObject,
+  TInput = undefined
 > = [keyof TActorMap & string] extends [never]
   ? Next_TransitionConfigOrTarget<
       TContext,
-      DoneActorEvent<any>,
+      DoneActorEvent<unknown>,
       TEvent,
       TEmitted,
       TActionMap,
@@ -559,8 +688,9 @@ type InlineInvokeOnDone<
       TGuardMap,
       TDelayMap,
       TMeta,
-      undefined,
-      TChildren
+      TInput,
+      TChildren,
+      TRejection
     >
   : string extends keyof TActorMap
     ? Next_TransitionConfigOrTarget<
@@ -573,8 +703,9 @@ type InlineInvokeOnDone<
         TGuardMap,
         TDelayMap,
         TMeta,
-        undefined,
-        TChildren
+        TInput,
+        TChildren,
+        TRejection
       >
     :
         | undefined
@@ -593,6 +724,48 @@ type InlineInvokeOnDone<
                 }) => Record<string, unknown>);
           };
 
+/**
+ * The `input` config for inline (unregistered-logic) invoke branches.
+ *
+ * When the actor map has registered sources, the mapper branch returns `never`
+ * rather than `unknown`: passing a registered logic value as `src` makes
+ * TypeScript narrow the invoke union to the matching registered branch plus the
+ * inline branch, and a competing `(args) => unknown` (or
+ * `=> NonReducibleUnknown`) signature subtype-reduces the registered branch's
+ * `(args) => InputFrom<...>` out of the union, losing contextual return typing
+ * (so literal properties widen to `string`). Returning `never` lets the
+ * registered branch's signature win union reduction while still contextually
+ * typing `args` for unregistered inline logic (whose mapper function is
+ * accepted by `NonReducibleUnknown`).
+ *
+ * With no registered sources (empty or permissive maps) there is no competing
+ * branch, so `=> unknown` is kept.
+ */
+type InlineInvokeInput<
+  TContext extends MachineContext,
+  TEvent extends EventObject,
+  TEmitted extends EventObject,
+  TChildren extends Record<string, AnyActorRef | undefined>,
+  TActorMap extends Sources['actors'],
+  TInput = undefined
+> = [keyof TActorMap & string] extends [never]
+  ?
+      | ((
+          args: InvokeInputArgs<TContext, TEvent, TEmitted, TChildren, TInput>
+        ) => unknown)
+      | NonReducibleUnknown
+  : string extends keyof TActorMap
+    ?
+        | ((
+            args: InvokeInputArgs<TContext, TEvent, TEmitted, TChildren, TInput>
+          ) => unknown)
+        | NonReducibleUnknown
+    :
+        | ((
+            args: InvokeInputArgs<TContext, TEvent, TEmitted, TChildren, TInput>
+          ) => never)
+        | NonReducibleUnknown;
+
 type InlineChildInvokeConfig<
   TContext extends MachineContext,
   TEvent extends EventObject,
@@ -604,7 +777,8 @@ type InlineChildInvokeConfig<
   TDelayMap extends Sources['delays'],
   TMeta extends MetaObject,
   TSystemRegistry extends SystemRegistry,
-  TInput = undefined
+  TInput = undefined,
+  TRejection extends EventObject = EventObject
 > = Values<{
   [K in keyof TChildren & string]: Omit<
     Next_InvokeConfigBase<
@@ -617,7 +791,16 @@ type InlineChildInvokeConfig<
       TGuardMap,
       TDelayMap,
       TMeta,
-      TSystemRegistry
+      TSystemRegistry,
+      [keyof TActorMap & string] extends [never]
+        ? DoneActorEvent<any>
+        : DoneActorEvent<OutputFrom<TActorMap[keyof TActorMap & string]>>,
+      [keyof TActorMap & string] extends [never]
+        ? ErrorActorEvent<any>
+        : ErrorActorEvent<ErrorFrom<TActorMap[keyof TActorMap & string]>>,
+      TRejection,
+      RejectionActorEvent,
+      TInput
     >,
     'onDone'
   > & {
@@ -630,15 +813,20 @@ type InlineChildInvokeConfig<
       TGuardMap,
       TDelayMap,
       TMeta,
-      TChildren
+      TChildren,
+      TRejection,
+      TInput
     >;
     id: K;
     src: LogicForChildRef<TChildren[K]>;
-    input?:
-      | ((
-          args: InvokeInputArgs<TContext, TEvent, TEmitted, TChildren, TInput>
-        ) => unknown)
-      | NonReducibleUnknown;
+    input?: InlineInvokeInput<
+      TContext,
+      TEvent,
+      TEmitted,
+      TChildren,
+      TActorMap,
+      TInput
+    >;
   };
 }>;
 
@@ -653,7 +841,8 @@ type InlineInvokeConfig<
   TDelayMap extends Sources['delays'],
   TMeta extends MetaObject,
   TSystemRegistry extends SystemRegistry,
-  TInput = undefined
+  TInput = undefined,
+  TRejection extends EventObject = EventObject
 > =
   HasExplicitChildren<TChildren> extends true
     ? InlineChildInvokeConfig<
@@ -667,7 +856,8 @@ type InlineInvokeConfig<
         TDelayMap,
         TMeta,
         TSystemRegistry,
-        TInput
+        TInput,
+        TRejection
       >
     : Omit<
         Next_InvokeConfigBase<
@@ -680,7 +870,16 @@ type InlineInvokeConfig<
           TGuardMap,
           TDelayMap,
           TMeta,
-          TSystemRegistry
+          TSystemRegistry,
+          [keyof TActorMap & string] extends [never]
+            ? DoneActorEvent<any>
+            : DoneActorEvent<OutputFrom<TActorMap[keyof TActorMap & string]>>,
+          [keyof TActorMap & string] extends [never]
+            ? ErrorActorEvent<any>
+            : ErrorActorEvent<ErrorFrom<TActorMap[keyof TActorMap & string]>>,
+          TRejection,
+          RejectionActorEvent,
+          TInput
         >,
         'onDone'
       > & {
@@ -693,20 +892,19 @@ type InlineInvokeConfig<
           TGuardMap,
           TDelayMap,
           TMeta,
-          TChildren
+          TChildren,
+          TRejection,
+          TInput
         >;
         src: AnyActorLogic;
-        input?:
-          | ((
-              args: InvokeInputArgs<
-                TContext,
-                TEvent,
-                TEmitted,
-                TChildren,
-                TInput
-              >
-            ) => unknown)
-          | NonReducibleUnknown;
+        input?: InlineInvokeInput<
+          TContext,
+          TEvent,
+          TEmitted,
+          TChildren,
+          TActorMap,
+          TInput
+        >;
       };
 
 /**
@@ -732,7 +930,8 @@ export type Next_InvokeConfig<
   TDelayMap extends Sources['delays'],
   TMeta extends MetaObject,
   TSystemRegistry extends SystemRegistry = SystemRegistry,
-  TInput = undefined
+  TInput = undefined,
+  TRejection extends EventObject = EventObject
 > = string extends keyof TActorMap
   ? // No registered actor sources (permissive map): `src`/`input` cannot be
     // correlated. A mapped type over `string` would also defer resolution and
@@ -749,7 +948,8 @@ export type Next_InvokeConfig<
         TDelayMap,
         TMeta,
         TSystemRegistry,
-        TInput
+        TInput,
+        TRejection
       >
     : Next_InvokeConfigBase<
         TContext,
@@ -761,7 +961,16 @@ export type Next_InvokeConfig<
         TGuardMap,
         TDelayMap,
         TMeta,
-        TSystemRegistry
+        TSystemRegistry,
+        [keyof TActorMap & string] extends [never]
+          ? DoneActorEvent<any>
+          : DoneActorEvent<OutputFrom<TActorMap[keyof TActorMap & string]>>,
+        [keyof TActorMap & string] extends [never]
+          ? ErrorActorEvent<any>
+          : ErrorActorEvent<ErrorFrom<TActorMap[keyof TActorMap & string]>>,
+        TRejection,
+        RejectionActorEvent,
+        TInput
       > & {
         src:
           | string
@@ -795,7 +1004,13 @@ export type Next_InvokeConfig<
             TMeta,
             TSystemRegistry,
             DoneActorEvent<OutputFrom<TActorMap[K]>>,
-            ErrorActorEvent<ErrorFrom<TActorMap[K]>>
+            ErrorActorEvent<ErrorFrom<TActorMap[K]>>,
+            TRejection,
+            RejectionActorEvent<
+              RejectionFromLogic<TActorMap[K]>,
+              EventFromLogic<TActorMap[K]>
+            >,
+            TInput
           > & {
             id?: ChildIdForLogic<TActorMap[K], TChildren>;
             input?:
@@ -808,7 +1023,9 @@ export type Next_InvokeConfig<
                     TInput
                   >
                 ) => InputFrom<TActorMap[K]>)
-              | InputFrom<TActorMap[K]>;
+              | ([unknown] extends [InputFrom<TActorMap[K]>]
+                  ? NonReducibleUnknown
+                  : InputFrom<TActorMap[K]>);
           } & (
               | {
                   src: K;
@@ -834,10 +1051,11 @@ export type Next_InvokeConfig<
           TDelayMap,
           TMeta,
           TSystemRegistry,
-          TInput
+          TInput,
+          TRejection
         >;
 
-interface Next_InvokeConfigBase<
+export interface Next_InvokeConfigBase<
   TContext extends MachineContext,
   TEvent extends EventObject,
   TEmitted extends EventObject,
@@ -853,7 +1071,10 @@ interface Next_InvokeConfigBase<
     : DoneActorEvent<OutputFrom<TActorMap[keyof TActorMap & string]>>,
   TErrorEvent extends EventObject = [keyof TActorMap & string] extends [never]
     ? ErrorActorEvent<any>
-    : ErrorActorEvent<ErrorFrom<TActorMap[keyof TActorMap & string]>>
+    : ErrorActorEvent<ErrorFrom<TActorMap[keyof TActorMap & string]>>,
+  TRejection extends EventObject = EventObject,
+  TRejectionEvent extends EventObject = RejectionActorEvent,
+  TInput = undefined
 > {
   id?: string;
   registryKey?: keyof TSystemRegistry & string;
@@ -867,8 +1088,9 @@ interface Next_InvokeConfigBase<
     TGuardMap,
     TDelayMap,
     TMeta,
-    undefined,
-    TChildren
+    TInput,
+    TChildren,
+    TRejection
   >;
   onError?: Next_TransitionConfigOrTarget<
     TContext,
@@ -880,8 +1102,9 @@ interface Next_InvokeConfigBase<
     TGuardMap,
     TDelayMap,
     TMeta,
-    undefined,
-    TChildren
+    TInput,
+    TChildren,
+    TRejection
   >;
   onSnapshot?: Next_TransitionConfigOrTarget<
     TContext,
@@ -893,8 +1116,28 @@ interface Next_InvokeConfigBase<
     TGuardMap,
     TDelayMap,
     TMeta,
-    undefined,
-    TChildren
+    TInput,
+    TChildren,
+    TRejection
+  >;
+  /**
+   * Transition taken when the invoked actor rejects an event with
+   * `reject(...)`. The event carries the child's `rejections` and the
+   * rejected `event`.
+   */
+  onRejection?: Next_TransitionConfigOrTarget<
+    TContext,
+    TRejectionEvent,
+    TEvent,
+    TEmitted,
+    TActionMap,
+    TActorMap,
+    TGuardMap,
+    TDelayMap,
+    TMeta,
+    TInput,
+    TChildren,
+    TRejection
   >;
   /**
    * The duration (in ms) after which this invocation will time out if it has
@@ -918,8 +1161,9 @@ interface Next_InvokeConfigBase<
     TGuardMap,
     TDelayMap,
     TMeta,
-    undefined,
-    TChildren
+    TInput,
+    TChildren,
+    TRejection
   >;
 }
 
@@ -979,8 +1223,12 @@ type StateAction<
   >
 >;
 
-type Next_ChoiceTarget<TMeta extends MetaObject> = {
-  target: string | string[];
+type Next_ChoiceTarget<
+  TContext extends MachineContext,
+  TMeta extends MetaObject
+> = {
+  target: TransitionTargetString | TransitionTargetString[];
+  context?: TransitionContextPatch<TContext>;
   description?: string;
   reenter?: boolean;
   meta?: TMeta;
@@ -993,45 +1241,50 @@ type Next_ChoiceArgs<
   TContext extends MachineContext,
   TCurrentEvent extends EventObject,
   TEvent extends EventObject,
+  TEmitted extends EventObject,
   TActionMap extends Sources['actions'],
   TActorMap extends Sources['actors'],
   TGuardMap extends Sources['guards'],
   TDelayMap extends Sources['delays'],
   _TCtx extends MachineContext = [TContext] extends [never] ? any : TContext
-> = Parameters<
-  TransitionConfigFunction<
-    TContext,
-    TCurrentEvent,
-    TEvent,
-    EventObject,
-    TActionMap,
-    TActorMap,
-    TGuardMap,
-    TDelayMap,
-    MetaObject,
-    undefined, // TInput
-    _TCtx
-  >
->[0];
+> = Omit<
+  Parameters<
+    TransitionConfigFunction<
+      TContext,
+      TCurrentEvent,
+      TEvent,
+      TEmitted,
+      TActionMap,
+      TActorMap,
+      TGuardMap,
+      TDelayMap,
+      MetaObject,
+      undefined, // TInput
+      _TCtx
+    >
+  >[0],
+  'reject'
+>;
 
 /**
- * Route config: either a static config object, or a transition-style function
- * that acts as the route's guard and resolver — returning `undefined`/`false`
- * blocks the route; returning `true` or a config object allows it (optionally
- * updating `context` and providing `input`/`reenter`/`meta`).
+ * Use `true` or a static config object to enable a route unconditionally.
+ * A transition-style function can block the route by returning `undefined` or
+ * `false`, or allow it by returning `true` or a config object.
  *
  * Guard objects/strings on routes are only produced by the JSON layer
- * (`createMachineFromConfig`) — authoring uses the function form.
+ * (`machineFromJSON`) — authoring uses the function form.
  */
 type Next_RouteConfig<
   TContext extends MachineContext,
   TEvent extends EventObject,
+  TEmitted extends EventObject,
   TMeta extends MetaObject,
   TActionMap extends Sources['actions'],
   TActorMap extends Sources['actors'],
   TGuardMap extends Sources['guards'],
   TDelayMap extends Sources['delays']
 > =
+  | true
   | {
       description?: string;
       reenter?: boolean;
@@ -1045,6 +1298,7 @@ type Next_RouteConfig<
         TContext,
         TEvent,
         TEvent,
+        TEmitted,
         TActionMap,
         TActorMap,
         TGuardMap,
@@ -1066,6 +1320,7 @@ type Next_ChoiceConfigFunction<
   TContext extends MachineContext,
   TCurrentEvent extends EventObject,
   TEvent extends EventObject,
+  TEmitted extends EventObject,
   TActionMap extends Sources['actions'],
   TActorMap extends Sources['actors'],
   TGuardMap extends Sources['guards'],
@@ -1077,13 +1332,14 @@ type Next_ChoiceConfigFunction<
     TContext,
     TCurrentEvent,
     TEvent,
+    TEmitted,
     TActionMap,
     TActorMap,
     TGuardMap,
     TDelayMap,
     _TCtx
   >
-) => Next_ChoiceTarget<TMeta>;
+) => Next_ChoiceTarget<TContext, TMeta>;
 
 /** @public */
 export type Next_StateNodeConfig<
@@ -1103,7 +1359,8 @@ export type Next_StateNodeConfig<
   TInputMap extends Record<string, unknown> = Record<string, unknown>,
   TSystemRegistry extends SystemRegistry = SystemRegistry,
   TChildOutput = unknown,
-  TTransitionMeta extends MetaObject = TStateMeta
+  TTransitionMeta extends MetaObject = TStateMeta,
+  TRejection extends EventObject = EventObject
 > =
   | Next_RegularStateNodeConfig<
       TContext,
@@ -1122,7 +1379,8 @@ export type Next_StateNodeConfig<
       TInput,
       TInputMap,
       TSystemRegistry,
-      TChildOutput
+      TChildOutput,
+      TRejection
     >
   | Next_ChoiceStateNodeConfig<
       TContext,
@@ -1133,7 +1391,8 @@ export type Next_StateNodeConfig<
       TActionMap,
       TActorMap,
       TGuardMap,
-      TDelayMap
+      TDelayMap,
+      TEmitted
     >;
 
 /** @public Referenced by emitted declarations of `Next_StateNodeConfig`. */
@@ -1146,9 +1405,9 @@ export interface Next_ChoiceStateNodeConfig<
   TActionMap extends Sources['actions'],
   TActorMap extends Sources['actors'],
   TGuardMap extends Sources['guards'],
-  TDelayMap extends Sources['delays']
+  TDelayMap extends Sources['delays'],
+  TEmitted extends EventObject = EventObject
 > {
-  contextSchema?: StandardSchemaV1;
   schemas?: SetupStateSchemas;
   type: 'choice';
   /** Function that resolves this choice state to a target. */
@@ -1156,6 +1415,7 @@ export interface Next_ChoiceStateNodeConfig<
     TContext,
     TEvent,
     TEvent,
+    TEmitted,
     TActionMap,
     TActorMap,
     TGuardMap,
@@ -1171,6 +1431,7 @@ export interface Next_ChoiceStateNodeConfig<
     | Next_RouteConfig<
         TContext,
         TEvent,
+        TEmitted,
         TTransitionMeta,
         TActionMap,
         TActorMap,
@@ -1213,9 +1474,9 @@ export interface Next_RegularStateNodeConfig<
   TInput = Record<string, unknown> | undefined,
   TInputMap extends Record<string, unknown> = Record<string, unknown>,
   TSystemRegistry extends SystemRegistry = SystemRegistry,
-  TChildOutput = unknown
+  TChildOutput = unknown,
+  TRejection extends EventObject = EventObject
 > {
-  contextSchema?: StandardSchemaV1;
   schemas?: SetupStateSchemas;
   /** The initial state transition. */
   initial?:
@@ -1269,7 +1530,8 @@ export interface Next_RegularStateNodeConfig<
       TInputMap,
       TSystemRegistry,
       TChildOutput,
-      TTransitionMeta
+      TTransitionMeta,
+      TRejection
     >;
   };
   /**
@@ -1288,7 +1550,8 @@ export interface Next_RegularStateNodeConfig<
       TDelayMap,
       TTransitionMeta,
       TSystemRegistry,
-      TInput
+      TInput,
+      TRejection
     >
   >;
   /** The mapping of event types to their potential transition(s). */
@@ -1304,9 +1567,30 @@ export interface Next_RegularStateNodeConfig<
       TDelayMap,
       TTransitionMeta,
       TInput,
-      TChildren
+      TChildren,
+      TRejection
     >;
-  };
+  } & (string extends TEvent['type']
+    ? unknown
+    : {
+        [K in Exclude<
+          EventDescriptor<ReservedMachineEvent>,
+          EventDescriptor<TEvent>
+        >]?: Next_TransitionConfigOrTarget<
+          TContext,
+          ReservedEventFromDescriptor<K>,
+          TEvent,
+          TEmitted,
+          TActionMap,
+          TActorMap,
+          TGuardMap,
+          TDelayMap,
+          TTransitionMeta,
+          TInput,
+          TChildren,
+          TRejection
+        >;
+      });
   /**
    * Enables routing to this state via `{ type: 'xstate.route', to: '#id' }`.
    * Requires this state node to have an explicit `id`.
@@ -1315,6 +1599,7 @@ export interface Next_RegularStateNodeConfig<
     | Next_RouteConfig<
         TContext,
         TEvent,
+        TEmitted,
         TTransitionMeta,
         TActionMap,
         TActorMap,
@@ -1361,8 +1646,9 @@ export interface Next_RegularStateNodeConfig<
     TGuardMap,
     TDelayMap,
     TTransitionMeta,
-    undefined,
-    TChildren
+    TInput,
+    TChildren,
+    TRejection
   >;
   /**
    * The transition to take when an `xstate.error.*` event is raised while this
@@ -1378,8 +1664,9 @@ export interface Next_RegularStateNodeConfig<
     TGuardMap,
     TDelayMap,
     TTransitionMeta,
-    undefined,
-    TChildren
+    TInput,
+    TChildren,
+    TRejection
   >;
   /**
    * The mapping (or array) of delays (in milliseconds) to their potential
@@ -1392,6 +1679,7 @@ export interface Next_RegularStateNodeConfig<
           TContext,
           AfterEvent,
           TEvent,
+          TEmitted,
           TActionMap,
           TActorMap,
           TGuardMap,
@@ -1402,7 +1690,7 @@ export interface Next_RegularStateNodeConfig<
           TContext,
           AfterEvent,
           TEvent,
-          TODO, // TEmitted
+          TEmitted,
           TActionMap,
           TActorMap,
           TGuardMap,
@@ -1410,7 +1698,8 @@ export interface Next_RegularStateNodeConfig<
           TTransitionMeta,
           TInput,
           [TContext] extends [never] ? any : TContext,
-          TChildren
+          TChildren,
+          TRejection
         >;
   };
 
@@ -1444,7 +1733,8 @@ export interface Next_RegularStateNodeConfig<
     TDelayMap,
     TTransitionMeta,
     TInput,
-    TChildren
+    TChildren,
+    TRejection
   >;
 
   /**
@@ -1461,8 +1751,9 @@ export interface Next_RegularStateNodeConfig<
     TGuardMap,
     TDelayMap,
     TTransitionMeta,
-    undefined,
-    TChildren
+    TInput,
+    TChildren,
+    TRejection
   >;
   choice?: never;
   /**
@@ -1477,7 +1768,7 @@ export interface Next_RegularStateNodeConfig<
    * The output data will be evaluated with the current `context` and placed on
    * the `.data` property of the event.
    */
-  output?: OutputConfig<TContext, TEvent, TOutput, TInput>;
+  output?: OutputConfig<TContext, TEvent, TOutput, TInput, TEmitted>;
   /**
    * The unique ID of the state node, which can be referenced as a transition
    * target via the `#id` syntax.
@@ -1505,6 +1796,7 @@ type Next_StaticTransitionConfig<
   TContext extends MachineContext,
   TExpressionEvent extends EventObject,
   TEvent extends EventObject,
+  TEmitted extends EventObject,
   TActionMap extends Sources['actions'],
   TActorMap extends Sources['actors'],
   TGuardMap extends Sources['guards'],
@@ -1522,7 +1814,9 @@ type Next_StaticTransitionConfig<
         TActionMap,
         TActorMap,
         TGuardMap,
-        TDelayMap
+        TDelayMap,
+        [TContext] extends [never] ? any : TContext,
+        TEmitted
       >;
   description?: string;
   reenter?: boolean;
@@ -1544,13 +1838,15 @@ export type Next_TransitionConfigOrTarget<
   TDelayMap extends Sources['delays'],
   TMeta extends MetaObject,
   TInput = undefined,
-  TChildren extends Record<string, AnyActorRef | undefined> = {}
+  TChildren extends Record<string, AnyActorRef | undefined> = {},
+  TRejection extends EventObject = EventObject
 > =
   | undefined
   | Next_StaticTransitionConfig<
       TContext,
       TExpressionEvent,
       TEvent,
+      TEmitted,
       TActionMap,
       TActorMap,
       TGuardMap,
@@ -1571,7 +1867,8 @@ export type Next_TransitionConfigOrTarget<
         TMeta,
         TInput,
         [TContext] extends [never] ? any : TContext,
-        TChildren
+        TChildren,
+        TRejection
       >;
       context?:
         | TransitionContextPatch<TContext>
@@ -1582,7 +1879,9 @@ export type Next_TransitionConfigOrTarget<
             TActionMap,
             TActorMap,
             TGuardMap,
-            TDelayMap
+            TDelayMap,
+            [TContext] extends [never] ? any : TContext,
+            TEmitted
           >;
       description?: string;
       reenter?: boolean;
@@ -1603,7 +1902,8 @@ export type Next_TransitionConfigOrTarget<
       TMeta,
       TInput,
       [TContext] extends [never] ? any : TContext,
-      TChildren
+      TChildren,
+      TRejection
     >;
 
 export type WithDefault<T, Default> = IsNever<T> extends true ? Default : T;
@@ -1696,17 +1996,80 @@ type IsoTimeParts =
   | `${DurationInt}M${IsoSeconds}S`
   | `${DurationInt}H${DurationInt}M${IsoSeconds}S`;
 
-/**
- * @public Duration-string `after` keys, which are parsed rather than looked
- * up: numeric strings (milliseconds), `ms` / `s` suffixes (case-insensitive)
- * and uppercase ISO 8601 durations (`PT1M30S`, `P1D`, `P1DT12H`).
- */
-export type DelayDurationKey =
+// Template patterns contextualize transition values. Check the exact grammar
+// separately against the inferred keys, where leading zeros are preserved.
+type ShorthandHours = '' | `${number}h`;
+type ShorthandMinutes = `${ShorthandHours}${'' | `${number}m`}`;
+type ShorthandSeconds = `${ShorthandMinutes}${'' | `${number}s`}`;
+type ShorthandDuration =
+  | `${number}h`
+  | `${ShorthandHours}${number}m`
+  | `${ShorthandMinutes}${number}s`
+  | `${ShorthandSeconds}${number}ms`;
+
+type LegacyDelayDurationKey =
   | `${number}`
   | `${DurationInt}${'ms' | 'MS' | 'Ms' | 'mS'}`
   | `${DurationDecimal}${'s' | 'S'}`
   | `P${IsoDateParts}`
   | `P${IsoDateParts | ''}T${IsoTimeParts}`;
+
+/**
+ * @public Duration-string `after` key patterns, including shorthand
+ * (`1h10m10s`, `0.5h`) and ISO 8601 (`PT1M30S`, `P1D`).
+ */
+export type DelayDurationKey = LegacyDelayDurationKey | ShorthandDuration;
+
+type ShorthandDigit = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
+
+type TakeShorthandDigits<
+  T extends string,
+  TSeen extends boolean = false
+> = T extends `${ShorthandDigit}${infer TRest}`
+  ? TakeShorthandDigits<TRest, true>
+  : [T, TSeen];
+
+type SmallerShorthandUnits = {
+  h: 'm' | 's' | 'ms';
+  m: 's' | 'ms';
+  s: 'ms';
+  ms: never;
+};
+
+type ShorthandUnit = keyof SmallerShorthandUnits;
+
+type IsShorthandSegment<
+  T extends string,
+  TAllowed extends ShorthandUnit,
+  TWhole = TakeShorthandDigits<T>
+> = TWhole extends [infer TRest extends string, infer THasDigits]
+  ? TRest extends `.${infer TFraction}`
+    ? TakeShorthandDigits<TFraction> extends [TAllowed, true]
+      ? true
+      : false
+    : THasDigits extends true
+      ? TRest extends TAllowed
+        ? true
+        : TRest extends `${infer TUnit extends 'h' | 'm' | 's'}${infer TNext}`
+          ? TUnit extends TAllowed
+            ? IsShorthandSegment<TNext, SmallerShorthandUnits[TUnit]>
+            : false
+          : false
+      : false
+  : false;
+
+type InvalidDelayKeys<
+  TKeys extends string,
+  TDelays extends string
+> = TKeys extends TDelays
+  ? never
+  : TKeys extends LegacyDelayDurationKey
+    ? TKeys extends `-${string}${'s' | 'S'}`
+      ? TKeys
+      : never
+    : IsShorthandSegment<TKeys, ShorthandUnit> extends true
+      ? never
+      : TKeys;
 
 // Checks only `after` keys (and nested `states`): a bad `after` key is accepted
 // structurally, so it needs validation here. A bad `timeout` string is already
@@ -1716,7 +2079,7 @@ type InvalidDelayReferences<TConfig, TDelays extends string> = 0 extends 1 &
   ? never
   :
       | (TConfig extends { after: infer TAfter }
-          ? Exclude<Extract<keyof TAfter, string>, TDelays | DelayDurationKey>
+          ? InvalidDelayKeys<Extract<keyof TAfter, string>, TDelays>
           : never)
       | (TConfig extends { states: infer TStates }
           ? TStates extends Record<string, unknown>
@@ -1733,15 +2096,13 @@ type InvalidDelayReferenceErrors<
   TConfig,
   TDelays extends string
 > = (TConfig extends { after: infer TAfter }
-  ? [
-      Exclude<Extract<keyof TAfter, string>, TDelays | DelayDurationKey>
-    ] extends [never]
+  ? [InvalidDelayKeys<Extract<keyof TAfter, string>, TDelays>] extends [never]
     ? {}
     : {
         after: {
-          [K in Exclude<
+          [K in InvalidDelayKeys<
             Extract<keyof TAfter, string>,
-            TDelays | DelayDurationKey
+            TDelays
           >]: `Delay '${K}' is not declared in delays.`;
         };
       }
@@ -1829,7 +2190,7 @@ type UndeclaredEventDescriptorErrors<
 /**
  * @public Rejects `on` keys that match no declared event type. Only applies when the
  * event union is closed (e.g. `schemas.events` is declared); wildcards,
- * partial wildcards and reserved `xstate.*` event types are always allowed.
+ * partial wildcards and known reserved machine descriptors are allowed.
  * The error is reported at the offending key.
  */
 export type ValidateEventDescriptors<
@@ -1840,13 +2201,13 @@ export type ValidateEventDescriptors<
   : [
         UndeclaredEventDescriptors<
           TConfig,
-          EventDescriptor<TEvent> | `xstate.${string}`
+          EventDescriptor<TEvent> | ReservedEventDescriptor
         >
       ] extends [never]
     ? unknown
     : UndeclaredEventDescriptorErrors<
         TConfig,
-        EventDescriptor<TEvent> | `xstate.${string}`
+        EventDescriptor<TEvent> | ReservedEventDescriptor
       >;
 
 type IsHistoryStateConfig<TConfig> = TConfig extends { type: 'history' }
@@ -1880,17 +2241,143 @@ type MissingHistoryDefault<TConfig> = 0 extends 1 & TConfig
 export type ValidateHistoryDefaults<TConfig> =
   MissingHistoryDefault<TConfig> extends never ? unknown : never;
 
+/** @public Error shown on an invoke that omits `input` its actor logic requires. */
+export type MissingInvokeInputError =
+  'This actor logic requires input. Add an `input` to this invoke.';
+
+// Tuple-wrapped `any` checks: a bare `0 extends 1 & T` resolves to `any` when
+// `T` comes from an erroneous expression (e.g. `src: () => actors.missing`).
+type InvokeSrcLogic<TSrc, TActorMap> = [0] extends [1 & TSrc]
+  ? never
+  : TSrc extends AnyActorLogic
+    ? TSrc
+    : TSrc extends string
+      ? TSrc extends keyof TActorMap
+        ? TActorMap[TSrc] extends AnyActorLogic
+          ? TActorMap[TSrc]
+          : never
+        : never
+      : TSrc extends (...args: any[]) => infer TResult
+        ? InvokeSrcLogic<TResult, TActorMap>
+        : never;
+
+// Helper-created invokes (`setup().createInvoke(...)`) carry symbol-keyed
+// phantom data and validate their own input, so they are skipped here.
+type InvokeMissesRequiredInput<TInvoke, TActorMap> = [0] extends [1 & TInvoke]
+  ? false
+  : TInvoke extends { src: infer TSrc }
+    ? 'input' extends keyof TInvoke
+      ? // An `input` that may be `undefined` (or a mapper that may return
+        // it) does not provide required input either.
+        [Extract<keyof TInvoke, symbol>] extends [never]
+        ? [0] extends [1 & InvokeInputValue<TInvoke>]
+          ? false
+          : undefined extends InvokeInputValue<TInvoke>
+            ? RequiresInput<InvokeSrcLogic<TSrc, TActorMap>>
+            : false
+        : false
+      : [Extract<keyof TInvoke, symbol>] extends [never]
+        ? [InvokeSrcLogic<TSrc, TActorMap>] extends [never]
+          ? false
+          : [RequiredLogicInput<InvokeSrcLogic<TSrc, TActorMap>>] extends [
+                never
+              ]
+            ? false
+            : true
+        : false
+    : false;
+
+type InvokeInputValue<TInvoke> = TInvoke extends { input: infer TInput }
+  ? TInput extends (...args: any[]) => infer TResult
+    ? TResult
+    : TInput
+  : undefined;
+
+type RequiresInput<TLogic> = [TLogic] extends [never]
+  ? false
+  : [RequiredLogicInput<TLogic & AnyActorLogic>] extends [never]
+    ? false
+    : true;
+
+type InvokeInputErrors<TInvoke, TActorMap> = TInvoke extends readonly unknown[]
+  ? { [K in keyof TInvoke]: InvokeInputErrors<TInvoke[K], TActorMap> }
+  : InvokeMissesRequiredInput<TInvoke, TActorMap> extends true
+    ? { input: MissingInvokeInputError }
+    : unknown;
+
+type HasMissingInvokeInput<TConfig, TActorMap> = [0] extends [1 & TConfig]
+  ? false
+  :
+      | (TConfig extends { invoke: infer TInvoke }
+          ? TInvoke extends readonly unknown[]
+            ? InvokeMissesRequiredInput<TInvoke[number], TActorMap>
+            : InvokeMissesRequiredInput<TInvoke, TActorMap>
+          : false)
+      | (TConfig extends { states: infer TStates }
+          ? TStates extends Record<string, unknown>
+            ? {
+                [K in keyof TStates]: HasMissingInvokeInput<
+                  TStates[K],
+                  TActorMap
+                >;
+              }[keyof TStates]
+            : false
+          : false);
+
+type MissingInvokeInputErrors<TConfig, TActorMap> = (TConfig extends {
+  invoke: infer TInvoke;
+}
+  ? { invoke: InvokeInputErrors<TInvoke, TActorMap> }
+  : unknown) &
+  (TConfig extends { states: infer TStates }
+    ? TStates extends Record<string, unknown>
+      ? {
+          states: {
+            [K in keyof TStates]: MissingInvokeInputErrors<
+              TStates[K],
+              TActorMap
+            >;
+          };
+        }
+      : unknown
+    : unknown);
+
+/**
+ * @public Requires `input` on invokes whose actor logic requires input (its
+ * input type does not accept `undefined`), like `createActor(logic, { input })`.
+ * `src` may be actor logic, a key of `TActorMap`, or a function returning
+ * either. The error is reported at the invoke that omits `input`.
+ */
+export type ValidateInvokeInputs<
+  TConfig,
+  TActorMap = TConfig extends { actors: infer TActors } ? TActors : {}
+> =
+  true extends HasMissingInvokeInput<TConfig, TActorMap>
+    ? MissingInvokeInputErrors<TConfig, TActorMap>
+    : unknown;
+
+/** @public Error shown on a machine config that has a `version` but no `id`. */
+export type MissingVersionedMachineIdError =
+  'A machine with a `version` must declare an `id`.';
+
+/**
+ * @public Requires an `id` on machine configs that declare a `version`:
+ * persisted snapshots record the machine's `{ id, version }`.
+ */
+export type ValidateVersionedMachineId<TConfig> = [0] extends [1 & TConfig]
+  ? unknown
+  : TConfig extends { version: string }
+    ? TConfig extends { id: string }
+      ? unknown
+      : { id: MissingVersionedMachineIdError }
+    : unknown;
+
 type StatePath = readonly string[];
 
 type AppendStatePath<TPrefix extends StatePath, TKey extends string> = [
   ...TPrefix,
   TKey
 ];
-
-type EscapeStatePathDots<TValue extends string> =
-  TValue extends `${infer THead}.${infer TTail}`
-    ? `${THead}\\.${EscapeStatePathDots<TTail>}`
-    : TValue;
 
 type ProtectEscapedStatePathDots<TValue extends string> =
   TValue extends `${infer THead}\\.${infer TTail}`
@@ -1899,7 +2386,7 @@ type ProtectEscapedStatePathDots<TValue extends string> =
 
 type RestoreEscapedStatePathDots<TValue extends string> =
   TValue extends `${infer THead}__XSTATE_ESCAPED_DOT__${infer TTail}`
-    ? `${THead}.${RestoreEscapedStatePathDots<TTail>}`
+    ? `${THead}\\.${RestoreEscapedStatePathDots<TTail>}`
     : TValue;
 
 type SplitStatePath<TPath extends string> =
@@ -1964,68 +2451,74 @@ type JoinStateTargetString<
   TKey extends string
 > = TPrefix extends '' ? TKey : `${TPrefix}.${TKey}`;
 
-type StateTargetStringsFromStates<TStates, TPrefix extends string = ''> =
+// The id a `#` target names a state node by: its explicit `id`, matched
+// exactly, or its implicit id, the path from the root (keys keep their
+// escaped dots) prefixed by the machine id when it has one. The root of a
+// machine without an id has the empty implicit id, which `#` cannot name. A
+// `#` target is never an id followed by a path.
+type ReferenceIdForNode<TNode, TImplicitId extends string> = TNode extends {
+  id: infer TId extends string;
+}
+  ? string extends TId
+    ? never
+    : TId
+  : TImplicitId extends ''
+    ? never
+    : TImplicitId;
+
+type IdTargetsForNode<TNode, TImplicitId extends string> =
+  ReferenceIdForNode<TNode, TImplicitId> extends infer TRef extends string
+    ? [TRef] extends [never]
+      ? never
+      : `#${TRef}`
+    : never;
+
+type IdTargetsFromStates<TStates, TPrefix extends string> =
   TStates extends Record<string, unknown>
     ? {
         [K in keyof TStates & string]:
-          | JoinStateTargetString<TPrefix, EscapeStatePathDots<K>>
+          | IdTargetsForNode<TStates[K], JoinStateTargetString<TPrefix, K>>
           | (0 extends 1 & TStates[K]
               ? never
               : TStates[K] extends { states: infer TChildren }
-                ? StateTargetStringsFromStates<
+                ? IdTargetsFromStates<
                     TChildren,
-                    JoinStateTargetString<TPrefix, EscapeStatePathDots<K>>
+                    JoinStateTargetString<TPrefix, K>
                   >
                 : never);
       }[keyof TStates & string]
     : never;
 
-type IdTargetsForNode<TNode> = TNode extends { id: infer TId extends string }
+type MachineIdPrefix<TConfig> = TConfig extends { id: infer TId extends string }
   ? string extends TId
     ? never
-    : TNode extends { states: infer TStates }
-      ?
-          | `#${EscapeStatePathDots<TId>}`
-          | `#${EscapeStatePathDots<TId>}.${StateTargetStringsFromStates<TStates>}`
-      : `#${EscapeStatePathDots<TId>}`
-  : never;
-
-type IdTargetsFromStates<TStates> =
-  TStates extends Record<string, unknown>
-    ? {
-        [K in keyof TStates & string]:
-          | IdTargetsForNode<TStates[K]>
-          | (0 extends 1 & TStates[K]
-              ? never
-              : TStates[K] extends { states: infer TChildren }
-                ? IdTargetsFromStates<TChildren>
-                : never);
-      }[keyof TStates & string]
-    : never;
+    : TId
+  : '';
 
 type AuthoredIdTargets<TConfig> =
-  | IdTargetsForNode<TConfig>
+  | IdTargetsForNode<TConfig, MachineIdPrefix<TConfig>>
   | (TConfig extends { states: infer TStates }
-      ? IdTargetsFromStates<TStates>
+      ? IdTargetsFromStates<TStates, MachineIdPrefix<TConfig>>
       : never);
 
 type ResolveIdTargetAtNode<
   TNode,
   TNodePath extends StatePath,
-  TTarget extends string
-> = TNode extends { id: infer TId extends string }
-  ? string extends TId
-    ? never
-    : TTarget extends `#${EscapeStatePathDots<TId>}`
-      ? TNodePath
-      : TTarget extends `#${EscapeStatePathDots<TId>}.${infer TDescendant}`
-        ? [...TNodePath, ...SplitStatePath<TDescendant>]
+  TTarget extends string,
+  TImplicitId extends string
+> =
+  ReferenceIdForNode<TNode, TImplicitId> extends infer TRef extends string
+    ? [TRef] extends [never]
+      ? never
+      : TTarget extends `#${TRef}`
+        ? TNodePath
         : never
-  : never;
+    : never;
 
 type ResolveIdTargetInStates<
   TStates,
   TTarget extends string,
+  TImplicitPrefix extends string,
   TPrefix extends StatePath = []
 > =
   TStates extends Record<string, unknown>
@@ -2034,7 +2527,8 @@ type ResolveIdTargetInStates<
           | ResolveIdTargetAtNode<
               TStates[K],
               AppendStatePath<TPrefix, K>,
-              TTarget
+              TTarget,
+              JoinStateTargetString<TImplicitPrefix, K>
             >
           | (0 extends 1 & TStates[K]
               ? never
@@ -2042,6 +2536,7 @@ type ResolveIdTargetInStates<
                 ? ResolveIdTargetInStates<
                     TChildren,
                     TTarget,
+                    JoinStateTargetString<TImplicitPrefix, K>,
                     AppendStatePath<TPrefix, K>
                   >
                 : never);
@@ -2049,9 +2544,9 @@ type ResolveIdTargetInStates<
     : never;
 
 type ResolveIdTargetPath<TConfig, TTarget extends string> =
-  | ResolveIdTargetAtNode<TConfig, [], TTarget>
+  | ResolveIdTargetAtNode<TConfig, [], TTarget, MachineIdPrefix<TConfig>>
   | (TConfig extends { states: infer TStates }
-      ? ResolveIdTargetInStates<TStates, TTarget>
+      ? ResolveIdTargetInStates<TStates, TTarget, MachineIdPrefix<TConfig>>
       : never);
 
 type ResolveAuthoredTarget<
@@ -2227,7 +2722,28 @@ type InvalidTransitionTarget<
         ?
             | InvalidTargetValue<TRootConfig, TSourcePath, TTarget>
             | InvalidTargetSet<TRootConfig, TSourcePath, TTarget>
-        : never;
+            | InvalidTransitionFunctionTarget<
+                TRootConfig,
+                TSourcePath,
+                TTransition
+              >
+        : TTransition extends object
+          ? InvalidTransitionFunctionTarget<
+              TRootConfig,
+              TSourcePath,
+              TTransition
+            >
+          : never;
+
+type InvalidTransitionFunctionTarget<
+  TRootConfig,
+  TSourcePath extends StatePath,
+  TTransition
+> = TTransition extends { to: infer TTo }
+  ? TTo extends (...args: any[]) => any
+    ? InvalidTransitionTarget<TRootConfig, TSourcePath, TTo>
+    : never
+  : never;
 
 type InvalidTransitionMapTargets<
   TRootConfig,
@@ -2264,23 +2780,32 @@ type InvalidInvokeTargets<
   TInvoke
 > = 0 extends 1 & TInvoke
   ? never
-  : TInvoke extends readonly unknown[]
-    ? InvalidInvokeTargets<TRootConfig, TSourcePath, TInvoke[number]>
-    : TInvoke extends Record<string, unknown>
-      ?
-          | (TInvoke extends { onDone: infer TOnDone }
-              ? InvalidTransitionTarget<TRootConfig, TSourcePath, TOnDone>
-              : never)
-          | (TInvoke extends { onError: infer TOnError }
-              ? InvalidTransitionTarget<TRootConfig, TSourcePath, TOnError>
-              : never)
-          | (TInvoke extends { onSnapshot: infer TOnSnapshot }
-              ? InvalidTransitionTarget<TRootConfig, TSourcePath, TOnSnapshot>
-              : never)
-          | (TInvoke extends { onTimeout: infer TOnTimeout }
-              ? InvalidTransitionTarget<TRootConfig, TSourcePath, TOnTimeout>
-              : never)
-      : never;
+  : TInvoke extends { readonly [createdInvokeConfig]: infer TConfig }
+    ? InvalidInvokeTargets<TRootConfig, TSourcePath, TConfig>
+    : TInvoke extends readonly unknown[]
+      ? InvalidInvokeTargets<TRootConfig, TSourcePath, TInvoke[number]>
+      : TInvoke extends Record<string, unknown>
+        ?
+            | (TInvoke extends { onDone: infer TOnDone }
+                ? InvalidTransitionTarget<TRootConfig, TSourcePath, TOnDone>
+                : never)
+            | (TInvoke extends { onError: infer TOnError }
+                ? InvalidTransitionTarget<TRootConfig, TSourcePath, TOnError>
+                : never)
+            | (TInvoke extends { onSnapshot: infer TOnSnapshot }
+                ? InvalidTransitionTarget<TRootConfig, TSourcePath, TOnSnapshot>
+                : never)
+            | (TInvoke extends { onRejection: infer TOnRejection }
+                ? InvalidTransitionTarget<
+                    TRootConfig,
+                    TSourcePath,
+                    TOnRejection
+                  >
+                : never)
+            | (TInvoke extends { onTimeout: infer TOnTimeout }
+                ? InvalidTransitionTarget<TRootConfig, TSourcePath, TOnTimeout>
+                : never)
+        : never;
 
 type InvalidNodeTargets<
   TRootConfig,

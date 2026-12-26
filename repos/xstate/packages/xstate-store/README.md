@@ -2,9 +2,11 @@
 
 XState Store is a library for **simple event-based state management**. If you want a state management library that allows you to update a store's state via events, `@xstate/store` is a great option. If you need more complex application logic needs, like state machines/statecharts, effects, communicating actors, and more, consider [using XState instead](https://github.com/statelyai/xstate).
 
+<!-- store capabilities from src/index.ts and runtime dependency requirements from package.json -->
+
 - **Extremely simple**: transitions update state via events, just like Redux, Zustand, Pinia, etc.
-- **Extremely small**: less than 1kb minified/gzipped
-- **XState compatible**: use it with (or without) XState, or convert to XState machines when you need to handle more complex logic & effects. `fromStore()` requires XState v6; with XState v5, use `@xstate/store@4`.
+- **Small**: no required runtime dependencies
+- **XState compatible**: [run Store logic as an actor](#xstate-integration).
 - **Extra type-safe**: great typing out of the box, with strong inference and no awkwardness.
 
 > [!NOTE]
@@ -16,6 +18,18 @@ XState Store is a library for **simple event-based state management**. If you wa
 # yarn add @xstate/store
 # pnpm add @xstate/store
 npm install @xstate/store
+```
+
+## XState integration
+
+<!-- Store and XState adapter entry points from src/index.ts, src/xstate.ts, and package.json -->
+
+Import stores and atoms from `@xstate/store`. Store 5 only needs the `xstate` peer
+when you use the actor adapter. Install XState v6 and import `fromStore` from
+`@xstate/store/xstate`. With XState v5, use `@xstate/store@4`.
+
+```ts
+import { fromStore } from '@xstate/store/xstate';
 ```
 
 ## Quick start
@@ -92,7 +106,7 @@ object is still allowed, and transitions that enqueue effects are allowed.
 
 ## Persistence
 
-<!-- persist and flushStorage behavior from src/persist.ts -->
+<!-- persist, flushStorage, and clearStorage behavior from src/persist.ts -->
 
 Use the `persist` extension to save state after events are committed. Calling
 `store.can` or the pure `store.transition` method does not schedule writes.
@@ -101,12 +115,16 @@ or subscriptions. A newer eligible event can supersede an older pending write;
 `onDone` runs for writes actually performed. Asynchronous writes execute in event
 order for each store. Call
 `await flushStorage(store)` to write buffered changes and wait for queued writes
-to finish. Synchronous storage adapters continue to write synchronously.
+to finish, including writes queued by events sent from `onDone` callbacks.
+Synchronous storage adapters continue to write synchronously.
 
 With throttling, `pick` runs once per write on the latest buffered context.
 `clearStorage(store)` cancels buffered writes and removes saved data after any
 already queued writes finish; await its result when using asynchronous storage.
-New events sent after clearing can persist new state. For asynchronous storage,
+New events sent after clearing can persist new state. With `strategy: 'event'`,
+the next hydrated event starts a new history from the live context; pure
+evaluations leave that reset pending. Changes made before hydration become part
+of the new checkpoint when rehydrating from empty storage. For asynchronous storage,
 call `await rehydrateStore(store)` to load saved state; initial read failures are
 reported through `onError`.
 
@@ -145,6 +163,35 @@ If a synchronous subscriber throws, other queued subscribers still receive their
 notifications before the first error is rethrown to the caller. The atom's value
 has already changed; later updates continue to notify subscribers normally.
 
+## Source atoms
+
+<!-- createSourceAtom snapshot and observed dependency lifecycle from src/atom.ts and src/types.ts -->
+
+Use `createSourceAtom` for a read-only external value. Direct and derived
+subscribers share one listener; cleanup runs synchronously when the last consumer
+leaves. Plain reads do not start listeners. Resubscribing reconnects and refreshes
+the snapshot.
+
+```ts
+import { createAtom, createSourceAtom } from '@xstate/store';
+
+const media = window.matchMedia('(prefers-color-scheme: dark)');
+const isDark = createSourceAtom({
+  getSnapshot: () => media.matches,
+  subscribe: (notify) => {
+    media.addEventListener('change', notify);
+    return () => media.removeEventListener('change', notify);
+  }
+});
+const theme = createAtom(() => (isDark.get() ? 'dark' : 'light'));
+const subscription = theme.subscribe(console.log);
+subscription.unsubscribe(); // Removes the media query listener.
+```
+
+See [source atoms](./docs/source-atoms.md) for snapshot comparison, conditional
+dependencies, and lifecycle timing. Use XState actors for commands, retries, or
+reconnection logic.
+
 ## Async atoms
 
 <!-- createAsyncAtom dependency and cancellation behavior from src/atom.ts -->
@@ -153,7 +200,9 @@ has already changed; later updates continue to notify subscribers normally.
 `error` state. Atoms read synchronously by its getter remain dependencies after
 the request succeeds or fails. When a dependency changes, subscribed async atoms
 reload; otherwise, they reload on the next read. Read dependencies before the
-first `await` to track them.
+first `await` to track them. Errors while delivering a resolved value (including
+source activation) also become the async atom’s `error` state. If notifying that
+error state fails, the state remains available through `.get()`.
 
 ```ts
 import { createAtom, createAsyncAtom } from '@xstate/store';
@@ -460,6 +509,40 @@ const donutStore = createStore({
   }
 });
 ```
+
+## WebMCP
+
+Use [`@xstate/webmcp`](https://github.com/statelyai/xstate/tree/next/packages/xstate-webmcp) to expose store events as [WebMCP](https://webmachinelearning.github.io/webmcp/) tools for browser agents. Each exposed event needs a schema with a description in `schemas.events`:
+
+```ts
+import { createStore } from '@xstate/store';
+import { createWebMCP } from '@xstate/webmcp';
+import { z } from 'zod';
+
+const flavorStore = createStore({
+  schemas: {
+    events: {
+      changeFlavor: z
+        .object({ flavor: z.string() })
+        .describe('Change the favorite donut flavor.')
+    }
+  },
+  context: { favoriteFlavor: 'chocolate' },
+  on: {
+    changeFlavor: (context, event) => ({
+      ...context,
+      favoriteFlavor: event.flavor
+    })
+  }
+});
+
+// Registers the `changeFlavor` and `get_state` tools
+const registration = createWebMCP(flavorStore, {
+  events: ['changeFlavor']
+}).register();
+```
+
+In a browser without WebMCP, `registration.status` is `'unsupported'` and no tools are registered.
 
 ## Effects and Side Effects
 

@@ -24,15 +24,25 @@ Design for a terminal app, not a browser. Use the available columns and rows eff
 - `/docs/components` maps to `docs/components/overview.mdx`.
 - Every other `/docs/<slug>` URL maps to `docs/<slug>.mdx` relative to this skill root.
 - From the repository root, prepend `packages/web/src/content/` to each source path.
+- `/docs/releases/<version>` maps to `docs/releases/<version>.md`, the release notes of that version.
+
+## Versions
+
+The docs describe the release or branch that this skill came from. Each release notes file lists what changed in that
+release and links the pages it affects. When a project uses an older `@opentui/core` than the docs describe, read the
+notes of the newer releases before you use an API, and prefer what the project's version provides.
 
 ## Choose packages
 
-Use Core directly or choose a React or Solid binding for the UI. Recommend companion packages when their features fit
-the task. Do not install every package by default.
+Use Core directly or choose a React or Solid binding for the UI. For a Rust app, use the Rust crates. Recommend
+companion packages when their features fit the task. Do not install every package by default.
 
 - [`@opentui/core`](docs/core-concepts/renderer.mdx): use imperative renderables and events with `createCliRenderer()`.
 - [`@opentui/react`](docs/bindings/react.mdx): use React components, JSX, and hooks with `createRoot()`.
 - [`@opentui/solid`](docs/bindings/solid.mdx): use Solid components, JSX, and signals with `render()`.
+- [Rust](docs/bindings/rust/overview.mdx): use the `opentui` crate's widgets and event loop with `App::new()`, without
+  JavaScript. Add it from crates.io with `cargo add opentui` (published under that name from the first release after
+  0.9.5), and link the native archive of the release with the same version.
 - [`@opentui/keymap`](docs/keymap/overview.mdx): centralize keyboard bindings and named commands across views.
   The package supports focus-scoped layers, configurable shortcuts, and multi-key sequences.
   Start with `createDefaultOpenTuiKeymap()` from `@opentui/keymap/opentui`.
@@ -55,7 +65,7 @@ Use public package entry points instead of source-file deep imports.
 ## Reading order by area
 
 - Start: `/docs`, `/docs/getting-started/quickstart`, `/docs/getting-started/runtime-support`
-- Frameworks: `/docs/bindings/react`, `/docs/bindings/solid`
+- Bindings: `/docs/bindings/react`, `/docs/bindings/solid`, `/docs/bindings/rust`
 - Core: `/docs/core-concepts/renderer`, `/docs/core-concepts/layout`, `/docs/core-concepts/keyboard`
 - Components: `/docs/components`, `/docs/components/text`, `/docs/components/input`, `/docs/components/image`, `/docs/components/embedded-terminal`
 - Application APIs: `/docs/core-concepts/clipboard`, `/docs/core-concepts/audio`, `/docs/application-apis/audio-streaming`, `/docs/application-apis/audio-capture`, `/docs/application-apis/animation`
@@ -63,6 +73,7 @@ Use public package entry points instead of source-file deep imports.
 - Extensions: `/docs/plugins/slots`, `/docs/extend/runtime-plugins`
 - Keymap: `/docs/keymap/overview`
 - Integrations: `/docs/reference/ssh`, `/docs/reference/three`, `/docs/reference/qr-encoder`
+- Native: `/docs/native/overview`
 - Ship: `/docs/ship/deploy`, `/docs/reference/standalone-executables`
 - Reference: `/docs/reference/api-index`, `/docs/reference/package-entrypoints`, `/docs/reference/env-vars`, `/docs/reference/native-image`
 
@@ -75,6 +86,7 @@ Use public package entry points instead of source-file deep imports.
 | `runtime-support`, `bun`, `nodejs`, `native-artifacts`, `ffi`, `permissions`, `libc`, `runtime-assets`               | `docs/getting-started/runtime-support.mdx`  |
 | `react`, `jsx`, `hooks`, `keyboard`, `paste`, `focus`, `blur`, `selection`, `animation`, `testing`                   | `docs/bindings/react.mdx`                   |
 | `solid`, `jsx`, `signals`, `hooks`, `keyboard`, `animation`, `testing`                                               | `docs/bindings/solid.mdx`                   |
+| `rust`, `cargo`, `rust-crates`, `opentui-sys`                                                                        | `docs/bindings/rust/overview.mdx`           |
 | `core`, `renderer`, `terminal`, `scrollback`, `lifecycle`                                                            | `docs/core-concepts/renderer.mdx`           |
 | `layout`, `flexbox`, `yoga`, `positioning`                                                                           | `docs/core-concepts/layout.mdx`             |
 | `keyboard`, `input`, `keybindings`, `paste`, `focus`                                                                 | `docs/core-concepts/keyboard.mdx`           |
@@ -99,12 +111,18 @@ Use public package entry points instead of source-file deep imports.
 | `deploy`, `bundle`, `bun-executable`, `nodejs-esm`, `node-sea`, `ssh-deployment`                                     | `docs/ship/deploy.mdx`                      |
 | `standalone`, `executable`, `bun-compile`, `node-sea`, `node-assets`                                                 | `docs/reference/standalone-executables.mdx` |
 | `api`, `symbols`, `exports`, `public-api`, `api-index`, `lookup`                                                     | `docs/reference/api-index.mdx`              |
+| `native`, `native-rendering`, `native-scene`, `native-api`                                                           | `docs/native/overview.mdx`                  |
 | `package-exports`, `entrypoints`, `subpath-exports`, `imports`                                                       | `docs/reference/package-entrypoints.mdx`    |
 | `env`, `environment`, `configuration`, `flags`                                                                       | `docs/reference/env-vars.mdx`               |
 | `native-image`, `image-decode`, `png`, `jpeg`, `webp`, `gif`, `rgba`, `pixels`, `resize`                             | `docs/reference/native-image.mdx`           |
 
 For a component request, read `docs/components/overview.mdx`, then open `docs/components/<name>.mdx`. For plugin slot
 details, start at `docs/plugins/slots.mdx`, then open the Core, React, or Solid page.
+
+For native applications, read `docs/native/overview.mdx`, `docs/native/resources.mdx`, and `docs/native/frames.mdx` in order.
+`docs/native/core.mdx` explains Core's TypeScript integration, not a native-language API.
+Read `docs/native/host-io-time.mdx` for Session clocks, terminal delivery, and native file operations.
+Then choose `docs/native/c.mdx` or `docs/native/zig.mdx` for a native program.
 
 ## Current skill entry pages
 
@@ -113,6 +131,7 @@ details, start at `docs/plugins/slots.mdx`, then open the Core, React, or Solid 
 - `docs/getting-started/runtime-support.mdx`
 - `docs/bindings/react.mdx`
 - `docs/bindings/solid.mdx`
+- `docs/bindings/rust/overview.mdx`
 - `docs/core-concepts/renderer.mdx`
 - `docs/core-concepts/layout.mdx`
 - `docs/core-concepts/keyboard.mdx`
@@ -134,6 +153,7 @@ details, start at `docs/plugins/slots.mdx`, then open the Core, React, or Solid 
 - `docs/reference/ssh.mdx`
 - `docs/reference/three.mdx`
 - `docs/reference/qr-encoder.mdx`
+- `docs/native/overview.mdx`
 - `docs/ship/deploy.mdx`
 - `docs/reference/standalone-executables.mdx`
 - `docs/reference/api-index.mdx`

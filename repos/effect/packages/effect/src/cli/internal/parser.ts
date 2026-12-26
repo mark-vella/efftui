@@ -7,11 +7,12 @@
  *
  * 1. **Lexer** (external): Converts argv strings into typed tokens
  *    - LongOption: --name or --name=value
- *    - ShortOption: -n or -n=value (also handles -abc as three flags)
+ *    - ShortOption: -n, -n=value or an unsplit cluster such as -abc
  *    - Value: positional arguments
  *
  * 2. **Built-in Extraction**: Peels off built-in flags (help/version/completions)
- *    before command-specific parsing begins.
+ *    before command-specific parsing begins. Also splits short option clusters
+ *    whose flags are all known; any other cluster is one unrecognized option.
  *
  * 3. **Command Parsing**: Recursively processes command levels:
  *    - Collects flags defined at this level
@@ -32,7 +33,7 @@ import * as Param from "../Param.ts"
 import * as Primitive from "../Primitive.ts"
 import { suggest } from "./auto-suggest.ts"
 import { toImpl } from "./command.ts"
-import type { LexResult, Token } from "./lexer.ts"
+import { type LexResult, splitCluster, type Token } from "./lexer.ts"
 
 /* ========================================================================== */
 /* Public API                                                                 */
@@ -58,26 +59,7 @@ export const parseArgs = (
   Effect.gen(function*() {
     const { tokens, trailingOperands: afterEndOfOptions } = lexResult
     const newCommandPath = [...commandPath, command.name]
-
-    const commandImpl = toImpl(command)
-    const singles = commandImpl.config.flags.flatMap(Param.extractSingleParams)
-    const flagParams = singles.filter(Param.isFlagParam)
-    const flagRegistry = createFlagRegistry(flagParams)
-
-    const inheritedSingles = commandImpl.contextConfig.flags.flatMap(Param.extractSingleParams)
-    const inheritedFlagParams = inheritedSingles.filter(Param.isFlagParam)
-    const inheritedFlagRegistry = createFlagRegistry(inheritedFlagParams)
-    const inheritedNames = new Set(inheritedFlagParams.map((param) => param.name))
-
-    const context: CommandContext = {
-      command,
-      commandPath: newCommandPath,
-      flagRegistry,
-      inheritedFlagRegistry,
-      localFlagNames: flagParams.filter((param) => !inheritedNames.has(param.name)).map((param) => param.name)
-    }
-
-    const result = scanCommandLevel(tokens, context)
+    const result = scanCommandLevel(tokens, makeCommandContext(command, newCommandPath))
 
     if (result._tag === "Leaf") {
       return {
@@ -104,6 +86,20 @@ export const parseArgs = (
     }
   })
 
+/**
+ * Returns the subset of `tokens` left for the selected command once its
+ * ancestors have consumed subcommand names and inherited flags.
+ *
+ * @internal
+ */
+export const getSelectedCommandTokens = (
+  tokens: ReadonlyArray<Token>,
+  command: Command.Any
+): ReadonlyArray<Token> => {
+  const result = scanCommandLevel(tokens, makeCommandContext(command, []))
+  return result._tag === "Leaf" ? tokens : getSelectedCommandTokens(result.childTokens, result.sub)
+}
+
 /* ========================================================================== */
 /* Types                                                                      */
 /* ========================================================================== */
@@ -119,12 +115,16 @@ type FlagMap = Record<string, Array<string>>
 /**
  * Registry of known flags for a command level.
  * Enables O(1) lookup of flag definitions by name or alias.
+ *
+ * @internal
  */
-type FlagRegistry = {
+export type FlagRegistry = {
   /** All flag params declared at this command level */
   readonly params: ReadonlyArray<FlagParam>
   /** Maps canonical names and aliases → flag param */
   readonly index: Map<string, FlagParam>
+  /** Maps negated names of boolean flags → flag param */
+  readonly negations: Map<string, FlagParam>
 }
 
 /**
@@ -208,7 +208,7 @@ type LevelResult = LeafResult | SubcommandResult
  * Provides peek/take semantics for single-pass parsing.
  */
 interface TokenCursor {
-  /** View next token without consuming */
+  /** View next token without consuming. A cluster is only split once taken. */
   readonly peek: () => Token | undefined
   /** Consume and return next token */
   readonly take: () => Token | undefined
@@ -216,12 +216,38 @@ interface TokenCursor {
   readonly rest: () => ReadonlyArray<Token>
 }
 
-const makeCursor = (tokens: ReadonlyArray<Token>): TokenCursor => {
+/**
+ * Creates a cursor that splits a short option cluster when it is reached,
+ * provided every flag in it resolves in `registries`. Consumed tokens are
+ * appended to `taken` when it is given.
+ */
+const makeCursor = (
+  tokens: ReadonlyArray<Token>,
+  registries: ReadonlyArray<FlagRegistry> = [],
+  taken?: Array<Token>
+): TokenCursor => {
   let i = 0
+  // The flags of the cluster being read, and the index of the next one
+  let cluster: ReadonlyArray<Token> = []
+  let clusterIndex = 0
+  const next = (): Token | undefined => {
+    if (clusterIndex < cluster.length) return cluster[clusterIndex++]
+    if (i >= tokens.length) return undefined
+    const token = tokens[i++]
+    const flags = splitCluster(token)
+    if (!flags?.every((flag) => resolveFromRegistries(flag, registries) !== undefined)) return token
+    cluster = flags
+    clusterIndex = 1
+    return flags[0]
+  }
   return {
-    peek: () => tokens[i],
-    take: () => tokens[i++],
-    rest: () => tokens.slice(i)
+    peek: () => cluster[clusterIndex] ?? tokens[i],
+    take: () => {
+      const token = next()
+      if (token !== undefined) taken?.push(token)
+      return token
+    },
+    rest: () => cluster.slice(clusterIndex).concat(tokens.slice(i))
   }
 }
 
@@ -230,11 +256,23 @@ const makeCursor = (tokens: ReadonlyArray<Token>): TokenCursor => {
 /* ========================================================================== */
 
 /**
+ * Long name that sets a boolean flag to `false`, or `undefined` when the flag
+ * has no negated form.
+ *
+ * @internal
+ */
+export const negatedName = (param: FlagParam): string | undefined =>
+  !Primitive.isBoolean(param.primitiveType) || param.negation === false
+    ? undefined
+    : param.negation ?? `no-${param.name}`
+
+/**
  * Creates a registry for O(1) flag lookup by name or alias.
  * @internal
  */
 export const createFlagRegistry = (params: ReadonlyArray<FlagParam>): FlagRegistry => {
   const index = new Map<string, FlagParam>()
+  const negations = new Map<string, FlagParam>()
 
   for (const param of params) {
     if (index.has(param.name)) {
@@ -250,9 +288,19 @@ export const createFlagRegistry = (params: ReadonlyArray<FlagParam>): FlagRegist
       }
       index.set(alias, param)
     }
+
+    const negation = negatedName(param)
+    if (negation !== undefined) {
+      if (negations.has(negation)) {
+        throw new Error(
+          `Duplicate negation "${negation}" in command definition (conflicts with "${negations.get(negation)!.name}")`
+        )
+      }
+      negations.set(negation, param)
+    }
   }
 
-  return { params, index }
+  return { params, index, negations }
 }
 
 const buildSubcommandIndex = (
@@ -319,8 +367,10 @@ const createFlagAccumulator = (params: ReadonlyArray<FlagParam>): FlagAccumulato
 /* Token Classification                                                       */
 /* ========================================================================== */
 
-type FlagToken = Extract<Token, { _tag: "LongOption" | "ShortOption" }>
-type ResolvedFlag = {
+/** @internal */
+export type FlagToken = Extract<Token, { _tag: "LongOption" | "ShortOption" }>
+/** @internal */
+export type ResolvedFlag = {
   readonly param: FlagParam
   readonly negated: boolean
 }
@@ -349,10 +399,14 @@ const isFlagToken = (t: Token): t is FlagToken => t._tag === "LongOption" || t._
 
 const getFlagName = (t: FlagToken): string => t._tag === "LongOption" ? t.name : t.flag
 
-const resolveFlag = (
+/** @internal */
+export const resolveFlag = (
   token: FlagToken,
   registry: FlagRegistry
 ): ResolvedFlag | undefined => {
+  // An unsplit cluster must not match a long name, so `-help` is not `--help`.
+  if (splitCluster(token) !== undefined) return undefined
+
   const tokenName = getFlagName(token)
   const direct = registry.index.get(tokenName)
   if (direct && direct.name === tokenName) {
@@ -362,14 +416,11 @@ const resolveFlag = (
     }
   }
 
-  if (token._tag === "LongOption" && token.name.startsWith("no-")) {
-    const canonicalName = token.name.slice(3)
-    const param = registry.index.get(canonicalName)
-    if (param && param.name === canonicalName && Primitive.isBoolean(param.primitiveType)) {
-      return {
-        param,
-        negated: true
-      }
+  const negated = token._tag === "LongOption" ? registry.negations.get(token.name) : undefined
+  if (negated) {
+    return {
+      param: negated,
+      negated: true
     }
   }
 
@@ -425,8 +476,9 @@ const asBooleanLiteral = (token: Token | undefined): string | undefined =>
  *
  * Value resolution order:
  * 1. Inline value: --flag=value or -f=value
- * 2. Boolean special case: implicit "true" or explicit boolean literal
- * 3. Next token: consume following Value token if present
+ * 2. Optional value: the flag's configured value, without consuming a token
+ * 3. Boolean special case: implicit "true" or explicit boolean literal
+ * 4. Next token: consume following Value token if present
  */
 const consumeFlagValue = (
   cursor: TokenCursor,
@@ -465,7 +517,7 @@ const consumeFlagValueWithTokens = (
       }
     }
 
-    const literal = asBooleanLiteral(cursor.peek())
+    const literal = spec.optionalValue === undefined ? asBooleanLiteral(cursor.peek()) : undefined
     if (literal !== undefined) {
       const literalToken = cursor.take()
       return {
@@ -486,6 +538,14 @@ const consumeFlagValueWithTokens = (
     return {
       _tag: "Value",
       value: token.value,
+      tokens: []
+    }
+  }
+
+  if (spec.optionalValue !== undefined) {
+    return {
+      _tag: "Value",
+      value: spec.optionalValue,
       tokens: []
     }
   }
@@ -602,7 +662,7 @@ const localFlagWouldPrecedeSubcommand = (
   subIndex: Map<string, Command<string, unknown, unknown, unknown, unknown>>,
   registries: ReadonlyArray<FlagRegistry>
 ): boolean => {
-  const cursor = makeCursor(remainingTokens)
+  const cursor = makeCursor(remainingTokens, registries)
   consumeFlagValueWithTokens(cursor, token, resolved.param, resolved.negated)
   for (let token = cursor.take(); token; token = cursor.take()) {
     if (isFlagToken(token)) {
@@ -621,7 +681,8 @@ const localFlagWouldPrecedeSubcommand = (
 }
 
 /**
- * Consumes global flags while walking the command tree.
+ * Consumes global flags while walking the command tree. The returned `tokens`
+ * are the input tokens with short option clusters split.
  *
  * Command-local flags take precedence over global flags at the selected command
  * level. This lets commands reuse a global flag name, for example a subcommand
@@ -633,20 +694,27 @@ export const consumeGlobalFlags = (
   tokens: ReadonlyArray<Token>,
   command: Command.Any,
   registry: FlagRegistry
-): { flagMap: FlagMap; remainder: ReadonlyArray<Token>; errors: ReadonlyArray<CliError.InvalidValue> } => {
+): {
+  flagMap: FlagMap
+  tokens: ReadonlyArray<Token>
+  remainder: ReadonlyArray<Token>
+  errors: ReadonlyArray<CliError.InvalidValue>
+} => {
   const flagMap = createEmptyFlagMap(registry.params)
+  const splitTokens: Array<Token> = []
+  const remainder: Array<Token> = []
   const errors: Array<CliError.InvalidValue> = []
 
   const consumeLevel = (
     tokens: ReadonlyArray<Token>,
     command: Command.Any,
     ignoredRegistries: ReadonlyArray<FlagRegistry>
-  ): ReadonlyArray<Token> => {
+  ): void => {
     const localRegistry = createFlagRegistry(extractFlagParams(command))
     const inheritedRegistry = createFlagRegistry(extractContextFlagParams(command))
     const subIndex = buildSubcommandIndex(command.subcommands)
-    const cursor = makeCursor(tokens)
-    const remainder: Array<Token> = []
+    const registries = [...ignoredRegistries, inheritedRegistry, localRegistry, registry]
+    const cursor = makeCursor(tokens, registries, splitTokens)
     let awaitingFirstValue = true
 
     for (let token = cursor.take(); token; token = cursor.take()) {
@@ -668,11 +736,7 @@ export const consumeGlobalFlags = (
         if (local !== undefined) {
           if (
             global === undefined || !awaitingFirstValue ||
-            !localFlagWouldPrecedeSubcommand(token, cursor.rest(), local, subIndex, [
-              localRegistry,
-              inheritedRegistry,
-              registry
-            ])
+            !localFlagWouldPrecedeSubcommand(token, cursor.rest(), local, subIndex, registries)
           ) {
             preserveFlag(remainder, cursor, token, local)
             continue
@@ -699,19 +763,17 @@ export const consumeGlobalFlags = (
         const sub = subIndex.get(token.value)
         if (sub !== undefined) {
           remainder.push(token)
-          remainder.push(...consumeLevel(cursor.rest(), sub, [...ignoredRegistries, inheritedRegistry]))
-          return remainder
+          return consumeLevel(cursor.rest(), sub, [...ignoredRegistries, inheritedRegistry])
         }
         awaitingFirstValue = false
       }
 
       remainder.push(token)
     }
-
-    return remainder
   }
 
-  return { flagMap, remainder: consumeLevel(tokens, command, []), errors }
+  consumeLevel(tokens, command, [])
+  return { flagMap, tokens: splitTokens, remainder, errors }
 }
 
 /* ========================================================================== */
@@ -731,8 +793,9 @@ const createUnrecognizedFlagError = (
     // that was intentionally kept out of --help.
     if (p.hidden) continue
     validNames.push(p.name)
-    if (Primitive.isBoolean(p.primitiveType)) {
-      validNames.push(`no-${p.name}`)
+    const negation = negatedName(p)
+    if (negation !== undefined) {
+      validNames.push(negation)
     }
     for (const alias of p.aliases) {
       validNames.push(alias)
@@ -915,6 +978,19 @@ const processValue = (
 /* ========================================================================== */
 /* Command Level Scanning                                                     */
 /* ========================================================================== */
+
+const makeCommandContext = (command: Command.Any, commandPath: ReadonlyArray<string>): CommandContext => {
+  const flagParams = extractFlagParams(command)
+  const inheritedFlagParams = extractContextFlagParams(command)
+  const inheritedNames = new Set(inheritedFlagParams.map((param) => param.name))
+  return {
+    command,
+    commandPath,
+    flagRegistry: createFlagRegistry(flagParams),
+    inheritedFlagRegistry: createFlagRegistry(inheritedFlagParams),
+    localFlagNames: flagParams.filter((param) => !inheritedNames.has(param.name)).map((param) => param.name)
+  }
+}
 
 /**
  * Scans a single command level, processing all tokens.

@@ -188,6 +188,29 @@ it('should group events by transaction ID', () => {
   expect(store.getSnapshot().context.count).toBe(0);
 });
 
+it.each(['event', 'snapshot'] as const)(
+  'should not group events when getTransactionId returns null (%s strategy)',
+  (strategy) => {
+    const store = createStore({
+      context: { count: 0 },
+      on: {
+        inc: (ctx) => ({ count: ctx.count + 1 })
+      }
+    }).with(undoRedo({ strategy, getTransactionId: () => null }));
+
+    store.trigger.inc();
+    store.trigger.inc();
+    store.trigger.inc();
+    expect(store.getSnapshot().context.count).toBe(3);
+
+    store.trigger.undo();
+    expect(store.getSnapshot().context.count).toBe(2);
+
+    store.trigger.redo();
+    expect(store.getSnapshot().context.count).toBe(3);
+  }
+);
+
 it('should maintain correct state when interleaving undo/redo with new events', () => {
   const store = createStore({
     context: { count: 0 },
@@ -425,6 +448,22 @@ it('should handle mixed undoable and non-undoable events', () => {
   store.trigger.undo(); // count = 0, logs = [] (logs lost because not replayed)
   expect(store.getSnapshot().context.count).toBe(0);
   expect(store.getSnapshot().context.logs).toEqual([]);
+});
+
+it('keeps redo history when a skipped event updates the context', () => {
+  const store = createStore({
+    context: { count: 0, cursor: 0 },
+    on: {
+      inc: (ctx) => ({ ...ctx, count: ctx.count + 1 }),
+      move: (ctx) => ({ ...ctx, cursor: ctx.cursor + 1 })
+    }
+  }).with(undoRedo({ skipEvent: (event) => event.type === 'move' }));
+
+  store.trigger.inc();
+  store.trigger.undo();
+  store.trigger.move();
+  store.trigger.redo();
+  expect(store.getSnapshot().context).toEqual({ count: 1, cursor: 1 });
 });
 
 it('should not replay emitted events for skipped events during undo/redo', () => {

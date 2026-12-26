@@ -1,10 +1,11 @@
 import { readable } from 'svelte/store';
-import type { AnyActorRef, SnapshotFrom, Subscription } from 'xstate';
+import type { AnyActorRef, SnapshotFrom } from 'xstate';
 
 function defaultCompare<T>(a: T, b: T) {
   return a === b;
 }
 
+/** @public */
 export const useSelector = <
   TActor extends Pick<AnyActorRef, 'getSnapshot' | 'subscribe'>,
   T
@@ -17,8 +18,6 @@ export const useSelector = <
   ) => T,
   compare: (a: T, b: T) => boolean = defaultCompare
 ) => {
-  let sub: Subscription;
-
   let prevSelected = selector(actor.getSnapshot());
 
   const selected = readable(prevSelected, (set) => {
@@ -33,7 +32,11 @@ export const useSelector = <
     // Make sure the store gets updated when it's subscribed to.
     onNext(actor.getSnapshot());
 
-    sub = actor.subscribe(onNext);
+    const sub = actor.subscribe({
+      next: onNext,
+      error: () => onNext(actor.getSnapshot()),
+      passive: true
+    });
 
     return () => {
       sub.unsubscribe();

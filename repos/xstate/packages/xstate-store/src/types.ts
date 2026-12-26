@@ -1,5 +1,11 @@
 import type { StandardSchemaV1 } from './schema.ts';
 
+declare global {
+  interface SymbolConstructor {
+    readonly observable: symbol;
+  }
+}
+
 export type EventPayloadMap = Record<string, {} | null | undefined>;
 
 export type ExtractEvents<T extends EventPayloadMap> = Values<{
@@ -644,6 +650,14 @@ export interface ReducerAtom<TState, TEvent> extends BaseAtom<TState> {
 
 export interface AtomOptions<T> {
   compare?: (prev: T, next: T) => boolean;
+}
+
+/** An external value exposed through a read-only source atom. */
+export interface SourceAtomConfig<T> {
+  /** Reads the current value without starting an external subscription. */
+  getSnapshot: () => T;
+  /** Attaches a listener and returns a subscription or cleanup function. */
+  subscribe: (notify: () => void) => Subscription | (() => void);
 }
 
 export interface AtomConfig<TValue, TInput> {

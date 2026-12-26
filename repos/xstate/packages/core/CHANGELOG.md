@@ -1,5 +1,1231 @@
 # xstate
 
+## 6.0.0-beta.15
+
+### Patch Changes
+
+- fd62350: The `xstate test` CLI generates schema cases with `@statelyai/test`, the new name of `@xstate/test`. Projects that still install only `@xstate/test` keep working.
+- 2d12c8f: `machineFromJSON()` now looks up guard, action, actor, delay and evaluator names by own key only. A name that only exists on `Object.prototype`, such as `toString` or `constructor`, now fails with the usual "Missing … source" error instead of being accepted:
+  
+  ```ts
+  machineFromJSON({
+    initial: 'idle',
+    states: {
+      idle: { on: { GO: { target: 'done', guard: { type: 'toString' } } } },
+      done: {}
+    }
+  });
+  // Error: Missing guard source "toString"
+  // (before, the machine was created and GO went to 'done')
+  ```
+- c4deeef: A parallel state whose regions are atomic final states now completes only after every region has been entered, so region entry actions and outputs are reflected in the done event.
+- 093100f: A transition whose domain narrows to an active atomic parallel region (such as a parallel state targeting one of its atomic regions without `reenter: true`) now conflicts with any transition in the same microstep that exits that region or targets it from another state (or with `reenter: true`). Previously, because such a transition has no active descendants to exit, it did not conflict with a descendant transition leaving the parallel state, so both ran and left the atomic region active without its parallel parent.
+- 97e1fff: `waitFor(...)` and `toPromise(...)` now settle for an actor that was already stopped. Before, they waited forever (or until the `waitFor` timeout). `waitFor` rejects with "Actor terminated without satisfying predicate" and `toPromise` resolves with `undefined`, as they do when the actor stops while they wait. The same applies when an actor that never started is stopped. If the actor stopped with an error snapshot, both reject with that error.
+  
+  ```ts
+  const actor = createActor(machine).start();
+  actor.stop();
+  
+  await waitFor(actor, (snapshot) => snapshot.matches('ready'));
+  // rejects: Actor terminated without satisfying predicate
+  ```
+
+## 6.0.0-beta.14
+
+### Patch Changes
+
+- f7ecaa3: The bundled docs add a guide to versioning machines and migrating persisted snapshots between versions, with either the machine's `migrate` option or `machineVersions()`:
+  
+  ```ts
+  const checkoutVersions = machineVersions([checkoutV1, checkoutV2]);
+  const snapshot = await checkoutVersions.migrateSnapshot(stored, {
+    to: '2',
+    migrations: {
+      '1': (snapshot) => ({
+        ...snapshot,
+        value: snapshot.value === 'payment' ? 'paying' : 'cart',
+        context: { quantity: snapshot.context.count, coupon: null }
+      })
+    }
+  });
+  ```
+- 067f9c4: `matchesState()` and `snapshot.matches()` no longer match keys inherited from `Object.prototype`. Previously a compound state value matched any such name:
+  
+  ```ts
+  matchesState('toString', { foo: 'bar' }); // was true, now false
+  ```
+  
+  State values are now built with own properties, so a state named `__proto__` still matches correctly.
+
+## 6.0.0-beta.13
+
+### Minor Changes
+
+- c157b36: Add `actor.ask(event)` for request and response. Declare a reply schema per event in `schemas.replies`. The event arrives with a `replyTo` token, which the machine answers with `enq.reply(...)`, right away or from a later transition after storing the token in `context`. Askable events can still be sent with plain `send(...)`; then `replyTo` is `undefined` and `enq.reply(...)` does nothing.
+  
+  ```ts
+  const machine = createMachine({
+    schemas: {
+      events: { getTotal: z.object({ currency: z.string() }) },
+      replies: { getTotal: z.object({ total: z.number() }) },
+    },
+    on: {
+      getTotal: ({ event }, enq) => {
+        enq.reply(event.replyTo, { total: 42 });
+      },
+    },
+  });
+  
+  const { total } = await createActor(machine).start().ask({
+    type: "getTotal",
+    currency: "USD",
+  });
+  ```
+  
+  `actor.ask(...)` rejects with `EventRejectedError` when the actor would not accept the event, `ActorStoppedError` when it stops, finishes or fails first, `RequestDroppedError` when the actor processed the request but no actor holds its token anymore, `AskTimeoutError` after `timeout`, or the signal's reason on abort. With a validator, replies are checked against their schema.
+  
+  Machines can ask other actors with `enq.ask(ref, event, { reply, error, timeout })`. It maps the reply into an event for the asking machine.
+  
+  With a validator, a reply is also checked against the reply schema of the actor that was asked, so a reply from an actor the request was forwarded to is held to the same contract. The injected `replyTo` is not checked against strict event schemas. `enq.ask` works with actors from another actor system.
+
+### Patch Changes
+
+- fda13f0: Reduced bundle sizes for XState machines, SCXML imports, and Effect actors. Machine transitions that leave child actors unchanged allocate less memory.
+- 155c0af: `setup().createMachine()` now types transition functions under an object's `to` property. Their arguments and returned context and targets follow the same rules as direct function transitions, so a function can carry a `description` without losing type checks. A wrapper's `matches` filter is typed against the event payload.
+- 3d6f380: Choice transitions now typecheck the context their target requires. With `setup()` state schemas, returning a target whose state requires context the machine does not have yet is a type error until the choice returns that context, like any other transition:
+  
+  ```ts
+  route: {
+    choice: () => ({ target: 'done', context: { token: 'ok' } })
+  }
+  ```
+- 6a71496: Fractions in ISO 8601 and compound shorthand durations now convert exactly.
+  Each component is scaled on its digits and rounded once, instead of multiplying
+  an already rounded fraction by its unit:
+  
+  ```ts
+  after: { 'PT1.001S': { target: 'done' } }; // was 1000.9999999999999 ms, now 1001
+  after: { '1.025m': { target: 'done' } }; // was 61499.99999999999 ms, now 61500
+  ```
+  
+  `'1.001s'` already scheduled 1001 ms, so these spellings now agree with it.
+  
+  The plain seconds form is otherwise unchanged: it still truncates after three
+  fractional digits, so `'1.0005s'` stays 1000 ms while `'PT1.0005S'` is 1000.5 ms.
+- c157b36: Invoke `onDone`, `onError`, `onSnapshot`, `onRejection` and `onTimeout` callbacks, and state `onDone`, `onError` and `always` transitions, now type `input` as the state's input instead of `undefined`.
+  
+  ```ts
+  loading: {
+    invoke: {
+      src: "lookup",
+      input: ({ input }) => ({ id: input.id }),
+      onDone: ({ event, input }) => {
+        input.id; // string
+      },
+    },
+  },
+  ```
+- 06fddee: Targeting an active parallel region by id without `reenter: true`, from inside the region or from its parallel state, now keeps the region active, as targeting the machine root does. Its descendants restart at its initial state, but its entry actions do not run again and its invoked actors keep running. Before, the region's entry ran again without its exit, and a region with an `invoke` failed with a duplicate child actor id error (E67). Set `reenter: true` to exit and reenter the region.
+- 801fd71: Spawning many children in a single transition is faster. Each spawned child used to copy all of the children spawned before it, so spawning 1,000 children took more than twice as long as it does now.
+- c787cba: Machines with many parallel regions now process events faster. Selecting the transitions to take does less work when many regions are active.
+
+## 6.0.0-beta.12
+
+### Minor Changes
+
+- 54002ab: Rejections are now emitted events, and parents can react when a child actor rejects an event with `reject(...)`.
+  
+  - A machine emits the built-in `xstate.rejection` event (`{ event, rejections }`) each time it refuses an event. Observe it with `actor.on('xstate.rejection', ...)`, or map a child's rejections to a parent event with `enq.listen(child, 'xstate.rejection', mapper)`. `'*'` listeners do not receive it.
+  - Pure `transition(...)` now returns the rejection as an emit effect (`{ kind: 'emit', type: 'xstate.rejection' }`), and `systemTransition(...)` delivers it to listeners and invoke `onRejection` like live actors do.
+  - An invoke's `onRejection` transition receives an `xstate.rejection.actor` event with the child's `rejections` and the rejected `event`, typed from the child machine when `src` names a registered actor.
+  
+  ```ts
+  invoke: {
+    src: 'checkoutForm',
+    id: 'form',
+    onRejection: ({ context, event }) => ({
+      context: {
+        ...context,
+        errors: event.rejections.flatMap((group) => group.reasons)
+      }
+    })
+  }
+  
+  actor.on('xstate.rejection', ({ event, rejections }) => {
+    console.log(`${event.type} was refused`, rejections);
+  });
+  ```
+- 3473a5d: Report transition rejections after an event is sent. The new `onRejection` actor option is called when a transition rejects the event with `reject(...)`, including partially accepted events, with the same typed `{ source, reasons }` groups that `snapshot.check(event)` returns. The `@xstate.transition` inspection event has a new `rejections` field with the same groups (empty when nothing rejected the event).
+  
+  ```ts
+  const actor = createActor(checkout, {
+    onRejection: (event, rejections, snapshot) => {
+      for (const { source, reasons } of rejections) {
+        console.log(source, reasons.map((reason) => reason.type));
+      }
+    }
+  });
+  ```
+
+### Patch Changes
+
+- 0887b81: The development error for persisting an inline spawned actor now explains how to register its logic in `createMachine({ actors: { player: playerMachine } })` and spawn it through that registered source.
+
+## 6.0.0-beta.11
+
+### Patch Changes
+
+- ee72c1b: `assertEvent(event, 'greet')` now narrows generic event parameters, including members whose `type` is a union of literals. When a pattern might match multiple template-literal event types, check the payload before reading a property specific to one member.
+- 6cfa774: In `xstate/fsm`, a literal `always` transition with no target or with its own state as the target now throws a configuration error. Remove the transition or use an `always` function that returns `undefined` when it should stop.
+  
+  ```ts
+  createFSM({
+    context: { ready: false },
+    initial: 'idle',
+    states: {
+      idle: {
+        always: ({ context }) =>
+          context.ready ? undefined : { context: { ready: true } }
+      }
+    }
+  });
+  ```
+- fdcd5a6: `getPersistedSnapshot()` now keeps a child actor whose invoke id is `__proto__`, instead of dropping it from the persisted children. Restoring such a snapshot brings the child back as with any other id.
+
+## 6.0.0-beta.10
+
+### Patch Changes
+
+- 54e6679: `machineFromJSON()` now keeps object keys named `__proto__` (for example in `context` or an `@xstate.assign` action) as own keys, instead of dropping them or using their value as the object's prototype.
+
+## 6.0.0-beta.9
+
+### Minor Changes
+
+- 2d824e4: Add experimental machine invariants and transition postconditions. Declare named checks in `invariants` at the machine root and return `ensures` from a transition function to check its before and after snapshots.
+  
+  ```ts
+  const machine = createMachine({
+    context: { balance: 10 },
+    invariants: {
+      nonNegativeBalance: ({ snapshot }) => snapshot.context.balance >= 0
+    },
+    on: {
+      debit: ({ context }) => ({
+        context: { balance: context.balance - 1 },
+        ensures: {
+          debitsOne: ({ before, after }) =>
+            after.context.balance === before.context.balance - 1
+        }
+      })
+    }
+  });
+  ```
+
+### Patch Changes
+
+- bfbbc60: Preserve contextual return typing for `invoke.input` mappers when `invoke.src` is a registered actor logic value alongside `onDone`:
+  
+  ```ts
+  const validate = createAsyncLogic({
+    run: async ({ input }: { input: { type: 'VALIDATE'; id: string } }) => ({
+      ok: input.id.length > 0
+    })
+  });
+  
+  const s = setup({ actors: { validate } });
+  
+  s.createMachine({
+    initial: 'a',
+    states: {
+      a: {
+        invoke: {
+          src: validate,
+          input: () => ({ type: 'VALIDATE', id: 'x' }),
+          onDone: ({ event }) => ({ target: 'b' })
+        }
+      },
+      b: {}
+    }
+  });
+  ```
+- f228a72: Reduced the minified and gzipped bundle size of `xstate` (a minimal `createMachine` + `createActor` bundle drops from `29.88 kB` to `27.80 kB` gzip with esbuild, and `28.77 kB` to `26.83 kB` gzip with terser) with no public API or behavior changes.
+
+## 6.0.0-beta.8
+
+### Minor Changes
+
+- d3da571: `xstate/graph` exports `getTransitionEntrySet(transition)` and `getInitialStateNodes(stateNode)`. `getTransitionEntrySet()` returns the state nodes a transition enters, computed with the same rules XState uses when it takes the transition:
+  
+  ```ts
+  import { getMicrosteps, initialTransition } from 'xstate';
+  import { getTransitionEntrySet } from 'xstate/graph';
+  
+  const [snapshot] = initialTransition(machine);
+  const [[, , [taken]]] = getMicrosteps(machine, snapshot, { type: 'SUBMIT' });
+  
+  getTransitionEntrySet(taken).map((stateNode) => stateNode.id);
+  ```
+  
+  Resolved function transitions returned by `getMicrosteps()` now carry the `reenter` value the function returned.
+
+### Patch Changes
+
+- 79f5475: Report actor failures at most once. A late subscription with an `error` callback still receives the failure and can suppress a pending host report.
+  
+  When an actor has an `onUnhandledEvent` callback, use it to report unhandled events in place of the default development warning.
+- fc8933c: Use minutes, hours, and compound duration strings in XState delays and timeouts, such as `'60m'`, `'0.5h'`, and `'1h10m10s'`. Configured delay names still take precedence, and ISO 8601 durations still work.
+  
+  The default actor clock now supports delays and timeouts beyond the native timer limit of about 24.8 days, with cancellation across intervals.
+- 0a10826: Reduce TypeScript checking cost for machines that declare large state contracts with `setup({ states })`.
+- 7c4a438: Reject `undefined` input at compile time when creating an actor whose logic requires input.
+- fb6ae1e: Expand the v6 guides with runnable examples for context updates, cancellation, statecharts, and actor tests. Update the example project links and the Store links in the packaged documentation.
+
+## 6.0.0-beta.7
+
+### Patch Changes
+
+- 733da5d: Run callback cleanup before starting its replacement when a `sendBack` event makes the parent reenter the invoking state. Preserve the order of outgoing events and completion notifications.
+- bdd5b7c: Preserve a restored durable timer's absolute deadline when the host clock is behind the recorded scheduling time.
+- 5adbadf: Fix `machineFromJSON` transitions using `@xstate.assign` so they preserve context updates from exit actions and other parallel regions.
+- 36ae907: Partial wildcard descriptors now include the bare prefix event in their types, matching runtime behavior. `'feedback.*'` matches `feedback` as well as `feedback.good`, so `on: { 'feedback.*': ... }` handlers, `assertEvent(event, 'feedback.*')` and `ExtractEvent<TEvent, 'feedback.*'>` keep the `feedback` event.
+  
+  Accessing a payload that only `feedback.good` carries now requires narrowing `event.type` first.
+- 022cf02: Targeting the machine root from a descendant resets its children and keeps the root active. The root's initial transition still supplies input to its children. Set `reenter: true` to exit and reenter the root explicitly. Targeting a history state uses its selected default without rerunning its parent's initial transition.
+
+## 6.0.0-beta.6
+
+### Minor Changes
+
+- c67e53a: Add a `generate` option to `xstate test` to sample event payloads and one startup input from JSON Schemas embedded in a machine definition. Set a seed to reproduce sampling or supply explicit cases for individual event types.
+  
+  Effect Schema string generators honor Unicode code point bounds. Generators report an error when a refinement rejects 1,000 consecutive candidates.
+- 7ff5654: Add `durable.inspect(observer)` to subscribe to inspection after creating a durable execution. Subscribing does not replay past actor announcements.
+- fde9eff: Add typed transition rejections with `schemas.rejections`, `reject([...])`, and `snapshot.check(event)`. Checks return acceptance status and rejection reasons without executing effects. Parallel regions can partially accept an event. JSON definitions support guarded `reject` branches.
+  
+  ```ts
+  on: {
+    submit: ({ context, reject }) => {
+      if (!context.email) {
+        return reject([{ type: 'email.required' }]);
+      }
+      return { target: 'submitting' };
+    }
+  }
+  ```
+- 2df08f5: Enable `actor.simulate.childDone({ id, output })` with `createActor(machine, { simulate: true })`. Tests can finish an invoked child with a chosen output and still exercise child cleanup, the terminal snapshot, and the parent's `onDone` transition.
+  
+  Reject application sends of reserved lifecycle notifications. Host runtimes should pass co-located notifications through `deliverEvent` without cloning them and supply the current remote child as the source for verified remote notifications.
+
+### Patch Changes
+
+- 6b8dce9: Check that named action, guard, and actor overrides in `setup(...).createMachine(...)` satisfy their original setup types.
+- 10b3679: In `setup()`, an invoke's `onSnapshot` callback now types `event.snapshot` from the registered actor when `src` is its name:
+  
+  ```ts
+  const watchItems = createObservableLogic<string[], { topic: string }>({
+    /* ... */
+  });
+  
+  setup({ actors: { watchItems } }).createMachine({
+    invoke: {
+      src: 'watchItems',
+      input: { topic: 'news' },
+      onSnapshot: ({ event }) => {
+        event.snapshot; // ObservableSnapshot<string[], { topic: string }>
+      }
+    }
+  });
+  ```
+  
+  Previously `event.snapshot` was `any`, while `onDone` and `onError` were already typed from the registered actor.
+
+## 6.0.0-beta.5
+
+### Patch Changes
+
+- a82fa99: Select event transitions from each active leaf in parallel states, matching `always`. A shared ancestor transition can now run alongside a region transition for the same event if they exit no states in common. For example, the ancestor can exit the parallel state while a region runs a targetless handler. To restrict where an event handler is selected, define it in the regions that should handle it.
+  
+  Check active leaves in definition order for both event and `always` transitions. Changing the active leaf in a region no longer changes which region has priority when their transitions conflict.
+- 8f2d4f0: Document when a completing machine captures its output. Context updates from completion exits appear in the completed snapshot's context after the output has been captured.
+- a3354a9: Accept `route: true` in machine configs and let transition functions call `enq.raise({ type: 'xstate.route', to: '#id' })`.
+  
+  Keep inferred declarations compact when a machine defines multiple routes.
+- 0cb0e9c: Breaking change in v6 beta. A transition between parallel regions now exits and reenters the common parallel state, matching SCXML. Untargeted regions restart at their initial states, entry and exit handlers run again, and invoked actors in exited states stop. To move only the receiving region, raise an event with `enq.raise(...)` and handle it inside that region.
+- 3893cf0: Release the first snapshot in pure-transition lineages when only a later snapshot remains in use, while preserving lazy actor identity.
+- 337d346: Reject seconds duration strings without a number, such as `s` and `.s`, instead of treating them as zero milliseconds. Async actors reject unparseable timeouts without starting work. Configured delays with those names still work, including zero-valued delays loaded from JSON or SCXML configuration.
+- ef35593: Reject `waitFor` with a predicate's thrown value and release its timer, actor subscription, and abort listener instead of leaving the wait pending.
+
+## 6.0.0-beta.4
+
+### Patch Changes
+
+- cfc1520: Ignore queued timer notifications from cancelled schedulings when a replacement reuses the same ID. Replacements wait for their own deadlines in native and Effect actors, including restored native timers. Preserve anonymous timer keys when named or built-in timers are also scheduled.
+  
+  Custom timer hosts must preserve the scheduling key's `occurrence` in the firing event. Exclude `occurrence` from logical replacement and cancellation lookup keys.
+  
+  Effect snapshot schemas must preserve the optional `nextTimerOccurrence` metadata.
+- cfc1520: Check ancestor context refinements when a transition targets a descendant, including declared `#id` targets, target arrays, and sibling-relative targets inside a refined parent. Require a compatible context patch when the source does not satisfy those refinements.
+  
+  Preserve literal targets returned by choice functions so unknown static targets are TypeScript errors in `createMachine` and `setup().createMachine`. Computed `string` targets remain supported.
+- c72a899: Fixed eventless (`always`) transition functions being called twice per microstep. The evaluation that selects the transition is now the one that is executed, as for event transitions, so a transition function that returns different results on repeated calls no longer follows a result other than the one it was selected with. This does not cover transition functions that call `enq.spawn`, `enq.listen`, or `enq.subscribeTo`: those are still evaluated again when applied, since the selection-time evaluation aborts before it can produce a result.
+- bcd4510: Document timer persistence with tested examples for preserving deadlines, pausing while offline, and restarting delays. Clarify overdue timer delivery and custom clock limitations.
+- f54b3e2: Fix `snapshot.can()` throwing when a transition calls `enq.spawn()` with a registered actor name.
+- 3f5a26e: Preserve declared emitted-event names and payloads on machine callback `self` arguments, including context initialization and typed child input.
+  
+  ```ts
+  const machine = setup({
+    schemas: {
+      emitted: { progress: types<{ percent: number }>() }
+    }
+  }).createMachine({
+    entry: ({ self }) => {
+      self.on('progress', (event) => {
+        console.log(event.percent); // number
+      });
+      // @ts-expect-error Unknown emitted-event type.
+      self.on('unknown', () => {});
+    }
+  });
+  ```
+- 8231fb3: Evaluate invoke input after applying the context patch returned by the invoking state's entry function. Invoke references remain available during entry for sends, listeners, and subscriptions. Failed entry or invoke input evaluation releases new actor ids and registry keys so the state can be retried.
+  
+  ```ts
+  loading: {
+    entry: () => ({ context: { consent: 'granted' } }),
+    invoke: {
+      src: loadUser,
+      input: ({ context }) => ({ consent: context.consent }) // 'granted'
+    }
+  }
+  ```
+
+## 6.0.0-beta.3
+
+### Minor Changes
+
+- 417e5f4: Callback, event observable, listener, and subscription actors now process events they send to a parent in their own transitions. `createEffectEventStreamLogic` actors do the same. Inspection reports each outgoing event on the source transition, and subscribers receive a snapshot notification for that transition.
+- 65afd99: Add eventless `always` transitions to `xstate/fsm`. Machines follow these transitions during initialization and after handled events until no eventless transition is enabled.
+  
+  ```ts
+  import { createFSM } from 'xstate/fsm';
+  
+  const machine = createFSM({
+    initial: 'checking',
+    states: {
+      checking: { always: { target: 'ready' } },
+      ready: {}
+    }
+  });
+  
+  machine.initialState.value; // 'ready'
+  ```
+  
+  Breaking beta change: `xstate/fsm` now requires object transition targets for `on` and `always`, matching the main XState API. Replace `on: { GO: 'ready' }` with `on: { GO: { target: 'ready' } }`. Keep `initial: 'idle'` unchanged. Transition functions must return an object or `undefined`.
+  
+  Run the `@xstate/codemod` `string-targets` transform to update inline FSM configurations. Review separately stored configurations and functions returning strings manually.
+
+### Patch Changes
+
+- 0eb9872: Fix delayed transitions and delayed raised events taking an enabled `always` transition before handling the delayed event. They now handle the delayed event first, then reevaluate eventless transitions, preserving v5 ordering. A delayed send also no longer reevaluates the sender's eventless transitions before delivering its event.
+- 9eb940c: Fix targetless transitions with `reenter: true` unexpectedly running entry behavior. Transitions without a target now preserve the active states without running exit or entry behavior, while still applying context updates and transition effects.
+
+## 6.0.0-beta.2
+
+### Major Changes
+
+- 3cbcc3f: Serialized output no longer uses field names that start with `$` or `_`. Stores such as Convex reject both prefixes, and MongoDB restricts `$`-prefixed field names, so persisted snapshots, `systemTransition` snapshots and effect descriptors could not be stored without rewriting them.
+  
+  | Before                    | After                    | Where                                                                                                      |
+  | ------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------- |
+  | `{ $actor: address, incarnation }` | `{ '@actor': address, incarnation }` | `SerializedActorRef`: persisted context, `systemTransition` snapshots, effect descriptors, `sendTo` targets, dead letters, `@xstate/effect` actor `toJSON()` |
+  | `_nextTimerId`            | `nextTimerId`            | Persisted snapshots, `systemTransition` snapshots                                                          |
+  | `_nextActorIds`           | `nextActorIds`           | Persisted snapshots, `systemTransition` snapshots                                                          |
+  | `_stateInputs`            | `stateInputs`            | `systemTransition` snapshots (persisted snapshots already used `stateInputs`)                              |
+  | `{ $error: name, message }` | `{ '@error': name, message }` | `systemTransition` snapshots, `@xstate/test` traces                                                        |
+  | `{ $stateNode: id }`, `{ $systemMapper: key }` | `{ '@stateNode': id }`, `{ '@systemMapper': key }` | `systemTransition` snapshots                                                                        |
+  
+  ```ts
+  // Before
+  { $actor: 'order/worker', incarnation: 'a:1' }
+  // After
+  { '@actor': 'order/worker', incarnation: 'a:1' }
+  ```
+  
+  `snapshot.toJSON()` no longer includes the private `_nextTimerId` and `_nextActorIds` counters.
+  
+  Snapshots written by `6.0.0-beta.1` with the old field names still restore: `restoreActor`, `restoreMachineSnapshot` and `systemTransition` read both shapes. New snapshots use only the new names. Schemas that validate persisted snapshots (for example with `machineVersions`) must use the new names.
+
+### Minor Changes
+
+- c558afa: `durable.checkpoint(snapshot)` returns a checkpoint that `restore()` accepts: the persisted snapshot, the next transition index, and the inbox of root-addressed events that settled `executeEffects` batches captured but `waitForEvent()` has not handed out. A child that completed in the last batch before a checkpoint now reaches its parent after restore, instead of leaving the parent waiting.
+  
+  ```ts
+  await db.save(durable.checkpoint(state));
+  
+  const resumed = createDurable(machine, adapter);
+  let [state, effects] = resumed.restore(await db.load());
+  await resumed.executeEffects(effects);
+  ```
+  
+  `restore()` still accepts a bare persisted snapshot.
+  
+  Long-running durable executions no longer slow down or retain earlier snapshot system views as transitions accumulate. Executions that start from the same snapshot keep separate runtimes, timers and listeners.
+
+### Patch Changes
+
+- c70dd85: fix: apply new context keys and signed-zero updates in `createFSM`, and preserve the snapshot for unchanged `NaN` values
+- 975ba72: An inline invoke's `onDone.event.output` is now `unknown` with no registered
+  actor sources. Use `s.createInvoke({ src, onDone })` or register the
+  actor in `setup({ actors })` to get its exact output type.
+  
+  ```ts
+  const s = setup({});
+  const machine = s.createMachine({
+    invoke: s.createInvoke({
+      src: loadUser,
+      onDone: ({ event }) => ({ context: { user: event.output } })
+    })
+  });
+  ```
+  
+  A literal invoke ID now types its entry in `snapshot.children` from the invoked
+  actor. An empty `schemas.events: {}` no longer erases the context and input
+  types in a final state's output callback. Restoring a machine held in Vue
+  reactive state now keeps its state value consistent after the next transition.
+- 0ebc550: Transitions that read `self` or `system` no longer keep earlier snapshots alive.
+- bbc8797: The error for a state key with an unescaped `.` now uses plain punctuation: `State key "foo.bar" contains ".". Nest the states or escape it as "foo\\.bar".`
+- 757b605: `createFSM` ignores inherited state definitions when looking up outgoing transitions. Own state definitions, including state maps with a null prototype, continue to work.
+- bcd3840: With an inspector attached, events that an actor sends outside a transition, such as a callback actor's `sendBack` or an observable's values relayed to its parent, are no longer held in memory until that actor's next transition. They are also no longer listed in the `sent[]` of that later `@xstate.transition` event. `sent[]` lists only the events the transition itself sent. The receiving actor's `@xstate.transition` still reports each event with its `sourceRef`.
+
+## 6.0.0-beta.1
+
+### Patch Changes
+
+- 599ec3c: Unknown transition targets are now type errors in `setup().createMachine(...)`, not only in `createMachine(...)`. Targets returned from transition functions are also checked:
+  
+  ```ts
+  setup({}).createMachine({
+    initial: 'a',
+    states: {
+      a: {
+        on: {
+          // Type error: 'bb' is not a state
+          GO: () => ({ target: 'bb' })
+        }
+      },
+      b: {}
+    }
+  });
+  ```
+  
+  Dynamic (non-literal) string targets are still accepted.
+
+## 6.0.0-beta.0
+
+### Minor Changes
+
+- 81dd3dd: Restoring a persisted snapshot moved out of `createActor` into `restoreActor`, exported from the new `xstate/persist` entry point. `createActor` only starts fresh actors; passing `snapshot` throws with the replacement.
+  
+  ```ts
+  // Before
+  const actor = createActor(machine, { snapshot: persisted });
+  
+  // After
+  import { restoreActor } from 'xstate/persist';
+  
+  const actor = restoreActor(machine, persisted);
+  ```
+  
+  `restoreActor(logic, snapshot, options?)` works for any actor logic and accepts the `createActor` options except `input`. Pass `system` to restore into a system from `createSystem()`:
+  
+  ```ts
+  const actor = restoreActor(machine, persisted, { system });
+  ```
+  
+  Machine snapshots are validated and migrated, and invoked and spawned children are restored. A snapshot that cannot be restored produces an actor with an `'error'` snapshot. `machine.restoreSnapshot()` is removed.
+  
+  `machine.snapshotSchema` and `machine.eventSchema` are now functions:
+  
+  ```ts
+  // Before
+  await machine.snapshotSchema['~standard'].validate(value);
+  await machine.eventSchema['~standard'].validate(input);
+  
+  // After
+  import { eventSchema } from 'xstate';
+  import { snapshotSchema } from 'xstate/persist';
+  
+  await snapshotSchema(machine)['~standard'].validate(value);
+  await eventSchema(machine)['~standard'].validate(input);
+  ```
+  
+  `machineVersions([...])` accepts machines and `{ id, version, snapshotSchema, eventSchema }` descriptors as before.
+- 047cfb5: Leftover v5 configuration now throws in every build instead of only in development, so it cannot be silently ignored:
+  
+  - `createMachine(config, implementations)` and `setup(...).createMachine(config, implementations)` throw. Declare implementations in `setup({ ... })` or pass them to `machine.provide({ ... })`.
+  - `services`, `activities` and `devTools` in a machine config throw. They previously only warned in development.
+  - `createActor(...)` throws on an option it does not read. Removed options (`systemId`, `state`, `devTools`, `parent`, `deferEvents`, `execute`) throw with their replacement; any other unknown option throws with the list of supported options.
+  
+  ```ts
+  createActor(machine, { systemId: 'payments' });
+  // Error: The "systemId" actor option was renamed. Use "registryKey": createActor(logic, { registryKey }), and look the actor up with system.get(registryKey).
+  ```
+  
+  `predictableActionArguments`, `preserveActionOrder` and `strict` change nothing in v6 and still only warn in development.
+- 965c250: Macrosteps are unbounded by default, as in v5. `options.maxIterations` no longer defaults to `1000`, so a machine whose eventless transitions or raised events take more than 1000 microsteps for one event keeps running instead of erroring. In development builds, a macrostep that passes 1000 microsteps logs a warning once per machine. Set `maxIterations` to turn a runaway macrostep into an `InfiniteTransitionError`:
+  
+  ```ts
+  const machine = createMachine({
+    options: { maxIterations: 5000 },
+    // ...
+  });
+  ```
+
+### Patch Changes
+
+- 6cf6982: XState v6 enters beta. No further breaking changes are planned for APIs tagged `@public`; any that are needed will be called out with a migration path. APIs tagged `@experimental` may still change.
+- 308c52d: `self` in actions, transition functions, context factories, input mappers and delay functions is typed as a machine actor ref instead of `any` in its children and meta positions. Delay and `after` functions now receive the machine's emitted event type.
+- a2e4161: Production builds report errors and diagnostics as short codes. Each message names the code, the values that identify the failing state, event, or actor, and a link to its entry in the error code reference:
+  
+  ```text
+  XState error E1 ("services"). See https://github.com/statelyai/xstate/blob/next/docs/errors.md#e1
+  ```
+  
+  Development messages are unchanged. Error classes and names are the same in both builds.
+- 59fc7cd: `createMachine` throws when an `on` key is a v5 suffixed lifecycle event type such as `'xstate.done.actor.job'`, `'xstate.error.actor.job'`, `'xstate.done.state.form'` or `'xstate.after.1000.loading'`. v6 never sends these types, so the transition never fired. The error names the replacement:
+  
+  ```ts
+  // Throws: Transition "xstate.done.actor.job" in state "loading" never fires ...
+  on: { 'xstate.done.actor.job': { target: 'done' } }
+  
+  // Use the category type and select the child with `matches`
+  on: { 'xstate.done.actor': { matches: { actorId: 'job' }, target: 'done' } }
+  ```
+  
+  Wildcards such as `'xstate.done.actor.*'` and the `'xstate.snapshot.actor'` type are unaffected.
+
+## 6.0.0-alpha.73
+
+### Patch Changes
+
+- 6ef5f1f: Async logic that resolves `null` now reports `null` as its output instead of `undefined`. Rejecting with `null` likewise reports `null` as the error.
+  
+  ```ts
+  const logic = createAsyncLogic({ run: async () => null });
+  // snapshot.output === null
+  // parent receives { type: 'xstate.done.actor', output: null, ... }
+  ```
+
+## 6.0.0-alpha.72
+
+### Patch Changes
+
+- 129fd6b: Events sent by a child actor to a parent started with `createEffectActor` now retain their send order, including bursts from promise continuations.
+  
+  Durable hosts with a single FIFO mailbox can route all root events through their adapter:
+  
+  ```ts
+  const durable = createDurable(machine, adapter, { captureRootEvents: false });
+  ```
+
+## 6.0.0-alpha.71
+
+### Minor Changes
+
+- 749955a: Observe emitted events from every actor in a system with `createSystem({ onEmitted })`. The callback receives the source actor and original event, including emissions from invoked and spawned children.
+  
+  ```ts
+  const system = createSystem({
+    onEmitted: ({ actorRef, event }) => {
+      analytics.track(`${actorRef.id}.${event.type}`, event);
+    }
+  });
+  
+  const root = system.createActor(applicationMachine);
+  root.start();
+  ```
+  
+  Use `system.onEmitted(listener)` for a subscription you can remove with `.unsubscribe()`. Existing `actor.on(...)` handlers continue to observe only that actor's emissions.
+- 2cac9ae: Keep model traversal paths distinct when state inputs or remembered history differ, and fix published declarations for consumers using exact optional properties with library checking enabled.
+  
+  Directed graphs now include static eventless transitions and report function-based destinations that cannot be extracted. The experimental `getMachineSerializationDiagnostics(machine)` helper identifies values that need runtime bindings or cannot be preserved by machine JSON, including omitted `undefined` object properties and array entries.
+  
+  Add JSON CLI commands for version-matched documentation, inspection, definition validation, effect-free simulation, bounded state assertions, counterexample replay, and structural diffs. Run `npx xstate docs --json` to find the installed agent guide and API stability manifest. The data-only CLI refuses code expressions and does not execute external effects or claim formal proofs.
+
+### Patch Changes
+
+- 2672ea8: Preserve the context of previously captured machine snapshots when entry functions return context patches.
+- 29ead0b: Clarify how imported SCXML machines differ from native XState v6 machines, including transition domains, event matching, error handling, and the supported execution profile.
+  
+  Fix SCXML executable content ordering: all state exits finish before selected transition content runs, and all transition content finishes before state entry. Scripts can mutate declared arrays and plain objects while preserving previous snapshots.
+- 0cd2e26: Reject malformed persisted state values, children, and timers consistently during snapshot parsing and restoration. Invalid snapshots now produce an `InvalidSnapshotError` instead of an incidental `TypeError` or plain `Error`.
+  
+  Report unhandled public `xstate.*` events through `onUnhandledEvent` and development warnings, including obsolete suffixed lifecycle names such as `xstate.done.actor.save`.
+  
+  Reject the removed `parent` option passed to `createActor` with migration guidance. Create child actors through `invoke`, `spawn`, or `enq.spawn`.
+
+## 6.0.0-alpha.70
+
+### Major Changes
+
+- ceeebb0: `ActorRefFrom<T>` accepts actor logic only, and `ActorRefFromLogic<T>` is removed. Replace `ActorRefFromLogic<T>` with `ActorRefFrom<T>`. Pass the logic type instead of a promise, an actor ref, or a function returning logic:
+  
+  ```ts
+  // Before
+  type Ref = ActorRefFromLogic<typeof machine>;
+  type AsyncRef = ActorRefFrom<Promise<User>>;
+  
+  // After
+  type Ref = ActorRefFrom<typeof machine>;
+  type AsyncRef = ActorRefFrom<typeof loadUser>;
+  ```
+  
+  `ActorRefFrom<typeof machine>` refs return the fully typed machine snapshot from `getSnapshot()`, including `context`, `value` and `matches('#id')`.
+- ceeebb0: State keys cannot contain an unescaped `.`, which separates path segments. Creating a machine with such a key throws `State key "foo.bar" contains "." — nest the states or escape it as "foo\\.bar".` To use a literal dot, write the key escaped. The escaped form is then the key everywhere: state values, implicit ids, `matches(...)`, targets and persisted snapshots. It never collides with a nested `foo` → `bar`.
+  
+  ```ts
+  // Before
+  states: { 'foo.bar': {} }, on: { GO: { target: 'foo\\.bar' } }
+  
+  // After
+  states: { 'foo\\.bar': {} }, on: { GO: { target: 'foo\\.bar' } }
+  // snapshot.value === 'foo\\.bar'
+  ```
+  
+  Two implicit state ids can no longer coincide, and any duplicate state id now throws.
+- 39d3b5c: `#` targets, `snapshot.matches('#…')` and `@xstate.stateIn` guards resolve by exact state id. The text after `#` is a state's whole id, either its explicit `id` or its implicit id (the path from the root, prefixed by the machine `id`). It is no longer split into an id followed by a relative path. Dots in explicit ids are matched as written, without escaping.
+  
+  ```ts
+  // `wizard` has `id: 'flow'` in a machine with `id: 'shop'`
+  
+  // Before
+  browsing: { on: { review: { target: '#flow.review' } } }
+  
+  // After: the target's full implicit id, or give it its own `id`
+  browsing: { on: { review: { target: '#shop.wizard.review' } } }
+  ```
+  
+  An unknown id throws when the machine is created. When the old id-plus-path form resolves, the error names the target's id:
+  
+  ```
+  No state has id "flow.review". Use "#shop.wizard.review", or give that state an id.
+  ```
+  
+  Typed `#` targets and `matches('#…')` accept only whole ids.
+- ceeebb0: The root `xstate` entry no longer exports type-level helpers: `TODO`, `IsAny`, `IsNever`, `Equals`, `Cast`, `Compute`, `Prop`, `HomomorphicOmit`, `LowInfer`, `DoNotInfer`, `SingleOrArray`, `MaybeLazy` and `AnyFunction`. Define equivalents in your own code if you used them. `ConditionalRequired`, `IsNotNever` and `NonReducibleUnknown` remain exported because emitted declarations reference them, and are marked `@experimental`.
+  
+  `ActorOptions` no longer has the undocumented `parent` option. Create child actors with `invoke`, `spawn(...)` or `enq.spawn(...)`.
+- ceeebb0: Implicit state and invoke ids no longer use the `(machine)` placeholder.
+  
+  - A state's implicit id is its path from the root joined by `.`, prefixed by the machine `id` when there is one: `shop.checkout.payment` for `id: 'shop'`, and `checkout.payment` without an id (previously `(machine).checkout.payment`).
+  - `machine.id` and the root state's id are `''` for a machine without an `id`. `#` cannot reference that root; give the machine an `id` to target it as `#shop`.
+  - An unnamed invoke's id is `<stateId>:<index>`: `loading:0`, `loading:1`, `shop.checkout:0`. A root invoke is `:0`, or `shop:0` with a machine id (previously `0.(machine).loading`). Anonymous spawned actors keep `x:<n>`, and generated spawn ids skip ids already held by an invoke.
+  - An explicit state `id` that equals another state's id throws when the machine is created.
+  - Error messages name `the machine` instead of `machine '(machine)'`.
+  
+  ```ts
+  const machine = createMachine({
+    initial: 'loading',
+    states: { loading: { invoke: { src: fetchUser } } }
+  });
+  
+  createActor(machine).getSnapshot().children; // { 'loading:0': ... }
+  machine.getStateNodeById('#loading').id; // 'loading'
+  ```
+  
+  Persisted snapshots that reference `(machine).…` state ids or `0.(machine).…` child ids do not restore; migrate them with `machineVersions`.
+- ceeebb0: Children invoked with inline logic no longer get a synthetic source name (`xstate.invoke.<index>.<stateId>`). Their persisted entries omit `src`, and restoring resolves them through the invoke definition with the same id among the restored active states. Restoring fails with a descriptive error when no active state, or more than one, invokes that id. Children invoked with a registered name (`src: 'fetchUser'`) keep persisting that key, and remote children still require one.
+  
+  ```ts
+  const machine = createMachine({
+    id: 'shop',
+    initial: 'loading',
+    states: {
+      loading: { invoke: { id: 'fetch', src: fetchUser } }
+    }
+  });
+  
+  createActor(machine).start().getPersistedSnapshot().children.fetch;
+  // { address: 'shop/fetch', snapshot: {...} }, with no `src`
+  ```
+  
+  Snapshots persisted by earlier alphas that carry `src: 'xstate.invoke.…'` no longer restore; remove that `src` or migrate them with `machineVersions`.
+- ceeebb0: Bare string transition values throw when the machine is created, in every build. This matches the types and `machineFromJSON`, which already rejected them. It covers `on`, `after`, `always`, `onDone`, `onError`, `onTimeout`, and invoke `onDone`/`onError`/`onSnapshot`/`onTimeout`. `initial` stays a string key, and `xstate/fsm` still accepts string targets.
+  
+  ```ts
+  // Throws: Transition for "GO" in state "idle" is the string "next". Use { target: 'next' }.
+  on: { GO: 'next' }
+  
+  // Use
+  on: { GO: { target: 'next' } }
+  ```
+  
+  `xstate-codemod migrate` (the `string-targets` transform) rewrites these.
+- ceeebb0: `invoke` requires `input` when the invoked actor logic requires input, matching `createActor(logic, { input })` and `enq.spawn(logic, { input })`. This applies to logic values, registered source names and `src` functions, in `createMachine`, `setup(...).createMachine` and `setup(...).createStateConfig`. Logic whose input type accepts `undefined` (no `schemas.input`, or an optional input schema) can still omit it.
+  
+  ```ts
+  const child = createMachine({
+    schemas: { input: z.object({ userId: z.string() }) }
+  });
+  
+  createMachine({
+    // Type error: This actor logic requires input. Add an `input` to this invoke.
+    invoke: { src: child }
+  });
+  
+  createMachine({
+    invoke: { src: child, input: ({ context }) => ({ userId: context.userId }) }
+  });
+  ```
+  
+  `enq.spawn(logic)` without required input now reports `Expected 2 arguments` instead of a mismatch against the source-name overload.
+- ceeebb0: A machine that declares `version` must also declare `id`, because persisted snapshots record the machine as `{ id, version }`. `createMachine`, `setup(...).createMachine` and `MachineJSON` report a missing `id` as a type error, and creating such a machine throws `Machine with version '2' must declare an id.` Machines without a `version` keep `id` optional.
+  
+  ```ts
+  // Before
+  createMachine({ version: '2', initial: 'idle', states: { idle: {} } });
+  
+  // After
+  createMachine({
+    id: 'order',
+    version: '2',
+    initial: 'idle',
+    states: { idle: {} }
+  });
+  ```
+
+### Patch Changes
+
+- ceeebb0: `#` transition targets type-check against implicit state ids as well as explicit ones: `target: '#checkout.payment'`, or `'#shop.checkout.payment'` for a machine with `id: 'shop'`. Unknown ids are still type errors. At runtime, a `#` target can name a whole implicit id below a state with an explicit id, such as `'#wizard.step'` when `wizard` has `id: 'flow'`.
+- ceeebb0: `enq.spawn(...)` returns an inert actor ref while a transition is only evaluated, such as by `snapshot.can(event)` or when resolving conflicting transitions in parallel states. The ref has the `id` (and, when the parent is known, the `address`) the real spawn would get, an `undefined` `sessionId`, a stable `getSnapshot()`, a no-op `send()`, and `toJSON()` returning `{ $actor: address }`. Previously it was a bare `{ id }` object.
+- ceeebb0: `createActor(machine, { snapshot })` reports a persisted snapshot that cannot represent a state as an `'error'` snapshot with an `InvalidSnapshotError`, instead of starting an unusable actor. This covers snapshots that are not objects, have no `value` or an invalid one (not a state name or an object of state values, or several active children of a non-parallel state), and values naming states the machine does not have. Unknown fields are still ignored.
+  
+  ```ts
+  import { createActor, InvalidSnapshotError } from 'xstate';
+  
+  const actor = createActor(machine, { snapshot: stored });
+  const snapshot = actor.getSnapshot();
+  if (snapshot.status === 'error' && snapshot.error instanceof InvalidSnapshotError) {
+    // fall back to a fresh actor
+  }
+  ```
+- 73b2edf: Fix several v6 alpha transition, typing, and inspection issues:
+  
+  - Preserve enqueued effects when transition functions wrap `enq` calls in `try/catch`, and avoid reevaluating ordinary effect-only transitions during selection.
+  - Preserve declared schema context types in callbacks and snapshots, and reject patches containing only undeclared keys.
+  - Infer invoke input mapper arguments when the registered actor accepts `unknown` or `any` input.
+  - Report the sender of the event being processed in transition inspection events, even when more events are queued during processing.
+  - Report inspection observer exceptions without interrupting actor processing or other inspection observers.
+  - Include the source state, event, and original `cause` when graph transition evaluation fails. Supply representative payloads through the graph traversal `events` option when transition functions require them.
+- 05f1e0f: Ship version-matched XState v6 documentation with the xstate package. Start with README.md or docs/index.md after installation for v6 examples and migration guidance.
+- 8773a22: Require payload samples for known event types with required fields in `getShortestPaths`, `getSimplePaths`, and `getAdjacencyMap`. Use an `events` map to explore multiple payloads while retaining default payload-free events, invoke completions, errors, and delays:
+  
+  ```ts
+  getShortestPaths(machine, {
+    events: {
+      'item.add': [{ item: { qty: 1 } }, { item: { qty: 0 } }]
+    }
+  });
+  ```
+  
+  Each map entry also accepts a snapshot callback returning nonempty payload cases. Event arrays and callbacks returning events still replace defaults, but their types must cover every required payload event. Fixed-sequence replay with `getPathsFromEvents` requires only the supplied events. Coverage remains sample-based.
+  
+  Unconfigured wildcard descriptors retain their default samples alongside concrete event cases. Use an event array to restrict traversal to supplied concrete events.
+
+## 6.0.0-alpha.69
+
+### Patch Changes
+
+- aaa891a: `createAsyncLogic` no longer rejects a `run` that returns a literal matching `schemas.output`. Previously a parameterless `run` widened `{ kind: 'a' }` to `{ kind: string }`, so the call failed with "not assignable to type 'never'", including inside `machine.provide({ actors })`. A `run` that does not match `schemas.output` now reports the output mismatch.
+  
+  ```ts
+  type Outcome = { kind: 'a' } | { kind: 'b'; n: number };
+  
+  const load = createAsyncLogic({
+    schemas: { input: types<{ id: string }>(), output: types<Outcome>() },
+    run: async () => ({ kind: 'a' }) // OK, output is `Outcome`
+  });
+  ```
+  
+  A parameterless `run` now keeps literal return types whenever `schemas` is provided, including input-only and error-only schemas. Without `schemas`, outputs still widen (`{ ok: true }` is `{ ok: boolean }`).
+
+## 6.0.0-alpha.68
+
+### Major Changes
+
+- d2c518b: Public names are consistent before the beta. The old names are not kept as aliases.
+  
+  | Before                                                       | After                                                    |
+  | ------------------------------------------------------------ | -------------------------------------------------------- |
+  | `serializeMachine(machine)`                                  | `machineToJSON(machine)` (returns `MachineJSON`)         |
+  | `createMachineFromConfig(json, sources)`                     | `machineFromJSON(json, sources)`                         |
+  | `createLogic`                                                | `createStepLogic`                                        |
+  | `LogicActorLogic`, `LogicActorRef`, `LogicSnapshot`          | `StepActorLogic`, `StepActorRef`, `StepSnapshot`         |
+  | `LogicConfig`, `LogicArgs`, `LogicEnqueue`, `LogicFunction`  | `StepLogicConfig`, `StepLogicArgs`, `StepLogicEnqueue`, `StepLogicFunction` |
+  | `LogicPatch`, `LogicEffectState`                             | `StepPatch`, `StepEffectState`                           |
+  | `LogicEffect`                                                | `ExecutableEffect`                                       |
+  | `EffectDescriptor`, `getEffectDescriptor`                    | `ExecutableEffectDescriptor`, `describeExecutableEffect` |
+  | `checkStateIn(snapshot, value)`                              | `snapshot.matches(value)`                                |
+  | state node `contextSchema`                                   | state node `schemas: { context }`                        |
+  | `StrictSetupStateTargetsFlag`, `StrictSetupStateTargetsMarker` | `StrictSetupStateTargetsMarker`, `StrictSetupStateMarkers` |
+  
+  `machineConfigToJSON(config)` is unchanged and now returns `MachineJSON`.
+  
+  Removed exports: `listenerLogic`, `subscriptionLogic` (use `createListenerLogic()`/`createSubscriptionLogic()`), `__unsafe_getAllOwnEventDescriptors` (use `getAllOwnEvents` from `xstate/graph`), `toObserver`, `pathToStateValue`, `SpecialTargets`, and the `devTools` actor option type.
+  
+  The `report-removed-apis` codemod reports `toObserver`, `pathToStateValue` and `SpecialTargets`, and its `stateIn` hint suggests `snapshot.matches(...)`.
+  
+  ```diff
+  - import { createLogic, serializeMachine } from 'xstate';
+  + import { createStepLogic, machineToJSON } from 'xstate';
+  ```
+- d2c518b: Built-in event and effect type strings follow one rule: events delivered to logic use the `xstate.` prefix, and effect types use the `@xstate.` prefix. Inspection records (`@xstate.actor`, `@xstate.transition`) are unchanged.
+  
+  | Before                               | After                    | Kind   |
+  | ------------------------------------ | ------------------------ | ------ |
+  | `@xstate.init`                       | `xstate.init`            | event  |
+  | `@xstate.stop` (sent to a stopping actor) | `xstate.stop`       | event  |
+  | `xstate.timeout`                     | `xstate.timeout.state`   | event  |
+  | `xstate.system.cancelEffect`         | `@xstate.cancelEffect`   | effect |
+  | `xstate.logic.cleanup`               | `@xstate.cleanup`        | effect |
+  | `xstate.logic.effect`                | `@xstate.effect`         | effect |
+  | `xstate.log` (system effect)         | `@xstate.log`            | effect |
+  
+  Built-in guard types in `MachineJSON` are source keys, not events, so they use the `@xstate.` prefix:
+  
+  | Before           | After             |
+  | ---------------- | ----------------- |
+  | `xstate.not`     | `@xstate.not`     |
+  | `xstate.stateIn` | `@xstate.stateIn` |
+  
+  In development, action, guard, actor and delay source names that start with `xstate.` or `@xstate.` throw. `machineFromJSON` also rejects JSON-defined `actions`, `guards` and `delays` with those names.
+  
+  The stop-child effect stays `@xstate.stop`. Helper actors created by `enq.listen()` and `enq.subscribeTo()` use the `@xstate.listener` and `@xstate.subscription` source keys, so their ids look like `@xstate.listener:0`. In development, spawned sources whose id starts with `xstate.` or `@xstate.` throw.
+  
+  Suffixed lifecycle event types are no longer matched. Key transitions by the category type and select the payload with `matches`:
+  
+  ```diff
+    on: {
+  -   'xstate.done.actor.job': { target: 'complete' }
+  +   'xstate.done.actor': { matches: { actorId: 'job' }, target: 'complete' }
+    }
+  ```
+  
+  This applies to `xstate.done.actor.<id>`, `xstate.error.actor.<id>`, `xstate.snapshot.<id>` (now `xstate.snapshot.actor`), `xstate.done.state.<id>`, `xstate.after.<delay>.<id>`, `xstate.timeout.<id>` and `xstate.timeout.actor.<id>`, both as transition keys and as sent event types.
+- d2c518b: Serialized actor identity uses one shape everywhere: `{ $actor: address }`, with an optional string `incarnation`.
+  
+  | Where                                          | Before                                          | After                                  |
+  | ---------------------------------------------- | ----------------------------------------------- | -------------------------------------- |
+  | `actor.toJSON()`, `SerializedActorRef`         | `{ xstate$type: 'actorRef', id, address, src }` | `{ $actor: address }`                  |
+  | Actor refs in persisted `context`              | `{ xstate$type: 'actorRef', id, address? }`     | `{ $actor: address }`                  |
+  | Effect descriptor `source`/`actor`/`target`    | address string (+ `incarnation` on `sendTo`)    | `{ $actor: address, incarnation? }`    |
+  | System snapshot `incarnation`                  | `number`                                        | `string`                               |
+  | `SystemActorState.logic`                       | `logic`                                         | `src`                                  |
+  | System dead-letter effect `kind`               | `'deadLetter'`                                  | `'builtin'` (type `@xstate.deadLetter`) |
+  | Persisted timer start                          | `startedAt`                                     | `scheduledAt`                          |
+  | Persisted snapshot top-level `version`         | mirror of `machine.version`                     | removed; use `machine.version`         |
+  
+  The old shapes are not read on restore. Convert or discard snapshots persisted with `xstate$type` actor refs or `startedAt` timers before restoring them.
+- d2c518b: Pending timers are a list, and no generated timer ids exist.
+  
+  | Where | Before | After |
+  | --- | --- | --- |
+  | `snapshot.timers` (in memory and persisted) | record keyed by id | list in scheduling order |
+  | `after`, state `timeout`, invoke `timeout` timers | generated `id` (`xstate.after.<delay>.<stateId>`, `xstate.timeout.state.<stateId>`, …) | no `id`; identified by their event |
+  | delayed raise/send without an `id` | generated `xstate.timer.auto.<n>` | `seq` (the actor's sequence number) |
+  | `ActorSystemRuntime.scheduleTimer` / `cancelTimer` | `(source, id, delay)` / `(source, id)` | `(source, timer, delay)` / `(source, timer)` with a `TimerKey` |
+  | timer firing input | `{ type: 'xstate.timer', id }` | `{ type: 'xstate.timer', ...timer }` |
+  | `@xstate.cancel` effect and descriptor | `id` | the cancelled `TimerKey` fields (`id`, `seq` or `event`) |
+  | system snapshot `timers` | record; `SystemTimer.id` | list; `SystemTimer.event` is the firing input; select by `occurrence` |
+  
+  A `TimerKey` is `{ id }`, `{ seq }` or, for a built-in timer, `{ event }` with the event identity (`{ type, stateId, delay }` for `xstate.after`, `{ type, stateId }` for `xstate.timeout.state`, `{ type, actorId }` for `xstate.timeout.actor`). Durable hosts key timers by `source.address` plus the key.
+  
+  `enq.cancel(...)` also accepts a `TimerKey`, which cancels a built-in timer:
+  
+  ```ts
+  enq.cancel({
+    event: { type: 'xstate.after', stateId: 'machine.waiting', delay: 1000 }
+  });
+  ```
+  
+  Snapshots persisted with the old `timers` record are not read on restore.
+
+### Minor Changes
+
+- d2c518b: `snapshot.matches('#id')` is true while the state node with that `id` is active. This replaces the removed `checkStateIn(snapshot, '#id')`.
+  
+  ```ts
+  const machine = createMachine({
+    initial: 'editing',
+    states: {
+      editing: {
+        initial: 'draft',
+        states: { draft: { id: 'draft' }, review: {} }
+      },
+      done: {}
+    }
+  });
+  
+  const snapshot = createActor(machine).start().getSnapshot();
+  snapshot.matches('#draft'); // true
+  snapshot.matches('#nope'); // type error: not a state id of this machine
+  ```
+  
+  When the machine's state ids are statically known, only those ids are accepted. Unlike state-value checks, an `#id` check does not narrow `context`. The `@xstate.stateIn` JSON guard uses the same check.
+
+### Patch Changes
+
+- 37b3c73: The persisted snapshot JSON schema now accepts unknown fields on the envelope, on `children` entries and on `timers` entries. Readers should ignore fields they don't recognize; future 6.x releases may add optional fields.
+- b8edbab: `enq.sendTo(...)` accepts a serialized actor ref — the `{ $actor: address }` value an actor ref becomes after `JSON.stringify`, e.g. a `replyTo` in an event payload after persistence or a remote hop. The event is delivered to whichever actor is live at that address when the send executes (for a delayed send, when its timer fires), or reported as a `'missingTarget'` dead letter (via `onRejectedEvent`) when no live actor has it. Previously this threw a `TypeError` and the event was lost. Serialized refs held in `context` also keep their address across persistence and restore. Use the new `SerializedActorRef` type to type such fields.
+  
+  ```ts
+  const server = createMachine({
+    schemas: {
+      events: {
+        ping: types<{ replyTo: SerializedActorRef; requestId: string }>()
+      }
+    },
+    on: {
+      ping: ({ event }, enq) => {
+        enq.sendTo(event.replyTo, { type: 'pong', requestId: event.requestId });
+      }
+    }
+  });
+  ```
+  
+  Actor refs stored in context now persist with their address, so a ref to an actor that isn't a child (such as a stored `replyTo`) still routes after restore.
+  
+  A pending delayed send to a serialized ref persists with that ref as its timer target and resolves it by address after restore.
+  
+  A serialized ref that carries an `incarnation` reaches only that incarnation: if a different actor is live at the address when the send executes, the event is reported as a `'missingTarget'` dead letter.
+- 5d7dfb3: `snapshot.matches(...)` accepts a state value whose leaves are not literals, such as `{ checkout: string }`, as it accepts `string` and `StateValue`. Values are checked per position: a non-literal leaf is accepted at its own position, and every literal key and child beside it must still name a state, so `{ nope: 'payment', checkout: step }` is rejected.
+
+## 6.0.0-alpha.67
+
+### Major Changes
+
+- 1a5349a: The executable action object types are renamed to executable effect types, matching the `[snapshot, effects]` tuple that transitions return:
+  
+  | Before                                     | After                                       |
+  | ------------------------------------------ | ------------------------------------------- |
+  | `ExecutableActionObject`                   | `ExecutableEffect`                          |
+  | `ExecutableActionObjectFromLogic`          | `ExecutableEffectFrom`                      |
+  | `BaseExecutableActionObject`               | `BaseExecutableEffect`                      |
+  | `CustomExecutableActionObject`             | `CustomExecutableEffect`                    |
+  | `BuiltInExecutableActionObject`            | `BuiltInExecutableEffect`                   |
+  | `<Kind>ExecutableActionObject`             | `<Kind>ExecutableEffect`                    |
+  | `SpecialExecutableAction`                  | `SpecialExecutableEffect`                   |
+  | `ToExecutableAction`                       | `ToExecutableEffect`                        |
+  | `isBuiltInExecutableAction`                | `isBuiltInExecutableEffect`                 |
+  
+  `<Kind>` is `Start`, `Spawn`, `Raise`, `SendTo`, `Emit`, `Cancel`, `Stop`, `Terminate`, or `DeadLetter`. The old names are not kept as aliases.
+  
+  The `rename-imports` codemod renames the v5 `ExecutableActionObject`, `ExecutableActionsFrom`, `ExecutableSpawnAction`, `SpecialExecutableAction`, and `ToExecutableAction` imports to their new names. The other names, including `isBuiltInExecutableAction`, only existed in v6 alphas; rename them by hand.
+  
+  ```diff
+  - import { isBuiltInExecutableAction, type ExecutableActionObject } from 'xstate';
+  + import { isBuiltInExecutableEffect, type ExecutableEffect } from 'xstate';
+  ```
+
+### Minor Changes
+
+- 77de73c: In development builds, machine snapshot context is now deep-frozen, so accidental in-place mutation throws a `TypeError` instead of silently corrupting state. Production builds do not freeze context.
+  
+  ```ts
+  const actor = createActor(
+    createMachine({ context: { count: 0, items: [] as string[] } })
+  ).start();
+  
+  actor.getSnapshot().context.count = 1; // TypeError (development only)
+  actor.getSnapshot().context.items.push('a'); // TypeError (development only)
+  ```
+  
+  Only plain objects and arrays are frozen, including objects you put into context. Actor refs, class instances, `Map`, `Set` and `Date` are left as is. Update context by returning a new `context` from a transition instead of mutating it.
+
+### Patch Changes
+
+- 441f235: Document transition functions, their type-narrowing benefits, and the current limits of graph analysis.
+- 57610d5: State inputs are removed when their state exits. `snapshot.getInputs()` and persisted snapshots only include inputs for active states.
+
+## 6.0.0-alpha.66
+
+### Patch Changes
+
+- d175de9: Fix declaration generation for exported `machine.provide({ actions })` variants and `createStateConfig()` fragments with invoke input mappers.
+  
+  Entry and exit functions now receive a working `enq` regardless of their parameter count, including default/rest parameters and forwarding wrappers. Returned context and child patches are applied consistently. Functions that enqueue no effects no longer add placeholder effects to pure transition results.
+  
+  ```ts
+  import { createMachine } from 'xstate';
+  
+  const machine = createMachine({
+    initial: 'loading',
+    states: {
+      loading: {
+        entry: (...[, enq]) => enq.raise({ type: 'ready' }),
+        on: { ready: { target: 'ready' } }
+      },
+      ready: {}
+    }
+  });
+  ```
+- 32487c8: Fix nested and parallel state value inference for machines declaring `setup({ states })` when `exactOptionalPropertyTypes` is enabled. Both forms of `snapshot.matches(...)` now accept valid nested states:
+  
+  ```ts
+  snapshot.matches({ b: 'x' });
+  snapshot.matches('b.x');
+  ```
+
+## 6.0.0-alpha.65
+
+### Minor Changes
+
+- 7bb5f0c: Change `machine.eventSchema` to validate complete public input events. It now rejects declared internal events and reserved runtime events, while allowing explicitly configured `xstate.route` destinations.
+  
+  ```ts
+  const result = await machine.eventSchema['~standard'].validate(input);
+  if (!result.issues) {
+    actor.send(result.value);
+  }
+  ```
+  
+  This changes the previous alpha schema contract. Use actual machines with `machineVersions().adaptEvents()` to keep validating complete internal/runtime histories. Historical descriptors should provide their own complete history schema. `actor.send()` remains unchanged for trusted runtime delivery and replay. Payload validation requires runtime schemas; `types<T>()` supplies types only.
+
+### Patch Changes
+
+- dd5eb47: `createMachine()` without `schemas.context` now infers the context type from the return value of a `context` function, as it already did from a context object:
+  
+  - With TypeScript 5.9 and 6.0, the context type was the function itself, so reading `snapshot.context.count` was a type error.
+  - Actor refs created with the function's `spawn` were typed `any`. They now have the type of the spawned logic.
+  - Next to an `invoke` whose `src` is an unregistered machine, the call failed with TS2769 ("… is not assignable to type 'never'") against the published declarations.
+  
+  ```ts
+  const machine = createMachine({
+    actors: { connection },
+    context: ({ spawn, actors }) => ({
+      count: 0,
+      connection: spawn(actors.connection, { id: 'connection' })
+    })
+  });
+  
+  const { context } = createActor(machine).getSnapshot();
+  context.count; // number
+  context.connection; // ActorRefFromLogic<typeof connection>, was `any`
+  ```
+- dd5eb47: Development builds now warn when a function passed to `enq(...)` returns `{ context }` or `{ children }`. Enqueued functions run as effects after the transition, so that value has always been ignored, and nothing said so. To update context from a named action, call it directly in the transition, entry or exit function and return its result:
+  
+  ```ts
+  const formSetup = setup({
+    schemas: { events: { pick: z.object({ country: z.string() }) } },
+    actions: {
+      applyDefaults: (country: string) => ({
+        context: { currency: country === 'FR' ? 'EUR' : 'USD' }
+      })
+    }
+  });
+  
+  // Applied: the transition function returns the patch
+  pick: ({ actions, event }) => actions.applyDefaults(event.country);
+  
+  // Ignored, and now reported in development
+  pick: ({ actions, event }, enq) => {
+    enq(actions.applyDefaults, event.country);
+  };
+  ```
+- dd5eb47: Enqueueing a value that is not a function, such as a named action that has no implementation, now enqueues nothing, and development builds log a warning. Before, it showed up as an event without a `type`: `actor.on('*')` listeners received it, inspection listed it as an action, and pure `transition()` returned it as an `emit` effect. A validated machine that declares `schemas.emitted` errored with "Unknown emitted event".
+  
+  ```ts
+  const machine = setup({
+    schemas: { actions: { track: { params: z.object({ key: z.string() }) } } }
+  }).createMachine({
+    on: {
+      // `actions.track` is undefined until an implementation is provided
+      submit: ({ actions }, enq) => {
+        enq(actions.track, { key: 'submit' });
+      }
+    }
+  });
+  ```
+- dd5eb47: Entry and exit functions now behave the same in more cases, whatever the number of parameters they declare:
+  
+  - An entry or exit function declared with one parameter receives `guards` and `delays`, as one declared with `(args, enq)` already did. Calling a named guard from it no longer throws.
+  - When the machine reaches its top-level final state, the exit functions of the states still active run. The `context` returned by one declared with `(args, enq)` is now applied, as it already was for other exit functions.
+  - An exit function declared with `(args, enq)` receives the current `children`, without the invoked children of the states exited before it.
+  - Only entry and exit functions declared with exactly two parameters get a working `enq`. Development builds now warn when any other entry or exit function calls `enq`, because the call is ignored. This catches wrappers that forward `(...args)` and an `enq` parameter with a default value.
+- dd5eb47: Children spawned or stopped by an entry function are no longer undone when a later state with an `invoke` is entered in the same microstep, such as the entered state's initial child. Before, a child spawned with `enq.spawn(...)` was dropped from `snapshot.children`, so `enq.sendTo(...)` dead-lettered events to it and stopping the parent left it running, and a child stopped with `enq.stop(...)` came back. The entry functions of states entered later in the microstep also receive the current `children`.
+- dd5eb47: `machine.provide({ actions })` now checks a replacement action's result, not only its parameters. When the declared action returns a result, such as a context patch that a transition returns, the replacement must return a compatible one. Before, a replacement that returned a mistyped patch, another value or nothing at all compiled, and the transition applied whatever it returned. An action declared to return nothing can still be replaced by one that returns any value, such as an Effect. A replacement is checked against the declared action, not against an earlier replacement.
+  
+  ```ts
+  const machine = setup({
+    schemas: { events: { pick: z.object({ country: z.string() }) } },
+    actions: {
+      applyDefaults: (country: string) => ({
+        context: { currency: country === 'FR' ? 'EUR' : 'USD' }
+      })
+    }
+  }).createMachine({
+    context: { currency: 'USD' },
+    on: { pick: ({ actions, event }) => actions.applyDefaults(event.country) }
+  });
+  
+  machine.provide({
+    // now a type error: `applyDefaults` returns a context patch
+    actions: { applyDefaults: () => {} }
+  });
+  ```
+- dd5eb47: `transition(machine, snapshot, event)` and `getMicrosteps(...)` no longer process events on a `done`, `error` or `stopped` snapshot. Every event is unhandled there, as it is for an actor with that status: the same snapshot comes back with no effects. Before, the machine's transitions still ran, so a done snapshot could leave its final state while keeping `status: 'done'`, an error snapshot could become `done`, and a stopped snapshot could emit `@xstate.terminate`.
+- dd5eb47: Reduce unnecessary typechecking work for validated setups with many invoke sites and registered actors when internal events are absent.
+- dd5eb47: Return false from `snapshot.can()` on terminal snapshots without evaluating transitions. Active snapshot dry runs still propagate evaluation errors; document that they do not execute state error recovery. Narrow known reserved machine-event handlers to their actual payloads and reject misspelled or unknown reserved prefixes when event schemas close the union.
+- dd5eb47: Export `getAllOwnEvents()` from `xstate/graph` so custom traversal events can retain invoke and delay events. Accept synthesized internal events in traversal options. Omit unknown function targets from static directed graphs and expose resolved targets in microstep inspection. Validate event schemas that explicitly declare their `type` discriminator.
+- dd5eb47: Make JSON machine loading reject unknown structural keys, string transitions, invalid initial states, unresolved nested guards, and cyclic guard definitions. Apply action lists sequentially, evaluate nested output expressions, and report precise evaluator paths. Restore runtime sources and support runtime schemas plus a validator when reviving machines. Copy loaded and serialized definitions so callers cannot mutate the machine. Accept payloads on raised JSON events.
+- dd5eb47: Evaluate applied transition context and input mappers once. Clean up async actor timeouts when `run()` throws synchronously. Report unsuccessful route events as unhandled. Reject obsolete v5 transition keys in production and development, and diagnose misplaced setup internal-event declarations and enqueue-before-rejection mistakes.
+- dd5eb47: Preserve context, internal-event, transition metadata, emitted-event, and concrete schema types in public helpers and provided machines. Fix declaration emit for state configurations with parameterized callbacks and registered actors. Reject incompatible `extend()` source replacements and nonexistent literal `matches()` states. Widen schema-free async outputs using ordinary TypeScript inference. Reduce validator state-constraint cost and check transforming schemas independently in every state.
+
+## 6.0.0-alpha.64
+
+### Minor Changes
+
+- 26378e5: Add experimental pure actor-system transitions with immutable system snapshots,
+  external effects as data, and chronological virtual time across actors.
+  
+  ```ts
+  const systemLogic = { root: machine };
+  const [snapshot] = initialSystemTransition(systemLogic, { input });
+  const [nextSnapshot, effects] = systemTransition(systemLogic, snapshot, snapshot.root, event);
+  const [laterSnapshot] = advanceSystemTime(systemLogic, nextSnapshot, { time: 4000 });
+  ```
+  
+  `SimulatedClock` now runs callbacks at each timer's deadline before reaching the
+  requested time, including intermediate timers created during those callbacks.
+  Large timer batches advance efficiently while preserving deadline and insertion
+  order. Subscription completion/error mappings arrive before native child
+  notifications, matching live actors.
+- 295a705: Durable executions preserve timer deadlines in checkpoints persisted after `executeEffects()` succeeds. Adapters can provide an absolute `now()` clock shared across restores and replay. Root error snapshots no longer also trigger an unhandled global throw; explicit hosts handle the snapshot, while `run()` rejects with its error.
+  
+  `createMachineFromConfig()` retains named actor sources so `.provide({ actors })` can replace them, including when restoring children.
+  
+  Reserved `xstate.*` transition descriptors are accepted without losing exact declared event payload types. Machines created from `never` configs no longer trigger excessive type instantiation in generic consumers.
+  
+  ```ts
+  await execution.executeEffects(effects);
+  const checkpoint = machine.getPersistedSnapshot(snapshot);
+  ```
+- 8e509ae: Add `setup(...).createInvoke(...)` for typed inline invocations. The helper infers actor input, completion output, errors and snapshots from its `src` logic. Async functions can be authored directly in `src`, with optional `schemas.input`, `schemas.output` and `schemas.error`. Without an output schema, completion output is inferred from the async return value. Inline calls also infer the enclosing state's narrowed context, state input and transition targets, including alongside registered actor sources.
+  
+  Actors whose input excludes `undefined` require an input value or mapper. Invokes check their child IDs and source compatibility against `schemas.children` declared in either the setup or machine.
+  
+  ```ts
+  invoke: s.createInvoke({
+    schemas: { input: types<{ userId: string }>() },
+    input: ({ context }) => ({ userId: context.userId }),
+    src: async ({ input }) => ({ name: input.userId }),
+    onDone: ({ event }) => ({
+      context: { name: event.output.name }
+    })
+  })
+  ```
+
 ## 6.0.0-alpha.63
 
 ### Minor Changes
@@ -2904,6 +4130,80 @@
   - Apps that don't use atoms no longer bundle the reactive system — actors notify subscribers directly, and atom↔actor reactivity (`createAtom(() => actor.get())`) is wired up lazily on first atom use.
   - Machine serialization (`machine.toJSON()`) and the internal listener/subscription actor logic are significantly smaller.
   - Long diagnostic error messages are now development-only; production builds throw the same errors with shorter messages.
+
+## 5.33.5
+
+### Patch Changes
+
+- [#6007](https://github.com/statelyai/xstate/pull/6007) [`0887b81`](https://github.com/statelyai/xstate/commit/0887b81fe0660048cbdfcf657e03d4bbb9b2141a) Thanks [@davidkpiano](https://github.com/davidkpiano)! - The development error for persisting an inline spawned actor now explains how to register its logic in `setup({ actors: { player: playerMachine } })` and spawn it with `spawn('player', { id, input })`.
+
+## 5.33.4
+
+### Patch Changes
+
+- [#5827](https://github.com/statelyai/xstate/pull/5827) [`9b3a88f`](https://github.com/statelyai/xstate/commit/9b3a88fa43f4be5433797acfba18f27c40494bd2) Thanks [@AlexRixten](https://github.com/AlexRixten)! - fix(core): fix `assertEvent` narrowing when the event type is behind a generic type parameter
+
+  Previously, calling `assertEvent` inside a function whose event parameter was typed with a generic (e.g. `function f<TEvent extends SomeEventUnion>(event: TEvent)`) would compile, but every property access on `event` afterward would fail to type-check with a "Property does not exist" error. This is now fixed - `assertEvent` narrows generic event parameters the same way it narrows concrete ones, while still rejecting invalid event descriptors at compile time.
+
+  `assertEvent` also keeps narrowing events whose `type` field is a union of literals (e.g. `{ type: 'a' | 'b'; value: string }`) when asserting one of those literals, for both concrete and generic event parameters.
+
+  Partial wildcard descriptors now preserve the bare prefix event in the narrowed type, matching runtime behavior. For example, `assertEvent(event, 'FEEDBACK.*')` keeps both `FEEDBACK` and `FEEDBACK.GOOD`, so accessing a payload specific to `FEEDBACK.GOOD` requires further narrowing. This also applies to `ExtractEvent` and event types inferred for partial wildcard transitions.
+
+## 5.33.3
+
+### Patch Changes
+
+- [#5792](https://github.com/statelyai/xstate/pull/5792) [`78431d6`](https://github.com/statelyai/xstate/commit/78431d69939969cf9355ec55439b53413bd404a1) Thanks [@saadkhantareen](https://github.com/saadkhantareen)! - Fixed child actors not being stopped when a machine errors because of an unhandled error from an invoked actor. The remaining invoked and spawned actors are now stopped (and their cleanup functions are called) before the machine settles in the error state, instead of being left running as orphans.
+
+## 5.33.2
+
+### Patch Changes
+
+- [#5718](https://github.com/statelyai/xstate/pull/5718) [`015dc23`](https://github.com/statelyai/xstate/commit/015dc23d82fbb8f98e483281503cf97ea9974b2b) Thanks [@davidkpiano](https://github.com/davidkpiano)! - Fixed metadata types in generic history values, snapshot nodes, and directed graph results. These containers now accept arbitrary state and transition metadata consistently with `AnyStateNode` and `AnyTransitionDefinition`, avoiding unsafe-type warnings when inspecting machines through generic APIs.
+
+## 5.33.1
+
+### Patch Changes
+
+- [#5712](https://github.com/statelyai/xstate/pull/5712) [`8614c4d`](https://github.com/statelyai/xstate/commit/8614c4d4bfb6a5b7340acd33ca462d89b9527708) Thanks [@crishoj](https://github.com/crishoj)! - `AnyStateNode` and `AnyStateNodeDefinition` now widen the `TStateMeta` and `TTransitionMeta` parameters that were added to `StateNode` and `StateNodeDefinition` in 5.33.0. Those parameters default to `MetaObject`, while the nodes of an `AnyStateMachine` have them as `any`, so tooling that tracks `any` (such as `@typescript-eslint`'s `no-unsafe-argument` and `no-unsafe-return`) reported every node read off an untyped machine as unsafe:
+
+  ```ts
+  declare const machine: AnyStateMachine;
+
+  // StateNode<any, any, any, any> passed to StateNode<any, any, MetaObject, MetaObject>
+  takesStateNode(machine.root);
+  ```
+
+  `AnyTransitionDefinition` was widened along with the new parameters; these two were missed.
+
+## 5.33.0
+
+### Minor Changes
+
+- [#5700](https://github.com/statelyai/xstate/pull/5700) [`6d8c317`](https://github.com/statelyai/xstate/commit/6d8c317cf6d35b30e498007cc11a22be4c439c25) Thanks [@davidkpiano](https://github.com/davidkpiano)! - State and transition metadata can now use separate types:
+
+  ```ts
+  const machine = setup({
+    types: {
+      meta: {} as { label: string },
+      transitionMeta: {} as { trackingId: number }
+    }
+  }).createMachine({
+    meta: { label: 'Root' },
+    on: {
+      NEXT: { meta: { trackingId: 42 } }
+    }
+  });
+  ```
+
+  When `transitionMeta` is omitted, `types.meta` continues to apply its type to
+  both state and transition metadata.
+
+## 5.32.6
+
+### Patch Changes
+
+- [#5678](https://github.com/statelyai/xstate/pull/5678) [`397b425`](https://github.com/statelyai/xstate/commit/397b42536f53b899e6914219ac829616d5100823) Thanks [@davidkpiano](https://github.com/davidkpiano)! - Machine snapshots now retain their machine-specific methods when initialization fails, so methods such as `snapshot.matches(...)` remain available on error snapshots.
 
 ## 5.32.5
 

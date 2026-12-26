@@ -15,19 +15,23 @@ import {
   ScxmlContentJSON,
   ScxmlDataJSON,
   ScxmlDonedataJSON,
+  ScxmlEventDescriptor,
   ScxmlForeachJSON,
   ScxmlLogJSON,
   ScxmlRaiseJSON,
   ScxmlXmlJSON,
   StateNodeJSON,
   TransitionJSON,
-  createMachineFromSCXMLConfig
+  createMachineFromSCXMLConfig,
+  normalizeScxmlEventType
 } from './runtime.ts';
 import {
   _parseDelayToMilliseconds as parseDelayToMilliseconds,
-  SpecialTargets,
   type AnyStateMachine
 } from 'xstate';
+
+/** The SCXML `#_internal` send target. */
+const SCXML_INTERNAL_TARGET = '#_internal';
 
 interface XMLElement {
   type?: 'element' | 'text' | 'cdata' | 'comment';
@@ -49,7 +53,7 @@ function parseXml(xml: string): XMLElement {
     const attributes = { ...tag.attributes };
     const element: XMLElement = {
       type: 'element',
-      name: tag.name,
+      name: tag.name.slice(tag.name.lastIndexOf(':') + 1),
       ...(Object.keys(attributes).length ? { attributes } : undefined),
       elements: []
     };
@@ -78,16 +82,6 @@ export function sanitizeStateId(id: string) {
 /** @experimental */
 export interface SCXMLConversionOptions {
   resolveResource?: (src: string, kind: 'data' | 'script' | 'invoke') => string;
-}
-
-function normalizeElementNames(element: XMLElement): XMLElement {
-  if (element.name?.includes(':')) {
-    element.name = element.name.slice(element.name.lastIndexOf(':') + 1);
-  }
-  for (const child of element.elements ?? []) {
-    normalizeElementNames(child);
-  }
-  return element;
 }
 
 function resolveResource(
@@ -166,10 +160,6 @@ function getTargets(targetAttr?: string | number): string[] | undefined {
         .split(/\s+/)
         .map((target) => `#${sanitizeStateId(target)}`)
     : undefined;
-}
-
-function normalizeScxmlEventType(eventType: string): string {
-  return /^error(\.|$)/.test(eventType) ? `xstate.${eventType}` : eventType;
 }
 
 interface ScxmlIfBranch {
@@ -294,7 +284,7 @@ function mapAction(
         }
       }
 
-      const isInternal = target === String(SpecialTargets.Internal);
+      const isInternal = target === SCXML_INTERNAL_TARGET;
       const resolvedDelay = delay ? delayToMs(delay) : undefined;
 
       // Any send with a special target (except internal), params, or expressions
@@ -425,10 +415,10 @@ function mapActions(
 function createGuard(cond: string): GuardJSON {
   // Handle In() predicate
   if (cond.startsWith('In')) {
-    const inMatch = cond.trim().match(/^In\('(.*)'\)/);
+    const inMatch = cond.trim().match(/^In\('([^']*)'\)$/);
     if (inMatch) {
       return {
-        type: 'xstate.stateIn',
+        type: '@xstate.stateIn',
         params: { stateId: `#${sanitizeStateId(inMatch[1])}` }
       };
     }
@@ -436,13 +426,13 @@ function createGuard(cond: string): GuardJSON {
 
   // Handle !In() predicate
   if (cond.startsWith('!In')) {
-    const notInMatch = cond.trim().match(/^!In\('(.*)'\)/);
+    const notInMatch = cond.trim().match(/^!In\('([^']*)'\)$/);
     if (notInMatch) {
       return {
-        type: 'xstate.not',
+        type: '@xstate.not',
         params: {
           guard: {
-            type: 'xstate.stateIn',
+            type: '@xstate.stateIn',
             params: { stateId: `#${sanitizeStateId(notInMatch[1])}` }
           }
         }
@@ -483,9 +473,9 @@ function getDataDescriptors(
           let resourceXml: XMLElement | undefined;
           if (resolvedSource !== undefined) {
             try {
-              resourceXml = normalizeElementNames(
-                parseXml(resolvedSource)
-              ).elements?.find((child) => child.name);
+              resourceXml = parseXml(resolvedSource).elements?.find(
+                (child) => child.name
+              );
             } catch {
               resourceXml = undefined;
             }
@@ -527,7 +517,6 @@ function collectDataDescriptors(
 function toStateNodeJSON(
   nodeJson: XMLElement,
   id: string,
-  parentId?: string,
   binding: 'early' | 'late' = 'early',
   options: SCXMLConversionOptions = {}
 ): StateNodeJSON {
@@ -536,8 +525,6 @@ function toStateNodeJSON(
   let initialActions: ActionJSON[] | undefined;
   const hasInitialAttribute = initial !== undefined;
   const { elements } = nodeJson;
-
-  const stateId = parentId ? `${parentId}.${id}` : id;
 
   // Handle history states
   if (nodeJson.name === 'history') {
@@ -657,13 +644,7 @@ function toStateNodeJSON(
   const states: Record<string, StateNodeJSON> = {};
   for (const stateElement of stateElements) {
     const childId = sanitizeStateId(`${stateElement.attributes!.id}`);
-    states[childId] = toStateNodeJSON(
-      stateElement,
-      childId,
-      stateId,
-      binding,
-      options
-    );
+    states[childId] = toStateNodeJSON(stateElement, childId, binding, options);
   }
 
   // Determine initial state
@@ -685,7 +666,7 @@ function toStateNodeJSON(
 
   // Build transitions
   const always: TransitionJSON[] = [];
-  const on: Record<string, TransitionJSON | TransitionJSON[]> = {};
+  const eventTransitions: TransitionJSON[] = [];
 
   transitionElements.forEach((value) => {
     const eventTypes = ((getAttribute(value, 'event') as string) || '')
@@ -694,15 +675,29 @@ function toStateNodeJSON(
     const targets = getAttribute(value, 'target');
     const internal = getAttribute(value, 'type') === 'internal';
     const hasTarget = targets !== undefined;
-    const eventDescriptors = eventTypes.filter(Boolean).map((eventType) => {
-      if (/^(error|done\.state)(\.|$)/.test(eventType)) {
-        return `xstate.${eventType}`;
-      }
-      if (/^done\.invoke(\.|$)/.test(eventType)) {
-        return eventType.replace(/^done\.invoke/, 'xstate.done.actor');
-      }
-      return eventType;
-    });
+    const eventDescriptors = eventTypes
+      .filter(Boolean)
+      .map((eventType): ScxmlEventDescriptor => {
+        const done = /^done\.(invoke|state)(?:\.(.+?))?(?:\.\*)?$/.exec(
+          eventType
+        );
+        if (done) {
+          const [, kind, id] = done;
+          const type =
+            kind === 'invoke' ? 'xstate.done.actor' : 'xstate.done.state';
+          if (!id || id === '*') {
+            return type;
+          }
+          return {
+            type,
+            matches:
+              kind === 'invoke'
+                ? { actorId: id }
+                : { stateId: sanitizeStateId(id) }
+          };
+        }
+        return normalizeScxmlEventType(eventType);
+      });
     const transitionConfig: TransitionJSON = {
       target: getTargets(targets),
       _scxml: {
@@ -718,19 +713,9 @@ function toStateNodeJSON(
       ...(hasTarget && !internal && { reenter: true })
     };
 
-    if (!eventDescriptors.length) {
-      always.push(transitionConfig);
-      return;
-    }
-
-    const existing = on['*'];
-    if (!existing) {
-      on['*'] = transitionConfig;
-    } else if (Array.isArray(existing)) {
-      existing.push(transitionConfig);
-    } else {
-      on['*'] = [existing, transitionConfig];
-    }
+    (eventDescriptors.length ? eventTransitions : always).push(
+      transitionConfig
+    );
   });
 
   // Build entry/exit actions. Per SCXML, each <onentry>/<onexit> block is a
@@ -792,10 +777,7 @@ function toStateNodeJSON(
         String(element.attributes.src),
         'invoke'
       );
-      _nestedScxmlIR = compileScxmlElement(
-        normalizeElementNames(parseXml(source)),
-        options
-      );
+      _nestedScxmlIR = compileScxmlElement(parseXml(source), options);
     } else if (element.attributes?.srcexpr) {
       const assignment = findEntryAssignment(
         String(element.attributes.srcexpr)
@@ -805,9 +787,7 @@ function toStateNodeJSON(
       )?.[2];
       if (assignedSource) {
         _nestedScxmlIR = compileScxmlElement(
-          normalizeElementNames(
-            parseXml(resolveResource(options, assignedSource, 'invoke'))
-          ),
+          parseXml(resolveResource(options, assignedSource, 'invoke')),
           options
         );
       }
@@ -861,7 +841,7 @@ function toStateNodeJSON(
           ...(namelist.length ? { namelist } : undefined)
         }
       })
-    } as InvokeJSON & { _nestedScxmlIR?: ScxmlIR };
+    };
   });
 
   const autoForwardIds = invokeElements.flatMap((element, index) =>
@@ -882,38 +862,22 @@ function toStateNodeJSON(
         ]
       : [];
   });
-  if (finalizers.length) {
-    for (const transitions of Object.values(on)) {
-      for (const transition of Array.isArray(transitions)
-        ? transitions
-        : [transitions]) {
-        transition._scxml = {
-          ...transition._scxml,
-          finalize: finalizers
-        };
-        transition.actions = [
-          ...finalizers.map((finalizer) => ({
-            type: 'scxml.finalize',
-            ...finalizer
-          })),
-          ...(transition.actions ?? [])
-        ];
+  if (finalizers.length || autoForwardIds.length) {
+    for (const transition of eventTransitions) {
+      if (finalizers.length) {
+        transition._scxml!.finalize = finalizers;
       }
-    }
-  }
-  if (autoForwardIds.length) {
-    for (const transitions of Object.values(on)) {
-      for (const transition of Array.isArray(transitions)
-        ? transitions
-        : [transitions]) {
-        transition.actions = [
-          ...autoForwardIds.map((invokeId) => ({
-            type: 'scxml.forward',
-            invokeId
-          })),
-          ...(transition.actions ?? [])
-        ];
-      }
+      transition.actions = [
+        ...autoForwardIds.map((invokeId) => ({
+          type: 'scxml.forward',
+          invokeId
+        })),
+        ...finalizers.map((finalizer) => ({
+          type: 'scxml.finalize',
+          ...finalizer
+        })),
+        ...(transition.actions ?? [])
+      ];
     }
   }
 
@@ -941,7 +905,12 @@ function toStateNodeJSON(
     ...(nodeJson.name === 'final' ? { type: 'final' } : undefined),
     ...(donedataConfig ? { _scxmlDonedata: donedataConfig } : undefined),
     ...(Object.keys(states).length ? { states } : undefined),
-    ...(Object.keys(on).length ? { on } : undefined),
+    ...(eventTransitions.length && {
+      on: {
+        '*':
+          eventTransitions.length === 1 ? eventTransitions[0] : eventTransitions
+      }
+    }),
     ...(always.length ? { always } : undefined),
     ...(entry.length ? { entry } : undefined),
     ...(exit?.length ? { exit } : undefined),
@@ -966,11 +935,11 @@ function compileScxmlElement(
   const binding =
     machineElement.attributes?.binding === 'late' ? 'late' : 'early';
   const data = collectDataDescriptors(machineElement, options);
-  const machineId = (machineElement.attributes?.name as string) || '(machine)';
+  // Without a `name`, the machine has no id (the empty id).
+  const machineId = (machineElement.attributes?.name as string) || '';
   const stateNodeJSON = toStateNodeJSON(
     machineElement,
     machineId,
-    undefined,
     binding,
     options
   );
@@ -1006,7 +975,7 @@ export function compileSCXML(
   xml: string,
   options: SCXMLConversionOptions = {}
 ): ScxmlIR {
-  const json = normalizeElementNames(parseXml(xml));
+  const json = parseXml(xml);
   return compileScxmlElement(json, options);
 }
 

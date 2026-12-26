@@ -38,7 +38,7 @@ const uploadMachine = uploadSetup.createMachine({
 
 <!-- state input replacement behavior from packages/core/src/stateUtils.ts and packages/core/test/stateInput.test.ts -->
 
-State input is available to the target state's `entry`, `exit`, `on`, `after`, `timeout`, `onTimeout` and `output` functions. An invoked actor's `invoke.input` function also receives the state input, so it can adapt the state data to the actor's input contract. A transition's `input` takes effect only when its target state is entered. A non-reentering transition to an already-active state preserves that state's current input; set `reenter: true` to exit and enter the state again with the new input.
+State input is available to the target state's `entry`, `exit`, `on`, `after`, `always`, `onDone`, `onError`, `timeout`, `onTimeout` and `output` functions. An invoked actor's `invoke.input` function also receives the state input, so it can adapt the state data to the actor's input contract, and so do the invoke's `onDone`, `onError`, `onSnapshot`, `onRejection` and `onTimeout` transitions. A transition's `input` takes effect only when its target state is entered. A non-reentering transition to an already-active state preserves that state's current input; set `reenter: true` to exit and enter the state again with the new input.
 
 ## Computing input
 
@@ -85,13 +85,42 @@ Each target's descendants still receive their own input from their normal
 `initial` transitions. Widened target arrays remain compatible with existing
 configurations.
 
+## Input lifetime
+
+State input lasts as long as its state is active. When the state exits, its input is removed, along with the inputs of its child states. Entering the state again without `input` gives it no input; the previous value does not come back.
+
+```ts
+const machine = createMachine({
+  initial: 'idle',
+  states: {
+    idle: {
+      on: {
+        UPLOAD: { target: 'uploading', input: { fileName: 'report.pdf' } }
+      }
+    },
+    uploading: {
+      on: { CANCEL: { target: 'idle' } }
+    }
+  }
+});
+
+const actor = createActor(machine).start();
+actor.send({ type: 'UPLOAD' });
+actor.getSnapshot().getInputs(); // { 'uploading': { fileName: 'report.pdf' } }
+
+actor.send({ type: 'CANCEL' });
+actor.getSnapshot().getInputs(); // {}
+```
+
+Persisted snapshots only include inputs for active states.
+
 ## Reading input from a snapshot
 
 `snapshot.getInputs()` returns the current inputs keyed by state node ID.
 
 ```ts
 const inputs = actor.getSnapshot().getInputs();
-inputs['(machine).uploading']; // { fileName: 'report.pdf' }
+inputs['uploading']; // { fileName: 'report.pdf' }
 ```
 
 Use state input for data that belongs to one state rather than to the whole machine:

@@ -1,4 +1,17 @@
-import { afterAll, assert, describe, describeWrapped, expect, it, layer } from "@effect/vitest"
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  beforeEach,
+  describe,
+  describeWrapped,
+  expect,
+  it,
+  layer,
+  makeMethods,
+  test,
+  type TestError
+} from "@effect/vitest"
 import * as testAssert from "@effect/vitest/utils"
 import { Clock, Context, Duration, Effect, Fiber, Layer, Schema } from "effect"
 import * as Arbitrary from "effect/Arbitrary"
@@ -13,12 +26,131 @@ it.live(
   () => Effect.acquireRelease(Effect.sync(() => expect(1).toEqual(1)), () => Effect.void)
 )
 
+describe("Effect test failures", { concurrent: false }, () => {
+  const errors: Array<TestError> = []
+
+  it.live.fails("fails with an object and dies with a string and AggregateErrors during cleanup", (ctx) =>
+    Effect.gen(function*() {
+      ctx.onTestFailed(({ task }) => {
+        errors.push(...task.result?.errors ?? [])
+      })
+      yield* Effect.addFinalizer(() => Effect.die(new AggregateError([new Error("first"), "second"])))
+      yield* Effect.addFinalizer(() => Effect.die(new AggregateError([], "empty")))
+      yield* Effect.addFinalizer(() => Effect.die("finalizer-defect"))
+      return yield* Effect.fail({ _tag: "Boom" })
+    }))
+
+  it("reports each failure to Vitest with a name, message and stack", () => {
+    assert.lengthOf(errors, 5)
+    assert.include(errors[0].message, "Boom")
+    assert.include(errors[1].message, "finalizer-defect")
+    assert.strictEqual(errors[2].message, "empty")
+    assert.strictEqual(errors[3].message, "first")
+    assert.strictEqual(errors[4].message, "second")
+    for (const error of errors) {
+      assert.isNotEmpty(error.name ?? "")
+      assert.isNotEmpty(error.stack ?? "")
+    }
+  })
+  const unprintable: Array<TestError> = []
+
+  it.live.fails("fails with an error that cannot be printed and dies in a finalizer", (ctx) =>
+    Effect.gen(function*() {
+      ctx.onTestFailed(({ task }) => {
+        unprintable.push(...task.result?.errors ?? [])
+      })
+      const error = new Error("unprintable")
+      error.toString = () => {
+        throw new Error("toString failed")
+      }
+      yield* Effect.addFinalizer(() => Effect.die(new Error("finalizer failed")))
+      return yield* Effect.fail(error)
+    }))
+
+  it("reports both failures", () => {
+    assert.deepStrictEqual(unprintable.map((error) => error.message), ["unprintable", "finalizer failed"])
+  })
+  const unconvertible: Array<TestError> = []
+  const throwingToJSON = (tag: string) => ({
+    _tag: tag,
+    toJSON() {
+      throw new Error("toJSON failed")
+    }
+  })
+
+  it.live.fails("fails and dies with values that cannot be converted to errors", (ctx) =>
+    Effect.gen(function*() {
+      ctx.onTestFailed(({ task }) => {
+        unconvertible.push(...task.result?.errors ?? [])
+      })
+      yield* Effect.addFinalizer(() =>
+        Effect.die(new AggregateError([throwingToJSON("Inner"), new Error("inner failed")]))
+      )
+      yield* Effect.addFinalizer(() => Effect.die(new Error("finalizer failed")))
+      return yield* Effect.fail(throwingToJSON("Boom"))
+    }))
+
+  it("reports each failure, with a fallback error for each value that cannot be converted", () => {
+    assert.deepStrictEqual(unconvertible.map((error) => error.message), [
+      "Unprintable failure",
+      "finalizer failed",
+      "Unprintable failure",
+      "inner failed"
+    ])
+    for (const error of unconvertible) {
+      assert.isNotEmpty(error.name ?? "")
+      assert.isNotEmpty(error.stack ?? "")
+    }
+  })
+  const serializable: Array<TestError> = []
+
+  it.live.fails("fails and dies with values whose toJSON returns null or a string", (ctx) =>
+    Effect.gen(function*() {
+      ctx.onTestFailed(({ task }) => {
+        serializable.push(...task.result?.errors ?? [])
+      })
+      yield* Effect.addFinalizer(() =>
+        Effect.die(new AggregateError([{ _tag: "Inner", toJSON: () => null }, new Error("inner failed")]))
+      )
+      yield* Effect.addFinalizer(() => Effect.die({ _tag: "Defect", toJSON: () => "defect-json" }))
+      return yield* Effect.fail({
+        _tag: "Declined",
+        message: "declined",
+        cause: { toJSON: () => null },
+        toJSON: () => null
+      })
+    }))
+
+  it("reports each failure with its name, message and stack", () => {
+    assert.lengthOf(serializable, 4)
+    assert.strictEqual(serializable[0].message, "declined")
+    assert.strictEqual(serializable[0].cause?.message, "null")
+    assert.isNotEmpty(serializable[0].cause?.name ?? "")
+    assert.isNotEmpty(serializable[0].cause?.stack ?? "")
+    assert.include(serializable[1].message, "defect-json")
+    assert.strictEqual(serializable[2].message, "null")
+    assert.strictEqual(serializable[3].message, "inner failed")
+    for (const error of serializable) {
+      assert.isNotEmpty(error.name ?? "")
+      assert.isNotEmpty(error.stack ?? "")
+    }
+  })
+})
+
 it("throws fails when the thunk does not throw", () => {
   expect(() => testAssert.throws(() => {})).toThrow()
 })
 
 it("throwsAsync fails when the promise resolves", async () => {
   await expect(testAssert.throwsAsync(() => Promise.resolve())).rejects.toThrow()
+})
+
+it("deepStrictEqual fails with the assertion diff when no message is given", () => {
+  expect(() => testAssert.deepStrictEqual({ a: 1 }, { a: 2 })).toThrow("Expected values to be strictly deep-equal")
+})
+
+it("notDeepStrictEqual fails with the assertion message when no message is given", () => {
+  expect(() => testAssert.notDeepStrictEqual({ a: 1 }, { a: 1 })).toThrow("not to be strictly deep-equal")
 })
 
 // each
@@ -52,6 +184,19 @@ it.effect.skipIf(false)("effect skipIf (false)", () => Effect.sync(() => expect(
 
 it.effect.runIf(true)("effect runIf (true)", () => Effect.sync(() => expect(1).toEqual(1)))
 it.effect.runIf(false)("effect runIf (false)", () => Effect.die("not run anyway"))
+
+// only
+
+it("only accesses the runner's only when called", () => {
+  const runner = new Proxy(test, {
+    get(target, property, receiver) {
+      if (property === "only") throw new Error("only is disabled")
+      return Reflect.get(target, property, receiver)
+    }
+  })
+  const { effect } = makeMethods(runner)
+  assert.throws(() => effect.only("focused", () => Effect.void), "only is disabled")
+})
 
 // chained helpers
 
@@ -185,6 +330,113 @@ describe("layer", () => {
     })
   })
 
+  describe("release with retried or repeated tests", () => {
+    const resources: Array<{ open: boolean }> = []
+    afterAll(() => {
+      expect(resources.map((resource) => resource.open)).toEqual([false, false])
+    })
+
+    class Resource extends Context.Service<Resource, { readonly open: boolean }>()("Resource") {
+      static layer = Layer.effect(Resource)(
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const resource = { open: true }
+            resources.push(resource)
+            return resource
+          }),
+          (resource) => Effect.sync(() => resource.open = false)
+        )
+      )
+    }
+
+    const assertOpen = Effect.map(Resource, (resource) => expect(resource.open).toEqual(true))
+
+    it.layer(Resource.layer)((it) => {
+      it.effect("retried", ({ task }) =>
+        Effect.andThen(
+          assertOpen,
+          task.result?.retryCount === 0 ? Effect.die("first attempt fails") : Effect.void
+        ), { retry: 1 })
+      it.effect("after retried", () => assertOpen)
+    })
+
+    it.layer(Resource.layer)((it) => {
+      it.effect("repeated", () => assertOpen, { repeats: 1 })
+      it.effect("after repeated", () => assertOpen)
+    })
+  })
+
+  describe("anonymous layer with nested suites", () => {
+    class Resource extends Context.Service<Resource, { readonly open: boolean }>()("NestedResource") {}
+
+    // Each scenario records its own acquisitions, so either can run alone.
+    const makeResource = () => {
+      const resources: Array<{ open: boolean }> = []
+      const layer = Layer.effect(Resource)(
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const resource = { open: true }
+            resources.push(resource)
+            return resource
+          }),
+          (resource) => Effect.sync(() => resource.open = false)
+        )
+      )
+      return { resources, layer }
+    }
+
+    describe("shared", { concurrent: false }, () => {
+      const { layer, resources } = makeResource()
+      const assertOpen = Effect.map(Resource, (resource) => expect(resource.open).toEqual(true))
+      afterAll(() => {
+        expect(resources.map((resource) => resource.open)).toEqual([false])
+      })
+
+      // A fresh layer is not memoized, so nested blocks must reuse the built services.
+      it.layer(Layer.fresh(layer), { excludeTestServices: true })((it) => {
+        it.layer(Layer.empty)("nested layer", (it) => {
+          it.effect("shares the resource", () => assertOpen)
+        })
+        it.effect("direct", () => assertOpen)
+        describe("nested describe", () => {
+          it.effect("runs before the release", () => assertOpen)
+        })
+      })
+    })
+
+    describe("released after nested blocks", () => {
+      const { layer, resources } = makeResource()
+      const openOnRelease: Array<boolean> = []
+      afterAll(() => {
+        expect(openOnRelease).toEqual([true])
+        expect(resources.map((resource) => resource.open)).toEqual([false])
+      })
+
+      it.layer(layer)((it) => {
+        it.layer(Layer.effectDiscard(
+          Effect.flatMap(
+            Resource,
+            (resource) => Effect.addFinalizer(() => Effect.sync(() => openOnRelease.push(resource.open)))
+          )
+        ))((it) => {
+          it.effect("uses both layers", () => Effect.void)
+        })
+      })
+    })
+
+    describe("built before a nested test", () => {
+      const { layer, resources } = makeResource()
+
+      it.layer(layer)((it) => {
+        describe("nested describe", () => {
+          it("builds the layer before the test", () => {
+            expect(resources).toHaveLength(1)
+          })
+        })
+      })
+    })
+  })
+
   describe("anonymous layer next to a Vitest fixture", () => {
     const withValue = it.extend("value", () => 1)
 
@@ -240,6 +492,83 @@ describeWrapped("describeWrapped", (it) => {
         assert.isTrue(task.suite?.tasks.includes(task))
         assert.strictEqual(yield* Foo, "foo")
       }))
+  })
+})
+
+describe("Effect hooks", () => {
+  let beforeAllRan = false
+  let beforeEachRan = false
+
+  beforeAll(() => Effect.sync(() => (beforeAllRan = true)))
+  beforeEach(() => Effect.sync(() => (beforeEachRan = true)))
+
+  it("runs Effects returned by beforeAll and beforeEach", () => {
+    assert.isTrue(beforeAllRan)
+    assert.isTrue(beforeEachRan)
+  })
+})
+
+describe("scoped Effect hooks", { concurrent: false }, () => {
+  const events: Array<string> = []
+  const resource = (name: string) =>
+    Effect.acquireRelease(
+      Effect.sync(() => events.push(`${name}:acquired`)),
+      () => Effect.sleep(10).pipe(Effect.andThen(Effect.sync(() => events.push(`${name}:released`))))
+    )
+
+  describe("suite", () => {
+    beforeAll(() => resource("all"))
+    beforeEach(() => resource("each"))
+
+    it("keeps hook resources alive during the test", () => {
+      assert.deepStrictEqual(events, ["all:acquired", "each:acquired"])
+    })
+
+    it("releases the beforeEach resource before the next test", () => {
+      assert.deepStrictEqual(events, ["all:acquired", "each:acquired", "each:released", "each:acquired"])
+    })
+  })
+
+  it("releases the beforeAll resource when the suite ends", () => {
+    assert.deepStrictEqual(events, [
+      "all:acquired",
+      "each:acquired",
+      "each:released",
+      "each:acquired",
+      "each:released",
+      "all:released"
+    ])
+  })
+
+  describe("failing hook", () => {
+    beforeEach(() => resource("failed").pipe(Effect.andThen(Effect.fail("boom"))))
+    it.fails("fails the test", () => {})
+  })
+
+  describe("hook returning a cleanup function", () => {
+    beforeEach(() => resource("cleanup").pipe(Effect.as(() => events.push("cleanup:ran"))))
+    it("runs the test", () => {})
+  })
+
+  describe("hook returning a throwing cleanup function", () => {
+    beforeEach(() =>
+      resource("throwing").pipe(Effect.as(() => {
+        throw new Error("cleanup failed")
+      }))
+    )
+    it.fails("reports the cleanup error", () => {})
+  })
+
+  it("closes the scope after a failure and after a returned cleanup function", () => {
+    assert.deepStrictEqual(events.slice(6), [
+      "failed:acquired",
+      "failed:released",
+      "cleanup:acquired",
+      "cleanup:ran",
+      "cleanup:released",
+      "throwing:acquired",
+      "throwing:released"
+    ])
   })
 })
 
@@ -342,6 +671,13 @@ it.effect.prop(
 )
 
 describe("property failures", () => {
+  it.prop(
+    "rejects Effect returns from synchronous properties",
+    [Schema.Int],
+    () => Effect.fail("must not silently pass") as unknown as void,
+    { fails: true }
+  )
+
   const Input = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))
   const pureDefectValues: Array<number> = []
   const effectDefectValues: Array<number> = []

@@ -25,6 +25,77 @@ const packageJson = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8
 const nativePackageName = `${packageJson.name}-${process.platform}-${process.arch}`
 const nativePackageDir = join(rootDir, "node_modules", nativePackageName)
 
+const nativeSceneSmoke = `
+const scene = await testing.createTestRenderer({
+  width: 16, height: 6, useMouse: true,
+  screenMode: "main-screen", externalOutputMode: "passthrough", consoleMode: "disabled",
+})
+try {
+  const failures = []
+  scene.renderer.on(core.CliRenderEvents.RENDER_ERROR, (event) => failures.push(event.error))
+  const box = new core.BoxRenderable(scene.renderer, {
+    width: 10, height: 3, border: true,
+    renderAfter(buffer) {
+      buffer.drawText("!", this.x + this.width - 2, this.y + 1, core.RGBA.fromHex("#ffffff"))
+    },
+  })
+  scene.renderer.root.add(box)
+  const text = new core.TextRenderable(scene.renderer, {
+    selectable: false, content: "text", alignSelf: "flex-start",
+  })
+  box.add(text)
+  let measureWidth = 6
+  text.setMeasureProvider(() => {
+    if (text.plainText.length === 0 || text.parent !== box) {
+      throw new Error("Packed native measurement lost read-only reentry")
+    }
+    return { width: measureWidth, height: 1 }
+  })
+  const editor = new core.TextareaRenderable(scene.renderer, { width: 8, height: 2, initialValue: "edit" })
+  scene.renderer.root.add(editor)
+  await scene.renderOnce()
+  if (text.width !== 6 || text.x !== 1 || text.y !== 1 || editor.y !== 3 ||
+      scene.renderer.hitTest(0, 0) !== box.num || scene.renderer.hitTest(text.x, text.y) !== text.num ||
+      !scene.captureCharFrame().includes("text") || !scene.captureCharFrame().includes("edit")) {
+    throw new Error("Packed native scene lost rendering, layout, measurement, or hit testing")
+  }
+  scene.renderer.currentRenderBuffer.withBuffers(({ char }) => {
+    if (char[0] !== 0x250c || char[scene.renderer.width + 8] !== 33) {
+      throw new Error("Packed native scene lost built-in or custom paint")
+    }
+  })
+
+  box.width = 12
+  measureWidth = 5
+  text.invalidateIntrinsicSize()
+  text.content = "next"
+  editor.gotoBufferEnd()
+  editor.insertText("!")
+  await scene.renderOnce()
+  if (box.width !== 12 || text.width !== 5 || editor.plainText !== "edit!" ||
+      !scene.captureCharFrame().includes("next") || !scene.captureCharFrame().includes("edit!")) {
+    throw new Error("Packed native scene lost layout, text, or editor mutation")
+  }
+
+  const failure = new Error("packed measurement failure")
+  const frames = scene.renderer.getNativeStats().nativeFrameCount
+  text.setMeasureProvider(() => { throw failure })
+  await scene.renderOnce()
+  if (failures.length !== 1 || failures[0] !== failure || scene.renderer.getNativeStats().nativeFrameCount !== frames) {
+    throw new Error("Packed native measurement failure escaped containment")
+  }
+  text.setMeasureProvider(() => ({ width: 4, height: 1 }))
+  await scene.renderOnce()
+  if (text.width !== 4 || failures.length !== 1 || !scene.captureCharFrame().includes("next") ||
+      scene.renderer.getNativeStats().nativeFrameCount !== frames + 1) {
+    throw new Error("Packed native measurement failed to recover")
+  }
+} finally {
+  scene.renderer.destroy()
+  await scene.renderer.closed
+}
+`
+
 const declarationPaths = ["index.d.ts", "node-assets.d.ts", "testing.d.ts", "lib/tree-sitter/parser.worker.d.ts"]
 
 function runCommand(
@@ -88,8 +159,13 @@ function ensureBuildArtifacts(): void {
   if (!existsSync(join(nativePackageDir, "LICENSE-GHOSTTY"))) {
     throw new Error("Native package is missing the Ghostty and Unicode license notices")
   }
+  // C and Rust hosts compile against the header and link the DLL through its import library, opentui.lib.
+  const missingCFiles = (process.platform === "win32" ? ["opentui.h", "opentui.lib"] : ["opentui.h"]).filter(
+    (name) => !existsSync(join(nativePackageDir, name)),
+  )
+  if (missingCFiles.length > 0) throw new Error(`Native package is missing ${missingCFiles.join(", ")}`)
   const leakedGhosttyFiles = readdirSync(nativePackageDir).filter(
-    (name) => name.includes("ghostty-vt") || name.endsWith(".a") || name.endsWith(".lib"),
+    (name) => name.includes("ghostty-vt") || name.endsWith(".a") || (name.endsWith(".lib") && name !== "opentui.lib"),
   )
   if (leakedGhosttyFiles.length > 0) {
     throw new Error(`Native package contains unbundled Ghostty artifacts: ${leakedGhosttyFiles.join(", ")}`)
@@ -114,6 +190,12 @@ function ensureBuildArtifacts(): void {
     if (!/\bgetBuildOptions\b/.test(elf)) {
       throw new Error("Packaged production native library lost its dynamic FFI exports")
     }
+    const plt = runCommand("objdump", ["-d", "-j", ".plt", nativeLibrary], rootDir, "Failed to read packaged PLT", {
+      stdio: "pipe",
+    }).stdout.toString("utf8")
+    const weakYoga = /\sFUNC\s+WEAK\s+DEFAULT\s+\d+\s+_ZN[rVKRO]*8facebook4yoga/
+    if (weakYoga.test(elf) || plt.includes("constrainMaxSizeForMode"))
+      throw new Error("Packaged native library calls Yoga's C++ helpers through the PLT")
     if (!elf.includes(".note.gnu.build-id") || !elf.includes(".gnu_debuglink")) {
       throw new Error("Packaged native ELF cannot be matched to its separate release symbols")
     }
@@ -292,15 +374,22 @@ const manifest = nodeAssets.getNodeAssets({
   arch: process.arch,
   ...(process.platform === "linux" ? { libc: "glibc" } : {}),
 })
-assert.equal(manifest.length, 14)
+assert.equal(manifest.length, 16)
 assert.deepEqual(
   manifest.map((asset) => asset.key),
   manifest.map((asset) => asset.key).toSorted(),
 )
 
-const buffer = core.OptimizedBuffer.create(2, 1, "unicode")
-assert.equal(buffer.width, 2)
-buffer.destroy()
+const owner = new core.ResourceContext({ objectCapacity: 16, renderCellsMax: 64 })
+try {
+  const buffer = core.OptimizedBuffer.create(2, 1, "unicode", { owner })
+  assert.equal(buffer.width, 2)
+  buffer.destroy()
+} finally {
+  owner.destroy()
+}
+
+${nativeSceneSmoke}
 
 const image = core.NativeImage.fromRgba(Uint8Array.of(1, 2, 3, 255), 1, 1)
 const raw = image.takeRaw()
@@ -405,6 +494,35 @@ function writeBunTest(bunDir: string): void {
     `import { describe, expect, test } from "bun:test"
 
 describe("${packageJson.name} dist smoke test", () => {
+  test("removes and destroys children from the other runtime bundle", async () => {
+    const core = await import(${JSON.stringify(packageJson.name)})
+    const otherCore = await import(new URL("./index.node.js", import.meta.resolve(${JSON.stringify(packageJson.name)})).href)
+    const { createTestRenderer } = await import(${JSON.stringify(`${packageJson.name}/testing`)})
+    const { renderer } = await createTestRenderer({ width: 20, height: 5 })
+
+    try {
+      const child = new otherCore.BoxRenderable(renderer, { id: "other-bundle-child" })
+      expect(child instanceof core.BaseRenderable).toBe(false)
+      expect(core.isRenderable(child)).toBe(true)
+
+      expect(renderer.root.add(child)).toBe(0)
+      renderer.root.remove(child)
+
+      expect(renderer.root.getChildren()).toEqual([])
+      expect(child.parent).toBeNull()
+      expect(child.isDestroyed).toBe(false)
+
+      renderer.root.add(child)
+      renderer.root.destroyRecursively()
+
+      expect(child.isDestroyed).toBe(true)
+      expect(child.parent).toBeNull()
+      expect(renderer.root.getChildren()).toEqual([])
+    } finally {
+      renderer.destroy()
+    }
+  })
+
   test("imports portable and Bun-only entrypoints", async () => {
     const core = await import(${JSON.stringify(packageJson.name)})
     const testing = await import(${JSON.stringify(`${packageJson.name}/testing`)})
@@ -450,6 +568,7 @@ describe("${packageJson.name} dist smoke test", () => {
     } finally {
       imported.dispose()
     }
+    ${nativeSceneSmoke}
   })
 })
 `,

@@ -1,5 +1,6 @@
 import {
   createReactiveSystem,
+  type Link,
   type ReactiveNode,
   ReactiveFlags
 } from './alien.ts';
@@ -11,7 +12,8 @@ import {
   Observer,
   ReducerAtom,
   ReadonlyAtom,
-  Subscription
+  Subscription,
+  SourceAtomConfig
 } from './types.ts';
 
 /** Returns `true` if `value` is an atom (has `get` and `subscribe` methods). */
@@ -24,25 +26,177 @@ export function isAtom(value: unknown): value is AnyAtom {
   );
 }
 
-interface InternalAtom<T> extends ReactiveNode {
-  _snapshot: T;
-  _update(getValue?: T | ((snapshot: T) => T)): boolean;
-  get(): T;
-  subscribe(observerOrFn: Observer<T> | ((value: T) => void)): Subscription;
+/**
+ * Monomorphic reactive node shared by writable atoms, computed atoms,
+ * and subscriptions so all graph traversals in `alien.ts` stay monomorphic.
+ */
+class SignalNode implements ReactiveNode {
+  deps: Link | undefined;
+  depsTail: Link | undefined;
+  subs: Link | undefined;
+  subsTail: Link | undefined;
+  flags: ReactiveFlags;
+  /** Current snapshot (atoms) or target `SignalNode` (subscriptions). */
+  _value: any;
+  /** Getter function (computed atoms) or observer/callback (subscriptions). */
+  _fn: any;
+  /** Comparator function (atoms) or `isFn` boolean (subscriptions). */
+  _compare: any;
+
+  constructor(flags: ReactiveFlags, value: any, fn: any, compare: any) {
+    this.deps = undefined;
+    this.depsTail = undefined;
+    this.subs = undefined;
+    this.subsTail = undefined;
+    this.flags = flags;
+    this._value = value;
+    this._fn = fn;
+    this._compare = compare;
+  }
 }
 
-const queuedEffects: (Effect | undefined)[] = [];
+interface ObservedMeta {
+  observers: number;
+  observedDeps: Set<SignalNode> | undefined;
+  activate: (() => void) | undefined;
+  deactivate: (() => void) | undefined;
+}
+
+// Observation follows live subscriptions, independently of cached dependency links.
+// Stored in a side table allocated only when `createSourceAtom` is used, keeping
+// `SignalNode` monomorphic and tree-shaking lifecycle reconciliation for ordinary atoms.
+let observedMeta: WeakMap<SignalNode, ObservedMeta>;
+let pendingObservedNodes: Set<SignalNode>;
+let pendingSources: Set<SignalNode>;
+let hasPendingSources = false;
+let operationDepth = 0;
+let settlingSources = false;
+let observeNode: typeof observe | undefined;
+let scheduleObservedNode: ((node: SignalNode) => void) | undefined;
+let settleObservedGraph: (() => void) | undefined;
+
+function getObservedMeta(node: SignalNode): ObservedMeta {
+  let meta = observedMeta.get(node);
+  if (meta === undefined) {
+    meta = {
+      observers: 0,
+      observedDeps: undefined,
+      activate: undefined,
+      deactivate: undefined
+    };
+    observedMeta.set(node, meta);
+  }
+  return meta;
+}
+
+function observe(node: SignalNode, change: number): void {
+  const meta = getObservedMeta(node);
+  meta.observers += change;
+  pendingObservedNodes.add(node);
+}
+
+function settleSources(): void {
+  if (operationDepth || settlingSources) {
+    return;
+  }
+  settlingSources = true;
+  let didThrow = false;
+  let firstError: unknown;
+  const failedSources = new Set<SignalNode>();
+  try {
+    while (pendingObservedNodes.size || pendingSources.size) {
+      // Reconcile the entire changed graph before starting or stopping resources.
+      for (const node of pendingObservedNodes) {
+        pendingObservedNodes.delete(node);
+        const meta = getObservedMeta(node);
+        const previous = meta.observedDeps;
+        const next = new Set<SignalNode>();
+        if (meta.observers) {
+          for (let link = node.deps; link; link = link.nextDep) {
+            next.add(link.dep as SignalNode);
+          }
+        }
+        meta.observedDeps = next.size ? next : undefined;
+        for (const dep of previous ?? []) {
+          if (!next.has(dep)) {
+            observe(dep, -1);
+          }
+        }
+        for (const dep of next) {
+          if (!previous?.has(dep)) {
+            observe(dep, 1);
+          }
+        }
+        if (meta.activate) {
+          pendingSources.add(node);
+        }
+      }
+      const node = pendingSources.values().next().value;
+      if (node) {
+        pendingSources.delete(node);
+        const meta = getObservedMeta(node);
+        if (failedSources.has(node) && meta.observers) {
+          continue;
+        }
+        try {
+          if (meta.observers) {
+            meta.activate!();
+          } else {
+            meta.deactivate!();
+          }
+        } catch (error) {
+          if (meta.observers) {
+            failedSources.add(node);
+          }
+          if (!didThrow) {
+            didThrow = true;
+            firstError = error;
+          }
+        }
+      }
+    }
+  } finally {
+    // Keep live failures eligible for the next operation, never this pass.
+    for (const node of failedSources) {
+      if (getObservedMeta(node).observers) {
+        pendingSources.add(node);
+      }
+    }
+    hasPendingSources =
+      pendingSources.size > 0 || pendingObservedNodes.size > 0;
+    settlingSources = false;
+  }
+  if (didThrow) {
+    throw firstError;
+  }
+}
+
+// Hold depth even before any source exists: user code can create the first one.
+function endOperation(): void {
+  if (!--operationDepth && settleObservedGraph !== undefined) {
+    settleObservedGraph();
+  }
+}
+
+function atomOperation<T>(fn: () => T): T {
+  ++operationDepth;
+  try {
+    return fn();
+  } finally {
+    endOperation();
+  }
+}
+
+const queuedEffects: (SignalNode | undefined)[] = [];
 let cycle = 0;
-const { link, unlink, propagate, checkDirty, shallowPropagate } =
+const { link, unlink, propagateRoot, checkDirty, shallowPropagate } =
   createReactiveSystem({
-    update(atom: InternalAtom<any>): boolean {
-      return atom._update();
-    },
-    notify(effect: Effect): void {
+    update: updateComputed,
+    notify(effect: SignalNode): void {
       queuedEffects[queuedEffectsLength++] = effect;
       effect.flags &= ~ReactiveFlags.Watching;
     },
-    unwatched(atom: InternalAtom<any>): void {
+    unwatched(atom: SignalNode): void {
       if (atom.depsTail !== undefined) {
         atom.depsTail = undefined;
         atom.flags = ReactiveFlags.Mutable | ReactiveFlags.Dirty;
@@ -53,14 +207,138 @@ const { link, unlink, propagate, checkDirty, shallowPropagate } =
 
 let notifyIndex = 0;
 let queuedEffectsLength = 0;
-let activeSub: ReactiveNode | undefined;
+let activeSub: SignalNode | undefined;
+const UNINITIALIZED: any = Symbol();
 
-function purgeDeps(sub: ReactiveNode) {
+function updateComputed(atom: SignalNode): boolean {
+  const prevSub = activeSub;
+  activeSub = atom;
+  ++cycle;
+  atom.depsTail = undefined;
+  atom.flags = ReactiveFlags.Mutable | ReactiveFlags.RecursedCheck;
+  let changed = false;
+  try {
+    const oldValue = atom._value;
+    // Call user callbacks through locals so `this` stays undefined.
+    const getter: (prev?: any) => any = atom._fn;
+    const compare: ((a: any, b: any) => boolean) | undefined = atom._compare;
+    const newValue = getter(oldValue === UNINITIALIZED ? undefined : oldValue);
+    if (
+      oldValue === UNINITIALIZED ||
+      (compare === undefined
+        ? !Object.is(oldValue, newValue)
+        : !compare(oldValue, newValue))
+    ) {
+      atom._value = newValue;
+      changed = true;
+    }
+  } finally {
+    activeSub = prevSub;
+    atom.flags &= ~ReactiveFlags.RecursedCheck;
+    if (atom._value === UNINITIALIZED) {
+      atom.flags |= ReactiveFlags.Dirty;
+    }
+    const depsTail = (atom as ReactiveNode).depsTail;
+    if (
+      depsTail !== undefined
+        ? depsTail.nextDep !== undefined
+        : atom.deps !== undefined
+    ) {
+      purgeDeps(atom);
+    } else if (scheduleObservedNode !== undefined) {
+      scheduleObservedNode(atom);
+    }
+  }
+  return changed;
+}
+
+function purgeDeps(sub: SignalNode): void {
   const depsTail = sub.depsTail;
   let dep = depsTail !== undefined ? depsTail.nextDep : sub.deps;
   while (dep !== undefined) {
     dep = unlink(dep, sub);
   }
+  if (scheduleObservedNode !== undefined) {
+    scheduleObservedNode(sub);
+  }
+}
+
+function reconcileComputedInner(atom: SignalNode): void {
+  const flags = atom.flags;
+  if (flags & ReactiveFlags.Dirty || checkDirty(atom.deps!, atom)) {
+    if (updateComputed(atom)) {
+      const subs = atom.subs;
+      if (subs !== undefined) {
+        shallowPropagate(subs);
+      }
+    }
+  } else {
+    atom.flags = flags & ~ReactiveFlags.Pending;
+  }
+}
+
+function reconcileComputed(atom: SignalNode): void {
+  ++operationDepth;
+  try {
+    reconcileComputedInner(atom);
+  } finally {
+    endOperation();
+  }
+}
+
+function notifySubscription(sub: SignalNode): void {
+  const flags = sub.flags;
+  if (flags === ReactiveFlags.None) {
+    return;
+  }
+  if (
+    flags & ReactiveFlags.Dirty ||
+    (flags & ReactiveFlags.Pending && checkDirty(sub.deps!, sub))
+  ) {
+    const atom = sub._value as SignalNode;
+    const prevSub = activeSub;
+    activeSub = undefined;
+    sub.flags = ReactiveFlags.Watching | ReactiveFlags.RecursedCheck;
+    try {
+      if (atom.flags & (ReactiveFlags.Dirty | ReactiveFlags.Pending)) {
+        reconcileComputed(atom);
+      }
+      if (sub._compare) {
+        const listener: (value: any) => void = sub._fn;
+        listener(atom._value);
+      } else {
+        (sub._fn as Observer<any>).next?.(atom._value);
+      }
+      if (
+        sub.flags !== ReactiveFlags.None &&
+        atom.flags & (ReactiveFlags.Dirty | ReactiveFlags.Pending)
+      ) {
+        reconcileComputed(atom);
+      }
+    } finally {
+      activeSub = prevSub;
+      if (sub.flags !== ReactiveFlags.None) {
+        sub.flags &= ~ReactiveFlags.RecursedCheck;
+        if (observeNode !== undefined && !observedMeta.get(sub)?.observers) {
+          observeNode(sub, 1);
+        }
+      }
+    }
+  } else {
+    sub.flags = ReactiveFlags.Watching;
+  }
+}
+
+function stopSubscription(sub: SignalNode): void {
+  if (sub.flags === ReactiveFlags.None) {
+    return;
+  }
+  if (observeNode !== undefined && observedMeta.get(sub)?.observers) {
+    observeNode(sub, -1);
+  }
+  sub.flags = ReactiveFlags.None;
+  sub.depsTail = undefined;
+  purgeDeps(sub);
 }
 
 function flush(): void {
@@ -71,9 +349,11 @@ function flush(): void {
       const effect = queuedEffects[notifyIndex]!;
       queuedEffects[notifyIndex++] = undefined;
       try {
-        effect.notify();
+        notifySubscription(effect);
       } catch (error) {
-        effect.flags |= ReactiveFlags.Watching | ReactiveFlags.Recursed;
+        if (effect.flags !== ReactiveFlags.None) {
+          effect.flags |= ReactiveFlags.Watching | ReactiveFlags.Recursed;
+        }
         if (!didThrow) {
           didThrow = true;
           firstError = error;
@@ -101,24 +381,115 @@ export interface AsyncAtomOptions {
   signal: AbortSignal;
 }
 
-function updateAsyncAtom<T>(
-  atom: InternalAtom<AsyncAtomState<T>>,
-  nextValue: AsyncAtomState<T>,
-  compare: (
-    previous: AsyncAtomState<T>,
-    next: AsyncAtomState<T>
-  ) => boolean = Object.is
-): void {
-  // Settling changes the value without recollecting the getter's dependencies.
-  if (!compare(atom._snapshot, nextValue)) {
-    atom._snapshot = nextValue;
-    const subs = atom.subs;
-    if (subs !== undefined) {
-      propagate(subs);
-      shallowPropagate(subs);
+function notifySubscribers(subs: Link): void {
+  ++operationDepth;
+  try {
+    propagateRoot(subs);
+    if (queuedEffectsLength > 0) {
       flush();
     }
+  } finally {
+    endOperation();
   }
+}
+
+function updateNodeSnapshot<T>(
+  node: SignalNode,
+  nextValue: T,
+  compare: (previous: T, next: T) => boolean = Object.is
+): void {
+  // Settling changes the value without recollecting the getter's dependencies.
+  if (!compare(node._value, nextValue)) {
+    node._value = nextValue;
+    const subs = node.subs;
+    if (subs !== undefined) {
+      notifySubscribers(subs);
+    }
+  }
+}
+
+function stopAndSettle(sub: SignalNode): void {
+  ++operationDepth;
+  try {
+    stopSubscription(sub);
+  } finally {
+    endOperation();
+  }
+}
+
+function subscribeNode<T>(
+  node: SignalNode,
+  get: () => T,
+  observerOrFn: Observer<T> | ((value: T) => void)
+): Subscription {
+  const sub = new SignalNode(
+    ReactiveFlags.Watching | ReactiveFlags.RecursedCheck,
+    node,
+    observerOrFn,
+    typeof observerOrFn === 'function'
+  );
+  const attach = () => {
+    const prevSub = activeSub;
+    activeSub = sub;
+    ++cycle;
+    try {
+      get();
+    } finally {
+      activeSub = prevSub;
+    }
+    sub.flags = ReactiveFlags.Watching;
+    if (observeNode !== undefined) {
+      observeNode(sub, 1);
+      scheduleObservedNode!(sub);
+    }
+  };
+  try {
+    ++operationDepth;
+    try {
+      attach();
+    } finally {
+      endOperation();
+    }
+  } catch (error) {
+    stopAndSettle(sub);
+    throw error;
+  }
+
+  return {
+    unsubscribe: () => stopAndSettle(sub)
+  };
+}
+
+function createComputedAtomInternal<T>(
+  getter: (prev?: T) => T,
+  compare: ((previous: T, next: T) => boolean) | undefined
+): { node: SignalNode; atom: ReadonlyAtom<T> } {
+  const node = new SignalNode(
+    ReactiveFlags.Mutable | ReactiveFlags.Dirty,
+    UNINITIALIZED,
+    getter,
+    compare === Object.is ? undefined : compare
+  );
+  const get = (): T => {
+    if (node.flags & (ReactiveFlags.Dirty | ReactiveFlags.Pending)) {
+      reconcileComputed(node);
+    }
+    if (activeSub !== undefined) {
+      link(node, activeSub, cycle);
+    }
+    const snapshot = node._value;
+    if (hasPendingSources && !operationDepth) {
+      settleObservedGraph!();
+    }
+    return snapshot;
+  };
+  return {
+    node,
+    atom: {
+      get,
+      subscribe: (observerOrFn) => subscribeNode(node, get, observerOrFn)
+    }
+  };
 }
 
 /**
@@ -131,45 +502,93 @@ export function createAsyncAtom<T>(
   getValue: (options: AsyncAtomOptions) => Promise<T>,
   options?: AtomOptions<AsyncAtomState<T>>
 ): ReadonlyAtom<AsyncAtomState<T>> {
-  const ref: { current?: InternalAtom<AsyncAtomState<T>> } = {};
   let currentController: AbortController | undefined;
   let currentRunId = 0;
 
-  const atom = createAtom<AsyncAtomState<T>>(() => {
+  const { node, atom } = createComputedAtomInternal<AsyncAtomState<T>>(() => {
     currentController?.abort();
 
     const controller = new AbortController();
     const runId = ++currentRunId;
     currentController = controller;
 
-    getValue({ signal: controller.signal }).then(
-      (data) => {
-        if (runId !== currentRunId || controller.signal.aborted) {
-          return;
-        }
-        updateAsyncAtom(
-          ref.current!,
-          { status: 'done', data },
-          options?.compare
-        );
-      },
-      (error) => {
-        if (runId !== currentRunId || controller.signal.aborted) {
-          return;
-        }
-        updateAsyncAtom(
-          ref.current!,
-          { status: 'error', error },
-          options?.compare
-        );
+    const reportError = (error: unknown) => {
+      if (runId !== currentRunId || controller.signal.aborted) {
+        return;
       }
-    );
+      const errorState: AsyncAtomState<T> = {
+        status: 'error',
+        error: error as Error
+      };
+      try {
+        updateNodeSnapshot(node, errorState, options?.compare);
+      } catch {
+        // Error delivery must not create another discarded rejection. If the
+        // comparator failed before publication, publish without it once.
+        if (
+          runId === currentRunId &&
+          !controller.signal.aborted &&
+          node._value !== errorState
+        ) {
+          try {
+            updateNodeSnapshot(node, errorState);
+          } catch {
+            // The error snapshot is committed before notifying observers.
+          }
+        }
+      }
+    };
+
+    getValue({ signal: controller.signal })
+      .then((data) => {
+        if (runId !== currentRunId || controller.signal.aborted) {
+          return;
+        }
+        updateNodeSnapshot(node, { status: 'done', data }, options?.compare);
+      }, reportError)
+      .catch(reportError);
 
     return { status: 'pending' } satisfies AsyncAtomState<T>;
-  }, options);
-  ref.current = atom as unknown as InternalAtom<AsyncAtomState<T>>;
+  }, options?.compare ?? Object.is);
 
   return atom;
+}
+
+function setSlow<T>(
+  node: SignalNode,
+  compare: (previous: T, next: T) => boolean,
+  valueOrFn: T | ((prev: T) => T)
+): void {
+  const apply = () => {
+    const oldValue = node._value;
+    const prevSub = activeSub;
+    activeSub = undefined;
+    let newValue: T;
+    let changed: boolean;
+    try {
+      newValue =
+        typeof valueOrFn === 'function'
+          ? (valueOrFn as (snapshot: T) => T)(oldValue)
+          : valueOrFn;
+      changed = !compare(oldValue, newValue);
+    } finally {
+      activeSub = prevSub;
+    }
+    if (changed) {
+      node._value = newValue;
+      const subs = node.subs;
+      if (subs !== undefined) {
+        notifySubscribers(subs);
+      }
+    }
+  };
+
+  ++operationDepth;
+  try {
+    apply();
+  } finally {
+    endOperation();
+  }
 }
 
 /**
@@ -189,128 +608,155 @@ export function createAtom<T>(
   valueOrFn: T | ((prev?: T) => T),
   optionsOrInput?: AtomOptions<T>
 ): Atom<T> | ReadonlyAtom<T> {
-  const isComputed = typeof valueOrFn === 'function';
-  const getter = valueOrFn as (prev?: T) => T;
+  const compare = optionsOrInput?.compare ?? Object.is;
 
-  // Create plain object atom
-  const atom: InternalAtom<T> = {
-    _snapshot: isComputed ? undefined! : valueOrFn,
+  if (typeof valueOrFn === 'function') {
+    return createComputedAtomInternal(valueOrFn as (prev?: T) => T, compare)
+      .atom;
+  }
 
-    subs: undefined,
-    subsTail: undefined,
-    deps: undefined,
-    depsTail: undefined,
-    flags: isComputed ? ReactiveFlags.None : ReactiveFlags.Mutable,
+  const node = new SignalNode(
+    ReactiveFlags.Mutable,
+    valueOrFn,
+    undefined,
+    compare
+  );
+  const isDefaultCompare = compare === Object.is;
+  const get = (): T => {
+    if (activeSub !== undefined) {
+      link(node, activeSub, cycle);
+    }
+    return node._value;
+  };
 
-    get(): T {
-      if (activeSub !== undefined) {
-        link(atom, activeSub, cycle);
-      }
-      return atom._snapshot;
-    },
-
-    subscribe(observerOrFn: Observer<T> | ((value: T) => void)) {
-      const observer =
-        typeof observerOrFn === 'function'
-          ? { next: observerOrFn }
-          : observerOrFn;
-      const observed = { current: false };
-      const e = effect(() => {
-        atom.get();
-        if (!observed.current) {
-          observed.current = true;
-        } else {
-          const prevSub = activeSub;
-          activeSub = undefined;
-          try {
-            observer.next?.(atom._snapshot);
-          } finally {
-            activeSub = prevSub;
+  return {
+    get,
+    subscribe: (observerOrFn) => subscribeNode(node, get, observerOrFn),
+    set(valueOrFn: T | ((prev: T) => T)): void {
+      if (typeof valueOrFn !== 'function' && isDefaultCompare) {
+        const oldValue = node._value;
+        if (!Object.is(oldValue, valueOrFn)) {
+          node._value = valueOrFn;
+          const subs = node.subs;
+          if (subs !== undefined) {
+            notifySubscribers(subs);
           }
-
-          // If the observer synchronously updates any of our deps we'll be
-          // marked as dirty preventing this effect from re-running. Request
-          // the value again to reconcile any dirty deps.
-          atom.get();
         }
-      });
-
-      return {
-        unsubscribe: () => {
-          e.stop();
+        if (hasPendingSources && !operationDepth) {
+          settleObservedGraph!();
         }
-      };
-    },
-    _update(getValue?: T | ((snapshot: T) => T)): boolean {
-      const prevSub = activeSub;
-      const compare = optionsOrInput?.compare ?? Object.is;
-      activeSub = isComputed ? atom : undefined;
-      ++cycle;
-      atom.depsTail = undefined;
-      if (isComputed) {
-        atom.flags = ReactiveFlags.Mutable | ReactiveFlags.RecursedCheck;
+        return;
       }
-      try {
-        const oldValue = atom._snapshot;
-        const newValue =
-          typeof getValue === 'function'
-            ? (getValue as (snapshot: T) => T)(oldValue)
-            : getValue === undefined && isComputed
-              ? getter(oldValue)
-              : getValue!;
-        if (oldValue === undefined || !compare(oldValue, newValue)) {
-          atom._snapshot = newValue;
-          return true;
-        }
-        return false;
-      } finally {
-        activeSub = prevSub;
-        if (isComputed) {
-          atom.flags &= ~ReactiveFlags.RecursedCheck;
-        }
-        purgeDeps(atom);
-      }
+      setSlow(node, compare, valueOrFn);
+    }
+  };
+}
+
+/**
+ * Creates a read-only atom backed by an external snapshot source.
+ *
+ * The listener is shared by direct and derived subscriptions. Plain reads do
+ * not subscribe; the last consumer leaving synchronously releases the listener.
+ */
+export function createSourceAtom<T>(
+  source: SourceAtomConfig<T>,
+  options?: AtomOptions<T>
+): ReadonlyAtom<T> {
+  observedMeta ??= new WeakMap();
+  pendingObservedNodes ??= new Set();
+  pendingSources ??= new Set();
+  observeNode = observe;
+  scheduleObservedNode = (node) => {
+    const meta = observedMeta.get(node);
+    if (meta !== undefined && (meta.observers || meta.observedDeps)) {
+      pendingObservedNodes.add(node);
+    }
+  };
+  settleObservedGraph = settleSources;
+
+  const compare = options?.compare ?? Object.is;
+  const node = new SignalNode(
+    ReactiveFlags.Mutable,
+    undefined,
+    undefined,
+    compare
+  );
+  let initialized = false;
+  let currentRun: object | undefined;
+  let subscription: Subscription | undefined;
+
+  const readSnapshot = (): T => {
+    const previous = activeSub;
+    activeSub = undefined;
+    try {
+      return source.getSnapshot();
+    } finally {
+      activeSub = previous;
+    }
+  };
+  const refresh = (): void => {
+    const value = readSnapshot();
+    if (!initialized) {
+      initialized = true;
+      node._value = value;
+    } else {
+      updateNodeSnapshot(node, value, options?.compare);
     }
   };
 
-  if (isComputed) {
-    atom.flags = ReactiveFlags.Mutable | ReactiveFlags.Dirty;
-    atom.get = function (): T {
-      const flags = atom.flags;
-      if (
-        flags & ReactiveFlags.Dirty ||
-        (flags & ReactiveFlags.Pending && checkDirty(atom.deps!, atom))
-      ) {
-        if (atom._update()) {
-          const subs = atom.subs;
-          if (subs !== undefined) {
-            shallowPropagate(subs);
-          }
-        }
-      } else if (flags & ReactiveFlags.Pending) {
-        atom.flags = flags & ~ReactiveFlags.Pending;
+  const get = (): T =>
+    atomOperation(() => {
+      if (!currentRun) {
+        refresh();
       }
       if (activeSub !== undefined) {
-        link(atom, activeSub, cycle);
+        link(node, activeSub, cycle);
       }
-      return atom._snapshot;
-    };
-  } else {
-    (atom as unknown as Atom<T>).set = function (
-      valueOrFn: T | ((prev: T) => T)
-    ): void {
-      if (atom._update(valueOrFn)) {
-        const subs = atom.subs;
-        if (subs !== undefined) {
-          propagate(subs);
-          shallowPropagate(subs);
-          flush();
-        }
-      }
-    };
-  }
+      return node._value;
+    });
 
-  return atom as unknown as Atom<T> | ReadonlyAtom<T>;
+  const meta = getObservedMeta(node);
+  meta.activate = () => {
+    if (currentRun) {
+      return;
+    }
+    const run = {};
+    currentRun = run;
+    let subscribing = true;
+    const previous = activeSub;
+    activeSub = undefined;
+    try {
+      // Attach before reading, so changes during registration cannot be lost.
+      const result = source.subscribe(() => {
+        if (currentRun === run && !subscribing) {
+          atomOperation(refresh);
+        }
+      });
+      subscription =
+        typeof result === 'function' ? { unsubscribe: result } : result;
+      subscribing = false;
+      refresh();
+    } catch (error) {
+      currentRun = undefined;
+      const release = subscription;
+      subscription = undefined;
+      release?.unsubscribe();
+      throw error;
+    } finally {
+      activeSub = previous;
+    }
+  };
+  meta.deactivate = () => {
+    currentRun = undefined;
+    const release = subscription;
+    subscription = undefined;
+    release?.unsubscribe();
+  };
+
+  return {
+    get,
+    subscribe: (observerOrFn) => subscribeNode(node, get, observerOrFn)
+  };
 }
 
 /**
@@ -352,8 +798,8 @@ export function createReducerAtom<TState, TEvent>(
   const atom = createAtom(initialValue, options);
 
   return {
-    get: atom.get.bind(atom),
-    subscribe: atom.subscribe.bind(atom),
+    get: atom.get,
+    subscribe: atom.subscribe,
     send(event) {
       const prevSub = activeSub;
       activeSub = undefined;
@@ -366,55 +812,4 @@ export function createReducerAtom<TState, TEvent>(
       atom.set(nextState);
     }
   };
-}
-
-interface Effect extends ReactiveNode {
-  notify(): void;
-  stop(): void;
-}
-
-function effect<T>(fn: () => T): Effect {
-  const run = (): T => {
-    const prevSub = activeSub;
-    activeSub = effectObj;
-    ++cycle;
-    effectObj.depsTail = undefined;
-    effectObj.flags = ReactiveFlags.Watching | ReactiveFlags.RecursedCheck;
-    try {
-      return fn();
-    } finally {
-      activeSub = prevSub;
-      effectObj.flags &= ~ReactiveFlags.RecursedCheck;
-      purgeDeps(effectObj);
-    }
-  };
-  const effectObj: Effect = {
-    deps: undefined,
-    depsTail: undefined,
-    subs: undefined,
-    subsTail: undefined,
-    flags: ReactiveFlags.Watching | ReactiveFlags.RecursedCheck,
-
-    notify(): void {
-      const flags = this.flags;
-      if (
-        flags & ReactiveFlags.Dirty ||
-        (flags & ReactiveFlags.Pending && checkDirty(this.deps!, this))
-      ) {
-        run();
-      } else {
-        this.flags = ReactiveFlags.Watching;
-      }
-    },
-
-    stop(): void {
-      this.flags = ReactiveFlags.None;
-      this.depsTail = undefined;
-      purgeDeps(this);
-    }
-  };
-
-  run();
-
-  return effectObj;
 }

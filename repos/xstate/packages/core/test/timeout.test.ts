@@ -12,6 +12,88 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('long delays with the default clock', () => {
+  const nativeTimerLimit = 2147483647;
+  const duration = nativeTimerLimit * 2 + 10;
+  const machine = createMachine({
+    initial: 'waiting',
+    states: {
+      waiting: {
+        after: { [duration]: { target: 'expired' } },
+        on: { CANCEL: { target: 'canceled' } }
+      },
+      expired: {},
+      canceled: {}
+    }
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout']
+    });
+  });
+
+  it('waits for the full delay across multiple native timers', () => {
+    const actor = createActor(machine).start();
+
+    vi.advanceTimersByTime(nativeTimerLimit);
+    expect(actor.getSnapshot().value).toBe('waiting');
+    expect(vi.getTimerCount()).toBe(1);
+
+    vi.advanceTimersByTime(nativeTimerLimit + 9);
+    expect(actor.getSnapshot().value).toBe('waiting');
+
+    vi.advanceTimersByTime(1);
+    expect(actor.getSnapshot().value).toBe('expired');
+    expect(vi.getTimerCount()).toBe(0);
+    actor.stop();
+  });
+
+  it.each([0, nativeTimerLimit])(
+    'clears the pending native timer on state exit after %i ms',
+    (elapsed) => {
+      const actor = createActor(machine).start();
+
+      vi.advanceTimersByTime(elapsed);
+      expect(actor.getSnapshot().value).toBe('waiting');
+      expect(vi.getTimerCount()).toBe(1);
+
+      actor.send({ type: 'CANCEL' });
+      expect(vi.getTimerCount()).toBe(0);
+
+      vi.advanceTimersByTime(duration);
+      expect(actor.getSnapshot().value).toBe('canceled');
+      actor.stop();
+    }
+  );
+
+  it('clears a rearmed async deadline when the actor stops', () => {
+    let signal: AbortSignal | undefined;
+    const actor = createActor(
+      createAsyncLogic({
+        timeout: '720h',
+        run: ({ signal: runSignal }) => {
+          signal = runSignal;
+          return new Promise<never>(() => {});
+        }
+      })
+    );
+    actor.subscribe({ error: () => {} });
+    actor.start();
+
+    vi.advanceTimersByTime(nativeTimerLimit);
+    expect(actor.getSnapshot().status).toBe('active');
+    expect(vi.getTimerCount()).toBe(1);
+
+    actor.stop();
+    expect(signal?.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+
+    vi.advanceTimersByTime(2592000000);
+    expect(actor.getSnapshot().status).toBe('stopped');
+  });
+});
+
 describe('async logic timeout', () => {
   it('aborts and errors when createAsyncLogic exceeds its timeout', () => {
     vi.useFakeTimers();
@@ -39,6 +121,25 @@ describe('async logic timeout', () => {
         error: expect.any(TimeoutError)
       })
     );
+  });
+
+  it('clears the timeout timer when run throws synchronously instead of returning a rejected promise', async () => {
+    vi.useFakeTimers();
+
+    const logic = createAsyncLogic({
+      timeout: '30s',
+      run: () => {
+        throw new Error('not configured');
+      }
+    });
+    const actor = createActor(logic);
+    actor.subscribe({ error: () => {} });
+
+    actor.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(actor.getSnapshot().status).toBe('error');
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 
@@ -70,9 +171,27 @@ describe('state-level timeout', () => {
     vi.advanceTimersByTime(600);
     expect(actor.getSnapshot().value).toBe('escalated');
     expect(timeoutSpy).toHaveBeenCalledWith({
-      type: 'xstate.timeout',
-      stateId: '(machine).waiting'
+      type: 'xstate.timeout.state',
+      stateId: 'waiting'
     });
+  });
+
+  it('accepts a compound fractional duration string', () => {
+    const [, effects] = initialTransition(
+      createMachine({
+        initial: 'waiting',
+        states: {
+          waiting: {
+            timeout: '1m0.5s',
+            onTimeout: { target: 'expired' }
+          },
+          expired: {}
+        }
+      })
+    );
+
+    expect(effects).toHaveLength(1);
+    expect(effects[0]).toMatchObject({ type: '@xstate.raise', delay: 60500 });
   });
 
   it('cancels the timeout when the state is exited by another event', () => {
@@ -508,7 +627,7 @@ describe('invoke-level timeout', () => {
       }
     });
     const [working] = initialTransition(machine);
-    const child = working.children.child;
+    const child = working.children.child!;
 
     const [timedOut] = transition(machine, working, {
       type: 'xstate.timeout.actor',

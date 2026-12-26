@@ -74,7 +74,7 @@ console.log(result);
 
 - `waitFor` fails with `ActorStoppedError` if the actor stops or errors before matching. Its timeout fails with Effect's `Cause.TimeoutError`.
 - `join` fails with `snapshot.error` when the actor errors, or `ActorStoppedError` when it stops without output.
-- `join` on `fromEffect` logic preserves the Effect's typed error. A machine's error type is `unknown`: actions can throw arbitrary values and unhandled child errors can fail the machine.
+- `join` on `createEffectLogic` logic preserves the Effect's typed error. A machine's error type is `unknown`: actions can throw arbitrary values and unhandled child errors can fail the machine.
 - Model expected domain outcomes as final states with output. Handle unexpected machine errors with `Effect.catch`, or use `Effect.orDie` to treat them as defects.
 
 </details>
@@ -120,7 +120,7 @@ console.log(result); // [{ type: 'reminder', message: 'Review pending' }]
 
 ## Inspect execution
 
-`inspect(actor)` streams [inspection events](../../../docs/inspection.md) for the actor's system. Use `Stream.runForEach(inspect(actor), ...)` to record actor creation and transitions. Start that consumer before the events you want to inspect, and keep it in the same scope as the actor.
+`inspect(actor)` streams [inspection events](../../../docs/inspection.md) for the actor's system. Use `Stream.runForEach(inspect(actor), ...)` to record actor creation and transitions. Start that consumer before the events you want to inspect, and keep it in the same scope as the actor. Subscribing does not replay announcements for actors that already exist.
 
 For a visual inspector, forward `actor.inspect` events through the SDK's `actor`, `event` and `snapshot` methods, using session IDs to identify actors across execution steps. This demo uses the optional `INSPECT=1` flag and releases the subscription and inspector with its Effect scope:
 
@@ -132,14 +132,14 @@ import { Effect } from 'effect';
 import type { Snapshot } from 'xstate';
 import {
   createEffectActor,
-  fromEffect,
+  createEffectLogic,
   join,
   send,
   setupEffect
 } from '@xstate/effect';
 
 const reviewMachine = setupEffect({
-  actors: { publish: fromEffect(Effect.succeed('Release published')) }
+  actors: { publish: createEffectLogic(Effect.succeed('Release published')) }
 }).createMachine({
   id: 'releaseReview',
   output: () => 'Release published',

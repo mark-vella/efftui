@@ -1,16 +1,17 @@
 import * as AiError from "effect/ai/AiError"
-import type * as Response from "effect/ai/Response"
-import * as Duration from "effect/Duration"
+import * as Clock from "effect/Clock"
+import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import type * as Sse from "effect/encoding/Sse"
 import { dual } from "effect/Function"
+import * as Headers from "effect/http/Headers"
 import type * as HttpClientError from "effect/http/HttpClientError"
-import type * as HttpClientRequest from "effect/http/HttpClientRequest"
 import type * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Redactable from "effect/Redactable"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import type { AnthropicErrorMetadata } from "../AnthropicError.ts"
 import type * as Generated from "../Generated.ts"
@@ -24,7 +25,10 @@ export const AnthropicErrorBody = Schema.Struct({
   type: Schema.Literal("error"),
   error: Schema.Struct({
     type: Schema.String,
-    message: Schema.String
+    message: Schema.String,
+    details: Schema.optionalKey(Schema.NullOr(Schema.Struct({
+      error_code: Schema.optionalKey(Schema.String)
+    })))
   })
 })
 
@@ -34,8 +38,23 @@ export type AnthropicClientErrorBody = {
   readonly error: {
     readonly type: string
     readonly message: string
+    readonly details?: {
+      readonly error_code?: string
+    } | null
   }
   readonly request_id: string | null
+}
+
+const makeMetadata = (
+  error: AnthropicClientErrorBody["error"] | undefined,
+  requestId: string | null
+): AnthropicErrorMetadata => {
+  const errorCode = error?.details?.error_code
+  return {
+    errorType: error?.type ?? null,
+    ...(errorCode === undefined ? undefined : { errorCode }),
+    requestId
+  }
 }
 
 // =============================================================================
@@ -50,7 +69,7 @@ export const mapSchemaError = dual<
   AiError.make({
     module: "AnthropicClient",
     method,
-    reason: AiError.InvalidOutputError.fromSchemaError(error)
+    reason: AiError.InvalidResponseError.fromSchemaError(error)
   }))
 
 /** @internal */
@@ -61,31 +80,37 @@ export const mapSseError = dual<
   AiError.make({
     module: "AnthropicClient",
     method,
-    reason: new AiError.InvalidOutputError({ description: error.message })
+    reason: new AiError.InvalidResponseError({ description: error.message })
   }))
+
+type ClientError = Generated.AnthropicClientError<string, AnthropicClientErrorBody>
 
 /** @internal */
 export const mapClientError = dual<
-  (method: string) => (error: Generated.AnthropicClientError<string, AnthropicClientErrorBody>) => AiError.AiError,
-  (error: Generated.AnthropicClientError<string, AnthropicClientErrorBody>, method: string) => AiError.AiError
->(2, (error, method) => {
-  const { request, response, cause } = error
-  const status = response.status
-  const headers = response.headers as Record<string, string>
-  const metadata: AnthropicErrorMetadata = {
-    errorType: cause.error.type,
-    requestId: cause.request_id
-  }
-  const http = buildHttpContext({ request, response, body: JSON.stringify(cause) })
-  const reason = mapStatusCodeToReason({
-    status,
-    headers,
-    message: cause.error.message,
-    metadata,
-    http
+  (method: string) => (error: ClientError) => Effect.Effect<never, AiError.AiError>,
+  (error: ClientError, method: string) => Effect.Effect<never, AiError.AiError>
+>(
+  2,
+  Effect.fnUntraced(function*(error: ClientError, method: string) {
+    const now = yield* Clock.currentTimeMillis
+    const { request, response, cause } = error
+    const status = response.status
+    const headers = response.headers as Record<string, string>
+    const metadata = makeMetadata(cause.error, cause.request_id)
+    const http = buildHttpContext({ response, body: JSON.stringify(cause) })
+    const reason = mapStatusCodeToReason({
+      now,
+      status,
+      method: request.method,
+      url: request.url,
+      headers,
+      message: cause.error.message,
+      metadata,
+      http
+    })
+    return yield* AiError.make({ module: "AnthropicClient", method, reason })
   })
-  return AiError.make({ module: "AnthropicClient", method, reason })
-})
+)
 
 /** @internal */
 export const mapHttpClientError = dual<
@@ -94,37 +119,15 @@ export const mapHttpClientError = dual<
 >(2, (error, method) => {
   const reason = error.reason
   switch (reason._tag) {
-    case "TransportError": {
-      return Effect.fail(AiError.make({
-        module: "AnthropicClient",
-        method,
-        reason: new AiError.NetworkError({
-          reason: "TransportError",
-          description: reason.description,
-          request: buildHttpRequestDetails(reason.request)
-        })
-      }))
-    }
-    case "EncodeError": {
-      return Effect.fail(AiError.make({
-        module: "AnthropicClient",
-        method,
-        reason: new AiError.NetworkError({
-          reason: "EncodeError",
-          description: reason.description,
-          request: buildHttpRequestDetails(reason.request)
-        })
-      }))
-    }
+    case "TransportError":
+    case "EncodeError":
     case "InvalidUrlError": {
       return Effect.fail(AiError.make({
         module: "AnthropicClient",
         method,
-        reason: new AiError.NetworkError({
-          reason: "InvalidUrlError",
-          description: reason.description,
-          request: buildHttpRequestDetails(reason.request)
-        })
+        reason: AiError.NetworkError.fromHttpClientError(
+          error as HttpClientError.HttpClientError & { readonly reason: typeof reason }
+        )
       }))
     }
     case "StatusCodeError": {
@@ -176,17 +179,18 @@ const mapStatusCodeError = Effect.fnUntraced(function*(
   } catch {
     json = undefined
   }
-  const decoded = Schema.decodeUnknownOption(AnthropicErrorBody)(json)
+  const decoded = Option.getOrUndefined(Schema.decodeUnknownOption(AnthropicErrorBody)(json))
 
+  const now = yield* Clock.currentTimeMillis
   const reason = mapStatusCodeToReason({
+    now,
     status,
+    method: request.method,
+    url: request.url,
     headers,
-    message: Option.isSome(decoded) ? decoded.value.error.message : undefined,
-    http: buildHttpContext({ request, response, body }),
-    metadata: {
-      errorType: Option.isSome(decoded) ? decoded.value.error.type : null,
-      requestId: requestId ?? null
-    }
+    message: decoded?.error.message,
+    http: buildHttpContext({ response, body }),
+    metadata: makeMetadata(decoded?.error, requestId ?? null)
   })
 
   return yield* AiError.make({ module: "AnthropicClient", method, reason })
@@ -196,16 +200,16 @@ const mapStatusCodeError = Effect.fnUntraced(function*(
 // Rate Limits
 // =============================================================================
 
+const retryAfterFromHeader = (raw: string, now: number): Duration.Duration | undefined => {
+  const retryAfter = Headers.parseRetryAfter(raw)
+  return Result.isSuccess(retryAfter) ? Headers.retryAfterDelay(retryAfter.success, now) : undefined
+}
+
 /** @internal */
-export const parseRateLimitHeaders = (headers: Record<string, string>) => {
+export const parseRateLimitHeaders = (headers: Record<string, string>, now: number) => {
   const retryAfterRaw = headers["retry-after"]
-  let retryAfter: Duration.Duration | undefined
-  if (Predicate.isNotUndefined(retryAfterRaw)) {
-    const parsed = Number.parse(retryAfterRaw)
-    if (Option.isSome(parsed)) {
-      retryAfter = Duration.seconds(parsed.value)
-    }
-  }
+  // an invalid Retry-After is treated as absent
+  const retryAfter = retryAfterRaw === undefined ? undefined : retryAfterFromHeader(retryAfterRaw, now)
   const requestsLimitRaw = headers["anthropic-ratelimit-requests-limit"]
   const requestsRemainingRaw = headers["anthropic-ratelimit-requests-remaining"]
   const tokensLimitRaw = headers["anthropic-ratelimit-tokens-limit"]
@@ -230,23 +234,10 @@ export const parseRateLimitHeaders = (headers: Record<string, string>) => {
 // =============================================================================
 
 /** @internal */
-export const buildHttpRequestDetails = (
-  request: HttpClientRequest.HttpClientRequest
-): typeof Response.HttpRequestDetails.Type => ({
-  method: request.method,
-  url: request.url,
-  urlParams: Array.from(request.urlParams),
-  hash: Option.getOrUndefined(request.hash),
-  headers: Redactable.redact(request.headers) as Record<string, string>
-})
-
-/** @internal */
 export const buildHttpContext = (params: {
-  readonly request: HttpClientRequest.HttpClientRequest
   readonly response?: HttpClientResponse.HttpClientResponse
   readonly body?: string | undefined
 }): typeof AiError.HttpContext.Type => ({
-  request: buildHttpRequestDetails(params.request),
   response: Predicate.isNotUndefined(params.response)
     ? {
       status: params.response.status,
@@ -261,8 +252,12 @@ export const buildHttpContext = (params: {
 // =============================================================================
 
 /** @internal */
-export const mapStatusCodeToReason = ({ status, headers, message, metadata, http }: {
+export const mapStatusCodeToReason = ({ status, method, url, headers, message, metadata, http, now }: {
   readonly status: number
+  /** Current time in epoch milliseconds, used to measure a Retry-After date. */
+  readonly now: number
+  readonly method: string
+  readonly url: string
   readonly headers: Record<string, string>
   readonly message: string | undefined
   readonly metadata: AnthropicErrorMetadata
@@ -271,8 +266,8 @@ export const mapStatusCodeToReason = ({ status, headers, message, metadata, http
   const errorDescription = AiError.buildErrorDescription({
     status,
     message,
-    method: http.request.method,
-    url: http.request.url,
+    method,
+    url,
     errorType: metadata.errorType,
     requestId: metadata.requestId,
     body: http.body
@@ -289,6 +284,11 @@ export const mapStatusCodeToReason = ({ status, headers, message, metadata, http
       return new AiError.AuthenticationError({
         kind: "InvalidKey",
         description: errorDescription,
+        metadata: { anthropic: metadata },
+        http
+      })
+    case 402:
+      return new AiError.QuotaExhaustedError({
         metadata: { anthropic: metadata },
         http
       })
@@ -312,7 +312,14 @@ export const mapStatusCodeToReason = ({ status, headers, message, metadata, http
         http
       })
     case 429: {
-      const { retryAfter, ...rateLimitMetadata } = parseRateLimitHeaders(headers)
+      // The organization reached its usage tier's monthly spend limit, so retrying fails until the limit resets
+      if (metadata.errorCode === "enforced_spend_limit_reached") {
+        return new AiError.QuotaExhaustedError({
+          metadata: { anthropic: metadata },
+          http
+        })
+      }
+      const { retryAfter, ...rateLimitMetadata } = parseRateLimitHeaders(headers, now)
       return new AiError.RateLimitError({
         retryAfter,
         metadata: {

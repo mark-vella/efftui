@@ -36,6 +36,10 @@ let compiler: CompileSource | undefined
 /** @internal */
 export let compilerAdaptersEnabled = false
 
+// Custom decoders can supply values for missing fields, even on a plain optional schema.
+/** @internal */
+export let hasCustomDecoders = false
+
 function activateCompilerAdapters(): void {
   compilerAdaptersEnabled = true
 }
@@ -58,6 +62,7 @@ export interface Entry {
   readonly is?: Is | undefined
   readonly decode?: Decode | undefined
   readonly make?: Make | undefined
+  readonly compiledMakeEffect?: Parser | undefined
   readonly decodeEffect: Parser
   readonly parser: Parser
   readonly makeEffect: Parser
@@ -117,6 +122,10 @@ class CompilerEntry extends InterpretedEntry {
     return this.save("make", this.operation("make"))
   }
 
+  get compiledMakeEffect(): Parser | undefined {
+    return this.save("compiledMakeEffect", this.operation("makeEffect"))
+  }
+
   override get decodeEffect(): Parser {
     return this.save(
       "decodeEffect",
@@ -132,7 +141,7 @@ class CompilerEntry extends InterpretedEntry {
   }
 
   override get makeEffect(): Parser {
-    const makeEffect = this.operation("makeEffect")
+    const makeEffect = this.compiledMakeEffect
     if (makeEffect !== undefined) return this.save("makeEffect", makeEffect)
     const child = (ast: SchemaAST.AST): Parser => lazyParser(this.resolve, ast, "makeEffect")
     return this.save(
@@ -173,7 +182,7 @@ export function lazyParser(
     return entry[operation]
   }
   let parser: Parser | undefined
-  return (input, options) => (parser ??= entry[operation])(input, options)
+  return (input, options, mode, output, index) => (parser ??= entry[operation])(input, options, mode, output, index)
 }
 
 /** @internal */
@@ -189,22 +198,33 @@ export function resolve(ast: SchemaAST.AST): Entry {
 
 /** @internal */
 export function set(ast: SchemaAST.AST, decoder: DecoderSource | undefined, resolveChild: Resolve = resolve): Entry {
-  if (decoder !== undefined) activateCompilerAdapters()
-  const entry = new CompilerEntry(ast, decoder, resolveChild)
-  cache.set(ast, entry)
-  return entry
+  if (decoder === undefined) return setCompiler(ast, undefined, resolveChild)
+  hasCustomDecoders = true
+  // Keep the internal parser mode out of user callbacks, including lazy operations.
+  const compile: Compile = (_, __, key) => {
+    const operation = decoder[key]
+    if (operation === undefined || key !== "decodeEffect" && key !== "makeEffect") return operation
+    return ((input: unknown, options: SchemaAST.ParseOptions) => operation(input, options)) as typeof operation
+  }
+  return setCompiler(ast, compile, resolveChild)
 }
 
 /** @internal */
 export function setCompiler(
   ast: SchemaAST.AST,
-  compile: Compile,
+  compile: Compiled | undefined,
   resolveChild: Resolve = resolve
 ): Entry {
-  activateCompilerAdapters()
+  if (compile !== undefined) activateCompilerAdapters()
   const entry = new CompilerEntry(ast, compile, resolveChild)
   cache.set(ast, entry)
   return entry
+}
+
+/** @internal */
+export function setCompilerDependency(ast: SchemaAST.AST, compile: Compile): Entry {
+  const cached = cache.get(ast)
+  return cached?.compiled !== undefined ? cached : setCompiler(ast, compile)
 }
 
 /** @internal */
@@ -220,11 +240,11 @@ export function enable(ast: SchemaAST.AST, compile: CompileSource): void {
     const cached = cache.get(child)
     return cached !== undefined && (cached.compiled !== undefined || cached.resolve === scoped)
       ? cached
-      : set(child, compile(child, scoped), scoped)
+      : setCompiler(child, compile(child, scoped), scoped)
   }
   const decoder = compile(ast, scoped)
   const cached = cache.get(ast)
   if (decoder !== undefined || cached?.compiled === undefined) {
-    set(ast, decoder, scoped)
+    setCompiler(ast, decoder, scoped)
   }
 }

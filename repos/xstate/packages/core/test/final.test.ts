@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { assert } from 'vitest';
 import {
   createMachine,
   createActor,
@@ -7,8 +8,47 @@ import {
   transition
 } from '../src/index.ts';
 import { trackEntries } from './utils.ts';
+import { restoreActor } from '../src/persist/index.ts';
 
 describe('final states', () => {
+  it('a parallel state with atomic final regions completes only after every region is entered', () => {
+    const machine = createMachine({
+      context: { yEntered: false, log: '' },
+      initial: 'p',
+      on: {
+        RY: ({ context }) => ({
+          context: { ...context, log: `${context.log}|ry` }
+        })
+      },
+      states: {
+        p: {
+          type: 'parallel',
+          states: {
+            x: { type: 'final' },
+            y: {
+              type: 'final',
+              entry: ({ context }, enq) => {
+                enq.raise({ type: 'RY' });
+                return { context: { ...context, yEntered: true } };
+              },
+              output: ({ context }) => context.yEntered
+            }
+          },
+          onDone: ({ context, event }) => ({
+            context: {
+              ...context,
+              log: `${context.log}|done:${(event.output as { y: boolean }).y}`
+            }
+          })
+        }
+      }
+    });
+
+    expect(initialTransition(machine)[0].context).toEqual({
+      yEntered: true,
+      log: '|ry|done:true'
+    });
+  });
   it('status of a machine with a root state being final should be done', () => {
     const machine = createMachine({ type: 'final' });
     const actorRef = createActor(machine).start();
@@ -30,7 +70,7 @@ describe('final states', () => {
         [
           {
             "output": undefined,
-            "stateId": "(machine)",
+            "stateId": "",
             "type": "xstate.done.state",
           },
         ],
@@ -400,9 +440,7 @@ describe('final states', () => {
 
     expect(persistedSnapshot.output).toBe('persisted output');
 
-    const restoredActorRef = createActor(machine, {
-      snapshot: persistedSnapshot
-    }).start();
+    const restoredActorRef = restoreActor(machine, persistedSnapshot).start();
 
     expect(restoredActorRef.getSnapshot().output).toBe('persisted output');
   });
@@ -433,6 +471,34 @@ describe('final states', () => {
 
     expect(finalOutput).toHaveBeenCalledTimes(1);
     expect(actorRef.getSnapshot().output).toBe('final output');
+  });
+
+  it('captures machine output before completion exits update context', () => {
+    const machine = createMachine({
+      context: { count: 0 },
+      initial: 'working',
+      output: ({ context }) => context.count,
+      exit: ({ context }) => ({ context: { count: context.count + 100 } }),
+      states: {
+        working: {
+          exit: ({ context }) => ({ context: { count: context.count + 1 } }),
+          on: { FINISH: { target: 'done' } }
+        },
+        done: {
+          type: 'final',
+          exit: ({ context }) => ({ context: { count: context.count + 10 } })
+        }
+      }
+    });
+
+    const actorRef = createActor(machine).start();
+    actorRef.send({ type: 'FINISH' });
+
+    expect(actorRef.getSnapshot()).toMatchObject({
+      status: 'done',
+      output: 1,
+      context: { count: 111 }
+    });
   });
 
   it('output mapper should receive self', () => {
@@ -834,7 +900,7 @@ describe('final states', () => {
             "output": {
               "a": undefined,
             },
-            "stateId": "(machine)",
+            "stateId": "",
             "type": "xstate.done.state",
           },
         ],
@@ -870,7 +936,7 @@ describe('final states', () => {
             "output": {
               "a": undefined,
             },
-            "stateId": "(machine)",
+            "stateId": "",
             "type": "xstate.done.state",
           },
         ],
@@ -913,7 +979,7 @@ describe('final states', () => {
                 "b": undefined,
               },
             },
-            "stateId": "(machine)",
+            "stateId": "",
             "type": "xstate.done.state",
           },
         ],
@@ -958,7 +1024,7 @@ describe('final states', () => {
                 "c": undefined,
               },
             },
-            "stateId": "(machine).a",
+            "stateId": "a",
             "type": "xstate.done.state",
           },
         ],
@@ -1428,7 +1494,9 @@ describe('final states', () => {
 
     const actorRef = createActor(parent).start();
 
-    actorRef.getSnapshot().children.child.send({
+    const invokedChild = actorRef.getSnapshot().children.child;
+    assert.isDefined(invokedChild);
+    invokedChild.send({
       type: 'CANCEL'
     });
 
@@ -1471,7 +1539,9 @@ describe('final states', () => {
 
     const actorRef = createActor(parent).start();
 
-    actorRef.getSnapshot().children.child.send({
+    const invokedChild = actorRef.getSnapshot().children.child;
+    assert.isDefined(invokedChild);
+    invokedChild.send({
       type: 'CANCEL'
     });
 
@@ -1517,7 +1587,9 @@ describe('final states', () => {
 
     const actorRef = createActor(parent).start();
 
-    actorRef.getSnapshot().children.child.send({
+    const invokedChild = actorRef.getSnapshot().children.child;
+    assert.isDefined(invokedChild);
+    invokedChild.send({
       type: 'CANCEL'
     });
 

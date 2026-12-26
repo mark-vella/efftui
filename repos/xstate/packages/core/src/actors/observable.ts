@@ -1,4 +1,5 @@
 import { XSTATE_INIT, XSTATE_STOP } from '../constants';
+import { publishEmittedEvent } from '../runtimeHelpers.ts';
 import { StandardSchemaV1 } from '../schema.types.ts';
 import { AnyActorSystem } from '../system.ts';
 import { assertValid } from '../validation.ts';
@@ -6,17 +7,20 @@ import type { ActorLogicValidator } from '../validation.types.ts';
 import {
   ActorLogic,
   ActorFromLogic,
-  ActorRefFromLogic,
+  ActorRefFrom,
   AnyActor,
   AnyEventObject,
   EventObject,
-  NonReducibleUnknown,
   Snapshot,
   Subscribable,
   Subscription
 } from '../types';
-import { createLogic as createBaseLogic } from './logic.ts';
-import { finalizeTransitionResult } from '../transitionActions.ts';
+import type { NonReducibleUnknown } from '../typeUtils.ts';
+import { createStepLogic as createBaseLogic } from './logic.ts';
+import {
+  createSendToEffect,
+  finalizeTransitionResult
+} from '../transitionActions.ts';
 
 const XSTATE_OBSERVABLE_NEXT = 'xstate.observable.next';
 const XSTATE_OBSERVABLE_ERROR = 'xstate.observable.error';
@@ -87,7 +91,7 @@ export type ObservableActorLogic<
  * @see {@link createEventObservableLogic}
  * @public
  */
-export type ObservableActorRef<TContext> = ActorRefFromLogic<
+export type ObservableActorRef<TContext> = ActorRefFrom<
   ObservableActorLogic<TContext, any>
 >;
 
@@ -308,7 +312,7 @@ export function createObservableLogic<
           system,
           self: self as any,
           emit: ((event: TEmitted) =>
-            void runtime.emitEvent!(actorSelf, event)) as (
+            void publishEmittedEvent(actorSelf, event, runtime)) as (
             emitted: TEmitted
           ) => void
         }).subscribe({
@@ -449,6 +453,21 @@ export function createEventObservableLogic<
       }
 
       switch (event.type) {
+        case XSTATE_OBSERVABLE_NEXT: {
+          const parent = (actorScope.self as AnyActor)._parent;
+          return [
+            state,
+            parent
+              ? [
+                  createSendToEffect(
+                    actorScope,
+                    parent,
+                    (event as unknown as { data: TEvent }).data
+                  )
+                ]
+              : []
+          ];
+        }
         case XSTATE_OBSERVABLE_ERROR:
           return finalizeTransitionResult(
             actorScope,
@@ -525,7 +544,10 @@ export function createEventObservableLogic<
       }).subscribe({
         next: (value) => {
           if (self._parent) {
-            system._relay(self, self._parent, value);
+            system._relay(self, self, {
+              type: XSTATE_OBSERVABLE_NEXT,
+              data: value
+            });
           }
         },
         error: (err) => {
@@ -545,6 +567,13 @@ export function createEventObservableLogic<
       _subscription: undefined
     })
   };
+
+  Object.assign(logic, {
+    isInternalEventType: (eventType: string) =>
+      eventType === XSTATE_OBSERVABLE_NEXT ||
+      eventType === XSTATE_OBSERVABLE_ERROR ||
+      eventType === XSTATE_OBSERVABLE_COMPLETE
+  });
 
   return logic;
 }

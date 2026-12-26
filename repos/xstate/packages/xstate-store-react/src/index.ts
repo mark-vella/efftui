@@ -1,6 +1,12 @@
 export * from '@xstate/store';
 
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore
+} from 'react';
 import {
   type AnyStoreConfig,
   type AnyStoreLogicCreator,
@@ -21,6 +27,9 @@ import {
   createStore,
   isAtom
 } from '@xstate/store';
+
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 function defaultCompare<T>(a: T, b: T) {
   return a === b;
@@ -178,11 +187,9 @@ export function useSelector<TSnapshot, T>(
     compare
   );
 
-  return useSyncExternalStore(
-    subscribe,
-    () => selectorWithCompare(store.get()),
-    () => selectorWithCompare(store.get())
-  );
+  const getSnapshot = () => selectorWithCompare(store.get());
+
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 /**
@@ -223,7 +230,10 @@ export function useStore<TDefinition extends StoreDefinition>(
   }
 
   const inspectRef = useRef(options?.inspect);
-  inspectRef.current = options?.inspect;
+  // Only committed renders may change the active inspector.
+  useIsomorphicLayoutEffect(() => {
+    inspectRef.current = options?.inspect;
+  });
   const shouldInspect = options?.inspect !== undefined;
 
   useEffect(() => {
@@ -374,13 +384,7 @@ export function createStoreHook<TDefinition extends AnyStoreConfig>(
     selector?: (snapshot: TSnapshot) => T,
     compare: (a: T, b: T) => boolean = defaultCompare
   ) {
-    if (!selector) {
-      const snapshot = useSelector(store);
-      return [snapshot, store];
-    }
-
-    const selectedValue = useSelector(store, selector, compare);
-    return [selectedValue, store];
+    return [useSelector(store, selector as any, compare), store];
   }
 
   return useStoreHook;

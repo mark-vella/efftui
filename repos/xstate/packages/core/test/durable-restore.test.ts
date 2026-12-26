@@ -122,7 +122,7 @@ describe('durable checkpoint restoration', () => {
     expect(effects.map(({ id }) => id)).toEqual(['restore:0:0']);
     expect(effects[0].descriptor).toMatchObject({
       type: '@xstate.start',
-      actor: 'request/worker'
+      actor: { '@actor': 'request/worker' }
     });
     await execution.executeEffects(effects);
     expect(run).toHaveBeenCalledOnce();
@@ -175,7 +175,7 @@ describe('durable checkpoint restoration', () => {
     const leafRef = execution.getActorRef(snapshot, 'tree/child/leaf')!;
     expect(scheduleTimer).toHaveBeenCalledWith(
       leafRef,
-      expect.any(String),
+      expect.any(Object),
       100
     );
     await execution
@@ -220,7 +220,7 @@ describe('durable checkpoint restoration', () => {
       expect.arrayContaining([
         expect.objectContaining({
           type: '@xstate.sendTo',
-          target: 'timers/worker',
+          target: { '@actor': 'timers/worker' },
           id: 'ping',
           delay: 200
         }),
@@ -230,12 +230,12 @@ describe('durable checkpoint restoration', () => {
     await execution.executeEffects(effects);
     expect(scheduleTimer).toHaveBeenCalledWith(
       execution.getActorRef(snapshot),
-      'ping',
+      { id: 'ping', occurrence: 0 },
       200
     );
     expect(scheduleTimer).toHaveBeenCalledWith(
       execution.getActorRef(snapshot),
-      expect.any(String),
+      expect.any(Object),
       100
     );
     const retry = createDurable(machine, adapter({ transitionIndex: 12 }));
@@ -245,16 +245,16 @@ describe('durable checkpoint restoration', () => {
         .map(({ id, descriptor }) => ({ id, descriptor }))
     ).toEqual(effects.map(({ id, descriptor }) => ({ id, descriptor })));
     expect(execution.nextTransitionIndex).toBe(12);
-    stopActor(snapshot.children.worker);
+    stopActor(snapshot.children.worker!);
   });
 
   it.each([
     [900, 400],
     [0, 0],
-    [2000, 500]
+    [2000, 1500]
   ])(
     'honors a persisted wall-clock start %s (remaining %s)',
-    async (startedAt, remaining) => {
+    async (scheduledAt, remaining) => {
       vi.useFakeTimers();
       vi.setSystemTime(1000);
       const machine = createMachine({
@@ -266,16 +266,16 @@ describe('durable checkpoint restoration', () => {
       const persisted = roundTrip(
         machine.getPersistedSnapshot(initial)
       ) as Snapshot<unknown> & {
-        timers: Record<string, { startedAt?: number }>;
+        timers: Record<string, { scheduledAt?: number }>;
       };
-      Object.values(persisted.timers)[0].startedAt = startedAt;
+      Object.values(persisted.timers)[0].scheduledAt = scheduledAt;
       const scheduleTimer = vi.fn();
       const execution = createDurable(machine, adapter({ scheduleTimer }));
       const [, effects] = execution.restore(persisted);
       await execution.executeEffects(effects);
       expect(scheduleTimer).toHaveBeenCalledWith(
         expect.anything(),
-        expect.any(String),
+        expect.any(Object),
         remaining
       );
     }
@@ -310,10 +310,10 @@ describe('durable checkpoint restoration', () => {
       const persisted = roundTrip(
         machine.getPersistedSnapshot(initial)
       ) as Snapshot<unknown> & {
-        timers: Record<string, { startedAt?: number }>;
+        timers: Array<{ id?: string; scheduledAt?: number }>;
       };
-      Object.entries(persisted.timers).forEach(([id, timer]) => {
-        if (id !== 'pure') timer.startedAt = 0;
+      persisted.timers.forEach((timer) => {
+        if (timer.id !== 'pure') timer.scheduledAt = 0;
       });
       const scheduleTimer = vi.fn();
       const startActor = vi.fn(async (actor: AnyActor) => {
@@ -342,7 +342,7 @@ describe('durable checkpoint restoration', () => {
       const [snapshot, effects] = execution.restore(persisted);
       const ids = effects.map(({ id }) => id);
       const descriptors = effects.map(({ descriptor }) => descriptor);
-      expect(Object.values(snapshot.timers).map(({ delay }) => delay)).toEqual([
+      expect(snapshot.timers.map(({ delay }) => delay)).toEqual([
         2000, 3000, 1000
       ]);
       vi.setSystemTime(950);
@@ -357,7 +357,7 @@ describe('durable checkpoint restoration', () => {
         effects.filter(({ effect }) => effect.type !== '@xstate.start')
       );
       expect(scheduleTimer.mock.calls.map(([, , delay]) => delay)).toEqual([
-        900, 3000, 0, 800, 3000, 0
+        900, 3000, 0, 800, 2900, 0
       ]);
       expect(effects.map(({ id }) => id)).toEqual(ids);
       expect(effects.map(({ descriptor }) => descriptor)).toEqual(descriptors);
@@ -404,9 +404,9 @@ describe('durable checkpoint restoration', () => {
     const execution = createDurable(machine, adapter({ sendEvent }));
     const [snapshot, effects] = execution.restore(persisted);
     expect(effects).toEqual([]);
-    snapshot.children.worker.send({ type: 'PING' });
+    snapshot.children.worker!.send({ type: 'PING' });
     expect(sendEvent).toHaveBeenCalledOnce();
-    expect(sendEvent.mock.calls[0][1]).toBe(snapshot.children.worker);
+    expect(sendEvent.mock.calls[0][1]).toBe(snapshot.children.worker!);
     expect(sendEvent.mock.calls[0][2]).toEqual({ type: 'PING' });
   });
 
@@ -486,14 +486,14 @@ describe('durable checkpoint restoration', () => {
       roundTrip(machine.getPersistedSnapshot(initial))
     );
     await execution.executeEffects(effects);
-    const id = Object.keys(snapshot.timers)[0];
+    const [{ event }] = snapshot.timers;
     const [cancelled, cancelEffects] = execution.transition(snapshot, {
       type: 'CANCEL'
     });
     await execution.executeEffects(cancelEffects);
-    expect(cancelTimer.mock.calls[0][1]).toBe(id);
-    expect(cancelled.timers).toEqual({});
-    const staleFiring = { type: 'xstate.timer', id };
+    expect(cancelTimer.mock.calls[0][1]).toEqual({ event });
+    expect(cancelled.timers).toEqual([]);
+    const staleFiring = { type: 'xstate.timer', event };
     expect(execution.transition(cancelled, staleFiring)[0].value).toBe(
       'cancelled'
     );
@@ -504,8 +504,9 @@ describe('durable checkpoint restoration', () => {
     vi.setSystemTime(0);
     const deadlines = new Map<string, number>();
     const host = adapter({
-      scheduleTimer: (source, id, delay) => {
-        const key = `${source.address}:${id}`;
+      scheduleTimer: (source, timer, delay) => {
+        const { occurrence: _occurrence, ...logicalKey } = timer;
+        const key = `${source.address}:${JSON.stringify(logicalKey)}`;
         if (!deadlines.has(key)) deadlines.set(key, Date.now() + delay);
       }
     });

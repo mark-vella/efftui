@@ -1,10 +1,10 @@
 export { shallowEqual } from './shallowEqual.ts';
-export { fromStore } from './fromStore.ts';
 export { createStore, createStoreConfig, createStoreLogic } from './store.ts';
 export {
   createAtom,
   createAtomConfig,
   createAsyncAtom,
+  createSourceAtom,
   createReducerAtom,
   isAtom
 } from './atom.ts';
@@ -61,6 +61,7 @@ export type {
   InputFromAtomConfig,
   ReducerAtom,
   AtomOptions,
+  SourceAtomConfig,
   AnyAtom,
   ReadonlyAtom,
   AnyStoreConfig,

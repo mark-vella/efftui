@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { BoxRenderable, InputRenderable, InputRenderableEvents, TextareaRenderable } from "@opentui/core"
+import type { KeyEvent, Renderable } from "@opentui/core"
 import { createTestRenderer, type MockInput, type TestRenderer } from "@opentui/core/testing"
 import { commandBindings } from "@opentui/keymap/extras"
 import {
@@ -9,7 +10,10 @@ import {
   registerTextareaMappingSuspension,
 } from "@opentui/keymap/addons/opentui"
 import { createDefaultOpenTuiKeymap } from "@opentui/keymap/opentui"
+import type { UseBindingsLayer as ReactLayer } from "@opentui/keymap/react"
+import type { UseBindingsLayer as SolidLayer } from "@opentui/keymap/solid"
 import { createDiagnosticHarness } from "../../../tests/diagnostic-harness.js"
+import type { LayerInput } from "../../../types.js"
 
 let renderer: TestRenderer
 let mockInput: MockInput
@@ -230,6 +234,11 @@ describe("edit buffer bindings addon", () => {
     }
 
     expect(layer.bindings).toEqual([{ key: "dd", cmd: "input.delete.line" }])
+
+    // Every hook layer type keeps the type of each LayerInput field; its index signature only admits extra fields.
+    type Declared = LayerInput<Renderable, KeyEvent>
+    type Layers = Parameters<typeof registerManagedTextareaLayer>[2] | ReactLayer | SolidLayer
+    void ([] as Pick<Layers, keyof Declared>[] satisfies Declared[])
   })
 
   test("registerManagedTextareaLayer ignores scoped fields passed by untyped callers", () => {
@@ -321,6 +330,50 @@ describe("edit buffer bindings addon", () => {
     expect(submitted).toBe(1)
 
     offSuspension()
+  })
+
+  test("mapping suspension restores every previous editor after reentrant focus", () => {
+    const keymap = getKeymap(renderer)
+    const [first, second, third] = [0, 1, 2].map(() => {
+      const textarea = new TextareaRenderable(renderer, { width: 20, height: 3, initialValue: "abc" })
+      renderer.root.add(textarea)
+      return textarea
+    })
+    const off = registerTextareaMappingSuspension(keymap, renderer)
+    try {
+      first.focus()
+      first.once("blurred", () => third.focus())
+      second.focus()
+      expect(renderer.currentFocusedEditor).toBe(third)
+      expect(first.traits.suspend).toBeUndefined()
+      expect(third.traits.suspend).toBe(true)
+    } finally {
+      off()
+    }
+    first.focus()
+    first.cursorOffset = 3
+    mockInput.pressArrow("left")
+    expect(first.cursorOffset).toBe(2)
+  })
+
+  test("a superseded focus notification does not clear a newly started key sequence", () => {
+    const keymap = getKeymap(renderer)
+    registerEditBufferCommands(keymap, renderer)
+    keymap.registerLayer({ bindings: [{ key: "dd", cmd: "input.delete.line" }] })
+    const [first, second] = [0, 1].map(() => {
+      const textarea = new TextareaRenderable(renderer, { width: 20, height: 3, initialValue: "one\ntwo" })
+      renderer.root.add(textarea)
+      return textarea
+    })
+    first.focus()
+    first.once("blurred", () => {
+      second.blur()
+      second.focus()
+    })
+    second.once("focused", () => mockInput.pressKey("d"))
+    second.focus()
+    mockInput.pressKey("d")
+    expect(second.plainText).toBe("two")
   })
 
   test("does not double-run textarea actions when a global binding uses the same stroke", () => {

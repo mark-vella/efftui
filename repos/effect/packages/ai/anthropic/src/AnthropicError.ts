@@ -4,6 +4,7 @@
  * Provides Anthropic-specific metadata fields for AI error types through module
  * augmentation, enabling typed access to Anthropic error details.
  *
+ * @stability unstable
  * @since 4.0.0
  */
 
@@ -12,12 +13,14 @@
  *
  * **Details**
  *
- * Contains the Anthropic error type and request identifier copied from provider
- * error responses when available. Either field may be `null` when Anthropic
- * does not include it or the response cannot be decoded.
+ * Contains the Anthropic error type, error code, and request identifier copied
+ * from provider error responses when available. `errorType` and `requestId`
+ * are `null` when Anthropic does not include them or the response cannot be
+ * decoded.
  *
  * @see {@link AnthropicRateLimitMetadata} for rate-limit responses that also include parsed Anthropic rate-limit headers
  *
+ * @stability unstable
  * @category models
  * @since 4.0.0
  */
@@ -26,6 +29,11 @@ export type AnthropicErrorMetadata = {
    * The Anthropic error type returned by the API.
    */
   readonly errorType: string | null
+  /**
+   * The machine-readable cause from `error.details.error_code`, such as
+   * `enforced_spend_limit_reached`. Absent when Anthropic does not send one.
+   */
+  readonly errorCode?: string
   /**
    * The unique request ID for debugging with Anthropic support.
    */
@@ -39,6 +47,7 @@ export type AnthropicErrorMetadata = {
  *
  * Extends base error metadata with rate limit-specific information from Anthropic's rate limit headers.
  *
+ * @stability unstable
  * @category models
  * @since 4.0.0
  */

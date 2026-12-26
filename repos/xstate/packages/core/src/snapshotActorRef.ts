@@ -1,5 +1,27 @@
-import { hasAmbientInspector } from './inspectionAmbient.ts';
+import isDevelopment from '#is-development';
+import {
+  getAmbientInspection,
+  type AmbientInspection
+} from './inspectionAmbient.ts';
+import { xstateError } from './xstateError.ts';
+import type { ActorSystemRuntime } from './system.ts';
 import type { AnyActor, Snapshot } from './types.ts';
+import { fail, isFn } from './utils.ts';
+
+/** @internal */
+export function assertRegistryKeyAvailable(
+  key: PropertyKey,
+  existing: AnyActor | undefined,
+  actor: AnyActor
+): void {
+  if (existing && existing !== actor) {
+    fail(
+      isDevelopment
+        ? `Actor with registry key '${String(key)}' already exists.`
+        : xstateError(45, String(key))
+    );
+  }
+}
 
 /** Snapshot-scoped actor identity and system view. @internal */
 export interface SnapshotActorRef {
@@ -16,8 +38,35 @@ interface SnapshotSystemState {
   sourceVersion: number;
 }
 
-const snapshotActorRefs = new WeakMap<object, SnapshotActorRef>();
-const lazySnapshotActorRefs = new WeakMap<object, () => SnapshotActorRef>();
+// Each view's execution system and whether it forwards inspection. Views
+// never chain: they all inherit from the execution system directly.
+const snapshotSystemViews = new WeakMap<
+  AnyActor['system'],
+  {
+    executionSystem: AnyActor['system'];
+    rootSystem: AnyActor['system'];
+    inspection: AmbientInspection | undefined;
+  }
+>();
+// Facilities owned by the execution rather than by one snapshot's view. A view
+// reads and writes them on the execution system, so timers, listeners and the
+// runtime installed through any snapshot are visible through every other.
+const executionFacilities =
+  'runtime _timerMap _rejectionListeners _inspectionObservers _emissionListeners'.split(
+    ' '
+  );
+// The durable execution that owns each execution system.
+/** A durable execution, as the owner of the views its transitions create. @internal */
+export interface ExecutionOwner {
+  runtime: Partial<ActorSystemRuntime> | undefined;
+  inspection: AmbientInspection;
+}
+const executionOwners = new WeakMap<AnyActor['system'], ExecutionOwner>();
+let ambientExecutionOwner: ExecutionOwner | undefined;
+const snapshotActorRefs = new WeakMap<
+  object,
+  SnapshotActorRef | (() => SnapshotActorRef)
+>();
 const emptyKeyedActors = new Map<PropertyKey, AnyActor | undefined>();
 
 function copyRegisteredActors(
@@ -89,62 +138,137 @@ function getSnapshotChildren(
 export function createSnapshotSystem(
   baseSystem: AnyActor['system'],
   children: Record<string, AnyActor | undefined>,
-  baseState?: SnapshotSystemState
+  baseState?: SnapshotSystemState,
+  owner?: ExecutionOwner
 ): AnyActor['system'] {
-  const forwardInspection = hasAmbientInspector();
+  const baseView = snapshotSystemViews.get(baseSystem);
+  const baseExecutionSystem = baseView?.executionSystem ?? baseSystem;
+  // The runtime system under every view. A view runs its methods against the
+  // execution system's facilities.
+  const rootSystem = baseView?.rootSystem ?? baseSystem;
+  const forks =
+    owner !== undefined && executionOwners.get(baseExecutionSystem) !== owner;
+  // A view an execution owns reports to that execution's inspector.
+  const ambient = getAmbientInspection();
+  const inspection =
+    owner?.inspection ??
+    (ambient && (baseView ? baseView.inspection : ambient));
   const registeredActors = copyRegisteredActors(baseSystem, baseState);
   const keyedActors = new Map<PropertyKey, AnyActor | undefined>(
     baseState?.keyedActors ?? getKeyedActors(baseSystem)
   );
   const reverseKeyedActors = new WeakMap<AnyActor, PropertyKey>();
-  const system: AnyActor['system'] = Object.assign(Object.create(baseSystem), {
-    children: registeredActors,
-    keyedActors,
-    reverseKeyedActors,
-    _snapshot: { ...(baseState?.snapshot ?? baseSystem._snapshot) },
-    _snapshotVersion: baseState?.sourceVersion ?? baseSystem._snapshotVersion,
-    _register: (sessionId: string, actor: AnyActor) => {
-      registeredActors.set(sessionId, actor);
-      markSystemSnapshotDirty(system);
-      return sessionId;
-    },
-    _unregister: (actor: AnyActor) => {
-      if (actor.sessionId) {
-        registeredActors.delete(actor.sessionId);
+  let committedKeys: typeof keyedActors | undefined;
+  let readingCommitted = false;
+  const keysForRead = () =>
+    readingCommitted ? (committedKeys ?? keyedActors) : keyedActors;
+  // The view's execution system; adoption can make the view its own.
+  const execution = () => snapshotSystemViews.get(system)!.executionSystem;
+  const forwards = () => {
+    const inspection = snapshotSystemViews.get(system)!.inspection;
+    return (
+      inspection !== undefined &&
+      (getAmbientInspection() !== inspection || inspection.isActive())
+    );
+  };
+  const system: AnyActor['system'] = Object.assign(
+    Object.create(baseExecutionSystem),
+    {
+      children: registeredActors,
+      keyedActors,
+      reverseKeyedActors,
+      _snapshot: { ...(baseState?.snapshot ?? baseSystem._snapshot) },
+      _snapshotVersion: baseState?.sourceVersion ?? baseSystem._snapshotVersion,
+      _register: (sessionId: string, actor: AnyActor) => {
+        registeredActors.set(sessionId, actor);
+        markSystemSnapshotDirty(system);
+        return sessionId;
+      },
+      _unregister: (actor: AnyActor) => {
+        if (actor.sessionId) {
+          registeredActors.delete(actor.sessionId);
+        }
+        const registryKey = reverseKeyedActors.get(actor);
+        if (
+          registryKey !== undefined &&
+          keyedActors.get(registryKey) === actor
+        ) {
+          committedKeys ??= new Map(keyedActors);
+          keyedActors.delete(registryKey);
+        }
+        reverseKeyedActors.delete(actor);
+        markSystemSnapshotDirty(system);
+      },
+      _set: (registryKey: PropertyKey, actor: AnyActor) => {
+        const existing = keyedActors.get(registryKey);
+        assertRegistryKeyAvailable(registryKey, existing, actor);
+        if (existing !== actor) {
+          committedKeys ??= new Map(keyedActors);
+        }
+        keyedActors.set(registryKey, actor);
+        reverseKeyedActors.set(actor, registryKey);
+        markSystemSnapshotDirty(system);
+      },
+      _withRegistryTransaction<T>(calculate: () => T): T {
+        return calculate();
+      },
+      _withCommittedRegistry<T>(read: () => T): T {
+        const previous = readingCommitted;
+        readingCommitted = true;
+        try {
+          return read();
+        } finally {
+          readingCommitted = previous;
+        }
+      },
+      get: (registryKey: PropertyKey) => keysForRead().get(registryKey),
+      getAll: () => Object.fromEntries(keysForRead()),
+      onEmitted: (listener: Parameters<AnyActor['system']['onEmitted']>[0]) =>
+        rootSystem.onEmitted.call(execution(), listener),
+      _notifyEmitted: (
+        actorRef: AnyActor,
+        event: Parameters<AnyActor['system']['_notifyEmitted']>[1]
+      ) => rootSystem._notifyEmitted.call(execution(), actorRef, event),
+      // Pure transition resolution must not leak topology inspection events
+      // into a live runtime system — planning branches stay silent. The one
+      // exception is a durable execution's own transitions (marked by the
+      // ambient inspector at creation time): there the pure path IS the
+      // execution, so inspection forwards to the execution system's observers.
+      _hasInspectionObservers: () =>
+        forwards() &&
+        (rootSystem._hasInspectionObservers?.call(execution()) ?? false),
+      _sendInspectionEvent: (
+        event: Parameters<AnyActor['system']['_sendInspectionEvent']>[0]
+      ) => {
+        if (forwards()) {
+          rootSystem._sendInspectionEvent.call(execution(), event);
+        }
       }
-      const registryKey = reverseKeyedActors.get(actor);
-      if (registryKey !== undefined && keyedActors.get(registryKey) === actor) {
-        keyedActors.delete(registryKey);
-      }
-      reverseKeyedActors.delete(actor);
-      markSystemSnapshotDirty(system);
-    },
-    _set: (registryKey: PropertyKey, actor: AnyActor) => {
-      const existing = keyedActors.get(registryKey);
-      if (existing && existing !== actor) {
-        throw new Error(
-          `Actor with registry key '${String(registryKey)}' already exists.`
-        );
-      }
-      keyedActors.set(registryKey, actor);
-      reverseKeyedActors.set(actor, registryKey);
-      markSystemSnapshotDirty(system);
-    },
-    get: (registryKey: PropertyKey) => keyedActors.get(registryKey),
-    getAll: () => Object.fromEntries(keyedActors),
-    // Pure transition resolution must not leak topology inspection events
-    // into a live runtime system — planning branches stay silent. The one
-    // exception is a durable execution's own transitions (marked by the
-    // ambient inspector at creation time): there the pure path IS the
-    // execution, so inspection forwards to the base system's observers.
-    _hasInspectionObservers: forwardInspection
-      ? () => baseSystem._hasInspectionObservers?.() ?? false
-      : () => false,
-    _sendInspectionEvent: forwardInspection
-      ? (event: Parameters<AnyActor['system']['_sendInspectionEvent']>[0]) =>
-          baseSystem._sendInspectionEvent(event)
-      : () => {}
+    }
+  );
+
+  const executionSystem = forks ? system : baseExecutionSystem;
+  if (forks) {
+    forkFacilities(system, baseExecutionSystem, owner!);
+  } else {
+    for (const key of executionFacilities) {
+      Object.defineProperty(system, key, {
+        configurable: true,
+        get: () => (execution() as any)[key],
+        set: (value) => {
+          (execution() as any)[key] = value;
+        }
+      });
+    }
+  }
+  snapshotSystemViews.set(system, {
+    executionSystem,
+    rootSystem,
+    inspection
   });
+  if (forks) {
+    owner.inspection.attach(system);
+  }
 
   for (const [registryKey, actor] of keyedActors) {
     if (!actor) {
@@ -169,37 +293,125 @@ export function createSnapshotSystem(
   return system;
 }
 
+/** Returns the system that owns a snapshot view's observers. @internal */
+export function getInspectionBaseSystem(
+  system: AnyActor['system']
+): AnyActor['system'] {
+  return snapshotSystemViews.get(system)?.executionSystem ?? system;
+}
+
+/**
+ * Makes `system` the execution system of `owner`, a new incarnation: it gets
+ * the owner's runtime and the pending timers it saw, and starts with no
+ * listeners or inspectors, so nothing registered on another execution
+ * observes it.
+ */
+function forkFacilities(
+  system: AnyActor['system'],
+  from: AnyActor['system'],
+  owner: ExecutionOwner
+): void {
+  const timers = (from as any)._timerMap;
+  for (const key of executionFacilities) {
+    Object.defineProperty(system, key, {
+      configurable: true,
+      writable: true,
+      value:
+        key === 'runtime'
+          ? owner.runtime
+          : key === '_timerMap' && timers
+            ? { ...timers }
+            : undefined
+    });
+  }
+  executionOwners.set(system, owner);
+}
+
+/**
+ * Makes `owner` own `system` before it installs its runtime there, and
+ * returns whether it does. An unowned view forks in place, so the install
+ * never reaches the system it was derived from. A system another execution
+ * owns is left alone.
+ *
+ * @internal
+ */
+export function adoptSystem(
+  system: AnyActor['system'],
+  owner: ExecutionOwner
+): boolean {
+  const view = snapshotSystemViews.get(system);
+  const current = executionOwners.get(view?.executionSystem ?? system);
+  if (current === owner) {
+    if (view) {
+      view.inspection = owner.inspection;
+    }
+    return true;
+  }
+  // A system another execution owns stays with it.
+  if (current) {
+    return false;
+  }
+  if (!view) {
+    executionOwners.set(system, owner);
+    return true;
+  }
+  forkFacilities(system, view.executionSystem, owner);
+  view.executionSystem = system;
+  view.inspection = owner.inspection;
+  owner.inspection.attach(system);
+  return true;
+}
+
+/**
+ * Runs `fn` as a transition of `owner`. A view it derives from a system the
+ * owner does not own forks into the owner's own execution system.
+ *
+ * @internal
+ */
+export function withExecutionOwner<T>(owner: ExecutionOwner, fn: () => T): T {
+  const previous = ambientExecutionOwner;
+  ambientExecutionOwner = owner;
+  try {
+    return fn();
+  } finally {
+    ambientExecutionOwner = previous;
+  }
+}
+
+/** Hands the ambient owner to the first scope that asks for it. @internal */
+export function takeExecutionOwner(): ExecutionOwner | undefined {
+  const owner = ambientExecutionOwner;
+  ambientExecutionOwner = undefined;
+  return owner;
+}
+
 /** Returns the actor identity associated with a transition snapshot. @internal */
 export function getSnapshotActorRef(
   snapshot: Snapshot<unknown>
 ): SnapshotActorRef | undefined {
-  const existing = snapshotActorRefs.get(snapshot);
-  if (existing) {
-    return existing;
+  const entry = snapshotActorRefs.get(snapshot);
+  if (isFn(entry)) {
+    const created = entry();
+    snapshotActorRefs.set(snapshot, created);
+    return created;
   }
-  const create = lazySnapshotActorRefs.get(snapshot);
-  if (!create) {
-    return undefined;
-  }
-  const created = create();
-  snapshotActorRefs.set(snapshot, created);
-  lazySnapshotActorRefs.delete(snapshot);
-  return created;
+  return entry;
 }
 
 /** Reads an already materialized snapshot association without creating one. @internal */
 export function peekSnapshotActorRef(
   snapshot: Snapshot<unknown>
 ): SnapshotActorRef | undefined {
-  return snapshotActorRefs.get(snapshot);
+  const entry = snapshotActorRefs.get(snapshot);
+  return isFn(entry) ? undefined : entry;
 }
 
 /** Returns the existing identity provider without resolving it. @internal */
 export function getSnapshotActorRefProvider(
   snapshot: Snapshot<unknown>
 ): (() => SnapshotActorRef) | undefined {
-  const existing = snapshotActorRefs.get(snapshot);
-  return existing ? () => existing : lazySnapshotActorRefs.get(snapshot);
+  const entry = snapshotActorRefs.get(snapshot);
+  return entry && (isFn(entry) ? entry : () => entry);
 }
 
 /** Defers actor/system identity allocation until a snapshot capability is used. @internal */
@@ -207,8 +419,7 @@ export function setLazySnapshotActorRef(
   snapshot: Snapshot<unknown>,
   create: () => SnapshotActorRef
 ): void {
-  snapshotActorRefs.delete(snapshot);
-  lazySnapshotActorRefs.set(snapshot, create);
+  snapshotActorRefs.set(snapshot, create);
 }
 
 /**
@@ -220,14 +431,9 @@ export function copySnapshotActorRef(
   source: Snapshot<unknown>,
   target: Snapshot<unknown>
 ): boolean {
-  const ref = snapshotActorRefs.get(source);
-  if (ref) {
-    snapshotActorRefs.set(target, ref);
-    return true;
-  }
-  const create = lazySnapshotActorRefs.get(source);
-  if (create) {
-    lazySnapshotActorRefs.set(target, create);
+  const entry = snapshotActorRefs.get(source);
+  if (entry) {
+    snapshotActorRefs.set(target, entry);
     return true;
   }
   return false;
@@ -239,7 +445,7 @@ export function refreshSnapshotActorRefRoot(
   actor: AnyActor,
   system: AnyActor['system']
 ): boolean {
-  const ref = snapshotActorRefs.get(snapshot);
+  const ref = peekSnapshotActorRef(snapshot);
   const sourceVersion = getSystemSnapshotVersion(system);
   if (
     ref?.actor !== actor ||
@@ -267,13 +473,12 @@ export function setSnapshotActorRef(
   baseSystem: AnyActor['system'] = actor.system,
   previousSnapshot?: Snapshot<unknown>
 ): void {
-  lazySnapshotActorRefs.delete(snapshot);
   const sourceVersion = getSystemSnapshotVersion(baseSystem);
   const previousRef = previousSnapshot
     ? getSnapshotActorRef(previousSnapshot)
     : undefined;
   const reusableRef =
-    previousRef?.actor === actor ? previousRef : getSnapshotActorRef(snapshot);
+    previousRef?.actor === actor ? previousRef : peekSnapshotActorRef(snapshot);
 
   if (
     reusableRef?.actor === actor &&

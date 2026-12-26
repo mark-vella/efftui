@@ -1,10 +1,12 @@
 import { assert, describe, it } from "@effect/vitest"
 import {
   ByteSize,
+  Cause,
   Config,
   ConfigProvider,
   Duration,
   Effect,
+  Exit,
   Option,
   pipe,
   Redacted,
@@ -15,6 +17,7 @@ import {
 } from "effect"
 import { vi } from "vitest"
 import type * as ConfigProviderModule from "../src/ConfigProvider.ts"
+import { withIgnoredProperties } from "./utils/structFields.ts"
 
 async function assertSuccess<T>(config: Config.Config<T>, provider: ConfigProvider.ConfigProvider, expected: T) {
   const r = await config.parse(provider).pipe(
@@ -34,6 +37,17 @@ async function assertFailure<T>(config: Config.Config<T>, provider: ConfigProvid
 }
 
 describe("Config", () => {
+  it.effect("keeps ConfigError message readable after cause replacement", () =>
+    Effect.gen(function*() {
+      const error = yield* Config.String("PORT").parse(ConfigProvider.fromUnknown({})).pipe(Effect.flip)
+      Object.assign(error, { cause: Object.create(null) })
+
+      const expected = `SchemaError(Expected string\n  at ["PORT"])`
+      assert.strictEqual(error.message, expected)
+      assert.strictEqual(error.toString(), `ConfigError(${expected})`)
+      assert.notInclude(Object.keys(error), "message")
+    }))
+
   it("recognizes SourceError defects from a reloaded module copy", async () => {
     vi.resetModules()
     const ForeignConfigProvider = await vi.importActual<typeof ConfigProviderModule>(
@@ -87,6 +101,29 @@ describe("Config", () => {
         assert.strictEqual(recovered, false)
       }
     }))
+
+  it.effect("does not recover source errors with finalizer defects", () =>
+    Effect.gen(function*() {
+      const sourceError = new ConfigProvider.SourceError({ message: "read failed" })
+      const cleanup = new Error("cleanup failed")
+      const provider = ConfigProvider.make(() => Effect.fail(sourceError).pipe(Effect.ensuring(Effect.die(cleanup))))
+      const exit = yield* Effect.exit(
+        Config.String("value").pipe(Config.orElse(() => Config.succeed("fallback"))).parse(provider)
+      )
+
+      assert.deepStrictEqual(
+        exit,
+        Exit.failCause(Cause.combine(Cause.fail(new Config.ConfigError(sourceError)), Cause.die(cleanup)))
+      )
+    }))
+
+  it("preserves provider defects and interruption reasons", async () => {
+    const cause = Cause.combine(Cause.die(new Error("provider defect")), Cause.interrupt(123))
+    const provider = ConfigProvider.make(() => Effect.failCause(cause))
+    const exit = await Effect.runPromiseExit(Config.String("value").parse(provider))
+
+    assert.deepStrictEqual(exit, Exit.failCause(cause))
+  })
 
   describe("constructors", () => {
     it("fail creates an always-failing config", async () => {
@@ -522,6 +559,24 @@ describe("Config", () => {
       }))
 
     describe("all", () => {
+      it.effect("collects enumerable symbol fields and ignores hidden or inherited configs", () =>
+        Effect.gen(function*() {
+          const key = Symbol("value")
+          const provider = ConfigProvider.fromUnknown({ name: "value", count: "1" })
+          const config = Config.all(withIgnoredProperties({
+            name: Config.String("name"),
+            [key]: Config.Number("count")
+          }))
+
+          assert.deepStrictEqual(yield* config.parse(provider), { name: "value", [key]: 1 })
+          assert.deepStrictEqual(
+            yield* Config.all({ [key]: Config.String("missing") }).pipe(Config.option).parse(provider),
+            Option.none()
+          )
+          const failure = yield* Config.all({ [key]: Config.Number("name") }).parse(provider).pipe(Effect.result)
+          assert.isTrue(Result.isFailure(failure))
+        }))
+
       it.effect("resolves empty groups without using a default", () =>
         Effect.gen(function*() {
           const provider = ConfigProvider.fromUnknown({})
@@ -1540,6 +1595,29 @@ Expected "Infinity" | "-Infinity" | "NaN"
       )
     })
 
+    it("loads matching numeric record keys", async () => {
+      const provider = ConfigProvider.fromUnknown({ a: { 80: "http", 1.5: "fractional", abc: "skipped" } })
+
+      await assertSuccess(
+        Config.schema(Schema.Record(Schema.Int, Schema.String), "a"),
+        provider,
+        { 80: "http" }
+      )
+      await assertSuccess(
+        Config.schema(Schema.Record(Schema.Number, Schema.String), "a"),
+        provider,
+        { 80: "http", 1.5: "fractional" }
+      )
+    })
+
+    it("preserves __proto__ record keys", async () => {
+      await assertSuccess(
+        Config.schema(Schema.Record(Schema.String, Schema.String), "a"),
+        ConfigProvider.fromUnknown({ a: { ["__proto__"]: "value" } }),
+        { ["__proto__"]: "value" }
+      )
+    })
+
     describe("built-in schema-backed constructors", () => {
       it("decodes supported boolean spellings", async () => {
         const provider = ConfigProvider.fromUnknown({
@@ -1685,13 +1763,38 @@ Expected "Infinity" | "-Infinity" | "NaN"
           )
         })
 
+        it("keeps key-value separators inside values", async () => {
+          const config = Config.Record(Schema.String, Schema.String, "OTEL_EXPORTER_OTLP_HEADERS")
+
+          await assertSuccess(
+            config,
+            ConfigProvider.fromEnv({
+              env: {
+                OTEL_EXPORTER_OTLP_HEADERS: "authorization=Basic dXNlcjpwYXNz==,x-tenant=a=b"
+              }
+            }),
+            {
+              "authorization": "Basic dXNlcjpwYXNz==",
+              "x-tenant": "a=b"
+            }
+          )
+        })
+
+        it("supports an empty key-value separator", async () => {
+          await assertSuccess(
+            Config.Record(Schema.String, Schema.String, { keyValueSeparator: "" }),
+            ConfigProvider.fromUnknown("ab,cd"),
+            { a: "b", c: "d" }
+          )
+        })
+
         it("supports custom separators", async () => {
           const options = { separator: "&", keyValueSeparator: "==" }
-          const input = "service.name==my-service&service.version==1.0.0&custom.attribute==value"
+          const input = "service.name==my-service&service.version==1.0.0&custom.attribute==a==b"
           const expected = {
             "service.name": "my-service",
             "service.version": "1.0.0",
-            "custom.attribute": "value"
+            "custom.attribute": "a==b"
           }
 
           await assertSuccess(
@@ -1703,6 +1806,17 @@ Expected "Infinity" | "-Infinity" | "NaN"
             Config.Record(Schema.String, Schema.String, "OTEL_RESOURCE_ATTRIBUTES", options),
             ConfigProvider.fromUnknown({ OTEL_RESOURCE_ATTRIBUTES: input }),
             expected
+          )
+        })
+
+        it("trims and keeps empty values when requested", async () => {
+          await assertSuccess(
+            Config.Record(Schema.String, Schema.String, "OTEL_RESOURCE_ATTRIBUTES", {
+              trim: true,
+              keepEmptyValues: true
+            }),
+            ConfigProvider.fromEnv({ env: { OTEL_RESOURCE_ATTRIBUTES: " b = x ,empty=, =ignored" } }),
+            { b: "x", empty: "" }
           )
         })
       })
@@ -1835,6 +1949,28 @@ Expected "Infinity" | "-Infinity" | "NaN"
             )
           }))
 
+        it.effect("stops at a failed array read and starts fresh on the next run", () =>
+          Effect.gen(function*() {
+            const source = ConfigProvider.fromUnknown({ items: ["a", "b", "c"] })
+            const error = new ConfigProvider.SourceError({ message: "read failed" })
+            const reads: Array<number> = []
+            let fail = true
+            const provider = ConfigProvider.make((path) => {
+              const index = path[1]
+              if (typeof index === "number") {
+                reads.push(index)
+                if (fail && index === 1) return Effect.fail(error)
+              }
+              return source.load(path)
+            })
+            const parse = Config.schema(Schema.Struct({ items: Schema.Array(Schema.String) })).parse(provider)
+            assert.strictEqual((yield* Effect.flip(parse)).cause, error)
+            assert.deepStrictEqual(reads, [0, 1])
+            fail = false
+            assert.deepStrictEqual(yield* parse, { items: ["a", "b", "c"] })
+            assert.deepStrictEqual(reads, [0, 1, 0, 1, 2])
+          }))
+
         it.effect("loads advertised keys only when they match an index signature", () =>
           Effect.gen(function*() {
             const sourceError = new ConfigProvider.SourceError({ message: "non-matching key was loaded" })
@@ -1870,6 +2006,28 @@ Expected "Infinity" | "-Infinity" | "NaN"
       })
 
       describe("Arrays", () => {
+        it.effect("rechecks the provider's array length between reads", () =>
+          Effect.gen(function*() {
+            const entries = ["a"]
+            const provider = ConfigProvider.make((path) => {
+              const index = path[0]
+              if (typeof index !== "number") {
+                return Effect.succeed({
+                  _tag: "Array" as const,
+                  get length() {
+                    return entries.length
+                  },
+                  value: undefined
+                })
+              }
+              if (index === 0) entries.push("b", "c")
+              if (index === 1) entries.pop()
+              return Effect.succeed(ConfigProvider.makeValue(entries[index]))
+            })
+
+            assert.deepStrictEqual(yield* Config.schema(Schema.Array(Schema.String)).parse(provider), ["a", "b"])
+          }))
+
         it.effect("preserves missing array positions as undefined values", () =>
           Effect.gen(function*() {
             const provider = ConfigProvider.make((path) => {
@@ -2300,6 +2458,36 @@ Expected "Infinity" | "-Infinity" | "NaN"
             `Expected object`
           )
         })
+
+        it.effect("decodes structs under env prefixes containing underscores", () =>
+          Effect.gen(function*() {
+            const env = ConfigProvider.fromEnv({ env: { MY_APP_API_KEY: "k" } })
+
+            assert.deepStrictEqual(
+              yield* Config.schema(Schema.Struct({ API_KEY: Schema.String }), "MY_APP").parse(env),
+              { API_KEY: "k" }
+            )
+            assert.deepStrictEqual(
+              yield* Config.schema(Schema.Struct({ apiKey: Schema.String }), "myApp").parse(
+                env.pipe(ConfigProvider.constantCase)
+              ),
+              { apiKey: "k" }
+            )
+
+            const defaulted = Config.schema(
+              Schema.Struct({ HOST: Schema.String, PORT: Schema.Finite }),
+              "MY_APP"
+            ).pipe(Config.withDefault({ HOST: "default", PORT: 80 }))
+
+            assert.deepStrictEqual(
+              yield* defaulted.parse(ConfigProvider.fromEnv({ env: {} })),
+              { HOST: "default", PORT: 80 }
+            )
+            const error = yield* defaulted.parse(
+              ConfigProvider.fromEnv({ env: { MY_APP_HOST: "localhost" } })
+            ).pipe(Effect.flip)
+            assert.strictEqual(error.cause.message, `Missing key\n  at ["MY_APP"]["PORT"]`)
+          }))
       })
 
       it("decodes and validates Record values", async () => {
@@ -2315,6 +2503,22 @@ Expected "Infinity" | "-Infinity" | "NaN"
   at ["b"]`
         )
       })
+
+      it.effect("decodes records and arrays under env prefixes containing underscores", () =>
+        Effect.gen(function*() {
+          assert.deepStrictEqual(
+            yield* Config.Record(Schema.String, Schema.String, "MY_APP").parse(
+              ConfigProvider.fromEnv({ env: { MY_APP_HOST: "localhost", MY_APP_PORT: "5432" } })
+            ),
+            { HOST: "localhost", PORT: "5432" }
+          )
+          assert.deepStrictEqual(
+            yield* Config.schema(Schema.Array(Schema.String), "MY_APP").parse(
+              ConfigProvider.fromEnv({ env: { MY_APP_0: "a", MY_APP_1: "b" } })
+            ),
+            ["a", "b"]
+          )
+        }))
 
       describe("Tuple", () => {
         it("rejects a scalar where an empty tuple is expected", async () => {

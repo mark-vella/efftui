@@ -1,24 +1,37 @@
 import isDevelopment from '#is-development';
-import { assertSendToEvent, builtInActions } from './actions.ts';
-import { resolveRegisteredActorSource } from './actorSource.ts';
-import { listenerLogic, type ListenerInput } from './actors/listener.ts';
+import type { Microstep } from './stateUtils.ts';
 import {
-  subscriptionLogic,
-  type SubscriptionInput,
-  type SubscriptionMappers
-} from './actors/subscription.ts';
+  createChildActorRef,
+  getAllocation,
+  claimChildId,
+  nextFreeChildIndex,
+  recordStoppedChild,
+  mergeActorIdCounters
+} from './spawn.ts';
+import { xstateError } from './xstateError.ts';
+import { publishEmittedEvent } from './runtimeHelpers.ts';
+import { assertSendToEvent } from './actions.ts';
+import { resolveReply } from './ask.ts';
+import { resolveRegisteredActorSource } from './actorSource.ts';
+import { askerLogic } from './actors/asker.ts';
+import { listenerLogic } from './actors/listener.ts';
+import { subscriptionLogic } from './actors/subscription.ts';
 import { XSTATE_SPAWN, XSTATE_START, XSTATE_TERMINATE } from './constants.ts';
 import {
+  getBuiltInTimerIdentity,
+  getTimerKey,
+  matchesTimerKey,
+  readTimerKey
+} from './timerKey.ts';
+import { createInertActorRef } from './remoteActorRef.ts';
+import {
+  encodeAddressSegment,
   getActorIdPrefix,
-  parseGeneratedActorId,
   type ActorSystemRuntime,
   type DeadLetterDetail,
   type EventRejectionReason
 } from './system.ts';
-import { isLazyActorScope, withActorScope } from './actorScope.ts';
-import { getEventOutput } from './utils.ts';
 import type {
-  Action,
   ActorTermination,
   AnyAction,
   AnyActor,
@@ -26,58 +39,173 @@ import type {
   AnyActorScope,
   AnyEventObject,
   AnyMachineSnapshot,
-  CancelExecutableActionObject,
-  CustomExecutableActionObject,
-  EmitExecutableActionObject,
+  CustomExecutableEffect,
+  EmitExecutableEffect,
   EnqueueObject,
   EventObject,
-  ExecutableActionObject,
+  ExecutableEffect,
   MachineContext,
   LogicalTimer,
-  RaiseExecutableActionObject,
-  DeadLetterExecutableActionObject,
-  SendToExecutableActionObject,
+  RaiseExecutableEffect,
+  DeadLetterExecutableEffect,
+  SendToExecutableEffect,
   Snapshot,
-  SpecialExecutableAction,
-  SpawnExecutableActionObject,
-  StartExecutableActionObject,
-  StopExecutableActionObject,
-  TerminateExecutableActionObject
+  SpecialExecutableEffect,
+  SpawnExecutableEffect,
+  StartExecutableEffect,
+  TerminateExecutableEffect,
+  TimerKey
 } from './types.ts';
-
-type TransitionActionRecord = {
-  action: (...args: any[]) => any;
-  args: any[];
-  childUpdate?:
-    | {
-        type: 'add';
-        actor: AnyActor;
-        id: string;
-        counters?: Record<string, number>;
-      }
-    | { type: 'remove'; actor: AnyActor };
-};
+import { defineOwnProperty, fail, isFn, isObj, isStr, noop } from './utils.ts';
 
 type EffectRuntime = Partial<ActorSystemRuntime>;
+type ChildUpdate =
+  | { actor: AnyActor; id: string; counters?: Record<string, number> }
+  | { actor: AnyActor };
+
+const warnedEffectResults = new WeakSet<object>();
+const childUpdates = new WeakMap<object, ChildUpdate>();
+const enqueueClosers = new WeakMap<object, () => void>();
+const emptyActor = () => ({}) as any;
+
+function enqueuedAction(
+  action: (...args: any[]) => any,
+  args?: any[]
+): CustomExecutableEffect {
+  return {
+    kind: 'action',
+    type: action.name || '(anonymous)',
+    action,
+    exec: execCustomEffect,
+    params: args ? { action, args } : undefined,
+    args: args ?? []
+  };
+}
 
 function execCustomEffect(
-  this: CustomExecutableActionObject
+  this: CustomExecutableEffect
 ): void | PromiseLike<void> | undefined {
-  return this.action?.(...this.args);
+  const result = this.action?.(...this.args);
+  if (
+    isDevelopment &&
+    this.action &&
+    isObj(result) &&
+    !warnedEffectResults.has(this.action)
+  ) {
+    const proto = Object.getPrototypeOf(result);
+    if (proto === Object.prototype || proto === null) {
+      const keys = ['context', 'children'].filter((k) => k in result);
+      if (keys.length) {
+        warnedEffectResults.add(this.action);
+        console.warn(
+          `Action "${this.type || '(anonymous)'}" returned { ${keys.join(', ')} }, which is ignored: functions passed to enq(...) run as effects after the transition. Return the patch from the transition, entry or exit function instead; a named action can be called there directly and its result returned.`
+        );
+      }
+    }
+  }
+  return result;
 }
 
 function execEmitEffect(
-  this: EmitExecutableActionObject,
+  this: EmitExecutableEffect,
   runtime: EffectRuntime = this.source.system
 ): void | PromiseLike<void> {
-  return runtime.emitEvent!(this.source, this.event);
+  return publishEmittedEvent(this.source, this.event, runtime);
+}
+
+function execDeadLetter(
+  this: any,
+  runtime?: EffectRuntime
+): void | PromiseLike<void> {
+  runtime ??= (this.target ?? this.source).system;
+  return runtime!.deadLetter!(
+    this.source,
+    this.target,
+    this.event,
+    this.reason,
+    this.detail
+  );
+}
+
+function execTerminate(
+  this: any,
+  runtime?: EffectRuntime
+): void | PromiseLike<void> {
+  runtime ??= this.actor.system;
+  return runtime!.terminateActor!(
+    this.actor,
+    this.status === 'done'
+      ? { status: 'done', output: this.output, error: undefined }
+      : { status: 'error', output: undefined, error: this.error }
+  );
+}
+
+function execBuiltIn(
+  this: any,
+  runtime?: EffectRuntime
+): void | PromiseLike<void> {
+  runtime ??= (this.source ?? this.actor ?? this.target).system;
+  switch (this.type) {
+    case '@xstate.spawn':
+      return runtime!.spawnActor!(this.source, this.actor);
+    case '@xstate.start':
+      return this.actor._processingStatus === 2
+        ? undefined
+        : runtime!.startActor!(this.actor);
+    case '@xstate.stop':
+      return runtime!.stopActor!(this.actor);
+    case '@xstate.raise':
+      return runtime!.scheduleTimer!(
+        this.source,
+        { ...getTimerKey(this), occurrence: this.occurrence },
+        this.delay ?? 0
+      );
+    case '@xstate.sendTo':
+      assertSendToEvent(this.event);
+      return this.delay !== undefined
+        ? runtime!.scheduleTimer!(
+            this.source,
+            { ...getTimerKey(this), occurrence: this.occurrence },
+            this.delay
+          )
+        : runtime!.sendEvent!(this.source, this.target, this.event);
+    case '@xstate.cancel':
+      return runtime!.cancelTimer!(this.source, readTimerKey(this)!);
+  }
+}
+
+function makeEffect(
+  type: string,
+  source: AnyActor | undefined,
+  exec: any,
+  fields: Record<string, any>,
+  args: any[] = []
+): any {
+  return {
+    kind: 'builtin',
+    type,
+    exec,
+    source,
+    params: undefined,
+    args,
+    ...fields
+  };
+}
+
+function makeBuiltIn(
+  type: string,
+  source: AnyActor | undefined,
+  fields: Record<string, any>,
+  args: any[] = []
+): any {
+  return makeEffect(type, source, execBuiltIn, fields, args);
 }
 
 /** @internal Creates an emitted-event effect. */
 export function createEmitEffect(
   actorScope: AnyActorScope,
   event: EventObject
-): EmitExecutableActionObject {
+): EmitExecutableEffect {
   return {
     kind: 'emit',
     exec: execEmitEffect,
@@ -89,19 +217,6 @@ export function createEmitEffect(
   };
 }
 
-function execDeadLetterEffect(
-  this: DeadLetterExecutableActionObject,
-  runtime: EffectRuntime = (this.target ?? this.source)!.system
-): void | PromiseLike<void> {
-  return runtime.deadLetter!(
-    this.source,
-    this.target,
-    this.event,
-    this.reason,
-    this.detail
-  );
-}
-
 /** @internal Creates a dead-letter effect for a boundary-rejected event. */
 export function createDeadLetterEffect(
   actorScope: AnyActorScope,
@@ -109,49 +224,35 @@ export function createDeadLetterEffect(
   event: AnyEventObject,
   reason: EventRejectionReason,
   detail?: DeadLetterDetail
-): DeadLetterExecutableActionObject {
-  return {
-    kind: 'builtin',
-    type: '@xstate.deadLetter',
-    exec: execDeadLetterEffect,
-    source,
+): DeadLetterExecutableEffect {
+  return makeEffect('@xstate.deadLetter', source, execDeadLetter, {
     target: actorScope.self,
     event,
     reason,
-    detail,
-    params: undefined,
-    args: []
-  };
+    detail
+  });
 }
 
-/**
- * @internal Creates a dead-letter effect for an `enq.sendTo` whose target is
- * an undefined ref, an unknown child id, or the parent of a root actor.
- */
 function createMissingTargetEffect(
   actorScope: AnyActorScope,
   event: AnyEventObject,
   targetId: string | undefined
-): DeadLetterExecutableActionObject {
-  return {
-    kind: 'builtin',
-    type: '@xstate.deadLetter',
-    exec: execDeadLetterEffect,
-    source: actorScope.self,
+): DeadLetterExecutableEffect {
+  return makeEffect('@xstate.deadLetter', actorScope.self, execDeadLetter, {
     target: undefined,
     event,
     reason: 'missingTarget',
     detail: {
       targetId,
       error: new Error(
-        targetId !== undefined
-          ? `Unable to send event to unknown child '${targetId}'`
-          : 'Unable to send event to an undefined actor'
+        !isDevelopment
+          ? xstateError(65, targetId)
+          : targetId !== undefined
+            ? `Unable to send event to unknown child '${targetId}'`
+            : 'Unable to send event to an undefined actor'
       )
-    },
-    params: undefined,
-    args: []
-  };
+    }
+  });
 }
 
 /** @internal Creates a directly executable user effect. */
@@ -159,7 +260,7 @@ export function createCustomEffect(
   type: string,
   action: (runtime?: EffectRuntime) => void | PromiseLike<void> | undefined,
   params?: unknown
-): CustomExecutableActionObject {
+): CustomExecutableEffect {
   return {
     kind: 'action',
     exec: action,
@@ -170,87 +271,24 @@ export function createCustomEffect(
   };
 }
 
-function execSpawnEffect(
-  this: SpawnExecutableActionObject,
-  runtime: EffectRuntime = this.actor.system
-): void | PromiseLike<void> {
-  return runtime.spawnActor!(this.source, this.actor);
-}
-
-function execStartEffect(
-  this: StartExecutableActionObject,
-  runtime: EffectRuntime = this.actor.system
-): void | PromiseLike<void> {
-  // A child stopped before its deferred start (spawned and stopped in the
-  // same transition) stays stopped; actors cannot be restarted.
-  if (
-    (this.actor as { _processingStatus?: number })._processingStatus ===
-    2 /* ProcessingStatus.Stopped */
-  ) {
-    return;
-  }
-  return runtime.startActor!(this.actor);
-}
-
-function execStopEffect(
-  this: StopExecutableActionObject,
-  runtime: EffectRuntime = this.source.system
-): void | PromiseLike<void> {
-  return runtime.stopActor!(this.actor);
-}
-
-function execTerminateEffect(
-  this: TerminateExecutableActionObject,
-  runtime: EffectRuntime = this.actor.system
-): void | PromiseLike<void> {
-  const termination: ActorTermination =
-    this.status === 'done'
-      ? { status: 'done', output: this.output, error: undefined }
-      : { status: 'error', output: undefined, error: this.error };
-  return runtime.terminateActor!(this.actor, termination);
-}
-
-function execRaiseEffect(
-  this: RaiseExecutableActionObject,
-  runtime: EffectRuntime = this.source.system
-): void | PromiseLike<void> {
-  return runtime.scheduleTimer!(this.source, this.id!, this.delay ?? 0);
-}
-
-function execSendToEffect(
-  this: SendToExecutableActionObject,
-  runtime: EffectRuntime = this.source.system
-): void | PromiseLike<void> {
-  assertSendToEvent(this.event);
-  if (this.delay !== undefined) {
-    return runtime.scheduleTimer!(this.source, this.id!, this.delay);
-  }
-  return runtime.sendEvent!(this.source, this.target, this.event);
-}
-
-function execCancelEffect(
-  this: CancelExecutableActionObject,
-  runtime: EffectRuntime = this.source.system
-): void | PromiseLike<void> {
-  return runtime.cancelTimer!(this.source, this.id);
-}
-
 function updateLogicalTimers(
   snapshot: AnyMachineSnapshot,
-  effect: ExecutableActionObject,
+  effect: ExecutableEffect,
   actorScope: AnyActorScope
 ): AnyMachineSnapshot {
-  if (!isBuiltInExecutableAction(effect)) {
+  if (!isBuiltInExecutableEffect(effect)) {
     return snapshot;
   }
 
   if (effect.type === '@xstate.cancel') {
-    if (!snapshot.timers?.[effect.id]) {
+    const key = readTimerKey(effect)!;
+    if (!snapshot.timers?.some((t) => matchesTimerKey(t, key))) {
       return snapshot;
     }
-    const timers = { ...snapshot.timers };
-    delete timers[effect.id];
-    return { ...snapshot, timers };
+    return {
+      ...snapshot,
+      timers: snapshot.timers.filter((t) => !matchesTimerKey(t, key))
+    };
   }
 
   if (
@@ -261,26 +299,40 @@ function updateLogicalTimers(
   }
 
   let nextTimerId = snapshot._nextTimerId ?? 0;
-  const id = effect.id ?? `xstate.timer.auto.${nextTimerId++}`;
-  effect.id = id;
-  const target =
-    effect.type === '@xstate.raise' || effect.target === actorScope.self
-      ? 'self'
-      : effect.target;
+  if (effect.id === undefined && !getBuiltInTimerIdentity(effect.event)) {
+    effect.seq = nextTimerId++;
+    const args = effect.args as unknown[];
+    args[args.length - 1] = {
+      ...(args[args.length - 1] as object),
+      seq: effect.seq
+    };
+  }
+  const occurrence = snapshot._nextTimerOccurrence ?? 0;
+  effect.occurrence = occurrence;
+  const timer: LogicalTimer = {
+    occurrence,
+    ...(effect.id !== undefined && { id: effect.id }),
+    ...(effect.seq !== undefined && { seq: effect.seq }),
+    delay: effect.delay,
+    type: effect.type,
+    event: effect.event,
+    target:
+      effect.type === '@xstate.raise' || effect.target === actorScope.self
+        ? 'self'
+        : effect.target
+  };
+  const key = getTimerKey(timer);
+  const timers = snapshot.timers ?? [];
+  const index = timers.findIndex((pending) => matchesTimerKey(pending, key));
 
   return {
     ...snapshot,
-    timers: {
-      ...snapshot.timers,
-      [id]: {
-        id,
-        delay: effect.delay,
-        type: effect.type,
-        event: effect.event,
-        target
-      }
-    },
-    _nextTimerId: nextTimerId
+    timers:
+      index === -1
+        ? [...timers, timer]
+        : timers.map((pending, i) => (i === index ? timer : pending)),
+    _nextTimerId: nextTimerId,
+    _nextTimerOccurrence: occurrence + 1
   };
 }
 
@@ -291,517 +343,260 @@ export function mergeContextPatch(
   return { ...context, ...patch };
 }
 
-function pushBuiltInAction(actions: any[], action: any, ...args: any[]) {
-  const actionRecord: TransitionActionRecord = { action, args };
-  actions.push(actionRecord as AnyAction);
-  return actionRecord;
-}
-
-/** @internal Max-merges generated-id counter records, copy-on-write. */
-export function mergeActorIdCounters(
-  current: Record<string, number> | undefined,
-  update: Record<string, number>
-): Record<string, number> {
-  const merged = { ...current };
-  for (const key of Object.keys(update)) {
-    merged[key] = Math.max(merged[key] ?? 0, update[key]);
-  }
-  return merged;
-}
-
+/** The caller owns both the snapshot and its children. */
 function applyChildUpdate(
   snapshot: AnyMachineSnapshot,
-  update: NonNullable<TransitionActionRecord['childUpdate']>,
+  update: ChildUpdate,
   actorScope: AnyActorScope
-): AnyMachineSnapshot {
-  if (update.type === 'add') {
-    return {
-      ...snapshot,
-      children: { ...snapshot.children, [update.id]: update.actor },
-      ...(update.counters && {
-        _nextActorIds: mergeActorIdCounters(
-          snapshot._nextActorIds,
-          update.counters
-        )
-      })
-    };
+): void {
+  const { actor } = update;
+  if ('id' in update) {
+    const { id, counters } = update;
+    defineOwnProperty(snapshot.children, id, actor);
+    if (counters) {
+      snapshot._nextActorIds = mergeActorIdCounters(
+        snapshot._nextActorIds,
+        counters
+      );
+    }
+    return;
   }
-
-  const children = { ...snapshot.children };
-  let owned = update.actor._parent === actorScope.self;
+  const children = snapshot.children;
+  let owned = actor._parent === actorScope.self;
   for (const key of Object.keys(children)) {
-    if (children[key] === update.actor) {
+    if (children[key] === actor) {
       owned = true;
       delete children[key];
     }
   }
   if (!owned) {
-    throw new Error(
+    fail(
       isDevelopment
-        ? `Cannot stop child actor ${update.actor.id} of ${actorScope.self.id} because it is not a child`
-        : `Cannot stop non-child actor ${update.actor.id}`
+        ? `Cannot stop child actor ${actor.id} of ${actorScope.self.id} because it is not a child`
+        : xstateError(47, actor.id, actorScope.self.id)
     );
   }
-  actorScope.system._unregister(update.actor);
-  return { ...snapshot, children };
+  actorScope.system._unregister(actor);
 }
 
-function getTransitionActionRecord(
-  action: AnyAction
-): TransitionActionRecord | undefined {
-  if (
-    typeof action === 'object' &&
-    action !== null &&
-    'action' in action &&
-    typeof action.action === 'function'
-  ) {
-    return action as TransitionActionRecord;
-  }
-  return undefined;
-}
+/** @internal */
+export const detachedScopes = new WeakSet<AnyActorScope>();
 
-function pushSpawnedChild(
-  actions: any[],
-  actor: AnyActor,
-  id: string,
-  counters?: Record<string, number>
-) {
-  const action = pushBuiltInAction(
-    actions,
-    builtInActions['@xstate.spawn'],
-    actor
-  );
-  action.childUpdate = { type: 'add', actor, id, counters };
-}
-
-/**
- * Spawn-allocation state shared by every enqueue object of one transition, so
- * generated ids stay unique and resolvable across action functions and
- * microsteps of the same event.
- */
-interface SpawnAllocation {
-  counters: Map<string, number>;
-  /** Explicit child ids claimed by spawns/invokes of this transition. */
-  explicitIds: Set<string>;
-  /** Ids of children stopped by this transition, freeing them for reuse. */
-  stoppedIds: Set<string>;
-}
-
-const spawnAllocations = new WeakMap<object, SpawnAllocation>();
-
-const createSpawnAllocation = (): SpawnAllocation => ({
-  counters: new Map(),
-  explicitIds: new Set(),
-  stoppedIds: new Set()
-});
-
-/**
- * Starts a fresh spawn-allocation transaction for one logical transition.
- * Called at every transition boundary so pure replays from the same snapshot
- * allocate identical ids.
- *
- * @internal
- */
-export function beginSpawnAllocation(actorScope: AnyActorScope): void {
-  spawnAllocations.set(actorScope, createSpawnAllocation());
-}
-
-// Read the raw snapshot: getSnapshot() throws while the actor initializes,
-// and entry actions run before any snapshot exists.
-function getWorkingSnapshotOf(actorScope: AnyActorScope):
-  | {
-      _nextActorIds?: Record<string, number>;
-      children?: Record<string, AnyActor | undefined>;
-    }
-  | undefined {
-  return (
-    actorScope.self as {
-      _snapshot?: {
-        _nextActorIds?: Record<string, number>;
-        children?: Record<string, AnyActor | undefined>;
-      };
-    }
-  )._snapshot;
-}
-
-function getRegisteredActors(
-  actorScope: AnyActorScope
-): Record<string, AnyActorLogic> | undefined {
-  return (
-    actorScope.self as {
-      logic?: { sources?: { actors?: Record<string, AnyActorLogic> } };
-    }
-  ).logic?.sources?.actors;
-}
-
-function resolveTransitionSpawnSource(
-  actorScope: AnyActorScope,
-  source: string | AnyActorLogic
-): { logic: AnyActorLogic; src: string | undefined } {
-  const registeredActors = getRegisteredActors(actorScope);
-  if (typeof source === 'string') {
-    const logic = registeredActors?.[source];
-    if (!logic) {
-      throw new Error(`Actor source '${source}' is not provided`);
-    }
-    return { logic, src: source };
-  }
-  if (!registeredActors) {
-    return { logic: source, src: undefined };
-  }
-  return {
-    logic: source,
-    src: resolveRegisteredActorSource(registeredActors, source)
-  };
-}
-
-/**
- * Internal helper actors (listeners, subscriptions) number their ids from
- * system-level counters under `xstate.`-prefixed names; snapshot-owned
- * children number from per-snapshot counters. The two spaces only stay
- * collision-free because their prefixes are disjoint, so user sources must
- * not enter the reserved namespace.
- */
-function assertUnreservedPrefix(prefix: string): void {
-  if (isDevelopment && prefix.startsWith('xstate.')) {
-    throw new Error(
-      `Child actor ids with the "xstate." prefix are reserved for internal actors; rename the "${prefix}" source or logic id.`
-    );
-  }
-}
-
-/**
- * The next free index for a prefix. The parent snapshot's persisted counter
- * is always a floor, so a freed id is never handed out again — not even when
- * an explicit id reserved a lower one earlier in the transition.
- */
-function nextChildIndex(
-  actorScope: AnyActorScope,
-  allocation: SpawnAllocation,
-  prefix: string
-): number {
-  return Math.max(
-    allocation.counters.get(prefix) ?? 0,
-    getWorkingSnapshotOf(actorScope)?._nextActorIds?.[prefix] ?? 0
-  );
-}
-
-/**
- * Allocates the next generated child id for the transition's allocation
- * transaction, seeded from the parent snapshot's own persisted counters. This
- * is the single allocator for snapshot-owned children (`enq.spawn` and
- * context-factory spawns); a correct allocation cannot collide.
- *
- * @internal
- */
-export function allocateChildId(
-  actorScope: AnyActorScope,
-  src: string | AnyActorLogic,
-  localAllocation?: SpawnAllocation
-): { id: string; counters: Record<string, number> } {
-  if (isDevelopment && !spawnAllocations.get(actorScope)) {
-    console.warn(
-      'A child id was generated outside a spawn-allocation transaction; ids may repeat across enqueue objects. Transition entry points must call beginSpawnAllocation().'
-    );
-  }
-  const allocation =
-    spawnAllocations.get(actorScope) ??
-    localAllocation ??
-    createSpawnAllocation();
-  const prefix = getActorIdPrefix(src);
-  assertUnreservedPrefix(prefix);
-  const next = nextChildIndex(actorScope, allocation, prefix);
-  allocation.counters.set(prefix, next + 1);
-  return { id: `${prefix}:${next}`, counters: { [prefix]: next + 1 } };
-}
-
-/**
- * Requires an explicit child id to be unoccupied before a spawn or invoke
- * claims it: an address must name at most one live actor. An id is occupied
- * when a child of this parent already holds it and this transition has not
- * stopped that child, or when an earlier spawn of this transition claimed it.
- *
- * @internal
- */
-export function assertChildIdFree(
-  actorScope: AnyActorScope,
-  id: string,
-  localAllocation?: SpawnAllocation
-): void {
-  const allocation =
-    spawnAllocations.get(actorScope) ??
-    localAllocation ??
-    createSpawnAllocation();
-  const existing = getWorkingSnapshotOf(actorScope)?.children?.[id] as
-    | AnyActor
-    | undefined;
-  // A terminated child no longer occupies its id: it relayed its completion
-  // and is removed from `children` right after the transition handling it,
-  // so the supervisor pattern — respawn under the same name while handling
-  // the child's done/error event — must not conflict with the outgoing
-  // entry. Remote handles never expose a terminal status locally; the
-  // completion event that removes one is the owning runtime's business.
-  const occupied =
-    existing !== undefined &&
-    !allocation.stoppedIds.has(id) &&
-    existing.getSnapshot().status === 'active';
-  if (allocation.explicitIds.has(id) || occupied) {
-    throw new Error(
+export function assertRaiseEvent(event: unknown): void {
+  if (isStr(event)) {
+    fail(
       isDevelopment
-        ? `Cannot spawn child actor with id '${id}': the id is already in use by another child of '${actorScope.self.id}'. Stop the existing child before reusing its id.`
-        : `Child actor id '${id}' is already in use`
+        ? `Only event objects may be used with raise; use raise({ type: "${event}" }) instead`
+        : xstateError(68, event)
     );
   }
-  allocation.explicitIds.add(id);
-}
-
-/**
- * Records that this transition stopped a child, freeing its id for a later
- * spawn or invoke of the same transition (the invoke restart pattern).
- *
- * @internal
- */
-function recordStoppedChild(actorScope: AnyActorScope, actor: AnyActor): void {
-  const allocation = spawnAllocations.get(actorScope);
-  if (allocation) {
-    allocation.stoppedIds.add(actor.id);
-    allocation.explicitIds.delete(actor.id);
-  }
-}
-
-/**
- * Reserves an explicit generated-shaped id (`worker:5`) in the transaction
- * and the parent snapshot, so live runs and pure replays allocate the same
- * later ids even after this child is removed.
- *
- * @internal
- */
-export function reserveChildId(
-  actorScope: AnyActorScope,
-  id: string,
-  localAllocation?: SpawnAllocation
-): Record<string, number> | undefined {
-  const generated = parseGeneratedActorId(id);
-  if (!generated) {
-    return undefined;
-  }
-  assertUnreservedPrefix(generated.prefix);
-  const allocation =
-    spawnAllocations.get(actorScope) ??
-    localAllocation ??
-    createSpawnAllocation();
-  // The requested id is used as asked, but numbering continues from the
-  // highest reservation: an explicit low id never rewinds the counter.
-  const next = Math.max(
-    nextChildIndex(actorScope, allocation, generated.prefix),
-    generated.index + 1
-  );
-  allocation.counters.set(generated.prefix, next);
-  return { [generated.prefix]: next };
-}
-
-/**
- * The counters allocated so far in the transition's transaction, for
- * committing into a snapshot built outside `applyChildUpdate` (the
- * pre-initial snapshot with context-factory spawns).
- *
- * @internal
- */
-export function takeSpawnAllocationCounters(
-  actorScope: AnyActorScope
-): Record<string, number> | undefined {
-  const counters = spawnAllocations.get(actorScope)?.counters;
-  if (!counters?.size) {
-    return undefined;
-  }
-  return Object.fromEntries(counters);
 }
 
 export function createTransitionEnqueue(
   actorScope: AnyActorScope,
   actions: any[],
   internalEvents: EventObject[],
-  actorSubscriptions = false,
-  createActors = true
+  {
+    registeredActors,
+    actorSubscriptions = false,
+    createActors = true,
+    onRefProducingCall
+  }: {
+    registeredActors?: Record<string, AnyActorLogic>;
+    actorSubscriptions?: boolean;
+    createActors?: boolean;
+    onRefProducingCall?: () => void;
+  } = {}
 ) {
-  // Paths that never begin a transaction keep a per-enqueue scope.
-  const localAllocation =
-    spawnAllocations.get(actorScope) ?? createSpawnAllocation();
+  let localAllocation: ReturnType<typeof getAllocation> | undefined;
+  let closed = false;
+  const checkClosed = () => (closed ? (lateEnqueueCall(), true) : false);
+
+  const spawnAttached = (logic: AnyActorLogic, input: any) => {
+    if (checkClosed()) return undefined as unknown as AnyActor;
+    if (!createActors) {
+      onRefProducingCall?.();
+      return { id: undefined } as unknown as AnyActor;
+    }
+    const child = createChildActorRef(actorScope, logic, {
+      input,
+      parent: actorScope.self
+    });
+    actions.push(createSpawnEffect(child));
+    return child;
+  };
+
   const props: Partial<EnqueueObject<any, any>> = {
-    cancel: (id: string) => {
-      pushBuiltInAction(
-        actions,
-        builtInActions['@xstate.cancel'],
-        actorScope,
-        id
-      );
-    },
-    emit: (emittedEvent) => {
-      actions.push(emittedEvent);
-    },
-    log: (...args) => {
-      pushBuiltInAction(actions, actorScope.logger, ...args);
-    },
-    raise: (raisedEvent, options) => {
-      if (typeof raisedEvent === 'string') {
-        throw new Error(
-          isDevelopment
-            ? `Only event objects may be used with raise; use raise({ type: "${raisedEvent}" }) instead`
-            : `Only event objects may be used with raise`
+    cancel: (id: string | TimerKey) => {
+      if (!checkClosed()) {
+        const key = isStr(id) ? { id } : id;
+        actions.push(
+          makeBuiltIn('@xstate.cancel', actorScope.self, key, [actorScope, key])
         );
       }
+    },
+    emit: (emittedEvent) => {
+      if (!checkClosed()) {
+        actions.push(createEmitEffect(actorScope, emittedEvent));
+      }
+    },
+    log: (...args) => {
+      if (!checkClosed()) {
+        actions.push(enqueuedAction(actorScope.logger, args));
+      }
+    },
+    raise: (raisedEvent, options) => {
+      if (checkClosed()) return;
+      assertRaiseEvent(raisedEvent);
       if (options?.delay !== undefined) {
-        pushBuiltInAction(
-          actions,
-          builtInActions['@xstate.raise'],
-          actorScope,
-          raisedEvent,
-          options
+        actions.push(
+          makeBuiltIn(
+            '@xstate.raise',
+            actorScope.self,
+            { event: raisedEvent, id: options.id, delay: options.delay },
+            [actorScope, raisedEvent, options]
+          )
         );
       } else {
         internalEvents.push(raisedEvent);
       }
     },
-    spawn: (source: string | AnyActorLogic, options: any) => {
-      const { logic, src } = resolveTransitionSpawnSource(actorScope, source);
+    spawn: (source: string | AnyActorLogic, options?: any) => {
+      if (checkClosed()) return undefined as unknown as AnyActor;
+      const src = isStr(source)
+        ? source
+        : registeredActors &&
+          resolveRegisteredActorSource(registeredActors, source);
+      const logic = isStr(source)
+        ? (registeredActors?.[source] ??
+          fail(
+            isDevelopment
+              ? `Actor source '${source}' is not provided`
+              : xstateError(66, source)
+          ))
+        : source;
+      localAllocation ??= getAllocation(actorScope);
       if (!createActors) {
-        // TODO: replace this speculative placeholder with a typed inert actor ref.
-        return {
-          id: options?.id ?? options?.registryKey ?? src ?? (logic as any).id
-        } as AnyActor;
+        onRefProducingCall?.();
+        const prefix = getActorIdPrefix(src ?? logic);
+        const id =
+          options?.id ??
+          `${prefix}:${nextFreeChildIndex(actorScope, localAllocation, prefix)}`;
+        return createInertActorRef({
+          id,
+          address: detachedScopes.has(actorScope)
+            ? undefined
+            : `${actorScope.self.address}/${encodeAddressSegment(id)}`,
+          src
+        });
       }
-      // Generated ids allocate from the parent snapshot's own counters
-      // through the transition's allocation transaction; explicit
-      // generated-shaped ids reserve their numbering the same way.
-      let id = options?.id;
-      let counters: Record<string, number> | undefined;
-      if (id === undefined) {
-        ({ id, counters } = allocateChildId(
-          actorScope,
-          src ?? logic,
-          localAllocation
-        ));
-      } else {
-        assertChildIdFree(actorScope, id, localAllocation);
-        counters = reserveChildId(actorScope, id, localAllocation);
-      }
-      const actor = actorScope.system.createActorRef(logic, {
-        ...options,
-        ...(src !== undefined && { src }),
-        id,
-        parent: actorScope.self
-      });
-      pushSpawnedChild(actions, actor, id, counters);
+      const { id, counters } = claimChildId(
+        actorScope,
+        src ?? logic,
+        options?.id,
+        localAllocation
+      );
+      const actor = createChildActorRef(
+        actorScope,
+        logic,
+        {
+          ...options,
+          ...(src !== undefined && { src }),
+          id,
+          parent: actorScope.self
+        },
+        localAllocation
+      );
+      const effect = createSpawnEffect(actor);
+      childUpdates.set(effect, { actor, id, counters });
+      actions.push(effect);
       return actor;
     },
+    reply: (token, value) => {
+      const resolved = resolveReply(token, value);
+      if (resolved && !checkClosed()) {
+        const { target, event } = resolved;
+        actions.push(
+          makeBuiltIn(
+            '@xstate.sendTo',
+            actorScope.self,
+            { target, event, id: undefined, delay: undefined },
+            [actorScope, target, event, undefined]
+          )
+        );
+      }
+    },
     sendTo: (actor, event, options) => {
-      // A missing target (undefined ref, unknown child id, or `parent` of a
-      // root actor) resolves to a dead letter in `resolveActionsWithContext`.
-      pushBuiltInAction(
-        actions,
-        builtInActions['@xstate.sendTo'],
-        actorScope,
-        actor,
-        event,
-        options
-      );
+      if (!checkClosed()) {
+        actions.push(
+          makeBuiltIn(
+            '@xstate.sendTo',
+            actorScope.self,
+            {
+              target: actor,
+              event,
+              id: options?.id,
+              delay: options?.delay
+            },
+            [actorScope, actor, event, options]
+          )
+        );
+      }
     },
     stop: (actor) => {
-      if (actor) {
-        // enq.stop accepts the consumer ActorRef contract; refs handed to
-        // machine code are always full actor instances at runtime.
+      if (!checkClosed() && actor) {
         const actorInstance = actor as AnyActor;
-        const action = pushBuiltInAction(
-          actions,
-          builtInActions['@xstate.stop'],
-          actorScope,
-          actorInstance
+        const effect = makeBuiltIn(
+          '@xstate.stop',
+          actorScope.self,
+          { actor: actorInstance, id: actorInstance.id },
+          [actorScope, actorInstance]
         );
-        action.childUpdate = { type: 'remove', actor: actorInstance };
-        recordStoppedChild(actorScope, actorInstance);
+        childUpdates.set(effect, { actor: actorInstance });
+        actions.push(effect);
+        localAllocation ??= getAllocation(actorScope);
+        recordStoppedChild(actorScope, actorInstance, localAllocation);
       }
     }
   };
 
   if (actorSubscriptions) {
-    Object.assign(props, {
-      listen: (actor: any, eventType: string, mapper: any) => {
-        if (!createActors) {
-          return { id: undefined } as unknown as AnyActor;
-        }
-        const input: ListenerInput<any, any> = {
-          actor,
-          eventType,
-          mapper
-        };
-        const listenerActor = actorScope.system.createActorRef(listenerLogic, {
-          input,
-          parent: actorScope.self
-        });
-        pushBuiltInAction(
-          actions,
-          builtInActions['@xstate.spawn'],
-          listenerActor
-        );
-        return listenerActor;
-      },
-      subscribeTo: (actor: any, mappers: any) => {
-        if (!createActors) {
-          return { id: undefined } as unknown as AnyActor;
-        }
-        const normalizedMappers: SubscriptionMappers<any, any, any> =
-          typeof mappers === 'function' ? { snapshot: mappers } : mappers;
+    props.ask = (actor: any, event: any, options: any) =>
+      spawnAttached(askerLogic, { actor, event, ...options });
+    props.listen = (actor: any, eventType: string, mapper: any) =>
+      spawnAttached(listenerLogic, { actor, eventType, mapper });
+    props.subscribeTo = (actor: any, mappers: any) =>
+      spawnAttached(subscriptionLogic, {
+        actor,
+        mappers: isFn(mappers) ? { snapshot: mappers } : mappers
+      });
+  }
 
-        const input: SubscriptionInput<any, any, any, any> = {
-          actor,
-          mappers: normalizedMappers
-        };
-        const subscriptionActor = actorScope.system.createActorRef(
-          subscriptionLogic,
-          {
-            input,
-            parent: actorScope.self
-          }
+  const enqueue = createEnqueueObject(props, (action, ...args) => {
+    if (checkClosed()) return;
+    if (!isFn(action)) {
+      if (isDevelopment && createActors) {
+        const rawAction: unknown = action;
+        const received = isStr(rawAction)
+          ? `the string "${rawAction}"`
+          : isObj(rawAction)
+            ? 'an object'
+            : String(action);
+        console.warn(
+          `enq(...) received ${received} instead of a function, so nothing was enqueued. A named action is undefined when it has no implementation: implement it in setup({ actions }) or the machine config, or pass it to machine.provide({ actions }).`
         );
-        pushBuiltInAction(
-          actions,
-          builtInActions['@xstate.spawn'],
-          subscriptionActor
-        );
-        return subscriptionActor;
       }
-    });
-  }
-
-  // The handle is only valid while its function runs; `closeTransitionEnqueue`
-  // invalidates it once the function returns.
-  let closed = false;
-  const guard =
-    <T extends (...args: any[]) => any>(fn: T) =>
-    (...args: Parameters<T>) =>
-      closed ? lateEnqueueCall() : fn(...args);
-  for (const key of Object.keys(props) as (keyof typeof props)[]) {
-    (props as any)[key] = guard((props as any)[key]);
-  }
-  const enqueue = createEnqueueObject(
-    props,
-    guard((action, ...args) => {
-      pushBuiltInAction(actions, action, ...args);
-    })
-  );
+      return;
+    }
+    actions.push(enqueuedAction(action, args));
+  });
   enqueueClosers.set(enqueue, () => {
     closed = true;
   });
   return enqueue;
 }
 
-const enqueueClosers = new WeakMap<object, () => void>();
-
-/**
- * @internal Invalidates an enqueue handle after the function it was passed
- * to returned. Later `enq.*` calls throw in development and no-op in
- * production.
- */
+/** @internal */
 export function closeTransitionEnqueue(enqueue: object): void {
   enqueueClosers.get(enqueue)?.();
 }
@@ -809,113 +604,15 @@ export function closeTransitionEnqueue(enqueue: object): void {
 /** @internal Handles an `enq.*` call made after its function returned. */
 export function lateEnqueueCall(): any {
   if (isDevelopment) {
-    throw new Error('enq.* called after the transition function returned');
-  }
-  return undefined;
-}
-
-function getBuiltInActionFields(
-  action: (...args: any[]) => void,
-  args: unknown[]
-): Partial<SpecialExecutableAction> | undefined {
-  switch (action) {
-    case builtInActions['@xstate.spawn']: {
-      const [actor] = args as Parameters<
-        (typeof builtInActions)['@xstate.spawn']
-      >;
-      return {
-        type: '@xstate.spawn',
-        kind: 'builtin',
-        exec: execSpawnEffect,
-        source: actor._parent,
-        actor,
-        id: actor.id,
-        logic: (actor as any).logic,
-        src: actor.src,
-        input: (actor as any).options?.input
-      };
-    }
-    case builtInActions['@xstate.raise']: {
-      const [, event, options] = args as Parameters<
-        (typeof builtInActions)['@xstate.raise']
-      >;
-      return {
-        type: '@xstate.raise',
-        kind: 'builtin',
-        exec: execRaiseEffect,
-        source: (
-          args as Parameters<(typeof builtInActions)['@xstate.raise']>
-        )[0].self,
-        event,
-        id: options?.id,
-        delay: options?.delay
-      };
-    }
-    case builtInActions['@xstate.sendTo']: {
-      const [, target, event, options] = args as Parameters<
-        (typeof builtInActions)['@xstate.sendTo']
-      >;
-      return {
-        type: '@xstate.sendTo',
-        kind: 'builtin',
-        exec: execSendToEffect,
-        source: (
-          args as Parameters<(typeof builtInActions)['@xstate.sendTo']>
-        )[0].self,
-        target,
-        event,
-        id: options?.id,
-        delay: options?.delay
-      };
-    }
-    case builtInActions['@xstate.cancel']: {
-      const [, id] = args as Parameters<
-        (typeof builtInActions)['@xstate.cancel']
-      >;
-      return {
-        type: '@xstate.cancel',
-        kind: 'builtin',
-        exec: execCancelEffect,
-        source: (
-          args as Parameters<(typeof builtInActions)['@xstate.cancel']>
-        )[0].self,
-        id
-      };
-    }
-    case builtInActions['@xstate.stop']: {
-      const [, actor] = args as Parameters<
-        (typeof builtInActions)['@xstate.stop']
-      >;
-      return {
-        type: '@xstate.stop',
-        kind: 'builtin',
-        exec: execStopEffect,
-        source: (args as Parameters<(typeof builtInActions)['@xstate.stop']>)[0]
-          .self,
-        actor,
-        id: actor.id
-      };
-    }
-    default:
-      return undefined;
+    fail('enq.* called after the transition function returned');
   }
 }
 
 /** @internal Creates an actor-start effect, including for restored children. */
-export function createStartEffect(
-  actor: AnyActor
-): StartExecutableActionObject {
-  const args: Parameters<(typeof builtInActions)['@xstate.start']> = [actor];
-  return {
-    kind: 'builtin',
-    exec: execStartEffect,
-    type: XSTATE_START,
-    source: actor._parent,
-    params: undefined,
-    args,
-    actor,
-    id: actor.id
-  };
+export function createStartEffect(actor: AnyActor): StartExecutableEffect {
+  return makeBuiltIn(XSTATE_START, actor._parent, { actor, id: actor.id }, [
+    actor
+  ]);
 }
 
 /** @internal Recreates a pending logical timer without re-entering its state. */
@@ -923,54 +620,41 @@ export function createTimerEffect(
   actorScope: AnyActorScope,
   timer: LogicalTimer,
   delay: number
-): RaiseExecutableActionObject | SendToExecutableActionObject {
+): RaiseExecutableEffect | SendToExecutableEffect {
   const source = actorScope.self;
-  const options = { id: timer.id, delay };
-  if (timer.type === '@xstate.raise') {
-    return {
-      kind: 'builtin',
-      type: timer.type,
-      source,
+  const options = { id: timer.id, seq: timer.seq, delay };
+  const isRaise = timer.type === '@xstate.raise';
+  const target = timer.target === 'self' ? source : timer.target;
+  return makeBuiltIn(
+    timer.type,
+    source,
+    {
+      ...(!isRaise && { target }),
       event: timer.event,
       id: timer.id,
-      delay,
-      params: undefined,
-      args: [actorScope, timer.event, options],
-      exec: execRaiseEffect
-    };
-  }
-  const target = timer.target === 'self' ? source : timer.target;
-  return {
-    kind: 'builtin',
-    type: timer.type,
-    source,
-    target,
-    event: timer.event,
-    id: timer.id,
-    delay,
-    params: undefined,
-    args: [actorScope, target, timer.event, options],
-    exec: execSendToEffect
-  };
+      occurrence: timer.occurrence,
+      ...(timer.seq !== undefined && { seq: timer.seq }),
+      delay
+    },
+    isRaise
+      ? [actorScope, timer.event, options]
+      : [actorScope, target, timer.event, options]
+  );
 }
 
-export function createSpawnEffect(
-  actor: AnyActor
-): SpawnExecutableActionObject {
-  const args: Parameters<(typeof builtInActions)['@xstate.spawn']> = [actor];
-  return {
-    kind: 'builtin',
-    exec: execSpawnEffect,
-    type: XSTATE_SPAWN,
-    source: actor._parent,
-    params: undefined,
-    args,
-    actor,
-    id: actor.id,
-    logic: (actor as any).logic,
-    src: actor.src,
-    input: (actor as any).options?.input
-  };
+export function createSpawnEffect(actor: AnyActor): SpawnExecutableEffect {
+  return makeBuiltIn(
+    XSTATE_SPAWN,
+    actor._parent,
+    {
+      actor,
+      id: actor.id,
+      logic: (actor as any).logic,
+      src: actor.src,
+      input: (actor as any).options?.input
+    },
+    [actor]
+  );
 }
 
 /** @internal Creates an immediate actor-to-actor delivery effect. */
@@ -978,62 +662,41 @@ export function createSendToEffect(
   actorScope: AnyActorScope,
   target: AnyActor,
   event: EventObject
-): SendToExecutableActionObject {
-  const args: Parameters<(typeof builtInActions)['@xstate.sendTo']> = [
-    actorScope,
-    target,
-    event,
-    {}
-  ];
-  return {
-    kind: 'builtin',
-    exec: execSendToEffect,
-    type: '@xstate.sendTo',
-    source: actorScope.self,
-    target,
-    event,
-    id: undefined,
-    delay: undefined,
-    params: undefined,
-    args
-  };
+): SendToExecutableEffect {
+  return makeBuiltIn(
+    '@xstate.sendTo',
+    actorScope.self,
+    { target, event, id: undefined, delay: undefined },
+    [actorScope, target, event, {}]
+  );
 }
 
 /** @internal Creates the terminal lifecycle effect for an actor. */
 export function createTerminationEffect(
   actorScope: AnyActorScope,
   snapshot: Snapshot<unknown>
-): TerminateExecutableActionObject {
+): TerminateExecutableEffect {
   if (snapshot.status !== 'done' && snapshot.status !== 'error') {
-    throw new Error('Cannot terminate an active or stopped actor');
+    fail(
+      isDevelopment
+        ? 'Cannot terminate an active or stopped actor'
+        : xstateError(69, actorScope.self.id, snapshot.status)
+    );
   }
   const termination: ActorTermination =
     snapshot.status === 'done'
       ? { status: 'done', output: snapshot.output, error: undefined }
       : { status: 'error', output: undefined, error: snapshot.error };
-  const args: Parameters<(typeof builtInActions)['@xstate.terminate']> = [
+  return makeEffect(
+    XSTATE_TERMINATE,
     actorScope.self,
-    termination
-  ];
-  return {
-    kind: 'builtin',
-    exec: execTerminateEffect,
-    type: XSTATE_TERMINATE,
-    source: actorScope.self,
-    actor: actorScope.self,
-    id: actorScope.self.id,
-    ...termination,
-    params: undefined,
-    args
-  };
+    execTerminate,
+    { actor: actorScope.self, id: actorScope.self.id, ...termination },
+    [actorScope.self, termination]
+  );
 }
 
-/**
- * Ensures that a newly terminal snapshot has exactly one ordered actor
- * termination effect.
- *
- * @internal
- */
+/** @internal */
 export function finalizeTransitionResult<
   TSnapshot extends Snapshot<unknown>,
   TEffect
@@ -1041,20 +704,12 @@ export function finalizeTransitionResult<
   actorScope: AnyActorScope,
   previousSnapshot: TSnapshot | undefined,
   [nextSnapshot, effects]: [TSnapshot, TEffect[]]
-): [TSnapshot, Array<TEffect | TerminateExecutableActionObject>] {
-  const becameTerminal =
-    nextSnapshot.status === 'done' || nextSnapshot.status === 'error';
-  const wasTerminal =
-    previousSnapshot?.status === 'done' || previousSnapshot?.status === 'error';
-  const hasTerminationEffect = effects.some(
-    (effect) =>
-      typeof effect === 'object' &&
-      effect !== null &&
-      'type' in effect &&
-      effect.type === XSTATE_TERMINATE
-  );
-
-  return becameTerminal && !wasTerminal && !hasTerminationEffect
+): [TSnapshot, Array<TEffect | TerminateExecutableEffect>] {
+  const isTerm = (s?: Snapshot<unknown>) =>
+    s?.status === 'done' || s?.status === 'error';
+  return isTerm(nextSnapshot) &&
+    !isTerm(previousSnapshot) &&
+    !effects.some((e) => isObj(e) && e.type === XSTATE_TERMINATE)
     ? [
         nextSnapshot,
         [...effects, createTerminationEffect(actorScope, nextSnapshot)]
@@ -1062,47 +717,35 @@ export function finalizeTransitionResult<
     : [nextSnapshot, effects];
 }
 
-/**
- * Attached (listener/subscription) starts are ordered before child starts so
- * that a listener/subscription captures events emitted synchronously as its
- * target actor starts.
- */
 export function deriveDeferredStarts(
-  effects: ReadonlyArray<ExecutableActionObject>
-): StartExecutableActionObject[] {
-  const attachedStarts: StartExecutableActionObject[] = [];
-  const childStarts: StartExecutableActionObject[] = [];
-
-  for (const effect of effects) {
-    if (!isBuiltInExecutableAction(effect) || effect.type !== XSTATE_SPAWN) {
-      continue;
-    }
-    const { actor, logic } = effect;
-    const start = createStartEffect(actor);
-    if (logic === listenerLogic || logic === subscriptionLogic) {
-      attachedStarts.push(start);
-    } else {
-      childStarts.push(start);
+  microsteps: readonly Microstep[]
+): StartExecutableEffect[] {
+  const attached: StartExecutableEffect[] = [];
+  const children: StartExecutableEffect[] = [];
+  for (const [, effects] of microsteps) {
+    for (const effect of effects) {
+      if (isBuiltInExecutableEffect(effect) && effect.type === XSTATE_SPAWN) {
+        const start = createStartEffect(effect.actor);
+        (effect.logic === listenerLogic || effect.logic === subscriptionLogic
+          ? attached
+          : children
+        ).push(start);
+      }
     }
   }
-
-  return [...attachedStarts, ...childStarts];
+  return [...attached, ...children];
 }
 
 /** @public */
-export function isBuiltInExecutableAction(
-  action: ExecutableActionObject
-): action is SpecialExecutableAction {
+export function isBuiltInExecutableEffect(
+  action: ExecutableEffect
+): action is SpecialExecutableEffect {
   return action.kind === 'builtin';
 }
 
-/**
- * Executes transition effects sequentially, awaiting each runtime operation.
- *
- * @public
- */
+/** @public */
 export async function executeEffects(
-  effects: readonly ExecutableActionObject[],
+  effects: readonly ExecutableEffect[],
   runtime?: Partial<ActorSystemRuntime>
 ): Promise<void> {
   for (const effect of effects) {
@@ -1112,193 +755,91 @@ export async function executeEffects(
 
 export function resolveActionsWithContext(
   currentSnapshot: AnyMachineSnapshot,
-  event: AnyEventObject,
   actorScope: AnyActorScope,
   actions: AnyAction[]
-): [AnyMachineSnapshot, ExecutableActionObject[]] {
-  let intermediateSnapshot = currentSnapshot;
-  const executableActions: ExecutableActionObject[] = [];
+): [AnyMachineSnapshot, ExecutableEffect[]] {
+  let snap = currentSnapshot;
+  const effects: ExecutableEffect[] = [];
+  // copy `children` once so each spawn/stop doesn't copy it again (quadratic)
+  let ownsChildren = false;
 
-  for (const action of actions) {
-    const actionArgs = isLazyActorScope(actorScope)
-      ? withActorScope(
-          {
-            context: intermediateSnapshot.context,
-            event,
-            output: getEventOutput(event),
-            children: intermediateSnapshot.children,
-            actions: currentSnapshot.machine.sources.actions,
-            actors: currentSnapshot.machine.sources.actors
-          },
-          actorScope
-        )
-      : {
-          context: intermediateSnapshot.context,
-          event,
-          output: getEventOutput(event),
-          self: actorScope.self,
-          system: actorScope.system,
-          parent: actorScope.self._parent,
-          children: intermediateSnapshot.children,
-          actions: currentSnapshot.machine.sources.actions,
-          actors: currentSnapshot.machine.sources.actors
-        };
+  for (const raw of actions) {
+    let effect: any = raw;
+    if (isFn(raw)) {
+      if ('resolve' in raw) continue;
+      effect = enqueuedAction(raw);
+    } else if (isObj(raw) && !('kind' in raw)) {
+      if (isFn((raw as any).action)) {
+        effect = enqueuedAction(raw.action, raw.args);
+      } else {
+        effect = createEmitEffect(actorScope, raw as EventObject);
+      }
+    }
 
-    const isInline = typeof action === 'function';
-    const actionRecord = getTransitionActionRecord(action);
-    let resolvedActionArgs = actionRecord?.args;
+    if (effect.kind === 'emit') {
+      const { type, ...params } = effect.event as any;
+      effect.type = type;
+      effect.params = params;
+    }
+
+    if (effect.kind === 'builtin') {
+      if (effect.type === '@xstate.cancel') {
+        const key = effect.args[1];
+        if (key) {
+          delete effect.id;
+          delete effect.seq;
+          delete effect.event;
+          Object.assign(effect, readTimerKey(key));
+        }
+      } else if (
+        effect.type === '@xstate.raise' ||
+        effect.type === '@xstate.sendTo'
+      ) {
+        const opts = effect.args[effect.args.length - 1];
+        if (opts) {
+          effect.id = opts.id;
+          effect.delay = opts.delay;
+        }
+      }
+    }
 
     if (
-      actionRecord?.action === builtInActions['@xstate.sendTo'] &&
-      (actionRecord.args[1] === undefined ||
-        typeof actionRecord.args[1] === 'string')
+      effect.kind === 'builtin' &&
+      effect.type === '@xstate.sendTo' &&
+      (effect.target === undefined || isStr(effect.target))
     ) {
-      const childId: string | undefined = actionRecord.args[1];
+      const childId: string | undefined = effect.target;
       const target =
-        childId !== undefined &&
-        Object.hasOwn(intermediateSnapshot.children, childId)
-          ? intermediateSnapshot.children[childId]
+        childId !== undefined && Object.hasOwn(snap.children, childId)
+          ? snap.children[childId]
           : undefined;
       if (!target) {
-        // Boundary fault: the event is dead-lettered and the sender keeps
-        // running; a missing target is never an actor error.
-        executableActions.push(
-          createMissingTargetEffect(actorScope, actionRecord.args[2], childId)
+        effects.push(
+          createMissingTargetEffect(actorScope, effect.event, childId)
         );
         continue;
       }
-      resolvedActionArgs = [
-        actionRecord.args[0],
+      effect = {
+        ...effect,
         target,
-        ...actionRecord.args.slice(2)
-      ];
-    }
-
-    const resolvedAction = isInline
-      ? action
-      : actionRecord
-        ? actionRecord.action.bind(null, ...resolvedActionArgs!)
-        : false;
-
-    let actionParams = undefined;
-
-    if (typeof action === 'object' && action !== null) {
-      const {
-        type: _,
-        childUpdate: _childUpdate,
-        ...emittedEventParams
-      } = action as any;
-      actionParams = emittedEventParams;
-    }
-
-    if (actionRecord?.childUpdate) {
-      intermediateSnapshot = applyChildUpdate(
-        intermediateSnapshot,
-        actionRecord.childUpdate,
-        actorScope
-      );
-    }
-
-    if (resolvedAction && '_special' in resolvedAction) {
-      executableActions.push({
-        kind: 'action',
-        exec: execCustomEffect,
-        type:
-          typeof action === 'object'
-            ? 'action' in action && typeof action.action === 'function'
-              ? (action.action.name ?? '(anonymous)')
-              : ((action as any).type ?? '(anonymous)')
-            : action.name || '(anonymous)',
-        params: actionParams,
-        args: [],
-        action: undefined
-      });
-
-      const specialAction = resolvedAction as unknown as Action<
-        any,
-        any,
-        any,
-        any,
-        any,
-        any,
-        any
-      >;
-
-      const res = specialAction(actionArgs as any, emptyEnqueueObject);
-
-      if (res && ('context' in res || 'children' in res)) {
-        // Special-action patches never change `nodes`, so a shallow clone is
-        // equivalent to `cloneMachineSnapshot` — and keeps this module (and
-        // non-machine logic like `createFSM`) independent of State.ts.
-        intermediateSnapshot = {
-          ...intermediateSnapshot,
-          ...(res.context !== undefined
-            ? {
-                context: mergeContextPatch(
-                  intermediateSnapshot.context,
-                  res.context
-                )
-              }
-            : {}),
-          ...('children' in res ? { children: res.children } : {})
-        };
-      }
-      continue;
-    }
-
-    if (!resolvedAction || !('resolve' in resolvedAction)) {
-      const builtInFields =
-        typeof action === 'object' &&
-        action !== null &&
-        'action' in action &&
-        typeof action.action === 'function'
-          ? getBuiltInActionFields(action.action, resolvedActionArgs!)
-          : undefined;
-      const isEmittedEvent =
-        typeof action === 'object' && action !== null && !actionRecord;
-
-      const executableAction = {
-        kind: builtInFields
-          ? ('builtin' as const)
-          : isEmittedEvent
-            ? ('emit' as const)
-            : ('action' as const),
-        type:
-          typeof action === 'object'
-            ? 'action' in action && typeof action.action === 'function'
-              ? (action.action.name ?? '(anonymous)')
-              : (action as AnyEventObject).type
-            : action.name || '(anonymous)',
-        params: builtInFields ? undefined : actionParams,
-        args:
-          typeof action === 'object' && 'action' in action
-            ? resolvedActionArgs!
-            : [],
-        ...(builtInFields
-          ? {}
-          : isEmittedEvent
-            ? { source: actorScope.self, event: action }
-            : {
-                action: actionRecord?.action ?? (isInline ? action : undefined)
-              }),
-        ...(!builtInFields
-          ? { exec: isEmittedEvent ? execEmitEffect : execCustomEffect }
-          : {}),
-        ...builtInFields
+        args: [effect.args[0], target, ...effect.args.slice(2)]
       };
-
-      const typedExecutableAction = executableAction as ExecutableActionObject;
-      intermediateSnapshot = updateLogicalTimers(
-        intermediateSnapshot,
-        typedExecutableAction,
-        actorScope
-      );
-      executableActions.push(typedExecutableAction);
-      continue;
     }
+
+    const childUpdate = childUpdates.get(raw as object);
+    if (childUpdate) {
+      if (!ownsChildren) {
+        snap = { ...snap, children: { ...snap.children } };
+        ownsChildren = true;
+      }
+      applyChildUpdate(snap, childUpdate, actorScope);
+    }
+
+    snap = updateLogicalTimers(snap, effect, actorScope);
+    effects.push(effect);
   }
 
-  return [intermediateSnapshot, executableActions];
+  return [snap, effects];
 }
 
 export function createEnqueueObject(
@@ -1311,27 +852,19 @@ export function createEnqueueObject(
   const enqueueFn = (
     fn: (...args: any[]) => any,
     ...args: Parameters<typeof fn>
-  ) => {
-    action(fn, ...args);
-  };
-
-  Object.assign(enqueueFn, {
+  ) => action(fn, ...args);
+  return Object.assign(enqueueFn, {
     cancel: noop,
     emit: noop,
     log: noop,
     raise: noop,
     spawn: emptyActor,
     sendTo: noop,
+    reply: noop,
+    ask: emptyActor,
     stop: noop,
     listen: emptyActor,
     subscribeTo: emptyActor,
     ...props
-  });
-
-  return enqueueFn as any;
+  }) as any;
 }
-
-const noop = () => {};
-const emptyActor = () => ({}) as any;
-
-const emptyEnqueueObject = createEnqueueObject({}, noop);

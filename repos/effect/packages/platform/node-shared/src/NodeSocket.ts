@@ -4,8 +4,9 @@
  * This module opens `node:net` or `node:tls` connections, or wraps existing
  * Node `Duplex` streams, and presents them as `Socket.Socket` values, socket
  * channels, or layers. It also exposes the `NetSocket` service tag for the
- * underlying Node socket and re-exports the `ws` package namespace.
+ * underlying Node socket.
  *
+ * @stability unstable
  * @since 4.0.0
  */
 import * as Arr from "effect/Array"
@@ -28,16 +29,10 @@ import * as Tls from "node:tls"
 const isDeno = "Deno" in globalThis
 
 /**
- * @stability unstable
- * @category re-exports
- * @since 4.0.0
- */
-export * as NodeWS from "ws"
-
-/**
  * Service tag for the underlying Node `net.Socket` associated with the current
  * socket connection.
  *
+ * @stability unstable
  * @category services
  * @since 4.0.0
  */
@@ -46,15 +41,15 @@ export class NetSocket extends Context.Service<NetSocket, Net.Socket>()(
 ) {}
 
 const readAvailable = (
-  conn: Duplex
-): Arr.NonEmptyReadonlyArray<Uint8Array | string> | null => {
+  conn: Duplex,
+  chunkSize: number
+): Arr.NonEmptyReadonlyArray<Uint8Array | string> | undefined => {
   const first = conn.read() as Uint8Array | string | null
-  if (first === null) return null
-  const second = conn.read() as Uint8Array | string | null
-  if (second === null) return [first]
-  const out: [Uint8Array | string, ...Array<Uint8Array | string>] = [first, second]
+  if (first === null) return undefined
+  const out: [Uint8Array | string, ...Array<Uint8Array | string>] = [first]
   let chunk: Uint8Array | string | null
-  while ((chunk = conn.read() as Uint8Array | string | null) !== null) {
+  // read() may synchronously refill the buffer; leave further reads to the next pull.
+  while (out.length < chunkSize && (chunk = conn.read() as Uint8Array | string | null) !== null) {
     out.push(chunk)
   }
   return out
@@ -85,12 +80,18 @@ const closeSocket = (conn: Net.Socket, isOpen: boolean) => {
  * Supports `openTimeout` and closes or destroys the underlying socket when the
  * reader scope is finalized.
  *
+ * @stability unstable
  * @category constructors
  * @since 4.0.0
  */
 export const makeNet = (
   options: Net.NetConnectOpts & {
     readonly openTimeout?: Duration.Input | undefined
+    /**
+     * Maximum chunks per pull. Defaults to 4096 unless a positive safe integer or Infinity is supplied.
+     * Use Infinity for unbounded batching.
+     */
+    readonly chunkSize?: number | undefined
   }
 ): Effect.Effect<Socket.Socket> =>
   fromDuplex(
@@ -130,9 +131,9 @@ export const makeNet = (
  *
  * **Details**
  *
- * Reader acquisition opens the duplex and keeps it paused: each pull drains
- * Node's internal buffer with `stream.read()`. On Node 26+ that yields each
- * buffered chunk as a separate batch element with no copy. Earlier Node
+ * Reader acquisition opens the duplex and keeps it paused: each pull reads at
+ * most `chunkSize` chunks (default 4096) with `stream.read()`. On Node 26+ that
+ * yields each buffered chunk as a separate batch element with no copy. Earlier Node
  * concatenates the buffer into one chunk. The stream is never resumed, so once
  * Node's buffer reaches its `highWaterMark` the kernel receive window closes
  * and the peer blocks: backpressure is end-to-end with no buffering above
@@ -140,8 +141,11 @@ export const makeNet = (
  *
  * Writes use `write()` return-value backpressure, awaiting one `drain` when
  * the internal buffer is full. `writeAll` corks the stream around the batch.
+ * Once the stream is no longer writable, for example after the peer closes the
+ * connection, writes fail with a `SocketWriteError`.
  * Releasing the writer scope half-closes the stream (`end()`).
  *
+ * @stability unstable
  * @category constructors
  * @since 4.0.0
  */
@@ -149,17 +153,37 @@ export const fromDuplex = <RO>(
   open: Effect.Effect<Duplex, Socket.SocketError, RO>,
   options?: {
     readonly openTimeout?: Duration.Input | undefined
+    /**
+     * Maximum chunks per pull. Defaults to 4096 unless a positive safe integer or Infinity is supplied.
+     * Use Infinity for unbounded batching.
+     */
+    readonly chunkSize?: number | undefined
     readonly tlsServer?: boolean | undefined
+    /** Set to true for a single connection that cannot be reacquired. Defaults to false. */
+    readonly disableReconnects?: boolean | undefined
   }
 ): Effect.Effect<Socket.Socket, never, Exclude<RO, Scope.Scope>> =>
   Effect.withFiber<Socket.Socket, never, Exclude<RO, Scope.Scope>>((fiber) => {
     let currentSocket: Duplex | undefined
+    let terminalError: Socket.SocketError | undefined
     const latch = Latch.makeUnsafe(false)
+    const disableReconnects = options?.disableReconnects === true
+    const terminate = disableReconnects
+      ? (error: Socket.SocketError) => {
+        terminalError ??= error
+        latch.openUnsafe()
+      }
+      : () => latch.closeUnsafe()
     const openServices = fiber.context as Context.Context<RO>
     const isServer = options?.tlsServer === true
+    const requestedChunkSize = options?.chunkSize ?? 4096
+    const chunkSize = requestedChunkSize === Infinity ||
+        (Number.isSafeInteger(requestedChunkSize) && requestedChunkSize > 0)
+      ? requestedChunkSize
+      : 4096
     const secureEvent = isServer ? "secure" : "secureConnect"
 
-    const reader: Socket.Socket["reader"] = Effect.gen(function*() {
+    const connect: Socket.Socket["reader"] = Effect.gen(function*() {
       const scope = yield* Effect.scope
       let conn = yield* Scope.provide(open, scope).pipe(
         options?.openTimeout !== undefined ?
@@ -181,51 +205,83 @@ export const fromDuplex = <RO>(
 
       let error: Socket.SocketError | undefined
       let waiter: ReadResume | undefined
+      // Bytes consumed by read() while the parked pull was interrupted.
+      let pending: Arr.NonEmptyReadonlyArray<Uint8Array | string> | undefined
+      let reading = false
+      let closed = false
       let upgradeAvailable = true
 
-      function fail(err: Socket.SocketError) {
-        if (error === undefined) error = err
-        if (waiter !== undefined) {
-          const resume = waiter
-          waiter = undefined
-          resume(Effect.fail(error!))
+      // The only place a waiter is resumed, so delivery order has one owner:
+      // retained bytes first, then freshly read bytes, then the error.
+      function drain() {
+        if (waiter === undefined || reading) return
+        let chunk = pending
+        pending = undefined
+        if (chunk === undefined && !closed) {
+          // A data listener can interrupt and replace the pull synchronously.
+          // The replacement must wait for this read to preserve byte order.
+          reading = true
+          try {
+            chunk = readAvailable(conn, chunkSize)
+          } finally {
+            reading = false
+          }
         }
-      }
-      function onReadable() {
-        if (waiter === undefined) return
-        const chunk = readAvailable(conn)
-        if (chunk === null) return
+        // A close during read() discards the bytes it consumed.
+        if (closed) chunk = undefined
+        if (waiter === undefined) {
+          pending = chunk
+          return
+        }
+        const result = chunk !== undefined
+          ? Effect.succeed(chunk)
+          : error !== undefined
+          ? Effect.fail(error)
+          : undefined
+        if (result === undefined) return
         const resume = waiter
         waiter = undefined
-        resume(Effect.succeed(chunk))
+        resume(result)
+      }
+      // Normal EOF: already consumed bytes are still delivered before the error.
+      function end(err: Socket.SocketError) {
+        error ??= err
+        drain()
+      }
+      // Teardown or failure: consumed bytes are discarded.
+      function close(err: Socket.SocketError) {
+        error ??= err
+        closed = true
+        pending = undefined
+        drain()
       }
       function onEnd() {
-        fail(new Socket.SocketError({ reason: new Socket.SocketCloseError({ code: 1000 }) }))
+        end(new Socket.SocketError({ reason: new Socket.SocketCloseError({ code: 1000 }) }))
       }
       function onError(cause: Error) {
-        fail(
+        close(
           new Socket.SocketError({
             reason: new Socket.SocketReadError({ cause })
           })
         )
       }
       function onClose(hadError: boolean) {
-        fail(
-          new Socket.SocketError({
-            reason: new Socket.SocketCloseError({ code: hadError ? 1006 : 1000 })
-          })
-        )
+        const err = new Socket.SocketError({
+          reason: new Socket.SocketCloseError({ code: hadError ? 1006 : 1000 })
+        })
+        if (hadError) close(err)
+        else end(err)
       }
 
       function attachReadListeners(conn: Duplex) {
-        conn.on("readable", onReadable)
+        conn.on("readable", drain)
         conn.on("end", onEnd)
         conn.on("error", onError)
         conn.on("close", onClose)
       }
 
       function detachReadListeners(conn: Duplex) {
-        conn.off("readable", onReadable)
+        conn.off("readable", drain)
         conn.off("end", onEnd)
         conn.off("error", onError)
         conn.off("close", onClose)
@@ -239,30 +295,32 @@ export const fromDuplex = <RO>(
         scope,
         Effect.sync(() => {
           // resume a pull blocked in another fiber before detaching
-          fail(
+          close(
             new Socket.SocketError({
               reason: new Socket.SocketCloseError({ code: 1006 })
             })
           )
           detachReadListeners(conn)
-          latch.closeUnsafe()
+          // A failed stream may still have its `error` event queued. The failure
+          // was already reported, so it must not become an uncaught exception.
+          if (conn.errored) conn.on("error", Function.constVoid)
           currentSocket = undefined
           upgradeAvailable = false
+          terminate(error!)
         })
       )
 
+      if (terminalError !== undefined) return yield* Effect.fail(terminalError)
       currentSocket = conn
       latch.openUnsafe()
 
-      const pull = Effect.suspend(() => {
-        const chunk = readAvailable(conn)
-        if (chunk !== null) return Effect.succeed(chunk)
-        if (error !== undefined) return Effect.fail(error)
-        return Effect.callback<Arr.NonEmptyReadonlyArray<Uint8Array | string>, Socket.SocketError>((resume) => {
-          waiter = resume
-          return Effect.sync(() => {
-            if (waiter === resume) waiter = undefined
-          })
+      const pull = Effect.callback<Arr.NonEmptyReadonlyArray<Uint8Array | string>, Socket.SocketError>((resume) => {
+        waiter = resume
+        drain()
+        // Resumed synchronously: nothing to cancel.
+        if (waiter !== resume) return
+        return Effect.sync(() => {
+          if (waiter === resume) waiter = undefined
         })
       })
 
@@ -293,6 +351,7 @@ export const fromDuplex = <RO>(
             )
           }
           return Effect.callback<void, Socket.SocketError>((resume) => {
+            if (terminalError !== undefined) return resume(Effect.fail(terminalError))
             const raw = conn
             detachReadListeners(raw)
 
@@ -321,7 +380,7 @@ export const fromDuplex = <RO>(
               }
               tls = isServer
                 ? new Tls.TLSSocket(raw as Net.Socket, { ...tlsOptions, isServer: true })
-                : Tls.connect({ ...tlsOptions, socket: raw as Net.Socket })
+                : Tls.connect({ ...tlsOptions, servername: upgradeOptions.servername, socket: raw as Net.Socket })
             } catch (cause) {
               attachReadListeners(raw)
               resume(Effect.fail(
@@ -352,7 +411,7 @@ export const fromDuplex = <RO>(
               const upgradeError = new Socket.SocketError({
                 reason: new Socket.SocketUpgradeError({ cause })
               })
-              fail(upgradeError)
+              close(upgradeError)
               resume(Effect.fail(upgradeError))
             }
             function onUpgradeClose() {
@@ -365,7 +424,7 @@ export const fromDuplex = <RO>(
 
             return Effect.sync(() => {
               cleanup()
-              fail(
+              close(
                 new Socket.SocketError({
                   reason: new Socket.SocketCloseError({ code: 1006 })
                 })
@@ -379,11 +438,37 @@ export const fromDuplex = <RO>(
     }).pipe(
       Effect.updateContext((input: Context.Context<Scope.Scope>) => Context.merge(openServices, input))
     ) as Socket.Socket["reader"]
+    const reader: Socket.Socket["reader"] = disableReconnects
+      ? Effect.suspend(() =>
+        terminalError !== undefined
+          ? Effect.fail(terminalError)
+          : Effect.tapError(connect, (error) => Effect.sync(() => terminate(error)))
+      )
+      : connect
+
+    const writeError = (cause: unknown) =>
+      new Socket.SocketError({
+        reason: new Socket.SocketWriteError({ cause })
+      })
+    const notWritable = (conn: Duplex) => Effect.fail(writeError(conn.errored ?? new Error("socket is not writable")))
 
     const awaitDrain = (conn: Duplex) =>
       Effect.callback<void, Socket.SocketError>((resume) => {
+        // A destroyed or failed stream may have emitted its final events
+        // already (a stream without autoDestroy stays undestroyed after its
+        // `error` event), so waiting for one could hang. A stream that
+        // finished before it was destroyed flushed every write, though.
+        if (conn.errored || (conn.destroyed && !conn.writableFinished)) {
+          return resume(notWritable(conn))
+        }
+        // Ending clears `writableNeedDrain` while writes may still be pending, so
+        // an ending stream has only drained once it has finished.
+        if ((!conn.writableEnded && !conn.writableNeedDrain) || conn.writableFinished) {
+          return resume(Effect.void)
+        }
         function cleanup() {
           conn.off("drain", onDrain)
+          conn.off("finish", onDrain)
           conn.off("error", onError)
           conn.off("close", onClose)
         }
@@ -393,21 +478,15 @@ export const fromDuplex = <RO>(
         }
         function onError(cause: Error) {
           cleanup()
-          resume(Effect.fail(
-            new Socket.SocketError({
-              reason: new Socket.SocketWriteError({ cause })
-            })
-          ))
+          resume(Effect.fail(writeError(cause)))
         }
         function onClose() {
           cleanup()
-          resume(Effect.fail(
-            new Socket.SocketError({
-              reason: new Socket.SocketWriteError({ cause: new Error("socket closed") })
-            })
-          ))
+          resume(Effect.fail(writeError(new Error("socket closed"))))
         }
         conn.on("drain", onDrain)
+        // An ending stream flushes its buffer without emitting `drain`.
+        conn.on("finish", onDrain)
         conn.on("error", onError)
         conn.on("close", onClose)
         return Effect.sync(cleanup)
@@ -417,20 +496,18 @@ export const fromDuplex = <RO>(
       chunk: Uint8Array | string | Socket.CloseEvent
     ): Effect.Effect<void, Socket.SocketError> =>
       Effect.suspend(() => {
+        if (terminalError !== undefined) return Effect.fail(terminalError)
         const conn = currentSocket
         if (conn === undefined) return latch.whenOpen(write(chunk))
         if (Socket.isCloseEvent(chunk)) {
           conn.destroy(chunk.code > 1000 ? new Error(`closed with code ${chunk.code}`) : undefined)
           return Effect.void
         }
+        if (!conn.writable) return notWritable(conn)
         try {
           return conn.write(chunk) ? Effect.void : awaitDrain(conn)
         } catch (cause) {
-          return Effect.fail(
-            new Socket.SocketError({
-              reason: new Socket.SocketWriteError({ cause })
-            })
-          )
+          return Effect.fail(writeError(cause))
         }
       })
 
@@ -438,8 +515,10 @@ export const fromDuplex = <RO>(
       chunks: Arr.NonEmptyReadonlyArray<Uint8Array | string>
     ): Effect.Effect<void, Socket.SocketError> =>
       Effect.suspend(() => {
+        if (terminalError !== undefined) return Effect.fail(terminalError)
         const conn = currentSocket
         if (conn === undefined) return latch.whenOpen(writeAll(chunks))
+        if (!conn.writable) return notWritable(conn)
         let needsDrain = false
         try {
           if (chunks.length === 1) {
@@ -455,13 +534,10 @@ export const fromDuplex = <RO>(
             }
           }
         } catch (cause) {
-          return Effect.fail(
-            new Socket.SocketError({
-              reason: new Socket.SocketWriteError({ cause })
-            })
-          )
+          return Effect.fail(writeError(cause))
         }
-        return needsDrain ? awaitDrain(conn) : Effect.void
+        // uncork() flushes the batch, so a failure can surface after every write() returned true.
+        return needsDrain || conn.destroyed || conn.errored ? awaitDrain(conn) : Effect.void
       })
 
     const writer: Socket.Socket["writer"] = Effect.acquireRelease(
@@ -480,11 +556,12 @@ export const fromDuplex = <RO>(
  * Creates a `Channel` over a TCP socket, reading arrays of `Uint8Array`
  * chunks and writing arrays of bytes, strings, or socket close events.
  *
+ * @stability unstable
  * @category constructors
  * @since 4.0.0
  */
 export const makeNetChannel = <IE = never>(
-  options: Net.NetConnectOpts
+  options: Parameters<typeof makeNet>[0]
 ): Channel.Channel<
   Arr.NonEmptyReadonlyArray<Uint8Array>,
   Socket.SocketError | IE,
@@ -500,10 +577,11 @@ export const makeNetChannel = <IE = never>(
  * Provides a `Socket.Socket` by opening a TCP connection with the supplied
  * Node `net` connection options.
  *
+ * @stability unstable
  * @category layers
  * @since 4.0.0
  */
-export const layerNet: (options: Net.NetConnectOpts) => Layer.Layer<
+export const layerNet: (options: Parameters<typeof makeNet>[0]) => Layer.Layer<
   Socket.Socket,
   Socket.SocketError
 > = Function.flow(makeNet, Layer.effect(Socket.Socket))
@@ -524,12 +602,18 @@ export const layerNet: (options: Net.NetConnectOpts) => Layer.Layer<
  * certificate, fails with a `SocketOpenError`. Supports `openTimeout` and
  * destroys the underlying socket when the reader scope is finalized.
  *
+ * @stability unstable
  * @category constructors
  * @since 4.0.0
  */
 export const makeTls = (
   options: Tls.ConnectionOptions & {
     readonly openTimeout?: Duration.Input | undefined
+    /**
+     * Maximum chunks per pull. Defaults to 4096 unless a positive safe integer or Infinity is supplied.
+     * Use Infinity for unbounded batching.
+     */
+    readonly chunkSize?: number | undefined
   }
 ): Effect.Effect<Socket.Socket> =>
   fromDuplex(
@@ -568,11 +652,12 @@ export const makeTls = (
  * Creates a `Channel` over a TLS socket, reading arrays of `Uint8Array`
  * chunks and writing arrays of bytes, strings, or socket close events.
  *
+ * @stability unstable
  * @category constructors
  * @since 4.0.0
  */
 export const makeTlsChannel = <IE = never>(
-  options: Tls.ConnectionOptions
+  options: Parameters<typeof makeTls>[0]
 ): Channel.Channel<
   Arr.NonEmptyReadonlyArray<Uint8Array>,
   Socket.SocketError | IE,
@@ -588,10 +673,11 @@ export const makeTlsChannel = <IE = never>(
  * Provides a `Socket.Socket` by opening a TLS connection with the supplied
  * Node `tls` connection options.
  *
+ * @stability unstable
  * @category layers
  * @since 4.0.0
  */
-export const layerTls: (options: Tls.ConnectionOptions) => Layer.Layer<
+export const layerTls: (options: Parameters<typeof makeTls>[0]) => Layer.Layer<
   Socket.Socket,
   Socket.SocketError
 > = Function.flow(makeTls, Layer.effect(Socket.Socket))

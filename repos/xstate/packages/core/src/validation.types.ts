@@ -1,7 +1,7 @@
 import type {
   AnyActorLogic,
   AnyEventObject,
-  ExecutableActionObject,
+  ExecutableEffect,
   Snapshot
 } from './types.ts';
 
@@ -13,6 +13,7 @@ export type ActorValidationBoundary =
   | 'state.input'
   | 'state.context'
   | 'emitted'
+  | 'reply'
   | 'output'
   | 'child';
 
@@ -36,7 +37,7 @@ export type ActorValidationRequest =
       kind: 'result';
       logic: AnyActorLogic;
       snapshot: Snapshot<unknown>;
-      effects: readonly ExecutableActionObject[];
+      effects: readonly ExecutableEffect[];
     };
 
 /**

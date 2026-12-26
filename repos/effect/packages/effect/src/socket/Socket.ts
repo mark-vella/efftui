@@ -80,8 +80,9 @@ export const Socket: Context.Service<Socket, Socket> = Context.Service<Socket>("
  *
  * The writer is detached from any single connection: acquiring it cannot
  * fail, and writes made while disconnected suspend until the next connection
- * is established. Releasing the writer scope half-closes the write side
- * where the transport supports it.
+ * is established. If the socket cannot reconnect, writes fail instead once
+ * reader acquisition fails or the reader scope closes. Releasing the writer
+ * scope half-closes the write side where the transport supports it.
  *
  * **Example** (Consuming with automatic reconnect)
  *
@@ -161,6 +162,12 @@ export interface Writer {
  * @since 4.0.0
  */
 export interface TlsUpgradeOptions {
+  /**
+   * DNS hostname used for Server Name Indication (SNI) and certificate identity
+   * verification during client upgrades. Server upgrades ignore this option.
+   * When omitted, the adapter retains its existing hostname behavior.
+   */
+  readonly servername?: string | undefined
   readonly key?:
     | Redacted.Redacted<string | Uint8Array>
     | ReadonlyArray<Redacted.Redacted<string | Uint8Array>>
@@ -239,7 +246,17 @@ export const readerBytes = (
  *
  * **Details**
  *
- * The `TextDecoder` is created once per acquisition.
+ * Each acquisition has its own streaming decoder. Characters may span binary
+ * frames and pulls; each frame produces one string, possibly empty. A string
+ * frame flushes incomplete characters as U+FFFD before its text. Close code 1000
+ * flushes remaining text once before propagating the close error; other failures
+ * do not flush.
+ *
+ * **Gotchas**
+ *
+ * Binary WebSocket messages share decoder state: incomplete characters carry
+ * into the next binary frame, and BOM handling resets only after a flush. Use
+ * `readerBytes` and decode each frame separately for per-message decoding.
  *
  * @stability unstable
  * @category combinators
@@ -255,14 +272,31 @@ export const readerString = (
 > =>
   Effect.map(self.reader, ({ pull }) => {
     const decoder = new TextDecoder(encoding)
+    const streamOptions = { stream: true }
+    let needsFlush = false
     return Effect.map(pull, (chunk) => {
       const out = new Array<string>(chunk.length)
       for (let i = 0; i < chunk.length; i++) {
         const item = chunk[i]
-        out[i] = typeof item === "string" ? item : decoder.decode(item)
+        if (typeof item === "string") {
+          out[i] = needsFlush ? decoder.decode() + item : item
+          needsFlush = false
+        } else {
+          out[i] = decoder.decode(item, streamOptions)
+          needsFlush = true
+        }
       }
       return out as unknown as NonEmptyReadonlyArray<string>
-    })
+    }).pipe(
+      Effect.catch((error) => {
+        if (needsFlush && error.reason._tag === "SocketCloseError" && error.reason.code === 1000) {
+          needsFlush = false
+          const last = decoder.decode()
+          if (last.length > 0) return Effect.succeed([last] as const)
+        }
+        return Effect.fail(error)
+      })
+    )
   })
 
 const CloseEventTypeId = "~effect/socket/Socket/CloseEvent"
@@ -382,6 +416,11 @@ export class SocketWriteError extends Schema.Error<SocketWriteError>("effect/soc
  * Typed error for failures that occur while opening a socket, including
  * unknown open failures and open timeouts.
  *
+ * **Details**
+ *
+ * `status` is the HTTP status of a rejected WebSocket upgrade.
+ * `NodeWS.layerWebSocketConstructor` reports it; browsers hide it.
+ *
  * @stability unstable
  * @category errors
  * @since 4.0.0
@@ -389,6 +428,7 @@ export class SocketWriteError extends Schema.Error<SocketWriteError>("effect/soc
 export class SocketOpenError extends Schema.Error<SocketOpenError>("effect/socket/Socket/SocketOpenError")({
   _tag: Schema.tag("SocketOpenError"),
   kind: Schema.Literals(["Unknown", "Timeout"]),
+  status: Schema.optional(Schema.Int),
   cause: Schema.Defect()
 }) {
   /**
@@ -400,7 +440,7 @@ export class SocketOpenError extends Schema.Error<SocketOpenError>("effect/socke
   override get message() {
     return this.kind === "Timeout"
       ? `timeout waiting for "open"`
-      : `An error occurred during Open`
+      : `An error occurred during Open${this.status === undefined ? "" : ` (status ${this.status})`}`
   }
 }
 
@@ -636,6 +676,10 @@ export const toChannel = <IE = never>(
  * Converts a `Socket` into a bidirectional string `Channel`, decoding binary
  * frames with the optional text encoding.
  *
+ * **Details**
+ *
+ * Uses `readerString` for decoding and close handling.
+ *
  * @stability unstable
  * @category combinators
  * @since 4.0.0
@@ -724,8 +768,9 @@ export const makeChannel = <IE = never>(): Channel.Channel<
  *
  * **Details**
  *
- * The socket adapter only reads `data`, `code`, and `reason`; implementations
- * may expose additional fields.
+ * The socket adapter only reads `data`, `code`, `reason`, and, before open,
+ * an integer `error.status` as the `SocketOpenError` `status`.
+ * Implementations may expose additional fields.
  *
  * @stability unstable
  * @category models
@@ -736,6 +781,7 @@ export interface WebSocketEvent {
   readonly data?: unknown
   readonly code?: number
   readonly reason?: string
+  readonly error?: unknown
 }
 
 /**
@@ -770,13 +816,18 @@ export interface WebSocketLike {
 }
 
 /**
- * Common options understood by a WebSocket client implementation.
+ * Client options for Node and Bun WebSocket implementations, allowing
+ * handshake headers and subprotocols to be supplied together.
  *
  * @stability unstable
  * @category models
  * @since 4.0.0
  */
 export interface WebSocketClientOptions {
+  /**
+   * Subprotocols to offer in the opening handshake.
+   */
+  readonly protocols?: string | Array<string> | undefined
   /**
    * Headers to include in the opening handshake.
    *
@@ -828,6 +879,7 @@ export class WebSocketConstructor extends Context.Service<
 
 /**
  * Layer that provides `WebSocketConstructor` using `globalThis.WebSocket`.
+ * Rejects client options objects, including those with handshake headers.
  *
  * @stability unstable
  * @category layers
@@ -845,6 +897,8 @@ export const layerWebSocketConstructorGlobal: Layer.Layer<WebSocketConstructor> 
 /**
  * Creates a `Socket` backed by a `WebSocketConstructor`, dialing the
  * WebSocket for each reader acquisition.
+ * Optional handshake headers require a Node or Bun constructor; without
+ * headers, protocols are passed directly for browser compatibility.
  *
  * @stability unstable
  * @category constructors
@@ -853,13 +907,21 @@ export const layerWebSocketConstructorGlobal: Layer.Layer<WebSocketConstructor> 
 export const makeWebSocket = (url: string | Effect.Effect<string>, options?: {
   readonly openTimeout?: Duration.Input | undefined
   readonly protocols?: string | Array<string> | undefined
+  readonly headers?: Readonly<Record<string, string>> | undefined
   readonly highWaterMark?: number | undefined
 }): Effect.Effect<Socket, never, WebSocketConstructor> =>
   WebSocketConstructor.use((makeWs) =>
     fromWebSocket(
       Effect.acquireRelease(
         (typeof url === "string" ? Effect.succeed(url) : url).pipe(
-          Effect.map((url) => makeWs(url, options?.protocols))
+          Effect.map((url) =>
+            makeWs(
+              url,
+              options?.headers === undefined
+                ? options?.protocols
+                : { protocols: options.protocols, headers: options.headers }
+            )
+          )
         ),
         (ws) => Effect.sync(() => ws.close(1000))
       ),
@@ -875,20 +937,65 @@ interface Pausable {
 const isPausable = (ws: WebSocketLike): ws is WebSocketLike & Pausable =>
   "pause" in ws && typeof (ws as any).pause === "function"
 
+interface Draining {
+  readonly bufferedAmount: number
+  send(data: string | Uint8Array<ArrayBuffer>, onSent: (cause?: Error | null) => void): void
+}
+
+// The standard `send` reports nothing, so only the `ws` package, recognised by
+// its `pause` method, can be waited on. Bun's replacement for server side `ws`
+// sockets has no `pause`, and must not wait: it drops pending callbacks when
+// the socket closes.
+//
+// Once closing, `ws` counts the frames it discards as buffered, and only
+// reports an error when given a callback. Do not wait, so the reader reports
+// the close instead.
+const needsDrain = (ws: WebSocketLike): ws is WebSocketLike & Draining =>
+  isPausable(ws) && ws.readyState === 1 && (ws as any).bufferedAmount > defaultHighWaterMark
+
+// `ws` sends frames in order, so the callback of this frame reports that the
+// transport has taken everything buffered before it.
+const sendAndDrain = (
+  ws: Draining,
+  chunk: string | Uint8Array<ArrayBuffer>
+): Effect.Effect<void, SocketError> =>
+  Effect.callback((resume) => {
+    ws.send(
+      chunk,
+      (cause) => resume(cause ? Effect.fail(new SocketError({ reason: new SocketWriteError({ cause }) })) : Effect.void)
+    )
+  })
+
 /**
  * Builds a `Socket` from a scoped WebSocket acquisition effect.
  *
  * **Details**
  *
  * Reader acquisition runs `acquire`, attaches event listeners, then waits for
- * the socket to open. Implementations exposing `pause`/`resume` (the `ws`
- * package) remain flowing until buffered frames reach the configured
- * `highWaterMark` (64 KiB by default). Draining the buffer resumes the
- * transport. Incoming frames that arrive in the same tick are coalesced into
- * one batch. Implementations without pause (browsers) buffer incoming frames,
- * optionally failing the socket with a `SocketReadError` when `highWaterMark`
- * bytes are exceeded (default unbounded). Message boundaries survive: each
- * pulled batch contains one element per frame.
+ * the socket to open. `highWaterMark` counts the bytes of frames waiting for
+ * a pull, with every frame counting as at least one byte. Implementations
+ * exposing `pause`/`resume` (the `ws` package) remain flowing until buffered
+ * frames reach the `highWaterMark` (64 KiB by default), and draining the
+ * buffer resumes the transport. Incoming frames that arrive in the same tick
+ * are coalesced into one batch. Message boundaries survive: each pulled batch
+ * contains one element per frame.
+ *
+ * Implementations without pause (browsers) buffer incoming frames without
+ * limit by default. With a `highWaterMark`, a frame that takes the buffered
+ * bytes above it fails the socket: the reader receives the buffered frames,
+ * including that one, then fails with a `SocketReadError`. Every later frame
+ * is discarded, and the WebSocket is closed with code 1008, or without a code
+ * where the runtime rejects 1008.
+ *
+ * With the `ws` package, a write made while more than 64 KiB of frames are
+ * waiting to be sent waits until the transport has taken them all, and fails
+ * with a `SocketWriteError` if it cannot. Standard WebSockets have no way to
+ * report this, so their writes always complete once the frames are queued.
+ *
+ * **Gotchas**
+ *
+ * The buffer can hold the `highWaterMark` plus one frame, so pair the limit
+ * with the transport's maximum payload size.
  *
  * @stability unstable
  * @category constructors
@@ -899,14 +1006,24 @@ export const fromWebSocket = <RO, WS extends WebSocketLike>(
   options?: {
     readonly openTimeout?: Duration.Input | undefined
     readonly highWaterMark?: number | undefined
+    /** Set to true for a single connection that cannot be reacquired. Defaults to false. */
+    readonly disableReconnects?: boolean | undefined
   } | undefined
 ): Effect.Effect<Socket, never, Exclude<RO, Scope.Scope>> =>
   Effect.withFiber((fiber) => {
     let currentWS: WebSocketLike | undefined
+    let terminalError: SocketError | undefined
     const latch = Latch.makeUnsafe(false)
     const acquireContext = fiber.context as Context.Context<RO>
+    const disableReconnects = options?.disableReconnects === true
+    const terminate = disableReconnects
+      ? (error: SocketError) => {
+        terminalError ??= error
+        latch.openUnsafe()
+      }
+      : () => latch.closeUnsafe()
 
-    const reader: Socket["reader"] = Effect.gen(function*() {
+    const connect: Socket["reader"] = Effect.gen(function*() {
       const scope = yield* Effect.scope
       const ws = yield* Scope.provide(acquire, scope)
       if ("binaryType" in ws) {
@@ -923,6 +1040,7 @@ export const fromWebSocket = <RO, WS extends WebSocketLike>(
       let paused = pausable && "isPaused" in ws && ws.isPaused === true
       let buffer: Array<Uint8Array | string> = []
       let bufferSize = 0
+      let overflowed = false
       let error: SocketError | undefined
       let waiter: ReadResume | undefined
       let openWaiter:
@@ -960,21 +1078,33 @@ export const fromWebSocket = <RO, WS extends WebSocketLike>(
       }
 
       function push(data: Uint8Array | string) {
+        if (overflowed) return
         buffer.push(data)
         if (highWaterMark !== undefined) {
-          bufferSize += typeof data === "string" ? encoder.encode(data).byteLength : data.byteLength
+          bufferSize += (typeof data === "string" ? encoder.encode(data).byteLength : data.byteLength) || 1
         }
         if (waiter !== undefined) deliver()
         if (pausable && bufferSize >= highWaterMark!) {
           pauseWebSocket()
-        } else if (!pausable && !waiter && highWaterMark !== undefined && bufferSize > highWaterMark) {
-          fail(
-            new SocketError({
-              reason: new SocketReadError({
-                cause: new Error(`Socket highWaterMark of ${highWaterMark} bytes exceeded`)
-              })
+        } else if (!pausable && bufferSize > highWaterMark!) {
+          overflow()
+        }
+      }
+
+      function overflow() {
+        overflowed = true
+        fail(
+          new SocketError({
+            reason: new SocketReadError({
+              cause: new Error(`Socket highWaterMark of ${highWaterMark} bytes exceeded`)
             })
-          )
+          })
+        )
+        try {
+          ws.close(1008, "Inbound message buffer limit exceeded")
+        } catch {
+          // global WebSocket clients only accept 1000 and 3000-4999
+          ws.close()
         }
       }
 
@@ -1004,11 +1134,15 @@ export const fromWebSocket = <RO, WS extends WebSocketLike>(
         push(data instanceof ArrayBuffer ? new Uint8Array(data) : data as Uint8Array | string)
       }
       function onError(event: WebSocketEvent) {
+        if (open) return fail(new SocketError({ reason: new SocketReadError({ cause: event }) }))
+        const status = (event.error as { readonly status?: unknown } | undefined)?.status
         fail(
           new SocketError({
-            reason: open
-              ? new SocketReadError({ cause: event })
-              : new SocketOpenError({ kind: "Unknown", cause: event })
+            reason: new SocketOpenError({
+              kind: "Unknown",
+              status: Number.isInteger(status) ? status as number : undefined,
+              cause: event
+            })
           })
         )
       }
@@ -1025,6 +1159,8 @@ export const fromWebSocket = <RO, WS extends WebSocketLike>(
           // resume a pull blocked in another fiber before detaching
           fail(closeError(1006))
           ws.removeEventListener("message", onMessage)
+          // Keep late errors handled when release aborts a pending ws handshake.
+          ws.addEventListener("error", constVoid)
           ws.removeEventListener("error", onError)
           ws.removeEventListener("close", onClose)
           // let the close handshake proceed once nothing is pulling
@@ -1035,11 +1171,13 @@ export const fromWebSocket = <RO, WS extends WebSocketLike>(
               // the underlying stream may already be gone
             }
           }
-          latch.closeUnsafe()
           currentWS = undefined
+          terminate(error!)
         })
       )
 
+      // released during acquisition: skip the open wait
+      if (terminalError !== undefined) return yield* Effect.fail(terminalError)
       if (ws.readyState >= 2) {
         // @effect-diagnostics-next-line unnecessaryFailYieldableError:off
         return yield* Effect.fail(error ?? closeError(1006))
@@ -1077,6 +1215,7 @@ export const fromWebSocket = <RO, WS extends WebSocketLike>(
         open = true
       }
 
+      if (terminalError !== undefined) return yield* Effect.fail(terminalError)
       if (error === undefined && bufferSize < highWaterMark!) resumeWebSocket()
       currentWS = ws
       latch.openUnsafe()
@@ -1095,14 +1234,31 @@ export const fromWebSocket = <RO, WS extends WebSocketLike>(
     }).pipe(
       Effect.updateContext((input: Context.Context<Scope.Scope>) => Context.merge(acquireContext, input))
     ) as Socket["reader"]
+    const reader: Socket["reader"] = disableReconnects
+      ? Effect.suspend(() =>
+        terminalError !== undefined
+          ? Effect.fail(terminalError)
+          : Effect.tapError(connect, (error) => Effect.sync(() => terminate(error)))
+      )
+      : connect
 
-    const write = (chunk: Uint8Array | string | CloseEvent): Effect.Effect<void, SocketError> =>
+    const writeAll = (
+      chunks: NonEmptyReadonlyArray<Uint8Array | string | CloseEvent>
+    ): Effect.Effect<void, SocketError> =>
       Effect.suspend(() => {
+        if (terminalError !== undefined) return Effect.fail(terminalError)
         const ws = currentWS
-        if (ws === undefined) return latch.whenOpen(write(chunk))
+        if (ws === undefined) return latch.whenOpen(writeAll(chunks))
         try {
+          const last = chunks.length - 1
+          for (let i = 0; i < last; i++) {
+            ws.send(chunks[i] as string | Uint8Array<ArrayBuffer>)
+          }
+          const chunk = chunks[last]
           if (isCloseEvent(chunk)) {
             ws.close(chunk.code, chunk.reason)
+          } else if (needsDrain(ws)) {
+            return sendAndDrain(ws, chunk as string | Uint8Array<ArrayBuffer>)
           } else {
             ws.send(chunk as string | Uint8Array<ArrayBuffer>)
           }
@@ -1111,21 +1267,7 @@ export const fromWebSocket = <RO, WS extends WebSocketLike>(
           return Effect.fail(new SocketError({ reason: new SocketWriteError({ cause }) }))
         }
       })
-    const writeAll = (
-      chunks: NonEmptyReadonlyArray<Uint8Array | string>
-    ): Effect.Effect<void, SocketError> =>
-      Effect.suspend(() => {
-        const ws = currentWS
-        if (ws === undefined) return latch.whenOpen(writeAll(chunks))
-        try {
-          for (let i = 0; i < chunks.length; i++) {
-            ws.send(chunks[i] as string | Uint8Array<ArrayBuffer>)
-          }
-          return Effect.void
-        } catch (cause) {
-          return Effect.fail(new SocketError({ reason: new SocketWriteError({ cause }) }))
-        }
-      })
+    const write = (chunk: Uint8Array | string | CloseEvent) => writeAll([chunk])
     const writer: Socket["writer"] = Effect.succeed({ write, writeAll })
 
     return Effect.succeed(make({ reader, writer }))
@@ -1136,6 +1278,7 @@ const defaultHighWaterMark = 64 * 1024
 /**
  * Creates a binary `Channel` backed by a WebSocket URL, requiring a
  * `WebSocketConstructor` service.
+ * Supports subprotocols and, with a Node or Bun constructor, handshake headers.
  *
  * @stability unstable
  * @category constructors
@@ -1146,6 +1289,7 @@ export const makeWebSocketChannel = <IE = never>(
   options?: {
     readonly openTimeout?: Duration.Input | undefined
     readonly protocols?: string | Array<string> | undefined
+    readonly headers?: Readonly<Record<string, string>> | undefined
     readonly highWaterMark?: number | undefined
   }
 ): Channel.Channel<
@@ -1164,6 +1308,7 @@ export const makeWebSocketChannel = <IE = never>(
 /**
  * Layer that provides a `Socket` service backed by a WebSocket URL or URL
  * effect.
+ * Supports subprotocols and, with a Node or Bun constructor, handshake headers.
  *
  * @stability unstable
  * @category layers
@@ -1174,6 +1319,7 @@ export const layerWebSocket: (
   options?: {
     readonly openTimeout?: Duration.Input | undefined
     readonly protocols?: string | Array<string> | undefined
+    readonly headers?: Readonly<Record<string, string>> | undefined
     readonly highWaterMark?: number | undefined
   } | undefined
 ) => Layer.Layer<Socket, never, WebSocketConstructor> = flow(makeWebSocket, Layer.effect(Socket))

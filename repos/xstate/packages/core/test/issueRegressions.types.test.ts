@@ -7,13 +7,21 @@ import {
   createActor,
   createAsyncLogic,
   createMachine,
+  createObservableLogic,
   setup,
   types,
-  type ActorRefFromLogic,
-  type AnyActorLogic
+  type ActorRefFrom,
+  type AnyActorLogic,
+  type ObservableSnapshot
 } from '../src/index.ts';
+import { restoreActor } from '../src/persist/index.ts';
 
 function expectType<T>(_v: T) {}
+type Equals<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+    ? true
+    : false;
+function expectTrue<_T extends true>() {}
 
 describe('types', () => {
   it('#4915 createActor does not require input when restoring a snapshot', () => {
@@ -29,7 +37,7 @@ describe('types', () => {
     const actor = createActor(machine, { input: { id: 'a' } }).start();
     const persisted = actor.getPersistedSnapshot();
 
-    const restored = createActor(machine, { snapshot: persisted }).start();
+    const restored = restoreActor(machine, persisted).start();
     expect(restored.getSnapshot().context.id).toBe('a');
   });
 
@@ -123,8 +131,8 @@ describe('types', () => {
       actors: { childA, childB },
       schemas: {
         children: {
-          a: types<ActorRefFromLogic<typeof childA>>(),
-          b: types<ActorRefFromLogic<typeof childB>>()
+          a: types<ActorRefFrom<typeof childA>>(),
+          b: types<ActorRefFrom<typeof childB>>()
         }
       }
     }).createMachine({
@@ -244,5 +252,366 @@ describe('types', () => {
         }
       }
     });
+  });
+
+  it('#5880 onSnapshot types event.snapshot from the invoked source', () => {
+    const watchItems = createObservableLogic<string[], { topic: string }>({
+      run: () => ({ subscribe: () => ({ unsubscribe: () => {} }) })
+    });
+
+    const s = setup({ actors: { watchItems } });
+    s.createMachine({
+      invoke: s.createInvoke({
+        src: 'watchItems',
+        input: { topic: 'news' },
+        onSnapshot: ({ event }) => {
+          expectType<ObservableSnapshot<string[], { topic: string }>>(
+            event.snapshot
+          );
+          // @ts-expect-error - the snapshot is not `any`
+          const wrong: number = event.snapshot;
+          void wrong;
+        }
+      })
+    });
+
+    // A logic value as `src` still compiles and keeps an untyped snapshot
+    setup({ actors: { watchItems } }).createMachine({
+      invoke: {
+        src: watchItems,
+        input: { topic: 'news' },
+        onSnapshot: ({ event }) => {
+          void event.snapshot;
+        }
+      }
+    });
+
+    setup({ actors: { watchItems } }).createMachine({
+      invoke: {
+        src: ({ actors }) => actors.watchItems,
+        input: { topic: 'news' },
+        onSnapshot: ({ event }) => {
+          void event.snapshot;
+        }
+      }
+    });
+  });
+
+  it('#5900 a created invoke keeps the registered source name on `src`', () => {
+    const watchItems = createObservableLogic<string[], { topic: string }>({
+      run: () => ({ subscribe: () => ({ unsubscribe: () => {} }) })
+    });
+
+    const s = setup({ actors: { watchItems } });
+    const inv = s.createInvoke({
+      src: 'watchItems',
+      input: { topic: 'news' }
+    });
+
+    // The configuration is returned unchanged, so `src` is still the name.
+    expect(inv.src).toBe('watchItems');
+    expectType<'watchItems'>(inv.src);
+    // @ts-expect-error - `src` is the name, not actor logic
+    const logic: typeof watchItems = inv.src;
+    void logic;
+
+    // `input` stays tied to the registered actor.
+    // @ts-expect-error - `{ count: number }` is not the registered input
+    s.createInvoke({ src: 'watchItems', input: { count: 1 } });
+  });
+
+  it('#5990 invoke.src with registered logic object preserves contextual input mapper return type with onDone', () => {
+    const validate = createAsyncLogic({
+      run: async ({ input }: { input: { type: 'VALIDATE'; id: string } }) => ({
+        ok: input.id.length > 0
+      })
+    });
+    const other = createAsyncLogic({
+      run: async ({ input }: { input: { kind: 'OTHER'; count: number } }) => ({
+        n: input.count
+      })
+    });
+    const ping = createAsyncLogic({
+      run: async () => 'pong'
+    });
+    const literalInput = createAsyncLogic({
+      run: async ({ input }: { input: 'START' | 'STOP' }) => input === 'START'
+    });
+    const tupleInput = createAsyncLogic({
+      run: async ({ input }: { input: [string, number] }) =>
+        input[0].length + input[1]
+    });
+    const unregistered = createAsyncLogic({
+      run: async ({ input }: { input: { custom: string } }) =>
+        input.custom.length
+    });
+
+    const s = setup({
+      schemas: { context: z.object({ id: z.string() }) },
+      actors: { validate, other, ping, literalInput, tupleInput }
+    });
+
+    s.createMachine({
+      context: { id: 'x' },
+      initial: 'a',
+      states: {
+        a: {
+          invoke: [
+            // Registered logic object + input mapper + function onDone
+            {
+              src: validate,
+              input: ({ context }) => {
+                expectTrue<Equals<typeof context, { id: string }>>();
+                return { type: 'VALIDATE', id: context.id };
+              },
+              onDone: ({ event }) => {
+                expectTrue<Equals<typeof event.output, { ok: boolean }>>();
+                return { target: 'b' };
+              },
+              onError: { target: 'b' }
+            },
+            // Registered string key + input mapper + function onDone
+            {
+              src: 'validate',
+              input: ({ context }) => {
+                expectTrue<Equals<typeof context, { id: string }>>();
+                return { type: 'VALIDATE', id: context.id };
+              },
+              onDone: ({ event }) => {
+                expectTrue<Equals<typeof event.output, { ok: boolean }>>();
+                return { target: 'b' };
+              }
+            },
+            // Registered logic object + static input + function onDone
+            {
+              src: validate,
+              input: { type: 'VALIDATE', id: 'x' },
+              onDone: ({ event }) => {
+                expectTrue<Equals<typeof event.output, { ok: boolean }>>();
+                return { target: 'b' };
+              }
+            },
+            // Registered logic object + input mapper without onDone / with object onDone
+            {
+              src: validate,
+              input: ({ context }) => ({ type: 'VALIDATE', id: context.id })
+            },
+            {
+              src: validate,
+              input: ({ context }) => ({ type: 'VALIDATE', id: context.id }),
+              onDone: { target: 'b' }
+            },
+            // Primitive literal and tuple input mappers with logic object src
+            {
+              src: literalInput,
+              input: () => 'START',
+              onDone: ({ event }) => {
+                expectTrue<Equals<typeof event.output, boolean>>();
+                return { target: 'b' };
+              }
+            },
+            {
+              src: tupleInput,
+              input: ({ context }) => [context.id, 1],
+              onDone: ({ event }) => {
+                expectTrue<Equals<typeof event.output, number>>();
+                return { target: 'b' };
+              }
+            },
+            // Unregistered inline logic still contextually types mapper args
+            {
+              src: unregistered,
+              input: ({ context }) => {
+                expectTrue<Equals<typeof context, { id: string }>>();
+                return { custom: context.id };
+              },
+              onDone: { target: 'b' }
+            }
+          ]
+        },
+        b: {}
+      }
+    });
+
+    // Single-actor setup with dynamic src resolvers
+    const single = setup({
+      schemas: { context: z.object({ id: z.string() }) },
+      actors: { validate }
+    });
+    single.createMachine({
+      context: { id: 'x' },
+      initial: 'a',
+      states: {
+        a: {
+          invoke: [
+            {
+              src: ({ actors }) => actors.validate,
+              input: ({ context }) => {
+                expectTrue<Equals<typeof context, { id: string }>>();
+                return { type: 'VALIDATE', id: context.id };
+              },
+              onDone: ({ event }) => {
+                expectTrue<Equals<typeof event.output, { ok: boolean }>>();
+                return { target: 'b' };
+              }
+            },
+            {
+              src: () => 'validate',
+              input: ({ context }) => {
+                expectTrue<Equals<typeof context, { id: string }>>();
+                return { type: 'VALIDATE', id: context.id };
+              },
+              onDone: ({ event }) => {
+                expectTrue<Equals<typeof event.output, { ok: boolean }>>();
+                return { target: 'b' };
+              }
+            }
+          ]
+        },
+        b: {}
+      }
+    });
+
+    // Explicit schemas.children (InlineChildInvokeConfig)
+    const withChildren = setup({
+      schemas: {
+        context: z.object({ id: z.string() }),
+        children: {
+          v: types<ActorRefFrom<typeof validate>>(),
+          u: types<ActorRefFrom<typeof unregistered>>()
+        }
+      },
+      actors: { validate }
+    });
+    withChildren.createMachine({
+      context: { id: 'x' },
+      initial: 'a',
+      states: {
+        a: {
+          invoke: [
+            {
+              id: 'v',
+              src: validate,
+              input: ({ context }) => {
+                expectTrue<Equals<typeof context, { id: string }>>();
+                return { type: 'VALIDATE', id: context.id };
+              },
+              onDone: ({ event }) => {
+                expectTrue<Equals<typeof event.output, { ok: boolean }>>();
+                return { target: 'b' };
+              }
+            },
+            {
+              id: 'u',
+              src: unregistered,
+              input: ({ context }) => {
+                expectTrue<Equals<typeof context, { id: string }>>();
+                return { custom: context.id };
+              },
+              onDone: { target: 'b' }
+            }
+          ]
+        },
+        b: {}
+      }
+    });
+
+    // Standalone createMachine with actors registered directly
+    createMachine({
+      actors: { validate, other, ping },
+      context: { id: 'x' },
+      initial: 'a',
+      states: {
+        a: {
+          invoke: [
+            {
+              src: validate,
+              input: ({ context }) => {
+                expectTrue<Equals<typeof context, { id: string }>>();
+                return { type: 'VALIDATE', id: context.id };
+              },
+              onDone: ({ event }) => {
+                expectTrue<Equals<typeof event.output, { ok: boolean }>>();
+                return { target: 'b' };
+              }
+            },
+            {
+              src: unregistered,
+              input: ({ context }) => {
+                expectTrue<Equals<typeof context, { id: string }>>();
+                return { custom: context.id };
+              },
+              onDone: { target: 'b' }
+            }
+          ]
+        },
+        b: {}
+      }
+    });
+
+    if (false) {
+      single.createMachine({
+        context: { id: 'x' },
+        initial: 'a',
+        states: {
+          a: {
+            // @ts-expect-error wrong literal type in input mapper for registered logic
+            invoke: {
+              src: validate,
+              input: ({ context }) => ({ type: 'WRONG', id: context.id }),
+              onDone: () => ({ target: 'b' })
+            }
+          },
+          b: {}
+        }
+      });
+
+      single.createMachine({
+        context: { id: 'x' },
+        initial: 'a',
+        states: {
+          a: {
+            // @ts-expect-error wrong literal type in input mapper for registered key
+            invoke: {
+              src: 'validate',
+              input: ({ context }) => ({ type: 'WRONG', id: context.id }),
+              onDone: () => ({ target: 'b' })
+            }
+          },
+          b: {}
+        }
+      });
+
+      single.createMachine({
+        context: { id: 'x' },
+        initial: 'a',
+        states: {
+          a: {
+            // @ts-expect-error missing required input for registered logic
+            invoke: {
+              src: validate,
+              onDone: () => ({ target: 'b' })
+            }
+          },
+          b: {}
+        }
+      });
+
+      // @ts-expect-error unknown target in onDone
+      single.createMachine({
+        context: { id: 'x' },
+        initial: 'a',
+        states: {
+          a: {
+            invoke: {
+              src: validate,
+              input: ({ context }) => ({ type: 'VALIDATE', id: context.id }),
+              onDone: () => ({ target: 'missing' })
+            }
+          },
+          b: {}
+        }
+      });
+    }
   });
 });

@@ -11,8 +11,12 @@ const finishReasonMap: Record<string, Response.FinishReason> = {
 /** @internal */
 export const resolveFinishReason = (
   finishReason: string | null | undefined,
-  hasToolCalls: boolean
+  hasToolCalls: boolean,
+  hasRefusal: boolean
 ): Response.FinishReason => {
+  if (hasRefusal && finishReason === "stop") {
+    return "content-filter"
+  }
   if (finishReason == null) {
     return hasToolCalls ? "tool-calls" : "stop"
   }
@@ -22,3 +26,12 @@ export const resolveFinishReason = (
   }
   return reason
 }
+
+/**
+ * Tool call input must be a JSON object. Wraps the raw text of malformed
+ * arguments, returned by deferred tool call validation, to send it back.
+ *
+ * @internal
+ */
+export const toToolCallInput = (params: unknown): unknown =>
+  typeof params === "string" ? { INVALID_JSON: params } : params

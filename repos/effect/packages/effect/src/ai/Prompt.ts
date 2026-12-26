@@ -11,6 +11,7 @@
  * @since 4.0.0
  */
 import * as Arr from "../Array.ts"
+import * as DateTime from "../DateTime.ts"
 import * as Effect from "../Effect.ts"
 import * as Base64 from "../encoding/Base64.ts"
 import { dual } from "../Function.ts"
@@ -20,6 +21,7 @@ import * as Schema from "../Schema.ts"
 import * as SchemaIssue from "../SchemaIssue.ts"
 import * as SchemaParser from "../SchemaParser.ts"
 import * as SchemaTransformation from "../SchemaTransformation.ts"
+import type * as Types from "../Types.ts"
 import type * as Response from "./Response.ts"
 
 // =============================================================================
@@ -465,9 +467,15 @@ export interface FilePartEncoded extends BasePartEncoded<"file", FilePartOptions
    */
   readonly fileName?: string | undefined
   /**
-   * File data as base64 string of data, a byte array, or a URL.
+   * File data as a base64 string, a byte array, a URL, or the tagged JSON
+   * form that encoding produces for byte arrays and URLs.
    */
-  readonly data: string | Uint8Array | URL
+  readonly data:
+    | string
+    | Uint8Array
+    | URL
+    | { readonly _tag: "Uint8Array"; readonly base64: string }
+    | { readonly _tag: "URL"; readonly href: string }
 }
 
 /**
@@ -480,6 +488,13 @@ export interface FilePartEncoded extends BasePartEncoded<"file", FilePartOptions
  */
 export interface FilePartOptions extends ProviderOptions {}
 
+const TaggedURL = Schema.TaggedStruct("URL", { href: Schema.URLFromString })
+
+const urlFromTaggedURL = SchemaTransformation.transform<URL, typeof TaggedURL.Type>({
+  decode: ({ href }) => href,
+  encode: (href) => ({ _tag: "URL", href }) as const
+})
+
 /**
  * Schema for validation and encoding of file parts.
  *
@@ -491,7 +506,18 @@ export const FilePart: Schema.Struct<{
   readonly type: Schema.Literal<"file">
   readonly mediaType: Schema.String
   readonly fileName: Schema.optional<Schema.String>
-  readonly data: Schema.Union<readonly [Schema.String, Schema.Uint8Array, Schema.URL]>
+  readonly data: Schema.Union<
+    readonly [
+      Schema.String,
+      Schema.decodeTo<
+        Schema.Uint8Array,
+        Schema.TaggedStruct<"Uint8Array", { readonly base64: Schema.Uint8ArrayFromBase64 }>
+      >,
+      Schema.decodeTo<Schema.URL, Schema.TaggedStruct<"URL", { readonly href: Schema.URLFromString }>>,
+      Schema.Uint8Array,
+      Schema.URL
+    ]
+  >
   readonly "~effect/ai/Prompt/Part": Schema.withDecodingDefaultKey<Schema.Literal<"~effect/ai/Prompt/Part">>
   readonly options: Schema.withDecodingDefault<
     Schema.$Record<
@@ -504,7 +530,25 @@ export const FilePart: Schema.Struct<{
   type: Schema.Literal("file"),
   mediaType: Schema.String,
   fileName: Schema.optional(Schema.String),
-  data: Schema.Union([Schema.String, Schema.Uint8Array, Schema.URL])
+  // The tagged members come first so that encoding produces JSON-safe data,
+  // while the raw members keep decoding byte arrays and URLs directly
+  data: Schema.Union([
+    Schema.String,
+    Schema.TaggedStruct("Uint8Array", { base64: Schema.Uint8ArrayFromBase64 }).pipe(Schema.decodeTo(
+      Schema.Uint8Array,
+      SchemaTransformation.transform({
+        decode: ({ base64 }) => base64,
+        encode: (base64) => ({ _tag: "Uint8Array", base64 }) as const
+      })
+    )),
+    TaggedURL.pipe(Schema.decodeTo(Schema.URL, urlFromTaggedURL)),
+    Schema.Uint8Array,
+    // Under the JSON and binary codecs a raw `URL` would serialize as a plain
+    // string, indistinguishable from the `Schema.String` member. Serialize it
+    // through the same `TaggedURL` instance instead, so the codecs see a
+    // single `{ _tag: "URL" }` member rather than two
+    Schema.URL.annotate({ toCodecJson: () => Schema.link<URL>()(TaggedURL, urlFromTaggedURL) })
+  ])
 }).annotate({ identifier: "FilePart" })
 
 /**
@@ -647,6 +691,60 @@ export const toolCallPart = (params: PartConstructorParams<ToolCallPart>): ToolC
 // =============================================================================
 
 /**
+ * A part returned by a tool's `toModelOutput` mapping and sent to the model in
+ * place of the serialized tool result.
+ *
+ * @stability unstable
+ * @category models
+ * @since 4.0.0
+ */
+export type ToolModelOutputPart = TextPart | FilePart
+
+/**
+ * Schema for validation and encoding of tool model output parts.
+ *
+ * @stability unstable
+ * @category schemas
+ * @since 4.0.0
+ */
+export const ToolModelOutputPart: Schema.Union<readonly [typeof TextPart, typeof FilePart]> = Schema.Union([
+  TextPart,
+  FilePart
+])
+
+/**
+ * Converts tool model output to text for providers that only accept text tool
+ * results.
+ *
+ * **Details**
+ *
+ * Joins text parts with newlines and replaces each file part with a placeholder
+ * naming its media type and file name.
+ *
+ * **Example** (Converting tool model output to text)
+ *
+ * ```ts import.meta.vitest
+ * import { Prompt } from "effect/ai"
+ *
+ * const text = Prompt.toolModelOutputToText([
+ *   Prompt.textPart({ text: "Screenshot" }),
+ *   Prompt.filePart({ mediaType: "image/png", fileName: "screenshot.png", data: "iVBORw0KGgo=" })
+ * ])
+ * text // => "Screenshot\n[image/png screenshot.png omitted]"
+ * ```
+ *
+ * @stability unstable
+ * @category combinators
+ * @since 4.0.0
+ */
+export const toolModelOutputToText = (parts: ReadonlyArray<ToolModelOutputPart>): string =>
+  parts.map((part) =>
+    part.type === "text"
+      ? part.text
+      : `[${part.mediaType}${part.fileName === undefined ? "" : ` ${part.fileName}`} omitted]`
+  ).join("\n")
+
+/**
  * Content part representing the result of a tool call.
  *
  * **Example** (Creating tool result parts)
@@ -686,9 +784,15 @@ export interface ToolResultPart extends BasePart<"tool-result", ToolResultPartOp
    */
   readonly isFailure: boolean
   /**
-   * The result returned by the tool execution.
+   * The result returned by the tool execution. Results of locally handled
+   * tools hold their JSON encoding; provider-executed tools keep the
+   * provider's payload.
    */
   readonly result: unknown
+  /**
+   * Content sent to the model in place of the serialized `result`.
+   */
+  readonly modelOutput?: ReadonlyArray<ToolModelOutputPart> | undefined
   /**
    * Whether the tool was executed by the provider (true) or framework (false).
    */
@@ -716,9 +820,15 @@ export interface ToolResultPartEncoded extends BasePartEncoded<"tool-result", To
    */
   readonly isFailure: boolean
   /**
-   * The result returned by the tool execution.
+   * The result returned by the tool execution. Results of locally handled
+   * tools hold their JSON encoding; provider-executed tools keep the
+   * provider's payload.
    */
   readonly result: unknown
+  /**
+   * Content sent to the model in place of the serialized `result`.
+   */
+  readonly modelOutput?: ReadonlyArray<TextPartEncoded | FilePartEncoded> | undefined
   /**
    * Whether the tool was executed by the provider (true) or framework (false).
    */
@@ -748,6 +858,7 @@ export const ToolResultPart: Schema.Struct<{
   readonly name: Schema.String
   readonly isFailure: Schema.Boolean
   readonly result: Schema.Unknown
+  readonly modelOutput: Schema.optional<Schema.$Array<typeof ToolModelOutputPart>>
   readonly providerExecuted: Schema.withDecodingDefault<Schema.Boolean>
   readonly "~effect/ai/Prompt/Part": Schema.withDecodingDefaultKey<Schema.Literal<"~effect/ai/Prompt/Part">>
   readonly options: Schema.withDecodingDefault<
@@ -763,6 +874,7 @@ export const ToolResultPart: Schema.Struct<{
   name: Schema.String,
   isFailure: Schema.Boolean,
   result: Schema.Unknown,
+  modelOutput: Schema.optional(Schema.Array(ToolModelOutputPart)),
   providerExecuted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false)))
 }).annotate({ identifier: "ToolResultPart" })
 
@@ -1407,36 +1519,7 @@ export const UserMessage: Schema.Struct<{
         never,
         never
       >,
-      Schema.$Array<
-        Schema.Union<
-          readonly [
-            Schema.Struct<{
-              readonly type: Schema.Literal<"text">
-              readonly text: Schema.String
-              readonly "~effect/ai/Prompt/Part": Schema.withDecodingDefaultKey<Schema.Literal<"~effect/ai/Prompt/Part">>
-              readonly options: Schema.withDecodingDefault<
-                Schema.$Record<
-                  Schema.String,
-                  Schema.NullOr<Schema.Codec<Schema.Json>>
-                >
-              >
-            }>,
-            Schema.Struct<{
-              readonly type: Schema.Literal<"file">
-              readonly mediaType: Schema.String
-              readonly fileName: Schema.optional<Schema.String>
-              readonly data: Schema.Union<readonly [Schema.String, Schema.Uint8Array, Schema.URL]>
-              readonly "~effect/ai/Prompt/Part": Schema.withDecodingDefaultKey<Schema.Literal<"~effect/ai/Prompt/Part">>
-              readonly options: Schema.withDecodingDefault<
-                Schema.$Record<
-                  Schema.String,
-                  Schema.NullOr<Schema.Codec<Schema.Json>>
-                >
-              >
-            }>
-          ]
-        >
-      >
+      Schema.$Array<Schema.Union<readonly [typeof TextPart, typeof FilePart]>>
     ]
   >
   readonly "~effect/ai/Prompt/Message": Schema.withDecodingDefaultKey<Schema.Literal<"~effect/ai/Prompt/Message">>
@@ -1515,7 +1598,9 @@ export const userMessage = (params: MessageConstructorParams<UserMessage>): User
  * @category models
  * @since 4.0.0
  */
-export interface AssistantMessage extends BaseMessage<"assistant", AssistantMessageOptions> {
+export interface AssistantMessage
+  extends BaseMessage<"assistant", AssistantMessageOptions & AssistantMessageResponseOptions>
+{
   /**
    * Array of content parts that make up the assistant's response.
    */
@@ -1544,7 +1629,9 @@ export type AssistantMessagePart =
  * @category models
  * @since 4.0.0
  */
-export interface AssistantMessageEncoded extends BaseMessageEncoded<"assistant", AssistantMessageOptions> {
+export interface AssistantMessageEncoded
+  extends BaseMessageEncoded<"assistant", AssistantMessageOptions & AssistantMessageResponseOptions>
+{
   readonly content: string | ReadonlyArray<AssistantMessagePartEncoded>
 }
 
@@ -1597,6 +1684,61 @@ export const AssistantMessagePart: Schema.Union<
  * @since 4.0.0
  */
 export interface AssistantMessageOptions extends ProviderOptions {}
+
+/**
+ * Options that `fromResponseParts` sets on an `AssistantMessage` to describe the
+ * model response it was created from.
+ *
+ * **Details**
+ *
+ * The built-in providers do not send these options to the model.
+ *
+ * @stability unstable
+ * @category options
+ * @since 4.0.0
+ */
+// Kept out of `AssistantMessageOptions`, where an optional key conflicts with the
+// JSON index signature unless `exactOptionalPropertyTypes` is enabled.
+export type AssistantMessageResponseOptions = {
+  /**
+   * Details of the model response this message was created from.
+   */
+  readonly "effect/ai"?: {
+    /**
+     * The unique identifier of the response.
+     */
+    readonly responseId?: string
+    /**
+     * The identifier of the model that generated the response.
+     */
+    readonly modelId?: string
+    /**
+     * When the response was generated, as an ISO 8601 string.
+     */
+    readonly timestamp?: string
+    /**
+     * The reason the model stopped generating.
+     */
+    readonly finishReason?: Response.FinishReason
+    /**
+     * The tokens used by the request. Counts the provider did not report are
+     * omitted.
+     */
+    readonly usage?: {
+      readonly inputTokens: {
+        readonly uncached?: number
+        readonly total?: number
+        readonly cacheRead?: number
+        readonly cacheWrite?: number
+      }
+      readonly outputTokens: {
+        readonly total?: number
+        readonly text?: number
+        readonly reasoning?: number
+      }
+    }
+  } | null
+}
 
 /**
  * Schema for validation and encoding of assistant messages.
@@ -2117,7 +2259,15 @@ const mergeOptions = (left: ProviderOptions, right: ProviderOptions): ProviderOp
  * reasoning streams into assistant parts, preserving provider metadata as
  * prompt options, placing tool calls and approval requests in an assistant
  * message, and placing non-preliminary tool results in a tool message using
- * their encoded results.
+ * their encoded results. Results for tool calls from an earlier message, such
+ * as resolved approvals, are placed in a tool message before the assistant
+ * message.
+ *
+ * **Details**
+ *
+ * The response identifier, model, timestamp, finish reason, and token usage are
+ * stored in the assistant message options under the `"effect/ai"` key. They are
+ * dropped when the response has no assistant content.
  *
  * **Example** (Creating prompts from response parts)
  *
@@ -2159,11 +2309,19 @@ export const fromResponseParts = (parts: ReadonlyArray<Response.AnyPart>): Promp
     return empty
   }
 
-  const assistantParts: Array<AssistantMessagePart> = []
+  const assistantParts: Array<AssistantMessagePart | undefined> = []
   const toolParts: Array<ToolMessagePart> = []
+  const priorToolParts: Array<ToolMessagePart> = []
+  const responseInfo: Types.Mutable<NonNullable<AssistantMessageResponseOptions["effect/ai"]>> = {}
+  const toolCallIds = new Set<string>()
+  for (const part of parts) {
+    if (part.type === "tool-call") {
+      toolCallIds.add(part.id)
+    }
+  }
 
-  const activeTextDeltas = new Map<string, { text: string; options: ProviderOptions }>()
-  const activeReasoningDeltas = new Map<string, { text: string; options: ProviderOptions }>()
+  const activeTextDeltas = new Map<string, { index: number; text: string; options: ProviderOptions }>()
+  const activeReasoningDeltas = new Map<string, { index: number; text: string; options: ProviderOptions }>()
 
   for (const part of parts) {
     switch (part.type) {
@@ -2175,7 +2333,8 @@ export const fromResponseParts = (parts: ReadonlyArray<Response.AnyPart>): Promp
 
       // Text Parts (streaming)
       case "text-start": {
-        activeTextDeltas.set(part.id, { text: "", options: part.metadata })
+        activeTextDeltas.set(part.id, { index: assistantParts.length, text: "", options: part.metadata })
+        assistantParts.push(undefined)
         break
       }
       case "text-delta": {
@@ -2190,7 +2349,8 @@ export const fromResponseParts = (parts: ReadonlyArray<Response.AnyPart>): Promp
         if (activeTextDeltas.has(part.id)) {
           const active = activeTextDeltas.get(part.id)!
           active.options = mergeOptions(active.options, part.metadata)
-          assistantParts.push(makePart("text", active))
+          assistantParts[active.index] = makePart("text", { text: active.text, options: active.options })
+          activeTextDeltas.delete(part.id)
         }
         break
       }
@@ -2203,7 +2363,8 @@ export const fromResponseParts = (parts: ReadonlyArray<Response.AnyPart>): Promp
 
       // Reasoning Parts (streaming)
       case "reasoning-start": {
-        activeReasoningDeltas.set(part.id, { text: "", options: part.metadata })
+        activeReasoningDeltas.set(part.id, { index: assistantParts.length, text: "", options: part.metadata })
+        assistantParts.push(undefined)
         break
       }
       case "reasoning-delta": {
@@ -2218,7 +2379,8 @@ export const fromResponseParts = (parts: ReadonlyArray<Response.AnyPart>): Promp
         if (activeReasoningDeltas.has(part.id)) {
           const active = activeReasoningDeltas.get(part.id)!
           active.options = mergeOptions(active.options, part.metadata)
-          assistantParts.push(makePart("reasoning", active))
+          assistantParts[active.index] = makePart("reasoning", { text: active.text, options: active.options })
+          activeReasoningDeltas.delete(part.id)
         }
         break
       }
@@ -2248,12 +2410,17 @@ export const fromResponseParts = (parts: ReadonlyArray<Response.AnyPart>): Promp
       // Tool Result Parts (skip preliminary results)
       case "tool-result": {
         if (part.preliminary !== true) {
-          const target = part.providerExecuted === true ? assistantParts : toolParts
+          const target = part.providerExecuted === true
+            ? assistantParts
+            : toolCallIds.has(part.id)
+            ? toolParts
+            : priorToolParts
           target.push(makePart("tool-result", {
             id: part.id,
             name: part.name,
             isFailure: part.isFailure,
             result: part.encodedResult,
+            ...(part.modelOutput !== undefined ? { modelOutput: part.modelOutput } : undefined),
             providerExecuted: part.providerExecuted ?? false,
             options: part.metadata
           }))
@@ -2269,17 +2436,50 @@ export const fromResponseParts = (parts: ReadonlyArray<Response.AnyPart>): Promp
         }))
         break
       }
+
+      // Response Metadata Parts (later parts can be partial, so merge them)
+      case "response-metadata": {
+        if (part.id !== undefined) responseInfo.responseId = part.id
+        if (part.modelId !== undefined) responseInfo.modelId = part.modelId
+        if (part.timestamp !== undefined) responseInfo.timestamp = DateTime.formatIso(part.timestamp)
+        break
+      }
+
+      // Finish Parts
+      case "finish": {
+        responseInfo.finishReason = part.reason
+        // Message options must be JSON, so drop the undefined token counts
+        responseInfo.usage = JSON.parse(JSON.stringify(part.usage))
+        break
+      }
     }
   }
 
-  if (assistantParts.length === 0 && toolParts.length === 0) {
+  // Keep partial text from unended blocks. Unended reasoning is dropped since it
+  // may lack the signature or encrypted content providers require for replay.
+  for (const active of activeTextDeltas.values()) {
+    if (active.text.length > 0) {
+      assistantParts[active.index] = makePart("text", { text: active.text, options: active.options })
+    }
+  }
+
+  const assistantContent = assistantParts.filter((part) => part !== undefined)
+
+  if (assistantContent.length === 0 && toolParts.length === 0 && priorToolParts.length === 0) {
     return empty
   }
 
   const messages: Array<Message> = []
 
-  if (assistantParts.length > 0) {
-    messages.push(makeMessage("assistant", { content: assistantParts }))
+  if (priorToolParts.length > 0) {
+    messages.push(makeMessage("tool", { content: priorToolParts }))
+  }
+
+  if (assistantContent.length > 0) {
+    messages.push(makeMessage("assistant", {
+      content: assistantContent,
+      ...(Object.keys(responseInfo).length > 0 ? { options: { "effect/ai": responseInfo } } : undefined)
+    }))
   }
 
   if (toolParts.length > 0) {

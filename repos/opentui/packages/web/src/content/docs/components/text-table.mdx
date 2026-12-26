@@ -124,6 +124,9 @@ const table = new TextTableRenderable(renderer, {
 
 Selection starts only within cell content, not on border glyphs. Selection within one cell can be partial. A vertical drag in the anchor column selects that column. Moving into another column changes to grid selection.
 
+A double or triple click selects the word or logical line under the pointer within its cell. A drag after it extends by
+words or lines only in the cell under the pointer.
+
 `getSelectedText()` joins nonempty selected cells in a row with tabs. It joins selected rows with newlines and excludes
 table borders. A selected blank cell does not add an empty tab field.
 
@@ -153,6 +156,7 @@ TextTable also accepts the standard [renderable layout options](/docs/core-conce
 | `wrapMode`              | `"none" \| "char" \| "word"`                   | `"word"`         | Cell text wrapping behavior                             |
 | `columnWidthMode`       | `"content" \| "full"`                          | `"full"`         | Preserve intrinsic width or fill the width constraint   |
 | `columnFitter`          | `"proportional" \| "balanced"`                 | `"proportional"` | Width allocation when columns must shrink               |
+| `columnAlignments`      | `("left" \| "center" \| "right")[]`            | `[]`             | Each column's line alignment in its cells; unset = left |
 | `cellPadding`           | `number`                                       | `0`              | Horizontal and vertical padding on each side of a cell  |
 | `cellPaddingX`          | `number`                                       | `cellPadding`    | Horizontal padding on each side                         |
 | `cellPaddingY`          | `number`                                       | `cellPadding`    | Vertical padding on each side                           |
@@ -172,7 +176,7 @@ TextTable also accepts the standard [renderable layout options](/docs/core-conce
 | `selectionFg`           | `ColorInput`                                   | -                | Selection foreground override                           |
 | `flexShrink`            | `number`                                       | `0`              | Inherited layout shrink factor                          |
 
-The renderable always uses a buffered surface. The mutable table-specific properties are `content`, `wrapMode`, `columnWidthMode`, `columnFitter`, `cellPadding`, `cellPaddingX`, `cellPaddingY`, `columnGap`, `showBorders`, `border`, `outerBorder`, `borderStyle`, and `borderColor`.
+The renderable always uses a buffered surface. The mutable table-specific properties are `content`, `wrapMode`, `columnWidthMode`, `columnFitter`, `columnAlignments`, `cellPadding`, `cellPaddingX`, `cellPaddingY`, `columnGap`, `showBorders`, `border`, `outerBorder`, `borderStyle`, and `borderColor`.
 
 ## Related components
 

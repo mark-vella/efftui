@@ -25,7 +25,7 @@ description: Subscribe to selected actor data in Svelte with useSelector.
 
 | Argument | Description |
 | --- | --- |
-| `actor` | An actor reference. Required — unlike the Vue package, there is no support for `undefined` or a store of actors. |
+| `actor` | An actor reference. Required. Unlike the Vue package, there is no support for `undefined` or a store of actors. |
 | `selector` | `(snapshot) => value`. |
 | `compare` | Optional equality function. Defaults to `(a, b) => a === b`. |
 
@@ -33,7 +33,7 @@ The actor only needs `getSnapshot()` and `subscribe(...)`, so any actor referenc
 
 ## Change detection
 
-The store is set only when `compare(previous, next)` returns `false`. A selector is therefore cheaper than reading the whole snapshot: a component that reads `$count` does not re-render when an unrelated part of context changes.
+The binding updates the selected store when `compare(previous, next)` returns `false`. A component that reads `$count` skips updates when only an unrelated context field changes.
 
 ```svelte
 <script lang="ts">
@@ -60,9 +60,9 @@ Custom comparison also covers domain-level sameness, such as treating names that
 ## Subscription timing
 
 <!-- subscription refresh from ../src/useSelector.ts and ../src/useActor.ts -->
-The `snapshot` readable returned by `useActor(...)` also refreshes whenever subscription resumes. Conditional UI shows updates that happened while it had no subscribers.
+The `snapshot` readable returned by `useActor(...)` and selections from `useSelector(...)` show the actor's current value when the UI subscribes, including updates sent while the UI was hidden.
 
-The store subscribes to the actor lazily, when it gets its first subscriber, and re-reads the current snapshot at that moment. A store created early and rendered later still shows the current value, not a stale one.
+If the actor fails, both stores reflect the error snapshot. For example, `useSelector(actorRef, (snapshot) => snapshot.status)` updates to `'error'`. Reading the snapshot or a selection does not handle the actor's error; use a separate `actorRef.subscribe({ error: ... })` handler if needed.
 
 Dropping to zero subscribers unsubscribes from the actor but does not stop it. The actor's lifetime belongs to `useActorRef(...)`, not to the store.
 

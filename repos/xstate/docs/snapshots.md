@@ -18,6 +18,8 @@ subscription.unsubscribe();
 
 Use a snapshot to render a checkout step or upload progress. Machine snapshots also carry `value`, `context`, `children` and helpers such as `matches(...)` and `can(...)`; see [states](states.md) for the full member list.
 
+When observing several kinds of actor, use `isMachineSnapshot(snapshot)` from `xstate` before accessing machine-specific properties such as `value`. To validate a stored checkpoint, use the [persistence APIs](persistence.md).
+
 ## Status
 
 Every snapshot has a `status`.
@@ -29,7 +31,7 @@ Every snapshot has a `status`.
 | `error` | The actor failed. `error` is set. | An uncaught error in a transition function, action or invoked actor. |
 | `stopped` | The actor was stopped before completing. | `actor.stop()`, or its parent stopping it when a state is exited. |
 
-`done`, `error` and `stopped` are terminal: the actor no longer processes events, its children and timers are disposed, and its observers are completed or errored.
+`done`, `error` and `stopped` are terminal: the actor no longer processes events, its children and timers are disposed, and its observers are completed or errored. The pure [`transition(...)`](utilities.md) function treats every event on a terminal snapshot as unhandled: it returns the same snapshot and no effects.
 
 ```ts
 const snapshot = actor.getSnapshot();
@@ -81,7 +83,7 @@ const snapshot = await waitFor(actor, (snapshot) => snapshot.hasTag('loaded'), {
 });
 ```
 
-The promise also rejects if the actor errors, or if it terminates without ever satisfying the predicate. Use `waitFor(...)` in a test or a request handler that must block until the machine reaches a state.
+The promise also rejects if the actor errors, if it terminates without ever satisfying the predicate, or if the predicate throws. A thrown predicate value becomes the rejection reason, and the wait releases its timeout, actor subscription, and abort listener. Use `waitFor(...)` in a test or a request handler that must block until the machine reaches a state.
 
 To wait for completion instead of a specific state, use [`toPromise(actor)`](utilities.md), which resolves with the actor's [output](input-output.md) and rejects on error.
 
@@ -106,6 +108,8 @@ Children appear while the state that owns them is active and disappear when it i
 ## TypeScript
 
 Use `SnapshotFrom` to get the snapshot type for actor logic or an actor reference.
+State-level context schemas provide [typestates](typestates.md):
+`snapshot.matches(...)` narrows context to the matched state contracts.
 
 ```ts
 import type { SnapshotFrom } from 'xstate';

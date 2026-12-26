@@ -1,4 +1,4 @@
-import { NodeSocket, NodeSocketServer } from "@effect/platform-node"
+import { NodeSocket, NodeSocketServer, NodeWS } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Deferred, Effect, Option, Queue, Redacted } from "effect"
 import * as Exit from "effect/Exit"
@@ -7,9 +7,11 @@ import type * as NetAddress from "effect/net/NetAddress"
 import * as Scope from "effect/Scope"
 import { Socket } from "effect/socket"
 import * as Stream from "effect/Stream"
+import { TestClock } from "effect/testing"
 import * as Fs from "node:fs"
+import * as Http from "node:http"
 import * as Net from "node:net"
-import { Duplex } from "node:stream"
+import { Duplex, PassThrough } from "node:stream"
 import * as Tls from "node:tls"
 import { fileURLToPath } from "node:url"
 import { vi } from "vitest"
@@ -31,8 +33,8 @@ vi.mock("node:tls", async (importOriginal) => {
 const cert = Fs.readFileSync(fileURLToPath(new URL("./fixtures/tls/cert.pem", import.meta.url)))
 const key = Fs.readFileSync(fileURLToPath(new URL("./fixtures/tls/key.pem", import.meta.url)))
 
-const echoHandler = (socket: Socket.Socket, upgradeOptions?: Socket.TlsUpgradeOptions) =>
-  Effect.gen(function*() {
+const echoHandler = Effect.fnUntraced(
+  function*(socket: Socket.Socket, upgradeOptions?: Socket.TlsUpgradeOptions) {
     const writer = yield* socket.writer
     const { pull, upgrade } = yield* socket.reader
     if (upgradeOptions !== undefined) {
@@ -41,28 +43,43 @@ const echoHandler = (socket: Socket.Socket, upgradeOptions?: Socket.TlsUpgradeOp
     while (true) {
       yield* writer.writeAll(yield* pull)
     }
-  }).pipe(
-    Effect.scoped,
-    Effect.catchTag("SocketError", () => Effect.void)
-  )
+  },
+  (_) => Effect.scoped(_),
+  Effect.catchTag("SocketError", () => Effect.void)
+)
 
-const sendHelloWorld = (socket: Socket.Socket, upgradeOptions?: Socket.TlsUpgradeOptions) =>
-  Effect.gen(function*() {
-    const writer = yield* socket.writer
-    const { pull, upgrade } = yield* socket.reader
-    if (upgradeOptions !== undefined) {
-      yield* upgrade(upgradeOptions)
+const makePassThrough = Effect.acquireRelease(
+  Effect.sync(() => new PassThrough()),
+  (duplex) => Effect.sync(() => duplex.destroy())
+)
+
+// A duplex-backed reader with one pull parked, waiting for bytes.
+const parkedPull = Effect.gen(function*() {
+  const duplex = yield* makePassThrough
+  const { pull } = yield* (yield* NodeSocket.fromDuplex(Effect.succeed(duplex))).reader
+  const parked = yield* Effect.forkChild(pull, { startImmediately: true })
+  return { duplex, pull, parked }
+})
+
+const decode = (batch: ReadonlyArray<Uint8Array | string>) =>
+  Buffer.concat(batch.map((chunk) => Buffer.from(chunk))).toString()
+
+const sendHelloWorld = Effect.fnUntraced(function*(socket: Socket.Socket, upgradeOptions?: Socket.TlsUpgradeOptions) {
+  const writer = yield* socket.writer
+  const { pull, upgrade } = yield* socket.reader
+  if (upgradeOptions !== undefined) {
+    yield* upgrade(upgradeOptions)
+  }
+  yield* writer.writeAll(["Hello", "World"])
+  const decoder = new TextDecoder()
+  let text = ""
+  while (text.length < 10) {
+    for (const chunk of yield* pull) {
+      text += typeof chunk === "string" ? chunk : decoder.decode(chunk)
     }
-    yield* writer.writeAll(["Hello", "World"])
-    const decoder = new TextDecoder()
-    let text = ""
-    while (text.length < 10) {
-      for (const chunk of yield* pull) {
-        text += typeof chunk === "string" ? chunk : decoder.decode(chunk)
-      }
-    }
-    return text
-  }).pipe(Effect.scoped)
+  }
+  return text
+}, (_) => Effect.scoped(_))
 
 const makeServer = Effect.gen(function*() {
   const server = yield* NodeSocketServer.make({ port: 0 })
@@ -70,7 +87,8 @@ const makeServer = Effect.gen(function*() {
   return server
 })
 
-describe("Socket", () => {
+// Tests that mock native connection APIs must not overlap real connections.
+describe("Socket", { concurrent: false }, () => {
   it.live("preserves a native IPv6 listener address", () =>
     Effect.gen(function*() {
       const server = yield* NodeSocketServer.make({ host: "::1", port: 0 })
@@ -107,7 +125,7 @@ describe("Socket", () => {
       const server = yield* NodeSocketServer.makeWebSocket({ host: "127.0.0.1", port: 0 }).pipe(Scope.provide(scope))
       assert.strictEqual(server.address._tag, "InetAddressV4")
       if (server.address._tag !== "InetAddressV4") return
-      const socket = new NodeSocket.NodeWS.WebSocket(`ws://127.0.0.1:${server.address.port}`)
+      const socket = new NodeWS.WebSocket(`ws://127.0.0.1:${server.address.port}`)
       yield* Effect.promise(() =>
         new Promise<void>((resolve, reject) => {
           socket.once("open", resolve)
@@ -120,6 +138,35 @@ describe("Socket", () => {
         Effect.ensuring(Effect.sync(() => socket.terminate()))
       )
       assert.isTrue(Exit.isSuccess(exit))
+    }))
+
+  it.live("releases a WebSocket that does not answer the close frame", () =>
+    Effect.gen(function*() {
+      const server = yield* NodeSocketServer.makeWebSocket({ host: "127.0.0.1", port: 0 })
+      assert.strictEqual(server.address._tag, "InetAddressV4")
+      if (server.address._tag !== "InetAddressV4") return
+      const port = server.address.port
+      const paused = yield* Deferred.make<void>()
+      const released = yield* Deferred.make<void>()
+      yield* server.run((socket) =>
+        Effect.gen(function*() {
+          const conn = Option.getOrThrow(yield* Effect.serviceOption(Socket.WebSocket))
+          conn.addEventListener("close", () => Deferred.doneUnsafe(released, Exit.void))
+          yield* socket.reader
+          yield* Deferred.await(paused)
+        }).pipe(Effect.scoped)
+      ).pipe(Effect.forkScoped)
+      const client = yield* Effect.acquireRelease(
+        Effect.callback<NodeWS.WebSocket, Error>((resume) => {
+          const ws = new NodeWS.WebSocket(`ws://127.0.0.1:${port}`)
+          ws.on("open", () => resume(Effect.succeed(ws)))
+          ws.on("error", (error) => resume(Effect.fail(error)))
+        }),
+        (ws) => Effect.sync(() => ws.terminate())
+      )
+      client.pause() // Do not receive or answer the close frame.
+      yield* Deferred.succeed(paused, undefined)
+      yield* Deferred.await(released).pipe(Effect.timeout("2 seconds"))
     }))
 
   it.effect("open", () =>
@@ -174,6 +221,49 @@ describe("Socket", () => {
       assert.strictEqual(text, "HelloWorld")
     }))
 
+  for (const chunkSize of [undefined, 2, Infinity]) {
+    it.effect(`batches synchronous duplex drains and completes in order (${chunkSize ?? "default 4096"})`, () =>
+      Effect.gen(function*() {
+        const input = "abcdefghij".repeat(1000)
+        let reads = 0
+        const duplex = yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            new Duplex({
+              readableObjectMode: true,
+              readableHighWaterMark: 1,
+              read() {
+                const offset = reads++
+                this.push(offset === input.length ? null : Buffer.from(input[offset]))
+              },
+              write(_chunk, _encoding, callback) {
+                callback()
+              }
+            })
+          ),
+          (duplex) => Effect.sync(() => duplex.destroy())
+        )
+        const socket = yield* NodeSocket.fromDuplex(Effect.succeed(duplex), { chunkSize })
+        const { pull } = yield* socket.reader
+        const limit = chunkSize === Infinity ? input.length : chunkSize ?? 4096
+        const first = yield* pull
+        assert.strictEqual(first.length, limit)
+        // Node may prefetch one object into its own buffer.
+        assert.isAtMost(reads, limit + 1)
+        let received = decode(first)
+        while (received.length < input.length) {
+          const batch = yield* pull
+          assert.isAtMost(batch.length, limit)
+          received += decode(batch)
+        }
+        assert.strictEqual(received, input)
+        const error = yield* Effect.flip(pull)
+        assert.strictEqual(error.reason._tag, "SocketCloseError")
+        if (error.reason._tag === "SocketCloseError") {
+          assert.strictEqual(error.reason.code, 1000)
+        }
+      }))
+  }
+
   it.effect("pull drains every buffered duplex chunk", () =>
     Effect.gen(function*() {
       const first = Buffer.from("aa")
@@ -195,6 +285,147 @@ describe("Socket", () => {
         assert.strictEqual(batch[0], first)
         assert.strictEqual(batch[1], second)
       }
+    }))
+
+  it.live("handles reader scope closure during a parked pull read", () =>
+    Effect.gen(function*() {
+      const duplex = yield* makePassThrough
+      const socket = yield* NodeSocket.fromDuplex(Effect.succeed(duplex))
+      const readScope = yield* Scope.make()
+      yield* Effect.addFinalizer(() => Scope.close(readScope, Exit.void))
+      const { pull } = yield* Scope.provide(socket.reader, readScope)
+      const parked = yield* Effect.forkChild(pull, { startImmediately: true })
+      let observed = ""
+      duplex.once("data", (chunk) => {
+        observed = chunk.toString()
+        Effect.runSync(Scope.close(readScope, Exit.void))
+      })
+
+      // Deliver synchronously so an exception stays in the test, rather than
+      // escaping from Node's next-tick readable notification.
+      duplex.write("hello")
+      duplex.emit("readable")
+      const error = yield* Fiber.join(parked).pipe(Effect.flip, Effect.timeout("1 second"))
+      assert.strictEqual(observed, "hello")
+      assert.strictEqual(error.reason._tag, "SocketCloseError")
+      if (error.reason._tag === "SocketCloseError") {
+        assert.strictEqual(error.reason.code, 1006)
+      }
+    }))
+
+  it.live("preserves a chunk when a parked pull is interrupted during read", () =>
+    Effect.gen(function*() {
+      const { duplex, parked, pull } = yield* parkedPull
+      duplex.once("data", () => Effect.runSync(Fiber.interrupt(parked)))
+      duplex.write("hello")
+      duplex.emit("readable")
+      assert.isTrue(Exit.hasInterrupts(yield* Fiber.await(parked).pipe(Effect.timeout("1 second"))))
+      const next = yield* pull.pipe(Effect.timeout("1 second"))
+      assert.strictEqual(decode(next), "hello")
+    }))
+
+  it.live("drains a retained chunk when EOF follows parked pull interruption", () =>
+    Effect.gen(function*() {
+      const { duplex, parked, pull } = yield* parkedPull
+      duplex.once("data", () => Effect.runSync(Fiber.interrupt(parked)))
+      const ended = new Promise<void>((resolve) => duplex.once("end", resolve))
+      duplex.end("hello")
+      duplex.emit("readable")
+      yield* Effect.promise(() => ended).pipe(Effect.timeout("1 second"))
+      assert.isTrue(Exit.hasInterrupts(yield* Fiber.await(parked)))
+      const next = yield* pull.pipe(Effect.timeout("1 second"))
+      assert.strictEqual(decode(next), "hello")
+      const error = yield* Effect.flip(pull).pipe(Effect.timeout("1 second"))
+      assert.strictEqual(error.reason._tag, "SocketCloseError")
+      if (error.reason._tag === "SocketCloseError") {
+        assert.strictEqual(error.reason.code, 1000)
+      }
+    }))
+
+  it.live("preserves order when a parked pull is replaced synchronously during read", () =>
+    Effect.gen(function*() {
+      const { duplex, parked, pull } = yield* parkedPull
+      const scope = yield* Effect.scope
+      let replacement: Fiber.Fiber<ReadonlyArray<Uint8Array | string>, Socket.SocketError> | undefined
+      duplex.once("data", () => {
+        Effect.runSync(Fiber.interrupt(parked))
+        // Make the second chunk available only after read() consumes the first,
+        // so this also exercises separate reads on Node versions that coalesce.
+        duplex.write("second")
+        replacement = Effect.runSync(Effect.forkIn(pull, scope, { startImmediately: true }))
+      })
+      duplex.write("first")
+      duplex.emit("readable")
+      assert.isTrue(Exit.hasInterrupts(yield* Fiber.await(parked)))
+      assert.isDefined(replacement)
+      let received = decode(yield* Fiber.join(replacement).pipe(Effect.timeout("1 second")))
+      while (received.length < "firstsecond".length) {
+        received += decode(yield* pull.pipe(Effect.timeout("1 second")))
+      }
+      assert.strictEqual(received, "firstsecond")
+    }))
+
+  it.live("fails writes after the duplex closes while the reader scope stays open", () =>
+    Effect.gen(function*() {
+      const duplex = yield* makePassThrough
+      const socket = yield* NodeSocket.fromDuplex(Effect.succeed(duplex))
+      const writer = yield* socket.writer
+      const { pull } = yield* socket.reader
+      duplex.destroy()
+      const close = yield* Effect.flip(pull)
+      assert.strictEqual(close.reason._tag, "SocketCloseError")
+      const writeError = yield* Effect.flip(writer.write("hello")).pipe(Effect.timeout("1 second"))
+      assert.strictEqual(writeError.reason._tag, "SocketWriteError")
+      const writeAllError = yield* Effect.flip(writer.writeAll(["hello", "world"])).pipe(Effect.timeout("1 second"))
+      assert.strictEqual(writeAllError.reason._tag, "SocketWriteError")
+    }))
+
+  it.live("fails writes with the stream error when the duplex destroys itself during write", () =>
+    Effect.gen(function*() {
+      const cause = new Error("write failed")
+      const duplex = new Duplex({
+        read() {},
+        write(_chunk, _encoding, callback) {
+          this.destroy(cause)
+          callback(cause)
+        }
+      })
+      const socket = yield* NodeSocket.fromDuplex(Effect.succeed(duplex))
+      const writer = yield* socket.writer
+      yield* socket.reader
+      const error = yield* Effect.flip(writer.writeAll(["hello", "world"])).pipe(Effect.timeout("1 second"))
+      assert.strictEqual(error.reason._tag, "SocketWriteError")
+      assert.strictEqual(error.reason.cause, cause)
+    }))
+
+  it.live("fails client writes after the peer destroys the TCP connection", () =>
+    Effect.gen(function*() {
+      const server = yield* Effect.acquireRelease(
+        Effect.callback<Net.Server>((resume) => {
+          const server = Net.createServer((conn) => conn.once("data", () => conn.destroy()))
+          server.listen(0, "127.0.0.1", () => resume(Effect.succeed(server)))
+        }),
+        (server) => Effect.sync(() => server.close())
+      )
+      const socket = yield* NodeSocket.makeNet({
+        host: "127.0.0.1",
+        port: (server.address() as Net.AddressInfo).port
+      })
+      const writer = yield* socket.writer
+      const { pull } = yield* socket.reader
+      yield* writer.write("hello")
+      const close = yield* Effect.flip(pull)
+      assert.strictEqual(close.reason._tag, "SocketCloseError")
+      // Node accepts writes until the closing socket is destroyed, then every write must fail.
+      const error = yield* writer.write("hello").pipe(
+        Effect.andThen(Effect.sleep("10 millis")),
+        Effect.forever,
+        Effect.flip,
+        Effect.timeout("2 seconds")
+      )
+      assert.strictEqual(error.reason._tag, "SocketWriteError")
+      const next = yield* Effect.flip(writer.write("hello")).pipe(Effect.timeout("1 second"))
+      assert.strictEqual(next.reason._tag, "SocketWriteError")
     }))
 
   it.live("respects a zero open timeout", () =>
@@ -405,6 +636,37 @@ describe("Socket", () => {
         assert.strictEqual(received, "HelloWorld")
       }))
 
+    for (const servername of ["mail.example.test", undefined]) {
+      it.live(
+        servername === undefined
+          ? "preserves omitted client TLS upgrade servername"
+          : "forwards explicit client TLS upgrade servername",
+        () =>
+          Effect.gen(function*() {
+            const raw = yield* makePassThrough
+            const socket = yield* NodeSocket.fromDuplex(Effect.succeed(raw))
+            const { upgrade } = yield* socket.reader
+            const cause = new Error("stop before TLS handshake")
+            let received: Tls.ConnectionOptions | undefined
+            vi.mocked(Tls.connect).mockImplementationOnce((options) => {
+              received = options as Tls.ConnectionOptions
+              throw cause
+            })
+            // Use a variable so this runtime regression can run before the public option is added.
+            const options = servername === undefined
+              ? { rejectUnauthorized: true }
+              : { rejectUnauthorized: true, servername }
+            const error = yield* upgrade(options).pipe(Effect.flip)
+
+            assert.strictEqual(error.reason._tag, "SocketUpgradeError")
+            if (error.reason._tag === "SocketUpgradeError") assert.strictEqual(error.reason.cause, cause)
+            assert.strictEqual(received?.socket, raw)
+            assert.strictEqual(received?.rejectUnauthorized, true)
+            assert.strictEqual(received?.servername, servername)
+          })
+      )
+    }
+
     it.live("requires both key and cert for server TLS upgrades", () =>
       Effect.gen(function*() {
         const raw = new Duplex({
@@ -537,6 +799,60 @@ describe("Socket", () => {
   describe("WebSocket", { concurrent: false }, () => {
     const url = `ws://localhost:1234`
 
+    it.effect.each(["timeout", "interruption"] as const)(
+      "safely closes a pending ws handshake on %s",
+      (mode) =>
+        Effect.gen(function*() {
+          const accepted = yield* Deferred.make<void>()
+          const connections = new Set<Net.Socket>()
+          const server = yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              Net.createServer((connection) => {
+                connections.add(connection)
+                Deferred.doneUnsafe(accepted, Effect.void)
+              })
+            ),
+            (server) =>
+              Effect.promise(() => {
+                for (const connection of connections) connection.destroy()
+                return new Promise<void>((resolve) => server.close(() => resolve()))
+              })
+          )
+          yield* Effect.promise(() =>
+            new Promise<void>((resolve, reject) => {
+              server.once("error", reject)
+              server.listen(0, "127.0.0.1", resolve)
+            })
+          )
+          const address = server.address()
+          assert.isTrue(typeof address === "object" && address !== null)
+          if (typeof address !== "object" || address === null) return
+
+          const reader = yield* Effect.gen(function*() {
+            const socket = yield* Socket.makeWebSocket(`ws://127.0.0.1:${address.port}`, { openTimeout: 100 })
+            yield* socket.reader
+          }).pipe(
+            Effect.scoped,
+            Effect.provide(NodeWS.layerWebSocketConstructor),
+            Effect.forkChild
+          )
+          // Accept TCP without ever completing the WebSocket upgrade.
+          yield* Deferred.await(accepted)
+          if (mode === "timeout") {
+            yield* TestClock.adjust(100)
+            const error = Option.getOrThrow(Exit.findErrorOption(yield* Fiber.await(reader)))
+            assert.strictEqual(error.reason._tag, "SocketOpenError")
+            if (error.reason._tag === "SocketOpenError") assert.strictEqual(error.reason.kind, "Timeout")
+          } else {
+            yield* Fiber.interrupt(reader)
+            assert.isTrue(Exit.hasInterrupts(yield* Fiber.await(reader)))
+          }
+          // ws emits the handshake-abort error asynchronously after close().
+          // Leave it unhandled by the test so Vitest detects a lifecycle regression.
+          yield* Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)))
+        })
+    )
+
     const makeServer = Effect.acquireRelease(
       Effect.sync(() => new WS(url)),
       (ws) =>
@@ -549,7 +865,7 @@ describe("Socket", () => {
     it.live("receives messages after handing a paused WebSocket to the reader", () =>
       Effect.gen(function*() {
         const serverScope = yield* Scope.make()
-        const connections = new Set<NodeSocket.NodeWS.WebSocket>()
+        const connections = new Set<NodeWS.WebSocket>()
         yield* Effect.addFinalizer(() =>
           Effect.gen(function*() {
             for (const connection of connections) connection.terminate()
@@ -566,7 +882,7 @@ describe("Socket", () => {
         yield* server.run((socket) =>
           Effect.gen(function*() {
             const native = Option.getOrThrow(yield* Effect.serviceOption(Socket.WebSocket))
-            if (native instanceof NodeSocket.NodeWS.WebSocket) connections.add(native)
+            if (native instanceof NodeWS.WebSocket) connections.add(native)
             const { pull } = yield* socket.reader
             const writer = yield* socket.writer
             yield* writer.write("reader-ready")
@@ -574,7 +890,7 @@ describe("Socket", () => {
           }).pipe(Effect.scoped)
         ).pipe(Effect.forkIn(serverScope))
 
-        const client = new NodeSocket.NodeWS.WebSocket(`ws://127.0.0.1:${server.address.port}`)
+        const client = new NodeWS.WebSocket(`ws://127.0.0.1:${server.address.port}`)
         connections.add(client)
         const open = new Promise<void>((resolve, reject) => {
           client.once("open", resolve)
@@ -594,13 +910,70 @@ describe("Socket", () => {
         )
       }))
 
+    it.live.each([
+      { name: "NodeSocket.layerWebSocketConstructor", layer: NodeSocket.layerWebSocketConstructor },
+      { name: "NodeWS.layerWebSocketConstructor", layer: NodeWS.layerWebSocketConstructor }
+    ])("$name passes headers and a subprotocol to the opening handshake", ({ layer }) =>
+      Effect.gen(function*() {
+        const handshake = yield* Deferred.make<{ authorization: string | undefined; protocol: string }>()
+        const server = yield* Effect.acquireRelease(
+          Effect.callback<NodeWS.WebSocketServer>((resume) => {
+            const server = new NodeWS.WebSocketServer({ host: "127.0.0.1", port: 0 })
+            server.once("listening", () => resume(Effect.succeed(server)))
+            server.once("error", (error) => resume(Effect.die(error)))
+            server.on("connection", (client, request) => {
+              Deferred.doneUnsafe(
+                handshake,
+                Effect.succeed({
+                  authorization: request.headers.authorization,
+                  protocol: client.protocol
+                })
+              )
+            })
+          }),
+          (server) =>
+            Effect.promise(() => {
+              for (const client of server.clients) client.terminate()
+              return new Promise<void>((resolve) => server.close(() => resolve()))
+            })
+        )
+        const address = server.address()
+        assert.isTrue(typeof address === "object" && address !== null)
+        if (typeof address !== "object" || address === null) return
+        const options = {
+          protocols: "graphql-transport-ws",
+          headers: { Authorization: "Bearer test" }
+        }
+        const socket = yield* Socket.makeWebSocket(`ws://127.0.0.1:${address.port}`, options)
+        yield* socket.reader
+        assert.deepStrictEqual(yield* Deferred.await(handshake).pipe(Effect.timeout("1 second")), {
+          authorization: "Bearer test",
+          protocol: "graphql-transport-ws"
+        })
+      }).pipe(Effect.provide(layer)))
+
+    it.live("NodeWS.layerWebSocketConstructor reports the HTTP status of a rejected upgrade", () =>
+      Effect.gen(function*() {
+        const server = yield* Effect.acquireRelease(
+          Effect.callback<Http.Server>((resume) => {
+            const server = Http.createServer((_, response) => response.writeHead(401).end("unauthorized"))
+            server.listen(0, "127.0.0.1", () => resume(Effect.succeed(server)))
+          }),
+          (server) => Effect.callback<void>((resume) => void server.close(() => resume(Effect.void)))
+        )
+        const { port } = server.address() as Net.AddressInfo
+        const socket = yield* Socket.makeWebSocket(`ws://127.0.0.1:${port}`)
+        const error = yield* Effect.flip(socket.reader)
+        assert.strictEqual(error.reason._tag === "SocketOpenError" && error.reason.status, 401)
+      }).pipe(Effect.provide(NodeWS.layerWebSocketConstructor)))
+
     it.effect("passes headers to the opening handshake", () =>
       Effect.gen(function*() {
         const authorization = yield* Deferred.make<string | undefined>()
         const server = yield* NodeSocketServer.makeWebSocket({
           host: "127.0.0.1",
           port: 0,
-          verifyClient: ({ req }: Parameters<NodeSocket.NodeWS.VerifyClientCallbackSync>[0]) => {
+          verifyClient: ({ req }: Parameters<NodeWS.VerifyClientCallbackSync>[0]) => {
             Deferred.doneUnsafe(authorization, Effect.succeed(req.headers.authorization))
             return true
           }
@@ -621,7 +994,7 @@ describe("Socket", () => {
         client.addEventListener("error", () => {})
 
         assert.strictEqual(yield* Deferred.await(authorization).pipe(Effect.timeout("1 second")), "Bearer test")
-      }).pipe(Effect.provide(NodeSocket.layerWebSocketConstructorWS)))
+      }).pipe(Effect.provide(NodeWS.layerWebSocketConstructor)))
 
     it.effect("fails TLS upgrade with SocketUpgradeError", () =>
       Effect.gen(function*() {

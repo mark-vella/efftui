@@ -79,6 +79,15 @@ type UndoRedoStrategyOptions<
       strategy: 'snapshot';
     } & UndoRedoSnapshotOptions<TContext, TEvent, TEmitted, TEventPayloadMap>);
 
+function pickSnapshot(snapshot: any): any {
+  return {
+    status: snapshot.status,
+    context: snapshot.context,
+    output: snapshot.output,
+    error: snapshot.error
+  };
+}
+
 // Internal: create undo/redo logic from existing logic (for .with() pattern)
 function undoRedoFromLogic<
   TContext extends StoreContext,
@@ -98,12 +107,19 @@ function undoRedoFromLogic<
   TEvent | { type: 'undo' } | { type: 'redo' },
   TEmitted
 > {
-  const historyLimit =
-    options?.strategy === 'snapshot'
-      ? (options.historyLimit ?? Infinity)
-      : Infinity;
+  const eventTypes = appendInternalEventTypes(
+    logic.eventTypes,
+    ['undo', 'redo'],
+    'undoRedo'
+  );
 
   if (options?.strategy === 'snapshot') {
+    const historyLimit = options.historyLimit ?? Infinity;
+    function trimHistory(past: unknown[]) {
+      const excess = past.length - historyLimit;
+      if (excess > 0) past.splice(0, excess);
+    }
+
     const restore = (
       snapshot: any,
       historicalSnapshot: StoreSnapshot<TContext>,
@@ -155,104 +171,45 @@ function undoRedoFromLogic<
     // Snapshot strategy
     const enhancedLogic: AnyStoreLogic = {
       ...logic,
-      eventTypes: appendInternalEventTypes(
-        logic.eventTypes,
-        ['undo', 'redo'],
-        'undoRedo'
-      ),
+      eventTypes,
       getInitialSnapshot: () => ({
         ...logic.getInitialSnapshot(),
         past: [],
         future: []
       }),
       transition: (snapshot, event) => {
-        if (event.type === 'undo') {
-          const past = snapshot.past.slice();
-          const future = snapshot.future.slice();
+        if (event.type === 'undo' || event.type === 'redo') {
+          const undo = event.type === 'undo';
+          const source = undo ? snapshot.past : snapshot.future;
+          if (!source.length) return [snapshot, []];
 
-          if (!past.length) {
-            return [snapshot, []];
+          // Restore the far end of the transaction and save the current
+          // snapshot on the opposite stack. Only undefined means ungrouped.
+          let index = undo ? source.length - 1 : 0;
+          const { transactionId } = source[index];
+          const step = undo ? -1 : 1;
+          while (
+            transactionId !== undefined &&
+            source[index + step]?.transactionId === transactionId
+          ) {
+            index += step;
           }
-
-          const currentSnapshot = {
-            status: snapshot.status,
-            context: snapshot.context,
-            output: snapshot.output,
-            error: snapshot.error
-          };
-
-          const lastItem = past[past.length - 1];
-          const lastTransactionId = lastItem.transactionId;
-
-          let newSnapshot;
-
-          if (lastTransactionId === undefined) {
-            const item = past.pop()!;
-            newSnapshot = item.snapshot;
-            future.unshift({
-              snapshot: currentSnapshot,
-              transactionId: lastTransactionId
-            });
+          const past = snapshot.past.slice(0, undo ? index : undefined);
+          const future = snapshot.future.slice(undo ? 0 : index + 1);
+          const current = { snapshot: pickSnapshot(snapshot), transactionId };
+          if (undo) {
+            future.unshift(current);
           } else {
-            const transactionSnapshots: typeof past = [];
-            while (
-              past.length > 0 &&
-              past[past.length - 1].transactionId === lastTransactionId
-            ) {
-              transactionSnapshots.unshift(past.pop());
-            }
-            newSnapshot = transactionSnapshots[0].snapshot;
-            future.unshift({
-              snapshot: currentSnapshot,
-              transactionId: lastTransactionId
-            });
+            past.push(current);
+            trimHistory(past);
           }
-
-          return restore(snapshot, newSnapshot, 'undo', past, future);
-        }
-
-        if (event.type === 'redo') {
-          const past = snapshot.past.slice();
-          const future = snapshot.future.slice();
-
-          if (!future.length) {
-            return [snapshot, []];
-          }
-
-          const firstItem = future[0];
-          const firstTransactionId = firstItem.transactionId;
-          const currentSnapshot = {
-            status: snapshot.status,
-            context: snapshot.context,
-            output: snapshot.output,
-            error: snapshot.error
-          };
-
-          let newSnapshot;
-          if (firstTransactionId === undefined) {
-            newSnapshot = future.shift()!.snapshot;
-          } else {
-            while (
-              future.length > 0 &&
-              future[0].transactionId === firstTransactionId
-            ) {
-              newSnapshot = future.shift()!.snapshot;
-            }
-          }
-
-          // Both stacks hold the snapshot that preceded the change, so a redo
-          // pushes the snapshot it is moving away from, not the one it restores.
-          past.push({
-            snapshot: currentSnapshot,
-            transactionId: firstTransactionId
-          });
-
-          const excessCount = past.length - historyLimit;
-          if (excessCount > 0) {
-            past.splice(0, excessCount);
-          }
-
-          return restore(snapshot, newSnapshot, 'redo', past, future);
+          return restore(
+            snapshot,
+            source[index].snapshot,
+            event.type,
+            past,
+            future
+          );
         }
 
         const [state, effects] = logic.transition(snapshot, event);
@@ -265,12 +222,7 @@ function undoRedoFromLogic<
           ];
         }
 
-        const currentSnapshot = {
-          status: snapshot.status,
-          context: snapshot.context,
-          output: snapshot.output,
-          error: snapshot.error
-        };
+        const currentSnapshot = pickSnapshot(snapshot);
 
         const lastPastSnapshot =
           snapshot.past[snapshot.past.length - 1]?.snapshot;
@@ -285,14 +237,11 @@ function undoRedoFromLogic<
         const past = snapshot.past.slice();
         past.push({
           snapshot: currentSnapshot,
-          transactionId: options?.getTransactionId?.(event as TEvent, snapshot)
+          transactionId:
+            options?.getTransactionId?.(event as TEvent, snapshot) ?? undefined
         });
 
-        const excessCount = past.length - historyLimit;
-        if (excessCount > 0) {
-          past.splice(0, excessCount);
-        }
-
+        trimHistory(past);
         return [{ ...state, past, future: [] }, effects];
       }
     };
@@ -300,14 +249,10 @@ function undoRedoFromLogic<
   }
 
   // Event strategy (default)
-  type UndoEventItem = { event: TEvent; transactionId?: string };
+  type UndoEventItem = { event: TEvent; transactionId?: string | null };
   const enhancedLogic: AnyStoreLogic = {
     ...logic,
-    eventTypes: appendInternalEventTypes(
-      logic.eventTypes,
-      ['undo', 'redo'],
-      'undoRedo'
-    ),
+    eventTypes,
     getInitialSnapshot: () => ({
       ...logic.getInitialSnapshot(),
       events: [] as UndoEventItem[],
@@ -315,73 +260,52 @@ function undoRedoFromLogic<
     }),
     transition: (snapshot, event) => {
       if (event.type === 'undo') {
-        const events = snapshot.events.slice();
-        const undoStack = snapshot.undoStack.slice();
-        if (!events.length) {
+        if (!snapshot.events.length) {
           return [snapshot, []];
         }
 
-        const lastTransactionId = events[events.length - 1].transactionId;
+        const events = snapshot.events.slice();
+        const undoStack = snapshot.undoStack.slice();
 
-        if (lastTransactionId === undefined) {
-          const ev = events.pop()!;
-          undoStack.push(ev);
-        } else {
-          while (true) {
-            const ev = events.pop()!;
-            undoStack.push(ev);
-            if (
-              !events.length ||
-              events[events.length - 1].transactionId !== lastTransactionId
-            ) {
-              break;
-            }
-          }
+        const transactionId = events[events.length - 1].transactionId;
+        do {
+          undoStack.push(events.pop()!);
+        } while (
+          transactionId !== undefined &&
+          events[events.length - 1]?.transactionId === transactionId
+        );
+
+        let state = logic.getInitialSnapshot();
+        for (let i = 0; i < events.length; i++) {
+          state = logic.transition(state, events[i].event)[0];
         }
 
-        let state = { ...logic.getInitialSnapshot(), events, undoStack };
-        for (const { event: ev } of events) {
-          const [newState] = logic.transition(state, ev);
-          state = { ...newState, events, undoStack };
-        }
-
-        return [state, []];
+        return [{ ...state, events, undoStack }, []];
       }
 
       if (event.type === 'redo') {
+        if (!snapshot.undoStack.length) {
+          return [snapshot, []];
+        }
+
         const events = snapshot.events.slice();
         const undoStack = snapshot.undoStack.slice();
-        if (!undoStack.length) {
-          return [{ ...snapshot, events, undoStack }, []];
-        }
 
-        const lastTransactionId = undoStack[undoStack.length - 1].transactionId;
-        let state = { ...snapshot, events, undoStack };
-        const allEffects: any[] = [];
-
-        if (lastTransactionId === undefined) {
-          const undoEvent = undoStack.pop()!;
-          events.push(undoEvent);
-          const [newState, effects] = logic.transition(state, undoEvent.event);
-          state = { ...newState, events, undoStack };
+        const transactionId = undoStack[undoStack.length - 1].transactionId;
+        let state = snapshot;
+        const allEffects: StoreEffect<TEmitted>[] = [];
+        do {
+          const item = undoStack.pop()!;
+          events.push(item);
+          const [next, effects] = logic.transition(state, item.event);
+          state = next;
           allEffects.push(...effects);
-        } else {
-          while (
-            undoStack.length > 0 &&
-            undoStack[undoStack.length - 1].transactionId === lastTransactionId
-          ) {
-            const undoEvent = undoStack.pop()!;
-            events.push(undoEvent);
-            const [newState, effects] = logic.transition(
-              state,
-              undoEvent.event
-            );
-            state = { ...newState, events, undoStack };
-            allEffects.push(...effects);
-          }
-        }
+        } while (
+          transactionId !== undefined &&
+          undoStack[undoStack.length - 1]?.transactionId === transactionId
+        );
 
-        return [state, allEffects];
+        return [{ ...state, events, undoStack }, allEffects];
       }
 
       const [state, effects] = logic.transition(snapshot, event);
@@ -390,16 +314,15 @@ function undoRedoFromLogic<
         ? snapshot.events
         : snapshot.events.concat({
             event: event as TEvent,
-            transactionId: options?.getTransactionId?.(
-              event as TEvent,
-              snapshot
-            )
+            transactionId:
+              options?.getTransactionId?.(event as TEvent, snapshot) ??
+              undefined
           });
 
-      return [{ ...state, events, undoStack: [] }, effects];
+      const undoStack = isEventSkipped ? snapshot.undoStack : [];
+      return [{ ...state, events, undoStack }, effects];
     }
   };
-
   return enhancedLogic;
 }
 

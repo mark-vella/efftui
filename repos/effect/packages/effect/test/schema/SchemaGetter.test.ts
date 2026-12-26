@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { DateTime, Effect, Option, Result, SchemaGetter, SchemaIssue } from "effect"
+import { DateTime, Effect, Option, Predicate, Result, SchemaGetter, SchemaIssue } from "effect"
 import { assertSome, deepStrictEqual } from "../utils/assert.ts"
 
 const formatIssue = SchemaIssue.makeFormatterDefault()
@@ -16,7 +16,55 @@ function makeAsserts<T, E>(getter: SchemaGetter.Getter<T, E>) {
   }
 }
 
+// Node's deepStrictEqual ignores FormData / URLSearchParams entries.
+const entries = (data: FormData | URLSearchParams) => [data.constructor, ...data.entries()]
+
+function makeEntriesAsserts<E>(getter: SchemaGetter.Getter<FormData | URLSearchParams, E>) {
+  const asserts = makeAsserts(getter.pipe(SchemaGetter.map(entries)))
+  return (input: E, expected: FormData | URLSearchParams) => asserts(input, entries(expected))
+}
+
 describe("SchemaGetter", () => {
+  it("collectBracketPathEntries rejects cycles with the field path", () => {
+    const collect = SchemaGetter.collectBracketPathEntries(Predicate.isString)
+    const object: Record<string, unknown> = {}
+    object.self = object
+    assert.throws(() => collect(object), TypeError, "Circular reference at self")
+
+    const leafArray = Object.assign(["a"], { self: null as unknown })
+    leafArray.self = leafArray
+    assert.throws(() => collect(leafArray), TypeError, "Circular reference at self")
+  })
+
+  it.effect("form encoding errors respect reportInput", () =>
+    Effect.gen(function*() {
+      const input: Record<string, unknown> = {}
+      input.self = input
+      for (const reportInput of [false, true]) {
+        const issue = yield* SchemaGetter.run(SchemaGetter.encodeFormData(), Option.some(input), {
+          reportInput
+        }).pipe(Effect.flip)
+        assert.instanceOf(issue, SchemaIssue.InvalidValue)
+        assert.strictEqual(SchemaIssue.hasInput(issue), reportInput)
+        if (SchemaIssue.hasInput(issue)) {
+          assert.strictEqual(issue.input, input)
+        }
+      }
+    }))
+
+  it.effect("BigInt rejects invalid strings and numbers with InvalidValue", () =>
+    Effect.gen(function*() {
+      const getter = SchemaGetter.BigInt()
+      for (const input of ["abc", 1.5]) {
+        const issue = yield* SchemaGetter.run(getter, Option.some(input), {
+          reportInput: true
+        }).pipe(Effect.flip)
+        assert.instanceOf(issue, SchemaIssue.InvalidValue)
+        assert(SchemaIssue.hasInput(issue))
+        assert.strictEqual(issue.input, input)
+      }
+    }))
+
   it.effect("forbiddenEncoding", () =>
     Effect.gen(function*() {
       const getter: SchemaGetter.Getter<string, number> = SchemaGetter.forbiddenEncoding
@@ -103,7 +151,65 @@ describe("SchemaGetter", () => {
     await decoding("Tue, 27 Jan 2026 17:14:06 GMT", DateTime.makeUnsafe("2026-01-27T17:14:06.000Z"))
   })
 
+  it("encodeBase64Url with padding", async () => {
+    const encoding = makeAsserts(SchemaGetter.encodeBase64Url<string>({ padding: true }))
+    await encoding("f", "Zg==")
+  })
+
+  it.effect("text encoding getters report unpaired surrogates as invalid values", () =>
+    Effect.gen(function*() {
+      const input = "a\uD800b"
+      for (
+        const getter of [
+          SchemaGetter.encodeBase64<string>(),
+          SchemaGetter.encodeBase64Url<string>(),
+          SchemaGetter.encodeBase64Url<string>({ padding: true }),
+          SchemaGetter.encodeHex<string>(),
+          SchemaGetter.encodeUriComponent<string>()
+        ]
+      ) {
+        const issue = yield* SchemaGetter.run(getter, Option.some(input), { reportInput: true }).pipe(Effect.flip)
+        assert.instanceOf(issue, SchemaIssue.InvalidValue)
+        assert(SchemaIssue.hasInput(issue))
+        assert.strictEqual(issue.input, input)
+      }
+    }))
+
+  it("splitKeyValue trims and keeps empty values when requested", async () => {
+    const input = " b = x ,empty=,blank= , =ignored,novalue"
+    await makeAsserts(SchemaGetter.splitKeyValue<string>())(input, { " b ": " x ", blank: " ", " ": "ignored" })
+    await makeAsserts(SchemaGetter.splitKeyValue<string>({ trim: true }))(input, { b: "x" })
+    await makeAsserts(SchemaGetter.splitKeyValue<string>({ keepEmptyValues: true }))(
+      input,
+      { " b ": " x ", empty: "", blank: " ", " ": "ignored" }
+    )
+    await makeAsserts(SchemaGetter.splitKeyValue<string>({ trim: true, keepEmptyValues: true }))(
+      input,
+      { b: "x", empty: "", blank: "" }
+    )
+  })
+
   describe("makeTreeRecord", () => {
+    it("preserves unmatched and nested bracket characters", () => {
+      deepStrictEqual(SchemaGetter.makeTreeRecord([["a[b", "value"]]), { "a[b": "value" })
+      deepStrictEqual(SchemaGetter.makeTreeRecord([["a[b][", "value"]]), { a: { "b[": "value" } })
+      deepStrictEqual(SchemaGetter.makeTreeRecord([["a[b[c]]", "value"]]), { a: { "b[c]": "value" } })
+    })
+
+    it("does not match brackets across line terminators", () => {
+      for (const terminator of ["\n", "\r", "\u2028", "\u2029"]) {
+        const key = `a[b${terminator}c]`
+        deepStrictEqual(SchemaGetter.makeTreeRecord([[`${key}[d]`, "value"]]), { [key]: { d: "value" } })
+      }
+    })
+
+    it("preserves long unmatched bracket runs", () => {
+      const brackets = "[".repeat(64_000)
+      for (const key of [brackets, `${brackets}\n]`]) {
+        deepStrictEqual(SchemaGetter.makeTreeRecord([[key, "value"]]), { [key]: "value" })
+      }
+    })
+
     it("preserves array-valued leaves at duplicate paths", () => {
       deepStrictEqual(
         SchemaGetter.makeTreeRecord([
@@ -188,11 +294,64 @@ describe("SchemaGetter", () => {
         }
       )
     })
+
+    describe("sparse array indices", () => {
+      it("keeps arrays with at most 20 holes", () => {
+        const expected: Array<string> = []
+        expected[0] = "x"
+        expected[21] = "y"
+        deepStrictEqual(
+          SchemaGetter.makeTreeRecord([
+            ["a[0]", "x"],
+            ["a[21]", "y"]
+          ]),
+          { a: expected }
+        )
+      })
+
+      it("uses the final indices regardless of entry order", () => {
+        const expected: Array<string> = []
+        expected[0] = "x"
+        expected[21] = "y"
+        deepStrictEqual(
+          SchemaGetter.makeTreeRecord([
+            ["a[21]", "y"],
+            ["a[0]", "x"]
+          ]),
+          { a: expected }
+        )
+      })
+
+      it("keeps index keys on an object when an array would have more than 20 holes", () => {
+        const tree: any = SchemaGetter.makeTreeRecord([
+          ["a[0]", "x"],
+          ["a[22]", "y"]
+        ])
+        assert.isFalse(Array.isArray(tree.a))
+        deepStrictEqual(tree, { a: { "0": "x", "22": "y" } })
+      })
+
+      it("applies the hole limit independently to nested containers", () => {
+        const tree: any = SchemaGetter.makeTreeRecord([["items[1000][tags][0]", "x"]])
+        assert.isFalse(Array.isArray(tree.items))
+        assert.isTrue(Array.isArray(tree.items[1000].tags))
+        deepStrictEqual(tree, { items: { "1000": { tags: ["x"] } } })
+      })
+
+      it("appends after the maximum array index without throwing", () => {
+        const tree: any = SchemaGetter.makeTreeRecord([
+          ["a[4294967294]", "x"],
+          ["a[]", "y"]
+        ])
+        assert.isFalse(Array.isArray(tree.a))
+        deepStrictEqual(tree, { a: { "4294967294": "x", "4294967295": "y" } })
+      })
+    })
   })
 
   describe("decodeFormData / encodeFormData", () => {
     const decoding = makeAsserts(SchemaGetter.decodeFormData())
-    const encoding = makeAsserts(SchemaGetter.encodeFormData())
+    const encoding = makeEntriesAsserts(SchemaGetter.encodeFormData())
 
     it("should support multiple values for the same key", async () => {
       const formData = new FormData()
@@ -405,7 +564,7 @@ describe("SchemaGetter", () => {
 
   describe("decodeURLSearchParams / encodeURLSearchParams", () => {
     const decoding = makeAsserts(SchemaGetter.decodeURLSearchParams())
-    const encoding = makeAsserts(SchemaGetter.encodeURLSearchParams())
+    const encoding = makeEntriesAsserts(SchemaGetter.encodeURLSearchParams())
 
     it("should support multiple values for the same key", async () => {
       const urlSearchParams = new URLSearchParams("a=1&a=2")

@@ -1,23 +1,36 @@
 import isDevelopment from '#is-development';
-import type { InspectionEvent, SentRecord } from './inspection.ts';
+import { protectSelectionRelay } from './transitionSelection.ts';
+import type { InspectionEvent } from './inspection.ts';
 import type { StandardSchemaV1 } from './schema.types.ts';
+import type { InternalActorOptions } from './createActor.ts';
 import {
   AnyEventObject,
   ActorTermination,
   ActorSystemInfo,
   AnyActor,
   Observer,
-  HomomorphicOmit,
   EventObject,
   Subscription,
   AnyActorLogic,
-  ActorOptions
+  LogicalTimer,
+  TimerKey
 } from './types.ts';
+import type { HomomorphicOmit } from './typeUtils.ts';
 import { XSTATE_TIMER } from './constants.ts';
-import { toObserver } from './utils.ts';
+import { getScheduledTimerKey, matchesTimerKey } from './timerKey.ts';
+import { addSub, isFn, isStr, noop, toObserver } from './utils.ts';
 import { reportUnhandledError } from './reportUnhandledError.ts';
-import { getAmbientInspector } from './inspectionAmbient.ts';
-import { markSystemSnapshotDirty } from './snapshotActorRef.ts';
+import { attachAmbientInspector } from './inspectionAmbient.ts';
+import {
+  assertRegistryKeyAvailable,
+  markSystemSnapshotDirty
+} from './snapshotActorRef.ts';
+import {
+  createMissingAddressError,
+  isSerializedActorRef,
+  resolveSerializedActorRef,
+  getAddressId
+} from './remoteActorRef.ts';
 import {
   rejectUndeliverableEvent,
   deliverEvent,
@@ -27,7 +40,7 @@ import {
 } from './runtimeHelpers.ts';
 
 interface ScheduledTimer {
-  id: string;
+  key: TimerKey;
   scheduledAt: number;
   dueAt: number;
   delay: number;
@@ -42,55 +55,38 @@ export interface Clock {
 }
 
 interface Scheduler {
-  schedule(source: AnyActor, id: string, delay: number): void;
-  cancel(source: AnyActor, id: string): void;
+  schedule(source: AnyActor, key: TimerKey, delay: number): void;
+  cancel(source: AnyActor, key: TimerKey): void;
   cancelAll(actor: AnyActor): void;
 }
 
-let systemIdPrefix: string | undefined;
-let nextSystemId = 0;
+let executionIdPrefix: string | undefined;
+let nextExecutionId = 0;
 
-/** @internal */
-export const transitionEffectSignal = new Error('Transition effect');
-/** @internal */
-export const transitionEffectTargets: AnyActor[] = [];
-
-function createSystemIdPrefix(): string {
-  let crypto: Crypto | undefined;
-  try {
-    crypto = globalThis.crypto;
-  } catch {
-    // Use the process-local fallback below.
-  }
-
-  if (crypto?.getRandomValues) {
+function createExecutionIdPrefix(): string {
+  const c = globalThis.crypto;
+  if (c?.getRandomValues) {
     try {
-      const values = new Uint32Array(4);
-      crypto.getRandomValues(values);
-      return Array.from(values, (value) =>
-        value.toString(36).padStart(7, '0')
+      return Array.from(c.getRandomValues(new Uint32Array(4)), (v) =>
+        v.toString(36).padStart(7, '0')
       ).join('');
     } catch {
-      // Try randomUUID next.
+      // Fall through to randomUUID.
     }
   }
-
-  if (crypto?.randomUUID) {
+  if (c?.randomUUID) {
     try {
-      return crypto.randomUUID().replaceAll('-', '');
+      return c.randomUUID().replaceAll('-', '');
     } catch {
-      // Use the process-local fallback below.
+      // Fall back below.
     }
   }
-
-  return `xstate-${Date.now().toString(36)}-${Math.random()
-    .toString(36)
-    .slice(2)}`;
+  return `xstate-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-function createSystemId(): string {
-  systemIdPrefix ??= createSystemIdPrefix();
-  return `${systemIdPrefix}:${(nextSystemId++).toString(36)}`;
+function createExecutionId(): string {
+  executionIdPrefix ??= createExecutionIdPrefix();
+  return `${executionIdPrefix}:${(nextExecutionId++).toString(36)}`;
 }
 
 /**
@@ -103,7 +99,7 @@ function createSystemId(): string {
  * re-creates.
  */
 export interface ExecutionIdentity {
-  systemId: string;
+  executionId: string;
   nextSessionId: number;
 }
 
@@ -127,10 +123,7 @@ export function withExecutionIdentity<T>(
 }
 
 /** @internal */
-export {
-  hasAmbientInspector,
-  withSystemInspector
-} from './inspectionAmbient.ts';
+export { withSystemInspector } from './inspectionAmbient.ts';
 
 /**
  * Derives the deterministic id prefix for a generated actor id from its actor
@@ -142,17 +135,11 @@ export {
 export function getActorIdPrefix(
   src: string | AnyActorLogic | undefined
 ): string {
-  if (typeof src === 'string') {
+  if (isStr(src)) {
     return src;
   }
   const logicId = (src as { id?: unknown } | undefined)?.id;
-  // Anonymous machines get the placeholder id '(machine)'; only named logic
-  // earns a named id prefix.
-  return typeof logicId === 'string' &&
-    logicId.length &&
-    logicId !== '(machine)'
-    ? logicId
-    : 'x';
+  return isStr(logicId) && logicId.length ? logicId : 'x';
 }
 
 /**
@@ -204,29 +191,6 @@ export function getRootActorId(
   return prefix === 'x' ? 'x:0' : prefix;
 }
 
-function getActorIdCounterKey(
-  parent: AnyActor | undefined,
-  prefix: string
-): string {
-  return `${parent ? parent.address : ''}|${prefix}`;
-}
-
-function bumpActorIdCounter(
-  system: AnyActorSystem,
-  counterKey: string,
-  next: number
-): void {
-  const counters = system._snapshot._nextActorIds;
-  if ((counters[counterKey] ?? 0) >= next) {
-    return;
-  }
-  // Copy-on-write: snapshot systems share this record by shallow `_snapshot`
-  // copies, so branches must not observe each other's allocations.
-  system._snapshot._nextActorIds = { ...counters, [counterKey]: next };
-  markSystemSnapshotDirty(system);
-}
-
-/** @internal */
 export function resolveActorId(
   system: AnyActorSystem,
   requestedId: string | undefined,
@@ -235,41 +199,37 @@ export function resolveActorId(
     src?: string | AnyActorLogic;
   }
 ): string {
+  const parent = options?.parent;
+  const keyFor = (prefix: string) =>
+    `${parent ? parent.address : ''}|${prefix}`;
+  const bump = (key: string, next: number) => {
+    const counters = system._snapshot._nextActorIds;
+    if ((counters[key] ?? 0) < next) {
+      system._snapshot._nextActorIds = { ...counters, [key]: next };
+      markSystemSnapshotDirty(system);
+    }
+  };
   if (requestedId !== undefined) {
     const generated = parseGeneratedActorId(requestedId);
     if (generated) {
-      bumpActorIdCounter(
-        system,
-        getActorIdCounterKey(options?.parent, generated.prefix),
-        generated.index + 1
-      );
-    } else if (!options?.parent) {
-      // Reserve a restored root's bare name so a later parentless actor of
-      // the same logic in this system numbers past it.
-      bumpActorIdCounter(
-        system,
-        getActorIdCounterKey(undefined, requestedId),
-        1
-      );
+      bump(keyFor(generated.prefix), generated.index + 1);
+    } else if (!parent) {
+      bump(keyFor(requestedId), 1);
     }
     return requestedId;
   }
-
   const prefix = getActorIdPrefix(options?.src);
-  const counterKey = getActorIdCounterKey(options?.parent, prefix);
-  const counter = system._snapshot._nextActorIds[counterKey] ?? 0;
-  bumpActorIdCounter(system, counterKey, counter + 1);
-  // The first parentless actor of a logic gets the logic's own name; later
-  // parentless actors of the same logic in a shared system get numbered so
-  // addresses stay unique.
-  return !options?.parent && prefix !== 'x' && counter === 0
+  const key = keyFor(prefix);
+  const counter = system._snapshot._nextActorIds[key] ?? 0;
+  bump(key, counter + 1);
+  return !parent && prefix !== 'x' && counter === 0
     ? prefix
     : `${prefix}:${counter}`;
 }
 
 /** @internal */
 export function bookSessionId(system: AnyActorSystem): string {
-  return `${system._identity.systemId}:${system._identity.nextSessionId++}`;
+  return `${system._identity.executionId}:${system._identity.nextSessionId++}`;
 }
 
 /**
@@ -334,6 +294,12 @@ export interface EventRejection extends DeadLetterDetail {
   reason: EventRejectionReason;
 }
 
+/** @public */
+export interface ActorEmission {
+  actorRef: AnyActor;
+  event: AnyEventObject;
+}
+
 /** @experimental */
 export interface ActorSystemRuntime {
   /** Publishes a newly created actor to the runtime. */
@@ -356,16 +322,20 @@ export interface ActorSystemRuntime {
     target: AnyActor,
     event: AnyEventObject
   ): void | PromiseLike<void>;
-  /** Publishes an emitted event. */
+  /** Delivers an emitted event, after system emission observers have run. */
   emitEvent(source: AnyActor, event: EventObject): void | PromiseLike<void>;
-  /** Schedules a logical timer. */
+  /**
+   * Schedules a logical timer. `source.address` and `timer` identify it; when
+   * it fires, deliver `{ type: 'xstate.timer', ...timer }` to `source`. Preserve
+   * `occurrence` in that input, but exclude it from cancellation lookup keys.
+   */
   scheduleTimer(
     source: AnyActor,
-    id: string,
+    timer: TimerKey,
     delay: number
   ): void | PromiseLike<void>;
   /** Cancels one logical timer. */
-  cancelTimer(source: AnyActor, id: string): void | PromiseLike<void>;
+  cancelTimer(source: AnyActor, timer: TimerKey): void | PromiseLike<void>;
   /**
    * Runs an async actor's entire body as one durable unit. The actor is the
    * natural journal entry: its identity — `address`, string `src` key and
@@ -437,8 +407,20 @@ const emptyScheduledTimers = Object.freeze(
   {}
 ) as ActorSystem<any>['_snapshot']['_scheduledTimers'];
 
-function createScheduledTimerId(actor: AnyActor, id: string): ScheduledTimerId {
-  return `${actor.sessionId}.${id}` as ScheduledTimerId;
+function createScheduledTimerId(
+  actor: AnyActor,
+  key: TimerKey
+): ScheduledTimerId {
+  return getScheduledTimerKey(actor, key) as ScheduledTimerId;
+}
+
+function findLogicalTimer(
+  source: AnyActor,
+  key: TimerKey
+): LogicalTimer | undefined {
+  return (
+    source.getSnapshot()?.timers as readonly LogicalTimer[] | undefined
+  )?.find((timer) => matchesTimerKey(timer, key));
 }
 
 /** @public */
@@ -448,8 +430,16 @@ export interface ActorSystem<
   /** @internal Allocates an actor reference during snapshot calculation. */
   createActorRef(
     logic: AnyActorLogic,
-    options: ActorOptions<AnyActorLogic>
+    options: InternalActorOptions<AnyActorLogic>
   ): AnyActor;
+  /** @internal Completes an invoke reference reserved before parent entry. */
+  initializeActorRef(actor: AnyActor, input: unknown): void;
+  /** @internal Discards an allocation whose creation effects will not run. */
+  discardActorRef(actor: AnyActor): void;
+  /** @internal Stages registry updates while calculating a candidate snapshot. */
+  _withRegistryTransaction?<T>(calculate: () => T): T;
+  /** @internal Exposes the committed registry to assertions and observers. */
+  _withCommittedRegistry?<T>(read: () => T): T;
   /** @internal */
   children: Map<string, AnyActor>;
   /** @internal Avoids materializing the registered-actor map. */
@@ -464,6 +454,11 @@ export interface ActorSystem<
   _peekKeyedActors?: () =>
     | Map<keyof T['actors'], AnyActor | undefined>
     | undefined;
+  /**
+   * @internal Returns the live actor at a logical address, if any. Resolves
+   * serialized actor refs used as send targets.
+   */
+  _getByAddress?: (address: string) => AnyActor | undefined;
   /** @internal */
   _register: (sessionId: string, actor: AnyActor) => string;
   /** @internal */
@@ -491,6 +486,16 @@ export interface ActorSystem<
   onRejectedEvent: (
     listener: (rejection: EventRejection) => void
   ) => Subscription;
+  /**
+   * Observes emitted events from every actor in this system, before runtime
+   * delivery. Listeners run in registration order; errors do not prevent
+   * other listeners or delivery. Unsubscribe to stop observing.
+   *
+   * @public
+   */
+  onEmitted: (listener: (emission: ActorEmission) => void) => Subscription;
+  /** @internal */
+  _notifyEmitted: (actorRef: AnyActor, event: AnyEventObject) => void;
   /** @internal Avoids collecting inspection-only transition metadata. */
   _hasInspectionObservers?: () => boolean;
   /** @internal */
@@ -513,7 +518,7 @@ export interface ActorSystem<
    * @internal
    */
   _identity: {
-    systemId: string;
+    executionId: string;
     nextSessionId: number;
   };
   /** @internal */
@@ -551,7 +556,7 @@ export type AnyActorSystem = ActorSystem<any>;
 
 // These optional lazy fields intentionally have no emitted initializers.
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging
-interface RuntimeSystem<T extends ActorSystemInfo> {
+interface RuntimeSystem<T extends ActorSystemInfo> extends ActorSystemRuntime {
   runtime?: Partial<ActorSystemRuntime>;
   _children?: Map<string, AnyActor>;
   _keyedActors?: Map<keyof T['actors'], AnyActor | undefined>;
@@ -559,11 +564,87 @@ interface RuntimeSystem<T extends ActorSystemInfo> {
   _inspectionObservers?: Set<Observer<InspectionEvent>>;
   _timerMap?: { [id: ScheduledTimerId]: number };
   _rejectionListeners?: Set<(rejection: EventRejection) => void>;
+  _emissionListeners?: Set<(emission: ActorEmission) => void>;
+}
+
+function clockNow(sys: any): number {
+  return sys._clock.now?.() ?? Date.now();
+}
+
+function recordSent(
+  sys: any,
+  source: AnyActor | undefined,
+  target: AnyActor,
+  event: AnyEventObject,
+  delay?: number,
+  id?: string
+): void {
+  if (
+    !sys._inspectionObservers?.size ||
+    !source ||
+    !(source as any)._inTransition
+  ) {
+    return;
+  }
+  ((source as any)._collectedSent ??= []).push({
+    targetRef: target,
+    targetId: target.id,
+    event,
+    delay,
+    id
+  });
+}
+
+function recordTimerSend(
+  sys: any,
+  source: AnyActor,
+  key: TimerKey,
+  delay: number
+): void {
+  const timer = findLogicalTimer(source, key);
+  if (timer) {
+    recordSent(
+      sys,
+      source,
+      timer.target === 'self' ? source : timer.target,
+      timer.event,
+      delay,
+      timer.id
+    );
+  }
+}
+
+function notifySet<T>(
+  set: Set<(arg: T) => void> | undefined,
+  payload: T
+): void {
+  if (!set?.size) {
+    return;
+  }
+  for (const fn of [...set]) {
+    try {
+      fn(payload);
+    } catch (err) {
+      reportUnhandledError(err);
+    }
+  }
+}
+
+type RegistryUpdate<TKey> =
+  | { type: 'set'; key: TKey; actor: AnyActor }
+  | { type: 'unregister'; key: TKey | undefined; actor: AnyActor };
+
+interface RuntimeSystemOptions<T extends ActorSystemInfo> {
+  clock: Clock;
+  logger: (...args: any[]) => void;
+  createActorRef: ActorSystem<T>['createActorRef'];
+  initializeActorRef: ActorSystem<T>['initializeActorRef'];
+  discardActorRef: ActorSystem<T>['discardActorRef'];
 }
 
 class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
   public _identity = ambientExecutionIdentity ?? {
-    systemId: createSystemId(),
+    executionId: createExecutionId(),
     nextSessionId: 0
   };
   public _snapshot: ActorSystem<T>['_snapshot'];
@@ -572,6 +653,63 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
   public _clock: Clock;
   public _logger: (...args: any[]) => void;
   public createActorRef: ActorSystem<T>['createActorRef'];
+  public initializeActorRef: ActorSystem<T>['initializeActorRef'];
+  public discardActorRef: ActorSystem<T>['discardActorRef'];
+
+  private registryUpdates?: RegistryUpdate<keyof T['actors']>[];
+  private registryAllocations?: AnyActor[];
+
+  public _withRegistryTransaction<TResult>(calculate: () => TResult): TResult {
+    const parentUpdates = this.registryUpdates;
+    const parentAllocations = this.registryAllocations;
+    const updates = (this.registryUpdates ??= []);
+    const allocations = (this.registryAllocations ??= []);
+    const savepoint = updates.length;
+    const allocationSavepoint = allocations.length;
+    const version = this._snapshotVersion;
+    try {
+      const result = calculate();
+      if (!parentUpdates) {
+        if (updates.length && version !== this._snapshotVersion) {
+          this.projectRegistry(updates, true);
+        }
+        this.registryUpdates = undefined;
+        for (const update of updates) {
+          if (update.type === 'set') {
+            this._set(update.key, update.actor);
+          } else {
+            this._unregister(update.actor);
+          }
+        }
+      }
+      return result;
+    } catch (error) {
+      updates.length = savepoint;
+      for (const actor of allocations.splice(allocationSavepoint)) {
+        this.discardActorRef(actor);
+      }
+      throw error;
+    } finally {
+      this.registryUpdates = parentUpdates;
+      this.registryAllocations = parentAllocations;
+    }
+  }
+
+  public _withCommittedRegistry<TResult>(read: () => TResult): TResult {
+    const updates = this.registryUpdates;
+    if (!updates) {
+      return read();
+    }
+    const allocations = this.registryAllocations;
+    this.registryUpdates = undefined;
+    this.registryAllocations = undefined;
+    try {
+      return read();
+    } finally {
+      this.registryUpdates = updates;
+      this.registryAllocations = allocations;
+    }
+  }
 
   public get children(): Map<string, AnyActor> {
     const children = (this._children ??= new Map());
@@ -590,7 +728,17 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
   }
 
   public _peekChildren(): Map<string, AnyActor> | undefined {
-    return this._children;
+    let candidate: Map<string, AnyActor> | undefined;
+    for (const update of this.registryUpdates ?? []) {
+      if (
+        update.type === 'unregister' &&
+        update.actor.sessionId !== undefined &&
+        this._children?.has(update.actor.sessionId)
+      ) {
+        (candidate ??= new Map(this._children)).delete(update.actor.sessionId);
+      }
+    }
+    return candidate ?? this._children;
   }
 
   public get keyedActors(): Map<keyof T['actors'], AnyActor | undefined> {
@@ -613,33 +761,56 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
   public _peekKeyedActors():
     | Map<keyof T['actors'], AnyActor | undefined>
     | undefined {
-    return this._keyedActors;
+    const updates = this.registryUpdates;
+    if (!updates?.length) {
+      return this._keyedActors;
+    }
+    return this.projectRegistry(updates);
+  }
+
+  private projectRegistry(
+    updates: RegistryUpdate<keyof T['actors']>[],
+    checkConflicts = false
+  ) {
+    const actors = new Map(this._keyedActors);
+    for (const update of updates) {
+      if (update.type === 'set') {
+        if (checkConflicts) {
+          assertRegistryKeyAvailable(
+            update.key,
+            actors.get(update.key),
+            update.actor
+          );
+        }
+        actors.set(update.key, update.actor);
+      } else if (
+        update.key !== undefined &&
+        actors.get(update.key) === update.actor
+      ) {
+        actors.delete(update.key);
+      }
+    }
+    return actors;
   }
 
   constructor(
     private _rootActor: AnyActor,
-    options: {
-      clock: Clock;
-      logger: (...args: any[]) => void;
-      snapshot?: unknown;
-      createActorRef: ActorSystem<T>['createActorRef'];
-    }
+    options: RuntimeSystemOptions<T>
   ) {
-    const restoredSnapshot =
-      typeof options.snapshot === 'object' && options.snapshot !== null
-        ? (options.snapshot as {
-            scheduler?: Record<ScheduledTimerId, ScheduledTimer>;
-          })
-        : undefined;
     this._clock = options.clock;
     this._logger = options.logger;
-    this.createActorRef = options.createActorRef;
-    const ambientInspector = getAmbientInspector();
-    if (ambientInspector) {
-      this.inspect(ambientInspector);
-    }
+    this.createActorRef = (logic, actorOptions) => {
+      const actor = options.createActorRef(logic, actorOptions);
+      if (actor.system === this) {
+        this.registryAllocations?.push(actor);
+      }
+      return actor;
+    };
+    this.initializeActorRef = options.initializeActorRef;
+    this.discardActorRef = options.discardActorRef;
+    attachAmbientInspector(this);
     this._snapshot = {
-      _scheduledTimers: restoredSnapshot?.scheduler ?? emptyScheduledTimers,
+      _scheduledTimers: emptyScheduledTimers,
       // System-level counters are process-local backstops; per-actor
       // counters persist on each machine snapshot, and restored explicit ids
       // reserve their numbering here via `resolveActorId`.
@@ -647,76 +818,39 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
     };
   }
 
-  // Records a send on the *sender's* transition for the `sent[]` inspection
-  // facet. Captures the send when it is initiated (including delayed sends that
-  // may never deliver), keyed to the source actor's in-flight transition.
-  private _recordSent(
-    source: AnyActor | undefined,
-    target: AnyActor,
-    event: AnyEventObject,
-    delay?: number,
-    id?: string
-  ): void {
-    if (!this._inspectionObservers?.size || !source) {
-      return;
+  public schedule(source: AnyActor, key: TimerKey, delay: number): void {
+    const scheduledTimerId = createScheduledTimerId(source, key);
+    if (this._timerMap?.[scheduledTimerId] !== undefined) {
+      this.cancel(source, key);
     }
-    const inspectionSource = source as AnyActor & {
-      _collectedSent?: SentRecord[];
-    };
-    const collected = (inspectionSource._collectedSent ??= []);
-    collected.push({
-      targetRef: target,
-      targetId: target.id,
-      event,
-      delay,
-      id
-    });
-  }
+    recordTimerSend(this, source, key, delay);
 
-  public schedule(source: AnyActor, id: string, delay: number): void {
-    const existingId = createScheduledTimerId(source, id);
-    if (this._timerMap?.[existingId] !== undefined) {
-      this.cancel(source, id);
-    }
-
-    const timer = source.getSnapshot()?.timers?.[id];
-    if (timer) {
-      const target = timer.target === 'self' ? source : timer.target;
-      this._recordSent(source, target, timer.event, delay, id);
-    }
-
-    const scheduledAt = this._clock.now?.() ?? Date.now();
-    const scheduledTimer: ScheduledTimer = {
-      source,
-      delay,
-      id,
-      scheduledAt,
-      dueAt: scheduledAt + delay
-    };
-    const scheduledTimerId = createScheduledTimerId(source, id);
+    const scheduledAt = clockNow(this);
     if (this._snapshot._scheduledTimers === emptyScheduledTimers) {
       this._snapshot._scheduledTimers = {};
     }
-    this._snapshot._scheduledTimers[scheduledTimerId] = scheduledTimer;
+    this._snapshot._scheduledTimers[scheduledTimerId] = {
+      source,
+      delay,
+      key,
+      scheduledAt,
+      dueAt: scheduledAt + delay
+    };
     markSystemSnapshotDirty(this);
 
-    const timeout = this._clock.setTimeout(() => {
+    (this._timerMap ??= {})[scheduledTimerId] = this._clock.setTimeout(() => {
       if (this._timerMap) {
         delete this._timerMap[scheduledTimerId];
       }
       delete this._snapshot._scheduledTimers[scheduledTimerId];
       markSystemSnapshotDirty(this);
-
-      this._deliver(source, source, { type: XSTATE_TIMER, id });
+      this._deliver(source, source, { type: XSTATE_TIMER, ...key });
     }, delay);
-
-    (this._timerMap ??= {})[scheduledTimerId] = timeout;
   }
 
-  public cancel(source: AnyActor, id: string): void {
-    const scheduledTimerId = createScheduledTimerId(source, id);
+  public cancel(source: AnyActor, key: TimerKey): void {
+    const scheduledTimerId = createScheduledTimerId(source, key);
     const timeout = this._timerMap?.[scheduledTimerId];
-
     if (this._timerMap) {
       delete this._timerMap[scheduledTimerId];
     }
@@ -724,30 +858,18 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
       delete this._snapshot._scheduledTimers[scheduledTimerId];
     }
     markSystemSnapshotDirty(this);
-
     if (timeout !== undefined) {
       this._clock.clearTimeout(timeout);
     }
   }
 
   public cancelAll(actor: AnyActor): void {
-    for (const scheduledTimerId in this._snapshot._scheduledTimers) {
-      const scheduledTimer =
-        this._snapshot._scheduledTimers[scheduledTimerId as ScheduledTimerId];
-      if (scheduledTimer.source === actor) {
-        this.cancel(actor, scheduledTimer.id);
+    for (const id in this._snapshot._scheduledTimers) {
+      const t = this._snapshot._scheduledTimers[id as ScheduledTimerId];
+      if (t.source === actor) {
+        this.cancel(actor, t.key);
       }
     }
-  }
-
-  // Delivers an event to the target actor. Used by both `_relay` (which also
-  // records the send) and the scheduler's timer (which already recorded it).
-  private _deliver(
-    source: AnyActor | undefined,
-    target: AnyActor,
-    event: AnyEventObject
-  ): void {
-    deliverEvent(source, target, event);
   }
 
   public _register(sessionId: string, actor: AnyActor): string {
@@ -760,23 +882,51 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
     return sessionId;
   }
 
-  public _unregister(actor: AnyActor): void {
-    let changed: boolean;
-    // Remote handles have no sessionId and are never in the session map;
-    // their registry cleanup happens through the keyed-actor path below.
-    if (actor === this._rootActor) {
-      changed = this._getRootActor() !== undefined;
-      changed =
-        (actor.sessionId !== undefined &&
-          (this._children?.delete(actor.sessionId) ?? false)) ||
-        changed;
-    } else {
-      changed =
-        actor.sessionId !== undefined &&
-        (this._children?.delete(actor.sessionId) ?? false);
-    }
-    const registryKey = this._reverseKeyedActors?.get(actor);
+  /** @internal Reply addresses registered by `actor.ask(...)`. */
+  public _askReceivers?: Map<string, AnyActor>;
+  /** @internal */
+  public _nextAskId?: number;
 
+  public _getByAddress(address: string): AnyActor | undefined {
+    const root = this._getRootActor();
+    if (root?.address === address) {
+      return root;
+    }
+    for (const actor of this._peekChildren()?.values() ?? []) {
+      if (actor.address === address && actor._isRunning()) {
+        return actor;
+      }
+    }
+    // Reply addresses registered by `actor.ask(...)`.
+    return this._askReceivers?.get(address);
+  }
+
+  public _unregister(actor: AnyActor): void {
+    if (this.registryUpdates) {
+      const previousUpdate = this.registryUpdates.findLast(
+        (update) => update.actor === actor
+      );
+      let key = this._reverseKeyedActors?.get(actor);
+      if (previousUpdate) {
+        key = previousUpdate.type === 'set' ? previousUpdate.key : undefined;
+      }
+      this.registryUpdates.push({
+        type: 'unregister',
+        key:
+          key !== undefined && this.getRegistryActor(key) === actor
+            ? key
+            : undefined,
+        actor
+      });
+      return;
+    }
+    const removed =
+      actor.sessionId !== undefined &&
+      (this._children?.delete(actor.sessionId) ?? false);
+    let changed =
+      removed ||
+      (actor === this._rootActor && this._getRootActor() !== undefined);
+    const registryKey = this._reverseKeyedActors?.get(actor);
     if (registryKey !== undefined) {
       if (this._keyedActors?.get(registryKey) === actor) {
         this._keyedActors.delete(registryKey);
@@ -789,14 +939,24 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
     }
   }
 
+  private getRegistryActor(key: keyof T['actors']): AnyActor | undefined {
+    const update = this.registryUpdates?.findLast(
+      (candidate) => candidate.key === key
+    );
+    if (!update) {
+      return this._keyedActors?.get(key);
+    }
+    return update.type === 'set' ? update.actor : undefined;
+  }
+
   public get<K extends keyof T['actors']>(
     registryKey: K
   ): T['actors'][K] | undefined {
-    return this._keyedActors?.get(registryKey) as T['actors'][K] | undefined;
+    return this.getRegistryActor(registryKey) as T['actors'][K] | undefined;
   }
 
   public getAll(): Partial<T['actors']> {
-    return Object.fromEntries(this._keyedActors?.entries() ?? []) as Partial<
+    return Object.fromEntries(this._peekKeyedActors() ?? []) as Partial<
       T['actors']
     >;
   }
@@ -805,11 +965,14 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
     registryKey: K,
     actor: AnyActor
   ): void {
-    const existing = this._keyedActors?.get(registryKey);
-    if (existing && existing !== actor) {
-      throw new Error(
-        `Actor with registry key '${registryKey as string}' already exists.`
-      );
+    const existing = this.getRegistryActor(registryKey);
+    assertRegistryKeyAvailable(registryKey, existing, actor);
+
+    if (this.registryUpdates) {
+      if (existing !== actor) {
+        this.registryUpdates.push({ type: 'set', key: registryKey, actor });
+      }
+      return;
     }
 
     (this._keyedActors ??= new Map()).set(registryKey, actor);
@@ -824,27 +987,24 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
       | Observer<InspectionEvent>
       | ((inspectionEvent: InspectionEvent) => void)
   ): Subscription {
-    const observer = toObserver(observerOrFn);
-    (this._inspectionObservers ??= new Set()).add(observer);
-
-    return {
-      unsubscribe: () => {
-        this._inspectionObservers?.delete(observer);
-      }
-    };
+    return addSub(
+      (this._inspectionObservers ??= new Set()),
+      toObserver(observerOrFn)
+    );
   }
 
   public onRejectedEvent(
     listener: (rejection: EventRejection) => void
   ): Subscription {
-    // Wrap so the same function registered twice gets two subscriptions.
-    const entry = (rejection: EventRejection) => listener(rejection);
-    (this._rejectionListeners ??= new Set()).add(entry);
-    return {
-      unsubscribe: () => {
-        this._rejectionListeners?.delete(entry);
-      }
-    };
+    return addSub((this._rejectionListeners ??= new Set()), (r) => listener(r));
+  }
+
+  public onEmitted(listener: (emission: ActorEmission) => void): Subscription {
+    return addSub((this._emissionListeners ??= new Set()), (e) => listener(e));
+  }
+
+  public _notifyEmitted(actorRef: AnyActor, event: AnyEventObject): void {
+    notifySet(this._emissionListeners, { actorRef, event });
   }
 
   public _hasInspectionObservers(): boolean {
@@ -857,50 +1017,27 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
     if (!this._inspectionObservers?.size) {
       return;
     }
-    const resolvedInspectionEvent: InspectionEvent = {
+    const resolved: InspectionEvent = {
       ...event,
       rootId: this._rootActor.sessionId!
     };
-    this._inspectionObservers.forEach((observer) =>
-      observer.next?.(resolvedInspectionEvent)
-    );
+    this._withCommittedRegistry(() => {
+      this._inspectionObservers?.forEach((observer) => {
+        try {
+          observer.next?.(resolved);
+        } catch (err) {
+          reportUnhandledError(err);
+        }
+      });
+    });
   }
 
-  // Unlike the other operations, spawn has no local work: local actors
-  // register with the system when they are constructed, so this only
-  // notifies a host runtime.
-  public spawnActor(
+  private _deliver(
     source: AnyActor | undefined,
-    actor: AnyActor
-  ): void | PromiseLike<void> {
-    return this.runtime?.spawnActor?.(source, actor);
-  }
-
-  public startActor(actor: AnyActor): void | PromiseLike<void> {
-    const override = this.runtime?.startActor;
-    if (override) {
-      return override(actor);
-    }
-    actor.start();
-  }
-
-  public stopActor(actor: AnyActor): void | PromiseLike<void> {
-    const override = this.runtime?.stopActor;
-    if (override) {
-      return override(actor);
-    }
-    stopActorLocally(actor);
-  }
-
-  public terminateActor(
-    actor: AnyActor,
-    termination: ActorTermination
-  ): void | PromiseLike<void> {
-    const override = this.runtime?.terminateActor;
-    if (override) {
-      return override(actor, termination);
-    }
-    terminateActorLocally(actor, termination);
+    target: AnyActor,
+    event: AnyEventObject
+  ): void {
+    deliverEvent(source, target, event);
   }
 
   public sendEvent(
@@ -908,28 +1045,40 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
     target: AnyActor,
     event: AnyEventObject
   ): void | PromiseLike<void> {
+    if (isSerializedActorRef(target)) {
+      const live = resolveSerializedActorRef(this, target);
+      if (live) {
+        target = live;
+      } else if (
+        this._getByAddress(target['@actor']) ||
+        !this.runtime?.sendEvent
+      ) {
+        return this.deadLetter(source, undefined, event, 'missingTarget', {
+          targetId: getAddressId(target['@actor']),
+          error: createMissingAddressError(target)
+        });
+      }
+    }
     if (rejectUndeliverableEvent(source, target, event)) {
       return;
     }
-    // Record for the inspection `sent[]` facet regardless of which runtime
-    // delivers, so host runtimes keep inspection parity.
-    this._recordSent(source, target, event);
-    const override = this.runtime?.sendEvent;
-    if (override) {
-      return override(source, target, event);
+    recordSent(this, source, target, event);
+    const runtime = this.runtime;
+    const send = runtime?.sendEvent;
+    if (send) {
+      return send.call(runtime, source, target, event);
+    }
+    if (
+      source &&
+      target === source._parent &&
+      isFn((source as any)._deferDelivery)
+    ) {
+      (source as any)._deferDelivery(() =>
+        this._deliver(source, target, event)
+      );
+      return;
     }
     this._deliver(source, target, event);
-  }
-
-  public emitEvent(
-    source: AnyActor,
-    event: EventObject
-  ): void | PromiseLike<void> {
-    const override = this.runtime?.emitEvent;
-    if (override) {
-      return override(source, event);
-    }
-    (source as AnyActor & { _emit(value: EventObject): void })._emit(event);
   }
 
   public deadLetter(
@@ -939,9 +1088,8 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
     reason: EventRejectionReason,
     detail?: DeadLetterDetail
   ): void | PromiseLike<void> {
-    const listeners = this._rejectionListeners;
-    if (listeners?.size) {
-      const rejection: EventRejection = {
+    if (this._rejectionListeners?.size) {
+      notifySet(this._rejectionListeners, {
         event,
         targetRef: target,
         targetId: target?.id ?? detail?.targetId,
@@ -950,20 +1098,12 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
         reason,
         issues: detail?.issues,
         error: detail?.error
-      };
-      // Snapshot so listeners added or removed during delivery do not affect
-      // this rejection.
-      for (const listener of [...listeners]) {
-        try {
-          listener(rejection);
-        } catch (err) {
-          reportUnhandledError(err);
-        }
-      }
+      });
     }
-    const override = this.runtime?.deadLetter;
-    if (override) {
-      return override(source, target, event, reason, detail);
+    const runtime = this.runtime;
+    const deadLetter = runtime?.deadLetter;
+    if (deadLetter) {
+      return deadLetter.call(runtime, source, target, event, reason, detail);
     }
     if (isDevelopment) {
       console.warn(
@@ -978,62 +1118,18 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
     }
   }
 
-  public runStep(
-    actor: AnyActor,
-    key: string,
-    exec: () => unknown | PromiseLike<unknown>
-  ): unknown | PromiseLike<unknown> {
-    const override = this.runtime?.runStep;
-    if (override) {
-      return override(actor, key, exec);
-    }
-    return runStep(actor, key, exec);
-  }
-
-  public runLogic(
-    actor: AnyActor,
-    exec: () => PromiseLike<unknown>
-  ): PromiseLike<unknown> {
-    const override = this.runtime?.runLogic;
-    if (override) {
-      return override(actor, exec);
-    }
-    return exec();
-  }
-
   public scheduleTimer(
     source: AnyActor,
-    id: string,
+    key: TimerKey,
     delay: number
   ): void | PromiseLike<void> {
-    const override = this.runtime?.scheduleTimer;
-    if (override) {
-      // The local scheduler records delayed sends for inspection inside
-      // `schedule`; keep that parity for host runtimes.
-      const timer = source.getSnapshot()?.timers?.[id];
-      if (timer) {
-        const target = timer.target === 'self' ? source : timer.target;
-        this._recordSent(source, target, timer.event, delay, id);
-      }
-      return override(source, id, delay);
+    const runtime = this.runtime;
+    const schedule = runtime?.scheduleTimer;
+    if (schedule) {
+      recordTimerSend(this, source, key, delay);
+      return schedule.call(runtime, source, key, delay);
     }
-    this.schedule(source, id, delay);
-  }
-
-  public cancelTimer(source: AnyActor, id: string): void | PromiseLike<void> {
-    const override = this.runtime?.cancelTimer;
-    if (override) {
-      return override(source, id);
-    }
-    this.cancel(source, id);
-  }
-
-  public cancelAllTimers(source: AnyActor): void | PromiseLike<void> {
-    const override = this.runtime?.cancelAllTimers;
-    if (override) {
-      return override(source);
-    }
-    this.cancelAll(source);
+    this.schedule(source, key, delay);
   }
 
   public _relay(
@@ -1041,14 +1137,9 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
     target: AnyActor,
     event: AnyEventObject
   ): void | PromiseLike<void> {
-    if (
-      transitionEffectTargets.length &&
-      transitionEffectTargets.includes(target)
-    ) {
-      throw transitionEffectSignal;
+    if (protectSelectionRelay(target)) {
+      return;
     }
-    // Returned so callers that can observe a host runtime's asynchronous
-    // delivery do; the built-in runtime delivers synchronously.
     return this.sendEvent(source, target, event);
   }
 
@@ -1061,33 +1152,49 @@ class RuntimeSystem<T extends ActorSystemInfo> implements ActorSystem<T> {
   }
 
   public start(): void {
-    const scheduledTimers = this._snapshot._scheduledTimers;
-    let resetScheduledTimers = true;
-    for (const scheduledId in scheduledTimers) {
-      if (resetScheduledTimers) {
-        this._snapshot._scheduledTimers = {};
-        resetScheduledTimers = false;
-      }
-      const { source, dueAt, id } =
-        scheduledTimers[scheduledId as ScheduledTimerId];
-      this.scheduleTimer(
-        source,
-        id,
-        Math.max(0, dueAt - (this._clock.now?.() ?? Date.now()))
-      );
+    const timers = this._snapshot._scheduledTimers;
+    if (timers === emptyScheduledTimers) {
+      return;
+    }
+    this._snapshot._scheduledTimers = {};
+    for (const { source, dueAt, key } of Object.values(timers)) {
+      this.scheduleTimer(source, key, Math.max(0, dueAt - clockNow(this)));
     }
   }
+}
+
+for (const [op, fallback] of [
+  ['spawnActor', noop],
+  ['startActor', (a: any) => void a.start()],
+  ['stopActor', stopActorLocally],
+  ['terminateActor', terminateActorLocally],
+  ['emitEvent', (s: any, e: any) => s._emit(e)],
+  ['runStep', (a: any, k: any, exec: any) => runStep(a, k, exec)],
+  ['runLogic', (_: any, exec: any) => exec()],
+  [
+    'cancelTimer',
+    function (this: any, s: any, k: any) {
+      this.cancel(s, k);
+    }
+  ],
+  [
+    'cancelAllTimers',
+    function (this: any, s: any) {
+      this.cancelAll(s);
+    }
+  ]
+] as const) {
+  (RuntimeSystem.prototype as any)[op] = function (...args: any[]) {
+    const runtime = this.runtime;
+    const fn = runtime?.[op];
+    return fn ? fn.apply(runtime, args) : (fallback as any).apply(this, args);
+  };
 }
 
 /** @internal */
 export function createRuntimeSystem<T extends ActorSystemInfo>(
   rootActor: AnyActor,
-  options: {
-    clock: Clock;
-    logger: (...args: any[]) => void;
-    snapshot?: unknown;
-    createActorRef: ActorSystem<T>['createActorRef'];
-  }
+  options: RuntimeSystemOptions<T>
 ): ActorSystem<T> {
   return new RuntimeSystem(rootActor, options);
 }

@@ -1,10 +1,13 @@
-import { afterEach, describe, it } from "@effect/vitest"
+import { afterEach, describe, expectTypeOf, it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual, strictEqual } from "@effect/vitest/utils"
 import { Effect, type Layer, Option, Schema } from "effect"
+import { pipe } from "effect/Function"
 import * as KeyValueStore from "effect/persistence/KeyValueStore"
 import * as Persistence from "effect/persistence/Persistence"
+import { clearPrefixSuite } from "./KeyValueStoreTest.ts"
 
 export const testLayer = <E>(layer: Layer.Layer<KeyValueStore.KeyValueStore, E>) => {
+  clearPrefixSuite("shared backend", layer)
   describe("store operations", { concurrent: false }, () => {
     const run = <E, A>(effect: Effect.Effect<A, E, KeyValueStore.KeyValueStore>) =>
       Effect.runPromise(Effect.provide(effect, layer))
@@ -61,6 +64,17 @@ export const testLayer = <E>(layer: Layer.Layer<KeyValueStore.KeyValueStore, E>)
 
         strictEqual(value, undefined)
         strictEqual(length, 0)
+      })))
+
+    it("keys", () =>
+      run(Effect.gen(function*() {
+        const kv = yield* (KeyValueStore.KeyValueStore)
+        deepStrictEqual(yield* (kv.keys), [])
+
+        yield* (kv.set("/foo/bar", "bar"))
+        yield* (kv.set("baz", "qux"))
+
+        deepStrictEqual([...(yield* kv.keys)].sort(), ["/foo/bar", "baz"])
       })))
 
     it("modify", () =>
@@ -122,6 +136,51 @@ describe("KeyValueStore / prefix", () => {
     }).pipe(
       Effect.provide(KeyValueStore.layerMemory)
     ))
+
+  it.effect("scopes keys, size, isEmpty and clear to the prefix", () =>
+    Effect.gen(function*() {
+      const store = yield* (KeyValueStore.KeyValueStore)
+      const prefixed = KeyValueStore.prefix(store, "prefix/")
+
+      yield* (store.set("other", "1"))
+      assertTrue(yield* (prefixed.isEmpty))
+
+      yield* (prefixed.set("foo", "2"))
+      yield* (prefixed.set("bar", "3"))
+
+      deepStrictEqual([...(yield* prefixed.keys)].sort(), ["bar", "foo"])
+      strictEqual(yield* (prefixed.size), 2)
+
+      yield* (prefixed.clear)
+
+      assertTrue(yield* (prefixed.isEmpty))
+      deepStrictEqual(yield* (store.keys), ["other"])
+    }).pipe(
+      Effect.provide(KeyValueStore.layerMemory)
+    ))
+})
+
+describe("KeyValueStore / make", () => {
+  it.effect("derives clearPrefix from keys", () =>
+    Effect.gen(function*() {
+      const map = new Map<string, string>()
+      const store = KeyValueStore.makeStringOnly({
+        get: (key) => Effect.sync(() => map.get(key)),
+        set: (key, value) => Effect.sync(() => void map.set(key, value)),
+        remove: (key) => Effect.sync(() => void map.delete(key)),
+        clear: Effect.sync(() => map.clear()),
+        size: Effect.sync(() => map.size),
+        keys: Effect.sync(() => Array.from(map.keys()))
+      })
+
+      yield* (store.set("prefix/foo", "1"))
+      yield* (store.set("prefix/bar", "2"))
+      yield* (store.set("other", "3"))
+
+      yield* (store.clearPrefix("prefix/"))
+
+      deepStrictEqual(yield* (store.keys), ["other"])
+    }))
 })
 
 describe("toSchemaStore", () => {
@@ -141,21 +200,20 @@ describe("toSchemaStore", () => {
       assertTrue(Option.isSome(value))
       strictEqual(value.value.name, "foo")
       strictEqual(value.value.age, 43)
+      deepStrictEqual(yield* schemaStore.keys, ["foo"])
     }).pipe(
       Effect.provide(KeyValueStore.layerMemory)
     ))
 
-  it.effect("prefix", () =>
+  it.effect("composes with prefix", () =>
     Effect.gen(function*() {
       const store = yield* KeyValueStore.KeyValueStore
-      const schemaStore = KeyValueStore.toSchemaStore(store, User)
-      yield* (schemaStore.set("prefix/foo", new User({ name: "foo", age: 42 })))
-      const value = yield* schemaStore.get("prefix/foo")
+      const schemaStore = pipe(store, KeyValueStore.prefix("users/"), KeyValueStore.toSchemaStore(User))
+      expectTypeOf(schemaStore).toEqualTypeOf<KeyValueStore.SchemaStore<typeof User>>()
 
-      if (Option.isSome(value)) {
-        strictEqual(value.value.name, "foo")
-        strictEqual(value.value.age, 42)
-      }
+      const user = new User({ name: "foo", age: 42 })
+      yield* schemaStore.set("foo", user)
+      deepStrictEqual(yield* schemaStore.get("foo"), Option.some(user))
     }).pipe(
       Effect.provide(KeyValueStore.layerMemory)
     ))

@@ -1,3 +1,5 @@
+import type { StandardSchemaV1 } from './schema.types.ts';
+import { matchesEventDescriptor } from './utils.ts';
 import { XSTATE_INIT } from './constants.ts';
 import {
   ActorTimeoutEvent,
@@ -23,10 +25,6 @@ export function createAfterEvent(
   return { type: 'xstate.after', delay: delayRef, stateId: id };
 }
 
-export function createAfterEventId(delayRef: number | string, id: string) {
-  return `xstate.after.${delayRef}.${id}`;
-}
-
 /**
  * Returns an event that represents an implicit state-level timeout. Fired when
  * a state's `timeout` duration elapses without the state being exited.
@@ -34,11 +32,7 @@ export function createAfterEventId(delayRef: number | string, id: string) {
  * @param id The state node ID where this timeout is configured
  */
 export function createTimeoutEvent(id: string): TimeoutEvent {
-  return { type: 'xstate.timeout', stateId: id };
-}
-
-export function createTimeoutEventId(id: string) {
-  return `xstate.timeout.${id}`;
+  return { type: 'xstate.timeout.state', stateId: id };
 }
 
 /**
@@ -56,10 +50,6 @@ export function createInvokeTimeoutEvent(
     actorId: invokeId,
     sessionId
   };
-}
-
-export function createInvokeTimeoutEventId(invokeId: string) {
-  return `xstate.timeout.actor.${invokeId}`;
 }
 
 /**
@@ -125,4 +115,23 @@ export function createErrorPlatformEvent(
 
 export function createInitEvent(input: unknown) {
   return { type: XSTATE_INIT, input } as const;
+}
+
+/** @internal */
+export function findEventSchema(
+  schemas: Record<string, StandardSchemaV1> | undefined,
+  eventType: string
+): StandardSchemaV1 | undefined {
+  if (!schemas) {
+    return undefined;
+  }
+
+  if (Object.hasOwn(schemas, eventType)) {
+    return schemas[eventType];
+  }
+
+  const descriptor = Object.keys(schemas).find((key) =>
+    matchesEventDescriptor(eventType, key)
+  );
+  return descriptor === undefined ? undefined : schemas[descriptor];
 }

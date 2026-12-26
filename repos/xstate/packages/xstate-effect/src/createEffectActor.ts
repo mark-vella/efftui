@@ -1,25 +1,29 @@
-import { Context, Duration, Effect, Exit, Fiber, Queue, Scope } from 'effect';
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as Queue from 'effect/Queue';
+import * as Scope from 'effect/Scope';
 import {
   deliverEvent,
+  isMachineSnapshot,
   stopActor,
   terminateActor,
   type AnyActor,
   type AnyActorLogic,
   type AnyEventObject,
   type EventFromLogic,
-  type InspectionEvent,
   type InputFrom,
+  type RestorablePersistedSnapshotFor,
+  type RequiredActorOptionsKeys,
   type Snapshot,
-  type SnapshotFrom
+  type SnapshotFrom,
+  type TimerKey
 } from 'xstate';
 import { createDurable, type DurableEffect } from 'xstate/durable';
-import {
-  EffectActor,
-  actionFailure,
-  isActionFailure,
-  safeCall,
-  type MailboxItem
-} from './effectActor.ts';
+import { EffectActor, safeCall, type MailboxItem } from './effectActor.ts';
 import {
   bindEffectHost,
   closeEffectHost,
@@ -29,19 +33,46 @@ import {
 } from './internal.ts';
 import type { RequirementsFrom } from './types.ts';
 import { ActorScope } from './actorScope.ts';
+import { EventRejectedError } from './errors.ts';
 
 const XSTATE_TIMER = 'xstate.timer';
+const XSTATE_INIT = 'xstate.init';
+const EVENT_LOOP_SLICE_MS = 10;
+const MAX_STEPS_PER_SLICE = 500;
 
-/** Options for {@link createEffectActor}. */
-export type EffectActorOptions<TLogic extends AnyActorLogic> =
-  undefined extends InputFrom<TLogic>
-    ? { readonly input?: InputFrom<TLogic> }
-    : { readonly input: InputFrom<TLogic> };
+/**
+ * Options for {@link createEffectActor}.
+ *
+ * @experimental
+ */
+export type EffectActorOptions<TLogic extends AnyActorLogic> = {
+  readonly input?: InputFrom<TLogic>;
+  /**
+   * A snapshot from `actor.getPersistedSnapshot()`. The actor resumes in that
+   * state without re-running entry actions, and pending timers keep their
+   * original deadlines, as with `restoreActor(logic, snapshot)` from
+   * `xstate/persist`.
+   * State-machine children resume their persisted state and completed
+   * children stay done. Effect tasks and streams that were running, at the
+   * root or as children, start again from the beginning. A restored actor
+   * does not need `input`.
+   */
+  readonly snapshot?: Snapshot<unknown> &
+    Partial<RestorablePersistedSnapshotFor<TLogic>>;
+} & ([RequiredActorOptionsKeys<TLogic>] extends [never]
+  ? {}
+  :
+      | { [K in RequiredActorOptionsKeys<TLogic>]: unknown }
+      | {
+          snapshot: Snapshot<unknown> &
+            Partial<RestorablePersistedSnapshotFor<TLogic>>;
+        });
 
-export type EffectActorOptionsArgs<TLogic extends AnyActorLogic> =
-  undefined extends InputFrom<TLogic>
-    ? [options?: EffectActorOptions<TLogic>]
-    : [options: EffectActorOptions<TLogic>];
+export type EffectActorOptionsArgs<TLogic extends AnyActorLogic> = [
+  RequiredActorOptionsKeys<TLogic>
+] extends [never]
+  ? [options?: EffectActorOptions<TLogic>]
+  : [options: EffectActorOptions<TLogic>];
 
 /**
  * Creates and starts an actor as an Effect interpreter over pure transitions.
@@ -56,6 +87,8 @@ export type EffectActorOptionsArgs<TLogic extends AnyActorLogic> =
  * The actor is a scoped resource: it stops, and every Effect it hosts is
  * interrupted, when the enclosing `Scope` closes. The returned Effect never
  * fails; the actor's own outcome is its snapshot status, read with `join`.
+ *
+ * @experimental
  */
 export function createEffectActor<TLogic extends AnyActorLogic>(
   logic: TLogic,
@@ -80,27 +113,48 @@ export function createEffectActor<TLogic extends AnyActorLogic>(
       const runPromise = Effect.runPromiseWith(context);
 
       const mailbox =
-        yield* Queue.unbounded<MailboxItem<EventFromLogic<TLogic>>>();
+        yield* Queue.unbounded<
+          MailboxItem<EventFromLogic<TLogic>, SnapshotFrom<TLogic>>
+        >();
+      let delivered:
+        | MailboxItem<EventFromLogic<TLogic>, SnapshotFrom<TLogic>>
+        | undefined;
+      const getDelivered = () => delivered;
       const timers = new Map<string, Fiber.Fiber<void>>();
+      // Local actors whose stop or termination has not reached the
+      // adapter yet. A parent can drop a child from its snapshot while that
+      // stop waits in the durable operation queue.
+      const localActors = new Set<AnyActor>();
       // `root` and `actor` are declared after the adapter below; its
       // callbacks only run once they are initialized.
       let stopped = false;
       const isRoot = (candidate: AnyActor) =>
         candidate.address === durable.rootAddress;
 
-      const offer = (item: MailboxItem<EventFromLogic<TLogic>>) => {
+      const offer = (
+        item: MailboxItem<EventFromLogic<TLogic>, SnapshotFrom<TLogic>>
+      ) => {
         if (!stopped) {
           Queue.offerUnsafe(mailbox, item);
         }
       };
-      const timerKey = (source: AnyActor, id: string) =>
-        `${source.sessionId}:${id}`;
+      const timerKey = (source: AnyActor, timer: TimerKey) => {
+        const key =
+          'id' in timer
+            ? { id: timer.id }
+            : 'seq' in timer
+              ? { seq: timer.seq }
+              : { event: timer.event };
+        return `${source.sessionId}:${JSON.stringify(key)}`;
+      };
 
-      const inspectors = new Set<(event: InspectionEvent) => void>();
-      let rootAnnounced = false;
+      const clock = Context.get(context, Clock.Clock);
       const durable = createDurable(
         logic,
         {
+          // Timer deadlines are measured on the same clock the timers sleep
+          // on, so a restored timer resumes with its remaining delay.
+          now: () => clock.currentTimeMillisUnsafe(),
           executeAction: (action, _metadata, runtime) => {
             // Fire-and-forget: the action starts now and the loop continues.
             // A rejection reaches the machine as an execution error.
@@ -111,33 +165,38 @@ export function createEffectActor<TLogic extends AnyActorLogic>(
                 typeof (result as PromiseLike<unknown>).then === 'function'
               ) {
                 void Promise.resolve(result).catch((error: unknown) => {
-                  offer({ [actionFailure]: true, error });
+                  offer({ kind: 'actionFailure', error });
                 });
               }
             } catch (error) {
-              offer({ [actionFailure]: true, error });
+              offer({ kind: 'actionFailure', error });
             }
           },
           spawnActor: (_source, child) => {
             // Every actor of this execution hosts its Effects here.
             bindEffectHost(child, host);
+            localActors.add(child);
           },
           startActor: (child) => {
+            // Restored actors start without going through spawnActor.
+            localActors.add(child);
             child.start();
           },
           stopActor: (child) => {
+            localActors.delete(child);
             if (!isRoot(child)) {
               stopActor(child);
             }
           },
           terminateActor: (child, termination) => {
+            localActors.delete(child);
             if (!isRoot(child)) {
               terminateActor(child, termination);
             }
           },
           sendEvent: (source, target, event) => {
             if (isRoot(target)) {
-              offer(event as EventFromLogic<TLogic>);
+              offer({ kind: 'event', event: event as EventFromLogic<TLogic> });
               return;
             }
             deliverEvent(source, target, event);
@@ -149,8 +208,8 @@ export function createEffectActor<TLogic extends AnyActorLogic>(
             }
             (source as AnyActor & { _emit(value: unknown): void })._emit(event);
           },
-          scheduleTimer: (source, id, delay) => {
-            const key = timerKey(source, id);
+          scheduleTimer: (source, timer, delay) => {
+            const key = timerKey(source, timer);
             timers.get(key)?.interruptUnsafe();
             const fiber = Fiber.runIn(
               runFork(
@@ -160,10 +219,13 @@ export function createEffectActor<TLogic extends AnyActorLogic>(
                     timers.delete(key);
                     const timerEvent: AnyEventObject = {
                       type: XSTATE_TIMER,
-                      id
+                      ...timer
                     };
                     if (isRoot(source)) {
-                      offer(timerEvent as EventFromLogic<TLogic>);
+                      offer({
+                        kind: 'event',
+                        event: timerEvent as EventFromLogic<TLogic>
+                      });
                     } else {
                       deliverEvent(source, source, timerEvent);
                     }
@@ -174,8 +236,8 @@ export function createEffectActor<TLogic extends AnyActorLogic>(
             );
             timers.set(key, fiber);
           },
-          cancelTimer: (source, id) => {
-            const key = timerKey(source, id);
+          cancelTimer: (source, timer) => {
+            const key = timerKey(source, timer);
             timers.get(key)?.interruptUnsafe();
             timers.delete(key);
           },
@@ -188,25 +250,18 @@ export function createEffectActor<TLogic extends AnyActorLogic>(
             }
           },
           waitForEvent: () =>
-            runPromise(Queue.take(mailbox)) as Promise<EventFromLogic<TLogic>>
+            runPromise(Queue.take(mailbox)).then((item) => {
+              delivered = item;
+              return item.kind === 'event'
+                ? item.event
+                : ({
+                    type: 'xstate.effect.actionFailure'
+                  } as EventFromLogic<TLogic>);
+            })
         },
         {
-          inspect: (event) => {
-            // The pure step scope re-materializes the root ref per step and
-            // announces it again; observers should see the root once.
-            if (
-              event.type === '@xstate.actor' &&
-              (event.actorRef as AnyActor).address === durable.rootAddress
-            ) {
-              if (rootAnnounced) {
-                return;
-              }
-              rootAnnounced = true;
-            }
-            for (const inspector of inspectors) {
-              safeCall(inspector, event);
-            }
-          }
+          // A live actor needs one FIFO for child events, sends and timers.
+          captureRootEvents: false
         }
       );
 
@@ -220,15 +275,29 @@ export function createEffectActor<TLogic extends AnyActorLogic>(
           error
         }) as SnapshotFrom<TLogic>;
 
-      const stopChildren = (snapshot: SnapshotFrom<TLogic>) => {
+      // Stops the whole local child tree directly. Descendants stop their own
+      // children through the durable operation queue, which a pending
+      // operation can hold.
+      const stopChildren = (snapshot: Snapshot<unknown>) => {
         const children = (
           snapshot as { children?: Record<string, AnyActor | undefined> }
         ).children;
         for (const child of Object.values(children ?? {})) {
           if (child && !isRoot(child)) {
+            const childSnapshot = child.getSnapshot();
             stopActor(child);
+            stopChildren(childSnapshot);
           }
         }
+      };
+      const stopLocalActors = (snapshot: Snapshot<unknown>) => {
+        stopChildren(snapshot);
+        for (const local of localActors) {
+          if (!isRoot(local)) {
+            stopActor(local);
+          }
+        }
+        localActors.clear();
       };
 
       const stop = () => {
@@ -242,34 +311,65 @@ export function createEffectActor<TLogic extends AnyActorLogic>(
         timers.clear();
         const current = actor.getSnapshot();
         if (current) {
-          stopChildren(current);
+          stopLocalActors(current);
         }
         runFork(Queue.shutdown(mailbox));
         if (!actor._isSettled) {
-          actor._settle({
-            ...(actor.getSnapshot() as Snapshot<unknown>),
-            status: 'stopped'
-          } as SnapshotFrom<TLogic>);
+          const current = actor.getSnapshot() as Snapshot<unknown>;
+          actor._settle(
+            (current.status === 'active'
+              ? { ...current, status: 'stopped' }
+              : current) as SnapshotFrom<TLogic>
+          );
         }
         closeEffectHost(host);
       };
 
-      // The first transition runs here so the handle is ready when this
-      // Effect succeeds, and the initial actions start before any send.
-      let [snapshot, effects] = durable.initialTransition(
-        options?.input as never
-      );
+      // The first transition (or the restore) runs here so the handle is
+      // ready when this Effect succeeds, and the initial actions start before
+      // any send. Restoring runs no entry actions; its effects resume
+      // machine children, restart running Effect children and re-arm pending
+      // timers.
+      let [snapshot, effects] = options?.snapshot
+        ? durable.restore(options.snapshot)
+        : durable.initialTransition(options?.input as never);
+      const initial: Snapshot<unknown> = snapshot;
+      if (
+        options?.snapshot &&
+        !isMachineSnapshot(initial) &&
+        initial.status === 'active'
+      ) {
+        // A restored machine resumes through the effects above. Other logic
+        // (an Effect task or stream at the root) reattaches its active work by
+        // replaying its init event, as its restored `start` does under
+        // `createActor`.
+        const [started, startEffects] = durable.transition(snapshot, {
+          type: XSTATE_INIT,
+          input: 'input' in initial ? initial.input : undefined
+        } as EventFromLogic<TLogic>);
+        snapshot = started;
+        effects = [...effects, ...startEffects];
+      }
       const root = durable.getActorRef(snapshot)!;
-      // The root exists from here on; later announcements are step
-      // re-materializations, not new actors.
-      rootAnnounced = true;
+      // Restored children are created by the snapshot, not spawned through
+      // the adapter; they find this host through their parent chain.
+      bindEffectHost(root, host);
       const actor = new EffectActor(
         logic,
         root!,
         snapshot,
         mailbox,
         stop,
-        inspectors
+        (observer) =>
+          durable.inspect((event) => {
+            // Snapshot steps recreate the root ref without creating a new actor.
+            if (
+              event.type !== '@xstate.actor' ||
+              (event.actorRef as AnyActor).address !== durable.rootAddress
+            ) {
+              safeCall(observer, event);
+            }
+          })
       );
       bindEffectHost(actor, host);
 
@@ -280,28 +380,40 @@ export function createEffectActor<TLogic extends AnyActorLogic>(
           durable.executeEffects(batch).then(
             () => undefined,
             (error: unknown) => {
-              offer({ [actionFailure]: true, error });
+              offer({ kind: 'actionFailure', error });
             }
           )
         );
 
       const loop = Effect.gen(function* () {
-        yield* executeEffects(effects);
+        yield* actor._runStep({
+          kind: 'start',
+          snapshot,
+          effects: executeEffects(effects)
+        });
+        let sliceStartedAt: number | undefined;
+        let stepsSinceYield = 0;
         while (
           (snapshot as Snapshot<unknown>).status === 'active' &&
           !stopped
         ) {
-          const item = yield* Effect.promise(() =>
-            durable.waitForEvent().then(
-              (event) => event as MailboxItem<EventFromLogic<TLogic>>,
-              () => undefined
-            )
-          );
-          if (item === undefined || stopped) {
-            break;
+          if (Queue.sizeUnsafe(mailbox) === 0) {
+            sliceStartedAt = undefined;
+            stepsSinceYield = 0;
           }
+          delivered = undefined;
+          const received = yield* Effect.promise(() =>
+            durable.waitForEvent().catch(() => undefined)
+          );
+          if (received === undefined || stopped) break;
+          sliceStartedAt ??= performance.now();
+          const item: MailboxItem<
+            EventFromLogic<TLogic>,
+            SnapshotFrom<TLogic>
+          > = getDelivered() ?? { kind: 'event', event: received };
+          const receipt = item.kind === 'event' ? item.receipt : undefined;
           let event: EventFromLogic<TLogic>;
-          if (isActionFailure(item)) {
+          if (item.kind === 'actionFailure') {
             const errorEvent = (
               logic as {
                 getExecutionErrorEvent?: (
@@ -312,36 +424,84 @@ export function createEffectActor<TLogic extends AnyActorLogic>(
             ).getExecutionErrorEvent?.(snapshot, item.error);
             if (!errorEvent) {
               snapshot = errorSnapshot(snapshot, item.error);
+              yield* actor._runStep({
+                kind: 'transition',
+                snapshot,
+                effects: Effect.void
+              });
               break;
             }
             event = errorEvent;
           } else {
-            event = item;
+            event = item.event;
           }
           try {
             [snapshot, effects] = durable.transition(snapshot, event);
           } catch (error) {
             snapshot = errorSnapshot(snapshot, error);
+            yield* actor._runStep({
+              kind: 'transition',
+              snapshot,
+              effects: Effect.void,
+              receipt
+            });
             break;
           }
-          actor._publish(snapshot);
-          yield* executeEffects(effects);
+          const rejectedReason =
+            effects.length === 1 &&
+            effects[0].effect.type === '@xstate.deadLetter' &&
+            'reason' in effects[0].effect &&
+            effects[0].effect.reason === 'invalidEvent'
+              ? effects[0].effect.reason
+              : undefined;
+          yield* actor._runStep({
+            kind: 'transition',
+            snapshot,
+            effects: executeEffects(effects),
+            receipt,
+            rejection:
+              rejectedReason !== undefined
+                ? new EventRejectedError({
+                    actorId: actor.id,
+                    event,
+                    reason: rejectedReason
+                  })
+                : undefined
+          });
+          stepsSinceYield++;
+          // Some hosts only advance their monotonic clock after I/O.
+          if (
+            !stopped &&
+            (snapshot as Snapshot<unknown>).status === 'active' &&
+            (stepsSinceYield >= MAX_STEPS_PER_SLICE ||
+              performance.now() - sliceStartedAt >= EVENT_LOOP_SLICE_MS)
+          ) {
+            yield* Effect.yieldNow;
+            sliceStartedAt = undefined;
+            stepsSinceYield = 0;
+          }
         }
         if (!stopped) {
-          actor._publish(snapshot);
           if ((snapshot as Snapshot<unknown>).status !== 'active') {
-            stopChildren(snapshot);
+            stopLocalActors(snapshot);
             closeEffectHost(host);
           }
         }
       });
 
       yield* Effect.forkIn(loop, actorScope);
-      return { actor, host };
+      return { actor, host, stopNow: stop };
     }),
-    ({ actor, host }: { actor: EffectActor<TLogic>; host: EffectHost }) =>
+    ({
+      host,
+      stopNow
+    }: {
+      actor: EffectActor<TLogic>;
+      host: EffectHost;
+      stopNow: () => void;
+    }) =>
       Effect.gen(function* () {
-        actor.stop();
+        stopNow();
         if (host.closing) {
           yield* Fiber.join(host.closing);
         } else {

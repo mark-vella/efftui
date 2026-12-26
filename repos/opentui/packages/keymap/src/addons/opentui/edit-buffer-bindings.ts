@@ -9,7 +9,8 @@ import {
   type Renderable,
   type TextareaAction,
 } from "@opentui/core"
-import type { Binding, Bindings, Command, Keymap, Layer } from "../../index.js"
+import type { Binding, Command, Keymap, Layer } from "../../index.js"
+import type { LayerInput } from "../../types.js"
 
 interface KeyBindingLike {
   name: string
@@ -19,7 +20,7 @@ interface KeyBindingLike {
   super?: boolean
 }
 
-function keyBindingToString(binding: KeyBindingLike): string {
+export function keyBindingToString(binding: KeyBindingLike): string {
   const parts: string[] = []
 
   if (binding.ctrl) parts.push("ctrl")
@@ -77,7 +78,7 @@ export type EditBufferFineGroup = "Cursor" | "Selection" | "Delete" | "History" 
 
 const DEFAULT_EDIT_BUFFER_METADATA_GROUP = "Text Editing"
 
-const editBufferCommandNames = {
+export const editBufferCommandNames = {
   "move-left": "input.move.left",
   "move-right": "input.move.right",
   "move-up": "input.move.up",
@@ -116,7 +117,7 @@ const editBufferCommandNames = {
   submit: "input.submit",
 } as const satisfies Record<EditBufferCommandName, string>
 
-const editBufferCommandDescriptions = {
+export const editBufferCommandDescriptions = {
   "move-left": "Cursor left",
   "move-right": "Cursor right",
   "move-up": "Cursor up",
@@ -211,10 +212,10 @@ export interface EditBufferCommandOptions {
 const EDIT_BUFFER_COMMANDS_RESOURCE = Symbol("keymap:edit-buffer-commands")
 const TEXTAREA_MAPPING_SUSPENSION_RESOURCE = Symbol("keymap:textarea-mapping-suspension")
 
-export type ManagedTextareaLayer = Omit<Layer<Renderable, KeyEvent>, "bindings" | "target" | "targetMode"> & {
-  bindings?: Bindings<Renderable, KeyEvent>
+export type ManagedTextareaLayer = LayerInput<Renderable, KeyEvent> & {
   target?: never
   targetMode?: never
+  [key: string]: unknown
 }
 
 function isManagedTextarea(editor: EditBufferRenderable | null): editor is TextareaRenderable {
@@ -558,7 +559,12 @@ export function registerManagedTextareaLayer(
   const offSuspension = registerTextareaMappingSuspension(keymap, renderer)
 
   try {
-    const { bindings, target: _ignoredTarget, targetMode: _ignoredTargetMode, ...rest } = layer
+    const {
+      bindings,
+      target: _ignoredTarget,
+      targetMode: _ignoredTargetMode,
+      ...rest
+    } = layer as Layer<Renderable, KeyEvent>
     const offLayer = keymap.registerLayer({
       ...rest,
       bindings: createTextareaBindingsWithResolvedOptions(bindings, commandNames, descriptions, metadata),

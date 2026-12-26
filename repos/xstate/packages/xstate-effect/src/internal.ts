@@ -1,5 +1,10 @@
-import { Cause, Context, Effect, Exit, Fiber, Scope } from 'effect';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as Scope from 'effect/Scope';
 import type { AnyActor, AnyActorRef } from 'xstate';
+import { EffectFailure } from './errors.ts';
 
 export interface EffectHost {
   /** The Effect context captured by `createEffectActor`, including the actor scope. */
@@ -8,8 +13,13 @@ export interface EffectHost {
   readonly scope: Scope.Closeable;
   /** The fiber running the scope's finalizers once the scope has closed. */
   closing?: Fiber.Fiber<void>;
-  readonly interruptors: Map<AnyActorRef, Set<() => void>>;
-  readonly subscriptions: Map<AnyActorRef, { unsubscribe(): void }>;
+  readonly actors: Map<
+    AnyActorRef,
+    {
+      interruptors: Set<() => void>;
+      subscription: { unsubscribe(): void };
+    }
+  >;
   /** Includes interrupted fibers until their asynchronous finalizers finish. */
   readonly fibers: Set<Fiber.Fiber<unknown, unknown>>;
 }
@@ -39,8 +49,7 @@ export function createEffectHost(
   return {
     context,
     scope,
-    interruptors: new Map(),
-    subscriptions: new Map(),
+    actors: new Map(),
     fibers: new Set()
   };
 }
@@ -117,35 +126,12 @@ function requireEffectHost(actor: AnyActorRef): EffectHost {
   return host;
 }
 
-function untrackEffect(
-  actor: AnyActorRef,
-  host: EffectHost,
-  interrupt: () => void
-): void {
-  const interruptors = host.interruptors.get(actor);
-  if (!interruptors) {
-    return;
-  }
-
-  interruptors.delete(interrupt);
-  if (interruptors.size === 0) {
-    host.interruptors.delete(actor);
-    host.subscriptions.get(actor)?.unsubscribe();
-    host.subscriptions.delete(actor);
-  }
-}
-
 function cleanupActorEffects(actor: AnyActorRef, host: EffectHost): void {
-  const interruptors = host.interruptors.get(actor);
-  if (interruptors) {
-    host.interruptors.delete(actor);
-    for (const interrupt of interruptors) {
-      interrupt();
-    }
-  }
-
-  host.subscriptions.get(actor)?.unsubscribe();
-  host.subscriptions.delete(actor);
+  const entry = host.actors.get(actor);
+  if (!entry) return;
+  host.actors.delete(actor);
+  for (const interrupt of entry.interruptors) interrupt();
+  entry.subscription.unsubscribe();
 }
 
 function trackEffect(
@@ -153,20 +139,20 @@ function trackEffect(
   host: EffectHost,
   interrupt: () => void
 ): void {
-  let interruptors = host.interruptors.get(actor);
-  if (!interruptors) {
-    interruptors = new Set();
-    host.interruptors.set(actor, interruptors);
-    host.subscriptions.set(
-      actor,
-      actor.subscribe({
+  let entry = host.actors.get(actor);
+  if (!entry) {
+    const cleanup = () => cleanupActorEffects(actor, host);
+    entry = {
+      interruptors: new Set(),
+      subscription: actor.subscribe({
         passive: true,
-        error: () => cleanupActorEffects(actor, host),
-        complete: () => cleanupActorEffects(actor, host)
+        error: cleanup,
+        complete: cleanup
       })
-    );
+    };
+    host.actors.set(actor, entry);
   }
-  interruptors.add(interrupt);
+  entry.interruptors.add(interrupt);
 }
 
 /**
@@ -181,7 +167,8 @@ export function startHostedEffect<A, E>(
   actor: AnyActorRef,
   effect: Effect.Effect<A, E>,
   spanName: string,
-  onExit: (exit: Exit.Exit<A, E>) => void
+  onExit: (exit: Exit.Exit<A, E>) => void,
+  onCancel?: () => void
 ): () => void {
   const host = requireEffectHost(actor);
   let active = true;
@@ -195,28 +182,30 @@ export function startHostedEffect<A, E>(
     },
     { captureStackTrace: false }
   )(effect);
-  const cancel = () => {
-    if (!active) {
-      return;
-    }
+  const finish = () => {
+    if (!active) return false;
     active = false;
-    untrackEffect(actor, host, cancel);
-    interrupt();
+    const pending = host.actors.get(actor)?.interruptors;
+    if (pending?.delete(cancel) && !pending.size)
+      cleanupActorEffects(actor, host);
+    return true;
   };
-  const fiber = Fiber.runIn(
-    Effect.runForkWith(host.context)(traced),
-    host.scope
-  );
-  const interrupt = () => fiber.interruptUnsafe();
-  host.fibers.add(fiber);
+  const cancel = () => {
+    if (!finish()) return;
+    onCancel?.();
+    fiber.interruptUnsafe();
+  };
+  // Register the fiber before its body runs: the body can synchronously
+  // trigger the host's close, which only awaits registered fibers.
+  const registered = Effect.withFiber((fiber) => {
+    Fiber.runIn(fiber, host.scope);
+    host.fibers.add(fiber);
+    return traced;
+  });
+  const fiber = Effect.runForkWith(host.context)(registered);
   fiber.addObserver((exit) => {
     host.fibers.delete(fiber);
-    if (!active) {
-      return;
-    }
-    active = false;
-    untrackEffect(actor, host, cancel);
-    onExit(exit);
+    if (finish()) onExit(exit);
   });
   if (active) {
     trackEffect(actor, host, cancel);
@@ -225,26 +214,26 @@ export function startHostedEffect<A, E>(
   return cancel;
 }
 
-/**
- * Runs an Effect in the actor's host context and settles when it exits.
- * Interruption settles without error; failures and defects reject with the
- * squashed cause so the actor's error handling can observe them.
- */
+/** @internal */
 export function runHostedEffect<A, E>(
   actor: AnyActorRef,
   effect: Effect.Effect<A, E>,
   spanName: string
 ): PromiseLike<void> {
   return new Promise<void>((resolve, reject) => {
-    startHostedEffect(actor, effect, spanName, (exit) => {
-      if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) {
-        resolve();
-      } else {
-        // Effect failures are arbitrary values, not necessarily Errors.
-        // oxlint-disable-next-line typescript/prefer-promise-reject-errors
-        reject(Cause.squash(exit.cause));
-      }
-    });
+    startHostedEffect(
+      actor,
+      effect,
+      spanName,
+      (exit) => {
+        if (Exit.isSuccess(exit)) {
+          resolve();
+        } else {
+          reject(new EffectFailure(exit.cause));
+        }
+      },
+      resolve
+    );
   });
 }
 
@@ -256,13 +245,8 @@ export function closeEffectHost(host: EffectHost): void {
   if (host.closing) {
     return;
   }
-  for (const [actor, interruptors] of host.interruptors) {
-    host.interruptors.delete(actor);
-    for (const interrupt of interruptors) {
-      interrupt();
-    }
-    host.subscriptions.get(actor)?.unsubscribe();
-    host.subscriptions.delete(actor);
+  for (const actor of host.actors.keys()) {
+    cleanupActorEffects(actor, host);
   }
   host.closing = Effect.runForkWith(host.context)(
     Effect.forEach([...host.fibers], (fiber) => Fiber.interrupt(fiber), {
@@ -272,20 +256,18 @@ export function closeEffectHost(host: EffectHost): void {
   );
 }
 
-/**
- * Delivers a stream item to the parent as an event. This runs outside a
- * transition, so it uses the system relay like core's observable logic does.
- */
+export const EFFECT_FORWARD = 'xstate.effect.forward';
+
+/** Queues a stream item for the source actor to forward in its transition. */
 export function relayToParent(
   actor: AnyActorRef,
   event: { type: string; [key: string]: unknown }
 ): void {
   const actorWithParent = actor as AnyActor & { _parent?: AnyActor };
   if (actorWithParent._parent) {
-    (actor as AnyActor).system._relay(
-      actorWithParent,
-      actorWithParent._parent,
+    (actor as AnyActor).system._relay(actorWithParent, actorWithParent, {
+      type: EFFECT_FORWARD,
       event
-    );
+    });
   }
 }

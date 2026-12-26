@@ -1,16 +1,16 @@
 import { Suspense } from 'react';
 import { Effect, Layer } from 'effect';
-import { Atom } from 'effect/unstable/reactivity';
+import { Atom } from 'effect/reactivity';
 import {
   RegistryProvider,
   useAtomSet,
   useAtomSuspense
 } from '@effect/atom-react';
-import { fromEffect, setupEffect } from '@xstate/effect';
+import { createEffectLogic, setupEffect } from '@xstate/effect';
 import { createActorAtoms } from '@xstate/effect/atom';
 
 const reviewMachine = setupEffect({
-  actors: { publish: fromEffect(Effect.sleep('10 millis')) }
+  actors: { publish: createEffectLogic(Effect.sleep('10 millis')) }
 }).createMachine({
   initial: 'pending',
   states: {

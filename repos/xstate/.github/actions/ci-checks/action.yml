@@ -20,6 +20,10 @@ runs:
       run: pnpm check:packed
       shell: bash
 
+    - name: Packed Effect Oxlint consumer
+      run: pnpm check:effect-oxlint
+      shell: bash
+
     - name: Export stability
       run: pnpm check:exports
       shell: bash
@@ -50,6 +54,10 @@ runs:
 
     - name: Test
       run: pnpm test --silent
+      shell: bash
+
+    - name: Test Cloudflare Worker example
+      run: pnpm --filter @xstate/example-cloudflare-worker-actor test
       shell: bash
 
     - name: Test tooling

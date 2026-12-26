@@ -4,7 +4,7 @@ description: Run XState logic in a Vue component with useActor and useActorRef.
 ---
 
 ```bash
-npm install xstate@alpha @xstate/vue@alpha
+npm install xstate@beta @xstate/vue@beta
 ```
 
 `@xstate/vue` provides four composables: `useActor(...)`, `useActorRef(...)`, `useSelector(...)` and `useMachine(...)`. They require Vue 3.
@@ -12,9 +12,12 @@ npm install xstate@alpha @xstate/vue@alpha
 ```vue
 <script setup lang="ts">
 import { useActor } from '@xstate/vue';
-import { createMachine } from 'xstate';
+import { createMachine, types } from 'xstate';
 
 const playerMachine = createMachine({
+  schemas: {
+    events: { play: types<void>(), pause: types<void>(), volume: types<{ level: number }>() }
+  },
   context: { volume: 5 },
   initial: 'paused',
   states: {
@@ -22,8 +25,8 @@ const playerMachine = createMachine({
     playing: {
       on: {
         pause: { target: 'paused' },
-        volume: ({ context, event }) => ({
-          context: { ...context, volume: event.level }
+        volume: ({ event }) => ({
+          context: { volume: event.level }
         })
       }
     }
@@ -53,7 +56,7 @@ const { snapshot, send } = useActor(playerMachine);
 
 ## Options
 
-The second argument is the same [actor options](../create-actor.md) object accepted by `createActor(...)`: `input`, `snapshot`, `id`, `registryKey`, `clock`, `logger`, `inspect`. It is required when the logic requires input.
+The second argument is the same [actor options](../create-actor.md) object accepted by `createActor(...)`: `input`, `id`, `registryKey`, `clock`, `logger`, `inspect`. It is required when the logic requires input. To resume, pass an actor created with `restoreActor(...)` instead; see [Input and restored snapshots](input-and-snapshots.md).
 
 ```ts
 const { snapshot, send } = useActor(uploadMachine, {
@@ -66,13 +69,15 @@ Options are read once, when the component sets up. Changing the values later doe
 
 ## Lifecycle
 
-The actor is created during `setup()`, started in `onMounted`, and stopped in `onBeforeUnmount`.
+<!-- lifecycle from ../src/useActorRef.ts -->
+
+The actor is created during `setup()`, started in `onMounted`, and stopped in `onScopeDispose` when its owning effect scope ends. For a composable called directly in component setup, that scope ends when the component unmounts.
 
 - The initial snapshot is readable before mount, so the first render is never empty.
 - Events sent before mount are queued in the actor's mailbox and processed once it starts.
-- On unmount the actor is stopped: invoked children stop, delayed transitions are cancelled and further events are ignored.
+- On scope disposal the actor is stopped: invoked children stop, delayed transitions are cancelled and further events are ignored.
 
-State does not survive unmount. Persist the snapshot if the actor should resume later. See [Input and restored snapshots](input-and-snapshots.md).
+State does not survive scope disposal. With a [shared composable](shared-actors.md#shared-composables), the actor stays active until the last consumer disposes. Persist the snapshot if the actor should resume after disposal. See [Input and restored snapshots](input-and-snapshots.md).
 
 > **Warning:** These composables register lifecycle hooks, so call them synchronously in `setup()` or `<script setup>`. Calling them in an event handler leaves the actor unstarted and unstopped.
 
@@ -86,7 +91,7 @@ const actorRef = useActorRef(checkoutMachine, { input: { cartId } }, (s) => {
 });
 ```
 
-The third argument is an observer or a listener function. It is subscribed on mount and unsubscribed on unmount.
+The third argument is an observer or a listener function. It is subscribed on mount and unsubscribed when the owning effect scope is disposed.
 
 Pair it with [`useSelector(...)`](selectors.md) when a component needs one value from a large actor, and with [provide/inject](shared-actors.md) when descendants need the same actor.
 

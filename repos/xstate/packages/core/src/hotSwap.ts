@@ -10,7 +10,7 @@ import type {
   AnyStateNode,
   HistoryValue
 } from './types.ts';
-import { isActorRefLike, resolveReferencedActor } from './utils.ts';
+import { isActorRefLike, resolveInvokedActorLogic } from './utils.ts';
 
 /**
  * Switches a running machine actor to another version of its machine, for
@@ -66,20 +66,30 @@ export function hotSwapActorLogic(
   }
   const children: Record<string, AnyActor | undefined> = {};
   const restarts: Array<[string, AnyActor, AnyActorLogic]> = [];
+  const relayRejections = new Map<string, boolean>();
   for (const [childId, child] of Object.entries(
     snapshot.children as Record<string, AnyActor | undefined>
   )) {
     if (!child) {
       continue;
     }
-    if (typeof child.src !== 'string') {
+    const invoked =
+      typeof child.src !== 'string' &&
+      (child as { _invoked?: boolean })._invoked === true &&
+      snapshot.nodes.some((node) =>
+        node.invoke.some((definition) => definition.id === childId)
+      );
+    if (typeof child.src !== 'string' && !invoked) {
       // Inline spawned logic and remote handles: nothing to resolve against.
       children[childId] = child;
       continue;
     }
     let logic: unknown;
     try {
-      logic = resolveReferencedActor(machine, child.src);
+      logic =
+        typeof child.src === 'string'
+          ? machine.sources.actors[child.src]
+          : resolveInvokedActorLogic(machine, nodes, childId);
     } catch {
       // The invoking state or its invoke entry no longer exists.
     }
@@ -87,6 +97,20 @@ export function hotSwapActorLogic(
     if (!logic || typeof logic === 'function') {
       return false;
     }
+    // An invoked child relays rejections when the replacement invoke declares
+    // `onRejection`.
+    // A restored registered invoke may lack `_invoked`, but keeps its relay
+    // flag; a spawned child with the same id has neither.
+    const relays =
+      ((child as { _invoked?: boolean })._invoked === true ||
+        (child as { options?: { _relayRejections?: boolean } }).options
+          ?._relayRejections === true) &&
+      nodes.some((node) =>
+        node.invoke.some(
+          (definition) => definition.id === childId && !!definition.onRejection
+        )
+      );
+    relayRejections.set(childId, relays);
     if (logic === (child as { logic?: unknown }).logic) {
       children[childId] = child;
     } else {
@@ -99,9 +123,7 @@ export function hotSwapActorLogic(
   const restarting = new Set<unknown>(restarts.map(([, child]) => child));
   if (
     restarting.size &&
-    (Object.values(snapshot.timers ?? {}).some((timer) =>
-      restarting.has(timer.target)
-    ) ||
+    ((snapshot.timers ?? []).some((timer) => restarting.has(timer.target)) ||
       holdsActorRef(snapshot.context, restarting))
   ) {
     return false;
@@ -142,16 +164,33 @@ export function hotSwapActorLogic(
       id: childId,
       parent: actor,
       syncSnapshot: (child as { _syncSnapshot?: boolean })._syncSnapshot,
-      src: child.src,
+      src: typeof child.src === 'string' ? child.src : undefined,
       registryKey: child.registryKey,
-      input: (child as { options?: { input?: unknown } }).options?.input
+      input: (child as { options?: { input?: unknown } }).options?.input,
+      _relayRejections: relayRejections.get(childId)
     });
+    (children[childId] as { _invoked?: boolean })._invoked = (
+      child as { _invoked?: boolean }
+    )._invoked;
   }
 
   if (actor.src === actor.logic) {
     actor.src = machine;
   }
   actor.logic = machine;
+  const restarted = new Set(restarts.map(([childId]) => childId));
+  for (const [childId, relays] of relayRejections) {
+    const child = children[childId] as
+      | { options?: { _relayRejections?: boolean } }
+      | undefined;
+    if (
+      child &&
+      !restarted.has(childId) &&
+      (child.options?._relayRejections === true) !== relays
+    ) {
+      child.options = { ...child.options, _relayRejections: relays };
+    }
+  }
   const next = buildSnapshot();
   actor._setSnapshot(next);
   actor._next(next);

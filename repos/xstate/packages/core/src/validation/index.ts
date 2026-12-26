@@ -8,9 +8,9 @@ import type {
   AnyActorLogic,
   AnyMachineSnapshot,
   AnyStateMachine,
-  ExecutableActionObject
+  ExecutableEffect
 } from '../types.ts';
-import { matchesEventDescriptor } from '../utils.ts';
+import { findEventSchema } from '../eventUtils.ts';
 
 const actorValidationErrorSymbol = Symbol.for('xstate.actorValidationError');
 
@@ -102,6 +102,7 @@ interface ActorSchemas {
   events?: Record<string, StandardSchemaV1>;
   internalEvents?: Record<string, StandardSchemaV1>;
   emitted?: Record<string, StandardSchemaV1>;
+  replies?: Record<string, StandardSchemaV1>;
 }
 
 /**
@@ -149,6 +150,20 @@ export function standardSchemaValidator(
     return undefined;
   };
 
+  // Event schemas describe the payload, so `type` is removed before
+  // validation. A schema that reports an issue at `type` declares the key
+  // itself (e.g. one reused from a discriminated union), so it is checked
+  // against the complete event instead.
+  const checkEventTarget = (
+    target: Omit<ValidationTarget, 'value'>,
+    event: { type: string; [key: string]: unknown }
+  ) => {
+    const error = checkTarget({ ...target, value: getPayload(event) });
+    return error?.issues?.some(isTypeIssue)
+      ? checkTarget({ ...target, value: event })
+      : error;
+  };
+
   const checkEvent = (
     logic: AnyActorLogic,
     event: { type: string; [key: string]: unknown },
@@ -166,19 +181,33 @@ export function standardSchemaValidator(
     if (!eventSchemas && !internalEventSchemas) {
       return undefined;
     }
-    return checkTarget({
+    const target = {
       schema,
-      value: getPayload(event),
-      boundary: 'event',
+      boundary: 'event' as const,
       logicId: getLogicId(logic),
       eventType: event.type,
       eventOrigin
-    });
+    };
+    const error = checkEventTarget(target, event);
+    // `replyTo` on an askable event is added by `ask`, not part of the
+    // payload, so a strict schema that doesn't declare it rejects it as an
+    // unknown key. A schema that declares `replyTo` reports issues at that
+    // key, and those stand; otherwise the payload is checked without it.
+    if (
+      error &&
+      schemas?.replies?.[event.type] &&
+      'replyTo' in event &&
+      !error.issues?.some((issue) => isIssueAt(issue, 'replyTo'))
+    ) {
+      const { replyTo: _, ...withoutReplyTo } = event;
+      return checkEventTarget(target, withoutReplyTo);
+    }
+    return error;
   };
 
   const checkEmitted = (
     logic: AnyActorLogic,
-    effects: readonly ExecutableActionObject[]
+    effects: readonly ExecutableEffect[]
   ) => {
     const schemas = getSchemas(logic);
     if (!schemas?.emitted) {
@@ -188,12 +217,49 @@ export function standardSchemaValidator(
       if (effect.kind !== 'emit') {
         continue;
       }
+      const error = checkEventTarget(
+        {
+          schema: schemas.emitted[effect.event.type],
+          boundary: 'emitted',
+          logicId: getLogicId(logic),
+          eventType: effect.event.type
+        },
+        effect.event
+      );
+      if (error) {
+        return error;
+      }
+    }
+    return undefined;
+  };
+
+  // `enq.reply(token, value)` is a send of `xstate.reply` to the asker; its
+  // value is checked against the reply schema declared for the request type.
+  const checkReplies = (
+    logic: AnyActorLogic,
+    effects: readonly ExecutableEffect[]
+  ) => {
+    const replies = getSchemas(logic)?.replies;
+    if (!replies) {
+      return undefined;
+    }
+    for (const effect of effects) {
+      const event = (effect as { event?: { type?: unknown } }).event as
+        | { type: string; requestType: string; value: unknown }
+        | undefined;
+      if (effect.type !== '@xstate.sendTo' || event?.type !== 'xstate.reply') {
+        continue;
+      }
+      const schema = replies[event.requestType];
+      if (!schema) {
+        continue;
+      }
       const error = checkTarget({
-        schema: schemas.emitted[effect.event.type],
-        value: getPayload(effect.event),
-        boundary: 'emitted',
+        schema,
+        value: event.value,
+        boundary: 'reply',
         logicId: getLogicId(logic),
-        eventType: effect.event.type
+        eventType: event.requestType
       });
       if (error) {
         return error;
@@ -262,7 +328,7 @@ export function standardSchemaValidator(
       }
     }
 
-    for (const timer of Object.values(snapshot.timers)) {
+    for (const timer of snapshot.timers) {
       if (timer.type === '@xstate.raise') {
         error = checkEvent(machine, timer.event, 'raised');
         if (error) {
@@ -312,7 +378,7 @@ export function standardSchemaValidator(
         }
       }
 
-      return checkEmitted(logic, effects);
+      return checkEmitted(logic, effects) ?? checkReplies(logic, effects);
     }
   };
 }
@@ -353,24 +419,6 @@ function getSchemas(logic: AnyActorLogic): ActorSchemas | undefined {
   return (logic.config as { schemas?: ActorSchemas } | undefined)?.schemas;
 }
 
-function findEventSchema(
-  schemas: Record<string, StandardSchemaV1> | undefined,
-  eventType: string
-): StandardSchemaV1 | undefined {
-  if (!schemas) {
-    return undefined;
-  }
-
-  if (Object.hasOwn(schemas, eventType)) {
-    return schemas[eventType];
-  }
-
-  const descriptor = Object.keys(schemas).find((key) =>
-    matchesEventDescriptor(eventType, key)
-  );
-  return descriptor === undefined ? undefined : schemas[descriptor];
-}
-
 function getLogicId(logic: AnyActorLogic): string | undefined {
   return 'id' in logic && typeof logic.id === 'string' ? logic.id : undefined;
 }
@@ -381,6 +429,15 @@ function getPayload(event: {
 }): Record<string, unknown> {
   const { type: _, ...payload } = event;
   return payload;
+}
+
+function isIssueAt(issue: StandardSchemaV1.Issue, key: string): boolean {
+  const segment = issue.path?.[0];
+  return (typeof segment === 'object' ? segment.key : segment) === key;
+}
+
+function isTypeIssue(issue: StandardSchemaV1.Issue): boolean {
+  return isIssueAt(issue, 'type');
 }
 
 function getMessage(options: ActorValidationErrorOptions): string {

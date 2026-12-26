@@ -12,15 +12,16 @@ Actor logic defines how an actor processes events and produces snapshots.
 | `createCallbackLogic(...)` | Event listeners and callback APIs. |
 | `createObservableLogic(...)` | Observable values. |
 | `createEventObservableLogic(...)` | Observable events. |
-| `createLogic(...)` | Custom transition logic. |
+| `createStepLogic(...)` | Custom transition logic. |
 | `createListenerLogic(...)` | Emitted events from another actor. |
 | `createSubscriptionLogic(...)` | Snapshots and outcomes of another actor. |
 | `createEmptyActor(...)` | A placeholder actor. |
 
 ```ts
-import { createAsyncLogic } from 'xstate';
+import { createAsyncLogic, types } from 'xstate';
 
 const loadUser = createAsyncLogic({
+  schemas: { input: types<{ id: string }>() },
   run: async ({ input, signal }) => {
     const response = await fetch(`/users/${input.id}`, { signal });
     return response.json();
@@ -30,12 +31,16 @@ const loadUser = createAsyncLogic({
 
 Async logic receives an `AbortSignal`. XState aborts the operation when its actor stops.
 
-Async logic also accepts an `id` and a `timeout`. The `id` identifies the logic, not an actor instance. The `timeout` accepts milliseconds or an ISO 8601 duration; when it elapses, XState aborts the signal and the actor errors with the exported `TimeoutError`.
+Async logic also accepts an `id` and a `timeout`. The `id` identifies the logic, not an actor instance. The `timeout` accepts milliseconds or a [duration string](timeouts.md#duration-formats); when it elapses, XState aborts the signal and the actor errors with the exported `TimeoutError`.
 
 ```ts
 import { createAsyncLogic } from 'xstate';
 
-const chargeCard = createAsyncLogic({
+const chargeCard = createAsyncLogic<
+  { id: string },
+  { amount: number },
+  { type: 'charged'; id: string }
+>({
   id: 'chargeCard',
   timeout: '10s',
   run: async ({ input, signal }, enq) => {
@@ -63,7 +68,7 @@ Choose logic by lifecycle:
 - Use callback logic for a WebSocket, DOM listener or callback API.
 - Use observable logic for a stream such as location or sensor updates.
 
-Async logic produces a final output or error but does not receive events. Callback logic can receive and send events but does not emit snapshots. Machine logic supports both events and snapshots.
+Async logic produces a final output or error but does not receive events. Callback logic can receive and send events. Each `sendBack(event)` enters the callback actor's mailbox and forwards the event to its parent in a transition. This transition publishes a new snapshot with the same content. In the built-in runtime, parent-bound events are delivered after the sender finishes processing its current event. If the parent replaces the callback actor in response, the old callback's cleanup runs before the replacement starts. Machine logic supports both events and snapshots.
 
 Callback logic can receive events and return cleanup:
 
@@ -84,12 +89,12 @@ const socketLogic = createCallbackLogic<{
 
 ## Custom logic
 
-`createLogic(...)` creates a stateful actor without states or transitions. It holds context, receives events and produces effects.
+`createStepLogic(...)` creates a stateful actor without states or transitions. It holds context, receives events and produces effects.
 
 ```ts
-import { createLogic, createActor } from 'xstate';
+import { createStepLogic, createActor } from 'xstate';
 
-const counterLogic = createLogic({
+const counterLogic = createStepLogic({
   id: 'counter',
   context: { count: 0 },
   run: ({ context, event }, enq) => {
@@ -159,7 +164,7 @@ Do not wrap a machine by spreading it into a new object:
 const wrapped = { ...checkoutMachine, transition: myTransition };
 ```
 
-A machine is a `StateMachine` class instance. The spread copies only its own properties. `transition`, `initialTransition`, `getInitialSnapshot`, `getPersistedSnapshot`, `restoreSnapshot` and `start` are own properties bound to the original machine, so they are copied. The prototype methods are dropped: `provide`, `resolveState`, `microstep`, `getTransitionData`, `getStateNodeById`, `getExecutionErrorEvent` and `isInternalEventType`. An actor running the copy cannot read `getExecutionErrorEvent` from it, and snapshots the copy produces still reference the original machine. The result is not a machine, and XState does not support running it.
+A machine is a `StateMachine` class instance. The spread copies only its own properties. `transition`, `initialTransition`, `getInitialSnapshot`, `getPersistedSnapshot` and `start` are own properties bound to the original machine, so they are copied. The prototype methods are dropped: `provide`, `resolveState`, `microstep`, `getTransitionData`, `getStateNodeById`, `getExecutionErrorEvent` and `isInternalEventType`. An actor running the copy cannot read `getExecutionErrorEvent` from it, and snapshots the copy produces still reference the original machine. The result is not a machine, and XState does not support running it.
 
 Use one of these instead.
 
@@ -197,10 +202,10 @@ const checkoutFlow = setup({ actors: { checkout: checkoutMachine } }).createMach
 });
 ```
 
-Logic created with `createLogic(...)` or `createAsyncLogic(...)` is a plain object. Compose a new logic object whose `transition` delegates to the inner logic. `withEventLog` returns the same logic type it receives, so the wrapped logic keeps its snapshot and event types.
+Logic created with `createStepLogic(...)` or `createAsyncLogic(...)` is a plain object. Compose a new logic object whose `transition` delegates to the inner logic. `withEventLog` returns the same logic type it receives, so the wrapped logic keeps its snapshot and event types.
 
 ```ts
-import { type AnyActorLogic, createActor, createLogic } from 'xstate';
+import { type AnyActorLogic, createActor, createStepLogic } from 'xstate';
 
 function withEventLog<TLogic extends AnyActorLogic>(logic: TLogic): TLogic {
   return {
@@ -212,7 +217,7 @@ function withEventLog<TLogic extends AnyActorLogic>(logic: TLogic): TLogic {
   };
 }
 
-const counterLogic = createLogic({
+const counterLogic = createStepLogic({
   context: { count: 0 },
   run: ({ context, event }) => {
     if (event.type !== 'inc') return;
@@ -238,7 +243,7 @@ createAsyncLogic({ id, timeout, run });
 createCallbackLogic(callback);
 createObservableLogic(factory);
 createEventObservableLogic(factory);
-createLogic({ id, context, run });
+createStepLogic({ id, context, run });
 enq.emit(event);
 enq.raise(event);
 enq.sendBack(event);

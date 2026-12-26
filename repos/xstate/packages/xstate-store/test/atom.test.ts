@@ -122,6 +122,78 @@ it('can set the value to undefined', () => {
   expect(atom.get()).toBe(undefined);
 });
 
+it('does not notify when setting undefined on an already-undefined writable atom', () => {
+  const atom = createAtom<number | undefined>(undefined);
+  const listener = vi.fn();
+  atom.subscribe(listener);
+
+  atom.set(undefined);
+  atom.set(() => undefined);
+
+  expect(listener).not.toHaveBeenCalled();
+
+  atom.set(1);
+  expect(listener).toHaveBeenCalledTimes(1);
+  expect(listener).toHaveBeenLastCalledWith(1);
+
+  atom.set(undefined);
+  expect(listener).toHaveBeenCalledTimes(2);
+  expect(listener).toHaveBeenLastCalledWith(undefined);
+
+  atom.set(undefined);
+  expect(listener).toHaveBeenCalledTimes(2);
+});
+
+it('does not notify subscribers when a computed atom stays undefined across updates', () => {
+  const source = createAtom({
+    count: 0,
+    target: undefined as string | undefined
+  });
+  const selected = createAtom(() => source.get().target);
+  const derived = createAtom(() => selected.get() ?? 'none');
+  const selectedListener = vi.fn();
+  const derivedListener = vi.fn();
+
+  selected.subscribe(selectedListener);
+  derived.subscribe(derivedListener);
+
+  expect(selected.get()).toBeUndefined();
+  expect(derived.get()).toBe('none');
+
+  source.set({ count: 1, target: undefined });
+  source.set({ count: 2, target: undefined });
+
+  expect(selectedListener).not.toHaveBeenCalled();
+  expect(derivedListener).not.toHaveBeenCalled();
+
+  source.set({ count: 3, target: 'a' });
+  expect(selectedListener).toHaveBeenCalledTimes(1);
+  expect(selectedListener).toHaveBeenLastCalledWith('a');
+  expect(derivedListener).toHaveBeenCalledTimes(1);
+  expect(derivedListener).toHaveBeenLastCalledWith('a');
+
+  source.set({ count: 4, target: undefined });
+  expect(selectedListener).toHaveBeenCalledTimes(2);
+  expect(selectedListener).toHaveBeenLastCalledWith(undefined);
+
+  source.set({ count: 5, target: undefined });
+  expect(selectedListener).toHaveBeenCalledTimes(2);
+});
+
+it('retries a computed atom after a failed initial evaluation without exposing internal sentinels', () => {
+  let attempts = 0;
+  const computed = createAtom(() => {
+    attempts++;
+    if (attempts === 1) {
+      throw new Error('initial failure');
+    }
+    return 1;
+  });
+
+  expect(() => computed.get()).toThrow('initial failure');
+  expect(computed.get()).toBe(1);
+});
+
 it('can subscribe to atom changes', () => {
   const log = vi.fn();
   const atom = createAtom(0);
@@ -615,6 +687,31 @@ it('computed atoms can use their previous value in the getter', () => {
   expect(accumulated.get()).toBe(6); // 3 + 3 = 6
 });
 
+it('calls getters, comparators, and listeners without a `this` value', () => {
+  const thisValues: unknown[] = [];
+  const count = createAtom(1);
+  const doubled = createAtom(
+    function (this: unknown) {
+      thisValues.push(this);
+      return count.get() * 2;
+    },
+    {
+      compare: function (this: unknown, a: number, b: number) {
+        thisValues.push(this);
+        return a === b;
+      }
+    }
+  );
+
+  doubled.subscribe(function (this: unknown) {
+    thisValues.push(this);
+  });
+  count.set(2);
+
+  // Getter (initial), then getter, comparator, and listener after `set`.
+  expect(thisValues).toEqual([undefined, undefined, undefined, undefined]);
+});
+
 describe('reducer atoms', () => {
   it('updates from current state and sent event', () => {
     const counter = createReducerAtom(0, (state, event: number) =>
@@ -1042,4 +1139,49 @@ describe('async atoms', () => {
 
     expect(log).toHaveBeenCalledTimes(2);
   });
+});
+
+it('does not grow the dirty-check stack when a shared getter keeps throwing', async () => {
+  vi.resetModules();
+  const { createAtom } = await import('../src/index.ts');
+  const leaf = createAtom(0);
+  const projection = createAtom(() => leaf.get());
+  let fail = false;
+  const middle = createAtom(() => {
+    const value = projection.get();
+    if (fail) {
+      throw new Error('middle');
+    }
+    return value;
+  });
+  const left = createAtom(() => middle.get());
+  const right = createAtom(() => middle.get());
+  left.get();
+  right.get();
+  fail = true;
+
+  // Detect a write to a stack slot that only a leaked cursor reaches.
+  const slot = '4';
+  let reached = false;
+  Object.defineProperty(Array.prototype, slot, {
+    configurable: true,
+    set(this: unknown[], value: unknown) {
+      reached = true;
+      Object.defineProperty(this, slot, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true
+      });
+    }
+  });
+  try {
+    for (let i = 1; i <= 8; i++) {
+      leaf.set(i);
+      expect(() => left.get()).toThrow('middle');
+    }
+  } finally {
+    delete (Array.prototype as any)[slot];
+  }
+  expect(reached).toBe(false);
 });

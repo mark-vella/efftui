@@ -6,7 +6,7 @@ How to host one persisted actor per entity on Cloudflare Workers: a Durable Obje
 
 ## XState features used
 
-- `getPersistedSnapshot()` and `createActor(machine, { snapshot })`
+- `getPersistedSnapshot()` and `restoreActor(machine, snapshot)` from `xstate/persist`
 - `snapshot.can()` to reject events the order cannot accept
 - transition functions that update context from event payloads
 - final states
@@ -30,6 +30,14 @@ curl -X POST localhost:8787/orders/order-1 -d '{"type":"deliver"}'
 Each order id maps to its own Durable Object, so `order-2` starts from scratch. Sending an event the current state does not accept returns `409` with the current state. State survives `wrangler dev` restarts because it lives in Durable Object storage, not in memory.
 
 `pnpm deploy` publishes it (`wrangler deploy`); the Durable Object migration in `wrangler.jsonc` runs on first deploy.
+
+## Test concurrent requests
+
+<!-- test command from package.json#scripts.test -->
+
+Run `pnpm test` from this example. The local workerd test holds a shipment request open while a cancellation completes. The shipment then returns `409` and the order stays cancelled.
+
+The Worker reads the request body before loading the snapshot. It applies the event synchronously between the storage read and write, so another request cannot overwrite the result using a stale snapshot.
 
 ## Inspect it
 
