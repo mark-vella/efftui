@@ -1,22 +1,19 @@
 import { describe, expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
-import type { MetricsEvent } from "@efftui/metrics/machine.ts"
+import type { CommandId } from "@efftui/keymap/keybind.ts"
+import { componentHost, press, reach } from "@efftui/testing/component.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import * as MetricsApp from "@efftui/testing/metrics-app.ts"
 import * as MetricsSection from "@efftui/testing/metrics-section.ts"
 import { appLayers } from "@efftui/testing/remote-session.ts"
 import * as Details from "@efftui/ui/details.ts"
 
-const times = (count: number, event: MetricsEvent) => Array.replicate(event, count)
-
-const command = (type: "VALUE.COPY" | "DETAILS.SCROLL_DOWN"): MetricsEvent => ({
-  type: "VIEW.COMMAND",
-  command: { type },
-})
+const times = (count: number, command: CommandId) => Array.replicate(command, count)
 
 const copied = CommandRequest.match({
   Copy: (copyRequest) => Option.flatMap(copyRequest.selected, (selectedRow) => selectedRow.copy),
@@ -42,23 +39,17 @@ const described = (id: string) =>
 
 for (const { where, layer } of appLayers) {
   describe(where, () => {
-    const it = testEffect(layer)
+    const it = testEffect(componentHost.pipe(Layer.provideMerge(layer)))
 
     it.live(
       "the selected metric copies its headline value, and a selected detail its own value named with its metric",
       () =>
         Effect.gen(function* () {
-          const { metrics } = yield* MetricsSection.startMetricsApp([
-            MetricsApp.frequency("http.status", { "200": 7, "500": 2 }),
-          ])
+          yield* MetricsSection.startMetricsApp([MetricsApp.frequency("http.status", { "200": 7, "500": 2 })])
 
           const requests = yield* CommandRequests
 
-          yield* MetricsSection.sendAll(metrics.section, [
-            command("VALUE.COPY"),
-            ...times(2, { type: "CURSOR.NEXT" }),
-            command("VALUE.COPY"),
-          ])
+          yield* press("selection.copy", ...times(2, "metric.next"), "selection.copy")
 
           const copies = yield* requests.next.pipe(Effect.map(copied), Effect.replicateEffect(2))
 
@@ -73,13 +64,13 @@ for (const { where, layer } of appLayers) {
       "the details cursor resets when the selected metric changes, and is kept through detail rows and new metrics",
       () =>
         Effect.gen(function* () {
-          const { metrics, app } = yield* MetricsSection.startMetricsApp([
+          const { section, app } = yield* MetricsSection.startMetricsApp([
             MetricsApp.counter("c.count", 1),
             described("Request time"),
           ])
 
-          const copiedAtCursor = (events: ReadonlyArray<MetricsEvent>) =>
-            Effect.map(MetricsSection.treeAfter(metrics, events), (pane) =>
+          const copiedAtCursor = (commands: ReadonlyArray<CommandId>) =>
+            Effect.map(MetricsSection.treeAfter(section, commands), (pane) =>
               pane.detailsCursor.pipe(
                 Option.flatMap((line) => Array.get(pane.details.full, line)),
                 Option.flatMap(Details.copyOf),
@@ -87,22 +78,19 @@ for (const { where, layer } of appLayers) {
               ),
             )
 
-          const maybeScrolled = yield* copiedAtCursor([
-            MetricsSection.listOf(10),
-            ...times(2, command("DETAILS.SCROLL_DOWN")),
-          ])
+          const maybeScrolled = yield* copiedAtCursor([...times(2, "details.down")])
 
-          const maybeOnItsDetail = yield* copiedAtCursor([{ type: "METRIC.EXPAND" }, { type: "CURSOR.NEXT" }])
+          const maybeOnItsDetail = yield* copiedAtCursor(["metric.expand", "metric.next"])
 
           yield* app.report([
             MetricsApp.counter("a.first", 1),
             MetricsApp.counter("c.count", 1),
             described("Request time"),
           ])
-          yield* MetricsSection.reach(metrics.section, (snapshot) => snapshot.context.views.length === 3)
+          yield* reach(section, (model) => model.facts.views.length === 3)
 
           const maybeAfterNewMetric = yield* copiedAtCursor([])
-          const maybeOnAnotherMetric = yield* copiedAtCursor(times(9, { type: "CURSOR.NEXT" }))
+          const maybeOnAnotherMetric = yield* copiedAtCursor(times(9, "metric.next"))
 
           expect([maybeScrolled, maybeOnItsDetail, maybeAfterNewMetric, maybeOnAnotherMetric]).toEqual([
             Option.some("the description of b.latency"),

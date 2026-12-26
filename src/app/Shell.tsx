@@ -9,8 +9,6 @@ import { ContextPane } from "@efftui/debug/views/context/ContextPane.tsx"
 import { FibersPane } from "@efftui/debug/views/fibers/FibersPane.tsx"
 import { SpanStackPane } from "@efftui/debug/views/stack/SpanStackPane.tsx"
 import type { HelpScroll } from "@efftui/keymap/register.ts"
-import { ChartsPane } from "@efftui/metrics/views/charts/ChartsPane.tsx"
-import { MetricsPane } from "@efftui/metrics/views/tree/MetricsPane.tsx"
 import { FlamePane } from "@efftui/tracer/views/flame/FlamePane.tsx"
 import { HeatmapPane } from "@efftui/tracer/views/heatmap/HeatmapPane.tsx"
 import { TimelinePane } from "@efftui/tracer/views/waterfall/TimelinePane.tsx"
@@ -43,13 +41,6 @@ const TracerViews = ({ view, focus }: { readonly view: CurrentViews["tracer"]; r
     Match.exhaustive,
   )
 
-const MetricsViews = ({ view, focus }: { readonly view: CurrentViews["metrics"]; readonly focus: Pane }) =>
-  Match.value(view).pipe(
-    Match.when("tree", () => <MetricsPane focus={focus} />),
-    Match.when("charts", () => <ChartsPane focus={focus} />),
-    Match.exhaustive,
-  )
-
 const SurfacePane = ({
   surface,
   views,
@@ -60,9 +51,8 @@ const SurfacePane = ({
   readonly focus: Pane
 }) => {
   return Match.value(surface).pipe(
-    Match.when("clients", () => null),
+    Match.whenOr("clients", "metrics", () => null),
     Match.when("tracer", () => <TracerViews view={views.tracer} focus={focus} />),
-    Match.when("metrics", () => <MetricsViews view={views.metrics} focus={focus} />),
     Match.when("context", () => <ContextPane title={surfaces.context.title} focus={focus} />),
     Match.when("span-stack", () => <SpanStackPane title={surfaces["span-stack"].title} focus={focus} />),
     Match.when("fibers", () => <FibersPane title={surfaces.fibers.title} focus={focus} />),

@@ -12,10 +12,6 @@ import { appLifetimeDebugActors, syncDebugFacts } from "@efftui/debug/wiring.ts"
 import { commandKeys, commandKeysAtom } from "@efftui/keymap/command-keys.ts"
 import { resolveKeybinds } from "@efftui/keymap/keybind.ts"
 import { registerAppKeymap } from "@efftui/keymap/register.ts"
-import { metricsSection } from "@efftui/metrics/atoms.ts"
-import { metricsCharts } from "@efftui/metrics/views/charts/atoms.ts"
-import { metricsTree } from "@efftui/metrics/views/tree/atoms.ts"
-import { metricsViewActors, syncMetricsChannels } from "@efftui/metrics/wiring.ts"
 import { omarchyAtom, themes } from "@efftui/theme/atoms.ts"
 import { flame } from "@efftui/tracer/views/flame/atoms.ts"
 import { heatmap } from "@efftui/tracer/views/heatmap/atoms.ts"
@@ -51,11 +47,6 @@ const mountOn = Effect.fn("mountApp")(function* (
   yield* AtomRegistry.mount(registry, appActor)
   yield* AtomRegistry.mount(registry, themes.actor)
   yield* AtomRegistry.mount(registry, omarchyAtom)
-  yield* AtomRegistry.mount(registry, metricsSection.actor)
-  yield* Effect.forEach(metricsViewActors, (actor) => AtomRegistry.mount(registry, actor), {
-    concurrency: 1,
-    discard: true,
-  })
   yield* AtomRegistry.mount(registry, commands.actor)
   yield* Effect.forEach(appLifetimeDebugActors, (actor) => AtomRegistry.mount(registry, actor), {
     concurrency: 1,
@@ -75,11 +66,7 @@ const mountOn = Effect.fn("mountApp")(function* (
   yield* AtomRegistry.getResult(registry, timeline.actor)
   yield* AtomRegistry.getResult(registry, heatmap.actor)
   yield* AtomRegistry.getResult(registry, flame.actor)
-  yield* AtomRegistry.getResult(registry, metricsSection.actor)
-  yield* AtomRegistry.getResult(registry, metricsTree.actor)
-  yield* AtomRegistry.getResult(registry, metricsCharts.actor)
   yield* syncTracerChannels(registry)
-  yield* syncMetricsChannels(registry)
   yield* syncDebugFacts(registry)
 
   const config = yield* AtomRegistry.getResult(registry, appConfigAtom)
