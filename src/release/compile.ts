@@ -18,14 +18,14 @@ export const compileCommand = (input: {
       "--no-compile-autoload-bunfig",
       "--no-compile-autoload-dotenv",
       `--target=${input.target.bunTarget}`,
-      ...Option.match(input.target.libc, {
-        onNone: () => [],
-        onSome: (libc) => [`--define=process.env.OPENTUI_LIBC=${JSON.stringify(libc)}`],
-      }),
+      ...input.target.libc.pipe(
+        Option.map((libc) => `--define=process.env.OPENTUI_LIBC="${libc}"`),
+        Option.toArray,
+      ),
       `--metafile=${input.metafile}`,
       "--outfile",
       input.outfile,
       input.entry,
     ],
-    { cwd: input.cwd },
+    { cwd: input.cwd, forceKillAfter: "5 seconds" },
   )

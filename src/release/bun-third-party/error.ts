@@ -1,3 +1,4 @@
+import * as Array from "effect/Array"
 import * as Schema from "effect/Schema"
 
 export class ChecksumMismatch extends Schema.TaggedError<ChecksumMismatch, { readonly brand: unique symbol }>()(
@@ -39,7 +40,7 @@ export class UnclassifiedCopyleft extends Schema.TaggedError<UnclassifiedCopylef
   { hits: Schema.Array(Schema.String) },
 ) {
   override get message() {
-    return `Copyleft matches without exactly one rule in copyleft.ts; read each file's licence and classify it:\n${this.hits.join("\n")}`
+    return `Copyleft matches without exactly one rule in copyleft.ts; read each file's licence and classify it:\n${Array.join(this.hits, "\n")}`
   }
 }
 
@@ -50,7 +51,7 @@ export class UnknownLicence extends Schema.TaggedError<UnknownLicence, { readonl
   },
 ) {
   override get message() {
-    return `SPDX identifiers in neither the permissive allowlist in licences.ts nor a copyleft family in copyleft.ts, or quoted licence statements that are not wholly an SPDX expression; read each licence and add it to one of them:\n${this.identifiers.join("\n")}`
+    return `SPDX identifiers in neither the permissive allowlist in licences.ts nor a copyleft family in copyleft.ts, or quoted licence statements that are not wholly an SPDX expression; read each licence and add it to one of them:\n${Array.join(this.identifiers, "\n")}`
   }
 }
 
@@ -70,8 +71,8 @@ export class UnreadableInput extends Schema.TaggedError<UnreadableInput, { reado
   "BunThirdParty.UnreadableInput",
   {
     input: Schema.String,
-    detail: Schema.optionalKey(Schema.String),
-    cause: Schema.optionalKey(Schema.Defect()),
+    detail: Schema.String.pipe(Schema.optionalKey),
+    cause: Schema.Defect().pipe(Schema.optionalKey),
   },
 ) {
   override get message() {
@@ -87,6 +88,6 @@ export class AmbiguousSource extends Schema.TaggedError<AmbiguousSource, { reado
   },
 ) {
   override get message() {
-    return `Bun's build gives ${this.dependencyOrRepository} more than one source, which the generator's one checkout per repository and one notice directory per dependency cannot hold:\n${this.sources.join("\n")}`
+    return `Bun's build gives ${this.dependencyOrRepository} more than one source, which the generator's one checkout per repository and one notice directory per dependency cannot hold:\n${Array.join(this.sources, "\n")}`
   }
 }

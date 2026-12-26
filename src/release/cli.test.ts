@@ -1,7 +1,8 @@
-import { describe, expect } from "bun:test"
+import { expect } from "bun:test"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
@@ -26,17 +27,15 @@ const PackageVersion = Schema.fromJsonString(Schema.Struct({ version: Schema.Str
 
 const runRelease = Command.runWith(release, { version: "0" })
 
-describe("release CLI", () => {
-  it.live("build builds its services with no GitHub settings and checks --tag against package.json", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const manifest = yield* fs.readFileString(path.resolve("package.json"))
-      const { version } = yield* Schema.decodeEffect(PackageVersion)(manifest)
+it.live("build builds its services with no GitHub settings and checks --tag against package.json", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const manifest = yield* fs.readFileString(path.resolve("package.json"))
+    const { version } = yield* Function.pipe(manifest, Schema.decodeEffect(PackageVersion))
 
-      const error = yield* runRelease(["build", "--tag", "v0.0.1"]).pipe(Effect.provide(layer), Effect.flip)
+    const error = yield* runRelease(["build", "--tag", "v0.0.1"]).pipe(Effect.provide(layer), Effect.flip)
 
-      expect(error).toEqual(TagMismatch.make({ tag: "v0.0.1", version }))
-    }),
-  )
-})
+    expect(error).toEqual(TagMismatch.make({ tag: "v0.0.1", version }))
+  }),
+)

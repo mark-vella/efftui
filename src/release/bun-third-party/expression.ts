@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 
 export type LicenceToken = { readonly id: string; readonly exception: boolean }
@@ -13,7 +14,11 @@ const lex = (text: string) => {
   return {
     lexemes: Array.map(matches, (match) => match[1] ?? ""),
     rest: text.slice(
-      Option.match(Array.last(matches), { onNone: () => 0, onSome: (last) => last.index + last[0].length }),
+      Function.pipe(
+        matches,
+        Array.last,
+        Option.match({ onNone: () => 0, onSome: (last) => last.index + last[0].length }),
+      ),
     ),
   }
 }
@@ -28,7 +33,8 @@ const term = (lexemes: ReadonlyArray<string>, at: number): Option.Option<Parsed>
   const first = lexemes[at]
 
   if (first === "(") {
-    return Option.filter(expression(lexemes, at + 1), (inner) => lexemes[inner.next] === ")").pipe(
+    return expression(lexemes, at + 1).pipe(
+      Option.filter((inner) => lexemes[inner.next] === ")"),
       Option.map((inner) => ({ tokens: inner.tokens, next: inner.next + 1 })),
     )
   }
@@ -69,9 +75,9 @@ const expression = (lexemes: ReadonlyArray<string>, at: number): Option.Option<P
 export const licenceIds = (statement: string): Option.Option<Array.NonEmptyReadonlyArray<LicenceToken>> => {
   const { lexemes, rest } = lex(statement.replace(/^\s*["']/, ""))
 
-  return Option.map(
-    Option.filter(expression(lexemes, 0), (parsed) => parsed.next === lexemes.length && closers.test(rest)),
-    (parsed) => parsed.tokens,
+  return expression(lexemes, 0).pipe(
+    Option.filter((parsed) => parsed.next === lexemes.length && closers.test(rest)),
+    Option.map((parsed) => parsed.tokens),
   )
 }
 
@@ -80,8 +86,9 @@ export const licencesOf = (statement: string): ReadonlyArray<string> =>
   Option.match(licenceIds(statement), {
     onNone: () => [],
     onSome: (tokens) =>
-      Array.map(
-        Array.filter(tokens, (token) => !token.exception),
-        (token) => token.id,
+      Function.pipe(
+        tokens,
+        Array.filter((token) => !token.exception),
+        Array.map((token) => token.id),
       ),
   })

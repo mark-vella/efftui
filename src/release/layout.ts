@@ -29,38 +29,35 @@ export type Layout = {
 }
 
 /** The file `npm pack` writes for `name` at `version`. */
-export const tarballName = (name: string, version: Version) =>
-  `${name.replace(/^@/, "").replace("/", "-")}-${version}.tgz`
+const tarballName = (name: string, version: Version) => `${name.replace(/^@/, "").replace("/", "-")}-${version}.tgz`
 
 export const archiveName = (target: Target) => `efftui-${target.id}.tar.gz`
 
-export const layoutOf = Effect.fnUntraced(function* (root: string) {
-  const path = yield* Path.Path
-  const dist = path.join(root, "dist", "release")
-  const artifacts = path.join(dist, "artifacts")
+export const layoutOf = (root: string) =>
+  Effect.map(Path.Path, (path): Layout => {
+    const dist = path.join(root, "dist", "release")
+    const artifacts = path.join(dist, "artifacts")
 
-  const layout: Layout = {
-    root,
-    packageJson: path.join(root, "package.json"),
-    license: path.join(root, "LICENSE"),
-    readme: path.join(root, "README.md"),
-    skills: path.join(root, "skills"),
-    bunLicenses: path.join(root, "licenses", "bun"),
-    noticeTexts: path.join(root, "src", "release", "notices", "texts"),
-    entry: path.join(root, "src", "index.tsx"),
-    launcherSource: path.join(root, "src", "release", "launcher", "efftui.ts"),
-    binaryDirectory: (target) => path.join(dist, target.id),
-    binary: (target) => path.join(dist, target.id, "efftui"),
-    metafile: (target) => path.join(dist, target.id, "metafile.json"),
-    platformDirectory: (target) => path.join(dist, "npm", `efftui-${target.id}`),
-    launcherDirectory: path.join(dist, "npm", "efftui"),
-    launcherMetafile: path.join(dist, "launcher-metafile.json"),
-    artifacts,
-    platformTarball: (target, version) => path.join(artifacts, tarballName(platformPackageName(target), version)),
-    launcherTarball: (version) => path.join(artifacts, tarballName("@markvella/efftui", version)),
-    archive: (target) => path.join(artifacts, archiveName(target)),
-    checksums: path.join(artifacts, "SHA256SUMS"),
-  }
-
-  return layout
-})
+    return {
+      root,
+      packageJson: path.join(root, "package.json"),
+      license: path.join(root, "LICENSE"),
+      readme: path.join(root, "README.md"),
+      skills: path.join(root, "skills"),
+      bunLicenses: path.join(root, "licenses", "bun"),
+      noticeTexts: path.join(root, "src", "release", "notices", "texts"),
+      entry: path.join(root, "src", "index.tsx"),
+      launcherSource: path.join(root, "src", "release", "launcher", "efftui.ts"),
+      binaryDirectory: (target) => path.join(dist, target.id),
+      binary: (target) => path.join(dist, target.id, "efftui"),
+      metafile: (target) => path.join(dist, target.id, "metafile.json"),
+      platformDirectory: (target) => path.join(dist, "npm", `efftui-${target.id}`),
+      launcherDirectory: path.join(dist, "npm", "efftui"),
+      launcherMetafile: path.join(dist, "launcher-metafile.json"),
+      artifacts,
+      platformTarball: (target, version) => path.join(artifacts, tarballName(platformPackageName(target), version)),
+      launcherTarball: (version) => path.join(artifacts, tarballName("@markvella/efftui", version)),
+      archive: (target) => path.join(artifacts, archiveName(target)),
+      checksums: path.join(artifacts, "SHA256SUMS"),
+    }
+  })

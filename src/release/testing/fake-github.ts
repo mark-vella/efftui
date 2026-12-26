@@ -73,8 +73,6 @@ const serverError = (status: number) => HttpServerResponse.jsonUnsafe({ message:
 
 const badContentLength = HttpServerResponse.jsonUnsafe({ message: "Bad Content-Length" }, { status: 400 })
 
-const decoder = new TextDecoder()
-
 /**
  * A local GitHub REST server for releases and their assets, serving the four endpoints `GitHub` calls. It records every
  * request with the status it answered, rejects an upload without a matching Content-Length as GitHub does, and can be
@@ -90,9 +88,9 @@ export class FakeGitHub extends Context.Service<
     readonly storeNextReleaseThenAnswer: (status: number) => Effect.Effect<void>
     readonly storeNextAssetThenAnswer: (state: AssetState, status: number) => Effect.Effect<void>
   }
->()("efftui/release/testing/FakeGitHub") {}
+>()("@markvella/efftui/release/testing/fake-github/FakeGitHub") {}
 
-export const fakeGitHubWithTokenLayer = (token: Option.Option<string>) =>
+export const fakeGitHubWithTokenLayer = (maybeToken: Option.Option<string>) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const crypto = yield* Digest.Digest
@@ -122,8 +120,16 @@ export const fakeGitHubWithTokenLayer = (token: Option.Option<string>) =>
         assets: release.assets,
       })
 
-      const insertRelease = (tag: string, prerelease: boolean, assets: ReadonlyArray<Omit<StoredAsset, "id">>) =>
-        Ref.modify(state, (current): [StoredRelease, State] => {
+      const insertRelease = (
+        tag: string,
+        input: {
+          readonly prerelease: boolean
+          readonly assets: ReadonlyArray<Omit<StoredAsset, "id">>
+        },
+      ) => {
+        const { prerelease, assets } = input
+
+        return Ref.modify(state, (current): [StoredRelease, State] => {
           const release = {
             id: current.nextId,
             tag,
@@ -136,6 +142,7 @@ export const fakeGitHubWithTokenLayer = (token: Option.Option<string>) =>
             { ...current, nextId: current.nextId + assets.length + 1, releases: [...current.releases, release] },
           ]
         })
+      }
 
       const releaseByTag = (tag: string) =>
         Ref.get(state).pipe(
@@ -144,9 +151,9 @@ export const fakeGitHubWithTokenLayer = (token: Option.Option<string>) =>
 
       const findRelease = Effect.gen(function* () {
         const { tag = "" } = yield* HttpRouter.params
-        const release = yield* releaseByTag(tag)
+        const maybeRelease = yield* releaseByTag(tag)
 
-        return Option.match(release, {
+        return Option.match(maybeRelease, {
           onNone: () => notFound,
           onSome: (found) => HttpServerResponse.jsonUnsafe(releaseJson(found)),
         })
@@ -154,20 +161,20 @@ export const fakeGitHubWithTokenLayer = (token: Option.Option<string>) =>
 
       const createRelease = Effect.gen(function* () {
         const body = yield* HttpServerRequest.schemaBodyJson(CreateReleaseBody)
-        const existing = yield* releaseByTag(body.tag_name)
+        const maybeExisting = yield* releaseByTag(body.tag_name)
 
-        if (Option.isSome(existing)) {
+        if (Option.isSome(maybeExisting)) {
           return alreadyExists("Release", "tag_name")
         }
 
-        const release = yield* insertRelease(body.tag_name, body.prerelease, [])
+        const release = yield* insertRelease(body.tag_name, { prerelease: body.prerelease, assets: [] })
 
-        const answer = yield* Ref.modify(state, (current): [Option.Option<number>, State] => [
+        const maybeAnswer = yield* Ref.modify(state, (current): [Option.Option<number>, State] => [
           current.nextCreateStatus,
           { ...current, nextCreateStatus: Option.none() },
         ])
 
-        return Option.match(answer, {
+        return Option.match(maybeAnswer, {
           onNone: () => HttpServerResponse.jsonUnsafe(releaseJson(release), { status: 201 }),
           onSome: (status) => (status === 422 ? alreadyExists("Release", "tag_name") : serverError(status)),
         })
@@ -206,17 +213,20 @@ export const fakeGitHubWithTokenLayer = (token: Option.Option<string>) =>
 
         const digest = yield* digestOf(new Uint8Array(bytes))
         const current = yield* Ref.get(state)
-        const release = Array.findFirst(current.releases, (candidate) => `${candidate.id}` === id)
 
-        if (Option.isNone(release)) {
+        const release = Array.findFirst(current.releases, (candidate) => `${candidate.id}` === id).pipe(
+          Option.getOrUndefined,
+        )
+
+        if (release === undefined) {
           return notFound
         }
 
-        if (Array.some(release.value.assets, (asset) => asset.name === name)) {
+        if (Array.some(release.assets, (asset) => asset.name === name)) {
           return alreadyExists("ReleaseAsset", "name")
         }
 
-        const [asset, answer] = yield* Ref.modify(
+        const [asset, maybeAnswer] = yield* Ref.modify(
           state,
           (latest): [readonly [StoredAsset, Option.Option<number>], State] => {
             const assetState = Option.match(latest.nextUpload, {
@@ -232,7 +242,7 @@ export const fakeGitHubWithTokenLayer = (token: Option.Option<string>) =>
             }
 
             const releases = Array.map(latest.releases, (candidate) =>
-              candidate.id === release.value.id ? { ...candidate, assets: [...candidate.assets, stored] } : candidate,
+              candidate.id === release.id ? { ...candidate, assets: [...candidate.assets, stored] } : candidate,
             )
 
             return [
@@ -242,7 +252,7 @@ export const fakeGitHubWithTokenLayer = (token: Option.Option<string>) =>
           },
         )
 
-        return Option.match(answer, {
+        return Option.match(maybeAnswer, {
           onNone: () => HttpServerResponse.jsonUnsafe(asset, { status: 201 }),
           onSome: serverError,
         })
@@ -254,9 +264,9 @@ export const fakeGitHubWithTokenLayer = (token: Option.Option<string>) =>
         const request = yield* HttpServerRequest.HttpServerRequest
         const body = yield* request.arrayBuffer.pipe(Effect.orDie)
 
-        const forced = (yield* Ref.get(state)).everyRequestStatus
+        const { everyRequestStatus } = yield* Ref.get(state)
 
-        const response = yield* Option.match(forced, {
+        const response = yield* Option.match(everyRequestStatus, {
           onNone: () => app,
           onSome: (code) =>
             Effect.succeed(HttpServerResponse.jsonUnsafe({ message: "Bad credentials" }, { status: code })),
@@ -270,7 +280,7 @@ export const fakeGitHubWithTokenLayer = (token: Option.Option<string>) =>
           apiVersion: request.headers["x-github-api-version"],
           contentType: request.headers["content-type"],
           contentLength: request.headers["content-length"],
-          body: decoder.decode(body),
+          body: new TextDecoder().decode(body),
           status: response.status,
         }
 
@@ -286,30 +296,48 @@ export const fakeGitHubWithTokenLayer = (token: Option.Option<string>) =>
         HttpRouter.route("POST", "/uploads/repos/:owner/:repo/releases/:id/assets", uploadAsset),
       ])
 
-      const fake = FakeGitHub.of({
-        requests: Ref.get(state).pipe(Effect.map((current) => current.requests)),
-        seedRelease: (tag, assets) =>
-          Effect.forEach(assets, (asset): Effect.Effect<Omit<StoredAsset, "id">> =>
+      const seedRelease = Effect.fn("FakeGitHub.seedRelease")(function* (
+        tag: string,
+        assets: ReadonlyArray<SeededAsset>,
+      ) {
+        const stored = yield* Effect.forEach(
+          assets,
+          (asset): Effect.Effect<Omit<StoredAsset, "id">> =>
             asset.state === "uploaded"
               ? digestOf(new TextEncoder().encode(asset.content)).pipe(
                   Effect.map((digest) => ({ name: asset.name, state: asset.state, digest })),
                 )
               : Effect.succeed({ name: asset.name, state: asset.state, digest: null }),
-          ).pipe(
-            Effect.flatMap((stored) => insertRelease(tag, false, stored)),
-            Effect.asVoid,
-          ),
-        answerEveryRequestWith: (status) =>
-          Ref.update(state, (current) => ({ ...current, everyRequestStatus: Option.some(status) })),
-        storeNextReleaseThenAnswer: (status) =>
-          Ref.update(state, (current) => ({ ...current, nextCreateStatus: Option.some(status) })),
-        storeNextAssetThenAnswer: (assetState, status) =>
+          { concurrency: 1 },
+        )
+
+        yield* insertRelease(tag, { prerelease: false, assets: stored })
+      })
+
+      const answerEveryRequestWith = Effect.fn("FakeGitHub.answerEveryRequestWith")((status: number) =>
+        Ref.update(state, (current) => ({ ...current, everyRequestStatus: Option.some(status) })),
+      )
+
+      const storeNextReleaseThenAnswer = Effect.fn("FakeGitHub.storeNextReleaseThenAnswer")((status: number) =>
+        Ref.update(state, (current) => ({ ...current, nextCreateStatus: Option.some(status) })),
+      )
+
+      const storeNextAssetThenAnswer = Effect.fn("FakeGitHub.storeNextAssetThenAnswer")(
+        (assetState: AssetState, status: number) =>
           Ref.update(state, (current) => ({ ...current, nextUpload: Option.some({ state: assetState, status }) })),
+      )
+
+      const fake = FakeGitHub.of({
+        requests: Ref.get(state).pipe(Effect.map((current) => current.requests)),
+        seedRelease,
+        answerEveryRequestWith,
+        storeNextReleaseThenAnswer,
+        storeNextAssetThenAnswer,
       })
 
       const configuration = ConfigProvider.layer(
         ConfigProvider.fromUnknown({
-          EFFTUI_GITHUB_TOKEN: Option.getOrUndefined(token),
+          EFFTUI_GITHUB_TOKEN: Option.getOrUndefined(maybeToken),
           GITHUB_REPOSITORY: fakeRepository,
           GITHUB_API_URL: baseUrl,
         }),

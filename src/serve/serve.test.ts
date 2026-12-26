@@ -64,7 +64,7 @@ const compiledEfftui = Effect.gen(function* () {
   const binary = `${directory}/efftui`
   const [, entry = ""] = efftuiFromSource
 
-  const target = yield* Effect.fromOption(hostTarget(process.platform, process.arch))
+  const target = yield* Effect.fromOption(hostTarget({ platform: process.platform, arch: process.arch }))
 
   const exitCode = yield* spawner.exitCode(
     compileCommand({ cwd: process.cwd(), entry, target, outfile: binary, metafile: `${directory}/metafile.json` }),

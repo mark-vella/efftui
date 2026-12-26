@@ -1,7 +1,8 @@
-import { describe, expect } from "bun:test"
+import { expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
@@ -19,6 +20,7 @@ import { testEffect } from "@efftui/testing/effect-test.ts"
 import packageJson from "#package.json" with { type: "json" }
 
 import { familiesOfLicence } from "./bun-third-party/copyleft.ts"
+import { TargetId } from "./bun-third-party/schema.ts"
 import type { CopyleftFamily } from "./bun-third-party/schema.ts"
 import { Sha256 } from "./github/schema.ts"
 import { targets } from "./targets.ts"
@@ -35,12 +37,14 @@ const Source = Schema.Union([
 
 const BuildSource = Schema.Struct({ name: Schema.String, source: Source, pinnedBy: Schema.String })
 
+const TargetIds = Schema.Array(TargetId)
+
 const Component = Schema.Struct({
   name: Schema.String,
   description: Schema.String,
-  notice: Schema.optionalKey(Schema.String),
+  notice: Schema.String.pipe(Schema.optionalKey),
   licenses: Schema.Array(Schema.String),
-  targets: Schema.optionalKey(Schema.Array(Schema.Literals(Array.map(targets, (target) => target.id)))),
+  targets: TargetIds.pipe(Schema.optionalKey),
   source: Source,
   pinnedBy: Schema.String,
   patches: Schema.Array(Schema.String),
@@ -150,227 +154,232 @@ const familyWording = {
 const licenceTable = (readme: string) => {
   const lines = String.split(readme, "\n")
   const header = lines.indexOf("| Library | License | License text in this directory |")
-  const rows = Array.takeWhile(Array.drop(lines, header + 2), (line) => line.startsWith("|"))
 
-  return Array.map(rows, (row) => Array.map(String.split(row.slice(1, -1), "|"), String.trim))
+  const rows = Function.pipe(
+    lines,
+    Array.drop(header + 2),
+    Array.takeWhile((line) => line.startsWith("|")),
+  )
+
+  return Array.map(rows, (row) => Function.pipe(row.slice(1, -1), String.split("|"), Array.map(String.trim)))
 }
 
-describe("Bun runtime license materials", () => {
-  it.live("record the Bun release that packageManager pins", () =>
-    Effect.gen(function* () {
-      const { sources } = yield* bunLicenses
+it.live("record the Bun release that packageManager pins", () =>
+  Effect.gen(function* () {
+    const { sources } = yield* bunLicenses
 
-      expect(`bun@${sources.bun.version}`).toBe(packageJson.packageManager)
-      expect(sources.bun.tag).toBe(`bun-v${sources.bun.version}`)
-      expect(sources.bun.revision).toBe(`${sources.bun.version}+${sources.bun.commit.slice(0, 9)}`)
-    }),
-  )
+    expect(`bun@${sources.bun.version}`).toBe(packageJson.packageManager)
+    expect(sources.bun.tag).toBe(`bun-v${sources.bun.version}`)
+    expect(sources.bun.revision).toBe(`${sources.bun.version}+${sources.bun.commit.slice(0, 9)}`)
+  }),
+)
 
-  it.live("record a base executable for every release target", () =>
-    Effect.gen(function* () {
-      const { sources } = yield* bunLicenses
+it.live("record a base executable for every release target", () =>
+  Effect.gen(function* () {
+    const { sources } = yield* bunLicenses
 
-      expect(Array.map(sources.executables, (executable) => [executable.target, executable.bunTarget])).toEqual(
-        Array.map(targets, (target) => [target.id, target.bunTarget]),
-      )
-    }),
-  )
+    expect(Array.map(sources.executables, (executable) => [executable.target, executable.bunTarget])).toEqual(
+      Array.map(targets, (target) => [target.id, target.bunTarget]),
+    )
+  }),
+)
 
-  it.live("ship every license text byte-for-byte as recorded, and nothing unrecorded", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const crypto = yield* Digest.Digest
-      const { root, sources } = yield* bunLicenses
-      const texts = path.join(root, "texts")
+it.live("ship every license text byte-for-byte as recorded, and nothing unrecorded", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const crypto = yield* Digest.Digest
+    const { root, sources } = yield* bunLicenses
+    const texts = path.join(root, "texts")
 
-      const entries = yield* fs.readDirectory(texts, { recursive: true })
+    const entries = yield* fs.readDirectory(texts, { recursive: true })
 
-      const files = yield* Effect.filter(entries, (entry) =>
-        Effect.map(fs.stat(path.join(texts, entry)), (info) => info.type === "File"),
-      )
+    const files = yield* Effect.filter(entries, (entry) =>
+      Effect.map(fs.stat(path.join(texts, entry)), (info) => info.type === "File"),
+    )
 
-      const shipped = Array.map(files, (file) => `texts/${file}`)
-      const recorded = Array.map(sources.texts, (text) => text.path)
+    const shipped = Array.map(files, (file) => `texts/${file}`)
+    const recorded = Array.map(sources.texts, (text) => text.path)
 
-      expect(Array.sort(shipped, Order.String)).toEqual(Array.sort(recorded, Order.String))
+    expect(Array.sort(shipped, Order.String)).toEqual(Array.sort(recorded, Order.String))
 
-      const digests = yield* Effect.forEach(sources.texts, (text) =>
+    const digests = yield* Effect.forEach(
+      sources.texts,
+      (text) =>
         fs.readFile(path.join(root, text.path)).pipe(
           Effect.flatMap((bytes) => crypto.digest(Digest.sha256, bytes)),
           Effect.map((digest) => ({ path: text.path, sha256: Hex.encode(digest) })),
         ),
-      )
+      { concurrency: 1 },
+    )
 
-      expect(digests).toEqual(Array.map(sources.texts, (text) => ({ path: text.path, sha256: text.sha256 })))
-    }),
-  )
+    expect(digests).toEqual(Array.map(sources.texts, (text) => ({ path: text.path, sha256: text.sha256 })))
+  }),
+)
 
-  it.live("name every copyleft component with a shipped license text", () =>
-    Effect.gen(function* () {
-      const { sources } = yield* bunLicenses
-      const recorded = Array.map(sources.texts, (text) => text.path)
-      const lgpl = licensedUnder(sources.components, "LGPL")
-      const gpl = licensedUnder(sources.components, "GPL")
-      const mpl = licensedUnder(sources.components, "MPL")
-      const artistic = licensedUnder(sources.components, "Artistic")
-      const apsl = licensedUnder(sources.components, "APSL")
+it.live("name every copyleft component with a shipped license text", () =>
+  Effect.gen(function* () {
+    const { sources } = yield* bunLicenses
+    const recorded = Array.map(sources.texts, (text) => text.path)
+    const lgpl = licensedUnder(sources.components, "LGPL")
+    const gpl = licensedUnder(sources.components, "GPL")
+    const mpl = licensedUnder(sources.components, "MPL")
+    const artistic = licensedUnder(sources.components, "Artistic")
+    const apsl = licensedUnder(sources.components, "APSL")
 
-      const copyleft = Array.filter(
+    const copyleft = Array.filter(
+      sources.components,
+      (component) => !Array.isReadonlyArrayEmpty(familiesOfLicence(Array.join(component.licenses, " AND "))),
+    )
+
+    expect(names(lgpl)).toEqual(["bun", "webkit", "tinycc", "elfutils-dwarf-h", "glibc-startup"])
+    expect(names(gpl)).toEqual(["libtcc1", "gcc-runtime"])
+
+    expect(names(mpl)).toEqual([
+      "bun-css",
+      "webkit",
+      "cssparser",
+      "cssparser-macros",
+      "selectors",
+      "dtoa-short",
+      "mozilla-root-certificates",
+    ])
+
+    expect(names(artistic)).toEqual(["domain-browser"])
+    expect(names(apsl)).toEqual(["bun-dnsinfo"])
+    expect(names(Array.filter(copyleft, (component) => component.texts.length === 0))).toEqual([])
+    expect(
+      Function.pipe(
         sources.components,
-        (component) => !Array.isReadonlyArrayEmpty(familiesOfLicence(Array.join(component.licenses, " AND "))),
+        Array.flatMap((component) => component.texts),
+        Array.filter((text) => !Array.contains(recorded, text)),
+      ),
+    ).toEqual([])
+  }),
+)
+
+it.live("fetch exactly the recorded sources", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const { root, sources } = yield* bunLicenses
+    const fetch = yield* fs.readFileString(path.join(root, "rebuild", "fetch-sources.sh"))
+    const recorded = Array.map([...sources.components, ...sources.buildSources], fetchLineOf)
+
+    for (const [list, leadingFields] of [
+      ["GIT", 1],
+      ["ARCHIVES", 1],
+      ["MPL", 0],
+    ] as const) {
+      const fetched = Array.map(heredoc(fetch, list), (line) =>
+        Function.pipe(line, String.split(" "), Array.drop(leadingFields), Array.join(" ")),
       )
 
-      expect(names(lgpl)).toEqual(["bun", "webkit", "tinycc", "elfutils-dwarf-h", "glibc-startup"])
-      expect(names(gpl)).toEqual(["libtcc1", "gcc-runtime"])
+      const expected = Function.pipe(
+        recorded,
+        Array.filter((entry) => entry.list === list),
+        Array.map((entry) => entry.line),
+      )
 
-      expect(names(mpl)).toEqual([
-        "bun-css",
-        "webkit",
-        "cssparser",
-        "cssparser-macros",
-        "selectors",
-        "dtoa-short",
-        "mozilla-root-certificates",
-      ])
+      expect({ list, fetched: sorted(fetched) }).toEqual({ list, fetched: sorted(expected) })
+    }
+  }),
+)
 
-      expect(names(artistic)).toEqual(["domain-browser"])
-      expect(names(apsl)).toEqual(["bun-dnsinfo"])
-      expect(names(Array.filter(copyleft, (component) => component.texts.length === 0))).toEqual([])
-      expect(
-        Array.filter(
-          Array.flatMap(sources.components, (component) => component.texts),
-          (text) => !Array.contains(recorded, text),
-        ),
-      ).toEqual([])
-    }),
-  )
+it.live("record every fetched archive in SHA256SUMS", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const { root } = yield* bunLicenses
+    const fetch = yield* fs.readFileString(path.join(root, "rebuild", "fetch-sources.sh"))
 
-  it.live("fetch exactly the recorded sources", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const { root, sources } = yield* bunLicenses
-      const fetch = yield* fs.readFileString(path.join(root, "rebuild", "fetch-sources.sh"))
-      const recorded = Array.map([...sources.components, ...sources.buildSources], fetchLineOf)
+    const globs = String.match(/^sha256 -- (.*) >SHA256SUMS$/m)(fetch).pipe(
+      Option.map((match) => String.split(match[1] ?? "", " ")),
+      Option.getOrElse(() => []),
+    )
 
-      for (const [list, leadingFields] of [
-        ["GIT", 1],
-        ["ARCHIVES", 1],
-        ["MPL", 0],
-      ] as const) {
-        const fetched = Array.map(heredoc(fetch, list), (line) =>
-          Array.join(Array.drop(String.split(line, " "), leadingFields), " "),
-        )
+    const files = Array.map(heredoc(fetch, "ARCHIVES"), (line) => String.split(line, " ")[0] ?? "")
 
-        const expected = Array.map(
-          Array.filter(recorded, (entry) => entry.list === list),
-          (entry) => entry.line,
-        )
+    expect(Array.filter(files, (file) => !Array.some(globs, (glob) => new Bun.Glob(glob).match(file)))).toEqual([])
+  }),
+)
 
-        expect({ list, fetched: sorted(fetched) }).toEqual({ list, fetched: sorted(expected) })
+it.live("pin the recorded Bun release in the rebuild image and script", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const { root, sources } = yield* bunLicenses
+    const build = yield* fs.readFileString(path.join(root, "rebuild", "build.sh"))
+    const dockerfile = yield* fs.readFileString(path.join(root, "rebuild", "Dockerfile"))
+    const webkit = Array.filter(sources.components, (component) => component.name === "webkit")
+    const linux = Array.filter(sources.executables, (executable) => executable.target.startsWith("linux-"))
+
+    for (const pin of [sources.bun.commit, `efftui-bun-rebuild:${sources.bun.version}`, ...Array.map(webkit, pinOf)]) {
+      expect(build).toContain(pin)
+    }
+
+    expect(webkit).toHaveLength(1)
+
+    const verifiedZips = Array.map(
+      Array.fromIterable(dockerfile.matchAll(/asset=(\S+) sum=([0-9a-f]{64})/g)),
+      (match) => Function.pipe(match, Array.drop(1), Array.join(" ")),
+    )
+
+    const releasedZips = Array.map(
+      linux,
+      (executable) => `${path.basename(executable.release, ".zip")} ${executable.releaseSha256}`,
+    )
+
+    expect(dockerfile).toContain(`/bun-v${sources.bun.version}/`)
+    expect(sorted(verifiedZips)).toEqual(sorted(releasedZips))
+  }),
+)
+
+it.live("name the recorded release, executables and source pins in the notice", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const { root, sources } = yield* bunLicenses
+    const readme = yield* fs.readFileString(path.join(root, "README.md"))
+
+    const pins = [
+      sources.bun.tag,
+      sources.bun.commit,
+      ...Array.map(sources.executables, (executable) => executable.sha256),
+      ...Array.map(sources.components, pinOf),
+    ]
+
+    expect(Array.filter(pins, (pin) => !readme.includes(pin))).toEqual([])
+  }),
+)
+
+it.live("list every copyleft component and its licenses in the notice's license table", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const { root, sources } = yield* bunLicenses
+    const readme = yield* fs.readFileString(path.join(root, "README.md"))
+    const table = licenceTable(readme)
+
+    const missing = Array.flatMap(sources.components, (component) => {
+      const families = familiesOfLicence(Array.join(component.licenses, " AND "))
+      const maybeRow = Array.findFirst(table, ([library]) => library === component.notice)
+
+      if (Array.isReadonlyArrayEmpty(families)) {
+        return []
       }
-    }),
-  )
 
-  it.live("record every fetched archive in SHA256SUMS", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const { root } = yield* bunLicenses
-      const fetch = yield* fs.readFileString(path.join(root, "rebuild", "fetch-sources.sh"))
-
-      const globs = String.match(/^sha256 -- (.*) >SHA256SUMS$/m)(fetch).pipe(
-        Option.map((match) => String.split(match[1] ?? "", " ")),
-        Option.getOrElse(() => []),
-      )
-
-      const files = Array.map(heredoc(fetch, "ARCHIVES"), (line) => String.split(line, " ")[0] ?? "")
-
-      expect(Array.filter(files, (file) => !Array.some(globs, (glob) => new Bun.Glob(glob).match(file)))).toEqual([])
-    }),
-  )
-
-  it.live("pin the recorded Bun release in the rebuild image and script", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const { root, sources } = yield* bunLicenses
-      const build = yield* fs.readFileString(path.join(root, "rebuild", "build.sh"))
-      const dockerfile = yield* fs.readFileString(path.join(root, "rebuild", "Dockerfile"))
-      const webkit = Array.filter(sources.components, (component) => component.name === "webkit")
-      const linux = Array.filter(sources.executables, (executable) => executable.target.startsWith("linux-"))
-
-      for (const pin of [
-        sources.bun.commit,
-        `efftui-bun-rebuild:${sources.bun.version}`,
-        ...Array.map(webkit, pinOf),
-      ]) {
-        expect(build).toContain(pin)
-      }
-
-      expect(webkit).toHaveLength(1)
-
-      const verifiedZips = Array.map(
-        Array.fromIterable(dockerfile.matchAll(/asset=(\S+) sum=([0-9a-f]{64})/g)),
-        (match) => `${match[1]} ${match[2]}`,
-      )
-
-      const releasedZips = Array.map(
-        linux,
-        (executable) => `${path.basename(executable.release, ".zip")} ${executable.releaseSha256}`,
-      )
-
-      expect(dockerfile).toContain(`/bun-v${sources.bun.version}/`)
-      expect(sorted(verifiedZips)).toEqual(sorted(releasedZips))
-    }),
-  )
-
-  it.live("name the recorded release, executables and source pins in the notice", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const { root, sources } = yield* bunLicenses
-      const readme = yield* fs.readFileString(path.join(root, "README.md"))
-
-      const pins = [
-        sources.bun.tag,
-        sources.bun.commit,
-        ...Array.map(sources.executables, (executable) => executable.sha256),
-        ...Array.map(sources.components, pinOf),
-      ]
-
-      expect(Array.filter(pins, (pin) => !readme.includes(pin))).toEqual([])
-    }),
-  )
-
-  it.live("list every copyleft component and its licenses in the notice's license table", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const { root, sources } = yield* bunLicenses
-      const table = licenceTable(yield* fs.readFileString(path.join(root, "README.md")))
-
-      const missing = Array.flatMap(sources.components, (component) => {
-        const families = familiesOfLicence(Array.join(component.licenses, " AND "))
-        const row = Array.findFirst(table, ([library]) => library === component.notice)
-
-        if (Array.isReadonlyArrayEmpty(families)) {
-          return []
-        }
-
-        return Option.match(row, {
-          onNone: () => [`${component.name}: no row named ${component.notice ?? "(no notice)"}`],
-          onSome: ([, licence = ""]) =>
-            Array.filterMap(families, (family) =>
-              licence.includes(familyWording[family])
-                ? Result.failVoid
-                : Result.succeed(`${component.name}: row does not name ${familyWording[family]}`),
-            ),
-        })
+      return Option.match(maybeRow, {
+        onNone: () => [`${component.name}: no row named ${component.notice ?? "(no notice)"}`],
+        onSome: ([, licence = ""]) =>
+          Array.filterMap(families, (family) =>
+            licence.includes(familyWording[family])
+              ? Result.failVoid
+              : Result.succeed(`${component.name}: row does not name ${familyWording[family]}`),
+          ),
       })
+    })
 
-      expect(missing).toEqual([])
-    }),
-  )
-})
+    expect(missing).toEqual([])
+  }),
+)

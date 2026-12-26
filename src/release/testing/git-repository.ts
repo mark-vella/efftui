@@ -1,3 +1,4 @@
+import * as Array from "effect/Array"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
@@ -20,17 +21,27 @@ export const gitRepository = Effect.gen(function* () {
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const root = yield* fs.makeTempDirectoryScoped({ prefix: "efftui-git-" })
-  const env = { PATH: yield* Config.String("PATH"), HOME: root, XDG_CONFIG_HOME: root, GIT_CONFIG_NOSYSTEM: "1" }
+  const searchPath = yield* Config.String("PATH")
+  const env = { PATH: searchPath, HOME: root, XDG_CONFIG_HOME: root, GIT_CONFIG_NOSYSTEM: "1" }
   const directory = path.join(root, "work")
   const origin = path.join(root, "origin.git")
 
   const git = (cwd: string, args: ReadonlyArray<string>) =>
     spawner
-      .exitCode(ChildProcess.make("git", args, { cwd, env, extendEnv: false, stdout: "ignore", stderr: "inherit" }))
+      .exitCode(
+        ChildProcess.make("git", args, {
+          cwd,
+          env,
+          extendEnv: false,
+          stdout: "ignore",
+          stderr: "inherit",
+          forceKillAfter: "5 seconds",
+        }),
+      )
       .pipe(
         Effect.filterOrFail(
           (exitCode) => exitCode === ChildProcessSpawner.ExitCode(0),
-          (exitCode) => new Error(`git ${args.join(" ")} exited with ${exitCode}`),
+          (exitCode) => new Error(`git ${Array.join(args, " ")} exited with ${exitCode}`),
         ),
         Effect.orDie,
       )

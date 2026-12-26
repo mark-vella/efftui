@@ -2,6 +2,7 @@ import * as Array from "effect/Array"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
@@ -18,7 +19,7 @@ export const fakeNpmToken = "npm_fake_0123456789abcdef"
 
 export type RecordedPut = { readonly name: string; readonly version: string; readonly distTags: ReadonlyArray<string> }
 
-type Published = { readonly name: string; readonly version: string; readonly deprecated?: string }
+type Published = { readonly name: string; readonly version: string; readonly deprecated?: string | undefined }
 
 type State = {
   readonly published: ReadonlyArray<Published>
@@ -35,7 +36,7 @@ const PublishBody = Schema.Struct({
 
 const notFound = HttpServerResponse.jsonUnsafe({ error: "Not found" }, { status: 404 })
 
-const packageName = Effect.map(HttpRouter.params, ({ name = "" }) => decodeURIComponent(name))
+const packageName = Effect.map(HttpRouter.params, (params) => decodeURIComponent(params["name"] ?? ""))
 
 /**
  * A local npm registry serving the three endpoints `npm publish` and the release's published-version check call: the
@@ -57,11 +58,11 @@ export class FakeNpmRegistry extends Context.Service<
     /** An `.npmrc` that sends `fakeNpmToken` to this registry. */
     readonly npmrc: string
   }
->()("efftui/release/testing/FakeNpmRegistry") {}
+>()("@markvella/efftui/release/testing/fake-npm-registry/FakeNpmRegistry") {}
 
 export const fakeNpmRegistryLayer = Layer.unwrap(
   Effect.gen(function* () {
-    const url = `${yield* HttpServer.addressFormattedWith(Effect.succeed)}/`
+    const url = yield* HttpServer.addressFormattedWith((address) => Effect.succeed(`${address}/`))
 
     const state = yield* Ref.make<State>({
       published: [],
@@ -85,20 +86,20 @@ export const fakeNpmRegistryLayer = Layer.unwrap(
           HttpServerResponse.jsonUnsafe({
             name,
             "dist-tags": { latest: Array.lastNonEmpty(found).version },
-            versions: Record.fromEntries(Array.map(found, (published) => [published.version, published])),
+            versions: Record.fromIterableWith(found, (published) => [published.version, published]),
           }),
       })
     })
 
     const version = Effect.gen(function* () {
       const name = yield* packageName
-      const params = yield* HttpRouter.params
-      const requestedVersion = params.version ?? ""
+      const { version: requestedVersion = "" } = yield* HttpRouter.params
       const versions = yield* versionsOf(name)
 
-      return Option.match(
-        Array.findFirst(versions, (published) => published.version === requestedVersion),
-        { onNone: () => notFound, onSome: (published) => HttpServerResponse.jsonUnsafe(published) },
+      return Function.pipe(
+        versions,
+        Array.findFirst((published) => published.version === requestedVersion),
+        Option.match({ onNone: () => notFound, onSome: (published) => HttpServerResponse.jsonUnsafe(published) }),
       )
     })
 
@@ -158,22 +159,29 @@ export const fakeNpmRegistryLayer = Layer.unwrap(
       return yield* app
     })
 
+    const rejectPut = Effect.fn("FakeNpmRegistry.rejectPut")((count: number) =>
+      Ref.update(state, (current) => ({ ...current, failingPut: Option.some(count) })),
+    )
+
+    const deprecate = Effect.fn("FakeNpmRegistry.deprecate")((name: string, deprecatedVersion: string) =>
+      Ref.update(state, (current) => ({
+        ...current,
+        published: Array.map(current.published, (published) =>
+          published.name === name && published.version === deprecatedVersion
+            ? { ...published, deprecated: "deprecated by the fake" }
+            : published,
+        ),
+      })),
+    )
+
     const host = url.replace(/^https?:/, "")
 
     const fake = FakeNpmRegistry.of({
       url,
       puts: Ref.get(state).pipe(Effect.map((current) => current.puts)),
       requests: Ref.get(state).pipe(Effect.map((current) => current.requests)),
-      rejectPut: (count) => Ref.update(state, (current) => ({ ...current, failingPut: Option.some(count) })),
-      deprecate: (name, deprecatedVersion) =>
-        Ref.update(state, (current) => ({
-          ...current,
-          published: Array.map(current.published, (published) =>
-            published.name === name && published.version === deprecatedVersion
-              ? { ...published, deprecated: "deprecated by the fake" }
-              : published,
-          ),
-        })),
+      rejectPut,
+      deprecate,
       npmrc: `registry=${url}\n@markvella:registry=${url}\n${host}:_authToken=${fakeNpmToken}\n`,
     })
 

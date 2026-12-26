@@ -1,3 +1,4 @@
+import * as Array from "effect/Array"
 import type * as Cause from "effect/Cause"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -48,7 +49,7 @@ export const spawnInTerminal = Effect.fn("Release.spawnInTerminal")(function* (
             exit: () => Queue.endUnsafe(chunks),
           },
         }),
-      catch: (cause) => CommandFailed.make({ command: command.join(" "), detail: "could not start it", cause }),
+      catch: (cause) => CommandFailed.make({ command: Array.join(command, " "), detail: "could not start it", cause }),
     }),
     (spawned) =>
       Effect.gen(function* () {

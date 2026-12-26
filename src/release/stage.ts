@@ -7,9 +7,9 @@ import * as Order from "effect/Order"
 import * as Path from "effect/Path"
 import * as ChildProcess from "effect/process/ChildProcess"
 
-import { CommandFailed, LauncherNotSelfContained, StagedContentMismatch, UnsupportedHost } from "./error.ts"
+import * as ReleaseError from "./error.ts"
 import type { Layout } from "./layout.ts"
-import { launcherManifest, platformManifest } from "./manifest.ts"
+import * as Manifest from "./manifest.ts"
 import type { RootPackage } from "./model.ts"
 import { readMetafile, thirdPartyInputs } from "./notices/notices.ts"
 import { pack } from "./npm.ts"
@@ -28,46 +28,35 @@ const executable = 0o755
 
 const noticesFile = "THIRD-PARTY-NOTICES.txt"
 
-const manifestJson = (manifest: ReturnType<typeof platformManifest> | ReturnType<typeof launcherManifest>) =>
-  `${JSON.stringify(manifest, null, 2)}\n`
+export const currentHost = Effect.suspend(() => {
+  const { platform, arch } = process
 
-export const currentHost = Effect.suspend(() =>
-  Effect.fromOption(hostTarget(process.platform, process.arch)).pipe(
-    Effect.mapError(() => UnsupportedHost.make({ platform: process.platform, arch: process.arch })),
-  ),
-)
+  return Effect.fromOption(hostTarget({ platform, arch }), () => ReleaseError.UnsupportedHost.make({ platform, arch }))
+})
 
-const expectPacked = (
+const expectPacked = Effect.fnUntraced(function* (
   packed: {
     readonly filename: string
     readonly files: ReadonlyArray<{ readonly path: string; readonly mode: number }>
   },
   expected: { readonly filename: string; readonly executable: Option.Option<string> },
-) => {
-  const mode = Option.flatMap(expected.executable, (file) =>
-    Option.map(
-      Array.findFirst(packed.files, (entry) => entry.path === file),
-      (entry) => entry.mode,
-    ),
-  )
-
+) {
   if (packed.filename !== expected.filename) {
-    return Effect.fail(
-      CommandFailed.make({ command: "npm pack", detail: `wrote ${packed.filename}, expected ${expected.filename}` }),
-    )
+    return yield* ReleaseError.CommandFailed.make({
+      command: "npm pack",
+      detail: `wrote ${packed.filename}, expected ${expected.filename}`,
+    })
   }
 
-  if (Option.isSome(expected.executable) && !Option.contains(mode, executable)) {
-    return Effect.fail(
-      CommandFailed.make({
-        command: "npm pack",
-        detail: `${expected.executable.value} in ${packed.filename} is not mode 755`,
-      }),
-    )
-  }
+  const file = Option.getOrUndefined(expected.executable)
 
-  return Effect.void
-}
+  if (file !== undefined && !Array.some(packed.files, (entry) => entry.path === file && entry.mode === executable)) {
+    return yield* ReleaseError.CommandFailed.make({
+      command: "npm pack",
+      detail: `${file} in ${packed.filename} is not mode 755`,
+    })
+  }
+})
 
 const filesUnder = Effect.fnUntraced(function* (directory: string) {
   const fs = yield* FileSystem.FileSystem
@@ -86,30 +75,35 @@ const filesUnder = Effect.fnUntraced(function* (directory: string) {
 
 const expectContents = Effect.fnUntraced(function* (
   archive: string,
-  prefix: string,
-  expected: ReadonlyArray<{ entry: string; bytes: Uint8Array }>,
+  input: {
+    readonly prefix: string
+    readonly expected: ReadonlyArray<{ entry: string; bytes: Uint8Array }>
+  },
 ) {
+  const { prefix, expected } = input
+
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const extracted = yield* fs.makeTempDirectoryScoped({ prefix: "efftui-stage-check-" })
 
-  yield* run(ChildProcess.make("tar", ["-xzf", archive, "-C", extracted]), "tar -xzf")
+  yield* run(ChildProcess.make("tar", ["-xzf", archive, "-C", extracted], { forceKillAfter: "5 seconds" }), "tar -xzf")
 
   yield* Effect.forEach(
     expected,
-    Effect.fnUntraced(function* ({ entry, bytes }) {
+    Effect.fnUntraced(function* (expectedFile) {
+      const { entry, bytes } = expectedFile
       const file = path.join(extracted, prefix, entry)
 
-      const actual = yield* fs.readFile(file).pipe(
+      yield* fs.readFile(file).pipe(
         Effect.asSome,
         Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
+        Effect.filterOrFail(
+          (maybeContent) => Option.exists(maybeContent, (content) => Equal.equals(content, bytes)),
+          () => ReleaseError.StagedContentMismatch.make({ artifact: path.basename(archive), entry }),
+        ),
       )
-
-      if (!Option.exists(actual, (content) => Equal.equals(content, bytes))) {
-        return yield* StagedContentMismatch.make({ artifact: path.basename(archive), entry })
-      }
     }),
-    { discard: true },
+    { concurrency: 1, discard: true },
   )
 }, Effect.scoped)
 
@@ -136,12 +130,16 @@ export const stage = Effect.fn("Release.stage")(function* (input: {
   const launcherScript = path.join(launcherDirectory, "bin", "efftui.js")
   const licenses = yield* filesUnder(layout.bunLicenses)
 
-  yield* Effect.forEach([platformDirectory, launcherDirectory], (directory) =>
-    fs.remove(directory, { recursive: true, force: true }),
+  yield* Effect.forEach(
+    [platformDirectory, launcherDirectory],
+    (directory) => fs.remove(directory, { recursive: true, force: true }),
+    { concurrency: 1 },
   )
 
-  yield* Effect.forEach([path.dirname(platformBinary), path.dirname(launcherScript), layout.artifacts], (directory) =>
-    fs.makeDirectory(directory, { recursive: true }),
+  yield* Effect.forEach(
+    [path.dirname(platformBinary), path.dirname(launcherScript), layout.artifacts],
+    (directory) => fs.makeDirectory(directory, { recursive: true }),
+    { concurrency: 1 },
   )
 
   yield* fs.copyFile(input.binary, platformBinary)
@@ -156,8 +154,12 @@ export const stage = Effect.fn("Release.stage")(function* (input: {
   yield* fs.copyFile(layout.license, path.join(launcherDirectory, "LICENSE"))
   yield* fs.copyFile(layout.readme, path.join(launcherDirectory, "README.md"))
   yield* fs.copy(layout.skills, path.join(launcherDirectory, "skills"))
-  yield* fs.writeFileString(path.join(platformDirectory, "package.json"), manifestJson(platformManifest(pkg, target)))
-  yield* fs.writeFileString(path.join(launcherDirectory, "package.json"), manifestJson(launcherManifest(pkg)))
+
+  const platformPackageJson = yield* Manifest.manifestJson(Manifest.platformManifest({ pkg, target }))
+  const launcherPackageJson = yield* Manifest.manifestJson(Manifest.launcherManifest(pkg))
+
+  yield* fs.writeFileString(path.join(platformDirectory, "package.json"), platformPackageJson)
+  yield* fs.writeFileString(path.join(launcherDirectory, "package.json"), launcherPackageJson)
 
   yield* run(
     ChildProcess.make(
@@ -171,15 +173,16 @@ export const stage = Effect.fn("Release.stage")(function* (input: {
         launcherScript,
         layout.launcherSource,
       ],
-      { cwd: layout.root },
+      { cwd: layout.root, forceKillAfter: "5 seconds" },
     ),
     "bun build (launcher)",
   )
 
-  const bundled = thirdPartyInputs(yield* readMetafile(layout.launcherMetafile))
+  const launcherInputs = yield* readMetafile(layout.launcherMetafile)
+  const bundled = thirdPartyInputs(launcherInputs)
 
   if (Array.isReadonlyArrayNonEmpty(bundled)) {
-    return yield* LauncherNotSelfContained.make({ inputs: bundled })
+    return yield* ReleaseError.LauncherNotSelfContained.make({ inputs: bundled })
   }
 
   yield* fs.chmod(launcherScript, executable)
@@ -200,33 +203,39 @@ export const stage = Effect.fn("Release.stage")(function* (input: {
   const archive = layout.archive(target)
 
   yield* run(
-    ChildProcess.make("tar", [
-      "-czf",
-      archive,
-      "-C",
-      path.dirname(platformBinary),
-      "efftui",
-      "-C",
-      platformDirectory,
-      "LICENSE",
-      noticesFile,
-      ...(Array.isReadonlyArrayNonEmpty(licenses) ? ["licenses"] : []),
-    ]),
+    ChildProcess.make(
+      "tar",
+      [
+        "-czf",
+        archive,
+        "-C",
+        path.dirname(platformBinary),
+        "efftui",
+        "-C",
+        platformDirectory,
+        "LICENSE",
+        noticesFile,
+        ...(Array.isReadonlyArrayNonEmpty(licenses) ? ["licenses"] : []),
+      ],
+      { forceKillAfter: "5 seconds" },
+    ),
     "tar",
   )
 
-  const expected = [
-    { entry: noticesFile, bytes: new TextEncoder().encode(input.notices) },
-    ...(yield* Effect.forEach(licenses, (file) =>
+  const licenseContents = yield* Effect.forEach(
+    licenses,
+    (file) =>
       Effect.map(fs.readFile(path.join(layout.bunLicenses, file)), (bytes) => ({
         entry: path.join("licenses", "bun", file),
         bytes,
       })),
-    )),
-  ]
+    { concurrency: 1 },
+  )
 
-  yield* expectContents(platformTarball, "package", expected)
-  yield* expectContents(archive, "", expected)
+  const expected = [{ entry: noticesFile, bytes: new TextEncoder().encode(input.notices) }, ...licenseContents]
+
+  yield* expectContents(platformTarball, { prefix: "package", expected })
+  yield* expectContents(archive, { prefix: "", expected })
 
   const staged: StagedTarget = { target, platformTarball, launcherTarball, archive }
 

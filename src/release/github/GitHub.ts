@@ -18,7 +18,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 
 import { AssetConflict, RequestFailed } from "./error.ts"
-import { AssetId, ReleaseId, Sha256 } from "./schema.ts"
+import * as GitHubSchema from "./schema.ts"
 
 const Repository = Schema.String.pipe(
   Schema.check(Schema.isPattern(/^[\w.-]+\/[\w.-]+$/)),
@@ -34,7 +34,7 @@ const UploadUrl = Schema.String.pipe(
 
 const DigestSha256 = Schema.String.pipe(
   Schema.decodeTo(
-    Sha256,
+    GitHubSchema.Sha256,
     SchemaTransformation.transform({
       decode: String.replace(/^sha256:/, ""),
       encode: (hex) => `sha256:${hex}`,
@@ -45,14 +45,14 @@ const DigestSha256 = Schema.String.pipe(
 const decodeDigest = Schema.decodeUnknownOption(DigestSha256)
 
 const AssetResponse = Schema.Struct({
-  id: AssetId,
+  id: GitHubSchema.AssetId,
   name: Schema.String,
   state: Schema.String,
-  digest: Schema.optional(Schema.NullOr(Schema.String)),
+  digest: Schema.String.pipe(Schema.NullOr, Schema.optional),
 })
 
 const ReleaseResponse = Schema.Struct({
-  id: ReleaseId,
+  id: GitHubSchema.ReleaseId,
   tag_name: Schema.String,
   html_url: Schema.String,
   upload_url: UploadUrl,
@@ -60,21 +60,21 @@ const ReleaseResponse = Schema.Struct({
 })
 
 export type RemoteAsset = {
-  readonly id: AssetId
+  readonly id: GitHubSchema.AssetId
   readonly name: string
   readonly uploaded: boolean
-  readonly digest: Option.Option<Sha256>
+  readonly digest: Option.Option<GitHubSchema.Sha256>
 }
 
 export type GitHubRelease = {
-  readonly id: ReleaseId
+  readonly id: GitHubSchema.ReleaseId
   readonly tag: string
   readonly url: string
   readonly uploadUrl: URL
   readonly assets: ReadonlyArray<RemoteAsset>
 }
 
-export type LocalAsset = { readonly name: string; readonly path: string; readonly sha256: Sha256 }
+export type LocalAsset = { readonly name: string; readonly path: string; readonly sha256: GitHubSchema.Sha256 }
 
 export type AssetOutcome = Data.TaggedEnum<{
   Uploaded: { readonly name: string }
@@ -105,9 +105,10 @@ const releaseOf = (response: typeof ReleaseResponse.Type): GitHubRelease => ({
 })
 
 const decodeRelease = (operation: Operation) => (response: HttpClientResponse.HttpClientResponse) =>
-  HttpClientResponse.schemaBodyJson(ReleaseResponse)(response).pipe(
-    Effect.map(releaseOf),
-    Effect.mapError((cause) => RequestFailed.make({ operation, cause })),
+  Function.pipe(
+    response,
+    HttpClientResponse.schemaBodyJson(ReleaseResponse),
+    Effect.mapBoth({ onSuccess: releaseOf, onFailure: (cause) => RequestFailed.make({ operation, cause }) }),
   )
 
 const compare = (remote: RemoteAsset, local: LocalAsset): Effect.Effect<AssetOutcome, AssetConflict> =>
@@ -155,7 +156,7 @@ export class GitHub extends Context.Service<
       asset: LocalAsset,
     ) => Effect.Effect<AssetOutcome, RequestFailed | AssetConflict | Config.ConfigError>
   }
->()("efftui/release/github/GitHub") {}
+>()("@markvella/efftui/release/github/GitHub") {}
 
 /** Requires HttpClient and FileSystem; reads its configuration on first use, not while the layer is built. */
 export const gitHubWithoutDependenciesLayer = Layer.effect(
@@ -165,13 +166,13 @@ export const gitHubWithoutDependenciesLayer = Layer.effect(
     const http = yield* HttpClient.HttpClient
     const configProvider = yield* ConfigProvider.ConfigProvider
 
-    const connection = yield* Effect.cached(
-      Effect.map(Settings.parse(configProvider), ({ token, repository, apiUrl }) => ({
-        releasesUrl: `${String.replace(/\/+$/, "")(apiUrl.href)}/repos/${repository}/releases`,
+    const connection = yield* Settings.parse(configProvider).pipe(
+      Effect.map((settings) => ({
+        releasesUrl: `${Function.pipe(settings.apiUrl.href, String.replace(/\/+$/, ""))}/repos/${settings.repository}/releases`,
         client: http.pipe(
           HttpClient.mapRequest(
             Function.flow(
-              HttpClientRequest.bearerToken(token),
+              HttpClientRequest.bearerToken(settings.token),
               HttpClientRequest.setHeader("X-GitHub-Api-Version", apiVersion),
               HttpClientRequest.accept("application/vnd.github+json"),
             ),
@@ -179,9 +180,13 @@ export const gitHubWithoutDependenciesLayer = Layer.effect(
           HttpClient.retryTransient({ schedule: Schedule.exponential("200 millis"), times: 3 }),
         ),
       })),
+      Effect.cached,
     )
 
-    const execute = Effect.fnUntraced(function* (operation: Operation, request: HttpClientRequest.HttpClientRequest) {
+    const sendRequest = Effect.fnUntraced(function* (
+      operation: Operation,
+      request: HttpClientRequest.HttpClientRequest,
+    ) {
       const { client } = yield* connection
 
       return yield* client.execute(request).pipe(Effect.mapError((cause) => RequestFailed.make({ operation, cause })))
@@ -192,7 +197,7 @@ export const gitHubWithoutDependenciesLayer = Layer.effect(
 
       const { releasesUrl } = yield* connection
       const request = HttpClientRequest.get(`${releasesUrl}/tags/${encodeURIComponent(tag)}`)
-      const response = yield* execute("findRelease", request)
+      const response = yield* sendRequest("findRelease", request)
 
       return yield* HttpClientResponse.matchStatus(response, {
         200: Function.flow(decodeRelease("findRelease"), Effect.map(Option.some)),
@@ -219,18 +224,18 @@ export const gitHubWithoutDependenciesLayer = Layer.effect(
         }),
       )
 
-      const response = yield* execute("createRelease", request)
+      const response = yield* sendRequest("createRelease", request)
 
       return yield* HttpClientResponse.matchStatus(response, {
         201: decodeRelease("createRelease"),
         422: Effect.fnUntraced(function* (taken) {
-          const existing = yield* findRelease(input.tag)
+          const existing = yield* findRelease(input.tag).pipe(Effect.map(Option.getOrUndefined))
 
-          if (Option.isSome(existing)) {
-            return existing.value
+          if (existing !== undefined) {
+            return existing
           }
 
-          return yield* unexpected("createRelease")(taken)
+          return yield* Function.pipe(taken, unexpected("createRelease"))
         }),
         orElse: unexpected("createRelease"),
       })
@@ -240,10 +245,10 @@ export const gitHubWithoutDependenciesLayer = Layer.effect(
       readonly tag: string
       readonly prerelease: boolean
     }) {
-      const existing = yield* findRelease(input.tag)
+      const existing = yield* findRelease(input.tag).pipe(Effect.map(Option.getOrUndefined))
 
-      if (Option.isSome(existing)) {
-        return existing.value
+      if (existing !== undefined) {
+        return existing
       }
 
       return yield* createRelease(input)
@@ -251,9 +256,13 @@ export const gitHubWithoutDependenciesLayer = Layer.effect(
 
     const uploadAsset = Effect.fn("GitHub.uploadAsset")(function* (
       release: GitHubRelease,
-      asset: LocalAsset,
-      onNameTaken: OnNameTaken,
+      input: {
+        readonly asset: LocalAsset
+        readonly onNameTaken: OnNameTaken
+      },
     ) {
+      const { asset, onNameTaken } = input
+
       yield* Effect.annotateCurrentSpan({ "asset.name": asset.name, "release.id": release.id })
 
       const bytes = yield* fs
@@ -265,7 +274,7 @@ export const gitHubWithoutDependenciesLayer = Layer.effect(
         HttpClientRequest.bodyUint8Array(bytes, "application/octet-stream"),
       )
 
-      const response = yield* execute("uploadAsset", request)
+      const response = yield* sendRequest("uploadAsset", request)
 
       return yield* HttpClientResponse.matchStatus(response, {
         201: () => Effect.succeed(AssetOutcome.Uploaded({ name: asset.name })),
@@ -278,7 +287,7 @@ export const gitHubWithoutDependenciesLayer = Layer.effect(
       yield* Effect.annotateCurrentSpan({ "asset.name": remote.name, "release.id": release.id })
 
       const { releasesUrl } = yield* connection
-      const response = yield* execute("deleteAsset", HttpClientRequest.delete(`${releasesUrl}/assets/${remote.id}`))
+      const response = yield* sendRequest("deleteAsset", HttpClientRequest.delete(`${releasesUrl}/assets/${remote.id}`))
 
       return yield* HttpClientResponse.matchStatus(response, {
         204: () => Effect.void,
@@ -287,38 +296,46 @@ export const gitHubWithoutDependenciesLayer = Layer.effect(
       })
     })
 
-    const settle = Effect.fnUntraced(function* (
+    const reconcileAsset = Effect.fnUntraced(function* (
       release: GitHubRelease,
-      asset: LocalAsset,
-      remote: Option.Option<RemoteAsset>,
-      onNameTaken: OnNameTaken,
+      input: {
+        readonly asset: LocalAsset
+        readonly remote: Option.Option<RemoteAsset>
+        readonly onNameTaken: OnNameTaken
+      },
     ): Effect.fn.Return<AssetOutcome, RequestFailed | AssetConflict | Config.ConfigError> {
-      if (Option.isNone(remote)) {
-        return yield* uploadAsset(release, asset, onNameTaken)
+      const { asset, onNameTaken } = input
+      const remote = Option.getOrUndefined(input.remote)
+
+      if (remote === undefined) {
+        return yield* uploadAsset(release, { asset, onNameTaken })
       }
 
-      if (remote.value.uploaded) {
-        return yield* compare(remote.value, asset)
+      if (remote.uploaded) {
+        return yield* compare(remote, asset)
       }
 
-      yield* deleteAsset(release, remote.value)
+      yield* deleteAsset(release, remote)
 
-      return yield* uploadAsset(release, asset, onNameTaken)
+      return yield* uploadAsset(release, { asset, onNameTaken })
     })
 
     const ensureAsset = Effect.fn("GitHub.ensureAsset")(function* (release: GitHubRelease, asset: LocalAsset) {
       const settleAfterReread: OnNameTaken = Effect.fnUntraced(function* () {
-        const current = yield* findRelease(release.tag)
+        const maybeCurrent = yield* findRelease(release.tag)
 
-        return yield* settle(
-          release,
+        return yield* reconcileAsset(release, {
           asset,
-          Option.flatMap(current, (found) => assetNamed(found, asset.name)),
-          unexpected("uploadAsset"),
-        )
+          remote: Option.flatMap(maybeCurrent, (current) => assetNamed(current, asset.name)),
+          onNameTaken: unexpected("uploadAsset"),
+        })
       })
 
-      return yield* settle(release, asset, assetNamed(release, asset.name), settleAfterReread)
+      return yield* reconcileAsset(release, {
+        asset,
+        remote: assetNamed(release, asset.name),
+        onNameTaken: settleAfterReread,
+      })
     })
 
     return GitHub.of({ ensureRelease, ensureAsset })

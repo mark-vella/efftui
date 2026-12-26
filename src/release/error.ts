@@ -1,3 +1,5 @@
+import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Schema from "effect/Schema"
 
 import { CommitSha } from "./git/Git.ts"
@@ -54,7 +56,7 @@ export class CommandFailed extends Schema.TaggedError<CommandFailed, { readonly 
   {
     command: Schema.String,
     detail: Schema.String,
-    cause: Schema.optional(Schema.Defect()),
+    cause: Schema.Defect().pipe(Schema.optional),
   },
 ) {
   override get message() {
@@ -74,7 +76,7 @@ export class StagedFileMissing extends Schema.TaggedError<StagedFileMissing, { r
   },
 ) {
   override get message() {
-    return `Staged files are missing for ${this.names.join(", ")}; build and download every target first`
+    return `Staged files are missing for ${Array.join(this.names, ", ")}; build and download every target first`
   }
 }
 
@@ -95,7 +97,7 @@ export class RegistryUnavailable extends Schema.TaggedError<RegistryUnavailable,
   "Release.RegistryUnavailable",
   {
     packageName: Schema.String,
-    status: Schema.optional(Schema.Int),
+    status: Schema.Int.pipe(Schema.optional),
     cause: Schema.Defect(),
   },
 ) {
@@ -191,6 +193,8 @@ export class TagNotCreated extends Schema.TaggedError<TagNotCreated, { readonly 
   }
 }
 
+export type NoticeProblem = typeof NoticeProblem.Type
+
 export const NoticeProblem = Schema.TaggedUnion({
   Unlisted: { name: Schema.String, version: Schema.String },
   VersionMismatch: { name: Schema.String, installed: Schema.String, recorded: Schema.String },
@@ -202,8 +206,6 @@ export const NoticeProblem = Schema.TaggedUnion({
   UnclaimedOwnNotice: { file: Schema.String },
   MissingText: { name: Schema.String, file: Schema.String },
 })
-
-export type NoticeProblem = typeof NoticeProblem.Type
 
 const describeProblem = NoticeProblem.match({
   Unlisted: (problem) => `${problem.name}@${problem.version} ships but has no inventory entry for this target`,
@@ -226,11 +228,11 @@ export class NoticeInventoryMismatch extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Release.NoticeInventoryMismatch", { target: Schema.String, problems: Schema.Array(NoticeProblem) }) {
   override get message() {
-    return `Third-party notices for ${this.target} are incomplete:\n${this.problems
-      .map((problem) => `- ${describeProblem(problem)}`)
-      .join(
-        "\n",
-      )}\nUpdate src/release/notices/inventory.ts and its texts; docs/third-party-notices.md explains each entry.`
+    return `Third-party notices for ${this.target} are incomplete:\n${Function.pipe(
+      this.problems,
+      Array.map((problem) => `- ${describeProblem(problem)}`),
+      Array.join("\n"),
+    )}\nUpdate src/release/notices/inventory.ts and its texts; docs/third-party-notices.md explains each entry.`
   }
 }
 
@@ -239,7 +241,7 @@ export class LauncherNotSelfContained extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Release.LauncherNotSelfContained", { inputs: Schema.Array(Schema.String) }) {
   override get message() {
-    return `The launcher bundles third-party code from ${this.inputs.join(", ")}; it must import only node: built-ins, because its package carries no third-party notices`
+    return `The launcher bundles third-party code from ${Array.join(this.inputs, ", ")}; it must import only node: built-ins, because its package carries no third-party notices`
   }
 }
 

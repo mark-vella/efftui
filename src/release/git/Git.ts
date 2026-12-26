@@ -11,21 +11,25 @@ import type { SimpleGit, SimpleGitOptions } from "simple-git"
 
 import { CommandFailed } from "./error.ts"
 
-export const CommitSha = Schema.String.pipe(Schema.check(Schema.isPattern(/^[0-9a-f]{40}$/)), Schema.brand("CommitSha"))
-
 export type CommitSha = typeof CommitSha.Type
 
-export const BranchName = Schema.NonEmptyString.pipe(Schema.brand("BranchName"))
+export const CommitSha = Schema.String.pipe(Schema.check(Schema.isPattern(/^[0-9a-f]{40}$/)), Schema.brand("CommitSha"))
 
 export type BranchName = typeof BranchName.Type
 
-export const TagName = Schema.NonEmptyString.pipe(Schema.brand("TagName"))
+export const BranchName = Schema.NonEmptyString.pipe(Schema.brand("BranchName"))
 
 export type TagName = typeof TagName.Type
+
+export const TagName = Schema.NonEmptyString.pipe(Schema.brand("TagName"))
 
 export type WorktreeStatus = { readonly branch: Option.Option<BranchName>; readonly clean: boolean }
 
 type Operation = CommandFailed["operation"]
+
+const decodeCommitSha = Schema.decodeEffect(CommitSha)
+
+const decodeCurrentBranch = Schema.decodeEffect(Schema.OptionFromNullOr(BranchName))
 
 const pinnedConfig = [
   "column.ui=never",
@@ -35,14 +39,14 @@ const pinnedConfig = [
   "push.followTags=false",
 ]
 
-const everyNonZeroExitFails: SimpleGitOptions["errors"] = (error, { exitCode, stdOut, stdErr }) => {
-  if (error !== undefined || exitCode === 0) {
+const everyNonZeroExitFails: SimpleGitOptions["errors"] = (error, result) => {
+  if (error !== undefined || result.exitCode === 0) {
     return error
   }
 
-  const output = Buffer.concat([...stdOut, ...stdErr])
+  const output = Buffer.concat([...result.stdOut, ...result.stdErr])
 
-  return output.length > 0 ? output : Buffer.from(`git exited with code ${exitCode}`)
+  return output.length > 0 ? output : Buffer.from(`git exited with code ${result.exitCode}`)
 }
 
 const plainGitEnvironment = [
@@ -55,7 +59,7 @@ const plainGitEnvironment = [
 
 const make = Effect.fnUntraced(function* (
   options: Partial<SimpleGitOptions>,
-  env: Option.Option<Record<string, string>>,
+  maybeEnv: Option.Option<Record<string, string>>,
 ) {
   const client = yield* Effect.try({
     try: () => {
@@ -68,7 +72,7 @@ const make = Effect.fnUntraced(function* (
         errors: everyNonZeroExitFails,
       })
 
-      return Option.match(env, { onNone: () => git, onSome: (variables) => git.env(variables) })
+      return Option.match(maybeEnv, { onNone: () => git, onSome: (variables) => git.env(variables) })
     },
     catch: (cause) => CommandFailed.make({ operation: "open", cause }),
   })
@@ -82,38 +86,37 @@ const make = Effect.fnUntraced(function* (
   const commitOf = (operation: Operation, revision: string) =>
     use(operation, (git) => git.revparse([revision])).pipe(
       Effect.flatMap((output) =>
-        Schema.decodeEffect(CommitSha)(output.trim()).pipe(
-          Effect.mapError((cause) => CommandFailed.make({ operation, cause })),
-        ),
+        decodeCommitSha(output.trim()).pipe(Effect.mapError((cause) => CommandFailed.make({ operation, cause }))),
       ),
     )
 
   const status = Effect.gen(function* () {
     const result = yield* use("status", (git) => git.status())
 
-    const branch = yield* Schema.decodeEffect(Schema.OptionFromNullOr(BranchName))(
-      result.detached ? null : result.current,
-    ).pipe(Effect.mapError((cause) => CommandFailed.make({ operation: "status", cause })))
+    const branch = yield* decodeCurrentBranch(result.detached ? null : result.current).pipe(
+      Effect.mapError((cause) => CommandFailed.make({ operation: "status", cause })),
+    )
 
     return { branch, clean: result.isClean() }
   }).pipe(Effect.withSpan("Git.status"))
 
   const headCommit = commitOf("headCommit", "HEAD").pipe(Effect.withSpan("Git.headCommit"))
 
-  const headSubject = Effect.gen(function* () {
-    const output = yield* use("headSubject", (git) => git.raw(["log", "-1", "--format=%s"]))
-
-    return output.trim()
-  }).pipe(Effect.withSpan("Git.headSubject"))
+  const headSubject = use("headSubject", (git) => git.raw(["log", "-1", "--format=%s"])).pipe(
+    Effect.map((output) => output.trim()),
+    Effect.withSpan("Git.headSubject"),
+  )
 
   const tagCommit = Effect.fn("Git.tagCommit")(function* (tag: TagName) {
     yield* Effect.annotateCurrentSpan({ tag })
 
     const tags = yield* use("tagCommit", (git) => git.tags())
 
-    return Array.contains(tags.all, tag)
-      ? Option.some(yield* commitOf("tagCommit", `refs/tags/${tag}^{commit}`))
-      : Option.none()
+    if (!Array.contains(tags.all, tag)) {
+      return Option.none()
+    }
+
+    return yield* commitOf("tagCommit", `refs/tags/${tag}^{commit}`).pipe(Effect.asSome)
   })
 
   const commitFile = Effect.fn("Git.commitFile")(function* (input: {
@@ -189,7 +192,7 @@ export class Git extends Context.Service<
     }) => Effect.Effect<void, CommandFailed>
     readonly push: (input: { readonly branch: BranchName; readonly tag: TagName }) => Effect.Effect<void, CommandFailed>
   }
->()("efftui/release/git/Git") {}
+>()("@markvella/efftui/release/git/Git") {}
 
 /**
  * The repository at `directory`, with the user's git configuration. That configuration cannot change the output this

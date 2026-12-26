@@ -1,6 +1,7 @@
 import * as Array from "effect/Array"
 import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 import * as Argument from "effect/cli/Argument"
@@ -10,7 +11,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 
-import { PublishOutcome, Release, releaseLayer } from "./Release.ts"
+import * as Release from "./Release.ts"
 import { gitLayer } from "./git/Git.ts"
 import { gitHubLayer } from "./github/GitHub.ts"
 import { Version } from "./model.ts"
@@ -21,7 +22,7 @@ export const layer = Layer.unwrap(
     const path = yield* Path.Path
     const root = path.resolve(".")
 
-    return releaseLayer(root).pipe(Layer.provide([gitLayer(root), gitHubLayer, FetchHttpClient.layer]))
+    return Release.releaseLayer(root).pipe(Layer.provide([gitLayer(root), gitHubLayer, FetchHttpClient.layer]))
   }),
 ).pipe(Layer.provideMerge([BunServices.layer, BunCrypto.layer]))
 
@@ -43,7 +44,7 @@ const versionCommand = Command.make(
     ),
   },
   Effect.fn(function* (input) {
-    const release = yield* Release
+    const release = yield* Release.Release
 
     yield* release.version(input)
   }),
@@ -53,7 +54,7 @@ const buildCommand = Command.make(
   "build",
   { tag },
   Effect.fn(function* (input) {
-    const release = yield* Release
+    const release = yield* Release.Release
     const staged = yield* release.build(input)
 
     yield* Console.log(`Staged ${staged.platformTarball}, ${staged.launcherTarball} and ${staged.archive}`)
@@ -64,7 +65,7 @@ const checkCommand = Command.make(
   "check",
   { tag },
   Effect.fn(function* (input) {
-    const release = yield* Release
+    const release = yield* Release.Release
 
     yield* release.check(input)
     yield* Console.log("Checks passed: gate and perf:cpu")
@@ -79,7 +80,7 @@ const smokeCommand = Command.make(
   "smoke",
   { tag },
   Effect.fn(function* (input) {
-    const release = yield* Release
+    const release = yield* Release.Release
 
     yield* release.smoke(input)
     yield* Console.log(
@@ -102,18 +103,23 @@ const publishCommand = Command.make(
     ),
   },
   Effect.fn(function* (input) {
-    const release = yield* Release
+    const release = yield* Release.Release
     const outcomes = yield* release.publish(input)
 
-    yield* Effect.forEach(outcomes, (outcome) =>
-      Console.log(
-        PublishOutcome.$match(outcome, {
-          Published: ({ name }) => `Published ${name}`,
-          AlreadyPublished: ({ name }) => `Already published ${name}`,
-          DryRun: ({ name, alreadyPublished }) =>
-            alreadyPublished ? `Checked ${name} (dry run; npm already has this version)` : `Checked ${name} (dry run)`,
-        }),
-      ),
+    yield* Effect.forEach(
+      outcomes,
+      (outcome) =>
+        Console.log(
+          Release.PublishOutcome.$match(outcome, {
+            Published: (published) => `Published ${published.name}`,
+            AlreadyPublished: (published) => `Already published ${published.name}`,
+            DryRun: (checked) =>
+              checked.alreadyPublished
+                ? `Checked ${checked.name} (dry run; npm already has this version)`
+                : `Checked ${checked.name} (dry run)`,
+          }),
+        ),
+      { concurrency: 1 },
     )
   }),
 ).pipe(Command.withDescription("Publish every staged platform package, then the launcher package, to npm"))
@@ -122,13 +128,14 @@ const githubCommand = Command.make(
   "github",
   { tag: Flag.String("tag").pipe(Flag.withDescription("The pushed release tag, v<version>")) },
   Effect.fn(function* (input) {
-    const release = yield* Release
+    const release = yield* Release.Release
     const published = yield* release.github(input)
 
     yield* Console.log(
-      `Released ${published.release.url} with ${Array.join(
-        Array.map(published.assets, (asset) => asset.name),
-        ", ",
+      `Released ${published.release.url} with ${Function.pipe(
+        published.assets,
+        Array.map((asset) => asset.name),
+        Array.join(", "),
       )}`,
     )
   }),
