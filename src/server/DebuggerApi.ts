@@ -6,24 +6,7 @@ import * as HttpApiGroup from "effect/http-api/HttpApiGroup"
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema"
 import * as OpenApi from "effect/http-api/OpenApi"
 
-import {
-  AgentControlDisabled,
-  AttachmentGeneration,
-  AuthorityId,
-  CommandBusy,
-  Consumer,
-  DebuggerStatus,
-  Dialect,
-  LeaseHeld,
-  LeaseNotHeld,
-  LeaseGeneration,
-  LeaseToken,
-  NotAttached,
-  NotPaused,
-  OutcomeUnknown,
-  PauseGeneration,
-  StaleState,
-} from "@efftui/debugger/domain.ts"
+import * as DebuggerDomain from "@efftui/debugger/domain.ts"
 import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { ConsumerFromLabel } from "@efftui/session/consumer.ts"
 import { SessionRequestFailed } from "@efftui/session/error.ts"
@@ -49,22 +32,24 @@ export const RemoteValueView = Schema.TaggedUnion({
   Reference: { display: Schema.String, objectId: RemoteObjectId },
 })
 
+export type VariableView = typeof VariableView.Type
+
 export const VariableView = Schema.Struct({ name: Schema.String, value: RemoteValueView })
 
-export type VariableView = typeof VariableView.Type
+export type SpanFrameView = typeof SpanFrameView.Type
 
 export const SpanFrameView = Schema.TaggedUnion({
   Span: {
     spanId: Schema.String,
     traceId: Schema.String,
     name: Schema.String,
-    location: Schema.OptionFromNullOr(SourceLocation),
+    location: SourceLocation.pipe(Schema.OptionFromNullOr),
     attributes: Schema.Array(VariableView),
   },
   ExternalSpan: { spanId: Schema.String, traceId: Schema.String },
 })
 
-export type SpanFrameView = typeof SpanFrameView.Type
+export type FiberView = typeof FiberView.Type
 
 /**
  * `firstSeenAt` is when the debugger first saw the fiber run; `span`, `location` and `attributes` are those of its
@@ -78,17 +63,15 @@ export const FiberView = Schema.Struct({
   children: Schema.Array(FiberId),
   firstSeenAt: Schema.DateTimeUtc,
   seenFor: Schema.Duration,
-  span: Schema.OptionFromNullOr(Schema.String),
-  location: Schema.OptionFromNullOr(SourceLocation),
+  span: Schema.String.pipe(Schema.OptionFromNullOr),
+  location: SourceLocation.pipe(Schema.OptionFromNullOr),
   attributes: Schema.Array(VariableView),
 })
 
-export type FiberView = typeof FiberView.Type
-
 const captured = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
   Schema.Struct({
-    attachmentGeneration: AttachmentGeneration,
-    pauseGeneration: PauseGeneration,
+    attachmentGeneration: DebuggerDomain.AttachmentGeneration,
+    pauseGeneration: DebuggerDomain.PauseGeneration,
     ...fields,
     meta: ListMeta,
   })
@@ -103,12 +86,12 @@ export const FibersView = captured({ fibers: Schema.Array(FiberView) })
 
 /** What a defect pause revealed: where the defect was raised and its values. Empty at any other pause. */
 export const RevealView = captured({
-  location: Schema.OptionFromNullOr(SourceLocation),
+  location: SourceLocation.pipe(Schema.OptionFromNullOr),
   values: Schema.Array(VariableView),
 })
 
 export const ObjectView = Schema.Struct({
-  pauseGeneration: PauseGeneration,
+  pauseGeneration: DebuggerDomain.PauseGeneration,
   variables: Schema.Array(VariableView),
   meta: ListMeta,
 })
@@ -117,25 +100,25 @@ export const ObjectView = Schema.Struct({
  * `leaseGeneration` and `authorityId` number the lease like `DebuggerStatus`; a session that predates them omits them.
  */
 export const LeaseView = Schema.Struct({
-  leaseToken: LeaseToken,
-  leaseGeneration: Schema.OptionFromOptionalKey(LeaseGeneration),
-  authorityId: Schema.OptionFromOptionalKey(AuthorityId),
+  leaseToken: DebuggerDomain.LeaseToken,
+  leaseGeneration: Schema.OptionFromOptionalKey(DebuggerDomain.LeaseGeneration),
+  authorityId: Schema.OptionFromOptionalKey(DebuggerDomain.AuthorityId),
 })
+
+export type AttachView = typeof AttachView.Type
 
 /**
  * `leaseToken`, `leaseGeneration` and `authorityId` are those of the lease the attachment is held under, acquired by
  * the attach when the request carried none. A session that predates `leaseGeneration` and `authorityId` omits them.
  */
 export const AttachView = Schema.Struct({
-  leaseToken: LeaseToken,
-  leaseGeneration: Schema.OptionFromOptionalKey(LeaseGeneration),
-  authorityId: Schema.OptionFromOptionalKey(AuthorityId),
-  attachmentGeneration: AttachmentGeneration,
-  dialect: Dialect,
+  leaseToken: DebuggerDomain.LeaseToken,
+  leaseGeneration: Schema.OptionFromOptionalKey(DebuggerDomain.LeaseGeneration),
+  authorityId: Schema.OptionFromOptionalKey(DebuggerDomain.AuthorityId),
+  attachmentGeneration: DebuggerDomain.AttachmentGeneration,
+  dialect: DebuggerDomain.Dialect,
   foundPauseOnDefects: Schema.Boolean,
 })
-
-export type AttachView = typeof AttachView.Type
 
 export class ConsumerRequired extends Schema.TaggedError<ConsumerRequired, { readonly brand: unique symbol }>()(
   "ConsumerRequired",
@@ -149,7 +132,7 @@ export class ConsumerRequired extends Schema.TaggedError<ConsumerRequired, { rea
 
 export class AgentControlReserved extends Schema.TaggedError<AgentControlReserved, { readonly brand: unique symbol }>()(
   "AgentControlReserved",
-  { consumer: Consumer },
+  { consumer: DebuggerDomain.Consumer },
   { httpApiStatus: 403 },
 ) {
   override get message() {
@@ -188,8 +171,8 @@ export class DebuggerAlreadyAttached extends Schema.TaggedError<
 
 const InstrumentationOwner = Schema.TaggedUnion({
   ForeignInstrumentation: {
-    owner: Schema.OptionFromNullOr(Schema.String),
-    version: Schema.OptionFromNullOr(Schema.Finite),
+    owner: Schema.String.pipe(Schema.OptionFromNullOr),
+    version: Schema.Finite.pipe(Schema.OptionFromNullOr),
   },
   CurrentFiberHookTaken: {},
 })
@@ -200,8 +183,8 @@ export class InstrumentationConflict extends Schema.TaggedError<
 >()("InstrumentationConflict", { reason: InstrumentationOwner }, { httpApiStatus: 409 }) {
   override get message() {
     return InstrumentationOwner.match(this.reason, {
-      ForeignInstrumentation: ({ owner }) =>
-        `another Effect instrumentation is installed in the debuggee (owner ${Option.getOrElse(owner, () => "unknown")})`,
+      ForeignInstrumentation: (foreign) =>
+        `another Effect instrumentation is installed in the debuggee (owner ${Option.getOrElse(foreign.owner, () => "unknown")})`,
       CurrentFiberHookTaken: () => "another tool holds Effect's current-fiber hook",
     })
   }
@@ -221,8 +204,8 @@ const InspectorFailure = Schema.TaggedUnion({
   InspectorDisconnected: { method: Schema.String },
   InspectorCommandFailed: {
     method: Schema.String,
-    code: Schema.OptionFromNullOr(Schema.Int),
-    detail: Schema.OptionFromNullOr(Schema.String),
+    code: Schema.Int.pipe(Schema.OptionFromNullOr),
+    detail: Schema.String.pipe(Schema.OptionFromNullOr),
   },
   InspectorTimedOut: { method: Schema.String, timeout: Schema.Duration },
   InspectorUnresponsive: { url: Schema.String, timeout: Schema.Duration },
@@ -236,50 +219,53 @@ export class InspectorError extends Schema.TaggedError<InspectorError, { readonl
 ) {
   override get message() {
     return InspectorFailure.match(this.reason, {
-      InspectorConnectFailed: ({ url }) =>
-        `could not connect to the inspector at ${url}; check that the program is running and that this is its current inspector URL`,
-      InspectorDisconnected: ({ method }) => `the debuggee disconnected during ${method}`,
-      InspectorCommandFailed: ({ method, code, detail }) => {
-        const reportedCode = Option.match(code, { onNone: () => "", onSome: (value) => ` (code ${value})` })
+      InspectorConnectFailed: (connectFailed) =>
+        `could not connect to the inspector at ${connectFailed.url}; check that the program is running and that this is its current inspector URL`,
+      InspectorDisconnected: (disconnected) => `the debuggee disconnected during ${disconnected.method}`,
+      InspectorCommandFailed: (commandFailed) => {
+        const reportedCode = Option.match(commandFailed.code, {
+          onNone: () => "",
+          onSome: (value) => ` (code ${value})`,
+        })
 
-        return `${method} was refused${reportedCode}: ${Option.getOrElse(detail, () => "no reason given")}`
+        return `${commandFailed.method} was refused${reportedCode}: ${Option.getOrElse(commandFailed.detail, () => "no reason given")}`
       },
-      InspectorTimedOut: ({ method, timeout }) =>
-        `${method} got no answer within ${Duration.format(timeout)}; whether the debuggee acted on the request is unknown`,
-      InspectorUnresponsive: ({ url, timeout }) =>
-        `the debuggee at ${url} did not answer within ${Duration.format(timeout)} (another debugger may be holding it paused)`,
-      InspectorResponseInvalid: ({ method }) =>
-        `the reply to ${method} could not be read; whether the debuggee acted on the request is unknown`,
+      InspectorTimedOut: (timedOut) =>
+        `${timedOut.method} got no answer within ${Duration.format(timedOut.timeout)}; whether the debuggee acted on the request is unknown`,
+      InspectorUnresponsive: (unresponsive) =>
+        `the debuggee at ${unresponsive.url} did not answer within ${Duration.format(unresponsive.timeout)} (another debugger may be holding it paused)`,
+      InspectorResponseInvalid: (responseInvalid) =>
+        `the reply to ${responseInvalid.method} could not be read; whether the debuggee acted on the request is unknown`,
     })
   }
 }
 
-const leaseHeaders = { [LeaseHeader]: Schema.optionalKey(LeaseToken) }
+const leaseHeaders = { [LeaseHeader]: DebuggerDomain.LeaseToken.pipe(Schema.optionalKey) }
 
-const heldLeaseHeaders = { [LeaseHeader]: LeaseToken }
+const heldLeaseHeaders = { [LeaseHeader]: DebuggerDomain.LeaseToken }
 
 const conflict = HttpApiSchema.status(409)
 
-const notAttached = NotAttached.pipe(conflict)
+const notAttached = DebuggerDomain.NotAttached.pipe(conflict)
 
-const notPaused = NotPaused.pipe(conflict)
+const notPaused = DebuggerDomain.NotPaused.pipe(conflict)
 
-const leaseHeld = LeaseHeld.pipe(conflict)
+const leaseHeld = DebuggerDomain.LeaseHeld.pipe(conflict)
 
-const leaseNotHeld = LeaseNotHeld.pipe(HttpApiSchema.status(410))
+const leaseNotHeld = DebuggerDomain.LeaseNotHeld.pipe(HttpApiSchema.status(410))
 
-const agentControlDisabled = AgentControlDisabled.pipe(HttpApiSchema.status(403))
+const agentControlDisabled = DebuggerDomain.AgentControlDisabled.pipe(HttpApiSchema.status(403))
 
-const staleState = StaleState.pipe(conflict)
+const staleState = DebuggerDomain.StaleState.pipe(conflict)
 
-const commandBusy = CommandBusy.pipe(conflict)
+const commandBusy = DebuggerDomain.CommandBusy.pipe(conflict)
 
-const outcomeUnknown = OutcomeUnknown.pipe(HttpApiSchema.status(504))
+const outcomeUnknown = DebuggerDomain.OutcomeUnknown.pipe(HttpApiSchema.status(504))
 
 /** Complete reads preserve the authority capture; the default stays within the agent response budget. */
 export const CaptureDetail = Schema.Literals(["budgeted", "complete"])
 
-const captureQuery = { detail: Schema.optionalKey(CaptureDetail) }
+const captureQuery = { detail: CaptureDetail.pipe(Schema.optionalKey) }
 
 const captureErrors = [notAttached, notPaused, InspectorError, InstrumentationFailed]
 
@@ -294,7 +280,7 @@ export class DebuggerGroup extends HttpApiGroup.make("debugger")
   .add(
     HttpApiEndpoint.get("status", "/api/debugger", {
       headers: leaseHeaders,
-      success: DebuggerStatus,
+      success: DebuggerDomain.DebuggerStatus,
       error: SessionRequestFailed,
     }),
     HttpApiEndpoint.get("context", "/api/debugger/context", {
@@ -323,13 +309,13 @@ export class DebuggerGroup extends HttpApiGroup.make("debugger")
     }),
     HttpApiEndpoint.get("object", "/api/debugger/objects/:objectId", {
       params: { objectId: RemoteObjectId },
-      query: { pauseGeneration: PauseGeneration, ...captureQuery },
+      query: { pauseGeneration: DebuggerDomain.PauseGeneration, ...captureQuery },
       headers: leaseHeaders,
       success: ObjectView,
       error: [notAttached, notPaused, staleState, InspectorError, SessionRequestFailed],
     }),
     HttpApiEndpoint.post("acquire", "/api/debugger/lease", {
-      payload: Schema.Struct({ consumer: Consumer }),
+      payload: Schema.Struct({ consumer: DebuggerDomain.Consumer }),
       success: LeaseView,
       error: [leaseHeld, agentControlDisabled, commandBusy, SessionRequestFailed],
     }),
@@ -343,7 +329,7 @@ export class DebuggerGroup extends HttpApiGroup.make("debugger")
     }),
     HttpApiEndpoint.post("attach", "/api/debugger/attach", {
       headers: leaseHeaders,
-      payload: Schema.Struct({ url: Schema.String, consumer: Schema.optionalKey(Consumer) }),
+      payload: Schema.Struct({ url: Schema.String, consumer: DebuggerDomain.Consumer.pipe(Schema.optionalKey) }),
       success: AttachView,
       error: [
         ConsumerRequired,
@@ -365,27 +351,30 @@ export class DebuggerGroup extends HttpApiGroup.make("debugger")
     }),
     HttpApiEndpoint.post("pause", "/api/debugger/pause", {
       headers: leaseHeaders,
-      payload: Schema.Struct({ attachmentGeneration: AttachmentGeneration }),
+      payload: Schema.Struct({ attachmentGeneration: DebuggerDomain.AttachmentGeneration }),
       error: [...commandErrors, SessionRequestFailed],
     }),
     HttpApiEndpoint.post("resume", "/api/debugger/resume", {
       headers: leaseHeaders,
-      payload: Schema.Struct({ attachmentGeneration: AttachmentGeneration }),
+      payload: Schema.Struct({ attachmentGeneration: DebuggerDomain.AttachmentGeneration }),
       error: [...commandErrors, SessionRequestFailed],
     }),
     HttpApiEndpoint.post("interrupt", "/api/debugger/fibers/:fiberId/interrupt", {
       params: { fiberId: FiberId },
       headers: leaseHeaders,
-      payload: Schema.Struct({ attachmentGeneration: AttachmentGeneration, pauseGeneration: PauseGeneration }),
+      payload: Schema.Struct({
+        attachmentGeneration: DebuggerDomain.AttachmentGeneration,
+        pauseGeneration: DebuggerDomain.PauseGeneration,
+      }),
       error: [...commandErrors, notPaused, FiberNotFound, InstrumentationFailed, SessionRequestFailed],
     }),
     HttpApiEndpoint.put("pauseOnDefects", "/api/debugger/pause-on-defects", {
       headers: leaseHeaders,
-      payload: Schema.Struct({ enabled: Schema.Boolean, attachmentGeneration: AttachmentGeneration }),
+      payload: Schema.Struct({ enabled: Schema.Boolean, attachmentGeneration: DebuggerDomain.AttachmentGeneration }),
       error: [...commandErrors, InstrumentationFailed, SessionRequestFailed],
     }),
     HttpApiEndpoint.put("agentControl", "/api/debugger/agent-control", {
-      headers: { [ConsumerHeader]: Schema.optionalKey(ConsumerFromLabel) },
+      headers: { [ConsumerHeader]: ConsumerFromLabel.pipe(Schema.optionalKey) },
       payload: Schema.Struct({ enabled: Schema.Boolean }),
       error: [AgentControlReserved, SessionRequestFailed],
     }),

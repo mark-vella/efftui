@@ -1,80 +1,84 @@
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 
 import { DebugAuthority, RemoteLeaseAdmission } from "@efftui/debugger/DebugAuthority.ts"
-import { SpanFrame } from "@efftui/debugger/EffectDebugger.ts"
-import type { FiberInfo, Variable } from "@efftui/debugger/EffectDebugger.ts"
+import * as EffectDebugger from "@efftui/debugger/EffectDebugger.ts"
 import { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
-import { consumerLabel, LeaseNotHeld } from "@efftui/debugger/domain.ts"
-import type { Consumer, LeaseToken } from "@efftui/debugger/domain.ts"
+import * as DebuggerDomain from "@efftui/debugger/domain.ts"
 import { Api } from "@efftui/server/Api.ts"
 import * as DebuggerApi from "@efftui/server/DebuggerApi.ts"
-import { clippedCount, clipText, encodedSize, fit, ResponseByteBudget } from "@efftui/server/budget.ts"
-import type { Clipped } from "@efftui/server/budget.ts"
+import * as Budget from "@efftui/server/budget.ts"
 import { EventStreamConsumers } from "@efftui/server/events.ts"
 import * as DebuggerErrors from "@efftui/server/handlers/debugger-errors.ts"
 import { unnamedAgent } from "@efftui/session/consumer.ts"
 
-const leaseOf = (headers: { readonly [DebuggerApi.LeaseHeader]?: LeaseToken | undefined }) =>
+const leaseOf = (headers: { readonly [DebuggerApi.LeaseHeader]?: DebuggerDomain.LeaseToken | undefined }) =>
   Option.fromUndefinedOr(headers[DebuggerApi.LeaseHeader])
 
-const clippedVariable = ({ name, value }: Variable): Clipped<DebuggerApi.VariableView> => {
-  const clippedName = clipText(name)
-  const display = clipText(value.display)
+const clippedVariable = (variable: EffectDebugger.Variable): Budget.Clipped<DebuggerApi.VariableView> => {
+  const clippedName = Budget.clipText(variable.name)
+  const display = Budget.clipText(variable.value.display)
 
   return {
-    value: { name: clippedName.value, value: { ...value, display: display.value } },
+    value: { name: clippedName.value, value: { ...variable.value, display: display.value } },
     clipped: clippedName.clipped + display.clipped,
   }
 }
 
-const valuesOf = <A>(clipped: ReadonlyArray<Clipped<A>>) => Array.map(clipped, ({ value }) => value)
+const valuesOf = <A>(clipped: ReadonlyArray<Budget.Clipped<A>>) => Array.map(clipped, (entry) => entry.value)
 
-const clippedFrame = SpanFrame.$match({
-  Span: ({ spanId, traceId, name, location, attributes }): Clipped<DebuggerApi.SpanFrameView> => {
-    const clippedName = clipText(name)
-    const clippedAttributes = Array.map(attributes, clippedVariable)
+const clippedFrame = EffectDebugger.SpanFrame.$match({
+  Span: (span): Budget.Clipped<DebuggerApi.SpanFrameView> => {
+    const clippedName = Budget.clipText(span.name)
+    const clippedAttributes = Array.map(span.attributes, clippedVariable)
 
     return {
       value: DebuggerApi.SpanFrameView.cases.Span.make({
-        spanId,
-        traceId,
+        spanId: span.spanId,
+        traceId: span.traceId,
         name: clippedName.value,
-        location,
+        location: span.location,
         attributes: valuesOf(clippedAttributes),
       }),
-      clipped: clippedName.clipped + clippedCount(clippedAttributes),
+      clipped: clippedName.clipped + Budget.clippedCount(clippedAttributes),
     }
   },
-  ExternalSpan: ({ spanId, traceId }): Clipped<DebuggerApi.SpanFrameView> => ({
-    value: DebuggerApi.SpanFrameView.cases.ExternalSpan.make({ spanId, traceId }),
+  ExternalSpan: (externalSpan): Budget.Clipped<DebuggerApi.SpanFrameView> => ({
+    value: DebuggerApi.SpanFrameView.cases.ExternalSpan.make({
+      spanId: externalSpan.spanId,
+      traceId: externalSpan.traceId,
+    }),
     clipped: 0,
   }),
 })
 
-const clippedFiber = (fiber: FiberInfo): Clipped<DebuggerApi.FiberView> => {
+const clippedFiber = (fiber: EffectDebugger.FiberInfo): Budget.Clipped<DebuggerApi.FiberView> => {
   const attributes = Array.map(fiber.attributes, clippedVariable)
 
-  return { value: { ...fiber, attributes: valuesOf(attributes) }, clipped: clippedCount(attributes) }
+  return { value: { ...fiber, attributes: valuesOf(attributes) }, clipped: Budget.clippedCount(attributes) }
 }
 
-const variableSize = encodedSize(DebuggerApi.VariableView)
+const variableSize = Budget.encodedSize(DebuggerApi.VariableView)
 
-const frameSize = encodedSize(DebuggerApi.SpanFrameView)
+const frameSize = Budget.encodedSize(DebuggerApi.SpanFrameView)
 
-const fiberSize = encodedSize(DebuggerApi.FiberView)
-
-const fitted = <A>(items: ReadonlyArray<Clipped<A>>, size: (item: A) => number) =>
-  fit(items, items.length, ResponseByteBudget, size)
+const fiberSize = Budget.encodedSize(DebuggerApi.FiberView)
 
 const captureList = <A>(
   items: ReadonlyArray<A>,
-  detail: typeof DebuggerApi.CaptureDetail.Type | undefined,
-  clip: (item: A) => Clipped<A>,
-  size: (item: A) => number,
+  {
+    detail,
+    clip,
+    size,
+  }: {
+    readonly detail: typeof DebuggerApi.CaptureDetail.Type | undefined
+    readonly clip: (item: A) => Budget.Clipped<A>
+    readonly size: (item: A) => number
+  },
 ) =>
   detail === "complete"
     ? {
@@ -88,7 +92,14 @@ const captureList = <A>(
           clippedValues: 0,
         },
       }
-    : fitted(Array.map(items, clip), size)
+    : Budget.fit({ items: Array.map(items, clip), limit: items.length, budget: Budget.ResponseByteBudget, size })
+
+const unstreamedClaim = {
+  lease: Effect.logWarning("A TUI claim from a consumer with no open event stream: lease"),
+  attach: Effect.logWarning("A TUI claim from a consumer with no open event stream: attach"),
+  agentControlOn: Effect.logWarning("A TUI claim from a consumer with no open event stream: agent control on"),
+  agentControlOff: Effect.logWarning("A TUI claim from a consumer with no open event stream: agent control off"),
+}
 
 export const DebuggerHandlers = HttpApiBuilder.group(
   Api,
@@ -97,7 +108,10 @@ export const DebuggerHandlers = HttpApiBuilder.group(
     const authority = yield* DebugAuthority
     const consumers = yield* EventStreamConsumers
 
-    const claimedBy = (consumer: Consumer | undefined, claim: string) =>
+    const warnOnUnstreamedClaim = (
+      consumer: DebuggerDomain.Consumer | undefined,
+      claim: keyof typeof unstreamedClaim,
+    ) =>
       consumer === undefined || consumer.kind !== "tui"
         ? Effect.void
         : consumers
@@ -106,114 +120,165 @@ export const DebuggerHandlers = HttpApiBuilder.group(
               Effect.flatMap((streaming) =>
                 streaming
                   ? Effect.void
-                  : Effect.logWarning(`A TUI claim from a consumer with no open event stream: ${claim}`).pipe(
-                      Effect.annotateLogs({ "debugger.consumer": consumerLabel(consumer) }),
+                  : unstreamedClaim[claim].pipe(
+                      Effect.annotateLogs({ "debugger.consumer": DebuggerDomain.consumerLabel(consumer) }),
                     ),
               ),
             )
 
-    const holderOf = (lease: Option.Option<LeaseToken>) =>
-      authority.renew(lease).pipe(
+    const holderOf = (maybeLease: Option.Option<DebuggerDomain.LeaseToken>) =>
+      authority.renew(maybeLease).pipe(
         Effect.andThen(authority.status),
-        Effect.flatMap(({ controller }) =>
-          Effect.fromOption(Option.map(controller, ({ consumer }) => consumer)).pipe(
-            Effect.mapError(() => LeaseNotHeld.make({ lease: Option.none() })),
+        Effect.flatMap((status) =>
+          status.controller.pipe(
+            Option.map((held) => held.consumer),
+            Effect.fromOption(() => DebuggerDomain.LeaseNotHeld.make({ lease: Option.none() })),
           ),
         ),
       )
 
-    const consumerOf = (lease: Option.Option<LeaseToken>, named: Consumer | undefined) => {
+    const consumerOf = (
+      maybeLease: Option.Option<DebuggerDomain.LeaseToken>,
+      named: DebuggerDomain.Consumer | undefined,
+    ) => {
       if (named !== undefined) {
         return Effect.succeed(named)
       }
 
-      return Option.isSome(lease) ? holderOf(lease) : Effect.fail(DebuggerApi.ConsumerRequired.make({}))
+      return Option.isSome(maybeLease) ? holderOf(maybeLease) : DebuggerApi.ConsumerRequired.make({})
     }
 
     return handlers
       .handle("status", () => authority.status)
-      .handle("context", ({ headers, query }) =>
-        authority.context(leaseOf(headers)).pipe(
+      .handle("context", (request) =>
+        authority.context(leaseOf(request.headers)).pipe(
           Effect.catchTags(DebuggerErrors.debuggerFailures),
-          Effect.map(({ attachmentGeneration, pauseGeneration, value }) => {
-            const { items, meta } = captureList(value, query.detail, clippedVariable, variableSize)
+          Effect.map((read) => {
+            const { items, meta } = captureList(read.value, {
+              detail: request.query.detail,
+              clip: clippedVariable,
+              size: variableSize,
+            })
 
-            return { attachmentGeneration, pauseGeneration, variables: items, meta }
+            return {
+              attachmentGeneration: read.attachmentGeneration,
+              pauseGeneration: read.pauseGeneration,
+              variables: items,
+              meta,
+            }
           }),
         ),
       )
-      .handle("spanStack", ({ headers, query }) =>
-        authority.spanStack(leaseOf(headers)).pipe(
+      .handle("spanStack", (request) =>
+        authority.spanStack(leaseOf(request.headers)).pipe(
           Effect.catchTags(DebuggerErrors.debuggerFailures),
-          Effect.map(({ attachmentGeneration, pauseGeneration, value }) => {
-            const { items, meta } = captureList(value, query.detail, clippedFrame, frameSize)
+          Effect.map((read) => {
+            const { items, meta } = captureList(read.value, {
+              detail: request.query.detail,
+              clip: clippedFrame,
+              size: frameSize,
+            })
 
-            return { attachmentGeneration, pauseGeneration, frames: items, meta }
+            return {
+              attachmentGeneration: read.attachmentGeneration,
+              pauseGeneration: read.pauseGeneration,
+              frames: items,
+              meta,
+            }
           }),
         ),
       )
-      .handle("fibers", ({ headers, query }) =>
-        authority.fibers(leaseOf(headers)).pipe(
+      .handle("fibers", (request) =>
+        authority.fibers(leaseOf(request.headers)).pipe(
           Effect.catchTags(DebuggerErrors.debuggerFailures),
-          Effect.map(({ attachmentGeneration, pauseGeneration, value }) => {
-            const { items, meta } = captureList(value, query.detail, clippedFiber, fiberSize)
+          Effect.map((read) => {
+            const { items, meta } = captureList(read.value, {
+              detail: request.query.detail,
+              clip: clippedFiber,
+              size: fiberSize,
+            })
 
-            return { attachmentGeneration, pauseGeneration, fibers: items, meta }
+            return {
+              attachmentGeneration: read.attachmentGeneration,
+              pauseGeneration: read.pauseGeneration,
+              fibers: items,
+              meta,
+            }
           }),
         ),
       )
-      .handle("reveal", ({ headers, query }) =>
-        authority.reveal(leaseOf(headers)).pipe(
+      .handle("reveal", (request) =>
+        authority.reveal(leaseOf(request.headers)).pipe(
           Effect.catchTags(DebuggerErrors.debuggerFailures),
-          Effect.map(({ attachmentGeneration, pauseGeneration, value }) => {
-            const { items, meta } = captureList(value.values, query.detail, clippedVariable, variableSize)
+          Effect.map((read) => {
+            const { items, meta } = captureList(read.value.values, {
+              detail: request.query.detail,
+              clip: clippedVariable,
+              size: variableSize,
+            })
 
-            return { attachmentGeneration, pauseGeneration, location: value.location, values: items, meta }
+            return {
+              attachmentGeneration: read.attachmentGeneration,
+              pauseGeneration: read.pauseGeneration,
+              location: read.value.location,
+              values: items,
+              meta,
+            }
           }),
         ),
       )
-      .handle("object", ({ headers, params, query }) =>
+      .handle("object", (request) =>
         authority
-          .children({ lease: leaseOf(headers), pauseGeneration: query.pauseGeneration, objectId: params.objectId })
+          .children({
+            lease: leaseOf(request.headers),
+            pauseGeneration: request.query.pauseGeneration,
+            objectId: request.params.objectId,
+          })
           .pipe(
             Effect.catchTags(DebuggerErrors.inspectorFailures),
             Effect.map((variables) => {
-              const { items, meta } = captureList(variables, query.detail, clippedVariable, variableSize)
+              const { items, meta } = captureList(variables, {
+                detail: request.query.detail,
+                clip: clippedVariable,
+                size: variableSize,
+              })
 
-              return { pauseGeneration: query.pauseGeneration, variables: items, meta }
+              return { pauseGeneration: request.query.pauseGeneration, variables: items, meta }
             }),
           ),
       )
-      .handle("acquire", ({ payload }) =>
-        claimedBy(payload.consumer, "lease").pipe(
-          Effect.andThen(authority.acquire(payload.consumer)),
+      .handle("acquire", (request) =>
+        warnOnUnstreamedClaim(request.payload.consumer, "lease").pipe(
+          Effect.andThen(authority.acquire(request.payload.consumer)),
           Effect.provideService(RemoteLeaseAdmission, true),
-          Effect.map(({ lease, leaseGeneration, authorityId }) => ({
-            leaseToken: lease,
-            leaseGeneration,
-            authorityId,
+          Effect.map((leased) => ({
+            leaseToken: leased.lease,
+            leaseGeneration: leased.leaseGeneration,
+            authorityId: leased.authorityId,
           })),
         ),
       )
-      .handle("renew", ({ headers }) => authority.renew(Option.some(headers[DebuggerApi.LeaseHeader])))
-      .handle("release", ({ headers }) => authority.release(Option.some(headers[DebuggerApi.LeaseHeader])))
+      .handle("renew", (request) => authority.renew(Option.some(request.headers[DebuggerApi.LeaseHeader])))
+      .handle("release", (request) => authority.release(Option.some(request.headers[DebuggerApi.LeaseHeader])))
       .handle(
         "attach",
-        Effect.fnUntraced(function* ({ headers, payload }) {
-          const lease = leaseOf(headers)
+        Effect.fnUntraced(function* (request) {
+          const maybeLease = leaseOf(request.headers)
 
-          const url = yield* Schema.decodeEffect(InspectorUrl)(payload.url).pipe(
-            Effect.catchTag("SchemaError", () =>
-              Effect.fail(DebuggerApi.InvalidInspectorUrl.make({ url: payload.url })),
-            ),
+          const url = yield* Function.pipe(
+            request.payload.url,
+            Schema.decodeEffect(InspectorUrl),
+            Effect.catchTags({
+              SchemaError: () => DebuggerApi.InvalidInspectorUrl.make({ url: request.payload.url }),
+            }),
           )
 
-          const consumer = yield* consumerOf(lease, payload.consumer)
+          const consumer = yield* consumerOf(maybeLease, request.payload.consumer)
 
-          yield* claimedBy(payload.consumer, "attach")
+          yield* warnOnUnstreamedClaim(request.payload.consumer, "attach")
 
           const attached = yield* authority
-            .attach({ consumer, lease, url })
+            .attach({ consumer, lease: maybeLease, url })
             .pipe(Effect.provideService(RemoteLeaseAdmission, true), Effect.catchTags(DebuggerErrors.attachFailures))
 
           return {
@@ -226,44 +291,44 @@ export const DebuggerHandlers = HttpApiBuilder.group(
           } satisfies DebuggerApi.AttachView
         }),
       )
-      .handle("detach", ({ headers }) => authority.detach(leaseOf(headers)))
-      .handle("pause", ({ headers, payload }) =>
+      .handle("detach", (request) => authority.detach(leaseOf(request.headers)))
+      .handle("pause", (request) =>
         authority
-          .pause({ lease: leaseOf(headers), attachmentGeneration: payload.attachmentGeneration })
+          .pause({ lease: leaseOf(request.headers), attachmentGeneration: request.payload.attachmentGeneration })
           .pipe(Effect.catchTags(DebuggerErrors.inspectorFailures)),
       )
-      .handle("resume", ({ headers, payload }) =>
+      .handle("resume", (request) =>
         authority
-          .resume({ lease: leaseOf(headers), attachmentGeneration: payload.attachmentGeneration })
+          .resume({ lease: leaseOf(request.headers), attachmentGeneration: request.payload.attachmentGeneration })
           .pipe(Effect.catchTags(DebuggerErrors.inspectorFailures)),
       )
-      .handle("interrupt", ({ headers, params, payload }) =>
+      .handle("interrupt", (request) =>
         authority
           .interrupt({
-            lease: leaseOf(headers),
-            attachmentGeneration: payload.attachmentGeneration,
-            pauseGeneration: payload.pauseGeneration,
-            fiberId: params.fiberId,
+            lease: leaseOf(request.headers),
+            attachmentGeneration: request.payload.attachmentGeneration,
+            pauseGeneration: request.payload.pauseGeneration,
+            fiberId: request.params.fiberId,
           })
           .pipe(Effect.catchTags(DebuggerErrors.interruptFailures)),
       )
-      .handle("pauseOnDefects", ({ headers, payload }) =>
+      .handle("pauseOnDefects", (request) =>
         authority
           .setPauseOnDefects({
-            lease: leaseOf(headers),
-            attachmentGeneration: payload.attachmentGeneration,
-            enabled: payload.enabled,
+            lease: leaseOf(request.headers),
+            attachmentGeneration: request.payload.attachmentGeneration,
+            enabled: request.payload.enabled,
           })
           .pipe(Effect.catchTags(DebuggerErrors.debuggerFailures)),
       )
-      .handle("agentControl", ({ headers, payload }) => {
-        const consumer = headers[DebuggerApi.ConsumerHeader] ?? unnamedAgent
+      .handle("agentControl", (request) => {
+        const consumer = request.headers[DebuggerApi.ConsumerHeader] ?? unnamedAgent
 
         return consumer.kind === "tui"
-          ? claimedBy(consumer, `agent control ${payload.enabled ? "on" : "off"}`).pipe(
-              Effect.andThen(authority.setAgentControl({ enabled: payload.enabled, by: consumer })),
+          ? warnOnUnstreamedClaim(consumer, request.payload.enabled ? "agentControlOn" : "agentControlOff").pipe(
+              Effect.andThen(authority.setAgentControl({ enabled: request.payload.enabled, by: consumer })),
             )
-          : Effect.fail(DebuggerApi.AgentControlReserved.make({ consumer }))
+          : DebuggerApi.AgentControlReserved.make({ consumer })
       })
   }),
 )

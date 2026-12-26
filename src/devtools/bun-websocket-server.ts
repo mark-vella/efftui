@@ -48,7 +48,7 @@ export const Loopback = "127.0.0.1"
 export const make = Effect.fn("BunWebSocketServer.make")(function* (port: number, hostname: string = Loopback) {
   const http = yield* BunHttpServer.make({ port, hostname, disablePreemptiveShutdown: true }).pipe(
     Effect.mapError(openFailed),
-    Effect.catchDefect((cause) => Effect.fail(openFailed(cause))),
+    Effect.catchDefect(openFailed),
   )
 
   if (!NetAddress.isInetAddress(http.address)) {

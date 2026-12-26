@@ -85,7 +85,7 @@ export const remoteOverSession = (
         writes: Context.get(context, SessionWrites),
       })
 
-      return remoteServices({ apiUrl: endpoint.apiUrl, password: endpoint.password }).pipe(
+      return remoteServices({ endpoint: { apiUrl: endpoint.apiUrl, password: endpoint.password } }).pipe(
         Layer.provideMerge(Layer.succeed(InSession, session)),
         Layer.provide(timings === undefined ? Layer.empty : Layer.succeed(RemoteTimings, timings)),
         Layer.provide(FetchHttpClient.layer),
@@ -114,7 +114,7 @@ export const replaceableSession = Effect.fnUntraced(function* (authority: Layer.
   const located = yield* Ref.make(endpoint)
 
   const remote = yield* Layer.build(
-    remoteServices(endpoint, Ref.get(located).pipe(Effect.asSome)).pipe(
+    remoteServices({ endpoint, relocate: Ref.get(located).pipe(Effect.asSome) }).pipe(
       Layer.provide(Layer.succeed(RemoteTimings, { ...RemoteTimings.defaultValue(), reconnect: Duration.millis(50) })),
       Layer.provide(FetchHttpClient.layer),
     ),

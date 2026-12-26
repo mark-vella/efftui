@@ -1,11 +1,14 @@
 import { describe, expect } from "bun:test"
 import * as Array from "effect/Array"
+import * as Config from "effect/Config"
+import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
 import * as Predicate from "effect/Predicate"
+import * as Record from "effect/Record"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -13,28 +16,44 @@ import * as Headers from "effect/http/Headers"
 
 import { BunCrypto, BunHttpServer, BunServices } from "@effect/platform-bun"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
-import { ClientId, ClientName, ServerStatus } from "@efftui/devtools/domain.ts"
+import * as DevToolsDomain from "@efftui/devtools/domain.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
-import { apiClient, inSession, request, sessionApi, sessionCredentials } from "@efftui/testing/session-api.ts"
+import * as SessionApi from "@efftui/testing/session-api.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { reported, span } from "@efftui/tracer/fixtures.ts"
 
-import { IngestStatus, SessionInfo, SessionNotReady } from "./Api.ts"
+import * as Api from "./Api.ts"
 import { SessionEndpoint } from "./SessionEndpoint.ts"
 
-const decodeInfo = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.toCodecJson(SessionInfo)))
+const decodeInfo = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.toCodecJson(Api.SessionInfo)))
+
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
+
+const decodeOpenApi = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ paths: Schema.Record(Schema.String, Schema.Unknown) })),
+)
+
+const passwordVariable = Config.String("EFFTUI_PASSWORD").pipe(Config.option)
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const listening = DevToolsClients.use((clients) =>
-  clients.status.pipe(Stream.filter(ServerStatus.$is("Listening")), Stream.runHead, Effect.flatMap(Effect.fromOption)),
+  clients.status.pipe(
+    Stream.filter(DevToolsDomain.ServerStatus.$is("Listening")),
+    Stream.runHead,
+    Effect.flatMap(Effect.fromOption),
+  ),
 )
 
 const failed = DevToolsClients.use((clients) =>
-  clients.status.pipe(Stream.filter(ServerStatus.$is("Failed")), Stream.runHead, Effect.flatMap(Effect.fromOption)),
+  clients.status.pipe(
+    Stream.filter(DevToolsDomain.ServerStatus.$is("Failed")),
+    Stream.runHead,
+    Effect.flatMap(Effect.fromOption),
+  ),
 )
 
 describe("GET /api/info", () => {
@@ -42,17 +61,18 @@ describe("GET /api/info", () => {
     Effect.gen(function* () {
       const port = yield* freePort
 
-      yield* inSession(
+      yield* SessionApi.inSession(
         Effect.gen(function* () {
           const session = yield* SessionEndpoint
-          const credentials = yield* sessionCredentials
-          const response = yield* request("GET", "/api/info", credentials)
+          const credentials = yield* SessionApi.sessionCredentials
+          const response = yield* SessionApi.request("GET", "/api/info", credentials)
+          const info = yield* decodeInfo(response.body)
 
           expect([response.status, Option.getOrUndefined(Headers.get(response.headers, "retry-after"))]).toEqual([
             503,
             "1",
           ])
-          expect(decodeInfo(response.body)).toEqual({
+          expect(info).toEqual({
             id: session.id,
             version: session.version,
             pid: process.pid,
@@ -60,7 +80,7 @@ describe("GET /api/info", () => {
             apiUrl: session.apiUrl,
             devtoolsUrl: `ws://localhost:${port}`,
             cwd: session.cwd,
-            ingestStatus: IngestStatus.cases.Stopped.make({}),
+            ingestStatus: Api.IngestStatus.cases.Stopped.make({}),
           })
           expect(session.apiUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
           expect(session.apiUrl).not.toBe(`http://127.0.0.1:${port}`)
@@ -74,16 +94,16 @@ describe("GET /api/info", () => {
     Effect.gen(function* () {
       const port = yield* freePort
 
-      yield* inSession(
+      yield* SessionApi.inSession(
         Effect.gen(function* () {
-          const client = yield* apiClient
+          const client = yield* SessionApi.apiClient
 
           yield* DevToolsClients.use((clients) => clients.start(port))
           yield* listening
 
           const info = yield* client.session.info()
 
-          expect([info.port, info.ingestStatus]).toEqual([port, IngestStatus.cases.Listening.make({ port })])
+          expect([info.port, info.ingestStatus]).toEqual([port, Api.IngestStatus.cases.Listening.make({ port })])
         }),
         { settings: { server: { port } } },
       )
@@ -98,18 +118,18 @@ describe("GET /api/info", () => {
 
         yield* BunHttpServer.make({ port, hostname: "127.0.0.1" })
 
-        yield* inSession(
+        yield* SessionApi.inSession(
           Effect.gen(function* () {
-            const client = yield* apiClient
+            const client = yield* SessionApi.apiClient
 
             yield* DevToolsClients.use((clients) => clients.start(port)).pipe(Effect.ignore)
             yield* failed
 
             const error = yield* client.session.info().pipe(Effect.flip)
 
-            expect(error).toBeInstanceOf(SessionNotReady)
+            expect(error).toBeInstanceOf(Api.SessionNotReady)
             expect(Predicate.isTagged(error, "SessionNotReady") ? error.info.ingestStatus : undefined).toEqual(
-              IngestStatus.cases.Failed.make({ port, reason: "AddressInUse" }),
+              Api.IngestStatus.cases.Failed.make({ port, reason: "AddressInUse" }),
             )
           }),
           { settings: { server: { port } } },
@@ -120,13 +140,16 @@ describe("GET /api/info", () => {
 
 describe("GET /api/session and /api/clients", () => {
   it.live("cwdMatch says whether the session's directory is the caller's directory or contains it", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const client = yield* apiClient
+        const client = yield* SessionApi.apiClient
         const { cwd } = yield* SessionEndpoint
 
-        const matches = yield* Effect.forEach([cwd, `${cwd}/src/server`, `${cwd}-sibling`, `${cwd}/..`], (directory) =>
-          client.session.session({ query: { cwd: directory } }).pipe(Effect.map((view) => view.cwdMatch)),
+        const matches = yield* Effect.forEach(
+          [cwd, `${cwd}/src/server`, `${cwd}-sibling`, `${cwd}/..`],
+          (directory) =>
+            client.session.session({ query: { cwd: directory } }).pipe(Effect.map((view) => view.cwdMatch)),
+          { concurrency: 1 },
         )
 
         const unasked = yield* client.session.session({ query: {} })
@@ -141,9 +164,9 @@ describe("GET /api/session and /api/clients", () => {
     Effect.gen(function* () {
       const port = yield* freePort
 
-      yield* inSession(
+      yield* SessionApi.inSession(
         Effect.gen(function* () {
-          const client = yield* apiClient
+          const client = yield* SessionApi.apiClient
 
           yield* DevToolsClients.use((clients) => clients.start(port))
           yield* connectMetricsApp(port, [counter("requests", 1)], { name: "checkout" })
@@ -157,16 +180,16 @@ describe("GET /api/session and /api/clients", () => {
           const page = yield* client.session.clients()
           const session = yield* client.session.session({ query: {} })
 
-          expect(page.clients.map(({ id, name }) => [id, name])).toEqual([
-            [ClientId.make(1), ClientName.make("checkout")],
+          expect(Array.map(page.clients, (connected) => [connected.id, connected.name])).toEqual([
+            [DevToolsDomain.ClientId.make(1), DevToolsDomain.ClientName.make("checkout")],
           ])
           expect([page.active, page.meta]).toEqual([
-            Option.some(ClientId.make(1)),
+            Option.some(DevToolsDomain.ClientId.make(1)),
             { limit: 1, total: 1, returned: 1, truncated: false, byteBudgetReached: false, clippedValues: 0 },
           ])
           expect(session.clients).toEqual(page)
           expect(session.polling.intervalMillis).toBe(500)
-          expect(session.info.ingestStatus).toEqual(IngestStatus.cases.Listening.make({ port }))
+          expect(session.info.ingestStatus).toEqual(Api.IngestStatus.cases.Listening.make({ port }))
         }),
         { settings: { server: { port } } },
       )
@@ -176,27 +199,24 @@ describe("GET /api/session and /api/clients", () => {
 
 describe("the wire encoding", () => {
   it.live("an absent value is null", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const credentials = yield* sessionCredentials
+        const credentials = yield* SessionApi.sessionCredentials
 
         yield* SpanStore.use((store) => store.ingest(reported(span({ spanId: "root", name: "root" }))))
 
-        const body = (path: string) => request("GET", path, credentials).pipe(Effect.map((response) => response.body))
+        const body = (path: string) =>
+          SessionApi.request("GET", path, credentials).pipe(Effect.flatMap((response) => decodeJson(response.body)))
 
-        const [clients, spans, detail, metrics] = yield* Effect.all([
-          body("/api/clients"),
-          body("/api/spans"),
-          body("/api/spans/root"),
-          body("/api/metrics"),
-        ])
+        const clients = yield* body("/api/clients")
+        const spans = yield* body("/api/spans")
+        const detail = yield* body("/api/spans/root")
+        const metrics = yield* body("/api/metrics")
 
-        expect([
-          JSON.parse(clients).active,
-          JSON.parse(spans).meta.nextCursor,
-          JSON.parse(detail).span.parentId,
-          JSON.parse(metrics).frame.clientId,
-        ]).toEqual([null, null, null, null])
+        expect(clients).toHaveProperty("active", null)
+        expect(spans).toHaveProperty("meta.nextCursor", null)
+        expect(detail).toHaveProperty("span.parentId", null)
+        expect(metrics).toHaveProperty("frame.clientId", null)
       }),
     ),
   )
@@ -206,20 +226,22 @@ describe("session password", () => {
   it.live("EFFTUI_PASSWORD from the environment is the password and is removed from the environment", () =>
     Effect.acquireUseRelease(
       Effect.sync(() => {
-        process.env.EFFTUI_PASSWORD = "from-the-environment"
+        process.env["EFFTUI_PASSWORD"] = "from-the-environment"
       }),
       () =>
-        inSession(
+        SessionApi.inSession(
           Effect.gen(function* () {
             const { password } = yield* SessionEndpoint
+            const maybePassword = yield* passwordVariable.parse(ConfigProvider.fromEnv())
 
-            expect([Redacted.value(password), process.env.EFFTUI_PASSWORD]).toEqual(["from-the-environment", undefined])
+            expect(Redacted.value(password)).toBe("from-the-environment")
+            expect(maybePassword).toEqual(Option.none())
           }),
           { environment: { EFFTUI_PASSWORD: "from-the-environment" } },
         ),
       () =>
         Effect.sync(() => {
-          delete process.env.EFFTUI_PASSWORD
+          delete process.env["EFFTUI_PASSWORD"]
         }),
     ),
   )
@@ -227,8 +249,8 @@ describe("session password", () => {
   it.live("without EFFTUI_PASSWORD each session draws its own 32-byte base64url password", () =>
     Effect.gen(function* () {
       const password = SessionEndpoint.useSync((session) => Redacted.value(session.password))
-      const first = yield* inSession(password)
-      const second = yield* inSession(password)
+      const first = yield* SessionApi.inSession(password)
+      const second = yield* SessionApi.inSession(password)
 
       expect(first).toMatch(/^[A-Za-z0-9_-]{43}$/)
       expect(second).toMatch(/^[A-Za-z0-9_-]{43}$/)
@@ -239,14 +261,15 @@ describe("session password", () => {
 
 describe("GET /openapi.json", () => {
   it.live("needs the password and lists every route", () =>
-    inSession(
+    SessionApi.inSession(
       Effect.gen(function* () {
-        const credentials = yield* sessionCredentials
-        const anonymous = yield* request("GET", "/openapi.json", {})
-        const response = yield* request("GET", "/openapi.json", credentials)
+        const credentials = yield* SessionApi.sessionCredentials
+        const anonymous = yield* SessionApi.request("GET", "/openapi.json", {})
+        const response = yield* SessionApi.request("GET", "/openapi.json", credentials)
+        const { paths } = yield* decodeOpenApi(response.body)
 
         expect(anonymous.status).toBe(401)
-        expect(Object.keys(JSON.parse(response.body).paths)).toEqual([
+        expect(Record.keys(paths)).toEqual([
           "/api/info",
           "/api/session",
           "/api/clients",
@@ -292,22 +315,19 @@ describe("session API listener", () => {
       const fs = yield* FileSystem.FileSystem
       const stateHome = yield* fs.makeTempDirectoryScoped()
 
-      yield* inSession(Effect.void, { environment: { XDG_STATE_HOME: stateHome } })
+      yield* SessionApi.inSession(Effect.void, { environment: { XDG_STATE_HOME: stateHome } })
 
-      expect(Array.sort(yield* fs.readDirectory(stateHome, { recursive: true }), Order.String)).toEqual([
-        "efftui",
-        "efftui/sessions",
-        "efftui/sessions/34437.lock",
-      ])
+      const entries = yield* fs.readDirectory(stateHome, { recursive: true })
+      expect(Array.sort(entries, Order.String)).toEqual(["efftui", "efftui/sessions", "efftui/sessions/34437.lock"])
     }),
   )
 
   it.live("without a state directory the API still serves, and only the record is skipped with a warning", () =>
     Effect.gen(function* () {
       const { result, lines } = yield* withLogLines(
-        apiClient.pipe(
+        SessionApi.apiClient.pipe(
           Effect.flatMap((client) => client.session.clients()),
-          Effect.provide(sessionApi({}, {})),
+          Effect.provide(SessionApi.sessionApi({}, {})),
         ),
       )
 

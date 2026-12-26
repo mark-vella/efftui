@@ -92,7 +92,7 @@ export const checkSessionAccess = Effect.fnUntraced(function* (
     Effect.orElseSucceed(() => path.resolve(".")),
   )
 
-  const cwdMatch = isWithin(path, record.cwd, cwd)
+  const cwdMatch = isWithin({ path, sessionCwd: record.cwd, directory: cwd })
 
   if (!cwdMatch && access === "write" && !adopted) {
     return yield* SessionNotAdopted.make({ port, cwd, sessionCwd: record.cwd })

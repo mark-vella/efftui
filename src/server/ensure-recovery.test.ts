@@ -2,6 +2,7 @@ import { expect } from "bun:test"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Ref from "effect/Ref"
@@ -17,9 +18,9 @@ import { freePort } from "@efftui/testing/free-port.ts"
 import { recordFile, stateFile } from "@efftui/testing/serve-process.ts"
 
 import { IngestStatus, InstanceId } from "./Api.ts"
-import { ensureSession, SessionTimings, StateUnavailable, stopSession } from "./ensure.ts"
-import { isAlive, Pid, ProbeTimeout, readSessionRecord, SessionRecord } from "./record.ts"
-import { SessionStopFailed, SessionStopUnconfirmed, StopOutcome, writeStopOutcome } from "./stop-outcome.ts"
+import * as Ensure from "./ensure.ts"
+import * as SessionRecord from "./record.ts"
+import * as StopOutcome from "./stop-outcome.ts"
 
 const it = testEffect(BunServices.layer)
 
@@ -43,6 +44,7 @@ const hungIncumbent = Effect.gen(function* () {
       extendEnv: false,
       stdout: "ignore",
       stderr: "ignore",
+      forceKillAfter: "5 seconds",
     }),
   )
 
@@ -63,19 +65,19 @@ const hungIncumbent = Effect.gen(function* () {
     (server) => Effect.promise(() => server.stop(true)),
   )
 
-  const record = SessionRecord.make({
+  const record = SessionRecord.SessionRecord.make({
     id: InstanceId.make("hung-no-outcome"),
     version: "0.0.0",
-    pid: Pid.make(child.pid),
+    pid: SessionRecord.Pid.make(child.pid),
     cwd: home.home,
     port,
-    apiUrl: `http://127.0.0.1:${api.port}`,
+    apiUrl: api.url.origin,
     devtoolsUrl: `ws://localhost:${port}`,
     password: Redacted.make("probe"),
     log: stateFile(home.home, "log", "serve.log"),
   })
 
-  const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(SessionRecord))(record)
+  const encoded = yield* Function.pipe(record, Schema.encodeEffect(Schema.fromJsonString(SessionRecord.SessionRecord)))
 
   yield* fs.makeDirectory(stateFile(home.home, "sessions"), { recursive: true })
   yield* fs.writeFileString(recordFile(home.home, port), encoded)
@@ -83,7 +85,10 @@ const hungIncumbent = Effect.gen(function* () {
   const within = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     home
       .within(effect)
-      .pipe(Effect.provideService(ProbeTimeout, Duration.millis(100)), Effect.provideService(SessionTimings, quick))
+      .pipe(
+        Effect.provideService(SessionRecord.ProbeTimeout, Duration.millis(100)),
+        Effect.provideService(Ensure.SessionTimings, quick),
+      )
 
   return { ...home, within, port, record, calls }
 })
@@ -95,23 +100,30 @@ for (const outcome of ["missing", "failed"] as const) {
       Effect.gen(function* () {
         const fixture = yield* hungIncumbent
         const { record, port, within } = fixture
-        const failure = SessionStopFailed.make({ ...record, kind: "WriteFailed", reason: "denied export" })
+        const failure = StopOutcome.SessionStopFailed.make({ ...record, kind: "WriteFailed", reason: "denied export" })
 
         if (outcome === "failed") {
-          yield* within(writeStopOutcome(record, StopOutcome.cases.Failed.make({ ...record, failure })))
+          yield* within(
+            StopOutcome.writeStopOutcome(record, StopOutcome.StopOutcome.cases.Failed.make({ ...record, failure })),
+          )
         }
 
-        const replacement = yield* within(ensureSession(port))
-        const printed = yield* TestConsole.errorLines
+        const replacement = yield* within(Ensure.ensureSession(port))
+        const errorLines = yield* TestConsole.errorLines
+        const printed = errorLines.join("\n")
 
-        expect(yield* Ref.get(fixture.calls)).toBe(3)
-        expect(yield* isAlive(record.pid)).toBe(false)
+        const probes = yield* Ref.get(fixture.calls)
+        const incumbentAlive = yield* SessionRecord.isAlive(record.pid)
+        const maybeRecord = yield* within(SessionRecord.readSessionRecord(port))
+        const spawned = yield* fixture.spawned
+        expect(probes).toBe(3)
+        expect(incumbentAlive).toBe(false)
         expect(replacement.record.id).not.toBe(record.id)
         expect(replacement.info.ingestStatus).toEqual(IngestStatus.cases.Listening.make({ port }))
-        expect(yield* within(readSessionRecord(port))).toEqual(Option.some(replacement.record))
-        expect(yield* fixture.spawned).toEqual([replacement.record.pid])
-        expect(printed.join("\n")).toContain(`session ${record.pid} (${record.id}) on port ${port}`)
-        expect(printed.join("\n")).toContain(outcome === "missing" ? "export is unconfirmed" : "denied export")
+        expect(maybeRecord).toEqual(Option.some(replacement.record))
+        expect(spawned).toEqual([replacement.record.pid])
+        expect(printed).toContain(`session ${record.pid} (${record.id}) on port ${port}`)
+        expect(printed).toContain(outcome === "missing" ? "export is unconfirmed" : "denied export")
       }),
     60_000,
   )
@@ -122,11 +134,13 @@ it.live(
   () =>
     Effect.gen(function* () {
       const { record, port, within, spawned } = yield* hungIncumbent
-      const failure = yield* within(stopSession(port)).pipe(Effect.flip)
+      const failure = yield* within(Ensure.stopSession(port)).pipe(Effect.flip)
 
-      expect(failure).toEqual(SessionStopUnconfirmed.make({ port, id: record.id, pid: record.pid }))
-      expect(yield* isAlive(record.pid)).toBe(false)
-      expect(yield* spawned).toEqual([])
+      const alive = yield* SessionRecord.isAlive(record.pid)
+      const spawnedPids = yield* spawned
+      expect(failure).toEqual(StopOutcome.SessionStopUnconfirmed.make({ port, id: record.id, pid: record.pid }))
+      expect(alive).toBe(false)
+      expect(spawnedPids).toEqual([])
     }),
   60_000,
 )
@@ -141,12 +155,15 @@ it.live(
 
       yield* fs.writeFileString(file, "corrupt")
 
-      const failure = yield* within(ensureSession(port)).pipe(Effect.flip)
+      const failure = yield* within(Ensure.ensureSession(port)).pipe(Effect.flip)
 
-      expect(failure).toBeInstanceOf(StateUnavailable)
-      expect(yield* isAlive(record.pid)).toBe(false)
-      expect(yield* spawned).toEqual([])
-      expect(yield* fs.readFileString(file)).toBe("corrupt")
+      const alive = yield* SessionRecord.isAlive(record.pid)
+      const spawnedPids = yield* spawned
+      const retained = yield* fs.readFileString(file)
+      expect(failure).toBeInstanceOf(Ensure.StateUnavailable)
+      expect(alive).toBe(false)
+      expect(spawnedPids).toEqual([])
+      expect(retained).toBe("corrupt")
     }),
   60_000,
 )

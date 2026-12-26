@@ -25,10 +25,9 @@ import type { ExportedSession } from "./SessionExport.ts"
 import { consumerLabel } from "./consumer.ts"
 import type { Consumer } from "./consumer.ts"
 import type { SessionExportFailed, SessionRequestFailed } from "./error.ts"
-import { SessionRevision } from "./writes.ts"
-import type { SharedWrite, WritesState } from "./writes.ts"
+import * as Writes from "./writes.ts"
 
-export type Written<A> = { readonly result: A; readonly revision: SessionRevision }
+export type Written<A> = { readonly result: A; readonly revision: Writes.SessionRevision }
 
 export type ActiveClient = { readonly previous: Option.Option<ClientId>; readonly active: ClientId }
 
@@ -69,7 +68,7 @@ const currentOf = <A>(changes: Stream.Stream<A>) =>
 export class SessionWrites extends Context.Service<
   SessionWrites,
   {
-    readonly current: Effect.Effect<WritesState, SessionRequestFailed>
+    readonly current: Effect.Effect<Writes.WritesState, SessionRequestFailed>
     readonly selectClient: (
       consumer: Consumer,
       id: ClientId,
@@ -90,7 +89,7 @@ export class SessionWrites extends Context.Service<
       consumer: Consumer,
     ) => Effect.Effect<Written<ExportedSession>, SessionExportFailed | SessionRequestFailed>
   }
->()("efftui/session/SessionWrites") {}
+>()("@markvella/efftui/session/SessionWrites") {}
 
 export const sessionWritesLayer = Layer.effect(
   SessionWrites,
@@ -101,14 +100,14 @@ export const sessionWritesLayer = Layer.effect(
     const port = yield* ServerPort
     const lifetime = yield* Effect.scope
 
-    const state = yield* Ref.make<WritesState>({ revision: SessionRevision.make(0), last: Option.none() })
+    const state = yield* Ref.make<Writes.WritesState>({ revision: Writes.SessionRevision.make(0), last: Option.none() })
     const permit = yield* Semaphore.make(1)
 
-    const commit = Effect.fnUntraced(function* (consumer: Consumer, write: SharedWrite, details: WriteDetails) {
+    const commit = Effect.fnUntraced(function* (consumer: Consumer, write: Writes.SharedWrite, details: WriteDetails) {
       const at = yield* DateTime.now
 
       const { revision } = yield* Ref.updateAndGet(state, (current) => {
-        const next = SessionRevision.make(current.revision + 1)
+        const next = Writes.SessionRevision.make(current.revision + 1)
 
         return { revision: next, last: Option.some({ revision: next, consumer, write, at }) }
       })
@@ -126,7 +125,7 @@ export const sessionWritesLayer = Layer.effect(
     })
 
     const serialized =
-      (consumer: Consumer, write: SharedWrite) =>
+      (consumer: Consumer, write: Writes.SharedWrite) =>
       <A, E>(effect: Effect.Effect<A, E>) =>
         effect.pipe(
           Effect.tapError((error) =>
@@ -137,21 +136,22 @@ export const sessionWritesLayer = Layer.effect(
           Semaphore.withPermit(permit),
         )
 
-    const polling = Effect.all({ polled: poller.current, interval: currentOf(poller.pollInterval) }).pipe(
-      Effect.map(({ polled, interval }): Polling => ({ status: polled.status, interval })),
-    )
+    const polling = Effect.all(
+      { polled: poller.current, interval: currentOf(poller.pollInterval) },
+      { concurrency: 1 },
+    ).pipe(Effect.map((current): Polling => ({ status: current.polled.status, interval: current.interval })))
 
     const serverStatus = currentOf(clients.status)
 
     const followed = (id: ClientId) =>
       Effect.raceFirst(
         poller.changes.pipe(
-          Stream.filter(({ frame }) => Option.contains(frameClient(frame), id)),
+          Stream.filter((polled) => Option.contains(frameClient(polled.frame), id)),
           Stream.runHead,
           Effect.as(SelectionSettlement.Followed()),
         ),
         clients.clients.pipe(
-          Stream.filter(({ active }) => !Option.contains(active, id)),
+          Stream.filter((view) => !Option.contains(view.active, id)),
           Stream.runHead,
           Effect.as(SelectionSettlement.Departed()),
         ),
@@ -172,7 +172,7 @@ export const sessionWritesLayer = Layer.effect(
             return yield* restore(Effect.interrupt)
           }
 
-          const previous = yield* clients.select(id).pipe(
+          const maybePrevious = yield* clients.select(id).pipe(
             Effect.tapError((error) =>
               Effect.logWarning("Shared write failed", error).pipe(
                 Effect.annotateLogs({
@@ -185,13 +185,13 @@ export const sessionWritesLayer = Layer.effect(
 
           const revision = yield* commit(consumer, "SelectClient", {
             clientId: id,
-            previousClientId: Option.getOrNull(previous),
+            previousClientId: Option.getOrNull(maybePrevious),
           })
 
           const settlement = yield* restore(followed(id))
 
           return yield* SelectionSettlement.$match(settlement, {
-            Followed: () => Effect.succeed({ result: { previous, active: id }, revision }),
+            Followed: () => Effect.succeed({ result: { previous: maybePrevious, active: id }, revision }),
             Departed: () =>
               Effect.logWarning("Client selection was applied, but the client left before metrics followed it").pipe(
                 Effect.annotateLogs({
@@ -201,7 +201,7 @@ export const sessionWritesLayer = Layer.effect(
                   clientId: id,
                   outcome: "Departed",
                 }),
-                Effect.andThen(Effect.fail(ClientNotConnected.make({ clientId: id }))),
+                Effect.andThen(ClientNotConnected.make({ clientId: id })),
               ),
           })
         }),
@@ -224,8 +224,8 @@ export const sessionWritesLayer = Layer.effect(
       )
     })
 
-    const setPolling = Effect.fn("SessionWrites.setPolling")(function* (consumer: Consumer, change: PollingChange) {
-      return yield* Effect.gen(function* () {
+    const setPolling = Effect.fn("SessionWrites.setPolling")(
+      function* (consumer: Consumer, change: PollingChange) {
         yield* Option.match(change.interval, { onNone: () => Effect.void, onSome: poller.setPollInterval })
         yield* Option.match(change.paused, {
           onNone: () => Effect.void,
@@ -234,61 +234,61 @@ export const sessionWritesLayer = Layer.effect(
 
         const result = yield* polling
 
-        const revision = yield* commit(consumer, "SetPolling", {
+        return yield* commit(consumer, "SetPolling", {
           intervalMillis: Duration.toMillis(result.interval),
           paused: Option.getOrNull(change.paused),
-        })
+        }).pipe(Effect.map((revision) => ({ result, revision })))
+      },
+      Effect.uninterruptible,
+      (effect, consumer) => effect.pipe(serialized(consumer, "SetPolling")),
+    )
 
-        return { result, revision }
-      }).pipe(Effect.uninterruptible, serialized(consumer, "SetPolling"))
-    })
-
-    const resetMetrics = Effect.fn("SessionWrites.resetMetrics")(function* (consumer: Consumer) {
-      return yield* Effect.gen(function* () {
+    const resetMetrics = Effect.fn("SessionWrites.resetMetrics")(
+      function* (consumer: Consumer) {
         yield* poller.reset
 
         const result = yield* polling
-        const revision = yield* commit(consumer, "ResetMetrics", {})
 
-        return { result, revision }
-      }).pipe(Effect.uninterruptible, serialized(consumer, "ResetMetrics"))
-    })
+        return yield* commit(consumer, "ResetMetrics", {}).pipe(Effect.map((revision) => ({ result, revision })))
+      },
+      Effect.uninterruptible,
+      (effect, consumer) => effect.pipe(serialized(consumer, "ResetMetrics")),
+    )
 
     const server = Effect.fnUntraced(function* <E>(consumer: Consumer, apply: Effect.Effect<void, E>) {
       yield* apply.pipe(Effect.annotateLogs({ "session.consumer": consumerLabel(consumer) }))
 
       const result = yield* serverStatus
       const write = isRunning(result) ? "StartServer" : "StopServer"
-      const revision = yield* commit(consumer, write, { port })
 
-      return { result, revision }
+      return yield* commit(consumer, write, { port }).pipe(Effect.map((revision) => ({ result, revision })))
     }, Effect.uninterruptible)
 
-    const startServer = Effect.fn("SessionWrites.startServer")(function* (consumer: Consumer) {
-      return yield* server(consumer, clients.start(port)).pipe(serialized(consumer, "StartServer"))
-    })
+    const startServer = Effect.fn("SessionWrites.startServer")((consumer: Consumer) =>
+      server(consumer, clients.start(port)).pipe(serialized(consumer, "StartServer")),
+    )
 
-    const stopServer = Effect.fn("SessionWrites.stopServer")(function* (consumer: Consumer) {
-      return yield* server(consumer, clients.stop).pipe(serialized(consumer, "StopServer"))
-    })
+    const stopServer = Effect.fn("SessionWrites.stopServer")((consumer: Consumer) =>
+      server(consumer, clients.stop).pipe(serialized(consumer, "StopServer")),
+    )
 
-    const toggleServer = Effect.fn("SessionWrites.toggleServer")(function* (consumer: Consumer) {
-      return yield* server(consumer, clients.toggle(port)).pipe(serialized(consumer, "StartServer"))
-    })
+    const toggleServer = Effect.fn("SessionWrites.toggleServer")((consumer: Consumer) =>
+      server(consumer, clients.toggle(port)).pipe(serialized(consumer, "StartServer")),
+    )
 
-    const exportSession = Effect.fn("SessionWrites.exportSession")(function* (consumer: Consumer) {
-      return yield* Effect.gen(function* () {
+    const exportSession = Effect.fn("SessionWrites.exportSession")(
+      function* (consumer: Consumer) {
         const result = yield* exporter.write
 
-        const revision = yield* commit(consumer, "ExportSession", {
+        return yield* commit(consumer, "ExportSession", {
           file: result.file,
           spans: result.spans,
           metrics: result.metrics,
-        })
-
-        return { result, revision }
-      }).pipe(Effect.uninterruptible, serialized(consumer, "ExportSession"))
-    })
+        }).pipe(Effect.map((revision) => ({ result, revision })))
+      },
+      Effect.uninterruptible,
+      (effect, consumer) => effect.pipe(serialized(consumer, "ExportSession")),
+    )
 
     return SessionWrites.of({
       current: Ref.get(state),

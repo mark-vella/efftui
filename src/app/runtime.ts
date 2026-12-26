@@ -116,7 +116,7 @@ export const remoteAppLayer = (
 ): Layer.Layer<AppServices, RemoteSessionUnavailable | RemoteSessionIncompatible> =>
   withStateFileLogs(
     servicesConfiguredBy(
-      remoteAppServices(remoteServices(endpoint, relocate, access).pipe(Layer.provide(FetchHttpClient.layer))),
+      remoteAppServices(remoteServices({ endpoint, relocate, access }).pipe(Layer.provide(FetchHttpClient.layer))),
       appConfigLayer,
       terminal,
     ),

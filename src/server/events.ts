@@ -5,11 +5,13 @@ import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Equal from "effect/Equal"
+import * as Function from "effect/Function"
 import * as HashMap from "effect/HashMap"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Queue from "effect/Queue"
 import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
 import type * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 import * as Struct from "effect/Struct"
@@ -18,7 +20,6 @@ import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import type { DebuggerUpdate } from "@efftui/debugger/DebugAuthority.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import type { ClientsView, ServerStatus } from "@efftui/devtools/domain.ts"
-import { frameViews } from "@efftui/metrics/frame.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import { PollingStatus } from "@efftui/metrics/polling.ts"
 import type { PolledMetrics } from "@efftui/metrics/polling.ts"
@@ -29,10 +30,10 @@ import type { Projection } from "@efftui/session/projection.ts"
 import { SpanStore, throttledTrees } from "@efftui/tracer/SpanStore.ts"
 import type { SpanTree } from "@efftui/tracer/SpanTree.ts"
 
-import type { EventTopic, MetricsDetail, MetricsView, SessionEvent, SpansRevision } from "./Api.ts"
+import type * as Api from "./Api.ts"
 import { SessionEndpoint } from "./SessionEndpoint.ts"
 import { ingestStatusOf } from "./ingest.ts"
-import { clientsPage, DefaultSeriesLimit, metricsView, pollingView, sessionInfo } from "./views.ts"
+import * as Views from "./views.ts"
 
 /** How many events a subscriber may fall behind before it gets `resync.required` and its stream closes. */
 export const EventSubscriberCapacity = Context.Reference<number>("efftui/server/EventSubscriberCapacity", {
@@ -45,7 +46,7 @@ export const HeartbeatInterval = Context.Reference<Duration.Duration>("efftui/se
 
 /** Completes when the session API starts to close, so open event streams end instead of holding up its shutdown. */
 export class EventStreamsClosing extends Context.Service<EventStreamsClosing, Deferred.Deferred<void>>()(
-  "efftui/server/EventStreamsClosing",
+  "@markvella/efftui/server/events/EventStreamsClosing",
 ) {}
 
 export const eventStreamsClosingLayer = Layer.effect(EventStreamsClosing, Deferred.make<void>())
@@ -63,7 +64,7 @@ export class EventStreamConsumers extends Context.Service<
     readonly opened: (consumer: Consumer) => Effect.Effect<void, never, Scope.Scope>
     readonly streaming: (consumer: Consumer) => Effect.Effect<boolean>
   }
->()("efftui/server/EventStreamConsumers") {}
+>()("@markvella/efftui/server/events/EventStreamConsumers") {}
 
 export const eventStreamConsumersLayer = Layer.effect(
   EventStreamConsumers,
@@ -72,8 +73,12 @@ export const eventStreamConsumersLayer = Layer.effect(
 
     const counted = (consumer: Consumer, by: number) =>
       Ref.update(open, (counts) =>
-        HashMap.modifyAt(counts, consumerLabel(consumer), (count) =>
-          Option.filter(Option.some(Option.getOrElse(count, () => 0) + by), (next) => next > 0),
+        HashMap.modifyAt(counts, consumerLabel(consumer), (maybeCount) =>
+          maybeCount.pipe(
+            Option.getOrElse(() => 0),
+            (count) => Option.some(count + by),
+            Option.filter((next) => next > 0),
+          ),
         ),
       )
 
@@ -85,14 +90,14 @@ export const eventStreamConsumersLayer = Layer.effect(
     const streaming = Effect.fn("EventStreamConsumers.streaming")(function* (consumer: Consumer) {
       yield* Effect.annotateCurrentSpan("session.consumer", consumerLabel(consumer))
 
-      return HashMap.has(yield* Ref.get(open), consumerLabel(consumer))
+      return yield* Ref.get(open).pipe(Effect.map(HashMap.has(consumerLabel(consumer))))
     })
 
     return EventStreamConsumers.of({ opened, streaming })
   }),
 )
 
-type Body<E = SessionEvent> = E extends unknown ? Omit<E, "instanceId" | "seq"> : never
+type Body<E = Api.SessionEvent> = E extends unknown ? Omit<E, "instanceId" | "seq"> : never
 
 type Change = Exclude<Body, { readonly type: "session.snapshot" | "heartbeat" | "resync.required" }>
 
@@ -104,7 +109,7 @@ const topicOf = {
   "debugger.updated": "debugger",
   "spans.changed": "spans",
   "ingest.status": "ingest",
-} as const satisfies { readonly [Type in Change["type"]]: EventTopic }
+} as const satisfies { readonly [Type in Change["type"]]: Api.EventTopic }
 
 type PollerState = { readonly polled: PolledMetrics; readonly interval: Duration.Duration }
 
@@ -113,7 +118,7 @@ type Current = {
   readonly clients: Projection<ClientsView>
   readonly poller: Projection<PollerState>
   readonly debugStatus: Projection<DebuggerUpdate>
-  readonly spans: SpansRevision
+  readonly spans: Api.SpansRevision
 }
 
 type Observed = Data.TaggedEnum<{
@@ -133,14 +138,14 @@ type Feed = Data.TaggedEnum<{
 
 const Feed = Data.taggedEnum<Feed>()
 
-const spansRevision = (tree: SpanTree): SpansRevision => ({ treeRevision: tree.clears, evicted: tree.evicted })
+const spansRevision = (tree: SpanTree): Api.SpansRevision => ({ treeRevision: tree.clears, evicted: tree.evicted })
 
-const recorded = Observed.$match({
-  Ingest: ({ status }): Partial<Current> => ({ ingest: status }),
-  Clients: ({ view }) => ({ clients: view }),
-  Poller: ({ poller }) => ({ poller }),
-  Debugger: ({ update }) => ({ debugStatus: update }),
-  Spans: ({ tree }) => ({ spans: spansRevision(tree) }),
+const recorded: (observed: Observed) => Partial<Current> = Observed.$match({
+  Ingest: (ingest) => ({ ingest: ingest.status }),
+  Clients: (clients) => ({ clients: clients.view }),
+  Poller: (polled) => ({ poller: polled.poller }),
+  Debugger: (published) => ({ debugStatus: published.update }),
+  Spans: (spans) => ({ spans: spansRevision(spans.tree) }),
 })
 
 const complete = (seen: Partial<Current>): Option.Option<Current> => {
@@ -155,27 +160,34 @@ const complete = (seen: Partial<Current>): Option.Option<Current> => {
     : Option.some({ ingest, clients, poller, debugStatus, spans })
 }
 
-const framed = (detail: MetricsDetail) => (polled: PolledMetrics) =>
+const framed = (detail: Api.MetricsDetail) => (polled: PolledMetrics) =>
   detail === "complete"
-    ? metricsView(polled, frameViews(polled.frame).length, Number.POSITIVE_INFINITY)
-    : metricsView(polled, DefaultSeriesLimit)
+    ? Views.completeMetricsView(polled)
+    : Function.pipe(polled, Views.metricsView({ limit: Views.DefaultSeriesLimit }))
 
-const pollingChanges = (
-  before: Current,
-  after: Current,
-  frame: (polled: PolledMetrics) => MetricsView,
-): ReadonlyArray<Change> => {
+type Step = {
+  readonly before: Current
+  readonly after: Current
+  readonly frame: (polled: PolledMetrics) => Api.MetricsView
+}
+
+const pollingChanges = ({ before, after, frame }: Step): ReadonlyArray<Change> => {
   const {
     revision,
     value: { polled, interval },
   } = after.poller
 
-  const projection = { revision, polling: pollingView(polled.status, interval), metrics: frame(polled) }
+  const projection = {
+    revision,
+    polling: Views.pollingView({ status: polled.status, interval }),
+    metrics: frame(polled),
+  }
+
   const prior = before.poller.value
 
   const updated: ReadonlyArray<Change> = Equal.equals(
     projection.polling,
-    pollingView(prior.polled.status, prior.interval),
+    Views.pollingView({ status: prior.polled.status, interval: prior.interval }),
   )
     ? []
     : [{ type: "polling.updated", ...projection }]
@@ -191,32 +203,30 @@ const pollingChanges = (
   return [...updated, ...stalled, ...frames]
 }
 
-const changesOf = (
-  before: Current,
-  after: Current,
-  observed: Observed,
-  frame: (polled: PolledMetrics) => MetricsView,
-): ReadonlyArray<Change> =>
+const changesOf = (observed: Observed, step: Step): ReadonlyArray<Change> =>
   Observed.$match(observed, {
-    Ingest: ({ status }): ReadonlyArray<Change> => [
-      { type: "ingest.status", revision: status.revision, ingestStatus: ingestStatusOf(status.value) },
+    Ingest: (ingest): ReadonlyArray<Change> => [
+      { type: "ingest.status", revision: ingest.status.revision, ingestStatus: ingestStatusOf(ingest.status.value) },
     ],
-    Clients: ({ view }): ReadonlyArray<Change> => [
-      { type: "clients.updated", revision: view.revision, clients: clientsPage(view.value) },
+    Clients: (clients): ReadonlyArray<Change> => [
+      { type: "clients.updated", revision: clients.view.revision, clients: Views.clientsPage(clients.view.value) },
     ],
-    Poller: () => pollingChanges(before, after, frame),
-    Debugger: ({ update }): ReadonlyArray<Change> => [
+    Poller: () => pollingChanges(step),
+    Debugger: (published): ReadonlyArray<Change> => [
       {
         type: "debugger.updated",
-        revision: update.revision,
-        debugger: update.value.status,
-        change: update.value.change,
+        revision: published.update.revision,
+        debugger: published.update.value.status,
+        change: published.update.value.change,
       },
     ],
-    Spans: ({ tree }): ReadonlyArray<Change> => [{ type: "spans.changed", spans: spansRevision(tree) }],
+    Spans: (spans): ReadonlyArray<Change> => [{ type: "spans.changed", spans: spansRevision(spans.tree) }],
   })
 
-class Overflowed extends Data.TaggedError("SessionEvents.Overflowed")<{ readonly capacity: number }> {
+class Overflowed extends Schema.TaggedError<Overflowed, { readonly brand: unique symbol }>()(
+  "SessionEvents.Overflowed",
+  { capacity: Schema.Int },
+) {
   override get message() {
     return `The subscriber fell ${this.capacity} events behind`
   }
@@ -227,8 +237,8 @@ class Overflowed extends Data.TaggedError("SessionEvents.Overflowed")<{ readonly
  * metrics frames as `detail` asks.
  */
 export const subscribe = Effect.fn("SessionEvents.subscribe")(function* (
-  topics: Option.Option<ReadonlyArray<EventTopic>>,
-  detail: MetricsDetail = "budgeted",
+  maybeTopics: Option.Option<ReadonlyArray<Api.EventTopic>>,
+  detail: Api.MetricsDetail = "budgeted",
 ) {
   const endpoint = yield* SessionEndpoint
   const clients = yield* DevToolsClients
@@ -252,12 +262,15 @@ export const subscribe = Effect.fn("SessionEvents.subscribe")(function* (
 
   const snapshot = (current: Current) =>
     writes.current.pipe(
-      Effect.catchTag("Session.RequestFailed", Effect.die),
+      Effect.catchTags({ "Session.RequestFailed": Effect.die }),
       Effect.map((state): Body => ({
         type: "session.snapshot",
-        info: sessionInfo(endpoint, current.ingest.value),
-        clients: clientsPage(current.clients.value),
-        polling: pollingView(current.poller.value.polled.status, current.poller.value.interval),
+        info: Views.sessionInfo({ endpoint, status: current.ingest.value }),
+        clients: Views.clientsPage(current.clients.value),
+        polling: Views.pollingView({
+          status: current.poller.value.polled.status,
+          interval: current.poller.value.interval,
+        }),
         metrics: frame(current.poller.value.polled),
         debugger: current.debugStatus.value.status,
         revisions: {
@@ -273,20 +286,19 @@ export const subscribe = Effect.fn("SessionEvents.subscribe")(function* (
 
   const step = (feed: Feed, next: Observed) =>
     Feed.$match(feed, {
-      Collecting: ({ seen }) => {
-        const updated = { ...seen, ...recorded(next) }
+      Collecting: (collecting) => {
+        const updated = { ...collecting.seen, ...recorded(next) }
 
         return Option.match(complete(updated), {
           onNone: () => Effect.succeed([Feed.Collecting({ seen: updated }), []] as const),
-          onSome: (current) => Effect.map(snapshot(current), (body) => [Feed.Live({ current }), [body]] as const),
+          onSome: (current) => snapshot(current).pipe(Effect.map((body) => [Feed.Live({ current }), [body]] as const)),
         })
       },
-      Live: ({ current }) => {
-        const after = { ...current, ...recorded(next) }
+      Live: (live) => {
+        const after = { ...live.current, ...recorded(next) }
 
-        const changes = Array.filter(
-          changesOf(current, after, next, frame),
-          (change) => Option.isNone(topics) || Array.contains(topics.value, topicOf[change.type]),
+        const changes = Array.filter(changesOf(next, { before: live.current, after, frame }), (change) =>
+          Option.match(maybeTopics, { onNone: () => true, onSome: Array.contains(topicOf[change.type]) }),
         )
 
         return Effect.succeed([Feed.Live({ current: after }), changes] as const)
@@ -302,27 +314,31 @@ export const subscribe = Effect.fn("SessionEvents.subscribe")(function* (
         Stream.mapAccumEffect((): Feed => Feed.Collecting({ seen: {} }), step),
         Stream.runForEach((body) =>
           Queue.offer(queue, body).pipe(
-            Effect.flatMap((offered) => (offered ? Effect.void : Effect.fail(new Overflowed({ capacity })))),
+            Effect.flatMap((offered) => (offered ? Effect.void : Overflowed.make({ capacity }))),
           ),
         ),
-        Effect.catchTag("SessionEvents.Overflowed", (overflowed) =>
-          Effect.logWarning("Event reader fell behind; sending resync.required").pipe(
-            Effect.annotateLogs({ capacity }),
-            Effect.andThen(Queue.clear(queue)),
-            Effect.andThen(Queue.fail(queue, overflowed)),
-          ),
-        ),
+        Effect.catchTags({
+          "SessionEvents.Overflowed": (overflowed) =>
+            Effect.logWarning("Event reader fell behind; sending resync.required").pipe(
+              Effect.annotateLogs({ capacity }),
+              Effect.andThen(Queue.clear(queue)),
+              Effect.andThen(Queue.fail(queue, overflowed)),
+            ),
+        }),
         Effect.catchCause((cause) => Queue.failCause(queue, cause)),
         Effect.forkScoped,
       )
 
       const bodies = Stream.fromQueue(queue).pipe(
-        Stream.catchTag("SessionEvents.Overflowed", (overflowed) =>
-          Stream.succeed<Body>({ type: "resync.required", capacity: overflowed.capacity }),
-        ),
+        Stream.catchTags({
+          "SessionEvents.Overflowed": (overflowed) =>
+            Stream.succeed<Body>({ type: "resync.required", capacity: overflowed.capacity }),
+        }),
       )
 
-      const heartbeats = Stream.fromEffect(Deferred.await(snapshotEmitted)).pipe(
+      const heartbeats = snapshotEmitted.pipe(
+        Deferred.await,
+        Stream.fromEffect,
         Stream.flatMap(() => Stream.tick(heartbeat).pipe(Stream.drop(1))),
         Stream.map((): Body => ({ type: "heartbeat" })),
       )
@@ -332,7 +348,7 @@ export const subscribe = Effect.fn("SessionEvents.subscribe")(function* (
           body.type === "session.snapshot" ? Deferred.succeed(snapshotEmitted, undefined) : Effect.void,
         ),
         Stream.merge(heartbeats, { haltStrategy: "left" }),
-        Stream.map((body, seq): SessionEvent => Struct.assign(body, { instanceId: endpoint.id, seq })),
+        Stream.map((body, seq): Api.SessionEvent => Struct.assign(body, { instanceId: endpoint.id, seq })),
       )
     }),
   )

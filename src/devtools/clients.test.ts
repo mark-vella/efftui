@@ -1,4 +1,4 @@
-import { describe, expect } from "bun:test"
+import { expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
@@ -14,6 +14,7 @@ import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
+import * as String from "effect/String"
 import * as DevTools from "effect/devtools/DevTools"
 import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 import * as Socket from "effect/socket/Socket"
@@ -28,8 +29,7 @@ import { spanJson, startedAt } from "@efftui/tracer/fixtures.ts"
 import { layerWebSocketConstructor } from "./bun-websocket-client.ts"
 import * as BunWebSocketServer from "./bun-websocket-server.ts"
 import { DevToolsClients, devToolsClientsLayer } from "./clients.ts"
-import { ClientId, SampleId, ServerStatus, Telemetry } from "./domain.ts"
-import type { ClientsView } from "./domain.ts"
+import * as DevToolsDomain from "./domain.ts"
 import { ClientNotConnected, ServerStartFailed } from "./error.ts"
 
 const isClientNotConnected = Schema.is(ClientNotConnected)
@@ -57,16 +57,16 @@ const startListening = Effect.gen(function* () {
 
   yield* clients.start(0)
 
-  const listening = yield* firstWhere(clients.status, ServerStatus.$is("Listening"))
-
-  return listening.port
+  return yield* firstWhere(clients.status, DevToolsDomain.ServerStatus.$is("Listening")).pipe(
+    Effect.map((listening) => listening.port),
+  )
 })
 
-const failedPort = ServerStatus.$match({
+const failedPort = DevToolsDomain.ServerStatus.$match({
   Stopped: () => Option.none<number>(),
   Starting: () => Option.none<number>(),
   Listening: () => Option.none<number>(),
-  Failed: ({ port }) => Option.some(port),
+  Failed: (failed) => Option.some(failed.port),
 })
 
 const connectDemo = (port: number, name: string) =>
@@ -78,26 +78,27 @@ const connectRaw = (port: number, query: string = "") =>
     Effect.provide(layerWebSocketConstructor),
   )
 
-const clientsWhere = (predicate: Predicate.Predicate<ClientsView>) =>
+const clientsWhere = (predicate: Predicate.Predicate<DevToolsDomain.ClientsView>) =>
   DevToolsClients.use((clients) => firstWhere(clients.clients, predicate))
 
-const withClientCount = (count: number) => (view: ClientsView) => view.clients.length === count
+const withClientCount = (count: number) => (view: DevToolsDomain.ClientsView) => view.clients.length === count
 
-const namesOf = (view: ClientsView) => Array.map(view.clients, (client): string => client.name)
+const namesOf = (view: DevToolsDomain.ClientsView) => Array.map(view.clients, (client): string => client.name)
 
 const spanPhase = (status: DevToolsSchema.SpanStatus) =>
   Match.valueTags(status, { Started: () => "started", Ended: () => "ended" })
 
-const describeTelemetry = Telemetry.$match({
-  Reported: ({ message }) =>
-    Match.valueTags(message, {
+const describeTelemetry = DevToolsDomain.Telemetry.$match({
+  Reported: (reported) =>
+    Match.valueTags(reported.message, {
       Span: (span) => `span ${span.name} ${spanPhase(span.status)}`,
       SpanEvent: (event) => `event ${event.name}`,
     }),
-  Departed: ({ clientId }) => `client ${clientId} departed`,
+  Departed: (departed) => `client ${departed.clientId} departed`,
 })
 
-const isDescribedAs = (description: string) => (telemetry: Telemetry) => describeTelemetry(telemetry) === description
+const isDescribedAs = (description: string) => (telemetry: DevToolsDomain.Telemetry) =>
+  describeTelemetry(telemetry) === description
 
 const oneRequest = DevToolsClients.use((clients) =>
   clients.reports.pipe(
@@ -109,109 +110,81 @@ const oneRequest = DevToolsClients.use((clients) =>
   ),
 )
 
-describe("DevToolsClients", () => {
-  it.live("an app connecting with ?name=demo-app is listed under that name and becomes active", () =>
-    Effect.gen(function* () {
-      const port = yield* startListening
+it.live("an app connecting with ?name=demo-app is listed under that name and becomes active", () =>
+  Effect.gen(function* () {
+    const port = yield* startListening
 
-      yield* connectDemo(port, "demo-app")
+    yield* connectDemo(port, "demo-app")
 
-      const view = yield* clientsWhere(withClientCount(1))
+    const view = yield* clientsWhere(withClientCount(1))
 
-      expect(namesOf(view)).toEqual(["demo-app"])
-      expect(Array.map(view.clients, (client) => client.id)).toEqual([ClientId.make(1)])
-      expect(view.active).toEqual(Option.some(ClientId.make(1)))
-    }),
-  )
+    expect(namesOf(view)).toEqual(["demo-app"])
+    expect(Array.map(view.clients, (client) => client.id)).toEqual([DevToolsDomain.ClientId.make(1)])
+    expect(view.active).toEqual(Option.some(DevToolsDomain.ClientId.make(1)))
+  }),
+)
 
-  it.live("reports carry the demo's spans and log events, tagged with the sending client", () =>
-    Effect.gen(function* () {
-      const port = yield* startListening
-      const request = yield* Effect.forkScoped(oneRequest)
+it.live("reports carry the demo's spans and log events, tagged with the sending client", () =>
+  Effect.gen(function* () {
+    const port = yield* startListening
+    const request = yield* Effect.forkScoped(oneRequest)
 
-      yield* connectDemo(port, "demo-app")
+    yield* connectDemo(port, "demo-app")
 
-      const received = yield* Fiber.join(request)
+    const received = yield* Fiber.join(request)
 
-      expect(Array.map(received, describeTelemetry)).toEqual([
-        "span demo.request started",
-        "event request received",
-        "span demo.validate started",
-        "span demo.validate ended",
-        "span demo.db.query started",
-        "span demo.db.query ended",
-        "span demo.db.query started",
-        "span demo.db.query ended",
-        "span demo.render started",
-        "span demo.render ended",
-        "event request handled",
-        "span demo.request ended",
-      ])
-      expect(Array.dedupe(Array.map(received, (telemetry) => telemetry.clientId))).toEqual([ClientId.make(1)])
-    }),
-  )
+    expect(Array.map(received, describeTelemetry)).toEqual([
+      "span demo.request started",
+      "event request received",
+      "span demo.validate started",
+      "span demo.validate ended",
+      "span demo.db.query started",
+      "span demo.db.query ended",
+      "span demo.db.query started",
+      "span demo.db.query ended",
+      "span demo.render started",
+      "span demo.render ended",
+      "event request handled",
+      "span demo.request ended",
+    ])
+    expect(
+      Function.pipe(
+        received,
+        Array.map((telemetry) => telemetry.clientId),
+        Array.dedupe,
+      ),
+    ).toEqual([DevToolsDomain.ClientId.make(1)])
+  }),
+)
 
-  it.live("requestMetrics returns the demo's counter, gauge and histogram", () =>
-    Effect.gen(function* () {
-      const clients = yield* DevToolsClients
-      const port = yield* startListening
-      const request = yield* Effect.forkScoped(oneRequest)
+it.live("requestMetrics returns the demo's counter, gauge and histogram", () =>
+  Effect.gen(function* () {
+    const clients = yield* DevToolsClients
+    const port = yield* startListening
+    const request = yield* Effect.forkScoped(oneRequest)
 
-      yield* connectDemo(port, "demo-app")
-      yield* Fiber.join(request)
+    yield* connectDemo(port, "demo-app")
+    yield* Fiber.join(request)
 
-      const { snapshot } = yield* clients.requestMetrics(ClientId.make(1))
+    const { snapshot } = yield* clients.requestMetrics(DevToolsDomain.ClientId.make(1))
 
-      const demoMetrics = Array.map(
-        Array.filter(snapshot.metrics, (metric) => metric.id.startsWith("demo.")),
-        (metric) => `${metric.id} ${metric.type}`,
-      )
+    const demoMetrics = Function.pipe(
+      snapshot.metrics,
+      Array.filter((metric) => metric.id.startsWith("demo.")),
+      Array.map((metric) => `${metric.id} ${metric.type}`),
+    )
 
-      expect(Array.sort(demoMetrics, Order.String)).toEqual([
-        "demo.latency Histogram",
-        "demo.queue_depth Gauge",
-        "demo.requests Counter",
-      ])
-    }),
-  )
+    expect(Array.sort(demoMetrics, Order.String)).toEqual([
+      "demo.latency Histogram",
+      "demo.queue_depth Gauge",
+      "demo.requests Counter",
+    ])
+  }),
+)
 
-  it.live(
-    "overlapping metrics requests share one MetricsRequest, which a caller giving up leaves outstanding for the next snapshot",
-    () =>
-      Effect.gen(function* () {
-        const clients = yield* DevToolsClients
-        const port = yield* startListening
-        const app = yield* connectMetricsApp(port, [counter("requests", 7)], { unanswered: [1] })
-
-        yield* clientsWhere(withClientCount(1))
-
-        const waiting = yield* Effect.forkScoped(clients.requestMetrics(ClientId.make(1)))
-
-        yield* app.requested(1)
-
-        const impatient = yield* clients.requestMetrics(ClientId.make(1)).pipe(Effect.timeoutOption("50 millis"))
-
-        yield* app.report([counter("requests", 8)])
-        yield* app.send
-
-        const reply = yield* Fiber.join(waiting)
-
-        yield* app.report([counter("requests", 99)])
-
-        const next = yield* clients.requestMetrics(ClientId.make(1))
-        const requests = yield* app.requests
-
-        expect(next.snapshot.metrics).toEqual([counter("requests", 99)])
-        expect(requests).toBe(2)
-        expect(Option.isNone(impatient)).toBe(true)
-        expect(reply.clientId).toBe(ClientId.make(1))
-        expect(reply.sampleId).toBe(SampleId.make(1))
-        expect(reply.snapshot.metrics).toEqual([counter("requests", 8)])
-        expect(next.sampleId).toBe(SampleId.make(2))
-      }),
-  )
-
-  it.live("a snapshot the client sends unasked answers the outstanding request, and is delivered once", () =>
+it.live(
+  "overlapping metrics requests share one MetricsRequest, which a caller giving up leaves outstanding for the next snapshot",
+  () =>
     Effect.gen(function* () {
       const clients = yield* DevToolsClients
       const port = yield* startListening
@@ -219,228 +192,269 @@ describe("DevToolsClients", () => {
 
       yield* clientsWhere(withClientCount(1))
 
-      const observed = yield* clients.observeMetrics(ClientId.make(1))
-      const delivered = yield* observed.pipe(Stream.take(2), Stream.runCollect, Effect.forkScoped)
-      const waiting = yield* Effect.forkScoped(clients.requestMetrics(ClientId.make(1)))
+      const waiting = yield* Effect.forkScoped(clients.requestMetrics(DevToolsDomain.ClientId.make(1)))
 
       yield* app.requested(1)
+
+      const maybeAnswer = yield* clients
+        .requestMetrics(DevToolsDomain.ClientId.make(1))
+        .pipe(Effect.timeoutOption("50 millis"))
+
+      yield* app.report([counter("requests", 8)])
       yield* app.send
 
       const reply = yield* Fiber.join(waiting)
 
-      yield* app.report([counter("requests", 9)])
-      yield* app.send
+      yield* app.report([counter("requests", 99)])
 
-      const snapshots = yield* Fiber.join(delivered)
+      const next = yield* clients.requestMetrics(DevToolsDomain.ClientId.make(1))
+      const requests = yield* app.requests
 
-      expect(Array.map(snapshots, (snapshot) => snapshot.sampleId)).toEqual([SampleId.make(1), SampleId.make(2)])
-      expect(Array.map(snapshots, (snapshot) => snapshot.snapshot.metrics)).toEqual([
-        [counter("requests", 7)],
-        [counter("requests", 9)],
-      ])
-      expect(Array.head(snapshots)).toEqual(Option.some(reply))
+      expect(next.snapshot.metrics).toEqual([counter("requests", 99)])
+      expect(requests).toBe(2)
+      expect(Option.isNone(maybeAnswer)).toBe(true)
+      expect(reply.clientId).toBe(DevToolsDomain.ClientId.make(1))
+      expect(reply.sampleId).toBe(DevToolsDomain.SampleId.make(1))
+      expect(reply.snapshot.metrics).toEqual([counter("requests", 8)])
+      expect(next.sampleId).toBe(DevToolsDomain.SampleId.make(2))
     }),
-  )
+)
 
-  it.live(
-    "a client's metrics requests fail with ClientNotConnected once it disconnects, including one awaiting a reply",
-    () =>
-      Effect.gen(function* () {
-        const clients = yield* DevToolsClients
-        const port = yield* startListening
-        const testScope = yield* Effect.scope
-        const appScope = yield* Scope.fork(testScope)
-        const app = yield* connectRaw(port).pipe(Scope.provide(appScope))
+it.live("a snapshot the client sends unasked answers the outstanding request, and is delivered once", () =>
+  Effect.gen(function* () {
+    const clients = yield* DevToolsClients
+    const port = yield* startListening
+    const app = yield* connectMetricsApp(port, [counter("requests", 7)], { unanswered: [1] })
 
-        yield* clientsWhere(withClientCount(1))
+    yield* clientsWhere(withClientCount(1))
 
-        const pending = yield* Effect.forkScoped(Effect.flip(clients.requestMetrics(ClientId.make(1))))
-        const received = yield* app.pull
+    const observed = yield* clients.observeMetrics(DevToolsDomain.ClientId.make(1))
+    const delivered = yield* observed.pipe(Stream.take(2), Stream.runCollect, Effect.forkScoped)
+    const waiting = yield* Effect.forkScoped(clients.requestMetrics(DevToolsDomain.ClientId.make(1)))
 
-        const joined = yield* Effect.forkScoped(Effect.flip(clients.requestMetrics(ClientId.make(1))), {
-          startImmediately: true,
-        })
+    yield* app.requested(1)
+    yield* app.send
 
-        yield* Scope.close(appScope, Exit.void)
+    const reply = yield* Fiber.join(waiting)
 
-        const errors = yield* Fiber.joinAll([pending, joined])
-        const laterError = yield* Effect.flip(clients.requestMetrics(ClientId.make(1)))
+    yield* app.report([counter("requests", 9)])
+    yield* app.send
 
-        expect(received).toEqual(['{"_tag":"MetricsRequest"}\n'])
-        expect(errors).toEqual([
-          ClientNotConnected.make({ clientId: ClientId.make(1) }),
-          ClientNotConnected.make({ clientId: ClientId.make(1) }),
-        ])
-        expect(laterError).toBeInstanceOf(ClientNotConnected)
-        expect(laterError.clientId).toBe(ClientId.make(1))
-      }),
-  )
+    const snapshots = yield* Fiber.join(delivered)
 
-  it.live("a client that disconnects departs at the time it left the client list, after the last span it sent", () =>
+    expect(Array.map(snapshots, (snapshot) => snapshot.sampleId)).toEqual([
+      DevToolsDomain.SampleId.make(1),
+      DevToolsDomain.SampleId.make(2),
+    ])
+    expect(Array.map(snapshots, (snapshot) => snapshot.snapshot.metrics)).toEqual([
+      [counter("requests", 7)],
+      [counter("requests", 9)],
+    ])
+    expect(Array.head(snapshots)).toEqual(Option.some(reply))
+  }),
+)
+
+it.live(
+  "a client's metrics requests fail with ClientNotConnected once it disconnects, including one awaiting a reply",
+  () =>
     Effect.gen(function* () {
       const clients = yield* DevToolsClients
       const port = yield* startListening
       const testScope = yield* Effect.scope
       const appScope = yield* Scope.fork(testScope)
+      const app = yield* connectRaw(port).pipe(Scope.provide(appScope))
 
-      const departed = yield* Effect.forkScoped(current(clients.departures))
-      const spanArrived = yield* Effect.forkScoped(firstWhere(clients.reports, isDescribedAs("span job started")))
+      yield* clientsWhere(withClientCount(1))
 
-      yield* sendRawSpans(port, "job-app", [spanJson({ spanId: "job", name: "job", status: startedAt("1000") })]).pipe(
-        Scope.provide(appScope),
-      )
-      yield* Fiber.join(spanArrived)
+      const pending = yield* clients
+        .requestMetrics(DevToolsDomain.ClientId.make(1))
+        .pipe(Effect.flip, Effect.forkScoped)
 
-      const beforeClose = yield* Clock.currentTimeNanos
+      const received = yield* app.pull
+
+      const joined = yield* clients
+        .requestMetrics(DevToolsDomain.ClientId.make(1))
+        .pipe(Effect.flip, Effect.forkScoped({ startImmediately: true }))
 
       yield* Scope.close(appScope, Exit.void)
-      yield* clientsWhere(withClientCount(0))
 
-      const afterLeaving = yield* Clock.currentTimeNanos
-      const departure = yield* Fiber.join(departed)
+      const errors = yield* Fiber.joinAll([pending, joined])
+      const laterError = yield* Effect.flip(clients.requestMetrics(DevToolsDomain.ClientId.make(1)))
 
-      expect(describeTelemetry(departure)).toBe("client 1 departed")
-      expect(departure.at >= beforeClose && departure.at <= afterLeaving).toBe(true)
+      expect(received).toEqual(['{"_tag":"MetricsRequest"}\n'])
+      expect(errors).toEqual([
+        ClientNotConnected.make({ clientId: DevToolsDomain.ClientId.make(1) }),
+        ClientNotConnected.make({ clientId: DevToolsDomain.ClientId.make(1) }),
+      ])
+      expect(laterError).toBeInstanceOf(ClientNotConnected)
+      expect(laterError.clientId).toBe(DevToolsDomain.ClientId.make(1))
     }),
-  )
+)
 
-  it.live("disconnecting the active client removes it and clears the selection instead of moving it", () =>
+it.live("a client that disconnects departs at the time it left the client list, after the last span it sent", () =>
+  Effect.gen(function* () {
+    const clients = yield* DevToolsClients
+    const port = yield* startListening
+    const testScope = yield* Effect.scope
+    const appScope = yield* Scope.fork(testScope)
+
+    const departed = yield* clients.departures.pipe(current, Effect.forkScoped)
+    const spanArrived = yield* Effect.forkScoped(firstWhere(clients.reports, isDescribedAs("span job started")))
+
+    yield* sendRawSpans(port, "job-app", [spanJson({ spanId: "job", name: "job", status: startedAt("1000") })]).pipe(
+      Scope.provide(appScope),
+    )
+    yield* Fiber.join(spanArrived)
+
+    const beforeClose = yield* Clock.currentTimeNanos
+
+    yield* Scope.close(appScope, Exit.void)
+    yield* clientsWhere(withClientCount(0))
+
+    const afterLeaving = yield* Clock.currentTimeNanos
+    const departure = yield* Fiber.join(departed)
+
+    expect(describeTelemetry(departure)).toBe("client 1 departed")
+    expect(departure.at >= beforeClose && departure.at <= afterLeaving).toBe(true)
+  }),
+)
+
+it.live("disconnecting the active client removes it and clears the selection instead of moving it", () =>
+  Effect.gen(function* () {
+    const port = yield* startListening
+    const first = yield* connectDemo(port, "first")
+
+    yield* clientsWhere(withClientCount(1))
+    yield* connectDemo(port, "second")
+    yield* clientsWhere(withClientCount(2))
+    yield* Fiber.interrupt(first)
+
+    const view = yield* clientsWhere(withClientCount(1))
+
+    expect(namesOf(view)).toEqual(["second"])
+    expect(Array.map(view.clients, (client) => client.id)).toEqual([DevToolsDomain.ClientId.make(2)])
+    expect(view.active).toEqual(Option.none())
+  }),
+)
+
+it.live(
+  "URL names lose control characters and are capped at 64 characters; a missing or unprintable name falls back to Client #<id>",
+  () =>
     Effect.gen(function* () {
-      const port = yield* startListening
-      const first = yield* connectDemo(port, "first")
-
-      yield* clientsWhere(withClientCount(1))
-      yield* connectDemo(port, "second")
-      yield* clientsWhere(withClientCount(2))
-      yield* Fiber.interrupt(first)
-
-      const view = yield* clientsWhere(withClientCount(1))
-
-      expect(namesOf(view)).toEqual(["second"])
-      expect(Array.map(view.clients, (client) => client.id)).toEqual([ClientId.make(2)])
-      expect(view.active).toEqual(Option.none())
-    }),
-  )
-
-  it.live(
-    "URL names lose control characters and are capped at 64 characters; a missing or unprintable name falls back to Client #<id>",
-    () =>
-      Effect.gen(function* () {
-        const queries = ["", "?name=%1B%5B31mRED%1B%5B0m", "?name=%1B%07%20", `?name=${"a".repeat(70)}`]
-        const port = yield* startListening
-
-        yield* Effect.forEach(
-          queries,
-          (query, index) => connectRaw(port, query).pipe(Effect.andThen(clientsWhere(withClientCount(index + 1)))),
-          { discard: true },
-        )
-
-        const view = yield* clientsWhere(withClientCount(queries.length))
-
-        expect(namesOf(view)).toEqual(["Client #1", "[31mRED[0m", "Client #3", "a".repeat(64)])
-      }),
-  )
-
-  it.live("select makes another connected client active and rejects unknown ids", () =>
-    Effect.gen(function* () {
-      const clients = yield* DevToolsClients
-      const port = yield* startListening
-
-      yield* connectDemo(port, "first")
-      yield* clientsWhere(withClientCount(1))
-      yield* connectDemo(port, "second")
-
-      const before = yield* clientsWhere(withClientCount(2))
-
-      yield* clients.select(ClientId.make(2))
-
-      const after = yield* current(clients.clients)
-      const unknown = yield* Effect.flip(clients.select(ClientId.make(99)))
-
-      expect(namesOf(before)).toEqual(["first", "second"])
-      expect(before.active).toEqual(Option.some(ClientId.make(1)))
-      expect(after.active).toEqual(Option.some(ClientId.make(2)))
-      expect(unknown).toBeInstanceOf(ClientNotConnected)
-
-      if (isClientNotConnected(unknown)) {
-        expect(unknown.clientId).toBe(ClientId.make(99))
-      }
-    }),
-  )
-
-  it.live("start while listening keeps the running server", () =>
-    Effect.gen(function* () {
-      const clients = yield* DevToolsClients
+      const queries = ["", "?name=%1B%5B31mRED%1B%5B0m", "?name=%1B%07%20", `?name=${String.repeat("a", 70)}`]
       const port = yield* startListening
 
-      yield* clients.start(0)
+      yield* Effect.forEach(
+        queries,
+        (query, index) => connectRaw(port, query).pipe(Effect.andThen(clientsWhere(withClientCount(index + 1)))),
+        { concurrency: 1, discard: true },
+      )
 
-      const status = yield* current(clients.status)
+      const view = yield* clientsWhere(withClientCount(queries.length))
 
-      expect(status).toEqual(ServerStatus.Listening({ port }))
+      expect(namesOf(view)).toEqual(["Client #1", "[31mRED[0m", "Client #3", String.repeat("a", 64)])
     }),
-  )
+)
 
-  it.live("stop disconnects every client, returns status to Stopped, and frees the port", () =>
-    Effect.gen(function* () {
-      const clients = yield* DevToolsClients
-      const port = yield* freePort
+it.live("select makes another connected client active and rejects unknown ids", () =>
+  Effect.gen(function* () {
+    const clients = yield* DevToolsClients
+    const port = yield* startListening
 
-      yield* clients.start(port)
-      yield* connectDemo(port, "demo-app")
-      yield* clientsWhere(withClientCount(1))
-      yield* clients.stop
+    yield* connectDemo(port, "first")
+    yield* clientsWhere(withClientCount(1))
+    yield* connectDemo(port, "second")
 
-      const stopped = yield* current(clients.status)
-      const view = yield* current(clients.clients)
+    const before = yield* clientsWhere(withClientCount(2))
 
-      yield* clients.start(port)
+    yield* clients.select(DevToolsDomain.ClientId.make(2))
 
-      const restarted = yield* current(clients.status)
+    const after = yield* current(clients.clients)
+    const unknown = yield* Effect.flip(clients.select(DevToolsDomain.ClientId.make(99)))
 
-      expect(stopped).toEqual(ServerStatus.Stopped())
-      expect(view).toEqual({ clients: [], active: Option.none() })
-      expect(restarted).toEqual(ServerStatus.Listening({ port }))
-    }),
-  )
+    expect(namesOf(before)).toEqual(["first", "second"])
+    expect(before.active).toEqual(Option.some(DevToolsDomain.ClientId.make(1)))
+    expect(after.active).toEqual(Option.some(DevToolsDomain.ClientId.make(2)))
+    expect(unknown).toBeInstanceOf(ClientNotConnected)
 
-  it.live("toggles called together run one at a time, each flipping the status the previous one left", () =>
-    Effect.gen(function* () {
-      const clients = yield* DevToolsClients
+    if (isClientNotConnected(unknown)) {
+      expect(unknown.clientId).toBe(DevToolsDomain.ClientId.make(99))
+    }
+  }),
+)
 
-      const port = yield* freePort
+it.live("start while listening keeps the running server", () =>
+  Effect.gen(function* () {
+    const clients = yield* DevToolsClients
+    const port = yield* startListening
 
-      const togglesTogether = (count: number) =>
-        Effect.forEach(Array.range(1, count), () => clients.toggle(port), {
-          concurrency: "unbounded",
-          discard: true,
-        }).pipe(Effect.andThen(current(clients.status)))
+    yield* clients.start(0)
 
-      const afterTwo = yield* togglesTogether(2)
-      const afterThree = yield* togglesTogether(3)
-      const afterFour = yield* togglesTogether(4)
+    const status = yield* current(clients.status)
 
-      expect(afterTwo).toEqual(ServerStatus.Stopped())
-      expect(afterThree).toEqual(ServerStatus.Listening({ port }))
-      expect(afterFour).toEqual(ServerStatus.Listening({ port }))
-    }),
-  )
+    expect(status).toEqual(DevToolsDomain.ServerStatus.Listening({ port }))
+  }),
+)
 
-  it.live("starting on a port already in use fails with that port and reports Failed", () =>
-    Effect.gen(function* () {
-      const clients = yield* DevToolsClients
-      const occupied = yield* BunWebSocketServer.make(0)
-      const port = occupied.address.port
-      const error = yield* Effect.flip(clients.start(port))
-      const status = yield* current(clients.status)
+it.live("stop disconnects every client, returns status to Stopped, and frees the port", () =>
+  Effect.gen(function* () {
+    const clients = yield* DevToolsClients
+    const port = yield* freePort
 
-      expect(error).toBeInstanceOf(ServerStartFailed)
+    yield* clients.start(port)
+    yield* connectDemo(port, "demo-app")
+    yield* clientsWhere(withClientCount(1))
+    yield* clients.stop
 
-      if (isServerStartFailed(error)) {
-        expect(error.port).toBe(port)
-      }
+    const stopped = yield* current(clients.status)
+    const view = yield* current(clients.clients)
 
-      expect(failedPort(status)).toEqual(Option.some(port))
-    }),
-  )
-})
+    yield* clients.start(port)
+
+    const restarted = yield* current(clients.status)
+
+    expect(stopped).toEqual(DevToolsDomain.ServerStatus.Stopped())
+    expect(view).toEqual({ clients: [], active: Option.none() })
+    expect(restarted).toEqual(DevToolsDomain.ServerStatus.Listening({ port }))
+  }),
+)
+
+it.live("toggles called together run one at a time, each flipping the status the previous one left", () =>
+  Effect.gen(function* () {
+    const clients = yield* DevToolsClients
+
+    const port = yield* freePort
+
+    const togglesTogether = (count: number) =>
+      Effect.forEach(Array.range(1, count), () => clients.toggle(port), {
+        concurrency: "unbounded",
+        discard: true,
+      }).pipe(Effect.andThen(current(clients.status)))
+
+    const afterTwo = yield* togglesTogether(2)
+    const afterThree = yield* togglesTogether(3)
+    const afterFour = yield* togglesTogether(4)
+
+    expect(afterTwo).toEqual(DevToolsDomain.ServerStatus.Stopped())
+    expect(afterThree).toEqual(DevToolsDomain.ServerStatus.Listening({ port }))
+    expect(afterFour).toEqual(DevToolsDomain.ServerStatus.Listening({ port }))
+  }),
+)
+
+it.live("starting on a port already in use fails with that port and reports Failed", () =>
+  Effect.gen(function* () {
+    const clients = yield* DevToolsClients
+    const occupied = yield* BunWebSocketServer.make(0)
+    const port = occupied.address.port
+    const error = yield* Effect.flip(clients.start(port))
+    const status = yield* current(clients.status)
+
+    expect(error).toBeInstanceOf(ServerStartFailed)
+
+    if (isServerStartFailed(error)) {
+      expect(error.port).toBe(port)
+    }
+
+    expect(failedPort(status)).toEqual(Option.some(port))
+  }),
+)

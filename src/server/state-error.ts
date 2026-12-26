@@ -7,7 +7,7 @@ export class StateUnavailable extends Schema.TaggedError<StateUnavailable, { rea
   {
     port: Port,
     detail: Schema.String,
-    cause: Schema.optionalKey(Schema.Defect()),
+    cause: Schema.Defect().pipe(Schema.optionalKey),
   },
 ) {
   override get message() {

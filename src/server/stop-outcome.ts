@@ -1,3 +1,4 @@
+import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Function from "effect/Function"
@@ -54,9 +55,10 @@ const OutcomeJson = Schema.fromJsonString(StopOutcome)
 
 const outcomeFile = Effect.fnUntraced(function* (session: { readonly port: number; readonly id: InstanceId }) {
   const path = yield* Path.Path
-  const directory = yield* stateDirectory(path, "sessions")
 
-  return path.join(directory, `${session.port}.${encodeURIComponent(session.id)}.stop.json`)
+  return yield* stateDirectory(path, "sessions").pipe(
+    Config.map((directory) => path.join(directory, `${session.port}.${encodeURIComponent(session.id)}.stop.json`)),
+  )
 })
 
 export const writeStopOutcome = Effect.fn("Session.writeStopOutcome")(function* (
@@ -66,7 +68,7 @@ export const writeStopOutcome = Effect.fn("Session.writeStopOutcome")(function* 
   const fs = yield* FileSystem.FileSystem
   const file = yield* outcomeFile(session)
   const temporary = `${file}.tmp`
-  const encoded = yield* Schema.encodeEffect(OutcomeJson)(outcome)
+  const encoded = yield* Function.pipe(outcome, Schema.encodeEffect(OutcomeJson))
 
   yield* fs.writeFileString(temporary, encoded, { mode: 0o600 }).pipe(
     Effect.andThen(fs.chmod(temporary, 0o600)),
@@ -79,17 +81,17 @@ export const takeStopOutcome = Effect.fn("Session.takeStopOutcome")(function* (s
   const fs = yield* FileSystem.FileSystem
   const file = yield* outcomeFile(session)
 
-  const encoded = yield* fs.readFileString(file).pipe(
+  const maybeEncoded = yield* fs.readFileString(file).pipe(
     Effect.asSome,
     Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
   )
 
-  if (Option.isNone(encoded)) {
+  if (Option.isNone(maybeEncoded)) {
     return Option.none<typeof StopOutcome.Type>()
   }
 
   const outcome = yield* Function.pipe(
-    encoded.value,
+    maybeEncoded.value,
     Schema.decodeEffect(OutcomeJson),
     Effect.mapError((cause) => StateUnavailable.make({ port: session.port, detail: cause.message, cause })),
   )

@@ -15,13 +15,13 @@ import { BunServices } from "@effect/platform-bun"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ServerStatus } from "@efftui/devtools/domain.ts"
 import { ClientNotConnected } from "@efftui/devtools/error.ts"
-import { frameClient, MetricsFrame, SelectionGeneration } from "@efftui/metrics/frame.ts"
+import * as MetricsFrame from "@efftui/metrics/frame.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import { PollingStatus } from "@efftui/metrics/polling.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
-import { clientsWhere, connectFirst, gatedSelection, SelectionGate } from "@efftui/testing/selection-gate.ts"
+import * as SelectionGate from "@efftui/testing/selection-gate.ts"
 
 import { sessionExportLayer } from "./SessionExport.ts"
 import { SessionWrites, sessionWritesLayer } from "./SessionWrites.ts"
@@ -30,7 +30,7 @@ import { SessionRevision } from "./writes.ts"
 const it = testEffect(
   sessionWritesLayer.pipe(
     Layer.provideMerge(sessionExportLayer),
-    Layer.provideMerge(gatedSelection),
+    Layer.provideMerge(SelectionGate.gatedSelection),
     Layer.provideMerge(BunServices.layer),
     Layer.provideMerge(Logger.layer([Logger.withConsoleLog(Logger.formatLogFmt)])),
   ),
@@ -47,7 +47,7 @@ const listeningPort = DevToolsClients.use((clients) =>
         Effect.flatMap(Effect.fromOption),
       ),
     ),
-    Effect.map(({ port }) => port),
+    Effect.map((listening) => listening.port),
   ),
 )
 
@@ -58,42 +58,41 @@ it.live("a committed selection whose client departs fails with its revision and 
         const clients = yield* DevToolsClients
         const writes = yield* SessionWrites
         const poller = yield* MetricsPoller
-        const gate = yield* SelectionGate
+        const gate = yield* SelectionGate.SelectionGate
         const port = yield* listeningPort
 
-        yield* connectFirst(port)
+        yield* SelectionGate.connectFirst(port)
 
         const secondScope = yield* Scope.make()
 
         yield* Effect.addFinalizer(() => Scope.close(secondScope, Exit.void))
         yield* connectMetricsApp(port, [counter("second", 2)]).pipe(Scope.provide(secondScope))
-        yield* clientsWhere(2)
+        yield* SelectionGate.clientsWhere(2)
 
         const selecting = yield* writes.selectClient(agent, ClientId.make(2)).pipe(Effect.flip, Effect.forkScoped)
 
         yield* Deferred.await(gate.entered)
         yield* Scope.close(secondScope, Exit.void)
 
-        const departed = yield* clientsWhere(1)
+        const departed = yield* SelectionGate.clientsWhere(1)
         const outcome = yield* Fiber.join(selecting)
         const current = yield* poller.current
         const state = yield* writes.current
 
         expect(outcome).toEqual(ClientNotConnected.make({ clientId: ClientId.make(2) }))
         expect(departed.active).toEqual(Option.none())
-        expect(frameClient(current.frame)).toEqual(Option.some(ClientId.make(1)))
+        expect(MetricsFrame.frameClient(current.frame)).toEqual(Option.some(ClientId.make(1)))
         expect([
           state.revision,
-          Option.map(state.last, ({ consumer, write, revision }) => ({ consumer, write, revision })),
+          Option.map(state.last, (last) => ({ consumer: last.consumer, write: last.write, revision: last.revision })),
         ]).toEqual([
           SessionRevision.make(1),
           Option.some({ consumer: agent, write: "SelectClient", revision: SessionRevision.make(1) }),
         ])
 
         yield* Deferred.succeed(gate.release, undefined)
-        expect((yield* clients.clients.pipe(Stream.runHead, Effect.flatMap(Effect.fromOption))).active).toEqual(
-          Option.none(),
-        )
+        const { active: maybeActive } = yield* clients.clients.pipe(Stream.runHead, Effect.flatMap(Effect.fromOption))
+        expect(maybeActive).toEqual(Option.none())
       }),
     )
 
@@ -111,12 +110,12 @@ it.live("cancelling an admitted selection keeps a later reset ordered after the 
   Effect.gen(function* () {
     const writes = yield* SessionWrites
     const poller = yield* MetricsPoller
-    const gate = yield* SelectionGate
+    const gate = yield* SelectionGate.SelectionGate
     const port = yield* listeningPort
 
-    yield* connectFirst(port)
+    yield* SelectionGate.connectFirst(port)
     yield* connectMetricsApp(port, [counter("second", 2)], { unanswered: [1] })
-    yield* clientsWhere(2)
+    yield* SelectionGate.clientsWhere(2)
 
     const selecting = yield* writes.selectClient(agent, ClientId.make(2)).pipe(Effect.forkScoped)
 
@@ -137,12 +136,15 @@ it.live("cancelling an admitted selection keeps a later reset ordered after the 
       SessionRevision.make(2),
       PollingStatus.cases.Paused.make({ clientId: ClientId.make(2) }),
       PollingStatus.cases.Paused.make({ clientId: ClientId.make(2) }),
-      MetricsFrame.cases.Empty.make({
+      MetricsFrame.MetricsFrame.cases.Empty.make({
         clientId: Option.some(ClientId.make(2)),
-        selectionGeneration: SelectionGeneration.make(2),
+        selectionGeneration: MetricsFrame.SelectionGeneration.make(2),
       }),
     ])
-    expect([state.revision, Option.map(state.last, ({ write, consumer }) => ({ write, consumer }))]).toEqual([
+    expect([
+      state.revision,
+      Option.map(state.last, (last) => ({ write: last.write, consumer: last.consumer })),
+    ]).toEqual([
       SessionRevision.make(2),
       Option.some({ write: "ResetMetrics", consumer: { kind: "agent", name: "reset" } }),
     ])
@@ -153,12 +155,12 @@ it.live("a selection cancelled before admission never applies or stamps a write"
   Effect.gen(function* () {
     const writes = yield* SessionWrites
     const poller = yield* MetricsPoller
-    const gate = yield* SelectionGate
+    const gate = yield* SelectionGate.SelectionGate
     const port = yield* listeningPort
 
-    yield* connectFirst(port)
+    yield* SelectionGate.connectFirst(port)
     yield* connectMetricsApp(port, [counter("second", 2)], { unanswered: [1] })
-    yield* clientsWhere(2)
+    yield* SelectionGate.clientsWhere(2)
 
     const first = yield* writes.selectClient(agent, ClientId.make(2)).pipe(Effect.forkScoped)
 
@@ -175,7 +177,8 @@ it.live("a selection cancelled before admission never applies or stamps a write"
     const reset = yield* writes.resetMetrics(agent)
     const state = yield* writes.current
 
-    expect([reset.revision, state.revision, reset.result.status, (yield* poller.current).status]).toEqual([
+    const { status } = yield* poller.current
+    expect([reset.revision, state.revision, reset.result.status, status]).toEqual([
       SessionRevision.make(2),
       SessionRevision.make(2),
       PollingStatus.cases.Paused.make({ clientId: ClientId.make(2) }),
@@ -186,18 +189,18 @@ it.live("a selection cancelled before admission never applies or stamps a write"
 
 it.live("closing the write service's scope interrupts an admitted follow even after its caller leaves", () =>
   Effect.gen(function* () {
-    const gate = yield* SelectionGate
+    const gate = yield* SelectionGate.SelectionGate
     const port = yield* listeningPort
     const owner = yield* Scope.make()
 
     yield* Effect.addFinalizer(() => Scope.close(owner, Exit.void))
 
-    const context = yield* Layer.buildWithScope(Layer.fresh(sessionWritesLayer), owner)
+    const context = yield* sessionWritesLayer.pipe(Layer.fresh, Layer.buildWithScope(owner))
     const writes = Context.get(context, SessionWrites)
 
-    yield* connectFirst(port)
+    yield* SelectionGate.connectFirst(port)
     yield* connectMetricsApp(port, [counter("second", 2)], { unanswered: [1] })
-    yield* clientsWhere(2)
+    yield* SelectionGate.clientsWhere(2)
 
     const selecting = yield* writes.selectClient(agent, ClientId.make(2)).pipe(Effect.forkScoped)
 
@@ -205,10 +208,10 @@ it.live("closing the write service's scope interrupts an admitted follow even af
     yield* Fiber.interrupt(selecting)
     yield* Scope.close(owner, Exit.void)
 
-    expect((yield* writes.current).revision).toBe(SessionRevision.make(1))
-    expect(frameClient((yield* MetricsPoller.use((poller) => poller.current)).frame)).toEqual(
-      Option.some(ClientId.make(1)),
-    )
+    const { revision } = yield* writes.current
+    expect(revision).toBe(SessionRevision.make(1))
+    const { frame } = yield* MetricsPoller.use((poller) => poller.current)
+    expect(MetricsFrame.frameClient(frame)).toEqual(Option.some(ClientId.make(1)))
 
     yield* Deferred.succeed(gate.release, undefined)
   }),
