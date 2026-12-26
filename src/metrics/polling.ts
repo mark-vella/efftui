@@ -5,6 +5,8 @@ import { ClientId } from "@efftui/devtools/domain.ts"
 
 import { MetricsFrame } from "./frame.ts"
 
+export type PollingStatus = typeof PollingStatus.Type
+
 /**
  * - `Idle`: no client is active, so nothing is polled.
  * - `Polling`: the active client is polled.
@@ -19,16 +21,14 @@ export const PollingStatus = Schema.TaggedUnion({
   Paused: { clientId: ClientId },
 })
 
-export type PollingStatus = typeof PollingStatus.Type
+export type PolledMetrics = typeof PolledMetrics.Type
 
 export const PolledMetrics = Schema.Struct({ status: PollingStatus, frame: MetricsFrame })
-
-export type PolledMetrics = typeof PolledMetrics.Type
 
 /** The active client the status is about: none when `Idle`. */
 export const statusClient = PollingStatus.match({
   Idle: () => Option.none<ClientId>(),
-  Polling: ({ clientId }) => Option.some(clientId),
-  Stalled: ({ clientId }) => Option.some(clientId),
-  Paused: ({ clientId }) => Option.some(clientId),
+  Polling: (polling) => Option.some(polling.clientId),
+  Stalled: (stalled) => Option.some(stalled.clientId),
+  Paused: (paused) => Option.some(paused.clientId),
 })

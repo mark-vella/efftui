@@ -15,7 +15,7 @@ const inks = (theme: Theme): Record<Ink, string> => ({
   bar: theme.primary,
 })
 
-export const RunsLine = ({ row, background }: { readonly row: Row; readonly background?: string }) => {
+export const RunsLine = ({ row, background }: { readonly row: Row; readonly background?: string | undefined }) => {
   const theme = useTheme()
   const colors = inks(theme)
 

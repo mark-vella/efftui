@@ -5,8 +5,7 @@ import * as Option from "effect/Option"
 import { midEllipsis } from "@efftui/ui/display-text.ts"
 
 import type { FlameNode } from "./FlameGraph.ts"
-import { rowNeighbor, boxLabel, boxRows, paintRow, parentOf, widestChild } from "./FlameLayout.ts"
-import type { FlameBox, FlameFrame } from "./FlameLayout.ts"
+import * as FlameLayout from "./FlameLayout.ts"
 
 const node = (
   name: string,
@@ -34,13 +33,13 @@ const root = node("root", 100, [
   node("delta", 0.1),
 ])
 
-const frame: FlameFrame = { root, zoom: [], width: 20 }
+const frame: FlameLayout.FlameFrame = { root, zoom: [], width: 20 }
 
-const placement = (box: FlameBox) => ({ path: box.path, column: box.column, width: box.width })
+const placement = (box: FlameLayout.FlameBox) => ({ path: box.path, column: box.column, width: box.width })
 
 describe("FlameLayout.boxRows", () => {
   test("rounds each box's edges to cells, so widths add up to the row, and drops a box under one cell", () => {
-    expect(Array.map(boxRows(frame, { first: 0, count: 3 }), (row) => Array.map(row, placement))).toEqual([
+    expect(Array.map(FlameLayout.boxRows(frame, { first: 0, count: 3 }), (row) => Array.map(row, placement))).toEqual([
       [{ path: [], column: 0, width: 20 }],
       [
         { path: ["alpha.service.method"], column: 0, width: 12 },
@@ -56,12 +55,12 @@ describe("FlameLayout.boxRows", () => {
   })
 
   test("lays out only the rows of the window", () => {
-    expect(Array.map(boxRows(frame, { first: 2, count: 5 }), (row) => row.length)).toEqual([3, 0, 0, 0, 0])
+    expect(Array.map(FlameLayout.boxRows(frame, { first: 2, count: 5 }), (row) => row.length)).toEqual([3, 0, 0, 0, 0])
   })
 
   test("a zoomed box fills the width under its ancestors, and its siblings are gone", () => {
     expect(
-      Array.map(boxRows({ ...frame, zoom: ["beta"] }, { first: 0, count: 3 }), (row) =>
+      Array.map(FlameLayout.boxRows({ ...frame, zoom: ["beta"] }, { first: 0, count: 3 }), (row) =>
         Array.map(row, (box) => ({ ...placement(box), aboveZoom: box.aboveZoom })),
       ),
     ).toEqual([
@@ -83,21 +82,21 @@ describe("FlameLayout labels", () => {
 
   test("a box reads name · total when that fits, keeps + for a running call, and falls back to its name", () => {
     expect([
-      boxLabel(node("Payment.authorize", 4_222_400_000), 30),
-      boxLabel(node("Products.fetch", 2_500_000, [], 0, 1), 24),
-      boxLabel(node("Products.fetch", 2_500_000, [], 0, 1), 10),
-      boxLabel(node("Inventory.reserve", 1_000_000), 12),
-      boxLabel(node("beta", 1), 2),
+      FlameLayout.boxLabel(node("Payment.authorize", 4_222_400_000), 30),
+      FlameLayout.boxLabel(node("Products.fetch", 2_500_000, [], 0, 1), 24),
+      FlameLayout.boxLabel(node("Products.fetch", 2_500_000, [], 0, 1), 10),
+      FlameLayout.boxLabel(node("Inventory.reserve", 1_000_000), 12),
+      FlameLayout.boxLabel(node("beta", 1), 2),
     ]).toEqual(["Payment.authorize · 4.22s     ", "Products.fetch · 2.50ms+", "Prod…etch+", "Invent…serve", "be"])
   })
 
   test("the top two depths are frame boxes with ▌ before a box where any call failed, deeper failures are tinted, and the selection stands apart", () => {
-    const [top, middle, bottom] = boxRows(frame, { first: 0, count: 3 })
+    const [top, middle, bottom] = FlameLayout.boxRows(frame, { first: 0, count: 3 })
 
     expect([
-      paintRow(top ?? [], 20, ["gamma"]),
-      paintRow(middle ?? [], 20, ["alpha.service.method"]),
-      paintRow(bottom ?? [], 20, []),
+      FlameLayout.paintRow(top ?? [], 20, ["gamma"]),
+      FlameLayout.paintRow(middle ?? [], 20, ["alpha.service.method"]),
+      FlameLayout.paintRow(bottom ?? [], 20, []),
     ]).toEqual([
       [
         { text: "root · 100ns       ", fill: "frame", ink: "text" },
@@ -127,9 +126,9 @@ describe("FlameLayout labels", () => {
   test("a failed frame box of one or two cells still shows ▌, beside a successful one that does not", () => {
     const crowded = node("root", 10, [node("ok", 6), node("two", 2, [], 1), node("one", 1, [], 1), node("fine", 1)])
 
-    const [, roots] = boxRows({ root: crowded, zoom: [], width: 10 }, { first: 0, count: 2 })
+    const [, roots] = FlameLayout.boxRows({ root: crowded, zoom: [], width: 10 }, { first: 0, count: 2 })
 
-    expect([paintRow(roots ?? [], 10, []), paintRow(roots ?? [], 10, ["one"])]).toEqual([
+    expect([FlameLayout.paintRow(roots ?? [], 10, []), FlameLayout.paintRow(roots ?? [], 10, ["one"])]).toEqual([
       [
         { text: "ok   ", fill: "frame", ink: "text" },
         { text: " ", fill: "gap", ink: "text" },
@@ -156,9 +155,9 @@ describe("FlameLayout labels", () => {
       node("c", 1, [node("leaf", 1)]),
     ])
 
-    const [, , leaves] = boxRows({ root: narrow, zoom: [], width: 4 }, { first: 0, count: 3 })
+    const [, , leaves] = FlameLayout.boxRows({ root: narrow, zoom: [], width: 4 }, { first: 0, count: 3 })
 
-    expect(paintRow(leaves ?? [], 4, [])).toEqual([
+    expect(FlameLayout.paintRow(leaves ?? [], 4, [])).toEqual([
       { text: "l", fill: "box", ink: "text" },
       { text: " ", fill: "gap", ink: "text" },
       { text: " ", fill: "box", ink: "text" },
@@ -170,19 +169,22 @@ describe("FlameLayout labels", () => {
 describe("FlameLayout navigation", () => {
   test("j goes to the widest child, k to the parent, and the root has no parent", () => {
     expect([
-      widestChild(frame, []),
-      widestChild(frame, ["alpha.service.method"]),
-      widestChild(frame, ["gamma"]),
+      FlameLayout.widestChild(frame, []),
+      FlameLayout.widestChild(frame, ["alpha.service.method"]),
+      FlameLayout.widestChild(frame, ["gamma"]),
     ]).toEqual([Option.some(["alpha.service.method"]), Option.some(["alpha.service.method", "a-one"]), Option.none()])
-    expect([parentOf(["beta", "b-one"]), parentOf([])]).toEqual([Option.some(["beta"]), Option.none()])
+    expect([FlameLayout.parentOf(["beta", "b-one"]), FlameLayout.parentOf([])]).toEqual([
+      Option.some(["beta"]),
+      Option.none(),
+    ])
   })
 
   test("h and l step along the row across parents, and stop at either end", () => {
     expect([
-      rowNeighbor(frame, ["alpha.service.method", "a-two"], 1),
-      rowNeighbor(frame, ["beta", "b-one"], -1),
-      rowNeighbor(frame, ["gamma"], 1),
-      rowNeighbor(frame, ["alpha.service.method"], -1),
+      FlameLayout.rowNeighbor(frame, ["alpha.service.method", "a-two"], 1),
+      FlameLayout.rowNeighbor(frame, ["beta", "b-one"], -1),
+      FlameLayout.rowNeighbor(frame, ["gamma"], 1),
+      FlameLayout.rowNeighbor(frame, ["alpha.service.method"], -1),
     ]).toEqual([
       Option.some(["beta", "b-one"]),
       Option.some(["alpha.service.method", "a-two"]),

@@ -4,6 +4,7 @@ import * as Cause from "effect/Cause"
 import * as Data from "effect/Data"
 import * as Duration from "effect/Duration"
 import * as Exit from "effect/Exit"
+import * as Function from "effect/Function"
 import * as Inspectable from "effect/Inspectable"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
@@ -66,28 +67,38 @@ const outcomeOf = (exit: Exit.Exit<unknown, unknown>): SpanOutcome =>
     onSuccess: () => SpanOutcome.Succeeded(),
     onFailure: (cause) =>
       SpanOutcome.Failed({
-        errors: Array.map(Cause.prettyErrors(cause), (error) => `${error.name}: ${oneLine(error.message)}`),
+        errors: cause.pipe(
+          Cause.prettyErrors,
+          Array.map((error) => `${error.name}: ${oneLine(error.message)}`),
+        ),
       }),
   })
 
-const timingOf = (status: SpanTree.SpanStatus, origin: bigint, now: bigint): SpanTiming =>
+const timingOf = (status: SpanTree.SpanStatus, times: { readonly origin: bigint; readonly now: bigint }): SpanTiming =>
   SpanTree.SpanStatus.$match(status, {
     External: () => SpanTiming.External(),
-    Running: ({ startTime }) =>
-      SpanTiming.Running({ startOffset: Duration.nanos(startTime - origin), elapsed: sinceNanos(startTime, now) }),
-    LastSeen: ({ startTime, lastSeenAt }) =>
-      SpanTiming.LastSeen({
-        startOffset: Duration.nanos(startTime - origin),
-        elapsed: sinceNanos(startTime, lastSeenAt),
+    Running: (running) =>
+      SpanTiming.Running({
+        startOffset: Duration.nanos(running.startTime - times.origin),
+        elapsed: sinceNanos(running.startTime, times.now),
       }),
-    Ended: ({ startTime, duration, exit }) =>
-      SpanTiming.Ended({ startOffset: Duration.nanos(startTime - origin), duration, outcome: outcomeOf(exit) }),
+    LastSeen: (lastSeen) =>
+      SpanTiming.LastSeen({
+        startOffset: Duration.nanos(lastSeen.startTime - times.origin),
+        elapsed: sinceNanos(lastSeen.startTime, lastSeen.lastSeenAt),
+      }),
+    Ended: (ended) =>
+      SpanTiming.Ended({
+        startOffset: Duration.nanos(ended.startTime - times.origin),
+        duration: ended.duration,
+        outcome: outcomeOf(ended.exit),
+      }),
   })
 
 const traceIdOf = (node: SpanTree.SpanNode): string =>
   SpanTree.SpanSource.$match(node.source, {
-    Reported: ({ span }) => span.traceId,
-    Placeholder: ({ parent }) => parent.traceId,
+    Reported: (reported) => reported.span.traceId,
+    Placeholder: (placeholder) => placeholder.parent.traceId,
   })
 
 /**
@@ -95,20 +106,20 @@ const traceIdOf = (node: SpanTree.SpanNode): string =>
  * The location is parsed from the `@effect/devtools/trace` attribute written
  * as `name (path:line:column)`.
  */
-export const spanInfo = (
-  tree: SpanTree.SpanTree,
-  spanId: string,
-  origin: bigint,
-  now: bigint,
-): Option.Option<SpanInfo> =>
-  Option.map(SpanTree.find(tree, spanId), (node) => {
+export const spanInfo = (request: {
+  readonly tree: SpanTree.SpanTree
+  readonly spanId: string
+  readonly origin: bigint
+  readonly now: bigint
+}): Option.Option<SpanInfo> =>
+  Option.map(SpanTree.find(request.tree, request.spanId), (node) => {
     const attributes = SpanTree.attributes(node)
 
     return {
-      spanId,
+      spanId: request.spanId,
       traceId: traceIdOf(node),
       name: SpanTree.label(node),
-      timing: timingOf(SpanTree.status(node), origin, now),
+      timing: timingOf(SpanTree.status(node), { origin: request.origin, now: request.now }),
       attributes: Array.map(Array.fromIterable(attributes), ([key, value]) => ({
         key,
         value: oneLine(Inspectable.toStringUnknown(value, 0)),
@@ -116,10 +127,14 @@ export const spanInfo = (
       events: Array.map(node.events, (event) => ({
         name: event.name,
         offset: SpanTree.eventOffset(node, event),
-        attributes: Array.map(Record.toEntries(event.attributes ?? {}), ([key, value]) => ({
-          key,
-          value: oneLine(Inspectable.toStringUnknown(value, 0)),
-        })),
+        attributes: Function.pipe(
+          event.attributes ?? {},
+          Record.toEntries,
+          Array.map(([key, value]) => ({
+            key,
+            value: oneLine(Inspectable.toStringUnknown(value, 0)),
+          })),
+        ),
       })),
       location: SpanTree.sourceLocation(node),
     }

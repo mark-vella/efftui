@@ -241,7 +241,8 @@ export const ClientsPane = ({ title, focus }: { readonly title: string; readonly
   const pane = useAtomSuspense(clientsPaneAtom).value
   const now = useAtomSuspense(nowAtom).value
   const send = useAtomSet(clients.send)
-  const layout = useShownLayout(clientsLayout(Option.getOrElse(pane.viewport, () => unmeasured)), "clients")
+  const viewport = Option.getOrElse(pane.viewport, () => unmeasured)
+  const layout = useShownLayout(clientsLayout(viewport), "clients")
 
   const window = clientWindow(pane)
 

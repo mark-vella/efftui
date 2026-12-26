@@ -1,25 +1,25 @@
 import { describe, expect, test } from "bun:test"
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
 import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
-import {
-  bucketLabel,
-  compactFormatFor,
-  formatCompactNumber,
-  RankBucket,
-  rankBucket,
-  toMetricViews,
-} from "./metric-view.ts"
-import type { Bucket, MetricView } from "./metric-view.ts"
+import { counter } from "@efftui/testing/metrics-app.ts"
 
-const decodeWireLine = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.MetricsSnapshot)),
+import * as MetricView from "./metric-view.ts"
+
+const isInBucket = MetricView.RankBucket.$is("InBucket")
+
+const decodeWireLine = Function.flow(
+  Schema.decodeUnknownResult(DevToolsSchema.MetricsSnapshot.pipe(Schema.toCodecJson, Schema.fromJsonString)),
+  Result.getOrThrow,
 )
 
-const viewsOf = (line: string) => Array.map(toMetricViews(decodeWireLine(line)), (view) => Struct.omit(view, ["key"]))
+const viewsOf = (line: string) =>
+  Array.map(MetricView.toMetricViews(decodeWireLine(line)), (view) => Struct.omit(view, ["key"]))
 
 const onlyViewOf = (line: string) => {
   const [view, ...rest] = viewsOf(line)
@@ -30,17 +30,31 @@ const onlyViewOf = (line: string) => {
 }
 
 const shownDetails = (view: ReturnType<typeof onlyViewOf>) =>
-  Array.map(view?.details ?? [], ({ label, value }) => ({ label, value }))
+  Array.map(view?.details ?? [], (detail) => ({ label: detail.label, value: detail.value }))
 
 const snapshotLine = (...metrics: ReadonlyArray<string>) =>
-  `{"_tag":"MetricsSnapshot","metrics":[${metrics.join(",")}]}`
+  `{"_tag":"MetricsSnapshot","metrics":[${Array.join(metrics, ",")}]}`
 
-const meanOf = (unit: string, sum: number, count: number) =>
+const meanOf = (unit: string, observed: { readonly sum: number; readonly count: number }) =>
   onlyViewOf(
     snapshotLine(
-      `{"id":"latency","type":"Histogram","description":null,"attributes":{"unit":"${unit}"},"state":{"buckets":[[1000,${count}]],"count":${count},"min":0,"max":900,"sum":${sum}}}`,
+      `{"id":"latency","type":"Histogram","description":null,"attributes":{"unit":"${unit}"},"state":{"buckets":[[1000,${observed.count}]],"count":${observed.count},"min":0,"max":900,"sum":${observed.sum}}}`,
     ),
   )
+
+describe("seriesKey", () => {
+  test("a series is keyed by the JSON of its type, id, description and attributes sorted by name", () => {
+    expect([
+      MetricView.seriesKey(counter("requests", 0)),
+      MetricView.seriesKey(
+        counter('re"quests', 1n, { route: "/a b", "10": "x", "2": "y" }, { description: "Served\n" }),
+      ),
+    ]).toEqual([
+      '["Counter","requests",null,[]]',
+      String.raw`["Counter","re\"quests","Served\n",[["10","x"],["2","y"],["route","/a b"]]]`,
+    ])
+  })
+})
 
 describe("toMetricViews", () => {
   test("a counter reads its count with the unit attribute, and keeps its other attributes as tags", () => {
@@ -130,13 +144,13 @@ describe("toMetricViews", () => {
     expect(
       Array.map(
         [
-          meanOf("ms", 834, 3),
-          meanOf("ms", 837.9, 3),
-          meanOf("ms", 835, 3),
-          meanOf("ms", 9, 3),
-          meanOf("ms", 3700.5, 3),
-          meanOf("s", 0.0037, 3),
-          meanOf("ms", 4_500_000_000, 3),
+          meanOf("ms", { sum: 834, count: 3 }),
+          meanOf("ms", { sum: 837.9, count: 3 }),
+          meanOf("ms", { sum: 835, count: 3 }),
+          meanOf("ms", { sum: 9, count: 3 }),
+          meanOf("ms", { sum: 3700.5, count: 3 }),
+          meanOf("s", { sum: 0.0037, count: 3 }),
+          meanOf("ms", { sum: 4_500_000_000, count: 3 }),
         ],
         (view) => [view?.headline, view?.compactHeadline],
       ),
@@ -297,7 +311,7 @@ describe("toMetricViews", () => {
   })
 
   test("views are sorted by id, keep series that differ in description or attributes, and drop repeated series", () => {
-    const views = toMetricViews(
+    const views = MetricView.toMetricViews(
       decodeWireLine(
         snapshotLine(
           `{"id":"b","type":"Counter","description":null,"attributes":null,"state":{"count":1,"incremental":false}}`,
@@ -313,10 +327,11 @@ describe("toMetricViews", () => {
     expect(
       Array.map(
         views,
-        (view: MetricView) =>
-          `${view.id}${Array.join(
-            Array.map(view.tags, (tag) => ` ${tag.label}=${tag.value}`),
-            "",
+        (view: MetricView.MetricView) =>
+          `${view.id}${Function.pipe(
+            view.tags,
+            Array.map((tag) => ` ${tag.label}=${tag.value}`),
+            Array.join(""),
           )} ${view.headline}`,
       ),
     ).toEqual(["a route=/x 3", "a route=/y 2", "b 1", "jobs 5", "jobs 2"])
@@ -327,18 +342,24 @@ describe("toMetricViews", () => {
       "Jobs done",
       "Jobs queued",
     ])
-    expect(Array.dedupe(Array.map(views, (view) => view.key)).length).toBe(5)
+    expect(
+      Function.pipe(
+        views,
+        Array.map((view) => view.key),
+        Array.dedupe,
+      ).length,
+    ).toBe(5)
   })
 })
 
-const together = (values: ReadonlyArray<number>) => Array.map(values, compactFormatFor(values))
+const together = (values: ReadonlyArray<number>) => Array.map(values, MetricView.compactFormatFor(values))
 
 describe("compact numbers", () => {
   test("a value reads plainly below a million, in K to T up to a quadrillion, and in scientific notation beyond", () => {
     expect(
       Array.map(
         [0, 999.5, 1_500_000, 999_999_999_999_999, 1.7e308, 5e-5, 9.9999e-5, Number.NaN, Infinity],
-        formatCompactNumber,
+        MetricView.formatCompactNumber,
       ),
     ).toEqual(["0", "999.5", "1.5M", "1E15", "1.7E308", "5E-5", "0.0001", "NaN", "∞"])
   })
@@ -356,23 +377,26 @@ describe("compact numbers", () => {
   })
 })
 
-const bucketsOfCounts = (bounds: ReadonlyArray<number>, counts: ReadonlyArray<number>): ReadonlyArray<Bucket> =>
+const bucketsOfCounts = (
+  bounds: ReadonlyArray<number>,
+  counts: ReadonlyArray<number>,
+): ReadonlyArray<MetricView.Bucket> =>
   Array.map(counts, (count, index) => ({
     lower: Array.get(bounds, index - 1),
     upper: Array.get(bounds, index),
     count,
   }))
 
-const rankText = RankBucket.$match({
-  NoObservations: ({ quantile }) => `${quantile} n/a`,
-  InBucket: ({ quantile, bucket, observations }) => `${quantile} ${bucketLabel(bucket)} of ${observations}`,
+const rankText = MetricView.RankBucket.$match({
+  NoObservations: (noObservations) => `${noObservations.quantile} n/a`,
+  InBucket: (inBucket) => `${inBucket.quantile} ${MetricView.bucketLabel(inBucket.bucket)} of ${inBucket.observations}`,
 })
 
 describe("rankBucket", () => {
   test("names the bucket that holds the nearest rank, never a value inside it", () => {
     const latency = bucketsOfCounts([10, 25, 50, 100, 250, 500], [96, 216, 476, 343, 153, 0, 0])
 
-    expect(Array.map([0.5, 0.95, 0.99], (quantile) => rankText(rankBucket(latency, quantile)))).toEqual([
+    expect(Array.map([0.5, 0.95, 0.99], (quantile) => rankText(MetricView.rankBucket(latency, quantile)))).toEqual([
       "0.5 (25, 50] of 1284",
       "0.95 (100, 250] of 1284",
       "0.99 (100, 250] of 1284",
@@ -382,10 +406,10 @@ describe("rankBucket", () => {
   test("a rank above the last bound lands in the open bucket, and no observations read n/a", () => {
     const tail = bucketsOfCounts([10], [1, 99])
 
-    expect([rankText(rankBucket(tail, 0.5)), rankText(rankBucket(bucketsOfCounts([10], [0, 0]), 0.5))]).toEqual([
-      "0.5 > 10 of 100",
-      "0.5 n/a",
-    ])
+    expect([
+      rankText(MetricView.rankBucket(tail, 0.5)),
+      rankText(MetricView.rankBucket(bucketsOfCounts([10], [0, 0]), 0.5)),
+    ]).toEqual(["0.5 > 10 of 100", "0.5 n/a"])
   })
 
   test("with one observation per bucket, the p50, p95 and p99 buckets end at rank ⌈q × N⌉ for every N up to 500", () => {
@@ -393,13 +417,14 @@ describe("rankBucket", () => {
       const bounds = Array.range(1, observations)
       const buckets = bucketsOfCounts(bounds, [...Array.replicate(1, observations), 0])
 
-      return Array.filter([0.5, 0.95, 0.99], (quantile) => {
-        const ranked = rankBucket(buckets, quantile)
+      return Array.map(
+        Array.filter([0.5, 0.95, 0.99], (quantile) => {
+          const ranked = MetricView.rankBucket(buckets, quantile)
 
-        return !(
-          RankBucket.$is("InBucket")(ranked) && Option.contains(ranked.bucket.upper, Math.ceil(quantile * observations))
-        )
-      }).map((quantile) => `${quantile} of ${observations}`)
+          return !(isInBucket(ranked) && Option.contains(ranked.bucket.upper, Math.ceil(quantile * observations)))
+        }),
+        (quantile) => `${quantile} of ${observations}`,
+      )
     })
 
     expect(misplaced).toEqual([])
@@ -416,8 +441,8 @@ describe("bucket labels", () => {
     const close = bucketsOfCounts([10.111, 10.112], [0, 100, 0])
 
     expect([
-      Array.map(close, bucketLabel),
-      Array.map([0.5, 0.95, 0.99], (quantile) => rankText(rankBucket(close, quantile))),
+      Array.map(close, MetricView.bucketLabel),
+      Array.map([0.5, 0.95, 0.99], (quantile) => rankText(MetricView.rankBucket(close, quantile))),
     ]).toEqual([
       ["≤ 10.111", "(10.111, 10.112]", "> 10.112"],
       ["0.5 (10.111, 10.112] of 100", "0.95 (10.111, 10.112] of 100", "0.99 (10.111, 10.112] of 100"],
@@ -438,7 +463,7 @@ describe("bucket labels", () => {
 
     const escaping = Array.filter(pairs, ([lower, upper]) => {
       const [shownLower = Number.NaN, shownUpper = Number.NaN] = boundsOf(
-        bucketLabel({ lower: Option.some(lower), upper: Option.some(upper) }),
+        MetricView.bucketLabel({ lower: Option.some(lower), upper: Option.some(upper) }),
       )
 
       return !(shownLower <= lower && upper <= shownUpper && shownLower < shownUpper)
@@ -446,8 +471,8 @@ describe("bucket labels", () => {
 
     expect([
       escaping,
-      bucketLabel({ lower: Option.some(1 / 3), upper: Option.some(2 / 3) }),
-      bucketLabel({ lower: Option.some(0.2), upper: Option.some(0.30000000000000004) }),
+      MetricView.bucketLabel({ lower: Option.some(1 / 3), upper: Option.some(2 / 3) }),
+      MetricView.bucketLabel({ lower: Option.some(0.2), upper: Option.some(0.30000000000000004) }),
     ]).toEqual([[], "(0.333333, 0.666667]", "(0.2, 0.300001]"])
   })
 })

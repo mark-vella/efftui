@@ -2,16 +2,17 @@ import { describe, expect, test } from "bun:test"
 import * as Array from "effect/Array"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
 import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
 import type { Viewport } from "@efftui/app/scroll.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
-import { counter, frequency, gauge, observedHistogram, summary } from "@efftui/testing/metrics-app.ts"
+import * as MetricsApp from "@efftui/testing/metrics-app.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { cellWidth } from "@efftui/ui/display-text.ts"
-import { ChartsSplit, chartsSplit, inside } from "@efftui/ui/layout-budget.ts"
+import * as LayoutBudget from "@efftui/ui/layout-budget.ts"
 
 import { rowText } from "./Run.ts"
 import type { MetricsFacts } from "./facts.ts"
@@ -20,7 +21,11 @@ import { toMetricViews } from "./metric-view.ts"
 import { PollingStatus } from "./polling.ts"
 import { TreeRow, treeRows } from "./tree.ts"
 import { chartDetailsWindow, chartsPane } from "./views/charts/pane.ts"
-import { metricDetails, treeLine, treeNames } from "./views/tree/pane.ts"
+import * as TreePane from "./views/tree/pane.ts"
+
+const isFactLine = Details.DetailLine.$is("Fact")
+
+const isTextLine = Details.DetailLine.$is("Text")
 
 const contextOf = (
   polls: Array.NonEmptyReadonlyArray<ReadonlyArray<DevToolsSchema.Metric>>,
@@ -67,9 +72,9 @@ const readsAfter = (text: string, label: RegExp, value: number) =>
 const numbersFit = (lines: ReadonlyArray<string>, columns: number) =>
   Array.every(lines, (line) => !/\d/.test(line) || (cellWidth(line) <= columns && !/[\d.,]…|…[\d.,]/.test(line)))
 
-const headerColumns = ChartsSplit.$match({
-  Beside: ({ roomy, details }) => inside(details, roomy).columns,
-  Stacked: ({ distribution }) => inside(distribution, false).columns,
+const headerColumns = LayoutBudget.ChartsSplit.$match({
+  Beside: (beside) => LayoutBudget.inside(beside.details, beside.roomy).columns,
+  Stacked: (stacked) => LayoutBudget.inside(stacked.distribution, false).columns,
 })
 
 const bodies = Array.flatMap(Array.range(16, 40), (step) =>
@@ -90,12 +95,15 @@ const headerOf = (context: MetricsFacts) =>
       }),
   )
 
+const misreads = (checked: { readonly read: Readonly<Record<string, boolean>> }) =>
+  !Record.every(checked.read, (holds) => holds)
+
 describe("numbers in the Metrics details", () => {
   test("a gauge's value, polled range and mean read whole or compact, never cut, at every width", () => {
-    const failures = Array.flatMap(magnitudes, (value) =>
-      Array.flatMap(bodies, (body) => {
-        const context = contextOf([[gauge("g", value)], [gauge("g", value * 2)]], body)
-        const columns = headerColumns(chartsSplit(body))
+    const checked = Array.flatMap(magnitudes, (value) =>
+      Array.map(bodies, (body) => {
+        const context = contextOf([[MetricsApp.gauge("g", value)], [MetricsApp.gauge("g", value * 2)]], body)
+        const columns = headerColumns(LayoutBudget.chartsSplit(body))
         const lines = headerOf(context)
         const text = Array.join(lines, " ")
 
@@ -107,34 +115,37 @@ describe("numbers in the Metrics details", () => {
           fits: numbersFit(lines, columns),
         }
 
-        return Record.every(read, (ok) => ok) ? [] : [{ value, body, read, lines }]
+        return { value, body, read, lines }
       }),
     )
 
-    expect(failures).toEqual([])
+    expect(Array.filter(checked, misreads)).toEqual([])
   })
 
   test("a long bigint counter reads its count whole or compact at every width", () => {
     const count = 123_456_789_012_345_678_901_234_567_890_123n
 
-    const failures = Array.flatMap(bodies, (body) => {
-      const lines = headerOf(contextOf([[counter("c", count)]], body))
-      const columns = headerColumns(chartsSplit(body))
+    const checked = Array.map(bodies, (body) => {
+      const lines = headerOf(contextOf([[MetricsApp.counter("c", count)]], body))
+      const columns = headerColumns(LayoutBudget.chartsSplit(body))
 
-      return readsAfter(Array.join(lines, " "), /count (\S+)/, 1.23456789e32) && numbersFit(lines, columns)
-        ? []
-        : [{ body, lines }]
+      const read = {
+        count: readsAfter(Array.join(lines, " "), /count (\S+)/, 1.23456789e32),
+        fits: numbersFit(lines, columns),
+      }
+
+      return { body, lines, read }
     })
 
-    expect(failures).toEqual([])
+    expect(Array.filter(checked, misreads)).toEqual([])
   })
 
   test("a summary's figures in the Tree details and rows read whole or compact at every width", () => {
-    const failures = Array.flatMap(magnitudes, (value) =>
-      Array.flatMap(Array.range(24, 160), (columns) => {
+    const checked = Array.flatMap(magnitudes, (value) =>
+      Array.map(Array.range(24, 160), (columns) => {
         const snapshot = DevToolsSchema.MetricsSnapshot.make({
           metrics: [
-            summary(
+            MetricsApp.summary(
               "s",
               [[0.5, value]],
               { count: 2, sum: value * 2, min: value, max: value * 2 },
@@ -144,29 +155,34 @@ describe("numbers in the Metrics details", () => {
         })
 
         const view = Array.getUnsafe(toMetricViews(snapshot), 0)
-        const series = Record.get(recordSnapshot(noHistory, snapshot, DateTime.makeUnsafe(0)), view.key)
+        const maybeSeries = Record.get(recordSnapshot(noHistory, snapshot, DateTime.makeUnsafe(0)), view.key)
         const source = { client: Option.none(), interval: Duration.millis(500), lastPoll: Option.none() }
-        const lines = metricDetails(view, series, source, columns).full
+        const lines = TreePane.metricDetails(view, maybeSeries, source, columns).full
 
-        const p50 = Array.findFirst(lines, (line) => Details.DetailLine.$is("Fact")(line) && line.label === "p50")
+        const maybeP50 = Array.findFirst(lines, (line) => isFactLine(line) && line.label === "p50")
 
-        const typeLine = Array.join(
-          Array.flatMap(lines, (line) =>
-            Details.DetailLine.$is("Text")(line) && line.tone === "text" ? [line.text] : [],
-          ),
-          " ",
+        const typeLine = Function.pipe(
+          lines,
+          Array.filter(isTextLine),
+          Array.filter((line) => line.tone === "text"),
+          Array.map((line) => line.text),
+          Array.join(" "),
         )
 
-        const rows = Array.map(Array.filter(treeRows([view], { [view.key]: true }), TreeRow.$is("Detail")), (row) =>
-          rowText(treeLine(row, columns, treeNames([view], [view], columns))),
+        const rows = Function.pipe(
+          treeRows([view], { [view.key]: true }),
+          Array.filter(TreeRow.$is("Detail")),
+          Array.map((row) =>
+            rowText(TreePane.treeLine(row, columns, TreePane.treeNames([view], { shown: [view], columns }))),
+          ),
         )
 
         const read = {
           headline: readsAfter(typeLine, /unit ms(?: ·)? (\S+)/, value),
           p50: Option.exists(
-            p50,
+            maybeP50,
             (fact) =>
-              Details.DetailLine.$is("Fact")(fact) &&
+              isFactLine(fact) &&
               reads(fact.value.split(" ")[0], value) &&
               cellWidth(fact.value) <= columns - Details.mostFactLabelCells(columns),
           ),
@@ -179,16 +195,21 @@ describe("numbers in the Metrics details", () => {
           rows: numbersFit(rows, columns),
         }
 
-        return Record.every(read, (ok) => ok) ? [] : [{ value, columns, read, rows }]
+        return { value, columns, read, rows }
       }),
     )
 
-    expect(failures).toEqual([])
+    expect(Array.filter(checked, misreads)).toEqual([])
   })
 
   test("two polls of 1e308 read a mean of 1E308", () => {
     expect(
-      Array.get(headerOf(contextOf([[gauge("g", 1e308)], [gauge("g", 1e308)]], { columns: 158, rows: 36 })), 1),
+      Array.get(
+        headerOf(
+          contextOf([[MetricsApp.gauge("g", 1e308)], [MetricsApp.gauge("g", 1e308)]], { columns: 158, rows: 36 }),
+        ),
+        1,
+      ),
     ).toEqual(Option.some("value 1E308 · polled min 1E308 · polled max 1E308 · mean 1E308 of 2 polls"))
   })
 })
@@ -210,34 +231,35 @@ describe("series that share an id in the Metrics Tree", () => {
       Array.flatMap([10, 75, 160], (commonLength) =>
         Array.map(routeSets, (routes) =>
           Array.map(routes, (tags) =>
-            counter(`http.${"x".repeat(idLength)}`, 1, { shared: `c-${"X".repeat(commonLength)}`, ...tags }),
+            MetricsApp.counter(`http.${"x".repeat(idLength)}`, 1, { shared: `c-${"X".repeat(commonLength)}`, ...tags }),
           ),
         ),
       ),
     )
 
     const untagged = Array.map([1, 77], (idLength) => [
-      counter(`${"x".repeat(idLength)}\u0007`, 1),
-      counter(`${"x".repeat(idLength)}\t`, 1),
+      MetricsApp.counter(`${"x".repeat(idLength)}\u0007`, 1),
+      MetricsApp.counter(`${"x".repeat(idLength)}\t`, 1),
     ])
 
     const failures = Array.flatMap([...tagged, ...untagged], (metrics) => {
       const views = toMetricViews(DevToolsSchema.MetricsSnapshot.make({ metrics }))
 
-      const tree = Array.flatMap(Array.range(30, 160), (columns) => {
-        const shared = treeNames(views, views, columns)
-        const names = Array.map(treeRows(views, {}), (row) => nameOf(rowText(treeLine(row, columns, shared))))
+      const tree = Array.map(Array.range(30, 160), (columns) => {
+        const shared = TreePane.treeNames(views, { shown: views, columns })
 
-        return Array.dedupe(names).length === names.length ? [] : [{ columns, names }]
+        return {
+          columns,
+          names: Array.map(treeRows(views, {}), (row) => nameOf(rowText(TreePane.treeLine(row, columns, shared)))),
+        }
       })
 
-      const charts = Array.flatMap(bodies, (body) => {
-        const rows = Array.map(chartsPane(contextOf([metrics], body), atTop).list, (listed) => rowText(listed.row))
+      const charts = Array.map(bodies, (body) => ({
+        body,
+        names: Array.map(chartsPane(contextOf([metrics], body), atTop).list, (listed) => rowText(listed.row)),
+      }))
 
-        return Array.dedupe(rows).length === rows.length ? [] : [{ body, rows }]
-      })
-
-      return [...tree, ...charts]
+      return Array.filter([...tree, ...charts], (shown) => Array.dedupe(shown.names).length < shown.names.length)
     })
 
     expect(failures).toEqual([])
@@ -247,15 +269,19 @@ describe("series that share an id in the Metrics Tree", () => {
     const views = toMetricViews(
       DevToolsSchema.MetricsSnapshot.make({
         metrics: [
-          counter("same", 1, { route: "/a common=foo" }),
-          counter("same", 1, { route: "/a", common: "foo" }),
-          counter("bell", 1, { route: "/a\u0007" }),
-          counter("bell", 1, { route: "/a\t" }),
+          MetricsApp.counter("same", 1, { route: "/a common=foo" }),
+          MetricsApp.counter("same", 1, { route: "/a", common: "foo" }),
+          MetricsApp.counter("bell", 1, { route: "/a\u0007" }),
+          MetricsApp.counter("bell", 1, { route: "/a\t" }),
         ],
       }),
     )
 
-    expect(Array.map(treeRows(views, {}), (row) => rowText(treeLine(row, 60, treeNames(views, views, 60))))).toEqual([
+    expect(
+      Array.map(treeRows(views, {}), (row) =>
+        rowText(TreePane.treeLine(row, 60, TreePane.treeNames(views, { shown: views, columns: 60 }))),
+      ),
+    ).toEqual([
       '· C bell  route="/a\\u{9}"                                  1',
       '· C bell  route="/a\\u{7}"                                  1',
       "· C same  route=/a common=foo                              1",
@@ -267,8 +293,8 @@ describe("series that share an id in the Metrics Tree", () => {
     const routes = toMetricViews(
       DevToolsSchema.MetricsSnapshot.make({
         metrics: [
-          counter(`http.${"x".repeat(72)}`, 1, { common: `common-${"X".repeat(75)}`, route: "/a" }),
-          counter(`http.${"x".repeat(72)}`, 1, { common: `common-${"X".repeat(75)}`, route: "/b" }),
+          MetricsApp.counter(`http.${"x".repeat(72)}`, 1, { common: `common-${"X".repeat(75)}`, route: "/a" }),
+          MetricsApp.counter(`http.${"x".repeat(72)}`, 1, { common: `common-${"X".repeat(75)}`, route: "/b" }),
         ],
       }),
     )
@@ -276,14 +302,16 @@ describe("series that share an id in the Metrics Tree", () => {
     const described = toMetricViews(
       DevToolsSchema.MetricsSnapshot.make({
         metrics: [
-          counter("jobs", 1, undefined, { description: "queued" }),
-          counter("jobs", 2, undefined, { description: "done" }),
+          MetricsApp.counter("jobs", 1, undefined, { description: "queued" }),
+          MetricsApp.counter("jobs", 2, undefined, { description: "done" }),
         ],
       }),
     )
 
     const lines = (views: typeof routes) =>
-      Array.map(treeRows(views, {}), (row) => rowText(treeLine(row, 60, treeNames(views, views, 60))))
+      Array.map(treeRows(views, {}), (row) =>
+        rowText(TreePane.treeLine(row, 60, TreePane.treeNames(views, { shown: views, columns: 60 }))),
+      )
 
     expect([...lines(routes), ...lines(described)]).toEqual([
       "· C http.…  route=/a common=common-XXXXXXXXXXXXXXXXXXXXX…  1",
@@ -320,14 +348,14 @@ const intervalsIn = (text: string): ReadonlyArray<Interval> =>
   )
 
 const sameSide = (
-  shown: Option.Option<number>,
-  bound: Option.Option<number>,
+  maybeShown: Option.Option<number>,
+  maybeBound: Option.Option<number>,
   holds: (shown: number, bound: number) => boolean,
 ) =>
-  Option.isSome(shown) === Option.isSome(bound) &&
-  Option.getOrElse(
-    Option.map(Option.all([shown, bound]), ([outer, inner]) => holds(outer, inner)),
-    () => true,
+  Option.isSome(maybeShown) === Option.isSome(maybeBound) &&
+  Option.all([maybeShown, maybeBound]).pipe(
+    Option.map(([outer, inner]) => holds(outer, inner)),
+    Option.getOrElse(() => true),
   )
 
 const contains = (shown: Interval, bucket: Interval) =>
@@ -354,7 +382,7 @@ const boundPairs: ReadonlyArray<readonly [number, number]> = [
 ]
 
 const histogramIn = ([low, high]: readonly [number, number]) =>
-  observedHistogram(
+  MetricsApp.observedHistogram(
     "bound",
     [
       [low, 0],
@@ -377,18 +405,18 @@ const detailTexts = (lines: ReadonlyArray<Details.DetailLine>) =>
   Array.map(
     lines,
     Details.DetailLine.$match({
-      Title: ({ text }) => text,
-      Heading: ({ text }) => text,
-      Text: ({ text }) => text,
-      Fact: ({ label, value }) => `${label} ${value}`,
-      Hint: ({ text }) => text,
+      Title: (title) => title.text,
+      Heading: (heading) => heading.text,
+      Text: (line) => line.text,
+      Fact: (fact) => `${fact.label} ${fact.value}`,
+      Hint: (hint) => hint.text,
       Blank: () => "",
     }),
   )
 
 const factsFit = (lines: ReadonlyArray<Details.DetailLine>, columns: number) =>
   Array.every(lines, (line) =>
-    Details.DetailLine.$is("Fact")(line)
+    isFactLine(line)
       ? numbersFit([line.value], columns - Details.mostFactLabelCells(columns))
       : numbersFit(detailTexts([line]), columns),
   )
@@ -404,40 +432,46 @@ const noSource = { client: Option.none(), interval: Duration.millis(500), lastPo
 
 describe("histogram bounds in the Metrics details", () => {
   test("in Charts every bucket and rank reads as a whole interval that contains it, at every width", () => {
-    const failures = Array.flatMap(boundPairs, (pair) =>
-      Array.flatMap(bodies, (body) => {
+    const checked = Array.flatMap(boundPairs, (pair) =>
+      Array.map(bodies, (body) => {
         const lines = headerOf(contextOf([[histogramIn(pair)], [histogramIn(pair)]], body))
 
         const read = {
-          fits: numbersFit(lines, headerColumns(chartsSplit(body))),
+          fits: numbersFit(lines, headerColumns(LayoutBudget.chartsSplit(body))),
           true: readsTruly(lines, allIn(...pair)),
         }
 
-        return Record.every(read, (ok) => ok) ? [] : [{ pair, body, read, lines }]
+        return { pair, body, read, lines }
       }),
     )
 
-    expect(failures).toEqual([])
+    expect(Array.filter(checked, misreads)).toEqual([])
   })
 
   test("in the Tree every bucket row, rank and summary line reads whole intervals that contain their buckets", () => {
-    const failures = Array.flatMap(boundPairs, (pair) =>
-      Array.flatMap(Array.range(24, 160), (columns) => {
-        const { view, series } = viewAndSeries([histogramIn(pair)])
-        const details = metricDetails(view, series, noSource, columns)
-        const summaryLines = Array.map(details.summary, ({ line }) => line)
+    const checked = Array.flatMap(boundPairs, (pair) =>
+      Array.map(Array.range(24, 160), (columns) => {
+        const { view, series: maybeSeries } = viewAndSeries([histogramIn(pair)])
+        const details = TreePane.metricDetails(view, maybeSeries, noSource, columns)
+        const summaryLines = Array.map(details.summary, (ranked) => ranked.line)
 
-        const bucketRows = Array.map(
-          Array.drop(Array.filter(treeRows([view], { [view.key]: true }), TreeRow.$is("Detail")), 4),
-          (row) => rowText(treeLine(row, columns, treeNames([view], [view], columns))),
+        const bucketRows = Function.pipe(
+          treeRows([view], { [view.key]: true }),
+          Array.filter(TreeRow.$is("Detail")),
+          Array.drop(4),
+          Array.map((row) =>
+            rowText(TreePane.treeLine(row, columns, TreePane.treeNames([view], { shown: [view], columns }))),
+          ),
         )
 
         const rankText = Array.join(detailTexts(details.full), " ")
 
         const read = {
           rows: numbersFit(bucketRows, columns),
-          rowsTrue: Array.every(Array.zip(bucketRows, allIn(...pair)), ([row, bucket]) =>
-            Array.every(intervalsIn(row), (interval) => contains(interval, bucket)),
+          rowsTrue: Function.pipe(
+            bucketRows,
+            Array.zip(allIn(...pair)),
+            Array.every(([row, bucket]) => Array.every(intervalsIn(row), (interval) => contains(interval, bucket))),
           ),
           rowsWhole: columns < 40 || Array.every(bucketRows, (row) => intervalsIn(row).length === 1),
           facts: factsFit(details.full, columns),
@@ -445,32 +479,33 @@ describe("histogram bounds in the Metrics details", () => {
           summary: factsFit(summaryLines, columns) && readsTruly(detailTexts(summaryLines), [between(...pair)]),
         }
 
-        return Record.every(read, (ok) => ok) ? [] : [{ pair, columns, read, bucketRows }]
+        return { pair, columns, read, bucketRows }
       }),
     )
 
-    expect(failures).toEqual([])
+    expect(Array.filter(checked, misreads)).toEqual([])
   })
 })
 
 const payloadsAt = (metric: DevToolsSchema.Metric, columns: number) => {
-  const { view, series } = viewAndSeries([metric])
+  const { view, series: maybeSeries } = viewAndSeries([metric])
 
-  return Array.dedupe(
-    Array.map(
-      Array.getSomes(Array.map(metricDetails(view, series, noSource, columns).full, Details.copyOf)),
-      (copy) => `${copy.name}: ${copy.text}`,
-    ),
+  return Function.pipe(
+    TreePane.metricDetails(view, maybeSeries, noSource, columns).full,
+    Array.map(Details.copyOf),
+    Array.getSomes,
+    Array.map((copy) => `${copy.name}: ${copy.text}`),
+    Array.dedupe,
   )
 }
 
 describe("copying a Metrics details fact", () => {
   test("copies the same payloads at every width, built from the original values", () => {
     const kinds = [
-      counter("c", 123_456_789_012_345_678_901_234_567_890_123n, { route: "/a common=foo\u0007" }),
-      gauge("g", 1.2345678901234568e30, { attributes: { unit: "ms" }, description: "pool" }),
-      frequency("f", { "a b": 3 }, { attributes: { kind: "x\ty" } }),
-      observedHistogram(
+      MetricsApp.counter("c", 123_456_789_012_345_678_901_234_567_890_123n, { route: "/a common=foo\u0007" }),
+      MetricsApp.gauge("g", 1.2345678901234568e30, { attributes: { unit: "ms" }, description: "pool" }),
+      MetricsApp.frequency("f", { "a b": 3 }, { attributes: { kind: "x\ty" } }),
+      MetricsApp.observedHistogram(
         "h",
         [
           [1.2345678901234568e30, 0],
@@ -479,7 +514,7 @@ describe("copying a Metrics details fact", () => {
         { count: 3, sum: 6e30, min: 1.5e30, max: 2.5e30 },
         { unit: "bytes" },
       ),
-      summary(
+      MetricsApp.summary(
         "s",
         [
           [0.5, 1.2345678901234568e30],
@@ -493,7 +528,7 @@ describe("copying a Metrics details fact", () => {
     const varying = Array.filter(kinds, (metric) =>
       Array.some(
         Array.range(24, 160),
-        (columns) => payloadsAt(metric, columns).join("\n") !== payloadsAt(metric, 160).join("\n"),
+        (columns) => Array.join(payloadsAt(metric, columns), "\n") !== Array.join(payloadsAt(metric, 160), "\n"),
       ),
     )
 

@@ -10,8 +10,7 @@ import * as Order from "effect/Order"
 import * as Record from "effect/Record"
 import * as String from "effect/String"
 
-import { uncovered, unionLength } from "@efftui/tracer/Intervals.ts"
-import type { Interval } from "@efftui/tracer/Intervals.ts"
+import * as Intervals from "@efftui/tracer/Intervals.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 
@@ -41,17 +40,20 @@ export type NamePath = ReadonlyArray<string>
 
 export const samePath = Array.makeEquivalence(Equivalence.String)
 
-export const startsWith = (path: NamePath, start: NamePath): boolean => samePath(Array.take(path, start.length), start)
+export const startsWith: {
+  (start: NamePath): (path: NamePath) => boolean
+  (path: NamePath, start: NamePath): boolean
+} = Function.dual(2, (path: NamePath, start: NamePath): boolean => samePath(Array.take(path, start.length), start))
 
 type SpanFlame = {
   readonly flame: FlameNode
-  readonly interval: Option.Option<Interval>
+  readonly interval: Option.Option<Intervals.Interval>
   readonly settled: boolean
   readonly now: bigint
 }
 
 type OwnTime = {
-  readonly interval: Option.Option<Interval>
+  readonly interval: Option.Option<Intervals.Interval>
   readonly length: bigint
   readonly self: bigint
   readonly ended: number
@@ -71,56 +73,57 @@ const longestFirst = Order.combine(
 const sumOf = (nodes: ReadonlyArray<FlameNode>, figure: (node: FlameNode) => number) =>
   Number.sumAll(Array.map(nodes, figure))
 
-const summed = (name: string, nodes: ReadonlyArray<FlameNode>, children: ReadonlyArray<FlameNode>): FlameNode => ({
+const summed = (
+  name: string,
+  merged: { readonly nodes: ReadonlyArray<FlameNode>; readonly children: ReadonlyArray<FlameNode> },
+): FlameNode => ({
   name,
-  total: sumOf(nodes, (node) => node.total),
-  self: sumOf(nodes, (node) => node.self),
-  count: sumOf(nodes, (node) => node.count),
-  ended: sumOf(nodes, (node) => node.ended),
-  endedTotal: sumOf(nodes, (node) => node.endedTotal),
-  failed: sumOf(nodes, (node) => node.failed),
-  running: sumOf(nodes, (node) => node.running),
-  lastSeen: sumOf(nodes, (node) => node.lastSeen),
-  children,
+  total: sumOf(merged.nodes, (node) => node.total),
+  self: sumOf(merged.nodes, (node) => node.self),
+  count: sumOf(merged.nodes, (node) => node.count),
+  ended: sumOf(merged.nodes, (node) => node.ended),
+  endedTotal: sumOf(merged.nodes, (node) => node.endedTotal),
+  failed: sumOf(merged.nodes, (node) => node.failed),
+  running: sumOf(merged.nodes, (node) => node.running),
+  lastSeen: sumOf(merged.nodes, (node) => node.lastSeen),
+  children: merged.children,
 })
 
 const combined = (name: string, nodes: Array.NonEmptyReadonlyArray<FlameNode>): FlameNode =>
   nodes.length === 1
     ? Array.headNonEmpty(nodes)
-    : summed(name, nodes, mergedByName(Array.flatMap(nodes, (node) => node.children)))
+    : summed(name, { nodes, children: mergedByName(Array.flatMap(nodes, (node) => node.children)) })
 
-export const mergedByName = (nodes: ReadonlyArray<FlameNode>): ReadonlyArray<FlameNode> =>
-  Array.sort(
-    Record.collect(
-      Array.groupBy(nodes, (node) => node.name),
-      combined,
-    ),
-    longestFirst,
-  )
+export const mergedByName = (nodes: ReadonlyArray<FlameNode>): ReadonlyArray<FlameNode> => {
+  const byName = Array.groupBy(nodes, (node) => node.name)
+  const merged = Record.collect(byName, combined)
 
-const hullOf = (intervals: ReadonlyArray<Interval>): Option.Option<Interval> =>
+  return Array.sort(merged, longestFirst)
+}
+
+const hullOf = (intervals: ReadonlyArray<Intervals.Interval>): Option.Option<Intervals.Interval> =>
   Array.match(intervals, {
     onEmpty: () => Option.none(),
     onNonEmpty: (all) =>
       Option.some(
-        Array.reduce(all, Array.headNonEmpty(all), (hull, { start, end }) => ({
-          start: BigInt.min(hull.start, start),
-          end: BigInt.max(hull.end, end),
+        Array.reduce(all, Array.headNonEmpty(all), (hull, interval) => ({
+          start: BigInt.min(hull.start, interval.start),
+          end: BigInt.max(hull.end, interval.end),
         })),
       ),
   })
 
-const spanTime = (interval: Interval, children: ReadonlyArray<Interval>) => ({
+const spanTime = (interval: Intervals.Interval, children: ReadonlyArray<Intervals.Interval>) => ({
   interval: Option.some(interval),
   length: interval.end - interval.start,
-  self: uncovered(interval, children),
+  self: Intervals.uncovered(interval, children),
 })
 
-const ownTime = (status: SpanTree.SpanStatus, children: ReadonlyArray<Interval>, now: bigint): OwnTime =>
+const ownTime = (status: SpanTree.SpanStatus, children: ReadonlyArray<Intervals.Interval>, now: bigint): OwnTime =>
   SpanTree.SpanStatus.$match(status, {
     External: () => ({
       interval: hullOf(children),
-      length: unionLength(children),
+      length: Intervals.unionLength(children),
       self: 0n,
       ended: 0,
       failed: 0,
@@ -128,26 +131,26 @@ const ownTime = (status: SpanTree.SpanStatus, children: ReadonlyArray<Interval>,
       lastSeen: 0,
       settled: true,
     }),
-    Running: ({ startTime }) => ({
-      ...spanTime({ start: startTime, end: BigInt.max(now, startTime) }, children),
+    Running: (running) => ({
+      ...spanTime({ start: running.startTime, end: BigInt.max(now, running.startTime) }, children),
       ended: 0,
       failed: 0,
       running: 1,
       lastSeen: 0,
       settled: false,
     }),
-    LastSeen: ({ startTime, lastSeenAt }) => ({
-      ...spanTime({ start: startTime, end: lastSeenAt }, children),
+    LastSeen: (lastSeen) => ({
+      ...spanTime({ start: lastSeen.startTime, end: lastSeen.lastSeenAt }, children),
       ended: 0,
       failed: 0,
       running: 0,
       lastSeen: 1,
       settled: true,
     }),
-    Ended: ({ startTime, duration, exit }) => ({
-      ...spanTime({ start: startTime, end: startTime + Duration.toNanosUnsafe(duration) }, children),
+    Ended: (ended) => ({
+      ...spanTime({ start: ended.startTime, end: ended.startTime + Duration.toNanosUnsafe(ended.duration) }, children),
       ended: 1,
-      failed: Exit.isFailure(exit) ? 1 : 0,
+      failed: Exit.isFailure(ended.exit) ? 1 : 0,
       running: 0,
       lastSeen: 0,
       settled: true,
@@ -168,7 +171,10 @@ const spanFlame = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode, now: bigint
   }
 
   const children = Array.map(SpanTree.nodes(tree, node.children), (child) => spanFlame(tree, child, now))
-  const own = ownTime(SpanTree.status(node), Array.getSomes(Array.map(children, ({ interval }) => interval)), now)
+
+  const maybeIntervals = Array.map(children, (child) => child.interval)
+  const intervals = Array.getSomes(maybeIntervals)
+  const own = ownTime(SpanTree.status(node), intervals, now)
 
   const total = lengthOf(own.length)
 
@@ -188,7 +194,7 @@ const spanFlame = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode, now: bigint
   const merged = {
     flame,
     interval: own.interval,
-    settled: own.settled && Array.every(children, ({ settled }) => settled),
+    settled: own.settled && Array.every(children, (child) => child.settled),
     now,
   }
 
@@ -207,11 +213,11 @@ const allTracesGraph = (tree: SpanTree.SpanTree, now: bigint): FlameGraph => {
   }
 
   const traces = Array.map(SpanTree.nodes(tree, tree.roots), (root) => spanFlame(tree, root, now))
-  const children = mergedByName(Array.map(traces, ({ flame }) => flame))
+  const children = mergedByName(Array.map(traces, (trace) => trace.flame))
 
   const graph = {
-    root: { ...summed(allTracesName, children, children), self: 0 },
-    settled: Array.every(traces, ({ settled }) => settled),
+    root: { ...summed(allTracesName, { nodes: children, children }), self: 0 },
+    settled: Array.every(traces, (trace) => trace.settled),
     now,
   }
 
@@ -224,11 +230,14 @@ const allTracesGraph = (tree: SpanTree.SpanTree, now: bigint): FlameGraph => {
  * The spans in `scope` merged by name path, a running span measured up to `now`. Every trace merges under one root
  * named `allTracesName`; a trace the tree no longer holds falls back to every trace.
  */
-export const flameGraph = (tree: SpanTree.SpanTree, scope: TraceScope, now: bigint): FlameGraph =>
+export const flameGraph: {
+  (scope: TraceScope, now: bigint): (tree: SpanTree.SpanTree) => FlameGraph
+  (tree: SpanTree.SpanTree, scope: TraceScope, now: bigint): FlameGraph
+} = Function.dual(3, (tree: SpanTree.SpanTree, scope: TraceScope, now: bigint): FlameGraph =>
   TraceScope.match(scope, {
     AllTraces: () => allTracesGraph(tree, now),
-    Trace: ({ rootId }) =>
-      Option.match(SpanTree.find(tree, rootId), {
+    Trace: (trace) =>
+      Option.match(SpanTree.find(tree, trace.rootId), {
         onNone: () => allTracesGraph(tree, now),
         onSome: (root) => {
           const { flame, settled } = spanFlame(tree, root, now)
@@ -236,7 +245,8 @@ export const flameGraph = (tree: SpanTree.SpanTree, scope: TraceScope, now: bigi
           return { root: flame, settled }
         },
       }),
-  })
+  }),
+)
 
 export const childSpace = (node: FlameNode) =>
   Number.max(
@@ -246,13 +256,26 @@ export const childSpace = (node: FlameNode) =>
 
 export const isConcurrent = (node: FlameNode) => sumOf(node.children, (child) => child.total) > node.total
 
-export const childNamed = (node: FlameNode, name: string) =>
-  Array.findFirst(node.children, (child) => child.name === name)
+export const childNamed: {
+  (name: string): (node: FlameNode) => Option.Option<FlameNode>
+  (node: FlameNode, name: string): Option.Option<FlameNode>
+} = Function.dual(2, (node: FlameNode, name: string): Option.Option<FlameNode> =>
+  Array.findFirst(node.children, (child) => child.name === name),
+)
 
-export const nodeAt = (root: FlameNode, path: NamePath): Option.Option<FlameNode> =>
-  Array.reduce(path, Option.some(root), (found, name) => Option.flatMap(found, (node) => childNamed(node, name)))
+export const nodeAt: {
+  (path: NamePath): (root: FlameNode) => Option.Option<FlameNode>
+  (root: FlameNode, path: NamePath): Option.Option<FlameNode>
+} = Function.dual(2, (root: FlameNode, path: NamePath): Option.Option<FlameNode> =>
+  Array.reduce(path, Option.some(root), (maybeFound, name) =>
+    Option.flatMap(maybeFound, (node) => childNamed(node, name)),
+  ),
+)
 
-export const longestExistingPrefix = (root: FlameNode, path: NamePath): NamePath =>
+export const longestExistingPrefix: {
+  (path: NamePath): (root: FlameNode) => NamePath
+  (root: FlameNode, path: NamePath): NamePath
+} = Function.dual(2, (root: FlameNode, path: NamePath): NamePath =>
   Array.match(path, {
     onEmpty: () => [],
     onNonEmpty: ([name, ...below]) =>
@@ -260,7 +283,8 @@ export const longestExistingPrefix = (root: FlameNode, path: NamePath): NamePath
         onNone: () => [],
         onSome: (child) => [name, ...longestExistingPrefix(child, below)],
       }),
-  })
+  }),
+)
 
 export const height: (node: FlameNode) => number = Function.memoize(
   (node: FlameNode) => 1 + Array.reduce(node.children, 0, (deepest, child) => Number.max(deepest, height(child))),

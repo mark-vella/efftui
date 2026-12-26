@@ -1,100 +1,93 @@
 import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
 
 import type { Viewport } from "@efftui/app/scroll.ts"
-import { rowText, run } from "@efftui/metrics/Run.ts"
-import type { Row } from "@efftui/metrics/Run.ts"
-import {
-  chartsSplitOf,
-  freshnessOf,
-  polledClient,
-  pollingSummary,
-  selectedIndex,
-  selectedView,
-} from "@efftui/metrics/facts.ts"
-import type { MetricsFacts, PollingSummary } from "@efftui/metrics/facts.ts"
+import * as Run from "@efftui/metrics/Run.ts"
+import * as Facts from "@efftui/metrics/facts.ts"
 import { SeriesHistory } from "@efftui/metrics/history.ts"
 import type { Format, MetricView } from "@efftui/metrics/metric-view.ts"
-import { Freshness, freshnessText, intervalText, lastPollText } from "@efftui/metrics/provenance.ts"
+import * as Provenance from "@efftui/metrics/provenance.ts"
 import { sharedIdNames } from "@efftui/metrics/series-names.ts"
-import { inBothForms, spanText, tagText, wrappedWholeOr, wrapSegments } from "@efftui/metrics/text.ts"
+import * as MetricsText from "@efftui/metrics/text.ts"
 import { cellWidth, displayText } from "@efftui/ui/display-text.ts"
-import { chartListRows, ChartsSplit, inside } from "@efftui/ui/layout-budget.ts"
+import * as LayoutBudget from "@efftui/ui/layout-budget.ts"
 import type { RowWindow } from "@efftui/ui/overflow.ts"
 
 import { listLayout, listRow } from "./ChartsLayout.ts"
-import {
-  counterRates,
-  Distribution,
-  distributionLines,
-  distributionOf,
-  fewestHistoryRows,
-  historyOf,
-  keptPolls,
-  meanWithinRange,
-  plotHistory,
-  scrolledStart,
-  trendOf,
-} from "./MetricChart.ts"
-import type { History } from "./MetricChart.ts"
+import * as MetricChart from "./MetricChart.ts"
 
-const muted = (line: string): Row => [run(line, "muted")]
+const isNone = MetricChart.Distribution.$is("None")
+
+const muted = (line: string): Run.Row => [Run.run(line, "muted")]
 
 const withUnit = (view: MetricView, value: string) =>
   Option.match(view.unit, { onNone: () => value, onSome: (unit) => `${value} ${unit}` })
 
-const fitted = (columns: number, text: (format: Format) => string) => wrappedWholeOr(columns, ...inBothForms(text))
+const fitted = (columns: number, text: (format: Format) => string) =>
+  MetricsText.wrappedWholeOr(MetricsText.inBothForms(text), columns)
 
-const headlineIn = (view: MetricView, columns: number) => wrappedWholeOr(columns, view.headline, view.compactHeadline)
+const headlineIn = (view: MetricView, columns: number) =>
+  MetricsText.wrappedWholeOr({ whole: view.headline, compact: view.compactHeadline }, columns)
 
 const lifetime = (view: MetricView, prefix: string, columns: number) =>
   Option.match(view.observations, {
     onNone: () => [],
-    onSome: ({ count, sum, min, max }) => [
-      fitted(columns, (format) => `${prefix}count ${format(count)}`),
-      fitted(columns, (format) => `sum ${withUnit(view, format(sum))}`),
-      ...(count === 0
+    onSome: (observations) => [
+      fitted(columns, (format) => `${prefix}count ${format(observations.count)}`),
+      fitted(columns, (format) => `sum ${withUnit(view, format(observations.sum))}`),
+      ...(observations.count === 0
         ? []
         : [
-            fitted(columns, (format) => `min ${withUnit(view, format(min))}`),
-            fitted(columns, (format) => `max ${withUnit(view, format(max))}`),
+            fitted(columns, (format) => `min ${withUnit(view, format(observations.min))}`),
+            fitted(columns, (format) => `max ${withUnit(view, format(observations.max))}`),
           ]),
     ],
   })
 
 const perSecond = (view: MetricView, rate: number, format: Format) => `${withUnit(view, format(rate))}/s`
 
-const counterFigures = (view: MetricView, series: Option.Option<SeriesHistory>, columns: number) => {
-  const rates = counterRates(
-    Option.match(Option.filter(series, SeriesHistory.isAnyOf(["Counter"])), {
-      onNone: () => [],
-      onSome: (counter) => counter.samples,
-    }),
+const counterFigures = (view: MetricView, maybeSeries: Option.Option<SeriesHistory>, columns: number) => {
+  const rates = MetricChart.counterRates(
+    Function.pipe(
+      maybeSeries,
+      Option.filter(SeriesHistory.isAnyOf(["Counter"])),
+      Option.match({
+        onNone: () => [],
+        onSome: (counter) => counter.samples,
+      }),
+    ),
   )
 
   return [
     `count ${headlineIn(view, columns)}`,
-    ...Option.toArray(
-      Option.map(rates.last, (rate) =>
-        fitted(columns, (format) => `${perSecond(view, rate.value, format)} last interval`),
-      ),
+    ...rates.last.pipe(
+      Option.map((rate) => fitted(columns, (format) => `${perSecond(view, rate.value, format)} last interval`)),
+      Option.toArray,
     ),
-    ...Option.toArray(
-      Option.map(rates.overall, ({ perSecond: rate, over }) =>
-        fitted(columns, (format) => `${perSecond(view, rate, format)} over ${spanText(over)}`),
+    ...rates.overall.pipe(
+      Option.map((overall) =>
+        fitted(
+          columns,
+          (format) => `${perSecond(view, overall.perSecond, format)} over ${MetricsText.spanText(overall.over)}`,
+        ),
       ),
+      Option.toArray,
     ),
   ]
 }
 
-const gaugeFigures = (view: MetricView, series: Option.Option<SeriesHistory>, columns: number) => {
-  const values = Option.match(Option.filter(series, SeriesHistory.isAnyOf(["Gauge"])), {
-    onNone: () => [],
-    onSome: (gauge) => Array.map(gauge.samples, (sample) => sample.value),
-  })
+const gaugeFigures = (view: MetricView, maybeSeries: Option.Option<SeriesHistory>, columns: number) => {
+  const values = maybeSeries.pipe(
+    Option.filter(SeriesHistory.isAnyOf(["Gauge"])),
+    Option.match({
+      onNone: () => [],
+      onSome: (gauge) => Array.map(gauge.samples, (sample) => sample.value),
+    }),
+  )
 
   return [
     `value ${headlineIn(view, columns)}`,
@@ -103,28 +96,31 @@ const gaugeFigures = (view: MetricView, series: Option.Option<SeriesHistory>, co
       onNonEmpty: (some) => [
         fitted(columns, (format) => `polled min ${format(Array.min(some, Number.Order))}`),
         fitted(columns, (format) => `polled max ${format(Array.max(some, Number.Order))}`),
-        fitted(columns, (format) => `mean ${format(meanWithinRange(some))} of ${some.length} polls`),
+        fitted(columns, (format) => `mean ${format(MetricChart.meanWithinRange(some))} of ${some.length} polls`),
       ],
     }),
   ]
 }
 
-const frequencyFigures = (view: MetricView, series: Option.Option<SeriesHistory>, columns: number) => [
+const frequencyFigures = (view: MetricView, maybeSeries: Option.Option<SeriesHistory>, columns: number) => [
   `${headlineIn(view, columns)} occurrences`,
-  ...Option.toArray(
-    Option.map(
-      Option.filter(series, SeriesHistory.isAnyOf(["Frequency"])),
-      (frequency) => `${frequency.occurrences.length} values`,
-    ),
+  ...maybeSeries.pipe(
+    Option.filter(SeriesHistory.isAnyOf(["Frequency"])),
+    Option.map((frequency) => `${frequency.occurrences.length} values`),
+    Option.toArray,
   ),
   "since client start",
 ]
 
-const figuresOf = (view: MetricView, series: Option.Option<SeriesHistory>, columns: number): ReadonlyArray<string> =>
+const figuresOf = (
+  view: MetricView,
+  maybeSeries: Option.Option<SeriesHistory>,
+  columns: number,
+): ReadonlyArray<string> =>
   ({
-    Counter: () => counterFigures(view, series, columns),
-    Gauge: () => gaugeFigures(view, series, columns),
-    Frequency: () => frequencyFigures(view, series, columns),
+    Counter: () => counterFigures(view, maybeSeries, columns),
+    Gauge: () => gaugeFigures(view, maybeSeries, columns),
+    Frequency: () => frequencyFigures(view, maybeSeries, columns),
     Histogram: () => [...lifetime(view, "", columns), "since client start"],
     Summary: () => lifetime(view, "lifetime ", columns),
   })[view.type]()
@@ -137,93 +133,95 @@ const identitySegments = (view: MetricView, columns: number) => [
 ]
 
 const labelSegments = (view: MetricView) => [
-  ...Array.map(view.tags, (tag) => displayText(tagText(tag))),
-  ...Option.toArray(Option.map(view.description, displayText)),
+  ...Array.map(view.tags, (tag) => displayText(MetricsText.tagText(tag))),
+  ...view.description.pipe(Option.map(displayText), Option.toArray),
 ]
 
-const wrapped = (segments: ReadonlyArray<string>, columns: number, ink: "text" | "muted"): ReadonlyArray<Row> =>
-  Array.map(wrapSegments(segments, columns), (line): Row => [run(line, ink)])
+const wrapped = (segments: ReadonlyArray<string>, columns: number, ink: "text" | "muted"): ReadonlyArray<Run.Row> =>
+  Array.map(MetricsText.wrapSegments(segments, columns), (line): Run.Row => [Run.run(line, ink)])
 
-const wideHeader = (view: MetricView, series: Option.Option<SeriesHistory>, columns: number) => [
+const wideHeader = (view: MetricView, maybeSeries: Option.Option<SeriesHistory>, columns: number) => [
   ...wrapped(identitySegments(view, columns), columns, "text"),
   ...wrapped(labelSegments(view), columns, "muted"),
-  ...wrapped(figuresOf(view, series, columns), columns, "text"),
+  ...wrapped(figuresOf(view, maybeSeries, columns), columns, "text"),
 ]
 
-const stackedHeader = (selected: Selected, columns: number): ReadonlyArray<Row> => [
+const stackedHeader = (selected: Selected, columns: number): ReadonlyArray<Run.Row> => [
   ...wrapped(
     [selected.view.type, ...Option.toArray(selected.view.unit), headlineIn(selected.view, columns)],
     columns,
     "text",
   ),
-  ...(Distribution.$is("None")(selected.distribution)
+  ...(isNone(selected.distribution)
     ? wrapped(figuresOf(selected.view, selected.series, columns), columns, "text")
     : []),
 ]
 
 const captionFitting = (candidates: Array.NonEmptyReadonlyArray<string>, columns: number) =>
-  Option.getOrElse(
-    Array.findFirst(candidates, (candidate) => cellWidth(candidate) <= columns),
-    () => Array.lastNonEmpty(candidates),
+  Function.pipe(
+    candidates,
+    Array.findFirst((candidate) => cellWidth(candidate) <= columns),
+    Option.getOrElse(() => Array.lastNonEmpty(candidates)),
   )
 
 const unitCaption = (view: MetricView, name: string) =>
   Option.match(view.unit, { onNone: () => name, onSome: (unit) => `${name} (${unit})` })
 
 type DistributionPlan = {
-  readonly caption: Row
-  readonly body: ReadonlyArray<Row>
+  readonly caption: Run.Row
+  readonly body: ReadonlyArray<Run.Row>
   readonly anchor: number
 }
 
-const heading = (text: string): Row => [run(text, "heading")]
+const heading = (text: string): Run.Row => [Run.run(text, "heading")]
 
-const planOf = (view: MetricView, distribution: Distribution, columns: number): DistributionPlan =>
-  Distribution.$match(distribution, {
-    None: ({ text }) => ({ caption: heading("Distribution"), body: [muted(text)], anchor: 0 }),
-    Waiting: ({ text }) => ({ caption: heading(unitCaption(view, "Distribution")), body: [muted(text)], anchor: 0 }),
+const planOf = (view: MetricView, distribution: MetricChart.Distribution, columns: number): DistributionPlan =>
+  MetricChart.Distribution.$match(distribution, {
+    None: (none) => ({ caption: heading("Distribution"), body: [muted(none.text)], anchor: 0 }),
+    Waiting: (waiting) => ({
+      caption: heading(unitCaption(view, "Distribution")),
+      body: [muted(waiting.text)],
+      anchor: 0,
+    }),
     Bars: (bars) => ({
       caption: heading(captionFitting([`Distribution · ${bars.caption}`, unitCaption(view, "Distribution")], columns)),
-      body: distributionLines(bars, columns, wrapSegments),
+      body: MetricChart.distributionLines(bars, columns, MetricsText.wrapSegments),
       anchor: bars.anchor,
     }),
   })
 
 type Scrolled = {
-  readonly pinned: ReadonlyArray<Row>
-  readonly body: ReadonlyArray<Row>
+  readonly pinned: ReadonlyArray<Run.Row>
+  readonly body: ReadonlyArray<Run.Row>
   readonly anchor: number
   readonly rows: number
 }
 
-export type ScrolledWindow = {
-  readonly anchor: number
-  readonly size: number
-  readonly total: number
-}
-
-const windowOf = ({ pinned, body, anchor, rows }: Scrolled): ScrolledWindow => ({
-  anchor,
-  size: pinned.length + body.length <= rows ? body.length : Number.max(rows - pinned.length - 1, 1),
-  total: body.length,
+const windowOf = (scrolled: Scrolled): MetricChart.ScrolledWindow => ({
+  anchor: scrolled.anchor,
+  size:
+    scrolled.pinned.length + scrolled.body.length <= scrolled.rows
+      ? scrolled.body.length
+      : Number.max(scrolled.rows - scrolled.pinned.length - 1, 1),
+  total: scrolled.body.length,
 })
 
 const hintText = (above: number, below: number) =>
   Array.join([...(above > 0 ? [`↑ ${above} above`] : []), ...(below > 0 ? [`↓ ${below} below`] : [])], " · ")
 
-const scrolledRows = (scrolled: Scrolled, offset: number): ReadonlyArray<Row> => {
+const scrolledRows = (scrolled: Scrolled, offset: number): ReadonlyArray<Run.Row> => {
   const window = windowOf(scrolled)
 
   if (window.size >= window.total) {
     return [...scrolled.pinned, ...scrolled.body]
   }
 
-  const start = scrolledStart(window.anchor, offset, window.size, window.total)
+  const start = MetricChart.scrolledStart({ ...window, offset })
   const below = window.total - start - window.size
 
   return [
     ...scrolled.pinned,
-    ...Array.take(Array.drop(scrolled.body, start), window.size),
+    ...Function.pipe(scrolled.body, Array.drop(start), Array.take(window.size)),
     muted(hintText(start, below)),
   ]
 }
@@ -236,66 +234,92 @@ export type FooterFacts = {
   readonly kept: number
 }
 
-const footerSegments = (facts: FooterFacts, state: Freshness, context: MetricsFacts, source: Source) => [
+const footerSegments = (
+  facts: FooterFacts,
+  shown: { readonly state: Provenance.Freshness; readonly context: Facts.MetricsFacts; readonly source: Source },
+) => [
   ...(facts.points > 0 ? [`newest ${facts.shown} of ${facts.points} points`] : []),
   `${facts.kept} polls kept`,
-  ...Option.toArray(freshnessText(state)),
-  ...Option.toArray(Option.map(source, (name) => `client ${displayText(name)}`)),
-  intervalText(context.interval),
-  ...lastPollText(context.lastPoll),
+  ...Option.toArray(Provenance.freshnessText(shown.state)),
+  ...shown.source.pipe(
+    Option.map((name) => `client ${displayText(name)}`),
+    Option.toArray,
+  ),
+  Provenance.intervalText(shown.context.interval),
+  ...Provenance.lastPollText(shown.context.lastPoll),
 ]
 
-const rowCells = (row: Row) => Array.reduce(row, 0, (cells, part) => cells + cellWidth(part.text))
+const rowCells = (row: Run.Row) => Array.reduce(row, 0, (cells, part) => cells + cellWidth(part.text))
 
-const longestFreshness = Freshness.Stalled({ sinceLastReply: Option.some(Duration.hours(99)) })
+const longestFreshness = Provenance.Freshness.Stalled({ sinceLastReply: Option.some(Duration.hours(99)) })
 
-const historyCaption = (history: History, columns: number): Row => {
-  const titled: Row = [run("History · ", "heading"), ...history.caption]
+const historyCaption = (history: MetricChart.History, columns: number): Run.Row => {
+  const titled: Run.Row = [Run.run("History · ", "heading"), ...history.caption]
 
   return rowCells(titled) <= columns ? titled : history.caption
 }
 
-const withProvenance = (caption: Row, message: string, footer: ReadonlyArray<Row>, rows: number): ReadonlyArray<Row> =>
-  2 + footer.length <= rows ? [caption, muted(message), ...footer] : [caption, ...footer]
+const withProvenance = (
+  caption: Run.Row,
+  below: { readonly message: string; readonly footer: ReadonlyArray<Run.Row>; readonly rows: number },
+): ReadonlyArray<Run.Row> =>
+  2 + below.footer.length <= below.rows ? [caption, muted(below.message), ...below.footer] : [caption, ...below.footer]
 
 const historyRows = (
-  history: History,
-  kept: number,
-  context: MetricsFacts,
-  source: Source,
-  { columns, rows }: Viewport,
-): ReadonlyArray<Row> => {
-  const state = freshnessOf(context)
+  history: MetricChart.History,
+  drawn: {
+    readonly kept: number
+    readonly context: Facts.MetricsFacts
+    readonly source: Source
+    readonly viewport: Viewport
+  },
+): ReadonlyArray<Run.Row> => {
+  const state = Facts.freshnessOf(drawn.context)
   const points = Array.reduce(history.lines, 0, (most, line) => Number.max(most, line.points.length))
 
-  const footerFor = (shown: number, freshness: Freshness) =>
-    wrapped(footerSegments({ shown, points, kept }, freshness, context, source), columns, "muted")
+  const footerFor = (shown: number, freshness: Provenance.Freshness) =>
+    wrapped(
+      footerSegments(
+        { shown, points, kept: drawn.kept },
+        { state: freshness, context: drawn.context, source: drawn.source },
+      ),
+      drawn.viewport.columns,
+      "muted",
+    )
 
   const footerRows = footerFor(points, longestFreshness).length
-  const plotRows = rows - 1 - footerRows
+  const plotRows = drawn.viewport.rows - 1 - footerRows
 
-  const caption = historyCaption(history, columns)
+  const caption = historyCaption(history, drawn.viewport.columns)
 
   if (points === 0) {
-    return withProvenance(caption, history.empty, footerFor(0, state), rows)
+    return withProvenance(caption, { message: history.empty, footer: footerFor(0, state), rows: drawn.viewport.rows })
   }
 
-  if (plotRows < fewestHistoryRows) {
-    return withProvenance(caption, "History needs more rows.", footerFor(0, state), rows)
+  if (plotRows < MetricChart.fewestHistoryRows) {
+    return withProvenance(caption, {
+      message: "History needs more rows.",
+      footer: footerFor(0, state),
+      rows: drawn.viewport.rows,
+    })
   }
 
-  const plot = plotHistory(history, { columns, rows: plotRows }, context.lastPoll)
+  const plot = MetricChart.plotHistory(
+    history,
+    { columns: drawn.viewport.columns, rows: plotRows },
+    drawn.context.lastPoll,
+  )
 
   const footer = footerFor(plot.mostDrawn, state)
 
-  return [caption, ...plot.rows, ...footer, ...Array.makeBy(footerRows - footer.length, (): Row => [])]
+  return [caption, ...plot.rows, ...footer, ...Array.makeBy(footerRows - footer.length, (): Run.Row => [])]
 }
 
 export type ChartDetails = {
   readonly title: string
-  readonly header: ReadonlyArray<Row>
-  readonly distribution: ReadonlyArray<Row>
-  readonly history: ReadonlyArray<Row>
+  readonly header: ReadonlyArray<Run.Row>
+  readonly distribution: ReadonlyArray<Run.Row>
+  readonly history: ReadonlyArray<Run.Row>
 }
 
 const historyFloor = 1 + 4 + 2
@@ -305,33 +329,33 @@ const fewestDistributionRows = 1 + 3 + 1
 type Selected = {
   readonly view: MetricView
   readonly series: Option.Option<SeriesHistory>
-  readonly distribution: Distribution
-  readonly history: Option.Option<History>
+  readonly distribution: MetricChart.Distribution
+  readonly history: Option.Option<MetricChart.History>
 }
 
-const selectedOf = (context: MetricsFacts): Option.Option<Selected> =>
-  Option.map(selectedView(context), (view) => {
-    const series = Record.get(context.history, view.key)
+const selectedOf = (context: Facts.MetricsFacts): Option.Option<Selected> =>
+  Option.map(Facts.selectedView(context), (view) => {
+    const maybeSeries = Record.get(context.history, view.key)
 
     return {
       view,
-      series,
-      distribution: Option.match(series, {
-        onNone: () => Distribution.Waiting({ text: "Waiting for the first poll." }),
-        onSome: (recorded) => distributionOf(view, recorded),
+      series: maybeSeries,
+      distribution: Option.match(maybeSeries, {
+        onNone: () => MetricChart.Distribution.Waiting({ text: "Waiting for the first poll." }),
+        onSome: (recorded) => MetricChart.distributionOf(view, recorded),
       }),
-      history: Option.map(series, (recorded) => historyOf(view, recorded)),
+      history: Option.map(maybeSeries, (recorded) => MetricChart.historyOf(view, recorded)),
     }
   })
 
 type Budget = {
-  readonly header: ReadonlyArray<Row>
+  readonly header: ReadonlyArray<Run.Row>
   readonly blanks: boolean
   readonly scrolled: Scrolled
   readonly history: Viewport
 }
 
-const pinnedHeader = (header: ReadonlyArray<Row>, plan: DistributionPlan, area: Viewport): Budget => {
+const pinnedHeader = (header: ReadonlyArray<Run.Row>, plan: DistributionPlan, area: Viewport): Budget => {
   const natural = 1 + plan.body.length
   const blanks = area.rows - header.length - 2 >= fewestDistributionRows + historyFloor
   const rest = area.rows - header.length - (blanks ? 2 : 0)
@@ -350,14 +374,14 @@ const pinnedHeader = (header: ReadonlyArray<Row>, plan: DistributionPlan, area: 
   }
 }
 
-const headerScrolled = (header: ReadonlyArray<Row>, plan: DistributionPlan, rows: number): Scrolled => ({
+const headerScrolled = (header: ReadonlyArray<Run.Row>, plan: DistributionPlan, rows: number): Scrolled => ({
   pinned: [],
   body: [...header, plan.caption, ...plan.body],
   anchor: 0,
   rows,
 })
 
-const scrolledHeader = (header: ReadonlyArray<Row>, plan: DistributionPlan, area: Viewport): Budget => {
+const scrolledHeader = (header: ReadonlyArray<Run.Row>, plan: DistributionPlan, area: Viewport): Budget => {
   const upperRows = Number.max(area.rows - historyFloor, 0)
 
   return {
@@ -379,84 +403,87 @@ const besideBudget = (selected: Selected, area: Viewport): Budget => {
     : scrolledHeader(header, plan, area)
 }
 
-const stackedBudget = (selected: Selected, left: Viewport, history: Viewport): Budget => {
-  const header = stackedHeader(selected, left.columns)
-  const plan = planOf(selected.view, selected.distribution, left.columns)
-  const pinned = header.length + fewestShownOf(plan) <= left.rows
+const stackedBudget = (selected: Selected, areas: { readonly left: Viewport; readonly history: Viewport }): Budget => {
+  const header = stackedHeader(selected, areas.left.columns)
+  const plan = planOf(selected.view, selected.distribution, areas.left.columns)
+  const pinned = header.length + fewestShownOf(plan) <= areas.left.rows
 
   return {
     header: pinned ? header : [],
     blanks: false,
     scrolled: pinned
-      ? { pinned: [plan.caption], body: plan.body, anchor: plan.anchor, rows: left.rows - header.length }
-      : headerScrolled(header, plan, left.rows),
-    history,
+      ? { pinned: [plan.caption], body: plan.body, anchor: plan.anchor, rows: areas.left.rows - header.length }
+      : headerScrolled(header, plan, areas.left.rows),
+    history: areas.history,
   }
 }
 
-const budgetOf = (selected: Selected, layout: ChartsSplit): Budget =>
-  ChartsSplit.$match(layout, {
-    Beside: ({ roomy, details }) => besideBudget(selected, inside(details, roomy)),
-    Stacked: ({ distribution, history }) =>
-      stackedBudget(selected, inside(distribution, false), inside(history, false)),
+const budgetOf = (selected: Selected, layout: LayoutBudget.ChartsSplit): Budget =>
+  LayoutBudget.ChartsSplit.$match(layout, {
+    Beside: (beside) => besideBudget(selected, LayoutBudget.inside(beside.details, beside.roomy)),
+    Stacked: (stacked) =>
+      stackedBudget(selected, {
+        left: LayoutBudget.inside(stacked.distribution, false),
+        history: LayoutBudget.inside(stacked.history, false),
+      }),
   })
 
-export const chartDetailsWindow = (context: MetricsFacts): Option.Option<ScrolledWindow> =>
-  Option.map(selectedOf(context), (selected) => windowOf(budgetOf(selected, chartsSplitOf(context)).scrolled))
+export const chartDetailsWindow = (context: Facts.MetricsFacts): Option.Option<MetricChart.ScrolledWindow> =>
+  Option.map(selectedOf(context), (selected) => windowOf(budgetOf(selected, Facts.chartsSplitOf(context)).scrolled))
 
-const sourceOf = (context: MetricsFacts, layout: ChartsSplit): Source =>
-  ChartsSplit.$match(layout, {
+const sourceOf = (context: Facts.MetricsFacts, layout: LayoutBudget.ChartsSplit): Source =>
+  LayoutBudget.ChartsSplit.$match(layout, {
     Beside: () => Option.none(),
-    Stacked: () => Option.map(polledClient(context), (client) => client.name),
+    Stacked: () => Option.map(Facts.polledClient(context), (client) => client.name),
   })
 
 const chartDetails = (
-  context: MetricsFacts,
-  layout: ChartsSplit,
-  selected: Selected,
-  detailsOffset: number,
+  context: Facts.MetricsFacts,
+  shown: { readonly layout: LayoutBudget.ChartsSplit; readonly selected: Selected; readonly detailsOffset: number },
 ): ChartDetails => {
-  const budget = budgetOf(selected, layout)
-  const kept = Option.match(selected.series, { onNone: () => 0, onSome: keptPolls })
-  const blank: ReadonlyArray<Row> = budget.blanks ? [[]] : []
-  const source = sourceOf(context, layout)
+  const budget = budgetOf(shown.selected, shown.layout)
+  const kept = Option.match(shown.selected.series, { onNone: () => 0, onSome: MetricChart.keptPolls })
+  const blank: ReadonlyArray<Run.Row> = budget.blanks ? [[]] : []
+  const maybeSource = sourceOf(context, shown.layout)
 
   return {
-    title: ChartsSplit.$match(layout, {
-      Beside: () => `${displayText(selected.view.id)} · ${selected.view.type}`,
-      Stacked: () => displayText(selected.view.id),
+    title: LayoutBudget.ChartsSplit.$match(shown.layout, {
+      Beside: () => `${displayText(shown.selected.view.id)} · ${shown.selected.view.type}`,
+      Stacked: () => displayText(shown.selected.view.id),
     }),
     header: [...budget.header, ...blank],
-    distribution: [...scrolledRows(budget.scrolled, detailsOffset), ...blank],
-    history: Option.match(selected.history, {
+    distribution: [...scrolledRows(budget.scrolled, shown.detailsOffset), ...blank],
+    history: Option.match(shown.selected.history, {
       onNone: () =>
-        withProvenance(
-          [run("History", "heading")],
-          "Waiting for the first poll.",
-          wrapped(
-            footerSegments({ shown: 0, points: 0, kept: 0 }, freshnessOf(context), context, source),
+        withProvenance([Run.run("History", "heading")], {
+          message: "Waiting for the first poll.",
+          footer: wrapped(
+            footerSegments(
+              { shown: 0, points: 0, kept: 0 },
+              { state: Facts.freshnessOf(context), context, source: maybeSource },
+            ),
             budget.history.columns,
             "muted",
           ),
-          budget.history.rows,
-        ),
-      onSome: (history) => historyRows(history, kept, context, source, budget.history),
+          rows: budget.history.rows,
+        }),
+      onSome: (history) => historyRows(history, { kept, context, source: maybeSource, viewport: budget.history }),
     }),
   }
 }
 
 export type ChartsPane = {
-  readonly layout: ChartsSplit
-  readonly summary: PollingSummary
-  readonly list: ReadonlyArray<{ readonly key: string; readonly row: Row }>
+  readonly layout: LayoutBudget.ChartsSplit
+  readonly summary: Facts.PollingSummary
+  readonly list: ReadonlyArray<{ readonly key: string; readonly row: Run.Row }>
   readonly cursor: number
   readonly window: RowWindow
   readonly details: Option.Option<ChartDetails>
 }
 
-const listColumns = ChartsSplit.$match({
-  Beside: ({ roomy, list }) => inside(list, roomy).columns,
-  Stacked: ({ list }) => inside(list, false).columns,
+const listColumns = LayoutBudget.ChartsSplit.$match({
+  Beside: (beside) => LayoutBudget.inside(beside.list, beside.roomy).columns,
+  Stacked: (stacked) => LayoutBudget.inside(stacked.list, false).columns,
 })
 
 export type ChartsView = {
@@ -464,30 +491,49 @@ export type ChartsView = {
   readonly details: number
 }
 
-export const chartsPane = (context: MetricsFacts, { chartsScroll, details }: ChartsView): ChartsPane => {
-  const layout = chartsSplitOf(context)
+export const chartsPane: {
+  (view: ChartsView): (context: Facts.MetricsFacts) => ChartsPane
+  (context: Facts.MetricsFacts, view: ChartsView): ChartsPane
+} = Function.dual(2, (context: Facts.MetricsFacts, view: ChartsView): ChartsPane => {
+  const layout = Facts.chartsSplitOf(context)
   const columns = listLayout(listColumns(layout))
-  const shown = Array.take(Array.drop(context.views, chartsScroll), chartListRows(layout))
-  const selected = selectedIndex(context)
-  const names = sharedIdNames(context.views, shown, () => columns.nameWidth)
 
-  const trendOfView = (view: MetricView) =>
-    Option.match(Record.get(context.history, view.key), { onNone: () => [], onSome: trendOf })
+  const shown = Function.pipe(
+    context.views,
+    Array.drop(view.chartsScroll),
+    Array.take(LayoutBudget.chartListRows(layout)),
+  )
+
+  const selected = Facts.selectedIndex(context)
+  const names = sharedIdNames(context.views, { shown, roomOf: () => columns.nameWidth })
+
+  const trendOfView = (metric: MetricView) =>
+    Function.pipe(
+      context.history,
+      Record.get(metric.key),
+      Option.match({ onNone: () => [], onSome: MetricChart.trendOf }),
+    )
 
   return {
     layout,
-    summary: pollingSummary(context),
-    list: Array.map(shown, (view) => ({
-      key: view.key,
-      row: listRow(view, trendOfView(view), columns, Option.map(Record.get(names, view.key), rowText)),
+    summary: Facts.pollingSummary(context),
+    list: Array.map(shown, (metric) => ({
+      key: metric.key,
+      row: listRow(metric, {
+        trend: trendOfView(metric),
+        layout: columns,
+        name: Function.pipe(names, Record.get(metric.key), Option.map(Run.rowText)),
+      }),
     })),
-    cursor: selected - chartsScroll,
+    cursor: selected - view.chartsScroll,
     window: {
-      first: chartsScroll,
+      first: view.chartsScroll,
       shown: shown.length,
       total: context.views.length,
       selected: Array.isReadonlyArrayEmpty(context.views) ? Option.none() : Option.some(selected),
     },
-    details: Option.map(selectedOf(context), (chosen) => chartDetails(context, layout, chosen, details)),
+    details: Option.map(selectedOf(context), (chosen) =>
+      chartDetails(context, { layout, selected: chosen, detailsOffset: view.details }),
+    ),
   }
-}
+})

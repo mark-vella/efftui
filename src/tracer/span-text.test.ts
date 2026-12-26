@@ -1,19 +1,23 @@
 import { describe, expect, test } from "bun:test"
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 
 import * as DurationBuckets from "./DurationBuckets.ts"
-import { estimateText, shortDuration, shortLowerBound, shortUpperBound } from "./span-text.ts"
+import * as SpanText from "./span-text.ts"
 
 describe("span-text.shortDuration", () => {
   test("durations keep three significant digits in at most six characters", () => {
     expect(
-      Array.map([999, 999.6, 1234, 12_340, 123_400, 999_400, 999_600, 2_000_000_000, 4_000_000_000_000], shortDuration),
+      Array.map(
+        [999, 999.6, 1234, 12_340, 123_400, 999_400, 999_600, 2_000_000_000, 4_000_000_000_000],
+        SpanText.shortDuration,
+      ),
     ).toEqual(["999ns", "1.00µs", "1.23µs", "12.3µs", "123µs", "999µs", "1.00ms", "2.00s", "4000s"])
   })
 
   test("a negative duration keeps its sign and one no number holds reads —", () => {
-    expect(Array.map([-4_999_999_999, -1234, Number.NaN, Infinity, -Infinity], shortDuration)).toEqual([
+    expect(Array.map([-4_999_999_999, -1234, Number.NaN, Infinity, -Infinity], SpanText.shortDuration)).toEqual([
       "-5.00s",
       "-1.23µs",
       "—",
@@ -28,7 +32,7 @@ describe("span-text.shortUpperBound and span-text.shortLowerBound", () => {
     expect(
       Array.map(
         [999, 999.9, 1000, 1001, 999_400, 999_999, 1_000_000, 1_000_001, 3_162_277, 999_500_000_000, -3_162_277],
-        shortUpperBound,
+        SpanText.shortUpperBound,
       ),
     ).toEqual([
       "999ns",
@@ -46,7 +50,7 @@ describe("span-text.shortUpperBound and span-text.shortLowerBound", () => {
   })
 
   test("a lower bound rounds down to the shown value below it", () => {
-    expect(Array.map([1999, 316_228, 19_952_623, 944_060_876_286, 1_000_000], shortLowerBound)).toEqual([
+    expect(Array.map([1999, 316_228, 19_952_623, 944_060_876_286, 1_000_000], SpanText.shortLowerBound)).toEqual([
       "1.99µs",
       "316µs",
       "19.9ms",
@@ -64,12 +68,13 @@ const unitSizes = [
 ] as const
 
 const shownNanos = (text: string) =>
-  Option.match(
-    Array.findFirst(unitSizes, ([unit]) => text.endsWith(unit)),
-    {
+  Function.pipe(
+    unitSizes,
+    Array.findFirst(([unit]) => text.endsWith(unit)),
+    Option.match({
       onNone: () => Number.NaN,
       onSome: ([unit, size]) => Number(text.slice("≤".length, -unit.length)) * size,
-    },
+    }),
   )
 
 const estimatesOf = (durations: ReadonlyArray<number>, quantiles: ReadonlyArray<number>) => {
@@ -78,8 +83,9 @@ const estimatesOf = (durations: ReadonlyArray<number>, quantiles: ReadonlyArray<
   )
 
   return Array.map(quantiles, (q) =>
-    estimateText(
-      Option.getOrThrow(DurationBuckets.quantile(histogram, q, Array.reduce(durations, -Infinity, Math.max))),
+    DurationBuckets.quantile({ histogram, fraction: q, max: Array.reduce(durations, -Infinity, Math.max) }).pipe(
+      Option.getOrThrow,
+      SpanText.estimateText,
     ),
   )
 }

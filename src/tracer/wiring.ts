@@ -27,18 +27,18 @@ export const syncTracerChannels = (registry: AtomRegistry.AtomRegistry) =>
   Effect.all(
     [
       syncPaneVisibility(registry, { surface: "tracer", view: "tree" }, tracer.send),
-      forwardValues(registry, selectedSpanAtom, timeline.send, (spanId) => ({
+      forwardValues(registry, selectedSpanAtom, timeline.send, (maybeSpanId) => ({
         type: "TREE.SPAN_SELECTED" as const,
-        spanId,
+        spanId: maybeSpanId,
       })),
       syncPaneVisibility(registry, { surface: "tracer", view: "waterfall" }, timeline.send),
       syncPaneVisibility(registry, { surface: "tracer", view: "operations" }, operations.send),
       syncPaneVisibility(registry, { surface: "tracer", view: "heatmap" }, heatmap.send),
       syncPaneVisibility(registry, { surface: "tracer", view: "flame" }, flame.send),
-      forwardValues(registry, waterfallTraceAtom, flame.send, (rootId) => ({
+      forwardValues(registry, waterfallTraceAtom, flame.send, (maybeRootId) => ({
         type: "WATERFALL.TRACE_SELECTED" as const,
-        rootId,
+        rootId: maybeRootId,
       })),
     ],
-    { discard: true },
+    { concurrency: 1, discard: true },
   )

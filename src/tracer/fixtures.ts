@@ -1,5 +1,8 @@
 import * as Array from "effect/Array"
 import * as BigInt from "effect/BigInt"
+import * as Function from "effect/Function"
+import * as Predicate from "effect/Predicate"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
@@ -8,46 +11,76 @@ import { ClientId, Telemetry as ClientTelemetry } from "@efftui/devtools/domain.
 import * as SpanTree from "./SpanTree.ts"
 import type { Telemetry } from "./SpanTree.ts"
 
-const decodeSpan = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.Span)))
+const decodeSpan = Function.flow(
+  Schema.decodeUnknownResult(DevToolsSchema.Span.pipe(Schema.toCodecJson, Schema.fromJsonString)),
+  Result.getOrThrow,
+)
 
-const decodeSpanEvent = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.SpanEvent)))
+const decodeSpanEvent = Function.flow(
+  Schema.decodeUnknownResult(DevToolsSchema.SpanEvent.pipe(Schema.toCodecJson, Schema.fromJsonString)),
+  Result.getOrThrow,
+)
 
 export const fixtureClient = ClientId.make(1)
 
-export const reported = (message: Telemetry, clientId: ClientId = fixtureClient) =>
-  ClientTelemetry.Reported({ clientId, message })
+export const reported: {
+  (clientId?: ClientId): (message: Telemetry) => ClientTelemetry
+  (message: Telemetry, clientId?: ClientId): ClientTelemetry
+} = Function.dual(
+  (args) => Predicate.isObject(args[0]),
+  (message: Telemetry, clientId: ClientId = fixtureClient): ClientTelemetry =>
+    ClientTelemetry.Reported({ clientId, message }),
+)
 
-export const ingestReported = (tree: SpanTree.SpanTree, message: Telemetry) =>
-  SpanTree.ingest(tree, message, fixtureClient)
+export const ingestReported: {
+  (message: Telemetry): (tree: SpanTree.SpanTree) => SpanTree.SpanTree
+  (tree: SpanTree.SpanTree, message: Telemetry): SpanTree.SpanTree
+} = Function.dual(2, (tree: SpanTree.SpanTree, message: Telemetry): SpanTree.SpanTree =>
+  SpanTree.ingest(tree, message, fixtureClient),
+)
+
+/** `value` as JSON text, for the hand-written wire fields of the fixtures. */
+export const wireJson = Function.flow(
+  Schema.encodeUnknownResult(Schema.fromJsonString(Schema.Unknown)),
+  Result.getOrThrow,
+)
 
 export const noParent = `{"_tag":"None"}`
 
 export const startedAt = (startTime: string) => `{"_tag":"Started","startTime":"${startTime}"}`
 
-export const succeededBetween = (startTime: string, endTime: string) =>
-  `{"_tag":"Ended","startTime":"${startTime}","endTime":"${endTime}","exit":{"_tag":"Success","value":null}}`
+export const succeededBetween: {
+  (endTime: string): (startTime: string) => string
+  (startTime: string, endTime: string): string
+} = Function.dual(
+  2,
+  (startTime: string, endTime: string): string =>
+    `{"_tag":"Ended","startTime":"${startTime}","endTime":"${endTime}","exit":{"_tag":"Success","value":null}}`,
+)
 
-export const failedBetween = (startTime: string, endTime: string, error: string) =>
-  `{"_tag":"Ended","startTime":"${startTime}","endTime":"${endTime}","exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":"${error}"}]}}`
+export const failedBetween: {
+  (endTime: string, error: string): (startTime: string) => string
+  (startTime: string, endTime: string, error: string): string
+} = Function.dual(
+  3,
+  (startTime: string, endTime: string, error: string): string =>
+    `{"_tag":"Ended","startTime":"${startTime}","endTime":"${endTime}","exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":"${error}"}]}}`,
+)
 
 export type WireSpan = {
   readonly spanId: string
-  readonly traceId?: string
+  readonly traceId?: string | undefined
   readonly name: string
-  readonly status?: string
-  readonly parent?: string
-  readonly attributes?: string
+  readonly status?: string | undefined
+  readonly parent?: string | undefined
+  readonly attributes?: string | undefined
 }
 
-export const spanJson = ({
-  spanId,
-  traceId = "trace-1",
-  name,
-  status = startedAt("1000"),
-  parent = noParent,
-  attributes = "[]",
-}: WireSpan) =>
-  `{"_tag":"Span","spanId":"${spanId}","traceId":"${traceId}","name":"${name}","sampled":true,"attributes":${attributes},"status":${status},"parent":${parent}}`
+export const spanJson = (wire: WireSpan) => {
+  const { spanId, traceId = "trace-1", name, status = startedAt("1000"), parent = noParent, attributes = "[]" } = wire
+
+  return `{"_tag":"Span","spanId":"${spanId}","traceId":"${traceId}","name":"${name}","sampled":true,"attributes":${attributes},"status":${status},"parent":${parent}}`
+}
 
 export const externalSpanJson = (spanId: string) =>
   `{"_tag":"ExternalSpan","spanId":"${spanId}","traceId":"trace-1","sampled":true}`
@@ -56,10 +89,14 @@ export const someParent = (parentJson: string) => `{"_tag":"Some","value":${pare
 
 export const span = (wire: WireSpan): DevToolsSchema.Span => decodeSpan(spanJson(wire))
 
-export const spanEvent = (spanId: string, name: string, startTime: string): DevToolsSchema.SpanEvent =>
+export const spanEvent: {
+  (name: string, startTime: string): (spanId: string) => DevToolsSchema.SpanEvent
+  (spanId: string, name: string, startTime: string): DevToolsSchema.SpanEvent
+} = Function.dual(3, (spanId: string, name: string, startTime: string): DevToolsSchema.SpanEvent =>
   decodeSpanEvent(
     `{"_tag":"SpanEvent","traceId":"trace-1","spanId":"${spanId}","name":"${name}","startTime":"${startTime}","attributes":{"effect.logLevel":"INFO"}}`,
-  )
+  ),
+)
 
 export const beyondAnyNumber = `1${"0".repeat(400)}`
 
@@ -70,18 +107,39 @@ export const spansBeyondAnyNumber = [
   span({ spanId: "backward", traceId: "trace-3", name: "skewed", status: succeededBetween(beyondAnyNumber, "0") }),
 ]
 
-export const failedWith = (startTime: string, endTime: string, reasons: ReadonlyArray<string>) =>
-  `{"_tag":"Ended","startTime":"${startTime}","endTime":"${endTime}","exit":{"_tag":"Failure","cause":[${reasons.join(",")}]}}`
+export const failedWith: {
+  (endTime: string, reasons: ReadonlyArray<string>): (startTime: string) => string
+  (startTime: string, endTime: string, reasons: ReadonlyArray<string>): string
+} = Function.dual(
+  3,
+  (startTime: string, endTime: string, reasons: ReadonlyArray<string>): string =>
+    `{"_tag":"Ended","startTime":"${startTime}","endTime":"${endTime}","exit":{"_tag":"Failure","cause":[${Array.join(reasons, ",")}]}}`,
+)
 
-export const failReason = (name: string, message: string) =>
-  `{"_tag":"Fail","error":{"name":"${name}","message":"${message}"}}`
+export const failReason: {
+  (message: string): (name: string) => string
+  (name: string, message: string): string
+} = Function.dual(
+  2,
+  (name: string, message: string): string => `{"_tag":"Fail","error":{"name":"${name}","message":"${message}"}}`,
+)
 
-export const dieReason = (name: string, message: string) =>
-  `{"_tag":"Die","defect":{"name":"${name}","message":"${message}"}}`
+export const dieReason: {
+  (message: string): (name: string) => string
+  (name: string, message: string): string
+} = Function.dual(
+  2,
+  (name: string, message: string): string => `{"_tag":"Die","defect":{"name":"${name}","message":"${message}"}}`,
+)
 
-export const eventWith = (spanId: string, name: string, startTime: string, attributes: string) =>
+export const eventWith = (event: {
+  readonly spanId: string
+  readonly name: string
+  readonly startTime: string
+  readonly attributes: string
+}) =>
   decodeSpanEvent(
-    `{"_tag":"SpanEvent","traceId":"trace-1","spanId":"${spanId}","name":"${name}","startTime":"${startTime}","attributes":${attributes}}`,
+    `{"_tag":"SpanEvent","traceId":"trace-1","spanId":"${event.spanId}","name":"${event.name}","startTime":"${event.startTime}","attributes":${event.attributes}}`,
   )
 
 const checkoutBase = 1_790_000_000_000_000_000n
@@ -134,12 +192,17 @@ export const checkoutTraces = (count: number): ReadonlyArray<Telemetry> =>
         status: succeededBetween(at(start + 61), at(start + 150)),
         parent: childOf(payment, "Payment.authorize"),
       }),
-      eventWith(payment, "payment.requested", at(start + 61), `{"amount":"149.00"}`),
-      eventWith(
-        payment,
-        declined ? "payment.declined" : "payment.approved",
-        at(start + 150),
-        `{"reason":"${declined ? "insufficient_funds" : "ok"}"}`,
-      ),
+      eventWith({
+        spanId: payment,
+        name: "payment.requested",
+        startTime: at(start + 61),
+        attributes: `{"amount":"149.00"}`,
+      }),
+      eventWith({
+        spanId: payment,
+        name: declined ? "payment.declined" : "payment.approved",
+        startTime: at(start + 150),
+        attributes: `{"reason":"${declined ? "insufficient_funds" : "ok"}"}`,
+      }),
     ]
   })

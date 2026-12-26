@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import * as Array from "effect/Array"
 
 import * as Bars from "./bars.ts"
 import { cells } from "./bars.ts"
@@ -41,7 +42,7 @@ describe("bars.paint", () => {
 describe("bars.cells", () => {
   test("a layout measurement rounds down to whole cells up to 10,000, and a negative or non-finite one is zero", () => {
     expect(
-      [10.7, 3, -2, Number.NaN, Number.POSITIVE_INFINITY, 1e9, 2 ** 53, Number.MAX_VALUE].map((count): number =>
+      Array.map([10.7, 3, -2, Number.NaN, Number.POSITIVE_INFINITY, 1e9, 2 ** 53, Number.MAX_VALUE], (count): number =>
         cells(count),
       ),
     ).toEqual([10, 3, 0, 0, 0, 10_000, 10_000, 10_000])

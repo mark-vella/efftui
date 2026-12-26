@@ -3,6 +3,7 @@ import * as Arbitrary from "effect/Arbitrary"
 import * as Array from "effect/Array"
 import * as BigInt from "effect/BigInt"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as HashSet from "effect/HashSet"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -13,31 +14,35 @@ import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import * as ViewWindow from "@efftui/tracer/ViewWindow.ts"
 import * as Bars from "@efftui/tracer/bars.ts"
 import { cells } from "@efftui/tracer/bars.ts"
-import {
-  externalSpanJson,
-  failedBetween,
-  someParent,
-  span,
-  spanJson,
-  startedAt,
-  succeededBetween,
-  ingestReported,
-} from "@efftui/tracer/fixtures.ts"
+import * as Fixtures from "@efftui/tracer/fixtures.ts"
 
 import * as TimelineLayout from "./TimelineLayout.ts"
 
-const build = (messages: ReadonlyArray<SpanTree.Telemetry>) => Array.reduce(messages, SpanTree.empty, ingestReported)
+const build = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
+  Array.reduce(messages, SpanTree.empty, Fixtures.ingestReported)
 
-const underRoot = someParent(spanJson({ spanId: "root", name: "root", status: startedAt("1000") }))
+const underRoot = Fixtures.someParent(
+  Fixtures.spanJson({ spanId: "root", name: "root", status: Fixtures.startedAt("1000") }),
+)
 
 const trace = build([
-  span({ spanId: "fetch", name: "fetch", status: succeededBetween("1155", "1530"), parent: underRoot }),
-  span({ spanId: "parse", name: "parse", status: failedBetween("1500", "1600", "boom"), parent: underRoot }),
-  span({ spanId: "poll", name: "poll", status: startedAt("1700"), parent: underRoot }),
-  span({ spanId: "root", name: "root", status: succeededBetween("1000", "2000") }),
+  Fixtures.span({
+    spanId: "fetch",
+    name: "fetch",
+    status: Fixtures.succeededBetween("1155", "1530"),
+    parent: underRoot,
+  }),
+  Fixtures.span({
+    spanId: "parse",
+    name: "parse",
+    status: Fixtures.failedBetween("1500", "1600", "boom"),
+    parent: underRoot,
+  }),
+  Fixtures.span({ spanId: "poll", name: "poll", status: Fixtures.startedAt("1700"), parent: underRoot }),
+  Fixtures.span({ spanId: "root", name: "root", status: Fixtures.succeededBetween("1000", "2000") }),
 ])
 
-const windowOf = (start: bigint, end: bigint) => Option.getOrThrow(ViewWindow.make(start, end))
+const windowOf = (start: bigint, end: bigint) => Option.getOrThrow(ViewWindow.make({ start, end }))
 
 const wholeTrace = windowOf(1000n, 2000n)
 
@@ -63,7 +68,7 @@ const rowsOf = (shown: TimelineLayout.TimelineView) => TimelineLayout.rows(shown
 const at = (cell: number, eighths: number): Bars.CellOffset => ({ cell, eighths })
 
 const barsOf = (rows: ReadonlyArray<TimelineLayout.TimelineRow>) =>
-  Array.map(rows, ({ spanId, bar }) => [spanId, Option.getOrNull(bar)])
+  Array.map(rows, (row) => [row.spanId, Option.getOrNull(row.bar)])
 
 const pollBar = (now: bigint) => Array.findFirst(barsOf(rowsOf({ ...view, now })), ([spanId]) => spanId === "poll")
 
@@ -77,7 +82,7 @@ describe("TimelineLayout.rows", () => {
         hasChildren: true,
         isExpanded: true,
         isSelected: false,
-        status: SpanTree.status(Option.getOrThrow(SpanTree.find(trace, "root"))),
+        status: SpanTree.find(trace, "root").pipe(Option.getOrThrow, SpanTree.status),
         tone: "succeeded",
         bar: Option.some({ start: at(0, 0), end: at(10, 0) }),
       },
@@ -88,7 +93,7 @@ describe("TimelineLayout.rows", () => {
         hasChildren: false,
         isExpanded: false,
         isSelected: true,
-        status: SpanTree.status(Option.getOrThrow(SpanTree.find(trace, "fetch"))),
+        status: SpanTree.find(trace, "fetch").pipe(Option.getOrThrow, SpanTree.status),
         tone: "succeeded",
         bar: Option.some({ start: at(1, 4), end: at(5, 3) }),
       },
@@ -99,7 +104,7 @@ describe("TimelineLayout.rows", () => {
         hasChildren: false,
         isExpanded: false,
         isSelected: false,
-        status: SpanTree.status(Option.getOrThrow(SpanTree.find(trace, "parse"))),
+        status: SpanTree.find(trace, "parse").pipe(Option.getOrThrow, SpanTree.status),
         tone: "failed",
         bar: Option.some({ start: at(5, 0), end: at(6, 0) }),
       },
@@ -110,7 +115,7 @@ describe("TimelineLayout.rows", () => {
         hasChildren: false,
         isExpanded: false,
         isSelected: false,
-        status: SpanTree.status(Option.getOrThrow(SpanTree.find(trace, "poll"))),
+        status: SpanTree.find(trace, "poll").pipe(Option.getOrThrow, SpanTree.status),
         tone: "running",
         bar: Option.some({ start: at(7, 0), end: at(9, 0) }),
       },
@@ -140,8 +145,8 @@ describe("TimelineLayout.rows", () => {
 
   test("a span that only touches the window's start or exclusive end is not drawn", () => {
     const tree = build([
-      span({ spanId: "early", name: "early", status: succeededBetween("1000", "2000") }),
-      span({ spanId: "late", name: "late", status: succeededBetween("2000", "3000") }),
+      Fixtures.span({ spanId: "early", name: "early", status: Fixtures.succeededBetween("1000", "2000") }),
+      Fixtures.span({ spanId: "late", name: "late", status: Fixtures.succeededBetween("2000", "3000") }),
     ])
 
     const barsIn = (window: ViewWindow.TimeWindow) =>
@@ -164,11 +169,11 @@ describe("TimelineLayout.rows", () => {
 
   test("an external span stretches across the whole trace", () => {
     const tree = build([
-      span({
+      Fixtures.span({
         spanId: "local",
         name: "local",
-        status: succeededBetween("1200", "1300"),
-        parent: someParent(externalSpanJson("remote")),
+        status: Fixtures.succeededBetween("1200", "1300"),
+        parent: Fixtures.someParent(Fixtures.externalSpanJson("remote")),
       }),
     ])
 
@@ -181,7 +186,7 @@ describe("TimelineLayout.rows", () => {
       width: cells(4),
     })
 
-    expect(Array.map(rows, ({ label, tone, bar }) => [label, tone, Option.getOrNull(bar)])).toEqual([
+    expect(Array.map(rows, (row) => [row.label, row.tone, Option.getOrNull(row.bar)])).toEqual([
       ["External Span", "external", { start: at(0, 0), end: at(4, 0) }],
       ["local", "succeeded", { start: at(0, 0), end: at(4, 0) }],
     ])
@@ -190,14 +195,14 @@ describe("TimelineLayout.rows", () => {
 
 describe("TimelineLayout traces and scope", () => {
   const twoTraces = build([
-    span({ spanId: "a", name: "first", status: succeededBetween("1000", "2000") }),
-    span({
+    Fixtures.span({ spanId: "a", name: "first", status: Fixtures.succeededBetween("1000", "2000") }),
+    Fixtures.span({
       spanId: "a1",
       name: "first child",
-      status: succeededBetween("1100", "1200"),
-      parent: someParent(spanJson({ spanId: "a", name: "first" })),
+      status: Fixtures.succeededBetween("1100", "1200"),
+      parent: Fixtures.someParent(Fixtures.spanJson({ spanId: "a", name: "first" })),
     }),
-    span({ spanId: "b", name: "second", status: startedAt("3000") }),
+    Fixtures.span({ spanId: "b", name: "second", status: Fixtures.startedAt("3000") }),
   ])
 
   const labels = (scope: TraceScope) =>
@@ -216,16 +221,16 @@ describe("TimelineLayout traces and scope", () => {
   })
 
   test("bounds follow each new tree, and a scope runs while any span in it runs", () => {
-    const withLaterTrace = ingestReported(
+    const withLaterTrace = Fixtures.ingestReported(
       twoTraces,
-      span({ spanId: "c", name: "third", status: succeededBetween("3200", "4000") }),
+      Fixtures.span({ spanId: "c", name: "third", status: Fixtures.succeededBetween("3200", "4000") }),
     )
 
     expect(TimelineLayout.traceBounds(twoTraces, allTraces, 3500n)).toEqual(Option.some(windowOf(1000n, 3500n)))
     expect(TimelineLayout.traceBounds(withLaterTrace, allTraces, 3500n)).toEqual(Option.some(windowOf(1000n, 4000n)))
     expect(TimelineLayout.traceBounds(withLaterTrace, allTraces, 4800n)).toEqual(Option.some(windowOf(1000n, 4800n)))
     expect(
-      [allTraces, traceOf("a"), traceOf("b")].map((scope) => TimelineLayout.isRunning(withLaterTrace, scope)),
+      Array.map([allTraces, traceOf("a"), traceOf("b")], (scope) => TimelineLayout.isRunning(withLaterTrace, scope)),
     ).toEqual([true, false, true])
   })
 
@@ -235,14 +240,18 @@ describe("TimelineLayout traces and scope", () => {
 
     const before = [TimelineLayout.traceBounds(twoTraces, allTraces, 3500n), treeLabels(twoTraces)]
 
-    const deeper = ingestReported(
+    const deeper = Fixtures.ingestReported(
       twoTraces,
-      span({
+      Fixtures.span({
         spanId: "a1x",
         name: "grandchild",
-        status: succeededBetween("900", "950"),
-        parent: someParent(
-          spanJson({ spanId: "a1", name: "first child", parent: someParent(spanJson({ spanId: "a", name: "first" })) }),
+        status: Fixtures.succeededBetween("900", "950"),
+        parent: Fixtures.someParent(
+          Fixtures.spanJson({
+            spanId: "a1",
+            name: "first child",
+            parent: Fixtures.someParent(Fixtures.spanJson({ spanId: "a", name: "first" })),
+          }),
         ),
       }),
     )
@@ -254,7 +263,9 @@ describe("TimelineLayout traces and scope", () => {
   })
 
   test("a lone zero-length span bounds a one-nanosecond trace", () => {
-    const instant = build([span({ spanId: "now", name: "now", status: succeededBetween("1500", "1500") })])
+    const instant = build([
+      Fixtures.span({ spanId: "now", name: "now", status: Fixtures.succeededBetween("1500", "1500") }),
+    ])
 
     expect(TimelineLayout.traceBounds(instant, allTraces, 1900n)).toEqual(Option.some(windowOf(1500n, 1501n)))
   })
@@ -284,19 +295,25 @@ const staysWithin = ([length, width, childPermille]: [bigint, number, number]) =
 
   const longView = viewOver(
     build([
-      span({
+      Fixtures.span({
         spanId: "child",
         name: "child",
-        status: succeededBetween(`${childStart}`, `${end}`),
-        parent: someParent(spanJson({ spanId: "root", name: "root", status: startedAt(`${start}`) })),
+        status: Fixtures.succeededBetween(`${childStart}`, `${end}`),
+        parent: Fixtures.someParent(
+          Fixtures.spanJson({ spanId: "root", name: "root", status: Fixtures.startedAt(`${start}`) }),
+        ),
       }),
-      span({ spanId: "root", name: "root", status: succeededBetween(`${start}`, `${end}`) }),
+      Fixtures.span({ spanId: "root", name: "root", status: Fixtures.succeededBetween(`${start}`, `${end}`) }),
     ]),
     windowOf(start, end),
     width,
   )
 
-  const bars = Array.getSomes(Array.map(rowsOf(longView), (row) => row.bar))
+  const bars = Function.pipe(
+    rowsOf(longView),
+    Array.map((row) => row.bar),
+    Array.getSomes,
+  )
 
   return bars.length === 2 && Array.every(bars, (bar) => paintedWidth(bar, cells(width)) === width)
 }
@@ -306,7 +323,7 @@ describe("TimelineLayout long windows", () => {
     const end = 1000n + 46_800_000_000_003n
 
     const longView = viewOver(
-      build([span({ spanId: "root", name: "root", status: succeededBetween("1000", `${end}`) })]),
+      build([Fixtures.span({ spanId: "root", name: "root", status: Fixtures.succeededBetween("1000", `${end}`) })]),
       windowOf(1000n, end),
       201,
     )

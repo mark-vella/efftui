@@ -1,18 +1,22 @@
 import { describe, expect, test } from "bun:test"
+import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
 
-import { fittingByPriority, spanText, wrapSegments } from "./text.ts"
+import * as MetricsText from "./text.ts"
 
 describe("spanText", () => {
   test("reads tenths below ten seconds, whole seconds below a minute, then minutes and hours", () => {
     expect(
-      [
-        Duration.millis(500),
-        Duration.millis(16_540),
-        Duration.seconds(41.4),
-        Duration.seconds(125),
-        Duration.minutes(64),
-      ].map(spanText),
+      Array.map(
+        [
+          Duration.millis(500),
+          Duration.millis(16_540),
+          Duration.seconds(41.4),
+          Duration.seconds(125),
+          Duration.minutes(64),
+        ],
+        MetricsText.spanText,
+      ),
     ).toEqual(["0.5s", "17s", "41s", "2m 5s", "1h 4m"])
   })
 })
@@ -20,8 +24,8 @@ describe("spanText", () => {
 describe("wrapSegments", () => {
   test("joins segments with · while they fit, starts a line for the next, and breaks a wider one between words", () => {
     expect([
-      wrapSegments(["p50 (25, 50] ms", "p95 (100, 250] ms", "p99 > 250 ms"], 34),
-      wrapSegments(["a segment wider than the line", "b"], 10),
+      MetricsText.wrapSegments(["p50 (25, 50] ms", "p95 (100, 250] ms", "p99 > 250 ms"], 34),
+      MetricsText.wrapSegments(["a segment wider than the line", "b"], 10),
     ]).toEqual([
       ["p50 (25, 50] ms", "p95 (100, 250] ms · p99 > 250 ms"],
       ["a segment", "wider than", "the line", "b"],
@@ -39,7 +43,9 @@ describe("fittingByPriority", () => {
     ]
 
     expect(
-      [fittingByPriority(segments, 80), fittingByPriority(segments, 34)].map((kept) => kept.map((s) => s.text)),
+      Array.map([MetricsText.fittingByPriority(segments, 80), MetricsText.fittingByPriority(segments, 34)], (kept) =>
+        Array.map(kept, (s) => s.text),
+      ),
     ).toEqual([
       ["Polling", "checkout-api", "13 series", "every 500ms"],
       ["Polling", "13 series", "every 500ms"],

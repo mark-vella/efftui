@@ -1,5 +1,6 @@
 import * as Array from "effect/Array"
 import * as Equal from "effect/Equal"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
@@ -50,12 +51,18 @@ export const frameOf = (context: FlameContext): FlameLayout.FlameFrame => {
 const onZoomPath = (selected: NamePath, zoom: NamePath) =>
   FlameGraph.startsWith(zoom, selected) || FlameGraph.startsWith(selected, zoom)
 
-export const rowCount = (root: FlameGraph.FlameNode, zoom: NamePath) =>
-  zoom.length +
-  Option.match(FlameGraph.nodeAt(root, zoom), {
-    onNone: () => 1,
-    onSome: FlameGraph.height,
-  })
+export const rowCount: {
+  (zoom: NamePath): (root: FlameGraph.FlameNode) => number
+  (root: FlameGraph.FlameNode, zoom: NamePath): number
+} = Function.dual(
+  2,
+  (root: FlameGraph.FlameNode, zoom: NamePath): number =>
+    zoom.length +
+    Option.match(FlameGraph.nodeAt(root, zoom), {
+      onNone: () => 1,
+      onSome: FlameGraph.height,
+    }),
+)
 
 export const graphRows = (context: FlameContext) =>
   flameRows(layoutOf(context), rowCount(graphOf(context).root, context.zoom))
@@ -98,13 +105,20 @@ const moved = (context: FlameContext, target: (frame: FlameLayout.FlameFrame) =>
     onSome: (selected) => ({ context: fittedToGraph({ ...context, selected }) }),
   })
 
-export const rootLabel = (tree: SpanTree.SpanTree, rootId: string) =>
-  Option.getOrElse(Option.map(SpanTree.find(tree, rootId), SpanTree.label), () => rootId)
+export const rootLabel: {
+  (rootId: string): (tree: SpanTree.SpanTree) => string
+  (tree: SpanTree.SpanTree, rootId: string): string
+} = Function.dual(2, (tree: SpanTree.SpanTree, rootId: string): string =>
+  SpanTree.find(tree, rootId).pipe(
+    Option.map(SpanTree.label),
+    Option.getOrElse(() => rootId),
+  ),
+)
 
 const traceToShow = (context: FlameContext) =>
-  Option.orElse(
-    Option.filter(context.waterfallTrace, (rootId) => Array.contains(context.tree.roots, rootId)),
-    () => Array.head(context.tree.roots),
+  context.waterfallTrace.pipe(
+    Option.filter((rootId) => Array.contains(context.tree.roots, rootId)),
+    Option.orElse(() => Array.head(context.tree.roots)),
   )
 
 const intoTrace = (path: NamePath, rootName: string) =>

@@ -5,6 +5,6 @@ const stdinClosed = Effect.callback<void>((resume) => {
   process.stdin.resume()
 })
 
-/** Ends the process itself, because an attached inspector would keep it running after the parent has gone. */
+/** Ends the process itself, because under Bun an attached inspector can keep it running after the parent has gone. */
 export const runFixture = <A, E>(program: Effect.Effect<A, E>) =>
   Effect.runFork(program.pipe(Effect.raceFirst(stdinClosed), Effect.ensuring(Effect.sync(() => process.exit(0)))))

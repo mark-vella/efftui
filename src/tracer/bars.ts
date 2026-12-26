@@ -1,4 +1,5 @@
 import * as Brand from "effect/Brand"
+import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Schema from "effect/Schema"
 
@@ -54,7 +55,10 @@ const trailingEdge = (eighths: number): BarRun => ({ text: leftBlock(eighths), f
  * Styled runs covering one row `width` cells wide. A bar inside a single cell
  * grows to the nearer edge of that cell, because no glyph fills only its middle.
  */
-export const paint = (bar: Bar, width: Cells): ReadonlyArray<BarRun> => {
+export const paint: {
+  (width: Cells): (bar: Bar) => ReadonlyArray<BarRun>
+  (bar: Bar, width: Cells): ReadonlyArray<BarRun>
+} = Function.dual(2, (bar: Bar, width: Cells): ReadonlyArray<BarRun> => {
   const { start, end } = bar
 
   if (start.cell === end.cell) {
@@ -74,4 +78,4 @@ export const paint = (bar: Bar, width: Cells): ReadonlyArray<BarRun> => {
     ...trailing,
     ...solidRun(width - end.cell - trailing.length, "row"),
   ]
-}
+})

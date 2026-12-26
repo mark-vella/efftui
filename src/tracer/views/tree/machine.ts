@@ -52,8 +52,7 @@ export const layoutOf = (context: TracerContext) => split(context.body, "row")
 
 export const visibleRows = (context: TracerContext) => tableRows(layoutOf(context))
 
-export const selectedRow = (context: TracerContext, rows: ReadonlyArray<TracerRow> = rowsOf(context)) =>
-  Array.get(rows, cursorIndex(context.cursor))
+const selectedRow = (context: TracerContext) => Array.get(rowsOf(context), cursorIndex(context.cursor))
 
 export const selectedSpanId = (context: TracerContext) => Option.map(selectedRow(context), (row) => row.spanId)
 
@@ -136,9 +135,9 @@ const onCursorRow = <A>(
 }
 
 export const detailsOf = (context: TracerContext) =>
-  Option.getOrElse(
-    Option.flatMap(selectedSpanId(context), (spanId) => spanDetails(context.tree, spanId, context.now)),
-    () => noSpanDetails,
+  selectedSpanId(context).pipe(
+    Option.flatMap((spanId) => spanDetails(context.tree, spanId, context.now)),
+    Option.getOrElse(() => noSpanDetails),
   )
 
 export const detailsRows = (context: TracerContext) => detailsArea(layoutOf(context)).rows
