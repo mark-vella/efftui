@@ -1,5 +1,5 @@
-import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
-import { debugSession, lastAttachUrlAtom } from "@efftui/debug/atoms.ts"
+import { useAtom } from "@effect/atom-react"
+import { attachDraftAtom } from "@efftui/debug/atoms.ts"
 
 import { SafeText } from "./SafeText.tsx"
 import { frameTitle } from "./frame.ts"
@@ -7,8 +7,7 @@ import { useTheme } from "./use-theme.ts"
 
 export const AttachDialog = () => {
   const theme = useTheme()
-  const lastUrl = useAtomSuspense(lastAttachUrlAtom).value
-  const send = useAtomSet(debugSession.send)
+  const [draft, setDraft] = useAtom(attachDraftAtom)
 
   return (
     <box
@@ -36,7 +35,7 @@ export const AttachDialog = () => {
       >
         <SafeText fg={theme.textMuted}>Inspector URL printed by node --inspect or bun --inspect:</SafeText>
         <input
-          value={lastUrl}
+          value={draft}
           focused
           placeholder="ws://127.0.0.1:9229/…"
           placeholderColor={theme.textMuted}
@@ -45,7 +44,7 @@ export const AttachDialog = () => {
           backgroundColor={theme.background}
           focusedBackgroundColor={theme.background}
           cursorColor={theme.accent}
-          onInput={(value) => send({ type: "ATTACH.EDIT", draft: value })}
+          onInput={setDraft}
         />
       </box>
     </box>

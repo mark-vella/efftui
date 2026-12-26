@@ -9,6 +9,7 @@ import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
 import type { Terminal } from "@efftui/terminal/Terminal.ts"
 import { terminalLayer } from "@efftui/terminal/Terminal.ts"
 import { createCliRenderer } from "@opentui/core"
+import type { CliRenderer } from "@opentui/core"
 import { join } from "@xstate/effect"
 
 import { mountApp } from "./mount.tsx"
@@ -33,21 +34,23 @@ class RendererCloseError extends Schema.TaggedError<RendererCloseError, { readon
   }
 }
 
+const closeRenderer = (renderer: CliRenderer) =>
+  Effect.sync(() => renderer.destroy()).pipe(
+    Effect.andThen(
+      Effect.tryPromise({
+        try: () => renderer.closed,
+        catch: (cause) => RendererCloseError.make({ cause }),
+      }),
+    ),
+    Effect.ignore,
+  )
+
 const startRenderer = Effect.acquireRelease(
   Effect.tryPromise({
     try: () => createCliRenderer({ exitOnCtrlC: false, autoFocus: false, targetFps: 30 }),
     catch: (cause) => RendererStartError.make({ message: "failed to start the terminal renderer", cause }),
   }),
-  (renderer) =>
-    Effect.sync(() => renderer.destroy()).pipe(
-      Effect.andThen(
-        Effect.tryPromise({
-          try: () => renderer.closed,
-          catch: (cause) => RendererCloseError.make({ cause }),
-        }),
-      ),
-      Effect.ignore,
-    ),
+  closeRenderer,
 )
 
 /** Builds the app's services around the terminal it renders into. */
@@ -68,6 +71,8 @@ export const tuiProgram = <E>(layerFor: LayerFor<E>) =>
         Effect.raceFirst(
           Option.match(remote, { onNone: () => Effect.never, onSome: (session) => session.incompatible }),
         ),
+        // Before the scope closes: that waits for a debugger command that cannot be interrupted, such as an attach.
+        Effect.ensuring(closeRenderer(renderer)),
       )
     }),
   )

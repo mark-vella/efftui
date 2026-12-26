@@ -3,7 +3,7 @@ import * as Array from "effect/Array"
 
 import { node } from "@efftui/debug/tree.ts"
 
-import { visibleSpans } from "./machine.ts"
+import { visibleSpans } from "./state.ts"
 
 const spans = Array.map(
   ["fixture.inner", "fixture.inner.retry", "fixture.outer", "fixture.inner.last"],

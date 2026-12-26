@@ -12,6 +12,7 @@ import * as Renderer from "effect/ui/Renderer"
 import * as OpenTui from "@effect/ui-opentui/OpenTui"
 import * as OpenTuiHost from "@effect/ui-opentui/OpenTuiHost"
 import { ClientsPane } from "@efftui/clients/views/list/ClientsPane.ts"
+import { DebugSection } from "@efftui/debug/wiring.ts"
 import { KeyCommands, keyCommandsLayer } from "@efftui/keymap/KeyCommands.ts"
 import { MetricsSection } from "@efftui/metrics/wiring.ts"
 import { OperationsPane } from "@efftui/tracer/views/operations/OperationsPane.ts"
@@ -43,7 +44,8 @@ export const shownPane = (shown: Pick<typeof PanesProps.Type, "surface" | "views
     Match.when("clients", () => Option.some("clients" as const)),
     Match.when("metrics", () => Option.some("metrics" as const)),
     Match.when("tracer", () => Option.liftPredicate(shown.views.tracer, Schema.is(TracerPaneName))),
-    Match.orElse(() => Option.none()),
+    Match.whenOr("context", "span-stack", "fibers", "breakpoints", () => Option.some("debug" as const)),
+    Match.exhaustive,
   )
 
 const Panes = OpenTui.component({
@@ -55,7 +57,7 @@ const Panes = OpenTui.component({
   reads: { theme: Shared.Palette },
   // Bound children, so a pane keeps its state and its subscriptions while another view shows.
   children: (panes) => {
-    const { focus } = panes.props
+    const { surface, focus } = panes.props
     const maybeShown = shownPane(panes.props)
 
     return {
@@ -70,6 +72,7 @@ const Panes = OpenTui.component({
       metrics: Component.child(MetricsSection, {
         props: { view: panes.props.views.metrics, focus, active: Option.contains(maybeShown, "metrics") },
       }),
+      debug: Component.child(DebugSection, { props: { surface, focus } }),
     }
   },
 }).make({

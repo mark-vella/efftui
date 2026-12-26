@@ -16,12 +16,6 @@ import { switchesViews, ViewId } from "@efftui/app/views.ts"
 import { commands, detailsCopyOwners, detailsOwners, selectionOwners } from "@efftui/commands/atoms.ts"
 import type { DetailsScroll, SelectionCommand } from "@efftui/commands/atoms.ts"
 import type { CommandsEvent } from "@efftui/commands/machine.ts"
-import { debugSession } from "@efftui/debug/atoms.ts"
-import type { SessionEvent } from "@efftui/debug/session.ts"
-import { breakpointsPanel } from "@efftui/debug/views/breakpoints/atoms.ts"
-import { contextPanel } from "@efftui/debug/views/context/atoms.ts"
-import { fibersPanel } from "@efftui/debug/views/fibers/atoms.ts"
-import { spanStackPanel } from "@efftui/debug/views/stack/atoms.ts"
 import { themeEntriesAtom, themes } from "@efftui/theme/atoms.ts"
 import type { ThemeEvent } from "@efftui/theme/machine.ts"
 import { flame } from "@efftui/tracer/views/flame/atoms.ts"
@@ -39,16 +33,8 @@ import {
 } from "@opentui/keymap/addons"
 import type { EffectActor } from "@xstate/effect"
 
-import {
-  COMMAND_NAMESPACE,
-  CommandMap,
-  debugPaneLayers,
-  Definitions,
-  sectionLayers,
-  LEADER,
-  surfaceLayers,
-} from "./keybind.ts"
-import type { CommandId, DebugPaneLayer, Keybinds, LayerName } from "./keybind.ts"
+import { COMMAND_NAMESPACE, CommandMap, Definitions, sectionLayers, LEADER, surfaceLayers } from "./keybind.ts"
+import type { CommandId, Keybinds, LayerName } from "./keybind.ts"
 
 type AppKeymap = Keymap<Renderable, KeyEvent>
 
@@ -86,12 +72,6 @@ const layerConditions = {
     readonly switchesViews?: boolean
   }
 >
-
-type TreeEvent = { readonly type: "CURSOR.NEXT" } | { readonly type: "CURSOR.PREV" } | { readonly type: "NODE.TOGGLE" }
-
-const DebugPane = Schema.Literals(debugPaneLayers)
-
-const debugPaneOf = (context: KeyContext) => Schema.decodeUnknownOption(DebugPane)(context.data[dataKeys.surface])
 
 const surfaceOf = (context: KeyContext) => Schema.decodeUnknownOption(SurfaceId)(context.data[dataKeys.surface])
 
@@ -144,21 +124,7 @@ const commandRuns = (
   const sendTimeline = (event: TimelineEvent) => () => registry.set(timeline.send, event)
   const sendHeatmap = (event: HeatmapEvent) => () => registry.set(heatmap.send, event)
   const sendFlame = (event: FlameEvent) => () => registry.set(flame.send, event)
-  const sendSession = (event: SessionEvent) => () => registry.set(debugSession.send, event)
   const sendTheme = (event: ThemeEvent) => () => registry.set(themes.send, event)
-
-  const panels: Record<DebugPaneLayer, (event: TreeEvent) => void> = {
-    context: (event) => registry.set(contextPanel.send, event),
-    "span-stack": (event) => registry.set(spanStackPanel.send, event),
-    fibers: (event) => registry.set(fibersPanel.send, event),
-    breakpoints: (event) => registry.set(breakpointsPanel.send, event),
-  }
-
-  const sendTree = (event: TreeEvent) => (context: KeyContext) =>
-    Option.match(debugPaneOf(context), {
-      onNone: () => undefined,
-      onSome: (pane) => panels[pane](event),
-    })
 
   const sendSelection = (id: CommandId, command: SelectionCommand) => (context: KeyContext) =>
     Option.match(ownerOf(selectionOwners, context), {
@@ -265,23 +231,23 @@ const commandRuns = (
     "metrics.slower": publish("metrics.slower"),
     "metrics.faster": publish("metrics.faster"),
     "debug.attach": () => {
-      sendSession({ type: "ATTACH.PROMPT" })()
+      publish("debug.attach")()
       send({ type: "ATTACH.OPEN" })()
     },
-    "debug.detach": sendSession({ type: "DETACH" }),
-    "debug.pause-resume": sendSession({ type: "PAUSE.TOGGLE" }),
-    "debug.pause-on-defects": () => registry.set(breakpointsPanel.send, { type: "PAUSE_ON_DEFECTS.TOGGLE" }),
-    "debug.agent-control": sendSession({ type: "AGENT_CONTROL.TOGGLE" }),
+    "debug.detach": publish("debug.detach"),
+    "debug.pause-resume": publish("debug.pause-resume"),
+    "debug.pause-on-defects": publish("debug.pause-on-defects"),
+    "debug.agent-control": publish("debug.agent-control"),
     "attach.submit": () => {
-      sendSession({ type: "ATTACH.SUBMIT" })()
+      publish("attach.submit")()
       send({ type: "MODE.POP" })()
     },
     "attach.cancel": send({ type: "MODE.POP" }),
-    "tree.down": sendTree({ type: "CURSOR.NEXT" }),
-    "tree.up": sendTree({ type: "CURSOR.PREV" }),
-    "tree.toggle": sendTree({ type: "NODE.TOGGLE" }),
-    "fiber.interrupt": () => registry.set(fibersPanel.send, { type: "FIBER.INTERRUPT" }),
-    "span-stack.ignore-list": () => registry.set(spanStackPanel.send, { type: "IGNORE_LIST.TOGGLE" }),
+    "tree.down": publish("tree.down"),
+    "tree.up": publish("tree.up"),
+    "tree.toggle": publish("tree.toggle"),
+    "fiber.interrupt": publish("fiber.interrupt"),
+    "span-stack.ignore-list": publish("span-stack.ignore-list"),
     "timeline.next": sendTimeline({ type: "CURSOR.NEXT" }),
     "timeline.prev": sendTimeline({ type: "CURSOR.PREV" }),
     "timeline.newest": sendTimeline({ type: "CURSOR.NEWEST" }),

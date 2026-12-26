@@ -2484,11 +2484,20 @@ describe("debug surfaces", () => {
     await showSurface(setup, "f")
     await debuggeeFrameWhere(setup, showing(" tracked ─"))
     await debuggeeFrameWhere(setup, showing("selected "))
-    await pressTimes(setup, "j", 12)
 
-    expect((await frameRows(setup))[16]).toMatch(
-      /^│rows \d+–\d+ of \d{3} · ↑ \d+ above · ↓ \d+ below · selected \d+ +│$/,
-    )
+    // The cursor starts on the program's current fiber, which can be last when the attach lands while the program starts.
+    const before = (await frameRows(setup))[16] ?? ""
+    const start = Number(/ selected (\d+)/.exec(before)?.[1])
+    const total = Number(/ of (\d+)/.exec(before)?.[1])
+    const down = start * 2 < total
+
+    await pressTimes(setup, down ? "j" : "k", 12)
+
+    const after = (await frameRows(setup))[16]
+
+    expect(after).toMatch(/^│rows \d+–\d+ of \d{3} · ↑ \d+ above · ↓ \d+ below · selected \d+ +│$/)
+    expect(after).toContain(` of ${total} `)
+    expect(after).toContain(` selected ${down ? start + 12 : start - 12} `)
     expect(await titleRow(setup)).toMatch(/^┌─ Fibers · \d{3} tracked ─/)
     expect(await selectedPaneRow(setup)).not.toEqual(Option.none())
   })
@@ -2627,6 +2636,7 @@ describe("debug surfaces", () => {
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
     await showSurface(setup, "f")
     await frameWhere(setup, showing("the debuggee disconnected during Runtime.evaluate"))
+    await frameWhere(setup, showing("defect check failed"))
 
     expect([
       ...(await debugRows(setup)).slice(0, 4),

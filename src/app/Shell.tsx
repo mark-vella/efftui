@@ -1,13 +1,9 @@
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 
-import { useAtomSuspense } from "@effect/atom-react"
+import { useAtomSuspense, useAtomValue } from "@effect/atom-react"
 import { activeClientAtom, clientCountAtom, serverAtom } from "@efftui/clients/atoms.ts"
 import { foreignClaimsAtom, sessionViewAtom } from "@efftui/debug/atoms.ts"
-import { BreakpointsPane } from "@efftui/debug/views/breakpoints/BreakpointsPane.tsx"
-import { ContextPane } from "@efftui/debug/views/context/ContextPane.tsx"
-import { FibersPane } from "@efftui/debug/views/fibers/FibersPane.tsx"
-import { SpanStackPane } from "@efftui/debug/views/stack/SpanStackPane.tsx"
 import type { HelpScroll } from "@efftui/keymap/register.ts"
 import { FlamePane } from "@efftui/tracer/views/flame/FlamePane.tsx"
 import { HeatmapPane } from "@efftui/tracer/views/heatmap/HeatmapPane.tsx"
@@ -28,7 +24,6 @@ import { focusAtom, modeAtom, sessionLinkAtom, surfaceAtom, viewsAtom } from "./
 import type { Mode, Pane } from "./machine.ts"
 import { shownPane } from "./panes.ts"
 import type { MountedPanes } from "./panes.ts"
-import { surfaces } from "./surfaces.ts"
 import type { SurfaceId } from "./surfaces.ts"
 import type { CurrentViews } from "./views.ts"
 
@@ -51,12 +46,8 @@ const SurfacePane = ({
   readonly focus: Pane
 }) => {
   return Match.value(surface).pipe(
-    Match.whenOr("clients", "metrics", () => null),
     Match.when("tracer", () => <TracerViews view={views.tracer} focus={focus} />),
-    Match.when("context", () => <ContextPane title={surfaces.context.title} focus={focus} />),
-    Match.when("span-stack", () => <SpanStackPane title={surfaces["span-stack"].title} focus={focus} />),
-    Match.when("fibers", () => <FibersPane title={surfaces.fibers.title} focus={focus} />),
-    Match.when("breakpoints", () => <BreakpointsPane title={surfaces.breakpoints.title} focus={focus} />),
+    Match.whenOr("clients", "metrics", "context", "span-stack", "fibers", "breakpoints", () => null),
     Match.exhaustive,
   )
 }
@@ -85,9 +76,9 @@ export const Shell = ({
   const server = useAtomSuspense(serverAtom).value
   const clientCount = useAtomSuspense(clientCountAtom).value
   const activeClient = useAtomSuspense(activeClientAtom).value
-  const session = useAtomSuspense(sessionViewAtom).value
+  const session = useAtomValue(sessionViewAtom)
   const link = useAtomSuspense(sessionLinkAtom).value
-  const claims = useAtomSuspense(foreignClaimsAtom).value
+  const claims = useAtomValue(foreignClaimsAtom)
 
   return (
     <box width="100%" height="100%" flexDirection="column" backgroundColor={theme.background}>

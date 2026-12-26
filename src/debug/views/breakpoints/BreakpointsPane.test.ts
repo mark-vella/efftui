@@ -9,6 +9,7 @@ import * as Option from "effect/Option"
 import * as Queue from "effect/Queue"
 import * as Ref from "effect/Ref"
 import * as Stream from "effect/Stream"
+import * as TestHost from "effect/ui/testing/TestHost"
 
 import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { fittedForm, noticeForms } from "@efftui/debug/SessionNotice.tsx"
@@ -17,19 +18,25 @@ import { DefectCheck, PauseNotice, pauseNotice } from "@efftui/debug/pause.ts"
 import { SessionView } from "@efftui/debug/session.ts"
 import { DebuggeeState, InstrumentationFailed } from "@efftui/debugger/EffectDebugger.ts"
 import { InspectorCommandFailed, InspectorError } from "@efftui/debugger/InspectorClient.ts"
+import { componentHost, press, reach } from "@efftui/testing/component.ts"
+import { belowSession } from "@efftui/testing/debug-panes.ts"
 import {
   attachedTo as attachedThrough,
   checkoutSession,
   checkoutUrl,
   debugOver as debugOverThrough,
   debugLayers,
+  heldByAgent,
 } from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
 
-import { breakpointsPanelMachine, defectCheck } from "./machine.ts"
+import { BreakpointsPane } from "./BreakpointsPane.ts"
+import { defectCheck } from "./state.ts"
+import type { BreakpointsModel } from "./state.ts"
 
-const it = testEffect(Layer.mergeAll(commandRequestsLayer, Logger.layer([])))
+const it = testEffect(Layer.mergeAll(commandRequestsLayer, componentHost, Logger.layer([])))
+
+const mountPane = TestHost.mount(BreakpointsPane.pipe(belowSession), { focus: "main", active: true })
 
 const pausedAt = { path: "/app/src/order.ts", line: 3, column: 1 }
 
@@ -43,13 +50,11 @@ const attached = SessionView.cases.Attached.make({
 
 const keys = { pause: Option.some("ctrl+x d p"), attach: Option.some("ctrl+x d a") }
 
-const settingRow = (snapshot: {
-  readonly context: { readonly tree: { readonly roots: ReadonlyArray<{ readonly label: string }> } }
-}) => Option.map(Array.head(snapshot.context.tree.roots), (row) => row.label)
+const settingRow = (model: BreakpointsModel) => Option.map(Array.head(model.tree.roots), (row) => row.label)
 
-const phaseName = (snapshot: { readonly matches: (state: "captured" | "unavailable") => boolean }) =>
+const phaseName = (model: BreakpointsModel) =>
   Option.getOrElse(
-    Array.findFirst(["captured", "unavailable"] as const, (state) => snapshot.matches(state)),
+    Array.findFirst(["captured", "unavailable"] as const, (stage) => model.stage === stage),
     (): string => "busy",
   )
 
@@ -75,8 +80,8 @@ for (const { where, through } of debugLayers) {
     describe("a pause whose defect read fails", () => {
       it.effect("keeps its reason, its location and the failure, and never reads as a pause without a defect", () =>
         Effect.gen(function* () {
-          const actor = yield* createEffectActor(breakpointsPanelMachine)
-          const failed = yield* waitFor(actor, (snapshot) => snapshot.matches("unavailable"))
+          const pane = yield* mountPane
+          const failed = yield* reach(pane, (model) => model.stage === "unavailable")
           const notice = pauseNotice(attached, defectCheck(failed))
           const shown = Array.map([80, 40, 30], (columns) => fittedForm(noticeForms(notice, keys), columns).text)
 
@@ -137,13 +142,13 @@ for (const { where, through } of debugLayers) {
       })
 
       const context = yield* Layer.build(session)
-      const actor = yield* createEffectActor(breakpointsPanelMachine).pipe(Effect.provideContext(context))
+      const pane = yield* mountPane.pipe(Effect.provideContext(context))
       const attach = DebugControl.use((control) => control.attach(checkoutUrl)).pipe(Effect.provideContext(context))
 
       const setPauseOnDefects = (request: Parameters<DebugControl["Service"]["setPauseOnDefects"]>[0]) =>
         DebugControl.use((control) => control.setPauseOnDefects(request)).pipe(Effect.provideContext(context))
 
-      return { actor, sets, held, states, attach, setPauseOnDefects }
+      return { pane, sets, held, states, attach, setPauseOnDefects }
     })
 
     describe("pause on defects", () => {
@@ -153,13 +158,13 @@ for (const { where, through } of debugLayers) {
 
           yield* session.attach
           yield* Queue.offer(session.states, paused)
-          yield* waitFor(session.actor, (snapshot) => snapshot.matches("capturing"))
-          yield* send(session.actor, { type: "PAUSE_ON_DEFECTS.TOGGLE" })
+          yield* reach(session.pane, (model) => model.stage === "capturing")
+          yield* press("debug.pause-on-defects")
           yield* Deferred.succeed(session.held, undefined)
 
-          const settled = yield* waitFor(
-            session.actor,
-            (snapshot) => snapshot.matches("captured") && Option.contains(snapshot.context.pauseOnDefects, true),
+          const settled = yield* reach(
+            session.pane,
+            (model) => model.stage === "captured" && Option.contains(model.pauseOnDefects, true),
           )
 
           const sets = yield* Ref.get(session.sets)
@@ -173,15 +178,15 @@ for (const { where, through } of debugLayers) {
 
           yield* session.attach
           yield* Queue.offer(session.states, paused)
-          yield* waitFor(session.actor, (snapshot) => snapshot.matches("capturing"))
-          yield* send(session.actor, { type: "PAUSE_ON_DEFECTS.TOGGLE" })
-          yield* send(session.actor, { type: "PAUSE_ON_DEFECTS.TOGGLE" })
+          yield* reach(session.pane, (model) => model.stage === "capturing")
+          yield* press("debug.pause-on-defects")
+          yield* press("debug.pause-on-defects")
           yield* Deferred.succeed(session.held, undefined)
 
-          const settled = yield* waitFor(session.actor, (snapshot) => snapshot.matches("captured"))
+          const settled = yield* reach(session.pane, (model) => model.stage === "captured")
 
           const sets = yield* Ref.get(session.sets)
-          expect([settingRow(settled), sets, settled.context.toggleRequested]).toEqual([
+          expect([settingRow(settled), sets, settled.toggleRequested]).toEqual([
             Option.some("☐ Pause debug on defects"),
             [],
             false,
@@ -193,13 +198,13 @@ for (const { where, through } of debugLayers) {
         Effect.gen(function* () {
           const session = yield* heldSession()
 
-          yield* send(session.actor, { type: "PAUSE_ON_DEFECTS.TOGGLE" })
+          yield* press("debug.pause-on-defects")
           yield* session.attach
           yield* Queue.offer(session.states, DebuggeeState.Running())
 
-          const running = yield* waitFor(
-            session.actor,
-            (snapshot) => snapshot.matches("captured") && Option.isSome(snapshot.context.pauseOnDefects),
+          const running = yield* reach(
+            session.pane,
+            (model) => model.stage === "captured" && Option.isSome(model.pauseOnDefects),
           )
 
           const sets = yield* Ref.get(session.sets)
@@ -213,12 +218,10 @@ for (const { where, through } of debugLayers) {
 
           const { attachmentGeneration } = yield* session.attach
           yield* Queue.offer(session.states, DebuggeeState.Running())
-          yield* waitFor(session.actor, (snapshot) => Option.contains(snapshot.context.pauseOnDefects, false))
+          yield* reach(session.pane, (model) => Option.contains(model.pauseOnDefects, false))
           yield* session.setPauseOnDefects({ attachmentGeneration, enabled: true })
 
-          const shown = yield* waitFor(session.actor, (snapshot) =>
-            Option.contains(snapshot.context.pauseOnDefects, true),
-          )
+          const shown = yield* reach(session.pane, (model) => Option.contains(model.pauseOnDefects, true))
 
           const sets = yield* Ref.get(session.sets)
           expect([settingRow(shown), sets]).toEqual([Option.some("☑ Pause debug on defects"), [true]])
@@ -230,20 +233,15 @@ for (const { where, through } of debugLayers) {
       Match.value(step).pipe(
         Match.when("capture", () =>
           Queue.offer(session.states, paused).pipe(
-            Effect.andThen(waitFor(session.actor, (snapshot) => snapshot.matches("capturing"))),
+            Effect.andThen(reach(session.pane, (model) => model.stage === "capturing")),
           ),
         ),
         Match.when("expand", () =>
           Queue.offer(session.states, paused).pipe(
-            Effect.andThen(
-              waitFor(
-                session.actor,
-                (snapshot) => snapshot.matches("captured") && Option.isSome(snapshot.context.reveal),
-              ),
-            ),
-            Effect.andThen(send(session.actor, { type: "CURSOR.NEXT" })),
-            Effect.andThen(send(session.actor, { type: "NODE.TOGGLE" })),
-            Effect.andThen(waitFor(session.actor, (snapshot) => snapshot.matches("expanding"))),
+            Effect.andThen(reach(session.pane, (model) => model.stage === "captured" && Option.isSome(model.reveal))),
+            Effect.andThen(press("tree.down")),
+            Effect.andThen(press("tree.toggle")),
+            Effect.andThen(reach(session.pane, (model) => model.stage === "expanding")),
           ),
         ),
         Match.exhaustive,
@@ -268,37 +266,32 @@ for (const { where, through } of debugLayers) {
               yield* startStep(step, session)
               yield* Effect.forEach(
                 Array.range(1, presses),
-                (press) =>
-                  send(session.actor, { type: "PAUSE_ON_DEFECTS.TOGGLE" }).pipe(
-                    Effect.andThen(
-                      waitFor(session.actor, (snapshot) => snapshot.context.toggleRequested === (press % 2 === 1)),
-                    ),
+                (count) =>
+                  press("debug.pause-on-defects").pipe(
+                    Effect.andThen(reach(session.pane, (model) => model.toggleRequested === (count % 2 === 1))),
                   ),
                 { concurrency: 1, discard: true },
               )
               yield* Deferred.succeed(session.held, undefined)
 
-              const failed = yield* waitFor(
-                session.actor,
-                (snapshot) =>
-                  phaseName(snapshot) !== "busy" &&
-                  Option.contains(snapshot.context.pauseOnDefects, settles[1].length === 1),
+              const failed = yield* reach(
+                session.pane,
+                (model) =>
+                  phaseName(model) !== "busy" && Option.contains(model.pauseOnDefects, settles[1].length === 1),
               )
 
               const setsAfterFailure = yield* Ref.get(session.sets)
               const enabledAfterFailure = settles[1].length === 1
 
-              yield* send(session.actor, { type: "PAUSE_ON_DEFECTS.TOGGLE" })
+              yield* press("debug.pause-on-defects")
 
-              const later = yield* waitFor(
-                session.actor,
-                (snapshot) =>
-                  snapshot.matches("captured") &&
-                  Option.contains(snapshot.context.pauseOnDefects, !enabledAfterFailure),
+              const later = yield* reach(
+                session.pane,
+                (model) => model.stage === "captured" && Option.contains(model.pauseOnDefects, !enabledAfterFailure),
               )
 
               expect([phaseName(failed), setsAfterFailure, settingRow(failed)]).toEqual([...settles])
-              expect(failed.context.toggleRequested).toBe(false)
+              expect(failed.toggleRequested).toBe(false)
               const sets = yield* Ref.get(session.sets)
               expect([sets, settingRow(later)]).toEqual([
                 [...settles[1], !enabledAfterFailure],
@@ -314,13 +307,13 @@ for (const { where, through } of debugLayers) {
 
           yield* session.attach
           yield* startStep("capture", session)
-          yield* send(session.actor, { type: "PAUSE_ON_DEFECTS.TOGGLE" })
-          yield* waitFor(session.actor, (snapshot) => snapshot.context.toggleRequested)
+          yield* press("debug.pause-on-defects")
+          yield* reach(session.pane, (model) => model.toggleRequested)
           yield* Deferred.succeed(session.held, undefined)
 
-          const toggled = yield* waitFor(
-            session.actor,
-            (snapshot) => snapshot.matches("captured") && Option.contains(snapshot.context.pauseOnDefects, true),
+          const toggled = yield* reach(
+            session.pane,
+            (model) => model.stage === "captured" && Option.contains(model.pauseOnDefects, true),
           )
 
           expect(defectCheck(toggled)).toEqual(
@@ -333,3 +326,34 @@ for (const { where, through } of debugLayers) {
     })
   })
 }
+
+it.effect("two toggles in one read ask an agent that holds the debugger once", () =>
+  Effect.gen(function* () {
+    const asked = yield* Ref.make(0)
+
+    const counted = Layer.effect(
+      DebugControl,
+      DebugControl.use((control) =>
+        Effect.succeed({
+          ...control,
+          setPauseOnDefects: (request: Parameters<typeof control.setPauseOnDefects>[0]) =>
+            Ref.update(asked, (count) => count + 1).pipe(Effect.andThen(control.setPauseOnDefects(request))),
+        }),
+      ),
+    ).pipe(Layer.provideMerge(heldByAgent(checkoutSession)))
+
+    const refused = yield* Effect.gen(function* () {
+      const pane = yield* mountPane
+
+      yield* reach(pane, (model) => model.stage === "captured")
+      yield* press("debug.pause-on-defects", "debug.pause-on-defects")
+
+      return yield* reach(pane, (model) => Option.isSome(model.problem))
+    }).pipe(Effect.provide(counted))
+
+    const count = yield* Ref.get(asked)
+
+    expect(count).toBe(1)
+    expect(refused.stage).toBe("captured")
+  }),
+)

@@ -2,31 +2,42 @@ import { describe, expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
+import * as Equal from "effect/Equal"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import * as Option from "effect/Option"
+import * as Queue from "effect/Queue"
 import * as Ref from "effect/Ref"
-import type { SnapshotFrom } from "xstate"
+import * as Stream from "effect/Stream"
+import * as TestHost from "effect/ui/testing/TestHost"
 
 import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
+import { DebugControl } from "@efftui/debug/control.ts"
 import { detailsCopy } from "@efftui/debug/panel.ts"
+import type { PanelModel } from "@efftui/debug/panel.ts"
 import { CurrentFiber, PauseNotice } from "@efftui/debug/pause.ts"
 import { cursorRow } from "@efftui/debug/tree.ts"
-import { RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
+import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
+import { DebuggeeState, InstrumentationFailed, RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
 import type { Variable } from "@efftui/debugger/EffectDebugger.ts"
+import { componentHost, press, reach } from "@efftui/testing/component.ts"
+import { belowSession } from "@efftui/testing/debug-panes.ts"
 import {
   attachedTo as attachedThrough,
   checkoutFibers,
   checkoutSession,
+  checkoutUrl,
   debugLayers,
+  debugOver,
 } from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
 
-import { fibersPanelMachine } from "./machine.ts"
+import { FibersMessage, FibersPane } from "./FibersPane.ts"
 import { fibersDetails } from "./pane.ts"
 
-const it = testEffect(Layer.mergeAll(commandRequestsLayer, Logger.layer([])))
+const it = testEffect(Layer.mergeAll(commandRequestsLayer, componentHost, Logger.layer([])))
+
+const mountPane = TestHost.mount(FibersPane.pipe(belowSession), { focus: "main", active: true })
 
 const variable = (name: string): Variable => ({ name, value: RemoteValue.Primitive({ display: `VALUE-${name}` }) })
 
@@ -36,12 +47,12 @@ const pausedFacts = {
   heldElsewhere: false,
 }
 
-const seen = (snapshot: SnapshotFrom<typeof fibersPanelMachine>) => ({
-  selected: cursorRow(snapshot.context.tree).pipe(
+const seen = (model: PanelModel) => ({
+  selected: cursorRow(model.tree).pipe(
     Option.map(({ node }) => node.label),
     Option.getOrElse(() => "nothing"),
   ),
-  copy: detailsCopy({ ...snapshot, detailsOf: fibersDetails }),
+  copy: detailsCopy({ context: { ...model, facts: pausedFacts }, value: model.stage, detailsOf: fibersDetails }),
 })
 
 for (const { where, through } of debugLayers) {
@@ -71,31 +82,20 @@ for (const { where, through } of debugLayers) {
       })
 
       return yield* Effect.gen(function* () {
-        const actor = yield* createEffectActor(fibersPanelMachine)
+        const pane = yield* mountPane
 
-        yield* send(actor, { type: "FACTS.CHANGED", facts: pausedFacts })
-        yield* send(actor, { type: "VIEWPORT.RESIZED", columns: 160, rows: 36 })
-        yield* send(actor, { type: "TREE.RESIZED", rows: 30 })
-        yield* waitFor(actor, (snapshot) => snapshot.matches("captured"))
-        yield* send(actor, { type: "NODE.TOGGLE" })
-        yield* send(actor, { type: "FIBER.INTERRUPT" })
-        yield* Effect.forEach(Array.range(1, 5), () => send(actor, { type: "CURSOR.NEXT" }), {
-          concurrency: 1,
-          discard: true,
-        })
-        yield* Effect.forEach(Array.range(1, 3), () => send(actor, { type: "DETAILS.SCROLL_DOWN" }), {
-          concurrency: 1,
-          discard: true,
-        })
+        pane.send(FibersMessage.ResizedBody({ body: { columns: 160, rows: 36 } }))
+        pane.send(FibersMessage.ResizedTree({ rows: 30 }))
+        yield* reach(pane, (model) => model.stage === "captured")
+        yield* press("tree.toggle", "fiber.interrupt")
+        yield* press("tree.down", "tree.down", "tree.down", "tree.down", "tree.down")
+        yield* press("details.down", "details.down", "details.down")
 
-        const before = yield* waitFor(
-          actor,
-          (snapshot) => snapshot.matches("interrupting") && snapshot.context.details.line === 3,
-        )
+        const before = yield* reach(pane, (model) => model.stage === "interrupting" && model.details.line === 3)
 
         yield* Deferred.succeed(interrupted, undefined)
 
-        const after = yield* waitFor(actor, (snapshot) => snapshot.matches("captured") && Ref.getUnsafe(captures) === 2)
+        const after = yield* reach(pane, (model) => model.stage === "captured" && Ref.getUnsafe(captures) === 2)
 
         return [seen(before), seen(after)]
       }).pipe(Effect.provide(session))
@@ -189,5 +189,50 @@ for (const { where, through } of debugLayers) {
         }),
       )
     })
+
+    it.effect("an interrupt that fails after the program pauses again leaves no problem on the new pause", () =>
+      Effect.gen(function* () {
+        const states = yield* Queue.unbounded<DebuggeeState>()
+        const entered = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+
+        const session = debugOver(
+          {
+            ...checkoutSession,
+            state: Stream.fromQueue(states),
+            interruptFiber: () =>
+              Deferred.succeed(entered, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.andThen(
+                  Effect.fail(InstrumentationFailed.make({ operation: "interruptFiber", detail: "late rejection" })),
+                ),
+              ),
+          },
+          through,
+        )
+
+        const context = yield* Layer.build(session)
+        const paused = DebuggeeState.Paused({ reason: "other", location: Option.none() })
+
+        const settled = yield* Effect.gen(function* () {
+          const pane = yield* mountPane
+
+          yield* DebugControl.use((control) => control.attach(checkoutUrl))
+          yield* Queue.offer(states, paused)
+          const first = yield* reach(pane, (model) => model.stage === "captured")
+
+          yield* press("fiber.interrupt")
+          yield* Deferred.await(entered)
+          yield* Queue.offer(states, paused)
+          yield* reach(pane, (model) => model.stage === "captured" && !Equal.equals(model.pause, first.pause))
+          yield* Deferred.succeed(release, undefined)
+          yield* DebugAuthority.use((authority) => authority.status)
+
+          return yield* reach(pane, (model) => model.stage === "captured")
+        }).pipe(Effect.provideContext(context))
+
+        expect(settled.problem).toEqual(Option.none())
+      }),
+    )
   })
 }

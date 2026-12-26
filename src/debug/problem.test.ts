@@ -211,3 +211,11 @@ for (const { failure, problem, remedy, heldBy } of cases) {
     }),
   )
 }
+
+it.effect("a debugger call that dies reads as one line, without a stack trace", () =>
+  Effect.gen(function* () {
+    const problem = yield* Effect.die(new TypeError("boom")).pipe(Problems.orProblem((failure) => failure.problem))
+
+    expect(problem).toEqual(Problems.plainProblem("TypeError: boom"))
+  }),
+)

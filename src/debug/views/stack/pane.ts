@@ -11,7 +11,7 @@ import { CommandMap } from "@efftui/keymap/keybind.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { plural } from "@efftui/ui/display-text.ts"
 
-import type { SpanStackContext } from "./machine.ts"
+import type { SpanStackContext } from "./state.ts"
 
 export const spanStackText: DebugDetails.PaneText = {
   title: "Selected frame",
