@@ -1,10 +1,15 @@
-import { Context, Deferred, Effect, Layer, Option, Stream } from "effect"
+import * as Context from "effect/Context"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Stream from "effect/Stream"
 
-import { DevToolsClients } from "@efftui/devtools/clients.ts"
+import { DevToolsClients, devToolsClientsLayer } from "@efftui/devtools/clients.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { frameClient } from "@efftui/metrics/frame.ts"
-import { MetricsPoller } from "@efftui/metrics/poller.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { MetricsPoller, metricsPollerLayer } from "@efftui/metrics/poller.ts"
+import { spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 
 import { connectMetricsApp, counter } from "./metrics-app.ts"
 
@@ -14,14 +19,14 @@ export class SelectionGate extends Context.Service<
     readonly entered: Deferred.Deferred<void>
     readonly release: Deferred.Deferred<void>
   }
->()("efftui/testing/SelectionGate") {
-  static readonly layer = Layer.effect(
-    SelectionGate,
-    Effect.gen(function* () {
-      return SelectionGate.of({ entered: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() })
-    }),
-  )
-}
+>()("efftui/testing/SelectionGate") {}
+
+export const selectionGateLayer = Layer.effect(
+  SelectionGate,
+  Effect.gen(function* () {
+    return SelectionGate.of({ entered: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() })
+  }),
+)
 
 const delayed = (gate: SelectionGate["Service"]) =>
   Layer.effect(
@@ -40,13 +45,13 @@ const delayed = (gate: SelectionGate["Service"]) =>
         ),
       })
     }),
-  ).pipe(Layer.provide(DevToolsClients.layer))
+  ).pipe(Layer.provide(devToolsClientsLayer))
 
 export const gatedSelectionWith = (gate: SelectionGate["Service"]) =>
-  Layer.mergeAll(DevToolsClients.layer, SpanStore.layer, MetricsPoller.layer.pipe(Layer.provide(delayed(gate))))
+  Layer.mergeAll(devToolsClientsLayer, spanStoreLayer, metricsPollerLayer.pipe(Layer.provide(delayed(gate))))
 
 export const gatedSelection = Layer.unwrap(Effect.map(SelectionGate, gatedSelectionWith)).pipe(
-  Layer.provideMerge(SelectionGate.layer),
+  Layer.provideMerge(selectionGateLayer),
 )
 
 export const clientsWhere = (count: number) =>

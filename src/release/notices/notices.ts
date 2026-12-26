@@ -1,4 +1,14 @@
-import { Array, Data, Effect, FileSystem, Option, Order, Path, pipe, Record, Result, Schema } from "effect"
+import * as Array from "effect/Array"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Path from "effect/Path"
+import * as Record from "effect/Record"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 
 import { CommandFailed, InvalidPackageJson, NoticeInventoryMismatch, NoticeProblem } from "@efftui/release/error.ts"
 import type { Target } from "@efftui/release/targets.ts"
@@ -75,9 +85,8 @@ export const readMetafile = Effect.fnUntraced(function* (file: string) {
   const text = yield* fs.readFileString(file)
 
   const metafile = yield* decodeMetafile(text).pipe(
-    Effect.mapError(
-      (cause) =>
-        new CommandFailed({ command: "bun build", detail: `unreadable metafile ${file}: ${cause.message}`, cause }),
+    Effect.mapError((cause) =>
+      CommandFailed.make({ command: "bun build", detail: `unreadable metafile ${file}: ${cause.message}`, cause }),
     ),
   )
 
@@ -209,7 +218,7 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
   const scan = Effect.fnUntraced(function* (pkg: Shipped, entry: Package, file: string) {
     const source = yield* fs.readFileString(path.join(pkg.root, file))
 
-    const markers = pipe(
+    const markers = Function.pipe(
       Array.map(Array.fromIterable(source.matchAll(modulePathMarker)), (match) => markerOf(match[1] ?? "")),
       Array.dedupeWith((left, right) => left.label === right.label),
     )
@@ -246,7 +255,7 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
       .pipe(
         Effect.flatMap((text) =>
           decodeInstalledManifest(text).pipe(
-            Effect.mapError((error) => new InvalidPackageJson({ file: manifest, issue: error.message })),
+            Effect.mapError((error) => InvalidPackageJson.make({ file: manifest, issue: error.message })),
           ),
         ),
       )
@@ -404,7 +413,7 @@ export const notices = Effect.fn("Release.notices")(function* (input: {
   ]
 
   if (Array.isReadonlyArrayNonEmpty(problems)) {
-    return yield* new NoticeInventoryMismatch({ target: input.target.id, problems })
+    return yield* NoticeInventoryMismatch.make({ target: input.target.id, problems })
   }
 
   return render(

@@ -1,7 +1,14 @@
-import { Array, Cause, Duration, Effect, Exit, Inspectable, Option, Record } from "effect"
-import type { DevToolsSchema } from "effect/devtools"
-import { HttpServerResponse } from "effect/http"
-import { HttpApiBuilder } from "effect/http-api"
+import * as Array from "effect/Array"
+import * as Cause from "effect/Cause"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Inspectable from "effect/Inspectable"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
 
 import {
   Api,
@@ -133,7 +140,7 @@ const startAfter = (tree: SpanTree.SpanTree, cursor: Option.Option<SpansCursor>)
     onNone: () => Effect.succeed(0),
     onSome: ({ treeRevision, after, remaining, evictedRoots }) => {
       if (treeRevision !== tree.clears) {
-        return Effect.fail(new CursorExpired({ treeRevision: tree.clears, reason: "TreeCleared" }))
+        return Effect.fail(CursorExpired.make({ treeRevision: tree.clears, reason: "TreeCleared" }))
       }
 
       const behind = remaining - (tree.evicted.roots - evictedRoots)
@@ -144,7 +151,7 @@ const startAfter = (tree: SpanTree.SpanTree, cursor: Option.Option<SpansCursor>)
       )
 
       return Option.match(index, {
-        onNone: () => Effect.fail(new CursorExpired({ treeRevision: tree.clears, reason: "RootsChanged" })),
+        onNone: () => Effect.fail(CursorExpired.make({ treeRevision: tree.clears, reason: "RootsChanged" })),
         onSome: (at) => Effect.succeed(at + 1),
       })
     },
@@ -198,7 +205,7 @@ export const SpansHandlers = HttpApiBuilder.group(
           const tree = yield* store.tree
 
           const node = yield* Effect.fromOption(SpanTree.find(tree, params.spanId)).pipe(
-            Effect.mapError(() => new SpanNotRetained({ spanId: params.spanId, treeRevision: tree.clears })),
+            Effect.mapError(() => SpanNotRetained.make({ spanId: params.spanId, treeRevision: tree.clears })),
           )
 
           const summary = summaryOf(node)

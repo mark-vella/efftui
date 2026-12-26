@@ -1,4 +1,6 @@
-import { Brand, Number, Schema } from "effect"
+import * as Brand from "effect/Brand"
+import * as Number from "effect/Number"
+import * as Schema from "effect/Schema"
 
 /** A whole number of terminal cells from 0 to `maxCells`. */
 export type Cells = Brand.Branded<number, "Cells">

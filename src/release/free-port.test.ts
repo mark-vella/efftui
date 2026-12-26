@@ -1,5 +1,8 @@
 import { describe, expect } from "bun:test"
-import { Effect, Queue, Random, Ref } from "effect"
+import * as Effect from "effect/Effect"
+import * as Queue from "effect/Queue"
+import * as Random from "effect/Random"
+import * as Ref from "effect/Ref"
 
 import { BunHttpServer, BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"

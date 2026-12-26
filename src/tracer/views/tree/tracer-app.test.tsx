@@ -1,10 +1,16 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { Array, DateTime, Deferred, Duration, Effect, Layer, Option, Ref } from "effect"
+import * as Array from "effect/Array"
+import * as DateTime from "effect/DateTime"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
 
-import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
+import { appConfigTestLayer, appLayerOn, appLayerWith } from "@efftui/testing/app-layer.ts"
 import { frameShowing, inOrder, noticeRow, press, pressEach, startSession } from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
@@ -168,7 +174,7 @@ describe("the Tracer's Tree view", () => {
             attributes: JSON.stringify([["note", note]]),
           }),
         ],
-        appLayerOn(0, Terminal.layerRecording(copies)),
+        appLayerOn(0, terminalRecordingLayer(copies)),
       ),
       { width: 120, height: 35 },
     )
@@ -210,7 +216,7 @@ describe("the Tracer's Tree view", () => {
             attributes: JSON.stringify([["note", note]]),
           }),
         ],
-        appLayerOn(0, Terminal.layerRecording(copies)),
+        appLayerOn(0, terminalRecordingLayer(copies)),
       ),
       { width: 120, height: 35 },
     )
@@ -258,7 +264,7 @@ describe("the Tracer's Tree view", () => {
           }),
           eventWith("pay", "chunk", "1500", JSON.stringify({ detail })),
         ],
-        appLayerOn(0, Terminal.layerRecording(copies)),
+        appLayerOn(0, terminalRecordingLayer(copies)),
       ),
       { width: 160, height: 40 },
     )
@@ -315,7 +321,7 @@ describe("the Tracer's Tree view", () => {
   })
 
   test("the narrow summary names the key that is bound to the next pane", async () => {
-    const layer = tracing(checkoutTraces(40), appLayerWith(AppConfig.layerTest({ keybinds: { pane_next: "ctrl+o" } })))
+    const layer = tracing(checkoutTraces(40), appLayerWith(appConfigTestLayer({ keybinds: { pane_next: "ctrl+o" } })))
     const setup = await showDeclinedPayment(80, 24, layer)
 
     expect(details(setup).at(-1)).toBe("2 attributes · 2 events · ctrl+o details")
@@ -327,7 +333,7 @@ describe("the Tracer's Tree view", () => {
     const setup = await showDeclinedPayment(
       80,
       24,
-      tracing(checkoutTraces(40), appLayerOn(0, Terminal.layerRecording(copies))),
+      tracing(checkoutTraces(40), appLayerOn(0, terminalRecordingLayer(copies))),
     )
 
     const onMain = borderColors(setup)
@@ -396,7 +402,7 @@ describe("the Tracer's Tree view", () => {
       eventWith("upload", "chunk", "1500", JSON.stringify({ payload, note: "first\nsecond" })),
     ]
 
-    const setup = await startSession(tracing(traced, appLayerOn(0, Terminal.layerRecording(copies))), {
+    const setup = await startSession(tracing(traced, appLayerOn(0, terminalRecordingLayer(copies))), {
       width: 80,
       height: 24,
     })

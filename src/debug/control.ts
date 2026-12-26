@@ -1,4 +1,8 @@
-import { Context, Effect, Layer, Option, Ref } from "effect"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
 
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import type { AttachmentGeneration, LeaseToken, PauseGeneration } from "@efftui/debugger/DebugAuthority.ts"
@@ -31,36 +35,36 @@ export class DebugControl extends Context.Service<
     }) => ReturnType<Authority["setPauseOnDefects"]>
     readonly setAgentControl: (enabled: boolean) => Effect.Effect<void, SessionRequestFailed>
   }
->()("efftui/debug/DebugControl") {
-  static readonly layer = Layer.effect(
-    DebugControl,
-    Effect.gen(function* () {
-      const authority = yield* DebugAuthority
-      const held = yield* Ref.make(Option.none<LeaseToken>())
+>()("efftui/debug/DebugControl") {}
 
-      yield* Effect.addFinalizer(() =>
-        Ref.get(held).pipe(
-          Effect.flatMap(authority.release),
-          Effect.ignore({ log: "Debug", message: "Releasing the TUI's debugger lease failed" }),
+export const debugControlLayer = Layer.effect(
+  DebugControl,
+  Effect.gen(function* () {
+    const authority = yield* DebugAuthority
+    const held = yield* Ref.make(Option.none<LeaseToken>())
+
+    yield* Effect.addFinalizer(() =>
+      Ref.get(held).pipe(
+        Effect.flatMap(authority.release),
+        Effect.ignore({ log: "Debug", message: "Releasing the TUI's debugger lease failed" }),
+      ),
+    )
+
+    const withLease = <A, E>(f: (lease: Option.Option<LeaseToken>) => Effect.Effect<A, E>) =>
+      Ref.get(held).pipe(Effect.flatMap(f))
+
+    return DebugControl.of({
+      attach: (url) =>
+        withLease((lease) => authority.attach({ consumer: tuiConsumer, lease, url })).pipe(
+          Effect.tap(({ lease }) => Ref.set(held, Option.some(lease))),
+          Effect.uninterruptible,
         ),
-      )
-
-      const withLease = <A, E>(f: (lease: Option.Option<LeaseToken>) => Effect.Effect<A, E>) =>
-        Ref.get(held).pipe(Effect.flatMap(f))
-
-      return DebugControl.of({
-        attach: (url) =>
-          withLease((lease) => authority.attach({ consumer: tuiConsumer, lease, url })).pipe(
-            Effect.tap(({ lease }) => Ref.set(held, Option.some(lease))),
-            Effect.uninterruptible,
-          ),
-        detach: withLease(authority.detach),
-        pause: (attachmentGeneration) => withLease((lease) => authority.pause({ lease, attachmentGeneration })),
-        resume: (attachmentGeneration) => withLease((lease) => authority.resume({ lease, attachmentGeneration })),
-        interrupt: (request) => withLease((lease) => authority.interrupt({ ...request, lease })),
-        setPauseOnDefects: (request) => withLease((lease) => authority.setPauseOnDefects({ ...request, lease })),
-        setAgentControl: (enabled) => authority.setAgentControl({ enabled, by: tuiConsumer }),
-      })
-    }),
-  )
-}
+      detach: withLease(authority.detach),
+      pause: (attachmentGeneration) => withLease((lease) => authority.pause({ lease, attachmentGeneration })),
+      resume: (attachmentGeneration) => withLease((lease) => authority.resume({ lease, attachmentGeneration })),
+      interrupt: (request) => withLease((lease) => authority.interrupt({ ...request, lease })),
+      setPauseOnDefects: (request) => withLease((lease) => authority.setPauseOnDefects({ ...request, lease })),
+      setAgentControl: (enabled) => authority.setAgentControl({ enabled, by: tuiConsumer }),
+    })
+  }),
+)

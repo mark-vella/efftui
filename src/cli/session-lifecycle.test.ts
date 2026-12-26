@@ -1,6 +1,11 @@
 import { expect } from "bun:test"
-import { Array, Effect, FileSystem, Option, Schema, String } from "effect"
-import { ChildProcessSpawner } from "effect/process"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BunServices } from "@effect/platform-bun"
 import { SessionInfo, SessionView } from "@efftui/server/Api.ts"

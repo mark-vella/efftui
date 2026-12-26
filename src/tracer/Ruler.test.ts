@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import { Arbitrary, BigInt, Effect, Option, Schema } from "effect"
+import * as Arbitrary from "effect/Arbitrary"
+import * as BigInt from "effect/BigInt"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 
 import { it } from "@efftui/testing/effect-test.ts"
 

@@ -1,4 +1,7 @@
-import { Effect, Layer, Option, SubscriptionRef } from "effect"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as SubscriptionRef from "effect/SubscriptionRef"
 
 import { DebugAuthority, LeaseHeld, LeaseNotHeld, OutcomeUnknown } from "@efftui/debugger/DebugAuthority.ts"
 import type { DebuggerCommand, LeaseToken } from "@efftui/debugger/DebugAuthority.ts"
@@ -46,7 +49,7 @@ export const remoteDebugAuthority = Layer.effect(
         effect.pipe(
           Effect.timeoutOrElse({
             duration: timings.command,
-            orElse: () => Effect.fail(new OutcomeUnknown({ command: name, timeout: timings.command })),
+            orElse: () => Effect.fail(OutcomeUnknown.make({ command: name, timeout: timings.command })),
           }),
           requested(`DebugAuthority.${name}`, timings.command),
           Effect.catchIf(
@@ -54,7 +57,7 @@ export const remoteDebugAuthority = Layer.effect(
             (failure): Effect.Effect<never, SessionRequestFailed | OutcomeUnknown> =>
               failure.reason === "Refused" || isSessionNotAdopted(failure.reason)
                 ? Effect.fail(failure)
-                : Effect.fail(new OutcomeUnknown({ command: name, timeout: timings.command })),
+                : Effect.fail(OutcomeUnknown.make({ command: name, timeout: timings.command })),
           ),
         )
 
@@ -62,9 +65,9 @@ export const remoteDebugAuthority = Layer.effect(
       Effect.flatMap(({ status }) =>
         Option.match(status.controller, {
           onNone: (): Effect.Effect<never, LeaseHeld | LeaseNotHeld> =>
-            Effect.fail(new LeaseNotHeld({ lease: Option.none() })),
+            Effect.fail(LeaseNotHeld.make({ lease: Option.none() })),
           onSome: ({ consumer, lastSeen }): Effect.Effect<never, LeaseHeld | LeaseNotHeld> =>
-            Effect.fail(new LeaseHeld({ holder: consumer, lastSeen, lease: Option.none() })),
+            Effect.fail(LeaseHeld.make({ holder: consumer, lastSeen, lease: Option.none() })),
         }),
       ),
     )

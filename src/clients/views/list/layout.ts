@@ -1,4 +1,4 @@
-import { Number } from "effect"
+import * as Number from "effect/Number"
 
 import type { Viewport } from "@efftui/app/scroll.ts"
 import { inside, split } from "@efftui/ui/layout-budget.ts"

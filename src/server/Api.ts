@@ -1,13 +1,14 @@
-import { Array, Match, Schema, SchemaGetter } from "effect"
-import {
-  HttpApi,
-  HttpApiEndpoint,
-  HttpApiGroup,
-  HttpApiMiddleware,
-  HttpApiSchema,
-  HttpApiSecurity,
-  OpenApi,
-} from "effect/http-api"
+import * as Array from "effect/Array"
+import * as Match from "effect/Match"
+import * as Schema from "effect/Schema"
+import * as SchemaGetter from "effect/SchemaGetter"
+import * as HttpApi from "effect/http-api/HttpApi"
+import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint"
+import * as HttpApiGroup from "effect/http-api/HttpApiGroup"
+import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware"
+import * as HttpApiSchema from "effect/http-api/HttpApiSchema"
+import * as HttpApiSecurity from "effect/http-api/HttpApiSecurity"
+import * as OpenApi from "effect/http-api/OpenApi"
 
 import { Port } from "@efftui/config/Port.ts"
 import { DebuggerChange, DebuggerStatus } from "@efftui/debugger/domain.ts"
@@ -256,7 +257,7 @@ const SessionNotReadyResponse = SessionNotReady.pipe(
   HttpApiSchema.encodeToWithHeaders(
     { body: SessionInfo.pipe(HttpApiSchema.status(503)), headers: { "retry-after": Schema.String } },
     {
-      decode: ({ body }) => new SessionNotReady({ info: body }),
+      decode: ({ body }) => SessionNotReady.make({ info: body }),
       encode: ({ info }) => ({ body: info, headers: { "retry-after": `${RetryAfterSeconds}` } }),
     },
   ),

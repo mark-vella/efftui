@@ -1,4 +1,6 @@
-import { Context, Effect, Schedule } from "effect"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Schedule from "effect/Schedule"
 
 import { runFixture } from "../testing/run-fixture.ts"
 
@@ -7,7 +9,6 @@ class Inventory extends Context.Service<Inventory, { readonly warehouse: string;
 ) {}
 
 const pauseHere = Effect.sync(() => {
-  // oxlint-disable-next-line no-debugger -- with the debugger attached, the demo pauses here so the Debug section has a paused program to show
   debugger
 })
 

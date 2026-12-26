@@ -1,6 +1,13 @@
-import { Array, Context, Effect, FileSystem, Layer, Path, String } from "effect"
-import type { PlatformError } from "effect"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import * as Array from "effect/Array"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Path from "effect/Path"
+import type * as PlatformError from "effect/PlatformError"
+import * as String from "effect/String"
+import * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 
@@ -76,7 +83,7 @@ const make = Effect.fnUntraced(function* (root: string) {
       const frames = yield* shoot(shots, work)
 
       if (!Array.isReadonlyArrayNonEmpty(frames)) {
-        return yield* new CommandFailed({ command: "readme hero", detail: "the tour captured no frames" })
+        return yield* CommandFailed.make({ command: "readme hero", detail: "the tour captured no frames" })
       }
 
       const list = path.join(work, "frames.txt")
@@ -177,7 +184,7 @@ export class Readme extends Context.Service<
     /** Draws one still of the same Tracer scene in every built-in theme, returning the files. */
     readonly themes: (port: number) => Effect.Effect<ReadonlyArray<string>, Failure | ThemeNotShown>
   }
->()("efftui/readme/Readme") {
-  /** The README images of the checkout at `root`. Requires Chromium and the Bun platform services. */
-  static readonly layer = (root: string) => Layer.effect(Readme, make(root))
-}
+>()("efftui/readme/Readme") {}
+
+/** The README images of the checkout at `root`. Requires Chromium and the Bun platform services. */
+export const readmeLayer = (root: string) => Layer.effect(Readme, make(root))

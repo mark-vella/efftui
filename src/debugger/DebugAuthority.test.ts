@@ -1,21 +1,20 @@
 import { describe, expect } from "bun:test"
-import {
-  Array,
-  DateTime,
-  Deferred,
-  Duration,
-  Effect,
-  Fiber,
-  Layer,
-  Option,
-  Queue,
-  Ref,
-  Scheduler,
-  Schema,
-  Stream,
-} from "effect"
-import type { Cause, Scope } from "effect"
-import { TestClock } from "effect/testing"
+import * as Array from "effect/Array"
+import type * as Cause from "effect/Cause"
+import * as DateTime from "effect/DateTime"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Queue from "effect/Queue"
+import * as Ref from "effect/Ref"
+import * as Scheduler from "effect/Scheduler"
+import * as Schema from "effect/Schema"
+import type * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as TestClock from "effect/testing/TestClock"
 
 import { BunCrypto } from "@effect/platform-bun"
 import { it, testEffect } from "@efftui/testing/effect-test.ts"
@@ -37,6 +36,8 @@ import {
   PauseGeneration,
   StaleState,
   RemoteLeaseAdmission,
+  debugAuthorityLayer,
+  debugAuthorityWithoutDependenciesLayer,
 } from "./DebugAuthority.ts"
 import type { Consumer, DebuggerStatus, DebuggerUpdate, LeaseToken } from "./DebugAuthority.ts"
 import { DebuggeeState, FiberId, RemoteObjectId, RemoteValue } from "./EffectDebugger.ts"
@@ -48,12 +49,13 @@ import {
   InspectorError,
   InspectorTimedOut,
   InspectorUrl,
+  inspectorClientLayer,
 } from "./InspectorClient.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "./fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "./fixtures/inspectable-process.ts"
 import { instrumentationApi, instrumentationSource } from "./instrumentation.ts"
 
-const live = testEffect(Layer.mergeAll(DebugAuthority.layer, InspectorClient.layer))
+const live = testEffect(Layer.mergeAll(debugAuthorityLayer, inspectorClientLayer))
 
 const tui: Consumer = { kind: "tui", name: "efftui" }
 
@@ -112,7 +114,7 @@ const fakeSession = Effect.fnUntraced(function* (overrides: Partial<DebugSession
 })
 
 const over = (session: DebugSession, detach: Effect.Effect<void> = Effect.void) =>
-  DebugAuthority.layerWithoutDependencies.pipe(
+  debugAuthorityWithoutDependenciesLayer.pipe(
     Layer.provide(Layer.succeed(CurrentSession, CurrentSession.of({ attach: () => Effect.succeed(session), detach }))),
     Layer.provide(BunCrypto.layer),
   )
@@ -322,8 +324,8 @@ describe("the controller lease", () => {
         return { acquire, attach, controller: status.controller, granted }
       }).pipe(Effect.provide(over(session)))
 
-      expect(outcome.acquire).toEqual(new AgentControlDisabled())
-      expect(outcome.attach).toEqual(new AgentControlDisabled())
+      expect(outcome.acquire).toEqual(AgentControlDisabled.make({}))
+      expect(outcome.attach).toEqual(AgentControlDisabled.make({}))
       expect(outcome.controller).toEqual(Option.none())
       expect(outcome.granted.lease.length).toBeGreaterThan(0)
     }),
@@ -601,7 +603,7 @@ describe("debugger commands", () => {
         [1, 2].map((generation) => AttachmentGeneration.make(generation)),
       )
       expect(outcome.second.lease).toBe(outcome.first.lease)
-      expect(outcome.stale).toEqual(new StaleState({ generation: "attachment", requested: 1, current: 2 }))
+      expect(outcome.stale).toEqual(StaleState.make({ generation: "attachment", requested: 1, current: 2 }))
       expect(outcome.callsAfterStale).toEqual([])
       expect(yield* Ref.get(calls)).toEqual(["pause"])
     }),
@@ -631,7 +633,7 @@ describe("debugger commands", () => {
           .pipe(Effect.flip)
       }).pipe(Effect.provide(over(session)))
 
-      expect(stale).toEqual(new StaleState({ generation: "pause", requested: 1, current: 2 }))
+      expect(stale).toEqual(StaleState.make({ generation: "pause", requested: 1, current: 2 }))
       expect(Array.filter(yield* Ref.get(calls), (call) => call.startsWith("interrupt"))).toEqual([])
     }),
   )
@@ -659,7 +661,7 @@ describe("debugger commands", () => {
         return refused
       }).pipe(Effect.provide(over(session)))
 
-      expect(busy).toEqual(new CommandBusy())
+      expect(busy).toEqual(CommandBusy.make({}))
       expect(yield* Ref.get(calls)).toEqual([])
     }),
   )
@@ -672,8 +674,8 @@ describe("debugger commands", () => {
         pause: Ref.update(attempts, (count) => count + 1).pipe(
           Effect.andThen(
             Effect.fail(
-              new InspectorError({
-                reason: new InspectorTimedOut({ method: "Debugger.pause", timeout: Duration.seconds(10) }),
+              InspectorError.make({
+                reason: InspectorTimedOut.make({ method: "Debugger.pause", timeout: Duration.seconds(10) }),
               }),
             ),
           ),
@@ -687,7 +689,7 @@ describe("debugger commands", () => {
         return yield* authority.pause({ lease: Option.some(lease), attachmentGeneration }).pipe(Effect.flip)
       }).pipe(Effect.provide(over(session)))
 
-      expect(unknown).toEqual(new OutcomeUnknown({ command: "pause", timeout: Duration.seconds(10) }))
+      expect(unknown).toEqual(OutcomeUnknown.make({ command: "pause", timeout: Duration.seconds(10) }))
       expect(yield* Ref.get(attempts)).toBe(1)
     }),
   )
@@ -875,7 +877,7 @@ describe("ending an attachment", () => {
           attach: (url) =>
             url.href === unreachable.href
               ? Effect.fail(
-                  new InspectorError({ reason: new InspectorConnectFailed({ url: url.href, cause: Option.none() }) }),
+                  InspectorError.make({ reason: InspectorConnectFailed.make({ url: url.href, cause: Option.none() }) }),
                 )
               : Effect.succeed(session),
           detach: Effect.void,
@@ -894,7 +896,7 @@ describe("ending an attachment", () => {
           return { afterFailure: controllerOf({ status: afterFailure }), granted }
         }).pipe(
           Effect.provide(
-            DebugAuthority.layerWithoutDependencies.pipe(
+            debugAuthorityWithoutDependenciesLayer.pipe(
               Layer.provide(Layer.succeed(CurrentSession, current)),
               Layer.provide(BunCrypto.layer),
             ),
@@ -932,14 +934,14 @@ describe("ending an attachment", () => {
         return { refused, status: yield* authority.status }
       }).pipe(
         Effect.provide(
-          DebugAuthority.layerWithoutDependencies.pipe(
+          debugAuthorityWithoutDependenciesLayer.pipe(
             Layer.provide(Layer.succeed(CurrentSession, current)),
             Layer.provide(BunCrypto.layer),
           ),
         ),
       )
 
-      expect(outcome.refused).toEqual(new AgentControlDisabled())
+      expect(outcome.refused).toEqual(AgentControlDisabled.make({}))
       expect(outcome.status.state).toEqual(DebuggerState.cases.Detached.make({}))
       expect(controllerOf({ status: outcome.status })).toEqual(Option.none())
       expect(yield* Ref.get(detaches)).toBe(1)
@@ -1074,8 +1076,8 @@ describe("a call interrupted at each step", () => {
   }
 })
 
-const disconnected = new InspectorError({
-  reason: new InspectorDisconnected({ method: "Runtime.evaluate", cause: Option.none() }),
+const disconnected = InspectorError.make({
+  reason: InspectorDisconnected.make({ method: "Runtime.evaluate", cause: Option.none() }),
 })
 
 describe("the pause capture", () => {
@@ -1174,8 +1176,8 @@ describe("the pause capture", () => {
         return { detached, running }
       }).pipe(Effect.provide(over(session)))
 
-      expect(outcome.detached).toEqual(new NotAttached({ lease: Option.none() }))
-      expect(outcome.running).toEqual(new NotPaused())
+      expect(outcome.detached).toEqual(NotAttached.make({ lease: Option.none() }))
+      expect(outcome.running).toEqual(NotPaused.make({}))
     }),
   )
 
@@ -1208,7 +1210,7 @@ describe("the pause capture", () => {
         return { stale, current }
       }).pipe(Effect.provide(over(session)))
 
-      expect(outcome.stale).toEqual(new StaleState({ generation: "pause", requested: 1, current: 2 }))
+      expect(outcome.stale).toEqual(StaleState.make({ generation: "pause", requested: 1, current: 2 }))
       expect(outcome.current.map(({ name }) => name)).toEqual(["baseUrl"])
     }),
   )
@@ -1230,7 +1232,7 @@ describe("the pause capture", () => {
       }).pipe(Effect.provide(over(session)))
 
       expect(cut).toEqual(
-        new NotAttached({
+        NotAttached.make({
           lease: Option.some({
             holder: tui,
             reason: DetachReason.cases.DebuggeeExited.make({}),
@@ -1291,7 +1293,7 @@ for (const acquiredFirst of [false, true]) {
         const started = yield* Deferred.make<void>()
         const interrupted = yield* Deferred.make<void>()
 
-        const authorityLayer = DebugAuthority.layerWithoutDependencies.pipe(
+        const authorityLayer = debugAuthorityWithoutDependenciesLayer.pipe(
           Layer.provide([
             BunCrypto.layer,
             Layer.succeed(CurrentSession, {
@@ -1334,7 +1336,7 @@ it.effect("binding during connect preserves the HTTP TUI lease beyond its initia
     const finish = yield* Deferred.make<void>()
     const { session } = yield* fakeSession()
 
-    const authorityLayer = DebugAuthority.layerWithoutDependencies.pipe(
+    const authorityLayer = debugAuthorityWithoutDependenciesLayer.pipe(
       Layer.provide([
         BunCrypto.layer,
         Layer.succeed(CurrentSession, {

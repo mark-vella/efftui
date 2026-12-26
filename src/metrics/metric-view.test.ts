@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import { Array, Option, Schema, Struct } from "effect"
-import { DevToolsSchema } from "effect/devtools"
+import * as Array from "effect/Array"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as Struct from "effect/Struct"
+import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
 import {
   bucketLabel,

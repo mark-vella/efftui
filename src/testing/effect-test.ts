@@ -26,9 +26,14 @@
  */
 import { test } from "bun:test"
 import type { TestOptions } from "bun:test"
-import { Cause, Effect, Exit, Layer, Predicate } from "effect"
-import type { Scope } from "effect"
-import { TestClock, TestConsole } from "effect/testing"
+import * as Cause from "effect/Cause"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Layer from "effect/Layer"
+import * as Predicate from "effect/Predicate"
+import type * as Scope from "effect/Scope"
+import * as TestClock from "effect/testing/TestClock"
+import * as TestConsole from "effect/testing/TestConsole"
 
 type Body<A, E, R> = () => Effect.Effect<A, E, R>
 

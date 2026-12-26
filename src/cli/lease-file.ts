@@ -1,6 +1,14 @@
-import { Array, DateTime, Effect, FileSystem, Option, Order, Path, Schema, String } from "effect"
-import { Digest } from "effect/crypto"
-import { Hex } from "effect/encoding"
+import * as Array from "effect/Array"
+import * as DateTime from "effect/DateTime"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Path from "effect/Path"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
+import * as Digest from "effect/crypto/Digest"
+import * as Hex from "effect/encoding/Hex"
 
 import { stateDirectory } from "@efftui/app/state-directory.ts"
 import { Port } from "@efftui/config/Port.ts"
@@ -34,7 +42,7 @@ const leasesDirectory = Effect.gen(function* () {
 const failsAs =
   (operation: LeaseFileFailed["operation"]) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.mapError(effect, () => new LeaseFileFailed({ operation }))
+    Effect.mapError(effect, () => LeaseFileFailed.make({ operation }))
 
 const consumerDirectory = Effect.fnUntraced(function* (record: SessionRecord, consumer: Consumer) {
   const path = yield* Path.Path

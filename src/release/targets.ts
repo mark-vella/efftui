@@ -1,4 +1,5 @@
-import { Array, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Option from "effect/Option"
 
 export const targets = [
   { id: "darwin-arm64", os: "darwin", cpu: "arm64", bunTarget: "bun-darwin-arm64", libc: Option.none<"glibc">() },

@@ -1,4 +1,7 @@
-import { Effect, Predicate, Schema, Stream } from "effect"
+import * as Effect from "effect/Effect"
+import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 import { fileURLToPath } from "node:url"
 
 import { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"

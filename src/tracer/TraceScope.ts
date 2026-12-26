@@ -1,4 +1,5 @@
-import { Option, Schema } from "effect"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 
 /** `AllTraces` lays every root on one time axis, as the extension's Extended Tracer does. */
 export const TraceScope = Schema.TaggedUnion({

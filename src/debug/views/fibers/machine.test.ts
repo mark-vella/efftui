@@ -1,8 +1,14 @@
 import { describe, expect } from "bun:test"
-import { Array, Deferred, Effect, Layer, Logger, Option, Ref } from "effect"
+import * as Array from "effect/Array"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
 import type { SnapshotFrom } from "xstate"
 
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { detailsCopy } from "@efftui/debug/panel.ts"
 import { CurrentFiber, PauseNotice } from "@efftui/debug/pause.ts"
 import { cursorRow } from "@efftui/debug/tree.ts"
@@ -20,7 +26,7 @@ import { createEffectActor, send, waitFor } from "@xstate/effect"
 import { fibersPanelMachine } from "./machine.ts"
 import { fibersDetails } from "./pane.ts"
 
-const it = testEffect(Layer.mergeAll(CommandRequests.layer, Logger.layer([])))
+const it = testEffect(Layer.mergeAll(commandRequestsLayer, Logger.layer([])))
 
 const variable = (name: string): Variable => ({ name, value: RemoteValue.Primitive({ display: `VALUE-${name}` }) })
 

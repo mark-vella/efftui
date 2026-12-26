@@ -1,5 +1,9 @@
-import { Effect, Layer, Option, Schema } from "effect"
-import { Headers, HttpServerRequest } from "effect/http"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as Headers from "effect/http/Headers"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
 
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { LeaseToken } from "@efftui/debugger/domain.ts"

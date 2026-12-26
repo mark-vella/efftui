@@ -1,4 +1,4 @@
-import { pipe } from "effect"
+import * as Function from "effect/Function"
 
 import { SafeText } from "@efftui/ui/SafeText.tsx"
 import { useTheme } from "@efftui/ui/use-theme.ts"
@@ -19,7 +19,7 @@ export const NoMetrics = ({ status, note }: { readonly status: PollingStatus; re
     <box flexDirection="column" flexShrink={0}>
       <SafeText fg={theme.text}>{noMetricsText(status)}</SafeText>
       <SafeText fg={theme.textMuted}>
-        {pipe(status, PollingStatus.isAnyOf(["Stalled"]))
+        {Function.pipe(status, PollingStatus.isAnyOf(["Stalled"]))
           ? "Waiting for that reply. Check that your app is still running."
           : note}
       </SafeText>

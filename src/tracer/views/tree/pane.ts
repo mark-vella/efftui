@@ -1,4 +1,5 @@
-import { Array, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Option from "effect/Option"
 
 import * as Details from "@efftui/ui/details.ts"
 import type { Split } from "@efftui/ui/layout-budget.ts"

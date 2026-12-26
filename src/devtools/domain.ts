@@ -1,7 +1,11 @@
-import { Data, identity, pipe, Schema, SchemaTransformation, String } from "effect"
-import type { Cause } from "effect"
-import { DevToolsSchema } from "effect/devtools"
-import type { SocketServer } from "effect/socket"
+import type * as Cause from "effect/Cause"
+import * as Data from "effect/Data"
+import * as Function from "effect/Function"
+import * as Schema from "effect/Schema"
+import * as SchemaTransformation from "effect/SchemaTransformation"
+import * as String from "effect/String"
+import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
+import type * as SocketServer from "effect/socket/SocketServer"
 
 export const ClientId = Schema.Int.pipe(Schema.brand("ClientId"))
 
@@ -30,14 +34,14 @@ export const ClientNameFromUrl = Schema.String.pipe(
     ClientName,
     SchemaTransformation.transform({
       decode: (name) =>
-        pipe(
+        Function.pipe(
           name,
           String.replaceAll(ControlCharacters, ""),
           String.trim,
           String.slice(0, ClientNameMaxLength),
           String.trimEnd,
         ),
-      encode: identity,
+      encode: Function.identity,
     }),
   ),
 )

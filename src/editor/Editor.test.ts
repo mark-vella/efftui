@@ -1,12 +1,20 @@
 import { describe, expect } from "bun:test"
-import { Array, ConfigProvider, Effect, FileSystem, Layer, Path, Ref, Schedule, String } from "effect"
+import * as Array from "effect/Array"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Path from "effect/Path"
+import * as Ref from "effect/Ref"
+import * as Schedule from "effect/Schedule"
+import * as String from "effect/String"
 
 import { BunServices } from "@effect/platform-bun"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { Terminal, terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
+import { appConfigTestLayer } from "@efftui/testing/app-layer.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { Editor } from "./Editor.ts"
+import { Editor, editorLayer } from "./Editor.ts"
 import { EditorFailed, NoEditor } from "./error.ts"
 
 const it = testEffect(BunServices.layer)
@@ -72,15 +80,15 @@ type Setup = {
 
 const withEditor = ({ editorCommand, environment = {}, terminal }: Setup) =>
   Effect.provide([
-    Editor.layer.pipe(
-      Layer.provide([terminal, AppConfig.layerTest(editorCommand === undefined ? {} : { editor: editorCommand })]),
+    editorLayer.pipe(
+      Layer.provide([terminal, appConfigTestLayer(editorCommand === undefined ? {} : { editor: editorCommand })]),
     ),
     ConfigProvider.layer(ConfigProvider.fromUnknown(environment)),
   ])
 
 const open = Editor.use((editor) => editor.open(location))
 
-const noTerminal = Terminal.layerRecording(Ref.makeUnsafe<ReadonlyArray<string>>([]))
+const noTerminal = terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([]))
 
 describe("Editor", () => {
   it.live(

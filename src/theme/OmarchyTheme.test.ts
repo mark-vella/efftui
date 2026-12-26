@@ -1,11 +1,19 @@
 import { describe, expect } from "bun:test"
-import { ConfigProvider, Duration, Effect, FileSystem, Layer, Option, PlatformError, Queue, Stream } from "effect"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as PlatformError from "effect/PlatformError"
+import * as Queue from "effect/Queue"
+import * as Stream from "effect/Stream"
 
 import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
 
-import { OmarchyTheme } from "./OmarchyTheme.ts"
+import { OmarchyTheme, omarchyThemeLayer } from "./OmarchyTheme.ts"
 import type { OmarchyCurrent } from "./OmarchyTheme.ts"
 import { builtInThemes } from "./catalog.ts"
 
@@ -22,7 +30,7 @@ cyan = "#7dcfff"
 `
 
 const omarchyIn = (home: string) =>
-  OmarchyTheme.layer.pipe(Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ HOME: home }))))
+  omarchyThemeLayer.pipe(Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ HOME: home }))))
 
 const currentDirectory = (home: string) => `${home}/.local/state/omarchy/current`
 

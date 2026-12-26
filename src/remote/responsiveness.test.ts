@@ -1,30 +1,31 @@
 import { describe, expect } from "bun:test"
-import type { Pull, Scope } from "effect"
-import {
-  Array,
-  Context,
-  Deferred,
-  Duration,
-  Effect,
-  Equal,
-  Fiber,
-  FileSystem,
-  HashMap,
-  Latch,
-  Layer,
-  Match,
-  Number,
-  Option,
-  pipe,
-  Ref,
-  Schedule,
-  Schema,
-  Sink,
-  Stream,
-} from "effect"
-import { Sse } from "effect/encoding"
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
-import { TestClock } from "effect/testing"
+import * as Array from "effect/Array"
+import * as Context from "effect/Context"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Equal from "effect/Equal"
+import * as Fiber from "effect/Fiber"
+import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
+import * as HashMap from "effect/HashMap"
+import * as Latch from "effect/Latch"
+import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import type * as Pull from "effect/Pull"
+import * as Ref from "effect/Ref"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import type * as Scope from "effect/Scope"
+import * as Sink from "effect/Sink"
+import * as Stream from "effect/Stream"
+import * as Sse from "effect/encoding/Sse"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientResponse from "effect/http/HttpClientResponse"
+import * as TestClock from "effect/testing/TestClock"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { SessionEvent } from "@efftui/server/Api.ts"
@@ -69,7 +70,9 @@ const announcements = (announced: Ref.Ref<number>) =>
       Stream.decodeText,
       Stream.pipeThroughChannel(Sse.decodeDataSchema(Schema.toCodecJson(SessionEvent))),
       Stream.runForEach(({ data }) =>
-        pipe(data, SessionEvent.isAnyOf(["spans.changed"])) ? Ref.update(announced, Number.increment) : Effect.void,
+        Function.pipe(data, SessionEvent.isAnyOf(["spans.changed"]))
+          ? Ref.update(announced, Number.increment)
+          : Effect.void,
       ),
       Effect.as([undefined] as const),
     ),

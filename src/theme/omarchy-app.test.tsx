@@ -1,10 +1,16 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { ConfigProvider, DateTime, Duration, Effect, FileSystem, Layer, Ref } from "effect"
-import type { Scope } from "effect"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Ref from "effect/Ref"
+import type * as Scope from "effect/Scope"
 import { act } from "react"
 
 import { appLayer } from "@efftui/app/runtime.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import {
   colorsOf,
   frameShowing,
@@ -45,7 +51,7 @@ const homeConfiguredFor = (theme: string): Promise<Home> =>
   temporaryDirectory({ ".config/efftui/config.json": `{ "theme": "${theme}" }` })
 
 const appIn = (home: Home) =>
-  appLayer(Terminal.layerRecording(Ref.makeUnsafe<ReadonlyArray<string>>([]))).pipe(
+  appLayer(terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([]))).pipe(
     Layer.provideMerge(
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({

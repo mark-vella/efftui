@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { Array } from "effect"
+import * as Array from "effect/Array"
 
 import { RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
 import type { Variable } from "@efftui/debugger/EffectDebugger.ts"

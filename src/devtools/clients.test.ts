@@ -1,24 +1,22 @@
 import { describe, expect } from "bun:test"
-import {
-  Array,
-  Clock,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Logger,
-  Match,
-  Option,
-  Order,
-  Predicate,
-  Schema,
-  Scope,
-  Stream,
-} from "effect"
-import { constTrue } from "effect/Function"
-import { DevTools } from "effect/devtools"
-import type { DevToolsSchema } from "effect/devtools"
-import { Socket } from "effect/socket"
+import * as Array from "effect/Array"
+import * as Clock from "effect/Clock"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as Function from "effect/Function"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as DevTools from "effect/devtools/DevTools"
+import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
+import * as Socket from "effect/socket/Socket"
 
 import { demo } from "@efftui/demo/program.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -29,7 +27,7 @@ import { spanJson, startedAt } from "@efftui/tracer/fixtures.ts"
 
 import { layerWebSocketConstructor } from "./bun-websocket-client.ts"
 import * as BunWebSocketServer from "./bun-websocket-server.ts"
-import { DevToolsClients } from "./clients.ts"
+import { DevToolsClients, devToolsClientsLayer } from "./clients.ts"
 import { ClientId, SampleId, ServerStatus, Telemetry } from "./domain.ts"
 import type { ClientsView } from "./domain.ts"
 import { ClientNotConnected, ServerStartFailed } from "./error.ts"
@@ -38,7 +36,7 @@ const isClientNotConnected = Schema.is(ClientNotConnected)
 
 const isServerStartFailed = Schema.is(ServerStartFailed)
 
-const it = testEffect(DevToolsClients.layer.pipe(Layer.provideMerge(Logger.layer([Logger.tracerLogger]))))
+const it = testEffect(devToolsClientsLayer.pipe(Layer.provideMerge(Logger.layer([Logger.tracerLogger]))))
 
 function firstWhere<A, B extends A>(stream: Stream.Stream<A>, refinement: Predicate.Refinement<A, B>): Effect.Effect<B>
 function firstWhere<A>(stream: Stream.Stream<A>, predicate: Predicate.Predicate<A>): Effect.Effect<A>
@@ -52,7 +50,7 @@ function firstWhere<A>(stream: Stream.Stream<A>, predicate: Predicate.Predicate<
   )
 }
 
-const current = <A>(stream: Stream.Stream<A>) => firstWhere(stream, constTrue)
+const current = <A>(stream: Stream.Stream<A>) => firstWhere(stream, Function.constTrue)
 
 const startListening = Effect.gen(function* () {
   const clients = yield* DevToolsClients
@@ -270,8 +268,8 @@ describe("DevToolsClients", () => {
 
         expect(received).toEqual(['{"_tag":"MetricsRequest"}\n'])
         expect(errors).toEqual([
-          new ClientNotConnected({ clientId: ClientId.make(1) }),
-          new ClientNotConnected({ clientId: ClientId.make(1) }),
+          ClientNotConnected.make({ clientId: ClientId.make(1) }),
+          ClientNotConnected.make({ clientId: ClientId.make(1) }),
         ])
         expect(laterError).toBeInstanceOf(ClientNotConnected)
         expect(laterError.clientId).toBe(ClientId.make(1))

@@ -1,11 +1,18 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { Array, Duration, Effect, Layer, Number, Option, Record, Ref } from "effect"
-import type { DevToolsSchema } from "effect/devtools"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as Ref from "effect/Ref"
+import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
-import { appLayerOn } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
+import { appLayerOn } from "@efftui/testing/app-layer.ts"
 import {
   frameShowing,
   inScope,
@@ -79,7 +86,7 @@ const polling = { client: ClientId.make(1), every: Duration.millis(500) }
 const appOf =
   (metricPolls: Array.NonEmptyReadonlyArray<ReadonlyArray<DevToolsSchema.Metric>>) =>
   (copies: Ref.Ref<ReadonlyArray<string>>): AppLayer =>
-    writablePolledMetrics(metricPolls, polling).pipe(Layer.provideMerge(appLayerOn(0, Terminal.layerRecording(copies))))
+    writablePolledMetrics(metricPolls, polling).pipe(Layer.provideMerge(appLayerOn(0, terminalRecordingLayer(copies))))
 
 const charting = appOf(polls)
 
@@ -809,9 +816,7 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
           (line) => line.trim().replace(/ {2,}1$/, ""),
         ),
       ).toEqual([
-        // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun 1.4 escapes non-ASCII text inside a String.raw template (· reads \u00B7), so String.raw would change this row
         '· C bell  route="/a\\u{9}"',
-        // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun 1.4 escapes non-ASCII text inside a String.raw template (· reads \u00B7), so String.raw would change this row
         '· C bell  route="/a\\u{7}"',
         "· C same  route=/a common=foo",
         '· C same  route="/a common=foo"',

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { Array, Number, Schema } from "effect"
+import * as Array from "effect/Array"
+import * as Number from "effect/Number"
+import * as Schema from "effect/Schema"
 
 import { RGBA } from "@opentui/core"
 

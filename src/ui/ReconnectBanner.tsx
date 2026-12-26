@@ -1,4 +1,4 @@
-import { Option } from "effect"
+import * as Option from "effect/Option"
 
 import { describeDisconnect, Disconnect, RemoteConnection } from "@efftui/remote/RemoteSession.ts"
 

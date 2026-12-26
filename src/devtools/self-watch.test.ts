@@ -1,9 +1,14 @@
 import { describe, expect } from "bun:test"
-import { Deferred, Duration, Effect, Layer, Option, Scope, Stream } from "effect"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
 
-import { selfWatchedAppLayerWith } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
+import { appConfigTestLayer, selfWatchedAppLayerWith } from "@efftui/testing/app-layer.ts"
 import { closeSession, frameShowing, press, startSession } from "@efftui/testing/app-session.ts"
 import { it } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
@@ -19,7 +24,7 @@ type Services = {
   readonly poller: MetricsPoller["Service"]
 }
 
-const selfWatchedAppOn = (port: number) => selfWatchedAppLayerWith(AppConfig.layerTest({ server: { port } }))
+const selfWatchedAppOn = (port: number) => selfWatchedAppLayerWith(appConfigTestLayer({ server: { port } }))
 
 const startSelfWatchedApp = Effect.gen(function* () {
   const services = yield* Deferred.make<Services>()

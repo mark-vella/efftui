@@ -1,5 +1,11 @@
-import { Array, Effect, FileSystem, Option, Order, Path, String } from "effect"
-import { ChildProcess } from "effect/process"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Path from "effect/Path"
+import * as String from "effect/String"
+import * as ChildProcess from "effect/process/ChildProcess"
 
 import { CommandFailed } from "@efftui/release/error.ts"
 import { output, tail } from "@efftui/release/process.ts"
@@ -84,10 +90,10 @@ export const scanTree = Effect.fn("BunThirdParty.scanTree")(function* (
       "--",
       ...paths,
     ]),
-  ).pipe(Effect.mapError((cause) => new CommandFailed({ command: "git grep", detail: cause.message, cause })))
+  ).pipe(Effect.mapError((cause) => CommandFailed.make({ command: "git grep", detail: cause.message, cause })))
 
   if (result.exitCode > 1) {
-    return yield* new CommandFailed({ command: "git grep", detail: `${directory}: ${tail(result.stderr)}` })
+    return yield* CommandFailed.make({ command: "git grep", detail: `${directory}: ${tail(result.stderr)}` })
   }
 
   const matches = Array.map(String.split(result.stdout, "\n"), (line) => {

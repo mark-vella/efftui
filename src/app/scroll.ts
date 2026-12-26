@@ -1,4 +1,5 @@
-import { Number, Schema } from "effect"
+import * as Number from "effect/Number"
+import * as Schema from "effect/Schema"
 
 export const Viewport = Schema.Struct({ columns: Schema.Int, rows: Schema.Int })
 

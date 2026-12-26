@@ -1,5 +1,11 @@
-import { Array, Effect, Equal, FileSystem, Option, Order, Path } from "effect"
-import { ChildProcess } from "effect/process"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Equal from "effect/Equal"
+import * as FileSystem from "effect/FileSystem"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Path from "effect/Path"
+import * as ChildProcess from "effect/process/ChildProcess"
 
 import { CommandFailed, LauncherNotSelfContained, StagedContentMismatch, UnsupportedHost } from "./error.ts"
 import type { Layout } from "./layout.ts"
@@ -27,7 +33,7 @@ const manifestJson = (manifest: ReturnType<typeof platformManifest> | ReturnType
 
 export const currentHost = Effect.suspend(() =>
   Effect.fromOption(hostTarget(process.platform, process.arch)).pipe(
-    Effect.mapError(() => new UnsupportedHost({ platform: process.platform, arch: process.arch })),
+    Effect.mapError(() => UnsupportedHost.make({ platform: process.platform, arch: process.arch })),
   ),
 )
 
@@ -47,13 +53,13 @@ const expectPacked = (
 
   if (packed.filename !== expected.filename) {
     return Effect.fail(
-      new CommandFailed({ command: "npm pack", detail: `wrote ${packed.filename}, expected ${expected.filename}` }),
+      CommandFailed.make({ command: "npm pack", detail: `wrote ${packed.filename}, expected ${expected.filename}` }),
     )
   }
 
   if (Option.isSome(expected.executable) && !Option.contains(mode, executable)) {
     return Effect.fail(
-      new CommandFailed({
+      CommandFailed.make({
         command: "npm pack",
         detail: `${expected.executable.value} in ${packed.filename} is not mode 755`,
       }),
@@ -100,7 +106,7 @@ const expectContents = Effect.fnUntraced(function* (
       )
 
       if (!Option.exists(actual, (content) => Equal.equals(content, bytes))) {
-        return yield* new StagedContentMismatch({ artifact: path.basename(archive), entry })
+        return yield* StagedContentMismatch.make({ artifact: path.basename(archive), entry })
       }
     }),
     { discard: true },
@@ -173,7 +179,7 @@ export const stage = Effect.fn("Release.stage")(function* (input: {
   const bundled = thirdPartyInputs(yield* readMetafile(layout.launcherMetafile))
 
   if (Array.isReadonlyArrayNonEmpty(bundled)) {
-    return yield* new LauncherNotSelfContained({ inputs: bundled })
+    return yield* LauncherNotSelfContained.make({ inputs: bundled })
   }
 
   yield* fs.chmod(launcherScript, executable)

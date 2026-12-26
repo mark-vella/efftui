@@ -1,4 +1,10 @@
-import { Array, Equal, Option, Record, Result, Schema, String } from "effect"
+import * as Array from "effect/Array"
+import * as Equal from "effect/Equal"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
 
 import { surfaces } from "@efftui/app/surfaces.ts"
 import type { ShownView } from "@efftui/app/views.ts"

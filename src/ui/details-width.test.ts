@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test"
-import { Array, DateTime, Duration, Number, Option, Record } from "effect"
-import { DevToolsSchema } from "effect/devtools"
+import * as Array from "effect/Array"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
 import { initialPanel } from "@efftui/debug/panel.ts"
 import type { PanelContext, PanelPhase } from "@efftui/debug/panel.ts"

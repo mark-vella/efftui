@@ -1,8 +1,13 @@
 import { describe, expect } from "bun:test"
-import { Array, Effect, HashSet, Layer, Option, Result } from "effect"
-import { TestClock } from "effect/testing"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as HashSet from "effect/HashSet"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Result from "effect/Result"
+import * as TestClock from "effect/testing/TestClock"
 
-import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { CommandRequest, CommandRequests, commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { spanStores } from "@efftui/testing/remote-session.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
@@ -162,7 +167,7 @@ const facts = (context: TimelineContext) =>
 
 for (const { where, layer } of spanStores) {
   describe(where, () => {
-    const it = testEffect(Layer.mergeAll(layer, CommandRequests.layer))
+    const it = testEffect(Layer.mergeAll(layer, commandRequestsLayer))
 
     describe("timelineMachine", () => {
       it.effect(

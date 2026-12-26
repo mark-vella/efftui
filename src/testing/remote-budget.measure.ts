@@ -1,29 +1,28 @@
 import { describe, test } from "bun:test"
-import {
-  Array,
-  Clock,
-  Config,
-  Duration,
-  Effect,
-  FileSystem,
-  Layer,
-  Number,
-  Option,
-  Redacted,
-  Ref,
-  Schema,
-  Schedule,
-  Scope,
-  Stream,
-  String,
-} from "effect"
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import * as Array from "effect/Array"
+import * as Clock from "effect/Clock"
+import * as Config from "effect/Config"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
+import * as Ref from "effect/Ref"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as String from "effect/String"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
+import * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BunServices } from "@effect/platform-bun"
-import { appLayerWith, remoteAppLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { remoteServices } from "@efftui/remote/layer.ts"
 import { Username } from "@efftui/server/auth.ts"
@@ -31,6 +30,7 @@ import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
+import { appConfigTestLayer, appLayerWith, remoteAppLayerWith } from "./app-layer.ts"
 import { closeSession, inOrder, mountSession, nextFrame, press, stepWhile } from "./app-session.ts"
 
 /**
@@ -100,7 +100,7 @@ const remoteApp = (fetched: Ref.Ref<ReadonlyArray<Fetched>>): AppLayer =>
     remoteServices({ apiUrl: settings.apiUrl, password: Redacted.make(settings.password) }).pipe(
       Layer.provide(countingClient(fetched)),
     ),
-    AppConfig.layerTest({}),
+    appConfigTestLayer({}),
   ).pipe(Layer.orDie)
 
 const treeFetchesOf = (fetched: ReadonlyArray<Fetched>) =>
@@ -234,7 +234,7 @@ const markersSeen = (frame: string, at: number, seen: ReadonlyMap<number, number
   ])
 
 const embeddedListening = Effect.gen(function* () {
-  const built = yield* Layer.build(appLayerWith(AppConfig.layerTest({ server: { port: settings.port } })))
+  const built = yield* Layer.build(appLayerWith(appConfigTestLayer({ server: { port: settings.port } })))
 
   yield* DevToolsClients.use((clients) => clients.start(settings.port)).pipe(Effect.provideContext(built))
 

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { Array, BigInt, Option } from "effect"
+import * as Array from "effect/Array"
+import * as BigInt from "effect/BigInt"
+import * as Option from "effect/Option"
 
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { ingestReported, someParent, span, spanJson, startedAt, succeededBetween } from "@efftui/tracer/fixtures.ts"

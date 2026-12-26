@@ -1,4 +1,11 @@
-import { Array, Config, ConfigProvider, Effect, FileSystem, Path, Schema, String } from "effect"
+import * as Array from "effect/Array"
+import * as Config from "effect/Config"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Path from "effect/Path"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
 
 import { EfftuiCommand, stopSession } from "@efftui/server/ensure.ts"
 import { isAlive, Pid } from "@efftui/server/record.ts"

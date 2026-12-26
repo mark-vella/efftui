@@ -1,6 +1,8 @@
 import { describe, expect } from "bun:test"
-import { Effect, Layer, Option } from "effect"
-import { Headers } from "effect/http"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Headers from "effect/http/Headers"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -59,7 +61,7 @@ describe("session API authorization", () => {
         const client = yield* apiClientWith("not-the-password")
         const error = yield* client.session.clients().pipe(Effect.flip)
 
-        expect(error).toEqual(new UnauthorizedError())
+        expect(error).toEqual(UnauthorizedError.make({}))
       }),
     ),
   )

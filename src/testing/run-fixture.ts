@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import * as Effect from "effect/Effect"
 
 const stdinClosed = Effect.callback<void>((resume) => {
   process.stdin.once("end", () => resume(Effect.void))

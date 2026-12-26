@@ -1,4 +1,6 @@
-import { Array, Number, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
 
 import { shortDuration } from "@efftui/tracer/span-text.ts"
 import { cellWidth, displayText, midEllipsis, padEndToCells, takeCells } from "@efftui/ui/display-text.ts"

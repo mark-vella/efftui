@@ -1,5 +1,6 @@
-import type { HashSet } from "effect"
-import { Array, Option } from "effect"
+import * as Array from "effect/Array"
+import type * as HashSet from "effect/HashSet"
+import * as Option from "effect/Option"
 
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import type { Expansion } from "@efftui/tracer/span-text.ts"

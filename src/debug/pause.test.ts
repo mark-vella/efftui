@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { Option } from "effect"
+import * as Option from "effect/Option"
 
 import { DefectCheck, PauseNotice, pauseNotice } from "./pause.ts"
 import { SessionView } from "./session.ts"

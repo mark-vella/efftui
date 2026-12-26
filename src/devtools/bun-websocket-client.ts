@@ -1,5 +1,7 @@
-import { Array, Layer, Predicate } from "effect"
-import { Socket } from "effect/socket"
+import * as Array from "effect/Array"
+import * as Layer from "effect/Layer"
+import * as Predicate from "effect/Predicate"
+import * as Socket from "effect/socket/Socket"
 
 type OnSent = (cause?: Error | null) => void
 

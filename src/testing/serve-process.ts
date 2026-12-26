@@ -1,23 +1,24 @@
-import {
-  Array,
-  Config,
-  Duration,
-  Effect,
-  Fiber,
-  FileSystem,
-  Match,
-  Option,
-  Order,
-  Path,
-  Redacted,
-  Schedule,
-  Schema,
-  Stream,
-  String,
-} from "effect"
-import { FetchHttpClient, HttpClientRequest } from "effect/http"
-import { HttpApiClient, HttpApiMiddleware } from "effect/http-api"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import * as Array from "effect/Array"
+import * as Config from "effect/Config"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as FileSystem from "effect/FileSystem"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Path from "effect/Path"
+import * as Redacted from "effect/Redacted"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as String from "effect/String"
+import * as HttpApiClient from "effect/http-api/HttpApiClient"
+import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
+import * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { Api, Authorization } from "@efftui/server/Api.ts"
 import { Username } from "@efftui/server/auth.ts"
@@ -171,8 +172,7 @@ export const listeningPorts = (pid: number) =>
       lsofNames(["-a", "-p", `${pid}`, "-iTCP", "-sTCP:LISTEN"]).pipe(Effect.map((names) => names.map(portOf))),
     ),
     Match.orElse(unsupported("listeningPorts")),
-    // oxlint-disable-next-line unicorn/no-array-sort -- this is Effect's Array.sort, which returns a new array
-    Effect.map(Array.sort(Order.Number)),
+    Effect.map((ports) => Array.sort(ports, Order.Number)),
   )
 
 /**

@@ -1,12 +1,17 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { Array, Duration, Effect, Layer, Option, Record } from "effect"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
 import { act } from "react"
 
-import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
 import { surfaceOrder } from "@efftui/app/surfaces.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import { AppConfig, DefaultSettings } from "@efftui/config/AppConfig.ts"
 import { ConfigFileIgnored } from "@efftui/config/error.ts"
+import { appLayerOn, appLayerWith } from "@efftui/testing/app-layer.ts"
 import { frameShowing, inOrder, press, pressLeader, startSession } from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
 import { attachToPausedSession, populatedApp, showFocused } from "@efftui/testing/populated-app.ts"
@@ -112,7 +117,7 @@ describe.each([...sizes])("the Metrics' Charts view at $width x $height", ({ wid
 })
 
 describe("the header above a config problem", () => {
-  const ignoredConfig = new ConfigFileIgnored({
+  const ignoredConfig = ConfigFileIgnored.make({
     file: "/home/me/.config/efftui/config.json",
     issue: 'Expected lower-case key names; write "R" as "shift+r" at ["keybinds"]["tracer_reset"]',
     cause: null,

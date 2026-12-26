@@ -1,18 +1,25 @@
 import { describe, expect } from "bun:test"
-import { Array, ConfigProvider, DateTime, Effect, FileSystem, Layer, Path, Schema } from "effect"
-import type { Scope } from "effect"
-import { DevToolsSchema } from "effect/devtools"
-import { TestClock } from "effect/testing"
+import * as Array from "effect/Array"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as DateTime from "effect/DateTime"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Path from "effect/Path"
+import * as Schema from "effect/Schema"
+import type * as Scope from "effect/Scope"
+import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
+import * as TestClock from "effect/testing/TestClock"
 
 import { BunServices } from "@effect/platform-bun"
 import { toMetricViews } from "@efftui/metrics/metric-view.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { counter } from "@efftui/testing/metrics-app.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { SpanStore, spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 import { reported, someParent, span, spanEvent, spanJson, succeededBetween } from "@efftui/tracer/fixtures.ts"
 
-import { SessionExport, SessionFile } from "./SessionExport.ts"
+import { SessionExport, SessionFile, sessionExportLayer } from "./SessionExport.ts"
 import { SessionExportFailed } from "./error.ts"
 
 const it = testEffect(BunServices.layer)
@@ -31,9 +38,9 @@ const latestMetrics = toMetricViews(DevToolsSchema.MetricsSnapshot.make({ metric
 const exportedAt = DateTime.makeUnsafe("2026-10-01T09:30:00Z")
 
 const sessionExportWith = (stateHome: string) =>
-  SessionExport.layer.pipe(
+  sessionExportLayer.pipe(
     Layer.provide(Layer.mock(MetricsPoller, { latest: Effect.succeed(latestMetrics) })),
-    Layer.provideMerge(SpanStore.layer),
+    Layer.provideMerge(spanStoreLayer),
     Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_STATE_HOME: stateHome }))),
   )
 

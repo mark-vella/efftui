@@ -1,5 +1,7 @@
 import { describe, expect } from "bun:test"
-import { Array, Effect, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import type { MetricsEvent } from "@efftui/metrics/machine.ts"

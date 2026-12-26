@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import { Array, DateTime, Duration, Option, Record } from "effect"
-import { DevToolsSchema } from "effect/devtools"
+import * as Array from "effect/Array"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
 import type { Viewport } from "@efftui/app/scroll.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
@@ -252,9 +256,7 @@ describe("series that share an id in the Metrics Tree", () => {
     )
 
     expect(Array.map(treeRows(views, {}), (row) => rowText(treeLine(row, 60, treeNames(views, views, 60))))).toEqual([
-      // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun 1.4 escapes non-ASCII text inside a String.raw template (· reads \u00B7), so String.raw would change this row
       '· C bell  route="/a\\u{9}"                                  1',
-      // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun 1.4 escapes non-ASCII text inside a String.raw template (· reads \u00B7), so String.raw would change this row
       '· C bell  route="/a\\u{7}"                                  1',
       "· C same  route=/a common=foo                              1",
       '· C same  route="/a common=foo"                            1',

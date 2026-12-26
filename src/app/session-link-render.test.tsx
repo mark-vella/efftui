@@ -1,9 +1,18 @@
 import { expect, test } from "bun:test"
-import { Context, Deferred, Duration, Effect, Exit, Layer, Option, Ref, Scope, Stream, SubscriptionRef } from "effect"
-import { FetchHttpClient } from "effect/http"
+import * as Context from "effect/Context"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
 import {
   AttachmentGeneration,
   DebuggerChange,
@@ -11,7 +20,7 @@ import {
   LeaseGeneration,
   PauseGeneration,
 } from "@efftui/debugger/domain.ts"
-import { DevToolsClients } from "@efftui/devtools/clients.ts"
+import { DevToolsClients, devToolsClientsLayer } from "@efftui/devtools/clients.ts"
 import { RemoteConnection, RemoteSession, RemoteTimings } from "@efftui/remote/RemoteSession.ts"
 import type { RemoteAccess, RemoteEndpoint } from "@efftui/remote/RemoteSession.ts"
 import { remoteServices } from "@efftui/remote/layer.ts"
@@ -19,6 +28,7 @@ import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { SessionNotAdopted } from "@efftui/session/error.ts"
+import { appConfigTestLayer, remoteAppLayerWith } from "@efftui/testing/app-layer.ts"
 import {
   closeSession,
   frameShowing,
@@ -33,8 +43,6 @@ import { sessionApi } from "@efftui/testing/session-api.ts"
 import { headerRows } from "@efftui/ui/layout-budget.ts"
 
 import packageJson from "#package.json" with { type: "json" }
-
-import { remoteAppLayerWith } from "./runtime.ts"
 
 const sizes = [
   { width: 160, height: 40 },
@@ -72,7 +80,7 @@ const remoteOver = (endpoint: RemoteEndpoint, moved: Ref.Ref<Option.Option<Remot
   )
 
 const appOver = (remote: Context.Context<Layer.Success<ReturnType<typeof remoteServices>>>) =>
-  remoteAppLayerWith(Layer.succeedContext(remote), AppConfig.layerTest({}))
+  remoteAppLayerWith(Layer.succeedContext(remote), appConfigTestLayer({}))
 
 const connectionOf = (remote: Context.Context<RemoteSession>) => Context.get(remote, RemoteSession).connection
 
@@ -88,7 +96,7 @@ for (const size of sizes) {
     const remote = await inScope(
       scope,
       remoteOver(session.endpoint, Ref.makeUnsafe(Option.none()), ({ port, cwd: sessionCwd }) =>
-        Option.some(new SessionNotAdopted({ port, cwd: "/elsewhere", sessionCwd })),
+        Option.some(SessionNotAdopted.make({ port, cwd: "/elsewhere", sessionCwd })),
       ),
     )
 
@@ -189,7 +197,7 @@ for (const size of sizes) {
       }
 
       if (state === "Failed") {
-        const owner = await inScope(scope, Layer.build(DevToolsClients.layer))
+        const owner = await inScope(scope, Layer.build(devToolsClientsLayer))
         const clients = Context.get(owner, DevToolsClients)
 
         await inScope(scope, clients.start(0))
@@ -215,7 +223,7 @@ for (const size of sizes) {
         }),
       )
 
-      const layer = remoteAppLayerWith(Layer.merge(Layer.succeedContext(remote), delayed), AppConfig.layerTest({}))
+      const layer = remoteAppLayerWith(Layer.merge(Layer.succeedContext(remote), delayed), appConfigTestLayer({}))
       const { setup } = await mountSession(layer, { ...size, scope })
 
       try {
@@ -262,7 +270,7 @@ for (const size of sizes) {
             RemoteConnection.Connected({
               instanceId: session.id,
               version: "0.0.1",
-              readOnly: new SessionNotAdopted({ port: 41_000, cwd: "/foreign", sessionCwd: directory }),
+              readOnly: SessionNotAdopted.make({ port: 41_000, cwd: "/foreign", sessionCwd: directory }),
             }),
           ),
         )

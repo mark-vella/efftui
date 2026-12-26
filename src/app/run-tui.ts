@@ -1,8 +1,13 @@
-import { Context, Effect, Layer, Option, Schema } from "effect"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 
 import { BunRuntime } from "@effect/platform-bun"
 import { RemoteSession } from "@efftui/remote/RemoteSession.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import type { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalLayer } from "@efftui/terminal/Terminal.ts"
 import { createCliRenderer } from "@opentui/core"
 import { join } from "@xstate/effect"
 
@@ -31,14 +36,14 @@ class RendererCloseError extends Schema.TaggedError<RendererCloseError, { readon
 const startRenderer = Effect.acquireRelease(
   Effect.tryPromise({
     try: () => createCliRenderer({ exitOnCtrlC: false, autoFocus: false, targetFps: 30 }),
-    catch: (cause) => new RendererStartError({ message: "failed to start the terminal renderer", cause }),
+    catch: (cause) => RendererStartError.make({ message: "failed to start the terminal renderer", cause }),
   }),
   (renderer) =>
     Effect.sync(() => renderer.destroy()).pipe(
       Effect.andThen(
         Effect.tryPromise({
           try: () => renderer.closed,
-          catch: (cause) => new RendererCloseError({ cause }),
+          catch: (cause) => RendererCloseError.make({ cause }),
         }),
       ),
       Effect.ignore,
@@ -53,10 +58,11 @@ export const tuiProgram = <E>(layerFor: LayerFor<E>) =>
   Effect.scoped(
     Effect.gen(function* () {
       const renderer = yield* startRenderer
-      const services = yield* Layer.build(layerFor(Terminal.layer(renderer)))
+      const services = yield* Layer.build(layerFor(terminalLayer(renderer)))
       const actor = yield* mountApp(renderer, Layer.succeedContext(services))
       const remote = Context.getOption(services, RemoteSession)
 
+      // @xstate/effect types the failure of `join` as unknown; the next step makes it a defect.
       yield* join(actor).pipe(
         Effect.orDie,
         Effect.raceFirst(

@@ -1,12 +1,19 @@
 import { describe, expect } from "bun:test"
-import { Cause, Config, Effect, FileSystem, Option, Path, Stream } from "effect"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import * as Cause from "effect/Cause"
+import * as Config from "effect/Config"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Stream from "effect/Stream"
+import * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BunServices } from "@effect/platform-bun"
 import { gitRepository } from "@efftui/release/testing/git-repository.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { BranchName, Git, TagName } from "./Git.ts"
+import { BranchName, Git, TagName, gitIsolatedLayer } from "./Git.ts"
 import { CommandFailed } from "./error.ts"
 
 const it = testEffect(BunServices.layer)
@@ -22,7 +29,7 @@ describe("Git", () => {
         const git = yield* Git
 
         return yield* git.status
-      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+      }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
 
       expect(yield* status).toEqual({ branch: Option.some(BranchName.make("main")), clean: true })
 
@@ -47,7 +54,7 @@ describe("Git", () => {
         yield* repository.git(["checkout", "--quiet", "--detach"])
 
         expect(yield* git.status).toEqual({ branch: Option.none(), clean: true })
-      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+      }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
     }),
   )
 
@@ -71,7 +78,7 @@ describe("Git", () => {
 
         expect(committed).not.toBe(start)
         expect(yield* git.headCommit).toBe(committed)
-      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+      }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
     }),
   )
 
@@ -95,7 +102,7 @@ describe("Git", () => {
         yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.10\n\nBump the version." })
 
         expect(yield* git.headSubject).toBe("chore(release): v9.9.10")
-      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+      }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
     }),
   )
 
@@ -175,7 +182,7 @@ describe("Git", () => {
               v999: yield* git.tagCommit(TagName.make("v9.9.9")),
               v9910: yield* git.tagCommit(TagName.make("v9.9.10")),
             }
-          }).pipe(Effect.provide(Git.layerIsolated(repository.origin)))
+          }).pipe(Effect.provide(gitIsolatedLayer(repository.origin)))
 
           yield* Effect.gen(function* () {
             const git = yield* Git
@@ -224,7 +231,7 @@ describe("Git", () => {
               v999: Option.some(signed),
               v9910: Option.some(next),
             })
-          }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+          }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
         }),
     )
   }
@@ -253,7 +260,7 @@ describe("Git", () => {
         yield* fs.writeFileString(file, '{ "version": "9.9.9" }\n')
 
         expect(yield* git.status).toEqual({ branch: Option.some(BranchName.make("main")), clean: true })
-      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+      }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
     }),
   )
 
@@ -284,7 +291,7 @@ describe("Git", () => {
         expect(next).not.toBe(tagged)
         expect(yield* git.headCommit).toBe(next)
         expect(yield* git.tagCommit(TagName.make("v9.9.9"))).toEqual(Option.some(tagged))
-      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+      }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
     }),
   )
 
@@ -308,7 +315,7 @@ describe("Git", () => {
         expect(error.operation).toBe("commitFile")
         expect(Cause.pretty(Cause.fail(error))).toContain("nothing to commit, working tree clean")
         expect(yield* git.headCommit).toBe(committed)
-      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+      }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
     }),
   )
 
@@ -342,13 +349,13 @@ describe("Git", () => {
           expect(error.operation).toBe("commitFile")
           expect(Cause.pretty(Cause.fail(error))).toContain(says)
           expect(yield* git.headCommit).toBe(committed)
-        }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+        }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
       }),
     )
   }
 
   it.live(
-    "Git.layer commits, tags and pushes over ssh with the identity and ssh command that the environment names",
+    "gitLayer commits, tags and pushes over ssh with the identity and ssh command that the environment names",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -427,20 +434,20 @@ describe("Git", () => {
         yield* git.createTag({ tag, message: "v9.9.9" })
 
         return { committed: newCommit, push: git.push({ branch: BranchName.make("main"), tag }) }
-      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+      }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
 
       const origin = Effect.gen(function* () {
         const git = yield* Git
 
         return { main: yield* git.headCommit, tag: yield* git.tagCommit(tag) }
-      }).pipe(Effect.provide(Git.layerIsolated(repository.origin)))
+      }).pipe(Effect.provide(gitIsolatedLayer(repository.origin)))
 
       expect(
         yield* Effect.gen(function* () {
           const git = yield* Git
 
           return yield* git.tagCommit(tag)
-        }).pipe(Effect.provide(Git.layerIsolated(repository.origin))),
+        }).pipe(Effect.provide(gitIsolatedLayer(repository.origin))),
       ).toEqual(Option.none())
 
       yield* push
@@ -468,19 +475,19 @@ describe("Git", () => {
         const git = yield* Git
 
         return yield* git.headCommit
-      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+      }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
 
       const before = yield* Effect.gen(function* () {
         const git = yield* Git
 
         return yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.9" })
-      }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+      }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
 
       const error = yield* Effect.gen(function* () {
         const git = yield* Git
 
         return yield* git.commitFile({ file: "package.json", message: "chore(release): v9.9.10" })
-      }).pipe(Effect.provide(Git.layerIsolated(nested)), Effect.flip)
+      }).pipe(Effect.provide(gitIsolatedLayer(nested)), Effect.flip)
 
       expect(error).toBeInstanceOf(CommandFailed)
       expect(error.operation).toBe("commitFile")

@@ -1,5 +1,6 @@
-import { Effect } from "effect"
-import type { Atom, AtomRegistry } from "effect/reactivity"
+import * as Effect from "effect/Effect"
+import type * as Atom from "effect/reactivity/Atom"
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
 
 import { forwardValues, syncPaneVisibility } from "@efftui/app/atoms.ts"
 

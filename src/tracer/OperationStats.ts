@@ -1,4 +1,11 @@
-import { Array, Duration, Exit, Function, Number, Option, Reducer, Struct } from "effect"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Exit from "effect/Exit"
+import * as Function from "effect/Function"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Reducer from "effect/Reducer"
+import * as Struct from "effect/Struct"
 
 import * as DurationBuckets from "./DurationBuckets.ts"
 import { uncovered } from "./Intervals.ts"

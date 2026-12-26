@@ -1,4 +1,9 @@
-import { Array, Effect, Option, Order, Record, Result } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Record from "effect/Record"
+import * as Result from "effect/Result"
 
 import { familyOfLicence } from "./copyleft.ts"
 import { UnknownLicence } from "./error.ts"
@@ -93,6 +98,6 @@ export const licenceCensus = (met: ReadonlyArray<{ readonly where: string; reado
   )
 
   return Array.isReadonlyArrayNonEmpty(unknown)
-    ? Effect.fail(new UnknownLicence({ identifiers: Array.sort(Array.dedupe(unknown), Order.String) }))
+    ? Effect.fail(UnknownLicence.make({ identifiers: Array.sort(Array.dedupe(unknown), Order.String) }))
     : Effect.succeed(identifiers)
 }

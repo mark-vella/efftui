@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import * as Schema from "effect/Schema"
 
 import { legible } from "./legible.ts"
 import { fromOmarchyColors, OmarchyColors } from "./omarchy.ts"

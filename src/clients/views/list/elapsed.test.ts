@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { DateTime } from "effect"
+import * as DateTime from "effect/DateTime"
 
 import { elapsedSince } from "./elapsed.ts"
 

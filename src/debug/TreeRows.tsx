@@ -1,4 +1,5 @@
-import { Number, Option } from "effect"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
 
 import { SafeSpan, SafeText } from "@efftui/ui/SafeText.tsx"
 import { displayText, endEllipsis, firstLine, padEndToCells } from "@efftui/ui/display-text.ts"

@@ -1,20 +1,19 @@
 import { describe, expect } from "bun:test"
-import {
-  Array,
-  ConfigProvider,
-  Deferred,
-  Duration,
-  Effect,
-  FileSystem,
-  Option,
-  Order,
-  Redacted,
-  Ref,
-  Schema,
-  String,
-} from "effect"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
-import { TestConsole } from "effect/testing"
+import * as Array from "effect/Array"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Redacted from "effect/Redacted"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
+import * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
+import * as TestConsole from "effect/testing/TestConsole"
 
 import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -381,7 +380,7 @@ describe("ensureSession", () => {
 
         const apiPort = Number(new URL(record.apiUrl).port)
 
-        expect(failure).toEqual(new IngestUnavailable({ port, reason: "AddressInUse" }))
+        expect(failure).toEqual(IngestUnavailable.make({ port, reason: "AddressInUse" }))
         expect(yield* isAlive(record.pid)).toBe(true)
         expect(yield* listeningPorts(record.pid)).toEqual([apiPort])
       }),
@@ -490,7 +489,7 @@ describe("ensureSession", () => {
         )
 
         expect(failure).toEqual(
-          new ServeFailed({
+          ServeFailed.make({
             port,
             exitCode: Option.some(3),
             signal: Option.none(),
@@ -528,7 +527,7 @@ describe("stopSession", () => {
           )
           .pipe(Effect.flip)
 
-        expect(failure).toEqual(new SessionChanged({ port, id: first.record.id, pid: first.record.pid }))
+        expect(failure).toEqual(SessionChanged.make({ port, id: first.record.id, pid: first.record.pid }))
         expect(yield* isAlive(first.record.pid)).toBe(true)
         expect(yield* isAlive(second.record.pid)).toBe(true)
         expect(yield* firstHome.within(readSessionRecord(port))).toEqual(Option.some(replacement))

@@ -1,31 +1,29 @@
 import { describe, expect } from "bun:test"
-import {
-  Array,
-  Cause,
-  ConfigProvider,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Fiber,
-  FileSystem,
-  Layer,
-  Option,
-  Path,
-  Redacted,
-  Schema,
-  Stream,
-} from "effect"
-import { ChildProcessSpawner } from "effect/process"
+import * as Array from "effect/Array"
+import * as Cause from "effect/Cause"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Redacted from "effect/Redacted"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { AgentIdleTimeout, DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggerState, DetachReason, LeaseHeld, LeaseToken, NotAttached } from "@efftui/debugger/domain.ts"
 import type { DebuggerUpdate } from "@efftui/debugger/domain.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
-import { DevToolsClients } from "@efftui/devtools/clients.ts"
+import { DevToolsClients, devToolsClientsLayer } from "@efftui/devtools/clients.ts"
 import { ClientId, ServerStatus } from "@efftui/devtools/domain.ts"
-import { InitialPollInterval, MetricsPoller } from "@efftui/metrics/poller.ts"
+import { InitialPollInterval, metricsPollerLayer } from "@efftui/metrics/poller.ts"
 import { PollingStatus } from "@efftui/metrics/polling.ts"
 import { ClientsPage, IngestStatus, InstanceId, MetricsView, PollingWritten, SessionInfo } from "@efftui/server/Api.ts"
 import { AttachView } from "@efftui/server/DebuggerApi.ts"
@@ -41,7 +39,7 @@ import { holdDetachReply } from "@efftui/testing/lease-proxy.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import { awaitRecord, environmentIn, startServe } from "@efftui/testing/serve-process.ts"
 import { apiClient, inSession, request, sessionCredentials } from "@efftui/testing/session-api.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 
 import { attach } from "./agent.ts"
 import { cliServices } from "./commands.ts"
@@ -57,9 +55,9 @@ const failed = ChildProcessSpawner.ExitCode(1)
 const succeeded = ChildProcessSpawner.ExitCode(0)
 
 const polledOnRequest = Layer.mergeAll(
-  SpanStore.layer,
-  MetricsPoller.layer.pipe(Layer.provide(Layer.succeed(InitialPollInterval, Duration.hours(1)))),
-).pipe(Layer.provideMerge(DevToolsClients.layer))
+  spanStoreLayer,
+  metricsPollerLayer.pipe(Layer.provide(Layer.succeed(InitialPollInterval, Duration.hours(1)))),
+).pipe(Layer.provideMerge(devToolsClientsLayer))
 
 const sessionHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -531,7 +529,7 @@ describe("the debugger lease between agent commands", () => {
             expect(printed.exitCode).toBe(failed)
             const persistenceFailure = yield* decodeLine(LeasePersistenceFailed)(printed.stdout)
 
-            expect(persistenceFailure.save).toEqual(new LeaseFileFailed({ operation: "write" }))
+            expect(persistenceFailure.save).toEqual(LeaseFileFailed.make({ operation: "write" }))
             expect(persistenceFailure.release).toEqual(LeaseReleaseOutcome.cases.Released.make({}))
             expect(DebuggerState.guards.Detached((yield* authority.status).state)).toBe(true)
             expect(Option.isNone((yield* authority.status).controller)).toBe(true)

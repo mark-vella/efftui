@@ -1,5 +1,5 @@
-import { Layer } from "effect"
-import { FetchHttpClient } from "effect/http"
+import * as Layer from "effect/Layer"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 

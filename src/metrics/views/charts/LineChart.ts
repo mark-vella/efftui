@@ -1,4 +1,8 @@
-import { Array, Number, Option, pipe, String } from "effect"
+import * as Array from "effect/Array"
+import * as Function from "effect/Function"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as String from "effect/String"
 
 import { run, runsOf } from "@efftui/metrics/Run.ts"
 import type { Ink, Row } from "@efftui/metrics/Run.ts"
@@ -46,7 +50,7 @@ const strokesOf = (levels: ReadonlyArray<number>, plotColumns: number): Readonly
 
   const firstColumn = plotColumns - (levels.length - 1)
 
-  return pipe(
+  return Function.pipe(
     Array.window(levels, 2),
     Array.flatMap(([from, to], index) => strokesBetween(firstColumn + index, from, to)),
   )

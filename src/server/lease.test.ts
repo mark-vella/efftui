@@ -1,6 +1,13 @@
 import { describe, expect } from "bun:test"
-import { Deferred, Duration, Effect, Fiber, Layer, Option, Schema, Stream } from "effect"
-import { TestClock } from "effect/testing"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as TestClock from "effect/testing/TestClock"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import {
@@ -12,13 +19,14 @@ import {
   TuiReconnectGrace,
   TuiInitialBindingTimeout,
   RemoteLeaseAdmission,
+  debugAuthorityLayer,
 } from "@efftui/debugger/DebugAuthority.ts"
-import { InspectorClient } from "@efftui/debugger/InspectorClient.ts"
+import { InspectorClient, inspectorClientLayer } from "@efftui/debugger/InspectorClient.ts"
 import { LeaseToken } from "@efftui/debugger/domain.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import { instrumentationApi } from "@efftui/debugger/instrumentation.ts"
-import { DevToolsClients } from "@efftui/devtools/clients.ts"
-import { MetricsPoller } from "@efftui/metrics/poller.ts"
+import { devToolsClientsLayer } from "@efftui/devtools/clients.ts"
+import { MetricsPoller, metricsPollerLayer } from "@efftui/metrics/poller.ts"
 import { PollingStatus } from "@efftui/metrics/polling.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -30,7 +38,7 @@ import {
   request,
   sessionCredentials,
 } from "@efftui/testing/session-api.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { SpanStore, spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 
 import { LeaseHeader } from "./DebuggerApi.ts"
 
@@ -129,9 +137,9 @@ it.effect("a valid lease survives an open response and expires only after a fres
           ),
         })
       }),
-    ).pipe(Layer.provide(MetricsPoller.layer))
+    ).pipe(Layer.provide(metricsPollerLayer))
 
-    const services = Layer.merge(SpanStore.layer, heldPoller).pipe(Layer.provideMerge(DevToolsClients.layer))
+    const services = Layer.merge(spanStoreLayer, heldPoller).pipe(Layer.provideMerge(devToolsClientsLayer))
 
     yield* inSession(
       Effect.gen(function* () {
@@ -246,9 +254,9 @@ describe("an event stream", () => {
           }),
         ),
       ),
-    ).pipe(Layer.provideMerge(SpanStore.layer))
+    ).pipe(Layer.provideMerge(spanStoreLayer))
 
-    const services = Layer.merge(failingTrees, MetricsPoller.layer).pipe(Layer.provideMerge(DevToolsClients.layer))
+    const services = Layer.merge(failingTrees, metricsPollerLayer).pipe(Layer.provideMerge(devToolsClientsLayer))
 
     return inSession(
       Effect.gen(function* () {
@@ -472,7 +480,7 @@ it.live(
           return { armedWhileHeld, update, armedAfterDetach: yield* armed }
         }),
         {
-          authority: DebugAuthority.layer.pipe(Layer.provide(Layer.succeed(TuiReconnectGrace, Duration.millis(200)))),
+          authority: debugAuthorityLayer.pipe(Layer.provide(Layer.succeed(TuiReconnectGrace, Duration.millis(200)))),
         },
       )
 
@@ -485,7 +493,7 @@ it.live(
       )
       expect(detached.update.status.state).toEqual(DebuggerState.cases.Detached.make({}))
       expect(detached.armedAfterDetach).toBe(false)
-    }).pipe(Effect.provide(InspectorClient.layer)),
+    }).pipe(Effect.provide(inspectorClientLayer)),
   debuggeeTestTimeout,
 )
 
@@ -570,7 +578,7 @@ it.live(
           return { armedWhileHeld, update, armedAfterDetach: yield* armed }
         }),
         {
-          authority: DebugAuthority.layer.pipe(
+          authority: debugAuthorityLayer.pipe(
             Layer.provide(Layer.succeed(TuiInitialBindingTimeout, Duration.seconds(1))),
           ),
         },
@@ -585,6 +593,6 @@ it.live(
       )
       expect(detached.update.status.state).toEqual(DebuggerState.cases.Detached.make({}))
       expect(detached.armedAfterDetach).toBe(false)
-    }).pipe(Effect.provide(InspectorClient.layer)),
+    }).pipe(Effect.provide(inspectorClientLayer)),
   debuggeeTestTimeout,
 )

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { Duration } from "effect"
+import * as Duration from "effect/Duration"
 
 import { closeSession, frameShowing, startSession } from "./app-session.ts"
 import { emptyCensusApp, freezeSystemTime, thawSystemTime } from "./census-app.ts"

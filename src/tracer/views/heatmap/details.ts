@@ -1,4 +1,4 @@
-import { Array } from "effect"
+import * as Array from "effect/Array"
 
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 import * as Details from "@efftui/ui/details.ts"

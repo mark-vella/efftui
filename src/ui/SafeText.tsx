@@ -1,4 +1,4 @@
-import { Predicate } from "effect"
+import * as Predicate from "effect/Predicate"
 import { Children, Fragment, isValidElement } from "react"
 import type { ReactElement, ReactNode } from "react"
 

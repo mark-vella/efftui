@@ -1,13 +1,17 @@
 import { describe, expect } from "bun:test"
-import { Array, ConfigProvider, Effect, Layer, Option } from "effect"
+import * as Array from "effect/Array"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 
-import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { CommandRequest, CommandRequests, commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
+import { appConfigTestLayer } from "@efftui/testing/app-layer.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { createEffectActor, send, waitFor } from "@xstate/effect"
 import type { EffectActor } from "@xstate/effect"
 
-import { ThemeState } from "./ThemeState.ts"
+import { themeStateLayer } from "./ThemeState.ts"
 import { builtInThemes } from "./catalog.ts"
 import type { ThemeId } from "./catalog.ts"
 import { themeMachine } from "./machine.ts"
@@ -21,11 +25,11 @@ type ThemeSnapshot = ReturnType<ThemeActor["getSnapshot"]>
 
 const noStateDirectory = ConfigProvider.layer(ConfigProvider.fromUnknown({}))
 
-const it = testEffect(CommandRequests.layer)
+const it = testEffect(commandRequestsLayer)
 
 const withTheme = (theme: ThemeId) =>
   Effect.provide(
-    ThemeState.layer.pipe(Layer.provide(AppConfig.layerTest({ theme })), Layer.provideMerge(noStateDirectory)),
+    themeStateLayer.pipe(Layer.provide(appConfigTestLayer({ theme })), Layer.provideMerge(noStateDirectory)),
   )
 
 const startPicker = Effect.gen(function* () {

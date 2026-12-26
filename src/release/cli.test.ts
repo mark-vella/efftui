@@ -1,6 +1,12 @@
 import { describe, expect } from "bun:test"
-import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from "effect"
-import { Command, CliOutput } from "effect/cli"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Path from "effect/Path"
+import * as Schema from "effect/Schema"
+import * as CliOutput from "effect/cli/CliOutput"
+import * as Command from "effect/cli/Command"
 
 import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -30,7 +36,7 @@ describe("release CLI", () => {
 
       const error = yield* runRelease(["build", "--tag", "v0.0.1"]).pipe(Effect.provide(layer), Effect.flip)
 
-      expect(error).toEqual(new TagMismatch({ tag: "v0.0.1", version }))
+      expect(error).toEqual(TagMismatch.make({ tag: "v0.0.1", version }))
     }),
   )
 })

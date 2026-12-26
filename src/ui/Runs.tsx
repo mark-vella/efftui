@@ -1,4 +1,6 @@
-import { Array, flow, Tuple } from "effect"
+import * as Array from "effect/Array"
+import * as Function from "effect/Function"
+import * as Tuple from "effect/Tuple"
 
 import type { SpanProps } from "@opentui/react"
 
@@ -6,7 +8,7 @@ import { SafeSpan } from "./SafeText.tsx"
 
 type RunStyle = Pick<SpanProps, "fg" | "bg" | "attributes">
 
-const placed = flow(
+const placed = Function.flow(
   <R extends { readonly text: string }>(runs: ReadonlyArray<R>) =>
     Array.mapAccum(runs, 0, (start, run) => [start + run.text.length, { start, run }] as const),
   Tuple.get(1),

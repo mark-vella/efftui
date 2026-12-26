@@ -1,8 +1,20 @@
 import { describe, expect } from "bun:test"
-import { Array, Duration, Effect, FileSystem, Layer, Match, Option, Path, Ref, Schema, Stream } from "effect"
-import { CliError, CliOutput } from "effect/cli"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
-import { TestConsole } from "effect/testing"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as CliError from "effect/cli/CliError"
+import * as CliOutput from "effect/cli/CliOutput"
+import * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
+import * as TestConsole from "effect/testing/TestConsole"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { DebuggerState } from "@efftui/debugger/domain.ts"
@@ -504,9 +516,9 @@ describe("efftui CLI", () => {
       const error = yield* cli(["--bogus"]).pipe(Effect.flip)
 
       expect(error).toEqual(
-        new CliError.ShowHelp({
+        CliError.ShowHelp.make({
           commandPath: ["efftui"],
-          errors: [new CliError.UnrecognizedOption({ option: "--bogus", command: ["efftui"], suggestions: [] })],
+          errors: [CliError.UnrecognizedOption.make({ option: "--bogus", command: ["efftui"], suggestions: [] })],
         }),
       )
     }),

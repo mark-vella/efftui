@@ -1,4 +1,12 @@
-import { Array, BigInt, Data, Duration, Exit, Function, HashSet, Number, Option } from "effect"
+import * as Array from "effect/Array"
+import * as BigInt from "effect/BigInt"
+import * as Data from "effect/Data"
+import * as Duration from "effect/Duration"
+import * as Exit from "effect/Exit"
+import * as Function from "effect/Function"
+import * as HashSet from "effect/HashSet"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
 
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"

@@ -1,4 +1,7 @@
-import { Array, BigInt, Option, Order } from "effect"
+import * as Array from "effect/Array"
+import * as BigInt from "effect/BigInt"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
 
 /** A stretch of time in nanoseconds, from `start` up to `end`. */
 export type Interval = {

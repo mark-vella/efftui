@@ -1,5 +1,9 @@
 import { describe, expect } from "bun:test"
-import { Effect, FileSystem, Layer, Option, Path } from "effect"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
 
 import { Git } from "@efftui/release/git/Git.ts"
 import { GitHub } from "@efftui/release/github/GitHub.ts"
@@ -7,7 +11,7 @@ import { releaseServices } from "@efftui/release/testing/release-services.ts"
 import { stubCheckout } from "@efftui/release/testing/stub-binary.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { Release } from "./Release.ts"
+import { Release, releaseLayer } from "./Release.ts"
 import { TagMismatch } from "./error.ts"
 import { currentHost } from "./stage.ts"
 
@@ -15,7 +19,7 @@ const it = testEffect(releaseServices)
 
 const buildIn = (root: string, tag: Option.Option<string>) =>
   Release.use((release) => release.build({ tag })).pipe(
-    Effect.provide(Release.layer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
+    Effect.provide(releaseLayer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
   )
 
 describe("release build", () => {
@@ -31,7 +35,7 @@ describe("release build", () => {
 
       const error = yield* buildIn(layout.root, Option.some("v0.0.1")).pipe(Effect.flip)
 
-      expect(error).toEqual(new TagMismatch({ tag: "v0.0.1", version: "9.9.9" }))
+      expect(error).toEqual(TagMismatch.make({ tag: "v0.0.1", version: "9.9.9" }))
       expect((yield* fs.readDirectory(layout.root, { recursive: true })).toSorted()).toEqual([
         "LICENSE",
         "README.md",

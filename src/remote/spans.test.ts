@@ -1,5 +1,12 @@
 import { describe, expect } from "bun:test"
-import { Array, Effect, HashMap, Match, Option, Order, Schema, Stream } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as HashMap from "effect/HashMap"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 
 import { ClientId, Telemetry } from "@efftui/devtools/domain.ts"
 import { SpanTreeSync, SpanTreeVersion } from "@efftui/server/Api.ts"

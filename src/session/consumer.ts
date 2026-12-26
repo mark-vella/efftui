@@ -1,4 +1,5 @@
-import { Schema, SchemaTransformation } from "effect"
+import * as Schema from "effect/Schema"
+import * as SchemaTransformation from "effect/SchemaTransformation"
 
 export const Consumer = Schema.Struct({ kind: Schema.Literals(["tui", "agent"]), name: Schema.NonEmptyString })
 

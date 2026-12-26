@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import * as Schema from "effect/Schema"
 
 /**
  * How a list was cut. `total` counts the retained items that match the request's filter, on every page of a paged

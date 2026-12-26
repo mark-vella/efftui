@@ -1,4 +1,6 @@
-import { Array, Option, Record } from "effect"
+import * as Array from "effect/Array"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
 
 import type { RootPackage } from "./model.ts"
 import { platformPackageName, targets } from "./targets.ts"

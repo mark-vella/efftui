@@ -1,4 +1,11 @@
-import { Array, Number, Option, Order, Record, Schema, String, Struct } from "effect"
+import * as Array from "effect/Array"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Record from "effect/Record"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
+import * as Struct from "effect/Struct"
 
 import type { KeyEvent, Renderable } from "@opentui/core"
 import { stringifyKeyStroke } from "@opentui/keymap"

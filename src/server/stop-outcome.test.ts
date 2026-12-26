@@ -1,5 +1,7 @@
 import { expect } from "bun:test"
-import { Effect, FileSystem, Option } from "effect"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Option from "effect/Option"
 
 import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -29,7 +31,7 @@ for (const variant of ["Completed", "Failed"] as const) {
         const foreign = { ...session, ...other }
         const file = stateFile(home, "sessions", `${port}.current.stop.json`)
 
-        const failure = new SessionStopFailed({ ...foreign, kind: "WriteFailed", reason: "foreign export" })
+        const failure = SessionStopFailed.make({ ...foreign, kind: "WriteFailed", reason: "foreign export" })
 
         const outcome =
           variant === "Completed"
@@ -56,7 +58,7 @@ it.live("a Failed outcome cannot carry an export failure from another session", 
     const { home, within } = yield* ensureHome(port)
     const session = { port, id: InstanceId.make("current"), pid: Pid.make(12_345) }
 
-    const failure = new SessionStopFailed({
+    const failure = SessionStopFailed.make({
       ...session,
       id: InstanceId.make("foreign"),
       kind: "WriteFailed",
@@ -120,7 +122,7 @@ it.live("matching outcomes are private, atomic, consumed once and leave another 
     expect(yield* fs.exists(foreign)).toBe(true)
     expect(yield* within(takeStopOutcome(session))).toEqual(Option.none())
 
-    const failure = new SessionStopFailed({ ...session, kind: "WriteFailed", reason: "denied export" })
+    const failure = SessionStopFailed.make({ ...session, kind: "WriteFailed", reason: "denied export" })
 
     yield* within(writeStopOutcome(session, StopOutcome.cases.Failed.make({ ...session, failure })))
 

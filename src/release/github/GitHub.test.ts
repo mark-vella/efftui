@@ -1,20 +1,34 @@
 import { describe, expect } from "bun:test"
-import { Array, Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from "effect"
+import * as Array from "effect/Array"
+import * as Cause from "effect/Cause"
+import * as Config from "effect/Config"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Schema from "effect/Schema"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
-import { FakeGitHub, fakeToken } from "@efftui/release/testing/fake-github.ts"
+import {
+  FakeGitHub,
+  fakeToken,
+  fakeGitHubLayer,
+  fakeGitHubWithTokenLayer,
+} from "@efftui/release/testing/fake-github.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { AssetOutcome, GitHub } from "./GitHub.ts"
+import { AssetOutcome, GitHub, gitHubLayer } from "./GitHub.ts"
 import { AssetConflict, RequestFailed } from "./error.ts"
 import { ReleaseId, Sha256 } from "./schema.ts"
 
-const it = testEffect(FakeGitHub.layer)
+const it = testEffect(fakeGitHubLayer)
 
-const itWithoutToken = testEffect(FakeGitHub.layerWithToken(Option.none()))
+const itWithoutToken = testEffect(fakeGitHubWithTokenLayer(Option.none()))
 
 const itUnconfigured = testEffect(
-  GitHub.layer.pipe(
+  gitHubLayer.pipe(
     Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
     Layer.provide([BunServices.layer, BunCrypto.layer]),
   ),
@@ -178,7 +192,7 @@ describe("GitHub.ensureAsset", () => {
         .ensureAsset(release, { name: archive, path: file, sha256: sha256OfB })
         .pipe(Effect.flip)
 
-      expect(error).toEqual(new AssetConflict({ asset: archive, local: sha256OfB, remote: sha256OfA }))
+      expect(error).toEqual(AssetConflict.make({ asset: archive, local: sha256OfB, remote: sha256OfA }))
       expect(Cause.pretty(Cause.fail(error))).toStartWith(
         "GitHub.AssetConflict: Release asset efftui-linux-x64.tar.gz was not replaced because its content differs",
       )

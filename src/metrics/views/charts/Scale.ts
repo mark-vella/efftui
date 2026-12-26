@@ -1,4 +1,6 @@
-import { Array, Number, Order } from "effect"
+import * as Array from "effect/Array"
+import * as Number from "effect/Number"
+import * as Order from "effect/Order"
 
 export type Range = {
   readonly low: number

@@ -1,7 +1,14 @@
 import { expect } from "bun:test"
-import { Duration, Effect, FileSystem, Option, Redacted, Ref, Schema } from "effect"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
-import { TestConsole } from "effect/testing"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
+import * as TestConsole from "effect/testing/TestConsole"
 
 import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -88,7 +95,7 @@ for (const outcome of ["missing", "failed"] as const) {
       Effect.gen(function* () {
         const fixture = yield* hungIncumbent
         const { record, port, within } = fixture
-        const failure = new SessionStopFailed({ ...record, kind: "WriteFailed", reason: "denied export" })
+        const failure = SessionStopFailed.make({ ...record, kind: "WriteFailed", reason: "denied export" })
 
         if (outcome === "failed") {
           yield* within(writeStopOutcome(record, StopOutcome.cases.Failed.make({ ...record, failure })))
@@ -117,7 +124,7 @@ it.live(
       const { record, port, within, spawned } = yield* hungIncumbent
       const failure = yield* within(stopSession(port)).pipe(Effect.flip)
 
-      expect(failure).toEqual(new SessionStopUnconfirmed({ port, id: record.id, pid: record.pid }))
+      expect(failure).toEqual(SessionStopUnconfirmed.make({ port, id: record.id, pid: record.pid }))
       expect(yield* isAlive(record.pid)).toBe(false)
       expect(yield* spawned).toEqual([])
     }),

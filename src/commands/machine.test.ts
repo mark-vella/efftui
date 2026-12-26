@@ -1,6 +1,14 @@
 import { describe, expect } from "bun:test"
-import { Array, Deferred, Effect, Layer, Logger, Option, Ref, Result, String } from "effect"
-import { TestClock } from "effect/testing"
+import * as Array from "effect/Array"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
+import * as Result from "effect/Result"
+import * as String from "effect/String"
+import * as TestClock from "effect/testing/TestClock"
 
 import { Editor } from "@efftui/editor/Editor.ts"
 import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
@@ -8,7 +16,7 @@ import { EditorFailed, NoEditor } from "@efftui/editor/error.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { SessionExportFailed } from "@efftui/session/error.ts"
 import { SessionRevision } from "@efftui/session/writes.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { Terminal, terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import { ClipboardUnavailable } from "@efftui/terminal/error.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
@@ -19,7 +27,7 @@ import { displayText } from "@efftui/ui/display-text.ts"
 import { createEffectActor, send, waitFor } from "@xstate/effect"
 import type { EffectActor } from "@xstate/effect"
 
-import { CommandRequest, CommandRequests } from "./CommandRequests.ts"
+import { CommandRequest, CommandRequests, commandRequestsLayer } from "./CommandRequests.ts"
 import { commandsMachine } from "./machine.ts"
 import type { Notice } from "./machine.ts"
 import type { Selected } from "./selection.ts"
@@ -46,10 +54,10 @@ type Services = {
   readonly theme?: Layer.Layer<ThemeState>
 }
 
-const it = testEffect(Layer.mergeAll(CommandRequests.layer, Logger.layer([])))
+const it = testEffect(Layer.mergeAll(commandRequestsLayer, Logger.layer([])))
 
 const withServices = ({
-  terminal = Terminal.layerRecording(Ref.makeUnsafe<ReadonlyArray<string>>([])),
+  terminal = terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([])),
   editor = editorOpening("code"),
   session = exportedTo("/state/exports/now.json"),
   theme = themeSaving(() => Effect.void),
@@ -110,7 +118,7 @@ describe("commandsMachine", () => {
 
       expect(Ref.getUnsafe(copies)).toEqual(["/orders\n?page=2"])
       expect(notice).toEqual(done("Copied http.route: /orders ?page=2"))
-    }).pipe(withServices({ terminal: Terminal.layerRecording(copies) }))
+    }).pipe(withServices({ terminal: terminalRecordingLayer(copies) }))
   })
 
   it.effect(
@@ -128,7 +136,7 @@ describe("commandsMachine", () => {
 
         expect(Ref.getUnsafe(copies)).toEqual([])
         expect(notice).toEqual(done("Exported 6 spans and 2 metrics to /state/exports/now.json"))
-      }).pipe(withServices({ terminal: Terminal.layerRecording(copies) }))
+      }).pipe(withServices({ terminal: terminalRecordingLayer(copies) }))
     },
   )
 
@@ -152,7 +160,7 @@ describe("commandsMachine", () => {
       withServices({
         terminal: Layer.succeed(
           Terminal,
-          Terminal.of({ copy: () => Effect.fail(new ClipboardUnavailable()), handOver: (effect) => effect }),
+          Terminal.of({ copy: () => Effect.fail(ClipboardUnavailable.make({})), handOver: (effect) => effect }),
         ),
       }),
     ),
@@ -168,7 +176,7 @@ describe("commandsMachine", () => {
 
       expect(Ref.getUnsafe(copies)).toEqual([])
       expect([nothingSelected, nothingToCopy]).toEqual([failed("Nothing to copy here"), failed("Nothing to copy here")])
-    }).pipe(withServices({ terminal: Terminal.layerRecording(copies) }))
+    }).pipe(withServices({ terminal: terminalRecordingLayer(copies) }))
   })
 
   it.effect("reveal on a selection without a location shows the pane's reason and opens nothing", () => {
@@ -208,10 +216,10 @@ describe("commandsMachine", () => {
   })
 
   for (const [reason, error, text] of [
-    ["no editor is set", new NoEditor(), "No editor: set $VISUAL or $EDITOR before starting efftui"],
+    ["no editor is set", NoEditor.make({}), "No editor: set $VISUAL or $EDITOR before starting efftui"],
     [
       "the editor exits unsuccessfully",
-      new EditorFailed({ command: "vim +12 /srv/app/src/main.ts", reason: "exited with code 1", cause: 1 }),
+      EditorFailed.make({ command: "vim +12 /srv/app/src/main.ts", reason: "exited with code 1", cause: 1 }),
       "Editor failed: exited with code 1; check outside efftui: vim +12 /srv/app/src/main.ts",
     ],
   ] as const) {
@@ -261,7 +269,7 @@ describe("commandsMachine", () => {
           copies: ["/orders"],
           notice: done("Exported 6 spans and 2 metrics to /state/exports/now.json"),
         })
-      }).pipe(withServices({ terminal: Terminal.layerRecording(copies) }))
+      }).pipe(withServices({ terminal: terminalRecordingLayer(copies) }))
     },
   )
 
@@ -311,7 +319,7 @@ describe("commandsMachine", () => {
         session: Layer.mock(SessionWrites)({
           exportSession: () =>
             Effect.fail(
-              new SessionExportFailed({ kind: "WriteFailed", reason: "EACCES: permission denied", cause: "EACCES" }),
+              SessionExportFailed.make({ kind: "WriteFailed", reason: "EACCES: permission denied", cause: "EACCES" }),
             ),
         }),
       }),
@@ -378,7 +386,7 @@ describe("commandsMachine", () => {
     }).pipe(
       withServices({
         theme: themeSaving(() =>
-          Effect.fail(new ThemeNotSaved({ reason: "EACCES: permission denied", cause: "EACCES" })),
+          Effect.fail(ThemeNotSaved.make({ reason: "EACCES: permission denied", cause: "EACCES" })),
         ),
       }),
     ),

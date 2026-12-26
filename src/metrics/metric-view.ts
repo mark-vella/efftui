@@ -1,5 +1,13 @@
-import { Array, Data, Match, Number, Option, Order, Record, Schema, pipe } from "effect"
-import type { DevToolsSchema } from "effect/devtools"
+import * as Array from "effect/Array"
+import * as Data from "effect/Data"
+import * as Function from "effect/Function"
+import * as Match from "effect/Match"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Record from "effect/Record"
+import * as Schema from "effect/Schema"
+import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
 export const MetricRow = Schema.Struct({ label: Schema.String, value: Schema.String })
 
@@ -31,6 +39,7 @@ export type Bucket = typeof Bucket.Type
 
 export const Observations = Schema.Struct({
   count: Schema.Finite,
+  // The Dev Tools protocol sends these as Schema.Number, and a histogram or summary can observe a non-finite value.
   sum: Schema.Number,
   min: Schema.Number,
   max: Schema.Number,
@@ -375,7 +384,7 @@ const toMetricView = (metric: DevToolsSchema.Metric): MetricView => {
     type: metric.type,
     description: Option.fromNullishOr(metric.description),
     unit,
-    tags: pipe(
+    tags: Function.pipe(
       Record.toEntries(attributes),
       Array.filter(([name]) => !Array.contains(UnitAttributes, name)),
       Array.map(([name, value]) => row(name, value)),
@@ -398,10 +407,9 @@ const byIdThenKey = Order.combine(
  * series wins). Series that share an id but differ in description or attributes are all kept.
  */
 export const toMetricViews = (snapshot: DevToolsSchema.MetricsSnapshot): ReadonlyArray<MetricView> =>
-  pipe(
+  Function.pipe(
     Array.map(snapshot.metrics, toMetricView),
-    // oxlint-disable-next-line unicorn/no-array-sort -- this is Effect's Array.sort, which returns a new array
-    Array.sort(byIdThenKey),
+    (views) => Array.sort(views, byIdThenKey),
     Array.dedupeWith((self, that) => self.key === that.key),
   )
 

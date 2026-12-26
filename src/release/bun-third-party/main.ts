@@ -1,6 +1,13 @@
-import { Array, Console, Effect, FileSystem, Layer, Path, Schema } from "effect"
-import { Argument, Command } from "effect/cli"
-import { FetchHttpClient } from "effect/http"
+import * as Array from "effect/Array"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Path from "effect/Path"
+import * as Schema from "effect/Schema"
+import * as Argument from "effect/cli/Argument"
+import * as Command from "effect/cli/Command"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
 
 import { BunCrypto, BunRuntime, BunServices } from "@effect/platform-bun"
 

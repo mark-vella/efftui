@@ -1,6 +1,8 @@
-import { Effect, Match, Schema } from "effect"
-import type { Atom } from "effect/reactivity"
-import { AtomRegistry } from "effect/reactivity"
+import * as Effect from "effect/Effect"
+import * as Match from "effect/Match"
+import * as Schema from "effect/Schema"
+import type * as Atom from "effect/reactivity/Atom"
+import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import type { Subscription } from "xstate"
 
 import { forwardValues, viewsAtom } from "@efftui/app/atoms.ts"

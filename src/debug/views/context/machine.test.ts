@@ -1,8 +1,13 @@
 import { describe, expect } from "bun:test"
-import { Array, Effect, Layer, Logger, Option, Stream } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Stream from "effect/Stream"
 import type { AnyActorRef, SnapshotFrom } from "xstate"
 
-import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { CommandRequest, CommandRequests, commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
 import { phaseOf } from "@efftui/debug/panel.ts"
 import { visibleRows } from "@efftui/debug/tree.ts"
@@ -22,7 +27,7 @@ import { createEffectActor, send, waitFor } from "@xstate/effect"
 
 import { contextPanelMachine } from "./machine.ts"
 
-const it = testEffect(Layer.mergeAll(CommandRequests.layer, Logger.layer([])))
+const it = testEffect(Layer.mergeAll(commandRequestsLayer, Logger.layer([])))
 
 const primitive = (name: string, display: string): Variable => ({ name, value: RemoteValue.Primitive({ display }) })
 

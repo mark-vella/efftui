@@ -1,4 +1,5 @@
-import { Effect, Path } from "effect"
+import * as Effect from "effect/Effect"
+import * as Path from "effect/Path"
 
 import type { Version } from "./model.ts"
 import { platformPackageName } from "./targets.ts"

@@ -1,16 +1,18 @@
 import { describe, expect } from "bun:test"
-import { Effect, Schema, Stream } from "effect"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { CurrentSession } from "./CurrentSession.ts"
+import { CurrentSession, currentSessionLayer } from "./CurrentSession.ts"
 import { DebuggeeState } from "./EffectDebugger.ts"
 import type { DebugSession } from "./EffectDebugger.ts"
 import { InspectorConnectFailed, InspectorUrl } from "./InspectorClient.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "./fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "./fixtures/inspectable-process.ts"
 
-const it = testEffect(CurrentSession.layer)
+const it = testEffect(currentSessionLayer)
 
 const stateTag = DebuggeeState.$match({
   Running: () => "Running",
@@ -82,7 +84,7 @@ it.live(
 
       const error = yield* current.attach(url).pipe(Effect.flip)
 
-      expect(error).toMatchObject({ reason: new InspectorConnectFailed({ url: url.href, cause: expect.anything() }) })
+      expect(error).toMatchObject({ reason: InspectorConnectFailed.make({ url: url.href, cause: expect.anything() }) })
     }),
   debuggeeTestTimeout,
 )

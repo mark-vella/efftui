@@ -1,5 +1,10 @@
-import { Array, Data, Duration, Inspectable, Option, Record } from "effect"
-import type { DevToolsSchema } from "effect/devtools"
+import * as Array from "effect/Array"
+import * as Data from "effect/Data"
+import * as Duration from "effect/Duration"
+import * as Inspectable from "effect/Inspectable"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
 import { locationLabel } from "@efftui/editor/SourceLocation.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"

@@ -1,5 +1,6 @@
 import { expect } from "bun:test"
-import { ConfigProvider, Effect } from "effect"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Effect from "effect/Effect"
 
 import { testEffect } from "./effect-test.ts"
 import { environmentIn } from "./serve-process.ts"

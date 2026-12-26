@@ -1,4 +1,10 @@
-import { Array, Clock, Duration, Effect, Option, Ref, String } from "effect"
+import * as Array from "effect/Array"
+import * as Clock from "effect/Clock"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
+import * as String from "effect/String"
 
 import { builtInThemes } from "@efftui/theme/catalog.ts"
 import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
@@ -134,7 +140,7 @@ export const themeStill = Effect.fn("Readme.themeStill")(function* (
   const picked = filtering(themeEntries(Option.none()), theme, theme).highlighted
 
   if (!Option.contains(picked, theme)) {
-    return yield* new ThemeNotShown({
+    return yield* ThemeNotShown.make({
       theme,
       detail: `typing "${theme}" highlights ${Option.getOrElse(picked, () => "nothing")}`,
     })
@@ -151,11 +157,11 @@ export const themeStill = Effect.fn("Readme.themeStill")(function* (
   const background = frameBackground(frame)
 
   if (background !== expected) {
-    return yield* new ThemeNotShown({ theme, detail: `the background is ${background}, not ${expected}` })
+    return yield* ThemeNotShown.make({ theme, detail: `the background is ${background}, not ${expected}` })
   }
 
   if (frameText(frame) !== scene) {
-    return yield* new ThemeNotShown({ theme, detail: `the frame no longer shows the scene:\n${frameText(frame)}` })
+    return yield* ThemeNotShown.make({ theme, detail: `the frame no longer shows the scene:\n${frameText(frame)}` })
   }
 
   return frame

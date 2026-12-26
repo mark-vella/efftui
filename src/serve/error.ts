@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import * as Schema from "effect/Schema"
 
 export class SessionNotPublished extends Schema.TaggedError<SessionNotPublished, { readonly brand: unique symbol }>()(
   "Serve.SessionNotPublished",

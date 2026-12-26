@@ -1,4 +1,5 @@
-import { Array, Schema } from "effect"
+import * as Array from "effect/Array"
+import * as Schema from "effect/Schema"
 
 import { Sha256 } from "@efftui/release/github/schema.ts"
 import { targets } from "@efftui/release/targets.ts"

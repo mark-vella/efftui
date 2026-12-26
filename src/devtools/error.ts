@@ -1,12 +1,17 @@
-import { Match, Option, Predicate, Schema } from "effect"
-import { SocketServer } from "effect/socket"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
+import * as SocketServer from "effect/socket/SocketServer"
 
 import { ClientId } from "./domain.ts"
+
+const isSocketServerError = Schema.is(Schema.instanceOf(SocketServer.SocketServerError))
 
 const decodeSystemError = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.String }))
 
 export const serverFailureReason = (cause: unknown): string => {
-  const detail = cause instanceof SocketServer.SocketServerError ? cause.reason.cause : cause
+  const detail = isSocketServerError(cause) ? cause.reason.cause : cause
 
   return decodeSystemError(detail).pipe(
     Option.map(({ code }) =>

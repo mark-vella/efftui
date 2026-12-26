@@ -1,7 +1,14 @@
 import { describe, expect } from "bun:test"
-import { Array, DateTime, Deferred, Effect, Layer, Option, Queue, Stream } from "effect"
+import * as Array from "effect/Array"
+import * as DateTime from "effect/DateTime"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Queue from "effect/Queue"
+import * as Stream from "effect/Stream"
 
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import {
   AttachmentGeneration,
   AuthorityId,
@@ -24,7 +31,7 @@ import type { EffectActor } from "@xstate/effect"
 import { DebugControl } from "./control.ts"
 import { ForeignClaim, foreignClaims, sessionMachine } from "./session.ts"
 
-const it = testEffect(CommandRequests.layer)
+const it = testEffect(commandRequestsLayer)
 
 type SessionActor = EffectActor<typeof sessionMachine>
 

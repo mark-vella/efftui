@@ -1,4 +1,7 @@
-import { Array, DateTime, Duration, Option } from "effect"
+import * as Array from "effect/Array"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Option from "effect/Option"
 
 import {
   copied,

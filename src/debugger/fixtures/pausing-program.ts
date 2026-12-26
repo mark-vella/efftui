@@ -1,11 +1,12 @@
-import { Context, Effect, Schedule } from "effect"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Schedule from "effect/Schedule"
 
 import { runFixture } from "../../testing/run-fixture.ts"
 
 class Greeter extends Context.Service<Greeter, { readonly greeting: string }>()("fixture/Greeter") {}
 
 const pauseHere = Effect.sync(() => {
-  // oxlint-disable-next-line no-debugger -- the debugger tests attach the inspector, which pauses the program at this statement
   debugger
 })
 

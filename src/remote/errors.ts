@@ -1,5 +1,8 @@
-import { Duration, Match, Option, Schema } from "effect"
-import { SocketServer } from "effect/socket"
+import * as Duration from "effect/Duration"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as SocketServer from "effect/socket/SocketServer"
 
 import {
   CurrentFiberHookTaken,
@@ -39,36 +42,36 @@ export class RemoteUnsupported extends Schema.TaggedError<RemoteUnsupported, { r
 const reportedBySession = "reported by the session"
 
 export const inspectorError = ({ reason }: DebuggerApi.InspectorError) =>
-  new InspectorError({
+  InspectorError.make({
     reason: Match.valueTags(reason, {
-      InspectorConnectFailed: ({ url }) => new InspectorConnectFailed({ url, cause: reportedBySession }),
-      InspectorDisconnected: ({ method }) => new InspectorDisconnected({ method, cause: Option.none() }),
-      InspectorCommandFailed: ({ method, code, detail }) => new InspectorCommandFailed({ method, code, detail }),
-      InspectorTimedOut: ({ method, timeout }) => new InspectorTimedOut({ method, timeout }),
-      InspectorUnresponsive: ({ url, timeout }) => new InspectorUnresponsive({ url, timeout }),
-      InspectorResponseInvalid: ({ method }) => new InspectorResponseInvalid({ method, cause: reportedBySession }),
+      InspectorConnectFailed: ({ url }) => InspectorConnectFailed.make({ url, cause: reportedBySession }),
+      InspectorDisconnected: ({ method }) => InspectorDisconnected.make({ method, cause: Option.none() }),
+      InspectorCommandFailed: ({ method, code, detail }) => InspectorCommandFailed.make({ method, code, detail }),
+      InspectorTimedOut: ({ method, timeout }) => InspectorTimedOut.make({ method, timeout }),
+      InspectorUnresponsive: ({ url, timeout }) => InspectorUnresponsive.make({ url, timeout }),
+      InspectorResponseInvalid: ({ method }) => InspectorResponseInvalid.make({ method, cause: reportedBySession }),
     }),
   })
 
 export const instrumentationFailed = ({ operation, detail }: DebuggerApi.InstrumentationFailed) =>
-  new InstrumentationFailed({ operation, detail })
+  InstrumentationFailed.make({ operation, detail })
 
 export const instrumentationConflict = ({ reason }: DebuggerApi.InstrumentationConflict) =>
-  new InstrumentationConflict({
+  InstrumentationConflict.make({
     reason: Match.valueTags(reason, {
-      ForeignInstrumentation: ({ owner, version }) => new ForeignInstrumentation({ owner, version }),
-      CurrentFiberHookTaken: () => new CurrentFiberHookTaken(),
+      ForeignInstrumentation: ({ owner, version }) => ForeignInstrumentation.make({ owner, version }),
+      CurrentFiberHookTaken: () => CurrentFiberHookTaken.make({}),
     }),
   })
 
-export const debuggerAlreadyAttached = () => new DebuggerAlreadyAttached()
+export const debuggerAlreadyAttached = () => DebuggerAlreadyAttached.make({})
 
-export const fiberNotFound = ({ fiberId }: DebuggerApi.FiberNotFound) => new FiberNotFound({ fiberId })
+export const fiberNotFound = ({ fiberId }: DebuggerApi.FiberNotFound) => FiberNotFound.make({ fiberId })
 
-export const clientNotConnected = ({ clientId }: Api.ClientNotConnected) => new ClientNotConnected({ clientId })
+export const clientNotConnected = ({ clientId }: Api.ClientNotConnected) => ClientNotConnected.make({ clientId })
 
 export const invalidPollInterval = ({ intervalMillis }: Api.InvalidPollInterval) =>
-  new InvalidPollInterval({ interval: Duration.millis(intervalMillis) })
+  InvalidPollInterval.make({ interval: Duration.millis(intervalMillis) })
 
 type IngestFailure = typeof Api.IngestFailure.Type
 
@@ -93,10 +96,10 @@ export const socketServerError = (reason: IngestFailure) =>
   })
 
 export const serverStartFailed = ({ port, reason }: Api.IngestUnavailable) =>
-  new ServerStartFailed({ port, cause: socketServerError(reason) })
+  ServerStartFailed.make({ port, cause: socketServerError(reason) })
 
 export const sessionExportFailed = (error: Api.SessionExportFailed) =>
-  new SessionExportFailed({ kind: error.kind, reason: error.message, cause: reportedBySession })
+  SessionExportFailed.make({ kind: error.kind, reason: error.message, cause: reportedBySession })
 
 export class RemoteSessionIncompatible extends Schema.TaggedError<
   RemoteSessionIncompatible,

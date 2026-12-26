@@ -1,26 +1,25 @@
-import {
-  Cause,
-  ConfigProvider,
-  Console,
-  Context,
-  Effect,
-  Exit,
-  FileSystem,
-  Logger,
-  Option,
-  Path,
-  Ref,
-  Runtime,
-  Schema,
-} from "effect"
-import { Command, Flag } from "effect/cli"
+import * as Cause from "effect/Cause"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Console from "effect/Console"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as FileSystem from "effect/FileSystem"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Ref from "effect/Ref"
+import * as Runtime from "effect/Runtime"
+import * as Schema from "effect/Schema"
+import * as Command from "effect/cli/Command"
+import * as Flag from "effect/cli/Flag"
 
 import { BunCrypto, BunRuntime, BunServices } from "@effect/platform-bun"
 import { sessionFlags, agentCommands } from "@efftui/cli/commands.ts"
 import { eventsCommand } from "@efftui/cli/events/command.ts"
 import { targetPort } from "@efftui/cli/resolve.ts"
 import type { SessionTarget } from "@efftui/cli/resolve.ts"
-import { SessionConfig } from "@efftui/config/SessionConfig.ts"
+import { sessionConfigLayer } from "@efftui/config/SessionConfig.ts"
 import type { RemoteEndpoint } from "@efftui/remote/RemoteSession.ts"
 import { ensureSession, liveSession } from "@efftui/server/ensure.ts"
 import { acquireStartLock } from "@efftui/server/lock.ts"
@@ -72,11 +71,11 @@ export class ServeUnavailable extends Schema.TaggedError<ServeUnavailable, { rea
 
 const loadRenderer = Effect.tryPromise({
   try: () => import("@opentui/core").then(({ resolveRenderLib }) => resolveRenderLib()),
-  catch: (cause) => new RendererUnavailable({ cause }),
+  catch: (cause) => RendererUnavailable.make({ cause }),
 })
 
 const tuiModule = <A>(load: () => Promise<A>) =>
-  Effect.tryPromise({ try: load, catch: (cause) => new TuiUnavailable({ cause }) })
+  Effect.tryPromise({ try: load, catch: (cause) => TuiUnavailable.make({ cause }) })
 
 const loadTui = Effect.gen(function* () {
   const { tuiProgram } = yield* tuiModule(() => import("./run-tui.ts"))
@@ -97,7 +96,7 @@ const checkStartLock = Effect.gen(function* () {
 
 const loadServe = Effect.tryPromise({
   try: () => import("@efftui/serve/serve.ts"),
-  catch: (cause) => new ServeUnavailable({ cause }),
+  catch: (cause) => ServeUnavailable.make({ cause }),
 })
 
 const DevToolsPort = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))
@@ -176,7 +175,8 @@ const tui = Effect.fnUntraced(function* (target: SessionTarget & { readonly embe
     return yield* tuiProgram(appLayer)
   }
 
-  const port = yield* targetPort(target).pipe(Effect.provide(SessionConfig.layer))
+  // Provided here and not at the root: --embedded gets its settings from appLayer, so the root would read the file twice.
+  const port = yield* targetPort(target).pipe(Effect.provide(sessionConfigLayer))
   const { record } = yield* sessionToAttach(port)
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
   const fs = yield* FileSystem.FileSystem
@@ -187,7 +187,7 @@ const tui = Effect.fnUntraced(function* (target: SessionTarget & { readonly embe
   const access = (info: { readonly port: number; readonly cwd: string }) =>
     adopted || isWithin(path, info.cwd, cwd)
       ? Option.none<SessionNotAdopted>()
-      : Option.some(new SessionNotAdopted({ port: info.port, cwd, sessionCwd: info.cwd }))
+      : Option.some(SessionNotAdopted.make({ port: info.port, cwd, sessionCwd: info.cwd }))
 
   const relocate = readSessionRecord(port).pipe(
     Effect.map(Option.map(endpointOf)),

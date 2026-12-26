@@ -1,7 +1,16 @@
 import { describe, expect } from "bun:test"
-import { Array, Deferred, Effect, Layer, Logger, Match, Option, Queue, Ref, Stream } from "effect"
+import * as Array from "effect/Array"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Queue from "effect/Queue"
+import * as Ref from "effect/Ref"
+import * as Stream from "effect/Stream"
 
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { fittedForm, noticeForms } from "@efftui/debug/SessionNotice.tsx"
 import { DebugControl } from "@efftui/debug/control.ts"
 import { DefectCheck, PauseNotice, pauseNotice } from "@efftui/debug/pause.ts"
@@ -20,7 +29,7 @@ import { createEffectActor, send, waitFor } from "@xstate/effect"
 
 import { breakpointsPanelMachine, defectCheck } from "./machine.ts"
 
-const it = testEffect(Layer.mergeAll(CommandRequests.layer, Logger.layer([])))
+const it = testEffect(Layer.mergeAll(commandRequestsLayer, Logger.layer([])))
 
 const pausedAt = { path: "/app/src/order.ts", line: 3, column: 1 }
 
@@ -57,7 +66,7 @@ for (const { where, through } of debugLayers) {
       {
         ...checkoutSession,
         takePauseReveal: Effect.fail(
-          new InstrumentationFailed({ operation: "takePauseReveal", detail: "injected evaluate rejection" }),
+          InstrumentationFailed.make({ operation: "takePauseReveal", detail: "injected evaluate rejection" }),
         ),
       },
       { state: paused },
@@ -96,7 +105,7 @@ for (const { where, through } of debugLayers) {
 
       const rejected = (operation: string) =>
         Deferred.await(held).pipe(
-          Effect.andThen(Effect.fail(new InstrumentationFailed({ operation, detail: "held rejection" }))),
+          Effect.andThen(Effect.fail(InstrumentationFailed.make({ operation, detail: "held rejection" }))),
         )
 
       const fails = (step: Step) => Option.contains(failing, step)
@@ -114,8 +123,8 @@ for (const { where, through } of debugLayers) {
             ? Deferred.await(held).pipe(
                 Effect.andThen(
                   Effect.fail(
-                    new InspectorError({
-                      reason: new InspectorCommandFailed({
+                    InspectorError.make({
+                      reason: InspectorCommandFailed.make({
                         method: "Runtime.getProperties",
                         code: Option.none(),
                         detail: Option.some("held rejection"),

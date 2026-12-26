@@ -1,4 +1,5 @@
-import { Array, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Option from "effect/Option"
 
 import { useCommandKeys } from "@efftui/keymap/hooks.ts"
 import type { Theme } from "@efftui/theme/palette.ts"

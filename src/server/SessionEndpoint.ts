@@ -1,5 +1,5 @@
-import { Context } from "effect"
-import type { Redacted } from "effect"
+import * as Context from "effect/Context"
+import type * as Redacted from "effect/Redacted"
 
 import type { InstanceId } from "./Api.ts"
 import type { Pid } from "./record.ts"

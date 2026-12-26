@@ -1,28 +1,33 @@
 import { expect } from "bun:test"
-import {
-  Array,
-  Context,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Queue,
-  Ref,
-  Scope,
-  Stream,
-  SubscriptionRef,
-} from "effect"
-import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http"
-import type { HttpClientResponse } from "effect/http"
+import * as Array from "effect/Array"
+import * as Context from "effect/Context"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Queue from "effect/Queue"
+import * as Ref from "effect/Ref"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientError from "effect/http/HttpClientError"
+import type * as HttpClientResponse from "effect/http/HttpClientResponse"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
 import { ForeignClaim, foreignClaims, sessionMachine } from "@efftui/debug/session.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
-import { DebugAuthority, TuiReconnectGrace, TuiInitialBindingTimeout } from "@efftui/debugger/DebugAuthority.ts"
+import {
+  DebugAuthority,
+  TuiReconnectGrace,
+  TuiInitialBindingTimeout,
+  debugAuthorityWithoutDependenciesLayer,
+} from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
 import { DebuggerChange, DebuggerState, DetachReason } from "@efftui/debugger/domain.ts"
 import { ConsumerHeader, LeaseHeader } from "@efftui/server/DebuggerApi.ts"
@@ -40,7 +45,7 @@ const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
 const running = { ...checkoutSession, state: Stream.make(DebuggeeState.Running()).pipe(Stream.concat(Stream.never)) }
 
-const authority = DebugAuthority.layerWithoutDependencies.pipe(
+const authority = debugAuthorityWithoutDependenciesLayer.pipe(
   Layer.provide([
     BunCrypto.layer,
     Layer.succeed(CurrentSession, CurrentSession.of({ attach: () => Effect.succeed(running), detach: Effect.void })),
@@ -184,7 +189,7 @@ it.live("a connection lost for longer than the grace ends the TUI's lease and de
 const attachedThroughTui = Effect.fnUntraced(function* (remote: Context.Context<DebugControl | DebugAuthority>) {
   const actor = yield* createEffectActor(sessionMachine).pipe(
     Effect.provide(remote),
-    Effect.provide(CommandRequests.layer),
+    Effect.provide(commandRequestsLayer),
   )
 
   yield* send(actor, { type: "ATTACH.EDIT", draft: checkoutUrl.href })

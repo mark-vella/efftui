@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { Array, Record } from "effect"
+import * as Array from "effect/Array"
+import * as Record from "effect/Record"
 
 import { builtInThemes } from "@efftui/theme/catalog.ts"
 import { contrast } from "@efftui/theme/contrast.ts"

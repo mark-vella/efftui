@@ -1,4 +1,8 @@
-import { Array, Option, Order, Schema, String } from "effect"
+import * as Array from "effect/Array"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
 
 import type { OmarchyCurrent } from "./OmarchyTheme.ts"
 import { BuiltInThemeId, builtInThemes, ThemeId } from "./catalog.ts"

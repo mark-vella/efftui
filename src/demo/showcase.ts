@@ -1,5 +1,15 @@
-import { Array, Clock, Config, Duration, Effect, Layer, Metric, Random, Schedule, Schema, Stream } from "effect"
-import { DevTools } from "effect/devtools"
+import * as Array from "effect/Array"
+import * as Clock from "effect/Clock"
+import * as Config from "effect/Config"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Metric from "effect/Metric"
+import * as Random from "effect/Random"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as DevTools from "effect/devtools/DevTools"
 
 import { BunRuntime } from "@effect/platform-bun"
 import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
@@ -129,7 +139,7 @@ const loadProduct = Effect.fn("catalog.product")(function* (sku: string) {
   if (yield* chance(0.02)) {
     yield* Effect.logWarning(`product ${sku} is missing`)
 
-    return yield* new ProductNotFound({ sku })
+    return yield* ProductNotFound.make({ sku })
   }
 
   yield* cacheGet("products", sku)
@@ -155,7 +165,7 @@ const attemptCharge = Effect.fn("payment.attempt")(function* (orderId: string) {
   if (yield* chance(0.35)) {
     yield* Effect.logWarning("payment gateway timed out")
 
-    return yield* new GatewayTimeout({ orderId })
+    return yield* GatewayTimeout.make({ orderId })
   }
 })
 

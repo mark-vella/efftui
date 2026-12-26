@@ -1,13 +1,22 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { Array, ConfigProvider, DateTime, Duration, Effect, FileSystem, Layer, Option, Path, Ref, Stream } from "effect"
+import * as Array from "effect/Array"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Ref from "effect/Ref"
+import * as Stream from "effect/Stream"
 
-import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ClientName, ServerStatus } from "@efftui/devtools/domain.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { Terminal, terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import { ClipboardUnavailable } from "@efftui/terminal/error.ts"
+import { appConfigTestLayer, appLayerOn, appLayerWith } from "@efftui/testing/app-layer.ts"
 import {
   colorsOf,
   frameShowing,
@@ -46,7 +55,7 @@ const withSpans = (messages: ReadonlyArray<Telemetry>, layer: AppLayer = appLaye
     SpanStore.use((store) => Effect.forEach(messages, (message) => store.ingest(reported(message)), { discard: true })),
   ).pipe(Layer.provideMerge(layer))
 
-const copyingInto = (copies: Ref.Ref<ReadonlyArray<string>>): AppLayer => appLayerOn(0, Terminal.layerRecording(copies))
+const copyingInto = (copies: Ref.Ref<ReadonlyArray<string>>): AppLayer => appLayerOn(0, terminalRecordingLayer(copies))
 
 const withOneClient = (layer: AppLayer): AppLayer =>
   Layer.effect(
@@ -216,7 +225,7 @@ describe("copy, reveal and export from the app", () => {
   test("o on a span with a source location starts the config file's editor command with that location", async () => {
     const { path: directory, scope } = await temporaryDirectory()
     const editor = await editorIn(directory)
-    const configured = appLayerWith(AppConfig.layerTest({ editor: `${editor} --goto {file}:{line}:{column}` }))
+    const configured = appLayerWith(appConfigTestLayer({ editor: `${editor} --goto {file}:{line}:{column}` }))
     const setup = await startSession(withSpans(traces, configured), { scope, width: roomForAnyPath })
 
     await openTracer(setup)
@@ -237,7 +246,7 @@ describe("copy, reveal and export from the app", () => {
     })
 
     test(`y with a clipboard send failure gives recovery at ${width} columns`, async () => {
-      const terminal = Layer.mock(Terminal)({ copy: () => Effect.fail(new ClipboardUnavailable()) })
+      const terminal = Layer.mock(Terminal)({ copy: () => Effect.fail(ClipboardUnavailable.make({})) })
       const setup = await startSession(withOneClient(appLayerOn(0, terminal)), { width })
 
       await press(setup, "TAB")

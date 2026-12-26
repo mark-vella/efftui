@@ -1,25 +1,29 @@
 import { expect } from "bun:test"
-import {
-  Array,
-  Context,
-  Duration,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Queue,
-  Ref,
-  Schema,
-  Scope,
-  Stream,
-  SubscriptionRef,
-} from "effect"
-import { Sse } from "effect/encoding"
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
+import * as Array from "effect/Array"
+import * as Context from "effect/Context"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Queue from "effect/Queue"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
+import * as Sse from "effect/encoding/Sse"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientResponse from "effect/http/HttpClientResponse"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
-import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
+import {
+  DebugAuthority,
+  debugAuthorityLayer,
+  debugAuthorityWithoutDependenciesLayer,
+} from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
 import { DebuggerState, LeaseToken } from "@efftui/debugger/domain.ts"
 import type { DebuggerUpdate } from "@efftui/debugger/domain.ts"
@@ -45,7 +49,7 @@ const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 const first = <A>(stream: Stream.Stream<A>, accepts: (value: A) => boolean = () => true) =>
   stream.pipe(Stream.filter(accepts), Stream.runHead, Effect.flatMap(Effect.fromOption), Effect.orDie)
 
-const controlledWith = Effect.fnUntraced(function* (authority: Layer.Layer<DebugAuthority> = DebugAuthority.layer) {
+const controlledWith = Effect.fnUntraced(function* (authority: Layer.Layer<DebugAuthority> = debugAuthorityLayer) {
   const armed = yield* Ref.make<Option.Option<(event: SessionEvent) => boolean>>(Option.none())
   const held = yield* Queue.unbounded<SessionEvent>()
   const replay = yield* Queue.unbounded<SessionEvent>()
@@ -346,7 +350,7 @@ for (const generation of ["pause", "attachment"] as const) {
     Effect.gen(function* () {
       const backend = yield* SubscriptionRef.make<DebuggeeState>(DebuggeeState.Running())
 
-      const authorityLayer = DebugAuthority.layerWithoutDependencies.pipe(
+      const authorityLayer = debugAuthorityWithoutDependenciesLayer.pipe(
         Layer.provide([
           BunCrypto.layer,
           Layer.succeed(CurrentSession, {

@@ -1,4 +1,4 @@
-import type { Option } from "effect"
+import type * as Option from "effect/Option"
 import type { ReactNode } from "react"
 
 import type { Pane } from "@efftui/app/machine.ts"

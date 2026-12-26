@@ -1,6 +1,9 @@
-import { Deferred, Effect, Layer, Stream } from "effect"
-import { DevTools } from "effect/devtools"
-import { Socket } from "effect/socket"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Stream from "effect/Stream"
+import * as DevTools from "effect/devtools/DevTools"
+import * as Socket from "effect/socket/Socket"
 
 import { layerWebSocketConstructor } from "./bun-websocket-client.ts"
 import { DevToolsClients, ServerHost } from "./clients.ts"

@@ -1,4 +1,9 @@
-import { Effect, Equal, Option, Schema, Stream, SubscriptionRef } from "effect"
+import * as Effect from "effect/Effect"
+import * as Equal from "effect/Equal"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
 
 /** A source-owned revision, advanced atomically with its value, independent of shared-write attribution. */
 export const ProjectionRevision = Schema.Int.pipe(Schema.brand("ProjectionRevision"))

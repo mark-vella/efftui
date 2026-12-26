@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, test } from "bun:test"
-import { Option, Schema } from "effect"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 
 import * as ViewWindow from "./ViewWindow.ts"
 

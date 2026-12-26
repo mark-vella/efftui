@@ -1,6 +1,12 @@
-import { Console, Effect, FileSystem, Option, Path, Redacted } from "effect"
-import { HttpClientRequest } from "effect/http"
-import { HttpApiClient, HttpApiMiddleware } from "effect/http-api"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Redacted from "effect/Redacted"
+import * as HttpApiClient from "effect/http-api/HttpApiClient"
+import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
 
 import { stateDirectory } from "@efftui/app/state-directory.ts"
 import { SessionConfig } from "@efftui/config/SessionConfig.ts"
@@ -35,6 +41,7 @@ export const recordFile = Effect.fnUntraced(function* (port: number) {
 
 export const apiClientFor = Effect.fnUntraced(function* (record: SessionRecord) {
   return yield* HttpApiClient.make(Api, { baseUrl: record.apiUrl }).pipe(
+    // The layer hands this record's password to the client middleware and holds no resource.
     Effect.provide(
       HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
         next(HttpClientRequest.basicAuth(request, Username, Redacted.value(record.password))),
@@ -59,13 +66,13 @@ const live = Effect.fnUntraced(function* (port: number) {
   const record = yield* readSessionRecord(port).pipe(Effect.orElseSucceed(() => Option.none<SessionRecord>()))
 
   if (Option.isNone(record)) {
-    return yield* new NoSession({ port, record: "Missing" })
+    return yield* NoSession.make({ port, record: "Missing" })
   }
 
   const probe = yield* probeSession(record.value)
 
   if (!SessionProbe.$is("Answers")(probe)) {
-    return yield* new NoSession({ port, record: "Stale" })
+    return yield* NoSession.make({ port, record: "Stale" })
   }
 
   yield* warnOnOtherVersion(probe.info)
@@ -91,7 +98,7 @@ export const checkSessionAccess = Effect.fnUntraced(function* (
   const cwdMatch = isWithin(path, record.cwd, cwd)
 
   if (!cwdMatch && access === "write" && !adopted) {
-    return yield* new SessionNotAdopted({ port, cwd, sessionCwd: record.cwd })
+    return yield* SessionNotAdopted.make({ port, cwd, sessionCwd: record.cwd })
   }
 
   if (!cwdMatch) {

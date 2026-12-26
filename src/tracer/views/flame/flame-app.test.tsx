@@ -1,10 +1,15 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { Array, Deferred, Duration, Effect, Layer, Option, Ref } from "effect"
+import * as Array from "effect/Array"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
 
-import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
+import { appConfigTestLayer, appLayerOn, appLayerWith } from "@efftui/testing/app-layer.ts"
 import { frameShowing, noticeRow, press, pressEach, startSession, statusRow } from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
 import { showWaterfall } from "@efftui/testing/populated-app.ts"
@@ -57,7 +62,7 @@ const spans = [
 const tracing = (
   copies: Ref.Ref<ReadonlyArray<string>>,
   ingested: ReadonlyArray<SpanTree.Telemetry> = spans,
-  app: AppLayer = appLayerOn(0, Terminal.layerRecording(copies)),
+  app: AppLayer = appLayerOn(0, terminalRecordingLayer(copies)),
 ): AppLayer =>
   Layer.effectDiscard(
     SpanStore.use((store) => Effect.forEach(ingested, (message) => store.ingest(reported(message)), { discard: true })),
@@ -242,7 +247,7 @@ describe("the Tracer's Flame view", () => {
       tracing(
         Ref.makeUnsafe<ReadonlyArray<string>>([]),
         failedRoots,
-        appLayerWith(AppConfig.layerTest({ theme: "flexoki-light", server: { port: 0 } })),
+        appLayerWith(appConfigTestLayer({ theme: "flexoki-light", server: { port: 0 } })),
       ),
     )
 
@@ -517,7 +522,7 @@ describe("the Tracer's Flame view", () => {
     const remapped = tracing(
       Ref.makeUnsafe<ReadonlyArray<string>>([]),
       spans,
-      appLayerWith(AppConfig.layerTest({ keybinds: { flame_zoom: "z", timeline_scope: "a" } })),
+      appLayerWith(appConfigTestLayer({ keybinds: { flame_zoom: "z", timeline_scope: "a" } })),
     )
 
     const setup = await startSession(remapped, { width: 160, height: 40 })

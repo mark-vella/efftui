@@ -1,11 +1,12 @@
-import { Array, Effect, Schedule } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Schedule from "effect/Schedule"
 
 import { runFixture } from "../../testing/run-fixture.ts"
 
 const fiberCount = 300
 
 const pauseHere = Effect.sync(() => {
-  // oxlint-disable-next-line no-debugger -- the debugger tests attach the inspector, which pauses the program at this statement
   debugger
 })
 

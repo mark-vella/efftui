@@ -1,11 +1,16 @@
 import { describe, expect } from "bun:test"
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Path } from "effect"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
 
 import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
 
-import { SessionConfig } from "./SessionConfig.ts"
+import { SessionConfig, sessionConfigLayer } from "./SessionConfig.ts"
 import type { SessionSettings } from "./SessionConfig.ts"
 
 const it = testEffect(BunServices.layer)
@@ -28,7 +33,7 @@ const sessionConfigWith = Effect.fnUntraced(function* (contents: Option.Option<s
   const environment = ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_CONFIG_HOME: configHome }))
 
   const { result: config, lines } = yield* withLogLines(
-    Effect.service(SessionConfig).pipe(Effect.provide(SessionConfig.layer.pipe(Layer.provideMerge(environment)))),
+    Effect.service(SessionConfig).pipe(Effect.provide(sessionConfigLayer.pipe(Layer.provideMerge(environment)))),
   )
 
   return {

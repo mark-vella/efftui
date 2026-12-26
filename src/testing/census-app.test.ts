@@ -1,13 +1,19 @@
 import { describe, expect } from "bun:test"
-import { Clock, DateTime, Duration, Effect, Layer, Schema } from "effect"
-import { AtomRegistry } from "effect/reactivity"
+import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
+import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 
-import { appLayerOn, appRuntime, runAppOn } from "@efftui/app/runtime.ts"
+import { appRuntime, runAppOn } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { nowAtom } from "@efftui/clients/views/list/atoms.ts"
 import { createEffectLogic, setupEffect, waitFor } from "@xstate/effect"
 import { createActorAtoms } from "@xstate/effect/atom"
 
+import { appLayerOn } from "./app-layer.ts"
 import { emptyCensusApp, freezeSystemTime, frozenClock, thawSystemTime } from "./census-app.ts"
 import { it } from "./effect-test.ts"
 

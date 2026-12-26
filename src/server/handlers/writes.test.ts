@@ -1,5 +1,14 @@
 import { describe, expect } from "bun:test"
-import { Array, Duration, Effect, FileSystem, Layer, Option, Order, Path, Queue, Stream } from "effect"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Path from "effect/Path"
+import * as Queue from "effect/Queue"
+import * as Stream from "effect/Stream"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
@@ -254,7 +263,7 @@ describe("shared writes over HTTP", () => {
         const raw = yield* request("PUT", "/api/clients/active", credentials, `{"clientId":9}`)
         const session = yield* client.session.session({ query: {} })
 
-        expect(error).toEqual(new ClientNotConnected({ clientId: ClientId.make(9) }))
+        expect(error).toEqual(ClientNotConnected.make({ clientId: ClientId.make(9) }))
         expect([raw.status, raw.body]).toEqual([404, '{"_tag":"ClientNotConnected","clientId":9}'])
         expect(session.writes).toEqual({ revision: revision(0), last: Option.none() })
       }),
@@ -325,8 +334,8 @@ describe("POST /api/server/start", () => {
           const seen = yield* statuses(5)
 
           expect([first, second]).toEqual([
-            new IngestUnavailable({ port, reason: "AddressInUse" }),
-            new IngestUnavailable({ port, reason: "AddressInUse" }),
+            IngestUnavailable.make({ port, reason: "AddressInUse" }),
+            IngestUnavailable.make({ port, reason: "AddressInUse" }),
           ])
           expect(Array.map(seen, statusLabel)).toEqual([
             "stopped",
@@ -414,7 +423,7 @@ describe("POST /api/export", () => {
           const raw = yield* request("POST", "/api/export", credentials)
           const session = yield* client.session.session({ query: {} })
 
-          expect(failure).toEqual(new SessionExportFailed({ kind: "WriteFailed" }))
+          expect(failure).toEqual(SessionExportFailed.make({ kind: "WriteFailed" }))
           expect([raw.status, raw.body]).toEqual([500, '{"_tag":"SessionExportFailed","kind":"WriteFailed"}'])
           expect(session.writes.revision).toBe(revision(0))
         }),

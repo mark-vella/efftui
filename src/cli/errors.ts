@@ -1,4 +1,6 @@
-import { Duration, Option, Schema } from "effect"
+import * as Duration from "effect/Duration"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 
 import { Port } from "@efftui/config/Port.ts"
 import { CommandBusy, LeaseHeld, LeaseNotHeld } from "@efftui/debugger/domain.ts"

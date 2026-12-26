@@ -1,13 +1,19 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { Array, DateTime, Duration, Effect, Layer, Option, Record, Stream } from "effect"
+import * as Array from "effect/Array"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as Stream from "effect/Stream"
 import { act } from "react"
 
-import { appLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { FiberId, RemoteValue, SpanFrame } from "@efftui/debugger/EffectDebugger.ts"
 import type { DebugSession } from "@efftui/debugger/EffectDebugger.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
+import { appConfigTestLayer, appLayerWith } from "@efftui/testing/app-layer.ts"
 import { frameShowing, press, pressEach, pressLeader, startSession } from "@efftui/testing/app-session.ts"
 import type { Key } from "@efftui/testing/app-session.ts"
 import { attachedTo } from "@efftui/testing/debug-session.ts"
@@ -81,7 +87,7 @@ const lightApp: AppLayer = Layer.mergeAll(
     ],
     { client: ClientId.make(1), every: Duration.millis(500) },
   ),
-).pipe(Layer.provideMerge(appLayerWith(AppConfig.layerTest({ theme: "github-light", server: { port: 0 } }))))
+).pipe(Layer.provideMerge(appLayerWith(appConfigTestLayer({ theme: "github-light", server: { port: 0 } }))))
 
 const openAttachDialog = async (setup: TestRendererSetup) => {
   await pressLeader(setup)

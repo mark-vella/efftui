@@ -1,9 +1,18 @@
-import { ConfigProvider, Duration, Effect, FileSystem, Layer, Path, Ref, Schedule, Scope } from "effect"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Path from "effect/Path"
+import * as Ref from "effect/Ref"
+import * as Schedule from "effect/Schedule"
+import * as Scope from "effect/Scope"
+import * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { mountApp } from "@efftui/app/mount.tsx"
 import { appLayer } from "@efftui/app/runtime.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 import type { CapturedFrame } from "@opentui/core"
 import { createTestRenderer } from "@opentui/core/testing"
@@ -78,7 +87,7 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
 
   const copies = yield* Ref.make<ReadonlyArray<string>>([])
 
-  const layer = appLayer(Terminal.layerRecording(copies)).pipe(
+  const layer = appLayer(terminalRecordingLayer(copies)).pipe(
     Layer.provideMerge(ConfigProvider.layerAdd(ConfigProvider.fromUnknown(sandbox), { asPrimary: true })),
   )
 
@@ -112,7 +121,7 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
       Effect.repeat({ until: shows, schedule: Schedule.spaced(Duration.millis(50)) }),
       Effect.timeoutOrElse({
         duration: budget,
-        orElse: () => render.pipe(Effect.flatMap((frame) => Effect.fail(new SceneTimedOut({ expected, frame })))),
+        orElse: () => render.pipe(Effect.flatMap((frame) => Effect.fail(SceneTimedOut.make({ expected, frame })))),
       }),
       Effect.withSpan("Readme.frameWhere", { attributes: { expected } }),
     )
@@ -139,7 +148,7 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
       )
       .pipe(
         Scope.provide(scope),
-        Effect.mapError((cause) => new CommandFailed({ command: label, detail: cause.message, cause })),
+        Effect.mapError((cause) => CommandFailed.make({ command: label, detail: cause.message, cause })),
         Effect.withSpan(`Readme.spawn ${label}`),
       )
 

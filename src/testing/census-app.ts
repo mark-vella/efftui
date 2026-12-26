@@ -1,13 +1,18 @@
 import { setSystemTime } from "bun:test"
-import { Array, BigInt, Clock, DateTime, Duration, Effect, Layer } from "effect"
+import * as Array from "effect/Array"
+import * as BigInt from "effect/BigInt"
+import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 
-import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { checkoutTraces, reported, span, startedAt } from "@efftui/tracer/fixtures.ts"
 
+import { appConfigTestLayer, appLayerOn, appLayerWith } from "./app-layer.ts"
 import { checkoutSession, attachableTo } from "./debug-session.ts"
 import { counter, frequency, gauge, observedHistogram, polledMetrics, summary } from "./metrics-app.ts"
 import { serving } from "./populated-app.ts"
@@ -103,7 +108,7 @@ const onFrozenClock = (layer: AppLayer): AppLayer => layer.pipe(Layer.provideMer
  * session to attach to, on a frozen clock and a server listening on port 34437. Its Span Stack folds `Payment.*` spans;
  * `settings` add to those of the config file.
  */
-export const censusApp = (settings: Parameters<typeof AppConfig.layerTest>[0] = {}): AppLayer =>
+export const censusApp = (settings: Parameters<typeof appConfigTestLayer>[0] = {}): AppLayer =>
   onFrozenClock(
     attachableTo(checkoutSession, {
       base: tracing.pipe(
@@ -111,7 +116,7 @@ export const censusApp = (settings: Parameters<typeof AppConfig.layerTest>[0] = 
         Layer.provideMerge(polling),
         Layer.provideMerge(
           appLayerWith(
-            AppConfig.layerTest({ server: { port: 0 }, debug: { spanStackIgnoreList: ["Payment.*"] }, ...settings }),
+            appConfigTestLayer({ server: { port: 0 }, debug: { spanStackIgnoreList: ["Payment.*"] }, ...settings }),
           ),
         ),
       ),

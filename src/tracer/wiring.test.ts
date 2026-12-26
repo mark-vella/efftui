@@ -1,9 +1,13 @@
 import { describe, expect } from "bun:test"
-import { Effect, Layer, MutableRef, Option } from "effect"
-import { AtomRegistry } from "effect/reactivity"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as MutableRef from "effect/MutableRef"
+import * as Option from "effect/Option"
+import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 
 import { appActor, surfaceAtom } from "@efftui/app/atoms.ts"
-import { appLayerOn, runAppOn } from "@efftui/app/runtime.ts"
+import { runAppOn } from "@efftui/app/runtime.ts"
+import { appLayerOn } from "@efftui/testing/app-layer.ts"
 import { it } from "@efftui/testing/effect-test.ts"
 import { waitFor } from "@xstate/effect"
 

@@ -1,8 +1,11 @@
 import { describe, expect } from "bun:test"
-import { Array, Effect, Layer, Option } from "effect"
-import { TestClock } from "effect/testing"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as TestClock from "effect/testing/TestClock"
 
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { SpanFeed, spanStores } from "@efftui/testing/remote-session.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
@@ -102,7 +105,7 @@ const scrolled = (top: number) => (context: FlameContext) => context.detailsTop 
 
 for (const { where, layer } of spanStores) {
   describe(where, () => {
-    const it = testEffect(Layer.mergeAll(layer, CommandRequests.layer))
+    const it = testEffect(Layer.mergeAll(layer, commandRequestsLayer))
 
     describe("flameMachine", () => {
       it.effect(

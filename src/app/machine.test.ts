@@ -1,5 +1,6 @@
 import { describe, expect } from "bun:test"
-import { Array, Effect } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
 
 import { it } from "@efftui/testing/effect-test.ts"
 import { createEffectActor, join, send, waitFor } from "@xstate/effect"
@@ -233,6 +234,7 @@ describe("app machine", () => {
       const actor = yield* startApp
 
       yield* send(actor, { type: "QUIT" })
+      // @xstate/effect types the failure of `join` as unknown; the next step makes it a defect.
       yield* join(actor).pipe(Effect.orDie)
 
       expect(actor.getSnapshot().value).toBe("exited")

@@ -1,10 +1,14 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { Array, Duration, Effect, Layer, Ref } from "effect"
-import type { DevToolsSchema } from "effect/devtools"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Ref from "effect/Ref"
+import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
-import { appLayerOn } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
+import { appLayerOn } from "@efftui/testing/app-layer.ts"
 import { frameShowing, noticeRow, press, pressEach, startSession, statusRow } from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
@@ -45,7 +49,7 @@ const tracing = (
     SpanStore.use((store) =>
       Effect.forEach(population, (message) => store.ingest(reported(message)), { discard: true }),
     ),
-  ).pipe(Layer.provideMerge(appLayerOn(0, Terminal.layerRecording(copies))))
+  ).pipe(Layer.provideMerge(appLayerOn(0, terminalRecordingLayer(copies))))
 
 const frameRows = (setup: TestRendererSetup) => setup.captureCharFrame().split("\n")
 

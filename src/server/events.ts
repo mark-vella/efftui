@@ -1,20 +1,18 @@
-import {
-  Array,
-  Context,
-  Data,
-  Deferred,
-  Duration,
-  Effect,
-  Equal,
-  HashMap,
-  Layer,
-  Option,
-  Queue,
-  Ref,
-  Stream,
-  Struct,
-} from "effect"
-import type { Scope } from "effect"
+import * as Array from "effect/Array"
+import * as Context from "effect/Context"
+import * as Data from "effect/Data"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Equal from "effect/Equal"
+import * as HashMap from "effect/HashMap"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Queue from "effect/Queue"
+import * as Ref from "effect/Ref"
+import type * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as Struct from "effect/Struct"
 
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import type { DebuggerUpdate } from "@efftui/debugger/DebugAuthority.ts"
@@ -48,14 +46,14 @@ export const HeartbeatInterval = Context.Reference<Duration.Duration>("efftui/se
 /** Completes when the session API starts to close, so open event streams end instead of holding up its shutdown. */
 export class EventStreamsClosing extends Context.Service<EventStreamsClosing, Deferred.Deferred<void>>()(
   "efftui/server/EventStreamsClosing",
-) {
-  static readonly layer = Layer.effect(EventStreamsClosing, Deferred.make<void>())
+) {}
 
-  /** Completes the signal when its scope closes. */
-  static readonly onClose = Layer.effectDiscard(
-    EventStreamsClosing.use((closing) => Effect.addFinalizer(() => Deferred.succeed(closing, undefined))),
-  )
-}
+export const eventStreamsClosingLayer = Layer.effect(EventStreamsClosing, Deferred.make<void>())
+
+/** Completes the signal when its scope closes. */
+export const eventStreamsClosingOnCloseLayer = Layer.effectDiscard(
+  EventStreamsClosing.use((closing) => Effect.addFinalizer(() => Deferred.succeed(closing, undefined))),
+)
 
 /** How many event streams are open under each consumer label, counted for each stream's whole life. */
 export class EventStreamConsumers extends Context.Service<
@@ -65,34 +63,34 @@ export class EventStreamConsumers extends Context.Service<
     readonly opened: (consumer: Consumer) => Effect.Effect<void, never, Scope.Scope>
     readonly streaming: (consumer: Consumer) => Effect.Effect<boolean>
   }
->()("efftui/server/EventStreamConsumers") {
-  static readonly layer = Layer.effect(
-    EventStreamConsumers,
-    Effect.gen(function* () {
-      const open = yield* Ref.make(HashMap.empty<string, number>())
+>()("efftui/server/EventStreamConsumers") {}
 
-      const counted = (consumer: Consumer, by: number) =>
-        Ref.update(open, (counts) =>
-          HashMap.modifyAt(counts, consumerLabel(consumer), (count) =>
-            Option.filter(Option.some(Option.getOrElse(count, () => 0) + by), (next) => next > 0),
-          ),
-        )
+export const eventStreamConsumersLayer = Layer.effect(
+  EventStreamConsumers,
+  Effect.gen(function* () {
+    const open = yield* Ref.make(HashMap.empty<string, number>())
 
-      const opened = Effect.fn("EventStreamConsumers.opened")(function* (consumer: Consumer) {
-        yield* Effect.annotateCurrentSpan("session.consumer", consumerLabel(consumer))
-        yield* Effect.acquireRelease(counted(consumer, 1), () => counted(consumer, -1))
-      })
+    const counted = (consumer: Consumer, by: number) =>
+      Ref.update(open, (counts) =>
+        HashMap.modifyAt(counts, consumerLabel(consumer), (count) =>
+          Option.filter(Option.some(Option.getOrElse(count, () => 0) + by), (next) => next > 0),
+        ),
+      )
 
-      const streaming = Effect.fn("EventStreamConsumers.streaming")(function* (consumer: Consumer) {
-        yield* Effect.annotateCurrentSpan("session.consumer", consumerLabel(consumer))
+    const opened = Effect.fn("EventStreamConsumers.opened")(function* (consumer: Consumer) {
+      yield* Effect.annotateCurrentSpan("session.consumer", consumerLabel(consumer))
+      yield* Effect.acquireRelease(counted(consumer, 1), () => counted(consumer, -1))
+    })
 
-        return HashMap.has(yield* Ref.get(open), consumerLabel(consumer))
-      })
+    const streaming = Effect.fn("EventStreamConsumers.streaming")(function* (consumer: Consumer) {
+      yield* Effect.annotateCurrentSpan("session.consumer", consumerLabel(consumer))
 
-      return EventStreamConsumers.of({ opened, streaming })
-    }),
-  )
-}
+      return HashMap.has(yield* Ref.get(open), consumerLabel(consumer))
+    })
+
+    return EventStreamConsumers.of({ opened, streaming })
+  }),
+)
 
 type Body<E = SessionEvent> = E extends unknown ? Omit<E, "instanceId" | "seq"> : never
 

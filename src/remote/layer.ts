@@ -1,6 +1,12 @@
-import { Duration, Effect, Layer, Option, Match, Stream, SubscriptionRef } from "effect"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
 
-import { DebugControl } from "@efftui/debug/control.ts"
+import { debugControlLayer } from "@efftui/debug/control.ts"
 import type { Consumer } from "@efftui/debugger/domain.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import type { ClientId } from "@efftui/devtools/domain.ts"
@@ -15,7 +21,7 @@ import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { SessionRequestFailed } from "@efftui/session/error.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 
-import { RemoteSession, requested, serverStatusOf } from "./RemoteSession.ts"
+import { RemoteSession, requested, serverStatusOf, remoteSessionLayer } from "./RemoteSession.ts"
 import type { RemoteAccess, Relocate, RemoteEndpoint } from "./RemoteSession.ts"
 import { remoteDebugAuthority } from "./debugger.ts"
 import {
@@ -28,12 +34,12 @@ import {
 
 const attributed = (consumer: Consumer) => ({ [ConsumerHeader]: consumer })
 
-const unsupported = (operation: string) => Effect.die(new RemoteUnsupported({ operation }))
+const unsupported = (operation: string) => Effect.die(RemoteUnsupported.make({ operation }))
 
 const validInterval = (interval: Duration.Duration) =>
   Duration.isFinite(interval) && Duration.isGreaterThan(interval, Duration.zero)
     ? Effect.succeed(Duration.toMillis(interval))
-    : Effect.fail(new InvalidPollInterval({ interval }))
+    : Effect.fail(InvalidPollInterval.make({ interval }))
 
 const remoteWrites = Layer.effect(
   SessionWrites,
@@ -216,10 +222,12 @@ const remotePoller = Layer.effect(
           Recorded: ({ status, frame }) => Effect.succeed(Refreshed.Recorded({ polled: { status, frame } })),
           Unrecorded: ({ snapshot }) =>
             snapshot === undefined
-              ? Effect.fail(new SessionRequestFailed({ operation: "MetricsPoller.refresh", reason: "InvalidResponse" }))
+              ? Effect.fail(
+                  SessionRequestFailed.make({ operation: "MetricsPoller.refresh", reason: "InvalidResponse" }),
+                )
               : Effect.succeed(Refreshed.Unrecorded({ snapshot })),
           Stalled: () =>
-            Effect.fail(new SessionRequestFailed({ operation: "MetricsPoller.refresh", reason: "InvalidResponse" })),
+            Effect.fail(SessionRequestFailed.make({ operation: "MetricsPoller.refresh", reason: "InvalidResponse" })),
         })
       }),
       setPollInterval: (interval) =>
@@ -246,7 +254,7 @@ const remoteExport = Layer.effect(
  * Requests go through the `HttpClient` the caller provides, to the endpoint `relocate` last found, `endpoint` at first.
  */
 export const remoteServices = (endpoint: RemoteEndpoint, relocate?: Relocate, access?: RemoteAccess) =>
-  Layer.mergeAll(remoteClients, remoteSpans, remotePoller, remoteExport, DebugControl.layer).pipe(
+  Layer.mergeAll(remoteClients, remoteSpans, remotePoller, remoteExport, debugControlLayer).pipe(
     Layer.provideMerge(Layer.merge(remoteWrites, remoteDebugAuthority)),
-    Layer.provideMerge(RemoteSession.layer(endpoint, relocate, access)),
+    Layer.provideMerge(remoteSessionLayer(endpoint, relocate, access)),
   )

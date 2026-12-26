@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test"
-import { Array, Duration, Effect, Exit, Logger, Option, Result, Schema, Scope, Stream } from "effect"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
 
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
@@ -13,13 +22,14 @@ import {
   InspectorTimedOut,
   InspectorUnresponsive,
   InspectorUrl,
+  inspectorClientLayer,
 } from "./InspectorClient.ts"
 import { serveFakeInspector } from "./fixtures/fake-inspector.ts"
 import type { InspectorRequest } from "./fixtures/fake-inspector.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "./fixtures/inspectable-process.ts"
 import type { InspectorRuntime } from "./fixtures/inspectable-process.ts"
 
-const it = testEffect(InspectorClient.layer)
+const it = testEffect(inspectorClientLayer)
 
 const decodeUrl = Schema.decodeUnknownResult(InspectorUrl)
 
@@ -60,7 +70,7 @@ it.live(
 
       const error = yield* inspector.connect(url, { handshakeTimeout: Duration.millis(200) }).pipe(Effect.flip)
 
-      expect(error.reason).toEqual(new InspectorUnresponsive({ url: url.href, timeout: Duration.millis(200) }))
+      expect(error.reason).toEqual(InspectorUnresponsive.make({ url: url.href, timeout: Duration.millis(200) }))
     }),
   debuggeeTestTimeout,
 )
@@ -78,7 +88,7 @@ it.live(
 
       const error = yield* connection.send("Debugger.enable", {}, Schema.Struct({})).pipe(Effect.flip)
 
-      expect(error.reason).toEqual(new InspectorTimedOut({ method: "Debugger.enable", timeout: Duration.millis(200) }))
+      expect(error.reason).toEqual(InspectorTimedOut.make({ method: "Debugger.enable", timeout: Duration.millis(200) }))
     }),
   debuggeeTestTimeout,
 )
@@ -139,7 +149,7 @@ it.live(
       const error = yield* connection.send("Debugger.resume", {}, Schema.Struct({})).pipe(Effect.flip)
 
       expect(error.reason).toEqual(
-        new InspectorCommandFailed({
+        InspectorCommandFailed.make({
           method: "Debugger.resume",
           code: Option.none(),
           detail: Option.some("Debugger agent is not enabled"),
@@ -219,7 +229,7 @@ describe.each<[InspectorRuntime, string]>([
         const error = yield* connection.send("Nope.missing", {}, Anything).pipe(Effect.flip)
 
         expect(error.reason).toEqual(
-          new InspectorCommandFailed({
+          InspectorCommandFailed.make({
             method: "Nope.missing",
             code: Option.some(-32_601),
             detail: Option.some(missingMethodMessage),
@@ -248,8 +258,8 @@ describe.each<[InspectorRuntime, string]>([
           .pipe(Effect.timeout(Duration.seconds(1)), Effect.flip)
 
         expect(error).toEqual(
-          new InspectorError({
-            reason: new InspectorDisconnected({ method: "Runtime.evaluate", cause: Option.none() }),
+          InspectorError.make({
+            reason: InspectorDisconnected.make({ method: "Runtime.evaluate", cause: Option.none() }),
           }),
         )
       }),

@@ -1,7 +1,8 @@
 import { describe, expect } from "bun:test"
-import { Effect, Layer } from "effect"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { spanStores } from "@efftui/testing/remote-session.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
@@ -114,7 +115,7 @@ const scrollCases = [
 
 for (const { where, layer } of spanStores) {
   describe(where, () => {
-    const it = testEffect(Layer.mergeAll(layer, CommandRequests.layer))
+    const it = testEffect(Layer.mergeAll(layer, commandRequestsLayer))
 
     describe("operationsMachine details", () => {
       for (const { change, subject, selectFast, apply, shows } of scrollCases) {

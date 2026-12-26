@@ -1,5 +1,11 @@
-import { Array, Clock, Config, Console, Duration, Effect, Layer } from "effect"
-import { DevTools } from "effect/devtools"
+import * as Array from "effect/Array"
+import * as Clock from "effect/Clock"
+import * as Config from "effect/Config"
+import * as Console from "effect/Console"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as DevTools from "effect/devtools/DevTools"
 
 import { BunRuntime } from "@effect/platform-bun"
 import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"

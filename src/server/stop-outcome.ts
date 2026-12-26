@@ -1,4 +1,9 @@
-import { Effect, FileSystem, Option, Path, pipe, Schema } from "effect"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Schema from "effect/Schema"
 
 import { stateDirectory } from "@efftui/app/state-directory.ts"
 import { Port } from "@efftui/config/Port.ts"
@@ -83,10 +88,10 @@ export const takeStopOutcome = Effect.fn("Session.takeStopOutcome")(function* (s
     return Option.none<typeof StopOutcome.Type>()
   }
 
-  const outcome = yield* pipe(
+  const outcome = yield* Function.pipe(
     encoded.value,
     Schema.decodeEffect(OutcomeJson),
-    Effect.mapError((cause) => new StateUnavailable({ port: session.port, detail: cause.message, cause })),
+    Effect.mapError((cause) => StateUnavailable.make({ port: session.port, detail: cause.message, cause })),
   )
 
   const matches = (identity: SessionIdentity) =>
@@ -98,7 +103,7 @@ export const takeStopOutcome = Effect.fn("Session.takeStopOutcome")(function* (s
   })
 
   if (!namesCapturedSession) {
-    return yield* new StateUnavailable({ port: session.port, detail: `Stop outcome ${file} names another session` })
+    return yield* StateUnavailable.make({ port: session.port, detail: `Stop outcome ${file} names another session` })
   }
 
   yield* fs.remove(file).pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.void))

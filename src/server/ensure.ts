@@ -1,22 +1,20 @@
-import {
-  Array,
-  Clock,
-  Config,
-  Console,
-  Context,
-  DateTime,
-  Deferred,
-  Duration,
-  Effect,
-  FileSystem,
-  Option,
-  Path,
-  Predicate,
-  Record,
-  Ref,
-  Schedule,
-  Schema,
-} from "effect"
+import * as Array from "effect/Array"
+import * as Clock from "effect/Clock"
+import * as Config from "effect/Config"
+import * as Console from "effect/Console"
+import * as Context from "effect/Context"
+import * as DateTime from "effect/DateTime"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Predicate from "effect/Predicate"
+import * as Record from "effect/Record"
+import * as Ref from "effect/Ref"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
 import { spawn } from "node:child_process"
 import type { ChildProcess } from "node:child_process"
 import { closeSync, openSync } from "node:fs"
@@ -122,7 +120,7 @@ export class SessionChanged extends Schema.TaggedError<SessionChanged, { readonl
 }
 
 const stateUnavailable = (port: number) => (error: { readonly message: string }) =>
-  Effect.fail(new StateUnavailable({ port, detail: error.message }))
+  Effect.fail(StateUnavailable.make({ port, detail: error.message }))
 
 const stateFailures = (port: number) => ({
   ConfigError: stateUnavailable(port),
@@ -205,7 +203,7 @@ const terminate = Effect.fn("Session.terminate")(function* (record: SessionRecor
     const current = yield* readSessionRecord(record.port)
 
     if (!Option.exists(current, namesSession(record))) {
-      return yield* new SessionChanged({ port: record.port, id: record.id, pid: record.pid })
+      return yield* SessionChanged.make({ port: record.port, id: record.id, pid: record.pid })
     }
 
     yield* signal(record.pid, name)
@@ -223,7 +221,7 @@ const terminate = Effect.fn("Session.terminate")(function* (record: SessionRecor
     const killed = yield* exited(record.pid, killWait)
 
     if (!killed) {
-      return yield* new SessionStillRunning({ port: record.port, pid: record.pid })
+      return yield* SessionStillRunning.make({ port: record.port, pid: record.pid })
     }
   }
 
@@ -237,7 +235,7 @@ const terminate = Effect.fn("Session.terminate")(function* (record: SessionRecor
       Failed: ({ failure }) => Effect.fail(failure),
     })
   } else if (!forced) {
-    return yield* new SessionStopUnconfirmed({ port: record.port, id: record.id, pid: record.pid })
+    return yield* SessionStopUnconfirmed.make({ port: record.port, id: record.id, pid: record.pid })
   }
 
   return forced
@@ -256,14 +254,14 @@ const spawnServe = Effect.fn("Session.spawnServe")(function* (port: number, log:
   const exit = yield* Deferred.make<{ readonly code: number | null; readonly signal: string | null }, ServeFailed>()
 
   const spawnFailure = (cause: unknown) =>
-    new ServeFailed({ port, exitCode: Option.none(), signal: Option.none(), log, command, cause })
+    ServeFailed.make({ port, exitCode: Option.none(), signal: Option.none(), log, command, cause })
 
   yield* fs.makeDirectory(path.dirname(log), { recursive: true })
 
   const child: ChildProcess = yield* Effect.acquireUseRelease(
     Effect.try({
       try: () => openSync(log, "a", 0o600),
-      catch: (cause) => new StateUnavailable({ port, detail: `open ${log} for append failed`, cause }),
+      catch: (cause) => StateUnavailable.make({ port, detail: `open ${log} for append failed`, cause }),
     }),
     (output) =>
       Effect.try({
@@ -287,7 +285,7 @@ const spawnServe = Effect.fn("Session.spawnServe")(function* (port: number, log:
   if (Predicate.isUndefined(child.pid)) {
     const ended = yield* Deferred.await(exit)
 
-    return yield* new ServeFailed({
+    return yield* ServeFailed.make({
       port,
       exitCode: Option.fromNullOr(ended.code),
       signal: Option.fromNullOr(ended.signal),
@@ -476,7 +474,7 @@ export const ensureSession = Effect.fn("Session.ensure")(
         return yield* Ref.update(progress, (state) => ({ ...state, spawned: Option.none() }))
       }
 
-      return yield* new ServeFailed({
+      return yield* ServeFailed.make({
         port,
         exitCode: Option.fromNullOr(ended.code),
         signal: Option.fromNullOr(ended.signal),
@@ -487,7 +485,7 @@ export const ensureSession = Effect.fn("Session.ensure")(
     const ready = (live: LiveSession) =>
       IngestStatus.match(live.info.ingestStatus, {
         Listening: () => Effect.succeedSome(live),
-        Failed: ({ reason }) => Effect.fail(new IngestUnavailable({ port, reason })),
+        Failed: ({ reason }) => Effect.fail(IngestUnavailable.make({ port, reason })),
         Starting: () => Effect.succeedNone,
         Stopped: () => Effect.succeedNone,
       })
@@ -521,7 +519,7 @@ export const ensureSession = Effect.fn("Session.ensure")(
       const now = yield* Clock.currentTimeMillis
 
       if (now > deadline) {
-        return yield* new EnsureTimedOut({ port, timeout: timings.ready, log })
+        return yield* EnsureTimedOut.make({ port, timeout: timings.ready, log })
       }
 
       return live

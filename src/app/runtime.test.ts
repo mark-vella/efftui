@@ -1,51 +1,50 @@
 import { describe, expect, spyOn } from "bun:test"
-import type { Predicate } from "effect"
-import {
-  Array,
-  Clock,
-  ConfigProvider,
-  Deferred,
-  Duration,
-  Effect,
-  Equal,
-  Exit,
-  Fiber,
-  FileSystem,
-  Layer,
-  Logger,
-  Option,
-  Path,
-  Ref,
-  Schedule,
-  Scope,
-  Stream,
-} from "effect"
-import { constTrue } from "effect/Function"
-import { Socket } from "effect/socket"
-import { TestClock, TestConsole } from "effect/testing"
+import * as Array from "effect/Array"
+import * as Clock from "effect/Clock"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Equal from "effect/Equal"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import type * as Predicate from "effect/Predicate"
+import * as Ref from "effect/Ref"
+import * as Schedule from "effect/Schedule"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as Socket from "effect/socket/Socket"
+import * as TestClock from "effect/testing/TestClock"
+import * as TestConsole from "effect/testing/TestConsole"
 
 import { BunServices } from "@effect/platform-bun"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { DebugAuthority, DebuggerChange, DetachReason } from "@efftui/debugger/DebugAuthority.ts"
 import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
 import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
-import { DevToolsClients, ServerPort } from "@efftui/devtools/clients.ts"
+import { DevToolsClients, ServerPort, devToolsClientsLayer } from "@efftui/devtools/clients.ts"
 import { ServerStatus, Telemetry } from "@efftui/devtools/domain.ts"
 import { spansFromEveryClient } from "@efftui/serve/session.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
+import { appConfigTestLayer, appLayerWith } from "@efftui/testing/app-layer.ts"
 import { it, testEffect } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
 import { sendRawSpans } from "@efftui/testing/raw-client.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { SpanStore, spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { someParent, spanJson, startedAt } from "@efftui/tracer/fixtures.ts"
 
-import { appLayer, appLayerWith } from "./runtime.ts"
+import { appLayer } from "./runtime.ts"
 
 const itWithFiles = testEffect(BunServices.layer)
 
-const recordingTerminal = Terminal.layerRecording(Ref.makeUnsafe<ReadonlyArray<string>>([]))
+const recordingTerminal = terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([]))
 
 const onAppLayer = Effect.fnUntraced(function* <A, E>(
   program: (logFile: string) => Effect.Effect<A, E, DevToolsClients>,
@@ -178,7 +177,7 @@ describe("appLayer", () => {
         const refused = yield* Effect.flip(connectApp(`ws://127.0.0.1:${port}/`))
 
         return { connectedClients: Option.map(connected, (view) => view.clients.length), refused: refused.message }
-      }).pipe(Effect.scoped, Effect.provide(appLayerWith(AppConfig.layerTest({ server: { host: "127.0.0.2", port } }))))
+      }).pipe(Effect.scoped, Effect.provide(appLayerWith(appConfigTestLayer({ server: { host: "127.0.0.2", port } }))))
 
       expect(outcome).toEqual({ connectedClients: Option.some(1), refused: "An error occurred during Open" })
     }),
@@ -208,7 +207,7 @@ describe("appLayer", () => {
           }),
         ),
       )
-    }).pipe(Effect.provide(appLayerWith(AppConfig.layerTest({ debugger: { agentIdleTimeout: 60 } })))),
+    }).pipe(Effect.provide(appLayerWith(appConfigTestLayer({ debugger: { agentIdleTimeout: 60 } })))),
   )
 })
 
@@ -239,11 +238,11 @@ const storeHeldAt = (hold: Hold) =>
           ).pipe(Effect.andThen(store.ingest(telemetry))),
       }),
     ),
-  ).pipe(Layer.provide(SpanStore.layer))
+  ).pipe(Layer.provide(spanStoreLayer))
 
 const spansFromClientsHeldAt = (hold: Hold) =>
   spansFromEveryClient.pipe(
-    Layer.provideMerge(Layer.mergeAll(storeHeldAt(hold), DevToolsClients.layer)),
+    Layer.provideMerge(Layer.mergeAll(storeHeldAt(hold), devToolsClientsLayer)),
     Layer.provideMerge(Logger.layer([])),
   )
 
@@ -338,7 +337,7 @@ describe("spansFromEveryClient", () => {
         const testScope = yield* Effect.scope
         const goneScope = yield* Scope.fork(testScope)
 
-        const published = yield* Effect.forkScoped(firstWhere(clients.departures, constTrue))
+        const published = yield* Effect.forkScoped(firstWhere(clients.departures, Function.constTrue))
 
         yield* sendRawSpans(port, "gone-app", [running("gone")]).pipe(Scope.provide(goneScope))
         yield* treeWhere((tree) => Option.isSome(SpanTree.find(tree, "gone")))
@@ -363,7 +362,7 @@ describe("spansFromEveryClient", () => {
 
   it.live("stopping the server completes while the store takes neither reports nor departures", () =>
     Effect.gen(function* () {
-      const hold = yield* holdAt(constTrue)
+      const hold = yield* holdAt(Function.constTrue)
 
       yield* Effect.gen(function* () {
         const clients = yield* DevToolsClients
@@ -371,7 +370,7 @@ describe("spansFromEveryClient", () => {
         const testScope = yield* Effect.scope
         const goneScope = yield* Scope.fork(testScope)
 
-        const departed = yield* Effect.forkScoped(firstWhere(clients.departures, constTrue))
+        const departed = yield* Effect.forkScoped(firstWhere(clients.departures, Function.constTrue))
 
         yield* sendRawSpans(port, "gone-app", [running("gone")]).pipe(Scope.provide(goneScope))
         yield* Deferred.await(hold.reached)
@@ -380,7 +379,7 @@ describe("spansFromEveryClient", () => {
         yield* sendRawSpans(port, "staying-app", [running("staying")])
 
         const stopped = yield* clients.stop.pipe(Effect.timeoutOption("2 seconds"))
-        const view = yield* firstWhere(clients.clients, constTrue)
+        const view = yield* firstWhere(clients.clients, Function.constTrue)
 
         expect(stopped).toEqual(Option.some(undefined))
         expect(view.clients).toEqual([])

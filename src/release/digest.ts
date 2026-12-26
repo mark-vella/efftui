@@ -1,6 +1,6 @@
-import { Effect } from "effect"
-import { Digest } from "effect/crypto"
-import { Hex } from "effect/encoding"
+import * as Effect from "effect/Effect"
+import * as Digest from "effect/crypto/Digest"
+import * as Hex from "effect/encoding/Hex"
 
 import { Sha256 } from "./github/schema.ts"
 

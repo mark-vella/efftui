@@ -1,7 +1,14 @@
 import { describe, expect } from "bun:test"
-import { Array, Clock, Duration, Effect, Option, Queue, Stream, SubscriptionRef } from "effect"
+import * as Array from "effect/Array"
+import * as Clock from "effect/Clock"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Queue from "effect/Queue"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
 
-import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
+import { debugAuthorityLayer } from "@efftui/debugger/DebugAuthority.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -63,7 +70,7 @@ describe("the remote connection", () => {
     }),
   )
 
-  testEffect(remoteOverSession({}, DebugAuthority.layer, { capacity: 2 })).live(
+  testEffect(remoteOverSession({}, debugAuthorityLayer, { capacity: 2 })).live(
     "a reader that falls behind reconnects at once and reads the session's current state",
     () =>
       Effect.gen(function* () {
@@ -100,7 +107,7 @@ describe("the remote connection", () => {
       }),
   )
 
-  testEffect(remoteOverSession({}, DebugAuthority.layer, { heartbeat: Duration.hours(1), timings: quick })).live(
+  testEffect(remoteOverSession({}, debugAuthorityLayer, { heartbeat: Duration.hours(1), timings: quick })).live(
     "a stream that sends nothing for the stall bound is dropped and connected again",
     () =>
       Effect.gen(function* () {

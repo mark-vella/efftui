@@ -1,22 +1,21 @@
 import { describe, expect } from "bun:test"
-import {
-  Array,
-  ConfigProvider,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Fiber,
-  FileSystem,
-  Option,
-  Order,
-  Path,
-  Ref,
-  Scope,
-  Stream,
-  Match,
-} from "effect"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import * as Array from "effect/Array"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as FileSystem from "effect/FileSystem"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Path from "effect/Path"
+import * as Ref from "effect/Ref"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -73,7 +72,7 @@ describe("acquireStartLock", () => {
 
       const error = yield* Effect.scoped(lockIn(stateHome)).pipe(Effect.flip)
 
-      expect(error).toEqual(new StartLockHeld({ lock: lockFile, holderPid: Option.some(Pid.make(holder.pid)) }))
+      expect(error).toEqual(StartLockHeld.make({ lock: lockFile, holderPid: Option.some(Pid.make(holder.pid)) }))
       expect(error.message).toBe(`The start lock ${lockFile} is held by process ${holder.pid}`)
       expect(Array.sort(yield* fs.readDirectory(directory), Order.String)).toEqual([`${port}.lock`])
       expect(yield* fs.readFileString(lockFile)).toBe(`${holder.pid}`)
@@ -187,7 +186,7 @@ describe("acquireStartLock", () => {
       )
 
       expect(yield* Deferred.isDone(nextHolderTookTheLock)).toBe(true)
-      expect(error).toEqual(new StartLockHeld({ lock: lockFile, holderPid: Option.some(Pid.make(process.pid)) }))
+      expect(error).toEqual(StartLockHeld.make({ lock: lockFile, holderPid: Option.some(Pid.make(process.pid)) }))
       expect(yield* fs.readFileString(lockFile)).toBe(`${process.pid}`)
 
       yield* Scope.close(nextHolder, Exit.void)

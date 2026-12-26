@@ -1,13 +1,18 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { Array, Deferred, Duration, Effect, Layer, Option, Ref } from "effect"
+import * as Array from "effect/Array"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
 
-import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { DebuggeeState, FiberNotFound, InstrumentationFailed, RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
 import type { FiberId, Variable } from "@efftui/debugger/EffectDebugger.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
+import { appConfigTestLayer, appLayerOn, appLayerWith } from "@efftui/testing/app-layer.ts"
 import {
   frameShowing,
   letTimePass,
@@ -205,11 +210,7 @@ describe("the debug details region", () => {
   test("y on a wrapped value line copies the whole raw value, line breaks included", async () => {
     const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
 
-    const setup = await openPaused(
-      "context",
-      { width: 160, height: 40 },
-      appLayerOn(0, Terminal.layerRecording(copies)),
-    )
+    const setup = await openPaused("context", { width: 160, height: 40 }, appLayerOn(0, terminalRecordingLayer(copies)))
 
     await pressEach(setup, ["TAB", ...Array.makeBy(10, (): Key => "j")])
     await press(setup, "y")
@@ -227,7 +228,7 @@ describe("the debug details region", () => {
 })
 
 const remapped = appLayerWith(
-  AppConfig.layerTest({
+  appConfigTestLayer({
     server: { port: 0 },
     keybinds: { fiber_interrupt: "d", tree_toggle: "space", debug_pause_resume: "<leader>r" },
   }),
@@ -240,7 +241,9 @@ describe("remapped debug keys", () => {
     const session = {
       ...checkoutSession,
       interruptFiber: (id: FiberId) =>
-        Ref.update(interrupted, Array.append(id)).pipe(Effect.andThen(Effect.fail(new FiberNotFound({ fiberId: id })))),
+        Ref.update(interrupted, Array.append(id)).pipe(
+          Effect.andThen(Effect.fail(FiberNotFound.make({ fiberId: id }))),
+        ),
     }
 
     const setup = await startSession(attachableTo(session, { base: remapped }), { width: 160, height: 40 })
@@ -303,7 +306,7 @@ describe("the debug sections at narrow sizes", () => {
   })
 })
 
-const themed = (theme: BuiltInThemeId) => appLayerWith(AppConfig.layerTest({ theme, server: { port: 0 } }))
+const themed = (theme: BuiltInThemeId) => appLayerWith(appConfigTestLayer({ theme, server: { port: 0 } }))
 
 const illegibleText = (setup: TestRendererSetup) =>
   Array.filter(
@@ -357,7 +360,7 @@ describe("the Fibers cursor", () => {
             : Array.getSomes(Array.map([fourth, third, second, first], Option.fromNullishOr)),
         ),
       ),
-      interruptFiber: (fiberId: FiberId) => Effect.fail(new FiberNotFound({ fiberId })),
+      interruptFiber: (fiberId: FiberId) => Effect.fail(FiberNotFound.make({ fiberId })),
     }
 
     const setup = await startSession(attachableTo(session), { width: 160, height: 40 })
@@ -415,7 +418,7 @@ describe("the debug notice over a long file name and pause reason", () => {
     "at $width x $height, paused on $pause, leaves out what does not fit whole and keeps the location in details",
     async ({ width, height, session, state, notice, location }) => {
       const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
-      const base = appLayerOn(0, Terminal.layerRecording(copies))
+      const base = appLayerOn(0, terminalRecordingLayer(copies))
       const setup = await startSession(attachableTo(session, { base, state }), { width, height })
 
       await attachArmed(setup)
@@ -437,7 +440,7 @@ describe("the debug notice over a long file name and pause reason", () => {
 const revealFails = {
   ...checkoutSession,
   takePauseReveal: Effect.fail(
-    new InstrumentationFailed({ operation: "takePauseReveal", detail: "injected evaluate rejection" }),
+    InstrumentationFailed.make({ operation: "takePauseReveal", detail: "injected evaluate rejection" }),
   ),
 }
 
@@ -497,7 +500,7 @@ describe("the Fibers details over a recapture while Fibers is hidden", () => {
       interruptFiber: () => Deferred.await(interrupted),
     }
 
-    const base = appLayerOn(0, Terminal.layerRecording(copies))
+    const base = appLayerOn(0, terminalRecordingLayer(copies))
     const setup = await startSession(attachableTo(session, { base }), { width: 160, height: 40 })
 
     await attachArmed(setup)

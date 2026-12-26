@@ -1,4 +1,6 @@
-import { Array, Option, pipe } from "effect"
+import * as Array from "effect/Array"
+import * as Function from "effect/Function"
+import * as Option from "effect/Option"
 import { Fragment } from "react"
 
 import { useAtomSuspense } from "@effect/atom-react"
@@ -71,7 +73,7 @@ const StatusRow = ({
   const state = serverState(theme, server)
 
   const segments = [
-    ...(pipe(server, ServerView.isAnyOf(["Listening"])) ? [plural(clientCount, "client")] : []),
+    ...(Function.pipe(server, ServerView.isAnyOf(["Listening"])) ? [plural(clientCount, "client")] : []),
     ...countSegments(counts),
   ]
 

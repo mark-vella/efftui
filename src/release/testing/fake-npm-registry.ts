@@ -1,5 +1,16 @@
-import { Array, ConfigProvider, Context, Effect, Layer, Option, Record, Ref, Schema } from "effect"
-import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http"
+import * as Array from "effect/Array"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as HttpRouter from "effect/http/HttpRouter"
+import * as HttpServer from "effect/http/HttpServer"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
 
 import { BunHttpServer } from "@effect/platform-bun"
 
@@ -46,135 +57,133 @@ export class FakeNpmRegistry extends Context.Service<
     /** An `.npmrc` that sends `fakeNpmToken` to this registry. */
     readonly npmrc: string
   }
->()("efftui/release/testing/FakeNpmRegistry") {
-  static readonly layer = Layer.unwrap(
-    Effect.gen(function* () {
-      const url = `${yield* HttpServer.addressFormattedWith(Effect.succeed)}/`
+>()("efftui/release/testing/FakeNpmRegistry") {}
 
-      const state = yield* Ref.make<State>({
-        published: [],
-        puts: [],
-        requests: [],
-        failingPut: Option.none(),
+export const fakeNpmRegistryLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    const url = `${yield* HttpServer.addressFormattedWith(Effect.succeed)}/`
+
+    const state = yield* Ref.make<State>({
+      published: [],
+      puts: [],
+      requests: [],
+      failingPut: Option.none(),
+    })
+
+    const versionsOf = (name: string) =>
+      Ref.get(state).pipe(
+        Effect.map((current) => Array.filter(current.published, (published) => published.name === name)),
+      )
+
+    const packument = Effect.gen(function* () {
+      const name = yield* packageName
+      const versions = yield* versionsOf(name)
+
+      return Array.match(versions, {
+        onEmpty: () => notFound,
+        onNonEmpty: (found) =>
+          HttpServerResponse.jsonUnsafe({
+            name,
+            "dist-tags": { latest: Array.lastNonEmpty(found).version },
+            versions: Record.fromEntries(Array.map(found, (published) => [published.version, published])),
+          }),
       })
+    })
 
-      const versionsOf = (name: string) =>
-        Ref.get(state).pipe(
-          Effect.map((current) => Array.filter(current.published, (published) => published.name === name)),
-        )
+    const version = Effect.gen(function* () {
+      const name = yield* packageName
+      const params = yield* HttpRouter.params
+      const requestedVersion = params.version ?? ""
+      const versions = yield* versionsOf(name)
 
-      const packument = Effect.gen(function* () {
-        const name = yield* packageName
-        const versions = yield* versionsOf(name)
+      return Option.match(
+        Array.findFirst(versions, (published) => published.version === requestedVersion),
+        { onNone: () => notFound, onSome: (published) => HttpServerResponse.jsonUnsafe(published) },
+      )
+    })
 
-        return Array.match(versions, {
-          onEmpty: () => notFound,
-          onNonEmpty: (found) =>
-            HttpServerResponse.jsonUnsafe({
-              name,
-              "dist-tags": { latest: Array.lastNonEmpty(found).version },
-              versions: Record.fromEntries(Array.map(found, (published) => [published.version, published])),
-            }),
-        })
-      })
+    const publish = Effect.gen(function* () {
+      const body = yield* HttpServerRequest.schemaBodyJson(PublishBody)
+      const versions = Record.keys(body.versions)
 
-      const version = Effect.gen(function* () {
-        const name = yield* packageName
-        const params = yield* HttpRouter.params
-        const requestedVersion = params.version ?? ""
-        const versions = yield* versionsOf(name)
+      const put: RecordedPut = {
+        name: body.name,
+        version: Array.join(versions, ","),
+        distTags: Record.keys(body["dist-tags"]),
+      }
 
-        return Option.match(
-          Array.findFirst(versions, (published) => published.version === requestedVersion),
-          { onNone: () => notFound, onSome: (published) => HttpServerResponse.jsonUnsafe(published) },
-        )
-      })
-
-      const publish = Effect.gen(function* () {
-        const body = yield* HttpServerRequest.schemaBodyJson(PublishBody)
-        const versions = Record.keys(body.versions)
-
-        const put: RecordedPut = {
-          name: body.name,
-          version: Array.join(versions, ","),
-          distTags: Record.keys(body["dist-tags"]),
-        }
-
-        const rejected = yield* Ref.modify(state, (current): [boolean, State] => [
-          Option.contains(current.failingPut, current.puts.length + 1),
-          { ...current, puts: [...current.puts, put] },
-        ])
-
-        if (rejected) {
-          return HttpServerResponse.jsonUnsafe({ error: "rejected by the fake" }, { status: 400 })
-        }
-
-        const existing = yield* versionsOf(body.name)
-
-        if (Array.some(existing, (published) => Array.contains(versions, published.version))) {
-          return HttpServerResponse.jsonUnsafe(
-            { error: "You cannot publish over the previously published versions" },
-            { status: 403 },
-          )
-        }
-
-        yield* Ref.update(state, (current) => ({
-          ...current,
-          published: [
-            ...current.published,
-            ...Array.map(versions, (published) => ({ name: body.name, version: published })),
-          ],
-        }))
-
-        return HttpServerResponse.jsonUnsafe({ ok: true }, { status: 201 })
-      })
-
-      const routes = HttpRouter.addAll([
-        HttpRouter.route("GET", "/:name", packument),
-        HttpRouter.route("GET", "/:name/:version", version),
-        HttpRouter.route("PUT", "/:name", publish),
+      const rejected = yield* Ref.modify(state, (current): [boolean, State] => [
+        Option.contains(current.failingPut, current.puts.length + 1),
+        { ...current, puts: [...current.puts, put] },
       ])
 
-      const record = Effect.fnUntraced(function* <E, R>(
-        app: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
-      ) {
-        const request = yield* HttpServerRequest.HttpServerRequest
+      if (rejected) {
+        return HttpServerResponse.jsonUnsafe({ error: "rejected by the fake" }, { status: 400 })
+      }
 
-        yield* Ref.update(state, (current) => ({
+      const existing = yield* versionsOf(body.name)
+
+      if (Array.some(existing, (published) => Array.contains(versions, published.version))) {
+        return HttpServerResponse.jsonUnsafe(
+          { error: "You cannot publish over the previously published versions" },
+          { status: 403 },
+        )
+      }
+
+      yield* Ref.update(state, (current) => ({
+        ...current,
+        published: [
+          ...current.published,
+          ...Array.map(versions, (published) => ({ name: body.name, version: published })),
+        ],
+      }))
+
+      return HttpServerResponse.jsonUnsafe({ ok: true }, { status: 201 })
+    })
+
+    const routes = HttpRouter.addAll([
+      HttpRouter.route("GET", "/:name", packument),
+      HttpRouter.route("GET", "/:name/:version", version),
+      HttpRouter.route("PUT", "/:name", publish),
+    ])
+
+    const record = Effect.fnUntraced(function* <E, R>(app: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) {
+      const request = yield* HttpServerRequest.HttpServerRequest
+
+      yield* Ref.update(state, (current) => ({
+        ...current,
+        requests: [...current.requests, `${request.method} ${request.url}`],
+      }))
+
+      return yield* app
+    })
+
+    const host = url.replace(/^https?:/, "")
+
+    const fake = FakeNpmRegistry.of({
+      url,
+      puts: Ref.get(state).pipe(Effect.map((current) => current.puts)),
+      requests: Ref.get(state).pipe(Effect.map((current) => current.requests)),
+      rejectPut: (count) => Ref.update(state, (current) => ({ ...current, failingPut: Option.some(count) })),
+      deprecate: (name, deprecatedVersion) =>
+        Ref.update(state, (current) => ({
           ...current,
-          requests: [...current.requests, `${request.method} ${request.url}`],
-        }))
+          published: Array.map(current.published, (published) =>
+            published.name === name && published.version === deprecatedVersion
+              ? { ...published, deprecated: "deprecated by the fake" }
+              : published,
+          ),
+        })),
+      npmrc: `registry=${url}\n@markvella:registry=${url}\n${host}:_authToken=${fakeNpmToken}\n`,
+    })
 
-        return yield* app
-      })
-
-      const host = url.replace(/^https?:/, "")
-
-      const fake = FakeNpmRegistry.of({
-        url,
-        puts: Ref.get(state).pipe(Effect.map((current) => current.puts)),
-        requests: Ref.get(state).pipe(Effect.map((current) => current.requests)),
-        rejectPut: (count) => Ref.update(state, (current) => ({ ...current, failingPut: Option.some(count) })),
-        deprecate: (name, deprecatedVersion) =>
-          Ref.update(state, (current) => ({
-            ...current,
-            published: Array.map(current.published, (published) =>
-              published.name === name && published.version === deprecatedVersion
-                ? { ...published, deprecated: "deprecated by the fake" }
-                : published,
-            ),
-          })),
-        npmrc: `registry=${url}\n@markvella:registry=${url}\n${host}:_authToken=${fakeNpmToken}\n`,
-      })
-
-      return Layer.mergeAll(
-        Layer.succeed(FakeNpmRegistry, fake),
-        HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true, middleware: record }),
-        ConfigProvider.layerAdd(
-          ConfigProvider.fromUnknown({ EFFTUI_NPM_REGISTRY: url, EFFTUI_NPM_PROVENANCE: "false" }),
-          { asPrimary: true },
-        ),
-      )
-    }),
-  ).pipe(Layer.provideMerge(BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 })))
-}
+    return Layer.mergeAll(
+      Layer.succeed(FakeNpmRegistry, fake),
+      HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true, middleware: record }),
+      ConfigProvider.layerAdd(
+        ConfigProvider.fromUnknown({ EFFTUI_NPM_REGISTRY: url, EFFTUI_NPM_PROVENANCE: "false" }),
+        { asPrimary: true },
+      ),
+    )
+  }),
+).pipe(Layer.provideMerge(BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 })))

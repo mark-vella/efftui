@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { DateTime, Option } from "effect"
+import * as DateTime from "effect/DateTime"
+import * as Option from "effect/Option"
 
 import { ClientId } from "@efftui/devtools/domain.ts"
 

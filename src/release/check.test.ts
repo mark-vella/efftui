@@ -1,5 +1,9 @@
 import { describe, expect } from "bun:test"
-import { Effect, FileSystem, Layer, Option, Path } from "effect"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
 
 import { Git } from "@efftui/release/git/Git.ts"
 import { GitHub } from "@efftui/release/github/GitHub.ts"
@@ -7,14 +11,14 @@ import { releaseServices } from "@efftui/release/testing/release-services.ts"
 import { stubCheckout } from "@efftui/release/testing/stub-binary.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { Release } from "./Release.ts"
+import { Release, releaseLayer } from "./Release.ts"
 import { CheckFailed, TagMismatch } from "./error.ts"
 
 const it = testEffect(releaseServices)
 
 const checkIn = (root: string, tag: Option.Option<string>) =>
   Release.use((release) => release.check({ tag })).pipe(
-    Effect.provide(Release.layer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
+    Effect.provide(releaseLayer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
   )
 
 const scripts = ["gate", "perf:cpu"]
@@ -89,7 +93,7 @@ describe("release check", () => {
 
         const error = yield* checkIn(checkout.root, Option.none()).pipe(Effect.flip)
 
-        expect(error).toEqual(new CheckFailed({ check: "gate", exitCode: 1 }))
+        expect(error).toEqual(CheckFailed.make({ check: "gate", exitCode: 1 }))
         expect((yield* checkout.recorded).map(({ script }) => script)).toEqual(["gate"])
       }),
     30_000,
@@ -102,7 +106,7 @@ describe("release check", () => {
 
       const error = yield* checkIn(checkout.root, Option.some("v0.0.1")).pipe(Effect.flip)
 
-      expect(error).toEqual(new TagMismatch({ tag: "v0.0.1", version: "9.9.9" }))
+      expect(error).toEqual(TagMismatch.make({ tag: "v0.0.1", version: "9.9.9" }))
       expect(yield* fs.exists(checkout.log)).toBe(false)
     }),
   )

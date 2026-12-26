@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { Array, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Option from "effect/Option"
 
 import { Comparison, sameNameComparison } from "./Comparison.ts"
 import * as SpanTree from "./SpanTree.ts"

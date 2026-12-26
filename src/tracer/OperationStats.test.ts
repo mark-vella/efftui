@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { Array, Option, Order, String } from "effect"
+import * as Array from "effect/Array"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as String from "effect/String"
 
 import * as DurationBuckets from "./DurationBuckets.ts"
 import { errorRate, operations, subtreeStats } from "./OperationStats.ts"

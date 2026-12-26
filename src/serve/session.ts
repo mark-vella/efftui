@@ -1,12 +1,16 @@
-import { Context, Duration, Effect, Layer, Stream } from "effect"
+import * as Context from "effect/Context"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Stream from "effect/Stream"
 
 import { SessionConfig } from "@efftui/config/SessionConfig.ts"
-import { AgentIdleTimeout, DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
-import { DevToolsClients, ServerHost, ServerPort } from "@efftui/devtools/clients.ts"
-import { InitialPollInterval, MetricsPoller } from "@efftui/metrics/poller.ts"
-import { SessionExport } from "@efftui/session/SessionExport.ts"
-import { SessionWrites } from "@efftui/session/SessionWrites.ts"
-import { SpanStore } from "@efftui/tracer/SpanStore.ts"
+import { AgentIdleTimeout, debugAuthorityLayer } from "@efftui/debugger/DebugAuthority.ts"
+import { DevToolsClients, ServerHost, ServerPort, devToolsClientsLayer } from "@efftui/devtools/clients.ts"
+import { InitialPollInterval, metricsPollerLayer } from "@efftui/metrics/poller.ts"
+import { sessionExportLayer } from "@efftui/session/SessionExport.ts"
+import { sessionWritesLayer } from "@efftui/session/SessionWrites.ts"
+import { SpanStore, spanStoreLayer } from "@efftui/tracer/SpanStore.ts"
 
 export const spansFromEveryClient = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -18,16 +22,16 @@ export const spansFromEveryClient = Layer.effectDiscard(
   }),
 )
 
-const collection = Layer.mergeAll(SpanStore.layer, MetricsPoller.layer, DebugAuthority.layer).pipe(
-  Layer.provideMerge(DevToolsClients.layer),
+const collection = Layer.mergeAll(spanStoreLayer, metricsPollerLayer, debugAuthorityLayer).pipe(
+  Layer.provideMerge(devToolsClientsLayer),
 )
 
 /**
  * What a session collects and who may change it, without a terminal or a renderer: the DevTools clients and their
  * spans and metrics, the debugger authority, the shared writes and the export. The TUI and `efftui serve` both build it.
  */
-export const sessionServices = SessionWrites.layer.pipe(
-  Layer.provideMerge(SessionExport.layer),
+export const sessionServices = sessionWritesLayer.pipe(
+  Layer.provideMerge(sessionExportLayer),
   Layer.provideMerge(spansFromEveryClient.pipe(Layer.provideMerge(collection))),
 )
 

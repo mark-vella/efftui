@@ -1,7 +1,17 @@
 import { expect } from "bun:test"
-import { Context, Duration, Effect, Layer, Option, Ref, Schema, Stream, Struct } from "effect"
-import { Sse } from "effect/encoding"
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
+import * as Context from "effect/Context"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as Struct from "effect/Struct"
+import * as Sse from "effect/encoding/Sse"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientResponse from "effect/http/HttpClientResponse"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { SessionEvent, SessionInfo } from "@efftui/server/Api.ts"
@@ -13,7 +23,7 @@ import { sessionApi } from "@efftui/testing/session-api.ts"
 
 import packageJson from "#package.json" with { type: "json" }
 
-import { RemoteSession, RemoteTimings } from "./RemoteSession.ts"
+import { RemoteSession, RemoteTimings, remoteSessionLayer } from "./RemoteSession.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
@@ -97,10 +107,7 @@ it.live("an undecodable snapshot fails promptly with versions, endpoint and an e
     const timings = { ...RemoteTimings.defaultValue(), connect: Duration.millis(200), request: Duration.millis(500) }
 
     const error = yield* Layer.build(
-      RemoteSession.layer(endpoint).pipe(
-        Layer.provide(wire.http),
-        Layer.provide(Layer.succeed(RemoteTimings, timings)),
-      ),
+      remoteSessionLayer(endpoint).pipe(Layer.provide(wire.http), Layer.provide(Layer.succeed(RemoteTimings, timings))),
     ).pipe(Effect.flip, Effect.timeout("500 millis"))
 
     expect(error).toHaveProperty("_tag", "Remote.SessionIncompatible")
@@ -126,7 +133,7 @@ it.live("an undecodable event after attachment ends the remote lifetime without 
     yield* writes.startServer(tuiConsumer)
 
     const wire = yield* incompatibleWire("event")
-    const context = yield* Layer.build(RemoteSession.layer(endpoint).pipe(Layer.provide(wire.http)))
+    const context = yield* Layer.build(remoteSessionLayer(endpoint).pipe(Layer.provide(wire.http)))
     const remote = Context.get(context, RemoteSession)
 
     yield* writes.setPolling(tuiConsumer, { interval: Option.some(Duration.millis(750)), paused: Option.none() })

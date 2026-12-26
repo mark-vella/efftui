@@ -1,21 +1,22 @@
-import {
-  Array,
-  Cause,
-  Console,
-  Context,
-  Data,
-  Duration,
-  Effect,
-  Option,
-  Predicate,
-  Redacted,
-  Ref,
-  Schema,
-  Stream,
-} from "effect"
-import type { Sse } from "effect/encoding"
-import { HttpClient, HttpClientError, HttpClientRequest } from "effect/http"
-import { HttpApiClient, HttpApiMiddleware } from "effect/http-api"
+import * as Array from "effect/Array"
+import * as Cause from "effect/Cause"
+import * as Console from "effect/Console"
+import * as Context from "effect/Context"
+import * as Data from "effect/Data"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
+import * as Redacted from "effect/Redacted"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import type * as Sse from "effect/encoding/Sse"
+import * as HttpApiClient from "effect/http-api/HttpApiClient"
+import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientError from "effect/http/HttpClientError"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
 
 import { printingNothing } from "@efftui/cli/agent.ts"
 import { InvalidEventTopics } from "@efftui/cli/errors.ts"
@@ -124,6 +125,7 @@ const connection = Effect.fnUntraced(function* (
       }),
     ),
   }).pipe(
+    // The layer hands this record's password to the client middleware and holds no resource.
     Effect.provide(
       HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
         next(HttpClientRequest.basicAuth(request, Username, password)),
@@ -245,7 +247,7 @@ export const printEvents = Effect.fn("Cli.events")(function* (target: SessionTar
     onNone: () => Effect.succeedNone,
     onSome: (list) =>
       Schema.decodeEffect(EventTopics)(list).pipe(
-        Effect.mapError(() => new InvalidEventTopics({ topics: list })),
+        Effect.mapError(() => InvalidEventTopics.make({ topics: list })),
         Effect.asSome,
       ),
   })

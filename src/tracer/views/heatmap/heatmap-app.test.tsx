@@ -1,10 +1,16 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { Array, Deferred, Duration, Effect, Equal, Layer, Option, Ref } from "effect"
+import * as Array from "effect/Array"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Equal from "effect/Equal"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
 
-import { appLayerWith } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
-import { Terminal } from "@efftui/terminal/Terminal.ts"
+import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
+import { appConfigTestLayer, appLayerWith } from "@efftui/testing/app-layer.ts"
 import { frameShowing, noticeRow, press, pressEach, startSession, statusRow } from "@efftui/testing/app-session.ts"
 import { framedRows } from "@efftui/testing/frames.ts"
 import { builtInThemes } from "@efftui/theme/catalog.ts"
@@ -42,7 +48,7 @@ const tracing = (
     SpanStore.use((store) => Effect.forEach(traced, (message) => store.ingest(reported(message)), { discard: true })),
   ).pipe(
     Layer.provideMerge(
-      appLayerWith(AppConfig.layerTest({ theme, server: { port: 0 } }), Terminal.layerRecording(copies)),
+      appLayerWith(appConfigTestLayer({ theme, server: { port: 0 } }), terminalRecordingLayer(copies)),
     ),
   )
 
@@ -364,8 +370,8 @@ describe("the Tracer's Heatmap view", () => {
       ).pipe(
         Layer.provideMerge(
           appLayerWith(
-            AppConfig.layerTest({ theme: "tokyo-night", server: { port: 0 }, keybinds: { heatmap_busiest: "b" } }),
-            Terminal.layerRecording(copies),
+            appConfigTestLayer({ theme: "tokyo-night", server: { port: 0 }, keybinds: { heatmap_busiest: "b" } }),
+            terminalRecordingLayer(copies),
           ),
         ),
       ),

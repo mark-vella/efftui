@@ -1,9 +1,11 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { Array, Duration, Layer, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 
-import { appLayerWith } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
+import { appConfigTestLayer, appLayerWith } from "@efftui/testing/app-layer.ts"
 import { frameShowing, inOrder, press, startSession } from "@efftui/testing/app-session.ts"
 import type { Key } from "@efftui/testing/app-session.ts"
 import { counter, frequency, gauge, observedHistogram, polledMetrics, summary } from "@efftui/testing/metrics-app.ts"
@@ -42,7 +44,7 @@ const poll = (n: number) => [
 
 const layerFor = (theme: BuiltInThemeId) =>
   polledMetrics([poll(1), poll(2), poll(3)], { client: ClientId.make(1), every: Duration.millis(500) }).pipe(
-    Layer.provideMerge(appLayerWith(AppConfig.layerTest({ theme, server: { port: 0 } }))),
+    Layer.provideMerge(appLayerWith(appConfigTestLayer({ theme, server: { port: 0 } }))),
   )
 
 const spans = (setup: TestRendererSetup) => setup.captureSpans().lines.flatMap((line) => line.spans)

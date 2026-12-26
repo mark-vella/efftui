@@ -1,17 +1,24 @@
-import { DateTime, Duration, Effect, Layer, Option, Schedule, Schema, Stream } from "effect"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 
 import { BunCrypto } from "@effect/platform-bun"
-import { appLayerOn } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { DebugControl } from "@efftui/debug/control.ts"
+import { DebugControl, debugControlLayer } from "@efftui/debug/control.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
-import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
+import { DebugAuthority, debugAuthorityWithoutDependenciesLayer } from "@efftui/debugger/DebugAuthority.ts"
 import type { Consumer } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState, FiberId, RemoteObjectId, RemoteValue, SpanFrame } from "@efftui/debugger/EffectDebugger.ts"
 import type { DebugSession, FiberInfo, Variable } from "@efftui/debugger/EffectDebugger.ts"
 import { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
 import { serveConsumer } from "@efftui/session/consumer.ts"
 
+import { appLayerOn } from "./app-layer.ts"
 import { remoteOverSession } from "./remote-session.ts"
 
 export const raisedAt = { path: "/home/someone/projects/shop/src/payment.ts", line: 84, column: 12 }
@@ -105,8 +112,8 @@ export const checkoutUrl = Schema.decodeSync(InspectorUrl)("ws://127.0.0.1:9229/
 type Debugging = { readonly state?: DebuggeeState; readonly pauseOnDefects?: boolean }
 
 export const debugThrough = (current: CurrentSession["Service"]) =>
-  Layer.fresh(DebugControl.layer).pipe(
-    Layer.provideMerge(Layer.fresh(DebugAuthority.layerWithoutDependencies)),
+  Layer.fresh(debugControlLayer).pipe(
+    Layer.provideMerge(Layer.fresh(debugAuthorityWithoutDependenciesLayer)),
     Layer.provide([Layer.succeed(CurrentSession, current), BunCrypto.layer]),
   )
 
@@ -114,7 +121,7 @@ export const debugThrough = (current: CurrentSession["Service"]) =>
 export const remoteDebugThrough = (current: CurrentSession["Service"]) =>
   remoteOverSession(
     {},
-    Layer.fresh(DebugAuthority.layerWithoutDependencies).pipe(
+    Layer.fresh(debugAuthorityWithoutDependenciesLayer).pipe(
       Layer.provide([Layer.succeed(CurrentSession, current), BunCrypto.layer]),
     ),
   ).pipe(Layer.orDie)

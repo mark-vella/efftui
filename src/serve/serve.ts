@@ -1,21 +1,19 @@
-import {
-  Config,
-  Console,
-  Data,
-  Duration,
-  Effect,
-  FileSystem,
-  HashMap,
-  Layer,
-  Logger,
-  Option,
-  Path,
-  Schedule,
-} from "effect"
+import * as Config from "effect/Config"
+import * as Console from "effect/Console"
+import * as Data from "effect/Data"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as HashMap from "effect/HashMap"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Schedule from "effect/Schedule"
 
 import { BunCrypto, BunFileSystem, BunPath } from "@effect/platform-bun"
 import { stateDirectory } from "@efftui/app/state-directory.ts"
-import { SessionConfig } from "@efftui/config/SessionConfig.ts"
+import { SessionConfig, sessionConfigLayer } from "@efftui/config/SessionConfig.ts"
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import * as SessionServer from "@efftui/server/SessionServer.ts"
@@ -63,7 +61,7 @@ const sessionConfigOn = (port: Option.Option<number>) =>
           }),
       }),
     ),
-  ).pipe(Layer.provide(SessionConfig.layer))
+  ).pipe(Layer.provide(sessionConfigLayer))
 
 const serveLayer = (port: Option.Option<number>) =>
   SessionServer.layer(serveLogFile).pipe(
@@ -109,7 +107,7 @@ const roleOf = Effect.fn("Serve.role")(function* (session: SessionEndpoint["Serv
   if (Option.isNone(found)) {
     const log = yield* serveLogFile(path)
 
-    return yield* new SessionNotPublished({ port: session.port, log })
+    return yield* SessionNotPublished.make({ port: session.port, log })
   }
 
   const holder = found.value
@@ -119,7 +117,7 @@ const roleOf = Effect.fn("Serve.role")(function* (session: SessionEndpoint["Serv
     onSome: (answering) => Effect.succeed(Role.Guest({ holder: answering })),
     onNone: () =>
       Effect.fail(
-        new IncumbentUnresponsive({ port: session.port, holderPid: holder.pid, holderApiUrl: holder.apiUrl }),
+        IncumbentUnresponsive.make({ port: session.port, holderPid: holder.pid, holderApiUrl: holder.apiUrl }),
       ),
   })
 })
@@ -156,7 +154,7 @@ const exportOnStop = Effect.gen(function* () {
     Effect.catchTags({
       "Session.RequestFailed": Effect.die,
       "SessionExport.ExportFailed": ({ kind, reason }) =>
-        Effect.fail(new StopFailed({ kind, reason })).pipe(
+        Effect.fail(StopFailed.make({ kind, reason })).pipe(
           Effect.tapError((error) => Console.error(`Serve.StopFailed: ${error.message}`)),
         ),
     }),
@@ -193,7 +191,7 @@ const collect = Effect.fnUntraced(
                   port: session.port,
                   id: session.id,
                   pid: session.pid,
-                  failure: new SessionStopFailed({
+                  failure: SessionStopFailed.make({
                     port: session.port,
                     id: session.id,
                     pid: session.pid,
@@ -233,5 +231,7 @@ export type ServeOptions = {
  * When the port's record names another efftui session that answers as itself, it publishes nothing and returns at once.
  * On stop it writes one export when it holds spans; the debugger detaches and the record is removed as the session
  * closes.
+ *
+ * The layer is provided here because this is the serve command's whole program, built from its `--port` flag.
  */
 export const serve = ({ port, agentControl }: ServeOptions) => run(agentControl).pipe(Effect.provide(serveLayer(port)))

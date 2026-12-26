@@ -1,4 +1,7 @@
-import { Array, Duration, Option, Record } from "effect"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
 
 import { ClientInfo } from "@efftui/devtools/domain.ts"
 import type { ClientsView, ServerStatus } from "@efftui/devtools/domain.ts"

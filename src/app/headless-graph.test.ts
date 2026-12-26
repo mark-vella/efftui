@@ -1,5 +1,9 @@
 import { describe, expect } from "bun:test"
-import { Array, Duration, Effect, Path, Record } from "effect"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Path from "effect/Path"
+import * as Record from "effect/Record"
 
 import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"

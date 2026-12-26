@@ -1,4 +1,12 @@
-import { Array, Data, DateTime, Duration, Number, Option, Order, pipe, String } from "effect"
+import * as Array from "effect/Array"
+import * as Data from "effect/Data"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Function from "effect/Function"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as String from "effect/String"
 
 import { run } from "@efftui/metrics/Run.ts"
 import type { Ink, Row } from "@efftui/metrics/Run.ts"
@@ -40,7 +48,7 @@ const quotientAt = (at: DateTime.Utc, dividend: number, divisor: number): Readon
 
 /** The change per second between each two polls, leaving out polls at the same time and rates that are not finite. */
 export const ratesPerSecond = (samples: ReadonlyArray<Sample>): ReadonlyArray<Point> =>
-  pipe(
+  Function.pipe(
     Array.window(samples, 2),
     Array.flatMap(([earlier, later]) =>
       quotientAt(later.at, later.value - earlier.value, secondsBetween(earlier.at, later.at)),
@@ -55,7 +63,7 @@ export const meanWithinRange = (values: Array.NonEmptyReadonlyArray<number>) =>
 
 /** The mean of the observations made between each two polls, leaving out polls with none and means that are not finite. */
 export const meansPerPoll = (samples: ReadonlyArray<ObservationsSample>): ReadonlyArray<Point> =>
-  pipe(
+  Function.pipe(
     Array.window(samples, 2),
     Array.flatMap(([earlier, later]) => quotientAt(later.at, later.sum - earlier.sum, later.count - earlier.count)),
   )

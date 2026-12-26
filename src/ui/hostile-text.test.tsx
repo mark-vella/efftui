@@ -1,5 +1,6 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { Array, Duration } from "effect"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
 
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import type { ViewId } from "@efftui/app/views.ts"

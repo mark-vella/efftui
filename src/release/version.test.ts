@@ -1,16 +1,21 @@
 import { describe, expect } from "bun:test"
-import { Config, Effect, FileSystem, Layer, Option, Path } from "effect"
-import { ChildProcess } from "effect/process"
-import { TestConsole } from "effect/testing"
+import * as Config from "effect/Config"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as ChildProcess from "effect/process/ChildProcess"
+import * as TestConsole from "effect/testing/TestConsole"
 
-import { CommitSha, Git, TagName } from "@efftui/release/git/Git.ts"
+import { CommitSha, Git, TagName, gitIsolatedLayer } from "@efftui/release/git/Git.ts"
 import { CommandFailed } from "@efftui/release/git/error.ts"
 import { GitHub } from "@efftui/release/github/GitHub.ts"
 import { gitRepository } from "@efftui/release/testing/git-repository.ts"
 import { releaseServices } from "@efftui/release/testing/release-services.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { Release } from "./Release.ts"
+import { Release, releaseLayer } from "./Release.ts"
 import { DirtyWorktree, NotOnMain, TagExists, TagNotCreated, VersionUnchanged } from "./error.ts"
 import { Version } from "./model.ts"
 import { run } from "./process.ts"
@@ -67,7 +72,7 @@ const releaseRepository = Effect.gen(function* () {
     const git = yield* Git
 
     yield* git.commitFile({ file: "package.json", message: "initial" })
-  }).pipe(Effect.provide(Git.layerIsolated(repository.directory)))
+  }).pipe(Effect.provide(gitIsolatedLayer(repository.directory)))
 
   return repository
 })
@@ -77,13 +82,11 @@ const refs = (directory: string) =>
     const git = yield* Git
 
     return { head: yield* git.headCommit, tag: yield* git.tagCommit(tag) }
-  }).pipe(Effect.provide(Git.layerIsolated(directory)))
+  }).pipe(Effect.provide(gitIsolatedLayer(directory)))
 
 const versionIn = (directory: string, input: { readonly version: string; readonly push: boolean }) =>
   Release.use((release) => release.version({ version: Version.make(input.version), push: input.push })).pipe(
-    Effect.provide(
-      Release.layer(directory).pipe(Layer.provide([Git.layerIsolated(directory), Layer.mock(GitHub)({})])),
-    ),
+    Effect.provide(releaseLayer(directory).pipe(Layer.provide([gitIsolatedLayer(directory), Layer.mock(GitHub)({})]))),
   )
 
 describe("release version", () => {
@@ -107,7 +110,7 @@ describe("release version", () => {
             const git = yield* Git
 
             return yield* git.tagCommit(tag)
-          }).pipe(Effect.provide(Git.layerIsolated(repository.origin))),
+          }).pipe(Effect.provide(gitIsolatedLayer(repository.origin))),
         ).toEqual(Option.none())
         expect(yield* TestConsole.logLines).toEqual([
           "Committed chore(release): v9.9.9 and tagged v9.9.9.",
@@ -135,14 +138,14 @@ describe("release version", () => {
         yield* fs.writeFileString(notes, "draft\n")
 
         expect(yield* versionIn(repository.directory, { version: "9.9.9", push: false }).pipe(Effect.flip)).toEqual(
-          new DirtyWorktree(),
+          DirtyWorktree.make({}),
         )
 
         yield* fs.remove(notes)
         yield* gitIn(repository.directory, ["switch", "--quiet", "-c", "x"])
 
         expect(yield* versionIn(repository.directory, { version: "9.9.9", push: false }).pipe(Effect.flip)).toEqual(
-          new NotOnMain({ branch: "x" }),
+          NotOnMain.make({ branch: "x" }),
         )
 
         yield* gitIn(repository.directory, ["switch", "--quiet", "main"])
@@ -152,10 +155,10 @@ describe("release version", () => {
         yield* gitIn(repository.directory, ["commit", "--quiet", "-m", "notes"])
 
         expect(yield* versionIn(repository.directory, { version: "9.9.9", push: false }).pipe(Effect.flip)).toEqual(
-          new TagExists({ tag: "v9.9.9" }),
+          TagExists.make({ tag: "v9.9.9" }),
         )
         expect(yield* versionIn(repository.directory, { version: "1.0.0", push: false }).pipe(Effect.flip)).toEqual(
-          new VersionUnchanged({ version: "1.0.0" }),
+          VersionUnchanged.make({ version: "1.0.0" }),
         )
         expect(yield* fs.readFileString(path.join(repository.directory, "package.json"))).toBe(manifest("1.0.0"))
       }),

@@ -1,28 +1,32 @@
 import { describe, expect } from "bun:test"
-import {
-  Array,
-  ConfigProvider,
-  Deferred,
-  Duration,
-  Effect,
-  Fiber,
-  FileSystem,
-  Layer,
-  Logger,
-  Option,
-  Path,
-  Ref,
-  Stream,
-} from "effect"
-import { TestClock } from "effect/testing"
+import * as Array from "effect/Array"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Ref from "effect/Ref"
+import * as Stream from "effect/Stream"
+import * as TestClock from "effect/testing/TestClock"
 import { fileURLToPath } from "node:url"
 
 import { BunFileSystem, BunPath } from "@effect/platform-bun"
 import { withStateFileLogs } from "@efftui/app/logger.ts"
-import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
+import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
-import { DebugAuthority, DebuggerChange, DebuggerState, DetachReason } from "@efftui/debugger/DebugAuthority.ts"
-import { DebuggeeState, EffectDebugger } from "@efftui/debugger/EffectDebugger.ts"
+import {
+  DebugAuthority,
+  DebuggerChange,
+  DebuggerState,
+  DetachReason,
+  debugAuthorityLayer,
+} from "@efftui/debugger/DebugAuthority.ts"
+import { DebuggeeState, EffectDebugger, effectDebuggerLayer } from "@efftui/debugger/EffectDebugger.ts"
 import { InspectorConnectFailed, InspectorError, InspectorTimedOut } from "@efftui/debugger/InspectorClient.ts"
 import type { Dialect } from "@efftui/debugger/InspectorClient.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
@@ -32,15 +36,15 @@ import { testEffect } from "@efftui/testing/effect-test.ts"
 import { createEffectActor, send, waitFor } from "@xstate/effect"
 import type { EffectActor } from "@xstate/effect"
 
-import { DebugControl } from "./control.ts"
+import { debugControlLayer } from "./control.ts"
 import { plainProblem } from "./problem.ts"
 import { sessionMachine, SessionView, sessionView } from "./session.ts"
 
 type SessionActor = EffectActor<typeof sessionMachine>
 
-const debugServices = DebugControl.layer.pipe(Layer.provideMerge(DebugAuthority.layer))
+const debugServices = debugControlLayer.pipe(Layer.provideMerge(debugAuthorityLayer))
 
-const it = testEffect(Layer.mergeAll(CommandRequests.layer, debugServices, EffectDebugger.layer, Logger.layer([])))
+const it = testEffect(Layer.mergeAll(commandRequestsLayer, debugServices, effectDebuggerLayer, Logger.layer([])))
 
 const fixturePath = (fixture: string) => fileURLToPath(new URL(`../debugger/fixtures/${fixture}`, import.meta.url))
 
@@ -72,8 +76,8 @@ const pauses: Array<{
   line: number
   pauseRequest: string
 }> = [
-  { runtime: "node", dialect: "Cdp", reason: "other", line: 9, pauseRequest: "other" },
-  { runtime: "bun", dialect: "WebKit", reason: "DebuggerStatement", line: 7, pauseRequest: "PauseOnNextStatement" },
+  { runtime: "node", dialect: "Cdp", reason: "other", line: 10, pauseRequest: "other" },
+  { runtime: "bun", dialect: "WebKit", reason: "DebuggerStatement", line: 9, pauseRequest: "PauseOnNextStatement" },
 ]
 
 describe.each(pauses)(
@@ -362,8 +366,8 @@ const timingOut = attachedTo(
   {
     ...checkoutSession,
     pause: Effect.fail(
-      new InspectorError({
-        reason: new InspectorTimedOut({ method: "Debugger.pause", timeout: Duration.seconds(10) }),
+      InspectorError.make({
+        reason: InspectorTimedOut.make({ method: "Debugger.pause", timeout: Duration.seconds(10) }),
       }),
     ),
   },
@@ -463,7 +467,7 @@ it.effect("DETACH after a failed re-attach releases the TUI's lease, so an agent
       attach: (url) =>
         url.href === unreachable
           ? Effect.fail(
-              new InspectorError({ reason: new InspectorConnectFailed({ url: url.href, cause: Option.none() }) }),
+              InspectorError.make({ reason: InspectorConnectFailed.make({ url: url.href, cause: Option.none() }) }),
             )
           : Effect.succeed(runningCheckout),
       detach: Effect.void,

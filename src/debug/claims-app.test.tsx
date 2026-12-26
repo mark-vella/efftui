@@ -1,22 +1,18 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import {
-  Context,
-  DateTime,
-  Duration,
-  Effect,
-  FileSystem,
-  Layer,
-  Option,
-  PubSub,
-  Scope,
-  Stream,
-  SubscriptionRef,
-} from "effect"
+import * as Context from "effect/Context"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as PubSub from "effect/PubSub"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
 import { act } from "react"
 
 import { BunCrypto } from "@effect/platform-bun"
-import { appLayerOn, remoteAppLayerWith } from "@efftui/app/runtime.ts"
-import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import {
   AttachmentGeneration,
@@ -28,12 +24,14 @@ import {
   LeaseGeneration,
   LeaseToken,
   PauseGeneration,
+  debugAuthorityWithoutDependenciesLayer,
 } from "@efftui/debugger/DebugAuthority.ts"
 import type { Consumer, DebuggerUpdate } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
 import { RemoteConnection, RemoteSession } from "@efftui/remote/RemoteSession.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { SessionNotAdopted } from "@efftui/session/error.ts"
+import { appConfigTestLayer, appLayerOn, remoteAppLayerWith } from "@efftui/testing/app-layer.ts"
 import {
   closeSession,
   frameShowing,
@@ -102,7 +100,7 @@ const pausedCheckout = {
   ),
 }
 
-const remoteAuthority = DebugAuthority.layerWithoutDependencies.pipe(
+const remoteAuthority = debugAuthorityWithoutDependenciesLayer.pipe(
   Layer.provide([
     Layer.succeed(
       CurrentSession,
@@ -115,7 +113,7 @@ const remoteAuthority = DebugAuthority.layerWithoutDependencies.pipe(
 const remote = async (size: Size) => {
   const scope = Scope.makeUnsafe()
   const context = await inScope(scope, Layer.build(remoteOverSession({}, remoteAuthority)))
-  const app = remoteAppLayerWith(Layer.succeedContext(context), AppConfig.layerTest({}))
+  const app = remoteAppLayerWith(Layer.succeedContext(context), appConfigTestLayer({}))
   const { setup } = await mountSession(app, { ...size, scope })
 
   await frameShowing(setup, "? help")
@@ -388,7 +386,7 @@ describe("foreign TUI claims in the rendered TUI", () => {
           throw new Error("the TUI is not connected")
         }
 
-        const readOnly = new SessionNotAdopted({ port: 1, cwd: "/elsewhere", sessionCwd: "/long-directory" })
+        const readOnly = SessionNotAdopted.make({ port: 1, cwd: "/elsewhere", sessionCwd: "/long-directory" })
 
         await inScope(
           scope,
@@ -603,7 +601,7 @@ describe("a lease under this TUI's label in a session that replaced the one it a
     test(`says not this TUI and offers no attach, ${size.width}x${size.height}`, async () => {
       const scope = Scope.makeUnsafe()
       const replaceable = await inScope(scope, replaceableSession(remoteAuthority))
-      const app = remoteAppLayerWith(Layer.succeedContext(replaceable.remote), AppConfig.layerTest({}))
+      const app = remoteAppLayerWith(Layer.succeedContext(replaceable.remote), appConfigTestLayer({}))
       const { setup } = await mountSession(app, { ...size, scope })
 
       try {

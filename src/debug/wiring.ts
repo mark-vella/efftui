@@ -1,6 +1,7 @@
-import { Effect } from "effect"
-import { AsyncResult } from "effect/reactivity"
-import type { Atom, AtomRegistry } from "effect/reactivity"
+import * as Effect from "effect/Effect"
+import * as AsyncResult from "effect/reactivity/AsyncResult"
+import type * as Atom from "effect/reactivity/Atom"
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
 
 import { forwardValues } from "@efftui/app/atoms.ts"
 

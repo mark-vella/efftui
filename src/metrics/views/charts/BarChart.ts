@@ -1,4 +1,5 @@
-import { Array, Number } from "effect"
+import * as Array from "effect/Array"
+import * as Number from "effect/Number"
 
 import { run } from "@efftui/metrics/Run.ts"
 import type { Row } from "@efftui/metrics/Run.ts"

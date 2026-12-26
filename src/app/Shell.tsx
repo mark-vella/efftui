@@ -1,4 +1,4 @@
-import { Match } from "effect"
+import * as Match from "effect/Match"
 
 import { useAtomSuspense } from "@effect/atom-react"
 import { ClientsPane } from "@efftui/clients/views/list/ClientsPane.tsx"

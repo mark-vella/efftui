@@ -1,6 +1,9 @@
-import { Array, Effect, Stream, String } from "effect"
-import { ChildProcessSpawner } from "effect/process"
-import type { ChildProcess } from "effect/process"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Stream from "effect/Stream"
+import * as String from "effect/String"
+import type * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { CommandFailed } from "./error.ts"
 
@@ -19,14 +22,14 @@ export const run = (command: ChildProcess.Command, label: string) =>
     })
 
     if (exitCode !== 0) {
-      return yield* new CommandFailed({ command: label, detail: `exited with ${exitCode}\n${tail(stderr)}` })
+      return yield* CommandFailed.make({ command: label, detail: `exited with ${exitCode}\n${tail(stderr)}` })
     }
 
     return stdout
   }).pipe(
     Effect.scoped,
     Effect.catchTag("PlatformError", (cause) =>
-      Effect.fail(new CommandFailed({ command: label, detail: cause.message, cause })),
+      Effect.fail(CommandFailed.make({ command: label, detail: cause.message, cause })),
     ),
     Effect.withSpan(`Readme.run ${label}`),
   )

@@ -1,5 +1,9 @@
-import { Array, DateTime, Option, Schedule, Stream } from "effect"
-import { Atom } from "effect/reactivity"
+import * as Array from "effect/Array"
+import * as DateTime from "effect/DateTime"
+import * as Option from "effect/Option"
+import * as Schedule from "effect/Schedule"
+import * as Stream from "effect/Stream"
+import * as Atom from "effect/reactivity/Atom"
 
 import { appRuntime } from "@efftui/app/runtime.ts"
 import { createActorAtoms } from "@xstate/effect/atom"

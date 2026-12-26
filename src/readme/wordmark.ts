@@ -1,4 +1,4 @@
-import { Array } from "effect"
+import * as Array from "effect/Array"
 
 const glyphs = {
   e: [".....", ".....", ".###.", "#...#", "#####", "#....", ".####"],

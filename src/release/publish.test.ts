@@ -1,23 +1,29 @@
 import { describe, expect } from "bun:test"
-import { Array, ConfigProvider, Effect, FileSystem, Layer, Option, Path } from "effect"
+import * as Array from "effect/Array"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
 
 import { Git } from "@efftui/release/git/Git.ts"
 import { GitHub } from "@efftui/release/github/GitHub.ts"
-import { FakeNpmRegistry } from "@efftui/release/testing/fake-npm-registry.ts"
+import { FakeNpmRegistry, fakeNpmRegistryLayer } from "@efftui/release/testing/fake-npm-registry.ts"
 import { releaseServices } from "@efftui/release/testing/release-services.ts"
 import { stageStub, stubCheckout } from "@efftui/release/testing/stub-binary.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { PublishOutcome, Release } from "./Release.ts"
+import { PublishOutcome, Release, releaseLayer } from "./Release.ts"
 import { CommandFailed, StagedFileMissing, TagMismatch, TarballMismatch } from "./error.ts"
 import { Version } from "./model.ts"
 import { targets } from "./targets.ts"
 
-const it = testEffect(Layer.mergeAll(releaseServices, FakeNpmRegistry.layer))
+const it = testEffect(Layer.mergeAll(releaseServices, fakeNpmRegistryLayer))
 
 const publishIn = (root: string, input: { readonly tag: Option.Option<string>; readonly dryRun: boolean }) =>
   Release.use((release) => release.publish(input)).pipe(
-    Effect.provide(Release.layer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
+    Effect.provide(releaseLayer(root).pipe(Layer.provide([Layer.mock(Git)({}), Layer.mock(GitHub)({})]))),
   )
 
 const [, linuxArm64, linuxX64] = targets
@@ -60,7 +66,7 @@ describe("release publish", () => {
 
         const error = yield* publishIn(layout.root, { tag: Option.some("v9.9.8"), dryRun: false }).pipe(Effect.flip)
 
-        expect(error).toEqual(new TagMismatch({ tag: "v9.9.8", version: "9.9.9" }))
+        expect(error).toEqual(TagMismatch.make({ tag: "v9.9.8", version: "9.9.9" }))
         expect(yield* registry.requests).toEqual([])
       }),
     60_000,
@@ -77,7 +83,7 @@ describe("release publish", () => {
 
         const error = yield* publishIn(layout.root, { tag: Option.none(), dryRun: false }).pipe(Effect.flip)
 
-        expect(error).toEqual(new StagedFileMissing({ names: ["@markvella/efftui-linux-arm64"] }))
+        expect(error).toEqual(StagedFileMissing.make({ names: ["@markvella/efftui-linux-arm64"] }))
         expect(yield* putNames).toEqual([])
       }),
     60_000,
@@ -97,7 +103,7 @@ describe("release publish", () => {
         const error = yield* publishIn(layout.root, { tag: Option.some("v9.9.9"), dryRun: false }).pipe(Effect.flip)
 
         expect(error).toEqual(
-          new TarballMismatch({
+          TarballMismatch.make({
             file: "markvella-efftui-linux-x64-9.9.9.tgz",
             expected: "@markvella/efftui-linux-x64@9.9.9",
             actual: "@markvella/efftui-linux-x64@9.9.8",
@@ -230,11 +236,11 @@ describe("release publish", () => {
       Effect.gen(function* () {
         const layout = yield* stagedRelease
 
-        const builtElsewhere = Release.layer(layout.root).pipe(
+        const builtElsewhere = releaseLayer(layout.root).pipe(
           Layer.provide([
             Layer.mock(Git)({}),
             Layer.mock(GitHub)({}),
-            // oxlint-disable-next-line efftui/no-private-config-provider-in-tests -- the provider stays private: the test proves publish reads the caller's config, not this one
+            // Private to the layer on purpose: publish must read the caller's config, not this one.
             ConfigProvider.layer(ConfigProvider.fromUnknown({ EFFTUI_NPM_REGISTRY: "http://127.0.0.1:9/" })),
           ]),
         )

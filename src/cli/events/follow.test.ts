@@ -1,22 +1,20 @@
 import { describe, expect } from "bun:test"
-import {
-  Array,
-  ConfigProvider,
-  Duration,
-  Effect,
-  FileSystem,
-  Latch,
-  Layer,
-  Option,
-  Path,
-  Queue,
-  Redacted,
-  Schema,
-  Scope,
-  Stream,
-} from "effect"
-import type { Cause } from "effect"
-import { FetchHttpClient } from "effect/http"
+import * as Array from "effect/Array"
+import type * as Cause from "effect/Cause"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Latch from "effect/Latch"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Queue from "effect/Queue"
+import * as Redacted from "effect/Redacted"
+import * as Schema from "effect/Schema"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
 
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { NoSession } from "@efftui/cli/errors.ts"

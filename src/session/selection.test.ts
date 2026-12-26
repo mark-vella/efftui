@@ -1,5 +1,15 @@
 import { expect } from "bun:test"
-import { Array, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Option, Scope, Stream } from "effect"
+import * as Array from "effect/Array"
+import * as Context from "effect/Context"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Option from "effect/Option"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
 
 import { BunServices } from "@effect/platform-bun"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
@@ -13,13 +23,13 @@ import { withLogLines } from "@efftui/testing/log-lines.ts"
 import { connectMetricsApp, counter } from "@efftui/testing/metrics-app.ts"
 import { clientsWhere, connectFirst, gatedSelection, SelectionGate } from "@efftui/testing/selection-gate.ts"
 
-import { SessionExport } from "./SessionExport.ts"
-import { SessionWrites } from "./SessionWrites.ts"
+import { sessionExportLayer } from "./SessionExport.ts"
+import { SessionWrites, sessionWritesLayer } from "./SessionWrites.ts"
 import { SessionRevision } from "./writes.ts"
 
 const it = testEffect(
-  SessionWrites.layer.pipe(
-    Layer.provideMerge(SessionExport.layer),
+  sessionWritesLayer.pipe(
+    Layer.provideMerge(sessionExportLayer),
     Layer.provideMerge(gatedSelection),
     Layer.provideMerge(BunServices.layer),
     Layer.provideMerge(Logger.layer([Logger.withConsoleLog(Logger.formatLogFmt)])),
@@ -69,7 +79,7 @@ it.live("a committed selection whose client departs fails with its revision and 
         const current = yield* poller.current
         const state = yield* writes.current
 
-        expect(outcome).toEqual(new ClientNotConnected({ clientId: ClientId.make(2) }))
+        expect(outcome).toEqual(ClientNotConnected.make({ clientId: ClientId.make(2) }))
         expect(departed.active).toEqual(Option.none())
         expect(frameClient(current.frame)).toEqual(Option.some(ClientId.make(1)))
         expect([
@@ -182,7 +192,7 @@ it.live("closing the write service's scope interrupts an admitted follow even af
 
     yield* Effect.addFinalizer(() => Scope.close(owner, Exit.void))
 
-    const context = yield* Layer.buildWithScope(Layer.fresh(SessionWrites.layer), owner)
+    const context = yield* Layer.buildWithScope(Layer.fresh(sessionWritesLayer), owner)
     const writes = Context.get(context, SessionWrites)
 
     yield* connectFirst(port)

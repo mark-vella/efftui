@@ -1,6 +1,10 @@
-import { Config, Effect, Schema, String } from "effect"
-import { HttpClient, HttpClientResponse } from "effect/http"
-import { ChildProcess } from "effect/process"
+import * as Config from "effect/Config"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientResponse from "effect/http/HttpClientResponse"
+import * as ChildProcess from "effect/process/ChildProcess"
 
 import { CommandFailed, RegistryUnavailable } from "./error.ts"
 import type { Version } from "./model.ts"
@@ -29,9 +33,8 @@ export const pack = Effect.fn("npm.pack")(function* (directory: string, destinat
   )
 
   const [packed] = yield* decodePackOutput(stdout).pipe(
-    Effect.mapError(
-      (cause) =>
-        new CommandFailed({ command: "npm pack", detail: `unreadable --json output: ${cause.message}`, cause }),
+    Effect.mapError((cause) =>
+      CommandFailed.make({ command: "npm pack", detail: `unreadable --json output: ${cause.message}`, cause }),
     ),
   )
 
@@ -48,14 +51,14 @@ export const isPublished = Effect.fn("npm.isPublished")(function* (name: string,
 
   const response = yield* client
     .get(`${base}${name.replace("/", "%2f")}/${version}`)
-    .pipe(Effect.mapError((cause) => new RegistryUnavailable({ packageName: name, cause })))
+    .pipe(Effect.mapError((cause) => RegistryUnavailable.make({ packageName: name, cause })))
 
   return yield* HttpClientResponse.matchStatus(response, {
     200: () => Effect.succeed(true),
     404: () => Effect.succeed(false),
     orElse: (unexpected) =>
       Effect.fail(
-        new RegistryUnavailable({ packageName: name, status: unexpected.status, cause: `HTTP ${unexpected.status}` }),
+        RegistryUnavailable.make({ packageName: name, status: unexpected.status, cause: `HTTP ${unexpected.status}` }),
       ),
   })
 })

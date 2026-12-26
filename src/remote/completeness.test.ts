@@ -1,5 +1,10 @@
 import { expect } from "bun:test"
-import { Array, Duration, Effect, Layer, Option, Stream } from "effect"
+import * as Array from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Stream from "effect/Stream"
 
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { RemoteObjectId, RemoteValue, SpanFrame } from "@efftui/debugger/EffectDebugger.ts"

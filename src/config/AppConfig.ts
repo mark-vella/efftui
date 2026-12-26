@@ -1,4 +1,8 @@
-import { Context, Effect, Layer, Option, Schema, String } from "effect"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
 
 import { BunFileSystem, BunPath } from "@effect/platform-bun"
 import { KeybindOverrides } from "@efftui/keymap/keybind.ts"
@@ -37,22 +41,12 @@ export const DefaultSettings: Settings = Schema.decodeSync(Settings)({})
  * The settings from `$XDG_CONFIG_HOME/efftui/config.json` (`~/.config` when unset), decoded once when the layer is
  * built, as `readConfigFile` describes.
  */
-export class AppConfig extends Context.Service<AppConfig, Configured<Settings>>()("efftui/config/AppConfig") {
-  static readonly layer = Layer.effect(
-    AppConfig,
-    readConfigFile(Settings, DefaultSettings).pipe(Effect.map(AppConfig.of)),
-  ).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))
+export class AppConfig extends Context.Service<AppConfig, Configured<Settings>>()("efftui/config/AppConfig") {}
 
-  /** `file` decoded as if it were the config file, with no problem. */
-  static readonly layerTest = (file: typeof Settings.Encoded = {}) =>
-    Layer.effect(
-      AppConfig,
-      Schema.decodeEffect(Settings)(file).pipe(
-        Effect.map((settings) => AppConfig.of({ settings, problem: Option.none() })),
-        Effect.orDie,
-      ),
-    )
+export const appConfigLayer = Layer.effect(
+  AppConfig,
+  readConfigFile(Settings, DefaultSettings).pipe(Effect.map(AppConfig.of)),
+).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]))
 
-  /** The session's settings as the TUI read them, so a file the TUI ignores leaves the session on the defaults too. */
-  static readonly session = Layer.effect(SessionConfig, AppConfig.useSync(SessionConfig.from))
-}
+/** The session's settings as the TUI read them, so a file the TUI ignores leaves the session on the defaults too. */
+export const sessionConfigFromAppConfigLayer = Layer.effect(SessionConfig, AppConfig.useSync(SessionConfig.from))

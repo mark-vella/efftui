@@ -1,19 +1,17 @@
-import {
-  Array,
-  DateTime,
-  Duration,
-  Effect,
-  Layer,
-  Option,
-  Predicate,
-  Record,
-  Ref,
-  Schema,
-  Stream,
-  SubscriptionRef,
-} from "effect"
-import { DevToolsSchema } from "effect/devtools"
-import { Socket } from "effect/socket"
+import * as Array from "effect/Array"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
+import * as Record from "effect/Record"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
+import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
+import * as Socket from "effect/socket/Socket"
 
 import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
 import type { ClientId, ObservedSnapshot } from "@efftui/devtools/domain.ts"
@@ -22,7 +20,7 @@ import { emptyFrame, frameViews, observedFrame, SelectionGeneration } from "@eff
 import { MetricsPoller, Refreshed } from "@efftui/metrics/poller.ts"
 import { PollingStatus } from "@efftui/metrics/polling.ts"
 import type { PolledMetrics } from "@efftui/metrics/polling.ts"
-import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+import { sessionWritesLayer } from "@efftui/session/SessionWrites.ts"
 import * as Projection from "@efftui/session/projection.ts"
 
 const decodeMetricsRequest = Schema.decodeUnknownOption(
@@ -234,4 +232,4 @@ export const polledMetrics = (
 export const writablePolledMetrics = (
   polls: Array.NonEmptyReadonlyArray<ReadonlyArray<DevToolsSchema.Metric>>,
   polling: Polling,
-) => Layer.fresh(SessionWrites.layer).pipe(Layer.provideMerge(polledMetrics(polls, polling)))
+) => Layer.fresh(sessionWritesLayer).pipe(Layer.provideMerge(polledMetrics(polls, polling)))

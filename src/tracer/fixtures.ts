@@ -1,5 +1,7 @@
-import { Array, BigInt, Schema } from "effect"
-import { DevToolsSchema } from "effect/devtools"
+import * as Array from "effect/Array"
+import * as BigInt from "effect/BigInt"
+import * as Schema from "effect/Schema"
+import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 
 import { ClientId, Telemetry as ClientTelemetry } from "@efftui/devtools/domain.ts"
 

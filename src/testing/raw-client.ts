@@ -1,5 +1,5 @@
-import { Effect } from "effect"
-import { Socket } from "effect/socket"
+import * as Effect from "effect/Effect"
+import * as Socket from "effect/socket/Socket"
 
 import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
 

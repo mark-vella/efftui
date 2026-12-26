@@ -1,6 +1,11 @@
 import { describe, expect, spyOn } from "bun:test"
-import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Path } from "effect"
-import { TestConsole } from "effect/testing"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Path from "effect/Path"
+import * as TestConsole from "effect/testing/TestConsole"
 
 import { BunServices } from "@effect/platform-bun"
 import { testEffect } from "@efftui/testing/effect-test.ts"

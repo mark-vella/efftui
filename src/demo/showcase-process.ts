@@ -1,5 +1,9 @@
-import { Effect, Layer, Path, Stream } from "effect"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Path from "effect/Path"
+import * as Stream from "effect/Stream"
+import * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BunChildProcessSpawner, BunFileSystem, BunPath } from "@effect/platform-bun"
 import type { AppLayer } from "@efftui/app/runtime.ts"
