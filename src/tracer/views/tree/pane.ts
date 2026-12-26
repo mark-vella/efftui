@@ -6,8 +6,9 @@ import * as Details from "@efftui/ui/details.ts"
 import type { Split } from "@efftui/ui/layout-budget.ts"
 import type { RowWindow } from "@efftui/ui/overflow.ts"
 
-import * as Machine from "./machine.ts"
+import { tracerRow } from "./rows.ts"
 import type { TracerRow } from "./rows.ts"
+import * as State from "./state.ts"
 
 export type TracerPane = {
   readonly layout: Split
@@ -20,25 +21,25 @@ export type TracerPane = {
   readonly detailsCursor: Option.Option<number>
 }
 
-export const tracerPane = (context: Machine.TracerContext): TracerPane => {
-  const rows = Machine.rowsOf(context)
-  const shown = Function.pipe(rows, Array.drop(context.scrollTop), Array.take(Machine.visibleRows(context)))
-  const cursor = Machine.cursorIndex(context.cursor)
-  const details = Machine.detailsOf(context)
+export const tracerPane = (state: State.TracerState): TracerPane => {
+  const rows = State.rowsOf(state)
+  const shown = Function.pipe(rows, Array.drop(state.scrollTop), Array.take(State.visibleRows(state)))
+  const cursor = State.cursorIndex(state.cursor)
+  const details = State.detailsOf(state)
 
   return {
-    layout: Machine.layoutOf(context),
-    rows: shown,
-    cursor: cursor - context.scrollTop,
+    layout: State.layoutOf(state),
+    rows: Array.map(shown, tracerRow),
+    cursor: cursor - state.scrollTop,
     window: {
-      first: context.scrollTop,
+      first: state.scrollTop,
       shown: shown.length,
       total: rows.length,
       selected: Array.get(rows, cursor).pipe(Option.as(cursor)),
     },
-    now: context.now,
+    now: state.now,
     details,
-    detailsTop: Details.shownOffset(context.details.top, details.full.length, Machine.detailsRows(context)),
-    detailsCursor: Details.cursorLine(context.details, details.full),
+    detailsTop: Details.shownOffset(state.details.top, details.full.length, State.detailsRows(state)),
+    detailsCursor: Details.cursorLine(state.details, details.full),
   }
 }

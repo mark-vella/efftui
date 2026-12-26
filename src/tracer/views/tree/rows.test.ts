@@ -19,6 +19,9 @@ const outline = (rows: ReadonlyArray<Rows.TracerRow>, now = 0n) =>
     return `${"  ".repeat(row.depth)}${markers[row.expansion]} ${row.label}${duration === "" ? "" : `  ${duration}`} (${outcomeOf(row.status)})`
   })
 
+const tracerRows = (tree: SpanTree.SpanTree, expanded: HashSet.HashSet<string>) =>
+  Array.map(SpanTree.visibleRows(tree, expanded), Rows.tracerRow)
+
 const build = (messages: ReadonlyArray<SpanTree.Telemetry>) =>
   Array.reduce(messages, SpanTree.empty, Fixtures.ingestReported)
 
@@ -46,7 +49,7 @@ const request = [
   Fixtures.spanEvent("root", "request received", "1500"),
 ]
 
-describe("tracerRows", () => {
+describe("tracerRow", () => {
   test("collapsed roots show their name, duration and outcome, newest first, and a span without children is a leaf", () => {
     const tree = build([
       Fixtures.span({ spanId: "fast", name: "fast", status: Fixtures.succeededBetween("1000", "1999") }),
@@ -60,7 +63,7 @@ describe("tracerRows", () => {
       }),
     ])
 
-    expect(outline(Rows.tracerRows(tree, HashSet.empty()), 4000n)).toEqual([
+    expect(outline(tracerRows(tree, HashSet.empty()), 4000n)).toEqual([
       "▸ External Span (external)",
       "· busy  3.00µs+ (running)",
       "· slow  2.00s (failed)",
@@ -70,7 +73,7 @@ describe("tracerRows", () => {
   })
 
   test("an expanded span lists only its child spans, newest first; its ids, attributes and events are not rows", () => {
-    expect(outline(Rows.tracerRows(build(request), HashSet.make("root")), 5000n)).toEqual([
+    expect(outline(tracerRows(build(request), HashSet.make("root")), 5000n)).toEqual([
       "▾ request  3.50ms (succeeded)",
       "  · render  2.00µs+ (running)",
       "  · db.query  10.00µs (failed)",
@@ -81,15 +84,15 @@ describe("tracerRows", () => {
     const tree = build([Fixtures.span({ spanId: "busy", name: "busy", status: Fixtures.startedAt("1000") })])
 
     expect([
-      outline(Rows.tracerRows(tree, HashSet.empty()), 0n),
-      outline(Rows.tracerRows(tree, HashSet.empty()), 2_001_000n),
+      outline(tracerRows(tree, HashSet.empty()), 0n),
+      outline(tracerRows(tree, HashSet.empty()), 2_001_000n),
     ]).toEqual([["· busy  0ns+ (running)"], ["· busy  2.00ms+ (running)"]])
   })
 
   test("line breaks and control characters in a name become spaces", () => {
     const tree = build([Fixtures.span({ spanId: "odd", name: String.raw`two\nlines\u001b[2J` })])
 
-    expect(outline(Rows.tracerRows(tree, HashSet.empty()), 1000n)).toEqual(["· two lines [2J  0ns+ (running)"])
+    expect(outline(tracerRows(tree, HashSet.empty()), 1000n)).toEqual(["· two lines [2J  0ns+ (running)"])
   })
 
   test("a span too long for a number to hold shows a dash for its duration", () => {
@@ -101,7 +104,7 @@ describe("tracerRows", () => {
       }),
     ])
 
-    expect(outline(Rows.tracerRows(tree, HashSet.empty()))).toEqual(["· endless  — (succeeded)"])
+    expect(outline(tracerRows(tree, HashSet.empty()))).toEqual(["· endless  — (succeeded)"])
   })
 
   test("a 600 character name shows only its first 512 characters", () => {
@@ -111,7 +114,7 @@ describe("tracerRows", () => {
       Fixtures.span({ spanId: "long", name: `${kept}${"y".repeat(88)}`, status: Fixtures.succeededBetween("0", "1") }),
     ])
 
-    expect(outline(Rows.tracerRows(tree, HashSet.empty()))).toEqual([`· ${kept}  1ns (succeeded)`])
+    expect(outline(tracerRows(tree, HashSet.empty()))).toEqual([`· ${kept}  1ns (succeeded)`])
   })
 })
 

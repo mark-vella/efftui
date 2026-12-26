@@ -19,8 +19,6 @@ import { metricsViewActors, syncMetricsChannels } from "@efftui/metrics/wiring.t
 import { omarchyAtom, themes } from "@efftui/theme/atoms.ts"
 import { flame } from "@efftui/tracer/views/flame/atoms.ts"
 import { heatmap } from "@efftui/tracer/views/heatmap/atoms.ts"
-import { operations } from "@efftui/tracer/views/operations/atoms.ts"
-import { tracer } from "@efftui/tracer/views/tree/atoms.ts"
 import { timeline } from "@efftui/tracer/views/waterfall/atoms.ts"
 import { syncTracerChannels, tracerViewActors } from "@efftui/tracer/wiring.ts"
 import type { CliRenderer, ScrollBoxRenderable } from "@opentui/core"
@@ -53,7 +51,6 @@ const mountOn = Effect.fn("mountApp")(function* (
   yield* AtomRegistry.mount(registry, appActor)
   yield* AtomRegistry.mount(registry, themes.actor)
   yield* AtomRegistry.mount(registry, omarchyAtom)
-  yield* AtomRegistry.mount(registry, tracer.actor)
   yield* AtomRegistry.mount(registry, metricsSection.actor)
   yield* Effect.forEach(metricsViewActors, (actor) => AtomRegistry.mount(registry, actor), {
     concurrency: 1,
@@ -75,9 +72,7 @@ const mountOn = Effect.fn("mountApp")(function* (
   yield* waitFor(themeActor, (snapshot) => snapshot.matches("ready"))
   yield* AtomRegistry.getResult(registry, omarchyAtom).pipe(Effect.orDie)
 
-  yield* AtomRegistry.getResult(registry, tracer.actor)
   yield* AtomRegistry.getResult(registry, timeline.actor)
-  yield* AtomRegistry.getResult(registry, operations.actor)
   yield* AtomRegistry.getResult(registry, heatmap.actor)
   yield* AtomRegistry.getResult(registry, flame.actor)
   yield* AtomRegistry.getResult(registry, metricsSection.actor)

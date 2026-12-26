@@ -10,7 +10,7 @@ import type { RowWindow } from "@efftui/ui/overflow.ts"
 
 import * as OperationsTable from "./OperationsTable.ts"
 import type { Segment } from "./OperationsTable.ts"
-import * as Machine from "./machine.ts"
+import * as State from "./state.ts"
 
 export type OperationsPane = {
   readonly layout: Split
@@ -26,33 +26,33 @@ export type OperationsPane = {
   readonly detailsTop: number
 }
 
-export const operationsPane = (context: Machine.OperationsContext): OperationsPane => {
-  const operations = OperationStats.operations(context.tree)
-  const rows = Machine.rowsOf(context)
-  const layout = Machine.layoutOf(context)
+export const operationsPane = (state: State.OperationsState): OperationsPane => {
+  const operations = OperationStats.operations(state.tree)
+  const rows = State.rowsOf(state)
+  const layout = State.layoutOf(state)
   const longest = OperationsTable.longestTotal(operations)
-  const shown = Function.pipe(rows, Array.drop(context.scrollTop), Array.take(Machine.visibleRows(context)))
-  const details = Machine.detailsOf(context)
+  const shown = Function.pipe(rows, Array.drop(state.scrollTop), Array.take(State.visibleRows(state)))
+  const details = State.detailsOf(state)
 
   return {
-    layout: Machine.splitOf(context),
-    sortLabel: OperationsTable.sortLabel(context.sort),
+    layout: State.splitOf(state),
+    sortLabel: OperationsTable.sortLabel(state.sort),
     columnNotes: OperationsTable.columnNotes(operations),
-    header: OperationsTable.headerRow(layout, context.sort),
+    header: OperationsTable.headerRow(layout, state.sort),
     rows: Array.map(shown, (operation) => ({
       name: operation.name,
       segments: OperationsTable.tableRow(operation, layout, longest),
     })),
-    cursor: Machine.cursorIndex(context.cursor) - context.scrollTop,
+    cursor: State.cursorIndex(state.cursor) - state.scrollTop,
     window: {
-      first: context.scrollTop,
+      first: state.scrollTop,
       shown: shown.length,
       total: rows.length,
-      selected: Option.map(Machine.selectedOperation(context), () => Machine.cursorIndex(context.cursor)),
+      selected: Option.map(State.selectedOperation(state), () => State.cursorIndex(state.cursor)),
     },
     operationCount: operations.length,
     spanCount: Number.sumAll(Array.map(operations, (operation) => operation.count)),
     details,
-    detailsTop: Details.shownOffset(context.detailsScroll, details.full.length, Machine.detailsRows(context)),
+    detailsTop: Details.shownOffset(state.detailsScroll, details.full.length, State.detailsRows(state)),
   }
 }
