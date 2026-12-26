@@ -52,10 +52,11 @@ const exportedSpan = (node: SpanTree.SpanNode) => ({ span: SpanTree.snapshotOf(n
 const maxAttempts = 100
 
 const failedStep = Match.type<Config.ConfigError | Schema.SchemaError | PlatformError.PlatformError>().pipe(
+  Match.withReturnType<SessionExportFailed["kind"]>(),
   Match.tagsExhaustive({
-    ConfigError: () => "NoStateDirectory" as const,
-    SchemaError: () => "EncodeFailed" as const,
-    PlatformError: () => "WriteFailed" as const,
+    ConfigError: () => "NoStateDirectory",
+    SchemaError: () => "EncodeFailed",
+    PlatformError: () => "WriteFailed",
   }),
 )
 

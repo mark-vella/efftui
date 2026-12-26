@@ -50,9 +50,10 @@ const layerFor = (theme: BuiltInThemeId) =>
 const spans = (setup: TestRendererSetup) => Array.flatMap(setup.captureSpans().lines, (line) => line.spans)
 
 const illegible = (setup: TestRendererSetup) =>
-  Array.map(
-    Array.filter(spans(setup), (drawn) => /[\p{L}\p{N}]/u.test(drawn.text) && contrast(drawn.fg, drawn.bg) < 4.5),
-    (drawn) => `"${drawn.text}": ${contrast(drawn.fg, drawn.bg).toFixed(2)}`,
+  Function.pipe(
+    spans(setup),
+    Array.filter((drawn) => /[\p{L}\p{N}]/u.test(drawn.text) && contrast(drawn.fg, drawn.bg) < 4.5),
+    Array.map((drawn) => `"${drawn.text}": ${contrast(drawn.fg, drawn.bg).toFixed(2)}`),
   )
 
 const inkOfTitle = (setup: TestRendererSetup, title: string) =>

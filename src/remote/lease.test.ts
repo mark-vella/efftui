@@ -6,6 +6,7 @@ import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Queue from "effect/Queue"
@@ -88,8 +89,8 @@ const transport = Effect.gen(function* () {
 
   const layer = Layer.effect(
     HttpClient.HttpClient,
-    HttpClient.HttpClient.useSync((client) =>
-      client.pipe(
+    HttpClient.HttpClient.useSync(
+      Function.flow(
         HttpClient.transform((effect, outgoing) =>
           Ref.get(severed).pipe(
             Effect.flatMap((cut) =>
@@ -116,20 +117,19 @@ const transport = Effect.gen(function* () {
 
 const remoteIn = (
   scope: Scope.Scope,
-  {
-    endpoint,
-    http,
-    timings = {},
-  }: {
+  connection: {
     readonly endpoint: SessionEndpoint["Service"]
     readonly http: Transport
     readonly timings?: Partial<RemoteSession.RemoteTimings> | undefined
   },
 ) =>
-  remoteServices({ endpoint }).pipe(
-    Layer.provide(http.layer),
+  remoteServices({ endpoint: connection.endpoint }).pipe(
+    Layer.provide(connection.http.layer),
     Layer.provide(
-      Layer.succeed(RemoteSession.RemoteTimings, { ...RemoteSession.RemoteTimings.defaultValue(), ...timings }),
+      Layer.succeed(RemoteSession.RemoteTimings, {
+        ...RemoteSession.RemoteTimings.defaultValue(),
+        ...connection.timings,
+      }),
     ),
     Layer.build,
     Scope.provide(scope),
@@ -416,8 +416,8 @@ it.live("crash before the new lease stream reaches the session must end the hold
 
     const http = Layer.effect(
       HttpClient.HttpClient,
-      HttpClient.HttpClient.useSync((client) =>
-        client.pipe(
+      HttpClient.HttpClient.useSync(
+        Function.flow(
           HttpClient.transform((effect, outgoing) =>
             Ref.get(severed).pipe(
               Effect.flatMap((cut) => {
@@ -466,8 +466,8 @@ it.live("a lost successful attach reply must not leave an unbounded holder", () 
 
     const http = Layer.effect(
       HttpClient.HttpClient,
-      HttpClient.HttpClient.useSync((client) =>
-        client.pipe(
+      HttpClient.HttpClient.useSync(
+        Function.flow(
           HttpClient.transform((effect, outgoing) =>
             outgoing.url.includes("/api/debugger/attach")
               ? effect.pipe(

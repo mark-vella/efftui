@@ -85,7 +85,7 @@ const NameStatsReducer = Reducer.make(fieldwise.combine, fieldwise.initialValue,
 })
 
 const statsNamed = (stats: SubtreeStats, name: string) =>
-  Option.getOrElse(Option.fromNullishOr(stats.get(name)), () => NameStatsReducer.initialValue)
+  Option.fromNullishOr(stats.get(name)).pipe(Option.getOrElse(() => NameStatsReducer.initialValue))
 
 const groupedByName = (collection: Iterable<SubtreeStats>) => {
   const groups = new Map<string, Array<NameStats>>()
@@ -109,18 +109,22 @@ const SubtreeStatsReducer = Reducer.make<SubtreeStats>(
   (self, that) =>
     new Map([
       ...self,
-      ...Array.map(Array.fromIterable(that), ([name, stats]): [string, NameStats] => [
-        name,
-        NameStatsReducer.combine(statsNamed(self, name), stats),
-      ]),
+      ...Function.pipe(
+        that,
+        Array.fromIterable,
+        Array.map(([name, stats]): [string, NameStats] => [
+          name,
+          NameStatsReducer.combine(statsNamed(self, name), stats),
+        ]),
+      ),
     ]),
   new Map(),
   (collection) =>
-    new Map(
-      Array.map(Array.fromIterable(groupedByName(collection)), ([name, group]): [string, NameStats] => [
-        name,
-        NameStatsReducer.combineAll(group),
-      ]),
+    Function.pipe(
+      groupedByName(collection),
+      Array.fromIterable,
+      Array.map(([name, group]): [string, NameStats] => [name, NameStatsReducer.combineAll(group)]),
+      (entries) => new Map(entries),
     ),
 )
 
@@ -183,8 +187,8 @@ export const subtreeStats: {
   }
 
   const children = SpanTree.nodes(tree, node.children)
-  const merged = SubtreeStatsReducer.combineAll(Array.map(children, (child) => subtreeStats(tree, child)))
-  const stats = withSpan(merged, node, children)
+  const childStats = Array.map(children, (child) => subtreeStats(tree, child))
+  const stats = withSpan(SubtreeStatsReducer.combineAll(childStats), node, children)
 
   subtrees.set(node, stats)
 
@@ -198,20 +202,19 @@ export const warmSubtreeStats = (tree: SpanTree.SpanTree): void => {
 }
 
 const latencyOf = (stats: NameStats): Option.Option<Latency> =>
-  Option.map(
-    Option.all({
-      p50: DurationBuckets.quantile({ histogram: stats.histogram, fraction: 0.5, max: stats.max }),
-      p95: DurationBuckets.quantile({ histogram: stats.histogram, fraction: 0.95, max: stats.max }),
-      p99: DurationBuckets.quantile({ histogram: stats.histogram, fraction: 0.99, max: stats.max }),
-    }),
-    (quantiles) => ({
+  Option.all({
+    p50: DurationBuckets.quantile({ histogram: stats.histogram, fraction: 0.5, max: stats.max }),
+    p95: DurationBuckets.quantile({ histogram: stats.histogram, fraction: 0.95, max: stats.max }),
+    p99: DurationBuckets.quantile({ histogram: stats.histogram, fraction: 0.99, max: stats.max }),
+  }).pipe(
+    Option.map((quantiles) => ({
       ended: stats.ended,
       min: stats.min,
       max: stats.max,
       total: stats.total,
       self: stats.self,
       ...quantiles,
-    }),
+    })),
   )
 
 const operationOf = (name: string, stats: NameStats): Operation => ({
@@ -228,10 +231,11 @@ export const errorRate = (operation: Operation): Option.Option<number> =>
 
 /** Every span name in `tree` with the stats of its spans, in no particular order; the same tree returns the same array. */
 export const operations: (tree: SpanTree.SpanTree) => ReadonlyArray<Operation> = Function.memoize((tree) =>
-  Array.map(
-    Array.fromIterable(
-      SubtreeStatsReducer.combineAll(Array.map(SpanTree.nodes(tree, tree.roots), (root) => subtreeStats(tree, root))),
-    ),
-    ([name, stats]) => operationOf(name, stats),
+  Function.pipe(
+    SpanTree.nodes(tree, tree.roots),
+    Array.map((root) => subtreeStats(tree, root)),
+    SubtreeStatsReducer.combineAll,
+    Array.fromIterable,
+    Array.map(([name, stats]) => operationOf(name, stats)),
   ),
 )

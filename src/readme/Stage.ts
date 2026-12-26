@@ -123,7 +123,7 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
       Effect.repeat({ until: shows, schedule: Schedule.spaced(Duration.millis(50)) }),
       Effect.timeoutOrElse({
         duration: budget,
-        orElse: () => render.pipe(Effect.flatMap((frame) => Effect.fail(SceneTimedOut.make({ expected, frame })))),
+        orElse: () => render.pipe(Effect.flatMap((frame) => SceneTimedOut.make({ expected, frame }))),
       }),
       Effect.withSpan("Readme.frameWhere", { attributes: { expected } }),
     )

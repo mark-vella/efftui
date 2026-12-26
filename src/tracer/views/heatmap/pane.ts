@@ -7,14 +7,15 @@ import { numberLines } from "@efftui/ui/numbered-lines.ts"
 import type { NumberedLine } from "@efftui/ui/numbered-lines.ts"
 
 import * as HeatmapChart from "./HeatmapChart.ts"
-import type { Segment } from "./HeatmapChart.ts"
 import * as LatencyGrid from "./LatencyGrid.ts"
 import * as State from "./state.ts"
+
+export type ChartRow = NumberedLine<ReadonlyArray<HeatmapChart.Segment>>
 
 export type HeatmapPane = {
   readonly layout: Split
   readonly scope: string
-  readonly chart: ReadonlyArray<NumberedLine<ReadonlyArray<Segment>>>
+  readonly chart: ReadonlyArray<ChartRow>
   readonly footer: readonly [] | readonly [string, string]
   readonly details: Details.DetailsView
   readonly detailsTop: number

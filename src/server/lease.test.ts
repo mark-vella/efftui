@@ -63,9 +63,11 @@ for (const { method, path, field } of routes) {
                   }
 
             const response = yield* SessionApi.request(method, path, headers)
-            const body = yield* decodeJson(response.body)
 
             expect(response.status).toBe(200)
+
+            const body = yield* decodeJson(response.body)
+
             expect(body).toHaveProperty(field)
 
             yield* TestClock.adjust("2 seconds")
@@ -95,9 +97,11 @@ it.effect("an ended lease token remains readable and cannot renew the replacemen
       yield* TestClock.adjust("179 seconds")
 
       const response = yield* SessionApi.request("GET", "/api/session", { ...credentials, [LeaseHeader]: ended })
-      const body = yield* decodeJson(response.body)
 
       expect(response.status).toBe(200)
+
+      const body = yield* decodeJson(response.body)
+
       expect(body).toHaveProperty("debugger.controller.consumer.name", "replacement")
 
       yield* TestClock.adjust("2 seconds")
@@ -154,9 +158,11 @@ it.effect("a valid lease survives an open response and expires only after a fres
         yield* Deferred.succeed(release, undefined)
 
         const response = yield* Fiber.join(reading)
-        const body = yield* decodeJson(response.body)
 
         expect(response.status).toBe(200)
+
+        const body = yield* decodeJson(response.body)
+
         expect(body).toHaveProperty("status", PollingStatus.cases.Idle.make({}))
 
         const completedAt = yield* authority.status

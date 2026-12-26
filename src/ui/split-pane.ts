@@ -17,8 +17,7 @@ import { paneFrame } from "./frame.ts"
 import * as LayoutBudget from "./layout-budget.ts"
 import { Measure } from "./measured.ts"
 import type { NumberedLine } from "./numbered-lines.ts"
-import { safeText, textLine } from "./text.ts"
-import type { Run } from "./text.ts"
+import * as Text from "./text.ts"
 
 /** `measured`, or the split the terminal's size leads to while the pane has no size yet. */
 export const shownLayout: {
@@ -47,7 +46,7 @@ type LineLook = {
   readonly background: HexColor
 }
 
-const hintRuns = (hint: { readonly action: string }, keys: string | undefined, theme: Theme): ReadonlyArray<Run> =>
+const hintRuns = (hint: { readonly action: string }, keys: string | undefined, theme: Theme): ReadonlyArray<Text.Run> =>
   Predicate.isUndefined(keys) ? [] : [" · ", { text: keys, fg: theme.accent }, ` ${hint.action}`]
 
 const detailsLine = <Msg>(h: OpenTui.H<Msg>, numbered: NumberedLine<Details.DetailLine>, look: LineLook) => {
@@ -60,24 +59,26 @@ const detailsLine = <Msg>(h: OpenTui.H<Msg>, numbered: NumberedLine<Details.Deta
   return Details.DetailLine.$match(numbered.value, {
     Title: (title) =>
       lit.children(
-        safeText(
+        Text.safeText(
           h,
           { ...cut, fg: tones[title.tone], attributes: TextAttributes.BOLD },
           tokenEllipsis(title.text, columns),
         ),
       ),
     Heading: (heading) =>
-      lit.children(safeText(h, { ...cut, fg: theme.primary, attributes: TextAttributes.BOLD }, heading.text)),
-    Text: (text) => lit.children(safeText(h, { ...cut, fg: tones[text.tone] }, tokenEllipsis(text.text, columns))),
+      lit.children(Text.safeText(h, { ...cut, fg: theme.primary, attributes: TextAttributes.BOLD }, heading.text)),
+    Text: (text) => lit.children(Text.safeText(h, { ...cut, fg: tones[text.tone] }, tokenEllipsis(text.text, columns))),
     Fact: (fact) => {
-      const shown = Details.fittedFact(fact.label, fact.value, look.labelWidth, columns)
+      const shown = Details.fittedFact(fact, { labelWidth: look.labelWidth, columns })
 
       return lit.children(
-        safeText(h, { ...cut, fg: tones[fact.tone] }, { text: shown.label, fg: theme.textMuted }, shown.value),
+        Text.safeText(h, { ...cut, fg: tones[fact.tone] }, { text: shown.label, fg: theme.textMuted }, shown.value),
       )
     },
     Hint: (hint) =>
-      row.children(textLine(h, { fg: theme.textMuted }, hint.text, ...hintRuns(hint, look.keys[hint.command], theme))),
+      row.children(
+        Text.textLine(h, { fg: theme.textMuted }, hint.text, ...hintRuns(hint, look.keys[hint.command], theme)),
+      ),
     Blank: () => row,
   })
 }

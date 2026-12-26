@@ -32,14 +32,14 @@ export class StartLockHeld extends Schema.TaggedError<StartLockHeld, { readonly 
   "StartLock.Held",
   {
     lock: Schema.String,
-    holderPid: Schema.Option(Pid),
+    holderPid: Pid.pipe(Schema.Option),
   },
 ) {
   override get message() {
     return `The start lock ${this.lock} is held by ${Option.match(this.holderPid, {
       onNone: () => "a starter that has not written its pid",
       onSome: (pid) => `process ${pid}`,
-    })}`
+    })}. Retry once it has finished`
   }
 }
 

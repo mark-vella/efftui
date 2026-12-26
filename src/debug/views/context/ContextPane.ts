@@ -9,14 +9,14 @@ import * as OpenTui from "@effect/ui-opentui/OpenTui"
 import { surfaces } from "@efftui/app/surfaces.ts"
 import { CommandRequest } from "@efftui/commands/CommandRequests.ts"
 import { RequestCommand, requestCommandLayer } from "@efftui/commands/RequestCommand.ts"
-import { debugPane, DebugPaneProps, debugPaneReads, pausedTitle } from "@efftui/debug/debug-pane.ts"
+import * as DebugPane from "@efftui/debug/debug-pane.ts"
 import { Debuggee, DebuggeePause } from "@efftui/debug/debuggee.ts"
 import * as PanelEffects from "@efftui/debug/panel-effects.ts"
 import * as Panel from "@efftui/debug/panel.ts"
 import * as DebugTree from "@efftui/debug/tree.ts"
 import { onCommands } from "@efftui/keymap/KeyCommands.ts"
 
-import { contextDetails, contextPane, contextText, noSourceLocation } from "./pane.ts"
+import * as Pane from "./pane.ts"
 
 type Message = typeof ContextMessage.Type
 
@@ -44,10 +44,10 @@ const captureContextLayer = CaptureContext.toLayer(
 
 export const ContextPane = OpenTui.component({
   name: "ContextPane",
-  props: DebugPaneProps,
+  props: DebugPane.DebugPaneProps,
   model: Panel.PanelModel,
   message: ContextMessage,
-  reads: debugPaneReads,
+  reads: DebugPane.debugPaneReads,
 })
   .make({
     init: () => Panel.startingPanel,
@@ -58,9 +58,9 @@ export const ContextPane = OpenTui.component({
     update: ($, message) => {
       const { model } = $
       const context = { ...model, facts: $.reads.session.facts }
-      const shown = { context, value: model.stage, detailsOf: contextDetails }
+      const shown = { context, value: model.stage, detailsOf: Pane.contextDetails }
 
-      const maybeRow = Panel.selectedRow({ tree: model.tree, locate: () => Result.fail(noSourceLocation) })
+      const maybeRow = Panel.selectedRow({ tree: model.tree, locate: () => Result.fail(Pane.noSourceLocation) })
 
       const request = (requested: CommandRequest) => $.run(RequestCommand.make({ request: requested }))
 
@@ -109,13 +109,13 @@ export const ContextPane = OpenTui.component({
     view: (h, model) => {
       const { facts } = h.reads.session
 
-      return debugPane({
+      return DebugPane.debugPane({
         h,
         reads: h.reads,
-        title: pausedTitle(surfaces.context.title, facts.notice),
-        text: contextText,
+        title: DebugPane.pausedTitle(surfaces.context.title, facts.notice),
+        text: Pane.contextText,
         focus: h.props.focus,
-        pane: contextPane({ context: { ...model, facts }, value: model.stage }),
+        pane: Pane.contextPane({ context: { ...model, facts }, value: model.stage }),
         note: Option.none(),
       })
     },

@@ -10,22 +10,22 @@ import * as DebugTree from "@efftui/debug/tree.ts"
 import { AttachmentGeneration } from "@efftui/debugger/DebugAuthority.ts"
 import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 
+export type Reveal = typeof Reveal.Type
+
 export const Reveal = Schema.Struct({
-  location: Schema.Option(SourceLocation),
+  location: SourceLocation.pipe(Schema.Option),
   values: Schema.Array(DebugTree.TreeNode),
 })
-
-export type Reveal = typeof Reveal.Type
 
 export type BreakpointsModel = typeof BreakpointsModel.Type
 
 export const BreakpointsModel = Schema.Struct({
   ...Panel.PanelModel.fields,
-  attachment: Schema.Option(AttachmentGeneration),
-  pauseOnDefects: Schema.Option(Schema.Boolean),
+  attachment: AttachmentGeneration.pipe(Schema.Option),
+  pauseOnDefects: Schema.Boolean.pipe(Schema.Option),
   /** Whether to turn the setting over once the pane is done with what it does now. */
   toggleRequested: Schema.Boolean,
-  reveal: Schema.Option(Reveal),
+  reveal: Reveal.pipe(Schema.Option),
 })
 
 export type BreakpointsContext = Panel.InSession<BreakpointsModel>
@@ -52,7 +52,7 @@ export const defectCheck = (model: BreakpointsModel) => {
     ? DefectCheck.cases.Failed.make({ problem: problemText(maybeProblem) })
     : Option.match(maybeReveal, {
         onNone: () => DefectCheck.cases.Checking.make({}),
-        onSome: (reveal): DefectCheck =>
+        onSome: (reveal) =>
           Array.isReadonlyArrayNonEmpty(reveal.values)
             ? DefectCheck.cases.Defect.make({ location: reveal.location })
             : DefectCheck.cases.NoDefect.make({}),
@@ -61,13 +61,13 @@ export const defectCheck = (model: BreakpointsModel) => {
 
 /** The rows that `context`'s setting and reveal lead to, with the cursor on the row it was on. */
 export const rebuilt = (context: BreakpointsContext) => {
-  const { pauseOnDefects, reveal } = context
-  const values = Option.match(reveal, { onNone: () => [], onSome: (revealed) => revealed.values })
-  const roots = [...pauseOnDefects.pipe(Option.map(pauseOnDefectsNode), Option.toArray), ...values]
+  const { pauseOnDefects: maybePauseOnDefects, reveal: maybeReveal } = context
+  const values = Option.match(maybeReveal, { onNone: () => [], onSome: (revealed) => revealed.values })
+  const roots = [...maybePauseOnDefects.pipe(Option.map(pauseOnDefectsNode), Option.toArray), ...values]
 
   return {
-    pauseOnDefects,
-    reveal,
+    pauseOnDefects: maybePauseOnDefects,
+    reveal: maybeReveal,
     ...Panel.withTree(
       context,
       DebugTree.withCursorOn({ ...context.tree, roots }, Panel.detailsIdentity(context.tree), context.tree.cursor),

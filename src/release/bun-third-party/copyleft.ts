@@ -197,7 +197,8 @@ export const familiesOfPhrase = (phrase: string): ReadonlyArray<ThirdPartySchema
 /** The families of every licence phrase in `text`, read as `git grep -o` would without the SPDX tag alternative. */
 export const familiesInText = (text: string) =>
   Function.pipe(
-    Array.fromIterable(text.matchAll(phrasePattern)),
+    text.matchAll(phrasePattern),
+    Array.fromIterable,
     Array.flatMap(([phrase]) => familiesOfPhrase(phrase)),
     Array.dedupe,
   )
@@ -207,8 +208,7 @@ export const familyOfLicence = (id: string): Option.Option<ThirdPartySchema.Copy
   Array.findFirst(families, ([, family]) => family.ids.test(id)).pipe(Option.map(([name]) => name))
 
 /** The copyleft families an SPDX expression names, such as `GPL` for `GPL-2.0-or-later WITH GCC-exception-2.0`. */
-export const familiesOfLicence = (expression: string) =>
-  Function.pipe(licencesOf(expression), Array.map(familyOfLicence), Array.getSomes, Array.dedupe)
+export const familiesOfLicence = Function.flow(licencesOf, Array.map(familyOfLicence), Array.getSomes, Array.dedupe)
 
 const prose = (text: string) =>
   text
@@ -243,7 +243,9 @@ export const versionsIn: {
     return Result.succeed(`${number.includes(".") ? number : `${number}.0`}${later ? "-or-later" : ""}`)
   })
 
-  return Array.sort(Array.dedupe(versions), Order.String)
+  const distinct = Array.dedupe(versions)
+
+  return Array.sort(distinct, Order.String)
 })
 
 const offeredVersions = (expression: string, family: ThirdPartySchema.CopyleftFamily) =>

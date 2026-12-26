@@ -1,7 +1,9 @@
 import { expect, setDefaultTimeout, test } from "bun:test"
 import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
+import * as String from "effect/String"
 
 import { appConfigTestLayer, appLayerWith } from "@efftui/testing/app-layer.ts"
 import * as AppSession from "@efftui/testing/app-session.ts"
@@ -24,10 +26,12 @@ const openPicker = async (setup: TestRendererSetup) => {
 }
 
 const hexColorsOf = (setup: TestRendererSetup, text: string) =>
-  Array.findFirst(
-    setup.captureSpans().lines.flatMap((line) => line.spans),
-    (span) => span.text.includes(text),
-  ).pipe(Option.map((span) => ({ fg: rgbToHex(span.fg), bg: rgbToHex(span.bg) })))
+  Function.pipe(
+    setup.captureSpans().lines,
+    Array.flatMap((line) => line.spans),
+    Array.findFirst((span) => span.text.includes(text)),
+    Option.map((span) => ({ fg: rgbToHex(span.fg), bg: rgbToHex(span.bg) })),
+  )
 
 const appBackground = (setup: TestRendererSetup) =>
   Option.map(hexColorsOf(setup, "Server stopped"), (colors) => colors.bg)
@@ -171,7 +175,7 @@ test("at 80 x 24 the dialog fits above the status line and scrolls to keep the h
 
   await openPicker(setup)
 
-  const rows = setup.captureCharFrame().trimEnd().split("\n")
+  const rows = String.split(setup.captureCharFrame().trimEnd(), "\n")
 
   expect(rows.findIndex((row) => row.includes("╭─ Themes "))).toBe(1)
   expect(rows.findIndex((row) => row.includes("│ ▸ Tokyo Night  current "))).toBe(17)

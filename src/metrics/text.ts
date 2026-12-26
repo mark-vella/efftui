@@ -86,11 +86,10 @@ export const fittingByPriority: {
     segments: ReadonlyArray<S>,
     columns: number,
   ): ReadonlyArray<S> => {
+    const byPriority = Order.mapInput(Number.Order, (segment: S) => segment.priority)
+
     const kept = Array.reduce(
-      Array.sort(
-        segments,
-        Order.mapInput(Number.Order, (segment: S) => segment.priority),
-      ),
+      Array.sort(segments, byPriority),
       { kept: Array.empty<S>(), used: -cellWidth(separator) },
       (fitting, segment) => {
         const next = fitting.used + cellWidth(separator) + cellWidth(segment.text)

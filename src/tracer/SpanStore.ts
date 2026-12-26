@@ -32,20 +32,18 @@ const treeUpdateInterval = Duration.millis(100)
  * The trees `changes` publishes, at most one per 100 ms. Each tree is the newest one when it is emitted, so a change
  * shows within one interval and the last change is never dropped.
  */
-export const throttledTrees = (changes: Stream.Stream<SpanTree.SpanTree>) =>
-  changes.pipe(
-    Stream.buffer({ capacity: 1, strategy: "sliding" }),
-    Stream.flatMap((tree) =>
-      Stream.make(tree).pipe(Stream.concat(treeUpdateInterval.pipe(Effect.sleep, Stream.fromEffectDrain))),
-    ),
-  )
+export const throttledTrees = Function.flow(
+  Stream.buffer({ capacity: 1, strategy: "sliding" }),
+  Stream.flatMap((tree) =>
+    Stream.make(tree).pipe(Stream.concat(treeUpdateInterval.pipe(Effect.sleep, Stream.fromEffectDrain))),
+  ),
+)
 
 /**
  * `throttledTrees`, run once for all its subscribers. A new one starts with the tree the others show, and nothing runs
  * without one.
  */
-export const sharedTrees = (changes: Stream.Stream<SpanTree.SpanTree>) =>
-  changes.pipe(throttledTrees, Stream.share({ capacity: 1, strategy: "sliding", replay: 1 }))
+export const sharedTrees = Function.flow(throttledTrees, Stream.share({ capacity: 1, strategy: "sliding", replay: 1 }))
 
 export const spanStoreLayer = Layer.effect(
   SpanStore,
@@ -56,8 +54,8 @@ export const spanStoreLayer = Layer.effect(
       SubscriptionRef.updateSome(ref, (current) => Option.liftPredicate(next(current), (tree) => tree !== current))
 
     const ingest = Telemetry.$match({
-      Reported: ({ clientId, message }) => change((tree) => SpanTree.ingest(tree, message, clientId)),
-      Departed: ({ clientId, at }) => change((tree) => SpanTree.departed(tree, clientId, at)),
+      Reported: (reported) => change((tree) => SpanTree.ingest(tree, reported.message, reported.clientId)),
+      Departed: (departed) => change((tree) => SpanTree.departed(tree, departed.clientId, departed.at)),
     })
 
     const reset = SubscriptionRef.update(ref, SpanTree.cleared).pipe(Effect.withSpan("SpanStore.reset"))

@@ -1,4 +1,5 @@
 import { expect } from "bun:test"
+import * as Array from "effect/Array"
 import * as Clock from "effect/Clock"
 import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
@@ -9,6 +10,7 @@ import * as Layer from "effect/Layer"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
+import * as String from "effect/String"
 
 import { mountApp } from "@efftui/app/mount.ts"
 import type { MountedApp } from "@efftui/app/mount.ts"
@@ -33,7 +35,7 @@ export const closeSession = async () => {
   await close()
 }
 
-export const letTimePass = (duration: Duration.Input) => Effect.runPromise(Effect.sleep(duration))
+export const letTimePass = Function.flow(Effect.sleep, Effect.runPromise)
 
 /** Lets what waits for this turn of the event loop run. */
 export const nextTurn = () => Effect.runPromise(Effect.yieldNow)
@@ -153,9 +155,9 @@ export const frameShowing: AwaitFrame = Function.dual(
 )
 
 type SessionOptions = {
-  readonly width?: number
-  readonly height?: number
-  readonly scope?: Scope.Closeable
+  readonly width?: number | undefined
+  readonly height?: number | undefined
+  readonly scope?: Scope.Closeable | undefined
 }
 
 type MountedSession = {
@@ -164,10 +166,9 @@ type MountedSession = {
   readonly scope: Scope.Closeable
 }
 
-const mounted = async (
-  layer: AppLayer,
-  { width = 140, height = 24, scope = Scope.makeUnsafe() }: SessionOptions = {},
-): Promise<MountedSession> => {
+const mounted = async (layer: AppLayer, options: SessionOptions = {}): Promise<MountedSession> => {
+  const { width = 140, height = 24, scope = Scope.makeUnsafe() } = options
+
   if (closeOpenSession !== closeNothing) {
     throw new Error(
       "Cannot mount a test session while another session is open. Await closeSession() before mounting again.",
@@ -267,16 +268,13 @@ export const inOrder: {
 )
 
 /** Runs `step` for as long as `more` says so, at most `maxSteps` times. */
-export const stepWhile = <A>({
-  more,
-  step,
-  maxSteps = Infinity,
-}: {
+export const stepWhile = <A>(loop: {
   readonly more: () => boolean | Promise<boolean>
   readonly step: () => Promise<A>
-  readonly maxSteps?: number
+  readonly maxSteps?: number | undefined
 }) =>
   Effect.gen(function* () {
+    const { more, step, maxSteps = Infinity } = loop
     const wanted = Effect.promise(async () => more())
     let taken = 0
     let going = taken < maxSteps && (yield* wanted)
@@ -297,7 +295,7 @@ export const pressEach: {
 
 export const pressLeader = (setup: TestRendererSetup) => press(setup, "x", { ctrl: true })
 
-const lastRows = (setup: TestRendererSetup) => setup.captureCharFrame().trimEnd().split("\n")
+const lastRows = (setup: TestRendererSetup) => String.split(setup.captureCharFrame().trimEnd(), "\n")
 
 export const statusRow = (setup: TestRendererSetup) => lastRows(setup).at(-1)
 
@@ -311,10 +309,10 @@ export const colorsOf: {
   (text: string): (setup: TestRendererSetup) => Colors | undefined
   (setup: TestRendererSetup, text: string): Colors | undefined
 } = Function.dual(2, (setup: TestRendererSetup, text: string) =>
-  setup
-    .captureSpans()
-    .lines.flatMap((line) => line.spans)
-    .filter((span) => span.text.includes(text))
-    .map((span) => ({ fg: span.fg.toInts(), bg: span.bg.toInts() }))
-    .at(0),
+  Function.pipe(
+    setup.captureSpans().lines,
+    Array.flatMap((line) => line.spans),
+    Array.filter((span) => span.text.includes(text)),
+    Array.map((span) => ({ fg: span.fg.toInts(), bg: span.bg.toInts() })),
+  ).at(0),
 )

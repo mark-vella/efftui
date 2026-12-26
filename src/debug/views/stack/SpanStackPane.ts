@@ -11,7 +11,7 @@ import { surfaces } from "@efftui/app/surfaces.ts"
 import { CommandRequest } from "@efftui/commands/CommandRequests.ts"
 import { RequestCommand, requestCommandLayer } from "@efftui/commands/RequestCommand.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
-import { debugPane, DebugPaneProps, debugPaneReads, pausedTitle } from "@efftui/debug/debug-pane.ts"
+import * as DebugPane from "@efftui/debug/debug-pane.ts"
 import { Debuggee, DebuggeePause } from "@efftui/debug/debuggee.ts"
 import * as PanelEffects from "@efftui/debug/panel-effects.ts"
 import * as Panel from "@efftui/debug/panel.ts"
@@ -19,7 +19,7 @@ import * as DebugTree from "@efftui/debug/tree.ts"
 import { onCommands } from "@efftui/keymap/KeyCommands.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 
-import { spanStackDetails, spanStackPane, spanStackText } from "./pane.ts"
+import * as Pane from "./pane.ts"
 import * as State from "./state.ts"
 
 type Message = typeof SpanStackMessage.Type
@@ -48,7 +48,7 @@ const captureSpanStackLayer = CaptureSpanStack.toLayer(
         onCaptured: (captured) =>
           SpanStackMessage.CapturedSpans({
             pause: captured.pause,
-            frames: captured.value.map(State.spanNode),
+            frames: Array.map(captured.value, State.spanNode),
             ignoreList: config.settings.debug.spanStackIgnoreList,
           }),
       }),
@@ -64,10 +64,10 @@ const ignoreListNote = (model: State.SpanStackModel) =>
 
 export const SpanStackPane = OpenTui.component({
   name: "SpanStackPane",
-  props: DebugPaneProps,
+  props: DebugPane.DebugPaneProps,
   model: State.SpanStackModel,
   message: SpanStackMessage,
-  reads: debugPaneReads,
+  reads: DebugPane.debugPaneReads,
 })
   .make({
     init: () => ({ ...Panel.startingPanel, frames: [], ignoreList: [], ignoreListEnabled: true }),
@@ -85,7 +85,7 @@ export const SpanStackPane = OpenTui.component({
     update: ($, message) => {
       const { model } = $
       const context = { ...model, facts: $.reads.session.facts }
-      const shown = { context, value: model.stage, detailsOf: spanStackDetails }
+      const shown = { context, value: model.stage, detailsOf: Pane.spanStackDetails }
 
       const maybeRow = Panel.selectedRow({ tree: model.tree, locate: State.locateSpan })
 
@@ -144,13 +144,13 @@ export const SpanStackPane = OpenTui.component({
     },
     view: (h, model) => {
       const { facts } = h.reads.session
-      const pane = spanStackPane({ context: { ...model, facts }, value: model.stage })
+      const pane = Pane.spanStackPane({ context: { ...model, facts }, value: model.stage })
 
-      return debugPane({
+      return DebugPane.debugPane({
         h,
         reads: h.reads,
-        title: pausedTitle(surfaces["span-stack"].title, facts.notice),
-        text: spanStackText,
+        title: DebugPane.pausedTitle(surfaces["span-stack"].title, facts.notice),
+        text: Pane.spanStackText,
         focus: h.props.focus,
         pane,
         note: pane.phase === "captured" ? Option.some(ignoreListNote(model)) : Option.none(),

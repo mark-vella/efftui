@@ -23,19 +23,18 @@ const borderRows = 2
 
 const Distance = Schema.Struct({ by: Schema.Finite, unit: Schema.Literals(["viewport", "content"]) })
 
-const HelpPanelMessage = UiSchema.TaggedEnum({ PressedScroll: { distance: Distance } })
-
 type Message = typeof HelpPanelMessage.Type
+
+const HelpPanelMessage = UiSchema.TaggedEnum({ PressedScroll: { distance: Distance } })
 
 const sectionList = OpenTui.ref("HelpPanel.sections", "scrollbox")
 
 /** Scrolls the sections. In the terminal read that opens the help it does nothing: they have no height yet. */
-const ScrollSections = Command.make("HelpPanel.ScrollSections", { args: { distance: Distance } }, ({ distance }) =>
+const ScrollSections = Command.make("HelpPanel.ScrollSections", { args: { distance: Distance } }, (args) =>
   Renderer.Refs.use((refs) => refs.lookup(sectionList)).pipe(
-    Effect.map((maybeList) => {
-      if (Option.isSome(maybeList)) {
-        maybeList.value.scrollBy(distance.by, distance.unit)
-      }
+    Effect.map(Option.getOrUndefined),
+    Effect.map((list) => {
+      list?.scrollBy(args.distance.by, args.distance.unit)
 
       return Component.noop
     }),
@@ -80,7 +79,7 @@ export const HelpPanel = OpenTui.component({
   ],
   update: ($, message) =>
     HelpPanelMessage.match(message, {
-      PressedScroll: ({ distance }) => $.run(ScrollSections.make({ distance })),
+      PressedScroll: (pressed) => $.run(ScrollSections.make({ distance: pressed.distance })),
     }),
   view: (h) => {
     const { theme, sections } = h.reads

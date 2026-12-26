@@ -5,15 +5,15 @@ import type { Viewport } from "@efftui/app/scroll.ts"
 import { commandKeysAtom } from "@efftui/keymap/command-keys.ts"
 import { helpSectionsAtom, whichKeyAtom } from "@efftui/keymap/menus.ts"
 import { statusKeysAtom } from "@efftui/keymap/status-keys.ts"
-import { themeAtom, themeChoiceAtom, themeEntriesAtom } from "@efftui/theme/atoms.ts"
+import * as ThemeAtoms from "@efftui/theme/atoms.ts"
 
 /** The colours every component draws with. */
-export const Palette = UiAtom.share(themeAtom, { name: "Palette" })
+export const Palette = UiAtom.share(ThemeAtoms.themeAtom, { name: "Palette" })
 
-export const ThemeChoice = UiAtom.share(themeChoiceAtom, { name: "ThemeChoice" })
+export const ThemeChoice = UiAtom.share(ThemeAtoms.themeChoiceAtom, { name: "ThemeChoice" })
 
 /** The themes the picker lists. */
-export const ThemeEntries = UiAtom.share(themeEntriesAtom, { name: "ThemeEntries" })
+export const ThemeEntries = UiAtom.share(ThemeAtoms.themeEntriesAtom, { name: "ThemeEntries" })
 
 /** The keys bound to each command. */
 export const CommandKeys = UiAtom.share(commandKeysAtom, { name: "CommandKeys" })

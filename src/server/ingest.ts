@@ -1,4 +1,5 @@
 import * as Cause from "effect/Cause"
+import * as Function from "effect/Function"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -17,13 +18,12 @@ const reasonOf = (code: string) =>
     Match.orElse(() => "OpenFailed" as const),
   )
 
-const failureReason = (cause: Cause.Cause<SocketServer.SocketServerError>) =>
-  cause.pipe(
-    Cause.findErrorOption,
-    Option.flatMap((error) => decodeSystemError(error.reason.cause)),
-    Option.map((systemError) => reasonOf(systemError.code)),
-    Option.getOrElse(() => "OpenFailed" as const),
-  )
+const failureReason = Function.flow(
+  Cause.findErrorOption<SocketServer.SocketServerError>,
+  Option.flatMap((error) => decodeSystemError(error.reason.cause)),
+  Option.map((systemError) => reasonOf(systemError.code)),
+  Option.getOrElse(() => "OpenFailed" as const),
+)
 
 export const ingestStatusOf: (status: ServerStatus) => IngestStatus = ServerStatus.$match({
   Stopped: () => IngestStatus.cases.Stopped.make({}),

@@ -56,16 +56,17 @@ export const pollingView = (polling: Polling): Api.PollingView => ({
 
 /** The frame with at most `limit` series, and their history, within `budget` bytes. */
 export const metricsView =
-  (bounds: { readonly limit: number; readonly budget?: number | undefined }) => (polled: PolledMetrics) => {
+  (bounds: { readonly limit: number; readonly budget?: number | undefined }) =>
+  (polled: PolledMetrics): Api.MetricsView => {
     const { limit, budget = Budget.ResponseByteBudget } = bounds
 
     return MetricsFrame.match(polled.frame, {
-      Empty: (empty): Api.MetricsView => ({
+      Empty: (empty) => ({
         status: polled.status,
         frame: empty,
         meta: Budget.fit({ items: [], limit, budget, size: viewSize }).meta,
       }),
-      Observed: (observed): Api.MetricsView => {
+      Observed: (observed) => {
         const sizeOf = (view: MetricView) =>
           viewSize(view) + Option.match(Record.get(observed.history, view.key), { onNone: () => 0, onSome: seriesSize })
 

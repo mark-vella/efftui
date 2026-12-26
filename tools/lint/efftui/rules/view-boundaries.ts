@@ -1,5 +1,5 @@
 import { defineRule, type ESTree } from "@oxlint/plugins"
-import { Predicate } from "effect"
+import { Array, Predicate, String } from "effect"
 
 type Place =
   | { readonly kind: "view"; readonly section: string; readonly view: string }
@@ -14,25 +14,27 @@ const wiringFile = /^wiring(?:\.(?:[jt]sx?|[cm][jt]s))?$/u
 const freeDirectories = new Set(["app", "testing"])
 
 const fromSrc = (filename: string) => {
-  const normalized = filename.replaceAll("\\", "/")
+  const normalized = String.replaceAll(filename, "\\", "/")
   const at = normalized.lastIndexOf("/src/")
 
   return at === -1 ? undefined : normalized.slice(at + "/src/".length)
 }
 
 const normalize = (segments: ReadonlyArray<string>) =>
-  segments.reduce<Array<string> | undefined>((resolved, segment) => {
+  Array.reduce(segments, [], (resolved: ReadonlyArray<string> | undefined, segment) => {
     if (resolved === undefined || segment === "." || segment === "") return resolved
 
-    if (segment === "..") return resolved.length === 0 ? undefined : resolved.slice(0, -1)
+    if (segment === "..") return resolved.length === 0 ? undefined : Array.dropRight(resolved, 1)
 
-    return [...resolved, segment]
-  }, [])
+    return Array.append(resolved, segment)
+  })
 
 const resolve = (importer: string, specifier: string) => {
-  if (specifier.startsWith("@efftui/")) return normalize(specifier.slice("@efftui/".length).split("/"))
+  if (specifier.startsWith("@efftui/")) return normalize(String.split(specifier.slice("@efftui/".length), "/"))
 
-  if (specifier.startsWith("./")) return normalize([...importer.split("/").slice(0, -1), ...specifier.split("/")])
+  if (specifier.startsWith("./")) {
+    return normalize([...Array.dropRight(String.split(importer, "/"), 1), ...String.split(specifier, "/")])
+  }
 
   return undefined
 }
@@ -50,7 +52,7 @@ const placeOf = (segments: ReadonlyArray<string>): Place => {
 }
 
 const importerPlace = (path: string): Place => {
-  const segments = path.split("/")
+  const segments = String.split(path, "/")
   const place = placeOf(segments)
 
   if (place.kind === "view") return place

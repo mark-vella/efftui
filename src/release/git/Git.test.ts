@@ -24,11 +24,7 @@ it.live("status reports the branch and whether the worktree is clean", () =>
     const path = yield* Path.Path
     const repository = yield* gitRepository
 
-    const status = Effect.gen(function* () {
-      const git = yield* Git.Git
-
-      return yield* git.status
-    }).pipe(Effect.provide(Git.gitIsolatedLayer(repository.directory)))
+    const status = Git.Git.use((git) => git.status).pipe(Effect.provide(Git.gitIsolatedLayer(repository.directory)))
 
     const initial = yield* status
 

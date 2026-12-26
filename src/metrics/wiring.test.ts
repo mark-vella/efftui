@@ -7,13 +7,14 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Ref from "effect/Ref"
 import * as Stream from "effect/Stream"
+import * as String from "effect/String"
 import * as DevTools from "effect/devtools/DevTools"
 
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { demo } from "@efftui/demo/program.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import type { CommandId } from "@efftui/keymap/keybind.ts"
-import { componentHost, press, reach } from "@efftui/testing/component.ts"
+import * as TestComponent from "@efftui/testing/component.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import * as MetricsApp from "@efftui/testing/metrics-app.ts"
 import * as MetricsSection from "@efftui/testing/metrics-section.ts"
@@ -31,15 +32,15 @@ const connectDemo = (port: number) =>
   demo.pipe(Effect.provide(DevTools.layer(`ws://localhost:${port}/?name=demo-app`)), Effect.forkScoped)
 
 const rowText = TreeRow.$match({
-  Metric: ({ view }) => view.id,
-  Detail: ({ detail }) => `  ${detail.label}`,
+  Metric: (row) => row.view.id,
+  Detail: (row) => `  ${row.detail.label}`,
 })
 
 const paneLines = (pane: MetricsTreePane) =>
-  pane.rows.map((row, index) => `${index === pane.cursor ? ">" : " "} ${rowText(row)}`)
+  Array.map(pane.rows, (row, index) => `${index === pane.cursor ? ">" : " "} ${rowText(row)}`)
 
 const linesAfter = (metrics: MetricsSection.MountedSection, commands: ReadonlyArray<CommandId>) =>
-  Effect.map(MetricsSection.treeAfter(metrics, commands), paneLines)
+  MetricsSection.treeAfter(metrics, commands).pipe(Effect.map(paneLines))
 
 const detailCount = (model: MetricsModel) =>
   Array.reduce(model.facts.views, 0, (count, view) => count + view.details.length)
@@ -69,7 +70,7 @@ const startDemoApp = Effect.gen(function* () {
 
   yield* MetricsSection.listRows(metrics, 20)
   yield* connectDemo(port)
-  yield* reach(metrics, showsDemoMetrics)
+  yield* TestComponent.reach(metrics, showsDemoMetrics)
 
   return metrics
 })
@@ -116,7 +117,7 @@ const Collapsed = ["> demo.latency", "  demo.queue_depth", "  demo.requests"]
 
 for (const { where, layer } of appLayers) {
   describe(where, () => {
-    const layerWithHost = componentHost.pipe(Layer.provideMerge(layer))
+    const layerWithHost = TestComponent.componentHost.pipe(Layer.provideMerge(layer))
     const it = testEffect(layerWithHost)
 
     it.live(
@@ -188,8 +189,8 @@ for (const { where, layer } of appLayers) {
         const metrics = yield* startDemoApp
         const poller = yield* MetricsPoller
 
-        yield* press("metrics.reset")
-        yield* reach(metrics, (model) => PollingStatus.guards.Paused(model.facts.status))
+        yield* TestComponent.press("metrics.reset")
+        yield* TestComponent.reach(metrics, (model) => PollingStatus.guards.Paused(model.facts.status))
 
         const paused = yield* MetricsSection.treeAfter(metrics, [])
 
@@ -197,8 +198,8 @@ for (const { where, layer } of appLayers) {
 
         const stillPaused = yield* MetricsSection.treeAfter(metrics, [])
 
-        yield* press("metrics.resume")
-        yield* reach(metrics, showsDemoMetrics)
+        yield* TestComponent.press("metrics.resume")
+        yield* TestComponent.reach(metrics, showsDemoMetrics)
 
         const resumed = yield* MetricsSection.treeAfter(metrics, [])
 
@@ -215,12 +216,12 @@ for (const { where, layer } of appLayers) {
         const metrics = yield* MetricsSection.mountMetricsSection
 
         const intervalAfter = Effect.fnUntraced(function* (command: CommandId) {
-          yield* press(command)
-          yield* reach(metrics, (model) => !model.writing)
+          yield* TestComponent.press(command)
+          yield* TestComponent.reach(metrics, (model) => !model.writing)
 
           const polled = yield* polledInterval
 
-          yield* reach(metrics, (model) => Duration.equals(model.facts.interval, polled))
+          yield* TestComponent.reach(metrics, (model) => Duration.equals(model.facts.interval, polled))
 
           return Duration.format(polled)
         })
@@ -240,8 +241,8 @@ for (const { where, layer } of appLayers) {
         const metrics = yield* startDemoApp
         const poller = yield* MetricsPoller
 
-        yield* press("metrics.reset", "metrics.resume")
-        yield* reach(metrics, (model) => !model.writing)
+        yield* TestComponent.press("metrics.reset", "metrics.resume")
+        yield* TestComponent.reach(metrics, (model) => !model.writing)
 
         const polled = yield* poller.current
 
@@ -253,8 +254,8 @@ for (const { where, layer } of appLayers) {
       Effect.gen(function* () {
         const metrics = yield* MetricsSection.mountMetricsSection
 
-        yield* press("metrics.slower", "metrics.faster")
-        yield* reach(metrics, (model) => !model.writing)
+        yield* TestComponent.press("metrics.slower", "metrics.faster")
+        yield* TestComponent.reach(metrics, (model) => !model.writing)
 
         const interval = yield* polledInterval
 
@@ -278,7 +279,7 @@ for (const { where, layer } of appLayers) {
           MetricsApp.counter("b.second", 1),
           MetricsApp.counter("c.third", 1),
         ])
-        yield* reach(metrics, (model) => model.facts.views.length === 3)
+        yield* TestComponent.reach(metrics, (model) => model.facts.views.length === 3)
 
         const after = yield* linesAfter(metrics, [])
 
@@ -313,7 +314,7 @@ for (const { where, layer } of appLayers) {
         const before = yield* linesAfter(metrics, ["metric.next"])
 
         yield* app.report([MetricsApp.frequency("b.status", { "200": 1, "300": 1 })])
-        yield* reach(metrics, (model) => detailCount(model) === 2)
+        yield* TestComponent.reach(metrics, (model) => detailCount(model) === 2)
 
         const after = yield* linesAfter(metrics, [])
 
@@ -331,7 +332,7 @@ for (const { where, layer } of appLayers) {
         const before = yield* linesAfter(metrics, ["metric.expand"])
 
         yield* app.report([MetricsApp.counter("a.first", 1), MetricsApp.histogram("s.latency", [10])])
-        yield* reach(metrics, (model) => model.facts.views.length === 2)
+        yield* TestComponent.reach(metrics, (model) => model.facts.views.length === 2)
 
         const after = yield* linesAfter(metrics, [])
 
@@ -353,7 +354,7 @@ for (const { where, layer } of appLayers) {
           MetricsApp.counter("a.requests", 4),
           MetricsApp.frequency("b.status", { "200": 3, "300": 1 }),
         ])
-        yield* reach(metrics, (model) => detailCount(model) === 2)
+        yield* TestComponent.reach(metrics, (model) => detailCount(model) === 2)
 
         const after = yield* linesAfter(metrics, [])
 
@@ -429,19 +430,19 @@ for (const { where, layer } of appLayers) {
 
           const chartedFromDetail = yield* MetricsSection.chartsAfter(metrics, [])
 
-          yield* press("chart.next")
+          yield* TestComponent.press("chart.next")
           yield* MetricsSection.showView(metrics, "tree")
 
           const afterChartNext = yield* linesAfter(metrics, [])
 
           const afterChartPrev = yield* linesAfter(metrics, ["chart.prev"])
 
-          expect([Array.filter(onDetail, (line) => line.startsWith(">")), chartedFromDetail.window.selected]).toEqual([
+          expect([Array.filter(onDetail, String.startsWith(">")), chartedFromDetail.window.selected]).toEqual([
             [">   Count"],
             Option.some(1),
           ])
-          expect(Array.filter(afterChartNext, (line) => line.startsWith(">"))).toEqual(["> c.depth"])
-          expect(Array.filter(afterChartPrev, (line) => line.startsWith(">"))).toEqual(["> b.latency"])
+          expect(Array.filter(afterChartNext, String.startsWith(">"))).toEqual(["> c.depth"])
+          expect(Array.filter(afterChartPrev, String.startsWith(">"))).toEqual(["> b.latency"])
         }),
     )
 
@@ -456,10 +457,10 @@ for (const { where, layer } of appLayers) {
           const requests = yield* CommandRequests
 
           section.setProps({ view, focus: "main", active: false })
-          yield* reach(section, (model) => model.shown === view)
-          yield* press("selection.copy", "metric.next")
+          yield* TestComponent.reach(section, (model) => model.shown === view)
+          yield* TestComponent.press("selection.copy", "metric.next")
           section.setProps({ view, focus: "main", active: true })
-          yield* press("selection.copy")
+          yield* TestComponent.press("selection.copy")
 
           const copied = yield* requests.next.pipe(Effect.map(requestLabel))
 
@@ -473,12 +474,12 @@ for (const { where, layer } of appLayers) {
         const section = yield* MetricsSection.mountMetricsSection
 
         yield* MetricsSection.crashTree(section)
-        yield* reach(section, (model) => model.shown === "tree")
+        yield* TestComponent.reach(section, (model) => model.shown === "tree")
 
         const crashed = section.text()
 
         yield* MetricsSection.showView(section, "charts")
-        yield* reach(section, (model) => model.shown === "charts")
+        yield* TestComponent.reach(section, (model) => model.shown === "charts")
 
         const charts = section.text()
 
@@ -500,8 +501,8 @@ for (const { where, layer } of appLayers) {
 
           const requests = yield* CommandRequests
 
-          yield* press("selection.copy", "metric.next", "selection.copy", "selection.reveal")
-          yield* reach(section, () => true)
+          yield* TestComponent.press("selection.copy", "metric.next", "selection.copy", "selection.reveal")
+          yield* TestComponent.reach(section, () => true)
           yield* Deferred.succeed(gate, undefined)
 
           return yield* Effect.replicateEffect(requests.next, 3)

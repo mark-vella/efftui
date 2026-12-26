@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
@@ -17,7 +18,7 @@ const sessionLinkAtom = appRuntime.atom(
     Effect.map(
       Option.match({
         onNone: () => Stream.make(Option.none<RemoteConnection>()),
-        onSome: ({ connection }) => SubscriptionRef.changes(connection).pipe(Stream.map(Option.some)),
+        onSome: (session) => SubscriptionRef.changes(session.connection).pipe(Stream.map(Option.some)),
       }),
     ),
     Stream.unwrap,
@@ -25,7 +26,6 @@ const sessionLinkAtom = appRuntime.atom(
 )
 
 /** `sessionLinkAtom` for components, with no session until the first value is there. */
-export const SessionLink = UiAtom.share(
-  Atom.map(sessionLinkAtom, (result) => result.pipe(AsyncResult.value, Option.flatten)),
-  { name: "SessionLink" },
-)
+export const SessionLink = UiAtom.share(Atom.map(sessionLinkAtom, Function.flow(AsyncResult.value, Option.flatten)), {
+  name: "SessionLink",
+})

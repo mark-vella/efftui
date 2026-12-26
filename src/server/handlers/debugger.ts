@@ -32,7 +32,7 @@ const clippedVariable = (variable: EffectDebugger.Variable): Budget.Clipped<Debu
 const valuesOf = <A>(clipped: ReadonlyArray<Budget.Clipped<A>>) => Array.map(clipped, (entry) => entry.value)
 
 const clippedFrame = EffectDebugger.SpanFrame.$match({
-  Span: (span): Budget.Clipped<DebuggerApi.SpanFrameView> => {
+  Span: (span) => {
     const clippedName = Budget.clipText(span.name)
     const clippedAttributes = Array.map(span.attributes, clippedVariable)
 
@@ -47,7 +47,7 @@ const clippedFrame = EffectDebugger.SpanFrame.$match({
       clipped: clippedName.clipped + Budget.clippedCount(clippedAttributes),
     }
   },
-  ExternalSpan: (externalSpan): Budget.Clipped<DebuggerApi.SpanFrameView> => ({
+  ExternalSpan: (externalSpan) => ({
     value: DebuggerApi.SpanFrameView.cases.ExternalSpan.make({
       spanId: externalSpan.spanId,
       traceId: externalSpan.traceId,
@@ -70,17 +70,13 @@ const fiberSize = Budget.encodedSize(DebuggerApi.FiberView)
 
 const captureList = <A>(
   items: ReadonlyArray<A>,
-  {
-    detail,
-    clip,
-    size,
-  }: {
+  options: {
     readonly detail: typeof DebuggerApi.CaptureDetail.Type | undefined
     readonly clip: (item: A) => Budget.Clipped<A>
     readonly size: (item: A) => number
   },
 ) =>
-  detail === "complete"
+  options.detail === "complete"
     ? {
         items,
         meta: {
@@ -92,7 +88,12 @@ const captureList = <A>(
           clippedValues: 0,
         },
       }
-    : Budget.fit({ items: Array.map(items, clip), limit: items.length, budget: Budget.ResponseByteBudget, size })
+    : Budget.fit({
+        items: Array.map(items, options.clip),
+        limit: items.length,
+        budget: Budget.ResponseByteBudget,
+        size: options.size,
+      })
 
 const unstreamedClaim = {
   lease: Effect.logWarning("A TUI claim from a consumer with no open event stream: lease"),
@@ -126,16 +127,16 @@ export const DebuggerHandlers = HttpApiBuilder.group(
               ),
             )
 
-    const holderOf = (maybeLease: Option.Option<DebuggerDomain.LeaseToken>) =>
-      authority.renew(maybeLease).pipe(
-        Effect.andThen(authority.status),
-        Effect.flatMap((status) =>
-          status.controller.pipe(
-            Option.map((held) => held.consumer),
-            Effect.fromOption(() => DebuggerDomain.LeaseNotHeld.make({ lease: Option.none() })),
-          ),
-        ),
+    const holderOf = Effect.fnUntraced(function* (maybeLease: Option.Option<DebuggerDomain.LeaseToken>) {
+      yield* authority.renew(maybeLease)
+
+      const status = yield* authority.status
+
+      return yield* status.controller.pipe(
+        Option.map((held) => held.consumer),
+        Effect.fromOption(() => DebuggerDomain.LeaseNotHeld.make({ lease: Option.none() })),
       )
+    })
 
     const consumerOf = (
       maybeLease: Option.Option<DebuggerDomain.LeaseToken>,

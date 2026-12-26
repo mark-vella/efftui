@@ -9,7 +9,6 @@ import * as Fixtures from "@efftui/tracer/fixtures.ts"
 
 import { bandLabel, bandRange } from "./HeatmapChart.ts"
 import * as LatencyGrid from "./LatencyGrid.ts"
-import type { Grid } from "./LatencyGrid.ts"
 
 const ms = (millis: number) => `${millis * 1_000_000}`
 
@@ -36,7 +35,7 @@ const spans = treeOf([
   Fixtures.span({ spanId: "render", name: "render", status: Fixtures.startedAt(ms(3)) }),
 ])
 
-const countsOf = (grid: Grid) =>
+const countsOf = (grid: LatencyGrid.Grid) =>
   Array.map(grid.bands, (_, band) =>
     Array.makeBy(grid.time.columns, (column) => LatencyGrid.countAt(grid, { column, band })),
   )

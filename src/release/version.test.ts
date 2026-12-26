@@ -20,7 +20,7 @@ import { testEffect } from "@efftui/testing/effect-test.ts"
 import { Release, releaseLayer } from "./Release.ts"
 import * as ReleaseError from "./error.ts"
 import { Version } from "./model.ts"
-import { run } from "./process.ts"
+import { runForStdout } from "./process.ts"
 
 const it = testEffect(releaseServices)
 
@@ -66,12 +66,10 @@ const gitIn = Effect.fnUntraced(function* (directory: string, args: ReadonlyArra
     GIT_COMMITTER_EMAIL: "test@efftui.invalid",
   }
 
-  const stdout = yield* run(
+  return yield* runForStdout(
     ChildProcess.make("git", args, { cwd: directory, env, extendEnv: false, forceKillAfter: "5 seconds" }),
     "git",
-  )
-
-  return stdout.trim()
+  ).pipe(Effect.map(String.trim))
 })
 
 const releaseRepository = Effect.gen(function* () {
@@ -81,11 +79,9 @@ const releaseRepository = Effect.gen(function* () {
 
   yield* fs.writeFileString(path.join(repository.directory, "package.json"), manifest("1.0.0"))
 
-  yield* Effect.gen(function* () {
-    const git = yield* Git.Git
-
-    yield* git.commitFile({ file: "package.json", message: "initial" })
-  }).pipe(Effect.provide(Git.gitIsolatedLayer(repository.directory)))
+  yield* Git.Git.use((git) => git.commitFile({ file: "package.json", message: "initial" })).pipe(
+    Effect.provide(Git.gitIsolatedLayer(repository.directory)),
+  )
 
   return repository
 })

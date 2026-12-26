@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
+import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Record from "effect/Record"
 import * as Schema from "effect/Schema"
 
@@ -7,15 +9,16 @@ import { it } from "@efftui/testing/effect-test.ts"
 
 import * as Keybind from "./keybind.ts"
 
-const keysOf = (keybinds: Keybind.Keybinds, command: string) => keybinds.get(command).map((binding) => binding.key)
+const keysOf = (keybinds: Keybind.Keybinds, command: string) =>
+  Array.map(keybinds.get(command), (binding) => binding.key)
 
 const decodeOverrides = Schema.decodeUnknownEffect(Keybind.KeybindOverrides)
 
-const overridesIssue = (overrides: Schema.Json) =>
-  decodeOverrides(overrides).pipe(
-    Effect.flip,
-    Effect.map((error) => error.message),
-  )
+const overridesIssue = Function.flow(
+  decodeOverrides,
+  Effect.flip,
+  Effect.map((error) => error.message),
+)
 
 const leaderIssue = (leader: Schema.Json) => overridesIssue({ leader })
 

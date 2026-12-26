@@ -18,7 +18,7 @@ const DetailId = Schema.Struct({ label: Schema.String, ordinal: Schema.Int })
 export type RowId = typeof RowId.Type
 
 /** A row of the metric tree: a metric, or the detail `detail` of the metric with `key`. */
-export const RowId = Schema.Struct({ key: Schema.String, detail: Schema.Option(DetailId) })
+export const RowId = Schema.Struct({ key: Schema.String, detail: DetailId.pipe(Schema.Option) })
 
 export type Expansion = typeof Expansion.Type
 

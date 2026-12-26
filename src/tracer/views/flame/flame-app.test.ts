@@ -405,6 +405,7 @@ test("y copies the selected box's name path, and o says a box has no one source 
   const copied = [Ref.getUnsafe(copies), AppSession.noticeRow(setup)]
 
   await AppSession.press(setup, "o")
+  await AppSession.frameShowing(setup, "request stands for every span")
 
   expect([...copied, AppSession.noticeRow(setup)]).toEqual([
     ["all traces › request"],

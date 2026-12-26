@@ -68,7 +68,7 @@ export const writeStopOutcome = Effect.fn("Session.writeStopOutcome")(function* 
   const fs = yield* FileSystem.FileSystem
   const file = yield* outcomeFile(session)
   const temporary = `${file}.tmp`
-  const encoded = yield* Function.pipe(outcome, Schema.encodeEffect(OutcomeJson))
+  const encoded = yield* Function.pipe(outcome, Schema.encodeEffect(OutcomeJson), Effect.orDie)
 
   yield* fs.writeFileString(temporary, encoded, { mode: 0o600 }).pipe(
     Effect.andThen(fs.chmod(temporary, 0o600)),
@@ -81,32 +81,30 @@ export const takeStopOutcome = Effect.fn("Session.takeStopOutcome")(function* (s
   const fs = yield* FileSystem.FileSystem
   const file = yield* outcomeFile(session)
 
-  const maybeEncoded = yield* fs.readFileString(file).pipe(
-    Effect.asSome,
-    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
-  )
+  const encoded = yield* fs
+    .readFileString(file)
+    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined))
 
-  if (Option.isNone(maybeEncoded)) {
+  if (encoded === undefined) {
     return Option.none<typeof StopOutcome.Type>()
   }
-
-  const outcome = yield* Function.pipe(
-    maybeEncoded.value,
-    Schema.decodeEffect(OutcomeJson),
-    Effect.mapError((cause) => StateUnavailable.make({ port: session.port, detail: cause.message, cause })),
-  )
 
   const matches = (identity: SessionIdentity) =>
     identity.port === session.port && identity.id === session.id && identity.pid === session.pid
 
-  const namesCapturedSession = StopOutcome.match(outcome, {
+  const namesCapturedSession = StopOutcome.match({
     Completed: matches,
     Failed: (failed) => matches(failed) && matches(failed.failure),
   })
 
-  if (!namesCapturedSession) {
-    return yield* StateUnavailable.make({ port: session.port, detail: `Stop outcome ${file} names another session` })
-  }
+  const outcome = yield* Function.pipe(
+    encoded,
+    Schema.decodeEffect(OutcomeJson),
+    Effect.mapError((cause) => StateUnavailable.make({ port: session.port, detail: cause.message, cause })),
+    Effect.filterOrFail(namesCapturedSession, () =>
+      StateUnavailable.make({ port: session.port, detail: `Stop outcome ${file} names another session` }),
+    ),
+  )
 
   yield* fs.remove(file).pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.void))
 

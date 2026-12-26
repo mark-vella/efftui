@@ -40,24 +40,22 @@ export const text = (content: string, ...[tone = "text", copy = Option.none()]: 
   DetailLine.Text({ text: content, tone, copy })
 
 export const fact: {
-  (value: string, copy?: Option.Option<Copyable>, tone?: Tone): (label: string) => DetailLine
-  (label: string, value: string, copy?: Option.Option<Copyable>, tone?: Tone): DetailLine
+  (value: string, maybeCopy?: Option.Option<Copyable>, tone?: Tone): (label: string) => DetailLine
+  (label: string, value: string, maybeCopy?: Option.Option<Copyable>, tone?: Tone): DetailLine
 } = Function.dual(
   (args) => Predicate.isString(args[1]),
-  (label: string, value: string, copy: Option.Option<Copyable> = Option.none(), tone: Tone = "text"): DetailLine =>
-    DetailLine.Fact({ label, value, tone, copy }),
+  (label: string, value: string, maybeCopy: Option.Option<Copyable> = Option.none(), tone: Tone = "text"): DetailLine =>
+    DetailLine.Fact({ label, value, tone, copy: maybeCopy }),
 )
 
 export const blank = DetailLine.Blank()
 
 export const mostFactLabelCells = (columns: number) => Number.max(Math.floor(columns / 3), 8)
 
-const factLabelWidths = (lines: ReadonlyArray<DetailLine>) =>
-  Function.pipe(
-    lines,
-    Array.filter(DetailLine.$is("Fact")),
-    Array.map((line) => DisplayText.cellWidth(DisplayText.displayText(line.label))),
-  )
+const factLabelWidths = Function.flow(
+  Array.filter(DetailLine.$is("Fact")),
+  Array.map((line) => DisplayText.cellWidth(DisplayText.displayText(line.label))),
+)
 
 export const factLabelCells: {
   (columns: number): (lines: ReadonlyArray<DetailLine>) => number
@@ -71,10 +69,16 @@ export const factLabelCells: {
 
 type FittedFact = { readonly label: string; readonly value: DisplayText.DisplayText }
 
+type FactText = { readonly label: string; readonly value: string }
+
+type FactSpace = { readonly labelWidth: number; readonly columns: number }
+
 export const fittedFact: {
-  (value: string, labelWidth: number, columns: number): (label: string) => FittedFact
-  (label: string, value: string, labelWidth: number, columns: number): FittedFact
-} = Function.dual(4, (label: string, value: string, labelWidth: number, columns: number): FittedFact => {
+  (space: FactSpace): (labelled: FactText) => FittedFact
+  (labelled: FactText, space: FactSpace): FittedFact
+} = Function.dual(2, (labelled: FactText, space: FactSpace): FittedFact => {
+  const { label, value } = labelled
+  const { labelWidth, columns } = space
   const ownLabel = Number.min(DisplayText.cellWidth(DisplayText.displayText(label)) + 2, labelWidth)
   const width = DisplayText.cellWidth(DisplayText.displayText(value)) <= columns - labelWidth ? labelWidth : ownLabel
 
@@ -128,19 +132,23 @@ export const cursorLine: {
   return Array.get(stops, stopIndex(stops, cursor.line))
 })
 
-export const movedCursor: {
-  (lines: ReadonlyArray<DetailLine>, rows: number, offset: number): (cursor: LineCursor) => LineCursor
-  (cursor: LineCursor, lines: ReadonlyArray<DetailLine>, rows: number, offset: number): LineCursor
-} = Function.dual(
-  4,
-  (cursor: LineCursor, lines: ReadonlyArray<DetailLine>, rows: number, offset: number): LineCursor => {
-    const stops = cursorStops(lines)
-    const line = stopIndex(stops, cursor.line + offset)
-    const at = Array.get(stops, line).pipe(Option.getOrElse(() => 0))
+type CursorMove = {
+  readonly lines: ReadonlyArray<DetailLine>
+  readonly rows: number
+  readonly offset: number
+}
 
-    return { line, top: scrollTopFor(cursor.top, at, lines.length, rows) }
-  },
-)
+export const movedCursor: {
+  (move: CursorMove): (cursor: LineCursor) => LineCursor
+  (cursor: LineCursor, move: CursorMove): LineCursor
+} = Function.dual(2, (cursor: LineCursor, move: CursorMove): LineCursor => {
+  const { lines, rows, offset } = move
+  const stops = cursorStops(lines)
+  const line = stopIndex(stops, cursor.line + offset)
+  const at = Array.get(stops, line).pipe(Option.getOrElse(() => 0))
+
+  return { line, top: scrollTopFor(cursor.top, { selectedIndex: at, rowCount: lines.length, viewportRows: rows }) }
+})
 
 export const copyAtCursor: {
   (lines: ReadonlyArray<DetailLine>): (cursor: LineCursor) => Option.Option<Copyable>

@@ -4,6 +4,7 @@ import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Function from "effect/Function"
 import * as Record from "effect/Record"
+import * as String from "effect/String"
 
 import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { it } from "@efftui/testing/effect-test.ts"
@@ -108,7 +109,7 @@ describe("display-text wrapping", () => {
   })
 
   test("firstLine stops at any line break", () => {
-    expect(["a\nb", "a\r\nb", "a\u2028b", "ab"].map(DisplayText.firstLine)).toEqual(["a", "a", "a", "ab"])
+    expect(Array.map(["a\nb", "a\r\nb", "a\u2028b", "ab"], DisplayText.firstLine)).toEqual(["a", "a", "a", "ab"])
   })
 })
 
@@ -144,7 +145,10 @@ const values = [
 
 const keptPart = (shown: string) => shown.replace(/ ?…$/u, "")
 
-const tokensOf = (text: string) => text.split(/\s+/u).filter((token) => token !== "")
+const tokensOf = Function.flow(
+  String.split(/\s+/u),
+  Array.filter((token) => token !== ""),
+)
 
 const isSoundCut = (value: string, shown: string, cells: number) => {
   const kept = keptPart(shown)

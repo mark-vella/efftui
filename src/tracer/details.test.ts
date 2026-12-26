@@ -192,7 +192,7 @@ const fittedNote = (value: string, columns: number) => {
 
   const note = Function.pipe(view.full, Array.findFirst(isNote), Option.getOrThrow)
 
-  return Details.fittedFact(note.label, note.value, Details.factLabelCells(view.full, columns), columns)
+  return Details.fittedFact(note, { labelWidth: Details.factLabelCells(view.full, columns), columns })
 }
 
 const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" })

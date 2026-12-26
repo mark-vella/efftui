@@ -37,7 +37,7 @@ export const runForStdout = Effect.fnUntraced(
     effect.pipe(
       Effect.scoped,
       Effect.catchTags({
-        PlatformError: (cause) => Effect.fail(CommandFailed.make({ command: label, detail: cause.message, cause })),
+        PlatformError: (cause) => CommandFailed.make({ command: label, detail: cause.message, cause }),
       }),
       Effect.withSpan(`Readme.run ${label}`),
     ),

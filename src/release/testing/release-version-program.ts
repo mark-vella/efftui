@@ -1,7 +1,9 @@
 import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Path from "effect/Path"
 
-import { BunRuntime } from "@effect/platform-bun"
+import { BunRuntime, BunServices } from "@effect/platform-bun"
 import * as Git from "@efftui/release/git/Git.ts"
 
 const program = Effect.gen(function* () {
@@ -13,4 +15,10 @@ const program = Effect.gen(function* () {
   yield* Console.log(committed)
 })
 
-BunRuntime.runMain(program.pipe(Effect.provide(Git.gitLayer(process.cwd()))))
+const workingDirectoryGit = Path.Path.pipe(
+  Effect.map((path) => Git.gitLayer(path.resolve("."))),
+  Layer.unwrap,
+  Layer.provide(BunServices.layer),
+)
+
+BunRuntime.runMain(program.pipe(Effect.provide(workingDirectoryGit)))

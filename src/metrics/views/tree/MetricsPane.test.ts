@@ -6,7 +6,7 @@ import * as Option from "effect/Option"
 
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import type { CommandId } from "@efftui/keymap/keybind.ts"
-import { componentHost, press, reach } from "@efftui/testing/component.ts"
+import * as TestComponent from "@efftui/testing/component.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import * as MetricsApp from "@efftui/testing/metrics-app.ts"
 import * as MetricsSection from "@efftui/testing/metrics-section.ts"
@@ -39,7 +39,7 @@ const described = (id: string) =>
 
 for (const { where, layer } of appLayers) {
   describe(where, () => {
-    const it = testEffect(componentHost.pipe(Layer.provideMerge(layer)))
+    const it = testEffect(TestComponent.componentHost.pipe(Layer.provideMerge(layer)))
 
     it.live(
       "the selected metric copies its headline value, and a selected detail its own value named with its metric",
@@ -49,7 +49,7 @@ for (const { where, layer } of appLayers) {
 
           const requests = yield* CommandRequests
 
-          yield* press("selection.copy", ...times(2, "metric.next"), "selection.copy")
+          yield* TestComponent.press("selection.copy", ...times(2, "metric.next"), "selection.copy")
 
           const copies = yield* requests.next.pipe(Effect.map(copied), Effect.replicateEffect(2))
 
@@ -87,7 +87,7 @@ for (const { where, layer } of appLayers) {
             MetricsApp.counter("c.count", 1),
             described("Request time"),
           ])
-          yield* reach(section, (model) => model.facts.views.length === 3)
+          yield* TestComponent.reach(section, (model) => model.facts.views.length === 3)
 
           const maybeAfterNewMetric = yield* copiedAtCursor([])
           const maybeOnAnotherMetric = yield* copiedAtCursor(times(9, "metric.next"))

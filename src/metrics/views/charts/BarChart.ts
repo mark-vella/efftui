@@ -23,7 +23,7 @@ export const fitted: {
   (width: number): (text: string) => string
   (text: string, width: number): string
 } = Function.dual(2, (text: string, width: number): string =>
-  DisplayText.endEllipsis(DisplayText.displayText(text), width),
+  Function.pipe(text, DisplayText.displayText, DisplayText.endEllipsis(width)),
 )
 
 const barText = (eighths: number) =>
@@ -35,12 +35,20 @@ const eighthsOf = (value: number, scale: { readonly largest: number; readonly ce
 export type BarLabels = "cut" | "whole"
 
 const valueWidthOf = (bars: ReadonlyArray<Bar>, columns: number) =>
-  Number.min(widestOf(Array.map(bars, (bar) => bar.valueText)), Math.floor(columns / 3))
+  Function.pipe(
+    bars,
+    Array.map((bar) => bar.valueText),
+    widestOf,
+    Number.min(Math.floor(columns / 3)),
+  )
 
 const labelRoom = (bars: ReadonlyArray<Bar>, columns: number, labels: BarLabels) =>
   labels === "cut" ? Math.floor(columns / 3) : Number.max(columns - valueWidthOf(bars, columns) - 3, 1)
 
-const widestLabel = (bars: ReadonlyArray<Bar>) => widestOf(Array.map(bars, (bar) => DisplayText.displayText(bar.label)))
+const widestLabel = Function.flow(
+  Array.map((bar: Bar) => DisplayText.displayText(bar.label)),
+  widestOf,
+)
 
 export const wholeLabelsFit: {
   (columns: number): (bars: ReadonlyArray<Bar>) => boolean
@@ -68,10 +76,10 @@ export const barChart: {
     const drawn = barText(eighthsOf(bar.value, { largest, cells: barCells }))
 
     return [
-      run(`${DisplayText.padEndToCells(fitted(bar.label, labelWidth), labelWidth)} `, "text"),
+      run(`${Function.pipe(bar.label, fitted(labelWidth), DisplayText.padEndToCells(labelWidth))} `, "text"),
       run(drawn, "bar"),
       run(" ".repeat(barCells - drawn.length + 1), "muted"),
-      run(DisplayText.padStartToCells(fitted(bar.valueText, valueWidth), valueWidth), "text"),
+      run(Function.pipe(bar.valueText, fitted(valueWidth), DisplayText.padStartToCells(valueWidth)), "text"),
     ]
   })
 })

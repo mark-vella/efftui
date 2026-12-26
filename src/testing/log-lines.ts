@@ -1,3 +1,4 @@
+import * as Array from "effect/Array"
 import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Function from "effect/Function"
@@ -8,8 +9,9 @@ import * as TestConsole from "effect/testing/TestConsole"
 
 import { appLogFormat } from "@efftui/app/logger.ts"
 
-const withoutTimestampAndFiber = Logger.map(appLogFormat, (line) =>
-  Function.pipe(line, String.replace(/^timestamp=\S+ /, ""), String.replace(/ fiber=#\d+/, "")),
+const withoutTimestampAndFiber = Logger.map(
+  appLogFormat,
+  Function.flow(String.replace(/^timestamp=\S+ /, ""), String.replace(/ fiber=#\d+/, "")),
 )
 
 const decodeLines = Schema.decodeUnknownEffect(Schema.Array(Schema.String))
@@ -29,6 +31,6 @@ export const withLogLines = Effect.fnUntraced(
 export const renderedError = (error: Error) =>
   Effect.logError("failed", Cause.fail(error)).pipe(
     withLogLines,
-    Effect.map((logged) => logged.lines.join("\n")),
+    Effect.map((logged) => Array.join(logged.lines, "\n")),
     Effect.runPromise,
   )

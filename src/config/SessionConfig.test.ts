@@ -21,14 +21,14 @@ const defaults: SessionConfig.SessionSettings = {
   debugger: { agentIdleTimeout: 180 },
 }
 
-const sessionConfigWith = Effect.fnUntraced(function* (contents: Option.Option<string>) {
+const sessionConfigWith = Effect.fnUntraced(function* (maybeContents: Option.Option<string>) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const configHome = yield* fs.makeTempDirectoryScoped()
   const file = path.join(configHome, "efftui", "config.json")
 
   yield* fs.makeDirectory(path.dirname(file))
-  yield* Option.match(contents, { onNone: () => Effect.void, onSome: (json) => fs.writeFileString(file, json) })
+  yield* Option.match(maybeContents, { onNone: () => Effect.void, onSome: (json) => fs.writeFileString(file, json) })
 
   const environment = ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_CONFIG_HOME: configHome }))
 
@@ -51,15 +51,15 @@ const withFile = (contents: string) => sessionConfigWith(Option.some(contents))
 
 it.live("with no config file the settings are the defaults and nothing is logged", () =>
   Effect.gen(function* () {
-    const { settings, issue, lines } = yield* sessionConfigWith(Option.none())
+    const { settings, issue: maybeIssue, lines } = yield* sessionConfigWith(Option.none())
 
-    expect({ settings, issue, lines }).toEqual({ settings: defaults, issue: Option.none(), lines: [] })
+    expect({ settings, issue: maybeIssue, lines }).toEqual({ settings: defaults, issue: Option.none(), lines: [] })
   }),
 )
 
 it.live("reads the server and metrics settings of $XDG_CONFIG_HOME/efftui/config.json", () =>
   Effect.gen(function* () {
-    const { settings, issue } = yield* withFile(
+    const { settings, issue: maybeIssue } = yield* withFile(
       jsonLiteral({
         keybinds: { leader: "ctrl+a" },
         server: { host: "0.0.0.0", port: 4000, apiIdleTimeout: 30, cors: ["http://192.168.1.10:3001"] },
@@ -68,7 +68,7 @@ it.live("reads the server and metrics settings of $XDG_CONFIG_HOME/efftui/config
       }),
     )
 
-    expect({ settings, issue }).toEqual({
+    expect({ settings, issue: maybeIssue }).toEqual({
       settings: {
         server: { host: "0.0.0.0", port: 4000, apiIdleTimeout: 30, cors: ["http://192.168.1.10:3001"] },
         metrics: { pollInterval: 2000 },
@@ -81,9 +81,14 @@ it.live("reads the server and metrics settings of $XDG_CONFIG_HOME/efftui/config
 
 it.live("an invalid server value ignores the file, names the value, and logs a warning with the file", () =>
   Effect.gen(function* () {
-    const { settings, issue, lines, file } = yield* withFile(`{ "server": { "host": "0.0.0.0", "port": 70000 } }`)
+    const {
+      settings,
+      issue: maybeIssue,
+      lines,
+      file,
+    } = yield* withFile(`{ "server": { "host": "0.0.0.0", "port": 70000 } }`)
 
-    expect({ settings, issue }).toEqual({
+    expect({ settings, issue: maybeIssue }).toEqual({
       settings: defaults,
       issue: Option.some('Expected a value between 0 and 65535 at ["server"]["port"]'),
     })
@@ -96,9 +101,9 @@ it.live("an invalid server value ignores the file, names the value, and logs a w
 
 it.live("reads how long an agent may hold the debugger idle, in seconds", () =>
   Effect.gen(function* () {
-    const { settings, issue } = yield* withFile(`{ "debugger": { "agentIdleTimeout": 60 } }`)
+    const { settings, issue: maybeIssue } = yield* withFile(`{ "debugger": { "agentIdleTimeout": 60 } }`)
 
-    expect({ settings, issue }).toEqual({
+    expect({ settings, issue: maybeIssue }).toEqual({
       settings: { ...defaults, debugger: { agentIdleTimeout: 60 } },
       issue: Option.none(),
     })
@@ -107,9 +112,9 @@ it.live("reads how long an agent may hold the debugger idle, in seconds", () =>
 
 it.live("an agent idle timeout that is not a positive whole number ignores the file", () =>
   Effect.gen(function* () {
-    const { settings, issue } = yield* withFile(`{ "debugger": { "agentIdleTimeout": 0 } }`)
+    const { settings, issue: maybeIssue } = yield* withFile(`{ "debugger": { "agentIdleTimeout": 0 } }`)
 
-    expect({ settings, issue }).toEqual({
+    expect({ settings, issue: maybeIssue }).toEqual({
       settings: defaults,
       issue: Option.some('Expected a value greater than 0 at ["debugger"]["agentIdleTimeout"]'),
     })
@@ -122,16 +127,16 @@ for (const [mistake, contents, issue] of [
 ] as const) {
   it.live(`${mistake} ignores the file and names the key`, () =>
     Effect.gen(function* () {
-      const { settings, issue: reported } = yield* withFile(contents)
+      const { settings, issue: maybeReported } = yield* withFile(contents)
 
-      expect({ settings, issue: reported }).toEqual({ settings: defaults, issue: Option.some(issue) })
+      expect({ settings, issue: maybeReported }).toEqual({ settings: defaults, issue: Option.some(issue) })
     }),
   )
 }
 
 it.live("a file holding only the TUI's keys gives the defaults, even with values the TUI would reject", () =>
   Effect.gen(function* () {
-    const { settings, issue } = yield* withFile(
+    const { settings, issue: maybeIssue } = yield* withFile(
       jsonLiteral({
         keybinds: { pane_nexx: "n" },
         theme: "dark",
@@ -140,15 +145,15 @@ it.live("a file holding only the TUI's keys gives the defaults, even with values
       }),
     )
 
-    expect({ settings, issue }).toEqual({ settings: defaults, issue: Option.none() })
+    expect({ settings, issue: maybeIssue }).toEqual({ settings: defaults, issue: Option.none() })
   }),
 )
 
 it.live("a TUI value the TUI would reject leaves the session's settings read", () =>
   Effect.gen(function* () {
-    const { settings, issue } = yield* withFile(`{ "theme": "dark", "server": { "port": 4000 } }`)
+    const { settings, issue: maybeIssue } = yield* withFile(`{ "theme": "dark", "server": { "port": 4000 } }`)
 
-    expect({ settings, issue }).toEqual({
+    expect({ settings, issue: maybeIssue }).toEqual({
       settings: { ...defaults, server: { host: "127.0.0.1", port: 4000, apiIdleTimeout: 120, cors: [] } },
       issue: Option.none(),
     })

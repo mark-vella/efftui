@@ -1,31 +1,24 @@
-import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import { expect, setDefaultTimeout, test } from "bun:test"
+import * as Array from "effect/Array"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as DateTime from "effect/DateTime"
 import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Ref from "effect/Ref"
 import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
+import * as String from "effect/String"
 
 import { mountApp } from "@efftui/app/mount.ts"
 import { appLayer } from "@efftui/app/runtime.ts"
 import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import { appConfigTestLayer, appLayerWith } from "@efftui/testing/app-layer.ts"
-import {
-  closeScope,
-  colorsOf,
-  frameShowing,
-  inScope,
-  letTimePass,
-  nextFrame,
-  press,
-  pressEach,
-  pressLeader,
-  startSession,
-} from "@efftui/testing/app-session.ts"
+import * as AppSession from "@efftui/testing/app-session.ts"
 import { onDisk, temporaryDirectory } from "@efftui/testing/disk.ts"
 import { rgbToHex, RGBA } from "@opentui/core"
 import { createTestRenderer } from "@opentui/core/testing"
@@ -74,10 +67,10 @@ const appIn = (home: Home) =>
     ),
   )
 
-const startIn = (home: Home) => startSession(appIn(home), { scope: home.scope, height: 40 })
+const startIn = (home: Home) => AppSession.startSession(appIn(home), { scope: home.scope, height: 40 })
 
 const appBackground = (setup: TestRendererSetup) => {
-  const colors = colorsOf(setup, "Server stopped")
+  const colors = AppSession.colorsOf(setup, "Server stopped")
 
   return colors === undefined ? undefined : rgbToHex(RGBA.fromInts(...colors.bg))
 }
@@ -93,112 +86,109 @@ const backgroundOnceRepainted = async (
     return background
   }
 
-  await letTimePass(Duration.millis(20))
+  await AppSession.letTimePass(Duration.millis(20))
   await setup.renderOnce()
 
   return backgroundOnceRepainted(setup, expected, deadline)
 }
 
 const openPicker = async (setup: TestRendererSetup) => {
-  await pressLeader(setup)
-  await press(setup, "t")
+  await AppSession.pressLeader(setup)
+  await AppSession.press(setup, "t")
 
-  return frameShowing(setup, "╭─ Themes ")
+  return AppSession.frameShowing(setup, "╭─ Themes ")
 }
 
-const listedRows = (frame: string) =>
-  frame.split("\n").flatMap((line) => {
-    const row = / │ [▸ ] (\S.*?)(?: {2}current)? +│/.exec(line)
+const listedRows = Function.flow(
+  String.split("\n"),
+  Array.map((line) => Option.fromNullishOr(/ │ [▸ ] (\S.*?)(?: {2}current)? +│/.exec(line)?.[1])),
+  Array.getSomes,
+)
 
-    return row === null ? [] : [row[1]]
-  })
+test("with Omarchy, the picker lists Omarchy's current theme first, and choosing it paints that theme", async () => {
+  const home = await homeConfiguredFor("tokyo-night")
 
-describe("Follow Omarchy", () => {
-  test("with Omarchy, the picker lists Omarchy's current theme first, and choosing it paints that theme", async () => {
-    const home = await homeConfiguredFor("tokyo-night")
+  await showOmarchyTheme(home, "kanagawa")
 
-    await showOmarchyTheme(home, "kanagawa")
+  const setup = await startIn(home)
 
-    const setup = await startIn(home)
+  expect(appBackground(setup)).toBe(builtInThemes["tokyo-night"].palette.background)
 
-    expect(appBackground(setup)).toBe(builtInThemes["tokyo-night"].palette.background)
+  const frame = await openPicker(setup)
 
-    const frame = await openPicker(setup)
+  expect(Array.take(listedRows(frame), 3)).toEqual(["Omarchy (Kanagawa)", "Catppuccin", "Catppuccin Latte"])
 
-    expect(listedRows(frame).slice(0, 3)).toEqual(["Omarchy (Kanagawa)", "Catppuccin", "Catppuccin Latte"])
+  await AppSession.pressEach(setup, "omarchy")
 
-    await pressEach(setup, "omarchy")
+  await AppSession.press(setup, "RETURN")
 
-    await press(setup, "RETURN")
+  expect(appBackground(setup)).toBe(builtInThemes.kanagawa.palette.background)
+})
 
-    expect(appBackground(setup)).toBe(builtInThemes.kanagawa.palette.background)
-  })
+test("without Omarchy, the picker has no Omarchy entry and a configured omarchy paints the default theme", async () => {
+  const home = await homeConfiguredFor("omarchy")
+  const setup = await startIn(home)
 
-  test("without Omarchy, the picker has no Omarchy entry and a configured omarchy paints the default theme", async () => {
-    const home = await homeConfiguredFor("omarchy")
-    const setup = await startIn(home)
+  expect(appBackground(setup)).toBe(builtInThemes["tokyo-night"].palette.background)
 
-    expect(appBackground(setup)).toBe(builtInThemes["tokyo-night"].palette.background)
+  const frame = await openPicker(setup)
 
-    const frame = await openPicker(setup)
+  expect(Array.take(listedRows(frame), 2)).toEqual(["Catppuccin", "Catppuccin Latte"])
+  expect(frame).not.toContain("Omarchy")
+})
 
-    expect(listedRows(frame).slice(0, 2)).toEqual(["Catppuccin", "Catppuccin Latte"])
-    expect(frame).not.toContain("Omarchy")
-  })
+test("nothing is drawn until Omarchy has named its theme, and the first frame has that theme", async () => {
+  const scope = Scope.makeUnsafe()
+  const asked = Deferred.makeUnsafe<void>()
+  const named = Deferred.makeUnsafe<OmarchyCurrent>()
 
-  test("nothing is drawn until Omarchy has named its theme, and the first frame has that theme", async () => {
-    const scope = Scope.makeUnsafe()
-    const asked = Deferred.makeUnsafe<void>()
-    const named = Deferred.makeUnsafe<OmarchyCurrent>()
+  const current = Deferred.succeed(asked, undefined).pipe(
+    Effect.andThen(Deferred.await(named)),
+    Effect.asSome,
+    Stream.fromEffect,
+  )
 
-    const current = Deferred.succeed(asked, undefined).pipe(
-      Effect.andThen(Deferred.await(named)),
-      Effect.asSome,
-      Stream.fromEffect,
-    )
+  const app = Layer.succeed(OmarchyTheme, OmarchyTheme.of({ current })).pipe(
+    Layer.provideMerge(appLayerWith(appConfigTestLayer({ server: { port: 0 }, theme: "omarchy" }))),
+  )
 
-    const app = Layer.succeed(OmarchyTheme, OmarchyTheme.of({ current })).pipe(
-      Layer.provideMerge(appLayerWith(appConfigTestLayer({ server: { port: 0 }, theme: "omarchy" }))),
-    )
+  const setup = await createTestRenderer({ width: 140, height: 24 })
 
-    const setup = await createTestRenderer({ width: 140, height: 24 })
+  try {
+    const mounting = AppSession.inScope(scope, mountApp(setup.renderer, app))
 
-    try {
-      const mounting = inScope(scope, mountApp(setup.renderer, app))
+    await AppSession.inScope(scope, Deferred.await(asked))
 
-      await inScope(scope, Deferred.await(asked))
+    const before = await AppSession.nextFrame(setup)
 
-      const before = await nextFrame(setup)
+    await AppSession.inScope(scope, Deferred.succeed(named, { title: "Nord", palette: builtInThemes.nord.palette }))
+    await mounting
+    await AppSession.frameShowing(setup, "Server stopped")
 
-      await inScope(scope, Deferred.succeed(named, { title: "Nord", palette: builtInThemes.nord.palette }))
-      await mounting
-      await frameShowing(setup, "Server stopped")
+    expect([before.trim(), appBackground(setup)]).toEqual(["", builtInThemes.nord.palette.background])
+  } finally {
+    await AppSession.closeScope(scope)
+    setup.renderer.destroy()
+  }
+})
 
-      expect([before.trim(), appBackground(setup)]).toEqual(["", builtInThemes.nord.palette.background])
-    } finally {
-      await closeScope(scope)
-      setup.renderer.destroy()
-    }
-  })
+test("when Omarchy switches theme while the app runs, the app repaints and the picker names the new theme", async () => {
+  const home = await homeConfiguredFor("omarchy")
 
-  test("when Omarchy switches theme while the app runs, the app repaints and the picker names the new theme", async () => {
-    const home = await homeConfiguredFor("omarchy")
+  await showOmarchyTheme(home, "kanagawa")
 
-    await showOmarchyTheme(home, "kanagawa")
+  const setup = await startIn(home)
 
-    const setup = await startIn(home)
+  expect(appBackground(setup)).toBe(builtInThemes.kanagawa.palette.background)
 
-    expect(appBackground(setup)).toBe(builtInThemes.kanagawa.palette.background)
+  await showOmarchyTheme(home, "nord")
 
-    await showOmarchyTheme(home, "nord")
+  expect(await backgroundOnceRepainted(setup, builtInThemes.nord.palette.background)).toBe(
+    builtInThemes.nord.palette.background,
+  )
 
-    expect(await backgroundOnceRepainted(setup, builtInThemes.nord.palette.background)).toBe(
-      builtInThemes.nord.palette.background,
-    )
+  const frame = await openPicker(setup)
 
-    const frame = await openPicker(setup)
-
-    expect(listedRows(frame)[0]).toBe("Omarchy (Nord)")
-    expect(frame).toContain("│ ▸ Omarchy (Nord)  current ")
-  })
+  expect(listedRows(frame)[0]).toBe("Omarchy (Nord)")
+  expect(frame).toContain("│ ▸ Omarchy (Nord)  current ")
 })

@@ -49,7 +49,7 @@ export const debugControlLayer = Layer.effect(
       ),
     )
 
-    const withLease = <A, E>(f: (lease: Option.Option<DebugAuthority.LeaseToken>) => Effect.Effect<A, E>) =>
+    const withLease = <A, E>(f: (maybeLease: Option.Option<DebugAuthority.LeaseToken>) => Effect.Effect<A, E>) =>
       Ref.get(held).pipe(Effect.flatMap(f))
 
     return DebugControl.of({

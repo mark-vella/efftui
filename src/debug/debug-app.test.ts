@@ -172,6 +172,7 @@ describe("the debug details region", () => {
 
     await AppSession.pressEach(setup, ["TAB", "j", "j", "j", "j"])
     await AppSession.press(setup, "y")
+    await AppSession.frameShowing(setup, "Copied the span ID")
 
     const copiedId = AppSession.noticeRow(setup)
 
@@ -181,6 +182,7 @@ describe("the debug details region", () => {
       Array.makeBy(20, (): AppSession.Key => "k"),
     )
     await AppSession.press(setup, "y")
+    await AppSession.frameShowing(setup, "Copied the span name")
 
     expect([copiedId, AppSession.noticeRow(setup)]).toEqual([
       " Copied the span ID: 4bf92f3577b34da6",
@@ -200,6 +202,7 @@ describe("the debug details region", () => {
 
     await AppSession.pressEach(setup, ["TAB", ...Array.makeBy(10, (): AppSession.Key => "j")])
     await AppSession.press(setup, "y")
+    await AppSession.frameShowing(setup, "Copied")
 
     expect(Ref.getUnsafe(copies)).toEqual([DebugSessions.gatewayValue])
   })
@@ -208,6 +211,7 @@ describe("the debug details region", () => {
     const setup = await openPaused("span-stack", { width: 160, height: 40 })
 
     await AppSession.pressEach(setup, ["TAB", "j", "j", "j", "j", "TAB", "j", "TAB", "y"])
+    await AppSession.frameShowing(setup, "Copied the span name")
 
     expect(AppSession.noticeRow(setup)).toBe(" Copied the span name: Payment.authorize")
   })

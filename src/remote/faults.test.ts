@@ -31,7 +31,7 @@ import { HeartbeatInterval } from "@efftui/server/events.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { isSessionRequestFailed } from "@efftui/session/error.ts"
-import { componentHost, press, reach } from "@efftui/testing/component.ts"
+import * as TestComponent from "@efftui/testing/component.ts"
 import { checkoutSession, checkoutUrl } from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { remoteOverSession } from "@efftui/testing/remote-session.ts"
@@ -44,7 +44,7 @@ import { remoteServices } from "./layer.ts"
 
 const isOutcomeUnknown = Schema.is(OutcomeUnknown)
 
-const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer, componentHost))
+const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer, TestComponent.componentHost))
 
 const quick = {
   ...RemoteSession.RemoteTimings.defaultValue(),
@@ -187,7 +187,7 @@ it.live("a closed session fails reads and writes with a typed outcome and leaves
     for (const operation of [Effect.asVoid(writes.current), Effect.asVoid(writes.toggleServer(tuiConsumer))]) {
       const exit = yield* Effect.exit(operation)
       const maybeFailure = failure(exit)
-      expect(Option.isSome(maybeFailure) && isSessionRequestFailed(maybeFailure.value)).toBe(true)
+      expect(Option.exists(maybeFailure, isSessionRequestFailed)).toBe(true)
     }
 
     const maybeState = yield* SubscriptionRef.changes(
@@ -200,8 +200,8 @@ it.live("a closed session fails reads and writes with a typed outcome and leaves
       Effect.provideContext(context),
     )
 
-    yield* press("server.toggle")
-    yield* reach(pane, (model) => model.writes === 0)
+    yield* TestComponent.press("server.toggle")
+    yield* TestComponent.reach(pane, (model) => model.writes === 0)
     const notice = yield* Context.get(context, CommandRequests.CommandRequests).next
     expect(CommandRequests.CommandRequest.guards.Failed(notice)).toBe(true)
   }),
@@ -233,11 +233,13 @@ for (const fault of ["Refused", "TimedOut"] as const) {
 
       const context = yield* Layer.build(remote(session.endpoint, http))
       const exit = yield* Effect.exit(Context.get(context, SessionWrites).current)
-      const maybeFailure = failure(exit)
 
-      expect(
-        Option.isSome(maybeFailure) && isSessionRequestFailed(maybeFailure.value) && maybeFailure.value.reason,
-      ).toBe(fault)
+      const maybeReason = failure(exit).pipe(
+        Option.filter(isSessionRequestFailed),
+        Option.map((requestFailed) => requestFailed.reason),
+      )
+
+      expect(maybeReason).toEqual(Option.some(fault))
     }),
   )
 }
@@ -283,7 +285,7 @@ commands.live("an unanswered debugger mutation is OutcomeUnknown and is never re
     const exit = yield* Effect.exit(control.pause(attached.attachmentGeneration))
     const maybeFailure = failure(exit)
 
-    expect(Option.isSome(maybeFailure) && isOutcomeUnknown(maybeFailure.value)).toBe(true)
+    expect(Option.exists(maybeFailure, isOutcomeUnknown)).toBe(true)
 
     yield* Queue.take(pauses)
     const maybeRetry = yield* Queue.take(pauses).pipe(Effect.timeoutOption("200 millis"))

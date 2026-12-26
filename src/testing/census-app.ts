@@ -68,46 +68,50 @@ const tracing = Layer.effectDiscard(
   ),
 )
 
-const poll = (
-  requests: number,
-  inFlight: number,
-  latency: readonly [number, number, number, number],
-  errors: number,
-) => [
-  MetricsApp.summary(
-    "db.query",
-    [
-      [0.5, 10 + requests],
-      [0.99, 30 + inFlight],
-    ],
-    { count: latency[2] * 2, sum: latency[3] * 2, min: 1, max: 60 },
-    { description: "Query time", attributes: { unit: "ms" } },
-  ),
-  MetricsApp.gauge("http.in_flight", inFlight),
-  MetricsApp.observedHistogram(
-    "http.latency",
-    [
-      [10, latency[0]],
-      [20, latency[1]],
-      [50, latency[2]],
-    ],
-    { count: latency[2], sum: latency[3], min: 4, max: 31 },
-    { unit: "ms", route: "/checkout" },
-    { description: "Request time" },
-  ),
-  MetricsApp.counter("http.requests", requests),
-  MetricsApp.frequency("http.status", { "200": requests - errors, "500": errors }),
-  ...Array.map(Array.range(1, 30), (index) =>
-    MetricsApp.counter(`queue.${`${index}`.padStart(2, "0")}.depth`, index * requests),
-  ),
-]
+const poll = (seen: {
+  readonly requests: number
+  readonly inFlight: number
+  readonly latency: readonly [number, number, number, number]
+  readonly errors: number
+}) => {
+  const { requests, inFlight, latency, errors } = seen
+
+  return [
+    MetricsApp.summary(
+      "db.query",
+      [
+        [0.5, 10 + requests],
+        [0.99, 30 + inFlight],
+      ],
+      { count: latency[2] * 2, sum: latency[3] * 2, min: 1, max: 60 },
+      { description: "Query time", attributes: { unit: "ms" } },
+    ),
+    MetricsApp.gauge("http.in_flight", inFlight),
+    MetricsApp.observedHistogram(
+      "http.latency",
+      [
+        [10, latency[0]],
+        [20, latency[1]],
+        [50, latency[2]],
+      ],
+      { count: latency[2], sum: latency[3], min: 4, max: 31 },
+      { unit: "ms", route: "/checkout" },
+      { description: "Request time" },
+    ),
+    MetricsApp.counter("http.requests", requests),
+    MetricsApp.frequency("http.status", { "200": requests - errors, "500": errors }),
+    ...Array.map(Array.range(1, 30), (index) =>
+      MetricsApp.counter(`queue.${`${index}`.padStart(2, "0")}.depth`, index * requests),
+    ),
+  ]
+}
 
 const polling = MetricsApp.polledMetrics(
   [
-    poll(0, 1, [0, 0, 0, 0], 0),
-    poll(2, 3, [1, 2, 3, 45], 0),
-    poll(6, 2, [2, 4, 5, 75], 1),
-    poll(12, 4, [2, 5, 7, 125], 2),
+    poll({ requests: 0, inFlight: 1, latency: [0, 0, 0, 0], errors: 0 }),
+    poll({ requests: 2, inFlight: 3, latency: [1, 2, 3, 45], errors: 0 }),
+    poll({ requests: 6, inFlight: 2, latency: [2, 4, 5, 75], errors: 1 }),
+    poll({ requests: 12, inFlight: 4, latency: [2, 5, 7, 125], errors: 2 }),
   ],
   { client: ClientId.make(1), every: Duration.millis(500) },
 )

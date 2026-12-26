@@ -5,6 +5,7 @@ import * as Context from "effect/Context"
 import * as Data from "effect/Data"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Redacted from "effect/Redacted"
@@ -70,15 +71,14 @@ const describeDisconnect = Disconnect.$match({
   Failed: (failure) => failure.message,
 })
 
-const firstMessage = (cause: Cause.Cause<unknown>) =>
-  cause.pipe(
-    Cause.prettyErrors,
-    Array.head,
-    Option.match({
-      onNone: () => "the connection failed",
-      onSome: (failure) => failure.message,
-    }),
-  )
+const firstMessage = Function.flow(
+  Cause.prettyErrors,
+  Array.head,
+  Option.match({
+    onNone: () => "the connection failed",
+    onSome: (failure) => failure.message,
+  }),
+)
 
 type ConnectionFailure =
   | HttpClientError.HttpClientError
@@ -180,7 +180,7 @@ export const followEvents = <R>(options: {
             ),
             Stream.map((event) => Followed.Received({ event })),
             Stream.concat(ending.pipe(Ref.get, Effect.map(reconnecting), Stream.fromEffect)),
-            Stream.catch((error) => Stream.succeed(reconnecting(error))),
+            Stream.catch(Function.flow(reconnecting, Stream.succeed)),
             Stream.catchDefect((defect) =>
               Stream.succeed(reconnecting(Disconnect.Failed({ message: firstMessage(Cause.die(defect)) }))),
             ),
@@ -200,10 +200,10 @@ export const followEvents = <R>(options: {
                       reconnecting(Disconnect.NoSession({ port: noSession.port, record: noSession.record })),
                     ),
                   )
-                : Effect.fail(noSession),
+                : noSession,
             ),
           ),
-        onSuccess: (record) => Effect.succeed(connected(record)),
+        onSuccess: Function.flow(connected, Effect.succeed),
       }),
       Stream.unwrap,
     )

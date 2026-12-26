@@ -147,9 +147,9 @@ export const MetricsSection = OpenTui.component({
   model: MetricsModel,
   message: MetricsMessage,
   reads: { theme: Shared.Palette },
-  children: ({ model, props }) => {
-    const { facts, shown } = model
-    const { focus, active } = props
+  children: ($) => {
+    const { facts, shown } = $.model
+    const { focus, active } = $.props
 
     const onEmit = {
       Requested: (event: { readonly request: CommandRequests.CommandRequest }): Message =>
@@ -163,7 +163,7 @@ export const MetricsSection = OpenTui.component({
           ...facts,
           focus,
           active: active && shown === "tree",
-          copies: focus === "details" && props.view === "tree" ? "detail" : "row",
+          copies: focus === "details" && $.props.view === "tree" ? "detail" : "row",
         },
         onEmit,
       }),

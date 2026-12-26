@@ -17,7 +17,7 @@ import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { CommandFailed } from "@efftui/release/error.ts"
-import { run } from "@efftui/release/process.ts"
+import { runForStdout } from "@efftui/release/process.ts"
 
 import { ChecksumMismatch, DownloadFailed } from "./error.ts"
 import { Commit } from "./schema.ts"
@@ -31,7 +31,7 @@ export type FileBytes = { readonly path: string; readonly bytes: Uint8Array }
 export type TreeEntry = { readonly type: string; readonly name: string; readonly object: string }
 
 const git = (directory: string, args: Array.NonEmptyReadonlyArray<string>) =>
-  run(
+  runForStdout(
     ChildProcess.make("git", ["--git-dir", `${directory}/.git`, "--work-tree", directory, ...args], {
       forceKillAfter: "5 seconds",
     }),
@@ -39,7 +39,10 @@ const git = (directory: string, args: Array.NonEmptyReadonlyArray<string>) =>
   )
 
 const bare = (repository: string, args: Array.NonEmptyReadonlyArray<string>) =>
-  run(ChildProcess.make("git", ["--git-dir", repository, ...args], { forceKillAfter: "5 seconds" }), `git ${args[0]}`)
+  runForStdout(
+    ChildProcess.make("git", ["--git-dir", repository, ...args], { forceKillAfter: "5 seconds" }),
+    `git ${args[0]}`,
+  )
 
 const isCommit = Schema.is(Commit)
 
@@ -77,8 +80,7 @@ const createCache = Effect.fnUntraced(function* (repository: string, url: string
   yield* bare(staging, ["remote", "add", "origin", url])
   yield* fs.rename(staging, repository).pipe(
     Effect.catchTags({
-      PlatformError: (error) =>
-        Effect.flatMap(isCacheOf(repository, url), (ready) => (ready ? Effect.void : Effect.fail(error))),
+      PlatformError: (error) => Effect.flatMap(isCacheOf(repository, url), (ready) => (ready ? Effect.void : error)),
     }),
   )
 }, Effect.scoped)
@@ -315,7 +317,7 @@ export const extract = Effect.fnUntraced(function* (archive: string, members: Re
   const fs = yield* FileSystem.FileSystem
   const directory = yield* fs.makeTempDirectoryScoped()
 
-  yield* run(
+  yield* runForStdout(
     ChildProcess.make("tar", ["-xzf", archive, "-C", directory, ...members], { forceKillAfter: "5 seconds" }),
     "tar",
   )

@@ -8,7 +8,7 @@ import * as GitHub from "@alchemy.run/github"
 import { provisionDemoBucket } from "./src/bucket.ts"
 import { provisionCiToken } from "./src/ci-token.ts"
 import { GITHUB_CONFIG } from "./src/config.ts"
-import { syncGitHubConfig } from "./src/secrets.ts"
+import { provisionActionsConfig } from "./src/secrets.ts"
 import { githubStackState } from "./src/state.ts"
 
 export default Alchemy.Stack(
@@ -21,7 +21,7 @@ export default Alchemy.Stack(
     const ciToken = yield* provisionCiToken
     const demoBucket = yield* provisionDemoBucket
 
-    yield* syncGitHubConfig({
+    yield* provisionActionsConfig({
       accountId: ciToken.accountId,
       apiTokenValue: ciToken.token.value,
       demoBaseUrl: demoBucket.baseUrl,

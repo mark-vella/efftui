@@ -11,34 +11,39 @@ import * as Stream from "effect/Stream"
 
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
-import { DebuggeeState, FiberId, RemoteValue, SpanFrame } from "@efftui/debugger/EffectDebugger.ts"
-import type { DebugSession } from "@efftui/debugger/EffectDebugger.ts"
+import * as EffectDebugger from "@efftui/debugger/EffectDebugger.ts"
 import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
-import { ClientId, ClientNameFromUrl, ServerStatus } from "@efftui/devtools/domain.ts"
+import * as DevToolsDomain from "@efftui/devtools/domain.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
-import { span, succeededBetween, reported } from "@efftui/tracer/fixtures.ts"
+import * as TracerFixtures from "@efftui/tracer/fixtures.ts"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
 import { appLayerOn } from "./app-layer.ts"
-import { frameShowing, paste, press, pressLeader } from "./app-session.ts"
+import * as AppSession from "./app-session.ts"
 import { debugOver } from "./debug-session.ts"
 import { counter, polledMetrics } from "./metrics-app.ts"
 
-const variable = (text: string) => ({ name: text, value: RemoteValue.Primitive({ display: text }) })
+const variable = (text: string) => ({ name: text, value: EffectDebugger.RemoteValue.Primitive({ display: text }) })
 
-const pausedIn = (text: string, defect: boolean): DebugSession => ({
+const pausedIn = (text: string, defect: boolean): EffectDebugger.DebugSession => ({
   dialect: "Cdp",
   state: Stream.never,
   pause: Effect.void,
   resume: Effect.void,
   context: Effect.succeed([variable(text)]),
   spanStack: Effect.succeed([
-    SpanFrame.Span({ spanId: "order", traceId: "trace", name: text, location: Option.none(), attributes: [] }),
+    EffectDebugger.SpanFrame.Span({
+      spanId: "order",
+      traceId: "trace",
+      name: text,
+      location: Option.none(),
+      attributes: [],
+    }),
   ]),
   fibers: Effect.succeed([
     {
-      id: FiberId.make(7),
+      id: EffectDebugger.FiberId.make(7),
       current: true,
       interruptible: true,
       interrupted: false,
@@ -60,7 +65,7 @@ const pausedIn = (text: string, defect: boolean): DebugSession => ({
 const debugging = (text: string, defect: boolean) =>
   debugOver({
     ...pausedIn(text, defect),
-    state: Stream.make(DebuggeeState.Paused({ reason: text, location: Option.none() })).pipe(
+    state: Stream.make(EffectDebugger.DebuggeeState.Paused({ reason: text, location: Option.none() })).pipe(
       Stream.concat(Stream.never),
     ),
   })
@@ -71,11 +76,11 @@ const tracing = (text: string) =>
   Layer.effectDiscard(
     SpanStore.use((store) =>
       store.ingest(
-        reported(
-          span({
+        TracerFixtures.reported(
+          TracerFixtures.span({
             spanId: "request",
             name: jsonText(text),
-            status: succeededBetween("1000", "3501000"),
+            status: TracerFixtures.succeededBetween("1000", "3501000"),
             attributes: jsonLiteral([[text, text]]),
           }),
         ),
@@ -84,7 +89,10 @@ const tracing = (text: string) =>
   )
 
 const polling = (text: string) =>
-  polledMetrics([[counter(text, 7, { [text]: text })]], { client: ClientId.make(1), every: Duration.millis(500) })
+  polledMetrics([[counter(text, 7, { [text]: text })]], {
+    client: DevToolsDomain.ClientId.make(1),
+    every: Duration.millis(500),
+  })
 
 /** The server listening on port 34437 with a client per name, numbered from 1, the first one active. */
 export const serving = (names: ReadonlyArray<string>) =>
@@ -97,16 +105,16 @@ export const serving = (names: ReadonlyArray<string>) =>
       const apps = yield* Effect.forEach(
         names,
         (text, index) =>
-          Schema.decodeEffect(ClientNameFromUrl)(text).pipe(
+          Schema.decodeEffect(DevToolsDomain.ClientNameFromUrl)(text).pipe(
             Effect.orDie,
-            Effect.map((name) => ({ id: ClientId.make(index + 1), name, connectedAt })),
+            Effect.map((name) => ({ id: DevToolsDomain.ClientId.make(index + 1), name, connectedAt })),
           ),
         { concurrency: 1 },
       )
 
       return DevToolsClients.of({
         ...clients,
-        status: Stream.make(ServerStatus.Listening({ port: 34_437 })).pipe(Stream.concat(Stream.never)),
+        status: Stream.make(DevToolsDomain.ServerStatus.Listening({ port: 34_437 })).pipe(Stream.concat(Stream.never)),
         clients: Stream.make({ clients: apps, active: Option.map(Array.head(apps), (app) => app.id) }).pipe(
           Stream.concat(Stream.never),
         ),
@@ -114,17 +122,20 @@ export const serving = (names: ReadonlyArray<string>) =>
     }),
   )
 
-type Population = { readonly defect?: boolean; readonly base?: AppLayer }
+type Population = { readonly defect?: boolean | undefined; readonly base?: AppLayer | undefined }
 
 export const populatedApp: {
   (population?: Population): (text: string) => AppLayer
   (text: string, population?: Population): AppLayer
 } = Function.dual(
   (args) => Predicate.isString(args[0]),
-  (text: string, { defect = true, base = appLayerOn(0) }: Population = {}): AppLayer =>
-    Layer.mergeAll(debugging(text, defect), tracing(text)).pipe(
+  (text: string, population: Population = {}): AppLayer => {
+    const { defect = true, base = appLayerOn(0) } = population
+
+    return Layer.mergeAll(debugging(text, defect), tracing(text)).pipe(
       Layer.provideMerge(serving([text]).pipe(Layer.provideMerge(polling(text).pipe(Layer.provideMerge(base))))),
-    ),
+    )
+  },
 )
 
 const surfaceKeys: Record<SurfaceId, string> = {
@@ -138,36 +149,36 @@ const surfaceKeys: Record<SurfaceId, string> = {
 }
 
 export const attachToPausedSession = async (setup: TestRendererSetup) => {
-  await pressLeader(setup)
-  await press(setup, "d")
-  await press(setup, "a")
-  await paste(setup, "ws://127.0.0.1:9229/debuggee")
-  await press(setup, "RETURN")
-  await frameShowing(setup, "debug paused")
+  await AppSession.pressLeader(setup)
+  await AppSession.press(setup, "d")
+  await AppSession.press(setup, "a")
+  await AppSession.paste(setup, "ws://127.0.0.1:9229/debuggee")
+  await AppSession.press(setup, "RETURN")
+  await AppSession.frameShowing(setup, "debug paused")
 }
 
 export const attachArmed = async (setup: TestRendererSetup) => {
   await attachToPausedSession(setup)
-  await pressLeader(setup)
-  await press(setup, "d")
-  await press(setup, "e")
+  await AppSession.pressLeader(setup)
+  await AppSession.press(setup, "d")
+  await AppSession.press(setup, "e")
 }
 
 export const awaitPausedSession = async (setup: TestRendererSetup) => {
-  await frameShowing(setup, "debug paused")
+  await AppSession.frameShowing(setup, "debug paused")
 }
 
 export const showFocused: {
   (surface: SurfaceId): (setup: TestRendererSetup) => Promise<void>
   (setup: TestRendererSetup, surface: SurfaceId): Promise<void>
 } = Function.dual(2, async (setup: TestRendererSetup, surface: SurfaceId) => {
-  await pressLeader(setup)
-  await press(setup, "p")
-  await press(setup, surfaceKeys[surface])
+  await AppSession.pressLeader(setup)
+  await AppSession.press(setup, "p")
+  await AppSession.press(setup, surfaceKeys[surface])
 })
 
 export const showWaterfall = async (setup: TestRendererSetup) => {
-  await pressLeader(setup)
-  await press(setup, "p")
-  await press(setup, "e")
+  await AppSession.pressLeader(setup)
+  await AppSession.press(setup, "p")
+  await AppSession.press(setup, "e")
 }

@@ -57,14 +57,18 @@ const term = (lexemes: ReadonlyArray<string>, at: number): Option.Option<Parsed>
 }
 
 const expression = (lexemes: ReadonlyArray<string>, at: number): Option.Option<Parsed> =>
-  Option.flatMap(term(lexemes, at), (left) =>
-    lexemes[left.next] === "/" || isWord(lexemes[left.next], "AND", "OR")
-      ? Option.map(expression(lexemes, left.next + 1), (right) => ({
-          tokens: Array.appendAll(left.tokens, right.tokens),
-          next: right.next,
-        }))
-      : Option.some(left),
-  )
+  Option.gen(function* () {
+    const left = yield* term(lexemes, at)
+    const operator = lexemes[left.next]
+
+    if (operator !== "/" && !isWord(operator, "AND", "OR")) {
+      return left
+    }
+
+    const right = yield* expression(lexemes, left.next + 1)
+
+    return { tokens: Array.appendAll(left.tokens, right.tokens), next: right.next }
+  })
 
 /**
  * The identifiers of a whole SPDX expression, with whether each follows `WITH`, or none when any part of the statement

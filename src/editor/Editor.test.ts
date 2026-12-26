@@ -63,7 +63,6 @@ const argsOnceWritten = (argsFile: string) =>
 const argsWritten = (argsFile: string) =>
   FileSystem.FileSystem.use((fs) => fs.exists(argsFile)).pipe(Effect.orDie, Effect.provide(BunServices.layer))
 
-/** A terminal that records, around each hand-over, whether the editor had already written its arguments. */
 const handOverRecording = (argsFile: string, handOvers: Ref.Ref<ReadonlyArray<string>>) =>
   Layer.succeed(
     Terminal,

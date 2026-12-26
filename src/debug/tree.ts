@@ -126,7 +126,8 @@ export const variableNodes: {
   2,
   (variables: ReadonlyArray<EffectDebugger.Variable>, parentKey: string): ReadonlyArray<TreeNode> => {
     const [, nodes] = Array.mapAccum(variables, Record.empty<string, number>(), (seen, variable) => {
-      const occurrence = Option.getOrElse(Record.get(seen, variable.name), () => 0) + 1
+      const earlier = Record.get(seen, variable.name).pipe(Option.getOrElse(() => 0))
+      const occurrence = earlier + 1
       const suffix = occurrence === 1 ? "" : `#${occurrence}`
 
       return [
@@ -151,7 +152,7 @@ export const knownChildren: {
 )
 
 const childrenOf = (tree: Tree, parent: TreeNode): ReadonlyArray<TreeNode> =>
-  Option.getOrElse(knownChildren(tree, parent), () => [])
+  knownChildren(tree, parent).pipe(Option.getOrElse(() => []))
 
 const rowsFrom = (tree: Tree, parent: TreeNode, depth: number): ReadonlyArray<TreeRow> => {
   const expanded = Array.contains(tree.expanded, parent.key)
@@ -193,8 +194,8 @@ export const moveCursor: {
 }))
 
 export const withCursorOn: {
-  (key: Option.Option<string>, fallback: number): (tree: Tree) => Tree
-  (tree: Tree, key: Option.Option<string>, fallback: number): Tree
+  (maybeKey: Option.Option<string>, fallback: number): (tree: Tree) => Tree
+  (tree: Tree, maybeKey: Option.Option<string>, fallback: number): Tree
 } = Function.dual(3, (tree: Tree, maybeKey: Option.Option<string>, fallback: number): Tree => {
   const rows = visibleRows(tree)
 

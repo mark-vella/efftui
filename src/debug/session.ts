@@ -1,5 +1,6 @@
 import * as Array from "effect/Array"
 import * as Equivalence from "effect/Equivalence"
+import * as Function from "effect/Function"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -9,7 +10,7 @@ import { Dialect } from "@efftui/debugger/InspectorClient.ts"
 import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 
-import { plainProblem, Problem, problemText, Remedy } from "./problem.ts"
+import * as Problems from "./problem.ts"
 
 export type Pause = typeof Pause.Type
 
@@ -27,20 +28,23 @@ const detachedStatus: Authority.DebuggerStatus = {
 }
 
 const debuggeeExited = {
-  problem: Option.some(plainProblem("the debuggee disconnected")),
+  problem: Option.some(Problems.plainProblem("the debuggee disconnected")),
   remedy: "StartDebuggee" as const,
 }
 
-const solved = { problem: Option.none<Problem>() }
+const solved = { problem: Option.none<Problems.Problem>() }
 
 const unended = { agentEnded: Option.none<string>() }
 
 const endedFor = (detached: { readonly holder: Authority.Consumer; readonly reason: Authority.DetachReason }) =>
-  detached.holder.kind === "agent"
-    ? Option.some(
-        `${Authority.consumerLabel(detached.holder)}'s debug session ended because ${Authority.describeDetachReason(detached.reason)}`,
-      )
-    : Option.none<string>()
+  Function.pipe(
+    detached,
+    Option.liftPredicate((ended) => ended.holder.kind === "agent"),
+    Option.map(
+      (ended) =>
+        `${Authority.consumerLabel(ended.holder)}'s debug session ended because ${Authority.describeDetachReason(ended.reason)}`,
+    ),
+  )
 
 /** What a change of the debugger tells the session besides the new status. */
 export const changedBy = Authority.DebuggerChange.match({
@@ -64,30 +68,32 @@ const isThisTui = (consumer: Authority.Consumer) =>
   Authority.consumerLabel(consumer) === Authority.consumerLabel(tuiConsumer)
 
 export const LeaseReceipt = Schema.Struct({
-  authorityId: Schema.Option(Authority.AuthorityId),
+  authorityId: Authority.AuthorityId.pipe(Schema.Option),
   leaseGeneration: Authority.LeaseGeneration,
 })
 
 const AgentControlReceipt = Schema.Struct({
-  authorityId: Schema.Option(Authority.AuthorityId),
+  authorityId: Authority.AuthorityId.pipe(Schema.Option),
   enabled: Schema.Boolean,
 })
 
 const sameAuthority = Option.makeEquivalence(Equivalence.strictEqual<Authority.AuthorityId>())
 
+export type SessionView = typeof SessionView.Type
+
 export const SessionView = Schema.TaggedUnion({
-  Detached: { agentEnded: Schema.Option(Schema.String) },
+  Detached: { agentEnded: Schema.String.pipe(Schema.Option) },
   Attaching: { url: Schema.String },
   Attached: {
-    dialect: Schema.Option(Dialect),
-    pause: Schema.Option(Pause),
-    problem: Schema.Option(Problem),
+    dialect: Dialect.pipe(Schema.Option),
+    pause: Pause.pipe(Schema.Option),
+    problem: Problems.Problem.pipe(Schema.Option),
   },
   Detaching: {},
-  Failed: { problem: Schema.Option(Schema.String), remedy: Remedy },
+  Failed: { problem: Schema.String.pipe(Schema.Option), remedy: Problems.Remedy },
 })
 
-export type SessionView = typeof SessionView.Type
+export type SessionPhase = typeof SessionPhase.Type
 
 /** The debugger command this TUI waits for. `ready` waits for none. */
 export const SessionPhase = Schema.Literals([
@@ -99,16 +105,14 @@ export const SessionPhase = Schema.Literals([
   "settingAgentControl",
 ])
 
-export type SessionPhase = typeof SessionPhase.Type
-
 export type SessionState = typeof SessionState.Type
 
 export const SessionState = Schema.Struct({
   phase: SessionPhase,
   url: Schema.String,
   status: Authority.DebuggerStatus,
-  problem: Problem.pipe(Schema.Option),
-  remedy: Remedy,
+  problem: Problems.Problem.pipe(Schema.Option),
+  remedy: Problems.Remedy,
   agentEnded: Schema.String.pipe(Schema.Option),
   ownLease: LeaseReceipt.pipe(Schema.Option),
   ownAgentControl: AgentControlReceipt.pipe(Schema.Option),
@@ -129,8 +133,9 @@ const authorityView = (session: SessionState): SessionView =>
   Authority.DebuggerState.match(session.status.state, {
     Detached: () =>
       Option.match(session.problem, {
-        onNone: (): SessionView => SessionView.cases.Detached.make({ agentEnded: session.agentEnded }),
-        onSome: () => SessionView.cases.Failed.make({ problem: problemText(session.problem), remedy: session.remedy }),
+        onNone: () => SessionView.cases.Detached.make({ agentEnded: session.agentEnded }),
+        onSome: () =>
+          SessionView.cases.Failed.make({ problem: Problems.problemText(session.problem), remedy: session.remedy }),
       }),
     Attaching: (attaching) => SessionView.cases.Attaching.make({ url: attaching.url }),
     Running: (running) =>
@@ -155,56 +160,57 @@ export const sessionView = (session: SessionState): SessionView =>
     Match.exhaustive,
   )
 
+export type ForeignClaim = typeof ForeignClaim.Type
+
 /** A debugger claim by a `tui` consumer that is not this TUI: another label, or this label but not this TUI's act. */
 export const ForeignClaim = Schema.TaggedUnion({
   Lease: { claimant: Authority.Consumer, ownLabel: Schema.Boolean },
   AgentControl: { claimant: Authority.Consumer, ownLabel: Schema.Boolean, enabled: Schema.Boolean },
 })
 
-export type ForeignClaim = typeof ForeignClaim.Type
-
-const holdsCurrentLease = (
-  ownLease: Option.Option<typeof LeaseReceipt.Type>,
-  { authorityId, leaseGeneration }: Authority.DebuggerStatus,
-) =>
-  Option.match(leaseGeneration, {
+const holdsCurrentLease = (maybeOwnLease: Option.Option<typeof LeaseReceipt.Type>, status: Authority.DebuggerStatus) =>
+  Option.match(status.leaseGeneration, {
     onNone: () => true,
     onSome: (generation) =>
       Option.exists(
-        ownLease,
-        (own) => own.leaseGeneration === generation && sameAuthority(own.authorityId, authorityId),
+        maybeOwnLease,
+        (own) => own.leaseGeneration === generation && sameAuthority(own.authorityId, status.authorityId),
       ),
   })
 
 const setCurrentAgentControl = (
-  ownAgentControl: Option.Option<typeof AgentControlReceipt.Type>,
-  { authorityId, agentControl }: Authority.DebuggerStatus,
+  maybeOwnAgentControl: Option.Option<typeof AgentControlReceipt.Type>,
+  status: Authority.DebuggerStatus,
 ) =>
-  Option.exists(ownAgentControl, (own) => own.enabled === agentControl && sameAuthority(own.authorityId, authorityId))
+  Option.exists(
+    maybeOwnAgentControl,
+    (own) => own.enabled === status.agentControl && sameAuthority(own.authorityId, status.authorityId),
+  )
 
-const foreignLease = (session: SessionState) =>
-  Option.flatMap(session.status.controller, (controller) => {
-    const { consumer } = controller
-    const ownLabel = isThisTui(consumer)
-    const own = ownLabel && holdsCurrentLease(session.ownLease, session.status)
-    const settling = session.phase === "attaching" || session.phase === "detaching"
+const foreignLease = (session: SessionState) => {
+  const settling = session.phase === "attaching" || session.phase === "detaching"
 
-    return consumer.kind === "tui" && !own && !settling
-      ? Option.some(ForeignClaim.cases.Lease.make({ claimant: consumer, ownLabel }))
-      : Option.none()
-  })
+  return session.status.controller.pipe(
+    Option.map((controller) => ({ claimant: controller.consumer, ownLabel: isThisTui(controller.consumer) })),
+    Option.filter((claim) => {
+      const own = claim.ownLabel && holdsCurrentLease(session.ownLease, session.status)
+
+      return claim.claimant.kind === "tui" && !own && !settling
+    }),
+    Option.map((claim) => ForeignClaim.cases.Lease.make(claim)),
+  )
+}
 
 const foreignAgentControl = (session: SessionState) =>
-  Option.flatMap(session.status.agentControlSetBy, (setter) => {
-    const ownLabel = isThisTui(setter)
-    const own = ownLabel && setCurrentAgentControl(session.ownAgentControl, session.status)
+  session.status.agentControlSetBy.pipe(
+    Option.map((setter) => ({ claimant: setter, ownLabel: isThisTui(setter) })),
+    Option.filter((claim) => {
+      const own = claim.ownLabel && setCurrentAgentControl(session.ownAgentControl, session.status)
 
-    return setter.kind === "tui" && !own && session.phase !== "settingAgentControl"
-      ? Option.some(
-          ForeignClaim.cases.AgentControl.make({ claimant: setter, ownLabel, enabled: session.status.agentControl }),
-        )
-      : Option.none()
-  })
+      return claim.claimant.kind === "tui" && !own && session.phase !== "settingAgentControl"
+    }),
+    Option.map((claim) => ForeignClaim.cases.AgentControl.make({ ...claim, enabled: session.status.agentControl })),
+  )
 
 export const foreignClaims = (session: SessionState): ReadonlyArray<ForeignClaim> =>
   Array.getSomes([foreignLease(session), foreignAgentControl(session)])

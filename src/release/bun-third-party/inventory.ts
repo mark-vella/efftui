@@ -20,7 +20,7 @@ import * as Toml from "effect/encoding/Toml"
 import * as ChildProcess from "effect/process/ChildProcess"
 
 import { sha256 } from "@efftui/release/digest.ts"
-import { run } from "@efftui/release/process.ts"
+import { runForStdout } from "@efftui/release/process.ts"
 import { targets } from "@efftui/release/targets.ts"
 
 import { rulesFor } from "./copyleft.ts"
@@ -621,7 +621,7 @@ const bunDependencies = Effect.fn("BunThirdParty.bunDependencies")(function* (in
     })),
   )
 
-  const output = yield* run(
+  const output = yield* runForStdout(
     ChildProcess.make(
       "docker",
       [
@@ -1067,7 +1067,7 @@ const crateComponents = Effect.fn("BunThirdParty.crateComponents")(function* (in
     targets,
     (target) =>
       Effect.gen(function* () {
-        const output = yield* run(
+        const output = yield* runForStdout(
           ChildProcess.make(
             "docker",
             [
@@ -1348,7 +1348,7 @@ const sourcesOutside = Effect.fnUntraced(function* (
   const { crates, scanned } = input
   const path = yield* Path.Path
 
-  const found = yield* run(
+  const found = yield* runForStdout(
     ChildProcess.make(
       "git",
       [
@@ -1415,7 +1415,7 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
     image,
   ]
 
-  const version = yield* run(
+  const version = yield* runForStdout(
     ChildProcess.make("docker", [...rustup, "rustc", "-vV"], { forceKillAfter: dockerStopGrace }),
     "rustc -vV",
   )
@@ -1446,7 +1446,7 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
       Effect.gen(function* () {
         const triple = rustTriple[target.id]
 
-        const output = yield* run(
+        const output = yield* runForStdout(
           ChildProcess.make("docker", [...rustup, "sh", "-c", rustLibraryMetadata, "sh", triple], {
             forceKillAfter: dockerStopGrace,
           }),
@@ -1593,6 +1593,9 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
     paths: backtrace.texts,
   })
 
+  const stdNames = Array.map(stdCrates, ([crate]) => crate.name)
+  const sortedStdNames = Array.sort(stdNames, Order.String)
+
   const rustStd: Draft = {
     name: std.name,
     kind: "rust",
@@ -1604,13 +1607,7 @@ const rustLibraryComponents = Effect.fn("BunThirdParty.rustLibraryComponents")(f
     ),
     texts: shipped(stdTexts, ""),
     note: Option.some(
-      `The Rust standard library crates ${Array.join(
-        Array.sort(
-          Array.map(stdCrates, ([crate]) => crate.name),
-          Order.String,
-        ),
-        ", ",
-      )}, with the modules they include from ${Array.join(std.included, ", ")}, from ${release}'s rust-src, which Bun's release build compiles with -Zbuild-std into bun_runtime`,
+      `The Rust standard library crates ${Array.join(sortedStdNames, ", ")}, with the modules they include from ${Array.join(std.included, ", ")}, from ${release}'s rust-src, which Bun's release build compiles with -Zbuild-std into bun_runtime`,
     ),
   }
 
@@ -1668,13 +1665,22 @@ const installedDirectory =
  * `emitPackageInstall` caller in `scripts/build/codegen.ts` except the root install, which holds the build tools.
  */
 export const npmRoots = Effect.fnUntraced(function* (codegen: string) {
-  const calls = Array.map(Array.fromIterable(codegen.matchAll(packageInstall)), (match) => match[1] ?? "")
+  const calls = Function.pipe(
+    codegen.matchAll(packageInstall),
+    Array.fromIterable,
+    Array.map((match) => match[1] ?? ""),
+  )
 
-  const roots = Array.map(Array.fromIterable(codegen.matchAll(installedDirectory)), (match) =>
-    Function.pipe(
-      Array.fromIterable((match[1] ?? "").matchAll(/"([^"]+)"/g)),
-      Array.map((segment) => segment[1] ?? ""),
-      Array.join("/"),
+  const roots = Function.pipe(
+    codegen.matchAll(installedDirectory),
+    Array.fromIterable,
+    Array.map((match) =>
+      Function.pipe(
+        (match[1] ?? "").matchAll(/"([^"]+)"/g),
+        Array.fromIterable,
+        Array.map((segment) => segment[1] ?? ""),
+        Array.join("/"),
+      ),
     ),
   )
 
@@ -1873,11 +1879,13 @@ const icuComponent = Effect.fn("BunThirdParty.icuComponent")(function* (
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
 
-  const { source: icu } = yield* componentNamed(sources, "icu")
-
-  if (icu.kind !== "archive") {
-    return yield* ThirdPartyError.UnreadableInput.make({ input: "sources.json", detail: "icu is not an archive" })
-  }
+  const icu = yield* componentNamed(sources, "icu").pipe(
+    Effect.map((component) => component.source),
+    Effect.filterOrFail(
+      (source) => source.kind === "archive",
+      () => ThirdPartyError.UnreadableInput.make({ input: "sources.json", detail: "icu is not an archive" }),
+    ),
+  )
 
   const file = Function.pipe(icu.url, String.split("/"), Array.lastNonEmpty)
 
@@ -2066,11 +2074,11 @@ const finish = Effect.fnUntraced(function* (input: {
                 ),
             }),
           { concurrency: 1 },
+        ).pipe(
+          Effect.filterOrFail(Array.isReadonlyArrayNonEmpty, () =>
+            ThirdPartyError.LicenseTextMissing.make({ component: draft.name, detail: "no license text" }),
+          ),
         )
-
-        if (Array.isReadonlyArrayEmpty(files)) {
-          return yield* ThirdPartyError.LicenseTextMissing.make({ component: draft.name, detail: "no license text" })
-        }
 
         return { draft, files }
       }),
@@ -2134,7 +2142,7 @@ export const inventory = Effect.fn("BunThirdParty.inventory")(function* (cache: 
 
   const image = `efftui-bun-rebuild:${sources.bun.version}`
 
-  yield* run(
+  yield* runForStdout(
     ChildProcess.make("docker", ["image", "inspect", image], { forceKillAfter: dockerStopGrace }),
     `docker image inspect ${image}`,
   )
@@ -2144,11 +2152,14 @@ export const inventory = Effect.fn("BunThirdParty.inventory")(function* (cache: 
   yield* Fetch.fetchCommit(cache, { url: spdx.repository, ref: spdx.commit })
 
   const evaluated = yield* bunDependencies({ cache, bun, image })
-  const { source: webkit } = yield* componentNamed(sources, "webkit")
 
-  if (webkit.kind !== "git") {
-    return yield* ThirdPartyError.UnreadableInput.make({ input: "sources.json", detail: "webkit is not a git source" })
-  }
+  const webkit = yield* componentNamed(sources, "webkit").pipe(
+    Effect.map((component) => component.source),
+    Effect.filterOrFail(
+      (source) => source.kind === "git",
+      () => ThirdPartyError.UnreadableInput.make({ input: "sources.json", detail: "webkit is not a git source" }),
+    ),
+  )
 
   const dependencies = yield* dependencyComponents({ cache, sources, bun, evaluated })
   const library = yield* rustLibraryComponents({ cache, bun, image })

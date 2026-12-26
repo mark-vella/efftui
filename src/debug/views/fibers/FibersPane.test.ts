@@ -18,28 +18,23 @@ import type { PanelModel } from "@efftui/debug/panel.ts"
 import { CurrentFiber, PauseNotice } from "@efftui/debug/pause.ts"
 import { cursorRow } from "@efftui/debug/tree.ts"
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
-import { DebuggeeState, InstrumentationFailed, RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
-import type { Variable } from "@efftui/debugger/EffectDebugger.ts"
-import { componentHost, press, reach } from "@efftui/testing/component.ts"
+import * as EffectDebugger from "@efftui/debugger/EffectDebugger.ts"
+import * as TestComponent from "@efftui/testing/component.ts"
 import { belowSession } from "@efftui/testing/debug-panes.ts"
-import {
-  attachedTo as attachedThrough,
-  checkoutFibers,
-  checkoutSession,
-  checkoutUrl,
-  debugLayers,
-  debugOver,
-} from "@efftui/testing/debug-session.ts"
+import * as DebugSessions from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
 import { FibersMessage, FibersPane } from "./FibersPane.ts"
 import { fibersDetails } from "./pane.ts"
 
-const it = testEffect(Layer.mergeAll(commandRequestsLayer, componentHost, Logger.layer([])))
+const it = testEffect(Layer.mergeAll(commandRequestsLayer, TestComponent.componentHost, Logger.layer([])))
 
 const mountPane = TestHost.mount(FibersPane.pipe(belowSession), { focus: "main", active: true })
 
-const variable = (name: string): Variable => ({ name, value: RemoteValue.Primitive({ display: `VALUE-${name}` }) })
+const variable = (name: string): EffectDebugger.Variable => ({
+  name,
+  value: EffectDebugger.RemoteValue.Primitive({ display: `VALUE-${name}` }),
+})
 
 const pausedFacts = {
   notice: PauseNotice.cases.Stopped.make({ reason: "other", location: Option.none(), transpiled: false }),
@@ -49,32 +44,43 @@ const pausedFacts = {
 
 const seen = (model: PanelModel) => ({
   selected: cursorRow(model.tree).pipe(
-    Option.map(({ node }) => node.label),
+    Option.map((row) => row.node.label),
     Option.getOrElse(() => "nothing"),
   ),
   copy: detailsCopy({ context: { ...model, facts: pausedFacts }, value: model.stage, detailsOf: fibersDetails }),
 })
 
-for (const { where, through } of debugLayers) {
+const paused = EffectDebugger.DebuggeeState.Paused({ reason: "other", location: Option.none() })
+
+const afterTheInterrupt = [
+  { change: "pauses again", state: paused, shown: (model: PanelModel) => model.stage === "captured" },
+  {
+    change: "runs again",
+    state: EffectDebugger.DebuggeeState.Running(),
+    shown: (model: PanelModel) => model.stage === "idle",
+  },
+]
+
+for (const { where, through } of DebugSessions.debugLayers) {
   const attachedTo = (
-    session: Parameters<typeof attachedThrough>[0],
-    debugging?: Parameters<typeof attachedThrough>[1],
-  ) => attachedThrough(session, debugging, through)
+    session: Parameters<typeof DebugSessions.attachedTo>[0],
+    debugging?: Parameters<typeof DebugSessions.attachedTo>[1],
+  ) => DebugSessions.attachedTo(session, debugging, through)
 
   describe(where, () => {
-    const recaptureWhileOn = Effect.fnUntraced(function* (
-      first: ReadonlyArray<Variable>,
-      later: ReadonlyArray<Variable>,
-    ) {
+    const recaptureWhileOn = Effect.fnUntraced(function* (captured: {
+      readonly first: ReadonlyArray<EffectDebugger.Variable>
+      readonly later: ReadonlyArray<EffectDebugger.Variable>
+    }) {
       const captures = yield* Ref.make(0)
       const interrupted = yield* Deferred.make<void>()
 
       const session = attachedTo({
-        ...checkoutSession,
+        ...DebugSessions.checkoutSession,
         fibers: Ref.getAndUpdate(captures, (count) => count + 1).pipe(
           Effect.map((count) =>
-            Array.map(checkoutFibers, (fiber) =>
-              fiber.current ? { ...fiber, attributes: count === 0 ? first : later } : fiber,
+            Array.map(DebugSessions.checkoutFibers, (fiber) =>
+              fiber.current ? { ...fiber, attributes: count === 0 ? captured.first : captured.later } : fiber,
             ),
           ),
         ),
@@ -86,16 +92,22 @@ for (const { where, through } of debugLayers) {
 
         pane.send(FibersMessage.ResizedBody({ body: { columns: 160, rows: 36 } }))
         pane.send(FibersMessage.ResizedTree({ rows: 30 }))
-        yield* reach(pane, (model) => model.stage === "captured")
-        yield* press("tree.toggle", "fiber.interrupt")
-        yield* press("tree.down", "tree.down", "tree.down", "tree.down", "tree.down")
-        yield* press("details.down", "details.down", "details.down")
+        yield* TestComponent.reach(pane, (model) => model.stage === "captured")
+        yield* TestComponent.press("tree.toggle", "fiber.interrupt")
+        yield* TestComponent.press("tree.down", "tree.down", "tree.down", "tree.down", "tree.down")
+        yield* TestComponent.press("details.down", "details.down", "details.down")
 
-        const before = yield* reach(pane, (model) => model.stage === "interrupting" && model.details.line === 3)
+        const before = yield* TestComponent.reach(
+          pane,
+          (model) => model.stage === "interrupting" && model.details.line === 3,
+        )
 
         yield* Deferred.succeed(interrupted, undefined)
 
-        const after = yield* reach(pane, (model) => model.stage === "captured" && Ref.getUnsafe(captures) === 2)
+        const after = yield* TestComponent.reach(
+          pane,
+          (model) => model.stage === "captured" && Ref.getUnsafe(captures) === 2,
+        )
 
         return [seen(before), seen(after)]
       }).pipe(Effect.provide(session))
@@ -104,10 +116,10 @@ for (const { where, through } of debugLayers) {
     describe("a Fibers recapture during a held interrupt", () => {
       it.effect("keeps the selection and the details line on a variable it only reorders", () =>
         Effect.gen(function* () {
-          const recaptured = yield* recaptureWhileOn(
-            [variable("alpha"), variable("beta")],
-            [variable("beta"), variable("alpha")],
-          )
+          const recaptured = yield* recaptureWhileOn({
+            first: [variable("alpha"), variable("beta")],
+            later: [variable("beta"), variable("alpha")],
+          })
 
           expect(recaptured).toEqual(
             Array.makeBy(2, () => ({ selected: "alpha", copy: Option.some({ name: "alpha", text: "VALUE-alpha" }) })),
@@ -117,10 +129,10 @@ for (const { where, through } of debugLayers) {
 
       it.effect("starts the details over on the variable that replaced the selected one", () =>
         Effect.gen(function* () {
-          const recaptured = yield* recaptureWhileOn(
-            [variable("alpha"), variable("beta")],
-            [variable("gamma"), variable("beta")],
-          )
+          const recaptured = yield* recaptureWhileOn({
+            first: [variable("alpha"), variable("beta")],
+            later: [variable("gamma"), variable("beta")],
+          })
 
           expect(recaptured).toEqual([
             { selected: "alpha", copy: Option.some({ name: "alpha", text: "VALUE-alpha" }) },
@@ -131,12 +143,18 @@ for (const { where, through } of debugLayers) {
 
       it.effect("tells apart variables that share a name and keeps the one it was on", () =>
         Effect.gen(function* () {
-          const recaptured = yield* recaptureWhileOn(
-            [variable("alpha"), { name: "alpha", value: RemoteValue.Primitive({ display: "SECOND" }) }],
-            [variable("alpha"), { name: "alpha", value: RemoteValue.Primitive({ display: "SECOND" }) }],
-          )
+          const recaptured = yield* recaptureWhileOn({
+            first: [
+              variable("alpha"),
+              { name: "alpha", value: EffectDebugger.RemoteValue.Primitive({ display: "SECOND" }) },
+            ],
+            later: [
+              variable("alpha"),
+              { name: "alpha", value: EffectDebugger.RemoteValue.Primitive({ display: "SECOND" }) },
+            ],
+          })
 
-          expect(Array.map(recaptured, ({ copy }) => copy)).toEqual(
+          expect(Array.map(recaptured, (pane) => pane.copy)).toEqual(
             Array.makeBy(2, () => Option.some({ name: "alpha", text: "VALUE-alpha" })),
           )
         }),
@@ -146,10 +164,10 @@ for (const { where, through } of debugLayers) {
     describe("a Fibers recapture of variables with names the inspector allows", () => {
       it.effect("keeps the selection on a lone surrogate it only reorders", () =>
         Effect.gen(function* () {
-          const recaptured = yield* recaptureWhileOn(
-            [variable("\ud800"), variable("\udc00"), variable("𐀀")],
-            [variable("𐀀"), variable("\udc00"), variable("\ud800")],
-          )
+          const recaptured = yield* recaptureWhileOn({
+            first: [variable("\ud800"), variable("\udc00"), variable("𐀀")],
+            later: [variable("𐀀"), variable("\udc00"), variable("\ud800")],
+          })
 
           expect(recaptured).toEqual(
             Array.makeBy(2, () => ({
@@ -162,14 +180,14 @@ for (const { where, through } of debugLayers) {
 
       it.effect("keeps the first of two repeated names beside an ordinary sibling", () =>
         Effect.gen(function* () {
-          const second = { name: "a/b#2", value: RemoteValue.Primitive({ display: "SECOND" }) }
+          const second = { name: "a/b#2", value: EffectDebugger.RemoteValue.Primitive({ display: "SECOND" }) }
 
-          const recaptured = yield* recaptureWhileOn(
-            [variable("a/b#2"), second, variable("b")],
-            [variable("b"), variable("a/b#2"), second],
-          )
+          const recaptured = yield* recaptureWhileOn({
+            first: [variable("a/b#2"), second, variable("b")],
+            later: [variable("b"), variable("a/b#2"), second],
+          })
 
-          expect(Array.map(recaptured, ({ copy }) => copy)).toEqual(
+          expect(Array.map(recaptured, (pane) => pane.copy)).toEqual(
             Array.makeBy(2, () => Option.some({ name: "a/b#2", text: "VALUE-a/b#2" })),
           )
         }),
@@ -177,10 +195,10 @@ for (const { where, through } of debugLayers) {
 
       it.effect("starts the details over when a replacement character replaces the selected name", () =>
         Effect.gen(function* () {
-          const recaptured = yield* recaptureWhileOn(
-            [variable("\ud800"), variable("b")],
-            [variable("�"), variable("b")],
-          )
+          const recaptured = yield* recaptureWhileOn({
+            first: [variable("\ud800"), variable("b")],
+            later: [variable("�"), variable("b")],
+          })
 
           expect(recaptured).toEqual([
             { selected: "\ud800", copy: Option.some({ name: "\ud800", text: "VALUE-\ud800" }) },
@@ -190,49 +208,55 @@ for (const { where, through } of debugLayers) {
       )
     })
 
-    it.effect("an interrupt that fails after the program pauses again leaves no problem on the new pause", () =>
-      Effect.gen(function* () {
-        const states = yield* Queue.unbounded<DebuggeeState>()
-        const entered = yield* Deferred.make<void>()
-        const release = yield* Deferred.make<void>()
+    for (const resumed of afterTheInterrupt) {
+      it.effect(`an interrupt that fails after the program ${resumed.change} leaves no problem on the pane`, () =>
+        Effect.gen(function* () {
+          const states = yield* Queue.unbounded<EffectDebugger.DebuggeeState>()
+          const entered = yield* Deferred.make<void>()
+          const release = yield* Deferred.make<void>()
 
-        const session = debugOver(
-          {
-            ...checkoutSession,
-            state: Stream.fromQueue(states),
-            interruptFiber: () =>
-              Deferred.succeed(entered, undefined).pipe(
-                Effect.andThen(Deferred.await(release)),
-                Effect.andThen(
-                  Effect.fail(InstrumentationFailed.make({ operation: "interruptFiber", detail: "late rejection" })),
+          const session = DebugSessions.debugOver(
+            {
+              ...DebugSessions.checkoutSession,
+              state: Stream.fromQueue(states),
+              interruptFiber: () =>
+                Deferred.succeed(entered, undefined).pipe(
+                  Effect.andThen(Deferred.await(release)),
+                  Effect.andThen(
+                    Effect.fail(
+                      EffectDebugger.InstrumentationFailed.make({
+                        operation: "interruptFiber",
+                        detail: "late rejection",
+                      }),
+                    ),
+                  ),
                 ),
-              ),
-          },
-          through,
-        )
+            },
+            through,
+          )
 
-        const context = yield* Layer.build(session)
-        const paused = DebuggeeState.Paused({ reason: "other", location: Option.none() })
+          const context = yield* Layer.build(session)
 
-        const settled = yield* Effect.gen(function* () {
-          const pane = yield* mountPane
+          const settled = yield* Effect.gen(function* () {
+            const pane = yield* mountPane
 
-          yield* DebugControl.use((control) => control.attach(checkoutUrl))
-          yield* Queue.offer(states, paused)
-          const first = yield* reach(pane, (model) => model.stage === "captured")
+            yield* DebugControl.use((control) => control.attach(DebugSessions.checkoutUrl))
+            yield* Queue.offer(states, paused)
+            const first = yield* TestComponent.reach(pane, (model) => model.stage === "captured")
 
-          yield* press("fiber.interrupt")
-          yield* Deferred.await(entered)
-          yield* Queue.offer(states, paused)
-          yield* reach(pane, (model) => model.stage === "captured" && !Equal.equals(model.pause, first.pause))
-          yield* Deferred.succeed(release, undefined)
-          yield* DebugAuthority.use((authority) => authority.status)
+            yield* TestComponent.press("fiber.interrupt")
+            yield* Deferred.await(entered)
+            yield* Queue.offer(states, resumed.state)
+            yield* TestComponent.reach(pane, (model) => resumed.shown(model) && !Equal.equals(model.pause, first.pause))
+            yield* Deferred.succeed(release, undefined)
+            yield* DebugAuthority.use((authority) => authority.status)
 
-          return yield* reach(pane, (model) => model.stage === "captured")
-        }).pipe(Effect.provideContext(context))
+            return yield* TestComponent.reach(pane, resumed.shown)
+          }).pipe(Effect.provideContext(context))
 
-        expect(settled.problem).toEqual(Option.none())
-      }),
-    )
+          expect(settled.problem).toEqual(Option.none())
+        }),
+      )
+    }
   })
 }

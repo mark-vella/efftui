@@ -79,14 +79,15 @@ const parseKeyAt = (input: string, index: number, tokens: KeyTokens) =>
 const strokesOf = (input: string, tokens: KeyTokens, index = 0): Option.Option<ReadonlyArray<NormalizedKeyStroke>> =>
   index === input.length
     ? Option.some([])
-    : parseKeyAt(input, index, tokens).pipe(
-        Option.filter((parsed) => parsed.nextIndex > index && Array.isReadonlyArrayEmpty(parsed.unknownTokens ?? [])),
-        Option.flatMap((parsed) =>
-          strokesOf(input, tokens, parsed.nextIndex).pipe(
-            Option.map((rest) => [...Array.map(parsed.parts, (part) => part.stroke), ...rest]),
-          ),
-        ),
-      )
+    : Option.gen(function* () {
+        const parsed = yield* parseKeyAt(input, index, tokens).pipe(
+          Option.filter((part) => part.nextIndex > index && Array.isReadonlyArrayEmpty(part.unknownTokens ?? [])),
+        )
+
+        const rest = yield* strokesOf(input, tokens, parsed.nextIndex)
+
+        return [...Array.map(parsed.parts, (part) => part.stroke), ...rest]
+      })
 
 const keyNamesOf = (input: string, tokens: KeyTokens) =>
   strokesOf(input, tokens).pipe(Option.map(Array.map((stroke) => String.toLowerCase(stroke.name))))
@@ -144,7 +145,7 @@ const BindingObject = Schema.StructWithRest(
     preventDefault: Schema.Boolean.pipe(Schema.optionalKey),
     fallthrough: Schema.Boolean.pipe(Schema.optionalKey),
   }),
-  [Schema.Record(Schema.String, Schema.Unknown)],
+  [Schema.JsonObject],
 )
 
 const BindingItem = Schema.Union([KeySequence, KeyStroke, BindingObject])

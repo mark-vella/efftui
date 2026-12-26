@@ -12,7 +12,7 @@ import * as OpenTui from "@effect/ui-opentui/OpenTui"
 import { ServerView } from "@efftui/clients/server-view.ts"
 import { ClientsEvents, ClientsPane } from "@efftui/clients/views/list/ClientsPane.ts"
 import { NoticeLine } from "@efftui/commands/NoticeLine.ts"
-import { ForeignClaim, initialSession, sessionView, SessionView } from "@efftui/debug/session.ts"
+import * as Session from "@efftui/debug/session.ts"
 import { DebugSection, DebugSectionEvents } from "@efftui/debug/wiring.ts"
 import { ClientsView } from "@efftui/devtools/domain.ts"
 import { onCommands } from "@efftui/keymap/KeyCommands.ts"
@@ -41,17 +41,14 @@ import * as State from "./state.ts"
 import { SurfaceId } from "./surfaces.ts"
 import { ViewId } from "./views.ts"
 
-/** The component that draws the current view. */
-const shownPane = ({ surface, views }: State.AppState) =>
-  Match.value(surface).pipe(
+const shownPane = (state: State.AppState) =>
+  Match.value(state.surface).pipe(
     Match.when("clients", () => "clients" as const),
     Match.when("metrics", () => "metrics" as const),
-    Match.when("tracer", () => views.tracer),
+    Match.when("tracer", () => state.views.tracer),
     Match.whenOr("context", "span-stack", "fibers", "breakpoints", () => "debug" as const),
     Match.exhaustive,
   )
-
-type ShellMessage = typeof ShellMessage.Type
 
 const CrashedReaders = UiSchema.TaggedEnum({ CrashedClients: {}, CrashedDebug: {} })
 
@@ -67,6 +64,8 @@ const ShellKeys = UiSchema.TaggedEnum({
   OpenedOverlay: { overlay: State.Overlay },
   ClosedOverlay: {},
 })
+
+type ShellMessage = typeof ShellMessage.Type
 
 const ShellMessage = Schema.Union([
   TracerEvents,
@@ -93,12 +92,12 @@ const closeOverlaysAtEnd = Subscription.make(
  */
 const ShellModel = Schema.Struct({
   at: State.AppState,
-  server: Schema.Option(ServerView),
+  server: ServerView.pipe(Schema.Option),
   clients: ClientsView,
-  session: Schema.Option(SessionView),
-  claims: Schema.Array(ForeignClaim),
-  treeSpan: Schema.Option(Schema.String),
-  waterfallTrace: Schema.Option(Schema.String),
+  session: Session.SessionView.pipe(Schema.Option),
+  claims: Schema.Array(Session.ForeignClaim),
+  treeSpan: Schema.String.pipe(Schema.Option),
+  waterfallTrace: Schema.String.pipe(Schema.Option),
 })
 
 const noClients: ClientsView = { clients: [], active: Option.none() }
@@ -106,7 +105,7 @@ const noClients: ClientsView = { clients: [], active: Option.none() }
 /** The whole screen: the header, the current view, the lines below it and the overlay on top. */
 export const Shell = OpenTui.component({
   name: "Shell",
-  props: Schema.Struct({ problem: Schema.Option(Schema.String) }),
+  props: Schema.Struct({ problem: Schema.String.pipe(Schema.Option) }),
   model: ShellModel,
   message: ShellMessage,
   reads: { theme: Shared.Palette, link: SessionLink, whichKey: Shared.WhichKey },
@@ -156,7 +155,7 @@ export const Shell = OpenTui.component({
     at: State.initialState,
     server: Option.some(ServerView.cases.Initializing.make({})),
     clients: noClients,
-    session: Option.some(sessionView(initialSession)),
+    session: Option.some(Session.sessionView(Session.initialSession)),
     claims: [],
     treeSpan: Option.none(),
     waterfallTrace: Option.none(),
@@ -196,16 +195,16 @@ export const Shell = OpenTui.component({
     }
 
     return Match.valueTags(message, {
-      MovedPane: ({ offset }) => move(State.stepPane(offset)),
-      MovedSurface: ({ offset }) => move(State.stepSurface(offset)),
-      MovedView: ({ offset }) => move(State.stepView(offset)),
-      ChoseSurface: ({ surface }) => move(State.showSurface(surface)),
-      ChoseView: ({ surface, view }) => move(State.showView({ surface, view })),
+      MovedPane: (moved) => move(State.stepPane(moved.offset)),
+      MovedSurface: (moved) => move(State.stepSurface(moved.offset)),
+      MovedView: (moved) => move(State.stepView(moved.offset)),
+      ChoseSurface: (chose) => move(State.showSurface(chose.surface)),
+      ChoseView: (chose) => move(State.showView({ surface: chose.surface, view: chose.view })),
       ToggledHelp: () => move(State.toggleHelp),
-      OpenedOverlay: ({ overlay }) => move(State.openOverlay(overlay)),
+      OpenedOverlay: (opened) => move(State.openOverlay(opened.overlay)),
       ClosedOverlay: () => move(State.popMode),
-      SelectedSpan: ({ spanId }) => $.evolve({ treeSpan: spanId }),
-      SelectedTrace: ({ rootId }) => $.evolve({ waterfallTrace: rootId }),
+      SelectedSpan: (selected) => $.evolve({ treeSpan: selected.spanId }),
+      SelectedTrace: (selected) => $.evolve({ waterfallTrace: selected.rootId }),
       ChangedServer: (change) => $.evolve({ server: Option.some(change.server) }),
       ChangedClients: (change) => $.evolve({ clients: change.view }),
       ChangedSession: (change) => $.evolve({ session: Option.some(change.view), claims: change.claims }),
@@ -213,7 +212,7 @@ export const Shell = OpenTui.component({
       CrashedDebug: () => $.evolve({ session: Option.none(), claims: [] }),
     })
   },
-  view: (h, { at }) => {
+  view: (h, model) => {
     const { theme, link, whichKey } = h.reads
     const pane = (crash: AsyncResult.Failure<never, unknown>) => crashedPane({ h, theme, crash })
 
@@ -224,25 +223,31 @@ export const Shell = OpenTui.component({
       .style({ width: "100%", height: "100%", flexDirection: "column", backgroundColor: theme.background })
       .children(
         h.children.header({ fallback: line(headerRows) }),
-        h.box.style({ flexGrow: 1, flexDirection: "row" }).children(h.children[shownPane(at)]({ fallback: pane })),
+        h.box
+          .style({ flexGrow: 1, flexDirection: "row" })
+          .children(h.children[shownPane(model.at)]({ fallback: pane })),
         h.children.notice({ fallback: line(1) }),
-        Option.match(h.props.problem, {
-          onNone: () => null,
-          onSome: (problem) =>
+        h.props.problem.pipe(
+          Option.map((problem) =>
             h.box
               .style({ flexShrink: 0, paddingLeft: 1, backgroundColor: theme.backgroundPanel })
               .children(safeText(h, { fg: theme.error }, problem)),
-        }),
+          ),
+          Option.getOrNull,
+        ),
         h.children.status({ fallback: line(1) }),
         reconnectBanner({ h, theme, link }),
-        Match.value(State.topMode(at)).pipe(
+        Match.value(State.topMode(model.at)).pipe(
           Match.when("base", () => null),
           Match.when("help", () => h.children.help({ fallback: pane })),
           Match.when("attach", () => h.children.attach({ fallback: pane })),
           Match.when("themes", () => h.children.themes({ fallback: pane })),
           Match.exhaustive,
         ),
-        Option.match(whichKey, { onNone: () => null, onSome: (menu) => whichKeyPanel({ h, theme, menu }) }),
+        whichKey.pipe(
+          Option.map((menu) => whichKeyPanel({ h, theme, menu })),
+          Option.getOrNull,
+        ),
       )
   },
 })

@@ -115,8 +115,8 @@ export const spanTreeVersionsLayer = Layer.effect(
       yield* Effect.annotateCurrentSpan({ version: current.version, since: Option.getOrNull(maybeVersion) })
 
       return Option.match(maybeBase, {
-        onNone: (): SpanTreeSync => Sync.Full({ version: current.version, tree: current.tree }),
-        onSome: (from): SpanTreeSync => {
+        onNone: () => Sync.Full({ version: current.version, tree: current.tree }),
+        onSome: (from) => {
           const { nodes, removed } = changedSince(from.tree, current.tree)
 
           return Sync.Changed({

@@ -1,7 +1,7 @@
 import * as Array from "effect/Array"
 import * as Function from "effect/Function"
-import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import * as String from "effect/String"
 
 const Position = Schema.Int.check(Schema.isGreaterThan(0))
 
@@ -12,12 +12,7 @@ export const SourceLocation = Schema.Struct({ path: Schema.NonEmptyString, line:
 
 export const locationLabel = (location: SourceLocation) => `${location.path}:${location.line}:${location.column}`
 
-const fileName = (path: string) =>
-  Function.pipe(
-    path.split(/[\\/]/),
-    Array.last,
-    Option.getOrElse(() => path),
-  )
+const fileName = Function.flow(String.split(/[\\/]/), Array.lastNonEmpty)
 
 export const shortLocationLabel = (location: SourceLocation) =>
   `${fileName(location.path)}:${location.line}:${location.column}`

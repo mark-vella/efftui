@@ -11,7 +11,7 @@ import type { Selected } from "@efftui/commands/selection.ts"
 import * as OperationStats from "@efftui/tracer/OperationStats.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import * as Details from "@efftui/ui/details.ts"
-import { detailsArea, inside, split, tableRows } from "@efftui/ui/layout-budget.ts"
+import * as LayoutBudget from "@efftui/ui/layout-budget.ts"
 
 import * as OperationsTable from "./OperationsTable.ts"
 import { noOperationDetails, operationDetails } from "./details.ts"
@@ -48,20 +48,20 @@ export const initialState: OperationsState = {
 export const rowsOf = (state: OperationsState) =>
   Function.pipe(state.sort, OperationsTable.sorted(OperationStats.operations(state.tree)))
 
-export const splitOf = (state: OperationsState) => split(state.body, "row")
+export const splitOf = (state: OperationsState) => LayoutBudget.split(state.body, "row")
 
 export const layoutOf = (state: OperationsState) => {
   const layout = splitOf(state)
 
   return OperationsTable.tableLayout({
-    width: inside(layout.main, layout.roomy).columns,
+    width: LayoutBudget.inside(layout.main, layout.roomy).columns,
     widestName: OperationsTable.longestName(OperationStats.operations(state.tree)),
   })
 }
 
-export const visibleRows = (state: OperationsState) => tableRows(splitOf(state))
+export const visibleRows = Function.flow(splitOf, LayoutBudget.tableRows)
 
-export const detailsRows = (state: OperationsState) => detailsArea(splitOf(state)).rows
+export const detailsRows = (state: OperationsState) => LayoutBudget.detailsArea(splitOf(state)).rows
 
 export const cursorIndex = Cursor.match({
   AtTop: () => 0,
@@ -102,7 +102,11 @@ const keptDetailsScroll = (before: OperationsState, after: OperationsState) =>
 
 const settled = (before: OperationsState, after: OperationsState): OperationsState => ({
   ...after,
-  scrollTop: scrollTopFor(after.scrollTop, cursorIndex(after.cursor), rowsOf(after).length, visibleRows(after)),
+  scrollTop: scrollTopFor(after.scrollTop, {
+    selectedIndex: cursorIndex(after.cursor),
+    rowCount: rowsOf(after).length,
+    viewportRows: visibleRows(after),
+  }),
   detailsScroll: keptDetailsScroll(before, after),
 })
 

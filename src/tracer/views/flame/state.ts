@@ -10,12 +10,15 @@ import type { Selected } from "@efftui/commands/selection.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { scopeRoot, TraceScope } from "@efftui/tracer/TraceScope.ts"
 import * as Details from "@efftui/ui/details.ts"
-import { detailsArea, flameRows, inside, split } from "@efftui/ui/layout-budget.ts"
+import * as LayoutBudget from "@efftui/ui/layout-budget.ts"
 
 import * as FlameGraph from "./FlameGraph.ts"
-import type { NamePath } from "./FlameGraph.ts"
 import * as FlameLayout from "./FlameLayout.ts"
 import { flameDetails } from "./details.ts"
+
+type DetailsSubject = typeof DetailsSubject.Type
+
+const DetailsSubject = Schema.Struct({ scope: TraceScope, path: Schema.Array(Schema.String) })
 
 export type FlameState = typeof FlameState.Type
 
@@ -27,7 +30,7 @@ export const FlameState = Schema.Struct({
   zoom: Schema.Array(Schema.String),
   rowOffset: Schema.Int,
   body: Viewport,
-  detailsFor: Schema.Struct({ scope: TraceScope, path: Schema.Array(Schema.String) }),
+  detailsFor: DetailsSubject,
   detailsTop: Schema.Int,
 })
 
@@ -47,23 +50,23 @@ export const initialState: FlameState = {
 
 export const graphOf = (state: FlameState) => FlameGraph.flameGraph(state.tree, state.scope, state.now)
 
-export const layoutOf = (state: FlameState) => split(state.body, "flame")
+export const layoutOf = (state: FlameState) => LayoutBudget.split(state.body, "flame")
 
 export const frameOf = (state: FlameState): FlameLayout.FlameFrame => {
   const layout = layoutOf(state)
 
-  return { root: graphOf(state).root, zoom: state.zoom, width: inside(layout.main, layout.roomy).columns }
+  return { root: graphOf(state).root, zoom: state.zoom, width: LayoutBudget.inside(layout.main, layout.roomy).columns }
 }
 
-const onZoomPath = (selected: NamePath, zoom: NamePath) =>
+const onZoomPath = (selected: FlameGraph.NamePath, zoom: FlameGraph.NamePath) =>
   FlameGraph.startsWith(zoom, selected) || FlameGraph.startsWith(selected, zoom)
 
 export const rowCount: {
-  (zoom: NamePath): (root: FlameGraph.FlameNode) => number
-  (root: FlameGraph.FlameNode, zoom: NamePath): number
+  (zoom: FlameGraph.NamePath): (root: FlameGraph.FlameNode) => number
+  (root: FlameGraph.FlameNode, zoom: FlameGraph.NamePath): number
 } = Function.dual(
   2,
-  (root: FlameGraph.FlameNode, zoom: NamePath): number =>
+  (root: FlameGraph.FlameNode, zoom: FlameGraph.NamePath): number =>
     zoom.length +
     Option.match(FlameGraph.nodeAt(root, zoom), {
       onNone: () => 1,
@@ -71,11 +74,12 @@ export const rowCount: {
     }),
 )
 
-export const graphRows = (state: FlameState) => flameRows(layoutOf(state), rowCount(graphOf(state).root, state.zoom))
+export const graphRows = (state: FlameState) =>
+  LayoutBudget.flameRows(layoutOf(state), rowCount(graphOf(state).root, state.zoom))
 
-const detailsSubject = (state: FlameState) => ({ scope: state.scope, path: state.selected })
+const detailsSubject = (state: FlameState): DetailsSubject => ({ scope: state.scope, path: state.selected })
 
-const sameSubject = (a: FlameState["detailsFor"], b: FlameState["detailsFor"]) =>
+const sameSubject = (a: DetailsSubject, b: DetailsSubject) =>
   Equal.equals(scopeRoot(a.scope), scopeRoot(b.scope)) && FlameGraph.samePath(a.path, b.path)
 
 const fittedToGraph = (state: FlameState): FlameState => {
@@ -88,7 +92,11 @@ const fittedToGraph = (state: FlameState): FlameState => {
 
   return {
     ...fitted,
-    rowOffset: scrollTopFor(state.rowOffset, selected.length, rowCount(root, zoom), graphRows(fitted).depths),
+    rowOffset: scrollTopFor(state.rowOffset, {
+      selectedIndex: selected.length,
+      rowCount: rowCount(root, zoom),
+      viewportRows: graphRows(fitted).depths,
+    }),
     detailsFor: subject,
     detailsTop: sameSubject(state.detailsFor, subject) ? state.detailsTop : 0,
   }
@@ -110,7 +118,7 @@ export const bodyResized: {
   (state: FlameState, body: Viewport): FlameState
 } = Function.dual(2, (state: FlameState, body: Viewport): FlameState => fittedToGraph({ ...state, body }))
 
-const selecting = (state: FlameState, target: (frame: FlameLayout.FlameFrame) => Option.Option<NamePath>) =>
+const selecting = (state: FlameState, target: (frame: FlameLayout.FlameFrame) => Option.Option<FlameGraph.NamePath>) =>
   Option.match(target(frameOf(state)), {
     onNone: () => state,
     onSome: (selected) => fittedToGraph({ ...state, selected }),
@@ -141,17 +149,14 @@ export const rootLabel: {
   ),
 )
 
-const traceToShow = (state: FlameState, waterfallTrace: Option.Option<string>) =>
-  waterfallTrace.pipe(
+const traceToShow = (state: FlameState, maybeWaterfallTrace: Option.Option<string>) =>
+  maybeWaterfallTrace.pipe(
     Option.filter((rootId) => Array.contains(state.tree.roots, rootId)),
     Option.orElse(() => Array.head(state.tree.roots)),
   )
 
-const intoTrace = (path: NamePath, rootName: string) =>
-  Option.match(Array.head(path), {
-    onNone: () => [],
-    onSome: (first) => (first === rootName ? Array.drop(path, 1) : []),
-  })
+const intoTrace = (path: FlameGraph.NamePath, rootName: string) =>
+  FlameGraph.startsWith(path, [rootName]) ? Array.drop(path, 1) : []
 
 const outOfTrace = (state: FlameState, rootId: string): FlameState => {
   const rootName = rootLabel(state.tree, rootId)
@@ -167,7 +172,7 @@ const outOfTrace = (state: FlameState, rootId: string): FlameState => {
 const outOfEvictedTrace = (state: FlameState, tree: SpanTree.SpanTree): FlameState =>
   TraceScope.match(state.scope, {
     AllTraces: () => state,
-    Trace: ({ rootId }) => (Array.contains(tree.roots, rootId) ? state : outOfTrace(state, rootId)),
+    Trace: (trace) => (Array.contains(tree.roots, trace.rootId) ? state : outOfTrace(state, trace.rootId)),
   })
 
 /** A tree that arrives while the pane is hidden is kept, and the selection is fitted to it once the pane shows. */
@@ -196,12 +201,12 @@ export const clockTicked: {
 
 /** Narrows every trace to the one the Waterfall shows, or shows every trace again. */
 export const scopeToggled: {
-  (waterfallTrace: Option.Option<string>): (state: FlameState) => FlameState
-  (state: FlameState, waterfallTrace: Option.Option<string>): FlameState
-} = Function.dual(2, (state: FlameState, waterfallTrace: Option.Option<string>): FlameState =>
+  (maybeWaterfallTrace: Option.Option<string>): (state: FlameState) => FlameState
+  (state: FlameState, maybeWaterfallTrace: Option.Option<string>): FlameState
+} = Function.dual(2, (state: FlameState, maybeWaterfallTrace: Option.Option<string>): FlameState =>
   TraceScope.match(state.scope, {
     AllTraces: () =>
-      Option.match(traceToShow(state, waterfallTrace), {
+      Option.match(traceToShow(state, maybeWaterfallTrace), {
         onNone: () => state,
         onSome: (rootId) => {
           const rootName = rootLabel(state.tree, rootId)
@@ -214,7 +219,7 @@ export const scopeToggled: {
           })
         },
       }),
-    Trace: ({ rootId }) => fittedToGraph(outOfTrace(state, rootId)),
+    Trace: (trace) => fittedToGraph(outOfTrace(state, trace.rootId)),
   }),
 )
 
@@ -231,9 +236,15 @@ export const flameSelected = (state: FlameState): Option.Option<Selected> =>
   })
 
 export const detailsOf = (state: FlameState) =>
-  flameDetails(state.tree, state.scope, graphOf(state).root, state.selected, detailsArea(layoutOf(state)).columns)
+  flameDetails(
+    state.tree,
+    state.scope,
+    graphOf(state).root,
+    state.selected,
+    LayoutBudget.detailsArea(layoutOf(state)).columns,
+  )
 
-export const detailsRows = (state: FlameState) => detailsArea(layoutOf(state)).rows
+export const detailsRows = (state: FlameState) => LayoutBudget.detailsArea(layoutOf(state)).rows
 
 export const detailsScrolled: {
   (by: number): (state: FlameState) => FlameState

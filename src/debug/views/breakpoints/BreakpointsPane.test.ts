@@ -14,27 +14,20 @@ import * as TestHost from "effect/ui/testing/TestHost"
 import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
 import { fittedForm, noticeForms } from "@efftui/debug/notice-forms.ts"
-import { DefectCheck, PauseNotice, pauseNotice } from "@efftui/debug/pause.ts"
+import * as PauseNotices from "@efftui/debug/pause.ts"
 import { SessionView } from "@efftui/debug/session.ts"
 import { DebuggeeState, InstrumentationFailed } from "@efftui/debugger/EffectDebugger.ts"
 import { InspectorCommandFailed, InspectorError } from "@efftui/debugger/InspectorClient.ts"
-import { componentHost, press, reach } from "@efftui/testing/component.ts"
+import * as TestComponent from "@efftui/testing/component.ts"
 import { belowSession } from "@efftui/testing/debug-panes.ts"
-import {
-  attachedTo as attachedThrough,
-  checkoutSession,
-  checkoutUrl,
-  debugOver as debugOverThrough,
-  debugLayers,
-  heldByAgent,
-} from "@efftui/testing/debug-session.ts"
+import * as DebugSessions from "@efftui/testing/debug-session.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
 import { BreakpointsPane } from "./BreakpointsPane.ts"
 import { defectCheck } from "./state.ts"
 import type { BreakpointsModel } from "./state.ts"
 
-const it = testEffect(Layer.mergeAll(commandRequestsLayer, componentHost, Logger.layer([])))
+const it = testEffect(Layer.mergeAll(commandRequestsLayer, TestComponent.componentHost, Logger.layer([])))
 
 const mountPane = TestHost.mount(BreakpointsPane.pipe(belowSession), { focus: "main", active: true })
 
@@ -58,18 +51,19 @@ const phaseName = (model: BreakpointsModel) =>
     (): string => "busy",
   )
 
-for (const { where, through } of debugLayers) {
+for (const { where, through } of DebugSessions.debugLayers) {
   const attachedTo = (
-    session: Parameters<typeof attachedThrough>[0],
-    debugging?: Parameters<typeof attachedThrough>[1],
-  ) => attachedThrough(session, debugging, through)
+    session: Parameters<typeof DebugSessions.attachedTo>[0],
+    debugging?: Parameters<typeof DebugSessions.attachedTo>[1],
+  ) => DebugSessions.attachedTo(session, debugging, through)
 
-  const debugOver = (session: Parameters<typeof debugOverThrough>[0]) => debugOverThrough(session, through)
+  const debugOver = (session: Parameters<typeof DebugSessions.debugOver>[0]) =>
+    DebugSessions.debugOver(session, through)
 
   describe(where, () => {
     const revealFails = attachedTo(
       {
-        ...checkoutSession,
+        ...DebugSessions.checkoutSession,
         takePauseReveal: Effect.fail(
           InstrumentationFailed.make({ operation: "takePauseReveal", detail: "injected evaluate rejection" }),
         ),
@@ -81,12 +75,12 @@ for (const { where, through } of debugLayers) {
       it.effect("keeps its reason, its location and the failure, and never reads as a pause without a defect", () =>
         Effect.gen(function* () {
           const pane = yield* mountPane
-          const failed = yield* reach(pane, (model) => model.stage === "unavailable")
-          const notice = pauseNotice(attached, defectCheck(failed))
+          const failed = yield* TestComponent.reach(pane, (model) => model.stage === "unavailable")
+          const notice = PauseNotices.pauseNotice(attached, defectCheck(failed))
           const shown = Array.map([80, 40, 30], (columns) => fittedForm(noticeForms(notice, keys), columns).text)
 
           expect(notice).toEqual(
-            PauseNotice.cases.Unchecked.make({
+            PauseNotices.PauseNotice.cases.Unchecked.make({
               reason: "other",
               location: Option.some(pausedAt),
               problem: Option.some("the Effect instrumentation failed in takePauseReveal: injected evaluate rejection"),
@@ -103,7 +97,7 @@ for (const { where, through } of debugLayers) {
 
     type Step = "capture" | "expand"
 
-    const heldSession = Effect.fnUntraced(function* (failing: Option.Option<Step> = Option.none()) {
+    const heldSession = Effect.fnUntraced(function* (maybeFailing: Option.Option<Step> = Option.none()) {
       const states = yield* Queue.unbounded<DebuggeeState>()
       const sets = yield* Ref.make<ReadonlyArray<boolean>>([])
       const held = yield* Deferred.make<void>()
@@ -113,15 +107,19 @@ for (const { where, through } of debugLayers) {
           Effect.andThen(Effect.fail(InstrumentationFailed.make({ operation, detail: "held rejection" }))),
         )
 
-      const fails = (step: Step) => Option.contains(failing, step)
+      const fails = (step: Step) => Option.contains(maybeFailing, step)
 
       const session = debugOver({
-        ...checkoutSession,
+        ...DebugSessions.checkoutSession,
         state: Stream.fromQueue(states),
         setPauseOnDefects: (enabled) => Ref.update(sets, (made) => [...made, enabled]).pipe(Effect.as(enabled)),
-        takePauseReveal: Match.value(failing).pipe(
-          Match.when(Option.isNone, () => Deferred.await(held).pipe(Effect.andThen(checkoutSession.takePauseReveal))),
-          Match.orElse(() => (fails("capture") ? rejected("takePauseReveal") : checkoutSession.takePauseReveal)),
+        takePauseReveal: Match.value(maybeFailing).pipe(
+          Match.when(Option.isNone, () =>
+            Deferred.await(held).pipe(Effect.andThen(DebugSessions.checkoutSession.takePauseReveal)),
+          ),
+          Match.orElse(() =>
+            fails("capture") ? rejected("takePauseReveal") : DebugSessions.checkoutSession.takePauseReveal,
+          ),
         ),
         children: (objectId) =>
           fails("expand")
@@ -138,12 +136,15 @@ for (const { where, through } of debugLayers) {
                   ),
                 ),
               )
-            : checkoutSession.children(objectId),
+            : DebugSessions.checkoutSession.children(objectId),
       })
 
       const context = yield* Layer.build(session)
       const pane = yield* mountPane.pipe(Effect.provideContext(context))
-      const attach = DebugControl.use((control) => control.attach(checkoutUrl)).pipe(Effect.provideContext(context))
+
+      const attach = DebugControl.use((control) => control.attach(DebugSessions.checkoutUrl)).pipe(
+        Effect.provideContext(context),
+      )
 
       const setPauseOnDefects = (request: Parameters<DebugControl["Service"]["setPauseOnDefects"]>[0]) =>
         DebugControl.use((control) => control.setPauseOnDefects(request)).pipe(Effect.provideContext(context))
@@ -158,11 +159,11 @@ for (const { where, through } of debugLayers) {
 
           yield* session.attach
           yield* Queue.offer(session.states, paused)
-          yield* reach(session.pane, (model) => model.stage === "capturing")
-          yield* press("debug.pause-on-defects")
+          yield* TestComponent.reach(session.pane, (model) => model.stage === "capturing")
+          yield* TestComponent.press("debug.pause-on-defects")
           yield* Deferred.succeed(session.held, undefined)
 
-          const settled = yield* reach(
+          const settled = yield* TestComponent.reach(
             session.pane,
             (model) => model.stage === "captured" && Option.contains(model.pauseOnDefects, true),
           )
@@ -178,12 +179,12 @@ for (const { where, through } of debugLayers) {
 
           yield* session.attach
           yield* Queue.offer(session.states, paused)
-          yield* reach(session.pane, (model) => model.stage === "capturing")
-          yield* press("debug.pause-on-defects")
-          yield* press("debug.pause-on-defects")
+          yield* TestComponent.reach(session.pane, (model) => model.stage === "capturing")
+          yield* TestComponent.press("debug.pause-on-defects")
+          yield* TestComponent.press("debug.pause-on-defects")
           yield* Deferred.succeed(session.held, undefined)
 
-          const settled = yield* reach(session.pane, (model) => model.stage === "captured")
+          const settled = yield* TestComponent.reach(session.pane, (model) => model.stage === "captured")
 
           const sets = yield* Ref.get(session.sets)
           expect([settingRow(settled), sets, settled.toggleRequested]).toEqual([
@@ -198,11 +199,11 @@ for (const { where, through } of debugLayers) {
         Effect.gen(function* () {
           const session = yield* heldSession()
 
-          yield* press("debug.pause-on-defects")
+          yield* TestComponent.press("debug.pause-on-defects")
           yield* session.attach
           yield* Queue.offer(session.states, DebuggeeState.Running())
 
-          const running = yield* reach(
+          const running = yield* TestComponent.reach(
             session.pane,
             (model) => model.stage === "captured" && Option.isSome(model.pauseOnDefects),
           )
@@ -218,10 +219,10 @@ for (const { where, through } of debugLayers) {
 
           const { attachmentGeneration } = yield* session.attach
           yield* Queue.offer(session.states, DebuggeeState.Running())
-          yield* reach(session.pane, (model) => Option.contains(model.pauseOnDefects, false))
+          yield* TestComponent.reach(session.pane, (model) => Option.contains(model.pauseOnDefects, false))
           yield* session.setPauseOnDefects({ attachmentGeneration, enabled: true })
 
-          const shown = yield* reach(session.pane, (model) => Option.contains(model.pauseOnDefects, true))
+          const shown = yield* TestComponent.reach(session.pane, (model) => Option.contains(model.pauseOnDefects, true))
 
           const sets = yield* Ref.get(session.sets)
           expect([settingRow(shown), sets]).toEqual([Option.some("☑ Pause debug on defects"), [true]])
@@ -233,15 +234,17 @@ for (const { where, through } of debugLayers) {
       Match.value(step).pipe(
         Match.when("capture", () =>
           Queue.offer(session.states, paused).pipe(
-            Effect.andThen(reach(session.pane, (model) => model.stage === "capturing")),
+            Effect.andThen(TestComponent.reach(session.pane, (model) => model.stage === "capturing")),
           ),
         ),
         Match.when("expand", () =>
           Queue.offer(session.states, paused).pipe(
-            Effect.andThen(reach(session.pane, (model) => model.stage === "captured" && Option.isSome(model.reveal))),
-            Effect.andThen(press("tree.down")),
-            Effect.andThen(press("tree.toggle")),
-            Effect.andThen(reach(session.pane, (model) => model.stage === "expanding")),
+            Effect.andThen(
+              TestComponent.reach(session.pane, (model) => model.stage === "captured" && Option.isSome(model.reveal)),
+            ),
+            Effect.andThen(TestComponent.press("tree.down")),
+            Effect.andThen(TestComponent.press("tree.toggle")),
+            Effect.andThen(TestComponent.reach(session.pane, (model) => model.stage === "expanding")),
           ),
         ),
         Match.exhaustive,
@@ -267,14 +270,16 @@ for (const { where, through } of debugLayers) {
               yield* Effect.forEach(
                 Array.range(1, presses),
                 (count) =>
-                  press("debug.pause-on-defects").pipe(
-                    Effect.andThen(reach(session.pane, (model) => model.toggleRequested === (count % 2 === 1))),
+                  TestComponent.press("debug.pause-on-defects").pipe(
+                    Effect.andThen(
+                      TestComponent.reach(session.pane, (model) => model.toggleRequested === (count % 2 === 1)),
+                    ),
                   ),
                 { concurrency: 1, discard: true },
               )
               yield* Deferred.succeed(session.held, undefined)
 
-              const failed = yield* reach(
+              const failed = yield* TestComponent.reach(
                 session.pane,
                 (model) =>
                   phaseName(model) !== "busy" && Option.contains(model.pauseOnDefects, settles[1].length === 1),
@@ -283,9 +288,9 @@ for (const { where, through } of debugLayers) {
               const setsAfterFailure = yield* Ref.get(session.sets)
               const enabledAfterFailure = settles[1].length === 1
 
-              yield* press("debug.pause-on-defects")
+              yield* TestComponent.press("debug.pause-on-defects")
 
-              const later = yield* reach(
+              const later = yield* TestComponent.reach(
                 session.pane,
                 (model) => model.stage === "captured" && Option.contains(model.pauseOnDefects, !enabledAfterFailure),
               )
@@ -307,17 +312,17 @@ for (const { where, through } of debugLayers) {
 
           yield* session.attach
           yield* startStep("capture", session)
-          yield* press("debug.pause-on-defects")
-          yield* reach(session.pane, (model) => model.toggleRequested)
+          yield* TestComponent.press("debug.pause-on-defects")
+          yield* TestComponent.reach(session.pane, (model) => model.toggleRequested)
           yield* Deferred.succeed(session.held, undefined)
 
-          const toggled = yield* reach(
+          const toggled = yield* TestComponent.reach(
             session.pane,
             (model) => model.stage === "captured" && Option.contains(model.pauseOnDefects, true),
           )
 
           expect(defectCheck(toggled)).toEqual(
-            DefectCheck.cases.Failed.make({
+            PauseNotices.DefectCheck.cases.Failed.make({
               problem: Option.some("the Effect instrumentation failed in takePauseReveal: held rejection"),
             }),
           )
@@ -340,15 +345,15 @@ it.effect("two toggles in one read ask an agent that holds the debugger once", (
             Ref.update(asked, (count) => count + 1).pipe(Effect.andThen(control.setPauseOnDefects(request))),
         }),
       ),
-    ).pipe(Layer.provideMerge(heldByAgent(checkoutSession)))
+    ).pipe(Layer.provideMerge(DebugSessions.heldByAgent(DebugSessions.checkoutSession)))
 
     const refused = yield* Effect.gen(function* () {
       const pane = yield* mountPane
 
-      yield* reach(pane, (model) => model.stage === "captured")
-      yield* press("debug.pause-on-defects", "debug.pause-on-defects")
+      yield* TestComponent.reach(pane, (model) => model.stage === "captured")
+      yield* TestComponent.press("debug.pause-on-defects", "debug.pause-on-defects")
 
-      return yield* reach(pane, (model) => Option.isSome(model.problem))
+      return yield* TestComponent.reach(pane, (model) => Option.isSome(model.problem))
     }).pipe(Effect.provide(counted))
 
     const count = yield* Ref.get(asked)

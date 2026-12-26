@@ -153,7 +153,7 @@ describe("numbers in the Metrics details", () => {
           ],
         })
 
-        const view = Array.getUnsafe(toMetricViews(snapshot), 0)
+        const view = Function.pipe(snapshot, toMetricViews, Array.getUnsafe(0))
         const maybeSeries = Record.get(recordSnapshot(noHistory, snapshot, DateTime.makeUnsafe(0)), view.key)
         const source = { client: Option.none(), interval: Duration.millis(500), lastPoll: Option.none() }
         const lines = TreePane.metricDetails(view, maybeSeries, source, columns).full
@@ -203,11 +203,10 @@ describe("numbers in the Metrics details", () => {
 
   test("two polls of 1e308 read a mean of 1E308", () => {
     expect(
-      Array.get(
-        headerOf(
-          contextOf([[MetricsApp.gauge("g", 1e308)], [MetricsApp.gauge("g", 1e308)]], { columns: 158, rows: 36 }),
-        ),
-        1,
+      Function.pipe(
+        contextOf([[MetricsApp.gauge("g", 1e308)], [MetricsApp.gauge("g", 1e308)]], { columns: 158, rows: 36 }),
+        headerOf,
+        Array.get(1),
       ),
     ).toEqual(Option.some("value 1E308 · polled min 1E308 · polled max 1E308 · mean 1E308 of 2 polls"))
   })
@@ -249,7 +248,10 @@ describe("series that share an id in the Metrics Tree", () => {
 
         return {
           columns,
-          names: Array.map(treeRows(views, {}), (row) => nameOf(rowText(TreePane.treeLine(row, columns, shared)))),
+          names: Function.pipe(
+            treeRows(views, {}),
+            Array.map(Function.flow(TreePane.treeLine(columns, shared), rowText, nameOf)),
+          ),
         }
       })
 

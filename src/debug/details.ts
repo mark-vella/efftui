@@ -55,11 +55,19 @@ export const prose: {
   (columns: number): (text: string) => ReadonlyArray<DetailLine>
   (text: string, columns: number): ReadonlyArray<DetailLine>
 } = Function.dual(2, (text: string, columns: number): ReadonlyArray<DetailLine> =>
-  Array.map(DisplayText.wrapWords(text, columns), (row) => Details.text(row, "muted")),
+  Function.pipe(
+    text,
+    DisplayText.wrapWords(columns),
+    Array.map((row) => Details.text(row, "muted")),
+  ),
 )
 
 const errorProse = (text: string, columns: number) =>
-  Array.map(DisplayText.wrapWords(text, columns), (row) => Details.text(row, "error"))
+  Function.pipe(
+    text,
+    DisplayText.wrapWords(columns),
+    Array.map((row) => Details.text(row, "error")),
+  )
 
 const longestValue = 20_000
 
@@ -72,7 +80,7 @@ export const valueLines = (value: {
 }): ReadonlyArray<DetailLine> => {
   const { name, text, columns } = value
   const maybeCopy = Option.some<Copyable>({ name, text })
-  const rows = DisplayText.wrapCells(String.takeLeft(text, longestValue), columns)
+  const rows = Function.pipe(text, String.takeLeft(longestValue), DisplayText.wrapCells(columns))
   const shown = Array.take(rows, mostValueRows)
   const cut = text.length > longestValue || rows.length > mostValueRows
 
@@ -192,7 +200,12 @@ const remedyPhrases = Match.type<Remedy>().pipe(
 )
 
 const remedyLines = (remedy: Remedy, columns: number) =>
-  Array.map(DisplayText.wrapPhrases(remedyPhrases(remedy), columns), (row) => Details.text(row, "muted"))
+  Function.pipe(
+    remedy,
+    remedyPhrases,
+    DisplayText.wrapPhrases(columns),
+    Array.map((row) => Details.text(row, "muted")),
+  )
 
 const bunNote =
   "Bun stops reporting pauses after another debugger connects and leaves; detach and attach again if that happens."
@@ -314,7 +327,12 @@ export const nestedDetails: {
   (path: SelectedPath, holder: string, columns: number): RowDetails
 } = Function.dual(3, (path: SelectedPath, holder: string, columns: number): RowDetails => {
   const { selected } = path
-  const parent = Option.getOrElse(Array.get(path.rows, path.rows.length - 2), () => path.root)
+
+  const parent = Function.pipe(
+    path.rows,
+    Array.get(path.rows.length - 2),
+    Option.getOrElse(() => path.root),
+  )
 
   return {
     full: [

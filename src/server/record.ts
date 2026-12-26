@@ -134,7 +134,7 @@ export const probeSession = Effect.fn("SessionRecord.probe")(
 )
 
 /** Whether the session `holder` names answers as itself, including a stopped or failed ingest. */
-export const answersAs = (holder: SessionRecord) => Effect.map(probeSession(holder), SessionProbe.$is("Answers"))
+export const answersAs = (holder: SessionRecord) => probeSession(holder).pipe(Effect.map(SessionProbe.$is("Answers")))
 
 const isAbandoned = (info: FileSystem.File.Info) =>
   Effect.map(DateTime.now, (now) =>

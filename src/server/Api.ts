@@ -248,7 +248,7 @@ export class SessionNotReady extends Schema.TaggedError<SessionNotReady, { reado
   { info: SessionInfo },
 ) {
   override get message() {
-    return `The session on port ${this.info.port} is not listening for DevTools clients`
+    return `The session on port ${this.info.port} is not listening for DevTools clients. Run efftui session status --port ${this.info.port} to see why`
   }
 }
 

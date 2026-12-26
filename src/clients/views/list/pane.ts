@@ -9,7 +9,7 @@ import type { ClientsState } from "./state.ts"
 export const clientWindow = (state: ClientsState) => {
   const rows = Option.match(state.viewport, {
     onNone: () => state.clients.length,
-    onSome: (viewport) => clientListRows(viewport, state.clients.length, state.log.length),
+    onSome: (viewport) => clientListRows(viewport, { clients: state.clients.length, logEntries: state.log.length }),
   })
 
   return {

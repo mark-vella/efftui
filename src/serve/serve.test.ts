@@ -10,6 +10,7 @@ import * as Function from "effect/Function"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
+import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as String from "effect/String"
@@ -44,6 +45,7 @@ const endedSpanNamed = (client: Effect.Success<ReturnType<typeof ServeProcess.cl
 
 const compiledEfftui = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "efftui-binary-" })
   const binary = `${directory}/efftui`
@@ -52,7 +54,7 @@ const compiledEfftui = Effect.gen(function* () {
   const target = yield* Effect.fromOption(hostTarget({ platform: process.platform, arch: process.arch }))
 
   const exitCode = yield* spawner.exitCode(
-    compileCommand({ cwd: process.cwd(), entry, target, outfile: binary, metafile: `${directory}/metafile.json` }),
+    compileCommand({ cwd: path.resolve(), entry, target, outfile: binary, metafile: `${directory}/metafile.json` }),
   )
 
   expect(exitCode).toBe(exited)

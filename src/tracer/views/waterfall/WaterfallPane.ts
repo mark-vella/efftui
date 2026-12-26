@@ -21,8 +21,7 @@ import type { HexColor, Theme } from "@efftui/theme/palette.ts"
 import { spanClock, storeTrees } from "@efftui/tracer/SpanStore.ts"
 import { SpanTreeSchema } from "@efftui/tracer/SpanTree.ts"
 import type { Ink } from "@efftui/tracer/bars.ts"
-import { outcomeColors, outcomeText } from "@efftui/tracer/span-text.ts"
-import type { Outcome } from "@efftui/tracer/span-text.ts"
+import * as SpanText from "@efftui/tracer/span-text.ts"
 import { padEndToCells } from "@efftui/ui/display-text.ts"
 import { overflowHint } from "@efftui/ui/overflow.ts"
 import * as Shared from "@efftui/ui/shared.ts"
@@ -30,8 +29,7 @@ import { shownLayout, splitPane } from "@efftui/ui/split-pane.ts"
 import { safeText, textLine } from "@efftui/ui/text.ts"
 
 import * as TimelineLayout from "./TimelineLayout.ts"
-import { durationCells, fitSummary, outcomeCells, timelinePane } from "./pane.ts"
-import type { PaneRow, TimelinePane } from "./pane.ts"
+import * as TimelinePane from "./pane.ts"
 import * as State from "./state.ts"
 
 type Message = typeof WaterfallMessage.Type
@@ -58,7 +56,7 @@ export const WaterfallMessage = UiSchema.TaggedEnum({
 })
 
 export const WaterfallEvents = UiSchema.TaggedEnum({
-  SelectedTrace: { rootId: Schema.Option(Schema.String) },
+  SelectedTrace: { rootId: Schema.String.pipe(Schema.Option) },
 })
 
 const treeChanges = Subscription.make(
@@ -80,7 +78,11 @@ type H = OpenTui.H<Message>
 const spanRow = (
   h: H,
   theme: Theme,
-  shown: { readonly row: PaneRow; readonly nameCells: number; readonly colors: Record<Outcome, HexColor> },
+  shown: {
+    readonly row: TimelinePane.PaneRow
+    readonly nameCells: number
+    readonly colors: Record<SpanText.Outcome, HexColor>
+  },
 ) => {
   const { row, colors } = shown
   const background = row.isSelected ? theme.selection : theme.background
@@ -93,8 +95,12 @@ const spanRow = (
     .style({ height: 1, flexShrink: 0, flexDirection: "row", backgroundColor: background })
     .children(
       safeText(h, { ...cell, width: shown.nameCells, truncate: true, fg: theme.text }, row.name),
-      safeText(h, { ...cell, width: durationCells, truncate: true, fg: theme.text }, row.duration),
-      safeText(h, { ...cell, width: outcomeCells, fg: colors[row.outcome] }, outcomeText[row.outcome]),
+      safeText(h, { ...cell, width: TimelinePane.durationCells, truncate: true, fg: theme.text }, row.duration),
+      safeText(
+        h,
+        { ...cell, width: TimelinePane.outcomeCells, fg: colors[row.outcome] },
+        SpanText.outcomeText[row.outcome],
+      ),
       safeText(h, cell, ...Array.map(drawn, (run) => ({ text: run.text, fg: inks[run.fg], bg: inks[run.bg] }))),
     )
 }
@@ -107,11 +113,15 @@ const noSpans = (h: H, theme: Theme) =>
       safeText(h, { fg: theme.textMuted }, "Each trace's spans appear here as bars on its own time axis."),
     )
 
-const summaryLine = (h: H, theme: Theme, shown: { readonly pane: TimelinePane; readonly keys: CommandKeys }) => {
+const summaryLine = (
+  h: H,
+  theme: Theme,
+  shown: { readonly pane: TimelinePane.TimelinePane; readonly keys: CommandKeys },
+) => {
   const { pane } = shown
   const maybeKeys = Option.fromUndefinedOr(shown.keys[CommandMap.timeline_scope])
 
-  const fitted = fitSummary(
+  const fitted = TimelinePane.fitSummary(
     pane.summary,
     Option.map(maybeKeys, (keys) => `${keys} ${pane.scopeAction}`),
     pane.summaryColumns,
@@ -125,15 +135,15 @@ const summaryLine = (h: H, theme: Theme, shown: { readonly pane: TimelinePane; r
   return textLine(h, { fg: theme.textMuted }, fitted.text, ...(fitted.withHint ? hint : []))
 }
 
-const spanTable = (h: H, theme: Theme, pane: TimelinePane) => {
-  const colors = outcomeColors(theme)
+const spanTable = (h: H, theme: Theme, pane: TimelinePane.TimelinePane) => {
+  const colors = SpanText.outcomeColors(theme)
   const nameCells = pane.columns.name
 
   return [
     textLine(
       h,
       { fg: theme.textMuted },
-      `${padEndToCells("Operation", nameCells)}${padEndToCells("Duration", durationCells)}${padEndToCells("Outcome", outcomeCells)}${pane.ruler}`,
+      `${padEndToCells("Operation", nameCells)}${padEndToCells("Duration", TimelinePane.durationCells)}${padEndToCells("Outcome", TimelinePane.outcomeCells)}${pane.ruler}`,
     ),
     ...Array.map(pane.rows, (row) => spanRow(h, theme, { row, nameCells, colors })),
     h.box.style({ flexGrow: 1 }),
@@ -147,7 +157,7 @@ export const WaterfallPane = OpenTui.component({
     focus: Pane,
     active: Schema.Boolean,
     /** The span under the Tree's cursor, whose trace the pane opens on until a key here chooses another. */
-    treeSpan: Schema.Option(Schema.String),
+    treeSpan: Schema.String.pipe(Schema.Option),
   }),
   model: State.TimelineState,
   message: WaterfallMessage,
@@ -197,11 +207,11 @@ export const WaterfallPane = OpenTui.component({
       const request = (requested: CommandRequest) => $.run(RequestCommand.make({ request: requested }))
 
       return WaterfallMessage.match(message, {
-        ChangedTree: ({ tree, now }) =>
+        ChangedTree: (change) =>
           changed(
             props.active
-              ? State.treeChanged(model, { tree, now, treeSpan: props.treeSpan })
-              : State.treeChangedWhileHidden(model, tree, now),
+              ? State.treeChanged(model, { tree: change.tree, now: change.now, treeSpan: props.treeSpan })
+              : State.treeChangedWhileHidden(model, change.tree, change.now),
           ),
         TickedClock: (tick) => State.clockTicked(model, tick.now),
         ShowedPane: () => changed(State.shown(model, props.treeSpan)),
@@ -230,7 +240,7 @@ export const WaterfallPane = OpenTui.component({
     },
     view: (h, model) => {
       const { theme, keys, terminal } = h.reads
-      const pane = timelinePane(model)
+      const pane = TimelinePane.timelinePane(model)
 
       return splitPane(
         h,
