@@ -49,7 +49,7 @@ import { appLayerOn } from "@efftui/testing/app-layer.ts"
 import {
   closeScope,
   closeSession,
-  exited,
+  hasQuit,
   inOrder,
   inScope,
   letTimePass,
@@ -639,20 +639,20 @@ describe("app shell", () => {
     expect(await titleRow(setup)).toContain("┌─ Selected service ─")
   })
 
-  test("q ends the app actor", async () => {
-    const { setup, actor } = await startApp()
+  test("q quits", async () => {
+    const { setup, app } = await startApp()
 
     await press(setup, "q")
 
-    expect((await exited(actor)).value).toBe("exited")
+    expect(hasQuit(app)).toBe(true)
   })
 
-  test("ctrl+c ends the app actor", async () => {
-    const { setup, actor } = await startApp()
+  test("ctrl+c quits", async () => {
+    const { setup, app } = await startApp()
 
     await press(setup, "c", { ctrl: true })
 
-    expect((await exited(actor)).value).toBe("exited")
+    expect(hasQuit(app)).toBe(true)
   })
 })
 
@@ -730,12 +730,12 @@ describe("leader menu", () => {
   })
 
   test("ctrl+c quits while the leader menu is open", async () => {
-    const { setup, actor } = await startApp()
+    const { setup, app } = await startApp()
 
     await pressLeader(setup)
     await press(setup, "c", { ctrl: true })
 
-    expect((await exited(actor)).value).toBe("exited")
+    expect(hasQuit(app)).toBe(true)
   })
 
   test("backspace steps back from the Sections sub-menu to the leader menu", async () => {
@@ -749,6 +749,10 @@ describe("leader menu", () => {
     expect(await statusRow(setup)).toBe(" ctrl+x …")
   })
 })
+
+const pageDown = "\u001b[6~"
+
+const pageUp = "\u001b[5~"
 
 describe("help panel", () => {
   test("? opens help listing each command with its keys, grouped by category, and the scroll and close keys", async () => {
@@ -814,6 +818,36 @@ describe("help panel", () => {
     expect(await settledFrame(setup)).toContain("│ General ")
   })
 
+  test("page down scrolls the help down and page up scrolls it back up", async () => {
+    const { setup } = await startApp()
+
+    await press(setup, "?")
+    await press(setup, pageDown)
+
+    const below = await settledFrame(setup)
+
+    await press(setup, pageUp)
+
+    const above = await settledFrame(setup)
+
+    expect([below.includes("│ q             Quit "), below.includes("│ ctrl+x p f    Fibers ")]).toEqual([false, true])
+    expect([above.includes("│ q             Quit "), above.includes("│ ctrl+x p f    Fibers ")]).toEqual([true, false])
+  })
+
+  test("help scrolled to its end and closed opens on its first row again", async () => {
+    const { setup } = await startApp()
+
+    await press(setup, "?")
+    await press(setup, "END")
+
+    const atTheEnd = (await settledFrame(setup)).includes("│ General")
+
+    await pressEscape(setup)
+    await press(setup, "?")
+
+    expect([atTheEnd, (await settledFrame(setup)).includes("│ General")]).toEqual([false, true])
+  })
+
   test("on a tall terminal the help panel is as tall as its rows and centred", async () => {
     const { setup } = await startApp(140, 135)
 
@@ -853,12 +887,12 @@ describe("help panel", () => {
   })
 
   test("q does not quit while help is open", async () => {
-    const { setup, actor } = await startApp()
+    const { setup, app } = await startApp()
 
     await press(setup, "?")
     await press(setup, "q")
 
-    expect(actor.getSnapshot().status).toBe("active")
+    expect(hasQuit(app)).toBe(false)
     expect(await settledFrame(setup)).toContain("╭─ Help ─")
   })
 
@@ -885,12 +919,12 @@ describe("help panel", () => {
   })
 
   test("ctrl+c quits from help", async () => {
-    const { setup, actor } = await startApp()
+    const { setup, app } = await startApp()
 
     await press(setup, "?")
     await press(setup, "c", { ctrl: true })
 
-    expect((await exited(actor)).value).toBe("exited")
+    expect(hasQuit(app)).toBe(true)
   })
 })
 
@@ -1585,7 +1619,7 @@ describe("clients pane", () => {
     const appScope = Scope.makeUnsafe()
 
     try {
-      const { setup, actor } = await startApp(140, 24, appLayerOn(await pickFreePort()))
+      const { setup } = await startApp(140, 24, appLayerOn(await pickFreePort()))
       const port = await startServerFromPane(setup)
       const app = await inScope(appScope, connectRawApp(port, "raw-app"))
 
@@ -1597,7 +1631,6 @@ describe("clients pane", () => {
       )
 
       await press(setup, "q")
-      await exited(actor)
       await closeSession()
 
       const rebound = await inScope(
@@ -2824,13 +2857,13 @@ describe("debug surfaces", () => {
   })
 
   test("the attach prompt keeps its keys to itself: q types into the URL instead of quitting", async () => {
-    const { setup, actor } = await startApp()
+    const { setup, app } = await startApp()
 
     await pressSequence(setup, ["d", "a"])
     await act(() => setup.mockInput.typeText("ws://q"))
     await settle(setup)
 
-    expect(actor.getSnapshot().status).toBe("active")
+    expect(hasQuit(app)).toBe(false)
     expect(await settledFrame(setup)).toContain("ws://q")
     expect(await statusRow(setup)).toBe(" enter attach  esc cancel")
 

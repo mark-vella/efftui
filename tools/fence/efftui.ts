@@ -52,18 +52,6 @@ import { makeClients } from "@efftui/clients/Clients.ts"
 
 export const clients = makeClients
 
-// at: src/{probe}/efftui/app-actor.ts
-// expect: efftui/no-app-actor-import x1
-import { appActor } from "@efftui/app/atoms.ts"
-
-export const actor = appActor
-
-// at: src/{probe}/efftui/app-actor.test.ts
-// accept: efftui/no-app-actor-import
-import { appActor } from "@efftui/app/atoms.ts"
-
-export const actor = appActor
-
 // at: src/{probe}/efftui/src/tracer/views/flame/pane.ts
 // expect: efftui/view-boundaries x1
 import { waterfall } from "@efftui/tracer/views/waterfall/machine.ts"

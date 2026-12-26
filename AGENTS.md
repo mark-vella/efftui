@@ -150,8 +150,8 @@ Rules:
 
 ### Moving to Effect UI
 
-The UI is moving from React and XState to Effect UI (`effect/ui`, `@effect/ui-opentui`), one section at a time. Until a
-section moves, the React and XState rules above hold for it. Read `repos/effect/packages/effect/src/ui` and
+The UI has moved from React and XState to Effect UI (`effect/ui`, `@effect/ui-opentui`): no React component and no machine
+is left outside tests, and the React and XState rules above apply to no new code. Read `repos/effect/packages/effect/src/ui` and
 `repos/effect/packages/ui/opentui` before writing a component.
 
 - Write a new view as an `OpenTui.component` in `<section>/views/<view>/<Name>.ts`, with its pure state changes in
@@ -162,13 +162,17 @@ section moves, the React and XState rules above hold for it. Read `repos/effect/
 - A component's Model holds UI state only. Facts stay in Effect services and reach it through subscriptions. A side
   effect is a `Command` or a `Mount`.
 - Shared parts: `src/ui/text.ts` (the only file that may use `h.text`, `h.span` and the other text elements),
-  `src/ui/measured.ts`, `src/ui/split-pane.ts`, `src/ui/shared.ts` and `src/keymap/KeyCommands.ts`. Add to one of them
-  only what the view you are writing needs.
-- `src/app/panes.ts` is the root component: it draws everything from the header to the status line. A fact that a pane and
-  one of those lines both show goes up from the pane as an event and back down as a prop, so every frame shows one value.
-  `src/app/agreement.test.tsx` checks this while the session changes.
-- `src/app/Shell.tsx` is the React that is left: the overlays. Slice 8 moves them and the keymap registration and deletes
-  it. Slice 9 removes React, XState, their lint rules and the rules above that name them.
+  `src/ui/overlay.ts`, `src/ui/measured.ts`, `src/ui/split-pane.ts`, `src/ui/shared.ts` and
+  `src/keymap/KeyCommands.ts`. Add to one of them only what the view you are writing needs.
+- `src/app/Shell.ts` is the root component: it draws the whole screen, and its Model says where the user is (`at`, with
+  its pure steps in `src/app/state.ts`). A fact that a pane and the header or the status line both show goes up from the
+  pane as an event and back down as a prop, so every frame shows one value. `src/app/agreement.test.tsx` checks this
+  while the session changes.
+- `src/app/mount.ts` puts the shell and the keymap on a renderer. The keymap hands each command to `KeyCommands` inside
+  the key press, and `SwitchKeyLayers` turns its layers on and off inside the shell's update, so every key of one
+  terminal read finds the state the key before it left. The keys that quit do not go through the shell, so they work
+  after it crashed. `src/keymap/key-order.test.tsx` and `src/app/crashed-pane.test.tsx` check this.
+- Slice 9 removes the React and XState packages, their lint rules and the rules above that name them.
 - Test a component with `src/testing/component.ts`: mount it with `TestHost.mount`, send keys with `press`, wait with
   `reach`.
 
@@ -200,7 +204,8 @@ section moves, the React and XState rules above hold for it. Read `repos/effect/
   `oxlint.config.ts`, which rejects `@efftui/` there.
 - A section (`clients`, `tracer`, `metrics`, `debug`) owns its domain facts at
   `src/<section>/`, lists its surfaces' views in `<section>/routes.ts`, and
-  keeps each view at `<section>/views/<view>/` with that view's own machine.
+  keeps each view at `<section>/views/<view>/` with that view's own
+  state.
   Only `<section>/wiring.ts` and `src/app` import a view. A view never imports
   another view or its section's `wiring.ts`; it reads a cross-view fact through
   a section channel (`<section>/atoms.ts`, forwarded in `wiring.ts`). The lint
@@ -217,9 +222,6 @@ section moves, the React and XState rules above hold for it. Read `repos/effect/
   this file or a trait, or reports a false positive; turn it off beside a
   one-line reason, scoped to the files that need it. An `oxlint-disable` comment
   is refused, so a single false report gets an entry for that one file.
-- `oxlint-suppressions.json` is a baseline for the React and XState views only,
-  which are being replaced. It may shrink (`bun run lint --prune-suppressions`)
-  and never grow, and it goes when those views go.
 
 ## Dependency Management
 

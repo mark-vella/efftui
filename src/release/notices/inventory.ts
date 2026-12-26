@@ -20,15 +20,11 @@ const nested = (
 
 const committed = (file: string) => [Notices.Text.Committed({ file })] as const
 
-const meta = ["Copyright (c) Meta Platforms, Inc. and affiliates."]
-
 const effectful = ["Copyright (c) 2023 Effectful Technologies Inc"]
 
 const opentui = ["Copyright (c) 2025 opentui"]
 
 const sindreSorhus = ["Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)"]
-
-const xstate = ["Copyright (c) 2015 David Khourshid"]
 
 const nativeComponents = (llvm: ReadonlyArray<Notices.Component>) => [
   nested({
@@ -234,13 +230,6 @@ const treeSitterIcu = nested({
 
 export const inventory: ReadonlyArray<Notices.Package> = [
   npm({
-    name: "@effect/atom-react",
-    version: "4.2.2",
-    license: "MIT",
-    copyright: ["Copyright (c) 2023-present The Contributors"],
-    source: "https://github.com/Effect-TS/effect",
-  }),
-  npm({
     name: "@effect/platform-bun",
     version: "4.2.2",
     license: "MIT",
@@ -423,20 +412,6 @@ export const inventory: ReadonlyArray<Notices.Package> = [
     source: "https://github.com/anomalyco/opentui",
   }),
   npm({
-    name: "@opentui/react",
-    version: "0.9.19",
-    license: "MIT",
-    copyright: opentui,
-    source: "https://github.com/anomalyco/opentui",
-  }),
-  npm({
-    name: "@xstate/effect",
-    version: "1.0.0-beta.7",
-    license: "MIT",
-    copyright: xstate,
-    source: "https://github.com/statelyai/xstate",
-  }),
-  npm({
     name: "effect",
     version: "4.2.2",
     license: "MIT",
@@ -551,103 +526,6 @@ export const inventory: ReadonlyArray<Notices.Package> = [
     ],
   }),
   npm({
-    name: "react",
-    version: "19.3.1",
-    license: "MIT",
-    copyright: meta,
-    source: "https://github.com/facebook/react",
-    accounts: ["cjs/react-jsx-runtime.production.js", "cjs/react.production.js"],
-  }),
-  npm({
-    name: "react-devtools-core",
-    version: "7.0.1",
-    license: "MIT",
-    copyright: meta,
-    source: "https://github.com/facebook/react",
-    texts: committed("react-devtools-core/LICENSE"),
-    accounts: ["dist/backend.js"],
-    components: [
-      nested({
-        name: "@babel/helpers",
-        version: Option.none(),
-        license: "MIT",
-        copyright: ["Copyright (c) 2014-present Sebastian McKenzie and other contributors"],
-        source: "https://github.com/babel/babel",
-        texts: committed("babel-helpers/LICENSE"),
-      }),
-      inlinedPackage({
-        name: "compare-versions",
-        version: "5.0.3",
-        license: "MIT",
-        copyright: ["Copyright (c) 2015-2021 Ole Michelsen"],
-        source: "https://github.com/omichelsen/compare-versions",
-      }),
-      nested({
-        name: "error-stack-parser",
-        version: Option.none(),
-        license: "MIT",
-        copyright: ["Copyright (c) 2017 Eric Wendelin and other contributors"],
-        source: "https://github.com/stacktracejs/error-stack-parser",
-        texts: committed("error-stack-parser/LICENSE"),
-      }),
-      inlinedPackage({
-        name: "lru-cache",
-        version: "5.1.1",
-        license: "ISC",
-        copyright: ["Copyright (c) Isaac Z. Schlueter and Contributors"],
-        source: "https://github.com/isaacs/node-lru-cache",
-      }),
-      nested({
-        name: "process",
-        version: Option.some("0.11.10"),
-        license: "MIT",
-        copyright: ["Copyright (c) 2013 Roman Shtylman <shtylman@gmail.com>"],
-        source: "https://github.com/defunctzombie/node-process",
-        texts: committed("process/LICENSE"),
-      }),
-      nested({
-        name: "regenerator-runtime",
-        version: Option.none(),
-        license: "MIT",
-        copyright: ["Copyright (c) 2014-present, Facebook, Inc."],
-        source: "https://github.com/facebook/regenerator",
-        texts: committed("regenerator-runtime/LICENSE"),
-      }),
-      nested({
-        name: "stackframe",
-        version: Option.none(),
-        license: "MIT",
-        copyright: ["Copyright (c) 2017 Eric Wendelin and other contributors"],
-        source: "https://github.com/stacktracejs/stackframe",
-        texts: committed("stackframe/LICENSE"),
-      }),
-      nested({
-        name: "yallist",
-        version: Option.some("3.1.1"),
-        license: "ISC",
-        copyright: ["Copyright (c) Isaac Z. Schlueter and Contributors"],
-        source: "https://github.com/isaacs/yallist",
-        texts: committed("yallist/LICENSE"),
-      }),
-    ],
-  }),
-  npm({
-    name: "react-reconciler",
-    version: "0.33.0",
-    license: "MIT",
-    copyright: meta,
-    source: "https://github.com/facebook/react",
-    accounts: ["cjs/react-reconciler-constants.production.js", "cjs/react-reconciler.production.js"],
-  }),
-  npm({
-    name: "scheduler",
-    version: "0.27.0",
-    license: "MIT",
-    copyright: meta,
-    source: "https://github.com/facebook/react",
-    accounts: ["cjs/scheduler.production.js"],
-  }),
-  npm({
     name: "web-tree-sitter",
     version: "0.25.10",
     license: "MIT",
@@ -655,13 +533,6 @@ export const inventory: ReadonlyArray<Notices.Package> = [
     source: "https://github.com/tree-sitter/tree-sitter",
     assets: ["tree-sitter.wasm"],
     components: [emscripten, emscriptenMusl, treeSitterIcu],
-  }),
-  npm({
-    name: "xstate",
-    version: "6.0.0-beta.15",
-    license: "MIT",
-    copyright: xstate,
-    source: "https://github.com/statelyai/xstate",
   }),
 ]
 

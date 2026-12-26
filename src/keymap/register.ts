@@ -1,228 +1,21 @@
 import * as Array from "effect/Array"
-import * as MutableRef from "effect/MutableRef"
 import * as Record from "effect/Record"
-import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
-import type { RefObject } from "react"
-import { transition } from "xstate"
-import type { SnapshotFrom } from "xstate"
 
-import { appMachine, topMode } from "@efftui/app/machine.ts"
-import type { AppEvent, Mode, Pane } from "@efftui/app/machine.ts"
-import type { MountedPanes } from "@efftui/app/panes.ts"
-import type { SurfaceId } from "@efftui/app/surfaces.ts"
-import { switchesViews } from "@efftui/app/views.ts"
-import type { ViewId } from "@efftui/app/views.ts"
-import { themeEntriesAtom, themes } from "@efftui/theme/atoms.ts"
-import type { ThemeEvent } from "@efftui/theme/machine.ts"
-import type { KeyEvent, Renderable, ScrollBoxRenderable, ScrollUnit } from "@opentui/core"
-import type { CommandContext, Keymap } from "@opentui/keymap"
 import {
   registerBackspacePopsPendingSequence,
   registerEscapeClearsPendingSequence,
   registerLeader,
 } from "@opentui/keymap/addons"
-import type { EffectActor } from "@xstate/effect"
 
-import { COMMAND_NAMESPACE, CommandMap, Definitions, sectionLayers, LEADER, surfaceLayers } from "./keybind.ts"
+import { layerConditions, registerLayerConditions } from "./KeyLayers.ts"
+import type { AppKeymap } from "./KeyLayers.ts"
+import { COMMAND_NAMESPACE, CommandMap, Definitions, LEADER } from "./keybind.ts"
 import type { CommandId, Keybinds, LayerName } from "./keybind.ts"
-
-type AppKeymap = Keymap<Renderable, KeyEvent>
-
-type AppActor = EffectActor<typeof appMachine>
-
-type KeyContext = CommandContext<Renderable, KeyEvent>
-
-const dataKeys = {
-  focus: "efftui.focus",
-  mode: "efftui.mode",
-  surface: "efftui.surface",
-  view: "efftui.view",
-  switchesViews: "efftui.switches-views",
-} as const
-
-export type HelpScroll = RefObject<ScrollBoxRenderable | null>
-
-const layerConditions = {
-  global: {},
-  base: { mode: "base" },
-  views: { mode: "base", switchesViews: true },
-  details: { mode: "base", focus: "details" },
-  ...Record.map(surfaceLayers, (shown) => ({ mode: "base" as const, focus: "main" as const, ...shown })),
-  ...Record.map(sectionLayers, (section) => ({ mode: "base" as const, ...section })),
-  help: { mode: "help" },
-  attach: { mode: "attach" },
-  themes: { mode: "themes" },
-} satisfies Record<
-  LayerName,
-  {
-    readonly mode?: Mode
-    readonly focus?: Pane
-    readonly surface?: SurfaceId
-    readonly view?: ViewId
-    readonly switchesViews?: boolean
-  }
->
 
 const commandsIn = (layer: LayerName) =>
   Array.flatMap(Record.toEntries(CommandMap), ([name, id]) =>
     Array.contains(Definitions[name].layers, layer) ? [id] : [],
   )
-
-const showAppState = (keymap: AppKeymap, panes: MountedPanes, { context }: SnapshotFrom<typeof appMachine>) => {
-  panes.show(context)
-  keymap.setData(dataKeys.focus, context.focus)
-  keymap.setData(dataKeys.mode, topMode(context.modes))
-  keymap.setData(dataKeys.surface, context.surface)
-  keymap.setData(dataKeys.view, context.views[context.surface])
-  keymap.setData(dataKeys.switchesViews, switchesViews(context.surface))
-}
-
-/** `EffectActor.send` only queues an event for the actor's fiber, after the rest of the terminal read is matched. */
-const appEventSender = (keymap: AppKeymap, panes: MountedPanes, actor: AppActor) => {
-  const expected = MutableRef.make(actor.getSnapshot())
-
-  showAppState(keymap, panes, MutableRef.get(expected))
-
-  return (event: AppEvent) => {
-    const [next] = transition(appMachine, MutableRef.get(expected), event)
-
-    MutableRef.set(expected, next)
-    showAppState(keymap, panes, next)
-    actor.send(event)
-  }
-}
-
-const commandRuns = (
-  registry: AtomRegistry.AtomRegistry,
-  sendApp: (event: AppEvent) => void,
-  panes: MountedPanes,
-  helpScroll: HelpScroll,
-) => {
-  const send = (event: AppEvent) => () => sendApp(event)
-  const publish = (command: CommandId) => () => panes.publish(command)
-  const sendTheme = (event: ThemeEvent) => () => registry.set(themes.send, event)
-  const goTo = (surface: SurfaceId) => send({ type: "SURFACE.SELECT", surface })
-  const scrollHelp = (delta: number, unit: ScrollUnit) => () => helpScroll.current?.scrollBy(delta, unit)
-
-  return {
-    "app.quit": send({ type: "QUIT" }),
-    "app.exit": send({ type: "QUIT" }),
-    "help.scroll-down": scrollHelp(1 / 5, "viewport"),
-    "help.scroll-up": scrollHelp(-1 / 5, "viewport"),
-    "help.page-down": scrollHelp(1 / 2, "viewport"),
-    "help.page-up": scrollHelp(-1 / 2, "viewport"),
-    "help.top": scrollHelp(-1, "content"),
-    "help.bottom": scrollHelp(1, "content"),
-    "help.toggle": send({ type: "HELP.TOGGLE" }),
-    "mode.pop": send({ type: "MODE.POP" }),
-    "pane.next": send({ type: "PANE.NEXT" }),
-    "pane.prev": send({ type: "PANE.PREV" }),
-    "details.down": publish("details.down"),
-    "details.up": publish("details.up"),
-    "surface.next": send({ type: "SURFACE.NEXT" }),
-    "surface.prev": send({ type: "SURFACE.PREV" }),
-    "view.next": send({ type: "VIEW.NEXT" }),
-    "view.prev": send({ type: "VIEW.PREV" }),
-    "go.clients": goTo("clients"),
-    "go.tracer": goTo("tracer"),
-    "go.metrics": goTo("metrics"),
-    "go.context": goTo("context"),
-    "go.span-stack": goTo("span-stack"),
-    "go.fibers": goTo("fibers"),
-    "go.breakpoints": goTo("breakpoints"),
-    "go.tracer-extended": send({ type: "VIEW.SHOW", surface: "tracer", view: "waterfall" }),
-    "theme.pick": () => {
-      sendTheme({ type: "PICKER.OPEN" })()
-      send({ type: "THEMES.OPEN" })()
-    },
-    "theme.next": () => sendTheme({ type: "PICKER.NEXT", entries: registry.get(themeEntriesAtom) })(),
-    "theme.prev": () => sendTheme({ type: "PICKER.PREV", entries: registry.get(themeEntriesAtom) })(),
-    "theme.submit": () => {
-      sendTheme({ type: "PICKER.SUBMIT" })()
-      send({ type: "MODE.POP" })()
-    },
-    "theme.cancel": () => {
-      sendTheme({ type: "PICKER.CANCEL" })()
-      send({ type: "MODE.POP" })()
-    },
-    "session.export": publish("session.export"),
-    "selection.copy": publish("selection.copy"),
-    "selection.reveal": publish("selection.reveal"),
-    "server.start": publish("server.start"),
-    "server.stop": publish("server.stop"),
-    "server.toggle": publish("server.toggle"),
-    "client.next": publish("client.next"),
-    "client.prev": publish("client.prev"),
-    "client.select": publish("client.select"),
-    "tracer.next": publish("tracer.next"),
-    "tracer.prev": publish("tracer.prev"),
-    "tracer.newest": publish("tracer.newest"),
-    "tracer.expand": publish("tracer.expand"),
-    "tracer.collapse": publish("tracer.collapse"),
-    "tracer.toggle": publish("tracer.toggle"),
-    "tracer.reset": publish("tracer.reset"),
-    "operations.next": publish("operations.next"),
-    "operations.prev": publish("operations.prev"),
-    "operations.top": publish("operations.top"),
-    "operations.sort": publish("operations.sort"),
-    "operations.reverse": publish("operations.reverse"),
-    "heatmap.left": publish("heatmap.left"),
-    "heatmap.down": publish("heatmap.down"),
-    "heatmap.up": publish("heatmap.up"),
-    "heatmap.right": publish("heatmap.right"),
-    "heatmap.busiest": publish("heatmap.busiest"),
-    "heatmap.filter": publish("heatmap.filter"),
-    "heatmap.filter-back": publish("heatmap.filter-back"),
-    "metric.next": publish("metric.next"),
-    "chart.next": publish("chart.next"),
-    "chart.prev": publish("chart.prev"),
-    "metric.prev": publish("metric.prev"),
-    "metric.expand": publish("metric.expand"),
-    "metric.collapse": publish("metric.collapse"),
-    "metrics.reset": publish("metrics.reset"),
-    "metrics.resume": publish("metrics.resume"),
-    "metrics.slower": publish("metrics.slower"),
-    "metrics.faster": publish("metrics.faster"),
-    "debug.attach": () => {
-      publish("debug.attach")()
-      send({ type: "ATTACH.OPEN" })()
-    },
-    "debug.detach": publish("debug.detach"),
-    "debug.pause-resume": publish("debug.pause-resume"),
-    "debug.pause-on-defects": publish("debug.pause-on-defects"),
-    "debug.agent-control": publish("debug.agent-control"),
-    "attach.submit": () => {
-      publish("attach.submit")()
-      send({ type: "MODE.POP" })()
-    },
-    "attach.cancel": send({ type: "MODE.POP" }),
-    "tree.down": publish("tree.down"),
-    "tree.up": publish("tree.up"),
-    "tree.toggle": publish("tree.toggle"),
-    "fiber.interrupt": publish("fiber.interrupt"),
-    "span-stack.ignore-list": publish("span-stack.ignore-list"),
-    "timeline.next": publish("timeline.next"),
-    "timeline.prev": publish("timeline.prev"),
-    "timeline.newest": publish("timeline.newest"),
-    "timeline.expand": publish("timeline.expand"),
-    "timeline.collapse": publish("timeline.collapse"),
-    "timeline.zoom-in": publish("timeline.zoom-in"),
-    "timeline.zoom-out": publish("timeline.zoom-out"),
-    "timeline.pan-earlier": publish("timeline.pan-earlier"),
-    "timeline.pan-later": publish("timeline.pan-later"),
-    "timeline.fit": publish("timeline.fit"),
-    "timeline.follow": publish("timeline.follow"),
-    "timeline.scope": publish("timeline.scope"),
-    "timeline.location": publish("timeline.location"),
-    "flame.child": publish("flame.child"),
-    "flame.parent": publish("flame.parent"),
-    "flame.previous": publish("flame.previous"),
-    "flame.next": publish("flame.next"),
-    "flame.zoom": publish("flame.zoom"),
-    "flame.reset": publish("flame.reset"),
-    "flame.scope": publish("flame.scope"),
-  } satisfies Record<CommandId, (context: KeyContext) => void>
-}
 
 const registerQuitClearsPendingSequence = (keymap: AppKeymap, keybinds: Keybinds) => {
   const quitMatchers = Array.flatMap(keybinds.get(CommandMap.app_exit), (binding) =>
@@ -240,31 +33,18 @@ const registerQuitClearsPendingSequence = (keymap: AppKeymap, keybinds: Keybinds
   })
 }
 
+/** Binds the keys to their commands. `publish` gets each command as its key is pressed. */
 export const registerAppKeymap = ({
   keymap,
   keybinds,
-  registry,
-  appActor,
-  helpScroll,
-  panes,
+  publish,
 }: {
   readonly keymap: AppKeymap
   readonly keybinds: Keybinds
-  readonly registry: AtomRegistry.AtomRegistry
-  readonly appActor: AppActor
-  readonly helpScroll: HelpScroll
-  readonly panes: MountedPanes
+  readonly publish: (command: CommandId) => void
 }) => {
-  const runs = commandRuns(registry, appEventSender(keymap, panes, appActor), panes, helpScroll)
-
   const disposers = [
-    keymap.registerLayerFields({
-      focus: (pane, context) => context.require(dataKeys.focus, pane),
-      mode: (mode, context) => context.require(dataKeys.mode, mode),
-      surface: (surface, context) => context.require(dataKeys.surface, surface),
-      view: (view, context) => context.require(dataKeys.view, view),
-      switchesViews: (switches, context) => context.require(dataKeys.switchesViews, switches),
-    }),
+    registerLayerConditions(keymap),
     registerLeader(keymap, { trigger: keybinds.get(LEADER), name: LEADER }),
     registerEscapeClearsPendingSequence(keymap),
     registerBackspacePopsPendingSequence(keymap),
@@ -275,7 +55,7 @@ export const registerAppKeymap = ({
         title: Definitions[name].title,
         category: Definitions[name].category,
         namespace: COMMAND_NAMESPACE,
-        run: runs[id],
+        run: () => publish(id),
       })),
     }),
     ...Record.toEntries(layerConditions).map(([layer, conditions]) =>

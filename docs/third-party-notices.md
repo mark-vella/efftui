@@ -96,26 +96,20 @@ checked again with Bun 1.5.0 by `bun test src/release/notices`. The darwin-arm64
 
 ### npm packages
 
-| Package                                                    | Version       | License | Targets      | Notes                                                   |
-| ---------------------------------------------------------- | ------------- | ------- | ------------ | ------------------------------------------------------- |
-| effect, @effect/platform-bun, @effect/platform-node-shared | 4.2.2         | MIT     | all          | effect carries the ported code listed below             |
-| @effect/atom-react                                         | 4.2.2         | MIT     | all          |                                                         |
-| @opentui/core                                              | 0.9.19        | MIT     | all          | inlined packages, grammars, queries and fonts below     |
-| @opentui/keymap, @opentui/react                            | 0.9.19        | MIT     | all          | bundles hold only OpenTUI's own sources                 |
-| @opentui/core-linux-x64                                    | 0.9.19        | MIT     | linux-x64    | `libopentui.so`                                         |
-| @opentui/core-linux-arm64                                  | 0.9.19        | MIT     | linux-arm64  | inferred; `libopentui.so`                               |
-| @opentui/core-darwin-arm64                                 | 0.9.19        | MIT     | darwin-arm64 | inferred; `libopentui.dylib`                            |
-| xstate                                                     | 6.0.0-beta.15 | MIT     | all          |                                                         |
-| @xstate/effect                                             | 1.0.0-beta.7  | MIT     | all          |                                                         |
-| react                                                      | 19.3.1        | MIT     | all          | production builds ship; their `@license React` headers  |
-| react-reconciler                                           | 0.33.0        | MIT     | all          | as above                                                |
-| scheduler                                                  | 0.27.0        | MIT     | all          | as above                                                |
-| react-devtools-core                                        | 7.0.1         | MIT     | all          | ships no LICENSE file; components below                 |
-| web-tree-sitter                                            | 0.25.10       | MIT     | all          | only `tree-sitter.wasm`, plus its JS inlined in OpenTUI |
+| Package                                                    | Version | License | Targets      | Notes                                                   |
+| ---------------------------------------------------------- | ------- | ------- | ------------ | ------------------------------------------------------- |
+| effect, @effect/platform-bun, @effect/platform-node-shared | 4.2.2   | MIT     | all          | effect carries the ported code listed below             |
+| @opentui/core                                              | 0.9.19  | MIT     | all          | inlined packages, grammars, queries and fonts below     |
+| @opentui/keymap                                            | 0.9.19  | MIT     | all          | bundles hold only OpenTUI's own sources                 |
+| @opentui/core-linux-x64                                    | 0.9.19  | MIT     | linux-x64    | `libopentui.so`                                         |
+| @opentui/core-linux-arm64                                  | 0.9.19  | MIT     | linux-arm64  | inferred; `libopentui.so`                               |
+| @opentui/core-darwin-arm64                                 | 0.9.19  | MIT     | darwin-arm64 | inferred; `libopentui.dylib`                            |
+| web-tree-sitter                                            | 0.25.10 | MIT     | all          | only `tree-sitter.wasm`, plus its JS inlined in OpenTUI |
 
-The installed-but-unshipped packages (TypeScript, oxlint, oxfmt, @effect/tsgo, simple-git, @types/\*, bun-types, debug,
-ms, ws, shell-quote, tinypool, csstype, undici-types, and the root copies of diff, string-width, strip-ansi,
-ansi-regex, emoji-regex, get-east-asian-width and bun-ffi-structs) are not metafile inputs and are not listed.
+The installed-but-unshipped packages (React, XState, their bindings, TypeScript, oxlint, oxfmt, @effect/tsgo,
+simple-git, @types/\*, bun-types, debug, ms, ws, shell-quote, tinypool, csstype, undici-types, and the root copies
+of diff, string-width, strip-ansi, ansi-regex, emoji-regex, get-east-asian-width and bun-ffi-structs) are not
+metafile inputs and are not listed.
 
 Each native package is chosen by `@opentui/core`'s `resolveNativeLibraryPath`, which imports the package for the
 running platform: `@opentui/core-<os>-<arch>`, or `@opentui/core-linux-<arch>-musl` when `OPENTUI_LIBC` is `musl`.
@@ -180,15 +174,6 @@ so it has no entry.
 | dotenv, dotenv-expand                | unknown           | BSD-2-Clause                   | effect (`ConfigProvider.js`)                       | npm `dotenv@16.4.5` and `dotenv-expand@11.0.6` `LICENSE`                                                                                                                |
 | mime                                 | 4.1.0             | MIT                            | effect (`http/internal/mimeTypes.js`)              | npm `mime@4.1.0` `LICENSE`                                                                                                                                              |
 | noble-ciphers                        | 2.4.0             | MIT                            | effect (`crypto/internal/chacha.js`)               | npm `@noble/ciphers@2.4.0` `LICENSE`                                                                                                                                    |
-| compare-versions                     | 5.0.3             | MIT                            | react-devtools-core                                | npm `compare-versions@5.0.3` `LICENSE`; version from react `3cde211` (the 7.0.1 `gitHead`) `yarn.lock`                                                                  |
-| lru-cache                            | 5.1.1             | ISC                            | react-devtools-core                                | npm `lru-cache@5.1.1` `LICENSE`                                                                                                                                         |
-| yallist                              | 3.1.1             | ISC                            | react-devtools-core                                | npm `yallist@3.1.1` `LICENSE`                                                                                                                                           |
-| error-stack-parser                   | unknown           | MIT                            | react-devtools-core                                | npm `error-stack-parser@2.1.4` `LICENSE`                                                                                                                                |
-| stackframe                           | unknown           | MIT                            | react-devtools-core                                | npm `stackframe@1.3.4` `LICENSE`                                                                                                                                        |
-| process                              | 0.11.10           | MIT                            | react-devtools-core                                | npm `process@0.11.10` `LICENSE`; pinned in react-devtools-core's devDependencies at `3cde211`                                                                           |
-| regenerator-runtime                  | unknown           | MIT                            | react-devtools-core                                | npm `regenerator-runtime@0.13.11` `LICENSE`                                                                                                                             |
-| @babel/helpers                       | unknown           | MIT                            | react-devtools-core                                | npm `@babel/helpers@7.26.10` `LICENSE`                                                                                                                                  |
-| react-devtools-core (package text)   | 7.0.1             | MIT                            | itself                                             | `https://raw.githubusercontent.com/facebook/react/3cde211b0cb1c707114c27d7fd23683d02086e31/LICENSE`                                                                     |
 
 npm tarballs come from `https://registry.npmjs.org/<name>/-/<name>-<version>.tgz`.
 
@@ -240,9 +225,6 @@ How the components were found:
   `wasi_snapshot_preview1`. dlmalloc is Doug Lea's public-domain (CC0) allocator (`system/lib/dlmalloc.c` at 4.0.4)
   and needs no notice; Emscripten's own code is covered by the Emscripten entry. No compiler-rt function appears in
   the name section. tree-sitter's lexer uses the ICU macros it vendors in `lib/src/unicode/`.
-- `react-devtools-core/dist/backend.js` is a webpack bundle: concatenated-module markers name compare-versions and
-  lru-cache; its modules are react-debug-tools and react (Meta), error-stack-parser, stackframe, lru-cache, yallist
-  and the `process` shim; it carries regenerator-runtime and Babel helpers inline.
 - effect's ported code was found from in-file notices and "adapted from" / "taken from" comments: `Random.js`,
   `Path.js`, `http/Cookies.js`, `http/FindMyWay/internal/{router,queryString}.js`,
   `http/MultipartParser/internal/contentType.js`, `http/internal/mimeTypes.js`,
@@ -268,10 +250,6 @@ How the components were found:
   `ea042208` (2022-08-06, which changed `heading_content` to `paragraph`) through its `master` on 2026-10-17
   (`ba40e547`). Whether one line and two short patterns are protected expression under MPL-2.0 is not settled here;
   the Helix entry is the conservative listing, not a legal conclusion.
-- **Versions inside react-devtools-core.** The bundle does not record the versions it inlined. compare-versions and
-  process are pinned by the react `3cde211` lockfile and manifest; lru-cache 5.1.1 and yallist 3.1.1 are inferred
-  from the transpiled class shape and that lockfile; error-stack-parser, stackframe, regenerator-runtime and Babel
-  helpers are unknown, and their texts come from the newest lockfile candidate.
 - **FFmpeg (LGPL-2.1-or-later, owner decision).** From `@opentui/core` 0.9.12 every native library statically links
   FFmpeg 9.0.2, which efftui never calls. The notices carry the LGPL text and OpenTUI's `FFMPEG-SOURCE.md`, which
   names the exact source tarball and its SHA-256. LGPL-2.1 section 6 also asks that users can relink the library with a

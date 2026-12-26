@@ -122,8 +122,8 @@ test("a crash of what draws the whole screen says so with its cause, and q still
   const scope = Scope.makeUnsafe()
   const remote = await AppSession.inScope(scope, Layer.build(remoteOverSession({ server: { port: 0 } })))
   const { connection } = Context.get(remote, RemoteSession)
-  const app = remoteAppLayerWith(Layer.succeedContext(remote), appConfigTestLayer({}))
-  const { setup, actor } = await AppSession.mountSession(app, { width: 120, height: 34, scope })
+  const layer = remoteAppLayerWith(Layer.succeedContext(remote), appConfigTestLayer({}))
+  const { setup, app } = await AppSession.mountSession(layer, { width: 120, height: 34, scope })
 
   await AppSession.frameShowing(setup, "? help")
 
@@ -134,5 +134,22 @@ test("a crash of what draws the whole screen says so with its cause, and q still
   await AppSession.press(setup, "q")
 
   expect(crashed).toContain("Error: the banner broke")
-  expect((await AppSession.exited(actor)).value).toBe("exited")
+  expect(AppSession.hasQuit(app)).toBe(true)
+})
+
+test("a crash of the first frame says so with its cause, and q still quits", async () => {
+  const scope = Scope.makeUnsafe()
+  const remote = await AppSession.inScope(scope, Layer.build(remoteOverSession({ server: { port: 0 } })))
+  const { connection } = Context.get(remote, RemoteSession)
+  const layer = remoteAppLayerWith(Layer.succeedContext(remote), appConfigTestLayer({}))
+
+  await AppSession.inScope(scope, SubscriptionRef.set(connection, unreadableLink))
+
+  const { setup, app } = await AppSession.mountSession(layer, { width: 120, height: 34, scope })
+  const crashed = await AppSession.frameShowing(setup, "efftui crashed. Quit and start it again.")
+
+  await AppSession.press(setup, "q")
+
+  expect(crashed).toContain("Error: the banner broke")
+  expect(AppSession.hasQuit(app)).toBe(true)
 })

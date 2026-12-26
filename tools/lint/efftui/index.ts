@@ -1,7 +1,6 @@
 import { eslintCompatPlugin } from "@oxlint/plugins"
 
 import { noAliasedServiceConstructorImportsRule } from "./rules/no-aliased-service-constructor-imports.ts"
-import { noAppActorImportRule } from "./rules/no-app-actor-import.ts"
 import { noManualEffectRunInTestsRule } from "./rules/no-manual-effect-run-in-tests.ts"
 import { noNestedYieldRule } from "./rules/no-nested-yield.ts"
 import { noNonAsciiStringRawRule } from "./rules/no-non-ascii-string-raw.ts"
@@ -15,7 +14,6 @@ const efftuiPlugin = eslintCompatPlugin({
   meta: { name: "efftui" },
   rules: {
     "no-aliased-service-constructor-imports": noAliasedServiceConstructorImportsRule,
-    "no-app-actor-import": noAppActorImportRule,
     "no-manual-effect-run-in-tests": noManualEffectRunInTestsRule,
     "no-nested-yield": noNestedYieldRule,
     "no-non-ascii-string-raw": noNonAsciiStringRawRule,

@@ -5,7 +5,7 @@ import * as Component from "effect/ui/Component"
 import * as UiSchema from "effect/ui/UiSchema"
 
 import * as OpenTui from "@effect/ui-opentui/OpenTui"
-import { Pane } from "@efftui/app/machine.ts"
+import { Pane } from "@efftui/app/state.ts"
 import { SurfaceId } from "@efftui/app/surfaces.ts"
 import { crashedPane } from "@efftui/ui/crashed-pane.ts"
 import * as Shared from "@efftui/ui/shared.ts"

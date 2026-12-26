@@ -1,5 +1,6 @@
 import { expect } from "bun:test"
 import * as Clock from "effect/Clock"
+import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -10,15 +11,13 @@ import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import { act } from "react"
 
-import type { appMachine } from "@efftui/app/machine.ts"
-import { mountApp } from "@efftui/app/mount.tsx"
+import { mountApp } from "@efftui/app/mount.ts"
+import type { MountedApp } from "@efftui/app/mount.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { NativeError, NativeStatus } from "@opentui/core"
 import type { RGBA } from "@opentui/core"
 import { createTestRenderer } from "@opentui/core/testing"
 import type { TestRendererSetup } from "@opentui/core/testing"
-import { waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
 
 export type Key = Parameters<TestRendererSetup["mockInput"]["pressKey"]>[0]
 
@@ -46,8 +45,8 @@ export const inScope: {
   act(() => Effect.runPromise(effect.pipe(Scope.provide(scope)))),
 )
 
-export const exited = (actor: EffectActor<typeof appMachine>) =>
-  Effect.runPromise(waitFor(actor, (snapshot) => snapshot.status === "done"))
+/** Whether the user has asked to leave the app. */
+export const hasQuit = (app: MountedApp) => Deferred.isDoneUnsafe(app.quit)
 
 const isNativeError = Schema.is(Schema.instanceOf(NativeError))
 
@@ -159,7 +158,7 @@ type SessionOptions = {
 
 type MountedSession = {
   readonly setup: TestRendererSetup
-  readonly actor: EffectActor<typeof appMachine>
+  readonly app: MountedApp
   readonly scope: Scope.Closeable
 }
 
@@ -188,9 +187,9 @@ const mounted = async (
       ),
     )
 
-  const actor = await inScope(appScope, mountApp(setup.renderer, layer))
+  const app = await inScope(appScope, mountApp(setup.renderer, layer))
 
-  return { setup, actor, scope }
+  return { setup, app, scope }
 }
 
 const startsWithLayer = (args: IArguments) => Layer.isLayer(args[0])
