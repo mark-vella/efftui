@@ -474,6 +474,27 @@ it.live("runs each gate command in exactly one step that holds only its run, wit
   }),
 )
 
+const nodeSetups = (job: { readonly steps: ReadonlyArray<Step> }) =>
+  Function.pipe(
+    job.steps,
+    Array.filter((step) => Predicate.isString(step["uses"]) && step["uses"].startsWith("actions/setup-node@")),
+    Array.map((step) => step["with"]),
+  )
+
+// npm refuses to run in a checkout whose package.json names another Node under devEngines.
+it.live("publishes with the Node that package.json names", () =>
+  Effect.gen(function* () {
+    const { jobs } = yield* releaseWorkflow
+
+    expect(Function.pipe(jobs, Record.get("verify-publish"), Option.map(nodeSetups))).toEqual(
+      Option.some([{ "node-version-file": "package.json" }]),
+    )
+    expect(Function.pipe(jobs, Record.get("publish-npm"), Option.map(nodeSetups))).toEqual(
+      Option.some([{ "node-version-file": "package.json", "registry-url": "https://registry.npmjs.org" }]),
+    )
+  }),
+)
+
 it.live("builds and smoke-tests every target on its own runner", () =>
   Effect.gen(function* () {
     const workflow = yield* releaseWorkflow

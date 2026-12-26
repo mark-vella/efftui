@@ -526,6 +526,8 @@ parts of `release.yml` that gate publishing, so any change to them fails the tes
 - `check`, `smoke` and `verify-publish` each have exactly one step whose `run` mentions `release check`,
   `release smoke` or `release publish`. That step is exactly `run: <the command in release.yml>`, with no other key.
 - No step of any job sets `continue-on-error`, to any value.
+- `verify-publish` and `publish-npm` set up the Node that `package.json` names. npm refuses to publish from a checkout
+  whose `devEngines` names another one.
 
 The test reads only those fields. A deliberately evasive edit elsewhere passes it, such as a setup step that rewrites
 the `package.json` scripts a gate runs, a job or workflow `env` that changes what a gate command does, a different
@@ -603,7 +605,7 @@ Do this once, before the first real tag:
 
 # Tooling rules
 
-Run `bun run gate` before you finish a change. It runs typecheck, lint, the format check, tests, models and any `gate:*` script, then the fence, which plants bad code and fails if a tool accepts it. `bun run check` is the quick part without tests. Use only Bun, the manager that `package.json#packageManager` names. The gate scripts run on Node, so a bare `node` must be the version in `package.json#engines`.
+Run `bun run gate` before you finish a change. It runs typecheck, lint, the format check, tests, models and any `gate:*` script, then the fence, which plants bad code and fails if a tool accepts it. `bun run check` is the quick part without tests. Use only Bun, the manager that `package.json#packageManager` names. The gate scripts run on Node, so a bare `node` must be the version in `package.json#engines`. `npm` and `npx` stop with `EBADDEVENGINES` in this checkout under any other Node.
 
 This section and the ones below it come from the reference setup. Where one of them contradicts a rule above, the rule above wins.
 
