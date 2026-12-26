@@ -26,7 +26,7 @@ These projects informed efftui's design. Code adapted from any of them is listed
 - [OpenCode](https://github.com/anomalyco/opencode), [hunk](https://github.com/modem-dev/hunk),
   [ghui](https://github.com/kitlangton/ghui), [t3code](https://github.com/pingdotgg/t3code),
   [executor](https://github.com/UsefulSoftwareCo/executor) and [rat-stack](https://github.com/joelhooks/rat-stack):
-  reference designs for the app shell, the keymap and its leader menu, the Effect Atom wiring and the XState machines.
+  reference designs for the app shell, the keymap and its leader menu, the Effect Atom wiring and the state machines efftui began with.
   The lint rule `efftui/no-manual-effect-run-in-tests` follows rules in rat-stack and t3code
   (`tools/lint/efftui/PROVENANCE.md`); it shares only the list of Effect's run functions with them.
 - [Omarchy](https://github.com/basecamp/omarchy) and [aether.nvim](https://github.com/bjarneo/aether.nvim): `omarchy`

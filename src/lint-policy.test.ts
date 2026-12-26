@@ -142,7 +142,7 @@ const lintPolicy = (source: string, file = "src/policy.ts") =>
   lint({ [file]: source }).pipe(Effect.map(reportedAs((finding) => finding.rule)))
 
 const boundaryMessages = {
-  otherView: "A view reads another view's fact through its section",
+  otherView: "A view gets another view's fact as a prop",
   wiringFromView: "Every `<section>/wiring.ts` imports its section's views",
   viewFromDomain: "Only `<section>/wiring.ts` and `src/app` import views",
   foreignViews: "A section's wiring connects its own views only",
@@ -528,26 +528,6 @@ import { waterfall } from "@efftui/tracer/views/waterfall/atoms.ts"
 import { wiring } from "./wiring.ts"
 
 export const used = [tracer, waterfall, wiring]
-`
-
-const rawText = `import { SafeSpan, SafeText } from "./SafeText.tsx"
-
-export const Raw = ({ name }: { readonly name: string }) => <text>{name}</text>
-
-export const RawSpan = ({ name }: { readonly name: string }) => <SafeText><span>{name}</span></SafeText>
-
-export const Safe = ({ name }: { readonly name: string }) => <SafeText><SafeSpan>{name}</SafeSpan></SafeText>
-
-export const Styled = ({ name }: { readonly name: string }) => (
-  <SafeText>
-    <b>{name}</b>
-    <strong>{name}</strong>
-    <i>{name}</i>
-    <em>{name}</em>
-    <u>{name}</u>
-    <a href="https://effect.website">{name}</a>
-  </SafeText>
-)
 `
 
 const effectRunners = [
@@ -1130,7 +1110,7 @@ it.live(
         "src/app/mount.ts": importsTreeViewAtoms,
         "src/keymap/register.ts": importsTreeViewAtoms,
         "src/testing/tracer-app.ts": importsTreeViewAtoms,
-        "src/ui/layout.test.tsx": importsTreeViewAtoms,
+        "src/ui/layout.test.ts": importsTreeViewAtoms,
         "src/tracer/wiring.ts": sectionWiring,
       })
 
@@ -1152,35 +1132,14 @@ it.live(
   () =>
     Effect.gen(function* () {
       const result = yield* lintBoundaries({
-        "src/tracer/views/tree/tracer-app.test.tsx": viewTest,
+        "src/tracer/views/tree/tracer-app.test.ts": viewTest,
         "src/tracer/wiring.test.ts": sectionTest,
       })
 
       expect(result.exitCode).toBe(rejected)
       expect(result.reported).toEqual([
-        "src/tracer/views/tree/tracer-app.test.tsx:2 otherView",
-        "src/tracer/views/tree/tracer-app.test.tsx:3 wiringFromView",
-      ])
-    }),
-  30_000,
-)
-
-it.live(
-  "a raw <text>, <span> or styled text element is reported, and a component is not",
-  () =>
-    Effect.gen(function* () {
-      const result = yield* lintPolicy(rawText, "src/policy.tsx")
-
-      expect(result.exitCode).toBe(rejected)
-      expect(result.reported).toEqual([
-        "react(forbid-elements):11",
-        "react(forbid-elements):12",
-        "react(forbid-elements):13",
-        "react(forbid-elements):14",
-        "react(forbid-elements):15",
-        "react(forbid-elements):16",
-        "react(forbid-elements):3",
-        "react(forbid-elements):5",
+        "src/tracer/views/tree/tracer-app.test.ts:2 otherView",
+        "src/tracer/views/tree/tracer-app.test.ts:3 wiringFromView",
       ])
     }),
   30_000,
@@ -1195,14 +1154,14 @@ it.live(
         "src/app/policy.test.ts": effectRuns,
         "src/app/policy.test.tsx": effectRuns,
         "src/testing/policy.ts": effectRuns,
-        "src/index.tsx": effectRuns,
+        "src/index.ts": effectRuns,
       })
 
       expect(result.exitCode).toBe(rejected)
       expect(result.reported).toEqual(
         [
           ...reportedOnEveryRunnerLine("src/app/policy.ts", "eslint(no-restricted-properties)"),
-          ...reportedOnEveryRunnerLine("src/index.tsx", "eslint(no-restricted-properties)"),
+          ...reportedOnEveryRunnerLine("src/index.ts", "eslint(no-restricted-properties)"),
           ...reportedOnEveryRunnerLine("src/app/policy.test.ts", "efftui(no-manual-effect-run-in-tests)"),
           ...reportedOnEveryRunnerLine("src/app/policy.test.tsx", "efftui(no-manual-effect-run-in-tests)"),
         ].toSorted(),

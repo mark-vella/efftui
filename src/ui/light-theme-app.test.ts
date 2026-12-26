@@ -7,7 +7,6 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
 import * as Stream from "effect/Stream"
-import { act } from "react"
 
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { FiberId, RemoteValue, SpanFrame } from "@efftui/debugger/EffectDebugger.ts"
@@ -15,7 +14,7 @@ import type { DebugSession } from "@efftui/debugger/EffectDebugger.ts"
 import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { appConfigTestLayer, appLayerWith } from "@efftui/testing/app-layer.ts"
-import { frameShowing, press, pressEach, pressLeader, startSession } from "@efftui/testing/app-session.ts"
+import { frameShowing, paste, press, pressEach, pressLeader, startSession } from "@efftui/testing/app-session.ts"
 import type { Key } from "@efftui/testing/app-session.ts"
 import { attachedTo } from "@efftui/testing/debug-session.ts"
 import { counter, frequency, polledMetrics, summary } from "@efftui/testing/metrics-app.ts"
@@ -94,7 +93,7 @@ const openAttachDialog = async (setup: TestRendererSetup) => {
   await pressLeader(setup)
   await press(setup, "d")
   await press(setup, "a")
-  await act(() => setup.mockInput.pasteBracketedText("ws://127.0.0.1:9229/debuggee"))
+  await paste(setup, "ws://127.0.0.1:9229/debuggee")
 }
 
 const attach = async (setup: TestRendererSetup) => {

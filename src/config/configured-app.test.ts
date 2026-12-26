@@ -154,6 +154,10 @@ test("a theme in the file draws even the first frame in its palette", async () =
 
   await setup.renderOnce()
 
+  expect(AppSession.colorsOf(setup, "efftui")).toEqual({ fg: [8, 95, 198, 255], bg: [255, 255, 255, 255] })
+
+  await AppSession.frameShowing(setup, "Server stopped")
+
   expect(AppSession.colorsOf(setup, "Server stopped")).toEqual({ fg: [134, 90, 0, 255], bg: [255, 255, 255, 255] })
 })
 

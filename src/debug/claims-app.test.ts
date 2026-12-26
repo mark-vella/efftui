@@ -11,7 +11,6 @@ import * as PubSub from "effect/PubSub"
 import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
-import { act } from "react"
 
 import { BunCrypto } from "@effect/platform-bun"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
@@ -40,6 +39,7 @@ import {
   inScope,
   mountSession,
   nextFrame,
+  paste,
   press,
   pressLeader,
   statusRow,
@@ -138,7 +138,7 @@ const modes = [
   { mode: "client", start: remote },
 ] as const
 
-const claimed = <E,>(scope: Scope.Scope, claim: Effect.Effect<unknown, E>) => inScope(scope, Effect.orDie(claim))
+const claimed = <E>(scope: Scope.Scope, claim: Effect.Effect<unknown, E>) => inScope(scope, Effect.orDie(claim))
 
 const controlRows = (setup: TestRendererSetup) =>
   [...framedRows(setup, "Effect Context"), ...framedRows(setup, "Effect Context · paused fiber")].slice(0, 2)
@@ -556,7 +556,7 @@ describe("foreign TUI claims in the rendered TUI", () => {
         await pressLeader(setup)
         await press(setup, "d")
         await press(setup, "a")
-        await act(() => setup.mockInput.pasteBracketedText(checkoutUrl.href))
+        await paste(setup, checkoutUrl.href)
         await press(setup, "RETURN")
         await inScope(
           scope,
@@ -616,7 +616,7 @@ describe("a lease under this TUI's label in a session that replaced the one it a
         await pressLeader(setup)
         await press(setup, "d")
         await press(setup, "a")
-        await act(() => setup.mockInput.pasteBracketedText(checkoutUrl.href))
+        await paste(setup, checkoutUrl.href)
         await press(setup, "RETURN")
         await frameShowing(setup, "debug paused")
         await claimed(

@@ -54,12 +54,6 @@ const effectRunners = [
     "Run an Effect only at an edge: BunRuntime.runMain in an entrypoint, a test, or a helper under src/testing. Elsewhere return the Effect to the caller.",
 }))
 
-const safeText = (element: string) => ({
-  element,
-  message:
-    "Write the view as an Effect UI component and its text with safeText or textLine from src/ui/text.ts: they write every string through displayText, so app text cannot put control characters on the terminal.",
-})
-
 /**
  * The project's own lint entries. The reference rules are in `tools/oxlint/config.ts`, which an update replaces.
  * Every rule named here needs a fixture in `tools/fence/`, or `bun run fence` fails.
@@ -114,24 +108,7 @@ export default defineConfig(
         },
       },
       {
-        files: ["src/**/*.tsx"],
-        rules: {
-          "react/forbid-elements": [
-            "error",
-            {
-              forbid: ["text", "span", "b", "strong", "i", "em", "u", "a"].map(safeText),
-            },
-          ],
-          // A DOM attribute list: OpenTUI's intrinsic elements take renderable props such as flexDirection and fg.
-          "react/no-unknown-property": "off",
-          // Option.match and Array.match take JSX-returning callbacks under onSome, onEmpty and the like, run them during render and return elements, not component types, so they define no component.
-          "react/no-unstable-nested-components": ["error", { propNamePattern: "on*" }],
-          // tsconfig.json compiles JSX with the automatic runtime (jsx: react-jsx, jsxImportSource: @opentui/react), so React need not be in scope.
-          "react/react-in-jsx-scope": "off",
-        },
-      },
-      {
-        // Effect's Context.Service statics use and useSync read as React hooks. These files hold no component.
+        // This project has no React: the reference rule reads the statics use and useSync of Effect's Context.Service as hooks.
         files: [
           "src/**/*.test.{ts,tsx}",
           "src/testing/**",
@@ -152,7 +129,7 @@ export default defineConfig(
         // tsconfig.json's noImplicitReturns checks return paths with types. This rule counts the `return yield*` of an Effect that never succeeds, which the missingReturnYieldStar diagnostic requires, as a returned value.
         files: [
           "src/app/cli.ts",
-          "src/app/remote-render.test.tsx",
+          "src/app/remote-render.test.ts",
           "src/debugger/EffectDebugger.ts",
           "src/demo/program.ts",
           "src/demo/showcase.ts",
@@ -192,8 +169,8 @@ export default defineConfig(
       {
         // These print what they measured: render tests their captured frames, the budget measure its report.
         files: [
-          "src/app/remote-render.test.tsx",
-          "src/app/session-link-render.test.tsx",
+          "src/app/remote-render.test.ts",
+          "src/app/session-link-render.test.ts",
           "src/testing/remote-budget.measure.ts",
         ],
         rules: { "no-console": "off" },
@@ -286,7 +263,7 @@ export default defineConfig(
       },
       {
         // These rows hold `·` beside a backslash. Bun before 1.5 escapes non-ASCII text in a String.raw template, so String.raw would change them there (efftui/no-non-ascii-string-raw).
-        files: ["src/metrics/panes.test.ts", "src/metrics/views/charts/charts-app.test.tsx"],
+        files: ["src/metrics/panes.test.ts", "src/metrics/views/charts/charts-app.test.ts"],
         rules: { "unicorn/prefer-string-raw": "off" },
       },
       {

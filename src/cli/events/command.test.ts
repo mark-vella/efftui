@@ -57,7 +57,7 @@ const efftui = Effect.fnUntraced(function* (
   )
 
   return yield* spawner.spawn(
-    ChildProcess.make(process.execPath, [path.resolve(import.meta.dirname, "..", "..", "index.tsx"), ...args], {
+    ChildProcess.make(process.execPath, [path.resolve(import.meta.dirname, "..", "..", "index.ts"), ...args], {
       cwd,
       stdin: "ignore",
       env: { ...environment, PATH: searchPath },

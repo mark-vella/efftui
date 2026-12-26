@@ -9,7 +9,6 @@ import * as Layer from "effect/Layer"
 import * as Ref from "effect/Ref"
 import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
-import { act } from "react"
 
 import { mountApp } from "@efftui/app/mount.ts"
 import { appLayer } from "@efftui/app/runtime.ts"
@@ -95,7 +94,7 @@ const backgroundOnceRepainted = async (
   }
 
   await letTimePass(Duration.millis(20))
-  await act(() => setup.renderOnce())
+  await setup.renderOnce()
 
   return backgroundOnceRepainted(setup, expected, deadline)
 }

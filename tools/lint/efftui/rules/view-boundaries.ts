@@ -93,9 +93,9 @@ export const viewBoundariesRule = defineRule({
     },
     messages: {
       otherView:
-        "A view reads another view's fact through its section: a channel atom in `<section>/atoms.ts` or a forward in `<section>/wiring.ts`. Importing another view folder couples two views' state.",
+        "A view gets another view's fact as a prop from the component above it, in `<section>/wiring.ts` or `src/app`. Importing another view folder couples two views' state.",
       wiringFromView:
-        "Every `<section>/wiring.ts` imports its section's views, so a view importing one forms a cycle or reaches another view. Read the channel from `<section>/atoms.ts`.",
+        "Every `<section>/wiring.ts` imports its section's views, so a view importing one forms a cycle or reaches another view. Take the fact as a prop, or emit it.",
       viewFromDomain:
         "Only `<section>/wiring.ts` and `src/app` import views. Move the shared code to the section root, or connect it in wiring.",
       foreignViews: "A section's wiring connects its own views only."

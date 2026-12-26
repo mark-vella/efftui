@@ -4,14 +4,11 @@ import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import * as Schema from "effect/Schema"
 import * as Atom from "effect/reactivity/Atom"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 
 import { appRuntime, runAppOn } from "@efftui/app/runtime.ts"
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { createEffectLogic, setupEffect, waitFor } from "@xstate/effect"
-import { createActorAtoms } from "@xstate/effect/atom"
 
 import { appLayerOn } from "./app-layer.ts"
 import { emptyCensusApp, freezeSystemTime, frozenClock, thawSystemTime } from "./census-app.ts"
@@ -19,7 +16,7 @@ import { it } from "./effect-test.ts"
 
 const sleptFor = Duration.millis(20)
 
-const readClock = createEffectLogic(
+const readingAtom = appRuntime.atom(
   Clock.clockWith((clock) =>
     Effect.gen(function* () {
       const now = yield* DateTime.now
@@ -43,23 +40,6 @@ const readClock = createEffectLogic(
   ),
 )
 
-const clockSentinel = setupEffect({
-  schemas: { context: Schema.Struct({ reading: Schema.Array(Schema.String) }) },
-  actors: { readClock },
-}).createMachine({
-  id: "clock-sentinel",
-  context: { reading: [] },
-  initial: "reading",
-  states: {
-    reading: {
-      invoke: { src: "readClock", onDone: ({ event }) => ({ target: "read", context: { reading: event.output } }) },
-    },
-    read: {},
-  },
-})
-
-const sentinel = createActorAtoms(appRuntime, clockSentinel)
-
 const nowAtom = Atom.make(DateTime.now)
 
 const nowOn = Effect.fnUntraced(function* (layer: AppLayer) {
@@ -81,17 +61,14 @@ const readingOn = Effect.fnUntraced(function* (layer: AppLayer) {
     (created) => Effect.sync(() => created.dispose()),
   )
 
-  yield* AtomRegistry.mount(registry, sentinel.actor)
+  yield* AtomRegistry.mount(registry, readingAtom)
 
-  const actor = yield* AtomRegistry.getResult(registry, sentinel.actor)
-  const read = yield* waitFor(actor, (snapshot) => snapshot.matches("read"))
-
-  return read.context.reading
+  return yield* AtomRegistry.getResult(registry, readingAtom)
 })
 
 describe("the census clock", () => {
   it.live(
-    "an actor on the app runtime reads the frozen instant from every wall-clock accessor, and its timers run",
+    "an effect on the app runtime reads the frozen instant from every wall-clock accessor, and its timers run",
     () =>
       Effect.gen(function* () {
         const reading = yield* readingOn(emptyCensusApp)
@@ -107,7 +84,7 @@ describe("the census clock", () => {
       }),
   )
 
-  it.live("provided privately to the app layer, the clock does not reach the app runtime's actors", () =>
+  it.live("provided privately to the app layer, the clock does not reach the app runtime's effects", () =>
     Effect.gen(function* () {
       const [now] = yield* readingOn(appLayerOn(0).pipe(Layer.provide(frozenClock)))
 

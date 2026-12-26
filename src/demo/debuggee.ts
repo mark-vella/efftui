@@ -22,7 +22,8 @@ const crash = Effect.die(new Error("demo defect: stock went negative")).pipe(Eff
 const tick = restock.pipe(Effect.andThen(Effect.forkChild(crash)))
 
 const program = Effect.gen(function* () {
-  yield* Effect.forkChild(Effect.never.pipe(Effect.withSpan("demo.heartbeat")))
+  // Started at once, so it has its span at the first pause.
+  yield* Effect.forkChild(Effect.never.pipe(Effect.withSpan("demo.heartbeat")), { startImmediately: true })
   yield* tick.pipe(Effect.repeat(Schedule.spaced("1 second")))
 }).pipe(Effect.provideService(Inventory, { warehouse: "north", stock: 3 }))
 

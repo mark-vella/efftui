@@ -18,7 +18,6 @@ import * as String from "effect/String"
 import * as DevTools from "effect/devtools/DevTools"
 import * as Socket from "effect/socket/Socket"
 import * as SocketServer from "effect/socket/SocketServer"
-import { act } from "react"
 
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import {
@@ -157,7 +156,7 @@ const press = async (
   key: Key,
   modifiers: { readonly ctrl?: boolean; readonly shift?: boolean } = {},
 ) => {
-  await act(async () => setup.mockInput.pressKey(key, modifiers))
+  setup.mockInput.pressKey(key, modifiers)
   await settle(setup)
 }
 
@@ -2264,7 +2263,7 @@ const pressSequence = async (setup: TestRendererSetup, keys: ReadonlyArray<Key>)
 
 const attachTo = async (setup: TestRendererSetup, url: string) => {
   await pressSequence(setup, ["d", "a"])
-  await act(() => setup.mockInput.pasteBracketedText(url))
+  await setup.mockInput.pasteBracketedText(url)
   await settle(setup)
   await press(setup, "RETURN")
 }
@@ -2860,7 +2859,7 @@ describe("debug surfaces", () => {
     const { setup, app } = await startApp()
 
     await pressSequence(setup, ["d", "a"])
-    await act(() => setup.mockInput.typeText("ws://q"))
+    await setup.mockInput.typeText("ws://q")
     await settle(setup)
 
     expect(hasQuit(app)).toBe(false)

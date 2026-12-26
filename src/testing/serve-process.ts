@@ -29,8 +29,8 @@ const decodeRecord = Schema.decodeUnknownEffect(Schema.fromJsonString(SessionRec
 
 const sourceRoot = new URL("../", import.meta.url)
 
-/** `bun src/index.tsx`, the efftui command line run from source. */
-export const efftuiFromSource = [process.execPath, new URL("index.tsx", sourceRoot).pathname]
+/** `bun src/index.ts`, the efftui command line run from source. */
+export const efftuiFromSource = [process.execPath, new URL("index.ts", sourceRoot).pathname]
 
 const stockClientProgram = new URL("server/fixtures/stock-client-program.ts", sourceRoot).pathname
 

@@ -9,7 +9,6 @@ import * as Layer from "effect/Layer"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
-import { act } from "react"
 
 import { mountApp } from "@efftui/app/mount.ts"
 import type { MountedApp } from "@efftui/app/mount.ts"
@@ -34,15 +33,18 @@ export const closeSession = async () => {
   await close()
 }
 
-export const letTimePass = (duration: Duration.Input) => act(() => Effect.runPromise(Effect.sleep(duration)))
+export const letTimePass = (duration: Duration.Input) => Effect.runPromise(Effect.sleep(duration))
 
-export const closeScope = (scope: Scope.Closeable) => act(() => Effect.runPromise(Scope.close(scope, Exit.void)))
+/** Lets what waits for this turn of the event loop run. */
+export const nextTurn = () => Effect.runPromise(Effect.yieldNow)
+
+export const closeScope = (scope: Scope.Closeable) => Effect.runPromise(Scope.close(scope, Exit.void))
 
 export const inScope: {
   <A, E>(effect: Effect.Effect<A, E, Scope.Scope>): (scope: Scope.Scope) => Promise<A>
   <A, E>(scope: Scope.Scope, effect: Effect.Effect<A, E, Scope.Scope>): Promise<A>
 } = Function.dual(2, <A, E>(scope: Scope.Scope, effect: Effect.Effect<A, E, Scope.Scope>) =>
-  act(() => Effect.runPromise(effect.pipe(Scope.provide(scope)))),
+  Effect.runPromise(effect.pipe(Scope.provide(scope))),
 )
 
 /** Whether the user has asked to leave the app. */
@@ -60,7 +62,7 @@ class CaptureRefused extends Schema.TaggedError<CaptureRefused, { readonly brand
 }
 
 const settled = <A>(setup: TestRendererSetup, capture: () => A) =>
-  Effect.promise(() => act(() => setup.renderer.idle())).pipe(
+  Effect.promise(() => setup.renderer.idle()).pipe(
     Effect.andThen(
       Effect.try({
         try: capture,
@@ -84,7 +86,7 @@ export const settledSpans = (setup: TestRendererSetup) => settled(setup, () => s
 /** Lets 5 ms pass, renders once and returns the frame. */
 export const nextFrame = async (setup: TestRendererSetup) => {
   await letTimePass(Duration.millis(5))
-  await act(() => setup.renderOnce())
+  await setup.renderOnce()
 
   return settledFrame(setup)
 }
@@ -178,12 +180,10 @@ const mounted = async (
   const appScope = Scope.forkUnsafe(scope)
 
   closeOpenSession = () =>
-    act(() =>
-      Effect.runPromise(
-        Scope.close(appScope, Exit.void).pipe(
-          Effect.ensuring(Effect.sync(() => setup.renderer.destroy())),
-          Effect.ensuring(Scope.close(scope, Exit.void)),
-        ),
+    Effect.runPromise(
+      Scope.close(appScope, Exit.void).pipe(
+        Effect.ensuring(Effect.sync(() => setup.renderer.destroy())),
+        Effect.ensuring(Scope.close(scope, Exit.void)),
       ),
     )
 
@@ -221,7 +221,7 @@ export const press: {
   (key: Key, modifiers?: Modifiers): (setup: TestRendererSetup) => Promise<void>
   (setup: TestRendererSetup, key: Key, modifiers?: Modifiers): Promise<void>
 } = Function.dual(startsWithSetup, async (setup: TestRendererSetup, key: Key, modifiers: Modifiers = {}) => {
-  await act(async () => setup.mockInput.pressKey(key, modifiers))
+  setup.mockInput.pressKey(key, modifiers)
   await nextFrame(setup)
 })
 
@@ -230,8 +230,17 @@ export const pressInOneRead: {
   (keys: string): (setup: TestRendererSetup) => Promise<void>
   (setup: TestRendererSetup, keys: string): Promise<void>
 } = Function.dual(2, async (setup: TestRendererSetup, keys: string) => {
-  await act(async () => setup.renderer.stdin.emit("data", Buffer.from(keys)))
+  setup.renderer.stdin.emit("data", Buffer.from(keys))
   await nextFrame(setup)
+})
+
+/** Pastes `text` into the focused field and draws frames until one shows it. */
+export const paste: {
+  (text: string): (setup: TestRendererSetup) => Promise<void>
+  (setup: TestRendererSetup, text: string): Promise<void>
+} = Function.dual(2, async (setup: TestRendererSetup, text: string) => {
+  await setup.mockInput.pasteBracketedText(text)
+  await frameShowing(setup, text)
 })
 
 /** Sends each of `reads` to the app as its own read from the terminal, 1 ms apart, as a lagging connection does. */
@@ -244,7 +253,7 @@ export const pressInReads: {
       Effect.andThen(Effect.sleep("1 milli")),
     )
 
-  await act(() => Effect.forEach(reads, send, { concurrency: 1, discard: true }).pipe(Effect.runPromise))
+  await Effect.forEach(reads, send, { concurrency: 1, discard: true }).pipe(Effect.runPromise)
   await nextFrame(setup)
 })
 

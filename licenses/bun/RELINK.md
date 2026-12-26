@@ -16,7 +16,7 @@ cd efftui
 git checkout v<version>                  # the version `efftui --version` prints
 bun install --frozen-lockfile
 bun build --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv \
-  --compile-executable-path=/path/to/bun --outfile ../efftui-relinked src/index.tsx
+  --compile-executable-path=/path/to/bun --outfile ../efftui-relinked src/index.ts
 
 ../efftui-relinked --version
 BUN_BE_BUN=1 ../efftui-relinked --revision   # the runtime inside it

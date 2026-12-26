@@ -46,7 +46,7 @@ export const layoutOf = (root: string) =>
       skills: path.join(root, "skills"),
       bunLicenses: path.join(root, "licenses", "bun"),
       noticeTexts: path.join(root, "src", "release", "notices", "texts"),
-      entry: path.join(root, "src", "index.tsx"),
+      entry: path.join(root, "src", "index.ts"),
       launcherSource: path.join(root, "src", "release", "launcher", "efftui.ts"),
       binaryDirectory: (target) => path.join(dist, target.id),
       binary: (target) => path.join(dist, target.id, "efftui"),
